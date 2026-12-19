@@ -1283,17 +1283,14 @@ const GLXPost = (function () {
       // GPU timer's span, which ends below).
       mirrorComposite(opts);
 
-      // Discard depth buffers we never read across frames (regenerated every frame
-      // by the geometry pass). On tiled mobile GPUs this frees the tiler from
-      // storing depth back to memory each frame — pure bandwidth/tile-memory saving
-      // with no visual effect. sceneDepth was already consumed by SSAO/SSR/god-ray
-      // above; the default framebuffer's depth is unused (post is a fullscreen blit).
-      if (_invFbo) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO);
-        gl.invalidateFramebuffer(gl.FRAMEBUFFER, _INV_DEPTH);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, core.outputFBO());
-        if (_invDefault && core.outputFBO() === null) gl.invalidateFramebuffer(gl.FRAMEBUFFER, _INV_DEFAULT_DEPTH);
-      }
+      // DontCare the canvas depth (unused: post is a fullscreen blit) while the
+      // canvas pass the composite/FXAA/SGSR and the mirror inset drew into is
+      // still open and bound, so a tiler drops the full-res D24 tile instead of
+      // storing it (#13700). No sceneFBO round trip: its depth was stored at
+      // the first post bind when a pass read it, invalidated at the resolve
+      // when none did, or is the MSAA blit target — a bind here only closed
+      // the canvas pass before this hint.
+      if (_invDefault && core.outputFBO() === null) gl.invalidateFramebuffer(gl.FRAMEBUFFER, _INV_DEFAULT_DEPTH);
 
       core.gpuTimerEnd();
     }

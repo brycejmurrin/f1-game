@@ -105,7 +105,7 @@ import { exitIfHelp, prArg } from "../lib/cli-args.mjs";
 import { AGENT_APP_SLUG, BUS_ISSUE, OWNER, byAgent, byCodex, codexOrchestratorLive, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
-import { ciEvidenceKey, draftRunEvidence, isRedJob, landCiEvidence, redLabel } from "./lib/land-ci-evidence.mjs";
+import { ciEvidenceKey, draftRunEvidence, infraTimeout, isRedJob, landCiEvidence, redLabel } from "./lib/land-ci-evidence.mjs";
 import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD, treeDiffPaths } from "./merge-train.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -875,8 +875,9 @@ const OK_JOB = new Set(["success", "skipped", "neutral"]);
  *  - it is a leg stopped by the early exit: `failure`, at least one failed step, every failed step the early-exit
  *    step (a leg whose spec failed has another failed step and stays red); or
  *  - it is a DERIVED_CI_JOBS job that concluded `failure`, any failed step it reports is its restating step, AND the
- *    attempt holds a job it restates (`of`) that did not pass: failed, cancelled or stopped. With no such job the
- *    aggregator failed for a reason of its own and stays red.
+ *    attempt holds a job it restates (`of`) that did not pass: failed, cancelled or stopped, OR an infraTimeout job
+ *    (#13780: a set-up kill in `ci-freeze` skips every job downstream, so `Structural guards` fails over skipped
+ *    halves). With neither the aggregator failed for a reason of its own and stays red.
  * `timed_out`, `startup_failure` and a cancel at its timeout are never derived. Rule 9 is unchanged: any other red job
  * refuses. `timeouts`: the ci.yml timeout table (land-ci-evidence ciJobTimeouts; default the checkout's ci.yml). Pure
  * given `timeouts`.
@@ -892,7 +893,7 @@ export function rootFailures(jobs, timeouts) {
     const d = j.conclusion === "failure" ? spec(name) : undefined;
     const stopped = j.conclusion === "failure" && !d && steps.length > 0 && steps.every((s) => s.startsWith(DERIVED_CI_JOBS.earlyExitStep));
     const restates = !!d && steps.every((s) => s === d.step)
-      && rows.some((o) => o.j !== j && !OK_JOB.has(o.j?.conclusion) && (!d.of.length || d.of.some((p) => o.name.startsWith(p))));
+      && rows.some((o) => o.j !== j && ((!OK_JOB.has(o.j?.conclusion) && (!d.of.length || d.of.some((p) => o.name.startsWith(p)))) || infraTimeout(o.j, timeouts)));
     if (stopped || restates) derived++;
     else red.push({ name: j.name, conclusion: redLabel(j, timeouts) });
   }
@@ -1238,6 +1239,40 @@ export function sameMergeTree({ cwd, tip, head, ciBase = "", ciTree = "", commit
   return `${commits.length} tip merge(s) since the CI run's recorded base ${ciBase.slice(0, 8)} (${commits.slice(0, 3).map((c) => c.slice(0, 8)).join(", ")}) are already in the head, and the run's merge tree ${ciTree.slice(0, 8)} is this merge's own: CI tested exactly this combination`;
 }
 
+/** The retest excerpt's bounds (#13193): lines kept per failing file, and bytes in all. */
+export const RETEST_EXCERPT_LINES = 40;
+export const RETEST_EXCERPT_BYTES = 4096;
+
+/**
+ * The failing files' blocks from a retest log (#13193), so a refusal names the subtest and its assertion: per
+ * tooling-fast `FAIL` line, it and the `  | ` detail lines under it (the `not ok` names, error, expected, actual), at
+ * most RETEST_EXCERPT_LINES per file and RETEST_EXCERPT_BYTES in all; a raw TAP log with no FAIL line keeps its
+ * `not ok` blocks instead. "" when nothing failed by name. Pure. The text is the PR's own test output: untrusted, so
+ * it goes to a file (land.yml's land-verdict artifact), never into the `gate` status or a comment.
+ */
+export function retestExcerpt(text, { perFile = RETEST_EXCERPT_LINES, maxBytes = RETEST_EXCERPT_BYTES } = {}) {
+  const lines = String(text || "").replace(/\r/g, "").split("\n").map((l) => l.replace(/^\[tooling-fast\] /, "").trimEnd());
+  const blocks = [];
+  let cur = null;
+  const tf = lines.some((l) => /^FAIL\s/.test(l));
+  for (const l of lines) {
+    if (tf ? /^FAIL\s/.test(l) : /^not ok /.test(l)) { cur = [l]; blocks.push(cur); continue; }
+    if (!cur) continue;
+    const detail = tf ? /^ {2}\| /.test(l) : /^\s+\S/.test(l) && !/^\s*(ok|not ok) \d/.test(l);
+    if (detail && cur.length < perFile) cur.push(l);
+    else if (!detail) cur = null;
+  }
+  let out = "";
+  for (const b of blocks) {
+    for (const l of b) {
+      const next = `${out}${l}\n`;
+      if (Buffer.byteLength(next) > maxBytes) return `${out}… (cut at ${maxBytes} bytes)\n`;
+      out = next;
+    }
+  }
+  return out;
+}
+
 /**
  * retest row, on the merge result in `cwd`: no tip merge since the CI run (less the margin) → ok without running
  * anything; otherwise run the planned unit files (retestPlan) with the merge result's tooling-fast, stripped environment, once.
@@ -1283,9 +1318,15 @@ export function retestOnMerge({ cwd, tip, head, ciAt, ciBase = "", ciTree = "", 
   if (r && r.stdout == null) { let text = ""; try { text = fs.readFileSync(log, "utf8"); } catch { /* no log */ } r = { ...r, stdout: text, stderr: "" }; }
   const shown = plan.files.slice(0, 4).join(", ") + (plan.files.length > 4 ? ` (+${plan.files.length - 4})` : "");
   if (r.error || r.status !== 0) {
-    const fails = `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => /\bFAIL\b/.test(l)).slice(0, 3).join(" | ");
+    // The log is read HERE, before localMergeGenCheck's cleanup removes the worktree with it (#13193); a timeout's
+    // partial log is kept too (a stub `run` that returns its own stdout leaves the file empty, so read both).
+    let logText = "";
+    try { logText = fs.readFileSync(log, "utf8"); } catch { /* no log */ }
+    const output = `${r.stdout || ""}\n${r.stderr || ""}`;
+    const fails = output.split("\n").map((l) => l.trim()).filter((l) => /\bFAIL\b/.test(l)).slice(0, 3).join(" | ");
     const why = r.error ? (r.error.code === "ETIMEDOUT" ? `timed out after ${RETEST_TIMEOUT_MS / 1000} s` : r.error.message) : fails || `exit ${r.status}`;
-    return row(false, `${since}; the re-test of ${plan.files.length} unit file(s) on the merge onto ${String(tip).slice(0, 8)} failed: ${why} — the PR and the newer tip cross; sync-pr.mjs, fix, and push (a fresh CI run)`);
+    const excerpt = retestExcerpt(logText.includes(output.trim()) ? logText : `${logText}\n${output}`);
+    return { ...row(false, `${since}; the re-test of ${plan.files.length} unit file(s) on the merge onto ${String(tip).slice(0, 8)} failed: ${why} — the PR and the newer tip cross; sync-pr.mjs, fix, and push (a fresh CI run)`), ...(excerpt ? { excerpt } : {}) };
   }
   return row(true, `${since}; ${plan.files.length} unit file(s) re-tested on the merge result (${plan.how}): ${shown} passed`);
 }
@@ -1663,7 +1704,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     rows.ratchets = g.ratchets ? row(g.ratchets.ok, g.ratchets.evidence) : row(false, "not evaluated: the merge or gen:check refused first");
     rows.retest = !rows.ci.ok
       ? { ...row(false, "not evaluated: waits for a green ci row (the CI run's base is what it compares against)"), ...(rows.ci.pending ? { pending: true } : {}) }
-      : g.retest ? { ...row(g.retest.ok, g.retest.evidence), ...(g.retest.broad ? { broad: true } : {}) } : row(false, "not evaluated: the merge or gen:check refused first");
+      : g.retest ? { ...row(g.retest.ok, g.retest.evidence), ...(g.retest.broad ? { broad: true } : {}), ...(!g.retest.ok && g.retest.excerpt ? { excerpt: g.retest.excerpt } : {}) } : row(false, "not evaluated: the merge or gen:check refused first");
   }
   const ordered = {};
   for (const k of order) ordered[k] = rows[k];
@@ -1695,7 +1736,7 @@ export function quickLines(v) {
   return lines;
 }
 
-const USAGE = `usage: node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--check] [--trusted] [--quick] [--json <path>] [--cache-out <path>] [--local-cache <path>] [--queue-candidate]
+const USAGE = `usage: node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--check] [--trusted] [--quick] [--json <path>] [--cache-out <path>] [--local-cache <path>] [--retest-out <path> [--retest-artifact <name>]] [--queue-candidate]
   A bare <n> is --pr <n>; --k=v reads as --k v; an unknown flag or stray argument is a usage error (#13315).
   The landing gate: the CI check named \`gate\` (land.yml), also runnable locally with a GitHub token
   (GH_TOKEN / GITHUB_TOKEN or \`gh auth token\`). Rows, each printed as \`= gate <row>: ok|FAIL <reason>\`, then one
@@ -1715,19 +1756,21 @@ const USAGE = `usage: node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--ch
     comment or file; not a gate verdict. Refuses --trusted, --json, --cache-out, --local-cache, --queue-candidate.
   --cache-out <path>: a train only: write its passing gen and ratchets rows keyed on (pr, head, tip, merge tree).
   --local-cache <path>: a train only: reuse that record when every key matches (#9340 row E); else the full local check.
+  --retest-out <path>: where a refused retest row keeps its failing files' blocks (subtest names, assertions; about 4 KB;
+    default artifacts/merge-gate/retest-<n>.txt); the row's evidence names it, and --retest-artifact <name> the artifact.
   A row still waiting (CI, a red deploy tip) prints WAIT. Exit 0 all rows ok, 2 a row failed, 3 waiting (every other
   row ok, CI not finished or the tip red on code), 4 --trusted GitHub quota backoff, 5 --queue-candidate skipped, 1 usage
-  or API/git error. Progress lines (\`· merge-gate +<s>s <step>\`) go to stderr while it runs. Writes nothing but an optional --json summary and --cache-out record.`;
+  or API/git error. Progress lines (\`· merge-gate +<s>s <step>\`) go to stderr while it runs. Writes nothing but an optional --json summary, --cache-out record and a refused retest's --retest-out excerpt.`;
 
 /** A progress line (stderr, so stdout keeps only rows): `· merge-gate +<s>s <step>`. Never starts `= `, which land.yml greps. */
 export const progressLine = (ms, msg) => `· merge-gate +${(ms / 1000).toFixed(1)}s ${msg}`;
 
-export function main(argv, { request = api, root = ROOT, log = console.log, localMerge = localMergeGenCheck, write = fs.writeFileSync, read = (f) => fs.readFileSync(f, "utf8"), owner = OWNER, credit = ciCredit, note = (l) => process.stderr.write(l + "\n"), now = Date.now } = {}) {
+export function main(argv, { request = api, root = ROOT, log = console.log, localMerge = localMergeGenCheck, write = fs.writeFileSync, read = (f) => fs.readFileSync(f, "utf8"), owner = OWNER, credit = ciCredit, note = (l) => process.stderr.write(l + "\n"), now = Date.now, mkdir = (d) => fs.mkdirSync(d, { recursive: true }) } = {}) {
   exitIfHelp(argv, USAGE);
   // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, and an unknown flag or stray
   // argument is a usage error (exit 1) before any read, never silently dropped.
   const parsed = prArg(argv, {
-    values: ["--sha", "--json", "--cache-out", "--local-cache", "--max-behind"],
+    values: ["--sha", "--json", "--cache-out", "--local-cache", "--max-behind", "--retest-out", "--retest-artifact"],
     bools: ["--check", "--trusted", "--quick", "--queue-candidate"],
   });
   if (parsed.error) { log(`= merge-gate error — ${parsed.error.replace(/\n\s*/g, "; ")}`); return 1; }
@@ -1742,7 +1785,7 @@ export function main(argv, { request = api, root = ROOT, log = console.log, loca
   const trusted = argv.includes("--trusted");
   const quick = argv.includes("--quick");
   if (quick) {
-    const clash = ["--trusted", "--json", "--cache-out", "--local-cache", "--queue-candidate"].filter((f) => argv.includes(f));
+    const clash = ["--trusted", "--json", "--cache-out", "--local-cache", "--queue-candidate", "--retest-out", "--retest-artifact"].filter((f) => argv.includes(f));
     if (clash.length) { log(`= merge-gate error — --quick is read-only GitHub reads: drop ${clash.join(", ")}`); return 1; }
   }
   let quota;
@@ -1773,6 +1816,18 @@ export function main(argv, { request = api, root = ROOT, log = console.log, loca
   if (quota) { log(`= merge-gate deferred — GitHub API rate limit: ${quota.error}`); return 4; }
   if (v.skip) { log(`= merge-gate skipped — ${v.skip}`); return 5; }
   if (v.error) { log(`= merge-gate error — ${v.error}`); return 1; }
+  // #13193: a refused retest row's failing blocks go to a file beside the verdict (land.yml uploads verdict/ as the
+  // land-verdict-<n> artifact); the row's one-line evidence gains only the pointer, never the untrusted text.
+  const retestOut = opt("--retest-out") || path.join("artifacts", "merge-gate", `retest-${pr}.txt`);
+  const ex = v.rows?.retest?.excerpt;
+  if (ex) {
+    const where = `${retestOut}${opt("--retest-artifact") ? ` in artifact ${opt("--retest-artifact")}` : ""}`;
+    let kept = `failing assertions: ${where}`;
+    try { mkdir(path.dirname(path.resolve(root, retestOut))); write(path.resolve(root, retestOut), ex); }
+    catch (e) { kept = `failing assertions not kept (${retestOut}: ${e.code || e.message})`; }
+    v.rows.retest = { ...v.rows.retest, evidence: `${v.rows.retest.evidence}; ${kept}` };
+    delete v.rows.retest.excerpt;
+  }
   for (const l of rowLines(v)) log(l);
   const jsonPath = opt("--json");
   if (jsonPath) write(path.resolve(root, jsonPath), JSON.stringify({ ...v, at: new Date().toISOString() }, null, 2) + "\n");

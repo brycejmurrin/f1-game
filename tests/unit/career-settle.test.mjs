@@ -938,6 +938,18 @@ test("the craft reputation term is bounded, and asymmetric in the clean run's fa
     `craft term spans 2.25 rep end to end, got ${gain - loss}`);
 });
 
+test("cleanRacingTally counts stored clean flags on season results (#13575)", () => {
+  const { Career, row } = settleCraft({});
+  assert.equal(row.clean, true);
+  const tally = Career.cleanRacingTally(Career.data().results);
+  assert.equal(tally.total, 1);
+  assert.equal(tally.clean, 1);
+  Career.data().results.push({ r: 1, p: 5, pts: 0, obj: false, dnf: null, clean: false });
+  const mix = Career.cleanRacingTally(Career.data().results);
+  assert.equal(mix.clean, 1);
+  assert.equal(mix.total, 2);
+});
+
 test("craft is recorded on the results row and averaged across the season", () => {
   // state() is not reachable from this loader (it reads Tracks.SEASON, which the
   // stub above does not carry); seasonCraft() is the value state() exposes.

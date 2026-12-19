@@ -112,7 +112,8 @@
 // Duplicates: an OPEN pull request whose body closes the issue (`Closes|Fixes|Resolves #n`) or, for CONTINUE PR, a
 // second worker on that PR; and a LIVE session (from a saved `list_sessions` page) tagged `apex:issue-<n>` /
 // `apex:pr-<n>` or titled with the same address. `render` prints the tag to pass to create_session so the next check
-// sees this launch. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
+// sees this launch. Every check also prints a `ZERO-TURN <id>` line per session on the address, live or not, that
+// never ran a turn (#13288 R10; child-health zeroTurn): information beside the verdict. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
 // `(#n …)`, in the title or body; merged after the issue was created; the 200 most recently updated closed PRs) as
 // `MERGED #<pr> <merged_at> <title>` rows and exits 1 (4 launches went to merged work) unless `--allow-merged`: an
 // umbrella issue has merged member PRs, and the rows let the orchestrator check the member. It also refuses (exit 1,
@@ -167,9 +168,10 @@ import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { dependsOnIn } from "./ready-sweep.mjs";
+import { zeroTurn } from "./child-health.mjs";
 import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -284,6 +286,7 @@ export function contextCaps(file = CONTEXT_FILE) {
 }
 /** The cap role of a spec (or a brief's ROLE/address words): sentinel, shepherd, sync, planner, groomer, retro or worker. Pure. */
 export function capRole(s) {
+  if (s.capRole) return s.capRole; // `brief.mjs fit --role <r>` names the cap role outright
   if (isShepherd(s)) return "shepherd";
   if (isSentinel(s)) return "sentinel";
   if (s.kind === "SYNC" || /^sync\b/i.test(String(s.role || ""))) return "sync";
@@ -309,6 +312,41 @@ export function fitStopAt(s, ctx = contextCaps()) {
   if (k != null && k <= limit) return { stopAt: s.stopAt, fitted: false, role, k, ceiling };
   return { stopAt: cap, fitted: true, role, k, ceiling, from: s.stopAt };
 }
+/** Retro #13753 R1: a launch is more than the first turn. 4 of 10 perf workers capped before ship at
+ *  `soft 200k/200k (start 100k+100k)`: the first turn (~100k: system prompt, tool schemas, AGENTS.md, the brief) is
+ *  the cap's start, and the skills the brief loads after it (steward alone ~5.5k) spend the start+N budget before any
+ *  work. A role's launch is its measured firstTurnK plus each SKILL.md it loads (context.launchSkills[role] and the
+ *  spec's `skills`), at context.charsPerToken; the working room is the fitted STOP AT less that launch. */
+export const SKILLS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.claude/skills");
+const round1 = (x) => Math.round(x * 10) / 10;
+/** k of context one skill's SKILL.md costs when loaded (0 with no charsPerToken or an unreadable file). */
+export function skillK(name, ctx = contextCaps(), read = (p) => fs.readFileSync(p, "utf8")) {
+  const cpt = Number(ctx?.charsPerToken);
+  if (!(cpt > 0)) return 0;
+  try { return round1(read(path.join(SKILLS_DIR, name, "SKILL.md")).length / cpt / 1000); } catch { return 0; }
+}
+/** The launch of a spec: { role, firstK, skills: [{ name, k }], skillsK, launchK }. Pure given `read`. */
+export function launchK(s, ctx = contextCaps(), read) {
+  const role = capRole(s), firstK = ctx?.firstTurnK?.[role] ?? 100;
+  const names = [...new Set([...(ctx?.launchSkills?.[role] || []), ...(s?.skills || [])])];
+  const skills = names.map((name) => ({ name, k: skillK(name, ctx, read) }));
+  const skillsK = round1(skills.reduce((n, x) => n + x.k, 0));
+  return { role, firstK, skills, skillsK, launchK: round1(firstK + skillsK) };
+}
+/** The working room under a spec's fitted STOP AT: budgetK − launchK, and the context.rowK rows it holds; null with
+ *  no parsable cap (an orchestrator compacts in place). Pure given `read`. */
+export function roomK(s, ctx = contextCaps(), read) {
+  const L = launchK(s, ctx, read), stopAt = fitStopAt(s, ctx).stopAt, budgetK = stopAtK(stopAt, L.firstK);
+  if (budgetK == null) return null;
+  const room = Math.max(0, Math.floor(budgetK - L.launchK)), rowK = Number(ctx?.rowK);
+  return { ...L, stopAt, budgetK, roomK: room, rowK: rowK > 0 ? rowK : null, rows: rowK > 0 ? Math.floor(room / rowK) : null };
+}
+/** The brief's ROOM: line (null without a room). It counts the work budget, not start+N, and names the cheap CI read. */
+export function roomLine(r) {
+  if (!r) return null;
+  const sk = r.skills.length ? ` + skills ${r.skillsK}k (${r.skills.map((x) => x.name).join(", ")})` : "";
+  return `ROOM: ~${r.roomK}k of work before STOP AT (${r.stopAt} ≈ ${r.budgetK}k less the launch ~${r.launchK}k = first turn ${r.firstK}k${sk})${r.rows != null ? `, ~${r.rows} Plan rows at ${r.rowK}k` : ""}; read a red with ci-watch.mjs --failures-only --tests, never sed/grep re-reads of a log or a big file`;
+}
 /** #13441 B2: a spec's rows: its `rows: []`, else the distinct `(X1)` tags of its `task` (`(B1)`, `(E10)`, `(m2)`). Pure. */
 export const ROW_TAG_RE = /\(([A-Za-z]{1,2}\d{1,2}[a-z]?)\)/g;
 export function specRows(s) {
@@ -318,11 +356,13 @@ export function specRows(s) {
 /** The context a spec's rows cost against its role's budget (#13441 B2): firstTurnK + rows × rowK (fleet-roles.json
  *  `context.rowK`) against the k its fitted STOP AT resolves to (a cap that is not `start+<N>k`/`<N>k`, or no rowK:
  *  null, not judged). `fits` is how many rows one spec of this role holds; `split` the rows chunked to fit. Pure. */
-export function sizeSpec(s, ctx = contextCaps()) {
+export function sizeSpec(s, ctx = contextCaps(), read) {
   const rows = specRows(s), role = capRole(s), rowK = Number(ctx?.rowK);
   if (!rows.length || !(rowK > 0)) return null;
-  const firstK = ctx.firstTurnK?.[role] ?? 100, stopAt = fitStopAt(s, ctx).stopAt, budgetK = stopAtK(stopAt, firstK);
+  // R1 (#13753): the rows fit the working room, so the launch's skill loads count against the budget too.
+  const L = launchK(s, ctx, read), stopAt = fitStopAt(s, ctx).stopAt, budgetK = stopAtK(stopAt, L.firstK);
   if (budgetK == null) return null;
+  const firstK = L.launchK;
   const needK = firstK + rows.length * rowK, fits = Math.max(1, Math.floor((budgetK - firstK) / rowK));
   const split = [];
   for (let i = 0; i < rows.length; i += fits) split.push(rows.slice(i, i + fits));
@@ -331,7 +371,7 @@ export function sizeSpec(s, ctx = contextCaps()) {
 /** The refusal line for an over-budget spec, else null. Pure. */
 export function oversizeRefusal(z) {
   if (!z?.over) return null;
-  return `= brief oversize — ${z.rows.length} rows × ${z.rowK}k + ${z.firstK}k first turn = ${z.needK}k, past the ${z.role} budget ${z.budgetK}k (STOP AT ${z.stopAt}; tests/data/fleet-roles.json context.rowK, #13441): split into ${z.split.length} specs of ≤ ${z.fits} rows: ${z.split.map((g) => `[${g.join(", ")}]`).join(" | ")} (spec rows: […] each), or --oversize "<why>" launches it whole`;
+  return `= brief oversize — ${z.rows.length} rows × ${z.rowK}k + ${z.firstK}k launch = ${z.needK}k, past the ${z.role} budget ${z.budgetK}k (STOP AT ${z.stopAt}; tests/data/fleet-roles.json context.rowK, #13441): split into ${z.split.length} specs of ≤ ${z.fits} rows: ${z.split.map((g) => `[${g.join(", ")}]`).join(" | ")} (spec rows: […] each), or --oversize "<why>" launches it whole`;
 }
 /** #13441 B3: a spec's `dependsOn` PR numbers (numbers or "#n"). Pure. */
 export const specDeps = (s) => (Array.isArray(s?.dependsOn) ? s.dependsOn.map((x) => Number(String(x).replace(/^#/, ""))) : []);
@@ -591,6 +631,16 @@ export function carveOwned(s, tests = unitTests(), max = 12) {
   const t = carveTests(s.owned, tests);
   const extra = [frag, ...(t.length > max ? [...t.slice(0, max), `(+${t.length - max} more tests naming an owned file)`] : t)];
   return extra.filter((x) => !(s.owned || []).includes(x));
+}
+/** Retro R10 A8: any PR worker's OWNED widening, the unit tests that name an owned source file by its repo path
+ *  (not its basename: a carve moves code, a plain edit does not), at most `max`, else a pointer. Pure given `tests`. */
+export function ownedTests(s, tests = unitTests(), max = 12, expand = {}) {
+  const owned = s.owned || [];
+  const src = expandOwned(owned, expand).flatMap((e) => e.files)
+    .filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
+  if (!src.length) return [];
+  const t = tests.filter((x) => src.some((p) => x.text.includes(p))).map((x) => x.file).filter((f) => !owned.includes(f));
+  return t.length > max ? [...t.slice(0, max), `(+${t.length - max} more tests naming an owned file)`] : t;
 }
 /** A carve that adds a js/ file (absent on disk) and asserts a bare "No ratchet raise": refused (R1-6, d05dd1ae). */
 export function carveRatchetProblem(s, exists = (p) => fs.existsSync(path.join(REPO_ROOT, p)), expand = {}) {
@@ -860,6 +910,17 @@ export const continueFetch = (s) => (s?.kind === "CONTINUE PR" && s.branch
 
 export const adoptLine = (n, owner = "<host>:<session id>", head = "<head sha7>") =>
   `adopts PR #${n} — ${owner} head ${/^[0-9a-f]{7,40}$/i.test(String(head)) ? String(head).slice(0, 7) : head}`;
+/** Retro R10 A1 (#13426): the one command that adopts a PR. It writes the lease, then posts the adoption comment
+ *  (`adoptLine`) itself, so a brief never tells a worker to hand-post it (#13048: the hand post went out with no lease,
+ *  then the lease write was classifier-denied). A SYNC worker adopts through sync-step (references/sync-worker.md). */
+export const adoptCommand = (n) => `node tools/ci/gh-body.mjs --adopt --pr ${n} --lease 4h`;
+export const syncAdoptCommand = (n) => `node tools/ci/sync-step.mjs --pr ${n} --adopt`;
+/** The brief's `ADOPT:` line for a CONTINUE PR or SYNC spec. Pure. */
+export function adoptBriefLine(s) {
+  const head = /^[0-9a-f]{7,40}$/i.test(String(s.head || "")) ? String(s.head).slice(0, 7) : null;
+  const cmd = s.kind === "SYNC" ? syncAdoptCommand(s.number) : adoptCommand(s.number);
+  return `ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, run \`${cmd}\` (off Claude add \`--owner <host>:<id>\`): it writes your lease, then posts the \`${adoptLine(s.number, "<owner>", head || "<head sha7>")}\` comment itself; never hand-post that comment${head ? `; a head other than ${head} means the PR moved: re-read it with \`node tools/ci/pr-line.mjs ${s.number}\`` : ""}`;
+}
 /** A misshapen adoption in a hand-written brief: `adopts PR #n` not followed by ` — `. */
 export const BAD_ADOPT_RE = /\badopts PR #\d+(?!\d)(?! — )(?=[^\n]*—)/;
 
@@ -901,7 +962,8 @@ const titleAccount = (s) => { if (s.account) return s.account; try { return load
 /** The brief text, then a blank line and the `LAUNCH:` block (create_session metadata, not sent). */
 export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const env = roleEnv(envRoleOf(s), roles);
-  const owned = [...s.owned, ...(isCarve(s) && !s.readOnly ? carveOwned(s) : [])];
+  const carve = isCarve(s) && !s.readOnly;
+  const owned = [...s.owned, ...(carve ? carveOwned(s) : s.readOnly || s.kind === "SYNC" ? [] : ownedTests(s))];
   const protectedPaths = attendedPaths(s.owned);
   const att = attended || protectedPaths.length > 0;
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned, { attended: att }).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
@@ -919,7 +981,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(Array.isArray(s.rows) && s.rows.length ? [`ROWS: ${s.rows.join(", ")} (push at each finished row)`] : []),
     ...(specDeps(s).length ? [`DEPENDS ON: ${specDeps(s).map((n) => `#${n}`).join(", ")} — sync onto each once it merges (sync-pr.mjs); never copy its change`] : []),
     ...(countFirst(s) ? [countFirstLine(s)] : []),
-    ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
+    ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [adoptBriefLine(s)] : []),
     ...(s.kind === "SYNC" ? [STANDING_LINE] : []),
     ...(modelLine(s, env) ? [modelLine(s, env)] : []),
     ...(isSentinel(s) ? [] : env.escalate ? [`ESCALATE: ${env.escalate}`] : isBelowOpus(modelOf(s, env)) ? [`ESCALATE: ${MODEL_ESCALATE}`] : []),
@@ -929,13 +991,14 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(stop ? [`STOP AND TELL ME: ${stop}`] : []),
     `SCOPE: ${s.scope}`,
     ...(s.split ? [`SPLIT: ${s.split} (this PR's third or later launch: work only this part, then hand off)`] : []),
-    `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? " (a carve: its ratchet fragment and the tests that name a moved file)" : ""}`,
+    `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? (carve ? " (a carve: its ratchet fragment and the tests that name a moved file)" : " (with the tests that name an owned file)") : ""}`,
     ...(ownsAgents(s.owned) ? [`AGENTS.md HEADROOM: ${s.agentsHeadroom} B under the byte cap (agentsMdBytes); slim what you replace, never raise it`] : []),
     `FORBIDDEN: ${(s.forbidden || []).length ? s.forbidden.join(", ") : "everything outside OWNED"}; ${att ? "no PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) file outside OWNED; Bryce taps config-ok for the OWNED ones" : "nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap"}`,
     ...(att || s.readOnly ? [] : [GUARD_LINE]),
     `HUMAN STEPS: ${steps.length ? steps.join(" | ") : "none predicted"}`,
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
     `STOP AT: ${fitStopAt(s).stopAt}`,
+    ...(roomLine(roomK(s)) ? [roomLine(roomK(s))] : []),
     ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
     ...(isSurvey(s) || isShepherd(s) ? [] : [SHIP_LINE]),
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)}; ${NO_PARENT})`,
@@ -972,7 +1035,7 @@ export function syncMessage({ number, head, verdict, branch } = {}) {
   const h = String(head).slice(0, 7);
   return { text: [
     `SYNC #${number} — head ${h} · needs-sync ${verdict}${branch ? ` · branch ${branch}` : ""}`,
-    `ADOPT: post exactly \`${adoptLine(number, "<host>:<your session id>", h)}\` unless the newest adoption comment is already yours; then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`,
+    `ADOPT: run \`${syncAdoptCommand(number)}\` (it posts the adoption and writes your lease unless the newest adoption is already yours; never hand-post it); then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`,
   ].join("\n") };
 }
 
@@ -1090,6 +1153,26 @@ export const isLive = (s) => s && !s.archived && (s.status_bucket
   ? LIVE_BUCKETS.has(normalizeSessionBucket(s.status_bucket))
   : !/archived|completed|failed/i.test(String(s.status || "")));
 
+/** The launch tag, the address and a session-row matcher (its tag, else its title) for an address. Pure. */
+function addressMatch(kind, n) {
+  const tag = sessionTag(kind, n), addr = address(kind, n);
+  const esc = addr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(" ", "\\s+");
+  const titleRe = new RegExp(`(^|\\W)${esc}${kind === "TASK" ? "(?![\\w-])" : "(\\D|$)"}`, "i");
+  return { tag, addr, on: (s) => (s.tags || []).includes(tag) || titleRe.test(String(s.title || "")) };
+}
+
+/** #13288 R10 (launch waste: a `PLACEHOLDER` archived at birth, rows whose updated_at equals created_at): the
+ *  sessions on an address, live or not, that never ran a turn (child-health zeroTurn). Information, not a verdict: a
+ *  live one still counts in duplicates(). Pure. @returns {string[]} `ZERO-TURN <id> …` lines */
+export function zeroTurnLines({ kind, number, sessions = [], now = Date.now() }) {
+  const { addr, on } = addressMatch(kind, kind === "TASK" ? String(number) : Number(number));
+  return sessions.filter((s) => s && on(s)).flatMap((s) => {
+    const why = zeroTurn(s, { now });
+    if (!why) return [];
+    return [`ZERO-TURN ${s.id} (${s.status_bucket || s.status || "?"}; ${why}) on ${addr}: a launch that never ran a turn → ${isLive(s) ? "archive it, then relaunch" : "relaunch (it did no work)"} or drop the address`];
+  });
+}
+
 /** Duplicate launches for an address. `pulls`: open PR rows (number, body, draft); `sessions`: list_sessions rows. Pure.
  *  @returns {string[]} one line per duplicate */
 export function duplicates({ kind, number, pulls = [], sessions = [], self = "" }) {
@@ -1100,12 +1183,10 @@ export function duplicates({ kind, number, pulls = [], sessions = [], self = "" 
       if (closingIssues(p.body).includes(n)) out.push(`open PR #${p.number} already closes issue #${n}: launch CONTINUE PR ${p.number} (if its lease lapsed), not a second ISSUE ${n}`);
     }
   }
-  const tag = sessionTag(kind, n), addr = address(kind, n);
-  const esc = addr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(" ", "\\s+");
-  const titleRe = new RegExp(`(^|\\W)${esc}${kind === "TASK" ? "(?![\\w-])" : "(\\D|$)"}`, "i");
+  const { tag, addr, on } = addressMatch(kind, n);
   for (const s of sessions) {
     if (!isLive(s) || (self && s.id === self)) continue;
-    if ((s.tags || []).includes(tag) || titleRe.test(String(s.title || ""))) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching${kind === "SYNC" ? ` (\`brief.mjs sync ${n}\` prints the \`SYNC #${n}\` message)` : ""}`);
+    if (on(s)) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching${kind === "SYNC" ? ` (\`brief.mjs sync ${n}\` prints the \`SYNC #${n}\` message)` : ""}`);
   }
   return out;
 }
@@ -1310,6 +1391,7 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   } else log(`warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)`);
   const l = listOpen();
   if (l.error) { log(`= brief cannot-judge — open pulls: ${l.error}`); return 3; }
+  zeroTurnLines({ kind, number, sessions }).forEach((x) => log(x));
   const d = duplicates({ kind, number, pulls: l.json || [], sessions });
   if (d.length) { d.forEach((x) => log(x)); log(`= brief duplicate — ${address(kind, number)}: ${d.length} already on it; do not launch`); return 1; }
   let merged = [];
@@ -1367,6 +1449,19 @@ export function resolveRecipient(to, blocks, { backup = false } = {}) {
   if (newest?.session && to !== newest.session && lineageOrchestrators(blocks).has(to))
     return { session: newest.session, why: `${to} is a retired orchestrator; its successor (${where})` };
   return { session: to, why: to === newest?.session ? `the newest orchestrator (${where})` : "not an orchestrator in the block chain: sent as given" };
+}
+
+/** Retro R10 A4 (#13426): 6 of 6 workers at 18–19Z on 2026-12-17 got `no-orchestrator` ("not a complete orchestrator
+ *  record") from `send orchestrator` and improvised a raw send_message. The one fallback: the newest Claude block of this
+ *  scope that names a session and a timestamp, complete or not (by a Board login). null when none does. Pure. */
+export function fallbackOrchestrator(texts, authors = null, scope = null, { logins } = {}) {
+  const items = [].concat(texts || []), found = [];
+  for (let i = 0; i < items.length; i++) {
+    if (!trustedAuthor(authors?.[i], logins)) continue;
+    for (const b of parseOrchestratorBlocks([items[i]]).blocks) if (b.session && Number.isFinite(Date.parse(b.at))) found.push(b);
+  }
+  const b = newestBlock(scopeBlocks(found, scope));
+  return b ? { session: b.session, source: "fallback", why: `the newest block naming a session (block at ${b.at}); no complete orchestrator record routes for this account, so confirm the session is live (get_session) before send_message` } : null;
 }
 
 /** The spec with its tip set to paused while `hold` (a Board comment) stands; unchanged otherwise. Pure. */
@@ -1444,6 +1539,19 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     log(`= brief sync #${rest[0]} — send_message the text above to the live standing sync worker (\`dup --sync ${rest[0]}\` names it; none live: render a SYNC launch)`);
     return 0;
   }
+  if (cmd === "fit") {
+    // R1 (#13753): each role's launch (first turn + the skills it loads) and the working room its STOP AT leaves.
+    const ctx = contextCaps(), role = flag(rest, "--role"), extra = (flag(rest, "--skills") || "").split(",").filter(Boolean);
+    if (!ctx) { log("= brief cannot-judge — tests/data/fleet-roles.json has no context"); return 3; }
+    const roles = role ? [role] : Object.keys(ctx.caps || {});
+    for (const r of roles) {
+      const spec = { capRole: r, role: r, skills: extra, stopAt: ctx.caps?.[r] || undefined };
+      const z = roomK(spec, ctx);
+      const L = z || launchK(spec, ctx);
+      log(`= brief fit ${r} — launch ~${L.launchK}k (first turn ${L.firstK}k + skills ${L.skillsK}k${L.skills.length ? `: ${L.skills.map((x) => `${x.name} ${x.k}k`).join(", ")}` : ""})${z ? ` · STOP AT ${z.stopAt} ≈ ${z.budgetK}k · room ${z.roomK}k${z.rows != null ? ` · ~${z.rows} rows at ${z.rowK}k` : ""}` : " · no STOP AT (compacts in place)"}`);
+    }
+    return 0;
+  }
   if (cmd === "role") {
     let r;
     let acct;
@@ -1514,11 +1622,12 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }
     const { blocks, skipped } = rotationVerdict(board.texts, board.authors, scope);
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
-    const res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
+    let res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
+    if (res.code === "no-orchestrator") res = fallbackOrchestrator(board.texts, board.authors, scope) || res;
     if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(); return res.code === "usage" ? 2 : 1; }
     if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
     log(res.session);
-    log(`= brief send ${res.session} — ${res.why}; call send_message {session_id: "${res.session}"} with the message below`);
+    log(`= brief send ${res.session} — ${res.why} [source: ${res.source || "board"}]; call send_message {session_id: "${res.session}"} with the message below`);
     log(message);
     if (accountNote(scope)) log(accountNote(scope));
     notes();

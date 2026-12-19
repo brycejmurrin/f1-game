@@ -42,6 +42,7 @@ function load() {
 const RUNG_INPUTS = {
   v0: () => populatedCareerBody(),
   v1: () => populatedCareerBody({ v: 1, briefStake: { year: 2026, round: 1, committed: true, escrow: 50 }, sponsorPicks: { "2026:1": 0 } }),
+  v3: () => populatedCareerBody({ v: 3, splitGrant: true }),
 };
 
 test("CAREER_V equals the number of rungs in CAREER_MIGRATIONS (source-slice)", () => {
@@ -91,6 +92,8 @@ test("each ladder rung keeps populated history, tally, results, parts and dev", 
         assert.deepEqual(c.sponsorPicks, {}, `${name}: v1->v2 clears sponsorPicks by design`);
       }
       if (v === 3) assert.equal(c.splitGrant, true, `${name}: v2->v3 sets splitGrant`);
+      if (v === 4) assert.equal(c.talks, null, `${name}: v3->v4 seeds talks`);
+      if (v === 5) assert.equal(c.mediaRound, null, `${name}: v4->v5 sets mediaRound`);
     }
   }
 });

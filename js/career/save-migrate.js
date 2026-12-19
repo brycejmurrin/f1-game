@@ -5,7 +5,7 @@
 
 const SaveMigrate = (function () {
 
-  const CAREER_V = 3;
+  const CAREER_V = 5;
   // #10893. CAP mirrors career.js CAREER_SEASONS. SPARE_PAST_CAP false drops the mark.
   const SPARE_PAST_CAP = true;
   const CAREER_SEASON_CAP = 5;
@@ -18,6 +18,10 @@ const SaveMigrate = (function () {
     // (#5043), so it owes cleanParts ONE split grant. A pending flag, not the
     // grant itself: the ladder can run before Parts loads (#8421).
     (c) => { c.splitGrant = true; },
+    // v3 -> v4: live silly-season talks (#13586). Absent on an older save means no choice yet.
+    (c) => { c.talks = c.talks && typeof c.talks === "object" && !Array.isArray(c.talks) ? c.talks : null; },
+    // v4 -> v5: post-race media — once-per-round marker (#13577).
+    (c) => { if (!("mediaRound" in c)) c.mediaRound = null; },
   ];
 
   // VM harnesses may load this without js/core/log.js.
@@ -267,6 +271,14 @@ const SaveMigrate = (function () {
     return deal;
   }
 
+  function cleanTalks(t) {
+    if (!t || typeof t !== "object" || Array.isArray(t)) return null;
+    if (t.choice !== "loyal" && t.choice !== "open") return null;
+    const teamId = t.choice === "open" && typeof t.teamId === "string" && t.teamId ? t.teamId.slice(0, 32) : null;
+    if (t.choice === "open" && !teamId) return null;
+    return { year: yearIn(t.year) || 0, choice: t.choice, teamId };
+  }
+
   function clampSeat(seat, teamId) {
     const team = typeof Teams !== "undefined" && Teams && Array.isArray(Teams.LIST)
       ? Teams.LIST.find((t) => t && t.id === teamId) : null;
@@ -439,9 +451,16 @@ const SaveMigrate = (function () {
     // was, so a save written before the choice existed keeps the brief it had.
     career.objPick = career.objPick && typeof career.objPick === "object"
       && !Array.isArray(career.objPick) ? career.objPick : null;
+    // Last round that consumed the post-race media prompt; null = never (#13577).
+    if (!("mediaRound" in career)) career.mediaRound = null;
+    else if (career.mediaRound != null) {
+      const mr = Math.trunc(finiteNumber(career.mediaRound));
+      career.mediaRound = Number.isFinite(mr) && mr >= 0 ? mr : null;
+    }
     career.budgetLvl = clampTo(Math.trunc(finiteNumber(career.budgetLvl)), 0, BUDGET_LVL_MAX);
     career.facility = clampTo(Math.trunc(finiteNumber(career.facility)), 0, FACILITY_LIMIT);
     career.moves = rows(career.moves);
+    career.talks = cleanTalks(career.talks);
     // MY TEAM's hired seat: rows or null — `roster: {}` threw in wageBill().
     // Its numbers as cleanDeal's: wageBill() sums `salary`, and one "x" turned
     // career.money into NaN, saved as null and read back as 0.

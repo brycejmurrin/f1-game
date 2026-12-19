@@ -507,7 +507,9 @@ function buildResults(order, race) {
     card.append(heading, detail); els.resultsTable.appendChild(card);
   }
   if (badges && badges.length) els.resultsTable.appendChild(badgeCard(badges));
-  appendCoachCards(G, els.resultsTable, watched, tr, trN);   // INCIDENTS + COACH INSIGHT (results-coach.js)
+  appendCoachCards(G, els.resultsTable, watched, tr, trN, {
+    friend, order, sourceOf, dnfOf,
+  });   // STEWARDS + COACH INSIGHT (results-coach.js)
   const classification = rankingList(els.resultsTable, tr("results.raceClassification", null, "Race classification"), "race");
   order.forEach((c, i) => {
     const dnf = dnfOf(c);
@@ -632,6 +634,7 @@ function buildResults(order, race) {
       unsaved.textContent = tr("results.sessionOnly", null, "SESSION ONLY — this result has not been saved to this device.");
       box.appendChild(unsaved);
     }
+    if (typeof CareerMediaUi !== "undefined" && CareerMediaUi.append) CareerMediaUi.append(G, box, tr);
     els.resultsTable.appendChild(box);
   }
 

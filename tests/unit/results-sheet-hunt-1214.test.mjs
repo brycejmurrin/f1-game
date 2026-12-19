@@ -38,7 +38,7 @@ function boot({ cars = [], netPlay, globals = {} } = {}) {
   sb.window = sb;
   const ctx = vm.createContext(sb);
   seedLog(ctx); seedDom(ctx); seedSaveMigrate(ctx);
-  for (const f of ["js/career/season-cal.js", "js/race/race-control.js", "js/ui/results-story.js", "js/ui/results-coach.js"]) {
+  for (const f of ["js/career/season-cal.js", "js/race/race-control.js", "js/ui/results-story.js", "js/race/stewards-report.js", "js/ui/results-coach.js"]) {
     vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   }
   ensureGameModes(ctx);

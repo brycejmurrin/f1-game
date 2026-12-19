@@ -404,6 +404,7 @@ const FULL = [
   "js/ui/hud-skin.js",   // HudSkin: runtime team accent (skinAccent) — for GameHud
   "js/ui/hud-readouts.js",   // gap laps, ERS MJ/state, BB, blue flag, race DELTA trace, spoken HUD — for GameHud
   "js/ui/hud-relative.js",   // opt-in RELATIVE box: road neighbours ±2, gaps, laps up/down — for GameHud
+  "js/ui/hud-rel-energy.js", // rival FULL/OK/LOW energy pip on RELATIVE rows (#13574)
   "js/ui/hud-strategy.js",   // opt-in STRATEGY panel: tyre laps, pit loss, next stop, undercut cue — for GameHud
   "js/camera/cam-groups.js", // CamGroups: ONBOARD / COCKPIT_LAYOUT camera tables (hud-layout + hud.js read at eval)
   "js/ui/hud-layout-pack.js", // HudLayoutPack: phone 150% dock packer (HudLayout destructures it at eval)
@@ -1246,6 +1247,7 @@ const LAZY_RACE_SESSION = [
   "js/fx/visor-optics-port.js",  // VisorPort: the eye-port geometry (portBox/portPath/portImage; #9278 m2). Eval-time input of visor-optics
   "js/fx/visor-optics.js",     // Helmet optics bind to the live context before race entry; no title parse/compile cost.
   "js/input/touch-button-actions.js",
+  "js/input/adaptive-assists.js", // AdaptiveAssists: steps drivingHelp after clean laps / incidents (#13580)
   "js/data/garage-departure-motion.js",
   "js/garage/departure-wheels.js",
   "js/race/reliability.js",
@@ -1474,6 +1476,7 @@ const LAZY_XR = [
   "js/xr/xr-session.js", // XrSession: immersive-vr owner
   "js/xr/apex-xr.js",    // ApexXR: bootPick / detect (renderer-boot typeof-guards)
   "js/xr/xr-ui.js",      // XrUi: ENTER VR button
+  "js/xr/xr-hud.js",     // XrHud: cockpit HUD texture + comfort vignette
 ];
 // Call-time only (mapFrame / start / bootPick); order is the inject order.
 const LAZY_XR_EDGES = [
@@ -1483,6 +1486,7 @@ const LAZY_XR_EDGES = [
   ["js/xr/xr-input.js", "js/xr/xr-session.js"],
   ["js/xr/xr-session.js", "js/xr/xr-ui.js"],
   ["js/xr/apex-xr.js", "js/xr/xr-ui.js"],
+  ["js/xr/xr-ui.js", "js/xr/xr-hud.js"],
 ];
 
 // CAMERA TUNER + FLYBY SHOT EDITOR panels (~48 KB). Pause-menu authoring
@@ -1579,13 +1583,19 @@ const LAZY_RESULTS_SHEET = [
   "js/share/share-card-layout.js", // ShareCardLayout: ShareCard.render lays out before painting
   "js/share/share-card.js",        // ShareCard: Daily shareCard() loads this group first
   "js/share/share-card-chips.js",
-  "js/ui/results-coach.js",        // ResultsCoach: the INCIDENTS / COACH INSIGHT cards results-sheet destructures at eval
+  "js/race/stewards-report.js",    // StewardsReport: journal → steward rows, season clean tally (#13575)
+  "js/ui/results-coach.js",        // ResultsCoach: STEWARDS / COACH INSIGHT cards results-sheet destructures at eval
+  "js/career/career-media.js",   // CareerMedia: post-race press rules (#13577)
+  "js/career/career-media-ui.js", // CareerMediaUi: post-race press card (#13577)
   "js/ui/results-sheet.js",
   "js/ui/quali-sheet.js", // QualiSheet: paints only after a session ran (C1 #5807 moved it off the boot wall)
 ];
 const LAZY_RESULTS_SHEET_EDGES = [
   ["js/share/share-card-layout.js", "js/share/share-card.js"],
   ["js/ui/results-coach.js", "js/ui/results-sheet.js"],
+  ["js/career/career-media.js", "js/career/career-media-ui.js"],
+  ["js/career/career-media-ui.js", "js/ui/results-sheet.js"],
+  ["js/career/career.js", "js/career/career-media.js"],
 ];
 
 // DESKTOP DETAIL ABOVE ULTRA (EXTREME / CINEMA, docs/notes/DESKTOP-GRAPHICS-TIERS-2026-11-20.md; Bryce's B for
@@ -2446,6 +2456,7 @@ const FULL_TIERS = {
     "js/ui/hud-skin.js": "menu",
     "js/ui/hud-readouts.js": "menu",
     "js/ui/hud-relative.js": "menu",
+    "js/ui/hud-rel-energy.js": "menu",
     "js/ui/hud-strategy.js": "menu",
     "js/camera/cam-groups.js": "race",
     "js/ui/hud-layout-pack.js": "menu",

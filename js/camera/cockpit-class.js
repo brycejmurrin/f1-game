@@ -10,7 +10,7 @@ const CockpitClass = (function () {
 "use strict";
 const CLASSES = ["F2", "F3", "GT"];
 const SCOPED = { interior: true, helmetEye: true, lead: true };
-const F1_ONLY = { wheel: true, body: true, seat: true, halo: true, preset: true };
+const F1_ONLY = { wheel: true, body: true, seat: true, halo: true, pillar: true, preset: true };
 const DEFAULTS = { F2: { interior: "carbon" }, F3: { interior: "team", lead: 0.45 }, GT: { helmetEye: "upright", lead: 0.3 } };
 /** @type {() => string} */
 let read = () => "";

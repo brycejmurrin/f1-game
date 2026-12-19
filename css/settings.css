@@ -640,8 +640,8 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
 /* CLASS CARS (#12898, body[data-car-class] from js/camera/cockpit-class.js). F2, F3 and GT draw their own wheel, body
    and cabin, so the F1-only COCKPIT rows (each with its help line) and the F1 tub preview go; GT's closed cabin takes
    INTERIOR too. None of them has a hybrid, so the energy review and forecast go; GT's fixed wing takes ACTIVE AERO. */
-body[data-car-class] :is(#pm-ckpreset, #pm-ckwheel, #pm-ckbody, #pm-ckseat, #pm-halo),
-body[data-car-class] :is(#pm-ckpreset, #pm-ckwheel, #pm-ckbody, #pm-ckseat, #pm-halo) + p { display: none; }
+body[data-car-class] :is(#pm-ckpreset, #pm-ckwheel, #pm-ckbody, #pm-ckseat, #pm-halo, #pm-ckpillar),
+body[data-car-class] :is(#pm-ckpreset, #pm-ckwheel, #pm-ckbody, #pm-ckseat, #pm-halo, #pm-ckpillar) + p { display: none; }
 body[data-car-class] :is(#ckpreview, #pm-last-lap-energy, #pm-energy-forecast) { display: none; }
 body[data-car-class="GT"] :is(#pm-ckint, #pm-ckint + p, #pm-aero, #pm-aero + p) { display: none; }
 } /* @layer components */

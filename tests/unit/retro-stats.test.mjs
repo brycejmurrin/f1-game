@@ -5,10 +5,12 @@ import "../helpers/git-fixture-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pct, dur, landingMerge, isSync, replay, conflictReplay, renderConflicts, queueWaits, renderQueue, boardingGaps, renderBoarding,
-  fetchBoarding, transcriptStats, cleanPrefix, readShareLine, parseArgs, deployRefLag, staleRefMessage, cardNames, agentSpawns, agentRows, renderAgents } from "../../tools/ci/retro-stats.mjs";
+  fetchBoarding, transcriptStats, cleanPrefix, readShareLine, parseArgs, deployRefLag, staleRefMessage,
+  storeAdd, storeRecords, storeNeed, renderStoreList, packBody, parsePack, storePull, fetchComments, PACK_MAX, cardNames, agentSpawns, agentRows, renderAgents } from "../../tools/ci/retro-stats.mjs";
 import { DEPLOY } from "../../tools/ci/github-api.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -210,6 +212,97 @@ test("transcriptStats: a saved page's queued_notification PR wake counts as pr-w
   const page = fs.readFileSync(new URL("../fixtures/session-transcript/waits-wake-page.json", import.meta.url), "utf8");
   const waits = transcriptStats([page]).lines.join("\n").split("\n").find((l) => l.startsWith("= waits"));
   assert.equal(waits, "= waits 2 gaps ≥ 3m · total 22m · pr-wake 1 (12m) · message 1 (10m)", "no gap is other");
+});
+
+// ---- store (D-089 R3): one transcript read per window, on a fixture store under artifacts/tmp ----
+const storeEv = (sec, k, body) => ({ created_at: `2026-12-08T10:00:0${sec}Z`, [k]: { uuid: `r${sec}`, internal_anthropic_catchall: body } });
+const STORE_PAGE = JSON.stringify({ ccr: { has_more: false, data: [
+  storeEv(1, "user", { message: { role: "user", content: "fix #1" } }),
+  storeEv(2, "assistant", { message: { content: [{ type: "tool_use", id: "c1", name: "Bash", input: { command: "git status" } }] } }),
+  storeEv(3, "result", { subtype: "success", num_turns: 1, duration_ms: 1000, total_cost_usd: 1.5 }),
+] } });
+const META = { created: "2026-12-08T09:00:00Z", updated: "2026-12-08T11:00:00Z", cost: 1.5 };
+const W = "2026-12-08T09Z-48h";
+const fixtureStore = () => {
+  const root = mkTmpDir("retro-store-");
+  storeAdd({ root, window: W, session: "session_aaaaaa01", texts: [STORE_PAGE], meta: META, now: () => new Date("2026-12-09T00:00:00Z") });
+  return root;
+};
+
+test("store add: reads a session's pages once into <window>/<session>.json; a repeat refuses, --force re-reads; a foreign page is UNREAD", () => {
+  const root = fixtureStore();
+  const [r] = storeRecords(root, W);
+  assert.deepEqual([r.session, r.window, r.pages, r.cost, r.unread], ["session_aaaaaa01", W, 1, 1.5, null]);
+  assert.equal(r.lines.at(-1), "= read 1/1 pages · 3/3 events (100%)");
+  assert.ok(fs.existsSync(path.join(root, W, "session_aaaaaa01.json")));
+  assert.throws(() => storeAdd({ root, window: W, session: "session_aaaaaa01", texts: [STORE_PAGE], meta: META }), /already in the store .*--force/);
+  assert.equal(storeAdd({ root, window: W, session: "session_aaaaaa01", texts: [STORE_PAGE], meta: META, force: true }).session, "session_aaaaaa01");
+  const late = storeAdd({ root, window: W, session: "session_bbbbbb02", texts: [STORE_PAGE], meta: { created: "2026-12-08T11:00:00Z", updated: "2026-12-08T12:00:00Z" } });
+  assert.equal(late.unread[0], "3 event(s) before the session was created (2026-12-08T11:00:00Z)");
+  assert.throws(() => storeAdd({ root, window: "../escape", session: "session_aaaaaa01", texts: [STORE_PAGE] }), /--window takes a slug/);
+  assert.throws(() => storeAdd({ root, window: W, session: "nope", texts: [STORE_PAGE] }), /--session/);
+});
+
+test("store list: every digest in the window, an UNREAD session named, one total line", () => {
+  const root = fixtureStore();
+  storeAdd({ root, window: W, session: "session_bbbbbb02", texts: [STORE_PAGE], meta: { created: "2026-12-08T11:00:00Z", updated: "2026-12-08T12:00:00Z" } });
+  const text = renderStoreList(W, storeRecords(root, W)).split("\n");
+  assert.equal(text[0], "session_aaaaaa01 (1/1 pages 100%)");
+  assert.equal(text[2], "  = tools 1 calls: Bash×1");
+  assert.equal(text.at(-2).split(" — ")[0], "session_bbbbbb02 UNREAD");
+  assert.equal(text.at(-1), `= store ${W} 2 sessions · 1 unread · $1.50 given`);
+  assert.deepEqual(storeRecords(root, "empty-window"), []);
+});
+
+test("store need: only the sessions with no record yet get a reader", () => {
+  const root = fixtureStore();
+  assert.deepEqual(storeNeed({ root, window: W, sessions: ["session_aaaaaa01", "session_cccccc03", "session_cccccc03"] }),
+    { need: ["session_cccccc03"], have: ["session_aaaaaa01"] });
+});
+
+test("store pack: one comment body under the limit; the block round-trips through parsePack", () => {
+  const root = fixtureStore();
+  const recs = storeRecords(root, W);
+  const body = packBody(W, recs);
+  assert.ok(body.length < PACK_MAX);
+  assert.equal(body.split(" Restore")[0], `retro-store ${W}: 1 session digests (0 unread).`);
+  assert.deepEqual(body.split("\n").slice(-5, -2), ["```retro-store", `window: ${W}`, "sessions: 1"]);
+  assert.deepEqual(parsePack(body), { window: W, records: recs });
+  assert.equal(parsePack("no block here"), null);
+  const big = Array.from({ length: 400 }, (_, i) => ({ ...recs[0], session: `session_x${i}`, lines: [crypto.randomBytes(200).toString("hex")] }));
+  assert.throws(() => packBody(W, big), /over 60000: split the window/);
+});
+
+test("store pull: restores a window from the retro issue's comments; a local record as new is kept, another login's pack skipped", () => {
+  const src = fixtureStore();
+  const body = packBody(W, storeRecords(src, W));
+  const pages = { 1: [{ user: { login: "someone-else" }, body }, { user: { login: "brycejmurrin" }, body: "measuring" }, { user: { login: "brycejmurrin" }, body }] };
+  const comments = fetchComments(13999, (u) => ({ json: pages[Number(/&page=(\d+)/.exec(u)[1])] || [] }));
+  assert.equal(comments.length, 3);
+  const dst = mkTmpDir("retro-pull-");
+  assert.deepEqual(storePull({ root: dst, window: W, comments }), { added: 1, kept: 0, packs: 1 });
+  assert.deepEqual(storeRecords(dst, W), storeRecords(src, W));
+  assert.deepEqual(storePull({ root: dst, window: W, comments }), { added: 0, kept: 1, packs: 1 });
+  assert.equal(storePull({ root: dst, window: "other-window", comments }).packs, 0);
+  assert.throws(() => fetchComments(1, () => ({ error: "HTTP 404" })), /comments of #1 page 1: HTTP 404/);
+});
+
+test("store CLI: usage refusals, then add → need → pack → pull --from offline", () => {
+  assert.throws(() => parseArgs(["store", "zap", "--window", W]), /store takes add \| list/);
+  assert.throws(() => parseArgs(["store", "list"]), /takes --window/);
+  assert.throws(() => parseArgs(["store", "need", "--window", W]), /session ids/);
+  assert.throws(() => parseArgs(["store", "pull", "--window", W]), /--issue <n> or --from/);
+  assert.equal(parseArgs(["store", "add", "--window", W, "--session", "session_aaaaaa01", "p.txt", "--force"]).files[0], "p.txt");
+  const root = mkTmpDir("retro-cli-"), page = path.join(root, "p.txt");
+  fs.writeFileSync(page, STORE_PAGE);
+  const run = (...a) => nodeRun("tools/ci/retro-stats.mjs", ["store", ...a, "--window", W, "--store", root]);
+  assert.equal(run("add", "--session", "session_aaaaaa01", page).stdout.trim().split("\n").at(-1), `= store add session_aaaaaa01 in ${W}: 1 pages`);
+  assert.equal(run("need", "session_aaaaaa01", "session_dddddd04").stdout, `session_dddddd04\n= need 1 of 2 sessions in ${W} (have 1)\n`);
+  const packed = run("pack", "--out", path.join(root, "pack.md"));
+  assert.equal(packed.status, 0);
+  const dst = mkTmpDir("retro-cli2-");
+  const pulled = nodeRun("tools/ci/retro-stats.mjs", ["store", "pull", "--window", W, "--from", path.join(root, "pack.md"), "--store", dst]);
+  assert.equal(pulled.stdout.trim(), `= pull ${W} 1 pack(s): 1 added, 0 kept (local and as new)`);
 });
 
 // #13551 J7a: spawns per agent card over a window, every card in .claude/agents/ listed (0 included). by_type is

@@ -18,15 +18,23 @@
 //                                                       # list_events pages (newest first): summary + tools, bash, denials, skills, agents,
 //                                                       # waits-by-cause tallies; with --created, a page that is another session's ends the
 //                                                       # read there (the clean prefix) and `= read k/N pages` reports the share
+//   node tools/ci/retro-stats.mjs store add --window <w> --session <session_…> <page.txt>... [--created <iso> --updated <iso> [--cost <usd>]] [--force]
+//                                                       # D-089 R3: read ONE session's pages once into the window's store
+//   node tools/ci/retro-stats.mjs store need --window <w> <session_…>...   # the sessions with no digest yet: spawn readers for these only
+//   node tools/ci/retro-stats.mjs store list --window <w>                 # every digest in the window: what a lens retro reads
+//   node tools/ci/retro-stats.mjs store pack --window <w> [--out <file>]  # ONE comment body (```retro-store) to post on the retro issue
+//   node tools/ci/retro-stats.mjs store pull --window <w> (--issue <n> | --from <file>)   # restore the window from that comment
+//                                                       # store root: scratch/retro-store (--store <dir> for another)
 //   node tools/ci/retro-stats.mjs agents <page.txt>... [--since <iso>] [--cards <dir>]   # children's saved list_events
 //                                                       # pages: spawns per agent card in the window, one row per card in
 //                                                       # .claude/agents/ (0-spawn cards included), from subagent_stats.by_type
 //   add --json to any subcommand for the rows instead of the text.
 //
 // conflicts without --ref compares origin/<deploy> with `git ls-remote` first: a lag refuses (exit 1) naming the fetch.
-// Exit: 0 printed, 1 unreadable input, a failed fetch or a stale origin/<deploy>, 2 usage, 3 not even the first transcript page is the session's (MISATTRIBUTED).
+// Exit: 0 printed, 1 unreadable input, a failed fetch or a stale origin/<deploy>, 2 usage, 3 not even the first transcript page is the session's (MISATTRIBUTED; `store add` stores it UNREAD).
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
@@ -221,6 +229,125 @@ export function transcriptStats(texts, meta = null) {
   return { lines: [summaryLine(summarize(rows)), tallyTools(rows), tallyBash(rows), tallyDenials(rows), tallySkills(rows), tallyAgents(rows), renderWaits(waitRows(events)), ...(share ? [share] : [])] };
 }
 
+// ---- store: one transcript read per window (D-089 R3) ---------------------------------------------------
+
+/** #13176 R3: 8 lens retros on one window each re-read the same sessions (72 session-reader spawns, $28.66), and the
+ *  pages died with each container. The store keeps ONE digest per session per window: `add` reads a session's saved
+ *  pages once (transcriptStats), `need` names the sessions still unread, `list` prints the digests a lens retro reads,
+ *  `pack` folds the window into ONE retro-issue comment body (gzip+base64 in a ```retro-store block, under GitHub's
+ *  65,536-char limit) and `pull` restores it in a fresh container. Layout: `<root>/<window>/<session>.json`. */
+export const STORE_ROOT = path.join(fileURLToPath(new URL("../..", import.meta.url)), "scratch", "retro-store");
+export const STORE_ACTIONS = ["add", "list", "need", "pack", "pull"];
+export const PACK_MAX = 60_000; // GitHub's comment limit is 65,536; gh-post appends the footer
+const WINDOW_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}$/;
+const SESSION_RE = /^(?:session|cse)_[A-Za-z0-9]{6,}$/;
+const PACK_LOGINS = ["brycejmurrin"]; // every agent posts as the owner's login; a pack by anyone else is not read
+const FENCE = "```";
+
+export function storeDir(root, window) {
+  if (!WINDOW_RE.test(String(window || ""))) throw new Error(`--window takes a slug of letters, digits and . _ + - (got ${JSON.stringify(window ?? "")})`);
+  return path.join(root, window);
+}
+const recordPath = (root, window, session) => path.join(storeDir(root, window), `${session}.json`);
+
+/** Every record of a window, by session id. A missing window is empty. */
+export function storeRecords(root, window) {
+  const dir = storeDir(root, window);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => SESSION_RE.test(f.replace(/\.json$/, "")) && f.endsWith(".json")).sort()
+    .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")));
+}
+
+/** Read one session's saved pages ONCE into the store. A session whose first page is not its own is stored `unread`
+ *  (so no lens retro re-reads it) and reported as such. A second add of the same session refuses unless `force`. */
+export function storeAdd({ root = STORE_ROOT, window, session, texts, meta = null, now = () => new Date(), force = false }) {
+  if (!SESSION_RE.test(String(session || ""))) throw new Error("store add takes --session <session_…>");
+  if (!texts?.length) throw new Error("store add takes the session's saved list_events pages");
+  const file = recordPath(root, window, session);
+  if (fs.existsSync(file) && !force) {
+    const old = JSON.parse(fs.readFileSync(file, "utf8"));
+    throw new Error(`${session} is already in the store for ${window} (added ${old.added}); read it with \`store list\`, or pass --force to re-read`);
+  }
+  const s = transcriptStats(texts, meta);
+  const rec = { v: 1, window, session, added: now().toISOString(), pages: texts.length,
+    created: meta?.created || null, updated: meta?.updated || null, cost: meta?.cost ?? null,
+    unread: s.misattributed || null, lines: s.lines || [] };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(rec, null, 1) + "\n");
+  return rec;
+}
+
+/** The sessions in `sessions` with no record yet: the only ones a reader is spawned for. Pure over the store. */
+export function storeNeed({ root = STORE_ROOT, window, sessions }) {
+  const have = new Set(storeRecords(root, window).map((r) => r.session));
+  const want = [...new Set(sessions)];
+  return { need: want.filter((s) => !have.has(s)), have: want.filter((s) => have.has(s)) };
+}
+
+const readShare = (r) => (r.lines.find((l) => l.startsWith("= read ")) || "").replace(/^= read (\S+) pages.*?\((\d+%)\).*/, "$1 pages $2");
+export function renderStoreList(window, recs) {
+  const cost = recs.reduce((s, r) => s + (Number.isFinite(r.cost) ? r.cost : 0), 0);
+  const unread = recs.filter((r) => r.unread).length;
+  return [...recs.flatMap((r) => r.unread
+    ? [`${r.session} UNREAD — ${r.unread.join("; ")}`]
+    : [`${r.session}${readShare(r) ? ` (${readShare(r)})` : ""}`, ...r.lines.map((l) => `  ${l}`)]),
+  `= store ${window} ${recs.length} sessions · ${unread} unread · $${cost.toFixed(2)} given`].join("\n");
+}
+
+/** The window's records as ONE comment body: a readable header, then gzip+base64 JSON in a ```retro-store block. */
+export function packBody(window, recs) {
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(recs))).toString("base64");
+  const body = `retro-store ${window}: ${recs.length} session digests (${recs.filter((r) => r.unread).length} unread). `
+    + `Restore with \`node tools/ci/retro-stats.mjs store pull --window ${window} --issue <this issue>\`.\n\n`
+    + `${FENCE}retro-store\nwindow: ${window}\nsessions: ${recs.length}\ngz: ${gz}\n${FENCE}`;
+  if (body.length > PACK_MAX) throw new Error(`the ${window} pack is ${body.length} chars, over ${PACK_MAX}: split the window`);
+  return body;
+}
+
+/** A comment body's ```retro-store block → { window, records } | null. Pure. */
+export function parsePack(body) {
+  const b = String(body || "").match(/```retro-store\n([\s\S]*?)```/);
+  if (!b) return null;
+  const field = (k) => (b[1].match(new RegExp(`^${k}:[ \\t]*(.*)$`, "m")) || [])[1]?.trim() || null;
+  const window = field("window"), gz = field("gz");
+  if (!window || !gz) return null;
+  return { window, records: JSON.parse(zlib.gunzipSync(Buffer.from(gz, "base64")).toString("utf8")) };
+}
+
+/** Restore a window's records from comment bodies (oldest first): a newer `added` replaces an older one, a record
+ *  already local and at least as new is kept. → { added, kept, packs } */
+export function storePull({ root = STORE_ROOT, window, comments }) {
+  const local = new Map(storeRecords(root, window).map((r) => [r.session, r]));
+  let added = 0, kept = 0, packs = 0;
+  for (const c of comments) {
+    if (c?.user && !PACK_LOGINS.includes(c.user.login)) continue;
+    const p = parsePack(c?.body);
+    if (!p || p.window !== window) continue;
+    packs++;
+    for (const r of p.records) {
+      if (!SESSION_RE.test(String(r?.session || ""))) continue;
+      const have = local.get(r.session);
+      if (have && String(have.added) >= String(r.added)) { kept++; continue; }
+      fs.mkdirSync(storeDir(root, window), { recursive: true });
+      fs.writeFileSync(recordPath(root, window, r.session), JSON.stringify(r, null, 1) + "\n");
+      local.set(r.session, r);
+      added++;
+    }
+  }
+  return { added, kept, packs };
+}
+/** An issue's comments, every page (100 a page). */
+export function fetchComments(issue, get = api) {
+  const out = [];
+  for (let page = 1; page <= 30; page++) {
+    const r = get(`issues/${issue}/comments?per_page=100&page=${page}`);
+    if (r.error) throw new Error(`comments of #${issue} page ${page}: ${r.error}`);
+    out.push(...(r.json || []));
+    if ((r.json || []).length < 100) break;
+  }
+  return out;
+}
+
 // ---- agents: spawns per agent card over a window (#13551 J7a) -------------------------------------------
 
 /** Agent card names in `dir` (`.claude/agents/*.md`, the frontmatter `name:`, else the file stem; README skipped). */
@@ -278,8 +405,8 @@ export function renderAgents(rows, { sessions, active }, since = "") {
 // ---- CLI ------------------------------------------------------------------------------------------------
 
 function gitRun(args, cwd) { return spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 << 20, timeout: 120_000 }); }
-const VALUE = ["--since", "--ref", "--run", "--save", "--from", "--created", "--updated", "--cost", "--cards"];
-const BOOL = ["--json", "--help"];
+const VALUE = ["--since", "--ref", "--run", "--save", "--from", "--created", "--updated", "--cost", "--window", "--session", "--issue", "--out", "--store", "--cards"];
+const BOOL = ["--json", "--help", "--force"];
 const usageText = () => fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^\/\/ {3}(node |add )|^\/\/ {50,}#/.test(l)).map((l) => l.slice(3)).join("\n");
 
 export function parseArgs(argv) {
@@ -289,11 +416,20 @@ export function parseArgs(argv) {
     const a = argv[i];
     if (VALUE.includes(a)) o[a.slice(2)] = argv[++i];
     else if (a === "--json") o.json = true;
+    else if (a === "--force") o.force = true;
     else if (a === "--help" || a === "-h") o.help = true;
     else o.files.push(a);
   }
   if (argv.includes("--help") || argv.includes("-h") || !argv.length) return { ...o, help: true };
-  if (!["conflicts", "queue", "boarding", "transcripts", "agents"].includes(o.cmd)) throw new Error(`unknown subcommand ${o.cmd}: conflicts | queue | boarding | transcripts | agents`);
+  if (!["conflicts", "queue", "boarding", "transcripts", "store", "agents"].includes(o.cmd)) throw new Error(`unknown subcommand ${o.cmd}: conflicts | queue | boarding | transcripts | store | agents`);
+  if (o.cmd === "store") {
+    o.action = o.files.shift();
+    if (!STORE_ACTIONS.includes(o.action)) throw new Error(`store takes ${STORE_ACTIONS.join(" | ")} (got ${o.action ?? "nothing"})`);
+    if (!o.window) throw new Error(`store ${o.action} takes --window <w>`);
+    if (o.action === "add" && !o.session) throw new Error("store add takes --session <session_…> and its saved pages");
+    if (o.action === "need" && !o.files.length) throw new Error("store need takes the window's session ids");
+    if (o.action === "pull" && !o.issue === !o.from) throw new Error("store pull takes --issue <n> or --from <file>");
+  }
   if (o.cmd === "queue" && !o.run && !o.files.length) throw new Error("queue takes saved jobs pages or --run <id>,<id>");
   if (o.cmd === "boarding" && !o.since && !o.from) throw new Error("boarding takes --since <iso> or --from <saved file>");
   if (o.cmd === "agents" && !o.files.length) throw new Error("agents takes the children's saved list_events pages");
@@ -305,6 +441,35 @@ export function parseArgs(argv) {
 }
 
 const readJson = (f) => parseJson(fs.readFileSync(path.resolve(f), "utf8"));
+
+function storeMain(o, out) {
+  const root = o.store ? path.resolve(o.store) : STORE_ROOT, w = o.window;
+  if (o.action === "add") {
+    const meta = o.created ? { created: o.created, updated: o.updated, ...(o.cost != null ? { cost: o.cost } : {}) } : null;
+    const r = storeAdd({ root, window: w, session: o.session, texts: o.files.map((f) => fs.readFileSync(path.resolve(f), "utf8")), meta, force: o.force });
+    out(r, r.unread ? `= store add ${r.session} UNREAD in ${w}: ${r.unread.join("; ")} — report this session unread` : [...r.lines, `= store add ${r.session} in ${w}: ${r.pages} pages`].join("\n"));
+    if (r.unread) process.exit(3);
+    return;
+  }
+  if (o.action === "need") {
+    const n = storeNeed({ root, window: w, sessions: o.files });
+    return out(n, [...n.need, `= need ${n.need.length} of ${n.need.length + n.have.length} sessions in ${w} (have ${n.have.length})`].join("\n"));
+  }
+  const recs = storeRecords(root, w);
+  if (o.action === "list") return out(recs, renderStoreList(w, recs));
+  if (o.action === "pack") {
+    if (!recs.length) throw new Error(`no records in the ${w} store: \`store add\` or \`store pull\` first`);
+    const body = packBody(w, recs), file = path.resolve(o.out || path.join(storeDir(root, w), "pack.md"));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, body + "\n");
+    return out({ file, sessions: recs.length, chars: body.length },
+      `= pack ${w} ${recs.length} sessions · ${body.length} chars → ${file}\npost it once: node tools/ci/gh-post.mjs --issue <retro issue> --body-file ${file}`);
+  }
+  const comments = o.from ? [{ body: fs.readFileSync(path.resolve(o.from), "utf8") }] : fetchComments(o.issue);
+  const p = storePull({ root, window: w, comments });
+  if (!p.packs) { console.error(`retro-stats: no \`\`\`retro-store block for ${w} in ${o.from || `#${o.issue}`}`); process.exit(1); }
+  out(p, `= pull ${w} ${p.packs} pack(s): ${p.added} added, ${p.kept} kept (local and as new)`);
+}
 
 function main() {
   let o;
@@ -320,6 +485,7 @@ function main() {
     const prs = conflictReplay({ since: o.since || "", ref: o.ref || `origin/${DEPLOY}` });
     return out(prs, renderConflicts(prs));
   }
+  if (o.cmd === "store") return storeMain(o, out);
   if (o.cmd === "queue") {
     let jobs = o.files.flatMap((f) => { const j = readJson(f); return Array.isArray(j) ? j : j.jobs || []; });
     for (const id of String(o.run || "").split(",").filter(Boolean)) {

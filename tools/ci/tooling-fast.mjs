@@ -78,7 +78,7 @@ import { writeOk, okPath, FRESH_MS } from "./guards-verdict.mjs";
 // The floor's data and the --changed selection live in their own modules (#7935 m6): this file runs the floor.
 // Every name they export is re-exported below, so callers of tooling-fast.mjs are unchanged.
 import { TOOLING_FAST_FILES, TIMINGS_FILE, LOCAL_TIMINGS_FILE, loadTimings, ciShardFiles } from "./lib/node-floor.mjs";
-import { syncMergePaths, syncMergeScope, selectSyncMerge, selectToolingFastChanged, TRAIN_HEAD_RE, guardsScope, mergeInProgress, mergeInProgressMessage }
+import { syncMergePaths, syncMergeScope, selectSyncMerge, selectToolingFastChanged, guardsSeedRoster, TRAIN_HEAD_RE, guardsScope, mergeInProgress, mergeInProgressMessage }
   from "./tooling-fast-select.mjs";
 export { TOOLING_FAST_FILES, TIMINGS_FILE, loadTimings, CI_SHARDS, shardsCoveringFiles, topicalPool, isPlanNeutralData,
   applyFileShard, ciShardFiles } from "./lib/node-floor.mjs";
@@ -88,7 +88,8 @@ export { buildToolingFastPinIndex, guardsRanFiles, NARROWABLE_INFRA, NARROW_INFR
   unifiedDiffContentLines, isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff,
   GROUPS_JSON, groupsMembershipDelta, classifyNarrowableInfra, GATE_VM_GROUP, gateVmPool, gateVmMatches,
   CSS_SCAN_TEST_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
-  buildDataDirReaders, selectToolingFastChanged, HELPER_ROUTE_MAX, helperRoute, groupsRowDelta, GROUPS_READER_KEYS, GUARDS_FULL_PATHS, GUARDS_HARD_FULL, TRAIN_HEAD_RE, guardsScope } from "./tooling-fast-select.mjs";
+  buildDataDirReaders, selectToolingFastChanged, selectAlwaysForChanged, TOOLING_FAST_ALWAYS_TESTS, filterAlwaysFiles, guardsSeedRoster,
+  HELPER_ROUTE_MAX, helperRoute, groupsRowDelta, GROUPS_READER_KEYS, GUARDS_FULL_PATHS, GUARDS_HARD_FULL, TRAIN_HEAD_RE, guardsScope } from "./tooling-fast-select.mjs";
 import { waiterCommand } from "./wait-for.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -350,7 +351,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   const guardFiles = new Set(runtime ? loadGroups().groups?.["test:guards"]?.files : []);
   const fullPasses = [];
   // The guards seed (below) reads its own roster: the hook's cache write needs no guard runtime, so neither does the seed.
-  const seedRoster = new Set(opts.guardsSeed ? loadGroups().groups?.["test:guards"]?.files || [] : []);
+  const seedRoster = new Set(opts.guardsSeed ? (opts.guardsSeedRoster || loadGroups().groups?.["test:guards"]?.files || []) : []);
   const seedPasses = [];
   const evidence = evidenceLog ? beginVerification({ logPath: evidenceLog, files: files.map(rel), source, runtime }) : null;
   if (evidence) emit(verificationMarker(evidence).replace(/^\[tooling-fast\] /, ""));
@@ -1029,6 +1030,10 @@ export function lastRepeat(text, log, livePid, { marker = path.join(ROOT, "artif
 export const AWAIT_FRESH_MS = 30_000;
 const hasVerdict = (text) => /^= (tooling-fast (passed|failed|killed by signal)|bg exit \d+)/m.test(text || "");
 
+/** Retro #13401 K4: a backgrounded --await caller reached for `sleep` or a tail of the task's .output (the poll guard
+ *  refused it 4x in 3 sessions). Printed once the run is started or attached: the wake is the task notification. */
+export const AWAIT_WAIT_BANNER = "next: the task notification wakes you; end the turn (never sleep, never tail the task's .output)";
+
 /** --await (#10554): start the floor (or attach to the live one: never a second), block until its verdict, then
  *  print the --last report. → { code, lines, attached }: lastReport's code; 124 at the timeout; 2 when the live run
  *  logs elsewhere (a foreground run). Every effect is injectable for the unit test. */
@@ -1049,6 +1054,7 @@ export async function awaitFloor(argv, { log = floorLogPath(), livePid = () => l
   }
   if (attached) out(`[tooling-fast] --await: attached to the live run${pid ? ` (pid ${pid})` : ""}; log=${rel}`);
   else { const r = start(argv.filter((a) => a !== "--await")); out(`[tooling-fast] --await pid=${r.pid} log=${rel}`); }
+  out(AWAIT_WAIT_BANNER);
   for (;;) {
     const text = read(log);
     if (hasVerdict(text)) return { ...lastReport(text, rel), attached };
@@ -1163,7 +1169,8 @@ export function changedSelection(parsed, { vsDeploy = changedVsDeploy, fetchBase
     : synced ? selectSyncMerge(synced)
     : { ...selectToolingFastChanged(diff.paths, { diffBase: diff.base.ref }), base: diff.base };
   if (local && staleBaseRefusal(diff.base, meta)) throw staleBaseError(diff.base, meta);
-  return { meta, scoped };
+  const paths = scoped?.paths ?? synced ?? diff?.paths ?? [];
+  return { meta, scoped, paths };
 }
 
 /** The STALE_DEPLOY_BASE error changedSelection throws (staleBaseRefusal's text). */
@@ -1292,9 +1299,10 @@ if (isMain) {
   }
   let files0 = parsed.files;
   let changedMeta = null;
+  let changedPaths = [];
   if (parsed.changed) {
     let scoped;
-    try { ({ meta: changedMeta, scoped } = changedSelection(parsed)); }
+    try { ({ meta: changedMeta, scoped, paths: changedPaths } = changedSelection(parsed)); }
     catch (e) {
       refuseBase(e);
       throw e;
@@ -1335,8 +1343,11 @@ if (isMain) {
     console.log(`[tooling-fast] --mutation: ${m.skipped.length} size-ratchet file(s) skipped${m.skipped.length ? ` (${m.skipped.map((f) => path.basename(f)).join(", ")})` : ""}; ` +
       "no guards-first stop, no guards seed, no source receipt: an audit verdict, never a floor");
   }
-  // Guards seed (row 7): a local --changed floor runs the whole guards roster, so its green seeds the commit's cache.
-  const topUp = changedMeta && local && !parsed.mutation ? guardsTopUp(files0, guardRoster, changedMeta) : [];
+  // Guards seed (row 7): a local --changed floor tops up test:guards files the selection lacks; path-gated always tests
+  // (ratchets, docs-integrity, …) only seed when the diff touches their scope (#13754 fix1).
+  const seedRoster = changedMeta && local && !parsed.mutation
+    ? guardsSeedRoster(guardRoster, changedPaths, changedMeta) : guardRoster;
+  const topUp = changedMeta && local && !parsed.mutation ? guardsTopUp(files0, seedRoster, changedMeta) : [];
   if (topUp.length) {
     files0 = [...files0, ...topUp];
     console.log(`[tooling-fast] guards-seed: +${topUp.length} test:guards file(s) so a green run seeds the pre-commit cache`);
@@ -1385,6 +1396,7 @@ if (isMain) {
     // so does a local --changed run that topped the roster up (guards seed, above).
     guardsFirst: (changedMeta ? changedMeta.widened || topUp.length : !parsed.files) && local && !parsed.mutation ? guardRoster : undefined,
     guardsSeed: Boolean(changedMeta) && local && !parsed.mutation,
+    guardsSeedRoster: changedMeta && local && !parsed.mutation ? seedRoster : undefined,
     jobs: parsed.jobs,
     bail: parsed.bail,
     quiet: parsed.quiet,

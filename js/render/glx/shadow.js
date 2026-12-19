@@ -35,6 +35,8 @@ void main() {
     const CAR_SHADOW_SIZE = 1024;                         // dynamic car-only shadow map (desktop tier)
     const LAMP_SHADOW_SIZE = 512;                         // nearest-floodlight spot map (desktop tier)
     const BLOCKER_SIZE = 512;                             // PCSS blocker target: texture AND its pass viewport
+    const _INV_COLOR = [gl.COLOR_ATTACHMENT0];             // hoisted: shadowEnd's blocker-pass DontCare
+    const _canInvalidate = typeof gl.invalidateFramebuffer === "function";
 
     let depthProg = null;
     let shadowMapFBO = null;
@@ -343,6 +345,10 @@ void main() {
       if (S.pcssEnabled) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, blockerFBO);
         gl.viewport(0, 0, BLOCKER_SIZE, BLOCKER_SIZE);
+        // The triangle overwrites every texel of the 512² target: DontCare the
+        // old contents so a tiler never LOADs 1 MB to open the pass (#13700;
+        // post.js bindOverwrite does the same for every fullscreen pass).
+        if (_canInvalidate) gl.invalidateFramebuffer(gl.FRAMEBUFFER, _INV_COLOR);
         useProg(blockerProg);
         // Attribute-less fullscreen triangle: bind the shared empty-ish VAO like
         // every other fullscreen pass (post.js) — whatever VAO the last caster

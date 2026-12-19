@@ -288,7 +288,10 @@ function loadBackendScripts(files, edges, opts) {
     W.clearTimeout(t);
     return !settled;
   };
+  // #13643: each await of a lazy load writes one Log line, so a load that never settles names its stage.
+  const step = (src, w) => { if (typeof Log !== "undefined" && Log.info) Log.info("game", "lazy load " + src + " awaits " + w); };
   const injectFile = async (src) => {
+    step(src, "the worker check");
     if (typeof UpdateCheck !== "undefined" && UpdateCheck.prepareLazyLoad && !(await UpdateCheck.prepareLazyLoad(generationScope))) return false;
     // Strict retry: already evaluated in this tab — no second <script>.
     if (strict && !evaluated.has(src) && await awaitStranded(src)) {
@@ -296,6 +299,7 @@ function loadBackendScripts(files, edges, opts) {
       return false;
     }
     if (strict && evaluated.has(src)) return true;
+    step(src, "its <script>");
     const optBust = opts && opts.cacheBust;
     if (deferInjectRetry) {
       const r = await injectOnce(src, optBust || 0);
@@ -317,6 +321,7 @@ function loadBackendScripts(files, edges, opts) {
   const inject = (src) => {
     if (!strict) return injectFile(src);
     const pending = evaluating.get(src);
+    if (pending) step(src, "a load already in flight");
     if (pending) return pending.then((ok) => {
       if (!ok) return false;
       try { return !opts.ready || !!opts.ready(src); } catch (_) { return false; }

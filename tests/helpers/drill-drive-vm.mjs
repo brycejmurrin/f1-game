@@ -6,7 +6,8 @@
  * hands on the wheel, never the drill's code (js/learn-drills/ may not read curvature, drill-registry.test.mjs).
  *
  *   const run = await drillDrive("grip");          // boot, launch, wait for the rolling start
- *   const r = run.drive(GRIP_SCRIPTS.trail());     // one run; the host's scored result, or null (no finish)
+ *   const r = run.drive(GRIP_SCRIPTS.trail());     // one rep: that rep's score, or null (no finish)
+ *   const s = run.drive(script, { until: "set" }); // on to the settled set: medal, store, card (drill-reps.mjs)
  *   run.retry();                                   // the coach's checkpoint, as the card's RETRY
  *
  * A pedal script is (ctx) => {throttle, brake, brakeLevel?} per 60 Hz frame, ctx = {toApex (m to the drill's
@@ -17,6 +18,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../../tools/lib/is-main.mjs";
+import { repWatch } from "./drill-reps.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -38,11 +40,14 @@ export async function drillDrive(id, opts = {}) {
   } catch (e) { g.close(); throw e; }
   const G = g.G, host = G.drills(), SoakRun = ev("SoakRun");
 
-  /** One run: frames until the host scores a finish (returns host.lastResult()) or maxS of race time (null).
-   *  onTick(ctx) runs after each frame, for a test's own per-tick reading. */
-  function drive(pedals, { maxS = 40, onTick } = {}) {
+  /** One rep (until "rep", the default) or the whole set (until "set": host.lastResult()), else null after maxS of
+   *  race time. A drill without reps settles on its one event either way. onTick(ctx) runs after each frame, for a
+   *  test's own per-tick reading. perRep() (until "set") gives each later rep a fresh script: GRIP_SCRIPTS latch. */
+  function drive(pedals, { until = "rep", maxS = 40, onTick, perRep } = {}) {
     if (host.state()?.result) throw new Error("drill-drive-vm: a result card is up; retry() first");
-    const st = { hold: 99, stalled: 0 };   // a rolling start: no ease-up from a standstill
+    const watch = repWatch(host, until);
+    let st = { hold: 99, stalled: 0 };   // a rolling start: no ease-up from a standstill
+    let rep = host.state()?.rep?.i;   // game.js ticks the host inside act()
     for (let i = 0; i < 60 * maxS; i++) {
       const base = SoakRun.control(G, st, 1 / 60);
       if (!base) return null;
@@ -50,7 +55,13 @@ export async function drillDrive(id, opts = {}) {
       const ctx = { toApex: d && Number.isFinite(d.apexProg) ? d.apexProg - G.player.prog : NaN, speed: G.player.speed, base, G };
       g.apex.act({ steer: base.steer, ...pedals(ctx) }, 1 / 60, 1);
       if (onTick) onTick(ctx);
-      if (host.state()?.result) return host.lastResult();
+      const r = watch(host.state()?.result ? host.lastResult() : null);
+      if (r) return r;
+      if (rep != null && host.state()?.rep?.i !== rep) {   // the next rep starts from the checkpoint, as a RETRY
+        rep = host.state()?.rep?.i;
+        st = { hold: 99, stalled: 0 };
+        if (perRep) pedals = perRep();
+      }
     }
     return null;
   }

@@ -174,7 +174,7 @@ var GameAudio = (function () {
   })();
   let layerIdleTimer = null;
   // One registry. Crowd, ERS and rivals register hooks instead of replacing
-  // GameAudio.startEngine / stopEngine. Idle order stays rivals, crowd, ers.
+  // GameAudio.startEngine / stopEngine. Idle order stays rivals, crowd, ers, kerb.
   // A name replaces its previous hooks. order defaults: rivals 10, crowd 20, ers 30.
   const LAYER_ORDER = { rivals: 10, crowd: 20, ers: 30 };
   const LAYER_KEY = typeof Symbol !== "undefined" && Symbol.for ? Symbol.for("apex.audioLayer") : null;
@@ -220,13 +220,12 @@ var GameAudio = (function () {
   function layerMod(name) {
     if (name === "rivals") return typeof RivalAudio !== "undefined" ? RivalAudio : null;
     if (name === "crowd") return typeof CrowdAudio !== "undefined" ? CrowdAudio : null;
+    if (name === "kerb") return typeof KerbRumble !== "undefined" ? KerbRumble : null;
     return typeof ErsLayer !== "undefined" ? ErsLayer : null;
   }
-  function idleLayers(on) {
-    callLayerIdle("rivals", layerMod("rivals"), on);
-    callLayerIdle("crowd", layerMod("crowd"), on);
-    callLayerIdle("ers", layerMod("ers"), on);
-  }
+  // kerb (#13713): stopEngineGraph detaches it, so its idle() only guards a layer still attached.
+  const IDLE_NAMES = ["rivals", "crowd", "ers", "kerb"];
+  function idleLayers(on) { for (let i = 0; i < IDLE_NAMES.length; i++) callLayerIdle(IDLE_NAMES[i], layerMod(IDLE_NAMES[i]), on); }
   function adoptAudioLayers() {
     // This IIFE has not assigned `var GameAudio` yet, so audio() is still the stub.
     const ga = GameAudioSignal.audio();
@@ -1216,7 +1215,6 @@ var GameAudio = (function () {
     if (scrubGain) scrubGain.gain.setTargetAtTime(0, t0, 0.04);
     if (lockGain) lockGain.gain.setTargetAtTime(0, t0, 0.04);
     if (surfGain) surfGain.gain.setTargetAtTime(0, t0, 0.06);
-    if (typeof KerbRumble !== "undefined" && KerbRumble.silence) KerbRumble.silence(t0);
     if (kerbGain) kerbGain.gain.setTargetAtTime(0, t0, 0.06);
     if (sprayGain) sprayGain.gain.setTargetAtTime(0, t0, 0.06);
     if (brakeGain) brakeGain.gain.setTargetAtTime(0, t0, 0.06);

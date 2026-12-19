@@ -183,3 +183,14 @@ test("BOOK-OWN #8585 C1: an unbooked row prints its measured value, growth and b
   assert.equal(overLine(r), "(tree) assertPinsAll: 10855 at ceiling 10883 — +10 pin(s) since the base fcacc7ba, 9 booked: +1 unbooked (BOOK-OWN)");
   assert.equal(overLine({ file: "f", metric: "lines", value: 120, ceiling: 100, over: 20 }), "f lines: 120 > ceiling 100 (+20)");
 });
+
+test("K9 (#13537): the OVER line names ratchets.mjs --explain", async () => {
+  // Lands with the GUARD-PATCH to ratchets.mjs (PROTECTED, D-084): red until Bryce applies it.
+  const m = await import("../../tools/check/ratchets.mjs");
+  assert.equal(m.EXPLAIN_CURE, "node tools/check/ratchets.mjs --explain");
+  const row = { file: "fileA", metric: "lines", value: 120, ceiling: 100, over: 20 };
+  for (const line of [m.overCliLine(row), m.overCliLine(row, " — breakdown: x"), m.overCliLine({ ...row, unbooked: 1 })]) {
+    assert.ok(line.endsWith(` — explain: ${m.EXPLAIN_CURE}`), line);
+  }
+  assert.ok(m.overCliLine(row).startsWith("OVER   fileA lines: 120 > ceiling 100 (+20)"));
+});

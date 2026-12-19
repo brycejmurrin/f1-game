@@ -1,4 +1,4 @@
-/* Apex 26 — CAREER driver market: the winter seat swaps (career.moves), market value and the offer ladder. Carved from career.js (#7879 m2); pure rules over the save Career hands in. */
+/* Apex 26 — CAREER driver market: the winter seat swaps (career.moves), market value, the offer ladder, and the live silly-season rumours. Carved from career.js (#7879 m2); pure rules over the save Career hands in. */
 const CareerMarket = (function () {
   "use strict";
 
@@ -6,13 +6,19 @@ const clamp = M4.clamp;
 
 const TOP_TIER = 1;      // tier 0-1: the seats worth taking
 const MID_TIER = 3;      // tier 2-3: where the climbers are
+const TALK_LOYAL_REP = 2;
+const TALK_DECLINE_REP = 2;
 
 // The market-value rung a team of `tier` asks for; the hub shows the ladder all season.
 function offerBar(tier) { return 92 - tier * 18; }
 
+// Two-thirds of the calendar, rounded up: round 16 of 24, round 2 of 3.
+function sillyFrom(rounds) { return Math.max(1, Math.ceil((rounds | 0) * 2 / 3)); }
+
 /**
  * ctx: { data() → the live save, rnd, gridSeats, isPlayerSeat, ratingOf, driverRec,
- * seasonDriverId, salaryFor, goalFor, ambition, teamOf } — Career's own helpers, read at call time.
+ * seasonDriverId, salaryFor, goalFor, ambition, teamOf, driverStandings, roundsTotal,
+ * seasonDone, era, sponsorAt, tierFinish } — Career's own helpers, read at call time.
  */
 function create(ctx) {
   const C = () => ctx.data();
@@ -88,9 +94,119 @@ function create(ctx) {
     return out;
   }
 
-  return { rolloverMarket, marketValue, makeOffers };
+  function sillyOpen() {
+    const career = C();
+    if (!career || ctx.seasonDone()) return false;
+    const n = ctx.roundsTotal();
+    return n > 0 && (career.season.round | 0) >= sillyFrom(n);
+  }
+
+  function willingTeams(mv) {
+    const career = C();
+    return Teams.LIST
+      .filter((t) => Teams.isReal(t) && t.id !== career.team && mv >= offerBar(t.tier))
+      .sort((a, b) => ctx.rnd(career.year, "silly", a.id) - ctx.rnd(career.year, "silly", b.id));
+  }
+
+  function drawRumours() {
+    const career = C();
+    if (!sillyOpen()) return [];
+    const n = 1 + Math.floor(ctx.rnd(career.year, "silly", "n") * 3);
+    if (career.flavour === "myteam") return myteamRumours();
+    const willing = willingTeams(marketValue(ctx.driverStandings()));
+    if (!willing.length) return [{ kind: "quiet", teamId: null, text: "No team is openly chasing you yet." }];
+    return willing.slice(0, n).map((t) => ({ kind: "interest", teamId: t.id, teamName: t.name,
+      text: t.name + " is monitoring you." }));
+  }
+
+  // Same outperform gate and poach draw as rolloverHire().
+  function myteamRumours() {
+    const career = C();
+    const hire = career.roster && career.roster[0];
+    const team = ctx.teamOf(career.team);
+    const stand = ctx.driverStandings();
+    const row = stand.find((r) => r.id === ctx.seasonDriverId(career.team, 1));
+    const pos = row ? row.pos : stand.length;
+    const watched = !!(hire && pos < (team ? ctx.tierFinish(team) : 12) - 4);
+    const poach = ctx.rnd(career.year, "hire", "poach") < 0.35;
+    const name = hire ? hire.name : "Your driver";
+    return [{ kind: watched && poach ? "poach" : watched ? "watch" : "quiet", teamId: null,
+      text: watched && poach ? name + " is being watched by the rest of the grid."
+        : watched ? "Paddock talk around " + name + ", nothing firm yet."
+        : "No serious poach talk around " + name + "." }];
+  }
+
+  function lastSponsor() {
+    const career = C();
+    if (career.flavour !== "myteam") return null;
+    let last = null;
+    for (let r = 0; r < (career.season.round | 0); r++) {
+      const sp = ctx.sponsorAt(r);
+      if (sp && r === sp.end) last = { label: sp.label, met: !!sp.met };
+    }
+    return last;
+  }
+
+  function paddock() {
+    const career = C();
+    if (!sillyOpen()) return null;
+    const rumours = drawRumours();
+    const era = ctx.era();
+    const talks = career.talks && typeof career.talks === "object" ? career.talks : null;
+    const expiring = !career.deal || !(career.deal.left > 1);   // OPEN TALKS only in the contract's last winter
+    return { rumours, moves: career.moves || [], sponsor: lastSponsor(), talks,
+      era: era ? { name: era.name, left: ctx.eraSeasonsLeft(), cats: era.cats || [] } : null,
+      canChoose: career.flavour !== "myteam" && !talks,
+      interested: rumours.filter((r) => expiring && r.teamId).map((r) => ({ teamId: r.teamId, teamName: r.teamName })) };
+  }
+
+  function chooseTalks(choice, teamId) {
+    const career = C();
+    if (!career || !sillyOpen() || career.flavour === "myteam" || career.talks) return false;
+    if (choice === "loyal") {
+      career.talks = { year: career.year, choice: "loyal", teamId: null };
+      return true;
+    }
+    if (choice !== "open" || typeof teamId !== "string" || !teamId) return false;
+    const news = paddock();
+    if (!news || !news.interested.some((t) => t.teamId === teamId)) return false;
+    career.talks = { year: career.year, choice: "open", teamId };
+    return true;
+  }
+
+  function settleTalks() {
+    const career = C();
+    const t = career && career.talks;
+    if (!t || t.choice !== "loyal") return;
+    career.rep = clamp(career.rep + TALK_LOYAL_REP, 0, 100);
+    career.talks = null;
+  }
+
+  function lockTalksOffer() {
+    const career = C();
+    const t = career && career.talks;
+    if (!t || t.choice !== "open" || !t.teamId) return;
+    if (!career.offers || !career.offers.length) { career.talks = null; return; }   // no market: the talk lapses
+    if (career.offers.some((o) => o.teamId === t.teamId)) return;
+    const team = ctx.teamOf(t.teamId);
+    if (!team || !Teams.isReal(team)) { career.talks = null; return; }
+    const years = career.offers[0] && career.offers[0].years ? career.offers[0].years : 1;
+    career.offers.push(offerFrom(team, years));
+  }
+
+  function settleTalksAccept(teamId) {
+    const career = C();
+    const t = career && career.talks;
+    if (!t) return;
+    if (t.choice === "open" && t.teamId && t.teamId !== teamId)
+      career.rep = clamp(career.rep - TALK_DECLINE_REP, 0, 100);
+    career.talks = null;
+  }
+
+  return { rolloverMarket, marketValue, makeOffers, paddock, chooseTalks,
+    settleTalks, lockTalksOffer, settleTalksAccept, sillyOpen, drawRumours };
 }
 
-return { create, offerBar };
+return { create, offerBar, sillyFrom };
 })();
 Object.freeze(CareerMarket);

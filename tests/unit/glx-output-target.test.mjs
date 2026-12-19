@@ -154,18 +154,21 @@ test("WebKit never invalidates the DEFAULT framebuffer; FBO targets keep theirs 
   // whose attachments are the default framebuffer's gl.COLOR / gl.DEPTH.
   const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
   const CHROME = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
-  const count = (userAgent) => {
+  const count = (userAgent, opts = {}) => {
     const h = bootGlx({ userAgent, extensions: ["EXT_color_buffer_float"] });
-    h.GLX.begin(h.frame()); h.GLX.present({}); h.reset();
-    h.GLX.begin(h.frame()); h.GLX.present({});
+    h.GLX.begin(h.frame()); h.GLX.present(opts); h.reset();
+    h.GLX.begin(h.frame()); h.GLX.present(opts);
     const inv = h.calls.filter((c) => c[0] === "invalidateFramebuffer");
     return { all: inv.length, def: inv.filter((c) => c[1][1].some((a) => a === h.gl.COLOR || a === h.gl.DEPTH)).length };
   };
   const safari = count(IPHONE), chrome = count(CHROME);
   assert.equal(safari.def, 0, "Safari/WebKit: no default-framebuffer invalidation");
   // The iPhone is on the cover path, where post colour targets CLEAR instead (next test);
-  // the scene-depth DontCare hint is still issued.
-  assert.ok(safari.all > 0, "Safari keeps an FBO DontCare hint (scene depth)");
+  // the scene-depth DontCare hint is still issued on a frame no pass reads depth in
+  // (#13700 removed the present() tail's dead sceneFBO round trip, which ran on every frame).
+  const noDepth = count(IPHONE, { ssao: 0, bloom: 0, godray: 0, reflect: 0, carReflect: 0, mist: 0 });
+  assert.equal(noDepth.def, 0, "Safari/WebKit: no default-framebuffer invalidation (no-depth frame)");
+  assert.ok(noDepth.all > 0, "Safari keeps an FBO DontCare hint (scene depth)");
   assert.ok(chrome.def > 0, "Chromium keeps the default-framebuffer hints");
 });
 

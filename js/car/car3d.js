@@ -1287,11 +1287,11 @@ const Car3D = (function () {
         for(let i=start;i<out.pos.length/3;i++) out.pos[i*3+1]=path[Math.floor((i-start)/ringSize)][1]+(out.pos[i*3+1]-path[Math.floor((i-start)/ringSize)][1])*0.64;
         CarMaterials.smoothSkin(out,start);
       }
-      // V pillar: two legs meet above the eye line so the phone-centre ray (x = 0) stays clear.
-      const stem = faired ? [[0.67,0.014,0.026],[0.95,0.026,0.028],[1.10,0.135,0.036]]
+      // SINGLE (default, #13656): the pre-#12966 centre stem, Y-blended when faired. V: two legs meet above the eye line, off the x = 0 ray.
+      const one = opts.pillar !== "v", stem = one ? (faired ? [[0.67,0.014,0.026],[0.90,0.018,0.025],[0.95,0.026,0.028],[1.00,0.045,0.031],[1.05,0.077,0.034],[1.10,0.135,0.036]] : [[0.67,0.014,0.026],[0.93,0.018,0.025],[1.059,0.060,0.031]]) : faired ? [[0.67,0.014,0.026],[0.95,0.026,0.028],[1.10,0.135,0.036]]
         : [[0.67,0.012,0.022],[1.02,0.010,0.016]];
       const stemStart=out.pos.length/3, span=stem.length-1, spread=opts.halo===7?1.35:1;
-      for (const sgn of [-1,1]) for (let i=0;i<span;i++) {
+      for (const sgn of one ? [0] : [-1,1]) for (let i=0;i<span;i++) {
         const ring = (v, t) => { const b = sgn*(0.100*(1-t)+0.048*t)*spread; return [[-v[1]*hk+b,v[0],0.62-v[2]*hk],[v[1]*hk+b,v[0],0.62-v[2]*hk],[v[1]*hk+b,v[0],0.62+v[2]*hk],[-v[1]*hk+b,v[0],0.62+v[2]*hk]]; };
         const a=ring(stem[i], i/span), b=ring(stem[i+1], (i+1)/span);
         for (let j=0;j<4;j++) addQuad(out,a[j],b[j],b[(j+1)%4],a[(j+1)%4],hc,hSurf);

@@ -9,6 +9,8 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import path from "node:path";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { carDrawVm } from "../helpers/car-draw-vm.mjs";
+import { gameSource, GAME_REL } from "../helpers/game-source.mjs";
 
 const MANIFEST = (await import("node:module")).createRequire(import.meta.url)("../../tools/manifest.cjs");
 const P = MANIFEST.PATHS;
@@ -262,7 +264,7 @@ function makeGpuHarness(opts = {}) {
     },
     // Present only when a test asks: most of this file pins the sync path.
     ...(opts.asyncPipelines ? {
-      createRenderPipelineAsync: async (desc) => { asyncDescs.push(desc); return { desc, async: true }; },
+      createRenderPipelineAsync: async (desc) => { asyncDescs.push(desc); return { desc, async: true, getBindGroupLayout: () => ({}) }; },
     } : {}),
     createQuerySet: () => ({ count: 2 }),
     createCommandEncoder: () => {
@@ -1686,7 +1688,8 @@ test("the lit-variant warm compiles through createRenderPipelineAsync, and first
   const gfx = await h.create();
   gfx.resize();
   await new Promise((r) => setTimeout(r, 20));   // the warm's setTimeout(0), then its promises
-  const warmed = h.asyncDescs.filter((d) => d.vertex && d.vertex.entryPoint === "vs_main");
+  // Lit variants only (pos + instance buffers): FX and post pipelines now compile async at boot too.
+  const warmed = h.asyncDescs.filter((d) => d.vertex && d.vertex.entryPoint === "vs_main" && d.vertex.buffers && d.vertex.buffers.length === 2);
   assert.ok(warmed.length >= 8, "every warm variant went through the async API (got " + warmed.length + ")");
   const blended = () => h.pipelineDescs.filter((d) => d && d.vertex && d.vertex.entryPoint === "vs_main" && d.fragment?.targets?.[0]?.blend);
   const syncBefore = blended().length;
@@ -1742,8 +1745,81 @@ test("a race-like frame after the boot warm compiles no pipeline synchronously (
   const minted = h.pipelineDescs.slice(before).map((d) => (d.fragment && d.fragment.entryPoint) + (d.depthStencil ? " bias " + d.depthStencil.depthBias + "/" + d.depthStencil.depthBiasSlopeScale : "") + " x" + (d.multisample ? d.multisample.count : 1));
   assert.deepEqual(minted, [], "the race frame compiled synchronously: " + minted.join(", "));
   // No duplicate warm requests: blend implies noAlphaWrite, so { alpha, noAlphaWrite } is the { alpha } key.
-  const keys = h.asyncDescs.filter((d) => d.vertex && d.vertex.entryPoint === "vs_main").map((d) => JSON.stringify([d.depthStencil, d.fragment.targets, d.primitive, d.multisample]));
+  const keys = h.asyncDescs.filter((d) => d.vertex && d.vertex.entryPoint === "vs_main" && d.vertex.buffers && d.vertex.buffers.length === 2).map((d) => JSON.stringify([d.depthStencil, d.fragment.targets, d.primitive, d.multisample]));
   assert.equal(new Set(keys).size, keys.length, "every warm entry is a distinct pipeline");
+});
+
+// #13707 row 2: the test above replays a HAND-written RACE list, so it drifts with the warm it guards. This one
+// records the opts the product hands gfx.draw: the real car-draw VM's race prime (the race's first frame) and
+// mirror pass, day and night, plus every hoisted draw-opts literal a race draw site passes (game.js world meshes in
+// all their day / night / wet variants, the car FX bags). An `alpha` field is animated (pulses, fades), so a
+// literal that carries one is also replayed blended. Every recorded bag, drawn after the boot warm in the mirror
+// (samples 1) and main (MSAA) passes, must hit a warmed lit variant: a new flag set or bias fails here, not mid-race.
+test("every lit key a race requests (car-draw VM day + night, hoisted draw opts) is in the boot warm list", async () => {
+  const LIT = ["alpha", "doubleSided", "noAlphaWrite", "depthBias", "decal", "noDepthTest", "depthCompare"];
+  const recorded = new Map();   // lit-relevant JSON -> opts
+  const keep = (o, from) => {
+    const bag = o || {};
+    const k = JSON.stringify(LIT.map((f) => (f === "alpha" ? (bag.alpha !== undefined && bag.alpha < 1) : bag[f] ?? null)));
+    if (!recorded.has(k)) recorded.set(k, { opts: { ...bag }, from });
+  };
+  // 1. VM race frames: the race prime and the mirror pass, day and night, chase and cockpit.
+  for (const cam of ["chase", "cockpit"]) for (const night of [false, true]) {
+    const v = carDrawVm({ cam, casters: true });
+    const { ctx, G } = v;
+    ctx.CockpitOpts = Object.assign({}, ctx.CockpitOpts, { wheel: () => "f1", wheelHasScreen: () => true, interior: () => "team" });
+    if (!ctx.Car3D.mirrorLightAnchors) ctx.Car3D.mirrorLightAnchors = () => [];
+    if (!ctx.Car3D.bodyStyleKey) ctx.Car3D.bodyStyleKey = () => "standard";
+    Object.assign(G, { raceTimeOfDay: night ? "night" : "day", track: { total: 5000, def: {} }, dashKph: (sp) => sp * 3.6, raceT: 0 });
+    G.gfx.draw = (_mesh, _m, o) => keep(o, "car-draw " + cam + (night ? " night" : " day"));
+    v.field((_c, i) => 1000 + i * 8);
+    v.carDraw.warmCarAssets();
+    assert.ok(v.carDraw.primeRace({ roughness: 0.3, carFinish: true }, night) > 0, "the race prime drew (" + cam + ")");
+    v.draw(v.mirror(), night);
+  }
+  const vmKeys = recorded.size;
+  // 2. Hoisted draw-opts literals in the race draw files (one-line `const _x = { … }` carrying a lit flag).
+  // game.js reads through gameSource(): the union with its carved modules, so a draw site that moves stays covered.
+  for (const rel of [GAME_REL, "js/car/car-draw.js", "js/car/car-mesh.js", "js/car/car-wheels.js", "js/car/cockpit-rig.js", "js/physics/debris-draw.js"]) {
+    const src = rel === GAME_REL ? gameSource() : await readFile(path.join(ROOT, rel), "utf8");
+    const sandbox = vm.createContext({});
+    const at = { filename: absSrc(rel) };
+    for (const m of src.matchAll(/(?:const|let)\s+(_\w+Bias)\s*=\s*(\[[^\]\n]*\])/g)) vm.runInContext(`var ${m[1]} = ${m[2]};`, sandbox, at);
+    for (const m of src.matchAll(/(?:\bconst\b|\blet\b|,)\s*(_\w+)\s*=\s*(\{[^{}\n]*\})/g)) {
+      const [, name, lit] = m;
+      if (!LIT.some((f) => lit.includes(f))) continue;
+      // Read at a draw site: game.js picks some through a local (`const m = night ? _wmTerrainN : …`).
+      if ((src.match(new RegExp(`\\b${name}\\b`, "g")) || []).length < 2) continue;
+      const o = vm.runInContext(`(${lit})`, sandbox, at);
+      keep(o, rel + " " + name);
+      if (o.alpha !== undefined) keep({ ...o, alpha: 0.5 }, rel + " " + name + " (animated alpha)");
+    }
+  }
+  assert.ok(vmKeys >= 3, "the VM frames requested several flag sets (got " + vmKeys + ")");
+  assert.ok(recorded.size > vmKeys, "the hoisted literals added the world-mesh biases");
+  // 3. Replay every recorded bag after the boot warm, mirror then main pass.
+  const h = makeGpuHarness({ asyncPipelines: true, reflectTextures: true });
+  const gfx = await h.create();
+  gfx.resize();
+  await new Promise((r) => setTimeout(r, 30));   // the warm's setTimeout(0), then its promises
+  const mesh = gfx.createMesh({ pos: [0, 0, 0, 1, 0, 0, 0, 0, 1], nrm: [0, 1, 0, 0, 1, 0, 0, 1, 0],
+    col: [1, 1, 1, 1, 1, 1, 1, 1, 1], idx: [0, 1, 2] });
+  const M = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const misses = [];
+  const replay = (pass) => {
+    for (const { opts, from } of recorded.values()) {
+      const n = h.pipelineDescs.length;
+      gfx.draw(mesh, M, opts);
+      if (h.pipelineDescs.slice(n).some((d) => d && d.vertex && d.vertex.entryPoint === "vs_main")) misses.push(pass + ": " + from + " " + JSON.stringify(opts));
+    }
+  };
+  assert.equal(gfx.mirrorBegin({}, 256, 128), true);
+  replay("mirror");
+  gfx.mirrorEnd();
+  assert.equal(gfx.begin({}), true);
+  replay("main");
+  gfx.present({});
+  assert.deepEqual(misses, [], "lit keys missing from the boot warm list (wgx.js warm[]):\n" + misses.join("\n"));
 });
 
 test("WGX source keeps the proven parity fixes", () => {
@@ -1860,7 +1936,7 @@ test("WGX LIT keeps high-severity GLX parity sites", () => {
   assert.match(CHUNKS_SOURCE, /crAA = max\(0\.075, 0\.015 \+ max\(fwWpos\.x, fwWpos\.z\) \* 0\.9\)/);
   // Baked MAT samples use footprint LOD — locked LOD 0 made distant tarmac bare.
   assert.match(CHUNKS_SOURCE, /fn matTexLod\(/);
-  assert.match(CHUNKS_SOURCE, /textureSampleLevel\(matAlbedoTex, matSamp, tuv, mid, matTexLod/);
+  assert.match(CHUNKS_SOURCE, /textureSampleLevel\(matAlbedoTex, matSamp, tuv, matTexSlot\(mid\), matTexLod/);
   // max(ddx,ddy) LOD is the grazing smear; GLX aniso needs a geometric mean.
   assert.match(CHUNKS_SOURCE, /log2\(sqrt\(sx \* sy\)\)/);
   assert.doesNotMatch(
@@ -1875,13 +1951,13 @@ test("WGX LIT keeps high-severity GLX parity sites", () => {
   // hoist was collapsed — WGSL allows non-uniform layer/UV expressions, only
   // the CALL must sit in uniform CF) keeps implicit LOD + anisotropy — GLX
   // texture() parity. Must sit BEFORE the front_facing branch (non-uniform).
-  const packSample = CHUNKS_SOURCE.indexOf("textureSample(matAlbedoTex, matSamp, uvSel, midClamp)");
+  const packSample = CHUNKS_SOURCE.indexOf("textureSample(matAlbedoTex, matSamp, uvSel, matTexSlot(midClamp))");
   const ffBranch = CHUNKS_SOURCE.indexOf("if (!ff && !isRoadDraw) { N = -N; }");
   assert.ok(packSample > 0 && ffBranch > packSample,
     "MAT pack textureSample must be hoisted before the front_facing branch");
   assert.match(CHUNKS_SOURCE, /albedo \* litPack\.rgb \* 2\.0/);
   // The normal-pack sample rides the same UV/layer selection (walls included).
-  const packNrmSample = CHUNKS_SOURCE.indexOf("textureSample(matNormalTex, matSamp, uvSel, midClamp)");
+  const packNrmSample = CHUNKS_SOURCE.indexOf("textureSample(matNormalTex, matSamp, uvSel, matTexSlot(midClamp))");
   assert.ok(packNrmSample > 0 && ffBranch > packNrmSample,
     "normal pack textureSample must be hoisted before the front_facing branch");
   assert.doesNotMatch(

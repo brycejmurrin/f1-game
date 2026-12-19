@@ -13,8 +13,11 @@
 //                    changelog line, an import): keep the tip's additions, then the branch's. Needs the diff3 base
 //                    section to prove nothing was edited or removed; a trailing comma is fixed for list items; two
 //                    additions with the same key (`"key":`, a table row's first cell) are a real clash.
-//   decision         docs/DECISIONS.md rows: the tip's `D-NNN` stands (it landed), the branch's new rows renumber
-//                    past the tip's highest id; the caller rewrites the branch's own citations (rewriteCitations).
+//   decision         docs/DECISIONS.md rows: the tip's row stands (it landed). New rows take `D-#<issue>` (E1, #13426),
+//                    which cannot collide, so two appended rows are a plain union. A branch's legacy numbered row
+//                    (written before the rule) that clashes moves to `D-#<issue>` when the caller knows the branch's
+//                    issue (`issue`) and the next number would pass LAST_NUMBERED (92), else past the tip's highest; the caller rewrites the
+//                    branch's own citations (rewriteCitations).
 //
 // Anything else — a hunk where a side edited or removed lines, product code (js/, css/, index.html, sw.js) outside a
 // generated block, no base section — stays unresolved and is reported by line with its reason: that is a hand merge.
@@ -120,21 +123,46 @@ export function unionHunk(h, { json = false, tail = false, md = false, list = js
 }
 
 const DROW = /^\|\s*D-(\d+)\s*\|/;
+const IDROW = /^\|\s*(D-#\d+[a-z]?)\s*\|/;
 const pad = (n, w) => String(n).padStart(w, "0");
 
-/** DECISIONS.md: renumber the branch's new rows past every id the tip's side of the file holds. Mutates nothing;
- *  → { parts, renumbered: [{from, to}] }. Only rows the branch ADDED in a hunk move; their own text is rewritten too. */
-export function renumberDecisions(parts) {
+/** The last sequential id (E1, #13426): D-001 up to LAST_NUMBERED (92) stay as they are; every later row is `D-#<issue>`, then
+ *  `D-#<issue>b`, `c`… for a second decision on one issue. knowledge-retention.test.mjs pins both. */
+export const LAST_NUMBERED = 92;
+/** A decision id as cited anywhere: the legacy `D-NNN` or the issue-keyed `D-#<n>[a-z]`. */
+export const DECISION_ID = /(?<![A-Za-z0-9_-])D-(?:\d{3}|#\d+[a-z]?)(?![A-Za-z0-9])/g;
+
+/** The issue a branch name carries (`claude/<slug>-<n>`, `cursor/<topic>-<n>`), or null. Pure. */
+export function issueOfBranch(branch) {
+  const m = /-(\d{3,})$/.exec(String(branch || ""));
+  return m ? Number(m[1]) : null;
+}
+
+/** DECISIONS.md: move the branch's clashing numbered rows. Mutates nothing; → { parts, renumbered: [{from, to}] }.
+ *  Only numbered rows the branch ADDED in a hunk move; their own text is rewritten too. With `issue` they take
+ *  `D-#<issue>` (a suffix letter past any the tip already holds) once the next number would pass LAST_NUMBERED,
+ *  else the next number past the tip's highest. */
+export function renumberDecisions(parts, { issue = null } = {}) {
   const tipIds = new Set();
-  for (const p of parts) for (const l of isHunk(p) ? p.theirs : p.text) { const m = DROW.exec(l); if (m) tipIds.add(Number(m[1])); }
+  const tipKeyed = new Set();
+  for (const p of parts) for (const l of isHunk(p) ? p.theirs : p.text) {
+    const m = DROW.exec(l); if (m) tipIds.add(Number(m[1]));
+    const k = IDROW.exec(l); if (k) tipKeyed.add(k[1]);
+  }
   const baseOrTip = (h) => new Set([...(h.base || []), ...h.theirs].map(norm));
   let next = Math.max(0, ...tipIds) + 1;
+  const keyed = () => {
+    for (const s of ["", ..."bcdefghijklmnopqrstuvwxyz"]) { const id = `D-#${issue}${s}`; if (!tipKeyed.has(id)) { tipKeyed.add(id); return id; } }
+    return null;
+  };
   const renumbered = [];
   for (const h of parts.filter(isHunk)) {
     const old = baseOrTip(h);
     for (const l of h.ours) {
       const m = DROW.exec(l);
       if (!m || old.has(norm(l))) continue;
+      const id = issue != null && next > LAST_NUMBERED ? keyed() : null;
+      if (id) { renumbered.push({ from: `D-${m[1]}`, to: id }); continue; }
       const want = next++;
       if (Number(m[1]) !== want) renumbered.push({ from: `D-${m[1]}`, to: `D-${pad(want, m[1].length)}` });
     }
@@ -166,12 +194,12 @@ export function rewriteCitations(text, added, renumbered) {
 /** Cure one conflicted file's text. `wholeGenerated`: a generator writes the whole file (take the tip; regen).
  *  → { text, cures: [{line, shape}], hand: [{line, why}], regen, renumbered }. `text` keeps the markers of every hunk
  *  in `hand`, so a partial cure still leaves an honest file for the hand merge. */
-export function cureConflictText(path, text, { wholeGenerated = false } = {}) {
+export function cureConflictText(path, text, { wholeGenerated = false, issue = null } = {}) {
   const parsed = parseConflicts(text);
   if (parsed.error) return { text, cures: [], hand: [{ line: 0, why: parsed.error }], regen: false, renumbered: [] };
   let { parts } = parsed;
   let renumbered = [];
-  if (path === DECISIONS) ({ parts, renumbered } = renumberDecisions(parts));
+  if (path === DECISIONS) ({ parts, renumbered } = renumberDecisions(parts, { issue }));
   const opts = listOpts(path);
   const cures = [];
   const hand = [];
@@ -249,14 +277,14 @@ export function resolveText(text, mode, path = "") {
  *  `files`: [{ path, text|null (null: not a plain content conflict — modify/delete, binary) }]; `deployCureable(p)`
  *  and `wholeGenerated(p)` are the caller's predicates. → { deploy, cured: [{path, text, cures, regen, renumbered}],
  *  hand: [{path, why}] }. Pure. */
-export function planConflictCures(files, { deployCureable = () => false, wholeGenerated = () => false } = {}) {
+export function planConflictCures(files, { deployCureable = () => false, wholeGenerated = () => false, issue = null } = {}) {
   const deploy = [];
   const cured = [];
   const hand = [];
   for (const f of files) {
     if (deployCureable(f.path)) { deploy.push(f.path); continue; }
     if (f.text == null) { hand.push({ path: f.path, why: "not a content conflict (modify/delete, rename or binary)" }); continue; }
-    const r = cureConflictText(f.path, f.text, { wholeGenerated: wholeGenerated(f.path) });
+    const r = cureConflictText(f.path, f.text, { wholeGenerated: wholeGenerated(f.path), issue });
     if (r.hand.length) hand.push({ path: f.path, why: r.hand.map((x) => (x.line ? `line ${x.line}: ${x.why}` : x.why)).join("; ") });
     else cured.push({ path: f.path, text: r.text, cures: r.cures, regen: r.regen, renumbered: r.renumbered });
   }

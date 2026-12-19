@@ -1,7 +1,9 @@
 /* drill-harvest-vm.test.mjs — LEARN's Monza Harvest Stop (js/learn-drills/harvest.js, #6559 step 11, #6550 D3a) end to
- * end in the real game VM, through DrillRegistry's host (tests/helpers/harvest-drill-vm.mjs). The drill runs solo: two
- * RETRY runs on one boot with the same brake point score the same accuracy, metres and medal; a late brake earns less,
- * no brake fails; the store fills part way down the stop and the harvest is clipped from then on (shown, not scored);
+ * end in the real game VM, through DrillRegistry's host (tests/helpers/harvest-drill-vm.mjs). The drill runs solo and
+ * a run is a set of 8 reps (reps {n: 8, pick: "best"}). One rep each: two RETRY reps on one boot with the same brake
+ * point score the same accuracy and metres, in the gold band; a late brake scores less, no brake fails. The one set:
+ * it settles after 8 reps on its best rep's medal, saved under learnMedals.v1, and RETRY restarts it at rep 1 (#13601
+ * ruling 7844563241). The store fills part way down the stop and the harvest is clipped from then on (shown, not scored);
  * the display-only brake split sums to the deceleration and gives the motor nothing at a full store; end() reopens the
  * brake-blend lesson. The tiers are pinned to the VM runs in tests/data/learn-drill-refs.json "harvest" (regenerate:
  * node tests/helpers/harvest-drill-vm.mjs --write).
@@ -16,6 +18,7 @@ import { harvestDrill, deriveHarvestTiers, SLIP, REFS } from "../helpers/harvest
 
 const refs = JSON.parse(readFileSync(REFS, "utf8")).harvest;
 const at = (slip) => refs.runs.find(r => r.slip === slip);
+const plain = (v) => JSON.parse(JSON.stringify(v));   // VM-realm objects compare by value
 let run;
 before(async () => { run = await harvestDrill(); assert.ok(run.drive(null), "warm-up run"); });
 after(() => run?.close());
@@ -29,21 +32,20 @@ test("learn-drill-refs.json: the best stop and its ±SLIP neighbours, all clean,
   assert.deepEqual({ ...vm.runInContext("DrillRegistry.get('harvest').medals", run.g.ctx) }, refs.tiers, "the shipped medals are the VM tiers");
 });
 
-test("the same brake point scores the same: gold on two RETRY runs, saved under learnMedals.v1", () => {
+test("the same brake point scores the same on two RETRY reps, in the gold band", () => {
   const frame = at(0).frame;
   assert.ok(run.retry(), "RETRY");
   const a = run.drive(frame);
   assert.ok(run.retry(), "RETRY");
   const b = run.drive(frame);
+  assert.equal(a.rep, 1, "a RETRY starts the set at rep 1");
   assert.equal(a.clean, true, a.reason);
   assert.equal(a.value, at(0).value);
   assert.equal(a.offM, at(0).offM);
-  assert.equal(a.medal, "gold");
-  assert.deepEqual([b.value, b.offM, b.medal, b.clean], [a.value, a.offM, a.medal, a.clean]);
+  assert.ok(a.value >= refs.tiers.gold, `${a.value} % reaches gold (${refs.tiers.gold} %)`);
+  assert.deepEqual([b.value, b.offM, b.clean], [a.value, a.offM, a.clean]);
   assert.deepEqual(b.metrics, a.metrics);
-  const row = JSON.parse(run.g.sandbox.localStorage.getItem("apex26.learnMedals.v1"))["harvest|classic"];
-  assert.equal(row.medal, "gold");
-  assert.equal(row.best, a.value);
+  assert.equal(a.medal, undefined, "a rep carries no medal: the set settles it");
 });
 
 test("the store fills part way down the stop: harvest then clips, shown on the card and never in the score", () => {
@@ -57,22 +59,48 @@ test("the store fills part way down the stop: harvest then clips, shown on the c
   assert.ok(+metric("Motor share of braking") > 0 && +metric("Motor share of braking") < 50);
 });
 
-test("a late brake earns less, a much later one bronze; no brake overruns the marker and earns nothing", () => {
+test("a late brake scores less (silver band), a much later one bronze; no brake overruns the marker and scores 0", () => {
+  const { bronze, silver, gold } = refs.tiers;
   assert.ok(run.retry());
   const late = run.drive(at(0).frame + SLIP.silver);
   assert.equal(late.value, at(SLIP.silver).value);
   assert.ok(late.offM > 0, "late is long");
-  assert.equal(late.medal, "silver");
+  assert.ok(late.value >= silver && late.value < gold, `late ${late.value} % in silver [${silver}, ${gold})`);
   assert.ok(run.retry());
   const later = run.drive(at(0).frame + SLIP.bronze);
-  assert.equal(later.medal, "bronze");
+  assert.ok(later.value >= bronze && later.value < silver, `later ${later.value} % in bronze [${bronze}, ${silver})`);
   assert.ok(run.retry());
   const none = run.drive(null);
   assert.equal(none.clean, false);
   assert.equal(none.reason, "ran 100 m past the marker");
   assert.equal(none.value, 0);
-  assert.equal(none.medal, null);
-  assert.equal(run.G.store.get("learnMedals.v1", null)["harvest|classic"].medal, "gold", "the saved best medal stays");
+});
+
+test("a run is a set of 8 reps: RETRY restarts it at rep 1; it settles on the best rep's medal, saved under learnMedals.v1", () => {
+  // RETRY mid-set: one rep banked, then RETRY drops it and the set starts again at rep 1.
+  assert.ok(run.retry());
+  assert.deepEqual(plain(run.host.state().rep), { i: 1, n: 8, best: null });
+  assert.ok(run.drive(at(0).frame + SLIP.bronze));
+  assert.equal(run.host.state().rep.i, 2);
+  assert.ok(run.retry(), "RETRY");
+  assert.deepEqual(plain(run.host.state().rep), { i: 1, n: 8, best: null }, "RETRY restarts the set at rep 1");
+  // One set, each rep its own brake point: the best rep (the gold stop) is the one scored.
+  const slips = [SLIP.silver, SLIP.bronze, null, 0, SLIP.gold, SLIP.silver, SLIP.bronze, SLIP.gold];
+  const frames = slips.map(n => n == null ? null : at(0).frame + n);
+  const r = run.drive(frames, { until: "set", maxS: 8 * 30 });
+  assert.ok(r, "the set settled");
+  assert.equal(r.reps, 8, "the set settles after 8 reps");
+  assert.equal(run.host.state().result.value, r.value, "the card is up with the set's result");
+  assert.equal(r.value, at(0).value, "best rep: the stop on the marker");
+  assert.equal(r.offM, at(0).offM);
+  assert.equal(r.medal, "gold");
+  const values = slips.map(n => n == null ? 0 : at(n).value);
+  const row = (label) => plain(r.metrics.find(m => m[0] === label));
+  assert.deepEqual(row("Clean reps"), ["Clean reps", "7 of 8", ""], "the no-brake rep is the one failed rep");
+  assert.deepEqual(row("Rep average"), ["Rep average", (values.reduce((t, v) => t + v, 0) / 8).toFixed(1), "%"]);
+  const saved = JSON.parse(run.g.sandbox.localStorage.getItem("apex26.learnMedals.v1"))["harvest|classic"];
+  assert.equal(saved.medal, "gold");
+  assert.equal(saved.best, r.value);
 });
 
 test("HarvestDrill.brakeSplit is display-only arithmetic: motor + discs is the deceleration, the motor gets nothing at a full store", () => {

@@ -2,7 +2,7 @@
 // sync-merge shortcut, the narrowable-infra classifiers and CI's guards scope. Pure over (paths, git, the tree's
 // files); runs nothing. tooling-fast.mjs re-exports every name here, so `import … from "./tooling-fast.mjs"` callers
 // (merge-gate's retest, verify-change, run-group, select-recall, sync-pr) are unchanged.
-// @doc tooling-fast's `--changed` selection: selectToolingFastChanged, selectSyncMerge, guardsScope, the pin index.
+// @doc tooling-fast --changed: selectToolingFastChanged, selectAlwaysForChanged, guardsScope, pin index.
 // @section runner
 //
 // Carved out of tooling-fast.mjs (#7935 m6, Bryce's `decision:` c7320610047): the runner and the selection had
@@ -755,6 +755,26 @@ function helpersNaming(rel, root = ROOT) {
   }).map((n) => `tests/helpers/${n}`);
 }
 
+/** The tools/ scripts whose code names `rel` as a quoted literal (`path.join(ROOT, "tests/data/<name>.json")`). */
+function toolsNaming(rel, root = ROOT) {
+  const out = [];
+  const lits = [`"${rel}"`, `'${rel}'`, `\`${rel}\``];
+  const walk = (dir) => {
+    let ents = [];
+    try { ents = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch (_) { return; }
+    for (const e of ents) {
+      const p = `${dir}/${e.name}`;
+      if (e.isDirectory()) { if (e.name !== "node_modules") walk(p); continue; }
+      if (!/\.(m?js|cjs)$/.test(e.name)) continue;
+      let src = "";
+      try { src = stripJsComments(fs.readFileSync(path.join(root, p), "utf8")); } catch (_) { continue; }
+      if (lits.some((l) => src.includes(l))) out.push(p);
+    }
+  };
+  walk("tools");
+  return out.sort();
+}
+
 /* INDIRECT tests/data READERS (orchestrator review of #8526, finding 1, 2026-12-04). The pin index keys a test only
  * by the paths it spells out, so a test that reads a data file through its directory (a readdir or glob sweep,
  * `path.join(ROOT, "tests", "data", name)`, `"tests/data/ratchets.d/${n}.json"`) never pins that file: an edit
@@ -895,6 +915,76 @@ export function groupsRowDelta(beforeText, afterText) {
 /** The tests that read tests/groups.json: its pinners and the pinners of its loader and generator. */
 export const GROUPS_READER_KEYS = Object.freeze([GROUPS_JSON, "tools/gen/gen-test-groups.mjs", "tools/ci/lib/node-floor.mjs"]);
 
+/** Structural tests the local guards-seed and a narrow `--changed` selection gate on the diff (not the whole test:guards roster). */
+export const TOOLING_FAST_ALWAYS_TESTS = Object.freeze([
+  "tests/unit/ratchets.test.mjs",
+  "tests/unit/docs-integrity.test.mjs",
+  "tests/unit/generated-docs.test.mjs",
+  "tests/unit/output-surface.test.mjs",
+  "tests/unit/merge-hygiene.test.mjs",
+]);
+
+const RATCHETS_ALWAYS_RE = /^(?:js|css)\/|^tools\/|^tests\/(?:unit\/|data\/ratchets(?:\.d\/|\.json$))|^index\.html$|^sw\.js$/;
+const DOCS_ALWAYS_RE = /^(?:docs\/|tools\/gen\/)/;
+const README_ALWAYS = new Set(["README.md", "AGENTS.md", "CLAUDE.md"]);
+const GEN_INDEX_ALWAYS = new Set(Object.keys(GENERATED_FILES));
+
+/** True when `norm` should keep docs-integrity / generated-docs in a narrowed always set. */
+function alwaysDocsPath(norm) {
+  return DOCS_ALWAYS_RE.test(norm) || README_ALWAYS.has(norm) || GEN_INDEX_ALWAYS.has(norm);
+}
+
+/** Which always-on structural tests a diff still needs; fail-safe full list on `--all` or `widened`. Pure. */
+export function selectAlwaysForChanged(changed, alwaysList, opts = {}) {
+  const list = alwaysList || [];
+  if (opts.all || opts.widened) return [...list];
+  if (!changed?.length) return [];
+  const paths = changed.map((f) => String(f).replace(/\\/g, "/"));
+  const any = (pred) => paths.some((p) => pred(p));
+  const keep = [];
+  for (const t of list) {
+    if (t === "tests/unit/merge-hygiene.test.mjs") { keep.push(t); continue; }
+    if (t === "tests/unit/ratchets.test.mjs") {
+      if (any((p) => RATCHETS_ALWAYS_RE.test(p))) keep.push(t);
+      continue;
+    }
+    if (t === "tests/unit/docs-integrity.test.mjs" || t === "tests/unit/generated-docs.test.mjs") {
+      if (any(alwaysDocsPath)) keep.push(t);
+      continue;
+    }
+    if (t === "tests/unit/output-surface.test.mjs") {
+      if (any((p) => /^tools\//.test(p) || /^docs\/agent-output\//.test(p))) keep.push(t);
+      continue;
+    }
+    keep.push(t);
+  }
+  return keep;
+}
+
+/** Drop gated always tests the diff does not need (narrow `--changed` only). Pure. */
+export function filterAlwaysFiles(files, changed, opts = {}) {
+  if (opts.all || opts.widened || !files?.length) return files;
+  const gated = new Set(TOOLING_FAST_ALWAYS_TESTS);
+  const keep = new Set(selectAlwaysForChanged(changed, TOOLING_FAST_ALWAYS_TESTS, opts));
+  const norm = changed.map((f) => String(f).replace(/\\/g, "/"));
+  for (const t of generatorSourceTests(norm)) keep.add(t);
+  const index = opts.pinIndex || pinIndex();
+  for (const p of norm) for (const t of index.get(p) || []) if (gated.has(t)) keep.add(t);
+  return files.filter((f) => !gated.has(f) || keep.has(f));
+}
+
+/** test:guards roster for guards-seed: every file except path-gated always tests. Pure. */
+export function guardsSeedRoster(roster, changed, meta, opts = {}) {
+  if (!Array.isArray(roster) || !roster.length) return [];
+  const gated = new Set(TOOLING_FAST_ALWAYS_TESTS);
+  const rest = roster.filter((f) => !gated.has(f));
+  const alwaysPart = selectAlwaysForChanged(changed, roster.filter((f) => gated.has(f)), {
+    widened: Boolean(meta?.widened),
+    ...opts,
+  });
+  return [...rest, ...alwaysPart];
+}
+
 /** Candidate unit tests for coupledTests: the floor, the topical pool and the gate VM pool, read lazily. */
 function coupledSources(opts) {
   if (opts.coupledSources) return opts.coupledSources;
@@ -906,8 +996,16 @@ function coupledSources(opts) {
 /** Select tooling-fast unit files for a changed-path list; fail-safe → full suite. `vm` beside `files` lists the
  *  gate-only VM suites the diff reaches (gateVmMatches; `--with-vm` runs them); a caller passing its own `allFiles`
  *  gets none unless it passes `vmFiles` too. */
+function withAlwaysGate(sel, changed, opts) {
+  if (!sel.files?.length || sel.widened) return sel;
+  const files = filterAlwaysFiles(sel.files, changed, { widened: sel.widened, all: opts.all });
+  if (files.length === sel.files.length) return sel;
+  const allFiles = (opts.allFiles || TOOLING_FAST_FILES).filter((f) => !f.startsWith("//"));
+  return { ...sel, files, shards: shardsCoveringFiles(files, allFiles) };
+}
+
 export function selectToolingFastChanged(changed, opts = {}) {
-  const sel0 = selectFloorChanged(changed, opts);
+  const sel0 = withAlwaysGate(selectFloorChanged(changed, opts), changed, opts);
   const sel = withCoupled(sel0, changed, opts);
   if (!changed.length || (opts.allFiles && !opts.vmFiles)) return sel;
   const vm = new Set([...gateVmMatches(changed, { vmFiles: opts.vmFiles }), ...(sel.routedVm || [])]);
@@ -1046,6 +1144,9 @@ function selectFloorChanged(changed, opts = {}) {
     }
     // A helper that names the file (tests/helpers/flaky-policy.mjs) is imported by relative path: its importers read it too.
     for (const h of helpersNaming(norm, opts.root)) for (const t of (idx.get(h) || [])) hits.add(t);
+    // No test names it, but a tools/ reader does (tolerance-diff.mjs reads tolerance-exceptions.json): its pinners
+    // are the readers (retro R10 A5). Only when unpinned, so a narrow answer never grows; no pinned reader stays full.
+    if (!hits.size) for (const r of toolsNaming(norm, opts.root)) for (const t of (idx.get(r) || [])) hits.add(t);
     if (!hits.size) return full("tests-data-unpinned", { because: norm });
     // After the unpinned test: a directory sweep alone never vouches for a file no test names (fail-safe stays full).
     for (const t of dataDirReadersOf(norm, opts, [...allFiles, ...pool])) hits.add(t);

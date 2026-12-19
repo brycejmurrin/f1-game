@@ -3,7 +3,8 @@
  * this builds a second host over the same G with game.js's hooks and ticks it after each frame, where game.js would.
  *
  *   const run = await aeroDrill();          // boot, launch, begin
- *   const r = run.drive(duty);              // one run at a throttle duty (1 = flat out); returns the host's result
+ *   const r = run.drive(duty);              // one rep at a throttle duty (1 = flat out): that rep's score
+ *   const s = run.drive(duty, { until: "set" });   // on to the settled set: medal, store, card (drill-reps.mjs)
  *   run.retry();                            // RETRY: back to the begin() checkpoint
  *
  * Writer: `node tests/helpers/learn-drill-vm.mjs --write` re-runs the 20 calibration runs into
@@ -11,6 +12,7 @@
 import vm from "node:vm";
 import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
 import { isMain } from "../../tools/lib/is-main.mjs";
+import { repWatch } from "./drill-reps.mjs";
 
 export { REFS };
 export const DUTIES = Array.from({ length: 20 }, (_, k) => +(1 - k * 0.05).toFixed(2));
@@ -44,16 +46,20 @@ export async function aeroDrill(opts = {}) {
   if (!G.coach.armPractice()) throw new Error("learn-drill-vm: practice refused");
   if (!host.begin()) throw new Error("learn-drill-vm: begin() could not place the cars");
   g.apex.headless(true);
-  /** One run at a throttle duty: frames on in an even pattern. Returns the host's result (null: no finish). */
-  function drive(duty, maxS = 50) {
-    let acc = 0;
+  /** One rep (or set: `until`) at a throttle duty: frames on in an even pattern; an array gives the k-th rep of this
+   *  drive its own duty. Null: no finish in maxS. */
+  function drive(duty, { until = "rep", maxS = 50 } = {}) {
+    const watch = repWatch(host, until);
+    let acc = 0, k = 0;
     for (let i = 0; i < 60 * maxS; i++) {
-      acc += duty;
+      acc += Array.isArray(duty) ? duty[k] : duty;
       const on = acc >= 1;
       if (on) acc -= 1;
       g.apex.act({ throttle: on, brake: false, steer: 0 }, 1 / 60, 1);
-      const r = host.tick();
+      const rep = host.state()?.rep?.i;
+      const r = watch(host.tick());
       if (r) return r;
+      if (host.state()?.rep?.i !== rep) { acc = 0; k++; }   // the next rep starts from the checkpoint, its duty pattern afresh
     }
     return null;
   }

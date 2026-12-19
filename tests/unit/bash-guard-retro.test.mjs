@@ -121,6 +121,32 @@ test("A-R8/B-R3/C-R4: every bash-guard refusal says it is final and names the de
   }
 });
 
+test("K9 (#13537): a loop of gh api pulls/$n reads gets the pr-line.mjs hint as advisory context, never a refusal", () => {
+  // Lands with the GUARD-PATCH to bash-guard.py (D-084): red until Bryce applies it.
+  const hint = (cmd) => {
+    const r = run(HOOK, cmd);
+    assert.equal(r.status, 0, `advisory only, the command runs: ${JSON.stringify(cmd)}\n${r.stderr}`);
+    assert.equal(r.stderr, "", cmd);
+    return r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput : null;
+  };
+  for (const cmd of [
+    "for n in 13501 13502; do gh api repos/a/b/pulls/$n --jq .head.sha; done",
+    'for pr in 1 2 3; do gh api "repos/a/b/pulls/${pr}" --jq .mergeable; done',
+    'printf "1\\n2\\n" | while read n; do gh api repos/a/b/pulls/$n --jq .state; done',
+  ]) {
+    const h = hint(cmd);
+    assert.ok(h, `hint expected: ${cmd}`);
+    assert.equal(h.hookEventName, "PreToolUse");
+    assert.ok(h.additionalContext.includes("node tools/ci/pr-line.mjs <n> <n>"), cmd);
+    assert.ok(h.additionalContext.includes("not a refusal"), cmd);
+  }
+  // one read, a loop over files, and a loop over issues carry no hint
+  for (const cmd of ["gh api repos/a/b/pulls/13501 --jq .head.sha", 'for f in a.js b.js; do grep -n x "$f"; done',
+    "for n in 1 2; do gh api repos/a/b/issues/$n --jq .title; done"]) assert.equal(hint(cmd), null, cmd);
+  // a polling loop is still the poll refusal, not a hint
+  refused("while true; do gh api repos/a/b/pulls/$n; done", /poll loop/);
+});
+
 test("push.mjs: branch refusals, args, network classification", () => {
   assert.match(branchRefusal("HEAD"), /detached/);
   assert.match(branchRefusal(""), /detached/);

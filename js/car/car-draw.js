@@ -1340,12 +1340,12 @@ const CarDraw = (function () {
     // The last key's inputs, so the per-frame call (default camera) builds no
     // string and no closure on a hit — the hoisted factory reads _cb*.
     let _cbFinish = -1;
-    let _cbTeam = null, _cbId = null, _cbVk = null, _cbHalo = null, _cbBody = null, _cbBs = null, _cbNum = null, _cbKey = "", _cbShKey = "", _cbParts = null;
+    let _cbTeam = null, _cbId = null, _cbVk = null, _cbHalo = null, _cbPillar = null, _cbBody = null, _cbBs = null, _cbNum = null, _cbKey = "", _cbShKey = "", _cbParts = null;
     function buildPendingCockpitBody() {
       const team = _cbTeam, source = deps.resolveLivery(team);
       const view = typeof CockpitFinishes !== "undefined" ? CockpitFinishes.view(source) : null, liv = view ? view.livery : source;
       const data = Car3D.build(liv.c1, liv.c2,
-        { livery: liv, cockpitHalo: view && view.halo, teamId: team.id, noWheels: true, noDriver: true, cockpit: true, sourceOcclusion: true, cockpitBody: CockpitOpts.body(), halo: _cbHalo, num: _cbNum,
+        { livery: liv, cockpitHalo: view && view.halo, teamId: team.id, noWheels: true, noDriver: true, cockpit: true, sourceOcclusion: true, cockpitBody: CockpitOpts.body(), halo: _cbHalo, pillar: _cbPillar, num: _cbNum,
           parts: _cbParts, detail: carDetail().player, hero: carDetail().hero });
       const mesh = V.gfx.createMesh(data);
       if (mesh && data._cockpitOccluder) cockpitOccluders.set(mesh, data._cockpitOccluder);
@@ -1360,7 +1360,7 @@ const CarDraw = (function () {
     function buildPendingCockpitShadow() {
       const team = _cbTeam, liv = deps.resolveLivery(team);
       const geom = Car3D.build(liv.c1, liv.c2,
-        { livery: liv, teamId: team.id, silhouette: true, caster: true, noDriver: true, ownHalo: true, halo: _cbHalo, num: _cbNum,
+        { livery: liv, teamId: team.id, silhouette: true, caster: true, noDriver: true, ownHalo: true, halo: _cbHalo, pillar: _cbPillar, num: _cbNum,
           parts: _cbParts });
       geom._casterOnly = true;   // a caster, unlike the lit shared rival body
       return V.gfx.createMesh(geom);
@@ -1368,7 +1368,7 @@ const CarDraw = (function () {
     function cockpitKey(team, car, visualKey) {
       // Player-only (drawCockpitRig runs on c.isPlayer), so the cached playerVisualKey
       // is always this team's key — no per-frame partsVisualKey() rebuild.
-      const num = carDecalNum(team, car), haloSz = CockpitOpts.haloSize();   // 0 off, 1 slim, 2 standard, 3 thick, 4 faired
+      const num = carDecalNum(team, car), haloSz = CockpitOpts.haloSize(), pillar = CockpitOpts.pillar ? CockpitOpts.pillar() : "centre";   // 0 off, 1 slim, 2 standard, 3 thick, 4 faired
       // BODY: the cockpit style plus the livery's chassis (Car3D.bodyStyleKey), two inputs
       // compared apart, so a hit concatenates nothing (#5057; the key string is built on a miss).
       // Keyed on the RESOLVED body: "team" and unknown ids are the team's own
@@ -1377,11 +1377,11 @@ const CarDraw = (function () {
       const bk = Car3D.bodyStyleKey ? Car3D.bodyStyleKey(team.id, rawBs) : rawBs, bs = bk && bk !== team.id ? bk : "";
       const body = CockpitOpts.body();
       const finish = typeof CockpitFinishes !== "undefined" ? CockpitFinishes.stamp() : 0;
-      if (team.id !== _cbId || visualKey !== _cbVk || haloSz !== _cbHalo || body !== _cbBody || bs !== _cbBs || num !== _cbNum || finish !== _cbFinish) {
-        _cbKey = team.id + ":" + visualKey + ":H" + haloSz + ":B" + body + (bs ? ":S" + bs : "") + ":" + num + carDetail().key;   // halo size keys the cache: a change rebuilds, no reload
+      if (team.id !== _cbId || visualKey !== _cbVk || haloSz !== _cbHalo || pillar !== _cbPillar || body !== _cbBody || bs !== _cbBs || num !== _cbNum || finish !== _cbFinish) {
+        _cbKey = team.id + ":" + visualKey + ":H" + haloSz + ":B" + body + (pillar === "centre" ? "" : ":P" + pillar) + (bs ? ":S" + bs : "") + ":" + num + carDetail().key;   // halo size keys the cache: a change rebuilds, no reload
         _cbKey += ":F" + finish; _cbFinish = finish;
         _cbShKey = _cbKey + ":FP";   // the first-person caster: same cache (and wipes), its own key
-        _cbId = team.id; _cbVk = visualKey; _cbHalo = haloSz; _cbBody = body; _cbBs = bs; _cbNum = num;
+        _cbId = team.id; _cbVk = visualKey; _cbHalo = haloSz; _cbPillar = pillar; _cbBody = body; _cbBs = bs; _cbNum = num;
       }
       _cbTeam = team;
       _cbParts = playerPartsFor(team, visualKey);
@@ -1576,6 +1576,15 @@ const CarDraw = (function () {
         if (CockpitOpts.wheelHasScreen(ws)) V.gfx.draw(getLedStrip(0, ws), _rigWarmBase, _rigFx);
       });
     }
+    // XR HUD: wheel plate only when this frame rolled a wheel (_rigWhl); model path, NONE: null.
+    let _rigWhl = false;
+    function drawCockpitRigHud(c, base, dt, paint) {
+      _rigWhl = false;
+      const out = drawCockpitRig(c, base, dt, paint);
+      if (typeof XrHud !== "undefined" && typeof XrBoot !== "undefined" && XrBoot.comfort())
+        XrHud.drawCockpit(V.gfx, c, base, _rigWhl ? _rigB : null, dt, G);
+      return out;
+    }
     function drawCockpitRig(c, base, dt, paint) {
       const model = c.isPlayer && deps.raceModel?.();
       // Match game.js sessionDarkFor / skyNight: an explicit night, or a night
@@ -1645,6 +1654,7 @@ const CarDraw = (function () {
       _rigR[0] = ca; _rigR[1] = sa; _rigR[4] = -sa; _rigR[5] = ca;
       M4.mulTo(_rigA, base, _rigT);
       M4.mulTo(_rigB, _rigA, _rigR);
+      _rigWhl = true;
       // ONE formatter with #hud-speed-n (HudReadouts.spdDigits): dash km/h → units → 0..999. Digits by arithmetic (#5057).
       const dash = G.dashKph(c.speed || 0);
       const kmh = (typeof HudReadouts !== "undefined" && HudReadouts.spdDigits)
@@ -1954,7 +1964,7 @@ const CarDraw = (function () {
       teamMesh, teamBodyMesh, sharedRivalBodyMesh, farRivalBodyReady, playerBodyMesh, cockpitBodyMesh, cockpitShadowMesh, cockpitCaster,
       teamDecalState, carDecalNum, getCarDecalTexture, paintTeam, livOf, invalidateDecalTextures, sweepStaleDecals, decalBytes,
       drawCarDecals, queueCarDecals, beginDecals, flushDecals,
-      advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig, warmCockpitRig, warmCockpitTelemetry, primeRace, drainDeferredCarWarm, drawExhaustFx, glassState, drawMirrorCar,
+      advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig: drawCockpitRigHud, warmCockpitRig, warmCockpitTelemetry, primeRace, drainDeferredCarWarm, drawExhaustFx, glassState, drawMirrorCar,
       warmCarAssets, warmCarAssetsAsync, loadCarModel, buildCarData,
       // __apex.menuPrep().cars: the last menu car prep that ran to its end.
       prepareMenuCarAssets: (current) => prepareMenuCarAssets(current).then((r) => { if (r) _menuCarPrep = r; return r; }),

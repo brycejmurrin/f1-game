@@ -1,6 +1,6 @@
 // Mesh features for #12966: the default cockpit gains a carbon rim with suede grips,
 // rotary dials, paddles and the shift strip; tub padding and an opening lip; a
-// titanium hoop with a V pillar; dash stalks and mirror housings. New body, wheel,
+// titanium hoop with a V pillar option (SINGLE default since #13656); dash stalks and mirror housings. New body, wheel,
 // halo and interior choices keep the shipped defaults and the old saved values.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -125,10 +125,11 @@ test("dash stalks have housings, and the cockpit mirrors keep a stalk and a hous
   assert.ok(arm > 4, "mirror stalks between the tub and the housing");
 });
 
-test("the default halo is titanium with a fairing pillar that misses the phone centre ray", () => {
+test("the default halo is titanium, and the V pillar misses the phone centre ray on every hoop", () => {
   const { Car3D } = loadCar3D(), { opts } = loadOpts({});
   const metal = Car3D.SURFACES.metal, paint = Car3D.SURFACES.paint, carbon = Car3D.SURFACES.carbon;
-  const build = (halo) => Car3D.build(LIV.c1, LIV.c2, { cockpit: true, halo, noWheels: true, noDriver: true, measure: true });
+  // V is opt-in since #13656 (SINGLE is the default); every hoop keeps the clear-centre V.
+  const build = (halo) => Car3D.build(LIV.c1, LIV.c2, { cockpit: true, halo, pillar: "v", noWheels: true, noDriver: true, measure: true });
   const std = build(2), blade = build(5), titan = build(6), spine = build(7), fair = build(4);
   const haloMat = (mesh) => {
     const sl = partSlice(mesh, "cockpit");
@@ -160,6 +161,40 @@ test("the default halo is titanium with a fairing pillar that misses the phone c
       assert.equal(hitRay(sub, [0, L.eyeU, L.eyeF], [0, L.eyeU, L.eyeF + 3]), false, `halo ${halo}/${seat}: pillar blocks the screen centre`);
     }
   }
+});
+
+test("HALO PILLAR SINGLE (#13656, the default) puts the pre-#12966 centre post on the x = 0 ray of every hoop; V is the option", () => {
+  const { Car3D } = loadCar3D(), { opts } = loadOpts({});
+  const build = (halo, pillar) => Car3D.build(LIV.c1, LIV.c2, { cockpit: true, halo, pillar, noWheels: true, noDriver: true, measure: true });
+  const cockpitSub = (mesh) => {
+    const sl = partSlice(mesh, "cockpit");
+    const sub = { pos: mesh.pos.slice(sl.from * 3, (sl.from + sl.count) * 3), idx: [] };
+    for (let t = 0; t < mesh.idx.length; t += 3) {
+      const a = mesh.idx[t], b = mesh.idx[t + 1], c = mesh.idx[t + 2];
+      if (a >= sl.from && a < sl.from + sl.count) sub.idx.push(a - sl.from, b - sl.from, c - sl.from);
+    }
+    return sub;
+  };
+  for (const halo of [1, 2, 3, 4, 5, 6, 7]) {
+    const v = build(halo, "v"), unset = build(halo), single = build(halo, "centre");
+    assert.deepEqual(Array.from(unset.pos), Array.from(single.pos), `halo ${halo}: no pillar option builds SINGLE`);
+    assert.notDeepEqual(Array.from(single.pos), Array.from(v.pos), `halo ${halo}: V swaps the post`);
+    const sub = cockpitSub(unset);
+    for (const seat of opts.CHOICES.seat.values) {
+      const L = opts.layout("f1", seat);
+      assert.equal(hitRay(sub, [0, L.eyeU, L.eyeF], [0, L.eyeU, L.eyeF + 3]), true, `halo ${halo}/${seat}: SINGLE is a centre post`);
+    }
+  }
+  assert.equal(build(0, "centre").pos.length, build(0).pos.length, "no halo, no post");
+  assert.equal(opts.pillar(), "centre", "a save with no pillar key loads SINGLE");
+  assert.equal(loadOpts({ "apex26.cockpitHalo": "fairing" }).opts.pillar(), "centre", "an old save keeps its halo and gets SINGLE");
+  assert.deepEqual([opts.CHOICES.pillar.labels.centre, opts.CHOICES.pillar.labels.v], ["SINGLE", "V"]);
+  assert.equal(loadOpts({}, "?ckpillar=v").opts.pillar(), "v");
+  assert.equal(loadOpts({ "apex26.cockpitPillar": "bogus" }).opts.pillar(), "centre", "an unknown save falls back to SINGLE");
+  const { opts: o2, store } = loadOpts({});
+  o2.setPillar("v");
+  assert.equal(store.get("apex26.cockpitPillar"), "v");
+  assert.equal(loadOpts(Object.fromEntries(store)).opts.pillar(), "v");
 });
 
 test("new body, wheel, halo and interior choices are labelled, saved, and URL-addressable; old values still load", () => {

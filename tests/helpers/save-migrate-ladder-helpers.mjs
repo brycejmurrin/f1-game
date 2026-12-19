@@ -5,6 +5,8 @@ export const CAREER_MIGRATION_STEPS = [
   (c) => { c.season = c.season || { round: 0, pts: {}, teamPts: {}, driverCodes: {} }; },
   (c) => { c.briefStake = null; c.sponsorPicks = {}; },
   (c) => { c.splitGrant = true; },
+  (c) => { c.talks = c.talks && typeof c.talks === "object" && !Array.isArray(c.talks) ? c.talks : null; },
+  (c) => { if (!("mediaRound" in c)) c.mediaRound = null; },
 ];
 
 export function careerStartVersion(c) {

@@ -2,17 +2,26 @@
 
 Bryce's decisions plus orchestrator picks under D-067, each row marked which (a
 Bryce row quotes him; a pick row says "orchestrator pick under D-067"): one row
-per decision that changed scope, a budget, a permission or a rule. A rule, hook, test or doc that rests on one cites `(D-NNN)` instead of
+per decision that changed scope, a budget, a permission or a rule. A rule, hook, test or doc that rests on one cites its id instead of
 quoting him; the quote lives here once (docs/plans/2026-11-03-agent-surface-reset.md
 §4.9). A later decision that replaces an earlier one gets its own row and the
 old row's `superseded by` names it; rows are never deleted or renumbered.
-`tests/unit/knowledge-retention.test.mjs` checks that every `D-NNN` cited
-anywhere exists here, that ids are unique and sequential, and that each row's
+
+**Ids.** D-001…D-092 are the numbered block and stay as they are. Every new row
+takes `D-#<issue>`: the issue its PR closes or refs, or the PR's own number
+when it has no issue (issues and PRs share one counter, so the id cannot
+collide). A second decision on one issue is `D-#<issue>b`, then `c`. Append the
+row at the end; parallel PRs then union on a sync instead of fighting over the
+next number (R10 E1, #13426: one D-087 dirtied 7 `land` PRs and a train).
+`sync-pr` moves a branch's pre-rule numbered row that clashes to `D-#<issue>`
+and rewrites the branch's own citations.
+`tests/unit/knowledge-retention.test.mjs` checks that every id cited anywhere
+exists here, that ids are unique, that no numbered id passes D-092, and that each row's
 `related files` exist. A related file is where the decision lands or is enforced;
 it need not quote the id (the column was `cited by` until 2026-11-09, when 23 of
 30 rows listed files that never mention their id).
 
-Columns: `D-NNN | date (PT unless marked Z) | "verbatim words" | scope | via | related files | superseded by`.
+Columns: `id | date (PT unless marked Z) | "verbatim words" | scope | via | related files | superseded by`.
 `via` is how the words reached the repo: `session` (Bryce typed it in that
 session), `relay` (a dispatcher quoted him with when and where; retired by
 D-001 §4.3 in favour of provenance), `AskUserQuestion`. "(recorded: …)" marks
@@ -118,6 +127,7 @@ listed. Backfilled 2026-11-03 from the inline quotes
 | D-091 | 2026-12-17 ~19:25Z | "also consider dynamic train lengths maybe 8 is too small sometimes" (~19:16Z); then his picks: "Risk-budget packing", "Deeper stacking", "Eject and continue" | Merge trains are sized by risk, not a fixed count: (1) a train boards cars in the given order until their summed red hazard reaches a budget (1.0, P(green) ≈ 0.37), floor 2, ceiling 20, per-car risk from the measured per-path-class red rate scaled by diff size; (2) up to 2 speculative trains stack on an open green-so-far train within 3 train runs in flight, and a red rebuilds every train above it without the suspects through merge-train's own bisect rules; (3) when SUSPECT PROBES name exactly one car, the train is rebuilt at once on the same base without it, crediting the first-attempt green groups the culprit did not route (D-045). Not picked: self-blaming packing by disjoint test groups. The planners ship first; the PROTECTED wiring into merge-train.mjs / land.yml is an attended follow-up with Bryce's `config-ok` | session (AskUserQuestion, #13308) | tools/ci/train-size.mjs, tools/ci/train-replay.mjs, docs/notes/TRAIN-SIZE-2026-12-17.md | — |
 | D-092 | 2026-12-17 ~20:08Z | "Should issue writing add those automatically?" → Bryce picked "Yes, fix it now (Recommended)" (#13319) | a NEW `tools/` or test file named in a brief's OWNED brings its registration paths with it: `orch-launch.mjs prep` widens OWNED through `tools/ci/owned-registration.mjs` (a tool: `tools/README.md` and the output catalog as generator output, a `docs/agent-output/policies.json` row; a test: a `tests/groups.json` row and generated `package.json`), prints `+REG` per path and a `REG-MISSING` lint for the issue draft, and never adds a PROTECTED path (`REG-PROTECTED`). Why: 4 of 5 build workers on 2026-12-17 (#13303 #13305 #13306 #13308) stopped BLOCKED before their first commit on exactly these files | orchestrator session, AskUserQuestion | tools/ci/owned-registration.mjs, tools/ci/orch-launch.mjs | — |
 | D-#13312 | 2026-12-17 19:27Z (11:27 PST) | AskUserQuestion answer to "A1: how hunts start" (w-i orchestrator R19, recorded on #13309 c7818074923): "On request only. No automatic hunts or planners. One runs only when Bryce, or an orchestrator acting on a real signal (a red tip, a flaky test, phone telemetry), asks. The launch gate fails closed, and an override must name a count."; then "Yes" at 20:56Z to lifting `blocked` on that chat answer, since his own `decision:` comment never reached GitHub (#13312 c7820697873) | amends D-059's intake: hunters, surveyors and planners launch on request only (Bryce, or an orchestrator citing a confirmed tip red, a quarantined flaky test or phone telemetry), never on queue level (launch precedence rows 4, 6 and 7, FULL step 4, `launchVerdict`). `brief.mjs render` reads the open `batch` count for every intake TASK, `--admit` or not, and exits 2 when it is unread, at 30+ open, or on an `admitOverride` that names no count (`up to N batches`, or `count: N`); `spec --planner` caps the planner at N across the wave (`capToOverride`). Why: every queue drain refilled the queue with hunts, and 1% of 277 hunted rows were high severity (#13309) | session (AskUserQuestion), issue #13309 / #13312 | tools/ci/brief.mjs, tools/ci/status-board.mjs, tests/unit/brief.test.mjs, tests/unit/brief-planner.test.mjs, tests/unit/status-board.test.mjs, .claude/skills/dispatcher/references/orchestrator-brief.md, .claude/skills/dispatcher/references/routines.md, .claude/skills/fleet/references/hunter.md, .claude/skills/fleet/references/planner.md | — |
+| D-#13328 | 2026-12-17 ~20:30Z | "I tend to only send small short casual prompts and maybe I'm not being specific or clear enough … consider some user facing user invocable skills that operate as prompts to help me"; his AskUserQuestion picks: /train + status card, /needs, /seat + /new-orch, pushes "Yes, state changes (Recommended)" | four user-only commands (`/train`, `/needs`, `/new-orch`, `/seat`; one home of their rules: skill dispatcher references/commands.md) and a status card at the top of the status page. Amends D-076: the orchestrator also pushes on a state change (the deploy tip red↔green, a train landed, a worker stalled over 60 min, a new ask), at most one per 30 min, batched, quiet 23:00–07:00 Pacific; never for routine progress. The Board block gains `launch: on-ask` ("no new launches unless Bryce asks"). Why: 38 typed prompts over 6 orchestrator sessions, median 5.5 words; "check train and blocker" 8 times in 6 h; new-orchestrator set-up re-explained 8 times | session (orchestrator, issue #13328) | tools/ci/orch-cycle.mjs, tools/ci/status-board.mjs, tools/ci/orch-restore.mjs, tools/ci/orch-successor.mjs, .claude/skills/dispatcher/references/commands.md, .claude/skills/dispatcher/references/orchestrator-brief.md, .claude/skills/dispatcher/references/routines.md | — |
 
 ## Scoped orchestration
 

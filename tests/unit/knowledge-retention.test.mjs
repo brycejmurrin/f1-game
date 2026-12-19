@@ -28,6 +28,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { parse as parseYAML } from "yaml";
 import { changedWithUntracked, resolveDeployBase } from "../../tools/lib/changed-files.mjs";
+import { DECISION_ID, LAST_NUMBERED } from "../../tools/ci/lib/conflict-hunks.mjs";
 import {
   ROOT, DAYS, GC_DAYS, AGE_ADVISORY_ENV, ageGate, SIZE_CAP, SIZE_ALLOW, UNCITED_ALLOW, INDEX, REFUSED_PREFIX, KIND_REQUIRED_FROM,
   scan, header, parseGcArgs, REMEASURE_WARN_DAYS, commitDay, remeasureAsOf, renderIndexBlock, indexHasGeneratedBlock, demoteArchiveLinks, liveDocNoArchive, tracked,
@@ -146,16 +147,26 @@ test("every live note renders one table row from its own header lines", () => {
 // ---------------------------------------------------------------------------
 // docs/DECISIONS.md — the D-NNN ledger
 
-test("every D-NNN cited anywhere exists in docs/DECISIONS.md, ids are unique and sequential, and each row's related files exist", () => {
+// E1 (#13426): D-001 up to LAST_NUMBERED (92) are the frozen numbered block; every later row is `D-#<issue>` (a second decision on one
+// issue: `D-#<issue>b`, `c`…). An issue number cannot collide, so parallel PRs append rows that union on a sync.
+test("every decision id cited anywhere exists in docs/DECISIONS.md, ids are unique, new rows are D-#<issue>, and each row's related files exist", () => {
   const ledger = read("docs/DECISIONS.md");
   // The sixth column is RELATED FILES, not "cited by": it was named "cited by" while
   // 23 of 30 rows listed files that never mention their id (audit W27, 2026-11-09).
   // Existence is what is checked; the header keeps the name honest.
   assert.match(ledger, /^\| id \| date \| words \| scope \| via \| related files \| superseded by \|$/m, "the ledger header names the sixth column `related files`");
-  const rows = ledger.split("\n").filter((l) => /^\| D-\d{3} \|/.test(l));
-  const ids = rows.map((l) => /^\| (D-\d{3}) \|/.exec(l)[1]);
+  const ROW = /^\| (D-(?:\d{3}|#\d+[a-z]?)) \|/;
+  const rows = ledger.split("\n").filter((l) => /^\| D-/.test(l));
+  const malformed = rows.filter((l) => !ROW.test(l)).map((l) => l.slice(0, 24));
+  assert.deepEqual(malformed, [], `an id is D-NNN (frozen, up to D-${String(LAST_NUMBERED).padStart(3, "0")}) or D-#<issue>[b-z]`);
+  const ids = rows.map((l) => ROW.exec(l)[1]);
   assert.ok(ids.length >= 1, "the ledger holds no rows");
-  assert.deepEqual(ids, ids.map((_, i) => `D-${String(i + 1).padStart(3, "0")}`), "ids are D-001… in order with no gap or duplicate; never renumber, append");
+  const numbered = ids.filter((id) => /^D-\d{3}$/.test(id));
+  assert.deepEqual(numbered, numbered.map((_, i) => `D-${String(i + 1).padStart(3, "0")}`), "the numbered block is D-001… in order with no gap; never renumber");
+  const late = numbered.filter((id) => Number(id.slice(2)) > LAST_NUMBERED);
+  assert.deepEqual(late, [], `numbered ids stop at D-${String(LAST_NUMBERED).padStart(3, "0")}: a new row takes D-#<issue> (the PR's issue, or the PR number with no issue)`);
+  const dup = ids.filter((id, i) => ids.indexOf(id) !== i);
+  assert.deepEqual(dup, [], "ids are unique (a second decision on one issue is D-#<issue>b)");
   const have = new Set(ids);
   const tracks = new Set(files);
   for (const l of rows) {
@@ -163,15 +174,15 @@ test("every D-NNN cited anywhere exists in docs/DECISIONS.md, ids are unique and
     assert.equal(cells.length, 7, `${cells[0]}: seven columns (id | date | words | scope | via | related files | superseded by)`);
     for (const tok of cells[5].split(",").map((s) => s.trim()).filter((s) => /^[\w.-]+\/[\w./-]+$/.test(s)))
       assert.ok(tracks.has(tok), `${cells[0]} cites ${tok}, which is not a tracked file`);
-    for (const m of cells[6].matchAll(/D-\d{3}/g)) assert.ok(have.has(m[0]), `${cells[0]} is superseded by ${m[0]}, which has no row`);
+    for (const m of cells[6].matchAll(DECISION_ID)) assert.ok(have.has(m[0]), `${cells[0]} is superseded by ${m[0]}, which has no row`);
   }
   const missing = [];
   for (const f of files) {
     if (f === "docs/DECISIONS.md" || !/\.(?:md|mdc|mjs|cjs|js|sh|py|json|ya?ml|html|css)$/.test(f) || /^node_modules\//.test(f)) continue;
     let text; try { text = read(f); } catch { continue; }
-    for (const m of text.matchAll(/(?<![A-Za-z0-9_-])D-(\d{3})(?![A-Za-z0-9])/g)) if (!have.has(`D-${m[1]}`)) missing.push(`${f}: D-${m[1]}`);
+    for (const m of text.matchAll(DECISION_ID)) if (!have.has(m[0])) missing.push(`${f}: ${m[0]}`);
   }
-  assert.deepEqual([...new Set(missing)], [], "a D-NNN is cited that the ledger does not hold");
+  assert.deepEqual([...new Set(missing)], [], "a decision id is cited that the ledger does not hold");
 });
 
 // ---------------------------------------------------------------------------

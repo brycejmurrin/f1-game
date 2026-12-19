@@ -483,6 +483,19 @@ nothing to say it had happened, which reads as the game being inconsistent rathe
 than as a story. The moves are recorded on `career.moves` and printed on the
 end-of-season sheet, the one screen that sits between two seasons.
 
+### Live silly season
+
+From two-thirds of the calendar (`CareerMarket.sillyFrom`) the hub shows a
+PADDOCK card. Rumours are seeded (`Career.rnd(year, "silly", …)`) from the same
+market-value and `offerBar()` ladder the winter uses: 1–3 hints, never a promise
+of an offer. A DRIVER career then picks one mid-season call, stored on
+`career.talks`: **open talks** with an interested team (that seat is locked onto
+the winter offer list; declining it later costs 2 reputation) or **stay loyal**
+(+2 reputation at `rollover()`). MY TEAM draws poach rumours tied to
+`rolloverHire()`'s outperform gate and `rnd(year, "hire", "poach")` draw. The
+card also prints last winter's `career.moves`, the current regulation era, and
+closed MY TEAM sponsor windows. Older saves climb CAREER_V 4 with `talks: null`.
+
 ## Objectives and reputation
 
 **Three** objectives per round, drawn with `Career.rnd(year, "obj", round)` from a

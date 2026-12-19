@@ -32,9 +32,9 @@ import { ROOT, read } from "../helpers/root.mjs";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const fixture = (name) => JSON.parse(read("tests/data/save-fixtures/" + name));
-// #8421: the fixtures' v2 slots climb the v2->v3 rung on the way in. With no Parts catalog in this VM the
+// #8421: the fixtures' v2 slots climb to CAREER_V on the way in. With no Parts catalog in this VM the
 // owed split grant stays pending (cleanParts consumes it on the first load that has the catalog).
-const lift = (s) => (s && typeof s === "object" && s.v === 2 ? { ...s, v: 3, splitGrant: true } : s);
+const lift = (s) => (s && typeof s === "object" && s.v === 2 ? { ...s, v: 5, splitGrant: true, talks: null, mediaRound: null } : s);
 const lifted = (slots) => (Array.isArray(slots) ? slots.map((r) => ({ ...r, data: lift(r.data) }))
   : Object.fromEntries(Object.entries(slots).map(([k, s]) => [k, lift(s)])));
 

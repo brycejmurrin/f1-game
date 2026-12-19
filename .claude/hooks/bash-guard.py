@@ -1395,6 +1395,20 @@ def rule_push_alone(cmds):
         refuse(PUSH_ALONE)
 
 
+# Rule 8 (advisory, never a refusal). Retro #13401 K9: sessions looped `gh api …/pulls/$n` reads over PR numbers
+# by hand; pr-line.mjs reads them all in one call. The command still runs; the hint rides as additionalContext.
+PR_LINE_HINT = ("advisory (bash-guard, not a refusal: this command runs): a loop of `gh api …/pulls/$n` reads is one "
+                "call: node tools/ci/pr-line.mjs <n> <n> … (head, state, mergeable, labels and title per PR; --files, "
+                "--json)")
+_PR_LOOP = re.compile(r"\b(?:for\s+\w+\s+in|while\s+(?:IFS=\S*\s+)?read)\b")
+_PR_READ = re.compile(r"\bgh\s+api\s+(?:\S+\s+)*?\S*pulls/[\"']?\$\{?\w+")
+
+
+def hint_pr_line(raw):
+    """The advisory hint text for a loop of per-PR `gh api` reads, else None. Pure."""
+    return PR_LINE_HINT if _PR_LOOP.search(raw) and _PR_READ.search(raw) else None
+
+
 def main():
     raw = sys.stdin.read()
     try:
@@ -1430,6 +1444,9 @@ def main():
     rule_push_alone(cmds)
     if sub:
         rule_marker(cmd, cmds)
+    hint = hint_pr_line(cmd)
+    if hint:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": hint}}))
     sys.exit(0)
 
 

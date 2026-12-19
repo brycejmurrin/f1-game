@@ -1287,7 +1287,9 @@ const MACHINE_GLOBALS = ["Log", "blank", "blankState", "copyState", "logFlag", "
   // The stopped-car source (W34) leaves the machine only the empty debris picture.
   "NO_HAZARDS", "resolveHazards",
   // The green-lap flag the machine publishes for lineTransition (#10446 F5): SimState's raceControl part owns the lets.
-  "neutralNow", "neutralSeq", "noteLevel"];
+  "neutralNow", "neutralSeq", "noteLevel",
+  // SC restart skill (#13593): flags live on scLive; queue/hold read them with the cars game.js already passes.
+  "scLive", "clearScLive", "restartU", "UNLAP_AFTER_S"];
 function freeNames(source) {
   const ast = espree.parse(source, { ecmaVersion: 2022, range: true });
   return [...new Set(eslintScope.analyze(ast, { ecmaVersion: 2022 }).globalScope.through.map((r) => r.identifier.name))];
@@ -1353,9 +1355,9 @@ test("the actual private machine checks against its port and rejects authority e
   const dir = mkdtempSync(join(base, "check-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
   // Check the REAL factory body. Legacy collaborators stay declared separately;
   // noImplicitAny/strictNullChecks remain off for its existing untyped internals.
-  const helpers = ["function blank()", "function blankState()", "function copyState(v)", "function logFlag(prev, next)"].map((decl) => fnSource(CONTROL_SRC, decl)).join("\n");
+  const helpers = ["function blank()", "function blankState()", "function copyState(v)", "function logFlag(prev, next)", "function hash32(str)", "function restartU(seed)", "function clearScLive()"].map((decl) => fnSource(CONTROL_SRC, decl)).join("\n");
   const constants = ["LEVEL", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD", "RED_STOP", "RED_HOLD", "QUERY_EVERY", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN", "MIN_HOLD", "SC_HOLD",
-    "NO_HAZARDS", "neutralNow"];
+    "NO_HAZARDS", "neutralNow", "SC_PACE", "RESTART_LO", "scLive"];
   const ast = espree.parse(CONTROL_SRC, { ecmaVersion: 2022, range: true });
   const body = ast.body[0].declarations[0].init.callee.body.body;
   const declarations = body.filter((n) => n.type === "VariableDeclaration" && n.declarations.some((d) => constants.includes(d.id.name)))
@@ -1860,7 +1862,7 @@ test("#8342 row 1: a CAUTION hand-off keeps the storm window and the cap hold", 
   midOwns = true;
   adv(midRc, mid, 10);
   assert.equal(midRc.level, 3, "ten seconds into a carried window the safety car stays out");
-  assert.deepEqual(midNotes, [], "taking over does not announce a second deployment");
+  assert.deepEqual(midNotes.filter((m) => !/LAPPED CARS|TYRES COOLING/.test(m)), [], "taking over does not announce a second deployment");
   mid.raceWeather = "dry";
   adv(midRc, mid, 1);
   assert.equal(midRc.level, 0, "the carried storm hold drops when the storm eases");
@@ -1959,11 +1961,11 @@ test("#8342 row 1: a storm under an existing safety car is on the snapshot the p
   owns = true;
   adv(peerG, peer, 5);
   assert.equal(peer.level, 3, "the carried storm hold keeps the safety car out");
-  assert.deepEqual(notes, [], "taking over does not announce a second deployment");
+  assert.deepEqual(notes.filter((m) => !/LAPPED CARS|TYRES COOLING/.test(m)), [], "taking over does not announce a second deployment");
   const end = stormMsg.stormSince + Storm.SC_ROLL_S + 1;
   while (peerG.raceT < end) adv(peerG, peer, 1);
   assert.equal(peer.level, 0, "the window ends on the host's stormSince, not a fresh clock");
-  assert.deepEqual(notes, [STORM_IN], "the elapsed window does not deploy again; its release is cued once (#10304)");
+  assert.deepEqual(notes.filter((m) => !/LAPPED CARS|TYRES COOLING/.test(m)), [STORM_IN], "the elapsed window does not deploy again; its release is cued once (#10304)");
 });
 
 test("#8342 row 1: a guest ages capHoldT, so a late hand-off keeps the host's remainder", () => {

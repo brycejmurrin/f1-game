@@ -254,6 +254,7 @@ export function raceModel(id, api, parts) {
   const mirror=fit ? null : [[[-.139,1.07,.154],[.139,1.07,.154],[.139,1.132,.154],[-.139,1.132,.154]]];
   // First-person class body: the F1 tub seals the footwell, then this model's own draw (#12725).
   function occupy(gfx, c, base, dt, paint, opt, liv, cabin, lens) {
+    const transform = fit?.transform;
     const fitted = transform ? transform(base) : base;
     if (transform) {
       const kind = CockpitOpts.interior();

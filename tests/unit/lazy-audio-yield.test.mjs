@@ -40,7 +40,7 @@ function bootEnsure(opts) {
     },
     Log: { warn() {}, info() {}, error() {} },
     els: {},
-    scheduler: {
+    scheduler: opts.scheduler || {
       yield() { bag.yields.push("sched"); return Promise.resolve(); },
     },
     setTimeout(fn, ms) {
@@ -564,4 +564,19 @@ test("bootPerfRig returns nothing; the ensureScenery header matches its rejectio
   assert.doesNotMatch(head, /It does not throw|no in-call retry/, "ensureCircuit rejects; non-strict fetchScenery retries");
   assert.match(head, /rejects through ensureCircuit/);
   assert.match(head, /RETRY_MS/);
+});
+
+// #13643: the idle prefetch starts the race-session load inside a requestIdleCallback, and a bare
+// scheduler.yield() continuation INHERITS that background priority through every await: under a busy
+// menu render loop the load starved and RACE!, awaiting the same memo, never built its track.
+test("yields use postTask at an explicit user-visible priority, never an inheriting scheduler.yield", async () => {
+  const bag = { ready: 0, yields: [], inits: 0 };
+  const scheduler = {
+    yield() { throw new Error("scheduler.yield inherits an idle callback's background priority (#13643)"); },
+    postTask(fn, o) { bag.yields.push("post:" + (o && o.priority)); return Promise.resolve().then(fn); },
+  };
+  const ctx = bootEnsure({ bag, forbidRic: true, hasBeenActive: true, scheduler });
+  assert.equal(await ctx.__ensure(), true);
+  assert.deepEqual(bag.yields, ["post:user-visible", "timer", "post:user-visible"],
+    "paint = postTask + 16 ms timer; task = postTask, both at an explicit priority");
 });

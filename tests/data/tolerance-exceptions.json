@@ -542,6 +542,12 @@
       "reason": "#13365 (#13160 m5): steer-presets source-regex guards replaced by the vm drive in the same file (the PUSH notch paints pm-linemode as \"custom\" on the real panel code)"
     },
     {
+      "file": "tests/unit/agent-config.test.mjs",
+      "line": "assert.ok(env.some((e) => e.includes(\"ship-pr.mjs\") && e.includes(\"merge train\")), \"autoMode names ship-pr as a train request\");",
+      "removed": true,
+      "reason": "Not a loosening: the project autoMode block it read was removed by Bryce's GUARD-PATCH 7826806543 (#13433; the classifier never reads autoMode from project settings, HARNESS-SETTINGS §2b), so there is nothing left to pin. The replacement assertion pins the block's absence; ship-pr's pre-approval stays pinned by the permissions.allow assertion in the same test."
+    },
+    {
       "file": "tests/unit/net-stub-surface.test.mjs",
       "line": "assert.match(real, new RegExp(`function ${fn}\\\\(\\\\)\\\\s*\\\\{\\\\s*return !active \\\\|\\\\| role === \"host\"; \\\\}`),",
       "removed": true,

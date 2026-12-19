@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ship-pr.mjs — the one ready→flip→land route: run ready-gate, then print (or, with --apply, make) the two calls.
 // @doc Runs ready-gate on a draft PR; on a pass prints the two `gh api` REST calls that land it, or makes them (--apply).
-// @skill ship
+// @skill steward
 //
 // Without --apply it prints the literal `gh api` REST lines (the GitHub MCP write route retired 2026-11-30): the
 // draft→ready flip `pulls/<n>/ccr/ready_for_review` and the ONE-label `land` POST (skill `steward` §Land). With
@@ -9,7 +9,8 @@
 // route is the cloud proxy's), then `land` through github-api.mjs; each is skipped when already done, and an
 // already-ready PR gets the label alone (steward §Land 2: ready-gate refuses it as not-draft). Each write rechecks
 // the live head, Plan and lease. It never merges or
-// arms; land.yml's `gate` judges the PR. A push or Plan edit after the gate passed: re-run this command.
+// arms; land.yml's `gate` judges the PR. After its own flip --apply reads ci.yml's runs on the head back (#13288 R6:
+// #13194 sat ready >1 h with no ready run): it prints the ready run's id, or the re-flip pair (advisory, exit unchanged). A push or Plan edit after the gate passed: re-run this command.
 // --apply is OWNER-ONLY (Bryce, 2026-12-01 ~20:40Z, #8078): its two writes pass neither bash-guard.py nor the
 // auto-mode classifier, so it first checks that the ```handoff `owner:` line names this session
 // (write-guard sessionOwner: `cloud:session_…`; a `landing` word before it is fine, `released` is not). Not the
@@ -23,6 +24,12 @@
 // line to send the orchestrator and each `trig_…` id the body names (the `send_later` check-in to delete_trigger). A
 // re-run writes nothing (a live `landing <me>` lease is kept). Owner lines spelled `claude-code-cloud:` read as `cloud:`.
 // The authorized head, Plan and owner are checked after the label and again before printing the hand-off.
+// After the hand-off it prints `= handoff steps #<n>`: the same sends and deletes as ONE numbered paste-ready block (retro
+// R10 D3). Before ready-gate, --apply ticks each open CI-state Plan item (`draft CI green`, `**now:** draft CI green`:
+// the exact CI_STATE_PHRASES) with `<sha8>: draft CI green (run <id>)` when the newest ci.yml run on the head is a green
+// first attempt, in one expected-body PATCH (retro R10 A2: plan-open refused 3 ships on items only the ship proves).
+// --dry-run (retro R10 A6, the lane-contract test) drops --apply, --handoff and --unsubscribed: read-only, the gate
+// and the printed calls only.
 // --apply also needs --unsubscribed (#8502 row 4: ~240 no-op wakes a day, the owner's own flip and `land` echoing
 // back as PR events): a script cannot call the host's unsubscribe_pr_activity, so the owner calls it FIRST and says
 // so with the flag; without it --apply refuses before anything runs. A gate that then refuses prints the
@@ -48,7 +55,7 @@
 // touching js/, css/, index.html or sw.js ships only with that same-head blockers=0 line (any lane; ready-gate is
 // PROTECTED, so the check lives here); an unreadable file list exits 3.
 //
-//   node tools/ci/ship-pr.mjs --pr <n> [--host claude|cursor] [--review "blockers=N nits=M agents=K"] [--apply --unsubscribed [--handoff]] [--repo owner/name]
+//   node tools/ci/ship-pr.mjs --pr <n> [--host claude|cursor] [--review "blockers=N nits=M agents=K"] [--apply --unsubscribed [--handoff]] [--dry-run] [--repo owner/name]
 //
 // Exit: ready-gate's own (0 pass, 1 refused, 3 no token / API error); closing-refs, the lease and --apply's owner check refuse with 1,
 // closing-refs cannot judge with 3; --apply exits 3 when the flip or the label write fails.
@@ -70,7 +77,7 @@ import { landDigest } from "./session-transcript.mjs";
 import { leaks, redact } from "./transcript-digest.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: node tools/ci/ship-pr.mjs (<n> | --pr <n>) [--host claude|cursor] [--review \"blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff]] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the flip and `land` steps for this host, or with --apply makes them (flip ready, add `land`).\n  --host: override the printed route (default: sessionHost from the environment).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
+const USAGE = "usage: node tools/ci/ship-pr.mjs (<n> | --pr <n>) [--host claude|cursor] [--review \"blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff]] [--dry-run] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the flip and `land` steps for this host, or with --apply makes them (flip ready, add `land`).\n  --host: override the printed route (default: sessionHost from the environment).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --dry-run: drop --apply, --handoff and --unsubscribed (read-only: the gate and the printed calls).\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
 
 /** The lease key of an owner token; `claude-code-cloud:` is the Claude cloud host too (#9570 row 1, E8). Pure. */
 export const leaseOwnerKey = (owner) => leaseKey(String(owner ?? "").replace(/(^|\s)claude-code-cloud:/i, "$1cloud:"));
@@ -160,6 +167,22 @@ export function handoffSends(pr, head, body) {
   return [`send: UNOWNED #${pr} ${head7}   (send_message to the session \`node tools/ci/brief.mjs send orchestrator "UNOWNED #${pr} ${head7}"\` prints)`,
     ...(trig.length ? trig.map((t) => `delete: ${t}   (delete_trigger: the check-in this body names)`) : ["delete: no trig_ id in the body (delete_trigger any send_later you armed)"]),
     "then end the turn; GitHub merges it, not you."];
+}
+
+/** Retro R10 D3 (#13426): the hand-off end step was retyped in every PR worker (6 calls, 2 of them MCP). After the
+ *  `send:` lines, --handoff prints the same steps once more as ONE paste-ready block, in order: each `brief.mjs send`
+ *  command (its output names the session for send_message), each `delete_trigger` id the body names, then the end. Pure. */
+export function handoffBlock(pr, head, body) {
+  const head7 = String(head || "").slice(0, 7), head8 = String(head || "").slice(0, 8);
+  const trig = [...new Set(String(body || "").match(/\btrig_[A-Za-z0-9]+/g) || [])];
+  const steps = [
+    `node tools/ci/brief.mjs send sentinel "WATCH #${pr} ${head8}"   # then send_message to the id it prints; \`= brief no-sentinel\`: subscribe_pr_activity #${pr} again and stay until the ready run concludes`,
+    `node tools/ci/brief.mjs send orchestrator "UNOWNED #${pr} ${head7}"   # then send_message to the id it prints`,
+    ...trig.map((t) => `delete_trigger ${t}   # the check-in this body names`),
+    ...(trig.length ? [] : ["delete_trigger <the send_later id you armed, if any>"]),
+    "end the turn: GitHub merges it, not you (unsubscribe_pr_activity is done: --unsubscribed)",
+  ];
+  return [`= handoff steps #${pr} (paste in order):`, ...steps.map((x, i) => `  ${i + 1}. ${x}`)];
 }
 
 /** A shell-safe single-quoted argument. Pure. */
@@ -299,6 +322,33 @@ export function leaseRefusal(pr, body, comments) {
     `  write the lease first: node tools/ci/gh-body.mjs --pr ${pr} --set ${sq(`owner: ${u.session} until <ISO UTC, at most 4 h ahead>`)} (skill steward §Lane 3), then re-run ship-pr`];
 }
 
+/** Retro R10 A2 (#13426): Plan items only the ship can prove ("draft CI green", "**now:** draft CI green") refused the
+ *  ship with `plan-open` in 3 sessions, each re-shipped after 9–11 min. An exact phrase list, so the gate's plan row
+ *  stays strict: the item text (a `now:` prefix, bold, backticks and a trailing stop dropped) must be one of these. */
+export const CI_STATE_PHRASES = Object.freeze(["draft ci green", "ci green", "draft ci run green", "draft ci green on this head",
+  "wait for draft ci green", "await draft ci green", "draft ci passes", "ci green on the draft"]);
+export const ciStateText = (t) => String(t || "").replace(/[*`]/g, "").replace(/^\s*now:\s*/i, "").replace(/[.;:]+\s*$/, "").replace(/\s+/g, " ").trim().toLowerCase();
+export const isCiStateItem = (t) => CI_STATE_PHRASES.includes(ciStateText(t));
+
+/** The green ci.yml pull_request run on `head` from a workflow-runs payload: the newest run on that exact head, when it
+ *  completed with success on its first attempt (merge-gate refuses a green whose earlier attempt was red), else null. Pure. */
+export function greenRun(runs, head) {
+  const mine = (Array.isArray(runs) ? runs : []).filter((r) => r?.head_sha === head && r.event === "pull_request" &&
+    String(r.path || "").replace(/@.*$/, "") === ".github/workflows/ci.yml" && r.id > 0).sort((a, b) => b.id - a.id);
+  const r = mine[0];
+  return r && r.status === "completed" && r.conclusion === "success" && (r.run_attempt ?? 1) === 1 ? { id: r.id, url: r.html_url || "" } : null;
+}
+
+/** The body edit that ticks each open CI-state Plan item with `<sha8>: draft CI green (run <id>)`: { body, ticked } via
+ *  gh-body applyOps (one PATCH), { ticked: [] } when none is open, or { error }. Pure. */
+export function ciTickEdit(body, head, runId) {
+  const items = openItems(body).filter((x) => isCiStateItem(x.text));
+  if (!items.length) return { body, ticked: [] };
+  const ev = `${String(head).slice(0, 8)}: draft CI green (run ${runId})`;
+  const res = applyOps(body, items.map((x) => ({ flag: "--tick", op: "tick", value: x.text, extra: { evidence: ev } })));
+  return res.error ? { error: `${res.at}: ${res.error}` } : { body: res.body, ticked: items.map((x) => x.text) };
+}
+
 /** --apply is owner-only: the refusal lines (the two manual calls on `host`'s route included) unless the Hand-off
  *  `owner:` line names `me` (sessionOwner) as a lease or `landing <me>`, else []. `claudeOnly` (the default, --apply)
  *  also refuses a non-Claude `me` such as `cursor:bc-…` (#10655); --review passes false: any lease owner writes it. Pure. */
@@ -356,6 +406,52 @@ const ghFlip = (n) => {
 };
 const addLand = (n) => api(`issues/${n}/labels`, { method: "POST", body: { labels: ["land"] } });
 
+/** Reads of the ready-run read-back (#13288 R6) and the wait between them: about 20 s in all, one shot per ship. */
+export const READY_RUN_TRIES = 4;
+export const READY_RUN_WAIT_MS = 5000;
+/** Seconds of clock skew a ready run's created_at may sit before the local flip time and still count. */
+const READY_RUN_SKEW_S = 60;
+
+/** The ci.yml `pull_request` runs on `head` (the REST list, newest first): { json: runs[] } or { error }. */
+const fetchCiRuns = (head) => {
+  const r = api(`actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&per_page=20`);
+  return r.error ? { error: r.error } : { json: r.json?.workflow_runs || [] };
+};
+const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** The ready-event run among ci.yml `runs` on `head`: a `pull_request` run created at or after the flip (`since`, ms;
+ *  a minute's skew allowed), newest first, else null. Pure. */
+export function readyRunOf(runs, head, since) {
+  const floor = since - READY_RUN_SKEW_S * 1000;
+  return (runs || []).filter((r) => r && r.head_sha === head && r.event === "pull_request" && Date.parse(r.created_at || "") >= floor)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0] || null;
+}
+
+/** The re-flip pair for a ready flip that started no ci.yml run (#13194: a ready PR waited >1 h): back to draft,
+ *  then ready again, which fires a fresh `ready_for_review` event. Pure. */
+export function reflipLines(pr, head, repo = REPO) {
+  return [`ship --apply: NO ready run on ci.yml for #${pr} ${String(head).slice(0, 8)} yet (read back ${READY_RUN_TRIES}× over ~${Math.round((READY_RUN_TRIES - 1) * READY_RUN_WAIT_MS / 1000)} s; #13288 R6)`,
+    `  re-check in 5 min: node tools/ci/ci-watch.mjs --pr ${pr} --once; still none → re-flip (send the orchestrator \`NO-READY-RUN #${pr} ${String(head).slice(0, 7)}\` if you have ended):`,
+    `  gh api -X POST repos/${repo}/pulls/${pr}/ccr/convert_to_draft`,
+    `  gh api -X POST repos/${repo}/pulls/${pr}/ccr/ready_for_review`];
+}
+
+/** #13288 R6: after the flip, read ci.yml's runs on the head back until a ready run shows; print its id, else the
+ *  re-flip lines. Advisory: it never changes the exit code. */
+function readBackReadyRun(pr, head, since, { ciRuns, wait, log }) {
+  let err = null;
+  for (let i = 0; i < READY_RUN_TRIES; i++) {
+    if (i) wait(READY_RUN_WAIT_MS);
+    const r = ciRuns(head);
+    if (r?.error) { err = r.error; continue; }
+    const run = readyRunOf(r?.json, head, since);
+    if (run) { log(`ship --apply: ready run ${run.id} on ci.yml for #${pr} ${String(head).slice(0, 8)} (${run.status || "queued"})${run.html_url ? ` ${run.html_url}` : ""}`); return run; }
+  }
+  if (err) log(`ship --apply: could not read ci.yml runs for #${pr} (${err})`);
+  reflipLines(pr, head).forEach((l) => log(l));
+  return null;
+}
+
 function checkLease(pr, p, getComments, log, { apply = false } = {}) {
   const cs = getComments(pr);
   if (cs?.error || !Array.isArray(cs?.json) || cs.json.length < (p.comments ?? 0) || cs.json.some((c) => typeof c?.body !== "string" ||
@@ -370,6 +466,29 @@ function checkLease(pr, p, getComments, log, { apply = false } = {}) {
   const refusal = [...leaseRefusal(pr, p.body, cs.json), ...(apply ? [...adoptReceiptRefusal(pr, p.body, cs.json), ...foreignGreenStandDown(pr, p.body, p.head?.sha, cs.json)] : [])];
   refusal.forEach(log);
   return refusal.length ? 1 : 0;
+}
+
+const fetchRuns = (sha) => api(`actions/workflows/ci.yml/runs?head_sha=${encodeURIComponent(sha)}&event=pull_request&per_page=30`);
+
+/** --apply, before ready-gate: tick the open CI-state Plan items when the draft ci.yml run on this head is green, in one
+ *  expected-body PATCH read back on the same head. { pr } (the re-read PR) after a tick, {} when nothing to do or CI is
+ *  not green yet (ready-gate then names it), { code } when the write could not be verified. */
+function ciTick(pr, p, { getRuns, getPr, patch, log }) {
+  if (!openItems(p.body || "").some((x) => isCiStateItem(x.text))) return {};
+  const head = p.head?.sha;
+  const runs = getRuns(head);
+  const green = runs?.error ? null : greenRun(runs?.json?.workflow_runs, head);
+  if (!green) { log(`ship --apply: #${pr} has an open CI-state Plan item, but no green first-attempt ci.yml run on ${String(head).slice(0, 7)} yet (${runs?.error || "not green"}); ready-gate judges it`); return {}; }
+  const e = ciTickEdit(p.body, head, green.id);
+  if (e.error) { log(`ship --apply: #${pr} CI-state tick refused: ${e.error}`); return {}; }
+  const w = patch(pr, e.body, p.body);
+  const back = getPr(pr);
+  if (w?.error || back?.json?.body !== e.body || back?.json?.head?.sha !== head) {
+    log(`ship --apply: #${pr} CI-state tick PATCH unverified (${w?.error || "the saved body or head differs"}); nothing flipped, re-run ship-pr`);
+    return { code: 3 };
+  }
+  e.ticked.forEach((t) => log(`ship --apply: ticked "${t}" — ${String(head).slice(0, 8)}: draft CI green (run ${green.id})`));
+  return { pr: back.json };
 }
 
 const patchBody = (n, body, expectedBody) => api(`pulls/${n}`, { method: "PATCH", body: { body }, expectedBody });
@@ -423,12 +542,15 @@ function handoff(pr, { recheck, patch, head, me, now, log, review = null, next =
     log(`ship --handoff: #${pr} hand-off written in one PATCH (${e.changes.length} line${e.changes.length === 1 ? "" : "s"})`);
   }
   handoffSends(pr, head, cur).forEach((l) => log(l));
+  handoffBlock(pr, head, cur).forEach((l) => log(l));
   return 0;
 }
 
 /** After the ready flip, read back the current PR before adding land. */
-function apply(pr, p, { recheck, flip, label, log, handoffNext = false }) {
+function apply(pr, p, { recheck, flip, label, log, handoffNext = false, ciRuns = fetchCiRuns, wait = sleepMs, now = Date.now }) {
+  let flippedAt = null;
   if (p.draft !== false) {
+    flippedAt = now();
     const f = flip(Number(pr));
     if (f.error) { log(`ship --apply: the ready flip of #${pr} failed: ${f.error} (nothing labelled)`); return 3; }
     log(`ship --apply: #${pr} flipped ready (pulls/${pr}/ccr/ready_for_review)`);
@@ -442,17 +564,25 @@ function apply(pr, p, { recheck, flip, label, log, handoffNext = false }) {
     if (l.error) { log(`ship --apply: adding land to #${pr} failed: ${l.error}; add it: gh api -X POST repos/${REPO}/issues/${pr}/labels -f 'labels[]=land'`); return 3; }
     log(`ship --apply: land added to #${pr}`);
   }
+  if (flippedAt != null && ciRuns) readBackReadyRun(pr, p.head?.sha, flippedAt, { ciRuns, wait, log });
   if (!handoffNext) log(`land requested on #${pr}: refresh the Hand-off (node tools/ci/gh-body.mjs --pr ${pr} --set 'owner: landing <host>:<id>'), send UNOWNED #${pr} <head7>, end the turn; GitHub merges it, not you.`);
   return 0;
 }
 
 export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join(ROOT, "tools/ci/ready-gate.mjs"), ...a], { stdio: "inherit" }).status ?? 3, log = console.log, closing = checkPr, getPr = fetchPr, getComments = fetchComments,
-  getReceipt = (pr) => readReceipt(ROOT, "ready", pr), flip = ghFlip, label = addLand, patch = patchBody, getFiles = fetchFiles, now = Date.now, env = process.env, digest = () => null } = {}) {
+  getReceipt = (pr) => readReceipt(ROOT, "ready", pr), flip = ghFlip, label = addLand, patch = patchBody, getFiles = fetchFiles, getRuns = fetchRuns, now = Date.now, env = process.env, digest = () => null,
+  // An injected flip (a fixture) reads no live ci.yml runs unless ciRuns is injected too: no network, no wait in tests.
+  ciRuns = flip === ghFlip ? fetchCiRuns : null, wait = sleepMs } = {}) {
   exitIfHelp(argv, USAGE);
   // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, an unknown flag is refused.
-  const parsed = prArg(argv, { values: ["--host", "--review", "--next", "--repo"], bools: ["--apply", "--handoff", "--unsubscribed"] });
+  const parsed = prArg(argv, { values: ["--host", "--review", "--next", "--repo"], bools: ["--apply", "--handoff", "--unsubscribed", "--dry-run"] });
   if (parsed.error) { log(`ship refused: ${parsed.error}\n${USAGE}`); return 1; }
   argv = parsed.argv;
+  const dry = argv.includes("--dry-run");
+  if (dry) {
+    argv = argv.filter((a) => !["--dry-run", "--apply", "--handoff", "--unsubscribed"].includes(a));
+    log("ship --dry-run: read-only (no flip, label or body write)");
+  }
   const pr = parsed.pr;
   if (!/^\d{1,7}$/.test(pr || "")) { log(USAGE); return 1; }
   const doApply = argv.includes("--apply"), doHandoff = argv.includes("--handoff");
@@ -465,6 +595,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
     const spec = reviewLine(review, "0".repeat(40));
     if (spec.error) { log(`ship refused #${pr}: ${spec.error}`); return 1; }
     if (doApply && !doHandoff) { log(`ship refused #${pr}: --review with --apply needs --handoff (one PATCH); or run --review alone before the ship`); return 1; }
+    if (!doApply && dry) { log(`ship --dry-run: would write the Hand-off review: line on #${pr} (nothing written)`); return 0; }
     if (!doApply) return writeReview(pr, review, { getPr, patch, me: sessionOwner(env), log });
   }
   const j = argv.indexOf("--repo");
@@ -500,6 +631,11 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   const rv = reviewRefusal(pr, p0.json.body || "", p0.json.head?.sha, files, { pending: doApply && doHandoff ? review : null });
   if (rv) { rv.lines.forEach((l) => log(l)); if (doApply) log(`ship --apply: nothing flipped; subscribe_pr_activity on #${pr} again before you end the turn`); return rv.code; }
   if (labelsOf(p0.json).some((l) => VENDOR_LANES.includes(l))) reviewWarning(pr, p0.json, files).forEach((l) => log(l));
+  if (doApply && p0.json.draft !== false) {
+    const ticked = ciTick(Number(pr), p0.json, { getRuns, getPr, patch, log });
+    if (ticked.code) return ticked.code;
+    if (ticked.pr) p0 = { json: ticked.pr };
+  }
   const alreadyReady = doApply && p0.json.draft === false;
   const head = p0.json.head?.sha;
   const plan = doApply ? planHash(p0.json.body) : null;
@@ -540,7 +676,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
       return { code: checkLease(Number(pr), p, getComments, log, { apply: true }), pr: p };
     };
     const checked = recheck();
-    const landed = checked.code || apply(pr, checked.pr, { recheck, flip, label, log, handoffNext: doHandoff });
+    const landed = checked.code || apply(pr, checked.pr, { recheck, flip, label, log, handoffNext: doHandoff, ciRuns, wait, now });
     return landed || !doHandoff ? landed : handoff(pr, { recheck, patch, head, me, now, log, review, next: nextHandoff, digest });
   }
   if (code !== 0 && doApply) log(`ship --apply: nothing flipped; you unsubscribed for the flip, so subscribe_pr_activity on #${pr} again before you end the turn`);

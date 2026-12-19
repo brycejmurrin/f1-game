@@ -116,6 +116,7 @@ function bootResults({ state = "menu", season, cars, netPlay, seasonMode = true,
   vm.runInContext(src("js/career/season-cal.js"), ctx, { filename: absSrc("js/career/season-cal.js") });
   vm.runInContext(src("js/race/race-control.js"), ctx, { filename: absSrc("js/race/race-control.js") });   // shortRun: the sheet's points table
   vm.runInContext(src("js/ui/results-story.js"), ctx, { filename: absSrc("js/ui/results-story.js") });
+  vm.runInContext(src("js/race/stewards-report.js"), ctx, { filename: absSrc("js/race/stewards-report.js") });
   vm.runInContext(src("js/ui/results-coach.js"), ctx, { filename: absSrc("js/ui/results-coach.js") });
   ensureGameModes(ctx);   // the sheet labels NEXT from the mode's results hook (#9562 m3)
   vm.runInContext(src("js/ui/results-sheet.js"), ctx, { filename: absSrc("js/ui/results-sheet.js") });
@@ -1514,13 +1515,22 @@ test("translated stint accessibility and craft debrief localise prose ranges and
   assert.deepEqual(debrief.children.map(e => e.textContent), ["Bremse: 1.000", "Runde 1.000, 2.000"]);
 });
 
-test("INCIDENTS: one before the first line crossing is LAP 1, never LAP 0 (#5883)", () => {
+test("STEWARDS: one before the first line crossing is LAP 1, never LAP 0 (#5883)", () => {
   const { cars } = tiedSeason();
   const h = bootResults({ season: null, cars, seasonMode: false });
-  h.G.coach = { insights: { settle: () => [{ lap: 0, text: "Car contact" }, { lap: 3, text: "Track limits" }], debrief: () => [] } };
+  h.G.coach = { insights: { settle: () => [
+    { kind: "contact", lap: 0, text: "Car contact" },
+    { kind: "limits", lap: 3, sector: 2, text: "Track-limits warning 1" },
+  ], debrief: () => [] } };
   h.api.buildResults(cars.slice());
-  const card = h.els.resultsTable.children.find((e) => e.id === "res-incidents");
-  assert.equal(card.children[1].textContent, "LAP 1 · Car contact  ·  LAP 3 · Track limits");
+  const card = h.els.resultsTable.children.find((e) => e.id === "res-stewards");
+  const rows = card.querySelectorAll(".res-stewards-row");
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0].textContent.includes("LAP 1"));
+  assert.ok(rows[0].textContent.includes("Car contact"));
+  assert.ok(rows[1].textContent.includes("LAP 3"));
+  assert.ok(rows[1].textContent.includes("Sector 3"));
+  assert.ok(rows[1].textContent.includes("Warning 1"));
 });
 
 // #5672: CLEAR GHOST deleted the PB ghost AND its medal on one tap, and YOUR PB read +0.000s on every record
