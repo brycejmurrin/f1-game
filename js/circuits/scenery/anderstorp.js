@@ -139,6 +139,7 @@
         [0.222,  1,  34,  8, 12],      // block 7 refreshments
         [0.204,  1,65.5,  7, 10],      // block 7 hut
         [0.192,  1,  51,  6,  8],      // block 7 commentary hut
+        [0.008,  1, 41.2, 9.65, 36],   // block 2 press stand
       ];
       const spanPts = FOOT_SPAN.map(([s0, s1, side, g0, g1]) => {
         const pts = [], k0 = K(s0), k1 = K(s1);
@@ -305,25 +306,43 @@
       {
         const a = anchor(K(0.008), 1, 36);
         const b = [a.r, a.u, a.t];
+        // Book the stand's ground (36 m of rows, 10 m deep): modelGroup claims
+        // no mass, so the deferred tree scatter planted a pine through the
+        // rows once the pit garage that stood here yielded (clip 1.67 m).
+        const half = 18 / api.track.total;
+        api.indexSolid(0.008 - half, 0.008 + half, 1, 36, 10);
+        // Declared box = what the stand emits: rows from r+0.35 to r+10 (the
+        // hangar bay). It was centred on a.c (r-6..+6), so the declared box,
+        // not the stand, reached 0.1 m into the pit complex (outer edge
+        // hw+30.1) and the group was dropped as superseded. Height: the
+        // bay's foot (-0.1) to the top row's pad (7.7).
         modelGroup("anderstorp-press-stand", {
-          center: vadd(a.c, a.u, 5), size: [12, 12, 40], basis: b,
+          center: vadd(vadd(a.c, a.r, 5.2), a.u, 3.8), size: [10.6, 8, 40], basis: b,
         }, (stage) => {
           stage._mat = MAT.CONCRETE;
           // Positive rake: rows rise AWAY from the track (side +1 → +r).
+          // seat.box takes the UNDERSIDE (as the stations building below,
+          // #7887): these feet were centre heights, so each row was a slab on
+          // air (undersides 0.4 to 2.9 m up) and four of the five pads sat
+          // inside their own slab. Each row is a solid riser from the anchor:
+          // the verge rises away from the track here, so anchor()'s 0.3 m
+          // embed holds under the whole footprint (0.30 to 0.55 m measured).
           for (let r = 0; r < 5; r++) {
             const hgt = 1.4 + r * 1.35;
-            seat.box(stage, vadd(vadd(a.c, a.r, 1.2 + r * 1.8), a.u, hgt * 0.5),
+            seat.box(stage, vadd(a.c, a.r, 1.2 + r * 1.8),
               [1.7, hgt, 36 - r * 1.5], r & 1 ? CONC_D : CONCRETE, b);
             stage._mat = MAT.FABRIC;
-            seat.box(stage, vadd(vadd(a.c, a.r, 1.2 + r * 1.8), a.u, hgt + 0.45),
+            seat.box(stage, vadd(vadd(a.c, a.r, 1.2 + r * 1.8), a.u, hgt),
               [1.4, 0.9, 34 - r * 1.5],
               [[0.88, 0.86, 0.82], [0.22, 0.28, 0.40], [0.78, 0.26, 0.20]][r % 3], b);
             stage._mat = MAT.CONCRETE;
           }
           // Under-stand hangar bay (museum: flying-club hangar under the
-          // press stand, now a tech-inspection hall).
-          seat.box(stage, vadd(vadd(a.c, a.r, 7.5), a.u, 1.6),
-            [5, 3.2, 24], CORR_SILV, b);
+          // press stand, now a tech-inspection hall). Roof 3.2 m up; its foot
+          // sits 0.1 m below the rows' so the buried undersides of the bay
+          // and of the three rows over it do not share a plane (flatCoplanar).
+          seat.box(stage, vadd(vadd(a.c, a.r, 7.5), a.u, -0.1),
+            [5, 3.3, 24], CORR_SILV, b);
         }, { required: true });
       }
       // Original speakertorn by the stands (museum 2017:10: "bevarade
@@ -385,6 +404,9 @@
       // Pit garages: a long low rank tucked in behind the stands (modern
       // 2006 permanent pits live on this straight — racingcircuits.info).
       for (let i = 0; i < 6; i++) {
+        // The fifth garage yields to the press stand, which holds this ground
+        // (gap 36.35 to 46): the two interpenetrated by 3.2 m (clip-audit).
+        if (i === 4) continue;
         building(K(0.970 + i * 0.0092), 1, 40, 9, 4.6, 15,
           { wall: i % 2 ? CORR_CREAM : CORR_SILV });
       }

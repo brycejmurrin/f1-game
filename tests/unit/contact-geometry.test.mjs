@@ -391,3 +391,21 @@ test("sweep swaps lo/hi without an array literal and still times a reversed cros
   const diag=C.sweep(-9,-9,9,9,0.3,0.3),back=C.sweep(9,9,-9,-9,0.3,0.3);
   assert.ok(diag&&back);close(diag.time,back.time);
 });
+// tests-unit-01 F15: ai-stuck-vm's text pins also match the rear-end arm, so the SIDE arm's own gate
+// (`corr > CORR_EPS` in _colResolvePair) could go back to `corr > 0` unseen. The real resolver on two AI
+// cars side by side: a correction that is real but under CORR_EPS (penLat 2 mm past the 5 cm slop ->
+// corr 0.7 mm) neither flags nor scrubs; 5 cm past it does both (anti-vacuity).
+test("a side-by-side correction under CORR_EPS neither flags nor scrubs",()=>{
+  const {collision}=setup();
+  const a={s:500,prog:500},b={s:500.5,prog:500.5};
+  const run=(penLat)=>{
+    for(const [c,x] of [[a,1],[b,1-(Collide.WCAR-penLat)]]) Object.assign(c,{x,speed:40,vLat:0,contactT:0,finished:false,px:x,pz:c.s});
+    collision.resolveCollisions([a,b],1/60);
+    return {ct:[a.contactT,b.contactT],sp:[a.speed,b.speed]};
+  };
+  const dust=run(.05+.002);
+  assert.deepEqual(dust.ct,[0,0],"a sub-millimetre side correction armed contactT");
+  assert.deepEqual(dust.sp,[40,40],"a sub-millimetre side correction scrubbed speed");
+  const real=run(.05+.05);
+  assert.ok(real.ct.some(t=>t>0)&&real.sp.some(v=>v<40),`a real side rub must flag and scrub: ${JSON.stringify(real)}`);
+});

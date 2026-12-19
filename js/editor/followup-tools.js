@@ -70,13 +70,15 @@ const DesignerFollowup = (function () {
       root.hidden = false; apply.disabled = false; apply.focus(); return true;
     } };
   }
-  function learningPanel({ el, btn }) {
+  function learningPanel({ el, btn, ensure }) {
     const root = el("div", "td-group"); root.dataset.role = "corner-memory";
-    const content = el("div", "td-chips"), hint = el("div", "td-hint", "Read-only Spa pilot: three curated apexes. Hide the labels and recall each turn's number and direction.");
+    const content = el("div", "td-chips"), intro = "Read-only Spa pilot: three curated apexes. Hide the labels and recall each turn's number and direction.", hint = el("div", "td-hint", intro);
     const open = btn("SPA CORNER MEMORY", "sel-chip", () => {
       if (content.children.length) { content.hidden = !content.hidden; open.setAttribute("aria-expanded", String(!content.hidden)); return; }
+      const spa = Tracks.LIST.find((d) => d.id === "spa"), load = spa && ensure && ensure(spa);   // a picker stub hydrates first
+      if (load) { hint.textContent = "Loading Spa…"; open.disabled = true; return void Promise.resolve(load).catch(() => {}).then(() => { open.disabled = false; hint.textContent = intro; if (!spa._metaOnly) open.click(); else hint.textContent = "Spa memory cards are unavailable. Your design is unchanged."; }); }
       try {
-        const def = Tracks.LIST.find((d) => d.id === "spa"), tr = Tracks.buildCenterline(def, { line: false });
+        const def = spa, tr = Tracks.buildCenterline(def, { line: false });
         for (const card of TrackInsight.memoryCards(tr, def.turns)) {
           const row = el("div", "td-card"), map = el("canvas"), label = el("div", "td-hint"); map.width = 240; map.height = 160;
           const answer = "T" + card.n + " · " + (card.dir < 0 ? "RIGHT" : card.dir > 0 ? "LEFT" : "DIRECTION UNAVAILABLE"); let revealed = true;

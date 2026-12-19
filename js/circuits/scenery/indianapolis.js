@@ -211,7 +211,12 @@
       }
 
       {
-        const a = rot(anchor(K(0.955), IN, 15));
+        // Upstream of the engine's garage row (TrackPit, ~0.989-0.021) on the
+        // lane-only stretch, where the complex keeps 14.3 m of apron off the
+        // road edge. At 15 m the 12 m footprint reached back to 9 m and the
+        // whole row was superseded; at 21 m it starts 15 m out, its open
+        // front just behind the engine's 14 m garage line, continuing it.
+        const a = rot(anchor(K(0.955), IN, 21));
         const b = [a.r, a.u, a.t];
         modelGroup("indy-pit-stalls", {
           center: vadd(a.c, a.u, 4), size: [12, 10, 120], basis: b,

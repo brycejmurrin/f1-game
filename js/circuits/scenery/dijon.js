@@ -228,18 +228,29 @@
       {
         // Race control / video-control annex at the pit-exit end (official
         // 2015 phase-1 priorities: video control room + medical + reception).
-        const a = anchor(K(0.0475), 1, 16);
+        // 20 m out, not 16: the engine's pit complex keeps the exit road to
+        // ~18.8 m from the centreline here, so it stands just behind it.
+        const a = anchor(K(0.0475), 1, 20);
         const foot = a.c.slice();
-        const gy = groundAt(foot[0], foot[2]);
-        if (gy != null) foot[1] = Math.max(foot[1], gy - 0.12);
+        // Seat on the LOWEST of centre + corners: the slope falls ~0.6 m
+        // across the 9 x 10 m mass here, and a centre-only seat floated it.
+        let gy = null;
+        for (const [dr, dt] of [[0, 0], [4.5, 5], [-4.5, 5], [4.5, -5], [-4.5, -5]]) {
+          const p = vadd(vadd(foot, a.r, dr), a.t, dt), g = groundAt(p[0], p[2]);
+          if (g != null) gy = gy == null ? g : Math.min(gy, g);
+        }
+        if (gy != null) foot[1] = gy - 0.12;
         const b = [a.r, a.u, a.t];
+        // Reserve the building's ground so the lap-wide scatter (§18) plants no tree in it.
+        api.indexSolid(0.0475 - 0.0025, 0.0475 + 0.0025, 1, 13, 14);
         modelGroup("dijon-race-control", {
           center: vadd(foot, a.u, 5.0), size: [14, 14, 16], basis: b,
         }, (stage) => {
           seat.box(stage, foot, [9, 7.6, 10], WALL, b);
           stage._mat = MAT.GLASS;
-          // Glass band inset so it is not coplanar with the track face.
-          seat.box(stage, vadd(vadd(foot, a.r, -4.35), a.u, 5.2),
+          // Glass band proud of the track face (-4.62: faces at -4.77/-4.47
+          // against the mass's -4.5; -4.35 put its outer face ON it).
+          seat.box(stage, vadd(vadd(foot, a.r, -4.62), a.u, 5.2),
             [0.3, 3.6, 7.2], GLASS, b);
           stage._mat = MAT.METAL;
           seat.box(stage, vadd(foot, a.u, 7.75), [10.2, 0.35, 11],

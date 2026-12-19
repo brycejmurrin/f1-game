@@ -855,11 +855,11 @@ fn fs_main(in : VOut) -> @location(0) vec4<f32> {
     flare = flare + vec3<f32>(1.0, 0.92, 0.78) * exp(-abs(in.uv.y - sunUV.y) * 320.0) * streakX2 * flareStreak2;
     let toCenter = vec2<f32>(0.5) - sunUV;
     let d0 = length(in.uv - (sunUV + toCenter * 0.5));
-    flare = flare + vec3<f32>(1.0, 0.88, 0.65) * smoothstep(0.055, 0.020, d0) * 0.35;
+    flare = flare + vec3<f32>(1.0, 0.88, 0.65) * (1.0 - smoothstep(0.020, 0.055, d0)) * 0.35;
     let d1 = length(in.uv - (sunUV + toCenter * 1.3));
-    flare = flare + vec3<f32>(0.70, 0.60, 1.00) * smoothstep(0.038, 0.012, d1) * 0.25;
+    flare = flare + vec3<f32>(0.70, 0.60, 1.00) * (1.0 - smoothstep(0.012, 0.038, d1)) * 0.25;
     let d2 = length(in.uv - (sunUV + toCenter * 1.8));
-    flare = flare + vec3<f32>(0.50, 1.00, 0.70) * smoothstep(0.028, 0.008, d2) * 0.18;
+    flare = flare + vec3<f32>(0.50, 1.00, 0.70) * (1.0 - smoothstep(0.008, 0.028, d2)) * 0.18;
     flare = flare * flareStr * sunVis;
     // LENS DIRT breaks the clean procedural flare into a blotchy, smudged one —
     // bright spots where grime catches the glare, dimmer in the clean patches

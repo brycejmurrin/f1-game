@@ -1242,11 +1242,11 @@
             .mul(exp(abs(vUV.y.sub(C.sunUV.y)).mul(-320.0))).mul(streakX2).mul(C.flareStreak2));
           const toCenter = vec2(0.5).sub(C.sunUV).toVar();
           const d0 = length(vUV.sub(C.sunUV.add(toCenter.mul(0.5))));
-          flare.addAssign(vec3(1.0, 0.88, 0.65).mul(smoothstep(0.055, 0.020, d0)).mul(0.35));
+          flare.addAssign(vec3(1.0, 0.88, 0.65).mul(float(1.0).sub(smoothstep(0.020, 0.055, d0))).mul(0.35));
           const d1 = length(vUV.sub(C.sunUV.add(toCenter.mul(1.3))));
-          flare.addAssign(vec3(0.70, 0.60, 1.00).mul(smoothstep(0.038, 0.012, d1)).mul(0.25));
+          flare.addAssign(vec3(0.70, 0.60, 1.00).mul(float(1.0).sub(smoothstep(0.012, 0.038, d1))).mul(0.25));
           const d2 = length(vUV.sub(C.sunUV.add(toCenter.mul(1.8))));
-          flare.addAssign(vec3(0.50, 1.00, 0.70).mul(smoothstep(0.028, 0.008, d2)).mul(0.18));
+          flare.addAssign(vec3(0.50, 1.00, 0.70).mul(float(1.0).sub(smoothstep(0.008, 0.028, d2))).mul(0.18));
           flare.mulAssign(C.flareStr.mul(sunVis));
           If(C.lensDirt.greaterThan(0.001), () => {   // dirt breaks the flare up
             flare.mulAssign(mix(float(1.0), dirt.mul(2.2).add(0.35),

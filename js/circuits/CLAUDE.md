@@ -13,8 +13,9 @@ lazy-loaded (reference: `docs/SCENERY-API.md`).
   frame; the rule lives in `js/track/CLAUDE.md`.
 - **A hero landmark is registered in `tests/data/landmarks/<id>.json`**
   (`{ "why": "...", "ids": [...] }`), one file per circuit: each id must be a
-  `modelGroup("<id>", …, { required: true })` in `scenery/<id>.js`
-  (scenery-api-contract). Never a shared list — that is what made every
+  `modelGroup("<id>", …, { required: true })` in `scenery/<id>.js` that
+  the built scenery emits (footprint-rejected-baseline, `test:sweeps`: a pit-complex
+  overlap or an outer `onTrack` guard drops it). Never a shared list — that is what made every
   scenery PR conflict with every other.
 - **Farm buildings use `api.landmarkKit.barn` / `farmstead` / `silo`**, not
   hand-rolled box + prism pairs (adopted by dijon, silverstone, redbull; #7874).

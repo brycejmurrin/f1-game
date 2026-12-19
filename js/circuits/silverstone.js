@@ -44,7 +44,7 @@
     // Keep the two in step; tools/track/kerb-inventory.cjs and tests/unit/kerb-strip-surface.test.mjs
     // fail on a drawn kerb with no span here.
     kerbStrips: [   // bankedKerbStrip: Copse, Maggotts–Becketts (default band)
-      [0.025, 0.055,  1], [0.028, 0.052, -1], [0.095, 0.145,  1], [0.100, 0.155, -1],
+      [0.990, 0.020, -1], [0.988, 0.012,  1], [0.095, 0.145,  1], [0.100, 0.155, -1],
     ],
     // TYRE SEVERITY: what the SURFACE and the speeds do to a tyre, on top of the
     // work the LAYOUT already makes it do (js/physics/tyre-model.js derives that
