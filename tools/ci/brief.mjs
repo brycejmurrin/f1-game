@@ -29,7 +29,7 @@
 //
 // Spec (JSON): { kind: "ISSUE"|"CONTINUE PR"|"DEPLOY-RED"|"TASK", number (issue / PR / run id; a TASK's slug
 //   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, skills: [names], task, evidence, state,
-//   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+100k" (render fits it to the role cap in tests/data/fleet-roles.json `context`, #13310),
+//   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+85k" (render fits it to the role cap in tests/data/fleet-roles.json `context`, #13310),
 //   rows: [ids] (else the `(X1)` tags in task; #13441 B2: render refuses firstTurnK + rows × context.rowK past the role's
 //   budget, the k its fitted STOP AT resolves to, printing the split into specs that fit; --oversize "<why>" overrides),
 //   dependsOn: [<pr>] (#13441 B3: render prints WAIT #<pr> and exits 2 while a named PR is open and unmerged, --no-wait
@@ -112,7 +112,8 @@
 // Duplicates: an OPEN pull request whose body closes the issue (`Closes|Fixes|Resolves #n`) or, for CONTINUE PR, a
 // second worker on that PR; and a LIVE session (from a saved `list_sessions` page) tagged `apex:issue-<n>` /
 // `apex:pr-<n>` or titled with the same address. `render` prints the tag to pass to create_session so the next check
-// sees this launch. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
+// sees this launch. Every check also prints a `ZERO-TURN <id>` line per session on the address, live or not, that
+// never ran a turn (#13288 R10; child-health zeroTurn): information beside the verdict. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
 // `(#n …)`, in the title or body; merged after the issue was created; the 200 most recently updated closed PRs) as
 // `MERGED #<pr> <merged_at> <title>` rows and exits 1 (4 launches went to merged work) unless `--allow-merged`: an
 // umbrella issue has merged member PRs, and the rows let the orchestrator check the member. It also refuses (exit 1,
@@ -152,7 +153,8 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listOpenPulls } from "./closing-refs.mjs";
-import { api as ghApi } from "./github-api.mjs";
+import { api as ghApi, urlFor } from "./github-api.mjs";
+import { batchGet, loadStore, saveStore } from "../lib/pr-snapshot.mjs";
 import { gitRun } from "../lib/git-run.mjs";
 import { argReader } from "../lib/cli-args.mjs";
 import { boardHold, BOARD } from "./prepush-live-run.mjs";
@@ -167,6 +169,7 @@ import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { dependsOnIn } from "./ready-sweep.mjs";
+import { zeroTurn } from "./child-health.mjs";
 import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
 const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
@@ -244,14 +247,18 @@ export const isSurvey = (s) => !isShepherd(s) && ((s.kind === "TASK" && s.readOn
  *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
  *  (#10479 m1). Pure. */
 export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
-/** R10 C2 (#13426): the PR sentinel ROTATES at an absolute ~140k instead of compacting in place at 270k (D-068, #12757):
- *  its cost tracked context, not events (125.6M and 90.2M cache-read tokens bought ~8 lines), and the handover list
+/** R10 C2 (#13426): the PR sentinel ROTATES at an absolute cap instead of compacting in place (D-068, #12757): its
+ *  cost tracked context, not events (125.6M and 90.2M cache-read tokens bought ~8 lines), and the handover list
  *  (#13081 A-R9) makes a rotation cheap. Still absolute, never `start+<N>k` (start+120k fired 3 min into a launch,
- *  #12757), and under autocompact's low end minus the margin (204k on the 300k window) so it fires before a compaction.
- *  The floor leaves a first reconcile room above the ~100k first turn. */
-export const SENTINEL_STOP_AT = "140k";
-export const SENTINEL_STOP_MIN_K = 130;
-export const SENTINEL_STOP_MAX_K = 204;
+ *  #12757). D-#13836: the cap and its bounds move with the window: SENTINEL_STOP_AT is fleet-roles.json
+ *  `context.caps.sentinel` (170k on the 300k pin: autocompactK 210k − 2 × marginK), the ceiling is autocompactK −
+ *  marginK so it fires before a compaction, and the floor leaves a first reconcile room (30k) above the first turn. */
+const SENTINEL_CTX = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL("../../tests/data/fleet-roles.json", import.meta.url), "utf8")).context || {}; } catch { return {}; }
+})();
+export const SENTINEL_STOP_AT = SENTINEL_CTX.caps?.sentinel || "170k";
+export const SENTINEL_STOP_MIN_K = (SENTINEL_CTX.firstTurnK?.sentinel ?? 100) + 30;
+export const SENTINEL_STOP_MAX_K = Number.isFinite(SENTINEL_CTX.autocompactK) ? SENTINEL_CTX.autocompactK - (SENTINEL_CTX.marginK ?? 20) : 190;
 /** #12757: a sentinel's SCOPE reads the board through `sentinel-reconcile --board`'s act lines; a scope that pipes the
  *  full `pr-board --json` into the session (the first reconcile of ~20 PRs spent its whole cap) is refused. Pure. */
 /** R10 C4 (#13426): a groomer launches only on drift, and its SCOPE is that list: the issues `ready-sweep.mjs --json`
@@ -1151,6 +1158,26 @@ export const isLive = (s) => s && !s.archived && (s.status_bucket
   ? LIVE_BUCKETS.has(normalizeSessionBucket(s.status_bucket))
   : !/archived|completed|failed/i.test(String(s.status || "")));
 
+/** The launch tag, the address and a session-row matcher (its tag, else its title) for an address. Pure. */
+function addressMatch(kind, n) {
+  const tag = sessionTag(kind, n), addr = address(kind, n);
+  const esc = addr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(" ", "\\s+");
+  const titleRe = new RegExp(`(^|\\W)${esc}${kind === "TASK" ? "(?![\\w-])" : "(\\D|$)"}`, "i");
+  return { tag, addr, on: (s) => (s.tags || []).includes(tag) || titleRe.test(String(s.title || "")) };
+}
+
+/** #13288 R10 (launch waste: a `PLACEHOLDER` archived at birth, rows whose updated_at equals created_at): the
+ *  sessions on an address, live or not, that never ran a turn (child-health zeroTurn). Information, not a verdict: a
+ *  live one still counts in duplicates(). Pure. @returns {string[]} `ZERO-TURN <id> …` lines */
+export function zeroTurnLines({ kind, number, sessions = [], now = Date.now() }) {
+  const { addr, on } = addressMatch(kind, kind === "TASK" ? String(number) : Number(number));
+  return sessions.filter((s) => s && on(s)).flatMap((s) => {
+    const why = zeroTurn(s, { now });
+    if (!why) return [];
+    return [`ZERO-TURN ${s.id} (${s.status_bucket || s.status || "?"}; ${why}) on ${addr}: a launch that never ran a turn → ${isLive(s) ? "archive it, then relaunch" : "relaunch (it did no work)"} or drop the address`];
+  });
+}
+
 /** Duplicate launches for an address. `pulls`: open PR rows (number, body, draft); `sessions`: list_sessions rows. Pure.
  *  @returns {string[]} one line per duplicate */
 export function duplicates({ kind, number, pulls = [], sessions = [], self = "" }) {
@@ -1161,12 +1188,10 @@ export function duplicates({ kind, number, pulls = [], sessions = [], self = "" 
       if (closingIssues(p.body).includes(n)) out.push(`open PR #${p.number} already closes issue #${n}: launch CONTINUE PR ${p.number} (if its lease lapsed), not a second ISSUE ${n}`);
     }
   }
-  const tag = sessionTag(kind, n), addr = address(kind, n);
-  const esc = addr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(" ", "\\s+");
-  const titleRe = new RegExp(`(^|\\W)${esc}${kind === "TASK" ? "(?![\\w-])" : "(\\D|$)"}`, "i");
+  const { tag, addr, on } = addressMatch(kind, n);
   for (const s of sessions) {
     if (!isLive(s) || (self && s.id === self)) continue;
-    if ((s.tags || []).includes(tag) || titleRe.test(String(s.title || ""))) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching${kind === "SYNC" ? ` (\`brief.mjs sync ${n}\` prints the \`SYNC #${n}\` message)` : ""}`);
+    if (on(s)) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching${kind === "SYNC" ? ` (\`brief.mjs sync ${n}\` prints the \`SYNC #${n}\` message)` : ""}`);
   }
   return out;
 }
@@ -1238,17 +1263,34 @@ const BOARD_READ_TRIES = 3;
  * NEWEST BOARD_MAX_PAGES pages are read and `warning` says how many comments were left unread, never a silent cut.
  * A page whose request errors is asked once more; a read the Board outgrew mid-way (an incomplete page, a changed
  * count) starts over, at most BOARD_READ_TRIES times, and the last error is returned (#11616 m2). */
-export function fetchBoardTexts({ api = ghApi } = {}) {
+export function fetchBoardTexts({ api = ghApi, prefetch = api === ghApi ? boardPrefetch : null } = {}) {
   let r;
   for (let i = 0; i < BOARD_READ_TRIES; i++) {
-    r = readBoardOnce(api);
+    r = readBoardOnce(api, prefetch);
     if (!r.error || r.final) break;
   }
   return r.error ? { error: r.error } : r;
 }
 
-/** One whole Board read; `final` marks an error a re-read cannot cure (no issue, a bad count, a page that errored twice). */
-function readBoardOnce(api) {
+/** The Board pages' own ETag store (#13685 1): pages past the newest are immutable, so each revalidates as a free 304;
+ *  kept apart from pr-snapshot's store so ~20 large Board pages never evict the PR rows. */
+export const BOARD_ETAGS = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../artifacts/pr-snapshot/board-etags.json");
+
+/** The live prefetch (#13685 1): every comment page in ONE `curl --parallel` round with the Board ETag store, where the
+ *  serial read was 20 round trips (11.8 s per `send orchestrator`). Map(path → { json }) of the 200/304 answers only;
+ *  null when it cannot run. A page it misses is read serially by readBoardOnce, with the same checks. */
+export function boardPrefetch(paths, { batch = batchGet, file = BOARD_ETAGS, load = loadStore, save = saveStore } = {}) {
+  const store = load(file);
+  const got = batch(paths.map(urlFor), { store });
+  if (!got) return null;
+  save(store, file);
+  return new Map(paths.filter((p) => got.has(urlFor(p))).map((p) => [p, got.get(urlFor(p))]));
+}
+
+/** One whole Board read; `final` marks an error a re-read cannot cure (no issue, a bad count, a page that errored twice).
+ *  `prefetch(paths)` (boardPrefetch live) answers the pages up front; every page still passes the same checks, so a
+ *  stale or short prefetched page reads as incomplete and starts the read over, as a serial one would. */
+function readBoardOnce(api, prefetch = null) {
   const issuePath = `issues/${ORCH_ISSUE}`;
   const issue = api(issuePath);
   if (issue.error) return { error: issue.error, final: true };
@@ -1258,9 +1300,14 @@ function readBoardOnce(api) {
   const first = Math.max(1, pages - BOARD_MAX_PAGES + 1);
   const texts = [], authors = [];
   let lastId = 0;
+  const pageUrl = (page) => `${issuePath}/comments?per_page=${BOARD_PAGE_SIZE}&page=${page}`;
+  let pre = null;
+  if (prefetch && pages >= first) {
+    try { pre = prefetch(Array.from({ length: pages - first + 1 }, (_, i) => pageUrl(first + i))); } catch { pre = null; }
+  }
   for (let page = first; page <= pages; page++) {
-    const url = `${issuePath}/comments?per_page=${BOARD_PAGE_SIZE}&page=${page}`;
-    let r = api(url);
+    const url = pageUrl(page);
+    let r = pre?.get(url) || api(url);
     if (r.error) r = api(url);
     if (r.error) return { error: `Board comment page ${page}: ${r.error}`, final: true };
     if (!Array.isArray(r.json) || r.json.length !== Math.min(BOARD_PAGE_SIZE, count - (page - 1) * BOARD_PAGE_SIZE))
@@ -1294,11 +1341,11 @@ function rotationVerdict(texts, authors = null, scope = null) {
 
 /** The Board texts for a router: the --blocks file's bodies, else the live read; `notes` (the read's warning and the
  *  skipped blocks) are printed AFTER the verdict lines, so line 1 stays the id or the JSON a script reads. */
-function boardFor(bf, { read, api }) {
+function boardFor(bf, { read, api, prefetch }) {
   if (bf) {
     try { return { texts: blockTexts(read(bf)), authors: null }; } catch (e) { return { error: e.message }; }
   }
-  const r = fetchBoardTexts({ api });
+  const r = fetchBoardTexts({ api, ...(prefetch !== undefined ? { prefetch } : {}) });
   if (r.error) return { error: `#${ORCH_ISSUE} comments: ${r.error}` };
   return r;
 }
@@ -1371,6 +1418,7 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   } else log(`warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)`);
   const l = listOpen();
   if (l.error) { log(`= brief cannot-judge — open pulls: ${l.error}`); return 3; }
+  zeroTurnLines({ kind, number, sessions }).forEach((x) => log(x));
   const d = duplicates({ kind, number, pulls: l.json || [], sessions });
   if (d.length) { d.forEach((x) => log(x)); log(`= brief duplicate — ${address(kind, number)}: ${d.length} already on it; do not launch`); return 1; }
   let merged = [];
@@ -1459,7 +1507,7 @@ export function lintBlockText(text, roles = null) {
   return [...problems, ...blocks.flatMap((b, i) => blockLint(b, fences[i]).map((x) => `block ${i}: ${x}`))];
 }
 
-export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }), postComment = (n, body) => ghComment(n, body) } = {}) {
+export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }), postComment = (n, body) => ghComment(n, body), prefetch = undefined } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -1553,7 +1601,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
       if (sf) { const sj = JSON.parse(read(sf)); sessions = Array.isArray(sj) ? sj : sj.data || sj.sessions || []; }
     } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
     if (!texts) {
-      const r = boardFor(null, { read, api });
+      const r = boardFor(null, { read, api, prefetch });
       if (r.error) { log(`= brief cannot-judge — ${r.error}`); return 3; }
       if (r.warning) log(`warning: ${r.warning}`);
       // #10511 H5-1: a block by a non-Board login names no trigger to reap.
@@ -1595,7 +1643,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const [to, ...msg] = words;
     const message = msg.join(" ").trim();
     if (!to || !message) { log(USAGE); return 2; }
-    const board = boardFor(bf, { read, api });
+    const board = boardFor(bf, { read, api, prefetch });
     if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
     const scope = scopeFor(account, env);
     if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }
@@ -1630,7 +1678,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     }
     let sessions = [];
     try { if (sf) sessions = readSessionsText(read(sf)); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
-    const board = boardFor(bf, { read, api });
+    const board = boardFor(bf, { read, api, prefetch });
     if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
     const scope = scopeFor(account, env);
     if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }

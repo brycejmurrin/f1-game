@@ -14,6 +14,7 @@
 //   node tools/gen/targets.mjs --json
 import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/targets.mjs") ? process.argv.slice(2) : [], "Usage: node tools/gen/targets.mjs [options]\nPrints the GENERATED doc paths (`TARGET` of every gen-*.mjs), one per line; the hooks derive their block list from it.\n--help prints this and exits 0.");
+import fs from "node:fs";
 import path from "node:path";
 import { isMain } from "../lib/is-main.mjs";
 
@@ -40,13 +41,43 @@ export const NOT_LISTED = Object.freeze({
   "./gen-changelog.mjs": "folded from consumed fragments (changelog-fold.yml), not regenerated from a source",
 });
 
+/** A generator's TARGET/TARGETS read from its source text, or null when it is computed (#13690: importing all 8
+ *  ran their top-level imports, 0.7–1.2 s per commit; protect-files.py reads the same constants statically).
+ *  Accepts a string literal, or a same-file `const NAME = "…"` by name; anything else returns null. */
+export function staticTargets(src) {
+  const consts = new Map([...src.matchAll(/^(?:export )?const ([A-Za-z_$][\w$]*)\s*=\s*"([^"\\]+)";/gm)].map((m) => [m[1], m[2]]));
+  const el = (t) => { t = t.trim(); const q = /^"([^"\\]+)"$/.exec(t); return q ? q[1] : consts.get(t) ?? null; };
+  const many = /^export const TARGETS\s*=\s*\[([^\]]*)\];/m.exec(src);
+  if (many) {
+    const listed = many[1].split(",").filter((t) => t.trim()).map(el);
+    return listed.length && listed.every((t) => t !== null) ? listed : null;
+  }
+  const one = /^export const TARGET\s*=\s*([^;\n]+);/m.exec(src);
+  const t = one ? el(one[1]) : null;
+  return t === null ? null : [t];
+}
+
 export async function targets() {
   const out = [];
   for (const g of GENERATORS) {
-    const m = await import(g);
-    const listed = Array.isArray(m.TARGETS) ? m.TARGETS : [m.TARGET];
+    let listed = null;
+    try { listed = staticTargets(fs.readFileSync(new URL(g, import.meta.url), "utf8")); } catch (_) { /* fall back to the import */ }
+    if (!listed) {
+      const m = await import(g);
+      listed = Array.isArray(m.TARGETS) ? m.TARGETS : [m.TARGET];
+    }
     if (!listed.length || listed.some((t) => typeof t !== "string")) throw new Error(`${g} exports no TARGET string`);
     out.push(...listed);
+  }
+  return out;
+}
+
+/** The import form `targets()` must equal (generated-docs.test.mjs). */
+export async function importedTargets() {
+  const out = [];
+  for (const g of GENERATORS) {
+    const m = await import(g);
+    out.push(...(Array.isArray(m.TARGETS) ? m.TARGETS : [m.TARGET]));
   }
   return out;
 }

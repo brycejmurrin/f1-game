@@ -165,7 +165,7 @@ OWNED: <paths the worker may edit> | none (read-only)
 FORBIDDEN: <paths>; nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap
 HUMAN STEPS: <e.g. "config-ok: send me the head sha once pushed"> | none predicted
 TIP: green at <sha> | red — <what to do until it is green> | paused — <what to do until it is green>
-STOP AT: start+150k (start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
+STOP AT: start+100k (the worker cap, rotation.md §Threshold; start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
 ROOM: ~<N>k of work before STOP AT (the fitted cap less the launch: first turn + the skills it loads; retro #13753 R1, `brief.mjs fit`), ~<rows> Plan rows; read a red with ci-watch.mjs --failures-only --tests
 WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.
 MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` prints) [8]

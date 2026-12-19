@@ -189,7 +189,7 @@ test("no stored renderer means Three.js on touch and desktop alike", () => {
 
 test("renderer-picker readBackend is Three.js when unset and preserves explicit picks", () => {
   const src = read("js/perf/renderer-picker.js");
-  for (const [stored, expected] of [[null, "three"], ["webgl2", "webgl2"], ["three", "three"], ["webgpu", "webgpu"], ["unknown", "webgl2"]]) {
+  for (const [stored, expected] of [[null, "three"], ["webgl2", "webgl2"], ["three", "three"], ["webgpu", "webgpu"], ["unknown", "three"]]) {
     const ls = makeStorage(stored == null ? {} : { "apex26.gfxBackend": stored });
     const ctx = vm.createContext({
       window: { matchMedia: () => ({ matches: true }) },
@@ -2545,21 +2545,21 @@ test("the metrics panel reports what is DRAWING, not what is stored", () => {
     "the hint line names the renderer actually bound beside the stored pick");
 });
 
-test("boot and picker normalize invalid renderer preferences to WEBGL2", () => {
+test("boot and picker normalize invalid renderer preferences to THREE", () => {
   const boot = bootRendererBoot({ ls: { "apex26.gfxBackend": "garbage" } });
   const scrubbed = boot.api.storedBackendPreference();
-  assert.equal(scrubbed.pref, "webgl2",
+  assert.equal(scrubbed.pref, "three",
     "boot must scrub invalid persisted values instead of carrying raw garbage");
   assert.equal(scrubbed.unset, false);
-  assert.equal(boot.ls.getItem("apex26.gfxBackend"), "webgl2");
+  assert.equal(boot.ls.getItem("apex26.gfxBackend"), "three");
   for (const ok of ["webgl2", "three", "webgpu"]) {
     const b = bootRendererBoot({ ls: { "apex26.gfxBackend": ok } });
     assert.equal(b.api.storedBackendPreference().pref, ok, `boot keeps explicit ${ok}`);
   }
 
   const picker = bootPicker({ ls: { "apex26.gfxBackend": "garbage" }, gpu: {} });
-  assert.equal(picker.G.readBackend(), "webgl2");
-  assert.equal(picker.ls.getItem("apex26.gfxBackend"), "webgl2",
+  assert.equal(picker.G.readBackend(), "three");
+  assert.equal(picker.ls.getItem("apex26.gfxBackend"), "three",
     "SETTINGS must persist the same normalized preference boot consumes");
 });
 
@@ -3152,7 +3152,7 @@ test("TextureNode clones share the BASE node's flipY / uv-matrix uniforms (patch
 test("shadow-bug batch: lamp/car targets warmed, caster key from the cast matrix, thrown-pass recovery", () => {
   const sh = code("js/render/three/tlx-shadow.js");
   const warm = sh.slice(sh.indexOf("async warm(sources)"), sh.indexOf("async warm(sources)") + 1500);
-  assert.match(warm, /for \(const rt of \[lampRT, lampStaticRT, carRT\]\)/, "warm() must compile the lamp/car targets' pipelines too");
+  assert.match(warm, /for \(const rt of \[sunRT, lampRT, lampStaticRT, carRT\]\.concat\(/, "warm() must compile the lamp/car targets' pipelines too");
   assert.match(sh, /_lampStaticValid = _lastPassOk;/, "lampStaticEnd judges its own render, not the sticky S.enabled");
   const begin = fnBody(sh, "beginPass");
   assert.match(begin, /_passKeepsDepth = false;/, "a thrown car-only pass must not skip the next target's clear");
@@ -3497,8 +3497,8 @@ test("TLX pack sampling skips car surface ids, matching GLX matTexUV", () => {
     "TLX must name the 1..16 pack gate so car ids cannot enable a live sample");
   assert.match(src, /lessThanEqual\(16\.0\)/,
     "the pack gate must refuse mid>16 (car surfaces 20-27)");
-  assert.match(src, /depth\(int\(matTexLayer\(mid\)\)\)/,
-    "the hoisted array sample must clamp the layer, not pass raw mid");
+  assert.match(src, /depth\(int\(matTexSlot\(mid\)\)\)/,
+    "the hoisted array sample must clamp the layer and map it to its slot (#13669), not pass raw mid");
 });
 
 test("TLX pooled meshes write matrixWorld — scene auto-update is off", () => {
@@ -4716,9 +4716,9 @@ test("WGX hoists every pack layer with textureSample so walls match GLX aniso", 
   // non-uniform layer/UV expressions; only the CALL must sit in uniform CF —
   // GLX's texture() path exactly). The invariant that matters is unchanged:
   // implicit-LOD textureSample, never SampleLevel, so walls keep aniso.
-  assert.match(chunks, /textureSample\(matAlbedoTex, matSamp, uvSel, midClamp\)/,
+  assert.match(chunks, /textureSample\(matAlbedoTex, matSamp, uvSel, matTexSlot\(midClamp\)\)/,
     "pack albedo must use implicit-LOD textureSample, not SampleLevel");
-  assert.match(chunks, /textureSample\(matNormalTex, matSamp, uvSel, midClamp\)/,
+  assert.match(chunks, /textureSample\(matNormalTex, matSamp, uvSel, matTexSlot\(midClamp\)\)/,
     "pack normal must use implicit-LOD textureSample, not SampleLevel");
   assert.match(chunks, /let uvSel = matUvLit\(midClamp, topNgeo, in\.wpos\)/,
     "the tap's UV keeps matUvLit's wall-vs-ground plane selection");
@@ -8314,4 +8314,40 @@ test("the first frame after the PiP comes back on at a matching size draws a fre
   h.mp.setPipMode("on"); h.render();   // PiP frame 2: a skip frame on the every-3 rung, same target size
   assert.equal(h.mp.state().pip.shown, true);
   assert.equal(begins(), 2, "the PiP's first frame back runs mirrorBegin");
+});
+
+// #13704: the warm repeats no compile the cache holds. Slices of the live source run on stubs.
+const warmSlice = (src, from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); assert.ok(a >= 0 && b > a, from + " moved"); return src.slice(a, b); };
+test("startProgramWarm skips the noEnv garage pass on WebGL2 only when its program signature repeats the full pass's (#13704)", async () => {
+  // The slice opens `if (noEnvGarage) {` and stops before its `} else {`: the template closes it.
+  const src = warmSlice(code("js/render/three/tlx.js"), "if (noEnvGarage) {", "} else {");
+  const run = new Function("ctx", `return (async () => { with (ctx) { ${src} } } })();`);
+  const rt = (n, cs = "") => ({ textures: Array(n).fill(0), texture: { colorSpace: cs } });
+  for (const [webgl, tag, scene, soft, passes] of [[true, false, rt(1), rt(1), 1], [true, true, rt(2), rt(1), 2], [true, false, rt(1), null, 2],
+    [true, false, rt(1, "srgb"), rt(1), 2], [false, false, rt(1), rt(1), 2]]) {
+    const calls = [];
+    const ctx = { noEnvGarage: true, postCapable: true, opts: {}, performance, _warmStages: { garageScene: null },
+      post: { tagOn: () => tag, sceneTarget: () => scene }, softOutRT: () => soft,
+      isWebGPU: () => !webgl,
+      runProgramWarmStages: async (...a) => { calls.push(a[3]); } };
+    await run(ctx);
+    assert.deepEqual(calls, passes === 1 ? [false] : [false, true], `webgl=${webgl} tag=${tag}`);
+    assert.ok(Number.isFinite(ctx._warmStages.garageScene), "garageScene stays a number for _warmHistory");
+  }
+});
+test("shadowSys.warm compiles once per WebGL2 attachment signature and once per WebGPU target (#13704)", async () => {
+  const src = warmSlice(code("js/render/three/tlx-shadow.js"), "const glKey =", "if (blockerQuad && blockerRT)");
+  const run = new Function("ctx", `return (async () => { with (ctx) { ${src} } })();`);
+  const depth = (n) => ({ n, textures: [] }), sun = { n: "sun", textures: [{ format: "red", type: "float" }] };
+  const go = async (webgl, rts) => {
+    const out = [], ctx = { castScene: {}, shadowCam: {}, _rt: null, ...rts, isWebGPU: !webgl,
+      renderer: { setRenderTarget(r) { ctx._rt = r; }, compileAsync: async () => { out.push(ctx._rt.n); } } };
+    await run(ctx); return out;
+  };
+  const lamp = depth("lamp"), full = { sunRT: sun, lampRT: lamp, lampStaticRT: depth("lampS"), carRT: depth("car"),
+    csmRT: [depth("csm0"), depth("csm1")], lampXRT: [depth("lx")], csmStaticRT: [], lampXStaticRT: [] };
+  assert.deepEqual(await go(true, full), ["sun", "lamp"], "WebGL2: the colour (PCSS) sun map and ONE depth-only map");
+  assert.deepEqual(await go(false, full), ["sun", "lamp", "lampS", "car", "csm0", "csm1", "lx"], "WebGPU: every target");
+  assert.deepEqual(await go(true, { ...full, sunRT: depth("sun") }), ["sun"], "WebGL2 with a depth-only sun map: one compile");
+  assert.deepEqual(await go(false, { ...full, sunRT: null, lampRT: lamp, carRT: lamp, csmRT: [] }), ["lamp", "lampS", "lx"], "a shared target compiles once");
 });

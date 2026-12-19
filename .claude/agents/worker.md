@@ -31,8 +31,15 @@ you push a branch or open a PR. With no OWNED list, edit only what the goal
 plainly needs, and message main before touching a shared contract:
 `tests/groups.json`, anything generated (AGENTS.md rule 11),
 `tests/data/ratchets.json`, `AGENTS.md`, `.github/workflows/`, `.claude/`.
-In a worktree `protect-files.py` REFUSES any edit to a shared-contract file
-(its `SHARED` list): put the exact diff in a message to main instead. A brief naming the main checkout cannot
+A path OWNED names (`tests/groups.json` included) is yours to edit. Separately,
+in a worktree `protect-files.py` REFUSES its `SHARED` list whatever OWNED says:
+`index.html`, `tools/manifest.cjs`, `version.json`, `sw.js`, `js/roster.js`,
+`tools/gen/gen-shell.mjs`, `package.json`, `package-lock.json`,
+`playwright.config.js`: put the exact diff in a message to main instead.
+A NEW `tools/` or `tests/` file needs registrations (`@doc` header,
+`tools/README.md`, `docs/agent-output/policies.json`, a `tests/groups.json`
+row; `git add`, not `-N`): run `node tools/ci/owned-registration.mjs <path>…`
+before the floor, not after a red. A brief naming the main checkout cannot
 run here: do the same work in your worktree and say so (no hook stops a
 `cd` into the main checkout; staying out is on you). The MCP servers
 (`apex-lsp`, and the parent's `apex-tools`) were started at the main checkout,

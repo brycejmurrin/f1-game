@@ -140,17 +140,38 @@ export function jobTimeoutMin(name, table = ciTimeouts()) {
   return hit ? hit.timeoutMin : DEFAULT_JOB_TIMEOUT_MIN;
 }
 
-/** A `cancelled` job (or check-run) whose started_at → completed_at reached its timeout (within TIMEOUT_SLACK_S):
- *  GitHub reports a `timeout-minutes` kill as `cancelled`. → the timeout in minutes, or 0. Pure given `table`. */
-export function cancelledAtTimeout(job, table = ciTimeouts()) {
+/** A `cancelled` job (or check-run) whose started_at → completed_at reached its timeout, set-up or not. */
+function timeoutCancelMin(job, table) {
   if (job?.conclusion !== "cancelled") return 0;
   const ms = Date.parse(job.completed_at || "") - Date.parse(job.started_at || "");
   const min = jobTimeoutMin(job.name, table);
   return Number.isFinite(ms) && min && ms >= min * 60_000 - TIMEOUT_SLACK_S * 1000 ? min : 0;
 }
 
-/** The one red rule for a job or check-run (merge-gate rootFailures, this module's evidence): a RED_CONCLUSIONS
- *  conclusion, or a cancel at its timeout (AGENTS.md rules 8 and 9). A superseded cancel is not red. */
+/** Runner set-up steps (jobs API step names, by prefix): a job killed while only these had not passed never reached
+ *  its own work (#13780: run 50391251735, `ci-freeze` cancelled at 3 min inside `Run actions/checkout@…`). */
+export const INFRA_STEP_PREFIXES = Object.freeze(["Set up job", "Run actions/checkout@", "Run actions/setup-node@"]);
+const STEP_PASSED = new Set(["success", "skipped"]);
+
+/** A timeout cancel whose steps (jobs API rows; a check-run has none) show that only runner set-up steps failed to
+ *  pass: infra, not a red (#13780, Bryce 2026-12-18). A timeout inside any other step, or a job with no steps to read,
+ *  stays red. Pure given `table`. */
+export function infraTimeout(job, table = ciTimeouts()) {
+  if (!timeoutCancelMin(job, table) || !Array.isArray(job.steps)) return false;
+  const stuck = job.steps.filter((s) => !STEP_PASSED.has(s?.conclusion));
+  return stuck.length > 0 && stuck.every((s) => INFRA_STEP_PREFIXES.some((p) => String(s?.name || "").startsWith(p)));
+}
+
+/** A `cancelled` job (or check-run) whose started_at → completed_at reached its timeout (within TIMEOUT_SLACK_S):
+ *  GitHub reports a `timeout-minutes` kill as `cancelled`. → the timeout in minutes, or 0; 0 for an infraTimeout
+ *  (a set-up kill). Pure given `table`. */
+export function cancelledAtTimeout(job, table = ciTimeouts()) {
+  return infraTimeout(job, table) ? 0 : timeoutCancelMin(job, table);
+}
+
+/** The one red rule for a job or check-run (merge-gate rootFailures, ci-rerun, this module's evidence): a
+ *  RED_CONCLUSIONS conclusion, or a cancel at its timeout outside runner set-up (AGENTS.md rules 8 and 9). A superseded
+ *  cancel and an infraTimeout are not red. */
 export const isRedJob = (job, table) => RED.has(job?.conclusion) || cancelledAtTimeout(job, table) > 0;
 /** `cancelled at its N-min timeout` for a timeout cancel, else the conclusion. */
 export function redLabel(job, table) {

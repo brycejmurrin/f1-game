@@ -408,7 +408,7 @@ function buildEquipment(g, liv, ctx) {
   floorMarkings(g);
   conduits(g);
   extractorFan(g);
-  trophyCabinet(g, c1, Math.min(8, (ctx && ctx.wins) | 0));
+  trophyCabinet(g, c1, Math.min(8, ((ctx && ctx.wins) | 0) + ((ctx && ctx.licenceTrophies) | 0)));
   timingScreenHousing(g);
 }
 

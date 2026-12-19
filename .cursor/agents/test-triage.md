@@ -25,6 +25,12 @@ for **test failures** instead of hunt claims.
 
 ## Input from the parent
 
+When the parent pastes the full failure output, treat step 1 as done: classify from that
+output and read the test file; re-run `node --test` only when the pasted output is
+missing or truncated (in Ask mode a subagent shell is often refused; #13789 E76).
+Several failing tests in one file: classify EACH `not ok` separately (class, root cause,
+exact failing line from the stack, minimal fix), then give ONE `VERDICT` for the file.
+
 - Test file path and the failing test name (or assertion text)
 - Full failure output from the parent's run (stdout/stderr)
 - Whether the path is OWNED or FORBIDDEN on this PR

@@ -1086,12 +1086,24 @@ racing line would reach the player (§Curvature channels), so the flat cap stays
 alone was only an acceleration ceiling, and the field was still rolling at the
 restart.
 
-**Lapped cars do not unlap behind the Safety Car.** Sporting B5.13.4(c) sends
-"LAPPED CARS MAY NOW OVERTAKE" and lights the Safety Car green so cars the
-leader has lapped can pass the field and rejoin at the back of the queue. The
-game does not run that procedure: a lapped car stays a lap down, lead-lap cars
-are not told to hold the racing line, and there is no such message. The queue
-(`scQueueFrac`) is the whole Safety Car model.
+**Lapped cars unlap behind the Safety Car when race control allows it.**
+Sporting B5.13.4(c) sends "LAPPED CARS MAY NOW OVERTAKE" so cars the leader
+has lapped can pass the field and rejoin at the back of the queue. After the
+Safety Car has been out long enough for the train to form, `RaceControl`
+opens that window: a car a lap down is released from `holdCap`, runs
+`UNLAP_PACE` through `scQueueFrac`, and lead-lap cars look past lapped cars
+so the queue stays closed. Classification stays a lap down; the unlap only
+puts the lapped cars at the back. The procedure is seed-reproducible and
+runs only with CAUTIONS on (`RACE SETTINGS › CAUTIONS`).
+
+**The restart is a skill.** After "SAFETY CAR IN THIS LAP", a leading player
+sets pace inside a band until the control line (`scQueueFrac` raises the
+leader cap to the top of that band). An AI leader draws the punch-it point
+from the race seed, as a fraction of the ~15 s cue at SC pace. Tyres cool at SC pace through the existing
+`js/physics/tyre-model.js` thermal step; weaving adds modest heat for the
+player and the AI, and the engineer calls "TYRES COOLING, WEAVE".
+Networked races follow the host: the CAUTION snapshot carries `endCued` and
+`wxR`, and every peer arms the same restart, unlap and weave flags from it.
 
 **"SAFETY CAR IN THIS LAP" and "VSC ENDING" go out before the flag drops.**
 A VSC or Safety Car that race control is about to withdraw announces that
@@ -1433,7 +1445,7 @@ with the AI field alive, parked half a lap away so that window cannot touch the 
 | `js/perf/soak-run.js` | `probe` + the `control` look-ahead loop (AUTO SOAK) | **assist-gated** | a soak-only INPUT SYNTHESISER, the same law as `tests/specs/autopilot.spec.js`: it writes `G._testInput` (the seam `inputOf()` reads for the local car) and nothing else on the car. It exists only between `SoakRun.start()` and `finish()`; `start()` is called only by perf harnesses a person starts (PhoneRecorder's AUTO SOAK button, `js/perf/bench-run.js` BENCHMARK legs, `js/perf/gpu-test-run.js`), and it is not a setting, persists nothing, and clears `_testInput` on completion, quit, or a hidden page. `drive()` / `policy()` (#6397) lend the same law, bent onto the pit lane by PitLane's own `laneX` / `laneDrive` / `entryV` / `approachV`, to an AGENT: the phone bridge's `drive` command and `__apex.rollout({policy:"autopilot"\|"box"})`; same seam, started only by that command, released on stop, pause, quit, a hidden page or a trusted touch/key. A normal race never reaches it, with assists on or off |
 | `js/ui/track-maps.js` | measureApex/detectDRS/detectCorners, `def.turns` corner labels, `cornerSpeed` (the AI model's speed, km/h, for the corner readouts) | **broadcast-only** | 2D picker/popup/minimap outlines and their corner-speed text (menus + HUD drawing only) |
 | `js/editor/validate.js` | `straightRun` (TrackPit's `PIT_K` walk from the start line) + the built `curv` LUT in `judge` (aliased `curv = tr.curv`) | **broadcast-only** | the track designer's validator: judges a design's BUILT centreline for the editor's issue list (radius, kink, fold, start straights, lap estimate) and the picker's baked turns, read once per edit in a menu — the race that follows builds its own LUT and no car reads these numbers |
-| `js/track/core/surface.js` | findCorners, bankingProfile, `bankAngle`, banked-corner pick and `bankZones`' `def.turns` anchors (moved from core/mesh.js, #9330; mesh.js's `buildRoad` racing-line wear band reads `track.line`, the line LUT TrackLine.bake derived from curv, and no curvature itself) | **surface** | build-time road-geometry decisions baked into the mesh — road shape itself; `bankAngle` is the accessor the AI look and the agent corner report call; the wear band is vertex COLOUR along the baked line, a picture on the asphalt no car reads |
+| `js/track/core/surface.js` | findCorners, bankingProfile, `bankAngle`, banked-corner pick, `bankZones`' and `turnCorners`' `def.turns` anchors (turnCorners: the kerb pass's curated-turn kerbs, #13751; moved from core/mesh.js, #9330; mesh.js's `buildRoad` racing-line wear band reads `track.line`, the line LUT TrackLine.bake derived from curv, and no curvature itself) | **surface** | build-time road-geometry decisions baked into the mesh — road shape itself; `bankAngle` is the accessor the AI look and the agent corner report call; the wear band is vertex COLOUR along the baked line, a picture on the asphalt no car reads |
 | `js/track/tracks.js` | build LUT bake (`track.curv`); re-exports `bankAngle` | **surface** | the producer itself (centreline curv[] bake); `bankAngle` is TrackMesh's accessor, re-exported here |
 | `js/track/scenery/build-props.js` | signboard side pick, pit-pass curvature, `def.turns` fence gaps / run-offs / lane corners | **surface** | static scenery placement (`TrackBuildProps.build`) |
 | `js/track/scenery/lamps.js` | braking-zone lamp placement (the custom-lamp cap's priority, `selectCustomLamps`) | **surface** | static scenery placement (`SceneryLamps`, called by `TrackBuildProps.build`) |

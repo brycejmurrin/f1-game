@@ -42,7 +42,7 @@ test("the menu build warms its shaders BEFORE the slow extras (lamp pre-bake, fl
   // the lights finds its programs built (17 s of held card after the flyby
   // under SwiftShader before this; see warmPrograms).
   assert.match(body, /if \(await menuIdle\(current\)\) \{ warmPrograms\(\); FlybySeq\.reset\(\); _menuGate\.warm = 2; \}/, "the first warm pair requests the program warm first");
-  assert.match(game, /let fresh = false; if \(!_warmed\.has\(k \+ tag\)\) \{ _warmed\.add\(k \+ tag\); gfx\.warm\(\); fresh = true; \} carDraw\.warmCockpitTelemetry\(\); return fresh;/, "warmPrograms asks the program warm once per world per session but queues cockpit telemetry every call (_rigDone dedupes; #3673, #3766 DAILY)");
+  assert.match(game, /const k = buildKey\(trackIdx\) \+ tag, fresh = !_warmed\.has\(k\); if \(fresh\) \{ _warmed\.add\(k\); gfx\.warm\(\); \} carDraw\.warmCockpitTelemetry\(\); return fresh;/, "warmPrograms asks the program warm once per world per session but queues cockpit telemetry every call (_rigDone dedupes; #3673, #3766 DAILY)");
   // …and the lights skip their own request for that world: with every program
   // built, compileAsync(scene) still walked the race scene for 7.5 s and linked
   // nothing (scratch/ld-link-probe.mjs, 2026-09-28).
@@ -841,4 +841,28 @@ test("_menuGate declares every field it carries, prep included (#11416)", () => 
   const game = gameSource(), i = game.indexOf("const _menuGate = {"), c = {};
   vm.createContext(c); vm.runInContext(game.slice(i, game.indexOf("};", i) + 2) + "\nthis.gate = _menuGate;", c, { filename: gameFile() });
   assert.equal("prep" in c.gate && c.gate.prep, null, "prep is in the literal, null until the first schedule");
+});
+
+test("warmPrograms dedupes on the build key: weather asks no second warm, darkness and tier do (#13704)", () => {
+  const game = gameSource(), line = (t) => { const a = game.indexOf(t); assert.ok(a >= 0, t + " moved"); return game.slice(a, game.indexOf("\n", a)); };
+  let warms = 0, dark = false, tier = 4;
+  const c = {
+    trackIdx: 0, raceTimeOfDay: "default", raceWeather: "dry", Tracks: { LIST: [{ id: "t0" }] }, sessionDarkFor: () => dark,
+    fieldSize: () => 20, PerfGov: { tier: () => tier }, gfx: { warm: () => { warms++; } }, carDraw: { warmCockpitTelemetry() {} },
+    menuKey: (idx) => [idx, c.raceTimeOfDay, c.raceWeather, 20].join("|"),
+  };
+  vm.createContext(c);
+  vm.runInContext(["let _warmKey = \"\";", line("const buildKey = (idx) =>"), line("const _warmed = new Set();"), line("const warmPrograms = (tag = \"\") =>"),
+    "this.warm = warmPrograms; this.key = () => _warmKey;"].join("\n"), c, { filename: gameFile() });
+  assert.equal(c.warm(), true); assert.equal(warms, 1);
+  c.raceWeather = "wet";
+  assert.equal(c.warm(), false, "a weather-only change is not a new build"); assert.equal(warms, 1);
+  assert.equal(c.key(), "0|default|wet|20", "_warmKey still names the menu world, so the race entry skips its own warm");
+  c.raceTimeOfDay = "dusk";
+  assert.equal(c.warm(), false, "a same-darkness time change is not a new build"); assert.equal(warms, 1);
+  dark = true;
+  assert.equal(c.warm(), true, "a darkness change builds a new world"); assert.equal(warms, 2);
+  assert.equal(c.warm("|lit"), true, "a dark world's lit warm keeps its own key"); assert.equal(c.warm("|lit"), false); assert.equal(warms, 3);
+  tier = 2;
+  assert.equal(c.warm(), true, "a tier crossing below 3 rebuilds the world, so it warms again"); assert.equal(warms, 4);
 });

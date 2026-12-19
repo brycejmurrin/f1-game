@@ -3900,8 +3900,14 @@ test("a first stamp on an empty sheet whose splice is refused leaves no seed loo
   // The sheet stays empty when open's RANDOMISE finds no clean loop in 12 tries.
   const b = bootScreen(), rand = b.ctx.TrackRandom;
   b.ctx.TrackRandom = Object.assign({}, rand, { generateValid: () => ({ ok: false, pts: [] }) });
-  b.D.init(b.G, { custom: b.C, root: b.root }); b.D.open();
+  // The empty sheet's seed is the wall clock (blank()), and the real splice refuses
+  // ~1 in 2000 seed loops (seed 2344970379, #13796). Pin the VM clock so the
+  // accepted first stamp below seeds a known loop.
+  const VmDate = vm.runInContext("Date", b.ctx), realNow = VmDate.now;
+  VmDate.now = () => 12345;
+  try { b.D.init(b.G, { custom: b.C, root: b.root }); b.D.open(); } finally { VmDate.now = realNow; }
   b.ctx.TrackRandom = rand;
+  assert.equal(b.D.state().design.seed, 12345, "the empty sheet carries the pinned seed");
   const before = b.D.state();
   assert.ok(before.design.pts.length < 3, "a fresh screen starts on an empty sheet");
   const orig = b.ctx.TrackStamps, seen = [];
@@ -3915,6 +3921,26 @@ test("a first stamp on an empty sheet whose splice is refused leaves no seed loo
   assert.equal(b.D.applyStamp(-1, null, "corner"), true, "an accepted first stamp still seeds and stamps");
   assert.ok(b.D.state().design.pts.length >= 3);
   assert.equal(b.D.state().undo, before.undo + 1, "seed and stamp are one undo entry");
+});
+
+test("a first stamp on an unlucky wall-clock seed retries derived seeds and stores the one it used (#13815)", () => {
+  const b = bootScreen(), rand = b.ctx.TrackRandom;
+  vm.runInContext("Date.now = () => 2344970379", b.ctx);   // blank() seeds from the clock; this seed's loop refuses the splice
+  b.ctx.TrackRandom = Object.assign({}, rand, { generateValid: () => ({ ok: false, pts: [] }) });
+  b.D.init(b.G, { custom: b.C, root: b.root }); b.D.open();
+  b.ctx.TrackRandom = rand;
+  const before = b.D.state();
+  assert.equal(before.design.seed, 2344970379);
+  assert.ok(before.design.pts.length < 3, "a fresh screen starts on an empty sheet");
+  const k = b.ctx.TrackStamps.KINDS.corner;
+  assert.equal(b.ctx.TrackStamps.splice(rand.generate(2344970379, { targetL: 3800 }).pts, 0, 0, "corner", k.params).ok, false,
+    "the clock seed's own loop refuses the stamp (the repro)");
+  assert.equal(b.D.applyStamp(-1, null, "corner"), true, "the first stamp is accepted on a derived seed");
+  const after = b.D.state();
+  assert.ok(after.design.pts.length >= 3);
+  const derived = [1, 2, 3, 4, 5, 6, 7].map((j) => b.ctx.Hash32.mix((2344970379 + j) >>> 0) >>> 0);
+  assert.ok(derived.some((s) => s === after.design.seed),"the accepted derived seed is stored on the design");
+  assert.equal(after.undo, before.undo + 1, "seed and stamp are one undo entry");
 });
 
 test("bridge panel measures the lap once per loop and heights, not on every commit that keeps them (#7317 row 6, #9517 m2)", () => {

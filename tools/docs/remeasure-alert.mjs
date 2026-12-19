@@ -97,9 +97,15 @@ export function main(argv, { env = process.env, gh = ghCli, now = Date.now, scan
   const { GITHUB_REPOSITORY: repo = "", BOARD_ISSUE: board = "", GITHUB_SERVER_URL: server = "", GITHUB_RUN_ID: runId = "" } = env;
   if (!repo || !/^\d+$/.test(board)) { log("::error::remeasure-alert: GITHUB_REPOSITORY and BOARD_ISSUE are required"); return 2; }
   const since = new Date(nowMs - DEDUP_MS).toISOString();
-  let comments;
+  // Every page until a short one: comments come oldest-first, so the newest post can sit past page 1.
+  const comments = [];
   try {
-    comments = JSON.parse(gh(["api", `repos/${repo}/issues/${board}/comments?since=${since}&per_page=100`]) || "[]");
+    for (let page = 1; ; page++) {
+      if (page > 50) throw new Error("more than 50 full pages in 24 h; refusing to judge a truncated list");
+      const rows = JSON.parse(gh(["api", `repos/${repo}/issues/${board}/comments?since=${since}&per_page=100&page=${page}`]) || "[]");
+      comments.push(...rows);
+      if (rows.length < 100) break;
+    }
   } catch (e) { log(`::error::remeasure-alert: reading the Board comments failed: ${e.message}`); return 1; }
   const d = decide({ rows, comments, nowMs });
   log(`= remeasure-alert ${d.post ? "post" : "skip"}: ${d.reason}`);

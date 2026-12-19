@@ -1039,3 +1039,17 @@ test("#13550 I10: each tools/ci `@skill X` tag is `none` or names a tool that sk
   assert.deepEqual(unwired, [], "a tool the skill must name, by its tools/ci path");
 });
 
+
+// #13793: the worker card names protect-files.py's real SHARED tuple (groups.json is not in it) and the
+// registration helper a NEW tools/ or tests/ file needs, so a worker learns both before the floor, not from a red.
+test("worker card: the SHARED list matches protect-files.py and names owned-registration.mjs", () => {
+  const hook = read(".claude/hooks/protect-files.py");
+  const tuple = hook.match(/^SHARED = \(([\s\S]*?)\)/m);
+  assert.ok(tuple, "protect-files.py defines SHARED = (...)");
+  const shared = [...tuple[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(shared.length >= 5, "SHARED parsed");
+  const card = read(".claude/agents/worker.md");
+  // One computed list: each SHARED path in backticks, the OWNED-is-editable split, and the registration helper.
+  const want = [...shared.map((p) => `\`${p}\``), "(`tests/groups.json` included) is yours to edit", "node tools/ci/owned-registration.mjs"];
+  assert.deepEqual(want.filter((w) => !card.includes(w)), [], "worker card misses these (#13793)");
+});

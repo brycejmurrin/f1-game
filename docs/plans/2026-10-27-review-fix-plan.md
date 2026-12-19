@@ -19,7 +19,10 @@ then "fully re launch all of our subagents for skills and opus ones from scratch
 - A finding is a claim to re-check first: the reviewers read code, they did not run the game. Re-read the cited lines
   on the current tip; a row that no longer holds is struck in the PR's Plan with why.
 - Game-code WPs name their tests; a browser group a WP needs but did not run is listed as not-run (AGENTS.md rule 9).
-- This file's checklists are the state: tick an item with its PR number, strike one with why. Never delete an item.
+- This file's checklists WERE meant to be the state (tick with a PR number, strike with why); they were not kept.
+  Re-checked 2026-12-18: WP-L1 (land.yml is on `pull_request_target`, no `check_suite`), WP-L4(a) (github-mcp-guard
+  denies `merge_pull_request` outright) and WP-G4 (`markWeekendStarted` runs after the load checks) are fixed but
+  unticked. Re-read every open box on the tip before acting on it. Never delete an item.
 - Items marked **Bryce** wait on his yes (workflow trust, hooks, settings, deleting workflows or scheduled tasks).
 
 ## 2. P0 — landing, gates and dispatch (before more workers land)

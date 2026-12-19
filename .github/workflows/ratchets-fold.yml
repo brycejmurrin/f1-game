@@ -5,7 +5,8 @@ name: Ratchets fold
 # `ratchets.mjs --update` / `--auto-raise` on a topic branch writes a per-branch
 # delta fragment (#2291, #2514); nothing folded them, so they piled up. This
 # runs `ratchets.mjs --fold --min-fragments=N` daily (and on dispatch): the
-# effective ceilings do not change, only where the number lives moves. Each run
+# effective ceilings do not change, only where the number lives moves; then
+# `--update --lower-only` locks in every drop (#13547), never a raise. Each run
 # pushes a NEW branch `bot/ratchets-fold-<run_id>` (plain `git push`; the repo
 # pre-push hook blocks history rewrites on an existing ref like the stale
 # bot/ratchets-fold) and opens a PR into the deploy branch, never a direct push
@@ -102,7 +103,13 @@ jobs:
           case "$MIN_FRAGMENTS" in ''|*[!0-9]*) echo "::error::min_fragments must be a number"; exit 2 ;; esac
           node tools/check/ratchets.mjs --fold "--min-fragments=$MIN_FRAGMENTS" | tee fold.log
           # The fold moves where numbers live; --fold sums each fragment into its base, so every
-          # effective ceiling is unchanged by construction. The check below only re-runs the gate.
+          # effective ceiling is unchanged by construction. THEN LOWER (#13547, Retro H2): the pin
+          # ceilings carry absorb 5 (D-037) and only ever went up; on the deploy branch
+          # `--update --lower-only` snaps every ceiling above its value down to it (never a raise),
+          # so a conversion PR's drop locks in. It runs before the branch switch: on the deploy
+          # branch it writes ratchets.json, not a fragment. The check below only re-runs the gate.
+          node tools/check/ratchets.mjs --update --lower-only | tee lower.log
+          grep -c ' -> ' lower.log | sed 's/^/lowered: /' >> fold.log || true
           if git diff --quiet -- tests/data && [ -z "$(git ls-files --others --exclude-standard tests/data)" ] && [ -z "$(git ls-files --deleted tests/data)" ]; then
             echo "nothing to fold"; exit 0
           fi
@@ -116,11 +123,11 @@ jobs:
           FOLD_BRANCH="bot/ratchets-fold-${GITHUB_RUN_ID}"
           git checkout -b "$FOLD_BRANCH"
           git add -A tests/data docs/agent-index.json docs/notes/CEILING-HISTORY.md
-          git commit -m "chore(ratchets): fold ratchets.d fragments into ratchets.json
+          git commit -m "chore(ratchets): fold ratchets.d fragments into ratchets.json, lower-only snap
 
           $(cat fold.log)"
           git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin "$FOLD_BRANCH"
-          PR_BODY="Scheduled fold (#2538): $(cat fold.log). The fold sums fragments into their bases, so every effective ceiling is unchanged by construction. Opened by .github/workflows/ratchets-fold.yml on branch \`$FOLD_BRANCH\`."
+          PR_BODY="Scheduled fold (#2538): $(cat fold.log). The fold sums fragments into their bases, so every effective ceiling is unchanged by construction; the lower-only snap after it (#13547) only lowers ceilings to their values. Opened by .github/workflows/ratchets-fold.yml on branch \`$FOLD_BRANCH\`."
           { echo "branch=$FOLD_BRANCH"; echo "body<<APEX_PR_BODY_EOF"; echo "$PR_BODY"; echo "APEX_PR_BODY_EOF"
             echo "evidence<<APEX_PR_BODY_EOF"; echo "\`node tools/check/ratchets.mjs\` on the folded tree: $(tail -n 1 ratchets.log)"; echo "APEX_PR_BODY_EOF"; } >> "$GITHUB_OUTPUT"
 

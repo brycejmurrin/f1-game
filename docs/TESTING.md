@@ -468,6 +468,7 @@ tools directly.)
 | `agent-output` | Shared compact/diagnostic/full presentation, GitHub/SQLite inbox and actual MCP transport contracts (Node 22.13+, offline fixtures), CLI process handling, MCP routing and saved evidence, experimental recorder safeguards and accounting, launch pins and generated catalog; every file also runs in `tooling-fast`. |
 | `guards` | the 48 CROSS-FILE guards (the count is pinned to `tests/groups.json` by `test-groups.test.mjs`), seconds in all — every one asserts a relationship BETWEEN files (or, for `no-bare-console`, `log-namespaces`, `html-sink-lint` and `lexical-window-guard`, a rule across all of `js/`; `test-coverage-audit` and `prepush-gate-coverage` put every test file in a group the gate runs) (a registry against the tree, a generated file against its source, a ceiling against what it measures — the pin counters `assert-match-ratchet` and `source-pin-hygiene` judge only the growth this change adds), and `global-registry` parses every manifest file so a syntax error cannot reach a commit. The commit hook runs it (AGENTS.md §The loop, step 5): four failures in one session — a suite registered in none of its registries, `tools/README.md` and `package.json` hand-edited when both are generated, and a missing comma that would have broken the game's boot — were all inside this group and all found instead by a ~10-minute deploy. `deploy.mjs` reads the same group for its post-rejection re-verify, so the two cannot drift apart. |
 | `garage-entrance-motion.test.mjs` (tooling-fast) | Blender entrance curve continuity, mirrored route, parked contact envelope and corrupt-export fallback. |
+| `ready-gate-ratchet-raise.test.mjs` (tooling-fast) | #13182 R3: `ready-gate --pr` prints one `flag: ratchet-raise` line (and `ratchetRaise` in `--json`) when the diff adds or grows a `tests/data/ratchets.d` value with no `ratchet-raise` label; the exit code never changes, and the inlined label is pinned to merge-gate's. |
 | `tooling-fast` | Includes offline Codex Cloud history fixtures (Python 3.11+ standard library; pagination, descendant scope, resume and credential redaction; no account/network). The structural half — most unit files, ~5 min one at a time (317 s measured 2026-09-16), ~2 min at `--jobs=3` — via `tools/ci/tooling-fast.mjs` (`--changed` selects diff-owned files for the edit loop, including the always-on topical groups' files; the pre-push floor is `node tools/ci/tooling-fast.mjs --changed` (AGENTS.md rule 3) and the full suite is optional locally; since audit4 E1 the full command leaves out every file of node-plan's ALWAYS_ON_TOPICAL groups, whose own CI jobs run them on every run; `--test-concurrency=1` inside each file; `--jobs=N` files at once, LONGEST FIRST by `tests/data/tooling-fast-timings.json` — refresh it with `--record` — each child under `--test-timeout` plus a per-file wall that fails a hung file by name) with START/PASS/FAIL + `not ok` names on stdout and `artifacts/logs/tooling-fast-suite.log`. Load order, docs integrity, test groups, api contracts, css layer discipline, graph, validators; actual Three binding/index update contracts and mirror/Smith shader-generation checks. The full-fleet sweeps dominate `tooling`. **CI (#1075):** the full suite is split across the parallel jobs `Structural guards (tooling A)` … `(tooling D)` (`guards-a` … `guards-d`, packed by `tests/data/tooling-fast-timings.json`; ratchet/audit run at the end of tooling B), joined by the aggregator `Structural guards`; that aggregator name is what `ready-gate.mjs` requires green before draft→ready; `design-matrix.test.mjs` pins the design-review matrix core (`tools/shot/design-matrix.mjs`: expansion, framing, < 0.5 % diff label, batch, resume) |
 | `tooling` | every Node contract suite — chains `test:tooling-fast` then `test:sweeps` (the sweeps run `--test-concurrency=1`, see below) |
 | `game-vm` | the Node VM game harness (`game-vm.test.mjs`), the friend-race quali handoff (`quali-handoff-vm`), physics parity (`physics-characterization-vm`) the `*-vm.test.mjs` TWINS of the JSON-only browser specs (every `TWINNED` pair in `tools/ci/twinned-specs.mjs` is the list; it is not copied here because the copy drifted) and `new-hooks-vm` — same assertions and thresholds, one boot per file, ~1 s a circuit build. ~3 min for the set (elevation-tracks builds every circuit in the roster, `js/track/circuit-meta.js`, and is the bulk of it, ~3 min through the worker pool; the rest are 2–30 s each), plus `game-vm-pool` — the pool's own parity suite; in CI's node suites (ready PRs, the nightly, a dispatch — drafts and the Pages train skip that job; the train runs the twins its plan dropped in `train-twins`). **The twinned browser specs no longer run on the blocking gate** — `tools/ci/twinned-specs.mjs` lists the pairs (`TWINNED`, plus the `ADAPTED` specs the VM adapter replays) and holds the drift check that keeps the substitution honest (equal declared test counts, and the twin's group must still be gated, derived from ci.yml). The browser copies still run in their own group on the nightly. `new-hooks` has a VM file but is NOT twinned: its Madrid foundation test is deliberately unported |
@@ -871,7 +872,7 @@ Draft pushes defer the automatic selected browser matrix.
 
 **Cost:** more lanes means more legs billed at once on the provider. The lane cap no longer throttles spend, so
 the Ubicloud bill scales with the legs that would otherwise have queued. Watch the provider console after raising them.
-**Rollback:** delete the variable (or unset the env). The next planned run is back at 28 / 8, with no commit.
+**Rollback:** delete the variable (or unset the env). The next planned run is back at 20 / 8, with no commit.
 
 **What the image must provide.** The jobs assume GitHub's Ubuntu runner image:
 - passwordless `sudo` and `apt` for `.github/actions/mesa-xvfb` (`mesa-utils libgl1-mesa-dri libegl1 libgles2
@@ -965,7 +966,7 @@ CALLER's `event_name`, so the key is the reliable signal): the renderer step
 diffs against the live commit, and a release whose diff misses the renderer
 skips the job, which does not fail the aggregate. The other jobs a Pages call
 runs are whatever their own `if:` admits; read them in `ci.yml`, not here. `gpu-census.yml` now
-also runs on a staggered nightly cron (`47 5 * * *`, after ci.yml's `17 4 * * *`),
+also runs on a nightly cron (`47 5 * * *`; ci.yml's nightly moved to `17 16 * * *` on 2026-11-20),
 full check, dispatch defaults restated inline because a scheduled run has empty
 `inputs`; the nightly skips itself when nothing under `js/render`, `js/lighting`,
 `tools/gfx` or `vendor` changed since the last green nightly (unknown → run).
@@ -1096,7 +1097,7 @@ Two always-judged checks give the PR verdict fixed names:
 Heavy jobs use one shared skip expression on deploy pushes and draft PRs (`github.event.pull_request.draft` inside `ci.yml`; `desktop.yml` uses `draft == false`). `ready_for_review` is listed on every `pull_request` trigger so marking ready starts the full tier on the same `head_sha` (draft fast runs may cancel — AGENTS.md rule 8 dedupe).
 | **Ship push** | push to deploy branch | Starts `pages.yml` directly (2026-10-16): no ci.yml run of its own. |
 | **Pages train** | push / dispatch / cron | Full gate since the last byte-verified publication at or before the live SHA (ci.yml called with `concurrency_key`). Selected specs combine the routes from each first-parent change, including changes later reverted. One running + one pending, and the newest push replaces the pending one. |
-| **Nightly** | `ci.yml` schedule `17 4 * * *` (04:17 UTC) | Rotating browser group (`nightly-group.mjs`) instead of smoke-only; renderer / gfx on real GPU; coverage for the specs `select-specs` never picks. `gpu-census.yml` runs on its own staggered cron (`47 5 * * *`, 05:47 UTC) for adapter identity. |
+| **Nightly** | `ci.yml` schedule `17 16 * * *` (16:17 UTC, since 2026-11-20) | Rotating browser group (`nightly-group.mjs`) instead of smoke-only; renderer / gfx on real GPU; coverage for the specs `select-specs` never picks. `gpu-census.yml` runs on its own cron (`47 5 * * *`, 05:47 UTC) for adapter identity. |
 
 Every `pull_request` workflow uses a per-PR concurrency group with
 `cancel-in-progress: true`. Deploy / Pages / import-models / spec-timings do
@@ -1155,8 +1156,8 @@ wording and misses anything below the print threshold.
 **Legacy specs are coarser heuristics** and are inherently flakier:
 `tests/manual/blank-scan.spec.js` (PNG byte-size thresholds — the geometric
 `terrain-over-road.spec.js` is the modern successor for the terrain subclass)
-and `tracks-visual.spec.js` (per-circuit pixel diff). Keep them; write new
-checks against hooks and geometry.
+and `tracks-visual.spec.js` (a retired `test.skip` stub: its baselines were never
+generated). Write new checks against hooks and geometry.
 
 **When a spec fails**, first check whether it is a stale expectation rather than
 a regression — confirm by reading the actual hook values.

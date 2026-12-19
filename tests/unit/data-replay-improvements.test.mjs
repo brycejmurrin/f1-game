@@ -88,3 +88,34 @@ test('a meetings() list without the meeting is never remembered; the next build 
   F.remember(second);
   assert.equal(F.cached(1).name, 'Emilia Romagna Grand Prix', 'the named script is cached');
 });
+test('#13720: the meetings lookup starts once /sessions answers, overlapping the rest of the WATCH & DRIVE batch', async () => {
+  const held = []; const order = [];
+  const { F, ctx } = dataHarness((url) => {
+    if (url.includes('/sessions?')) return Promise.resolve([{ session_key: 7, meeting_key: 99, year: 2026, date_start: '2026-01-01T00:00:00Z' }]);
+    return new Promise((res) => held.push(() => { order.push('batch'); res([]); }));
+  });
+  ctx.F1API.meetings = (year) => { order.push('meetings:' + year); return Promise.resolve([{ meetingKey: 99, name: 'Test Grand Prix' }]); };
+  const raw = F.fetchRaw(7, false);
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  assert.deepEqual(order, ['meetings:2026'], 'meetings is requested while the other ten requests are still in flight');
+  assert.equal(held.length, 10);
+  held.forEach((go) => go());
+  assert.equal((await raw).session.meeting_name, 'Test Grand Prix');
+  // A failed lookup or a failed /sessions is a miss, never an unhandled rejection.
+  ctx.F1API.meetings = () => Promise.reject(new Error('offline'));
+  const miss = F.fetchRaw(7, false); held.splice(0).forEach((go) => go());
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  held.forEach((go) => go());
+  assert.equal((await miss).session.meeting_name, undefined);
+});
+test('#13720: packTrace keeps date-ordered rows unsorted and still orders a shuffled feed', () => {
+  const { F } = dataHarness();
+  const rows = [0, 1, 2, 3].map((i) => ({ date: 1000 + i * 1000, x: i * 10, y: i * 20 }));
+  const sorted = []; const sort = Array.prototype.sort;
+  Array.prototype.sort = function (...a) { sorted.push(this.length); return sort.apply(this, a); };
+  let ordered;
+  try { ordered = Array.from(F.packTrace(rows, 1000)); } finally { Array.prototype.sort = sort; }
+  assert.deepEqual(sorted, [], 'a date-ordered feed is not sorted');
+  assert.deepEqual(ordered, [0, 0, 0, 1, 1, 2, 2, 2, 4, 3, 3, 6]);
+  assert.deepEqual(Array.from(F.packTrace([rows[2], rows[0], { date: NaN, x: 1, y: 1 }, rows[3], rows[1]], 1000)), ordered);
+});

@@ -93,7 +93,18 @@ const ResultsCam = (function () {
     function attachReplay(api) { replayApi = api || null; }
 
     function live() {
-      return phase === "chequered" || phase === "orbit" || phase === "highlights";
+      return phase === "chequered" || phase === "orbit" || phase === "highlights" || phase === "podium";
+    }
+    function reduceMotion() {
+      try {
+        if (typeof TitleFx !== "undefined" && TitleFx.mode) return TitleFx.mode() === "reduce";
+      } catch (_) { /* title bundle absent in unit boots */ }
+      try {
+        return globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      } catch (_) { return false; }
+    }
+    function podiumAllowed() {
+      return !(G.netPlay && G.netPlay.active && G.netPlay.active());
     }
     function status() {
       return { phase, age, live: live(), clips: reel.length, clip: reelIdx };
@@ -171,6 +182,15 @@ const ResultsCam = (function () {
       publish(pose);
       return true;
     }
+    /** Podium beat camera: works on phones (ResultsCam's finish cut stays desktop-only). */
+    function startPodium() {
+      if (!podiumAllowed()) return false;
+      endHighlights();
+      phase = "podium"; age = 0; orbitYaw = 0; frameAcc = 0;
+      const pose = doOrbit();
+      publish(pose);
+      return !!pose;
+    }
     function startHighlights() {
       if (!live() || !allowed() || phase === "highlights") return false;
       const buf = replayApi;
@@ -202,7 +222,9 @@ const ResultsCam = (function () {
     }
     function tick(dt) {
       if (!live()) return false;
-      if (!allowed()) { reset(); return false; }
+      if (phase === "podium") {
+        if (!podiumAllowed()) { reset(); return false; }
+      } else if (!allowed()) { reset(); return false; }
       frameAcc += dt;
       // Highlights re-pose every rendered frame: a 30 Hz pose under a 60/120 Hz render stepped the cars (#5030).
       if (phase !== "highlights" && frameAcc < FRAME_DT) return true;   // still live, but skip work
@@ -214,8 +236,10 @@ const ResultsCam = (function () {
         if (age >= CHEQ_S) startOrbit();
         return true;
       }
-      if (phase === "orbit") {
-        orbitYaw += (Math.PI * 2 / ORBIT_PERIOD_S) * step;
+      if (phase === "orbit" || phase === "podium") {
+        if (!(phase === "podium" && reduceMotion())) {
+          orbitYaw += (Math.PI * 2 / ORBIT_PERIOD_S) * step;
+        }
         const pose = doOrbit();
         publish(pose);
         return true;
@@ -264,7 +288,7 @@ const ResultsCam = (function () {
     }
 
     return {
-      onFlag, startOrbit, startHighlights, tick, live, status, reset,
+      onFlag, startOrbit, startPodium, startHighlights, tick, live, status, reset,
       ensureHighlightsButton, attachReplay, enabled: () => enabled(G),
     };
   }

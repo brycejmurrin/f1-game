@@ -87,7 +87,7 @@ live cites for 21 days is archived) · [research/](NOTES-INDEX.md) source-cited 
 provenance only (archive/research/, archive/notes/, archive/plans/, [archive/survey/](archive/survey), [archive/surveys/](archive/surveys),
 archive/superpowers/, archive/slider-effect/, archive/manual-probes/, archive/webgpu/,
 archive/tracks/, archive/workflows/, archive/moves/, archive/tools/) · [changelog.d/](changelog.d/README.md)
-per-PR changelog fragments · [tracks/](tracks) per-circuit reference · [look-survey/](look-survey/README.md)
+per-PR changelog fragments · [decisions.d/](decisions.d/README.md) per-PR decision rows · [tracks/](tracks) per-circuit reference · [look-survey/](look-survey/README.md)
 contact sheets · [perf/](perf) device measurements · [superpowers/](superpowers) the newest workflow specs · [evidence/](evidence/historical-catalog.json) capture catalog.
 
 For day-to-day workflows, see the skills (`.claude/skills/README.md`) and the

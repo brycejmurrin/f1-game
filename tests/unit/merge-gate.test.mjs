@@ -20,7 +20,7 @@ import {
   memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral, DRAFT_PROOF, draftProofVerdict, quickDeps, QUICK_NO_GIT,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
-import { landCiEvidence, draftRunEvidence, DRAFT_CHECK, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN } from "../../tools/ci/lib/land-ci-evidence.mjs";
+import { landCiEvidence, draftRunEvidence, DRAFT_CHECK, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, infraTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN } from "../../tools/ci/lib/land-ci-evidence.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
 /** A pages.yml run of this repository from one of its own triggers (deploy-tip tipRun). */
 const OWN_PAGES = { event: "push", head_repository: { full_name: REPO } };
@@ -5912,4 +5912,55 @@ test("cancelled at its timeout (#10589): red in merge-gate and in land-ci-eviden
   assert.deepEqual([landCiEvidence(f.pull, HEAD, f.deps.request).run.id, landCiEvidence(f.pull, HEAD, f.deps.request).check.id], [own.id, 2], "the timeout cancel is red");
   Object.assign(f.checks[1], at(1));
   assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 3, "a superseded cancel leaves the newer run pending");
+});
+
+test("a runner-setup timeout is infra, not a red (#13780): run 50391251735 attempt 1", () => {
+  const table = ciJobTimeouts(ciWorkflow);
+  const sha = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+  const step = (name, conclusion) => ({ name, conclusion });
+  const freeze = (stuck = step(`Run actions/checkout@${sha}`, "cancelled")) => ({ name: "ci-freeze", conclusion: "cancelled", started_at: "2026-12-18T21:23:23Z", completed_at: "2026-12-18T21:26:24Z",
+    steps: [step("Set up job", "success"), stuck, step("Decide (run, paused-tip-red or paused-switch)", "skipped"), step("Paused: CI held (resumes automatically)", "skipped"), step(`Post Run actions/checkout@${sha}`, "success"), step("Complete job", "success")] });
+  const derivedRows = [
+    { name: "Structural guards", conclusion: "failure", steps: [step("Set up job", "success"), step("Tooling halves must be green", "failure"), step("Complete job", "success")] },
+    ...["A", "B", "C", "D"].map((h) => ({ name: `Structural guards (tooling ${h})`, conclusion: "skipped", steps: [] })),
+    { name: "Selected specs (verdict)", conclusion: "failure", steps: [step("Set up job", "success"), step("One answer for the change-aware gate", "failure")] },
+    { name: "CI (draft fast tier)", conclusion: "failure", steps: [step("Set up job", "success"), step("Aggregate job results", "failure")] },
+  ];
+  assert.equal(jobTimeoutMin("ci-freeze", table), 3, "ci.yml pins ci-freeze at 3 min");
+  assert.equal(infraTimeout(freeze(), table), true);
+  assert.equal(cancelledAtTimeout(freeze(), table), 0);
+  assert.equal(isRedJob(freeze(), table), false);
+  assert.deepEqual(rootFailures([freeze(), ...derivedRows], table), { red: [], derived: 3 }, "the aggregators restate the set-up kill");
+  // Negatives: a timeout that stuck in a real step, or a check-run without steps, stays red.
+  const stuckInTest = freeze(step("Decide (run, paused-tip-red or paused-switch)", "cancelled"));
+  assert.equal(infraTimeout(stuckInTest, table), false);
+  assert.equal(cancelledAtTimeout(stuckInTest, table), 3);
+  assert.deepEqual(rootFailures([stuckInTest, ...derivedRows], table).red[0], { name: "ci-freeze", conclusion: "cancelled at its 3-min timeout" }, "a real timeout stays a root red");
+  const noSteps = { ...freeze(), steps: undefined };
+  assert.equal(infraTimeout(noSteps, table), false);
+  assert.equal(isRedJob(noSteps, table), true);
+  const short = { ...freeze(), completed_at: "2026-12-18T21:24:00Z" };
+  assert.equal(infraTimeout(short, table), false, "a short cancel is a supersede, not a timeout");
+  // A real red beside the infra kill still blocks the derived restatement of that red.
+  const real = [freeze(), { name: "Structural guards (tooling B)", conclusion: "failure", steps: [step("Run unit slice", "failure")] }, ...derivedRows.filter((r) => r.name !== "Structural guards (tooling B)")];
+  assert.deepEqual(rootFailures(real, table).red.map((r) => r.name), ["Structural guards (tooling B)"]);
+});
+
+test("a 0-behind PR whose attempt 1 only lost a leg in checkout passes on attempt 2 (#13804): run 50414170314, #13798", () => {
+  const sha = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+  const step = (name, conclusion) => ({ name, conclusion });
+  // Attempt 1 verbatim (jobs API): census cancelled at its 10-min cap inside checkout, the CI aggregator restating it.
+  const census = (stuck = step(`Run actions/checkout@${sha}`, "cancelled")) => ({ name: "Parts option-resolution census", conclusion: "cancelled", started_at: "2026-12-18T23:57:14Z", completed_at: "2026-12-19T00:07:15Z",
+    steps: [step("Set up job", "success"), stuck, step("Was this head already green as a draft?", "skipped"), step("Does this diff touch the car parts?", "skipped"), step("Run ./.github/actions/setup-apex", "skipped"),
+      step("Run npm run test:sweeps-parts", "skipped"), step("Reused draft", "skipped"), step(`Post Run actions/checkout@${sha}`, "success"), step("Complete job", "success")] });
+  const aggregator = { name: "CI", conclusion: "failure", steps: [step("Set up job", "success"), step("Aggregate job results", "failure")] };
+  const verdict = (rows) => ciRetryVerdict({ id: 50414170314, run_attempt: 2 }, (p) => (/^actions\/runs\/50414170314\/attempts\/1\/jobs/.test(p) ? { json: { jobs: rows } } : { json: { jobs: [] } }));
+  assert.equal(jobTimeoutMin("Parts option-resolution census"), 10, "ci.yml pins the census at 10 min");
+  const ok = verdict([census(), aggregator]);
+  assert.equal(ok.ok, true, "the re-run is the fresh attempt 1 a 0-behind PR cannot push for: a set-up kill is no red");
+  // Rule 9 holds: the same cap reached inside the test step, or a real test failure beside the set-up kill, refuses.
+  const inTest = verdict([census(step("Run npm run test:sweeps-parts", "cancelled")), aggregator]);
+  assert.equal(inTest.ok, false);
+  const realRed = verdict([census(), { name: "Structural guards (tooling A)", conclusion: "failure", steps: [step("Run unit slice", "failure")] }, aggregator]);
+  assert.equal(realRed.ok, false);
 });
