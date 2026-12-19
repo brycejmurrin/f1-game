@@ -5325,6 +5325,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/render/shared/lamp-streak.js",
+      "global": "LampStreak",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/shared/light-budget.js",
       "global": "LightBudget",
       "roster": "tag"
