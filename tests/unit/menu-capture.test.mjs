@@ -322,3 +322,46 @@ test("layout-audit --diff counts repeated controls sharing a descriptor", async 
   assert.deepEqual(diffAudits(after, before).removed, d.added);
   assert.equal(diffVerdict(diffAudits(after, audit(group, group, other, group))), "ok");
 });
+
+// #13770: the UI archive profile. The id map covers every SCREENS id, one-to-one; the matrix is screens × 2 × 3.
+test("ARCHIVE_NAMES maps every SCREENS id to a unique kebab archive name", async () => {
+  const { ARCHIVE_NAMES, ARCHIVE_UNMAPPED, archiveName } = await import("../../tools/ui/menu-capture.mjs");
+  const ids = SCREENS.map((s) => s.id);
+  assert.deepEqual(Object.keys(ARCHIVE_NAMES).sort(), [...ids].sort(), "a new SCREENS id needs an archive name");
+  const names = Object.values(ARCHIVE_NAMES);
+  assert.equal(new Set(names).size, names.length, "archive names are unique");
+  for (const n of names) assert.ok(n === n.toLowerCase() && n.split("-").every((w) => w && /^[a-z0-9]+$/.test(w)), n);
+  assert.equal(archiveName("cameratuner"), "camera-tuner");
+  assert.equal(archiveName("settingsa11y"), "settings-a11y");
+  assert.equal(archiveName("datatelemetry"), "datahub-telemetry");
+  assert.deepEqual([...ARCHIVE_UNMAPPED], ["pause-quit-confirm"]);
+  assert.deepEqual(ARCHIVE_UNMAPPED.filter((n) => names.indexOf(n) >= 0), [], "an unmapped name is not in the map");
+  assert.throws(() => archiveName("nope"), (e) => e.message.startsWith('no archive name for screen "nope"'));
+});
+
+test("archivePlan is every screen x {default, bryce} x {portrait, landscape, desktop}", async () => {
+  const { archivePlan, archiveViewports, archiveCell, ARCHIVE_VIEWPORTS } = await import("../../tools/ui/menu-capture.mjs");
+  const rows = archivePlan();
+  assert.equal(rows.length, SCREENS.length * 6);
+  assert.deepEqual(Object.keys(ARCHIVE_VIEWPORTS), ["default", "bryce"]);
+  for (const forms of Object.values(ARCHIVE_VIEWPORTS)) assert.deepEqual(Object.keys(forms), ["portrait", "landscape", "desktop"]);
+  assert.equal(new Set(rows.map((r) => `${r.screen}|${r.viewport}`)).size, rows.length, "no duplicate cell");
+  const vps = archiveViewports().map(([n]) => n).sort();
+  assert.deepEqual(vps, Object.values(ARCHIVE_VIEWPORTS).flatMap(Object.values).sort(), "every archive viewport exists");
+  const bryce = archiveViewports().filter(([n]) => n.startsWith("bryce-"));
+  assert.ok(bryce.length === 2 && bryce.every((v) => v[4]?.bryce), "bryce phone cells boot on his settings export");
+  assert.deepEqual(archiveCell({ screen: "cameratuner", viewport: "bryce-standalone@70" }),
+    { archive: "camera-tuner", profile: "bryce", form: "landscape" });
+  assert.deepEqual(archiveCell({ screen: "title", viewport: "desktop-1280x800" }), { archive: "title", profile: null, form: null });
+});
+
+test("layout-audit --gallery --archive --dry-run prints the full matrix with no browser", () => {
+  const r = spawnSync(process.execPath, ["tools/ui/layout-audit.mjs", "--gallery", "--archive", "--dry-run"], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.split("\n").map((l) => l.trim().split(/\s+/));
+  assert.equal(lines.filter((l) => l.length === 5).length, SCREENS.length * 6, "one plan line per cell");
+  assert.ok(lines.some((l) => l.join(" ") === "camera-tuner cameratuner bryce desktop desktop-macbook-pro-16-m4"));
+  const bad = spawnSync(process.execPath, ["tools/ui/layout-audit.mjs", "--archive", "--dry-run"], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(bad.status, 1);
+  assert.equal(bad.stderr.trim(), "--archive needs --gallery (and no --screen=)");
+});
