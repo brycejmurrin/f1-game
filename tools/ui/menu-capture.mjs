@@ -32,6 +32,8 @@ import {
   listScreenIds,
   getScreen,
   seedOwnerProfile,
+  settle,
+  monzaLive,
 } from "./menu-screens.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -90,9 +92,14 @@ function resolveViewport(name) {
   return hit;
 }
 
-/** Stable sort: every `race: true` screen after every menu screen (menu-screens.mjs). */
+// Sweep rank (menu-screens.mjs §race): menu screens, then the survey HUD fakes, then
+// the live Monza group (one build, shared), then the tail that finishes the race.
+const RACE_RANK = { live: 2, tail: 3 };
+const raceRank = (s) => (!s.race ? 0 : RACE_RANK[s.race] || 1);
+
+/** Stable sort: menu screens, survey race fakes, `race: "live"`, then `race: "tail"`. */
 export function orderScreens(screens) {
-  return [...screens].sort((a, b) => (a.race ? 1 : 0) - (b.race ? 1 : 0));
+  return [...screens].sort((a, b) => raceRank(a) - raceRank(b));
 }
 
 function expandScreens(screens, circuitsAxis) {
@@ -136,7 +143,7 @@ export async function resetToTitle(page, base, hideGame, lang = null) {
   // ONE reset for every layout tool (ui-reset.mjs): each layer leaves through its
   // own door; `hidden = true` only for what a door could not close, and logged.
   await resetToTitleState(page, { tag: "menu-capture" });
-  await page.waitForTimeout(200);
+  await settle(page);
   // Sized AND hittable (layout-audit 2026-09-30): a covering layer leaves #mb-race
   // full-sized but inert — size-only checks passed and every later click timed out.
   const titleUsable = await page.evaluate(isTitleUsable);
@@ -154,15 +161,66 @@ export async function resetToTitle(page, base, hideGame, lang = null) {
       const chip = document.getElementById("install-chip");
       if (chip) chip.hidden = true;
     }, hideGame);
-    await page.waitForTimeout(300);
+    await page.waitForFunction(isTitleUsable, null, { polling: 100, timeout: 15000 }).catch(() => {});
   }
+}
+
+/**
+ * In-page: close every layer above the running race (pause, SETTINGS, a tuner, the
+ * free camera) through its own door, and leave the race live. {ok:false} when a
+ * layer would not move: the caller then resets to the title instead.
+ */
+export async function closeRaceLayers() {
+  const top = () => { try { return window.UiLayers && window.UiLayers.top ? window.UiLayers.top() : null; } catch (_) { return null; } };
+  const open = (el) => !!el && el.isConnected !== false && !el.hidden && !(el.tagName === "DIALOG" && el.open === false);
+  const press = (id) => { const b = id && document.getElementById(id); if (!b || b.disabled) return false; b.click(); return true; };
+  const until = async (pred, ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { if (pred()) return true; await new Promise((r) => setTimeout(r, 50)); }
+    return pred();
+  };
+  const closed = [];
+  for (let i = 0; i < 12; i++) {
+    const layer = top();
+    if (!layer || layer.id === "overlay" || layer.id === "hud") break;
+    const door = layer.getAttribute ? layer.getAttribute("data-esc-close") : null;
+    let how = null;
+    if (layer.id === "pausemenu" && press("pm-resume")) how = "pm-resume";
+    else if (window.TopModal && typeof window.TopModal.escapeTop === "function" && window.TopModal.escapeTop()) how = "escapeTop";
+    else if (door && press(door)) how = "door:" + door;
+    else if (layer.tagName === "DIALOG" && typeof layer.close === "function") { layer.close(); how = "dialog.close"; }
+    if (!how || !(await until(() => !open(layer) || top() !== layer, 5000))) return { ok: false, stuck: layer.id || "?", closed };
+    closed.push(layer.id + ":" + how);
+  }
+  const pm = document.getElementById("pausemenu");
+  if (pm && !pm.hidden) pm.hidden = true;   // the `pause` cell shows it by hidden=false, outside the layer stack
+  const cls = document.body.classList;
+  const ok = !cls.contains("photo-mode") && !cls.contains("lt-open");
+  return { ok, stuck: ok ? null : "body." + (cls.contains("photo-mode") ? "photo-mode" : "lt-open"), closed };
+}
+
+/**
+ * Between two cells: keep a live Monza race when the previous cell left one and this
+ * cell races too (#13769: one build per sweep, not one per cell); otherwise, or when
+ * a layer would not close, the full reset to the title. Returns true on a reuse.
+ */
+export async function prepareCell(page, screen, { raceUp = false, base, hideGame = true, lang = null } = {}) {
+  // Only a `live` cell reuses: a `tail` cell finishes the race, and one finished after
+  // ten cells of running paints a different classification (lap times, HIGHLIGHTS)
+  // than the fresh race its baseline was captured on — so it builds its own.
+  if (raceUp && screen.race === "live") {
+    const r = await page.evaluate(closeRaceLayers).catch(() => ({ ok: false }));
+    if (r && r.ok && await page.evaluate(monzaLive).catch(() => false)) return true;
+  }
+  await resetToTitle(page, base, hideGame, lang);
+  return false;
 }
 
 export async function waitScreenReady(page, screen, { requireReady = false } = {}) {
   await page.waitForFunction(menuReady, screen.root, { polling: 100, timeout: 5000 }).catch((error) => {
     if (requireReady) throw error;
   });
-  await page.waitForTimeout(150);
+  await settle(page);
   if (screen.id.split("#")[0] === "select") {
     await page.waitForFunction(previewMapSettled, null, { polling: 100, timeout: 5000 }).catch(() => {});
   }
@@ -178,7 +236,7 @@ export async function applyInsets(page, insets) {
     d.setProperty("--sal", i.l + "px");
     if (window.SheetShape) SheetShape.reclassify();
   }, insets);
-  await page.waitForTimeout(150);
+  await settle(page);
 }
 
 export async function captureOpenScreen(page, screen, { insets, requireReady } = {}) {
@@ -300,6 +358,7 @@ export async function runMenuGallery(opts = {}) {
       onCell(`${vpName}: BOOT FAILED — ${e.message.split("\n")[0]}`);
     }
     const expanded = expandScreens(screens, circuitsAxis);
+    let raceUp = false;   // the last captured cell left a live Monza race this one may reuse
     for (const screen of expanded) {
       const cell = { viewport: vpName, why, screen: screen.id, screenName: screen.name };
       if (!booted) {
@@ -319,7 +378,7 @@ export async function runMenuGallery(opts = {}) {
         continue;
       }
       try {
-        await resetToTitle(page, srv.url, true, opts.lang);
+        if (await prepareCell(page, screen, { raceUp, base: srv.url, lang: opts.lang })) cell.raceReused = true;
         await captureOpenScreen(page, screen, { insets, requireReady: opts.requireReady });
         const written = await writeMenuCapture(page, screen, outDir, vpName, opts.lang);
         cell.shot = written.relShot;
@@ -327,6 +386,7 @@ export async function runMenuGallery(opts = {}) {
       } catch (e) {
         cell.skipped = e.message.split("\n")[0].slice(0, 120);
       }
+      raceUp = !cell.skipped && screen.race === "live";
       rows.push(cell);
       onCell(`${cell.screen.padEnd(13)} ${vpName.padEnd(28)} ` +
         (cell.skipped ? `SKIPPED: ${cell.skipped}` : `shot ${cell.shot}  dom ${cell.dom}`));
@@ -364,6 +424,7 @@ export async function runMenuGallery(opts = {}) {
       dom: r.dom || null,
       skipped: r.skipped || null,
       resumed: r.resumed || false,
+      raceReused: r.raceReused || false,   // opened on the previous cell's live Monza race (#13769)
     })),
   };
   fs.writeFileSync(path.join(outDir, "manifest.json"), JSON.stringify(manifest, null, 2));
