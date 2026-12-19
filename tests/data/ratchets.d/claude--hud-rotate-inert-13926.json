@@ -1,0 +1,17 @@
+{
+  "files": {
+    "css/hud.css": {
+      "codeLines": 2,
+      "lines": 3
+    },
+    "js/game.js": {
+      "codeLines": 3,
+      "lines": 5
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 444
+  }
+}

@@ -363,3 +363,23 @@ test("car markers land on the car's own map node, scaled into the box, in lap or
   assert.deepEqual([marks[4].x, marks[4].y], [marks[1].x, marks[1].y], "a lap on draws at the same place");
   assert.deepEqual([marks[5].x, marks[5].y], [marks[3].x, marks[3].y], "a negative s wraps to the lap's last node");
 });
+
+// #13926 member 2: no empty framed box before the first blit (archive#76 hud bryce/landscape).
+test("#minimap is stamped data-drawn only by a real blit, and a track change clears the stamp", () => {
+  const css = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
+  assert.match(css, /#minimap:not\(\[data-drawn\]\)\s*\{\s*visibility:\s*hidden;\s*\}/, "hud.css gates the pre-draw box");
+  const h = minimap(), attrs = new Set(), el = h.G.els.minimap;
+  el.setAttribute = (k) => attrs.add(k); el.removeAttribute = (k) => attrs.delete(k);
+  const track = h.G.track;
+  h.G.track = null; h.map.draw();
+  assert.equal(attrs.has("data-drawn"), false, "no track: nothing drawn, no stamp");
+  h.G.track = { ...track, map: [[0.5, 0.5]] }; h.map.draw();
+  assert.equal(attrs.has("data-drawn"), false, "a < 2 point stub returns early: no stamp");
+  h.G.track = track; h.map.draw();
+  assert.equal(h.targetLog.filter((e) => e[0] === "drawImage").length > 0, true, "the outline blitted");
+  assert.equal(attrs.has("data-drawn"), true, "the first real blit stamps it");
+  h.map.invalidate();
+  assert.equal(attrs.has("data-drawn"), false, "loadTrack's invalidate hides it until the new circuit draws");
+  h.map.draw();
+  assert.equal(attrs.has("data-drawn"), true);
+});
