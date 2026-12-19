@@ -368,7 +368,10 @@ test("car markers land on the car's own map node, scaled into the box, in lap or
 // #13926 member 2: no empty framed box before the first blit (archive#76 hud bryce/landscape).
 test("#minimap is stamped data-drawn only by a real blit, and a track change clears the stamp", () => {
   const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8"));
-  assert.equal(decl(rules, "#minimap:not([data-drawn])", "visibility"), "hidden", "hud.css gates the pre-draw box");
+  assert.equal(decl(rules, "body:not([data-hud-arrange]) #minimap:not([data-drawn])", "visibility"), "hidden",
+    "hud.css gates the pre-draw box, except while ARRANGE HUD previews it (the title editor has no circuit drawn)");
+  assert.equal(decl(rules, "#minimap:not([data-drawn])", "visibility"), null,
+    "no ungated rule: it would hide the map in the title HUD editor preview");
   const h = minimap(), attrs = new Set(), el = h.G.els.minimap;
   el.setAttribute = (k) => attrs.add(k); el.removeAttribute = (k) => attrs.delete(k);
   const track = h.G.track;
