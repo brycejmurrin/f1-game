@@ -124,7 +124,8 @@ Commands and the why: [`references/push.md`](references/push.md).
 1. On a wake or a named run, re-read the current tip, not that run's commit (an old head's red is history: compare
    `gh api repos/brycejmurrin/f1-game/actions/runs/<id> --jq .head_sha` with the PR head):
    `node tools/ci/ci-watch.mjs --pr <n> --once` (the PR line, then the `= ci` line with the tally `(N jobs, F failed, S skipped)`; add `--failures-only --tests`
-   for a red's failing tests and log tail), then `node tools/ci/needs-sync.mjs <branch> --no-merge-check` (cached
+   for a red's failing tests and log tail; read a red only so, never `sed`/`grep` re-reads of a job log or a large test
+   file: those spent the 4 capped workers' room, retro #13753 R1), then `node tools/ci/needs-sync.mjs <branch> --no-merge-check` (cached
    refs, <1 s, verdict first, exit 0 = no sync; it cannot see `tip-crossed`; exit 3 "cannot resolve origin/…" = not
    fetched or the branch is gone (`--fetch` can still exit 3): `--prs <n>` (falls back to `refs/pull/<n>/head`). The default call adds a ~110 s local merge (gen + ratchets) that finds
    `tip-crossed`, and `--fetch` re-reads the remote: background either (AGENTS.md rule 4). `running (0 failed)` is
@@ -141,7 +142,11 @@ Commands and the why: [`references/push.md`](references/push.md).
 4. Fix on the branch, verify at the floor (§Push), push once. A flake: AGENTS.md rule 9. Never re-run a job that
    failed (infra, setup, timeout) on a PR that must land: merge-gate refuses a green whose earlier attempt had a red
    job ([`references/land.md`](references/land.md)), so push a fresh commit. Only a run cancelled with zero failed
-   jobs is re-run, once (§CI); an orchestrator infra re-run gives a verdict only.
+   jobs is re-run, once (§CI); an orchestrator infra re-run gives a verdict only. **An infra red** (checkout, runner
+   lost, setup: `exit 128`, `503`) is the orchestrator's re-run, never a park (retro #13753 R3: 7 sessions sat ~20-25
+   min on one): within 5 min send ONE `INFRA #<n> <run id> <cause>` line, then hand off: `gh-body.mjs --release --pr
+   <n> --why "infra red <run id>: re-run pending"`, add `needs-owner`, unsubscribe and end the turn. A re-run that goes
+   red again launches a fresh `CONTINUE PR #<n>`; a green one is shipped by the shepherd or that CONTINUE.
 5. **Sync only through `node tools/ci/sync-pr.mjs <branch>`** (background, `timeout: 7200000`), never a hand merge,
    and only when `needs-sync` says so (`conflict | union-conflict | github-dirty | stale-red | retest-refused | gate-refused | tip-crossed`; `tip-red` waits for the fix to land);
    never to "refresh" a cancelled run and never for clean-behind. `retest-refused` is the gate's `retest` row
