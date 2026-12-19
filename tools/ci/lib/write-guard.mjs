@@ -73,10 +73,17 @@ export const guardOwnerOnly = (pyText) => guardLabelSet(pyText, "OWNER_ONLY_LABE
 /** Cursor cloud agent id (`CURSOR_CONVERSATION_ID` on this host): `bc-` plus a UUID. */
 const CURSOR_CLOUD_ID = /^bc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Normalize Claude Cloud's runtime and provider IDs plus the historical Claude lease prefix. A different
- *  provider's owner remains distinct even if it uses a similar-looking argument. */
+/** A Claude Code session id written without its `session_` prefix (#13628: `claude:01BEw9UKbU7ELPtMss1hYom2`): `01`
+ *  plus at least 20 alphanumerics, the shape every `CLAUDE_CODE_REMOTE_SESSION_ID` body has. */
+const BARE_CLAUDE_ID = /^(01[A-Za-z0-9]{20,})$/;
+
+/** Normalize Claude Cloud's runtime and provider IDs plus the historical Claude lease prefix. A bare Claude id (no
+ *  `session_`/`cse_`, BARE_CLAUDE_ID) alone or under a Claude host spelling reads as `session_<id>` (#13628), so a
+ *  lease written without the prefix still names its session. A different provider's owner remains distinct even if
+ *  it uses a similar-looking argument. */
 export function ownerKey(id) {
   return String(id ?? "").trim()
+    .replace(new RegExp(`^((?:claude|claude-code|claude-cloud|cloud):)?${BARE_CLAUDE_ID.source.slice(1, -1)}$`, "i"), "$1session_$2")
     .replace(/^(?:claude|claude-code|cloud):(?:cse|session)_([A-Za-z0-9]+)$/i, "cloud:session_$1")
     .replace(/^cse_([A-Za-z0-9]+)$/i, "session_$1")
     .replace(/^([a-z][a-z-]*:)?cse_/i, "$1session_");
@@ -116,6 +123,19 @@ export function sessionHost(env = process.env) {
   if (env.CLAUDE_CODE_REMOTE_SESSION_ID) return "claude";
   const agent = String(env.CURSOR_AGENT || "");
   if (agent && agent !== "0" && agent !== "false") return "cursor";
+  return null;
+}
+
+/** Why writing `owner` into a lease would be refused, else null (#13628). Call it on the `ownerKey` form, which has
+ *  already given a whole bare Claude id its `session_`: what is left under a Claude host spelling (`cloud:`, `claude:`,
+ *  `claude-code:`, `claude-cloud:`) that still looks like a raw Claude id (`01…`, too short to normalize) is a
+ *  truncated or mistyped session, which no later adopt or release could match. Other ids and hosts pass. Pure. */
+export function ownerWriteRefusal(owner) {
+  const k = String(owner ?? "").trim();
+  const m = /^(claude|claude-code|claude-cloud|cloud):(.*)$/i.exec(k);
+  if (m && /^01[A-Za-z0-9]*$/.test(m[2])) {
+    return `refused: owner ${JSON.stringify(k)} names no Claude session; write it as cloud:session_<id> (#13628: an owner without session_ strands the PR)`;
+  }
   return null;
 }
 

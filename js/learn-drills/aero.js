@@ -316,6 +316,7 @@ const AeroDrill = (function () {
     // A6: the card's RE-RUN IN CFD AIR (registry rerun): the same start in the CFD wake (DirtyAir.LOSS.cfd, λ 12 m).
     variants: [{ id: "classic", label: "Classic air", dirtyAir: "classic" }, { id: "cfd", label: "CFD air", cta: "RE-RUN IN CFD AIR", dirtyAir: "cfd" }],
     goal: "slipstream",
+    reps: { n: 10, pick: "best" },   // a run is 10 tows from the checkpoint (one is ~3 s), scored by its best; next defaults to the coach retry (the begin() checkpoint)
     sample: sampleAero,
     score: scoreAero,
     medals: AERO_MEDALS,

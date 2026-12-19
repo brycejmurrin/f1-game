@@ -755,6 +755,26 @@ function helpersNaming(rel, root = ROOT) {
   }).map((n) => `tests/helpers/${n}`);
 }
 
+/** The tools/ scripts whose code names `rel` as a quoted literal (`path.join(ROOT, "tests/data/<name>.json")`). */
+function toolsNaming(rel, root = ROOT) {
+  const out = [];
+  const lits = [`"${rel}"`, `'${rel}'`, `\`${rel}\``];
+  const walk = (dir) => {
+    let ents = [];
+    try { ents = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch (_) { return; }
+    for (const e of ents) {
+      const p = `${dir}/${e.name}`;
+      if (e.isDirectory()) { if (e.name !== "node_modules") walk(p); continue; }
+      if (!/\.(m?js|cjs)$/.test(e.name)) continue;
+      let src = "";
+      try { src = stripJsComments(fs.readFileSync(path.join(root, p), "utf8")); } catch (_) { continue; }
+      if (lits.some((l) => src.includes(l))) out.push(p);
+    }
+  };
+  walk("tools");
+  return out.sort();
+}
+
 /* INDIRECT tests/data READERS (orchestrator review of #8526, finding 1, 2026-12-04). The pin index keys a test only
  * by the paths it spells out, so a test that reads a data file through its directory (a readdir or glob sweep,
  * `path.join(ROOT, "tests", "data", name)`, `"tests/data/ratchets.d/${n}.json"`) never pins that file: an edit
@@ -1046,6 +1066,9 @@ function selectFloorChanged(changed, opts = {}) {
     }
     // A helper that names the file (tests/helpers/flaky-policy.mjs) is imported by relative path: its importers read it too.
     for (const h of helpersNaming(norm, opts.root)) for (const t of (idx.get(h) || [])) hits.add(t);
+    // No test names it, but a tools/ reader does (tolerance-diff.mjs reads tolerance-exceptions.json): its pinners
+    // are the readers (retro R10 A5). Only when unpinned, so a narrow answer never grows; no pinned reader stays full.
+    if (!hits.size) for (const r of toolsNaming(norm, opts.root)) for (const t of (idx.get(r) || [])) hits.add(t);
     if (!hits.size) return full("tests-data-unpinned", { because: norm });
     // After the unpinned test: a directory sweep alone never vouches for a file no test names (fail-safe stays full).
     for (const t of dataDirReadersOf(norm, opts, [...allFiles, ...pool])) hits.add(t);

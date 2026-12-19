@@ -50,7 +50,7 @@ test("the printed command resolves: the newest block's sentinel, else `= brief n
   const live = run(block("sentinel: session_sent0002 (Sentinel 2)\n"));
   assert.equal(live.rc, 0);
   assert.deepEqual(live.out.slice(0, 1), ["session_sent0002"]);
-  assert.equal(live.out[1], '= brief send session_sent0002 — the live PR sentinel (block at 2026-12-10T08:00:00Z); call send_message {session_id: "session_sent0002"} with the message below');
+  assert.equal(live.out[1], '= brief send session_sent0002 — the live PR sentinel (block at 2026-12-10T08:00:00Z) [source: board]; call send_message {session_id: "session_sent0002"} with the message below');
   assert.equal(live.out[2], "WATCH #7 abcdef12");
   const none = run(block(""));
   assert.equal(none.rc, 1);
@@ -238,6 +238,62 @@ test("handoffEdit --next rewrites the Hand-off next: line (#13041 R26)", () => {
   assert.match(e.body, /^next: back cursor; verify on tip$/m);
   const same = handoffEdit(body, { me: "cloud:session_01ME", head: HEAD, now: Date.parse("2026-12-09T01:00:00Z"), next: "stale step" });
   assert.equal(same.ops.filter((o) => o.flag === "--next").length, 0);
+});
+
+// Retro R10 A2 (#13426): the ship proves its own CI-state Plan items; the gate's plan row stays exact.
+test("A2: ciTickEdit ticks only exact CI-state items with the green run id; greenRun wants a first-attempt green on the head", async () => {
+  const { ciTickEdit, greenRun, isCiStateItem } = await import("../../tools/ci/ship-pr.mjs");
+  const head = "abcdef1234567890abcdef1234567890abcdef12";
+  const body = "## Plan\n- [x] fix: done\n- [ ] **now:** draft CI green\n- [ ] CI green but also docs\n- [ ] land: flip\n";
+  const e = ciTickEdit(body, head, 4242);
+  assert.deepEqual(e.ticked, ["**now:** draft CI green"]);
+  // Exact: the one CI-state item ticked with the run's evidence; the loose "CI green but also docs" stays open.
+  assert.equal(e.body, "## Plan\n- [x] fix: done\n- [x] **now:** draft CI green — abcdef12: draft CI green (run 4242)\n- [ ] CI green but also docs\n- [ ] land: flip\n");
+  assert.ok(isCiStateItem("draft CI green.") && isCiStateItem("`draft CI green`") && !isCiStateItem("draft CI green and review"));
+  const run = (o) => ({ id: 9, head_sha: head, event: "pull_request", path: ".github/workflows/ci.yml", status: "completed", conclusion: "success", run_attempt: 1, ...o });
+  assert.deepEqual(greenRun([run({})], head), { id: 9, url: "" });
+  assert.equal(greenRun([run({}), run({ id: 10, status: "in_progress", conclusion: null })], head), null, "the newest run decides");
+  assert.equal(greenRun([run({ run_attempt: 2 })], head), null, "a re-run green is not proof");
+  assert.equal(greenRun([run({ head_sha: "0".repeat(40) })], head), null);
+});
+
+test("A2: --apply ticks the CI-state item in one verified PATCH before ready-gate runs", async () => {
+  const { main: ship } = await import("../../tools/ci/ship-pr.mjs");
+  const head = "abcdef1234567890abcdef1234567890abcdef12";
+  let body = "## Plan\n- [ ] draft CI green\n- [ ] land: flip\n\n```handoff\nowner: cloud:session_me until 2099-01-01T00:00:00Z\n```\n";
+  const pr = () => ({ json: { number: 7, draft: true, state: "open", body, head: { sha: head }, labels: [] } });
+  const out = [], gateBodies = [];
+  ship(["--pr", "7", "--apply", "--unsubscribed"], {
+    log: (l) => out.push(l), closing: () => ({ ok: true }), getPr: pr, getComments: () => ({ json: [] }), getFiles: () => ({ json: [] }),
+    getRuns: () => ({ json: { workflow_runs: [{ id: 77, head_sha: head, event: "pull_request", path: ".github/workflows/ci.yml", status: "completed", conclusion: "success", run_attempt: 1 }] } }),
+    patch: (_n, b) => { body = b; return { json: {} }; }, run: () => { gateBodies.push(body); return 1; }, env: { CLAUDE_CODE_REMOTE_SESSION_ID: "session_me" },
+  });
+  assert.ok(out.some((l) => l.includes('ticked "draft CI green"') && l.includes("(run 77)")), out.join("\n"));
+  assert.equal(gateBodies[0], "## Plan\n- [x] draft CI green — abcdef12: draft CI green (run 77)\n- [ ] land: flip\n\n```handoff\nowner: cloud:session_me until 2099-01-01T00:00:00Z\n```\n", "the gate reads the ticked body");
+});
+
+// Retro R10 D3 (#13426): the hand-off end step is one paste-ready block.
+test("D3: handoffBlock numbers the two brief sends, each trig_ id and the end", async () => {
+  const { handoffBlock } = await import("../../tools/ci/ship-pr.mjs");
+  const b = handoffBlock(7, "abcdef1234567890", "check-in trig_abc123 armed");
+  assert.deepEqual(b, [
+    "= handoff steps #7 (paste in order):",
+    '  1. node tools/ci/brief.mjs send sentinel "WATCH #7 abcdef12"   # then send_message to the id it prints; `= brief no-sentinel`: subscribe_pr_activity #7 again and stay until the ready run concludes',
+    '  2. node tools/ci/brief.mjs send orchestrator "UNOWNED #7 abcdef1"   # then send_message to the id it prints',
+    "  3. delete_trigger trig_abc123   # the check-in this body names",
+    "  4. end the turn: GitHub merges it, not you (unsubscribe_pr_activity is done: --unsubscribed)",
+  ]);
+});
+
+test("--dry-run drops --apply: read-only, the gate and the printed calls", async () => {
+  const { main: ship } = await import("../../tools/ci/ship-pr.mjs");
+  const out = []; let patched = 0;
+  const rc = ship(["--pr", "7", "--apply", "--unsubscribed", "--dry-run"], { log: (l) => out.push(l), closing: () => ({ ok: true }),
+    getPr: () => ({ json: { number: 7, draft: true, body: "", head: { sha: "a".repeat(40) }, labels: [] } }), getComments: () => ({ json: [] }), getFiles: () => ({ json: [] }),
+    patch: () => { patched++; return {}; }, flip: () => { throw new Error("no flip"); }, run: () => 0 });
+  assert.equal(rc, 0);
+  assert.equal(patched, 0);
+  assert.equal(out[0], "ship --dry-run: read-only (no flip, label or body write)");
 });
 
 // #13317 (plan #13309 D1): the landing hand-off PATCH carries one redacted, numbers-only `digest:` line; a missing

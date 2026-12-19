@@ -80,10 +80,10 @@ const HudRelative = (function () {
 
   // ---- the DOM (only when the readout is on) ------------------------------
   const doc = typeof document !== "undefined" ? document : null;
-  let root = null, built = null;   // #hud-rel, and per row {el, pos, code, gap, tyre, lap}
+  let root = null, built = null;   // #hud-rel, and per row {el, pos, code, ers, gap, tyre, lap}
   const sm = new Array(ROWS).fill(NaN), smWho = new Array(ROWS).fill(null);
   const last = [];                 // per row: the write cache
-  for (let i = 0; i < ROWS; i++) last.push({ who: null, rank: -1, pos: "", gap: "", tyre: "", lap: 0, team: "" });
+  for (let i = 0; i < ROWS; i++) last.push({ who: null, rank: -1, pos: "", gap: "", tyre: "", lap: 0, team: "", ers: "", ersState: "" });
 
   function build() {
     root = doc && doc.getElementById("hud-rel");
@@ -94,7 +94,7 @@ const HudRelative = (function () {
       el.setAttribute("role", "listitem");
       if (i === SELF) el.setAttribute("data-self", "");
       const mk = (k) => { const s = doc.createElement("span"); s.setAttribute("data-k", k); el.appendChild(s); return s; };
-      const r = { el, pos: mk("pos"), code: mk("code"), gap: mk("gap"), tyre: mk("tyre"), lap: mk("lap") };
+      const r = { el, pos: mk("pos"), code: mk("code"), ers: mk("ers"), gap: mk("gap"), tyre: mk("tyre"), lap: mk("lap") };
       el.hidden = true;
       root.appendChild(el);
       built.push(r);
@@ -125,6 +125,9 @@ const HudRelative = (function () {
     if (!root && !build()) return;
     if (root.hidden) root.hidden = false;
     select(cars, player, track.total, rows);
+    const energyMode = typeof HudRelEnergy !== "undefined" && G.rivalEnergyIntel != null
+      ? HudRelEnergy.cleanMode(G.rivalEnergyIntel) : "coarse";
+    const paintEnergy = energyMode !== "off" && typeof HudRelEnergy !== "undefined";
     const vFloor = Math.max(player.speed || 0, (G.vTop ? G.vTop() : PaceMath.V_FALLBACK) * 0.26);
     const nearest = compact();
     for (let i = 0; i < ROWS; i++) {
@@ -149,6 +152,26 @@ const HudRelative = (function () {
       if (c.team !== team) { c.team = team; dom.el.style.setProperty("--rel-team", team || "transparent"); }
       const tyre = inPit(car) ? "PIT" : (car.tyre && car.tyre.code) || "-";
       if (c.tyre !== tyre) { c.tyre = tyre; dom.tyre.textContent = tyre; dirty = true; }
+      if (paintEnergy && (i === HudRelEnergy.DIRECT_AHEAD || i === HudRelEnergy.DIRECT_BEHIND) && car && !car.human) {
+        HudRelEnergy.track(car);
+        const st = HudRelEnergy.classify(car);
+        const pip = HudRelEnergy.pip(st, energyMode, car.energy);
+        const ersTxt = pip ? pip.text : "";
+        const ersKey = st || "";
+        if (c.ers !== ersTxt || c.ersState !== ersKey) {
+          c.ers = ersTxt; c.ersState = ersKey; dirty = true;
+          dom.ers.textContent = ersTxt;
+          if (pip) {
+            dom.ers.setAttribute("data-energy", pip.state);
+            dom.ers.setAttribute("data-energy-letter", pip.letter);
+          } else {
+            dom.ers.removeAttribute("data-energy");
+            dom.ers.removeAttribute("data-energy-letter");
+          }
+        }
+      } else if (c.ers) {
+        c.ers = ""; c.ersState = ""; dom.ers.textContent = ""; dom.ers.removeAttribute("data-energy"); dom.ers.removeAttribute("data-energy-letter"); dirty = true;
+      }
       if (c.lap !== r.laps) {
         c.lap = r.laps; dirty = true;
         dom.lap.textContent = lapText(r.laps);
@@ -156,7 +179,7 @@ const HudRelative = (function () {
         else if (r.laps < 0) dom.el.setAttribute("data-lap", "down");
         else dom.el.removeAttribute("data-lap");
       }
-      if (dirty) dom.el.setAttribute("aria-label", rowLabel(c.pos, car.code, i === SELF, c.gap, r.rel > 0, tyre, r.laps));
+      if (dirty) dom.el.setAttribute("aria-label", rowLabel(c.pos, car.code, i === SELF, c.gap, r.rel > 0, tyre, r.laps, c.ersState));
     }
     // TOUCH clearance: css/hud.css caps #hud-rel above the left dock at high
     // HUD SIZE. When that max-height clips, drop the farthest road neighbours
@@ -369,15 +392,17 @@ const HudRelative = (function () {
     return measured;
   }
   /** The words a screen reader says for one row. */
-  function rowLabel(pos, code, self, gap, ahead, tyre, laps) {
+  function rowLabel(pos, code, self, gap, ahead, tyre, laps, ersState) {
     const g = gap.slice(1);
     // Literal keys, so gen-locales puts each one in en.json (#12436 M1).
     const dist = g === "--" ? I18n.t("hud.rel.gapUnknown", null, "gap unknown")
       : g === "99+" ? (ahead ? I18n.t("hud.rel.over99.ahead", null, "over 99 seconds ahead") : I18n.t("hud.rel.over99.behind", null, "over 99 seconds behind"))
       : ahead ? I18n.t("hud.rel.gap.ahead", { s: g }, "{s} seconds ahead") : I18n.t("hud.rel.gap.behind", { s: g }, "{s} seconds behind");
     const lapWord = (n) => I18n.t("hud.rel.laps", { n }, "{n, plural, one {# lap} other {# laps}}");
+    const erg = !self && ersState && typeof HudRelEnergy !== "undefined"
+      ? ", " + HudRelEnergy.stateLabel(ersState) : "";
     return pos + " " + (code || "") + (self ? ", " + I18n.t("hud.rel.you", null, "you") : ", " + dist)
-      + ", " + I18n.t("hud.rel.tyre", { tyre }, "tyre {tyre}")
+      + ", " + I18n.t("hud.rel.tyre", { tyre }, "tyre {tyre}") + erg
       + (laps > 0 ? ", " + I18n.t("hud.rel.up", { laps: lapWord(laps) }, "{laps} up") : laps < 0 ? ", " + I18n.t("hud.rel.down", { laps: lapWord(-laps) }, "{laps} down") : "");
   }
 

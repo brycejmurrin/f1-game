@@ -6501,6 +6501,7 @@ test("TLX post warm compiles serially and holds each target across awaits", asyn
   let now = 0, delay = 1500, failBlur = true;
   const performance = { now: () => now };
   const _last = { pass: "live" }; let _lastPresentRT = "liveRT", _vizDest = "viz";
+  let _lateJobs = null;   // #13708: the jobs past the cutoff, kept for finishWarm
   const THREE = { QuadMesh: class { constructor(mat) { this.material = mat; this.camera = {}; } } };
   // Fix C: warm() compiles the module's own `quad` with each job's material rather
   // than a snapshot per job, so the sandbox owns one — the pairing assertion below
@@ -6542,12 +6543,60 @@ test("TLX post warm compiles serially and holds each target across awaits", asyn
   await warm({}, {}, cutoff);
   assert.deepEqual(cutoff, { total: 3, completed: 2, deadlineJob: 2 });
   assert.equal(calls, 4);
+  // #13708: the dropped job is kept with the MRT it was collected under, not lost.
+  assert.deepEqual(_lateJobs.jobs, [{ mat: "composite", target: "composite" }]);
+  assert.equal(_lateJobs.mrt, "tag"); assert.equal(_lateJobs.report, cutoff);
 
   delay = 100;
   const complete = { total: 0, completed: 0, deadlineJob: null };
   await warm({}, {}, complete);
   assert.deepEqual(complete, { total: 3, completed: 3, deadlineJob: null });
   assert.equal(calls, 7);
+  assert.equal(_lateJobs, null, "a full warm leaves nothing for finishWarm");
+});
+
+test("TLX post finishWarm compiles the jobs warm() dropped, one per gap, state put back at once (#13708)", async () => {
+  let disposed = false, target = "live", mrt = "liveMrt", active = 0, gaps = 0;
+  const seen = [];
+  const quad = { material: null, camera: {} };
+  const setQuadMat = (m) => { quad.material = m; };
+  const renderer = {
+    getRenderTarget: () => target, getMRT: () => mrt,
+    setRenderTarget: v => { target = v; }, setMRT: v => { mrt = v; },
+    compileAsync: async q => {
+      // r187 reads target and MRT synchronously; record them at the call.
+      seen.push([q.material, target, mrt]); assert.equal(++active, 1);
+      await Promise.resolve(); active--;
+      if (q.material === "bad") throw new Error("compile failed");
+    },
+  };
+  let _warmCompiles = Promise.resolve(), _lateGen = 0;
+  const dropLate = eval("(function(){" + fnBody(code("js/render/three/tlx-post.js"), "dropLate") + "})");
+  const report = { total: 4, completed: 1, deadlineJob: 1 };
+  let _lateJobs = { jobs: [{ mat: "blur", target: "blurRT" }, { mat: "bad", target: "x" }, { mat: "fxaa", target: null }], mrt: "tag", report };
+  const body = fnBody(code("js/render/three/tlx-post.js"), "finishWarm");
+  const finishWarm = eval("(function(gap){" + body + "})");
+  const done = finishWarm(() => { gaps++; return Promise.resolve(); });
+  assert.equal(_lateJobs, null, "consumed once");
+  assert.equal(target, "live", "nothing runs synchronously: the live frame keeps its state");
+  assert.equal(await done, 2, "a failed compile is left to the live draw");
+  assert.equal(gaps, 3);
+  assert.deepEqual(seen, [["blur", "blurRT", "tag"], ["bad", "x", "tag"], ["fxaa", null, "tag"]]);
+  assert.equal(target, "live"); assert.equal(mrt, "liveMrt");
+  assert.equal(report.late, 2);
+  assert.equal(await finishWarm(), 0, "nothing left");
+  // The next warm's dropLate cancels the jobs still queued and drains the queue before its own compiles.
+  seen.length = 0;
+  _lateJobs = { jobs: [{ mat: "a", target: "a" }, { mat: "b", target: "b" }], mrt: "tag", report: null };
+  const cancelled = finishWarm(() => Promise.resolve());
+  await dropLate();
+  assert.equal(await cancelled, 0); assert.deepEqual(seen, []);
+  // A chain disposed mid-queue compiles nothing more.
+  _lateJobs = { jobs: [{ mat: "a", target: "a" }, { mat: "b", target: "b" }], mrt: "tag", report: null };
+  const mid = finishWarm(() => { if (seen.length) disposed = true; return Promise.resolve(); });
+  assert.equal(await mid, 1); assert.deepEqual(seen.map((r) => r[0]), ["a"]);
+  _lateJobs = { jobs: [{ mat: "blur", target: "b" }], mrt: "tag", report: null };
+  assert.equal(await finishWarm(), 0, "a disposed chain compiles nothing");
 });
 
 test("GPU verdict rejects captured compilation errors even with zero uncaptured errors", () => {
@@ -6864,7 +6913,7 @@ test("menu player and cockpit preparation reuse the real race mesh keys", () => 
   const buildPendingPlayerBody = eval("(function(){" + fnBody(read("js/car/car-draw.js"), "buildPendingPlayerBody") + "})");
   const body = eval("(function(team, car, visualKey = playerVisualKey){" + fnBody(read("js/car/car-draw.js"), "playerBodyMesh") + "})");
   // cockpitBodyMesh memoises its key on the last inputs and builds through a hoisted factory.
-  let _cbFinish = -1, _cbTeam = null, _cbId = null, _cbVk = null, _cbHalo = null, _cbBody = null, _cbBs = null, _cbNum = null, _cbKey = "", _cbShKey = "", _cbParts = null;
+  let _cbFinish = -1, _cbTeam = null, _cbId = null, _cbVk = null, _cbHalo = null, _cbPillar = null, _cbBody = null, _cbBs = null, _cbNum = null, _cbKey = "", _cbShKey = "", _cbParts = null;
   const buildPendingCockpitBody = eval("(function(){" + fnBody(read("js/car/car-draw.js"), "buildPendingCockpitBody") + "})");
   const cockpitKey = eval("(function(team, car, visualKey){" + fnBody(read("js/car/car-draw.js"), "cockpitKey") + "})");
   const cockpit = eval("(function(team, car, visualKey = playerVisualKey){" + fnBody(read("js/car/car-draw.js"), "cockpitBodyMesh") + "})");

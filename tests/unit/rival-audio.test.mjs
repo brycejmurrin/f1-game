@@ -678,3 +678,108 @@ test("the pass-by aims reuse one opts object per epsilon across frames", () => {
     }
   }
 });
+
+// ── #13715: idle contact voices, parked radio compressors, one noise buffer per ctx ──
+function wiredNode(kind) {
+  const p = () => ({ value: 0, setValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {},
+    linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const n = { kind, out: new Set(), gain: p(), frequency: p(), Q: p(), playbackRate: p(), pan: p(), detune: p(),
+    threshold: p(), ratio: p(), attack: p(), release: p(), knee: p(),
+    connect(to) { n.out.add(to); return to; }, disconnect() { n.out.clear(); }, start() {}, stop() {} };
+  return n;
+}
+function wiredCtx() {
+  let buffers = 0;
+  const ctx = { currentTime: 0, sampleRate: 8000, state: "running", destination: wiredNode("dest"),
+    createBuffer: (ch, len, sr) => { buffers++; return { getChannelData: () => new Float32Array(len), sampleRate: sr, duration: len / sr }; },
+    createBufferSource: () => wiredNode("src"), createBiquadFilter: () => wiredNode("biquad"), createGain: () => wiredNode("gain"),
+    createStereoPanner: () => wiredNode("panner"), createOscillator: () => wiredNode("osc"),
+    createWaveShaper: () => wiredNode("shaper"), createDynamicsCompressor: () => wiredNode("comp") };
+  return { ctx, buffers: () => buffers };
+}
+function loadRivals(files) {
+  const sb = { console, Log: { info() {}, warn() {}, debug() {}, error() {} } }; sb.window = sb;
+  const c = vm.createContext(sb);
+  for (const file of files) vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), c, { filename: absSrc(file) });
+  return vm.runInContext("RivalAudio", c);
+}
+const RIVAL_FILES = ["js/core/mat4.js", "js/physics/consts.js", "js/audio/signal.js", "js/audio/rivals.js"];
+
+test("contact voices unplug from the sfx bus on idle(true) and replug on idle(false) or the next contact (#13715)", () => {
+  const RivalAudio = loadRivals(RIVAL_FILES);
+  const { ctx } = wiredCtx();
+  const panners = [];
+  ctx.createStereoPanner = () => { const n = wiredNode("panner"); panners.push(n); return n; };
+  const bus = wiredNode("sfxBus");
+  const ev = RivalAudio.engineVoices;
+  ev.bind({ ctx: () => ctx, sfxOk: () => true, sfxBus: () => bus, lowPower: () => false, engineOn: () => true,
+    tune: () => ({ rivals: 1 }), layers: () => ({ rivals: true }), now: () => ctx.currentTime,
+    clamp01: (x) => Math.max(0, Math.min(1, x)), env() {}, impactLevel: () => 1 });
+  ev.buildContacts();
+  assert.equal(panners.length, 3, "desktop pool is three voices");
+  const plugged = () => panners.filter((p) => p.out.has(bus)).length;
+  assert.equal(plugged(), 3, "built voices are plugged");
+  RivalAudio.idle(true);
+  assert.equal(plugged(), 0, "idle(true) unplugs every contact voice");
+  assert.equal(ev.scheduleContact("bump", 0.8, 0.2, 1, true), true, "a contact still plays while idled");
+  assert.equal(plugged(), 1, "the contact plugs only its own voice back");
+  RivalAudio.idle(false);
+  assert.equal(plugged(), 3, "idle(false) plugs the rest back");
+  ctx.currentTime = 2;
+  assert.equal(ev.scheduleContact("bump", 0.8, 0.2, 1, true), true);
+  RivalAudio.idle(true);
+  assert.equal(plugged(), 1, "a hit still ringing is not cut by idle(true)");
+  ctx.currentTime = 7;
+  RivalAudio.idle(true);
+  assert.equal(plugged(), 0, "a repeated idle parks it once it has rung out");
+  assert.equal(ev.scheduleContact("bump", 0.8, 0.2, 1, true), true);
+  ctx.currentTime = 10;
+  assert.equal(ev.scheduleContact("bump", 0.8, 0.2, 1, true), true);
+  assert.equal(plugged(), 1, "a contact while idled parks the voice that rang out before plugging its own");
+  ev.buryContacts([]);
+  panners.length = 0;
+  ev.buildContacts();
+  assert.equal(panners.length, 3);
+  assert.equal(plugged(), 0, "a pool rebuilt while idled starts parked");
+});
+
+test("two attach() calls on one ctx build one noise buffer (#13715)", () => {
+  const RivalAudio = loadRivals(RIVAL_FILES);
+  const { ctx, buffers } = wiredCtx();
+  RivalAudio.attach(ctx, ctx.destination);
+  RivalAudio.detach();
+  RivalAudio.attach(ctx, ctx.destination);
+  assert.equal(buffers(), 1, "the re-attach reuses the context's noise buffer");
+  const other = wiredCtx();
+  RivalAudio.attach(other.ctx, other.ctx.destination);
+  assert.equal(other.buffers(), 1, "a new context gets its own buffer");
+});
+
+test("a radio chain's compressor leaves master when its line ends and rejoins on the next line (#13715)", () => {
+  const { ctx } = wiredCtx();
+  const master = wiredNode("master");
+  const sb = { setTimeout: () => 0, Math, Object, Array, Number, Map, Set };
+  vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/radio-fx.js"), "utf8"), sb, { filename: absSrc("js/audio/radio-fx.js") });
+  const comps = [];
+  const host = { context: () => ctx, bus: () => wiredNode("bus"), master: () => master, enabled: () => true, sfxOk: () => true,
+    now: () => ctx.currentTime };
+  ctx.createDynamicsCompressor = () => { const n = wiredNode("comp"); comps.push(n); return n; };
+  const fx = sb.GameAudioRadioFx.create(host, { bindNoise: () => 0, noisePool: () => ({}), env() {}, noisePoolSeconds: 2 });
+  fx.setRadioFx(0);   // no squelch bursts: only the voice chain under test
+  const srcs = [];
+  const realSrc = ctx.createBufferSource;
+  ctx.createBufferSource = () => { const n = realSrc(); srcs.push(n); return n; };
+  for (const channel of ["radio", "spotter"]) {
+    const line = fx.radioVoice([{ duration: 1 }], 0, { fx: channel });
+    assert.ok(line, channel + " line plays");
+  }
+  assert.equal(comps.length, 2, "one chain per channel");
+  assert.ok(comps.every((c) => c.out.has(master)), "live lines' compressors feed master");
+  for (const s of srcs.splice(0)) s.onended();
+  assert.ok(comps.every((c) => !c.out.has(master)), "after one line per channel each compressor is off master");
+  assert.equal(fx.voiceChainsLive(), 2, "the chains stay cached");
+  assert.ok(fx.radioVoice([{ duration: 1 }], 0, { fx: "radio" }));
+  assert.equal(comps.length, 2, "the next line reuses the cached chain");
+  assert.equal(comps.filter((c) => c.out.has(master)).length, 1, "and plugs only its compressor back");
+});

@@ -63,7 +63,10 @@ const RaceInsights = (function () {
     const cur = {}, prevRow = {}, tyreRow = {};   // update()'s scratch rows (see update)
     let paceRef = null, paceWin = [];   // the car ahead, and the rolling pace read on it (samplePace)
     function event(kind, text) {
-      boundedPush(events, { seq: ++sequence, time: G.raceT || 0, lap: G.player ? G.player.lap : 0, kind, text }, 128);
+      const lap = G.player ? G.player.lap : 0;
+      const sector = typeof G.sectorIdx === "number" ? G.sectorIdx : null;
+      boundedPush(events, { seq: ++sequence, time: G.raceT || 0, lap, kind, text,
+        sector: sector == null ? undefined : sector }, 128);
     }
     let runId = null, runs = 0;   // one id per session: settle() replaces its row rather than appending
     function reset() { lapEnergy = lastLapEnergy = null; runId = null; previous = sector = tyreStart = drill = lastDrill = null; events = []; sequence = distance = 0; lapClean = false; weather = null; laps = []; energy = [[], [], []]; attempts = {}; paceRef = null; paceWin = []; }
