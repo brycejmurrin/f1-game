@@ -14,6 +14,8 @@ const {
   cellRecorded,
   listScreenIds,
   orderScreens,
+  prepareCell,
+  closeRaceLayers,
   parseMenuGalleryArgv,
   runMenuGallery,
   pickScreens,
@@ -94,13 +96,80 @@ test("race screens sort after every menu screen, and the race-starters carry the
   const firstRace = ordered.findIndex((s) => s.race);
   assert.ok(firstRace > 0);
   assert.ok(ordered.slice(firstRace).every((s) => s.race), "no menu screen after a race screen");
-  for (const id of ["standings", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols"]) {
-    assert.equal(SCREENS.find((s) => s.id === id)?.race, true, id);
+  for (const id of ["pause", "standings", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
+    "hudtouch", "hudbuttons", "hudmanual"]) {
+    assert.equal(SCREENS.find((s) => s.id === id)?.race, "live", id);
   }
-  // Any screen whose opener starts a race must carry the flag.
+  for (const id of ["results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
+  // A screen that builds a race goes through enterMonza and carries `live` or `tail`; none calls __apex.race itself.
   for (const s of SCREENS) {
-    if (String(s.open).includes("__apex.race(")) assert.equal(s.race, true, `${s.id} calls __apex.race`);
+    assert.ok(!String(s.open).includes("__apex.race("), `${s.id} calls __apex.race directly: use enterMonza`);
+    if (String(s.open).includes("enterMonza(")) assert.ok(s.race === "live" || s.race === "tail", `${s.id} enters Monza`);
   }
+});
+
+test("orderScreens groups the live race cells and runs the results tail last (#13769)", () => {
+  const ordered = orderScreens(SCREENS).filter((s) => s.race);
+  const kinds = ordered.map((s) => (s.race === true ? "survey" : s.race));
+  const firstLive = kinds.indexOf("live");
+  const firstTail = kinds.indexOf("tail");
+  assert.ok(firstLive > 0 && firstTail > firstLive);
+  assert.ok(kinds.slice(0, firstLive).every((k) => k === "survey"), kinds.join(","));
+  assert.ok(kinds.slice(firstLive, firstTail).every((k) => k === "live"), kinds.join(","));
+  assert.ok(kinds.slice(firstTail).every((k) => k === "tail"), kinds.join(","));
+  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), ["results", "resultsseason"]);
+});
+
+// A stub page that answers every call the race cells make and counts Monza builds.
+function stubRacePage() {
+  const st = { live: false, builds: 0, titleResets: 0, layerCloses: 0 };
+  const page = {
+    st,
+    async evaluate(fn, arg) {
+      const src = String(fn);
+      if (fn === closeRaceLayers) { st.layerCloses++; return { ok: true, closed: [] }; }
+      if (fn.name === "monzaLive") return st.live;
+      if (fn.name === "resetOverlays") { st.live = false; st.titleResets++; return { ok: true, closed: [], stuck: [], fallbackIds: [] }; }
+      if (fn.name === "titleUsable") return true;
+      if (src.includes("__apex.race(")) { st.builds++; st.live = true; return undefined; }
+      if (src.includes("finishRace")) { st.live = false; return undefined; }
+      if (src.includes("matchMedia")) return false;
+      return undefined;
+    },
+    async waitForFunction() { return true; },
+    async waitForSelector() { return true; },
+    async waitForTimeout() {},
+    async click() {},
+    async goto() {},
+  };
+  return page;
+}
+
+test("a sweep builds Monza once for the live group and results; resultsseason's career round is the second (#13769)", async () => {
+  const page = stubRacePage();
+  let raceUp = false;
+  const reused = [];
+  for (const screen of orderScreens(SCREENS).filter((s) => s.race)) {
+    if (await prepareCell(page, screen, { raceUp, base: "http://stub/" })) reused.push(screen.id);
+    await screen.open(page);
+    raceUp = screen.race === "live";
+  }
+  // Before #13769: 11 builds (every live cell, results and resultsseason).
+  assert.equal(page.st.builds, 2, "one shared build, plus resultsseason after results finished the race");
+  const live = orderScreens(SCREENS).filter((s) => s.race === "live").map((s) => s.id);
+  assert.deepEqual(reused, [...live.slice(1), "results"], "every live cell after the first, and results, reuse the race");
+});
+
+test("prepareCell falls back to the title reset when a layer will not close (#13769)", async () => {
+  const page = stubRacePage();
+  page.st.live = true;
+  const evaluate = page.evaluate.bind(page);
+  page.evaluate = async (fn, arg) => (fn === closeRaceLayers ? { ok: false, stuck: "lighting" } : evaluate(fn, arg));
+  const screen = SCREENS.find((s) => s.id === "cameratuner");
+  assert.equal(await prepareCell(page, screen, { raceUp: true, base: "http://stub/" }), false);
+  assert.equal(page.st.titleResets, 1);
+  // A menu cell never tries the in-race path.
+  assert.equal(await prepareCell(stubRacePage(), SCREENS.find((s) => s.id === "title"), { raceUp: true, base: "http://stub/" }), false);
 });
 
 test("parseMenuGalleryArgv picks screens and viewports", () => {
