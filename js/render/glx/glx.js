@@ -742,6 +742,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // Tracked GL state, read instead of gl.getParameter (#9038).
       activeProg: () => _activeProg, cullOn: () => _cullOn, blendOn: () => _blendOn, depthWriteOn: () => _depthWrite,
       compile, link, locs, beginLinks, resolveLinks,
+      spatialRequested: () => spatialUpscale,   // GLXPost.setup links SGSR in its batch when asked at boot (#13706)
       toF32, createMesh, litMaterial,
       // ARITY 3 ON PURPOSE — a REVERT, not an oversight (decision record).
       //
@@ -798,7 +799,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       post: null, shadow: null,
     };
     PST = GLXPost.init(core);   core.post = PST;    // post chain (best-effort; disabled -> render straight to screen)
-    if (spatialUpscale && PST.ensureSpatial) PST.ensureSpatial();
     SHD = GLXShadow.init(core); core.shadow = SHD;  // sun/car/lamp shadow maps + PCSS blocker
     CHK = GLXChunked.init(core);                    // frustum-culled chunked city/props meshes
     // OCCLUSION CULLING, opt-in. Ships off: the saving is measured (56-85 % of
