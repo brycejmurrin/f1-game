@@ -571,6 +571,22 @@ function readPackagePair(opts = {}) {
 
 /** tests/groups.json, the one RUN_ALL path most PRs touch: every new unit test registers there (46 of 237 merged
  *  PRs ran the whole floor for it, lens 11 N7). */
+/** Source directories a VM-build test reads through a builder it imports, never by name, so no path pin links them
+ *  (#13782: tests/unit/scenery-baked-models-pin.test.mjs builds circuits through tools/lib/track-build-vm.cjs; PR #13742
+ *  changed js/track/scenery/ and its shards skipped the pin, train #13773 went red on it). A path under a key selects
+ *  its tests in `--changed`, and so in the CI guards shards that run the same selection (guardsRanFiles). */
+export const VM_BUILD_ROUTES = Object.freeze({
+  "js/track/scenery/": Object.freeze(["tests/unit/scenery-baked-models-pin.test.mjs"]),
+});
+
+/** The VM_BUILD_ROUTES tests one changed path selects. */
+export function vmBuildRouteTests(file, routes = VM_BUILD_ROUTES) {
+  const norm = String(file).replace(/\\/g, "/");
+  const out = [];
+  for (const [dir, tests] of Object.entries(routes)) if (norm.startsWith(dir)) out.push(...tests);
+  return out;
+}
+
 export const GROUPS_JSON = "tests/groups.json";
 
 /** What a tests/groups.json edit changed, from its two texts. `benign` when the ONLY difference is file entries that
@@ -1158,6 +1174,7 @@ function selectFloorChanged(changed, opts = {}) {
     walkPins(norm, index, (t) => selected.add(t));
     for (const t of impactUnitPins([norm], opts.impactPins)) selected.add(t);
     if (/^tools\/ci\/tooling-fast\.mjs$/.test(norm)) selected.add("tests/unit/tooling-fast-runner.test.mjs");
+    for (const t of vmBuildRouteTests(norm)) selected.add(t);
   }
 
   if (!selected.size) return full("no-pin-match");
