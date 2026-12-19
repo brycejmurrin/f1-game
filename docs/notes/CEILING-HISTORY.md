@@ -23,6 +23,11 @@ Fragment: `ratchets.d/cursor--paddock-mini-league-13585.json`.
 `(tree) shellNodes` 2356 → **2361** (+5). Deliberate raise past the absorb: PADDOCK title door and paddock CSS/JS tags.
 `(tree) typeofGuards` 2318 → **2324** (+6). Deliberate raise past the absorb: guarded `Paddock` / `Paddock.Ui` reads.
 Fragment: `ratchets.d/cursor--paddock-mini-league-13585.json`.
+## 2026-12-18 — PR (cursor/cache-memo2-terrain-hidden-16cd): #13674 MEMO-2 terrainGrid + hidden-faces cache
+
+`js/track/tracks.js lines` 570 → **586** (+16). Deliberate raise past the absorb: `buildMemoKey`, circuit-switch gate (`_buildMemoCache`), and worker-safe grid attach (#13674).
+`(tree) eagerCodeBytes` 4137326 → **4137892** (+566). Deliberate raise past the absorb: MEMO-2 caches in `terrain-query.js` and `hidden-faces.js` (#13674).
+Fragment: `ratchets.d/cursor--cache-memo2-terrain-hidden-16cd.json`.
 ## 2026-12-18 — PR #13739 (cursor/sc-restart-skill-13593): AI restart punch-it uses the 15 s cue window; AI weave heat does not grain
 
 `(tree) eagerCodeBytes` 4141240 → **4141298** (+58). Deliberate raise past the absorb: AI punch-it is a fraction of the live 15 s cue at SC pace, and AI weave heat no longer feeds graining.

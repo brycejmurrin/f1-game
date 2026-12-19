@@ -162,8 +162,9 @@ const GameStore = (function () {
       // queueing it would tombstone a key that still holds its old value).
       // Nor is it queued for SAVE RETRY (#7889): the same value fails the same
       // way on every retry, so the banner could never clear.
+      // options.json: the caller's JSON.stringify(v) (#13723).
       let json;
-      try { json = v === undefined ? undefined : JSON.stringify(v); }
+      try { json = v === undefined ? undefined : options && options.json || JSON.stringify(v); }
       catch (e) { noteBroken(e, "write " + k); return { ok: false, durable: false, reason: this.broken || errName(e) }; }
       // JSON.stringify returns undefined for a top-level function or Symbol.
       // That is different from an explicit undefined, whose public contract is
@@ -202,7 +203,7 @@ const GameStore = (function () {
       // Mirrored even when the disk write failed: a quota-refused career save
       // is exactly the write the durable copy exists for.
       if (mirrorKey(key)) mirrorQueue(key, v === null || json === undefined ? null : json, durable,
-        options && options.migration ? { ...options, beforeDisk } : options);
+        options && options.migration ? { ...options, beforeDisk } : options, durable ? json ?? null : undefined);
       const result = { ok: true, durable, reason: durable ? null : (this.broken || "Error") };
       this._notify({ key: k, durable, reason: result.reason, local: true });
       return result;
@@ -639,7 +640,8 @@ const GameStore = (function () {
   // lsOk: did localStorage accept this same write? A row stored with lsOk
   // false holds a value NEWER than the disk's copy (the quota refused it), so
   // restore must prefer it even though the key is present on disk.
-  function mirrorQueue(key, json, lsOk, options) {
+  // disk: the string a durable write just set; undefined reads it back (#13723).
+  function mirrorQueue(key, json, lsOk, options, disk) {
     // Capability discovery itself can throw under restricted storage policies.
     // The optional mirror must not interrupt a completed primary write.
     if (!careerWriteStatus(key).ok) return;
@@ -651,8 +653,7 @@ const GameStore = (function () {
     // undeleted localStorage value as the only surviving copy at the next boot.
     const v = json === null && lsOk === false ? "null" : json;
     const user = !(options && options.migration) || !!(prior && prior.user);
-    let disk;
-    try { disk = localStorage.getItem(key); } catch (_) { disk = undefined; }
+    if (disk === undefined) try { disk = localStorage.getItem(key); } catch (_) { /* unavailable */ }
     _mirrorPending.set(key, { v, lsOk: lsOk !== false, user, disk,
       beforeDisk: options && options.migration ? (prior && !prior.user ? prior.beforeDisk : options.beforeDisk) : disk,
       foreign: !!(options && options.foreign), epoch: mirrorEpoch(key) });
