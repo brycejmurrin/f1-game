@@ -2,7 +2,7 @@
 // no network, no real codex binary, no login started.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseDeviceAuth, stripAnsi, maskEmails, parseArgs, websocketsOk, WEBSOCKETS_SPEC } from "../../tools/env/codex-login.mjs";
+import { parseDeviceAuth, stripAnsi, maskEmails, parseArgs, websocketsOk, WEBSOCKETS_SPEC, restoreSavedLogin, codexEnv } from "../../tools/env/codex-login.mjs";
 
 // Shape of Codex CLI 0.178 `codex login --device-auth` output (synthetic code, ANSI as the CLI emits it).
 const CLI_0178 =
@@ -58,6 +58,7 @@ test("parseArgs modes, timeout and unknown flags", () => {
   assert.equal(parseArgs(["--status"]).mode, "status");
   assert.equal(parseArgs(["--deps"]).mode, "deps");
   assert.deepEqual(parseArgs(["--force", "--timeout=5"]), { mode: "login", force: true, timeout: 5 });
+  assert.equal(parseArgs(["--restore"]).mode, "restore");
   assert.throws(() => parseArgs(["--nope"]), /unknown argument/);
 });
 
@@ -65,4 +66,32 @@ test("websockets version range matches the exporter's >=15,<17", () => {
   assert.equal(WEBSOCKETS_SPEC, "websockets>=15,<17");
   for (const v of ["15.0", "16.1.1\n"]) assert.equal(websocketsOk(v), true, v);
   for (const v of ["14.2", "17.0", "", undefined, "x"]) assert.equal(websocketsOk(v), false, String(v));
+});
+
+test("restoreSavedLogin writes the saved sign-in once, 0600, and never over an existing file", () => {
+  const b64 = Buffer.from('{"tokens":{"access_token":"saved-secret"}}').toString("base64");
+  const env = { APEX_CODEX_AUTH_JSON_B64: b64, APEX_CODEX_HOME: "/saved/codex" };
+  const files = new Map(), calls = [];
+  const io = {
+    existsSync: (f) => files.has(f),
+    mkdirSync: (d, o) => calls.push(["mkdir", d, o.mode]),
+    writeFileSync: (f, text, o) => { files.set(f, text); calls.push(["write", f, o.mode]); },
+  };
+  const first = restoreSavedLogin(env, io);
+  assert.deepEqual(first, { ok: true, reason: "restored", home: "/saved/codex" });
+  assert.deepEqual(calls, [["mkdir", "/saved/codex", 0o700], ["write", "/saved/codex/auth.json", 0o600]]);
+  assert.equal(JSON.parse(files.get("/saved/codex/auth.json")).tokens.access_token, "saved-secret");
+  assert.ok(!JSON.stringify(first).includes("saved-secret"), "the result never carries the value");
+  assert.equal(restoreSavedLogin(env, io).reason, "kept");
+  assert.equal(calls.length, 2, "an existing file is left alone (the CLI refreshes tokens in place)");
+});
+
+test("restoreSavedLogin refuses a missing or malformed saved sign-in; codexEnv selects the saved home", () => {
+  const io = { existsSync: () => false, mkdirSync: () => assert.fail("no write"), writeFileSync: () => assert.fail("no write") };
+  assert.deepEqual(restoreSavedLogin({}, io), { ok: false, reason: "no_saved_login", home: null });
+  assert.equal(restoreSavedLogin({ APEX_CODEX_HOME: "/saved/codex" }, io).reason, "no_saved_login");
+  assert.equal(restoreSavedLogin({ APEX_CODEX_AUTH_JSON_B64: "bm90IGpzb24=", HOME: "/h" }, io).reason, "saved_login_not_json");
+  assert.equal(codexEnv({ APEX_CODEX_AUTH_JSON_B64: "e30=", HOME: "/h", CODEX_HOME: "/other" }).CODEX_HOME, "/h/.codex-apex");
+  const plain = { HOME: "/h" };
+  assert.equal(codexEnv(plain), plain, "no saved sign-in: the environment is passed through");
 });

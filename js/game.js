@@ -1814,6 +1814,7 @@ function gridUp(preOrder) {
   // armed race goes through rather than at each caller. A time trial is a lap
   // against the clock on a set nobody is asked to manage, so it is always off.
   tyres.setLevel(isTimeTrial() ? "off" : raceTyreWear);
+  if (Career.mediaResetSession) Career.mediaResetSession();
   order.forEach((c, i) => {
     // Where this car STARTED — the only record: `order` is discarded here and the
     // flag classification is built from finishing times. Career's "out-qualify
@@ -4905,6 +4906,10 @@ function collideFx(a, b, impact) {
   // rather than one per relaxation pass. Nothing in physics reads them back.
   pc.hits = (pc.hits | 0) + 1;
   pc.hitSev = Math.max(pc.hitSev || 0, impact);
+  if (Career.mediaNoteContact) {
+    const other = a.isPlayer ? b : a;
+    if (other && other.driverId) Career.mediaNoteContact(other.driverId);
+  }
   // Visual-only spark cue: render() consumes this flag and fires a Particles
   // burst at the car's world position (collideFx has no world coords here).
   // Never read by physics — headless runs are unaffected.
