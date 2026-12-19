@@ -3972,8 +3972,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             for (const r of job.recs) {
               const key = _rigKey(r), both = r.mat.side === THREE.DoubleSide;
               const pair = both ? r.mat.id : key;
-              let seen = compiled.get(r.geo);
-              if (!seen) compiled.set(r.geo, seen = new Map());   // pair -> compiled (false: the probe hit its cap)
+              const seen = compiled.get(r.geo) || compiled.set(r.geo, new Map()).get(r.geo);   // pair -> warm (false: capped)
               if (!seen.has(pair)) {
                 // Menu path: yield every other compiled pair so the title stays live (#3279).
                 const i = sp.worst.length;
