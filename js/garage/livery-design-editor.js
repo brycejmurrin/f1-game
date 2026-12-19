@@ -188,6 +188,7 @@ const GarageLiveryDesignEditor = (function () {
     // The tap loads the results share stack (warm after boot) and opens its preview sheet; the share
     // text carries the whole APXL1 code, so a link too long for the QR still reaches the friend.
     const shareRow = document.createElement("div"); shareRow.className = "sel-edit-row"; root.insertBefore(shareRow, api.saveRow);
+    let sharing = false;
     const shareBtn = button("SHARE DESIGN CARD", () => {
       let code = "";
       const build = () => {
@@ -196,8 +197,13 @@ const GarageLiveryDesignEditor = (function () {
         code = enc.ok ? enc.code : "";
         return ShareCardData.fromDesign(ShareCardData.designOf(team, draft, code), { link: enc.ok ? enc.url : null });
       };
-      GameResults.ensureLoaded().then(() => ShareCardChips.preview(build, () => "livery-" + (draft.name || "custom"),
-        () => "My APEX 26 livery, remix it" + (code ? ": " + code : "")), () => { status.textContent = "Design card unavailable on this device."; });
+      // ensureLoaded resolves false (never rejects) on a failed bundle; one sheet at a time.
+      if (sharing) return;
+      sharing = true;
+      GameResults.ensureLoaded().then((ok) => {
+        if (!ok) throw new Error("share stack unavailable");
+        return ShareCardChips.preview(build, () => "livery-" + (draft.name || "custom"), () => "My APEX 26 livery, remix it" + (code ? ": " + code : ""));
+      }).catch(() => { status.textContent = "Design card unavailable on this device."; }).finally(() => { sharing = false; });
     }, shareRow);
     shareBtn.id = "cs-liv-design-card"; shareBtn.className = "sel-chip";
     section("REVIEW & SAVE", "Undo or compare your edits, then name and save this paint job, or share it as a design card a friend can remix.", [], [historyRow, status, api.nameRow, shareRow, api.saveRow]);

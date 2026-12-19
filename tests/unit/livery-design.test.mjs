@@ -943,3 +943,30 @@ test("SHARE DESIGN CARD survives the tab pass and builds the card from the draft
   assert.equal(seen[0].name, "livery-Late Name", "the file name reads the draft at tap time");
   assert.equal(seen[0].text, "My APEX 26 livery, remix it: APXL1.p.abc", "the share text carries the whole code");
 });
+
+// #13596 review: a results bundle that fails to load (ensureLoaded resolves false) or a
+// preview that throws says so on screen, and a second tap mid-sheet opens no second sheet.
+test("SHARE DESIGN CARD reports a failed load or preview, one sheet at a time", async () => {
+  const { root, ctx } = editorFixture();
+  const chip = root.querySelectorAll("button").find((b) => b.id === "cs-liv-design-card");
+  const status = root.querySelectorAll("[role=status]")[0];
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  let opened = 0, close = null;
+  Object.assign(ctx, {
+    Teams: { LIST: [] }, ShareCode: { encode: () => ({ ok: false }) },
+    ShareCardData: { designOf: () => ({}), fromDesign: () => ({}) },
+    GameResults: { ensureLoaded: () => Promise.resolve(false) },
+    ShareCardChips: { preview: () => { opened++; return new Promise((r) => { close = r; }); } },
+  });
+  chip.onclick(); await tick();
+  assert.equal(opened, 0);
+  assert.equal(status.textContent, "Design card unavailable on this device.");
+  status.textContent = "";
+  ctx.GameResults = { ensureLoaded: () => Promise.resolve(true) };
+  chip.onclick(); chip.onclick(); await tick();
+  assert.equal(opened, 1, "a second tap while the sheet is open is ignored");
+  close(); await tick();
+  ctx.ShareCardChips = { preview: () => { throw new Error("boom"); } };
+  chip.onclick(); await tick();
+  assert.equal(status.textContent, "Design card unavailable on this device.");
+});
