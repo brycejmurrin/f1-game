@@ -17,10 +17,23 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cursorKeyAliases } from "../lib/cursor-account-key.mjs";
 
 /** Select the saved Codex sign-in directory without creating or writing files. */
 export function codexHome(env) {
   return env.APEX_CODEX_HOME || (env.APEX_CODEX_AUTH_JSON_B64 ? path.join(env.HOME || os.homedir(), ".codex-apex") : null);
+}
+
+/**
+ * The key variables to probe. Cursor: every bound name, the legacy CURSOR_API_KEY and each per-account
+ * CURSOR_API_TOKEN_<ALIAS> / CURSOR_API_KEY_<ALIAS> (a dead legacy key beside working account keys read as "Cursor is
+ * broken", 2026-12-18). Every other vendor: its first bound name.
+ */
+export function keyNames(name, env) {
+  const names = (VENDORS[name]?.keyEnv || []).filter((k) => env[k]);
+  if (name !== "cursor") return names.slice(0, 1);
+  for (const bound of cursorKeyAliases(env).values()) if (!names.includes(bound)) names.push(bound);
+  return names;
 }
 
 /** Each vendor: candidate binaries, the argv that reports sign-in, the env key and the read-only URL that proves it. */
@@ -81,7 +94,7 @@ export function runBin(bin, argv, { timeoutMs = 20000, env = process.env } = {})
 }
 
 /** One vendor's row. `run` and `fetchImpl` are injected so the unit test needs no CLI and no network. */
-export async function checkVendor(name, { run = runBin, fetchImpl = globalThis.fetch, env = process.env } = {}) {
+export async function checkVendor(name, { run = runBin, fetchImpl = globalThis.fetch, env = process.env, exists = fs.existsSync } = {}) {
   const v = VENDORS[name];
   if (!v) throw new Error(`unknown vendor: ${name} (one of ${Object.keys(VENDORS).join(", ")})`);
   const home = name === "codex" ? codexHome(env) : null;
@@ -97,16 +110,27 @@ export async function checkVendor(name, { run = runBin, fetchImpl = globalThis.f
   else {
     const r = await run(row.cli, v.login, { env: childEnv });
     row.login = r.code === 0 && v.loggedIn.test(r.out) && !/not logged in/i.test(r.out);
-    if (!row.login) row.next.push(`sign in: ${NEXT[name].login}`);
+    // A saved sign-in that was never written to its home reads as signed out: name the restore, not a new device auth.
+    const unrestored = !row.login && home !== null && env.APEX_CODEX_AUTH_JSON_B64 && !exists(path.join(home, "auth.json"));
+    if (unrestored) row.next.push("restore: node tools/env/codex-login.mjs --restore (writes the saved APEX_CODEX_AUTH_JSON_B64 sign-in to its home)");
+    else if (!row.login) row.next.push(`sign in: ${NEXT[name].login}`);
   }
-  const keyName = (v.keyEnv || []).find((k) => env[k]);
-  if (keyName && v.api && fetchImpl) {
-    row.key = keyName;
-    try {
-      const res = await fetchImpl(v.api, { headers: { Authorization: `Bearer ${env[keyName]}` }, signal: AbortSignal.timeout(15000) });
-      row.api = res.status;
-    } catch { row.api = "unreachable"; }
-    if (row.api !== 200) row.next.push(`${keyName} did not answer 200 at ${new URL(v.api).host}`);
+  const probes = [];
+  if (v.api && fetchImpl) {
+    for (const keyName of keyNames(name, env)) {
+      let status;
+      try {
+        const res = await fetchImpl(v.api, { headers: { Authorization: `Bearer ${env[keyName]}` }, signal: AbortSignal.timeout(15000) });
+        status = res.status;
+      } catch { status = "unreachable"; }
+      probes.push([keyName, status]);
+    }
+  }
+  if (probes.length) {
+    // The row's key is the first that answers 200, else the first bound; `keys` lists every probe when there are several.
+    [row.key, row.api] = probes.find(([, status]) => status === 200) || probes[0];
+    if (probes.length > 1) row.keys = Object.fromEntries(probes);
+    for (const [keyName, status] of probes) if (status !== 200) row.next.push(`${keyName} did not answer 200 at ${new URL(v.api).host}`);
   }
   row.next.push(`cloud: ${NEXT[name].cloud}`);
   return row;
