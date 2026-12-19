@@ -215,7 +215,7 @@ const firstLapBit = 16;   // Onboard.FIRST_LAP (= FirstLap.FIRST_LAP, pinned in 
 const firstLapHarness = globalThis.navigator?.webdriver === true;
 if (!firstLapHarness && typeof ScriptLoader !== "undefined" && G.store && G.store.get && !((G.store.get("onboarded", 0) | 0) & firstLapBit)) {
   ScriptLoader.create().load(["js/ui/first-lap.js"], [], { strict: true, ready: () => typeof FirstLap !== "undefined" })
-    .then((ok) => { if (ok && titleIsLive()) FirstLap.create(G, { openTimeTrial, loc: bootLink }); else if (ok) Log.info("ui", "first-lap: title not live"); })
+    .then((ok) => { if (ok && titleIsLive()) FirstLap.create(G, { openTimeTrial, loc: bootLink, menu: () => document.getElementById("menu-buttons") }); else if (ok) Log.info("ui", "first-lap: title not live"); })
     .catch((e) => Log.warn("ui", "first-lap did not load", e));
 }
 

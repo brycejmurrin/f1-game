@@ -94,7 +94,8 @@ function create(G, deps) {
   mount();
   return api;
 
-  function menuEl() { return doc && doc.getElementById ? doc.getElementById("menu-buttons") : null; }
+  // The title's button list comes from its owner (title-flow.js owns #overlay: tests/unit/dom-ownership.test.mjs).
+  function menuEl() { return typeof d.menu === "function" ? d.menu() : null; }
   function unmount(showMenu) {
     if (panel && panel.remove) panel.remove();
     panel = null;
@@ -114,11 +115,11 @@ function create(G, deps) {
     b.onclick = onClick;
     return b;
   }
-  /** One section in #overlay in place of #menu-buttons: the title stays the top layer (no new dialog). */
+  /** One section beside the title menu, in its place: the title stays the top layer (no new dialog). */
   function card(title, lines, buttons) {
     unmount(false);
     const menu = menuEl();
-    const host = (menu && menu.parentNode) || (doc && doc.getElementById ? doc.getElementById("overlay") : null);
+    const host = menu && menu.parentNode;
     if (!host) return null;
     const el = doc.createElement("section");
     el.id = "first-lap";

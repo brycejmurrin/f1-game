@@ -445,7 +445,7 @@ function flHarness(storeInit, loc, gExtra) {
   const G = flG(store, gExtra);
   let tickFn = null;
   const api = ctx.FirstLap.create(G, {
-    doc, loc: loc || { hash: "", search: "" },
+    doc, menu: () => doc.getElementById("menu-buttons"), loc: loc || { hash: "", search: "" },
     setInterval: (fn) => { tickFn = fn; return 1; }, clearInterval: () => { tickFn = null; },
     now: () => 12345,
     openTimeTrial: (daily, staged) => { G.openedTT = daily; G.mode = "tt"; if (staged) G.staged = staged.track; },
