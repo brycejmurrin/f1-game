@@ -16,13 +16,17 @@
     // Start/finish line. Snapped to the real one: v0 convention; T1 measured RIGHT, matches the real T1.
     // A start line is always on a straight: docs/tracks/START-LINES.md.
     startFrac: 0.0000,
-    // No sceneryStartFrac: the scenery is authored against THIS line (pit bays
-    // 0.942-0.996, T1 gravel 0.050, T5 gravel 0.300). A 0.96 sceneryStartFrac
+    // No sceneryStartFrac: the scenery is authored against THIS line (paddock
+    // blocks on the engine's bay row, T1 gravel 0.050, T5 gravel 0.300). A 0.96 sceneryStartFrac
     // adds a 0.846 shift that stands the paddock on T15 and plants pines down
     // the pit straight. docs/notes/DEFECT-LEDGER.md.
     // The main grandstand (grandstandEx 0.005, left) is the circuit's own; the
     // generic 7-box pit-straight stand would stand inside it and z-fight.
     ownPitStraight: true,
+    // The six paddock blocks under the wave roof are the pit building (scenery/portimao.js), so the
+    // engine builds no generic garage shell (docs/SCENERY-API.md, `pit.building`). Race control is
+    // the circuit's own block E and its tower (`portimao-race-control`): no generic one at the far end.
+    pit: { building: "portimao-pit-blocks", raceControl: false },
     name: "PORTIMAO",
     gp: "Portuguese GP",
     country: "Portugal",

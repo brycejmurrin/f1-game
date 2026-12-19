@@ -580,7 +580,7 @@ const SceneryPits = (function () {
     yield;
 
     // ── 3. The garages: the setup screen's bay, once per team, on the row ──
-    let bays = 0, lamps = 0, roof = null;
+    let bays = 0, lamps = 0, roof = null, own = false;
     const placed = [];
     // The team's SIGN on each lintel: a 5.2 x 0.7 m quad a centimetre proud
     // of the fascia, laid out here as pure numbers (track.pitSigns — the
@@ -591,6 +591,30 @@ const SceneryPits = (function () {
       const B = p.bay, doorW = B.doorW || 5.4, doorH = B.doorH || 4.8;
       const garage = o.workOut;                 // the garage line, beyond the road edge
       const boxes = p.row.boxes, count = boxes.length;
+      // def.pit.building — THE CIRCUIT'S OWN PIT BUILDING stands in for the shell. build-props hands over that
+      // modelGroup's id and emitted footprint (`ctx.own`, `ctx.building`; no footprint if it never shipped). `own` drops what stands BEHIND
+      // the garage line — roof slab, back wall, hospitality storey, end caps, the folded crown and the storey's
+      // EXTREME trim — and only when the footprint covers every bay's room (its four corners, a metre of grace:
+      // the guard keeps the building 0.3 m and its own skew off the line). Otherwise the generic shell stands whole and the build says why,
+      // as a required `invalid` (verify-track fails on it): a bay never stands in the open. Everything on the
+      // lane side of the line — door frame, sign, crest, canopy, lamps, neon, stop marks — is the engine's either
+      // way. The GARAGE screen's detached row (no `diagnostics`) keeps the shell: its scenery is cut at the door.
+      const foot = ctx.building, inFoot = (P, m) => {
+        const dx = P[0] - foot.x, dz = P[2] - foot.z;
+        return Math.abs(dx * foot.r[0] + dz * foot.r[1]) <= foot.hr + m && Math.abs(dx * foot.f[0] + dz * foot.f[1]) <= foot.hf + m;
+      };
+      if (ctx.own && ctx.diagnostics) {
+        const miss = !foot ? -1 : boxes.findIndex((box) => {
+          const f = frameAtS(box.s);
+          return [0, B.depth].some((d) => [-B.w / 2, B.w / 2].some((a) => {
+            const c = atF(f, sd * (f.hw + garage + d), 0, box.k);
+            return !inFoot([c[0] + f.t[0] * a, 0, c[2] + f.t[2] * a], 1);
+          }));
+        });
+        own = !!foot && miss < 0;
+        if (!own) ctx.diagnostics.invalid.push({ id: ctx.own, required: true,
+          reason: foot ? "pit.building does not cover bay " + miss : "pit.building did not ship" });
+      }
       // Each bay's slice of roof / back wall, SHORT of the pitch: two slices
       // that overlapped shared a plane on top, which is the z-fighting the
       // coplanar sweep ratchets. The seam is 10 cm, not 2: TrackSpline.sample
@@ -663,7 +687,7 @@ const SceneryPits = (function () {
           signs.cells.push({ i, team: box.team });
           if (i === (count >> 1)) signs.centre = atF(f, sd * (h + garage), 3, k);
         }
-        if (!neighbor) {
+        if (!neighbor && !own) {
           const cr = atF(f, sd * (h + garage + B.depth / 2), B.h + 0.05 + 0.175 + lift, k);
           rawBox(out, cr, [B.depth + 0.5, 0.35, segAt(kap, sd * (h + garage + B.depth / 2))], ROOF, bs);
           // One MIN_SEP under the roof line, like the end caps below: at B.h + 0.4 the
@@ -675,10 +699,10 @@ const SceneryPits = (function () {
           rawBox(out, cb, [0.3, shellH, segAt(kap, sd * (h + garage + B.depth + 0.2))], SHELL, bs);
         }
         const ch = atF(f, sd * (h + garage + B.depth / 2 + 0.6), B.h + 0.4 + 1.7 + lift, k);
-        rawBox(neighbor || out, ch, [B.depth - 1.0, 3.4, segAt(kap, sd * (h + garage + B.depth / 2 + 0.6))], GLASS, bs);
+        if (!own) rawBox(neighbor || out, ch, [B.depth - 1.0, 3.4, segAt(kap, sd * (h + garage + B.depth / 2 + 0.6))], GLASS, bs);
         const ct = atF(f, sd * (h + garage + B.depth / 2 + 0.6), B.h + 0.4 + 3.4 + 0.2 + lift, k);
-        rawBox(neighbor || out, ct, [B.depth - 0.4, 0.4, segAt(kap, sd * (h + garage + B.depth / 2 + 0.6))], ROOF, bs);
-        if (!neighbor && (i === 0 || i === count - 1)) {
+        if (!own) rawBox(neighbor || out, ct, [B.depth - 0.4, 0.4, segAt(kap, sd * (h + garage + B.depth / 2 + 0.6))], ROOF, bs);
+        if (!neighbor && !own && (i === 0 || i === count - 1)) {
           const capH = B.h + 0.4 - TrackGeom.MIN_SEP;   // one MIN_SEP under the roof line (#12815)
           const ce = atF(f, sd * (h + garage + B.depth / 2), capH / 2, k);
           const along = (i === 0 ? -1 : 1) * (seg / 2 + 0.15);
@@ -771,16 +795,16 @@ const SceneryPits = (function () {
           rawBox(out, slide(atF(f, trimLat, (doorH + 0.12) / 2, k), side * (doorW / 2 - 0.05)), [0.10, doorH + 0.12, 0.10], STEEL, bs);
         rawBox(out, atF(f, trimLat, doorH + 0.06, k), [0.10, 0.12, doorW], STEEL, bs);
         const y0 = B.h + 0.4 + lift, glassLat = sd * (h + garage + 1.1 - 0.05);
-        const nm = Math.max(2, Math.round(seg / 1.8));
+        const nm = own ? -1 : Math.max(2, Math.round(seg / 1.8));   // own building: no storey, so none of its trim
         for (let j = 0; j <= nm; j++) {
           const a = (-0.5 + j / nm) * (seg - 0.3);
           rawBox(out, slide(atF(f, glassLat, y0 + 1.7, k), a), [0.14, 3.34, 0.10], STEEL, bs);
         }
-        for (const y of [y0 + 0.10, y0 + 3.30])
+        for (const y of own ? [] : [y0 + 0.10, y0 + 3.30])
           rawBox(out, atF(f, glassLat, y, k), [0.16, 0.10, seg * 0.98], STEEL, bs);
         const railLat = sd * (h + garage - 0.10);
-        rawBox(out, atF(f, railLat, y0 + 0.48, k), [0.05, 0.9, seg * 0.98], GLASS, bs);
-        rawBox(out, atF(f, railLat, y0 + 0.96, k), [0.09, 0.06, seg * 0.98], STEEL, bs);
+        if (!own) rawBox(out, atF(f, railLat, y0 + 0.48, k), [0.05, 0.9, seg * 0.98], GLASS, bs);
+        if (!own) rawBox(out, atF(f, railLat, y0 + 0.96, k), [0.09, 0.06, seg * 0.98], STEEL, bs);
         const pb = p.bands;
         if (p.hasWall && pb && p.v[k] >= 0.98 && pb.platform > 1.2) {
           const v0 = pb.verge + 0.25, v1 = pb.verge + pb.platform - 0.10, wb = basisAt(k);
@@ -795,7 +819,7 @@ const SceneryPits = (function () {
           rawBox(out, at(k, lat(v1 - 0.2), 0.35 + 2.76), [0.08, 0.06, 3.0], lensCol, wb);        // LED bar
         }
       }
-      roof = foldedRoof();
+      roof = own ? null : foldedRoof();
       // Race control, stepped up at the exit end of the row: 12 m square,
       // its near face 3 m past the last bay's end wall, inside the row's
       // keep-out tail (TrackPit ROW_TAIL). Offset along the LAST BAY's own
@@ -803,7 +827,8 @@ const SceneryPits = (function () {
       // a bend, 14.5 m of arc at the garage line is a shorter step in the
       // world, and the building stood 7 m inside the last bay.
       const last = boxes[count - 1], sR = wrap(last.s + p.row.pitch / 2 + 9), kr = kOf(sR);
-      if (p.w[kr] > 0.98) {
+      const dp = track.def && track.def.pit;   // def.pit.raceControl: false — the circuit ships its own tower
+      if (!(dp && dp.raceControl === false) && p.w[kr] > 0.98) {
         const f = frameAtS(last.s), bs = f.basis, h = f.hw, step = p.row.pitch / 2 + 9;
         const off = (lat, y) => {
           const c = atF(f, sd * (h + garage + lat), y, last.k);
@@ -812,6 +837,8 @@ const SceneryPits = (function () {
         // The upper floor follows pit level; extend its walls into the terrain
         // beneath the footprint where the ground falls away beyond the garages.
         const base = off(7, 0);
+        if (own && inFoot(base, 6)) ctx.diagnostics.invalid.push({ id: ctx.own, required: true,
+          reason: "pit.building stands on the generic race control (pit.raceControl: false omits it)" });
         let footing = 0;
         // build-props passes terrainYAt, the live sampler. GarageExteriorGeometry
         // .buildRegion calls buildSteps with its own pit ctx and no sampler
@@ -840,7 +867,8 @@ const SceneryPits = (function () {
     if (signs.cells.length || signs.boards.length) track.pitSigns = signs;
     if (signal.quads.length) track.pitSignal = signal;
     return { bays, wall: wallBuilt, lamps, entryLamps, signs: signs.cells.length, boards: signs.boards.length,
-             panels: signs.panels.length, crests: signs.crests.length, ...(roof ? { roof } : {}) };
+             panels: signs.panels.length, crests: signs.crests.length, ...(roof ? { roof } : {}),
+             ...(own ? { building: ctx.own } : {}) };
   }
 
   function build(ctx) {

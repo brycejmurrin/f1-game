@@ -28,7 +28,7 @@
    Block -> brief §4 row:
      1 palette/base fill    (§2, §6 salt-bleached reclaimed ground)
      2 lap barrier line     (§4 general, §6 wide asphalt run-off)
-     3 s=0.005 -1  pit and paddock complex
+     3 the bay row -1  pit and paddock complex (def.pit.building)
      4 s=0.020 +1  main grandstand, hoarding, estuary behind
      5 s=0.065 +1  Turn 1 exit run-off apron
      6 s=0.083 -1  Turn 1-2 infield, bare fill
@@ -52,7 +52,7 @@
         bush, guardrail, tyreWall, marshalPost, cameraTower, broadcastCompound,
         grandstandEx, sponsorHoarding, billboard, building, motorhome, tower,
         groundPatch, runoffApron, waterBand, fence,
-        place, prop, backdrop, modelGroup, overheadSpan, vadd, seat, MAT } = api;
+        place, prop, backdrop, modelGroup, overheadSpan, vadd, seat, MAT, track, ds, addBox } = api;
 
       const { K } = api;            // the contract's frac -> node index (normalised for negatives)
 
@@ -106,37 +106,74 @@
       guardrail(0.000, 0.291,  1, 15, RAIL);
       guardrail(0.308, 1.000,  1, 15, RAIL);
 
-      // 3. s=0.005 / -1 / 12 — PIT AND PADDOCK COMPLEX.
+      // 3. PIT AND PADDOCK COMPLEX, on the engine's bay row.
       //    F1-standard permanent pit/paddock on the harbour-side half
       //    (RacingCircuits.info; Wikipedia). Pale fascia garage run, motorhome
       //    row, camera tower. Four ranks: pit wall, garages, paddock, freight.
       //    Named hotels / yacht clubs are UNCERTAIN — not modelled.
+      //    The garage run IS the pit building (`def.pit.building`): the engine
+      //    keeps the lane, the twelve team bays and their door frames and drops
+      //    its own garage shell, so the run stands ON the row, read off
+      //    `track.pit` — side included, never assumed. Eight 22 m modules as
+      //    before: six over the row (two bays each, hollow so the rooms show
+      //    through the engine's doors) and two closed ones before it, where
+      //    the lane has no working lane yet. The exit end stops at the last
+      //    bay: the engine's race control stands 3 m past it.
       guardrail(0.000, 0.040, -1, 5.5, RAIL);          // pit wall, start->exit
       guardrail(0.962, 1.000, -1, 5.5, RAIL);
       {
-        // Segmented bays — one 190 m slab self-coplanared and reached the road.
-        const a = anchor(K(0.005), -1, 12);
-        const b = [a.r, a.u, a.t];
-        const pad = [a.c[0], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) + 0.12, a.c[2]];
+        const P = track.pit, row = P.row, L = track.total, S = P.side, G = P.off.workOut;
+        const arc = (s) => ((s % L) + L) % L;
+        // F: the fascia, behind the garage line (the lane's keep-out is 0.3 m
+        // plus the footprint's skew; shutters and the roof lip stand 0.1 m
+        // proud of it). ROOM: the bay rooms end 12.9 m back.
+        const F = 0.7, D = 16, TOP = 7.0, ROOM = 13.2, CLOSED = 2, PITCH = 2 * row.pitch;
+        const MODS = CLOSED + row.boxes.length / 2, TAIL = 0.85;
+        const s0 = row.s0 - CLOSED * PITCH, LEN = MODS * PITCH + TAIL;
+        // A frame ON the garage line at arc s: x runs back from the line
+        // (S * right, so it is outboard on either side), y up from the pit
+        // floor, z along. The def is flat (undulate:false) and this straight
+        // carries no bank, so the pit floor is the road's own height.
+        const frame = (s) => {
+          const kf = arc(s) / ds, k = Math.floor(kf) % n, a = anchor(k, S, G);
+          const y = track.py[k] + (track.py[(k + 1) % n] - track.py[k]) * (kf - Math.floor(kf));
+          const o = vadd([a.c[0], y, a.c[2]], a.t, (kf - Math.floor(kf)) * ds), b = [a.r, a.u, a.t];
+          return { b, at: (x, y2, z) => vadd(vadd(vadd(o, a.r, S * x), a.u, y2), a.t, z) };
+        };
+        const mid = frame(s0 + LEN / 2);
         const emitPit = (stage) => {
-          const BAYS = 8, PITCH = 22, LEN = BAYS * PITCH;
-          stage._mat = MAT.CONCRETE;
-          seat.box(stage, pad, [18, 0.45, LEN + 4], LOT, b);
-          for (let i = 0; i < BAYS; i++) {
-            const foot = vadd(pad, a.t, (i - (BAYS - 1) / 2) * PITCH);
-            // Garage sits ON the pad (foot at 0.45) so bottoms are not coplanar.
+          const slab = (f, x0, x1, y0, y1, z0, z1, col) =>
+            addBox(stage, f.at((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), [x1 - x0, y1 - y0, z1 - z0], col, f.b);
+          for (let m = 0; m < MODS; m++) {
+            // One frame a module, a 6 cm joint between neighbours: the run
+            // follows the straight instead of chording it, and no two
+            // modules share a plane.
+            const f = frame(s0 + (m + 0.5) * PITCH), h = PITCH / 2 - 0.03;
+            const end = m === MODS - 1 ? h + TAIL : h;   // the last one runs on to its end wall
             stage._mat = MAT.CONCRETE;
-            seat.box(stage, vadd(foot, a.u, 0.45), [16, 6.4, PITCH - 1.2], PALE, b);
+            if (m < CLOSED) {
+              // Closed module: one mass footed below the fill that falls
+              // away behind the lane, 0.2 m clear of the first bay's room,
+              // a dark shutter at each bay position.
+              slab(f, F, F + D, -1.2, TOP, -h, m === CLOSED - 1 ? h - 0.1 : h, PALE);
+              stage._mat = MAT.METAL;
+              for (const z of [-row.pitch / 2, row.pitch / 2])
+                slab(f, F - 0.1, F + 0.2, 0, 4.8, z - 2.7, z + 2.7, [0.28, 0.30, 0.32]);
+            } else {
+              // Over two engine bays: the fascia band above their lintels
+              // and a back wall behind their rooms, nothing in the rooms.
+              slab(f, F, F + D, 5.3, TOP, -h, end, PALE);
+              slab(f, ROOM, F + D, -1.2, 5.3, -h, end, PALE);
+              if (m === MODS - 1) slab(f, F, ROOM, -0.3, 5.3, h + TAIL - 0.55, end, PALE);
+            }
+            // Flat steel roof, a module long, 0.4 m shadow joint to the next.
             stage._mat = MAT.METAL;
-            seat.box(stage, vadd(foot, a.u, 6.95), [17.2, 0.35, PITCH - 0.4], STEEL, b);
-            // Dark shutter face toward the lane (proud — avoids flatCoplanar).
-            seat.box(stage, vadd(vadd(foot, a.r, 8.4), a.u, 1.0),
-              [0.28, 5.0, PITCH - 3.0], [0.28, 0.30, 0.32], b);
+            slab(f, F - 0.1, F + D + 0.6, TOP, TOP + 0.35, 0.2 - h, end - (m === MODS - 1 ? 0 : 0.2), STEEL);
           }
           stage._mat = 0;
         };
         modelGroup("korea-pit-complex", {
-          center: vadd(pad, a.u, 5), size: [22, 14, 190], basis: b,
+          center: mid.at(F + D / 2 + 0.25, 3.1, 0), size: [D + 0.8, 8.8, LEN + 1], basis: mid.b,
         }, emitPit, { required: true });
       }
       // Pit-exit block, split in two 30 m halves: one 60 m block's flat cap

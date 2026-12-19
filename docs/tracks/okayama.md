@@ -37,10 +37,22 @@ Corner names follow the British-driver set the circuit was christened with in 19
 | Landmark | Evidence | In-game |
 |---|---|---|
 | **Control tower** (4 floors: OIRC office / briefing+VIP / control / stewards) | [OIC facilities01](https://www.okayama-international-circuit.jp/guide/facilities01.html) | required `okayama-control-tower` |
-| **Pit garages** (1F garages, 2F media/viewing; bay ~4.22×9.52 m) | [facilities06](https://www.okayama-international-circuit.jp/guide/facilities06.html); [GTWC pit PDF](https://www.gt-world-challenge-asia.com/documents/notice/482/OkayamaInternationalCircuit_Pit+garage.pdf) | required `okayama-pit-garages` (often superseded by the engine pit complex — same pattern as Mosport/Estoril) |
+| **Pit garages** (pits 1-18 in one two-storey block: 1F garages, each numbered pit three 4.22×9.52 m thirds behind movable partitions; 2F media centre, offices and hospitality rooms; then the podium block and the control tower at the pit-exit end) | [facilities06](https://www.okayama-international-circuit.jp/guide/facilities06.html); [GTWC pit PDF](https://www.gt-world-challenge-asia.com/documents/notice/482/OkayamaInternationalCircuit_Pit+garage.pdf); [GTWC paddock & pit layout 21-Aug-2025](https://www.gt-world-challenge-asia.com/documents/notice/1101/GTWC+Paddock+Layout_21-Aug-2025.pdf) | required `okayama-pit-garages`, the def's `pit.building`: it stands on the engine's bay row (ten open pits over the twelve team bays, two shut before and two after) and replaces the generic shell; required `okayama-pit-garages-exit` carries pits 15-18 and the podium block up to the tower. `pit.raceControl: false` — the tower is the circuit's own. See the notes below the table. |
 | **A/B paddock club block** | [GTWC paddock layout 9-Aug-2023](https://www.gt-world-challenge-asia.com/documents/notice/475/OIC+paddock+Layout_9-Aug-2023.pdf) | required `okayama-paddock-block` at Williams |
 | **Dunlop bridge** (control-tower ↔ mini-course / main-stand pedestrian link) | [facilities guide](https://www.okayama-international-circuit.jp/special/cycle-2019/facility.html); area_info.pdf | required `overheadSpan` `okayama-dunlop-bridge` at frac 0.995 |
 | **Main stand** | [facilities01](https://www.okayama-international-circuit.jp/guide/facilities01.html) — exists; no detailed seating map | docs-row `grandstandEx` only (see UNCERTAIN) |
+
+**Pit building, as built (2026-12-18).** One numbered pit is modelled as three 4.4 m thirds (13.2 m; the
+drawings give 13.05 m and 13.5 m), so the engine's 132 m bay row is ten pits exactly and 18 pits are
+237.6 m. Departures from the drawings, all forced by the engine's pit complex: the block is 12.8 m deep
+(real ~10 m) because the team bays' rooms are; the 2F floor is at 5.3 m and the roof at 8.9 m (real 1F is
+3.4 m) because the rooms are 5 m high; the ground floor of the ten open pits is the engine's twelve
+11 m team bays and door frames, not 30 thirds; the facade stands 0.8-0.95 m behind the garage line
+(the lane guard's clearance for a block this long). The game's terrain falls ~10 m to the return leg
+directly behind the garage line (the real paddock is a level apron there), so the block stands on a
+concrete retaining plinth on its paddock side. Its position along the straight is the engine's row,
+not a survey: the real control line is at the tower end of the block, the game's start line is not
+(`docs/tracks/START-LINES.md`).
 
 ### UNCERTAIN — do not build as fact
 
@@ -51,7 +63,7 @@ Corner names follow the British-driver set the circuit was christened with in 19
 
 | s | Side | Distance | Box description |
 |---|---|---|---|
-| 0.005 | +1 | 6 | Pit wall along start/finish: `sponsorHoarding` run at wall height with `marshalPost` at the exit end; required control tower + pit garage run (see above). |
+| 0.005 | +1 | 6 | Pit wall along start/finish: `sponsorHoarding` run at wall height with `marshalPost` at the exit end; required control tower + the pit building from two pits before the bay row to the tower (see above). |
 | 0.015 | -1 | 10 | Main `grandstandEx` outside the start/finish straight — a single modest covered bank, short, with `forestEdge` closing behind its top row. |
 | 0.070 | -1 | 8 | Stands end and the trees take over immediately: `guardrail` hard against the edge, `forestEdge` of broadleaf and bamboo one row back, `ridge` rising behind. |
 | 0.1172 | -1 | 5 | **Turn 1 (First Corner)**, downhill right: `tyreWall` against a pale clay earth bank with almost no run-off, `ridge` of green above, `cameraTower` on the bank shoulder. |

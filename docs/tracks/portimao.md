@@ -24,8 +24,8 @@ jolts from the old sparse cosine bumps, not the hills themselves.
 ## 4. Landmarks & surroundings by lap position
 | s | Side | Distance | Box description |
 |------|------|----------|-----------------|
-| 0.938–0.998 | R | near | **Six independent paddock blocks (A–F)** — whitewashed masses with separate wave-roof slices and dilatation joints (Dimeconsult). Continuous roof phase across all six. Blocks A–D boxes+VIP; F taller media; race-control tower stays its own landmark |
-| 0.992 | R | near | Race control: slim white shaft, dark cantilevered cab, Portuguese green/red band beneath it, standing proud of the ridge |
+| 0.978–0.019 | R | near | **Six independent paddock blocks (A–F)** — whitewashed masses under one wave roof, dark dilatation joints between them (Dimeconsult). It is the pit building (`pit.building`): blocks D–A are the engine's bay row (0.990–0.019, three team bays a block, VIP glazing above the doors), E (low, race control) and F (taller, media) run on up the lane from the first bay; fronts 0.6 m behind the garage line. No generic race-control block (`pit.raceControl: false`): the tower is the circuit's own landmark |
+| 0.992 | R | near | Race control: slim white shaft, dark cantilevered cab, Portuguese green/red band beneath it, standing proud of the ridge behind the paddock blocks, at block D's first bay beside block E |
 | 0.005 | L | near | **Main tribuna** — four dilatation bays (whitewash shell, red/blue seats, Algarve green/red fascia); local `portimao-main-stand` hero replaces the old terracotta brown monolith |
 | 0.055 | R | mid | **Grandstand Norte / T1 stands** — uncovered multi-tier outside the Turn 1 downhill braking zone; rows rise away from the track, past the amphitheatre terraces |
 | 0.050 | L | near | **Turn 1** red-earth gravel apron (34×46) + red tyre wall, at the foot of the plunge |
@@ -53,7 +53,8 @@ jolts from the old sparse cosine bumps, not the hills themselves.
 - Keep planting deliberately thin. A wall of trees would hide every brow, which is the one thing that must not happen here.
 - Corner gravel `groundPatch` + cut-bank `groundedSegments` carry the red earth; a continuous `runoffApron` loop buried into the terraces and was removed in wave 6.
 - Spectator terracing is cut INTO the hill, with the escarpment as its back shell — plus freestanding stands at the line and Grandstand Norte at T1.
-- Carry the pit roof's wave phase across all six blocks so it reads as one continuous undulation, not six identical humps.
+- Carry the pit roof's wave phase across all six blocks so it reads as one continuous undulation, not six identical humps: crest over block B, trough over E so the roof dips in front of the tower.
+- The paddock blocks read the row off `track.pit`, not a lap fraction; the bay rooms under A–D stay hollow (deck at 5.3 m, wall 13.2 m behind the garage line).
 - The moinho and the whitewashed hamlet belong on the skyline above the crests, not in the trackside dressing — they place the circuit in the Algarve at a glance.
 
 ## Research pass — montado
@@ -100,5 +101,9 @@ but not *these* trees.
 **Uncertain / not built as fact:**
 - Exact per-block height / VIP floor counts beyond Dimeconsult's "2–4 storeys"
   and A–D / E / F programme labels — proportions are interpretive.
+- Which end of the building blocks E and F stand at, and each block's real
+  length: Dimeconsult gives neither. The game's row is twelve 11 m bays (the
+  circuit lists 42 garages), so A–D take three bays each and E/F stand at the
+  end where the race-control tower is, up the lane from the first bay.
 - Precise GPS footprint of Grandstand Norte vs amphitheatre terraces — stands
   are placed outside the terrace belt so they do not coplanar-fight the steps.

@@ -1355,6 +1355,33 @@ Use one isolated track-scoped change at a time.
   the existing row and garage depth; it changes neither working lanes nor
   doors, signs, lamps or driving bounds. This is opaque architectural dressing,
   not a reflective-glass path or a surveyed building footprint.
+- A circuit whose pit building is itself a landmark names it: `pit: { building: "<modelGroup id>" }`
+  (the id of a `modelGroup(..., { required: true })` in its scenery file). That one group may then
+  stand on the garage row, which every other model is still kept out of, and the engine drops its
+  own shell behind the garage line: roof slab, back wall, hospitality storey, end caps, the folded
+  crown (`architecture` is ignored) and the storey's EXTREME trim. Everything else is unchanged and
+  still the engine's: the lane and its bands, the twelve bay rooms with their kit, each door frame
+  (jambs and team lintel), signs, crests, canopy and its lamps, LED strips, stop marks, the pit wall,
+  boards and lights; `track.pit`, the driving bounds, pit stops and AI stalls do not move (the
+  scenery build reads the key off the built def; `TrackPit` and `track.pit` carry no new field).
+  Rules the build enforces: the building is still refused on the lane itself (the bands plus 0.3 m;
+  keep its lane-side face 0.5 m or more behind the garage line, since a long box is tested with its
+  skew); and it must ship and cover every bay's room (10.8 m wide, 12.8 m deep behind the garage
+  line, 1 m of grace). If it does not, the generic shell is built whole and the build reports a
+  required `invalid` (`pit.building did not ship` / `does not cover bay N`), which fails
+  `verify-track`. The check tests the group's emitted bounding box, not its walls: a building with a gap
+  over a bay still passes, so keep the model continuous along the row. On a circuit with no garage row
+  (`bays: false`, or a row that does not fit) `building` is a required `invalid` too. The model is the author's: leave the rooms' volume open (0 to 5.1 m high, back to
+  12.9 m) so they show through the doors, close the ends and the back, and read the row off
+  `track.pit` (`row.s0`, `row.s1`, `row.boxes[i].s`, `off.workOut`, `side`) instead of a fraction.
+  `tests/unit/pit-own-building.test.mjs` pins all of it. Adopters: Estoril (the pilot), Portimão, Korea (pits
+  on side -1), Dijon, Okayama and Mosport (a 16 m garage line on a row that bows 0.6 m: the one-box footprint test
+  leaves it a few centimetres of play, so a row bowing much more cannot adopt yet); Okayama splits its 238 m block into two groups because the lane guard tests a
+  long box with its skew on a bent straight.
+- `pit: { raceControl: false }` omits the generic race-control block that stands 3 m past the last
+  bay (12 m square, 14 m high), for a circuit that ships its own tower. Nothing else changes; the
+  row's keep-out tail stays. Dijon, Mosport, Okayama and Portimão set it: each ships its own race-control building. With `building`, a footprint that reaches the
+  block while it still stands is a required `invalid`.
 - Register collision for every solid visible boundary; use `recordBarrier(0, 1, ...)` for a full lap.
 - Enable `groundPatch({collision:true})` where a visual patch is also a solid boundary.
 - Add narrow `dressingExclusions` for waterfronts, parks, stadium interiors, open desert, and hero-model sightlines.

@@ -24,6 +24,9 @@
     lengthKm: 4.163,  // operator’s 11-corner Tanque layout; the smoothed game trace builds 4.138 km
     tyreSeverity: 0.98,  // Historic Portuguese permanent; near-neutral
     baseHW: 7,
+    // The pit complex on the driver's right; the official 30-box terrace is its building (scenery/estoril.js),
+    // so the engine builds no generic garage shell here (docs/SCENERY-API.md, `pit.building`).
+    pit: { side: 1, building: "estoril-pit-terrace" },
     sceneryCoordinates: "racing",
     terrainOuter: 110,
     dressingExclusions: [

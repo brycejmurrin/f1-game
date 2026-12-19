@@ -34,6 +34,9 @@
     gpLaps: 80,
     tyreSeverity: 0.95,  // Historic French permanent; slightly below neutral
     baseHW: 7,
+    // The official box row is the pit building (scenery/dijon.js), so the engine builds no generic garage
+    // shell here; and no generic race control: the circuit's own stands past the exit end (docs/SCENERY-API.md).
+    pit: { building: "dijon-pit-garages", raceControl: false },
     sceneryCoordinates: "racing",
     terrainOuter: 110,
     // IGN transverse sections through the Courbe de Pouas.
