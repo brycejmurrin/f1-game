@@ -156,9 +156,9 @@ const TitleLayout = (function () {
   /** BUTTONS SIZE's low end: 100 while the floor holds. */
   const sizeMin = (part) => (part === "btns" && floored() ? 100 : LIM.size[0]);
   function floorTier(el, availW, availH) {
-    el.removeAttribute("data-home-rows"); el.removeAttribute("data-home-floor");
-    if (!touchHome()) return;
     const tier = (t) => { if (t) el.setAttribute("data-home-rows", t); else el.removeAttribute("data-home-rows"); };
+    tier(""); el.removeAttribute("data-home-floor");
+    if (!touchHome()) return;
     let slack = 1, needAt = 0;   // availW/H over the need, and its height, from the last fits()
     const fits = (tf, widthOnly) => {
       el.style.setProperty("--tf", tf.toFixed(3));
@@ -190,7 +190,7 @@ const TitleLayout = (function () {
     // No row count takes this SIZE: the one that paints the biggest doors, held (--tf) between the
     // floor and the request, so hold() stops the slider (never a bigger SIZE, smaller doors).
     const floor = 100 / Math.max(100, current().btns.size);
-    let best = 0, bestT = "";
+    let best = 0, bestT;
     if (floor < 1) for (const t of tiers) {
       tier(t);
       if (!fits(floor)) continue;
@@ -198,18 +198,18 @@ const TitleLayout = (function () {
       // floor * slack is where it would just fit. Confirm that one candidate; only a miss bisects, and
       // only up to the candidate, instead of five reads from 1.
       let lo = floor, hi = 1;
-      const cand = Math.min(1, floor * slack * 0.995);
-      if (cand > floor + 0.002) { if (fits(cand)) lo = cand; else hi = cand; }
+      const cand = Math.min(1, floor * slack * .995);
+      if (cand > floor + .002) { if (fits(cand)) lo = cand; else hi = cand; }
       if (hi > lo) for (let i = 0; i < (lo > floor ? 0 : 5); i++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
       if (lo > best) { best = lo; bestT = t; }
     }
-    if (best) { tier(bestT); el.style.setProperty("--tf", best.toFixed(3)); return; }
-    // Under 360 px (852x283, 734x343) hold the floor and scroll. Taller phones shrink (#5150).
     const viewH = win().innerHeight || 0;
+    // Taller phones shrink (#5150); under 300 px a fit AT the floor scrolls instead (#13585); under 360 hold the floor and scroll.
+    if (best > (viewH > 0 && viewH < 300 ? floor + .01 : 0)) { tier(bestT); el.style.setProperty("--tf", best.toFixed(3)); return; }
     if (!(viewH > 0 && viewH < 360)) { tier(""); el.style.removeProperty("--tf"); el.setAttribute("data-home-floor", "off"); return; }
-    let scrollT = null, scrollH = Infinity;
+    let scrollT, scrollH = Infinity;
     for (const t of tiers) { tier(t); if (fits(floor, true) && needAt < scrollH) { scrollH = needAt; scrollT = t; } }
-    tier(scrollT === null ? "" : scrollT);
+    tier(scrollT);
     if (floor < 1) el.style.setProperty("--tf", floor.toFixed(3)); else el.style.removeProperty("--tf");
     el.setAttribute("data-home-floor", "scroll");
   }
