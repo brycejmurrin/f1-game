@@ -1263,6 +1263,7 @@ const LAZY_RACE_SESSION = [
   "js/race/pit-strategy.js",   // PitStrategy (#7883 R10): the plan/re-cut/box-call half; PitLane.create(G) creates it
   "js/race/pit-lane.js",
   "js/race/engineer.js",
+  "js/race/pit-delta.js",      // PitDelta (#13582): STRATEGY panel undercut/overcut seconds + BOX/STAY OUT/COVER; HudStrategy reads it at call time
   "js/race/radio-lines.js",
   "js/race/race-facts.js",
   "js/race/spotter.js",
