@@ -209,11 +209,11 @@ function refreshCareerButton() {
 }
 // FIRST LAP (#13579): a first visit's START DRIVING choice. Lazy and fetched only while the exported `onboarded`
 // mask lacks its bit (Onboard.FIRST_LAP), so a returning player never loads it; FirstLap.create decides the rest.
-// A harness-driven page (navigator.webdriver) keeps the normal title, as LoadingCard.isAutomation skips the flyby:
-// browser specs boot a fresh store and drive #menu-buttons (FirstLap's own logic is VM-tested: onboard.test.mjs).
+// A harness or dev page (wantAgentSurface: the spec fixture's __TEST_MODE, webdriver, localhost, ?apex) keeps the
+// normal title: browser specs boot a fresh store, some fake webdriver=false, and drive #menu-buttons
+// (FirstLap's own logic is VM-tested: onboard.test.mjs; this gate: title-flow.test.mjs).
 const firstLapBit = 16;   // Onboard.FIRST_LAP (= FirstLap.FIRST_LAP, pinned in tests/unit/onboard.test.mjs); a literal: no eval-time read
-const firstLapHarness = globalThis.navigator?.webdriver === true;
-if (!firstLapHarness && typeof ScriptLoader !== "undefined" && G.store && G.store.get && !((G.store.get("onboarded", 0) | 0) & firstLapBit)) {
+if (typeof ScriptLoader !== "undefined" && !LazyBundles.live()?.wantAgentSurface() && G.store && G.store.get && !((G.store.get("onboarded", 0) | 0) & firstLapBit)) {
   ScriptLoader.create().load(["js/ui/first-lap.js"], [], { strict: true, ready: () => typeof FirstLap !== "undefined" })
     .then((ok) => { if (ok && titleIsLive()) FirstLap.create(G, { openTimeTrial, loc: bootLink, menu: () => document.getElementById("menu-buttons") }); else if (ok) Log.info("ui", "first-lap: title not live"); })
     .catch((e) => Log.warn("ui", "first-lap did not load", e));
