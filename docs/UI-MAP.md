@@ -5,6 +5,11 @@ This is the lookup map for Apex 26's menu web: where a title-screen action
 leads, which overlays can appear along the way, and which stable DOM roots an
 agent can inspect.
 
+> **Live UI archive:** versioned screenshots and flow maps of each deployed build,
+> including Default vs Bryce settings comparisons, live at
+> [brycejmurrin.github.io/f1-game-ui-archive/](https://brycejmurrin.github.io/f1-game-ui-archive/)
+> (repo [brycejmurrin/f1-game-ui-archive](https://github.com/brycejmurrin/f1-game-ui-archive)).
+
 For the current end-to-end routes and repeatable regression journeys, use
 [usage paths](ARCHITECTURE-MAP.md#usage-paths-and-journey-checklist). The dated
 navigation observations below are historical; Garage forward/back and the title

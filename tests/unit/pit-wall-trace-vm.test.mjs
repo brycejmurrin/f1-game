@@ -75,12 +75,13 @@ const GOLDEN = {
   // #7930 m11r3 (a pull-aside waits for a corridor plan scored for the current blocker; PIT_TRACE_PRINT=1): all four
   // move. Passing traffic changes who is where at the 120-480 s checkpoints, so the pit-timing digest changes.
   // #12433 (PR #12675): an AI car in a wake loses grip off its wings only (PlayerForces.wakeAeroGrip), not off its whole grip; clear air is bit-identical (DirtyAir.mul returns 1, the old expression runs), so the field moves only through cars inside a wake (PIT_TRACE_PRINT=1): all four move; passing traffic changes who is where at the 120-480 s checkpoints.
-  dry: "0d3ea4a3ec94cfae",
+  // #13751 (PR #13752): curated-turn kerbs on 21 circuits move the AI line through the new kerb quads (PIT_TRACE_PRINT=1): dry and wet move; safety car and red flag held.
+  dry: "9a15b9a1965da94b",
   // #10588 TR7: intermediates leave the blanket at 60 C, so the wet stint
   // moves. The 480 s row is still all inters; three cars have stopped once.
   // #11720 T1 (digest-only): the AI inter/wet class records lost their dead `mods`, and snap() hashes
   // c.pitPlan.seq (class records), so 703d1c310b715947 moved; no js/ code read those mods during the race.
-  wet: "f543d1ac637fd9c6",
+  wet: "8233ba64eda93cd9",
   // #13593 SC restart skill (PIT_TRACE_PRINT=1): 2a7f8d6c13fa8a03 → 09139de5becf868b.
   // At 240 s ALO is on lap 3 instead of 2 (unlap / restart pace); compounds, stops and plans hold.
   "safety car": "09139de5becf868b",

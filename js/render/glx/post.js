@@ -212,13 +212,24 @@ const GLXPost = (function () {
       _uvScaleY = allocH > 0 ? (logicalH / allocH) : 1;
     }
 
+    // SGSR links only once spatial upscaling is requested (it ships off). A
+    // request known at boot joins setup()'s batch (core.spatialRequested); a
+    // later settings toggle opens its own beginLinks/resolveLinks window, so no
+    // GLX link reads LINK_STATUS outside a window (#13706).
     function ensureSpatial() {
       if (sgsrProg || sgsrTried) return !!sgsrProg;
+      if (beginLinks) beginLinks();
+      linkSpatial();
+      return locateSpatial(resolveLinks ? resolveLinks() : null);
+    }
+    function linkSpatial() {
       sgsrTried = true;
-      try {
-        sgsrProg = link(POST_VS, SGSR_FS);
-        if (sgsrProg) sgsrU = locs(sgsrProg, ["uTex", "uViewport"]);
-      } catch (_) { sgsrProg = null; sgsrU = null; }
+      try { sgsrProg = link(POST_VS, SGSR_FS); } catch (_) { sgsrProg = null; }
+    }
+    function locateSpatial(bad) {
+      if (sgsrProg && bad && bad.has(sgsrProg)) sgsrProg = null;   // resolveLinks already released it
+      sgsrU = null;
+      try { if (sgsrProg) sgsrU = locs(sgsrProg, ["uTex", "uViewport"]); } catch (_) { sgsrProg = null; }
       return !!sgsrProg;
     }
 
@@ -248,14 +259,34 @@ const GLXPost = (function () {
       godrayProg = link(POST_VS, GODRAY_FS);
       ssrProg = SSR_FS ? link(POST_VS, SSR_FS) : null;
       fxaaProg = link(POST_VS, FXAA_FS);
-      if (resolveLinks) {
-        const bad = resolveLinks(), ok = (p) => (p && !bad.has(p) ? p : null);
-        brightProg = ok(brightProg); blurProg = ok(blurProg); downProg = ok(downProg); upProg = ok(upProg);
-        compProg = ok(compProg); ssaoProg = ok(ssaoProg); godrayProg = ok(godrayProg);
-        ssrProg = ok(ssrProg); fxaaProg = ok(fxaaProg);
-      }
+      // The rear-view mirror composite and the cockpit's live glass linked lazily
+      // on their first mirror frame, mid-race, each a synchronous status read
+      // (a full compile stall on WebKit). They join this batch now (#13706).
+      mirProg = link(POST_VS, MIRROR_FS);
+      glassProg = link(DECAL_VS, MIRROR_GLASS_FS);
+      const wantSgsr = !!(core.spatialRequested && core.spatialRequested());
+      if (wantSgsr) linkSpatial();
+      const bad = resolveLinks ? resolveLinks() : null, ok = (p) => (p && !(bad && bad.has(p)) ? p : null);
+      brightProg = ok(brightProg); blurProg = ok(blurProg); downProg = ok(downProg); upProg = ok(upProg);
+      compProg = ok(compProg); ssaoProg = ok(ssaoProg); godrayProg = ok(godrayProg);
+      ssrProg = ok(ssrProg); fxaaProg = ok(fxaaProg);
+      mirProg = ok(mirProg); glassProg = ok(glassProg);
+      if (wantSgsr) locateSpatial(bad);
       if (fxaaProg) fxaaU = locs(fxaaProg, ["uTex", "uTexel"]);
-      if (!brightProg || !blurProg || !compProg || !downProg || !upProg) return false;
+      if (mirProg) {
+        mirU = locs(mirProg, ["uTex", "uHdr", "uExposure", "uWhitePoint", "uAcesA", "uAcesB", "uAcesC", "uAcesD", "uAcesE", "uFlip",
+          "uGradeShadow", "uGradeHi", "uGradeStr", "uContrast", "uVibrance", "uSaturation", "uTint", "uBlackLift", "uGrainTime",
+          "uTone0", "uTone1", "uLift", "uGamma", "uGain", "uHdrGradeOn"]);
+      } else { mirDead = true; Log.warn("gfx", "GLX mirror program failed — mirror off"); }
+      if (glassProg) glassU = locs(glassProg, ["uModel", "uViewProj", "uTex"]);
+      else { glassFailed = true; Log.warn("gfx", "GLX mirror glass program failed — fallback glass"); }
+      if (!brightProg || !blurProg || !compProg || !downProg || !upProg) {
+        // Post stays off: the batched mirror, glass and SGSR programs would never draw.
+        for (const p of [mirProg, glassProg, sgsrProg]) if (p) gl.deleteProgram(p);
+        mirProg = glassProg = sgsrProg = null; mirU = glassU = sgsrU = null;
+        mirDead = glassFailed = true;
+        return false;
+      }
       for (const k in _compUf) delete _compUf[k];
       brightU = locs(brightProg, ["uScene", "uThreshold", "uExposure"]);
       blurU = locs(blurProg, ["uTex", "uDir"]);
@@ -1397,14 +1428,7 @@ const GLXPost = (function () {
     const _MIR_GRADE_KNOBS = [["uContrast", "contrast"], ["uVibrance", "vibrance"], ["uSaturation", "saturation"],
       ["uTint", "tint"], ["uBlackLift", "blackLift"]];
     function mirrorComposite(opts) {
-      if (!mirRect || !mirTex || !mirRenders || mirDead) return;
-      if (!mirProg) {
-        mirProg = link(POST_VS, MIRROR_FS);
-        if (!mirProg) { mirDead = true; Log.warn("gfx", "GLX mirror program failed — mirror off"); return; }
-        mirU = locs(mirProg, ["uTex", "uHdr", "uExposure", "uWhitePoint", "uAcesA", "uAcesB", "uAcesC", "uAcesD", "uAcesE", "uFlip",
-          "uGradeShadow", "uGradeHi", "uGradeStr", "uContrast", "uVibrance", "uSaturation", "uTint", "uBlackLift", "uGrainTime",
-          "uTone0", "uTone1", "uLift", "uGamma", "uGain", "uHdrGradeOn"]);
-      }
+      if (!mirRect || !mirTex || !mirRenders || mirDead || !mirProg) return;   // mirProg: linked in setup()'s batch
       // The DEFAULT FRAMEBUFFER's own size — the present size under SGSR, the
       // render size otherwise. Not getPresentSize(): that reports the present
       // size with the upscale OFF too, and at a 0.5 render scale the mirror
@@ -1469,12 +1493,7 @@ const GLXPost = (function () {
     let glassProg = null, glassU = null, glassFailed = false;
     function mirrorGlass(mesh, model, _opts) {   // _opts: the shared slot; unread, as in TLX/WGX
       if (mirActive || mirDead || !mirTex || !mirRenders || !mirFlip || !mesh || !mesh.vao || !mesh.count || !model || core.ctxGone()) return false;
-      if (!glassProg) {
-        if (glassFailed) return false;
-        glassProg = link(DECAL_VS, MIRROR_GLASS_FS);
-        if (!glassProg) { glassFailed = true; Log.warn("gfx", "GLX mirror glass program failed — fallback glass"); return false; }
-        glassU = locs(glassProg, ["uModel", "uViewProj", "uTex"]);
-      }
+      if (!glassProg || glassFailed) return false;   // linked in setup()'s batch
       useProg(glassProg);
       gl.uniformMatrix4fv(glassU.uModel, false, model);
       gl.uniformMatrix4fv(glassU.uViewProj, false, F.viewProj);
@@ -1538,7 +1557,8 @@ const GLXPost = (function () {
       // canvas to PRESENT size on frames that never run the upscale, so with
       // post disabled the scene was drawn at render size into a present-size
       // canvas and letterboxed. (These two stay adjacent — a unit test reads
-      // the pair to prove SGSR links lazily.)
+      // the pair to prove SGSR links only on request: boot via setup()'s batch,
+      // a toggle via ensureSpatial's own window, #13706.)
       ensureSpatial,
       spatialOk: () => !!sgsrProg && postEnabled,
       createTargets,

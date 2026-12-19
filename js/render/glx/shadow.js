@@ -25,7 +25,7 @@ void main() {
 
   function init(core) {
     const gl = core.gl;
-    const { useProg, bindVAO, setBlend, setDepthMask, setCull, link, locs } = core;
+    const { useProg, bindVAO, setBlend, setDepthMask, setCull, link, locs, beginLinks, resolveLinks } = core;
     const { DEPTH_FS, POST_VS, BLOCKER_FS } = GLXShaders;
     // Keyed on the DEVICE (IS_MOBILE), not the memory tier: GRAPHICS: HIGH on a
     // phone must not 4x the snap-cache redraw cost (terrain+road+whole city into
@@ -168,8 +168,17 @@ void main() {
     }
 
     function setup() {
+      // One parallel batch (glx.js beginLinks): linked serially, each read its
+      // LINK_STATUS at once and stalled boot for a full compile (#13706). The
+      // PCSS blocker program is desktop only; it is released below when its
+      // target cannot be used.
+      if (beginLinks) beginLinks();
       depthProg = link(DEPTH_VS, DEPTH_FS);
-      if (!depthProg) return false;
+      let blk = core.IS_MOBILE ? null : link(POST_VS, BLOCKER_FS);
+      const bad = resolveLinks ? resolveLinks() : null;
+      if (bad && bad.has(depthProg)) depthProg = null;
+      if (bad && bad.has(blk)) blk = null;
+      if (!depthProg) { if (blk) gl.deleteProgram(blk); return false; }
       S.depthU = locs(depthProg, ["uModel", "uInstanced", "uLightVP"]);
 
       const sun = makeDepthTarget(SHADOW_SIZE);
@@ -214,7 +223,7 @@ void main() {
       // for a refinement it cannot afford on a shadow map that is already
       // halved to 1024 on the same tier.
       if (ok && !core.IS_MOBILE) {
-        blockerProg = link(POST_VS, BLOCKER_FS);
+        blockerProg = blk; blk = null;
         if (blockerProg) {
           blockerU = locs(blockerProg, ["uDepthTex"]);
           const blocker = keepComplete(makeBlockerTarget());
@@ -229,6 +238,7 @@ void main() {
           }
         }
       }
+      if (blk) gl.deleteProgram(blk);   // linked in the batch, but the sun map is incomplete: never drawn
       return ok;
     }
 

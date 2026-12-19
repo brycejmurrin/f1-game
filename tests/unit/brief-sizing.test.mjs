@@ -1,7 +1,7 @@
 // #13441 Part B: a spec's rows sized against its role's budget (B2), launch dependencies (B3), the measured rowK (B1).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main, specRows, sizeSpec, oversizeRefusal, specDeps, depWaits, contextCaps, specShapeProblems, renderBrief, lintBrief, launchK, roomK, roomLine, skillK, STOP_AT_RE, compactStopLive } from "../../tools/ci/brief.mjs";
+import { main, stopAtK, specRows, sizeSpec, oversizeRefusal, specDeps, depWaits, contextCaps, specShapeProblems, renderBrief, lintBrief, launchK, roomK, roomLine, skillK, STOP_AT_RE, compactStopLive } from "../../tools/ci/brief.mjs";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dependsOnIn, openDeps, sweep, render } from "../../tools/ci/ready-sweep.mjs";
@@ -157,7 +157,7 @@ test("R1: fleet-roles.json measures every role's launch, and `brief.mjs fit` pri
   assert.equal(main(["fit"], { log: (l) => out.push(l) }), 0);
   assert.equal(out.length, Object.keys(ctx.caps).length);
   const w = out.find((l) => l.startsWith("= brief fit worker")).split(" · ");
-  assert.equal(w[1], compactStopLive() ? "STOP AT compaction 2 (fallback start+100k) ≈ 200k" : "STOP AT start+100k ≈ 200k");
+  assert.equal(w[1], `STOP AT ${compactStopLive() ? `compaction 2 (fallback ${ctx.caps.worker})` : ctx.caps.worker} ≈ ${stopAtK(ctx.caps.worker, ctx.firstTurnK.worker)}k`);
   assert.equal(w.length, 4, "launch · cap · room · rows");
   assert.equal(out.find((l) => l.startsWith("= brief fit orchestrator")).split(" · ")[1], "no STOP AT (compacts in place)");
 });

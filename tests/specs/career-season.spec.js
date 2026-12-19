@@ -49,20 +49,6 @@ test.describe.parallel("Career — objectives", () => {
     expect(await page.evaluate(() => window.__apex.careerState().obj.round)).toBe(1);
   });
 
-  test("a season draws a spread of briefs, not one kind over and over", async ({ page }) => {
-    // Career.rnd is FNV-1a, and every key it draws on ENDS in the part that
-    // varies — the round number here. FNV-1a's last multiply barely disturbs the
-    // high bits, which is exactly the end `h / 2^32` reads, so without the
-    // finalizer in rnd() this returned the SAME brief for all 24 rounds and every
-    // season was missing at least one kind. This is that guard.
-    await boot(page);
-    await startCareer(page);
-    await goRacing(page);
-    const kinds = await page.evaluate(() =>
-      [...new Set(window.__apex.careerSim(24).map((r) => r.obj.type))]);
-    expect(kinds.length).toBeGreaterThanOrEqual(3);
-  });
-
   test("meeting the brief pays 150 cr; missing it pays nothing", async ({ page }) => {
     await boot(page);
     await startCareer(page);

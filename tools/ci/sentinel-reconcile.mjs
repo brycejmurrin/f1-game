@@ -32,7 +32,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { api, fetchPr, triggerFloor, watchSha } from "./ci-watch.mjs";
+import { api, fetchPr, triggerFloor, watchSha, latestPerWorkflow } from "./ci-watch.mjs";
+import { urlFor } from "./github-api.mjs";
+import { batchGet } from "../lib/pr-snapshot.mjs";
 import { prNumbers, positionals } from "./pr-line.mjs";
 import { mergedSince, parseSince } from "./pr-board.mjs";
 import { handoffField } from "./lib/lease.mjs";
@@ -205,8 +207,40 @@ export async function ciLineFor(pr, request = api) {
   return lines.reverse().find((l) => l.startsWith("= ci ")) || "= ci unknown — ci-watch printed no verdict";
 }
 
+/** #13685 2: `request` behind a memo that `prefetch(paths)` fills in ONE parallel round (`batch`: pr-snapshot's
+ *  batchGet, `curl --parallel`); a path the round missed falls through to `request` with its backoff. Without a
+ *  batch (an injected `request`) prefetch is a no-op and every read stays serial. */
+export function memoRequest(request, batch = null) {
+  const memo = new Map();
+  const get = (p, ...rest) => memo.get(p) || request(p, ...rest);
+  get.prefetch = (paths) => {
+    const want = [...new Set(paths)].filter((p) => !memo.has(p));
+    if (!batch || !want.length) return 0;
+    let got = null;
+    try { got = batch(want.map(urlFor)); } catch { got = null; }
+    if (!got) return 0;
+    for (const p of want) { const r = got.get(urlFor(p)); if (r?.json !== undefined) memo.set(p, { json: r.json }); }
+    return memo.size;
+  };
+  return get;
+}
+
+/** The three prefetch rounds for a reconcile of `nums` (#13685 2): every `pulls/<n>`, then each open head's
+ *  events, runs and combined status, then the jobs of each workflow's newest run: the reads ciLineFor and statusFor
+ *  make, so the per-PR pass below answers from the memo. Output order stays the input order. */
+export function prefetchReconcile(get, nums) {
+  get.prefetch(nums.map((n) => `pulls/${n}`));
+  const open = nums.map((n) => get(`pulls/${n}`)?.json).filter((pr) => pr?.state === "open" && pr.head?.sha);
+  const runsUrl = (sha) => `actions/runs?head_sha=${sha}&per_page=50`;
+  get.prefetch(open.flatMap((pr) => [`issues/${pr.number}/events?per_page=100&page=1`, runsUrl(pr.head.sha), `commits/${pr.head.sha}/status`]));
+  get.prefetch(open.flatMap((pr) => {
+    const runs = get(runsUrl(pr.head.sha))?.json?.workflow_runs;
+    return Array.isArray(runs) ? latestPerWorkflow(runs).map((r) => `actions/runs/${r.id}/jobs?per_page=100`) : [];
+  }));
+}
+
 export async function main(argv, { log = console.log, request = api, readFile = (f) => fs.readFileSync(f, "utf8"),
-  writeFile = writeStamp, now = Date.now } = {}) {
+  writeFile = writeStamp, now = Date.now, batch = request === api ? (urls) => batchGet(urls) : null } = {}) {
   let F;
   try { F = makeFlags(argv, KNOWN_FLAGS); } catch (e) { if (!(e instanceof CliArgError)) throw e; log(`${e.message}\n${USAGE}`); return 2; }
   if (F.has("--help")) { log(USAGE); return 0; }
@@ -234,6 +268,9 @@ export async function main(argv, { log = console.log, request = api, readFile = 
     }
   }
   const rows = [], errors = [];
+  const get = memoRequest(request, batch);
+  if (batch) prefetchReconcile(get, nums);
+  request = get;
   for (const n of nums) {
     const got = fetchPr(n, request);
     if (got.error) { errors.push(got.error); if (!F.has("--json")) log(`PR #${n} unreadable — ${got.error}`); continue; }
