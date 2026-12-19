@@ -3821,9 +3821,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             if (noEnvGarage) {
               const useTagPost = postCapable && (!post.tagOn || post.tagOn());
               await runProgramWarmStages(true, useTagPost, opts, false);
-              const tGarage = performance.now();
-              await runProgramWarmStages(false, false, opts, true);
-              _warmStages.garageScene = Math.round(performance.now() - tGarage);
+              // #13704: a WebGL2 program keys on the MRT/tag variant and the target's attachments and colour space, not its format.
+              const glSig = (rt) => rt && rt.textures.length + rt.texture.colorSpace, sig = glSig(softOutRT()), tGarage = performance.now();
+              if (useTagPost || isWebGPU() || !sig || sig !== glSig(post.sceneTarget())) await runProgramWarmStages(false, false, opts, true); _warmStages.garageScene = Math.round(performance.now() - tGarage);
             } else {
               await runProgramWarmStages(usePost, useTag, opts, false);
             }

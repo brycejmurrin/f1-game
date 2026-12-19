@@ -2264,12 +2264,12 @@ let _menuFly = null;
 let _warmKey = "";
 const _carWarm = { busy: false, gen: 0 };   // the stepped race car warm (startRaceBody): render() draws nothing, as under gfx.warming()
 async function carWarmed(run) { const w = _carWarm, g = ++w.gen; w.busy = true; try { return await run(); } finally { if (w.gen === g) w.busy = false; } }   // a superseded body's finally never clears a newer warm's flag
-// ONE WARM PER WORLD PER SESSION (`_warmed`; "|lit" is a dark world's second one).
+// ONE WARM PER BUILT WORLD PER SESSION (`_warmed` on buildKey: weather is no build input, #13704; "|lit" is a dark world's second one).
 // Its programs stay built, and a repeat links nothing yet holds TLX's presents for
 // seconds: on a phone, RACE! on a circuit already raced met it pending, so the
 // garage drive-out waited behind the card and the flyby played instead.
 const _warmed = new Set();
-const warmPrograms = (tag = "") => { try { if (gfx.warm) { const k = menuKey(trackIdx); _warmKey = k; let fresh = false; if (!_warmed.has(k + tag)) { _warmed.add(k + tag); gfx.warm(); fresh = true; } carDraw.warmCockpitTelemetry(); return fresh; } } catch (_) { /* optimisation only */ } return false; };   // telemetry every call (_rigDone dedupes; A·W56 / #3766 DAILY)
+const warmPrograms = (tag = "") => { try { if (gfx.warm) { _warmKey = menuKey(trackIdx); const k = buildKey(trackIdx) + tag, fresh = !_warmed.has(k); if (fresh) { _warmed.add(k); gfx.warm(); } carDraw.warmCockpitTelemetry(); return fresh; } } catch (_) { /* optimisation only */ } return false; };   // telemetry every call (_rigDone dedupes; A·W56 / #3766 DAILY)
 async function menuFinish(current, key) {
   globalThis.TLXShaders?.memScope?.set("home");
   await prepareMenuCarAssets(current);
