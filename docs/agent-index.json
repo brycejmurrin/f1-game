@@ -5932,6 +5932,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/first-lap.js",
+      "global": "FirstLap",
+      "roster": "LAZY_UI_PRESETS"
+    },
+    {
       "path": "js/ui/flags.js",
       "global": "Flags",
       "roster": "tag"
