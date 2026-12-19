@@ -2432,7 +2432,6 @@ const FULL_TIERS = {
     "js/race/real-race-boot.js": "race",
     "js/race/rain-cells.js": "race",
     "js/race/weather-arc.js": "race",
-    "js/lighting/sunset-progress.js": "race",
     "js/race/forecast.js": "race",
     "js/camera/photo-looks.js": "race",
     "js/camera/photo-kit.js": "race",

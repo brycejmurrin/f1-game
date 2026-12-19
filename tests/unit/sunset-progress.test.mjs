@@ -10,6 +10,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 function load(rel, name) {
   const ctx = vm.createContext({});
+  vm.runInContext(readFileSync(absSrc("js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(readFileSync(absSrc(rel), "utf8") + `\n;globalThis.__out = ${name};`, ctx, { filename: absSrc(rel) });
   return ctx.__out;
 }
@@ -82,16 +83,4 @@ test("solo-only gating: dusk start, setting on, no room, no time trial, no repla
   assert.equal(SP.applies({ enabled: true, tod: "dusk", replay: true }), false);
   assert.equal(SP.applies(), false);
   for (const tod of ["default", "dawn", "day", "night"]) assert.equal(SP.applies({ enabled: true, tod }), false, `${tod} is a fixed time`);
-});
-
-test("the stored opt-in: off by default, persisted under apex26.sunsetArc", () => {
-  const mem = new Map();
-  const store = { get: (k, d) => (mem.has(k) ? mem.get(k) : d), set: (k, v) => mem.set(k, v) };
-  assert.equal(SP.STORE_KEY, "sunsetArc");
-  assert.equal(SP.enabled(store), false);
-  assert.equal(SP.enabled(null), false);
-  assert.equal(SP.setEnabled(store, 1), true);
-  assert.equal(mem.get("sunsetArc"), true);
-  assert.equal(SP.applies({ enabled: SP.enabled(store), tod: "dusk" }), true);
-  assert.equal(SP.setEnabled(store, false), false);
 });

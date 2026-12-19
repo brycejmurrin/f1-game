@@ -8,15 +8,17 @@
  * and the arc is solo-only (a VS FRIEND room would need it carried in the lobby).
  * The two snapshots are whatever Atmosphere.applyRaceSettings resolves for
  * "dusk" and "night" on this circuit, so the arc reuses the shipped presets;
- * this file never owns a colour. It also holds the stored opt-in. Wiring (the
- * RACE SETTINGS TIME row, per-lap apply) is #13589's second PR. Loaded LAZY with the race session (tools/manifest.cjs). */
+ * this file never owns a colour. Wiring (the RACE SETTINGS TIME row and its
+ * stored opt-in, the per-lap apply) is #13589's second PR. Loaded LAZY with
+ * the race session (tools/manifest.cjs). */
 const SunsetProgress = (function () {
   "use strict";
 
   /** The RACE SETTINGS TIME id the menu will offer; G.raceTimeOfDay stays "dusk". */
   const TIME_ID = "sunset";
   const LABEL = "SUNSET → NIGHT";
-  /** localStorage key (store prefixes apex26.). */
+  /** The opt-in's store key (apex26.sunsetArc): PR 2 reads and writes it from the menu row and
+   * registers it in SaveSchemaRegistry (js/ui/settings-export.js); nothing stores it yet. */
   const STORE_KEY = "sunsetArc";
   /** Share of the race distance at which full night is reached. */
   const NIGHT_AT = 2 / 3;
@@ -34,9 +36,7 @@ const SunsetProgress = (function () {
     "fogColor", "fogDensity", "exposure", "stars", "moon", "cloudBase",
   ]);
 
-  const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
-  const smooth = (t) => t * t * (3 - 2 * t);
-  const lerp = (a, b, t) => a * (1 - t) + b * t;   // exact at both ends: t = 1 is the night snapshot itself
+  const { clamp01, lerp } = M4, smooth = M4.smoothstep;
 
   /** Arc fraction from race progress. lapsDone counts completed laps plus the
    * fraction of the current one (0 on lap 1's start). A bad target reads dusk. */
@@ -73,8 +73,9 @@ const SunsetProgress = (function () {
   }
 
   function mixValue(a, b, t) {
-    if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) return a.map((v, i) => lerp(v, b[i], t));
-    if (typeof a === "number" && typeof b === "number") return lerp(a, b, t);
+    // t = 1 hands back the night value itself (lerp is a + (b - a)·t, off by an ulp there).
+    if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) return a.map((v, i) => (t >= 1 ? b[i] : lerp(v, b[i], t)));
+    if (typeof a === "number" && typeof b === "number") return t >= 1 ? b : lerp(a, b, t);
     return t < 0.5 ? a : b;   // a field only one side has: hold it, then hand over at the midpoint
   }
 
@@ -100,13 +101,8 @@ const SunsetProgress = (function () {
     return !!s.enabled && s.tod === "dusk" && !s.netRoom && !s.timeTrial && !s.replay;
   }
 
-  /** The stored opt-in (G.store: get(key, def) / set(key, v)). It lives here,
-   * not in the eager race-settings.js: the menu row (second PR) calls these. */
-  const enabled = (store) => !!(store && store.get(STORE_KEY, false));
-  function setEnabled(store, v) { if (store) store.set(STORE_KEY, !!v); return enabled(store); }
-
   return Object.freeze({
     TIME_ID, LABEL, STORE_KEY, NIGHT_AT, DUSK_SUN_Y, NIGHT_SUN_Y, SWITCH_ON_SUN_Y, SWITCH_OFF_SUN_Y, FIELDS,
-    progress, sunY, switchOnT, floodsOn, shadowLen, blend, applies, enabled, setEnabled,
+    progress, sunY, switchOnT, floodsOn, shadowLen, blend, applies,
   });
 })();
