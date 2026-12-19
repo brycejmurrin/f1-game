@@ -46,7 +46,7 @@ var CrowdAudio = (function () {
   let G = null, photoState = null;
   let actx = null, bus = null, trim = null;
   let bedSrc = null, bedFilt = null, bedGain = null, bedPan = null;
-  let cheers = null;             // { src, filt, g, freeAt }[]
+  let cheers = null;             // { src, filt, g, freeAt, plugged, quietAt }[]
   let cheerPool = 0;
   let lastCheerT = -1e9;
   let swellUntil = 0, swellAmt = 0;
@@ -135,7 +135,26 @@ var CrowdAudio = (function () {
     for (let i = 0; i < outs.length; i++) {
       try { if (on) outs[i].disconnect(); else outs[i].connect(trim); } catch (e) { /* torn down */ }
     }
+    // Wake plugs every voice back; update() re-unplugs the quiet ones on its next frame (#13713).
+    if (!on && cheers) for (let i = 0; i < cheers.length; i++) cheers[i].plugged = true;
     idled = !!on;
+  }
+
+  // A cheer voice sits at EMPTY between cheers: keep its gain off trim then, so
+  // the pool's looping sources leave the render graph for most of a race (#13713).
+  // `plugged` is the wire outside idle; idle() moves every voice and resyncs it.
+  function plugCheer(v, on) {
+    if (!v || !!on === v.plugged) return;
+    v.plugged = !!on;
+    if (idled || !trim) return;
+    try { if (on) v.g.connect(trim); else v.g.disconnect(); } catch (e) { /* torn down */ }
+  }
+  function unplugQuietCheers(t) {
+    if (!cheers) return;
+    for (let i = 0; i < cheers.length; i++) {
+      const v = cheers[i];
+      if (v.plugged && t >= v.quietAt) plugCheer(v, false);
+    }
   }
 
   // rebuildCtx() / hide-show restart the engine via startEngineGraph(), which
@@ -208,10 +227,9 @@ var CrowdAudio = (function () {
       const g = c.createGain();
       g.gain.value = EMPTY;
       src.connect(filt);
-      filt.connect(g);
-      g.connect(trim);
+      filt.connect(g);   // g joins trim on its first cheer (plugCheer, #13713)
       try { src.start(0); } catch (e) { /* already */ }
-      cheers.push({ src, filt, g, freeAt: 0, played: false, held: 0 });
+      cheers.push({ src, filt, g, freeAt: 0, played: false, held: 0, plugged: false, quietAt: 0 });
     }
     return true;
   }
@@ -232,6 +250,7 @@ var CrowdAudio = (function () {
         g._apexCrowdTgt = undefined;
         aim(g, 0, at, 0.05);
         cheers[i].freeAt = at;
+        cheers[i].quietAt = at + 0.5;   // 10 time constants of the 0.05 cut before unplugging
         // Two holds cover the envelope the fire scheduled (the pinned next grid update); after them the
         // voice sits at 0 like an unused one, so later countdown updates stop rewriting it (#7402).
         if (cheers[i].played && ++cheers[i].held >= 2) cheers[i].played = false;
@@ -345,6 +364,7 @@ var CrowdAudio = (function () {
     const d = dur > 0 ? dur : 0.55;
     const g = v.g.gain;
     v.played = true; v.held = 0;
+    plugCheer(v, true);
     g.cancelScheduledValues(t0);
     g.setValueAtTime(EMPTY, t0);
     g.linearRampToValueAtTime(pk, t0 + 0.04);
@@ -354,6 +374,7 @@ var CrowdAudio = (function () {
       v.filt.frequency.setValueAtTime(f0, t0);
     }
     v.freeAt = t0 + d + 0.05;
+    v.quietAt = v.freeAt;   // the exponential ramp reached EMPTY at t0 + d
     return true;
   }
 
@@ -409,6 +430,7 @@ var CrowdAudio = (function () {
     const t = now();
     aim(trim.gain, crowdLevel(), t, 0.04);
     if (G && G.track !== standTrack) cacheStands();
+    unplugQuietCheers(t);
 
     const live = liveOk();
     let target = 0;
