@@ -148,6 +148,7 @@ var RivalAudio = (() => {
   const pending = (typeof RivalAudio !== "undefined" && RivalAudio._pendingAttach) || null;
   const voiced = new Array(SLOTS).fill(false);
   let actx = null, voices = null, mix = 1, outDest = null, idled = false;
+  const _noiseByCtx = new WeakMap();
 
   function attach(ctx, bus) {
     if (!ctx) return;
@@ -157,7 +158,10 @@ var RivalAudio = (() => {
     const dest = bus || ctx.destination;
     outDest = dest;
     idled = false;
-    const noise = GameAudioSignal.noiseBuffer(ctx);
+    // One 1 s noise buffer per context (#13715): a re-attach on the same ctx
+    // reused nothing, and each build is ~44k Math.random and 176 KB of PCM.
+    let noise = _noiseByCtx.get(ctx);
+    if (!noise) { noise = GameAudioSignal.noiseBuffer(ctx); _noiseByCtx.set(ctx, noise); }
     voices = [];
     for (let i = 0; i < SLOTS; i++) {
       const src = ctx.createBufferSource();
@@ -259,13 +263,30 @@ var RivalAudio = (() => {
   // Audio idle, on by default (#5053; engine.js owns the switch and the timing: LAB_AUDIO_IDLE).
   // idle(true) unplugs each voice's panner from the bus once its fade is done;
   // idle(false) plugs it back. Same nodes, same ctx: nothing is rebuilt.
+  // The contact one-shot pool (oscillators at gain 0 between hits) unplugs with
+  // it once each hit has rung out; a contact while idled plugs its own voice
+  // back, and the next idle call or contact parks it again (#13715).
   function idle(on) {
+    contactIdled = !!on;
+    sweepContacts();
     if (!voices || !outDest || !!on === idled) return;
     for (let i = 0; i < voices.length; i++) {
       const p = voices[i].pan;
       try { if (on) p.disconnect(); else p.connect(outDest); } catch (e) { /* torn down */ }
     }
     idled = !!on;
+  }
+  function sweepContacts() {
+    const h = H(), t = h && h.ctx() ? h.now() : Infinity;
+    for (let i = 0; i < contactVoices.length; i++) {
+      const v = contactVoices[i];
+      plugContact(v, !contactIdled || v.freeAt > t);
+    }
+  }
+  function plugContact(v, on) {
+    if (!v || v.plugged === on || !v.bus) return;
+    try { if (on) v.pan.connect(v.bus); else v.pan.disconnect(); } catch (e) { return; /* torn down */ }
+    v.plugged = on;
   }
 
   // Test seams (RivalAudio._test): the pool is module state, so they live on the module, not the instance.
@@ -437,7 +458,7 @@ var RivalAudio = (() => {
   const CONTACT_COOLDOWN = 0.25;
   const CONTACT_RANGE = 120;
   const CONTACT_REF = 8;
-  let contactVoices = [];
+  let contactVoices = [], contactIdled = false;
   const _contactCdKeys = new Int32Array(24);
   const _contactCdUntil = new Float64Array(24);
   let _contactCdN = 0;
@@ -583,9 +604,10 @@ var RivalAudio = (() => {
       const cGain = ctx.createGain(); cGain.gain.value = 0;
       const cPan = ctx.createStereoPanner(); cPan.pan.value = 0;
       cOsc.connect(cFilt).connect(cGain).connect(cPan).connect(sfxBus);
-      contactVoices.push({ osc: cOsc, filt: cFilt, gain: cGain, pan: cPan, freeAt: 0 });
+      contactVoices.push({ osc: cOsc, filt: cFilt, gain: cGain, pan: cPan, freeAt: 0, bus: sfxBus, plugged: true });
       cOsc.start(0);
     }
+    if (contactIdled) sweepContacts();   // a rebuild while idled starts parked
   }
   function stopContacts(t0) {
     for (const v of contactVoices) {
@@ -733,6 +755,8 @@ var RivalAudio = (() => {
     // Tyre squeal shares these pooled voices but is independent of the impact slider.
     if (kd !== "squeal" && h.impactLevel) peak *= h.impactLevel();
     if (!(peak > 0.001)) return false;
+    if (contactIdled) sweepContacts();   // park the voices that rang out while idled
+    plugContact(v, true);
     v.player = !!player;
     v.filt.type = fType;
     v.filt.Q.value = q;

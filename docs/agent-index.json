@@ -1923,6 +1923,7 @@
         "tests/unit/hud-radio-moved.test.mjs",
         "tests/unit/hud-radio-slot.test.mjs",
         "tests/unit/hud-readouts.test.mjs",
+        "tests/unit/hud-rel-energy.test.mjs",
         "tests/unit/hud-relative.test.mjs",
         "tests/unit/hud-speed-parity.test.mjs",
         "tests/unit/hud-status-stack.test.mjs",
@@ -4241,6 +4242,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/input/adaptive-assists.js",
+      "global": "AdaptiveAssists",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/input/bindings.js",
       "global": "InputBindings",
       "roster": "tag"
@@ -5953,6 +5959,11 @@
     {
       "path": "js/ui/hud-readouts.js",
       "global": "HudReadouts",
+      "roster": "tag"
+    },
+    {
+      "path": "js/ui/hud-rel-energy.js",
+      "global": "HudRelEnergy",
       "roster": "tag"
     },
     {

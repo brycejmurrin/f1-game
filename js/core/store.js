@@ -32,7 +32,10 @@ const GameStore = (function () {
   // A shipped default is shared data: handing out the object itself let a
   // caller that edits what get() returned (the garage sheet mutates its parts
   // build in place) rewrite the default for every later read and for RESET.
-  const cloneDef = (v) => (v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v);
+  const cloneDef = (v) => (v !== null && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v);
+  function diskGet(key) {
+    return localStorage.getItem(key);
+  }
 
   const store = {
     _cache: new Map(),   // full-key -> parsed value; kills per-frame getItem + JSON.parse in the render loop
@@ -60,7 +63,7 @@ const GameStore = (function () {
       const key = fullKey(k);
       if (!this._cache.has(key) || _writeFails.has(key) || _restoredSession.has(key)) return;
       try {
-        const raw = localStorage.getItem(key);
+        const raw = diskGet(key);
         this._cache.set(key, raw === null ? undefined : parseStored(raw, key));
       } catch (_) { /* retain the last readable laps */ }
     },
@@ -69,7 +72,9 @@ const GameStore = (function () {
       let v = this._cache.get(key);
       if (v === undefined && !this._cache.has(key)) {
         let raw;
-        try { raw = localStorage.getItem(key); } catch (e) {
+        try {
+          raw = diskGet(key);
+        } catch (e) {
           // A read that THROWS is storage being unavailable (same conditions as
           // set()): the default is the right answer, but say so once, because
           // "your settings reset themselves" is otherwise reported as a game bug
@@ -104,6 +109,12 @@ const GameStore = (function () {
       const key = fullKey(k);
       if (!this._cache.has(key)) this.get(k);   // fills the cache through the one read/corrupt-key path
       return this._cache.get(key);
+    },
+    // Whether the JSON key exists on disk (not session cache). Steering seeds use
+    // this when a shipped default made get() negative-cache a miss.
+    hasOnDisk(k) {
+      try { return diskGet(fullKey(k)) !== null; }
+      catch (_) { return false; }
     },
     // THE CACHE IS WRITTEN EVEN WHEN THE DISK WRITE FAILS, AND THAT IS DELIBERATE —
     // but it must not be silent. Safari on iOS sets the localStorage quota to ZERO
