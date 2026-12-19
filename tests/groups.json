@@ -1644,6 +1644,8 @@
     "tests/unit/script-loader-throw.test.mjs",
     "tests/unit/scroll-strips.test.mjs",
     "tests/unit/select-budget.test.mjs",
+    "// #13901 m1: select()/perGroupPlan() read and parse each spec at most once per process. ~3 s.",
+    "tests/unit/select-parse-memo.test.mjs",
     "// #5656: the picker outline is centred in the band the caption and numbers leave free (Menus.previewMapBand). ~0.1 s.",
     "tests/unit/select-preview-band.test.mjs",
     "// D·DP5: cold race-select preview defers TrackMaps.corners/draw off the open's sync turn.",
@@ -3926,7 +3928,9 @@
   "isolatedFiles": [
     "tests/unit/catalog-discovery.test.mjs",
     "tests/unit/car-shade.test.mjs",
-    "tests/unit/game-vm.test.mjs",
+    "tests/unit/game-vm.test.mjs"
+  ],
+  "poolHeadFiles": [
     "tests/unit/ai-field-spread-full-vm.test.mjs"
   ]
 }
