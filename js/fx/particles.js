@@ -22,6 +22,7 @@ const Particles = (function () {
   let _stoneFloor = null;      // allocated on first gravel event, NaN for airborne-only effects
   let _add;                   // Uint8: 1 = additive (spark) group
   let _spr, _spawnSpr = 0;    // Uint8: 1 = spray/mist (fades out at the lens)
+  let _flut, _spawnFlut = 0;  // Uint8: 1 = confetti flake (slow lateral flutter)
   let _n = 0;                 // live count
   let _mobile = false;        // gfx.mobileTier at init — the spray plume shrinks with the pool
   let _rainHi = 0;            // 1 = APEX rainHi (#7919 A5a), a boot snapshot at init: never on the mobile tier
@@ -83,7 +84,7 @@ const Particles = (function () {
     _cr = new Float32Array(MAX); _cg = new Float32Array(MAX); _cb = new Float32Array(MAX);
     _a0 = new Float32Array(MAX);
     _drg = new Float32Array(MAX); _grv = new Float32Array(MAX);
-    _add = new Uint8Array(MAX); _spr = new Uint8Array(MAX);
+    _add = new Uint8Array(MAX); _spr = new Uint8Array(MAX); _flut = new Uint8Array(MAX);
     _stoneFloor = null;
     // Pool only at init — rainSeed grows _vertA to MAX + wetCap once a shower arms.
     // A second init (tests, a future gfx-recreate path) must DROP any armed
@@ -172,7 +173,7 @@ const Particles = (function () {
     _cr[i] = r; _cg[i] = g; _cb[i] = b;
     _a0[i] = alpha;
     _drg[i] = drag; _grv[i] = grav;
-    _add[i] = additive ? 1 : 0; _spr[i] = _spawnSpr;
+    _add[i] = additive ? 1 : 0; _spr[i] = _spawnSpr; _flut[i] = _spawnFlut;
     if (_stoneFloor) _stoneFloor[i] = floor;
     _dirty = true;
   }
@@ -383,7 +384,7 @@ const Particles = (function () {
           _sz[i] = _sz[l]; _grw[i] = _grw[l];
           _cr[i] = _cr[l]; _cg[i] = _cg[l]; _cb[i] = _cb[l];
           _a0[i] = _a0[l]; _drg[i] = _drg[l]; _grv[i] = _grv[l];
-          _add[i] = _add[l]; _spr[i] = _spr[l];
+          _add[i] = _add[l]; _spr[i] = _spr[l]; _flut[i] = _flut[l];
           if (_stoneFloor) _stoneFloor[i] = _stoneFloor[l];
         }
         continue;
@@ -391,6 +392,11 @@ const Particles = (function () {
       const d = Math.exp(-_drg[i] * dt);
       _vx[i] *= d; _vz[i] *= d;
       _vy[i] = (_vy[i] - _grv[i] * dt) * d;
+      if (_flut[i]) {
+        const w = _age[i] * 7.2;
+        _vx[i] += Math.sin(w) * 1.6 * dt;
+        _vz[i] += Math.cos(w * 0.83) * 1.6 * dt;
+      }
       _px[i] += _vx[i] * dt; _py[i] += _vy[i] * dt; _pz[i] += _vz[i] * dt;
       if (_stoneFloor && _py[i] < _stoneFloor[i]) {
         _py[i] = _stoneFloor[i];
@@ -841,7 +847,72 @@ const Particles = (function () {
     return p;
   }
 
+  // Podium celebration (#13590): confetti, champagne mist, night fireworks.
+  function celebratePlan(opts) {
+    const o = opts || {};
+    const mobile = o.mobile != null ? !!o.mobile : _mobile;
+    const reduce = !!o.reducedMotion;
+    const night = !!o.night;
+    if (reduce) return { confetti: 0, champagne: 0, fireworks: 0, burst: 0, mobile, reduce: true, night };
+    return {
+      confetti: mobile ? 10 : 22,
+      champagne: mobile ? 8 : 16,
+      fireworks: night ? (mobile ? 3 : 5) : 0,
+      burst: mobile ? 8 : 14,
+      mobile, reduce: false, night,
+    };
+  }
+  function confetti(x, y, z, colours, count) {
+    const m = mul(); if (m <= 0 || !MAX) return;
+    const pal = colours && colours.length ? colours : [[0.95, 0.82, 0.18], [0.86, 0.16, 0.18], [0.18, 0.42, 0.88]];
+    const nWant = count == null ? celebratePlan().confetti : count;
+    _spawnFlut = 1;
+    for (let n = nOf(nWant * Math.min(m, 2) / shedDiv()); n > 0; n--) {
+      const c = pal[(Math.random() * pal.length) | 0] || pal[0];
+      spawn(x + rnd(1.5), y + 2.1 + Math.random() * 1.8, z + rnd(1.5),
+        rnd(0.65), 0.35 + Math.random() * 0.7, rnd(0.65),
+        2.3 + Math.random() * 1.5,
+        0.07 + Math.random() * 0.05, 0,
+        c[0], c[1], c[2],
+        0.9, 0.32, 1.55, 0);
+    }
+    _spawnFlut = 0;
+  }
+  function champagne(x, y, z, dirx, dirz, count) {
+    const m = mul(); if (m <= 0 || !MAX) return;
+    const nWant = count == null ? celebratePlan().champagne : count;
+    const len = Math.hypot(dirx || 0, dirz || 0) || 1;
+    const dx = (dirx || 0) / len, dz = ((dirx || dirz) ? (dirz || 0) : 1) / len;
+    _spawnSpr = 1;
+    for (let n = nOf(nWant * Math.min(m, 2) / shedDiv()); n > 0; n--) {
+      spawn(x + rnd(0.18), y + 1.05 + Math.random() * 0.25, z + rnd(0.18),
+        dx * (2.1 + Math.random() * 1.4) + rnd(0.55),
+        2.8 + Math.random() * 1.6,
+        dz * (2.1 + Math.random() * 1.4) + rnd(0.55),
+        0.65 + Math.random() * 0.45,
+        0.11 + Math.random() * 0.08, 1.35,
+        0.92, 0.94, 0.98,
+        0.2, 1.15, 2.2, 0);
+    }
+    _spawnSpr = 0;
+  }
+  function firework(x, y, z, count) {
+    const m = mul(); if (m <= 0 || !MAX) return;
+    const nWant = count == null ? celebratePlan().burst : count;
+    for (let n = nOf(nWant * Math.min(m, 2) / shedDiv()); n > 0; n--) {
+      const a = Math.random() * Math.PI * 2;
+      const v = 3.2 + Math.random() * 4.4;
+      spawn(x + rnd(0.4), y + rnd(0.3), z + rnd(0.4),
+        Math.sin(a) * v, 4.5 + Math.random() * 3.5, Math.cos(a) * v,
+        0.45 + Math.random() * 0.4,
+        0.08 + Math.random() * 0.08, 0.1,
+        2.4 + Math.random() * 0.6, 1.1 + Math.random() * 0.8, 0.25 + Math.random() * 0.5,
+        0.95, 0.45, 8.4, 1);
+    }
+  }
+
   return { init, clear, count, capacity, update, draw, armPrime, tyreSmoke, sparks, scrape, kickup, gravel, spray, sprayStr, sprayRate, sprayAdmit, sprayCars,
-           flare, flareCount, rainCurtain, rainShow, rainSeed, rainUpdate, rainActive, rainIntensity, stats, resetStats };
+           flare, flareCount, rainCurtain, rainShow, rainSeed, rainUpdate, rainActive, rainIntensity, stats, resetStats,
+           confetti, champagne, firework, celebratePlan };
 })();
 Object.freeze(Particles);

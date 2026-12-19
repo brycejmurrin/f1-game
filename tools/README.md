@@ -176,6 +176,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/config-paths.mjs** | Classifies files (or a PR's) as protected / routine / plain config paths and names the `config-ok` the PR needs. | steward |
 | **ci/ctx-baseline.mjs** | A transcript's first-turn context by part: system prompt, tool schemas per server, listings, brief. | dispatcher |
 | **ci/cursor-agents.mjs** | Cursor agents client: read, wait, artifacts, usage; launch/followup/cancel/archive/delete of agents it launched. | steward |
+| **ci/decisions-fold.mjs** | Validates `docs/decisions.d` fragments (`--check`); `--fold` appends them into `docs/DECISIONS.md` and deletes them. | — |
 | **ci/deploy-child.mjs** | Bounded deploy child supervision, including descendants and cooperative shutdown. | — |
 | **ci/deploy.mjs** | The ONE deploy: fetch, merge, tooling-fast, gate node suites, sweeps if geometry moves, verify-track, then `--pr`. | — |
 | **ci/docs-fast-tests.mjs** | The unit files a docs-only change runs: read by the pre-commit hook and tooling-fast's docs-only mode; prints them. | — |

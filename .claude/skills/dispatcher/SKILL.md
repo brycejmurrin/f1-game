@@ -36,7 +36,7 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 - A fleet retro (sync conflict replay, queue waits, train boarding, transcript tallies; `retro-stats.mjs`):
   a launched `retro` role, skill `fleet` [`references/retro.md`](../fleet/references/retro.md); issue grooming is the
   `groomer` role, [`references/groomer.md`](../fleet/references/groomer.md).
-- Context thresholds (window 300k: the orchestrator and sentinel compact in place; worker `STOP AT: start+150k`) and
+- Context thresholds (per-role caps, `tests/data/fleet-roles.json`) and
   orchestrator rotation on a lineage need: [`references/rotation.md`](references/rotation.md) §Threshold (D-068).
 
 ## Session or subagent

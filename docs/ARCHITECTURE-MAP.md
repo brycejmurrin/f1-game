@@ -146,7 +146,7 @@ it (`js/physics/`, `js/ui/`, `js/race/`, `js/camera/`, …) as a hyphenated IIFE
 with `Module.create(G)` only when session state is required; prefer explicit
 args over new `G` façade members. Extract cohesive blocks with
 `tools/check/extract-module.mjs`, then
-`node tools/check/ratchets.mjs --update` (**lower only**). Headroom carve queue:
+`node tools/check/ratchets.mjs --update --lower-only`. Headroom carve queue:
 [plans/2026-09-30-carve-headroom.md](plans/2026-09-30-carve-headroom.md).
 
 ## Related reading

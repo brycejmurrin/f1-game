@@ -27,6 +27,18 @@ const Tracks = (function () {
   const heightMemo = new WeakMap();   // def → its finished road heights (buildCenterlineFresh, #9055)
   // A draft keeps its id across start-line and path edits, so both are keyed (#11578). path.pts first keeps the key
   // stable across the lazy `points` getter (#10719 R3).
+  // The last Tracks.build memo key in this realm (#13674). A hit is only allowed
+  // when the current key differs from this — A→B→A, not three montreal builds in
+  // a row (build-steps.test.mjs still needs classify CPU each time).
+  let _prevBuildMemoKey = null;
+  // MEMO-2 cache keys for cross-build CPU tables (terrainGrid, hidden-face strip).
+  // Matches game.js buildKey inputs: circuit, session dark, grid field size, chunking.
+  function buildMemoKey(def, opts, track) {
+    const chunk = !!(opts && opts.chunkRibbons && track._gfx && track._gfx.createChunkedMesh);
+    const slots = track._gridSlots != null ? track._gridSlots : 0;
+    return [def.id, track._night ? 1 : 0, slots, chunk ? 1 : 0, track._detail | 0].join("|");
+  }
+
   function previewKey(def) {
     if (!def?.id) return null;
     try {
@@ -308,6 +320,8 @@ const Tracks = (function () {
       // Informational row (always ok): min node radius + surface-fold nodes, see TrackSpline.surfaceFolds.
       track.geometryDiagnostics.push(Object.assign({ name: "centreline", ok: true }, surfaceFolds(track)));
       const chunkRibbons = !!(opts && opts.chunkRibbons && G.createChunkedMesh);
+      track._buildMemoKey = buildMemoKey(def, opts, track);
+      track._buildMemoCache = _prevBuildMemoKey != null && _prevBuildMemoKey !== track._buildMemoKey;
       const buildRibbon = (geo, key) => {
         const canChunk = chunkRibbons && (key !== "road" || G.chunkedTrackCoords !== false);
         if (!canChunk) {
@@ -370,7 +384,8 @@ const Tracks = (function () {
       propsGeo._keepPositions = propsGeo._keepFullGeometry = keepGeometry;
       lap("propsSeal", "geo"); yield track; _t = _now();
       // Index-only strip of never-visible triangles (js/track/core/hidden-faces.js).
-      const _stripOpts = { groundY: (x, z) => terrainY(track, x, z), terrain: track.terrainGeo };
+      const _stripOpts = { groundY: (x, z) => terrainY(track, x, z), terrain: track.terrainGeo,
+        buildMemoKey: track._buildMemoKey, buildMemoCache: track._buildMemoCache };
       propsGeo._hidden = TrackHiddenFaces.stripSteps ? yield* inner(TrackHiddenFaces.stripSteps(propsGeo, _stripOpts))
         : TrackHiddenFaces.strip(propsGeo, _stripOpts);
       // ...then drop the vertices only stripped triangles used (28 B each in
@@ -453,6 +468,7 @@ const Tracks = (function () {
       dropRibbonCpuIfReady(track, opts);
     }
     Log.info("track", "build done " + def.id + " total=" + (track && track.total && +track.total.toFixed(1)) + " n=" + (track && track.n) + " night=" + !!(track && track._night));
+    if (track && track._buildMemoKey != null) _prevBuildMemoKey = track._buildMemoKey;
     return track;
   }
   // The paced-build lifecycle (build / buildPaced / building, the generation counter, freePartial) lives in

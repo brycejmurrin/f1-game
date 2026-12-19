@@ -349,9 +349,9 @@ var CrowdAudio = (function () {
 
   // `once`: a once-per-race event (the chequered flag) that the spacing gap must
   // not swallow. It still needs a free voice and a live race.
-  function fireCheer(peak, dur, once) {
+  function fireCheer(peak, dur, once, force) {
     if (!cheers || !cheers.length || !actx) return false;
-    if (!sfxOk() || !liveOk()) return false;
+    if (!sfxOk() || (!force && !liveOk())) return false;
     const t0 = now();
     if (!once && t0 - lastCheerT < CHEER_MIN_GAP * 0.35) return false;
     let v = null;
@@ -388,7 +388,8 @@ var CrowdAudio = (function () {
     } else {
       swellUntil = Math.max(swellUntil, t + s * 0.5);
     }
-    fireCheer(a * 0.9, Math.min(1.2, s * 0.7));
+    // force: podium swell runs after state leaves "race", when the bed is silent.
+    fireCheer(a * 0.9, Math.min(1.2, s * 0.7), false, true);
   }
 
   function checkEvents(player) {
@@ -515,10 +516,8 @@ var CrowdAudio = (function () {
     return t < swellUntil ? swellAmt : 0;
   }
 
-  // swell stays module-local: checkEvents calls it; no outside
-  // CrowdAudio.swell site exists (inspect().swell exposes the live amount).
   const api = {
-    bindHost, bind, attach, detach, silence, update, fireCheer,
+    bindHost, bind, attach, detach, silence, update, fireCheer, swell,
     inspect, liveOk, idle,
     // test hooks (inspect().bedGain already exposes the GainNode)
     _resetEvents() { lastPos = 0; lastRaceT = NaN; sawFinish = false; swellUntil = 0; swellAmt = 0; lastCheerT = -1e9; lastOvertakeSwellT = -1e9; },

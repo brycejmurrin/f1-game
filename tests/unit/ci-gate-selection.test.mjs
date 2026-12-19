@@ -55,14 +55,14 @@ test("every path a ci.yml change filter names still exists", () => {
 
 test("the change-aware gate blocks pushes, pull requests AND the deploy gate", () => {
   assert.ok(selectJob && selectedJob, "select / selected jobs missing");
-  // #13305: select's only `if:` is the ci-freeze gate. ci-coverage.mjs reads any `if:` without an event_name test
-  // as "not on push / pull_request", so its two event fields read false; the gate itself is pinned below.
+  // #13305: select's only `if:` is the ci-freeze gate, which tests no event, so the gate runs on a pull_request and
+  // on a push (pages.yml's push-triggered call); the gate itself is pinned below (tests-unit-06 F5).
   const FREEZE_GATE = "${{ needs.ci-freeze.outputs.verdict == 'run' }}";
   assert.deepEqual(report.selectionGate, {
     present: true,
     blocking: true,
-    onPush: false,
-    onPullRequest: false,
+    onPush: true,
+    onPullRequest: true,
     onWorkflowCall: true,
     usesPullRequestBase: true,
     failsClosedOnInvalidBase: true,

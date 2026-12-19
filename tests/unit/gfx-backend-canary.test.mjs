@@ -189,7 +189,7 @@ test("no stored renderer means Three.js on touch and desktop alike", () => {
 
 test("renderer-picker readBackend is Three.js when unset and preserves explicit picks", () => {
   const src = read("js/perf/renderer-picker.js");
-  for (const [stored, expected] of [[null, "three"], ["webgl2", "webgl2"], ["three", "three"], ["webgpu", "webgpu"], ["unknown", "webgl2"]]) {
+  for (const [stored, expected] of [[null, "three"], ["webgl2", "webgl2"], ["three", "three"], ["webgpu", "webgpu"], ["unknown", "three"]]) {
     const ls = makeStorage(stored == null ? {} : { "apex26.gfxBackend": stored });
     const ctx = vm.createContext({
       window: { matchMedia: () => ({ matches: true }) },
@@ -2545,21 +2545,21 @@ test("the metrics panel reports what is DRAWING, not what is stored", () => {
     "the hint line names the renderer actually bound beside the stored pick");
 });
 
-test("boot and picker normalize invalid renderer preferences to WEBGL2", () => {
+test("boot and picker normalize invalid renderer preferences to THREE", () => {
   const boot = bootRendererBoot({ ls: { "apex26.gfxBackend": "garbage" } });
   const scrubbed = boot.api.storedBackendPreference();
-  assert.equal(scrubbed.pref, "webgl2",
+  assert.equal(scrubbed.pref, "three",
     "boot must scrub invalid persisted values instead of carrying raw garbage");
   assert.equal(scrubbed.unset, false);
-  assert.equal(boot.ls.getItem("apex26.gfxBackend"), "webgl2");
+  assert.equal(boot.ls.getItem("apex26.gfxBackend"), "three");
   for (const ok of ["webgl2", "three", "webgpu"]) {
     const b = bootRendererBoot({ ls: { "apex26.gfxBackend": ok } });
     assert.equal(b.api.storedBackendPreference().pref, ok, `boot keeps explicit ${ok}`);
   }
 
   const picker = bootPicker({ ls: { "apex26.gfxBackend": "garbage" }, gpu: {} });
-  assert.equal(picker.G.readBackend(), "webgl2");
-  assert.equal(picker.ls.getItem("apex26.gfxBackend"), "webgl2",
+  assert.equal(picker.G.readBackend(), "three");
+  assert.equal(picker.ls.getItem("apex26.gfxBackend"), "three",
     "SETTINGS must persist the same normalized preference boot consumes");
 });
 

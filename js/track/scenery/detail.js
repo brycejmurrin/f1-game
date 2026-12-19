@@ -374,8 +374,11 @@ const TrackDetail = (function () {
       xz(propsGeo, props) {
         if (!far) return;
         mask.push(sampleXZ(propsGeo && propsGeo.pos));
-        for (const g of [props && props.glass, props && props.water])
-          if (g && TrackModels.validateGeometry(g).ok) mask.push(sampleXZ(g.pos));
+        // An ok verdict rides on the geo (_valid): tracks.js safe()'s validateGeometry consumes it, one pass not two (#13676).
+        for (const g of [props && props.glass, props && props.water]) {
+          const r = g && TrackModels.validateGeometry(g);
+          if (r && r.ok) { g._valid = r; mask.push(sampleXZ(g.pos)); }
+        }
       },
       // An instanced batch's options (crowd: the seated figures draw with TLX's CROWD LIFE vertex stage; other
       // backends ignore it); its placements join the mask (their triangles never reach propsGeo).

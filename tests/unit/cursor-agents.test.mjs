@@ -121,6 +121,9 @@ const ID = "bc-11111111-2222-3333-4444-555555555555";
 const OTHER = "bc-99999999-8888-7777-6666-555555555555";
 const realFetch = globalThis.fetch;
 process.env.CURSOR_API_KEY = KEY;
+// A host that sets APEX_CURSOR_ACCOUNT would make the client read the REAL CURSOR_API_TOKEN_<ALIAS> instead of KEY,
+// and a failing header assert would then print that token. Every test here runs as the default account.
+delete process.env.APEX_CURSOR_ACCOUNT;
 process.env.APEX_CURSOR_BACKOFF_CAP_MS = "1";
 
 /** Stub fetch with a queue of [status, body] replies; returns the recorded calls. */

@@ -28,6 +28,8 @@ import { GEOMETRY_PATHS } from "./geometry-paths.mjs";
 import { DEPLOY_BRANCH } from "./pick-tests.mjs";
 import { circuitsOf, circuitsTouched, select } from "./select-specs.mjs";
 import { ADAPTED, ADAPTED_RUNNER, TWINNED, adaptedPageGroupFor, isAdapted } from "./twinned-specs.mjs";
+import { guardsScope, testsPinning } from "./tooling-fast-select.mjs";
+import { TOOLING_FAST_FILES } from "./lib/node-floor.mjs";
 import { changedPaths, changedWithUntracked, resolveDeployBase, noDeployBaseMessage } from "../lib/changed-files.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -143,7 +145,9 @@ export const RULES = [
   [/^\.github\/actions\//, SLICES, "reusable action edit: run the whole node gate"],
 
   [/^js\/circuits\//, ["guards", ...VM_A], "circuit/scenery data: structural + elevation twin"],
-  [/^js\/track\//, ["guards", ...VM_A], "track engine: structural + elevation twin"],
+  // The engine writes car state too (surface grip, kerb mesh), so the car-fields twin (vm-b3) is owed: train #13799
+  // went red on car-fields-lifetimes-vm from a surface.js/mesh.js car whose PR never ran vm-b3.
+  [/^js\/track\//, ["guards", ...VM_A, ...VM_B], "track engine: structural + elevation twin + car-fields twins"],
   [/^tools\/track\/.*\.json$/, ["guards", ...VM_A], "sweep baselines: structural + elevation twin"],
   [/^tools\/track\/.*\.(mjs|cjs|js|sh)$/, ["guards", ...VM_A, ...VM_B], "track CLI / builders: both VM slices"],
   [/^tools\/track\//, ["guards", ...VM_A], "other tools/track/ paths: structural + elevation"],
@@ -377,6 +381,15 @@ export function twinHosts(specs, owners = testFileOwners(), groupsJson = null) {
   });
 }
 
+/** The tests naming a changed path exactly that a FULL guards run drops (gap-ci-scripts F1): full scope runs the
+ *  floor only, so a topical test naming an edited generator, CI tool or fixture ran on no PR job. [] when guards
+ *  stays `changed` (its `--changed` selection runs them itself). */
+export function guardsFullDropped(files) {
+  if (!files.length || guardsScope(files, "pull_request").mode !== "full") return [];
+  const floor = new Set(TOOLING_FAST_FILES);
+  return [...new Set(files.flatMap(testsPinning))].filter((f) => !floor.has(f)).sort();
+}
+
 function pickAll(why = "--all") {
   const slices = new Map();
   for (const s of SLICES) slices.set(s, new Set([why]));
@@ -446,6 +459,12 @@ export function pick(files, opts = {}) {
     }
 
     if (!hit) unmatched.push(f);
+  }
+
+  // Guards in FULL scope run the floor only: the slice owning each dropped pinned test runs it instead. A test no slice
+  // owns has no other home, so it stays guards' (none today; pick-unit-slices.test.mjs counts the holes).
+  for (const t of opts.guardsDropped ?? guardsFullDropped(files)) {
+    for (const s of owners.get(t) || []) add(s, `runs ${t}, which pins a changed path; guards runs only the floor on this diff`);
   }
 
   // A twin the browser plan dropped must have its host slice on the matrix (twinHosts above). `opts.dropped` is the

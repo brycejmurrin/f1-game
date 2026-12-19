@@ -1821,8 +1821,8 @@ spent as a full-taper-free deploy while toggled on — a full allowance lasts
 from the battery and fires on a flat one; the allowance is the only limiter. Grass (|x| > hw) = heavy drag.
 Walls sit at the per-node barrier limit from `Tracks.wallAt`: a hard per-tick lateral clamp (`WallClamp`, `js/physics/wall-clamp.js`) with slide-along and a speed scrub; `Collide` keeps a soft post-contact barrier clamp after car-to-car resolution.
 Cars collide as ~4.8 × 2.0 m oriented boxes: lateral push + small speed loss.
-AI: follow racing-line offset = -curvatureAhead * k, brake by curvature, tier
-speed + rubber-band by difficulty (EASY/NORMAL/HARD). Start: the full grid (`gridUp()`), five red lights
+AI: `AiDrive` (`js/physics/ai-drive.js`) drives the baked `TrackLine`; pace is tier × skill × `DIFF.ai`
+(`AiBand`, scripted by default; the catch-up band is opt-in). Start: the full grid (`gridUp()`), five red lights
 (1 s apart) then out. A one-off race defaults to `raceGrid = "quali"`. A scripted start without a qualifying
 result can use `tier` for that start and restore the saved rule. Network play substitutes `tier` specifically
 for the `random` rule so peers agree on the grid. Race =
@@ -2514,11 +2514,11 @@ nothing closer than several metres, so it can afford a much larger near plane
 (`_nearM` in game.js's `render()`):
 
 ```js
-const _nearM = (_projMode === "cockpit" || _projMode === "hood" || _projMode === "helmet") ? 0.3 : 0.9;
+const _nearM = (_projMode === "cockpit" || _projMode === "helmet") ? 0.09 : _projMode === "hood" ? 0.3 : 0.9;
 ```
 
-`0.3 → 0.9` is a **3× reduction in depth error** everywhere it is applied, for
-one comparison per frame and no geometry change. Implemented in `render()`.
+`0.3 → 0.9` is a **3× reduction in depth error** for the outside views. The seat views
+now take 0.09 (#11237: probed z-fight-neutral on TLX/GLX/WGX, no clip); the hood keeps 0.3. Implemented in `render()`.
 The debug free camera (`__apex.view`) keeps 0.3 so close-up scenery inspection
 is unaffected.
 

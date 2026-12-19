@@ -872,7 +872,7 @@ Draft pushes defer the automatic selected browser matrix.
 
 **Cost:** more lanes means more legs billed at once on the provider. The lane cap no longer throttles spend, so
 the Ubicloud bill scales with the legs that would otherwise have queued. Watch the provider console after raising them.
-**Rollback:** delete the variable (or unset the env). The next planned run is back at 28 / 8, with no commit.
+**Rollback:** delete the variable (or unset the env). The next planned run is back at 20 / 8, with no commit.
 
 **What the image must provide.** The jobs assume GitHub's Ubuntu runner image:
 - passwordless `sudo` and `apt` for `.github/actions/mesa-xvfb` (`mesa-utils libgl1-mesa-dri libegl1 libgles2
@@ -966,7 +966,7 @@ CALLER's `event_name`, so the key is the reliable signal): the renderer step
 diffs against the live commit, and a release whose diff misses the renderer
 skips the job, which does not fail the aggregate. The other jobs a Pages call
 runs are whatever their own `if:` admits; read them in `ci.yml`, not here. `gpu-census.yml` now
-also runs on a staggered nightly cron (`47 5 * * *`, after ci.yml's `17 4 * * *`),
+also runs on a nightly cron (`47 5 * * *`; ci.yml's nightly moved to `17 16 * * *` on 2026-11-20),
 full check, dispatch defaults restated inline because a scheduled run has empty
 `inputs`; the nightly skips itself when nothing under `js/render`, `js/lighting`,
 `tools/gfx` or `vendor` changed since the last green nightly (unknown → run).
@@ -1097,7 +1097,7 @@ Two always-judged checks give the PR verdict fixed names:
 Heavy jobs use one shared skip expression on deploy pushes and draft PRs (`github.event.pull_request.draft` inside `ci.yml`; `desktop.yml` uses `draft == false`). `ready_for_review` is listed on every `pull_request` trigger so marking ready starts the full tier on the same `head_sha` (draft fast runs may cancel — AGENTS.md rule 8 dedupe).
 | **Ship push** | push to deploy branch | Starts `pages.yml` directly (2026-10-16): no ci.yml run of its own. |
 | **Pages train** | push / dispatch / cron | Full gate since the last byte-verified publication at or before the live SHA (ci.yml called with `concurrency_key`). Selected specs combine the routes from each first-parent change, including changes later reverted. One running + one pending, and the newest push replaces the pending one. |
-| **Nightly** | `ci.yml` schedule `17 4 * * *` (04:17 UTC) | Rotating browser group (`nightly-group.mjs`) instead of smoke-only; renderer / gfx on real GPU; coverage for the specs `select-specs` never picks. `gpu-census.yml` runs on its own staggered cron (`47 5 * * *`, 05:47 UTC) for adapter identity. |
+| **Nightly** | `ci.yml` schedule `17 16 * * *` (16:17 UTC, since 2026-11-20) | Rotating browser group (`nightly-group.mjs`) instead of smoke-only; renderer / gfx on real GPU; coverage for the specs `select-specs` never picks. `gpu-census.yml` runs on its own cron (`47 5 * * *`, 05:47 UTC) for adapter identity. |
 
 Every `pull_request` workflow uses a per-PR concurrency group with
 `cancel-in-progress: true`. Deploy / Pages / import-models / spec-timings do
@@ -1156,8 +1156,8 @@ wording and misses anything below the print threshold.
 **Legacy specs are coarser heuristics** and are inherently flakier:
 `tests/manual/blank-scan.spec.js` (PNG byte-size thresholds — the geometric
 `terrain-over-road.spec.js` is the modern successor for the terrain subclass)
-and `tracks-visual.spec.js` (per-circuit pixel diff). Keep them; write new
-checks against hooks and geometry.
+and `tracks-visual.spec.js` (a retired `test.skip` stub: its baselines were never
+generated). Write new checks against hooks and geometry.
 
 **When a spec fails**, first check whether it is a stale expectation rather than
 a regression — confirm by reading the actual hook values.
