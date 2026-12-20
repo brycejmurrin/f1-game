@@ -784,7 +784,7 @@ const RaceSettings = (function () {
           G.raceWeather = c ? c.weather : "dry";
           const d = soloGp() ? draftFor(store.get("raceDraft", DEFAULT_DRAFT), fullLaps()) : null;
           G.raceTimeOfDay = (d && d.tod) || (c ? c.tod : "default");   // one write: the solo-GP draft's pick wins
-          store.set("sunsetArc", false);   // draft/challenge times are fixed ids; the arc is a separate opt-in each visit
+          if (store.get("sunsetArc", false) === true) store.set("sunsetArc", false);   // draft/challenge: drop a stale arc opt-in without minting the key
           // MIXED resets with the weather (#7319 R4, Bryce: "reset per round"): a one-off GP's
           // changeable pick never carries into a season round; only the solo-GP draft restores it.
           G.raceChangeable = !!(d && d.mixed); G.wxArcPlan = null;
