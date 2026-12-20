@@ -156,9 +156,9 @@ test("push.mjs: branch refusals, args, network classification", () => {
   assert.match(branchRefusal("claude/a:b"), /not a plain branch/);
   assert.match(branchRefusal("claude/a..b"), /not a plain branch/);
   for (const b of ["claude/fix-retro-hooks", "cursor/x-1a2b", "codex/slug"]) assert.equal(branchRefusal(b), null, b);
-  assert.deepEqual(parseArgs([]), { tail: 8, dryRun: false });
-  assert.deepEqual(parseArgs(["--tail", "3", "--dry-run"]), { tail: 3, dryRun: true });
-  assert.deepEqual(parseArgs(["--tail=0"]), { tail: 0, dryRun: false });
+  assert.deepEqual(parseArgs([]), { tail: 8, dryRun: false, open: false, fwd: {} });
+  assert.deepEqual(parseArgs(["--tail", "3", "--dry-run"]), { tail: 3, dryRun: true, open: false, fwd: {} });
+  assert.deepEqual(parseArgs(["--tail=0"]), { tail: 0, dryRun: false, open: false, fwd: {} });
   assert.match(parseArgs(["--force"]).error, /no refspec, no force/);
   assert.match(parseArgs(["origin", "x"]).error, /unknown argument/);
   assert.match(parseArgs(["--tail", "x"]).error, /whole number/);
