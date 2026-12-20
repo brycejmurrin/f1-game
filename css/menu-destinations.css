@@ -160,6 +160,9 @@ html:not([data-home-live]) :where(body:not(.desktop)[data-shape="wide"]) #overla
   flex: 1 1 0; width: auto; min-width: min-content;
   overflow-wrap: normal;
 }
+:root:where(:not([data-title-btns])) :where(body:not(.desktop)[data-shape="wide"][data-density="compact"]) #overlay #menu-secondary:has(#mb-paddock) > .bigbtn {
+  min-width: 0;
+}
 :where(body:not(.desktop)[data-shape="wide"][data-density="compact"]) #overlay #menu-retention > .bigbtn { white-space: normal; }
 /* Three tracks give the six Play and Garage buttons two complete rows. */
 @media (min-width: 700px) and (max-height: 500px) {
@@ -518,5 +521,16 @@ body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="6"] #menu-create 
 @media (pointer: coarse) and (min-width: 800px) and (max-width: 899px) and (min-height: 360px) and (max-height: 420px) {
 body[data-shape="wide"] #overlay #menu-buttons:not([data-home-rows]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+/* Five Utilities doors with PADDOCK (#13585): share the strip; min-content on four doors overflowed the phone column and dropped the 44 px floor. */
+body[data-shape="wide"] #overlay #menu-buttons #menu-secondary:has(#mb-paddock) { flex-wrap: nowrap; }
+body[data-shape="wide"] #overlay #menu-buttons #menu-secondary:has(#mb-paddock) > .bigbtn {
+  flex: 1 1 0; min-width: 0; padding-inline: calc(var(--gap) / 6); letter-spacing: -.04em;
 }
+body[data-shape="wide"] #overlay #menu-buttons #menu-secondary:has(#mb-paddock) > #mb-phonepad,
+body[data-shape="wide"] #overlay #menu-buttons #menu-secondary:has(#mb-paddock) > #mb-steerphone { flex: 1.55 1 0; }
+body[data-shape="wide"] #overlay #menu-buttons #menu-secondary:has(#mb-paddock) > #mb-paddock { flex: .85 1 0; }
+}
+/* Portrait / tablet: five utility doors wrap 3+2 so the extra tile does not add a third Utilities row. */
+body[data-shape="tall"] #overlay #menu-buttons #menu-secondary:has(#mb-paddock) > .bigbtn { flex-basis: calc(33.333% - var(--hg)); }
+#overlay #menu-buttons #menu-secondary:has(#mb-paddock) > .bigbtn { min-width: 0; }
 }
