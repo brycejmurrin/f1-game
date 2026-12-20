@@ -95,7 +95,7 @@ const HudFit = (function () {
     }
     const speedNext = speedGapNext(g.right - shift + next, (g.left + g.right) / 2 - shift,
       { l: s.left, r: s.right }, GEAR_SPEED_AIR, dockLeft);
-    if (speedNext > 0.5) {
+    if (speedNext > .5) {
       const css = (Math.ceil(speedNext * 10) / 10) + "px";
       if (speed.style.getPropertyValue("--hud-speed-gap") !== css) speed.style.setProperty("--hud-speed-gap", css);
     } else if (speed.style.getPropertyValue("--hud-speed-gap")) speed.style.removeProperty("--hud-speed-gap");
@@ -446,9 +446,9 @@ const HudFit = (function () {
       const stackTyre = (force) => {
         const tHpx = Math.max(tyreEl.getBoundingClientRect().height, 36), minTopPx = colBot + 2;
         const dockTopPx = dockL && dockL.height ? dockL.top : vpH(), roomPx = Math.max(0, dockTopPx - minTopPx - 2);
-        if (!(roomPx >= 12 && (force || dockTopPx - tHpx - 8 < minTopPx - 0.5))) return false;
+        if (!(roomPx >= 12 && (force || dockTopPx - tHpx - 8 < minTopPx - .5))) return false;
         hStyle(root, "--hud-tyre-top", (minTopPx / tyreZ).toFixed(1) + "px");
-        if (roomPx < tHpx - 0.5) hStyle(root, "--hud-tyre-max-h", (roomPx / tyreZ).toFixed(1) + "px");
+        if (roomPx < tHpx - .5) hStyle(root, "--hud-tyre-max-h", (roomPx / tyreZ).toFixed(1) + "px");
         else hUnstyle(root, "--hud-tyre-max-h");
         if (tyreEl.dataset) {
           if (roomPx < 48) tyreEl.dataset.tyreCompact = "1";
@@ -661,17 +661,16 @@ const HudFit = (function () {
   const set = (prop, cap, base) => {
     if (cap >= base) root.style.removeProperty(prop);   // fits: the player's number, untouched
     else {
-      const floor = prop === "--hud-z-dock" ? DOCK_MIN_Z : (portraitPhone && prop === "--hud-z-top") ? READABLE_Z : 0.4;
+      const floor = prop === "--hud-z-dock" ? DOCK_MIN_Z : (portraitPhone && prop === "--hud-z-top") ? READABLE_Z : .4;
       // Readout bands: ceil onto a 0.01 grid (the cap pass's zoom-1 widths
       // already make the cap independent of HUD SIZE, #2882). The dock keeps
-      // milli-rounding — heightCap already keeps BUTTON SIZE monotonic
-      // (hud-control-clearance).
-      let q = Math.round(cap * 1000) / 1000;
+      // milli steps, rounded down (hud-control-clearance).
+      let q = Math.floor(cap * 1e3 + 1e-9) / 1e3;
       if (prop === "--hud-z-top" || prop === "--hud-z-bot") {
         q = Math.ceil(cap * 100 - 1e-9) / 100;
         if (q >= base) { root.style.removeProperty(prop); return; }
       }
-      root.style.setProperty(prop, String(Math.max(floor, q)));
+      root.style.setProperty(prop, "" + Math.max(floor, q));
     }
   };
   if (canon) { set("--hud-z-top", capTop, scale); set("--hud-z-bot", capBot, scale); _fitCanon = { top: capTop, bot: capBot, topMax }; return true; }
@@ -680,7 +679,7 @@ const HudFit = (function () {
   set("--hud-z-top", capTop, scale);
   set("--hud-z-bot", capBot, scale);
   // What this window can paint: "top bot pedals steer steerKeep btnFloor" zooms, 9 = no limit (UiScale, #5206).
-  hStyle(root, "--hud-cap", [topMax, capBot, capDock, capDockS, capKeepS, btnFloor].map((n) => (n < 9 ? Math.round(n * 1000) / 1000 : 9)).join(" "));
+  hStyle(root, "--hud-cap", [topMax, capBot, capDock, capDockS, capKeepS, btnFloor].map((n) => (n < 9 ? Math.round(n * 1e3) / 1e3 : 9)).join(" "));
   // --hud-top-h is consumed in the tower's own zoom space. Re-publish AFTER
   // the cap write so CSS sees --hud-z-top and --hud-top-h in the same pass.
   // The paint pass measured it under the zoom the cap pass published, so it is
@@ -695,8 +694,9 @@ const HudFit = (function () {
   hStyle(root, "--hud-top-h", topHPub.toFixed(1) + "px");
   // The steer cap rides WITH the shared one (set()'s test): absent together, else explicit (never a fall-back
   // to --hud-z-dock). New PAINTED zoom (min()-ed) refits TYRES/LIMITS once.
-  const wantDock = Math.max(btnFloor, btnScale), zSteer = Math.round(Math.min(wantDock, Math.max(DOCK_MIN_Z, capDockS)) * 1000) / 1000;
-  if (capDock < wantDock) root.style.setProperty("--hud-z-dock-l", String(zSteer));
+  // A binding cap rounds DOWN, as set().
+  const wantDock = Math.max(btnFloor, btnScale), zSteer = Math.min(Math.round(wantDock * 1e3), Math.floor(Math.max(DOCK_MIN_Z, capDockS) * 1e3 + 1e-9)) / 1e3;
+  if (capDock < wantDock) root.style.setProperty("--hud-z-dock-l", "" + zSteer);
   else root.style.removeProperty("--hud-z-dock-l");
   if (Math.abs(Math.min(zSteer, wantDock) - zDockPubS) > 1e-6 && capDock < wantDock) { fitLets._fitKey = ""; fitLets._fitWait = 0; fitLets._fitPending = true; }
   // The dock paints at max(--hud-btn-floor, BUTTON SIZE) (css/touch-controls.css),
@@ -781,7 +781,7 @@ const HudFit = (function () {
     const secR = els.hudSectors.getBoundingClientRect();
     const brLeft = boostRightLeft();
     const left = Number.isFinite(brLeft) ? brLeft : dockLeftOf();
-    if (secR.width && Number.isFinite(left) && secR.right > left - DOCK_AIR + 0.5) {
+    if (secR.width && Number.isFinite(left) && secR.right > left - DOCK_AIR + .5) {
       zTop = zPaint();
       if (zTop > 0) {
         // Absolute clear from the right-dock edge — never stack += grow on a
@@ -816,7 +816,7 @@ const HudFit = (function () {
         if (!(r.width && r.height)) continue;
         if (intrudes(secR, r)) worst = Math.max(worst, secR.right - (r.left - margin));
       }
-      if (!(worst > 0.5)) break;
+      if (!(worst > .5)) break;
       const zSec = zPaint() || 1;
       secEl.style.maxWidth = Math.max(48, (secR.width - worst) / zSec).toFixed(1) + "px";
     }
@@ -827,7 +827,7 @@ const HudFit = (function () {
       if (!(r.width && r.height)) continue;
       if (intrudes(secR, r)) worst = Math.max(worst, secR.right - (r.left - margin));
     }
-    if (worst > 0.5) {
+    if (worst > .5) {
       const brLeft = boostRightLeft();
       const left = Number.isFinite(brLeft) ? brLeft : dockLeftOf();
       if (Number.isFinite(left) && !(mapClear && secR.left - worst < mapClear)) {
@@ -1018,7 +1018,7 @@ function phoneFitStampSync(scale, force) {
     const live = secEl.currentCSSZoom > 0 ? secEl.currentCSSZoom : zTop;
     const z = Math.min(zTop, live) || 1;
     const worst = secR.right - (br.left - DOCK_AIR);
-    if (!(worst > 0.5)) return false;
+    if (!(worst > .5)) return false;
     const curW = secR.width / z;
     secEl.style.maxWidth = Math.max(48, curW - worst / z).toFixed(1) + "px";
     void secEl.offsetHeight;
@@ -1146,8 +1146,8 @@ function fitHud() {
         const ann = els.announce;
         if (ann && !manualHud(ann) && !ann.hidden && !ann.hasAttribute("data-lane-collapsed")) {
           const a = ann.getBoundingClientRect();
-          if (a.width > 0 && s.width && s.left < a.right - 0.5 && a.left < s.right - 0.5
-              && s.top < a.bottom - 0.5 && a.top < s.bottom - 0.5) clash = true;
+          if (a.width > 0 && s.width && s.left < a.right - .5 && a.left < s.right - .5
+              && s.top < a.bottom - .5 && a.top < s.bottom - .5) clash = true;
         }
       }
     }
