@@ -5330,7 +5330,7 @@ function updateCar(c, dt, ranked) {
       if (up && c.gear < gears && c.shiftT <= 0) {
         c.gear++; c.shiftT = drive?.shift ?? 0.1;
         if (soundOn && c.local) GameAudio.shift(true);
-        if (c.local) VisualShiftCues.upshift();
+        if (c.local && typeof VisualShiftCues !== "undefined" && VisualShiftCues.upshift) VisualShiftCues.upshift();
       }
       if (down && c.gear > 1 && c.shiftT <= 0) { c.gear--; c.shiftT = drive?.shift ?? 0.1; if (soundOn && c.local) GameAudio.shift(false); }
       const hi = drive ? drive.high(c.gear, vT) : gearHi(c.gear), lo = drive ? drive.high(c.gear - 1, vT) : gearLo(c.gear);
@@ -5763,7 +5763,7 @@ function updateCarLongitudinal(c, dt, S) {
     const ng = S.classDrive ? S.classDrive.autoGear(c, vTop()) : naturalGear(gearSpeed);
     if (S.classDrive && ng > c.gear) c.shiftT = S.classDrive.shift;
     if (c.local && c.human && ng !== c.gear && state === "race" && soundOn) GameAudio.shift(ng > c.gear);   // your gearbox, not a VS FRIEND rival's
-    if (c.local && c.human && ng > c.gear) VisualShiftCues.upshift();
+    if (c.local && c.human && ng > c.gear && typeof VisualShiftCues !== "undefined" && VisualShiftCues.upshift) VisualShiftCues.upshift();
     c.gear = ng;
   }
   c.rpm = S.classDrive ? S.classDrive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear, gearSpeed);
@@ -7685,7 +7685,7 @@ function render(dt) {
     // portrait (js/camera/fov-fit.js). cine stays authored / uncapped.
     _fovO.cine = cine; _fovO.boost = camFovBoost * Math.PI / 180; fovY = CamFovFit.fitFovY(camFov * Math.PI / 180, gfx.aspect, _fovO);
   }
-  const photoLens = PhotoStudio.lens?.();
+  const photoLens = typeof PhotoStudio !== "undefined" ? PhotoStudio.lens?.() : null;
   if (photoLens?.mm) fovY = PhotoStudio.focalFov(photoLens.mm, gfx.aspect);
   // Per-camera near plane. Depth precision follows the near:far RATIO, so a low
   // near spends it in the first metres and distant coplanar geometry z-fights.
@@ -7699,7 +7699,7 @@ function render(dt) {
   if (homeTrack && !dbgCam) { const view = uiExperience.trackCamera(); _mProj[8] = view.shiftX; _mProj[9] = view.shiftY; }
   V3.rolledUpTo(_camUp, camEye, camTgt, feel.camRoll);
   M4.lookAtTo(_mView, camEye, camTgt, _camUp);
-  { const _ps = PhotoStudio.sampling(); if (_ps) _ps.project(_mProj, _mView, gfx.width, gfx.height); }
+  { const _ps = typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null; if (_ps) _ps.project(_mProj, _mView, gfx.width, gfx.height); }
   M4.mulTo(_mVP, _mProj, _mView);
   // inv VP: sky rays always; god-rays when live. inv Proj: post AND TLX's
   // main-view reconstruction, even after tier 4 sheds all view-space post.
@@ -8660,11 +8660,11 @@ function tickBody(now) {
   let dt = Math.max(0, Math.min((now - lastFrame) / 1000, 1 / 4));   // clamp big gaps (tab resume) and a non-monotonic rAF stamp
   const _dtMs = now - lastFrame;
   lastFrame = now;
-  const photoSample = PhotoStudio.sampling();
+  const photoSample = typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null;
   if (photoSample && !netPlay.active()) {
     // Keep gamepad Back available while the sampled scene is frozen.
     Input.poll();
-    if (PhotoStudio.sampling() === photoSample && photoSample.pump) render(0); VisualShiftCues.clear();   // no hud tick (#13993)
+    if ((typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null) === photoSample && photoSample.pump) render(0); if (typeof VisualShiftCues !== "undefined") VisualShiftCues.clear();   // no hud tick (#13993)
     return;
   }
   // Adaptive resolution: only govern while actively rendering a race. RenderRate.drew(): an interval after a skipped rAF carries no draw, so it is not evidence.
@@ -8673,8 +8673,8 @@ function tickBody(now) {
     PerfGov.tick(_dtMs, drew);
     if (drew) FieldLod.updateModelBudget(_dtMs, gfx.height, PerfGov);
   }
-  GfxQuality.setCinema(setupPreviewOn || photoState.mode || replayBuf.isScrubbing());   // CINEMA: garage / photo / replay (EXTREME only)
-  PerfSpans.begin("input"); Input.poll(); BrakeCue.tick(); DrivingCues.tick(); PerfSpans.end("input");
+  if (typeof GfxQuality !== "undefined") GfxQuality.setCinema(setupPreviewOn || photoState.mode || replayBuf.isScrubbing());   // CINEMA: garage / photo / replay (EXTREME only)
+  PerfSpans.begin("input"); Input.poll(); BrakeCue.tick(); if (typeof DrivingCues !== "undefined") DrivingCues.tick(); PerfSpans.end("input");
   onboard.tick(dt);   // coach marks; the TV director ticks after the physics step (below)
   // Multiplayer runs BEFORE the paused gate, and the gate below lets it through,
   // because a shared world cannot be stopped by one player opening a menu: the
@@ -8687,7 +8687,7 @@ function tickBody(now) {
     return;
   }
   if ((paused || UiExperience.resumeHolding(dt)) && !netPlay.active()) {   // …or the solo RESUME countdown (js/ui/experience.js) still runs
-    director.tick(0); VisualShiftCues.clear();   // holds its shot (a pause-menu camera still releases it); no hud tick (#13993)
+    director.tick(0); if (typeof VisualShiftCues !== "undefined") VisualShiftCues.clear();   // holds its shot (a pause-menu camera still releases it); no hud tick (#13993)
     // Nothing downstream reads the pad's edge latches while we are parked here,
     // so drop them rather than let a pause-menu button-mash queue up and fire
     // in one burst on the first frame after RESUME (see Input.clearEdges). Kept through the countdown: RECOVER CAR's request waits it out.
