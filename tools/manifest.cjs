@@ -483,7 +483,7 @@ const CSS = [
   "css/career.css",
   "css/data.css",
   "css/appearance-studio.css", "css/screen-arranger.css", "css/watch-transport.css", "css/career-experience.css",
-  "css/garage-experience.css", "css/photo-studio.css", "css/experience.css",
+  "css/garage-experience.css", "css/photo-studio.css", "css/experience.css", "css/paddock.css",
   "css/editor.css",         // the TRACK DESIGNER screen (td-*); deferred like data.css
   "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css",
   "css/ghost-challenge.css",   // #13569 BEAT THIS GHOST card + results strip
@@ -508,7 +508,7 @@ const CSS_DEFERRED = [
   "css/track-detail.css", "css/career.css", "css/data.css", "css/editor.css",
   "css/appearance-studio.css", "css/screen-arranger.css", "css/watch-transport.css",
   "css/career-experience.css", "css/garage-experience.css",
-  "css/photo-studio.css", "css/experience.css", "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css", "css/ghost-challenge.css",
+  "css/photo-studio.css", "css/experience.css", "css/paddock.css", "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css", "css/ghost-challenge.css",
   "css/dialogs.css", "css/settings.css", "css/settings-controls.css",
   "css/dialog-platform.css", "css/save-health.css", "css/select.css", "css/race-setup.css",
 ];
@@ -1607,6 +1607,7 @@ const LAZY_RESULTS_SHEET = [
   "js/share/share-card.js",        // ShareCard: Daily shareCard() loads this group first
   "js/share/share-card-chips.js",
   "js/race/stewards-report.js",    // StewardsReport: journal → steward rows, season clean tally (#13575)
+  "js/social/paddock.js",          // Paddock (+ Paddock.Ui): no-login mini-league (#13585); the title door and #paddock= load this group
   "js/ui/results-coach.js",        // ResultsCoach: STEWARDS / COACH INSIGHT cards results-sheet destructures at eval
   "js/career/career-media.js",   // CareerMedia: post-race press rules (#13577)
   "js/career/career-media-ui.js", // CareerMediaUi: post-race press card (#13577)

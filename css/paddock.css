@@ -1,0 +1,16 @@
+/* Paddock mini-league sheet */
+@layer overlays {
+  #paddock-sheet {
+    max-width: min(420px, 100vw - 2 * var(--safe-inline, 16px));
+    width: 100%;
+    padding: var(--gap);
+    gap: calc(var(--gap) / 2);
+  }
+  /* [open] only: an unscoped display beats the components-layer :not([open]) hide. */
+  #paddock-sheet[open] { display: grid; }
+  #paddock-sheet input,
+  #paddock-sheet textarea {
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
