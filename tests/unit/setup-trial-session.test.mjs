@@ -35,7 +35,13 @@ function fixture() {
     G.cars = [G.player]; G.state = 'count';
   };
   G.startRace = async () => { state.starts++; fresh(); };
-  const box = vm.createContext({ PhysicsConsts: { REVISION: 12 }, Teams: { LIST: [{ id: 'haas' }] }, SetupTune: { get: () => state.tune }, SessionPhys: vm.runInContext('SessionPhys', recordBox) });
+  state.quits = 0; state.tails = []; state.announced = []; state.careers = 0;
+  // Like game.js on a software raster: the quit tail is DEFERRED and resets flow/session, then runs `then`.
+  G.quitToMenu = then => { state.quits++; G.state = 'menu'; G.practice = false;
+    state.tails.push(() => { G.flow = 'gp'; G.session = 'race'; if (then) then(); }); };
+  G.announce = text => state.announced.push(text);
+  G.openCareer = () => state.careers++;
+  const box = vm.createContext({ Log: { warn() {} }, PhysicsConsts: { REVISION: 12 }, Teams: { LIST: [{ id: 'haas' }] }, SetupTune: { get: () => state.tune }, SessionPhys: vm.runInContext('SessionPhys', recordBox) });
   ensureGameModes(box);
   vm.runInContext(source, box);
   const runtime = vm.runInContext('SetupTrialSession', box).create(G);
@@ -95,7 +101,8 @@ test('parts, tune, physics and settings changes while awaiting restart never arm
     assert.equal(h.runtime.pending(), true);
     change(h); h.fresh(); pending.resolve(true);
     assert.equal((await result).ok, false); assert.equal(h.state.begins, 0);
-    assert.equal(h.runtime.context(), null); assert.equal(h.G.practice, true, 'rejected comparison stays unscored');
+    assert.equal(h.runtime.context(), null);
+    assert.equal(h.state.quits, 1, '#13993: a rejected comparison ends its TT (no leftover session to score)');
   }
 });
 
@@ -109,11 +116,11 @@ test('fresh trial accepts reordered part keys and rejects reordered part arrays'
       h.fresh();
     };
     const result = await h.runtime.restart(h.options());
-    outcomes.push({ ok: result.ok, begins: h.state.begins, practice: h.G.practice });
+    outcomes.push({ ok: result.ok, begins: h.state.begins, quits: h.state.quits });
   }
   assert.deepEqual(outcomes, [
-    { ok: true, begins: 1, practice: true },
-    { ok: false, begins: 0, practice: true },
+    { ok: true, begins: 1, quits: 0 },
+    { ok: false, begins: 0, quits: 1 },
   ]);
 });
 
@@ -221,4 +228,57 @@ test('#11262 B2: a refused restart that superseded a still-starting one restores
   slow.resolve(false);
   assert.equal((await first).ok, false);
   assert.deepEqual({ teamIdx: G.teamIdx, flow: G.flow, session: G.session }, { teamIdx: 3, flow: 'gp', session: 'race' });
+});
+
+test('#13993: every post-start fail ends the trial session and hands back the pre-call seat and mode', async () => {
+  for (const change of [g => { g.player.speed = 30; }, g => { g.cars.push({}); }, g => { g.tyres.level = () => 'real'; }]) {
+    const { G, state, runtime, options, fresh } = fixture();
+    G.teamIdx = 3; G.flow = 'gp'; G.session = 'race';
+    G.startRace = async () => { state.starts++; fresh(); change(G); };
+    const result = await runtime.restart(options());
+    assert.equal(result.ok, false); assert.equal(state.begins, 0);
+    assert.equal(state.quits, 1, 'the half-made TT is ended, not left running');
+    assert.equal(G.state, 'menu'); assert.equal(G.practice, false);
+    state.tails.splice(0).forEach(tail => tail());   // the deferred quit tail, then the re-seat
+    assert.deepEqual(state.announced, [result.reason.toUpperCase()]); assert.equal(state.careers, 0);
+    assert.deepEqual({ teamIdx: G.teamIdx, flow: G.flow, session: G.session }, { teamIdx: 3, flow: 'gp', session: 'race' });
+    assert.equal(runtime.active(), false); assert.equal(runtime.pending(), false);
+  }
+  const h = fixture();   // a setup change while starting is a post-start fail too
+  h.G.teamIdx = 3;
+  h.G.startRace = async () => { h.state.starts++; h.fresh(); h.state.tune = { ...h.state.tune, arbF: 9 }; };
+  assert.equal((await h.runtime.restart(h.options())).ok, false);
+  h.state.tails.splice(0).forEach(tail => tail());
+  assert.equal(h.state.quits, 1); assert.equal(h.G.teamIdx, 3); assert.equal(h.G.session, 'race');
+});
+
+test('#13993: a failed pre-season test re-seats the career flow AFTER the deferred quit tail and records no lap', async () => {
+  const { G, state, runtime, options, fresh } = fixture();
+  G.teamIdx = 2; G.flow = 'career'; G.session = 'race';
+  let laps = 0;
+  G.startRace = async () => { state.starts++; fresh(); G.cars.push({}); };
+  const result = await runtime.restart({ ...options(), parts: { engine: 'era' }, onEnd: () => laps++ });
+  assert.equal(result.ok, false);
+  state.tails.splice(0).forEach(tail => tail());
+  assert.deepEqual({ teamIdx: G.teamIdx, flow: G.flow, session: G.session }, { teamIdx: 2, flow: 'career', session: 'race' });
+  assert.equal(state.careers, 1, 'the career hub reopens');
+  runtime.cancel();
+  assert.equal(laps, 0, 'a failed test hands back no lap');
+});
+
+test('#13993: a session another flow took over mid-start is neither ended nor re-seated', async () => {
+  const { G, state, runtime, options, fresh } = fixture();
+  G.teamIdx = 3;
+  G.startRace = async () => { state.starts++; fresh(); G.flow = 'career'; G.session = 'race'; G.teamIdx = 5; };
+  const result = await runtime.restart(options());
+  assert.equal(result.ok, false); assert.equal(result.reason, 'Another session now owns the game.');
+  assert.equal(state.quits, 0);
+  assert.deepEqual({ teamIdx: G.teamIdx, flow: G.flow, session: G.session }, { teamIdx: 5, flow: 'career', session: 'race' });
+});
+
+test('#13993: a refused (never-started) start does not quit to the menu', async () => {
+  const { G, state, runtime, options } = fixture();
+  G.startRace = () => { state.starts++; return false; };
+  assert.equal((await runtime.restart(options())).ok, false);
+  assert.equal(state.quits, 0);
 });
