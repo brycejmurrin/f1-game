@@ -23,11 +23,13 @@ function rig({ pausedFirst }) {
   const classes = new Set();
   const body = { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) }, hasAttribute: () => false };
   const box = { setAttribute() {} }, pausemenu = { hidden: true, contains: () => false }, garage = { hidden: true };
+  const layers = Object.fromEntries(["hud", "pausebtn", "btn-cam", "hud-restore"].map((id) => [id, { inert: false }])), docks = [{ inert: false }, { inert: false }];
+  body.ownerDocument = { querySelectorAll: (sel) => (sel === ".dock-grp" ? docks : []) };
   const calls = [];
   let ctx;
   ctx = vm.createContext({
     document: { body, activeElement: null },
-    $: (id) => (id === "carsetup" ? garage : box),
+    $: (id) => (id === "carsetup" ? garage : layers[id] || box),
     // css/responsive.css: the blocker shows in portrait unless body.rotate-ok
     getComputedStyle: () => ({ display: classes.has("rotate-ok") || !ctx.rotateBlockMql.matches ? "none" : "flex" }),
     requestAnimationFrame: () => 0,
@@ -41,7 +43,7 @@ ${symbolSource("function racePortrait(").split("\n")[0]}   // a one-line declara
 function setPaused(p, why) { calls.push([p, why]); if (!paused || !p) rotatePauseOnly = !!p && why === "rotate-block"; paused = p; els.pausemenu.hidden = !p; syncRotateBlocker(false); }
 function setPortraitOk(on) { if (on) document.body.classList.add("rotate-ok"); syncRotateBlocker(true); }`, ctx, { filename: absSrc(GAME_REL) });
   if (pausedFirst) pausemenu.hidden = false;   // the player's own card is up
-  return { ctx, pausemenu, calls };
+  return { ctx, pausemenu, calls, layers, docks };
 }
 
 test("RACE IN PORTRAIT resumes a race the blocker alone paused", () => {
@@ -104,4 +106,28 @@ test("a quit that zeroes paused directly leaves no stale claim for the next race
   ctx.racePortrait();
   assert.equal(ctx.paused, true);
   assert.equal(pausemenu.hidden, false);
+});
+
+test("the HUD, touch docks and race buttons are inert only while the blocker shows (#13926)", () => {
+  const { ctx, layers, docks } = rig({ pausedFirst: false });
+  const inert = () => [...Object.values(layers), ...docks].map((el) => el.inert);
+  const all = (v) => Array(6).fill(v);
+  ctx.syncRotateBlocker(true);
+  assert.deepEqual(inert(), all(true), "portrait: nothing under the blocker stays focusable");
+  ctx.rotateBlockMql.matches = false; ctx.syncRotateBlocker(true);   // rotate back to landscape
+  assert.deepEqual(inert(), all(false), "landscape: the HUD is live again");
+  ctx.rotateBlockMql.matches = true; ctx.syncRotateBlocker(false);
+  ctx.racePortrait();   // RACE IN PORTRAIT clears the blocker through setPortraitOk
+  assert.deepEqual(inert(), all(false), "dismissing the blocker lifts inert too");
+});
+
+test("the blocker never lifts an inert another owner set (compat recovery, survey-hud)", () => {
+  const { ctx, layers } = rig({ pausedFirst: false });
+  ctx.rotateBlockMql.matches = false;
+  layers.hud.inert = true;   // compatibility-recovery.js inerts the HUD under its overlay
+  ctx.syncRotateBlocker(false);
+  assert.equal(layers.hud.inert, true, "an inactive blocker leaves it alone");
+  ctx.rotateBlockMql.matches = true; ctx.syncRotateBlocker(true);
+  ctx.rotateBlockMql.matches = false; ctx.syncRotateBlocker(true);
+  assert.equal(layers.hud.inert, true, "the blocker's round trip does not clear it either");
 });

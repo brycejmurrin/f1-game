@@ -663,3 +663,17 @@ test("LIGHT and SYSTEM-light: car setup's UNLIMITED button (on) clears 4.5:1 thr
   assert.ok(r >= 4.5, `.cs-unlimited-btn.on ${light} is ${r.toFixed(2)}:1 on its tint over LIGHT --bg`);
   assert.ok(ratio(resolve(dark), ground) < 3, "anti-vacuity: the dark ink #0c8 fails LIGHT (~1.6:1)");
 });
+
+/* ── 5. the GAS pedal's LABEL on its own fill (#13926, archive#76 finding 6) ──
+ * Text, so 1.4.3's 4.5:1. White (--text) on --gas-lit was 2.25:1 and ~3.1:1 on the idle green; the label now
+ * wears --hud-ink-dark. Each fill is composited over BLACK, the darkest backdrop and so the worst one for dark ink. */
+test("the GAS pedal label reads at 4.5:1 on its idle and lit fills", () => {
+  const throttle = read("css/touch-controls.css").match(/^#btn-throttle \{[^}]*\}/m)?.[0] || "";
+  const ink = throttle.match(/(?:^|[;{\s])color:\s*(var\(--[\w-]+\))/)?.[1], idle = throttle.match(/--idle:\s*(rgba\([^)]*\))/)?.[1];
+  assert.equal(ink, "var(--hud-ink-dark)", "#btn-throttle names its dark label ink (white failed 4.5:1)");
+  const black = { rgb: [0, 0, 0], a: 1 };
+  for (const [name, fill] of [["idle", idle], ["lit", "var(--gas-lit)"]]) {
+    const r = ratio(over(resolve(ink), black), over(resolve(fill), black));
+    assert.ok(r >= 4.5, `GAS ${name}: ${r.toFixed(2)}:1`);
+  }
+});

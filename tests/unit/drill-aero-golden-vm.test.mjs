@@ -39,8 +39,11 @@ const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.c
 // steps 47 → 48 (#13582): js/race/pit-delta.js is one more LAZY_RACE_SESSION script, one more load tick;
 // every row and `ended` unchanged (only `steps` differed).
 // steps 48 → 49 (#13592): js/career/rival-heat.js is one more LAZY_RACE_SESSION script, one more load tick;
-// steps 49 → 50 (#13589): js/lighting/sunset-progress.js is one more LAZY_RACE_SESSION script, one more load tick;
-// every row and `ended` unchanged (only `steps` differed; CI run 50552188544 measured 50 on the merged tip).
+// every row and `ended` unchanged (only `steps` differed).
+// steps 49 → 50 (#13588): js/race/rubber-level.js is one more LAZY_RACE_SESSION script, one more load tick;
+// every row and `ended` unchanged (only `steps` differed).
+// steps stay 50 (#13589): js/lighting/sunset-progress.js joined LAZY_RACE_SESSION, but the merge with #13588
+// measured 50 (CI run 50552188544 and the local VM agree); every row and `ended` unchanged.
 const GOLDEN = {
   steps: 50,
   rows: [

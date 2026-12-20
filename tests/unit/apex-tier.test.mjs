@@ -468,8 +468,9 @@ test("cloudShadowHi off builds today's lit shader under today's key; on samples 
   // Pin the normalized executable shader text before moving the PBR and cloud leaves.
   const digest = (w) => createHash("sha256").update(code(w)).digest("hex");
   // #10215: +1e-5 half-vector / pow clamp moved both pins (off a5abf9bc → 08ee4201, on 8ce7a41e → 318bd2d9).
-  assert.equal(digest(off.wgsl), "08ee4201b05f7179e8eab908299180d55e02c70160eb72d0091f8d39ae4738e0");
-  assert.equal(digest(on.wgsl), "318bd2d92141f91b24270c258f0773f2acdf32b857ce000a414d6455e27e1834");
+  // #13588: the rubber rescale on the road moved both (off 08ee4201 → a1351072, on 318bd2d9 → 63fec493).
+  assert.equal(digest(off.wgsl), "a13510726f612411e6103cfea45d6832c3344ceb3d7ffdf8300960e0b2fe1fdb");
+  assert.equal(digest(on.wgsl), "63fec493cc8f85040c58da5d0e3e29cdb99c6271a01acb65233e9a599f2effc1");
   assert.equal(on.key, "tlx-lit+cloud", "a different program never shares a cache key");
   assert.match(on.wgsl, /127\.1/, "the sky hash family");
   assert.match(on.wgsl, /0\.0028/, "the sky's drift1");

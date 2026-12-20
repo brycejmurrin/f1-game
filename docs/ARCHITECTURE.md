@@ -140,6 +140,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `mirror-pass.js` | `MirrorPass` | tag | HUD rear-view mirror and broadcast picture-in-picture. |
 | `lod-select.js` | `LodSelect` | DEFERRED:webgl2 | LodSelect (#6547 step 6): THE per-frame cell pick for instanced batches. |
 | `soft-waiters.js` | `SoftWaiters` | DEFERRED:three | SoftWaiters: the one blit-generation waiter core. |
+| `lamp-streak.js` | `LampStreak` | DEFERRED:three | LampStreak: wet-night lamp streaks (#13587) — the analytic stretched reflection TLX's road shader draws where SSR is shed. |
 | `puddles.js` | `Puddles` | LAZY_AGENT | Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror (GLX glsl-lit.js, TLX tsl-lit.js, WGX wgsl-chunks.js). |
 | `mesh-detail-subdivide.js` | `MeshDetailSubdivide` | LAZY_TRACK_BUILD | MeshDetailSubdivide: the Loop and modified-Butterfly body of MeshDetail.subdivide (creases, corners, limit, keepBounds). |
 | `mesh-detail.js` | `MeshDetail` | LAZY_TRACK_BUILD | MeshDetail: the shared geometry-refinement kit for procedural meshes (subdivide, bevel, normals, simplify). |
@@ -453,6 +454,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `pit-strategy.js` | `PitStrategy` | LAZY_RACE_SESSION | PIT STRATEGY (#7883 R10): the race state the stint planner reads and the weather call. rivalsOf, wetLapsToStop, replan and think are AiPitWall (#7930 m6);… |
 | `pit-lane.js` | `PitLane` | LAZY_RACE_SESSION | PIT LANE: the other half of the sentence js/physics/tyre-model.js opened. |
 | `engineer.js` | `RaceEngineer` | LAZY_RACE_SESSION | RACE ENGINEER: the voice that makes the tyre model legible. |
+| `rubber-level.js` | `RubberLevel` | LAZY_RACE_SESSION | RubberLevel (#13588): how rubbered-in the racing line is, 0..1, from the field's lap counters. |
 | `pit-delta.js` | `PitDelta` | LAZY_RACE_SESSION | PIT-WALL DELTA (#13582): the signed seconds behind the STRATEGY panel's UNDERCUT and COVER cues, and the three radio replies that answer them. |
 | `radio-lines.js` | `RadioLines` | LAZY_RACE_SESSION | RADIO LINES: the phrasebook the race engineer and the TV commentator speak from (js/race/race-radio.js decides WHEN; this decides the WORDS). |
 | `race-facts.js` | `RaceFacts` | LAZY_RACE_SESSION | RACE FACTS: what is happening in the race, as numbers and events a radio can talk about (js/race/race-radio.js is the only reader). |
@@ -480,6 +482,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `real-replay.js` | `RealReplay` | LAZY_REAL_RACE | REAL REPLAY (RealReplay.create(G)) Recreates a real Grand Prix from OpenF1's car positions: every car posed each frame where it really was (x/y traces fitted… |
 | `real-race-pace.js` | `RealRacePace` | LAZY_REAL_RACE | REAL RACE PACE (RealRacePace): pure timing-script helpers for lap maps, pace tables, the scripted pit plan and the closed-loop multiplier. |
 | `real-race.js` | `RealRaceBody` | LAZY_REAL_RACE | REAL RACE body (RealRaceBody.create(G), LAZY_REAL_RACE; game.js holds the RealRace boot stub, js/race/real-race-boot.js, which creates this once it lands)… |
+| `real-weekend.js` | `RealWeekend` | LAZY_REAL_RACE | THIS WEEKEND (#13594): a real Grand Prix weekend turned into three challenges. |
 | `drill-fork.js` | `DrillFork` | LAZY_DRILL_FORK | DrillFork: the what-if service for the strategy drills (#6559 step B2, §1d; design #6554 §0b). |
 
 **`js/workers/`**

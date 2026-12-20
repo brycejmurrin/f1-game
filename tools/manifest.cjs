@@ -1039,6 +1039,7 @@ const DEFERRED = {
     "js/render/three/tsl-lamp-grid.js",   // TLXShaders.lampGrid: the per-chunk lamp uploads, read by tsl-lit at factory time
     "js/render/three/tsl-road-marks.js",   // TLXShaders.roadMarkings: the painted road lines + pit lane Fn, read by tsl-lit at factory time
     "js/render/three/tsl-pbr.js",          // TLXShaders.pbr: BRDF and cloud nodes built by the lit factory
+    "js/render/shared/lamp-streak.js",     // LampStreak: wet-night lamp streaks (#13587), read by tsl-lit at factory time (guarded)
     "js/render/three/tsl-lit.js",
     "js/render/three/tsl-sky.js",
     "js/render/three/tsl-fx.js",
@@ -1161,6 +1162,7 @@ const LAZY_REAL_RACE = [
   "js/race/real-replay.js",    // RealReplay.create(G): the field posed from OpenF1 positions — WATCH / HIGHLIGHTS (the director starts it)
   "js/race/real-race-pace.js", // RealRacePace: pure timing-script helpers RealRace drives (lap maps, tables, pace multiplier)
   "js/race/real-race.js",      // RealRaceBody.create(G): a real Grand Prix replayed from its timing script (the stub creates it)
+  "js/race/real-weekend.js",   // RealWeekend: pure THIS WEEKEND detection + per-day challenge from the real calendar (#13594)
 ];
 const LAZY_REAL_RACE_EDGES = [
   ["js/race/tv-graphics.js", "js/race/replay-broadcast.js"],
@@ -1257,6 +1259,7 @@ const LAZY_RACE_SESSION = [
   "js/race/pit-strategy.js",   // PitStrategy (#7883 R10): the plan/re-cut/box-call half; PitLane.create(G) creates it
   "js/race/pit-lane.js",
   "js/race/engineer.js",
+  "js/race/rubber-level.js",   // RubberLevel (#13588): pure racing-line rubber level from lap counters; frame.rubberLevel feeds TLX
   "js/race/pit-delta.js",      // PitDelta (#13582): STRATEGY panel undercut/overcut seconds + BOX/STAY OUT/COVER; HudStrategy reads it at call time
   "js/career/rival-heat.js",  // RivalHeat (#13592): contract-rival heat; AiDrive and Career.settleRound read it at call time (typeof-guarded)
   "js/race/radio-lines.js",

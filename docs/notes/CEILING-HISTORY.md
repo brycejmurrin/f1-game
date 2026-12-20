@@ -4798,3 +4798,7 @@ Fragment: `ratchets.d/claude--r10-lane-contract.json`.
 ## 2026-12-19 — PR #13914 (claude/monaco-tunnel-audio-13572): #13572 Monaco tunnel send
 
 `(tree) eagerCodeBytes` 4160753 → **4160880** (+127). The generated boot roster lists the new lazy module `js/audio/tunnel-send.js` (+80; no extraction removes a roster path) and `js/core/lazy-bundles.js` gains its one-line live-G bind (+47). Orchestrator pick A under Bryce's grant, with `ratchet-raise` (#13572 comment 7866149775).
+## 2026-12-19 — PR (claude/lamp-streak-13587): #13587 wet-night lamp streaks (TLX)
+
+`js/render/three/tsl-lit.js lines` 3455 → **3459** (+4), `(tree) eagerCodeBytes` 4047789 → **4047824** (+35), `(tree) typeofGuards` 2362 → **2364** (+2). Within the commit hook's absorb: tsl-lit's three LampStreak hook lines, the generated sw.js render list naming the new deferred `js/render/shared/lamp-streak.js`, and its two optional-global guards (`LampStreak`, `PerfGov`). Orchestrator ruling (a) on #13587.
+Fragment: `ratchets.d/claude--lamp-streak-13587.json`.

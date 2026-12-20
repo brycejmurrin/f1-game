@@ -5105,6 +5105,11 @@
       "roster": "LAZY_REAL_RACE"
     },
     {
+      "path": "js/race/real-weekend.js",
+      "global": "RealWeekend",
+      "roster": "LAZY_REAL_RACE"
+    },
+    {
       "path": "js/race/reliability.js",
       "global": "Reliability",
       "roster": "LAZY_RACE_SESSION"
@@ -5117,6 +5122,11 @@
     {
       "path": "js/race/retired-card.js",
       "global": "RetiredCard",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
+      "path": "js/race/rubber-level.js",
+      "global": "RubberLevel",
       "roster": "LAZY_RACE_SESSION"
     },
     {
@@ -5328,6 +5338,11 @@
       "path": "js/render/shared/lamp-chunks.js",
       "global": "LampChunks",
       "roster": "tag"
+    },
+    {
+      "path": "js/render/shared/lamp-streak.js",
+      "global": "LampStreak",
+      "roster": "DEFERRED:three"
     },
     {
       "path": "js/render/shared/light-budget.js",
