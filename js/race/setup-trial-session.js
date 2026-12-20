@@ -71,7 +71,7 @@ const SetupTrialSession = (() => {
       if (reason) return { ok: false, reason };
       const team = Teams.LIST.findIndex(t => t.id === o.teamId);
       if (team < 0 || !same(SetupTune.get(o.teamId), o.tune)) return { ok: false, reason: "The proposed team or setup changed." };
-      // The pre-call seat and mode: a session that never started hands them back (a refused start leaks no TT).
+      // The pre-call seat and mode, handed back on every fail we own (#13993).
       // A restart that supersedes one still starting inherits ITS prior, not the TT seat that one just took.
       const prior = operation && !operation.started && operation.prior || { teamIdx: G.teamIdx, flow: G.flow, session: G.session };
       const op = { generation: ++generation, isCurrent: o.isCurrent, pending: true, prior,
@@ -79,7 +79,14 @@ const SetupTrialSession = (() => {
       operation = op; initial = null;
       const seat = p => { G.teamIdx = p ? p.teamIdx : team; GameModes[p ? "restore" : "enter"](G, p || "tt"); };
       seat(null);
-      const fail = reason => { if (operation === op) { operation = null; initial = null; if (!op.started) seat(prior); } return { ok: false, reason }; };
+      // A started TT we own ends first; its `then` re-seats after the quit tail resets flow/session.
+      const fail = (reason, foreign) => {
+        if (operation !== op) return { ok: false, reason };
+        operation = initial = null;
+        if (!foreign && !op.started) seat(prior);
+        else if (!foreign) G.quitToMenu(() => { seat(prior); if (prior.flow === "career") G.openCareer(); G.announce(reason.toUpperCase(), 4, "warning"); });
+        return { ok: false, reason };
+      };
       try {
         if (!current(op)) return fail("Setup trial was cancelled.");
         const before = staging(o.teamId);
@@ -88,8 +95,8 @@ const SetupTrialSession = (() => {
         if (!current(op)) return fail("Setup trial was superseded.");
         if (outcome === false || (outcome && outcome.kind && outcome.kind !== "committed")) return fail("The fresh session did not start.");
         op.started = true;
-        if (G.flow !== "gp" || G.session !== "tt") return fail("Another session now owns the game.");
-        // Even a rejected comparison owns an unscored TT, never a leaderboard attempt.
+        if (G.flow !== "gp" || G.session !== "tt") return fail("Another session now owns the game.", true);
+        // Unscored from here; a rejected comparison is ended by fail().
         G.practice = true; G.records.invalidate();
         if (!same(before, staging(o.teamId)) || restricted() || !stable()) return fail("Setup, parts or session settings changed while starting.");
         const c = G.player, info = c && G.tyres.info(c), base = staticContext();
