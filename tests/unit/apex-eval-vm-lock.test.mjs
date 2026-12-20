@@ -9,6 +9,7 @@ import { once } from "node:events";
 import path from "node:path";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const MCP = path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs");
 const LIVE_BROWSER = "88 node /opt/cursor/node_modules/@playwright/mcp/cli.js --headless\n"
@@ -71,8 +72,7 @@ test("parallel VM calls share two slots and cancellation keeps JSON-RPC ID types
 // #13911 member 2: a warm per-track VM inside one server.
 test("warm VM: the second read-only call skips createGame, a mutating expr goes cold and leaks nothing, a tree change re-boots", async () => {
   const fs = await import("node:fs");
-  const os = await import("node:os");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "apex-warm-"));
+  const dir = mkTmpDir("apex-warm-");
   const stamp = path.join(dir, "tree-stamp");
   fs.writeFileSync(stamp, "0");
   const { spawn } = await import("node:child_process");
