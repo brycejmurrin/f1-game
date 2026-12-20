@@ -562,7 +562,7 @@ test("brief.mjs: a spec or a brief holding a literal id is refused (exit 1); `ro
   const literal = `a literal environment id (${FAKE_ID}): name the role (env: "worker"); brief.mjs role <role> prints the id`;
   assert.deepEqual(specProblems({ ...RSPEC, env: FAKE_ID }), [literal]);
   assert.deepEqual(specProblems({ ...RSPEC, task: `launch into ${FAKE_ID}` }), [literal]);
-  assert.deepEqual(specProblems({ ...RSPEC, env: "Z" }), ['env "Z" is not a role in tests/data/fleet-roles.json (worker | orchestrator | sync | planner | groomer | retro)']);
+  assert.deepEqual(specProblems({ ...RSPEC, env: "Z" }), ['env "Z" is not a role in tests/data/fleet-roles.json (worker | orchestrator | sync | planner | hunter | groomer | retro)']);
   const files = { "spec.json": JSON.stringify({ ...RSPEC, env: FAKE_ID }), "b.txt": `${renderBrief(RSPEC)}\nENV note: ${FAKE_ID}` };
   const run = (argv) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read: (f) => files[f], listOpen: () => ({ json: [] }), readHold: () => null }); return [rc, out.join("\n")]; };
   let [rc, out] = run(["render", "--spec", "spec.json", "--no-dup"]);
@@ -1292,7 +1292,8 @@ test("fleet roles: every account has a `sync` role in the worker environment on 
     const r = roleEnv("sync", a.roles);
     assert.deepEqual([r.role, r.id, r.name, r.model], ["sync", a.roles.worker.id, a.roles.worker.name, "sonnet"], k);
     // #12728 (Bryce 2026-12-16): the groomer runs on sonnet, the retro on the inherited model, both in the worker env.
-    for (const [role, model] of [["groomer", "sonnet"], ["retro", "inherited"]]) {
+    // #13992 (#12986 R1): skill fleet lists hunter as a role, so `brief.mjs role hunter` resolves to the worker env.
+    for (const [role, model] of [["groomer", "sonnet"], ["retro", "inherited"], ["hunter", "inherited"]]) {
       const g = roleEnv(role, a.roles);
       assert.deepEqual([g?.role, g?.id, g?.model], [role, a.roles.worker.id, model], `${k}: ${role}`);
     }

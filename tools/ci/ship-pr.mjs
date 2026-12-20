@@ -39,6 +39,8 @@
 // Then the vendor review warning (#8584 m2, retro R P2): a `lane:cursor` or `lane:codex` PR whose diff touches js/,
 // css/, index.html or sw.js and whose Plan has no ticked `review:` item gets one advisory line (agent `pr-reviewer`);
 // it never refuses. An unreadable file list prints that it could not judge.
+// Then the issue link (#13992, #13182 R6: 1 of 104 merged Codex PRs linked an issue): a `lane:codex` PR whose body has
+// no closing keyword (`Closes #<n>`) ships only with `--no-issue "<reason>"`, which ship prints; else it refuses.
 // Then the lease (#6887 phase 4, lib/lease.mjs): when the newest `adopts PR #<n>` comment names a session the Hand-off
 // `owner:` line does not (ADOPTED-UNLEASED: #6849 at 05:52Z, an adoption over `owner: none`), ship refuses until the
 // adopter writes its lease (`owner: <host>:<session> until <ISO>`, skill steward §Lane 3). An unreadable PR or
@@ -69,7 +71,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp, prArg } from "../lib/cli-args.mjs";
 import { MAX_AGE_MIN, readReceipt, receiptVerdict } from "../lib/gate-receipt.mjs";
-import { checkPr } from "./closing-refs.mjs";
+import { checkPr, closingRefs } from "./closing-refs.mjs";
 import { api, REPO } from "./github-api.mjs";
 import { planVerdict, planBodySource, planHash, LAND_ITEM, NOW_ITEM, draftProblem } from "./ready-gate.mjs";
 import { ADOPT_RE, RELEASE_RE, getAll, labelsOf } from "./lib/gh-rows.mjs";
@@ -81,7 +83,7 @@ import { landDigest } from "./session-transcript.mjs";
 import { leaks, redact } from "./transcript-digest.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: node tools/ci/ship-pr.mjs (<n> | --pr <n>) [--host claude|cursor] [--review \"blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff [--send]]] [--dry-run] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the flip and `land` steps for this host, or with --apply makes them (flip ready, add `land`).\n  --host: override the printed route (default: sessionHost from the environment).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --send (with --handoff): resolve the WATCH and UNOWNED targets (brief.mjs send --json) and print each as ready send_message arguments.\n  --dry-run: drop --apply, --handoff and --unsubscribed (read-only: the gate and the printed calls).\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
+const USAGE = "usage: node tools/ci/ship-pr.mjs (<n> | --pr <n>) [--host claude|cursor] [--review \"blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff [--send]]] [--dry-run] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the flip and `land` steps for this host, or with --apply makes them (flip ready, add `land`).\n  --host: override the printed route (default: sessionHost from the environment).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --send (with --handoff): resolve the WATCH and UNOWNED targets (brief.mjs send --json) and print each as ready send_message arguments.\n  --no-issue \"<reason>\": ship a lane:codex PR whose body has no \`Closes #<n>\` (else refused, #13992); the reason is printed.\n  --dry-run: drop --apply, --handoff and --unsubscribed (read-only: the gate and the printed calls).\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
 
 /** The lease key of an owner token; `claude-code-cloud:` is the Claude cloud host too (#9570 row 1, E8). Pure. */
 export const leaseOwnerKey = (owner) => leaseKey(String(owner ?? "").replace(/(^|\s)claude-code-cloud:/i, "$1cloud:"));
@@ -301,6 +303,16 @@ export function reviewWarning(pr, prJson, files) {
   const reviewed = planBodySource(prJson?.body || "").split(/\r?\n/).some((l) => /^[ \t]*[-*][ \t]+\[[xX]\][ \t]*(?:\*\*)?review:/i.test(l));
   if (reviewed) return [];
   return [`ship warning #${pr}: ${lane} PR touches ${code.length} code file(s) (${code.slice(0, 3).join(", ")}${code.length > 3 ? ", …" : ""}) and its Plan has no ticked \`review:\` item — run agent \`pr-reviewer\` on the diff before \`land\` (advisory, not a refusal)`];
+}
+/** The issue-link refusal (#13992, #13182 R6): { code, lines }, code 1 refusing a `lane:codex` PR whose body has no closing keyword
+ *  (`Closes #<n>`, closing-refs' reading) and no `--no-issue "<reason>"`; else code 0. With a reason it is one
+ *  printed line, never a refusal. Other lanes: no lines (open-pr writes their Closes line from --issue). Pure. */
+export function issueLinkRefusal(pr, prJson, noIssue = null) {
+  if (!labelsOf(prJson).includes("lane:codex")) return { code: 0, lines: [] };
+  if (closingRefs(prJson?.body || "").length) return { code: 0, lines: [] };
+  if (noIssue != null && String(noIssue).trim()) return { code: 0, lines: [`ship #${pr}: lane:codex PR with no Closes #<n> — --no-issue: ${String(noIssue).trim()}`] };
+  return { code: 1, lines: [`ship refused #${pr}: lane:codex PR whose body has no \`Closes #<n>\` line (#13992: a Codex PR links the issue it fixes).`,
+    `  add \`Closes #<n>\` to the PR body (gh api -X PATCH repos/${REPO}/pulls/${pr} -F body=@<file>), or re-run ship-pr with --no-issue "<why no issue>"`] };
 }
 /** The review-line refusal (R10 C1, #13426: review happens at ship time, whoever ships): a PR
  *  whose `files` touch REVIEW_PATHS ships only with a same-head `review: REVIEW <sha7> blockers=0` Hand-off line
@@ -604,7 +616,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   ciRuns = flip === ghFlip ? fetchCiRuns : null, wait = sleepMs, resolveSend = briefResolve } = {}) {
   exitIfHelp(argv, USAGE);
   // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, an unknown flag is refused.
-  const parsed = prArg(argv, { values: ["--host", "--review", "--next", "--repo"], bools: ["--apply", "--handoff", "--unsubscribed", "--dry-run", "--send"] });
+  const parsed = prArg(argv, { values: ["--host", "--review", "--next", "--repo", "--no-issue"], bools: ["--apply", "--handoff", "--unsubscribed", "--dry-run", "--send"] });
   if (parsed.error) { log(`ship refused: ${parsed.error}\n${USAGE}`); return 1; }
   argv = parsed.argv;
   const dry = argv.includes("--dry-run");
@@ -655,6 +667,10 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   if (!c.ok) { c.lines.forEach((l) => log(l)); log(`ship refused #${pr}: reword the closing keyword(s) above in the PR body (gh api -X PATCH repos/${REPO}/pulls/${pr} -F body=@<file>), then re-run ship-pr`); return 1; }
   p0 ??= getPr(Number(pr));
   if (p0.error || !p0.json) { log(`ship could not read #${pr} (${p0.error || "missing PR data"})`); return 3; }
+  const nii = argv.indexOf("--no-issue");
+  const il = issueLinkRefusal(pr, p0.json, nii >= 0 ? (argv[nii + 1] ?? "") : null);
+  il.lines.forEach((l) => log(l));
+  if (il.code) return il.code;
   const lease = checkLease(Number(pr), p0.json, getComments, log, { apply: doApply });
   if (lease) return lease;
   const fl = getFiles(Number(pr)), files = fl?.error || !Array.isArray(fl?.json) ? null : fl.json;
