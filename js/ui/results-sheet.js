@@ -303,7 +303,7 @@ function awardBadges(order, duel) {
   return badges.onRace({
     pos: order.indexOf(p) + 1, retired: !!p.retired || !!p.dsq, finished: !!p.finished,
     cuts: p.cuts | 0, penalty: p.penalty || 0, trackId: G.track && G.track.def && G.track.def.id,
-    fastest: isFinite(best) && p.best === best,
+    fastest: isFinite(best) && p.best === best, grid: Number.isInteger(p.gridPos) ? p.gridPos : undefined,   // the recap's BEST OVERTAKE (#13596)
   });
 }
 

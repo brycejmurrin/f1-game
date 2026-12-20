@@ -82,17 +82,10 @@ const DataRealRace = (function () {
       });
     }
 
-    /** The RACE (or the Sprint the picker chose) of the selected meeting. */
-    function raceSession(meta) {
-      const isRace = (m) => m && /^(race|sprint)$/i.test(String(m.name || "")) && /race/i.test(String(m.type || ""));
-      if (isRace(meta)) return Promise.resolve(meta);
-      const mk = meta && meta.meetingKey != null ? meta.meetingKey : sel.meetingKey;
-      if (mk == null) return Promise.resolve(null);
-      return F1API.sessionsForMeeting(mk).then((ss) => {
-        const races = ss.filter(isRace);
-        return races.find((m) => /^race$/i.test(m.name)) || races[0] || null;
-      });
+    function isRace(meta) {
+      return meta && meta.sessionKey != null && /^(race|sprint)$/i.test(String(meta.name || "")) && /race/i.test(String(meta.type || ""));
     }
+    function raceName(name) { return /^sprint$/i.test(name) ? "Sprint" : "Race"; }
 
     function loadRealRace() {
       cancel();
@@ -108,36 +101,64 @@ const DataRealRace = (function () {
       });
     }
 
-    function renderBody(meta, body) {
+    function renderBody(meta, body, preview = null, choices = null, returnToKey = null) {
       // A picker change abandons the old session's download: drop its queued
       // OpenF1 requests, or the new session's bodies wait behind them (#7315).
       abandon({ keepTraces: true });
       const myGen = bodyGen;
+      const current = () => myGen === bodyGen;
       clear(body);
       if (!meta || meta.sessionKey == null) { body.appendChild(emptyMsg(NO_RACE_MSG)); return; }
+      const race = preview || (isRace(meta) ? meta : null);
+      const pickedName = meta.name || meta.type || "selected session";
+      if (preview) {
+        // Keep this outside the script slot so distance changes, a timing refresh,
+        // or a failed download cannot remove the way back to the original pick.
+        const context = el("div", "dh-lr-meta", "Viewing " + raceName(preview.name) + " · selected session: " + pickedName);
+        const back = el("button", "dh-pill", "Back to " + pickedName); back.type = "button";
+        back.addEventListener("click", () => { if (current()) renderBody(meta, body, null, choices, preview.sessionKey); });
+        body.appendChild(context);
+        body.appendChild(back);
+        back.focus?.({ preventScroll: true });
+      }
       const slot = el("div");
-      slot.appendChild(spinner());
       body.appendChild(slot);
-      const doneFetch = beginBodyFetch(myGen);
-      raceSession(meta).then((race) => {
-        if (myGen !== bodyGen) return;
-        if (!race) { clear(slot); slot.appendChild(emptyMsg(NO_RACE_MSG)); return; }
-        return scriptFor(race.sessionKey).then((script) => {
-          if (myGen !== bodyGen) return;
-          clear(slot);
-          if (!script.laps || !script.drivers.length) { slot.appendChild(emptyMsg(NO_RACE_MSG)); return; }
-          paint(script, slot);
+      const noTiming = race && raceName(race.name) === "Sprint" ? "No Sprint timing published for this weekend yet." : NO_RACE_MSG;
+      const showChoices = (sessions) => {
+        clear(slot);
+        if (!sessions.length) { slot.appendChild(emptyMsg(NO_RACE_MSG)); return; }
+        slot.appendChild(el("p", "dh-lr-meta", "Selected session: " + pickedName + ". Watch & Drive is available for Race and Sprint sessions."));
+        const row = el("div", "dh-rounds");
+        slot.appendChild(row);
+        sessions.forEach((session) => {
+          const open = el("button", "dh-pill", "Open " + raceName(session.name));
+          open.type = "button";
+          open.addEventListener("click", () => { if (current()) renderBody(meta, body, session, sessions); });
+          row.appendChild(open);
+          if (session.sessionKey === returnToKey) open.focus?.({ preventScroll: true });
         });
+      };
+      if (!race && choices) { showChoices(choices); return; }
+      slot.appendChild(spinner());
+      const doneFetch = beginBodyFetch(myGen);
+      const mk = meta.meetingKey != null ? meta.meetingKey : sel.meetingKey;
+      const work = race ? scriptFor(race.sessionKey, false, current) : mk != null ? F1API.sessionsForMeeting(mk) : Promise.resolve([]);
+      work.then((data) => {
+        if (!current()) return;
+        if (!race) { showChoices(data.filter(isRace)); return; }
+        clear(slot);
+        if (!data.laps || !data.drivers.length) { slot.appendChild(emptyMsg(noTiming)); return; }
+        paint(data, slot);
       }).then(null, (e) => {
-        if (myGen !== bodyGen) return;
+        if (!current()) return;
         clear(slot);
         // No timing yet is an answer, not a failure: no RETRY to spend ~11 requests on (#5063).
-        if (e && e.message === NO_RACE_MSG) { slot.appendChild(emptyMsg(NO_RACE_MSG)); return; }
+        if (e && e.message === NO_RACE_MSG) { slot.appendChild(emptyMsg(noTiming)); return; }
         Log.warn("data", "real race script failed: " + (e && e.message ? e.message : e));
         const failure = emptyMsg(FETCH_FAIL_MSG);
         failure.setAttribute("role", "status");
         const retry = el("button", "dh-retry", "RETRY"); retry.type = "button";
-        retry.addEventListener("click", () => renderBody(meta, body));
+        retry.addEventListener("click", () => { if (current()) renderBody(meta, body, preview, choices); });
         slot.append(failure, retry);
         if (backToSchedule) {
           const schedule = el("button", "dh-retry", "BACK TO SCHEDULE"); schedule.type = "button";
@@ -150,7 +171,7 @@ const DataRealRace = (function () {
     function simLaps(script) { return Math.max(1, Math.round(script.laps * distance)); }
 
     /** DRIVE AS: the seat every JUMP IN uses — the drivers with a roster seat, in grid order. */
-    function seatPicker(script, seats) {
+    function seatPicker(script, seats, selectSeat) {
       const field = el("label", "dh-pick-field");
       field.appendChild(el("span", "dh-pick-label", "DRIVER"));
       const pick = el("select", "dh-pick-select");
@@ -163,7 +184,7 @@ const DataRealRace = (function () {
         if (d.code === seatCode) op.selected = true;
         pick.appendChild(op);
       });
-      pick.addEventListener("change", () => { seatCode = pick.value || seatCode; if (driveAction) driveAction.textContent = "JUMP IN AS " + seatCode + " · L" + startLap; });
+      pick.addEventListener("change", () => selectSeat(pick.value));
       field.appendChild(pick);
       return field;
     }
@@ -199,8 +220,9 @@ const DataRealRace = (function () {
       progress.setAttribute("aria-label", "Download real car positions"); progress.hidden = true; row.appendChild(progress);
       const mk = (label, aria, fn) => { const b = el("button", "dh-pill", label); b.type = "button"; b.setAttribute("aria-label", aria); b.addEventListener("click", fn); row.appendChild(b); return b; };
       const load = mk("LOAD POSITIONS", "LOAD POSITIONS — real positions of every car", () => loadTraces(script, slot, queuedGo, !!(traceFits(traces, script) && !(traces.failed || []).length && traceDetails(script, traces).some((d) => d.gaps.length))));
-      const highlights = mk("HIGHLIGHTS", "Watch the highlights of the race, recreated", () => watch(script, slot, 1, true));
-      const full = mk("WATCH FROM L" + startLap, "Watch the race recreated from lap " + startLap, () => watch(script, slot, startLap, false));
+      const session = raceName(script.session);
+      const highlights = mk("HIGHLIGHTS", "Watch the " + session + " highlights, recreated", () => watch(script, slot, 1, true));
+      const full = mk("WATCH FROM L" + startLap, "Watch the " + session + " recreated from lap " + startLap, () => watch(script, slot, startLap, false));
       const partialWatch = mk("WATCH WITH PARTIAL POSITIONS", "Play the selected replay with partial positions", () => {
         const go = queuedGo; queuedGo = null;
         updateReplayRow();
@@ -353,8 +375,9 @@ const DataRealRace = (function () {
 
     /** The race lap by lap: one row per lap with what it held and a JUMP IN; a
      *  click on the lap opens its classification (gaps, intervals, lap times, sets). */
-    function lapList(script, slot) {
+    function lapList(script, slot, bindDrive) {
       const book = raceBook(script);
+      const session = raceName(script.session);
       const wrap = el("div");
       wrap.dataset.hubPart = "lap-list";
       wrap.appendChild(el("div", "dh-lr-name", "LAP BY LAP"));
@@ -378,15 +401,11 @@ const DataRealRace = (function () {
         tr.appendChild(el("td", null, bits.length ? bits.join(" · ") : (b.lap === 1 ? "lights out" : "")));
         tr.appendChild(el("td", null, b.fastest ? b.fastest.code + " " + fmtLap(b.fastest.t) : "—"));
         const cell = el("td");
-        const go = el("button", "dh-pill", b.lap === 1 ? "START" : "JUMP IN");
-        go.type = "button";
-        go.setAttribute("aria-label", (b.lap === 1 ? "START" : "JUMP IN") + " at lap " + b.lap);
-        go.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); jumpIn(script, seatCode, b.lap); });
-        cell.appendChild(go);
+        cell.appendChild(bindDrive((b.lap === 1 ? "START" : "JUMP IN") + " at lap " + b.lap, null, b.lap));
         if (script.t0 && typeof RealRace !== "undefined" && RealRace.replay) {
           const w = el("button", "dh-pill", "WATCH");
           w.type = "button";
-          w.setAttribute("aria-label", "Watch the race recreated from lap " + b.lap);
+          w.setAttribute("aria-label", "Watch the " + session + " recreated from lap " + b.lap);
           w.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); watch(script, slot, b.lap, false); });
           cell.appendChild(w);
         }
@@ -453,9 +472,26 @@ const DataRealRace = (function () {
       return nums;
     }
 
+    // Gate only the tab's Drive controls. WATCH can follow a retired driver,
+    // and the debug launch API retains its own lap normalization.
+    function driveBlocker(script, seats, code, lap) {
+      const matches = script.drivers.filter(d => d.code === code);
+      if (!code || matches.length !== 1) return "Seat unavailable";
+      const d = matches[0];
+      if (seats && !seats.has(d.num)) return NO_SEAT_MSG;
+      if (d.dns) return "Did not start";
+      if (d.dnf && d.lapsDone > 0 && lap > d.lapsDone) return "Last completed lap " + d.lapsDone;
+      if (lap === 1) return "";   // grid starts require no crossing time
+      const start = d.lapStart && d.lapStart[lap - 1];
+      if (!Number.isInteger(lap) || lap < 1 || lap > script.laps || !Number.isInteger(d.lapsDone) || lap > d.lapsDone ||
+          !Number.isFinite(start) || start <= 0) return "Lap timing unavailable";
+      return "";
+    }
+
     function paint(script, slot) {
       const head = el("div");
-      head.appendChild(el("div", "dh-lr-name", (script.year ? script.year + " " : "") + script.name + (script.session !== "Race" ? " · " + script.session : "")));
+      const session = raceName(script.session);
+      head.appendChild(el("div", "dh-lr-name", (script.year ? script.year + " " : "") + script.name + " · " + session));
       const meta = F1API.placeLabel(script.circuit, script.country);
       const winner = script.drivers.find((d) => d.pos === 1);
       head.appendChild(el("div", "dh-lr-meta", [meta, script.dateStart ? fmtDateTime(script.dateStart) : "", script.laps + " laps",
@@ -468,13 +504,43 @@ const DataRealRace = (function () {
       lapSession = script.sessionKey;
       const seats = seatsFor(script);
 
+      const generation = bodyGen, controls = [];
+      const current = () => generation === bodyGen && slot.isConnected !== false;
+      const driverField = seatPicker(script, seats, code => {
+        if (!current()) return;
+        seatCode = code;
+        controls.forEach(update => update());
+      });
+      // Main button follows both picks. Story rows fix the lap, entry rows the seat.
+      function bindDrive(label, driver = null, lap = null) {
+        let button;
+        const update = () => {
+          const code = driver ?? seatCode, from = lap ?? startLap;
+          const reason = driveBlocker(script, seats, code, from);
+          const action = label || "JUMP IN AS " + (code || "—") + " · L" + from;
+          const text = reason || (label ? (lap === 1 ? "START" : "JUMP IN") : action);
+          if (!button) button = el("button", label ? "dh-pill" : "dh-livebtn", text);
+          else button.textContent = text;
+          button.disabled = !!reason;
+          button.setAttribute("aria-label", reason ? action + ": " + reason : action);
+        };
+        if (driver === null) controls.push(update);
+        update();
+        button.type = "button";
+        button.addEventListener("click", e => {
+          if (e && e.stopPropagation) e.stopPropagation();
+          if (!current()) return;
+          update();
+          if (!button.disabled) jumpIn(script, driver ?? seatCode, lap ?? startLap);
+        });
+        return button;
+      }
+
       const driveCard = el("section", "dh-livecard");
       driveCard.dataset.hubPart = "drive-race";
-      driveCard.appendChild(el("h3", "dh-section", "DRIVE THIS RACE"));
-      driveCard.appendChild(el("p", "dh-live-sub", "Take the selected driver's seat. Choose your distance; real stops and flags stay in proportion. Open RACE STORY below to start from a particular lap."));
-      driveAction = el("button", "dh-livebtn", "JUMP IN AS " + (seatCode || "—") + " · L" + startLap);
-      driveAction.type = "button"; driveAction.disabled = !seatCode;
-      driveAction.addEventListener("click", () => jumpIn(script, seatCode));
+      driveCard.appendChild(el("h3", "dh-section", "DRIVE THIS " + session.toUpperCase()));
+      driveCard.appendChild(el("p", "dh-live-sub", "Race in the selected driver's seat in a new simulated session. Choose your distance; real stops and flags stay in proportion. Open RACE STORY below to start from a particular lap."));
+      driveAction = bindDrive("");
       driveCard.appendChild(driveAction);
       // Distance controls belong to driving; WATCH always uses the real race clock.
       const pills = el("div", "dh-rounds");
@@ -491,16 +557,16 @@ const DataRealRace = (function () {
 
       const watchCard = el("section", "dh-livecard");
       watchCard.dataset.hubPart = "watch-race";
-      watchCard.appendChild(el("h3", "dh-section", "WATCH THE REAL RACE"));
-      watchCard.appendChild(el("p", "dh-live-sub", "Follow any driver with the TV director, or choose your own camera. Highlights takes you straight to the race's key moments."));
+      watchCard.appendChild(el("h3", "dh-section", "WATCH THE " + session.toUpperCase() + " RECREATION"));
+      watchCard.appendChild(el("p", "dh-live-sub", "Watch a recreation from recorded positions, not a broadcast. Follow the selected driver with the TV director or choose your own camera."));
       watchCard.appendChild(replayRow(script, slot));
       const pickRow = el("div", "dh-pick-fields");
-      pickRow.appendChild(seatPicker(script, seats)); pickRow.appendChild(watchCameraPicker());
+      pickRow.appendChild(driverField); pickRow.appendChild(watchCameraPicker());
       watchCard.appendChild(pickRow);
       slot.appendChild(watchCard);
       slot.appendChild(pitDuelCard(script, slot, seats));
       const story = el("details"); story.appendChild(el("summary", "adv-more-btn", "RACE STORY · EVERY LAP, PASS & PIT STOP"));
-      story.appendChild(lapList(script, slot)); slot.appendChild(story);
+      story.appendChild(lapList(script, slot, bindDrive)); slot.appendChild(story);
 
       const entry = el("details"); entry.appendChild(el("summary", "adv-more-btn", "ENTRY LIST · GRID, TYRES & RESULTS"));
       const table = el("table", "dh-table");
@@ -519,13 +585,7 @@ const DataRealRace = (function () {
         tr.appendChild(el("td", null, d.stints.map((s) => (s.c[0] || "?") + (s.to - s.from + 1)).join(" ") || "—"));
         tr.appendChild(el("td", null, d.dsq ? "DSQ" : d.dns ? "DNS" : d.dnf ? "DNF L" + d.lapsDone : d.pos != null ? "P" + d.pos : "—"));
         const cell = el("td");
-        const seated = !seats || seats.has(d.num);
-        const go = el("button", "dh-pill", seated ? "JUMP IN" : NO_SEAT_MSG);
-        go.type = "button";
-        go.disabled = !seated;
-        go.setAttribute("aria-label", seated ? "JUMP IN — race as " + d.name : d.name + ": " + NO_SEAT_MSG);
-        if (seated) go.addEventListener("click", () => jumpIn(script, d.code));
-        cell.appendChild(go);
+        cell.appendChild(bindDrive("JUMP IN — race as " + d.name, d.code || ""));
         tr.appendChild(cell);
         tbody.appendChild(tr);
       });
