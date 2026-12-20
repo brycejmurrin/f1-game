@@ -372,6 +372,27 @@ export async function captureOpenScreen(page, screen, { insets, requireReady } =
   await screen.open(page, screen.circuit);
   await waitScreenReady(page, screen, { requireReady });
   await applyInsets(page, insets);
+  await waitHudFitSettled(page, screen.id);
+}
+
+/** In-race HUD fit settled before a shot (#14061). Past the fit's 3 s backstop plus one settle window;
+ *  a menu screen with no live HUD passes at once. Gives up with one log line, never throws. */
+export const HUD_FIT_SETTLE_TIMEOUT_MS = 4500;
+const hudFitDone = () => {
+  const a = window.__apex;
+  if (!document.body.classList.contains("in-race") || !a?.hudFitSettled) return true;
+  const s = a.hudFitSettled();
+  return !s || s.ok === false || s.settled === true;
+};
+export async function waitHudFitSettled(page, tag = "", timeout = HUD_FIT_SETTLE_TIMEOUT_MS) {
+  try {
+    await page.waitForFunction(hudFitDone, null, { polling: 100, timeout });
+    return true;
+  } catch (_) {
+    const s = await page.evaluate(() => window.__apex.hudFitSettled()).catch(() => null);
+    console.warn(`menu-capture: ${tag} HUD fit not settled after ${timeout} ms, shooting anyway: ${JSON.stringify(s)}`);
+    return false;
+  }
 }
 
 /**

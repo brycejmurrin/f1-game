@@ -1124,3 +1124,39 @@ test("fitHud: five settle-window resizes arm one timer and a following fit does 
   for (let i = 0; i < 40; i++) h.tick();
   assert.equal(fits, fitted, "the settle timer does not request another full fit after _fitAt moved");
 });
+
+// #14061: the settle window (FIT_SETTLE_MS) and the 3 s backstop decide WHEN the fit re-runs, never WHAT it
+// publishes. One sectors resize delivered at different delays after a full fit settles on one layout, and
+// HudFit.fitSettled() reads false while a re-fit is owed and true once the backstop fit ran.
+function settleRun(delay) {
+  const observers = [], timers = [];
+  let seq = 0;
+  const clock = { t: 5000 };
+  class MockRO { constructor(cb) { this.cb = cb; observers.push(this); } observe() {} disconnect() {} }
+  const intrinsic = { map: 110, top: 300, sectors: 140, gaps: 84 };
+  const h = bootFlipHarness({ intrinsic, ResizeObserver: MockRO, performance: { now: () => clock.t },
+    setTimeout(fn, ms) { const id = ++seq; timers.push({ id, fn, at: clock.t + (ms || 0), live: true }); return id; },
+    clearTimeout(id) { const t = timers.find((x) => x.id === id); if (t) t.live = false; } });
+  const step = (dt) => { clock.t += dt; for (const t of timers) if (t.live && t.at <= clock.t) { t.live = false; t.fn(); } h.tick(); };
+  const sec = h.$("hud-sectors");
+  const deliver = () => observers[0].cb([{ target: sec, contentRect: { width: intrinsic.sectors * h.pub(), height: 72 } }]);
+  deliver();
+  h.invalidate(); h.tick();
+  for (let t = 0; t < delay; t += 10) step(10);
+  intrinsic.sectors = 230; h.paintAt(h.pub()); deliver();
+  const owed = h.sb.HudFit.fitSettled();
+  for (let i = 0; i < 60; i++) step(100);
+  const out = { ...h.snap(), radioX: h.root.style.getPropertyValue("--radio-top-x"), cls: h.sb.document.body.className };
+  return { out, owed, after: h.sb.HudFit.fitSettled() };
+}
+
+test("fitHud: a resize inside or outside the settle window settles on one layout (#14061)", () => {
+  const runs = [20, 100, 390, 410, 900, 2000].map((d) => [d, settleRun(d)]);
+  const want = JSON.stringify(runs[0][1].out);
+  assert.notEqual(runs[0][1].out.zTop, "1.38", "the resize changes the published fit (control: 1.38 with no resize)");
+  for (const [d, r] of runs) {
+    assert.equal(JSON.stringify(r.out), want, `delay ${d} ms publishes the same layout`);
+    assert.equal(r.owed.settled, false, `delay ${d} ms: a re-fit is owed right after the resize`);
+    assert.equal(r.after.settled, true, `delay ${d} ms: settled once the backstop fit ran ${JSON.stringify(r.after)}`);
+  }
+});

@@ -1160,9 +1160,16 @@ function fitHud() {
 }
 let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the paint pass
     // invalidateFit voids a published stamp; the next phoneFitStampSync re-publishes it.
+    _settledRead = () => {   // #14061: settled = no re-fit owed
+      const pending = !!fitLets._fitPending || !fitLets._fitKey;
+      return { ok: true, settled: _fitAt > 0 && !_fitObsDirty && !_fitSettleT && !pending, dirty: _fitObsDirty, settleTimer: !!_fitSettleT, pending, sinceFitMs: _fitAt ? Math.round(_fitNow() - _fitAt) : null };
+    };
     return { fitHud, phoneFitStampSync, voidStamp: () => { _fitStamped = false; } };
   }
+  /** @type {null | (() => object)} */
+  let _settledRead = null;
+  const fitSettled = () => (_settledRead ? _settledRead() : { ok: false, error: "no_hud", settled: false });
 
-  return { create, gearSpeedShift, speedGapNext, clearGearSpeed };
+  return { create, gearSpeedShift, speedGapNext, clearGearSpeed, fitSettled };
 })();
 Object.freeze(HudFit);
