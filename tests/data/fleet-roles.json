@@ -43,6 +43,10 @@
           "env": "worker",
           "purpose": "a read-only planner TASK plan-<area>-<n> on a hunt staging issue (#10219): runs in the worker environment on the inherited model; brief.mjs spec --planner --issue <n> writes its spec (env: planner), so `brief.mjs role planner` resolves"
         },
+        "hunter": {
+          "env": "worker",
+          "purpose": "a read-only hunter TASK hunt-<slice> (skill fleet references/hunter.md; #12986 R1): runs in the worker environment on the inherited model, so `brief.mjs role hunter` resolves like the other fleet pages"
+        },
         "groomer": {
           "env": "worker",
           "model": "sonnet",
@@ -79,6 +83,10 @@
           "env": "worker",
           "purpose": "a read-only planner TASK plan-<area>-<n> on a hunt staging issue (#10219): runs in the worker environment on the inherited model; brief.mjs spec --planner --issue <n> writes its spec (env: planner), so `brief.mjs role planner` resolves"
         },
+        "hunter": {
+          "env": "worker",
+          "purpose": "a read-only hunter TASK hunt-<slice> (skill fleet references/hunter.md; #12986 R1): runs in the worker environment on the inherited model, so `brief.mjs role hunter` resolves like the other fleet pages"
+        },
         "groomer": {
           "env": "worker",
           "model": "sonnet",
@@ -114,6 +122,10 @@
         "planner": {
           "env": "worker",
           "purpose": "a read-only planner TASK plan-<area>-<n> on a hunt staging issue (#10219): runs in the worker environment on the inherited model; brief.mjs spec --planner --issue <n> writes its spec (env: planner), so `brief.mjs role planner` resolves"
+        },
+        "hunter": {
+          "env": "worker",
+          "purpose": "a read-only hunter TASK hunt-<slice> (skill fleet references/hunter.md; #12986 R1): runs in the worker environment on the inherited model, so `brief.mjs role hunter` resolves like the other fleet pages"
         },
         "groomer": {
           "env": "worker",

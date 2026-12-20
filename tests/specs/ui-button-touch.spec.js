@@ -1716,8 +1716,11 @@ test("HOW TO PLAY names every way to play", async ({ page }) => {
 test.describe("Arrange map clearance handoff", () => {
   test.use({ ...uiTestOptions({ touch: true, viewport: { width: 844, height: 390 }, deviceScaleFactor: 1 }) });
   test("first keyboard move and resize keep an automatically cleared map at its painted origin", async ({ page }) => {
+    // #13929: a docked button with a free exit now dodges the map, so hud-layout no longer clears it. MANUAL
+    // gears put SHIFT UP under the map with no exit (SHIFT DN below, the tap column beside, the top edge above),
+    // so the map still clears automatically here.
     await page.addInitScript(() => {
-      for (const [key,value] of Object.entries({hudProfile:"broadcast",steerMode:"tilt",hudScale:70,hudBtnScale:300})) localStorage.setItem("apex26."+key,JSON.stringify(value));
+      for (const [key,value] of Object.entries({hudProfile:"broadcast",steerMode:"tilt",manual:true,hudScale:70,hudBtnScale:300})) localStorage.setItem("apex26."+key,JSON.stringify(value));
       localStorage.removeItem("apex26.hudLayout");
     });
     await page.goto("/"); await waitReady(page);

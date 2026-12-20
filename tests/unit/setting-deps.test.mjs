@@ -518,3 +518,18 @@ test("Spotify connecting clears the old disabled reason when Play becomes availa
   assert.equal(reason.hidden, true);
   assert.equal(play.hasAttribute("aria-describedby"), false);
 });
+
+test("#14019: a career-locked driver row gets ONE seat reason line, and GEARS names every way to drive MANUAL", () => {
+  const h = boot(), wrap = h.el("div", "cs-wrap"), row = h.el("div", "cs-driver", wrap);
+  row.className = "chip-row";
+  const chips = [0, 1].map(() => { const b = h.el("button", "", row); b.disabled = true; b.title = "Your seat is fixed by your active career contract"; return b; });
+  // mini-dom has no descendant combinator: answer the rule's one selector by hand.
+  const qsa = h.d.querySelectorAll.bind(h.d);
+  h.d.querySelectorAll = (sel) => (sel === "#cs-driver button" ? row.querySelectorAll("button") : qsa(sel));
+  h.Deps.refresh();
+  const lines = [...wrap.querySelectorAll("[data-dep-reason]")].filter((n) => !n.hidden);
+  assert.deepEqual(lines.map((n) => n.textContent), ["Seat fixed by your career"], "one reason line per row, not one per chip");
+  for (const b of chips) assert.equal(b.getAttribute("aria-describedby"), lines[0].id);
+  const gears = h.Deps.EXPLAIN.find((r) => r.key === "why-gears");
+  assert.equal(gears.why, "Needs tilt, keyboard or pad");
+});

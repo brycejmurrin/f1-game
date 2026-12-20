@@ -11,21 +11,46 @@ const src = (file) => fs.readFileSync(new URL("../../" + file, import.meta.url),
 
 // A transactional async fixture: readwrite transactions commit in creation
 // order, requests can enqueue more work, and aborts never publish staged puts.
+// It honours the schema like IndexedDB (#13998 m1): open(name, version) fires
+// onupgradeneeded only for a new or higher version and fails a lower one with
+// VersionError; createObjectStore works only inside the upgrade and records its
+// keyPath; put() keys a row by that keyPath and throws DataError when the row
+// lacks it, so a real keyPath or version change breaks these tests.
 function database() {
-  const dbs = new Map(), handles = []; let failures = 0, losses = 0, down = false, stallCommits = 0;
+  const dbs = new Map(), meta = new Map(), handles = []; let failures = 0, losses = 0, down = false, stallCommits = 0;
+  const domErr = (name, msg = name) => Object.assign(Error(msg), { name });
   return {
-    dbs, handles, failNext() { failures++; },
+    dbs, meta, handles, failNext() { failures++; },
+    // Pre-populate a store as an earlier boot at `version` would have left it.
+    seed(name, store, rows, { version = 1, keyPath = "k" } = {}) {
+      if (!dbs.has(name)) dbs.set(name, new Map());
+      if (!meta.has(name)) meta.set(name, { version, keyPaths: new Map() });
+      dbs.get(name).set(store, new Map(rows.map((r) => [r[keyPath], r])));
+      meta.get(name).keyPaths.set(store, keyPath);
+    },
     stallNextCommit() { stallCommits++; },
     // iOS: the next transaction dies with UnknownError and the handle is dead; no close event.
     loseNext() { losses++; }, down(on) { down = on; },
-    open(name) {
+    open(name, version) {
       if (down) { const r = {}; queueMicrotask(() => { if (r.onerror) r.onerror(); }); return r; }
+      if (version !== undefined && !(Number.isInteger(version) && version > 0)) throw new TypeError("version must be a positive integer");
+      const had = meta.get(name), from = had ? had.version : 0, to = version ?? (from || 1);
+      if (to < from) {
+        const r = { error: domErr("VersionError") }; queueMicrotask(() => { if (r.onerror) r.onerror({ target: r }); }); return r;
+      }
       if (!dbs.has(name)) dbs.set(name, new Map());
-      const stores = dbs.get(name); let tail = Promise.resolve();
-      let closed = false;
+      if (!had) meta.set(name, { version: 0, keyPaths: new Map() });
+      const info = meta.get(name), stores = dbs.get(name); let tail = Promise.resolve();
+      let closed = false, upgrading = false;
       const db = {
+        name, get version() { return info.version; },
         objectStoreNames: { contains: (s) => stores.has(s) },
-        createObjectStore(s) { stores.set(s, new Map()); }, close() { closed = true; },
+        createObjectStore(s, opts = {}) {
+          if (!upgrading) throw domErr("InvalidStateError", "createObjectStore outside a versionchange transaction");
+          if (stores.has(s)) throw domErr("ConstraintError");
+          stores.set(s, new Map()); info.keyPaths.set(s, opts.keyPath ?? null);
+        },
+        close() { closed = true; },
         forceClose(notify = true) { closed = true; if (notify && db.onclose) db.onclose(); },
         transaction(s, mode) {
           if (closed) throw Object.assign(Error("closed"), { name: "InvalidStateError" });
@@ -57,7 +82,13 @@ function database() {
           tx.objectStore = () => ({
             get: (k) => request(() => staged.get(k)),
             getAll: () => request(() => [...staged.values()]),
-            put: (r) => request(() => { staged.set(r.k, structuredClone(r)); return r.k; }),
+            put: (r, key) => {
+              const kp = info.keyPaths.get(s);
+              if (kp && key !== undefined) throw domErr("DataError", "in-line keyPath store given an explicit key");
+              const k = kp ? r?.[kp] : key;
+              if (k === undefined) throw domErr("DataError", "row has no key at keyPath " + kp);
+              return request(() => { staged.set(k, structuredClone(r)); return k; });
+            },
             delete: (k) => request(() => staged.delete(k)),
           });
           let release; const next = new Promise((r) => { release = r; });
@@ -67,7 +98,15 @@ function database() {
         },
       };
       handles.push(db);
-      const r = { result: db }; queueMicrotask(() => { if (r.onupgradeneeded) r.onupgradeneeded(); if (r.onsuccess) r.onsuccess(); }); return r;
+      const r = { result: db };
+      queueMicrotask(() => {
+        if (to > info.version) {
+          const oldVersion = info.version; info.version = to; upgrading = true;
+          try { if (r.onupgradeneeded) r.onupgradeneeded({ oldVersion, newVersion: to, target: r }); } finally { upgrading = false; }
+        }
+        if (r.onsuccess) r.onsuccess();
+      });
+      return r;
     },
   };
 }
@@ -85,6 +124,29 @@ function boot({ idb = database(), initial = [], disk = new Map(initial), navigat
   return { c, store: c.store, disk, storage, idb, block: (on) => { blocked = on; } };
 }
 const tick = () => new Promise((r) => setImmediate(r));
+
+// #13998 m1: the fake now honours the schema, so the real open() contract is pinned here.
+test("the mirror opens apex26-store at its version with an in-line keyPath k", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const info = h.idb.meta.get("apex26-store");
+  assert.equal(info.version, 1, "store.js MIRROR_VERSION");
+  assert.equal(info.keyPaths.get("kv"), "k", "store.js createObjectStore keyPath");
+  h.store.write("setup.ferrari", { n: 3 }); await h.store.mirrorFlush();
+  assert.equal(h.idb.dbs.get("apex26-store").get("kv").get("apex26.setup.ferrari").k, "apex26.setup.ferrari");
+});
+test("the IDB fake refuses a store with another keyPath and a lower version", async () => {
+  const idb = database();
+  idb.seed("apex26-store", "kv", [], { version: 2, keyPath: "id" });
+  const low = idb.open("apex26-store", 1); let err;
+  await new Promise((r) => { low.onerror = (e) => { err = e.target.error; r(); }; });
+  assert.equal(err.name, "VersionError");
+  const ok = idb.open("apex26-store", 2); await new Promise((r) => { ok.onsuccess = r; });
+  let upgraded = false; ok.onupgradeneeded = () => { upgraded = true; };
+  const tx = ok.result.transaction("kv", "readwrite");
+  assert.throws(() => tx.objectStore("kv").put({ k: "a" }), { name: "DataError" });
+  assert.throws(() => ok.result.createObjectStore("x"), { name: "InvalidStateError" });
+  assert.equal(upgraded, false);
+});
 
 test("foreign writes, deletes and clear supersede failed JSON retry records", async () => {
   for (const op of ["write", "delete", "clear"]) {
@@ -133,10 +195,10 @@ test("garage mirrors enforce item, aggregate and key-count limits in transaction
 test("restoring an over-cap authored mirror row skips it and still restores the rows under the cap", async () => {
   const idb = database();
   const big = "x".repeat(300000);   // (key + 300000 chars) × 2 bytes > the 512 KiB row cap
-  idb.dbs.set("apex26-store", new Map([["kv", new Map([
-    ["apex26.customLogo", { k: "apex26.customLogo", v: JSON.stringify(big), lsOk: true }],
-    ["apex26.setup.ferrari", { k: "apex26.setup.ferrari", v: '{"n":7}', lsOk: true }],
-  ])]]));
+  idb.seed("apex26-store", "kv", [
+    { k: "apex26.customLogo", v: JSON.stringify(big), lsOk: true },
+    { k: "apex26.setup.ferrari", v: '{"n":7}', lsOk: true },
+  ]);
   const h = boot({ idb });
   assert.equal(await h.store.mirror.ready, 1, "only the under-cap row is restored");
   assert.equal(h.store.mirror.skipped, 1);

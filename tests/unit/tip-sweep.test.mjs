@@ -199,3 +199,16 @@ test("#9393: loadShardPlanner (the lazy --shards path) plans circuits exactly as
   const planFor = await loadShardPlanner(scripts);
   assert.deepEqual(planFor("circuits", SWEEP_SHARDS.circuits.shards), shardPlan("circuits", SWEEP_SHARDS.circuits.shards, scripts));
 });
+
+// #13678 item 4: a merge that routes `circuits` without touching terrain-over-road's paths ran its VM twin, not the
+// browser loop, so it no longer covers the group and the tip sweep (and its alarm) runs the loop on the tip.
+test("routeGroups: circuits counts as covered only when the merge reached terrain-over-road's paths", async () => {
+  const { pick } = await import("../../tools/ci/pick-tests.mjs");
+  const spec = "tests/specs/props-over-road.spec.js";
+  assert.ok(pick([spec]).has("circuits"), "precondition: pick-tests routes this file to circuits");
+  assert.equal(routeGroups([spec]).has("circuits"), false, "the merge skipped the browser loop: not coverage");
+  assert.equal(routeGroups(["js/track/tracks.js"]).has("circuits"), true);
+  assert.equal(routeGroups(["js/circuits/monza.js"]).has("circuits"), true);
+  const merges = [{ sha: "a".repeat(40), files: ["js/circuits/monza.js"] }, { sha: "b".repeat(40), files: [spec] }];
+  assert.equal(planGroup({ group: "circuits", merges }).plan, true, "a later loop-skipping merge leaves circuits uncovered");
+});

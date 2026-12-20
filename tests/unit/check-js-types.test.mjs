@@ -31,3 +31,11 @@ test("npm run typecheck runs the checkjs project, not only the G-ctx check (#115
   const steps = JSON.parse(readFileSync("package.json", "utf8")).scripts.typecheck.split("&&").map((s) => s.trim());
   assert.deepEqual(steps, ["node tools/check/check-gctx.mjs", "node tools/check/check-js-types.mjs"]);
 });
+
+test("check-gctx --help names the full tsc sweep and the --no-tsc escape (#13991)", () => {
+  const r = spawnSync(process.execPath, ["tools/check/check-gctx.mjs", "--help"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.trim().split("\n");
+  assert.equal(lines[2], "--no-tsc   parity leg only (no TypeScript needed)");
+  assert.equal(lines[1].endsWith("then runs the full tsc G-reference sweep (~13 s; skipped with a notice when no tsc resolves)."), true);
+});

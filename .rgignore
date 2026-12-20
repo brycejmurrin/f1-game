@@ -1,0 +1,4 @@
+# Unscoped search skips the archive and hunt/survey notes (#13994, #13788 R1); an explicit path still finds them.
+# Ratchets read docs/notes/CEILING-HISTORY.md by path, so this list never hides it from a check.
+/docs/archive/
+/docs/notes/

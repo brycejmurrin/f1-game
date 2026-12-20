@@ -1,0 +1,1 @@
+Fixed: Restoring a plain DUSK race setup or starting a Daily challenge no longer inherits the SUNSET → NIGHT arc opt-in from a previous visit (#14040).

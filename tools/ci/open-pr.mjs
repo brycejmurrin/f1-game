@@ -10,7 +10,7 @@
 //
 // Body (#9589 m1): with no --body-file (or --body-init) the body is built from .github/pull_request_template.md, its
 // Hand-off `head:` set to HEAD and `owner:` to this session `until` now + 4 h (as `gh-body --lease 4h` writes it),
-// `Closes #<n>` (or `Refs #<n>` for --member) under `## Goal`, its blank `- [ ]` Plan item dropped; --dry-run prints it. A --body-file keeps its
+// `Closes #<n>` (or `Refs #<n>` for --member) under `## Goal`, its blank `- [ ]` Plan item dropped; --dry-run prints it (a --body-file body too). A --body-file keeps its
 // text and fills only the Hand-off placeholders it still has. The template's headings are pinned (TEMPLATE_HEADINGS,
 // unit-tested against the file).
 //
@@ -42,7 +42,9 @@ import { FOOTER_HOSTS, bodyRefusal, footerFor, isClaudeOwner, labelRefusal, owne
 export const TEMPLATE = ".github/pull_request_template.md";
 const USAGE = `usage: node tools/ci/open-pr.mjs (--issue <n> | --no-issue) --title <title> [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex] [--footer claude|cursor|codex|grok] [--owner <host>:<id>] [--member <k>] [--goal <text>] [--plan "a;b"] [--dry-run]
   Opens a DRAFT PR from the branch into ${DEPLOY}, adds lane:<lane>, claims the issue; an open PR for the branch is reported, not duplicated.
-  --body-init (the default with no --body-file): the body is ${TEMPLATE} with head:, owner: … until and the issue link filled; --dry-run prints it.
+  --body-init (the default with no --body-file): the body is ${TEMPLATE} with head:, owner: … until and the issue link filled.
+  --body-file <file>: the body as written (Hand-off placeholders filled); it must carry \`Closes #<n>\` or \`Refs #<n>\` for --issue, else refused.
+  --dry-run: writes nothing and prints the filled body (either source) and each write it would make.
   --body-file <file>: that body; only the Hand-off head:/owner: placeholders it still has are filled.
   --goal <text> / --plan "a;b" (default body only): fill ## Goal and the Plan (first item = **now:**) in the same call.
   --no-issue (or no --issue): a PR for no issue: the draft PR and the lane label, no claim and no Closes line.
@@ -285,7 +287,7 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   if (n && !refsIssue(body, n)) { log(`open-pr refused: the body has no \`Closes #${n}\` or \`Refs #${n}\` line (steward §Lane 2)`); return 1; }
   const why = bodyRefusal(body) || labelRefusal(lane);
   if (why) { log(`open-pr ${why}`); return 1; }
-  if (dry && init) log(`open-pr --dry-run: body from ${TEMPLATE}:\n${body}`);
+  if (dry) log(`open-pr --dry-run: body from ${init ? TEMPLATE : v["--body-file"]}:\n${body}`);
 
   let issue = null, first = null;
   if (noIssue) log("open-pr: no issue: the draft PR and its lane label only; no claim (#9589 m2)");

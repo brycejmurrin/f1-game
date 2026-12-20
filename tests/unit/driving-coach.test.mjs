@@ -175,8 +175,12 @@ test('a coach switched off paints as off, saves the toggle, and paints understan
   const { coach, saved, nodes, tick } = fixture();
   tick(2, braking); assert.equal(coach.feedback().total, 0);
   coach.paint(); assert.match(nodes.get('pm-coach-status').textContent, /Coach off/);
-  assert.equal(nodes.get('pm-coach-tip').textContent, 'Your next tip will appear here after you drive.');
+  assert.equal(nodes.get('pm-coach-tip').hidden, true, 'coach OFF promises no next tip (#14019 N15)');
+  assert.equal(nodes.get('pm-lap-report').hidden, true, 'coach OFF shows no lap report (#14019 N15)');
   coach.toggle(); assert.equal(saved.get('drivingCoach'), true);
+  assert.equal(nodes.get('pm-coach-tip').hidden, false);
+  assert.equal(nodes.get('pm-coach-tip').textContent, 'Your next tip will appear here after you drive.');
+  assert.equal(nodes.get('pm-coach-summary').textContent, 'No coaching tips yet this session. This is a reminder count, not a driving score.');
   assert.equal(coach.status().coach.state, 'watching');
   assert.match(nodes.get('pm-coach-summary').textContent, /not a driving score/);
 });
@@ -803,4 +807,19 @@ test('the coach readiness gate answers one tag per (enabled, state, player, pupp
   assert.equal(scoredElsewhere(s({ daily: { isActive: () => true } })), true);
   assert.equal(scoredElsewhere(s({ netPlay: { active: () => true } })), true);
   for (const [flow, want] of [['season', true], ['career', true], ['quick', false], [undefined, false]]) assert.equal(championship(flow), want, String(flow));
+});
+
+test('#14019 N8: an empty Session Review list says so in a <p> after the <ol>, never as list item 1', () => {
+  const h = fixture(), dom = makeDom(); h.ctx.document = dom.document;
+  const review = dom.byId('pm-session-review'), ol = dom.document.createElement('ol'); ol.id = 'pm-incident-log'; review.appendChild(ol);
+  h.nodes.set('pm-incident-log', ol);
+  h.coach.paint();
+  assert.equal(ol.children.length, 0, 'the empty state is not an <li> in the <ol>');
+  const empty = review.querySelectorAll('p').find(p => p.getAttribute('data-help') === 'keep');
+  assert.ok(empty && !empty.hidden, 'a visible <p> beside the list');
+  assert.equal(empty.textContent, 'No incidents yet — penalties, contact, off-track moments and pit phases appear here as they happen.');
+  assert.equal(empty.getAttribute('data-help'), 'keep', 'MENU HELP off must not hide the empty state');
+  h.ins.journal = () => [{ time: 1.25, text: 'Track limits T4' }]; h.coach.paint();
+  assert.equal(ol.children.length, 1); assert.equal(empty.hidden, true);
+  assert.equal(review.querySelectorAll('p').filter(p => p.getAttribute('data-help') === 'keep').length, 1, 'repaints reuse the one line');
 });

@@ -1,19 +1,22 @@
 # Set up orchestration sessions
 
-Use this workflow when the user asks to launch or configure one or more independent Apex orchestrators. Apply it to the current task if it has its own assignment. An independent Codex task is a parent session with its own lifecycle. A native subagent is a worker within a parent task.
-
 ## Resolve the assignment
 
-- Record a brief for each parent with the issues or PRs in scope, requested milestone, evidence of completion, authorized host or execution target, and any requested Goal, notification or timed coverage.
-- Read current claims, leases, holds and shared-queue reservations before delegating or writing. Assign one owner per item and coordinate actual overlaps without holding unrelated work. A global primary designation is unnecessary.
-- Use actual provider launch and status controls for independent tasks. Capture the returned task or thread ID and verify the destination. If independent launch is unavailable, report that and continue any work this parent can own. A native child cannot stand in for a separate parent session. Keep native child IDs, provider task IDs and repository lease identities in their own fields.
+Record each parent's issues, PRs, milestone, acceptance evidence, host and requested coverage.
+Check claims, leases, holds and reservations. Resolve overlaps per item. Continue unaffected work.
+Confirm independent launches through provider status. Keep native child IDs, task IDs and leases separate.
+If dispatch fails, report it and continue locally owned work.
 
 ## Set up what the user authorized
 
-1. Carry explicit setup instructions into each named parent brief, including the Goal objective or the authorization to start a Goal for that workstream. Each parent uses its own live controls. When the user requests Goals for all named sessions, each parent can start its own after it verifies scope and the finish condition. Avoid redundant confirmation. Start or replace a Goal only when that action is explicitly requested. Update the plan and assignments inside an existing Goal as evidence changes. See [F1 Goals](../../f1-goals/SKILL.md).
-2. Set up scoped monitoring or notification delivery when requested. Verify the host can create it, confirm the actual destination and check for existing coverage. Reuse an exact active task. For a requested timed check or ongoing sweep, use the defaults and cleanup rules in [F1 automations](../../f1-automations/SKILL.md) when the brief leaves timing to the parent. Starting a Goal or orchestration session does not itself request a schedule or external message. An explicit “tell me when” request grants that scoped follow-up, subject to the available trigger and destination.
-3. Use [the native delegation workflow](../../f1-agent-coordination/references/codex-workflows.md#decide-whether-to-delegate) for each parent’s bounded implementation, review or verification tasks when requested or required. Give editing children isolated worktrees. The parent integrates evidence and owns GitHub and browser acts. A child's routine assignment does not start a separate Goal or schedule.
-4. Record the launch receipt, active Goal or milestone, watcher ID if any, expected delivery thread, and next action in the parent record. Report any setup that remains unverified. A task record or attachment does not prove a launch or a wake.
+1. Pass explicit instructions to each named parent. Start or replace [Goals](../../f1-goals/SKILL.md) only on
+   request, after confirming scope and finish conditions. Update existing plans as evidence changes.
+2. For requested monitoring or notifications verify host support, destination and coverage. Reuse exact
+   active matches. Follow [automations](../../f1-automations/SKILL.md) for defaults and cleanup.
+   A Goal alone grants no schedule or external message.
+3. Use [native delegation](../../f1-agent-coordination/references/codex-workflows.md#decide-whether-to-delegate)
+   for bounded work. Parents own integration, GitHub and browsers. Child assignments grant no Goal or schedule.
+4. Record launch receipt, milestone, watcher ID, delivery thread, gaps and next action. An attachment cannot prove a wake.
 
 ## Ask or notify
 

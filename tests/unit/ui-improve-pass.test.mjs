@@ -655,7 +655,7 @@ test("circuit catalogue has a searchable filter toolbar", () => {
   assert.match(js, /function\s+applyTrackSearch\s*\(/);
   assert.match(js, /setAttribute\(\s*"role"\s*,\s*"group"\s*\)/,
     "filters plus search are controls for one list, not a tablist");
-  assert.match(js, /\.tabIndex\s*=\s*visibleTrackFilter\(\)\s*===\s*id\s*\?\s*0\s*:\s*-1/,
+  assert.match(js, /\.tabIndex\s*=\s*\(visibleTrackFilter\(\)\s*\?\?\s*"all"\)\s*===\s*id\s*\?\s*0\s*:\s*-1/,
     "filter chips keep a roving tab stop; search is its own");
   assert.equal(decl(css("css/menus.css"), "#sel-track-search", "min-height"), "var(--chip-h)");
 });
@@ -2377,7 +2377,7 @@ test("title settings, pause standings, and career modes stay reachable", () => {
   assert.match(selectDailyJs, /b\.id\s*=\s*"sel-daily"/);
   assert.match(selectDailyJs, /selected\s*\?\s*"DAILY STANDARD"\s*:\s*"TODAY'S CHALLENGE"/,
     "daily chip distinguishes the selected standard from the idle challenge action");
-  assert.match(selectDailyJs, /firstChild\.nodeValue\s*=\s*"TODAY'S CHALLENGE · "/,
+  assert.match(selectDailyJs, /if \(chip\) paint\(chip,\s*daily\.plan\(\),\s*false\b/,
     "choosing another circuit clears the selected Daily Standard chrome in place");
   assert.match(selectDailyJs, /bar\.insertBefore\(\s*b\s*,\s*bar\.firstChild\s*\)/,
     "TODAY leads the filter bar so a wrapping sheet paints it as the banner");

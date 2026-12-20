@@ -240,7 +240,7 @@ test.describe("results-flow — phone landscape acceptance", () => {
     }
   });
 
-  test("Escape advances one ceremony beat per press and leaves results open", async ({ page }) => {
+  test("Escape advances one ceremony beat per press, then Results' Escape presses MENU", async ({ page }) => {
     await startGp(page);
     await page.evaluate(() => window.__apex.finishRace({ ceremony: true }));
     for (const beat of ["cooldown", "parcFerme", "podium"]) {
@@ -248,8 +248,15 @@ test.describe("results-flow — phone landscape acceptance", () => {
       await page.keyboard.press("Escape");
       await phase(page, NEXT[beat]);
     }
-    await page.keyboard.press("Escape");
+    // The podium's Escape lands on Results, not past it (one beat per press).
     await expect(page.locator("#results")).toBeVisible();
+    // Press only once Results owns Escape: an earlier press hit no door and was swallowed (green/red on one sha).
+    await page.waitForFunction(() => window.UiLayers?.top()?.id === "results", null, { polling: 100, timeout: 10_000 });
+    // Results' own door is MENU (#14018: data-esc-close="res-menu"; the race is already saved).
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#overlay")).toBeVisible();
+    await expect(page.locator("#results")).toBeHidden();
+    expect(await page.evaluate(() => window.__apex.ceremony().phase)).toBe("idle");
   });
 
   test("race again and menu clear old ceremony ownership and overlays", async ({ page }) => {
