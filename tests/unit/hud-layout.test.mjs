@@ -2866,6 +2866,21 @@ test("#14071: PHONE_STANDARD DAMAGE matches the aligned phone preset and fits 84
   }
 });
 
+test("#14071: a stored DAMAGE still on the retired off-screen seed takes today's seed; a moved one keeps its spot", () => {
+  const old = { x: 5.001952838449952, y: -24.25296644319203, s: 60 }, moved = { x: -12, y: -30, s: 60 };
+  for (const portrait of [false, true]) {
+    const src = (portrait ? "UiShape = Object.freeze(Object.assign({}, UiShape, { portraitNarrow: () => true }));\n" : "") + SRC;
+    const fresh = load({}, { phone: true, src }).H.get("damage", "helmet");
+    assert.ok(fresh.x < 0 && fresh.edge, "today's seed is the edge-anchored preset");
+    const raw = (damage) => ({ hudLayout: { v: 4, standard: { helmet: { damage } } } });
+    const tag = portrait ? "portrait" : "landscape";
+    assert.deepEqual({ ...load(raw(old), { phone: true, src }).H.get("damage", "helmet") }, { ...fresh }, tag + " reseeded");
+    assert.deepEqual({ ...load(raw(moved), { phone: true, src }).H.get("damage", "helmet") }, moved, tag + " moved kept");
+  }
+  assert.deepEqual({ ...load({ hudLayout: { v: 4, standard: { helmet: { damage: old } } } }).H.get("damage", "helmet") }, old,
+    "a desktop store is never reseeded");
+});
+
 test("#8140 aligned phone preset seeds Standard Helmet, keeps off-preset SPEED and refuses desktop writes", () => {
   const cases = [
     { name: "no saved layout", disk: new Map() },

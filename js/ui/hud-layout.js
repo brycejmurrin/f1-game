@@ -75,7 +75,7 @@ const HudLayout = (function () {
     energy: { x: 5.41006455399061, y: -11.279397823731712, s: 101.53846153846153 },
     ot: { x: -5.247454576089348, y: -0.16698473282442747, s: 100 },
     aero: { x: 19.800224960876363, y: 3.9042620865139805, s: 100 },
-  } };
+  }, helmet: { damage: { x: 5.001952838449952, y: -24.25296644319203, s: 60 } } };   // #14071
   // Portrait phone chase (#6476, hud-survey bryce-393x852 --cam chase at UI 70 / 100): the steer pair fills the
   // bottom-left to x 221 and the pedal column starts at x 290, so the landscape shares landed SPEED on STEER RIGHT
   // and OT / AERO / ERS on the gearbox. SPEED sits left of the gearbox above the steer row; ERS, OT and AERO
@@ -95,8 +95,8 @@ const HudLayout = (function () {
   const phoneStandard = () => typeof UiShape !== "undefined" && UiShape.phone() ? (portraitPhone() ? PHONE_PORTRAIT : PHONE_STANDARD) : null;
   // Per set, every factory seed a stored entry may still hold: it was never moved, so it takes the one for this screen.
   const KNOWN_SEEDS = { other: [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER, RETIRED_PORTRAIT],
-    helmet: [PHONE_STANDARD.helmet, PORTRAIT_HELMET] };
-  const ROTATING = { other: PORTRAIT_OTHER, helmet: PORTRAIT_HELMET };   // the pieces whose seed differs by orientation
+    helmet: [RETIRED_SEED.helmet, PHONE_STANDARD.helmet, PORTRAIT_HELMET] };
+  const ROTATING = { other: PORTRAIT_OTHER, helmet: { ...PORTRAIT_HELMET, ...RETIRED_SEED.helmet } };   // reseed()'s pieces
   const factorySet = (pn, sn) => (pn === "standard" && phoneStandard()?.[sn]) || {};
   /** A stored entry that is still the factory phone seed for its piece. */
   const isSeedEl = (id, entry, sn, pn) => { const f = factorySet(pn, sn)[id]; return !!(entry && f && sameEl(normEl(f), normEl(entry))); };
