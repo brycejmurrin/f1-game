@@ -562,7 +562,7 @@ test("brief.mjs: a spec or a brief holding a literal id is refused (exit 1); `ro
   const literal = `a literal environment id (${FAKE_ID}): name the role (env: "worker"); brief.mjs role <role> prints the id`;
   assert.deepEqual(specProblems({ ...RSPEC, env: FAKE_ID }), [literal]);
   assert.deepEqual(specProblems({ ...RSPEC, task: `launch into ${FAKE_ID}` }), [literal]);
-  assert.deepEqual(specProblems({ ...RSPEC, env: "Z" }), ['env "Z" is not a role in tests/data/fleet-roles.json (worker | orchestrator | sync | planner | groomer | retro)']);
+  assert.deepEqual(specProblems({ ...RSPEC, env: "Z" }), ['env "Z" is not a role in tests/data/fleet-roles.json (worker | orchestrator | sync | planner | hunter | groomer | retro)']);
   const files = { "spec.json": JSON.stringify({ ...RSPEC, env: FAKE_ID }), "b.txt": `${renderBrief(RSPEC)}\nENV note: ${FAKE_ID}` };
   const run = (argv) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read: (f) => files[f], listOpen: () => ({ json: [] }), readHold: () => null }); return [rc, out.join("\n")]; };
   let [rc, out] = run(["render", "--spec", "spec.json", "--no-dup"]);
@@ -1292,7 +1292,8 @@ test("fleet roles: every account has a `sync` role in the worker environment on 
     const r = roleEnv("sync", a.roles);
     assert.deepEqual([r.role, r.id, r.name, r.model], ["sync", a.roles.worker.id, a.roles.worker.name, "sonnet"], k);
     // #12728 (Bryce 2026-12-16): the groomer runs on sonnet, the retro on the inherited model, both in the worker env.
-    for (const [role, model] of [["groomer", "sonnet"], ["retro", "inherited"]]) {
+    // #13992 (#12986 R1): skill fleet lists hunter as a role, so `brief.mjs role hunter` resolves to the worker env.
+    for (const [role, model] of [["groomer", "sonnet"], ["retro", "inherited"], ["hunter", "inherited"]]) {
       const g = roleEnv(role, a.roles);
       assert.deepEqual([g?.role, g?.id, g?.model], [role, a.roles.worker.id, model], `${k}: ${role}`);
     }
@@ -2361,4 +2362,47 @@ test("dup: a zero-turn session on the address prints ZERO-TURN beside the verdic
   const out = [];
   assert.equal(main(["dup", "--task", "plan-ui", "--sessions", file], { log: (l) => out.push(l), listOpen: () => ({ json: [] }), readHold: () => null }), 0);
   assert.ok(out.some((l) => l.startsWith("ZERO-TURN session_zero3 ")), out.join("\n"));
+});
+
+// #14039 m3: STATE reads the live lease and train at render; a spec with an unexpanded `$(` is refused.
+import { unexpandedShellFields, liveStateParts, withLiveState } from "../../tools/ci/brief.mjs";
+
+test("#14039 m3: unexpandedShellFields names every field carrying `$(`", () => {
+  assert.deepEqual(unexpandedShellFields(CONT), []);
+  assert.deepEqual(unexpandedShellFields({ task: "x", state: "$(cmd)", owned: ["a", "$(ls)"] }), ["state", "owned.1"]);
+  assert.deepEqual(unexpandedShellFields({ task: "costs $5 (cheap)" }), [], "a bare $ is not a substitution");
+});
+
+test("#14039 m3: render refuses a spec containing `$(`", () => {
+  const out = [];
+  const rc = main(["render", "--spec", "s.json", "--no-dup", "--no-hold"], { log: (l) => out.push(l), read: () => JSON.stringify({ model: "inherited", ...CONT, state: "head $(git rev-parse HEAD)" }), listOpen: () => ({ json: [] }) });
+  assert.equal(rc, 1);
+  assert.equal(out.at(-1), "= brief spec-refused — unexpanded `$(` in state: run the substitution and paste its output");
+});
+
+const handoffBody = (owner) => "x\n```handoff\nnext: ship\nowner: " + owner + "\n```\n";
+const trainBody = (cars) => `<!-- merge-train ${JSON.stringify({ base: "a".repeat(40), cars })} -->`;
+
+test("#14039 m3: liveStateParts reads the PR's lease and the open train carrying it", () => {
+  const pulls = [
+    { number: 8526, body: handoffBody("cloud:session_01X until 2026-12-20T09:00:00Z") },
+    { number: 9000, body: trainBody([{ pr: 8526, head: "b".repeat(40) }, { pr: 8000, head: "c".repeat(40) }]) },
+    { number: 9001, body: trainBody([{ pr: 8000, head: "c".repeat(40) }]) },
+  ];
+  assert.deepEqual(liveStateParts(CONT, pulls), [
+    "live lease: cloud:session_01X until 2026-12-20T09:00:00Z",
+    "live train: #9000 carries #8526 at bbbbbbb (never push while it runs)",
+  ]);
+  assert.deepEqual(liveStateParts(CONT, []), ["live: PR #8526 not open"]);
+  assert.deepEqual(liveStateParts({ ...CONT, kind: "ISSUE" }, pulls), [], "an ISSUE brief has no PR to read");
+  assert.equal(withLiveState({ ...CONT, state: "spec says" }, ["live lease: -"]).state, "spec says; live lease: -");
+  assert.equal(withLiveState(CONT, []), CONT);
+});
+
+test("#14039 m3: render prints the live lease in STATE; --no-state keeps the spec's", () => {
+  const pulls = [{ number: 8526, body: handoffBody("released cloud:session_01X") }];
+  const run = (extra) => { const out = []; main(["render", "--spec", "s.json", "--no-dup", "--no-hold", "--no-tip", ...extra], { log: (l) => out.push(l), read: () => JSON.stringify({ model: "inherited", ...CONT, branch: "claude/x" }), listOpen: () => ({ json: pulls }) }); return out.join("\n"); };
+  const state = (t) => t.split("\n").find((l) => l.startsWith("STATE: "));
+  assert.equal(state(run([])).startsWith("STATE: live lease: released cloud:session_01X; "), true);
+  assert.equal(state(run(["--no-state"])).includes("live lease"), false);
 });
