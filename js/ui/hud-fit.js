@@ -664,9 +664,9 @@ const HudFit = (function () {
       const floor = prop === "--hud-z-dock" ? DOCK_MIN_Z : (portraitPhone && prop === "--hud-z-top") ? READABLE_Z : 0.4;
       // Readout bands: ceil onto a 0.01 grid (the cap pass's zoom-1 widths
       // already make the cap independent of HUD SIZE, #2882). The dock keeps
-      // milli-rounding — heightCap already keeps BUTTON SIZE monotonic
-      // (hud-control-clearance).
-      let q = Math.round(cap * 1000) / 1000;
+      // a milli step rounded DOWN — up would overflow the controls room by up to
+      // 0.2 px; heightCap already keeps BUTTON SIZE monotonic (hud-control-clearance).
+      let q = Math.floor(cap * 1000 + 1e-9) / 1000;
       if (prop === "--hud-z-top" || prop === "--hud-z-bot") {
         q = Math.ceil(cap * 100 - 1e-9) / 100;
         if (q >= base) { root.style.removeProperty(prop); return; }
@@ -695,7 +695,9 @@ const HudFit = (function () {
   hStyle(root, "--hud-top-h", topHPub.toFixed(1) + "px");
   // The steer cap rides WITH the shared one (set()'s test): absent together, else explicit (never a fall-back
   // to --hud-z-dock). New PAINTED zoom (min()-ed) refits TYRES/LIMITS once.
-  const wantDock = Math.max(btnFloor, btnScale), zSteer = Math.round(Math.min(wantDock, Math.max(DOCK_MIN_Z, capDockS)) * 1000) / 1000;
+  // A binding cap rounds DOWN as set() does; a binding request paints min(write, request) = itself either way.
+  const wantDock = Math.max(btnFloor, btnScale), capS = Math.max(DOCK_MIN_Z, capDockS);
+  const zSteer = wantDock <= capS ? Math.round(wantDock * 1000) / 1000 : Math.floor(capS * 1000 + 1e-9) / 1000;
   if (capDock < wantDock) root.style.setProperty("--hud-z-dock-l", String(zSteer));
   else root.style.removeProperty("--hud-z-dock-l");
   if (Math.abs(Math.min(zSteer, wantDock) - zDockPubS) > 1e-6 && capDock < wantDock) { fitLets._fitKey = ""; fitLets._fitWait = 0; fitLets._fitPending = true; }
