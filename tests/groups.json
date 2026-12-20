@@ -3663,6 +3663,7 @@
         "tests/unit/season-cal.test.mjs",
         "tests/unit/season-calendar-default.test.mjs",
         "tests/unit/season-fields.test.mjs",
+        "tests/unit/season-recap.test.mjs",
         "tests/unit/season-setting-row.test.mjs",
         "tests/unit/session-records-assists.test.mjs",
         "tests/unit/session-records-input-meta.test.mjs",
