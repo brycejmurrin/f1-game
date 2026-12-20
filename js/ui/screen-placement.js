@@ -325,8 +325,12 @@ window.ScreenPlacement = (function () {
           rules.push(scope + ' ' + group + ',' + scope + group + ',' + group + ':has(> ' + scope +
             '){width:100% !important;flex-wrap:wrap !important}');
         }
-        if (fields.buttonHeight) style.push('min-height:max(' + fields.buttonHeight + 'px,' + tap + ',var(--tap-paint,44px))');
-        rules.push(scope + buttons + ',' + scope + ' ' + buttons + '{' + style.map(d => d + ' !important').join(';') + '}');
+        // BUTTON WIDTH sizes chips, tabs and steppers, never a block action: a full-row
+        // .bigbtn or a panel's own button (DOWNLOAD BACKUP in a tabpanel) shrank to a
+        // 100 px chip in portrait (#14018 N4). BUTTON HEIGHT still reaches every button.
+        const put = (sel, css) => css.length && rules.push(scope + sel + ',' + scope + ' ' + sel + '{' + css.map(d => d + ' !important').join(';') + '}');
+        put(buttons + ':not(.bigbtn, [role="tabpanel"] > *, .pm-group > *)', style);
+        if (fields.buttonHeight) put(buttons, ['min-height:max(' + fields.buttonHeight + 'px,' + tap + ',var(--tap-paint,44px))']);
       }
     }
     if (!sheet) {
