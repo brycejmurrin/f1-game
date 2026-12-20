@@ -283,11 +283,11 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
 /* A size-contained ranking cannot supply the sheet's intrinsic height. Give
    the race sheet a stable track before its shape is measured and after. */
 #results:not([data-results-playback="playing"]) > .sheet:has([data-ranking="race"]) { height: 100%; }
-#results-table [data-results-part="head"] {
-  flex-flow: row wrap; align-items: center;
-}
+/* SHARE CARD beside line one (#14016) */
+#results-table [data-results-part="head"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+#results-table [data-results-part="head"] > :not(#res-race-card) { grid-column: 1; min-width: 0; }
 #res-race-card {
-  margin-inline-start: auto;
+  grid-column: 2; grid-row: 1;
   min-height: max(var(--tap), var(--chip-h), var(--tap-paint));
 }
 .res-stewards-list { display: flex; flex-direction: column; gap: 0.2rem; margin-top: 0.25rem; }

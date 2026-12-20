@@ -701,6 +701,18 @@ test("compact catalogue pans and labels repeated flags", () => {
     "a unique flag is enough to identify its circuit in the strip");
   assert.equal(decl(menus, `${compact} #sel-tracks .shares-flag .track-row-name`, "white-space"), "normal",
     "the label under a repeated flag can wrap");
+  // #14016: TILE NAMES ALL names every tile in every density, row count and strip position.
+  const all = ':root[data-look-select-names="all"]';
+  const inList = (sel) => (r) => r.selector.split(",").map((x) => x.trim().replace(/\s+/g, " ")).includes(sel);
+  const allDecl = (sel, prop) => { const r = menus.find((x) => inList(sel)(x) && x.decls.has(prop)); return r ? r.decls.get(prop) : null; };
+  assert.equal(allDecl(`${all} #sel-tracks .track-row .track-row-name`, "display"), "block", "ALL shows a roomy tile's name");
+  assert.equal(allDecl(`${all} #sel-tracks .track-row .track-row-name`, "white-space"), "normal", "ALL never ellipsizes a roomy name");
+  assert.equal(allDecl(`${all} ${compact} #sel-tracks .track-row:not(.shares-flag) .track-row-name`, "display"), "block",
+    "ALL repeats the compact hide's own selector, so it outranks it on a compact (phone) strip");
+  assert.ok(!menus.some((r) => /data-look-select-(rows|strip)/.test(r.selector) && /track-row-name/.test(r.selector)
+    && r.decls.get("display") === "none"), "no STRIP ROWS / STRIP POSITION rule hides a tile name");
+  assert.ok(menus.every((r) => !/track-row-name/.test(r.selector) || r.decls.get("display") !== "none"
+    || /data-density="compact"|data-look-select-names="none"/.test(r.selector)), "only the compact strip and NONE hide names");
   assert.equal(decl(menus, `${compact} #sel-preview-elev`, "display"), "none",
     "compact hero drops the elevation strip, never the still");
   assert.ok(!declares(menus, `${compact} #sel-hero`, "display", "none"));
@@ -2810,4 +2822,16 @@ test("contents-strip sheets and the nav gate: lone BACK/CLOSE rides in the head 
     stripFeet: raw.includes('#howtoplay-inner)[data-density="compact"]:not([data-shape="tall"]):has(> .sheet-foot > :is(button, a):only-child) {') ? 3 : 0,
   };
   assert.deepEqual(got, { navGate: true, vsCloseRules: [], stripFeet: 3 });
+});
+
+// #14016 N6: a row-wrap flex head dropped SHARE CARD onto a row of its own in portrait results.
+test("results head pins SHARE CARD beside the headline (grid, not row wrap)", () => {
+  const ov = css("css/overlays.css");
+  const head = '#results-table [data-results-part="head"]';
+  assert.equal(decl(ov, head, "display"), "grid");
+  assert.equal(decl(ov, head, "grid-template-columns"), "minmax(0, 1fr) auto", "text column shrinks, the chip keeps its width");
+  assert.ok(!declares(ov, head, "flex-flow"), "no row wrap left to strand the chip");
+  assert.equal(decl(ov, `${head} > :not(#res-race-card)`, "grid-column"), "1");
+  assert.equal(decl(ov, "#res-race-card", "grid-row"), "1", "SHARE CARD sits on the headline row");
+  assert.equal(decl(ov, "#res-race-card", "grid-column"), "2");
 });
