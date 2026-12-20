@@ -224,8 +224,9 @@ function create(G) {
   // SEASON RECAP (#13596): the player's own stats as a share card, built at tap time from what is stored.
   function recapModel() {
     const store = G.store, daily = G.daily, b = typeof Badges !== "undefined" ? Badges.read() : null;
+    // SessionRecords.MEDALS_KEY by value: SessionRecords is lazy, and its boot stub carries no members.
     let medals = null;
-    try { medals = store && typeof SessionRecords !== "undefined" ? store.get(SessionRecords.MEDALS_KEY, null) : null; } catch (_) { medals = null; }
+    try { medals = store ? store.get("ttMedals.v1", null) : null; } catch (_) { medals = null; }
     return ShareCardData.fromRecap({
       laps: daily && daily.recapLaps ? daily.recapLaps() : [], streak: daily && daily.data ? daily.data().streak : null,
       medals, badges: b, climb: b && b.climb ? { gained: b.climb.gained, trackName: Badges.trackName(b.climb.trackId) } : null,
