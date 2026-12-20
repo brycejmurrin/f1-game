@@ -185,6 +185,22 @@ test("apply checks each audited tip and accepts merge evidence only for the requ
   assert.equal(git("ls-remote", remote, "refs/heads/unchanged", "refs/heads/deploy-pr"), "");
 });
 
+// #13992 (#13186 M8): --preset fleet narrows the same lossy sweep to fleet-claims/* and handover/* heads.
+test("--preset fleet: only fleet-claims/* and handover/*, the cursor preset's verdicts and age", () => {
+  const argv = applyPreset(["--preset", "fleet"]);
+  const at = (f) => argv[argv.indexOf(f) + 1];
+  assert.equal(at("--also"), PRESETS.cursor["--also"]);
+  assert.equal(at("--min-age-days"), "7");
+  const only = new RegExp(at("--only"));
+  assert.deepEqual(["fleet-claims/13001", "handover/orch-1", "cursor/x", "claude/handover/y", "fleet-claimsx/1"].filter((n) => only.test(n)),
+    ["fleet-claims/13001", "handover/orch-1"]);
+  const verdicts = new Map([["fleet-claims/old", "unmerged"], ["handover/old", "pr-closed"], ["handover/young", "unmerged"]]);
+  const { prune } = selectPrunable([b("fleet-claims/old", 20), b("handover/old", 9), b("handover/young", 2), b("cursor/old", 20)], {
+    only, minAgeDays: 7, now: NOW, isMerged, verdicts, allow: new Set(["absorbed", ...at("--also").split(",")]),
+  });
+  assert.deepEqual(prune, ["fleet-claims/old", "handover/old"]);
+});
+
 // R10 E10 (#13426): the weekly cursor/* sweep. --preset cursor narrows to cursor/*, opts the lossy verdicts in
 // (archived first by archiveRefs) and waits 7 days; an explicit flag wins over the preset.
 test("--preset cursor: only cursor/*, pr-closed/unmerged/superseded opted in, min-age 7d, archive first", () => {
@@ -199,7 +215,7 @@ test("--preset cursor: only cursor/*, pr-closed/unmerged/superseded opted in, mi
   assert.equal(own[own.indexOf("--min-age-days") + 1], "14", "an explicit flag beats the preset");
   assert.equal(applyPreset(["--preset", "nope"]), null);
   assert.deepEqual(applyPreset(["--apply"]), ["--apply"]);
-  assert.deepEqual(Object.keys(PRESETS), ["cursor"]);
+  assert.deepEqual(Object.keys(PRESETS), ["cursor", "fleet"]);
 
   const p = PRESETS.cursor;
   const verdicts = new Map([["cursor/closed-a", "pr-closed"], ["cursor/stale-b", "unmerged"], ["cursor/dup-c", "superseded"],
