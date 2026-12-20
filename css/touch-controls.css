@@ -33,8 +33,9 @@
   --btn-pitch: calc(var(--btn) + var(--btn-gap));      /* one slot up the column */
   --steer: 84px;                                       /* steering arrow diameter */
   /* ONE TRANSPARENCY FOR THE FIVE ACTION BUTTONS. See the ladder note above
-     #btn-boost: this is the IDLE rung, and it is applied as element opacity
-     rather than as a fill alpha so it can never touch a label's contrast. */
+     #btn-boost: this is the IDLE rung. It scales the FILL (--btn-fill), never the
+     element: element opacity faded the label and border with it (GAS 2.5:1,
+     ~210 lint contrast warnings, #14004). */
   --btn-a: 0.68;
 }
 /* PLAYER BUTTON OPACITY rides the dock GROUPS, never the buttons. The ladder
@@ -97,12 +98,15 @@ body.lt-open .touchbtn { display: none; }
    THE LADDER, low to high: dead 0.3 (cannot be used) -> idle --btn-a (0.68)
    -> armed / engaged / pressed 1.0. Every rung that means "this is live NOW"
    is fully opaque, so the state a thumb is looking for is the brightest thing
-   in the group. :where() so this carries ZERO specificity and every state rule
-   below outranks it without having to restate an id.
+   in the group. Element opacity now only marks .dead; idle fades the FILL.
    THE STEERING ARROWS ARE DELIBERATELY NOT HERE: they are held for a whole lap
    rather than glanced at, and they sit over the road rather than over the
    cockpit. .steerbtn keeps its own fill. */
-:where(#btn-throttle, #btn-brake, #btn-boost, #btn-ot, #btn-aero) { opacity: var(--btn-a); }
+/* :is() at ONE id: the idle fill must beat .touchbtn's dark plate, and every state
+   rule (#id.armed, #id:active, [data-slid]) still outranks it. */
+:is(#btn-throttle, #btn-brake, #btn-boost, #btn-ot, #btn-aero) {
+  background: color-mix(in oklab, var(--btn-fill) calc(var(--btn-a) * 100%), transparent);
+}
 
 /* HELD PEDALS ARE NOT THE SAME SHAPE AS A TAP. GAS and BRAKE are what a
    thumb rests on for a whole stint; BOOST, OT and AERO are glances. A
@@ -122,7 +126,7 @@ body.lt-open .touchbtn { display: none; }
    OT and AERO rather than the transparent one. */
 /* GAS wears DARK ink, as the pale OT/AERO fills do: white on these greens was 2.25:1 lit and ~3.1:1 idle
    (#13926; pinned >= 4.5:1 over a black backdrop by tests/unit/nontext-contrast.test.mjs). */
-#btn-throttle { left: calc(16px + var(--sal)); bottom: calc(16px + var(--sab)); --idle: rgba(0, 170, 70, 0.85); background: var(--idle); color: var(--hud-ink-dark); }
+#btn-throttle { left: calc(16px + var(--sal)); bottom: calc(16px + var(--sab)); --idle: rgba(0, 170, 70, 0.85); --btn-fill: var(--idle); color: var(--hud-ink-dark); }
 #btn-throttle[data-slid="on"], #btn-throttle:active { background: var(--gas-lit); opacity: 1; }
 /* .on is the LATCH (js/input/input.js paintLatch). Same fill as :active and its
    own rule rather than a grouped selector, because :active follows the THUMB and
@@ -132,13 +136,13 @@ body.lt-open .touchbtn { display: none; }
    BOOST, OT and AERO already use for "engaged". */
 #btn-throttle.on { background: var(--gas-lit); opacity: 1;
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 55%, transparent); }
-#btn-brake    { left: calc(16px + var(--sal)); bottom: calc(16px + var(--btn-pitch) + var(--sab)); --idle: rgba(180, 35, 35, 0.85); background: var(--idle); }
+#btn-brake    { left: calc(16px + var(--sal)); bottom: calc(16px + var(--btn-pitch) + var(--sab)); --idle: rgba(180, 35, 35, 0.85); --btn-fill: var(--idle); }
 #btn-brake[data-slid="on"], #btn-brake:active { background: rgba(230, 45, 45, 0.95); opacity: 1; }
 /* SLIDE HAND-OFF (js/input/hold-buttons.js, #5575). :active stays with the control
    the thumb LANDED on, so after a slide onto the sibling the wrong one lit.
    data-slid="on" is the pressed look for the control that holds the thumb now
    (it shares the :active rules); "off" puts the one it left back to idle. */
-#btn-throttle[data-slid="off"]:active, #btn-brake[data-slid="off"]:active { background: var(--idle); opacity: var(--btn-a); box-shadow: none; }
+#btn-throttle[data-slid="off"]:active, #btn-brake[data-slid="off"]:active { background: color-mix(in oklab, var(--idle) calc(var(--btn-a) * 100%), transparent); box-shadow: none; }
 
 /* Containment anchors the face to static dock buttons and keeps its negative
    paint layer behind labels but above the button background. */
@@ -199,7 +203,7 @@ body.lt-open .touchbtn { display: none; }
    DEPLOYING is the deep fill with a glow. */
 #btn-boost { right: calc(16px + var(--sar)); bottom: calc(16px + var(--sab));
              --e: 1;
-             background: color-mix(in oklab, rgba(96, 232, 130, 0.9) calc(var(--e) * 100%),
+             --btn-fill: color-mix(in oklab, rgba(96, 232, 130, 0.9) calc(var(--e) * 100%),
                                              rgba(176, 190, 182, 0.5));
              border-color: color-mix(in oklab, rgba(190, 250, 208, 0.85) calc(var(--e) * 100%),
                                                rgba(200, 210, 205, 0.4));
@@ -228,12 +232,11 @@ body.lt-open .touchbtn { display: none; }
    its whole message is "not yet") and buys the armed state a step in SATURATION
    on top of the glow and the pulse. Engaged is then the dark fill.
    ALL OF THAT STILL HOLDS, and it is now the reason these fills are LEFT alone:
-   the group's shared see-through (--btn-a, top of the file) is element opacity,
-   so the fill an idle label sits on is still the near-opaque one this paragraph
-   argues for. Lowering these alphas to match the pedals would have re-run the
+   the group's shared see-through (--btn-a, top of the file) scales only the
+   fill, so the idle label stays opaque on the same composite it sat on. Lowering these alphas to match the pedals would have re-run the
    olive/sage arithmetic above AND dropped the dark labels toward 2:1. */
 #btn-ot    { right: calc(16px + var(--sar)); bottom: calc(16px + var(--btn-pitch) + var(--sab));
-             background: rgba(251, 241, 186, 0.82); border-color: rgba(255, 251, 220, 0.75); color: #3a3208; }
+             --btn-fill: rgba(251, 241, 186, 0.82); border-color: rgba(255, 251, 220, 0.75); color: #3a3208; }
 #btn-ot.armed { background: #ffd21a; color: #2b2400; border-color: #ffe98a;
                 box-shadow: 0 0 20px rgba(250, 195, 20, 0.85); animation: pulse 0.8s infinite;
                 opacity: 1; }
@@ -246,7 +249,7 @@ body.lt-open .touchbtn { display: none; }
    It sits one slot further along whichever column OT is in — every layout below
    moves the pair together, so the rule is "AERO is above OT". */
 #btn-aero  { right: calc(16px + var(--sar)); bottom: calc(16px + 2 * var(--btn-pitch) + var(--sab)); font-size: max(var(--fs-micro), var(--touch-label-floor));
-             background: rgba(200, 230, 252, 0.82); border-color: rgba(233, 245, 255, 0.75); color: #0d2b3d; }
+             --btn-fill: rgba(200, 230, 252, 0.82); border-color: rgba(233, 245, 255, 0.75); color: #0d2b3d; }
 #btn-aero.armed { background: rgba(38, 165, 245, 1); color: #04202e; border-color: #b3e2ff;
                   box-shadow: 0 0 20px rgba(40, 165, 245, 0.8); opacity: 1; }
 #btn-aero.on { background: rgba(8, 62, 120, 0.96); color: #d6efff; border-color: #3fb6ff;
@@ -1328,7 +1331,7 @@ body[data-retired-wait] .dock-grp, body[data-retired-wait] .touchbtn { display: 
 #retired-card b { font-size: 1.35rem; letter-spacing: .12em; }
 #retired-card span { font-size: .85rem; opacity: .8; }
 #retired-card button { min-height: 44px; min-width: 44px; padding: 0 calc(var(--gap) * 1.5); font: inherit; font-weight: 700;
-  border-radius: 8px; border: 0; background: var(--red); color: var(--text); touch-action: manipulation; }
+  border-radius: 8px; border: 0; background: var(--red); color: var(--ink-on-red); touch-action: manipulation; }
 body[data-spectator="live"] #retired-card {
   top: auto; bottom: calc(var(--sab) + var(--gap)); transform: translateX(-50%);
   translate: none; scale: none;
