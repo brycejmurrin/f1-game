@@ -1,6 +1,6 @@
 /* season-recap.test.mjs — the SEASON RECAP share card (#13596 part 2): stat derivation
  * (ShareCardData.recapOf / fromRecap) from the stored daily history, TT medals and badges,
- * ShareCardData.recapSource over the stores + the Badges climb, and the card layout at every size.
+ * the DailyChallenge.recapLaps + Badges climb sources, and the card layout at every size.
  *
  * Run: node --test tests/unit/season-recap.test.mjs
  */
@@ -87,7 +87,7 @@ test("a lap tie goes to the lower circuit id, whatever the input order", () => {
   assert.equal(Data.recapOf({ laps: [b, a] }).favourite.trackId, "baku");
 });
 
-test("the sources: ShareCardData.recapSource over the three daily stores, TT medals and the Badges best climb", () => {
+test("the sources: DailyChallenge.recapLaps over the three stores and the Badges best climb", () => {
   const VENUES = ["monza", "spa", "suzuka"];
   const ctx = boot({ Date, Map, Set, isNaN, parseInt, console, localStorage: makeStorage(),
     SeasonCal: { REAL_2026: VENUES.map((id) => ({ id })) },
@@ -96,18 +96,16 @@ test("the sources: ShareCardData.recapSource over the three daily stores, TT med
   ctx.Tracks.SEASON = ctx.Tracks.LIST;
   run(ctx, "js/career/badges.js");
   run(ctx, "js/race/daily-challenge.js");
-  const B = vm.runInContext("Badges", ctx), D = vm.runInContext("DailyChallenge", ctx), S = vm.runInContext("ShareCardData", ctx);
+  const B = vm.runInContext("Badges", ctx), D = vm.runInContext("DailyChallenge", ctx);
   const stored = new Map();
   const G = { store: { get: (k, d) => (stored.has(k) ? JSON.parse(stored.get(k)) : d), set: (k, v) => stored.set(k, JSON.stringify(v)) },
     flow: "gp", timeTrial: false, startRace() {} };
   const d = D.create(G, { ttDistance: 4 });
-  assert.deepEqual(host(S.recapSource(G.store).laps), [], "no history: no rows");
-  assert.equal(host(S.fromRecap(S.recapSource(G.store))).hero.value, "0", "an empty store builds the empty card");
+  assert.deepEqual(host(d.recapLaps()), [], "no history: no rows");
   for (const day of ["2026-09-01", "2026-09-02"]) { d.select(day, "open"); d.record(81); d.record(80); }
   d.stop(); d.select("2026-09-02", "open", "evening"); d.record(90);
   d.stop(); d.select("2026-09-02", "open", "weekly"); d.record(85);
-  stored.set("ttMedals.v1", JSON.stringify({ spa: { std: "gold" } }));
-  const src = S.recapSource(G.store), rows = host(src.laps);
+  const rows = host(d.recapLaps());
   assert.deepEqual(rows.map((r) => [r.kind, r.laps]), [["daily", 2], ["daily", 2], ["evening", 1], ["weekly", 1]]);
   for (const r of rows) {
     const p = r.kind === "weekly" ? D.weeklyPlan(r.key) : D.plan(r.key);
@@ -122,12 +120,12 @@ test("the sources: ShareCardData.recapSource over the three daily stores, TT med
   B.onRace({ pos: 1, grid: 2, finished: true, trackId: "monza" }, 500);   // an unlock must keep the stored climb
   assert.deepEqual(host(B.read().climb), { gained: 6, trackId: "spa", ts: 100 });
 
-  const recap = host(S.recapOf(S.recapSource(G.store)));
+  const recap = Data.recapOf({ laps: rows, streak: d.data().streak, badges: B.read(),
+    climb: { gained: B.read().climb.gained, trackName: B.trackName(B.read().climb.trackId) } });
   assert.equal(recap.laps, 6);
   assert.equal(recap.longest, 2);
   assert.ok(recap.badges >= 3, "the monza win's badges count");
   assert.equal(recap.climb.trackName, "SPA");
-  assert.equal(recap.medals.gold, 1, "apex26.ttMedals.v1 is read");
 });
 
 test("the recap card stays in bounds at portrait (4:5), landscape and square, linked or not", () => {

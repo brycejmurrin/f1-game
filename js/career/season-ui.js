@@ -221,16 +221,26 @@ function create(G) {
     }
   }
 
-  // SEASON RECAP (#13596): the player's own stats as a share card, gathered at tap time by the lazy
-  // share-card bundle (ShareCardData.recapSource), so this screen carries only the chip.
-  const recapModel = () => ShareCardData.fromRecap(ShareCardData.recapSource(G.store), { year: new Date().getFullYear() });
+  // SEASON RECAP (#13596): the player's own stats as a share card, built at tap time from what is stored.
+  function recapModel() {
+    const store = G.store, daily = G.daily, b = typeof Badges !== "undefined" ? Badges.read() : null;
+    // SessionRecords.MEDALS_KEY by value: SessionRecords is lazy, and its boot stub carries no members.
+    let medals = null;
+    try { medals = store ? store.get("ttMedals.v1", null) : null; } catch (_) { medals = null; }
+    return ShareCardData.fromRecap({
+      laps: daily && daily.recapLaps ? daily.recapLaps() : [], streak: daily && daily.data ? daily.data().streak : null,
+      medals, badges: b, climb: b && b.climb ? { gained: b.climb.gained, trackName: Badges.trackName(b.climb.trackId) } : null,
+    }, { year: new Date().getFullYear() });
+  }
   function buildRecap(pane) {
     pane.appendChild(head("YOUR SEASON RECAP"));
-    // ShareCardChips rides LAZY_RESULTS_SHEET: load it (a no-op once in), then add the chip if this paint is still up.
-    if (typeof GameResults === "undefined" || !GameResults.ensureLoaded) return;
-    GameResults.ensureLoaded().then((ok) => {   // false: the bundle is not in this build
-      if (ok && pane.isConnected) ShareCardChips.append(pane, "ss-recap-card", recapModel, "season-recap", "My APEX 26 season recap");
-    }).catch((e) => Log.warn("ui", "season recap chip unavailable: " + (e && e.message)));
+    // ShareCardChips rides LAZY_RESULTS_SHEET: load it, then add the chip if this paint is still up.
+    const add = () => ShareCardChips.append(pane, "ss-recap-card", recapModel, "season-recap", "My APEX 26 season recap");
+    if (typeof ShareCardChips !== "undefined") add();
+    else if (typeof GameResults !== "undefined" && GameResults.ensureLoaded) {
+      GameResults.ensureLoaded().then(() => { if (typeof ShareCardChips !== "undefined" && pane.isConnected) add(); })
+        .catch((e) => Log.warn("ui", "season recap chip unavailable: " + (e && e.message)));
+    }
   }
 
   function buildPool() {
