@@ -1029,6 +1029,30 @@ test("#13550 I10: each tools/ci `@skill X` tag is `none` or names a tool that sk
 });
 
 
+// #14053 R-I6: skill pages are loaded with Read, not shell cat/sed (AGENTS.md §Agent extensions).
+test("#14053: AGENTS.md routes skill page reads through Read", () => {
+  const agents = read("AGENTS.md");
+  assert.ok(agents.includes("Read skill pages with Read"));
+  assert.ok(agents.includes("not shell `cat`/`sed`"));
+});
+
+// #14053 R-I8: steward stays a launchable size after provenance moves to ## Why / DECISIONS.
+test("#14053: steward SKILL.md stays at or under 2000 words", () => {
+  const body = read(".claude/skills/steward/SKILL.md").replace(/^---[\s\S]*?---\n/, "");
+  const words = body.split(/\s+/).filter(Boolean).length;
+  assert.ok(words <= 2000, `steward SKILL.md is ${words} words (cap 2000)`);
+});
+
+// #14053 R-J3: orchestrator brief routes repo reads to Explore beside session-reader.
+test("#14053: orchestrator-brief names Explore for repo reads", () => {
+  const brief = read(".claude/skills/dispatcher/references/orchestrator-brief.md");
+  const idx = brief.indexOf("Big reads go through");
+  assert.ok(idx >= 0, "orchestrator-brief Big reads bullet missing");
+  const block = brief.slice(idx, idx + 320);
+  assert.ok(block.includes("repo reads agent `Explore`"));
+  assert.ok(block.includes("session-reader"));
+});
+
 // #13793: the worker card names protect-files.py's real SHARED tuple (groups.json is not in it) and the
 // registration helper a NEW tools/ or tests/ file needs, so a worker learns both before the floor, not from a red.
 test("worker card: the SHARED list matches protect-files.py and names owned-registration.mjs", () => {
