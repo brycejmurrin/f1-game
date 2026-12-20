@@ -419,3 +419,24 @@ test("a re-run writes nothing: an existing digest is kept when no other line cha
   assert.equal(again.body, first.body);
   assert.equal(again.ops.length, 0);
 });
+
+// #13989 m2 (#13152 Cand 3): --handoff --send resolves both targets and prints ready send_message arguments.
+test("--handoff --send prints resolved send_message args, WATCH first; an unresolved target names its fallback", async () => {
+  const { resolvedSends } = await import("../../tools/ci/ship-pr.mjs");
+  const f = fixture(), asked = [];
+  f.deps.resolveSend = (to, msg) => { asked.push([to, msg]); return to === "sentinel" ? { code: 1, line: "= brief no-sentinel — none" } : { session_id: "session_orch1", message: msg }; };
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff", "--send"], f.deps), 0, f.out.join("\n"));
+  assert.deepEqual(asked, [["sentinel", "WATCH #7 abcdef12"], ["orchestrator", "UNOWNED #7 abcdef1"]]);
+  const i = f.out.indexOf("= handoff sends #7 (resolved; WATCH first):");
+  assert.ok(i > 0, f.out.join("\n"));
+  assert.equal(f.out[i + 1], '  send-unresolved: sentinel "WATCH #7 abcdef12" — = brief no-sentinel — none; subscribe_pr_activity #7 again and stay until its ready run concludes, then send UNOWNED');
+  assert.equal(f.out[i + 2], '  send_message: {"session_id":"session_orch1","message":"UNOWNED #7 abcdef1"}   (orchestrator)');
+  const g = fixture();
+  g.deps.resolveSend = () => { throw new Error("must not resolve without --send"); };
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff"], g.deps), 0, g.out.join("\n"));
+  assert.equal(g.out.some((l) => l.startsWith("= handoff sends")), false);
+  const h = fixture();
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--send"], h.deps), 1);
+  assert.equal(h.out.at(-1), "ship refused #7: --send resolves the --handoff sends; run --apply --unsubscribed --handoff --send");
+  assert.equal(resolvedSends(7, HEAD, () => { throw new Error("boom"); })[1], 'send-unresolved: orchestrator "UNOWNED #7 abcdef1" — boom; run node tools/ci/brief.mjs send orchestrator "UNOWNED #7 abcdef1" and send what it prints');
+});

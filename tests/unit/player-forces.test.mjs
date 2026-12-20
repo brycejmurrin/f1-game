@@ -128,9 +128,11 @@ test("step writes axle/force/yaw fields without NaN (wear off)", () => {
     assert.ok(Number.isFinite(c[k]), `${k} must be finite, got ${c[k]}`);
   }
   assert.ok(c.gripFront > 0 && c.gripRear > 0, "axle grip positive");
-  // Small positive steer → nose should start yawing right (+yawRate) or the
-  // force pair should be non-zero — either way the model engaged.
-  assert.ok(c.forceFront !== 0 || c.forceRear !== 0, "tyres produced force");
+  // Small positive steer (δ=0.05 at 40 m/s) → a POSITIVE front force in a sane
+  // band and the nose yawing the same way (measured forceFront ≈ 7.7, yaw ≈
+  // 0.15). Sign and magnitude both: a negated force must fail (#13995).
+  assert.ok(c.forceFront > 2 && c.forceFront < 20, `forceFront ${c.forceFront} outside (2, 20)`);
+  assert.ok(c.yawRateCur > 0, `yawRateCur ${c.yawRateCur} must follow +steer`);
 });
 
 test("brake-to-reverse does not snap front slip by ~2·steer (dirS blend)", () => {
@@ -175,8 +177,11 @@ test("brake-to-reverse does not snap front slip by ~2·steer (dirS blend)", () =
     `slipFront jump across standstill must stay small; got Δ=${dSlip.toFixed(4)} (s0=${s0.toFixed(4)}, sRev=${sRev.toFixed(4)})`);
   // Still reverses the steer contribution once fully in reverse.
   const sFull = slipAt(-2);
-  assert.ok(Math.sign(sFull - s0) !== 0 || Math.abs(sFull - s0) > 0.2,
-    "full reverse must still flip the steer term relative to standstill");
+  // Signed: reverse ADDS +δ to slipFront relative to standstill (measured
+  // +0.34 = δ), forward subtracts it. A flipped sign fails (#13995).
+  const dRev = sFull - s0;
+  assert.ok(dRev > 0.7 * delta && dRev < 1.3 * delta,
+    `full reverse must shift slipFront by about +δ; got ${dRev.toFixed(4)}`);
   assert.ok(Math.abs(sFull - slipAt(2)) > Math.abs(delta),
     "forward vs reverse at |v|≥DIR_BLEND must differ by about 2·δ");
 });
