@@ -382,6 +382,14 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
   :root:not([data-title-btns], [data-title-btnw]) #overlay #menu-buttons #menu-secondary > .bigbtn {
     flex: 1 1 0; min-width: 0; overflow-wrap: normal; min-height: max(44px, 6svh);
   }
+  /* Five Utilities with PADDOCK (#13585): equal fifths clipped PHONE CONTROLLER at 1920 (probe 50618052762). */
+  :root:not([data-title-btns], [data-title-btnw]) #overlay #menu-buttons #menu-secondary:has(#mb-paddock) > .bigbtn {
+    letter-spacing: -.03em; padding-inline: calc(var(--gap) * .4);
+    font-size: var(--fs-micro);
+  }
+  :root:not([data-title-btns], [data-title-btnw]) #overlay #menu-buttons #menu-secondary:has(#mb-paddock) > #mb-steerphone {
+    flex: 1.35 1 0;
+  }
   :root:not([data-title-btnw]) #overlay #menu-buttons #mb-career { min-height: var(--hrow); font-size: calc(var(--home-label) * 1.3); }
   :root:not([data-title-layout]) [data-shape="wide"] > #overlay #title {
     font-size: calc(6.5 * var(--vwz));
