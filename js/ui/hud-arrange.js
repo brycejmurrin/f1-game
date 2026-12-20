@@ -84,12 +84,12 @@ const HudArrange = (() => {
     }
     return out;
   }
-  /** Pure: the Issues audit — clashes among rects whose piece shows in the race. `valueOf(id)` is its visibility
-   *  value; an "off" piece is only an Arrange preview (shipped phone SPEED / GEAR / STRATEGY / INPUTS, #11129). */
   /** #14014: ids of rects {id,l,t,r,b} with a painted area but none of it inside bounds b (the safe rect).
    *  A partly visible piece is never listed: placement stays unrestricted, this only offers a recovery. */
   const offScreen = (rects, b) => rects.filter(x => x.r > x.l && x.b > x.t
     && !(Math.min(x.r, b.right) > Math.max(x.l, b.left) && Math.min(x.b, b.bottom) > Math.max(x.t, b.top))).map(x => x.id);
+  /** Pure: the Issues audit — clashes among rects whose piece shows in the race. `valueOf(id)` is its visibility
+   *  value; an "off" piece is only an Arrange preview (shipped phone SPEED / GEAR / STRATEGY / INPUTS, #11129). */
   const auditPairs = (rects, valueOf, min) => clashes(rects.filter(r => valueOf(r.id) !== "off"), min);
 
   function fits(rect, zone, obstacles, gap = FIT_GAP) {
@@ -1432,16 +1432,18 @@ const HudArrange = (() => {
       offer.setAttribute("aria-label", offer.textContent);
     }
     function bringAllIntoView() {
-      const ids = offScreenIds(), keep = selected, mark = history.length;
+      const ids = offScreenIds(), keep = selected, base = history[history.length - 1];
       offering = false;
-      let moved = 0;
+      let moved = 0, first = null;
       for (const id of ids) {
         const was = JSON.stringify(current(id));
         selected = id; bringIntoView();
         if (JSON.stringify(current(id)) !== was) moved++;
+        if (!first && history[history.length - 1] !== base) first = history[history.length - 1];
       }
-      history.splice(mark + 1);   // one tap, one Undo step
-      selected = keep ?? selected;
+      // One tap, one Undo step: drop the later pieces' entries (an index would drift once the 64-entry cap shifts).
+      while (first && history[history.length - 1] !== first) history.pop();
+      selected = keep;
       after(moved ? "Brought " + moved + (moved === 1 ? " item" : " items") + " into view. Size unchanged." : "Nothing could be moved into view.");
     }
 
