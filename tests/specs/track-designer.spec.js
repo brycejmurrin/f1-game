@@ -44,6 +44,9 @@ test.describe("Touch designer workspace", () => {
       for (const [key, value] of Object.entries(insets)) d.setProperty("--sa" + key, value + "px");
       window.__apex.uiScale(scale);
     }, { width, height, scale });
+    // #14063: the foot seat follows the UI SIZE change itself, not only a window resize (designer.js seatFoot rule).
+    const k = scale / 100, tuck = width > height && height / k <= 600 && width / k >= 560;
+    await expect(root, `${width}x${height}@${scale}: foot seat follows the scale`).toHaveAttribute("data-foot", tuck ? "in" : "out");
     if (width <= 760 || height <= 500) {
       await expect(root.getByRole("combobox", { name: "Workspace", exact: true })).toBeVisible();
       await expect(root.locator(".td-tabs")).toBeHidden();

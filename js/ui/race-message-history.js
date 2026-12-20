@@ -6,14 +6,14 @@ const RaceMessageHistory = (function () {
   function create(G) {
     const rows = [];
     let list = null, empty = null, fold = null;
-    const clean = (value, max) => String(value == null ? "" : value).slice(0, max);
+    const clean = (value, max) => String(value ?? "").slice(0, max);
     function render() {
       if (!list) return;
       list.replaceChildren();
       empty.hidden = rows.length > 0;
       for (const row of rows) {
-        const li = document.createElement("li"), meta = document.createElement("small"), text = document.createElement("span");
-        meta.textContent = "LAP " + row.lap + " · " + Dom.fmtRaceClock(Math.max(0, row.time), 0) + " · " + row.kind.toUpperCase() + (row.who ? " · " + row.who : "");
+        const li = document.createElement("li"), meta = document.createElement("small"), text = document.createElement("span"), kind = row.kind.toUpperCase();
+        meta.textContent = `LAP ${row.lap} · ${Dom.fmtRaceClock(row.time, 0)} · ${kind}` + (row.who && row.who.toUpperCase() !== kind ? " · " + row.who : "");
         text.textContent = row.text;
         li.append(meta, text); list.appendChild(li);
       }
@@ -21,7 +21,7 @@ const RaceMessageHistory = (function () {
     function delivered(text, options) {
       const o = options || {};
       // Menu notifications (clipboard, save status, etc.) are not race events.
-      if (G.state !== "race" && G.state !== "count" && G.state !== "quali") return false;
+      if (!/^(race|count|quali)$/.test(G.state)) return false;
       const message = clean(text, 1000).trim();
       if (!message) return false;
       const who = clean(o.who, 80), kind = clean(o.kind || "race", 40);

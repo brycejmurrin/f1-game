@@ -1979,7 +1979,7 @@ body.lt-open:not(.pc-nopanel) #pc-line {
   .pc-fovlab input[type="range"] { min-height: var(--tap-paint); }
   .pc-fovlab input[type="range"] { height: var(--tap-paint); }
 }
-#pc-exit { background: var(--red); color: var(--ink-on-accent); border: 1px solid var(--red); min-width: var(--tap-paint); } /* 42.1 wide before (#6600) */
+#pc-exit { background: var(--red); color: var(--ink-on-red); border: 1px solid var(--red); min-width: var(--tap-paint); } /* 42.1 wide before (#6600) */
 #pc-panel, #pc-hud, #pc-focus-camera, #pc-line { background: var(--plate-hover); color: var(--text); border: 1px solid var(--plate-line); }
 #pc-scene {
   position: fixed;
@@ -2586,7 +2586,7 @@ body.desktop #hud-inputs:not([data-hl-user]) {
   left: calc(var(--sal, 0px) + .5em); bottom: calc(var(--sab, 0px) + .25em);
   padding: 0 .4em; border-radius: .3em; opacity: .8;
   font: 600 10px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  color: var(--text); background: var(--red);
+  color: var(--ink-on-red); background: var(--red);
 }
 #phone-rec-badge[hidden] { display: none; }
 #pm-phonerec > div { display: flex; gap: .5em; flex-wrap: wrap; }
@@ -2696,4 +2696,17 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
 #hud-inputs[data-hl-v4] { top: auto; bottom: calc(22svh / var(--hud-z)); left: calc(10px + var(--sal) / var(--hud-z)); right: auto; }
 #hud-flag[data-hl-v4] { top: calc(100px + var(--sat) / var(--hud-z)); left: 50%; transform: translateX(-50%); }
 #hud-mirror[data-hl-v4] { top: calc(70px + var(--sat) / var(--hud-z)); }
+} /* @layer layout */
+
+@layer layout {
+/* Visor grime + tear-off (#13573): js/fx/visor-grime.js builds both; the canvas sits over #fx-droplets. */
+#fx-grime { position: fixed; inset: 0; width: 100%; height: var(--vp-fill-h, 100%); pointer-events: none; z-index: 2; }
+#tear-off-btn {
+  position: fixed; z-index: 20; left: calc(10px + var(--sal, 0px)); top: 34svh;
+  min-width: 44px; min-height: 44px; padding-inline: 1em; border-radius: 8px;
+  border: 1px solid var(--hairline); background: var(--panel); color: var(--text);
+  font: 600 11px/1 var(--font-ui, system-ui); letter-spacing: .06em; touch-action: manipulation;
+}
+#tear-off-btn:disabled { opacity: .35; }
+body:not([data-helmet-cam]) #tear-off-btn { display: none; }
 } /* @layer layout */

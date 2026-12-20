@@ -36,6 +36,11 @@
       "presentation": "shared-levels",
       "preserve": "Literal argv, no command-argument persistence, no implicit timeout, child cancellation ownership, separate stream retention, --read cursor/limits, full-mode compatibility."
     },
+    "tools/agent/assess-shepherd.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c5"
+    },
     "tools/agent/build-f1-dev-tools.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1145,6 +1150,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "DELTA / CEILING-HISTORY / CARVE lines for the current ratchet check; --changed scopes to touched files; writes nothing; exit 1 when a scoped row is over"
+    },
+    "tools/ci/ratchet-fix-hint.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "FIX-HINT lines with the over-ceiling delta and the top 3 carve candidates per over row; --changed scopes to touched files; --json hints; writes nothing; exit 1 when a row is over"
     },
     "tools/ci/rate-limit.mjs": {
       "action": "keep-native",

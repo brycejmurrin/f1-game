@@ -26,12 +26,17 @@ test.describe("player-only branches", () => {
     await waitApex(page, () => window.__apex.info().state === "race", { polling: 100, timeout: BOOT_MS });
   }
 
-  /** platform-session blur pause needs focus lost and a 250 ms settle. */
+  /**
+   * platform-session blur pause needs focus lost and a 250 ms settle. Resolve only once that settle has run:
+   * a 250 ms timer armed after the blur listener's own fires after it (timers keep arm order), so the pause
+   * decision is made before any assertion, however loaded the runner (#14084: a 1 s expect raced the settle).
+   */
   async function blurWithoutFocus(page) {
-    await page.evaluate(() => {
+    await page.evaluate(() => new Promise((resolve) => {
       Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
       window.dispatchEvent(new Event("blur"));
-    });
+      setTimeout(resolve, 250);
+    }));
   }
 
   test("solo race: window blur opens pause (why=blur via __apex)", async ({ page }) => {
@@ -52,8 +57,7 @@ test.describe("player-only branches", () => {
     expect(session.ok).toBe(true);
     expect(await page.evaluate(() => window.__apex.net().active)).toBe(true);
     await blurWithoutFocus(page);
-    await expect.poll(async () => page.evaluate(() => document.getElementById("pausemenu").hidden), {
-      timeout: 1500,
-    }).toBe(true);
+    expect(await page.evaluate(() => document.getElementById("pausemenu").hidden)).toBe(true);
+    expect(await page.evaluate(() => window.__apex.logs({ ns: "game" }).some((r) => /Race paused/.test(r.msg)))).toBe(false);
   });
 });
