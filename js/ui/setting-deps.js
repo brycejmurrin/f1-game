@@ -158,7 +158,7 @@ const SettingDeps = (function () {
   const soundOff = (s) => s.on("soundbtn") === false;
   const EXPLAIN = Object.freeze([
     // SETTINGS › CONTROLS
-    { key: "why-gears", ids: ["pm-gears"], why: "MANUAL needs TILT or a pad" },
+    { key: "why-gears", ids: ["pm-gears"], why: "Needs tilt, keyboard or pad" },
     { key: "why-padreset", ids: ["pm-pad-profile-reset"], why: "Connect a controller first" },
     // SETTINGS › HUD & CAMERA, SESSION REVIEW
     { key: "why-race-only", ids: ["pm-hidehud", "pm-lighting", "pm-camtune", "pm-flyby"], why: "Only during a race" },
@@ -203,16 +203,8 @@ const SettingDeps = (function () {
     { key: "why-garage-edit", ids: ["cs-customize"], why: "Fixed while in a race" },
     { key: "why-garage-driver", sel: "#cs-driver button",
       why: () => {
-        const row = byId("cs-driver");
-        if (!row) return "Taken by the other player";
-        for (const b of row.querySelectorAll("button")) {
-          if (!b.disabled) continue;
-          const t = b.title || "";
-          if (/Taken/i.test(t)) return "Taken by the other player";
-          if (/race/i.test(t)) return "Fixed while in a race";
-          if (t) return "Fixed by your career";
-        }
-        return "Taken by the other player";
+        const b = [...(byId("cs-driver")?.querySelectorAll("button") || [])].find((x) => x.disabled && x.title), t = b ? b.title : "Taken";
+        return /Taken/i.test(t) ? "Taken by the other player" : /race/i.test(t) ? "Fixed while in a race" : "Seat fixed by your career";
       } },
     // TITLE SCREEN layout and PEEK
     { key: "why-title-only", ids: ["pm-tl-edit"], sel: 'button[data-peek="title"]', why: "Open from the TITLE screen" },
@@ -352,7 +344,7 @@ const SettingDeps = (function () {
   // The one control whose state says "the owner greyed it": a row's select.
   const keyControl = (el) => (isRow(el) ? el.querySelector("select") : isControl(el) ? el : null);
   // Where a reason LINE goes for a control with no one-line label: after its button group.
-  const groupOf = (el) => (el.closest && el.closest(".opt-row, .balanced-row, .player-tool-row, .as-profile-row, .td-chips, .td-row, .dh-export-row")) || el;
+  const groupOf = (el) => (el.closest && el.closest(".opt-row, .balanced-row, .player-tool-row, .as-profile-row, .td-chips, .td-row, .dh-export-row, #cs-driver")) || el;
 
   function whyEl(rule, el, n, create) {
     const labelled = isRow(el) || (el.tagName !== "BUTTON" && rowOf(el) !== el && rowOf(el).querySelector(".tune-label"));
