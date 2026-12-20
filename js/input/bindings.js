@@ -131,6 +131,7 @@ const InputBindings = (function () {
       // REAR-VIEW MIRROR: the HUD mirror on and off mid-race, the same switch as
       // HUD > MIRROR in the settings. M is free in every default layout above.
       { id: "mirror",    label: "MIRROR",      def: ["KeyM", null] },
+      { id: "tearOff",   label: "TEAR-OFF",    def: ["KeyV", null] },
       /* PAUSE IS A BINDING NOW, not a literal. XAG 107 asks that a player be
          able to remap ALL of a game's controls "including the Esc key on PC
          games", and P being permanently off-limits meant a player who wanted

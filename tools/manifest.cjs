@@ -1242,6 +1242,7 @@ const LAZY_RACE_SESSION = [
   "js/fx/visor-optics-light.js", // VisorLight: the visor's light model (lightMap, lightField, occluder rays; #9278 m2). Eval-time input of visor-optics
   "js/fx/visor-optics-port.js",  // VisorPort: the eye-port geometry (portBox/portPath/portImage; #9278 m2). Eval-time input of visor-optics
   "js/fx/visor-optics.js",     // Helmet optics bind to the live context before race entry; no title parse/compile cost.
+  "js/fx/visor-grime.js",      // VisorGrime (#13573): visor dirt + tear-offs; Droplets.tick typeof-guards it
   "js/input/touch-button-actions.js",
   "js/input/adaptive-assists.js", // AdaptiveAssists: steps drivingHelp after clean laps / incidents (#13580)
   "js/data/garage-departure-motion.js",

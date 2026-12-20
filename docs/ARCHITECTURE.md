@@ -702,6 +702,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `visor-optics-light.js` | `VisorLight` | LAZY_RACE_SESSION | VisorLight: the light model on the inside of the HELMET visor (#9278 m2, carved from js/fx/visor-optics.js). |
 | `visor-optics-port.js` | `VisorPort` | LAZY_RACE_SESSION | VisorPort: the HELMET visor's eye-port geometry (#9278 m2, carved from js/fx/visor-optics.js). |
 | `visor-optics.js` | `VisorOptics` | LAZY_RACE_SESSION | VisorOptics: the HELMET camera's eye-port and the light on the inside of its shield. |
+| `visor-grime.js` | `VisorGrime` | LAZY_RACE_SESSION | VisorGrime: helmet-visor dirt, spray hits and tear-offs (#13573). |
 
 **`js/camera/`**
 
