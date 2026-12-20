@@ -823,6 +823,20 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   padding: calc(var(--gap) / 2) calc(var(--gap) * 5 / 6);
   font-size: var(--fs-micro); min-height: var(--tap-paint);
 }
+/* LANDSCAPE PHONE, tools open (#14017 N3, extends #117-12): the rail sat in a
+   35% disclosure (.ew-tools[open]) and showed 77 of its 295 px — the scrub, the
+   twelve shot chips and ADD / DUPE / DEL were off view in a scroller inside a
+   scroller. Here the sheet is the ONE scroller: the disclosure and the slider
+   rows take their own height, and only the foot (DONE) is pinned. Portrait and
+   the rail-on grid keep their own arrangements. */
+@media (orientation: landscape) {
+  #flyby-inner.editor-workspace[data-density="compact"][data-editor-view]:not([data-rail="on"], [data-editor-view="preview"]):has(> .ew-tools[open]) {
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
+    & > .ew-tools[open] { flex: none; max-height: none; overflow: visible; }
+    & #fb-rows { flex: none; max-height: none; overflow-y: visible; }
+    & > .sheet-foot { position: sticky; bottom: 0; z-index: 2; }
+  }
+}
 body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="compact"][data-rail="on"]) {
   --dock-w: min(calc(70 * var(--vwz)), 560px);
 }
