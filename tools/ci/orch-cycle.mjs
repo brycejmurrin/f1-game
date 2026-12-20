@@ -152,9 +152,10 @@ export function trainCard(results) {
   const tipLine = tip.length ? `tip RED: ${tip.slice(0, 2).join("; ")}${tip.length > 2 ? ` (+${tip.length - 2})` : ""}` : "tip green";
   const head = train.find((l) => /^(train #|no train)/.test(l)) || "train: unread";
   const ci = train.find((l) => /^CI on head:/.test(l));
+  const probes = train.find((l) => l.startsWith("probes ["));
   const stalls = lines("stall").filter((l) => STALL.test(l)).slice(0, 3);
   const next = status.find((l) => /^unchanged since /.test(l)) || status.find((l) => /^NEXT /.test(l)) || "status: unread";
-  return [url, tipLine, `${head}${ci ? ` · ${ci.replace(/^CI on head: /, "ci ")}` : ""}`, ...stalls, next].slice(0, 6);
+  return [url, tipLine, `${head}${ci ? ` · ${ci.replace(/^CI on head: /, "ci ")}` : ""}${probes ? ` · ${probes}` : ""}`, ...stalls, next].slice(0, 6);
 }
 
 /** The steps for a host. Pure. */
@@ -255,7 +256,7 @@ export function codexActions(results) {
 const ACT = /\b(RED|LAND-STALL|TRAIN-IDLE|LAND-QUEUE|STALE-GATE|CONFIG-VOID|NEEDS-ORCH|OWNER-GONE|OWNER-UNKNOWN|UNOWNED-DEAD|RETRIGGER|REFUSED|ARM-RACE|FOREIGN-LAPSED|tip-crossed|conflict|carry (routine|protected)|re-read|admit \d+|failure|in_progress|pending|BUS-PENDING|LAUNCHABLE|NEEDS)\b/;
 export function actLines(name, text, max = 20, err = "") {
   if (name === "gates") return gateLines(text, { max });
-  if (name === "train") return String(text).split("\n").filter((l) => /^(train #|why:|cars \(|CI on head:|gate:|no train|= train)/.test(l));
+  if (name === "train") return String(text).split("\n").filter((l) => /^(train #|why:|cars \(|probes \[|CI on head:|gate:|no train|= train)/.test(l));
   if (err) text = `${text}\n${err}`;
   const lines = String(text).split("\n").filter((l) => l.trim());
   // The tip step prints only non-green checks: every line counts.

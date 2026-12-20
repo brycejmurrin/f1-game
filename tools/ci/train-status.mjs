@@ -6,18 +6,18 @@
 //   node tools/ci/train-status.mjs            # the open train, else the newest closed one
 //   node tools/ci/train-status.mjs --last     # the newest CLOSED train (merged or closed), even while one is open
 //   node tools/ci/train-status.mjs --pr <n>   # that train PR
-//   … --json    json keys: { train: { number, state, outcome, why, ref, head, base, cars, closedAt, url },
+//   … --json    json keys: { train: { number, state, outcome, why, ref, head, base, cars, closedAt, url, probes? },
 //               ci: { total, success, failure, skipped, running, other }, gate: { state, description },
 //               screen: { run, event, at, url, jobs: [{ name, status, conclusion, lines }] } | null }
 //
 // WHY (census #8046 B7, seed 1): merge-train.mjs (PROTECTED) prints --plan/--screen/--build and no status, and
 // land-stall.mjs covers stalls only, so orchestrators asked "where is the train?" with 4–6 hand calls (pulls list,
 // the manifest out of the body, check-runs, the gate status, land.yml runs → jobs → logs). This imports
-// merge-train's PURE readers (trainManifest, trainResult, TRAIN_PREFIX) and never edits or runs a train. Read-only.
+// merge-train's PURE readers (baseRunTitle, BASE_RUN_WORKFLOW, probeTitle, trainManifest, trainResult, TRAIN_PREFIX) and never edits or runs a train. Read-only.
 // Exit: 0 ok (also "no train found"), 2 usage, 3 cannot judge (no token / API error).
 import { pathToFileURL } from "node:url";
-import { api, request as rawRequest } from "./github-api.mjs";
-import { trainManifest, trainResult, TRAIN_PREFIX } from "./merge-train.mjs";
+import { api, DEPLOY, request as rawRequest } from "./github-api.mjs";
+import { baseRunTitle, BASE_RUN_WORKFLOW, probeTitle, trainManifest, trainResult, TRAIN_PREFIX } from "./merge-train.mjs";
 import { makeFlags, prArg } from "../lib/cli-args.mjs";
 
 const KNOWN_FLAGS = ["--last", "--pr", "--json", "--help"];
@@ -25,7 +25,7 @@ const USAGE = "usage: node tools/ci/train-status.mjs [--last | <n> | --pr <n>] [
   "  (none)     the open train/ PR, else the newest closed one\n" +
   "  --last     the newest closed train (merged or closed unmerged), even while one is open\n" +
   "  --pr <n>   that train PR\n" +
-  "  --json     json keys: { train, ci, gate, screen } (train: number, state, outcome, why, ref, head, base, cars, closedAt, url;\n" +
+  "  --json     json keys: { train, ci, gate, screen } (train: number, state, outcome, why, ref, head, base, cars, closedAt, url, probes?;\n" +
   "             screen: the newest land.yml screen run, not tied to the picked train)\n" +
   "exit: 0 ok (or no train found), 2 usage, 3 cannot judge";
 export const SCREEN_JOB = "merge train screen", BUILD_JOB = "merge train";
@@ -103,6 +103,33 @@ export function readScreen(request, logs, maxRuns = 6) {
   return { screen: null };
 }
 
+// Historical evidence only. A failed workflow alone cannot establish a matching failed test.
+// Keep the status path read-only and bounded to one listing, without downloading artifacts.
+function probeSummary(train, result, request) {
+  const { unitProbe, probe, failed } = result;
+  const matches = (c) => train.cars.some((m) => m.pr === c.pr && m.head === c.head);
+  if (unitProbe) {
+    if (unitProbe.base !== train.base || !unitProbe.culprits.every(matches)) return { state: "mismatch" };
+    return { state: "recorded-unit", cars: unitProbe.culprits };
+  }
+  if (!probe) return null;
+  if (probe.base !== train.base || probe.cars.length !== train.cars.length || !probe.cars.every(matches)
+    || JSON.stringify(probe.specs) !== JSON.stringify(failed)) return { state: "mismatch" };
+  const r = request(`actions/workflows/${BASE_RUN_WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(DEPLOY)}&per_page=100`);
+  if (r.error || !Array.isArray(r.json?.workflow_runs)) return { state: "unread" };
+  const since = Date.parse(probe.at) - 60000, until = Date.parse(train.closedAt);
+  const lookup = (title) => {
+    const runs = r.json.workflow_runs.filter((x) => x?.display_title === title && Date.parse(x.created_at) >= since && Date.parse(x.created_at) <= until);
+    if (runs.length !== 1) return { state: runs.length ? "ambiguous" : "missing" };
+    const [run] = runs;
+    return { run: run.id, attempt: run.run_attempt, state: run.status === "completed" ? run.conclusion : "pending" };
+  };
+  const control = lookup(baseRunTitle(train.base, train.number));
+  const cars = probe.cars.map((c) => ({ ...c, ...lookup(probeTitle(train.base, train.number, c.pr)) }));
+  const complete = [control, ...cars].every((r) => r.attempt === 1) && control.state === "success" && cars.every((c) => ["success", "failure"].includes(c.state));
+  return { state: !complete ? "inconclusive" : cars.some((c) => c.state === "failure") ? "inspect" : "all-pass", control, cars };
+}
+
 export function status({ request = api, logs = (id) => rawRequest(`actions/jobs/${id}/logs`, { follow: true }).text || "", n = null, last = false } = {}) {
   const p = pick(request, n, last);
   if (p.error) return { error: p.error };
@@ -110,6 +137,10 @@ export function status({ request = api, logs = (id) => rawRequest(`actions/jobs/
   if (sc.error) return { error: sc.error };
   if (!p.pr) return { doc: { train: null, ci: null, gate: null, screen: sc.screen } };
   const train = trainOf(p.pr);
+  if (train.outcome === "red" && train.state === "closed") {
+    const probes = probeSummary(train, trainResult(p.pr.body), request);
+    if (probes) train.probes = probes;
+  }
   const runs = [];
   for (let page = 1; page <= 5; page++) {
     const r = request(`commits/${train.head}/check-runs?per_page=100&page=${page}`);
@@ -132,6 +163,11 @@ export function render(d) {
     out.push(`train #${t.number} [${t.outcome}] ${t.ref} head ${short(t.head)} base ${short(t.base)}${t.closedAt ? ` · closed ${t.closedAt}` : ""}`);
     if (t.why) out.push(`why: ${t.why}`);
     out.push(`cars (${t.cars.length}): ${t.cars.map((c) => `#${c.pr}@${short(c.head)}`).join(" ") || "none (no manifest)"}`);
+    if (t.probes) {
+      const { state, control, cars = [] } = t.probes;
+      const evidence = (r) => r.state ? ` ${r.state}${r.run ? " run " + r.run : ""}${r.attempt > 1 ? " attempt " + r.attempt : ""}` : "";
+      out.push(`probes [${state}]${control ? " base" + evidence(control) : ""}${cars.map((c) => ` #${c.pr}@${short(c.head)}${evidence(c)}`).join("")}`);
+    }
     const c = d.ci;
     out.push(`CI on head: ${c.total} check run(s) — ${c.success} success, ${c.failure} failed, ${c.skipped} skipped, ${c.running} running${c.other ? `, ${c.other} other` : ""}`);
     out.push(`gate: ${d.gate.state}${d.gate.description ? ` — ${d.gate.description}` : ""}`);

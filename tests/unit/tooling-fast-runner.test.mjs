@@ -1445,8 +1445,8 @@ test("--bg / --last are accepted flags, listed in --help", () => {
 test("--bg returns at once with a pid and a wait-for line whose regex matches the log's verdict line (fake run)", async () => {
   const { startBg, floorLogPath, FLOOR_VERDICT_RE, closingLine: close } = await import("../../tools/ci/tooling-fast.mjs");
   const dir = tmp();
-  const prevCursor = process.env.CURSOR_AGENT;
-  delete process.env.CURSOR_AGENT;
+  const prevCursor = process.env.CURSOR_AGENT, prevCodex = process.env.CODEX_THREAD_ID;
+  delete process.env.CURSOR_AGENT; delete process.env.CODEX_THREAD_ID;
   let seen = null;
   let r;
   let cursor;
@@ -1464,6 +1464,7 @@ test("--bg returns at once with a pid and a wait-for line whose regex matches th
   } finally {
     if (prevCursor === undefined) delete process.env.CURSOR_AGENT;
     else process.env.CURSOR_AGENT = prevCursor;
+    if (prevCodex === undefined) delete process.env.CODEX_THREAD_ID; else process.env.CODEX_THREAD_ID = prevCodex;
   }
   assert.equal(r.pid, 4242);
   assert.equal(r.log, path.join(dir, "floor-claude-x-1.log"));
@@ -1500,8 +1501,8 @@ test("--last re-prints the verdict and FAIL blocks of a fixture log; exit 2 with
   assert.equal(lastReport(log.join("\n").replace("failed (2 files, 1 failed)", "passed (2 files, 0 failed)")).code, 0);
   assert.deepEqual(lastReport(null, "artifacts/logs/floor-x.log"), { code: 2, lines: [
     "[tooling-fast] --last: no floor log at artifacts/logs/floor-x.log; start one with: node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg"] });
-  const prevCursor = process.env.CURSOR_AGENT;
-  delete process.env.CURSOR_AGENT;
+  const prevCursor = process.env.CURSOR_AGENT, prevCodex = process.env.CODEX_THREAD_ID;
+  delete process.env.CURSOR_AGENT; delete process.env.CODEX_THREAD_ID;
   let running;
   let cursorArm;
   try {
@@ -1511,6 +1512,7 @@ test("--last re-prints the verdict and FAIL blocks of a fixture log; exit 2 with
   } finally {
     if (prevCursor === undefined) delete process.env.CURSOR_AGENT;
     else process.env.CURSOR_AGENT = prevCursor;
+    if (prevCodex === undefined) delete process.env.CODEX_THREAD_ID; else process.env.CODEX_THREAD_ID = prevCodex;
   }
   assert.equal(running.code, 3);
   assert.equal(running.lines.at(-1), "[tooling-fast] --last: no verdict yet (still running, pid 77); arm: " +
