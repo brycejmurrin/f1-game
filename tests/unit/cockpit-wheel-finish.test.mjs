@@ -171,7 +171,7 @@ test("cockpit finish preferences validate raw storage, persist each choice and n
     for (const value of choice.values) {
       const before = f.stamp(), old = f.get(name), count = events.length;
       assert.equal(f.set(name, value), value);
-      assert.equal(f.stamp(), before + Number(old !== value && name !== "wheel"), "wheel choices do not invalidate the body mesh");
+      assert.equal(f.stamp(), before + Number(old !== value && name !== "wheel" && name !== "grip"), "wheel and grip choices do not invalidate the body mesh");
       assert.equal(events.length, count + Number(old !== value));
       if (old !== value) assert.equal(disk.get(choice.key), value);
       assert.equal(loadFinishes(disk).finishes.get(name), value, name + " survives a fresh module load");
@@ -296,4 +296,114 @@ test("_rigTube with a duplicated path point yields only finite positions and nor
     assert.ok(out.pos.every(Number.isFinite), "pos finite for " + JSON.stringify(path));
     assert.ok(out.nrm.every(Number.isFinite), "nrm finite for " + JSON.stringify(path));
   }
+});
+
+// HALO FOLLOW LIVERY + GRIP COLOUR (#14005): FOLLOW LIVERY paints the cockpit hoop exactly as the garage car paints
+// its halo (one CarMaterials.haloLook; before, a livery with no halo tint, Red Bull, fell back to c1: blue), and
+// GRIP COLOUR is a stored, validated, cycling choice that hands its colour to the wheel rig's grips.
+const quiet = { log() {}, info() {}, warn() {}, error() {}, debug() {} };
+function world14005(disk = new Map()) {
+  const ctx = vm.createContext({ console: quiet, Math, Object, Array, Float32Array, Float64Array, Int32Array, Uint16Array, Uint32Array,
+    JSON, Number, String, Boolean, isFinite, isNaN, Map, Set, WeakMap,
+    GameStore: { store: { raw: (k) => disk.get(k), rawSet: (k, v) => disk.set(k, v) } } });
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/parts.js", "js/car/livery-design.js", "js/car/livery-graphics.js",
+    "js/car/crest-draw.js", "js/car/liverytex.js", "js/car/helmets.js", "js/car/car-geometry.js", "js/car/car-wheels.js", "js/car/car-material-shade.js",
+    "js/car/car-materials.js", "js/car/car-shade.js", "js/car/car-body-geom.js", "js/car/car3d.js", "js/car/liveries.js", "js/camera/cockpit-finishes.js"])
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  return vm.runInContext("({ Car3D, Teams, Parts, Liveries, CarMaterials, CockpitFinishes })", ctx);
+}
+const near3 = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+
+// The garage halo: the exterior build's `halo` section, its titanium/tinted hoop colour and surface.
+function garageHalo(W, team, liv) {
+  const data = W.Car3D.build(liv.c1, liv.c2, { livery: liv, teamId: team.id, parts: W.Parts.getVisualTiers(W.Parts.getFactorySetup(team), team), measure: true });
+  const sec = data.parts.find((p) => p.name === "halo");
+  assert.ok(sec, "the exterior build has a halo section");
+  const counts = new Map();
+  for (let i = sec.from; i < sec.to; i++) {
+    const key = [data.col[i * 3], data.col[i * 3 + 1], data.col[i * 3 + 2]].map((v) => v.toFixed(4)).join(",") + "|" + data.mat[i];
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const [top] = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const [col, mat] = top[0].split("|");
+  return { color: col.split(",").map(Number), surface: Number(mat) };
+}
+
+test("FOLLOW LIVERY: the cockpit halo is the garage halo, untinted (Red Bull) and tinted alike", () => {
+  const W = world14005(), F = W.CockpitFinishes;
+  assert.equal(F.get("halo"), "livery");
+  const rbr = W.Teams.LIST.find((t) => t.id === "redbull");
+  const plain = W.Liveries.forTeam(rbr)[0];
+  assert.ok(!plain.halo, "the RBR preset carries no halo tint (the #14005 case)");
+  const tinted = Object.assign({}, plain, { halo: [0.88, 0.09, 0.12] });
+  for (const [name, liv] of [["untinted", plain], ["tinted", tinted]]) {
+    const garage = garageHalo(W, rbr, liv), ck = F.view(liv).halo;
+    assert.ok(ck.color.every((v, i) => Math.abs(v - garage.color[i]) < 1e-3),
+      name + ": cockpit colour " + ck.color + " = garage " + garage.color);
+    assert.equal(ck.surface, garage.surface, name + ": cockpit surface = garage surface");
+  }
+  // An explicit livery HALO FINISH, on a grey and on a tinted hoop: still the garage's colour and surface.
+  for (const haloFinish of ["chrome", "matte", "carbon"]) for (const liv of [plain, tinted]) {
+    const l = Object.assign({}, liv, { haloFinish }), garage = garageHalo(W, rbr, l), ck = F.view(l).halo;
+    assert.ok(ck.color.every((v, i) => Math.abs(v - garage.color[i]) < 1e-3), haloFinish + ": colour");
+    assert.equal(ck.surface, garage.surface, haloFinish + (liv.halo ? " tinted" : " grey") + ": surface");
+  }
+  assert.ok(near3(F.view(plain).halo.color, W.CarMaterials.HALO), "untinted = titanium grey, not c1");
+  assert.ok(!near3(F.view(plain).halo.color, plain.c1));
+  assert.equal(F.view(plain).halo.surface, W.CarMaterials.SURFACES.metal);
+  // An explicit override keeps the garage colour and swaps only the finish.
+  F.set("halo", "chrome");
+  assert.ok(near3(F.view(plain).halo.color, W.CarMaterials.HALO));
+  assert.equal(F.view(plain).halo.surface, W.CarMaterials.FINISH_SURFACE.chrome);
+});
+
+test("GRIP COLOUR: stored under apex26.cockpitGripColour, validated, cycles, and defaults to FOLLOW LIVERY", () => {
+  const disk = new Map([["apex26.cockpitGripColour", "plaid"]]);
+  const F = world14005(disk).CockpitFinishes;
+  const c = F.CHOICES.grip;
+  assert.equal(c.key, "apex26.cockpitGripColour");
+  assert.equal(c.label, "GRIP COLOUR");
+  assert.equal(c.values[0], "livery");
+  assert.ok(Object.keys(F.CHOICES).indexOf("grip") === Object.keys(F.CHOICES).indexOf("wheel") + 1, "the row sits next to WHEEL FINISH");
+  assert.equal(F.get("grip"), "livery", "an invalid stored value reads as the default");
+  const stamp = F.stamp();
+  for (const v of c.values) {
+    assert.equal(F.set("grip", v), v);
+    if (v !== "livery") assert.equal(disk.get(c.key), v);
+    assert.equal(world14005(disk).CockpitFinishes.get("grip"), v, v + " survives a reload");
+  }
+  assert.equal(F.stamp(), stamp, "a grip pick never rebuilds the cockpit body");
+});
+
+test("GRIP COLOUR reaches the wheel rig: the view hands the colour, the rig re-keys its grips", () => {
+  const W = world14005(), F = W.CockpitFinishes;
+  const liv = { c1: [0.1, 0.2, 0.8], c2: [0.9, 0.9, 0.9], gripTint: [0.2, 0.9, 0.2] };
+  assert.equal(F.view(liv).grip, null, "FOLLOW LIVERY hands nothing: the rig keeps liv.gripTint");
+  F.set("grip", "orange");
+  assert.deepEqual([...F.view(liv).grip], [1, 0.45, 0.05]);
+  F.set("grip", "team");
+  assert.deepEqual([...F.view(liv).grip], liv.c1, "TEAM = the livery's primary");
+
+  // The rig: cockpit-rig.js reads CockpitFinishes.view(liv).grip ahead of liv.gripTint.
+  const made = [];
+  const ctx = vm.createContext({ Log: quiet, GaragePrims: { block() {} }, CockpitFinishes: F, CarMaterials: W.CarMaterials });
+  ctx.window = ctx;
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/car/cockpit-rig.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  vm.runInContext(read("js/car/car-mesh.js") + "\n;this.CarMesh = CarMesh;", ctx, { filename: absSrc("js/car/car-mesh.js") });
+  ctx.CarMesh.init({ createMesh(d) { const m = { d }; made.push(m); return m; }, freeMesh() {} });
+  const cols = (m) => { const s = new Set(); for (let i = 0; i < m.d.col.length; i += 3) s.add(m.d.col.slice(i, i + 3).map((v) => v.toFixed(3)).join(",")); return s; };
+  const has = (m, c) => cols(m).has(c.map((v) => (v * 0.55).toFixed(3)).join(","));
+  F.set("grip", "orange");
+  const a = ctx.CarMesh.getCockpitWheel(liv, "f1");
+  assert.ok(has(a, [1, 0.45, 0.05]), "orange grips at the rig's 55%");
+  F.set("grip", "white");
+  const b = ctx.CarMesh.getCockpitWheel(liv, "f1");
+  assert.notEqual(a, b, "a new pick rebuilds the same livery's wheel");
+  assert.ok(has(b, [0.95, 0.95, 0.95]));
+  F.set("grip", "livery");
+  assert.ok(has(ctx.CarMesh.getCockpitWheel(liv, "f1"), liv.gripTint), "FOLLOW LIVERY = the livery's own gripTint");
+  ctx.CarMesh.wheelFinish("suede");
+  F.set("grip", "red");
+  assert.ok(has(ctx.CarMesh.getCockpitWheel(liv, "f1"), [0.9, 0.08, 0.08]), "a pick beats suede's team-coloured grips");
+  ctx.CarMesh.wheelFinish("carbon");
 });
