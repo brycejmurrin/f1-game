@@ -1,5 +1,9 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-20 — PR #14093 (cursor/hud-damage-phone-14071-aa53): PHONE_STANDARD helmet.damage preset fields (#14071)
+
+`(tree) eagerCodeBytes` 4058749 → **4058773** (+24). Deliberate raise past the absorb: v4 phone DAMAGE seed carries edge, width, minHeight and textSize like the aligned iPhone HUD preset; measured after sync merge onto deploy tip.
+Fragment: `ratchets.d/cursor--hud-damage-phone-14071-aa53.json`.
 ## 2026-12-20 — PR #14097 (cursor/sunset-night-arc-nits-14040-9f0b): #14040 sunset-night arc nits
 
 `(tree) eagerCodeBytes` 4055134 → **4055208** (+74). Deliberate raise past the absorb: manifest comment tweak, atmosphere tick reorder, race-settings stageDraft clear, and sunset arc follow-up tests.
