@@ -39,7 +39,7 @@ const SelectDaily = Object.freeze((function () {
     const s = StewardDaily.create(daily.game()), p = s.plan(), t = s.today(), left = s.left();
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "sel-chip sel-steward";
+    b.className = "sel-chip";
     b.id = "sel-steward";
     const stars = StewardDaily.starLine(t.best);
     b.textContent = "BEAT THE STEWARD · " + p.label + " · " + stars + " · " + (left > 0 ? left + "/" + StewardDaily.MAX_ATTEMPTS + " LEFT" : "DONE");
