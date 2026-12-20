@@ -7,6 +7,8 @@
 const LobbySettings = (function () {
 
   const WEATHER = new Set(["dry", "wet", "rain", "overcast", "fog", "storm"]);
+  // The fixed times only: SUNSET → NIGHT (#13589) is solo-only, so a room's SETTINGS never carry "sunset"
+  // (a host who staged it sends plain "dusk", and Atmosphere skips the arc while netPlay is active).
   const TIME_OF_DAY = new Set(["default", "dawn", "day", "dusk", "night"]);
   const DIFFICULTY = new Set(["easy", "normal", "hard"]);
   const GRID = new Set(["tier", "quali", "rev10", "revchamp", "random"]);   // game.js GRID_RULES
