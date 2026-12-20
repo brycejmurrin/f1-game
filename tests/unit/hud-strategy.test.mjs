@@ -752,6 +752,18 @@ test("STRATEGY + PitDelta: a closed lane is said, not silent", () => {
   assert.deepEqual(r.said, [["box", "refused"]]);
 });
 
+test("#14136 P2: STAY OUT past the entry line is refused (NEGATIVE), and nothing is disarmed or pinned", () => {
+  for (const st of ["lane", "box"]) {
+    const r = stratRig();
+    r.S.tick(r.G, r.p);
+    r.p.pitArmed = true; r.p.pitState = st;
+    r.calls.length = 0; r.said.length = 0;
+    r.btn("stay").onclick();
+    assert.deepEqual(r.calls, [], st + ": no arm or pin call");
+    assert.deepEqual(r.said, [["stay", "refused"]], st + ": the engineer says NEGATIVE");
+  }
+});
+
 test("STRATEGY without PitDelta keeps its five rows (no strip)", () => {
   const { root, doc } = fakeDom();
   const S = load({ document: doc, HudElements: { isOn: () => true } });
