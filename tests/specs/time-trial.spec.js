@@ -730,7 +730,7 @@ for (const device of [
       await page.screenshot({path:info.outputPath("pit-controls.png")});
       await press("#pm-settings-close");
       await sessionPage("pm-review");
-      await expect(page.locator("#pm-coach-summary")).toContainText(/no tips|0 tips/i);
+      await expect(page.locator("#pm-coach-summary")).toContainText(/no (coaching )?tips|0 tips/i);
       const trace = page.locator('#pm-driving-trace');
       await expect(trace).toBeHidden();
       await press('#pm-technical-data > summary');
