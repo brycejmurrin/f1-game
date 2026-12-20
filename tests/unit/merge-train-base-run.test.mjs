@@ -11,7 +11,7 @@ import {
   baseRunVerdict, baseRunRequest, baseRunTitle, baseRedBulletin, baseRunInputs, BASE_RUN_MAX_MIN, BASE_RUN_WORKFLOW, BOARD_ISSUE,
   main, renderManifest, trainResult, trainHistory, pastTrains, redOnRedTip,
   PROBE_MAX, PROBE_NEXT, BISECT_NEXT, TRAIN_LABEL, probeTitle, cleanProbeCars, probeCarsOf, probeVerdict, probeOutcome, readProbes, failedTestsOf, cleanFailedTests,
-  baseRunStep, bisectMode, bisectAccept, PARALLEL,
+  baseRunStep, bisectMode, bisectAccept, PARALLEL, closeProbe, probedReds, redCloseNext, applyTipWide,
 } from "../../tools/ci/merge-train.mjs";
 import { BULLETIN_RE } from "../../tools/ci/tip-alarm.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -324,6 +324,29 @@ test("#9181 replay: readProbes names #9169 from its red probe; the others ride a
   const unread = readProbes({ red, request: () => ({ error: "HTTP 502" }), runFailed: () => null, now: pmin(22) });
   assert.equal(unread.state, "fallback", "an unread list halves as before");
   assert.equal(readProbes({ red: { ...red, probe: undefined }, request, runFailed: () => null }).state, "fallback");
+});
+
+test("#14058 replay: a tip-wide red keeps its probe, and a car red alone on a green base-run is held (#14060)", () => {
+  const specs = [UI_SCALE];
+  const probe = { base: T9181.base, specs, at: AT, cars: T9181.cars };
+  const prev = { number: 9100, cars: [{ pr: 1, head: sha("1") }], outcome: "red", closed: "2026-12-07T23:00:00Z", failed: specs };
+  const d = applyTipWide({ outcome: "red", why: "CI failure on the train head" }, { failed: specs, cars: T9181.cars, prev });
+  assert.equal(d.tipRed, true, "the same spec failed an older red on other cars");
+  assert.deepEqual(closeProbe(d, probe), probe, "the tip-wide rule no longer drops the probe record");
+  assert.equal(closeProbe({ ...d, cause: "base" }, probe), null, "a cause (no car's red) still drops it");
+  assert.match(redCloseNext(d, { probe }), /SUSPECT PROBES decide first.*left out until its head changes/);
+  assert.match(redCloseNext(d), /is not left out of the next train/, "no probe: the tip-wide note as before");
+  const body = `${renderManifest({ base: T9181.base, cars: T9181.cars })}\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", why: d.why, failed: specs, tipRed: true, probe: closeProbe(d, probe) })} -->`;
+  const pr = { number: 9181, head: { ref: "train/t-9181", repo: { full_name: REPO } }, labels: [{ name: "land" }, { name: TRAIN_LABEL }], base: { ref: DEPLOY }, closed_at: "2026-12-08T00:59:00Z", merged_at: null, body };
+  const past = pastTrains([pr]);
+  assert.deepEqual([past[0].tipRed, past[0].ownFailed], [true, specs]);
+  const [red] = probedReds(past, { now: pmin(45) });
+  assert.equal(red?.number, 9181, "planTrain reads a tip-wide red's probes");
+  const t = (n) => probeTitle(T9181.base, 9181, n);
+  const runs = [run(5, "completed", "success", baseRunTitle(T9181.base, 9181), "2026-12-08T00:20:04Z"),
+    ...T9181.cars.map((c, i) => run(10 + i, "completed", i === 1 ? "failure" : "success", t(c.pr), "2026-12-08T00:20:06Z"))];
+  const po = readProbes({ red, request: gh({ runs }).request, runFailed: (id) => (id === 11 ? specs : null), now: pmin(45) });
+  assert.deepEqual([po.state, po.culprits.map((c) => [c.pr, c.head])], ["culprit", [[T9181.cars[1].pr, T9181.cars[1].head]]]);
 });
 
 test("#8825 replay: a red with no named failed spec dispatches nothing; the bisect halves, innocents first", () => {
