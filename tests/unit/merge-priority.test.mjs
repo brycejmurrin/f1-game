@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // merge-priority: landing tiers (red-fix > priority > normal > docs), the docs|code lane and the boarding order (#13306).
 import { test } from "node:test";
 import assert from "node:assert/strict";

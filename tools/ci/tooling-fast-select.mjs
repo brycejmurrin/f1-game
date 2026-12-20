@@ -114,10 +114,23 @@ function moduleGlobals(root = ROOT) {
   return out;
 }
 
+/** PIN-IGNORE MARKER (#14051, ruling c7893300686). A tooling test that quotes game paths only as fixture strings
+ *  (`"js/game.js"` fed to a router, a ratchet table, a diff parser) declares it with one comment line:
+ *    // pin-ignore: js/ css/
+ *  Its own path literals and module-global names under those prefixes then pin nothing, so a js/-only diff stops
+ *  paying for select-specs, merge-gate, deploy-tool … Relative imports and helper loads still pin (they are real
+ *  loads). A game guard must never carry the marker: pin-ignore-lanes in tooling-fast-runner.test.mjs holds that. */
+export const PIN_IGNORE_RE = /^[ \t]*(?:\/\/|\*|#)[ \t]*pin-ignore:[ \t]*([^\n]+)$/m;
+export function pinIgnorePrefixes(src) {
+  const m = PIN_IGNORE_RE.exec(String(src || ""));
+  return m ? m[1].trim().split(/\s+/).filter((p) => /^[\w.-]+(?:\/[\w.-]+)*(?:\/|\.\w+)$/.test(p)) : [];
+}
+const ignoredBy = (prefixes) => (p) => prefixes.some((x) => p === x || p.startsWith(x) || p === x.replace(/\/$/, ""));
+
 /** One source file's pins: its path literals and its relative imports resolved against its own directory.
  *  `code`: scan with comments stripped (helpers reached through a test's imports). `globals` (moduleGlobals):
  *  each module global the code names adds its defining js/ file to `globalPaths`. */
-function sourcePins(f, root, cache, code = false, globals = null) {
+function sourcePins(f, root, cache, code = false, globals = null, opts = {}) {
   const norm = f.replace(/\\/g, "/");
   const key = (code ? "code:" : "") + norm;
   if (cache.has(key)) return cache.get(key);
@@ -142,6 +155,14 @@ function sourcePins(f, root, cache, code = false, globals = null) {
     const rel = path.posix.normalize(path.posix.join(path.posix.dirname(norm), m[1]));
     if (!rel.startsWith("../")) out.rels.push(rel);
   }
+  // A test's own marker only (a helper's code read never carries one for its importers).
+  const ignore = code ? [] : (opts.pinIgnore ? opts.pinIgnore(norm, src) : pinIgnorePrefixes(src));
+  if (ignore.length) {
+    const drop = ignoredBy(ignore);
+    out.paths = out.paths.filter((p) => !drop(p));
+    out.globalPaths = out.globalPaths.filter((p) => !drop(p));
+    out.ignored = ignore;
+  }
   return out;
 }
 
@@ -152,12 +173,13 @@ const TEST_HELPER_RE = /^tests\/helpers\/.+\.(m?js|cjs)$/;
  *  tests/helpers/editor-vm.mjs, so #9546's generate() change selected 84 tests and not the one pinning its hashes
  *  (train #9558, run 48180948854). Helper paths are indexed exactly, like any relative import; a helper's own pins
  *  are read from its code, not its comments, and indexed exactly too. */
-export function buildToolingFastPinIndex(files = TOOLING_FAST_FILES, root = ROOT, { globals = moduleGlobals(root) } = {}) {
+export function buildToolingFastPinIndex(files = TOOLING_FAST_FILES, root = ROOT, { globals = moduleGlobals(root), pinIgnore = null } = {}) {
   const map = new Map();
   const cache = new Map();
   for (const f of files) {
     if (f.startsWith("//")) continue;
-    const own = sourcePins(f, root, cache, false, globals);
+    const own = sourcePins(f, root, cache, false, globals, { pinIgnore });
+    const dropOwn = own.ignored ? ignoredBy(own.ignored) : () => false;
     for (const p of own.paths) indexPathKey(map, p, f);
     // Exact, like a helper's load: naming `TrackSurface` is a use of js/track/core/surface.js, not of js/track/.
     for (const p of own.globalPaths) indexPathKey(map, p, f, true);
@@ -172,7 +194,8 @@ export function buildToolingFastPinIndex(files = TOOLING_FAST_FILES, root = ROOT
       // Exact: a helper's literal is a load, not a topic, so it gives no parent-directory key (a js/core/log.js
       // load under 194 more tests must not select them for every js/core edit). A directory literal keeps its
       // own key without the trailing slash, which an edit inside it reaches through walkPins.
-      for (const p of h.paths) indexPathKey(map, p.replace(/\/+$/, ""), f, true);
+      // The test's pin-ignore marker covers what its helpers quote too (game-source.mjs's GAME_REL as a fixture).
+      for (const p of h.paths) if (!dropOwn(p)) indexPathKey(map, p.replace(/\/+$/, ""), f, true);
       queue.push(...h.rels);
     }
   }

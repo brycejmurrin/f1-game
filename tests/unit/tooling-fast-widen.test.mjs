@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // tooling-fast-widen — what a `--changed` floor routes instead of widening to the whole suite (friction retro
 // 2026-12-08 r2, R1-1 leftovers: "WIDENED: tests/helpers/fake-g.mjs forces full suite"; "tests/groups.json changed
 // beyond added or moved file entries (1222 files)"; an agent-surface file under .codex/ or .agents/ unpinned).

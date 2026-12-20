@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 /* subagent-contract-hook.test.mjs — .claude/hooks/subagent-contract.py, the
  * SubagentStop hook that sends a reporter subagent's (or a worker's) malformed
  * final report back to it (2026-10-14; widened 2026-11-03, plan §4.6). RUNS the

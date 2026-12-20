@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 import "../helpers/git-fixture-env.mjs"; // FIRST: fixture git must not see the caller's GIT_* (#1807)
 import test from "node:test";
 import assert from "node:assert/strict";

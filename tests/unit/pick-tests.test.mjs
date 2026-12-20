@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // pick-tests — the selector's contract (--json shape, --since ref handling).
 // test-groups.test.mjs covers the output vocabulary; this file guards upstream.
 import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)

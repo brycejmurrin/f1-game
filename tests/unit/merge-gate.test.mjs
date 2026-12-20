@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 /* merge-gate.test.mjs — the landing gate's rows as behaviour: pure verdicts (hold and config with provenance from
  * the PR's label events), the ratchets on a merge result, and the evaluator with a fake API and fake merge
  * (docs/plans/2026-10-27-orchestration-redesign.md §4.3; provenance: 2026-11-03-agent-surface-reset.md §4.3), plus

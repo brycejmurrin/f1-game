@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // @doc brief.mjs quota gate and model (#8502 item 10, #10182): the opt-in --quota / APEX_QUOTA gate refuses at allowed_warning without Bryce's quoted override; the LAUNCH block prints the model, default inherited; any role may take any listed model with a one-line modelWhy, which the sent brief carries as MODEL (plus ESCALATE below Opus).
 import { test } from "node:test";
 import assert from "node:assert/strict";

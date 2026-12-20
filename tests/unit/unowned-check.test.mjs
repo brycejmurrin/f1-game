@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // unowned-check.mjs (#10725 F2): one line per PR from a fixture, REST stubbed, no network.
 // Head sha, draft, labels, and non-plain config paths only.
 import { test } from "node:test";

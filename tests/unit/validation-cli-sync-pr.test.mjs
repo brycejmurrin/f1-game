@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // validation-cli-sync-pr.test.mjs — bounded negative contracts: an invalid or uncovered
 // request cannot report green. tools/ci/sync-pr.mjs: --plan reads cached refs only and never fetches, the failure path aborts a merge and says where the tree is, and the fast verify stages stop, time out and resume as named.
 // Regrouped per tool out of validation-cli.test.mjs (#3043 T5-30), assertions unchanged.
