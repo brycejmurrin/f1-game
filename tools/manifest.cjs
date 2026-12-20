@@ -1242,6 +1242,7 @@ const LAZY_RACE_SESSION = [
   "js/fx/visor-optics-light.js", // VisorLight: the visor's light model (lightMap, lightField, occluder rays; #9278 m2). Eval-time input of visor-optics
   "js/fx/visor-optics-port.js",  // VisorPort: the eye-port geometry (portBox/portPath/portImage; #9278 m2). Eval-time input of visor-optics
   "js/fx/visor-optics.js",     // Helmet optics bind to the live context before race entry; no title parse/compile cost.
+  "js/fx/visor-grime.js",      // VisorGrime (#13573): visor dirt + tear-offs; Droplets.tick typeof-guards it
   "js/input/touch-button-actions.js",
   "js/input/adaptive-assists.js", // AdaptiveAssists: steps drivingHelp after clean laps / incidents (#13580)
   "js/data/garage-departure-motion.js",
@@ -1541,6 +1542,7 @@ const LAZY_UI_PRESETS = [
   "js/ui/screen-regions.js", "js/ui/screen-placement.js", "js/ui/screen-arranger.js",
   "js/ui/circuit-details-panel.js", // Circuit Details also loads independently from either picker door.
   "js/ui/select-daily.js",          // The Time Trial picker loads the Daily chip independently on first use.
+  "js/race/steward-daily.js",       // StewardDaily (#13581): select-daily.js loads it beside its chip.
   "js/ui/first-lap.js",             // FirstLap (#13579): title-flow.js loads it alone on a first visit only.
   "js/ui/hud-layout-editor.js",  // HUD settings controls and saved color policy
   "js/ui/arrange-number.js",       // ArrangeNumber: typed % / px sizes; both arrange doors load it beside their toolbar

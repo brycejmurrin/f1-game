@@ -217,7 +217,7 @@ export function diagnose({ root = ROOT, catalog, env = process.env, nodeVersion 
         add(`session.connector.${i}`, state.ready ? "pass" : "warn", state.ready ? "Connector metadata reports installed and enabled; live service unverified" : "Connector readiness is absent or contradictory", { state: state.state, enabled: state.enabled, ready: state.ready });
       }
     } catch { add("session.catalog", "fail", "Catalog must be readable bounded JSON: a tool array or {tools,skills,connectors}"); }
-  } else add("session.catalog", "warn", "Host tool catalog was not supplied; use --catalog to inspect hosted capabilities");
+  } else add("session.catalog", "warn", "Host tool catalog was not supplied; use --catalog (MCP: apex_doctor {hostToolNames}) to inspect hosted capabilities");
   const summary = { pass: 0, warn: 0, fail: 0 };
   for (const check of checks) summary[check.status]++;
   return { ok: summary.fail === 0, mode: "tree", checks, summary };

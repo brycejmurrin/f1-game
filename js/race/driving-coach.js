@@ -439,7 +439,7 @@ const DrivingCoachBody = (function () {
       } finally { traceExporting = false; }
     }
     function toggle() { enabled = !enabled; pendingReport = null; clearCandidate(); G.store.set("drivingCoach", enabled); paint(); return enabled; }
-    const $ = G.$;
+    const $ = G.$, emptyLines = new WeakMap();
     const pathwayModes = ["braking", "trail", "lap"];
     function paintProgress() {
       for (const mode of pathwayModes) {
@@ -454,10 +454,14 @@ const DrivingCoachBody = (function () {
       if (coachStatus) coachStatus.textContent = { off: "Coach off. Turn it on for driving tips.", ready: "Ready for your next drive.",
         paused: "Coach paused with the game.", waiting: "Waiting for flags, traffic incidents and race messages to clear.",
         pit: "Tips resume after you leave the pits.", complete: "Session complete. Your latest tip is below.", watching: "Watching your driving. Tips appear only when needed." }[coaching.state];
+      // Coach OFF shows no tip and no lap report: a "next tip" promise from a
+      // coach that is switched off reads as a bug (#14019 N15).
+      if (coachTip) coachTip.hidden = !enabled;
       if (coachTip) coachTip.textContent = coaching.latest
         ? (coaching.latest.turn && !coaching.latest.reminder ? "Turn " + coaching.latest.turn + ": " : "") + coaching.latest.text + ". " + coaching.latest.detail
         : "Your next tip will appear here after you drive.";
       const lapLine = $("pm-lap-report"), lapReport = lapTracker.report();
+      if (lapLine) lapLine.hidden = !enabled;
       if (lapLine) lapLine.textContent = !lapReport
         ? "Drive a lap with a saved best on this circuit to see where the time went."
         // Two corners, never the whole list: changing many things at once is how
@@ -474,7 +478,7 @@ const DrivingCoachBody = (function () {
         + (coaching.suggest ? " " + coaching.suggest.label + " came up " + coaching.suggest.count
           + " times. The " + coaching.suggest.goalLabel + " practice goal drills it." : "")
         + " These are reminders, not a driving score."
-        : "No tips recorded this session. This is a reminder count, not a driving score.";
+        : "No coaching tips yet this session. This is a reminder count, not a driving score.";
       const download = $("pm-driving-trace"); if (download) download.disabled = ring.length === 0 && insights.journal().length === 0;
       const markBtn = $("pm-practice-set"), retryBtn = $("pm-practice-retry");
       if (markBtn) markBtn.disabled = !canPractice();
@@ -526,17 +530,25 @@ const DrivingCoachBody = (function () {
       // ones that rendered a bare <ol>, so a clean session (the common one)
       // opened SESSION REVIEW on a heading and a blank gap that read as
       // half-loaded rather than as "nothing happened".
+      // The empty line is a <p> after the list, never an <li>: a lone list item
+      // read as "1. No incidents yet…" (#14019 N8).
       const emptyRow = (list, text) => {
-        const li = document.createElement("li");
-        li.textContent = text;
-        list.appendChild(li);
+        let p = emptyLines.get(list);
+        if (!p && text) {
+          p = document.createElement("p");
+          // keep: MENU HELP off must not hide it and bring back the blank gap.
+          p.className = "adv-help"; p.setAttribute("data-help", "keep");
+          if (list.parentNode) list.parentNode.insertBefore(p, list.nextSibling || null);
+          emptyLines.set(list, p);
+        }
+        if (p) { p.textContent = text || ""; p.hidden = !text; }
       };
       const journal = $("pm-incident-log");
       if (journal) {
         journal.textContent = "";
         const rows = insights.journal().slice(-20);
         for (const e of rows) { const li = document.createElement("li"); li.textContent = e.time.toFixed(1) + "s · " + e.text; journal.appendChild(li); }
-        if (!rows.length) emptyRow(journal, "No incidents yet — penalties, contact, off-track moments and pit phases appear here as they happen.");
+        emptyRow(journal, rows.length ? "" : "No incidents yet — penalties, contact, off-track moments and pit phases appear here as they happen.");
       }
       const decisions = $("pm-ai-decisions");
       if (decisions) {
@@ -547,7 +559,7 @@ const DrivingCoachBody = (function () {
           li.textContent = c.code + " · " + p.reason + " · left: " + p.left.reason + " · right: " + p.right.reason;
           decisions.appendChild(li); planned++;
         }
-        if (!planned) emptyRow(decisions, "No rival is lining up a pass right now.");
+        emptyRow(decisions, planned ? "" : "No rival is lining up a pass right now.");
       }
       paintPitPanel();
     }

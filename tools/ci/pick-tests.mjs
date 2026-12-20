@@ -49,6 +49,28 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 // tests/unit/pick-tests.test.mjs asserts this against pages.yml, so the two cannot
 // drift apart silently the way a comment naming a branch would.
 export const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
+/** BROWSER SPECS ROUTED BY PATH, A VM TWIN ON EVERY PR (#13678 item 4; orchestrator ruling #13675 c7850396304,
+ *  follow-up ruling https://github.com/brycejmurrin/f1-game/pull/13818#issuecomment-7858150361). The spec's browser
+ *  loop (401 s median) is selected only when the diff touches a path its geometry can come from; every other diff
+ *  is covered by `twin` (same circuits, TOL, ladder, both planted controls and the named ground probes), which runs
+ *  in its node group, and reported as such by select-specs (never dropped silently). tip-sweep.mjs counts a merge
+ *  as covering `group` only when it touched `paths`, so the 2-hourly tip sweep (and its tip alarm) runs the browser
+ *  loop on the tip after any merge that skipped it. Pure data; consumers: select-specs fit(), tip-sweep routeGroups. */
+export const PATH_ROUTED_SPECS = Object.freeze({
+  "tests/specs/terrain-over-road.spec.js": Object.freeze({
+    group: "circuits",
+    twin: "tests/unit/terrain-over-road-fleet.test.mjs",
+    // Track engine and circuit data; the groundY / trackGeometry hooks it reads; the injected scan and the
+    // spec's own helpers (its roster and crossover set).
+    paths: /^(js\/track\/|js\/circuits\/|js\/agent\/apex-track\.js$|tools\/lib\/over-road-scan\.cjs$|tools\/lib\/track-build-vm\.cjs$|tests\/helpers\/(track-helpers|circuit-crossovers)\.js$|tests\/specs\/terrain-over-road\.spec\.js$)/,
+  }),
+});
+/** True when `files` reach the spec's browser loop (not a PATH_ROUTED spec: always true). */
+export const pathRoutes = (spec, files) => {
+  const e = PATH_ROUTED_SPECS[spec];
+  return !e || (files || []).some((f) => e.paths.test(f));
+};
+
 /* [matcher, groups, why] — matcher is a RegExp over the repo-relative path.
    Every rule that matches contributes its groups; the union is what runs.
    RULES = ALWAYS_RULES ++ SPECIFIC_RULES (below). */

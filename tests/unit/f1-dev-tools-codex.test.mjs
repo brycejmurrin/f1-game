@@ -591,3 +591,13 @@ test("bus receipts accept grouped IDs without silently settling ambiguous claims
     assert.equal(readClaim(["ACK-ID: " + value]).kind, "UNPARSED");
   assert.equal(readClaim(["ACK-ID: 123"], "ACK-ID: 234").kind, "UNPARSED");
 });
+
+test("the manual orchestrator requires its bundled backup assessment guide", () => {
+  const pkg = path.join(mkTmpDir("f1-assessment-"), "pkg");
+  build({ out: pkg });
+  assert.deepEqual(check(pkg), []);
+  fs.unlinkSync(path.join(pkg, "skills/f1-orchestrator/references/backup-assessment.md"));
+  assert.deepEqual(check(pkg), [
+    "skills/f1-orchestrator/SKILL.md: link references/backup-assessment.md does not resolve",
+  ]);
+});

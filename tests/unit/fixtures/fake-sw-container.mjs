@@ -11,11 +11,18 @@
 // The worker lifecycle mirrors what sw.js does: install ends with skipWaiting(),
 // activate with clients.claim() (both pinned as behaviour in
 // tests/unit/service-worker.test.mjs: `skipped` and `claimed`).
+// Two install faults (#13998 m2), each armed for the NEXT install job only:
+// - failInstall(): the install event rejects (a precache fetch failed), so the
+//   new worker goes installing -> redundant and the old active keeps the page;
+//   register() still resolves, as in the spec's Install algorithm;
+// - holdInstall(): install never settles until releaseInstall(), so the worker
+//   sits in registration.installing (a slow precache on a phone network).
 export function createSwWorld(origin = "https://apex.test") {
   const events = [];
   const server = { build: 0, swBytes: "" };
   let seq = 0;
   let registration = null;
+  let failNext = false, holdNext = false, held = null;
   const listeners = new Map();
   const container = {
     controller: null,
@@ -49,10 +56,18 @@ export function createSwWorld(origin = "https://apex.test") {
     registration.installing = w;
     events.push(`${kind} ${short(scriptURL)}: install starts ${label(w)}`);
     fire(registration, "updatefound");
-    queueMicrotask(() => activate(w));
+    if (failNext) { failNext = false; queueMicrotask(() => reject(w)); }
+    else if (holdNext) { holdNext = false; held = w; events.push(`install held ${label(w)}`); }
+    else queueMicrotask(() => activate(w));
     return registration;
   }
   function state(w, s) { w.state = s; fire(w, "statechange"); }
+  function reject(w) {
+    // The install event's waitUntil() rejected: the worker is discarded and nothing else moves.
+    if (registration.installing === w) registration.installing = null;
+    state(w, "redundant");
+    events.push(`install fails ${label(w)}; ${label(registration.active)} keeps the page`);
+  }
   function activate(w) {
     // sw.js install: precache, then skipWaiting(); so no waiting phase.
     registration.installing = null;
@@ -70,6 +85,15 @@ export function createSwWorld(origin = "https://apex.test") {
     events, server, container, label,
     deploy(build, swBytes) { server.build = build; server.swBytes = swBytes; events.push(`deploy build ${build}`); },
     get registration() { return registration; },
+    failInstall() { failNext = true; },
+    holdInstall() { holdNext = true; },
+    // Settle the held install: `ok` false rejects it, else it installs and activates.
+    releaseInstall(ok = true) {
+      const w = held; held = null;
+      if (!w) throw new Error("no held install");
+      events.push(`install released ${label(w)}`);
+      if (ok) activate(w); else reject(w);
+    },
     // Which worker answers a page request right now: the page's controller.
     serve(what) { events.push(`${what} served by ${label(container.controller)}`); return container.controller; },
   };
