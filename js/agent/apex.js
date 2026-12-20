@@ -1875,14 +1875,19 @@ const api = {
   },
   carEffects() {
     if (!G.player) return null;
-    const brakeGlowThreshold = 0.05;
     const brakeHeat = +(G.player.brakeHeat || 0);
+    // Player lensD2 is 0 every frame, so the ring cue matches drawPlayerWheels.
+    const brakeCueTag = CarWheels.brakeCue(0, 1, 2);
+    const ringOk = CarWheels.brakeRingOk(brakeHeat, brakeCueTag);
+    const brakeGlowThreshold = CarWheels.BRAKE_RING_HEAT_MIN;
     return {
       exhaustFlame: (G.player.exhaustPop || 0) > 0.05,
-      brakeGlow: brakeHeat > brakeGlowThreshold,
+      brakeGlow: ringOk,
+      brakeRingEmissive: ringOk ? +CarWheels.brakeRingEmissive(brakeHeat).toFixed(4) : 0,
+      brakeRingAlpha: ringOk ? +CarWheels.brakeRingAlpha(brakeHeat).toFixed(4) : 0,
       ersDeploy: isErsDeploying(G.player),
       gridLights: G.state === "count", gridStrobe: G.state === "count" && CarMesh.gridStrobe(G.countT),
-      boostFlame: false,
+      boostFlame: false,   // getBoostFlame mesh only; no race draw yet
       brakeHeat,
       brakeGlowThreshold,
     };

@@ -54,6 +54,8 @@ test.describe("Car runtime effects", () => {
     await expect.poll(() => effects(page)).toEqual(expect.objectContaining({
       exhaustFlame: expect.any(Boolean),
       brakeGlow: expect.any(Boolean),
+      brakeRingEmissive: expect.any(Number),
+      brakeRingAlpha: expect.any(Number),
       ersDeploy: expect.any(Boolean),
       boostFlame: expect.any(Boolean),
       brakeHeat: expect.any(Number),
@@ -74,19 +76,10 @@ test.describe("Car runtime effects", () => {
       window.__apex.step(1 / 60, 2);
     });
     const state = await effects(page);
-    // No boostFlame assertion: __apex.carEffects() hard-codes boostFlame:false
-    // (js/agent/apex.js), so it could never fail. Tracked in the PR body (C2-03).
     expect(state).toEqual(expect.objectContaining({ ersDeploy: true }));
   });
 
-  // HOOK THRESHOLDS, NOT THE DRAW (audit 2026-11-09 W32 row 6). The brake-glow
-  // and exhaust-flame booleans below are what __apex.carEffects() computes from
-  // brakeHeat / exhaustPop against its OWN constants (js/agent/apex.js); the draw
-  // has separate gates (js/car/car-draw.js: ringOk adds a 40 m camera range,
-  // the flame adds flameOk) and nothing reports what was actually drawn. These
-  // tests pin the physics-side state and the hook's mirror of the threshold;
-  // a draw-side `__apex` field is the missing seam.
-  test("brake glow (hook threshold) stays off until braking heat crosses it", async ({ page }) => {
+  test("brake ring glow matches CarWheels gate and ramp from brake heat", async ({ page }) => {
     await startCar(page, 40);
     const cold = await effects(page);
     expect(cold).toEqual(expect.objectContaining({ brakeGlow: false }));
@@ -105,6 +98,12 @@ test.describe("Car runtime effects", () => {
     expect(hot).not.toBeNull();
     expect(hot.brakeHeat).toBeGreaterThan(hot.brakeGlowThreshold);
     expect(hot.brakeGlow).toBe(true);
+    const emis = 0.30 + 0.70 * hot.brakeHeat;
+    const alpha = Math.min(1, 0.25 + hot.brakeHeat * 0.9);
+    expect(hot.brakeRingEmissive).toBeCloseTo(emis, 3);
+    expect(hot.brakeRingAlpha).toBeCloseTo(alpha, 3);
+    expect(cold.brakeRingEmissive).toBe(0);
+    expect(cold.brakeRingAlpha).toBe(0);
   });
 
   test("ERS indicator follows actual deployment rather than the boost toggle", async ({ page }) => {

@@ -96,6 +96,10 @@ test.describe.serial("car viewer, booted once at ?team=mclaren", () => {
       brakeGlow: true,
       ersDeploy: false,
       boostFlame: false,
+      brakeHeat: 0.8,
+      brakeGlowThreshold: 0.05,
+      brakeRingEmissive: 0.86,
+      brakeRingAlpha: 0.97,
     });
   });
 });
