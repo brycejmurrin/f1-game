@@ -834,10 +834,11 @@
 #trackdesigner[data-foot="in"] [data-role="file-menu"] [data-role="file-actions"] { right: 0; max-width: 100%; }
 /* UI SIZE ~200 % (#14026): the min-content stage overflowed rows 1-2 onto the foot (.td-chips covered
    SHARE & FILES) and the foot shrank to the map's ~90 px column; the dialog scrolls here anyway, so the
-   foot returns under the rail and the map keeps all three rows. 640 px, not 500 (train #14095): once UI SIZE
-   re-seats the foot (#14063), 852x344@150 (568 px), 844x390@150 and 1194x834@200 (597 px) tuck it too, and
-   under a ~300 px map column it pushed the profile 45-150 px past the stage. */
-@container designer-shell (max-width: 640px) and (max-height: 600px) {
+   foot returns under the rail and the map keeps all three rows. 600 px, not 500 (train #14095): once UI SIZE
+   re-seats the foot (#14063), 852x344@150 (489 px shell), 844x390@150 (500) and 1194x834@200 (585) tuck it
+   too, and under a ~300 px map column it pushed the profile 45-150 px past the stage. Not 640: 734x343@100
+   (616 px shell) keeps N2's tall rail. */
+@container designer-shell (max-width: 600px) and (max-height: 600px) {
   #trackdesigner[data-foot="in"] .td-stage { grid-row: 1 / span 3; }
   #trackdesigner[data-foot="in"] .td-rail { grid-row: 2; }
   #trackdesigner[data-foot="in"] .td-foot { grid-column: 2; }
