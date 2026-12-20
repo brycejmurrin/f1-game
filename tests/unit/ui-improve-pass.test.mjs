@@ -167,6 +167,7 @@ function bootMenus(disk = {}, o = {}) {
     TopModal: { claimEscape: (fn) => { escClaims.push(fn); return () => {}; } },
     Tracks: { LIST }, Teams: { LIST: o.teams || [{ id: "t", name: "Team", drivers: [] }] }, Flags: { svg: () => "" },
     SeasonCal: { canRace: () => true, rounds: () => 0 },
+    LoadingCard: { wxWord: (w) => String(w).toUpperCase() },   // eager in the page; select-daily.js reads it
     TrackMaps: {
       corners: () => [], direction: () => "CW", elevRange: () => 0, drsZones: () => [],
       drsZoneRow: (doc, z, i) => Object.assign(doc.createElement("div"), { textContent: "Zone " + (i + 1) }),
