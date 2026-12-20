@@ -76,3 +76,41 @@ test("pure readers and usage", () => {
   assert.equal(main(["--pr", "80", "--last"], { log }), 2);
   assert.equal(main([], { log, request: () => ({ error: "HTTP 401" }), logs }), 3);
 });
+
+test("red train probes match the manifest and failed specs, with a green control before inspection", () => {
+  const base = sha("b"), at = "2026-12-01T18:00:00Z", failed = ["tests/specs/title-fit.spec.js"];
+  const cars = trainOf(OPEN).cars, probe = { base, at, specs: failed, cars };
+  const title = `base-run ${base} train #90`;
+  const runs = ["", " car #11", " car #12"].map((suffix, i) => ({
+    display_title: title + suffix, id: 70 + i, run_attempt: 1, created_at: at, status: "completed", conclusion: i === 1 ? "failure" : "success"
+  }));
+  function read(mark, list = runs, json = true) {
+    const f = fixture(), out = [];
+    const request = (path) => {
+      if (path === "pulls/90") return { json: { ...OPEN, state: "closed", closed_at: CLOSED.closed_at,
+        body: manifest + "\n<!-- merge-train-result " + JSON.stringify({ outcome: "red", failed, ...mark }) + " -->" } };
+      if (path.startsWith("actions/workflows/base-run.yml/runs?")) return list ? { json: { workflow_runs: list } } : { error: "offline" };
+      return f.request(path);
+    };
+    assert.equal(main(json ? ["90", "--json"] : ["90"], { request, logs: f.logs, log: (s) => out.push(s) }), 0);
+    return json ? JSON.parse(out[0]).train.probes : out[0];
+  }
+  const summary = read({ probe });
+  assert.equal(summary.state, "inspect");
+  assert.deepEqual(summary.cars[0], { ...cars[0], run: 71, attempt: 1, state: "failure" });
+  assert.equal(read({ probe }, runs, false).split("\n").find((l) => l.startsWith("probes ")),
+    "probes [inspect] base success run 70 #11@11111111 failure run 71 #12@22222222 success run 72");
+  assert.equal(read({ probe }, runs.map((r) => ({ ...r, created_at: "2026-12-01T19:00:00Z" }))).state, "inconclusive");
+  const retried = runs.map((r) => ({ ...r, conclusion: "success", run_attempt: r.id === 71 ? 2 : 1 }));
+  assert.equal(read({ probe }, retried).state, "inconclusive");
+  assert.equal(read({ probe }, retried, false).split("\n").find((l) => l.startsWith("probes ")),
+    "probes [inconclusive] base success run 70 #11@11111111 success run 71 attempt 2 #12@22222222 success run 72");
+  assert.equal(read({ probe }, null).state, "unread");
+  assert.equal(read({ probe }, runs.slice(1)).state, "inconclusive");
+  assert.equal(read({ probe }, [...runs, runs[1]]).cars[0].state, "ambiguous");
+  assert.equal(read({ probe }, [{ ...runs[0], conclusion: "failure" }, ...runs.slice(1)]).state, "inconclusive");
+  assert.equal(read({ probe }, runs.map((r) => ({ ...r, conclusion: "success" }))).state, "all-pass");
+  assert.equal(read({ probe: { ...probe, specs: ["tests/specs/ui-scale.spec.js"] } }).state, "mismatch");
+  assert.equal(read({ probe: { ...probe, cars: [cars[0], { pr: 12, head: sha("a") }] } }).state, "mismatch");
+  assert.deepEqual(read({ unitProbe: { base, at, culprits: [cars[0]] } }), { state: "recorded-unit", cars: [cars[0]] });
+});
