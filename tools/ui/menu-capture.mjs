@@ -376,7 +376,7 @@ export async function captureOpenScreen(page, screen, { insets, requireReady } =
 }
 
 /** In-race HUD fit settled before a shot (#14061). Past the fit's 3 s backstop plus one settle window;
- *  a menu screen with no live HUD passes at once. Gives up with one log line, never throws. */
+ *  a menu screen with no live HUD passes at once. A timeout gives up with one log line; any other error throws. */
 export const HUD_FIT_SETTLE_TIMEOUT_MS = 4500;
 const hudFitDone = () => {
   const a = window.__apex;
@@ -388,8 +388,9 @@ export async function waitHudFitSettled(page, tag = "", timeout = HUD_FIT_SETTLE
   try {
     await page.waitForFunction(hudFitDone, null, { polling: 100, timeout });
     return true;
-  } catch (_) {
-    const s = await page.evaluate(() => window.__apex.hudFitSettled()).catch(() => null);
+  } catch (err) {
+    if (err?.name !== "TimeoutError") throw err;   // #14066 F5: a closed page or crashed target is not "unsettled"
+    const s = await page.evaluate(() => window.__apex?.hudFitSettled?.()).catch(() => null);
     console.warn(`menu-capture: ${tag} HUD fit not settled after ${timeout} ms, shooting anyway: ${JSON.stringify(s)}`);
     return false;
   }

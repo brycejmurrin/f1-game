@@ -1128,7 +1128,7 @@ test("fitHud: five settle-window resizes arm one timer and a following fit does 
 // #14061: the settle window (FIT_SETTLE_MS) and the 3 s backstop decide WHEN the fit re-runs, never WHAT it
 // publishes. One sectors resize delivered at different delays after a full fit settles on one layout, and
 // HudFit.fitSettled() reads false while a re-fit is owed and true once the backstop fit ran.
-function settleRun(delay) {
+function settleRun(delay, grow = 230) {
   const observers = [], timers = [];
   let seq = 0;
   const clock = { t: 5000 };
@@ -1143,11 +1143,11 @@ function settleRun(delay) {
   deliver();
   h.invalidate(); h.tick();
   for (let t = 0; t < delay; t += 10) step(10);
-  intrinsic.sectors = 230; h.paintAt(h.pub()); deliver();
-  const owed = h.sb.HudFit.fitSettled();
-  for (let i = 0; i < 60; i++) step(100);
+  intrinsic.sectors = grow; h.paintAt(h.pub()); deliver();
+  const owed = h.sb.HudFit.fitSettled(), reads = {};
+  for (let i = 1; i <= 60; i++) { step(100); reads[i * 100] = h.sb.HudFit.fitSettled(); }
   const out = { ...h.snap(), radioX: h.root.style.getPropertyValue("--radio-top-x"), cls: h.sb.document.body.className };
-  return { out, owed, after: h.sb.HudFit.fitSettled() };
+  return { out, owed, settledAt: (ms) => reads[ms], after: h.sb.HudFit.fitSettled() };
 }
 
 test("fitHud: a resize inside or outside the settle window settles on one layout (#14061)", () => {
@@ -1158,5 +1158,25 @@ test("fitHud: a resize inside or outside the settle window settles on one layout
     assert.equal(JSON.stringify(r.out), want, `delay ${d} ms publishes the same layout`);
     assert.equal(r.owed.settled, false, `delay ${d} ms: a re-fit is owed right after the resize`);
     assert.equal(r.after.settled, true, `delay ${d} ms: settled once the backstop fit ran ${JSON.stringify(r.after)}`);
+  }
+});
+
+// #14066 F3: a lap clock or gap digit re-dirties the observer in a live race. A box that drifts under
+// FIT_CHURN_PX (24) of its size at the last full fit, after the settle window, owes no re-fit: settled stays
+// true while `dirty` reads the churn. Inside the window it is owed only while the settle timer runs.
+test("fitSettled: post-window text churn under 24 px is not owed; inside the window it is (#14066 F3)", () => {
+  for (const d of [410, 900, 2000]) {
+    const r = settleRun(d, 150);   // 140 -> 150 intrinsic: ~14 px at the published zoom
+    assert.equal(r.owed.dirty, true, `delay ${d} ms: the observer saw the churn`);
+    assert.equal(r.owed.settled, true, `delay ${d} ms: churn is not owed ${JSON.stringify(r.owed)}`);
+    assert.equal(r.after.settled, true);
+  }
+  for (const d of [20, 100]) {
+    const r = settleRun(d, 150);
+    assert.equal(r.owed.settled, false, `delay ${d} ms: owed while the settle timer runs`);
+    assert.equal(r.settledAt(500).settled, true, `delay ${d} ms: small churn is not owed once the timer fired`);
+    assert.equal(r.after.settled, true);
+    const big = settleRun(d, 230);
+    assert.equal(big.settledAt(500).settled, false, `delay ${d} ms: a >24 px change stays owed after the timer`);
   }
 });

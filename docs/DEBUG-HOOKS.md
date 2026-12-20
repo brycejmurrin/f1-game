@@ -1312,12 +1312,14 @@ per-sector flash timers, the last flashed sector index and `raceT`). Use it to t
 called" from "it was called but the class never painted". Until the build's `GameHud` exposes `secFlash`, it
 answers `{ok:false, error:"no_seam"}`.
 
-### `hudFitSettled() → {ok, settled, dirty, settleTimer, pending, sinceFitMs} | {ok:false, error}`
+### `hudFitSettled() → {ok, settled, dirty, drift, settleTimer, pending, sinceFitMs} | {ok:false, error}`
 Read-only: `js/ui/hud-fit.js` `HudFit.fitSettled()`. `settled` is true once the in-race HUD fit owes no re-fit:
-no ResizeObserver box is dirty, no 400 ms settle timer is armed, and no fit key is pending. `sinceFitMs` is the
-time since the last full fit. A dirty box with no clash waits for the 3 s same-key backstop, so a capture taken
-before that can show the pre-backstop layout (#14061). `tools/ui/menu-capture.mjs` `waitHudFitSettled` waits on
-it before each shot. Before the HUD exists it answers `{ok:false, error:"no_hud"}`, and `no_seam` when the build has no `fitSettled`.
+no box changed inside the 400 ms settle window after the last full fit (`drift`), no box drifted more than 24 px
+(`FIT_CHURN_PX`) from its size at that fit, no settle timer is armed, and no fit key is pending. `dirty` alone is
+text churn (a lap clock or gap digit) that the 3 s same-key backstop re-measures but that does not hold a shot
+(#14066 F3). `sinceFitMs` is the time since the last full fit. `tools/ui/menu-capture.mjs` `waitHudFitSettled`
+waits on it before each shot; a timeout logs one line and shoots, any other error (a closed page) throws.
+Before the HUD exists it answers `{ok:false, error:"no_hud"}`, and `no_seam` when the build has no `fitSettled`.
 
 ### `audio() → {profile, profiles, voice, voices, tune, range, defaults, layers, rate, limiterDepth, windLevel, gravelDepth, brakeLevel, wastegate, debug}`
 Everything about the current engine sound in one read. Before the audio engine loads (the
