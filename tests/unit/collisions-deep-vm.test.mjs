@@ -100,14 +100,22 @@ test("driver↔wall: player is stopped at the barrier and loses speed", async ()
   // where the engine's pit complex (TrackPit) opens the driving boundary out
   // to the garages — there is no wall to hit there any more.
   a.setInput({ steer: -1, throttle: true });
-  let maxAbsX = 0;
+  let maxAbsX = 0, vHit = null, vEnd = 0;
   for (let i = 0; i < 120; i++) {
     a.step(1 / 60, 1);
-    maxAbsX = Math.max(maxAbsX, Math.abs(a.probe().x));
+    const p = a.probe();
+    maxAbsX = Math.max(maxAbsX, Math.abs(p.x));
+    if (vHit == null && Math.abs(p.x) > hw) vHit = p.speed;   // speed as it leaves the road
+    vEnd = p.speed;
   }
   a.clearInput();
   lt(maxAbsX, hw + 9.5);   // never pushes past the barrier band
   gt(maxAbsX, hw);         // it did reach the run-off/wall
+  // "loses speed" (#13995): full throttle into the barrier ends far below the
+  // speed it left the road at (measured ~50 → ~6 m/s); a car that slid along
+  // the wall keeping its pace fails here.
+  assert.ok(vHit != null && vHit > 30, `never left the road at speed (${vHit})`);
+  lt(vEnd, vHit * 0.5, `speed not scrubbed at the barrier: ${vEnd} vs ${vHit} at the edge`);
 });
 
 test("kerb: riding the kerb sets the kerb flag (grip penalty hook)", async () => {
@@ -156,14 +164,16 @@ test("street-circuit wall: hard barrier pins the player and scrubs speed", async
   const hw = a.probe().hw;
   a.jump(0.2, 55, 0);
   a.setInput({ steer: 1, throttle: true });   // bury it into the barrier
-  let maxAbsX = 0, vEnd = 0;
+  // maxWallOvershoot() reads the cars where they stand NOW: keep a running max
+  // over every step so a transient punch-through mid-run fails (#13995).
+  let maxAbsX = 0, vEnd = 0, maxWallOvershoot = 0;
   for (let i = 0; i < 90; i++) {
     a.step(1 / 60, 1);
     const p = a.probe();
     maxAbsX = Math.max(maxAbsX, Math.abs(p.x)); vEnd = p.speed;
+    maxWallOvershoot = Math.max(maxWallOvershoot, a.maxWallOvershoot());
   }
   a.clearInput();
-  const maxWallOvershoot = a.maxWallOvershoot();
   gt(maxAbsX, hw * 0.8);        // reached the street barrier
   lt(maxWallOvershoot, 0.01);   // hard boundary kept the car pinned
   lt(vEnd, 40);                 // pinned against the wall = scrubbed speed
@@ -313,16 +323,22 @@ test("driver↔AI contact never NaNs or desyncs prog/s for the player", async ()
   const a = g.apex;
   a.jump(0.3, 45, 0);
   a.rival(0, 0.6);
-  let finite = true;
+  // prog and s advance together (prog = s + a lap offset): the worst per-step
+  // mismatch is the desync the title names (#13995). No wrap at 0.3 of a lap.
+  let finite = true, maxDesync = 0;
+  let prev = { prog: a.physState().prog, s: a.probe().s };
   for (let i = 0; i < 120; i++) {
     a.setInput({ steer: Math.sin(i / 5), throttle: true });
     a.step(1 / 60, 1);
-    const p = a.probe();
+    const p = a.probe(), prog = a.physState().prog;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.s) || !Number.isFinite(p.speed)) finite = false;
+    maxDesync = Math.max(maxDesync, Math.abs((prog - prev.prog) - (p.s - prev.s)));
+    prev = { prog, s: p.s };
   }
   a.clearInput();
   assert.deepEqual(errorsSince(m), []);
   assert.equal(finite, true);
+  lt(maxDesync, 0.01, `prog/s desync ${maxDesync} m in one step`);
 });
 
 test("closing into a traffic nest does not speed-death via perpetual side-rub", async () => {
