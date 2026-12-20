@@ -1631,6 +1631,11 @@ function create(G) {
   $("cr-go").onclick = () => {
     // Read-only, so before the writer check (#11027).
     if (!draft && !picking && Career.active() && endOf()) { if (G.soundOn) GameAudio.uiSelect(); openHistory(); return; }
+    if (!draft && !picking && Career.active()) {
+      const c = Career.data();
+      if (c.offers?.length) { if (G.soundOn) GameAudio.uiSelect(); openOffers(); return; }
+      if (Career.seasonDone()) { if (G.soundOn) GameAudio.uiSelect(); reviewSeason(c); return; }
+    }
     if (writerRefused()) return;
     if (picking) return;
     if (!draft && Career.hirePending()) { $("cr-hire-heading")?.focus(); return; }
@@ -1667,9 +1672,6 @@ function create(G) {
       return;
     }
     if (!Career.active()) return;
-    const c = Career.data();
-    if (c.offers && c.offers.length) { openOffers(); return; }
-    if (Career.seasonDone()) { reviewSeason(c); return; }
     G.openRaceSettings("career");
   };
   $("co-back").onclick = () => {

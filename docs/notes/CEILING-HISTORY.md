@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-20 — PR #14089 (cursor/career-review-14076-9d92): career-cross-tab #11027 review season while writer busy
+
+`(tree) assertPins` 8967 → **8968** (+1). Deliberate raise past the absorb: one cross-tab test that REVIEW SEASON opens when the career writer lock is held (#11027).
+`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: same test file.
+Fragment: `ratchets.d/cursor--career-review-14076-9d92.json`.
+
 ## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
 
 `raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `hud-layout.spec.js` `race()` dropped the post-seed reload wait (#13679).

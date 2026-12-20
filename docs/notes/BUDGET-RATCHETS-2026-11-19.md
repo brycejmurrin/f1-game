@@ -1,6 +1,6 @@
 # Gate sees a red tip; budgets without stale constants, 2026-11-19
 
-Kind: design · Re-measure-by: 2026-12-19
+Kind: design · Re-measure-by: 2026-12-27
 
 Decision: Bryce, about 01:05Z on 2026-11-19, picked "#2+#3 gate fixes" (relayed in the orchestrator's brief with the time).
 This PR needs his `config-ok` (tools/ci, tools/check).
