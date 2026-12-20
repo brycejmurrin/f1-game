@@ -475,6 +475,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `coach-tips.js` | `CoachTips` | LAZY_RACE_SESSION | The coach's tip classifier (CoachTips, LAZY_RACE_SESSION, #9577 m3): which tip a car state earns, read-only. |
 | `coach-lap-tracker.js` | `CoachLapTracker` | LAZY_RACE_SESSION | The coach's lap-loss tracker (CoachLapTracker, LAZY_RACE_SESSION, #9661 m2): where a lap lost time, corner by corner. |
 | `driving-coach.js` | `DrivingCoachBody` | LAZY_RACE_SESSION | Read-only driving feedback and explicitly unscored solo practice: the BODY (DrivingCoachBody, LAZY_RACE_SESSION, #4748). |
+| `steward-daily.js` | `StewardDaily` | LAZY_UI_PRESETS | BEAT THE STEWARD (#13581): one LEARN scenario drill per local calendar date, picked from the date alone (the Daily's Hash32 recipe under its own "steward:"… |
 | `stewards-report.js` | `StewardsReport` | LAZY_RESULTS_SHEET | stewards rows for the results sheet and the career clean-racing tally (#13575). |
 | `daily-grid.js` | `DailyGrid` | LAZY_RESULTS_SHEET | DAILY RESULT GRID (#13568): a spoiler-light, Wordle-style text result for the Daily. |
 | `tv-graphics.js` | `TvGraphics` | LAZY_REAL_RACE | broadcast-profile lower thirds, battle bar and fastest-lap banner. |
@@ -651,6 +652,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `atmosphere.js` | `Atmosphere` | tag | session atmosphere for js/game.js: applyRaceSettings(), the lighting/weather/time-of-day monolith (sun + sky + ambient + fog branches for night/dawn/dusk/day… |
 | `tuner-boot.js` | `LightingTunerDoor` | tag | The lighting editor is a Visual Studio destination. |
 | `presets.js` | `LightPresets` | LAZY_RACE | — (no header comment) |
+| `sunset-progress.js` | `SunsetProgress` | LAZY_RACE_SESSION | SunsetProgress: the SUNSET → NIGHT arc (#13589), pure maths only. |
 | `tuner-panel.js` | `TunerPanel` | LAZY_CAM_EDITOR | the LIGHTING TUNER panel UI for js/game.js: slider rows generated from TUNE_DEFS, group tabs, preview time-of-day/weather chips, COPY TO ALL TRACKS, the help… |
 
 **`js/garage/`**

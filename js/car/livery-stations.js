@@ -5,7 +5,6 @@
 "use strict";
 const LiveryStations = (function () {
   const IDS = Object.freeze(["noseTip", "cockpitSide", "podTop", "haloTop"]);
-  const HALO_GREY = [0.22, 0.225, 0.245];   // CarMaterials HALO: the untinted titanium hoop
   // Livery field per station: "off" leaves its atlas region clear, so the quad shows the body
   // underneath. Paint-only — the geometry stays, and a toggle never rebuilds the car mesh.
   const TOGGLES = Object.freeze({ noseTip: "decalNoseTip", cockpitSide: "decalCockpit", podTop: "decalPodTop", haloTop: "decalHalo" });
@@ -34,7 +33,7 @@ const LiveryStations = (function () {
       h.drawWordmark(ctx, names[0], R.podTop, ink, { align: "center", spacing: 0.05, halo: h.haloIf(ink) });
     }
     if (R.haloTop && on(colors, "haloTop")) {
-      const ink = h.inkOn([colors.halo || HALO_GREY]);
+      const ink = h.inkOn([colors.halo || CarMaterials.HALO]);   // the untinted titanium hoop (haloLook)
       h.drawWordmark(ctx, names[5] || names[1], R.haloTop, ink, { align: "center", spacing: 0.08, halo: h.haloIf(ink) });
     }
   }

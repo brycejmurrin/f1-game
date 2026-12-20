@@ -26,7 +26,32 @@ const M = 1200;
 const LADDER = [-0.6, -0.3, 0, 0.3, 0.6];
 const CROSSOVER = new Set(crossoverIds());
 
-/** The spec's in-page body, on a VM-built track. Returns { road, terr, control } or { err }. */
+/** __apex.groundY(f, lat) on a VM-built track (js/agent/apex-track.js): `gap` against the raw centreline,
+ *  `overRoad` against the banked surface, null where no terrain is under that point. */
+function groundY(Tracks, t, f, lat) {
+  const s = ((f % 1) + 1) % 1 * t.total;
+  const smp = { p: [0, 0, 0], r: [0, 0, 0], t: [0, 0, 0] };
+  Tracks.sample(t, s, smp);
+  const x = smp.p[0] + smp.r[0] * lat, z = smp.p[2] + smp.r[2] * lat;
+  const ty = Tracks.terrainY(t, x, z), r3 = (v) => +v.toFixed(3);
+  const bank = Tracks.banking ? Tracks.banking(t, s, lat) : null;
+  const dy = bank && typeof bank.dy === "number" ? bank.dy : 0;
+  return { gap: ty == null ? null : r3(ty - smp.p[1]), overRoad: ty == null ? null : r3(ty - (smp.p[1] + dy)) };
+}
+
+/** The spec's three named ground probes (Hungaroring T2 basin, Red Bull Ring's two nearby sections, Foro Sol),
+ *  same fracs, laterals, field and TOL as tests/specs/terrain-over-road.spec.js. */
+const PROBES = {
+  hungaroring: { field: "gap", at: [0.163].flatMap((frac) => [-14, -10, 10, 14].map((lat) => ({ frac, lat }))) },
+  redbull: { field: "gap", at: [0.98, 0.335].flatMap((frac) => [-14, -10, 10, 14].map((lat) => ({ frac, lat }))) },
+  mexico: { field: "overRoad", at: [0.735, 0.78, 0.84, 0.855].flatMap((frac) => [-18, 18].map((lat) => ({ frac, lat }))) },
+};
+function probesFor(Tracks, def, t) {
+  const p = PROBES[def.id];
+  return p ? p.at.map(({ frac, lat }) => ({ frac, lat, gap: groundY(Tracks, t, frac, lat)[p.field] })) : null;
+}
+
+/** The spec's in-page body, on a VM-built track. Returns { road, terr, control, lowControl, probes } or { err }. */
 function audit(Tracks, def, t) {
   const caps = { road: t.roadGeo, terrain: t.terrainGeo };
   const r3 = (v) => +v.toFixed(3);   // __apex.nodeAt rounds to 3 dp
@@ -63,9 +88,14 @@ function audit(Tracks, def, t) {
   const pp = [], ii = [];
   for (let i = m0; i < m0 + 9; i++) for (const si of [0, L - 1]) { const p = tps[i * L + si]; pp.push(p.x, p.y + 1, p.z); }
   for (let q = 0; q < 8; q++) { const v = q * 2; ii.push(v, v + 1, v + 2, v + 1, v + 3, v + 2); }
-  const control = tps[m0 * L + 2].y + 1 < -0.5 ? null
-    : scanOverRoad({ pos: pp, idx: ii }, { ...base, name: "terrain", knownCrossover: false }).max;
-  return { road: scan("road"), terr: scan("terrain"), control };
+  // Both controls run on every circuit, as the spec's do (#13678 item 4 parity): the planted face at the
+  // road's own datum, and the same geometry shifted below the historical Y = -0.5 cutoff.
+  const planted = (pos, samples) => scanOverRoad({ pos, idx: ii }, { ...base, tps: samples, name: "terrain", knownCrossover: false }).max;
+  const control = planted(pp, tps);
+  const maxPlantedY = Math.max(...pp.filter((_, i) => i % 3 === 1));
+  const shift = -1 - maxPlantedY;
+  const lowControl = planted(pp.map((v, i) => (i % 3 === 1 ? v + shift : v)), tps.map((tp) => ({ ...tp, y: tp.y + shift })));
+  return { road: scan("road"), terr: scan("terrain"), control, lowControl, probes: probesFor(Tracks, def, t) };
 }
 
 const fleet = (() => {
@@ -88,9 +118,13 @@ test("no terrain or road face over the racing line, on any circuit (TOL 0.18)", 
   const offenders = [];
   for (const [id, r] of fleet()) {
     // TERRAIN_OVER_ROAD_TABLE=1 prints every reading, for docs/notes/TERRAIN-OVER-ROAD-FLEET.md.
-    if (process.env.TERRAIN_OVER_ROAD_TABLE) console.log(`over-road ${id}: road=${r.road?.max} terr=${r.terr?.max} control=${r.control}`);
+    if (process.env.TERRAIN_OVER_ROAD_TABLE) console.log(`over-road ${id}: road=${r.road?.max} terr=${r.terr?.max} control=${r.control} low=${r.lowControl} probes=${JSON.stringify(r.probes)}`);
     if (r.err) { offenders.push(`${id}: ${r.err}`); continue; }
-    if (r.control !== null && !(r.control > 0.9)) offenders.push(`${id}: planted face read ${r.control}, scan is blind`);
+    if (!(r.control > 0.9)) offenders.push(`${id}: planted face read ${r.control}, scan is blind`);
+    if (r.lowControl !== r.control) offenders.push(`${id}: planted face below Y = -0.5 read ${r.lowControl}, at its datum ${r.control}`);
+    for (const p of r.probes || []) {
+      if (typeof p.gap !== "number" || p.gap > TOL) offenders.push(`${id} ground probe ${(p.frac * 100).toFixed(1)}% lat ${p.lat} m: ${p.gap}`);
+    }
     if (r.terr.max > TOL) offenders.push(`${id} TERRAIN ${r.terr.max} m @${JSON.stringify(r.terr.fr)} worst=${JSON.stringify(r.terr.worst)}`);
     if (roadFails(r.road.max, TOL)) offenders.push(`${id} ROAD ${r.road.max} m @${JSON.stringify(r.road.fr)} worst=${JSON.stringify(r.road.worst)}`);
   }
@@ -101,4 +135,11 @@ test("the fleet measured every scoped circuit (anti-vacuity)", () => {
   const ids = [...fleet().keys()];
   assert.ok(ids.length > 0, "at least one circuit was audited");
   for (const [id, r] of fleet()) assert.ok(!r.err && r.terr && r.road, `${id} produced a reading`);
+});
+
+test("the named ground probes ran on every scoped probe circuit (parity with the spec)", () => {
+  for (const [id, r] of fleet()) {
+    if (!PROBES[id]) continue;
+    assert.equal((r.probes || []).length, PROBES[id].at.length, `${id}: every probe point measured`);
+  }
 });

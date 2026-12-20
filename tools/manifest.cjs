@@ -1271,6 +1271,7 @@ const LAZY_RACE_SESSION = [
   "js/race/flying-start.js",
   "js/race/lap-retry.js",      // LapRetry: RETRY LAP back to the flying-start drop-in through SimState (#6965)
   "js/race/jump-start-penalty.js",
+  "js/lighting/sunset-progress.js", // SunsetProgress: the SUNSET → NIGHT arc maths (#13589); pure, no G
   "js/camera/extra-rigs.js",    // ExtraRigs: RIVAL LOCK / PIT WALL / DRONE solvers; vantage.js typeof-guards it (chase fallback), binds M4 at eval
   "js/camera/trackside.js",    // TracksideCams: fixed corner cams; vantage.js typeof-guards it
   "js/camera/cam-avoid.js",    // CamAvoid: open-circuit wall/building step-in; vantage.js typeof-guards it
@@ -1540,6 +1541,7 @@ const LAZY_UI_PRESETS = [
   "js/ui/screen-regions.js", "js/ui/screen-placement.js", "js/ui/screen-arranger.js",
   "js/ui/circuit-details-panel.js", // Circuit Details also loads independently from either picker door.
   "js/ui/select-daily.js",          // The Time Trial picker loads the Daily chip independently on first use.
+  "js/race/steward-daily.js",       // StewardDaily (#13581): select-daily.js loads it beside its chip.
   "js/ui/first-lap.js",             // FirstLap (#13579): title-flow.js loads it alone on a first visit only.
   "js/ui/hud-layout-editor.js",  // HUD settings controls and saved color policy
   "js/ui/arrange-number.js",       // ArrangeNumber: typed % / px sizes; both arrange doors load it beside their toolbar

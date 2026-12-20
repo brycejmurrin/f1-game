@@ -122,6 +122,14 @@ const CarMaterials = (function () {
     const value = livery && livery[field];
     return value === "gloss" || Object.hasOwn(FINISH_SURFACE, value) ? value : livery && livery.finish || null;
   }
+  // The garage hoop's look, the one source for the exterior halo and the cockpit's FOLLOW LIVERY (#14005):
+  // untinted = titanium HALO on metal; a coloured tint or an explicit HALO FINISH = paint, re-finished.
+  function haloLook(livery) {
+    const tint = zoneColour(livery && livery.halo), hf = livery && livery.haloFinish;
+    const painted = !!tint && Math.max(...tint) - Math.min(...tint) > 0.15, finished = !!hf && hf !== "inherit";
+    return { color: tint || HALO, painted,
+      surface: painted || finished ? FINISH_SURFACE[finishOf(livery, "haloFinish")] || SURFACES.paint : SURFACES.metal };
+  }
   // Section (or zone) name -> the livery field that picks its own finish. A section not listed takes
   // the whole-car `finish`. NOSE is not a section: noseFinish takes every PAINTED chassis / hood /
   // livery vertex ahead of the bulkhead (z >= NOSE_Z) — the cone, its cap and its stripes — so the
@@ -263,7 +271,7 @@ const CarMaterials = (function () {
   // Module-local only (finishPass / applyFinish / applyZones readers): applyZones,
   // PAINT_ZONES, ZONE_FINISH. No external js/ or test readers of the public names.
   return {
-    SURFACES, FINISH_SURFACE, FINISH_RESERVED, finishOf, checkMatIds,
+    SURFACES, FINISH_SURFACE, FINISH_RESERVED, finishOf, haloLook, checkMatIds,
     DARK, CARBON, VISOR, PANEL, TYRE, RIM, HUB, INTAKE, HALO,
     TYRE_BAND, BRAKE_CALIPER,
     TCAM_IDS, tcamColour,
