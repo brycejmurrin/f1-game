@@ -151,7 +151,7 @@ candidate or adopt list (its first §HOW 1 cycle reads the board, #12309), and t
   "forbidden": ["every repo source path", "the config-ok, ratchet-raise, hold and priority labels", "cancelling, re-running or dispatching an Actions run", "subscribe_pr_activity", "flipping or labelling a PR whose owner reads working"],
   "report": ["a SHEPHERD cycle line when something happened", "SHEPHERD-BLOCK", "NEEDS", "UNOWNED after each ship", "a denial", "you reach STOP AT (SHEPHERD rotate)"],
   "subagents": "pr-reviewer and finding-verifier, read-only, up to 4 in parallel per cycle",
-  "stopAt": "start+100k",
+  "stopAt": "start+160k",
   "tip": { "state": "green" }
 }
 ```

@@ -9,10 +9,10 @@
 
 The one home of every context number a brief, a hand-off or a skill states (D-068; others link here, never restate).
 
-- **The window is pinned at 300k** (D-#13836 supersedes D-068's reading of it). `.claude/settings.json` sets
-  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=75` for every session in the repo; a
-  session reports `autocompact_state` effective_window 280k (the pin less a 20k reserve) and threshold 210k (75% of
-  it). The model allows more (a session outside the repo reports 380k / 367k), so the pin, not the model, binds;
+- **The window is pinned at 400k** (D-#13836 supersedes D-068's reading of it; the caps were re-derived from the
+  old 300k pin on 2026-12-20, after sentinel 1 of the w-i L1 seat hit 140k at start-up). `.claude/settings.json` sets
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=75` for every session in the repo; a
+  session reports effective_window 380k (the pin less a 20k reserve) and threshold 285k (75% of it). The model allows more (a session outside the repo reports 380k / 367k), so the pin, not the model, binds;
   raising it is a PROTECTED settings edit (#13836). The numbers move together in `tests/data/fleet-roles.json`
   `context`: `windowK`, `reserveK`, `autocompactPct` and `autocompactK` = (window − reserve) × pct, which a unit test
   checks. `context-cap.py` reads `start+<N>k` as the first turn's context plus N and (#11904) clamps it to 20k under the
@@ -23,8 +23,8 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   its last line reads `ROTATE` from the 6th on;
   Bryce, 2026-12-14 06:41Z, #11894; raised from 3 to 6, D-082), or Bryce's ask. No `STOP AT` line in an orchestrator brief.
 - **Caps that fit the window** (D-087, #13310; re-fit D-#13836): every cap fires at least `marginK` (20k) under
-  `autocompactK`, so at most 190k on the 300k pin. A fresh session's first turn is ~105k (`tools/ci/ctx-baseline.mjs`;
-  [CONTEXT-BASELINE-2026-12-19](../../../../docs/notes/CONTEXT-BASELINE-2026-12-19.md)), so `start+85k`. The per-role
+  `autocompactK`, so at most 265k on the 400k pin. A fresh session's first turn is ~105k (`tools/ci/ctx-baseline.mjs`;
+  [CONTEXT-BASELINE-2026-12-19](../../../../docs/notes/CONTEXT-BASELINE-2026-12-19.md)), so `start+160k`. The per-role
   numbers live in `tests/data/fleet-roles.json` `context` (a new pin: change `windowK`, re-derive the rest; the unit
   tests name each cap that no longer fits); `brief.mjs render` writes a spec's `stopAt` fitted to its role's cap, and
   `brief.mjs lint` advises on a hand-written one past it.
@@ -34,21 +34,21 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   `charsPerToken`, fleet-roles.json `context.launchSkills`) and sizes rows against that room; `brief.mjs fit` prints
   every role's launch and room.
 - **Worker** (and sync, planner, groomer, retro): compact in place, stop at the **2nd compaction** (D-#13441, #13441;
-  amends D-087): `STOP AT: compaction 2 (fallback <cap>)` (the fleet-roles cap, `start+85k` on the 300k pin), from `context.compactStop`, and $10 soft cost.
+  amends D-087): `STOP AT: compaction 2 (fallback <cap>)` (the fleet-roles cap, `start+160k` on the 400k pin), from `context.compactStop`, and $10 soft cost.
   Before each compaction the worker has pushed and refreshed `next:`; `compact-resume.mjs` re-injects the branch, PR,
   `**now:**` line and Hand-off, counts the session's compactions (a file under `scratch/`) and at the 2nd prints the
   STOP line: push, refresh `next:`, `needs-owner`, message the orchestrator. `context-cap.py` lets the form through.
   Until both hooks read it (the GUARD-PATCH, D-084), `brief.mjs render` writes the cap fallback. A role that
   needs another budget says so in its own brief, inside the cap.
 - **PR sentinel:** rotate at an absolute `STOP AT` one margin under the ceiling (`SENTINEL_STOP_AT`, read from
-  fleet-roles.json `caps.sentinel`: 170k on the 300k pin, D-#13836; was 140k, which sentinels 1 and 2 hit during
-  start-up; R10 C2 #13426: it no longer compacts in place at 270k, D-068's cost grew with context, not events; a relative cap is refused, #12757) on `model: sonnet`
+  fleet-roles.json `caps.sentinel`: 245k on the 400k pin (170k on the old 300k pin, D-#13836; 140k before that, which
+  sentinels hit during start-up); R10 C2 #13426: it no longer compacts in place at 270k, D-068's cost grew with context, not events; a relative cap is refused, #12757) on `model: sonnet`
   (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211); at the cap, rotate as
   skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
   successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no
   sentinel left #10198 red and unwatched (#10549).
 - **PR shepherd:** the standing gone-owner BACKUP (Bryce 2026-12-18 ~01:57Z, superseding D-089 R1): `STOP AT:
-  start+85k` (the fleet-roles cap) on the inherited model; at it, rotate as skill `fleet`
+  start+160k` (the fleet-roles cap) on the inherited model; at it, rotate as skill `fleet`
   [`references/shepherd.md`](../../fleet/references/shepherd.md) §Launch says.
 - **PR sentinel spend and age:** besides its `STOP AT`, it rotates at 3 h or $10 (D-089; skill `fleet`
   [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation).
