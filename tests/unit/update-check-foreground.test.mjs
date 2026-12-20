@@ -117,6 +117,27 @@ test('an older install failure cannot unlock a newer build or a later registrati
   }
 });
 
+for (const outcome of ['installed', 'redundant']) {
+  test(`a rejected delayed boot registration preserves the original install outcome: ${outcome}`, async () => {
+    const worker = installer(), urls = [];
+    const register = async url => {
+      urls.push(url);
+      if (urls.length === 2) throw Error('offline');
+      return urls.length === 1 ? { installing: worker } : {};
+    };
+    const h = harness({ register });
+    await h.api.check(true); await flush();
+    if (outcome === 'installed') worker.transition('installed');
+    await assert.rejects(h.U.registerWorker(100, register), /offline/);
+    assert.deepEqual(urls, ['sw.js?v=105', 'sw.js?v=105'], 'the delayed boot request was promoted');
+    if (outcome === 'redundant') worker.transition('redundant');
+    h.advance(h.U._test.THROTTLE_MS); h.api.onVisible(); await flush();
+    assert.equal(h.calls(), 2, 'the foreground check ran');
+    assert.equal(urls.length, outcome === 'installed' ? 2 : 3);
+    h.api.stop();
+  });
+}
+
 test('a rejected newer registration preserves deduplication of the previous success', async () => {
   const urls = [];
   const h = harness({ register: async url => {

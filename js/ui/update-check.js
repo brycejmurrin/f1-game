@@ -381,16 +381,17 @@ const UpdateCheck = (function () {
   // shell a nudge to build N+1 can land first; registering sw.js?v=<N> after it would point the
   // registration back at the older script. Both paths call this; a lower build registers the
   // highest one instead (the same URL again is a no-op that still returns the registration).
-  // A rejected register() gives its build back, so a retry is not pinned to a failed URL.
+  // A promoted boot call can reject after the original install succeeds or while
+  // it is still pending. Restore that attempt so its listener still owns the outcome.
   let latest = { build: 0 };
   function registerWorker(build, register = (u) => navigator.serviceWorker.register(u)) {
-    const { build: prior, failed } = latest;
-    const b = Math.max(Number(build) || 0, prior);
+    const previous = latest;
+    const b = Math.max(Number(build) || 0, previous.build);
     // Keep failure local to this attempt, even if another registration uses the same URL.
-    const attempt = latest = { build: b };
+    const attempt = latest = { build: b, failed: false };
     const p = Promise.resolve().then(() => register(b ? "sw.js?v=" + b : "sw.js"));
-    p.then((reg) => {
-      const worker = reg?.installing;
+    p.then((result) => {
+      const worker = result?.installing;
       if (!worker) return;
       function changed() {
         if (worker.state === "installing") return;
@@ -399,7 +400,7 @@ const UpdateCheck = (function () {
       }
       worker.addEventListener?.("statechange", changed);
       changed();
-    }, () => { attempt.build = prior; attempt.failed = b === prior || failed; });
+    }, () => { if (latest === attempt) latest = previous; });
     return p;
   }
 
