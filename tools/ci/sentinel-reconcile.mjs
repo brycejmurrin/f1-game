@@ -24,7 +24,7 @@
 // list for several merges: sentinel 2 still made 8 hand `gh api pulls/<n> --jq .merged_at` GETs for HOW 3. A --board
 // file that is empty or holds no `rows` list is a named `= board-empty` error (exit 3), never a bare JSON parse error:
 // sentinel 1's handover reconcile failed on an empty pr-board output.
-// #13550: an open PR also reads its head's COMBINED commit status (`commits/<sha>/status`, one GET): ci-watch reads
+// #13550: an open PR also reads its head's COMBINED commit status (`commits/<sha>/status`, paginated): ci-watch reads
 // check-runs only, so a refused `gate` status (#13522: ratchets + retest-broad) never read RED. Each status in
 // `failure`/`error` prints `RED #<n> · <context> · <description>` under the PR line; `pending` is no red. The read
 // stays here, not in ci-watch.mjs, so nothing in the merge-gate's import closure changes.
@@ -58,7 +58,7 @@ const USAGE = "usage: node tools/ci/sentinel-reconcile.mjs [<n>[,<n>…] …] [-
  *  skipped when the `#` is followed by a space. Pure. */
 export function watchFileNumbers(text) {
   const out = [];
-  for (const raw of String(text || "").split("\n")) {
+  for (const raw of String(text || "").split(/\r?\n/)) {
     const lineText = raw.replace(/(^|\s)# .*$/, "");
     const hashed = [...lineText.matchAll(/(?:^|[\s,])#([1-9]\d*)\b/g)];
     const found = hashed.length ? hashed : [...lineText.matchAll(/(?:^|[\s,])([1-9]\d*)\b/g)];
@@ -173,11 +173,36 @@ export function statusReds(combined) {
 /** `RED #<n> · <context> · <description>` for one failed status. Pure. */
 export const statusRedLine = (n, r) => `RED #${n} · ${r.context} · ${r.description}`;
 
-/** The head's failed commit statuses: { reds } or { error }. One GET; `request` is injectable. (#13550) */
+/** Keep the prefetched first URL and GitHub's default 30 contexts per page. Only report a complete read. */
 export function statusFor(sha, request = api) {
-  const r = request(`commits/${sha}/status`);
-  if (r?.error) return { error: `commit status: ${r.error}` };
-  return { reds: statusReds(r?.json) };
+  const url = `commits/${sha}/status`, pageSize = 30, maxPages = 10;
+  const reds = [], contexts = new Set();
+  let total, failed;
+  for (let page = 1; page <= maxPages; page++) {
+    const r = request(page === 1 ? url : `${url}?page=${page}`);
+    const prefix = page === 1 ? "commit status: " : `commit status: page ${page}: `;
+    if (r?.error) return { error: prefix + r.error };
+    const { statuses, total_count: count } = r?.json || {};
+    if (!Array.isArray(statuses)) return { error: prefix + "missing statuses" };
+    if (page === 1) {
+      if (count == null && statuses.length >= pageSize) return { error: prefix + "missing status count" };
+      total = count ?? statuses.length;
+      failed = r.json.state === "failure";
+    }
+    const remaining = total - (page - 1) * pageSize;
+    if (!Number.isSafeInteger(total) || (count != null && count !== total) || statuses.length !== Math.min(pageSize, remaining))
+      return { error: prefix + "incomplete or inconsistent status list" };
+    for (const s of statuses) {
+      if (!s?.context || contexts.has(s.context)) return { error: prefix + "missing or repeated status context" };
+      contexts.add(s.context);
+    }
+    reds.push(...statusReds(r.json));
+    if (remaining <= pageSize) {
+      if (failed && !reds.length) return { error: prefix + "combined failure without a failed context" };
+      return { reds };
+    }
+  }
+  return { error: `commit status: incomplete after ${maxPages} pages` };
 }
 
 /** The row and the text line for one pull, its CI line (null for a closed or merged PR) and its failed commit

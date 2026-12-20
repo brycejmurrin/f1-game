@@ -24,7 +24,7 @@ import { REPO } from "../../tools/ci/github-api.mjs";
 import { planVerdict } from "../../tools/ci/ready-gate.mjs";
 import { tipDeletions, tipGone, targetSuspect, carTestMatch, MATCH_TIERS, lastClose, cleanSig } from "../../tools/ci/merge-train.mjs";
 import { pathListsFromSource, planTipCures } from "../../tools/lib/conflict-cure.mjs";
-import { cleanFailed, carriedFailed, pastTrains, waitingRows, starvedPrs, carCandidates as cands8020, WAITING, PARALLEL, STARVE_TRAINS, FAILED_MAX, tipWideSpecRed, applyTipWide, isExcludeWhy, excludeStep, excludeStatus, excludeComment, postExclusions } from "../../tools/ci/merge-train.mjs";
+import { cleanFailed, carriedFailed, pastTrains, waitingRows, starvedPrs, carCandidates as cands8020, WAITING, PARALLEL, STARVE_TRAINS, FAILED_MAX, tipWideSpecRed, applyTipWide, sameSpecRed, isExcludeWhy, excludeStep, excludeStatus, excludeComment, postExclusions } from "../../tools/ci/merge-train.mjs";
 const DEPLOY = "claude/f1-game-project-26h3ng";
 const sha = (c) => c.repeat(40);
 const deployBase = { ref: DEPLOY, repo: { full_name: REPO } };
@@ -3322,6 +3322,29 @@ test("tip-wide spec red: two red trains with disjoint cars and the same spec are
   assert.equal(d.tipRed, true);
   assert.equal(d.outcome, "red");
   assert.equal(applyTipWide({ outcome: "red", why: "x" }, { failed: [other], cars: a.cars, prev: b }).tipRed, undefined);
+});
+
+test("#14058 replay: the tip-wide rule compares the train that failed the spec itself, with its real cars (#14060)", () => {
+  const TD = "tests/specs/track-designer.spec.js", APP = "tests/specs/appearance-orientation.spec.js";
+  const TT = "tests/specs/time-trial.spec.js", MENU = "tests/specs/menu-baseline.spec.js";
+  const cars = (...prs) => prs.map((pr) => ({ pr, head: sha(String(pr % 10)) }));
+  // #14054 failed TD itself; #14057 only re-ran it (riding specs in `failed`) and went red on a unit test alone.
+  const t54 = { number: 14054, cars: cars(14007, 14030, 14033, 14008, 14023, 14026, 14029), outcome: "red", closed: "2026-12-20T04:46:29Z", failed: [APP, TT, TD], ownFailed: [APP, TT, TD] };
+  const t57 = { number: 14057, cars: cars(14010, 14006, 14013, 14020, 14021, 14024), outcome: "red", closed: "2026-12-20T05:00:21Z", failed: [APP, MENU, TT, TD], ownFailed: [] };
+  const close = { failed: [TD], cars: cars(14007, 14008, 14012, 14023, 14025, 14026, 14028, 14032) };
+  assert.equal(sameSpecRed(close, [t57, t54]), t54, "the newest red that failed the spec itself, not the newest red");
+  assert.equal(tipWideSpecRed(close, t57), false, "a spec a train only rode is not its red");
+  const d = applyTipWide({ outcome: "red", why: "CI failure on the train head" }, { ...close, prev: sameSpecRed(close, [t57, t54]) });
+  assert.equal(d.tipRed, undefined, "#14026 rode #14054 too: a car red, not a tip-wide spec");
+  const t58 = { number: 14058, ...close, outcome: "red", closed: "2026-12-20T05:35:44Z", ownFailed: [TD] };
+  const lone = { number: 14099, cars: cars(14026), outcome: "red", closed: "2026-12-20T05:50:00Z", failed: [TD], ownFailed: [TD] };
+  const h = trainHistory([lone, t58, t57, t54], { now: Date.parse("2026-12-20T06:00:00Z") });
+  assert.equal(h.exclude.has(`14026@${sha("6")}`), true, "a lone car red on the spec its older train shared is left out");
+  // Disjoint cars on the spec the older train failed itself, with a red in between: still the tip (#8887/#8896).
+  const other = { ...close, cars: cars(14101, 14102) };
+  assert.equal(applyTipWide({ outcome: "red", why: "x" }, { ...other, prev: sameSpecRed(other, [t57, t54]) }).tipRed, true);
+  assert.equal(sameSpecRed({ failed: [] }, [t54]), null);
+  assert.equal(sameSpecRed({ ...t54, closed: "2026-12-20T04:00:00Z" }, [t54]), null, "never a train closed after it, nor itself");
 });
 
 test("postExclusions: a left-out car gets one pending gate and one comment per head", () => {

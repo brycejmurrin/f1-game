@@ -633,3 +633,20 @@ test("the TEAM pane draws the team swatch and calls the team picker and MY TEAM 
   h.dom.byId("cs-customize").onclick();
   assert.deepEqual(calls, [["swatch", "mercedes"], ["picker", true], ["customize"]]);
 });
+
+test("#14019 N7: the career seat chip says YOU with its own lock reason, and the budget is two nowrap spans", () => {
+  const h = harness({ career: true, tab: "team" });
+  h.G.state = "menu";
+  h.ui.buildSetup();
+  const chips = h.dom.byId("cs-driver").querySelectorAll("button");
+  const seat = h.team.drivers[h.G.driverIdx];
+  assert.equal(chips[h.G.driverIdx].textContent, `YOU (car ${seat.num} seat)`);
+  assert.ok(!chips[1 - h.G.driverIdx].textContent.startsWith("YOU"), "the team-mate keeps their name");
+  for (const b of chips) assert.equal(b.title, "Your seat is fixed by your active career contract");
+  assert.equal(h.dom.byId("cs-team-card").title, "Your team is fixed by your active career contract");
+  const spans = h.dom.byId("cs-budget").children;
+  assert.equal(spans.length, 2, "BALANCE and FITTED are separate spans");
+  assert.equal(spans[0].textContent, `BALANCE ${(9999).toLocaleString()} cr`);
+  assert.equal(/^FITTED [\d,]+ \/ [\d,]+ cr$/.test(spans[1].textContent), true, spans[1].textContent);
+  for (const s of spans) assert.equal(s.style.whiteSpace, "nowrap");
+});

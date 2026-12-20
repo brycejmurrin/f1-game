@@ -751,6 +751,11 @@ body:not(.desktop) {
 
 /* Why: docs/notes/TOKENS-RATIONALE.md §R14. */
 :root { --ink-on-accent: #fff; --ink-black: #000; }
+/* Label ink on an ACCENT FILL (--red, --red-fill, --grad-primary): the WCAG pick
+   AppearanceOpts writes as --menu-accent-ink, white before it runs. White on the
+   default ember measured 3.32:1, amber/cyan/lime down to 1.5:1 (#14004). The
+   constant --ink-on-accent above stays white for the non-accent surfaces (R14). */
+:root { --ink-on-red: var(--menu-accent-ink, var(--ink-on-accent)); }
 :root {
   --z-transport: 24;
   --z-screen: 25;

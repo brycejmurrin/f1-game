@@ -548,14 +548,29 @@ export function carVerdict(v, head = "") {
   return bad.length ? { ok: false, why: bad.map((k) => `${k}: ${String(v.rows?.[k]?.evidence || "missing").slice(0, 120)}`).join("; ") } : { ok: true, why: "" };
 }
 
-/** This red train's first recorded spec also failed the previous red train, and the two car sets share no PR.
+/** The specs a red train's OWN run failed: `ownFailed` (pastTrains: the result mark's `failed`), else `failed`.
+ *  #14060: a pastTrains row's `failed` also holds the manifest's riding specs (FAILED SPECS RIDE ON), which that train
+ *  only re-ran: #14057 rode track-designer from #14054 and went red on a unit test alone. Pure. */
+export const ownFailed = (t) => cleanFailed(Array.isArray(t?.ownFailed) ? t.ownFailed : t?.failed);
+/** The previous red train the tip-wide rule compares `train` with: the newest car red in `reds` (newest first; no
+ *  `cause`, closed before `train` when it has a close time) whose OWN run failed `train`'s first own spec, else null.
+ *  #14060: train #14058 failed track-designer; the newest car red before it (#14057, a unit red on other cars) never
+ *  failed it, while #14054, which did, carried #14026 too. Pure. */
+export function sameSpecRed(train, reds) {
+  const spec = ownFailed(train)[0] || "";
+  if (!spec) return null;
+  const at = train?.closed ? Date.parse(train.closed) : Infinity;
+  return (reds || []).find((t) => t && t !== train && t.outcome === "red" && !t.cause && Date.parse(t.closed) < at && ownFailed(t).includes(spec)) || null;
+}
+
+/** This red train's first own failed spec also failed `prev` (sameSpecRed's pick), and the two car sets share no PR.
  *  That is a tip-wide spec (it stranded #8887 and #8896), not a car that must sit out until its head changes. Pure. */
 export function tipWideSpecRed(train, prev) {
   if (!train || !prev) return false;
   if ((train.outcome && train.outcome !== "red") || (prev.outcome && prev.outcome !== "red")) return false;
   if (train.cause || prev.cause) return false;
-  const spec = cleanFailed(train.failed)[0] || "";
-  if (!spec || !cleanFailed(prev.failed).includes(spec)) return false;
+  const spec = ownFailed(train)[0] || "";
+  if (!spec || !ownFailed(prev).includes(spec)) return false;
   const ids = (t) => new Set((t.cars || []).map((c) => Number(c.pr)));
   const a = ids(train), b = ids(prev);
   if (!a.size || !b.size) return false;
@@ -590,7 +605,7 @@ export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max 
   const skip = new Set();
   for (let i = 0; i < reds.length; i++) {
     if (reds[i].tipRed) skip.add(reds[i]);
-    const prev = reds[i + 1];
+    const prev = sameSpecRed(reds[i], reds.slice(i + 1));
     if (prev && tipWideSpecRed(reds[i], prev)) { skip.add(reds[i]); skip.add(prev); }
   }
   for (const t of recent) if (carRed(t) && t.cars.length === 1 && !skip.has(t)) exclude.add(`${t.cars[0].pr}@${t.cars[0].head}`);
@@ -1797,7 +1812,7 @@ export function pastTrains(rows) {
     const m = trainManifest(p.body), r = trainResult(p.body);
     const redTests = p.merged_at ? [] : [...(r?.failed || []), ...(r?.units || [])];
     return m && { number: p.number, cars: m.cars, base: m.base, closed: p.closed_at, ...(!p.merged_at && r?.probe ? { probe: r.probe } : {}), ...(!p.merged_at && r?.unitProbe ? { unitProbe: r.unitProbe } : {}), rebased: Boolean(m.rebased), outcome: p.merged_at ? "merged" : r?.outcome || "red",
-      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ...(redTests.length ? { redTests } : {}), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}), ...(!p.merged_at && r?.tipRed ? { tipRed: true } : {}) };
+      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ...(!p.merged_at && r ? { ownFailed: cleanFailed(r.failed || []) } : {}), ...(redTests.length ? { redTests } : {}), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}), ...(!p.merged_at && r?.tipRed ? { tipRed: true } : {}) };
   }).filter(Boolean);
 }
 
@@ -1848,8 +1863,7 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
   const held = new Map();
   if (bisect) {
     const current = hist.suspects.size ? lastClose(past, { now }) : null;
-    const probed = past.filter((t) => (t.probe || t.unitProbe) && t.outcome === "red" && now - Date.parse(t.closed) <= HISTORY_H * 3600_000)
-      .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed)).slice(0, PROBE_REDS);
+    const probed = probedReds(past, { now });
     for (const red of probed) {
       const live = red === current && red.cars.some((c) => hist.suspects.has(c.pr)); // BISECT MEMORY: a merged half leaves a subset
       // UNIT PROBES (#13839): the screen's verdict, already read at the close; only a culprit outcome is recorded.
@@ -2651,6 +2665,24 @@ export function readProbes({ red, request, runFailed, runFailedTests = () => nul
     }
     return { ...probeOutcome({ cars: p.cars, verdicts }), verdicts };
   } catch (e) { return { state: "fallback", why: `probes unread (${String(e?.message || e).split("\n")[0]})` }; }
+}
+
+/** The probed red trains planTrain reads for culprits: newest first, at most PROBE_REDS, in HISTORY_H. A tip-wide red
+ *  (`tipRed`) is read too (#14060): its probe still names a car red alone on a green base-run. Pure. */
+export function probedReds(past, { now = Date.now(), hours = HISTORY_H } = {}) {
+  return (past || []).filter((t) => t && (t.probe || t.unitProbe) && t.outcome === "red" && now - Date.parse(t.closed) <= hours * 3600_000)
+    .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed)).slice(0, PROBE_REDS);
+}
+/** A red close's probe record, kept or dropped. A `cause` (NOT THE CARS' RED) drops it: no car's red. A tip-wide red
+ *  KEEPS it (#14060): train #14058's base run was green and #14026 alone was red; the probe's culprit outranks the
+ *  tip-wide rule, and only a car with no probe verdict rides on unchanged. Pure. */
+export const closeProbe = (d, probe) => (!d || d.outcome !== "red" || d.cause ? null : probe || null);
+/** The red close's line on what the next train does with these cars. Pure. */
+export function redCloseNext(d, { probe = null, unitProbe = null } = {}) {
+  const next = unitProbe ? UNIT_PROBE_NEXT : probe ? PROBE_NEXT : BISECT_NEXT;
+  if (!d?.tipRed) return `${next}, so a car that did not cause it rides again unchanged; a car alone in a red train waits for a new head.`;
+  return probe ? `The same spec failed the previous red train on other cars, but the SUSPECT PROBES decide first: ${PROBE_NEXT.charAt(0).toLowerCase()}${PROBE_NEXT.slice(1)}.`
+    : "The same spec failed the previous red train on other cars, so this head is not left out of the next train.";
 }
 
 /* UNIT PROBES (#13839, 2026-12-19). About 26 of the 55 trains closed Dec 16-19 were unit or guard reds, and they halved
@@ -3707,10 +3739,12 @@ async function mainRun(argv, { request = api, cwd = ROOT, log = console.log, now
       }
       if (d.outcome === "red" && m) {
         const closed = listPulls(request, "closed", { since: now - HISTORY_H * 3600_000 });
-        const prev = closed.error ? null : pastTrains(closed.rows).filter((x) => x.outcome === "red" && !x.cause).sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed))[0] || null;
+        const reds = closed.error ? [] : pastTrains(closed.rows).filter((x) => x.outcome === "red" && !x.cause).sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed));
+        const prev = sameSpecRed({ failed }, reds); // #14060: the newest red that failed this spec itself, its real cars
         d = applyTipWide(d, { failed, cars: m.cars, prev });
+        if (d.tipRed) log(`  train #${t.number}: tip-wide spec ${ownFailed({ failed })[0]} (red train #${prev?.number} on other cars)${probe ? "; its suspect probes still decide" : ""}`);
       }
-      if (d.outcome !== "red" || d.cause || d.tipRed) probe = null; // no car's red: no suspect, no probe verdict to read
+      probe = closeProbe(d, probe); // a cause drops it; a tip-wide red keeps it (#14060: the probe culprit outranks)
       // UNIT PROBES (#13839): a car's red with no failed spec (no spec probe) takes the screen's per-car verdicts for
       // this very train and head; only a lone culprit is recorded (planTrain holds it); anything else halves.
       let unitProbe = null;
@@ -3736,9 +3770,7 @@ async function mainRun(argv, { request = api, cwd = ROOT, log = console.log, now
       }
       if (d.outcome === "red" && m?.cars?.length) { // CULPRIT COMMENT (#8075 row 6): each car hears the first failure
         const first = firstFailure({ request, sha: t.head.sha, ciRun, failed, jobLog, gateWhy: g.why });
-        const again = d.tipRed
-          ? "The same spec failed the previous red train on other cars, so this head is not left out of the next train."
-          : `${unitProbe ? UNIT_PROBE_NEXT : probe ? PROBE_NEXT : BISECT_NEXT}, so a car that did not cause it rides again unchanged; a car alone in a red train waits for a new head.`;
+        const again = redCloseNext(d, { probe, unitProbe });
         for (const c of m.cars) {
           const r = request(`issues/${c.pr}/comments`, { method: "POST", body: { body: `merge-train: train #${t.number} (${m.cars.length} car${m.cars.length > 1 ? "s" : ""}) closed red — ${d.why}.\n\nFirst failure: ${first}.\n\nThis PR rode it at \`${String(c.head).slice(0, 8)}\`. ${again}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
           if (r.error) log(`  (culprit comment on #${c.pr} not posted: ${r.error})`);

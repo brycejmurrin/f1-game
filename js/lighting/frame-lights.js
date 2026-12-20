@@ -740,6 +740,10 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   const src = srcSet || track._lights;
   // Empty set / not a lit session (caller usually gates, but count===0 is free).
   if (!src || !src.length) { frame.lights = frame.lampLum = null; release(); return; }
+  // SUNSET → NIGHT (#13589, Atmosphere sets frame.floodHold): the floods are off before
+  // the switch-on, the baked pools too (scale is their per-frame _floodRGB); the gap arms
+  // the warm-up ramp below when it lifts. The always-on subset (srcSet) stays lit.
+  if (frame.floodHold && !srcSet) { if (Array.isArray(scale)) scale[0] = scale[1] = scale[2] = 0; frame.lights = frame.lampLum = null; release(); return; }
   const prevTrack = _lampTrackRef && _lampTrackRef.deref();
   if (track !== prevTrack) release();   // a new world: no cache keyed on the old one's lamps (before the set key below)
   _held = true;
