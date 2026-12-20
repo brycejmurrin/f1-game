@@ -34,6 +34,19 @@ test("filter before taking four oldest and keep interrupted ready transitions se
   assert.deepEqual(result.deferred.map(r => r.number), [1, 2, 3, 4, 5, 7, 8]);
 });
 
+test("one degraded board read defers both shipping and recovery for the entire pass", () => {
+  const rows = [row(1), row(2, { draft: false }), row(3, { hold: true, readError: "timeout" })];
+  const result = assessBoard({ rows });
+  assert.deepEqual(result.candidates, []);
+  assert.deepEqual(result.recovery, []);
+  assert.equal(result.remaining, 0);
+  assert.deepEqual(result.deferred.map(item => item.number), [1, 2, 3]);
+  for (const item of result.deferred) {
+    assert.equal(item.verdict, "UNKNOWN");
+    assert.equal(item.reason, "partial board (read failed for #3)");
+  }
+});
+
 test("no inference from stale reviews, silence, failed lookups or missing fields", () => {
   for (const key of Object.keys(row().evidence)) {
     const item = row();
