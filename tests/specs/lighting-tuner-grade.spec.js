@@ -385,4 +385,35 @@ for (const tier of PHONE_TUNER_TIERS) test.describe("tuners on a landscape phone
     expect(got.shown, "every camera-mode tab").toBe(CAM_MODE_IDS.length);
     expect(got.one, "RESET").toBe(true);
   });
+
+  // #14017 N3: the compact flyby rail sat in a 35% disclosure and showed 77 of its 295 px; the sheet is now the one
+  // scroller and only DONE is pinned.
+  test("the flyby editor shows its rail with DONE pinned", async ({ page }) => {
+    await boot(page);
+    await page.evaluate(() => { window.__apex.go(); window.__apex.park(0.1); });
+    await page.waitForFunction(() => { const b = document.getElementById("pausebtn"); return !!b && !b.hidden; }, null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => {
+      document.getElementById("pausebtn").click();
+      document.getElementById("pm-settings").click();
+      document.getElementById("pm-open-visual").click();
+      document.getElementById("pm-flyby").click();
+    });
+    await page.waitForFunction(() => !document.getElementById("flyby").hidden && !!document.getElementById("flyby-inner").dataset.density,
+      null, { polling: 100, timeout: BOOT_MS });
+    const got = await readTools(page, { sheetId: "flyby-inner", count: "#fb-shots .lt-tab", one: "fb-close" });
+    expect(got.density, "the tier this cell is about").toBe(tier.density);
+    expect(got.door, "the tools open").toBe(true);
+    expect(got.one, "DONE").toBe(true);
+    const fit = await page.evaluate(() => {
+      const sheet = document.getElementById("flyby-inner"), rail = document.getElementById("fb-rail").getBoundingClientRect();
+      const box = sheet.getBoundingClientRect(), foot = sheet.querySelector(":scope > .sheet-foot").getBoundingClientRect();
+      const done = document.getElementById("fb-close").getBoundingClientRect();
+      // Visible = the rail clipped by every scrollport it sits in: the disclosure, the sheet, the pinned foot.
+      const tools = sheet.querySelector(":scope > .ew-tools").getBoundingClientRect();
+      return { railH: Math.max(0, Math.min(rail.bottom, foot.top, tools.bottom, box.bottom) - Math.max(rail.top, box.top, tools.top)),
+        doneOnScreen: done.bottom <= innerHeight + 1 && done.top >= 0 };
+    });
+    if (tier.density === "compact") expect(fit.railH, "the flyby rail's visible height").toBeGreaterThanOrEqual(160);
+    expect(fit.doneOnScreen, "DONE stays pinned on screen").toBe(true);
+  });
 });
