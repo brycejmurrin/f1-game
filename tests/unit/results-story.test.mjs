@@ -50,3 +50,28 @@ test("the player's story head reads DNF for a raw retirement cause, never the ca
   assert.equal(RS.outLabel("DSQ +5s"), "DSQ");
   assert.equal(RS.outLabel("NC"), "NC");
 });
+
+// #14016 N5: the podium bar drew Mercedes' near-black body paint on --carbon, invisible.
+test("every team's podium bar reaches 3:1 on --carbon", () => {
+  const tctx = vm.createContext({ M4: { isObj: (v) => !!v && typeof v === "object" && !Array.isArray(v) } });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/teams.js"), "utf8") + "\n;globalThis.Teams = Teams;", tctx, { filename: absSrc("js/data/teams.js") });
+  const { podiumBar } = vm.runInContext("ResultsStory", ctx);
+  const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const carbon = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+  const tok = /--carbon:\s*#([0-9a-fA-F]{6})/.exec(fs.readFileSync(path.join(ROOT, "css/tokens.css"), "utf8"));
+  assert.ok(tok, "--carbon is a hex token");
+  const bg = lum(carbon(tok[1]));
+  const podiumContrast = (c) => (Math.max(lum(c), bg) + 0.05) / (Math.min(lum(c), bg) + 0.05);
+  const teams = [...tctx.Teams.LIST, tctx.Teams.DEFAULT_CUSTOM];
+  assert.ok(teams.length >= 11);
+  for (const t of teams) {
+    const bar = podiumBar(t);
+    assert.ok(podiumContrast(bar) >= 3, `${t.id}: ${podiumContrast(bar).toFixed(2)}:1`);
+  }
+  const merc = tctx.Teams.byId("mercedes");
+  assert.deepEqual(Array.from(podiumBar(merc)), Array.from(merc.color2), "a near-black body takes the team accent");
+  const fer = tctx.Teams.byId("ferrari");
+  assert.deepEqual(Array.from(podiumBar(fer)), Array.from(fer.color), "a readable body paint is kept");
+  assert.equal(podiumBar(null), null, "no team: the CSS --red fallback");
+});
