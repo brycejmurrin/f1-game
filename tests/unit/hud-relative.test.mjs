@@ -770,3 +770,76 @@ test("clearSig: 100 fitKey stamps with unchanged classes run the strip regex onc
     assert.notEqual(R.fitKey(), k0, "a real class change re-keys");
   } finally { proto.replace = rawReplace; }
 });
+
+// #14129 H3: the real HudRelEnergy in the tick's context paints the direct neighbours only.
+test("tick with HudRelEnergy: data-energy on the direct ahead/behind rows only, cleared when intel is off (#14129 H3)", () => {
+  const mk = () => {
+    const el = { hidden: true, attrs: {}, children: [], textContent: "",
+      style: { setProperty(k, v) { el.style[k] = v; }, removeProperty(k) { delete el.style[k]; } },
+      setAttribute(k, v) { el.attrs[k] = String(v); }, removeAttribute(k) { delete el.attrs[k]; },
+      appendChild(c) { el.children.push(c); return c; } };
+    return el;
+  };
+  const root = mk();
+  const doc = { body: { classList: { contains: () => false } }, getElementById: (id) => (id === "hud-rel" ? root : null), createElement: mk };
+  const ctx = { console, document: doc, HudElements: { isOn: () => true } };
+  vm.createContext(ctx); withI18n(ctx); loadDom(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-rel-energy.js"), "utf8"), ctx, { filename: absSrc("js/ui/hud-rel-energy.js") });
+  vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/hud-relative.js") });
+  const R = vm.runInContext("HudRelative", ctx);
+  // Every car carries a classifiable energy, the player too: only rows 1 and 3 may show it.
+  const p = car("YOU", 1000, 3, { speed: 60, rank: 3, energy: 0.15 });
+  const G = { cars: [p, car("FAR", 1300, 3, { energy: 0.15, rank: 1 }), car("AHD", 1060, 3, { energy: 0.15, rank: 2 }),
+    car("BHD", 950, 3, { energy: 0.9, rank: 4 }), car("OUT", 820, 3, { energy: 0.15, rank: 5 })],
+    track: { total: L }, vTop: () => 90, cssCol: () => "", store: { rev: 1 }, rivalEnergyIntel: "coarse" };
+  R.tick(G, p);
+  const rows = root.children, ers = (i) => rows[i].children[2];
+  assert.deepEqual(rows.map((r) => r.children[1].textContent), ["FAR", "AHD", "YOU", "BHD", "OUT"]);
+  assert.equal(ers(1).attrs["data-energy"], "low", "direct ahead reads LOW");
+  assert.equal(ers(1).attrs["data-energy-letter"], "L");
+  assert.equal(ers(1).textContent, "L");
+  assert.equal(ers(3).attrs["data-energy"], "full", "direct behind reads FULL");
+  for (const i of [0, 2, 4]) assert.equal(ers(i).attrs["data-energy"], undefined, `row ${i} carries no energy pip`);
+  assert.match(rows[1].attrs["aria-label"], /energy low/);
+  assert.doesNotMatch(rows[2].attrs["aria-label"], /energy/, "the player's row says no energy");
+  G.rivalEnergyIntel = "off";
+  R.tick(G, p);
+  for (const i of [1, 3]) {
+    assert.equal(ers(i).attrs["data-energy"], undefined, `intel off clears row ${i}`);
+    assert.equal(ers(i).attrs["data-energy-letter"], undefined);
+    assert.equal(ers(i).textContent, "");
+  }
+});
+
+// #14129 H4: the centre-slide limit and the fit key read GameHud's cached viewport, not a stale innerWidth.
+test("fitRows and fitKey use GameHud.vp / vpKey over a stale innerWidth (#14129 H4)", () => {
+  const mk = () => {
+    const el = { hidden: true, attrs: {}, children: [], textContent: "", className: "",
+      style: { setProperty(k, v) { el.style[k] = v; }, removeProperty(k) { delete el.style[k]; } },
+      setAttribute(k, v) { el.attrs[k] = String(v); }, removeAttribute(k) { delete el.attrs[k]; },
+      appendChild(c) { el.children.push(c); return c; } };
+    return el;
+  };
+  const root = mk();
+  root.clientHeight = 82; root.scrollHeight = 82; root.currentCSSZoom = 1;
+  root.getBoundingClientRect = () => ({ left: 194, right: 396, top: 350, bottom: 432, width: 202, height: 82 });
+  const ot = mk(); ot.hidden = false;
+  ot.getBoundingClientRect = () => ({ left: 250, right: 396, top: 315, bottom: 359, width: 146, height: 44 });
+  const els = { "hud-rel": root, "hud-ot": ot };
+  const documentElement = { style: { getPropertyValue: (k) => (k === "--hud-z-top" ? "1" : "") } };
+  // A stale portrait read: innerWidth 393 would cap the slide at 393 - 202 - 8 = 183 px (no slide).
+  const view = { innerWidth: 393, innerHeight: 852 };
+  const doc = { documentElement, defaultView: view, body: { classList: { contains: () => false } },
+    getElementById: (id) => els[id] || null, createElement: mk };
+  let vpKey = "852x393";
+  const R = load({ document: doc, window: view, HudElements: { isOn: () => true },
+    GameHud: { vp: () => [852, 393], vpKey: () => vpKey } });
+  const p = car("YOU", 1000, 3, { speed: 60, rank: 2 });
+  R.tick({ cars: [p, car("A1", 1100, 3, { rank: 1 })], track: { total: L }, vTop: () => 90, cssCol: () => "", store: { rev: 1 } }, p);
+  assert.equal(root.style.left, "404.0px", "slides past OT (396 + 8) under the 852 px limit");
+  const k1 = R.fitKey();
+  assert.ok(k1.includes("|852x393|"), "the key carries GameHud.vpKey: " + k1);
+  assert.ok(!k1.includes("393x852"), "not the stale innerWidth x innerHeight");
+  vpKey = "393x852";
+  assert.notEqual(R.fitKey(), k1, "a vpKey change changes the fit key");
+});

@@ -7,6 +7,8 @@ import vm from "node:vm";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-rel-energy.js"), "utf8");
 const HUD_CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
@@ -65,16 +67,61 @@ test("pip: coarse letters and exact percentage", () => {
   assert.equal(E.pip("ok", "exact", 0.67).text, "67");
 });
 
-test("once-per-lap engineer gate: only one call per player lap", () => {
-  let energyCallLap = -1;
-  const offerLap = (lap) => {
-    if ((lap | 0) === energyCallLap) return false;
-    energyCallLap = lap | 0;
-    return true;
+// The real RaceRadio (js/race/race-radio.js energyCallLap gate) with the real
+// HudRelEnergy and HudRelative.relDist, driven through one long lap behind a LOW rival.
+function radioRace() {
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Map, Set, String, RegExp,
+    Float64Array, Int32Array, WeakMap, WeakSet });
+  seedLog(ctx); withI18n(ctx); loadDom(ctx);
+  ctx.window = ctx;
+  ctx.CamModes = { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }, { id: "heli" }] };
+  for (const f of ["js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js",
+    "js/race/race-control.js", "js/ui/hud-rel-energy.js", "js/ui/hud-relative.js", "js/race/race-radio.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  const RR = vm.runInContext("RaceRadio", ctx);
+  // 3.2 km at 25 m/s: a 128 s lap, room for two calls past the rivalE 45 s cooldown.
+  const LAP = 3200, V = 25;
+  const mk = (code, prog, extra) => Object.assign({ code, name: "Driver " + code, prog, s: prog, speed: V, lap: 1,
+    lastLap: 0, best: Infinity, retired: false, finished: false, pitState: "none", pitStops: 0, energy: 0.6 }, extra);
+  const cars = [mk("LOW", 290, { energy: 0.15 }), mk("PLY", 250, { isPlayer: true, local: true, human: true })];
+  const store = new Map();
+  const G = {
+    state: "race", raceT: 0, cars, player: cars[1], track: { total: LAP }, lapsTarget: 20, timeTrial: false,
+    practice: false, camMode: 0, hudPrefs: { hudProfile: "standard" }, LAT_MAX: 30, vTop: () => 80, raceRound: 0,
+    announceBusy: false, rivalEnergyIntel: "coarse",
+    cautionInfo: () => ({ level: 0 }), cautionLevel: () => 0,
+    store: { get: (k, d) => (store.has(k) ? store.get(k) : d), set: (k, v) => store.set(k, v) },
+    announce: () => true,
   };
-  assert.ok(offerLap(4));
-  assert.equal(offerLap(4), false);
-  assert.ok(offerLap(5));
+  const radio = RR.create(G, { seed: 3 });
+  const step = (dt, n) => {
+    for (let i = 0; i < n; i++) {
+      G.raceT += dt;
+      for (const c of cars) {
+        c.prog += c.speed * dt; c.s = c.prog % LAP;
+        c.lap = Math.floor(c.prog / LAP) + 1;
+      }
+      radio.update(dt);
+    }
+  };
+  const calls = () => radio.debug().log.filter((e) => e.id === "rivalE");
+  // Spoken or not (a queued call can expire behind the lap card), every offer leaves a log or drop row.
+  const offers = () => { const d = radio.debug(); return d.log.concat(d.drops).filter((e) => e.id === "rivalE"); };
+  return { G, step, calls, offers, lap2At: (LAP - cars[1].prog) / V };
+}
+
+test("once-per-lap engineer gate: the real RaceRadio calls a LOW rival once per player lap (#14129 H2)", () => {
+  const { G, step, calls, offers, lap2At } = radioRace();
+  // Lap 1 ends at t=118 s: past SETTLE, the rivalE 45 s cooldown would reopen twice inside it.
+  step(0.1, Math.floor((lap2At - 2) * 10));
+  assert.equal(G.player.lap, 1, "still on the first lap");
+  const lap1 = calls();
+  assert.equal(lap1.length, 1, "one rival-energy call per lap, not one per cooldown: " + JSON.stringify(lap1));
+  // The next lap reopens the gate: the engineer offers the call again.
+  step(0.1, 300);
+  assert.equal(G.player.lap, 2);
+  assert.ok(offers().some((e) => e.t >= lap2At), "a new lap reopens the gate: " + JSON.stringify(offers()));
 });
 
 test("colour-vision CSS: shaped letter fallback on RELATIVE energy cells", () => {
