@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-20 — PR #<n> (cursor/hud-damage-phone-14071-aa53): PHONE_STANDARD DAMAGE preset fields align with phoneHelmetPreset (#14071)
+
+`(tree) eagerCodeBytes` 4055134 → **4055184** (+50). Deliberate raise past the absorb: v4 phone DAMAGE seed carries edge, width, minHeight and textSize like the aligned iPhone HUD preset.
+Fragment: `ratchets.d/cursor--hud-damage-phone-14071-aa53.json`.
+
 ## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
 
 `raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `hud-layout.spec.js` `race()` dropped the post-seed reload wait (#13679).

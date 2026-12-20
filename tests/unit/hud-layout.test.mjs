@@ -2842,6 +2842,30 @@ const assertSpeedShipped = (speed, label) => {
   assert.equal(speed?.s, SHIPPED_SPEED.s, label + " s");
 };
 
+/** Right-anchored v4 chip: css/hud.css home + --hl-x as 1vw (see #14071). */
+function phoneDamageScreenX(entry, W, sar, hudZ = 1) {
+  const anchorRight = W - 10 - sar / hudZ;
+  const width = entry.width * entry.s / 100 * W / 100 / hudZ;
+  const shift = entry.x * W / 100 / hudZ;
+  return { left: anchorRight + shift - width, right: anchorRight + shift };
+}
+
+test("#14071: PHONE_STANDARD DAMAGE matches the aligned phone preset and fits 844x390 and 852x393", () => {
+  const phoneWindows = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/phone-windows.json"), "utf8")).windows;
+  const { H, ctx } = load({}, { phone: true, editor: true });
+  const aligned = ctx.HudLayoutEditor.phoneHelmetPreset().damage;
+  assert.deepEqual({ ...H.get("damage", "helmet") }, { ...aligned });
+  const cases = [
+    ["w844", phoneWindows.w844.width, phoneWindows.w844.insets.right],
+    ["standalone", phoneWindows.standalone.width, phoneWindows.standalone.insets.right],
+  ];
+  for (const [name, W, sar] of cases) {
+    const { left, right } = phoneDamageScreenX(aligned, W, sar);
+    assert.ok(left >= 4, `${name}: DAMAGE left ${left} at ${W} wide`);
+    assert.ok(right <= W - 4, `${name}: DAMAGE right ${right} at ${W} wide`);
+  }
+});
+
 test("#8140 aligned phone preset seeds Standard Helmet, keeps off-preset SPEED and refuses desktop writes", () => {
   const cases = [
     { name: "no saved layout", disk: new Map() },
