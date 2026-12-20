@@ -24,7 +24,7 @@ import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { GEOS, profiles, sweep, settleInPage, measureInPage, judge, judgeStored, judgeFloor, judgeLabels, liveStore, LIVE_TITLE, staleLaunchInPage, firstFlagsInPage } from "../helpers/title-fit.mjs";
 import { LANDSCAPE, HOUSE_PORTRAIT, W844 } from "../helpers/iphone15.mjs";
 import { seedLocalStorage } from "../helpers/look-pin.mjs";
-import { brycePhone } from "../../tools/lib/bryce-phone.mjs";
+import { brycePhone, ownerStore } from "../../tools/lib/bryce-phone.mjs";
 
 const SETTLE_FRAMES = 12;
 
@@ -564,3 +564,35 @@ for (const { viewport, columns, touch } of [
     });
   });
 }
+
+// #13931 (archive#74 finding 5): Bryce's saved TITLE LAYOUT (offsets and sizes only, GRID, WIDTH 0) and RACING
+// style switched the desktop tier off: rows ran 1/3/2/2/2/3/3/4 and DAILY's subtitle wrapped. Below the hero
+// CAREER row, every tile row has one column count bar the utility row, and #mb-daily-sub is one line.
+test.describe("Bryce-profile desktop Home grid at 1280×800", () => {
+  test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false });
+
+  test("tile rows share one column count and DAILY's subtitle is one line", async ({ page }) => {
+    await seedLocalStorage(page, ownerStore().store);
+    await bootTitle(page);
+    await page.evaluate(settleInPage, SETTLE_FRAMES);
+    const got = await page.evaluate(() => {
+      const rows = {};
+      for (const el of document.querySelectorAll("#menu-buttons .bigbtn")) {
+        if (el.hidden || !el.offsetParent || el.id === "mb-career") continue;
+        (rows[Math.round(el.getBoundingClientRect().top)] ||= []).push(el.id);
+      }
+      const sub = /** @type {HTMLElement} */ (document.getElementById("mb-daily-sub"));
+      return { style: document.documentElement.dataset.titleButtonStyle, layout: document.documentElement.dataset.titleLayout, btnw: document.documentElement.dataset.titleBtnw ?? null,
+        btns: document.documentElement.dataset.titleBtns ?? null,
+        counts: Object.keys(rows).sort((a, b) => +a - +b).map((t) => rows[t].length),
+        subLines: sub.getBoundingClientRect().height / parseFloat(getComputedStyle(sub).lineHeight) };
+    });
+    expect(got.style, "the profile's RACING style took").toBe("racing");
+    expect(got.layout, "the profile's saved TITLE LAYOUT took").toBe("on");
+    expect([got.btnw, got.btns], "GRID at WIDTH 0: the case this pins").toEqual([null, null]);
+    const tiles = got.counts.slice(0, -1);
+    expect(tiles.length, JSON.stringify(got.counts)).toBeGreaterThanOrEqual(4);
+    expect(new Set(tiles).size, `row column counts ${JSON.stringify(got.counts)}`).toBe(1);
+    expect(got.subLines, "#mb-daily-sub lines").toBeLessThan(1.5);
+  });
+});

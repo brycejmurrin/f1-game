@@ -3258,8 +3258,8 @@ test("drawParticles never destroys the VBO mid-frame (retire, flush after submit
     "drawParticles must not destroy the old VBO in-frame — push it to _retiredBufs");
   assert.match(draw[0], /_retiredBufs\.push\(particleVBO/,
     "grown-over VBO must be retired for the post-submit flush");
-  assert.match(draw[0], /_particleFlip/,
-    "smoke + sparks must ping-pong distinct VBO/UBO slots before submit");
+  assert.match(draw[0], /const i = stream === 2 \? 2 : additive \? 1 : 0;/,
+    "smoke, rain (#13905) and sparks must own distinct VBO/UBO slots before submit");
   assert.match(WGX_SOURCE, /_retireFlush\(\)/,
     "present must flush retired buffers after submit");
 });
@@ -4468,8 +4468,9 @@ test("drawParticles(…, dirty=false) skips the VBO upload when its slot holds t
   assert.equal(frame([[A, 400, false, false], [B, 200, true, false]]), 0, "…and stays clean");
   assert.equal(frame([[A, 400, false, true], [B, 200, true, false]]), 1, "dirty=true still uploads its slot");
   assert.equal(frame([[A, 390, false, false], [B, 200, true, false]]), 1, "a changed count uploads");
-  assert.equal(frame([[B, 200, true, false]]), 1, "a batch that moved slot (only one group drawn) uploads");
-  assert.equal(frame([[B, 200, true, false]]), 0, "…then it is clean again on that slot");
+  assert.equal(frame([[B, 200, true, false]]), 0, "a group drawn alone keeps its stream's slot: clean (#13905)");
+  assert.equal(frame([[A, 400, false, false], [A, 400, false, false, 2]]), 2, "the rain stream owns a third slot (slot 0 last held 390 floats)");
+  assert.equal(frame([[A, 400, false, false], [A, 400, false, false, 2]]), 0, "…then it is clean again on that slot");
 });
 
 // #5777 R10: the particles' sun term is KEY LIGHT-scaled, as the decals and TLX (tsl-fx updateFrame).

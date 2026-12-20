@@ -467,12 +467,19 @@ test("menu survey catalogs relocated settings panels and traverses Controls befo
     const clicks = [], waits = [], evaluations = [];
     await screen.open({ click: async (selector) => clicks.push(selector),
       waitForSelector: async (selector) => waits.push(selector),
-      evaluate: async (fn) => evaluations.push(String(fn)) });
-    assert.equal(clicks[0], "#mb-settings");
+      waitForFunction: async () => {},
+      evaluate: async (fn) => { evaluations.push(String(fn)); } });
     assert.ok(waits.includes("#pm-panel-" + id + ":not([hidden])"));
     if (["practice", "strategy", "review"].includes(id)) {
-      assert.ok(evaluations.some((s) => s.includes('SettingsNav.showDirect("' + id + '"')));
-    } else assert.ok(clicks.includes("#pm-open-" + id));
+      // Session pages: the pause card's door in a live race (#13925 m2), never showDirect.
+      assert.equal(clicks.length, 0, id + " clicks no title button");
+      assert.ok(evaluations.some((s) => s.includes('"pausebtn"')), id + " opens pause by #pausebtn");
+      assert.ok(evaluations.some((s) => s.includes('"pm-' + id + '"')), id + " taps #pm-" + id);
+      assert.ok(!evaluations.some((s) => s.includes("showDirect")), id + " uses showDirect");
+    } else {
+      assert.equal(clicks[0], "#mb-settings");
+      assert.ok(clicks.includes("#pm-open-" + id));
+    }
   }
   const clicks = [];
   await SCREENS.find((s) => s.id === "advanced").open({ click: async (s) => clicks.push(s), waitForSelector: async () => {} });

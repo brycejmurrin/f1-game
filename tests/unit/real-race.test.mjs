@@ -1439,3 +1439,111 @@ test("WATCH timeline: 60 frames at 1/60 s inside one span scan the field once; a
   for (let i = 0; i < walk.length; i += 97) { onTimeline(-1e9); onTimeline(walk[i][0]); assert.equal(pick(), walk[i][1], "T=" + walk[i][0]); }
   rr.stop();
 });
+
+/* 6. THIS WEEKEND (#13594): js/race/real-weekend.js turns a real GP weekend from the Jolpica schedule into a
+ *    Friday hotlap, a Saturday "beat the pole" and a Sunday 3-5 lap sprint. The pole target stays on a
+ *    LABELLED fallback until the real qualifying session has finished. Pure module, its own VM. */
+const W = (() => {
+  const wctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-weekend.js"), "utf8") + ";globalThis.RealWeekend = RealWeekend;",
+    wctx, { filename: absSrc("js/race/real-weekend.js") });
+  return wctx.RealWeekend;
+})();
+
+const WK_TRACKS = [{ id: "monza" }, { id: "abudhabi" }, { id: "vegas" }, { id: "spa" }];
+const wkAt = (iso) => Date.parse(iso);
+
+// Italian GP: FP1 Fri 11:30Z, Q Sat 14:00Z, race Sun 13:00Z.
+const WK_MONZA = {
+  season: 2026, round: 16, circuitId: "monza", name: "Italian Grand Prix", date: "2026-09-06", time: "13:00:00Z",
+  sessions: {
+    fp1: { date: "2026-09-04", time: "11:30:00Z" }, fp2: { date: "2026-09-04", time: "15:00:00Z" },
+    fp3: { date: "2026-09-05", time: "10:30:00Z" }, q: { date: "2026-09-05", time: "14:00:00Z" },
+    r: { date: "2026-09-06", time: "13:00:00Z" },
+  },
+};
+// Las Vegas runs Thursday-Saturday (race 04:00Z Sunday = Saturday night local).
+const WK_VEGAS = {
+  season: 2026, round: 22, circuitId: "vegas", name: "Las Vegas Grand Prix", date: "2026-11-22", time: "04:00:00Z",
+  sessions: {
+    fp1: { date: "2026-11-20", time: "00:30:00Z" }, q: { date: "2026-11-21", time: "04:00:00Z" },
+    r: { date: "2026-11-22", time: "04:00:00Z" },
+  },
+};
+const WK_ABU = { season: 2026, round: 24, circuitId: "yas_marina", name: "Abu Dhabi Grand Prix", date: "2026-12-06" };
+const WK_CAL = [WK_MONZA, WK_VEGAS, WK_ABU];
+
+test("THIS WEEKEND: weekend detection: inside the window, null on a midweek day and after the race", () => {
+  assert.equal(W.current(WK_CAL, wkAt("2026-09-04T12:00:00Z")).name, "Italian Grand Prix");
+  assert.equal(W.current(WK_CAL, wkAt("2026-09-03T20:00:00Z")).name, "Italian Grand Prix", "the evening before FP1 counts");
+  assert.equal(W.current(WK_CAL, wkAt("2026-09-02T12:00:00Z")), null, "Wednesday is not the weekend");
+  assert.equal(W.current(WK_CAL, wkAt("2026-09-06T18:00:00Z")), null, "gone 4 h after lights out");
+  assert.equal(W.current(WK_CAL, wkAt("2026-09-06T16:30:00Z")).round, 16, "still the weekend while the race runs");
+});
+
+test("THIS WEEKEND: a date-only row is the UTC Friday..Sunday of its race date", () => {
+  assert.equal(W.current(WK_CAL, wkAt("2026-12-04T09:00:00Z")).round, 24);
+  assert.equal(W.current(WK_CAL, wkAt("2026-12-03T23:00:00Z")), null);
+  assert.equal(W.dayOf(WK_ABU, wkAt("2026-12-04T09:00:00Z")), "fri");
+  assert.equal(W.dayOf(WK_ABU, wkAt("2026-12-05T09:00:00Z")), "sat");
+  assert.equal(W.dayOf(WK_ABU, wkAt("2026-12-06T09:00:00Z")), "sun");
+});
+
+test("THIS WEEKEND: per-day selection follows the sessions, not the weekday (Las Vegas)", () => {
+  assert.equal(W.dayOf(WK_MONZA, wkAt("2026-09-04T12:00:00Z")), "fri");
+  assert.equal(W.dayOf(WK_MONZA, wkAt("2026-09-05T09:00:00Z")), "sat", "Saturday morning (FP3) is already pole day");
+  assert.equal(W.dayOf(WK_MONZA, wkAt("2026-09-05T15:30:00Z")), "sat");
+  assert.equal(W.dayOf(WK_MONZA, wkAt("2026-09-06T13:30:00Z")), "sun");
+  assert.equal(W.dayOf(WK_VEGAS, wkAt("2026-11-20T06:00:00Z")), "fri", "Thursday night practice is the hotlap day");
+  assert.equal(W.dayOf(WK_VEGAS, wkAt("2026-11-21T08:00:00Z")), "sat");
+  assert.equal(W.dayOf(WK_VEGAS, wkAt("2026-11-22T05:00:00Z")), "sun");
+});
+
+test("THIS WEEKEND: challenge kinds per day, with the circuit resolved through the alias table", () => {
+  const fri = W.challenge(WK_CAL, wkAt("2026-09-04T12:00:00Z"), { tracks: WK_TRACKS, referencePoleMs: 79800 });
+  assert.equal(fri.kind, "hotlap"); assert.equal(fri.trackId, "monza"); assert.equal(fri.laps, 1);
+  const sat = W.challenge(WK_CAL, wkAt("2026-09-05T11:00:00Z"), { tracks: WK_TRACKS, referencePoleMs: 79800 });
+  assert.equal(sat.kind, "pole"); assert.equal(sat.title, "BEAT THE POLE");
+  const sun = W.challenge(WK_CAL, wkAt("2026-09-06T14:00:00Z"), { tracks: WK_TRACKS });
+  assert.equal(sun.kind, "sprint");
+  assert.ok(sun.laps >= 3 && sun.laps <= 5, "a 3-5 lap sprint, got " + sun.laps);
+  assert.equal(sun.laps, W.challenge(WK_CAL, wkAt("2026-09-06T15:00:00Z"), { tracks: WK_TRACKS }).laps, "stable all Sunday");
+  assert.equal(sun.weather, "dry"); assert.equal(sun.weatherSource, "default");
+  const wet = W.challenge(WK_CAL, wkAt("2026-09-06T14:00:00Z"), { tracks: WK_TRACKS, raceWeather: "rain" });
+  assert.equal(wet.weather, "rain"); assert.equal(wet.weatherSource, "real");
+  assert.equal(W.challenge(WK_CAL, wkAt("2026-12-04T09:00:00Z"), { tracks: WK_TRACKS }).trackId, "abudhabi");
+  assert.equal(W.challenge(WK_CAL, wkAt("2026-12-04T09:00:00Z"), { tracks: [{ id: "monza" }] }), null, "unplayable circuit: no card");
+  assert.equal(W.challenge(WK_CAL, wkAt("2026-09-02T12:00:00Z"), { tracks: WK_TRACKS }), null, "no weekend: no card");
+});
+
+test("THIS WEEKEND: the pole target is locked and labelled until real qualifying has finished", () => {
+  const opts = { tracks: WK_TRACKS, realPoleMs: 78792, lastYearPoleMs: 79012, referencePoleMs: 79800 };
+  const before = W.challenge(WK_CAL, wkAt("2026-09-05T14:30:00Z"), opts).target;   // Q running
+  assert.equal(before.source, "last-year"); assert.equal(before.label, "LAST YEAR'S POLE");
+  assert.equal(before.ms, 79012); assert.equal(before.locked, true);
+  const after = W.challenge(WK_CAL, wkAt("2026-09-05T15:10:00Z"), opts).target;
+  assert.equal(after.source, "real"); assert.equal(after.label, "REAL POLE"); assert.equal(after.locked, false);
+  const ref = W.poleTarget(WK_MONZA, wkAt("2026-09-05T11:00:00Z"), { referencePoleMs: 79800 });
+  assert.equal(ref.source, "reference"); assert.equal(ref.label, "GAME REFERENCE POLE");
+});
+
+test("THIS WEEKEND: OpenF1 unavailable: no real pole falls back, never a blank or NaN target", () => {
+  const t = wkAt("2026-09-05T16:00:00Z");   // after Q, but the fetch failed
+  for (const realPoleMs of [undefined, null, NaN, 0, -1]) {
+    const tgt = W.poleTarget(WK_MONZA, t, { realPoleMs, referencePoleMs: 79800 });
+    assert.equal(tgt.source, "reference", "realPoleMs=" + realPoleMs);
+  }
+  assert.equal(W.poleTarget(WK_MONZA, t, {}), null, "no time at all: null, the card shows no target");
+});
+
+test("THIS WEEKEND: a timed race with no qualifying row yet still splits the days", () => {
+  const row = { ...WK_MONZA, sessions: { fp1: WK_MONZA.sessions.fp1, r: WK_MONZA.sessions.r } };
+  assert.equal(W.dayOf(row, wkAt("2026-09-04T12:00:00Z")), "fri");
+  assert.equal(W.dayOf(row, wkAt("2026-09-05T09:00:00Z")), "sat");
+  assert.equal(W.dayOf(row, wkAt("2026-09-06T02:00:00Z")), "sun");
+});
+
+test("THIS WEEKEND: every alias lands on a circuit file", () => {
+  const ids = new Set(fs.readdirSync(path.join(ROOT, "js/circuits")).filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3)));
+  for (const [jolpica, id] of Object.entries(W.ALIAS)) assert.ok(ids.has(id), jolpica + " -> " + id + " has no js/circuits file");
+});

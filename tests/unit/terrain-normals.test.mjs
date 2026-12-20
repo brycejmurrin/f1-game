@@ -152,16 +152,22 @@ test("Hugenholtz asphalt and paint coordinates follow the progressive bank acros
   const k = Math.round(def.turns[2] * tr.n), s = k * tr.total / tr.n;
   const w = tr.hw[k], up = M.upOf(tr, k);
   const point = x => [tr.px[k] + tr.rx[k] * x, tr.py[k] + tr.ry[k] * x + 0.02, tr.pz[k] + tr.rz[k] * x];
-  const nodes = [];
+  const nodes = [], bands = [];
   for (let v = 2; v <= 11; v++) {
     const i = k * 14 + v, x = road.trk[3 * i + 1];
-    assert.equal(road.mat[i], Tracks._vmContext.TrackGeom.MAT.ASPHALT);
+    // #13588: the id rounds to ASPHALT and its fraction is 0.4 x the racing-line band (mesh.js wearF: full within
+    // 1.2 m of tr.line, gone by 4 m), so the TLX road can rescale the baked rubber per lap.
+    assert.equal(Math.round(road.mat[i]), Tracks._vmContext.TrackGeom.MAT.ASPHALT);
+    const d = Math.abs(x - tr.line[k]), band = d < 1.2 ? 1 : d > 4.0 ? 0 : (4.0 - d) / 2.8;
+    assert.ok(Math.abs(road.mat[i] - 16 - 0.4 * band) < 1e-9, `v${v}: id ${road.mat[i]} vs band ${band}`);
+    bands.push(band);
     assert.equal(road.trk[3 * i + 2], w);
     const base = point(x);
     const height = up.reduce((h, u, j) => h + u * (road.pos[3 * i + j] - base[j]), 0);
     nodes.push({ x, height });
     assert.ok(Math.abs(height - Tracks.banking(tr, s, x).dy) < 1e-5);
   }
+  assert.deepEqual([Math.max(...bands), Math.min(...bands)], [1, 0], "the node spans the full band and clean asphalt");
   assert.equal(nodes[0].x, -w);
   assert.equal(nodes.at(-1).x, w);
   for (let i = 1; i < nodes.length; i++) {

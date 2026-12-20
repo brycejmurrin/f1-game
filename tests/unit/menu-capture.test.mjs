@@ -97,7 +97,7 @@ test("race screens sort after every menu screen, and the race-starters carry the
   assert.ok(firstRace > 0);
   assert.ok(ordered.slice(firstRace).every((s) => s.race), "no menu screen after a race screen");
   for (const id of ["pause", "standings", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
-    "hudtouch", "hudbuttons", "hudmanual"]) {
+    "hudtouch", "hudbuttons", "hudmanual", "settingspractice", "settingsstrategy", "settingsreview"]) {
     assert.equal(SCREENS.find((s) => s.id === id)?.race, "live", id);
   }
   for (const id of ["results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
@@ -106,6 +106,26 @@ test("race screens sort after every menu screen, and the race-starters carry the
     assert.ok(!String(s.open).includes("__apex.race("), `${s.id} calls __apex.race directly: use enterMonza`);
     if (String(s.open).includes("enterMonza(")) assert.ok(s.race === "live" || s.race === "tail", `${s.id} enters Monza`);
   }
+});
+
+test("catalog cells open by the player's taps, not test hooks (#13925)", () => {
+  const src = (id) => String(SCREENS.find((s) => s.id === id)?.open);
+  // m1: pause through the HUD's #pausebtn, never by un-hiding the sheet.
+  for (const s of SCREENS) {
+    const open = String(s.open);
+    assert.ok(!open.includes('pausemenu").hidden = false'), `${s.id} un-hides #pausemenu: use openPause`);
+    // A tap on a pause-card or SETTINGS button (`pm-…").click()`); a setting row picked in-page is not one.
+    if (s.race === "live" && /pm-[\w-]+"\)\??\.click\(\)/.test(open)) assert.ok(open.includes("openPause("), `${s.id} reaches #pm-* without openPause`);
+  }
+  // m2: the session pages through the pause card's buttons, not SettingsNav.showDirect.
+  for (const page of ["practice", "strategy", "review"]) {
+    const open = src("settings" + page);
+    assert.ok(!open.includes("showDirect"), `settings${page} uses showDirect`);
+    assert.ok(open.includes("openPause(") && open.includes(`pm-${page}`), `settings${page} skips the pause door`);
+  }
+  // m3: the season hub through START CAREER, not __apex.career().
+  assert.ok(src("careerhub").includes("#cr-go"), "careerhub clicks #cr-go");
+  assert.ok(!src("careerhub").includes("__apex.career("), "careerhub calls __apex.career");
 });
 
 test("orderScreens groups the live race cells and runs the results tail last (#13769)", () => {
@@ -321,4 +341,168 @@ test("layout-audit --diff counts repeated controls sharing a descriptor", async 
   assert.deepEqual(d.added.map(x => x.finding), ["clipped #2: g past #title-car", "clipped #3: g past #title-car"]);
   assert.deepEqual(diffAudits(after, before).removed, d.added);
   assert.equal(diffVerdict(diffAudits(after, audit(group, group, other, group))), "ok");
+});
+
+// #13770: the UI archive profile. The id map covers every SCREENS id, one-to-one; the matrix is screens × 2 × 3.
+test("ARCHIVE_NAMES maps every SCREENS id to a unique kebab archive name", async () => {
+  const { ARCHIVE_NAMES, ARCHIVE_UNMAPPED, archiveName } = await import("../../tools/ui/menu-capture.mjs");
+  const ids = SCREENS.map((s) => s.id);
+  assert.deepEqual(Object.keys(ARCHIVE_NAMES).sort(), [...ids].sort(), "a new SCREENS id needs an archive name");
+  const names = Object.values(ARCHIVE_NAMES);
+  assert.equal(new Set(names).size, names.length, "archive names are unique");
+  for (const n of names) assert.ok(n === n.toLowerCase() && n.split("-").every((w) => w && /^[a-z0-9]+$/.test(w)), n);
+  assert.equal(archiveName("cameratuner"), "camera-tuner");
+  assert.equal(archiveName("settingsa11y"), "settings-a11y");
+  assert.equal(archiveName("datatelemetry"), "datahub-telemetry");
+  assert.deepEqual([...ARCHIVE_UNMAPPED], ["pause-quit-confirm"]);
+  assert.deepEqual(ARCHIVE_UNMAPPED.filter((n) => names.indexOf(n) >= 0), [], "an unmapped name is not in the map");
+  assert.throws(() => archiveName("nope"), (e) => e.message.startsWith('no archive name for screen "nope"'));
+});
+
+test("archivePlan is every screen x {default, bryce} x {portrait, landscape, desktop}", async () => {
+  const { archivePlan, archiveViewports, archiveCell, ARCHIVE_VIEWPORTS } = await import("../../tools/ui/menu-capture.mjs");
+  const rows = archivePlan();
+  assert.equal(rows.length, SCREENS.length * 6);
+  assert.deepEqual(Object.keys(ARCHIVE_VIEWPORTS), ["default", "bryce"]);
+  for (const forms of Object.values(ARCHIVE_VIEWPORTS)) assert.deepEqual(Object.keys(forms), ["portrait", "landscape", "desktop"]);
+  assert.equal(new Set(rows.map((r) => `${r.screen}|${r.viewport}`)).size, rows.length, "no duplicate cell");
+  const vps = archiveViewports().map(([n]) => n).sort();
+  assert.deepEqual(vps, Object.values(ARCHIVE_VIEWPORTS).flatMap(Object.values).sort(), "every archive viewport exists");
+  const bryce = archiveViewports().filter(([n]) => n.startsWith("bryce-"));
+  assert.ok(bryce.length === 2 && bryce.every((v) => v[4]?.bryce), "bryce phone cells boot on his settings export");
+  assert.deepEqual(archiveCell({ screen: "cameratuner", viewport: "bryce-standalone@70" }),
+    { archive: "camera-tuner", profile: "bryce", form: "landscape" });
+  assert.deepEqual(archiveCell({ screen: "title", viewport: "desktop-1280x800" }), { archive: "title", profile: null, form: null });
+});
+
+test("layout-audit --gallery --archive --dry-run prints the full matrix with no browser", () => {
+  const r = spawnSync(process.execPath, ["tools/ui/layout-audit.mjs", "--gallery", "--archive", "--dry-run"], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.split("\n").map((l) => l.trim().split(/\s+/));
+  assert.equal(lines.filter((l) => l.length === 5).length, SCREENS.length * 6, "one plan line per cell");
+  assert.ok(lines.some((l) => l.join(" ") === "camera-tuner cameratuner bryce desktop desktop-macbook-pro-16-m4"));
+  const bad = spawnSync(process.execPath, ["tools/ui/layout-audit.mjs", "--archive", "--dry-run"], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(bad.status, 1);
+  assert.equal(bad.stderr.trim(), "--archive needs --gallery (and no --screen=)");
+});
+
+/* #13909: re-capture only what changed. */
+const {
+  cellPlan, cellHash, isCanvasScreen, readPriorCells, writeMenuCapture, pageFingerprint, getScreen,
+} = await import("../../tools/ui/menu-capture.mjs");
+const { collectDomInfo } = await import("../../tools/ui/css-play.mjs");
+
+const STUB_VP = ["stub-vp", { viewport: { width: 10, height: 20 }, deviceScaleFactor: 1 }, "stub"];
+function recordCell(dir, screenId, vpName = STUB_VP[0]) {
+  const p = cellPaths(dir, screenId, vpName);
+  fs.mkdirSync(path.dirname(p.png), { recursive: true });
+  fs.mkdirSync(path.dirname(p.dom), { recursive: true });
+  const header = Buffer.alloc(24);
+  header.writeUInt32BE(0x89504e47);
+  header.writeUInt32BE(STUB_VP[1].viewport.width, 16);
+  header.writeUInt32BE(STUB_VP[1].viewport.height, 20);
+  fs.writeFileSync(p.png, header);
+  fs.writeFileSync(p.dom, "{}");
+}
+function stubDeps(log) {
+  return {
+    startStaticServer: async () => { log.push("server"); return { url: "http://127.0.0.1:1/", close: async () => {} }; },
+    launchChromium: async () => {
+      log.push("launch");
+      return { newContext: async () => { log.push("newContext"); throw new Error("stop: context opened"); }, close: async () => {} };
+    },
+    shutdown: async () => {},
+  };
+}
+
+test("a fully recorded viewport opens no context on a files resume (#13909 m2)", async (t) => {
+  const dir = mkTmpDir("menu-capture-prefilter-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const screens = [getScreen("title"), getScreen("settings")];
+  for (const s of screens) recordCell(dir, s.id);
+  const log = [];
+  const r = await runMenuGallery({ outDir: dir, screens, viewports: [STUB_VP], resume: "files", deps: stubDeps(log), onCell: () => {} });
+  assert.deepEqual(log, [], "no server, no Chromium, no newContext");
+  assert.equal(r.rows.length, 2);
+  assert.ok(r.rows.every((row) => row.resumed && !row.skipped));
+  // Control: one cell missing → the viewport is queued and opens a context.
+  fs.rmSync(cellPaths(dir, "settings", STUB_VP[0]).png);
+  const log2 = [];
+  await assert.rejects(runMenuGallery({ outDir: dir, screens, viewports: [STUB_VP], resume: "files", deps: stubDeps(log2), onCell: () => {} }),
+    /context opened/);
+  assert.deepEqual(log2, ["server", "launch", "newContext"]);
+});
+
+test("cellPlan: force shoots, files resumes, content checks only a hashed non-canvas cell (#13909 m3)", () => {
+  const prior = { hash: "abc" };
+  assert.equal(cellPlan({ force: true, recorded: true, prior }), "shoot");
+  assert.equal(cellPlan({ resume: "files", recorded: true }), "resume");
+  assert.equal(cellPlan({ recorded: true, prior }), "check");
+  assert.equal(cellPlan({ recorded: true, prior: { hash: null } }), "shoot", "a legacy manifest cell has no hash");
+  assert.equal(cellPlan({ recorded: false, prior }), "shoot");
+  assert.equal(cellPlan({ recorded: true, prior, canvas: true }), "shoot");
+  assert.equal(isCanvasScreen(getScreen("select")), true);
+  assert.equal(isCanvasScreen(getScreen("settings")), false);
+});
+
+function stubShotPage(dom, fp) {
+  const page = { shots: 0 };
+  page.evaluate = async (fn) => (fn === collectDomInfo ? structuredClone(dom) : fn === pageFingerprint ? structuredClone(fp) : null);
+  page.screenshot = async ({ path: p }) => { page.shots++; fs.writeFileSync(p, "png"); };
+  return page;
+}
+
+test("same DOM reuses the shot; changed text or stylesheet ?v= re-shoots (#13909 m3)", async (t) => {
+  const dir = mkTmpDir("menu-capture-hash-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const screen = getScreen("settings");
+  const dom = { root: { box: { x: 0, y: 0, w: 10, h: 20 } } };
+  const fp = { text: "SETTINGS", html: "", body: "", hrefs: ["css/career.css?v=aaa"], paint: ["none"] };
+  const first = await writeMenuCapture(stubShotPage(dom, fp), screen, dir, STUB_VP[0]);
+  assert.equal(first.reused, false);
+  assert.equal(first.hash, cellHash(dom, fp));
+  const same = stubShotPage(dom, fp);
+  const again = await writeMenuCapture(same, screen, dir, STUB_VP[0], null, { reuseHash: first.hash });
+  assert.deepEqual([again.reused, same.shots], [true, 0], "unchanged screen: no screenshot");
+  for (const changed of [{ ...fp, text: "SETTINGS!" }, { ...fp, hrefs: ["css/career.css?v=bbb"] }, { ...fp, paint: ["url(x.png)"] }]) {
+    const p = stubShotPage(dom, changed);
+    const r = await writeMenuCapture(p, screen, dir, STUB_VP[0], null, { reuseHash: first.hash });
+    assert.deepEqual([r.reused, p.shots], [false, 1]);
+  }
+  const canvas = stubShotPage(dom, fp);
+  await writeMenuCapture(canvas, getScreen("select"), dir, STUB_VP[0], null, { reuseHash: first.hash });
+  assert.equal(canvas.shots, 1, "a canvas screen always re-shoots");
+});
+
+test("the manifest records each cell's hash and build, and the next run reads them back (#13909 m3)", (t) => {
+  const dir = mkTmpDir("menu-capture-prior-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ build: 7, lang: null, cells: [
+    { screen: "settings", viewport: "stub-vp", shot: "shots/x.png", hash: "h1", shotBuild: 5 },
+    { screen: "title", viewport: "stub-vp", shot: "shots/y.png" },
+    { screen: "pause", viewport: "stub-vp", shot: null, skipped: "boom" },
+  ] }));
+  const prior = readPriorCells(dir);
+  assert.deepEqual(prior.get(cellFileBase("settings", "stub-vp")), { hash: "h1", shotBuild: 5 });
+  assert.deepEqual(prior.get(cellFileBase("title", "stub-vp")), { hash: null, shotBuild: 7 });
+  assert.equal(prior.has(cellFileBase("pause", "stub-vp")), false);
+  assert.equal(readPriorCells(path.join(dir, "none")).size, 0);
+});
+
+test("the data-hub openers wait on the hub's done signal, never a sleep (#13909 m1)", async () => {
+  const ids = ["datahub", "datatelemetry", "dataschedule", "datastandings", "dataresults", "datalive", "dataexport"];
+  for (const id of ids) {
+    const calls = [];
+    const page = {
+      click: async (sel) => { calls.push("click " + sel); },
+      waitForSelector: async () => true,
+      waitForTimeout: async (ms) => { calls.push("sleep " + ms); },
+      evaluate: async () => null,
+      waitForFunction: async (fn, arg) => { calls.push(["signal", arg]); return true; },
+    };
+    await getScreen(id).open(page);
+    assert.deepEqual(calls.filter((c) => typeof c === "string" && c.startsWith("sleep")), [], id);
+    const tab = id === "datahub" ? null : id.slice(4);
+    assert.deepEqual(calls.at(-1), ["signal", tab], id + " ends on the hub's settled-panel signal for its own tab");
+  }
 });

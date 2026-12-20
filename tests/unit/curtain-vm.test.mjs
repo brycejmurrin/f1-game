@@ -146,6 +146,7 @@ function garagePage({ from, refusals }) {
     loadingScreen: { lowerWaitPlate() {}, busy() {}, stop() { nodes.loading.hidden = true; }, phase: () => "", active: () => false },
     gfx: { ctxLost: () => false, warming: () => warming, warmQueued: () => false, resize() {}, invalidateSoftPresent() {}, backendState: () => ({ softwareGL: true }) },
     ensureGarageData() {}, Career: { inCareer: () => false }, ensureCareerBody() {}, GameAudio: { uiSelect() {} },
+    setupSheet: () => ({}), lazyBundles: { awaitGarageSetup: () => true }, announce() {},   // a warm sheet (LAZY_GARAGE_SETUP, #13680)
     resetSetupCam() {}, setSetupCamPanel() {}, recomputePlayerMods() {}, vt: (fn) => fn(), isTimeTrial: () => false,
     pits: { workS: 15 },
     openSetup() { c.setupPreviewOn = true; nodes.carsetup.hidden = false; },
@@ -175,7 +176,7 @@ function garagePage({ from, refusals }) {
   // render() up to the world draw (the garage branch returns before it), as garage-arrival extracts it.
   const render = symbolSource("function render(dt) {"), r1 = render.indexOf("  gfx.resize();\n  // No track yet");
   assert.ok(r1 > 0, "production render prefix extraction");
-  vm.runInContext([symbolSource("function gfxContextLost() {"), render.slice(0, r1) + "}", symbolSource("function openGarage(from) {"), symbolSource("function leaveGarage() {")].join("\n"), c, { filename: absSrc(GAME_REL) });
+  vm.runInContext([symbolSource("function gfxContextLost() {"), render.slice(0, r1) + "}", symbolSource("function openGarage(from) {"), symbolSource("function showGarage(from) {"), symbolSource("function leaveGarage() {")].join("\n"), c, { filename: absSrc(GAME_REL) });
   const veiled = () => nodes.game.style.visibility === "hidden" || nodes["game-soft"].style.visibility === "hidden";
   const covered = () => (nodes["cs-cold"] && !nodes["cs-cold"].hidden) || !nodes.loading.hidden;
   return {

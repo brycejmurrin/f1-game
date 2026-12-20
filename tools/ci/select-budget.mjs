@@ -13,6 +13,40 @@ import { foundationScope } from "../../tests/helpers/foundation-roster.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
+// ONE read and ONE parse per spec per process (#13901 m1). declaredTests and maxDeclaredTimeout ran inside
+// perGroupPlan's sort comparator: one whole-suite plan read spec files ~2,000 times for 184 specs, and espree
+// was most of its wall. Keyed by absolute path and validated by size+mtime, so a file a test rewrites in place
+// is read again; the AST is shared read-only (no walker mutates it). `specMemoStats` is the counter the
+// parse-once unit test reads.
+const specMemo = new Map();   // abs -> { key, src, ast }  (ast: undefined = not parsed yet, null = unparsable)
+export const specMemoStats = { reads: 0, parses: 0 };
+function specEntry(abs) {
+  let st;
+  try { st = fs.statSync(abs); } catch { specMemo.delete(abs); return null; }
+  const key = `${st.size}:${st.mtimeMs}`;
+  let e = specMemo.get(abs);
+  if (!e || e.key !== key) {
+    let src;
+    try { src = fs.readFileSync(abs, "utf8"); } catch { specMemo.delete(abs); return null; }
+    specMemoStats.reads++;
+    e = { key, src, ast: undefined };
+    specMemo.set(abs, e);
+  }
+  return e;
+}
+/** A file's text, read once per process (null when unreadable). `abs` is an absolute path. */
+export function specSource(abs) { return specEntry(abs)?.src ?? null; }
+/** A file's espree AST (module, latest), parsed once per process (null when unreadable or unparsable). */
+export function specAst(abs) {
+  const e = specEntry(abs);
+  if (!e) return null;
+  if (e.ast === undefined) {
+    specMemoStats.parses++;
+    try { e.ast = espree.parse(e.src, { ecmaVersion: "latest", sourceType: "module" }); } catch { e.ast = null; }
+  }
+  return e.ast;
+}
+
 // MEASURED, not assumed. Change these only with a CI run id to point at.
 // `secPerTest` is the FALLBACK now, not the whole model: a spec with enough
 // samples in tests/data/spec-timings.json is billed at its own median (see
@@ -308,11 +342,8 @@ export function declaredTests(file) {
   // rather than 0 is the other half — 0 would read as a spec with no tests,
   // which is a real state (tracks-visual.spec.js) and must stay distinguishable
   // from a spec that is not there at all.
-  let ast;
-  try {
-    const src = fs.readFileSync(path.join(ROOT, file), "utf8");
-    ast = espree.parse(src, { ecmaVersion: "latest", sourceType: "module" });
-  } catch { return null; }
+  const ast = specAst(path.join(ROOT, file));
+  if (!ast) return null;
   const bindings = new Map();
   let n = 0;
   const walk = (x, mult) => {
@@ -361,8 +392,8 @@ export function declaredTests(file) {
  *  registry costs what Playwright will run. Sibling-relative (`./…`) default imports
  *  only: a spec's helpers are `../helpers/…` and keep their own rules. */
 export function caseModules(file) {
-  let src;
-  try { src = fs.readFileSync(path.join(ROOT, file), "utf8"); } catch { return []; }
+  const src = specSource(path.join(ROOT, file));
+  if (src == null) return [];
   const out = [];
   for (const m of src.matchAll(/^import\s+\w+\s+from\s+"(\.\/[^"]+\.js)";$/gm))
     out.push(path.posix.normalize(path.posix.join(path.posix.dirname(file), m[1])));
@@ -392,7 +423,8 @@ export function declaredTestsIn(file, scope) {
  *  terrain-over-road's auditTracks() roster does not, so it keeps the whole-roster count. */
 export function honoursCircuitScope(file) {
   try {
-    const src = fs.readFileSync(path.join(ROOT, file), "utf8");
+    const src = specSource(path.join(ROOT, file));
+    if (src == null) return false;
     return /process\.env\.APEX_CIRCUITS/.test(src) || /import\s*\{[^}]*\binScope\b[^}]*\}\s*from\s*["'][^"']*tracks-walls-roster/.test(src);
   } catch { return false; }
 }

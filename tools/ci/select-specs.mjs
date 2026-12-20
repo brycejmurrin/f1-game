@@ -28,7 +28,7 @@ import { gitOut } from "../lib/git-run.mjs";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { pick, stripSpecOwner, extraSpecs, jsDiffs, commentOnlyGroups } from "./pick-tests.mjs";
-import { MEASURED, capacity, declaredTests, declaredTestsIn, caseModules, caseModuleIds, scopedCaseModules, specSecPerTest, timings } from "./select-budget.mjs";
+import { MEASURED, capacity, declaredTests, declaredTestsIn, caseModules, caseModuleIds, scopedCaseModules, specSecPerTest, timings, specAst, specSource } from "./select-budget.mjs";
 import { loadDb, TIMINGS_FILE } from "./spec-timings.mjs";
 import { ADAPTED, ADAPTED_RUNNER, isAdapted, isTwinned, twinOf } from "./twinned-specs.mjs";
 import { FAT_UI_SPEC } from "./fat-shard.mjs";
@@ -38,7 +38,6 @@ import { changeKind, readyBrowserExempt, DOCS_ONLY, isSelectorDocs } from "./cha
 import { expandScript } from "../gen/gen-test-groups.mjs";
 import { referencesIn } from "../check/cross-file-paths.mjs";
 import { loadQuarantine } from "../../tests/helpers/flaky-policy.mjs";
-import * as espree from "espree";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -187,11 +186,10 @@ function constEnv(ast, dir, depth = 0) {
   if (depth < 3) {
     for (const d of ast.body) {
       if (d.type !== "ImportDeclaration" || !String(d.source.value).startsWith(".")) continue;
-      let sub;
-      try {
-        const f = path.resolve(dir, d.source.value);
-        sub = constEnv(espree.parse(fs.readFileSync(f, "utf8"), { ecmaVersion: "latest", sourceType: "module" }), path.dirname(f), depth + 1);
-      } catch { continue; }
+      const f = path.resolve(dir, d.source.value);
+      const subAst = specAst(f);   // read and parsed once per process (#13901 m1)
+      if (!subAst) continue;
+      const sub = constEnv(subAst, path.dirname(f), depth + 1);
       for (const sp of d.specifiers) if (sp.type === "ImportSpecifier" && sub.has(sp.imported.name)) env.set(sp.local.name, sub.get(sp.imported.name));
     }
   }
@@ -221,10 +219,9 @@ function constEnv(ast, dir, depth = 0) {
  *  is billed as `test.slow()` — over the cap — never as free. */
 export function maxDeclaredTimeout(file, scope = null) {
   const abs = path.join(ROOT, file);
-  let ast, env;
-  try {
-    ast = espree.parse(fs.readFileSync(abs, "utf8"), { ecmaVersion: "latest", sourceType: "module" });
-  } catch { return 0; }
+  let env;
+  const ast = specAst(abs);   // read and parsed once per process (#13901 m1)
+  if (!ast) return 0;
   const UNKNOWN = 3 * SELECTED_GATE.perTestTimeoutSec * 1000;
   let max = 0;
   const declared = (arg) => {
@@ -1276,8 +1273,8 @@ export function circuitsOf(file, seen = new Set()) {
     }
     return ids;
   }
-  let text;
-  try { text = fs.readFileSync(path.join(ROOT, file), "utf8"); } catch { return null; }   // unreadable: assume everything
+  const text = specSource(path.join(ROOT, file));   // read once per process (#13901 m1)
+  if (text == null) return null;   // unreadable: assume everything
   if (WHOLE_ROSTER.some((re) => re.test(text))) return null;
   const ids = new Set();
   if (FOUNDATION_GLOB.test(text) && /readdirSync\(/.test(text)) for (const id of foundationIds()) ids.add(id);
@@ -1552,7 +1549,9 @@ export function specsImporting(changed, root = ROOT) {
       if (!/\.[cm]?js$/.test(entry.name)) continue;
       if (file.endsWith(".spec.js")) specs.add(file);
       let refs = [];
-      try { refs = referencesIn(fs.readFileSync(path.join(root, file), "utf8"), file).refs || []; }
+      const src = specSource(path.join(root, file));   // read once per process (#13901 m1)
+      if (src == null) continue;
+      try { refs = referencesIn(src, file).refs || []; }
       catch { continue; }
       for (const ref of refs) {
         const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), ref.spec));
@@ -1715,8 +1714,9 @@ export function perGroupPlan(scripts = pkgScripts(), db = timings()) {
     // The same test the plan uses to send a spec to the over-budget pool (counted[].overBudget, above).
     const shardable = pool.filter((f) => maxDeclaredTimeout(f) < SELECTED_GATE.perTestTimeoutSec * 1000 || measuredCheap(f, db));
     if (!shardable.length) { unrepresented.push(name); continue; }
-    const cost = (f) => declaredTests(f) * specSecPerTest(f, db).sec;
-    out.push(shardable.sort((a, b) => cost(a) - cost(b) || a.localeCompare(b))[0]);
+    // Billed once per spec, not once per comparison (#13901 m1: the comparator re-ran the AST walks).
+    const cost = new Map(shardable.map((f) => [f, declaredTests(f) * specSecPerTest(f, db).sec]));
+    out.push(shardable.sort((a, b) => cost.get(a) - cost.get(b) || a.localeCompare(b))[0]);
   }
   return { specs: [...new Set(out)].sort(), unrepresented: unrepresented.sort() };
 }
@@ -1752,7 +1752,7 @@ export const CSS_LAYOUT_SPECS = [
   [/^css\/(hud|touch-controls|responsive|menu-destinations)\.css$/, BRYCE_PHONE_PAINT],
 ];
 /** Sheets whose surface no phone-shape layout spec measures yet: the smoke (and menu-baseline where listed) only. */
-export const CSS_SMOKE_ONLY = /^css\/(appearance-studio|career-experience|career|cockpit-preview|data|editor|experience|loading|paddock|photo-studio|player-tools|race-setup|save-health|select|track-detail|tuner|watch-transport)\.css$/;
+export const CSS_SMOKE_ONLY = /^css\/(appearance-studio|career-experience|career|cockpit-preview|data|editor|experience|ghost-challenge|loading|paddock|photo-studio|player-tools|race-setup|save-health|select|track-detail|tuner|watch-transport)\.css$/;
 
 /** The revision list `changedPaths` already used for this change, without the trailing `--`.
  *  Explicit file lists have no base: the caller passes fixture diffs or the path rules answer. */

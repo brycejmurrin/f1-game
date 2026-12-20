@@ -992,6 +992,8 @@ declare const PhotoStudioBody: GameModuleFactory;
 declare const PhotoFrameEditor: { open(opts?: { opener?: Element | null; onClose?: (result: string) => void }): boolean; isOpen(): boolean; close(result?: string): void; [k: string]: any };
 declare const WatchTransport: GameModuleFactory;
 declare const Onboard: GameModuleFactory;
+// js/ui/first-lap.js (#13579, LAZY_UI_PRESETS): the first visit's START DRIVING choice; title-flow.js loads it.
+declare const FirstLap: GameModuleFactory;
 declare const Director: GameModuleFactory;
 declare const SetupCamera: GameModuleFactory;
 declare const SetupUI: GameModuleFactory;
@@ -1027,4 +1029,5 @@ declare const PlatformSession: GameModuleFactory;
 declare const PhonePairingUI: GameModuleFactory;
 
 declare const DeepLink: GameModuleFactory;
+declare const GhostChallengeCard: { cardData(decoded: any, tracks?: any[]): any; stripData(you: number, rival: number): any; challengeBack(ghost: any, opts: any): Promise<any>; contextNotice(recorded: any, current: any): string; fmt(t: number): string; show(G: any, decoded: any): any; close(): void; strip(G: any): HTMLElement | null; readonly CARD_ID: string; readonly STRIP_ID: string };
 declare const TitleFlow: GameModuleFactory;

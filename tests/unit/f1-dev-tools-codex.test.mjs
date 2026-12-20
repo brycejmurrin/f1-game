@@ -242,7 +242,7 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     "check-changes": "42506e2e5bfdbdb590de0bfbf07f47dfff7edf0fd6d7e83a07d83e19aa9cac3c",
     "runtime-hunt": "fa780c0f80af9ad8fca9a8fd5a98e18fd1d32a3abe460cf56fbc7a51b7695d19",
     "agent-view": "470b785bafd4f35dcf05a4a144a7d22fb15f73bcbd97891d2354568d85b44ed3",
-    "survey-ui-matrix": "6bd002e90d4f68cc2628f1f03f36aa1313e65364bf68358bc117623478b682c3",
+    "survey-ui-matrix": "fe911e247e101a188bdc0e1f304486fde07b359259307d13128a69c4536f27f2",
     "renderer-debug": "705923df6815dcc01734b89ee38375d78ebdef709c695855180d8450c947f51a",
     "tune-physics": "2fd00a885390b48f0c3762fe634117e8af0aa11d3ba54ed3b0fa542f78283bd6",
     "ai-racecraft": "4aeb5f165b197b0f8ddf141f9e35792db0a0cdf20e825159789f0a183667689a",
@@ -257,7 +257,7 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     "audio-debug": "0d44b03f6541573fe538ce6fe9411ab76caee54be8e7e9b19c6b61110d3f3055",
     "asset-pack": "1f8235b03c7d53fac27dcddb2d0c12edaca6bad7602c246136ae0c9ff111137e",
     "data-hub": "aa086ac2d8522e49544396bb3c648dd074f1b024e457ce77d72543427ab8170c",
-    "ui-menu-a11y": "ca0e716017d660accd2a58ff85e7a7a1f7149bbe1558a5dc7f3eaa452482630a",
+    "ui-menu-a11y": "ae0fe10a05d6c702ed82d88956edcc7dced55b177f1afa0568547e4afaa1c1dc",
     "pwa-cache-service-worker": "fa4daebc4fcf8312cb04a23a7bd11e14dba444d57f80b8255affd0f48c996109"
   };
   const router = fs.readFileSync(path.join(out, "skills/f1-dev-tools/SKILL.md"), "utf8");

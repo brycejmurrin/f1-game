@@ -13,6 +13,7 @@ const { vpW, vpH, teamCss, replayGhost, motionReduced } = deps;
 const els = G.els;
 const mm = els.minimap.getContext("2d");
 let minimapBg = null;         // offscreen canvas with pre-rendered track shape
+let _mmDrawn = false;         // the map canvas carries data-drawn: set at the first blit, cleared by invalidate
 let minimapBgKey = "";        // cssW|cssH|ratio it was rendered for — NOT the
                               // derived (W,H): 140css@2x and 280css@1x share a
                               // bitmap size but need different path transforms
@@ -245,6 +246,8 @@ function drawMinimap() {
   mm.setTransform(ratio, 0, 0, ratio, 0, 0);
   mm.clearRect(0, 0, cssW, cssH);
   mm.drawImage(minimapBg, 0, 0, cssW, cssH);
+  // First real blit: css/hud.css hides #minimap:not([data-drawn]) so no empty framed box paints before it (#13926)
+  if (!_mmDrawn) { _mmDrawn = true; els.minimap.setAttribute?.("data-drawn", ""); }
   const map = track.map, n = map.length;
   // THE NaN AMPLIFIER. `Math.floor(NaN) % n` is NaN, `map[NaN]` is undefined,
   // and `p[0]` then throws — so ANY car whose `s` goes non-finite turns a
@@ -383,7 +386,7 @@ function mmPitMark(ctx, x, y, r, fill, letter = "P", ring = false) {
 return {
   draw: drawMinimap,
   // GameHud.invalidateMap (loadTrack) drops the outline so it re-renders for the new circuit.
-  invalidate() { minimapBg = null; },
+  invalidate() { minimapBg = null; _mmDrawn = false; els.minimap.removeAttribute?.("data-drawn"); },
 };
 }
 

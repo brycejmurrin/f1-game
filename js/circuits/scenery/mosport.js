@@ -13,7 +13,7 @@
 
    Block -> brief row (§4) map:
      1  palette + local helpers             (§2 atmosphere, §6 modelling notes)
-     2  s 0.005  +1 13  pit block, motorhome row, broadcast, camera tower
+     2  s 0.970-0.004 +1  pit block (the pit building, on the bay row), broadcast, camera tower
      3  s 0.010  -1 18  start/finish stands, hoarding, gantry
      4  s 0.0183 -1 11  Turn One, the top of the descent
      5  s 0.0467 +1 16  Turn 1 infield — kept OPEN so the drop shows
@@ -56,7 +56,7 @@
         grandstandEx, spectatorHill, indexSolid,
         guardrail, fence, tyreWall, marshalPost, cameraTower, broadcastCompound,
         billboard, sponsorHoarding, gantry, groundPatch,
-        place, ridge, circuitKit } = api;
+        place, ridge, circuitKit, track, ds, addBox } = api;
 
       // 1. PALETTE + LOCAL HELPERS
       //    Bright North American summer: warmer and more saturated than
@@ -132,36 +132,104 @@
         specimen(K(s + 0.004), -1, 24, seed);
       };
 
-      // 2. s 0.005 +1 13 — PIT BLOCK, PADDOCK, BROADCAST, CAMERA TOWER
+      // 2. s 0.970–0.004 +1 — PIT BLOCK, PADDOCK, BROADCAST, CAMERA TOWER
       //    §4: ONE long low flat-roofed garage run, club scale, NO tower
-      //    stack. A short motorhome row behind it. Highest point of the lap.
-      //    Wave-6: pit run is a required modelGroup (club-scale CTMP paddock).
+      //    stack. Highest point of the lap.
+      //    It IS the pit building (`def.pit.building`): the engine keeps the
+      //    lane, the twelve team bays and their door frames and drops its own
+      //    garage shell, so the run stands ON the bay row, read off
+      //    `track.pit` (it was a 128 m box centred on the start line: 4 m
+      //    onto the lane, short of the first 52 m of bays, 48 m past the last).
+      //    The row here falls 3.2 m and bows 0.63 m toward the lane, and the
+      //    group is tested as ONE box: off the lane by 0.3 m, over every bay
+      //    front within 1 m. So the block is STRAIGHT in plan — its front Q
+      //    behind the chord through the row's two ends, which is 0.35 m behind
+      //    the garage line at the end bays and 0.98 m at the middle ones — and
+      //    pitched in six runs that follow the floor. Q passes from 0.334 to
+      //    0.370 (measured; outside it the build fails loudly: the group is
+      //    superseded, or `invalid` for a bay it does not cover). It cannot
+      //    run past the row: the lane turns into Turn One there and every
+      //    metre of overhang costs 3 cm of that window. So the short annex
+      //    stands behind the north end instead of beyond it, footed down the
+      //    paddock slope.
       {
-        const a = anchor(K(0.0000), 1, 18);
-        const foot = a.c.slice();
-        const gy = groundAt(foot[0], foot[2]);
-        if (gy != null) foot[1] = Math.max(foot[1], gy - 0.12);
-        const b = [a.r, a.u, a.t];
-        modelGroup("mosport-pit-garages", {
-          center: vadd(foot, a.u, 4.0), size: [18, 12, 140], basis: b,
-        }, (stage) => {
-          // One continuous flat-roofed garage run — club scale, no tower stack.
-          seat.box(stage, vadd(foot, a.u, 2.7), [12, 5.4, 128], WALL, b);
-          seat.box(stage, vadd(foot, a.u, 5.55), [13.2, 0.35, 130], ROOF, b);
-          // Door bays along the track face (open stalls reading as garages).
-          for (let i = 0; i < 14; i++) {
-            const p = vadd(vadd(foot, a.t, (i - 6.5) * 8.8), a.r, -6.1);
-            seat.box(stage, vadd(p, a.u, 2.2), [0.25, 4.0, 6.4],
-              i & 1 ? WALL_2 : [0.22, 0.23, 0.24], b);
+        const P = track.pit, row = P.row, L = track.total, S = P.side, G = P.off.workOut, bays = row.boxes;
+        const arc = (s) => ((s % L) + L) % L, span = arc(row.s1 - row.s0);
+        const Q = 0.354, ROOM = 13.2, BACK = 14.4, E = 0.6, FOOT = -1.4, CEIL = 5.35, RUNS = 6, DARK = [0.22, 0.23, 0.24];
+        // A point ON the garage line at arc s, on the pit floor.
+        const onLine = (s) => {
+          const kf = arc(s) / ds, k = Math.round(kf), a = anchor(k, S, G);
+          return { p: vadd(vadd(a.c, a.t, (kf - k) * ds), a.u, 0.33), r: a.r };
+        };
+        // The plan frame: C along the chord from the first bay to the last, R the track's right, both level.
+        const A = onLine(row.s0).p, B = onLine(row.s0 + span).p, rm = onLine(row.s0 + span / 2).r;
+        const LC = Math.hypot(B[0] - A[0], B[2] - A[2]), C = [(B[0] - A[0]) / LC, 0, (B[2] - A[2]) / LC];
+        const rd = rm[0] * C[0] + rm[2] * C[2], rl = Math.hypot(rm[0] - rd * C[0], rm[2] - rd * C[2]);
+        const R = [(rm[0] - rd * C[0]) / rl, 0, (rm[2] - rd * C[2]) / rl];
+        const zOf = (p) => (p[0] - A[0]) * C[0] + (p[2] - A[2]) * C[2];
+        // Run j of RUNS: its floor joins the garage line's own height at both of its ends, so the
+        // roofline follows the fall (0.4 % at the first bay, 4.8 % at the last) without a step.
+        // x runs back from the chord, y up from the floor, z along from the run's start. Every
+        // other run stands 3 cm (TrackGeom.MIN_SEP) higher and further back: each laps the next
+        // by 8 cm (see garages), and two laps on one plane are what the coplanar sweep ratchets.
+        const run = (j) => {
+          const p0 = onLine(row.s0 + span * j / RUNS).p, p1 = onLine(row.s0 + span * (j + 1) / RUNS).p;
+          const z0 = zOf(p0), dz = zOf(p1) - z0, dy = p1[1] - p0[1], len = Math.hypot(dz, dy);
+          const T = [C[0] * dz / len, dy / len, C[2] * dz / len];
+          const U = [R[1] * T[2] - R[2] * T[1], R[2] * T[0] - R[0] * T[2], R[0] * T[1] - R[1] * T[0]];
+          const o = [A[0] + C[0] * z0, p0[1], A[2] + C[2] * z0], sep = (j & 1) * 0.03;
+          return { len, z: (p) => (zOf(p) - z0) * len / dz, b: [R, U, T],
+                   at: (x, y, z) => vadd(vadd(vadd(o, R, S * (x + sep)), U, y + sep), T, z) };
+        };
+        // One emitter, run twice: without a stage it only measures, so the declared box IS the built one
+        // (the lane guard and the bay cover both read that box, and its front has centimetres to spare).
+        const ext = [1e9, -1e9, 1e9, -1e9, 1e9, -1e9];
+        const slab = (stage, f, x0, x1, y0, y1, z0, z1, col) => {
+          if (stage) return addBox(stage, f.at((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), [x1 - x0, y1 - y0, z1 - z0], col, f.b);
+          for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) {
+            const p = f.at(x, y, z), v = [p[0] * R[0] + p[2] * R[2], p[1], p[0] * C[0] + p[2] * C[2]];
+            for (let i = 0; i < 3; i++) { ext[2 * i] = Math.min(ext[2 * i], v[i]); ext[2 * i + 1] = Math.max(ext[2 * i + 1], v[i]); }
           }
-          // Short annex at the north end of the block (race admin / tech).
-          const annex = vadd(foot, a.t, 72);
-          seat.box(stage, vadd(annex, a.u, 2.1), [9, 4.2, 18], WALL_2, b);
-          seat.box(stage, vadd(annex, a.u, 4.35), [9.8, 0.3, 19], ROOF, b);
-        }, { required: true });
+        };
+        const garages = (stage) => {
+          for (let j = 0; j < RUNS; j++) {
+            // A run's ends stand square to its own pitch, so as the fall steepens two neighbours
+            // part at the roofline (6 cm at the last joint): each run laps the next by 8 cm.
+            const f = run(j), last = j === RUNS - 1, z0 = j ? 0 : -E, z1 = f.len + (last ? E : 0.08);
+            // One continuous flat-roofed garage run — club scale, no tower stack. Hollow over the
+            // engine's bays: a roof, a fascia band above their lintels, a back wall behind their rooms.
+            // The band starts at 5.35 m: a bay's room is level, so on the 4.7 % of the last
+            // bay its ceiling stands 5.29 m over the pitched floor at its downhill end.
+            slab(stage, f, Q, BACK + 0.6, 5.65, 6.0, z0, z1, ROOF);
+            slab(stage, f, Q + 0.1, BACK, CEIL, 5.65, z0, z1, WALL);
+            slab(stage, f, ROOM, BACK, FOOT, CEIL, z0, z1, WALL);
+            // The end walls, clear of the first and the last bay's room (the pad falls away
+            // 0.9 m within a metre of the first bay, so every wall is footed below it).
+            if (!j) slab(stage, f, Q + 0.1, ROOM, FOOT, CEIL, z0, z0 + 0.3, WALL);
+            if (last) slab(stage, f, Q + 0.1, ROOM, FOOT, CEIL, z1 - 0.3, z1, WALL);
+            // Door bays (the stalls' two-tone doors) — on the paddock face now: the lane face is the engine's.
+            for (let i = 0; i < bays.length - 2; i++) {
+              if (Math.floor(i * RUNS / bays.length) !== j) continue;
+              const zc = f.z(onLine(bays[i].s).p);
+              slab(stage, f, BACK, BACK + 0.15, -0.1, 4.0, zc - 3.2, zc + 3.2, i & 1 ? WALL_2 : DARK);
+            }
+            // Short annex at the north end of the block (race admin / tech), behind the last two
+            // bays; 3.5 m short of the end wall, clear of the tree that stands off that corner.
+            if (last) {
+              slab(stage, f, BACK - 0.2, BACK + 9, -3.8, 4.2, z1 - 21.5, z1 - 3.5, WALL_2);
+              slab(stage, f, BACK, BACK + 9.4, 4.2, 4.5, z1 - 22, z1 - 3, ROOF);
+            }
+          }
+        };
+        garages(null);
+        const mid = (i) => (ext[2 * i] + ext[2 * i + 1]) / 2;
+        modelGroup("mosport-pit-garages", {
+          center: [R[0] * mid(0) + C[0] * mid(2), mid(1), R[2] * mid(0) + C[2] * mid(2)],
+          size: [ext[1] - ext[0], ext[3] - ext[2], ext[5] - ext[4]], basis: [R, [0, 1, 0], C],
+        }, garages, { required: true });
+        // Paddock apron behind the garages — gravel-grey club tarmac.
+        groundPatch(Math.round(arc(row.s0 + span / 2) / ds), S, G + 16, [36, 0.18, 104], TARMACISH);
       }
-      // Paddock apron behind the garages — gravel-grey club tarmac.
-      groundPatch(K(0.0000), 1, 32, [36, 0.18, 104], TARMACISH);
       // Motorhome row omitted: awning posts bury on the paddock verge slope
       // (ground-audit 0.26–0.56 m). Club garages + broadcast already carry mass.
       broadcastCompound(K(0.0180), 1, 30, { vanCol: WALL_2 });

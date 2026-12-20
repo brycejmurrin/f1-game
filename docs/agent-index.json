@@ -821,6 +821,7 @@
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
         "tests/unit/boost-hold-restart-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/cam-surge-hold.test.mjs",
         "tests/unit/camera-mode-scope.test.mjs",
@@ -1008,6 +1009,7 @@
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
         "tests/unit/boost-hold-restart-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/cam-surge-hold.test.mjs",
         "tests/unit/camera-mode-scope.test.mjs",
@@ -1174,6 +1176,7 @@
         "tests/unit/apex-hook-guards-vm.test.mjs",
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/collisions-deep-vm.test.mjs",
         "tests/unit/collisions-vm.test.mjs",
@@ -1898,6 +1901,7 @@
         "tests/unit/career-used-count.test.mjs",
         "tests/unit/daily-challenge-history-weeks.test.mjs",
         "tests/unit/daily-challenge.test.mjs",
+        "tests/unit/daily-grid.test.mjs",
         "tests/unit/damage.test.mjs",
         "tests/unit/debris-opts.test.mjs",
         "tests/unit/driving-coach-lazy.test.mjs",
@@ -2098,6 +2102,7 @@
         "tests/unit/lamp-mast-placement.test.mjs",
         "tests/unit/lod-census.test.mjs",
         "tests/unit/pit-complex.test.mjs",
+        "tests/unit/pit-own-building.test.mjs",
         "tests/unit/pit-signs.test.mjs",
         "tests/unit/prop-clipping.test.mjs",
         "tests/unit/props-hi-detail.test.mjs",
@@ -2747,6 +2752,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/tunnel-send.js",
+      "global": "GameAudioTunnel",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/venue.js",
       "global": "GameAudioVenue",
       "roster": "LAZY_AUDIO"
@@ -3170,6 +3180,11 @@
       "path": "js/career/restore-points.js",
       "global": "CareerRestorePoints",
       "roster": "tag"
+    },
+    {
+      "path": "js/career/rival-heat.js",
+      "global": "RivalHeat",
+      "roster": "LAZY_RACE_SESSION"
     },
     {
       "path": "js/career/save-file.js",
@@ -4174,7 +4189,7 @@
     {
       "path": "js/garage/livery-design-editor.js",
       "global": "GarageLiveryDesignEditor",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/pit-crew.js",
@@ -4234,7 +4249,7 @@
     {
       "path": "js/garage/setup-experiments.js",
       "global": "SetupExperiments",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/setup-presets.js",
@@ -4244,12 +4259,12 @@
     {
       "path": "js/garage/setup-sheet.js",
       "global": "SetupUI",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/setup-trials.js",
       "global": "SetupTrials",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/setup-tune.js",
@@ -4460,6 +4475,11 @@
       "path": "js/lighting/profiles.js",
       "global": "LightStore",
       "roster": "tag"
+    },
+    {
+      "path": "js/lighting/sunset-progress.js",
+      "global": "SunsetProgress",
+      "roster": "LAZY_RACE_SESSION"
     },
     {
       "path": "js/lighting/track-lights.js",
@@ -4892,6 +4912,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/race/daily-grid.js",
+      "global": "DailyGrid",
+      "roster": "LAZY_RESULTS_SHEET"
+    },
+    {
       "path": "js/race/damage-handling.js",
       "global": "DamageHandling",
       "roster": "LAZY_RACE_SESSION"
@@ -4992,6 +5017,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/pit-delta.js",
+      "global": "PitDelta",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/pit-geom.js",
       "global": "PitGeom",
       "roster": "LAZY_RACE_SESSION"
@@ -5077,6 +5107,11 @@
       "roster": "LAZY_REAL_RACE"
     },
     {
+      "path": "js/race/real-weekend.js",
+      "global": "RealWeekend",
+      "roster": "LAZY_REAL_RACE"
+    },
+    {
       "path": "js/race/reliability.js",
       "global": "Reliability",
       "roster": "LAZY_RACE_SESSION"
@@ -5089,6 +5124,11 @@
     {
       "path": "js/race/retired-card.js",
       "global": "RetiredCard",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
+      "path": "js/race/rubber-level.js",
+      "global": "RubberLevel",
       "roster": "LAZY_RACE_SESSION"
     },
     {
@@ -5300,6 +5340,11 @@
       "path": "js/render/shared/lamp-chunks.js",
       "global": "LampChunks",
       "roster": "tag"
+    },
+    {
+      "path": "js/render/shared/lamp-streak.js",
+      "global": "LampStreak",
+      "roster": "DEFERRED:three"
     },
     {
       "path": "js/render/shared/light-budget.js",
@@ -5922,9 +5967,19 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/first-lap.js",
+      "global": "FirstLap",
+      "roster": "LAZY_UI_PRESETS"
+    },
+    {
       "path": "js/ui/flags.js",
       "global": "Flags",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/ghost-challenge-card.js",
+      "global": "GhostChallengeCard",
+      "roster": "LAZY_RESULTS_SHEET"
     },
     {
       "path": "js/ui/home-world.js",

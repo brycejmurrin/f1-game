@@ -14,6 +14,7 @@
 // CLI: node tools/ui/layout-audit.mjs --gallery | --screen=ID | --list | --report
 import { imageSize } from "./issue-shots.mjs";
 import { menuReady, previewMapSettled } from "./menu-readiness.mjs";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { escapeHtml as galleryEscape, screenshotCard, renderGallery } from "../lib/screenshot-gallery.cjs";
 import path from "node:path";
@@ -40,6 +41,82 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const DEFAULT_OUT = path.join(ROOT, "artifacts", "layout-audit", "gallery");
 
 export { SCREENS, VIEWPORTS, OVERLAY_IDS, listScreenIds, getScreen, pickScreens, pickViewports };
+
+// ── The UI archive profile (#13770): `layout-audit --gallery --archive`. The off-repo archive
+// (brycejmurrin/f1-game-ui-archive) names its shots in kebab case; this map is the one bridge from a SCREENS id.
+// The issue verified camera-tuner, settings-a11y and datahub-telemetry; the rest follow the same word split.
+export const ARCHIVE_NAMES = Object.freeze({
+  photostudio: "photo-studio", photostudiocircuit: "photo-studio-circuit", title: "title", select: "circuit-select",
+  garage: "garage", "season-setup": "season-setup", career: "career", datahub: "datahub",
+  trackdesigner: "track-designer", howtoplay: "how-to-play", settings: "settings",
+  settingscontrols: "settings-controls", settingsdriving: "settings-driving", settingsdisplay: "settings-display",
+  settingsgraphics: "settings-graphics", settingsvisual: "settings-visual", settingsprogress: "settings-progress",
+  settingscredits: "settings-credits", settingsfiles: "settings-files", settingspractice: "settings-practice",
+  settingsstrategy: "settings-strategy", settingsreview: "settings-review", settingsappearance: "settings-appearance",
+  settingsa11y: "settings-a11y", vsfriend: "vs-friend", teampicker: "team-picker", racesettings: "race-settings",
+  duelpicker: "duel-picker", results: "results", pause: "pause", hud: "hud", hudpause: "hud-pause",
+  trackdetail: "track-detail", quali: "quali", standings: "standings", customize: "customize", advanced: "advanced",
+  audioset: "audio-settings", spotify: "spotify", loading: "loading", careerguide: "career-guide", bench: "bench",
+  careerhub: "career-hub", careerhistory: "career-history", careeroffers: "career-offers",
+  garagelivery: "garage-livery", garageteam: "garage-team", datatelemetry: "datahub-telemetry",
+  dataschedule: "datahub-schedule", lightingtuner: "lighting-tuner", cameratuner: "camera-tuner",
+  flybyeditor: "flyby-editor", lightingtunerfly: "lighting-tuner-fly", photocontrols: "photo-controls",
+  datastandings: "datahub-standings", dataresults: "datahub-results", datalive: "datahub-live",
+  dataexport: "datahub-export", resultsseason: "results-season", hudtouch: "hud-touch", hudbuttons: "hud-buttons",
+  garagewheels: "garage-wheels", hudmanual: "hud-manual",
+});
+// Archive shots no SCREENS entry opens yet: listed in the plan so the gap is visible, never silently dropped.
+export const ARCHIVE_UNMAPPED = Object.freeze(["pause-quit-confirm"]);
+// The axes {default, bryce} × {portrait, landscape, desktop}. bryce-* phone cells boot on his live settings export
+// (seedOwnerProfile); his desktop is the 16-inch MacBook Pro cell.
+export const ARCHIVE_VIEWPORTS = Object.freeze({
+  default: Object.freeze({ portrait: "ios-iphone-portrait", landscape: "ios-iphone-landscape", desktop: "desktop-1440x900" }),
+  bryce: Object.freeze({ portrait: "bryce-portrait", landscape: "bryce-standalone", desktop: "desktop-macbook-pro-16-m4" }),
+});
+
+/** The archive name for a SCREENS id; throws on an id the map does not cover (a new screen must be named here). */
+export function archiveName(id) {
+  const name = ARCHIVE_NAMES[id];
+  if (!name) throw new Error(`no archive name for screen "${id}": add it to ARCHIVE_NAMES in tools/ui/menu-capture.mjs`);
+  return name;
+}
+
+/** The archive VIEWPORTS entries, in profile × form order. */
+export function archiveViewports() {
+  return Object.values(ARCHIVE_VIEWPORTS).flatMap((forms) => pickViewports(VIEWPORTS, Object.values(forms).join(",")));
+}
+
+/** Browser-free plan of the archive matrix: one row per screen × profile × form, with the archive name. */
+export function archivePlan(screens = SCREENS) {
+  const rows = [];
+  for (const [profile, forms] of Object.entries(ARCHIVE_VIEWPORTS)) {
+    for (const [form, viewport] of Object.entries(forms)) {
+      for (const s of screens) rows.push({ archive: archiveName(s.id), screen: s.id, profile, form, viewport });
+    }
+  }
+  return rows;
+}
+
+/** A gallery row's archive fields (manifest.json under --archive); a non-archive viewport gets nulls. */
+export function archiveCell(row) {
+  for (const [profile, forms] of Object.entries(ARCHIVE_VIEWPORTS)) {
+    for (const [form, viewport] of Object.entries(forms)) {
+      if (row.viewport === viewport || row.viewport.startsWith(`${viewport}@`)) {
+        return { archive: ARCHIVE_NAMES[row.screen] || null, profile, form };
+      }
+    }
+  }
+  return { archive: ARCHIVE_NAMES[row.screen] || null, profile: null, form: null };
+}
+
+export function printArchivePlan(screens = SCREENS, log = console.log) {
+  const rows = archivePlan(screens);
+  log(rows.map((r) => `${r.archive.padEnd(22)} ${r.screen.padEnd(19)} ${r.profile.padEnd(8)} ${r.form.padEnd(10)} ${r.viewport}`).join("\n"));
+  log(`\n${rows.length} cells = ${screens.length} screens x ${Object.keys(ARCHIVE_VIEWPORTS).length} profiles x 3 forms` +
+    ` (dry run: no browser)`);
+  log(`archive shots with no SCREENS id: ${ARCHIVE_UNMAPPED.join(", ")}`);
+  return rows;
+}
 
 export function listViewports() {
   return VIEWPORTS.map(([name, , why]) => ({ name, why }));
@@ -84,6 +161,58 @@ export function cellRecorded(outDir, screenId, vpName, options) {
     const dpr = options.deviceScaleFactor || 1;
     return size?.type === "png" && size.width === options.viewport.width * dpr && size.height === options.viewport.height * dpr;
   } finally { fs.closeSync(fd); }
+}
+
+// ── Resume by content (#13909 m3). A file on disk says only that a shot was once taken; the hash says what it
+// showed. `cellHash` covers the DOM JSON (boxes and STYLE_KEYS), the root's innerText, the html/body dataset and
+// class, the `?v=` stylesheet hrefs, and the paint keys collectDomInfo carries none of (background-image, border,
+// text styling). A cell whose hash matches the prior manifest's keeps its PNG; a map-axis screen paints a canvas
+// the hash cannot see, so it always re-shoots.
+export function isCanvasScreen(screen) {
+  return !!(screen && (screen.mapAxis || screen.canvas));
+}
+
+/** In-page (page.evaluate): what a shot shows beyond collectDomInfo. No Node closures. */
+export function pageFingerprint(rootSel) {
+  const root = document.querySelector(rootSel);
+  const tag = (el) => (el ? JSON.stringify([el.className, { ...el.dataset }]) : "");
+  const hrefs = [...document.querySelectorAll('link[rel~="stylesheet"]')].map((l) => l.getAttribute("href"));
+  const paint = [];
+  if (root) {
+    for (const el of [root, ...root.querySelectorAll("*")].slice(0, 5000)) {
+      const cs = getComputedStyle(el);
+      paint.push([cs.backgroundImage, cs.border, cs.borderRadius, cs.boxShadow, cs.fontFamily, cs.textTransform,
+        cs.letterSpacing, cs.textAlign, cs.textShadow, cs.textOverflow, cs.whiteSpace].join("|"));
+    }
+  }
+  return { text: root ? root.innerText : null, html: tag(document.documentElement), body: tag(document.body), hrefs, paint };
+}
+
+/** The content hash of one opened cell: 16 hex of sha256 over the DOM JSON and the fingerprint. */
+export function cellHash(dom, fingerprint) {
+  return crypto.createHash("sha256").update(JSON.stringify([dom, fingerprint])).digest("hex").slice(0, 16);
+}
+
+/** The prior run's cells by file base: { hash, shotBuild } from outDir/manifest.json; empty when absent or unreadable. */
+export function readPriorCells(outDir) {
+  const prior = new Map();
+  let manifest;
+  try { manifest = JSON.parse(fs.readFileSync(path.join(outDir, "manifest.json"), "utf8")); } catch { return prior; }
+  for (const c of manifest?.cells || []) {
+    if (!c || !c.screen || !c.viewport || !c.shot || c.skipped) continue;
+    prior.set(cellFileBase(c.screen, c.viewport, manifest.lang), { hash: c.hash || null, shotBuild: c.shotBuild ?? manifest.build ?? null });
+  }
+  return prior;
+}
+
+/**
+ * One cell's plan before any browser work: "resume" (keep the files, open nothing; `resume: "files"` only — the
+ * former file-existence resume), "check" (open it, re-shoot only if its hash moved) or "shoot".
+ */
+export function cellPlan({ force = false, resume = "content", recorded = false, prior = null, canvas = false } = {}) {
+  if (force) return "shoot";
+  if (resume === "files" && recorded) return "resume";
+  return recorded && !canvas && prior?.hash ? "check" : "shoot";
 }
 
 function resolveViewport(name) {
@@ -245,14 +374,20 @@ export async function captureOpenScreen(page, screen, { insets, requireReady } =
   await applyInsets(page, insets);
 }
 
-export async function writeMenuCapture(page, screen, outDir, vpName, lang = null) {
+/**
+ * Write one cell's DOM JSON and shot. `reuseHash` (#13909 m3): the prior run's hash for this cell; when the open
+ * screen hashes the same, the PNG on disk is kept and no screenshot is taken (`reused: true`).
+ */
+export async function writeMenuCapture(page, screen, outDir, vpName, lang = null, { reuseHash = null } = {}) {
   fs.mkdirSync(path.join(outDir, "shots"), { recursive: true });
   fs.mkdirSync(path.join(outDir, "dom"), { recursive: true });
   const paths = cellPaths(outDir, screen.id, vpName, lang);
   const dom = await page.evaluate(collectDomInfo, { root: screen.root });
+  const hash = cellHash(dom, await page.evaluate(pageFingerprint, screen.root));
   fs.writeFileSync(paths.dom, JSON.stringify(dom, null, 2));
-  await page.screenshot({ path: paths.png, timeout: 300000 });
-  return { ...paths, domData: dom };
+  const reused = !!reuseHash && reuseHash === hash && !isCanvasScreen(screen);
+  if (!reused) await page.screenshot({ path: paths.png, timeout: 300000 });
+  return { ...paths, domData: dom, hash, reused };
 }
 
 /**
@@ -332,6 +467,11 @@ export async function runMenuGallery(opts = {}) {
   const scales = opts.scales ?? [null];
   const circuitsAxis = opts.circuits ?? [];
   const onCell = opts.onCell || ((msg) => console.log(msg));
+  // "content" (default): open every recorded cell and keep its shot only when its hash is unchanged (#13909 m3).
+  // "files": the fast file-existence resume, stale across builds; a fully recorded viewport opens no context.
+  const resume = opts.resume || process.env.APEX_GALLERY_RESUME || "content";
+  const build = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).build;
+  const prior = readPriorCells(outDir);
 
   fs.mkdirSync(path.join(outDir, "shots"), { recursive: true });
   fs.mkdirSync(path.join(outDir, "dom"), { recursive: true });
@@ -342,7 +482,30 @@ export async function runMenuGallery(opts = {}) {
   let browser;
   const rows = [];
   const queue = [];
-  for (const vp of viewports) for (const sc of scales) queue.push([vp, sc]);
+  const expanded = expandScreens(screens, circuitsAxis);
+  const planOf = (screen, vpName, vpOpts) => {
+    const p = prior.get(cellFileBase(screen.id, vpName, opts.lang)) || null;
+    const recorded = !force && cellRecorded(outDir, screen.id, vpName, { ...vpOpts, lang: opts.lang });
+    return { plan: cellPlan({ force, resume, recorded, prior: p, canvas: isCanvasScreen(screen) }), prior: p };
+  };
+  const resumedCell = (screen, vpName, why, p) => {
+    const paths = cellPaths(outDir, screen.id, vpName, opts.lang);
+    return { viewport: vpName, why, screen: screen.id, screenName: screen.name, shot: paths.relShot, dom: paths.relDom,
+      skipped: false, resumed: true, hash: p?.hash || null, shotBuild: p?.shotBuild ?? null };
+  };
+  for (const vp of viewports) {
+    for (const sc of scales) {
+      // #13909 m2: a viewport with every cell resumed from disk opens no context and boots no page.
+      const vpName = vp[0] + scaleTag(sc);
+      if (expanded.length && expanded.every((s) => planOf(s, vpName, vp[1]).plan === "resume")) {
+        for (const s of expanded) {
+          const cell = resumedCell(s, vpName, vp[2], planOf(s, vpName, vp[1]).prior);
+          rows.push(cell);
+          onCell(`${cell.screen.padEnd(13)} ${vpName.padEnd(28)} resumed ${cell.shot}`);
+        }
+      } else queue.push([vp, sc]);
+    }
+  }
 
   async function sweepViewport(vpEntry, scale) {
     const [baseName, vpOpts, why, insets] = vpEntry;
@@ -357,7 +520,6 @@ export async function runMenuGallery(opts = {}) {
     } catch (e) {
       onCell(`${vpName}: BOOT FAILED — ${e.message.split("\n")[0]}`);
     }
-    const expanded = expandScreens(screens, circuitsAxis);
     let raceUp = false;   // the last captured cell left a live Monza race this one may reuse
     for (const screen of expanded) {
       const cell = { viewport: vpName, why, screen: screen.id, screenName: screen.name };
@@ -367,12 +529,9 @@ export async function runMenuGallery(opts = {}) {
         onCell(`${cell.screen.padEnd(13)} ${vpName.padEnd(28)} SKIPPED: boot failed`);
         continue;
       }
-      if (!force && cellRecorded(outDir, screen.id, vpName, { ...vpOpts, lang: opts.lang })) {
-        const paths = cellPaths(outDir, screen.id, vpName, opts.lang);
-        cell.shot = paths.relShot;
-        cell.dom = paths.relDom;
-        cell.skipped = false;
-        cell.resumed = true;
+      const { plan, prior: p } = planOf(screen, vpName, vpOpts);
+      if (plan === "resume") {
+        Object.assign(cell, resumedCell(screen, vpName, why, p));
         rows.push(cell);
         onCell(`${cell.screen.padEnd(13)} ${vpName.padEnd(28)} resumed ${cell.shot}`);
         continue;
@@ -380,24 +539,29 @@ export async function runMenuGallery(opts = {}) {
       try {
         if (await prepareCell(page, screen, { raceUp, base: srv.url, lang: opts.lang })) cell.raceReused = true;
         await captureOpenScreen(page, screen, { insets, requireReady: opts.requireReady });
-        const written = await writeMenuCapture(page, screen, outDir, vpName, opts.lang);
+        const written = await writeMenuCapture(page, screen, outDir, vpName, opts.lang,
+          { reuseHash: plan === "check" ? p.hash : null });
         cell.shot = written.relShot;
         cell.dom = written.relDom;
+        cell.hash = written.hash;
+        cell.reused = written.reused;
+        cell.shotBuild = written.reused ? p.shotBuild ?? null : build;
       } catch (e) {
         cell.skipped = e.message.split("\n")[0].slice(0, 120);
       }
       raceUp = !cell.skipped && screen.race === "live";
       rows.push(cell);
       onCell(`${cell.screen.padEnd(13)} ${vpName.padEnd(28)} ` +
-        (cell.skipped ? `SKIPPED: ${cell.skipped}` : `shot ${cell.shot}  dom ${cell.dom}`));
+        (cell.skipped ? `SKIPPED: ${cell.skipped}` : `${cell.reused ? "reused" : "shot"} ${cell.shot}  dom ${cell.dom}`));
     }
     await ctx.close();
   }
 
   try {
-    // Both launches sit inside the try: a Chromium launch failure still closes the server.
-    srv = await deps.startStaticServer(ROOT);
-    browser = await deps.launchChromium({ args: ["--use-angle=swiftshader", "--hide-scrollbars"] });
+    // Both launches sit inside the try: a Chromium launch failure still closes the server. Nothing queued (every
+    // viewport resumed from disk) launches nothing.
+    if (queue.length) srv = await deps.startStaticServer(ROOT);
+    if (queue.length) browser = await deps.launchChromium({ args: ["--use-angle=swiftshader", "--hide-scrollbars"] });
     const workers = Array.from({ length: Math.min(jobs, queue.length) }, async () => {
       while (queue.length) {
         const job = queue.shift();
@@ -413,18 +577,24 @@ export async function runMenuGallery(opts = {}) {
 
   const manifest = {
     when: new Date().toISOString(),
-    build: JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).build,
+    build,
+    resume,
     lang: opts.lang || null,
     viewports: viewports.map(([n, , w]) => ({ name: n, why: w })),
     screens: screens.map((s) => ({ id: s.id, name: s.name, root: s.root })),
+    archive: !!opts.archive,
     cells: rows.map((r) => ({
       screen: r.screen,
+      ...(opts.archive ? archiveCell(r) : {}),
       viewport: r.viewport,
       shot: r.shot || null,
       dom: r.dom || null,
       skipped: r.skipped || null,
       resumed: r.resumed || false,
       raceReused: r.raceReused || false,   // opened on the previous cell's live Monza race (#13769)
+      hash: r.hash || null,                 // content hash of the open screen (#13909 m3)
+      reused: r.reused || false,            // opened, hash unchanged: the prior PNG kept, no screenshot
+      shotBuild: r.shotBuild ?? null,       // the build the PNG on disk was taken on
     })),
   };
   fs.writeFileSync(path.join(outDir, "manifest.json"), JSON.stringify(manifest, null, 2));
@@ -444,7 +614,9 @@ export function reportMenuGallery(outDir = DEFAULT_OUT) {
   const done = cells.filter((c) => c.shot && !c.skipped);
   const skipped = cells.filter((c) => c.skipped);
   const resumed = cells.filter((c) => c.resumed);
-  console.log(`cells: ${cells.length}  captured: ${done.length}  resumed: ${resumed.length}  skipped: ${skipped.length}`);
+  const reused = cells.filter((c) => c.reused);
+  console.log(`cells: ${cells.length}  captured: ${done.length}  resumed: ${resumed.length}  reused: ${reused.length}` +
+    `  skipped: ${skipped.length}`);
   console.log(`out: ${outDir}`);
   if (skipped.length) {
     console.log("\nskipped:");

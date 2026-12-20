@@ -133,7 +133,7 @@ for (const warm of [false, true]) test(`coalesced teardown retires object and ow
   const events = [], geometry = { dispose() { events.push('geometry'); } };
   const mesh = { geometry, material: {}, parent: { remove() { events.push('remove'); } }, dispatchEvent(e) { events.push(e.type); } };
   const source = {}, runs = new Map([[source, [{ imesh: mesh }]]]);
-  const c = ctx({ _warmPending: warm, _ownershipFreeDepth: 0, _dropQueue: [], _coRuns: runs, _instRegistry: [mesh] }, fn(tlx, 'dropWrapper') + fn(tlx, 'flushDropped') + fn(tlx, '_coDrop'));
+  const c = ctx({ _warmPending: warm, _ownershipFreeDepth: 0, _dropQueue: [], _batchDropQueue: [], _coRuns: runs, _instRegistry: [mesh] }, fn(tlx, 'dropWrapper') + fn(tlx, 'flushDropped') + fn(tlx, '_coDrop'));
   c._coDrop(source); c._coDrop(source);
   assert.equal(runs.size, 0); assert.equal(c._instRegistry.length, 0);
   assert.equal(events.filter(e => e === 'dispose').length, warm ? 0 : 1);
@@ -148,7 +148,7 @@ for (const warm of [false, true]) test(`coalesced teardown retires object and ow
 test('releaseGeometry holds its wrappers until a scene render, bounded by DROP_LATER_MAX', () => {
   const events = [];
   const wrap = (id) => ({ id, geometry: {}, material: {}, parent: null, dispatchEvent() { events.push(id); } });
-  const c = ctx({ _warmPending: false, _ownershipFreeDepth: 0, _dropQueue: [], _dropLater: [], DROP_LATER_MAX: 3, _sceneRenders: 0, _dropStat: { held: 0, overflow: 0 } },
+  const c = ctx({ _warmPending: false, _ownershipFreeDepth: 0, _dropQueue: [], _batchDropQueue: [], _dropLater: [], DROP_LATER_MAX: 3, _sceneRenders: 0, _dropStat: { held: 0, overflow: 0 } },
     fn(tlx, 'flushDropLater') + fn(tlx, 'dropWrapper'));
   c.dropWrapper(wrap('a'), null, true); c.dropWrapper(wrap('b'), null, true);
   assert.deepEqual(events, [], 'held: no dispose before the next scene render');
@@ -169,7 +169,7 @@ test('releaseGeometry holds its wrappers until a scene render, bounded by DROP_L
 test('a held wrapper flushed under a warm in flight is released only once the warm settles', () => {
   const events = [];
   const m = { geometry: {}, material: {}, parent: null, dispatchEvent() { events.push('dispose'); } };
-  const c = ctx({ _warmPending: null, _ownershipFreeDepth: 0, _dropQueue: [], _dropLater: [], DROP_LATER_MAX: 64, _sceneRenders: 0, _dropStat: { held: 0, overflow: 0 } },
+  const c = ctx({ _warmPending: null, _ownershipFreeDepth: 0, _dropQueue: [], _batchDropQueue: [], _dropLater: [], DROP_LATER_MAX: 64, _sceneRenders: 0, _dropStat: { held: 0, overflow: 0 } },
     fn(tlx, 'flushDropLater') + fn(tlx, 'dropWrapper') + fn(tlx, 'flushDropped'));
   c.dropWrapper(m, null, true);
   c._warmPending = {}; c._sceneRenders++; c.flushDropLater(false);
@@ -183,7 +183,7 @@ test('releaseGeometry holds the coalesced run too (the instanced lit program\'s 
   const events = [];
   const run = (id) => ({ imesh: { id, geometry: { dispose() { events.push(id + ':view'); } }, material: {}, parent: null, dispatchEvent() { events.push(id); } } });
   const later = {}, now = {};
-  const c = ctx({ _warmPending: false, _ownershipFreeDepth: 0, _dropQueue: [], _dropLater: [], DROP_LATER_MAX: 64, _sceneRenders: 0, _dropStat: { held: 0, overflow: 0 },
+  const c = ctx({ _warmPending: false, _ownershipFreeDepth: 0, _dropQueue: [], _batchDropQueue: [], _dropLater: [], DROP_LATER_MAX: 64, _sceneRenders: 0, _dropStat: { held: 0, overflow: 0 },
     _coRuns: new Map([[later, [run('a')]], [now, [run('b')]]]), _instRegistry: [] },
     fn(tlx, 'flushDropLater') + fn(tlx, 'dropWrapper') + fn(tlx, '_coDrop'));
   c._coDrop(later, true); c._coDrop(now);
@@ -296,4 +296,20 @@ test('post health becomes healthy only after successful post presentation',()=>{
   const c=ctx({post:{present(){if(fail)throw new Error('post failure');}},opts:{},_postF:{},_postStrikes:1,_postHealth:{state:'recovering'}},'globalThis.present=function(){'+block+'};');
   assert.throws(()=>c.present(),/post failure/);assert.equal(c._postHealth.state,'recovering');
   fail=false;c.present();assert.equal(c._postHealth.state,'healthy');assert.equal(c._postHealth.reason,'');
+});
+
+// gap-tlx F4: _postStrikes was a lifetime counter (only retryPost() reset it), so four post-only deaths anywhere in a
+// session, each one recovered, left bloom/SSR/AA off until a manual retry. The REAL state block, death block and
+// clean-frame tally run here: a long clean run clears the strikes; a chain that keeps dying is still capped at three.
+test('post strikes: the 3-rebuild cap counts a run of deaths, not a session\'s (gap-tlx F4)',()=>{
+  const state=tlx.slice(tlx.indexOf('      let _postStrikes ='),tlx.indexOf('      const ENV_SIZE'));
+  const at=tlx.indexOf('// Post-only death:'),death=tlx.slice(at,tlx.indexOf('if (!painted) {',tlx.indexOf('_postRebuild',at)));
+  assert.ok(at>0&&/_postStrikes/.test(death),'the post-death needles moved — check this test, not the code');
+  const c=ctx({post:{},opts:{},_cancelSoftBlits(){},paintCanvas(){},persistFail(){},performance:{now:()=>0}},
+    state+';globalThis.die=function(){let painted=false;post={dispose(){}};'+death+'return _postRebuild;};globalThis.ok=()=>postClean();');
+  const run=n=>{for(let i=0;i<n;i++)c.ok();};
+  for(let i=0;i<3;i++){assert.equal(c.die(),true,`death ${i+1}: a rebuild is owed`);run(600);}
+  assert.equal(c.die(),true,'a fourth death after long clean runs still rebuilds the chain');
+  for(let i=0;i<3;i++){run(5);c.die();}
+  assert.equal(c.die(),false,'a chain that keeps dying is still capped at three rebuilds');
 });

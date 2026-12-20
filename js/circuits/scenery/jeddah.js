@@ -513,8 +513,11 @@
           }, { required: true });
         }
       }
+      // Golden twins: inland city skyline BEYOND the inland (return) strand.
+      // At 90 m the pair sat on that strand (racing ~0.54, 9 m) and the guard
+      // skipped the call; 120 m puts them 31 m past its far kerb.
       {
-        const a = anchor(K(0.295), -1, 90), b = [a.r, a.u, a.t];
+        const a = anchor(K(0.295), -1, 120), b = [a.r, a.u, a.t];
         if (!onTrack(a.c[0], a.c[2], 30)) {
           const box = (seat && seat.box) ? seat.box.bind(seat) : null;
           const put = (stage, c, sz, col) => {
@@ -533,7 +536,9 @@
               stage._mat = 0;
               put(stage, vadd(base, a.u, 132), [17, 4, 19], [0.55, 0.48, 0.28]);
             }
-            put(stage, vadd(a.c, a.u, 8), [6, 116, 10], [0.10, 0.10, 0.12]);
+            // Link sky-bridge core 0.2 m inside the glass's floor and roof planes:
+            // flush, both faces z-fought the glass over 13.8 m2 (flatCoplanar).
+            put(stage, vadd(a.c, a.u, 8.2), [6, 115.6, 10], [0.10, 0.10, 0.12]);
           }, { required: true });
         }
       }
@@ -548,9 +553,11 @@
 
       // Golden Tower hotel cue near T1 — warm-lit mid-rise facing the canyon.
       // Seated on def.turns[0] through sl(): authored K(0.055) built ~356 m
-      // past T1, on the straight.
+      // past T1, on the straight. 74 m inland sat on the return strand
+      // (racing ~0.668, 4 m) and never built; 100 m stands it 23 m beyond that
+      // road, on the city side like the golden twins.
       {
-        const a = anchor(K(sl(api.def.turns[0])), -1, 74), b = [a.r, a.u, a.t];
+        const a = anchor(K(sl(api.def.turns[0])), -1, 100), b = [a.r, a.u, a.t];
         if (!onTrack(a.c[0], a.c[2], 16)) {
           const box = (seat && seat.box) ? seat.box.bind(seat) : null;
           const put = (stage, c, sz, col) => {

@@ -26,14 +26,14 @@ The playable road uses a flat fallback. SRTM surveyed the tidal flats in 2000, t
 
 ## 4. Landmarks & surroundings by lap position
 
-Anti-clockwise: **-1 is the infield** (pit complex, unfinished marina towers)
-and **+1 is the outfield** (seawall, open water). Do not carry over the sign
+Anti-clockwise: **-1 is the infield** (main grandstand, unfinished marina
+towers) and **+1 is the outfield** (pit complex, seawall, open water). Do not carry over the sign
 convention from clockwise circuits.
 
 | s | Side | Distance | Box description |
 |---|---|---|---|
-| 0.005 | -1 | 12 | **`korea-pit-complex`** (required): F1-standard permanent pit/paddock on the harbour-side half (RacingCircuits.info). Pale fascia garage run, motorhome row, camera tower. |
-| 0.020 | +1 | 22 | **`korea-main-grandstand`** (required): permanent covered steel stand facing the pit straight; sponsor hoarding; estuary `waterBand` behind. |
+| bay row | pit side | 14.6 | **`korea-pit-complex`** (required): F1-standard permanent pit/paddock on the harbour-side half (RacingCircuits.info). Pale fascia garage run, motorhome row, camera tower. It is the def's `pit.building`: eight 22 m modules read off `track.pit`, six over the engine's twelve bays (hollow; the engine's doors, signs and canopy are the lane face) and two closed ones before the row, the fascia 1.0 m behind the garage line (0.7 m left a 0.2° heading wobble at the lap's stitch seam skewing the box 0.25 m into the lane guard on the right), 16 m deep, flat steel roof at 7 m. The engine's generic race control stays at the exit end. |
+| 0.020 | -1 | 22 | **`korea-main-grandstand`** (required): permanent covered steel stand on the infield facing the pit straight; sponsor hoarding, car park behind. The estuary `waterBand` stays on +1, beyond the paddock. |
 | 0.065 | +1 | 30 | Turn 1 exit: wide grey `runoffApron` (not gravel), `tyreWall` then `guardrail`, `marshalPost`. Pit exit lengthened around T1 in 2013 (Wikipedia). |
 | 0.083 | -1 | 15 | Turn 1–2 infield: `marshalPost`, lone `billboard`, thin `bush` on salt-bleached fill. |
 | 0.190 | +1 | 45 | Mid back straight — emptiest view: bleached `groundPatch`, distant mast, `waterBand`. No stands/trees/crowd. |
@@ -70,5 +70,8 @@ convention from clockwise circuits.
 - Final-turn footbridge with local-architecture styling — RacingCircuits.info.
 - Turn 17 wall moved back 2011 for pit-entry visibility — Wikipedia.
 
+**Pit side (checked 2026-12-19):** OpenStreetMap (ODbL), whose oneway raceway ways run in race direction, puts the "GP Pit Lane" (way 234767156) ~10 m, "Paddock/Garage" ~37 m, "GP Control Centre" ~36 m and the 16 "Team Building" blocks ~83 m on the driver's RIGHT of the start/finish straight, and the "Main Grandstand" (way 234773685) ~39 m and Stand K ~29 m on the LEFT. The def is `pit: { side: 1 }`; it was `-1` (mirrored) before. The real pit exit runs on round the outside of Turns 1-2 (OSM way 1291666918) and rejoins near built frac 0.09; the game's lane still exits before Turn 1.
+
 **UNCERTAIN (not built as fact):**
+- The pit building's storeys, length and facade. Junglim Architecture lists the F1 paddock as the Pit Building, Race Control Building, Media Center, fourteen Team Buildings and an Entrance Building ([Junglim](https://junglim.com/en/f1-korea-intl-circuit/)) and gives no dimensions; the model keeps the generic pale single-storey run.
 - Named harbour hotels, yacht clubs, or specific tower brands — Wikipedia’s “hotels and yachts” phrasing describes the *planned* temporary section, not delivered buildings. Model only generic unfinished shells.

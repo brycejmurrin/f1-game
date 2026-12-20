@@ -11,7 +11,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
-const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+const { createGame, loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 
 // `const AiDrive` lands in the context's global LEXICAL scope, not on the
@@ -2450,3 +2450,142 @@ test("pace edges match the pre-#13059 paceEdgeN on a grid (dead floor arm remove
     assert.equal(h, e ? 1 + e * 0.5 * 1.15 * (0.75 + (1.15 - 0.75) * 0.75) : 1, `hunger d=${d}`);
   }
 });
+
+
+// ---- #13592 RivalHeat: the contract rival's heat and its bounded AI modifier (js/career/rival-heat.js) ----
+// Heat updates (finish order, contact, a new rival, winter), the modifier's bounds, that it reaches ONE AI
+// car and only against the player, and determinism. Block-scoped: its own VM loader with a Career stub.
+{
+
+  function load(career, inCareer = true) {
+    const ctx = vm.createContext({ Math, console, Object, Array, Number, String, isFinite, JSON, Set });
+    seedLog(ctx);
+    ctx.window = ctx;
+    ctx.Career = { inCareer: () => inCareer, data: () => career };
+    for (const f of ["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js",
+      "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/race/sporting-regs.js",
+      "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/career/rival-heat.js"]) loadJs(ctx, f);
+    return { RH: vm.runInContext("RivalHeat", ctx), A: vm.runInContext("AiDrive", ctx) };
+  }
+
+  const careerWith = (heat, rival = "ferrari:1") => ({
+    rivalHeat: heat, mateRel: 0, rivalHeatId: rival,
+    deal: { goal: { type: "beatRival", value: rival } },
+  });
+  const ferrari = { id: "ferrari" };
+  const mclaren = { id: "mclaren" };
+  const player = { human: true, team: { id: "haas" }, seat: 0 };
+  const aiCar = { human: false, team: mclaren, seat: 0 };
+
+  test("settle: rival ahead heats, you ahead cools, contact heats, clamped to ±50", () => {
+    const { RH } = load(null);
+    const c = careerWith(0);
+    assert.equal(RH.settle(c, { pos: 5, rivalPos: 3, contact: false }), RH.AHEAD);
+    assert.equal(RH.settle(c, { pos: 2, rivalPos: 3, contact: false }), RH.BEHIND);
+    assert.equal(RH.settle(c, { pos: 0, rivalPos: 3, contact: true }), RH.CONTACT, "DNF: no order term, contact still counts");
+    assert.equal(c.rivalHeat, RH.AHEAD + RH.BEHIND + RH.CONTACT);
+    for (let i = 0; i < 20; i++) RH.settle(c, { pos: 9, rivalPos: 1, contact: true });
+    assert.equal(c.rivalHeat, RH.MAX);
+    const cold = careerWith(-49);
+    RH.settle(cold, { pos: 1, rivalPos: 2 });
+    assert.equal(cold.rivalHeat, RH.MIN);
+  });
+
+  test("settle: a new contract rival starts at BRIEF; no beatRival goal is a no-op", () => {
+    const { RH } = load(null);
+    const c = careerWith(0, "redbull:0");
+    c.rivalHeatId = "ferrari:1";
+    RH.settle(c, { pos: 0, rivalPos: 0 });
+    assert.equal(c.rivalHeatId, "redbull:0");
+    assert.equal(c.rivalHeat, RH.BRIEF);
+    const none = { rivalHeat: 7, deal: { goal: { type: "points", value: 10 } } };
+    assert.equal(RH.settle(none, { pos: 9, rivalPos: 1, contact: true }), 0);
+    assert.equal(none.rivalHeat, 7);
+  });
+
+  test("factsFrom finds the rival car by team:seat and reads session contacts", () => {
+    const { RH } = load(null);
+    const c = careerWith(0);
+    const rival = { team: ferrari, seat: 1 };
+    const order = [aiCar, rival, player];
+    assert.deepEqual({ ...RH.factsFrom(c, order, player, new Set(["ferrari:1"])) }, { pos: 3, rivalPos: 2, contact: true });
+    assert.deepEqual({ ...RH.factsFrom(c, [player, aiCar], player, new Set()) }, { pos: 1, rivalPos: 0, contact: false });
+    const out = { ...player, retired: true };
+    assert.deepEqual({ ...RH.factsFrom(c, [rival, out], out, new Set()) }, { pos: 0, rivalPos: 1, contact: false },
+      "your DNF is no finishing position: the order term is skipped");
+    assert.deepEqual({ ...RH.factsFrom(c, [player, { ...rival, dsq: true }], player, new Set()) }, { pos: 1, rivalPos: 0, contact: false },
+      "a DSQ rival is no finishing position either");
+  });
+
+  test("rollover halves the heat toward zero", () => {
+    const { RH } = load(null);
+    const c = careerWith(31);
+    RH.rollover(c);
+    assert.equal(c.rivalHeat, 15);
+    const n = careerWith(-31);
+    RH.rollover(n);
+    assert.equal(n.rivalHeat, -15);
+  });
+
+  test("mul: bounded, the rival seat only, neutral outside a career or with cool heat", () => {
+    const c = careerWith(50);
+    const { RH } = load(c);
+    assert.equal(RH.mul(ferrari, 1, "defend"), 1 + RH.DEFEND_MAX);
+    assert.equal(RH.mul(ferrari, 1, "attack"), 1 - RH.ATTACK_MAX);
+    assert.ok(RH.DEFEND_MAX <= 0.25 && RH.ATTACK_MAX <= 0.2, "inside the personality axes' own spread");
+    assert.equal(RH.mul(ferrari, 0, "defend"), 1, "team-mate seat untouched");
+    assert.equal(RH.mul(mclaren, 1, "defend"), 1, "other team untouched");
+    c.rivalHeatId = "redbull:0";
+    assert.equal(RH.mul(ferrari, 1, "defend"), 1 + RH.DEFEND_MAX * RH.BRIEF / RH.MAX, "a newly signed rival races at BRIEF, not the old grudge");
+    c.rivalHeatId = "ferrari:1";
+    c.rivalHeat = 25;
+    assert.equal(RH.mul(ferrari, 1, "defend"), 1 + RH.DEFEND_MAX / 2);
+    c.rivalHeat = -40;
+    assert.equal(RH.mul(ferrari, 1, "defend"), 1, "negative heat never softens the rival below neutral");
+    for (let h = -50; h <= 50; h += 5) {
+      c.rivalHeat = h;
+      const d = RH.mul(ferrari, 1, "defend"), a = RH.mul(ferrari, 1, "attack");
+      assert.ok(d >= 1 && d <= 1 + RH.DEFEND_MAX && a <= 1 && a >= 1 - RH.ATTACK_MAX, `bounds at heat ${h}`);
+    }
+    assert.equal(load(careerWith(50), false).RH.mul(ferrari, 1, "defend"), 1, "not in a career: neutral");
+  });
+
+  const traits = { craft: 0.7, awareness: 0.7, experience: 0.7, skill: 0.7, consistency: 0.7, aggression: 0, optimism: 0, composure: 0, ersBias: 0 };
+  const cover = (other) => ({ traits, speed: 50, chaser: true, chaserGap: 6, chaserSpeed: 54, kA: 0.01, roomL: 3, roomR: 3,
+    street: false, team: ferrari, seat: 1, other });
+
+  test("AiDrive.defendPull: the hot rival covers the PLAYER harder, never another AI car", () => {
+    const { A: hot } = load(careerWith(50));
+    const { A: cold } = load(careerWith(0));
+    const base = cold.defendPull(cover(player));
+    assert.ok(base !== 0, "precondition: the cover fires");
+    const vsPlayer = hot.defendPull(cover(player));
+    assert.ok(Math.abs(vsPlayer) > Math.abs(base), `rival defends harder: ${vsPlayer} vs ${base}`);
+    assert.ok(Math.abs(vsPlayer) <= Math.abs(base) * 1.25 + 1e-9, "bounded at ×1.25");
+    assert.equal(hot.defendPull(cover(aiCar)), cold.defendPull(cover(aiCar)), "an AI chaser sees no heat");
+    assert.equal(hot.defendPull({ ...cover(player), team: mclaren }), base, "only the rival car");
+  });
+
+  test("AiDrive.otWant: the hot rival commits on a smaller edge against the player only", () => {
+    const ctx = (other) => ({ traits, street: false, vTop: 100, speed: 56.2, blockerSpeed: 50, blockerGap: 20,
+      freeSpeed: 0, queueT: 0, roomL: 3, roomR: 3, team: ferrari, seat: 1, other });
+    const { A: hot } = load(careerWith(50));
+    const { A: cold } = load(careerWith(0));
+    assert.equal(cold.otWant(ctx(player)), false, "precondition: a 6.2 m/s edge is short of the neutral margin");
+    assert.equal(hot.otWant(ctx(player)), true, "the hot rival goes for it");
+    assert.equal(hot.otWant(ctx(aiCar)), false, "not against an AI car");
+  });
+
+  test("determinism: the same save gives the same modifier every call (no draw)", () => {
+    const c = careerWith(37);
+    const { A } = load(c);
+    const a = A.defendPull(cover(player));
+    for (let i = 0; i < 5; i++) assert.equal(A.defendPull(cover(player)), a);
+    const s1 = careerWith(0), s2 = careerWith(0);
+    const { RH } = load(null);
+    for (const f of [{ pos: 4, rivalPos: 2 }, { pos: 1, rivalPos: 6, contact: true }, { pos: 3, rivalPos: 5 }]) {
+      RH.settle(s1, f); RH.settle(s2, f);
+    }
+    assert.equal(s1.rivalHeat, s2.rivalHeat);
+  });
+}

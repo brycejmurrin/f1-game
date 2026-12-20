@@ -127,22 +127,41 @@
         // 2006 control tower on the front-stretch grandstand: officials, timing
         // & scoring, TV/radio booths, PA on top (Wikipedia / The Glen rebuild).
         // Open lattice shaft kept — the Glen's tower still reads as steel frame.
-        const a0 = anchor(K(0.999), 1, 17);
+        // Dist 38, not 17: at 17 it stood inside the engine's pit complex
+        // (outer edge hw+30.1 here) and was dropped as superseded. The real
+        // tower stands behind the pit lane at the line, so it sits paddock
+        // side of the complex, booths looking over the garage roof. Declared
+        // box = the emitted 11 x 9.8 m roof plus slack.
+        const a0 = anchor(K(0.999), 1, 38);
         const a = liftToTerrain(a0, 4, 4), b = [a.r, a.u, a.t];
         modelGroup("glen-timing-tower", {
-          center: vadd(a.c, a.u, 14), size: [16, 34, 16], basis: b,
+          center: vadd(a.c, a.u, 14), size: [12, 34, 12], basis: b,
         }, (stage) => {
+          // Footing pad: liftToTerrain seats the anchor on the HIGHEST ground of
+          // the 8 m square, and this bank falls ~2 m across it away from the pit
+          // complex, so the legs stood up to 2.1 m in the air (ground-audit).
+          // Same pair as glen-pit-terrace: the pad fills down to the lowest corner.
+          stage._mat = MAT.CONCRETE;
+          foundation(stage, {
+            center: a.c, size: [8, 8], top: a.c[1], basis: b,
+            col: [0.58, 0.56, 0.52], embed: 0.45,
+          });
           stage._mat = MAT.METAL;
           const STL = [0.52, 0.53, 0.55];
           const legs = [[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]];
           for (const [dr, dt] of legs)
             seat.cyl(stage, vadd(vadd(a.c, a.r, dr), a.t, dt), 0.19, 22, STL, 5, b);
+          // Girts run leg to leg on the tower's faces (legs at +-3.2): the main
+          // ring on the two end faces, the lighter half-level ring on the lane
+          // and paddock faces. Through the centre they met no leg, and the whole
+          // lattice hung between the four legs as loose crosses.
           for (let i = 1; i <= 8; i++) {
             const y = i * 2.6;
-            addBox(stage, vadd(a.c, a.u, y), [6.8, 0.15, 0.15], STL, b);
-            addBox(stage, vadd(a.c, a.u, y), [0.15, 0.15, 6.8], STL, b);
-            addBox(stage, vadd(a.c, a.u, y - 1.3), [7.3, 0.12, 0.12], [0.46, 0.47, 0.49], b);
-            addBox(stage, vadd(a.c, a.u, y - 1.3), [0.12, 0.12, 7.3], [0.46, 0.47, 0.49], b);
+            for (const s of [-3.2, 3.2]) {
+              addBox(stage, vadd(vadd(a.c, a.u, y), a.t, s), [6.8, 0.15, 0.15], STL, b);
+              addBox(stage, vadd(vadd(a.c, a.u, y - 1.3), a.r, s), [0.12, 0.12, 7.3],
+                [0.46, 0.47, 0.49], b);
+            }
           }
           // Three contiguous booth cabins (officials / timing / broadcast) —
           // continuous contact so ground-audit BFS never flags an air gap.
@@ -158,7 +177,9 @@
           seat.box(stage, vadd(a.c, a.u, 19.0), [11.0, 0.35, 9.8], [0.50, 0.51, 0.53], b);
           // PA / antenna deck on the cabin roof.
           seat.cyl(stage, vadd(a.c, a.u, 19.4), 0.09, 8, [0.86, 0.86, 0.84], 5, b);
-          addBox(stage, vadd(vadd(a.c, a.u, 22.0), a.t, 1.6), [0.6, 0.5, 1.4], [0.40, 0.40, 0.42], b);
+          // PA horn clamped to the mast (t 0.75: its inner end meets the 0.09 m
+          // mast; at t 1.6 it hung 0.8 m clear in mid-air — float-audit).
+          addBox(stage, vadd(vadd(a.c, a.u, 22.0), a.t, 0.75), [0.6, 0.5, 1.4], [0.40, 0.40, 0.42], b);
           stage._mat = 0;
         }, { required: true });
       }

@@ -834,3 +834,19 @@ test("outside a My Team career a custom livery code still writes the quick-race 
   assert.equal(store.get("livery.custom"), "shared");
   assert.equal(mt.calls.length, 0);
 });
+
+// #13596: the livery DESIGN CARD rides the unchanged APXL1 envelope. The editor's chip
+// encodes the draft (id "custom" when unsaved); the friend's decode gets the same paint,
+// so the card (a pure function of it, share-card-layout.test.mjs) is the same remixable design.
+test("design card: the editor's APXL1 payload round-trips the paint a friend remixes", () => {
+  const { ShareCode } = harness();
+  const draft = { name: "Night Sweep", c1: [0.1, 0.1, 0.2], c2: [1, 0.5, 0], helmetBase: [1, 1, 1], finish: "matte" };
+  const id = draft.id || "custom";
+  const enc = ShareCode.encode("livery", { team: "ferrari", id, livery: Object.assign({}, draft, { id }) });
+  assert.equal(enc.ok, true);
+  assert.equal(enc.code.slice(0, 8), "APXL1.p.", "the share code format is unchanged");
+  const decoded = ShareCode.decode(enc.url);
+  assert.equal(decoded.ok, true);
+  assert.equal(decoded.team, "ferrari");
+  assert.deepEqual(j(decoded.livery), j(Object.assign({}, draft, { id })));
+});

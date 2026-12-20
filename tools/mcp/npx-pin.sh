@@ -14,6 +14,28 @@ npx_pin_cached() {
   compgen -G "${npm_config_cache:-$HOME/.npm}/_npx/*/node_modules/${1%@*}" >/dev/null 2>&1
 }
 
+# A warm start skips npx itself (#13910): npx spends ~550-650 ms resolving a pin that is already on disk. Print
+# the cached package's bin path when a cached dir's package.json carries exactly the pinned version, else nothing
+# (a miss, a version mismatch or a bin we cannot pick all fall back to npx). The bin is picked as npx picks it: the
+# only entry, else the one named like the unscoped package. Pure bash + awk: no node, no npm.
+npx_pin_bin() {
+  local pkg="$1" name="${1%@*}" want="${1##*@}" dir pj ver rel
+  [[ "$pkg" == *@* && "$want" != "$pkg" && -n "$want" ]] || return 0
+  for dir in "${npm_config_cache:-$HOME/.npm}"/_npx/*/node_modules/"$name"; do
+    pj="$dir/package.json"
+    [[ -f "$pj" ]] || continue
+    ver="$(awk -F'"' '/^[[:space:]]*"version"[[:space:]]*:/ { print $4; exit }' "$pj")"
+    [[ "$ver" == "$want" ]] || continue
+    rel="$(awk -v unscoped="${name##*/}" -F'"' '
+      /^[[:space:]]*"bin"[[:space:]]*:[[:space:]]*"/ { print $4; exit }
+      /^[[:space:]]*"bin"[[:space:]]*:[[:space:]]*\{/ { inbin = 1; next }
+      inbin && /^[[:space:]]*}/ { if (n == 1) print only; else if (named != "") print named; exit }
+      inbin && NF >= 4 { n++; only = $4; if ($2 == unscoped) named = $4 }
+    ' "$pj")"
+    [[ -n "$rel" && -f "$dir/$rel" ]] && { echo "$dir/${rel#./}"; return 0; }
+  done
+}
+
 exec_npx_pin() {
   local label="$1" pkg="$2"
   shift 2
@@ -25,5 +47,8 @@ exec_npx_pin() {
       exit 124
     fi
   fi
+  local bin=""
+  bin="$(npx_pin_bin "$pkg")"
+  [[ -n "$bin" ]] && exec node "$bin" "$@"
   exec npx --yes --prefer-offline "$pkg" "$@"
 }

@@ -47,6 +47,7 @@ Session rules (numbers are cited repo-wide; a (hook) rule's refusal says what to
     End at `land`. See [host-watch](.claude/skills/steward/references/host-watch.md) for Codex and Cursor.
 
 ## Seeing the game (cheapest first)
+0. A UI screenshot: `apex-shot.mjs` fetches it first (`docs/DEBUG-HOOKS.md` §UI screenshots 2a; manifest `brycejmurrin.github.io/f1-game-ui-archive/latest/index.json`).
 1. `__apex` hooks, then `render({what:"view"|"map"|"circuit"|"car"})` (`docs/DEBUG-HOOKS.md`; skill `agent-view`).
 2. A DOM/a11y snapshot for menus and HUD; a pixel screenshot is sign-off only, never an assertion; Bryce is on a phone:
    send a gallery URL, not a local path.

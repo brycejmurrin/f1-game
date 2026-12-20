@@ -596,6 +596,7 @@ function start(opts) {
     obj: null,
     objPick: null,      // {round, i}: which of the round's three briefs was taken
     mediaRound: null,   // last round that showed post-race media (#13577)
+    rivalHeat: 0, mateRel: 0, rivalHeatId: null,   // #13592
     history: [],
     tally: { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 },
     roster: null,
@@ -1270,13 +1271,12 @@ const objectiveLocked = viaObj("objectiveLocked", false);
 // A SIMULATED qualifying is never persisted (qualiOrder stays empty) and a career
 // has no sprint stage, so simulating quali — or starting the race and quitting —
 // unlocked the briefs again with the grid already known. Stamp the round as under
-// way at either; keyed on the round, so the next round starts unlocked.
+// way at either; keyed on the round, so the next round starts unlocked. Durable
+// or rolled back with its escrow (#13904); refused, the weekend still runs.
 function markWeekendStarted() {
   const s = career && career.season;
   if (!s || blocked() || s.startedRound === s.round) return;
-  if (planning()) planning().escrow(s.round);
-  s.startedRound = s.round;
-  save();
+  return commit(() => { planning()?.escrow(s.round); s.startedRound = s.round; });
 }
 function chooseObjective(i) {
   if (!career || blocked() || seasonDone() || !objectives() || objectiveLocked()) return false;
@@ -1334,6 +1334,7 @@ function mediaNoteContact(driverId) {
 }
 function mediaSessionContacts() { return mediaContacts || new Set(); }
 
+const rivalHeat = () => typeof RivalHeat !== "undefined";   // #13592: rides the race-session bundle
 function settleRound(order, player, table = Teams.POINTS) {   // table: a shortened race pays SeasonCal.payTable
   if (!inCareer() || !player || blocked()) return null;
   if (!objectives()) { Log.warn("game", "settleRound: the career bundle (objectives) has not landed"); return null; }
@@ -1405,6 +1406,7 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
   const closedSponsor = sponsorAt(raced);
   const sponsorVerdict = closedSponsor && raced === closedSponsor.end ? { met: closedSponsor.met, label: closedSponsor.label, reason: closedSponsor.met ? "Target met" : "Target missed", pay: closedSponsor.met ? closedSponsor.pay : 0 } : null;
   const sponsorPay = settleSponsor();
+  if (rivalHeat()) RivalHeat.settle(career, RivalHeat.factsFrom(career, order, player, mediaSessionContacts()));
   save();
   const persisted = saveStatus();
   if (persisted.ok && persisted.durable && typeof CareerRestorePoints !== "undefined") CareerRestorePoints.capture(slotFlavour, slotIdx, career, { reason: "round" });
@@ -1936,6 +1938,7 @@ function rolloverApply() {
   career.obj = null;
   career.objPick = null;
   career.paidSponsors = [];
+  if (rivalHeat()) RivalHeat.rollover(career);   // #13592
   if (tally.seasons >= CAREER_SEASONS && !capSpared(career)) {
     career.ended = { reason: "cap", year: devYear };
     career.offers = [];

@@ -262,7 +262,7 @@ const SOURCE_EXEMPT = new Map([
   // rewrite the fixture — see the header of move-tree.test.mjs.
   // Fictional diff paths the landing-gate tests classify (generated-file and
   // ratchet rows): strings they must classify, never files they must find.
-  ["js/a.js", /merge-gate\.test\.mjs|docs-integrity/],
+  ["js/a.js", /merge-gate\.test\.mjs|ratchets\.test\.mjs|docs-integrity/],   // also measureKey's temp repo (#13688)
   ["js/b.js", /merge-gate\.test\.mjs|docs-integrity/],
   ["css/a.css", /merge-gate\.test\.mjs|docs-integrity/],
   ["tools/x.mjs", /merge-gate\.test\.mjs|docs-integrity/],
@@ -296,6 +296,10 @@ const SOURCE_EXEMPT = new Map([
   // assertion; if someone recreates the file, this exemption should go too.
   ["js/game/perf-try.js", /perf-try\.test\.mjs|docs-integrity/],
   ["docs/LIVE.md", /docs-integrity/],
+  // Files measureKey's test (#13688) writes into its own temp git repo, never this tree's.
+  ["js/built.js", /ratchets\.test\.mjs|docs-integrity/],
+  ["tools/check/m.mjs", /ratchets\.test\.mjs|docs-integrity/],
+  ["tests/data/ratchets.d/x.json", /ratchets\.test\.mjs|docs-integrity/],
 ]);
 
 test("a `file.js:NNN` citation in a comment points inside that file", () => {

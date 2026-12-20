@@ -4876,7 +4876,7 @@ test("TLX shadow pool parks idle wrappers on an empty geometry; GLX road bias is
   assert.doesNotMatch(tlxSrc, /(?:mv|batch)\.imesh\.dispose\(\)/, "freeing a batch must not call nonexistent Mesh.dispose directly");
   assert.match(tlxSrc, /disposeInstancedObject\(mv\.imesh\);[\s\S]*?disposeInstancedObject\(batch\.imesh\);/,
     "both the mirror and main batch use the lifecycle-aware disposer");
-  assert.match(tlxSrc, /function freeInstancedBatch\(batch\) \{\s*if \(!batch\) return;\s*if \(shadowSys && shadowSys\.freeInstanced\) shadowSys\.freeInstanced\(batch\);/,
+  assert.match(tlxSrc, /function freeInstancedBatch\(batch, now\) \{\s*if \(!batch\) return;[\s\S]*?if \(shadowSys && shadowSys\.freeInstanced\) shadowSys\.freeInstanced\(batch\);/,
     "and TLX frees it with the batch");
   // A released geometry (freeMesh / chunked free) is parked out of every slot
   // AT ONCE: a slot is otherwise parked only by its target's next pass, which
@@ -6502,6 +6502,7 @@ test("TLX post warm compiles serially and holds each target across awaits", asyn
   const performance = { now: () => now };
   const _last = { pass: "live" }; let _lastPresentRT = "liveRT", _vizDest = "viz";
   let _lateJobs = null;   // #13708: the jobs past the cutoff, kept for finishWarm
+  const warmTwins = () => {};   // #13908: no hi pass / photo focus here (tlx-post-warm-twins)
   const THREE = { QuadMesh: class { constructor(mat) { this.material = mat; this.camera = {}; } } };
   // Fix C: warm() compiles the module's own `quad` with each job's material rather
   // than a snapshot per job, so the sandbox owns one — the pairing assertion below
@@ -6913,7 +6914,8 @@ test("menu player and cockpit preparation reuse the real race mesh keys", () => 
   const buildPendingPlayerBody = eval("(function(){" + fnBody(read("js/car/car-draw.js"), "buildPendingPlayerBody") + "})");
   const body = eval("(function(team, car, visualKey = playerVisualKey){" + fnBody(read("js/car/car-draw.js"), "playerBodyMesh") + "})");
   // cockpitBodyMesh memoises its key on the last inputs and builds through a hoisted factory.
-  let _cbFinish = -1, _cbTeam = null, _cbId = null, _cbVk = null, _cbHalo = null, _cbPillar = null, _cbBody = null, _cbBs = null, _cbNum = null, _cbKey = "", _cbShKey = "", _cbParts = null;
+  let _cbFinish = -1, _cbTeam = null, _cbId = null, _cbVk = null, _cbHalo = null, _cbPillar = null, _cbBody = null, _cbBs = null, _cbNum = null, _cbLid, _cbKey = "", _cbShKey = "", _cbParts = null;
+  const legendLid = () => undefined, lidKey = (t, suffix) => suffix;   // not LEGENDS: the key does not move (car-draw-decal-budget runs the real pair)
   const buildPendingCockpitBody = eval("(function(){" + fnBody(read("js/car/car-draw.js"), "buildPendingCockpitBody") + "})");
   const cockpitKey = eval("(function(team, car, visualKey){" + fnBody(read("js/car/car-draw.js"), "cockpitKey") + "})");
   const cockpit = eval("(function(team, car, visualKey = playerVisualKey){" + fnBody(read("js/car/car-draw.js"), "cockpitBodyMesh") + "})");
@@ -8350,4 +8352,17 @@ test("shadowSys.warm compiles once per WebGL2 attachment signature and once per 
   assert.deepEqual(await go(false, full), ["sun", "lamp", "lampS", "car", "csm0", "csm1", "lx"], "WebGPU: every target");
   assert.deepEqual(await go(true, { ...full, sunRT: depth("sun") }), ["sun"], "WebGL2 with a depth-only sun map: one compile");
   assert.deepEqual(await go(false, { ...full, sunRT: null, lampRT: lamp, carRT: lamp, csmRT: [] }), ["lamp", "lampS", "lx"], "a shared target compiles once");
+});
+
+// js-render-core-03: the three lens-flare ghost discs called smoothstep(edge0 > edge1), undefined in GLSL ES 3.00
+// (TLX's TSL emits the same GLSL on its WebGL2 path). Each backend now writes 1 - smoothstep(lo, hi, d), the same
+// curve with the edges in order. A source check: no GLSL or WGSL runs in node.
+test("lens-flare ghosts: smoothstep edges in order, the same three discs on GLX, WGX and TLX", () => {
+  // Each disc must read as the INVERTED ramp with ordered edges: "1.0 - smoothstep(lo, hi, d)" (GLSL/WGSL) or
+  // "float(1.0).sub(smoothstep(lo, hi, d))" (TSL). One pass over each file collects (inverted?, lo, hi, d).
+  const want = [[true, "0.020", "0.055", "d0"], [true, "0.012", "0.038", "d1"], [true, "0.008", "0.028", "d2"]];
+  const got = ["js/render/glx/shaders/glsl-post.js", "js/render/webgpu/wgsl-post.js", "js/render/three/tsl-post.js"].map((f) =>
+    [f, [...code(f).matchAll(/(1\.0 - |float\(1\.0\)\.sub\()?smoothstep\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*(d[012])\s*\)/g)]
+      .map((m) => [!!m[1], m[2], m[3], m[4]])]);
+  assert.deepEqual(got, got.map(([f]) => [f, want]), "every backend's ghost discs: 1 - smoothstep(lo < hi, d)");
 });

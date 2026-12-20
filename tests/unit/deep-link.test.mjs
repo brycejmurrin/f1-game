@@ -395,3 +395,34 @@ for (const row of ESCAPE_ROWS) {
     assert.deepEqual(runEscapeRow(row), { trace: row.trace, pushes: row.pushes, value: row.valueAfter }, row.id);
   });
 }
+
+// BEAT THIS GHOST (#13569): an OPENED #ghost= link stages the TT and shows the one-tap start card (after the
+// results-sheet bundle it rides loads); a PASTED code (openChallenge) keeps the stage-only path, no card.
+test("stageChallenge shows the start card for an opened link, not for a pasted code", async () => {
+  const shown = [], loads = [];
+  const card = { show: (_G, d) => { shown.push(d.track); return { track: d.track }; } };
+  const decoded = { ok: true, track: "monza", day: null, cond: { weather: "rain", tod: "dusk" }, ghost: { time: 81.3 } };
+  const ctx = vm.createContext({
+    UiLayers: { inRace: () => false },
+    Log: { info() {}, warn() {} },
+    Tracks: { LIST: [{ id: "spa" }, { id: "monza" }] },
+    GameModes: { enter: (G, mode) => { G.flow = mode; } },
+    GameResults: { ensureLoaded: () => { loads.push(1); ctx.GhostChallengeCard = card; return Promise.resolve(true); } },
+    GhostShare: { decode: async () => decoded, installGuest: () => true, clearGuest() {} },
+  });
+  vm.runInContext(SRC + ";globalThis.DeepLink = DeepLink;", ctx, { filename: absSrc("js/ui/deep-link.js") });
+  const G = () => ({ daily: { select() {}, stop() {} }, resetRaceDraft() {} });
+  const h = { today: "2026-12-19", restoreFreePlay() {}, open() {} };
+  const g1 = G();
+  const staged = ctx.DeepLink.stageChallenge(g1, decoded, h);
+  assert.equal(staged.ok, true);
+  assert.equal(g1.trackIdx, 1);
+  assert.equal(g1.raceWeather, "rain");
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(shown, ["monza"], "the opened link shows the card");
+  assert.equal(loads.length, 1, "after loading the results-sheet bundle it rides");
+  const pasted = await ctx.DeepLink.openChallenge("APXG1.p.x", G(), h);
+  assert.equal(pasted.ok, true);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(shown, ["monza"], "a pasted code stays stage-only");
+});

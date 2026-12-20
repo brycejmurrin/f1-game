@@ -139,9 +139,19 @@ const BUNDLES = {
     "js/race/real-replay.js": () => typeof RealReplay !== "undefined",
     "js/race/real-race-pace.js": () => typeof RealRacePace !== "undefined",
     "js/race/real-race.js": () => typeof RealRaceBody !== "undefined",
+    "js/race/real-weekend.js": () => typeof RealWeekend !== "undefined",
   }),
   // DEBRIS (LAZY_DEBRIS, #8255): DebrisWorld's pools. DebrisWorld._load ensures it beside the Rapier import; a miss
   // fails that load, so debris stays off (retryable like a Rapier failure).
+  // GARAGE SETUP (LAZY_GARAGE_SETUP, #13680): SetupUI + the livery design editor, ~95 KB off the title's parse wall.
+  // game.js creates SetupUI on first need; ensureGarageData (idle, garage door, SETTINGS, RACE!) and the agent
+  // surface warm it, and openGarage awaits it on a cold first tap.
+  garageSetup: bundle("LAZY_GARAGE_SETUP", "game", "the garage setup sheet", {
+    "js/garage/setup-trials.js": () => !!SetupTrials,
+    "js/garage/setup-experiments.js": () => !!SetupExperiments,
+    "js/garage/livery-design-editor.js": () => !!GarageLiveryDesignEditor,   // bare refs: fileReady reads an unbound one as false
+    "js/garage/setup-sheet.js": () => !!SetupUI,
+  }),
   debrisPools: bundle("LAZY_DEBRIS", "game", "debris pools", {
     "js/physics/debris-pools.js": () => typeof DebrisPools !== "undefined",
   }),
@@ -250,7 +260,13 @@ const BUNDLES = {
 };
 const rs = BUNDLES.raceSession, tb = BUNDLES.trackBuild, nt = BUNDLES.net, au = BUNDLES.audio, ag = BUNDLES.agent, pf = BUNDLES.perf;
 const AUDIO_FILES = au.files, AGENT_FILES = ag.files, agentScriptsLoaded = ag.loaded;
-const fileReady = (b, src) => !!b.ready[src]?.();
+// A bare-ref check (`() => SetupUI`) throws ReferenceError until its script evaluates: that is "not ready".
+const fileReady = (b, src) => {
+  try { return !!b.ready[src]?.(); } catch (e) {
+    if (!(e instanceof ReferenceError)) Log.warn(b.log || "game", src + ": its ready check threw: " + (e && e.message));
+    return false;
+  }
+};
 const bundleResident = (b) => b.files.every((f) => fileReady(b, f));
 /** One load attempt of a table bundle (no memo); `opts` adds onSlow / cacheBust, or narrows `files`. */
 function loadBundle(b, opts, files) {
@@ -275,6 +291,18 @@ function ensureBundle(id) {
 }
 const ensureCareerBody = () => ensureBundle("career");
 const ensureRealRace = () => ensureBundle("realRace");
+const ensureGarageSetup = () => ensureBundle("garageSetup");
+const garageSetupReady = () => bundleResident(BUNDLES.garageSetup);
+// The cold GARAGE tap (#13680): the first call starts ONE wait and returns true (the caller primes its tap once); a
+// tap while it waits only retargets it and returns false. On landing open(from) runs once with the latest `from`;
+// a miss runs fail(), and the next tap retries the load (ensureBundle cleared its memo).
+let garageWait = null;
+function awaitGarageSetup(from, open, fail) {
+  if (garageWait) { garageWait.from = from; return false; }
+  const w = garageWait = { from };
+  ensureGarageSetup().then((ok) => { garageWait = null; if (ok) open(w.from); else fail(); });
+  return true;
+}
 // Optional garage exterior; its absence never blocks race-session preparation.
 let garageExteriorLoad = null;
 const gxReal = () => typeof GarageExterior !== "undefined" && typeof GarageExteriorGeometry !== "undefined";
@@ -876,6 +904,7 @@ function ensureAudio() {
       if (typeof CrowdAudio !== "undefined" && CrowdAudio && CrowdAudio.bind) {
         CrowdAudio.bind(ctxOrNull(), deps.photoState);
       }
+      globalThis.GameAudioTunnel?.bind(ctxOrNull());   // Monaco tunnel send (#13572)
     } catch (e) { Log.warn("audio", "CrowdAudio.bind failed: " + (e && e.message)); }
     audioHooked = true;
     audioMark("apex:audio:ready");
@@ -920,7 +949,7 @@ function loadAgentSurface() {
       // Pages and specs launch real races through RealRace directly (no hub tap).
       ensureRealRace(),
       // __apex.settingsFile / garageFile and the specs' SettingsExport.applySettings answer synchronously.
-      ensureSavesData()]);
+      ensureSavesData(), ensureGarageSetup()]);
     const agentOk = await loadBackendScripts(ag.files, ag.edges, { strict: true, loaded: ag.loaded });
     // FAIL SOFT. A refused file (SRI: a stale shell's ?v= key answered with a newer
     // deploy's bytes, 2026-11-02) still lets later files evaluate, so ApexApi.create
@@ -1085,6 +1114,7 @@ let garageLoad = null, garageRetry = false;
 const garageReady = () => typeof GarageData !== "undefined" && !!GarageData;
 function ensureGarageData() {
   ensureSavesData();   // the GARAGE FILE row rides the same doors (setup-sheet reads garageRow synchronously)
+  ensureGarageSetup();   // and so does the sheet itself (#13680)
   if (garageLoad) return garageLoad;
   if (!GARAGE_FILES.length || (garageReady() && !garageRetry)) return Promise.resolve(garageReady());
   return (garageLoad = loadBackendScripts(GARAGE_FILES, [], { strict: true }).catch((e) => {
@@ -1246,7 +1276,7 @@ mountBridgeLinkDoor();
 // at once. Resolves true when every one landed; an unknown name or a rejected door is false. `opts.circuit` = idx.
 const at = (f) => (o) => o.circuit != null && f(o.circuit);
 const NEEDS = { career: ensureCareerBody, realRace: ensureRealRace, data: ensureDataHub, net: ensureNet, audio: ensureAudio,
-  raceSession: ensureRaceSession, trackBuild: ensureTrackBuild, garageData: ensureGarageData, savesData: ensureSavesData,
+  raceSession: ensureRaceSession, trackBuild: ensureTrackBuild, garageData: ensureGarageData, savesData: ensureSavesData, garageSetup: ensureGarageSetup,
   resultsSheet: ensureResultsSheet, qualiSheet: ensureQualiSheet, lightPresets: ensureLightPresets, garageExterior: ensureGarageExterior, perf: ensurePerfRig, packDecode: () => ensureBundle("packDecode"), decalCache: () => ensureBundle("decalCache"),
   circuit: at(ensureCircuit), scenery: at(ensureScenery) };
 function need(names, opts) {
@@ -1257,7 +1287,7 @@ function need(names, opts) {
     return Promise.resolve().then(() => door(o)).then((v) => v !== false, () => false);
   })).then((all) => all.every(Boolean));
 }
-return { BUNDLES, ensureBundle, need, bootPerfRig, ensurePerfRig, openBridgeLink, ensureGarageExterior, SCENERY_DIR, CIRCUITS_DIR, sceneryResident, raceAssets, ensureCircuit, ensureScenery, ensureTrackBuild, trackBuildResident, ensureDataHub, ensureRealRace, ensureReplayBroadcast, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, ensureResultsSheet, ensureRouteCss, ensureSavesData, wantAgentSurface, loadAgentSurface, bootAgentSurface, bootDevPanels, idle };
+return { BUNDLES, ensureBundle, need, bootPerfRig, ensurePerfRig, openBridgeLink, ensureGarageExterior, SCENERY_DIR, CIRCUITS_DIR, sceneryResident, raceAssets, ensureCircuit, ensureScenery, ensureTrackBuild, trackBuildResident, ensureDataHub, ensureRealRace, ensureReplayBroadcast, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, ensureResultsSheet, ensureRouteCss, ensureSavesData, ensureGarageSetup, garageSetupReady, awaitGarageSetup, wantAgentSurface, loadAgentSurface, bootAgentSurface, bootDevPanels, idle };
 }
   // The instance game.js made, for modules that load outside it (#5555): the global is only this factory.
   let live = null;

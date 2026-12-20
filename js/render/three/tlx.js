@@ -1514,7 +1514,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       return post;
       }
       post = buildPost();
-      let _postStrikes = 0, _postRebuild = false, _postRetryAt = 0;
+      let _postStrikes = 0, _postRebuild = false, _postRetryAt = 0, _postCleanN = 0;
+      // 600 clean post frames in a row (~10 s) clear the strikes: the 3-rebuild cap counts a run of deaths, not a session's (gap-tlx F4).
+      const postClean = () => { if (_postStrikes && ++_postCleanN >= 600) _postStrikes = 0; };
       let _postHealth = { state: post ? "recovering" : "degraded", attempts: 0, maxAttempts: 3, reason: post ? "Waiting for first completed post frame" : "Post-processing unavailable" };
       function postFailure(reason) {
         _postHealth = { state: _postRebuild ? "recovering" : "degraded", attempts: _postStrikes, maxAttempts: 3,
@@ -2605,23 +2607,27 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         TLXUtil.releaseObject(mesh);   // best-effort, the renderer may already be tearing down
       }
 
-      function freeInstancedBatch(batch) {
+      function _unlistInst(im) { const ix = _instRegistry.indexOf(im); if (ix >= 0) _instRegistry.splice(ix, 1); try { _instRemove(im); } catch (_) { /* */ } }
+      // During a warm the batch leaves the scene now but is disposed after it settles (flushDropped passes now), as
+      // dropWrapper queues a mesh: a compile may still hold its geometry (#13902 m2).
+      function freeInstancedBatch(batch, now) {
         if (!batch) return;
+        if (!now && _warmPending && !_ownershipFreeDepth) {
+          for (const m of [batch.imesh, batch._mir && batch._mir.imesh]) if (m) _unlistInst(m);
+          if (!batch.__tlxQueued) { batch.__tlxQueued = true; _batchDropQueue.push(batch); } return;
+        }
+        batch.__tlxQueued = false;
         if (shadowSys && shadowSys.freeInstanced) shadowSys.freeInstanced(batch);   // its keyed shadow caster
         const mv = batch._mir;
         if (mv) {   // the mirror's own mesh (A1): its geometry shares batch.geo's buffers, freed just below
           batch._mir = null;
-          const ix = _instRegistry.indexOf(mv.imesh);
-          if (ix >= 0) _instRegistry.splice(ix, 1);
-          try { _instRemove(mv.imesh); } catch (_) { /* */ }
+          _unlistInst(mv.imesh);
           disposeInstancedObject(mv.imesh);
           TLXUtil.safeDispose(mv.imesh && mv.imesh.geometry);
           mv.imesh = null; mv.cells = null; mv.srcMatrices = mv.srcColors = mv.packMatrices = mv.packColors = null;
         }
         if (batch.imesh) {
-          const ix = _instRegistry.indexOf(batch.imesh);
-          if (ix >= 0) _instRegistry.splice(ix, 1);
-          try { _instRemove(batch.imesh); } catch (_) { /* */ }
+          _unlistInst(batch.imesh);
           disposeInstancedObject(batch.imesh);
           batch.imesh = null;
         }
@@ -3181,10 +3187,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       _wrapPart = TLXUtil.latchOn("apex26.tlxPartWrap");
       const PART_ATTRS = [["fxCorner", 2, 0], ["position", 3, 2], ["fxColor", 3, 5], ["fxSize", 1, 8], ["fxAlpha", 1, 9]];
       const _partEpochs = new WeakMap(); let _partEpoch = 0;
-      const partStreams = [
-        { geo: null, ib: null, cap: 0, min: 256 * 6, stride: 10, attrs: PART_ATTRS },   // alpha group
-        { geo: null, ib: null, cap: 0, min: 256 * 6, stride: 10, attrs: PART_ATTRS },   // additive group
-      ];
+      const partStreams = [0, 1, 2].map(() => ({ geo: null, ib: null, cap: 0, min: 256 * 6, stride: 10, attrs: PART_ATTRS }));   // alpha, additive, rain (#13905)
       // GLX _glowCorners with the GLOW_VS y*2-1 remap pre-baked (y 0..1 -> ±1).
       const _glowCorners = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
       let frameEye = null; const _lodView = { hPx: 0, tanHalf: 0 };   // frame.eye (glow fade origin); LodSelect's view (begin)
@@ -4204,6 +4207,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // race→race switch). Queue the drop; flushDropped() finishes it on the
       // first present after the warm settles, when no compile holds the mesh.
       const _dropQueue = [];
+      const _batchDropQueue = [];   // the batches freeInstancedBatch queued during a warm (#13902 m2)
       let _ownershipFreeDepth = 0;
       let _ownershipFreeBatch = null;
       // A FREED GEOMETRY'S RENDER OBJECTS OUTLIVE IT BY ONE SCENE RENDER. three
@@ -4255,7 +4259,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         TLXUtil.safeDispose(ownedGeometry);   // already lost
       }
       function flushDropped(force) {
-        if ((!force && _warmPending) || !_dropQueue.length) return;
+        if ((!force && _warmPending) || !(_dropQueue.length || _batchDropQueue.length)) return;
+        for (const b of _batchDropQueue.splice(0)) freeInstancedBatch(b, true);
         for (const entry of _dropQueue) dropWrapper(entry.mesh, entry.ownedGeometry);
         for (const entry of _dropQueue) entry.mesh.__tlxQueued = false;
         _dropQueue.length = 0;
@@ -6044,10 +6049,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // particles.js interleaved stream. `dirty===false` skips set/uploadStream
         // when the slot still holds this blend group's last payload (skidmarks
         // pattern; audit 2026-10-05 #4).
-        drawParticles(data, floatCount, additive, dirty) {
+        drawParticles(data, floatCount, additive, dirty, stream) {
           if (!fx || !(floatCount > 0) || !frameEye) return;
           if (dirty !== false && !data) return;
-          const slot = partStreams[additive ? 1 : 0];
+          const slot = partStreams[stream === 2 ? 2 : additive ? 1 : 0];   // stream 2 = rain, alpha blend (#13905)
           const verts = (floatCount / 10) | 0;
           // R9: wrap the producer's own Float32Array when it can be the vertex buffer (a whole
           // number of 10-float vertices, holding the payload); anything else is copied as before.
@@ -6326,6 +6331,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
                 if (fx && fx.setSsrMrt) fx.setSsrMrt(false);
                 if (_hadMrt) renderer.setMRT(_prevMrt || null);
               }
+              postClean();   // reached only when present() did not throw
               if (_softBlit && post.presentedTarget) _queueSoftBlit(post.presentedTarget());
             } else {
               paintCanvas(this);
@@ -6344,7 +6350,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             if (opts && opts.visorFolded) opts.visorFolded = false;
             const deadPost = post;
             post = null;
-            _cancelSoftBlits();
+            _cancelSoftBlits(); _postCleanN = 0;
             _postRebuild = ++_postStrikes <= 3;
             postFailure("Post-processing presentation failed");
             _postRetryAt = (typeof performance !== "undefined" ? performance.now() : Date.now()) + 2000;   // begin() retries; a resize is not required

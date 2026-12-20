@@ -374,7 +374,7 @@ test("R7: the dry-day SSR gate zeroes po.reflect only on a dry day below the 1/6
 // three core classes; pushRec and the FX materials are stubs.
 function bootParticles(wrapOn = true) {
   const fnText = (decl) => fnSource(TLX, decl);
-  const dpAt = TLX.indexOf("        drawParticles(data, floatCount, additive, dirty) {");
+  const dpAt = TLX.indexOf("        drawParticles(data, floatCount, additive, dirty, stream) {");
   const dpEnd = TLX.indexOf("\n        },", dpAt);
   assert.ok(dpAt > 0 && dpEnd > dpAt, "drawParticles moved — check this test, not the code");
   const disposed = [], recs = [];
@@ -1541,6 +1541,7 @@ test("#7438 row 5: a throw from post.setMirror leaves no MRT bound and the lit/f
     _mirPx: () => [1, 1], presentW: 8, presentH: 8, W: 8, H: 8, THREE: { UnsignedByteType: 1009 }, _mirFlip: true,
     _gpuLastOperation: "", opts: {}, _renderTimed() {}, scene: {}, camera: {}, _captureSource: "",
     _postHealth: { state: "healthy", attempts: 0 }, _postStrikes: 0, _softBlit: false, _queueSoftBlit() {},
+    postClean() {},   // the strike reset after a clean present (gap-tlx F4; render-final-contracts runs the real one)
   };
   // Sloppy-mode `with` so the block's free names (and its assignments) resolve to env, as in present()'s closure.
   const run = new Function("env", `with (env) { ${block} }`);

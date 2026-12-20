@@ -9,10 +9,9 @@ var GameAudioVenue = (function () {
   // is, and it costs nothing to download.
   //
   // Character comes from data the circuits already carry: `street: true` (five
-  // of them — hard walls a couple of metres away) and `theme`. A Monaco tunnel
-  // SWELL is not done yet: the measured bore (racing 0.449-0.524) exists only as
-  // a scenery-exclusion window in js/circuits/monaco.js, in source coordinates,
-  // not as an acoustic field this could read through _sceneryShift.
+  // of them — hard walls a couple of metres away) and `theme`. The Monaco tunnel
+  // swell is a second, per-section send: js/audio/tunnel-send.js (#13572), fed
+  // the def and the camera kind from here (it taps the SFX bus, not this send).
   const VENUES = Object.freeze({
     street: { decay: 1.9, damp: 3400, level: 0.30 },   // hard walls, close, bright
     modern: { decay: 1.5, damp: 2600, level: 0.18 },   // grandstand bowls, further off
@@ -40,6 +39,7 @@ var GameAudioVenue = (function () {
         : "modern";
       venueName = key;
       venue = VENUES[key] || VENUES.modern;
+      if (tunnel()) tunnel().setDef(def);
       apply();
       return key;
     }
@@ -68,7 +68,18 @@ var GameAudioVenue = (function () {
       return buf;
     }
 
+    function tunnel() { return globalThis.GameAudioTunnel || null; }   // loads first in LAZY_AUDIO; absent in VM rigs
+    // The tunnel send weighs by the camera kind; setCameraMix() re-runs apply(), so this tracks every cut.
+    function feedTunnel() {
+      const T = tunnel();
+      if (!T) return;
+      const sig = globalThis.GameAudioSignal, ga = sig && sig.audio ? sig.audio() : null;
+      const mix = ga && typeof ga.cameraMix === "function" ? ga.cameraMix() : null;
+      T.setCamera(mix && mix.kind);
+    }
+
     function apply() {
+      feedTunnel();
       const ctx = host.ctx(), convolver = host.convolver(), revReturn = host.revReturn();
       // A convolver from another (closed) context takes no buffer built at this one's sample rate (#11118).
       if (!ctx || !convolver || !revReturn || (convolver.context && convolver.context !== ctx)) return;

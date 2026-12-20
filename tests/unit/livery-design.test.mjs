@@ -917,3 +917,56 @@ test("the SHARE CODE block builds its row with ShareCode loaded (#12522)", () =>
   assert.ok(row, "#cs-share-code-row built");
   assert.deepEqual(row.children.map((b) => b.id), ["cs-share-setup", "cs-share-livery"]);
 });
+
+// #13596: SHARE DESIGN CARD sits in the QUICK START pane (the tab pass drops REVIEW & SAVE
+// extras left outside a pane) and its tap builds the design card from the live draft.
+test("SHARE DESIGN CARD survives the tab pass and builds the card from the draft", async () => {
+  const { root, draft, ctx } = editorFixture();
+  const chip = root.querySelectorAll("button").find((b) => b.id === "cs-liv-design-card");
+  assert.ok(chip, "the chip is built");
+  let node = chip;
+  while (node && node.id !== "cs-liv-pane-quick") node = node.parentNode;
+  assert.ok(node, "the chip lives in the QUICK START pane");
+  const seen = [];
+  Object.assign(ctx, {
+    Teams: { LIST: [{ id: "mclaren", name: "Papaya" }] },
+    ShareCode: { encode: (kind, p) => ({ ok: kind === "livery", code: "APXL1.p.abc", url: "https://x.test/#share=APXL1.p.abc", p }) },
+    ShareCardData: { designOf: (team, liv, code) => ({ team: team.name, name: liv.name, code }), fromDesign: (d, o) => ({ d, o }) },
+    GameResults: { ensureLoaded: () => Promise.resolve(true) },
+    ShareCardChips: { preview: (build, name, text) => { seen.push({ model: build(), name: name(), text: text() }); } },
+  });
+  draft.name = "Late Name";
+  chip.onclick();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(seen.length, 1);
+  assert.deepEqual(plain(seen[0].model), { d: { team: "Papaya", name: "Late Name", code: "APXL1.p.abc" }, o: { link: "https://x.test/#share=APXL1.p.abc" } });
+  assert.equal(seen[0].name, "livery-Late Name", "the file name reads the draft at tap time");
+  assert.equal(seen[0].text, "My APEX 26 livery, remix it: APXL1.p.abc", "the share text carries the whole code");
+});
+
+// #13596 review: a results bundle that fails to load (ensureLoaded resolves false) or a
+// preview that throws says so on screen, and a second tap mid-sheet opens no second sheet.
+test("SHARE DESIGN CARD reports a failed load or preview, one sheet at a time", async () => {
+  const { root, ctx } = editorFixture();
+  const chip = root.querySelectorAll("button").find((b) => b.id === "cs-liv-design-card");
+  const status = root.querySelectorAll("[role=status]")[0];
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  let opened = 0, close = null;
+  Object.assign(ctx, {
+    Teams: { LIST: [] }, ShareCode: { encode: () => ({ ok: false }) },
+    ShareCardData: { designOf: () => ({}), fromDesign: () => ({}) },
+    GameResults: { ensureLoaded: () => Promise.resolve(false) },
+    ShareCardChips: { preview: () => { opened++; return new Promise((r) => { close = r; }); } },
+  });
+  chip.onclick(); await tick();
+  assert.equal(opened, 0);
+  assert.equal(status.textContent, "Design card unavailable on this device.");
+  status.textContent = "";
+  ctx.GameResults = { ensureLoaded: () => Promise.resolve(true) };
+  chip.onclick(); chip.onclick(); await tick();
+  assert.equal(opened, 1, "a second tap while the sheet is open is ignored");
+  close(); await tick();
+  ctx.ShareCardChips = { preview: () => { throw new Error("boom"); } };
+  chip.onclick(); await tick();
+  assert.equal(status.textContent, "Design card unavailable on this device.");
+});

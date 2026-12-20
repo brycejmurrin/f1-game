@@ -26,11 +26,11 @@ function fakeStore(init) {
   };
 }
 
-function load(init) {
+function load(init, extras) {
   const store = fakeStore(init);
   const ctx = vm.createContext({
     Math, JSON, Object, Array, String, Number, Date, Map, Set, isFinite, console,
-    GameStore: { store },
+    GameStore: { store }, ...(extras || {}),
   });
   seedSaveMigrate(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
@@ -164,10 +164,77 @@ test("DriverLicence.stamp writes nothing for a rookie with no blob (no G.store.r
   assert.equal(store.get("licence.v1", null), null);
 });
 
-test("DriverLicence exports the cabinet open, title chip, and share helpers", () => {
+test("DriverLicence exports the cabinet open, career chip, and share helpers", () => {
   const { L } = load();
   assert.equal(typeof L.openCabinet, "function");
-  assert.equal(typeof L.paintTitle, "function");
+  assert.equal(typeof L.paintChip, "function");
+  assert.equal(L.paintTitle, undefined, "the title-screen chip is gone (#13892)");
   assert.equal(typeof L.paintGarage, "function");
   assert.equal(L.KEY, "licence.v1");
+});
+
+// ---- #13892: the chip left the title screen for the CAREER MODES header ----
+function fakeDoc() {
+  const byId = new Map();
+  const mk = (tag) => {
+    const n = {
+      tagName: tag, children: [], parentNode: null, dataset: {}, attrs: {}, listeners: {}, hidden: false,
+      _id: "", textContent: "",
+      get id() { return this._id; }, set id(v) { this._id = v; byId.set(v, this); },
+      get nextSibling() { const p = this.parentNode; return p ? p.children[p.children.indexOf(this) + 1] || null : null; },
+      get isConnected() { let x = this; while (x.parentNode) x = x.parentNode; return x === doc.body; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      addEventListener(t, f) { this.listeners[t] = f; },
+      appendChild(c) { return this.insertBefore(c, null); },
+      append(...cs) { for (const c of cs) this.appendChild(c); },
+      insertBefore(c, ref) { c.parentNode = this; const i = ref ? this.children.indexOf(ref) : -1; if (i < 0) this.children.push(c); else this.children.splice(i, 0, c); return c; },
+      contains(x) { for (; x; x = x.parentNode) if (x === this) return true; return false; },
+      focus() { doc.activeElement = this; },
+      click() { if (this.listeners.click) this.listeners.click(); },
+    };
+    return n;
+  };
+  const doc = { createElement: mk, getElementById: (id) => { const n = byId.get(id); return n && n.isConnected ? n : null; } };
+  doc.body = mk("body");
+  doc.activeElement = doc.body;
+  return doc;
+}
+
+test("paintChip puts one RATING chip right after #cr-titlebar and repaints in place", () => {
+  const { L } = load();
+  const doc = fakeDoc();
+  const header = doc.body.appendChild(doc.createElement("div"));
+  const bar = header.appendChild(doc.createElement("div")); bar.id = "cr-titlebar";
+  const meters = header.appendChild(doc.createElement("div")); meters.id = "cr-meters";
+  L.paintChip(doc);                          // no host: nothing to repaint, nothing made
+  assert.equal(doc.getElementById("cr-licence"), null);
+  L.paintChip(doc, bar);
+  L.paintChip(doc, bar);
+  const chip = doc.getElementById("cr-licence");
+  assert.ok(chip, "chip painted");
+  assert.deepEqual(header.children.map((c) => c.id), ["cr-titlebar", "cr-licence", "cr-meters"]);
+  assert.match(chip.textContent, /^RATING \d+ · [A-Z ]+$/);
+  assert.ok(chip.dataset.tier, "tier frame kept");
+  assert.match(chip.attrs["aria-label"], /Open trophy cabinet/);
+});
+
+test("cabinet BACK returns focus to the button that opened it", () => {
+  const doc = fakeDoc();
+  const Dom = { el: (tag, cls, text) => { const n = doc.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; } };
+  const { L } = load(null, { Dom });
+  const bar = doc.body.appendChild(doc.createElement("div")); bar.id = "cr-titlebar";
+  const garage = doc.body.appendChild(doc.createElement("button")); garage.id = "cs-cabinet";
+  L.paintChip(doc, bar);
+  garage.focus();
+  L.openCabinet(doc);
+  const dlg = doc.getElementById("trophy-cabinet");
+  assert.ok(dlg && !dlg.hidden, "cabinet open");
+  doc.getElementById("trophy-cabinet-close").click();
+  assert.equal(dlg.hidden, true);
+  assert.equal(doc.activeElement, garage, "focus back on the opener, not a hard-coded chip");
+  // No focused opener (a phone tap): falls back to the career chip.
+  doc.activeElement = doc.body;
+  L.openCabinet(doc);
+  doc.getElementById("trophy-cabinet-close").click();
+  assert.equal(doc.activeElement.id, "cr-licence");
 });

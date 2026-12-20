@@ -748,8 +748,8 @@ test("high-scale settings and Last Race retain useful local width", () => {
   assert.equal(desk.decls.get("max-height"), "var(--dh-desk-h)");
   assert.equal(decl(data, ".dh-export-status", "font-family"), "inherit",
     "export status is the hub face, not a monospace dump");
-  assert.equal(decl(data, ".dh-tabs", "flex-wrap"), "wrap",
-    "EXPORT must wrap, not clip, on the 760px card");
+  assert.equal(decl(data, ".dh-tabs", "overflow-x"), "auto",
+    "a tab past the 760px card is reached by a pan, not clipped (#13930: EXPORT is in the ⋯ menu)");
 });
 
 test("compact title column scrolls instead of clipping at high UI SIZE", () => {
@@ -1036,16 +1036,12 @@ test("extreme-scale journeys use local-width and compact-chrome contracts", () =
   assert.ok(ruleFor(data, /^body\[data-density="compact"\] \.dh-overlay\b/));
   assert.ok(!data.some((r) => r.context.some((c) => /orientation:\s*landscape\) and \(max-height:/.test(c))),
     "data hub short-height chrome must use body[data-density], not viewport max-height");
-  assert.ok(ruleFor(data, /^body\[data-shape="tall"\]\[data-width="narrow"\] \.dh-tabs\b/),
-    "portrait 2×3 destinations use the zoom-aware shape+width flags (not @media orientation)");
-  // auto-fit + minmax(11.2×fs-micro) collapsed to ONE column on 360–390px phones
-  // (label floor × 2 + gap > content width), so seven full-width tabs ate the
-  // schedule. Fixed 3 columns; white-space:normal still wraps WATCH & DRIVE.
-  const tallTabs = ruleFor(data, /^body\[data-shape="tall"\]\[data-width="narrow"\] \.dh-tabs\b/);
-  assert.match(tallTabs.decls.get("grid-template-columns") || "", /repeat\(3,\s*minmax\(0,\s*1fr\)\)/,
-    "tall+narrow hub tabs are a 3-column grid so schedule content stays visible");
-  assert.equal(decl(data, /^body\[data-shape="tall"\]\[data-width="narrow"\] \.dh-tab\b/, "white-space"), "normal",
-    "WATCH & DRIVE wraps inside the chip instead of overflowing the plate");
+  // #13930: portrait keeps the one-row strip (the 3-column grid cost three tab rows);
+  // its compact tab size uses the zoom-aware shape+width flags (not @media orientation).
+  assert.equal(ruleFor(data, /^body\[data-shape="tall"\]\[data-width="narrow"\] \.dh-tabs\b/), null,
+    "no portrait tab grid");
+  assert.equal(decl(data, /^body\[data-shape="tall"\]\[data-width="narrow"\] \.dh-tab\b/, "min-height"), "var(--tap-paint)",
+    "portrait tabs keep the painted touch floor");
   assert.equal(decl(css("css/menus.css"), /^#ss-inner\[data-density="compact"\] #ss-cal \.season-upcoming-row/, "flex-wrap"), "wrap");
 });
 

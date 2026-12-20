@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { pickCircuit } from "./circuit-axis.mjs";
 import { menuDoor } from "./menu-readiness.mjs";
 import { brycePhone, seedStoreInPage } from "../lib/bryce-phone.mjs";
+import { SCREEN_IDS, listScreenIds } from "./menu-screen-ids.mjs";
 const comparisonPhone = brycePhone({ window: "w844", profile: false });
 const ins = (w) => ({ t: w.insets.top, r: w.insets.right, b: w.insets.bottom, l: w.insets.left });
 
@@ -47,6 +48,30 @@ export async function enterMonza(p, timeout = 40000) {
   if (!live) await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
   await p.waitForFunction(() => window.__apex.info().track === "monza", null, { polling: 100, timeout });
   return !live;
+}
+
+// THE PLAYER'S PAUSE DOOR (#13925 m1): the HUD's own pause button (#pausebtn,
+// shown at race start) runs setPaused(true), which shows #pausemenu through
+// Screens. Un-hiding the sheet by hand drew the archive's pause → HUD edge
+// backwards. Clicked in-page: the game loop is running, and Playwright's
+// actionability checks on a rendering page outlast the cell budget.
+//
+// A reused live race (enterMonza) can still show SETTINGS from the previous
+// step: closing a tuner (#ct-close) returns to the settings sheet, which covers
+// the pause card, so a #pausebtn tap paused nothing new and #pausemenu stayed
+// hidden (ui-scale "UI inspector maps camera and lighting tuner inputs", train
+// #13949). Leave the sheet by its own BACK door first, as a player would, and
+// tap #pausebtn only when the pause card is not already up.
+export async function openPause(p, timeout = 15000) {
+  await p.evaluate(async () => {
+    const sheet = document.getElementById("pmsettings");
+    for (let i = 0; i < 8 && sheet && !sheet.hidden; i++) {
+      document.getElementById("pm-settings-close").click();
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    if (document.getElementById("pausemenu").hidden) document.getElementById("pausebtn").click();
+  });
+  await p.waitForFunction(() => !document.getElementById("pausemenu").hidden, null, { polling: 100, timeout });
 }
 
 export const VIEWPORTS = [
@@ -121,6 +146,23 @@ export async function openGarageTab(p, tab) {
   else await p.evaluate(id => document.getElementById(id).click(), `cs-tab-${tab}`);
   await p.waitForSelector(`#cs-tab-${tab}[aria-selected="true"]`, { state: "attached", timeout: 15000 });
   await p.waitForSelector(`#cs-options[aria-labelledby="cs-tab-${tab}"] > *`, { state: "attached", timeout: 15000 });
+}
+
+// DATA HUB on one tab, settled (#13909 m1): the hub's own done signal, not a
+// sleep. #dh-panel names the tab it shows (aria-labelledby) and holds
+// aria-busy="true" while that tab's load is in flight (#13930); a settled
+// panel has content (rows, an error block or the export form). EXPORT is a
+// region, not a tab, so it carries no aria-selected. `tab` null = the tab the
+// door opens on (SCHEDULE).
+export async function openDataTab(p, tab, timeout = 15000) {
+  await p.click(menuDoor("datahub").firstClick); await p.waitForSelector("#datahub:not([hidden])", { timeout });
+  if (tab) await p.evaluate((t) => document.getElementById("dh-tab-" + t)?.click(), tab);
+  await p.waitForFunction((t) => {
+    const panel = document.getElementById("dh-panel"), id = panel?.getAttribute("aria-labelledby") || "";
+    if (!panel || panel.getAttribute("aria-busy") === "true" || !panel.firstElementChild) return false;
+    if (!t) return id.startsWith("dh-tab-");
+    return id === "dh-tab-" + t && (t === "export" || document.getElementById(id)?.getAttribute("aria-selected") === "true");
+  }, tab || null, { polling: 100, timeout });
 }
 
 // Contract offers exist only after a finished season rolls over. Career.rollover
@@ -206,8 +248,7 @@ export const SCREENS = [
   { id: "career", name: "Career hub", root: menuDoor("career").root, open: async (p) => {
       await p.click(menuDoor("career").firstClick); await p.waitForSelector("#career:not([hidden])", { timeout: 15000 }); } },
   { id: "datahub", view: "#dh-tab-schedule", name: "F1 data hub", root: menuDoor("datahub").root, open: async (p) => {
-      await p.click(menuDoor("datahub").firstClick); await p.waitForSelector("#datahub:not([hidden])", { timeout: 15000 });
-      await p.waitForTimeout(1200); /* wait: DataHub fills its feeds after open; no done signal */ } },
+      await openDataTab(p, null); } },
   { id: "trackdesigner", name: "Track designer", root: "#trackdesigner", open: async (p) => {
       await p.click("#mb-designer"); await p.waitForSelector("#trackdesigner:not([hidden])", { timeout: 15000 });
       await p.waitForFunction(() => typeof TrackDesigner !== "undefined" && TrackDesigner.isOpen() && !TrackDesigner.state().pending, null, { polling: 100, timeout: 15000 }); } },
@@ -247,20 +288,29 @@ export const SCREENS = [
       await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 });
       await p.click("#pm-open-files");
       await p.waitForSelector("#pm-panel-files:not([hidden])", { timeout: 15000 }); } },
-  { id: "settingspractice", view: "#pm-panel-practice", name: "Practice", root: "#pmsettings", open: async (p) => {
-      await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 });
-      // Inspect the session page without starting a race; unavailable actions stay disabled.
-      await p.evaluate(() => SettingsNav.showDirect("practice", true));
+  { id: "settingspractice", race: "live", view: "#pm-panel-practice", name: "Practice", root: "#pmsettings", open: async (p) => {
+      // A session page has no title door (scope "session", door null): the player
+      // reaches it from the pause card's #pm-practice in a live race (#13925 m2).
+      await enterMonza(p);
+      await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
+      await openPause(p);
+      await p.evaluate(() => document.getElementById("pm-practice").click());
       await p.waitForSelector("#pm-panel-practice:not([hidden])", { timeout: 15000 }); } },
-  { id: "settingsstrategy", view: "#pm-panel-strategy", name: "Pit strategy", root: "#pmsettings", open: async (p) => {
-      await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 });
-      // Inspect the session page without starting a race; unavailable actions stay disabled.
-      await p.evaluate(() => SettingsNav.showDirect("strategy", true));
+  { id: "settingsstrategy", race: "live", view: "#pm-panel-strategy", name: "Pit strategy", root: "#pmsettings", open: async (p) => {
+      // A session page has no title door (scope "session", door null): the player
+      // reaches it from the pause card's #pm-strategy in a live race (#13925 m2).
+      await enterMonza(p);
+      await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
+      await openPause(p);
+      await p.evaluate(() => document.getElementById("pm-strategy").click());
       await p.waitForSelector("#pm-panel-strategy:not([hidden])", { timeout: 15000 }); } },
-  { id: "settingsreview", view: "#pm-panel-review", name: "Session review", root: "#pmsettings", open: async (p) => {
-      await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 });
-      // Inspect the session page without starting a race; unavailable actions stay disabled.
-      await p.evaluate(() => SettingsNav.showDirect("review", true));
+  { id: "settingsreview", race: "live", view: "#pm-panel-review", name: "Session review", root: "#pmsettings", open: async (p) => {
+      // A session page has no title door (scope "session", door null): the player
+      // reaches it from the pause card's #pm-review in a live race (#13925 m2).
+      await enterMonza(p);
+      await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
+      await openPause(p);
+      await p.evaluate(() => document.getElementById("pm-review").click());
       await p.waitForSelector("#pm-panel-review:not([hidden])", { timeout: 15000 }); } },
   { id: "settingsappearance", view: "#pm-panel-appearance", name: "Settings — appearance", root: "#pmsettings", open: async (p) => {
       await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 });
@@ -316,7 +366,7 @@ export const SCREENS = [
   { id: "pause", race: "live", name: "Pause menu", root: "#pausemenu", open: async (p) => {
       await enterMonza(p);
       await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
-      await p.evaluate(() => { document.getElementById("pausemenu").hidden = false; });
+      await openPause(p);
       await settle(p); } },
   // APEX_SURVEY_HUD fixture — no race / scenery warm (Wave 3 UI Survey).
   { id: "hud", race: true, name: "Survey HUD (no race)", root: "#hud", open: async (p) => {
@@ -378,8 +428,8 @@ export const SCREENS = [
       // #mb-standings is hidden until a season exists; the pause menu's copy is
       // always reachable, and it is the same screen.
       await enterMonza(p);
-      await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40);
-        document.getElementById("pausemenu").hidden = false; });
+      await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
+      await openPause(p);
       await p.evaluate(() => document.getElementById("pm-standings")?.click());
       await p.waitForSelector("#standings:not([hidden])", { timeout: 15000 }); } },
 
@@ -447,10 +497,15 @@ export const SCREENS = [
       // #career shows the NEW-CAREER SETUP on a fresh profile and the SEASON HUB
       // once one exists — two different layouts behind one root. The default
       // `career` cell measures the first; this measures the second.
-      // __apex.career() OPENS #career itself and hides #overlay, so a follow-up
-      // click on #mb-career lands on a zero-sized button and times out.
-      await p.evaluate(() => window.__apex.career({ teamId: "haas", seat: 1, seed: 42 }));
-      await p.waitForFunction(() => !document.getElementById("career").hidden, null, { timeout: 15000 });
+      // The player's route (#13925 m3): CAREER → an empty DRIVER slot → START
+      // CAREER. The NEW CAREER form needs no pick: its draft starts valid (the
+      // first starter team, the junior seat), so no hook and no fallback.
+      await p.click(menuDoor("career").firstClick); await p.waitForSelector("#career:not([hidden])", { timeout: 15000 });
+      await p.click("#cr-left .cr-slot.empty .cr-slot-main", { timeout: 15000 });
+      await p.waitForSelector("#cr-go:not([hidden])", { timeout: 15000 });
+      await p.click("#cr-go");
+      // #cr-history (SEASON BY SEASON) is built only by the season hub's panes.
+      await p.waitForSelector("#cr-history", { state: "attached", timeout: 15000 });
       await p.waitForTimeout(600); /* wait: the season hub's open transition */ } },
 
   { id: "careerhistory", name: "Career history", root: "#career-history", open: async (p) => {
@@ -480,16 +535,10 @@ export const SCREENS = [
       await openGarageTab(p, "team"); } },
 
   { id: "datatelemetry", view: "#dh-tab-telemetry", name: "Data hub — telemetry", root: "#datahub", open: async (p) => {
-      await p.click("#mb-data"); await p.waitForSelector("#datahub:not([hidden])", { timeout: 15000 });
-      await p.waitForTimeout(1200); // wait: DataHub fills its feeds after open; no done signal
-      await p.evaluate(() => document.getElementById("dh-tab-telemetry")?.click());
-      await p.waitForTimeout(1500); /* wait: the tab's feed rows render async; no done signal */ } },
+      await openDataTab(p, "telemetry"); } },
 
   { id: "dataschedule", view: "#dh-tab-schedule", name: "Data hub — schedule", root: "#datahub", open: async (p) => {
-      await p.click("#mb-data"); await p.waitForSelector("#datahub:not([hidden])", { timeout: 15000 });
-      await p.waitForTimeout(1200); // wait: DataHub fills its feeds after open; no done signal
-      await p.evaluate(() => document.getElementById("dh-tab-schedule")?.click());
-      await p.waitForTimeout(1500); /* wait: the tab's feed rows render async; no done signal */ } },
+      await openDataTab(p, "schedule"); } },
 
   { id: "lightingtuner", race: "live", name: "Lighting tuner", root: "#lighting", open: async (p) => {
       await enterMonza(p);
@@ -500,7 +549,7 @@ export const SCREENS = [
       // between-cell reset hid the element — so the next click on a panel button
       // did nothing at all. Every tuner cell in the sweep skipped from that, and
       // in isolation they all passed, which is what made it look like a route bug.
-      await p.evaluate(() => { document.getElementById("pausemenu").hidden = false; });
+      await openPause(p);
       await p.evaluate(() => document.getElementById("pm-settings")?.click());
       await p.waitForFunction(() => !document.getElementById("pmsettings").hidden,
         null, { timeout: 15000 });
@@ -520,7 +569,7 @@ export const SCREENS = [
       // between-cell reset hid the element — so the next click on a panel button
       // did nothing at all. Every tuner cell in the sweep skipped from that, and
       // in isolation they all passed, which is what made it look like a route bug.
-      await p.evaluate(() => { document.getElementById("pausemenu").hidden = false; });
+      await openPause(p);
       await p.evaluate(() => document.getElementById("pm-settings")?.click());
       await p.waitForFunction(() => !document.getElementById("pmsettings").hidden,
         null, { timeout: 15000 });
@@ -540,7 +589,7 @@ export const SCREENS = [
   { id: "flybyeditor", race: "live", name: "Flyby shot editor", root: "#flyby", open: async (p) => {
       await enterMonza(p);
       await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
-      await p.evaluate(() => { document.getElementById("pausemenu").hidden = false; });
+      await openPause(p);
       await p.evaluate(() => document.getElementById("pm-settings")?.click());
       await p.waitForFunction(() => !document.getElementById("pmsettings").hidden,
         null, { timeout: 15000, polling: 100 });
@@ -581,7 +630,7 @@ export const SCREENS = [
     open: async (p) => {
       await enterMonza(p);
       await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
-      await p.evaluate(() => { document.getElementById("pausemenu").hidden = false; });
+      await openPause(p);
       await p.evaluate(() => document.getElementById("pm-settings")?.click());
       await p.waitForFunction(() => !document.getElementById("pmsettings").hidden, null, { timeout: 15000 });
       await openVisualTuner(p, "pm-lighting");
@@ -603,7 +652,7 @@ export const SCREENS = [
     open: async (p) => {
       await enterMonza(p);
       await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
-      await p.evaluate(() => { document.getElementById("pausemenu").hidden = false; });
+      await openPause(p);
       await p.evaluate(() => document.getElementById("pm-settings")?.click());
       // 30s, not the fly cell's 15s: this cell always runs as the SECOND
       // consecutive full race build in a sweep, and under that load the 15s
@@ -625,10 +674,7 @@ export const SCREENS = [
   // sheet runs out of width.
   ...["standings", "results", "live", "export"].map((tab) => ({
     id: "data" + tab, view: tab === "export" ? '#dh-panel[aria-labelledby="dh-tab-export"]' : "#dh-tab-" + tab, name: "Data hub — " + tab, root: "#datahub", open: async (p) => {
-      await p.click("#mb-data"); await p.waitForSelector("#datahub:not([hidden])", { timeout: 15000 });
-      await p.waitForTimeout(1200); // wait: DataHub fills its feeds after open; no done signal
-      await p.evaluate((t) => document.getElementById("dh-tab-" + t)?.click(), tab);
-      await p.waitForTimeout(1500); /* wait: the tab's feed rows render async; no done signal */ } })),
+      await openDataTab(p, tab); } })),
 
   // RESULTS has two layouts behind one root: a Grand Prix classification, and
   // the same screen carrying a championship table after a season round. The
@@ -720,9 +766,16 @@ export const OVERLAY_IDS = [
   "trophy-cabinet",
 ];
 
-export function listScreenIds() {
-  return SCREENS.map((s) => s.id);
+// The id enum lives in menu-screen-ids.mjs so an MCP schema reads it without
+// loading playwright (#13910). A screen added above needs its id there too.
+{
+  const ids = SCREENS.map((s) => s.id);
+  if (ids.join() !== SCREEN_IDS.join()) {
+    const add = ids.filter((id) => !SCREEN_IDS.includes(id)), drop = SCREEN_IDS.filter((id) => !ids.includes(id));
+    throw new Error(`menu-screens: SCREENS ids drifted from tools/ui/menu-screen-ids.mjs (add ${add.join(",") || "-"}; drop ${drop.join(",") || "-"}; else order)`);
+  }
 }
+export { listScreenIds };
 
 export function getScreen(id) {
   return SCREENS.find((s) => s.id === id) || null;

@@ -5,6 +5,7 @@
 // Output: artifacts/profile-survey/report-<windows>.json + one JPEG per cell. Insets are injected as --sa* before first layout. Results: docs/notes/VIEWPORT-ASSUMPTIONS-2026-11-10.md.
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { captureShot } from "../lib/ui-mock-core.mjs";
 import { SCREENS } from "./menu-screens.mjs";
@@ -12,7 +13,7 @@ import { bootPage, resetToTitle, waitScreenReady } from "./menu-capture.mjs";
 import { chromiumArgs } from "../shot/hud-survey.mjs";
 import { ensureTapFloor } from "./tap-floor.mjs";
 import { probeMenu, leaveToMenu } from "./menu-mock.mjs";
-import { brycePhone, readProfile } from "../lib/bryce-phone.mjs";
+import { brycePhone, importSeed, readProfile, seedStoreInPage } from "../lib/bryce-phone.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 
 const USAGE = "Usage: node tools/ui/profile-survey.mjs [A,C,D,As] [screenA,screenB|*]\nenv SURVEY_ROOT, SURVEY_OUT, SURVEY_SCALE, SURVEY_PROFILE=live|legacy. Launches Chromium; --help does not.";
@@ -37,7 +38,16 @@ const wantS = process.argv[3] && process.argv[3] !== "*" ? process.argv[3].split
 const OUT = path.join(ROOT, "artifacts", process.env.SURVEY_OUT || "profile-survey");
 const SCALE = process.env.SURVEY_SCALE ? Number(process.env.SURVEY_SCALE) : null;   // percent, stored by __apex.uiScale
 const SERVE = process.env.SURVEY_ROOT || ROOT;   // the tree served (a worktree at the base for a before run)
-fs.mkdirSync(OUT, { recursive: true });
+
+/** One boot per window (#13907): the export (and SURVEY_SCALE) is written by an init script before the first page
+ *  script runs, as LOAD SETTINGS would leave it on a phone, instead of boot → applySettings → boot. Returns the seed. */
+export async function bootSurveyWindow(ctx, page, url, { exportJson, uiScale = null, boot = bootPage } = {}) {
+  const seed = importSeed({ exportJson, desktop: false, uiScale });
+  await ctx.addInitScript(seedStoreInPage, seed.entries);
+  await boot(page, url, { hideGame: true });
+  return seed;
+}
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 /** In-page: the extra facts menu-mock's probe does not give. */
 function probeExtra({ rootSel, win }) {
@@ -94,6 +104,8 @@ function probeExtra({ rootSel, win }) {
   };
 }
 
+if (isMain) {
+fs.mkdirSync(OUT, { recursive: true });
 const srv = await startStaticServer(SERVE);
 const rows = [];
 const t0 = Date.now();
@@ -114,11 +126,9 @@ try {
     if (win.standalone) { const cdp = await ctx.newCDPSession(page); await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "display-mode", value: "standalone" }] }).catch((e) => console.log("display-mode emulation: " + e.message)); }
     const errs = [];
     page.on("pageerror", (e) => errs.push(String(e && e.message || e).slice(0, 160)));
-    await bootPage(page, srv.url, { hideGame: true });
-    const imp = await page.evaluate((d) => SettingsExport.applySettings(d, {}), EXPORT);
-    if (!imp.ok || imp.failed) throw new Error("import " + JSON.stringify(imp));
-    if (SCALE != null) { const u = await page.evaluate((n) => window.__apex.uiScale(n), SCALE); if (!u || u.ok === false || u.pct !== SCALE) throw new Error("uiScale " + JSON.stringify(u)); }
-    await bootPage(page, srv.url, { hideGame: true });
+    const seed = await bootSurveyWindow(ctx, page, srv.url, { exportJson: EXPORT, uiScale: SCALE });
+    if (SCALE != null) { const got = await page.evaluate(() => localStorage.getItem("apex26.uiScale")); if (got !== String(SCALE)) throw new Error(`uiScale ${got} after seeding ${SCALE}`); }
+    if (name === wantW[0]) console.log(`[survey] seeded ${Object.keys(seed.entries).length} keys (${seed.dropped} kept this device's)`);
     await page.evaluate(() => { window.__mmGrid = window.__apex.info().raceGrid; });
     await page.addStyleTag({ content: "html,body{background:#000!important}#game,#game-soft{visibility:hidden!important}" });
     console.log(`[survey] ${name} booted ${((Date.now() - t0) / 1000).toFixed(0)} s`);
@@ -152,3 +162,4 @@ try {
   await srv.close?.();
 }
 console.log(`[survey] = done ${rows.length} cells, ${rows.filter((r) => r.error).length} errors, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+}

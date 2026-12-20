@@ -100,7 +100,53 @@ export function ownerStore({ root = ROOT, exportJson = null, specSource = null, 
   const rd = SaveFile.read(exp && exp.format == null && exp.settings ? { format: "apex26-settings-v1", ...exp } : exp);
   const st = SaveFile.toStorage(rd, rawKeys);
   if (!st.ok) throw new Error(`bryce-phone: ${file || "exportJson"} is not a loadable save file (${st.reason})`);
-  return { store: { json: { ...st.json }, raw: { ...st.raw } }, userAgent: rd.device?.userAgent || null, exportedAt: rd.exportedAt || null };
+  return { store: { json: { ...st.json }, raw: { ...st.raw } }, userAgent: rd.device?.userAgent || null, exportedAt: rd.exportedAt || null,
+    device: rd.device && typeof rd.device === "object" ? { ...rd.device } : null };
+}
+
+/** The import flags of every settings SPEC row (js/ui/settings-export.js), read from the source text: a row runs from
+ *  its `{ k: "…"` to the next one. Pure. */
+export function specFlags(specSource) {
+  const out = {};
+  const parts = specSource.split(/\{ k: "/).slice(1);
+  for (const p of parts) {
+    const k = p.slice(0, p.indexOf('"'));
+    out[k] = { perDevice: /\bperDevice: true/.test(p), deviceBound: /\bdeviceBound: true/.test(p),
+      noImport: /\bnoImport: true/.test(p), info: /\binfo: true/.test(p) };
+  }
+  return out;
+}
+
+const BUTTON_PROFILE_ROWS = new Set(["touchButtonProfiles", "phoneButtonProfiles"]);
+/**
+ * A settings export as the localStorage entries LOAD SETTINGS (SettingsExport.applySettings) leaves on a page of the
+ * given device class, for an init script to write before the first boot (#13907: one boot, not boot + import + boot).
+ * Mirrors applySettings' row filter (js/ui/settings-export-body.js): a noImport row never lands; on a file from the
+ * other device class (or one that does not say) perDevice and deviceBound rows stay this device's; the touch-button
+ * profile rows land only when the button-profile class matches. `info` rows (migration versions) are kept: the boot
+ * reads them to migrate the values they stamp, as applySettings' own SaveFile.migrate does. Pure.
+ * @param {{ exportJson?: object|null, file?: string, desktop?: boolean, buttonProfileDesktop?: boolean, uiScale?: number|null, root?: string, specSource?: string|null }} [o]
+ */
+export function importSeed({ exportJson = null, file = OWNER_EXPORT, desktop = false, buttonProfileDesktop = desktop, uiScale = null, root = ROOT, specSource = null } = {}) {
+  const spec = specSource ?? fs.readFileSync(root + "js/ui/settings-export.js", "utf8");
+  const owner = ownerStore({ root, exportJson, specSource: spec, file: exportJson ? null : file });
+  const flags = specFlags(spec), device = owner.device, there = device?.desktop;
+  const crossDevice = typeof there !== "boolean" || there !== desktop;
+  const profileMatches = device && Object.hasOwn(device, "buttonProfileDesktop")
+    ? typeof there === "boolean" && device.buttonProfileDesktop === buttonProfileDesktop
+    : (buttonProfileDesktop === false ? there === false : !crossDevice);
+  const keep = (k) => {
+    const f = flags[k] || {};
+    if (f.noImport) return false;
+    if (BUTTON_PROFILE_ROWS.has(k)) return profileMatches;
+    return !(crossDevice && (f.perDevice || f.deviceBound));
+  };
+  const store = { json: {}, raw: {} };
+  for (const lane of ["json", "raw"]) for (const [k, v] of Object.entries(owner.store[lane])) if (keep(k)) store[lane][k] = v;
+  const count = (s) => Object.keys(s.json).length + Object.keys(s.raw).length;
+  const dropped = count(owner.store) - count(store);
+  if (uiScale !== null) store.json.uiScale = uiScale;
+  return { store, entries: storeEntries(store), crossDevice, dropped, exportedAt: owner.exportedAt };
 }
 
 /** The localStorage entries (key → string) `store` boots with. Pure. */

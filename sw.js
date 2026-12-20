@@ -109,6 +109,7 @@ const STAMPED_LAZY = [
   "js/career/experience.js",
   "js/career/licence.js",
   "js/career/regulations.js",
+  "js/career/rival-heat.js",
   "js/career/save-file.js",
   "js/circuits/",
   "js/core/sim-state.js",
@@ -124,7 +125,11 @@ const STAMPED_LAZY = [
   "js/garage/exterior.js",
   "js/garage/garage-data.js",
   "js/garage/hi-prims.js",
+  "js/garage/livery-design-editor.js",
   "js/garage/scene-moods.js",
+  "js/garage/setup-experiments.js",
+  "js/garage/setup-sheet.js",
+  "js/garage/setup-trials.js",
   "js/input/adaptive-assists.js",
   "js/input/phone-pad-codec.js",
   "js/input/phone-pad-page.js",
@@ -132,6 +137,7 @@ const STAMPED_LAZY = [
   "js/input/touch-button-actions.js",
   "js/learn-drills/",
   "js/lighting/presets.js",
+  "js/lighting/sunset-progress.js",
   "js/lighting/tuner-panel.js",
   "js/net/",
   "js/overlay/render.js",
@@ -148,6 +154,7 @@ const STAMPED_LAZY = [
   "js/race/",
   "js/render/glx/",
   "js/render/shared/gfx-hi.js",
+  "js/render/shared/lamp-streak.js",
   "js/render/shared/lod-select.js",
   "js/render/shared/mesh-detail-subdivide.js",
   "js/render/shared/mesh-detail.js",
@@ -175,6 +182,8 @@ const STAMPED_LAZY = [
   "js/ui/companion-return.js",
   "js/ui/desktop-graphics.js",
   "js/ui/dock-toolbar.js",
+  "js/ui/first-lap.js",
+  "js/ui/ghost-challenge-card.js",
   "js/ui/hud-arrange.js",
   "js/ui/hud-inputs.js",
   "js/ui/hud-layout-editor.js",
@@ -212,8 +221,8 @@ const isStampedLazy = (u) => STAMPED_LAZY.some((p) => (p.endsWith("/") ? u.start
 // optional Set for gen-shell lockstep with DEFERRED/LAZY_*, but are skipped at
 // install — explicit opt-in; fetch handler runtime-caches on use.
 // @gen-shell:sw-required-lazy
-const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-guide.js","js/career/career-planning-ui.js","js/career/career-setup-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js","js/career/career-objectives.js","js/career/licence.js"];
-const REQUIRED_RENDER = ["js/render/glx/shaders/glsl-chunks.js","js/render/glx/shaders/glsl-lit.js","js/render/glx/shaders/glsl-sky.js","js/render/glx/shaders/glsl-fx.js","js/render/glx/shaders/glsl-post.js","js/render/glx/post.js","js/render/glx/shadow.js","js/render/glx/chunked.js","js/render/glx/soft.js","js/render/glx/materials.js","js/render/glx/gpu-timer.js","js/render/glx/texledger.js","js/render/shared/lod-select.js","js/render/glx/glx.js","js/render/shared/soft-waiters.js"];
+const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-guide.js","js/career/career-planning-ui.js","js/career/career-setup-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js","js/career/career-objectives.js","js/career/licence.js","js/garage/setup-trials.js","js/garage/setup-experiments.js","js/garage/livery-design-editor.js","js/garage/setup-sheet.js"];
+const REQUIRED_RENDER = ["js/render/glx/shaders/glsl-chunks.js","js/render/glx/shaders/glsl-lit.js","js/render/glx/shaders/glsl-sky.js","js/render/glx/shaders/glsl-fx.js","js/render/glx/shaders/glsl-post.js","js/render/glx/post.js","js/render/glx/shadow.js","js/render/glx/chunked.js","js/render/glx/soft.js","js/render/glx/materials.js","js/render/glx/gpu-timer.js","js/render/glx/texledger.js","js/render/shared/lod-select.js","js/render/glx/glx.js","js/render/shared/soft-waiters.js","js/render/shared/lamp-streak.js"];
 const ASSET_HASH = {
   "assets/sfx/f1_engine.mp3": "8ac47d82f673",
   "assets/stills/abudhabi-1600.webp": "c016ac9fe64b",
@@ -835,6 +844,7 @@ async function precacheAssetLists() {
     "js/render/three/tsl-lamp-grid.js",
     "js/render/three/tsl-road-marks.js",
     "js/render/three/tsl-pbr.js",
+    "js/render/shared/lamp-streak.js",
     "js/render/three/tsl-lit.js",
     "js/render/three/tsl-sky.js",
     "js/render/three/tsl-fx.js",
@@ -887,6 +897,9 @@ async function precacheAssetLists() {
     "js/race/pit-strategy.js",
     "js/race/pit-lane.js",
     "js/race/engineer.js",
+    "js/race/rubber-level.js",
+    "js/race/pit-delta.js",
+    "js/career/rival-heat.js",
     "js/race/radio-lines.js",
     "js/race/race-facts.js",
     "js/race/spotter.js",
@@ -896,6 +909,7 @@ async function precacheAssetLists() {
     "js/race/flying-start.js",
     "js/race/lap-retry.js",
     "js/race/jump-start-penalty.js",
+    "js/lighting/sunset-progress.js",
     "js/camera/extra-rigs.js",
     "js/camera/trackside.js",
     "js/camera/cam-avoid.js",
@@ -963,6 +977,7 @@ async function precacheAssetLists() {
     "js/audio/mix-duck.js",
     "js/audio/audio-session-policy.js",
     "js/audio/cues.js",
+    "js/audio/tunnel-send.js",
     "js/audio/venue.js",
     "js/audio/engine-ctx.js",
     "js/audio/engine.js",
@@ -1195,6 +1210,7 @@ async function precacheAssetLists() {
     "js/ui/screen-arranger.js",
     "js/ui/circuit-details-panel.js",
     "js/ui/select-daily.js",
+    "js/ui/first-lap.js",
     "js/ui/hud-layout-editor.js",
     "js/ui/arrange-number.js",
     "js/ui/dock-toolbar.js",
@@ -1213,6 +1229,11 @@ async function precacheAssetLists() {
     "js/career/save-file.js",
     "js/ui/save-file-ui.js",
     "js/ui/settings-export-body.js",
+    // LAZY_GARAGE_SETUP — the GARAGE SETUP sheet (SetupUI) behind the garage door
+    "js/garage/setup-trials.js",
+    "js/garage/setup-experiments.js",
+    "js/garage/livery-design-editor.js",
+    "js/garage/setup-sheet.js",
     // LAZY_RESULTS_SHEET — results / TT / standings DOM behind startRace
     "js/share/share-card-data.js",
     "js/share/share-card-layout.js",
@@ -1223,7 +1244,9 @@ async function precacheAssetLists() {
     "js/ui/results-coach.js",
     "js/career/career-media.js",
     "js/career/career-media-ui.js",
+    "js/race/daily-grid.js",
     "js/ui/results-sheet.js",
+    "js/ui/ghost-challenge-card.js",
     "js/ui/quali-sheet.js",
     // LAZY_GFX_HI — desktop EXTREME / CINEMA detail, fetched beside the backend when GfxQuality.detail() >= 2
     "js/render/shared/gfx-hi.js",
@@ -1250,6 +1273,7 @@ async function precacheAssetLists() {
     "js/race/real-replay.js",
     "js/race/real-race-pace.js",
     "js/race/real-race.js",
+    "js/race/real-weekend.js",
     // LEARN — the Learn modal and bare lesson assets
     "js/learn-drills/registry.js",
     "js/learn-drills/drill-card.js",

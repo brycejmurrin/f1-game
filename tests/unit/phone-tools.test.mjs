@@ -6,12 +6,15 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BRYCE_WINDOWS, LEGACY_EXPORT, OWNER_EXPORT, UI_SIZE_AXIS, brycePhone, newestLiveExport, classifyShot, mismatches, ownerStore, storeEntries } from "../../tools/lib/bryce-phone.mjs";
+import { BRYCE_WINDOWS, LEGACY_EXPORT, OWNER_EXPORT, UI_SIZE_AXIS, brycePhone, newestLiveExport, classifyShot, importSeed, mismatches, ownerStore, specFlags, storeEntries } from "../../tools/lib/bryce-phone.mjs";
 import { describe, presetOptions } from "../../tools/ui/bryce-phone.mjs";
 import { collect, filterRows, imageSize, imageUrls, MAX_SHOTS, shotStem } from "../../tools/ui/issue-shots.mjs";
 import { contrast, crop, halve, matchElement, median, resample, summarize } from "../../tools/lib/shot-match.mjs";
 import { reportLines } from "../../tools/ui/phone-shot-diff.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import vm from "node:vm";
+import { seedSaveFile } from "../helpers/seed-save-migrate.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const run = (...a) => { try { return { code: 0, out: execFileSync(process.execPath, a, { cwd: ROOT, encoding: "utf8", stdio: "pipe" }) }; } catch (e) { return { code: e.status, out: `${e.stdout}${e.stderr}` }; } };
 
@@ -255,4 +258,73 @@ test("ownerStore seeds every settings export in tests/data, the format-less appe
     const o = ownerStore({ file: "tests/data/" + n });
     assert.ok(Object.keys(storeEntries(o.store)).length > 0, n + " seeds its preferences");
   }
+});
+
+// #13907: the survey tools seed an export with importSeed before the first boot instead of boot → applySettings →
+// boot. The seed must leave the keys LOAD SETTINGS leaves: run the real applySettings (with the normalizers' modules)
+// in a VM per device class and compare key sets; the `info` rows are the boot's own (it migrates by them).
+function applySettingsKeys(exp, mobile) {
+  const disk = new Map(), full = (k) => k.startsWith("apex26.") ? k : "apex26." + k;
+  const store = { get: (k, f) => disk.has(full(k)) ? JSON.parse(disk.get(full(k))) : f,
+    set(k, v) { if (v === undefined) disk.delete(full(k)); else disk.set(full(k), JSON.stringify(v)); return true; },
+    raw: (k) => disk.get(full(k)) ?? null, rawSet(k, v) { if (v === undefined || v === null) disk.delete(full(k)); else disk.set(full(k), String(v)); return true; },
+    rawDel(k) { disk.delete(full(k)); return true; } };
+  const ctx = vm.createContext({ console, JSON, Math, Object, Array, Number, Map, Set, Date, String, isFinite,
+    GameStore: { store }, GameAudio: { tuneDefaults: () => ({}), layerDefaults: () => ({}) }, Log: { info() {}, warn() {}, enabled: () => false },
+    Input: { keysAreDefault: () => true, padsAreDefault: () => true }, GfxQuality: { defaultId: () => "high" },
+    navigator: { userAgent: mobile ? "iPhone" : "Mozilla/5.0 (X11; Linux x86_64)", maxTouchPoints: mobile ? 5 : 0 },
+    localStorage: { get length() { return disk.size; }, key: (i) => Array.from(disk.keys())[i], getItem: (k) => disk.get(k) ?? null } });
+  ctx.window = ctx;
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/garage/setup-tune.js", "js/garage/setup-presets.js", "js/input/controller-profiles.js",
+    "js/input/pedal-travel.js", "js/ui/dock-layout.js", "js/ui/settings-export.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  seedSaveFile(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/settings-export-body.js"), "utf8"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });
+  const api = vm.runInContext("SettingsExport", ctx);
+  const r = api.applySettings(JSON.parse(JSON.stringify(exp)), { gfx: { isMobile: mobile } });
+  assert.equal(r.ok === false, false, JSON.stringify(r));
+  return { keys: [...disk.keys()].sort(), spec: api.SPEC };
+}
+
+test("importSeed leaves the key set LOAD SETTINGS leaves, per device class, on every owner profile (#13907)", () => {
+  const spec = fs.readFileSync(path.join(ROOT, "js/ui/settings-export.js"), "utf8");
+  for (const file of new Set([OWNER_EXPORT, LEGACY_EXPORT])) for (const mobile of [true, false]) {
+    const exp = JSON.parse(fs.readFileSync(path.join(ROOT, file), "utf8"));
+    const { keys, spec: SPEC } = applySettingsKeys(exp, mobile);
+    const info = new Set(SPEC.filter((r) => r.info).map((r) => "apex26." + r.k));
+    const seed = importSeed({ file, desktop: !mobile, specSource: spec });
+    assert.deepEqual(Object.keys(seed.entries).filter((k) => !info.has(k)).sort(), keys.filter((k) => !info.has(k)), `${file} ${mobile ? "phone" : "desktop"}`);
+    assert.equal(seed.crossDevice, !mobile, file);
+  }
+});
+
+test("specFlags reads the same perDevice / deviceBound / noImport / info rows as the live SPEC", () => {
+  const exp = JSON.parse(fs.readFileSync(path.join(ROOT, OWNER_EXPORT), "utf8"));
+  const { spec: SPEC } = applySettingsKeys(exp, true);
+  const flags = specFlags(fs.readFileSync(path.join(ROOT, "js/ui/settings-export.js"), "utf8"));
+  assert.deepEqual(Object.keys(flags).sort(), Array.from(SPEC, (r) => r.k).sort());
+  for (const r of SPEC) for (const f of ["perDevice", "deviceBound", "noImport", "info"]) assert.equal(flags[r.k][f], !!r[f], `${r.k}.${f}`);
+});
+
+test("importSeed: uiScale overrides the export, and a desktop file keeps a phone's perDevice rows its own", () => {
+  const s = importSeed({ uiScale: 85 });
+  assert.equal(s.entries["apex26.uiScale"], "85");
+  const desk = { format: "apex26-settings-v1", mode: "all", device: { desktop: true }, settings: { display: { resMode: "high", uiScale: 90 } } };
+  const onPhone = importSeed({ exportJson: desk, desktop: false });
+  assert.equal(onPhone.crossDevice, true);
+  assert.equal(onPhone.entries["apex26.resMode"], undefined);
+  assert.equal(onPhone.entries["apex26.uiScale"], "90");
+  assert.equal(importSeed({ exportJson: desk, desktop: true }).entries["apex26.resMode"], '"high"');
+});
+
+test("profile-survey boots each window once, the export seeded before the first script (#13907)", async () => {
+  const { bootSurveyWindow } = await import("../../tools/ui/profile-survey.mjs");
+  const exp = JSON.parse(fs.readFileSync(path.join(ROOT, OWNER_EXPORT), "utf8"));
+  const calls = [];
+  const ctx = { addInitScript: async (fn, arg) => calls.push(["init", arg]) };
+  const seed = await bootSurveyWindow(ctx, {}, "http://x/", { exportJson: exp, uiScale: 80, boot: async () => calls.push(["boot"]) });
+  assert.deepEqual(calls.map((c) => c[0]), ["init", "boot"], "one init script, one boot");
+  assert.equal(calls[0][1], seed.entries);
+  assert.equal(seed.entries["apex26.uiScale"], "80");
+  assert.deepEqual(Object.keys(seed.entries).filter((k) => k !== "apex26.uiScale").sort(),
+    Object.keys(importSeed({ exportJson: exp, desktop: false }).entries).filter((k) => k !== "apex26.uiScale").sort());
 });
