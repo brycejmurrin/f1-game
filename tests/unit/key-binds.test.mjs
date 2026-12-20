@@ -147,7 +147,7 @@ test("the defaults are the keys the game always had", () => {
     // entry now, not by a key (js/race/pit-lane.js COMMIT_*).
     // RADIO CHECK asks the engineer for the gaps (js/race/race-radio.js request).
     // MIRROR toggles the HUD rear-view mirror (js/render/shared/mirror-pass.js).
-    // TEAR-OFF peels one helmet-visor film (js/fx/visor-grime.js, #13573).
+    // TEAR-OFF peels one helmet-visor film (#13573).
     lookBack: ["KeyB", null], recover: ["KeyR", null], radio: ["KeyT", null], mirror: ["KeyM", null], tearOff: ["KeyV", null], pause: ["KeyP", null],
   });
   assert.equal(Input.keysAreDefault(), true);

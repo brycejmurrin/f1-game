@@ -50,7 +50,7 @@ const VisorGrime = (function () {
       peel = reduced ? -1 : 0;
       return true;
     }
-    /** inp: { dirtyMul, rain, offTrack, speed, reduced }. Returns "tear" when AUTO fired this step. */
+    /** inp: { dirtyMul, rain, offTrack, vStd (the player's vStd speed, m/s), reduced }. Returns "tear" when AUTO fired this step. */
     function step(dt, inp) {
       if (!(dt > 0)) return null;
       if (dt > DT_MAX) dt = DT_MAX;
@@ -58,7 +58,7 @@ const VisorGrime = (function () {
       if (peel >= 0) { peel += dt / PEEL_S; if (peel >= 1) peel = -1; }
       const wet = (i.rain || 0) >= WET_AT;
       grime += rate(follow(i.dirtyMul), wet) * dt;
-      if (i.offTrack && !wet && (i.speed || 0) > GRAVEL_MIN_V) {
+      if (i.offTrack && !wet && (i.vStd || 0) > GRAVEL_MIN_V) {
         gravelAcc += GRAVEL_HZ * dt;
         while (gravelAcc >= 1) { gravelAcc -= 1; grime += SPLAT; splats++; }
       }
@@ -81,7 +81,7 @@ const VisorGrime = (function () {
 
   // ---- live instance (browser) ----
   let _auto = false;
-  try { _auto = typeof localStorage !== "undefined" && localStorage.getItem(AUTO_KEY) === "1"; } catch { /* private mode */ }
+  try { _auto = GameStore.store.raw(AUTO_KEY) === "1"; } catch { /* storage not booted */ }
   const model = createModel({ auto: _auto });
   let _cv = null, _ctx = null, _looked = false, _shown = false, _w = 0, _h = 0, _key = NaN, _mobile = null;
   let _btn = null, _player = null, _lap = 0, _reduced = false, _live = false, _running = false;
@@ -215,7 +215,7 @@ const VisorGrime = (function () {
   }
   function setAuto(on) {
     model.setAuto(on);
-    try { localStorage.setItem(AUTO_KEY, on ? "1" : "0"); } catch { /* private mode */ }
+    try { GameStore.store.rawSet(AUTO_KEY, on ? "1" : "0"); } catch { /* storage not booted */ }
     _label();
   }
 
@@ -258,7 +258,7 @@ const VisorGrime = (function () {
     _live = !!on && !!p && !xr;
     if (!_live) { _show(false); return; }
     if (dt > 0) {
-      const fired = model.step(dt, { dirtyMul: p._dirtyAirMul, rain, offTrack: (p.offT || 0) > 0, speed: Math.abs(vs || 0), reduced: _reduced });
+      const fired = model.step(dt, { dirtyMul: p._dirtyAirMul, rain, offTrack: (p.offT || 0) > 0, vStd: Math.abs(vs || 0), reduced: _reduced });
       if (fired) { _sound(); _label(); }
     }
     if (!_lookup()) return;
@@ -278,3 +278,4 @@ const VisorGrime = (function () {
     TEAR_LAYERS, AUTO_AT, PEEL_S, DT_MAX,
   };
 })();
+Object.freeze(VisorGrime);

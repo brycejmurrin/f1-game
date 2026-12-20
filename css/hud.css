@@ -2702,7 +2702,7 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
 /* Visor grime + tear-off (#13573): js/fx/visor-grime.js builds both; the canvas sits over #fx-droplets. */
 #fx-grime { position: fixed; inset: 0; width: 100%; height: var(--vp-fill-h, 100%); pointer-events: none; z-index: 2; }
 #tear-off-btn {
-  position: fixed; z-index: 30; left: calc(10px + var(--sal, 0px)); top: 34svh;
+  position: fixed; z-index: 20; left: calc(10px + var(--sal, 0px)); top: 34svh;
   min-width: 44px; min-height: 44px; padding-inline: 1em; border-radius: 8px;
   border: 1px solid var(--hairline); background: var(--panel); color: var(--text);
   font: 600 11px/1 var(--font-ui, system-ui); letter-spacing: .06em; touch-action: manipulation;

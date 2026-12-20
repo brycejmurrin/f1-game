@@ -28,7 +28,7 @@ function load(extra = {}) {
     Math, Date, Object, setTimeout, clearTimeout,
     window: { devicePixelRatio: 1, innerWidth: 852, innerHeight: 393 },
     document: { body, documentElement: { clientWidth: 852, clientHeight: 393 }, createElement: () => Object.assign(canvas(), { textContent: "", disabled: false }), addEventListener() {} },
-    localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
+    GameStore: { store: { raw: (k) => store[k] ?? null, rawSet: (k, v) => { store[k] = v; } } },
     matchMedia: () => ({ matches: true }),
     Droplets: { lookupFxCanvas: () => canvas() },
     Log: { info() {} },
@@ -78,10 +78,10 @@ test("follow factor saturates and clean air is zero", () => {
 
 test("gravel kick-up splats in the dry at speed only", () => {
   const { V } = load();
-  const dry = run(V.createModel(), 2, { offTrack: true, speed: 40, rain: 0 });
+  const dry = run(V.createModel(), 2, { offTrack: true, vStd: 40, rain: 0 });
   assert.ok(dry.splats >= 4 && dry.grime > 0.1, JSON.stringify(dry));
-  assert.equal(run(V.createModel(), 2, { offTrack: true, speed: 5, rain: 0 }).splats, 0, "crawling off-track kicks nothing");
-  assert.equal(run(V.createModel(), 2, { offTrack: true, speed: 40, rain: 0.8 }).splats, 0, "wet gravel does not fling");
+  assert.equal(run(V.createModel(), 2, { offTrack: true, vStd: 5, rain: 0 }).splats, 0, "crawling off-track kicks nothing");
+  assert.equal(run(V.createModel(), 2, { offTrack: true, vStd: 40, rain: 0.8 }).splats, 0, "wet gravel does not fling");
 });
 
 test("tear-off clears the grime, and only TEAR_LAYERS times per stint", () => {
@@ -175,5 +175,5 @@ test("AUTO persists under apex26.tearOffAuto", () => {
   const { V, store } = load();
   V.setAuto(true);
   assert.equal(store["apex26.tearOffAuto"], "1");
-  assert.equal(load({ localStorage: { getItem: () => "1", setItem() {} } }).V.stats().auto, true);
+  assert.equal(load({ GameStore: { store: { raw: () => "1", rawSet() {} } } }).V.stats().auto, true);
 });
