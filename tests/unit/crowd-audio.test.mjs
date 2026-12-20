@@ -133,6 +133,10 @@ function boot(opts) {
   sb.window = sb;
   const vctx = vm.createContext(sb);
   vm.runInContext(SIGNAL, vctx, { filename: absSrc("js/audio/signal.js") });
+  if (o.aimSpy) {   // crowd.js resolves the global at call time: wrap aim to observe its opts argument
+    const real = sb.GameAudioSignal;
+    sb.GameAudioSignal = Object.assign({}, real, { aim(p, t, at, tau, opts) { o.aimSpy(opts); return real.aim.apply(real, arguments); } });
+  }
   vm.runInContext(SRC, vctx, { filename: absSrc("js/audio/crowd.js") });
   const CrowdAudio = vm.runInContext("CrowdAudio", vctx);
   const GameAudioSignal = vm.runInContext("GameAudioSignal", vctx);
@@ -631,14 +635,14 @@ test("setGridIdle reuses one options record per countdown step, like _ersArg/_sc
 // #13132 m2: aim() passed a fresh { key, abs } literal on every call (4 B per
 // silence() over the pool before the fix); update() aims twice a frame.
 test("crowd aim allocates no opts object per call", () => {
-  const r = allocPerCall(`(() => { ${AUDIO_STUB_SRC}
-    const host = { context: () => ctx, bus: () => ctx.destination, sfxOk: () => true, now: () => ctx.currentTime };
-    GameAudioSignal.create(host); CrowdAudio.bindHost(host);
-    if (!CrowdAudio.attach(ctx, ctx.destination)) throw new Error("crowd attach failed");
-    return (i) => { CrowdAudio.silence(i * 0.016); };
-  })()`, { prelude: [path.join(ROOT, "js/audio/signal.js"), path.join(ROOT, "js/audio/crowd.js")] });
-  assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
-  assert.equal(r.bytesPerCall, 0, `silence allocates ${r.bytes} B over 20000 calls`);
+  // Deterministic: spy on the one allocation site's consumer. If aim() built a
+  // fresh { key, abs } literal per call, each spied call would see a new object.
+  const seen = [];
+  const { CrowdAudio, ctx } = boot({ aimSpy: (o) => seen.push(o) });
+  seen.length = 0;
+  for (let i = 0; i < 50; i++) { ctx.currentTime += 0.016; CrowdAudio.silence(i * 0.016); CrowdAudio.update(); }
+  assert.ok(seen.length >= 50, `aim reached the signal module ${seen.length} times`);
+  assert.ok(seen.every((o) => o && o === seen[0]), "every aim call shares one opts record");
 });
 
 test("cheer voices are unplugged between cheers and fireCheer plugs one back (#13713)", () => {

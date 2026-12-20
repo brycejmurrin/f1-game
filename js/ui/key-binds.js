@@ -378,7 +378,8 @@ function create(G) {
       ["Gas", ["throttle"], gasTail], ["Brake", ["brake"], keyboard ? "" : "(triggers are analog)"],
       ["Boost", ["boost"], keyboard ? "tap to toggle" : "toggle"], ["Overtake", ["overtake"]], ["Active aero", ["aero"]],
       ["Camera", ["camera"], "cycles"], ["Shift up", ["shiftUp"]], ["Shift down", ["shiftDown"], keyboard ? "when GEARS: MANUAL" : ""],
-      ["Look back", ["lookBack"], lookTail], ["Recover", ["recover"]], ["Radio check", ["radio"], "gaps from the engineer"], ["Mirror", ["mirror"], "on / off"], ["Pause", ["pause"]],
+      ["Look back", ["lookBack"], lookTail], ["Recover", ["recover"]], ["Radio check", ["radio"], "gaps from the engineer"], ["Mirror", ["mirror"], "on / off"],
+      ...keyboard ? [["Tear-off", ["tearOff"], "helmet view"]] : [], ["Pause", ["pause"]],
     ];
   }
   keys = section({

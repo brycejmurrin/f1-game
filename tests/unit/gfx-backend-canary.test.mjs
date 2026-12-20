@@ -5128,7 +5128,8 @@ test("the flyby plays on the pre-race loading screen only; the picker pre-builds
     "opening race settings schedules the flyby of the chosen circuit (120 ms)");
   // The TIME OF DAY row's write (js/ui/setting-row.js): every write repaints the
   // screen through wireRaceSettings' `after`, so only the flyby call is pinned.
-  assert.match(raceSettings, /wire\("rs-time", \(\) => G\.raceTimeOfDay, \(v\) => \{ G\.raceTimeOfDay = v; scheduleFlybyTrack\(\); \}\)/,
+  // SUNSET → NIGHT (#13589) stages "dusk" plus the stored opt-in in the same write.
+  assert.match(raceSettings, /wire\("rs-time", rsTime, \(v\) => \{ G\.raceTimeOfDay = v === "sunset" \? "dusk" : v; store\.set\("sunsetArc", v === "sunset"\); scheduleFlybyTrack\(\); \}\)/,
     "a time-of-day pick re-lights the race-settings flyby (memoised build, so GO pays nothing twice)");
   assert.match(menus, /scheduleFlybyTrack\(true\)/,
     "a circuit tile pre-builds after the settle delay, never on the tap itself");

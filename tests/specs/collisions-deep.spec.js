@@ -92,16 +92,20 @@ test.describe("Apex 26 — collisions (deep)", () => {
       // complex opens the driving boundary out past hw + 9 (collisions-deep-vm
       // has steered left for the same reason; measured 23.4 m to the right).
       window.__apex.setInput({ steer: -1, throttle: true });
-      let maxAbsX = 0, v1 = 0;
+      let maxAbsX = 0, v1 = 0, vHit = null;
       for (let i = 0; i < 120; i++) {
         window.__apex.step(1 / 60, 1);
         const p = window.__apex.probe();
         maxAbsX = Math.max(maxAbsX, Math.abs(p.x));
+        if (vHit == null && Math.abs(p.x) > hw) vHit = p.speed;   // speed as it leaves the road
         v1 = p.speed;
       }
       window.__apex.clearInput();
-      return { maxAbsX, hw };
+      return { maxAbsX, hw, vHit, v1 };
     });
+    // "loses speed" (#13995): ends far below the speed it left the road at.
+    expect(r.vHit).toBeGreaterThan(30);
+    expect(r.v1).toBeLessThan(r.vHit * 0.5);
     // never pushes past the barrier band (open-circuit wall ≈ hw + 9, hard cap)
     expect(r.maxAbsX).toBeLessThan(r.hw + 9.5);
     expect(r.maxAbsX).toBeGreaterThan(r.hw);   // it did reach the run-off/wall
@@ -168,14 +172,16 @@ test.describe("Apex 26 — collisions (deep)", () => {
       const hw = window.__apex.probe().hw;
       window.__apex.jump(0.2, 55, 0);
       window.__apex.setInput({ steer: 1, throttle: true });   // bury it into the barrier
-      let maxAbsX = 0, vEnd = 0;
+      // running max over every step: a transient punch-through fails (#13995)
+      let maxAbsX = 0, vEnd = 0, maxWallOvershoot = 0;
       for (let i = 0; i < 90; i++) {
         window.__apex.step(1 / 60, 1);
         const p = window.__apex.probe();
         maxAbsX = Math.max(maxAbsX, Math.abs(p.x)); vEnd = p.speed;
+        maxWallOvershoot = Math.max(maxWallOvershoot, window.__apex.maxWallOvershoot());
       }
       window.__apex.clearInput();
-      return { maxAbsX, hw, vEnd, maxWallOvershoot: window.__apex.maxWallOvershoot() };
+      return { maxAbsX, hw, vEnd, maxWallOvershoot };
     });
     expect(r.maxAbsX).toBeGreaterThan(r.hw * 0.8); // reached the street barrier
     expect(r.maxWallOvershoot).toBeLessThan(0.01); // hard boundary kept the car pinned
@@ -356,18 +362,23 @@ test.describe("Apex 26 — collisions (deep)", () => {
     const r = await page.evaluate(() => {
       window.__apex.jump(0.3, 45, 0);
       window.__apex.rival(0, 0.6);
-      let finite = true;
+      // prog = s + a lap offset: the worst per-step mismatch is the desync (#13995)
+      let finite = true, maxDesync = 0;
+      let prev = { prog: window.__apex.physState().prog, s: window.__apex.probe().s };
       for (let i = 0; i < 120; i++) {
         window.__apex.setInput({ steer: Math.sin(i / 5), throttle: true });
         window.__apex.step(1 / 60, 1);
-        const p = window.__apex.probe();
+        const p = window.__apex.probe(), prog = window.__apex.physState().prog;
         if (!Number.isFinite(p.x) || !Number.isFinite(p.s) || !Number.isFinite(p.speed)) finite = false;
+        maxDesync = Math.max(maxDesync, Math.abs((prog - prev.prog) - (p.s - prev.s)));
+        prev = { prog, s: p.s };
       }
       window.__apex.clearInput();
-      return { finite };
+      return { finite, maxDesync };
     });
     expect(errors).toEqual([]);
     expect(r.finite).toBe(true);
+    expect(r.maxDesync).toBeLessThan(0.01);
   });
 
   // Regression: least-penetration axis picks "side" once |dx|≈WCAR even while

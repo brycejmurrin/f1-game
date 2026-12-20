@@ -16,7 +16,13 @@ overlapping files, and blocked children hung instead of reporting.
 4. **The parent waits only while a child is running.** It never sleeps or polls for a finished or blocked child:
    the [Codex `wait` rule](host-watch.md#codex-wait-rule) (rules 1 and 2).
 5. **Read-only work goes to the generated `.codex/agents` roles** (`gen-codex-agents.mjs`; one `.toml` per role).
-   Pick a role by its card name, and keep editing for a worktree child under rules 1 and 2.
+   Use the generated `worker` for editing and `shepherd-pass` for offline advice. Where no role selector exists,
+   pass the generated developer instructions as the brief. This does not install a sandbox or hooks. Keep work with
+   the parent when required isolation cannot be enforced.
+6. The parent checks the resolved root, cwd, clean status and SHA against the registered worktree before sending GO.
+   Before integration inspect `git diff --no-renames --name-only <base>`, `git diff --cached --name-only` and
+   `git ls-files --others --exclude-standard`. Reject unexpected paths or a changed base and review the actual diff.
+   The parent alone stages, commits, pushes, drives browsers and writes to GitHub.
 
 The hand-back is the worker card's report shape (`.claude/agents/worker.md`): `DONE | PARTIAL | BLOCKED`, branch and
 sha, changed files, verified lines, not run, next.

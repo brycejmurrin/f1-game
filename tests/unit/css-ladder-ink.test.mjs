@@ -68,3 +68,50 @@ test("no colour literal is written in two spellings", () => {
     .map(([n, s]) => `${n} <- ${[...s].join(" | ")}`);
   assert.deepEqual(forks, [], "pick the spelling the tree already uses most");
 });
+
+/* #14004 member 1: label ink on an ACCENT FILL follows the WCAG pick
+   (AppearanceOpts' --menu-accent-ink) through --ink-on-red; the constant white
+   --ink-on-accent above stays for the non-accent surfaces. Rules are parsed into
+   declaration maps and compared as data. */
+const sheet = (n) => all.find((s) => s.name === n).src;
+const rules = (src) => [...src.matchAll(/([^{}]*)\{([^{}]*)\}/g)].map((m) => ({
+  sel: m[1].trim().split("\n").pop().trim(),
+  decl: Object.fromEntries(m[2].split(";").map((d) => d.split(/:(.*)/s)).filter((d) => d.length > 1)
+    .map(([k, v]) => [k.trim(), v.trim().replace(/\s+/g, " ")])),
+}));
+const rule = (file, sel) => rules(sheet(file)).find((r) => r.sel === sel)?.decl ?? null;
+
+test("--ink-on-red follows --menu-accent-ink, falling back to the constant white", () => {
+  const defs = all.flatMap(({ name, src }) => rules(src).filter((r) => "--ink-on-red" in r.decl)
+    .map((r) => [name, r.sel, r.decl["--ink-on-red"]]));
+  assert.deepEqual(defs, [["tokens.css", ":root", "var(--menu-accent-ink, var(--ink-on-accent))"]]);
+});
+test("#pm-resume takes the accent ink with no !important colour; OUTLINE goes back to --text", () => {
+  assert.equal(rule("dialogs.css", "#pm-resume")?.color, "var(--ink-on-red)");
+  const forced = all.flatMap(({ name, src }) => rules(src)
+    .filter((r) => r.sel.includes("#pm-resume") && /!important/.test(r.decl.color ?? "")).map((r) => `${name}: ${r.sel}`));
+  assert.deepEqual(forced, []);
+  assert.equal(rule("dialogs.css", ':root[data-look-pause-style="outline"] #pausemenu #pm-resume')?.color, "var(--text)");
+});
+test("labels on a --red / --red-fill fill read --ink-on-red, not a fixed white or --text", () => {
+  const got = [
+    ["career.css", ".co-offer-tag"], ["hud.css", "#pc-exit"], ["hud.css", "#phone-rec-badge"],
+    ["carsetup.css", ".cs-liv-ed-save"], ["data.css", ".dh-chip-next"], ["touch-controls.css", "#retired-card button"],
+    ["garage-experience.css", '.cs-liv-editor [role="tab"][aria-selected="true"]:is(:active, :focus)'],
+    ["garage-experience.css", '.cs-liv-editor [role="tab"][aria-selected="true"]:hover'],
+  ].map(([f, sel]) => { const d = rule(f, sel) ?? {}; return [sel, d.background, d.color]; });
+  assert.deepEqual(got.filter(([, bg, ink]) => !/^var\(--red(-fill)?\)$/.test(bg ?? "") || ink !== "var(--ink-on-red)"), []);
+});
+
+/* #14004 member 3: the idle rung of the five action buttons scales the FILL,
+   never the element, so labels and borders keep full contrast. */
+test("idle action buttons fade their background by --btn-a, not the whole element", () => {
+  const all5 = rules(sheet("touch-controls.css"));
+  const idle = all5.find((r) => r.sel === ":is(#btn-throttle, #btn-brake, #btn-boost, #btn-ot, #btn-aero)")?.decl;
+  assert.deepEqual(idle, { background: "color-mix(in oklab, var(--btn-fill) calc(var(--btn-a) * 100%), transparent)" });
+  const fades = all5.filter((r) => /#btn-(throttle|brake|boost|ot|aero)\b/.test(r.sel) && r.decl.opacity === "var(--btn-a)").map((r) => r.sel);
+  assert.deepEqual(fades, [], "no rule fades a whole action button by --btn-a");
+  const ids = ["#btn-throttle", "#btn-brake", "#btn-boost", "#btn-ot", "#btn-aero"];
+  const own = ids.map((id) => { const d = all5.find((r) => r.sel === id)?.decl ?? {}; return [id, "--btn-fill" in d, "background" in d]; });
+  assert.deepEqual(own, ids.map((id) => [id, true, false]), "each idle rule names --btn-fill and leaves background to the :is rule");
+});

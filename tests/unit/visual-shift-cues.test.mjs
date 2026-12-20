@@ -172,3 +172,29 @@ test("cached paint still follows a reduced-motion flip and an enable flip (#1389
   assert.equal(root.hidden, false, "re-enable shows it");
   assert.equal(top.dataset.cue, "shift");
 });
+
+test("#13993: clear() drops a latched shift point and live timers so a paused frame shows no stale cue", () => {
+  const counts = { toggle: 0, matchMedia: 0 };
+  const { VisualShiftCues, getRoot } = boot({ hapticsSupported: false, counts });
+  VisualShiftCues.clear();   // before the overlay mounts: a no-op
+  assert.equal(getRoot(), null);
+  VisualShiftCues.setShiftPoint(true);
+  VisualShiftCues.onRumble(0.3, 90, "kerb");
+  VisualShiftCues.tick(1000);
+  const edge = (n) => getRoot().children.find((c) => c.className.includes("vsc-" + n));
+  assert.equal(edge("top").dataset.cue, "shift");
+  assert.equal(edge("bottom").dataset.cue, "kerb");
+  VisualShiftCues.clear();   // the pause / photo-sample early return in game.js tickBody
+  for (const n of ["top", "bottom", "left", "right"]) {
+    assert.equal(edge(n).dataset.cue, undefined, n);
+    assert.equal(edge(n).classList.contains("vsc-on"), false, n);
+  }
+  const before = counts.toggle;
+  VisualShiftCues.clear();   // every parked frame: nothing lit, nothing written
+  assert.equal(counts.toggle, before);
+  VisualShiftCues.tick(1000);   // the latch stays dropped until hud.js re-latches on resume
+  assert.equal(edge("top").dataset.cue, undefined);
+  VisualShiftCues.setShiftPoint(true);
+  VisualShiftCues.tick(1001);
+  assert.equal(edge("top").dataset.cue, "shift");
+});

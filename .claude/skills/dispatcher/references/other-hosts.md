@@ -40,6 +40,10 @@ Codex and Cursor have none of these: GitHub is the whole bus and Bryce launches 
 A Codex thread may orchestrate in parallel with Claude or as the fallback when Claude is unused or out of usage
 ([D-083](../../../../docs/DECISIONS.md)). It runs the checkpoint loop below and these verbs:
 
+- **Before independent dispatch**, verify connectivity on the selected transport (gateway:
+  `python3 tools/env/codex-cloud-gateway.py list --limit 1 --json`; legacy CLI: `codex cloud list --limit 1 --json`)
+  and confirm the target environment in its catalog. A running computer ID, schedule or local login cannot prove
+  submission works. On denial report the gap before claiming. Continue already assigned local work.
 - **Launch a worker that owns a PR** with `node tools/ci/codex-launch.mjs --issue <n> [--env <id>]
   [--base <b>] [--dry-run]`. It checks the `admit N` allowance, claims the issue, launches the worker,
   and records the returned URL on the claim. A failed launch releases the claim. In `f1-game-dev`, the
@@ -129,6 +133,8 @@ Cursor P4/P5 landed in #7863. It implements `GH_TOKEN` identity cleanup and depl
 
 ## Native Codex delegation
 
+- For a substantial assignment, delegate independent work under the [Codex child contract](../../steward/references/codex-child.md).
+  Keep coupled edits and LIGHT checks with the parent. Check the current host's actual slots and role support.
 - Use the existing [role cards](../../../agents/README.md) as briefs. For example, assign `worker` for a scoped implementation,
   `code-hunter` for one audit slice, and `finding-verifier` to validate a claim. The host controls agent capabilities.
 - Confirm native collaboration is exposed. Give each child the goal, exact checkout and base SHA, owned and forbidden paths,

@@ -49,7 +49,8 @@ Read when you need the detail behind SKILL.md §Land (the steps themselves are t
 A diff touching `js/`, `css/`, `index.html` or `sw.js`: while the FIRST floor runs, run agent `pr-reviewer` on the
 local diff (`git diff origin/claude/f1-game-project-26h3ng...`; with no PR yet its header is `REVIEW #0 @ <local sha7>`, and
 `@ <HEAD sha7>+dirty` for a diff not yet committed;
-`.claude/agents/pr-reviewer.md` §Return format), so accepted findings join the first push (retro r2 row 9: a
+`.claude/agents/pr-reviewer.md` §Return format); paste that diff inline in the spawn prompt, not a command to fetch it
+(#13790 R5: inline 72 s and 2/2 reviews returned vs 152 s and 1/2), so accepted findings join the first push (retro r2 row 9: a
 review after the push cost a second floor and CI round); tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in ONE
 push, whose draft run then gates the flip (steward §Land 1). After the push that carries the reviewed diff, record the verdict in the
 Hand-off with `node tools/ci/ship-pr.mjs --pr <n> --review "blockers=N nits=M agents=K"` (one fixed line,

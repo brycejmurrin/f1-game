@@ -179,19 +179,45 @@ const LayoutPresets = (function () {
       for (const n of s.knobs) setKnob(id, n.k, snap.looks[id][n.k]);   // setKnob writes only a difference
     }
     for (const k in snap.pause) if (Object.hasOwn(PAUSE_KNOBS, k)) setKnob("pauseOpts", k, snap.pause[k]);
-    if (snap.title && has("TitleLayout")) {
-      for (const sh of TitleLayout.SHAPES) if (!TitleLayout.isDefault(snap.title[sh])) TitleLayout.set(snap.title[sh], sh);
-    }
   }
 
-  let undoSnap = null, busy = false;
+  // Compare both the cached owners and uncached bytes. A storage event may
+  // still be queued when the player taps UNDO in this tab.
+  function checkpoint() {
+    const st = store();
+    if (!st.keyRevision || !st.raw || !st.getStored || !st.sessionKeys) return null;
+    const session = new Set(st.sessionKeys());
+    const keys = [KEY, ...screens().map(s => s.key), ...Object.values(PAUSE_KNOBS).map(p => p.key)];
+    return keys.map(key => {
+      const raw = st.raw(key, { storedOnly: true });
+      const cached = JSON.stringify(st.getStored(key)) ?? null;
+      return { key, rev: st.keyRevision(key), raw, cached, pending: session.has(key) };
+    });
+  }
+  let undoSnap = null, busy = false, receipt = "";
+  function record(before, snap, restoring = false) {
+    const after = checkpoint();
+    receipt = "";
+    if (!after) return true;
+    const changed = after.filter((entry, i) => entry.rev !== before[i].rev);
+    const missing = changed.filter(entry => entry.pending || entry.raw !== entry.cached);
+    if (restoring && missing.length) snap.retry = missing.map(entry => entry.key);
+    if (snap) snap.guard = after;
+    if (!missing.length) {
+      receipt = after.some(entry => entry.pending || entry.raw !== entry.cached)
+        ? "Some layout settings could not be verified." : "Saved for this browser.";
+      return true;
+    }
+    receipt = changed.some(entry => !missing.includes(entry)) ? "Partially saved." : "Session only.";
+    return false;
+  }
   /** Apply preset `id` live. Returns { applied, skipped } or null (unknown id
    *  or a missing owner — logged, never thrown). */
   function apply(id) {
     const p = BY_ID[id];
     if (!p) { warn("unknown preset " + id); return null; }
     if (!has("ScreenLooks") || !has("GameStore")) { warn("ScreenLooks / GameStore missing — nothing applied"); return null; }
-    const before = snapshot();
+    const before = snapshot(), start = checkpoint();
     let applied = 0, skipped = 0;
     busy = true;
     try {
@@ -204,20 +230,36 @@ const LayoutPresets = (function () {
       }
       store().set(KEY, id);
     } finally { busy = false; }
-    if (before.label !== id) undoSnap = before;
+    if (before.label !== id || undoSnap?.retry) undoSnap = before;
+    record(start, undoSnap);
+    if (skipped || !matches(id)) receipt = "Preset incomplete.";
     paint();
     return { applied, skipped };
   }
-  /** Put back the state the last apply replaced. False when there is none. */
+  /** Keep a refused restore retryable, without replaying unrelated writes. */
   function undo() {
     const snap = undoSnap;
     if (!snap) return false;
-    undoSnap = null;
+    const start = checkpoint();
+    if (start && (start.some(entry => !entry.pending && entry.raw !== entry.cached) ||
+        JSON.stringify(start) !== JSON.stringify(snap.guard))) {
+      receipt = "Layout changed. Undo stopped to protect newer settings.";
+      paint();
+      return false;
+    }
     busy = true;
-    try { restore(snap); store().set(KEY, snap.preset); }
-    finally { busy = false; }
+    try {
+      if (snap.retry) {
+        for (const key of snap.retry) store().set(key, store().getStored(key));
+      } else {
+        restore(snap);
+        store().set(KEY, snap.preset);
+      }
+    } finally { busy = false; }
+    const saved = record(start, snap, true);
+    if (saved) undoSnap = null;
     paint();
-    return true;
+    return saved;
   }
 
   // ── PORTRAIT & LANDSCAPE (#4529 part 1) ─────────────────────────────────
@@ -279,7 +321,8 @@ const LayoutPresets = (function () {
   function noteText(cur) {
     const what = cur === "custom" ? "Your own mix: a knob was changed after a preset."
       : (BY_ID[cur] ? BY_ID[cur].note : "");
-    return undoSnap ? what + " Was " + nameOf(undoSnap.label) + " — UNDO puts it back." : what;
+    const hint = undoSnap && !undoSnap.retry ? " Was " + nameOf(undoSnap.label) + "." : "";
+    return (receipt ? receipt + " " : "") + what + hint;
   }
   function paint() {
     if (!ui || busy) return;
@@ -287,7 +330,7 @@ const LayoutPresets = (function () {
     if (has("SettingRow")) SettingRow.paint(ui.row, cur);
     ui.note.textContent = noteText(cur);
     ui.undo.hidden = !undoSnap;
-    if (undoSnap) ui.undo.textContent = "UNDO · " + nameOf(undoSnap.label);
+    if (undoSnap) ui.undo.textContent = undoSnap.retry ? "RETRY UNDO" : "UNDO · " + nameOf(undoSnap.label);
   }
   let queued = false;
   function queuePaint() {
@@ -341,7 +384,7 @@ const LayoutPresets = (function () {
     SettingRow.wire(built.row, { values: values(), read: current, write: (v) => { apply(v); } });
     const st = store();
     if (st && st.subscribe) st.subscribe((c) => {
-      if (managed(c && c.key)) queuePaint();
+      if (managed(c && c.key)) { if (!busy) receipt = ""; queuePaint(); }
       if (c && c.key === SHAPES_KEY) SettingRow.paint(orient.row, orientNow());
     });
     SettingRow.paint(orient.row, orientNow());

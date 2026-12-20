@@ -10,6 +10,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs"; import path from "node:path"; import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { createGame, settle } = require(path.join(ROOT, "tools/lib/game-vm.cjs"));
+const { install: installFakeAudio } = require("./fake-audio-vm.cjs");
 const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/kerb-rumble.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine-ctx.js", "js/ui/platform-session.js", "js/audio/engine.js"].map((file) =>
   fs.readFileSync(path.join(ROOT, file), "utf8")).join("\n").replace(/^const\b/gm, "var");
 const param = (v) => ({ value: v, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {} });
@@ -367,7 +371,7 @@ test("a key press (bar Escape) unlocks audio once; a finger's pointerdown does n
   assert.ok(t.calls.includes("radio") && t.calls.includes("init"), "the same finger's pointerup unlocks");
 });
 
-test("game.js wiring source pins: gesture events, hidden-tab start pause, pause/resume music + rain, comfort routing", () => {
+test("game.js wiring source pins: gesture events, hidden-tab start pause, comfort routing", () => {
   const g = fs.readFileSync(path.join(ROOT, "js/ui/platform-session.js"), "utf8") + fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8");
   // keydown is activation-triggering (html.spec.whatwg.org/multipage/interaction.html#activation-triggering-input-event); Escape is not.
   assert.match(g, /const GESTURE_EVTS = \["pointerdown", "pointerup", "touchend", "keydown", "click"\];/);
@@ -391,11 +395,7 @@ test("game.js wiring source pins: gesture events, hidden-tab start pause, pause/
   assert.match(g, /for \(const t of GESTURE_EVTS\) document\.addEventListener\(t, onFirstGesture, true\);/);
   const body = g.slice(g.indexOf("async function startRaceBody()"), g.indexOf("const sessionEntry = SessionEntry.create();"));
   assert.match(body, /if \(document\.hidden\) setPaused\(true, "hidden-tab"\);\n\}\s*$/, "the hidden check is the LAST thing, after the audio starts it stops");
-  const sp = g.slice(g.indexOf("function setPaused(p, why) {"), g.indexOf("els.pausebtn.onclick = () => setPaused(true);"));
-  assert.match(sp, /if \(p\) \{ GameAudio\.stopEngine\(\); GameAudio\.setSkid\(0\); GameAudio\.stopRain\(\); radioVoice\.halt\(\);/,
-    "pause stops rain with the engine — rain rides the SFX bus and must not hiss over a frozen race");
-  assert.match(sp, /else if \(soundOn\) \{[^\n]*GameAudio\.startEngine\(\); GameAudio\.startMusic\(trackIdx\); if \(wxArc\.viewRainfall\(\) > 0\.01\) GameAudio\.startRain\(\); \}/,
-    "SOUND turned on under the pause card (js/audio/panel.js defers) gets music and rain back on RESUME");
+  // setPaused's stop/restart of engine, music and rain is driven for real in the game VM below (#13998 m3).
   assert.match(g, /go\.addEventListener\("animationend", qGoShakeEnd, \{ once: true \}\)/, "one named handler, not a closure per rejected press");
   assert.match(g, /function tiltSay\(msg\) \{ els\.audiostate\.textContent = msg; if \(msg\) announce\(/, "tilt fallbacks reach the banner, not only the title line");
   // render() resolves camComfort() once per frame (perf hunt 2 F5) and hands the one value to every site.
@@ -654,16 +654,114 @@ test("init does not throw when navigator.mediaDevices is absent", async () => {
   await flush();
 });
 
-test("the SOUND toggle restarts rain from the live weather, not the grid's raceWeather", () => {
-  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
-  const on = panel.slice(panel.indexOf('else if (G.state === "race" || G.state === "count") {'));
-  const block = on.slice(0, on.indexOf("syncAudioPanel();"));
-  assert.match(block, /GameAudio\.startEngine\(\);/, "precondition: found the mid-race SOUND ON block");
-  assert.match(block, /if \(!G\.paused\)/, "engine/music/rain stay deferred under the pause card");
-  assert.doesNotMatch(block, /raceWeather/, "the grid's weather does not describe a race the arc has turned");
-  assert.match(block, /if \(G\.viewRainfall\(\) > 0\.01\) GameAudio\.startRain\(\);/);
-  const game = fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8");
-  assert.match(game, /\bviewRainfall: \(\) => wxArc \? wxArc\.viewRainfall\(\) : 0,/, "G.viewRainfall is exported to the panel");
+// ── suspend -> resume through the game VM (#13998 m3) ─────────────────────────
+// These drive game.js setPaused, js/audio/panel.js setSound and engine.js's
+// visibility handler over the recording AudioContext of fake-audio-vm.cjs, so a
+// broken resume path fails here, not only a source regex.
+async function bootWetRace() {
+  let fake = null;
+  const g = await createGame({ carMeshes: false, storage: { sound: true, music: true }, onSandbox: (sb) => { fake = installFakeAudio(sb); } });
+  const sb = g.sandbox;
+  sb.dispatchEvent({ type: "pointerdown", pointerType: "mouse" });
+  await settle(() => !sb.GameAudio._stub && !sb.AudioPanel._stub, 4000);
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+  sb.GameAudio.init();
+  await g.race("monza", "day", "rain", { laps: 1 });
+  g.step(20);
+  g.G.soundOn = true;
+  const calls = [];
+  for (const n of ["startEngine", "stopEngine", "startRain", "stopRain", "startMusic", "stopMusic"]) {
+    const orig = sb.GameAudio[n].bind(sb.GameAudio);
+    sb.GameAudio[n] = (...a) => { calls.push(n); return orig(...a); };
+  }
+  const ctx = () => sb.GameAudio.context();
+  // A context that has played a while: the SOUND button then mutes instead of unlocking.
+  ctx().currentTime = 5;
+  const turn = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+  return { g, sb, fake, calls, ctx, turn, take: () => calls.splice(0) };
+}
+
+test("pause stops engine and rain; RESUME restarts engine, music and rain on a running context (#13998)", async () => {
+  const h = await bootWetRace();
+  try {
+    assert.ok(h.g.G.viewRainfall() > 0.01, "precondition: a wet race");
+    assert.equal(h.ctx().state, "running");
+    h.take();
+    h.g.G.cmd.pause(true, "test"); await h.turn();
+    assert.deepEqual(h.take(), ["stopEngine", "stopRain"], "rain rides the SFX bus and must not hiss over a frozen race");
+    assert.equal(h.sb.GameAudio.debug().engineOn, false);
+    h.g.G.cmd.pause(false, "test"); await h.turn();
+    assert.deepEqual(h.take().sort(), ["startEngine", "startMusic", "startRain"]);
+    assert.equal(h.sb.GameAudio.debug().engineOn, true, "the engine graph is live again");
+    assert.equal(h.ctx().state, "running");
+    assert.equal(h.fake.made.length, 1, "a resume never rebuilds the context");
+  } finally { h.g.close(); }
+});
+
+test("SOUND OFF suspends the context; SOUND ON under the pause card resumes it and RESUME starts the race audio (#13998)", async () => {
+  const h = await bootWetRace();
+  try {
+    const btn = h.sb.document.getElementById("soundbtn");
+    h.g.G.cmd.pause(true, "test"); await h.turn(); h.take();
+    btn.onclick(); h.g.flushTimers(); await h.turn();
+    assert.equal(h.g.G.soundOn, false);
+    assert.equal(h.ctx().state, "suspended", "SOUND OFF suspends the render thread after the glide");
+    h.take();
+    const resumes = h.ctx().resumeCalls;
+    btn.onclick(); await h.turn();
+    assert.equal(h.g.G.soundOn, true);
+    assert.ok(h.ctx().resumeCalls > resumes, "SOUND ON resumes the context inside the press");
+    assert.equal(h.ctx().state, "running");
+    assert.deepEqual(h.take().filter((c) => c.startsWith("start")), [],
+      "engine, music and rain stay deferred under the pause card");
+    h.g.G.cmd.pause(false, "test"); await h.turn();
+    assert.deepEqual(h.take().sort(), ["startEngine", "startMusic", "startRain"], "RESUME brings back what SOUND ON deferred");
+    assert.equal(h.fake.made.length, 1);
+  } finally { h.g.close(); }
+});
+
+test("SOUND ON mid-race restarts rain from the live weather, not the grid's raceWeather (#13998)", async () => {
+  const h = await bootWetRace();
+  try {
+    const btn = h.sb.document.getElementById("soundbtn");
+    btn.onclick(); h.g.flushTimers(); await h.turn();
+    assert.equal(h.ctx().state, "suspended");
+    h.take();
+    btn.onclick(); await h.turn();
+    assert.equal(h.ctx().state, "running");
+    assert.deepEqual(h.take().sort(), ["startEngine", "startMusic", "startRain"], "a wet race gets rain back");
+    // The cloud clears: the grid's weather still says rain, the live arc does not.
+    btn.onclick(); h.g.flushTimers(); await h.turn(); h.take();
+    h.g.G.viewRainfall = () => 0;
+    btn.onclick(); await h.turn();
+    assert.deepEqual(h.take().sort(), ["startEngine", "startMusic"], "no rain once the live weather is dry");
+  } finally { h.g.close(); }
+});
+
+test("a hidden tab suspends the context; back visible resumes it, and RESUME restarts engine and rain (#13998)", async () => {
+  const h = await bootWetRace();
+  try {
+    const doc = h.sb.document;
+    let hidden = false;
+    Object.defineProperty(doc, "hidden", { configurable: true, get: () => hidden });
+    Object.defineProperty(doc, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+    h.take();
+    hidden = true; doc.dispatchEvent({ type: "visibilitychange" }); await h.turn();
+    assert.equal(h.ctx().state, "suspended", "hidden: the render thread stops");
+    assert.equal(h.g.G.paused, true, "a hidden tab pauses the race");
+    assert.equal(h.sb.GameAudio.debug().engineOn, false);
+    h.take();
+    const resumes = h.ctx().resumeCalls;
+    hidden = false; doc.dispatchEvent({ type: "visibilitychange" }); await h.turn();
+    assert.ok(h.ctx().resumeCalls > resumes, "visible again: resume() is asked for");
+    assert.equal(h.ctx().state, "running");
+    assert.equal(h.sb.GameAudio.debug().engineOn, false, "the engine waits for RESUME under the pause card");
+    assert.ok(!h.take().includes("startRain"), "and so does the rain");
+    h.g.G.cmd.pause(false, "test"); await h.turn();
+    assert.equal(h.sb.GameAudio.debug().engineOn, true, "RESUME brings the engine back on the resumed context");
+    assert.ok(h.take().includes("startRain"));
+    assert.equal(h.fake.made.length, 1, "a tab switch never rebuilds the context");
+  } finally { h.g.close(); }
 });
 
 // ── round-2 audio fixes (F2, F3, F8-adjacent plumbing, F10, F13, F14) ──────────

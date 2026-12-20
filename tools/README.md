@@ -52,7 +52,9 @@ Bounded agent-output helpers: private artifact retention, subprocess ownership, 
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **agent/assess-shepherd.mjs** | Assess an enriched pr-board snapshot on stdin for the read-only Codex backup pilot. | fleet |
 | **agent/build-f1-dev-tools.mjs** | Build the Codex F1 Dev Tools package from base + overlay; --check verifies it, --pull takes Codex edits back. | — |
+| **agent/hunter-state.mjs** | Save or read the local Codex hunter cycle across worktrees. No remote access. | fleet |
 | **agent/inbox-store.mjs** | Rebuildable SQLite projection of GitHub thread comments; bounded inbox queries and atomic refreshes. | — |
 | **agent/inbox.mjs** | Read GitHub thread comments into a rebuildable SQLite inbox; bounded sync, list, get and status JSON. | steward |
 | **agent/message.mjs** | Validate and encode untrusted versioned GitHub agent-message envelopes. | — |
@@ -341,7 +343,7 @@ Author-time generation: the generated doc blocks, the shell, and the asset bakes
 | **gen/gen-arch-table.mjs** | Generates the module index block of `docs/ARCHITECTURE.md` from the manifest + each file's header; `--check` drift. | check-changes |
 | **gen/gen-changelog.mjs** | Validates `docs/changelog.d` fragments (`--check`); `--fold` writes them into `CHANGELOG.md` under the build. | check-changes |
 | **gen/gen-circuit-meta.mjs** | Builds js/track/circuit-meta.js (circuit picker metadata; a gitignored build product, LAZY_CIRCUIT hydrates). | check-changes |
-| **gen/gen-codex-agents.mjs** | Emit `.codex/agents/*.toml` (Codex custom agents) from the read-only `.claude/agents` cards; `--check`. | agent-config |
+| **gen/gen-codex-agents.mjs** | Emit `.codex/agents/*.toml` (Codex custom agents) from shared cards and host-specific adapters; `--check`. | agent-config |
 | **gen/gen-cursor-rules.mjs** | Emit `.cursor/rules/*.mdc` from `.claude/rules` (`paths`→`globs`, else `alwaysApply`); `--check`. | agent-config |
 | **gen/gen-flags-table.mjs** | Regenerates the DevFlags table in `docs/DEBUG-HOOKS.md` from `js/core/dev-flags.js`; `--check`. | check-changes |
 | **gen/gen-hooks-table.mjs** | Regenerates the `__apex` hook index in `docs/DEBUG-HOOKS.md` from the live `__apex` keys (VM boot) + source; `--check`. | agent-view |
@@ -924,6 +926,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/push.mjs** | Pushes the current branch alone (`git push -u origin <b>`), retries a network error 4× with backoff, ends `= push`. |
 | **ci/queue-depth.mjs** | Informational queue gauge, never a push hold: queued + running JOBS by OS vs 40 Linux / 5 macOS slots. |
 | **ci/ratchet-explain.mjs** | Ratchet triage: --changed prints deltas, CEILING-HISTORY need, and carve candidates; writes nothing. |
+| **ci/ratchet-fix-hint.mjs** | Ratchet fix hint: per over-ceiling file prints FIX-HINT, the delta and the top 3 carve candidates; writes nothing. |
 | **ci/rate-limit.mjs** | One `= rate_limit` line: REST core / search / graphql remaining for the calling token; hourly JSONL log. |
 | **ci/ready-sweep.mjs** | Stale-`ready` sweep (reads only): each ready issue's `file:line` cites against the tree, and the "ready over cap" row. |
 | **ci/retro-stats.mjs** | Retro numbers: sync merge-tree conflict replay, Actions job queue waits, train boarding gaps, transcript tallies. |

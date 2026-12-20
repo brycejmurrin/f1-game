@@ -735,7 +735,7 @@ function loadLivery() {
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   for (const f of ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/parts.js", "js/car/livery-design.js",
-                   "js/car/livery-graphics.js", "js/car/livery-stations.js", "js/car/crest-draw.js", "js/car/liverytex.js"])
+                   "js/car/livery-graphics.js", "js/car/car-materials.js", "js/car/livery-stations.js", "js/car/crest-draw.js", "js/car/liverytex.js"])
     vm.runInContext(read(f), ctx, at(f));
   return { S: vm.runInContext("LiveryStations", ctx), T: vm.runInContext("LiveryTex", ctx), Teams: vm.runInContext("Teams", ctx) };
 }

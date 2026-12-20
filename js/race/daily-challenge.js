@@ -229,7 +229,7 @@ const DailyChallenge = (function () {
       const context = G.records && G.records.key();
       const e = context ? day && day.classes && day.classes[context] : day;
       const best = validLap(e?.best) ? e.best : undefined;
-      const medal = best != null && typeof Quali !== "undefined" && G.referencePole
+      const medal = best != null && G.referencePole
         ? Quali.medalFor(best, G.referencePole("medal")) : null;
       const r = { day: p.day, track: p.trackId, trackName: p.trackName, weather: p.weather,
         best, medal, streak: shareStreak(p), class: p.class || "standard" };
@@ -291,12 +291,22 @@ const DailyChallenge = (function () {
       if (active && savedLaps !== undefined) G.raceLaps = savedLaps;
       savedSeed = savedStream = savedLaps = undefined; active = null; lapSectors = null;
     }
-    function isActive() { return !!active; }
-    function current() { return active; }
+    // The season recap's lap rows (#13596): every kept day or week of the three stores, on its plan's circuit.
+    function recapLaps() {
+      const out = [];
+      for (const [kind, key] of [["daily", KEY], ["evening", EVENING_KEY], ["weekly", WEEKLY_KEY]]) {
+        for (const [k, e] of Object.entries(data(key).days)) {
+          const p = !isObj(e) ? null : key === WEEKLY_KEY ? weeklyPlan(k) : plan(k);
+          if (p) out.push({ kind, key: k, trackId: p.trackId, trackName: p.trackName, laps: e.laps });
+        }
+      }
+      return out;
+    }
+    const isActive = () => !!active, current = () => active;
     // The streak as it STANDS today: a lap today or yesterday keeps it alive (raw data().streak outlives a break).
     function liveStreak() { return shareStreak({ day: dayKey() }); }
 
-    return { plan, eveningPlan, weeklyPlan, dayKey, weekKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, bestLapSectors: () => (active && lapSectors?.p === active && lapSectors.s?.slice()) || null, current, data, today, liveStreak };
+    return { plan, eveningPlan, weeklyPlan, dayKey, weekKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, bestLapSectors: () => (active && lapSectors?.p === active && lapSectors.s?.slice()) || null, current, data, today, liveStreak, recapLaps, game: () => G };
   }
 
   return { create, plan, eveningPlan, weeklyPlan, dayKey, weekKey, prevDay, EVENING_KEY, WEEKLY_KEY };

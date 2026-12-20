@@ -1313,7 +1313,7 @@
         <section id="pm-panel-review" class="pm-group" role="region" aria-labelledby="dlg-settings" hidden>
           <details open id="pm-session-review">
             <summary class="adv-more-btn" data-i18n="pause.review">SESSION REVIEW</summary>
-            <p id="pm-coach-summary" class="adv-help" data-help="keep">No coaching tips recorded this session.</p>
+            <p id="pm-coach-summary" class="adv-help" data-help="keep">No coaching tips yet this session.</p>
             <p id="pm-connection" class="adv-help" data-help="keep" hidden></p>
             <ol id="pm-incident-log"></ol>
             <details id="pm-last-lap-energy">
@@ -3445,12 +3445,12 @@
 </dialog>
 
 <!-- results -->
-<dialog id="results" class="screen dim" data-esc="none" aria-labelledby="results-title" hidden>
+<dialog id="results" class="screen dim" data-esc="none" data-esc-close="res-menu" aria-labelledby="results-title" hidden>
   <div class="sheet">
     <div class="sheet-head"><h2 id="results-title">RACE RESULT</h2></div>
     <div class="sheet-body pane" id="results-table"></div>
     <div class="sheet-foot">
-      <button id="res-menu" class="bigbtn alt">MENU</button>
+      <button id="res-menu" type="button" class="bigbtn alt">MENU</button>
       <button id="res-next" class="bigbtn">NEXT</button>
     </div>
   </div>
