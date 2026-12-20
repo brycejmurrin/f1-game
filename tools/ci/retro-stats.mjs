@@ -14,6 +14,9 @@
 //   node tools/ci/retro-stats.mjs queue --run <id>,<id> # the same, fetched (one GET per run)
 //   node tools/ci/retro-stats.mjs boarding --since <iso> [--save <f>]   # `land` label → the first train PR whose manifest carries the car
 //   node tools/ci/retro-stats.mjs boarding --from <f>   # the same from a --save file (offline, the unit test's shape)
+//   node tools/ci/retro-stats.mjs catches --since <iso> [--run <id>,<id>] [<jobs.json>...] [--save <f>]   # #14039: per group,
+//                                                       # merged PRs tagged `caught:ci <group>` per CPU-s its jobs spent
+//   node tools/ci/retro-stats.mjs catches --from <f>    # the same from a --save file ({prs, jobs}; offline)
 //   node tools/ci/retro-stats.mjs transcripts <page.txt>... [--created <iso> --updated <iso> [--cost <usd>]]   # ONE session's saved
 //                                                       # list_events pages (newest first): summary + tools, bash, denials, skills, agents,
 //                                                       # waits-by-cause tallies; with --created, a page that is another session's ends the
@@ -187,6 +190,54 @@ export function fetchBoarding(since, get = api) {
     lands[car] = (r.json || []).filter((e) => e.event === "labeled" && e.label?.name === "land").map((e) => e.created_at);
   }
   return { trains, lands };
+}
+
+// ---- catches: what CI caught per group per CPU-second (#14039 m1) ------------------------------------------
+
+/** A PR body's `caught:ci <group>[, <group>…]` tag lines → the groups whose red caught a real defect before landing
+ *  (a `test:` prefix is dropped; case folds). The tag is the owner's record, written when a CI red was the change's
+ *  bug and not a flake. Pure. */
+export const CAUGHT_RE = /^\s*(?:[-*]\s*)?caught:ci\s+(.+)$/gim;
+export const groupKey = (g) => String(g || "").trim().toLowerCase().replace(/^test:/, "");
+export function caughtGroups(body) {
+  const out = new Set();
+  for (const m of String(body || "").matchAll(CAUGHT_RE)) for (const g of m[1].split(/[\s,]+/)) if (groupKey(g)) out.add(groupKey(g));
+  return [...out];
+}
+/** A job's group: the text in its trailing parentheses (`node (tooling-fast)` → tooling-fast), else its name. Pure. */
+export const jobGroup = (name) => groupKey(/\(([^()]+)\)\s*$/.exec(String(name || ""))?.[1] || String(name || "?"));
+
+/** { prs: [{number, body}], jobs: Actions jobs } → one row per group: catches (PRs tagging it), the group's CPU-s
+ *  (each job's completed_at − started_at), and catches per 1000 CPU-s. A tagged group no job ran keeps cpu 0 (rate
+ *  null). Rows sort by rate, then catches. Pure. */
+export function catchRows({ prs = [], jobs = [] }) {
+  const by = {};
+  const row = (g) => (by[g] ||= { group: g, catches: 0, prs: [], cpu: 0, jobs: 0 });
+  for (const j of jobs) {
+    const s = Date.parse(j.started_at || ""), e = Date.parse(j.completed_at || "");
+    if (!Number.isFinite(s) || !Number.isFinite(e) || e < s) continue;
+    const r = row(jobGroup(j.name)); r.cpu += Math.round((e - s) / 1000); r.jobs++;
+  }
+  for (const p of prs) for (const g of caughtGroups(p.body)) { const r = row(g); r.catches++; r.prs.push(p.number); }
+  return Object.values(by).map((r) => ({ ...r, perKcpu: r.cpu ? Math.round((r.catches / r.cpu) * 1e6) / 1000 : null }))
+    .sort((a, b) => (b.perKcpu ?? -1) - (a.perKcpu ?? -1) || b.catches - a.catches || a.group.localeCompare(b.group));
+}
+export function renderCatches(rows, prs = 0) {
+  const caught = rows.reduce((n, r) => n + r.catches, 0), cpu = rows.reduce((n, r) => n + r.cpu, 0);
+  return [...rows.map((r) => `${r.group}: ${r.catches} caught · ${r.cpu} CPU-s over ${r.jobs} jobs · ${r.perKcpu == null ? "no CPU read" : `${r.perKcpu}/kCPU-s`}${r.prs.length ? ` (${r.prs.slice(0, 6).map((n) => `#${n}`).join(" ")})` : ""}`),
+    `= catches ${caught} over ${prs} PRs · ${rows.length} groups · ${cpu} CPU-s · ${rows.filter((r) => r.cpu && !r.catches).length} groups caught nothing`].join("\n");
+}
+/** Live fetch for `catches --since`: PRs merged since whose body carries a `caught:ci` tag. */
+export function fetchCaught(since, get = api) {
+  const prs = [];
+  for (let page = 1; page <= 10; page++) {
+    const r = get(`pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`);
+    if (r.error) throw new Error(`pulls page ${page}: ${r.error}`);
+    const list = r.json || [];
+    for (const p of list) if (p.merged_at && p.merged_at >= since && caughtGroups(p.body).length) prs.push({ number: p.number, body: p.body });
+    if (list.length < 100 || list[list.length - 1].updated_at < since) break;
+  }
+  return prs;
 }
 
 // ---- transcripts ----------------------------------------------------------------------------------------
@@ -421,7 +472,7 @@ export function parseArgs(argv) {
     else o.files.push(a);
   }
   if (argv.includes("--help") || argv.includes("-h") || !argv.length) return { ...o, help: true };
-  if (!["conflicts", "queue", "boarding", "transcripts", "store", "agents"].includes(o.cmd)) throw new Error(`unknown subcommand ${o.cmd}: conflicts | queue | boarding | transcripts | store | agents`);
+  if (!["conflicts", "queue", "boarding", "catches", "transcripts", "store", "agents"].includes(o.cmd)) throw new Error(`unknown subcommand ${o.cmd}: conflicts | queue | boarding | catches | transcripts | store | agents`);
   if (o.cmd === "store") {
     o.action = o.files.shift();
     if (!STORE_ACTIONS.includes(o.action)) throw new Error(`store takes ${STORE_ACTIONS.join(" | ")} (got ${o.action ?? "nothing"})`);
@@ -432,6 +483,7 @@ export function parseArgs(argv) {
   }
   if (o.cmd === "queue" && !o.run && !o.files.length) throw new Error("queue takes saved jobs pages or --run <id>,<id>");
   if (o.cmd === "boarding" && !o.since && !o.from) throw new Error("boarding takes --since <iso> or --from <saved file>");
+  if (o.cmd === "catches" && !o.since && !o.from) throw new Error("catches takes --since <iso> or --from <saved file>");
   if (o.cmd === "agents" && !o.files.length) throw new Error("agents takes the children's saved list_events pages");
   if (o.cmd === "agents" && o.since && !Number.isFinite(Date.parse(o.since))) throw new Error("--since takes an ISO time");
   if (o.cmd === "transcripts" && !o.files.length) throw new Error("transcripts takes one session's saved list_events pages");
@@ -495,6 +547,22 @@ function main() {
     }
     const w = queueWaits(jobs);
     return out(w, renderQueue(w));
+  }
+  if (o.cmd === "catches") {
+    let data;
+    if (o.from) data = readJson(o.from);
+    else {
+      let jobs = o.files.flatMap((f) => { const j = readJson(f); return Array.isArray(j) ? j : j.jobs || []; });
+      for (const id of String(o.run || "").split(",").filter(Boolean)) {
+        const r = api(`actions/runs/${id}/jobs?per_page=100`);
+        if (r.error) throw new Error(`jobs of run ${id}: ${r.error}`);
+        jobs = jobs.concat(r.json?.jobs || []);
+      }
+      data = { prs: fetchCaught(o.since), jobs };
+    }
+    if (o.save) fs.writeFileSync(path.resolve(o.save), JSON.stringify(data, null, 1));
+    const rows = catchRows(data);
+    return out(rows, renderCatches(rows, (data.prs || []).length));
   }
   if (o.cmd === "boarding") {
     const data = o.from ? readJson(o.from) : fetchBoarding(o.since);
