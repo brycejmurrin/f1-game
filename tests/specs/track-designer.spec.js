@@ -88,6 +88,9 @@ test.describe("Touch designer workspace", () => {
       // Short landscape phone: the foot rides under the rail, so the dialog never scrolls and SAVE / RACE stay on screen.
       expect(await root.evaluate((e) => [e.dataset.foot, e.scrollHeight <= e.clientHeight + 1,
         e.querySelector(".td-foot .sel-edit").getBoundingClientRect().bottom <= innerHeight + 1]), `${width}x${height}: foot tucked, no dialog scroll, SAVE on screen`).toEqual(["in", true, true]);
+      // #14017 N2: the tucked foot sits under the map, so the tool rail keeps most of the screen's height.
+      const railH = await root.locator(".td-rail").evaluate((e) => e.getBoundingClientRect().height / innerHeight);
+      expect(railH, `${width}x${height}: the tool rail's visible height is at least 60% of the viewport`).toBeGreaterThanOrEqual(0.6);
     }
     await root.locator('[data-role="mode-bar"] [data-mode="scenery"]').tap();
     for (const section of ["themes", "atmosphere", "objects"]) {

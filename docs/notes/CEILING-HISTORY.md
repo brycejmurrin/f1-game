@@ -27,6 +27,12 @@ Fragment: `ratchets.d/cursor--paddock-mini-league-13585.json`.
 
 `(tree) eagerCodeBytes` 4058749 → **4058773** (+24). Deliberate raise past the absorb: v4 phone DAMAGE seed carries edge, width, minHeight and textSize like the aligned iPhone HUD preset; measured after sync merge onto deploy tip.
 Fragment: `ratchets.d/cursor--hud-damage-phone-14071-aa53.json`.
+## 2026-12-20 — PR #14089 (cursor/career-review-14076-9d92): career-cross-tab #11027 review season while writer busy
+
+`(tree) assertPins` 8967 → **8968** (+1). Deliberate raise past the absorb: one cross-tab test that REVIEW SEASON opens when the career writer lock is held (#11027).
+`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: same test file.
+Fragment: `ratchets.d/cursor--career-review-14076-9d92.json`.
+
 ## 2026-12-20 — PR #14097 (cursor/sunset-night-arc-nits-14040-9f0b): #14040 sunset-night arc nits
 
 `(tree) eagerCodeBytes` 4055134 → **4055208** (+74). Deliberate raise past the absorb: manifest comment tweak, atmosphere tick reorder, race-settings stageDraft clear, and sunset arc follow-up tests.

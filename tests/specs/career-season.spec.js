@@ -292,7 +292,7 @@ test.describe.parallel("Career — contracts", () => {
 
   // A full season driven the way a player reaches the end of one: all but the last round fast-
   // forwarded, the last one actually finished so the flow goes through #results
-  // and NEXT, then END OF SEASON off the hub. That is the path the offers sheet
+  // and NEXT, then REVIEW SEASON and BEGIN NEXT SEASON. That is the path the offers sheet
   // is really reached by, and it leaves the game on a menu rather than mid-race.
   async function toOffers(page, opts) {
     await startCareer(page, opts);
@@ -304,7 +304,13 @@ test.describe.parallel("Career — contracts", () => {
     await page.locator("#res-next").click();
     await expect(page.locator("#career")).toBeVisible();
     await expect(page.locator("#cr-go")).toHaveText("REVIEW SEASON");
+    const before = await page.evaluate(() => JSON.stringify(window.__apex.career()));
     await page.locator("#cr-go").click();
+    await expect(page.locator("#co-back")).toHaveText("BACK");
+    await page.locator("#co-back").click();
+    expect(await page.evaluate(() => JSON.stringify(window.__apex.career()))).toBe(before);
+    await page.locator("#cr-go").click();
+    await page.getByRole("button", { name: "BEGIN NEXT SEASON" }).click();
     await expect(page.locator("#career-offers")).toBeVisible();
   }
 
