@@ -404,7 +404,7 @@ const DataHub = (function () {
       setBusy(true);
       return;
     }
-    setBusy(false);   // every branch below paints a settled tab or starts loadTab (busy again)
+    setBusy(painting(st && st.node));   // every branch below paints a settled tab or starts loadTab (busy again)
     if (st && st.status === "failed") {
       clear(contentEl);
       contentEl.appendChild(errorBlock(id, st.error, !!st.node && st.hasData !== false));
@@ -444,6 +444,7 @@ const DataHub = (function () {
   function setBusy(on) {
     if (contentEl) contentEl.setAttribute("aria-busy", on ? "true" : "false");
   }
+  const painting = (node) => !!(node && node.firstPaint && !node.firstPaintDone);
 
   function loadTab(id, retry) {
     const myGen = (gen[id] = (gen[id] || 0) + 1);
@@ -465,7 +466,9 @@ const DataHub = (function () {
         if (node && typeof node.dispose === "function") node.dispose();
         return;
       }
-      if (active === id) setBusy(false);
+      // #13999: a node still painting its first batch (LIVE) keeps the panel busy.
+      if (active === id) setBusy(painting(node));
+      if (painting(node)) node.firstPaint.then(() => { if (active === id && state[id]?.node === node && !inflight[id]) setBusy(false); });
       const previous = state[id] && state[id].node;
       if (previous && previous !== node && typeof previous.dispose === "function") previous.dispose();
       Log.info("data", "tab " + id + " done");
