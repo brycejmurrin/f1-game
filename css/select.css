@@ -386,14 +386,16 @@
 :root[data-look-select-rows="2"] #sel-tracks { grid-template-rows: repeat(2, auto); }
 :root[data-look-select-rows="3"] #sel-tracks { grid-template-rows: repeat(3, auto); }
 :root[data-look-select-rows] #sel-tracks > #sel-track-empty { grid-row: 1 / -1; max-height: none; }
-/* TILE NAMES (#9538): AUTO is the strip above; ALL names every compact tile in
-   the shared-flag style; NONE is flags only, shared-flag tiles included. */
-:root[data-look-select-names="all"] #sel-inner[data-density="compact"] #sel-tracks .track-row .track-row-name {
+/* TILE NAMES (#14016): ALL names every tile, any density; NONE is flags only. */
+:root[data-look-select-names="all"] #sel-tracks .track-row .track-row-name,
+:root[data-look-select-names="all"] #sel-inner[data-density="compact"] #sel-tracks .track-row:not(.shares-flag) .track-row-name {
   display: block;
-  max-width: 15ch;
-  font-size: var(--fs-micro);
+  max-width: calc(15ch * var(--look-select-tile, 1));
   white-space: normal;
   overflow-wrap: anywhere;
+}
+:root[data-look-select-names="all"] #sel-inner[data-density="compact"] #sel-tracks .track-row .track-row-name {
+  font-size: var(--fs-micro);
   letter-spacing: normal;
 }
 :root[data-look-select-names="none"] #sel-tracks .track-row-name { display: none; }
