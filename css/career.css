@@ -658,7 +658,7 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
 .co-offer-tag {
   font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-5);
   padding: 2px 6px; border-radius: var(--r-pill);
-  background: var(--red); color: var(--ink-on-accent);
+  background: var(--red); color: var(--ink-on-red);
 }
 .co-offer.staying .co-offer-tag { color: var(--dim); }
 
