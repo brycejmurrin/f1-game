@@ -153,6 +153,48 @@ test("production CSP allows prepaint preferences before deferred modules load", 
   }
 });
 
+// #14038 m2: every other spec runs with bypassCSP (playwright.config.js), so an
+// inline script or eval that race entry adds would ship green and die on the
+// live page. This one enters a race under the production policy and fails on
+// any `securitypolicyviolation`; its last step plants an inline script to prove
+// the listener bites (a recorder that never fires would pass vacuously).
+test("production CSP: race entry raises no securitypolicyviolation", async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const origin = new URL(baseURL).origin;
+  const context = await browser.newContext({
+    bypassCSP: false,
+    viewport: { width: 1280, height: 720 },
+    storageState: { cookies: [], origins: [{ origin, localStorage: [{ name: "apex26.gfxBackend", value: "webgl2" }] }] },
+  });
+  try {
+    // An init script runs through CDP, outside the page's CSP; it only records.
+    await context.addInitScript(() => {
+      const seen = [];
+      Object.defineProperty(window, "__cspViolations", { value: seen });
+      document.addEventListener("securitypolicyviolation", (e) => {
+        seen.push(`${e.effectiveDirective} ${e.blockedURI || "inline"} ${e.sourceFile || ""}:${e.lineNumber || 0}`);
+      }, true);
+    });
+    const page = await context.newPage();
+    await page.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => typeof window.__apex?.race === "function",
+      undefined, { timeout: 45_000, polling: 100 });
+    await page.evaluate(() => window.__apex.race("monza"));
+    expect(await overlayText(page)).toBeNull();
+    expect(await page.evaluate(() => window.__cspViolations.slice())).toEqual([]);
+
+    await page.evaluate(() => {
+      const s = document.createElement("script");
+      s.textContent = "window.__cspProbeRan = true;";
+      document.body.appendChild(s);
+    });
+    await expect.poll(() => page.evaluate(() => window.__cspViolations.length), { timeout: 5_000 }).toBe(1);
+    expect(await page.evaluate(() => window.__cspProbeRan === true)).toBe(false);
+  } finally {
+    await context.close();
+  }
+});
+
 test.describe("Boot guard — a module that failed to load", () => {
   test("a ONE-OFF 404 is repaired: one reload, then the game boots", async ({ page }) => {
     const navs = trackNavs(page);

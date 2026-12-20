@@ -81,7 +81,7 @@ const SaveSchemaRegistry = (function () {
     { re: /^ghost\./, section: "progress", owner: "js/car/ghost.js", lane: "json", v: 1, validate: validators.json },
     { re: /^pitPlan\./, section: "device", owner: "js/core/store.js", lane: "json", v: 1, validate: validators.json },
     { re: /^spotify\./, section: "device", owner: "js/audio/spotify.js", lane: "raw", v: 1, validate: validators.rawScalar },
-    { re: /^cockpit(?:Wheel|Body|Halo)Finish$/, section: "device", owner: "js/camera/cockpit-finishes.js", lane: "raw", v: 1, validate: validators.rawScalar },
+    { re: /^cockpit(?:(?:Wheel|Body|Halo)Finish|GripColour)$/, section: "device", owner: "js/camera/cockpit-finishes.js", lane: "raw", v: 1, validate: validators.rawScalar },
   ];
 
   const photoSlot = () => entry("js/ui/photo-studio.js", "raw", 1, "string");
@@ -98,6 +98,8 @@ const SaveSchemaRegistry = (function () {
     "career.freeMoney": entry("js/career/career.js", "json", 1, "bool"),
     "careerSlot": entry("js/career/career.js", "json", 1, "careerSlot"),
     "circuitMastery": entry("js/race/mastery-store.js", "json", 1, "json"),
+    // SUNSET → NIGHT opt-in (#13589): the RACE SETTINGS TIME row's solo arc; Atmosphere reads it.
+    "sunsetArc": entry("js/race/race-settings.js (SUNSET → NIGHT arc opt-in)", "json", 1, "bool"),
     // LEARN drill medals (#6559 §1b): {"<drill>|<variant>": {best, medal, n}}; never career currency.
     "learnMedals.v1": entry("js/learn-drills/drill-card.js", "json", 1, "json"),
     "ttMedals.v1": entry("js/race/session-records.js", "json", 1, "json"),
@@ -106,6 +108,7 @@ const SaveSchemaRegistry = (function () {
     "evening.v1": entry("js/race/daily-challenge.js", "json", 1, "json"),
     "weekly.v1": entry("js/race/daily-challenge.js", "json", 1, "json"),
     "paddock.v1": entry("js/social/paddock.js", "json", 1, "json"),
+    "steward.v1": entry("js/race/steward-daily.js", "json", 1, "json"),   // BEAT THE STEWARD (#13581): today's runs, reset per date
     "debrisCap": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "designerCoached": entry("js/editor/designer.js (first-open card seen; device-local tutorial flag, not in SettingsExport.SPEC, so no backup)", "json", 1, "bool"),
     "devApi": entry(DEV_FLAG, "raw", 1, "rawScalar"),
@@ -169,6 +172,7 @@ const SaveSchemaRegistry = (function () {
     "stallWatch": entry("js/perf/loop-health.js (?stallwatch=1 forces the stall watchdog under automation)", "raw", 1, "rawScalar"),
     "swRaceShed": entry("js/render/three/tlx.js (hand-set: \"1\" forces the software-GL race scale/tier cut, \"0\" keeps full res)", "raw", 1, "rawScalar"),
     "team": entry("js/garage/setup-sheet.js", "json", 1, "json"),
+    "tearOffAuto": entry("js/fx/visor-grime.js", "raw", 1, "rawScalar"),
     "titleWarm": entry("js/perf/title-warm.js (the build whose title warm completed; a phone skips it on that build)", "raw", 1, "rawScalar"),
     "tlxAgx": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "tlxAoFold": entry(DEV_FLAG, "raw", 1, "rawScalar"),

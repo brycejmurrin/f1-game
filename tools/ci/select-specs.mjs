@@ -27,7 +27,7 @@ import path from "node:path";
 import { gitOut } from "../lib/git-run.mjs";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { pick, stripSpecOwner, extraSpecs, jsDiffs, commentOnlyGroups } from "./pick-tests.mjs";
+import { pick, stripSpecOwner, extraSpecs, jsDiffs, commentOnlyGroups, PATH_ROUTED_SPECS, pathRoutes } from "./pick-tests.mjs";
 import { MEASURED, capacity, declaredTests, declaredTestsIn, caseModules, caseModuleIds, scopedCaseModules, specSecPerTest, timings, specAst, specSource } from "./select-budget.mjs";
 import { loadDb, TIMINGS_FILE } from "./spec-timings.mjs";
 import { ADAPTED, ADAPTED_RUNNER, isAdapted, isTwinned, twinOf } from "./twinned-specs.mjs";
@@ -650,12 +650,12 @@ export function measuredCheap(file, db = timings()) {
  *  p75). `db` pins the timing history (tests pass an empty one). */
 export function fit(specs, budgetMin, { rank = () => 3, db = timings(), overflowShards = MAX_OVERFLOW_SHARDS,
   overBudgetShards = MAX_OVER_BUDGET_SHARDS, spillShards = MAX_SPILL_SHARDS, staleFirst = false,
-  includeTwinned = false, scope = null, noDrop = false } = {}) {
+  includeTwinned = false, scope = null, noDrop = false, changed = null } = {}) {
   const m = { ...MEASURED, ...SELECTED_GATE };
   const cap = capacity(budgetMin, 1, m);
   const allowanceSec = cap.budgetSec - cap.perFailureSec + m.secPerTest;
   const costOf = (r) => r.tests * specSecPerTest(r.file, db).sec;
-  const counted = [], overBudgetSpecs = [], coveredByFixedGates = [], coveredByManualOptIn = [], coveredByVmTwin = [];
+  const counted = [], overBudgetSpecs = [], coveredByFixedGates = [], coveredByManualOptIn = [], coveredByVmTwin = [], coveredByPathRoute = [];
   const outOfScope = [];
   const unreadable = [];
   for (const file of specs) {
@@ -692,6 +692,14 @@ export function fit(specs, budgetMin, { rank = () => 3, db = timings(), overflow
       coveredByVmTwin.push(isAdapted(file)
         ? { file, tests, specHosted: true, runner: ADAPTED_RUNNER }
         : { file, tests, twin: twinOf(file) });
+      continue;
+    }
+    // A PATH-ROUTED spec (pick-tests PATH_ROUTED_SPECS, #13678 item 4) runs its browser loop only when the diff
+    // reaches its geometry; any other diff is covered by its node twin (test:sweeps, not a vm slice: its own bucket,
+    // so pick-unit-slices' dropped-twin hosts never look for it), reported by name. `changed` null
+    // (a direct fit() call with no diff) keeps the browser copy.
+    if (!includeTwinned && Array.isArray(changed) && Object.hasOwn(PATH_ROUTED_SPECS, file) && !pathRoutes(file, changed)) {
+      coveredByPathRoute.push({ file, tests, twin: PATH_ROUTED_SPECS[file].twin, group: PATH_ROUTED_SPECS[file].group });
       continue;
     }
     const own = maxDeclaredTimeout(file, scope);
@@ -906,9 +914,52 @@ export function fit(specs, budgetMin, { rank = () => 3, db = timings(), overflow
     for (const s of overBudgetSpecs) overBudgetRun.push({ ...(poolByFile.get(s.file) || s), tail: true });
     overBudgetSpecs.length = 0;
   }
-  return { selected, skipped, unreachable, oversize: oversizeRun, overflow, spill, overBudgetRun, overBudgetSpecs, coveredByFixedGates, coveredByManualOptIn, coveredByVmTwin,
+  return { selected, skipped, unreachable, oversize: oversizeRun, overflow, spill, overBudgetRun, overBudgetSpecs, coveredByFixedGates, coveredByManualOptIn, coveredByVmTwin, coveredByPathRoute,
     unreadable, outOfScope,
     testsSelected: used, testsFit: cap.tests, secSelected: Math.round(usedSec), secFit: Math.round(allowanceSec), cap };
+}
+
+/** WALL A PACKED TEST COSTS BEYOND ITS BILLED SECONDS (#13678 item 2): the page boot, fixture set-up and reporter
+ *  write each test pays, which spec-timings' per-test medians under-count on a leg of many short tests. An
+ *  estimate, not a measurement: refit it from planned `sec` vs step time once the post-merge runs exist (the
+ *  #13678 Done-when measures them). It weighs only the LPT rebalance below; billing and kill timers stay on `sec`. */
+export const PER_TEST_OVERHEAD_SEC = 2;
+
+/** Rebalance one pool's FFD bins by LONGEST-PROCESSING-TIME-first over the SAME bin count (#13678 item 2;
+ *  ruling https://github.com/brycejmurrin/f1-game/pull/13818#issuecomment-7858150361). FFD fills the first bins
+ *  to TARGET_SHARD_SEC and leaves the last one light (run 50363228700: 478 s vs 246 s legs); LPT puts each item,
+ *  heaviest first, on the lightest leg, weighing `sec + tests * PER_TEST_OVERHEAD_SEC`. The leg count never
+ *  changes, and the result is kept only when its heaviest leg is lighter than FFD's, so packing never gets worse.
+ *  @param {Array<{items: Array<{sec: number, tests: number}>, sec: number, pool: *}>} bins one pool's FFD bins
+ *  @returns {Array<{items: Array, sec: number}> | null} new contents per bin, in bin order, or null to keep FFD */
+export function lptRebalance(bins, overhead = PER_TEST_OVERHEAD_SEC) {
+  if (!bins || bins.length < 2) return null;
+  const w = (it) => (it.sec || 0) + (it.tests || 0) * overhead;
+  const load = (items) => items.reduce((s, it) => s + w(it), 0);
+  const before = Math.max(...bins.map((b) => load(b.items)));
+  const items = bins.flatMap((b) => b.items).sort((a, b) => w(b) - w(a));
+  const out = bins.map(() => ({ items: [], sec: 0, w: 0 }));
+  for (const it of items) {
+    let lo = out[0];
+    for (const b of out) if (b.w < lo.w) lo = b;
+    lo.items.push(it); lo.sec += it.sec; lo.w += w(it);
+  }
+  if (out.some((b) => !b.items.length)) return null;
+  const after = Math.max(...out.map((b) => b.w));
+  if (!(after < before)) return null;
+  return out.map(({ items: its, sec }) => ({ items: its, sec }));
+}
+
+/** Max/min wall ratio of the legs packing can move (#13678 Done-when, ≤ 1.4): the packed `selected-`,
+ *  `packed-` and `overbudget-` bins. Oversize, spill and solo legs (one spec over TARGET_SHARD_SEC, or a
+ *  peeled one) are reported beside it by the caller, never counted (ruling 7858150361).
+ *  @param {Array<{name: string, sec: number}>} jobs shards() output
+ *  @returns {number | null} null with fewer than two movable legs */
+export function movableLegRatio(jobs) {
+  const secs = (jobs || []).filter((j) => /^(selected|packed|overbudget)-\d+$/.test(j.name)).map((j) => j.sec);
+  if (secs.length < 2) return null;
+  const lo = Math.min(...secs);
+  return lo > 0 ? Math.max(...secs) / lo : null;
 }
 
 /** The matrix the CI gate runs, PACKED BY EXPECTED SECONDS (2026-09-29).
@@ -1039,6 +1090,9 @@ export function shards(r, db = timings(), quarantine = loadQuarantine(), base = 
       const fresh = { items: [it], sec: it.sec, pool };
       open.push(fresh); bins.push(fresh);
     }
+    // FFD fixes HOW MANY legs; LPT then evens them out (#13678 item 2).
+    const even = lptRebalance(open);
+    if (even) for (let j = 0; j < open.length; j++) Object.assign(open[j], even[j]);
   }
   let k = 0, sel = 0, ob = 0, sp = 0;
   const out = bins.map((b, i) => {
@@ -1895,7 +1949,7 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
   // The plan's APEX_CIRCUITS (circuits, below): a registry spec is billed for the cases it will register.
   const fitOpts = { rank, overflowShards: opts.overflowShards ?? MAX_OVERFLOW_SHARDS,
     overBudgetShards: opts.overBudgetShards ?? MAX_OVER_BUDGET_SHARDS, staleFirst: !!opts.staleFirst,
-    scope: scoped ? ids : null,
+    scope: scoped ? ids : null, changed,
     // No routed spec is dropped (fit()'s NO-DROP TAIL) unless the caller asked for no overflow at all: the
     // draft plan (`--overflow-shards 0`) keeps the bounded cut and its drop warns. opts.noDrop overrides.
     noDrop: opts.noDrop ?? (opts.overflowShards ?? MAX_OVERFLOW_SHARDS) > 0 };
@@ -2054,6 +2108,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   for (const s of r.coveredByVmTwin || []) console.error(s.specHosted
     ? `COVERED BY A SPEC-HOSTED VM BLOCK ON THE NODE GATE: ${s.file} (${s.tests} tests) -> ${s.runner}`
     : `COVERED BY A VM TWIN ON THE NODE GATE: ${s.file} (${s.tests} tests) -> ${s.twin}`);
+  for (const s of r.coveredByPathRoute || []) console.error(
+    `PATH-ROUTED (no ${s.group} path in the diff; browser loop on those diffs and the tip sweep): ${s.file} (${s.tests} tests) -> twin ${s.twin}`);
   for (const s of r.unreachable) console.error(
     `UNREACHABLE (declares ${s.tests} tests, over the whole ${r.secFit} s budget — this gate can ` +
     `NEVER run it): ${s.file}`);

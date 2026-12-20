@@ -315,6 +315,14 @@ test("open-pr --dry-run --body-init prints the filled body and writes nothing; a
   assert.equal(opened, want);
 });
 
+test("open-pr --dry-run --body-file prints that body too and writes nothing (#13990)", () => {
+  const f = fixture();
+  const { code, out } = runOpen(["--issue", "42", "--title", "T", "--body-file", "b.md", "--dry-run"], f);
+  assert.equal(code, 0, out.join("\n"));
+  assert.deepEqual(f.calls.filter((c) => !c.startsWith("GET")), []);
+  assert.equal(out[0], "open-pr --dry-run: body from b.md:\nCloses #42");
+});
+
 test("open-pr defaults member PRs to Refs and preserves an explicit final-member Closes", () => {
   const argv = ["--issue", "42", "--title", "T", "--member", "m1"];
   const dry = fixture();

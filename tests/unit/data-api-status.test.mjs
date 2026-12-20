@@ -1637,12 +1637,14 @@ test("transport instances own independent cancellation scopes and late bodies ca
 // 31-row table needs a second page even when the cap ignores ?limit=100.
 function jolpicaServer(rowsFor, cap) {
   const calls = [];
+  const state = { failOffset: null };   // a page at this offset answers 404
   const fetch = async (url) => {
     const u = new URL(String(url));
     calls.push(u.pathname + u.search);
     const all = rowsFor(u.pathname);
     const limit = Math.min(Number(u.searchParams.get("limit") || 30), cap);
     const offset = Number(u.searchParams.get("offset") || 0);
+    if (offset === state.failOffset) return { ok: false, status: 404, headers: { get: () => null }, json: async () => ({}), text: async () => "" };
     const page = all.rows.slice(offset, offset + limit);
     const body = { MRData: { limit: String(limit), offset: String(offset), total: String(all.rows.length), ...all.wrap(page) } };
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
@@ -1653,7 +1655,7 @@ function jolpicaServer(rowsFor, cap) {
       getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } });
   seedLog(context);
   vm.runInContext(apiSource + ";globalThis.api=F1API", context, { filename: absSrc("js/data/api.js") });
-  return { api: context.api, calls, store };
+  return { api: context.api, calls, store, state };
 }
 
 const DRIVERS31 = Array.from({ length: 31 }, (_, i) => ({ position: String(i + 1), points: String(100 - i), wins: "0",
@@ -1670,6 +1672,37 @@ test("driverStandings asks for limit=100 and pages a 31-row table by MRData.tota
   assert.equal(s.calls.length, 2);
   const again = await s.api.driverStandings(2026);
   assert.equal(again.length, 31, "a cached first page is never mutated into a 62-row table");
+});
+
+// #14038 m1: JOLPICA_MAX_PAGES (js/data/api.js) bounds a feed whose total never
+// arrives (a server stuck on 1 row/page against a huge total pages ~forever).
+// 50 rows at 1 row/page: capped it is 10 calls; uncapped, 50 (fails fast).
+test("Jolpica paging stops at the page cap even when total is never reached", async () => {
+  const huge = Array.from({ length: 50 }, (_, i) => DRIVERS31[i % 31]);
+  const s = jolpicaServer(() => ({ rows: huge, wrap: standingsTable }), 1);
+  const rows = await s.api.driverStandings(2026);
+  assert.equal(s.calls.length, 10, "ten pages, then stop");
+  assert.equal(rows.length, 10);
+  assert.equal(s.calls[9], "/ergast/f1/2026/driverstandings.json?limit=100&offset=9");
+});
+
+test("a failing second Jolpica page rejects rather than painting a cut-off table", async () => {
+  const s = jolpicaServer(() => ({ rows: DRIVERS31, wrap: standingsTable }), 30);
+  s.state.failOffset = 30;
+  await assert.rejects(s.api.driverStandings(2026));
+  assert.equal(s.calls[1], "/ergast/f1/2026/driverstandings.json?limit=100&offset=30", "the second page was asked for");
+  s.state.failOffset = null;
+  const rows = await s.api.driverStandings(2026);
+  assert.equal(rows.length, 31, "the retry pages again and gets the whole table");
+});
+
+test("constructorStandings pages by MRData.total too", async () => {
+  const teams = Array.from({ length: 31 }, (_, i) => ({ position: String(i + 1), points: "1", wins: "0",
+    Constructor: { constructorId: "t" + (i + 1), name: "T" + (i + 1) } }));
+  const c = jolpicaServer(() => ({ rows: teams, wrap: (rows) => ({ StandingsTable: { StandingsLists: [{ season: "2026", ConstructorStandings: rows }] } }) }), 30);
+  const cons = await c.api.constructorStandings(2026);
+  assert.equal(cons.length, 31);
+  assert.equal(c.calls[1], "/ergast/f1/2026/constructorstandings.json?limit=100&offset=30");
 });
 
 test("a table that fits one page is one request", async () => {

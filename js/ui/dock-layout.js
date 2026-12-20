@@ -233,7 +233,8 @@ const DockLayout = (function () {
       bottom: Math.min((pad.island?.bottom ?? pad.vh) - bottom, pad.vh - pad.sab - h - top),
     };
   }
-  function measurePad(docks) {
+  const viewRect = el => typeof CssZoom !== "undefined" && CssZoom.viewportRect ? CssZoom.viewportRect(el) : el.getBoundingClientRect();
+  function measurePad(docks, map = mapRect()) {
     const pad = usablePad(typeof document !== "undefined" ? document.documentElement : null);
     const island = islandBounds(typeof document !== "undefined" && document.documentElement?.getAttribute?.("data-hud-island"), pad);
     if (island) pad.island = island;
@@ -248,19 +249,46 @@ const DockLayout = (function () {
       for (const button of el.querySelectorAll?.(".touchbtn") || []) {
         const bz = zoomOf(button), pos = translations.get(button) || ZERO;
         const entry = g.controls[button.id] = { el: button, z: bz };
-        const r = typeof CssZoom !== "undefined" && CssZoom.viewportRect ? CssZoom.viewportRect(button) : button.getBoundingClientRect();
+        const r = viewRect(button);
         if (!(r.width > 0 && r.height > 0)) continue;
         // Subtract the old CSS translations at TODAY's zoom: size, shape,
         // rotation and a new fit may have changed the untransformed anchor.
         const dx = home.x * z + pos.x * bz, dy = home.y * z + pos.y * bz;
         entry.range = limits(pad, r, dx, dy, rightEdge);
-        if (island?.cutout) entry.home = { left: r.left - dx, right: r.right - dx, top: r.top - dy, bottom: r.bottom - dy };
+        entry.home = { left: r.left - dx, right: r.right - dx, top: r.top - dy, bottom: r.bottom - dy };
         intersect(g.base, entry.range);
         intersect(g.drag, limits(pad, r, home.x * z, home.y * z, rightEdge));
       }
       intersect(g.drag, g.base);
     }
+    pad.map = map;
     return pad;
+  }
+  // #minimap is an obstacle: a control under it cannot be pressed (#13929).
+  function mapRect() {
+    const map = typeof document !== "undefined" && document.getElementById?.("minimap"), r = map && !map.hidden && viewRect(map);
+    return r?.width > 0 && r.height > 0 ? r : null;
+  }
+  const hit = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+  const shifted = (r, x, y) => ({ left: r.left + x, right: r.right + x, top: r.top + y, bottom: r.bottom + y });
+  // Shortest exit inside the button's range that lands on no other control or
+  // island cutout; with none, the button stays where the player put it.
+  function clearMap(el, g, map, cutout) {
+    const home = translations.get(el) || ZERO, all = Object.values(g.controls).filter(b => b.home && b.range);
+    const at = b => { const p = translations.get(b.el) || ZERO; return [home.x * g.z + p.x * b.z, home.y * g.z + p.y * b.z, p]; };
+    const band = (left, right) => ({ left, right, top: ISLAND_EDGE.top, bottom: ISLAND_EDGE.bottom });
+    for (const b of all) {
+      const [x, y, pos] = at(b), box = shifted(b.home, x, y), R = b.range;
+      if (!hit(box, map)) continue;
+      const others = all.filter(o => o !== b).map(o => shifted(o.home, ...at(o)));
+      if (cutout === "left" || cutout === "both") others.push(band(-Infinity, ISLAND_EDGE.left));
+      if (cutout === "right" || cutout === "both") others.push(band(ISLAND_EDGE.right, Infinity));
+      const exit = [[map.right - box.left, 0], [map.left - box.right, 0], [0, map.bottom - box.top], [0, map.top - box.bottom]]
+        .filter(([mx, my]) => x + mx >= R.left && x + mx <= R.right && y + my >= R.top && y + my <= R.bottom
+          && !others.some(o => hit(shifted(box, mx, my), o)))
+        .sort((p, q) => Math.abs(p[0] + p[1]) - Math.abs(q[0] + q[1]))[0];
+      if (exit) translate(b.el, pos.x + exit[0] / b.z, pos.y + exit[1] / b.z, true);
+    }
   }
   function withinRange(value, side, pad, range, group) {
     const p = clampXY(value);
@@ -352,7 +380,8 @@ const DockLayout = (function () {
     const scheme = bag?.byIsland?.[presetSide]?.[schemeName] || bag?.[schemeName] || emptyScheme();
     requested = JSON.stringify(scheme);
     if (!opts?.pad) applyControls(scheme, docks);
-    const pad = opts?.pad || (!isIdentity(scheme) ? measurePad(docks) : null);
+    const identity = !opts?.pad && isIdentity(scheme);
+    const pad = opts?.pad || (!identity ? measurePad(docks) : null);
     for (const side of SIDES) {
       const el = docks?.[side];
       if (!el?.style) continue;
@@ -385,7 +414,10 @@ const DockLayout = (function () {
       const cutout = pad.island?.cutout;
       if (g && (cutout === "left" || cutout === "both")) clearCutout(el, g, true);
       if (g && (cutout === "right" || cutout === "both")) clearCutout(el, g, false);
+      if (g && pad.map) clearMap(el, g, pad.map, cutout);
     }
+    const map = identity && mapRect(), fresh = map && measurePad(docks, map);   // the shipped layout too
+    for (const side of fresh ? SIDES : []) if (fresh[side]) clearMap(docks[side], fresh[side], map, fresh.island?.cutout);
     // The fit (dock cap, --dock-r-w, the radio lane) budgets from the docks'
     // rects; without this it kept the pre-drag boxes for up to 3 s.
     if (opts && opts.fit === false) return;

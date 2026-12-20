@@ -1336,3 +1336,14 @@ test("a non-cancelable touchcancel calls no preventDefault; a cancelable touchen
   h.fire("touchend", ev(true));
   assert.ok(calls >= 1, "a cancelable touchend is still prevented (no synthetic mouse / double-tap zoom)");
 });
+
+// #14018 N9: USE AS CONTROLLER (title-menu.js) does location.assign("controller.html") and the
+// installed app is display:standalone, so the page itself must carry the way back.
+test("controller.html pairing screen links back to the game menu (index.html)", () => {
+  const html = read("controller.html");
+  const pair = html.slice(html.indexOf('<section id="pair"'), html.indexOf("</section>", html.indexOf('<section id="pair"')));
+  const link = /<a id="menu-return" class="bigbtn alt" href="([^"]*)">([^<]*)<\/a>/.exec(pair);
+  assert.ok(link, "#pair carries a visible #menu-return link (no hidden attribute)");
+  assert.equal(link[1], "./index.html", "it goes to index.html");
+  assert.equal(link[2], "‹ GAME MENU");
+});
