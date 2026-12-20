@@ -45,7 +45,10 @@ const Badges = (function () {
     for (const [id, ts] of Object.entries(src)) {
       if (typeof id === "string" && id && Number.isFinite(ts) && ts > 0) got[id] = ts;
     }
-    return { v: 1, got };
+    const c = raw && typeof raw === "object" ? raw.climb : null;
+    const climb = c && typeof c === "object" && Number.isInteger(c.gained) && c.gained > 0
+      ? { gained: c.gained, trackId: typeof c.trackId === "string" ? c.trackId : "", ts: Number.isFinite(c.ts) ? c.ts : 0 } : null;
+    return climb ? { v: 1, got, climb } : { v: 1, got };
   }
 
   let notify = null;   // (labels[]) => void — the toast; game wiring sets it
@@ -96,7 +99,16 @@ const Badges = (function () {
   }
   function forStreak(count) { return count >= STREAK_DAYS ? ["daily_streak"] : []; }
 
-  function onRace(r, now) { return unlock(forRace(r), now); }
+  // BEST OVERTAKE for the season recap (#13596): the most places a classified race
+  // climbed from its grid slot (`r.grid`), kept beside the badges in the same key.
+  function noteClimb(r, now) {
+    if (!r || r.retired || r.dsq || !(r.pos >= 1) || !Number.isInteger(r.grid) || r.grid <= r.pos) return false;
+    const d = read(), gained = r.grid - r.pos;
+    if (d.climb && d.climb.gained >= gained) return false;
+    d.climb = { gained, trackId: typeof r.trackId === "string" ? r.trackId : "", ts: Number.isFinite(now) && now > 0 ? now : Date.now() };
+    try { store.set(KEY, d); return true; } catch (e) { Log.warn("game", "Badges climb write failed: " + e); return false; }
+  }
+  function onRace(r, now) { noteClimb(r, now); return unlock(forRace(r), now); }
   function onPole(now) { return unlock(["pole"], now); }
   function onStreak(count, now) { return unlock(forStreak(count), now); }
 
@@ -142,6 +154,6 @@ const Badges = (function () {
   // KEY, STREAK_DAYS and DEFS stay module-local: the store prefix is an implementation
   // detail, the streak threshold is only read by forStreak / the DEFS copy, and the
   // badge count reaches readers through summary().total.
-  return { read, unlock, forRace, forStreak, onRace, onPole, onStreak, summary, render, setNotifier, labelOf };
+  return { read, unlock, noteClimb, trackName, forRace, forStreak, onRace, onPole, onStreak, summary, render, setNotifier, labelOf };
 })();
 Object.freeze(Badges);

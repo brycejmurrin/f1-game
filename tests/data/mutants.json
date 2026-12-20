@@ -14,7 +14,8 @@
     "the moment a `find` string stops existing.",
     "",
     "`mutants` GATE. `openQuestions` do not: they are mutants that SHOULD bite and",
-    "measurably do not, kept here because deleting them would delete the evidence."
+    "measurably do not, kept here because deleting them would delete the evidence.",
+    "Each openQuestions row names an `owner`: the open issue that will make it gate or retire it."
   ],
   "mutants": [
     {
@@ -224,6 +225,7 @@
   "openQuestions": [
     {
       "id": "m-projection-*",
+      "owner": "#14043",
       "file": "js/track/core/spline.js",
       "spec": "tests/specs/physics-fixes.spec.js",
       "test": "lap distance stays continuous driving wide through Monaco",

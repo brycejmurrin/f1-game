@@ -1445,8 +1445,9 @@ test("--bg / --last are accepted flags, listed in --help", () => {
 test("--bg returns at once with a pid and a wait-for line whose regex matches the log's verdict line (fake run)", async () => {
   const { startBg, floorLogPath, FLOOR_VERDICT_RE, closingLine: close } = await import("../../tools/ci/tooling-fast.mjs");
   const dir = tmp();
-  const prevCursor = process.env.CURSOR_AGENT;
+  const prevCursor = process.env.CURSOR_AGENT, prevCodex = process.env.CODEX_THREAD_ID;
   delete process.env.CURSOR_AGENT;
+  delete process.env.CODEX_THREAD_ID;
   let seen = null;
   let r;
   let cursor;
@@ -1464,6 +1465,8 @@ test("--bg returns at once with a pid and a wait-for line whose regex matches th
   } finally {
     if (prevCursor === undefined) delete process.env.CURSOR_AGENT;
     else process.env.CURSOR_AGENT = prevCursor;
+    if (prevCodex === undefined) delete process.env.CODEX_THREAD_ID;
+    else process.env.CODEX_THREAD_ID = prevCodex;
   }
   assert.equal(r.pid, 4242);
   assert.equal(r.log, path.join(dir, "floor-claude-x-1.log"));
@@ -1500,21 +1503,28 @@ test("--last re-prints the verdict and FAIL blocks of a fixture log; exit 2 with
   assert.equal(lastReport(log.join("\n").replace("failed (2 files, 1 failed)", "passed (2 files, 0 failed)")).code, 0);
   assert.deepEqual(lastReport(null, "artifacts/logs/floor-x.log"), { code: 2, lines: [
     "[tooling-fast] --last: no floor log at artifacts/logs/floor-x.log; start one with: node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg"] });
-  const prevCursor = process.env.CURSOR_AGENT;
+  const prevCursor = process.env.CURSOR_AGENT, prevCodex = process.env.CODEX_THREAD_ID;
   delete process.env.CURSOR_AGENT;
+  delete process.env.CODEX_THREAD_ID;
   let running;
-  let cursorArm;
+  let cursorArm, codexArm;
   try {
     running = lastReport("[tooling-fast] --bg start at=x\n[tooling-fast] START 1/2 a", "artifacts/logs/floor-x.log", 77);
+    process.env.CODEX_THREAD_ID = "fixture";
+    codexArm = lastReport("[tooling-fast] --bg start at=x\n[tooling-fast] START 1/2 a", "artifacts/logs/floor-x.log", 77);
+    delete process.env.CODEX_THREAD_ID;
     process.env.CURSOR_AGENT = "1";
     cursorArm = lastReport("[tooling-fast] --bg start at=x\n[tooling-fast] START 1/2 a", "artifacts/logs/floor-x.log", 77);
   } finally {
     if (prevCursor === undefined) delete process.env.CURSOR_AGENT;
     else process.env.CURSOR_AGENT = prevCursor;
+    if (prevCodex === undefined) delete process.env.CODEX_THREAD_ID;
+    else process.env.CODEX_THREAD_ID = prevCodex;
   }
   assert.equal(running.code, 3);
   assert.equal(running.lines.at(-1), "[tooling-fast] --last: no verdict yet (still running, pid 77); arm: " +
     "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '");
+  assert.deepEqual(codexArm.lines, cursorArm.lines, "both foreground hosts get the short waiter");
   assert.equal(cursorArm.lines.at(-1), "[tooling-fast] --last: no verdict yet (still running, pid 77); arm: " +
     "node tools/ci/wait-for.mjs --log-matches artifacts/logs/floor-x.log '^= ' --timeout 9 # exit 124: run once more, then report");
   assert.equal(lastReport("[tooling-fast] START 1/2 a\n= bg exit 137").code, 1, "a run killed before its verdict is a red");

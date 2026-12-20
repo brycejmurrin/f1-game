@@ -222,19 +222,15 @@ test("the shipped rule is the scaled one", () => {
  * passing at |dX| between 2.0 and 3.4 m drove through drawn bodywork.
  *
  * Pure arithmetic again: the extents are a function of psi alone, so the hole
- * and its closure are both a table. The blend is the REAL yawMix, evaluated
- * from the collide.js source slice (YAW_LO .. "Both cars can be human"), so a
- * retuned floor or ceiling there moves every number below.
+ * and its closure are both a table. They come from the shipped
+ * Collide.yawExtents, so a retuned floor or ceiling there moves every number below.
  */
 const HL_T = 2.4, WL_T = 1.0;
-const COLLIDE_SRC = readFileSync(join(ROOT_C, "js/physics/collide.js"), "utf8");
-const YAW_SLICE = COLLIDE_SRC.slice(COLLIDE_SRC.indexOf("  const YAW_LO ="), COLLIDE_SRC.indexOf("  // Both cars can be human"));
-const yawCtx = vm.createContext({});
-vm.runInContext(readFileSync(join(ROOT_C, "js/core/mat4.js"), "utf8"), yawCtx, { filename: absSrc("js/core/mat4.js") });
-const { yawMix: mix } = vm.runInContext(
-  YAW_SLICE + "\n({ yawMix });", yawCtx, { filename: absSrc("js/physics/collide.js") });
-const eLongT = (p) => { const k = mix(p); return k === 0 ? HL_T : HL_T * (1 - k) + k * (HL_T * Math.abs(Math.cos(p)) + WL_T * Math.abs(Math.sin(p))); };
-const eLatT  = (p) => { const k = mix(p); return k === 0 ? WL_T : WL_T * (1 - k) + k * (HL_T * Math.abs(Math.sin(p)) + WL_T * Math.abs(Math.cos(p))); };
+// #14037 (#13128 R4): the SHIPPED per-car extent, Collide.yawExtents (the body rotated by psi·yawMix(psi), what
+// pairContact sums), read off the live game `g` — no re-derived blend that could drift from the shipped one.
+const ext = (p) => g.sandbox.Collide.yawExtents(p);
+const eLongT = (p) => ext(p).long;
+const eLatT  = (p) => ext(p).lat;
 const deg = (d) => d * Math.PI / 180;
 
 test("an unyawed car measures exactly the old constants — the field is untouched", () => {
@@ -262,14 +258,14 @@ test("a spun car is finally as wide as it is drawn", () => {
   //
   //   psi     true reach   shipped   hole closed
   //    20°       2.76 m     2.00 m       0 %     (the floor: nothing yet)
-  //    30°       3.07 m     2.17 m      16 %
-  //    45°       3.40 m     2.96 m      68 %
+  //    30°       3.07 m     2.19 m      18 %
+  //    45°       3.40 m     3.09 m      78 %
   //    60°       3.58 m     3.58 m     100 %
   //    90°       3.40 m     3.40 m     100 %
   //
   // Full strength covers 60-90 deg, which is where the miss peaks — a car that
   // is properly sideways can no longer be driven through at all.
-  const shipped = { 30: 2.17, 45: 2.96, 60: 3.58, 75: 3.58, 90: 3.40 };
+  const shipped = { 30: 2.19, 45: 3.09, 60: 3.58, 75: 3.58, 90: 3.40 };
   for (const d of Object.keys(shipped)) {
     assert.equal(+pairLat(deg(+d)).toFixed(2), shipped[d], `psi ${d} deg`);
     assert.ok(pairLat(deg(+d)) > 2.0, `psi ${d} deg must reach past the old 2.0 m`);

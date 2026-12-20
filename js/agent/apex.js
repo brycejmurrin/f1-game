@@ -2095,6 +2095,8 @@ const api = {
     }
     return GameHud.secFlash();
   },
+  // hudFitSettled() — HudFit.fitSettled(): the HUD fit owes no re-fit, a capture may shoot (#14061).
+  hudFitSettled: () => (typeof HudFit === "undefined" || !HudFit.fitSettled ? { ok: false, error: "no_seam", settled: false } : HudFit.fitSettled()),
   // audio() — the engine voice, the player tune and the layer switches in one
   // read. `debug` is GameAudio.probe.debug()'s existing bundle; the rest is the tuner
   // surface (js/audio/engine.js), which had no hook at all before it had a UI.
