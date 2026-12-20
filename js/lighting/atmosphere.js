@@ -176,12 +176,12 @@ function _writeLt(s) {
   }
 }
 function tick(dt) {
-  if (_arc) _arc.tick();   // SUNSET → NIGHT re-blends by distance (no-op otherwise)
-  if (!_wx) return;
+  if (!_wx) { if (_arc) _arc.tick(); return; }
   _wx.t += dt > 0 ? dt : 0;
   const f = Math.min(1, _wx.t / _wx.dur);
   _writeWx(f * f * (3 - 2 * f));
   if (f >= 1) { _wx = null; if (typeof applyLightTune === "function") applyLightTune(true, { heldOnly: true }); }
+  if (_arc) _arc.tick();   // wx fade runs first; the arc re-blends on top so distance never snaps off the arc
 }
 
 // SUNSET → NIGHT (#13589): the lazy SunsetProgress driver blends a night and a dusk apply by race
@@ -200,7 +200,7 @@ function applyRaceSettings(blendS) {
   _hold = !!from;
   try { _applyArcAware(); } finally { _hold = false; }
   if (from) { const to = _snapWx(); _wx = { from, to, t: 0, dur: blendS, lt: _ltMoving(from, to) }; } else _wx = null;
-  if (_wx) _writeWx(0);   // start the fade on the look the frame had
+  if (_wx) { _writeWx(0); if (_arc) _arc.tick(); }   // start the fade, then restore the arc look on shared frame fields
 }
 
 function _applyRaceBody() {
