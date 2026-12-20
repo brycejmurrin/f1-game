@@ -23,6 +23,18 @@ import { awaitApexBoot } from "../helpers/await-track-build.js";
 import { analyzeOverlap, probeHudElements } from "../../tools/lib/hud-geometry.mjs";
 import { forceHudFit, refitAndWaitStamp } from "../helpers/hud-fit-stamp.mjs";
 
+// A clash filter over absent boxes passes for free (analyzeOverlap drops
+// invisible records), so every readout a filter names must be painted first
+// (#14133 H1). Controls are left to the clash rules: tilt parks some of them.
+function expectReadoutsPainted(recs, keys = null) {
+  const want = recs.filter((x) => x.role === "hud" && (!keys || keys.includes(x.key)));
+  if (keys) expect(want.map((x) => x.key).sort(), "every named readout was probed").toEqual([...keys].sort());
+  for (const x of want) {
+    expect(x.visible && x.w > 0, `${x.key} must be painted before its clash check: `
+      + JSON.stringify({ exists: x.exists, hiddenBy: x.hiddenBy, w: x.w })).toBe(true);
+  }
+}
+
 function notchedView(name, { width, height, insets }) {
   return { name, w: width, h: height, sal: insets.left, sar: insets.right, sat: insets.top, sab: insets.bottom };
 }
@@ -194,7 +206,9 @@ async function waitTouchSectorsClearBoost(page, timeoutMs = 30_000) {
     const boost = document.getElementById("btn-boost");
     const sectors = document.getElementById("hud-sectors");
     // MINIMAL / broadcast cams drop the plate via display:none — not .hidden.
-    if (!sectors || sectors.hidden) return true;
+    // A plate missing from the DOM is a broken shell, not a cleared plate (#14133 H1).
+    if (!sectors) return false;
+    if (sectors.hidden) return true;
     try { if (getComputedStyle(sectors).display === "none") return true; } catch (_) { /* */ }
     const sec = sectors.getBoundingClientRect();
     if (!(sec.width > 0)) return true;
@@ -962,6 +976,7 @@ test.describe("buttons steer high HUD scale", () => {
       { key: "btn-ot", sel: "btn-ot", role: "ctrl" },
     ];
     const recs = await page.evaluate(probeHudElements, { targets });
+    expectReadoutsPainted(recs);
     const r = analyzeOverlap(recs, v.w, v.h, v);
     const sectorHits = r.hudClash.filter((p) => p.startsWith("hud-sectors+") || p.endsWith("+hud-sectors"));
     expect(sectorHits, JSON.stringify({ hudClash: r.hudClash, boxes: recs })).toEqual([]);
@@ -1209,6 +1224,7 @@ test.describe("tilt steer high HUD scale", () => {
       { key: "btn-throttle", sel: "btn-throttle", role: "ctrl" },
     ];
     const recs = await page.evaluate(probeHudElements, { targets });
+    expectReadoutsPainted(recs);
     const r = analyzeOverlap(recs, v.w, v.h, v);
     const hits = r.hudClash.filter((p) => p.includes("hud-sectors") || p.includes("hud-rel"));
     expect(hits, JSON.stringify({ hudClash: r.hudClash, boxes: recs })).toEqual([]);
@@ -1293,19 +1309,19 @@ test.describe("broadcast phoneL status stack", () => {
       const recs = await page.evaluate(({ src, arg }) => {
         const probe = (0, eval)("(" + src + ")");
         const saved = [];
+        // A missing piece throws: a silent skip measured nothing and passed (#14133 H11).
+        const need = (el, what) => { if (!el) throw new Error(`transient force: ${what} missing`); return el; };
         const force = (id, fill) => {
-          const el = document.getElementById(id);
-          if (!el) return;
+          const el = need(document.getElementById(id), "#" + id);
           saved.push([el, el.hidden, el.innerHTML]);
           el.hidden = false;
           fill(el);
         };
         force("announce", () => {
-          const who = document.getElementById("announce-who"), text = document.getElementById("announce-text");
-          if (who) who.textContent = "VERSTAPPEN · RADIO · 33";
-          if (text) text.textContent = "CAUTION — CHEAPER STOP, ABOUT 23s LOST";
+          need(document.getElementById("announce-who"), "#announce-who").textContent = "VERSTAPPEN · RADIO · 33";
+          need(document.getElementById("announce-text"), "#announce-text").textContent = "CAUTION — CHEAPER STOP, ABOUT 23s LOST";
         });
-        force("hud-limits", (el) => { const s = el.querySelector("span"); if (s) s.textContent = "●●●○"; });
+        force("hud-limits", (el) => { need(el.querySelector("span"), "#hud-limits span").textContent = "●●●○"; });
         force("hud-flag", (el) => { el.textContent = "YELLOW · SECTOR 2"; });
         try { for (const a of document.getAnimations()) { try { a.finish(); } catch (_) { /* */ } } } catch (_) { /* */ }
         if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();
@@ -1313,6 +1329,7 @@ test.describe("broadcast phoneL status stack", () => {
         try { return probe(arg); }
         finally { for (const [el, hidden, html] of saved.reverse()) { el.innerHTML = html; el.hidden = hidden; } }
       }, { src: probeHudElements.toString(), arg: { targets } });
+      expectReadoutsPainted(recs, ["announce", "flag", "limits"]);
       const r = analyzeOverlap(recs.filter((x) => x.visible), v.w, v.h, v);
       const goal = [...r.hudClash, ...r.overlaps].filter((p) =>
         /announce|flag|limits|tyre|rel/.test(p));
@@ -1344,6 +1361,7 @@ test.describe("opt-in readouts vs touch controls", () => {
       { key: "btn-throttle", sel: "btn-throttle", role: "ctrl" },
     ];
     const recs = await page.evaluate(probeHudElements, { targets });
+    expectReadoutsPainted(recs);
     const r = analyzeOverlap(recs, v.w, v.h, v);
     const hits = r.hudClash.filter((p) => p.includes("hud-rel") || p.includes("hud-inputs"));
     expect(hits, JSON.stringify({ hudClash: r.hudClash, boxes: recs })).toEqual([]);
@@ -1363,6 +1381,7 @@ test.describe("desktop INPUTS vs gear box", () => {
       { key: "hud-speed", sel: "#hud-speed", role: "hud" },
     ];
     const recs = await page.evaluate(probeHudElements, { targets });
+    expectReadoutsPainted(recs);
     const r = analyzeOverlap(recs, v.w, v.h, v);
     const hits = r.hudClash.filter((p) => p.includes("hud-inputs"));
     expect(hits, JSON.stringify({ hudClash: r.hudClash, boxes: recs })).toEqual([]);
@@ -1414,6 +1433,7 @@ for (const v of [
         { key: "btn-boost", sel: "btn-boost", role: "ctrl" },
       ];
       const recs = await page.evaluate(probeHudElements, { targets });
+      expectReadoutsPainted(recs);
       const r = analyzeOverlap(recs, v.w, v.h, v);
       const hits = r.hudClash.filter((p) =>
         p.includes("hud-gearbox") || p.includes("hud-tyre"));
