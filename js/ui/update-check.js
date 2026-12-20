@@ -42,7 +42,7 @@ const UpdateCheck = (function () {
   // It is NOT proof of the executing worker's cache: update() can replace the
   // bytes at the same URL. Lazy loads query that exact controller first.
   function controller() {
-    try { return navigator.serviceWorker && navigator.serviceWorker.controller; }
+    try { return navigator.serviceWorker?.controller; }
     catch (_) { return null; }
   }
   function controllerBuild() {
@@ -140,8 +140,7 @@ const UpdateCheck = (function () {
       if (!(refusedFor > booted) || refusedFor !== ready || autoFor === ready || busy() || !safe(!!asked)) return;
       try { if (sessionStorage.getItem(RELOAD_KEY) === String(ready)) return; } catch (e) { /* private mode: reload once */ }
       const b = autoFor = ready;
-      try { Log.info("game", "a lazy load was refused: reloading into build " + b); } catch (e) { /* logging never blocks */ }
-      apply().then((ok) => { if (!ok && autoFor === b) autoFor = 0; }, () => { if (autoFor === b) autoFor = 0; });
+      apply(!!asked).catch(() => false).then((ok) => { if (!ok && autoFor === b) autoFor = 0; });
     }
 
     function markReady(build) {
@@ -160,12 +159,9 @@ const UpdateCheck = (function () {
     // nudge called update() on sw.js?v=<booted>, and a js-only deploy leaves sw.js byte-identical,
     // so nothing installed until after the reload. Registering sw.js?v=<new> is a new script URL:
     // the browser installs it now, so the new build is cached before the tap. Once per build.
-    let nudged = 0, reregAt = 0;
-    const register = o.register;
-    // A failed register() is forgotten (undo), so the next check or foreground retries it.
-    const registerBuild = (b, undo) => registerWorker(b, register).catch(undo);
+    let reregAt = 0;
     function nudgeWorker(b) {
-      if (b > nudged) registerBuild(nudged = b, () => { if (nudged == b) nudged = 0; });
+      if (b > latest.build || (b === latest.build && latest.failed)) registerWorker(b, o.register);
     }
     // A REJECTED INSTALL IS RETRIED ON FOREGROUND (#7492 phase 2): the page registers its own
     // build once per load, and an installed app that resumes from frozen may not cold-launch
@@ -175,7 +171,7 @@ const UpdateCheck = (function () {
       const c = knownActive();
       if (!(c && c < booted) || now() - reregAt < THROTTLE_MS) return;
       reregAt = now();
-      registerBuild(booted, () => { reregAt = 0; });
+      registerWorker(booted, o.register).catch(() => { reregAt = 0; });
     }
 
     function since() {
@@ -199,9 +195,9 @@ const UpdateCheck = (function () {
       });
       const read = Promise.resolve()
         .then(() => doFetch("version.json?_=" + t, { cache: "no-store", ...(abort ? { signal: abort.signal } : {}) }))
-        .then((r) => { if (!(r && r.ok)) throw new Error("version.json " + (r && r.status)); return r.json(); });
+        .then((r) => { if (!r?.ok) throw new Error("version.json " + r?.status); return r.json(); });
       inflight = Promise.race([read, deadline])
-        .then((v) => { const b = Number(v && v.build); if (booted && b > booted) nudgeWorker(b); return markReady(b); })
+        .then((v) => { const b = Number(v?.build); if (booted && b > booted) nudgeWorker(b); return markReady(b); })
         .catch(() => { lastCheck = failAt(); return false; })   // offline / deploy window: ask again soon
         .finally(() => { clearTimeout(timer); inflight = null; });
       return inflight;
@@ -209,8 +205,7 @@ const UpdateCheck = (function () {
 
     function knownActive() {
       const c = (o.controllerBuild || controllerBuild)();
-      const reported = generationController === controller() ? generation : 0;
-      return Math.max(c, reported);
+      return Math.max(c, generationController === controller() ? generation : 0);
     }
 
     // Coalesce parallel lazy loads, but ask again for the next batch: a worker
@@ -218,7 +213,7 @@ const UpdateCheck = (function () {
     function checkController() {
       const c = controller();
       if (!c || typeof c.postMessage !== "function" || typeof MessageChannel === "undefined") return Promise.resolve({ current: true, unsupported: false });
-      if (generationRequest && generationRequest.controller === c) return generationRequest.promise;
+      if (generationRequest?.controller === c) return generationRequest.promise;
       const request = { controller: c, promise: null };
       request.promise = new Promise((resolve) => {
         let channel, timer, ended = false;
@@ -254,13 +249,11 @@ const UpdateCheck = (function () {
 
     function newerActive() {
       checkController();
-      const c = knownActive();
-      return c > booted ? markReady(c) : false;
+      return markReady(knownActive());
     }
 
     function blocked() {
-      const c = knownActive();
-      if (c > booted) markReady(c);
+      markReady(knownActive());
       // An old/unresponsive worker cannot prove a known newer deploy is safe.
       return ready > booted;
     }
@@ -268,7 +261,7 @@ const UpdateCheck = (function () {
     // "Depending on your web app, you may want to auto-save or persist
     // transient state before triggering the reload."
     // https://developer.chrome.com/docs/workbox/handling-service-worker-updates
-    async function apply() {
+    async function apply(asked) {
       if (!ready || busy()) return false;
       if (o.persist) {
         try {
@@ -277,6 +270,8 @@ const UpdateCheck = (function () {
         } catch (e) { /* a failed flush is retried by pagehide on the way out */ }
       }
       if (busy()) { render(); return false; } // a race may have started while persistence was pending
+      // Only automatic recovery must still be safe after the flush (e.g. Garage opened).
+      if (asked !== undefined && !safe(asked)) return false;
       const loc = o.location || location;
       try { sessionStorage.setItem(RELOAD_KEY, String(ready)); } catch (e) { /* private mode: the guard may reload once more, harmlessly */ }
       // Same URL shape as the boot guard: ?b= busts the cached shell, the rest
@@ -326,8 +321,8 @@ const UpdateCheck = (function () {
   // { quiet: true } is the same answer without noteRefused(): a stepped track
   // build still runs, and must not rewrite the chip or speak the refusal.
   function blocksLazyLoad(o) {
-    const b = !!(_active && _active.blocked());
-    if (b && !(o && o.quiet)) _active.noteRefused();
+    const b = !!_active?.blocked();
+    if (b && !o?.quiet) _active.noteRefused();
     return b;
   }
 
@@ -374,9 +369,9 @@ const UpdateCheck = (function () {
     // FIRST VISIT (#7075): read version.json at idle so `inflight` is settled when the first lazy
     // load asks; freshen() then rarely waits. Never when a worker controls the tab or the read is fresh.
     if (win && !controller()) setTimeout(api.freshen, 3000);
-    if (doc && doc.addEventListener) doc.addEventListener("visibilitychange", poll);
-    if (win && win.addEventListener) {
-      win.addEventListener("pageshow", (e) => { if (e && e.persisted) poll(); });
+    doc?.addEventListener?.("visibilitychange", poll);
+    if (win?.addEventListener) {
+      win.addEventListener("pageshow", (e) => { if (e?.persisted) poll(); });
       win.addEventListener("focus", () => { api.check(false); api.render(); });   // throttled read only: no worker round trip per click-in
     }
   }
@@ -387,13 +382,24 @@ const UpdateCheck = (function () {
   // registration back at the older script. Both paths call this; a lower build registers the
   // highest one instead (the same URL again is a no-op that still returns the registration).
   // A rejected register() gives its build back, so a retry is not pinned to a failed URL.
-  let highestRegistered = 0;
-  function registerWorker(build, register) {
-    const prev = highestRegistered;
-    const b = highestRegistered = Math.max(Number(build) || 0, prev);
-    const reg = register || ((u) => navigator.serviceWorker.register(u));
-    const p = Promise.resolve().then(() => reg(b ? "sw.js?v=" + b : "sw.js"));
-    p.catch(() => { if (highestRegistered === b) highestRegistered = prev; });
+  let latest = { build: 0 };
+  function registerWorker(build, register = (u) => navigator.serviceWorker.register(u)) {
+    const { build: prior, failed } = latest;
+    const b = Math.max(Number(build) || 0, prior);
+    // Keep failure local to this attempt, even if another registration uses the same URL.
+    const attempt = latest = { build: b };
+    const p = Promise.resolve().then(() => register(b ? "sw.js?v=" + b : "sw.js"));
+    p.then((reg) => {
+      const worker = reg?.installing;
+      if (!worker) return;
+      function changed() {
+        if (worker.state === "installing") return;
+        worker.removeEventListener?.("statechange", changed);
+        attempt.failed = worker.state === "redundant";
+      }
+      worker.addEventListener?.("statechange", changed);
+      changed();
+    }, () => { attempt.build = prior; attempt.failed = b === prior || failed; });
     return p;
   }
 
