@@ -335,3 +335,31 @@ test("preflip: bgHint names the expected runtime, the one background task and it
   assert.equal(wait, "then wait: node tools/ci/wait-for.mjs --background --timeout 30 --log-matches artifacts/logs/preflip-42.log '^= preflip'");
   matches(bgHint({ skipUnits: true })[0], /^expect ~1 min .* --skip-units > artifacts\/logs\/preflip-head\.log/);
 });
+
+// #13989 m1 (#13151 B1-R6): push.mjs --open opens or refreshes the branch's draft PR in the same call, 3 lines.
+test("push.mjs --open: args, open-pr when no PR, gh-body refresh when one is open", async () => {
+  const { parseArgs, openStep } = await import("../../tools/ci/push.mjs");
+  assert.deepEqual(parseArgs(["--issue", "12", "--title=T", "--plan", "a;b"]), { tail: 8, dryRun: false, open: true, fwd: { "--issue": "12", "--title": "T", "--plan": "a;b" } });
+  assert.deepEqual(parseArgs(["--open"]).fwd, {});
+  assert.deepEqual([parseArgs(["--title", "T"]), parseArgs(["--issue", "x"]), parseArgs(["--open", "--goal"])],
+    [{ error: "--title needs --open (or --issue <n>)" }, { error: "--issue takes an issue number" }, { error: "--goal takes a value" }]);
+  const runs = [];
+  const node = (out, status = 0) => (script, args) => { runs.push([script, ...args]); return { status, output: out }; };
+  const none = () => ({ json: [] }), open = () => ({ json: [{ number: 41, html_url: "https://github.com/o/r/pull/41" }] });
+  let r = openStep({ branch: "claude/x", fwd: { "--issue": "12", "--title": "T", "--goal": "G" }, call: none, node: node("open-pr: opened draft #42: https://github.com/o/r/pull/42\nhttps://github.com/o/r/pull/42") });
+  assert.deepEqual(r, { code: 0, lines: ["= pr #42 opened https://github.com/o/r/pull/42", 'next: subscribe_pr_activity #42 and one send_later backstop (steward §Push); node tools/ci/gh-body.mjs --pr 42 --set "next: …"'] });
+  assert.deepEqual(runs.pop(), ["tools/ci/open-pr.mjs", "--issue", "12", "--title", "T", "--goal", "G"]);
+  r = openStep({ branch: "claude/x", fwd: { "--title": "T" }, call: none, node: node("https://github.com/o/r/pull/43") });
+  assert.equal(r.lines[0], "= pr #43 opened https://github.com/o/r/pull/43");
+  assert.deepEqual(runs.pop(), ["tools/ci/open-pr.mjs", "--no-issue", "--title", "T"], "no --issue: open-pr --no-issue");
+  r = openStep({ branch: "claude/x", fwd: { "--issue": "12" }, call: open, node: node("gh-body: ok") });
+  assert.equal(r.lines[0], "= pr #41 refreshed (lease 4h, head: pushed sha) https://github.com/o/r/pull/41");
+  assert.equal(r.lines.length, 2);
+  assert.deepEqual(runs.pop(), ["tools/ci/gh-body.mjs", "--pr", "41", "--lease", "4h", "--head"]);
+  r = openStep({ branch: "claude/x", call: none, node: node("") });
+  assert.deepEqual(r, { code: 4, lines: ['= pr failed: no open PR for claude/x; add --title "…" (and --issue <n>, --goal, --plan) to open it'] });
+  r = openStep({ branch: "claude/x", fwd: { "--title": "T" }, call: none, node: node("open-pr refused: an older claim", 1) });
+  assert.deepEqual([r.code, r.lines], [4, ["open-pr refused: an older claim", "= pr failed: open-pr exit 1"]]);
+  r = openStep({ branch: "claude/x", call: () => ({ error: "HTTP 502" }), node: node("") });
+  assert.deepEqual([r.code, r.lines], [4, ["= pr failed: listing open PRs for claude/x: HTTP 502"]]);
+});
