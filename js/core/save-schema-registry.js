@@ -81,7 +81,7 @@ const SaveSchemaRegistry = (function () {
     { re: /^ghost\./, section: "progress", owner: "js/car/ghost.js", lane: "json", v: 1, validate: validators.json },
     { re: /^pitPlan\./, section: "device", owner: "js/core/store.js", lane: "json", v: 1, validate: validators.json },
     { re: /^spotify\./, section: "device", owner: "js/audio/spotify.js", lane: "raw", v: 1, validate: validators.rawScalar },
-    { re: /^cockpit(?:Wheel|Body|Halo)Finish$/, section: "device", owner: "js/camera/cockpit-finishes.js", lane: "raw", v: 1, validate: validators.rawScalar },
+    { re: /^cockpit(?:(?:Wheel|Body|Halo)Finish|GripColour)$/, section: "device", owner: "js/camera/cockpit-finishes.js", lane: "raw", v: 1, validate: validators.rawScalar },
   ];
 
   const photoSlot = () => entry("js/ui/photo-studio.js", "raw", 1, "string");

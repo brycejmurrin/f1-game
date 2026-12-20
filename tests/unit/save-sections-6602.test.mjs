@@ -55,7 +55,7 @@ const PREFIX_EXAMPLES = [
   "parts.mercedes", "parts.a b", "parts." + LONG, "livery.ferrari", "livery.custom.ferrari", "livery.custom." + LONG, "livery.a.b.c",
   "setup.haas", "setup.bad key", "careerSetup.driver.0.haas", "careerSetup.myteam.2.custom_1", "setupPresets.haas", "setupPresets." + LONG,
   "ttlb.cota", "career.driver.0", "career.myteam.2", "api.jolpica.2026", "realrace.monza", "ghost.v1", "ghost.monza",
-  "trackPhoto.monza", "pitPlan.monza", "spotify.token", "cockpitWheelFinish", "cockpitBodyFinish", "cockpitHaloFinish",
+  "trackPhoto.monza", "pitPlan.monza", "spotify.token", "cockpitWheelFinish", "cockpitBodyFinish", "cockpitHaloFinish", "cockpitGripColour",
   "carDesign.F2.redbull",
 ];
 
