@@ -1213,7 +1213,8 @@ describe("#14136 pit-lane arm/disarm edges", () => {
       assert.equal(c.pitArmed, true, "an arm called away from the window stands");
       assert.deepEqual(said, []);
       // reset() drops the window flag too: a re-grid never reads as a missed entry.
-      c._inPitWin = true; G.pits.reset(c); G.pits.arm(c, true); G.pits.update(c, 1 / 60);
+      c.s = p0; G.pits.update(c, 1 / 60); G.pits.reset(c);   // inside the window, then a re-grid
+      c.s = farS(G); G.pits.arm(c, true); G.pits.update(c, 1 / 60);
       assert.equal(c.pitArmed, true, "an arm after reset() stands");
       assert.deepEqual(said, []);
     } finally { G.announce = ann; G.pits.clearArm(c); }

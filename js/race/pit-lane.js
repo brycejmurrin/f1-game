@@ -633,7 +633,7 @@ var PitLane = (function () {
     // the track sample, and each clause is one way of not meaning it — see the
     // COMMIT_* block for which. Order matters only for cost: the cheap
     // rejections come first so the spline sample is reached by almost nobody.
-    const _smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+    const _smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 }, _inWin = new WeakSet();   // _inWin: in the window last tick (#14136 P3; off the car: car-fields)
     /** How wide the lane is here — the full width on a widened track (the lane
      *  IS the added tarmac), the yielding width on one that was not. */
     function lw(hw) { return laneWidthOn(G.track, hw); }
@@ -972,10 +972,10 @@ var PitLane = (function () {
           // A stop counted at the box latch but never fitted did not happen (clearArm's rule): un-count it.
           if (st === "box" && !c.pitFitted) c.pitStops = Math.max(0, (c.pitStops | 0) - 1);
           c.pitState = "none"; c.pitT = 0; c.pitOutT = 0; if (c.local) { arm(c, false); c.pitCommitted = false; }   // pitOutT: the served clock ends here (#14136 P4)
-        } else if (c._inPitWin && c.local && c.pitArmed) {
+        } else if (c.local && c.pitArmed && _inWin.has(c)) {
           arm(c, false); c.pitCommitted = false; if (G.announce) G.announce("PIT ENTRY MISSED", 1.4, "race");
         }
-        c._inPitWin = false;
+        _inWin.delete(c);
         // THE ENTRY ROAD, before the entry line: where a LOCAL car commits —
         // holding the lane's tarmac arms the stop, and the limiter waits for
         // the line — and where it can still change its mind, by holding the
@@ -996,7 +996,7 @@ var PitLane = (function () {
         }
         return;
       }
-      c._inPitWin = true;
+      _inWin.add(c);
       if (st === "box") {
         // Fit the fresh set once the wheels are OFF (stopAnim mid-hold), not
         // at latch: fitting at latch made the compound stripe change before
@@ -1149,7 +1149,7 @@ var PitLane = (function () {
       if (!c) return;
       c.pitArmed = false; c.pitState = "none"; c.pitT = 0; c.pitNext = null; c.pitStops = 0; c.pitWhy = "";
       c.pitCommitT = 0; c.pitAbortT = 0; c.pitCommitted = false; c.pitOutT = 0; c.pitPos0 = 0;
-      c.pitFitted = false; c.pitWorked = 0; c.pitReplans = 0; c._recutLap = null; c._planLap = null; c._rivalStop = false; c._stuckFrom = null; if (c._inPitWin) c._inPitWin = false;
+      c.pitFitted = false; c.pitWorked = 0; c.pitReplans = 0; c._recutLap = null; c._planLap = null; c._rivalStop = false; c._stuckFrom = null; _inWin.delete(c);
       // The teach is per SESSION, not per page load — and over for good once
       // a stop has been completed (release).
       if (c.local) { for (const k in _said) delete _said[k]; _lastCue = null; }
@@ -1185,7 +1185,7 @@ var PitLane = (function () {
       // and arm() re-stamps pitPos0 only when it is not already positive — so
       // the driver's next real stop announced a place-swing and a held time
       // measured against the aborted one.
-      c.pitPos0 = 0; c.pitWorked = 0; c.pitWhy = ""; if (c._inPitWin) c._inPitWin = false;   // never ADD the key (car-fields digest)
+      c.pitPos0 = 0; c.pitWorked = 0; c.pitWhy = ""; _inWin.delete(c);
     }
 
     function info(c) {
