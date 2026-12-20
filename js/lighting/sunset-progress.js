@@ -1,17 +1,11 @@
-/* Apex 26 — SunsetProgress: the SUNSET → NIGHT arc (#13589), pure maths only.
- * A long race starts at golden dusk and ends under floodlights: race progress
- * moves one arc fraction t from the DUSK snapshot (t = 0, lap 1) to the NIGHT
- * snapshot (t = 1, reached at NIGHT_AT of the distance, the last third at night).
- * The floods switch on once, when the sun drops below SWITCH_ON_SUN_Y.
- *
- * Visual only: nothing here writes a car, the track temperature or the physics,
- * and the arc is solo-only (a VS FRIEND room would need it carried in the lobby).
- * The two snapshots are whatever Atmosphere.applyRaceSettings resolves for
- * "dusk" and "night" on this circuit, so the arc reuses the shipped presets;
- * this file never owns a colour. Wiring: the RACE SETTINGS TIME row and its
- * stored opt-in (js/race/race-settings.js), the per-tick apply (Atmosphere.tick)
- * and the flood hold (frame.floodHold, FrameLights). Loaded LAZY with
- * the race session (tools/manifest.cjs). */
+/* Apex 26 — SunsetProgress: the SUNSET → NIGHT arc (#13589).
+ * Race progress drives arc fraction t from the DUSK snapshot (lap 1) to NIGHT
+ * (at NIGHT_AT of the distance). Pure helpers (progress, blend, applies) are
+ * maths-only; drive() reads G.frame / G.frameSky for dusk|night snapshots and
+ * writes the blended look back each tick (Atmosphere's lazy hook).
+ * Floods switch once when the sun drops below SWITCH_ON_SUN_Y. Solo GP + stored
+ * opt-in only (race-settings, frame.floodHold, FrameLights). LAZY:
+ * tools/manifest.cjs. */
 const SunsetProgress = (function () {
   "use strict";
 
