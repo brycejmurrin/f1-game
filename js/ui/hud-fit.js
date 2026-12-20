@@ -919,6 +919,8 @@ function armFitSettle() {
   }, FIT_SETTLE_MS);
 }
 function fitWatch() {
+  // #14003 m3: re-fit on rotation, and again once the tower has reflowed.
+  if (!fitWatch.o && typeof matchMedia == "function") (fitWatch.o = matchMedia("(orientation: portrait)")).addEventListener?.("change", function fitFlip() { const d = () => fitLets._fitKey = ""; d(); setTimeout(d, FIT_SETTLE_MS); });
   if (typeof ResizeObserver !== "function" || !document.querySelectorAll) return;
   if (!_fitObs) _fitObs = new ResizeObserver((entries) => {
     const settling = _fitNow() - _fitAt < FIT_SETTLE_MS;

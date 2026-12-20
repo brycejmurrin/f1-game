@@ -560,6 +560,8 @@ function buildTeamOptions(optsEl, team) {
   const careerLocked = typeof Career !== "undefined" && Career.inCareer && Career.inCareer();
   const identityLocked = () => pitLocked() || careerLocked;
   const lockReason = pitLocked() ? "Race identity is fixed while working on the active car" : "Your team is fixed by your active career contract";
+  // The seat has its own reason: the team's line on every driver chip read as noise (#14019 N7).
+  const driverLockReason = pitLocked() ? lockReason : "Your seat is fixed by your active career contract";
   optsEl.appendChild(csLabel("TEAM"));
 
   const card = mk("button", "team-card");
@@ -589,12 +591,15 @@ function buildTeamOptions(optsEl, team) {
     b.className = "sel-chip" + (i === G.driverIdx ? " active" : "");
     b.disabled = taken || !!identityLocked();
     if (taken) b.title = "Taken by the other player";
-    else if (identityLocked()) b.title = lockReason;
+    else if (identityLocked()) b.title = driverLockReason;
     b.setAttribute("aria-pressed", i === G.driverIdx ? "true" : "false");
     b.dataset.csDriver = String(i);
     // Legends park an unsourced number at 1 (select-screen driverLabel's rule): no "#1" there.
     const num = team.legends && !(d.num > 1) ? "" : `#${d.num} `;
-    b.textContent = `${num}${d.name}${taken ? "  · TAKEN" : ""}`;
+    // A career driver races in this seat under their own name: the chip says YOU, not the grid driver's.
+    const you = careerLocked && i === G.driverIdx;
+    b.textContent = you ? (d.num > 0 ? `YOU (car ${d.num} seat)` : "YOU") : `${num}${d.name}${taken ? "  · TAKEN" : ""}`;
+    if (you) b.setAttribute("aria-label", `You, in ${d.name}'s car ${d.num > 0 ? d.num + " " : ""}seat`);
     b.onclick = () => {
       if (taken || identityLocked() || i === G.driverIdx) return;
       G.driverIdx = i; store.set("driver", i);
@@ -728,8 +733,11 @@ function buildSetup() {
       budgetEl.textContent = "FREE BUILD — no budget limit";
       budgetEl.className = "unlimited";
     } else if (owned) {
-      budgetEl.textContent = `BALANCE ${Career.data().money.toLocaleString()} cr · FITTED `
-                           + `${spent.toLocaleString()} / ${cap.toLocaleString()} cr`;
+      // Two nowrap spans so a narrow header wraps between them, never inside "910 / 910 cr" (#14019 N7).
+      const part = (text) => { const sp = document.createElement("span"); sp.style.whiteSpace = "nowrap"; sp.textContent = text; return sp; };
+      budgetEl.textContent = "";
+      budgetEl.append(part(`BALANCE ${Career.data().money.toLocaleString()} cr`), " · ",
+        part(`FITTED ${spent.toLocaleString()} / ${cap.toLocaleString()} cr`));
       budgetEl.className = remaining < 0 ? "over" : remaining < 100 ? "tight" : "";
     } else {
       budgetEl.textContent = `BUDGET: ${remaining} / ${cap} cr remaining`;

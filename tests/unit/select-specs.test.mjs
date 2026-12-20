@@ -18,7 +18,8 @@ import { cssSpecs, CSS_LAYOUT_SPECS, CSS_SMOKE_ONLY, specsOf, fit, maxDeclaredTi
   expectedSec, measuredCheap, circuitsTouched, contentDiffs, dataCircuits, racingCircuitIds, foundationSpec, CIRCUIT_FILTERED_TESTS, CIRCUIT_DEF,
   DEFAULT_BUDGET_MIN,
   SELECTED_GATE, FIXED_GATE_SPECS, MANUAL_OPT_IN_SPECS, dropBootFallback, BOOT_FALLBACK_REASONS,
-  scopeCarryForward, SOURCE_AFFECTED, specsAffectedBySource, specsRacing, circuitsOf, select } from "../../tools/ci/select-specs.mjs";
+  scopeCarryForward, SOURCE_AFFECTED, specsAffectedBySource, specsRacing, circuitsOf, select,
+  lptRebalance, movableLegRatio, PER_TEST_OVERHEAD_SEC } from "../../tools/ci/select-specs.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { specsAffectedByImpact } from "../../tools/lib/impact-map.mjs";
 import { ADAPTED, ADAPTED_RUNNER, TWINNED } from "../../tools/ci/twinned-specs.mjs";
@@ -3079,4 +3080,77 @@ test("Pages select-all does not content-diff a change that includes a tracked pa
   const plain = select(EMPTY_TREE, DEFAULT_BUDGET_MIN, { history: [leg], diffs: {} });
   assert.equal(plan.reason, "infra");
   assert.deepEqual(plan.groups, plain.groups);
+});
+
+// #13678 item 2: FFD keeps the leg count, LPT evens the legs.
+test("lptRebalance evens FFD's legs without changing their count", () => {
+  const it = (sec, tests = 1) => ({ sec, tests });
+  // FFD to 360 s: [200+150] [140+120+60] [50] -> loads 350, 320, 50.
+  const ffd = [{ items: [it(200), it(150)], sec: 350 }, { items: [it(140), it(120), it(60)], sec: 320 }, { items: [it(50)], sec: 50 }];
+  const out = lptRebalance(ffd, 0);
+  assert.ok(out, "LPT improves this plan");
+  assert.equal(out.length, 3, "same bin count");
+  const secs = out.map((b) => b.sec);
+  assert.equal(secs.reduce((a, b) => a + b, 0), 720, "no seconds lost or added");
+  assert.equal(out.flatMap((b) => b.items).length, 6, "every item placed once");
+  assert.ok(Math.max(...secs) < 350, `heaviest leg drops below FFD's 350 s: ${secs}`);
+  assert.ok(Math.max(...secs) / Math.min(...secs) <= 1.4, `max/min <= 1.4: ${secs}`);
+});
+
+test("lptRebalance keeps FFD when it cannot do better, and for one bin", () => {
+  const it = (sec) => ({ sec, tests: 1 });
+  assert.equal(lptRebalance([{ items: [it(100)], sec: 100 }], 0), null);
+  assert.equal(lptRebalance([{ items: [it(300)], sec: 300 }, { items: [it(100)], sec: 100 }], 0), null);
+});
+
+test("lptRebalance weighs per-test overhead", () => {
+  // Equal billed seconds; the leg of 60 short tests is heavier once overhead counts.
+  const bins = [{ items: [{ sec: 100, tests: 60 }, { sec: 100, tests: 60 }], sec: 200 },
+    { items: [{ sec: 100, tests: 1 }, { sec: 100, tests: 1 }], sec: 200 }];
+  assert.equal(lptRebalance(bins, 0), null, "no overhead: already even");
+  const out = lptRebalance(bins, PER_TEST_OVERHEAD_SEC);
+  assert.ok(out, "overhead splits the many-test items apart");
+  for (const b of out) assert.equal(b.items.filter((x) => x.tests === 60).length, 1);
+});
+
+test("shards() packs movable legs within 1.4x and keeps FFD's leg count", () => {
+  const db = { specs: {} };
+  const sizes = [200, 150, 140, 120, 60, 50];
+  const r = { selected: sizes.map((sec, i) => ({ file: `tests/specs/lpt-probe-${i}.spec.js`, tests: 1, sec })) };
+  const jobs = shards(r, db, new Set(), 0, true, 4);
+  const sel = jobs.filter((j) => /^selected-\d+$/.test(j.name));
+  assert.equal(sel.length, 3, "FFD's three legs");
+  const ratio = movableLegRatio(jobs);
+  assert.ok(ratio != null && ratio <= 1.4, `max/min ${ratio}`);
+  assert.deepEqual(sel.flatMap((j) => j.specs.split(" ")).sort(), r.selected.map((x) => x.file).sort());
+});
+
+test("movableLegRatio ignores oversize and spill legs", () => {
+  const jobs = [{ name: "selected-1", sec: 300 }, { name: "selected-2", sec: 250 },
+    { name: "oversize-hud-layout-1of3", sec: 900 }, { name: "spill-1", sec: 20 }];
+  assert.equal(movableLegRatio(jobs), 300 / 250);
+  assert.equal(movableLegRatio([{ name: "selected-1", sec: 300 }]), null);
+});
+
+// #13678 item 4: terrain-over-road's browser loop is path-routed; every other diff names its VM twin.
+test("fit() path-routes terrain-over-road: browser loop on track diffs, twin otherwise", async () => {
+  const { PATH_ROUTED_SPECS } = await import("../../tools/ci/pick-tests.mjs");
+  const spec = "tests/specs/terrain-over-road.spec.js";
+  const e = PATH_ROUTED_SPECS[spec];
+  assert.ok(e && fs.existsSync(path.join(ROOT, e.twin)), "the twin exists");
+  const runs = (c) => [c.selected, c.oversize, c.overflow, c.spill, c.overBudgetRun].some((b) => (b || []).some((x) => x.file === spec));
+  for (const f of ["js/track/tracks.js", "js/circuits/monza.js", "tools/lib/over-road-scan.cjs", "js/agent/apex-track.js", spec]) {
+    const c = fit([spec], DEFAULT_BUDGET_MIN, { db: EMPTY, changed: [f] });
+    assert.ok(runs(c), `${f} runs the browser loop`);
+    assert.ok(!c.coveredByPathRoute.some((x) => x.file === spec), `${f}: not path-skipped`);
+  }
+  for (const f of ["tests/helpers/fixtures.js", "tests/specs/props-over-road.spec.js", "js/ui/hud.js"]) {
+    const c = fit([spec], DEFAULT_BUDGET_MIN, { db: EMPTY, changed: [f] });
+    assert.ok(!runs(c), `${f} skips the browser loop`);
+    const row = c.coveredByPathRoute.find((x) => x.file === spec);
+    assert.ok(row && row.twin === e.twin && row.group === "circuits", `${f}: reported as covered by ${e.twin}`);
+    assert.ok(!c.coveredByVmTwin.some((x) => x.file === spec), "never a vm-slice twin row (pick-unit-slices G3)");
+  }
+  assert.ok(runs(fit([spec], DEFAULT_BUDGET_MIN, { db: EMPTY })), "no diff given: the browser copy stays");
+  assert.ok(runs(fit([spec], DEFAULT_BUDGET_MIN, { db: EMPTY, changed: ["js/ui/hud.js"], includeTwinned: true })), "--with-twinned keeps it");
 });

@@ -117,10 +117,26 @@ window.ScreenPlacement = (function () {
   // Each clamp starts from no shift, so a rect read mid entry animation (the
   // sheet-in rise) is replaced on animationend rather than kept. The shift is
   // in the node's zoomed units; later passes trim what the first left over.
-  function clampNode(node, axes) {
+  // #14003: a moved stick region measures the disc it PAINTS too: the sized
+  // .pc-stick can outgrow its wrapper, and clamping only the wrapper left
+  // #pc-move 27 px into the safe area.
+  function unionRect(rects) {
+    const live = rects.filter(r => r && (r.width || r.height));
+    if (!live.length) return rects[0];
+    const left = Math.min(...live.map(r => r.left)), top = Math.min(...live.map(r => r.top));
+    const right = Math.max(...live.map(r => r.right)), bottom = Math.max(...live.map(r => r.bottom));
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  }
+  const paintedRect = (node, paint) => !paint || paint === ":scope" ? rectOf(node)
+    : unionRect([rectOf(node), ...[...node.querySelectorAll(paint)].map(rectOf)]);
+  // A moved photo stick keeps a safe-box cap (#14003): the docked cap measures the dock, so a move
+  // used to drop it and leave max(floor, requested) uncapped.
+  const stickCap = requested => 'min(' + requested + ',calc((100vw - var(--sal,0px) - var(--sar,0px)) / var(--pc-control-z,1)),' +
+    'calc((100svh - var(--sat,0px) - var(--sab,0px)) / var(--pc-control-z,1) - var(--pc-label-space,0px)))';
+  function clampNode(node, axes, paint) {
     for (const name of SHIFT) node.style.removeProperty(name);
     for (let pass = 0; pass < 3; pass++) {
-      const r = rectOf(node);
+      const r = paintedRect(node, paint);
       if (!r.width && !r.height) return;
       let box = safeBox();
       if (node.id === "cs-stack") {
@@ -145,10 +161,10 @@ window.ScreenPlacement = (function () {
     const entry = clamped.get(id);
     if (!entry) return;
     for (const node of entry.nodes) if (!node.isConnected) { entry.nodes.delete(node); observer?.unobserve(node); }
-    for (const { target, axes } of entry.regions) {
+    for (const { target, axes, paint } of entry.regions) {
       for (const node of document.querySelectorAll(target)) {
         if (!entry.nodes.has(node)) { entry.nodes.add(node); observer?.observe(node); }
-        clampNode(node, axes);
+        clampNode(node, axes, paint);
       }
     }
   }
@@ -240,7 +256,8 @@ window.ScreenPlacement = (function () {
       const declarations = [];
       if (fields.x || fields.y) {
         declarations.push('translate:calc(' + ((fields.x || 0) / z) + 'vw + var(--sp-dx,0px)) calc(' + ((fields.y || 0) / z) + 'vh + var(--sp-dy,0px))');
-        moved.push({ target, axes: { x: !!(fields.x || fields.width), y: !!(fields.y || fields.height) } });
+        moved.push({ target, axes: { x: !!(fields.x || fields.width), y: !!(fields.y || fields.height) },
+          paint: fields.diameter ? config.regions[region].diameter : null });
       }
       if (fields.diameter) {
         const stick = config.regions[region].diameter;
@@ -254,7 +271,7 @@ window.ScreenPlacement = (function () {
         rules.push(disc + '{width:' + size + ' !important;height:' + size + ' !important;box-sizing:border-box !important}');
         if (photo) {
           rules.push(config.root + '{--pc-' + region + '-diameter:' + fields.diameter + 'vmin}');
-          if (fields.x || fields.y) declarations.push('--pc-max-diameter:' + requested);
+          if (fields.x || fields.y) declarations.push('--pc-max-diameter:' + stickCap(requested));
           rules.push(disc + ' .pc-nub{width:39%;height:39%;margin:0;translate:-50% -50%}');
         }
       }
@@ -405,6 +422,6 @@ window.ScreenPlacement = (function () {
       else if (change.key === "uiScale") resized();
     });
   }
-  return Object.freeze({ read, save, apply, restore, restoreAll, normalize, orientation, resetLegacy, fieldValue, formControls, safeShift, dockBox, safeSize,
+  return Object.freeze({ read, save, apply, restore, restoreAll, normalize, orientation, resetLegacy, fieldValue, formControls, safeShift, dockBox, safeSize, unionRect, stickCap,
     get garageRevision() { return garageRevision; }, get garagePanelMoved() { return garagePanelMoved; } });
 })();

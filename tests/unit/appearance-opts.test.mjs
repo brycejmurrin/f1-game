@@ -34,6 +34,7 @@ function load({
   readyState = "complete",
   team = "mclaren",
   preferLight = false,
+  ink = { text: "#f6f6f9", bg: "#0c0c14" },
 } = {}) {
   const rows = new Map();
   const written = {};
@@ -42,7 +43,7 @@ function load({
   const els = new Map();
   const mqListeners = [];
   const mq = { light: preferLight };                       // the OS colour scheme, flippable mid-test
-  const tokens = { text: "#f6f6f9", bg: "#0c0c14" };       // what getComputedStyle reads for --text / --bg
+  const tokens = { ...ink };                                // what getComputedStyle reads for --text / --bg
 
   function makeEl(id) {
     const listeners = {};
@@ -733,4 +734,38 @@ test("a drag from a preset accent flips to CUSTOM in the preview and commits on 
   color._emit("change");
   assert.equal(stored.hudAccent, "custom");
   assert.equal(stored.hudAccentHex, "#abcdef");
+});
+
+/* #14004 member 2: --menu-accent-ink is picked on the colour the label actually
+   sits on, the light (0%) stop of --grad-primary, for every accent x theme. */
+const INK_THEMES = {                                   // --text / --bg per theme (css/tokens.css)
+  dark: ["#f6f6f9", "#0c0c14"], light: ["#14141c", "#f0f0f4"],
+  endurance: ["#fbf8e9", "#081511"], drafting: ["#eef7ff", "#0b192b"],
+};
+test("the JS light stop mirrors tokens.css --red-fill and --grad-primary", () => {
+  const decl = (k) => (TOKENS.split(k + ":")[1] || "").split(";")[0].replace(/\s+/g, " ").trim();
+  assert.equal(decl("--red-fill"), "color-mix(in oklab, var(--red) 90%, #1a0008)");
+  assert.equal(decl("--grad-primary").split(") 0%,")[0], "linear-gradient(135deg in oklab, color-mix(in oklab, var(--red-fill) 76%, #fff");
+  const themed = Object.values(INK_THEMES).flat().filter((hex) => TOKENS.indexOf(hex) < 0);
+  assert.deepEqual(themed, [], "theme --text/--bg moved: update INK_THEMES");
+  // Reference: an independent Oklab colour-mix of ember (#ff4d1a) through the two mixes.
+  const { M } = load();
+  const got = M.gradLightStop("#ff4d1a"), want = [0.9461, 0.4715, 0.3616];
+  got.forEach((c, i) => assert.ok(Math.abs(c - want[i]) < 1e-3, `ember light stop ${got} vs ${want}`));
+});
+test("menu accent ink clears 4.5:1 on the gradient's light stop for every accent x theme", () => {
+  const hexOf = (t) => { const n = parseInt(t.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
+  const accents = ["ember", "amber", "cyan", "violet", "lime", "brand"];
+  const bad = [];
+  for (const [theme, [text, bg]] of Object.entries(INK_THEMES)) {
+    const { M, style } = load({ stored: { uiTheme: theme }, ink: { text, bg } });
+    for (const id of accents) {
+      M.setMenuAccent(id);
+      const ink = style.get("--menu-accent-ink");
+      const inkRgb = hexOf(ink === "var(--text)" ? text : bg);
+      const r = M.wcag(M.gradLightStop(M.PRESET_HEX[id]), inkRgb);
+      if (!(r >= 4.5)) bad.push(`${theme}/${id}: ${ink} ${r.toFixed(2)}:1`);
+    }
+  }
+  assert.deepEqual(bad, []);
 });

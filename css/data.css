@@ -482,7 +482,7 @@ body[data-width="narrow"] [data-nextgp="countdown"] { grid-column: 1; grid-row: 
 /* Hide local time on very narrow phones to save vertical space */
 body[data-width="narrow"] .dh-race-time { display: none; }
 .dh-race-next { background: color-mix(in oklab, var(--red) 10%, transparent); border-radius: var(--r-md); }
-.dh-chip-next { font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-4); background: var(--red-fill); color: var(--ink-on-accent); padding: calc(var(--gap) / 6) calc(var(--gap) * 0.5); border-radius: var(--r-sm); }
+.dh-chip-next { font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-4); background: var(--red-fill); color: var(--ink-on-red); padding: calc(var(--gap) / 6) calc(var(--gap) * 0.5); border-radius: var(--r-sm); }
 .dh-chip-sprint { font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-4); background: #4a4a9a; color: var(--ink-on-accent); padding: calc(var(--gap) / 6) calc(var(--gap) * 0.5); border-radius: var(--r-sm); }
 
 /* standings */
