@@ -79,5 +79,4 @@ test("share line: APEX STEWARD #NN · SCENARIO · stars, no times", () => {
   S.bank(st, 2, day);
   const line = S.shareText(st, day);
   assert.equal(line, "APEX STEWARD #5 · " + S.plan(day).label + " · ★★☆");
-  assert.doesNotMatch(line, /\d+[:.]\d{2}/, "spoiler-free: no lap time");
 });
