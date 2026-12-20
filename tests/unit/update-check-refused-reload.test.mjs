@@ -18,8 +18,8 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const read = (rel) => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
-function rig({ safe = true, state = "menu", cover = false, reloadedTo = null } = {}) {
-  let replaced = null, persisted = 0;
+function rig({ safe = true, state = "menu", cover = false, persist, reloadedTo = null } = {}) {
+  let navigations = 0, replaced = null, persisted = 0;
   const w = { safe, state, cover };
   const store = new Map(reloadedTo ? [["apex26.shellReloadedTo", String(reloadedTo)]] : []);
   const chip = { hidden: true, textContent: "UPDATE READY · RELOAD", setAttribute() {} };
@@ -38,10 +38,10 @@ function rig({ safe = true, state = "menu", cover = false, reloadedTo = null } =
     guardOk: () => true, fetch: async () => ({ ok: true, json: async () => ({ build: 105 }) }),
     inRace: () => w.state === "race" || w.state === "count", state: () => w.state,
     cover: () => ({ hidden: !w.cover }), chip: () => chip, safe: (asked) => (typeof w.safe === "function" ? w.safe(asked) : w.safe),
-    persist: () => { persisted++; },
-    location: { pathname: "/f1-game/", search: "", hash: "", replace: (url) => { replaced = url; } },
+    persist: () => { persisted++; return persist?.(); },
+    location: { pathname: "/f1-game/", search: "", hash: "", replace: (url) => { navigations++; replaced = url; } },
   });
-  return { UC, u, w, chip, get replaced() { return replaced; }, get persisted() { return persisted; } };
+  return { UC, u, w, chip, store, get navigations() { return navigations; }, get replaced() { return replaced; }, get persisted() { return persisted; } };
 }
 
 test("a door refused at a safe point (the tap in Settings, the LEARN sheet) reloads into the live build", async () => {
@@ -104,6 +104,33 @@ test("only the refusal itself is 'asked': a later, unrelated tap never reloads (
   h.UC.blocksLazyLoad(); await flush();   // the player taps a lazy door: that refusal is asked
   assert.equal(h.replaced, "/f1-game/?b=105");
   assert.equal(seen.at(-1), true);
+});
+
+test("opening the Garage during persistence defers automatic reload until it closes", async () => {
+  let finish, garageOpen = false;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const h = rig({ safe: () => !garageOpen, persist: () => pending });
+  assert.equal(h.UC.blocksLazyLoad(), true);
+  await flush();
+  assert.equal(h.persisted, 1);
+  garageOpen = true;
+  finish();
+  await flush();
+  assert.equal(h.store.has("apex26.shellReloadedTo"), false);
+  assert.equal(h.navigations, 0);
+  garageOpen = false;
+  h.u.render(); await flush();
+  h.u.render(); await flush();
+  assert.equal(h.store.get("apex26.shellReloadedTo"), "105");
+  assert.equal(h.replaced, "/f1-game/?b=105");
+  assert.equal(h.navigations, 1);
+});
+
+test("explicit UPDATE READY still works outside automatic reload safety", async () => {
+  const h = rig({ safe: false });
+  h.u.markReady(105);
+  assert.equal(await h.u.apply(), true);
+  assert.equal(h.navigations, 1);
 });
 
 test("platform-session's safe(asked): menu state, no friend session or RACE A FRIEND sheet, title or the asking tap", () => {
