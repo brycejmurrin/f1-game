@@ -405,9 +405,32 @@ function annotations(jobId) {
     .map((a) => `    ${a.path}:${a.start_line} ${String(a.message).split("\n").slice(0, 3).join(" | ").slice(0, 300)}`);
 }
 
+/** The `= ci` verdict word for watchSha's exit code (the USAGE's Exit line). */
+export const CI_CODE_VERDICT = { 0: "passed", 1: "failed", 2: "cancelled", 3: "unknown", 4: "superseded", 124: "running" };
+
+/** `--sync` (#13988): PR <n>'s needs-sync verdict, read through needs-sync's sweep (one fetch of refs/pull/<n>/head and
+ *  the tip, so a branch never fetched or already deleted still resolves) with no local merge. needs-sync is loaded only
+ *  here: its merge-gate import is heavy for a plain watch. → the verdict ({ ok, verdict, why, note? } | { ok:false, error }). */
+export async function syncRead(pr, { load = () => import("./needs-sync.mjs") } = {}) {
+  try {
+    const ns = await load();
+    const s = ns.needsSyncSweep([{ pr: Number(pr) }], { mergeCheck: null });
+    if (!s.ok) return { ok: false, error: s.error };
+    return s.results[0] || { ok: false, error: "no verdict" };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
+/** `--sync`'s lines: needs-sync's verdict line (its note after it), then the one combined line. Pure. */
+export function syncLines({ pr, head, ciCode, sync }) {
+  const out = sync?.ok ? [`= sync needed: ${sync.verdict} (${sync.why})`, ...(sync.note ? [`  needs-sync: ${sync.note}`] : [])]
+    : [`= sync needed: unknown (${sync?.error || "no verdict"})`];
+  out.push(`= pr #${pr} head=${String(head || "").slice(0, 8)} ci=${CI_CODE_VERDICT[ciCode] ?? `exit-${ciCode}`} sync=${sync?.ok ? sync.verdict : "unknown"}`);
+  return out;
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const argv = process.argv.slice(2);
-export const USAGE = `usage: node tools/ci/ci-watch.mjs [--sha <sha|ref> | --pr <n> [--expected-head <full-sha>]] [--tests [--tail <n>]] [--pages] [--once] [--failures-only] [--wait] [--jobs] [--state <file|none>] [--timeout <min>] [--interval <s>] [--since <ISO>|none]
+export const USAGE = `usage: node tools/ci/ci-watch.mjs [--sha <sha|ref> | --pr <n> [--expected-head <full-sha>]] [--tests [--tail <n>]] [--pages] [--once] [--failures-only] [--wait] [--jobs] [--state <file|none>] [--timeout <min>] [--interval <s>] [--since <ISO>|none] [--sync]
   Polls every workflow run for a SHA (default HEAD) every 60 s, with ETag conditional GETs (a 304 is free):
   one [ci-watch] line per job, a red\'s failing step,
   then one \`= ci <verdict>\` line (passed | failed | cancelled | superseded | none). --pages adds the Pages train.
@@ -415,11 +438,14 @@ export const USAGE = `usage: node tools/ci/ci-watch.mjs [--sha <sha|ref> | --pr 
   --pr <n>: on an open PR, only its ci.yml run and current tier determine the verdict. Prints the PR state first.
   --expected-head <full-sha>: refuse before checking CI if the PR head differs from the relayed head.
   --tests: per red job, the failing test titles and the last --tail <n> (default 20) lines of its log up to the error.
+  --sync (needs --pr): after the \`= ci\` line, the PR's \`= sync needed: <verdict> (why)\` (needs-sync, one fetch of its
+  pull ref and the tip, no local merge: tip-crossed is not detected), then \`= pr #<n> head=<sha8> ci=<v> sync=<v>\`.
+  The exit stays the CI one.
   --state <file|none>: reported-job keys across re-arms. --once polls one time and exits. --since: runs created earlier never count (default: the open PR's last
   ready flip / reopen; none = no floor). Details: the header of this file and skill steward (AGENTS.md rules 8, 12–13).
   Exit: 0 passed, 1 failed, 2 cancelled or usage, 3 API, 4 superseded, 124 not finished: --timeout, or --once while a run is
   still running or none has started (the line says which; a 124 under --once is "not yet", not a hang).`;
-export const KNOWN_FLAGS = ["--sha", "--pr", "--expected-head", "--tests", "--tail", "--pages", "--once", "--failures-only", "--wait", "--jobs", "--state", "--timeout", "--interval", "--since"];
+export const KNOWN_FLAGS = ["--sha", "--pr", "--expected-head", "--tests", "--tail", "--pages", "--once", "--failures-only", "--wait", "--jobs", "--state", "--timeout", "--interval", "--since", "--sync"];
 // Only as the entry point: a module that imports this one keeps its own argv.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) strictFlags(argv, KNOWN_FLAGS, USAGE);
 const opt = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
@@ -776,6 +802,7 @@ async function watchPages(sha, { interval, deadline }) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (opt("--pr", null) != null && argv.includes("--sha")) { say("= ci unknown — give --sha or --pr, not both"); process.exit(2); }
+  if (argv.includes("--sync") && opt("--pr", null) == null) { say("= ci unknown — --sync needs --pr <n>"); process.exit(2); }
   const expectedHead = argv.includes("--expected-head") ? opt("--expected-head") || "" : null;
   const target = resolveTarget({ pr: opt("--pr", null), ref: opt("--sha", "HEAD"), expectedHead, since: opt("--since", null) });
   for (const l of target.lines || []) say(l);
@@ -794,5 +821,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   let code = await watchSha(sha, { interval, deadline, once, since, state, tier, openPull, useTriggerFloor, checkSuperseded: true, failuresOnly: argv.includes("--failures-only"),
     tests: argv.includes("--tests"), tail: +opt("--tail", 20) || 20 });
   if (code === 0 && argv.includes("--pages") && !argv.includes("--once")) code = await watchPages(sha, { interval, deadline });
+  if (argv.includes("--sync")) for (const l of syncLines({ pr: opt("--pr"), head: sha, ciCode: code, sync: await syncRead(opt("--pr")) })) say(l);
   process.exit(code);
 }

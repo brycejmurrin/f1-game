@@ -28,10 +28,10 @@ A launched session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED` o
 sync worker: skill `fleet` [`references/sync.md`](../fleet/references/sync.md)). A read-only TASK session is skill `fleet`'s,
 not this skill's.
 
-Start or resume with `node tools/ci/session-status.mjs --summary --pr [<n>]`: one call instead of many hand-rolled
-`git`/`gh api` reads. Step 0: read the issue or PR in one call, `node tools/ci/issue-read.mjs <n>` (title, labels,
+Start or resume with `node tools/ci/session-status.mjs --summary --pr [<n>]` (`--issue <n>` adds the issue's title,
+labels, body and last comment): one call instead of many hand-rolled `git`/`gh api` reads. Step 0: read the issue or PR in one call, `node tools/ci/issue-read.mjs <n>` (title, labels,
 body, claim line, last 5 comments; not a chained `gh api … | head`, nor the GitHub MCP read tools), and a PR's state
-with `node tools/ci/pr-line.mjs <n>`.
+with `node tools/ci/pr-line.mjs <n>`; a PR's whole read (head, diff stat, linked issues, body) is `node tools/ci/pr-view.mjs <n>`.
 The Plan and the Hand-off block are your whole brief. Cursor, Codex or Grok: [`references/vendors.md`](references/vendors.md).
 Report with `node tools/ci/brief.mjs send orchestrator "<msg>"`, which resolves the target at send time; never
 reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2). Its `[source: fallback]`
@@ -123,7 +123,8 @@ Commands and the why: [`references/push.md`](references/push.md).
 
 1. On a wake or a named run, re-read the current tip, not that run's commit (an old head's red is history: compare
    `gh api repos/brycejmurrin/f1-game/actions/runs/<id> --jq .head_sha` with the PR head):
-   `node tools/ci/ci-watch.mjs --pr <n> --once` (the PR line, then the `= ci` line with the tally `(N jobs, F failed, S skipped)`; add `--failures-only --tests`
+   `node tools/ci/ci-watch.mjs --pr <n> --once` (the PR line, then the `= ci` line with the tally `(N jobs, F failed, S skipped)`;
+   `--sync` appends the needs-sync verdict and one `= pr #<n> ci=… sync=…` line, no local merge; add `--failures-only --tests`
    for a red's failing tests and log tail; read a red only so, never `sed`/`grep` re-reads of a job log or a large test
    file: those spent the 4 capped workers' room, retro #13753 R1), then `node tools/ci/needs-sync.mjs <branch> --no-merge-check` (cached
    refs, <1 s, verdict first, exit 0 = no sync; it cannot see `tip-crossed`; exit 3 "cannot resolve origin/…" = not
