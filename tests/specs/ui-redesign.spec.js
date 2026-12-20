@@ -883,9 +883,9 @@ test("balanced control rows derive their shape from local room", async ({ page }
   await page.setViewportSize({ width: 860, height: 560 });
   const title = await report("#menu-secondary");
   expect(title.display).toBe("flex");
-  const shownTitleDoors = await page.evaluate(() => ["mb-settings", "mb-phonepad", "mb-help", "mb-saves"]
+  const shownTitleDoors = await page.evaluate(() => ["mb-settings", "mb-phonepad", "mb-help", "mb-saves", "mb-paddock"]
     .filter((id) => !document.getElementById(id).hidden).length);
-  expect(shownTitleDoors, "the touch page shows the controller door").toBe(4);
+  expect(shownTitleDoors, "the touch page shows the controller and Paddock doors").toBe(5);
   expect(title.rowCounts.reduce((n, c) => n + c, 0)).toBe(shownTitleDoors);
   expect(title.lastFill).toBeGreaterThan(0.9);
 
