@@ -41,10 +41,15 @@ const SHAPES = /** @type {const} */ ([
 // THE BOUND IS A PIXEL COUNT, NOT A RATIO (#13996). `maxDiffPixelRatio: 0.01`
 // let ~3,291 px move on the 844x390 phone (about one whole button label) and
 // ~12,960 px on desktop. With the canvas hidden the capture is DOM over a flat
-// body, so the only legitimate drift is text-raster dither under SwiftShader.
-// Sized to the CI dither measured on this PR's own runs against its blessed
-// goldens; never widen it to get green (AGENTS.md rule 9).
-const MAX_DIFF_PIXELS = 0;
+// body, so the only legitimate drift is raster dither between GL builds.
+// MEASURED: browser-group run 50573127782 (llvmpipe, 2026-12-20) shot each
+// golden twice — both attempts byte-identical — and differed from the
+// SwiftShader-blessed title-desktop and garage-desktop by 1 px each; ci.yml's
+// first runner-vs-container comparison (run 3457, 2026-09-10) agreed within
+// 1-17 px. 20 covers that worst case; a real change (select-desktop's
+// scroll-edge fade, 519 px, re-blessed in #14012) is far past it. Never widen
+// it to get green (AGENTS.md rule 9).
+const MAX_DIFF_PIXELS = 20;
 
 const SCREENS = [
   ["title", async (/** @type {any} */ page) => {
