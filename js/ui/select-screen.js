@@ -557,6 +557,7 @@ const leavePracticePick = () => {
   if (typeof UiExperience !== "undefined" && UiExperience.leavePracticePick) UiExperience.leavePracticePick();
 };
 const ttChrome = () => G.timeTrial && !practicePick();
+const dailyCur = () => G.daily?.current();
 // The circuit whose ♥ the player just cleared while it was the selected one. It
 // stays on the strip, and selected, until another is picked or the chip changes:
 // snapping off it moved the selection under the CIRCUIT DETAIL sheet still
@@ -565,10 +566,11 @@ let keepActiveId = null;
 // A shared session may stage a circuit outside the saved free-play filter.
 let stagedTrackId = null;
 const pinnedActive = (t) => !!t && Tracks.LIST[G.trackIdx] === t && (t.id === keepActiveId || t.id === stagedTrackId);
+// null while a fixed-car challenge is staged: its chip is active, not ALL (#14000).
 const visibleTrackFilter = () => {
-  const dailyClass = ttChrome() ? G.daily?.current()?.class : null;
+  const dailyClass = ttChrome() ? dailyCur()?.class : null;
+  if (dailyClass === "standard") return null;
   if ((trackFilter === "daily-open" && dailyClass !== "open") || (trackFilter === "fav" && !favList().length) || (trackFilter === "custom" && !hasCustom())) return "all";
-  if (dailyClass === "standard") return "all";
   if (!filterExplicit && Tracks.LIST[G.trackIdx]?.custom && trackFilter !== "custom") return "all";
   return trackFilter;
 };
@@ -706,7 +708,7 @@ let dailyLoad;
 function mountDaily(bar) {
   const mount = () => dailyPicker()?.mount(bar, G.daily, fmtTime, () => {
     trackQuery = "";
-    G.daily.select();
+    G.daily.select(undefined, "standard", dailyCur()?.weekly ? "weekly" : dailyCur()?.evening ? "evening" : undefined);   // keep a staged variant
     leavePracticePick();
     setTrackFilter("all", false, true);   // NEXT → settings → go
   });
@@ -735,7 +737,7 @@ function trackFilterBar() {
     // browsers but not in the mini-dom unit harness (no dataset↔attr sync).
     b.setAttribute("data-filter", id);
     Dom.paintPressed(b, visibleTrackFilter() === id);
-    b.tabIndex = visibleTrackFilter() === id ? 0 : -1;
+    b.tabIndex = (visibleTrackFilter() ?? "all") === id ? 0 : -1;
     b.textContent = label;
     b.onclick = (e) => {
       e.stopPropagation();
@@ -882,7 +884,7 @@ function buildSelect(opts) {
     : seasonComplete ? "SEASON COMPLETE"
     : G.seasonMode ? "SEASON — ROUND " + ((G.season && G.season.round || 0) + 1)
     : practice ? "PRACTICE"
-    : G.timeTrial ? "TIME TRIAL" : "GRAND PRIX";
+    : G.timeTrial ? (dailyCur()?.weekly ? "WEEKLY CUP" : dailyCur()?.evening ? "EVENING RUN" : "TIME TRIAL") : "GRAND PRIX";
   els.selTrackSection.hidden = false;
   if (els.selCircuitLabel) els.selCircuitLabel.textContent = G.seasonMode ? "NEXT RACE" : "CIRCUIT";
   els.selTracks.textContent = "";
@@ -932,7 +934,7 @@ function buildSelect(opts) {
         const on = b.dataset.filter === vis;
         b.classList.toggle("active", on);
         Dom.paintPressed(b, on);
-        b.tabIndex = on ? 0 : -1;
+        b.tabIndex = on || (vis == null && b.dataset.filter === "all") ? 0 : -1;
       });
     } else mountToolbar(trackFilterBar());
     const favs = favList(), filter = visibleTrackFilter(), calIds = seasonIds();

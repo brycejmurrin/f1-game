@@ -301,7 +301,11 @@ function dailyStub(G) {
   const plan = { day: "2026-11-20", trackId: "spa", trackName: "Spa", weather: "dry", tod: "day" };
   return {
     plan: () => plan, today: () => null, current: () => cur, isActive: () => !!cur,
-    select(_day, mode = "standard") { cur = { ...plan, class: mode }; G.trackIdx = 1; },
+    select(_day, mode = "standard", variant) {
+      const extra = variant === "weekly" ? { weekly: true, week: "2026-W47", laps: 5 }
+        : variant === "evening" ? { evening: true, tod: "night", laps: 3 } : {};
+      cur = { ...plan, ...extra, class: mode }; G.trackIdx = 1;
+    },
     stop() { cur = null; },
   };
 }
@@ -538,6 +542,54 @@ test("Daily Standard puts the personal-car option beside the challenge and keeps
   assert.deepEqual(h.G.daily.current(), { ...fixed, class: "open" });
   assert.equal(h.dom.byId("sel-daily").getAttribute("aria-pressed"), "false");
   assert.equal(h.dom.byId("sel-track-filter").children[1].getAttribute("aria-pressed"), "true");
+});
+
+test("#14000: a staged Weekly Cup or Evening Run names itself on the chip and the sheet title", () => {
+  for (const [variant, name, title, laps] of [["weekly", "WEEKLY CUP", "WEEKLY CUP", "5 LAPS"], ["evening", "EVENING RUN", "EVENING RUN", "3 LAPS"], [undefined, "DAILY STANDARD", "TIME TRIAL", null]]) {
+    const h = boot({}, { timeTrial: true });
+    h.G.daily = dailyStub(h.G);
+    h.G.daily.select(undefined, "standard", variant);
+    h.menus.buildSelect();
+    const chip = h.dom.byId("sel-daily");
+    assert.equal(chip.textContent.split(" · ").slice(0, 2).join(" · "), name + " · SPA", String(variant));
+    assert.equal(h.G.els.selTitle.textContent, title, String(variant));
+    assert.equal(chip.getAttribute("aria-pressed"), "true");
+    assert.equal(chip.getAttribute("aria-label").includes("LAPS"), !!laps);
+    if (laps) assert.ok(chip.getAttribute("aria-label").includes(laps));
+    // Re-tapping the chip re-arms the same variant, not the Daily.
+    chip.onclick({ stopPropagation() {} });
+    assert.equal(!!h.G.daily.current().weekly, variant === "weekly");
+    assert.equal(!!h.G.daily.current().evening, variant === "evening");
+  }
+});
+
+test("#14000: picking another circuit clears a Weekly Cup chip back to the Daily's own words", () => {
+  const h = boot({}, { timeTrial: true });
+  h.G.daily = dailyStub(h.G);
+  h.G.daily.select(undefined, "standard", "weekly");
+  h.menus.buildSelect();
+  h.tiles().find((row) => row.getAttribute("aria-label") !== "Spa").onclick({ stopPropagation() {} });
+  const chip = h.dom.byId("sel-daily");
+  assert.equal(chip.getAttribute("aria-pressed"), "false");
+  assert.equal(chip.textContent.split(" · ").slice(0, 2).join(" · "), "TODAY'S CHALLENGE · SPA");
+  for (const text of [chip.getAttribute("aria-label"), chip.title]) assert.ok(!/LAPS|Weekly|week's/.test(text), text);
+});
+
+test("#14000: with a staged daily the ALL chip is not active; exactly one chip carries .active", () => {
+  const h = boot({}, { timeTrial: true });
+  h.G.daily = dailyStub(h.G);
+  h.menus.buildSelect();
+  const active = () => h.dom.byId("sel-track-filter").querySelectorAll(".sel-chip")
+    .filter((c) => c.classList.contains("active")).map((c) => c.id || c.dataset.filter);
+  assert.deepEqual(active(), ["all"]);
+  h.dom.byId("sel-daily").onclick({ stopPropagation() {} });
+  assert.deepEqual(active(), ["sel-daily"]);
+  // visibleTrackFilter() is null: no filter chip is pressed; ALL keeps the group's tab stop.
+  const chips = h.dom.byId("sel-track-filter").querySelectorAll("[data-filter]");
+  assert.deepEqual(chips.filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.dataset.filter), []);
+  assert.deepEqual(chips.filter((c) => c.tabIndex === 0).map((c) => c.dataset.filter), ["all"]);
+  h.dom.byId("sel-track-filter").querySelectorAll("[data-filter]").find((c) => c.dataset.filter === "all").onclick({ stopPropagation() {} });
+  assert.deepEqual(active(), ["all"]);
 });
 
 test("DAILY OPEN clears previous search for pointer and keyboard activation", () => {
@@ -887,11 +939,11 @@ test("#11676 T4: buildSelect reads the daily plan once under DAILY OPEN", () => 
   h.G.daily = Object.assign({}, stub, { plan: () => { plans++; return stub.plan(); } });
   h.G.daily.select(undefined, "open");
   h.menus.buildSelect();
-  // One read for the roster pass; select-daily.js's TODAY'S CHALLENGE chip reads its caption once more.
+  // One read for the roster pass; select-daily.js's chip captions the staged plan from current() (#14000).
   const build = () => { plans = 0; h.menus.buildSelect(); return plans; };
   const before = build();
   assert.deepEqual(h.tiles().map((row) => row.getAttribute("aria-label")), ["Spa"]);
-  assert.equal(before, 2, "the roster pass reads plan() once (plus the chip's own caption), not once per tile");
+  assert.equal(before, 1, "the roster pass reads plan() once, not once per tile");
   for (let k = 0; k < 10; k++) h.LIST.push({ id: "x" + k, name: "X" + k, country: "Italy" });
   assert.equal(build(), before, "ten more circuits cost no extra plan() call");
 });
