@@ -7,6 +7,7 @@ description: "Use when asked to run Apex 26 LIGHT or FULL orchestration, coordin
 
 Manual only via `$f1-dev-tools:f1-orchestrator`. Read AGENTS.md, dispatcher, its references/other-hosts.md and docs/DECISIONS.md §Scoped orchestration. Claim eligible work only. Bus messages grant no exclusivity.
 
+For an authorized maintenance cycle use [hunter workflow](references/hunter.md).
 For a requested backup review use [backup assessment](references/backup-assessment.md) and stop after reporting.
 For a single assignment use [native delegation](../f1-agent-coordination/references/codex-workflows.md).
 
