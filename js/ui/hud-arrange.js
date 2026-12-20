@@ -436,6 +436,11 @@ const HudArrange = (() => {
         Dom.paintPressed(switchButton, false);
         header.appendChild(switchButton);
       }
+      // #14014: a short chip in the header row, before Cancel/Apply, so it adds no row (closed bar < 80 px, open Tools
+      // ≤ 140 px) and Apply stays the last Tab stop; the full sentence is its accessible name.
+      offer = mk("", "", bringAllIntoView, "hud-arrange-offscreen");
+      offer.hidden = true;
+      header.appendChild(offer);
       header.appendChild(mk("Cancel", "Cancel arrangement edits", () => requestClose(false), "hud-arrange-cancel"));
       const apply = mk("Apply", "Apply arrangement edits", () => requestClose(true), "hud-arrange-done");
       header.appendChild(apply);
@@ -743,10 +748,6 @@ const HudArrange = (() => {
         dropIfUnchanged(); after(labelOf(selected) + " dimensions copied from " + sideLabel(oppositeSide()) + ".");
       }, "hud-arrange-copy-format");
       for (const button of [phonePreset, useShared, copyNotch, copyFormat]) presets.appendChild(button);
-      offer = mk("", "", bringAllIntoView, "hud-arrange-offscreen");
-      offer.hidden = true;
-      offer.style.whiteSpace = "normal";   // a long count wraps inside the strip instead of widening it
-      bar.appendChild(offer);
       bar.appendChild(hintEl);
       bar.hidden = true;
       document.body.appendChild(bar);
@@ -1425,11 +1426,14 @@ const HudArrange = (() => {
     function paintOffer() {
       if (!offer) return;
       const n = offering ? offScreenIds().length : 0;
-      if (!n && offer === document.activeElement) picker?.focus?.({ preventScroll: true });
-      offer.hidden = !n;
-      if (!n) { offering = false; return; }
-      offer.textContent = n + (n === 1 ? " HUD item is" : " HUD items are") + " off screen \u2014 BRING INTO VIEW";
-      offer.setAttribute("aria-label", offer.textContent);
+      if (!n) offering = false;
+      // Open Tools fills the header row to its width: the offer waits until Tools closes (it never adds a row).
+      const show = n > 0 && !expanded;
+      if (!show && offer === document.activeElement) picker?.focus?.({ preventScroll: true });
+      offer.hidden = !show;
+      if (!n) return;
+      offer.textContent = "Bring into view (" + n + ")";
+      offer.setAttribute("aria-label", "Bring into view: " + n + (n === 1 ? " HUD item is" : " HUD items are") + " off screen");
     }
     function bringAllIntoView() {
       const ids = offScreenIds(), keep = selected, base = history[history.length - 1];

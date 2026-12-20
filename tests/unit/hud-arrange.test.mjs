@@ -1456,8 +1456,17 @@ test("editor: opening offers Bring Into View for a fully off-screen piece and th
   e.api.setEditing(true);
   const offer = e.ids.get('hud-arrange-offscreen');
   assert.equal(offer.hidden, false);
-  assert.equal(offer.textContent, '1 HUD item is off screen \u2014 BRING INTO VIEW');
-  assert.equal(offer.getAttribute('aria-label'), offer.textContent);
+  assert.equal(offer.textContent, 'Bring into view (1)');
+  assert.equal(offer.getAttribute('aria-label'), 'Bring into view: 1 HUD item is off screen');
+  // It sits in the header row before Cancel/Apply: no new row, and Apply stays the last Tab stop.
+  const header = e.ids.get('hud-arrange-header'), kids = [...header.children];
+  assert.equal(offer.parentNode, header);
+  assert.ok(kids.indexOf(offer) < kids.indexOf(e.ids.get('hud-arrange-cancel')));
+  assert.equal(kids.at(-1), e.ids.get('hud-arrange-done'));
+  e.ids.get('hud-arrange-move').onclick();
+  assert.equal(offer.hidden, true, 'open Tools fills the header row: the offer waits');
+  e.ids.get('hud-arrange-move').onclick();
+  assert.equal(offer.hidden, false, 'closing Tools offers it again');
   assert.equal(e.writes.length, 0, 'the offer alone never moves a saved placement');
   offer.onclick();
   const r = e.ids.get('map').getBoundingClientRect();
