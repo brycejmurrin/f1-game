@@ -116,6 +116,7 @@
     "tests/unit/assert-audit.test.mjs",
     "// #1682: repo-wide assert.match under tests/unit only goes down (source-pin → behaviour).",
     "tests/unit/assert-match-ratchet.test.mjs",
+    "tests/unit/assess-shepherd.test.mjs",
     "// #11880 A1: adopt() drops an in-flight manifest/models promise. VM, < 0.2 s.",
     "tests/unit/assets-adopt-manifest-1214.test.mjs",
     "tests/unit/assets-classify-layers.test.mjs",
