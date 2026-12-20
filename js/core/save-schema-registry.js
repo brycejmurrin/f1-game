@@ -107,6 +107,7 @@ const SaveSchemaRegistry = (function () {
     "daily.v1": entry("js/race/daily-challenge.js", "json", 1, "json"),
     "evening.v1": entry("js/race/daily-challenge.js", "json", 1, "json"),
     "weekly.v1": entry("js/race/daily-challenge.js", "json", 1, "json"),
+    "steward.v1": entry("js/race/steward-daily.js", "json", 1, "json"),   // BEAT THE STEWARD (#13581): today's runs, reset per date
     "debrisCap": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "designerCoached": entry("js/editor/designer.js (first-open card seen; device-local tutorial flag, not in SettingsExport.SPEC, so no backup)", "json", 1, "bool"),
     "devApi": entry(DEV_FLAG, "raw", 1, "rawScalar"),
