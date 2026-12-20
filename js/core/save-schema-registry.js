@@ -98,6 +98,8 @@ const SaveSchemaRegistry = (function () {
     "career.freeMoney": entry("js/career/career.js", "json", 1, "bool"),
     "careerSlot": entry("js/career/career.js", "json", 1, "careerSlot"),
     "circuitMastery": entry("js/race/mastery-store.js", "json", 1, "json"),
+    // SUNSET → NIGHT opt-in (#13589): the RACE SETTINGS TIME row's solo arc; Atmosphere reads it.
+    "sunsetArc": entry("js/race/race-settings.js (SUNSET → NIGHT arc opt-in)", "json", 1, "bool"),
     // LEARN drill medals (#6559 §1b): {"<drill>|<variant>": {best, medal, n}}; never career currency.
     "learnMedals.v1": entry("js/learn-drills/drill-card.js", "json", 1, "json"),
     "ttMedals.v1": entry("js/race/session-records.js", "json", 1, "json"),

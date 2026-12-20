@@ -13,6 +13,10 @@ const RaceSettings = (function () {
   const weatherOpts = () => RS_WEATHER || (RS_WEATHER = WeatherArc.IDS.map((id) => [id, WX_LABEL[id]]));
   const RS_CONDITIONS = [["stable", "STABLE"], ["mixed", "MIXED"]];
   const RS_TIME = [["default", "DEFAULT"], ["dawn", "DAWN"], ["day", "DAY"], ["dusk", "DUSK"], ["night", "NIGHT"]];
+  // SUNSET → NIGHT (#13589): solo GP only, an extra option, never an RS_TIME row (a room and the draft carry the
+  // fixed ids). It stages "dusk" plus the stored opt-in apex26.sunsetArc that Atmosphere reads; sunset-progress.test pins
+  // "sunset" / "sunsetArc" to SunsetProgress.TIME_ID / STORE_KEY (a lazy global).
+  const RS_TIME_SOLO = RS_TIME.concat([["sunset", "SUNSET → NIGHT"]]);
   const RS_DIFF = [["easy", "EASY"], ["normal", "NORMAL"], ["hard", "HARD"]];
   // AI PACE (js/physics/ai-band.js): SCRIPTED = fixed car/driver pace (default);
   // CATCH-UP = legacy gap-to-player rubber band. Opt-in so fair racing ships.
@@ -207,6 +211,7 @@ const RaceSettings = (function () {
     // (and the Daily inside it), championship rounds and a VS FRIEND room all
     // stage laps/weather/time of their own, and a REAL RACE never reaches here.
     const soloGp = () => G.flow === "gp" && !isTimeTrial() && !isChampionship() && !netRoom;
+    const rsTime = () => (soloGp() && G.raceTimeOfDay === "dusk" && store.get("sunsetArc", false) === true ? "sunset" : G.raceTimeOfDay);
     const fullLaps = () => (Tracks.LIST[G.trackIdx] && Tracks.LIST[G.trackIdx].gpLaps) || 57;
 
     let rsReturn = "select";
@@ -287,7 +292,7 @@ const RaceSettings = (function () {
       $("rs-mixed").hidden = tt;
       SettingRow.paint("rs-mixed", G.raceChangeable ? "mixed" : "stable", RS_CONDITIONS);
       paintForecast(tt);
-      SettingRow.paint("rs-time", G.raceTimeOfDay, RS_TIME);
+      SettingRow.paint("rs-time", rsTime(), soloGp() ? RS_TIME_SOLO : RS_TIME);
       SettingRow.disable("rs-time", !!daily);
       $("rs-diff").hidden = tt;
       SettingRow.paint("rs-diff", G.difficulty, RS_DIFF);
@@ -479,7 +484,7 @@ const RaceSettings = (function () {
         G.raceChangeable = v === "mixed";
         G.wxArcPlan = null;
       });
-      wire("rs-time", () => G.raceTimeOfDay, (v) => { G.raceTimeOfDay = v; scheduleFlybyTrack(); });
+      wire("rs-time", rsTime, (v) => { G.raceTimeOfDay = v === "sunset" ? "dusk" : v; store.set("sunsetArc", v === "sunset"); scheduleFlybyTrack(); });
       wire("rs-diff", () => G.difficulty, (v) => { G.difficulty = v; store.set("difficulty", v); });
       if ($("rs-aipace")) {
         wire("rs-aipace", () => G.aiPace || "scripted", (v) => { G.aiPace = v; });
@@ -742,7 +747,7 @@ const RaceSettings = (function () {
       G.raceWeather = p.weather;
       G.raceChangeable = p.mixed;
       G.wxArcPlan = null;
-      G.raceTimeOfDay = p.time;
+      G.raceTimeOfDay = p.time; store.set("sunsetArc", false);   // a preset names a fixed time
       G.difficulty = p.difficulty; store.set("difficulty", p.difficulty);
       G.raceGrid = p.grid; store.set("raceGrid", p.grid);
       G.raceReliability = p.reliability; store.set("reliability", p.reliability);
@@ -777,15 +782,14 @@ const RaceSettings = (function () {
           // A TT challenge link's guest carries its lap's conditions (#6884 A3, js/ui/deep-link.js).
           const t = isTimeTrial() && typeof GhostShare !== "undefined" && Tracks.LIST[G.trackIdx], c = daily || t && GhostShare.takeCond(t.id);
           G.raceWeather = c ? c.weather : "dry";
-          G.raceTimeOfDay = c ? c.tod : "default";
           const d = soloGp() ? draftFor(store.get("raceDraft", DEFAULT_DRAFT), fullLaps()) : null;
+          G.raceTimeOfDay = (d && d.tod) || (c ? c.tod : "default");   // one write: the solo-GP draft's pick wins
           // MIXED resets with the weather (#7319 R4, Bryce: "reset per round"): a one-off GP's
           // changeable pick never carries into a season round; only the solo-GP draft restores it.
           G.raceChangeable = !!(d && d.mixed); G.wxArcPlan = null;
           if (d) {
             if (d.laps != null) G.raceLaps = d.laps;
             if (d.weather) G.raceWeather = d.weather;
-            if (d.tod) G.raceTimeOfDay = d.tod;
           }
         }
       }
@@ -900,6 +904,6 @@ const RaceSettings = (function () {
    * so painting the row asserts nothing (tests/unit/duel-row.test.mjs). */
   // GhostChallengeCard's START (#13569), after its RACE SETUP tap: START RACE, as the player's second tap. Its id stays here.
   function startStaged() { const b = document.getElementById("rs-go"); if (b && !b.disabled) b.click(); }
-  return { create, startStaged, DEFAULT_DRAFT, RS_FORMAT, LAST_OUT_FIELD, LAST_OUT_S, duelOpts, duelValue, presetValues, matchPreset, isPocket, pocketApply, pocketRestore, sheetTitle, draftOf, draftFor, weatherOpts };
+  return { create, startStaged, DEFAULT_DRAFT, RS_FORMAT, LAST_OUT_FIELD, LAST_OUT_S, duelOpts, duelValue, presetValues, matchPreset, isPocket, pocketApply, pocketRestore, sheetTitle, draftOf, draftFor, weatherOpts, RS_TIME, RS_TIME_SOLO };
 })();
 Object.freeze(RaceSettings);
