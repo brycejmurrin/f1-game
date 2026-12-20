@@ -198,8 +198,9 @@ function bootDockFit({ H, hL, hR, btnScale }) {
   const gL = dom.document.createElement("div"), gR = dom.document.createElement("div");
   dockL.appendChild(gL); dockR.appendChild(gR);
   bar._rect = R(0, 0, W, H);
-  dockL._rect = R(0, H - hL, DOCK_W, hL); gL._rect = dockL._rect;
-  dockR._rect = R(W - DOCK_W, H - hR, DOCK_W, hR); gR._rect = dockR._rect;
+  // An empty group paints no box (groups() skips a zero-width child).
+  if (hL) { dockL._rect = R(0, H - hL, DOCK_W, hL); gL._rect = dockL._rect; }
+  if (hR) { dockR._rect = R(W - DOCK_W, H - hR, DOCK_W, hR); gR._rect = dockR._rect; }
   for (let i = 0; i < 3; i++) hud.updateHud(true);
   const cap = root.style.getPropertyValue("--hud-cap").split(" ").map(Number);
   const zDock = root.style.getPropertyValue("--hud-z-dock");
@@ -233,15 +234,32 @@ test("joint dock height cap: real fitHud publishes the CAM/PAUSE budget over a r
   assert.ok(rightBinds >= 3, "the grid exercises cells where PAUSE's 200 % budget is the binding cap");
 });
 
-test("joint dock height cap: larger BUTTON SIZE never paints a smaller dock, and dock + top button fit", () => {
-  for (const H of [300, 390]) for (const hR of [100, 172, 236]) {
-    const room = H - 4 * FIT_AIR_PX;
+/** The real fitHud's pedal cap for ONE dock: topMax 1.5 puts it on the left
+ *  (under CAM), 2 on the right (under PAUSE). --hud-cap writes 9 for "no limit". */
+const capFor = (controlsRoom, height, topMax = 1.5) => {
+  const H = controlsRoom + 4 * FIT_AIR_PX;
+  const { capDock, zDock } = bootDockFit(topMax === 2 ? { H, hL: 0, hR: height, btnScale: 3 } : { H, hL: height, hR: 0, btnScale: 3 });
+  // No dock at all: no cap is published and the dock paints the request.
+  if (capDock === undefined) return zDock === 3 ? Infinity : NaN;
+  return capDock >= 9 ? Infinity : capDock;
+};
+/** The zoom the real fitHud lets that one dock paint at BUTTON SIZE `requested`. */
+const zoomFor = (controlsRoom, height, topMax, requested) => {
+  const H = controlsRoom + 4 * FIT_AIR_PX;
+  return bootDockFit(topMax === 2 ? { H, hL: 0, hR: height, btnScale: requested } : { H, hL: height, hR: 0, btnScale: requested }).zDock;
+};
+
+test("joint dock height cap preserves default pedals and stays monotonic at larger requests", () => {
+  assert.equal(capFor(350, 236), 1.25, "844×390's tall button-steer column retains its default 90px pedals");
+  assert.ok(capFor(350, 172, 2) < capFor(350, 172), "the right dock reserves PAUSE growth beyond CAM's 150% ceiling");
+  assert.equal(capFor(350, 0), Infinity, "an empty group adds no cap");
+  for (const topMax of [1.5, 2]) for (const room of [250, 329, 350]) for (const height of [80, 172, 236, 400]) {
     let previous = 0;
     for (const requested of [1.25, 1.5, 2, 3]) {
-      const { zDock: z } = bootDockFit({ H, hL: 80, hR, btnScale: requested });
-      assert.ok(z >= previous - 1e-9, `H ${H} right ${hR}: BUTTON SIZE ${requested} painted ${z} < ${previous}`);
-      assert.ok(hR * z + TOP_BTN * Math.min(2, Math.max(1, z)) <= room + 0.5,
-        `H ${H} right ${hR} @ ${requested}: dock ${hR}x${z} + PAUSE overflows ${room}`);
+      const z = zoomFor(room, height, topMax, requested);
+      assert.ok(z >= previous, "larger BUTTON SIZE never reduces effective dock size");
+      assert.ok(height * z + 44 * Math.min(topMax, Math.max(1, z)) <= room + 1e-9,
+        "the dock and its top buttons fit together after width and height caps" + JSON.stringify({ topMax, room, height, requested, z }));
       previous = z;
     }
   }
