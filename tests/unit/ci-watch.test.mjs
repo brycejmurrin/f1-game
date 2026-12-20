@@ -17,6 +17,7 @@ import fs from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const run = (id, name, status, conclusion, created) => ({ id, name, status, conclusion, created_at: created });
 const job = (id, name, status, conclusion, steps = []) => ({ id, name, status, conclusion, steps, html_url: `u/${id}` });
@@ -964,7 +965,7 @@ test("syncRead: one sweep over the PR, no local merge; errors become a verdict, 
 });
 
 test("--sync without --pr is a usage error, before any API read", () => {
-  const r = spawnSync(process.execPath, ["tools/ci/ci-watch.mjs", "--once", "--sync"], { cwd: nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), "../.."), encoding: "utf8", env: { ...process.env, GH_TOKEN: "", GITHUB_TOKEN: "" } });
+  const r = spawnSync(process.execPath, ["tools/ci/ci-watch.mjs", "--once", "--sync"], { cwd: nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), "../.."), encoding: "utf8", env: cleanEnv({ GH_TOKEN: "" }) });
   assert.equal(r.status, 2);
   assert.equal(r.stdout.trim(), "[ci-watch] = ci unknown — --sync needs --pr <n>");
 });
