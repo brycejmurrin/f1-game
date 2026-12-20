@@ -4475,6 +4475,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/lighting/sunset-progress.js",
+      "global": "SunsetProgress",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/lighting/track-lights.js",
       "global": "TrackLights",
       "roster": "tag"

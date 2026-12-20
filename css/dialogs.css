@@ -97,6 +97,10 @@
 #standings .sheet { background: var(--surf-1); }
 /* MY TEAM over the garage: --panel is ~12% see-through, so bay signage read through the form (#13405). */
 #customize .sheet { background: var(--surf-1); }
+/* How to Play opens over the pause menu and the duel picker over Race Settings: the tiles and rows beneath read
+   through --panel (#14001). Opaque plate; the duel picker's --plate options then composite over it, not the sheet beneath. */
+#howtoplay .sheet { background: var(--surf-1); }
+#duel-picker .sheet { background: var(--surf-1); }
 
 /* Dialogs stack over a full screen (the team picker sits on the select screen),
    so the scrim has to actually separate them — 0.6 left the sheet looking

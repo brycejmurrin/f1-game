@@ -651,6 +651,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `atmosphere.js` | `Atmosphere` | tag | session atmosphere for js/game.js: applyRaceSettings(), the lighting/weather/time-of-day monolith (sun + sky + ambient + fog branches for night/dawn/dusk/day… |
 | `tuner-boot.js` | `LightingTunerDoor` | tag | The lighting editor is a Visual Studio destination. |
 | `presets.js` | `LightPresets` | LAZY_RACE | — (no header comment) |
+| `sunset-progress.js` | `SunsetProgress` | LAZY_RACE_SESSION | SunsetProgress: the SUNSET → NIGHT arc (#13589), pure maths only. |
 | `tuner-panel.js` | `TunerPanel` | LAZY_CAM_EDITOR | the LIGHTING TUNER panel UI for js/game.js: slider rows generated from TUNE_DEFS, group tabs, preview time-of-day/weather chips, COPY TO ALL TRACKS, the help… |
 
 **`js/garage/`**
