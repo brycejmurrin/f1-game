@@ -1385,6 +1385,8 @@
     "tests/unit/pr-line-publish.test.mjs",
     "tests/unit/pr-line.test.mjs",
     "tests/unit/pr-review-read.test.mjs",
+    "// pr-view.mjs (#13988): one read of a PR, state line, head, diff stat, linked issues, body. Fixture API.",
+    "tests/unit/pr-view.test.mjs",
     "tests/unit/pr-write-clis.test.mjs",
     "// test-coverage-audit answers \"is this file in SOME topical group\"; this one",
     "// answers the question that actually bites, \"does the pre-push gate RUN it\" —",

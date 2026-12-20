@@ -940,3 +940,31 @@ test("a dead token (401) prints ONE named line and stops the watch (#12854)", as
   assert.deepEqual(tl({ text: null, status: 401, why: "token expired: use the connector or hand off" }),
     ["    tests: job log unavailable (token expired: use the connector or hand off); read the job page"]);
 });
+
+// --sync (#13988 member 1): the PR, CI and needs-sync verdicts in one call; the combined line is the last.
+test("syncLines: needs-sync's verdict line, its note, then the combined pr/ci/sync line", () => {
+  const { syncLines } = ciWatch;
+  assert.deepEqual(syncLines({ pr: "42", head: "a".repeat(40), ciCode: 0, sync: { ok: true, verdict: "no", why: "up to date" } }),
+    ["= sync needed: no (up to date)", "= pr #42 head=aaaaaaaa ci=passed sync=no"]);
+  assert.deepEqual(syncLines({ pr: "42", head: "b".repeat(40), ciCode: 1, sync: { ok: true, verdict: "conflict", why: "x", note: "n" } }),
+    ["= sync needed: conflict (x)", "  needs-sync: n", "= pr #42 head=bbbbbbbb ci=failed sync=conflict"]);
+  assert.deepEqual(syncLines({ pr: "42", head: "c", ciCode: 124, sync: { ok: false, error: "fetch failed" } }),
+    ["= sync needed: unknown (fetch failed)", "= pr #42 head=c ci=running sync=unknown"]);
+  assert.equal(syncLines({ pr: 1, head: "", ciCode: 99, sync: null }).at(-1), "= pr #1 head= ci=exit-99 sync=unknown");
+});
+
+test("syncRead: one sweep over the PR, no local merge; errors become a verdict, never a throw", async () => {
+  const { syncRead } = ciWatch;
+  let seen;
+  const load = async () => ({ needsSyncSweep: (t, o) => { seen = { t, o }; return { ok: true, results: [{ ok: true, verdict: "no", why: "w" }] }; } });
+  assert.deepEqual(await syncRead("42", { load }), { ok: true, verdict: "no", why: "w" });
+  assert.deepEqual(seen, { t: [{ pr: 42 }], o: { mergeCheck: null } });
+  assert.deepEqual(await syncRead("42", { load: async () => ({ needsSyncSweep: () => ({ ok: false, error: "e" }) }) }), { ok: false, error: "e" });
+  assert.deepEqual(await syncRead("42", { load: async () => { throw new Error("boom"); } }), { ok: false, error: "boom" });
+});
+
+test("--sync without --pr is a usage error, before any API read", () => {
+  const r = spawnSync(process.execPath, ["tools/ci/ci-watch.mjs", "--once", "--sync"], { cwd: nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), "../.."), encoding: "utf8", env: { ...process.env, GH_TOKEN: "", GITHUB_TOKEN: "" } });
+  assert.equal(r.status, 2);
+  assert.equal(r.stdout.trim(), "[ci-watch] = ci unknown — --sync needs --pr <n>");
+});
