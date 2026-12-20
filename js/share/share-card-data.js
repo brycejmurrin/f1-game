@@ -366,6 +366,24 @@ const ShareCardData = (function () {
     const climb = count(c.gained) ? { gained: c.gained, trackName: text(c.trackName || c.trackId, 72) } : null;
     return { favourite, laps, longest, medals, badges, climb };
   }
+  // recapOf's `src` read from the stores at tap time. It lives here, in the lazy share-card
+  // bundle, so the boot bundle carries none of it (#14006): the Daily / Evening / Weekly lap
+  // rows on each key's plan circuit (DailyChallenge.plan / weeklyPlan, both eager),
+  // apex26.ttMedals.v1 (SessionRecords.MEDALS_KEY) and the badges with their best climb.
+  function recapSource(store) {
+    const get = (key) => { try { return obj(store && store.get(key, null)); } catch (_) { return {}; } };
+    const laps = [];
+    for (const [kind, key] of [["daily", "daily.v1"], ["evening", DailyChallenge.EVENING_KEY], ["weekly", DailyChallenge.WEEKLY_KEY]]) {
+      for (const [k, e] of Object.entries(obj(get(key).days))) {
+        if (!e || typeof e !== "object") continue;
+        const p = kind === "weekly" ? DailyChallenge.weeklyPlan(k) : DailyChallenge.plan(k);
+        laps.push({ kind, key: k, trackId: p.trackId, trackName: p.trackName, laps: e.laps });
+      }
+    }
+    const b = Badges.read();
+    return { laps, streak: get("daily.v1").streak, medals: get("ttMedals.v1"), badges: b,
+      climb: b.climb ? { gained: b.climb.gained, trackName: Badges.trackName(b.climb.trackId) } : null };
+  }
   function medalLine(m) {
     const parts = MEDAL_TIERS.filter((k) => m[k] > 0).map((k) => m[k] + " " + k.toUpperCase());
     return parts.length ? parts.join(" · ") : "—";
@@ -400,7 +418,7 @@ const ShareCardData = (function () {
 
   // MAX_ROWS / CHART_POINTS / MODEL_KEYS are internal caps; tests read them through _test (#13507 m1).
   return Object.freeze({
-    lapTime, timeAt, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear, fromCabinet, fromDesign, designOf, codeTag, recapOf, fromRecap,
+    lapTime, timeAt, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear, fromCabinet, fromDesign, designOf, codeTag, recapOf, recapSource, fromRecap,
     _test: Object.freeze({ MODEL_KEYS, MAX_ROWS, CHART_POINTS }),
   });
 })();
