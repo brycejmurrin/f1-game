@@ -1658,6 +1658,7 @@
     "tests/unit/select-specs.test.mjs",
     "tests/unit/selected-gate-verdict.test.mjs",
     "tests/unit/sentinel-board-acts.test.mjs",
+    "tests/unit/sentinel-evidence.test.mjs",
     "// tools/ci/sentinel-reconcile.mjs (#10549): the PR sentinel's one reconcile route, over saved REST fixtures. Instant.",
     "tests/unit/sentinel-reconcile.test.mjs",
     "// index.html's inline Sentry reporter: production host only, pinned SRI bundle, no PII, CSP allows the CDN. node:vm, no network.",
