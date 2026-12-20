@@ -80,8 +80,9 @@ function harness() {
   const pending = [];
   const defer = (name, value) => new Promise((res) => pending.push({ name, res: () => res(value) }));
   let live = "ok";                                   // ok | partial | fail: how the next LIVE batch settles
-  const liveAnswer = (name, value) => live === "fail" || (live === "partial" && name === "weather")
-    ? Promise.reject(new Error(name + " unavailable")) : Promise.resolve(value);
+  let gate = null;                                   // #13999: a promise every LIVE request waits on
+  const liveAnswer = (name, value) => (gate || Promise.resolve()).then(() => live === "fail" || (live === "partial" && name === "weather")
+    ? Promise.reject(new Error(name + " unavailable")) : value);
   const F1API = {
     placeLabel: (c, n, sep) => [c, n].filter(Boolean).join(sep || ", "),
     schedule: () => Promise.resolve([]),
@@ -120,7 +121,8 @@ function harness() {
   docRoot.appendChild(root); byId.datahub = root;
   DataHub.init(root);
   const content = () => root.find((n) => n.id === "dh-panel");
-  return { DataHub, root, content, settle, drain, flush, document, pending, setLive: (v) => { live = v; } };
+  return { DataHub, root, content, settle, drain, flush, document, pending, setLive: (v) => { live = v; },
+    hold: () => { let open; gate = new Promise((r) => { open = r; }); return () => { gate = null; open(); }; } };
 }
 
 test("#11834 B2: an all-fail LIVE refresh after a partial one leaves exactly one .dh-error", async () => {
@@ -179,5 +181,32 @@ test("#13102: a tab switched away mid-load and back reuses the load in flight (A
   tab("schedule").dispatch("click"); await h.flush();
   tab("standings").dispatch("click"); await h.flush();
   assert.equal(h.pending.length, 0, "a settled tab is reused, not refetched");
+  h.DataHub.close();
+});
+
+test("#13999: #dh-panel stays aria-busy until the first LIVE batch has painted", async () => {
+  const h = harness();
+  const release = h.hold();
+  h.DataHub.open("live");
+  await h.drain();
+  const body = () => h.content().find((n) => n.classList.contains("dh-livebtn"));
+  assert.ok(body(), "the LIVE tab body is in the panel");
+  assert.equal(h.content().getAttribute("aria-busy"), "true", "the 4-request batch is still in flight");
+  release();
+  await h.drain();
+  assert.equal(h.content().getAttribute("aria-busy"), "false", "the first batch painted");
+  h.DataHub.close();
+});
+
+test("#13999: a failed first LIVE batch still clears #dh-panel aria-busy", async () => {
+  const h = harness();
+  h.setLive("fail");
+  const release = h.hold();
+  h.DataHub.open("live");
+  await h.drain();
+  assert.equal(h.content().getAttribute("aria-busy"), "true");
+  release();
+  await h.drain();
+  assert.equal(h.content().getAttribute("aria-busy"), "false", "a settled failure is a settled tab");
   h.DataHub.close();
 });
