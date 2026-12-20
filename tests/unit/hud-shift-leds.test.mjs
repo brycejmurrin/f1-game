@@ -126,6 +126,14 @@ test("steady shift lights skip per-LED writer lookups while the flash latch stil
   for (let i = 0; i < 60; i++) hud.updateHud(false, 1000 / 60);
   assert.equal("flash" in strip.dataset, true, "the strip starts flashing at the same lit count");
   assert.equal(reads, 0);
+  // Positive control (#14134 H10): crossing an LED edge DOES look the writers up,
+  // so the zero above is the skip, not a counter that never counts.
+  player.rpm = MAX_RPM * 0.86;
+  tick();
+  assert.equal(strip.children.filter(el => el.classList.contains("on")).length, 5);
+  assert.ok(reads > 0, `a lit-count change reads the per-LED writers (reads ${reads})`);
+  player.rpm = MAX_RPM * 0.919;
+  tick();
   sb.document.body.classList.add("cockpit-cam");
   player.rpm = IDLE_RPM;
   tick();

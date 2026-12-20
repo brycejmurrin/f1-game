@@ -618,6 +618,41 @@ for (const c of [
   });
 }
 
+// THE REAR-VIEW MIRROR ON THE PHONE (#14134 H12). #hud-mirror is no part of the
+// HUD/HUD_LANDSCAPE_ONLY probe above, and hud-mirror.spec runs at desktop size,
+// so nothing routed for js/ui/hud-fit.js placed the frame at 852x393. AUTO keeps
+// a software renderer's second pass off, so the case turns it ON (as
+// hud-mirror.spec's mirrorCase does) and reads the frame's own box against the
+// notch's safe box.
+test.describe("rear-view mirror on the notched phone", () => {
+  test.setTimeout(300_000);
+  test.use({ viewport: LANDSCAPE, hasTouch: true });
+  test("#hud-mirror sits inside the safe box at 852x393", async ({ page }) => {
+    const v = notchedLandscape;
+    await race(page, "buttons", false, v);
+    await page.evaluate(() => window.__apex.mirror("on"));
+    await page.waitForFunction(() => {
+      const m = window.__apex.mirror();
+      const e = document.getElementById("hud-mirror");
+      return !!(m && m.shown && e && !e.hidden && e.getBoundingClientRect().width > 0);
+    }, null, { polling: 100, timeout: 30_000 });
+    const r = await page.evaluate(() => {
+      const b = document.getElementById("hud-mirror").getBoundingClientRect();
+      return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height,
+        W: innerWidth, H: innerHeight, mode: window.__apex.mirror().mode };
+    });
+    const d = JSON.stringify({ rect: r, safe: { sal: v.sal, sar: v.sar, sat: v.sat, sab: v.sab } });
+    expect([r.W, r.H], d).toEqual([v.w, v.h]);
+    expect(r.mode, d).toBe("on");
+    expect(r.w, d).toBeGreaterThan(40);
+    expect(r.h, d).toBeGreaterThan(10);
+    expect(r.l, "left of the notch's safe edge " + d).toBeGreaterThanOrEqual(v.sal - 0.5);
+    expect(r.r, "past the right safe edge " + d).toBeLessThanOrEqual(v.w - v.sar + 0.5);
+    expect(r.t, "above the top safe edge " + d).toBeGreaterThanOrEqual(v.sat - 0.5);
+    expect(r.b, "under the home indicator " + d).toBeLessThanOrEqual(v.h - v.sab + 0.5);
+  });
+});
+
 // REMOVING A WIDGET MUST NEVER SHRINK THE HUD.
 //
 // fitHud() reads the safe-area insets off the two elements that carry them —

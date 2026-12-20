@@ -19,6 +19,8 @@ import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { carDrawVm } from "../helpers/car-draw-vm.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const HUD = read("js/ui/hud.js");
@@ -39,9 +41,9 @@ test("game.js: dashKph is vStd(v) * 3.6, the one dash-scale accessor", () => {
   assert.match(gameSource(), /dashKph: \(v\) => dashKph\(v\)/);
 });
 
-test("HUD and every wheel readout feed G.dashKph(<car>.speed) then HudReadouts.spdDigits", () => {
-  assert.match(HUD, /const kph = Math\.max\(0, G\.dashKph\(player\.speed\)\);/);
-  assert.match(HUD, /_ro\.spdPlate\(kph\)/);
+// The HUD side of this contract is run, not matched: the parity test below boots
+// the real GameHud and reads #hud-speed-n back (#14134 H9).
+test("every wheel readout feeds G.dashKph(<car>.speed) then HudReadouts.spdDigits", () => {
   // LCD wheels, RETRO wheel, CLASSIC gauges: all three call sites in drawCockpitRig.
   const calls = DRAW.match(/G\.dashKph\(c\.speed \|\| 0\)/g) || [];
   assert.equal(calls.length, 3, "drawCockpitRig: LCD + drawRetroTelemetry + drawClassicTelemetry");
@@ -102,34 +104,73 @@ test("one km/h-per-mph: HudReadouts converts with AppearanceOpts' value, and js/
   }
 });
 
-// THE TWO READOUTS, RUN. The HUD half is hud.js's own paintInstruments (the
-// #hud-speed-n write); the wheel half is the REAL CarDraw.drawCockpitRig
-// (tests/helpers/car-draw-vm.mjs), whose LCD digits are read back from the
-// getSpeedDigit meshes it draws. Both through the real HudReadouts, so a skew
-// on either side (a stray scale, a second rounding) prints two numbers.
+// THE TWO READOUTS, RUN. The HUD half is the REAL GameHud (js/ui/hud.js and the
+// modules it boots beside, on tests/helpers/mini-dom.mjs — the hud-shift-leds
+// harness), ticked through updateHud and read back from #hud-speed-n; the wheel
+// half is the REAL CarDraw.drawCockpitRig (tests/helpers/car-draw-vm.mjs), whose
+// LCD digits are read back from the getSpeedDigit meshes it draws. Both through
+// the real HudReadouts, so a skew on either side (a stray scale, a second
+// rounding, an offset at the spdPlate call) prints two numbers.
+const vmSrc = (p) => read(p).replace(/^const\b/gm, "var");
+function bootHud(extra, dashKph) {
+  const dom = makeDom();
+  const ctx2d = () => new Proxy({}, { get: () => () => {}, set: () => true });
+  const rawCreate = dom.document.createElement;
+  dom.document.createElement = (tag) => {
+    const el = rawCreate(tag);
+    if (String(tag).toLowerCase() === "canvas") el.getContext = ctx2d;
+    return el;
+  };
+  const sb = {
+    Math, console, Object, Array, Number, String, JSON, Map, Set, WeakMap, WeakSet, RegExp, Date, parseFloat, parseInt, isFinite, Infinity, Float32Array,
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    document: dom.document, innerWidth: 852, innerHeight: 393, devicePixelRatio: 3,
+    M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) },
+    PhysicsConsts: { IDLE_RPM: 5000, MAX_RPM: 15000 },
+    Ghost: { hasGhost: () => false, timeAt: () => null, at: () => null },
+    GhostShare: { hasGuest: () => false, timeAt: () => null, at: () => null },
+    TrackMaps: { drsZones: () => [], sectorColors: () => ["#ffd700", "#c0c0c0", "#cd9b5a"], drawStartFinish() {}, drawCarMarker() {} },
+    setTimeout: () => 0, clearTimeout: () => {}, performance: { now: () => 1000 },
+    ...extra,
+  };
+  sb.window = sb;
+  loadDom(sb);
+  for (const f of ["js/ui/live-region.js", "js/ui/hud-skin.js", "js/ui/hud-minimap.js", "js/ui/hud-radio-lane.js", "js/race/race-control.js", "js/ui/hud-readouts.js", "js/ui/hud-fit.js", "js/ui/hud.js"]) {
+    vm.runInNewContext(vmSrc(f), sb, { filename: absSrc(f) });
+  }
+  const $ = (id) => dom.byId(id);
+  $("minimap").getContext = ctx2d;
+  const els = {
+    pos: $("hud-pos"), lap: $("hud-lap"), time: $("hud-time"), best: $("hud-best"),
+    speed: $("hud-speed-n"), energy: $("hud-energy-fill"), ot: $("hud-ot"), aero: $("hud-aero"),
+    btnOT: $("btn-ot"), btnAero: $("btn-aero"), btnBoost: $("btn-boost"),
+    gapA: $("hud-gap-ahead"), gapB: $("hud-gap-behind"), hudSectors: $("hud-sectors"),
+    flag: $("hud-flag"), minimap: $("minimap"), gear: $("hud-gear"), rpmFill: $("hud-rpm-fill"), tach: $("hud-tach"),
+    announceLive: $("announce-live"),
+  };
+  const player = {
+    team: { id: "t1", color: [1, 0, 0] }, code: "YOU", rank: 1, lap: 1, lapTime: 12, best: Infinity,
+    speed: 0, energy: 0.5, gear: 4, rpm: 5000, boostOn: false,
+    otT: 0, otArmed: false, otE: 0, otEarned: false, aeroX: 0, xArmed: false, s: 10, prog: 10, retired: false,
+  };
+  const G = {
+    els, player, cars: [player], ranked: [player], timeTrial: false, state: "race",
+    lapsTarget: 5, track: { map: [[0, 0], [0.5, 0.5], [1, 1]], total: 100, def: {} },
+    sectorLast: [null, null, null], sectorBests: [Infinity, Infinity, Infinity], fieldSectorBests: [Infinity, Infinity, Infinity],
+    aeroZones: [{}], ttRecord: Infinity,
+    fmtTime: (t) => (isFinite(t) && t > 0 ? t.toFixed(2) : "-"),
+    dashKph, vTop: () => 90, otEnabled: () => true, cssCol: () => "#f00",
+  };
+  const hud = sb.GameHud.create(G);
+  return { els, player, unit: () => els.speed.parentElement?.querySelector(".hud-unit"), tick: () => hud.updateHud(true) };
+}
 function hudSpeedText(units) {
-  const begin = HUD.indexOf("function paintInstruments(player) {");
-  const end = HUD.indexOf("\n}", begin) + 2;
-  assert.ok(begin >= 0 && end > begin, "hud.js paintInstruments");
-  const { R } = loadReadouts(units);
-  const writes = [];
-  const ctx = vm.createContext({
-    Math, IDLE_RPM: 1000, MAX_RPM: 10000, _redline: false, _rpmPct: -1,
-    clamp: (n, lo, hi) => Math.max(lo, Math.min(n, hi)),
-    HudElements: { isOn: (id) => id === "speed" },
-    document: { body: { classList: { contains: () => false } } },
-    G: { dashKph: DASH }, _ro: R,
-    els: { gear: "gear", rpmFill: "rpm", tach: "tach", speed: "speed" },
-    speedUnitEl: () => "unit",
-    hText: (el, v) => writes.push([el, v]), hStyle() {}, hToggle() {},
-  });
-  vm.runInContext(HUD_DEP_SLICE + HUD.slice(begin, end), ctx, { filename: absSrc("js/ui/hud.js") });
+  const AO = loadAppearance(units);
+  const h = bootHud({ AppearanceOpts: AO }, DASH);
   return (speed) => {
-    writes.length = 0;
-    ctx.paintInstruments({ rpm: 5000, gear: 4, speed });
-    const w = writes.find(([el]) => el === "speed");
-    assert.ok(w, "paintInstruments wrote #hud-speed-n");
-    return String(w[1]);
+    h.player.speed = speed;
+    h.tick();
+    return String(h.els.speed.textContent);
   };
 }
 function wheelLcdText(units) {
