@@ -1180,6 +1180,53 @@ function create(G) {
     if (t) t.focus({ preventScroll: true });
   }
 
+  // Before winter there is no archive entry for this year. Read the finished
+  // standings directly and keep offers, promises and winter effects out of review.
+  function reviewSeason(c) {
+    const body = $("co-body"), year = c.year;
+    body.textContent = "";
+    previewing = -1;
+    $("co-title").textContent = I18n.t("career.season.review", { year }, "{year} SEASON REVIEW");
+    $("co-back").textContent = I18n.t("career.back", null, "BACK");
+    const driver = Career.driverStandings().find(r => r.id === GameStore.seasonDriverId(c.team, c.seat));
+    const team = Career.teamStandings().find(r => r.id === c.team);
+    const finish = r => r ? "P" + r.pos + " · " + r.pts + " pts" : "—";
+    const card = el("div", "cr-card");
+    card.append(row("You finished", finish(driver)), row("Constructors", finish(team)),
+      row("Wins / podiums", c.results.filter(r => r.p === 1).length + " / " + c.results.filter(r => r.p > 0 && r.p <= 3).length));
+    const final = Career.seasonsLeft() <= 1;
+    const begin = el("button", "sel-edit", final
+      ? I18n.t("career.season.finishCareer", null, "FINISH CAREER")
+      : I18n.t("career.season.beginNext", null, "BEGIN NEXT SEASON"));
+    begin.type = "button";
+    const status = el("p", "cg-p");
+    status.setAttribute("role", "status");
+    begin.onclick = () => {
+      if ($("career-offers").hidden || Career.data() !== c || c.year !== year || c.offers?.length ||
+          Career.hirePending() || !Career.seasonDone() || writerRefused()) {
+        status.textContent = I18n.t("career.season.unavailable", null,
+          "Season unavailable. Go back and check your save.");
+        return;
+      }
+      if (!Career.rollover()) {
+        saveRefused();
+        status.textContent = I18n.t("career.season.notAdvanced", null,
+          "Season not advanced. Go back and check your save.");
+        return;
+      }
+      // NEXT left the circuit at the finale. Only a committed winter can move it.
+      closeOffers();
+      G.trackIdx = Career.trackIndex();
+      build();
+      if (endOf()) openHistory(); else openOffers();
+    };
+    body.append(card, el("p", "cr-note", final
+      ? I18n.t("career.season.archiveFinal", null, "Archive this final season and make the career read-only.")
+      : I18n.t("career.season.archiveNext", { year: year + 1 }, "Archive this season and start {year}.")), begin, status);
+    Screens.go("career-offers");
+    $("co-back").focus({ preventScroll: true });
+  }
+
   function buildOffers() {
     const c = Career.data();
     const body = $("co-body");
@@ -1584,6 +1631,11 @@ function create(G) {
   $("cr-go").onclick = () => {
     // Read-only, so before the writer check (#11027).
     if (!draft && !picking && Career.active() && endOf()) { if (G.soundOn) GameAudio.uiSelect(); openHistory(); return; }
+    if (!draft && !picking && Career.active()) {
+      const c = Career.data();
+      if (c.offers?.length) { if (G.soundOn) GameAudio.uiSelect(); openOffers(); return; }
+      if (Career.seasonDone()) { if (G.soundOn) GameAudio.uiSelect(); reviewSeason(c); return; }
+    }
     if (writerRefused()) return;
     if (picking) return;
     if (!draft && Career.hirePending()) { $("cr-hire-heading")?.focus(); return; }
@@ -1620,20 +1672,6 @@ function create(G) {
       return;
     }
     if (!Career.active()) return;
-    const c = Career.data();
-    if (c.offers && c.offers.length) { openOffers(); return; }
-    // AND RE-POINT THE CIRCUIT. rollover() resets season.round to 0 but nothing
-    // here refreshes G.trackIdx, and the only two career writers of it are
-    // openCareer() and the results screen's NEXT — neither of which runs on this
-    // path. NEXT left trackIdx clamped to the LAST circuit while round was 24,
-    // so round 1 of the new season loaded the previous season's finale while the
-    // hub header read "ROUND 1 · <opener>". Points still bank as round 0, so the
-    // standings were right and only the track was wrong, and round 2 onward
-    // self-corrected — which is why it never looked like a bug worth chasing.
-    // It bites every MY TEAM season (makeOffers returns [] for myteam) and any
-    // driver season entered on a multi-year deal; a driver who must accept an
-    // offer is rescued by acceptOffer's openCareer().
-    if (Career.seasonDone()) { if (!Career.rollover()) { saveRefused(); build(); return; } G.trackIdx = Career.trackIndex(); build(); if (endOf()) openHistory(); else openOffers(); return; }
     G.openRaceSettings("career");
   };
   $("co-back").onclick = () => {

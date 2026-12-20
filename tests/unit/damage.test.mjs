@@ -279,6 +279,25 @@ test("HUD chip repaints only the outputs changed by a hit or language switch", (
   assert.deepEqual([queries, writes], [0, 2], "new language refreshes only the label");
 });
 
+// #14131 H7 (#5256): ARRANGE HUD unhides the chip as a sample box; the real 10 Hz
+// HudDamage.sync must not re-hide it under the editor, and must hide it outside.
+test("HUD chip sync: an undamaged car keeps the ARRANGE sample chip shown, hides it outside ARRANGE", () => {
+  const ctx = load();
+  const attrs = new Set();
+  const chip = { hidden: false, isConnected: true, attrs: {}, setAttribute(n, v) { this.attrs[n] = v; },
+    toggleAttribute() {}, querySelector() { return null; } };
+  ctx.document = { getElementById: (id) => (id === "hud-damage" ? chip : null),
+    body: { hasAttribute: (k) => attrs.has(k) } };
+  const player = car();
+  assert.ok(ctx.Damage.worst(ctx.Damage.get(player)) <= ctx.Damage.SHOW, "fixture car is undamaged");
+  attrs.add("data-hud-arrange");
+  assert.equal(ctx.HudDamage.sync(player), false);
+  assert.equal(chip.hidden, false, "the ARRANGE sample chip stays shown");
+  attrs.delete("data-hud-arrange");
+  assert.equal(ctx.HudDamage.sync(player), false);
+  assert.equal(chip.hidden, true, "outside ARRANGE an undamaged car hides the chip");
+});
+
 // ── THE CONTRACT ──────────────────────────────────────────────────────────────
 // Damage is a readout. Driving physics, the AI and race control must not read
 // it — not even to "just check". The ONE exception is the explicit, setting-

@@ -54,7 +54,7 @@ const HudLayout = (function () {
       speed: { x: -22.451413341158062, y: -4.60209892602974, s: 100 },
       energy: { x: 4.585411776212829, y: -4.38711622916005, s: 101.53846153846153 },
       tyre: { x: 18.309859154929573, y: -80.22689091987381, s: 60 },
-      damage: { x: 5.001952838449952, y: -24.25296644319203, s: 60 },
+      damage: { x: -10.450588074178404, y: -37.582698, s: 55.5, width: 17.764243, minHeight: 14.7, textSize: 115, edge: true },
       rel: { x: -78.00334996087636, y: 9.889473563235537, s: 40 },
       strat: { x: -0.0003910213942059926, y: 27.819338888309076, s: 100.00001537409477 },
       inputs: { x: 74.12673609917152, y: -22.406435538592024, s: 70.76108399958467 },
@@ -75,7 +75,7 @@ const HudLayout = (function () {
     energy: { x: 5.41006455399061, y: -11.279397823731712, s: 101.53846153846153 },
     ot: { x: -5.247454576089348, y: -0.16698473282442747, s: 100 },
     aero: { x: 19.800224960876363, y: 3.9042620865139805, s: 100 },
-  } };
+  }, helmet: { damage: { x: 5.001952838449952, y: -24.25296644319203, s: 60 } } };   // #14071
   // Portrait phone chase (#6476, hud-survey bryce-393x852 --cam chase at UI 70 / 100): the steer pair fills the
   // bottom-left to x 221 and the pedal column starts at x 290, so the landscape shares landed SPEED on STEER RIGHT
   // and OT / AERO / ERS on the gearbox. SPEED sits left of the gearbox above the steer row; ERS, OT and AERO
@@ -95,8 +95,8 @@ const HudLayout = (function () {
   const phoneStandard = () => typeof UiShape !== "undefined" && UiShape.phone() ? (portraitPhone() ? PHONE_PORTRAIT : PHONE_STANDARD) : null;
   // Per set, every factory seed a stored entry may still hold: it was never moved, so it takes the one for this screen.
   const KNOWN_SEEDS = { other: [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER, RETIRED_PORTRAIT],
-    helmet: [PHONE_STANDARD.helmet, PORTRAIT_HELMET] };
-  const ROTATING = { other: PORTRAIT_OTHER, helmet: PORTRAIT_HELMET };   // the pieces whose seed differs by orientation
+    helmet: [RETIRED_SEED.helmet, PHONE_STANDARD.helmet, PORTRAIT_HELMET] };
+  const ROTATING = { other: PORTRAIT_OTHER, helmet: { ...PORTRAIT_HELMET, ...RETIRED_SEED.helmet } };   // reseed()'s pieces
   const factorySet = (pn, sn) => (pn === "standard" && phoneStandard()?.[sn]) || {};
   /** A stored entry that is still the factory phone seed for its piece. */
   const isSeedEl = (id, entry, sn, pn) => { const f = factorySet(pn, sn)[id]; return !!(entry && f && sameEl(normEl(f), normEl(entry))); };

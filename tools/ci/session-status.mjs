@@ -26,6 +26,10 @@
 //   it was read: the lines agents used to hand-type and let go stale. No token
 //   or an API error: one "unavailable" line, same exit 0. Without --pr the
 //   output is unchanged.
+//
+//   --issue <n>  appends issue #<n>'s title, state, labels, body (first 4000 chars) and its LAST comment (#13988):
+//   the brief's step 0 read and the status in one call. Two reads (issues/<n>, then only the last comment's page);
+//   an API error prints one "unavailable" line, same exit 0. Exit 2 when <n> is not a number.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -286,10 +290,43 @@ export function livePrLines({ at, pr, ci, localHead, error }) {
   return out;
 }
 
+/** Issue #n and its last comment from `request(pathQs) -> {json}|{error}`: two reads (the issue's `comments` count
+ *  picks the last page of one). Never throws. → { issue, last } | { error } */
+export function fetchIssue({ n, request }) {
+  try {
+    const i = request(`issues/${n}`);
+    if (i.error || !i.json) return { error: `#${n}: ${i.error || "no reply"}` };
+    const count = Number(i.json.comments) || 0;
+    if (!count) return { issue: i.json, last: null };
+    const c = request(`issues/${n}/comments?per_page=1&page=${count}`);
+    return { issue: i.json, last: c.error || !Array.isArray(c.json) ? { error: c.error || "no reply" } : c.json[0] || null };
+  } catch (e) { return { error: String(e.message || e) }; }
+}
+
+const FOOTER = /\n*---\n_Generated (?:by|with) [^\n]*_\s*$/;
+const cut = (t, max) => { const x = String(t ?? "").replace(FOOTER, "").replace(/\s+$/, ""); return x.length <= max ? x : `${x.slice(0, max)}\n… (${x.length - max} more chars)`; };
+
+/** `--issue`'s Markdown lines: title line, labels, body, last comment (footer dropped). Pure. */
+export function issueLines({ n, at, issue, last, error }, { bodyMax = 4000, commentMax = 1500 } = {}) {
+  if (error || !issue) return [`- **Issue #${n}** unavailable: ${error || "no issue"} (checked ${at})`];
+  const kind = issue.pull_request ? "PR" : "issue";
+  const state = issue.state === "closed" ? `closed${issue.state_reason ? `:${issue.state_reason}` : ""}` : issue.state || "?";
+  const labels = (issue.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean).join(", ") || "-";
+  const out = [`## Issue #${n} (${kind} ${state}, read ${at}) — ${String(issue.title || "").trim()}`, `labels: ${labels}`, "", "### Body", cut(issue.body || "(empty)", bodyMax), ""];
+  const total = Number(issue.comments) || 0;
+  if (!total) out.push("### Last comment: none");
+  else if (!last || last.error) out.push(`### Last comment (of ${total}): unavailable${last?.error ? ` (${last.error})` : ""}`);
+  else out.push(`### Last comment (of ${total}) — ${last.user?.login || "?"} · ${String(last.created_at || "").slice(0, 16)} · id ${last.id ?? "?"}`, cut(last.body, commentMax));
+  return out;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { strictFlags } = await import("../lib/cli-args.mjs");
-  strictFlags(process.argv.slice(2), ["--summary", "--json", "--pr"],
-    "usage: node tools/ci/session-status.mjs [--summary] [--json] [--pr [N]]   # default: full handoff Markdown; --summary: bounded routine Markdown; --json: full data (takes precedence over --summary)");
+  strictFlags(process.argv.slice(2), ["--summary", "--json", "--pr", "--issue"],
+    "usage: node tools/ci/session-status.mjs [--summary] [--json] [--pr [N]] [--issue N]   # default: full handoff Markdown; --summary: bounded routine Markdown; --json: full data (takes precedence over --summary); --issue: the issue's title, labels, body, last comment");
+  const ii = process.argv.indexOf("--issue");
+  const issueArg = ii >= 0 ? String(process.argv[ii + 1] || "").replace(/^#/, "") : null;
+  if (issueArg !== null && !/^[1-9]\d{0,6}$/.test(issueArg)) { console.error("session-status: --issue needs an issue number"); process.exit(2); }
   const s = collect();
   const i = process.argv.indexOf("--pr");
   if (i >= 0) {
@@ -306,6 +343,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } catch (e) { live = { error: String(e.message || e) }; }
     s.livePr = { at, ...live, localHead: git("rev-parse", "HEAD") };
   }
+  if (issueArg !== null) {
+    const at = new Date().toISOString();
+    let got;
+    try {
+      const { createSnapshot } = await import("../lib/pr-snapshot.mjs");
+      const snap = createSnapshot();
+      got = fetchIssue({ n: issueArg, request: snap.get });
+      snap.save();
+    } catch (e) { got = { error: String(e.message || e) }; }
+    s.issue = { n: issueArg, at, ...got };
+  }
   console.log(process.argv.includes("--json") ? JSON.stringify(s, null, 2)
-    : (process.argv.includes("--summary") ? toSummary(s) : toMarkdown(s)) + (s.livePr ? "\n\n" + livePrLines(s.livePr).join("\n") : ""));
+    : (process.argv.includes("--summary") ? toSummary(s) : toMarkdown(s)) + (s.livePr ? "\n\n" + livePrLines(s.livePr).join("\n") : "")
+    + (s.issue ? "\n\n" + issueLines(s.issue).join("\n") : ""));
 }

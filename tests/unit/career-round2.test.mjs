@@ -27,7 +27,7 @@ const IDS = ["albert_park", "shanghai", "suzuka", "miami", "montreal", "monaco",
   "hungaroring", "zandvoort", "monza", "madrid", "baku", "sepang", "singapore", "cota", "mexico", "interlagos", "vegas",
   "qatar", "abudhabi", "x1"];
 
-function load(n = 24, realParts = false) {
+function load(n = 24, realParts = false, objectives = false) {
   const stored = new Map();
   const ctx = vm.createContext({ I18n: i18nStub(),  Math, JSON, Object, Array, String, Number, Date, isNaN, isFinite, console, Set, Map, WeakSet, Infinity, Error });
   ctx.window = ctx;
@@ -47,7 +47,8 @@ function load(n = 24, realParts = false) {
   ctx.Tracks = { LIST: list, SEASON: list.slice(), seasonIndex(i) { return this.LIST.indexOf(this.SEASON[i]); } };
   for (const f of ["js/core/log.js", "js/core/mat4.js", "js/core/hash32.js", "js/data/teams.js", "js/data/driver-ratings.js",
     ...(realParts ? ["js/physics/consts.js", "js/car/parts.js"] : []),
-    "js/career/save-migrate.js", "js/career/regulations.js", "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js", "js/career/season-cal.js"]) {
+    "js/career/save-migrate.js", "js/career/regulations.js", "js/career/career-planning.js", "js/career/career-market.js",
+    ...(objectives ? ["js/career/career-objectives.js"] : []), "js/career/career.js", "js/career/season-cal.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   ctx.GameStore.CAREER_V = vm.runInContext("SaveMigrate.CAREER_V", ctx);   // the real schema version, not a hand copy
@@ -56,7 +57,7 @@ function load(n = 24, realParts = false) {
   return { ctx, run, stored, Career: run("Career"), SeasonCal: run("SeasonCal"), Teams: run("Teams"), DriverRatings: run("DriverRatings") };
 }
 const started = (opts = {}) => {
-  const h = load(opts.n, opts.realParts);
+  const h = load(opts.n, opts.realParts, opts.objectives);
   // calendar "24": these cases pin the stamp mechanism on Tracks.SEASON, the 24-round
   // set every pre-2026-11-10 save carries (the 2026 REAL default: season-calendar-default.test.mjs).
   h.Career.start(Object.assign({ flavour: "driver", teamId: "haas", seed: 9, calendar: "24" }, opts.start));
@@ -604,4 +605,64 @@ test("Career.clear() drops the live slot's setup sheets, like deleteSlot (#10656
   assert.equal(h.Career.clear().ok, true);
   assert.equal(h.stored.has(mine), false, "the cleared slot's sheet is gone");
   assert.equal(h.stored.has(other), true, "another slot's sheet is kept");
+});
+
+for (const mode of ["expiring", "multi-year", "myteam", "final"]) test(`Review Season preserves the slot and circuit until confirmed: ${mode}`, () => {
+  const h = started({ realParts: true, objectives: true, start: mode === "myteam" ? { flavour: "myteam", teamId: "custom", hire: "FER2" } : {} });
+  const { Career, ctx, stored } = h, c = Career.data(), dom = makeDom();
+  if (mode !== "myteam") c.deal.left = mode === "multi-year" ? 2 : 1;
+  if (mode === "final") c.tally = { ...Career.tallyOf(c), seasons: Career.CAREER_SEASONS - 1 };
+  h.SeasonCal.engage("career");
+  c.season.round = Career.roundsTotal() - 1;
+  const player = { team: { id: c.team }, driverId: ctx.GameStore.seasonDriverId(c.team, c.seat),
+    finished: true, retired: false, cuts: 0, penalty: 0, gridPos: 1 };
+  assert.ok(Career.scoreRound([player], player, null, null)?.save.durable);
+  assert.equal(c.results.length, 1);
+  stored.set("season", { round: 3 });
+  ctx.document = dom.document;
+  ctx.ScrollFade = { refresh() {} };
+  for (const f of ["js/ui/dom.js", "js/career/career-guide.js", "js/career/career-setup-ui.js", "js/career/career-ui.js"])
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  const G = { $: dom.byId, els: { overlay: dom.byId("overlay") }, trackIdx: Career.trackIndex(), cssCol: () => "#fff", season: c.season };
+  const ui = h.run("CareerScreen").create(G);
+  ui.openHub();
+  const snapshot = () => JSON.stringify([Career.data(), [...stored], G.trackIdx]);
+  const before = snapshot(), year = c.year;
+  assert.equal(G.trackIdx, 23);
+  const review = () => {
+    assert.equal(G.$("cr-go").textContent, "REVIEW SEASON");
+    G.$("cr-go").onclick();
+    assert.equal(snapshot(), before);
+    assert.equal(G.$("co-back").textContent, "BACK");
+    assert.ok(G.$("co-body").querySelectorAll(".cr-row-v").some(n => n.textContent === "P1 · 25 pts"));
+    const begin = G.$("co-body").querySelectorAll("button").at(-1);
+    assert.equal(begin.textContent, mode === "final" ? "FINISH CAREER" : "BEGIN NEXT SEASON");
+    return begin;
+  };
+  review();
+  G.$("co-back").onclick();
+  assert.equal(snapshot(), before);
+  const begin = review();
+  ctx.GameStore.store.write = () => ({ ok: false, durable: false, reason: "quota" });
+  begin.onclick();
+  assert.equal(Career.saveStatus().reason, "quota");
+  assert.equal(snapshot(), before);
+  assert.equal(G.season, c.season);
+  delete ctx.GameStore.store.write;
+  begin.onclick();
+  assert.equal(c.history.at(-1).year, year);
+  assert.equal(c.history.at(-1).wins, 1);
+  assert.equal(c.history.at(-1).podiums, 1);
+  assert.equal(G.trackIdx, 0);
+  assert.equal(!!c.ended, mode === "final");
+  assert.equal(!!c.offers.length, mode === "expiring");
+  assert.deepEqual(stored.get("season"), { round: 3 });
+  if (mode === "expiring") {
+    G.$("co-back").onclick();
+    assert.equal(G.$("cr-go").textContent, "REVIEW CONTRACT OFFERS");
+    const after = snapshot();
+    G.$("cr-go").onclick();
+    assert.equal(snapshot(), after);
+    assert.equal(G.$("co-back").textContent, "DECIDE LATER");
+  }
 });

@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // ratchets.test.mjs — the size ratchets in tests/data/ratchets.json, checked
 // in-process by tools/check/ratchets.mjs. LOWER a ceiling when you extract
 // (`node tools/check/ratchets.mjs --update`); raising one is a deliberate edit of

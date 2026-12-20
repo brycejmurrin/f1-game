@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // pick-unit-slices — path → nine-slice node matrix (fail-safe → all).
 import { test } from "node:test";
 import assert from "node:assert/strict";

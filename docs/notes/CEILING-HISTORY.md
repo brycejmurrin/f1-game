@@ -1,5 +1,38 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13763 (cursor/paddock-mini-league-13585): Paddock off the boot wall
+
+`js/social/paddock.js` moved to LAZY_RESULTS_SHEET (the title door and `#paddock=` links await `GameResults.ensureLoaded()`; `G.paddock` is a getter). The two entries below are superseded: fragment now `eagerCodeBytes` +1104 (inside the 5000 absorb), `eagerScripts` +0, `typeofGuards` +6 (inside the 10 absorb), `js/game.js` +1 line / +1 gMember.
+`(tree) shellNodes` 2356 → **2361** (+5). The one raise left, pending Bryce's `ratchet-raise`: the PADDOCK title door (`button`, icon `svg` + `path`, two label `span`s), the same shape as every other Play row.
+
+## 2026-12-18 — PR #13763 (cursor/paddock-mini-league-13585): Paddock post/join review fixes
+
+`(tree) eagerCodeBytes` 4154287 → **4154785** (+498). Deliberate raise past the absorb: invite staging, local apply on POST TO PADDOCK, review-driven paths in `paddock.js` / results / title-flow.
+`(tree) typeofGuards` 2328 → **2329** (+1). Deliberate raise past the absorb: guarded `Paddock.decodeResult` in results sheet.
+Fragment: `ratchets.d/cursor--paddock-mini-league-13585.json`.
+
+## 2026-12-18 — PR (cursor/paddock-mini-league-13585): feat(social): Paddock mini-league via links (#13585)
+
+`js/game.js codeLines` 5618 → **5620** (+2). Deliberate raise past the absorb: `G.paddock` getter on the façade.
+`js/game.js gMembers` 254 → **255** (+1). Deliberate raise past the absorb: same façade member.
+`js/game.js lines` 9745 → **9747** (+2). Deliberate raise past the absorb: `paddock` instance beside `daily`.
+`tools/ci/pick-tests.mjs blanketOnlyRoutes` 2 → **3** (+1). Deliberate raise past the absorb: `tools/manifest.cjs` change widens tooling-fast to the full suite.
+`(tree) eagerCodeBytes` 4130527 → **4147514** (+16987). Deliberate raise past the absorb: eager `js/social/paddock.js` (logic + dialog UI) plus title/results wiring.
+`(tree) eagerScripts` 297 → **298** (+1). Deliberate raise past the absorb: paddock module on the boot wall.
+`(tree) gWrites` 293 → **295** (+2). Deliberate raise past the absorb: results/title paddock UI writes.
+`(tree) shellNodes` 2356 → **2361** (+5). Deliberate raise past the absorb: PADDOCK title door and paddock CSS/JS tags.
+`(tree) typeofGuards` 2318 → **2324** (+6). Deliberate raise past the absorb: guarded `Paddock` / `Paddock.Ui` reads.
+Fragment: `ratchets.d/cursor--paddock-mini-league-13585.json`.
+## 2026-12-20 — PR #14093 (cursor/hud-damage-phone-14071-aa53): PHONE_STANDARD helmet.damage preset fields (#14071)
+
+`(tree) eagerCodeBytes` 4058749 → **4058773** (+24). Deliberate raise past the absorb: v4 phone DAMAGE seed carries edge, width, minHeight and textSize like the aligned iPhone HUD preset; measured after sync merge onto deploy tip.
+Fragment: `ratchets.d/cursor--hud-damage-phone-14071-aa53.json`.
+## 2026-12-20 — PR #14089 (cursor/career-review-14076-9d92): career-cross-tab #11027 review season while writer busy
+
+`(tree) assertPins` 8967 → **8968** (+1). Deliberate raise past the absorb: one cross-tab test that REVIEW SEASON opens when the career writer lock is held (#11027).
+`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: same test file.
+Fragment: `ratchets.d/cursor--career-review-14076-9d92.json`.
+
 ## 2026-12-20 — PR #14097 (cursor/sunset-night-arc-nits-14040-9f0b): #14040 sunset-night arc nits
 
 `(tree) eagerCodeBytes` 4055134 → **4055208** (+74). Deliberate raise past the absorb: manifest comment tweak, atmosphere tick reorder, race-settings stageDraft clear, and sunset arc follow-up tests.

@@ -808,6 +808,8 @@ interface GameCtx {
   readonly redFlagRestart: () => boolean;
   /** The day's time-trial plan (js/race/daily-challenge.js). */
   readonly daily: any;
+  /** Friend mini-league API — js/social/paddock.js (#13585). */
+  readonly paddock: any;
   /** Fly a flag by script — level 1-3 holds it at least that high; 0 releases it (js/race/race-control.js hold). */
   readonly holdCaution: (level: number, cause?: string) => number;
   /** Clear race-control, incident and debris ownership before a deterministic episode restart (Scopes "episode" → SimState.clear). */

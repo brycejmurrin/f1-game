@@ -1680,6 +1680,34 @@ test("#11027 G417/G421: an ended career opens its summary while writerRefused, h
   assert.equal(dom.byId("ch-ended").children[0].textContent, "CAREER COMPLETE · 5 SEASONS · 2030", "the summary names the same year");
 });
 
+test("#11027: REVIEW SEASON opens while writerRefused at season done", async () => {
+  const disk = new Map([["apex26.career.driver.0", JSON.stringify(save(0, 100))], ["apex26.careerSlot", JSON.stringify("driver:0")]]);
+  const prep = load({ disk });
+  prep.Career.load(); prep.Career.engage(true); prep.SeasonCal.engage("career");
+  const live = prep.Career.data();
+  live.deal.left = 1;
+  live.season.round = prep.Career.roundsTotal() - 1;
+  const player = { driverId: "haas:0", code: "YOU", team: { id: "haas" }, finished: true, retired: false, cuts: 0, penalty: 0, gridPos: 1 };
+  assert.ok(prep.Career.scoreRound([player], player)?.save.durable);
+  assert.ok(prep.Career.seasonDone());
+  const locks = writerLocks(), clock = writerClock();
+  locks.client().request("apex26-career-writer", { mode: "exclusive", ifAvailable: true }, () => new Promise(() => {}));
+  const h = load({ disk, navigator: { locks: locks.client() }, AbortController, ...clock });
+  await settle(); clock.deadline(); await h.store.mirror.ready;
+  h.Career.load();
+  h.Career.engage(true);
+  assert.ok(h.Career.seasonDone());
+  assert.equal(h.store.careerWriter.state, "busy");
+  const { screen, dom } = careerScreen(h);
+  screen.openHub();
+  assert.equal(dom.byId("cr-go").textContent, "REVIEW SEASON");
+  const shown = [];
+  h.ctx.Screens.go = ((go) => (id, ...a) => { shown.push(id); return go ? go(id, ...a) : undefined; })(h.ctx.Screens.go);
+  dom.byId("cr-go").onclick();
+  assert.equal(shown.at(-1), "career-offers", "read-only review sheet");
+  assert.match(dom.byId("co-title").textContent, /SEASON REVIEW/);
+});
+
 function assertPopulatedCareerLoaded(data, careerV, label) {
   assert.ok(data, label + ": career loaded");
   assert.equal(data.v, careerV, label + ": at CAREER_V");

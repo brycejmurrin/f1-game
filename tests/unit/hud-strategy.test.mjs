@@ -48,7 +48,8 @@ const behindBase = { hasBehind: true, behindInPit: false, stopLeft: true, gapS: 
 test("behindThreat: rival behind due in on fresher rubber while our stop is near", () => {
   const S = load();
   assert.equal(S.behindThreat(behindBase), true);
-  assert.equal(S.behindThreat({ ...behindBase, behindInPit: true }), true, "already in the lane");
+  assert.equal(S.behindThreat({ ...behindBase, behindInPit: true }), false, "already in the lane: past covering, as the engineer (#14135 P6)");
+  assert.equal(S.behindThreat({ ...behindBase, behindInPit: true, lapsToStop: 9, myWear: 0.1 }), false, "the lane never skips our own gates");
   assert.equal(S.behindThreat({ ...behindBase, gapS: 30 }), false, "too far back");
   assert.equal(S.behindThreat({ ...behindBase, behindWear: 0.52 }), false, "not fresher");
   assert.equal(S.behindThreat({ ...behindBase, lapsToStop: 5 }), false, "our stop too far out");
@@ -56,6 +57,9 @@ test("behindThreat: rival behind due in on fresher rubber while our stop is near
   assert.equal(S.behindThreat({ ...behindBase, behindWindow: "P20" }), false, "pit window not this lap");
   assert.equal(S.behindThreat({ ...behindBase, stopLeft: false }), false);
   assert.equal(S.behindThreat(null), false);
+  assert.equal(S.coverReady(behindBase), true);
+  assert.equal(S.coverReady({ ...behindBase, lossS: NaN }), false, "no priced stop (red flag): no cover");
+  assert.equal(S.coverReady({ ...behindBase, lapsToStop: 0 }), false);
 });
 
 test("undercut: car ahead inside the pit-loss window on older tyres", () => {
@@ -163,7 +167,7 @@ test("strategy tick updates honest window and clears tyre warning on changed or 
   assert.match(val("loss"), /EST WINDOW \+3 s/); assert.match(val("next"), /EST TYRES SHORT OF L18/);
   left = 12; S.tick(G, p); assert.equal(val("next"), "L18");
   est = null; left = null; S.tick(G, p);
-  assert.equal(val("loss"), "21 s", "red flag/null estimate never falls back to a window");
+  assert.equal(val("loss"), "--", "red flag/null estimate: no window and no green-flag loss (#14135 P5)");
   assert.equal(val("next"), "L18");
   pl = { next: null, stops: 0 }; left = 1; S.tick(G, p); assert.equal(val("next"), "NO STOP");
 });
@@ -693,6 +697,51 @@ test("STRATEGY + PitDelta: BOX / STAY OUT / COVER apply the pit/plan act and the
   r.calls.length = 0; r.said.length = 0;
   assert.equal(r.S.reply("box"), null, "a hidden strip does nothing");
   assert.deepEqual(r.calls, []);
+});
+
+test("STRATEGY + PitDelta: our own stop inside one sector hides a stale strip and BOX arms nothing (#14135 P1)", () => {
+  const r = stratRig();
+  r.S.tick(r.G, r.p);
+  assert.equal(r.row("reply").hidden, false, "precondition: a live delta painted");
+  // The stop: in the lane, served, back out on a fresh set. Same lap, same sector key.
+  r.p.pitState = "lane"; r.S.tick(r.G, r.p);
+  r.p.pitState = "none"; r.p.tyreWear = 0;
+  r.G.pits.planInfo = () => ({ next: null, code: "", stops: 1, lapsToStop: null });
+  r.S.tick(r.G, r.p);
+  assert.equal(r.row("reply").hidden, true, "no stop left: no strip");
+  assert.equal(r.row("ucd").hidden, true);
+  assert.equal(r.row("ocd").hidden, true);
+  r.calls.length = 0; r.said.length = 0;
+  assert.equal(r.S.reply("box"), null);
+  assert.deepEqual(r.calls, [], "BOX must not arm an unplanned second stop");
+});
+
+test("STRATEGY + PitDelta: reply() re-reads the plan before it arms (#14135 P1)", () => {
+  const r = stratRig();
+  r.S.tick(r.G, r.p);
+  r.G.pits.planInfo = () => ({ next: null, code: "", stops: 1, lapsToStop: null });   // stop done, no tick yet
+  assert.equal(r.S.reply("box").stale, true);
+  assert.equal(r.S.reply("cover").ok, false);
+  assert.deepEqual(r.calls, [], "nothing armed");
+  assert.deepEqual(r.said, [], "nothing said: no NEGATIVE for a lane that is open");
+});
+
+test("STRATEGY + PitDelta: under a red flag the cues and deltas hide, no green-flag loss (#14135 P5)", () => {
+  const r = stratRig();
+  r.b.lap = 13; r.G.pits.windowOf = (c) => (c === r.b ? "P13" : "");   // a live COVER too
+  r.S.tick(r.G, r.p);
+  assert.equal(r.row("cov").hidden, false, "precondition: cover live");
+  assert.equal(r.row("reply").hidden, false);
+  r.G.cautionLevel = () => 4;
+  r.G.pits.estimate = () => null;   // PitLane.estimate at flag >= 4
+  r.G.pits.lossS = () => 21;        // the green-flag fallback the panel must not use
+  r.S.tick(r.G, r.p);               // same sector
+  assert.equal(r.val("loss"), "--");
+  assert.equal(r.row("uc").hidden, true);
+  assert.equal(r.row("cov").hidden, true);
+  assert.equal(r.row("ucd").hidden, true);
+  assert.equal(r.row("ocd").hidden, true);
+  assert.equal(r.row("reply").hidden, true);
 });
 
 test("STRATEGY + PitDelta: a closed lane is said, not silent", () => {

@@ -74,12 +74,32 @@ const PitDelta = (function () {
   }
   /** The reply strip shows only while a delta is live. */
   const live = (uc, oc) => !!(uc || oc);
+  /** Between sector repaints (#14135 P1): forget a painted delta whose fight is
+   *  gone (our own stop done, the rival changed or out of reach, a red flag),
+   *  hide its row, and show the strip only while one is live and we are not
+   *  mid-stop. dl: the panel's { uc, oc, ucWho, ocWho }; uc/oc: this tick's
+   *  deltas; nodes: its ucdRow/ocdRow/replyRow. True when a delta went. */
+  function settle(dl, uc, oc, ahead, behind, nodes, mid) {
+    let gone = false;
+    if (dl.uc && (!uc || dl.ucWho !== ahead)) { dl.uc = dl.ucWho = null; nodes.ucdRow.hidden = gone = true; }
+    if (dl.oc && (!oc || dl.ocWho !== behind)) { dl.oc = dl.ocWho = null; nodes.ocdRow.hidden = gone = true; }
+    const hide = mid || !live(dl.uc, dl.oc);
+    if (nodes.replyRow.hidden !== hide) nodes.replyRow.hidden = hide;
+    return gone;
+  }
 
   /** One radio reply. ctx: { plan: PitLane.planInfo row, laps, who }. Returns
    *  { ok, action } — the pit/plan act done; the engineer says the line. */
   function apply(action, G, player, ctx) {
     const pits = G && G.pits;
     if (!pits || !player || ACTIONS.indexOf(action) < 0) return { ok: false, action };
+    // The plan is re-read at the tap (#14135 P1): a strip painted before our own
+    // stop must never arm a second one. No stop left: nothing done, nothing said.
+    if (pits.planInfo) {
+      const now = pits.planInfo(player);
+      if (!now || now.next == null) return { ok: false, action, stale: true };
+      ctx = { ...ctx, plan: now };
+    }
     const stops = ctx && ctx.plan && fin(ctx.plan.stops) && ctx.plan.stops > 0 ? ctx.plan.stops : null;
     const pinned = pits.pinnedStops ? pits.pinnedStops() : null;   // never create a persistent pin (see THE PIN)
     const pin = () => { if (stops != null && pinned != null && pits.setPinnedStops) pits.setPinnedStops(stops); };
@@ -97,10 +117,11 @@ const PitDelta = (function () {
    *  LAZY_RACE_SESSION (tools/manifest.cjs), so it is always there with PitDelta. */
   function answer(action, G, player, ctx) {
     const res = apply(action, G, player, ctx);
+    if (res.stale) return res;
     RaceEngineer.confirm(G, action, { who: ctx && ctx.who || "", laps: ctx && ctx.laps || 0, refused: !res.ok });
     return res;
   }
 
   return Object.freeze({ PACE_PER_WEAR_S, COLD_OUTLAP_S, MAX_LAPS, ACTIONS,
-    undercutDelta, overcutDelta, fmt, sectorKey, createGate, live, apply, answer });
+    undercutDelta, overcutDelta, fmt, sectorKey, createGate, live, settle, apply, answer });
 })();

@@ -39,12 +39,13 @@ function load({ appearance = false } = {}) {
     seedDom(ctx);   // appearance-opts reads speed units through Dom.oneOf at eval
   }
   for (const f of ["js/core/mat4.js", ...(appearance ? ["js/ui/appearance-opts.js"] : []), "js/physics/consts.js", "js/data/teams.js",
-                   "js/car/parts.js", "js/physics/tyre-model.js", "js/race/race-control.js", "js/race/engineer.js"]) {
+                   "js/car/parts.js", "js/physics/tyre-model.js", "js/race/race-control.js",
+                   "js/ui/hud-strategy.js", "js/race/engineer.js"]) {   // HudStrategy: the shared threat predicate (#14135 P6)
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
-  return { E: vm.runInContext("RaceEngineer", ctx), T: vm.runInContext("TyreModel", ctx), ctx };
+  return { E: vm.runInContext("RaceEngineer", ctx), T: vm.runInContext("TyreModel", ctx), HS: vm.runInContext("HudStrategy", ctx), ctx };
 }
-const { E, T } = load();
+const { E, T, HS } = load();
 
 // A G stand-in with the tyre model armed. The engineer reads it and nothing else.
 // `heard` is the banner's verdict: real announce() returns false when the line
@@ -564,7 +565,7 @@ test("no 'take a lap' for cold tyres on the only lap there is (qualifying, a one
 test("our own stop answers a rival's latched undercut: no BOX NOW on the out-lap", () => {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
   seedLog(ctx); ctx.window = ctx;
-  for (const f of ["js/core/mat4.js","js/physics/consts.js","js/data/teams.js","js/car/parts.js","js/physics/tyre-model.js","js/race/race-control.js","js/race/engineer.js"])
+  for (const f of ["js/core/mat4.js","js/physics/consts.js","js/data/teams.js","js/car/parts.js","js/physics/tyre-model.js","js/race/race-control.js","js/ui/hud-strategy.js","js/race/engineer.js"])
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const E = vm.runInContext("RaceEngineer", ctx), T = vm.runInContext("TyreModel", ctx);
   const said = [];
@@ -864,4 +865,33 @@ test("the threat gap floors our speed at 0.26 x vTop, not 1 m/s (#6611 RW5)", ()
   G.pits = { estimate: () => ({ lossS: 20, marginS: 0 }), windowOf: (o) => (o === behind ? "P6" : "") };
   // 52 m / max(0, 26) = 2 s, inside lossS + 2. The raw divisor of 1 read 52 s and dropped the threat.
   assert.equal(eng.senseOf(c).threat, "LEC");
+});
+
+test("the radio THREAT and the STRATEGY panel's COVER row are one predicate (#14135 P6)", () => {
+  const { eng, tyres, G } = sessionFor();
+  const c = carOn(tyres, { wear: 0.6, prog: 100000, speed: 70, lastLap: 90 });
+  c.lap = 5;
+  c.pitPlan = { stops: 1, seq: ["medium", "hard"], lapsAt: [7], stints: [7, 18] };
+  const behind = { code: "LEC", prog: 100000 - 70 * 4, lap: 5, pitState: "none" };
+  G.cars = [c, behind];
+  G.track = { total: 5386 };
+  G.pits = { estimate: () => ({ lossS: 20, marginS: 0 }), windowOf: (o) => (o === behind ? "P6" : "") };
+  // The panel's view of the same scene (js/ui/hud-strategy.js tick builds exactly this).
+  const hud = () => HS.behindThreat({ hasBehind: true, behindInPit: !!(behind.pitState && behind.pitState !== "none"), stopLeft: true,
+    gapS: 4, lossS: 20, myWear: tyres.spent(c), behindWear: tyres.spent(behind), lapsToStop: c.pitPlan.lapsAt[0] - c.lap,
+    behindWindow: G.pits.windowOf(behind), behindLap: behind.lap });
+  const agree = (why) => assert.equal(!!eng.senseOf(c).threat, hud(), why);
+  agree("due in next lap: both call it");
+  assert.equal(hud(), true);
+  behind.pitState = "lane"; agree("already in the lane: neither (it was the HUD's early return)");
+  assert.equal(hud(), false);
+  behind.pitState = "none";
+  c.pitPlan.lapsAt = [9]; agree("our stop four laps out, past THREAT_REACH: neither");
+  assert.equal(hud(), false);
+  c.pitPlan.lapsAt = [7];
+  G.pits.windowOf = () => "P9"; agree("their window three laps out: neither");
+  G.pits.windowOf = (o) => (o === behind ? "P6" : "");
+  behind.tyreWear = c.tyreWear;   // as worn as ours
+  agree("the rival is not on fresher rubber: neither");
+  assert.equal(hud(), false);
 });
