@@ -1,0 +1,13 @@
+{
+  "files": {
+    "js/render/three/tsl-lit.js": {
+      "lines": 12
+    },
+    "js/track/core/mesh.js": {
+      "lines": 5
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 168
+  }
+}

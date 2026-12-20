@@ -361,6 +361,8 @@
     const grooveKn4 = Array.from({ length: GROOVE_N / 4 }, () => new THREE.Vector4());
     U.grooveKn = uniformArray(grooveKn4);
     U.grooveK = uniform(0.0);
+    // #13588: frame.rubberLevel (js/race/rubber-level.js) scales the baked racing-line band; 1 = the bake.
+    U.rubberLevel = uniform(1.0);
     let grooveFilled = false;
     const LSB = typeof LampStreak !== "undefined" ? LampStreak.tslBind(THREE, TSL, U, ctx && ctx.isMobile !== undefined ? !!ctx.isMobile : !!(window.GLX && window.GLX.isMobile)) : null;   // #13587 lamp streaks
     if (ctx.brakeSpill) U.brakeSpillCount = uniform(0.0);
@@ -474,6 +476,8 @@
       U.lampFog.value = frame.lampFog != null ? frame.lampFog : 0;
       if (U.silverstoneSurface) U.silverstoneSurface.value = frame.trackId === "silverstone" ? 1 : 0;
       U.wetness.value = frame.wetness != null ? frame.wetness : 0;
+      const rl = frame.rubberLevel;
+      U.rubberLevel.value = rl >= 0 && rl <= 1 ? rl : 1;
       syncWetSegs(frame);
       U.rain.value = frame.rain != null ? frame.rain : 0;
       U.time.value = frame.time != null ? frame.time : 0;
@@ -1860,6 +1864,14 @@
 
         const albedo = vec3(albedoIn).toVar();
         if (cs) CSN.applyAO(cs, albedo);   // carSurf panel-line occlusion
+        // #13588: mesh.js bakes colour x (1 - 0.14 band), band in the id fraction (16 + 0.4 band). Level 1 = the bake.
+        if (trkA) {
+          If(floor(matA.add(0.5)).equal(16.0).and(trkA.z.greaterThan(0.5)), () => {   // ground id, not a car surfaceId
+            const band = clamp(matA.sub(16.0).div(0.4), 0.0, 1.0).toVar();
+            const baked = band.mul(0.14).oneMinus();
+            albedo.mulAssign(band.mul(U.rubberLevel).mul(0.14).oneMinus().div(baked));
+          });
+        }
 
         // procedural ground texture + patches + cracks (js/render/glx/shaders/glsl-lit.js)
         const patchM = float(0.5).toVar();

@@ -110,3 +110,81 @@ test("a circuit without the flag hands null (the lit program turns the branch of
   try { T.build(T.LIST.find((d) => d.id === "spa")); } finally { delete G.setTrackWear; }
   assert.deepEqual(seen, [null]);
 });
+
+// ── #13588 lap-by-lap rubber evolution: RubberLevel (js/race/rubber-level.js) from lap counters, START..1, quantised,
+// deterministic, session reset; mesh.js carries the baked band in the asphalt id's fraction; tsl-lit.js rescales it. ──
+const rsrc = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+const rctx = vm.createContext({ Math });
+vm.runInContext(rsrc("js/race/rubber-level.js") + "\nthis.RubberLevel = RubberLevel;", rctx, { filename: absSrc("js/race/rubber-level.js") });
+const R = rctx.RubberLevel;
+
+test("#13588 lap 1 of a session starts at 40% of the band, the last lap of the field reaches 100%", () => {
+  assert.equal(R.START, 0.4);
+  assert.equal(R.level({ lapCounts: [0, 0, 0], totalLaps: 50 }), 0.4);
+  assert.equal(R.level({ lapCounts: [50, 50, 50], totalLaps: 50 }), 1);
+  assert.equal(R.level({ lapCounts: [60, 51, 50], totalLaps: 50 }), 1, "cool-down laps add nothing past the race");
+});
+
+test("#13588 the level rises monotonically with the field's completed laps", () => {
+  let prev = -1;
+  for (let lap = 0; lap <= 20; lap++) {
+    const l = R.level({ lapCounts: Array(20).fill(lap), totalLaps: 20 });
+    assert.ok(l >= prev && l >= R.START && l <= 1, `lap ${lap}: ${l}`);
+    prev = l;
+  }
+  assert.equal(R.level({ lapCounts: Array(20).fill(10), totalLaps: 20 }), 0.4 + 0.6 * 0.5);
+});
+
+test("#13588 the field counts, not the leader: a lapped car holds the level back", () => {
+  const lead = R.level({ lapCounts: [10, 10], totalLaps: 10 });
+  const lapped = R.level({ lapCounts: [10, 2], totalLaps: 10 });
+  assert.ok(lapped < lead);
+  assert.equal(R.fieldLaps([10, 2, -1, NaN, 3.7], 10), 15);
+});
+
+test("#13588 deterministic and quantised: peers with the same counters or the same race clock draw the same road", () => {
+  const a = R.fromClock(1234.5, 80, 50), b = R.fromClock(1234.5, 80, 50);
+  assert.equal(a, b);
+  // A peer a few frames behind lands in the same 1/64 step.
+  assert.equal(R.fromClock(1000, 80, 50), R.fromClock(1000.05, 80, 50));
+  const q = (R.fromClock(1234.5, 80, 50) - R.START) / (1 - R.START) * R.STEPS;
+  assert.ok(Math.abs(q - Math.round(q)) < 1e-9, "on a 1/STEPS step");
+  assert.equal(R.fromClock(0, 80, 50), R.START);
+  assert.equal(R.fromClock(80 * 50 + 99, 80, 50), 1);
+});
+
+test("#13588 a new session resets to START; bad input never throws or leaves 0..1", () => {
+  assert.equal(R.level({ lapCounts: [], totalLaps: 5 }), R.START);
+  assert.equal(R.level(null), R.START);
+  assert.equal(R.level({ lapCounts: [3], totalLaps: 0 }), R.START);
+  assert.equal(R.fromClock(NaN, 80, 50), R.START);
+  assert.equal(R.fromClock(10, 0, 50), R.START);
+  assert.equal(R.fromProgress(-3), R.START);
+  assert.equal(R.fromProgress(7), 1);
+});
+
+test("#13588 start and end darkening: 40% of the baked band at START, all of it at 1", () => {
+  // tsl-lit.js: albedo x (1 - 0.14 band level) / (1 - 0.14 band) over the baked (1 - 0.14 band).
+  const shade = (band, level) => 1 - 0.14 * band * level;
+  assert.equal(shade(1, 1), 0.86, "level 1 is today's bake");
+  assert.ok(Math.abs(shade(1, R.START) - (1 - 0.14 * 0.4)) < 1e-12);
+  assert.equal(shade(0, R.START), 1, "off the line nothing changes");
+});
+
+test("#13588 a built road: asphalt band fractions are in [0, 0.4], the colour matches the band, no other id moves", () => {
+  const Tracks = buildContext(null, { quiet: true });
+  const track = Tracks.build(Tracks.LIST.find((d) => d.id === "monza"));
+  const { mat, col } = track.roadGeo;
+  let banded = 0;
+  for (let i = 0; i < mat.length; i++) {
+    const m = mat[i], id = Math.round(m), f = m - id;
+    if (id !== 16) { assert.equal(f, 0, `non-asphalt id ${m} at ${i}`); continue; }
+    assert.ok(f >= 0 && f <= 0.4 + 1e-9, `asphalt fraction ${f} at ${i}`);
+    if (f > 0.39) {
+      banded++;
+      // A full-band vertex is darker than the asphalt base by ~14% (grain +-0.008, dust column x1.07).
+      assert.ok(col[i * 3 + 1] < track.asphaltCol[1] * 0.93 + 0.01, `full-band colour at ${i}`);
+    }
+  }
+  assert.ok(banded > 100, `${banded} full-band vertices`);
+});

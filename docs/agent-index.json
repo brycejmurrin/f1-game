@@ -5120,6 +5120,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/rubber-level.js",
+      "global": "RubberLevel",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/session-entry.js",
       "global": "SessionEntry",
       "roster": "tag"

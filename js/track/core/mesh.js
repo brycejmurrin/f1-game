@@ -28,6 +28,8 @@ const TrackMesh = (function () {
     return cross(r, t);
   }
   const hash = (i) => { let x = __M.sin(i * 12.9898) * 43758.5453; return x - __M.floor(x); };
+  // #13588: tsl-lit.js repeats both literals (0.14, 0.4).
+  const RUBBER_DARK = 0.14, RUBBER_MAT_FRAC = 0.4;
 
   // Cross-track banking offset (metres along the node's up axis) at lateral
   // offset `o` from the centreline. THE single source of truth for the pivot:
@@ -616,15 +618,18 @@ const TrackMesh = (function () {
     // ignored the line and the rubber sat mid-road through every corner. Vertex
     // colour only: no car reads it (docs/PHYSICS.md §Curvature channels, the
     // mesh.js surface row). A strip decal along the line is the finer follow-up.
+    // #13588: the band also rides the asphalt id's fraction (rounds to 16); TLX rescales it by frame.rubberLevel.
     const lineX = track.line && track.line.length === n ? track.line : null;
+    let wearBand = 0;
     const wearF = (v, k, o) => {
       const dustColumn = (v === 4 || v === 9) && hw[k] - Math.abs(o) <= 0.3;
       const f = dustColumn ? 1.07 : 1.0;
-      if (!lineX) return (v >= 5 && v <= 8) ? f * 0.86 : f;
+      if (!lineX) { wearBand = (v >= 5 && v <= 8) ? 1 : 0; return f * (1 - RUBBER_DARK * wearBand); }
       const d = __M.abs(o - lineX[k]);
       const band = d < 1.2 ? 1 : d > 4.0 ? 0 : (4.0 - d) / 2.8;
       const off = d < 4.5 ? 0 : d > 7.0 ? 1 : (d - 4.5) / 2.5;
-      return f * (1 - 0.14 * band + 0.035 * off);
+      wearBand = band;
+      return f * (1 - RUBBER_DARK * band + 0.035 * off);
     };
     // THE ROAD'S OWN VERGE IS GRASS — and on the pit side, inside the complex,
     // that is the green strip between the racing surface and the pit wall. It
@@ -721,7 +726,7 @@ const TrackMesh = (function () {
           // asphalt running surface: racing-line wear + subtle aggregate grain
           const f = wearF(v, k, o), grain = (hash(k * 13 + v) - 0.5) * 0.016;
           c = [asphalt[0] * f + grain, asphalt[1] * f + grain, asphalt[2] * f + grain];
-          m = MAT.ASPHALT;
+          m = MAT.ASPHALT + RUBBER_MAT_FRAC * wearBand;
         }
         col.push(c[0], c[1], c[2]);
         mat.push(m);
