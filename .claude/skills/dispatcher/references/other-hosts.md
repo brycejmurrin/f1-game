@@ -40,17 +40,25 @@ Codex and Cursor have none of these: GitHub is the whole bus and Bryce launches 
 A Codex thread may orchestrate in parallel with Claude or as the fallback when Claude is unused or out of usage
 ([D-083](../../../../docs/DECISIONS.md)). It runs the checkpoint loop below and these verbs:
 
-- **Launch a worker that owns a PR** = a separate Codex Cloud task: claim the issue first (`claims #<n> — codex:<task>`),
-  then `codex cloud exec --env <id> --branch <base> "<brief>"`. The only output is the task URL; record it in the
-  claim. `codex cloud status <task>` exits 1 until the task is READY; `codex cloud list --json` lists them. Launch at
-  most `admit N` per checkpoint (`status-board.mjs`). The orchestrator's container needs a Codex login
-  (`tools/env/codex-login.mjs`) and a Codex Cloud environment for the repo; never write the login into the repo or a log.
-  One call does it: `node tools/ci/codex-launch.mjs --issue <n> --env <id> [--base <b>] [--dry-run]` (claim, admit
-  cap, exec, task URL into the claim, release on a failed launch; `--status` maps claims to `codex cloud list`).
+- **Launch a worker that owns a PR** with `node tools/ci/codex-launch.mjs --issue <n> [--env <id>]
+  [--base <b>] [--dry-run]`. It checks the `admit N` allowance, claims the issue, launches the worker,
+  and records the returned URL on the claim. A failed launch releases the claim. In `f1-game-dev`, the
+  default environment ID comes from `APEX_CODEX_CLOUD_ENV_ID` and the pinned Lightsail gateway runs
+  `codex exec --cloud`. The gateway brief names the target base branch. Modern Cloud exec has no
+  `--branch` or `--attempts` flag. `--transport cli` or an explicit `CODEX_BIN` selects the legacy transport
+  unless `--transport gateway` is given. `--status [--issue <n>]` uses the selected transport to list threads
+  or map claims to status.
+- **Launch, check, or message a sibling without a PR claim** with
+  `python3 tools/env/codex-cloud-gateway.py exec --prompt-file <brief> --detach --json`,
+  `list --json`, `status <thread_id> --json`, or
+  `resume <thread_id> --prompt <text> --detach --json`. Use a saved `<accountUUID>~asenvcfg_...`
+  environment ID. The helper uses the gateway's existing ChatGPT sign-in and returns the direct
+  `https://chatgpt.com/local/<thread_id>` URL. Open it in Safari if Recents omits the CLI-launched
+  thread ([openai/codex#65731](https://github.com/openai/codex/issues/65731)).
 - **One checkpoint** = `node tools/ci/orch-cycle.mjs --host codex` as one background job when Bryce types `tick`; its rotation record on #1780 is an ```` ```orchestrator ```` block with `session: codex:<thread-or-task-id>`, which `orch-restore` and `brief.mjs orchestrator` list but never route a `send_message` to.
 - **A read-only helper inside the turn** = a native subagent from `.codex/agents` (verifier, hunter, triage, reviewer).
-- **Steer a running worker** = GitHub only (Hand-off `next:` or an `orchestrator:` PR comment): the CLI cannot
-  message a cloud task.
+- **Steer a PR-owning worker** through GitHub (Hand-off `next:` or an `orchestrator:` PR comment) so the
+  decision is recorded. Use the gateway resume command for direct follow-ups on sibling threads.
 - **Ask Bryce** = in its own chat with links and copy-paste blocks while he is chatting with it; otherwise
   `needs-decision` + one comment.
 - **Routine `config-ok`** = allowed once it has posted `ACTIVE` or `FALLBACK` on [#8679][Bus issue] and the gate can

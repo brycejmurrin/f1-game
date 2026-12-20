@@ -798,6 +798,7 @@ Container bootstrap: browsers and the Cursor Cloud install.
 | **env/apex-memory.mjs** | List, show, and retire `.claude/memory` topic files from any host; no assume-unchanged. | agent-config |
 | **env/chat-mcp-service.mjs** | Idempotent private tunnel startup, bounded restart supervision and environment readiness diagnostics. | mcp-probe |
 | **env/cloud-agent-install.sh** | Cursor Cloud dashboard `install`: best-effort mesa/vulkan/xvfb, then `install-browsers.sh`, then the MCP clones. | check-changes |
+| **env/codex-cloud-gateway.py** | Launch, resume and inspect sibling Codex Cloud threads through the pinned Apex Lightsail gateway. | dispatcher |
 | **env/codex-cloud-history.py** | Export archived or selected Codex Cloud transcripts and native subagents through read-only history APIs. | — |
 | **env/codex-login.mjs** | Codex CLI device-auth helper: background login, prints only URL + code; --status, --deps (exporter websockets). | steward |
 | **env/codex-setup.sh** | Install dependencies, configure Git hooks, and refresh the Codex skill mirror. | — |
@@ -870,7 +871,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/ci-select-specs-step.sh** | The CI "select specs for this change" step body: base via `ci-resolve-before.sh`, then `select-specs.mjs --since`. |
 | **ci/ci-verdict.mjs** | Aggregate GitHub Actions `needs` results into one required-check verdict. |
 | **ci/claim.mjs** | Claims an issue before any edit: refuses an older claim or another open PR closing it, then comment + label. |
-| **ci/codex-launch.mjs** | Codex orchestrator launch (D-083): claim the issue, admit-capped `codex cloud exec`, task URL into the claim. |
+| **ci/codex-launch.mjs** | Launch a claimed Codex Cloud worker through the pinned gateway or legacy CLI and record its URL. |
 | **ci/config-carry.mjs** | Land PRs whose sync voided config-ok: carry (tip merges only, own config change unmoved) or re-read. |
 | **ci/coverage-merge.mjs** | Merges raw V8 coverage (APEX_JS_COVERAGE browser runs + NODE_V8_COVERAGE) into one lcov/html report. |
 | **ci/debug-unit.mjs** | Wrapper: npm run debug:unit -- <file> loads vm-debug-preload so vm-loaded js/ is file://-debuggable. |
