@@ -924,6 +924,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/push.mjs** | Pushes the current branch alone (`git push -u origin <b>`), retries a network error 4× with backoff, ends `= push`. |
 | **ci/queue-depth.mjs** | Informational queue gauge, never a push hold: queued + running JOBS by OS vs 40 Linux / 5 macOS slots. |
 | **ci/ratchet-explain.mjs** | Ratchet triage: --changed prints deltas, CEILING-HISTORY need, and carve candidates; writes nothing. |
+| **ci/ratchet-fix-hint.mjs** | Ratchet fix hint: per over-ceiling file prints FIX-HINT, the delta and the top 3 carve candidates; writes nothing. |
 | **ci/rate-limit.mjs** | One `= rate_limit` line: REST core / search / graphql remaining for the calling token; hourly JSONL log. |
 | **ci/ready-sweep.mjs** | Stale-`ready` sweep (reads only): each ready issue's `file:line` cites against the tree, and the "ready over cap" row. |
 | **ci/retro-stats.mjs** | Retro numbers: sync merge-tree conflict replay, Actions job queue waits, train boarding gaps, transcript tallies. |

@@ -1459,6 +1459,8 @@
     "tests/unit/ratchet-book-own-e2e.test.mjs",
     "// #13524 PR 4: ratchet-explain --changed prints deltas, CEILING-HISTORY need and carve candidates.",
     "tests/unit/ratchet-explain.test.mjs",
+    "// #13994: ratchet-fix-hint prints FIX-HINT, the over delta and the top 3 carve candidates (injected rows).",
+    "tests/unit/ratchet-fix-hint.test.mjs",
     "// Two PRs auto-raising one module's ceiling merge clean (ratchets.d fragments, #2291).",
     "tests/unit/ratchet-merge-hotspot.test.mjs",
     "tests/unit/ratchets-exact-drop.test.mjs",
