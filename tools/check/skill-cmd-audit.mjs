@@ -116,5 +116,6 @@ if (isMain(import.meta.url)) {
   const issues = auditSkills(root);
   if (argv.includes("--json")) console.log(JSON.stringify(issues, null, 1));
   else if (issues.length) console.log(issues.map(formatIssue).join("\n"));
+  else console.log("skill-cmd-audit: ok — no bare or stale script citations in skills");
   process.exit(issues.length ? 1 : 0);
 }

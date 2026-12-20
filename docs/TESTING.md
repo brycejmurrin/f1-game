@@ -900,6 +900,16 @@ Suppressions live in `.github/actionlint.yaml`, `.github/zizmor.yml` and inline 
 rejects a blanket ignore or a reasonless one. TLX is not checked (TSL node graphs have no static shader stage), and WGSL
 authority stays `tools/gfx/wgx-validate.mjs`. Evidence: `docs/notes/SKILL-MCP-SCOUT-2026-10-18.md` §Adopted.
 
+### Type checks (`npm run typecheck`)
+
+| Command | What it runs |
+|---|---|
+| `npm run typecheck` | `node tools/check/check-gctx.mjs && node tools/check/check-js-types.mjs` (pinned by `check-js-types.test.mjs`) |
+| `node tools/check/check-gctx.mjs` | holds `types/game-ctx.d.ts` to the real `G` façade (espree), then the full tsc G-reference sweep (~13 s); `--no-tsc` runs the parity leg only |
+| `node tools/check/check-js-types.mjs` | tsc over the files that opt in with `// @ts-check` (`docs/notes/CHECKJS-ROLLOUT-2026-10-18.md`) |
+
+The unit tests `game-ctx-surface`, `game-ctx-closed` and `check-js-types` cover the same ground in the node groups.
+
 ### WebKit leg (iPhone-path proxy) — #2705
 
 The default browser projects use Chromium. The opt-in `webkit` project exercises

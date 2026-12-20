@@ -716,6 +716,6 @@ const VisorOptics = (function () {
 
   // camBasis / projectDir (VisorLight) and LEVEL / FRINGE stay module-private: no js/ or test reader used public forms.
   const { sunFacing, lampAdapt, peekGlintPool, peekCoverage } = VisorLight;
-  return { bind, setCockpitOccluder, tick, clear, captureLight, capturePort, captureSnapshot, lightField, frameLens, folded, stats, blendMode, lightMap, sunFacing, lampAdapt, portPath, portBox, portImage, tintRGB, BEAMS, MAX_GLINTS, sceneFromG, peekGlintPool, peekCoverage };
+  return { bind, ctx: () => _G, setCockpitOccluder, tick, clear, captureLight, capturePort, captureSnapshot, lightField, frameLens, folded, stats, blendMode, lightMap, sunFacing, lampAdapt, portPath, portBox, portImage, tintRGB, BEAMS, MAX_GLINTS, sceneFromG, peekGlintPool, peekCoverage };
 })();
 Object.freeze(VisorOptics);

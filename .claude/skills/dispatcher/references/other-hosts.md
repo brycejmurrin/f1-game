@@ -40,6 +40,9 @@ Codex and Cursor have none of these: GitHub is the whole bus and Bryce launches 
 A Codex thread may orchestrate in parallel with Claude or as the fallback when Claude is unused or out of usage
 ([D-083](../../../../docs/DECISIONS.md)). It runs the checkpoint loop below and these verbs:
 
+- **Before independent dispatch**, verify CLI connectivity with `codex cloud list --limit 1 --json` and confirm
+  the target in the CLI catalog. A running computer ID, schedule or local login cannot prove submission works.
+  On denial report the gap before claiming. Continue already assigned local work.
 - **Launch a worker that owns a PR** = a separate Codex Cloud task: claim the issue first (`claims #<n> — codex:<task>`),
   then `codex cloud exec --env <id> --branch <base> "<brief>"`. The only output is the task URL; record it in the
   claim. `codex cloud status <task>` exits 1 until the task is READY; `codex cloud list --json` lists them. Launch at
@@ -121,6 +124,8 @@ Cursor P4/P5 landed in #7863. It implements `GH_TOKEN` identity cleanup and depl
 
 ## Native Codex delegation
 
+- For a substantial assignment, delegate independent work under the [Codex child contract](../../steward/references/codex-child.md).
+  Keep coupled edits and LIGHT checks with the parent. Check the current host's actual slots and role support.
 - Use the existing [role cards](../../../agents/README.md) as briefs. For example, assign `worker` for a scoped implementation,
   `code-hunter` for one audit slice, and `finding-verifier` to validate a claim. The host controls agent capabilities.
 - Confirm native collaboration is exposed. Give each child the goal, exact checkout and base SHA, owned and forbidden paths,

@@ -2007,12 +2007,28 @@ for (const p of [1, 0.469]) {
   });
 }
 
-test("game.js hands wantBoost and defendPull the pace envelope (vTop)", () => {
+// #14037 (#13128 R3): the envelope game.js hands wantBoost and defendPull, read off the live bags in a VM race at two
+// PACE values (was a source regex on `_aiBoost.vTop = vT`). Dropping or mis-wiring the vTop() feed fails it.
+test("game.js hands wantBoost and defendPull the pace envelope (vTop = PACE·VMAX), VM race at two PACE", async () => {
+  const h = await createGame({ track: "monza" });
+  try {
+    const VMAX = h.sandbox.PhysicsConsts.VMAX;
+    for (const pace of [0.7, 1.2]) {
+      h.apex.setPhysics({ pace });
+      await h.race("monza");
+      const A = h.sandbox.AiDrive, wb = A.wantBoost, dp = A.defendPull, boost = [], defend = [];
+      A.wantBoost = (b) => { boost.push(b.vTop); return wb(b); };
+      A.defendPull = (b) => { defend.push(b.vTop); return dp(b); };
+      try { h.step(1200, 1 / 60); } finally { A.wantBoost = wb; A.defendPull = dp; }
+      assert.ok(boost.length > 0 && defend.length > 0, `pace ${pace}: wantBoost ${boost.length}, defendPull ${defend.length} calls`);
+      for (const v of boost) assert.ok(Math.abs(v - pace * VMAX) < 1e-9, `pace ${pace}: wantBoost vTop ${v}, want ${pace * VMAX}`);
+      for (const v of defend) assert.ok(Math.abs(v - pace * VMAX) < 1e-9, `pace ${pace}: defendPull vTop ${v}, want ${pace * VMAX}`);
+    }
+  } finally { h.close(); }
+});
+
+test("game.js hands brakeTarget the pace scale", () => {
   const game = readFileSync(new URL("../../js/game.js", import.meta.url), "utf8");
-  // updateCar reads vTop() once per car step into `vT` (PERF-HUNT-2 S4); either spelling is the envelope.
-  assert.match(game, /_aiBoost\.vTop = (?:vTop\(\)|vT);/, "wantBoost's tolerances need vTop");
-  assert.match(game, /_aiDefend\.vTop = (?:vTop\(\)|vT);/, "defendPull's not-closing gate needs vTop");
-  if (/\.vTop = vT;/.test(game)) assert.match(game, /\bconst vT = vTop\(\)/, "vT is vTop()");
   assert.match(game, /_aiBr\.pace = driveTune\.PACE; _aiBr\.vmax = VMAX/, "brakeTarget reads vScale from pace");
 });
 
