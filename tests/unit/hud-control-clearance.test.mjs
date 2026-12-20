@@ -11,11 +11,22 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { analyzeOverlap, overlapArea } from "../../tools/lib/hud-geometry.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
+import vm from "node:vm";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 
 const CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
 const HUD_JS = fs.readFileSync(path.join(ROOT, "js/ui/hud.js"), "utf8")
   + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8");
 const RULES = cssRules(CSS);
+const vmSrc = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
+const ALL_TOKENS = (() => {
+  const t = {};
+  for (const [, k, v] of fs.readFileSync(path.join(ROOT, "css/tokens.css"), "utf8").matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)) if (!(k in t)) t[k] = v.trim();
+  return t;
+})();
 
 const box = (key, role, x, y, w, h, round = false) => ({
   key, role, visible: true, exists: true,
@@ -105,26 +116,138 @@ test("analyzeOverlap: survey clash shapes are the failure mode we clear", () => 
 });
 
 
-test("joint dock height cap preserves default pedals and stays monotonic at larger requests", () => {
-  const body = HUD_JS.match(/const heightCap = \(height, topMax = 1\.5\) => \{([\s\S]*?)\n    \};/);
-  assert.ok(body, "the real fitHud joint height solver is present");
-  const capFor = (controlsRoom, height, topMax = 1.5) => Function("controlsRoom", "height", "topMax", body[1])(controlsRoom, height, topMax);
-  assert.equal(capFor(350, 236), 1.25, "844×390's tall button-steer column retains its default 90px pedals");
-  assert.ok(capFor(350, 172, 2) < capFor(350, 172), "the right dock reserves PAUSE growth beyond CAM's 150% ceiling");
-  assert.match(HUD_JS, /heightCap\(gL\.h\), heightCap\(gR\.h, 2\)/, "left and right columns budget their distinct top controls");
-  assert.equal(capFor(350, 0), Infinity, "an empty group adds no cap");
-  for (const topMax of [1.5, 2]) for (const room of [250, 329, 350]) for (const height of [80, 172, 236, 400]) {
-    for (const widthCap of [.9, 1.8, Infinity]) {
-      let previous = 0;
-      for (const requested of [1.25, 1.5, 2, 3]) {
-        const z = Math.min(requested, Math.max(.4, Math.min(capFor(room, height, topMax), widthCap)));
-        assert.ok(z >= previous, "larger BUTTON SIZE never reduces effective dock size");
-        assert.ok(height * z + 44 * Math.min(topMax, Math.max(1, z)) <= room + 1e-9,
-          "the dock and its top buttons fit together after width and height caps");
-        previous = z;
-      }
+// Drives the REAL fitHud (VM-loaded js/ui/hud*.js, the hud-fit-idempotent
+// boot) over a room x dock-height grid and reads what it publishes: the pedal
+// cap (--hud-cap's third field) and the painted dock zoom (--hud-z-dock).
+// The oracle below is this test's own statement of the joint budget, not text
+// lifted from hud-fit.js, so a changed call site fails here (#14133 H8).
+function bootDockFit({ H, hL, hR, btnScale }) {
+  const W = 852;
+  const dom = makeDom();
+  const rawCreate = dom.document.createElement;
+  dom.document.createElement = (tag) => {
+    const el = rawCreate(tag);
+    if (String(tag).toLowerCase() === "canvas") el.getContext = () => canvasCtx();
+    return el;
+  };
+  const tokens = { "--sat": "0", "--sab": "0", "--sal": "0", "--sar": "0" };
+  const sb = {
+    Math, console, Object, Array, Number, String, JSON, Map, Set, WeakMap, WeakSet, RegExp, Date,
+    parseFloat, parseInt, isFinite, Infinity,
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false, DEBUG: 4 },
+    document: dom.document, innerWidth: W, innerHeight: H, devicePixelRatio: 1,
+    location: { search: "" }, URLSearchParams,
+    M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) },
+    PhysicsConsts: { IDLE_RPM: 5000, MAX_RPM: 15000 },
+    Ghost: { hasGhost: () => false, timeAt: () => null, at: () => null },
+    GhostShare: { hasGuest: () => false, timeAt: () => null, at: () => null },
+    TrackMaps: { drsZones: () => [], sectorColors: () => ["#ffd700", "#c0c0c0", "#cd9b5a"], drawStartFinish() {}, drawCarMarker() {} },
+    setTimeout: () => 1, clearTimeout: () => {}, performance: { now: () => 1000 },
+    matchMedia: () => ({ matches: false, addListener() {}, removeListener() {} }),
+    getComputedStyle: () => ({
+      getPropertyValue: (k) => (k in tokens ? tokens[k] : (ALL_TOKENS[k] || "")),
+      columnGap: "0px", rowGap: "0px", transform: "none",
+    }),
+  };
+  sb.window = sb;
+  const run = (p, fix = (x) => x) => vm.runInNewContext(fix(vmSrc(p)), sb, { filename: absSrc(p) });
+  run("js/ui/live-region.js");
+  run("js/ui/hud-minimap.js");
+  loadDom(sb);
+  run("js/ui/hud-radio-lane.js");
+  loadDom(sb);
+  run("js/race/race-control.js", (x) => x.replace(/^const RaceControl\b/m, "var RaceControl"));
+  run("js/ui/hud-readouts.js");
+  loadDom(sb);
+  run("js/ui/hud-fit.js");
+  run("js/ui/hud.js");
+  run("js/race/overtake-mode.js");
+  const $ = (id) => dom.byId(id);
+  $("minimap").getContext = () => canvasCtx();
+  const els = {
+    pos: $("hud-pos"), lap: $("hud-lap"), time: $("hud-time"), best: $("hud-best"),
+    speed: $("hud-speed-n"), energy: $("hud-energy-fill"), ot: $("hud-ot"), aero: $("hud-aero"),
+    btnOT: $("btn-ot"), btnAero: $("btn-aero"),
+    gapA: $("hud-gap-ahead"), gapB: $("hud-gap-behind"), hudSectors: $("hud-sectors"),
+    flag: $("hud-flag"), minimap: $("minimap"), gear: $("hud-gear"), rpmFill: $("hud-rpm-fill"), tach: $("hud-tach"),
+    announceLive: $("announce-live"), pausebtn: $("pausebtn"), btnCam: $("btn-cam"),
+  };
+  dom.document.body.classList.add("in-race");
+  const player = {
+    team: { id: "t1", color: [1, 0, 0] }, code: "YOU", rank: 1, lap: 1, lapTime: 12, best: Infinity,
+    speed: 50, energy: 0.5, gear: 3, rpm: 5000, boostOn: false,
+    otT: 0, otArmed: false, otE: 0, otEarned: false, aeroX: 0, xArmed: false, s: 10, prog: 10, retired: false,
+  };
+  const hud = sb.GameHud.create({
+    els, player, cars: [player], ranked: [player], timeTrial: false, state: "race",
+    lapsTarget: 5, track: { map: [[0, 0], [1, 1]], total: 100, def: {} },
+    sectorLast: [null, null, null], sectorBests: [Infinity, Infinity, Infinity],
+    fieldSectorBests: [Infinity, Infinity, Infinity], aeroZones: [{}], ttRecord: Infinity,
+    fmtTime: (t) => String(t), dashKph: (v) => v * 3.6, vTop: () => 90, otEnabled: () => true,
+    cssCol: () => "#f00",
+  });
+  const root = dom.documentElement;
+  root.style.setProperty("--hud-scale", "1");
+  root.style.setProperty("--hud-btn-scale", String(btnScale));
+  const R = (left, top, w, h) => ({ left, top, right: left + w, bottom: top + h, width: w, height: h });
+  const bar = dom.document.createElement("div");
+  bar.id = "hud-dock";
+  dom.body.appendChild(bar);
+  const dockL = $("dock-left"), dockR = $("dock-right");
+  for (const d of [dockL, dockR]) { if (d.parentNode) d.parentNode.removeChild(d); bar.appendChild(d); }
+  const gL = dom.document.createElement("div"), gR = dom.document.createElement("div");
+  dockL.appendChild(gL); dockR.appendChild(gR);
+  bar._rect = R(0, 0, W, H);
+  dockL._rect = R(0, H - hL, DOCK_W, hL); gL._rect = dockL._rect;
+  dockR._rect = R(W - DOCK_W, H - hR, DOCK_W, hR); gR._rect = dockR._rect;
+  for (let i = 0; i < 3; i++) hud.updateHud(true);
+  const cap = root.style.getPropertyValue("--hud-cap").split(" ").map(Number);
+  const zDock = root.style.getPropertyValue("--hud-z-dock");
+  return { capDock: cap[2], zDock: zDock === "" ? btnScale : +zDock };
+}
+
+const DOCK_W = 140, TOP_BTN = 44, FIT_AIR_PX = 10;
+/** The joint budget, stated here: a dock of height h at zoom z plus its top
+ *  button (44 px at min(topMax, max(1, z))) fits the controls room. CAM above
+ *  the left dock tops out at 150 %, PAUSE above the right one at 200 %. */
+function oracleCap(room, h, topMax) {
+  // The largest z with h*z + 44*clamp(z, 1, topMax) <= room (the left side grows with z).
+  const low = (room - TOP_BTN) / h;          // button still at 100 %
+  if (low <= 1) return low;
+  const mid = room / (h + TOP_BTN);          // button rides the dock's zoom
+  if (mid <= topMax) return mid;
+  return (room - TOP_BTN * topMax) / h;      // button clamped at its ceiling
+}
+
+test("joint dock height cap: real fitHud publishes the CAM/PAUSE budget over a room x height grid", () => {
+  const widthCap = (852 - 2 * FIT_AIR_PX) / (2 * DOCK_W);
+  let rightBinds = 0;
+  for (const H of [300, 390, 430]) for (const hR of [80, 100, 172, 236]) for (const hL of [80, 172]) {
+    const room = H - 4 * FIT_AIR_PX;
+    const { capDock } = bootDockFit({ H, hL, hR, btnScale: 3 });
+    const want = Math.min(oracleCap(room, hL, 1.5), oracleCap(room, hR, 2), widthCap);
+    if (oracleCap(room, hR, 2) < Math.min(oracleCap(room, hL, 1.5), widthCap) - 1e-3) rightBinds++;
+    assert.ok(Math.abs(capDock - Math.min(9, want)) < 2e-3,
+      `H ${H} left ${hL} right ${hR}: published pedal cap ${capDock}, budget ${want.toFixed(3)}`);
+  }
+  assert.ok(rightBinds >= 3, "the grid exercises cells where PAUSE's 200 % budget is the binding cap");
+});
+
+test("joint dock height cap: larger BUTTON SIZE never paints a smaller dock, and dock + top button fit", () => {
+  for (const H of [300, 390]) for (const hR of [100, 172, 236]) {
+    const room = H - 4 * FIT_AIR_PX;
+    let previous = 0;
+    for (const requested of [1.25, 1.5, 2, 3]) {
+      const { zDock: z } = bootDockFit({ H, hL: 80, hR, btnScale: requested });
+      assert.ok(z >= previous - 1e-9, `H ${H} right ${hR}: BUTTON SIZE ${requested} painted ${z} < ${previous}`);
+      assert.ok(hR * z + TOP_BTN * Math.min(2, Math.max(1, z)) <= room + 0.5,
+        `H ${H} right ${hR} @ ${requested}: dock ${hR}x${z} + PAUSE overflows ${room}`);
+      previous = z;
     }
   }
+});
+
+test("CSS: CAM/PAUSE consume the dock's effective zoom", () => {
   assert.match(CSS, /--hud-btn-z:\s*clamp\(1, min\(var\(--hud-z-dock, 99\), var\(--hud-btn-scale, 1\)\), 1\.5\)/,
     "CAM/PAUSE consume the same effective zoom that the height solver budgets");
 });
