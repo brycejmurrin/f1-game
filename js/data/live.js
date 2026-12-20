@@ -169,13 +169,19 @@ const DataLive = (function () {
         const wrap = el("div", "dh-tabbody dh-split");
         const leftPane = el("div", "dh-split-L");
         const rightPane = el("div", "dh-split-R");
+        // #13999: the hub holds #dh-panel aria-busy until a batch paints; a pick
+        // before then supersedes the first batch, so wait on the latest one.
+        let latest = null;
+        const render = (meta) => { latest = Promise.resolve(renderLiveBody(meta, leftPane, rightPane)); };
+        const waitLatest = () => { const p = latest, next = () => (p === latest ? undefined : waitLatest()); return p.then(next, next); };
         leftPane.appendChild(buildPicker(function (meta) {
-          renderLiveBody(meta, leftPane, rightPane);
+          render(meta);
           invalidateOther("live");
         }));
         wrap.appendChild(leftPane);
         wrap.appendChild(rightPane);
-        renderLiveBody(sel.meta, leftPane, rightPane);
+        render(sel.meta);
+        wrap.firstPaint = waitLatest().then(() => { wrap.firstPaintDone = true; });
         return wrap;
       });
     }
@@ -385,7 +391,7 @@ const DataLive = (function () {
       const sentinel = makeSentinel();
       if (sentinel) bar.appendChild(sentinel);
       resumeLiveAuto();
-      refresh();
+      return refresh();
     }
 
     function fillLive(body, weather, positions, drivers) {

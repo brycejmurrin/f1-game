@@ -20,7 +20,7 @@ Multiple schedules can coexist for separate assigned waves, destinations, or mil
 
 ## Host
 
-"Run now" 404s: run inline. Results go to the creating chat; disable duplicates.
+Check the saved thread mode and run history. An existing-chat wake and a new-chat status check have different destinations. A finished schedule alone cannot confirm delivery. If Run now returns 404, look up the saved task and check for a pending run before doing an authorized read-only check inline. Report gaps and avoid duplicate actions.
 
 ## Run one check
 

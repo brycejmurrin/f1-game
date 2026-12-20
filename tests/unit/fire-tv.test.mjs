@@ -119,7 +119,7 @@ test("off a TV the key defaults are byte-for-byte what they were", () => {
   assert.deepEqual(plain(B.getKeyMap()), {
     left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"], throttle: ["ArrowUp", "KeyW"], brake: ["ArrowDown", "KeyS"],
     boost: ["Space", null], overtake: ["KeyX", null], aero: ["KeyZ", null], shiftUp: ["KeyE", null], shiftDown: ["KeyQ", "ShiftLeft"],
-    camera: ["KeyC", null], lookBack: ["KeyB", null], recover: ["KeyR", null], radio: ["KeyT", null], mirror: ["KeyM", null], pause: ["KeyP", null],
+    camera: ["KeyC", null], lookBack: ["KeyB", null], recover: ["KeyR", null], radio: ["KeyT", null], mirror: ["KeyM", null], tearOff: ["KeyV", null], pause: ["KeyP", null],
   });
   assert.equal(B.keyAction("MediaPlayPause"), null);
 });

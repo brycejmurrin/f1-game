@@ -48,6 +48,7 @@ import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reap
 import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_STATUS_WAIT_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
 import { createUITools, UI_INSPECT_SCHEMA, UI_DIFF_SCHEMA, UI_MISSION_SCHEMA } from "./ui-tools.mjs";
 import { DISCOVERY_SCHEMA, CAR_FILTER_SCHEMA, discoverCatalog } from "./catalog-discovery.mjs";
+import { doctorWithCatalog, hostToolNamesSchema } from "./doctor-catalog.mjs";
 import { GARAGE_PLAN_SCHEMA, createGaragePlanHandler } from "./garage-plan.mjs";
 import { CAPTURE_SET_SCHEMA } from "./capture-set-plan.mjs";
 import { EVIDENCE_PACK_SCHEMA } from "./apex-evidence-pack.mjs";
@@ -620,7 +621,7 @@ const CATALOG = [
     kind: "tree",
     description: "Tree — full description and full input schema (every nested property and its prose) of one apex_* tool; tools/list carries only a short form. Without tool: every tool name plus the question → tool map. Read-only, no browser.",
     inputSchema: { type: "object", properties: {
-      tool: { type: "string", description: "Tool name, e.g. apex_capture. Omit for the list." },
+      tool: { type: "string", description: "Tool name, e.g. apex_capture (`topic` is taken as an alias). Omit for the list." },
       variant: { type: "string", description: "One provider, source, mode, operation or job kind, e.g. track_survey or capture_shot." },
     } },
   },
@@ -628,7 +629,8 @@ const CATALOG = [
     name: "apex_doctor",
     kind: "tree",
     description: "Tree — read-only local tool readiness and prerequisite report; no browser, network, installation or writes.",
-    inputSchema: { type: "object", properties: { dryRun: { type: "boolean" }, full: { type: "boolean", description: "Return every check row (default: failures and warnings plus the pass count; ~54 KB on a healthy tree)." } } },
+    inputSchema: { type: "object", properties: { dryRun: { type: "boolean" }, full: { type: "boolean", description: "Return every check row (default: failures and warnings plus the pass count; ~54 KB on a healthy tree)." },
+      hostToolNames: { ...hostToolNamesSchema, description: "Tool names this host exposes; inspects them as the session catalog (the CLI's --catalog) instead of warning that none was supplied. Names only, never a file path." } } },
   },
   {
     name: "apex_eval",
@@ -2486,6 +2488,11 @@ function handleHelp(args = {}) {
   return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema,
     ...(outputSchema && { outputSchema }) });
 }
+/** apex_doctor {hostToolNames} (#13990): the CLI's --catalog takes a file, which the wrapper refuses; names are bounded data. */
+async function handleDoctorCatalog(args) {
+  try { return toolResult(await doctorWithCatalog(ROOT, args)); }
+  catch (e) { return refuse("bad_args", String(e.message || e), "hostToolNames: an array of tool names."); }
+}
 function lowerCircuitIds(args) {
   if (!isObject(args)) return args;
   const ids = new Set(knownCircuits());
@@ -3221,6 +3228,12 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   // layout-audit viewport ids are accepted and rewritten to HUD device ids before schema enum checks.
   if (name === "apex_hud_shot" || name === "apex_hud_survey") args = aliasHudDevice(args);
   args = aliasImageArgs(name, args);
+  // #13990: `topic` is the word callers reach for; take it as `tool`, and name the right key when both are given.
+  if (name === "apex_help" && isObject(args) && Object.hasOwn(args, "topic")) {
+    const { topic, ...rest } = args;
+    if (Object.hasOwn(rest, "tool")) return refuse("bad_args", "apex_help takes `tool`, not `topic`; pass only `tool`.", 'apex_help {tool: "apex_capture"}');
+    args = { ...rest, tool: topic };
+  }
 
   try { validateArgs(known, args); }
   catch (e) { return e.refuse || refuse("bad_args", String(e.message || e), "See the tool inputSchema."); }
@@ -3236,6 +3249,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   if (name === "apex_status") return handleStatus(args);
   if (name === "apex_catalog") return handleCatalog(args);
   if (name === "apex_help") return handleHelp(args);
+  if (name === "apex_doctor" && args.hostToolNames !== undefined) return handleDoctorCatalog(args);
   if (name === "apex_evidence_compare") {
     const gated = gateTreeArgs(args);
     if (gated) return gated;

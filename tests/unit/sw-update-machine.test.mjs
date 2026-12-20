@@ -80,6 +80,27 @@ async function run(changedBytes) {
   return world.events;
 }
 
+// #13998 m2: the same N -> N+1 path when the new worker's install fails or is still running.
+// `fault` arms the fake before the update check registers sw.js?v=<N+1>.
+async function runFault(fault) {
+  const world = createSwWorld();
+  const sessionStorage = makeStorage(new Map());
+  world.deploy(N, "sw-source-1");
+  await loadPage(world, sessionStorage, "");
+  const page = await loadPage(world, sessionStorage, "");
+  world.deploy(N + 1, "sw-source-2");
+  if (fault === "fail") world.failInstall(); else world.holdInstall();
+  const uc = updateCheck(world, page);
+  world.events.push("update check finds " + (await uc.check(true) ? "a newer build" : "nothing"));
+  await flush();
+  world.serve("lazy load");
+  assert.equal(await uc.apply(), true, "the chip reload goes");
+  uc.stop();
+  await loadPage(world, sessionStorage, "?b=" + (N + 1));
+  world.serve("lazy load");
+  return world;
+}
+
 test("the N -> N+1 update machine matches its golden (#7520 M1)", async () => {
   const got = { "same-bytes": await run(false), "changed-bytes": await run(true) };
   if (process.env.APEX_SW_GOLDEN === "write") fs.writeFileSync(GOLDEN_URL, JSON.stringify(got, null, 2) + "\n");
@@ -189,4 +210,39 @@ test("a matching build still reports guardOk, so the throttle starts at boot (#4
   answer.resolve({ ok: true, json: async () => ({ build: N }) });
   await flush();
   assert.equal(page.ctx.__apexGuardOk, 1);
+});
+
+// #13998 m2: a failed install leaves the old worker in charge, and the reloaded N+1 page's own
+// registration of sw.js?v=<N+1> installs it again rather than staying pinned to the failure.
+test("a failed N+1 install keeps W1 and the reloaded page retries the install (#13998)", async () => {
+  const world = await runFault("fail");
+  const ev = world.events, at = (e) => ev.indexOf(e);
+  const W1 = `W1(sw.js?v=${N})`, W2 = `W2(sw.js?v=${N + 1})`, W3 = `W3(sw.js?v=${N + 1})`;
+  const failed = at(`install fails ${W2}; ${W1} keeps the page`);
+  assert.ok(failed > 0, JSON.stringify(ev, null, 1));
+  assert.ok(!ev.includes(`activated ${W2}; claims the page`), "the failed worker never activates");
+  assert.ok(at(`lazy load served by ${W1}`) > failed, "the open page stays on W1 after the failure");
+  const retry = at(`register sw.js?v=${N + 1}: install starts ${W3}`);
+  assert.ok(retry > at(`navigate /?b=${N + 1} served by ${W1}`), "the reloaded page registers N+1 again");
+  assert.equal(ev.at(-1), `lazy load served by ${W3}`);
+  assert.equal(world.registration.active.state, "activated");
+});
+
+// #13998 m2: an install still running when the chip reloads is joined, not restarted: the
+// reloaded page's register(sw.js?v=<N+1>) is a same-URL no-op, W1 keeps serving until the
+// held install settles, and then W2 claims the page.
+test("a held N+1 install is joined by the reloaded page and claims it when it settles (#13998)", async () => {
+  const world = await runFault("hold");
+  const ev = world.events;
+  const W1 = `W1(sw.js?v=${N})`, W2 = `W2(sw.js?v=${N + 1})`;
+  assert.ok(ev.includes(`install held ${W2}`), JSON.stringify(ev, null, 1));
+  assert.equal(ev.filter((e) => e.includes("install starts")).length, 2, "no second N+1 install while one is running");
+  assert.ok(ev.includes(`register sw.js?v=${N + 1}: same url, no job`));
+  assert.equal(world.registration.installing.state, "installing");
+  assert.equal(ev.at(-1), `lazy load served by ${W1}`, "W1 serves until the install settles");
+  world.releaseInstall();
+  await flush();
+  assert.equal(world.serve("after release"), world.registration.active);
+  assert.equal(ev.at(-1), `after release served by ${W2}`);
+  assert.equal(world.registration.installing, null);
 });

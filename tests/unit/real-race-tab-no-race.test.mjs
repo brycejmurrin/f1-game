@@ -71,6 +71,112 @@ test("no race timing yet shows NO_RACE without a RETRY (#5063)", async () => {
   assert.ok(!nodes.some((n) => n.tag === "button" && n.textContent === "RETRY"), "no RETRY to spend requests on");
 });
 
+test("FP2 keeps its shared selection and requires an explicit Race or Sprint open (#14078)", async () => {
+  const f = cachingApi(), keys = [], focus = [];
+  const request = f.api.request;
+  f.api.request = (url, ttl, opts) => {
+    keys.push(new URL(url).searchParams.get("session_key"));
+    return request(url, ttl, opts);
+  };
+  const practice = { sessionKey: 201, meetingKey: 2, type: "Practice", name: "Practice 2" };
+  const sprint = { sessionKey: 202, meetingKey: 2, type: "Race", name: "Sprint" };
+  const race = { sessionKey: 203, meetingKey: 2, type: "Race", name: "Race" };
+  f.api.sessionsForMeeting = async (meetingKey) => {
+    assert.equal(meetingKey, 2);
+    return [practice, sprint, race];
+  };
+  const { D } = load({ F1API: f.api });
+  const ui = dom();
+  const sel = { meta: practice, sessionKey: practice.sessionKey };
+  let pick;
+  const tab = D.create({
+    el: (tag, cls, text) => {
+      const n = ui.el(tag, cls, text);
+      n.focus = () => focus.push(text);
+      return n;
+    },
+    clear: ui.clear, emptyMsg: (t) => ui.el("div", null, t), spinner: () => ui.el("div"),
+    sel, ensureSession: async () => {}, buildPicker: (cb) => { pick = cb; return ui.el("div"); },
+    isOpen: () => true,
+  });
+  const tree = await tab.loadRealRace();
+  await settle();
+  const button = (text) => ui.walk(tree).find((n) => n.tag === "button" && n.textContent === text);
+  const oldRace = button("Open Race"), oldSprint = button("Open Sprint");
+  assert.ok(oldRace && oldSprint, "both scheduled sessions are named instead of assuming Race");
+  assert.deepEqual(keys, [], "opening the tab does not fetch Race or Sprint timing");
+  oldSprint.fire("click");
+  await settle();
+  assert.ok(keys.length > 0 && keys.every((key) => key === "202"), "the timing request uses the explicit Sprint key");
+  assert.ok(ui.walk(tree).some((n) => /No Sprint timing published/.test(n.textContent || "")));
+  assert.equal(sel.meta, practice);
+  assert.equal(sel.sessionKey, 201);
+  assert.equal(focus.at(-1), "Back to Practice 2");
+  button("Back to Practice 2").fire("click");
+  assert.equal(focus.at(-1), "Open Sprint", "Back restores focus to the exact choice");
+  assert.ok(button("Open Race"));
+  button("Open Race").fire("click");
+  await settle();
+  assert.ok(keys.some((key) => key === "203"), "the explicit Race open uses the Race key");
+  assert.equal(sel.meta, practice);
+  assert.equal(sel.sessionKey, 201);
+  assert.equal(focus.at(-1), "Back to Practice 2");
+  button("Back to Practice 2").fire("click");
+  assert.equal(focus.at(-1), "Open Race", "Back from Race restores focus to Open Race");
+  const before = keys.length;
+  oldRace.fire("click");
+  assert.equal(keys.length, before, "a detached control cannot open a different session");
+  pick(race);
+  await settle();
+  assert.ok(keys.slice(before).length && keys.slice(before).every((key) => key === "203"),
+    "a direct Race picker choice still loads in one step");
+  assert.equal(button("Open Race"), undefined);
+});
+
+test("Qualifying keeps its shared selection through an explicit Sprint open and Back (#14078)", async () => {
+  const f = cachingApi(), keys = [], focus = [];
+  const request = f.api.request;
+  f.api.request = (url, ttl, opts) => {
+    keys.push(new URL(url).searchParams.get("session_key"));
+    return request(url, ttl, opts);
+  };
+  const qualifying = { sessionKey: 301, meetingKey: 3, type: "Qualifying", name: "Qualifying" };
+  const sprint = { sessionKey: 302, meetingKey: 3, type: "Race", name: "Sprint" };
+  const race = { sessionKey: 303, meetingKey: 3, type: "Race", name: "Race" };
+  f.api.sessionsForMeeting = async (meetingKey) => {
+    assert.equal(meetingKey, 3);
+    return [qualifying, sprint, race];
+  };
+  const { D } = load({ F1API: f.api });
+  const ui = dom();
+  const sel = { meta: qualifying, sessionKey: qualifying.sessionKey };
+  const tab = D.create({
+    el: (tag, cls, text) => {
+      const n = ui.el(tag, cls, text);
+      n.focus = () => focus.push(text);
+      return n;
+    },
+    clear: ui.clear, emptyMsg: (t) => ui.el("div", null, t), spinner: () => ui.el("div"),
+    sel, ensureSession: async () => {}, buildPicker: () => ui.el("div"),
+    isOpen: () => true,
+  });
+  const tree = await tab.loadRealRace();
+  await settle();
+  const button = (text) => ui.walk(tree).find((n) => n.tag === "button" && n.textContent === text);
+  assert.ok(button("Open Race") && button("Open Sprint"), "Qualifying names both Race and Sprint");
+  assert.deepEqual(keys, [], "opening Qualifying does not fetch Race or Sprint timing");
+  button("Open Sprint").fire("click");
+  await settle();
+  assert.ok(keys.length > 0 && keys.every((key) => key === "302"), "the timing request uses the explicit Sprint key");
+  assert.ok(ui.walk(tree).some((n) => /Viewing Sprint · selected session: Qualifying/.test(n.textContent || "")));
+  assert.equal(sel.meta, qualifying);
+  assert.equal(sel.sessionKey, 301);
+  assert.equal(focus.at(-1), "Back to Qualifying");
+  button("Back to Qualifying").fire("click");
+  assert.equal(focus.at(-1), "Open Sprint", "Back restores focus to the exact Sprint choice");
+  assert.ok(button("Open Race"));
+});
+
 function idb() {
   const records = new Map();
   return { open() {
@@ -148,8 +254,110 @@ test("a picker change cancels the abandoned session's queued OpenF1 requests (#7
 
 test("lapList's WATCH passes the real slot, not the detached .wrap (#7712)", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/data/real-race-tab.js"), "utf8");
-  assert.match(src, /function lapList\(script, slot\)/);
-  assert.match(src, /lapList\(script, slot\)/, "the caller hands lapList the slot");
+  assert.match(src, /function lapList\(script, slot, bindDrive\)/);
+  assert.match(src, /story\.appendChild\(lapList\(script, slot, bindDrive\)/, "the caller hands lapList the slot");
   assert.doesNotMatch(src, /tbody\.parentNode\.parentNode/, "no detachable wrap as the WATCH slot");
   assert.match(src, /watch\(script, slot, b\.lap, false\)/);
+});
+
+test("Drive checks the selected seat and published lap, and drops stale controls on a session switch", async () => {
+  const ui = makeDataTabDom(), launches = [];
+  const { D, F, S } = bootDataRealRace({
+    RealRace: { mapField: s => s.drivers, launch(s, opts) { launches.push([s.sessionKey, opts.seat, opts.startLap]); return true; } },
+    F1API: { cancelAll() {} },
+  }, { monza: true, placeLabel: true });
+  const drivers = ["ONE", "GAP", "OUT", "DNS"].map((code, i) => ({
+    code, name: code, num: i + 1, grid: i + 1, team: "T", stints: [], pits: [],
+    laps: [10, 10, 10], lapStart: [0, 10, 20], lapsDone: 3,
+  }));
+  drivers[1].lapStart[2] = null;
+  Object.assign(drivers[2], { dnf: true, lapsDone: 2 });
+  drivers[3].dns = true;
+  const meta = sessionKey => ({ sessionKey, name: "Race", type: "Race" });
+  for (const sessionKey of [101, 102]) F.remember({
+    sessionKey, v: S.SCRIPT_V, t0: 100000, complete: true, laps: 3, drivers,
+    trackId: "monza", session: "Race", name: "Test", weather: "dry", cautions: [], rain: [],
+  });
+  let change;
+  const tab = D.create({
+    ...ui, emptyMsg: t => ui.el("div", null, t), spinner: () => ui.el("div"),
+    sel: { meta: meta(101) }, ensureSession: async () => {},
+    buildPicker(fn) { change = fn; return ui.el("div"); },
+    teamChip: c => ui.el("span", null, c), isOpen: () => true,
+  });
+  const tree = await tab.loadRealRace();
+  await new Promise(resolve => setImmediate(resolve));
+  const find = predicate => ui.walk(tree).find(predicate);
+  const drive = find(n => n.cls === "dh-livebtn");
+  const picker = find(n => n["aria-label"] === "DRIVER");
+  const third = find(n => n["aria-label"] === "JUMP IN at lap 3");
+  const entry = find(n => n["aria-label"] === "JUMP IN — race as ONE");
+  find(n => n["aria-label"]?.startsWith("JUMP IN — race as DNS")).fire("click");
+  assert.equal(drive.disabled, false);
+  assert.equal(drive.text, "JUMP IN AS ONE · L1");
+  for (const code of ["GAP", "OUT", "DNS"]) {
+    picker.value = code;
+    picker.fire("change");
+    assert.equal(third.disabled, true);
+    third.fire("click");
+    if (code === "GAP") assert.equal(third.text, "Lap timing unavailable");
+    if (code === "OUT") assert.equal(third.text, "Last completed lap 2");
+    if (code === "DNS") drive.fire("click");
+  }
+  assert.deepEqual(launches, []);
+  picker.value = "ONE";
+  picker.fire("change");
+  assert.equal(third.disabled, false);
+  third.fire("click");
+  assert.deepEqual(launches, [[101, "ONE", 3]]);
+  change(meta(102));
+  await new Promise(resolve => setImmediate(resolve));
+  picker.value = "OUT";
+  picker.fire("change");
+  third.fire("click");
+  drive.fire("click");
+  entry.fire("click");
+  find(n => n.cls === "dh-livebtn").fire("click");
+  assert.deepEqual(launches, [[101, "ONE", 3], [102, "ONE", 1]]);
+});
+
+test("WATCH launches a recreation and JUMP IN stays the driven scored path (#14078)", async () => {
+  const launches = [];
+  const { D, F, S } = bootDataRealRace({
+    RealRace: {
+      mapField: s => s.drivers,
+      replay() {},
+      launch(s, opts) { launches.push(opts); return true; },
+    },
+    F1API: { cancelAll() {} },
+  }, { monza: true, placeLabel: true });
+  const drivers = [{
+    code: "ONE", name: "ONE", num: 1, grid: 1, team: "T", stints: [], pits: [],
+    laps: [10, 10, 10], lapStart: [0, 10, 20], lapsDone: 3,
+  }];
+  F.remember({
+    sessionKey: 401, v: S.SCRIPT_V, t0: 100000, complete: true, laps: 3, drivers,
+    trackId: "monza", session: "Race", name: "Test", weather: "dry", cautions: [], rain: [],
+  });
+  const ui = makeDataTabDom();
+  const tab = D.create({
+    ...ui, emptyMsg: t => ui.el("div", null, t), spinner: () => ui.el("div"),
+    sel: { meta: { sessionKey: 401, name: "Race", type: "Race" } },
+    ensureSession: async () => {}, buildPicker: () => ui.el("div"),
+    teamChip: c => ui.el("span", null, c), isOpen: () => true, close() {},
+  });
+  const tree = await tab.loadRealRace();
+  await settle();
+  const script = F.cached(401);
+  const rows = Array.from({ length: 160 }, (_, i) => ({ date: script.t0 + i * 500, x: i * 10, y: i * 10 }));
+  tab.setTraces({
+    v: F.TRACE_V, sessionKey: 401, coverage: JSON.stringify([script.t0, 30, true, [[1, false, 3]]]),
+    complete: true, cars: { 1: F.packTrace(rows, script.t0) },
+  });
+  ui.walk(tree).find(n => n.cls === "dh-livebtn").fire("click");
+  assert.equal(launches.length, 1);
+  assert.equal(!!launches[0].watch, false, "JUMP IN is the driven path");
+  tab.watch(script, null, 1, false);
+  assert.equal(launches.length, 2);
+  assert.equal(launches[1].watch, true, "WATCH is a recreation, not a driven race");
 });

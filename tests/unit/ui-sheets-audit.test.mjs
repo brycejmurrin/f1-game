@@ -272,7 +272,7 @@ test("a WATCHED real race (REAL REPLAY / HIGHLIGHTS) awards no badge and draws n
   const one = (watch) => {
     const onRace = [];
     const cars = ["a", "b", "c"].map((id, i) => ({ driverId: id, code: id.toUpperCase().repeat(3), name: id, best: 80 + i,
-      finished: true, team: { id: "red", name: "RED", color: [1, 0, 0] }, isPlayer: i === 0 }));
+      finished: true, team: { id: "red", name: "RED", color: [1, 0, 0] }, isPlayer: i === 0, gridPos: 3 - i }));
     const h = bootResults({ season: null, cars, seasonMode: false, globals: {
       Badges: { setNotifier() {}, onRace: (r) => { onRace.push(r); return ["podium"]; }, labelOf: (id) => id.toUpperCase() },
       RealRace: { status: () => (watch ? { active: true, watch: true } : { active: false }) },
@@ -288,6 +288,7 @@ test("a WATCHED real race (REAL REPLAY / HIGHLIGHTS) awards no badge and draws n
   assert.deepEqual(watched.cards, [], "a watched finish draws no YOUR RACE / BADGE card: " + JSON.stringify(watched.cards));
   const driven = one(false);
   assert.equal(driven.onRace.length, 1, "a driven finish still earns badges");
+  assert.equal(driven.onRace[0].grid, 3, "the grid slot reaches Badges for the recap's BEST OVERTAKE (#13596)");
   assert.ok(driven.cards.some((t) => /^YOUR RACE · P1/.test(t)), "a driven finish keeps its YOUR RACE card: " + JSON.stringify(driven.cards));
   assert.ok(driven.cards.some((t) => /^BADGE UNLOCKED/.test(t)), "and its badge card: " + JSON.stringify(driven.cards));
 });
@@ -883,7 +884,7 @@ test("the pause → settings → sub-sheet Escape ladder presses each sheet's ow
   assert.equal(via("lighting"), "lt-close");
   assert.equal(via("camtune"), "ct-close");
   assert.equal(via("standings"), "standings-close");
-  assert.match(esc("results"), /data-esc="none"/, "RESULTS refuses Escape: nothing to go back to, NEXT is a decision");
+  assert.match(esc("results"), /data-esc-close="res-menu"/, "RESULTS: Escape presses MENU (the race is saved; #14018), res-garage on the TT route");
   for (const id of ["pm-resume", "pm-settings-close", "htp-close", "lt-close", "ct-close", "standings-close"]) {
     assert.ok(html.includes(`id="${id}"`), `${id} exists for Escape to press`);
   }

@@ -34,7 +34,7 @@ const VISIBLE = new Set(["pause.btn=150", "pause.w=70", "pause.w=200", "pause.ga
   "popups.density=roomy", "popups.btn=80", "popups.btn=150", "popups.dim=solid", "popups.dim=off", "popups.vpos=top",
   "popups.vpos=bottom"]);
 
-function boot({ stored = {}, studio = true, dropScreen = null, phone = false } = {}) {
+function boot({ disk, refuse = new Set(), stored = {}, studio = true, dropScreen = null, phone = false } = {}) {
   const dom = makeDom();
   const mk = (tag, id, parent) => { const e = dom.makeElement(tag, id); (parent || dom.body).appendChild(e); return e; };
   for (const id of ["pausemenu", "datahub", "race-settings", "standings", "trackdesigner"]) mk("dialog", id).hidden = true;
@@ -76,13 +76,23 @@ function boot({ stored = {}, studio = true, dropScreen = null, phone = false } =
   const ctx = vm.createContext(sb);
   const run = (f) => (loadUiShape(ctx), vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) }));
   ensureM4(ctx);   // settings-export.js binds M4.isObj at eval; its SPEC gives the pause rows their options (#7923 m19)
+  if (disk) {
+    sb.SaveMigrate = {};
+    const write = (key, value) => {
+      if (refuse.has(key) || refuse.has("*")) throw new Error("blocked");
+      if (value === undefined) disk.delete(key);
+      else disk.set(key, value);
+    };
+    sb.localStorage = { getItem: k => disk.get(k) ?? null, setItem: write, removeItem: k => write(k) };
+    run("js/core/store.js");
+  }
   for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/settings-export.js", "js/ui/pause-opts.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) run(f);
   if (dropScreen) vm.runInContext(`ScreenLooks = Object.assign({}, ScreenLooks, { SCREENS: ScreenLooks.SCREENS.filter((s) => s.id !== ${JSON.stringify(dropScreen)}) });`, ctx, { filename: "layout-presets.test:drop-screen" });
   run("js/data/settings-defaults.js");   // SHAPE_KEYS reads the schema tags (#7924 m5)
   run("js/ui/layout-presets.js");
   const g = (n) => vm.runInContext(n, ctx, { filename: "layout-presets.test:eval" });
   const flush = () => { while (timers.length) timers.shift().fn(); };
-  return { dom, data, warns, flush, panel, html: dom.documentElement, M: g("LayoutPresets"), S: g("ScreenLooks"), P: g("PauseOpts"), T: g("TitleLayout"), R: g("SettingRow") };
+  return { storage: sb.GameStore.store, dom, data, warns, flush, panel, html: dom.documentElement, M: g("LayoutPresets"), S: g("ScreenLooks"), P: g("PauseOpts"), T: g("TitleLayout"), R: g("SettingRow") };
 }
 
 test("table: four presets, SHIPPED first; every row is a real knob at a VISIBLE look-diff value", () => {
@@ -266,4 +276,73 @@ test("quali regions: one map, the five q- parts in order (#11888 B2)", () => {
   assert.deepEqual(Object.keys(r).filter((k) => !["heading", "content", "actions"].includes(k)), ["table", "back", "drive", "sim", "go"]);
   assert.deepEqual(plain(r.go), { selector: "#q-go", label: "To the grid" });
   assert.equal((read("js/ui/screen-regions.js").match(/screens\.quali\.regions/g) || []).length, 0, "no second assign");
+});
+
+function layoutActions(disk, refuse) {
+  const { dom, storage, M, T } = boot({ disk, refuse });
+  return { storage, M, T, next: () => dom.byId("pm-layoutpreset-next").onclick({}),
+    undo: () => dom.byId("pm-layoutpreset-undo").click(), receipt: () => dom.byId("pm-layoutpreset-note").textContent.split(". ")[0] };
+}
+
+test("preset chevron distinguishes refused owner, marker and whole-session writes on reload", () => {
+  for (const key of ["apex26.pauseLayout", "apex26.layoutPreset", "*"]) {
+    const disk = new Map(), a = layoutActions(disk, new Set([key]));
+    a.next();
+    assert.equal(a.M.current(), "thumb");
+    assert.equal(layoutActions(disk).M.current(), key === "*" ? "shipped" : "custom");
+    assert.equal(a.receipt(), key === "*" ? "Session only" : "Partially saved");
+  }
+});
+
+test("Undo click refuses changed owner or marker even before storage notification", () => {
+  for (const [key, value] of [["apex26.pauseSide", '"left"'], ["apex26.layoutPreset", '"compact"']]) {
+    const disk = new Map(), a = layoutActions(disk);
+    a.next();
+    disk.set(key, value);
+    const before = [...disk];
+    a.undo();
+    assert.deepEqual([...disk], before);
+    assert.ok(a.M.canUndo);
+    assert.equal(a.receipt(), "Layout changed");
+    a.storage.onForeignWrite({ key });
+    a.undo();
+    assert.deepEqual([...disk], before);
+  }
+});
+
+test("refused Undo retains retry and leaves later main-menu edits and unrelated saves alone", () => {
+  for (const key of ["apex26.pauseLayout", "apex26.layoutPreset"]) {
+    const other = ["career", "parts.haas", "customTracks"].map(k => ["apex26." + k, '{"keep":1}']);
+    const disk = new Map([...other, ["apex26.titleLayout", '{"v":2,"wide":{"btns":{"x":12}}}']]);
+    const refuse = new Set(), a = layoutActions(disk, refuse);
+    a.next();
+    a.T.set({ btns: { x: 33 } });
+    refuse.add(key);
+    a.undo();
+    assert.ok(a.M.canUndo);
+    assert.equal(a.receipt(), "Partially saved");
+    refuse.clear();
+    a.undo();
+    assert.equal(a.M.canUndo, false);
+    const reload = layoutActions(disk);
+    assert.equal(reload.M.current(), "shipped");
+    assert.equal(reload.T.all().wide.btns.x, 33);
+    for (const [k, v] of other) assert.equal(disk.get(k), v);
+  }
+});
+
+test("successful layout receipts survive reload and a newer edit blocks a refused Undo retry", () => {
+  const disk = new Map(), refuse = new Set(), a = layoutActions(disk, refuse);
+  a.next();
+  assert.equal(a.receipt(), "Saved for this browser");
+  assert.equal(layoutActions(disk).M.current(), "thumb");
+  refuse.add("apex26.pauseLayout");
+  a.undo();
+  refuse.clear();
+  disk.set("apex26.pauseLayout", '"list"');
+  const before = [...disk];
+  a.undo();
+  assert.deepEqual([...disk], before);
+  assert.equal(a.receipt(), "Layout changed");
+  assert.ok(a.M.canUndo);
 });

@@ -958,6 +958,9 @@ const TrackDesigner = (function () {
       root.dataset.foot = tuck ? "in" : "out";
     };
     if (typeof addEventListener === "function") addEventListener("resize", seatFoot);
+    // UI SIZE / DESIGNER SIZE re-zoom the dialog with no window resize: the tuck read a stale scale and the layout
+    // depended on which landed first (#14063: 1194x834@200 profile overflow, 734x343@150 SHARE & FILES timeout).
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => seatFoot()).observe(root);
     seatFootFn = seatFoot;
     seatFoot(true);
     workspace = DesignerWorkspace.create({ root, ui, files, el, btn,

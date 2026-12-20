@@ -103,6 +103,7 @@ const HudFit = (function () {
 
   function create(G, deps) {
     const els = deps.els, dep = deps.dep, fitLets = deps.live;
+    _settledRead = null;   // #14066 F4: no stale read
     const FIT_AIR = deps.FIT_AIR, ROW_AIR = deps.ROW_AIR;
     const _gapW = deps._gapW, _noCssZoom = deps._noCssZoom;
     const vpW = deps.vpW, vpH = deps.vpH;
@@ -893,6 +894,15 @@ const HudFit = (function () {
 // THE 3 s BACKSTOP RE-FITS ONLY WHAT RESIZED, seen by a ResizeObserver (no layout read); why and the settle window: docs/notes/LIVE-INPUT-H11-2026-10-20.md.
 const FIT_SETTLE_MS = 400, FIT_SKIP_MAX = 9, _fitSeen = new WeakSet(), _fitSize = new WeakMap();
 let _fitObs = null, _fitObsDirty = true, _fitAt = 0, _fitSkips = 0, _fitSettleT = 0, _fitSettleAt = 0;
+// fitSettled (#14066 F3): churn under FIT_CHURN_PX of a box's size at the last full fit is not owed (_fitDrift).
+const FIT_CHURN_PX = 24, _fitBase = new WeakMap();
+let _fitEls = [], _fitDrift = false;
+function fitDrifted(el, s) {
+  const b = _fitBase.get(el);
+  if (!b) return false;
+  const [w, h] = s.split("x").map(Number), [bw, bh] = b.split("x").map(Number);
+  return !(Math.abs(w - bw) <= FIT_CHURN_PX && Math.abs(h - bh) <= FIT_CHURN_PX);
+}
 const _fitNow = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
 // One settle timer for the whole observer callback. A later full fit moves _fitAt, so the
 // callback stays quiet instead of re-dirtying a fit that already measured the change (#11844).
@@ -903,7 +913,9 @@ function armFitSettle() {
   _fitSettleAt = armedAt;
   _fitSettleT = setTimeout(() => {
     if (_fitSettleAt === armedAt) _fitSettleT = 0;
-    if (_fitAt === armedAt) _fitObsDirty = true;
+    if (_fitAt !== armedAt) return;
+    _fitObsDirty = true;
+    if (_fitEls.some((el) => _fitSize.has(el) && fitDrifted(el, _fitSize.get(el)))) _fitDrift = true;
   }, FIT_SETTLE_MS);
 }
 function fitWatch() {
@@ -915,12 +927,19 @@ function fitWatch() {
     for (const e of entries) {
       const b = e.borderBoxSize && e.borderBoxSize[0], s = b ? b.inlineSize + "x" + b.blockSize : e.contentRect.width + "x" + e.contentRect.height;
       if (_fitSize.has(e.target) && _fitSize.get(e.target) !== s) {
-        if (settling) armFitSettle(); else _fitObsDirty = true;   // a change inside the settle window is re-checked one window later
+        if (settling) armFitSettle(); else { _fitObsDirty = true; if (fitDrifted(e.target, s)) _fitDrift = true; }   // a change inside the settle window is re-checked one window later
       }
       _fitSize.set(e.target, s);
+      if (!_fitBase.has(e.target)) { _fitBase.set(e.target, s); if (!_fitEls.includes(e.target)) _fitEls.push(e.target); }
     }
   });
-  for (const el of document.querySelectorAll("#hud > *, #hud-dock > *, .dock > *, [data-hl]")) if (!_fitSeen.has(el)) { _fitSeen.add(el); _fitObs.observe(el); }
+  for (const el of document.querySelectorAll("#hud > *, #hud-dock > *, .dock > *, [data-hl]")) if (!_fitSeen.has(el)) { _fitSeen.add(el); _fitEls.push(el); _fitObs.observe(el); } else if (!_fitEls.includes(el)) _fitEls.push(el);
+}
+// A full fit is the drift baseline.
+function fitRebase() {
+  _fitDrift = false;
+  _fitEls = _fitEls.filter((el) => el.isConnected !== false);
+  for (const el of _fitEls) if (_fitSize.has(el)) _fitBase.set(el, _fitSize.get(el));
 }
 function fitBoxesSettled() { return !!_fitObs && !_fitObsDirty && ++_fitSkips <= FIT_SKIP_MAX; }
 // _fitStamped: a stamp is published and no clash has voided it since.
@@ -1149,7 +1168,7 @@ function fitHud() {
   if (key !== fitLets._fitKey) _fitClashRun = 0;
   fitLets._fitKey = key; fitLets._fitWait = 30; _stampKey = ""; _stampWait = 0;   // a full fit ran: the next stamp tick probes (once, for a held clash)
   fitLets._fitPending = false;
-  fitWatch(); _fitObsDirty = false; _fitAt = _fitNow(); _fitSkips = 0;
+  fitWatch(); fitRebase(); _fitObsDirty = false; _fitAt = _fitNow(); _fitSkips = 0;
   // CAPS AT A CANONICAL ZOOM, LENGTHS AT THE PAINTED ONE (#2882, #2941). Font metrics
   // quantize with zoom, so caps read at the zoom on screen were path-dependent (844x390:
   // 0.95 from HUD 100, 0.94 from 200). The cap pass reads both bands at zoom 1: one cap
@@ -1162,9 +1181,16 @@ function fitHud() {
 }
 let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the paint pass
     // invalidateFit voids a published stamp; the next phoneFitStampSync re-publishes it.
+    _settledRead = () => {   // #14061: no re-fit owed
+      const pending = !!fitLets._fitPending || !fitLets._fitKey;
+      return { ok: true, settled: _fitAt > 0 && !_fitDrift && !_fitSettleT && !pending, dirty: _fitObsDirty, drift: _fitDrift, settleTimer: !!_fitSettleT, pending, sinceFitMs: _fitAt ? Math.round(_fitNow() - _fitAt) : null };
+    };
     return { fitHud, phoneFitStampSync, voidStamp: () => { _fitStamped = false; } };
   }
+  /** @type {null | (() => object)} */
+  let _settledRead = null;
+  const fitSettled = () => (_settledRead ? _settledRead() : { ok: false, error: "no_hud", settled: false });
 
-  return { create, gearSpeedShift, speedGapNext, clearGearSpeed };
+  return { create, gearSpeedShift, speedGapNext, clearGearSpeed, fitSettled };
 })();
 Object.freeze(HudFit);
