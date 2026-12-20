@@ -91,6 +91,15 @@ test("skill-cmd-audit CLI exits 1 under --root when a bare script is cited", () 
   assert.equal(r.status, 1, r.stdout || r.stderr);
 });
 
+test("skill-cmd-audit CLI prints an ok line and exits 0 on a clean root", () => {
+  const dir = mkTmpDir("skill-cmd-audit-ok-");
+  fs.mkdirSync(path.join(dir, ".claude/skills/demo"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".claude/skills/demo/SKILL.md"), "No commands here.\n");
+  const r = spawnSync(process.execPath, [SKILL_CMD_CLI, "--root", dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout || r.stderr);
+  assert.equal(r.stdout.trim(), "skill-cmd-audit: ok — no bare or stale script citations in skills");
+});
+
 test("skill-cmd-audit tree matches the allowlist ratchet", () => {
   const allow = JSON.parse(fs.readFileSync(SKILL_CMD_ALLOW, "utf8"));
   const allowed = new Set(allow.entries.map(skillCmdAllowKey));
