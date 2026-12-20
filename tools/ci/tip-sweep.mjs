@@ -23,7 +23,7 @@ import path from "node:path";
 import { ghExec } from "../lib/gh-cli.mjs";
 import { gitOut } from "../lib/git-run.mjs";
 import { fileURLToPath } from "node:url";
-import { pick, DEPLOY_BRANCH } from "./pick-tests.mjs";
+import { pick, DEPLOY_BRANCH, PATH_ROUTED_SPECS, pathRoutes } from "./pick-tests.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { completeSweepGroup, sweepJobsByGroup } from "./lib/tip-sweep-jobs.mjs";
 
@@ -72,8 +72,15 @@ export function sweepGroups(groups) {
     .map(([k]) => k.slice("test:".length)).filter((g) => !EXCLUDED.has(g)).sort();
 }
 
-/** The groups pick-tests routes `files` to. */
-export const routeGroups = (files) => new Set(pick(files).keys());
+/** The groups pick-tests routes `files` to, minus a group whose PATH-ROUTED spec (pick-tests PATH_ROUTED_SPECS,
+ *  #13678 item 4) the merge's own run skipped: a merge that routes `circuits` without touching terrain-over-road's
+ *  paths ran its VM twin, not the browser loop, so it no longer counts as covering the group and the sweep runs it
+ *  on the tip (ruling https://github.com/brycejmurrin/f1-game/pull/13818#issuecomment-7858150361). */
+export const routeGroups = (files) => {
+  const out = new Set(pick(files).keys());
+  for (const [spec, e] of Object.entries(PATH_ROUTED_SPECS)) if (out.has(e.group) && !pathRoutes(spec, files)) out.delete(e.group);
+  return out;
+};
 
 /**
  * One group's decision, pure. `merges` are the first-parent commits after the group's base up to the tip, oldest
