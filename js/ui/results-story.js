@@ -10,6 +10,9 @@ const ResultsStory = (function () {
   // A raw cause reads DNF/DSQ, as results-sheet's outLabel (#13111).
   const outLabel = (why) => (why === "NC" ? "NC" : String(why).indexOf("DSQ") === 0 ? "DSQ" : "DNF");
 
+  // Podium bar >= 3:1 on --carbon (#14016)
+  const podiumBar = (t) => t && t.color ? [t.color, t.color2].find((c) => c && .21 * c[0] ** 2.2 + .72 * c[1] ** 2.2 + .07 * c[2] ** 2.2 > .13) || [1, 1, 1] : null;
+
   function summary(order, options) {
     const o = options || {}, out = o.dnfOf || ((c) => c.dsq ? "DSQ" : c.retired ? c.dnf || "DNF" : null);
     const points = o.points || [];
@@ -47,7 +50,7 @@ const ResultsStory = (function () {
       for (const p of data.podium) {
         const car = p.car, tile = el("li");
         tile.style.setProperty("--podium-place", String(p.pos));
-        if (car.team && car.team.color) tile.style.setProperty("--career-team", G.cssCol(car.team.color));
+        if (car.team && car.team.color) tile.style.setProperty("--career-team", G.cssCol(podiumBar(car.team)));
         tile.append(el("span", "", "P" + p.pos), el("strong", "", car.code || car.name),
           el("span", "", car.name || ""), el("small", "", car.team ? car.team.name || "" : ""));
         podium.appendChild(tile);
@@ -57,6 +60,6 @@ const ResultsStory = (function () {
     return story;
   }
 
-  return { summary, render, outLabel };
+  return { summary, render, outLabel, podiumBar };
 })();
 Object.freeze(ResultsStory);
