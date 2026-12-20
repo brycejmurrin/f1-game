@@ -213,15 +213,20 @@ var PitLane = (function () {
       // exactly why a stop under a caution is cheap.
       const roadFrac = Math.min(STRAIGHT_V, flag === 3 ? 0.45 : flag === 2 ? 0.6 : 1);
       const loss = lossAt(roadFrac);
-      let behind = null;   // the nearest car behind in race distance — one pass, no per-tick filter/sort
+      // The nearest car behind in race distance — one pass, no per-tick filter/sort.
+      // A car in the lane is not on the road behind us (the engineer skips it too).
+      let behind = null;
       for (const o of G.cars || []) {
-        if (o !== c && !RaceControl.isOut(o) && o.prog < c.prog && (!behind || o.prog > behind.prog)) behind = o;
+        if (o === c || RaceControl.isOut(o) || (o.pitState && o.pitState !== "none")) continue;
+        if (o.prog < c.prog && (!behind || o.prog > behind.prog)) behind = o;
       }
       // Seconds at OUR pace (the engineer undercut's measure). behind.speed in a
       // slow corner — or a crawl of a few m/s — turned a half-second gap into a
       // "free" stop: marginS > 0, planInfo "CHEAPER STOP", while the car behind
-      // would accelerate and catch the pit loss.
-      const pace = Math.max(1, c.speed || G.vTop() * roadFrac);
+      // would accelerate and catch the pit loss. Floored at 0.26 x vTop — the
+      // engineer's and the HUD's divisor — so our own hairpin crawl, a spin or
+      // SC pace cannot inflate the gap either.
+      const pace = Math.max(c.speed || 0, G.vTop() * 0.26);
       const gapS = behind ? (c.prog - behind.prog) / pace : null;
       return { lossS: loss, gapS, marginS: gapS == null ? null : gapS - loss, caution: flag >= 2, estimated: true };
     }

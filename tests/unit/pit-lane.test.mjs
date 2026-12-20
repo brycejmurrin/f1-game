@@ -1806,6 +1806,22 @@ test("estimate gapS is at OUR pace — a crawling car behind cannot invent a fre
   assert.ok(Math.abs(slow.gapS - 1) < 1e-9, `at our 40 m/s the gap is 1 s, got ${slow.gapS}`);
 });
 
+test("estimate gapS floors our pace at 0.26 x vTop and skips a car in the lane (#14137)", () => {
+  // The engineer and the HUD divide by max(speed, 0.26 vTop); estimate divided
+  // by our raw 5 m/s hairpin speed, so 100 m read as 20 s and BOX NOW flickered.
+  const { pits, car, G } = commitSession();
+  const me = car(0); me.prog = 1000; me.speed = 5;
+  const inLane = { prog: 990, speed: 20, pitState: "lane", retired: false, finished: false };
+  const behind = { prog: 900, speed: 70, pitState: "none", retired: false, finished: false };
+  G.cars = [me, inLane, behind];
+  const est = pits.estimate(me);
+  const floor = G.vTop() * 0.26;
+  assert.ok(floor > 5, `the floor is above the crawl (${floor})`);
+  assert.ok(Math.abs(est.gapS - 100 / floor) < 1e-9, `100 m at the vTop floor, not the lane car's 10 m: ${est.gapS}`);
+  inLane.pitState = "none";
+  assert.ok(Math.abs(pits.estimate(me).gapS - 10 / floor) < 1e-9, "once out of the lane it is the car behind again");
+});
+
 // ── `held`: how long the lane's rules apply ──────────────────────────────────
 // One predicate for everything the lane forbids — the speed cap, and now
 // overtake and X-mode, which are not a driver's to use between the lines. It is
