@@ -86,6 +86,10 @@ const HudArrange = (() => {
   }
   /** Pure: the Issues audit — clashes among rects whose piece shows in the race. `valueOf(id)` is its visibility
    *  value; an "off" piece is only an Arrange preview (shipped phone SPEED / GEAR / STRATEGY / INPUTS, #11129). */
+  /** #14014: ids of rects {id,l,t,r,b} with a painted area but none of it inside bounds b (the safe rect).
+   *  A partly visible piece is never listed: placement stays unrestricted, this only offers a recovery. */
+  const offScreen = (rects, b) => rects.filter(x => x.r > x.l && x.b > x.t
+    && !(Math.min(x.r, b.right) > Math.max(x.l, b.left) && Math.min(x.b, b.bottom) > Math.max(x.t, b.top))).map(x => x.id);
   const auditPairs = (rects, valueOf, min) => clashes(rects.filter(r => valueOf(r.id) !== "off"), min);
 
   function fits(rect, zone, obstacles, gap = FIT_GAP) {
@@ -174,6 +178,7 @@ const HudArrange = (() => {
     let locks = {}, lockButton, previewButton, endPreview, sampleUndo = [], sample = "", samplePicker;
     let guide = "idle", issues = [], issuePicker, issueButton, issueKey = "", issueFit;
     let comparedEdges = {};
+    let offer = null, offering = false;   // #14014: "N HUD items are off screen", offered on open only
     let phonePreset, useShared, copyNotch, copyFormat, resetHud, parked = {}, parkButton, restoreParked, drivingView, reserveSpace;
     const oppositeSide = () => editSide === "left" ? "right" : "left";
     const sideLabel = side => side === "off" ? "Shared" : "Notch " + side;
@@ -738,6 +743,10 @@ const HudArrange = (() => {
         dropIfUnchanged(); after(labelOf(selected) + " dimensions copied from " + sideLabel(oppositeSide()) + ".");
       }, "hud-arrange-copy-format");
       for (const button of [phonePreset, useShared, copyNotch, copyFormat]) presets.appendChild(button);
+      offer = mk("", "", bringAllIntoView, "hud-arrange-offscreen");
+      offer.hidden = true;
+      offer.style.whiteSpace = "normal";   // a long count wraps inside the strip instead of widening it
+      bar.appendChild(offer);
       bar.appendChild(hintEl);
       bar.hidden = true;
       document.body.appendChild(bar);
@@ -885,6 +894,7 @@ const HudArrange = (() => {
       endPreview.hidden = !sampleUndo.length;
       if (switchButton) switchButton.hidden = Dom.isDesktop();
       const painted = rects || rectsNow();
+      paintOffer();
       paintReferences(painted);
       placeBar(painted);
     }
@@ -1403,6 +1413,38 @@ const HudArrange = (() => {
       after(message);
     }
 
+    // #14014: unlocked pickable pieces with no pixel inside the safe rect (a saved PARKED piece stays put until tapped).
+    function offScreenIds() {
+      const rows = [];
+      for (const option of picker?.children || []) {
+        const id = option.value, el = elOf(id);
+        if (id && !locked(id) && visible(el)) rows.push(readBox(id, el));
+      }
+      return offScreen(rows, HudLayout.screenBounds(...layoutWH(), 0));
+    }
+    function paintOffer() {
+      if (!offer) return;
+      const n = offering ? offScreenIds().length : 0;
+      if (!n && offer === document.activeElement) picker?.focus?.({ preventScroll: true });
+      offer.hidden = !n;
+      if (!n) { offering = false; return; }
+      offer.textContent = n + (n === 1 ? " HUD item is" : " HUD items are") + " off screen \u2014 BRING INTO VIEW";
+      offer.setAttribute("aria-label", offer.textContent);
+    }
+    function bringAllIntoView() {
+      const ids = offScreenIds(), keep = selected, mark = history.length;
+      offering = false;
+      let moved = 0;
+      for (const id of ids) {
+        const was = JSON.stringify(current(id));
+        selected = id; bringIntoView();
+        if (JSON.stringify(current(id)) !== was) moved++;
+      }
+      history.splice(mark + 1);   // one tap, one Undo step
+      selected = keep ?? selected;
+      after(moved ? "Brought " + moved + (moved === 1 ? " item" : " items") + " into view. Size unchanged." : "Nothing could be moved into view.");
+    }
+
     /* ---- pieces the race hides until something happens: show them with sample content ---- */
     const SAMPLE = [
       // A typical message, not the longest: the sample sizes the card the player arranges (phone report 2026-10-14).
@@ -1694,6 +1736,7 @@ const HudArrange = (() => {
         }
         // Measure the visible toolbar after paintBar has filled its current text.
         bar.hidden = false;
+        offering = true;   // checked on open only: a piece dragged off mid-edit is the player's choice
         after();
       }
       if (!editing && was) {
@@ -1907,6 +1950,6 @@ const HudArrange = (() => {
 
   // Test seams: every member but create (tests/unit/hud-arrange.test.mjs;
   // TOUCH_CARRIED also tests/specs/hud-layout.spec.js). Runtime reads only create.
-  return Object.freeze({ STEP, MIN_CLASH, BAR_H, TOUCH_CARRIED, dragTo, pinchTo, stepSize, paintedSize, clashes, auditPairs, barSlot, fitBox, create });
+  return Object.freeze({ STEP, MIN_CLASH, BAR_H, TOUCH_CARRIED, dragTo, pinchTo, stepSize, paintedSize, clashes, auditPairs, offScreen, barSlot, fitBox, create });
 })();
 Object.freeze(HudArrange);

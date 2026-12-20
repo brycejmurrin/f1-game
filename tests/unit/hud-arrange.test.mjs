@@ -1436,6 +1436,52 @@ test('editor: Bring Into View moves an offscreen widget inside safe bounds witho
   assert.equal(e.writes.length, count, 'an already recovered widget needs no second write');
 });
 
+test("offScreen: lists only pieces with no pixel inside the safe rect; partly visible and empty boxes stay (#14014)", () => {
+  const { offScreen } = load();
+  const b = { left: 10, top: 10, right: 410, bottom: 170 };
+  const rects = [
+    { id: "gone-right", l: 500, t: 20, r: 600, b: 60 },
+    { id: "gone-up", l: 20, t: -80, r: 120, b: -10 },
+    { id: "touching", l: 410, t: 20, r: 480, b: 60 },     // shares only the edge: no area inside
+    { id: "partly", l: 380, t: 20, r: 480, b: 60 },
+    { id: "inside", l: 20, t: 20, r: 120, b: 60 },
+    { id: "empty", l: 900, t: 900, r: 900, b: 940 },
+  ];
+  assert.deepEqual([...offScreen(rects, b)], ["gone-right", "gone-up", "touching"]);
+  assert.deepEqual([...offScreen([], b)], []);
+});
+
+test("editor: opening offers Bring Into View for a fully off-screen piece and the offer runs the recovery (#14014)", () => {
+  const e = editor('map', { on: true, width: 420, height: 180, rect: { left: 900, top: -300, width: 100, height: 40 } });
+  e.api.setEditing(true);
+  const offer = e.ids.get('hud-arrange-offscreen');
+  assert.equal(offer.hidden, false);
+  assert.equal(offer.textContent, '1 HUD item is off screen \u2014 BRING INTO VIEW');
+  assert.equal(offer.getAttribute('aria-label'), offer.textContent);
+  assert.equal(e.writes.length, 0, 'the offer alone never moves a saved placement');
+  offer.onclick();
+  const r = e.ids.get('map').getBoundingClientRect();
+  assert.ok(r.left >= 4 && r.top >= 4 && r.right <= 416 && r.bottom <= 176, JSON.stringify(r));
+  assert.equal(r.width, 100); assert.equal(e.get('map').s, 100);
+  assert.equal(offer.hidden, true);
+  assert.equal(e.ids.get('hud-arrange-hint').textContent, 'Brought 1 item into view. Size unchanged.');
+  assert.equal(e.api.selected(), 'map', 'the player\u2019s selection is kept');
+  e.ids.get('hud-arrange-undo').onclick();
+  assert.equal(e.ids.get('hud-arrange-undo').disabled, true, 'one tap is one Undo step');
+  assert.equal(e.ids.get('map').getBoundingClientRect().left, 900, 'Undo puts the saved placement back');
+});
+
+test("editor: a partly visible piece gets no offer, and a piece dragged off mid-edit raises none (#14014)", () => {
+  const e = editor('map', { on: true, width: 420, height: 180, rect: { left: 380, top: 10, width: 100, height: 40 } });
+  e.api.setEditing(true);
+  const offer = e.ids.get('hud-arrange-offscreen');
+  assert.equal(offer.hidden, true);
+  const el = e.ids.get('map');
+  el.getBoundingClientRect = () => ({ left: 900, top: 10, right: 1000, bottom: 50, width: 100, height: 40, x: 900, y: 10 });
+  e.ids.get('hud-arrange-larger').onclick();
+  assert.equal(offer.hidden, true, 'only opening Arrange checks: unrestricted placement stays the player\u2019s choice');
+});
+
 test('editor: recovery pins oversized leading edges and preserves the requested size', () => {
   const e = editor('map', { on: true, width: 420, height: 180,
     rect: { left: -100, top: 400, width: 800, height: 300 } });
