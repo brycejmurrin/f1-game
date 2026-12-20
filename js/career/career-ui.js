@@ -1195,19 +1195,23 @@ function create(G) {
     card.append(row("You finished", finish(driver)), row("Constructors", finish(team)),
       row("Wins / podiums", c.results.filter(r => r.p === 1).length + " / " + c.results.filter(r => r.p > 0 && r.p <= 3).length));
     const final = Career.seasonsLeft() <= 1;
-    const begin = el("button", "sel-edit", final ? "FINISH CAREER" : "BEGIN NEXT SEASON");
+    const begin = el("button", "sel-edit", final
+      ? I18n.t("career.season.finishCareer", null, "FINISH CAREER")
+      : I18n.t("career.season.beginNext", null, "BEGIN NEXT SEASON"));
     begin.type = "button";
     const status = el("p", "cg-p");
     status.setAttribute("role", "status");
     begin.onclick = () => {
       if ($("career-offers").hidden || Career.data() !== c || c.year !== year || c.offers?.length ||
           Career.hirePending() || !Career.seasonDone() || writerRefused()) {
-        status.textContent = "Season unavailable. Go back and check your save.";
+        status.textContent = I18n.t("career.season.unavailable", null,
+          "Season unavailable. Go back and check your save.");
         return;
       }
       if (!Career.rollover()) {
         saveRefused();
-        status.textContent = "Season not advanced. Go back and check your save.";
+        status.textContent = I18n.t("career.season.notAdvanced", null,
+          "Season not advanced. Go back and check your save.");
         return;
       }
       // NEXT left the circuit at the finale. Only a committed winter can move it.
@@ -1216,8 +1220,9 @@ function create(G) {
       build();
       if (endOf()) openHistory(); else openOffers();
     };
-    body.append(card, el("p", "cr-note", final ? "Archive this final season and make the career read-only."
-      : "Archive this season and start " + (year + 1) + "."), begin, status);
+    body.append(card, el("p", "cr-note", final
+      ? I18n.t("career.season.archiveFinal", null, "Archive this final season and make the career read-only.")
+      : I18n.t("career.season.archiveNext", { year: year + 1 }, "Archive this season and start {year}.")), begin, status);
     Screens.go("career-offers");
     $("co-back").focus({ preventScroll: true });
   }
