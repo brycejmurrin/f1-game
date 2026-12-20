@@ -9,7 +9,7 @@ const SelectDaily = Object.freeze((function () {
     b.type = "button";
     b.className = "sel-chip" + (selected ? " active" : "");
     b.id = "sel-daily";
-    const extraBits = [LoadingCard.wxWord(p.weather), p.tod.toUpperCase()];
+    const extraBits = [typeof LoadingCard !== "undefined" ? LoadingCard.wxWord(p.weather) : p.weather.toUpperCase(), p.tod.toUpperCase()];
     if (done && done.best != null) extraBits.push("ALL SETUPS ★ " + fmtTime(done.best));
     b.textContent = (selected ? "DAILY STANDARD" : "TODAY'S CHALLENGE") + " · " + p.trackName.toUpperCase();
     const extra = document.createElement("span");
@@ -20,7 +20,7 @@ const SelectDaily = Object.freeze((function () {
     b.title = "Today's challenge (" + p.day + ", local date): fixed McLaren works build and physics; input assists are recorded separately";
     b.onclick = (e) => { e.stopPropagation(); activate(); };
     bar.insertBefore(b, bar.firstChild);
-    mountSteward(bar, daily, b);
+    try { mountSteward(bar, daily, b); } catch (_) { /* the Steward chip is optional: the Daily chip stands alone */ }
   }
 
   // BEAT THE STEWARD (#13581): the day's LEARN scenario, a small chip after the Daily's. StewardDaily is
