@@ -83,7 +83,8 @@ function bootFlipHarness(o = {}) {
       const matches = !!o.portrait
         && /orientation:\s*portrait/.test(query)
         && (!maxW || W <= +maxW[1]);
-      return { matches, addListener() {}, removeListener() {} };
+      const m = { matches, addListener() {}, removeListener() {} };
+      return o.media ? o.media(query, m) : m;
     },
     getComputedStyle: () => ({
       getPropertyValue: (k) => (o.tokens && k in o.tokens ? o.tokens[k] : (ALL_TOKENS[k] || "")),
@@ -207,7 +208,7 @@ function bootFlipHarness(o = {}) {
   });
 
   return {
-    SCALE, W, H, R, $, root, minimap, liveZ, pub, snap, sb,
+    SCALE, W, H, R, $, root, minimap, top, liveZ, pub, snap, sb,
     paintAt,
     invalidate() { sb.GameHud.invalidateFit(); },
     tick() { hud.updateHud(true); },
@@ -1123,4 +1124,38 @@ test("fitHud: five settle-window resizes arm one timer and a following fit does 
   for (const t of pending) if (t.live) t.fn();
   for (let i = 0; i < 40; i++) h.tick();
   assert.equal(fits, fitted, "the settle timer does not request another full fit after _fitAt moved");
+});
+
+// #14003 m3: a rotation whose tower reflows AFTER the viewport-key fit (a portrait camera cut) must not leave
+// --hud-top-h stale through the 3 s same-key backoff: the orientation flip, and one settle window after it, re-fit.
+test("fitHud: an orientation flip re-publishes --hud-top-h from the reflowed tower, now and one settle window later", () => {
+  let mql = null;
+  const timers = [];
+  const h = bootFlipHarness({ setTimeout: (fn) => { timers.push(fn); return timers.length; },
+    media: (q, m) => (q !== "(orientation: portrait)" ? m
+      : Object.assign(m, { addEventListener(type, fn) { if (type === "change" && fn.name === "fitFlip") (mql ||= { listeners: [] }).listeners.push(fn); } })) });
+  h.paintAt(h.pub()); h.invalidate(); h.tick();
+  const before = h.snap().topH;
+  assert.equal(mql?.listeners.length, 1, "the first full fit watches the orientation query once");
+  h.invalidate(); h.tick();
+  assert.equal(mql.listeners.length, 1, "a second fit adds no second listener");
+  // The tower reflows taller with no viewport-key change (the stale shape the finding measured).
+  const top = h.top, r = top._rect;
+  const taller = () => { top._rect = { ...r, height: r.height + 40, bottom: r.bottom + 40, _painted: false }; };
+  taller();
+  h.tick();
+  assert.equal(h.snap().topH, before, "without the flip the same-key backoff keeps the old height (fail-before shape)");
+  mql.listeners.forEach((fn) => fn({ matches: true }));
+  taller(); h.tick();
+  const flipped = h.snap().topH;
+  assert.notEqual(flipped, before, "the flip re-fits and re-publishes --hud-top-h");
+  assert.ok(parseFloat(flipped) > parseFloat(before));
+  // A second reflow inside the settle window is caught by the armed re-fit.
+  top._rect = { ...r, height: r.height + 60, bottom: r.bottom + 60, _painted: false };
+  h.tick();
+  assert.equal(h.snap().topH, flipped, "backoff again until the settle timer fires");
+  timers.forEach((fn) => fn());
+  top._rect = { ...r, height: r.height + 60, bottom: r.bottom + 60, _painted: false };
+  h.tick();
+  assert.ok(parseFloat(h.snap().topH) > parseFloat(flipped), "the settle-window re-fit measures the late reflow");
 });
