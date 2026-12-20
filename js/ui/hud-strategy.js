@@ -10,7 +10,7 @@
                (G.pits.estimate(c).lossS, else lossS() — js/race/pit-lane.js)
      NEXT      the plan's next box lap and compound (G.pits.planInfo)
      UNDERCUT  a cue, shown only when the rule below says so
-     COVER     the car directly BEHIND is boxing or due in on fresher rubber
+     COVER     the car directly BEHIND is due in on fresher rubber
 
    THE UNDERCUT CUE (undercut(), pure): the car directly AHEAD in race order is
    within one pit loss (gap <= lossS, so a stop now and a faster out-lap is the
@@ -20,11 +20,11 @@
    is the gap chips' own measure (js/ui/hud.js): race distance over
    max(the player's speed, 0.26 x vTop).
 
-   THE COVER CUE (behindThreat(), pure): mirrors js/race/engineer.js — the car
-   directly BEHIND within one pit loss is IN the lane now, or its plan window is
-   P<lap> due this lap or next while the player's own stop is within THREAT_REACH
-   laps and the set has done real work (wear >= COVER_MIN_WEAR), and the rival
-   is on fresher rubber (less worn by UNDERCUT_WEAR). Same gap measure as above.
+   THE COVER CUE (behindThreat(), pure; js/race/engineer.js shares it): our
+   stop within THREAT_REACH laps on a set worn >= COVER_MIN_WEAR (coverReady),
+   and the car directly BEHIND, not in the lane, within one pit loss + 2 s,
+   window P<lap> due this lap or next, less worn by UNDERCUT_WEAR. Red flag:
+   no loss to price, so every cue hides.
 
    Pure core unit-tested in tests/unit/hud-strategy.test.mjs. tick(G, player)
    is the one js/ui/hud.js call, at the 10 Hz HUD tick; the rows are built at
@@ -39,8 +39,8 @@ const HudStrategy = (function () {
   const inPit = (c) => typeof HudReadouts !== "undefined" && HudReadouts.inPit(c);
 
   const UNDERCUT_WEAR = 0.05;   // the rival's set must be this much more worn (share of life)
-  const THREAT_REACH = 3;     // engineer.js THREAT_REACH — own stop must be this near
-  const COVER_MIN_WEAR = 0.4; // same floor as the engineer threat gate
+  const THREAT_REACH = 3;     // own stop must be this near
+  const COVER_MIN_WEAR = 0.4; // the set's work floor before a cover counts
 
   /** "12 L" laps left, "GONE" past the set's life, "--" unknown. No "~": at
    *  --fs-micro on a 1x phone it read as a minus ("-12 L"; UI hunt 2026-10-29). */
@@ -81,14 +81,17 @@ const HudStrategy = (function () {
     if (!(o.gapS > 0) || !(o.lossS > 0) || o.gapS > o.lossS) return false;
     return (o.rivalWear || 0) - (o.myWear || 0) >= UNDERCUT_WEAR;
   }
-  /** The cover / behind-undercut rule (see the header). */
-  function behindThreat(o) {
-    if (!o || !o.hasBehind || !o.stopLeft) return false;
-    if (!(o.lossS > 0) || !(o.gapS > 0) || o.gapS > o.lossS + 2) return false;
-    if (o.behindInPit) return true;
+  /** Our side of the cover rule. */
+  function coverReady(o) {
+    if (!o || !o.stopLeft || !(o.lossS > 0)) return false;
     const lts = o.lapsToStop;
     if (lts == null || lts < 1 || lts > THREAT_REACH) return false;
-    if ((o.myWear || 0) < COVER_MIN_WEAR) return false;
+    return (o.myWear || 0) >= COVER_MIN_WEAR;
+  }
+  /** The cover rule (see the header). */
+  function behindThreat(o) {
+    if (!coverReady(o) || !o.hasBehind || o.behindInPit) return false;
+    if (!(o.gapS > 0) || o.gapS > o.lossS + 2) return false;
     const w = o.behindWindow;
     if (!w || w[0] !== "P") return false;
     const due = +w.slice(1) - (o.behindLap || 0);
@@ -168,15 +171,12 @@ const HudStrategy = (function () {
     const mid = !!player.pitState && player.pitState !== "none";   // in the lane: nothing to answer (armed only: STAY OUT can still cancel)
     if (!gate) gate = P.createGate();
     if (player !== dl.player) { dl.player = player; gate.reset(); }
-    if (!gate.due(P.sectorKey(player.lap, G.sectorIdx))) {
-      const hide = mid || !P.live(dl.uc, dl.oc);
-      if (nodes.replyRow.hidden !== hide) nodes.replyRow.hidden = hide;
-      return false;
-    }
+    // The fight is re-judged every tick; only the painted NUMBERS wait a sector.
     const uc = P.undercutDelta({ hasRival: ctx.hasRival, rivalInPit: ctx.rivalInPit, rivalLapped: ctx.rivalLapped, stopLeft: ctx.stopLeft,
       gapS: ctx.gapS, lossS: ctx.lossS, rivalWear: ctx.rivalWear, rivalLapsLeft: ctx.hasRival && tyres.lapsLeft ? tyres.lapsLeft(a) : null });
     const oc = P.overcutDelta({ hasBehind: bctx.hasBehind, behindInPit: bctx.behindInPit, stopLeft: bctx.stopLeft,
       gapS: bctx.gapS, lossS: bctx.lossS, myWear: bctx.myWear, myLapsLeft: left });
+    if (!gate.due(P.sectorKey(player.lap, G.sectorIdx))) return P.settle(dl, uc, oc, a, behind, nodes, mid);
     dl.uc = uc; dl.oc = oc; dl.ucWho = uc ? a : null; dl.ocWho = oc ? behind : null;
     nodes.ucdRow.hidden = !uc;
     nodes.ucd.textContent = uc ? P.fmt(uc.s) + (a.code ? " " + a.code : "") : "";
@@ -207,7 +207,8 @@ const HudStrategy = (function () {
     let dirty = set("tyre", (code ? code + " " : "") + fmtLaps(left, spent));
     if (shared.estimate === undefined) shared.estimate = pit && pit.estimate ? pit.estimate(player) : null;
     const est = shared.estimate;
-    const lossS = est && est.lossS > 0 ? est.lossS : pit && pit.lossS ? pit.lossS() : NaN;
+    // A null estimate (red flag, no lane) prices no stop: never the green-flag lossS() (#14135 P5).
+    const lossS = est && est.lossS > 0 ? est.lossS : pit && pit.lossS && (est || !pit.estimate) ? pit.lossS() : NaN;
     const window = fmtWindow(est);
     dirty = set("loss", fmtLoss(lossS) + (window ? " · " + window : "")) || dirty;
     const pl = shared.plan !== undefined ? shared.plan : pit && pit.planInfo ? pit.planInfo(player, shared) : null;
@@ -271,5 +272,5 @@ const HudStrategy = (function () {
     }
   }
 
-  return Object.freeze({ UNDERCUT_WEAR, THREAT_REACH, COVER_MIN_WEAR, fmtLaps, fmtLoss, fmtNext, fmtWindow, tyresShort, undercut, behindThreat, tick, reply });
+  return Object.freeze({ UNDERCUT_WEAR, THREAT_REACH, COVER_MIN_WEAR, fmtLaps, fmtLoss, fmtNext, fmtWindow, tyresShort, undercut, coverReady, behindThreat, tick, reply });
 })();
