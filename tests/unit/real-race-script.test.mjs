@@ -819,6 +819,13 @@ test("the RACE IT tab: the entry list, DRIVE AS, the race lap by lap, and JUMP I
   const tab = D.create(deps);
   const tree = await tab.loadRealRace();
   for (let i = 0; i < 20; i++) await Promise.resolve();
+  assert.equal(requested.length, 0, "the Qualifying pick does not fetch Race timing implicitly");
+  const openRace = find(tree, (n) => n.tag === "button" && n.text === "Open Race")[0];
+  assert.ok(openRace, "the player must open the named Race");
+  openRace.fire("click");
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  assert.equal(deps.sel.sessionKey, 11373, "viewing Race preserves the shared Qualifying pick");
+  assert.ok(find(tree, (n) => n.text?.includes("Viewing Race · selected session: Qualifying")).length);
   const laps = requested.find((r) => r.url.includes("/laps?"));
   assert.ok(laps && laps.opts && laps.opts.cache === false, "the 480 KB laps body is fetched uncached");
   assert.ok(requested.some((r) => r.url.includes("/overtakes?")), "the passes are fetched");
