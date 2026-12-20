@@ -140,6 +140,10 @@ function bootHud(extra, dashKph) {
   }
   const $ = (id) => dom.byId(id);
   $("minimap").getContext = ctx2d;
+  // index.html's <span class="hud-unit"> beside #hud-speed-n (speedUnitEl finds it through the parent).
+  const unitEl = dom.document.createElement("span");
+  unitEl.className = "hud-unit";
+  $("hud-speed-n").parentElement.appendChild(unitEl);
   const els = {
     pos: $("hud-pos"), lap: $("hud-lap"), time: $("hud-time"), best: $("hud-best"),
     speed: $("hud-speed-n"), energy: $("hud-energy-fill"), ot: $("hud-ot"), aero: $("hud-aero"),
@@ -162,7 +166,7 @@ function bootHud(extra, dashKph) {
     dashKph, vTop: () => 90, otEnabled: () => true, cssCol: () => "#f00",
   };
   const hud = sb.GameHud.create(G);
-  return { els, player, unit: () => els.speed.parentElement?.querySelector(".hud-unit"), tick: () => hud.updateHud(true) };
+  return { els, player, unit: () => unitEl, tick: () => hud.updateHud(true) };
 }
 function hudSpeedText(units) {
   const AO = loadAppearance(units);
@@ -170,7 +174,9 @@ function hudSpeedText(units) {
   return (speed) => {
     h.player.speed = speed;
     h.tick();
-    return String(h.els.speed.textContent);
+    const text = String(h.els.speed.textContent);
+    assert.ok(text.length > 0, "paintInstruments wrote #hud-speed-n");
+    return text;
   };
 }
 function wheelLcdText(units) {
@@ -205,6 +211,15 @@ test("the wheel LCD draws the digits #hud-speed-n shows, for the same car speed 
     for (let speed = -8; speed <= 300; speed += 0.731) {
       assert.equal(lcd(speed), hud(speed), `${units} @ ${speed.toFixed(3)} m/s`);
     }
+  }
+  // The booted HUD's own plate: the number AND the unit label beside it.
+  for (const [units, label] of [["kmh", "KPH"], ["mph", "MPH"]]) {
+    const h = bootHud({ AppearanceOpts: loadAppearance(units) }, DASH);
+    h.player.speed = 0; h.tick();
+    assert.equal(String(h.els.speed.textContent), "0", `${units}: standing still`);
+    h.player.speed = 80; h.tick();
+    assert.equal(String(h.els.speed.textContent), String(loadReadouts(units).R.spdDigits(DASH(80), units)), `${units} @ 80 m/s`);
+    assert.equal(String(h.unit()?.textContent), label, `${units}: the .hud-unit plate`);
   }
   const { R } = loadReadouts("kmh");
   assert.equal(R.spdPlate(300).unit, "KPH");
