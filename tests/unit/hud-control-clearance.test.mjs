@@ -13,15 +13,14 @@ import { analyzeOverlap, overlapArea } from "../../tools/lib/hud-geometry.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
-import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { canvasCtx } from "../helpers/canvas-ctx.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
 const HUD_JS = fs.readFileSync(path.join(ROOT, "js/ui/hud.js"), "utf8")
   + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8");
 const RULES = cssRules(CSS);
-const vmSrc = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 const ALL_TOKENS = (() => {
   const t = {};
   for (const [, k, v] of fs.readFileSync(path.join(ROOT, "css/tokens.css"), "utf8").matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)) if (!(k in t)) t[k] = v.trim();
@@ -150,18 +149,11 @@ function bootDockFit({ H, hL, hR, btnScale }) {
     }),
   };
   sb.window = sb;
-  const run = (p, fix = (x) => x) => vm.runInNewContext(fix(vmSrc(p)), sb, { filename: absSrc(p) });
-  run("js/ui/live-region.js");
-  run("js/ui/hud-minimap.js");
-  loadDom(sb);
-  run("js/ui/hud-radio-lane.js");
-  loadDom(sb);
-  run("js/race/race-control.js", (x) => x.replace(/^const RaceControl\b/m, "var RaceControl"));
-  run("js/ui/hud-readouts.js");
-  loadDom(sb);
-  run("js/ui/hud-fit.js");
-  run("js/ui/hud.js");
-  run("js/race/overtake-mode.js");
+  vm.createContext(sb);
+  for (const p of ["js/ui/live-region.js", "js/ui/hud-minimap.js", null, "js/ui/hud-radio-lane.js", null,
+    "js/race/race-control.js", "js/ui/hud-readouts.js", null, "js/ui/hud-fit.js", "js/ui/hud.js", "js/race/overtake-mode.js"]) {
+    if (p) loadJs(sb, p, { constToVar: true }); else loadDom(sb);   // the hud-fit-idempotent boot order
+  }
   const $ = (id) => dom.byId(id);
   $("minimap").getContext = () => canvasCtx();
   const els = {
@@ -259,7 +251,7 @@ test("joint dock height cap preserves default pedals and stays monotonic at larg
       const z = zoomFor(room, height, topMax, requested);
       assert.ok(z >= previous, "larger BUTTON SIZE never reduces effective dock size");
       assert.ok(height * z + 44 * Math.min(topMax, Math.max(1, z)) <= room + 1e-9,
-        "the dock and its top buttons fit together after width and height caps" + JSON.stringify({ topMax, room, height, requested, z }));
+        "the dock and its top buttons fit together after width and height caps");
       previous = z;
     }
   }

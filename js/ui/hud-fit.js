@@ -664,9 +664,9 @@ const HudFit = (function () {
       const floor = prop === "--hud-z-dock" ? DOCK_MIN_Z : (portraitPhone && prop === "--hud-z-top") ? READABLE_Z : 0.4;
       // Readout bands: ceil onto a 0.01 grid (the cap pass's zoom-1 widths
       // already make the cap independent of HUD SIZE, #2882). The dock keeps
-      // milli-rounding — heightCap already keeps BUTTON SIZE monotonic
-      // (hud-control-clearance).
-      let q = Math.round(cap * 1000) / 1000;
+      // a milli step rounded DOWN — up would overflow the controls room by up to
+      // 0.2 px; heightCap already keeps BUTTON SIZE monotonic (hud-control-clearance).
+      let q = Math.floor(cap * 1000 + 1e-9) / 1000;
       if (prop === "--hud-z-top" || prop === "--hud-z-bot") {
         q = Math.ceil(cap * 100 - 1e-9) / 100;
         if (q >= base) { root.style.removeProperty(prop); return; }
