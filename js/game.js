@@ -2826,11 +2826,12 @@ const _customTrackStarts = new WeakSet();
 // Perf hunt 7: startRaceBody awaited the race-session, lighting and audio bundles one after another, and only once
 // startRace's scenery prep resolved (TLX census 40838027433: `resets` 4.4 s). All three are memoised; start them together.
 // LAZY_AUDIO only from the RACE tap: #1135 keeps its eval off the title, which the menu prep also serves.
-function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio()]) p?.catch?.(() => 0); }
+function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio(),
+  lazyBundles.ensureGarageSetup().then((ok) => ok && SetupTrials.mountPause(G))]) p?.catch?.(() => 0); }   // the pause comparison box mounted at boot before #13894
 function startRace() {
   const room = arguments[0]?.friend === true ? { grid: arguments[0].grid?.slice() } : null;
   pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
-  if (setupTrialSession && !setupTrialSession.pending()) { setupTrialSession.cancel(); SetupTrials.invalidate("Session restarted"); }
+  if (setupTrialSession && !setupTrialSession.pending()) { setupTrialSession.cancel(); if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session restarted"); }   // cold RACE! tap: no sheet, no trial (#13894)
   // TopModal mirrors hidden→close via MutationObserver (next task). Sync-close
   // so #loading is not trapped under :modal for the rest of this long task.
   const rs = $("race-settings");
@@ -3524,12 +3525,17 @@ const hud = GameHud.create(G, garageBuild);
 const updateHud = hud.updateHud;
 // Session atmosphere: applyRaceSettings + per-track bias (js/lighting/atmosphere.js).
 const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
-// CAR SETUP panel UI (js/garage/setup-sheet.js).
+// CAR SETUP panel UI (js/garage/setup-sheet.js, LAZY_GARAGE_SETUP #13680): created on first need, so these
+// five stubs forward. Before the bundle lands no sheet is on screen: a refresh is a no-op, lookRowSpecs is [],
+// and setModelPaint reads false (refused): only the open sheet's own model panes call it, so nothing is dropped.
 // Deferred arrows: Menus and CustomTeam are created below (#9199 moved these off G).
-const { buildSetup, openSetup, lookRowSpecs, setModelPaint, openPaint } = SetupUI.create(G, customLiv, {
+const setupSheet = ((ui = null) => () => ui || (!lazyBundles.garageSetupReady() ? null : (ui = SetupUI.create(G, customLiv, {
   modelChanged(id) { garageBuild.model = id; setupCam.spMeshBust(); },
   teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open, dirty) => setTeamPicker(open, dirty),
-  openCustomize: () => customTeam.openCustomize() });
+  openCustomize: () => customTeam.openCustomize() }))))();
+const buildSetup = (...a) => setupSheet()?.buildSetup(...a), openSetup = (...a) => setupSheet()?.openSetup(...a);
+const lookRowSpecs = () => setupSheet()?.lookRowSpecs() || [], openPaint = () => setupSheet()?.openPaint();
+const setModelPaint = (...a) => setupSheet()?.setModelPaint(...a) ?? false;
 raceMessageHistory = typeof RaceMessageHistory !== "undefined" ? RaceMessageHistory.create(G) : null;
 // Select-screen UI (js/ui/select-screen.js).
 const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setTeamPicker, teamSwatch, vt, showCtxLostNotice, restoreMenuAfterGraphicsReset } = Menus.create(G, () => raceSettings.preparePickerTrack());
@@ -4353,6 +4359,11 @@ function syncRotateBlocker(moveFocus) {
   const active = getComputedStyle(box).display !== "none";
   if (body) body.classList.remove("rotate-measure");
   box.setAttribute("aria-hidden", active ? "false" : "true");
+  // The HUD, touch docks and race buttons sit UNDER the blocker: inert drops them from tab order and AT (#13926).
+  // Lift only the inert this set (_rotInert): compat recovery and survey-hud own #hud.inert too.
+  for (const el of [...["hud", "pausebtn", "btn-cam", "hud-restore"].map($), ...(body?.ownerDocument?.querySelectorAll?.(".dock-grp") ?? [])]) {
+    if (!el) continue; if (active && !el.inert) { el.inert = true; el._rotInert = true; } else if (!active && el._rotInert) { el.inert = false; el._rotInert = false; }
+  }
   if (active && typeof DockLayout !== "undefined") DockLayout.cancelArrange?.();
   // The pause CARD and an active blocker never share the screen. #pausemenu is
   // a modal <dialog> (TopModal), so left open it sits in the top layer ABOVE
@@ -5498,22 +5509,25 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // and it flattened skill and difficulty most in the slow corners where the
     // constraint should bite hardest (docs/notes/AI-FIELD-RESEARCH.md).
     const node0 = Math.ceil(c.s / dsN), ss0 = node0 * dsN;
-    // THE WINDOW IS CACHED PER CAR (PERF-HUNT-2 S6): ~77 % of steps a car is still
-    // in the same node window, and every sample's curvature / line / bank is a
-    // pure function of its `ss`, which is a pure function of (node0, index) on one
-    // track — only `d` moves. One object per car (c._lk: never restored by the
-    // coach's primitive rewind, so key and samples cannot be split), filled
-    // contiguously; a different node, line choice or track refills from 0.
+    // CACHED PER CAR (PERF-HUNT-2 S6; c._lk, never split by the coach's rewind): a sample is a pure function of its
+    // absolute node, ss = (node0+i)*dsN, so a forward step of k < n nodes shifts the window and computes only the
+    // tail, bit-identical to a refill (#13900, brake-lookahead-shift.test.mjs); a line or track change refills.
     const lk = c._lk || (c._lk = { node: -1, on: false, track: null, n: 0, v: new Float64Array(AI_LOOK_CAP), a: new Float64Array(AI_LOOK_CAP), b: new Float64Array(AI_LOOK_CAP), m: new Float64Array(AI_LOOK_CAP) });   // m: AiDrive.bankGrip(b), cached (PERF-HUNT-4 B-F4)
-    if (lk.node !== node0 || lk.on !== onLine || lk.track !== track) { lk.node = node0; lk.on = onLine; lk.track = track; lk.n = 0; }
+    if (lk.on !== onLine || lk.track !== track) { lk.node = node0; lk.on = onLine; lk.track = track; lk.n = 0; }
+    else if (lk.node !== node0) {
+      const k = node0 - lk.node, n = lk.n;
+      if (k > 0 && k < n) { lk.v.copyWithin(0, k, n); lk.a.copyWithin(0, k, n); lk.b.copyWithin(0, k, n); lk.m.copyWithin(0, k, n); lk.n = n - k; } else lk.n = 0;
+      lk.node = node0;
+    }
     let lkI = 0;
-    for (let ss = ss0, d = ss0 - c.s; d < look; ss += dsN, d += dsN, lkI++) {
+    for (let d = ss0 - c.s; d < look; d += dsN, lkI++) {
       if (lkI < lk.n) {
         if (lk.a[lkI] > kMax) kMax = lk.a[lkI];
         if (!directLook) AiDrive.pushLook(d, lk.v[lkI], lk.b[lkI], lk.m[lkI]);
         continue;
       }
       // Tracks.curvature / pathK / bankAngle all wrap s themselves.
+      const ss = (node0 + lkI) * dsN;
       const kk = Tracks.curvature(track, ss);
       const ak = Math.abs(kk);
       if (ak > kMax) kMax = ak;
@@ -6961,8 +6975,8 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
   const _rr = LT.roadRough, _sd = LT.surfDetail;
   if (!hideMeshes.terrain) {
     const m = night ? _wmTerrainN : _wmTerrainD; m.detail = 0.42 * _sd;
-    // Camera-pass terrain chunking — same tier gate as the road ribbon. The env
-    // probe skips chunked terrain (!envProbe below). Shadow path reuses the handle.
+    // Camera-pass terrain chunking, the road's tier gate; the env probe skips it (!envProbe below). A non-empty
+    // chunked copy owns the draw: the fused sibling is freed then, not at Tracks.free (#13902 m1; road likewise).
     let _tMesh = track.meshes.terrain || track.meshes.terrainChunked, _tChunked = !!(_tMesh && _tMesh.chunks && _tMesh.chunks.length);
     if (PerfGov.tier() < 3) {
       if (track.meshes.terrainChunked === undefined) {
@@ -6974,7 +6988,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
         }
       }
       const _tc = track.meshes.terrainChunked;
-      if (_tc && _tc.chunks) { _tMesh = _tc; _tChunked = true; }
+      if (_tc && _tc.chunks && _tc.chunks.length) { _tMesh = _tc; _tChunked = true; if (track.meshes.terrain) { gfx.freeMesh(track.meshes.terrain); track.meshes.terrain = null; } }
     }
     if (_tChunked) { if (!envProbe) gfx.drawChunked(_tMesh, MAT_IDENT, m); }
     else gfx.draw(_tMesh, MAT_IDENT, m);
@@ -7021,7 +7035,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
         }
       }
       const _rc = track.meshes.roadChunked;
-      if (_rc && _rc.chunks && _rc.chunks.length) { _roadMesh = _rc; _roadChunked = true; }
+      if (_rc && _rc.chunks && _rc.chunks.length) { _roadMesh = _rc; _roadChunked = true; if (track.meshes.road) { gfx.freeMesh(track.meshes.road); track.meshes.road = null; } }
     }
     if (_roadChunked) { if (!envProbe) gfx.drawChunked(_roadMesh, MAT_IDENT, m); }
     else gfx.draw(_roadMesh, MAT_IDENT, m);
@@ -8650,7 +8664,7 @@ function tickBody(now) {
   if (photoSample && !netPlay.active()) {
     // Keep gamepad Back available while the sampled scene is frozen.
     Input.poll();
-    if ((typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null) === photoSample && photoSample.pump) render(0);
+    if ((typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null) === photoSample && photoSample.pump) render(0); if (typeof VisualShiftCues !== "undefined") VisualShiftCues.clear();   // no hud tick (#13993)
     return;
   }
   // Adaptive resolution: only govern while actively rendering a race. RenderRate.drew(): an interval after a skipped rAF carries no draw, so it is not evidence.
@@ -8673,7 +8687,7 @@ function tickBody(now) {
     return;
   }
   if ((paused || UiExperience.resumeHolding(dt)) && !netPlay.active()) {   // …or the solo RESUME countdown (js/ui/experience.js) still runs
-    director.tick(0);   // holds its shot; a camera picked in the pause menu still releases it
+    director.tick(0); if (typeof VisualShiftCues !== "undefined") VisualShiftCues.clear();   // holds its shot (a pause-menu camera still releases it); no hud tick (#13993)
     // Nothing downstream reads the pad's edge latches while we are parked here,
     // so drop them rather than let a pause-menu button-mash queue up and fire
     // in one burst on the first frame after RESUME (see Input.clearEdges). Kept through the countdown: RECOVER CAR's request waits it out.
@@ -9246,7 +9260,19 @@ let garageReturn = "select";
 // The one way in. Everything that opens the garage goes through here so the
 // return path can never be left stale — including js/career/career-ui.js, via G.openGarage.
 function openGarage(from) {
+  // A cold first tap (before idle warmed LAZY_GARAGE_SETUP, #13680) primes once and opens when the sheet lands; a tap
+  // meanwhile only retargets that one open, and a failed load says so (the next tap retries it).
+  // In a race the pit doors refuse while cold (garageWarm), so a deferred open is a menu one: it lands only if the
+  // screen state still holds (never after a race started); its first tap's markOpen times the whole wait.
+  const cold = !setupSheet(), at = state;
+  if (cold && !lazyBundles.awaitGarageSetup(from, (f) => { if (state === at) showGarage(f); },
+    () => announce("GARAGE FAILED TO LOAD — TAP TO RETRY", 3, "info"))) return;
   loadingScreen.stop(); garagePre.markOpen(from); ensureGarageData(); if (Career.inCareer()) ensureCareerBody();   // stale busy/prep plate (and the arrival's Blender tables) (z 36) must not cover #carsetup
+  if (!cold) showGarage(from);
+}
+// The in-race garage doors (pit work, the TT box) open synchronously: cold, they warm the sheet and refuse this press.
+const garageWarm = () => !!setupSheet() || (lazyBundles.ensureGarageSetup(), announce("GARAGE LOADING — TRY AGAIN", 2, "info"), false);
+function showGarage(from) {
   _menuGate.garageCold = from !== "pit";   // the curtain holds the canvas under #cs-cold until this visit DRAWS (#7908); a pit stop keeps its race frame
   if (from === "menu" && soundOn) ensureAudio().then(() => GameAudio.init());
   else if (soundOn) GameAudio.uiSelect();
@@ -9293,7 +9319,7 @@ function carSpecKey() {
   try { return JSON.stringify([getTeamParts(team.id), SetupTune.get(team.id)]); } catch (e) { return null; }
 }
 function openPitWork() {
-  if (state !== "race" || paused || netPlay.active() || !pits.canWork(player)) return;
+  if (state !== "race" || paused || netPlay.active() || !pits.canWork(player) || !garageWarm()) return;
   pitWorkSpec = carSpecKey();
   paused = true;
   GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt();   // no pause card here, so RadioVoice's #pausemenu halt never fires (radio-voice.js halt)
@@ -9489,7 +9515,7 @@ $("pm-skip-results").onclick = () => skipToResults();
 addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paused && postFinishWait() && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test((e.target && e.target.tagName) || "")) skipToResults(); });
 // Finish the run after the pit drive-in and keep the garage open until the driver asks for the lap sheet.
 function endTimeTrialFromBox() {
-  if (state !== "race" || !isTimeTrial() || !pits.canWork(player) || paused || netPlay.active()) return;
+  if (state !== "race" || !isTimeTrial() || !pits.canWork(player) || paused || netPlay.active() || !garageWarm()) return;
   paused = true;
   GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt();
   openGarage("pit"); $("cs-done").textContent = "SKIP TO GARAGE";   // DONE/BACK/Escape skip the drive-in here, not return to the run (#6390)

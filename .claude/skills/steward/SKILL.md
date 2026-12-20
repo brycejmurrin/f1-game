@@ -106,7 +106,8 @@ Commands and the why: [`references/push.md`](references/push.md).
   local diff, so accepted findings join the first push (advisory; skipped when Bryce adds `land` himself):
   [`references/land.md`](references/land.md) §Review.
 - Push once per verified batch, alone (AGENTS.md loop step 6), with `node tools/ci/push.mjs` (it trims the output
-  itself); after a refused push, never resend a plain `git push`: the classifier reads it as routing around the
+  itself); the first push opens the draft PR in the same call, `push.mjs --issue <n> --title "…" [--goal …] [--plan …]`,
+  and a later `push.mjs --open` renews its lease and `head:` (#13989); after a refused push, never resend a plain `git push`: the classifier reads it as routing around the
   refusal (retro #13401 A2, B1). A push over a live CI run on your head cancels it
   (D-046). Never push while your PR rides an open train (its manifest names your head): wait for the train's close
   comment, even after a red one names your fix (#12055: a push mid-run drops your car and can stale the rest). Never force-push.

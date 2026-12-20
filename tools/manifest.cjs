@@ -310,12 +310,9 @@ const FULL = [
   "js/camera/flyby-clear.js",   // FlybyClear: solid props, roof lift, ground floor (before flyby-seq)
   "js/camera/flyby-panel.js",
   "js/garage/setup-tune.js",
-  "js/garage/setup-trials.js", // bounded unscored setup comparison receipts (call-time consumers)
   "js/race/setup-trial-session.js", // fresh solo trial sessions through normal race entry
   "js/garage/setup-presets.js",
-  "js/garage/setup-experiments.js", // reversible tune experiments and aero bench
-  "js/garage/livery-design-editor.js",
-  "js/garage/setup-sheet.js",
+  // setup-trials.js, setup-experiments.js, livery-design-editor.js and setup-sheet.js: LAZY_GARAGE_SETUP (#13680)
   "js/career/career-ui-boot.js", // CareerUI stub; #career body is LAZY_CAREER_UI
   "js/career/season-ui.js",
   "js/ui/flags.js",
@@ -703,8 +700,6 @@ const HARD_EDGES = [
   ["js/car/car-materials.js", "js/car/car3d.js"],
   ["js/car/car-geometry.js", "js/car/car-body-geom.js"],
   ["js/car/car-body-geom.js", "js/car/car3d.js"],
-  ["js/car/livery-design.js", "js/garage/livery-design-editor.js"],
-  ["js/garage/livery-design-editor.js", "js/garage/setup-sheet.js"],
   ["js/car/livery-design.js", "js/car/liverytex.js"],
   ["js/car/livery-graphics.js", "js/car/liverytex.js"],
   ["js/input/bindings.js", "js/input/input.js"],
@@ -893,7 +888,6 @@ const HARD_EDGES = [
   ["js/career/season-ui.js", "js/game.js"],      // game.js calls SeasonUI.create(G) at eval
   ["js/career/career-planning.js", "js/career/career.js"], // save protection runs during Career evaluation
   ["js/career/career-market.js", "js/career/career.js"], // Career builds its market (CareerMarket.create) at eval
-  ["js/garage/setup-experiments.js", "js/garage/setup-sheet.js"], // creates the tune experiment controller at evaluation
   ["js/car/parts.js", "js/career/career.js"],     // Career.start seeds owned/fitted from Parts (call time, keep ordered)
   ["js/data/driver-ratings.js", "js/game.js"],   // makeCars reads DriverRatings for every car's skill
   ["js/career/career.js", "js/race/quali-model.js"],    // quali reads Career.rnd/devFor for its spread
@@ -907,7 +901,6 @@ const HARD_EDGES = [
   ["js/core/hash32.js", "js/race/storm.js"],    // Storm.h01 finalises with Hash32.mix
   ["js/core/hash32.js", "js/race/wind.js"],     // Wind.h01 finalises with Hash32.mix
   ["js/race/rain-cells.js", "js/race/forecast.js"], // Forecast.h01 is RainCells.h01 (the former WxHash.fnv01)
-  ["js/race/session-phys.js", "js/garage/setup-trials.js"], // SetupTrials binds the setup snapshot comparison at eval
   ["js/race/session-phys.js", "js/race/setup-trial-session.js"], // the trial binds the physics keys and snapshot comparison at eval
   ["js/race/real-race-boot.js", "js/game.js"],      // game.js calls RealRace.create(G) at eval time (the stub)
   ["js/race/session-entry.js", "js/game.js"], // game.js creates the shared start/quali entry coordinator
@@ -1046,6 +1039,7 @@ const DEFERRED = {
     "js/render/three/tsl-lamp-grid.js",   // TLXShaders.lampGrid: the per-chunk lamp uploads, read by tsl-lit at factory time
     "js/render/three/tsl-road-marks.js",   // TLXShaders.roadMarkings: the painted road lines + pit lane Fn, read by tsl-lit at factory time
     "js/render/three/tsl-pbr.js",          // TLXShaders.pbr: BRDF and cloud nodes built by the lit factory
+    "js/render/shared/lamp-streak.js",     // LampStreak: wet-night lamp streaks (#13587), read by tsl-lit at factory time (guarded)
     "js/render/three/tsl-lit.js",
     "js/render/three/tsl-sky.js",
     "js/render/three/tsl-fx.js",
@@ -1168,6 +1162,7 @@ const LAZY_REAL_RACE = [
   "js/race/real-replay.js",    // RealReplay.create(G): the field posed from OpenF1 positions — WATCH / HIGHLIGHTS (the director starts it)
   "js/race/real-race-pace.js", // RealRacePace: pure timing-script helpers RealRace drives (lap maps, tables, pace multiplier)
   "js/race/real-race.js",      // RealRaceBody.create(G): a real Grand Prix replayed from its timing script (the stub creates it)
+  "js/race/real-weekend.js",   // RealWeekend: pure THIS WEEKEND detection + per-day challenge from the real calendar (#13594)
 ];
 const LAZY_REAL_RACE_EDGES = [
   ["js/race/tv-graphics.js", "js/race/replay-broadcast.js"],
@@ -1264,7 +1259,9 @@ const LAZY_RACE_SESSION = [
   "js/race/pit-strategy.js",   // PitStrategy (#7883 R10): the plan/re-cut/box-call half; PitLane.create(G) creates it
   "js/race/pit-lane.js",
   "js/race/engineer.js",
+  "js/race/rubber-level.js",   // RubberLevel (#13588): pure racing-line rubber level from lap counters; frame.rubberLevel feeds TLX
   "js/race/pit-delta.js",      // PitDelta (#13582): STRATEGY panel undercut/overcut seconds + BOX/STAY OUT/COVER; HudStrategy reads it at call time
+  "js/career/rival-heat.js",  // RivalHeat (#13592): contract-rival heat; AiDrive and Career.settleRound read it at call time (typeof-guarded)
   "js/race/radio-lines.js",
   "js/race/race-facts.js",
   "js/race/spotter.js",
@@ -1274,6 +1271,7 @@ const LAZY_RACE_SESSION = [
   "js/race/flying-start.js",
   "js/race/lap-retry.js",      // LapRetry: RETRY LAP back to the flying-start drop-in through SimState (#6965)
   "js/race/jump-start-penalty.js",
+  "js/lighting/sunset-progress.js", // SunsetProgress: the SUNSET → NIGHT arc maths (#13589); pure, no G
   "js/camera/extra-rigs.js",    // ExtraRigs: RIVAL LOCK / PIT WALL / DRONE solvers; vantage.js typeof-guards it (chase fallback), binds M4 at eval
   "js/camera/trackside.js",    // TracksideCams: fixed corner cams; vantage.js typeof-guards it
   "js/camera/cam-avoid.js",    // CamAvoid: open-circuit wall/building step-in; vantage.js typeof-guards it
@@ -1543,6 +1541,7 @@ const LAZY_UI_PRESETS = [
   "js/ui/screen-regions.js", "js/ui/screen-placement.js", "js/ui/screen-arranger.js",
   "js/ui/circuit-details-panel.js", // Circuit Details also loads independently from either picker door.
   "js/ui/select-daily.js",          // The Time Trial picker loads the Daily chip independently on first use.
+  "js/ui/first-lap.js",             // FirstLap (#13579): title-flow.js loads it alone on a first visit only.
   "js/ui/hud-layout-editor.js",  // HUD settings controls and saved color policy
   "js/ui/arrange-number.js",       // ArrangeNumber: typed % / px sizes; both arrange doors load it beside their toolbar
   "js/ui/dock-toolbar.js",         // Reposition Touch Controls loads its toolbar on first use.
@@ -1577,6 +1576,23 @@ const LAZY_SAVES_DATA = [
   "js/ui/settings-export-body.js", // SettingsExportBody: destructures SettingsExport._core (FULL) at eval
 ];
 const LAZY_SAVES_DATA_EDGES = [["js/ui/save-health.js", "js/ui/settings-export-body.js"]];
+
+// GARAGE SETUP sheet (#13680, ~95 KB): SetupUI (#carsetup) and the livery design editor. game.js creates
+// SetupUI on first need behind forwarding stubs; LazyBundles.ensureGarageSetup loads it with the garage
+// tables (idle, garage door, SETTINGS, RACE!) and the agent surface, and openGarage awaits it when cold.
+// Their FULL eval-time deps (livery-design.js, session-phys.js) are evaluated before any lazy file, so the
+// HARD_EDGES pairs that named these files are dropped; the in-bundle order is the _EDGES pairs below.
+// setup-trials.js and setup-experiments.js ride along (p0-census: definition-only at the title once SetupUI is
+// lazy): SetupExperiments' only reader is the sheet, and every SetupTrials read outside the bundle is typeof-
+// guarded (driving-coach.js) or needs a trial the sheet started (game.js setupTrialSession).
+const LAZY_GARAGE_SETUP = [
+  "js/garage/setup-trials.js",         // SetupTrials: binds the session-phys snapshot comparison at eval
+  "js/garage/setup-experiments.js",    // SetupExperiments: the sheet creates the tune experiment controller
+  "js/garage/livery-design-editor.js", // GarageLiveryDesignEditor: reads LiveryDesign at eval
+  "js/garage/setup-sheet.js",          // SetupUI: the sheet reads the editor's attrIf/propIf at create
+];
+const LAZY_GARAGE_SETUP_EDGES = [["js/garage/setup-trials.js", "js/garage/setup-experiments.js"],
+  ["js/garage/setup-experiments.js", "js/garage/setup-sheet.js"], ["js/garage/livery-design-editor.js", "js/garage/setup-sheet.js"]];
 
 // RESULTS / TT / STANDINGS / CHAMPION DOM builders + the share-card stack (~92 KB). endRace and the
 // pause STANDINGS door call GameResults on game.js; startRace awaits
@@ -2212,6 +2228,7 @@ const GROUP_TIERS = {
   LAZY_CAREER: { tier: "career", where: "page" },
   LAZY_UI_PRESETS: { tier: "menu", where: "page" },
   LAZY_SAVES_DATA: { tier: "menu", where: "page" },
+  LAZY_GARAGE_SETUP: { tier: "garage", where: "page" },
   LAZY_RESULTS_SHEET: { tier: "race", where: "page" },
   LAZY_GFX_HI: { tier: "home", where: "page" },
   LAZY_PACK_DECODE: { tier: "home", where: "page" },
@@ -2371,12 +2388,8 @@ const FULL_TIERS = {
     "js/camera/flyby-clear.js": "race",
     "js/camera/flyby-panel.js": "race",
     "js/garage/setup-tune.js": "garage",
-    "js/garage/setup-trials.js": "garage",
     "js/race/setup-trial-session.js": "race",
     "js/garage/setup-presets.js": "garage",
-    "js/garage/setup-experiments.js": "garage",
-    "js/garage/livery-design-editor.js": "garage",
-    "js/garage/setup-sheet.js": "garage",
     "js/career/career-ui-boot.js": "career",
     "js/career/season-ui.js": "menu",
     "js/ui/flags.js": "menu",
@@ -2536,6 +2549,7 @@ module.exports = {
   LAZY_XR, LAZY_XR_EDGES, LAZY_CAM_EDITOR, LAZY_CAM_EDITOR_EDGES,
   LAZY_CAREER_UI, LAZY_CAREER_UI_EDGES, LAZY_CAREER, LAZY_CAREER_EDGES,
   LAZY_UI_PRESETS, LAZY_UI_PRESETS_EDGES, LAZY_SAVES_DATA, LAZY_SAVES_DATA_EDGES,
+  LAZY_GARAGE_SETUP, LAZY_GARAGE_SETUP_EDGES,
   LAZY_RESULTS_SHEET, LAZY_RESULTS_SHEET_EDGES,
   LAZY_GFX_HI, LAZY_GFX_HI_EDGES,
   LAZY_PACK_DECODE, LAZY_PACK_DECODE_EDGES,

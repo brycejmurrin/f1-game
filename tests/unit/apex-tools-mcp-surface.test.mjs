@@ -1323,7 +1323,9 @@ test("#10805: apex_harness_control variants match each provider and the flat sch
   const listed = by("list").result.tools.find((tool) => tool.name === "apex_harness_control");
   const help = by("help").result.structuredContent;
   assert.equal(help.ok, true);
-  assert.deepEqual(Object.keys(help.variants), providers);
+  assert.deepEqual(help.variantNames, providers);
+  // #13911: the no-variant help names each variant; {variant} serves its schema.
+  const variants = Object.fromEntries(providers.map((p) => [p, by(`variant:${p}`).result.structuredContent.inputSchema]));
   assert.equal(listed.inputSchema.additionalProperties, false);
   assert.deepEqual(listed.inputSchema.required, ["provider", "operation"]);
   assert.equal(listed.inputSchema.properties.operation.enum, undefined);
@@ -1333,13 +1335,13 @@ test("#10805: apex_harness_control variants match each provider and the flat sch
     assert.equal(listed.description, "Tree — compatibility route. Prefer apex_harness. See apex_help.");
     const described = help.description.slice("Tree — one provider. ".length, help.description.indexOf(". See apex_help"));
     assert.deepEqual(described.split(". "), providers.map((provider) =>
-      `${provider}: ${help.variants[provider].properties.operation.enum.join(", ")}`));
+      `${provider}: ${variants[provider].properties.operation.enum.join(", ")}`));
   assert.equal(help.inputSchema.properties.limit.description, "claude-code only.");
   assert.equal(help.inputSchema.properties.ref.description, "cursor-cloud only.");
   assert.equal(help.inputSchema.properties.runId.description, "cursor-cloud, grok-cloud only.");
   const union = new Set(["provider"]);
   for (const provider of providers) {
-    const schema = help.variants[provider];
+    const schema = variants[provider];
     const shown = by(`variant:${provider}`).result.structuredContent;
     assert.equal(shown.variant, provider);
     assert.deepEqual(shown.inputSchema, schema);
@@ -1364,13 +1366,65 @@ test("#10805: apex_harness_control variants match each provider and the flat sch
     assert.equal(refused.error, "bad_args");
   }
   assert.deepEqual(Object.keys(listed.inputSchema.properties).sort(), [...union].sort());
-  assert.equal(help.variants["grok-cloud"].properties.operation.enum.includes("status"), true);
-  assert.equal(help.variants["claude-code"].properties.operation.enum.includes("status"), false);
-  assert.equal(help.variants["cursor-cloud"].properties.operation.enum.includes("status"), false);
-  assert.equal(Object.hasOwn(help.variants["cursor-cloud"].properties, "limit"), false);
-  const cursorOps = help.variants["cursor-cloud"].properties.operation.enum.join(", ");
+  assert.equal(variants["grok-cloud"].properties.operation.enum.includes("status"), true);
+  assert.equal(variants["claude-code"].properties.operation.enum.includes("status"), false);
+  assert.equal(variants["cursor-cloud"].properties.operation.enum.includes("status"), false);
+  assert.equal(Object.hasOwn(variants["cursor-cloud"].properties, "limit"), false);
+  const cursorOps = variants["cursor-cloud"].properties.operation.enum.join(", ");
   const bad = by("bad").result.structuredContent;
   assert.equal(bad.ok, false);
   assert.equal(bad.error, "bad_args");
   assert.equal(bad.message, `cursor-cloud operation must be one of ${cursorOps}; unknown argument limit.`);
+});
+
+test("#13911: every router's no-variant apex_help fits NATIVE_MAX and names every variant", async () => {
+  const { NATIVE_MAX } = await import("../../tools/agent/output.mjs");
+  const listed = rpc([{ jsonrpc: "2.0", id: "list", method: "tools/list", params: { includeRoutes: true } }])
+    .find((m) => m.id === "list").result.tools.map((t) => t.name);
+  const helps = rpc(listed.map((name) => ({ jsonrpc: "2.0", id: name, method: "tools/call",
+    params: { name: "apex_help", arguments: { tool: name } } })));
+  const routers = helps.filter((m) => m.result?.structuredContent?.variantNames);
+  for (const name of ["apex_capture", "apex_evidence", "apex_harness", "apex_verify", "apex_harness_control"]) {
+    assert.ok(routers.some((m) => m.id === name), `${name} lists variantNames`);
+  }
+  const shown = rpc(routers.flatMap((m) => m.result.structuredContent.variantNames.map((variant) => ({
+    jsonrpc: "2.0", id: `${m.id}:${variant}`, method: "tools/call",
+    params: { name: "apex_help", arguments: { tool: m.id, variant } } }))));
+  for (const m of routers) {
+    const help = m.result.structuredContent;
+    const size = JSON.stringify(help).length;
+    assert.ok(size <= NATIVE_MAX, `${m.id} help is ${size} B > ${NATIVE_MAX}`);
+    assert.equal(Object.hasOwn(help, "variants"), false, m.id);
+    assert.deepEqual(Object.keys(help.variantSummary), help.variantNames, m.id);
+    for (const variant of help.variantNames) {
+      assert.equal(typeof help.variantSummary[variant], "string", `${m.id}:${variant}`);
+      const one = shown.find((r) => r.id === `${m.id}:${variant}`).result.structuredContent;
+      assert.equal(one.ok, true, `${m.id}:${variant}`);
+      assert.equal(one.inputSchema.type, "object", `${m.id}:${variant}`);
+    }
+  }
+  const capture = JSON.stringify(routers.find((m) => m.id === "apex_capture").result.structuredContent).length;
+  assert.ok(capture < 4000, `apex_capture help is ${capture} B (was 25,152)`);
+});
+
+// #13910: ui-tools.mjs needs only the screen-id enum; menu-screens.mjs loads playwright (~290 ms) for its
+// device descriptors. A resolve hook that refuses `playwright` proves neither ui-tools nor the apex-tools server
+// reaches it at import, and the enum is still the full SCREENS list.
+test("ui-tools.mjs and apex-tools-mcp.mjs import no playwright; the screen enum matches SCREENS", async () => {
+  // Both doors: an ESM resolve hook (import) and Module._load (createRequire's require, as menu-screens uses).
+  const hook = "data:text/javascript," + encodeURIComponent(
+    "export async function resolve(s, c, next) { if (/^playwright(-core)?($|\\/)/.test(s)) throw new Error('playwright imported via ' + c.parentURL); return next(s, c); }");
+  const probe = (file) => `import M, { register } from "node:module"; register(${JSON.stringify(hook)});
+const load = M._load; M._load = function (r, ...a) { if (/^playwright(-core)?($|\\/)/.test(r)) throw new Error("playwright required"); return load.call(this, r, ...a); };
+await import(${JSON.stringify(path.join(ROOT, file))});`;
+  for (const file of ["tools/mcp/ui-tools.mjs", "tools/mcp/apex-tools-mcp.mjs"]) {
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", probe(file)],
+      { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 30000 });
+    assert.equal(r.status, 0, `${file} import closure reached playwright:\n${r.stderr}`);
+  }
+  assert.notEqual(spawnSync(process.execPath, ["--input-type=module", "-e", probe("tools/ui/menu-screens.mjs")],
+    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 30000 }).status, 0, "the probe must catch menu-screens' own require");
+  const { UI_INSPECT_SCHEMA } = await import("../../tools/mcp/ui-tools.mjs");
+  const { SCREENS } = await import("../../tools/ui/menu-screens.mjs");
+  assert.deepEqual(UI_INSPECT_SCHEMA.properties.screen.enum, SCREENS.map((s) => s.id));
 });

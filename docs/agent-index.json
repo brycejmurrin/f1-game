@@ -821,6 +821,7 @@
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
         "tests/unit/boost-hold-restart-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/cam-surge-hold.test.mjs",
         "tests/unit/camera-mode-scope.test.mjs",
@@ -1008,6 +1009,7 @@
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
         "tests/unit/boost-hold-restart-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/cam-surge-hold.test.mjs",
         "tests/unit/camera-mode-scope.test.mjs",
@@ -1174,6 +1176,7 @@
         "tests/unit/apex-hook-guards-vm.test.mjs",
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/collisions-deep-vm.test.mjs",
         "tests/unit/collisions-vm.test.mjs",
@@ -3177,6 +3180,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/career/rival-heat.js",
+      "global": "RivalHeat",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/career/save-file.js",
       "global": "SaveFile",
       "roster": "LAZY_SAVES_DATA"
@@ -4179,7 +4187,7 @@
     {
       "path": "js/garage/livery-design-editor.js",
       "global": "GarageLiveryDesignEditor",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/pit-crew.js",
@@ -4239,7 +4247,7 @@
     {
       "path": "js/garage/setup-experiments.js",
       "global": "SetupExperiments",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/setup-presets.js",
@@ -4249,12 +4257,12 @@
     {
       "path": "js/garage/setup-sheet.js",
       "global": "SetupUI",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/setup-trials.js",
       "global": "SetupTrials",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/setup-tune.js",
@@ -4465,6 +4473,11 @@
       "path": "js/lighting/profiles.js",
       "global": "LightStore",
       "roster": "tag"
+    },
+    {
+      "path": "js/lighting/sunset-progress.js",
+      "global": "SunsetProgress",
+      "roster": "LAZY_RACE_SESSION"
     },
     {
       "path": "js/lighting/track-lights.js",
@@ -5092,6 +5105,11 @@
       "roster": "LAZY_REAL_RACE"
     },
     {
+      "path": "js/race/real-weekend.js",
+      "global": "RealWeekend",
+      "roster": "LAZY_REAL_RACE"
+    },
+    {
       "path": "js/race/reliability.js",
       "global": "Reliability",
       "roster": "LAZY_RACE_SESSION"
@@ -5104,6 +5122,11 @@
     {
       "path": "js/race/retired-card.js",
       "global": "RetiredCard",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
+      "path": "js/race/rubber-level.js",
+      "global": "RubberLevel",
       "roster": "LAZY_RACE_SESSION"
     },
     {
@@ -5315,6 +5338,11 @@
       "path": "js/render/shared/lamp-chunks.js",
       "global": "LampChunks",
       "roster": "tag"
+    },
+    {
+      "path": "js/render/shared/lamp-streak.js",
+      "global": "LampStreak",
+      "roster": "DEFERRED:three"
     },
     {
       "path": "js/render/shared/light-budget.js",
@@ -5930,6 +5958,11 @@
       "path": "js/ui/experience.js",
       "global": "UiExperience",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/first-lap.js",
+      "global": "FirstLap",
+      "roster": "LAZY_UI_PRESETS"
     },
     {
       "path": "js/ui/flags.js",

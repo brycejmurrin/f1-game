@@ -184,7 +184,29 @@ const GarageLiveryDesignEditor = (function () {
     section("FLOOR, SUSPENSION & RUNNING GEAR", "Floor, suspension, ERS, gearbox and exhaust styles. Paint and finish the running gear; unset colours keep bare carbon.",
       ["floorShape", "suspensionShape", "ersShape", "gearboxShape", "exhaustShape", "floorTint", "floorFinish", "suspTint", "suspFinish", "ductTint", "ductFinish", "deflectorTint", "deflectorFinish", "exhaustTint"]);
     section("HELMET", "Helmets for both of this team's drivers, like the rest of the paint job. TEAM keeps each driver's own design; the other styles repaint it from HELMET BASE and HELMET ACCENT.", ["helmetStyle", "helmetBase", "helmetAccent"]);
-    section("REVIEW & SAVE", "Undo or compare your edits, then name and save this paint job.", [], [historyRow, status, api.nameRow, api.saveRow]);
+    // SHARE DESIGN CARD (#13596): a card of this draft's car + helmet with its APXL1 code.
+    // The tap loads the results share stack (warm after boot) and opens its preview sheet; the share
+    // text carries the whole APXL1 code, so a link too long for the QR still reaches the friend.
+    const shareRow = document.createElement("div"); shareRow.className = "sel-edit-row"; root.insertBefore(shareRow, api.saveRow);
+    let sharing = false;
+    const shareBtn = button("SHARE DESIGN CARD", () => {
+      let code = "";
+      const build = () => {
+        const team = Teams.LIST.find((t) => t && t.id === api.teamId), id = draft.id || "custom";
+        const enc = ShareCode.encode("livery", { team: api.teamId, id, livery: Object.assign({}, draft, { id }) });
+        code = enc.ok ? enc.code : "";
+        return ShareCardData.fromDesign(ShareCardData.designOf(team, draft, code), { link: enc.ok ? enc.url : null });
+      };
+      // ensureLoaded resolves false (never rejects) on a failed bundle; one sheet at a time.
+      if (sharing) return;
+      sharing = true;
+      GameResults.ensureLoaded().then((ok) => {
+        if (!ok) throw new Error("share stack unavailable");
+        return ShareCardChips.preview(build, () => "livery-" + (draft.name || "custom"), () => "My APEX 26 livery, remix it" + (code ? ": " + code : ""));
+      }).catch(() => { status.textContent = "Design card unavailable on this device."; }).finally(() => { sharing = false; });
+    }, shareRow);
+    shareBtn.id = "cs-liv-design-card"; shareBtn.className = "sel-chip";
+    section("REVIEW & SAVE", "Undo or compare your edits, then name and save this paint job, or share it as a design card a friend can remix.", [], [historyRow, status, api.nameRow, shareRow, api.saveRow]);
     // One SPINE TOP selection, divided by purpose rather than a wall of pills.
     // `tricolour` is both a fixed graphic id and an adjustable pattern, so the sheet builds its
     // pill twice: keep one button per choice.
@@ -227,7 +249,7 @@ const GarageLiveryDesignEditor = (function () {
     const panes = [];
     for (const [id, title, sections] of AREAS) {
       let list = nodes.filter((n) => sections.includes(n.getAttribute("data-liv-section")));
-      if (id === "quick") list = [historyRow, status, api.nameRow, ...list, ...QUICK.map((k) => fields.get(k))].filter(Boolean);
+      if (id === "quick") list = [historyRow, status, api.nameRow, shareRow, ...list, ...QUICK.map((k) => fields.get(k))].filter(Boolean);
       else list = list.filter((n) => !QUICK.includes(keyOfRow(n)));
       if (!list.some((n) => n && !n.classList.contains("cs-liv-ed-sec") && !n.classList.contains("cs-opt-desc"))) continue;
       const pane = document.createElement("div"); pane.setAttribute("role", "tabpanel"); pane.id = "cs-liv-pane-" + id;

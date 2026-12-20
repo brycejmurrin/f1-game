@@ -93,7 +93,9 @@ test("browser MCP launches prefer cached exact pins while retaining cold-cache d
     esac\n`);
     const log = path.join(dir, "launch"), gate = path.join(dir, "gate"), runtime = path.join(dir, "runtime");
     const env = { ...cleanEnv(), PATH: bin + path.delimiter + process.env.PATH, LAUNCH_LOG: log,
-      GATE_LOG: gate, RUNTIME_LOG: runtime, PACKAGE_BIN: packageBin, REAL_NODE: process.execPath, APEX_PW_DEVICE: "iPhone 15", APEX_PW_CDP: "", APEX_CDT_BROWSER_URL: "" };
+      GATE_LOG: gate, RUNTIME_LOG: runtime, PACKAGE_BIN: packageBin, REAL_NODE: process.execPath, APEX_PW_DEVICE: "iPhone 15", APEX_PW_CDP: "", APEX_CDT_BROWSER_URL: "",
+      // An empty npx cache: these launches take the cold path (npx / npm exec), whatever the host's ~/.npm holds.
+      npm_config_cache: path.join(dir, "npm-cache"), APEX_MCP_NPX_TIMEOUT_S: "0" };
     for (const cdp of ["", "http://127.0.0.1:9222"]) {
       const r = spawnSync("bash", [path.join(mcp, "playwright-mcp.sh"), "run"], { env: { ...env, APEX_PW_CDP: cdp }, encoding: "utf8", timeout: 5000 });
       assert.equal(r.status, 0, r.stderr);
@@ -112,6 +114,18 @@ test("browser MCP launches prefer cached exact pins while retaining cold-cache d
     const runtimeArgs = fs.readFileSync(runtime, "utf8").split("\n");
     assert.equal(runtimeArgs[0], "/fixture/gated-runtime.js");
     assert.equal(runtimeArgs[runtimeArgs.indexOf("--viewport") + 1], "852x393");
+    // #13910: a warm cache holding exactly the pin skips npx: node runs the package's bin with the same args.
+    const pw = path.join(dir, "npm-cache/_npx/abc/node_modules/@playwright/mcp");
+    fs.mkdirSync(pw, { recursive: true });
+    fs.writeFileSync(path.join(pw, "package.json"), JSON.stringify({ version: "0.0.79", bin: { "playwright-mcp": "cli.js" } }, null, 2));
+    fs.writeFileSync(path.join(pw, "cli.js"), "");
+    fs.rmSync(log, { force: true });
+    const warm = spawnSync("bash", [path.join(mcp, "playwright-mcp.sh"), "run"], { env, encoding: "utf8", timeout: 5000 });
+    assert.equal(warm.status, 0, warm.stderr);
+    assert.equal(fs.existsSync(log), false, "npx must not run on a warm exact pin");
+    const warmArgs = fs.readFileSync(runtime, "utf8").trim().split("\n");
+    assert.equal(warmArgs[0], path.join(pw, "cli.js"));
+    assert.equal(warmArgs.includes("--isolated") && warmArgs.includes("iPhone 15"), true, warmArgs.join(" "));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -869,18 +869,11 @@
   margin-left: 0;
   pointer-events: none;
   z-index: 1;
-  /* UI Fit r6: do not ellipsis SATIN/CHROME. The card is now ≥ 2× --tap and
-     the swatch is 100% of it, so --fs-micro + --ls-1 fit without a sub-floor
-     font. max-width/ellipsis was the 20-trunc carve (390×844). Padding stays
-     the inherited .cs-opt-tag token-adjacent 1px 5px (no new rawSpacing). */
-  max-width: none;
-  overflow: visible;
-  text-overflow: clip;
-  white-space: nowrap;
-  /* #3330: CHAMELEON/GOLDPLATE overran the swatch by 2px at 1440x900. Zero
-     tracking buys back ~5px; max-width/overflow stay as above (the r6 test
-     freezes "never ellipsis"). */
-  letter-spacing: 0;
+  /* UI Fit r6: never ellipsis SATIN/CHROME (the 20-trunc carve, 390x844). The swatch clips, so the tag must FIT:
+     #3330 zero tracking, #13927 ~2px inline pad + one ~1px step (floored) took CHAMELEON 88px -> 77px in a 79px swatch. */
+  max-width: none; overflow: visible; text-overflow: clip; white-space: nowrap;
+  letter-spacing: 0; padding-inline: calc(var(--gap) / 6);
+  font-size: max(var(--fs-floor), calc(var(--fs-micro) * 0.93));
 }
 #cs-options.cs-liv-grid .cs-liv-swatch .cs-opt-tag + .cs-opt-tag {
   left: auto;
@@ -2032,14 +2025,22 @@ body[data-ga-bars]::after { bottom: 0; }
    FLOOR: five taps (header, tab row and about two part rows): at 40 on an
    844x390 phone the share alone was a 150 px panel with no part row showing.
    Portrait's header carries the stat rows (about 200 px at 390x844), so its
-   floor is nine taps (a part row between the tabs and CLOSE). min(100%) keeps the floor inside the row it fills. */
+   floor is nine taps (a part row between the tabs and CLOSE). min(100%) keeps the floor inside the row it fills.
+   #13928: nine taps was ONE part row, not the stated "two". Bryce's portrait shape (PANEL HEIGHT 60, UI 70) capped
+   the sheet at 9 taps = 568 own px, and #cs-options, the one flex item free to shrink, got 201 of them against
+   79 px rows: "Stock" alone, its line faded under CLOSE GARAGE (393x852). The portrait sheet floor is now the
+   chrome (header, category, foot: 367 own px there, under 6 taps) PLUS 3.5 part rows (--cs-list-floor): 190 CSS px
+   of list there, so the SHEET keeps the height and the car band gives it up, not the list. Deliberately NOT a
+   min-height on #cs-options: when 100% of the row is shorter than chrome + list, an unconditional list floor
+   pushes CLOSE out of the sheet; the list shrinking there is the lesser loss. */
 :root[data-look-garage-ph] #carsetup #cs-inner {
   max-height: max(calc(100% * var(--look-garage-ph, 1)), min(100%, calc(var(--tap) * 5)));
 }
 @media (orientation: portrait) {
   :root[data-look-garage-ph] #carsetup #cs-inner {
-    max-height: max(calc(min(70vh, 100%) * var(--look-garage-ph, 1)), min(100%, calc(var(--tap) * 9)));
+    max-height: max(calc(min(70vh, 100%) * var(--look-garage-ph, 1)), min(100%, calc(var(--tap) * 6 + var(--cs-list-floor))));
   }
+  #carsetup #cs-inner { --cs-list-floor: calc(var(--tap-paint, var(--tap)) * 3.5); }
   /* PANEL WIDTH in portrait: the sheet is full width there (min(100%) above),
      so only a value under 100 % changes it; it hugs the PANEL SIDE edge. */
   :root[data-look-garage-pw] #carsetup #cs-inner {
@@ -2049,7 +2050,7 @@ body[data-ga-bars]::after { bottom: 0; }
   :root[data-look-garage-pw][data-look-garage-side="left"] #carsetup #cs-inner { justify-self: start; }
 }
 @media (orientation: portrait) and (max-height: 740px) {
-  :root[data-look-garage-ph] #carsetup #cs-inner { max-height: max(calc(100% * var(--look-garage-ph, 1)), min(100%, calc(var(--tap) * 9))); }
+  :root[data-look-garage-ph] #carsetup #cs-inner { max-height: max(calc(100% * var(--look-garage-ph, 1)), min(100%, calc(var(--tap) * 6 + var(--cs-list-floor)))); }
 }
 
 /* PANEL SIDE: LEFT. The dock is `place-items` alone, so mirroring it is one

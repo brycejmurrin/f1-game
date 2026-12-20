@@ -4876,7 +4876,7 @@ test("TLX shadow pool parks idle wrappers on an empty geometry; GLX road bias is
   assert.doesNotMatch(tlxSrc, /(?:mv|batch)\.imesh\.dispose\(\)/, "freeing a batch must not call nonexistent Mesh.dispose directly");
   assert.match(tlxSrc, /disposeInstancedObject\(mv\.imesh\);[\s\S]*?disposeInstancedObject\(batch\.imesh\);/,
     "both the mirror and main batch use the lifecycle-aware disposer");
-  assert.match(tlxSrc, /function freeInstancedBatch\(batch\) \{\s*if \(!batch\) return;\s*if \(shadowSys && shadowSys\.freeInstanced\) shadowSys\.freeInstanced\(batch\);/,
+  assert.match(tlxSrc, /function freeInstancedBatch\(batch, now\) \{\s*if \(!batch\) return;[\s\S]*?if \(shadowSys && shadowSys\.freeInstanced\) shadowSys\.freeInstanced\(batch\);/,
     "and TLX frees it with the batch");
   // A released geometry (freeMesh / chunked free) is parked out of every slot
   // AT ONCE: a slot is otherwise parked only by its target's next pass, which
@@ -6502,6 +6502,7 @@ test("TLX post warm compiles serially and holds each target across awaits", asyn
   const performance = { now: () => now };
   const _last = { pass: "live" }; let _lastPresentRT = "liveRT", _vizDest = "viz";
   let _lateJobs = null;   // #13708: the jobs past the cutoff, kept for finishWarm
+  const warmTwins = () => {};   // #13908: no hi pass / photo focus here (tlx-post-warm-twins)
   const THREE = { QuadMesh: class { constructor(mat) { this.material = mat; this.camera = {}; } } };
   // Fix C: warm() compiles the module's own `quad` with each job's material rather
   // than a snapshot per job, so the sandbox owns one — the pairing assertion below

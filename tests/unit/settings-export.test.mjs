@@ -2628,14 +2628,15 @@ test("helmet vibration backups omit restored defaults and import legacy strength
 
 // The value "livery" is a camera preference, not a garage storage key.
 test("cockpit finish choices round-trip as camera preferences without exporting liveries", () => {
-  const src = boot({ disk: { "apex26.cockpitWheelFinish": "suede", "apex26.cockpitBodyFinish": "chrome", "apex26.cockpitHaloFinish": "livery", "apex26.livery.custom.ferrari": "SECRET" } });
+  const src = boot({ disk: { "apex26.cockpitWheelFinish": "suede", "apex26.cockpitBodyFinish": "chrome", "apex26.cockpitHaloFinish": "livery", "apex26.cockpitGripColour": "orange", "apex26.livery.custom.ferrari": "SECRET" } });
   const file = src.collect("all"), dst = boot();
   assert.equal(file.settings.camera.cockpitWheelFinish, "suede");
   assert.equal(file.settings.camera.cockpitBodyFinish, "chrome");
   assert.equal(file.settings.camera.cockpitHaloFinish, "livery");
+  assert.equal(file.settings.camera.cockpitGripColour, "orange", "GRIP COLOUR survives a backup (#14005)");
   assert.ok(!JSON.stringify(file).includes("SECRET"));
   dst.loadSettings(file);
-  for (const [key, value] of Object.entries({ cockpitWheelFinish: "suede", cockpitBodyFinish: "chrome", cockpitHaloFinish: "livery" }))
+  for (const [key, value] of Object.entries({ cockpitWheelFinish: "suede", cockpitBodyFinish: "chrome", cockpitHaloFinish: "livery", cockpitGripColour: "orange" }))
     assert.equal(dst.disk.get("apex26." + key), value);
 });
 

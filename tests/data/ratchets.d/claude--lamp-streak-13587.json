@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/render/three/tsl-lit.js": {
+      "lines": 4
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 35,
+    "typeofGuards": 2
+  }
+}

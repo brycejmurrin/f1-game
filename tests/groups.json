@@ -1645,6 +1645,8 @@
     "tests/unit/script-loader-throw.test.mjs",
     "tests/unit/scroll-strips.test.mjs",
     "tests/unit/select-budget.test.mjs",
+    "// #13901 m1: select()/perGroupPlan() read and parse each spec at most once per process. ~3 s.",
+    "tests/unit/select-parse-memo.test.mjs",
     "// #5656: the picker outline is centred in the band the caption and numbers leave free (Menus.previewMapBand). ~0.1 s.",
     "tests/unit/select-preview-band.test.mjs",
     "// D·DP5: cold race-select preview defers TrackMaps.corners/draw off the open's sync turn.",
@@ -1819,6 +1821,7 @@
     "tests/unit/stuck-census.test.mjs",
     "// SubagentStop report-contract hook (.claude/hooks/subagent-contract.py): spawns it on fake payloads, < 1 s.",
     "tests/unit/subagent-contract-hook.test.mjs",
+    "tests/unit/sunset-progress.test.mjs",
     "// #6509 closeLayers / wearMask: desktop ULTRA+ only (phones never), the Monza surfaceDetail flag, the TrackLine.wearMask strip.",
     "tests/unit/surface-detail-6509.test.mjs",
     "tests/unit/surface-grade-jump-10881.test.mjs",
@@ -1967,6 +1970,8 @@
     "// TLX phone post at half scene resolution (D·IP3 / BrowserStack GPU-bound fill).",
     "tests/unit/tlx-post-phone-res.test.mjs",
     "tests/unit/tlx-post-rt-lifetimes.test.mjs",
+    "// #13908: post warm() also queues the lo twins a governor shed swaps in, and prebuilds the photo-focus graph (real warm source, mocked renderer).",
+    "tests/unit/tlx-post-warm-twins.test.mjs",
     "// TLX's mesh-pool prune keeps a gfx.pinMesh geometry's wrappers (the deploy-only ERS bar,",
     "// OT lamp and ERS strip): an idle unpinned wrapper still goes. Lifts the real prunePool (#3677).",
     "tests/unit/tlx-prune-pin.test.mjs",
@@ -2592,6 +2597,7 @@
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
         "tests/unit/boost-hold-restart-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/cam-surge-hold.test.mjs",
         "tests/unit/camera-mode-scope.test.mjs",
@@ -2779,6 +2785,7 @@
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
         "tests/unit/boost-hold-restart-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/cam-surge-hold.test.mjs",
         "tests/unit/camera-mode-scope.test.mjs",
@@ -2947,6 +2954,7 @@
         "tests/unit/apex-hook-guards-vm.test.mjs",
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/collisions-deep-vm.test.mjs",
         "tests/unit/collisions-vm.test.mjs",
@@ -3924,7 +3932,9 @@
   "isolatedFiles": [
     "tests/unit/catalog-discovery.test.mjs",
     "tests/unit/car-shade.test.mjs",
-    "tests/unit/game-vm.test.mjs",
+    "tests/unit/game-vm.test.mjs"
+  ],
+  "poolHeadFiles": [
     "tests/unit/ai-field-spread-full-vm.test.mjs"
   ]
 }

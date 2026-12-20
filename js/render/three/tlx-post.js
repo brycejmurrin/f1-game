@@ -629,21 +629,12 @@
     let focusRT = null, _fi = 0, _focusOk = false, _focusT = 0, _prevOk = false;
     let photoGi = null, photoFocusFailed = false, lastTap = null;
     const photoFocusAvailable = () => !viz && hdr && !phys && !!P?.makePhotoFocus && !photoFocusFailed;
-    const _prevVP = new Float32Array(16);
-    // Free Camera's DoF FOCUS / BLUR sliders (o.photoDof = dbgCam.dof, 0..1 each; #6908). free-cam.js writes it only
-    // with Depth focus On (#6445). Focus maps log-evenly onto 1 m .. FOCUS_MAX; blur scales the shipped aperture
-    // (0.5 = the CINEMA look, 1 = twice it). Under 2% blur, as the CSS preview, there is no pass. A Photo Studio
-    // focus (photoFocus defined) wins. One reused object: this is read every frame.
-    const _slider = { focusM: 0, aperture: 0 }, SLIDER_NEAR = 1;
-    function sliderOptics(o) {
-      const d = o && o.photoFocus === undefined ? o.photoDof : null;
-      if (!d || !GIM) return null;
-      const f = +d.focus, b = +d.blur;
-      if (!(f >= 0 && f <= 1) || !(b >= 0.02 && b <= 1)) return null;
-      _slider.focusM = SLIDER_NEAR * Math.pow(GIM.FOCUS_MAX / SLIDER_NEAR, f);
-      _slider.aperture = GIM.DOF.aperture * 2 * b;
-      return _slider;
+    function ensurePhotoGi() {   // built once, by cinemaPost or the warm (#13908 m2); a throw latches photoFocusFailed
+      if (!photoGi) try { photoGi = P.makePhotoFocus(); } catch (e) { photoFocusFailed = true; Log.warn("gfx", "photo focus could not be prepared", e); }
+      return !!photoGi;
     }
+    const _prevVP = new Float32Array(16);
+    const sliderOptics = window.TLXShaders.postDiscard.sliderOptics(GIM);   // Free Camera DoF sliders (#6908): tlx-post-discard.js
     function releaseCine() {
       const G = P.gi;
       if (G && G.motionBlur) unbind(G.motionBlur.src, blackTex);
@@ -684,10 +675,7 @@
       _last.dof = false; _last.mblur = false;
       const slider = sliderOptics(o);
       const photo = (o?.photoFocus !== undefined || !!slider) && photoFocusAvailable();
-      if (photo && !G?.dof && !photoGi) {
-        try { photoGi = P.makePhotoFocus(); }
-        catch (e) { photoFocusFailed = true; Log.warn("gfx", "photo focus could not be prepared", e); }
-      }
+      if (photo && !G?.dof) ensurePhotoGi();
       const optics = G?.dof ? G : photoGi;
       if (viz || !F || !(photo && optics || HV?.dof || HV?.motionBlur)) { _focusOk = false; lastTap = null; return src; }
       let cur = src;
@@ -1779,6 +1767,10 @@
       }
       return _warmCompiles.then(() => n);
     }
+    // #13908 m1 lo twins + m2 photo-focus graph: TLXShaders.postDiscard.warmTwins (tlx-post-discard.js)
+    const warmTwins = window.TLXShaders.postDiscard.warmTwins({
+      P, fixedMats: _fixedMats, rts: () => ({ godrayRT, ssaoRT, ssaoBlurRT }), warmRTs: () => [makeRT(1, 1, hdrType), makeRT(1, 1, ldrRT.texture.type)],
+      photoGi: () => (!P.gi?.dof && photoFocusAvailable() && ensurePhotoGi() ? photoGi : null) });
     async function warm(opts, frame, report = { total: 0, completed: 0, deadlineJob: null }) {
       if (disposed) return;
       _lateJobs = null;   // a new warm re-collects every job
@@ -1788,7 +1780,7 @@
       try {
         compileJobs = jobs;
         try { present(opts, frame); } finally { compileJobs = null; }
-        report.total = jobs.length;
+        warmTwins(jobs); report.total = jobs.length;   // #13908: last, so a deadline drops these first
         // The caller's MRT is the LIVE one: present() runs the post chain with
         // the scene pass's ssrTag MRT node still set, so compiling these quads
         // under a null MRT built sixteen programs the race never used

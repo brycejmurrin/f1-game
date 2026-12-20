@@ -378,7 +378,7 @@ let _wheelFinish = WHEEL_DEFAULT;
 const _near = (c, r, i) => Math.abs(c[i] - r[0]) < 0.004 && Math.abs(c[i + 1] - r[1]) < 0.004 && Math.abs(c[i + 2] - r[2]) < 0.004;
 const _W_GLOVE = [[0.14,0.155,0.175],[0.34,0.36,0.38]], _W_SCREEN = [0.022,0.028,0.036], _W_BEZEL = [0.12,0.13,0.15];
 // acc: the wheel's accent tint (anodised bezels); team: its c1 tint (suede grips).
-function wheelFinishPass(out, name, acc, team, livery) {
+function wheelFinishPass(out, name, acc, team, livery, gripInk) {
   const f = WHEEL_FINISHES[name];
   if (!f) return out;
   const M = out.mat, C = out.col;
@@ -397,7 +397,7 @@ function wheelFinishPass(out, name, acc, team, livery) {
       M[v] = livery && typeof CarMaterials !== "undefined" ? CarMaterials.FINISH_SURFACE[livery.finish] || 20 : 20;
       if (team) { C[i] = team[0]; C[i+1] = team[1]; C[i+2] = team[2]; }
     }
-    const ink = name === "livery" && structure ? null : M[v] === f.bezel || M[v] === f.hardware ? (f.accent ? acc : f.metal) : M[v] === f.grip && f.teamGrip ? team : null;
+    const ink = name === "livery" && structure ? null : M[v] === f.bezel || M[v] === f.hardware ? (f.accent ? acc : f.metal) : M[v] === f.grip && f.teamGrip ? gripInk || team : null;   // a GRIP COLOUR pick beats suede's team grips
     if (ink) { C[i] = ink[0]; C[i+1] = ink[1]; C[i+2] = ink[2]; }
   }
   return out;
@@ -414,11 +414,13 @@ function wheelFinish(name) {
   if (name !== undefined && Object.hasOwn(WHEEL_FINISHES, name) && name !== _wheelFinish) { _wheelFinish = name; _wheelLiv = undefined; _cockpitWheelKey = ""; _wheelFail = null; }
   return _wheelFinish;
 }
-let cockpitWheelMesh = null, _cockpitWheelKey = "", _wheelLiv, _wheelStyle;
+let cockpitWheelMesh = null, _cockpitWheelKey = "", _wheelLiv, _wheelStyle, _wheelGrip = null;
 const _wheelTint = (c, k) => c ? [c[0] * k, c[1] * k, c[2] * k] : null;
 function getCockpitWheel(liv, style) {
-  if ((cockpitWheelMesh || _wheelFail === _lostNow()) && liv === _wheelLiv && style === _wheelStyle) return cockpitWheelMesh;
-  _wheelLiv = liv; _wheelStyle = style;
+  // GRIP COLOUR (CockpitFinishes, #14005): a picked colour wins over liv.gripTint; null = FOLLOW LIVERY.
+  const grip = typeof CockpitFinishes !== "undefined" && liv ? CockpitFinishes.view(liv).grip : null;
+  if ((cockpitWheelMesh || _wheelFail === _lostNow()) && liv === _wheelLiv && style === _wheelStyle && grip === _wheelGrip) return cockpitWheelMesh;
+  _wheelLiv = liv; _wheelStyle = style; _wheelGrip = grip;
   const st = COCKPIT_WHEELS.includes(style) ? style : COCKPIT_WHEELS[0];
   // Livery colours are display-range; against the near-black rig they glare,
   // so team colour lands at ~45% (grips/straps) and ~55% (the 12-o'clock
@@ -428,7 +430,7 @@ function getCockpitWheel(liv, style) {
   const c2 = _wheelTint(liv && liv.c2, 0.40);
   // GRIPS (liv.gripTint): the hand-grip rubber / round-wheel leather in the picked colour, at the
   // same ~55% the accent lands at. Unset = today's black rubber, and the key gains nothing.
-  const gt = _wheelTint(liv && typeof CarMaterials !== "undefined" && CarMaterials.zoneColour(liv.gripTint), 0.55);
+  const gt = _wheelTint(grip || liv && typeof CarMaterials !== "undefined" && CarMaterials.zoneColour(liv.gripTint), 0.55);
   const wantKey = st + "|" + colKey3(c1) + "|" + colKey3(acc) + "|" + colKey3(c2) + (gt ? "|g" + colKey3(gt) : "") + "|" + _wheelFinish + (_wheelFinish === "livery" ? "|" + (liv && liv.finish || "gloss") : "");
   if (cockpitWheelMesh && _cockpitWheelKey !== wantKey) {
     if (_gfx.freeMesh) _gfx.freeMesh(cockpitWheelMesh);
@@ -456,7 +458,7 @@ function getCockpitWheel(liv, style) {
     }
   }
   _wheelHands(out);
-  cockpitWheelMesh = _gfx.createMesh(_rigHero(wheelFinishPass(_rigMaterials(out), _wheelFinish, acc, c1, liv)));
+  cockpitWheelMesh = _gfx.createMesh(_rigHero(wheelFinishPass(_rigMaterials(out), _wheelFinish, acc, c1, liv, grip && gt)));
   _wheelFail = cockpitWheelMesh || !_lostNow() ? null : true;
   return cockpitWheelMesh;
 }

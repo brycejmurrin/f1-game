@@ -12,6 +12,7 @@ import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
+import { cssRules, decl } from "../helpers/css-rules.mjs";
 
 // The minimap left js/ui/hud.js for js/ui/hud-minimap.js (#1656); the block ends at create()'s return.
 const hud = fs.readFileSync(path.join(ROOT, "js/ui/hud-minimap.js"), "utf8");
@@ -362,4 +363,27 @@ test("car markers land on the car's own map node, scaled into the box, in lap or
   for (let i = 1; i < lap.length; i++) assert.ok(lap[i] > lap[i - 1], `marker ${i} is further round the lap`);
   assert.deepEqual([marks[4].x, marks[4].y], [marks[1].x, marks[1].y], "a lap on draws at the same place");
   assert.deepEqual([marks[5].x, marks[5].y], [marks[3].x, marks[3].y], "a negative s wraps to the lap's last node");
+});
+
+// #13926 member 2: no empty framed box before the first blit (archive#76 hud bryce/landscape).
+test("#minimap is stamped data-drawn only by a real blit, and a track change clears the stamp", () => {
+  const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8"));
+  assert.equal(decl(rules, "body:not([data-hud-arrange]) #minimap:not([data-drawn])", "visibility"), "hidden",
+    "hud.css gates the pre-draw box, except while ARRANGE HUD previews it (the title editor has no circuit drawn)");
+  assert.equal(decl(rules, "#minimap:not([data-drawn])", "visibility"), null,
+    "no ungated rule: it would hide the map in the title HUD editor preview");
+  const h = minimap(), attrs = new Set(), el = h.G.els.minimap;
+  el.setAttribute = (k) => attrs.add(k); el.removeAttribute = (k) => attrs.delete(k);
+  const track = h.G.track;
+  h.G.track = null; h.map.draw();
+  assert.equal(attrs.has("data-drawn"), false, "no track: nothing drawn, no stamp");
+  h.G.track = { ...track, map: [[0.5, 0.5]] }; h.map.draw();
+  assert.equal(attrs.has("data-drawn"), false, "a < 2 point stub returns early: no stamp");
+  h.G.track = track; h.map.draw();
+  assert.equal(h.targetLog.filter((e) => e[0] === "drawImage").length > 0, true, "the outline blitted");
+  assert.equal(attrs.has("data-drawn"), true, "the first real blit stamps it");
+  h.map.invalidate();
+  assert.equal(attrs.has("data-drawn"), false, "loadTrack's invalidate hides it until the new circuit draws");
+  h.map.draw();
+  assert.equal(attrs.has("data-drawn"), true);
 });

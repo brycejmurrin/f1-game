@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { listScreenIds } from '../ui/menu-screens.mjs';
+import { listScreenIds } from '../ui/menu-screen-ids.mjs';
 import { diffInspections } from '../ui/explorer/inspector.mjs';
 import { MISSIONS, MISSION_REPLAY_BOUNDS, missionReplayPlan, missionRunDirectory } from '../ui/explorer/catalog.mjs';
 

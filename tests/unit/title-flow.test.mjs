@@ -11,7 +11,7 @@ const deepLinkSource = fs.readFileSync(new URL("../../js/ui/deep-link.js", impor
 const sessionEntrySource = fs.readFileSync(new URL("../../js/race/session-entry.js", import.meta.url), "utf8");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-function boot({ ensureNet = () => Promise.resolve(true), top = () => null, racing = false, link = false, queuedVt = false } = {}) {
+function boot({ ensureNet = () => Promise.resolve(true), top = () => null, racing = false, link = false, queuedVt = false, firstLap = null } = {}) {
   const hash = { on: link }, transitions = [];
   const captures = [];
   const btns = {}, listeners = {}, log = { announce: [], vt: 0, builds: 0, opened: 0, consumed: 0, restore: 0, flyby: 0, dailySelect: 0 };
@@ -33,6 +33,11 @@ function boot({ ensureNet = () => Promise.resolve(true), top = () => null, racin
     DailyChallenge: { dayKey: () => "2026-10-10" }, Tracks: { LIST: [{ id: "monza" }] },
     window: { addEventListener: (n, f) => { listeners[n] = f; } }, location: { hash: "" },
   });
+  if (firstLap) {   // the FIRST LAP gate's inputs: a store, the loader, and whether this is a harness/dev page
+    G.store = { get: (k, d) => (k in firstLap.store ? firstLap.store[k] : d) };
+    ctx.ScriptLoader = { create: () => ({ load: (files) => { firstLap.loads.push(...files); return new Promise(() => {}); } }) };
+    ctx.LazyBundles = { live: () => ({ wantAgentSurface: () => firstLap.agent }) };
+  }
   vm.runInContext(sessionEntrySource, ctx, { filename: absSrc("js/race/session-entry.js") });   // GameModes: the door's flow/session writer (#9562)
   vm.runInContext(deepLinkSource, ctx, { filename: absSrc("js/ui/deep-link.js") });   // the real stageChallenge stages a ghost link (#6884 A3)
   vm.runInContext(source, ctx);
@@ -261,4 +266,13 @@ test("an older lap link leaves the active Daily and stages the shared circuit in
   assert.equal(h.G.trackIdx, 1);
   assert.equal(h.G.els.select.hidden, false);
   assert.equal(h.log.flyby, 1);
+});
+
+test("FIRST LAP loads only on a player's first visit: a spec or dev page (wantAgentSurface) keeps the title", () => {
+  // css-player-smoke, garage-close-one-click and title-fit fake navigator.webdriver=false on a fresh store; the
+  // fixture's __TEST_MODE makes wantAgentSurface true, so the START DRIVING card never hides their title doors.
+  const run = (agent, store = {}) => { const fl = { agent, store, loads: [] }; boot({ firstLap: fl }); return fl.loads; };
+  assert.deepEqual(run(false), ["js/ui/first-lap.js"], "a player's fresh profile fetches the card");
+  assert.deepEqual(run(true), [], "a harness or dev page keeps the normal title");
+  assert.deepEqual(run(false, { onboarded: 16 }), [], "a settled choice never fetches it again");
 });
