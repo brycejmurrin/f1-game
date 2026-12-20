@@ -1209,6 +1209,7 @@ async function precacheAssetLists() {
     "js/ui/screen-arranger.js",
     "js/ui/circuit-details-panel.js",
     "js/ui/select-daily.js",
+    "js/race/steward-daily.js",
     "js/ui/first-lap.js",
     "js/ui/hud-layout-editor.js",
     "js/ui/arrange-number.js",
