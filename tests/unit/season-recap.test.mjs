@@ -6,19 +6,18 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createRequire } from "node:module";
 import vm from "node:vm";
-import { ROOT } from "../helpers/root.mjs";
-import { absSrc } from "../helpers/abs-src.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
+
+const { loadJs: run } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 const host = (v) => JSON.parse(JSON.stringify(v));
-const run = (ctx, file) => vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
 
 function boot(extra) {
   const ctx = vm.createContext(Object.assign({ Object, Array, String, Number, JSON, Math, isFinite }, extra));
@@ -90,10 +89,7 @@ test("a lap tie goes to the lower circuit id, whatever the input order", () => {
 
 test("the sources: DailyChallenge.recapLaps over the three stores and the Badges best climb", () => {
   const VENUES = ["monza", "spa", "suzuka"];
-  const ls = new Map();
-  const ctx = boot({ Date, Map, Set, isNaN, parseInt, console,
-    localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: (k) => ls.delete(k),
-      key: (i) => [...ls.keys()][i] ?? null, get length() { return ls.size; } },
+  const ctx = boot({ Date, Map, Set, isNaN, parseInt, console, localStorage: makeStorage(),
     SeasonCal: { REAL_2026: VENUES.map((id) => ({ id })) },
     Tracks: { LIST: VENUES.map((id) => ({ id, name: id.toUpperCase() })) } });
   seedLog(ctx); seedStore(ctx); seedHash32(ctx); ensureM4(ctx); ensureGameModes(ctx);
