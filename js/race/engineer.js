@@ -69,9 +69,9 @@ var RaceEngineer = (function () {
   const BOX_CALLS = ["plan0", "plan1", "tread", "compound"];
   // PACE CALLS: "push" wants this many laps of life beyond the stint, and a car
   // within PUSH_GAP_S ahead to push FOR — tyres to spare with nobody to catch
-  // is not an instruction. THREAT_REACH: how near our own stop must be before
-  // a rival's window is a threat worth covering.
-  const PUSH_SPARE = 3, PUSH_GAP_S = 1.5, THREAT_REACH = 3;
+  // is not an instruction. The THREAT's gates (THREAT_REACH, COVER_MIN_WEAR)
+  // live in HudStrategy.behindThreat, shared with the STRATEGY panel (#14135).
+  const PUSH_SPARE = 3, PUSH_GAP_S = 1.5;
 
   function create(G) {
     Log.info("race", "RaceEngineer.create");
@@ -270,6 +270,9 @@ var RaceEngineer = (function () {
     // NOT throttled onto a clock: callFor's level calls (tread, box, cheap
     // stop) and the per-tick b.stops/b.undercut latches read it per step.
     const _sense = {};
+    // The threat predicate's input, refilled per car (HudStrategy.behindThreat); only racing-surface cars reach it.
+    const tctx = { hasBehind: true, behindInPit: false, stopLeft: false, lapsToStop: null, myWear: 0, lossS: NaN,
+      gapS: 0, behindWindow: "", behindLap: 0, behindWear: 0 };
     function anyFlagged(cars) {   // the leader already flagged — a loop, not a .some() closure per step
       for (let i = 0; i < cars.length; i++) { const o = cars[i]; if (o.finished && !o.retired) return true; }
       return false;
@@ -358,15 +361,19 @@ var RaceEngineer = (function () {
       const lapsToStop = !noStop && nextAt != null ? nextAt - lap : null;
       const lossM = pit && pit.lossS != null ? pit.lossS * (lapS > 0 && G.track ? G.track.total / lapS : v) : 0;
       let ahead = null, aheadGap = Infinity, threat = null, threatGap = Infinity, rejoin = lapsToStop === 1 && lossM > 0 ? "" : null, rejoinProg = Infinity;
-      const threatOn = lapsToStop != null && lapsToStop >= 1 && lapsToStop <= THREAT_REACH && wear >= 0.4 && pit && pit.lossS != null;
+      // THE THREAT is HudStrategy.behindThreat, the STRATEGY panel's COVER rule (#14135 P6): one predicate,
+      // so the radio and the row never disagree. HudStrategy is eager (tools/manifest.cjs), engineer lazy.
+      const HS = HudStrategy;
+      tctx.stopLeft = lapsToStop != null; tctx.lapsToStop = lapsToStop; tctx.myWear = wear; tctx.lossS = pit && pit.lossS != null ? pit.lossS : NaN;
+      const threatOn = HS.coverReady(tctx) && !!(pits && pits.windowOf);
       for (const o of (cars || [])) {
         if (o === c) continue;
         if (!RaceControl.isOut(o) && !(o.pitState && o.pitState !== "none")) {
           const gap = ((c.prog || 0) - (o.prog || 0)) / vg;
           if (gap < 0 && -gap < PUSH_GAP_S && -gap < aheadGap) { ahead = o.code || "THE CAR"; aheadGap = -gap; }
-          if (threatOn && gap > 0 && gap < pit.lossS + 2 && gap < threatGap && pits && pits.windowOf) {
-            const w = pits.windowOf(o);
-            if (w && w[0] === "P" && +w.slice(1) - (o.lap || 0) <= 1) { threat = o.code || "RIVAL"; threatGap = gap; }
+          if (threatOn && gap > 0 && gap < threatGap && gap <= tctx.lossS + 2) {   // the predicate's gap gate, first: windowOf only for a car in reach
+            tctx.gapS = gap; tctx.behindWindow = pits.windowOf(o); tctx.behindLap = o.lap || 0; tctx.behindWear = tyres.spent(o);
+            if (HS.behindThreat(tctx)) { threat = o.code || "RIVAL"; threatGap = gap; }
           }
           const back = (c.prog || 0) - (o.prog || 0);
           if (rejoin != null && back > 0 && back < lossM && (o.prog || 0) < rejoinProg) { rejoin = o.code || "TRAFFIC"; rejoinProg = o.prog || 0; }
