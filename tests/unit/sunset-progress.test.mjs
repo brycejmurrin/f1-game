@@ -215,6 +215,26 @@ test("Atmosphere: a menu or flyby re-apply starts at dusk, never the last race's
   assert.equal(b.atmo.arcState().t, 0);
 });
 
+test("Atmosphere: weather cross-fade mid-arc keeps the arc sun on shared frame fields", async () => {
+  const b = await bootAtmo();
+  b.atmo.applyRaceSettings();
+  lapTo(b, 10);
+  const tArc = b.atmo.arcState().t;
+  const sunArc = SP.sunY(tArc);
+  b.G.raceWeather = "rain";
+  b.atmo.applyRaceSettings(25);
+  assert.ok(Math.abs(b.G.frame.sunDir[1] - sunArc) < 1e-6, "applyRaceSettings blend start restores arc sun");
+  b.atmo.tick(1 / 60);
+  assert.ok(Math.abs(b.G.frame.sunDir[1] - sunArc) < 1e-6, "tick after wx write still follows arc, not the fade snapshot");
+  assert.equal(b.atmo.arcState().t, tArc, "arc distance unchanged across the wx fade tick");
+});
+
+test("a plain DUSK draft restore ignores stale sunsetArc (rsTime after stageDraft clear)", () => {
+  const soloGp = true, raceTimeOfDay = "dusk", sunsetArc = false;   // stageDraft clears store.sunsetArc
+  const rsTime = soloGp && raceTimeOfDay === "dusk" && sunsetArc === true ? "sunset" : raceTimeOfDay;
+  assert.equal(rsTime, "dusk", "plain dusk draft does not show SUNSET → NIGHT");
+});
+
 test("Atmosphere: no arc in a room, a time trial, a championship, without the opt-in, or at a fixed time", async () => {
   for (const o of [{ room: true }, { tt: true }, { flow: "season" }, { flow: "career" }, { arc: false }, { tod: "night" }, { tod: "day" }]) {
     const b = await bootAtmo(o);

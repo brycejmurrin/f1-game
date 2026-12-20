@@ -23,6 +23,13 @@ Fragment: `ratchets.d/cursor--paddock-mini-league-13585.json`.
 `(tree) shellNodes` 2356 → **2361** (+5). Deliberate raise past the absorb: PADDOCK title door and paddock CSS/JS tags.
 `(tree) typeofGuards` 2318 → **2324** (+6). Deliberate raise past the absorb: guarded `Paddock` / `Paddock.Ui` reads.
 Fragment: `ratchets.d/cursor--paddock-mini-league-13585.json`.
+## 2026-12-20 — PR #14097 (cursor/sunset-night-arc-nits-14040-9f0b): #14040 sunset-night arc nits
+
+`(tree) eagerCodeBytes` 4055134 → **4055208** (+74). Deliberate raise past the absorb: manifest comment tweak, atmosphere tick reorder, race-settings stageDraft clear, and sunset arc follow-up tests.
+`(tree) eagerCodeBytes` 4055208 → **4055247** (+39). Deliberate raise past the absorb: conditional `sunsetArc` clear so localStorage is not minted on draft staging (shared VM boot leak).
+`(tree) eagerCodeBytes` 4058812 → **4058836** (+24). Deliberate raise past the absorb: sync merge deploy tip ec18f9dd (net eager shell after merge).
+Fragment: `ratchets.d/cursor--sunset-night-arc-nits-14040-9f0b.json`.
+
 ## 2026-12-20 — PR #14006 (claude/season-recap-13596): sync merge deploy tip 7949d8eb: daily-challenge hand merge keeps recapLaps + game()
 
 `(tree) eagerCodeBytes` 4057126 → **4057188** (+62). Deliberate raise past the absorb: merged deploy tip eager shell (train #14083) sits above the pre-sync fragment ceiling; hand merge keeps recap `recapLaps` and steward `game()` on `DailyChallenge`.
