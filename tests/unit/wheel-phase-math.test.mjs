@@ -32,6 +32,16 @@ test("CarWheels exports phaseStep, wrapPhase and WHEEL_R matching the geometry r
   assert.equal(W.WHEEL_R, 0.34);
 });
 
+test("brake ring gate and ramp match drawPlayerWheels (#14052)", () => {
+  assert.equal(W.BRAKE_RING_HEAT_MIN, 0.05);
+  assert.equal(W.brakeRingOk(0.04, "ring"), false);
+  assert.equal(W.brakeRingOk(0.06, "flare"), false);
+  assert.equal(W.brakeRingOk(0.5, "ring"), true);
+  assert.ok(Math.abs(W.brakeRingEmissive(0.5) - 0.65) < 1e-12);
+  assert.equal(W.brakeRingAlpha(0.5), 0.7);
+  assert.equal(W.brakeRingAlpha(1), 1);
+});
+
 test("phaseStep is angle += v/R·dt; fronts freeze under full lock", () => {
   const R = W.WHEEL_R;
   const dt = 1 / 60;

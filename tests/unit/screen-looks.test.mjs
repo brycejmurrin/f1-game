@@ -232,10 +232,11 @@ test("normalize: unknown keys dropped, junk enums read as shipped, ranges clamp 
   assert.deepEqual(plain(M.normalize("nope", {})), {});
 });
 
-test("#9538: TILE NAMES is AUTO / ALL / NONE; a saved SHOW reads AUTO and HIDE reads NONE", () => {
+test("#9538/#14016: TILE NAMES is SHARED FLAGS / ALL / NONE; a saved SHOW reads AUTO and HIDE reads NONE", () => {
   const { M } = boot();
   const knob = M.SCREENS.find((s) => s.id === "select").knobs.find((n) => n.k === "names");
-  assert.deepEqual(plain(knob.values.map(([v]) => v)), ["auto", "all", "none"]);
+  assert.deepEqual(plain(knob.values.map(([v]) => v)), ["auto", "all", "none"], "#14016: the STORED ids never change");
+  assert.deepEqual(plain(knob.values.map(([, l]) => l)), ["SHARED FLAGS", "ALL", "NONE"], "#14016: each label says what it does");
   assert.equal(knob.def, "auto");
   assert.equal(M.normalize("select", { names: "show" }).names, "auto");
   assert.equal(M.normalize("select", { names: "hide" }).names, "none");
@@ -554,9 +555,10 @@ test("availability: the pure checks answer the measured phone no-ops, and only t
     [A.env(844, 390, 0.7, true), "race", "density", "tight", null, ""],
     [P, "pause", "music", "hide", null, "Short landscape"], [P, "pause", "build", "hide", null, "Short landscape"],
     [D, "pause", "music", "hide", null, ""],
-    // #9538: ALL only differs from AUTO on a compact strip; NONE always differs (it hides the shared-flag names too).
-    [P, "select", "names", "all", null, ""], [P, "select", "names", "all", { density: "roomy" }, ""], [Mo, "select", "names", "all", { density: "roomy" }, "already shows its name"],
-    [D, "select", "names", "all", null, "already shows its name"], [P, "select", "names", "none", null, ""], [D, "select", "names", "none", null, ""],
+    // #14016: ALL names every tile in full at every density (a roomy name wraps instead of ellipsizing), so it is
+    // never greyed; NONE always differs (it hides the shared-flag names too).
+    [P, "select", "names", "all", null, ""], [P, "select", "names", "all", { density: "roomy" }, ""], [Mo, "select", "names", "all", { density: "roomy" }, ""],
+    [D, "select", "names", "all", null, ""], [P, "select", "names", "none", null, ""], [D, "select", "names", "none", null, ""],
     [P, "race", "cols", "two", null, "two columns"], [P, "race", "cols", "one", null, ""], [P, "race", "cols", "two", { w: 60 }, ""],
     [P, "career", "layout", "stacked", null, "already stacks"], [P, "career", "layout", "split", null, "phone-sized window keeps the stacked"],
     [Mo, "career", "layout", "split", null, ""],
