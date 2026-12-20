@@ -883,7 +883,7 @@ test("the pause → settings → sub-sheet Escape ladder presses each sheet's ow
   assert.equal(via("lighting"), "lt-close");
   assert.equal(via("camtune"), "ct-close");
   assert.equal(via("standings"), "standings-close");
-  assert.match(esc("results"), /data-esc="none"/, "RESULTS refuses Escape: nothing to go back to, NEXT is a decision");
+  assert.match(esc("results"), /data-esc-close="res-menu"/, "RESULTS: Escape presses MENU (the race is saved; #14018), res-garage on the TT route");
   for (const id of ["pm-resume", "pm-settings-close", "htp-close", "lt-close", "ct-close", "standings-close"]) {
     assert.ok(html.includes(`id="${id}"`), `${id} exists for Escape to press`);
   }
