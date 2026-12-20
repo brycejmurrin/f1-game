@@ -695,7 +695,7 @@ const HudFit = (function () {
   hStyle(root, "--hud-top-h", topHPub.toFixed(1) + "px");
   // The steer cap rides WITH the shared one (set()'s test): absent together, else explicit (never a fall-back
   // to --hud-z-dock). New PAINTED zoom (min()-ed) refits TYRES/LIMITS once.
-  const wantDock = Math.max(btnFloor, btnScale), zSteer = Math.round(Math.min(wantDock, Math.max(DOCK_MIN_Z, capDockS)) * 1000) / 1000;
+  const wantDock = Math.max(btnFloor, btnScale), zSteer = Math.floor(Math.min(wantDock, Math.max(DOCK_MIN_Z, capDockS)) * 1000 + 1e-9) / 1000;   // down, as set()
   if (capDock < wantDock) root.style.setProperty("--hud-z-dock-l", String(zSteer));
   else root.style.removeProperty("--hud-z-dock-l");
   if (Math.abs(Math.min(zSteer, wantDock) - zDockPubS) > 1e-6 && capDock < wantDock) { fitLets._fitKey = ""; fitLets._fitWait = 0; fitLets._fitPending = true; }

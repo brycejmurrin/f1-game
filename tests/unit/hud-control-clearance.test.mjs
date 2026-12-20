@@ -195,8 +195,8 @@ function bootDockFit({ H, hL, hR, btnScale }) {
   if (hR) { dockR._rect = R(W - DOCK_W, H - hR, DOCK_W, hR); gR._rect = dockR._rect; }
   for (let i = 0; i < 3; i++) hud.updateHud(true);
   const cap = root.style.getPropertyValue("--hud-cap").split(" ").map(Number);
-  const zDock = root.style.getPropertyValue("--hud-z-dock");
-  return { capDock: cap[2], zDock: zDock === "" ? btnScale : +zDock };
+  const zDock = root.style.getPropertyValue("--hud-z-dock"), zDockL = root.style.getPropertyValue("--hud-z-dock-l");
+  return { capDock: cap[2], zDock: zDock === "" ? btnScale : +zDock, zDockL: zDockL === "" ? null : +zDockL };
 }
 
 const DOCK_W = 140, TOP_BTN = 44, FIT_AIR_PX = 10;
@@ -255,6 +255,19 @@ test("joint dock height cap preserves default pedals and stays monotonic at larg
       previous = z;
     }
   }
+});
+
+test("steer dock (--hud-z-dock-l) plus CAM fits the controls room at the zoom fitHud paints", () => {
+  // Button steer parks the steer pad in the LEFT dock under CAM; CAM rides --hud-z-dock (--hud-btn-z).
+  let written = 0;
+  for (const room of [250, 329, 350]) for (const height of [80, 172, 236, 400]) {
+    const { zDock, zDockL: z } = bootDockFit({ H: room + 4 * FIT_AIR_PX, hL: height, hR: 0, btnScale: 3 });
+    if (z == null) continue;
+    written++;
+    assert.ok(height * z + TOP_BTN * Math.min(1.5, Math.max(1, zDock)) <= room + 1e-9,
+      `room ${room} steer ${height}: pad ${height}x${z} + CAM at ${zDock} overflows`);
+  }
+  assert.ok(written >= 6, "the grid reaches cells where the steer cap is published");
 });
 
 test("CSS: CAM/PAUSE consume the dock's effective zoom", () => {

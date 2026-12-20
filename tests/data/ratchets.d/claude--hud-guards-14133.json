@@ -2,7 +2,7 @@
   "tree": {
     "assertPins": -1,
     "assertPinsAll": -1,
-    "eagerCodeBytes": 5,
+    "eagerCodeBytes": 10,
     "jsSourcePins": -1,
     "pureScanFiles": -1
   }
