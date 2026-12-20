@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // @doc tip-sweep (#7907, D4 A on #7517): every 2 h, the browser groups no merge since their last sweep routed; tip-sweep.yml runs them and tip-alarm reads the verdict.
 import { test } from "node:test";
 import assert from "node:assert/strict";

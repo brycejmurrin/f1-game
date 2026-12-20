@@ -104,7 +104,7 @@ async function consumeGhostHash() {
     if (titleIsLive(top)) return true;
     Log.info("game", "ghost link deferred: title not live");
     // One-shot; a re-defer re-arms it on whatever layer is then on top.
-    if (typeof MutationObserver === "function" && /(?:^#|&)(?:ghost|share)=/.test(location.hash) && !els.overlay._apexLinkWatch) {
+    if (typeof MutationObserver === "function" && /(?:^#|&)(?:ghost|share|paddock)=/.test(location.hash) && !els.overlay._apexLinkWatch) {
       const watch = els.overlay._apexLinkWatch = new MutationObserver(() => {
         watch.disconnect(); els.overlay._apexLinkWatch = null; setTimeout(consumeGhostHash, 0);
       });
@@ -154,9 +154,35 @@ async function consumeGhostHash() {
       },
     });
   }
+  // Paddock rides LAZY_RESULTS_SHEET (off the boot wall): an invite or result link loads it first.
+  // GameResults.ensureLoaded() is true once the sheet is in, so a lone paddock.js 404 says so here instead of going quiet.
+  const paddockLink = /(?:^#|&)paddock=/.test(globalThis.location?.hash || "") && titleLive() && await GameResults.ensureLoaded();
+  if (paddockLink && typeof Paddock === "undefined") G.announce("PADDOCK FAILED TO LOAD — RELOAD TO JOIN", 4, "warning");
+  else if (paddockLink && titleLive()) {
+    await Paddock.create(G.store).consumeHash({
+      valid: titleLive,
+      onLink: (link) => {
+        Paddock.Ui.open(G, { stageInvite: link });
+        return { ok: false, reason: "needs-display-name", link };
+      },
+      notify: (result) => {
+        if (result && result.ok && result.kind === "result") G.announce("Paddock updated — open PADDOCK for standings.", 3, "info");
+        else if (result && result.reason === "needs-display-name") {
+          if (!result.link) Paddock.Ui.open(G);
+        }
+      },
+    });
+  }
   return shared;
 }
 consumeGhostHash();
+if ($("mb-paddock")) $("mb-paddock").onclick = () => {
+  if (G.soundOn) GameAudio.uiSelect();
+  GameResults.ensureLoaded().then((ok) => {
+    if (ok && typeof Paddock !== "undefined") Paddock.Ui.open(G);
+    else G.announce("PADDOCK FAILED TO LOAD — TAP AGAIN", 3, "warning");
+  });
+};
 DeepLink.create(G);   // installed-icon shortcuts: ?go=race|daily|nextgp|garage
 window.addEventListener("hashchange", consumeGhostHash);
 // HTP section links write #htp-*; CLOSE (and Esc via data-esc-close) must drop

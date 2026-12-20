@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // tooling-fast-runner — the scheduler and the bounds of tools/ci/tooling-fast.mjs.
 //
 // Two behaviours added 2026-09-25, each pinned by running the real runner:
@@ -1838,5 +1839,49 @@ test("floor slots: max(1, cores/2), an override, a queue that runs once the slot
     a.kill("SIGKILL");
     b.kill("SIGKILL");
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ── pin-ignore lanes (#14051, rulings c7893300686 / c7893339758) ─────────────────────────────────────────────────
+// A tooling test that quotes game paths only as fixture strings carries `// pin-ignore: js/ css/ index.html`, so a
+// js/-only diff stops selecting it. Pinned here: the marker parses, it never sits on a game guard, a js/-only diff
+// loses no guard it selected before, and the saved floor time is >= 0.4 (js/game.js) and >= 0.5 (js/ui/hud.js).
+const { GAME_REL } = await import("../helpers/game-source.mjs");
+const PIN_IGNORE_GUARDS = ["load-order", "game-ctx-surface", "game-ctx-closed", "global-registry", "page-closure",
+  "vm-filename-lint", "dom-id-literals", "shell-ids", "class-usage", "vstd-invariant", "transition-direct-calls",
+  "trail-brake-turnin", "ai-drive", "track-graph", "race-control", "lod-select", "circuit-def-fields",
+  "gfx-backend-canary", "flyby-shots", "cockpit-wheels", "session-entry-vm", "track-designer-dom"]
+  .map((n) => `tests/unit/${n}.test.mjs`);
+// A test that boots the game through the VM harness is a game guard whatever else it names.
+const BOOTS_GAME_VM = /(?:require|import)\b[^\n]*(?:tools\/lib\/(?:game-vm|track-build-vm)\.cjs)/;
+
+test("pinIgnorePrefixes: one comment line, path-shaped prefixes only", async () => {
+  const { pinIgnorePrefixes } = await import("../../tools/ci/tooling-fast-select.mjs");
+  assert.deepEqual(pinIgnorePrefixes("// pin-ignore: js/ css/ index.html (#1: why)\nimport x"), ["js/", "css/", "index.html"]);
+  assert.deepEqual(pinIgnorePrefixes(` * pin-ignore: js/ui/ ${GAME_REL}`), ["js/ui/", GAME_REL]);
+  assert.deepEqual(pinIgnorePrefixes('const s = "pin-ignore: js/";'), [], "a string is no marker");
+  assert.deepEqual(pinIgnorePrefixes("// no marker"), []);
+});
+
+test("pin-ignore lanes: js/-only diffs drop fleet tests, never a game guard (#14051)", async () => {
+  const { selectToolingFastChanged, pinIgnorePrefixes } = await import("../../tools/ci/tooling-fast-select.mjs");
+  const { topicalPool } = await import("../../tools/ci/lib/node-floor.mjs");
+  const files = [...new Set([...TOOLING_FAST_FILES, ...topicalPool()])].filter((f) => !f.startsWith("//"));
+  const src = new Map(files.map((f) => [f, fs.existsSync(path.join(ROOT, f)) ? fs.readFileSync(path.join(ROOT, f), "utf8") : ""]));
+  const marked = files.filter((f) => pinIgnorePrefixes(src.get(f)).length);
+  assert.ok(marked.length >= 30, `the fleet tests carry the marker (${marked.length})`);
+  const guards = new Set([...PIN_IGNORE_GUARDS, ...files.filter((f) => BOOTS_GAME_VM.test(src.get(f)))]);
+  assert.deepEqual(marked.filter((f) => guards.has(f)), [], "a game guard carries a pin-ignore marker");
+  const before = buildToolingFastPinIndex(files, ROOT, { pinIgnore: () => [] });
+  const after = buildToolingFastPinIndex(files, ROOT);
+  const ms = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/tooling-fast-timings.json"), "utf8")).ms;
+  const sum = (sel) => sel.files.reduce((t, f) => t + (ms[f] || 0), 0);
+  for (const [diff, floor] of [[GAME_REL, 0.4], ["js/ui/hud.js", 0.5]]) {
+    const a = selectToolingFastChanged([diff], { pinIndex: before }), b = selectToolingFastChanged([diff], { pinIndex: after });
+    assert.equal(b.reason, "matched", `${diff}: still a narrow selection`);
+    const lost = a.files.filter((f) => !b.files.includes(f));
+    assert.deepEqual(lost.filter((f) => guards.has(f) || !marked.includes(f)), [], `${diff}: only marked fleet tests drop`);
+    const saved = 1 - sum(b) / sum(a);
+    assert.ok(saved >= floor, `${diff}: saved ${saved.toFixed(3)} of the --changed floor ms, want >= ${floor}`);
   }
 });

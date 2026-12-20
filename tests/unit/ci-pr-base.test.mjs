@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // ci-pr-base.test.mjs — a pull request diffs against the test commit's first parent.
 //
 // `pull_request.base.sha` is one sync behind the base tip that

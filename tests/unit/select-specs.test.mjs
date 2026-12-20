@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // select-specs — the blocking CI selector's two halves, and its honesty.
 //
 // The selection logic (groups -> specs -> budget cut) is pure enough to test

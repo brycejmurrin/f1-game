@@ -25,7 +25,8 @@ export { BRYCE_WINDOWS };
 // four columns in the shortest tier. Learn shares the Create row in that tier. Every composition
 // includes Continue and keeps the tap floor.
 const cell = (name, w) => ({ name, w: w.width, h: w.height, insets: { ...w.insets } });
-const ROWS6 = [1, 4, 4, 4, 4, 4], ROWS7 = [1, 4, 3, 3, 3, 3, 4], ROWS8 = [1, 4, 2, 2, 2, 3, 3, 4];
+// The last row is Utilities: SETTINGS, PHONE PAD, HELP, SAVES and PADDOCK (#13585).
+const ROWS6 = [1, 4, 4, 4, 4, 5], ROWS7 = [1, 4, 3, 3, 3, 3, 5], ROWS8 = [1, 4, 2, 2, 2, 3, 3, 5];
 export const GEOS = [
   { ...cell("852x393-standalone", BRYCE_WINDOWS.standalone), rows: ROWS7, freshRows: ROWS7, floor: true },
   { ...cell(`${BRYCE_WINDOWS.safari.width}x${BRYCE_WINDOWS.safari.height}-safari`, BRYCE_WINDOWS.safari), rows: ROWS7, freshRows: ROWS6, floor: true },

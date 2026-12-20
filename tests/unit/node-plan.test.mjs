@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // node-plan.test.mjs — the per-PR plan for ci.yml's node-suites job.
 //
 // The plan decides, on a pull request only, which multi-minute node scripts

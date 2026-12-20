@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 "use strict";
 // change-driver-tools — contracts for the verification drivers
 // (tools/ci/verify-change.mjs, tools/ci/bump-cache.mjs, tools/ci/test-honesty.mjs).

@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // brief.mjs, friction retro round 2 (the agent-friction-2026-12-08-r2 note on draft PR #9422, rows 3, 12, 16 and R1-6): the WRITES
 // and SHIP lines, a carve's OWNED widening and its "No ratchet raise" refusal, the live tip read, and AGENTS.md's
 // headroom. No network: the tip run and the Board are stand-ins; every check is an exact equality.

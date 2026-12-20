@@ -1,3 +1,4 @@
+// pin-ignore: js/ui/ js/game.js (#14051: fixture strings; the editor-vm load still pins js/editor/)
 // apex-tools-mcp-args.test.mjs — apex-tools MCP (local CLI wrap): minimal calls, bad_args guidance, catalogs and the optional-argument sweep.
 // APEX_MCP_MOCK=1 / dryRun only — no Chromium, no network. One of eight files split from the
 // original apex-tools-mcp.test.mjs (T1-16, #3043); shared fixtures: tests/helpers/apex-tools-mcp.mjs.

@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // mcp-smoke.test.mjs — six-wrapper shell probe (no Chromium).
 import test from "node:test";
 import assert from "node:assert/strict";

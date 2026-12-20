@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 /* test-groups.test.mjs — keep the test TAXONOMY honest.
  *
  * The suite is navigated by npm `test:<group>` scripts, not by directory: the

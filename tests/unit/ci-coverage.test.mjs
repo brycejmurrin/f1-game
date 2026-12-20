@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // ci-coverage — the fixed-spec census and dynamic-gate contract both need guards.
 //
 // Nothing consumes this report automatically. A broken parse could claim zero
