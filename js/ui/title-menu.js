@@ -8,7 +8,7 @@ const TitleMenu = (function () {
     ["menu-garage", "Garage", ["mb-garage"]],
     ["menu-explore", "Watch & Explore", ["mb-watch", "mb-data", "mb-learn"]],
     ["menu-create", "Create", ["mb-photo", "mb-designer", "mb-visual"]],
-    ["menu-secondary", "Utilities", ["mb-standings", "mb-settings", "mb-phonepad", "mb-steerphone", "mb-help", "mb-saves"]],
+    ["menu-secondary", "Utilities", ["mb-standings", "mb-settings", "mb-phonepad", "mb-steerphone", "mb-help", "mb-saves", "mb-paddock"]],
   ];
   const CORE_PLAY_DOORS = ["mb-race", "mb-tt", "mb-watch", "mb-data", "mb-learn"];
 

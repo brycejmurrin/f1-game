@@ -33,7 +33,7 @@ test("the door roster each row is built from", () => {
   assert.deepEqual(ids("menu-garage"), ["mb-garage"]);
   assert.deepEqual(ids("menu-explore"), ["mb-watch", "mb-data", "mb-learn"]); // static LEARN door (#11854 U1)
   assert.deepEqual(ids("menu-create"), ["mb-photo", "mb-designer", "mb-visual"]);
-  assert.deepEqual(ids("menu-secondary"), ["mb-settings", "mb-phonepad", "mb-help", "mb-saves"]);
+  assert.deepEqual(ids("menu-secondary"), ["mb-settings", "mb-phonepad", "mb-help", "mb-saves", "mb-paddock"]);
 });
 
 test("Learn index reserves scroll space above BACK (#8977 item 7)", () => {
