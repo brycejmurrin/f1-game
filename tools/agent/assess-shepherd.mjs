@@ -33,7 +33,7 @@ function assess(r) {
   const skip = reason => result("NO-SHIP", reason);
   if (r.hold || r.mergeHold || r.land || r.trainCar != null || /^train\//.test(r.branch) ||
       (Array.isArray(e.labels) && e.labels.some(l => ["hold", "land", "train", ...PARK_LABELS].includes(l)))) return skip("excluded");
-  if (r.readError || r.ownershipReadError || r.lease === "unknown" || r.adoptedUnleased !== null ||
+  if (r.ownershipReadError || r.lease === "unknown" || r.adoptedUnleased !== null ||
       !/^[a-f0-9]{40}$/.test(r.sha) || e.head !== r.sha || e.open !== true || e.draft !== r.draft ||
       !r.branch || r.trainCar !== null || r.hold !== false || r.mergeHold !== false ||
       r.land !== false || !Array.isArray(e.labels) || !e.labels.every(l => typeof l === "string"))
@@ -72,12 +72,19 @@ function assess(r) {
 
 export function assessBoard({ rows }) {
   if (!Array.isArray(rows)) throw new TypeError("expected pr-board rows");
+  // pr-board still emits JSON on exit 4. A single failed read invalidates the entire pass.
+  const failed = rows.find(row => row.readError);
   const seen = new Set();
   const report = { advisory: true, candidates: [], recovery: [], deferred: [], remaining: 0 };
   for (const row of [...rows].sort((a, b) => (Date.parse(a.ciAt) || 0) - (Date.parse(b.ciAt) || 0) || a.number - b.number)) {
     if (!Number.isSafeInteger(row.number) || row.number < 1 || seen.has(row.number))
       throw new Error("invalid or duplicate PR number");
     seen.add(row.number);
+    if (failed) {
+      report.deferred.push({ number: row.number, sha: row.sha, verdict: "UNKNOWN",
+        reason: `partial board (read failed for #${failed.number})` });
+      continue;
+    }
     const item = assess(row);
     if (item.verdict === "RECOVERY") report.recovery.push(item);
     else if (item.verdict !== "SHIP") report.deferred.push(item);

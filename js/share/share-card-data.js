@@ -316,6 +316,83 @@ const ShareCardData = (function () {
     for (let i = 0; i < code.length; i++) { h ^= code.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
     return (h >>> 8).toString(16).toUpperCase().padStart(6, "0");
   }
+  // SEASON RECAP (#13596 part 2): personal stats from what is already stored. PURE over
+  // `src` = { laps: [{ kind: "daily"|"evening"|"weekly", key, trackId, trackName, laps }],
+  // streak: { count }, medals: apex26.ttMedals.v1 ({ circuit: { class: medal } }),
+  // badges: { got: { id: ts } }, climb: { gained, trackId, trackName } | null }.
+  // Empty or junk input gives zeros and nulls, never a throw.
+  const MEDAL_TIERS = ["platinum", "gold", "silver", "bronze"];
+  const DAY_MS = 86400000;
+  function recapOf(src) {
+    src = obj(src);
+    const count = (v) => Number.isInteger(v) && v > 0 ? v : 0;
+    const entries = (Array.isArray(src.laps) ? src.laps : []).filter((e) => e && typeof e === "object" && count(e.laps));
+    const byTrack = new Map();
+    let laps = 0;
+    for (const e of entries) {
+      laps += e.laps;
+      const id = text(e.trackId, 48);
+      if (!id) continue;
+      const t = byTrack.get(id) || { trackId: id, trackName: text(e.trackName || id, 72), laps: 0 };
+      t.laps += e.laps;
+      byTrack.set(id, t);
+    }
+    let favourite = null;   // most laps; a tie goes to the lower id, so the card never flickers
+    for (const t of byTrack.values()) {
+      if (!favourite || t.laps > favourite.laps || (t.laps === favourite.laps && t.trackId < favourite.trackId)) favourite = t;
+    }
+    // Longest run of consecutive Daily days with a lap, over the kept window, never
+    // below the stored live streak (the window drops days older than 60).
+    const days = entries.filter((e) => e.kind === "daily" && /^\d{4}-\d{2}-\d{2}$/.test(e.key))
+      .map((e) => Date.parse(e.key + "T00:00:00Z")).filter(Number.isFinite).sort((a, b) => a - b);
+    let longest = 0, run = 0;
+    days.forEach((t, i) => {
+      run = i && Math.round((t - days[i - 1]) / DAY_MS) === 1 ? run + 1 : i && t === days[i - 1] ? run : 1;
+      if (run > longest) longest = run;
+    });
+    longest = Math.max(longest, count(obj(src.streak).count));
+    // Each circuit's best medal over its record classes, tallied by tier.
+    const medals = { platinum: 0, gold: 0, silver: 0, bronze: 0 };
+    for (const row of Object.values(obj(src.medals))) {
+      let best = -1;
+      for (const m of Object.values(obj(row))) {
+        const rank = MEDAL_TIERS.indexOf(typeof m === "string" ? m.toLowerCase() : "");
+        if (rank >= 0 && (best < 0 || rank < best)) best = rank;
+      }
+      if (best >= 0) medals[MEDAL_TIERS[best]]++;
+    }
+    const badges = Object.values(obj(obj(src.badges).got)).filter((ts) => Number.isFinite(ts) && ts > 0).length;
+    const c = obj(src.climb);
+    const climb = count(c.gained) ? { gained: c.gained, trackName: text(c.trackName || c.trackId, 72) } : null;
+    return { favourite, laps, longest, medals, badges, climb };
+  }
+  function medalLine(m) {
+    const parts = MEDAL_TIERS.filter((k) => m[k] > 0).map((k) => m[k] + " " + k.toUpperCase());
+    return parts.length ? parts.join(" · ") : "—";
+  }
+  // The recap card from recapOf's `src`: a TOTAL LAPS hero over one row per stat; `opts.year` names the season.
+  function fromRecap(src, opts) {
+    const s = recapOf(src);
+    opts = obj(opts);
+    const year = Number.isInteger(opts.year) ? opts.year : null;
+    const fav = s.favourite;
+    const rows = [
+      row(null, "", "FAVOURITE CIRCUIT", null, fav ? text(fav.trackName, 18).toUpperCase() : "—"),
+      row(null, "", "MEDALS", null, medalLine(s.medals)),
+      row(null, "", "LONGEST STREAK", null, s.longest ? s.longest + (s.longest === 1 ? " DAY" : " DAYS") : "—"),
+      row(null, "", "BEST OVERTAKE", null, s.climb ? "+" + s.climb.gained + " PLACES" : "—"),
+      row(null, "", "BADGES", null, String(s.badges)),
+    ];
+    return freezeModel(Object.assign({
+      v: 1, kind: "recap",
+      title: year ? "SEASON RECAP · " + year : "SEASON RECAP",
+      subtitle: s.laps ? (fav ? "MOST LAPS AT " + text(fav.trackName, 32).toUpperCase() : "") : "NO LAPS YET · DRIVE A DAILY TO START",
+      trackId: fav ? fav.trackId : "", trackName: text(opts.headline, 40).toUpperCase() || "YOUR YEAR IN APEX 26",
+      dayKey: null, weather: null, rows,
+      hero: { label: "TOTAL LAPS", value: String(s.laps), medal: null, streak: null },
+      chart: null,
+    }, common(opts)));
+  }
   function clampRating(n) {
     const v = Number(n);
     return Number.isFinite(v) ? Math.max(0, Math.min(99, Math.round(v))) : 0;
@@ -323,7 +400,7 @@ const ShareCardData = (function () {
 
   // MAX_ROWS / CHART_POINTS / MODEL_KEYS are internal caps; tests read them through _test (#13507 m1).
   return Object.freeze({
-    lapTime, timeAt, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear, fromCabinet, fromDesign, designOf, codeTag,
+    lapTime, timeAt, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear, fromCabinet, fromDesign, designOf, codeTag, recapOf, fromRecap,
     _test: Object.freeze({ MODEL_KEYS, MAX_ROWS, CHART_POINTS }),
   });
 })();

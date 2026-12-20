@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-20 — PR #14006 (claude/season-recap-13596): sync merge deploy tip 7949d8eb: daily-challenge hand merge keeps recapLaps + game()
+
+`(tree) eagerCodeBytes` 4057126 → **4057188** (+62). Deliberate raise past the absorb: merged deploy tip eager shell (train #14083) sits above the pre-sync fragment ceiling; hand merge keeps recap `recapLaps` and steward `game()` on `DailyChallenge`.
+Fragment: `ratchets.d/claude--season-recap-13596.json`.
+
 ## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
 
 `raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `hud-layout.spec.js` `race()` dropped the post-seed reload wait (#13679).
