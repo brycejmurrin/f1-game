@@ -24,11 +24,27 @@ import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { waitGarageSheet } from "../helpers/garage-sheet.js";
 import { freeBuildOff } from "../helpers/shared-page.js";
 import { waitSheetShapeSettled } from "../helpers/sheetshape-boot.mjs";
+import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
 
-const SHAPES = [
-  ["phone-landscape", { width: 844, height: 390 }],
-  ["desktop", { width: 1440, height: 900 }],
-];
+// THE PHONE CELL IS A TOUCH CELL (#13996). The old 844x390 cell was an iPhone
+// 12-14 window with a fine pointer, so no `(pointer: coarse)` rule ever reached
+// a golden. It is now the owner's iPhone 15 Home Screen window
+// (tests/data/phone-windows.json `standalone`, 852x393) with hasTouch +
+// isMobile, the title-cls.spec.js recipe. deviceScaleFactor stays 1: the
+// golden compares CSS layout and identity, and DPR 3 would 9x the pixels.
+const PHONE = BRYCE_WINDOWS.standalone;
+const SHAPES = /** @type {const} */ ([
+  ["phone-touch", { viewport: { width: PHONE.width, height: PHONE.height }, hasTouch: true, isMobile: true }],
+  ["desktop", { viewport: { width: 1440, height: 900 }, hasTouch: false, isMobile: false }],
+]);
+
+// THE BOUND IS A PIXEL COUNT, NOT A RATIO (#13996). `maxDiffPixelRatio: 0.01`
+// let ~3,291 px move on the 844x390 phone (about one whole button label) and
+// ~12,960 px on desktop. With the canvas hidden the capture is DOM over a flat
+// body, so the only legitimate drift is text-raster dither under SwiftShader.
+// Sized to the CI dither measured on this PR's own runs against its blessed
+// goldens; never widen it to get green (AGENTS.md rule 9).
+const MAX_DIFF_PIXELS = 0;
 
 const SCREENS = [
   ["title", async (/** @type {any} */ page) => {
@@ -51,15 +67,15 @@ const SCREENS = [
     await waitGarageSheet(page);
     // Free play ships `unlimitedBudget` default true (js/game.js). The blessed
     // garage goldens are the budget-cap identity (BUDGET: −N / remaining) —
-    // same pin as parts-budget / parts-catalog. Without it, phone-landscape
+    // same pin as parts-budget / parts-catalog. Without it, phone
     // garage diffs ~5% on FREE BUILD: ON (CI oversize-menu-baseline).
     if (await freeBuildOff(page)) await waitGarageSheet(page);
   }],
 ];
 
-for (const [shapeName, viewport] of SHAPES) {
+for (const [shapeName, shape] of SHAPES) {
   test.describe(`menu identity — ${shapeName}`, () => {
-    test.use({ viewport });
+    test.use(shape);
 
     for (const [screenName, open] of SCREENS) {
       test(`${screenName} looks like itself`, async ({ page }) => {
@@ -83,6 +99,10 @@ for (const [shapeName, viewport] of SHAPES) {
           window.__apex.headless(true);
         });
         await page.emulateMedia({ reducedMotion: "reduce" });
+        // The touch cell must really be coarse, or the golden proves nothing
+        // about the phone's `(pointer: coarse)` rules (#13996 Done-when).
+        expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
+          `${shapeName}: (pointer: coarse)`).toBe(shape.hasTouch);
         await open(page);
         // HIDE THE CANVAS, do not mask it. "A pixel or two of dither"
         // understated the backdrop problem: the 3D frame is rasterized by
@@ -225,7 +245,7 @@ for (const [shapeName, viewport] of SHAPES) {
           });
         }
         await expect(page).toHaveScreenshot(`${screenName}-${shapeName}.png`, {
-          maxDiffPixelRatio: 0.01,
+          maxDiffPixels: MAX_DIFF_PIXELS,
           animations: "disabled",
           // toHaveScreenshot's own expect timeout defaults to 5s, and a
           // 1440x900 capture under SwiftShader does not finish in that — the
