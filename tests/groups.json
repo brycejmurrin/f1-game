@@ -3719,6 +3719,8 @@
         "tests/unit/pad-loss-lbrb-10865.test.mjs",
         "tests/unit/pad-menu-takeover-gap.test.mjs",
         "tests/unit/pad-predicates.test.mjs",
+        "tests/unit/paddock-mini-league.test.mjs",
+        "tests/unit/paddock.test.mjs",
         "tests/unit/pause-resume-fence.test.mjs",
         "tests/unit/pedal-slide.test.mjs",
         "tests/unit/phone-input-improvements.test.mjs",

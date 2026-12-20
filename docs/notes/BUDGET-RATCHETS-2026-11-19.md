@@ -1,6 +1,6 @@
 # Gate sees a red tip; budgets without stale constants, 2026-11-19
 
-Kind: design · Re-measure-by: 2026-12-19
+Kind: design · Re-measure-by: 2027-01-19
 
 Decision: Bryce, about 01:05Z on 2026-11-19, picked "#2+#3 gate fixes" (relayed in the orchestrator's brief with the time).
 This PR needs his `config-ok` (tools/ci, tools/check).
@@ -115,3 +115,15 @@ its own delta.
 | `rawColor`, `rawSpacing`, `subFloorFontSize`, … | `ratchets.json` `tree`, slack 0 | Own lowering by delta (`AT_REF`, #4257). | No. This is the model Goal 2 reuses. |
 | `NURBURGRING_ABS_BUDGET` 6,000,000 | `track-build-load.test.mjs` | Hand constant. Math.abs calls in one circuit's build. | Low. It moves only with Nürburgring or engine edits, so two PRs rarely cross it together. |
 | `MAX_PRELUDE` 230 | `css-comments.test.mjs` | The maximum of one file, not a sum. | No. One PR cannot make another PR's file longer. |
+
+## Re-measured 2026-12-20 (deploy tip 23c4d468)
+
+The design holds. What moved since 2026-11-19:
+
+- `tests/data/ratchets.json` `tree` carries `eagerScripts` (ceiling 296, slack 0) and `eagerCodeBytes` (ceiling
+  4,123,604, slack 0, absorb 5000). The byte metric is now code bytes (comments and spare whitespace stripped), not raw
+  `eagerBytes`. `boot-load-budget.test.mjs` reads both through `ceiling()`; no hand constant is left.
+- `wallNow()` on the merged tree: 294 scripts, 8,047,934 B raw, 4,050,557 B code.
+- `tools/ci/lib/tip-gate.mjs` `TIP_GATE_TESTS` still runs `boot-load-budget.test.mjs` on the bare tip.
+- The blocking/preload CSS budget in `css-critical-path.test.mjs` is still an inline literal, raised to 241000 by
+  Bryce on 2026-12-12 (#11170). The survey row above still applies.
