@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import path from "node:path";
-import { main, launchRefusal, taskIdOf, taskUrlOf, admitFromBoard, branchFor, parseJson, claimBody, receiptBody, releaseBody, defaultBrief, calls as CALLS, shellLine } from "../../tools/ci/codex-launch.mjs";
+import { main, launchRefusal, taskIdOf, taskUrlOf, admitFromBoard, branchFor, parseJson, claimBody, receiptBody, releaseBody, defaultBrief, calls as CALLS, shellLine, spawnRun } from "../../tools/ci/codex-launch.mjs";
 
 const URL = "https://chatgpt.com/codex/tasks/task_e_abc123";
 // The stub gh answers by path and method; the stub codex prints $STUB_CODEX_OUT or fails with $STUB_CODEX_EXIT.
@@ -45,7 +45,7 @@ function rig({ issue = {}, comments = [], prs = [], codexExit = "", claimEmpty =
   const lines = [];
   return {
     env,
-    run: (argv) => main(argv, { env, log: (s) => lines.push(String(s)) }),
+    run: (argv, run = spawnRun) => main(argv, { env, run, log: (s) => lines.push(String(s)) }),
     calls: () => fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)),
     out: () => lines.join("\n"),
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
@@ -168,4 +168,79 @@ test("pure helpers", () => {
   assert.equal(admitFromBoard(""), NaN);
   assert.equal(branchFor(12, "Hello, World! (x)"), "codex/12-hello-world-x");
   assert.deepEqual(parseJson('{"a":1}\n{"a":2}'), [{ a: 1 }, { a: 2 }]);
+});
+
+const THREAD = "6b277325-7010-83e8-a18c-bfc9e4f7f0f0";
+const GATEWAY_URL = "https://chatgpt.com/local/" + THREAD;
+const SAVED_ENV = "38513877-5eca-419a-81da-62ff971ca45a~asenvcfg_fixture";
+
+function gatewayRig(t, options = {}) {
+  const r = rig(options);
+  t.after(r.cleanup);
+  r.env.APEX_GATEWAY_HOST = "100.64.0.10";
+  r.env.APEX_CODEX_CLOUD_ENV_ID = SAVED_ENV;
+  return r;
+}
+
+test("default environment applies to the legacy stub even when a gateway is configured", (t) => {
+  const r = gatewayRig(t);
+  assert.equal(r.run(["--issue", "5", "--admit", "1"]), 0, r.out());
+  assert.deepEqual(r.calls()[5].slice(0, 5), ["codex", "cloud", "exec", "--env", SAVED_ENV]);
+});
+
+test("gateway dry-run carries the base in the brief and does not pass legacy flags", (t) => {
+  const r = gatewayRig(t);
+  delete r.env.CODEX_BIN;
+  assert.equal(r.run(["--issue", "5", "--base", "main", "--attempts", "2", "--dry-run"]), 0, r.out());
+  const lines = r.out().split("\n");
+  const index = lines.findIndex((line) => line.startsWith("python3 "));
+  assert.equal(lines[index - 1], "# gateway: the brief carries the target base; modern Cloud exec has no --branch or --attempts");
+  assert.equal(lines[index], shellLine("python3", ["tools/env/codex-cloud-gateway.py", "exec", "--env", SAVED_ENV,
+    "--detach", "--json", "--prompt",
+    "Target base branch: main. Verify your checkout is based on origin/main before starting work, and use main as the PR base.\n\n<default brief for #5>"]).split("\n")[0]);
+  assert.deepEqual(r.calls(), []);
+});
+
+test("explicit gateway transport overrides CODEX_BIN and edits the claim with the thread URL", (t) => {
+  const r = gatewayRig(t);
+  let gatewayCalls = 0;
+  const run = (bin, argv, env) => {
+    if (bin !== "python3") return spawnRun(bin, argv, env);
+    gatewayCalls += 1;
+    assert.deepEqual(argv.slice(0, -1), ["tools/env/codex-cloud-gateway.py", "exec", "--env", SAVED_ENV, "--detach", "--json", "--prompt"]);
+    assert.equal(argv.at(-1), "Target base branch: main. Verify your checkout is based on origin/main before starting work, and use main as the PR base.\n\n" + defaultBrief(ISSUE));
+    return { status: 0, stdout: JSON.stringify({ thread_id: THREAD, url: GATEWAY_URL, status: "started" }), stderr: "" };
+  };
+  assert.equal(r.run(["--transport", "gateway", "--issue", "5", "--base", "main", "--admit", "1"], run), 0, r.out());
+  assert.equal(gatewayCalls, 1);
+  assert.deepEqual(r.calls().at(-1), ["gh", "api", "-X", "PATCH", R + "/issues/comments/777", "-f", "body=" + receiptBody(5, GATEWAY_URL)]);
+  assert.equal(r.out().split("\n").at(-1), "launched #5: " + GATEWAY_URL + " (claim https://github.com/x/issues/5#issuecomment-777 now names codex:" + THREAD + ")");
+});
+
+test("gateway launch failure releases the pending claim", (t) => {
+  const r = gatewayRig(t);
+  delete r.env.CODEX_BIN;
+  const run = (bin, argv, env) => bin === "python3"
+    ? { status: 1, stdout: "", stderr: "gateway unavailable" } : spawnRun(bin, argv, env);
+  assert.equal(r.run(["--issue", "5", "--admit", "1"], run), 3);
+  const why = "codex-cloud-gateway exec exit 1: gateway unavailable";
+  assert.deepEqual(r.calls().slice(-2), [
+    ["gh", "api", "-X", "POST", R + "/issues/5/comments", "-f", "body=" + releaseBody(5, why)],
+    ["gh", "api", "-X", "DELETE", R + "/issues/5/labels/claimed"],
+  ]);
+  assert.equal(r.out().split("\n").at(-1), "released #5");
+});
+
+test("gateway status maps a UUID claim using the normalized tasks array", (t) => {
+  const r = gatewayRig(t, { comments: [{ body: "claims #5 — codex:" + THREAD }] });
+  const run = (bin, argv, env) => {
+    if (bin !== "python3") return spawnRun(bin, argv, env);
+    assert.deepEqual(argv, ["tools/env/codex-cloud-gateway.py", "list", "--json"]);
+    return { status: 0, stdout: JSON.stringify({ tasks: [{ id: THREAD, status: "active", url: GATEWAY_URL }] }), stderr: "" };
+  };
+  assert.equal(r.run(["--transport", "gateway", "--status", "--issue", "5"], run), 0, r.out());
+  assert.deepEqual(r.out().split("\n"), [
+    "#5 codex:" + THREAD + " active " + GATEWAY_URL,
+    "= codex-launch --status #5: 1 live codex claim",
+  ]);
 });
