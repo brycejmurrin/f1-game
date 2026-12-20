@@ -48,6 +48,7 @@ import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reap
 import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_STATUS_WAIT_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
 import { createUITools, UI_INSPECT_SCHEMA, UI_DIFF_SCHEMA, UI_MISSION_SCHEMA } from "./ui-tools.mjs";
 import { DISCOVERY_SCHEMA, CAR_FILTER_SCHEMA, discoverCatalog } from "./catalog-discovery.mjs";
+import { doctorWithCatalog, hostToolNamesSchema } from "./doctor-catalog.mjs";
 import { GARAGE_PLAN_SCHEMA, createGaragePlanHandler } from "./garage-plan.mjs";
 import { CAPTURE_SET_SCHEMA } from "./capture-set-plan.mjs";
 import { EVIDENCE_PACK_SCHEMA } from "./apex-evidence-pack.mjs";
@@ -620,7 +621,7 @@ const CATALOG = [
     kind: "tree",
     description: "Tree — full description and full input schema (every nested property and its prose) of one apex_* tool; tools/list carries only a short form. Without tool: every tool name plus the question → tool map. Read-only, no browser.",
     inputSchema: { type: "object", properties: {
-      tool: { type: "string", description: "Tool name, e.g. apex_capture. Omit for the list." },
+      tool: { type: "string", description: "Tool name, e.g. apex_capture (`topic` is taken as an alias). Omit for the list." },
       variant: { type: "string", description: "One provider, source, mode, operation or job kind, e.g. track_survey or capture_shot." },
     } },
   },
@@ -628,7 +629,8 @@ const CATALOG = [
     name: "apex_doctor",
     kind: "tree",
     description: "Tree — read-only local tool readiness and prerequisite report; no browser, network, installation or writes.",
-    inputSchema: { type: "object", properties: { dryRun: { type: "boolean" }, full: { type: "boolean", description: "Return every check row (default: failures and warnings plus the pass count; ~54 KB on a healthy tree)." } } },
+    inputSchema: { type: "object", properties: { dryRun: { type: "boolean" }, full: { type: "boolean", description: "Return every check row (default: failures and warnings plus the pass count; ~54 KB on a healthy tree)." },
+      hostToolNames: { ...hostToolNamesSchema, description: "Tool names this host exposes; inspects them as the session catalog (the CLI's --catalog) instead of warning that none was supplied. Names only, never a file path." } } },
   },
   {
     name: "apex_eval",
@@ -639,9 +641,12 @@ const CATALOG = [
       properties: {
         track: { type: "string" },
         expr: { type: "string" },
+        exprs: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1, maxItems: 32,
+          description: "Several expressions after ONE boot (browser or vm), instead of `expr`; out is one {ok, val} or {ok:false, err} per expr, in order." },
         raw: { type: "boolean" },
         backend: { type: "string", enum: ["three", "webgl2", "webgpu"], description: "Pin the renderer the expr measures (default three = TLX)." },
-        vm: { type: "boolean", description: "Node VM route (tools/lib/game-vm.cjs): no Chromium, no rasters; refuses `backend`. The expr runs in the game's VM context and returns JSON; it is NOT a security boundary (`g` is the host-side handle)." },
+        vm: { type: "boolean", description: "Node VM route (tools/lib/game-vm.cjs): no Chromium, no rasters; refuses `backend`. The expr runs in the game's VM context and returns JSON; it is NOT a security boundary (`g` is the host-side handle). A read-only expr reuses a warm per-track VM (route:\"warm\", ms not s); one that mutates (assignment, g, a.go()/set*()...) boots cold." },
+        fresh: { type: "boolean", description: "vm only: always boot a cold VM, never the warm one." },
         dryRun: { type: "boolean" },
         target: { type: "string", enum: ["local", "deploy"] },
         url: { type: "string" },
@@ -1993,11 +1998,18 @@ function buildArgv(name, args) {
       return argv;
     }
     case "apex_eval": {
-      const argv = [...nodeTool("shot/apex-eval.mjs"), String(args.track || "monza"), String(args.expr || "a.info()")];
+      if (args.exprs !== undefined && args.expr !== undefined) badArgs("apex_eval: pass expr or exprs, not both", "Put the one expr inside exprs.");
+      if (args.exprs !== undefined && (!Array.isArray(args.exprs) || !args.exprs.length || args.exprs.length > 32
+        || args.exprs.some((e) => typeof e !== "string" || !e.trim()))) {
+        badArgs("apex_eval: exprs must be 1-32 non-empty strings", `e.g. {"exprs":["a.info()","a.corners().length"]}`);
+      }
+      const argv = [...nodeTool("shot/apex-eval.mjs"), String(args.track || "monza"),
+        ...(args.exprs ? ["--exprs", JSON.stringify(args.exprs)] : [String(args.expr || "a.info()")])];
       if (args.raw) argv.push("--raw");
       if (args.vm && args.backend) badArgs("apex_eval: vm has no renderer, so backend means nothing there", "Drop `vm` or `backend`.");
       if (args.backend) argv.push("--backend", String(args.backend));
       if (args.vm) argv.push("--vm");
+      if (args.fresh !== undefined && !args.vm) badArgs("apex_eval: fresh picks the cold Node VM, so it needs vm:true", "Add vm:true or drop fresh.");
       return argv;
     }
     case "apex_shot": {
@@ -2431,6 +2443,20 @@ export function statusNext(lock, playwright, loadavg, browserJob = null, { chrom
     subagentTool: "apex_eval {vm:true}",
   };
 }
+const VARIANT_LINE_MAX = 100;
+/** One line per variant: its own description's first sentence, else its required and variant-only fields. */
+function variantSummary(t) {
+  const base = new Set(Object.keys(t.inputSchema?.properties ?? {}));
+  return Object.fromEntries(Object.entries(t.variants).map(([name, schema]) => {
+    const own = typeof schema?.description === "string" ? schema.description.split(/(?<=\.)\s/)[0] : "";
+    const keys = Object.keys(schema?.properties ?? {});
+    const required = (schema?.required ?? []).join(",");
+    const extra = keys.filter((key) => !base.has(key));
+    const line = own || [required && `required: ${required}`, `${keys.length} fields`,
+      extra.length && `own: ${extra.join(",")}`].filter(Boolean).join("; ");
+    return [name, line.length > VARIANT_LINE_MAX ? `${line.slice(0, VARIANT_LINE_MAX - 1)}…` : line];
+  }));
+}
 /** apex_help: the uncompacted description + inputSchema that tools/list shortens (see compactTool). */
 function handleHelp(args = {}) {
   if (args.tool === undefined) {
@@ -2449,8 +2475,11 @@ function handleHelp(args = {}) {
   const preferredTool = Object.hasOwn(preferredWorkflow, args.tool) ? preferredWorkflow[args.tool] : undefined;
   if (t && (t.variants || preferredTool)) {
     const outputSchema = t.name === "apex_harness_sessions" ? toolOutputSchema(t) : undefined;
+    // #13911: every variant's full schema was 25 KB for apex_capture, past the gateway's NATIVE_MAX;
+    // name each in one line and serve the schema through {variant}.
     return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema,
-      ...(t.variants && { variants: t.variants }),
+      ...(t.variants && { variantNames: Object.keys(t.variants), variantSummary: variantSummary(t),
+        hint: `Pass apex_help {tool:"${t.name}", variant} for one variant's full inputSchema.` }),
       ...(preferredTool && { preferredTool }),
       ...(outputSchema && outputSchema !== CLI_RESULT_SCHEMA && { outputSchema }) });
   }
@@ -2458,6 +2487,11 @@ function handleHelp(args = {}) {
   const outputSchema = [HARNESS_ISSUE.name, HARNESS_CATALOG[0].name].includes(t.name) ? toolOutputSchema(t) : undefined;
   return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema,
     ...(outputSchema && { outputSchema }) });
+}
+/** apex_doctor {hostToolNames} (#13990): the CLI's --catalog takes a file, which the wrapper refuses; names are bounded data. */
+async function handleDoctorCatalog(args) {
+  try { return toolResult(await doctorWithCatalog(ROOT, args)); }
+  catch (e) { return refuse("bad_args", String(e.message || e), "hostToolNames: an array of tool names."); }
 }
 function lowerCircuitIds(args) {
   if (!isObject(args)) return args;
@@ -2579,6 +2613,186 @@ let activeVmRunners = 0;
 const EVIDENCE_COMPARE_CAPACITY = 2;
 let activeEvidenceComparisons = 0;
 
+// ── Warm VM (#13911) ─────────────────────────────────────────────────────────
+// A cold apex_eval {vm:true} spends ~2.3 s in createGame for a ~0 ms eval. One `apex-eval.mjs --vm --serve` child
+// stays up per track (an LRU of one), holding one of the VM_CAPACITY slots while it lives. Only a read-only expr
+// takes it (warmEvalEligible); a mutating one, `fresh:true`, or a busy warm VM takes the cold route. The child is
+// dropped after WARM_VM_IDLE_MS idle, when the tree it loaded changes (warmTreeStamp), on a cancel or timeout, and
+// when a cold call needs its slot while it idles.
+export const WARM_SERVE_TAG = "@@apex-eval ";   // = SERVE_TAG in tools/shot/apex-eval.mjs (a unit test pins it)
+const WARM_VM_IDLE_MS = 5 * 60 * 1000;
+let warmVm = null;
+let warmMutators = null;
+// Only a long-lived server keeps a warm child: a one-shot `call` would wait out the idle timer for nothing.
+let warmEnabled = false;
+process.on("exit", () => { try { if (warmVm) process.kill(warmVm.child.pid, "SIGKILL"); } catch { /* gone */ } });
+/** `a.X(` names that change race state: apex.js's NET_MUTATORS sets (#10820), read once from its source. */
+function apexMutators() {
+  if (warmMutators) return warmMutators;
+  warmMutators = new Set();
+  try {
+    const src = fs.readFileSync(path.join(ROOT, "js/agent/apex.js"), "utf8");
+    for (const m of src.matchAll(/NET_MUTATORS(?:_WITH_ARG)? = new Set\(\[([\s\S]*?)\]\)/g)) {
+      for (const q of m[1].matchAll(/"([\w$]+)"/g)) warmMutators.add(q[1]);
+    }
+  } catch { /* no source: the verb pattern below still routes setters cold */ }
+  return warmMutators;
+}
+const MUTATING_VERB = /^(set|go|run|start|stop|reset|toggle|load|apply|force|press|tap|step|spawn|clear|add|remove|push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin|assign|define|delete|flush|tick|advance|simulate|drive|restart|pause|resume|enable|disable|open|close|select|pick|swap|teleport|warp|place|move|kill|crash|damage|fix|repair|bake|rebuild|build|seed)/i;
+/** Null when the expr reads only, else why it takes the cold route. A heuristic: it routes cold on any doubt. */
+export function warmEvalEligible(expr) {
+  const code = String(expr).replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""');   // string literals cannot mutate
+  if (/(^|[^=!<>])=(?![=>])/.test(code)) return "assignment";
+  if (/\+\+|--|\bdelete\b/.test(code)) return "update operator";
+  if (/\bg\b/.test(code)) return "the VM handle g";
+  const mutators = apexMutators();
+  for (const m of code.matchAll(/\.\s*([A-Za-z_$][\w$]*)\s*\(/g)) {
+    if (mutators.has(m[1]) || MUTATING_VERB.test(m[1])) return `mutator ${m[1]}()`;
+  }
+  return null;
+}
+let warmTreeFiles = null;
+/** The newest mtime of what the warm child loaded: js/**, index.html and the VM harness. A change drops the child. */
+export function warmTreeStamp(root = ROOT) {
+  warmTreeFiles ||= [
+    ...fs.readdirSync(path.join(root, "js"), { recursive: true }).filter((f) => f.endsWith(".js")).map((f) => path.join(root, "js", f)),
+    ...["index.html", "tools/lib/game-vm.cjs", "tools/shot/apex-eval.mjs", "tools/manifest.cjs"].map((f) => path.join(root, f)),
+  ];
+  let max = 0;
+  // APEX_WARM_TREE_EXTRA: one more watched file, so a unit test can stand in for a tree edit without touching js/.
+  const extra = process.env.APEX_WARM_TREE_EXTRA ? [process.env.APEX_WARM_TREE_EXTRA] : [];
+  for (const f of [...warmTreeFiles, ...extra]) { try { max = Math.max(max, fs.statSync(f).mtimeMs); } catch { max = Infinity; } }
+  return max;
+}
+/** Kill the warm child (if any) and free its slot once it is gone. */
+function dropWarmVm(why) {
+  const w = warmVm;
+  if (!w) return;
+  warmVm = null;
+  w.dropWhy = why;
+  clearTimeout(w.idleTimer);
+  log(`warm vm ${w.track} dropped: ${why}`);
+  for (const p of w.pending.values()) p.resolve({ ok: false, err: `warm VM dropped: ${why}`, dropped: why });
+  w.pending.clear();
+  try { w.child.stdin.end(); } catch { /* already closed */ }
+  if (w.child.exitCode == null) killTreeAndWait(processTree(w.child.pid));
+}
+/** The slot frees once per child, when it has exited (as runSpawn's does), unless a cold call took it over. */
+function releaseWarmSlot(w) {
+  if (!w.slotHeld) return;
+  w.slotHeld = false;
+  activeVmRunners--;
+}
+function armWarmIdle(w) {
+  clearTimeout(w.idleTimer);
+  w.idleTimer = setTimeout(() => dropWarmVm("idle"), WARM_VM_IDLE_MS);
+  w.idleTimer.unref?.();
+}
+function startWarmVm(track) {
+  const [cmd, ...rest] = [...nodeTool("shot/apex-eval.mjs"), track, "1", "--vm", "--serve"];
+  const child = spawn(cmd, rest, { cwd: ROOT, stdio: ["pipe", "pipe", "pipe"], env: process.env });
+  activeVmRunners++;
+  const w = { track, child, stamp: warmTreeStamp(), pending: new Map(), seq: 0, busy: false, idleTimer: null, bootMs: null, slotHeld: true };
+  let resolveReady;
+  w.ready = new Promise((resolve) => { resolveReady = resolve; });
+  let buf = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (d) => {
+    buf += d;
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl);
+      buf = buf.slice(nl + 1);
+      if (!line.startsWith(WARM_SERVE_TAG)) continue;
+      let msg;
+      try { msg = JSON.parse(line.slice(WARM_SERVE_TAG.length)); } catch { continue; }
+      if (msg.ready) { w.bootMs = msg.bootMs; resolveReady(true); continue; }
+      const p = w.pending.get(msg.id);
+      if (p) { w.pending.delete(msg.id); p.resolve(msg); }
+    }
+  });
+  child.stderr.on("data", () => { /* the game's own warnings; the cold route returns them, the warm one does not */ });
+  child.on("error", () => resolveReady(false));
+  child.on("close", () => {
+    releaseWarmSlot(w);
+    resolveReady(false);
+    if (warmVm === w) dropWarmVm("exited");
+  });
+  armWarmIdle(w);
+  return w;
+}
+/** {cold: why} for the cold route, else {w, started}: the warm child this call takes (marked busy). */
+function warmEvalPlan(args) {
+  if (!warmEnabled) return { cold: "one-shot call" };
+  if (args.fresh === true) return { cold: "fresh:true" };
+  const track = String(args.track || "monza");
+  for (const expr of args.exprs ?? [String(args.expr || "a.info()")]) {
+    const coldWhy = warmEvalEligible(expr);
+    if (coldWhy) return { cold: coldWhy };
+  }
+  if (warmVm && (warmVm.track !== track || warmVm.stamp !== warmTreeStamp())) {
+    dropWarmVm(warmVm.track !== track ? `track ${track} asked` : "tree changed");
+  }
+  if (warmVm?.busy) return { cold: "warm VM busy" };
+  let started = false;
+  if (!warmVm) {
+    if (activeVmRunners >= VM_CAPACITY) return { cold: "no free VM slot" };
+    warmVm = startWarmVm(track);
+    started = true;
+  }
+  warmVm.busy = true;
+  return { w: warmVm, started };
+}
+async function runWarmEval({ w, started }, args, argv, signal) {
+  const track = w.track;
+  const list = args.exprs ?? [String(args.expr || "a.info()")];
+  const t0 = Date.now();
+  const timeoutMs = browserTimeoutMs("apex_eval", args);
+  const onAbort = () => { if (warmVm === w) dropWarmVm("cancelled"); };
+  if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener("abort", onAbort, { once: true }); }
+  const timer = setTimeout(() => { if (warmVm === w) dropWarmVm("timeout"); }, timeoutMs);
+  const dropped = (why) => {
+    const known = why === "timeout" || why === "cancelled";
+    const error = known ? why : "warm_vm_failed";
+    const message = why === "timeout" ? `stopped after ${Math.round(timeoutMs / 1000)} s (warm VM killed)`
+      : why === "cancelled" ? "the client cancelled the call; the warm VM was killed" : `the warm VM went away: ${why}`;
+    return toolResult({ ok: false, error, argv, route: "warm", message, durationMs: Date.now() - t0,
+      fix: known ? "Retry when ready." : "Retry with fresh:true for the cold route; its stderr names the failure." }, { isError: true });
+  };
+  try {
+    if (!(await w.ready) || w.dropWhy) return dropped(w.dropWhy || "exited before it was ready");
+    const answers = [];
+    let evalMs = 0;
+    for (const expr of list) {
+      const id = ++w.seq;
+      const reply = await new Promise((resolve) => {
+        w.pending.set(id, { resolve });
+        w.child.stdin.write(`${JSON.stringify({ id, expr, raw: !!args.raw })}\n`);
+      });
+      if (reply.dropped) return dropped(reply.dropped);
+      evalMs += reply.evalMs || 0;
+      let val;
+      if (reply.ok) { try { val = JSON.parse(reply.out); } catch { val = reply.out; } }
+      answers.push(reply.ok ? { ok: true, val } : { ok: false, err: reply.err });
+    }
+    const allOk = answers.every((a) => a.ok);
+    // One expr keeps the cold route's shape (the value, or {err}); exprs answer one row each, as apex-eval prints them.
+    const out = args.exprs ? answers : answers[0].ok ? answers[0].val : { err: answers[0].err };
+    const body = { ok: allOk, exit: allOk ? 0 : 1, argv, stdout: "", stderr: "", out, durationMs: Date.now() - t0,
+      route: "warm", warm: { track, booted: started, bootMs: started ? w.bootMs : undefined, evalMs } };
+    return toolResult(body, { isError: !body.ok });
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", onAbort);
+    w.busy = false;
+    if (warmVm === w) armWarmIdle(w);
+  }
+}
+function vmRunnersStatus() {
+  return { active: activeVmRunners, capacity: VM_CAPACITY,
+    ...(warmVm && { warm: { track: warmVm.track, busy: warmVm.busy } }) };
+}
+
 /** Host headroom on Linux includes reclaimable cache. */
 function hostMemoryStatus(read = fs.readFileSync) {
   const totalBytes = os.totalmem();
@@ -2613,7 +2827,7 @@ async function handleStatus(args = {}) {
       mock: true,
       lock,
       browserJob: null,
-      vmRunners: { active: activeVmRunners, capacity: VM_CAPACITY },
+      vmRunners: vmRunnersStatus(),
       chromeDaemon: { up: false, port: null },
       testBg: { recorded: false, running: [] },
       playwright,
@@ -2637,7 +2851,7 @@ async function handleStatus(args = {}) {
     ok: true,
     lock,
     browserJob,
-    vmRunners: { active: activeVmRunners, capacity: VM_CAPACITY },
+    vmRunners: vmRunnersStatus(),
     chromeDaemon: { up: chromePort != null, port: chromePort },
     debugChrome: { up: debugEndpoint != null, endpoint: debugEndpoint },
     testBg,
@@ -3014,6 +3228,12 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   // layout-audit viewport ids are accepted and rewritten to HUD device ids before schema enum checks.
   if (name === "apex_hud_shot" || name === "apex_hud_survey") args = aliasHudDevice(args);
   args = aliasImageArgs(name, args);
+  // #13990: `topic` is the word callers reach for; take it as `tool`, and name the right key when both are given.
+  if (name === "apex_help" && isObject(args) && Object.hasOwn(args, "topic")) {
+    const { topic, ...rest } = args;
+    if (Object.hasOwn(rest, "tool")) return refuse("bad_args", "apex_help takes `tool`, not `topic`; pass only `tool`.", 'apex_help {tool: "apex_capture"}');
+    args = { ...rest, tool: topic };
+  }
 
   try { validateArgs(known, args); }
   catch (e) { return e.refuse || refuse("bad_args", String(e.message || e), "See the tool inputSchema."); }
@@ -3029,6 +3249,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   if (name === "apex_status") return handleStatus(args);
   if (name === "apex_catalog") return handleCatalog(args);
   if (name === "apex_help") return handleHelp(args);
+  if (name === "apex_doctor" && args.hostToolNames !== undefined) return handleDoctorCatalog(args);
   if (name === "apex_evidence_compare") {
     const gated = gateTreeArgs(args);
     if (gated) return gated;
@@ -3194,13 +3415,24 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   }
   if (vm) {
     if (signal?.aborted) return refuse("cancelled", "The VM call was cancelled before launch.", "Retry when ready.");
-    if (activeVmRunners >= VM_CAPACITY) {
-      return refuse("vm_busy", "Both local VM slots are in use.", "Wait for a VM call to finish. Check apex_status.vmRunners before retrying.");
+    let coldWhy = null;
+    if (name === "apex_eval") {
+      const plan = warmEvalPlan(args);   // synchronous, so slot accounting stays in call order
+      if (plan.w) return runWarmEval(plan, args, argv, signal);
+      coldWhy = plan.cold;
     }
-    activeVmRunners++;
+    // An idle warm VM hands its slot to a cold call rather than refuse it.
+    if (activeVmRunners >= VM_CAPACITY && warmVm && !warmVm.busy) {
+      const w = warmVm;
+      w.slotHeld = false;
+      dropWarmVm("slot needed by a cold call");
+    } else if (activeVmRunners >= VM_CAPACITY) {
+      return refuse("vm_busy", "Both local VM slots are in use.", "Wait for a VM call to finish. Check apex_status.vmRunners before retrying.");
+    } else activeVmRunners++;
     // runSpawn settles after cancellation cleanup, so a disconnected client cannot free the slot early.
     const run = runSpawn(argv, { timeoutMs: agent || simTrace ? 60000 : browserTimeoutMs(name, args), env, signal }).finally(() => activeVmRunners--);
     if (agent) return run.then((r) => agentReceipt(r, true));
+    if (coldWhy) return run.then((r) => (r.structuredContent ? toolResult({ ...r.structuredContent, route: "cold", coldReason: coldWhy }, { isError: !!r.isError }) : r));
     return simTrace ? run.then(simulationTraceReceipt) : run;
   }
   if (kind === "browser") {
@@ -3790,6 +4022,7 @@ function exitOnSignals() {
 
 function cmdServe() {
   exitOnSignals();
+  warmEnabled = !/^(0|false)$/i.test(process.env.APEX_WARM_VM || "");
   const rl = require("readline").createInterface({
     input: process.stdin,
     crlfDelay: Infinity,
@@ -3799,6 +4032,7 @@ function cmdServe() {
   const finish = () => {
     if (!closing || pending.size) return;
     garageClose("stdio closed");
+    dropWarmVm("stdio closed");
     // An open apex_track session would otherwise keep the server alive, holding the browser lock.
     if (extrasInst) extrasInst.closeAll("stdio closed");
     claudeToolsInst?.close();
@@ -3863,6 +4097,7 @@ function httpScope(req) {
 /** `call` replaces dispatch for tools/call (tests). */
 export function cmdServeHttp({ call } = {}) {
   exitOnSignals();
+  warmEnabled = !/^(0|false)$/i.test(process.env.APEX_WARM_VM || "");
   // Calls wait for the primed daemon probe (at most one /healthz deadline), as stdio's do.
   const primed = refreshDaemonPort().catch(() => {});
   const port = /^\d+$/.test(String(process.env.APEX_MCP_HTTP_PORT || ""))

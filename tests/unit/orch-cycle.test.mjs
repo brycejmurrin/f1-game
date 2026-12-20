@@ -331,5 +331,8 @@ test("--train refuses --only, --sessions and --host codex (exit 2)", async () =>
   assert.equal(await main(["--train", "--host", "codex"]), 2);
 });
 test("actLines keeps the train status lines", () => {
+  const text = "probes [inspect] base success run 70 #11@11111111 failure run 71";
+  assert.deepEqual(actLines("train", text), [text]);
+  assert.equal(trainCard([{ name: "train", text: "train #5 [red]\n" + text }])[2], "train #5 [red] · " + text);
   assert.deepEqual(actLines("train", "train #5 [open] x\nnoise\ncars (1): #1@a\nCI on head: 1\ngate: success"), ["train #5 [open] x", "cars (1): #1@a", "CI on head: 1", "gate: success"]);
 });

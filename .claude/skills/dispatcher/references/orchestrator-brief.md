@@ -202,8 +202,8 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   and notifications (an `archive_session` result is the whole session record). A shipped worker also waits until the sentinel holds its PR
   ([`routines.md`](routines.md) §LIGHT step 3, the one home).
 - Big reads go through a subagent that writes a file under `scratch/` and hands back at most 20 lines: child
-  transcripts agent `session-reader`, job logs agent `ci-red-triage`; never raw `list_events` or a `cat` of briefs
-  inline (7 compactions in 2 h 15 min lost findings, retro r2 row 10).
+  transcripts agent `session-reader`, repo reads agent `Explore`, job logs agent `ci-red-triage`; never raw `list_events` or a `cat` of briefs
+  inline.
 - Before a nudge, read the child's last result: a worker waiting on a floor or CI with its waiter armed is not idle
   (a nudge woke one mid-floor into a red commit, row 15).
 - Messages reach a busy worker when its turn ends (median 0.3 min, p90 7.5, max 78). Send a hold or stop with

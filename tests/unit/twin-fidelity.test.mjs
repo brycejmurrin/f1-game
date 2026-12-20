@@ -59,6 +59,8 @@ test("the open questions keep their evidence rather than being deleted", () => {
   for (const q of open) {
     assert.ok(q.finding && q.measured && q.sowhat, `${q.id} must keep finding/measured/sowhat`);
     assert.ok(!MUTANTS.some((m) => m.id === q.id), `${q.id} cannot both gate and be open`);
+    // #14038 m3: an open question with no owner is evidence nobody will act on.
+    assert.equal(/^#\d+$/.test(String(q.owner || "")), true, `${q.id} must name an owner issue ("#<n>")`);
   }
 });
 

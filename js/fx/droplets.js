@@ -373,6 +373,7 @@ const Droplets = (function () {
     // game.js's render heartbeat ticks VisorOptics just before this call, so its lightField is this frame's.
     const motionChanged = _reduced !== !!reduced;
     _reduced = !!reduced;
+    typeof VisorGrime < "u" && VisorGrime.tick(dt, on && _helmet(), rain, vs, _reduced);
     // Dry frames: no water can move or spawn.
     const falling = falls(rain);
     if (!on || (!falling && !_n)) { _show(false); return; }
@@ -424,7 +425,7 @@ const Droplets = (function () {
   }
 
   // Race exit / results entry: the visor's light layer goes down with the water (render() stops ticking it off-race).
-  function clear() { if (typeof VisorOptics !== "undefined") VisorOptics.clear(); _show(false); }
+  function clear() { if (typeof VisorOptics !== "undefined") VisorOptics.clear(); typeof VisorGrime < "u" && VisorGrime.clear(); _show(false); }
   function stats() { return { n: _n, shown: _shown, cap: cap(_mob(), _reduced), w: _w, h: _h, first: _n ? { x: _x[0], y: _y[0], radius: _r[0], age: _age[0], hitAge: _hit[0], vx: _vx[0], vy: _vy[0] } : null }; }
 
   return { tick, clear, stats, rate, cap, waterLens, low: _low, lookupFxCanvas };

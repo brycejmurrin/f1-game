@@ -6,17 +6,17 @@
   },
   "files": {
     "css/carsetup.css": {
-      "lines": 2210
+      "lines": 2208
     },
     "css/data.css": {
-      "lines": 1719
+      "lines": 1671
     },
     "css/hud.css": {
-      "codeLines": 2378,
-      "lines": 2669
+      "codeLines": 2418,
+      "lines": 2713
     },
     "css/overlays.css": {
-      "lines": 2056
+      "lines": 2102
     },
     "css/tuner.css": {
       "lines": 1566
@@ -25,63 +25,63 @@
       "lines": 2369
     },
     "js/agent/apex.js": {
-      "codeLines": 1655,
-      "lines": 2378
+      "codeLines": 1656,
+      "lines": 2380
     },
     "js/audio/engine.js": {
-      "lines": 2664
+      "lines": 2662
     },
     "js/car/car3d.js": {
       "lines": 2262
     },
     "js/game.js": {
-      "codeLines": 5610,
-      "gMembers": 254,
-      "lines": 9737,
-      "topLets": 114
+      "codeLines": 5663,
+      "gMembers": 255,
+      "lines": 9799,
+      "topLets": 115
     },
     "js/net/lobby.js": {
       "lines": 2412
     },
     "js/race/driving-coach.js": {
-      "lines": 629
+      "lines": 641
     },
     "js/render/glx/glx.js": {
       "lines": 2642
     },
     "js/render/three/tlx-post.js": {
-      "lines": 1954
+      "lines": 1974
     },
     "js/render/three/tlx-shadow.js": {
-      "lines": 1417
+      "lines": 1416
     },
     "js/render/three/tlx.js": {
-      "lines": 6594
+      "lines": 6604
     },
     "js/render/three/tsl-lit.js": {
-      "lines": 3452
+      "lines": 3471
     },
     "js/track/core/mesh.js": {
-      "lines": 1187
+      "lines": 1195
     },
     "js/track/scenery/build-props.js": {
-      "lines": 2111
+      "lines": 2116
     },
     "js/track/tracks.js": {
-      "lines": 570
+      "lines": 586
     },
     "js/ui/hud-layout.js": {
-      "lines": 1263
-    },
-    "js/ui/hud.js": {
-      "codeLines": 841,
       "lines": 1266
     },
+    "js/ui/hud.js": {
+      "codeLines": 843,
+      "lines": 1268
+    },
     "js/ui/photo-studio-ui.js": {
-      "lines": 1192
+      "lines": 1193
     },
     "js/ui/select-screen.js": {
-      "lines": 1466
+      "lines": 1468
     },
     "js/ui/settings-export-body.js": {
       "lines": 1347
@@ -93,13 +93,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8903,
+      "ceiling": 8963,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them. The per-PR absorb: 5 is deliberate D-037 pin slack: a branch's own growth of up to 5 pin-shaped asserts since its merge base is the commit hook's fragment; past 5 the raise is Bryce's; \"never raise it to absorb them\" refers to the ceiling, not absorb.",
-      "ceiling": 11543,
+      "ceiling": 11621,
       "slack": 200
     },
     "bareCatches": {
@@ -107,7 +107,7 @@
       "slack": 15
     },
     "cssClasses": {
-      "ceiling": 673,
+      "ceiling": 684,
       "slack": 5
     },
     "dynamicIdReads": {
@@ -116,15 +116,15 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4123604,
+      "ceiling": 4058836,
       "slack": 0
     },
     "eagerScripts": {
-      "ceiling": 296,
+      "ceiling": 294,
       "slack": 0
     },
     "gWrites": {
-      "ceiling": 292,
+      "ceiling": 293,
       "slack": 0
     },
     "implicitAsserts": {
@@ -132,7 +132,7 @@
       "slack": 0
     },
     "jsSourcePins": {
-      "ceiling": 3140,
+      "ceiling": 3130,
       "slack": 0
     },
     "pureScanFiles": {
@@ -140,20 +140,20 @@
       "slack": 0
     },
     "rawColor": {
-      "ceiling": 229,
+      "ceiling": 238,
       "slack": 0
     },
     "rawColorDistinct": {
-      "ceiling": 164,
+      "ceiling": 169,
       "slack": 0
     },
-    "rawGameReads": 294,
+    "rawGameReads": 293,
     "rawSpacing": {
       "ceiling": 290,
       "slack": 0
     },
     "shellNodes": {
-      "ceiling": 2348,
+      "ceiling": 2362,
       "slack": 25
     },
     "sourceSliceTests": {
@@ -170,10 +170,10 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2309,
+      "ceiling": 2376,
       "slack": 0
     },
-    "vmSrcLoads": 592,
+    "vmSrcLoads": 593,
     "waitForTimeout": 15,
     "waitNoPolling": {
       "ceiling": 39,

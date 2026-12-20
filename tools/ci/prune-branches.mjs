@@ -48,7 +48,7 @@
 //   node tools/ci/prune-branches.mjs [--base <branch>] [--min-age-days N]
 //        [--keep <regex>] [--prs <json>] [--runs <json>] [--also <verdicts>]
 //        [--report <md>] [--json <file>] [--default <branch>] [--only <regex>]
-//        [--preset cursor] [--apply]
+//        [--preset cursor|fleet] [--apply]
 // --only <regex>: consider only branch names that match; every other branch is kept ("--only").
 // --preset cursor (R10 E10, #13426: 381 stale cursor/* branches, cloned by every CI checkout): --only ^cursor/,
 // --also pr-closed,unmerged,superseded, --min-age-days 7. An explicit flag overrides the preset's value. The
@@ -56,6 +56,8 @@
 // prune-branches.yml each Monday with apply, min_age_days 7, also "pr-closed,unmerged,superseded" and keep
 // "^(?!cursor/)" (the workflow's inputs spell the preset; the keep lookahead is --only ^cursor/); target: cursor/*
 // at 60 or fewer.
+// --preset fleet (#13992, #13186 M8: 13 fleet-claims/* and 5 handover/* heads left on the remote): the cursor
+// preset's verdicts and age over --only ^(fleet-claims|handover)/. The orchestrator runs it once; nothing schedules it.
 // --prs: `gh pr list --state all --json number,state,headRefName,headRefOid,
 // baseRefName,title,mergedAt,closedAt,createdAt` — open heads are kept, merged heads are
 // merged. --runs: `gh run list --json headSha,conclusion,status,workflowName,
@@ -124,6 +126,7 @@ export const CLAIMS = /^claude\/claims\//;
 /** Named flag sets (--preset). Each value is a default an explicit flag overrides. */
 export const PRESETS = {
   cursor: { "--only": "^cursor/", "--also": "pr-closed,unmerged,superseded", "--min-age-days": "7" },
+  fleet: { "--only": "^(fleet-claims|handover)/", "--also": "pr-closed,unmerged,superseded", "--min-age-days": "7" },
 };
 
 /** argv with a --preset's flags filled in where the caller gave none; null for an unknown preset. Pure. */

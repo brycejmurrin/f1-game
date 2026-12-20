@@ -862,3 +862,12 @@ test("a release from a different button, another pointer, or a cancelled press c
   flushConfirmTimers(h);
   assert.deepEqual(h.handled, ["pm-quit"]);
 });
+
+test("landscape pause: an open fold takes the tray's full row and never stretches RESUME (#14002)", () => {
+  const rules = cssRules(unnestCss(readCssSource("css/overlays.css"))), at = (sel, prop) => rules.filter((r) => sel.test(r.selector)).map((r) => r.decls.get(prop)).filter(Boolean);
+  assert.deepEqual({
+    tray: at(/#pausemenu #pm-quick-doors$/, "align-items"),
+    open: [...at(/#pm-quick-doors > details\[open\]$/, "max-width"), ...at(/#pm-quick-doors > details\[open\]$/, "flex-basis")],
+    resume: at(/details\[open\]\) #pm-resume$/, "align-self"),
+  }, { tray: ["flex-start"], open: ["none", "100%"], resume: ["start"] });
+});

@@ -19,7 +19,7 @@ function harness({ build = 105, register, fail = false, controller = 0 } = {}) {
   const chip = { hidden: true, setAttribute() {}, textContent: '' };
   const api = sb.U.create({ booted: 100, now: () => clock, guardOk: () => true, chip: () => chip, register,
     fetch: () => { calls++; return fail ? Promise.reject(Error('offline')) : Promise.resolve({ ok: true, json: async () => ({ build }) }); } });
-  return { U: sb.U, api, chip, timers, calls: () => calls, advance(ms) { clock += ms; } };
+  return { U: sb.U, api, chip, timers, calls: () => calls, setBuild(b) { build = b; }, advance(ms) { clock += ms; } };
 }
 function fakeRegister() {
   const reg = { urls: [], chipAtRegister: null };
@@ -66,6 +66,90 @@ test('L1: a register() that rejects is retried at the next check of the same bui
   assert.equal(n, 2);
   await h.api.check(true); await flush();
   assert.equal(n, 2, 'a successful nudge is not repeated'); h.api.stop();
+});
+
+function installer(state = 'installing') {
+  const listeners = new Set();
+  return {
+    state, listeners,
+    addEventListener(type, fn) { assert.equal(type, 'statechange'); listeners.add(fn); },
+    removeEventListener(type, fn) { assert.equal(type, 'statechange'); listeners.delete(fn); },
+    transition(next) { this.state = next; for (const fn of listeners) fn(); },
+  };
+}
+
+for (const initial of ['installing', 'redundant']) {
+  test(`foreground retries a failed install after the throttle, initially ${initial}`, async () => {
+    const first = installer(initial), second = installer();
+    const urls = [];
+    const h = harness({ register: url => ({ installing: urls.push(url) === 1 ? first : second }) });
+    await h.api.check(true); await flush();
+    if (initial === 'installing') first.transition('redundant');
+    assert.equal(first.listeners.size, 0);
+    h.api.onVisible(); await flush();
+    assert.equal(urls.length, 1);
+    h.advance(h.U._test.THROTTLE_MS); h.api.onVisible(); await flush();
+    assert.deepEqual(urls, ['sw.js?v=105', 'sw.js?v=105']);
+    assert.equal(second.listeners.size, 1);
+    second.transition('installed');
+    assert.equal(second.listeners.size, 0);
+    second.transition('redundant'); // retirement after success is not an install failure
+    h.advance(h.U._test.THROTTLE_MS); h.api.onVisible(); await flush();
+    assert.equal(urls.length, 2);
+    h.api.stop();
+  });
+}
+
+test('an older install failure cannot unlock a newer build or a later registration of the same build', async () => {
+  for (const build of [105, 106]) {
+    const old = installer(), urls = [];
+    const register = url => ({ installing: urls.push(url) === 1 ? old : null });
+    const h = harness({ register });
+    await h.api.check(true); await flush();
+    if (build === 105) await h.U.registerWorker(100, register); // delayed boot registration follows the nudge
+    else { h.setBuild(build); await h.api.check(true); }
+    await flush();
+    old.transition('redundant');
+    assert.equal(old.listeners.size, 0);
+    h.advance(h.U._test.THROTTLE_MS); h.api.onVisible(); await flush();
+    assert.deepEqual(urls, ['sw.js?v=105', 'sw.js?v=' + build]);
+    h.api.stop();
+  }
+});
+
+for (const outcome of ['installed', 'redundant']) {
+  test(`a rejected delayed boot registration preserves the original install outcome: ${outcome}`, async () => {
+    const worker = installer(), urls = [];
+    const register = async url => {
+      urls.push(url);
+      if (urls.length === 2) throw Error('offline');
+      return urls.length === 1 ? { installing: worker } : {};
+    };
+    const h = harness({ register });
+    await h.api.check(true); await flush();
+    if (outcome === 'installed') worker.transition('installed');
+    await assert.rejects(h.U.registerWorker(100, register), /offline/);
+    assert.deepEqual(urls, ['sw.js?v=105', 'sw.js?v=105'], 'the delayed boot request was promoted');
+    if (outcome === 'redundant') worker.transition('redundant');
+    h.advance(h.U._test.THROTTLE_MS); h.api.onVisible(); await flush();
+    assert.equal(h.calls(), 2, 'the foreground check ran');
+    assert.equal(urls.length, outcome === 'installed' ? 2 : 3);
+    h.api.stop();
+  });
+}
+
+test('a rejected newer registration preserves deduplication of the previous success', async () => {
+  const urls = [];
+  const h = harness({ register: async url => {
+    urls.push(url);
+    if (url === 'sw.js?v=106') throw Error('offline');
+  } });
+  for (const build of [105, 106, 105]) {
+    h.setBuild(build);
+    await h.api.check(true); await flush();
+  }
+  assert.deepEqual(urls, ['sw.js?v=105', 'sw.js?v=106']);
+  h.api.stop();
 });
 
 test('phase 2: a controller older than this page re-registers this build on foreground, once per throttle window (#7918 m7)', async () => {

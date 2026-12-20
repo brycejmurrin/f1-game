@@ -225,7 +225,7 @@
     hud: qp("hud", "1") !== "0",
     spin: qp("spin", "0") !== "0",
     sweep: qp("sweep", "0") !== "0",     // a bright point light orbiting the car (reflection test)
-    effects: { exhaustFlame: false, brakeGlow: false, ersDeploy: false, boostFlame: false },
+    effects: { exhaustFlame: false, brakeGlow: false, brakeHeat: 0, ersDeploy: false, boostFlame: false },
   };
   const PART_CATS = ["engine", "aero", "suspension", "brakes", "tyres", "ers", "gearbox", "fuel", "exhaust", "floor", "cockpit", "wheels"];
   let sweepA = 0;
@@ -477,9 +477,18 @@
       W[14] += W[2] * (x || 0) + W[6] * y + W[10] * z;
       return W;
     };
-    if (!S.hideCar && S.effects.brakeGlow) for (const x of [-0.985, 0.985])
-      GLX.draw(CarMesh.getBrakeRing(), effectWorld(0.34, 1.70, x),
-        { emissive: 1, roughness: 0.9, specular: 0, alpha: 0.9, noAlphaWrite: true });
+    if (!S.hideCar && S.effects.brakeGlow && typeof CarWheels !== "undefined") {
+      const bh = S.effects.brakeHeat || 0;
+      const cue = CarWheels.brakeCue(0, 1, 2);
+      if (CarWheels.brakeRingOk(bh, cue)) {
+        const ringFx = {
+          emissive: CarWheels.brakeRingEmissive(bh), roughness: 0.9, specular: 0,
+          alpha: CarWheels.brakeRingAlpha(bh), noAlphaWrite: true,
+        };
+        for (const x of [-0.985, 0.985])
+          GLX.draw(CarMesh.getBrakeRing(), effectWorld(0.34, 1.70, x), ringFx);
+      }
+    }
     if (!S.hideCar && S.effects.exhaustFlame)
       GLX.draw(CarMesh.getExhaustFlame(), effectWorld(0.40, -2.63, 0),
         { emissive: 1, roughness: 1, specular: 0, alpha: 0.85, noAlphaWrite: true });
@@ -549,7 +558,13 @@
   document.getElementById("ui-rig").onchange = e => { S.rig = e.target.value; };
   document.getElementById("ui-refl").oninput = e => { S.refl = parseFloat(e.target.value); };
   for (const [id, key] of [["ui-exhaust-flame","exhaustFlame"], ["ui-brake-glow","brakeGlow"], ["ui-ers-deploy","ersDeploy"]])
-    document.getElementById(id).onchange = e => { S.effects[key] = !!e.target.checked; };
+    document.getElementById(id).onchange = e => {
+      S.effects[key] = !!e.target.checked;
+      if (key === "brakeGlow" && S.effects.brakeGlow
+        && S.effects.brakeHeat <= (CarWheels.BRAKE_RING_HEAT_MIN || 0.05))
+        S.effects.brakeHeat = 0.8;
+      if (key === "brakeGlow" && !S.effects.brakeGlow) S.effects.brakeHeat = 0;
+    };
 
   // ---- mouse / keys ----
   let drag = null;
@@ -576,7 +591,23 @@
   window.CARVIEW = {
     get ready() { return ready; },
     get frame() { return frameSeq; },
-    get effects() { return { ...S.effects }; },
+    get effects() {
+      const heat = S.effects.brakeHeat || 0;
+      const cue = typeof CarWheels !== "undefined" ? CarWheels.brakeCue(0, 1, 2) : "ring";
+      const min = typeof CarWheels !== "undefined" ? CarWheels.BRAKE_RING_HEAT_MIN : 0.05;
+      const ringOk = !!S.effects.brakeGlow && typeof CarWheels !== "undefined"
+        && CarWheels.brakeRingOk(heat, cue);
+      return {
+        exhaustFlame: !!S.effects.exhaustFlame,
+        brakeGlow: ringOk,
+        ersDeploy: !!S.effects.ersDeploy,
+        boostFlame: false,
+        brakeHeat: +heat.toFixed(4),
+        brakeGlowThreshold: min,
+        brakeRingEmissive: ringOk ? +CarWheels.brakeRingEmissive(heat).toFixed(4) : 0,
+        brakeRingAlpha: ringOk ? +CarWheels.brakeRingAlpha(heat).toFixed(4) : 0,
+      };
+    },
     angle(az, el, dist) { if (az != null) S.az = az; if (el != null) S.el = el; if (dist != null) S.dist = dist; },
     // Add a point light for reflection testing: addLight([x,y,z], [r,g,b], intensity, radius)
     addLight(pos, col, intensity, radius) { S.lights.push({ pos, col: col || [1, 1, 1], intensity: intensity != null ? intensity : 2, radius: radius || 16 }); },
@@ -589,7 +620,8 @@
       if (o.parts) { Object.assign(S.parts, o.parts); reb = true; }
       if (o.effects) {
         Object.assign(S.effects, o.effects);
-        S.effects.boostFlame = false;
+        if (S.effects.brakeGlow && S.effects.brakeHeat <= (CarWheels.BRAKE_RING_HEAT_MIN || 0.05))
+          S.effects.brakeHeat = 0.8;
         buildUI();
       }
       if (o.lights !== undefined) S.lights = o.lights || [];

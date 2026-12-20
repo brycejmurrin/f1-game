@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, boardPrefetch, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
+import { main, sendNotes, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, boardPrefetch, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines, compactStopLive, COMPACT_STOP_MARK, COMPACT_STOP_HOOKS } from "../../tools/ci/brief.mjs";
@@ -562,7 +562,7 @@ test("brief.mjs: a spec or a brief holding a literal id is refused (exit 1); `ro
   const literal = `a literal environment id (${FAKE_ID}): name the role (env: "worker"); brief.mjs role <role> prints the id`;
   assert.deepEqual(specProblems({ ...RSPEC, env: FAKE_ID }), [literal]);
   assert.deepEqual(specProblems({ ...RSPEC, task: `launch into ${FAKE_ID}` }), [literal]);
-  assert.deepEqual(specProblems({ ...RSPEC, env: "Z" }), ['env "Z" is not a role in tests/data/fleet-roles.json (worker | orchestrator | sync | planner | groomer | retro)']);
+  assert.deepEqual(specProblems({ ...RSPEC, env: "Z" }), ['env "Z" is not a role in tests/data/fleet-roles.json (worker | orchestrator | sync | planner | hunter | groomer | retro)']);
   const files = { "spec.json": JSON.stringify({ ...RSPEC, env: FAKE_ID }), "b.txt": `${renderBrief(RSPEC)}\nENV note: ${FAKE_ID}` };
   const run = (argv) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read: (f) => files[f], listOpen: () => ({ json: [] }), readHold: () => null }); return [rc, out.join("\n")]; };
   let [rc, out] = run(["render", "--spec", "spec.json", "--no-dup"]);
@@ -854,9 +854,22 @@ test("#11894 m1: with 2+ notes, `send` ends on a NEXT line carrying the id (a `t
   const api = (p) => (p === `issues/${ORCH_ISSUE}` ? { json: { comments: comments.length } } : { json: comments });
   const out = [];
   assert.equal(main(["send", "orchestrator", "DONE #1"], { api, log: (l) => out.push(l) }), 0, out.join("\n"));
-  assert.ok(out.filter((l) => l.startsWith("skipped: ")).length >= 2, out.join("\n"));
+  assert.equal(out.filter((l) => l.startsWith("skipped: ")).length, 0, "#13989 m3: a resolved send folds them");
+  assert.equal(out.at(-2), "note: 2 Board block(s) passed over (not this send's target; the send above resolved; --verbose lists them)", out.join("\n"));
   assert.equal(out.at(-1), `NEXT: send_message {session_id: "${owner}"}`);
   assert.ok(out.slice(-3).some((l) => l.includes(owner)));
+  const verbose = [];
+  assert.equal(main(["send", "orchestrator", "DONE #1", "--verbose"], { api, log: (l) => verbose.push(l) }), 0, verbose.join("\n"));
+  assert.equal(verbose.filter((l) => l.startsWith("skipped: ")).length, 2, "--verbose lists each");
+  assert.equal(verbose[2], "DONE #1", "--verbose is no message word");
+});
+
+test("#13989 m3: sendNotes folds skipped lines on a resolved send only", () => {
+  const sk = ["comment 1: a", "comment 2: b"];
+  assert.deepEqual(sendNotes({}, []), []);
+  assert.deepEqual(sendNotes({ warning: "w" }, sk), ["warning: w", "note: 2 Board block(s) passed over (not this send's target; the send above resolved; --verbose lists them)"]);
+  assert.deepEqual(sendNotes({}, sk, { ok: false }), ["skipped: comment 1: a", "skipped: comment 2: b"], "a failed send keeps each: they may say why");
+  assert.deepEqual(sendNotes({}, sk, { verbose: true }), ["skipped: comment 1: a", "skipped: comment 2: b"]);
 });
 
 test("#10511 H5-7: a Board over the page cap reads its newest pages and warns, never a silent cut", () => {
@@ -1279,7 +1292,8 @@ test("fleet roles: every account has a `sync` role in the worker environment on 
     const r = roleEnv("sync", a.roles);
     assert.deepEqual([r.role, r.id, r.name, r.model], ["sync", a.roles.worker.id, a.roles.worker.name, "sonnet"], k);
     // #12728 (Bryce 2026-12-16): the groomer runs on sonnet, the retro on the inherited model, both in the worker env.
-    for (const [role, model] of [["groomer", "sonnet"], ["retro", "inherited"]]) {
+    // #13992 (#12986 R1): skill fleet lists hunter as a role, so `brief.mjs role hunter` resolves to the worker env.
+    for (const [role, model] of [["groomer", "sonnet"], ["retro", "inherited"], ["hunter", "inherited"]]) {
       const g = roleEnv(role, a.roles);
       assert.deepEqual([g?.role, g?.id, g?.model], [role, a.roles.worker.id, model], `${k}: ${role}`);
     }
@@ -2174,21 +2188,21 @@ test("#13310: per-role caps fit the window; render fits an over-window stopAt, a
   assert.equal(stopAtK("later", 100), null);
   assert.deepEqual(["worker", "shepherd", "sentinel", "sync", "planner"].map((r) => capRole({ role: r === "worker" ? "worker" : r === "shepherd" ? "pr-shepherd" : r === "sentinel" ? "pr-sentinel" : r })), ["worker", "shepherd", "sentinel", "sync", "planner"]);
   assert.equal(capRole({ kind: "SYNC", role: "x" }), "sync");
-  assert.deepEqual(fitStopAt({ role: "worker", stopAt: "start+150k" }, ctx, false).stopAt, ctx.caps.worker);
+  assert.deepEqual(fitStopAt({ role: "worker", stopAt: "start+200k" }, ctx, false).stopAt, ctx.caps.worker);
   assert.equal(fitStopAt({ role: "worker", stopAt: "start+80k" }, ctx, false).fitted, false, "a cap that fits stands");
   assert.equal(fitStopAt({ role: "worker", stopAt: "190k" }, ctx, false).stopAt, "190k");
-  assert.equal(fitStopAt({ role: "worker", stopAt: "250k" }, ctx, false).stopAt, ctx.caps.worker, "an absolute past the ceiling is fitted too");
+  assert.equal(fitStopAt({ role: "worker", stopAt: "290k" }, ctx, false).stopAt, ctx.caps.worker, "an absolute past the ceiling is fitted too");
   assert.equal(fitStopAt({ role: "pr-sentinel", stopAt: SENTINEL_STOP_AT }, ctx).stopAt, SENTINEL_STOP_AT);
   assert.equal(fitStopAt({ role: "worker", stopAt: "start+150k" }, null).stopAt, "start+150k", "no context block: unchanged");
-  assert.equal(lineOf(renderBrief({ ...SPEC, stopAt: "start+150k" }), "STOP AT:"), `STOP AT: ${WORKER_STOP()}`);
+  assert.equal(lineOf(renderBrief({ ...SPEC, stopAt: "start+200k" }), "STOP AT:"), `STOP AT: ${WORKER_STOP()}`);
   const fw = ctx.firstTurnK.worker;
-  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx, false), `STOP AT: ${ctx.caps.worker} fits (start+150k resolves to ~${fw + 150}k, past the worker cap ${ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)`);
+  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+200k\n", ctx, false), `STOP AT: ${ctx.caps.worker} fits (start+200k resolves to ~${fw + 200}k, past the worker cap ${ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)`);
   assert.equal(stopAtAdvice(`ISSUE 1\nROLE: worker\nSTOP AT: ${ctx.caps.worker}\n`, ctx, false), null);
   assert.equal(stopAtAdvice(`TASK s\nROLE: pr-sentinel\nSTOP AT: ${SENTINEL_STOP_AT}\n`, ctx), null);
 });
 
 // D-#13836 (#13836, 2026-12-19): the window numbers move together. autocompactK is the threshold a session reports
-// (autocompact_state: effective_window = window − reserve, threshold = effective × pct), measured 210k on the 300k pin;
+// (autocompact_state: effective_window = window − reserve, threshold = effective × pct), measured 210k on the 300k pin, 285k on the 400k pin since #13836;
 // a new pin re-derives it here, and the cap test above then names every cap that no longer fits.
 test("D-#13836: fleet-roles autocompactK is (windowK − reserveK) × autocompactPct, and the sentinel sits a margin under the ceiling", () => {
   const ctx = contextCaps();
@@ -2209,22 +2223,22 @@ test("#13441: compactStop roles stop at compaction N once the hooks read it; sta
   for (const role of Object.keys(ctx.compactStop)) assert.ok(ctx.caps[role], `${role} keeps a start+<N>k fallback`);
   for (const role of ["shepherd", "sentinel", "orchestrator"]) assert.equal(ctx.compactStop[role], undefined, `${role} is unchanged`);
   const w = (stopAt, live, role = "worker") => fitStopAt({ role, stopAt }, ctx, live);
-  assert.deepEqual(w("start+85k", true), { stopAt: "compaction 2 (fallback start+85k)", fitted: true, role: "worker", compactStop: 2, fallback: "start+85k", from: "start+85k" });
-  assert.equal(w("compaction 1", true).stopAt, "compaction 1 (fallback start+85k)", "a tighter count stands");
-  assert.equal(w("compaction 5", true).stopAt, "compaction 2 (fallback start+85k)", "a looser count is fitted");
-  assert.equal(w("compaction 2 (fallback start+85k)", true).fitted, false);
-  assert.equal(w("start+85k", true, "groomer").stopAt, "compaction 2 (fallback start+85k)");
-  assert.equal(fitStopAt({ kind: "SYNC", role: "sync worker", stopAt: "start+85k" }, ctx, true).stopAt, "compaction 2 (fallback start+85k)");
+  assert.deepEqual(w("start+85k", true), { stopAt: "compaction 2 (fallback start+160k)", fitted: true, role: "worker", compactStop: 2, fallback: "start+160k", from: "start+85k" });
+  assert.equal(w("compaction 1", true).stopAt, "compaction 1 (fallback start+160k)", "a tighter count stands");
+  assert.equal(w("compaction 5", true).stopAt, "compaction 2 (fallback start+160k)", "a looser count is fitted");
+  assert.equal(w("compaction 2 (fallback start+160k)", true).fitted, false);
+  assert.equal(w("start+85k", true, "groomer").stopAt, "compaction 2 (fallback start+160k)");
+  assert.equal(fitStopAt({ kind: "SYNC", role: "sync worker", stopAt: "start+85k" }, ctx, true).stopAt, "compaction 2 (fallback start+160k)");
   assert.equal(w("start+85k", false).stopAt, "start+85k", "hooks not live: the fallback");
-  assert.equal(w("compaction 2", false).stopAt, "start+85k", "a compaction spec without the hooks falls back to the cap");
+  assert.equal(w("compaction 2", false).stopAt, "start+160k", "a compaction spec without the hooks falls back to the cap");
   assert.equal(w("start+85k", true, "pr-shepherd").stopAt, "start+85k", "the shepherd keeps its cap");
   assert.equal(w("140k", true, "pr-sentinel").stopAt, "140k", "the sentinel keeps its own");
   // the brief line is one context-cap.py and lint read
-  const line = "STOP AT: compaction 2 (fallback start+85k)";
+  const line = "STOP AT: compaction 2 (fallback start+160k)";
   assert.deepEqual(lintBrief(renderBrief(SPEC).replace(/^STOP AT:.*$/m, line)), [], "lint accepts the compaction form");
   assert.equal(stopAtAdvice(`ISSUE 1\nROLE: worker\n${line}\n`, ctx, true), null);
-  assert.match(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+85k\n", ctx, true), /^STOP AT: compaction 2 \(fallback start\+85k\) fits \(a worker compacts in place/);
-  assert.match(stopAtAdvice(`ISSUE 1\nROLE: worker\n${line}\n`, ctx, false), /^STOP AT: start\+85k fits \(compaction 2 needs the compact-stop hooks live/);
+  assert.match(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+85k\n", ctx, true), /^STOP AT: compaction 2 \(fallback start\+160k\) fits \(a worker compacts in place/);
+  assert.match(stopAtAdvice(`ISSUE 1\nROLE: worker\n${line}\n`, ctx, false), /^STOP AT: start\+160k fits \(compaction 2 needs the compact-stop hooks live/);
   // spec shape: the compaction form is a valid stopAt; a sentinel may not carry it (it rotates at an absolute cap)
   assert.ok(!specProblems({ ...SPEC, stopAt: "compaction 2" }).some((p) => /stopAt/.test(p)));
   assert.ok(specProblems({ ...SPEC, stopAt: "compaction 0" }).some((p) => /stopAt must read/.test(p)));
@@ -2348,4 +2362,47 @@ test("dup: a zero-turn session on the address prints ZERO-TURN beside the verdic
   const out = [];
   assert.equal(main(["dup", "--task", "plan-ui", "--sessions", file], { log: (l) => out.push(l), listOpen: () => ({ json: [] }), readHold: () => null }), 0);
   assert.ok(out.some((l) => l.startsWith("ZERO-TURN session_zero3 ")), out.join("\n"));
+});
+
+// #14039 m3: STATE reads the live lease and train at render; a spec with an unexpanded `$(` is refused.
+import { unexpandedShellFields, liveStateParts, withLiveState } from "../../tools/ci/brief.mjs";
+
+test("#14039 m3: unexpandedShellFields names every field carrying `$(`", () => {
+  assert.deepEqual(unexpandedShellFields(CONT), []);
+  assert.deepEqual(unexpandedShellFields({ task: "x", state: "$(cmd)", owned: ["a", "$(ls)"] }), ["state", "owned.1"]);
+  assert.deepEqual(unexpandedShellFields({ task: "costs $5 (cheap)" }), [], "a bare $ is not a substitution");
+});
+
+test("#14039 m3: render refuses a spec containing `$(`", () => {
+  const out = [];
+  const rc = main(["render", "--spec", "s.json", "--no-dup", "--no-hold"], { log: (l) => out.push(l), read: () => JSON.stringify({ model: "inherited", ...CONT, state: "head $(git rev-parse HEAD)" }), listOpen: () => ({ json: [] }) });
+  assert.equal(rc, 1);
+  assert.equal(out.at(-1), "= brief spec-refused — unexpanded `$(` in state: run the substitution and paste its output");
+});
+
+const handoffBody = (owner) => "x\n```handoff\nnext: ship\nowner: " + owner + "\n```\n";
+const trainBody = (cars) => `<!-- merge-train ${JSON.stringify({ base: "a".repeat(40), cars })} -->`;
+
+test("#14039 m3: liveStateParts reads the PR's lease and the open train carrying it", () => {
+  const pulls = [
+    { number: 8526, body: handoffBody("cloud:session_01X until 2026-12-20T09:00:00Z") },
+    { number: 9000, body: trainBody([{ pr: 8526, head: "b".repeat(40) }, { pr: 8000, head: "c".repeat(40) }]) },
+    { number: 9001, body: trainBody([{ pr: 8000, head: "c".repeat(40) }]) },
+  ];
+  assert.deepEqual(liveStateParts(CONT, pulls), [
+    "live lease: cloud:session_01X until 2026-12-20T09:00:00Z",
+    "live train: #9000 carries #8526 at bbbbbbb (never push while it runs)",
+  ]);
+  assert.deepEqual(liveStateParts(CONT, []), ["live: PR #8526 not open"]);
+  assert.deepEqual(liveStateParts({ ...CONT, kind: "ISSUE" }, pulls), [], "an ISSUE brief has no PR to read");
+  assert.equal(withLiveState({ ...CONT, state: "spec says" }, ["live lease: -"]).state, "spec says; live lease: -");
+  assert.equal(withLiveState(CONT, []), CONT);
+});
+
+test("#14039 m3: render prints the live lease in STATE; --no-state keeps the spec's", () => {
+  const pulls = [{ number: 8526, body: handoffBody("released cloud:session_01X") }];
+  const run = (extra) => { const out = []; main(["render", "--spec", "s.json", "--no-dup", "--no-hold", "--no-tip", ...extra], { log: (l) => out.push(l), read: () => JSON.stringify({ model: "inherited", ...CONT, branch: "claude/x" }), listOpen: () => ({ json: pulls }) }); return out.join("\n"); };
+  const state = (t) => t.split("\n").find((l) => l.startsWith("STATE: "));
+  assert.equal(state(run([])).startsWith("STATE: live lease: released cloud:session_01X; "), true);
+  assert.equal(state(run(["--no-state"])).includes("live lease"), false);
 });

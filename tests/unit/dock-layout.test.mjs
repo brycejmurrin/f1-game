@@ -1769,3 +1769,104 @@ test("five viewport events in one frame paint once (rAF latch); a live drag stil
   winL.resize({});
   assert.equal(frames.length, 1, "the latch re-arms after its frame");
 });
+
+// ── #14003 member 2: a MOVED photo stick keeps a safe-box size cap, and the safe-area clamp measures the disc
+// it paints (the sized .pc-stick), not only its wrapper region (js/ui/screen-placement.js).
+const spCtx = { window: {} };
+vm.createContext(spCtx);
+vm.runInContext(fs.readFileSync(absSrc("js/ui/screen-placement.js"), "utf8"), spCtx, { filename: absSrc("js/ui/screen-placement.js") });
+const SP = spCtx.window.ScreenPlacement;
+const spPlain = (o) => JSON.parse(JSON.stringify(o));
+const spRect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+
+// Bryce's landscape phone (852x393) with a 59 px notch inset each side and a 21 px home bar.
+const SP_BOX = { left: 59, top: 0, right: 852 - 59, bottom: 393 - 21 };
+
+test("a moved stick whose painted disc overruns the wrapper is clamped by the disc, ending inside the safe box", () => {
+  const wrap = spRect(80, 230, 120, 120);            // the region node: inside the box
+  const disc = spRect(32, 214, 195, 195);           // the sized .pc-stick: 27 px into the inset, 16 px below the screen
+  const wrapOnly = SP.safeShift(wrap, SP_BOX);
+  assert.deepEqual(spPlain(wrapOnly), { dx: 0, dy: 0 }, "the old wrapper-only measure saw nothing to fix");
+  const painted = SP.unionRect([wrap, disc]);
+  const { dx, dy } = SP.safeShift(painted, SP_BOX);
+  const end = { left: disc.left + dx, right: disc.right + dx, top: disc.top + dy, bottom: disc.bottom + dy };
+  assert.ok(end.left >= SP_BOX.left && end.right <= SP_BOX.right, "x inside: " + JSON.stringify(end));
+  assert.ok(end.top >= SP_BOX.top && end.bottom <= SP_BOX.bottom, "y inside: " + JSON.stringify(end));
+});
+
+test("unionRect ignores an unpainted (0x0) child and keeps the wrapper alone", () => {
+  const wrap = spRect(80, 230, 120, 120);
+  assert.deepEqual(spPlain(SP.unionRect([wrap, spRect(0, 0, 0, 0)])), spPlain(wrap));
+});
+
+// Evaluate the emitted CSS length in px for one viewport, so the cap is checked as a number, not as text.
+function spPx(css, { vw, vh, z = 1, insets = {}, label = 32 }) {
+  const vars = { "--sal": insets.l || 0, "--sar": insets.r || 0, "--sat": insets.t || 0, "--sab": insets.b || 0,
+    "--pc-control-z": z, "--pc-label-space": label };
+  const js = css
+    .replace(/var\((--[\w-]+),[^)]*\)/g, (_, n) => String(vars[n]))
+    .replace(/(\d+(?:\.\d+)?)vmin/g, (_, n) => "(" + n * Math.min(vw, vh) / 100 + ")")
+    .replace(/(\d+(?:\.\d+)?)vw/g, (_, n) => "(" + n * vw / 100 + ")")
+    .replace(/(\d+(?:\.\d+)?)svh/g, (_, n) => "(" + n * vh / 100 + ")")
+    .replace(/(\d+(?:\.\d+)?)px/g, "$1")
+    .replace(/calc\(/g, "(").replace(/min\(/g, "Math.min(");
+  return Function("return " + js)();
+}
+
+test("a moved stick's cap is the safe box: a 100vmin request on a phone fits inside the insets and the label", () => {
+  const view = { vw: 852, vh: 393, insets: { l: 59, r: 59, b: 21 } };
+  const cap = spPx(SP.stickCap("calc(100vmin / var(--pc-control-z,1))"), view);
+  assert.ok(cap <= 393 - 21 - 32, "height cap leaves the label row: " + cap);
+  assert.ok(cap <= 852 - 118, "width cap inside the side insets: " + cap);
+  // A request that already fits is untouched.
+  assert.ok(Math.abs(spPx(SP.stickCap("calc(20vmin / var(--pc-control-z,1))"), view) - 393 * 0.2) < 1e-6, "a fitting request is untouched");
+  // On a desktop rect the same 100vmin request is still capped (B/Dt: #pc-move was 195 px off the left edge).
+  assert.ok(spPx(SP.stickCap("calc(100vmin / var(--pc-control-z,1))"), { vw: 1280, vh: 720 }) <= 720 - 32);
+});
+
+// #13929 member 1: an enlarged minimap sat on BRAKE (archive#74 finding 2). The map is an obstacle.
+test("a dock button under the minimap is pushed out of the map rect, moved or shipped layout (#13929)", () => {
+  const D = loadDock(), doc = D.__doc, viewport = doc.documentElement;
+  viewport.clientWidth = 852; viewport.clientHeight = 393;
+  const map = { hidden: false, getBoundingClientRect: () => ({ left: 10, right: 210, top: 150, bottom: 350, width: 200, height: 200 }) };
+  doc.getElementById = id => (id === "minimap" ? map : null);
+  const overlaps = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+  const mapBox = map.getBoundingClientRect();
+
+  // A player-moved dock: BRAKE lands at x 150-240 under the map's right edge.
+  const moved = dockWithButton("btn-brake", 150, 250, 90, 90);
+  assert.ok(overlaps(moved.el.getBoundingClientRect(), mapBox), "precondition: BRAKE starts under the map");
+  D.apply("buttons", D.normalize({ buttons: { L: { x: .001 } } }), { L: moved.dock });
+  const r = moved.el.getBoundingClientRect();
+  assert.equal(overlaps(r, mapBox), false, "the clamped BRAKE no longer intersects the map");
+  assert.ok(Math.abs(r.left - mapBox.right) < .5, "the shortest exit: just past the map's right edge");
+
+  // The shipped (identity) layout gets the same keep-out.
+  const shipped = dockWithButton("btn-brake", 150, 250, 90, 90);
+  D.apply("buttons", D.normalize({}), { L: shipped.dock });
+  assert.equal(overlaps(shipped.el.getBoundingClientRect(), mapBox), false, "identity scheme: BRAKE clears the map too");
+  D.apply("buttons", D.normalize({}), { L: shipped.dock });
+  assert.equal(overlaps(shipped.el.getBoundingClientRect(), mapBox), false, "a repaint is idempotent");
+
+  // A hidden map is no obstacle: the button keeps the player's place.
+  map.hidden = true;
+  const free = dockWithButton("btn-brake", 150, 250, 90, 90);
+  D.apply("buttons", D.normalize({}), { L: free.dock });
+  assert.equal(free.el.getBoundingClientRect().left, 150);
+});
+
+test("the map push never lands a control on a neighbour; with no legal exit it stays put (#13929)", () => {
+  const D = loadDock(), doc = D.__doc, viewport = doc.documentElement;
+  viewport.clientWidth = 852; viewport.clientHeight = 393;
+  const box = { left: 10, right: 210, top: 150, bottom: 350, width: 200, height: 200 };
+  doc.getElementById = id => (id === "minimap" ? { hidden: false, getBoundingClientRect: () => box } : null);
+  const overlaps = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+  // BRAKE under the map's right edge; THROTTLE sits exactly where the shortest (rightward) exit would land.
+  const { dock, el: brake } = dockWithButton("btn-brake", 150, 250, 90, 90);
+  const { el: gas } = dockWithButton("btn-throttle", 215, 250, 90, 90, dock);
+  dock.querySelectorAll = () => [brake, gas];
+  D.apply("buttons", D.normalize({}), { L: dock });
+  const b = brake.getBoundingClientRect(), g = gas.getBoundingClientRect();
+  assert.equal(overlaps(b, box), false, "BRAKE leaves the map");
+  assert.equal(overlaps(b, g), false, "and does not land on THROTTLE");
+});

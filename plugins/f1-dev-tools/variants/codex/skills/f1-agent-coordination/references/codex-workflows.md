@@ -4,23 +4,31 @@ Use this route for the current Codex task and its native children. Use [transpor
 
 ## Decide whether to delegate
 
-Use native children when the user asks for them or the applicable repository workflow calls for them. Within that scope, delegate work that can proceed independently, needs a second judgment, or has a clear deliverable the parent can verify. Parallelize independent reads, reviews, or edits with disjoint ownership. Keep a quick lookup, a one-off LIGHT pass, and tightly coupled edits with the parent. A live browser check stays with the authorized browser owner. If native collaboration is unavailable, continue authorized work directly and report any required review that remains unverified.
+Delegate when requested or required by the workflow. Keep quick lookups, LIGHT and tightly coupled edits
+with the parent. If collaboration is unavailable, continue directly and flag missing independent review.
 
 | Need | Assignment |
 | --- | --- |
-| Understand a source area or map tests before edits | Give a read-only scout a question, exact revision, and the evidence to return. |
-| Implement independent changes | Give each editing child a registered worktree, disjoint owned paths, and named checks. If two edits need the same files or one depends on the other, use one editing owner or sequence the work. |
-| Challenge a diff or verify a claimed finding | Use a read-only reviewer or finding verifier on the pinned revision. For an independent second pass, give the reviewer the acceptance criteria and source. Compare the results after it reports. |
-| Diagnose failed CI | Give a triage child the current SHA, job or run ID, and the failure question. The parent decides follow-through after checking the evidence. |
-
-Use the repository's role cards as briefs. Discover actual native controls and slots. A slot is capacity, so assign only the children needed for this wave. Read-only children may share the intended checkout when it matches their brief. A separate orchestrator with its own Goal needs an independent task launch route.
+| Map code or tests | Read-only scout with a question and revision |
+| Independent changes | Registered worktree per child, disjoint files and named checks |
+| Challenge a finding | Read-only reviewer with acceptance criteria and pinned source |
+| CI triage | Current SHA, run ID and failure question |
 
 ## Host and ownership preflight
 
-1. Inspect the actual tools and schemas, including directly exposed collaboration controls outside the connector registry. Record which operations are discovered and which have succeeded. Configuration files, skills and advertised names do not prove attachment or authorization.
-2. Identify the execution type: native child, independent vendor session, local runner, or external service. Use the corresponding ID and supported observation route. Never turn a native child into a durable Cloud task by assumption or invent subscriptions/timers to keep it alive.
-3. When delegation is requested or required, choose a suitable existing worker before spawning. Give one child one bounded scope; keep one editing owner per path and the parent responsible for integration and final acceptance. Create a registered worktree for each editing child. Pass an explicit working directory, full expected SHA and role path. Require READY with actual Git root, SHA and relevant status. A native child defaults to the host working directory when its shell call omits workdir.
-4. Read the current checkout instructions and the relevant domain workflow. Reuse matching source/capability receipts until drift or a real failure requires another check. A persona is guidance; host permissions and live tool exposure remain separate.
+1. Discover native controls and slots directly. Separate advertised controls from successful calls.
+2. Identify the runner and its ID. A native child cannot substitute for a separate Cloud session.
+3. Reuse suitable workers. Assign one editing owner per path. Give each child explicit absolute cwd,
+   role path, full SHA and scope. An omitted workdir may target the host's default checkout.
+4. Read checkout rules and domain skills. Reuse matching evidence only until inputs change.
+
+## Task parent
+
+Use the checkout's `.codex/agents/worker.toml` for implementation when present. Check the registered worktree,
+resolved cwd, clean status, base SHA and explicit file list against READY before sending GO. Where the host only
+accepts a brief, supply the generated instructions directly. A brief grants no sandbox. Keep coupled work or edits
+requiring unavailable isolation with the parent. Check staged, unstaged and untracked paths before accepting a diff.
+The parent owns integration, commits, remote writes, browser use and delivery. No child counts as a new PR lane.
 
 ## Launch brief
 
