@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-20 — PR #<n> (cursor/sunset-night-arc-nits-14040-9f0b): #14040 sunset-night arc nits
+## 2026-12-20 — PR #14097 (cursor/sunset-night-arc-nits-14040-9f0b): #14040 sunset-night arc nits
 
 `(tree) eagerCodeBytes` 4055134 → **4055208** (+74). Deliberate raise past the absorb: manifest comment tweak, atmosphere tick reorder, race-settings stageDraft clear, and sunset arc follow-up tests.
 Fragment: `ratchets.d/cursor--sunset-night-arc-nits-14040-9f0b.json`.
