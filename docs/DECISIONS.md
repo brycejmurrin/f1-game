@@ -134,3 +134,11 @@ listed. Backfilled 2026-11-03 from the inline quotes
 ## Scoped orchestration
 
 Owner direction, 2026-12-10: any authorized session may orchestrate or adopt eligible work. Sessions coordinate ownership per issue, PR, queue wave or shared operation. Bus #8679 and Board #1780 carry coordination and routing information. No bus message or rotation record grants exclusive dispatch authority. Existing item holds, claim and lease checks, and action-specific permissions still apply. This supersedes D-071 Q1.
+
+### D-083 task delegation clarification
+
+A Codex task parent may assign scoped implementation to a native child under the
+[child contract](../.claude/skills/steward/references/codex-child.md). This extends the read-only helper rule in
+D-083(1) for isolated edits only. The parent owns the PR, browser, integration and all remote writes. Each independent
+PR still needs its own admitted session. Native slots grant no queue authority. Codex backup assessment is advisory.
+The designated shepherd retains exclusive backup shipping responsibility.

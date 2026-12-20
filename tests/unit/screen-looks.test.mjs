@@ -709,6 +709,31 @@ test("region preview uses viewport coordinates at UI zoom and keeps width indepe
   assert.equal(sheets.size, 0);
 });
 
+test("BUTTON WIDTH leaves block actions their width; BUTTON HEIGHT still reaches them (#14018 N4)", () => {
+  // Bryce's pm-panel-files portrait buttonWidth=29.8 shrank DOWNLOAD BACKUP (a tabpanel's
+  // own button) to a 100 px chip: the width rule must skip .bigbtn and a panel's own buttons.
+  const { model, sheets } = bootPlacement(true, { settings: { root: "#pmsettings", regions: { files: { selector: "#pm-panel-files" } } } });
+  model.apply("settings", { files: { buttonWidth: 29.8, buttonHeight: 60 } });
+  const rules = [...sheets][0].textContent.split("\n");
+  const wide = rules.filter(r => r.includes("width:29.8%"));
+  assert.equal(wide.length, 1, "one width rule");
+  const selector = wide[0].slice(0, wide[0].indexOf("{"));
+  const parts = []; let depth = 0, from = 0;
+  [...selector].forEach((ch, i) => { depth += ch === "(" ? 1 : ch === ")" ? -1 : 0; if (ch === "," && !depth) { parts.push(selector.slice(from, i)); from = i + 1; } });
+  parts.push(selector.slice(from));
+  assert.equal(parts.length, 2, "the region itself and its descendants");
+  // A region that IS a button was picked by hand (Race Settings "start" = #rs-go .bigbtn,
+  // appearance-orientation.spec): it keeps its width; only buttons inside a region skip.
+  assert.equal(parts[0].includes(":not(.bigbtn"), false, "the region's own button takes BUTTON WIDTH: " + parts[0]);
+  assert.equal(parts[1].slice(-46), ':not(.bigbtn, [role="tabpanel"] > *, .pm-group > *)'.slice(-46), "descendant width targets exclude block actions: " + parts[1]);
+  assert.equal(wide[0].includes("min-height"), false, "height is a separate rule");
+  const tall = rules.filter(r => r.includes("min-height:max(60px"));
+  assert.equal(tall.length, 1);
+  assert.equal(tall[0].includes(":not(.bigbtn"), false, "BUTTON HEIGHT still applies to block actions");
+  model.apply("settings", { files: { buttonHeight: 60 } });
+  assert.equal([...sheets][0].textContent.includes("width:"), false, "no width rule without buttonWidth");
+});
+
 test("Garage camera placement forwards its scale to the fixed touch controls and clears it on reset", () => {
   const { model, sheets } = bootPlacement(true, { carsetup: { root: "#carsetup", regions: { camera: { selector: "#cs-stack" } } } });
   for (const scale of [0.5, 0.8, 1.4]) {

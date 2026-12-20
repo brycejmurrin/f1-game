@@ -53,18 +53,16 @@ const Collide = (() => {
     const t = (a - YAW_LO) / (YAW_HI - YAW_LO);
     return M4.smoothstep(t);                   // C1 Hermite ease (mat4.js); early returns bound a
   }
-  // One car's yaw for contact: the blended heading that orients its body in the
-  // narrowphase SAT and sizes its support half-widths along the tangent / across
-  // it in pairContact's extents. yawMix==0 yields 0 → cos=1/sin=0 → the HL/WL
-  // pair extents (bit-identical unyawed field). Only a human car is yawed (AI
-  // yawVis is a cosmetic lean). The Number.isFinite gate matters: `yawVis || 0`
-  // keeps Infinity (truthy), cos/sin(Infinity) is NaN, and pair extents /
-  // corrections then write NaN into prog/s (hunt-physics, fixed dt + yawVis=Infinity).
-  function bodyAngle(c) {
-    const psi = c.human && Number.isFinite(c.yawVis) ? c.yawVis : 0;
-    return psi * yawMix(psi);
-  }
+  // One car's contact yaw: orients its body in the narrowphase SAT and, through
+  // half (tangent / across; pairContact sums two; tests read yawExtents),
+  // sizes its extents. yawMix==0 → HL/WL exactly (bit-identical unyawed field). Only
+  // a human car is yawed (AI yawVis is a cosmetic lean). Number.isFinite, not `|| 0`:
+  // Infinity is truthy and cos/sin(Infinity) NaN would reach prog/s (hunt-physics).
+  function bodyYaw(psi) { return psi * yawMix(psi); }
+  function bodyAngle(c) { return bodyYaw(yawVisAngle(c)); }
   function yawVisAngle(c) { return c.human && Number.isFinite(c.yawVis) ? c.yawVis : 0; }
+  function half(e, a, b) { return a * Math.abs(Math.cos(e)) + b * Math.abs(Math.sin(e)); }
+  function yawExtents(psi) { const e = bodyYaw(psi); return { long: half(e, HL, WL), lat: half(e, WL, HL) }; }
   // Both cars can be human and rotated: each support is bounded by its
   // half-diagonal. Use the pair bound for rejection AND arc buckets.
   const LCAR_MAX = 2 * Math.hypot(HL, WL);
@@ -630,12 +628,7 @@ const Collide = (() => {
       const ea = bodyAngle(a), eb = bodyAngle(b);   // also the narrowphase angles below
       let eLong, eLat;
       if (ea === 0 && eb === 0) { eLong = LCAR; eLat = WCAR; }
-      else {
-        const ca = Math.abs(Math.cos(ea)), sa = Math.abs(Math.sin(ea));
-        const cb = Math.abs(Math.cos(eb)), sb = Math.abs(Math.sin(eb));
-        eLong = (HL * ca + WL * sa) + (HL * cb + WL * sb);
-        eLat = (HL * sa + WL * ca) + (HL * sb + WL * cb);
-      }
+      else { eLong = half(ea, HL, WL) + half(eb, HL, WL); eLat = half(ea, WL, HL) + half(eb, WL, HL); }
       const penLong = eLong - Math.abs(dProg);
       const penLat = eLat - Math.abs(dX);
       if (!(penLong > 0) || !(penLat > 0)) return null;   // NaN-safe: nonfinite pens are not a contact
@@ -1043,5 +1036,5 @@ const Collide = (() => {
   }
 
   // arcBackSpan: test seam (traffic-arc-buckets.test.mjs); its one caller is scanTraffic above (#11602). Not API.
-  return { create, LCAR, WCAR, rescueX, fillArcBuckets, releaseArcBuckets, forArcNear, arcBackSpan, scanTraffic, scanOtAhead, scanTow, parkedAhead };
+  return { create, LCAR, WCAR, yawExtents, rescueX, fillArcBuckets, releaseArcBuckets, forArcNear, arcBackSpan, scanTraffic, scanOtAhead, scanTow, parkedAhead };
 })();

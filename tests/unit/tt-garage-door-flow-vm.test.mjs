@@ -1,6 +1,7 @@
 /* tt-garage-door-flow-vm.test.mjs — #6443: the TT results GARAGE door (#res-garage and
  * data-esc-close on #results) is cleared by quitToMenu and startRace, so a normal race
- * after TT → garage → back → MAIN MENU does not inherit it.
+ * after TT → garage → back → MAIN MENU does not inherit it. #14018: the door falls back to
+ * res-menu (Back = MENU; the race is already saved), never to none.
  *
  * Run: node --test tests/unit/tt-garage-door-flow-vm.test.mjs
  */
@@ -31,10 +32,10 @@ test("TT results garage door does not outlive quitToMenu and startRace", async (
   assert.deepEqual(door(), { hidden: false, esc: "res-garage" }, "precondition: garageBack opened the TT door");
   g.G.quitToMenu();
   assert.equal(door().hidden, true, "quitToMenu hides the TT garage door");
-  assert.equal(door().esc, null, "quitToMenu drops data-esc-close from #results");
+  assert.equal(door().esc, "res-menu", "quitToMenu restores the MENU door on #results (#14018), not res-garage");
   g.G.openGarage("tt-results"); back();
   assert.equal(door().hidden, false, "precondition: the door is up again");
   g.G.startRace();
   assert.equal(door().hidden, true, "startRace hides a stale TT garage door");
-  assert.equal(door().esc, null, "startRace drops a stale data-esc-close");
+  assert.equal(door().esc, "res-menu", "startRace restores the MENU door, so Back on a normal race's results presses MENU (#14018)");
 });

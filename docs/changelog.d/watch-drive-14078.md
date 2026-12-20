@@ -1,0 +1,1 @@
+Improved: WATCH & DRIVE names Race and Sprint, asks before opening them from Practice or Qualifying, and returns to the original session. JUMP IN stays blocked for a DNS, a missing lap time, or a lap after a driver's last completed lap.

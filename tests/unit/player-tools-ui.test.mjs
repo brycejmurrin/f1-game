@@ -217,6 +217,14 @@ test("race transcript clock carries the hours field past the hour (#11645 U2)", 
   const metas = h.dom.document.querySelectorAll("small").map((el) => el.textContent);
   assert.equal(metas[0], "LAP 40 · 1:32:14 · PIT · Engineer"); assert.equal(metas[1], "LAP 40 · 1:15 · RACE");
 });
+test("race transcript names a speaker that repeats its kind once: no COACH · COACH (#14002)", () => {
+  const h = host(), body = h.el("div", "pm-body"), q = h.dom.document.querySelector;
+  h.dom.document.querySelector = (sel) => (sel === "#pausemenu .sheet-body" ? body : q(sel));
+  const api = h.run("js/ui/race-message-history.js", "RaceMessageHistory"), G = { state: "race", raceT: 75, player: { lap: 4 } }, history = api.create(G);
+  history.delivered("Brake later into T1", { kind: "coach", who: "COACH" }); history.render();
+  const meta = h.dom.document.querySelectorAll("small").map((el) => el.textContent)[0];
+  assert.equal(meta.match(/COACH/g).length, 1, meta); assert.equal(meta, "LAP 4 · 1:15 · COACH");
+});
 test("quiet card refreshes update one history card and preserve its actual initial race time", () => {
   const h = host(), api = h.run("js/ui/race-message-history.js", "RaceMessageHistory"), G = { state: "race", raceT: 52.3, player: { lap: 3 } }, history = api.create(G);
   assert.equal(history.delivered("Orphan refresh", { kind: "race", quiet: true }), false);

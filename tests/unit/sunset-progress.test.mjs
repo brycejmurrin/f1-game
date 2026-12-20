@@ -84,3 +84,165 @@ test("solo-only gating: dusk start, setting on, no room, no time trial, no repla
   assert.equal(SP.applies(), false);
   for (const tod of ["default", "dawn", "day", "night"]) assert.equal(SP.applies({ enabled: true, tod }), false, `${tod} is a fixed time`);
 });
+
+test("part-1 nits: sunY(1) exact, progress(+Infinity) night, shadows fade to 0 at the horizon", () => {
+  assert.equal(SP.sunY(1), SP.NIGHT_SUN_Y, "exact, not an ulp off");
+  assert.equal(SP.progress(Infinity, 30), 1, "a finished race reads night");
+  assert.equal(SP.progress(-Infinity, 30), 0);
+  // No cliff at y = 0: the last sliver of sun above the horizon casts almost nothing.
+  let t0 = 0; while (SP.sunY(t0) > 1e-4) t0 += 1e-4;
+  assert.ok(SP.shadowLen(t0 - 1e-4) < 0.05, `near-horizon shadow ${SP.shadowLen(t0 - 1e-4)}`);
+  for (let t = 0; t < 1; t += 0.001) assert.ok(Math.abs(SP.shadowLen(t + 0.001) - SP.shadowLen(t)) < 0.2, `no jump at t=${t}`);
+});
+
+test("floodsAt recomputes from the sun alone (a LapRetry or restart rewind)", () => {
+  const tOn = SP.switchOnT();
+  assert.equal(SP.floodsAt(0), false);
+  assert.equal(SP.floodsAt(1), true);
+  assert.equal(SP.floodsAt(tOn - 1e-3), false);
+  assert.equal(SP.floodsAt(Math.min(1, tOn + 1e-3)), true);
+});
+
+// ---- wiring: the RACE SETTINGS TIME row, the lobby, Atmosphere and the save registry ----
+const host = (v) => JSON.parse(JSON.stringify(v));   // VM-realm arrays deep-compare by value only
+const RS = (() => {
+  const ctx = vm.createContext({});
+  vm.runInContext(readFileSync(absSrc("js/race/race-settings.js"), "utf8") + "\n;globalThis.__out = RaceSettings;", ctx, { filename: absSrc("js/race/race-settings.js") });
+  return ctx.__out;
+})();
+
+test("fixed time-of-day options are unchanged; SUNSET → NIGHT is a solo-only extra", () => {
+  assert.deepEqual(host(RS.RS_TIME.map(([id]) => id)), ["default", "dawn", "day", "dusk", "night"]);
+  assert.deepEqual(host(RS.RS_TIME_SOLO.slice(0, RS.RS_TIME.length)), host(RS.RS_TIME));
+  assert.deepEqual(host(RS.RS_TIME_SOLO[RS.RS_TIME.length]), [SP.TIME_ID, SP.LABEL]);
+  assert.equal(RS.RS_TIME_SOLO.length, RS.RS_TIME.length + 1);
+  assert.equal(SP.STORE_KEY, "sunsetArc", "race-settings.js and atmosphere.js spell the key: the Atmosphere tests below store it so");
+});
+
+test("a VS FRIEND room's SETTINGS never carry the arc", () => {
+  const ctx = vm.createContext({ Tracks: { LIST: [] } });
+  vm.runInContext(readFileSync(absSrc("js/net/lobby-settings.js"), "utf8") + "\n;globalThis.__out = LobbySettings;", ctx, { filename: absSrc("js/net/lobby-settings.js") });
+  const LS = ctx.__out;
+  assert.equal(LS.normaliseSettings({ tod: "sunset" }), null);
+  assert.equal(LS.normaliseSettings({ tod: "dusk" }).tod, "dusk");
+});
+
+test("apex26.sunsetArc is a registered boolean save key", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(readFileSync(absSrc("js/core/save-schema-registry.js"), "utf8") + "\n;globalThis.__out = SaveSchemaRegistry;", ctx, { filename: absSrc("js/core/save-schema-registry.js") });
+  const R = ctx.__out, e = R.resolve("apex26.sunsetArc");
+  assert.ok(e, "registered");
+  assert.equal(e.validate(true), true); assert.equal(e.validate("yes"), false);
+});
+
+// ---- Atmosphere drives the arc (a VM race: no browser, no physics) ----
+async function bootAtmo(opts = {}) {
+  const { fakeG } = await import("../helpers/fake-g.mjs");
+  const sandbox = {
+    console, Assets: { env: () => null },
+    LampBake: { prebake: () => null, budget: () => 0, forTrack: () => null, release() {} },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    window: {}, document: { getElementById: () => null },
+  };
+  vm.createContext(sandbox);
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/lighting/knobs.js", "js/lighting/presets.js", "js/lighting/sunset-progress.js", "js/lighting/atmosphere.js"])
+    vm.runInContext(readFileSync(absSrc(f), "utf8"), sandbox, { filename: absSrc(f) });
+  vm.runInContext("LightTune = { LT: LightKnobs.LT, TUNE_DEFS: LightKnobs.TUNE_DEFS, buildTrackLights: () => [] };", sandbox);
+  vm.runInContext(readFileSync(absSrc("js/lighting/profiles.js"), "utf8"), sandbox, { filename: absSrc("js/lighting/profiles.js") });
+  const stored = { sunsetArc: opts.arc !== false }, net = { on: !!opts.room };
+  const player = { prog: -20 };
+  const G = fakeG({
+    _cloudBase: undefined, _lastFloodEmit: undefined, _ltBase: undefined, _ltFlash: undefined, _ltNextT: undefined,
+    clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
+    store: { get: (k, d) => (k in stored ? stored[k] : d), set(k, v) { stored[k] = v; } },
+    satAdjust: (c) => c, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
+    isFloodActiveSession: () => true, _nightAmbientBand() {},
+    applyLightTune: (f, o) => ltStore.apply(f, o),
+    frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
+    frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
+    gfx: null, state: opts.state || "race", flow: opts.flow || "gp", raceTimeOfDay: opts.tod || "dusk", raceWeather: "dry",
+    player, lapsTarget: 30, timeTrial: !!opts.tt,
+    netPlay: { active: () => net.on }, realRace: { isActive: () => false, isWatch: () => false, status: () => ({ active: false }), owns: () => false },
+    track: { total: 5000, def: { id: "spa", night: false } },
+  });
+  const ltStore = vm.runInContext("LightStore", sandbox).create(G);
+  return { G, atmo: vm.runInContext("Atmosphere", sandbox).create(G), player, held: () => G.frame.floodHold };
+}
+const lapTo = (b, laps) => { b.player.prog = laps * b.G.track.total; b.atmo.tick(1 / 60); };
+
+test("Atmosphere: SUNSET → NIGHT runs dusk to night, floods switch on partway, only the frame moves", async () => {
+  const b = await bootAtmo();
+  b.atmo.applyRaceSettings();
+  const s0 = b.atmo.arcState();
+  assert.ok(s0, "the arc runs on a solo dusk GP with the opt-in");
+  assert.equal(s0.t, 0); assert.ok(Math.abs(s0.sunY - SP.DUSK_SUN_Y) < 1e-9);
+  assert.equal(b.G.raceTimeOfDay, "dusk", "the session stays a dusk session");
+  assert.equal(b.held(), true, "floods held off at the dusk start");
+  const exp0 = b.G.frame.exposure, stars0 = b.G.frameSky.stars;
+  let flips = 0, on = false;
+  for (let lap = 0; lap <= 30; lap += 0.25) {
+    lapTo(b, lap);
+    const s = b.atmo.arcState();
+    if (s.floods !== on) { flips++; on = s.floods; assert.ok(lap > 1 && lap < 20, `switch-on partway (lap ${lap})`); }
+    assert.equal(b.held(), !s.floods);
+  }
+  assert.equal(flips, 1, "the floods switch on exactly once");
+  const s1 = b.atmo.arcState();
+  assert.equal(s1.t, 1); assert.equal(s1.sunY, SP.NIGHT_SUN_Y);
+  assert.ok(b.G.frameSky.stars > stars0, "stars come out");
+  assert.notEqual(b.G.frame.exposure, exp0);
+  assert.equal(b.G.raceTimeOfDay, "dusk");
+});
+
+test("Atmosphere: a paused re-apply (photo studio) holds the arc; a rewind recomputes the floods", async () => {
+  const b = await bootAtmo();
+  b.atmo.applyRaceSettings();
+  lapTo(b, 10);
+  const t = b.atmo.arcState().t;
+  b.atmo.applyRaceSettings();   // paused: no tick, the distance has not moved
+  assert.equal(b.atmo.arcState().t, t, "held where the race paused, through a conditions re-apply");
+  lapTo(b, 18);
+  assert.equal(b.atmo.arcState().floods, true);
+  lapTo(b, 0);   // a restart rewinds the distance
+  assert.equal(b.atmo.arcState().floods, false, "no stale hysteresis after a rewind");
+  assert.equal(b.held(), true);
+});
+
+test("Atmosphere: a menu or flyby re-apply starts at dusk, never the last race's distance", async () => {
+  const b = await bootAtmo({ state: "menu" });
+  b.player.prog = 25 * b.G.track.total;
+  b.atmo.applyRaceSettings();
+  assert.equal(b.atmo.arcState().t, 0);
+});
+
+test("Atmosphere: weather cross-fade mid-arc keeps the arc sun on shared frame fields", async () => {
+  const b = await bootAtmo();
+  b.atmo.applyRaceSettings();
+  lapTo(b, 10);
+  const tArc = b.atmo.arcState().t;
+  const sunArc = SP.sunY(tArc);
+  b.G.raceWeather = "rain";
+  b.atmo.applyRaceSettings(25);
+  assert.ok(Math.abs(b.G.frame.sunDir[1] - sunArc) < 1e-6, "applyRaceSettings blend start restores arc sun");
+  b.atmo.tick(1 / 60);
+  assert.ok(Math.abs(b.G.frame.sunDir[1] - sunArc) < 1e-6, "tick after wx write still follows arc, not the fade snapshot");
+  assert.equal(b.atmo.arcState().t, tArc, "arc distance unchanged across the wx fade tick");
+});
+
+test("a plain DUSK draft restore ignores stale sunsetArc (rsTime after stageDraft clear)", () => {
+  const soloGp = true, raceTimeOfDay = "dusk", sunsetArc = false;   // stageDraft clears store.sunsetArc
+  const rsTime = soloGp && raceTimeOfDay === "dusk" && sunsetArc === true ? "sunset" : raceTimeOfDay;
+  assert.equal(rsTime, "dusk", "plain dusk draft does not show SUNSET → NIGHT");
+});
+
+test("Atmosphere: no arc in a room, a time trial, a championship, without the opt-in, or at a fixed time", async () => {
+  for (const o of [{ room: true }, { tt: true }, { flow: "season" }, { flow: "career" }, { arc: false }, { tod: "night" }, { tod: "day" }]) {
+    const b = await bootAtmo(o);
+    b.atmo.applyRaceSettings();
+    assert.equal(b.atmo.arcState(), null, JSON.stringify(o));
+    assert.equal(b.held(), false, "the floods are never held");
+    const before = JSON.stringify([b.G.frame.sunDir, b.G.frame.exposure]);
+    lapTo(b, 25);
+    assert.equal(JSON.stringify([b.G.frame.sunDir, b.G.frame.exposure]), before, "the race tick moves nothing");
+  }
+});

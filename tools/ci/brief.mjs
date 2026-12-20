@@ -17,7 +17,7 @@
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>] [--account <key>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
 //   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, D-081)
-//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json]   (resolve at send time;
+//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json] [--verbose]   (resolve at send time;
 //     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names; none: the env picks it and an `account:` line after the message names it, #13549)
 //   node tools/ci/brief.mjs handover [--poll-only <n,n>] [--out <file>, default scratch/sentinel/handover.txt]   (a rotating
 //     sentinel's subscription list: the newest #1780 ```sentinel block minus the poll-only PRs, #13081 A-R9 / #13080 B-R6)
@@ -169,10 +169,12 @@ import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { dependsOnIn } from "./ready-sweep.mjs";
+import { handoffLease } from "./lib/lease.mjs";
+import { trainManifest } from "./merge-train.mjs";
 import { zeroTurn } from "./child-health.mjs";
 import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--no-state] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] [--verbose] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -701,6 +703,36 @@ export function liveTip(run) {
   const state = run.conclusion === "success" ? "green" : "red";
   return { state, sha: run.head_sha || "", run: run.id, why: `pages.yml run ${run.id} ${run.conclusion}` };
 }
+/** #14039 m3: every spec field (dotted path) whose text carries an unexpanded `$(`: a brief built from a shell heredoc
+ *  that never ran its substitution would send the literal command as task text. Pure. */
+export function unexpandedShellFields(spec, at = "") {
+  if (typeof spec === "string") return spec.includes("$(") ? [at || "spec"] : [];
+  if (!spec || typeof spec !== "object") return [];
+  return Object.entries(spec).flatMap(([k, v]) => unexpandedShellFields(v, at ? `${at}.${k}` : k));
+}
+
+/** #14039 m3: the live STATE parts of a CONTINUE PR or SYNC brief, read at render from the open pulls: the PR's
+ *  Hand-off lease and any open train whose manifest carries it. `pulls` = open PR rows (body, head). Pure. */
+export function liveStateParts(spec, pulls = []) {
+  if (!["CONTINUE PR", "SYNC"].includes(spec?.kind)) return [];
+  const n = Number(spec.number), out = [];
+  const pr = pulls.find((p) => p.number === n);
+  if (!pr) return [`live: PR #${n} not open`];
+  const { owner, until } = handoffLease(pr.body);
+  out.push(`live lease: ${owner}${until ? ` until ${until}` : ""}`);
+  for (const t of pulls) {
+    const car = trainManifest(t.body)?.cars.find((c) => c.pr === n);
+    if (car) out.push(`live train: #${t.number} carries #${n} at ${car.head.slice(0, 7)} (never push while it runs)`);
+  }
+  return out;
+}
+
+/** The spec with the live STATE parts appended (a stale spec STATE stays, the live read follows it). Pure. */
+export function withLiveState(spec, parts) {
+  if (!parts.length) return spec;
+  return { ...spec, state: [spec.state, ...parts].filter(Boolean).join("; ") };
+}
+
 /** The spec with its tip replaced by the live one; `warn` names a difference. Pure. */
 export function withLiveTip(spec, live) {
   if (!live) return { spec, warn: null };
@@ -1382,6 +1414,10 @@ function boardFor(bf, { read, api, prefetch }) {
 }
 /** The note lines after a router's verdict: the read's warning, then each skipped block. Pure. */
 const boardNotes = (board, skipped) => [...(board.warning ? [`warning: ${board.warning}`] : []), ...skipped.map((x) => `skipped: ${x}`)];
+/** #13989 m3 (#13401 E5): `send`'s notes. The per-block `skipped:` lines read as a failed send, so a resolved send
+ *  folds them into ONE `note:` line (--verbose lists them); a failed send keeps each, since they may say why. Pure. */
+export const sendNotes = (board, skipped, { ok = true, verbose = false } = {}) => (!ok || verbose || !skipped.length ? boardNotes(board, skipped)
+  : [...boardNotes(board, []), `note: ${skipped.length} Board block(s) passed over (not this send's target; the send above resolved; --verbose lists them)`]);
 
 // Space form only; the next token is the value even when it is a flag, and a flag at the end reads undefined.
 const flag = (argv, name) => argReader(argv, { eq: false, stop: "", missing: "next" })(name);
@@ -1670,7 +1706,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
   if (cmd === "send") {
     const bf = flag(rest, "--blocks"), account = flag(rest, "--account") || "";
     const valued = ["--blocks", "--account"];
-    const words = rest.filter((a, i) => a !== "--json" && a !== "--backup" && !valued.includes(a) && !valued.includes(rest[i - 1]));
+    const words = rest.filter((a, i) => a !== "--json" && a !== "--backup" && a !== "--verbose" && !valued.includes(a) && !valued.includes(rest[i - 1]));
     const [to, ...msg] = words;
     const message = msg.join(" ").trim();
     if (!to || !message) { log(USAGE); return 2; }
@@ -1679,10 +1715,10 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const scope = scopeFor(account, env);
     if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }
     const { blocks, skipped } = rotationVerdict(board.texts, board.authors, scope);
-    const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
+    const notes = (ok = true) => { if (!rest.includes("--json")) sendNotes(board, skipped, { ok, verbose: rest.includes("--verbose") }).forEach((x) => log(x)); };
     let res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
     if (res.code === "no-orchestrator") res = fallbackOrchestrator(board.texts, board.authors, scope) || res;
-    if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(); return res.code === "usage" ? 2 : 1; }
+    if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(false); return res.code === "usage" ? 2 : 1; }
     if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
     log(res.session);
     log(`= brief send ${res.session} — ${res.why} [source: ${res.source || "board"}]; call send_message {session_id: "${res.session}"} with the message below`);
@@ -1978,6 +2014,8 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     };
     const shape = specShapeProblems(spec);
     if (shape.length) { shape.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-shape — ${shape.length} field(s) of the wrong shape`); return 2; }
+    const shell = unexpandedShellFields(spec);
+    if (shell.length) { log(`= brief spec-refused — unexpanded \`$(\` in ${shell.join(", ")}: run the substitution and paste its output`); return 1; }
     spec = stampAskAt(spec, now());
     const p = specProblems(spec, undefined, { now: now() });
     if (p.length) { p.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-refused — ${p.length} problem(s)`); return 1; }
@@ -2043,6 +2081,13 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
       const r = withLiveTip(spec, live);
       if (r.warn) log(`warning: ${r.warn}`);
       spec = r.spec;
+    }
+    // #14039 m3: STATE carries the live lease and train read at render (--no-state keeps the spec's STATE alone).
+    if (!rest.includes("--no-state") && ["CONTINUE PR", "SYNC"].includes(spec.kind)) {
+      let l = null;
+      try { l = listOpen(); } catch { /* unreadable: the spec's STATE stands */ }
+      if (!l || l.error) log("warning: live STATE unread (open pulls): STATE printed from the spec");
+      else spec = withLiveState(spec, liveStateParts(spec, l.json || []));
     }
     emit(renderBrief(spec));
     return linted;

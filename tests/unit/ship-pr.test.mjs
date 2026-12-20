@@ -3,7 +3,7 @@
 // nobody watching); the command it names resolves the sentinel from the newest ```orchestrator block, or says none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, reviewRefusal, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly, readyRunOf, reflipLines, READY_RUN_TRIES, safeDigest, sessionDigest } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, reviewRefusal, issueLinkRefusal, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly, readyRunOf, reflipLines, READY_RUN_TRIES, safeDigest, sessionDigest } from "../../tools/ci/ship-pr.mjs";
 import { main as brief } from "../../tools/ci/brief.mjs";
 // Hermetic: brief's block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
@@ -28,6 +28,30 @@ function fixture(body = BODY) {
   };
   return { deps, out };
 }
+
+// #13992 (#13182 R6): a lane:codex PR ships only with a Closes #<n> line or --no-issue "<reason>".
+test("issue link: a lane:codex PR with no Closes #<n> is refused before the gate unless --no-issue names a reason", () => {
+  const codex = (body) => ({ labels: [{ name: "lane:codex" }], body });
+  assert.equal(issueLinkRefusal(7, codex("Closes #13992\n" + BODY)).code, 0);
+  assert.deepEqual(issueLinkRefusal(7, codex("Closes #13992")).lines, []);
+  assert.equal(issueLinkRefusal(7, { labels: [{ name: "lane:claude" }], body: BODY }).code, 0, "other lanes are not checked");
+  const r = issueLinkRefusal(7, codex(BODY));
+  assert.equal(r.code, 1);
+  assert.equal(r.lines[0], "ship refused #7: lane:codex PR whose body has no `Closes #<n>` line (#13992: a Codex PR links the issue it fixes).");
+  assert.equal(issueLinkRefusal(7, codex(BODY), "  ").code, 1, "a blank reason is no reason");
+  assert.deepEqual(issueLinkRefusal(7, codex(BODY), "tooling sweep"), { code: 0, lines: ["ship #7: lane:codex PR with no Closes #<n> — --no-issue: tooling sweep"] });
+
+  const f = fixture();
+  let ran = 0;
+  f.deps.run = () => { ran++; return 0; };
+  const pr = { state: "open", draft: true, labels: [{ name: "lane:codex" }], body: BODY, head: { sha: HEAD } };
+  f.deps.getPr = () => ({ json: pr });
+  assert.equal(ship(["--pr", "7"], f.deps), 1, f.out.join("\n"));
+  assert.equal(ran, 0, "refused before ready-gate runs");
+  assert.equal(ship(["--pr", "7", "--no-issue", "tooling sweep"], f.deps), 0, f.out.join("\n"));
+  assert.equal(ran, 1);
+  assert.equal(f.out.filter((l) => l === "ship #7: lane:codex PR with no Closes #<n> — --no-issue: tooling sweep").length, 1);
+});
 
 test("watchSend: WATCH #n <sha8> to the session `brief.mjs send sentinel` prints, with the no-sentinel fallback", () => {
   const line = watchSend(7, HEAD);
@@ -394,4 +418,25 @@ test("a re-run writes nothing: an existing digest is kept when no other line cha
   const again = handoffEdit(first.body, { me: "cloud:session_01ME", head: HEAD, now: NOW, digest: LINE.replace("7 main", "9 main") });
   assert.equal(again.body, first.body);
   assert.equal(again.ops.length, 0);
+});
+
+// #13989 m2 (#13152 Cand 3): --handoff --send resolves both targets and prints ready send_message arguments.
+test("--handoff --send prints resolved send_message args, WATCH first; an unresolved target names its fallback", async () => {
+  const { resolvedSends } = await import("../../tools/ci/ship-pr.mjs");
+  const f = fixture(), asked = [];
+  f.deps.resolveSend = (to, msg) => { asked.push([to, msg]); return to === "sentinel" ? { code: 1, line: "= brief no-sentinel — none" } : { session_id: "session_orch1", message: msg }; };
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff", "--send"], f.deps), 0, f.out.join("\n"));
+  assert.deepEqual(asked, [["sentinel", "WATCH #7 abcdef12"], ["orchestrator", "UNOWNED #7 abcdef1"]]);
+  const i = f.out.indexOf("= handoff sends #7 (resolved; WATCH first):");
+  assert.ok(i > 0, f.out.join("\n"));
+  assert.equal(f.out[i + 1], '  send-unresolved: sentinel "WATCH #7 abcdef12" — = brief no-sentinel — none; subscribe_pr_activity #7 again and stay until its ready run concludes, then send UNOWNED');
+  assert.equal(f.out[i + 2], '  send_message: {"session_id":"session_orch1","message":"UNOWNED #7 abcdef1"}   (orchestrator)');
+  const g = fixture();
+  g.deps.resolveSend = () => { throw new Error("must not resolve without --send"); };
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff"], g.deps), 0, g.out.join("\n"));
+  assert.equal(g.out.some((l) => l.startsWith("= handoff sends")), false);
+  const h = fixture();
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--send"], h.deps), 1);
+  assert.equal(h.out.at(-1), "ship refused #7: --send resolves the --handoff sends; run --apply --unsubscribed --handoff --send");
+  assert.equal(resolvedSends(7, HEAD, () => { throw new Error("boom"); })[1], 'send-unresolved: orchestrator "UNOWNED #7 abcdef1" — boom; run node tools/ci/brief.mjs send orchestrator "UNOWNED #7 abcdef1" and send what it prints');
 });

@@ -373,6 +373,22 @@ test("doctor wrapper pins inspection only and rejects caller-supplied command/ro
   }
 });
 
+test("apex_doctor {hostToolNames} inspects the session catalog by name; a non-array is refused (#13990)", () => {
+  const r = callCli("apex_doctor", { dryRun: true, hostToolNames: ["apex_tools__apex_status"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).catalogSource, "caller-supplied-host-tool-names");
+  assert.equal(callCli("apex_doctor", { dryRun: true, hostToolNames: "tools.json" }).status, 1);
+});
+
+test("apex_help takes topic as an alias of tool, and names tool when both are given (#13990)", () => {
+  const r = callCli("apex_help", { topic: "apex_doctor" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).tool, "apex_doctor");
+  const both = callCli("apex_help", { topic: "apex_doctor", tool: "apex_doctor" });
+  assert.equal(both.status, 1);
+  assert.equal(JSON.parse(both.stdout).message, "apex_help takes `tool`, not `topic`; pass only `tool`.");
+});
+
 test("probe backend and wait errors fail before dispatch; integer boundary plans remain exact", () => {
   const cli = path.join(ROOT, "tools/mcp/mcp-cli.mjs");
   for (const args of [["--backend", "bogus"], ["--backend"], ["--wait"], ["--wait", "NaN"], ["--wait", "Infinity"], ["--wait", "-1"], ["--wait", "0.5"], ["--wait", "180001"], ["--backend", "--dry-run"], ["--tlx-auto"], ["--backend", "three", "--tlx-auto", "--tlx-webgpu"], ["--lite", "--backend", "three"]]) {

@@ -110,6 +110,7 @@
     "groundY",
     "headless",
     "hud",
+    "hudFitSettled",
     "hudScale",
     "hudSecFlash",
     "incident",

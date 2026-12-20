@@ -172,6 +172,13 @@ const VisualShiftCues = (function () {
     shiftPointOn = !!active;
   }
 
+  // Pause/photo frames skip the hud tick (#13993): drop latch and timers; paints only when an edge is lit.
+  function clear() {
+    shiftPointOn = false;
+    for (const k in until) until[k] = 0;
+    if (root && SIDES.some(s => painted[s])) paintEdges(0, !root.hidden);
+  }
+
   return {
     STORE_KEY,
     UPSHIFT_MS,
@@ -187,6 +194,7 @@ const VisualShiftCues = (function () {
     upshift,
     setShiftPoint,
     tick,
+    clear,
   };
 })();
 Object.freeze(VisualShiftCues);

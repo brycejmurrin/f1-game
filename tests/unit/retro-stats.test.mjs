@@ -352,3 +352,57 @@ test("agents CLI: saved pages and a --cards dir print a row per card; no pages o
   assert.equal(nodeRun("tools/ci/retro-stats.mjs", ["agents"]).status, 2);
   assert.equal(nodeRun("tools/ci/retro-stats.mjs", ["agents", "x.txt", "--since", "yesterday"]).status, 2);
 });
+
+// #14039 m1: what CI catches — merged PRs tagged `caught:ci <group>` per CPU-s that group's jobs spent.
+import { caughtGroups, jobGroup, catchRows, renderCatches, fetchCaught } from "../../tools/ci/retro-stats.mjs";
+
+const CATCH_DATA = {
+  prs: [
+    { number: 101, body: "Goal\n- caught:ci tooling-fast, test:physics\n" },
+    { number: 102, body: "caught:ci physics" },
+  ],
+  jobs: [
+    { name: "node (tooling-fast)", started_at: "2026-12-01T00:00:00Z", completed_at: "2026-12-01T00:10:00Z" },
+    { name: "browser (physics)", started_at: "2026-12-01T00:00:00Z", completed_at: "2026-12-01T00:05:00Z" },
+    { name: "browser (ui)", started_at: "2026-12-01T00:00:00Z", completed_at: "2026-12-01T00:20:00Z" },
+    { name: "browser (ui)", started_at: "2026-12-01T00:00:00Z" },
+  ],
+};
+
+test("#14039 m1: caughtGroups reads the tag lines; jobGroup reads the trailing parentheses", () => {
+  assert.deepEqual(caughtGroups(CATCH_DATA.prs[0].body), ["tooling-fast", "physics"]);
+  assert.deepEqual(caughtGroups("caught: nothing here\ncaught:cix x"), []);
+  assert.deepEqual([jobGroup("node (tooling-fast)"), jobGroup("Guards"), jobGroup("a (b) (Test:UI)")], ["tooling-fast", "guards", "ui"]);
+});
+
+test("#14039 m1: catchRows counts catches per group per CPU-s, best rate first", () => {
+  const rows = catchRows(CATCH_DATA);
+  assert.deepEqual(rows.map((r) => [r.group, r.catches, r.cpu, r.jobs, r.perKcpu]), [
+    ["physics", 2, 300, 1, 6.667], ["tooling-fast", 1, 600, 1, 1.667], ["ui", 0, 1200, 1, 0]]);
+  const text = renderCatches(rows, 2).split("\n");
+  assert.equal(text[0], "physics: 2 caught · 300 CPU-s over 1 jobs · 6.667/kCPU-s (#101 #102)");
+  assert.equal(text.at(-1), "= catches 3 over 2 PRs · 3 groups · 2100 CPU-s · 1 groups caught nothing");
+  assert.equal(catchRows({ prs: [{ number: 1, body: "caught:ci gate" }] })[0].perKcpu, null, "a tagged group no job ran has no rate");
+});
+
+test("#14039 m1: fetchCaught keeps merged tagged PRs since the window", () => {
+  const get = () => ({ json: [
+    { number: 1, merged_at: "2026-12-02T00:00:00Z", updated_at: "2026-12-02T00:00:00Z", body: "caught:ci ui" },
+    { number: 2, merged_at: null, updated_at: "2026-12-02T00:00:00Z", body: "caught:ci ui" },
+    { number: 3, merged_at: "2026-12-02T00:00:00Z", updated_at: "2026-12-02T00:00:00Z", body: "no tag" },
+    { number: 4, merged_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", body: "caught:ci ui" },
+  ] });
+  assert.deepEqual(fetchCaught("2026-12-01T00:00:00Z", get).map((p) => p.number), [1]);
+});
+
+test("#14039 m1: `retro-stats.mjs catches --from` prints rows offline", () => {
+  const dir = mkTmpDir("retro-catches-");
+  const f = path.join(dir, "catches.json");
+  fs.writeFileSync(f, JSON.stringify(CATCH_DATA));
+  const r = nodeRun(path.join(ROOT, "tools/ci/retro-stats.mjs"), ["catches", "--from", f]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split("\n"), renderCatches(catchRows(CATCH_DATA), 2).split("\n"));
+  let err = "";
+  try { parseArgs(["catches"]); } catch (e) { err = e.message; }
+  assert.equal(err, "catches takes --since <iso> or --from <saved file>");
+});
