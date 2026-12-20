@@ -106,6 +106,8 @@ const PitDelta = (function () {
     let ok = true;
     if (action === "box") ok = !!(pits.arm && pits.arm(player, true));
     else if (action === "cover") { pin(); ok = !!(pits.arm && pits.arm(player, true)); }
+    // STAY OUT past the entry line: the lane refuses the disarm (#14136 P2), so the reply is NEGATIVE.
+    else if (player.pitState === "lane" || player.pitState === "box") ok = false;
     else { if (player.pitArmed && pits.arm) pits.arm(player, false); pin(); }
     return { ok, action };
   }

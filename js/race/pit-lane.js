@@ -566,7 +566,9 @@ var PitLane = (function () {
 
     function arm(c, on) {
       if (!c || !laneOpen()) return false;
-      c.pitArmed = on == null ? !c.pitArmed : !!on;
+      const next = on == null ? !c.pitArmed : !!on;   // past the entry line the latch serves the car anyway: no disarm (#14136 P2)
+      if (!next && (c.pitState === "lane" || c.pitState === "box")) return c.pitArmed;
+      c.pitArmed = next;
       // The place the stop was called from: what it cost is said at the release.
       // DISARMING DROPS IT, because the stop it was stamped for is off and the
       // guard below refuses to re-stamp a positive value: without this, arm →
@@ -630,7 +632,7 @@ var PitLane = (function () {
     // the track sample, and each clause is one way of not meaning it — see the
     // COMMIT_* block for which. Order matters only for cost: the cheap
     // rejections come first so the spline sample is reached by almost nobody.
-    const _smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+    const _smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 }, _inWin = new WeakSet();   // _inWin: in the window last tick (#14136 P3; off the car: car-fields)
     /** How wide the lane is here — the full width on a widened track (the lane
      *  IS the added tarmac), the yielding width on one that was not. */
     function lw(hw) { return laneWidthOn(G.track, hw); }
@@ -959,25 +961,20 @@ var PitLane = (function () {
         // laneX guides it off the lane where the ribbon blends back (the
         // limiter is already off: inLane's "out" clause needs the window).
         if (st === "out" && roadOf(c) === "exit") return;
-        // Left the window. A car that was in the box and never finished the stop
-        // (a red flag, a reset) is released rather than stuck holding. A LOCAL
-        // car's commitment is per pass: a stop it did not make is not carried
-        // to the next lap, where the limiter would meet it at the line. An
-        // AI's plan (pitArmed) is, by design — it comes in next time round.
-        // THE `st !== "none"` GUARD IS LOAD-BEARING; the local clear is not
-        // "wrongly conditional".
-        // THE ENTRY ROAD IS OUTSIDE THE WINDOW — that is why the commit logic
-        // below lives in this branch — so this runs every tick while a car
-        // approaches. Clearing pitArmed/pitCommitted unconditionally here wipes
-        // the commitment made on the previous tick before the block below can
-        // read it, and the commit/abort state machine never advances.
-        // tests/unit/pit-lane-vm.test.mjs ("a commitment is made on the ENTRY
-        // ROAD…") catches it in one assertion.
+        // Left the window. A car in the box that never finished (a red flag, a reset) is released. A LOCAL
+        // car's commitment is per pass: a stop it did not make (or a radio BOX that crossed the window off
+        // the lane, said as MISSED, #14136 P3) is not carried to the next lap's line; an AI's plan is.
+        // THE GUARDS ARE LOAD-BEARING: the entry road is OUTSIDE the window, so this runs every tick of the
+        // approach, and an unconditional clear wipes last tick's commitment before the block below reads it
+        // (pit-lane-vm.test.mjs "a commitment is made on the ENTRY ROAD…").
         if (st !== "none") {
           // A stop counted at the box latch but never fitted did not happen (clearArm's rule): un-count it.
           if (st === "box" && !c.pitFitted) c.pitStops = Math.max(0, (c.pitStops | 0) - 1);
-          c.pitState = "none"; c.pitT = 0; if (c.local) { arm(c, false); c.pitCommitted = false; }
+          c.pitState = "none"; c.pitT = 0; c.pitOutT = 0; if (c.local) { arm(c, false); c.pitCommitted = false; }   // pitOutT: the served clock ends here (#14136 P4)
+        } else if (c.local && c.pitArmed && _inWin.has(c)) {
+          arm(c, false); c.pitCommitted = false; if (G.announce) G.announce("PIT ENTRY MISSED", 1.4, "race");
         }
+        _inWin.delete(c);
         // THE ENTRY ROAD, before the entry line: where a LOCAL car commits —
         // holding the lane's tarmac arms the stop, and the limiter waits for
         // the line — and where it can still change its mind, by holding the
@@ -998,6 +995,7 @@ var PitLane = (function () {
         }
         return;
       }
+      _inWin.add(c);
       if (st === "box") {
         // Fit the fresh set once the wheels are OFF (stopAnim mid-hold), not
         // at latch: fitting at latch made the compound stripe change before
@@ -1150,7 +1148,7 @@ var PitLane = (function () {
       if (!c) return;
       c.pitArmed = false; c.pitState = "none"; c.pitT = 0; c.pitNext = null; c.pitStops = 0; c.pitWhy = "";
       c.pitCommitT = 0; c.pitAbortT = 0; c.pitCommitted = false; c.pitOutT = 0; c.pitPos0 = 0;
-      c.pitFitted = false; c.pitWorked = 0; c.pitReplans = 0; c._recutLap = null; c._planLap = null; c._rivalStop = false; c._stuckFrom = null;
+      c.pitFitted = false; c.pitWorked = 0; c.pitReplans = 0; c._recutLap = null; c._planLap = null; c._rivalStop = false; c._stuckFrom = null; _inWin.delete(c);
       // The teach is per SESSION, not per page load — and over for good once
       // a stop has been completed (release).
       if (c.local) { for (const k in _said) delete _said[k]; _lastCue = null; }
@@ -1186,7 +1184,7 @@ var PitLane = (function () {
       // and arm() re-stamps pitPos0 only when it is not already positive — so
       // the driver's next real stop announced a place-swing and a held time
       // measured against the aborted one.
-      c.pitPos0 = 0; c.pitWorked = 0; c.pitWhy = "";
+      c.pitPos0 = 0; c.pitWorked = 0; c.pitWhy = ""; _inWin.delete(c);
     }
 
     function info(c) {

@@ -1160,3 +1160,63 @@ test("a scripted wet stop that dries before service fits legal slicks and avoids
     G.trackWetness = wet0;
   }
 });
+
+// #14136 — the player's arm/disarm edges and the served flag, driven through update() directly.
+describe("#14136 pit-lane arm/disarm edges", () => {
+  const farS = (G) => (G.track.pit.sB + G.track.total * 0.5) % G.track.total;   // well outside the window
+  const pcar = () => g.G.player;
+
+  test("P4: pitOutT is zeroed when a released car leaves the window", async () => {
+    await fresh();
+    const G = g.G, c = pcar();
+    c.pitState = "out"; c.pitOutT = G.pits.servedS; c.s = farS(G);
+    G.pits.update(c, 1 / 60);
+    assert.equal(c.pitState, "none", "left the window");
+    assert.equal(c.pitOutT, 0, "the GO clock does not survive the window");
+  });
+
+  test("P2: a disarm on the lane or in the box is refused; the stop stands", async () => {
+    await fresh();
+    const G = g.G, c = pcar();
+    for (const st of ["lane", "box"]) {
+      c.pitState = st; c.pitArmed = st === "lane";
+      const was = c.pitArmed;
+      assert.equal(G.pits.arm(c, false), was, st + ": arm(false) returns the unchanged arm");
+      assert.equal(c.pitArmed, was, st + ": still armed as before");
+      assert.equal(c.pitState, st);
+    }
+    G.pits.clearArm(c);
+    assert.equal(G.pits.arm(c, true), true, "before the line, arming works");
+    assert.equal(G.pits.arm(c, false), false, "…and so does disarming");
+  });
+
+  test("P3: a radio BOX that crosses the whole window off the lane is cleared with PIT ENTRY MISSED", async () => {
+    await fresh();
+    const G = g.G, c = pcar(), said = [], ann = G.announce;
+    G.announce = (t) => { said.push(t); };
+    try {
+      G.pits.clearArm(c);
+      G.pits.arm(c, true);                       // the radio BOX: armed, never committed
+      c.pitCommitted = false;
+      c.x = 0;                                   // the racing line
+      // Inside the window, past its box (so the latch returns silently), then out of it.
+      const pl = G.track.pit, L = G.track.total, p0 = (pl.sIn + ((pl.sOut - pl.sIn + L) % L) / 2) % L;
+      c.s = p0; G.pits.update(c, 1 / 60);
+      assert.equal(c.pitState, "none", "never latched");
+      assert.equal(c.pitArmed, true, "still armed inside the window");
+      c.s = farS(G); G.pits.update(c, 1 / 60);
+      assert.equal(c.pitArmed, false, "the missed arm is cleared at the window exit");
+      assert.deepEqual(said, ["PIT ENTRY MISSED"], "and said");
+      // A BOX called outside the window is not cleared before the car gets there.
+      said.length = 0;
+      G.pits.arm(c, true); G.pits.update(c, 1 / 60);
+      assert.equal(c.pitArmed, true, "an arm called away from the window stands");
+      assert.deepEqual(said, []);
+      // reset() drops the window flag too: a re-grid never reads as a missed entry.
+      c.s = p0; G.pits.update(c, 1 / 60); G.pits.reset(c);   // inside the window, then a re-grid
+      c.s = farS(G); G.pits.arm(c, true); G.pits.update(c, 1 / 60);
+      assert.equal(c.pitArmed, true, "an arm after reset() stands");
+      assert.deepEqual(said, []);
+    } finally { G.announce = ann; G.pits.clearArm(c); }
+  });
+});
