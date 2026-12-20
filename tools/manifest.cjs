@@ -1272,7 +1272,7 @@ const LAZY_RACE_SESSION = [
   "js/race/flying-start.js",
   "js/race/lap-retry.js",      // LapRetry: RETRY LAP back to the flying-start drop-in through SimState (#6965)
   "js/race/jump-start-penalty.js",
-  "js/lighting/sunset-progress.js", // SunsetProgress: the SUNSET → NIGHT arc maths (#13589); pure, no G
+  "js/lighting/sunset-progress.js", // SunsetProgress: SUNSET→NIGHT arc (#13589); maths + drive(G) writes G.frame
   "js/camera/extra-rigs.js",    // ExtraRigs: RIVAL LOCK / PIT WALL / DRONE solvers; vantage.js typeof-guards it (chase fallback), binds M4 at eval
   "js/camera/trackside.js",    // TracksideCams: fixed corner cams; vantage.js typeof-guards it
   "js/camera/cam-avoid.js",    // CamAvoid: open-circuit wall/building step-in; vantage.js typeof-guards it
