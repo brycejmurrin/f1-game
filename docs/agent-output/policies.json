@@ -1526,6 +1526,11 @@
       "presentation": "shared-levels",
       "preserve": "@c9"
     },
+    "tools/env/codex-cloud-gateway.py": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Keep dry-run plan, thread ID and direct URL receipts, turn status and exit code, tasks array, and fixed safe errors. Never expose SSH or ChatGPT credentials or raw transport diagnostics."
+    },
     "tools/env/codex-cloud-history.py": {
       "action": "keep-native",
       "presentation": "native",

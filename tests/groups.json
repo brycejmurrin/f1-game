@@ -406,6 +406,7 @@
     "tests/unit/cockpit-side-occlusion.test.mjs",
     "tests/unit/cockpit-wheel-finish.test.mjs",
     "tests/unit/cockpit-wheels.test.mjs",
+    "tests/unit/codex-cloud-gateway.test.mjs",
     "// Codex Cloud history export: offline pagination, descendant scope, resume and credential redaction (the MCP adapter left 2026-11-03).",
     "tests/unit/codex-cloud-history.test.mjs",
     "// #12915 D-083: tools/ci/codex-launch.mjs claim, admit-0 and live-claim refusals, release on a failed launch, --dry-run, --status (stub gh/codex binaries, <1 s).",

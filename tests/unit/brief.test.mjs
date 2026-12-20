@@ -2188,21 +2188,21 @@ test("#13310: per-role caps fit the window; render fits an over-window stopAt, a
   assert.equal(stopAtK("later", 100), null);
   assert.deepEqual(["worker", "shepherd", "sentinel", "sync", "planner"].map((r) => capRole({ role: r === "worker" ? "worker" : r === "shepherd" ? "pr-shepherd" : r === "sentinel" ? "pr-sentinel" : r })), ["worker", "shepherd", "sentinel", "sync", "planner"]);
   assert.equal(capRole({ kind: "SYNC", role: "x" }), "sync");
-  assert.deepEqual(fitStopAt({ role: "worker", stopAt: "start+150k" }, ctx, false).stopAt, ctx.caps.worker);
+  assert.deepEqual(fitStopAt({ role: "worker", stopAt: "start+200k" }, ctx, false).stopAt, ctx.caps.worker);
   assert.equal(fitStopAt({ role: "worker", stopAt: "start+80k" }, ctx, false).fitted, false, "a cap that fits stands");
   assert.equal(fitStopAt({ role: "worker", stopAt: "190k" }, ctx, false).stopAt, "190k");
-  assert.equal(fitStopAt({ role: "worker", stopAt: "250k" }, ctx, false).stopAt, ctx.caps.worker, "an absolute past the ceiling is fitted too");
+  assert.equal(fitStopAt({ role: "worker", stopAt: "290k" }, ctx, false).stopAt, ctx.caps.worker, "an absolute past the ceiling is fitted too");
   assert.equal(fitStopAt({ role: "pr-sentinel", stopAt: SENTINEL_STOP_AT }, ctx).stopAt, SENTINEL_STOP_AT);
   assert.equal(fitStopAt({ role: "worker", stopAt: "start+150k" }, null).stopAt, "start+150k", "no context block: unchanged");
-  assert.equal(lineOf(renderBrief({ ...SPEC, stopAt: "start+150k" }), "STOP AT:"), `STOP AT: ${WORKER_STOP()}`);
+  assert.equal(lineOf(renderBrief({ ...SPEC, stopAt: "start+200k" }), "STOP AT:"), `STOP AT: ${WORKER_STOP()}`);
   const fw = ctx.firstTurnK.worker;
-  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx, false), `STOP AT: ${ctx.caps.worker} fits (start+150k resolves to ~${fw + 150}k, past the worker cap ${ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)`);
+  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+200k\n", ctx, false), `STOP AT: ${ctx.caps.worker} fits (start+200k resolves to ~${fw + 200}k, past the worker cap ${ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)`);
   assert.equal(stopAtAdvice(`ISSUE 1\nROLE: worker\nSTOP AT: ${ctx.caps.worker}\n`, ctx, false), null);
   assert.equal(stopAtAdvice(`TASK s\nROLE: pr-sentinel\nSTOP AT: ${SENTINEL_STOP_AT}\n`, ctx), null);
 });
 
 // D-#13836 (#13836, 2026-12-19): the window numbers move together. autocompactK is the threshold a session reports
-// (autocompact_state: effective_window = window − reserve, threshold = effective × pct), measured 210k on the 300k pin;
+// (autocompact_state: effective_window = window − reserve, threshold = effective × pct), measured 210k on the 300k pin, 285k on the 400k pin since #13836;
 // a new pin re-derives it here, and the cap test above then names every cap that no longer fits.
 test("D-#13836: fleet-roles autocompactK is (windowK − reserveK) × autocompactPct, and the sentinel sits a margin under the ceiling", () => {
   const ctx = contextCaps();
@@ -2223,22 +2223,22 @@ test("#13441: compactStop roles stop at compaction N once the hooks read it; sta
   for (const role of Object.keys(ctx.compactStop)) assert.ok(ctx.caps[role], `${role} keeps a start+<N>k fallback`);
   for (const role of ["shepherd", "sentinel", "orchestrator"]) assert.equal(ctx.compactStop[role], undefined, `${role} is unchanged`);
   const w = (stopAt, live, role = "worker") => fitStopAt({ role, stopAt }, ctx, live);
-  assert.deepEqual(w("start+85k", true), { stopAt: "compaction 2 (fallback start+85k)", fitted: true, role: "worker", compactStop: 2, fallback: "start+85k", from: "start+85k" });
-  assert.equal(w("compaction 1", true).stopAt, "compaction 1 (fallback start+85k)", "a tighter count stands");
-  assert.equal(w("compaction 5", true).stopAt, "compaction 2 (fallback start+85k)", "a looser count is fitted");
-  assert.equal(w("compaction 2 (fallback start+85k)", true).fitted, false);
-  assert.equal(w("start+85k", true, "groomer").stopAt, "compaction 2 (fallback start+85k)");
-  assert.equal(fitStopAt({ kind: "SYNC", role: "sync worker", stopAt: "start+85k" }, ctx, true).stopAt, "compaction 2 (fallback start+85k)");
+  assert.deepEqual(w("start+85k", true), { stopAt: "compaction 2 (fallback start+160k)", fitted: true, role: "worker", compactStop: 2, fallback: "start+160k", from: "start+85k" });
+  assert.equal(w("compaction 1", true).stopAt, "compaction 1 (fallback start+160k)", "a tighter count stands");
+  assert.equal(w("compaction 5", true).stopAt, "compaction 2 (fallback start+160k)", "a looser count is fitted");
+  assert.equal(w("compaction 2 (fallback start+160k)", true).fitted, false);
+  assert.equal(w("start+85k", true, "groomer").stopAt, "compaction 2 (fallback start+160k)");
+  assert.equal(fitStopAt({ kind: "SYNC", role: "sync worker", stopAt: "start+85k" }, ctx, true).stopAt, "compaction 2 (fallback start+160k)");
   assert.equal(w("start+85k", false).stopAt, "start+85k", "hooks not live: the fallback");
-  assert.equal(w("compaction 2", false).stopAt, "start+85k", "a compaction spec without the hooks falls back to the cap");
+  assert.equal(w("compaction 2", false).stopAt, "start+160k", "a compaction spec without the hooks falls back to the cap");
   assert.equal(w("start+85k", true, "pr-shepherd").stopAt, "start+85k", "the shepherd keeps its cap");
   assert.equal(w("140k", true, "pr-sentinel").stopAt, "140k", "the sentinel keeps its own");
   // the brief line is one context-cap.py and lint read
-  const line = "STOP AT: compaction 2 (fallback start+85k)";
+  const line = "STOP AT: compaction 2 (fallback start+160k)";
   assert.deepEqual(lintBrief(renderBrief(SPEC).replace(/^STOP AT:.*$/m, line)), [], "lint accepts the compaction form");
   assert.equal(stopAtAdvice(`ISSUE 1\nROLE: worker\n${line}\n`, ctx, true), null);
-  assert.match(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+85k\n", ctx, true), /^STOP AT: compaction 2 \(fallback start\+85k\) fits \(a worker compacts in place/);
-  assert.match(stopAtAdvice(`ISSUE 1\nROLE: worker\n${line}\n`, ctx, false), /^STOP AT: start\+85k fits \(compaction 2 needs the compact-stop hooks live/);
+  assert.match(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+85k\n", ctx, true), /^STOP AT: compaction 2 \(fallback start\+160k\) fits \(a worker compacts in place/);
+  assert.match(stopAtAdvice(`ISSUE 1\nROLE: worker\n${line}\n`, ctx, false), /^STOP AT: start\+160k fits \(compaction 2 needs the compact-stop hooks live/);
   // spec shape: the compaction form is a valid stopAt; a sentinel may not carry it (it rotates at an absolute cap)
   assert.ok(!specProblems({ ...SPEC, stopAt: "compaction 2" }).some((p) => /stopAt/.test(p)));
   assert.ok(specProblems({ ...SPEC, stopAt: "compaction 0" }).some((p) => /stopAt must read/.test(p)));

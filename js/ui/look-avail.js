@@ -164,8 +164,6 @@ const LookAvail = (function () {
     }
     if (id === "pause" && (k === "music" || k === "build") && v === "hide" && e.shortLandscape)
       return "Short landscape already hides this line.";
-    if (id === "select" && k === "names" && v === "all" && !compactNow("select", look, e))
-      return "Every tile already shows its name on this screen size.";
     if (id === "race" && k === "cols") {
       const two = cardW("race", look, e) >= f.twoColAt;
       if (v === "two" && two) return "AUTO already shows two columns here.";

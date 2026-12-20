@@ -167,6 +167,26 @@ test("every `owner: landing <owner>` example under .claude/skills carries `until
   assert.deepEqual(bad, [], `add \`until <ISO UTC>\` to:\n${bad.join("\n")}`);
 });
 
+// #14053 R-I8: imperative skill steps shed inline issue/decision cites; history lives in ## Why or DECISIONS.
+test("#14053: steward, dispatcher, fleet and steward push.md carry no inline provenance before ## Why", () => {
+  const PROV = /(?:\(#\d+|\bD-\d{3}\b|retro #|retro 20|Bryce,\s*20\d{2}|(?<!`)#\d{4,5}\b)/;
+  const files = [
+    ".claude/skills/steward/SKILL.md",
+    ".claude/skills/steward/references/push.md",
+    ".claude/skills/dispatcher/SKILL.md",
+    ".claude/skills/fleet/SKILL.md",
+  ];
+  const bad = [];
+  for (const f of files) {
+    const raw = text.get(f) ?? fs.readFileSync(path.join(ROOT, f), "utf8");
+    const head = raw.replace(/^---[\s\S]*?---\n/, "").split(/^## Why\b/m)[0];
+    head.split("\n").forEach((line, i) => {
+      if (PROV.test(line)) bad.push(`${f}:${i + 1}: ${line.trim().slice(0, 120)}`);
+    });
+  }
+  assert.deepEqual(bad, [], bad.join("\n"));
+});
+
 test("gen-cursor-rules refuses a source named like a hand-written rule before unlinking anything (#11447 G13)", async () => {
   // The refusal used to run after the orphan sweep, so a refused write had already deleted orphan .mdc files; and
   // --check mkdir'd .cursor/rules. Both run on a temp tree through run()'s `root`, never the repo's own rules.
