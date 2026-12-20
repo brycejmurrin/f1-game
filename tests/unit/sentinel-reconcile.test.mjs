@@ -138,6 +138,27 @@ test("tools-ci-04 F3: a --watch-file run whose reads failed writes no stamp, so 
   assert.deepEqual(part.writes, [], "one read failed: no stamp either");
 });
 
+test("--watch-file --json keeps green CI and retries an unreadable commit status on the next wake", async () => {
+  const watch = "scratch/sentinel/watch.txt", status = `commits/${GREEN}/status`;
+  const argv = ["--watch-file", watch, "--json"];
+  const readFile = (f) => f === watch ? "#10211\n#10200\n" : files(null)(f);
+  const partial = { ...FIXTURES };
+  delete partial[status];
+  const failed = await run(argv, partial, readFile, { now: () => T0 });
+  assert.equal(failed.code, 3);
+  assert.equal(failed.calls.filter((c) => c === status).length, 1);
+  const { rows, errors } = JSON.parse(failed.out.join("\n"));
+  assert.deepEqual(errors, ["PR #10211 commit status: HTTP 404"]);
+  assert.deepEqual(rows.map((r) => [r.number, r.state, r.ci]), [[10211, "draft", "passed"], [10200, "merged", "-"]]);
+  assert.deepEqual(failed.writes, []);
+
+  const retry = await run(argv, FIXTURES, readFile, { now: () => T0 + 1000 });
+  assert.equal(retry.code, 0);
+  assert.equal(retry.calls.filter((c) => c === status).length, 1);
+  assert.deepEqual(JSON.parse(retry.out.join("\n")).errors, []);
+  assert.deepEqual(retry.writes, [["scratch/sentinel/last-reconcile", "2026-12-14T18:00:01.000Z\n"]]);
+});
+
 test("PR numbers alone (an event read, HOW 2) neither stamp nor skip", async () => {
   const r = await run(["10200"], FIXTURES, files("2026-12-14T17:50:00.000Z"), { now: () => T0 });
   assert.deepEqual([r.code, r.calls, r.writes], [0, ["pulls/10200"], []]);
