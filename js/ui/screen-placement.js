@@ -327,10 +327,12 @@ window.ScreenPlacement = (function () {
         }
         // BUTTON WIDTH sizes chips, tabs and steppers, never a block action: a full-row
         // .bigbtn or a panel's own button (DOWNLOAD BACKUP in a tabpanel) shrank to a
-        // 100 px chip in portrait (#14018 N4). BUTTON HEIGHT still reaches every button.
-        const put = (sel, css) => css.length && rules.push(scope + sel + ',' + scope + ' ' + sel + '{' + css.map(d => d + ' !important').join(';') + '}');
-        put(buttons + ':not(.bigbtn, [role="tabpanel"] > *, .pm-group > *)', style);
-        if (fields.buttonHeight) put(buttons, ['min-height:max(' + fields.buttonHeight + 'px,' + tap + ',var(--tap-paint,44px))']);
+        // 100 px chip in portrait (#14018 N4). A region that IS one button (Race Settings
+        // "start" = #rs-go) was picked by hand and keeps its width. BUTTON HEIGHT still
+        // reaches every button.
+        const put = (self, inner, css) => css.length && rules.push(scope + self + ',' + scope + ' ' + inner + '{' + css.map(d => d + ' !important').join(';') + '}');
+        put(buttons, buttons + ':not(.bigbtn, [role="tabpanel"] > *, .pm-group > *)', style);
+        if (fields.buttonHeight) put(buttons, buttons, ['min-height:max(' + fields.buttonHeight + 'px,' + tap + ',var(--tap-paint,44px))']);
       }
     }
     if (!sheet) {

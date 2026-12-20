@@ -722,9 +722,10 @@ test("BUTTON WIDTH leaves block actions their width; BUTTON HEIGHT still reaches
   [...selector].forEach((ch, i) => { depth += ch === "(" ? 1 : ch === ")" ? -1 : 0; if (ch === "," && !depth) { parts.push(selector.slice(from, i)); from = i + 1; } });
   parts.push(selector.slice(from));
   assert.equal(parts.length, 2, "the region itself and its descendants");
-  for (const part of parts) {
-    assert.equal(part.slice(-46), ':not(.bigbtn, [role="tabpanel"] > *, .pm-group > *)'.slice(-46), "every width target excludes block actions: " + part);
-  }
+  // A region that IS a button was picked by hand (Race Settings "start" = #rs-go .bigbtn,
+  // appearance-orientation.spec): it keeps its width; only buttons inside a region skip.
+  assert.equal(parts[0].includes(":not(.bigbtn"), false, "the region's own button takes BUTTON WIDTH: " + parts[0]);
+  assert.equal(parts[1].slice(-46), ':not(.bigbtn, [role="tabpanel"] > *, .pm-group > *)'.slice(-46), "descendant width targets exclude block actions: " + parts[1]);
   assert.equal(wide[0].includes("min-height"), false, "height is a separate rule");
   const tall = rules.filter(r => r.includes("min-height:max(60px"));
   assert.equal(tall.length, 1);
