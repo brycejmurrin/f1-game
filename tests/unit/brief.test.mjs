@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, boardPrefetch, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
+import { main, sendNotes, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, boardPrefetch, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines, compactStopLive, COMPACT_STOP_MARK, COMPACT_STOP_HOOKS } from "../../tools/ci/brief.mjs";
@@ -854,9 +854,22 @@ test("#11894 m1: with 2+ notes, `send` ends on a NEXT line carrying the id (a `t
   const api = (p) => (p === `issues/${ORCH_ISSUE}` ? { json: { comments: comments.length } } : { json: comments });
   const out = [];
   assert.equal(main(["send", "orchestrator", "DONE #1"], { api, log: (l) => out.push(l) }), 0, out.join("\n"));
-  assert.ok(out.filter((l) => l.startsWith("skipped: ")).length >= 2, out.join("\n"));
+  assert.equal(out.filter((l) => l.startsWith("skipped: ")).length, 0, "#13989 m3: a resolved send folds them");
+  assert.equal(out.at(-2), "note: 2 Board block(s) passed over (not this send's target; the send above resolved; --verbose lists them)", out.join("\n"));
   assert.equal(out.at(-1), `NEXT: send_message {session_id: "${owner}"}`);
   assert.ok(out.slice(-3).some((l) => l.includes(owner)));
+  const verbose = [];
+  assert.equal(main(["send", "orchestrator", "DONE #1", "--verbose"], { api, log: (l) => verbose.push(l) }), 0, verbose.join("\n"));
+  assert.equal(verbose.filter((l) => l.startsWith("skipped: ")).length, 2, "--verbose lists each");
+  assert.equal(verbose[2], "DONE #1", "--verbose is no message word");
+});
+
+test("#13989 m3: sendNotes folds skipped lines on a resolved send only", () => {
+  const sk = ["comment 1: a", "comment 2: b"];
+  assert.deepEqual(sendNotes({}, []), []);
+  assert.deepEqual(sendNotes({ warning: "w" }, sk), ["warning: w", "note: 2 Board block(s) passed over (not this send's target; the send above resolved; --verbose lists them)"]);
+  assert.deepEqual(sendNotes({}, sk, { ok: false }), ["skipped: comment 1: a", "skipped: comment 2: b"], "a failed send keeps each: they may say why");
+  assert.deepEqual(sendNotes({}, sk, { verbose: true }), ["skipped: comment 1: a", "skipped: comment 2: b"]);
 });
 
 test("#10511 H5-7: a Board over the page cap reads its newest pages and warns, never a silent cut", () => {

@@ -8664,7 +8664,7 @@ function tickBody(now) {
   if (photoSample && !netPlay.active()) {
     // Keep gamepad Back available while the sampled scene is frozen.
     Input.poll();
-    if ((typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null) === photoSample && photoSample.pump) render(0);
+    if ((typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null) === photoSample && photoSample.pump) render(0); if (typeof VisualShiftCues !== "undefined") VisualShiftCues.clear();   // no hud tick (#13993)
     return;
   }
   // Adaptive resolution: only govern while actively rendering a race. RenderRate.drew(): an interval after a skipped rAF carries no draw, so it is not evidence.
@@ -8687,7 +8687,7 @@ function tickBody(now) {
     return;
   }
   if ((paused || UiExperience.resumeHolding(dt)) && !netPlay.active()) {   // …or the solo RESUME countdown (js/ui/experience.js) still runs
-    director.tick(0);   // holds its shot; a camera picked in the pause menu still releases it
+    director.tick(0); if (typeof VisualShiftCues !== "undefined") VisualShiftCues.clear();   // holds its shot (a pause-menu camera still releases it); no hud tick (#13993)
     // Nothing downstream reads the pad's edge latches while we are parked here,
     // so drop them rather than let a pause-menu button-mash queue up and fire
     // in one burst on the first frame after RESUME (see Input.clearEdges). Kept through the countdown: RECOVER CAR's request waits it out.
