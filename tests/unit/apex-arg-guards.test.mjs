@@ -126,6 +126,16 @@ test("hudSecFlash() answers no_seam without GameHud.secFlash and passes its valu
   assert.equal(seam.hudSecFlash(), value);
 });
 
+test("hudFitSettled() answers no_seam without HudFit.fitSettled and passes its value through (#14061)", () => {
+  const G = { player: { px: 0 }, track: {}, cars: [] };
+  const bare = loadApex(G, {});
+  assert.equal(bare.hudFitSettled().error, "no_seam");
+  assert.equal(bare.hudFitSettled().settled, false);
+  const value = { ok: true, settled: true, dirty: false, settleTimer: false, pending: false, sinceFitMs: 3100 };
+  const seam = loadApex(G, { HudFit: { fitSettled: () => value } });
+  assert.equal(seam.hudFitSettled(), value);
+});
+
 // #11521: four hook edges from hunt #11363 (H1-H5).
 test("previewCam() refuses an empty-string frac, speed or lat (+\"\" is 0)", () => {
   const G = { track: { total: 5000 }, dbgCam: null };

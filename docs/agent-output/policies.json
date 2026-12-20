@@ -36,10 +36,20 @@
       "presentation": "shared-levels",
       "preserve": "Literal argv, no command-argument persistence, no implicit timeout, child cancellation ownership, separate stream retention, --read cursor/limits, full-mode compatibility."
     },
+    "tools/agent/assess-shepherd.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c5"
+    },
     "tools/agent/build-f1-dev-tools.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "@c4"
+    },
+    "tools/agent/hunter-state.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c5"
     },
     "tools/agent/inbox-store.mjs": {
       "action": "no-direct-output",
@@ -1146,6 +1156,11 @@
       "presentation": "native",
       "preserve": "DELTA / CEILING-HISTORY / CARVE lines for the current ratchet check; --changed scopes to touched files; writes nothing; exit 1 when a scoped row is over"
     },
+    "tools/ci/ratchet-fix-hint.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "FIX-HINT lines with the over-ceiling delta and the top 3 carve candidates per over row; --changed scopes to touched files; --json hints; writes nothing; exit 1 when a row is over"
+    },
     "tools/ci/rate-limit.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1505,6 +1520,11 @@
       "action": "artifact-first",
       "presentation": "shared-levels",
       "preserve": "@c9"
+    },
+    "tools/env/codex-cloud-gateway.py": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Keep dry-run plan, thread ID and direct URL receipts, turn status and exit code, tasks array, and fixed safe errors. Never expose SSH or ChatGPT credentials or raw transport diagnostics."
     },
     "tools/env/codex-cloud-history.py": {
       "action": "keep-native",

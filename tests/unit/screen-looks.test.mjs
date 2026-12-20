@@ -232,10 +232,11 @@ test("normalize: unknown keys dropped, junk enums read as shipped, ranges clamp 
   assert.deepEqual(plain(M.normalize("nope", {})), {});
 });
 
-test("#9538: TILE NAMES is AUTO / ALL / NONE; a saved SHOW reads AUTO and HIDE reads NONE", () => {
+test("#9538/#14016: TILE NAMES is SHARED FLAGS / ALL / NONE; a saved SHOW reads AUTO and HIDE reads NONE", () => {
   const { M } = boot();
   const knob = M.SCREENS.find((s) => s.id === "select").knobs.find((n) => n.k === "names");
-  assert.deepEqual(plain(knob.values.map(([v]) => v)), ["auto", "all", "none"]);
+  assert.deepEqual(plain(knob.values.map(([v]) => v)), ["auto", "all", "none"], "#14016: the STORED ids never change");
+  assert.deepEqual(plain(knob.values.map(([, l]) => l)), ["SHARED FLAGS", "ALL", "NONE"], "#14016: each label says what it does");
   assert.equal(knob.def, "auto");
   assert.equal(M.normalize("select", { names: "show" }).names, "auto");
   assert.equal(M.normalize("select", { names: "hide" }).names, "none");
@@ -554,9 +555,10 @@ test("availability: the pure checks answer the measured phone no-ops, and only t
     [A.env(844, 390, 0.7, true), "race", "density", "tight", null, ""],
     [P, "pause", "music", "hide", null, "Short landscape"], [P, "pause", "build", "hide", null, "Short landscape"],
     [D, "pause", "music", "hide", null, ""],
-    // #9538: ALL only differs from AUTO on a compact strip; NONE always differs (it hides the shared-flag names too).
-    [P, "select", "names", "all", null, ""], [P, "select", "names", "all", { density: "roomy" }, ""], [Mo, "select", "names", "all", { density: "roomy" }, "already shows its name"],
-    [D, "select", "names", "all", null, "already shows its name"], [P, "select", "names", "none", null, ""], [D, "select", "names", "none", null, ""],
+    // #14016: ALL names every tile in full at every density (a roomy name wraps instead of ellipsizing), so it is
+    // never greyed; NONE always differs (it hides the shared-flag names too).
+    [P, "select", "names", "all", null, ""], [P, "select", "names", "all", { density: "roomy" }, ""], [Mo, "select", "names", "all", { density: "roomy" }, ""],
+    [D, "select", "names", "all", null, ""], [P, "select", "names", "none", null, ""], [D, "select", "names", "none", null, ""],
     [P, "race", "cols", "two", null, "two columns"], [P, "race", "cols", "one", null, ""], [P, "race", "cols", "two", { w: 60 }, ""],
     [P, "career", "layout", "stacked", null, "already stacks"], [P, "career", "layout", "split", null, "phone-sized window keeps the stacked"],
     [Mo, "career", "layout", "split", null, ""],
@@ -707,6 +709,31 @@ test("region preview uses viewport coordinates at UI zoom and keeps width indepe
   assert.equal(store.value, undefined);
   model.restore("garage");
   assert.equal(sheets.size, 0);
+});
+
+test("BUTTON WIDTH leaves block actions their width; BUTTON HEIGHT still reaches them (#14018 N4)", () => {
+  // Bryce's pm-panel-files portrait buttonWidth=29.8 shrank DOWNLOAD BACKUP (a tabpanel's
+  // own button) to a 100 px chip: the width rule must skip .bigbtn and a panel's own buttons.
+  const { model, sheets } = bootPlacement(true, { settings: { root: "#pmsettings", regions: { files: { selector: "#pm-panel-files" } } } });
+  model.apply("settings", { files: { buttonWidth: 29.8, buttonHeight: 60 } });
+  const rules = [...sheets][0].textContent.split("\n");
+  const wide = rules.filter(r => r.includes("width:29.8%"));
+  assert.equal(wide.length, 1, "one width rule");
+  const selector = wide[0].slice(0, wide[0].indexOf("{"));
+  const parts = []; let depth = 0, from = 0;
+  [...selector].forEach((ch, i) => { depth += ch === "(" ? 1 : ch === ")" ? -1 : 0; if (ch === "," && !depth) { parts.push(selector.slice(from, i)); from = i + 1; } });
+  parts.push(selector.slice(from));
+  assert.equal(parts.length, 2, "the region itself and its descendants");
+  // A region that IS a button was picked by hand (Race Settings "start" = #rs-go .bigbtn,
+  // appearance-orientation.spec): it keeps its width; only buttons inside a region skip.
+  assert.equal(parts[0].includes(":not(.bigbtn"), false, "the region's own button takes BUTTON WIDTH: " + parts[0]);
+  assert.equal(parts[1].slice(-46), ':not(.bigbtn, [role="tabpanel"] > *, .pm-group > *)'.slice(-46), "descendant width targets exclude block actions: " + parts[1]);
+  assert.equal(wide[0].includes("min-height"), false, "height is a separate rule");
+  const tall = rules.filter(r => r.includes("min-height:max(60px"));
+  assert.equal(tall.length, 1);
+  assert.equal(tall[0].includes(":not(.bigbtn"), false, "BUTTON HEIGHT still applies to block actions");
+  model.apply("settings", { files: { buttonHeight: 60 } });
+  assert.equal([...sheets][0].textContent.includes("width:"), false, "no width rule without buttonWidth");
 });
 
 test("Garage camera placement forwards its scale to the fixed touch controls and clears it on reset", () => {

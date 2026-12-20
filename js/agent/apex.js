@@ -1875,14 +1875,19 @@ const api = {
   },
   carEffects() {
     if (!G.player) return null;
-    const brakeGlowThreshold = 0.05;
     const brakeHeat = +(G.player.brakeHeat || 0);
+    // Player lensD2 is 0 every frame, so the ring cue matches drawPlayerWheels.
+    const brakeCueTag = CarWheels.brakeCue(0, 1, 2);
+    const ringOk = CarWheels.brakeRingOk(brakeHeat, brakeCueTag);
+    const brakeGlowThreshold = CarWheels.BRAKE_RING_HEAT_MIN;
     return {
       exhaustFlame: (G.player.exhaustPop || 0) > 0.05,
-      brakeGlow: brakeHeat > brakeGlowThreshold,
+      brakeGlow: ringOk,
+      brakeRingEmissive: ringOk ? +CarWheels.brakeRingEmissive(brakeHeat).toFixed(4) : 0,
+      brakeRingAlpha: ringOk ? +CarWheels.brakeRingAlpha(brakeHeat).toFixed(4) : 0,
       ersDeploy: isErsDeploying(G.player),
       gridLights: G.state === "count", gridStrobe: G.state === "count" && CarMesh.gridStrobe(G.countT),
-      boostFlame: false,
+      boostFlame: false,   // getBoostFlame mesh only; no race draw yet
       brakeHeat,
       brakeGlowThreshold,
     };
@@ -2095,6 +2100,8 @@ const api = {
     }
     return GameHud.secFlash();
   },
+  // hudFitSettled() — HudFit.fitSettled(): the HUD fit owes no re-fit, a capture may shoot (#14061).
+  hudFitSettled: () => (typeof HudFit === "undefined" || !HudFit.fitSettled ? { ok: false, error: "no_seam", settled: false } : HudFit.fitSettled()),
   // audio() — the engine voice, the player tune and the layer switches in one
   // read. `debug` is GameAudio.probe.debug()'s existing bundle; the rest is the tuner
   // surface (js/audio/engine.js), which had no hook at all before it had a UI.

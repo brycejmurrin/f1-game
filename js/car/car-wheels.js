@@ -23,6 +23,18 @@ const CarWheels = (function () {
   function brakeCue(lensD2, ringM2, flareM2) {
     return lensD2 < ringM2 ? "ring" : lensD2 < flareM2 ? "flare" : null;
   }
+  // Brake-ring draw gate and ramp (queued rings in drawPlayerWheels): one home so
+  // __apex.carEffects() and CARVIEW.effects report what the draw uses.
+  const BRAKE_RING_HEAT_MIN = 0.05;
+  function brakeRingOk(heat, cue) {
+    return (heat || 0) > BRAKE_RING_HEAT_MIN && cue === "ring";
+  }
+  function brakeRingEmissive(heat) {
+    return 0.30 + 0.70 * (heat || 0);
+  }
+  function brakeRingAlpha(heat) {
+    return Math.min(1, 0.25 + (heat || 0) * 0.9);
+  }
   // A POSED car's arc, k (1/m, +k = LEFT), from its heading change per metre travelled (#12751): a
   // WATCH & DRIVE puppet skips updateCar, so nothing else measures the bend it drives. memo {s, h} is the
   // last anchor (per car); a step under 0.5 m keeps the last k, and a seek (back, or over 40 m: no one-frame
@@ -1221,7 +1233,7 @@ const CarWheels = (function () {
         // Hot brake discs: an emissive ring floating just off the outer wheel face,
         // ramping with the render-only brakeHeat (bright orange → blooms when hot).
         const heat = c.brakeHeat || 0;
-        const ringOk = heat > 0.05 && cue === "ring";
+        const ringOk = brakeRingOk(heat, cue);
         // The COMPOUND'S STRIPE on the sidewall (getCompoundRing): the record
         // the car runs on, so a fresh set reads as what it is the moment the
         // stop fits it. Opaque, queued with the fixed layers.
@@ -1245,8 +1257,8 @@ const CarWheels = (function () {
           // after all the opaque wheels, which is both correct and one VAO bind
           // for the whole car instead of one per ring (getBrakeRing is a single
           // shared mesh).
-          _rqEmis[_rqN] = 0.30 + 0.70 * heat;
-          _rqAlpha[_rqN] = Math.min(1, 0.25 + heat * 0.9);
+          _rqEmis[_rqN] = brakeRingEmissive(heat);
+          _rqAlpha[_rqN] = brakeRingAlpha(heat);
           _rqMesh[_rqN] = null;   // the brake ring
           _rqN++;
         } else if (flareA > 0 && wd.front) farFlare(side, heatF, flareA);
@@ -1279,6 +1291,9 @@ const CarWheels = (function () {
       advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn, steerFrac };
   }
 
-  return { create, tints, createGarage, createRaceWheels, phaseStep, wrapPhase, brakeCue, poseArc, WHEEL_R };
+  return {
+    create, tints, createGarage, createRaceWheels, phaseStep, wrapPhase, brakeCue, poseArc, WHEEL_R,
+    BRAKE_RING_HEAT_MIN, brakeRingOk, brakeRingEmissive, brakeRingAlpha,
+  };
 })();
 Object.freeze(CarWheels);

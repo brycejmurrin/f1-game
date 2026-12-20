@@ -51,3 +51,28 @@ Read when your brief opens `TASK hunt-<slice>` (role `hunter`). The core every f
   or a poll loop; run long reads in the background and end the turn, and the completion notification wakes you.
 - **STOP AT:** post the ledger comment with what is verified so far (unverified rows marked so), then send the
   `LEDGER_END` lines and stop.
+
+## Codex maintenance parent
+
+Only run an authorized cycle. This parent owns bookkeeping and integration. Its hunters remain read-only.
+Use dispatcher admission, including the intake cap, before launching. Reconcile the trusted deploy revision,
+open and closed branches, holds, claims and leases first. Use a fixed cycle ID and branch per scheduled slot.
+Resume the active cycle before starting another. A missing journal on another computer is not proof of a free slot.
+
+Run `node tools/agent/hunter-state.mjs read` in the parent checkout. Pass a full JSON entry on stdin to
+`node tools/agent/hunter-state.mjs record <revision>` using the revision just read. The Git common directory
+holds local history across worktrees. Another writer winning the revision means stop and reconcile.
+Never store secrets, raw PR text or commands. Verify live evidence after each restart. Use PR Plan and
+Hand-off for remote recovery. Check independently for work in flight before resuming a worker.
+
+1. Reserve `scout` with cycle, owner (parent session), base (full SHA), phase and next (one action).
+   Use prior-art-scout, code-hunter per disjoint slice, then independent finding-verifier. The parent plans.
+2. Record `verified` with one stable finding ID and proof of reproduction. Keep these fields on subsequent
+   records. If nothing qualifies, record `done`. Report remaining findings without dispatching more work.
+3. Record `working` before dispatch. Follow [native delegation](../../dispatcher/references/other-hosts.md#native-codex-delegation).
+   Use a clean registered worktree, exact base and paths, READY/GO, a red regression and a passing fix.
+   Parent checks all paths and records `review` for independent pr-reviewer and the local floor.
+4. Only with permission, the parent pushes one reviewed change and opens one PR. Record `draft` with
+   numeric pr and full head. Recheck GitHub before every transition. A draft stays active until closure,
+   merge or verified transfer. Retain pr and head in the final `done` receipt. No automatic retries,
+   issue posting, labels or shipping from this workflow. Keep blocked work active with next explaining why.

@@ -30,19 +30,18 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
   open PRs with their heads, leases and owners.
 - Steering: `priority` on an issue or PR goes first (who may add it: steward
   [`references/labels.md`](../steward/references/labels.md) `priority` row); `dispatch:merge-pause` on the Dispatch
-  issue (#3899) stops `land.yml` arming.
-- The Board is issue #1780: the orchestrator posts `tip-red:` bulletins there; `tip-alarm.yml` posts the tip's red
+  issue stops `land.yml` arming.
+- The Board is the orchestrator bulletin issue: the orchestrator posts `tip-red:` bulletins there; `tip-alarm.yml` posts the tip's red
   and green notes and labels it `deploy:red`.
 - A fleet retro (sync conflict replay, queue waits, train boarding, transcript tallies; `retro-stats.mjs`):
   a launched `retro` role, skill `fleet` [`references/retro.md`](../fleet/references/retro.md); issue grooming is the
   `groomer` role, [`references/groomer.md`](../fleet/references/groomer.md).
 - Context thresholds (per-role caps, `tests/data/fleet-roles.json`) and
-  orchestrator rotation on a lineage need: [`references/rotation.md`](references/rotation.md) §Threshold (D-068).
+  orchestrator rotation on a lineage need: [`references/rotation.md`](references/rotation.md) §Threshold.
 
 ## Session or subagent
 
-The one home for this rule (Bryce, 2026-12-12 ~03:05Z; the shepherd's backup scope Bryce 2026-12-18 ~01:57Z, which
-supersedes D-089 R1). The standing PR sentinel and PR shepherd are ALWAYS sessions: the orchestrator launches each as
+The standing PR sentinel and PR shepherd are ALWAYS sessions: the orchestrator launches each as
 its OWN session (`brief.mjs render`, then the launch; the orchestrator is the parent), one of each per account,
 recorded as `sentinel:` / `shepherd:` lines in its ```orchestrator block. The sentinel is capped by spend and age
 (skill `fleet` [sentinel.md](../fleet/references/sentinel.md) §Rotation). The shepherd is a BACKUP: workers ship their
@@ -55,10 +54,9 @@ shepherd spawns, not the shepherd session.
 
 ## Model choice
 
-The one home for which model a launch runs on (Bryce, 2026-12-10 06:57Z, #10182, D-072). The spec's `model` is
-`inherited`, `opus`, `sonnet`, `haiku`, `fable` or a `claude-…` id, for any role. Every launch names it: `render`
+The spec's `model` is `inherited`, `opus`, `sonnet`, `haiku`, `fable` or a `claude-…` id, for any role. Every launch names it: `render`
 refuses a spec with no `model` (nor a role row's), so each sent brief carries a `MODEL:` line, and `spec` proposes
-`sonnet` when every OWNED path is under `docs/` or ends in `.md`, else `inherited` (#10551). A pick that is not
+`sonnet` when every OWNED path is under `docs/` or ends in `.md`, else `inherited`. A pick that is not
 Opus-tier and not the role row's own (`tests/data/fleet-roles.json`: `sync` runs sonnet) needs a one-line `modelWhy`:
 `brief.mjs render` refuses without it, prints it in the LAUNCH block, and sends `MODEL: <model> — <why>`; a launch
 below Opus also gets an `ESCALATE:` line (hand back for a relaunch on inherited at a STOP, a second red on one test,
@@ -80,6 +78,7 @@ a conflict in `js/` ([`sync-worker.md`](../steward/references/sync-worker.md) §
 
 The launch and message tools per host, and an orchestrator on Codex or Cursor (no session launch or message: GitHub is
 the whole bus, Bryce launches): [`references/other-hosts.md`](references/other-hosts.md).
+
 Channels, `land` lanes, relayed grants and a shared phone, from a five-worker run:
 [`references/sibling-sessions.md`](references/sibling-sessions.md).
 
@@ -99,3 +98,7 @@ Channels, `land` lanes, relayed grants and a shared phone, from a five-worker ru
 
 Editing this skill's tools: `node --test tests/unit/status-board.test.mjs tests/unit/ready-sweep*.test.mjs
 tests/unit/brief*.test.mjs`.
+
+## Why
+
+Board issue number, model-tier defaults, sentinel versus shepherd scope, and orchestrator rotation thresholds are recorded in `docs/DECISIONS.md` and `docs/notes/` orchestration notes; cite those rows instead of inline issue ids here.

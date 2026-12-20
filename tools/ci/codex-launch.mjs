@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // codex-launch.mjs — a Codex orchestrator's worker launch (D-083 (1), #12915): claim, admit-capped
-// `codex cloud exec`, the task URL as the receipt on the claim, a release when the launch fails.
-// @doc Codex orchestrator launch (D-083): claim the issue, admit-capped `codex cloud exec`, task URL into the claim.
+// Cloud exec, the task URL as the receipt on the claim, and a release when the launch fails.
+// @doc Launch a claimed Codex Cloud worker through the pinned gateway or legacy CLI and record its URL.
 // @section runner
 // @skill dispatcher
 //
-//   node tools/ci/codex-launch.mjs --issue <n> --env <id> [--base <branch>] [--admit N] [--brief-file <f>]
-//                                  [--attempts N] [--dry-run]
-//   node tools/ci/codex-launch.mjs --status [--issue <n>]
+//   node tools/ci/codex-launch.mjs --issue <n> [--env <id>] [--base <branch>] [--admit N] [--brief-file <f>]
+//                                  [--attempts N] [--transport gateway|cli] [--dry-run]
+//   node tools/ci/codex-launch.mjs --status [--issue <n>] [--transport gateway|cli]
 //
 // Launch, in order (each step stops the run on a refusal or error):
 //   1. admit: `--admit N` (or $APEX_ADMIT, brief.mjs admitArg), else the `admit N` line `node tools/ci/status-board.mjs`
@@ -17,15 +17,14 @@
 //      claim blocks it (open-pr.mjs claimState: releases void, scoped claims do not block). A `claimed` label with no
 //      live claim behind it is label-only and does not refuse.
 //   3. posts `claims #<n> — codex:pending` and adds `claimed`.
-//   4. runs `codex cloud exec --env <id> --branch <base> [--attempts N] "<brief>"`; the CLI prints only the task URL.
+//   4. launches through the pinned gateway when configured, otherwise through the legacy CLI.
 //      The brief is `--brief-file` (e.g. `brief.mjs render` output), else a short default naming the issue and the
 //      worker's branch `codex/<n>-<slug>`.
-//   5. edits the claim to `claims #<n> — codex:<task id>` plus the task URL (the receipt; steer it on GitHub only,
-//      the CLI cannot message a cloud task).
+//   5. edits the claim to `claims #<n> — codex:<task id>` plus the task URL (the receipt).
 //   On a launch error (non-zero exit or no URL printed) it posts `releases #<n> — codex:pending` and removes `claimed`
 //   (exit 3).
 // `--dry-run` reads nothing and writes nothing: it prints every gh and codex call it would make, in order.
-// `--status` runs `codex cloud list --json` and prints one line per task; with `--issue <n>` it maps that issue's live
+// `--status` lists through the selected transport and prints one line per task; with `--issue <n>` it maps that issue's live
 // `codex:<task>` claims to their task status.
 //
 // GitHub writes go through `gh api` REST (D-063); `$GH_BIN` and `$CODEX_BIN` name the binaries (tests use stubs).
@@ -45,10 +44,10 @@ import { withFooter } from "./lib/write-guard.mjs";
 import { codexHome } from "./vendor-doctor.mjs";
 
 export const PENDING = "codex:pending";
-export const USAGE = "usage: node tools/ci/codex-launch.mjs --issue <n> --env <id> [--base <branch>] [--admit N] [--brief-file <f>] [--attempts N] [--dry-run]\n"
-  + "       node tools/ci/codex-launch.mjs --status [--issue <n>]";
+export const USAGE = "usage: node tools/ci/codex-launch.mjs --issue <n> [--env <id>] [--base <branch>] [--admit N] [--brief-file <f>] [--attempts N] [--transport gateway|cli] [--dry-run]\n"
+  + "       node tools/ci/codex-launch.mjs --status [--issue <n>] [--transport gateway|cli]";
 
-const VALUES = ["--issue", "--env", "--base", "--admit", "--brief-file", "--attempts"];
+const VALUES = ["--issue", "--env", "--base", "--admit", "--brief-file", "--attempts", "--transport"];
 const BOOLS = ["--dry-run", "--status", "--help", "-h"];
 /** argv → {values, flags} or {error}. `--k v` and `--k=v`. Pure. */
 export function parseArgs(argv) {
@@ -66,15 +65,28 @@ export function parseArgs(argv) {
 
 /** The task id a `codex cloud exec` URL names (its last path segment), else "". Pure. */
 export const taskIdOf = (url) => (/^https?:\/\/\S+/.test(String(url || "")) ? String(url).replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop() : "");
-/** The task URL in `codex cloud exec` stdout: the last line that is an http(s) URL, else "". Pure. */
-export const taskUrlOf = (stdout) => String(stdout || "").split(/\r?\n/).map((l) => l.trim()).filter((l) => /^https?:\/\/\S+$/.test(l)).pop() || "";
+/** The task URL in a legacy CLI line or a JSON gateway receipt. Pure. */
+export const taskUrlOf = (stdout) => {
+  let url = "";
+  for (const line of String(stdout || "").split(/\r?\n/)) {
+    const text = line.trim();
+    if (/^https?:\/\/\S+$/.test(text)) url = text;
+    else if (text.startsWith("{")) {
+      try {
+        const candidate = JSON.parse(text)?.url;
+        if (typeof candidate === "string" && /^https?:\/\/\S+$/.test(candidate)) url = candidate;
+      } catch { /* Ignore non-receipt output. */ }
+    }
+  }
+  return url;
+};
 /** The `admit N` count in status-board.mjs output, else NaN. Pure. */
 export const admitFromBoard = (text) => { const m = /^admit (\d+)\b/m.exec(String(text || "")); return m ? Number(m[1]) : NaN; };
 /** The worker's branch for issue n: `codex/<n>-<slug of the title>` (Steward §Codex). Pure. */
 export const branchFor = (n, title) => `codex/${n}-${String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "task"}`;
 
 export const claimBody = (n) => withFooter(`claims #${n} — ${PENDING}`, "codex");
-export const receiptBody = (n, url) => withFooter(`claims #${n} — codex:${taskIdOf(url) || "<task id>"}\n\nCodex Cloud task: ${url} (D-083; steer it on GitHub only)`, "codex");
+export const receiptBody = (n, url) => withFooter(`claims #${n} — codex:${taskIdOf(url) || "<task id>"}\n\nCodex Cloud task: ${url} (D-083)`, "codex");
 export const releaseBody = (n, why) => withFooter(`releases #${n} — ${PENDING}\n\nThe Codex Cloud launch failed: ${why}`, "codex");
 
 /** The default brief when no --brief-file is given. Pure. */
@@ -126,6 +138,10 @@ export const calls = {
   board: () => ["tools/ci/status-board.mjs"],
 };
 
+const GATEWAY = "tools/env/codex-cloud-gateway.py";
+const savedEnvId = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}~asenvcfg_[a-z\d_-]+$/i;
+const gatewayBrief = (base, brief) => `Target base branch: ${base}. Verify your checkout is based on origin/${base} before starting work, and use ${base} as the PR base.\n\n${brief}`;
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 /** The default runner: spawnSync, no shell, stdout/stderr as text. */
 export const spawnRun = (bin, args, env = process.env) => {
@@ -138,6 +154,7 @@ export function parseJson(text) {
   if (!t) return null;
   try { return JSON.parse(t); } catch { return t.split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l)); }
 }
+const asRows = (value) => Array.isArray(value) ? value : value == null ? [] : [value];
 const firstLine = (s) => String(s || "").trim().split(/\r?\n/)[0].slice(0, 200);
 class StepError extends Error {}
 
@@ -147,35 +164,56 @@ export function main(argv, { env = process.env, run = spawnRun, log = console.lo
   if (a.flags.has("--help") || a.flags.has("-h")) { log(USAGE); return 0; }
   const v = a.values, dry = a.flags.has("--dry-run");
   const GH = env.GH_BIN || "gh", CODEX = env.CODEX_BIN || "codex";
+  const transport = v["--transport"];
+  if (transport && transport !== "gateway" && transport !== "cli") {
+    log("codex-launch: --transport must be gateway or cli"); return 1;
+  }
+  const gateway = transport === "gateway" || (!transport && env.APEX_GATEWAY_HOST && !env.CODEX_BIN);
+  const cloudBin = gateway ? "python3" : CODEX;
+  const launchWhat = gateway ? "codex-cloud-gateway exec" : "codex cloud exec";
+  const listWhat = gateway ? "codex-cloud-gateway list" : "codex cloud list";
+  const listArgs = gateway ? [GATEWAY, "list", "--json", ...(v["--env"] ? ["--env", v["--env"]] : [])] : calls.list();
+  const environmentId = v["--env"] || env.APEX_CODEX_CLOUD_ENV_ID;
   const n = v["--issue"];
   if (n != null && !/^\d{1,7}$/.test(n)) { log(`codex-launch: --issue ${n} is not an issue number\n${USAGE}`); return 1; }
-  const home = codexHome(env), codexEnv = home ? { ...env, CODEX_HOME: home } : env;
+  const home = gateway ? null : codexHome(env), codexEnv = home ? { ...env, CODEX_HOME: home } : env;
   const step = (bin, args, what) => {
     const r = run(bin, args, bin === CODEX ? codexEnv : env);
     if (r.status !== 0) throw new StepError(`${what} failed (exit ${r.status}): ${firstLine(r.stderr || r.stdout)}`);
     return r.stdout;
   };
-  const gh = (args, what) => parseJson(step(GH, args, what));
+  const jsonStep = (bin, args, what) => {
+    const stdout = step(bin, args, what);
+    try { return parseJson(stdout); } catch { throw new StepError(`${what} returned invalid JSON`); }
+  };
+  const gh = (args, what) => jsonStep(GH, args, what);
 
   if (a.flags.has("--status")) {
-    if (dry) { log(shellLine(CODEX, calls.list())); if (n) log(shellLine(GH, calls.comments(n))); return 0; }
+    if (dry) { log(shellLine(cloudBin, listArgs)); if (n) log(shellLine(GH, calls.comments(n))); return 0; }
     try {
-      const j = parseJson(step(CODEX, calls.list(), "codex cloud list"));
+      const j = jsonStep(cloudBin, listArgs, listWhat);
       const tasks = Array.isArray(j) ? j : Array.isArray(j?.tasks) ? j.tasks : [];
       if (!n) { for (const t of tasks) log(`${t.id} ${t.status} ${t.environment_id || "-"} ${t.url || ""}`); log(`= codex-launch --status: ${tasks.length} task${tasks.length === 1 ? "" : "s"}`); return 0; }
-      const live = claimState(gh(calls.comments(n), `read #${n} comments`) || [], n).live.filter((c) => /^codex:/.test(c.owner));
+      const live = claimState(asRows(gh(calls.comments(n), `read #${n} comments`)), n).live.filter((c) => /^codex:/.test(c.owner));
       for (const c of live) {
         const id = c.owner.slice("codex:".length), t = tasks.find((x) => x.id === id);
-        log(`#${n} ${c.owner} ${t ? `${t.status} ${t.url || ""}` : id === "pending" ? "launch not yet receipted" : "no such task in codex cloud list"}`);
+        log(`#${n} ${c.owner} ${t ? `${t.status} ${t.url || ""}` : id === "pending" ? "launch not yet receipted" : `no such task in ${listWhat}`}`);
       }
       log(`= codex-launch --status #${n}: ${live.length} live codex claim${live.length === 1 ? "" : "s"}`);
       return 0;
     } catch (e) { if (!(e instanceof StepError)) throw e; log(`codex-launch: ${e.message}`); return 3; }
   }
 
-  if (!n || !v["--env"]) { log(USAGE); return 1; }
+  if (!n || !environmentId) { log(USAGE); return 1; }
+  if (gateway && !savedEnvId.test(environmentId)) {
+    log("codex-launch: gateway requires a saved Cloud environment ID (<accountUUID>~asenvcfg_...), not a ccarenv_ runtime ID");
+    return 1;
+  }
   const base = v["--base"] || DEPLOY, attempts = v["--attempts"];
   if (attempts != null && !/^[1-4]$/.test(attempts)) { log("codex-launch: --attempts is 1–4"); return 1; }
+  const execArgs = (brief) => gateway
+    ? [GATEWAY, "exec", "--env", environmentId, "--detach", "--json", "--prompt", gatewayBrief(base, brief)]
+    : calls.exec({ env: environmentId, base, attempts, brief });
   let admit = admitArg(argv, env);
   let brief = null;
   if (v["--brief-file"]) {
@@ -187,7 +225,8 @@ export function main(argv, { env = process.env, run = spawnRun, log = console.lo
     if (admit === null) log(shellLine(process.execPath, calls.board()));
     else log(`# admit ${admit}${admit === 0 ? " (would refuse)" : ""}`);
     for (const c of [calls.issue(n), calls.comments(n), calls.prs(), calls.post(n, claimBody(n)), calls.addLabel(n)]) log(shellLine(GH, c));
-    log(shellLine(CODEX, calls.exec({ env: v["--env"], base, attempts, brief: brief ?? `<default brief for #${n}>` })));
+    if (gateway) log("# gateway: the brief carries the target base; modern Cloud exec has no --branch or --attempts");
+    log(shellLine(cloudBin, execArgs(brief ?? `<default brief for #${n}>`)));
     log(shellLine(GH, calls.edit("<claim comment id>", receiptBody(n, "<task url>"))));
     log(`# on a launch error instead:\n${shellLine(GH, calls.post(n, releaseBody(n, "<why>")))}\n${shellLine(GH, calls.dropLabel(n))}`);
     return 0;
@@ -200,17 +239,17 @@ export function main(argv, { env = process.env, run = spawnRun, log = console.lo
     const issue = gh(calls.issue(n), `read #${n}`);
     const comments = gh(calls.comments(n), `read #${n} comments`) || [];
     const prs = gh(calls.prs(), "read open PRs") || [];
-    const why = launchRefusal({ admit, issue, comments: Array.isArray(comments) ? comments : [comments], prs: Array.isArray(prs) ? prs : [prs] });
+    const why = launchRefusal({ admit, issue, comments: asRows(comments), prs: asRows(prs) });
     if (why) { log(why); return 1; }
     claim = gh(calls.post(n, claimBody(n)), `claim on #${n}`);
     // A POST that answers without a comment id leaves nothing to edit or release by id: stop before the exec.
     if (!claim?.id) { claim = null; throw new StepError(`claim on #${n} returned no comment id: check #${n} for a stray claim`); }
     log(`claimed #${n}: ${claim.html_url || "(no url)"}`);
     gh(calls.addLabel(n), `label claimed on #${n}`);
-    const r = run(CODEX, calls.exec({ env: v["--env"], base, attempts, brief: brief ?? defaultBrief(issue) }), codexEnv);
+    const r = run(cloudBin, execArgs(brief ?? defaultBrief(issue)), codexEnv);
     const url = r.status === 0 ? taskUrlOf(r.stdout) : "";
     if (!url) {
-      const err = r.status !== 0 ? `codex cloud exec exit ${r.status}: ${firstLine(r.stderr)}` : "codex cloud exec printed no task URL";
+      const err = r.status !== 0 ? `${launchWhat} exit ${r.status}: ${firstLine(r.stderr)}` : `${launchWhat} printed no task URL`;
       log(`codex-launch: ${err}`);
       gh(calls.post(n, releaseBody(n, err)), `release on #${n}`);
       gh(calls.dropLabel(n), `unlabel claimed on #${n}`);

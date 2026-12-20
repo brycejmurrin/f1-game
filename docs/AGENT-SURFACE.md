@@ -33,7 +33,7 @@ named in its last column; this table only points.
 | What state is every open PR in? | `node tools/ci/pr-board.mjs --brief` | `--json \| node -e` | `.claude/skills/dispatcher/references/orchestrator-brief.md` §Before launching |
 | How many jobs passed or failed on a sha? | `node tools/ci/ci-watch.mjs --sha <sha> --once` (`(N jobs, F failed, S skipped)`) | `check-runs \| group_by` | skill `steward` §Red 1 |
 | How deep is the Actions queue? | `node tools/ci/queue-depth.mjs` (informational, never a push hold) | counting runs by hand | `.claude/skills/dispatcher/references/orchestrator-brief.md` §Before launching |
-| Codex orchestrator: launch a PR-owning worker? | `node tools/ci/codex-launch.mjs --issue <n> --env <id> [--dry-run]` (claim, admit cap, `codex cloud exec`, task URL into the claim) | a hand-typed claim, exec and receipt | `.claude/skills/dispatcher/references/other-hosts.md` §Codex as orchestrator (D-083) |
+| Codex orchestrator: launch a PR-owning worker? | `node tools/ci/codex-launch.mjs --issue <n> [--env <id>] [--dry-run]` (claim, admit cap, Cloud launch and URL receipt) | a hand-typed claim, exec and receipt | `.claude/skills/dispatcher/references/other-hosts.md` §Codex as orchestrator (D-083) |
 | Why is this run red? | agent `ci-red-triage` | job-log greps in the main context | skill `steward` §Red 2 |
 | Did these PRs merge, at which head, with which labels or files? | `node tools/ci/pr-line.mjs <n> <n>… [--files]` (any state, one read each) | `gh api pulls/<n> --jq '…'`, or a `for n in …; do gh api` loop (the guard reads it as a poll) | `docs/notes/bash-mining-2026-12-08.md` rows 1, 3 |
 | What does this job or run log say (a train car, a tip run)? | `node tools/ci/job-log.mjs <job id> \| --run <id> [--job <re>] [--grep <re>]`; `--run <id> --list` for the run and its jobs | `actions/runs/<id>/jobs --jq` → `actions/jobs/<id>/logs \| sed \| grep` | `docs/notes/bash-mining-2026-12-08.md` row 4 |
@@ -972,6 +972,24 @@ python3 tools/env/apex-lightsail-preflight.py --gateway-sha "$GATEWAY_SHA" --cap
 ```
 
 The probe uses `APEX_SSH_USER`, `APEX_GATEWAY_HOST`, `APEX_CAPTURE_HOST`, `APEX_GATEWAY_ED25519_SHA256`, and `APEX_CAPTURE_ED25519_SHA256`. Use fingerprints verified independently in the instance consoles. The client authenticates with the Vault-backed `APEX_SSH_PRIVATE_KEY` binding or an authorized SSH agent. The JSON receipt reports each worker's checkout, default lock-file presence, and browser process count. Require a live Apex occupancy check before starting browser work.
+
+From `f1-game-dev`, launch and message sibling Codex Cloud threads through the pinned gateway.
+The gateway runs the signed-in Codex CLI at `~/.local/codex-cloud/node_modules/.bin/codex`
+(`APEX_GATEWAY_CODEX_BIN` overrides it). Set `APEX_CODEX_CLOUD_ENV_ID` to the saved
+`<accountUUID>~asenvcfg_...` ID. The executor's `ccarenv_` runtime ID cannot select a saved environment.
+
+```sh
+python3 tools/env/codex-cloud-gateway.py exec --prompt-file brief.txt --detach --json
+python3 tools/env/codex-cloud-gateway.py list --limit 5 --json
+python3 tools/env/codex-cloud-gateway.py status "$THREAD_ID" --json
+python3 tools/env/codex-cloud-gateway.py resume "$THREAD_ID" --prompt "Report your current findings." --detach --json
+```
+
+Use `--dry-run` on `exec` or `resume` to review the pinned SSH plan without connecting. The
+helper fetches and verifies the gateway's ED25519 key before SSH authentication, then uses the
+gateway's Codex sign-in. List and status use the hosted WebSocket through the gateway and
+return a `tasks` array. Open the returned `https://chatgpt.com/local/<thread_id>` URL
+directly in Safari when the thread is missing from Recents ([openai/codex#65731](https://github.com/openai/codex/issues/65731)).
 
 Verify the App attachment by dry-running `apex_capture` with `mode: "track_survey"`, `track: "portimao"`, `options: {preset: "custom"}`, `fracs: [0.2, 0.315]`, `cam: "park"`, `backend: "webgl2"`, `gl: "swiftshader"`, `profile: "preview"` and `dryRun: true`. Confirm both fractions and the renderer settings in the returned plan.
 

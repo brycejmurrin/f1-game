@@ -125,6 +125,7 @@
   #status.bad { color: var(--text); font-weight: 600; }
   #status.bad::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .5em; border-radius: 50%; background: var(--red); vertical-align: .08em; }
   body.linked #pair { display: none; }
+  #menu-return { text-decoration: none; text-align: center; box-sizing: border-box; }
   /* AWAITING (the link is open, the game has not admitted this phone yet): the pairing
      screen keeps its heading, status and Cancel Pairing action until the game admits the phone.
      The first dash makes it body.linked, in the surface the game's screen wants. */
@@ -572,6 +573,9 @@
   <button id="connect" class="bigbtn" type="button">CONNECT</button>
   <button id="cancel-connect" class="bigbtn alt" type="button" hidden>CANCEL PAIRING</button>
   <p id="status" role="status"></p>
+  <!-- The only way back (#14018 N9): title-menu.js assigns this page and the installed app is
+       display:standalone, so there is no browser Back. -->
+  <a id="menu-return" class="bigbtn alt" href="./index.html">‹ GAME MENU</a>
   </div>
 </section>
 <div id="rotate" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg><span id="rotate-heading">TURN THE PHONE SIDEWAYS</span><small id="rotate-detail">The wheel works in landscape only.</small></div>

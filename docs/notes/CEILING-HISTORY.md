@@ -6,6 +6,18 @@
 `(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: same test file.
 Fragment: `ratchets.d/cursor--career-review-14076-9d92.json`.
 
+## 2026-12-20 — PR #14097 (cursor/sunset-night-arc-nits-14040-9f0b): #14040 sunset-night arc nits
+
+`(tree) eagerCodeBytes` 4055134 → **4055208** (+74). Deliberate raise past the absorb: manifest comment tweak, atmosphere tick reorder, race-settings stageDraft clear, and sunset arc follow-up tests.
+`(tree) eagerCodeBytes` 4055208 → **4055247** (+39). Deliberate raise past the absorb: conditional `sunsetArc` clear so localStorage is not minted on draft staging (shared VM boot leak).
+`(tree) eagerCodeBytes` 4058812 → **4058836** (+24). Deliberate raise past the absorb: sync merge deploy tip ec18f9dd (net eager shell after merge).
+Fragment: `ratchets.d/cursor--sunset-night-arc-nits-14040-9f0b.json`.
+
+## 2026-12-20 — PR #14006 (claude/season-recap-13596): sync merge deploy tip 7949d8eb: daily-challenge hand merge keeps recapLaps + game()
+
+`(tree) eagerCodeBytes` 4057126 → **4057188** (+62). Deliberate raise past the absorb: merged deploy tip eager shell (train #14083) sits above the pre-sync fragment ceiling; hand merge keeps recap `recapLaps` and steward `game()` on `DailyChallenge`.
+Fragment: `ratchets.d/claude--season-recap-13596.json`.
+
 ## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
 
 `raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `hud-layout.spec.js` `race()` dropped the post-seed reload wait (#13679).
@@ -4808,3 +4820,10 @@ Fragment: `ratchets.d/claude--r10-lane-contract.json`.
 
 `js/render/three/tsl-lit.js lines` 3455 → **3459** (+4), `(tree) eagerCodeBytes` 4047789 → **4047824** (+35), `(tree) typeofGuards` 2362 → **2364** (+2). Within the commit hook's absorb: tsl-lit's three LampStreak hook lines, the generated sw.js render list naming the new deferred `js/render/shared/lamp-streak.js`, and its two optional-global guards (`LampStreak`, `PerfGov`). Orchestrator ruling (a) on #13587.
 Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
+
+## 2026-12-20 — PR (cursor/car-effects-14052-da3c): carEffects brake-ring exports (#14052)
+
+`js/agent/apex.js codeLines` 1655 → **1659** (+4). `carEffects()` reports `CarWheels` brake-ring gate and emissive/alpha ramp instead of a copied threshold.
+`js/agent/apex.js lines` 2378 → **2383** (+5). Same hook seam for #14037 member 3.
+`(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
+Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.

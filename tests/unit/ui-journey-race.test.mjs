@@ -157,9 +157,10 @@ test("no layout-mode rule restates a pedal fill over its pressed colour", () => 
 test("the five action buttons share one transparency and the arrows keep theirs", () => {
   const css = stripComments(readCssSource("css/overlays.css"));
   assert.match(css, /--btn-a:\s*0?\.\d+/, "the shared idle transparency is one named number");
-  const shared = css.match(/:where\(([^)]*)\)\s*\{\s*opacity:\s*var\(--btn-a\)/);
-  assert.ok(shared, "one :where() rule carries the shared idle opacity — :where() so " +
-    "every state rule below outranks it without restating an id");
+  // #14004: the idle rung fades the FILL (--btn-fill), not the element, so labels stay opaque.
+  const shared = css.match(/:is\(([^)]*)\)\s*\{\s*background:\s*color-mix\(in oklab, var\(--btn-fill\) calc\(var\(--btn-a\)/);
+  assert.ok(shared, "one :is() rule carries the shared idle fill alpha — one id of " +
+    "specificity, so it beats .touchbtn and every state rule below still outranks it");
   const ids = shared[1].split(",").map((s) => s.trim()).sort();
   assert.deepEqual(ids,
     ["#btn-aero", "#btn-boost", "#btn-brake", "#btn-ot", "#btn-throttle"],

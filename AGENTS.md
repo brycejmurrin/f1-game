@@ -96,6 +96,8 @@ or classifier denial is final for that action. An orchestrator does reversible t
 after; it never merges or changes a label Bryce set.
 WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs failed jobs or dispatches, each act
 logged (steward §CI, D-064).
+Codex task parents use [native delegation](.claude/skills/dispatcher/references/other-hosts.md#native-codex-delegation)
+for independent work within one PR. Queue admission and shipping stay with authorized sessions.
 Launches: skill `dispatcher`; a launched session loads skill `steward` (Skill tool). Any host reviews or adopts any
 PR by one test (steward `lease.md`).
 Worker grant (Bryce, Grok Bot 2026-11-30): workers may claim (`claimed` + comment) and on their PR set `lane:*`, `needs-owner`, `needs-decision`, `land` once ready-gate exits 0; not Bryce-set labels (D-062). Codex adds `land` after `ship-pr` when its thread ended (D-065).
@@ -106,7 +108,7 @@ Worker grant (Bryce, Grok Bot 2026-11-30): workers may claim (`claimed` + commen
 ## Agent extensions
 Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents
 (`.claude/agents/`; Cursor overrides: `ls .cursor/agents`) gate noise; `apex_*` CLI: `docs/AGENT-SURFACE.md`.
-Cursor: `GetDynamicTools`, not `get_mcp_tools`. A JS symbol → MCP `apex-lsp`,
+Cursor: `GetDynamicTools`, not `get_mcp_tools`. Read skill pages with Read (not shell `cat`/`sed`). A JS symbol → MCP `apex-lsp`,
 not grep (skill `code-nav`). Hooks: `.claude/rules/claude-config.md`. Decisions:
 `docs/DECISIONS.md`. Memory: `.claude/memory/MEMORY.md`.
 
