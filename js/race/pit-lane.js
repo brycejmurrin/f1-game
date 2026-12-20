@@ -1149,7 +1149,7 @@ var PitLane = (function () {
       if (!c) return;
       c.pitArmed = false; c.pitState = "none"; c.pitT = 0; c.pitNext = null; c.pitStops = 0; c.pitWhy = "";
       c.pitCommitT = 0; c.pitAbortT = 0; c.pitCommitted = false; c.pitOutT = 0; c.pitPos0 = 0;
-      c.pitFitted = false; c.pitWorked = 0; c.pitReplans = 0; c._recutLap = null; c._planLap = null; c._rivalStop = false; c._stuckFrom = null; c._inPitWin = false;
+      c.pitFitted = false; c.pitWorked = 0; c.pitReplans = 0; c._recutLap = null; c._planLap = null; c._rivalStop = false; c._stuckFrom = null; if (c._inPitWin) c._inPitWin = false;
       // The teach is per SESSION, not per page load — and over for good once
       // a stop has been completed (release).
       if (c.local) { for (const k in _said) delete _said[k]; _lastCue = null; }
@@ -1185,7 +1185,7 @@ var PitLane = (function () {
       // and arm() re-stamps pitPos0 only when it is not already positive — so
       // the driver's next real stop announced a place-swing and a held time
       // measured against the aborted one.
-      c.pitPos0 = 0; c.pitWorked = 0; c.pitWhy = ""; c._inPitWin = false;
+      c.pitPos0 = 0; c.pitWorked = 0; c.pitWhy = ""; if (c._inPitWin) c._inPitWin = false;   // never ADD the key (car-fields digest)
     }
 
     function info(c) {
