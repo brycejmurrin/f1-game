@@ -251,7 +251,7 @@ export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
  *  cost tracked context, not events (125.6M and 90.2M cache-read tokens bought ~8 lines), and the handover list
  *  (#13081 A-R9) makes a rotation cheap. Still absolute, never `start+<N>k` (start+120k fired 3 min into a launch,
  *  #12757). D-#13836: the cap and its bounds move with the window: SENTINEL_STOP_AT is fleet-roles.json
- *  `context.caps.sentinel` (170k on the 300k pin: autocompactK 210k − 2 × marginK), the ceiling is autocompactK −
+ *  `context.caps.sentinel` (245k on the 400k pin: autocompactK 285k − 2 × marginK), the ceiling is autocompactK −
  *  marginK so it fires before a compaction, and the floor leaves a first reconcile room (30k) above the first turn. */
 const SENTINEL_CTX = (() => {
   try { return JSON.parse(fs.readFileSync(new URL("../../tests/data/fleet-roles.json", import.meta.url), "utf8")).context || {}; } catch { return {}; }
