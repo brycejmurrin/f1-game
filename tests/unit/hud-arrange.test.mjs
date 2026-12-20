@@ -261,6 +261,7 @@ function editor(pieceId = "piece", options = {}) {
     requestAnimationFrame: fn => { frames.set(++frame, fn); return frame; }, cancelAnimationFrame: n => frames.delete(n),
     MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} } };
   if (options.queueMicrotask) ctx.queueMicrotask = options.queueMicrotask;
+  if (options.gameHud) ctx.GameHud = options.gameHud;
   if (options.phonePreset) ctx.HudLayoutEditor = { phoneHelmetPreset: () => options.phonePreset };
   vm.createContext(ctx); vm.runInContext(ROW, ctx); ctx.SettingRow = ctx.window.SettingRow;
   if (options.island) vm.runInContext(DOCK, ctx, { filename: absSrc("js/ui/dock-layout.js") });
@@ -1864,4 +1865,19 @@ test('editor: Show in is drafted with the layout, undone with it and saved only 
   const event = editor('flag', { showIn: {} });
   event.api.setEditing(true);
   assert.equal(event.ids.get('hud-arrange-show-in').hidden, true, 'event-driven pieces offer no Show in');
+});
+
+// #14131 H6: hud-arrange re-fits the HUD after an edit (after()) and on leaving the editor
+// (setEditing(false)); dock-layout and hud-layout count theirs, these were uncounted.
+test("editor: a drag end and leaving ARRANGE each re-fit the HUD through GameHud.invalidateFit", () => {
+  let fits = 0;
+  const e = editor("piece", { gameHud: { invalidateFit() { fits++; } } });
+  e.api.setEditing(true);
+  e.fire("pointerdown"); e.fire("pointermove", { clientX: 150 }); e.tick();
+  const beforeUp = fits;
+  e.fire("pointerup");
+  assert.equal(fits, beforeUp + 1, "the drag end re-fits once (after())");
+  const beforeExit = fits;
+  e.api.setEditing(false);
+  assert.equal(fits, beforeExit + 1, "leaving ARRANGE re-fits once (setEditing(false))");
 });
