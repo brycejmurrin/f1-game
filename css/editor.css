@@ -803,7 +803,11 @@
   grid-template-rows: auto minmax(var(--tap), 1fr) auto;
   min-height: calc(var(--tap) * 5.5); padding-top: 0;   /* UI SIZE past ~150 % scrolls the dialog instead of crushing the rail */
 }
-#trackdesigner[data-foot="in"] .td-stage { grid-column: 1; grid-row: 1 / span 3; min-height: 0; }
+/* The compact foot sits under the MAP, not under the rail (#14017 N2): beside the
+   rail it left a 113 px window on a ~950 px tool pane at 852x393, so SHAPE, CORNERS,
+   ROAD and REVERSE sat below the fold. The rail now runs from the mode bar to the
+   screen's bottom edge (rows 2-3) and the map gives up the foot's height instead. */
+#trackdesigner[data-foot="in"] .td-stage { grid-column: 1; grid-row: 1 / span 2; min-height: 0; }
 @container designer-shell (max-width: 500px) and (max-height: 600px) {
   #trackdesigner[data-foot="in"][data-pane="design"] .td-stage { min-height: min-content; }
 }
@@ -816,11 +820,27 @@
    paint through Save on the 283px Safari viewport. */
 #trackdesigner[data-foot="in"] .td-workspace-picker { position: static; }
 #trackdesigner[data-foot="in"] [data-role="selection"] > .td-label { flex: 0 0 auto; }
-#trackdesigner[data-foot="in"] .td-rail { grid-column: 2; grid-row: 2; min-height: 0; }
+#trackdesigner[data-foot="in"] .td-rail { grid-column: 2; grid-row: 2 / span 2; min-height: 0; }
 #trackdesigner[data-foot="in"] .td-foot {
-  grid-column: 2; grid-row: 3;
+  grid-column: 1; grid-row: 3;
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.1fr); gap: calc(var(--gap) / 2);
   padding: calc(var(--gap) / 2) 0 calc(var(--pad) * 0.4);
+}
+/* Under the map the file menu is the left column's last cell: anchored to its own
+   summary, the 28em popover spilled past the screen's left edge below ~852 px.
+   The foot is the containing block instead, and the popover never outgrows it. */
+#trackdesigner[data-foot="in"] .td-foot { position: relative; }
+#trackdesigner[data-foot="in"] [data-role="file-menu"] { position: static; }
+#trackdesigner[data-foot="in"] [data-role="file-menu"] [data-role="file-actions"] { right: 0; max-width: 100%; }
+/* UI SIZE ~200 % (#14026): the min-content stage overflowed rows 1-2 onto the foot (.td-chips covered
+   SHARE & FILES) and the foot shrank to the map's ~90 px column; the dialog scrolls here anyway, so the
+   foot returns under the rail and the map keeps all three rows. 640 px, not 500 (train #14095): once UI SIZE
+   re-seats the foot (#14063), 852x344@150 (568 px), 844x390@150 and 1194x834@200 (597 px) tuck it too, and
+   under a ~300 px map column it pushed the profile 45-150 px past the stage. */
+@container designer-shell (max-width: 640px) and (max-height: 600px) {
+  #trackdesigner[data-foot="in"] .td-stage { grid-row: 1 / span 3; }
+  #trackdesigner[data-foot="in"] .td-rail { grid-row: 2; }
+  #trackdesigner[data-foot="in"] .td-foot { grid-column: 2; }
 }
 #trackdesigner[data-foot="in"] .td-foot [data-role="workspace-status"] { grid-column: 1 / -1; flex-wrap: wrap; }
 #trackdesigner[data-foot="in"] .td-foot .td-msg { display: block; flex-basis: 10em; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
