@@ -1979,7 +1979,7 @@ body.lt-open:not(.pc-nopanel) #pc-line {
   .pc-fovlab input[type="range"] { min-height: var(--tap-paint); }
   .pc-fovlab input[type="range"] { height: var(--tap-paint); }
 }
-#pc-exit { background: var(--red); color: var(--ink-on-accent); border: 1px solid var(--red); min-width: var(--tap-paint); } /* 42.1 wide before (#6600) */
+#pc-exit { background: var(--red); color: var(--ink-on-red); border: 1px solid var(--red); min-width: var(--tap-paint); } /* 42.1 wide before (#6600) */
 #pc-panel, #pc-hud, #pc-focus-camera, #pc-line { background: var(--plate-hover); color: var(--text); border: 1px solid var(--plate-line); }
 #pc-scene {
   position: fixed;
@@ -2586,7 +2586,7 @@ body.desktop #hud-inputs:not([data-hl-user]) {
   left: calc(var(--sal, 0px) + .5em); bottom: calc(var(--sab, 0px) + .25em);
   padding: 0 .4em; border-radius: .3em; opacity: .8;
   font: 600 10px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  color: var(--text); background: var(--red);
+  color: var(--ink-on-red); background: var(--red);
 }
 #phone-rec-badge[hidden] { display: none; }
 #pm-phonerec > div { display: flex; gap: .5em; flex-wrap: wrap; }

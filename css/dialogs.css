@@ -187,7 +187,7 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
    its own red fill, at --tap-sm rather than a full row, competing with the
    heading instead of leading the list it belongs to. */
 #pm-resume {
-  background: var(--grad-primary); color: var(--text) !important; border-color: transparent;
+  background: var(--grad-primary); color: var(--ink-on-red); border-color: transparent;
   font-weight: 700; font-size: var(--fs-5);
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,0.28),
@@ -472,7 +472,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   border-color: color-mix(in oklab, var(--steel) 70%, transparent);
   box-shadow: none;
 }
-:root[data-look-pause-style="outline"] #pausemenu #pm-resume { background: transparent; border-color: var(--red); box-shadow: none; }
+:root[data-look-pause-style="outline"] #pausemenu #pm-resume { background: transparent; border-color: var(--red); box-shadow: none; color: var(--text); }
 /* TEXT ALIGN: LEFT reads like a list — labels and the PAUSED heading on the
    start edge. */
 :root[data-look-pause-align="left"] #pausemenu .sheet-body.stack > button { justify-content: flex-start; text-align: start; }

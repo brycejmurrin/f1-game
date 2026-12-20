@@ -136,12 +136,30 @@ const AppearanceOpts = (function () {
     _inkBg = readCssRgbFrom(cs, "--bg") || [0.047, 0.047, 0.078];
     return [_inkText, _inkBg];
   }
-  function pickInk(accentHex) {
-    const a = hexRgb(accentHex);
+  // The one WCAG ink picker (#14004): pickInk (flat fills) and menuInk (the gradient) share it.
+  function inkOn(rgb) {
     const [text, bg] = themeInkPair();
-    if (!a) return "var(--text)";
-    return wcag(a, text) >= wcag(a, bg) ? "var(--text)" : "var(--bg)";
+    if (!rgb) return "var(--text)";
+    return wcag(rgb, text) >= wcag(rgb, bg) ? "var(--text)" : "var(--bg)";
   }
+  function pickInk(accentHex) { return inkOn(hexRgb(accentHex)); }
+
+  // color-mix(in oklab, a p, b) in JS (Ottosson matrices, 4 dp is plenty for an ink pick).
+  const OK = [[.4122, .5363, .0514, .2119, .6807, .1074, .0883, .2817, .63],
+    [.2105, .7936, -.0041, 1.978, -2.4286, .4506, .0259, .7828, -.8087],
+    [1, .3963, .2158, 1, -.1056, -.0639, 1, -.0895, -1.2915],
+    [4.0767, -3.3077, .231, -1.2684, 2.6098, -.3413, -.0042, -.7034, 1.7076]];
+  const mul = (m, v) => [0, 3, 6].map((i) => m[i] * v[0] + m[i + 1] * v[1] + m[i + 2] * v[2]);
+  const lab = (c) => mul(OK[1], mul(OK[0], c.map(CvdPalette.srgbToLinear)).map(Math.cbrt));
+  const rgb = (l) => mul(OK[3], mul(OK[2], l).map((v) => v * v * v))
+    .map((c) => Math.max(0, Math.min(1, c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)));
+  const mixOklab = (a, b, p) => { const B = lab(b); return rgb(lab(a).map((v, i) => v * p + B[i] * (1 - p))); };
+  // The light (0%) stop of tokens.css --grad-primary: --red-fill (--red 90% + #1a0008), then 76% with #fff (#14004).
+  function gradLightStop(accentHex) {
+    const a = hexRgb(accentHex);
+    return a && mixOklab(mixOklab(a, [26 / 255, 0, 8 / 255], 0.9), [1, 1, 1], 0.76);
+  }
+  function menuInk(accentHex) { return inkOn(gradLightStop(accentHex)); }
 
   function teamHex() {
     const el = root();
@@ -185,7 +203,7 @@ const AppearanceOpts = (function () {
       // Named presets: CSS :root[data-menu-accent=…] owns --red.
       el.style.removeProperty("--red");
     }
-    el.style.setProperty("--menu-accent-ink", pickInk(resolveAccent(menuAccent, menuHex)));
+    el.style.setProperty("--menu-accent-ink", menuInk(resolveAccent(menuAccent, menuHex)));
   }
 
   function applyHudAccent() {
@@ -616,6 +634,8 @@ const AppearanceOpts = (function () {
     hudUsesTeam: () => hudAccent === "team",
     // The high-contrast HUD plate is 92% black, including over a white scene.
     needsLightHudPlate: hex => wcag(hexRgb(hex), [0.08, 0.08, 0.08]) < 4.5,
+    // Contrast helpers for the ink tests and the other ink pickers (#14004).
+    inkOn, gradLightStop, wcag,
     setTheme, setMenuAccent, setHudAccent, setMenuHex, setHudHex,
     applyAll, applyMenuAccent, applyHudAccent, restore, initUI,
   };
