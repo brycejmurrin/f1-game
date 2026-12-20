@@ -12,8 +12,8 @@ import { ROOT, read } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 
-function load() {
-  const sb = { Math, JSON, Object, Array, Number, String, RegExp, URLSearchParams, console };
+function load(extra = {}) {
+  const sb = { Math, JSON, Object, Array, Number, String, RegExp, URLSearchParams, console, ...extra };
   sb.window = sb;
   vm.runInNewContext(read("js/ui/survey-hud.js").replace(/^const\b/gm, "var"), sb,
     { filename: absSrc("js/ui/survey-hud.js") });
@@ -278,4 +278,21 @@ test("#5032: a player's origin ignores the flag: a share link's &APEX_SURVEY_HUD
   assert.equal(fx.els.hud.hidden, true);
   want = true;
   assert.equal(sb.SurveyHud.boot({ ...fx, location: { search: "?APEX_SURVEY_HUD=1", hash: "" }, localStorage: memStore() }), true);
+});
+
+// #14131 H5: survey shots never start a race, so holdChrome itself must re-fit the HUD
+// (js/ui/survey-hud.js GameHud.invalidateFit). Counted on the real module, not a regex.
+test("holdChrome: re-fits the HUD once through GameHud.invalidateFit, and survives a throwing re-fit", () => {
+  let fits = 0;
+  const counted = load({ GameHud: { invalidateFit() { fits++; } } });
+  const fx = fakeDom();
+  fx.els.hud.hidden = true;
+  assert.equal(counted.holdChrome(fx), true);
+  assert.equal(fits, 1, "holdChrome re-fits the capped layout exactly once");
+  const throwing = load({ GameHud: { invalidateFit() { fits++; throw new Error("pre-create"); } } });
+  const fx2 = fakeDom();
+  fx2.els.hud.hidden = true;
+  assert.equal(throwing.holdChrome(fx2), true, "a throwing pre-create re-fit does not break the chrome hold");
+  assert.equal(fits, 2, "the throwing re-fit was still attempted");
+  assert.equal(fx2.els.hud.hidden, false);
 });
