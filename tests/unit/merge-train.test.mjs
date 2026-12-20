@@ -3324,6 +3324,31 @@ test("tip-wide spec red: two red trains with disjoint cars and the same spec are
   assert.equal(applyTipWide({ outcome: "red", why: "x" }, { failed: [other], cars: a.cars, prev: b }).tipRed, undefined);
 });
 
+test("tip-wide spec red reads only the specs a train itself failed, never the ones it carried (#14060)", () => {
+  const now = Date.parse("2026-12-20T05:40:00Z");
+  const td = "tests/specs/track-designer.spec.js", tt = "tests/specs/time-trial.spec.js";
+  const carried = [td, tt];
+  const heads = { 14010: sha("c"), 14006: sha("d"), 14026: sha("e"), 14007: sha("f") };
+  const train = (number, prs, closed, failed, result) => ({ number, head: { ref: `train/t-${number}`, repo: { full_name: REPO } }, labels: [{ name: TRAIN_LABEL }], closed_at: closed, merged_at: null,
+    body: `${renderManifest({ base: sha("a"), cars: prs.map((pr) => ({ pr, head: heads[pr], ref: "r" })), failed })}\n<!-- merge-train-result ${JSON.stringify(result)} -->` });
+  // #14057: carried #14054's specs, red on a unit test; its browser legs stopped early, so it failed no spec of its own.
+  const t57 = train(14057, [14010, 14006], "2026-12-20T05:00:21Z", carried, { outcome: "red", why: "CI failure on the train head", units: ["tests/unit/crowd-audio.test.mjs"] });
+  const [p57] = pastTrains([t57]);
+  assert.deepEqual(p57.failed, cleanFailed(carried), "failed still lists the carried specs (they ride on)");
+  assert.deepEqual(p57.ownFailed, [], "ownFailed is the red close's own list only");
+  // #14058's close: track-designer red on cars disjoint from #14057's. Not tip-wide: #14057 never ran it.
+  const cars58 = [{ pr: 14026, head: heads[14026] }, { pr: 14007, head: heads[14007] }];
+  assert.equal(tipWideSpecRed({ outcome: "red", failed: [td], cars: cars58 }, p57), false);
+  assert.equal(applyTipWide({ outcome: "red", why: "x" }, { failed: [td], cars: cars58, prev: p57 }).tipRed, undefined, "the probe is kept, so a lone-red car is held");
+  // A previous red that failed the same spec itself, on disjoint cars, is still tip-wide.
+  const [p56] = pastTrains([train(14056, [14010, 14006], "2026-12-20T05:00:21Z", [], { outcome: "red", why: "x", failed: [td] })]);
+  assert.equal(tipWideSpecRed({ outcome: "red", failed: [td], cars: cars58 }, p56), true);
+  // trainHistory over pastTrains rows: the carried-only red does not cancel the lone car's exclusion.
+  const t58 = train(14058, [14026], "2026-12-20T05:35:44Z", carried, { outcome: "red", why: "x", failed: [td] });
+  const h = trainHistory(pastTrains([t58, t57]), { now });
+  assert.equal(h.exclude.has(`14026@${heads[14026]}`), true, "a lone car red on its own spec is left out at that head");
+});
+
 test("postExclusions: a left-out car gets one pending gate and one comment per head", () => {
   const head = sha("e");
   const why = "alone in a red train at this head";

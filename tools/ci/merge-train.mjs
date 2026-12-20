@@ -549,13 +549,18 @@ export function carVerdict(v, head = "") {
 }
 
 /** This red train's first recorded spec also failed the previous red train, and the two car sets share no PR.
- *  That is a tip-wide spec (it stranded #8887 and #8896), not a car that must sit out until its head changes. Pure. */
+ *  That is a tip-wide spec (it stranded #8887 and #8896), not a car that must sit out until its head changes.
+ *  ONLY A SPEC THE TRAIN ITSELF FAILED COUNTS (#14060): a pastTrains row's `failed` also holds the specs it CARRIED
+ *  (FAILED SPECS RIDE ON), run or not. #14057 carried #14054's four specs, went red on a unit test, and its browser
+ *  legs stopped early; #14058 then failed one of the carried specs on disjoint cars and read as tip-wide, so its probe
+ *  was dropped and its lone-red car #14026 rode again. `ownFailed` (pastTrains) is the red close's own list. Pure. */
+const ownFailedOf = (t) => cleanFailed(Array.isArray(t?.ownFailed) ? t.ownFailed : t?.failed);
 export function tipWideSpecRed(train, prev) {
   if (!train || !prev) return false;
   if ((train.outcome && train.outcome !== "red") || (prev.outcome && prev.outcome !== "red")) return false;
   if (train.cause || prev.cause) return false;
-  const spec = cleanFailed(train.failed)[0] || "";
-  if (!spec || !cleanFailed(prev.failed).includes(spec)) return false;
+  const spec = ownFailedOf(train)[0] || "";
+  if (!spec || !ownFailedOf(prev).includes(spec)) return false;
   const ids = (t) => new Set((t.cars || []).map((c) => Number(c.pr)));
   const a = ids(train), b = ids(prev);
   if (!a.size || !b.size) return false;
@@ -1788,16 +1793,16 @@ function pendingInputs(t, g, ciCheck, request, now) {
  *  or one without the label, is not a train. Pure. */
 export const ownTrainPr = (p) => p?.head?.repo?.full_name === REPO && labelNames(p.labels).includes(TRAIN_LABEL);
 
-/** Closed train PRs (pulls rows) → [{cars, closed, rebased, outcome, failed}]. A speculative stacked PR closed
+/** Closed train PRs (pulls rows) → [{cars, closed, rebased, outcome, failed, ownFailed}]. A speculative stacked PR closed
  *  unpromoted never ran as a train: it neither ends nor feeds a bisect. Only this repository's labelled train PRs
  *  count (ownTrainPr). `failed`: the specs that train carried plus the ones its red close recorded (FAILED SPECS RIDE
- *  ON). Pure. */
+ *  ON). `ownFailed`: only the specs its own red close recorded (tipWideSpecRed reads it, #14060). Pure. */
 export function pastTrains(rows) {
   return (rows || []).filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && p.closed_at && !isStackPr(p) && ownTrainPr(p)).map((p) => {
     const m = trainManifest(p.body), r = trainResult(p.body);
     const redTests = p.merged_at ? [] : [...(r?.failed || []), ...(r?.units || [])];
     return m && { number: p.number, cars: m.cars, base: m.base, closed: p.closed_at, ...(!p.merged_at && r?.probe ? { probe: r.probe } : {}), ...(!p.merged_at && r?.unitProbe ? { unitProbe: r.unitProbe } : {}), rebased: Boolean(m.rebased), outcome: p.merged_at ? "merged" : r?.outcome || "red",
-      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ...(redTests.length ? { redTests } : {}), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}), ...(!p.merged_at && r?.tipRed ? { tipRed: true } : {}) };
+      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ownFailed: p.merged_at ? [] : cleanFailed(r?.failed || []), ...(redTests.length ? { redTests } : {}), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}), ...(!p.merged_at && r?.tipRed ? { tipRed: true } : {}) };
   }).filter(Boolean);
 }
 
