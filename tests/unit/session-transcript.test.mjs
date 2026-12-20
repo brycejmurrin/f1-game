@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // session-transcript — the digest of a saved claude-code-remote `list_events` page. The fixture is a
 // hand-built page in the shape measured on 2026-10-16 (a 100-event page of a live session): the untrusted
 // envelope around `{"ccr":…}`, a `control_response` blob to drop, a Bash call answered by its tool_result,

@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // Progressive skill disclosure — fat SKILL.md bodies burn tokens when attached.
 // mcp-probe is the template: thin index + references/ for traps and recipes.
 //

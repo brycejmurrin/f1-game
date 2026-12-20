@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // ratchet-merge-hotspot.test.mjs — two PRs that each auto-raise a ratchet
 // must merge into the tip, in either order, with no conflict (#2291).
 //

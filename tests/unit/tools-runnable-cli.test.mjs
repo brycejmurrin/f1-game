@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 /* tools-runnable-cli.test.mjs — the tool surface an agent reaches must ANSWER:
  * MCP-facing entry points and CLI help paths exit fast without a browser or a
  * network, unknown flags are errors, and the browser-launching tools resolve

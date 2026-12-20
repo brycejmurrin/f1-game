@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // apex-tools-mcp.test.mjs — apex-tools MCP (local CLI wrap): transport, host configs and the published catalog.
 // APEX_MCP_MOCK=1 / dryRun only — no Chromium, no network. One of eight files split from the
 // original apex-tools-mcp.test.mjs (T1-16, #3043); shared fixtures: tests/helpers/apex-tools-mcp.mjs.

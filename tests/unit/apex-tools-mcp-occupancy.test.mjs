@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // apex-tools-mcp-occupancy.test.mjs — apex-tools MCP (local CLI wrap): the browser lock, test-bg occupancy and browser-tool refusals.
 // APEX_MCP_MOCK=1 / dryRun only — no Chromium, no network. One of eight files split from the
 // original apex-tools-mcp.test.mjs (T1-16, #3043); shared fixtures: tests/helpers/apex-tools-mcp.mjs.

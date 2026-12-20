@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // ready-sweep — the stale-`ready` sweep (tools/ci/ready-sweep.mjs) over fixture issues and a fixture tree: which cites
 // count, the four verdicts, the launchable count behind the cap row, the finding-verifier rows, and that the CLI only
 // ever GETs. No network, no disk: `tree` and `api` are stand-ins. Every check is an exact equality.

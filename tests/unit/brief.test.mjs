@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // @doc brief.mjs (retro 2026-11-25 item 10): render a worker brief from a spec with predicted human steps, lint a hand-written one, refuse a duplicate launch (PR 6349 was launched twice).
 // Fleet roles (#7049, #6887 phases 2 + 5): skills name a role, never an env id; a literal id is refused; the rotation block parses and the reaper disables only stale triggers.
 import { test } from "node:test";

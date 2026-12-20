@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 /* tolerance-diff.test.mjs — tools/check/tolerance-diff.mjs (#1685, #13426): a PR that loosens a test tolerance or
  * drops an assertion fails, with or without production changes, unless tests/data/tolerance-exceptions.json names it.
  * Fixture diffs, pure node, < 0.3 s. */

@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // prepush-floor.test.mjs — the faster, truer pre-push floor (orchestration review 2026-10-29, Part 1 findings 2-3, Part 2 findings 2 and 5).
 // @doc tooling-fast generated-file mapping + sync-merge, pick-tests standalone/shared-UI specs + new-module checklist, preflip-probe, ready-gate advisory.
 import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)

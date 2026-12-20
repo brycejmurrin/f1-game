@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // deploy-tool — tools/ci/deploy.mjs is the one deploy command. Offline checks
 // only: the branch name agrees with pick-tests' DEPLOY_BRANCH (the single
 // source pages.yml is asserted against), the circuit-touch detector reads a

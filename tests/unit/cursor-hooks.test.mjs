@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // Cursor postToolUse / postToolUseFailure / beforeReadFile / preCompact adapters
 // and the subagentStart deny in shell-guard.sh (#13524 PR 2). Each case feeds a
 // hook JSON on stdin. No network. A few seconds.

@@ -1,3 +1,4 @@
+// pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // #10386 m2 + m3: two ratchet gates made narrower.
 // m2: a raise past the absorb clears the PR run only with a CEILING-HISTORY.md line that names THAT file and
 //     metric. The real ceilingHistoryReasoned runs in a scratch git repo: an unrelated added line is refused.
