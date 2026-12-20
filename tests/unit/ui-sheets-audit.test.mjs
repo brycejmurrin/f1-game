@@ -1629,3 +1629,13 @@ test("results classification rows keep their DOM skeleton (pin for the shared ro
   }
   assert.ok(skel(rows[0]).startsWith("div.res-row p1 you[role=listitem](span.res-pos,span.res-swatch[hidden],div.res-name"));
 });
+
+test("sheets that open over another sheet are opaque-backed (#7694, #13405, #14001)", () => {
+  // --panel is ~88% carbon: a dialog stacked over the pause menu, the garage or Race Settings let what is beneath
+  // read through its text. Each stacked sheet paints the opaque --surf-1 instead.
+  const rules = cssRules(readCssSource("css/dialogs.css"));
+  for (const id of ["standings", "customize", "howtoplay", "duel-picker"]) {
+    const bg = decl(rules, `#${id} .sheet`, "background");
+    assert.equal(bg, "var(--surf-1)", `#${id} .sheet paints the opaque surface`);
+  }
+});

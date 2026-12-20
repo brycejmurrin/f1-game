@@ -1769,3 +1769,50 @@ test("five viewport events in one frame paint once (rAF latch); a live drag stil
   winL.resize({});
   assert.equal(frames.length, 1, "the latch re-arms after its frame");
 });
+
+// #13929 member 1: an enlarged minimap sat on BRAKE (archive#74 finding 2). The map is an obstacle.
+test("a dock button under the minimap is pushed out of the map rect, moved or shipped layout (#13929)", () => {
+  const D = loadDock(), doc = D.__doc, viewport = doc.documentElement;
+  viewport.clientWidth = 852; viewport.clientHeight = 393;
+  const map = { hidden: false, getBoundingClientRect: () => ({ left: 10, right: 210, top: 150, bottom: 350, width: 200, height: 200 }) };
+  doc.getElementById = id => (id === "minimap" ? map : null);
+  const overlaps = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+  const mapBox = map.getBoundingClientRect();
+
+  // A player-moved dock: BRAKE lands at x 150-240 under the map's right edge.
+  const moved = dockWithButton("btn-brake", 150, 250, 90, 90);
+  assert.ok(overlaps(moved.el.getBoundingClientRect(), mapBox), "precondition: BRAKE starts under the map");
+  D.apply("buttons", D.normalize({ buttons: { L: { x: .001 } } }), { L: moved.dock });
+  const r = moved.el.getBoundingClientRect();
+  assert.equal(overlaps(r, mapBox), false, "the clamped BRAKE no longer intersects the map");
+  assert.ok(Math.abs(r.left - mapBox.right) < .5, "the shortest exit: just past the map's right edge");
+
+  // The shipped (identity) layout gets the same keep-out.
+  const shipped = dockWithButton("btn-brake", 150, 250, 90, 90);
+  D.apply("buttons", D.normalize({}), { L: shipped.dock });
+  assert.equal(overlaps(shipped.el.getBoundingClientRect(), mapBox), false, "identity scheme: BRAKE clears the map too");
+  D.apply("buttons", D.normalize({}), { L: shipped.dock });
+  assert.equal(overlaps(shipped.el.getBoundingClientRect(), mapBox), false, "a repaint is idempotent");
+
+  // A hidden map is no obstacle: the button keeps the player's place.
+  map.hidden = true;
+  const free = dockWithButton("btn-brake", 150, 250, 90, 90);
+  D.apply("buttons", D.normalize({}), { L: free.dock });
+  assert.equal(free.el.getBoundingClientRect().left, 150);
+});
+
+test("the map push never lands a control on a neighbour; with no legal exit it stays put (#13929)", () => {
+  const D = loadDock(), doc = D.__doc, viewport = doc.documentElement;
+  viewport.clientWidth = 852; viewport.clientHeight = 393;
+  const box = { left: 10, right: 210, top: 150, bottom: 350, width: 200, height: 200 };
+  doc.getElementById = id => (id === "minimap" ? { hidden: false, getBoundingClientRect: () => box } : null);
+  const overlaps = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+  // BRAKE under the map's right edge; THROTTLE sits exactly where the shortest (rightward) exit would land.
+  const { dock, el: brake } = dockWithButton("btn-brake", 150, 250, 90, 90);
+  const { el: gas } = dockWithButton("btn-throttle", 215, 250, 90, 90, dock);
+  dock.querySelectorAll = () => [brake, gas];
+  D.apply("buttons", D.normalize({}), { L: dock });
+  const b = brake.getBoundingClientRect(), g = gas.getBoundingClientRect();
+  assert.equal(overlaps(b, box), false, "BRAKE leaves the map");
+  assert.equal(overlaps(b, g), false, "and does not land on THROTTLE");
+});
