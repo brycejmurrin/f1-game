@@ -19,7 +19,7 @@ const TLXTexHandle = (function () {
         let t = takePooledTexture(src);
         if (t) {
           t.image = src; _texStat.reused++;
-          if (!t.matrixAutoUpdate && !canvasSource) t.matrixAutoUpdate = true;   // pool kinds distinguish bitmaps, not canvases from images
+          t.matrixAutoUpdate = !canvasSource;   // pool kinds distinguish bitmaps, not canvases from images: set both ways (#14203 m1)
         } else {
           t = new THREE.Texture(src); _texStat.made++;
           // Canvas atlas UVs belong to geometry/shaders. Source changes leave this matrix intact.
@@ -104,7 +104,7 @@ const TLXTexHandle = (function () {
         }
         if (!t || !src || src.width !== t.__tlxPoolW || src.height !== t.__tlxPoolH || _isBitmap(src) !== !!t.__tlxPoolBmp) return false;
         t.image = src;
-        if (!t.matrixAutoUpdate && typeof src.getContext !== "function") t.matrixAutoUpdate = true;
+        t.matrixAutoUpdate = typeof src.getContext !== "function";   // both ways, as createTexture's reuse (#14203 m1)
         t.onUpdate = releaseTexSource;
         t.needsUpdate = true;
         t.__tlxPend = true;   // releaseTexSource clears it once three uploads (#10301 m1)
