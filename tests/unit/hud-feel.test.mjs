@@ -839,7 +839,7 @@ test("race clocks roll over to hours and carry every unit (Dom.fmtRaceClock)", a
   assert.equal(fmtRaceClock(NaN), null);
   const src = (f) => fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8");
   assert.match(src("js/ui/results-sheet.js"), /Dom\.fmtRaceClock\(seconds\)/, "results ELAPSED");
-  assert.match(src("js/ui/watch-transport.js"), /Dom\.fmtRaceClock\(s, 0\)/, "the WATCH seek bar");
+  assert.match(src("js/ui/watch-transport.js"), /Dom\.fmtRaceClock\(s, digits\)/, "the WATCH seek bar");
   assert.match(src("js/data/results.js"), /return Dom\.fmtRaceClock\(s\);/, "the Data Hub race table");
 });
 
