@@ -1064,6 +1064,11 @@ test("real CareerScreen creates and opens hub and slots with planning helper pre
   assert.equal(dom.byId("career").hidden, false);
   assert.ok(dom.byId("cr-left").querySelectorAll("h3").some((n) => n.textContent === "NEXT-ROUND CASH"));
   assert.equal(ctx.planningFactory, undefined); assert.equal(ctx.planningObjective, undefined);
+  // CHANGE OBJECTIVE focuses this card, so it carries a role and a name (#14164, #14011 N19).
+  const objective = dom.byId("cr-left").querySelector(".cr-objective");
+  assert.equal(objective.id, "cr-objective-choices");
+  assert.equal(objective.getAttribute("role"), "group");
+  assert.equal(objective.getAttribute("aria-label"), "Round objective");
   assert.doesNotThrow(() => screen.openSlots("hub"));
   assert.equal(dom.byId("cr-title").textContent, "CAREER MODES");
   assert.equal(dom.byId("cr-go").hidden, true);
