@@ -42,12 +42,13 @@ const TitleLayout = (function () {
   };
   /** Any stored value -> a complete, clamped layout. Junk reads as shipped. */
   function normalize(v, sh) {
-    const o = v && typeof v === "object" ? v : (sh ? shipped(sh) : {});   // an unset SHAPE reads what this device ships
+    // An unset SHAPE, and with a shape each missing key, reads what this device ships (#14142 H10).
+    const base = sh ? shipped(sh) : DEFAULT, o = v && typeof v === "object" ? v : (sh ? base : {});
     const out = {};
     for (const p of PARTS) {
       const src = o[p] && typeof o[p] === "object" ? o[p] : {};
       out[p] = {};
-      for (const k of Object.keys(DEFAULT[p])) out[p][k] = num(src[k] === undefined ? DEFAULT[p][k] : src[k], k);
+      for (const k of Object.keys(DEFAULT[p])) out[p][k] = num(src[k] === undefined ? base[p][k] : src[k], k);
     }
     out.layout = LAYOUTS.some(([id]) => id === o.layout) ? o.layout : "grid";
     out.side = o.side === "swap" ? "swap" : "auto";

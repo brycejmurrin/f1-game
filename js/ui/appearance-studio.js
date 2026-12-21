@@ -65,12 +65,20 @@ const AppearanceStudio = (function () {
           // v1 shared one shape. In v2 an absent orientation must keep following the device.
           for (const shape of ["wide", "tall"]) {
             const layout = v.v === 2 ? v[shape] : v;
-            if (isObject(layout)) (out[k] ||= { v: 2 })[shape] = TitleLayout.normalize(layout);
+            if (isObject(layout)) (out[k] ||= { v: 2 })[shape] = TitleLayout.normalize(layout, shape);
           }
         }
       }
     }
     return out;
+  }
+  // A look stores its diff vs ship, as ScreenLooks.save (#14142 H8). A look object implies ScreenLooks (normalizeSnapshot).
+  function storedValue(k, v) {
+    if (k === "motion" && v === null) return undefined;
+    if (!LOOKS[k] || !isObject(v) || !ScreenLooks.shipDef) return clone(v);
+    const d = {};
+    for (const n in v) if (v[n] !== ScreenLooks.shipDef(LOOKS[k], n)) d[n] = v[n];
+    return Object.keys(d).length ? d : undefined;
   }
   function snapshot() { const out = {}; for (const k of VISUAL_KEYS) out[k] = store().get(k, DEFAULTS[k]); return normalizeSnapshot(out); }
   function scene() {
@@ -179,7 +187,7 @@ const AppearanceStudio = (function () {
     try {
       for (const k of keys) {
         if (JSON.stringify(before[k]) === JSON.stringify(next[k])) continue;
-        if (store().set(k, k === "motion" && next[k] === null ? undefined : clone(next[k])) === false) durable = false;
+        if (store().set(k, storedValue(k, next[k])) === false) durable = false;
       }
     } catch (e) { durable = false; Log.warn("ui", "Appearance apply: " + e.message); }
     const applied = snapshot();
@@ -247,7 +255,7 @@ const AppearanceStudio = (function () {
 
   return Object.freeze({
     PROFILE_KEY, ENUMS, LOOKS, DEFAULTS, VISUAL_KEYS, SCREEN_KEYS,
-    normalizeSnapshot, snapshot, scene, homeCamera, setHomeCamera, effectiveSceneMotion, setScene, onSceneChange,
+    normalizeSnapshot, storedValue, snapshot, scene, homeCamera, setHomeCamera, effectiveSceneMotion, setScene, onSceneChange,
     applySnapshot, applyPreset: via("applyPreset", false), undo: via("undo", false), reset: via("reset"),
     profiles, normalizeProfiles, saveProfile: via("saveProfile", { ok: false, reason: "loading" }),
     loadProfile: via("loadProfile", false), deleteProfile: via("deleteProfile", false),
