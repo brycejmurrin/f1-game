@@ -324,10 +324,12 @@ function save(options) {
     lastSave = { ok: false, durable: false, reason: blockedReason(slotFlavour, slotIdx) };
     return career;
   }
-  if (isEnded() && !sealing) {
-    if (!options?.migration) lastSave = { ok: false, durable: false, reason: "ended" };
+  const endedMig = isEnded() && !sealing;   // persistMigrations still writes an ended save (#14127)
+  if (endedMig && !options?.migration) {
+    lastSave = { ok: false, durable: false, reason: "ended" };
     return career;
   }
+  const kept = lastSave;
   if (career) {
     // A storage event invalidates GameStore's parsed cache, but this module owns a
     // long-lived object reference. Never write that reference over a newer save
@@ -337,11 +339,12 @@ function save(options) {
     if (careerConflict || (careerRevision != null && now !== careerRevision)) {
       careerConflict = true;
       lastSave = { ok: false, durable: false, reason: "conflict" };
-      return career;
+    } else {
+      lastSave = writeResult(liveSlotKey(), career, options);
+      armRevision();
     }
-    lastSave = writeResult(liveSlotKey(), career, options);
-    armRevision();
   }
+  if (endedMig) lastSave = kept;
   return career;
 }
 function saveStatus() { return Object.assign({}, lastSave); }
@@ -2000,6 +2003,8 @@ function adoptCalendar(c, explicit) {
       ids.some((id) => typeof id !== "string") || new Set(ids).size !== ids.length) {
     if (explicit) { if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0); s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {}; c.results = []; c.paidSponsors = []; }
     stampCalendar(s, c.calSet);
+    const len = calendarOf(c).length;
+    if (len && Number.isInteger(s.round) && s.round > len) s.round = len;
     return c;
   }
   const known = new Set((Tracks.LIST || []).map((t) => t && t.id));
@@ -2021,7 +2026,7 @@ function adoptCalendar(c, explicit) {
   }
   if (Array.isArray(c.results)) {
     c.results = c.results.filter((r) => r &&
-      ((typeof r.archivedCircuit === "string" && !("r" in r)) || Number.isInteger(r.r) && r.r >= 0 && r.r < ids.length));
+      (!("r" in r) || Number.isInteger(r.r) && r.r >= 0 && r.r < ids.length));
     c.results.forEach((r) => {
       if (!("r" in r)) return;
       if (to[r.r] >= 0) r.r = to[r.r];
