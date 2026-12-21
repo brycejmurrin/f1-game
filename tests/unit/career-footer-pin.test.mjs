@@ -80,18 +80,26 @@ test("#11130 only the tall unpaired sheet hides a column, so the switch shows on
   assert.deepEqual(columnHiders.filter((s) => !s.includes('[data-shape="tall"]')), []);
 });
 
-// #14170 f36: the hub's pair gate admits Bryce's 852×393 landscape phone (coarse pointer, short side < 600).
-test("career hub pair gate admits 852x393 landscape and splits the compact sheet", () => {
-  const phone = { width: 852, height: 393, landscape: true, fine: false };
-  const holds = (q) => q.replace(/^@media\s*/, "").split(/,\s*(?![^(]*\))/).some((alt) => {
-    const tests = [...alt.matchAll(/\(([\w-]+):\s*([\w.]+)\)/g)];
-    return tests.length > 0 && tests.every(([, f, v]) => f === "pointer" ? (v === "fine") === phone.fine
-      : f === "orientation" ? (v === "landscape") === phone.landscape
-      : f === "min-width" ? phone.width >= parseFloat(v) : f === "min-height" ? phone.height >= parseFloat(v) : false);
-  });
-  const live = careerRules.filter((r) => r.selector === "#cr-inner"
-    && r.context.filter((c) => c.startsWith("@media")).every(holds));
-  const val = (p) => live.map((r) => r.decls.get(p)).filter(Boolean).at(-1);
-  assert.equal(val("--pair-at"), "620px", "852x393 reaches a real --pair-at");
-  assert.equal(val("--pair-compact"), "wide", "the compact (393 < 480) short sheet still splits");
+// #14170: the hub's pair gate keeps every phone window stacked (UI contract #5153 gap 11; career-hub.spec ROOMY cells).
+// Pairing 852x393 overflowed #cr-body by 406 px at 844x390 (train #14206), so no phone window may reach --pair-at.
+test("career hub pair gate keeps the phone windows stacked", () => {
+  const { windows } = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/phone-windows.json"), "utf8"));
+  const sizes = [{ width: 844, height: 390 }];   // the spec phone (career-hub.spec W844)
+  for (const w of Object.values(windows)) sizes.push({ width: w.width, height: w.height });
+  for (const { width, height } of sizes) {
+    const phone = { width, height, landscape: width > height, fine: false };
+    const holds = (q) => q.replace(/^@media\s*/, "").split(/,\s*(?![^(]*\))/).some((alt) => {
+      const tests = [...alt.matchAll(/\(([\w-]+):\s*([\w.]+)\)/g)];
+      return tests.length > 0 && tests.every(([, f, v]) => f === "pointer" ? (v === "fine") === phone.fine
+        : f === "orientation" ? (v === "landscape") === phone.landscape
+        : f === "min-width" ? phone.width >= parseFloat(v) : f === "min-height" ? phone.height >= parseFloat(v)
+        : f === "max-width" ? phone.width <= parseFloat(v) : f === "max-height" ? phone.height <= parseFloat(v) : false);
+    });
+    const live = careerRules.filter((r) => r.selector === "#cr-inner"
+      && r.context.filter((c) => c.startsWith("@media")).every(holds));
+    const val = (p) => live.map((r) => r.decls.get(p)).filter(Boolean).at(-1);
+    assert.equal(val("--pair-at"), "99999px", `${width}x${height}: a phone window never reaches a real --pair-at`);
+    assert.equal(val("--pair-compact"), "off", `${width}x${height}: the compact phone sheet stacks`);
+  }
 });
+
