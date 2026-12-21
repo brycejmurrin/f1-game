@@ -4,6 +4,7 @@
 import { test, expect, BOOT_MS, TRACK_MS } from "../helpers/fixtures.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { CAM_MODE_IDS } from "../helpers/camera-modes.mjs";
+import fs from "node:fs";
 // BUDGETS, FROM A MEASUREMENT. Every wait below was under the worst case this
 // class of box actually posts: measured idle (loadavg 0.00, three cold boots,
 // scratch/perf/boot-budget.mjs) the page needs up to 24.6 s to publish __apex
@@ -415,5 +416,34 @@ for (const tier of PHONE_TUNER_TIERS) test.describe("tuners on a landscape phone
     });
     if (tier.density === "compact") expect(fit.railH, "the flyby rail's visible height").toBeGreaterThanOrEqual(160);
     expect(fit.doneOnScreen, "DONE stays pinned on screen").toBe(true);
+  });
+});
+
+// #14227: at the rows' tap floor the open tools drawer scrolls by itself, and a cut row gave no cue.
+const WINDOWS = JSON.parse(fs.readFileSync(new URL("../data/phone-windows.json", import.meta.url), "utf8")).windows;
+for (const name of ["safari-short", "portrait"]) test.describe("the tools drawer in the " + name + " window", () => {
+  const { width, height } = WINDOWS[name];
+  test.use({ ...uiTestOptions({ touch: true, viewport: { width, height }, deviceScaleFactor: 1 }) });
+
+  test("an open drawer shows every row, or fades the edge that hides some", async ({ page }) => {
+    await openImageTuner(page);
+    await page.waitForFunction(() => !!document.getElementById("lighting-inner").dataset.density, null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => {
+      const tools = document.querySelector("#lighting-inner > .ew-tools");
+      if (!tools.open) tools.querySelector("summary").click();
+    });
+    const read = () => page.evaluate(() => {
+      const tools = document.querySelector("#lighting-inner > .ew-tools"), has = (c) => tools.classList.contains(c);
+      const left = tools.scrollHeight - tools.clientHeight - tools.scrollTop;
+      // Inside the sheet, above DONE: a drawer the sheet itself clips would hide rows that no fade reports.
+      const foot = document.querySelector("#lighting-inner > .sheet-foot").getBoundingClientRect();
+      const inside = tools.getBoundingClientRect().bottom <= foot.top + 1;
+      return { open: tools.open, inside, below: left > 2 === has("sf-b"), above: tools.scrollTop > 2 === has("sf-t"), sideways: has("sf-l") || has("sf-r") };
+    });
+    // Polled: ScrollFade repaints 48 ms after the toggle, and on the scroll event.
+    const cued = { open: true, inside: true, below: true, above: true, sideways: false };
+    await expect.poll(read, { message: "at the top", timeout: BOOT_MS }).toEqual(cued);
+    await page.evaluate(() => { const t = document.querySelector("#lighting-inner > .ew-tools"); t.scrollTop = t.scrollHeight; });
+    await expect.poll(read, { message: "scrolled to the end", timeout: BOOT_MS }).toEqual(cued);
   });
 });
