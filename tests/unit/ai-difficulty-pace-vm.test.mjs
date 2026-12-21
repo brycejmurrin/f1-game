@@ -34,7 +34,7 @@ const TOL = 0.004;
 
 let h = null, custom = -1;
 before(async () => {
-  const g0 = await createGame({ track: "monza" });
+  const g0 = await createGame({ pinCircuits: ["monza"], track: "monza" });
   custom = g0.sandbox.Teams.LIST.findIndex((t) => t.custom);
   g0.close();
 });
@@ -42,7 +42,7 @@ after(() => { if (h) h.close(); });
 
 async function boot(track, difficulty) {
   if (h) h.close();
-  h = await createGame({ track, storage: { difficulty, tyreWear: "off", team: custom, driver: 0 } });
+  h = await createGame({ pinCircuits: ["monza"], track, storage: { difficulty, tyreWear: "off", team: custom, driver: 0 } });
 }
 
 /** One car alone: the out lap, then one flying lap; seconds of sim time. `ref` gives it the player's envelope. */

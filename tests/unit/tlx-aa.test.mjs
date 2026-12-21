@@ -486,6 +486,16 @@ test("TRAA early rejection lab guards existing filtered reads without replacing 
           assert.equal(glsl.match(/\btextureLod\(/g)?.length, velocity ? 10 : 9);
         } else {
           assert.deepEqual(level0Depths, []);
+          // #14258 P1: a reset frame skips the taps. The optional velocity read and the current read sit at the top
+          // level; the 3x3 neighbourhood (8) and the history read (1) sit in the reset test's Else.
+          const lines = wgsl.split("\n");
+          const tabs = (line) => line.search(/\S/);
+          const implicit = lines.map((line, i) => [line, i]).filter(([line]) => /\btextureSample\(/.test(line));
+          assert.deepEqual(implicit.map(([line]) => tabs(line)), [...(velocity ? [1] : []), 1, ...Array(9).fill(2)]);
+          const firstNested = implicit[velocity ? 2 : 1][1];
+          const elseAt = lines.slice(0, firstNested).findLastIndex((line) => /^\t\} else \{/.test(line));
+          const ifAt = lines.slice(0, elseAt).findLastIndex((line) => /^\tif \(/.test(line));
+          assert.ok(elseAt > 0 && ifAt >= 0 && /> 0\.5 \) \) \{$/.test(lines[ifAt]), "the taps follow the reset test's Else");
         }
       }
     }

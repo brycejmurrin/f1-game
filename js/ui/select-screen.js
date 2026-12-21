@@ -1189,22 +1189,6 @@ function previewMapSlot(hero, sheet, map) {
   if (map && hero.clientHeight > 0) slotH = Math.min(slotH, fitPreviewMapBand(map, hero));
   return { slotW: hero.clientWidth * 0.62, slotH };
 }
-/** Position only the outline in the free band; the entire still remains tappable. */
-function fitPreviewMapBand(map, hero) {
-  const rect = hero.getBoundingClientRect();
-  if (!(rect.height > 0) || !(hero.offsetHeight > 0)) return 0;
-  const k = rect.height / hero.offsetHeight;
-  const top = rect.top + hero.clientTop * k;
-  const box = { top, bottom: top + hero.clientHeight * k, left: rect.left, right: rect.right };
-  const over = [];
-  for (const e of [document.getElementById("sel-hero-cap"), document.getElementById("sel-preview-facts"), document.getElementById("sel-preview-info")]) {
-    if (e) over.push(e.getBoundingClientRect());
-  }
-  const band = previewMapBand(box, over, Math.round(hero.clientHeight * k * 0.025));
-  map.style.setProperty("--map-band-top", band.top / k + "px");
-  map.style.setProperty("--map-band-bottom", band.bottom / k + "px");
-  return Math.max(0, hero.clientHeight - (band.top + band.bottom) / k);
-}
 // cache hit may use TrackMaps.aspect (cheap — compute already memoised).
 function sizePreviewMapBox(t) {
   if (!els.selPreviewMap || !t) return;
@@ -1437,6 +1421,25 @@ function calendarIdSet(cal) {
   for (const t of l) if (t && typeof t.id === "string") ids.add(t.id);
   return ids.size ? ids : null;
 }
+/** Position only the outline in the free band; the entire still remains tappable. A band under
+    48 own px on its short side stamps data-map="off" (#14213; css/select.css hides the canvas). */
+function fitPreviewMapBand(map, hero) {
+  const rect = hero.getBoundingClientRect();
+  if (!(rect.height > 0) || !(hero.offsetHeight > 0)) return 0;
+  const k = rect.height / hero.offsetHeight;
+  const top = rect.top + hero.clientTop * k;
+  const box = { top, bottom: top + hero.clientHeight * k, left: rect.left, right: rect.right };
+  const over = [];
+  for (const e of [document.getElementById("sel-hero-cap"), document.getElementById("sel-preview-facts"), document.getElementById("sel-preview-info"), document.getElementById("sel-detail-chip")]) {
+    if (e) over.push(e.getBoundingClientRect());
+  }
+  const band = previewMapBand(box, over, Math.round(hero.clientHeight * k * 0.025));
+  map.style.setProperty("--map-band-top", band.top / k + "px");
+  map.style.setProperty("--map-band-bottom", band.bottom / k + "px");
+  const bandH = Math.max(0, hero.clientHeight - (band.top + band.bottom) / k);
+  if (Math.min(bandH, hero.clientWidth * 0.62) < 48) map.dataset.map = "off"; else delete map.dataset.map;
+  return bandH;
+}
 /** Preview free band (#5656), pure: overlays in `box`'s upper half push the
     top down, lower half pull the bottom up; empty/outside ones are ignored.
     Returns top/bottom insets plus `margin`. */
@@ -1462,6 +1465,6 @@ function calendarGroup(t, ids) {
   return t.classic ? "classic" : "season";
 }
 
-return { create, calendarIdSet, calendarGroup, previewMapBand };
+return { create, calendarIdSet, calendarGroup, previewMapBand, fitPreviewMapBand };
 })();
 Object.freeze(Menus);

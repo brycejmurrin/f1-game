@@ -957,8 +957,8 @@ test("track select + circuit detail: readable selected title, sheet chrome, wrap
     "compact flag tiles floor at --tap-paint on phone landscape (not padding-only ~45px)");
   assert.equal(decl(sel, "#sel-tracks", "padding-inline-end"), "calc(var(--pad) + var(--chip-h))",
     "strip end pad is one chip plus --pad so the last flag clears the edge");
-  assert.equal(decl(sel, "#sel-car small", "white-space"), "normal",
-    "CHANGE CAR team name wraps at ~500 instead of SCUDERIA FERR…");
+  assert.equal(decl(sel, "#sel-car small", "white-space"), "nowrap",
+    "#14213 f33: CHANGE CAR's team line is one ellipsised line, not a 3-line button beside BACK and GO");
   assert.equal(rulesFor(sel, /track-group-head/).length, 0, "#9047: the divider has no producer, so no rule styles it");
   const lowerThirdDd = rulesFor(sel, /#sel-inner\[data-density="compact"\]:not\(\[data-shape="tall"\]\) #sel-preview-meta dd/)[0];
   assert.ok(lowerThirdDd, "the phone card's stats carry their own white-space rule");

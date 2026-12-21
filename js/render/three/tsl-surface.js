@@ -71,40 +71,45 @@ const TLXSurface = (function () {
     function apply(sf, { albedo, rough, matA, wp, k }) {
       If(uniforms.surfOn.greaterThan(0.5), () => {
         const t = sf.trkA, s = t.x, x = t.y, hw = t.z, fp = max(sf.pix.x, sf.pix.y);
-        const wm = node.sample(vec2(s.div(uniforms.surfLen), 0.5)).level(0).toVar();
         const terr = floor(matA.add(0.5)).toVar();
-        const corner = cl(wm.y.sub(0.55).mul(2.2), 0.0, 1.0).toVar();
-        If(terr.equal(16.0).and(hw.greaterThan(0.5)).and(abs(x).lessThan(hw)), () => {
-          if (flags.wearMask) {
-            const d = abs(x.sub(wm.x.mul(32.0).sub(16.0))).toVar();
-            const brk = wm.z.mul(exp(d.mul(d).mul(-1.4))).mul(vnoise(vec2(s.mul(0.04), x.mul(2.5))).mul(0.8).add(0.4));
-            const rub = cl(exp(d.mul(d).mul(-0.8)).mul(wm.y).mul(0.75).add(brk.mul(0.6)), 0.0, 1.0).mul(k).toVar();
-            albedo.mulAssign(float(1.0).sub(rub.mul(0.24)));
-            rough.assign(mix(rough, rough.mul(0.78), rub));
-            const marb = smoothstep(2.2, 3.2, d).mul(smoothstepDown(5.0, 3.8, d)).mul(corner);
-            const grit = smoothstep(0.5, 0.8, vnoise(wp.xz.mul(3.1))).mul(marb).mul(k).toVar();
-            albedo.assign(mix(albedo, vec3(0.06, 0.055, 0.05), grit.mul(0.35)));
-            rough.assign(mix(rough, float(0.95), grit));
-          }
-          if (flags.closeLayers) {
-            const near = smoothstepDown(0.03, 0.006, fp).mul(k).toVar();
-            const chip = step(0.955, hash21(floor(wp.xz.mul(42.0)))).mul(near).toVar();
-            albedo.mulAssign(vnoise(wp.xz.mul(19.0)).sub(0.5).mul(near).mul(0.16).add(1.0));
-            albedo.addAssign(vec3(chip.mul(0.07)));
-            rough.assign(mix(rough, float(0.32), chip.mul(0.7)));
+        const onRoad = terr.equal(16.0).and(hw.greaterThan(0.5)).and(abs(x).lessThan(hw));
+        const onKerb = flags.closeLayers ? terr.equal(0.0).and(hw.equal(0.0)).and(abs(x).greaterThan(2.0)) : null;
+        // #14250: the wear-strip tap only where a road or kerb test reads it (level(0): no uniform flow needed).
+        If(onKerb ? onRoad.or(onKerb) : onRoad, () => {
+          const wm = node.sample(vec2(s.div(uniforms.surfLen), 0.5)).level(0).toVar();
+          const corner = cl(wm.y.sub(0.55).mul(2.2), 0.0, 1.0).toVar();
+          If(onRoad, () => {
+            if (flags.wearMask) {
+              const d = abs(x.sub(wm.x.mul(32.0).sub(16.0))).toVar();
+              const brk = wm.z.mul(exp(d.mul(d).mul(-1.4))).mul(vnoise(vec2(s.mul(0.04), x.mul(2.5))).mul(0.8).add(0.4));
+              const rub = cl(exp(d.mul(d).mul(-0.8)).mul(wm.y).mul(0.75).add(brk.mul(0.6)), 0.0, 1.0).mul(k).toVar();
+              albedo.mulAssign(float(1.0).sub(rub.mul(0.24)));
+              rough.assign(mix(rough, rough.mul(0.78), rub));
+              const marb = smoothstep(2.2, 3.2, d).mul(smoothstepDown(5.0, 3.8, d)).mul(corner);
+              const grit = smoothstep(0.5, 0.8, vnoise(wp.xz.mul(3.1))).mul(marb).mul(k).toVar();
+              albedo.assign(mix(albedo, vec3(0.06, 0.055, 0.05), grit.mul(0.35)));
+              rough.assign(mix(rough, float(0.95), grit));
+            }
+            if (flags.closeLayers) {
+              const near = smoothstepDown(0.03, 0.006, fp).mul(k).toVar();
+              const chip = step(0.955, hash21(floor(wp.xz.mul(42.0)))).mul(near).toVar();
+              albedo.mulAssign(vnoise(wp.xz.mul(19.0)).sub(0.5).mul(near).mul(0.16).add(1.0));
+              albedo.addAssign(vec3(chip.mul(0.07)));
+              rough.assign(mix(rough, float(0.32), chip.mul(0.7)));
+            }
+          });
+          if (onKerb) {
+            If(onKerb, () => {
+              const lip = max(abs(x).sub(wm.w.mul(20.0)), 0.0).toVar();
+              const chips = smoothstep(0.62, 0.70, vnoise(vec2(s.mul(3.2), x.mul(7.0))))
+                .mul(smoothstepDown(1.4, 0.0, lip).mul(0.6).add(0.4)).mul(smoothstepDown(0.65, 0.15, fp)).mul(k).toVar();
+              albedo.assign(mix(albedo, vec3(0.42, 0.41, 0.39), chips.mul(0.8)));
+              const rubK = smoothstepDown(0.9, 0.0, lip).mul(corner).mul(vnoise(vec2(s.mul(0.6), lip.mul(3.0))).mul(0.7).add(0.3)).mul(k).toVar();
+              albedo.assign(mix(albedo, vec3(0.05, 0.05, 0.05), rubK.mul(0.55)));
+              rough.assign(mix(rough, float(0.85), max(chips, rubK.mul(0.5))));
+            });
           }
         });
-        if (flags.closeLayers) {
-          If(terr.equal(0.0).and(hw.equal(0.0)).and(abs(x).greaterThan(2.0)), () => {
-            const lip = max(abs(x).sub(wm.w.mul(20.0)), 0.0).toVar();
-            const chips = smoothstep(0.62, 0.70, vnoise(vec2(s.mul(3.2), x.mul(7.0))))
-              .mul(smoothstepDown(1.4, 0.0, lip).mul(0.6).add(0.4)).mul(smoothstepDown(0.65, 0.15, fp)).mul(k).toVar();
-            albedo.assign(mix(albedo, vec3(0.42, 0.41, 0.39), chips.mul(0.8)));
-            const rubK = smoothstepDown(0.9, 0.0, lip).mul(corner).mul(vnoise(vec2(s.mul(0.6), lip.mul(3.0))).mul(0.7).add(0.3)).mul(k).toVar();
-            albedo.assign(mix(albedo, vec3(0.05, 0.05, 0.05), rubK.mul(0.55)));
-            rough.assign(mix(rough, float(0.85), max(chips, rubK.mul(0.5))));
-          });
-        }
       });
       // closeLayers: the albedo before roadMarkings, for paint() to find the paint by.
       if (!flags.closeLayers) return null;
@@ -116,9 +121,12 @@ const TLXSurface = (function () {
     function paint(sf, pre, { albedo, wp, k }) {
       if (!pre) return;
       If(uniforms.surfOn.greaterThan(0.5), () => {
-        const lift = cl(dot(albedo.sub(pre), vec3(0.333)).mul(3.0), 0.0, 1.0);
-        const worn = smoothstep(0.45, 0.8, vnoise(wp.xz.mul(9.0))).mul(lift).mul(smoothstepDown(0.05, 0.01, max(sf.pix.x, sf.pix.y))).mul(k);
-        albedo.assign(mix(albedo, pre, worn.mul(0.45)));
+        const lift = cl(dot(albedo.sub(pre), vec3(0.333)).mul(3.0), 0.0, 1.0).toVar();
+        // #14250: worn is 0 wherever lift is 0 (off paint), so skip its vnoise there; sf.pix is a toVar, no derivative here.
+        If(lift.greaterThan(0.0), () => {
+          const worn = smoothstep(0.45, 0.8, vnoise(wp.xz.mul(9.0))).mul(lift).mul(smoothstepDown(0.05, 0.01, max(sf.pix.x, sf.pix.y))).mul(k);
+          albedo.assign(mix(albedo, pre, worn.mul(0.45)));
+        });
       });
     }
     return { uniforms, setTrackWear, begin, apply, paint };

@@ -319,14 +319,20 @@
 
       const { pc, pUvGl, pUv, velRej } = historyPosition();
       const c = vec3(curT.sample(uv).rgb).toVar();
-      const { mn, mx } = neighbourhood(c);
-      const h = histT.sample(pUv).toVar();
-      const hc = clamp(h.rgb, mn, mx);
-      let occl = pc.w.lessThanEqual(0.0).or(depthMismatch(h, pc.w));
-      if (velRej) occl = occl.or(velRej);
-      const a = currentWeight(pUvGl).toVar();
-      If(U.reset.greaterThan(0.5).or(offscreen(pUv)).or(occl), () => { a.assign(1.0); });
-      return vec4(select(a.greaterThanEqual(1.0), c, blend(c, hc, a)), wCur);
+      const result = vec3(c).toVar();
+      // #14258 P1: a cut / reset frame keeps the current colour, so the 3x3 neighbourhood and the history read sit
+      // in the reset's Else. U.reset is a uniform: the branch stays uniform control flow for the implicit-LOD taps.
+      If(U.reset.greaterThan(0.5), () => { result.assign(c); }).Else(() => {
+        const { mn, mx } = neighbourhood(c);
+        const h = histT.sample(pUv).toVar();
+        const hc = clamp(h.rgb, mn, mx);
+        let occl = pc.w.lessThanEqual(0.0).or(depthMismatch(h, pc.w));
+        if (velRej) occl = occl.or(velRej);
+        const a = currentWeight(pUvGl).toVar();
+        If(offscreen(pUv).or(occl), () => { a.assign(1.0); });
+        result.assign(select(a.greaterThanEqual(1.0), c, blend(c, hc, a)));
+      });
+      return vec4(result, wCur);
     })(), "tlx-post-traa");
     // #7948 m1: ctx.mirrorU (tsl-post.js mirrorU: rect / flip) folds the cockpit mirror into this copy, as the FXAA
     // pass folds it (tsl-post.js fxaa.mat): the inset arrives GRADED (tlx-post.js gradeMirror, rect-sized) and

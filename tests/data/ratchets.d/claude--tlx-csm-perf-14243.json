@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/render/three/tlx-shadow.js": {
+      "lines": 9
+    }
+  },
+  "tree": {
+    "assertPins": 2,
+    "assertPinsAll": 2
+  }
+}

@@ -95,7 +95,8 @@ test("title overlay columns grow with --vwz instead of a pixel cap", () => {
 test("title hero exposes returning-player and daily doors with explicit names", () => {
   const html = read("index.html");
   const title = read("js/ui/title-menu.js");
-  assert.match(html, /id="menu-retention"[\s\S]*id="mb-continue"[\s\S]*id="mb-daily"/);
+  // CONTINUE sits beside CAREER in the hero, ahead of the challenge row (#14215).
+  assert.match(html, /id="mb-career"[^\n]*\n\s*<button id="mb-continue"[^\n]*\n\s*<div id="menu-retention"[^>]*>\s*<button id="mb-daily"/);
   // The shell ships organize()'s end state (design pass 2c): no regrouping at game.js eval.
   assert.match(html, /id="menu-buttons" data-destinations="true"[\s\S]*id="menu-garage"[^>]*>\s*<button id="mb-garage"/, "Garage owns its own cell, not a leftover utility chip");
   assert.doesNotMatch(html, /id="menu-secondary"[\s\S]*id="mb-garage"/);
@@ -107,7 +108,7 @@ test("title hero exposes returning-player and daily doors with explicit names", 
   assert.doesNotMatch(title, /\$\("mb-tt"\)\.click\(\)/,
     "Daily does not enter through free-play restore and its speculative flyby");
   assert.match(title, /G\.openTimeTrialPicker\(\{ kind: "daily" \}\)/, "the title uses the dedicated staged-daily picker path");
-  assert.match(title, /setText\(dailySub, p\.trackName[\s\S]*STREAK/);
+  assert.match(title, /setSub\(dailySub, p\.trackName[\s\S]*STREAK/);
   assert.match(read("js/race/daily-challenge.js"), /Log\.info\("game", "DailyChallenge\.select "/);
   const experience = read("css/experience.css");
   const menus = readCssSource("css/menus.css");
@@ -200,7 +201,7 @@ test("CONTINUE + Daily stack the save line under the label, not beside it", () =
   );
   assert.match(
     menus,
-    /#menu-retention \.bigbtn > span \{[^}]*flex-direction:\s*column|#menu-retention \.bigbtn > span,\s*\n?#menu-primary \.bigbtn > span,\s*\n?#menu-explore \.bigbtn > span \{[^}]*flex-direction:\s*column/,
+    /#menu-retention \.bigbtn > span \{[^}]*flex-direction:\s*column|#menu-retention \.bigbtn > span,\s*\n?(?:#mb-continue > span,\s*\n?)?#menu-primary \.bigbtn > span,\s*\n?#menu-explore \.bigbtn > span \{[^}]*flex-direction:\s*column/,
     "retention chips stack label over sub via the inner span column",
   );
   assert.match(
@@ -693,4 +694,26 @@ test("TitleMenu.openLesson taps the shell's LEARN door with the lesson, and refu
   assert.equal(door.clicks, 1);
   doc.getElementById = () => null;
   assert.equal(openLesson("aero"), false, "a missing door is not tapped");
+});
+
+// #14215: a subtitle's " · " parts become nowrap .mb-seg spans, so a tile breaks between parts, never
+// inside "ALBERT PARK"; the joined text (aria-label source) is unchanged and an unchanged write is a no-op.
+test("setSub wraps each · segment in a .mb-seg span and keeps the joined text", () => {
+  const src = read("js/ui/title-menu.js");
+  const body = src.slice(src.indexOf("  function setSub(node, text) {"), src.indexOf("  function setAttr(node, name, value) {"));
+  assert.ok(body.length > 200, "precondition: setSub found");
+  const setSub = vm.runInNewContext(`(function(){ function setText(n, t) { n.textContent = t; }\n${body}\nreturn setSub; })()`, {}, { filename: absSrc("js/ui/title-menu.js") });
+  const owner = { createElement: (tag) => ({ tag, className: "", textContent: "" }) };
+  let writes = 0;
+  const node = { ownerDocument: owner, kids: [], firstElementChild: null,
+    replaceChildren(...k) { writes++; this.kids = k; this.firstElementChild = k.find((x) => typeof x === "object") || null; },
+    get textContent() { return this.kids.map((k) => (typeof k === "string" ? k : k.textContent)).join(""); } };
+  setSub(node, "2026 · ROUND 3 · ALBERT PARK");
+  assert.deepEqual(node.kids.filter((k) => typeof k === "object").map((k) => [k.className, k.textContent]),
+    [["mb-seg", "2026 ·"], ["mb-seg", "ROUND 3 ·"], ["mb-seg", "ALBERT PARK"]]);
+  assert.equal(node.textContent, "2026 · ROUND 3 · ALBERT PARK");
+  setSub(node, "2026 · ROUND 3 · ALBERT PARK");
+  assert.equal(writes, 1, "an unchanged subtitle is not rewritten (ScrollFade childList churn)");
+  setSub(node, "DRIVER CAREER  ·  MY TEAM");
+  assert.equal(node.textContent, "DRIVER CAREER  ·  MY TEAM", "wide separators survive");
 });
