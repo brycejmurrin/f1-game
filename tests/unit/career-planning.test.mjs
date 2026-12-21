@@ -15,6 +15,7 @@ import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = [], seasonsElapsed = 0, teamId = "haas" } = {}) {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, Map, Set, String, isFinite });
@@ -159,7 +160,18 @@ function loadCareerCtx(seasonLen) {
   }
   return ctx;
 }
-const loadCareer = (seasonLen) => vm.runInContext("Career", loadCareerCtx(seasonLen));
+function loadCareer(seasonLen) {
+  return vm.runInContext("Career", loadCareerCtx(seasonLen));
+}
+// The same pair with the hub's planning cards on top.
+function loadCareerUI(seasonLen, seed) {
+  const ctx = loadCareerCtx(seasonLen);
+  Object.assign(ctx, { Dom: { paintPressed() {} }, I18n: { n: String } });
+  loadJs(ctx, "js/career/career-planning-ui.js");
+  const Career = vm.runInContext("Career", ctx);
+  Career.start({ flavour: "myteam", teamId: "custom", seed }); Career.engage(true);
+  return { ctx, Career };
+}
 
 test("#11603 H4: every sponsor card quotes the window, pay and ask that choosing it gives, under pick 0 and pick 1", () => {
   const pick = (o) => ({ type: o.type, window: o.window, pay: o.pay, value: o.value, label: o.label });
@@ -213,11 +225,7 @@ test("#14110: the sponsor helper names uncovered rounds only when the offers dif
   // 24 rounds: whole slots; 3, 5 and 9: the finale cuts a slot, to equal or still unequal offers.
   for (const seasonLen of [24, 9, 5, 3]) {
     for (let seed = 1; seed <= 20; seed++) {
-      const ctx = loadCareerCtx(seasonLen);
-      Object.assign(ctx, { Dom: { paintPressed() {} }, I18n: { n: String } });
-      vm.runInContext(read("js/career/career-planning-ui.js"), ctx, { filename: absSrc("js/career/career-planning-ui.js") });
-      const Career = vm.runInContext("Career", ctx);
-      Career.start({ flavour: "myteam", teamId: "custom", seed }); Career.engage(true);
+      const { ctx, Career } = loadCareerUI(seasonLen, seed);
       const p = Career.planning();
       for (let r = 0; r < seasonLen; r++) {
         if (Career.sponsorSlot(r).start !== r) continue;
@@ -245,11 +253,7 @@ test("#14110: the sponsor helper names uncovered rounds only when the offers dif
 });
 
 test("#14110: seed 1 names rounds 5–6, and the locked copy is unchanged", () => {
-  const ctx = loadCareerCtx(24);
-  Object.assign(ctx, { Dom: { paintPressed() {} }, I18n: { n: String } });
-  vm.runInContext(read("js/career/career-planning-ui.js"), ctx, { filename: absSrc("js/career/career-planning-ui.js") });
-  const Career = vm.runInContext("Career", ctx);
-  Career.start({ flavour: "myteam", teamId: "custom", seed: 1 }); Career.engage(true);
+  const { ctx, Career } = loadCareerUI(24, 1);
   assert.equal(sponsorHelper(ctx), "Choose before the first weekend. The 4-round offer leaves rounds 5–6 without a sponsor.");
   Career.data().season.round = 1;
   assert.equal(sponsorHelper(ctx), "Sponsor choice is locked for this window.");
