@@ -16,6 +16,7 @@
 // ADOPTED-UNLEASED (#6887 phase 4): the newest `adopts PR #<n>` comment names a session the owner line does not, and
 // no `releases PR #<n>` came after it: the adopter has not written its lease, so its push is refused (ship-pr).
 import { ADOPT_RE, RELEASE_RE } from "./gh-rows.mjs";
+import { newestLabelEvent, ownerSet } from "./provenance.mjs";
 import { ownerKey } from "./write-guard.mjs";
 
 /** Hours a PARKED lease outlives its until-time (skill `steward` §Lane 3). */
@@ -123,6 +124,24 @@ export function ownerQuietMin({ owner, headAt = null, comments = [] }, now = Dat
   return times.length ? Math.floor((now - Math.max(...times)) / 60e3) : null;
 }
 
+/** The Board issue Bryce's `host-out:<host>` labels sit on (#14319). */
+export const HOST_OUT_ISSUE = 1780;
+/** Hosts a `host-out:<host>` label can void; never `cloud`, whose sessions get_session can ask. */
+export const HOST_OUT_HOSTS = ["codex", "cursor", "grok"];
+
+/** #14319: the `labeled` event of `host-out:<host>` when Bryce set it in person and it still stands on the Board issue,
+ *  else null. `labels` and `events` are #1780's; events null (unread) → null. ownerSet only, never scriptedShadow:
+ *  agents comment on #1780 all day, so a shadow test would void most of his real taps (#13459). Pure. */
+export function hostOutEvent(labels, events, host) {
+  const h = String(host || "").toLowerCase();
+  if (!HOST_OUT_HOSTS.includes(h)) return null;
+  const label = `host-out:${h}`;
+  return ownerSet(labels, events, label) ? newestLabelEvent(events, label) : null;
+}
+
+/** The one-line cause a voided lease is reported with. Pure. */
+export const hostOutWhy = (evt) => `${evt.label.name} set by Bryce ${evt.created_at} (#${HOST_OUT_ISSUE}, event ${evt.id})`;
+
 /** The one owner-liveness test for every host (#10861, #11975; steward lease.md §When to adopt, skill fleet
  *  references/shepherd.md). Input: the Hand-off `owner`/`until` (handoffLease), the head commit's ISO time `headAt`,
  *  the PR's comments and, for a `cloud:` owner, its `get_session` status when the caller read it. → { host, verdict,
@@ -131,13 +150,15 @@ export function ownerQuietMin({ owner, headAt = null, comments = [] }, now = Dat
  *  else `gone` ("lease until <t> but quiet <N> min (non-cloud)"). With no lease ahead: `live` when the head commit or
  *  an owner comment is under OWNER_RECENT_MIN old, or a `cloud:` owner's session reads `working`; `session` for a
  *  `cloud:` owner that failed the rest and whose session was not read (read `get_session`, then ask again); else
- *  `gone`. `released`, `landing` and no owner read `gone`. Pure. */
-export function ownerLiveness({ owner, until = null, headAt = null, comments = [], sessionStatus = undefined }, now = Date.now()) {
+ *  `gone`. `released`, `landing` and no owner read `gone`. `hostOut` (#14319) is a hostOutEvent: an owner on that
+ *  event's host reads `gone` whatever its lease or activity; absent, nothing changes. Pure. */
+export function ownerLiveness({ owner, until = null, headAt = null, comments = [], sessionStatus = undefined, hostOut = null }, now = Date.now()) {
   const word = leaseWord(owner);
   const key = leaseOwnerKey(owner);
   if (!key || key === "-" || /^none$/i.test(key)) return { host: null, verdict: "gone", why: "no owner" };
   const host = key.includes(":") ? key.slice(0, key.indexOf(":")).toLowerCase() : null;
   if (word) return { host, verdict: "gone", why: `owner ${word}` };
+  if (hostOut && HOST_OUT_HOSTS.includes(host) && hostOut.label?.name === `host-out:${host}`) return { host, verdict: "gone", why: hostOutWhy(hostOut) };
   const id = key.slice(key.indexOf(":") + 1);
   const c = ownerComment(id, comments);
   if (until && now < Date.parse(until)) {

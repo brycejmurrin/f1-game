@@ -45,6 +45,7 @@ issue per call (Bryce 2026-12-08, #9570 N5 "Allow one POST"):
 | `dispatch:merge-pause` | Dispatch issue | `land.yml` arms nothing; removing the label takes effect on each PR's next event |
 | `deploy:red` | Board issue, PR | Board issue: the latest Pages train failed; one fixer is launched. PR: the fixer's claim. While the tip is red on code, merge-gate's `base` row holds every merge except the fixer's: `deploy:red` (anyone's) on a head that contains the red commit (`sync-pr --onto-red-tip`), whose green CI is the proof, or Bryce's own click of `deploy:red` / `priority` after the red started (#5425) |
 | `fleet-board` | Board issue | the Board issue itself (#1780); the orchestrator posts its `tip-red:` bulletins there, tip-alarm.yml its red/green notes |
+| `host-out:codex` / `host-out:cursor` / `host-out:grok` | Board issue | that host is out of quota: `gh-body.mjs --adopt` may take its live leases ([`lease.md`](lease.md) §When to adopt); only Bryce adds or lifts it, and an agent's add counts as not set |
 | `bug` / `enhancement` / `perf` / `refactor` / `flaky` / `tracking` / `epic` / `documentation` | issue | the TYPE, exactly one (§Issue scheme) |
 | `base-red` | issue | a red on the base (advisory; the auto issue is typed `tracking`) |
 | `area:*` | issue | the subsystem, one or more; `area:input` is controls (phone pad, gamepad, keyboard, touch, tilt) |

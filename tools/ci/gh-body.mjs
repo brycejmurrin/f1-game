@@ -40,8 +40,9 @@ import { fileURLToPath } from "node:url";
 import { api, githubBody } from "./github-api.mjs";
 import { FOOTER_HOSTS, bodyRefusal, footerFor, ownerKey, ownerWriteRefusal, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 import { spawnSync } from "node:child_process";
-import { ADOPTION_MARKER_RE, FOREIGN_GREEN_REASON, foreignGreenCheck, handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, ownerLiveness, ownerQuietMin, OWNER_LEASE_QUIET_MIN, ownPushOnly, PARK_LABELS, standDown } from "./lib/lease.mjs";
+import { ADOPTION_MARKER_RE, FOREIGN_GREEN_REASON, foreignGreenCheck, handoffLease, HOST_OUT_ISSUE, hostOutEvent, leaseOwnerKey, leaseState, leaseWord, ownerEvents, ownerLiveness, ownerQuietMin, OWNER_LEASE_QUIET_MIN, ownPushOnly, PARK_LABELS, standDown } from "./lib/lease.mjs";
 import { ADOPT_RE, getAll } from "./lib/gh-rows.mjs";
+import { readIssueEvents } from "./lib/provenance.mjs";
 import { PLAN_FENCE, planBodySource, planMask } from "./ready-gate.mjs";
 import { formatUnknownArgument } from "./lib/arg-hint.mjs";
 
@@ -424,13 +425,19 @@ export const ADOPTABLE_CODEX = ["live", "open"];
  *  is adoptable, `quiet` naming why. `ownerArchived` (#13401 R6) is the `cloud:` session the adopter's get_session read
  *  archived or ended: when it is the lease's own owner, the lease is void whatever its state or until-time (nothing
  *  can resume an archived session), `void` naming why; a park label or a green `land` car still refuses later in
- *  adoptMain. Pure. */
-export function adoptCheck({ body, labels = [], comments = [], number, self, headAt = null, ownerArchived = null }, now = Date.now()) {
+ *  adoptMain. `hostOut` (#14319) is Bryce's `host-out:<host>` event (hostOutEvent): a live or open lease of that host
+ *  is adoptable, `hostOut` in the result naming why. Pure. */
+export function adoptCheck({ body, labels = [], comments = [], number, self, headAt = null, ownerArchived = null, hostOut = null }, now = Date.now()) {
   const { owner, until } = handoffLease(body);
   const state = leaseState({ owner, until, labels, comments, number }, now);
   const key = leaseOwnerKey(owner);
   const base = { state, owner, until };
   if (owner !== "-" && sameOwner(key, self)) return { ...base, ok: true, mine: true };
+  // #14319: before the Codex rule, so a Codex adopt under the switch carries Bryce's authority too.
+  if (hostOut && ["live", "open"].includes(state)) {
+    const out = ownerLiveness({ owner, until, headAt, comments, hostOut }, now);
+    if (out.verdict === "gone" && out.why.startsWith("host-out:")) return { ...base, ok: true, hostOut: out.why };
+  }
   if (ADOPTABLE.includes(state) || (/^codex:/i.test(key) && ADOPTABLE_CODEX.includes(state))) return { ...base, ok: true };
   const gone = ownerArchived ? leaseOwnerKey(ownerArchived) : null;
   if (gone && /^cloud:/i.test(key) && sameOwner(gone, key)) return { ...base, ok: true, void: `owner ${key} archived (get_session, read by the adopter)` };
@@ -675,10 +682,23 @@ function headMoved(n, sha, moved, { get, patch, comments, post, log, self, host,
   return rc === 0 ? 1 : 3;
 }
 
+/** Bryce's `host-out:<host>` event for this lease's host (#14319), read off the Board issue: labels first, the events
+ *  only when the label is on it. A failed read prints one line and counts as "not set" (today's rules). */
+function readHostOut(host, { get, events, log }) {
+  const no = (why) => (log(`gh-body: reading #${HOST_OUT_ISSUE} for host-out:${host} failed (${why}): treated as not set`), null);
+  const board = get("issues", HOST_OUT_ISSUE);
+  if (board?.error || !Array.isArray(board?.json?.labels)) return no(board?.error || "no labels list");
+  const names = prLabels(board.json);
+  if (!names.includes(`host-out:${host}`)) return null;
+  const e = events(HOST_OUT_ISSUE);
+  if (e?.error || !Array.isArray(e?.events)) return no(e?.error || "no events list");
+  return hostOutEvent(names, e.events, host);
+}
+
 /** `--adopt --pr <n> [--owner <host:id>] [--lease 4h]` (#9591 m3): read the PR and its comments, refuse a live lease
- *  (a Codex owner's excepted, and a Cursor or Grok owner quiet 60 min by its head commit time, #11975; a `landing` one on a red car, #10559, records why), then write the new `owner: … until …` (one PATCH, checked against the read body) and
+ *  (a Codex owner's excepted, a Cursor or Grok owner quiet 60 min by its head commit time, #11975, and a host Bryce marked `host-out:<host>`, #14319; a `landing` one on a red car, #10559, records why), then write the new `owner: … until …` (one PATCH, checked against the read body) and
  *  post `adopts PR #<n> — <owner> head <sha7>`. Exit: 0 adopted or already yours, 1 refused / usage, 3 API error. */
-export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, host = "claude", checks = () => ({ json: [] }), statuses = () => ({ json: [] }), commit = () => ({ json: null }), probeRuns = () => ({ json: [] }), compare = () => ({ error: "no compare reader" }), foreignGreen = false, readyGate = () => 3, pause = () => sleepSync(PAUSE_MS) }) {
+export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, host = "claude", checks = () => ({ json: [] }), statuses = () => ({ json: [] }), commit = () => ({ json: null }), probeRuns = () => ({ json: [] }), compare = () => ({ error: "no compare reader" }), events = () => ({ error: "no events reader" }), foreignGreen = false, readyGate = () => 3, pause = () => sleepSync(PAUSE_MS) }) {
   if (!("--pr" in v) || "--issue" in v || !/^\d{1,7}$/.test(v["--pr"] || "")) return log("gh-body: --adopt takes --pr <n>"), 1;
   const extra = seq.filter((s) => !["--adopt", "--owner", "--lease", "--foreign-green", "--head"].includes(s.name));
   if (extra.length) return log(`gh-body: --adopt takes only --owner, --lease, --owner-archived, --foreign-green and --head (drop ${extra.map((s) => s.name).join(" ")})`), 1;
@@ -712,11 +732,12 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     if (hc.error) return log(`gh-body: reading #${n} head commit failed: ${hc.error}; nothing written`), 3;
     headAt = hc.json?.commit?.committer?.date || null;
   }
+  const hostOut = foreign ? readHostOut(leaseOwnerKey(held).split(":", 1)[0].toLowerCase(), { get, events, log }) : null;
   const archived = v["--owner-archived"] ?? null;
   if (archived !== null && (!ARCHIVED_ID.test(ownerKey(archived)) ||!sameOwner(leaseOwnerKey(archived), leaseOwnerKey(held)))) {
     return log(`gh-body: --owner-archived ${archived} is not the lease's owner (${held}); it voids only that cloud session's lease. Nothing written.`), 1;
   }
-  let chk = adoptCheck({ body: cur, labels, comments: c.json, number: n, self: owner, headAt, ownerArchived: archived }, now());
+  let chk = adoptCheck({ body: cur, labels, comments: c.json, number: n, self: owner, headAt, ownerArchived: archived, hostOut }, now());
   if (chk.void) log(`gh-body: #${n} ${chk.state} lease void: ${chk.void}`);
   // #12638 / D-080: Bryce's standing grant takes a live codex:/cursor: lease on a green draft, opt-in only.
   let grant = null;
@@ -727,6 +748,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     if (chk.error) chk = { state: chk.state, owner: chk.owner, until: chk.until, ok: true };
     log(`gh-body: #${n} ${held} lease taken under ${grant}: draft, head ${sha.slice(0, 7)} checks green, ready-gate 0`);
   }
+  if (chk.hostOut) log(`gh-body: #${n} ${chk.state} lease taken: ${chk.hostOut}`);
   if (chk.quiet) log(`gh-body: #${n} live lease taken from a quiet non-cloud owner: ${chk.quiet}`);
   const existing = ADOPTION.exec(cur);
   // Steward §After land: a `landing` lease is re-owned before its until-time only on a red car (#10559).
@@ -875,7 +897,8 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   const grantHeld = ownPush && newestAdoptBody(c.json, n).split(/\r?\n/).some((l) => l.trim() === `reason: ${FOREIGN_GREEN_REASON}`);
   const reason = [red ? `re-owned a landing lease on a red car (steward §After land): ${red}` : foreignGreen || grantHeld ? FOREIGN_GREEN_REASON : null,
     chk.void ? `${chk.state} lease void: ${chk.void}` : null].filter(Boolean).join("; ") || null;
-  const notes = [reason ? `reason: ${reason}` : null,
+  // Its own line: ship-pr matches the standing grant's `reason:` line whole.
+  const notes = [reason ? `reason: ${reason}` : null, chk.hostOut ? `reason: ${chk.hostOut}` : null,
     ownPush ? `re-pin: own push ${ownPush.from.slice(0, 7)} → ${sha.slice(0, 7)} (${ownPush.count} commit(s), each with this session's Claude-Session trailer; #13797)` : null].filter(Boolean);
   // #13401 C4: a failed receipt POST is retried here, up to POST_TRIES, never left to the caller: each retry first reads
   // the comments back (a lost response may have posted it) and re-checks the PR, so no receipt is posted twice and none
@@ -1085,6 +1108,7 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   statuses = (sha) => readRows(request, `commits/${sha}/statuses`, (j) => j),
   commit = (sha) => request(`commits/${sha}`),
   compare = (base, headSha) => request(`compare/${base}...${headSha}`),
+  events = (n) => readIssueEvents(undefined, n, { request }),
   // One page, newest first: a probe runs minutes after its train, and the whole history would hit getAll's page cap.
   probeRuns = () => { const r = request("actions/workflows/base-run.yml/runs?event=workflow_dispatch&per_page=100");
     return r.error ? r : Array.isArray(r.json?.workflow_runs) ? { json: r.json.workflow_runs } : { error: "not a list" }; },
@@ -1112,7 +1136,7 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   if (!footerFor(host)) { log(`--footer takes one of ${Object.keys(FOOTER_HOSTS).join(", ")}\n${USAGE}`); return 1; }
   if (a.flags.has("--adopt")) {
     if (a.flags.has("--dry-run")) { log("gh-body: --adopt has no --dry-run; it refuses a live lease before any write"); return 1; }
-    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self, host, checks, statuses, commit, probeRuns, compare, foreignGreen: a.flags.has("--foreign-green"), readyGate, pause });
+    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self, host, checks, statuses, commit, probeRuns, compare, events, foreignGreen: a.flags.has("--foreign-green"), readyGate, pause });
   }
   if (a.flags.has("--foreign-green")) { log("gh-body: --foreign-green goes with --adopt"); return 1; }
   if ("--owner-archived" in a.values && !a.flags.has("--release")) { log("gh-body: --owner-archived goes with --adopt or --release"); return 1; }

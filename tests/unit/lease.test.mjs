@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES, OWNER_LEASE_QUIET_MIN, foreignGreenCheck, standDown, ownPushOnly, ADOPTION_MARKER_RE, FOREIGN_GREEN_REASON } from "../../tools/ci/lib/lease.mjs";
+import { handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES, OWNER_LEASE_QUIET_MIN, foreignGreenCheck, standDown, ownPushOnly, ADOPTION_MARKER_RE, FOREIGN_GREEN_REASON, hostOutEvent } from "../../tools/ci/lib/lease.mjs";
 import { evaluate, brief, leaseLabel } from "../../tools/ci/pr-board.mjs";
 import { classifyChild, deadOwnedPrs } from "../../tools/ci/child-health.mjs";
 import { main as ship, leaseRefusal } from "../../tools/ci/ship-pr.mjs";
@@ -518,4 +518,23 @@ test("#13797: --adopt --head refuses a foreign push, another owner's lease and m
   assert.equal(other.out.at(-1), "gh-body: --adopt --head re-pins your own adoption; it takes no --foreign-green");
   assert.equal(f.writes.length, before);
   assert.deepEqual(other.writes, []);
+});
+
+test("#14319: a live lease reads gone while Bryce's own host-out:<host> label stands; any other reading leaves it live", () => {
+  const now = Date.parse("2026-12-21T20:00:00Z");
+  const ev = (host, extra = {}) => ({ id: 5, event: "labeled", label: { name: `host-out:${host}` }, actor: { login: "brycejmurrin" }, performed_via_github_app: null, created_at: "2026-12-21T19:00:00Z", ...extra });
+  const read = (owner, labels, events, host = "cursor") =>
+    ownerLiveness({ owner, until: "2026-12-21T23:00:00Z", headAt: "2026-12-21T19:55:00Z", hostOut: hostOutEvent(labels, events, host) }, now);
+  const on = ["host-out:cursor"], mine = ev("cursor");
+  assert.deepEqual(read("cursor:bc-1", on, [mine]), { host: "cursor", verdict: "gone", why: "host-out:cursor set by Bryce 2026-12-21T19:00:00Z (#1780, event 5)" });
+  assert.equal(read("cursor:bc-1", [{ name: "host-out:cursor" }], [mine]).verdict, "gone", "label objects read too");
+  const agent = ev("cursor", { performed_via_github_app: { slug: "claude" }, created_at: "2026-12-21T19:30:00Z" });
+  assert.equal(read("cursor:bc-1", on, [agent]).verdict, "live", "an agent's add");
+  assert.equal(read("cursor:bc-1", on, [mine, agent]).verdict, "live", "an agent's re-add is the newest event");
+  assert.equal(read("cursor:bc-1", [], [mine]).verdict, "live", "the label is off the issue");
+  assert.equal(read("cursor:bc-1", ["host-out:codex"], [ev("codex")]).verdict, "live", "another host is out");
+  assert.equal(read("cursor:bc-1", ["host-out:codex"], [ev("codex")], "codex").verdict, "live", "another host's event passed in");
+  assert.equal(read("cursor:bc-1", on, null).verdict, "live", "events unread");
+  assert.equal(hostOutEvent(["host-out:cloud"], [ev("cloud")], "cloud"), null);
+  assert.equal(ownerLiveness({ owner: "cloud:session_a", until: "2026-12-21T23:00:00Z", hostOut: ev("cloud") }, now).verdict, "live", "a cloud lease is never voided");
 });
