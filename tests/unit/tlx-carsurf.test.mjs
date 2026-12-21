@@ -142,6 +142,27 @@ for (const lang of ["WGSL", "GLSL"]) {
   });
 }
 
+// #14261: carSurf's begin() prologue (fwidth, the normal derivatives, the three model axes) runs only on car meshes —
+// under the per-draw carMesh uniform's If (tsl-lit.js draw.w), never at the top level of every plain draw.
+for (const lang of ["WGSL", "GLSL"]) {
+  test(`${lang}: carSurf on puts the begin() prologue under the per-draw carMesh If`, async () => {
+    await withQuality(undefined, () => litSrc(lang, {}));
+    for (const opts of [{}, CAR]) {
+      const on = await withQuality(gqFeature(true), () => litSrc(lang, opts));
+      const axis = /\( 1\.0, 0\.0, 0\.0, 0\.0 \) \)\.xyz \);/g;
+      const hits = [...on.matchAll(axis)];
+      assert.equal(hits.length, 1, "one model-x axis build");
+      const head = on.slice(0, hits[0].index);
+      const ifAt = head.lastIndexOf("if (");
+      const block = head.slice(ifAt);
+      assert.match(block, /^if \( \( (?:object\.)?nodeUniform\d+\.w > 0\.5 \) \) \{/, "the nearest If is the carMesh gate");
+      assert.ok(!block.includes("}"), "the axis build sits inside that If's block");
+      assert.match(block, /fwidth\(/, "fwidth sits inside it");
+      assert.match(block, lang === "WGSL" ? /dpdx\([\s\S]*dpdy\(/ : /dFdx\([\s\S]*dFdy\(/, "the normal derivatives sit inside it");
+    }
+  });
+}
+
 test("tsl-lit.js: every carSurf hook is a JS-time `cs` guard, and CSN is read once per factory", () => {
   const src = read("js/render/three/tsl-lit.js");
   assert.equal((src.match(/TLXCarSurf\.nodes\(/g) || []).length, 1);
