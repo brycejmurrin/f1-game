@@ -75,10 +75,18 @@ const CareerExperience = (function () {
     const body = el("div");
     body.append(el("div", "cr-nr-round", "ROUND " + (c.season.round + 1) + " OF " + st.rounds),
       el("h3", "cr-nr-name", t.name), el("p", "cr-nr-country", (typeof SeasonCal !== "undefined" && SeasonCal.gpName ? SeasonCal.gpName(t, seasonCal().map((x) => x.id)) : t.gp) || t.country || ""));
+    // A " · " ends each fact but the last, so the row reads as separate facts in copy and to a screen
+    // reader, not "5.3 km Australia Alpine" (#14164). It rides inside the fact, not a span of its own:
+    // a separate item would take the flex gap on both sides and could wrap alone onto a phone row.
     const facts = part("div", "facts");
-    if (t.lengthKm) facts.appendChild(el("span", "", t.lengthKm + " km"));
-    if (t.country) facts.appendChild(el("span", "", t.country));
-    facts.appendChild(el("span", "", team ? team.name : c.team));
+    const fact = (text) => {
+      const prev = facts.children[facts.children.length - 1];
+      if (prev) prev.textContent += " · ";
+      facts.appendChild(el("span", "", text));
+    };
+    if (t.lengthKm) fact(t.lengthKm + " km");
+    if (t.country) fact(t.country);
+    fact("Your team · " + (team ? team.name : c.team));
     const objective = st.obj;
     if (objective) {
       const brief = part("p", "objective");
@@ -166,7 +174,7 @@ const CareerExperience = (function () {
       tile.append(el("span", "", "R" + item.round), el("strong", "", item.track.name));
       const r = item.result;
       tile.appendChild(el("span", "", r ? (r.dnf ? "DNF" : "P" + r.p) + " · " + (r.pts || 0) + " pts"
-        : item.state === "next" ? "NEXT RACE" : item.state === "complete" ? "Complete" : "Ahead"));
+        : item.state === "next" ? "NEXT RACE" : item.state === "complete" ? "Complete" : "Upcoming"));
       rail.appendChild(tile);
     }
     story.appendChild(rail);
