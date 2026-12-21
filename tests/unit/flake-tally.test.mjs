@@ -399,7 +399,7 @@ const Q_ROW = { spec: "tests/specs/garage-out-before-card.spec.js", title: "gara
 const Q_LOG = ["2026-12-20T02:12:40.5Z [02:12:40] = FLAKY: 1 test(s) passed only on retry (deterministic suite — investigate)",
   `2026-12-20T02:12:40.5Z              quarantined  ${Q_ROW.spec} › ${Q_ROW.title}`,
   "2026-12-20T02:12:40.5Z [02:12:40] = run passed  (224/216 done, 0 failed, 0 skipped)"].join("\n");
-const Q_GROUPS = { "test:car": { kind: "browser", files: ["tests/specs/garage-*.spec.js"] }, "test:ui": { kind: "browser", files: ["tests/specs/hud.spec.js"] } };
+const Q_GROUPS = { "test:car": { kind: "browser", files: ["tests/specs/garage-*.spec.js"] }, "test:ui": { kind: "browser", files: ["tests/specs/hud-layout.spec.js"] } };
 const Q_LEG = "Selected specs (change-aware gate) (oversize-garage-out-before-card-1of2, tests/specs/garage-out-...";
 
 /** GitHub with one green train run (a quarantined leg), one green PR run and `sweeps` green sweeps. */
@@ -412,7 +412,7 @@ function greenHooks({ sweeps = 0, log = Q_LOG } = {}) {
     if (/tip-sweep\.yml\/runs\?status=success/.test(url)) return json({ workflow_runs: Array.from({ length: sweeps }, (_, i) => ({ id: 100 + i })) });
     if (/ci\.yml\/runs\?status=success/.test(url)) return json({ workflow_runs: [{ id: 7, head_branch: "claude/x" }, { id: 8, head_branch: "train/20261221T1" }] });
     if (/runs\/8\/artifacts/.test(url)) return json({ artifacts: [{ name: "spec-timings-junit-selected-oversize-garage-out-before-card-1of2-10" }, { name: "spec-timings-junit-selected-packed-1-2" }] });
-    if (/runs\/8\/jobs/.test(url)) return json({ jobs: [{ id: 81, name: "Selected specs (change-aware gate) (packed-1, tests/specs/a.spec.js)", conclusion: "success" }, { id: 82, name: Q_LEG, conclusion: "success" }] });
+    if (/runs\/8\/jobs/.test(url)) return json({ jobs: [{ id: 81, name: "Selected specs (change-aware gate) (packed-1, tests/specs/smoke.spec.js)", conclusion: "success" }, { id: 82, name: Q_LEG, conclusion: "success" }] });
     if (/runs\/1\d\d\/jobs/.test(url)) return json({ jobs: [{ id: 91, name: "sweep ui 2/4", conclusion: "success" }, { id: 92, name: "sweep car", conclusion: "success" }] });
     if (/jobs\/(82|92)\/logs/.test(url)) return json(log);
     throw new Error(`unexpected ${url}`);
