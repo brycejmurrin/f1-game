@@ -186,7 +186,9 @@ export function readZipEntry(buf, entryName) {
 /**
  * live-reporter log lines → events.
  *   = FLAKY: … then "BLOCKING|quarantined|unlisted  spec › title"
- *   x FAIL   N/M spec › title (…s)
+ *   x FAIL   N/M spec › title (1.2s)
+ * Only that terminal duration is dropped: a title may hold parentheses of its
+ * own ("… (large)" / "… (larger)"), and cutting at the first one merged them (#14112).
  */
 export function parseLiveLogFlakes(text, runId) {
   /** @type {FlakeEvent[]} */
@@ -210,9 +212,14 @@ export function parseLiveLogFlakes(text, runId) {
         inFlaky = false;
       }
     }
-    const fail = /x\s+FAIL\s+\d+\/\d+\s+(\S.*?)\s+›\s+(.+?)\s+\(/.exec(line);
+    const fail = /x\s+FAIL\s+\d+\/\d+\s+(\S.*?)\s+›\s+(.+)\s+\(\d+(?:\.\d+)?s\)\s*$/.exec(line);
     if (fail) {
-      out.push({ spec: normaliseSpec(fail[1]), title: fail[2].trim(), kind: "fail", runId });
+      const spec = normaliseSpec(fail[1]);
+      // The reporter's name() is the last two titlePath() parts, so a test with no
+      // describe repeats its file; its FLAKY row does not. Drop it so both join.
+      const [first, ...rest] = fail[2].trim().split(" › ");
+      const repeated = rest.length > 0 && isSpecFile(first) && normaliseSpec(first) === spec;
+      out.push({ spec, title: repeated ? rest.join(" › ") : fail[2].trim(), kind: "fail", runId });
     }
   }
   return out;

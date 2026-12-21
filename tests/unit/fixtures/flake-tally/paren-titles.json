@@ -1,0 +1,6 @@
+[
+  { "spec": "specs/ui-scale.spec.js", "path": ["Race setup adaptive task", "race setup preserves an editable task across constrained layouts (large)"] },
+  { "spec": "specs/ui-scale.spec.js", "path": ["Race setup adaptive task", "race setup preserves an editable task across constrained layouts (larger)"] },
+  { "spec": "specs/smoke.spec.js", "path": ["Boot", "the menu (after a cold load) shows every tile"] },
+  { "spec": "specs/smoke.spec.js", "path": ["page loads without WebGL error"] }
+]
