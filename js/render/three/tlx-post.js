@@ -668,6 +668,8 @@
       _aoFull = on;
       layoutHalf();
     }
+    // Motion blur runs this frame: one predicate for cinemaPost and for the composite's tag-in-alpha (#14265).
+    const mbRuns = (F) => !!(!viz && F && !F.noEnv && _hiLive?.motionBlur && P.gi?.motionBlur && F.invVP && F.viewProj);
     // CINEMA (dof / motionBlur live): composite output -> motion blur -> depth of field, ping-ponging cineA / cineB.
     // Returns the target the AA resolve reads. Photo Studio can use the depth probe at any supported graphics level.
     function cinemaPost(src, F, o) {
@@ -679,7 +681,7 @@
       const optics = G?.dof ? G : photoGi;
       if (viz || !F || !(photo && optics || HV?.dof || HV?.motionBlur)) { _focusOk = false; lastTap = null; return src; }
       let cur = src;
-      if (!F.noEnv && HV?.motionBlur && G?.motionBlur && F.invVP && F.viewProj) {
+      if (mbRuns(F)) {
         ensureCine();
         const M = G.motionBlur;
         M.U.invVP.value.fromArray(F.invVP);
@@ -1605,6 +1607,8 @@
         runPass(B.mat, dest);
       } else {
         vset(P.composite, pW, pH); vset(P.fxaa, pW, pH);
+        const tagU = P.composite.U?.tagA;
+        if (tagU) tagU.value = mbRuns(F) ? 1 : 0;   // alpha = car tag only when motion blur reads and rewrites it
         runPass(P.composite.mat, ldrRT);
         P.fxaa.tex.value = cinemaPost(ldrRT, F, o).texture;   // CINEMA: motion blur + DoF, else ldrRT itself
         P.fxaa.U.texel.value.set(1 / pW, 1 / pH);
