@@ -77,9 +77,17 @@ for (const { viewport, touch } of [{ viewport: LANDSCAPE, touch: true }, { viewp
               shadow: cs.boxShadow, sheen: getComputedStyle(el, "::before").backgroundImage,
               sub: sub && getComputedStyle(sub).color, ico: ico && getComputedStyle(ico).color };
           };
-          return { career: look("mb-career"), cont: look("mb-continue") };
+          // The colour fill's alpha as painted: computed colours may be oklab(), so let a canvas parse them.
+          const ctx = /** @type {CanvasRenderingContext2D} */ (document.createElement("canvas").getContext("2d", { willReadFrequently: true }));
+          const alpha = (/** @type {string} */ c) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); return ctx.getImageData(0, 0, 1, 1).data[3]; };
+          const tile = getComputedStyle(/** @type {HTMLElement} */ (document.getElementById("mb-daily")));
+          return { career: look("mb-career"), cont: look("mb-continue"), tile: { bg: tile.backgroundImage, bgc: tile.backgroundColor },
+            contAlpha: alpha(getComputedStyle(/** @type {HTMLElement} */ (document.getElementById("mb-continue"))).backgroundColor) };
         }, style);
-        expect(got.cont.bg, `${style}: precondition, the hero paints a fill`).not.toBe("none");
+        // The racing hero is a gradient image; the flat hero is a plain, opaque colour (--flat-hero) with no image.
+        if (style === "default") expect(got.cont.bg, `${style}: the hero paints a gradient fill`).not.toBe("none");
+        else expect(got.contAlpha, `${style}: the hero paints an opaque colour fill (${got.cont.bgc})`).toBe(255);
+        expect({ bg: got.cont.bg, bgc: got.cont.bgc }, `${style}: the hero fill differs from an ordinary tile's (DAILY)`).not.toEqual(got.tile);
         expect(got.cont, `${style}: ${JSON.stringify(got)}`).toEqual(got.career);
       }
     });

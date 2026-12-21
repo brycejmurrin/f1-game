@@ -119,7 +119,7 @@ const DARK_INK = ["ember", "amber", "cyan", "lime"];
 const HERO_WHITE = ':root[data-ui-theme="light"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :is(#mb-career, #mb-continue)';
 const HERO_DARK = ':root[data-ui-theme="light"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue)';
 
-// The ramps themselves are declared once on bare #mb-career; the theme rules pick one.
+// The ramps are declared once, on the two hero doors (CAREER and CONTINUE, #14283); the theme rules pick one.
 const RAMPS = new Map(menuRules.filter((x) => x.selector === ":is(#mb-career, #mb-continue)" && conds(x) === "").flatMap((x) => [...x.decls]));
 
 /** Custom-property lookup: theme override, the #mb-career ramps, the light block (with the accent's --red), :root. */
