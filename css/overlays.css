@@ -1446,9 +1446,8 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
     grid-template-areas: "ctx ctx ctx ctx" "tools tools tools tools" "resume restart settings quit";
   }
 }
-#race-settings:not([open]) { display: none; }
-#standings:not([open]) { display: none; }
-#datahub:not([open]) { display: none; }
+body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pm-pausemenu-help::after { content: " A short landscape screen keeps one pause card: SIDEBAR makes no strip there."; }   /* #14143 */
+:is(#race-settings, #standings, #datahub):not([open]) { display: none; }
 
 /* PEEK REVEAL. The target's hidden / open attributes are never touched (every
    layer, focus and input module keys on them); display alone puts it behind

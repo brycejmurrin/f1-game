@@ -153,13 +153,13 @@ const UiScale = (() => {
     let uiRowAgain = 0;
     const applyUiRow = () => applyScale("uiScale", "--ui-scale", "pm-uiscale");
     function applyScale(key, prop, inputId) {
-      const stored = readScale(key);
+      const set = isSet(key);
       // The property is always CLAMPED and step-snapped: an out-of-range value can reach storage from an older build
       // or a direct edit, and this runs on every boot. THE SLIDER IS WHAT PAINTS (#5206): its range is what this
       // window can paint, and the stored wish stays until the player moves it.
       let r = rowFor(key);
       // --hud-scale keeps the stored wish: a widget placed in ARRANGE paints it raw and must not follow the cap.
-      const root = document.documentElement, want = typeof stored === "number" || (key === "uiScale" && tvUi()) ? String((key === "hudScale" ? scalePct(key) : r.value) / 100) : "";
+      const root = document.documentElement, want = set || (key === "uiScale" && tvUi()) ? String((key === "hudScale" ? scalePct(key) : r.value) / 100) : "";
       const wrote = cssWas[prop] !== want;
       if (wrote) { cssWas[prop] = want; if (want) root.style.setProperty(prop, want); else root.style.removeProperty(prop); }
       if (key === "uiScale") r = rowFor(key);
@@ -180,8 +180,8 @@ const UiScale = (() => {
       // MINE OR INHERITED? A set value shows an override bar, a bolder label and an in-context revert on THAT control
       // (no global Reset beside it: it discards work), as Unity, VS Code and Google Workspace settings do.
       const row = input && input.closest && input.closest(".tune-row, .pm-group");
-      if (row) row.classList.toggle("tune-over", typeof stored === "number");
-      const rev = $(`${inputId}-r`); if (rev) rev.hidden = typeof stored !== "number";
+      if (row) row.classList.toggle("tune-over", set);
+      const rev = $(`${inputId}-r`); if (rev) rev.hidden = !set;
     }
     let uiScalePreviewRaf = 0;
     function applyUiScale()  {
@@ -205,23 +205,19 @@ const UiScale = (() => {
     function refreshFit() { applyHudScale(); applyBtnScale(); }
     // BUTTON OPACITY has its OWN clamp, not applyScale's 40..200 (wrong bounds for a 0-100 % control).
     const OPACITY_MIN = 20, OPACITY_MAX = 100;   // floor: a dock you cannot see is a dock you cannot aim at
-    const opacityPct = (key) => {
-      const v = store.get(key, null);
-      return typeof v === "number" ? Math.max(OPACITY_MIN, Math.min(OPACITY_MAX, Math.round(v))) : 100;
-    };
     const opacityIn = (n) => Math.max(OPACITY_MIN, Math.min(OPACITY_MAX, Math.round(isFinite(n) ? n : 100)));
+    const opacityPct = (key) => { const v = store.get(key, null); return opacityIn(typeof v === "number" ? v : 100); };
     // Both 20-100 % sliders share this body; the ids stay string literals at
     // each call site so tools/check/shell-ids.mjs can still see every read.
     function paintOpacity(key, prop, input, out, rev) {
-      const stored = store.get(key, null);
-      const pct = opacityPct(key);
-      if (typeof stored === "number") document.documentElement.style.setProperty(prop, pct / 100);
+      const over = typeof store.get(key, null) === "number", pct = opacityPct(key);
+      if (over) document.documentElement.style.setProperty(prop, pct / 100);
       else document.documentElement.style.removeProperty(prop);
       if (input) input.value = String(pct);
       if (out) out.textContent = pct + "%";
       const row = input && input.closest && input.closest(".tune-row, .pm-group");
-      if (row) row.classList.toggle("tune-over", typeof stored === "number");
-      if (rev) rev.hidden = typeof stored !== "number";
+      if (row) row.classList.toggle("tune-over", over);
+      if (rev) rev.hidden = !over;
     }
     function applyBtnOpacity() {
       paintOpacity("hudBtnOpacity", "--hud-btn-opacity", $("pm-btnopacity"), $("pm-btnopacity-v"), $("pm-btnopacity-r"));
@@ -235,7 +231,9 @@ const UiScale = (() => {
     }
     for (const [el, rev, key, apply] of [[$("pm-btnopacity"), $("pm-btnopacity-r"), "hudBtnOpacity", applyBtnOpacity],
       [$("pm-panelopacity"), $("pm-panelopacity-r"), "hudPanelOpacity", applyPanelOpacity]]) {
-      if (el) el.oninput = (e) => { store.set(key, opacityIn(+e.target.value)); apply(); };
+      // 100 % is the default: stored as null, so it is no override and the export skips it (#14143 H12).
+      if (typeof store.get(key, null) === "number" && opacityPct(key) === OPACITY_MAX) store.set(key, null);
+      if (el) el.oninput = (e) => { store.set(key, opacityIn(+e.target.value) % OPACITY_MAX || null); apply(); };
       if (rev) rev.onclick = () => { store.set(key, null); apply(); };
     }
     const uiEl = $("pm-uiscale");
