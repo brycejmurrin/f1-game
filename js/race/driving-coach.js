@@ -496,7 +496,9 @@ const DrivingCoachBody = (function () {
       SettingRow.disable($("pm-drill"), !canPractice());
       const practiceHelp = $("pm-practice-help");
       const armConsequence = "Arming practice makes the rest of this session unscored and unlocks checkpoints and rewind. This change is permanent for the session.";
-      if (practiceHelp) practiceHelp.textContent = canArm() ? armConsequence : canPractice() ? "Choose a goal and save your starting point before resuming." : "";
+      // armConsequence goes to #pm-practice-state only (the buttons' aria-describedby);
+      // canArm() implies !canPractice(), so the help line stays blank there (#14216).
+      if (practiceHelp) practiceHelp.textContent = canPractice() ? "Choose a goal and save your starting point before resuming." : "";
       const practiceState = $("pm-practice-state");
       if (practiceState) practiceState.textContent = !canPractice()
         ? (canArm()
