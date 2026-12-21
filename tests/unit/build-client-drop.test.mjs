@@ -511,3 +511,113 @@ test("a worker that comes up resets the count: only faults in a row trip the cap
   assert.ok(client.spawn(), "the ready cleared the count: the worker may spawn again");
   assert.equal(made.length, 3);
 });
+
+// ── #14177: the worker reads version.json before it imports a build ──────────────────────────
+// spawn() gated only on the synchronous UpdateCheck.blocksLazyLoad({quiet:true}). In a first-visit
+// tab (no service-worker controller) a deploy that lands after the 3 s idle freshen leaves that
+// gate false, so the worker's importScripts fetched ?v=N URLs Pages already serves as N+1: two
+// builds in one worker. Like every lazy <script>, it now awaits UpdateCheck.prepareLazyLoad before
+// `new Worker`; a refusal (or BUILD IN BACKGROUND turned off during the read) means no worker.
+// A page with a stub UpdateCheck whose prepareLazyLoad the test settles by hand.
+function freshPage({ controller = null, blocked = false } = {}) {
+  const workers = [], calls = [];
+  const reads = [];   // one resolver per prepareLazyLoad call, oldest first
+  class FakeWorker {
+    constructor() { this.posts = []; this.terminated = false; workers.push(this); calls.push("Worker"); }
+    postMessage(m) { this.posts.push(m); }
+    terminate() { this.terminated = true; }
+  }
+  const UpdateCheck = {
+    blocksLazyLoad: (o) => { calls.push("blocks:" + (o && o.quiet ? "quiet" : "loud")); return blocked; },
+    prepareLazyLoad: () => { calls.push("prepare"); return new Promise((r) => { reads.push(r); }); },
+  };
+  const ctx = vm.createContext({
+    console, URL, Promise,
+    Worker: FakeWorker,
+    UpdateCheck,
+    navigator: { hardwareConcurrency: 4, serviceWorker: { controller } },
+    localStorage: makeStorage(new Map([["apex26.buildWorker", "1"]])),
+    location: { href: "https://example.test/index.html" },
+    document: { readyState: "complete", getElementById: () => null, querySelectorAll: () => [] },
+    ApexRoster: { TRACK_VM: ["fixture-track-a.js"], TRACK_WORKER_EXTRA: [] },
+    Log: { warn() {}, info() {} },
+    setTimeout: () => 0, clearTimeout() {},
+  });
+  ctx.window = ctx;
+  vm.runInContext(src, ctx, { filename: absSrc("js/track/build-client.js") });
+  return { client: ctx.TrackBuildClient, workers, calls, prepare: (v, i = reads.length - 1) => reads[i](v), reads };
+}
+
+
+test("no controller: prepareLazyLoad is awaited before the Worker is constructed", async () => {
+  const { client, workers, calls, prepare } = freshPage();
+  const r = client.spawn();
+  assert.ok(r && typeof r.then === "function", "spawn() publishes its readiness at once");
+  await settle();
+  assert.deepEqual(calls, ["blocks:quiet", "prepare"], "the fresh version.json read starts first");
+  assert.equal(workers.length, 0, "no worker while the read is out");
+  assert.equal(client.spawn(), r, "idempotent: a second spawn() shares the pending readiness");
+  prepare(true);
+  await settle();
+  assert.equal(workers.length, 1, "the worker starts once the read says this build is current");
+  assert.equal(calls.indexOf("prepare") < calls.indexOf("Worker"), true);
+  assert.equal(workers[0].posts[0].type, "init");
+  workers[0].onmessage({ data: { type: "ready" } });
+  assert.equal(await r, true);
+});
+
+test("no controller: a refusal from prepareLazyLoad means no worker and the stepped build", async () => {
+  const { client, workers, prepare } = freshPage();
+  const r = client.spawn();
+  await settle();
+  prepare(false);
+  assert.equal(await r, false, "readiness settles false: the caller builds in steps");
+  await settle();
+  assert.equal(workers.length, 0, "no worker imports a build that is no longer live");
+  const built = client.build(0, { id: "monza" }, { night: false, gridSlots: 20 }, {}, null);
+  await settle();
+  prepare(false);
+  assert.equal(await built, null, "a build asks again, is refused again, and answers null");
+  assert.equal(workers.length, 0);
+});
+
+test("turning the worker off during the read settles readiness false and starts nothing", async () => {
+  const { client, workers, prepare } = freshPage();
+  const r = client.spawn();
+  await settle();
+  client.set(false);
+  assert.equal(await r, false);
+  prepare(true);
+  await settle();
+  assert.equal(workers.length, 0, "a read that answers after the drop spawns no worker");
+});
+
+test("off then on during a read: the stale read starts nothing, the new read starts one worker", async () => {
+  const { client, workers, prepare, reads } = freshPage();
+  client.spawn();
+  await settle();
+  client.set(false);
+  client.set(true);        // respawns: a second read
+  await settle();
+  assert.equal(reads.length, 2);
+  prepare(true, 0);        // late answer of the dropped read
+  await settle();
+  assert.equal(workers.length, 0, "the dropped read starts no worker");
+  prepare(true, 1);
+  await settle();
+  assert.equal(workers.length, 1, "exactly one worker, from the live read");
+});
+
+test("a controlled tab keeps the synchronous path (the controller owns its own generation check)", () => {
+  const { client, workers, calls } = freshPage({ controller: { scriptURL: "sw.js?v=7" } });
+  client.spawn();
+  assert.equal(workers.length, 1);
+  assert.equal(calls.includes("prepare"), false);
+});
+
+test("the quiet synchronous gate still refuses first, without a read", () => {
+  const { client, workers, calls } = freshPage({ blocked: true });
+  assert.equal(client.spawn(), null);
+  assert.equal(workers.length, 0);
+  assert.deepEqual(calls, ["blocks:quiet"]);
+});
