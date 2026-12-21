@@ -175,6 +175,7 @@ function bootMenus(disk = {}, o = {}) {
       aeroColor: () => "blue", cornerSpeed: () => 122, cornerSpeedColors: () => ["red", "amber", "cyan"],
     },
   });
+  vm.runInNewContext(src("js/ui/loading-card.js"), sb, { filename: absSrc("js/ui/loading-card.js") });   // the length format (#14165)
   vm.runInNewContext(src("js/ui/circuit-details-panel.js"), sb, { filename: absSrc("js/ui/circuit-details-panel.js") });
   vm.runInNewContext(src("js/ui/select-daily.js"), sb, { filename: absSrc("js/ui/select-daily.js") });
   loadDom(sb);   // Dom.paintPressed / rovingStep: dom.js is eager and earlier in the page
@@ -277,8 +278,9 @@ test("select preview uses a dark token scrollbar and a readable GP subtitle", ()
   assert.equal(decl(rules, "#select", "color-scheme"), "dark");
   assert.equal(
     decl(rules, '#sel-inner:not([data-shape="tall"]) #sel-preview-info', "scrollbar-color"),
-    "var(--plate-line) transparent",
+    "var(--scroll-thumb) transparent",
   );
+  assert.equal(decl(rules, '#sel-inner:not([data-shape="tall"]) #sel-preview-info', "--scroll-thumb"), "var(--plate-line)");
   assert.equal(
     decl(rules, '#sel-inner:not([data-shape="tall"]) #sel-preview-info', "color-scheme"),
     "dark",
@@ -955,8 +957,8 @@ test("track select + circuit detail: readable selected title, sheet chrome, wrap
     "compact flag tiles floor at --tap-paint on phone landscape (not padding-only ~45px)");
   assert.equal(decl(sel, "#sel-tracks", "padding-inline-end"), "calc(var(--pad) + var(--chip-h))",
     "strip end pad is one chip plus --pad so the last flag clears the edge");
-  assert.equal(decl(sel, "#sel-car small", "white-space"), "normal",
-    "CHANGE CAR team name wraps at ~500 instead of SCUDERIA FERR…");
+  assert.equal(decl(sel, "#sel-car small", "white-space"), "nowrap",
+    "#14213 f33: CHANGE CAR's team line is one ellipsised line, not a 3-line button beside BACK and GO");
   assert.equal(rulesFor(sel, /track-group-head/).length, 0, "#9047: the divider has no producer, so no rule styles it");
   const lowerThirdDd = rulesFor(sel, /#sel-inner\[data-density="compact"\]:not\(\[data-shape="tall"\]\) #sel-preview-meta dd/)[0];
   assert.ok(lowerThirdDd, "the phone card's stats carry their own white-space rule");
@@ -2059,6 +2061,11 @@ test("title settings, pause standings, and career modes stay reachable", () => {
   }
   assert.equal(decl(css("css/components.css"), /#pmsettings-inner\[data-density="compact"\] :is\(#pm-display-adv-body, #pm-visual-tuners-body\)/, "display"), "grid",
     "compact ADVANCED packs 2-up via SheetShape density, not a height media");
+  // #14166 N16: a shown "Only during a race" reason sits beside its control in compact density too, not a third cell.
+  const reasonGrid = /^#pmsettings-inner\[data-density="compact"\] #pm-visual-tuners-body:has\(\[data-dep-reason\]:not\(\[hidden\]\)\)$/;
+  assert.equal(decl(css("css/components.css"), reasonGrid, "grid-template-columns"), "minmax(0, 1fr) auto",
+    "compact Visual Studio lays its race-only reasons out like the wide sheet");
+  assert.equal(decl(css("css/components.css"), reasonGrid, "align-items"), "center");
   assert.equal(decl(css("css/components.css"), "#pmsettings-inner #pm-display-adv-body > :is(#pm-screenshots, #pm-save-shot, #pm-copy-diag)", "background"), "transparent",
     "SCREENSHOTS / SAVE / COPY DIAG are secondary rows, not peer plates of RESET");
   assert.equal(decl(css("css/components.css"), "#pmsettings-inner #pm-display-adv-body > :is(#pm-screenshots, #pm-save-shot, #pm-copy-diag, #pm-gfx-status, .set-row, .adv-help)", "grid-column"), "1 / -1",

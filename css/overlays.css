@@ -108,7 +108,7 @@ body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
 #thumb-drill-lap > strong { font-size: var(--fs-3); }
 #td-corners { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem .5rem; font-size: var(--fs-2); }
 #td-corners [data-grade="good"] { color: var(--faster); }
-#td-corners [data-grade="low"] { color: var(--red); }
+#td-corners [data-grade="low"] { color: var(--red-ink); }
 #td-actions { display: flex; justify-content: center; gap: var(--gap); }
 #thumb-drill-lap button { min-height: var(--tap); min-width: var(--tap); padding: 0 var(--pad); font: inherit; font-weight: 700; }
 @media (max-height: 500px) {
@@ -537,6 +537,10 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   border-right: 1px solid var(--wash-hover);
 }
 #howtoplay-inner[data-shape="wide"] > #htp-contents > :first-child { margin-inline-start: 0; }
+/* Rail links (#14216 f39): the strip pill became a 60px stadium in the rail, so
+   only 4 of 8 fitted on the phone. The rail stacks flat tabs; strips (compact density
+   turns a wide sheet back into one) keep the pill. */
+#howtoplay-inner[data-shape="wide"]:not([data-density="compact"]) > #htp-contents a { min-height: var(--tap-min); border-radius: var(--r-sm); }
 /* The jump strip in the other shapes: room past the last chip so it can scroll
    clear of the sheet edge. Its "more to pan" edge is ScrollFade's .sf-l / .sf-r
    (js/ui/scroll-fade.js lists #htp-contents), not a static mask: a fixed mask

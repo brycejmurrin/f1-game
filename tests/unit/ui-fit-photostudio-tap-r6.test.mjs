@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cssRules, decl } from "../helpers/css-rules.mjs";
+import { cssRules, decl, rulesFor } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const css = fs.readFileSync(path.join(ROOT, "css/photo-studio.css"), "utf8");
@@ -68,12 +68,12 @@ test("#7017 portrait DOCK top / HIDE: the sheet leaves the 4:5 guide's lower hal
   assert.equal(decl(rules, '#photo-studio[data-dock="top"] #ps-panel', "top", phone), "calc(var(--safe-t) / var(--sheet-scale, var(--ui-scale)))");
   assert.equal(decl(rules, '#photo-studio[data-dock="top"]', "padding-top", phone), "0");
   assert.equal(decl(rules, '#photo-studio[data-dock="top"]', "padding-bottom", phone), "calc(100svh - 42svh - var(--safe-t))");
-  assert.equal(decl(rules, '#photo-studio[data-sheet="collapsed"] #ps-body', "display", phone), "none");
-  assert.equal(decl(rules, '#photo-studio[data-sheet="collapsed"] #ps-panel', "height", phone), "auto");
+  assert.equal(decl(rules, '#photo-studio[data-sheet="collapsed"] #ps-body', "display"), "none");
+  assert.equal(decl(rules, '#photo-studio[data-sheet="collapsed"] #ps-panel', "height"), "auto");
   assert.equal(decl(rules, 'body.photo-mode.photo-studio-open[data-ps-dock="top"] :is(.pc-stickwrap, .pc-altcol)', "bottom", phone),
     "calc((var(--safe-b) + var(--gap)) / var(--ps-touch-z))", "sticks drop to the bottom edge under a top sheet");
-  assert.equal(decl(rules, "#ps-sheet-tools", "display"), "none", "landscape / desktop keep the side dock without the controls");
-  assert.equal(decl(rules, "#ps-sheet-tools", "display", phone), "flex");
+  assert.equal(decl(rules, "#ps-sheet-tools", "display"), "flex", "HIDE shows in every form (#14169)");
+  assert.equal(decl(rules, "#ps-sheet-tools", "display", phone), null, "no portrait-only re-show left behind");
   assert.equal(decl(rules, "#ps-panel #ps-sheet-tools > button", "min-width"), "var(--tap)");
   assert.equal(decl(rules, "#ps-panel #ps-sheet-tools > button", "min-width", { context: /pointer:\s*coarse/ }), "var(--tap-paint)");
   // The arithmetic the CSS encodes, at each portrait window (tests/data/phone-windows.json + 390/360 class).
@@ -84,4 +84,22 @@ test("#7017 portrait DOCK top / HIDE: the sheet leaves the 4:5 guide's lower hal
     assert.ok(topSheetBottom <= guideMid, `${w}x${h}: top sheet ends ${topSheetBottom} above the guide middle ${guideMid}`);
     assert.ok(bottomSheetTop < guideMid + guideH / 2, `${w}x${h}: the bottom sheet does cover the lower half (the reported bug)`);
   }
+});
+
+test("#14169 f11: HIDE folds the side sheet in landscape / desktop too; DOCK stays portrait-phone only", () => {
+  // Outside the portrait query nothing may hide the tools or keep the fold portrait-only.
+  for (const r of rulesFor(rules, "#ps-sheet-tools")) {
+    assert.notEqual(r.decls.get("display"), "none", "#ps-sheet-tools is never display:none");
+  }
+  assert.equal(decl(rules, '#photo-studio[data-sheet="collapsed"] #ps-body', "display", phone), null,
+    "the fold rule is global, not repeated under the portrait query");
+  const landscape = { context: /min-width:\s*641px.*orientation:\s*landscape/ };
+  assert.equal(decl(rules, "#ps-panel #ps-dock", "display", landscape), "none",
+    "the exact complement of the portrait-phone query hides DOCK (a side sheet has no top)");
+  // Deliberate: the guide stays on the full canvas because PhotoStudio.crop centres the export there; an inset
+  // guide would misstate the crop. HIDE is how the whole frame shows (#14169 f11).
+  for (const prop of ["left", "width", "right", "inset"]) {
+    assert.doesNotMatch(String(decl(rules, "#ps-guide", prop)), /ps-dock-px/, "#ps-guide " + prop + " marks the true crop");
+  }
+  assert.equal(decl(rules, "#ps-panel .sheet-head", "flex-wrap"), "wrap", "title, MOVE CAMERA and HIDE may wrap in 340 px");
 });

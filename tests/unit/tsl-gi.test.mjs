@@ -122,6 +122,24 @@ test("depth of field: CoC is zero at focus, grows both ways, clamps at maxPx", (
   assert.ok(rs.every((r, i) => i === 0 || r > rs[i - 1]), "radius increases along the spiral");
 });
 
+test("#14258 P3: closed-form view z equals viewPosNdc's z over a depth grid", () => {
+  // A three-style perspective (column-major) and its inverse, as tlx-post.js setPersp fills ipZW = invProj (14, 11, 15).
+  for (const [fov, aspect, n, f] of [[1, 2, 0.1, 1000], [0.6, 16 / 9, 0.05, 5000], [1.4, 1, 1, 50]]) {
+    const t = 1 / Math.tan(fov / 2);
+    const P = [t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, -(f + n) / (f - n), -1, 0, 0, -2 * f * n / (f - n), 0];
+    // Inverse of that projection (closed form for a symmetric frustum).
+    const ip = [aspect / t, 0, 0, 0, 0, 1 / t, 0, 0, 0, 0, 0, 1 / P[14], 0, 0, -1, P[10] / P[14]];
+    const ipZW = [ip[14], ip[11], ip[15]];
+    for (let x = 0; x <= 1; x += 0.25) for (let y = 0; y <= 1; y += 0.25) for (let d = 0; d < 1; d += 1 / 64) {
+      const nz = d * 2 - 1, nx = x * 2 - 1, ny = y * 2 - 1;
+      // The full unproject viewPosNdc stands for: invProj * (nx, ny, nz, 1), then / w.
+      const v = [0, 1, 2, 3].map((r) => ip[r] * nx + ip[4 + r] * ny + ip[8 + r] * nz + ip[12 + r]);
+      const z = v[2] / v[3];
+      assert.ok(near(GI.viewZ(ipZW, nz), z, Math.abs(z) * 1e-9 + 1e-9), `fov ${fov} d ${d}: ${GI.viewZ(ipZW, nz)} vs ${z}`);
+    }
+  }
+});
+
 test("autofocus: car taps win, else the centre, clamped to the lens range; the pull snaps on a cut", () => {
   assert.equal(GI.focusDistance([{ z: 5, car: true }, { z: 7, car: true }, { z: 90, car: false }], 40), 6);
   assert.equal(GI.focusDistance([{ z: 90, car: false }], 40), 40);
@@ -622,4 +640,56 @@ test("velocity store lab retains live GI and motion blur readers and protected p
     assert.equal(velocityFrame(h).mask & 4, 0, label);
     assert.equal(h.post.state().velocityStore.discards, 0, label);
   }
+});
+
+// #14265 (#14258 P2): the composite packs the car tag into its output alpha on a motion-blur frame, so each blur step
+// is ONE texture read (colour + car-ness) instead of two. Counted in three's generated GLSL: depth + centre + mbTaps
+// (+ the velocity attachment); before the change the camera pass was 3 + 2 x mbTaps = 27.
+test("#14265 motion blur: mbTaps 12, one texture read per step (generated GLSL)", async () => {
+  const T = globalThis.TLXShaders;
+  const fg = makeFakeGL(64, 32);
+  const tex = () => new THREE.RenderTarget(64, 32).texture;
+  const base = { chunks: T.chunks(THREE, TSL), blackTex: tex(), whiteTex: tex(), sceneTex: tex(), sceneDepthTex: tex(),
+    sceneTagTex: tex(), trackMaterial: () => {}, ownTexture: () => {}, hi: { motionBlur: true } };
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
+  await renderer.init();
+  try {
+    for (const [extra, vel] of [[{}, 0], [{ velTex: tex() }, 1]]) {
+      const M = T.post(THREE, TSL, { ...base, ...extra }).gi.motionBlur;
+      const b = new THREE.GLSLNodeBuilder(new THREE.QuadMesh(M.mat), renderer);
+      b.camera = new THREE.PerspectiveCamera(); b.scene = new THREE.Scene(); b.build();
+      const reads = (b.fragmentShader.match(/\btexture\w*\s*\(/g) || []).length;
+      // mbTaps 12 is pinned too: a tap cut is a look change, measure before/after first (#14265).
+      assert.deepEqual({ taps: GI.BUDGET.mbTaps, velocity: M.velocity, reads }, { taps: 12, velocity: !!vel, reads: 14 + vel },
+        `${M.mat.customProgramCacheKey()}: depth + centre + one read per step`);
+    }
+  } finally { renderer.dispose(); }
+});
+
+test("#14265 the composite writes the car tag into alpha only on frames motion blur reads and rewrites it", async (t) => {
+  const h = await rig(t, ["motionBlur"]);
+  const U = h.P.composite.U;
+  assert.equal(U.tagA.value, 0, "off until a motion-blur frame");
+  h.present();
+  assert.equal(h.post.state().hi.ran.mblur, true);
+  assert.equal(U.tagA.value, 1, "motion blur ran: the composite alpha is the tag");
+  h.present(undefined, { ...h.frame, invVP: null });
+  assert.equal(h.post.state().hi.ran.mblur, false);
+  assert.equal(U.tagA.value, 0, "no reprojection, no blur: alpha stays 1");
+  h.on.delete("motionBlur");
+  for (let i = 0; i < 17; i++) h.present();
+  assert.equal(U.tagA.value, 0, "motion blur shed: alpha stays 1");
+  // Nothing downstream reads that alpha as opacity: the blur writes 1 and reads it as the tag; the resolves read rgb.
+  const post = read("js/render/three/tsl-post.js"), aa = read("js/render/three/tsl-aa.js");
+  // The swizzle right after each read's balanced call: `tex.sample(TL(p)).rgb` -> "rgb".
+  const swizzles = (src, re) => [...src.matchAll(re)].map((m) => {
+    let i = m.index + m[0].length, depth = 1;
+    for (; depth > 0 && i < src.length; i++) depth += src[i] === "(" ? 1 : src[i] === ")" ? -1 : 0;
+    return (/^\.(\w+)/.exec(src.slice(i)) || [null, ""])[1];
+  });
+  const fx = swizzles(post, /fxaaTex\.sample\(/g), sg = swizzles(post, /sgsrTex\.sample\(/g);
+  const ta = swizzles(aa, /curT\.sample\(|sampleColor\(curT/g);
+  const kinds = (a) => (a.length ? [...new Set(a)].sort() : ["none found"]);
+  assert.deepEqual({ fxaa: kinds(fx), sgsr: kinds(sg), taa: kinds(ta) }, { fxaa: ["rgb"], sgsr: ["g", "rgb"], taa: ["rgb"] },
+    "every resolve read of the composite output takes rgb (SGSR luma: g), never alpha");
 });

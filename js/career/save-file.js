@@ -31,6 +31,7 @@ const SaveFile = (function () {
   const isObj = M4.isObj;
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const str = (v) => (typeof v === "string" ? v : null);
+  const steer = () => (typeof SteerTuning !== "undefined" ? SteerTuning : null);   // read at call time: lazy siblings
 
 
   // ── THE LADDER ─────────────────────────────────────────────────────────
@@ -55,8 +56,9 @@ const SaveFile = (function () {
     // A STEERING SHEET FROM AN OLDER SCHEMA (#5004): the boot migration never runs over imported values (this
     // device is already at STEER_SCHEMA), so the file's own steerSchema runs the same ladder: a v2 PACE 3
     // is 0.750 of ground speed there and would read as 0.527 on today's grid.
-    if (isObj(groups.steering) && typeof SteerTuning !== "undefined" && SteerTuning.migrateValues) {
-      groups.steering = SteerTuning.migrateValues(groups.steering.steerSchema, groups.steering);
+    const ST = steer();
+    if (isObj(groups.steering) && ST && ST.migrateValues) {
+      groups.steering = ST.migrateValues(groups.steering.steerSchema, groups.steering);
     }
     return groups;
   }
@@ -215,6 +217,17 @@ const SaveFile = (function () {
   const SECTION_CAP = Object.freeze({ settings: 8 * 1024 * 1024, garage: 1024 * 1024, career: CAREER_CAP - CAREER_HEADROOM, progress: 8 * 1024 * 1024 });
   const ENVELOPE_CAP = MAX_BYTES;   // one file, the settings file's cap; each section also meets its own
   const jsonBytes = (v) => { try { return byteSize(JSON.stringify(v)); } catch (_) { return Infinity; } };
+  // Migrating a minimal v0 row and re-wrapping it grows it by ~0.6 KB (measured, #14126 R5); 1 KiB a row keeps margin.
+  const CAREER_ROW_GROWTH = 1024;
+  function careerFits(data) {
+    const rows = {};
+    let n = 0;
+    for (const k of Object.keys(data || {})) {
+      if (/^career(Setup)?\./.test(k)) rows[k] = data[k];
+      if (CAREER_ROW_RE.test(k)) n++;
+    }
+    return jsonBytes(rows) <= SECTION_CAP.career && jsonBytes(data) <= CAREER_CAP - n * CAREER_ROW_GROWTH;
+  }
 
   const settingsEntryCount = groups => Object.values(isObj(groups) ? groups : {}).reduce(
     (total, group) => total + (isObj(group) ? Object.keys(group).length : 0), 0);
@@ -237,9 +250,11 @@ const SaveFile = (function () {
       out = envelope(f, skipped);
     } else if (typeof f.format === "string" && has(LEGACY, f.format)) {
       out = LEGACY[f.format](f, skipped);
-      // A legacy career file meets the section cap too (its file cap is the whole 5 MiB; #12466 B5).
+      // A legacy career file meets the section cap too (its file cap is the whole 5 MiB; #12466 B5). The slot rows
+      // alone meet SECTION_CAP; the whole section, extras included, keeps only each row's re-wrap growth below
+      // validate()'s 5 MiB, so a near-cap file with a big daily history still loads (#14126 R5).
       const c = out.sections.career;
-      if (c && !c.recovery && jsonBytes(c.data) > SECTION_CAP.career) {
+      if (c && !c.recovery && !careerFits(c.data)) {
         delete out.sections.career; skipped.push({ section: "career", key: null, reason: "too-large" });
       }
     } else return { ok: false, reason: "wrong-format" };
@@ -267,8 +282,9 @@ const SaveFile = (function () {
   // (SaveFile.migrate) does not scale an imported PACE a second time (SteerTuning.migrateValues keys off it).
   function settingsFile(sec, progress, rd) {
     const settings = Object.assign({}, sec ? sec.data : {});
-    if (isObj(settings.steering) && typeof SteerTuning !== "undefined" && Number.isInteger(SteerTuning.STEER_SCHEMA)) {
-      settings.steering = Object.assign({}, settings.steering, { steerSchema: SteerTuning.STEER_SCHEMA });
+    const ST = steer();
+    if (isObj(settings.steering) && ST && Number.isInteger(ST.STEER_SCHEMA)) {
+      settings.steering = Object.assign({}, settings.steering, { steerSchema: ST.STEER_SCHEMA });
     }
     const file = { format: "apex26-settings-v1", mode: sec ? sec.mode : "all", settings };
     if (rd.device) file.device = rd.device;

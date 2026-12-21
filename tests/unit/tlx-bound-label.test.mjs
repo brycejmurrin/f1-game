@@ -49,7 +49,7 @@ function present({ ss, fails, withPost }) {
     post: withPost ? { present() {} } : null, _postF: { proj: false },
     opts: {}, _cancelSoftBlits() {}, _postStrikes: 0, _postRebuild: false, _postRetryAt: 0,
     postFailure: (why) => out.postFailures.push(why), TLXUtil: { safeDispose() {} },
-    unlitMat: "unlit", rawUnlitMat: "raw",
+    unlitMat: "unlit", rawUnlitMat: "raw", skyMesh: null,   // no dome: the direct branch's sky-LUT bake (#14260) skips
     dropTo: (mode) => { out.drops.push(mode); },
     nullMirrorSkip: () => false,
     refuseTab: () => { out.refused++; },

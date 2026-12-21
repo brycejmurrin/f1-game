@@ -29,6 +29,8 @@ const DrivingCoachBody = (function () {
     if (busy() || player.contactT > 0) return "waiting";
     return "watching";
   }
+  // TyreModel.codeForLife's letters, named for the pit panel's "Next tyres" line.
+  const PIT_COMPOUND = Object.freeze({ S: "Soft", M: "Medium", H: "Hard", I: "Inter", W: "Wet" });
   // A session someone else scores: a Time Trial, a daily challenge (a shared standard) or a net race (laps mirrored to
   // peers). Practice cannot be armed in one.
   const scoredElsewhere = (g) => !!(g.timeTrial || g.daily.isActive() || g.netPlay.active());
@@ -494,7 +496,9 @@ const DrivingCoachBody = (function () {
       SettingRow.disable($("pm-drill"), !canPractice());
       const practiceHelp = $("pm-practice-help");
       const armConsequence = "Arming practice makes the rest of this session unscored and unlocks checkpoints and rewind. This change is permanent for the session.";
-      if (practiceHelp) practiceHelp.textContent = canArm() ? armConsequence : canPractice() ? "Choose a goal and save your starting point before resuming." : "";
+      // armConsequence goes to #pm-practice-state only (the buttons' aria-describedby);
+      // canArm() implies !canPractice(), so the help line stays blank there (#14216).
+      if (practiceHelp) practiceHelp.textContent = canPractice() ? "Choose a goal and save your starting point before resuming." : "";
       const practiceState = $("pm-practice-state");
       if (practiceState) practiceState.textContent = !canPractice()
         ? (canArm()
@@ -576,6 +580,12 @@ const DrivingCoachBody = (function () {
       }
       const names = new Map(G.pits.ownedTyres().map(o => [o.id, o.label]));
       const compoundName = id => names.get(id) || id.replace(/_/g, " ");
+      // #14166 N17: lead with the compound the letter means; the garage part is a suffix only when it differs
+      // ("Soft (S) · Hyper Soft build"), never "Hyper Soft (S)". A part already named for its compound
+      // ("Soft C5", "Intermediate") or an unknown letter keeps the part label as the lead.
+      const nextName = p => { const part = compoundName(p.id), cmp = PIT_COMPOUND[p.code];
+        return !cmp || part.toLowerCase().startsWith(cmp.toLowerCase()) ? part + " (" + p.code + ")"
+          : cmp + " (" + p.code + ") · " + part + " build"; };
       const selected = G.player && G.player.pitNext;
       const wear = G.tyres.on(), inBox = G.player?.pitState === "box";
       // AUTO NAMES ITS PICK: the set pickFor would fit right now (the plan's
@@ -590,7 +600,7 @@ const DrivingCoachBody = (function () {
         : !wear ? "Tyre wear is off"
         : inBox ? "Next tyres fitted · exit when released"
         : G.state !== "race" ? "Choose your next tyres once the race starts"
-        : (pick ? "Next tyres: " + compoundName(pick.id) + " (" + pick.code + ")" : "Next tyres: Auto")
+        : (pick ? "Next tyres: " + nextName(pick) : "Next tyres: Auto")
           + (G.player?.pitState && G.player.pitState !== "none" ? " · follow the pit lane" : " · drive into pit entry");
       SettingRow.paint($("pm-pit-choice"), G.player && G.player.pitNext ? G.player.pitNext.id : "auto",
         [["auto", autoLabel], ...G.pits.choices(G.player).map(r => [r.id, r.code + " · " + compoundName(r.id)])]);

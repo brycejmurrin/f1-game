@@ -895,6 +895,7 @@ const qualiGrid = () => raceGrid === "quali" || raceGrid === "rev10";
 const CHAMP_GRID_RULES = ["champ", "tier", "revchamp", "random"];
 let champGrid = store.get("champGrid", raceGrid === "revchamp" ? "revchamp" : "champ");
 if (CHAMP_GRID_RULES.indexOf(champGrid) < 0) champGrid = "champ";
+if (raceGrid === "revchamp") raceGrid = "tier";   // championship-only, seeded above (#14175)
 // A friend race has TWO humans on the grid, and both of their qualifying laps
 // are real. The rival's arrives over the wire (NetPlay EV.QUALI) as
 // driverId -> seconds; quali.simulate() takes the map and stops caring which of
@@ -3700,8 +3701,12 @@ function flybyGridOrder() {
     const lg = r && duelLegend && typeof Legends !== "undefined" ? Legends.byId(duelLegend) : null;
     if (lg) Duel.asLegend(r, { id: lg.id, name: lg.name, code: lg.code, ratings: Legends.ratings(lg.id), team: Legends.raceTeam(lg.id) }, DriverRatings);
     cars = r ? [player, r] : [player];
-  } else if (typeof LastOut !== "undefined" && LastOut.on(G)) cars = LastOut.trim(cars, player);
-  const base = gridFromQuali() ? quali.order(cars) : null;
+  }
+  let base = gridFromQuali() ? quali.order(cars) : null;
+  if (!duelOn() && lastOutRace()) {   // order, then trim, as startRaceBody (#14175)
+    cars = LastOut.trim(base || cars, player);
+    if (base) base = quali.order(cars);
+  }
   if (gridRule() === "random" && !base) return null;
   const pre = gridOrderFor(base);
   if (pre && pre.length === cars.length) return pre.slice();
@@ -9165,9 +9170,13 @@ function closeQualiToGrid() {
 function qualifyingStartPosition() {
   // The qualifying screen precedes the race, which can still use the saved duel setting.
   if (!gridFromQuali() || (duelSetting() && !isChampionship())) return 0;
-  const order = quali.order(cars);
-  return order ? gridOrderFor(order).indexOf(player) + 1 : 0;
+  const full = cars, order = quali.order(cars);
+  if (!order) return 0;
+  if (lastOutRace()) cars = LastOut.trim(order, player);   // startRaceBody's LastOut.start field (#14175)
+  try { return gridOrderFor(quali.order(cars)).indexOf(player) + 1; } finally { cars = full; }
 }
+/** LastOut.on as the race reads it (the quali sheet runs in session "quali"). */
+function lastOutRace() { const s = session; session = "race"; try { return typeof LastOut !== "undefined" && LastOut.on(G); } finally { session = s; } }
 $("q-drive").onclick = () => {
   if (soundOn) GameAudio.uiSelect();
   qualiSheet.close();

@@ -191,3 +191,56 @@ test("mobile-ui: ICS row share in data.css; the howto/quali/install overrides ar
   const moved = ["#howtoplay-inner #htp-contents", "#quali .sheet:not", "#ios-install"];
   assert.deepEqual(rules.filter((r) => moved.some((sel) => r.selector.includes(sel))).map((r) => r.selector), [], "no css/data.css rule names a moved screen");
 });
+
+// #14167 f13: `.dh-table{table-layout:fixed}` takes column widths from the HEADER
+// row; the headers' dh-th-* classes had no CSS, so every column came out equal.
+// Each th carries data-col="<col>", not the td class (so `.dh-td-*` still means a
+// body cell: browser-ui-hunt reads `.dh-td-driver` first() as the P1 name), and
+// shares its column's base rule, which holds the width.
+test("every results.js header cell names a data-col sized with its td column", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/data/results.js"), "utf8");
+  const heads = [...src.matchAll(/\[(?:"[A-Z]+"|qLabel\([^)]*\)), ("[^"]+"|null)\]/g)].map((m) => m[1]);
+  const named = [...new Set(heads.filter((h) => h !== "null").map((h) => h.slice(1, -1)))].sort();
+  assert.deepEqual(named, ["driver", "grid", "pos", "pts", "team", "time"]);
+  const base = (cls) => rules.find((r) => r.selector.trim() === `.dh-td-${cls}, th[data-col="${cls}"]` && r.decls.has("width"))?.decls.get("width");
+  assert.deepEqual(named.map(base), ["28%", "30px", "26px", "34px", "100px", "88px"], "each column's width comes with its class");
+});
+
+// #14167 f14: an open ⋯ is padded below; centred, it dropped ✕ 26 px under ⋯.
+test("both Data Hub head buttons pin to the top of row 1", () => {
+  assert.equal(decl(rules, ".sheet-head > .dh-developer-tools", "align-self"), "start");
+  assert.equal(decl(rules, ".dh-card > .sheet-head > .dh-close", "align-self"), "start");
+});
+
+// #14167 f3: compact landscape's split is a grid — the rail spans every row and the
+// feed credit (hub.js footer, inside .dh-split) sits under the right pane only.
+test("compact landscape split: the rail spans the footer rows; the credit takes column 2", () => {
+  // The block nests style rules (css-rules.mjs flattens at-rules only): parse its body.
+  const head = 'body[data-density="compact"][data-width="wide"] {';
+  const at = DATA_CSS.indexOf(head);
+  assert.ok(at >= 0, "the compact-wide nest exists");
+  let depth = 0, end = at + head.length - 1;
+  for (; end < DATA_CSS.length; end++) {
+    if (DATA_CSS[end] === "{") depth++;
+    else if (DATA_CSS[end] === "}" && --depth === 0) break;
+  }
+  const inner = cssRules(DATA_CSS.slice(at + head.length, end));
+  const inSplit = (sel) => inner.find((r) => r.selector.trim() === sel && (r.decls.has("display") || r.decls.has("grid-column")));
+  const split = inSplit(".dh-split");
+  assert.ok(split, "compact-wide .dh-split rule");
+  assert.equal(split.decls.get("display"), "grid");
+  assert.equal(inSplit(".dh-split-L").decls.get("grid-row"), "1 / span 3", "the rail runs past the footer rows");
+  assert.equal(inSplit(".dh-split-R").decls.get("grid-column"), "2");
+  const foot = inner.find((r) => /^\.dh-split > :is\(\.dh-footnote, \.dh-footnote \+ \[data-feed\]\)$/.test(r.selector.trim()));
+  assert.ok(foot, "footer placement rule");
+  assert.equal(foot.decls.get("grid-column"), "2");
+});
+
+test("#14168: driver chip parts are spaced by a gap and constructor H2H bars own a line", () => {
+  const chip = rules.find(r => r.selector.trim() === ".dh-dchip" && r.decls.has("gap"));
+  assert.ok(chip, ".dh-dchip has a gap (inline-flex strips the surname span's leading space)");
+  const h2h = ruleFor(rules, /^\.dh-row-cons\s+\.dh-h2h-wrap$/);
+  assert.ok(h2h, "constructor H2H rule");
+  assert.equal(h2h.decls.get("flex-basis"), "100%", "constructor rows are uniform: bars always on their own line");
+  // The tab strip's saved-height opt-out: tests/unit/appearance-studio.test.mjs (ScreenRegions in its VM).
+});

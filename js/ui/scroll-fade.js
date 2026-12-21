@@ -45,7 +45,7 @@ window.ScrollFade = (function () {
     "#overlay", "#menu-buttons",
     // The circuit picker's flag strip and its toolbar: sideways scrollers.
     "#sel-tracks", "#sel-track-filter",
-    ".dh-tabs", ".dh-pick-years", "#pm-settings-index", ".lt-tabs", ".cs-tab-row",
+    ".dh-tabs", ".dh-pick-years", ".dh-split-L", "#pm-settings-index", ".lt-tabs", ".cs-tab-row",
     // Compact stacked garage flattens .cs-tab-row (display: contents); the
     // sideways scroller is #cs-tabs itself. Without this id the strip had no
     // sf-l / sf-r edge fade on play-shape phones (852×344, 2026-10-05).

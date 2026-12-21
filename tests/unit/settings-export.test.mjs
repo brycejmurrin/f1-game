@@ -725,7 +725,7 @@ test("a fresh store exports no changes, and ALL lists every key at its default",
   assert.equal(changes.format, "apex26-settings-v1");
   assert.equal(changes.mode, "changes");
   assert.deepEqual(changes.changed, []);
-  assert.deepEqual(changes.settings, {});
+  assert.deepEqual(changes.settings, {}, "this VM loads no SteerTuning, so no stamp (with it: settings-import-safety #14139)");
   const all = collect("all");
   assert.equal(all.mode, "all");
   const n = Object.values(all.settings).reduce((a, g) => a + Object.keys(g).length, 0);
@@ -2787,6 +2787,47 @@ test("placement backup normalization bounds geometry and ignores removed regions
   assert.deepEqual(source.GameStore.store.get("screenPlacement"), { v: 1, screens: {
     carsetup: { portrait: { panel: { x: -50, width: 65 } } }
   } });
+});
+
+// #14141 H5: a partly dropped placement counts each dropped part as a skip, not a clean APPLIED.
+test("placement import counts a dropped region as a skip and never clears for an all-dropped file", () => {
+  const regions = { carsetup: { regions: { panel: {} } } };
+  const source = boot({ regions });
+  const saved = source.collect("changes");
+  saved.settings.appearance = { screenPlacement: { v: 1, screens: {
+    carsetup: { portrait: { panel: { x: 4 }, retired: { x: 7 } } } } } };
+  const before = source.loadSettings({ ...saved, settings: {} }).skipped;
+  const r = source.loadSettings(saved);
+  assert.equal(r.failed, 0);
+  assert.equal(r.skipped - before, 1, "one unknown region is one skip");
+  assert.deepEqual(r.rows.filter(row => row.key === "screenPlacement").map(row => [row.dropped, row.reason]), [[1, "1 part not on this build"]]);
+  assert.deepEqual(source.GameStore.store.get("screenPlacement"), { v: 1, screens: { carsetup: { portrait: { panel: { x: 4 } } } } });
+  saved.settings.appearance = { screenPlacement: { v: 1, screens: {
+    carsetup: { portrait: { panel: { x: 4, textAlign: "middle" } }, landscape: "wide" } } } };
+  assert.equal(source.loadSettings(saved).skipped - before, 2, "a bad textAlign and a non-object orientation each skip");
+  saved.settings.appearance = { screenPlacement: { v: 1, screens: { renamed: { portrait: { gone: { x: 1 } } } } } };
+  const all = source.loadSettings(saved);
+  assert.equal(all.skipped - before, 1, "an unknown screen is one skip");
+  assert.deepEqual(source.GameStore.store.get("screenPlacement"), { v: 1, screens: { carsetup: { portrait: { panel: { x: 4 } } } } },
+    "nothing usable left keeps the receiver's placement");
+});
+
+// #14141 H7: the visor beam and drop-size rows only store the digit percents their readers expect.
+test("visor beams and drop size imports skip junk strings and out-of-range percents", () => {
+  for (const [k, bad, good] of [["helmetVisorBeams", ["abc", "201", "1.6", 160], ["0", "160", "200", "strong"]],
+    ["helmetVisorDropSize", ["abc", "49", "201", "1e2", 120], ["50", "120", "125.5", "200"]]]) {
+    for (const v of bad) {
+      const target = boot();
+      const r = target.loadSettings({ format: "apex26-settings-v1", settings: { camera: { [k]: v } } });
+      assert.equal(r.skipped, 1, k + " " + JSON.stringify(v) + " is skipped");
+      assert.equal(target.disk.get("apex26." + k), undefined, k + " " + JSON.stringify(v) + " is not stored");
+    }
+    for (const v of good) {
+      const target = boot();
+      target.loadSettings({ format: "apex26-settings-v1", settings: { camera: { [k]: v } } });
+      assert.equal(target.disk.get("apex26." + k), v, k + " " + v + " is stored");
+    }
+  }
 });
 
 // Clean-room fix 70: SAVE CAREER FILE carried only career slots, so a player with a standalone season,

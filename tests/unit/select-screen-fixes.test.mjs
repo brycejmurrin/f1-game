@@ -91,6 +91,8 @@ function boot(disk = {}, o = {}) {
   const drawSrc = src("js/ui/track-maps.js").match(/function drawElevProfile\([\s\S]*?\n  }\n/)[0];
   vm.runInNewContext(drawSrc + "\nthis.drawElevProfile = drawElevProfile;", sb, { filename: absSrc("js/ui/track-maps.js") });
   sb.TrackMaps.drawElevProfile = sb.drawElevProfile;
+  // LoadingCard (FULL, eager) owns the one circuit-length format the panel prints (#14165).
+  vm.runInNewContext(src("js/ui/loading-card.js"), sb, { filename: absSrc("js/ui/loading-card.js") });
   const installTrackDetail = () => vm.runInNewContext(src("js/ui/circuit-details-panel.js"), sb, { filename: absSrc("js/ui/circuit-details-panel.js") });
   const installDaily = () => vm.runInNewContext(src("js/ui/select-daily.js"), sb, { filename: absSrc("js/ui/select-daily.js") });
   if (!o.loadTrackDetail) installTrackDetail();
@@ -707,6 +709,9 @@ test("DRS zone labels name an S/F wrap with arrow markers", () => {
   assert.equal(tm.drsZoneWraps({ a: 0.5, b: 0.4 }), true);
   assert.equal(tm.drsZoneWraps({ a: 0.2, b: 0.8 }), false);
   h.menus.openTrackDetail();
+  // #14165: the panel prints the length through LoadingCard.lengthText, the loading card's own format.
+  const metaParts = h.dom.byId("track-detail-meta").textContent.split("  ·  ");
+  assert.equal(metaParts.indexOf(h.sb.LoadingCard.lengthText(5.771)) >= 0 && metaParts.indexOf("5.8 km") >= 0, true, metaParts.join(" | "));
   const [zone] = h.dom.byId("track-detail-drs-list").children;
   const [marker, distance] = zone.children;
   assert.equal(zone.className, "tdd-zone", "the panel row comes from TrackMaps.drsZoneRow");
@@ -946,4 +951,78 @@ test("#11676 T4: buildSelect reads the daily plan once under DAILY OPEN", () => 
   assert.equal(before, 1, "the roster pass reads plan() once, not once per tile");
   for (let k = 0; k < 10; k++) h.LIST.push({ id: "x" + k, name: "X" + k, country: "Italy" });
   assert.equal(build(), before, "ten more circuits cost no extra plan() call");
+});
+
+/* #14213 (archive#117 f29, f32, f33): the select family's Customize columns, practice map guard
+   and even footer. CSS is read as rules (tests/helpers/css-rules.mjs); the map guard runs the real
+   fitPreviewMapBand on mini-dom boxes. */
+const cssOf = async (file) => {
+  const { cssRules } = await import("../helpers/css-rules.mjs");
+  const { readCssSource } = await import("../helpers/css-source.mjs");
+  return cssRules(readCssSource(file));
+};
+const SHORT_LANDSCAPE = "@media (orientation: landscape) and (max-height: 500px)";
+
+test("#14213 f29: Customize is two fixed columns on the --tap-min rung in short landscape", async () => {
+  const { rulesFor } = await import("../helpers/css-rules.mjs");
+  const rules = await cssOf("css/race-setup.css");
+  const inShort = (re) => rulesFor(rules, re).filter((r) => r.context.includes(SHORT_LANDSCAPE));
+  const grid = inShort(/#customize \.sheet\[data-shape="wide"\] #cz-body(,|$)/);
+  assert.ok(grid.length, "a short-landscape #cz-body grid rule exists");
+  assert.equal(grid.at(-1).decls.get("grid-template-columns"), "repeat(2, minmax(0, 1fr))");
+  const rung = inShort(/^#customize #cz-body$/);
+  assert.equal(rung.at(-1)?.decls.get("--chip-h"), "var(--tap-min)");
+});
+
+test("#14213 f32: fitPreviewMapBand hides an outline whose band is under the floor, and brings it back", () => {
+  const dom = makeDom();
+  const sb = { document: dom.document ?? dom, Object, Set, Array, Math, Map, Number, String };
+  const Menus = vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/select-screen.js"), "utf8") + "\n;Menus",
+    vm.createContext(sb), { filename: absSrc("js/ui/select-screen.js") });
+  const el = (id, rect) => { const e = (sb.document.createElement)("div"); e.id = id; e._rect = rect; sb.document.body.appendChild(e); return e; };
+  const hero = el("sel-hero", { top: 0, bottom: 127, left: 0, right: 800, width: 800, height: 127 });
+  hero.clientTop = 0;
+  const map = sb.document.createElement("canvas");
+  const cap = el("sel-hero-cap", { top: 4, bottom: 40, left: 10, right: 600, width: 590, height: 36 });
+  const info = el("sel-preview-info", { top: 80, bottom: 127, left: 0, right: 800, width: 800, height: 47 });
+  // Bryce landscape: caption on top, band at the bottom — 40 own px left, under the 48 floor.
+  const left = Menus.fitPreviewMapBand(map, hero);
+  assert.ok(left < 48, "band left: " + left);
+  assert.equal(map.dataset.map, "off", "a band too small to read hides the outline");
+  // A taller hero (desktop): the same overlays leave room, so the flag clears.
+  hero._rect = { top: 0, bottom: 320, left: 0, right: 800, width: 800, height: 320 };
+  info._rect = { top: 270, bottom: 320, left: 0, right: 800, width: 800, height: 50 };
+  assert.ok(Menus.fitPreviewMapBand(map, hero) >= 48);
+  assert.equal(map.dataset.map, undefined, "a readable band clears the flag");
+  // CIRCUIT DETAIL is an overlay too: a short room's corner chip (upper half) pushes the band top down.
+  el("sel-detail-chip", { top: 0, bottom: 290, left: 650, right: 790, width: 140, height: 290 });
+  assert.ok(Menus.fitPreviewMapBand(map, hero) < 48, "the doors rect is measured");
+  assert.equal(map.dataset.map, "off");
+  void cap;
+});
+
+test("#14213 f32: the hero-height container query is gone; CIRCUIT DETAIL is outside the numbers scroller", async () => {
+  const rules = await cssOf("css/select.css");
+  assert.ok(!rules.some((r) => r.context.some((c) => /@container sel-hero\b/.test(c))), "no @container sel-hero query");
+  assert.ok(rules.some((r) => r.selector === '#sel-preview-map[data-map="off"]' && r.decls.get("visibility") === "hidden"));
+  const shell = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const infoAt = shell.indexOf('<div id="sel-preview-info">'), chipAt = shell.indexOf('id="sel-detail-chip"');
+  const infoEnd = shell.indexOf("</div>", shell.indexOf('id="sel-preview-elev"'));
+  assert.ok(infoAt > 0 && infoEnd > infoAt, "#sel-preview-info closes after its elevation strip");
+  assert.ok(chipAt > infoEnd, "#sel-detail-chip is not a descendant of #sel-preview-info");
+  assert.ok(chipAt < shell.indexOf("</section>", infoEnd), "the chip stays in the hero section, a #sel-track-preview item");
+});
+
+test("#14213 f33: the select foot stretches its buttons and CHANGE CAR's team line is one ellipsised line", async () => {
+  const { decl } = await import("../helpers/css-rules.mjs");
+  const sel = await cssOf("css/select.css");
+  assert.equal(decl(sel, "#sel-car small", "white-space"), "nowrap");
+  assert.equal(decl(sel, "#sel-car small", "text-overflow"), "ellipsis");
+  assert.equal(decl(sel, "#sel-car small", "overflow"), "hidden");
+  // The issue named --text-dim; the tree's dim text token is --dim (css/tokens.css).
+  assert.equal(decl(sel, "#sel-car small", "color"), "var(--dim)");
+  assert.equal(decl(sel, "#sel-inner > .sheet-foot", "align-items"), "stretch");
+  assert.equal(decl(sel, "#sel-inner > .sheet-foot > .bigbtn", "min-height"), "var(--tap)");
+  const comp = await cssOf("css/components.css");
+  assert.equal(decl(comp, ".sheet-foot", "align-items"), "center", "the global foot rule is unchanged");
 });

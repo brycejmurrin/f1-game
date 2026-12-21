@@ -337,8 +337,9 @@ test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race us
   for (const line of GAME.matchAll(/^.*quali\.clear\(true\).*$/gm))
     assert.match(line[0], /!isChampionship\(\)/,
       "a clear(true) anywhere else is legitimate only for a one-off GP, and must say so");
-  assert.match(fs.readFileSync(path.join(ROOT, "js/career/season-cal.js"), "utf8"), /delete season\.qualiOrder/,
-    "award() must forget the weekend's order — without it qualiResults() stays truthy for the rest of the championship and every later grid comes off round 1's times (pages.yml 1888/1889, 2026-09-02)");
+  // award() must forget the weekend's order, or qualiResults() stays truthy for the rest of the championship
+  // and every later grid comes off round 1's times (pages.yml 1888/1889, 2026-09-02). That is proven by
+  // behaviour, not a lexical needle: season-cal.test.mjs "a sprint weekend qualifies TWICE" calls S.award and checks every quali* key.
   // `if (settles) quali.clear()` — the in-memory classification goes when the
   // round scores — is proven by behaviour in the VM test "award-time clear".
   // THE FRIEND-RACE GATE IS ARMED INSIDE openQuali, FROM ITS ARGUMENT. It used
@@ -686,6 +687,45 @@ test("reopening QUALIFYING after quit-to-menu and a reload shows the driven grid
     assert.deepEqual(Array.from(rows, (r) => r.driverId), driven.map((r) => r.id), "the sheet shows the saved order");
     assert.equal(rows[0].isPlayer && rows[0].human, true, "the player's driven lap is pole");
     assert.equal(rows[0].t, lap);
+  } finally { g.close(); }
+});
+
+// #14174 m1: a one-off GP's driven order is persisted stamped "gp" (RACE AGAIN grids from it), and only
+// quit-to-menu forgot it. A reload after the race read it back, so the next one-off GP at the same circuit and
+// seat skipped qualifying (RACE SETTINGS' GO saw qualiResults() truthy) and gridded off the old lap times.
+// SeasonCal.resume now drops a gp-stamped order: the reload is the end of that weekend.
+test("a one-off GP's quali order does not survive a reload: the next GP qualifies again", async () => {
+  const { createGame, settle } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  let model = null;
+  const g = await createGame({ track: "monza", carMeshes: false, onEval(f, ctx) {
+    if (f !== "js/race/quali-model.js") return;
+    const mod = ctx.Quali;
+    ctx.Quali = Object.freeze(Object.assign({}, mod, { create() { return (model = mod.create.apply(this, arguments)); } }));
+  } });
+  try {
+    const G = g.G, $ = (id) => g.sandbox.document.getElementById(id);
+    g.apex.headless(true);
+    const S = vm.runInContext("SeasonCal", g.ctx);
+    const toGp = () => { G.daily.stop(); G.timeTrial = false; G.practice = false; G.flow = "gp"; G.session = "race"; G.raceQuali = true; };
+    toGp();
+    G.season = S.applyConfig(Object.assign(S.fresh(), { quali: true, trackIds: ["monza", "spa"] })).season;
+    G.trackIdx = S.trackIndex(0); G.raceLaps = 3;
+    G.openRaceSettings("select");
+    const qLabel = $("rs-go").textContent;
+    $("rs-go").onclick();
+    await settle(() => G.session === "quali" && !$("quali").hidden, 4000);   // GO qualified: the sheet is up
+    const poleT = Math.min(...model.rows().filter((r) => r.t > 0).map((r) => r.t));
+    model.simulate(+(poleT - 1.234).toFixed(3));   // the driven lap
+    assert.equal(G.season.qualiMode, "gp", "the one-off GP's driven order persisted, stamped gp");
+    assert.ok(S.load().qualiOrder === undefined, "a reload drops the gp-stamped order");
+    // The reload: the in-memory classification is gone (memory only, no forget) and the season is read back.
+    model.clear();
+    $("quali").hidden = true;
+    G.season = S.load();
+    toGp();
+    G.openRaceSettings("select");
+    assert.equal($("rs-go").textContent, qLabel, "the next one-off GP opens qualifying (qualiResults() is null)");
+    assert.equal(model.results(), null);
   } finally { g.close(); }
 });
 

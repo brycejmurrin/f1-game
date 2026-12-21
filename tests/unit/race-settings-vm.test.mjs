@@ -1072,3 +1072,22 @@ test("Daily Standard paints the fixed car during setup before the bundle prepare
     G.timeTrial = false;
   }
 });
+
+test("#14170 f6: Race Settings opens with the dialog and its .sheet-body at scrollTop 0, after showModal", async () => {
+  // The inert DOM is flat, so hand the dialog its real .sheet-body (index.html: <div class="sheet-body pane" id="rs-body">).
+  const rs = g.G.$("race-settings"), bodies = [g.G.$("rs-body")], qsa = rs.querySelectorAll;
+  rs.querySelectorAll = (q) => (q === ".sheet-body" ? bodies : qsa.call(rs, q));
+  for (const b of [rs, ...bodies]) b.scrollTop = 350;
+  g.G.openRaceSettings("career");
+  // A closed dialog.screen is display:none until TopModal's showModal microtask: the reset waits for it.
+  await Promise.resolve(); await Promise.resolve();
+  assert.deepEqual([rs, ...bodies].map((b) => b.scrollTop), [rs, ...bodies].map(() => 0));
+  rs.querySelectorAll = qsa; rs.hidden = true;
+});
+
+// #14175 m3: REVERSED (revchamp) is a championship rule; the one-off menu never offers it, and gridOrderFor
+// only applies it in a championship. A saved one-off "revchamp" seeds champGrid, then reads TIER.
+test("a saved one-off revchamp grid seeds the championship rule and runs as tier (#14175)", async () => {
+  const h = await createGame({ track: null, storage: { raceGrid: "revchamp", champGrid: null } });
+  try { assert.deepEqual([h.G.raceGrid, h.G.champGrid], ["tier", "revchamp"]); } finally { h.close(); }
+});

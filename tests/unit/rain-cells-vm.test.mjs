@@ -13,7 +13,7 @@ const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.c
 
 let g;
 before(async () => {
-  g = await createGame({ track: "monza", carMeshes: false });
+  g = await createGame({ pinCircuits: ["monza"], track: "monza", carMeshes: false });
   await g.race("monza", "day", "dry");
   g.apex.headless(true);
 });
@@ -71,7 +71,7 @@ test("with no cell every position reads the one global wetness (the default is u
 });
 
 test("wear-off automatic tread change keeps deep-water braking continuous across the moving shower threshold", async () => {
-  const game = await createGame({ track: "monza", seat: "shipped", carMeshes: false, storage: { wind: "off", tyreWear: "off" } });
+  const game = await createGame({ pinCircuits: ["monza"], track: "monza", seat: "shipped", carMeshes: false, storage: { wind: "off", tyreWear: "off" } });
   try {
     const { apex, G, sandbox } = game;
     apex.seed(81);

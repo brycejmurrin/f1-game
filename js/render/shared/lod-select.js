@@ -27,7 +27,60 @@ var LodSelect = (function () {
   const REF = Object.freeze({ hPx: 393 * 3, fovY: Math.PI / 3, tanHalf: Math.tan(Math.PI / 6) });
   const HYST_IN = 1 / 0.9, HYST_OUT = 1 / 1.1;   // finer only inside -10 % of the distance, coarser only past +10 %
   // One per-cell band decision for a kind's twin batches (attach) or for one view of them (forView).
-  const freshShare = (n) => ({ at: new Int32Array(n), prev: new Int8Array(n).fill(-1), ex: NaN, ey: NaN, ez: NaN, k: NaN, stamp: 0 });
+  // vis/vAt/vStamp/vKey: the twins' shared per-cell cull verdict (#14259 L1, see visKeyed); members: the twins'
+  // index-aligned cell lists; ub: their per-cell union boxes (null while one list is known).
+  const freshShare = (n) => ({ at: new Int32Array(n), prev: new Int8Array(n).fill(-1), ex: NaN, ey: NaN, ez: NaN, k: NaN, stamp: 0,
+    vis: new Uint8Array(n), vAt: new Int32Array(n), vStamp: 0, vKey: new Float64Array(30).fill(NaN), vFn: null, members: [], ub: null, ubDirty: false });
+
+  // ---- THE TWIN CULL (#14259 L1). Twins cull the same index-aligned cells from the same eye in one frame, so one
+  // frustum + radial verdict per cell serves both. Their boxes differ (pine_lod1 is smaller than pine_lod0), so the
+  // verdict is taken on the per-cell UNION box: conservative for each twin (the tests are monotone in the box), never
+  // dropping a cell either twin's own box keeps, whichever culls first. One known list = its own boxes, exactly today.
+  const MAX_MEMBERS = 4;   // a stale registry share (identical placements, an older build) keeps at most this many
+  function addMember(sh, cells) {
+    const ms = sh.members;
+    if (ms.indexOf(cells) >= 0) return;
+    ms.push(cells);
+    if (ms.length > MAX_MEMBERS) ms.shift();
+    sh.ubDirty = true;   // built lazily, at the next cull (attach can run before the cells carry boxes)
+  }
+  function buildUnion(sh) {
+    sh.ubDirty = false;
+    sh.vStamp = (sh.vStamp + 1) | 0 || 1;   // the boxes changed: no verdict carries over
+    const ms = sh.members;
+    if (ms.length < 2) { sh.ub = null; return; }
+    const n = sh.at.length, ub = sh.ub && sh.ub.length === n ? sh.ub : new Array(n);
+    for (let ci = 0; ci < n; ci++) {
+      const b = ub[ci] || (ub[ci] = { mn: [0, 0, 0], mx: [0, 0, 0] });
+      for (let a = 0; a < 3; a++) { b.mn[a] = Infinity; b.mx[a] = -Infinity; }
+      for (let m = 0; m < ms.length; m++) {
+        const c = ms[m][ci];
+        for (let a = 0; a < 3; a++) {
+          if (c.mn[a] < b.mn[a]) b.mn[a] = c.mn[a];
+          if (c.mx[a] > b.mx[a]) b.mx[a] = c.mx[a];
+        }
+      }
+    }
+    sh.ub = ub;
+  }
+  /** Re-key the share's verdict on this cull's planes, eye, budget and test; true when the cache may serve. */
+  function visKeyed(sh, cells, planes, fn, eye, cd, fog) {
+    if (!planes || cells.length !== sh.at.length) return false;
+    if (sh.members.indexOf(cells) < 0) addMember(sh, cells);
+    if (sh.ubDirty) buildUnion(sh);
+    const key = sh.vKey;
+    let same = sh.vFn === fn, o = 0;
+    for (let pi = 0; pi < 6; pi++) {
+      const p = planes[pi];
+      for (let j = 0; j < 4; j++, o++) if (key[o] !== p[j]) { same = false; key[o] = p[j]; }
+    }
+    const f0 = fog ? fog[0] : 0, f1 = fog ? fog[1] : 0;
+    if (key[24] !== eye[0] || key[25] !== eye[1] || key[26] !== eye[2] || key[27] !== cd || key[28] !== f0 || key[29] !== f1) {
+      same = false; key[24] = eye[0]; key[25] = eye[1]; key[26] = eye[2]; key[27] = cd; key[28] = f0; key[29] = f1;
+    }
+    if (!same) { sh.vFn = fn; sh.vStamp = (sh.vStamp + 1) | 0 || 1; }
+    return true;
+  }
 
   /** Projected size in px of radius r at distance d, for a view hPx tall with tan(fovY/2) = tanHalf. */
   function pxAt(r, d, hPx = REF.hPx, tanHalf = REF.tanHalf) {
@@ -57,6 +110,8 @@ var LodSelect = (function () {
    */
   function reach() { return typeof PerfGov !== "undefined" && PerfGov.lodReach ? PerfGov.lodReach() : 1; }
   const counts = Object.create(null);
+  // #14259 L2: select() tallies band indices here (no string key per cell) and folds them into counts once per call.
+  let tally = new Int32Array(8);
   function histogram(reset) {
     const sample = { ...counts };
     if (reset) for (const key in counts) counts[key] = 0;
@@ -79,11 +134,21 @@ var LodSelect = (function () {
       sh.ex = eye[0]; sh.ey = eye[1]; sh.ez = eye[2]; sh.k = k; sh.stamp = (sh.stamp + 1) | 0 || 1;
     }
     const prev = sh ? sh.prev : banded ? lod.prev : null;
+    const shared = !!sh && visKeyed(sh, cells, planes, aabbInFrustum, eye, cd, fog);
+    const ub = shared ? sh.ub : null, vs = shared ? sh.vStamp : 0;
+    const tallied = banded && lod.band === 0 && !!lod.kind && !lod.view;   // a forView pass (the mirror) is not the main view's sample (#10470)
+    if (tallied && tally.length < lod.bands.length) tally = new Int32Array(lod.bands.length);
     let kN = 0;
     for (let ci = 0, cn = cells.length; ci < cn; ci++) {
       const c = cells[ci];
-      if (!aabbInFrustum(planes, c.mn, c.mx)) continue;
-      if (radial && Frustum.radialCulled(c.mn, c.mx, eye[0], eye[1], eye[2], cd, fog)) continue;
+      if (shared && sh.vAt[ci] === vs) {
+        if (!sh.vis[ci]) continue;
+      } else {
+        const bx = ub ? ub[ci] : c;
+        const ok = aabbInFrustum(planes, bx.mn, bx.mx) && !(radial && Frustum.radialCulled(bx.mn, bx.mx, eye[0], eye[1], eye[2], cd, fog));
+        if (shared) { sh.vis[ci] = ok ? 1 : 0; sh.vAt[ci] = vs; }
+        if (!ok) continue;
+      }
       if (banded) {
         let b;
         if (sh && sh.at[ci] === sh.stamp) b = prev[ci];
@@ -93,13 +158,18 @@ var LodSelect = (function () {
           if (prev) prev[ci] = b;
           if (sh) sh.at[ci] = sh.stamp;
         }
-        if (lod.band === 0 && lod.kind && !lod.view) {   // a forView pass (the mirror) is not the main view's sample (#10470)
-          const key = lod.bands[b].band;
-          counts[key] = (counts[key] || 0) + 1;
-        }
+        if (tallied) tally[b]++;
         if (b < lod.band || b > hi) continue;
       }
       ks[kN++] = ci;
+    }
+    if (tallied) {
+      for (let i = 0, n = lod.bands.length; i < n; i++) {
+        if (!tally[i]) continue;
+        const key = lod.bands[i].band;
+        counts[key] = (counts[key] || 0) + tally[i];
+        tally[i] = 0;
+      }
     }
     return kN;
   }
@@ -157,6 +227,7 @@ var LodSelect = (function () {
         if (kind === CROWD) share.fixed = fixed;
         if (sig && reg) reg.set(sig, share);
       } else if (kind === CROWD) reg.delete(sig);   // the pair now owns its history
+      if (n === share.at.length) addMember(share, batch.cells);   // the twin cull's union boxes know both from the start
       // A finest batch built WITHOUT its coarse twin (rec.twin === false) draws every band but the cull itself.
       const to = range[0] === 0 && rec.twin === false ? Math.max(range[1], kind.bands.length - 2) : range[1];
       batch.lod = { r: kind.r, bands: kind.bands, band: range[0], bandTo: to, prev: share.prev, share, kind: name };

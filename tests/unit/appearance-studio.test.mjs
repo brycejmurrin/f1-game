@@ -927,6 +927,8 @@ test("the real screen picker, theme preview and profile target are independent",
   for (const file of ["js/ui/screen-regions.js", "js/ui/appearance-arrangement-picker.js"]) {
     vm.runInContext(fs.readFileSync(absSrc(file), "utf8"), pickerContext, { filename: absSrc(file) });
   }
+  // #14168 f15: the Data Hub tabs stretch to the strip and draw their underline at the bottom, so a saved height floated it.
+  assert.equal(pickerContext.window.ScreenRegions.datahub.regions.navigation.height, false, "the .dh-tabs strip takes no saved height");
   const picker = panel.querySelector("#appearance-arrange-screen");
   const profileTarget = panel.querySelector("#appearance-profile-target");
   const reset = panel.querySelector("#appearance-profile-reset");
@@ -1155,4 +1157,24 @@ test("#11332 applyPhonePreset treats a \"4\" blob as v4 and keeps its Standard p
   assert.deepEqual(plain(t.values.hudLayout.standard.helmet.speed), tower, "the stored off-preset helmet entry survives the overlay");
   assert.deepEqual(plain(t.values.hudLayout.standard.other), { gear: { x: 1, y: 1, s: 100 } });
   assert.equal(t.warns.length, 0);
+});
+
+test("applySnapshot stores a look as its diff vs ship values, never the full normalized look (#14142 H8)", () => {
+  const SHIP = { btn: 100, density: "roomy" };
+  const ScreenLooks = { normalize: (_id, v) => ({ ...SHIP, ...v }), shipDef: (_id, k) => SHIP[k], apply() {}, refresh() {} };
+  const { studio, values } = load({}, true, false, undefined, { ScreenLooks });
+  studio.applySnapshot({ ...studio.snapshot(), lookRace: { btn: 150 } });
+  assert.deepEqual(plain(values.lookRace), { btn: 150 }, "only the changed knob is pinned");
+  studio.applySnapshot({ ...studio.snapshot(), lookRace: { ...SHIP } }, { history: false });
+  assert.equal(values.lookRace, undefined, "a look equal to the ship values leaves the key unset");
+  assert.equal(studio.storedValue("lookCareer", { btn: 100, density: "tight" }).density, "tight");
+  assert.equal(studio.storedValue("motion", null), undefined);
+});
+
+test("normalizeSnapshot hands each titleLayout shape to TitleLayout.normalize (#14142 H10)", () => {
+  const TitleLayout = { normalize: (v, sh) => ({ ...v, sh }) };
+  const { studio } = load({}, true, false, undefined, { TitleLayout });
+  const out = studio.normalizeSnapshot({ titleLayout: { v: 2, wide: { btns: { x: 3 } }, tall: { btns: { x: 1 } } } }).titleLayout;
+  assert.equal(out.wide.sh, "wide");
+  assert.equal(out.tall.sh, "tall");
 });

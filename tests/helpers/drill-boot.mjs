@@ -5,6 +5,10 @@
  *                                          step to the rolling start, headless; returns { g, G }
  *   await bootLazy(game, rels)             boot the game VM and run the LEARN files a drill's own DrillRegistry host needs
  *   writeRefs(key, entry)                  refs[key] = entry, written back exactly as the helpers always wrote it
+ *   await drillGame(opts)                  createGame(opts) on the FROZEN Monza (DRILL_PINS, #14200): the drills hard-code
+ *                                          Monza and their suites pin scores, medals and traces byte for byte, so a live
+ *                                          Monza geometry change (#14179) must not move them. `live: true` (or an explicit
+ *                                          pinCircuits) opts out, for a suite that asserts on the shipped Monza.
  *
  * The drill helpers keep their drivers, ladders and tier rules; only the boot and the write live here. */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -19,10 +23,22 @@ export const REFS = path.join(ROOT, "tests", "data", "learn-drill-refs.json");
 
 const createGame = (opts) => require(path.join(ROOT, "tools", "lib", "game-vm.cjs")).createGame(opts);
 
-/** Boot, run `prep(g)` (state the drill must see at launch), launch `id` through __apex.drillLaunch, step until the
+/** The circuits every drill boot reads from tests/data/circuit-pins.json instead of js/circuits/ (#14199 seam). */
+export const DRILL_PINS = Object.freeze(["monza"]);
+
+/** createGame's options with the drill pin applied: explicit pinCircuits wins, `live: true` boots the live files
+ *  (pinCircuits [] also beats an APEX_PIN_CIRCUITS env), otherwise DRILL_PINS. */
+export function drillGameOpts({ live = false, ...opts } = {}) {
+  return opts.pinCircuits != null ? opts : { ...opts, pinCircuits: live ? [] : [...DRILL_PINS] };
+}
+
+/** Boot the game VM for a drill suite: createGame on the frozen Monza unless `live: true`. */
+export const drillGame = (opts) => createGame(drillGameOpts(opts));
+
+/** Boot (drillGame: frozen Monza unless game.live), run `prep(g)` (state the drill must see at launch), launch `id` through __apex.drillLaunch, step until the
  *  drill race is past staging (at most `maxSteps`), then headless unless `headless: false`. Throws with `<id>-drill-vm:`. */
 export async function bootDrill(id, { game = {}, prep, maxSteps = 600, headless = true } = {}) {
-  const g = await createGame(game);
+  const g = await drillGame(game);
   const G = g.G;
   if (prep) prep(g);
   const launched = await g.apex.drillLaunch(id);
@@ -35,7 +51,7 @@ export async function bootDrill(id, { game = {}, prep, maxSteps = 600, headless 
 
 /** Boot and run each repo-relative file in `rels` in the game's context (a drill driven by its own host). */
 export async function bootLazy(game, rels) {
-  const g = await createGame(game);
+  const g = await drillGame(game);
   for (const rel of rels) vm.runInContext(readFileSync(absSrc(rel), "utf8"), g.ctx, { filename: absSrc(rel) });
   return g;
 }

@@ -16,9 +16,14 @@ const DataStandings = (function () {
     // codeless entry must not throw and blank the whole STANDINGS tab.
     const abbr = (d) => d.code || (d.name ? d.name.slice(0, 3).toUpperCase() : "—");
 
-    // Points gap to the leader, or null: tied on points is no gap, not "−0".
+    // Points gap to the leader. Every row gets the cell so the points column lines up (P1 sat
+    // ~36 px off it, #14168); no gap (P1, tied on points: never "−0") is an empty, hidden cell.
     function gapSpan(leaderPts, s) {
-      if (leaderPts === null || s.pos === 1 || !(leaderPts > s.points)) return null;
+      if (leaderPts === null || s.pos === 1 || !(leaderPts > s.points)) {
+        const blank = el("span", "dh-gap", "");
+        blank.setAttribute("aria-hidden", "true");
+        return blank;
+      }
       return el("span", "dh-gap", `−${leaderPts - s.points}`);
     }
 
@@ -43,8 +48,7 @@ const DataStandings = (function () {
         row.appendChild(el("span", "dh-name", s.name || "—"));
         if (s.wins > 0) row.appendChild(el("span", "dh-wins", `${s.wins}W`));
         row.appendChild(el("span", "dh-pts", s.points));
-        const gap = gapSpan(leaderPts, s);
-        if (gap) row.appendChild(gap);
+        row.appendChild(gapSpan(leaderPts, s));
         sec.appendChild(row);
       }
       return sec;
@@ -101,8 +105,7 @@ const DataStandings = (function () {
         mainInfo.appendChild(el("span", "dh-name", s.name || "—"));
         if (s.wins > 0) mainInfo.appendChild(el("span", "dh-wins", `${s.wins}W`));
         mainInfo.appendChild(el("span", "dh-pts", s.points));
-        const gap = gapSpan(leaderPts, s);
-        if (gap) mainInfo.appendChild(gap);
+        mainInfo.appendChild(gapSpan(leaderPts, s));
         row.appendChild(mainInfo);
 
         const myDrivers = teamDrivers.get(s.name) || [];

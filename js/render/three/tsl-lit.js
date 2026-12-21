@@ -97,14 +97,13 @@
     const CSN = (() => {
       try { return typeof TLXCarSurf !== "undefined" && TLXCarSurf.enabled() ? TLXCarSurf.nodes(TSL, ctx.chunks) : null; } catch (_) { return null; }
     })();
-    // ROAD NORMAL V2 (default ON; apex26.tlxRoadNormalV2=0 restores the old
-    // shader exactly, for an A/B): the near micro-normal and the ASPHALT bump
-    // take each octave's ANALYTIC gradient (vnoiseGrad, 4 hashes) instead of a
-    // 3-vnoise finite difference whose 0.22 step spans 0.86-5.7 lattice cells on
-    // every octave but one, i.e. a difference of unrelated values, not a slope.
-    // The per-octave weights below match the old perturbation's RMS (measured
-    // over 4e5 samples), so the relief keeps its amplitude; the pattern changes.
+    // ROAD NORMAL V2 (default ON; apex26.tlxRoadNormalV2=0 restores the old shader exactly, an A/B): the micro-normal,
+    // the ground bump and the paint peel take each octave's ANALYTIC gradient (vnoiseGrad) instead of a 3-tap
+    // difference (0.22 m spans up to 5.7 cells: unrelated values, not a slope). Weights match the old RMS (4e5 samples).
     const ROAD_NORMAL_V2 = TLXUtil.latchOn("apex26.tlxRoadNormalV2");
+    // LITE (#14249; tlx.js litCtx `lite: _tier.lite`): a BUILD flag, so the WGSL drops the code. One micro-normal and
+    // one asphalt octave (V2, RMS of both), no fine-albedo or crack octave: the phone pays ~half the road noise.
+    const LITE = !!(ctx && ctx.lite);
     const SHARED_TEX = !(ctx && ctx.sharedUniforms === false) && TLXUtil.latchOn("apex26.tlxSharedTex");
     // ONE base node per shadow map; the PCF taps are its .sample() clones. With
     // vendor patch 10 the clones share the base's flipY uniform, so a map's 4-8
@@ -857,15 +856,10 @@
         h.assign(vnoise(uv.mul(9.0)).mul(0.34).add(vnoise(uv.mul(26.0)).mul(0.16)));
       });
       return h;
-      // LAYOUT: applyMaterialNormal calls this 6× (one per coordinate family),
-      // and without a layout three INLINES the whole 15-branch chain at every
-      // call — 5.2 KB and ~25 node variables each, 31 KB of the 99 KB lit
-      // fragment. Pure: no uniform, texture, varying or derivative read (the
-      // fwidth widths are the caller's, passed in), which is what makes the
-      // layout legal at all — see vendor/three-0.187.0/PATCHES.md §4 and
-      // tsl-chunks.js. WGX declares the same helper as a real WGSL function
-      // (wgsl-chunks.js `fn matBumpHeight`), so this is parity, not novelty.
-      // `mid` stays float: TSL compares it with .equal(1.0), never as an int.
+      // LAYOUT: applyMaterialNormal calls this 3x (walls; 6x with V2 off), and without a layout three INLINES the
+      // 15-branch chain at every call (5.2 KB, ~25 node variables each). Pure: no uniform, texture, varying or
+      // derivative read (the caller passes fwidth), which makes the layout legal (vendor PATCHES.md §4,
+      // tsl-chunks.js). WGX's `fn matBumpHeight` is the same helper. `mid` stays float: compared via .equal(1.0).
     }).setLayout({ name: "apexMatBumpHeight", type: "float",
       inputs: [{ name: "mid", type: "float" }, { name: "uv", type: "vec2" }] });
 
@@ -919,13 +913,8 @@
                 .mul(amt.mul(bumpFade).mul(aaFade).div(e)))));
           });
         }).Else(() => {
-          // Ground/road gets the SAME grazing-angle guard as the wall branch
-          // (glsl-lit.js aaG, 0.10/0.55 on the xz footprint). It was missing here, so
-          // the road — the one horizontal surface viewed almost edge-on at
-          // 80 m/s — kept full relief where a pixel spans many times the 0.22
-          // probe epsilon and the 3-tap gradient aliases into crawling moire.
-          // The fade only ever REDUCES bump, so head-on grass/sand/rock are
-          // unchanged.
+          // The wall branch's grazing-angle guard (glsl-lit.js aaG, 0.10/0.55 on the xz footprint): without it the
+          // edge-on road at 80 m/s kept full relief and aliased into crawling moire. It only ever REDUCES bump.
           const aaG = clamp(fwGround.sub(0.10).div(0.55).oneMinus(), 0.0, 1.0).toVar();
           const fdBump = () => {
             const e = 0.22;
@@ -941,12 +930,18 @@
           };
           If(aaG.greaterThan(0.005), () => {
             if (!ROAD_NORMAL_V2) { fdBump(); return; }
-            // ASPHALT (ROAD_NORMAL_V2): -grad h, h = 0.34 vn(9p) + 0.16 vn(26p), the
-            // octaves RMS-matched to the old 2.0 / 5.7-cell differences (x0.403, x0.137).
-            If(mid.equal(16.0), () => {
-              const g = vnoiseGrad(wp.xz.mul(9.0)).yz.mul(1.233).add(vnoiseGrad(wp.xz.mul(26.0)).yz.mul(0.571));
-              N.assign(normalize(N.sub(vec3(g.x, 0.0, g.y).mul(bumpFade.mul(aaG).mul(0.025)))));
-            }).Else(fdBump);
+            // V2 (#14249), every ground id: weight = amp x freq x r(freq x 0.22 cells), r = old RMS / slope RMS; sand's sine exact.
+            const wq = wp.xz, gG = vec2(0.0).toVar();
+            const oct = (os) => os.reduce((a, [f, w]) => a.add(vnoiseGrad(wq.mul(f)).yz.mul(w)), vec2(0.0));
+            const sand = () => { const lo = vnoiseGrad(wq.mul(0.3)).toVar();   // 0.5 sin(3x + 6 vn(0.3p)) + 0.2 vn(8p)
+              return vec2(1.5, 0.0).add(lo.yz.mul(0.9)).mul(cos(wq.x.mul(3.0).add(lo.x.mul(6.0)))).add(oct([[8.0, 0.721]])); };
+            let c = null;   // [id, amt, octaves]: asphalt (LITE: the 9p octave at both octaves' RMS), grass, foliage, rock, snow, sand
+            for (const [id, amt, os] of [[16, 0.025, LITE ? [[9.0, 1.359]] : [[9.0, 1.233], [26.0, 0.571]]], [9, 0.07, [[6.0, 1.410], [20.0, 0.902]]],
+              [6, 0.07, [[3.2, 1.348], [11.0, 1.075]]], [10, 0.14, [[1.3, 0.758], [4.5, 0.976], [15.0, 0.535]]], [11, 0.07, [[1.8, 0.763], [21.0, 0.650]]], [8, 0.16, sand]]) {
+              const body = () => { gG.assign((typeof os === "function" ? os() : oct(os)).mul(amt)); }, at = mid.equal(float(id));
+              c = c ? c.ElseIf(at, body) : If(at, body);
+            }
+            N.assign(normalize(N.sub(vec3(gG.x, 0.0, gG.y).mul(bumpFade.mul(aaG)))));
           });
         });
       });
@@ -1632,7 +1627,8 @@
             const mnp = wp.xz.mul(1.7);
             if (ROAD_NORMAL_V2) {
               // -grad h, h = 0.7 vn(p) + 0.3 vn(3.9p): weights 0.7*0.976 and 0.3*3.9*0.769
-              const g = vnoiseGrad(mnp).yz.mul(0.683).add(vnoiseGrad(mnp.mul(3.9)).yz.mul(0.900));
+              const g = LITE ? vnoiseGrad(mnp).yz.mul(1.130)   // LITE: the coarse octave at hypot(0.683, 0.900)
+                : vnoiseGrad(mnp).yz.mul(0.683).add(vnoiseGrad(mnp.mul(3.9)).yz.mul(0.900));
               N.assign(normalize(N.sub(vec3(g.x, 0.0, g.y).mul(matU.detail.mul(0.4).mul(mnFade)))));
               return;
             }
@@ -1673,7 +1669,7 @@
         });
         const classifiedCar = surfaceId.greaterThanEqual(20.0).and(surfaceId.lessThanEqual(90.0)).toVar();
         // carSurf: derivatives + model axes at the top level, then the rounded-edge catch (tsl-carsurf.js begin).
-        const cs = CSN && !chunked && !instanced ? CSN.begin({ objP, Ngeo, N, V, sunDir: U.sunDir, vd, classifiedCar }) : null;
+        const cs = CSN && !chunked && !instanced ? CSN.begin({ objP, Ngeo, N, V, sunDir: U.sunDir, vd, classifiedCar, carMesh: matU.carMesh }) : null;
         // 34 = METALLIC FLAKE, 35 = CANDY: paint responses (js/render/glx/shaders/glsl-lit.js); grain / saturation / rim below.
         const flakeSurface = surfaceId.equal(34.0).toVar();
         const candySurface = surfaceId.equal(35.0).toVar();
@@ -1804,14 +1800,17 @@
           If(pFade.greaterThan(0.01), () => {
             const puv = objP.xz.mul(34.0).add(objP.y.mul(29.0));
             const fuv = objP.xz.mul(130.0).add(objP.y.mul(111.0));
+            const pT = normalize(cross(N, vec3(0.0, 1.0, 0.001)).add(vec3(1e-4)));
+            const pB = cross(N, pT);
+            // V2 (#14249): 2 vnoiseGrad for 6 vnoise; weight = amp x step x r(step) of the 0.09 / 0.342-cell differences.
+            const pg = ROAD_NORMAL_V2 ? vnoiseGrad(puv).yz.mul(0.054).add(vnoiseGrad(fuv).yz.mul(0.131)) : null;
+            if (pg) { N.assign(normalize(N.add(pT.mul(pg.x).add(pB.mul(pg.y)).mul(carPaint.mul(pFade).mul(0.28))))); return; }
             const pe = 0.09;
             const pb0 = vnoise(puv).mul(0.6).add(vnoise(fuv).mul(0.4));
             const pbx = vnoise(puv.add(vec2(pe, 0.0))).mul(0.6)
               .add(vnoise(fuv.add(vec2(pe * 3.8, 0.0))).mul(0.4)).sub(pb0);
             const pby = vnoise(puv.add(vec2(0.0, pe))).mul(0.6)
               .add(vnoise(fuv.add(vec2(0.0, pe * 3.8))).mul(0.4)).sub(pb0);
-            const pT = normalize(cross(N, vec3(0.0, 1.0, 0.001)).add(vec3(1e-4)));
-            const pB = cross(N, pT);
             N.assign(normalize(N.add(pT.mul(pbx).add(pB.mul(pby))
               .mul(carPaint.mul(pFade).mul(0.28)))));
           });
@@ -1880,18 +1879,19 @@
         // hard WGSL derivative_uniformity error on Firefox; r187 switches that
         // diagnostic off everywhere else); detail-0 draws skip the vnoise.
         If(matU.detail.greaterThan(0.0), () => {
-          const cr = abs(vnoise(wp.xz.mul(0.9).add(3.3)).mul(2.0).sub(1.0)).toVar();
-          const crAA = max(float(0.075), fwidth(cr).add(0.015)).toVar();
+          const cr = LITE ? null :   // LITE (#14249): no crack field, no fine octave (2 vnoise, not 5)
+            abs(vnoise(wp.xz.mul(0.9).add(3.3)).mul(2.0).sub(1.0)).toVar();
+          const crAA = LITE ? null : max(float(0.075), fwidth(cr).add(0.015)).toVar();
           const gxz = wp.xz;
           const fineFade = clamp(vd.sub(35.0).div(90.0).oneMinus(), 0.0, 1.0);
           const n = vnoise(gxz.mul(0.35)).mul(0.60).toVar();
-          If(fineFade.greaterThan(0.0), () => { n.addAssign(vnoise(gxz.mul(2.1)).mul(0.40).mul(fineFade)); });
+          if (!LITE) If(fineFade.greaterThan(0.0), () => { n.addAssign(vnoise(gxz.mul(2.1)).mul(0.40).mul(fineFade)); });
           albedo.mulAssign(n.sub(0.5).mul(matU.detail).add(1.0));
           patchM.assign(vnoise(gxz.mul(0.055).add(9.1)));
           const pm = smoothstep(0.52, 0.72, patchM);
           albedo.mulAssign(pm.mul(0.05).mul(min(matU.detail.mul(4.0), 1.0)).oneMinus());
-          const crackFade = clamp(vd.sub(18.0).div(45.0).oneMinus(), 0.0, 1.0).toVar();
-          If(crackFade.greaterThan(0.01), () => {
+          const crackFade = LITE ? null : clamp(vd.sub(18.0).div(45.0).oneMinus(), 0.0, 1.0).toVar();
+          if (!LITE) If(crackFade.greaterThan(0.01), () => {
             const crack = smoothstep(0.015, crAA, cr).oneMinus()
               .mul(smoothstep(0.40, 0.70, vnoise(gxz.mul(0.11).add(7.7))));
             albedo.mulAssign(crack.mul(0.30).mul(crackFade).mul(min(matU.detail.mul(4.0), 1.0)).oneMinus());
@@ -2523,6 +2523,8 @@
         // ccTrans: the share the lacquer lets through to the base (glsl-lit.js);
         // the metal env term below reflects only that share.
         const ccTrans = float(1.0).toVar();
+        // The clearcoat probe tap (w = 1 once taken): the envBlend tap reuses it, one cube fetch not two (#14251).
+        const ccCubeTap = envCubeNode ? vec4(0.0).toVar() : null;
         If(envSurface, () => {
           const Rg = reflect(V.negate(), Ngeo).toVar();
           const NoVc = max(dot(Ngeo, V), 1e-4);
@@ -2553,8 +2555,8 @@
             // Only while the probe is live: mix(…, 0) threw the fetch away (hunt #5777 R17a). An explicit
             // LOD, so the branch needs no uniform control flow; envCC is a var, so the assign does not strand.
             If(probeLive.greaterThan(0.0), () => {
-              const cubeRefl = cubeTexture(envCubeNode, probeDirection(Rg), rough.mul(2.5)).rgb;
-              envCC.assign(mix(envCC, cubeRefl, probeLive));
+              ccCubeTap.assign(vec4(cubeTexture(envCubeNode, probeDirection(Rg), rough.mul(2.5)).rgb, 1.0));
+              envCC.assign(mix(envCC, ccCubeTap.rgb, probeLive));
             });
           }
           // sun disc in the mirror: pow-400 lobe widened by the AA variance. A finite
@@ -2611,6 +2613,7 @@
         const envBlend = clamp(float(0.40).sub(rough).div(0.30), 0.0, 1.0).mul(specular).mul(select(U.wetMax.greaterThan(0.001).and(classifiedCar.not()), porous.oneMinus(), float(1.0))).toVar();   // #5777 R24: a wet porous verge keeps no sky mirror (glsl-lit.js porousWet)
         // The probe tap below (rgb) and its weight (w > 0 once taken), reused by the metal block (same R + LOD).
         const envCubeTap = envCubeNode ? vec4(0.0).toVar() : null;
+        const metalEnvSurface = metalSurface.or(satinMetalSurface).or(mirrorSurface).or(gunSurface).or(hammerSurface).or(anodSurface).toVar();
         envBlend.assign(max(envBlend, max(wetSheen.mul(0.55), puddle.mul(0.90))));   // PUDDLES: strong mirror even with SSR shed
         If(envBlend.greaterThan(0.001), () => {
           const R = reflect(V.negate(), N).toVar();
@@ -2627,9 +2630,14 @@
                 .mul(clamp(vd.sub(60.0).div(90.0).oneMinus(), 0.0, 1.0)).toVar();
               if (ENV_ALL) probeW.assign(select(classifiedCar, probeW, U.envWorld.mul(clamp(vd.sub(90.0).div(150.0).oneMinus(), 0.0, 1.0))));
               If(probeW.greaterThan(0.001), () => {
-                const direction = probeDirection(R);
-                const tapAll = ENV_ALL ? cubeTexture(envCubeNode, direction, select(classifiedCar, rough.mul(2.5), sqrt(rough).mul(ENV_LODS))) : null;
-                envCubeTap.assign(vec4(tapAll ? tapAll.rgb : cubeTexture(envCubeNode, direction, rough.mul(2.5)).rgb, probeW));
+                // Reuse the clearcoat tap (Rg vs R: the peel tilt). Own fetch without one, on a metal finish (dents
+                // live in N, and the metal block reflects this tap) and, under envAll, off the car (another LOD).
+                const fetchOwn = ccCubeTap.w.equal(0.0).or(metalEnvSurface);
+                If(ENV_ALL ? fetchOwn.or(classifiedCar.not()) : fetchOwn, () => {
+                  const direction = probeDirection(R);
+                  const tapAll = ENV_ALL ? cubeTexture(envCubeNode, direction, select(classifiedCar, rough.mul(2.5), sqrt(rough).mul(ENV_LODS))) : null;
+                  envCubeTap.assign(vec4(tapAll ? tapAll.rgb : cubeTexture(envCubeNode, direction, rough.mul(2.5)).rgb, probeW));
+                }).Else(() => { envCubeTap.assign(vec4(ccCubeTap.rgb, probeW)); });
                 envColor.assign(mix(envColor, envCubeTap.rgb, envCubeTap.w));
               });
             });
@@ -2655,7 +2663,7 @@
         // METAL ENV REFLECTION (glsl-lit.js, constant for constant): the metal
         // share the block above drops with (1 - metalness) — env x Schlick(NoV,
         // F0 = albedo) x metalness, sky/ground split + live probe as envCC, x ccTrans.
-        If(metalSurface.or(satinMetalSurface).or(mirrorSurface).or(gunSurface).or(hammerSurface).or(anodSurface), () => {
+        If(metalEnvSurface, () => {
           const Rm = reflect(V.negate(), N).toVar();
           const skyM = mix(vec3(U.skyHorizon).mul(1.2), vec3(U.skyZenith), sqrt(max(Rm.y, 0.0)));
           const envMet = mix(vec3(U.ambGround).mul(0.6), skyM, smoothstep(-0.12, 0.30, Rm.y)).toVar();
@@ -3105,9 +3113,9 @@
      * compileAsync path. The scalars therefore become per-object uniforms
      * reading `material.userData.tlx*` — per-RENDER-OBJECT uniform
      * updates against ONE shared graph (exactly how three shares programs
-     * between classic material instances). Three graphs total: chunked reads
-     * no `trk` attribute, and instanced multiplies canonical vertex colour by
-     * its placement tint (see buildFragment header). */
+     * between classic material instances). Six graphs total: [plain, chunked,
+     * instanced] x [base, fx]. Chunked reads no `trk` attribute, and instanced
+     * multiplies canonical vertex colour by its placement tint (buildFragment). */
     // EMISSIVE AND ALPHA ARE PER-DRAW, NOT PER-MATERIAL. A lamp that pulses
     // or follows the battery sends a new value every frame; while these read
     // material.userData, every new value had to be a new MATERIAL, and on TLX
@@ -3126,10 +3134,13 @@
     // bindings are read. Per-draw keys fall back to the material's value for
     // meshes the pool never touched; an absent key keeps the last value (as the
     // old per-key uniforms did).
+    // w = carMesh (#14261): 1 when the draw's geometry carries a car surface id (tlx.js acquireMesh from
+    // buildGeometry's tlxCar scan); gates the carSurf begin() prologue. Unlike the other keys an absent value is
+    // never "keep the last": it falls back to 1, the ungated (pre-#14261) program.
     const _drawKeys = ["tlxEmissive", "tlxAlpha", "tlxLgRoad"];
     function perDrawUniforms() {
       const pA = uniform(_PACK_A_DEF.clone()), pB = uniform(_PACK_B_DEF.clone());
-      const draw = uniform(new THREE.Vector3(0, 1, 0)).onObjectUpdate(({ object, material }) => {
+      const draw = uniform(new THREE.Vector4(0, 1, 0, 1)).onObjectUpdate(({ object, material }) => {
         const v = draw.value, mud = material ? material.userData : null;
         for (let i = 0; i < 3; i++) {
           const k = _drawKeys[i];
@@ -3137,6 +3148,8 @@
           if (x === undefined && mud) x = mud[k];
           if (x !== undefined) v.setComponent(i, x);
         }
+        const cm = object ? object.userData.tlxCarMesh : undefined;
+        v.w = cm === undefined ? 1 : cm;
         pA.value = (mud && mud.tlxPackA) || _PACK_A_DEF;
         pB.value = (mud && mud.tlxPackB) || _PACK_B_DEF;
         return v;
@@ -3164,7 +3177,7 @@
         // object per pass — census 289 put updateReference at 4.6-5.6 % of the
         // three.js/WebGL2 leg's CPU; one callback now feeds all of them.
         const { draw, pA, pB } = perDrawUniforms();
-        const matU = { emissive: draw.x, alpha: draw.y, lgRoad: draw.z };
+        const matU = { emissive: draw.x, alpha: draw.y, lgRoad: draw.z, carMesh: draw.w };
         matU.roughness = pA.x; matU.metalness = pA.y;
         matU.specular = pA.z;  matU.detail = pA.w;
         matU.clearcoat = pB.x; matU.carPaint = pB.y; matU.sparkle = pB.z; matU.carFinish = pB.w;

@@ -70,7 +70,7 @@ const TouchButtonSettings = (() => {
     name.oninput = () => { if (review) say(""); };
     const actions = element("div", "", "balanced-row");
     actions.append(apply, save, update, remove);
-    fold.append(element("summary", "Button profiles"));
+    fold.append(element("summary", "Button profiles", "adv-more-btn"));
     if (modes.length > 1) {
       for (const item of modes) modeSelect.appendChild(option(item.id, item.name));
       modeSelect.value = mode.id;
@@ -207,9 +207,9 @@ const TouchButtonSettings = (() => {
     press.setAttribute("aria-describedby", help.id); section.appendChild(help);
     const travelRow = node("label"), title = node("span", "SLIDE DISTANCE"), amount = node("b"), travel = node("input");
     travelRow.className = "tune-row"; title.className = "tune-label"; title.appendChild(amount);
-    travel.type = "range"; travel.min = "40"; travel.max = "160"; travel.step = "1"; travel.dataset.field = "travel";
+    travel.type = "range"; travel.min = "40"; travel.max = "160"; travel.step = "1"; travel.dataset.field = "travel"; travel.id = host.id + "-travel";
     travel.setAttribute("aria-label", "Slide distance"); travelRow.append(title, travel); section.appendChild(travelRow);
-    const travelHelp = node("p", "Choose 40–160 screen pixels of thumb movement. A shorter slide changes input faster. A longer slide gives finer control.");
+    const travelHelp = node("p", "Choose 40–160 screen pixels of thumb movement. A shorter slide changes input faster. A longer slide gives finer control. Greyed out when Slide End Input equals Starting Input.");
     travelHelp.className = "adv-help"; travelHelp.id = host.id + "-travel-help";
     travel.setAttribute("aria-describedby", travelHelp.id); section.appendChild(travelHelp);
     const slideCurve = choice("slideCurve", "SLIDE RESPONSE", curves);
@@ -328,6 +328,8 @@ const TouchButtonSettings = (() => {
             PedalTravel.buttonProfile("right").travel + " px right." : "");
       }
       press.value = profile.press; travel.value = String(profile.travel); distance(profile.travel);
+      const flat = PedalTravel.flatSlide(profile);
+      travel.disabled = slideCurve.disabled = flat;
       slide.parentElement.parentElement.hidden = slideHelp.hidden = !pedal || !!profile.sliderEdge;
       feedbackHelp.textContent = id === "gas" ? "Gas brightens with throttle input. A tread mark warns of wheelspin." : id === "brake" ? "Brake brightens with braking input. Double bars warn of lock-up." : "The arrow brightens as its steering input increases.";
       if (profile.feedback && profile.indicator === "percent") feedbackHelp.textContent += " The percentage shows your current input.";
@@ -339,7 +341,7 @@ const TouchButtonSettings = (() => {
       adaptive.value = String(overrides.adaptive || "inherit");
       feedback.value = profile.feedback ? "on" : "off";
       slideCurve.value = profile.slideCurve || "linear";
-      deadZone.value = String(profile.deadPx || 0); deadZone.disabled = profile.end == null;
+      deadZone.value = String(profile.deadPx || 0); deadZone.disabled = profile.end == null || flat;
       direction.value = profile.direction || "default";
       start.value = String(profile.start ?? "default");
       end.value = String(profile.end ?? "default");

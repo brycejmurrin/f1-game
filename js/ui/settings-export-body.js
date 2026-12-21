@@ -22,6 +22,7 @@ const dep = Object.freeze({
   get ProgressBackup() { return typeof ProgressBackup !== "undefined" ? ProgressBackup : null; }, get SaveHealth() { return typeof SaveHealth !== "undefined" ? SaveHealth : null; },
   get SettingsDefaults() { return typeof SettingsDefaults !== "undefined" ? SettingsDefaults : null; }, get SettingsNav() { return typeof SettingsNav !== "undefined" ? SettingsNav : null; },
   get ShareCode() { return typeof ShareCode !== "undefined" ? ShareCode : null; }, get Tracks() { return typeof Tracks !== "undefined" ? Tracks : null; },
+  get SteerTuning() { return typeof SteerTuning !== "undefined" ? SteerTuning : null; },
 });
 const liveStore = () => { const gs = dep.GameStore; return gs ? gs.store : null; };
 
@@ -88,6 +89,14 @@ function collect(mode, G) {
     const stored = row.normalize && raw !== null ? row.normalize(raw) ?? null : raw;
     const def = defaultOf(row, G);
     const has = stored !== null;
+    // A migration stamp rides in EVERY mode (#14139): an unstamped file reads as v1 on import and re-runs the
+    // steering ladder over values already current. Unstored, it is this build's own version, never the v1 default.
+    if (row.k === "steerSchema") {
+      const now = dep.SteerTuning ? dep.SteerTuning.STEER_SCHEMA : undefined;
+      const v = has ? stored : now !== undefined ? now : all ? def : undefined;
+      if (v !== undefined) (settings[row.group] ||= {})[row.k] = v;
+      continue;
+    }
     // An undefined default is not known yet (engineTable): nothing to diff against, so never CHANGED.
     let diff = has && !row.info && def !== undefined && (row.changed ? row.changed(stored) : !same(stored, def));
     // perDevice: an UNSET key whose default depends on this device (a phone's
@@ -401,8 +410,16 @@ function applySettings(file, G) {
       }
       continue;
     }
-    const v = row.normalize ? row.normalize(g[row.k]) : g[row.k];
+    // normalizeReport also counts the parts a partial clean drops (#14141 H5).
+    const report = row.normalizeReport ? { dropped: 0 } : null;
+    const v = report ? row.normalizeReport(g[row.k], report) : row.normalize ? row.normalize(g[row.k]) : g[row.k];
     if (v === undefined) { skipped++; continue; }
+    if (report && report.dropped) {
+      skipped += report.dropped;
+      rows.push({ section: "settings", key: row.k, reason: report.dropped + (report.dropped === 1 ? " part" : " parts") + " not on this build", dropped: report.dropped });
+      // Nothing usable left: keep the receiver's own value rather than clearing it.
+      if (v === null) continue;
+    }
     if (v === null && row.perDevice) {
       // An ALL backup from the same device class records that this preference was unpinned.
       if (profile ? restoreProfileDefaults : restoreAdaptiveDefaults) writes.push([row, null]);
@@ -554,12 +571,15 @@ async function resetGarage() {
   return result;
 }
 
-function migrateSlot(raw) {
+function migrateSlot(raw, flavour) {
   if (raw == null) return null;
   // Clone before migrateCareer: it mutates in place, and export must not
   // rewrite the live Career.data() object sitting in the store cache.
   let copy = raw;
   try { copy = JSON.parse(JSON.stringify(raw)); } catch (_) { return null; }
+  // A flavour-less row takes its key's flavour first: migrateCareer would stamp "driver" on a
+  // career.myteam.N row and the backup gate would refuse the whole file (#14126 R1; #12464 B2).
+  if (flavour && copy && typeof copy === "object" && !Array.isArray(copy) && copy.flavour == null) copy.flavour = flavour;
   const gs = dep.GameStore; if (gs && gs.migrateCareer) return gs.migrateCareer(copy);
   return copy && typeof copy === "object" && !Array.isArray(copy) ? copy : null;
 }
@@ -603,7 +623,7 @@ function collectCareer() {
           if (s != null) raw = JSON.parse(s);
         } catch (_) { raw = null; }
       }
-      const c = futureCareerSlot(raw, f) ? JSON.parse(JSON.stringify(raw)) : migrateSlot(raw);
+      const c = futureCareerSlot(raw, f) ? JSON.parse(JSON.stringify(raw)) : migrateSlot(raw, f);
       if (!c) continue;
       out[k] = c;
       n++;
@@ -691,7 +711,7 @@ async function applyCareer(file, revisions) {
     const skip = () => { skipped++; skippedSlots.add(match[1] + ":" + match[2]); };
     if (futureCareerSlot(bag[k], match[1])) { skip(); continue; }
     if (poisonedCareerMoney(bag[k], match[1])) { skip(); continue; }
-    const c = migrateSlot(bag[k]);
+    const c = migrateSlot(bag[k], match[1]);
     if (!c) { skip(); continue; }
     slots.push({ flavour: match[1], i: Number(match[2]), data: c });
   }
@@ -738,7 +758,8 @@ async function download(obj, name) {   // SaveFile.write builds every file: the 
 function settingsScope(file) {
   const descriptions = [];
   const groups = isObj(file.settings) ? file.settings : {};
-  const settings = Object.values(groups).reduce((n, group) => n + (isObj(group) ? Object.keys(group).length : 0), 0);
+  // The steering stamp is context (#14139), not a setting: a no-change file still reads as empty.
+  const settings = Object.entries(groups).reduce((n, [g, group]) => n + (isObj(group) ? Object.keys(group).filter((k) => !(g === "steering" && k === "steerSchema")).length : 0), 0);
   if (settings) descriptions.push(settings + (settings === 1 ? " settings entry in file" : " settings entries in file"));
   if (isObj(file.ttlb)) descriptions.push("time-trial boards merged for " + Object.keys(file.ttlb).length + " circuits");
   const progress = file.progress || {};

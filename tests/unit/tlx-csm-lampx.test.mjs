@@ -444,7 +444,8 @@ function passRig(withX) {
     const D = ctx.TLXShaders.csmMath.lampXDriver({ n: 2, M4: ctx.M4, begin: (k) => { calls.push("lampXBegin" + k); return true; },
       end: (k) => calls.push("lampXEnd" + k), keep: (k) => { calls.push("lampXKeep" + k); return true; } });
     const bind = ctx.TLXShaders.csmMath.bindField;   // what shadowSys.x does before its planner / driver
-    gfx.shadowX = { csmOn: true, lampOn: true, csmPass: (i) => P.pass(bind(i, false)), lampPass: (i) => D.pass(bind(i, true)), reset() { calls.push("xReset"); P.reset(); D.reset(); } };
+    gfx.shadowX = { csmOn: true, lampOn: true, csmPass: (i) => P.pass(bind(i, false)), lampPass: (i) => D.pass(bind(i, true)), reset() { calls.push("xReset"); P.reset(); D.reset(); },
+      csmSkip() { calls.push("csmSkip"); } };
   }
   const player = { team: 0, head: 0, speed: 0 };
   const G = {
@@ -452,7 +453,7 @@ function passRig(withX) {
     gfx, camEye: [0, 3, -8], camTgt: [0, 0, 0], player, state: "race",
   };
   const sp = ctx.ShadowPass.create(G, { vStd: (v) => v, teamMesh: () => ({}) });
-  return { sp, calls, G };
+  return { sp, calls, G, ctx };
 }
 
 test("shadow-pass: no gfx.shadowX = today's call sequence; with it the cascades cast inside their own passes", () => {
@@ -817,4 +818,96 @@ test("far cascades: projections per fragment, the issue's fixture (80 m box: 2 -
   assert.deepEqual(proj(260), [2, 1]);
   assert.deepEqual(proj(580), [2, 0]);
   assert.deepEqual(proj(100), [1, 1], "inside cascade 1's full weight: unchanged");
+});
+
+// ── #14249: the lit fragment's procedural-noise cost, counted on the REAL WGSL: call sites of the layouted chunk
+// helpers (apexVnoise / apexVnoiseGrad, 4 hashes each) and apexMatBumpHeight (the 3-tap difference). A1 car-paint
+// peel and A2 ground bump take analytic octaves under ROAD_NORMAL_V2 (=0 restores the difference program, the A/B);
+// A3 ctx.lite (tlx.js litCtx `lite: _tier.lite`) is a BUILD flag, so the lite program has strictly fewer calls.
+async function noiseCalls(t, { lite = false, v2 = true } = {}) {
+  const renderer = await rig(t);
+  const get = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (k) => (k === "apex26.tlxRoadNormalV2" && !v2 ? "0" : get.call(globalThis.localStorage, k));
+  let lit;
+  try { lit = globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), maxLights: 16, lite }); }
+  finally { globalThis.localStorage.getItem = get; }
+  const g = new THREE.BufferGeometry();
+  for (const [n, k] of [["position", 3], ["normal", 3], ["color", 3], ["mat", 1], ["trk", 3]])
+    g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
+  renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+  const b = new THREE.WGSLNodeBuilder(new THREE.Mesh(g, lit.makeMaterial({})), renderer);
+  b.scene = new THREE.Scene(); b.camera = new THREE.PerspectiveCamera(); b.build();
+  const calls = (name) => (b.fragmentShader.match(new RegExp(`(?<!fn )\\b${name}\\(`, "g")) || []).length;   // not the `fn` line
+  return { vn: calls("apexVnoise"), vg: calls("apexVnoiseGrad"), mbh: calls("apexMatBumpHeight") };
+}
+
+test("lit noise cost (#14249): V2 paint + every ground id analytic; lite builds strictly fewer noise calls", async (t) => {
+  const off = await noiseCalls(t, { v2: false }), full = await noiseCalls(t), lite = await noiseCalls(t, { lite: true });
+  assert.equal(off.mbh, 6, "V2 off: wall 3 taps + ground fdBump 3 taps");
+  assert.equal(full.mbh, 3, "V2: only the wall taps call matBumpHeight (A2)");
+  assert.equal(off.vn - full.vn, 12, `micro-normal 6 + paint peel 6 vnoise sites gone (off ${off.vn}, V2 ${full.vn})`);
+  // micro 2 + paint 2 + ground (asphalt 2, grass 2, foliage 2, rock 3, snow 2, sand 2) = 17
+  assert.equal(full.vg - off.vg, 17, `vnoiseGrad sites (off ${off.vg}, V2 ${full.vg})`);
+  assert.equal(full.vn - lite.vn, 3, `lite: no crack field, fine albedo octave or crack mask (full ${full.vn}, lite ${lite.vn})`);
+  assert.equal(full.vg - lite.vg, 2, `lite: one micro-normal and one asphalt octave (full ${full.vg}, lite ${lite.vg})`);
+  assert.ok(lite.vn + lite.vg < full.vn + full.vg);
+});
+
+// #14243 m1: the cascade car layer's key quantum is CAR_Q texels of the cascade, not the near maps' 0.25 m.
+test("csmCarQ: the car-layer key quantum is CAR_Q cascade texels, floored at 0.25 m", () => {
+  assert.equal(CM.csmCarQ(240), CSM.CAR_Q * 480 / CSM.SIZE);
+  assert.equal(CM.csmCarQ(10), 0.25);
+  const at = (x) => { const m = new Float64Array(16); m[0] = m[5] = m[10] = m[15] = 1; m[12] = x; return m; };
+  const f = { n: 0, eye: [0, 0, 0], player: {}, mats: [], cars: [], ok: [], pm: () => at(pm), castP() {}, castR() {} };
+  let pm = 0.2;
+  const k1 = CM.fieldCars(f, true, [0, 0, 0], 1e6, false, false, 2);
+  pm = 0.9;
+  assert.equal(CM.fieldCars(f, true, [0, 0, 0], 1e6, false, false, 2), k1, "inside one 2 m cell: the same key");
+  assert.notEqual(CM.fieldCars(f, true, [0, 0, 0], 1e6, false, false), k1, "the default 0.25 m key sees the move");
+  pm = 1.1;
+  assert.notEqual(CM.fieldCars(f, true, [0, 0, 0], 1e6, false, false, 2), k1, "past the cell edge: a new key");
+});
+
+test("car layer churn: a player moving 0.5 m/frame refreshes cascade 1's car layer about half as often (60 frames)", () => {
+  const at = (x) => { const m = new Float64Array(16); m[0] = m[5] = m[10] = m[15] = 1; m[12] = x; m[14] = 3; return m; };
+  const run = (oldKey) => {
+    const log = [], { P } = carPlanner(log);
+    let px = 0;
+    const f = { n: 0, eye: [0, 0, 0], player: {}, mats: [], cars: [], ok: [], pm: () => at(px), castP() {}, castR() {} };
+    const I = CM.bindField(inp({ f, live: true, carsOk: true }), false);
+    if (oldKey) I.carKey = (i, cw, r2) => CM.fieldCars(f, true, cw, r2, false, false);   // the 0.25 m key before #14243
+    for (let fr = 0; fr < 60; fr++) { I.frameNo = fr; px = fr * 0.5; P.pass(I); }
+    return log.filter((r) => r === "copy0").length;   // carsBegin(0, false): a 2048² depth copy + a car pass each
+  };
+  const before = run(true), after = run(false);
+  assert.equal(before, 29, "0.25 m key: every due (even) frame after the first build");
+  assert.equal(after, 15, "CAR_Q texels (~1.9 m at the 240 m cascade): about every 4th frame");
+});
+
+// #14243 m2: the cascades shed at PerfGov tier >= 2 (the lamp map's gate) and read absent, not stale.
+test("gfx-hi csm: tier >= 2 skips csmPass (csmSkip instead); tier 0 runs it", () => {
+  const day = { sunDir: norm([0.4, 0.8, 0.3]), sunColor: [1, 1, 1] };
+  const { sp, calls, ctx } = passRig(true);
+  ctx.PerfGov.tier = () => 2;
+  for (let f = 0; f < 4; f++) sp.sunPass(day, f, false);
+  assert.ok(!calls.some((c) => /^csmBegin/.test(c)), calls.join());
+  assert.equal(calls.filter((c) => c === "csmSkip").length, 4);
+  calls.length = 0; ctx.PerfGov.tier = () => 0;
+  for (let f = 4; f < 8; f++) sp.sunPass(day, f, false);
+  assert.ok(calls.includes("csmBegin0") && calls.includes("csmBegin1"), calls.join());
+  assert.ok(!calls.includes("csmSkip"));
+});
+
+test("shadowSys csmSkip (#14243 m2): every cascade reads invalid (the lit flag off) until the pass runs again", async (t) => {
+  const renderer = await rig(t);
+  const sys = withFeatures(["csm"], () => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL,
+    { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false, extras: true }));
+  const day = { sd: norm([0.4, 0.8, 0.3]), ctr: [0, 0, 0], box: 80, far: 320, propTop: 20, frameNo: 0, sunRebuilt: false, read: true, cast() {} };
+  for (let f = 0; f < 2; f++) { day.frameNo = f; sys.x.csmPass(day); }
+  assert.deepEqual(sys.S.csm.valid, [true, true]);
+  sys.x.csmSkip();
+  assert.deepEqual(sys.S.csm.valid, [false, false], "tsl-lit / tlx-post set csmOn from these: absent, not stale");
+  assert.equal(sys.S.csm.on, true, "a shed, not a failure");
+  for (let f = 2; f < 6; f++) { day.frameNo = f; sys.x.csmPass(day); }
+  assert.deepEqual(sys.S.csm.valid, [true, true], "rebuilt on the first due frames back under tier 2");
 });

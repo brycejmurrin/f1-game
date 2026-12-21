@@ -567,7 +567,7 @@ test("TLX direct soft present matches the overlay during garage and post recover
     ${read("js/render/shared/soft-waiters.js")}
     ${read("js/render/three/tlx-softblit.js")}
     const W = 72, H = 36, _xr = { paint: () => false }, scene = {}, camera = {};
-    const TSL = {}, lit = null, fx = null, pinSkyMaterial = () => {}, skyCacheStep = () => {};
+    const TSL = {}, lit = null, fx = null, pinSkyMaterial = () => {}, skyCacheStep = () => {}, skyMesh = null;
     const _renderTimed = draw, _soft = TLXSoftBlit.create({ renderer });
     const _queueSoftBlit = (rt) => _soft.queue(rt), _cancelSoftBlits = () => _soft.cancel();
     _soft.setEnabled(true);

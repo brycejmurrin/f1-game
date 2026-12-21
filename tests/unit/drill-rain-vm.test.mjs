@@ -9,14 +9,13 @@
  */
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { repWatch } from "../helpers/drill-reps.mjs";
 
-const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+import { drillGame as createGame } from "../helpers/drill-boot.mjs";   // frozen Monza (#14200)
 
 const plain = (v) => JSON.parse(JSON.stringify(v));   // VM-realm objects compare by value
 const HOLD = 0.18;   // below bestTread's slick→inter crossover (0.20, WET_GRIP): the field stays on slicks, on a drying road

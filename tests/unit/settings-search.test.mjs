@@ -564,3 +564,28 @@ test("a cached select miss is replaced once the control mounts", () => {
   opt.textContent = "Off";
   assert.equal(row(h.ctx.Search.find("off")).target, "pm-lazy-quality");
 });
+
+test("desktop Graphics: the Race frame rate label stays beside its stepper, not folded into a summary (#14171, archive#117 f25)", () => {
+  const h = boot(), d = h.dom.document, panel = d.querySelector("#pm-panel-graphics");
+  const build = (id, text) => {
+    const row = d.createElement("div"); row.id = id; row.className = "set-row";
+    const label = d.createElement("span"); label.className = "tune-label"; label.id = id + "-label"; label.textContent = text;
+    const sel = d.createElement("select"); sel.id = id + "-sel"; row.appendChild(label); row.appendChild(sel);
+    return { row, label, sel };
+  };
+  Object.assign(h.ctx, {
+    GLX: { isMobile: false }, SettingRow: { build, wire() {} }, RenderRate: { desktopTarget: () => "display" },
+    GameStore: { store: { rawSet() {} } },
+    GfxQuality: { refresh() {}, presetDefault: () => false, current: () => "high", SHED_ORDER: [], shedFeature: () => false },
+  });
+  vm.runInContext(read("js/ui/desktop-graphics.js") + ";DesktopGraphics.mount();", h.ctx, { filename: absSrc("js/ui/desktop-graphics.js") });
+  const row = d.querySelector("#pm-desktop-fps"), label = d.querySelector("#pm-desktop-fps-label");
+  assert.ok(row && label, "the fps row and its label are built");
+  assert.equal(label.parentNode, row, "the label is a direct child of its row");
+  for (let n = label.parentNode; n; n = n.parentNode) assert.notEqual(String(n.tagName).toLowerCase(), "summary", "label inside a <summary>");
+  const help = d.querySelector("#pm-desktop-fps-help");
+  assert.equal(String(help.tagName).toLowerCase(), "details", "the help stays one fold away");
+  const kids = [...panel.children];
+  assert.equal(kids[0], row, "the row leads the panel");
+  assert.equal(kids[1], help, "the help fold follows its row");
+});

@@ -293,7 +293,8 @@ test("paired panes theme thin scrollbars and suppress the ScrollFade double bar"
   const rules = raceCss();
   const panes = '#ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool)';
   assert.equal(decl(rules, panes, "scrollbar-width"), "thin");
-  assert.equal(decl(rules, panes, "scrollbar-color"), "var(--plate-line) transparent");
+  assert.equal(decl(rules, panes, "scrollbar-color"), "var(--scroll-thumb) transparent");
+  assert.equal(decl(rules, panes, "--scroll-thumb"), "var(--plate-line)");
   assert.match(decl(rules, panes, "padding-bottom") || "", /var\(--pad\)/);
   assert.equal(
     decl(rules, '#ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool).sf-scroll::before', "display"),
@@ -306,7 +307,8 @@ test("stacked season setup keeps one themed scroll owner on #ss-body", () => {
   const body = '#ss-inner:not([data-pair="on"]) > #ss-body';
   assert.equal(decl(rules, body, "overflow-y"), "auto");
   assert.equal(decl(rules, body, "scrollbar-width"), "thin");
-  assert.equal(decl(rules, body, "scrollbar-color"), "var(--plate-line) transparent");
+  assert.equal(decl(rules, body, "scrollbar-color"), "var(--scroll-thumb) transparent");
+  assert.equal(decl(rules, body, "--scroll-thumb"), "var(--plate-line)");
   assert.match(decl(rules, body, "padding-bottom") || "", /var\(--pad\)/);
   assert.equal(decl(rules, '#ss-inner:not([data-pair="on"]) > #ss-body > .pane', "overflow"), "visible");
 });

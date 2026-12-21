@@ -436,3 +436,23 @@ test("carFinish: every car-paint source sets it, and GLX / WGX hand it to the sh
   assert.equal(ring[30], 1, "WGX: DrawU.mat3.z (lane 30) is 1 on a car-paint draw");
   assert.equal(ring[64 + 30], 0, "WGX: 0 on every other draw (ring slots are reused)");
 });
+
+// #14251 C1: a glossy car-paint pixel with a live probe took two cube fetches at the same LOD (the clearcoat
+// mirror along Rg, then the envBlend tap along R). The clearcoat tap is now stored in ccCubeTap and the envBlend
+// block fetches only when the pixel took none (or is a metal finish, whose dents live in N), so the plain
+// car-paint path reaches exactly one cubeTexture site there.
+test("TLX car paint: one probe cube fetch per pixel (the envBlend tap reuses the clearcoat tap)", () => {
+  const tsl = stripComments(read("js/render/three/tsl-lit.js"));
+  const from = tsl.indexOf("const ccCubeTap = "), to = tsl.indexOf("If(metalEnvSurface, ", from);
+  assert.ok(from > 0 && to > from, "ccCubeTap or the metal env block moved — re-point this check");
+  const body = tsl.slice(from, to);
+  const sites = [...body.matchAll(/cubeTexture\(/g)].map((m) => m.index);
+  const ccAt = body.indexOf("ccCubeTap.assign(vec4(cubeTexture(");
+  assert.ok(ccAt > 0, "the clearcoat mirror stores its tap in ccCubeTap");
+  // The gate: fetch only without a clearcoat tap, on a metal finish (the metal block reflects this tap) or,
+  // under envAll, off the car (another LOD). A missing gate leaves no site before it and fails below.
+  const gate = body.indexOf("If(ENV_ALL ? fetchOwn.or(classifiedCar.not()) : fetchOwn, ");
+  assert.deepEqual(sites.filter((i) => i < gate), [ccAt + "ccCubeTap.assign(vec4(".length],
+    "on the car-paint path only the clearcoat cubeTexture runs unguarded; every later site is behind the gate");
+  assert.equal(sites.length, 3, "clearcoat + envAll + plain envBlend taps: a new site here needs the same gate");
+});

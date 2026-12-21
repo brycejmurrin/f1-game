@@ -59,7 +59,8 @@
   touch-action: manipulation;
   /* One themed thumb on narrow: plate-line on transparent, not OS white. */
   scrollbar-width: thin;
-  scrollbar-color: var(--plate-line) transparent;
+  --scroll-thumb: var(--plate-line);
+  scrollbar-color: var(--scroll-thumb) transparent;
   /* Last format rows / ADD rows clear the foot when scrolled to the end. */
   padding-bottom: calc(var(--pad) * 0.75);
   scroll-padding-bottom: calc(var(--pad) * 0.75);
@@ -67,7 +68,7 @@
 #ss-inner:not([data-pair="on"]) > #ss-body::-webkit-scrollbar { width: 8px; }
 #ss-inner:not([data-pair="on"]) > #ss-body::-webkit-scrollbar-track { background: transparent; }
 #ss-inner:not([data-pair="on"]) > #ss-body::-webkit-scrollbar-thumb {
-  background: var(--plate-line);
+  background: var(--scroll-thumb);
   border-radius: var(--r-xs);
 }
 #ss-inner:not([data-pair="on"]) > #ss-body > .pane {
@@ -80,14 +81,15 @@
    stable from `.pane`; the thumb alone is the bar. */
 #ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool) {
   scrollbar-width: thin;
-  scrollbar-color: var(--plate-line) transparent;
+  --scroll-thumb: var(--plate-line);
+  scrollbar-color: var(--scroll-thumb) transparent;
   padding-bottom: calc(var(--pad) * 0.75);
   scroll-padding-bottom: calc(var(--pad) * 0.75);
 }
 #ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool)::-webkit-scrollbar { width: 8px; }
 #ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool)::-webkit-scrollbar-track { background: transparent; }
 #ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool)::-webkit-scrollbar-thumb {
-  background: var(--plate-line);
+  background: var(--scroll-thumb);
   border-radius: var(--r-xs);
 }
 #ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool).sf-scroll::before { display: none; }
@@ -248,7 +250,7 @@
    (nontext-contrast keeps every accent consumer decorative) and off a new raw
    colour (the rawColor ratchet). */
 .trb-custom { background: color-mix(in oklab, var(--gold) 14%, transparent); color: var(--gold); }
-.trb[data-stale] { background: color-mix(in oklab, var(--red) 16%, transparent); color: var(--red); }
+.trb[data-stale] { background: color-mix(in oklab, var(--red) 16%, transparent); color: var(--red-ink); }
 
 /* ---------- race settings ---------- */
 /* Race Setup owns its bounds and composition. Compact at 480 like its siblings
@@ -291,7 +293,8 @@
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
-  scrollbar-color: var(--plate-line) transparent;
+  --scroll-thumb: var(--plate-line);
+  scrollbar-color: var(--scroll-thumb) transparent;
   /* Last FIELD / ASSISTS rows must scroll clear of the sticky bar (below). */
   scroll-padding-bottom: calc(var(--tap) + var(--pad) + var(--safe-b));
 }
@@ -823,6 +826,17 @@
 #customize .sheet[data-shape="wide"] #cz-body .cz-sep,
 #customize .sheet[data-shape="wide"] #cz-body #cz-preview,
 #customize .sheet[data-shape="wide"] #cz-body #cz-paint { grid-column: 1 / -1; }
+/* #14213 (archive#117 f29): SHORT LANDSCAPE — TWO FIXED COLUMNS. At 852x393 the auto-fill grid
+   above fitted three 205px tracks, so ACCENT sat alone on its row beside ~300px of empty space and
+   the DRIVER rows fell under the foot. Two columns (TEAM | DRIVER pairs) and the --tap-min input
+   rung (was the 60px coarse --chip-h on Bryce's profile) keep the driver fields above the foot. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #customize #cz-body { --chip-h: var(--tap-min); }
+  #customize .sheet[data-shape="wide"] #cz-body,
+  #customize .sheet[data-shape="wide"] #cz-paint-rows {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 
 /* ---------- THE TOUCH TYPE FLOOR ----------------------------------------
    css/tokens.css says --label is "the smallest type this UI has" and sets it

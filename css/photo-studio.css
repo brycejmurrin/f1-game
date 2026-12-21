@@ -17,9 +17,15 @@ body.photo-studio-open { background: var(--bg); }
   pointer-events: none;
 }
 #ps-panel[data-busy="true"] .sheet-foot .bigbtn { opacity: 0.55; }
-#ps-panel .sheet-head { flex-wrap: nowrap; }
-/* DOCK / HIDE (#7017): portrait-phone sheet placement only; the side dock has no use for them. */
-#ps-sheet-tools { display: none; gap: calc(var(--gap) * .5); flex: none; }
+/* The head may wrap to two rows: title, MOVE CAMERA and HIDE do not fit a 340 px side sheet on one. */
+#ps-panel .sheet-head { flex-wrap: wrap; row-gap: calc(var(--gap) * .5); }
+/* HIDE (#14169) works in every form: the side sheet covered 27-35 % of a landscape frame with no way out.
+   DOCK (#7017) is portrait-phone only; a side sheet has no top to move to. */
+#ps-sheet-tools { display: flex; margin-inline-start: auto; gap: calc(var(--gap) * .5); flex: none; }
+@media (min-width: 641px), (orientation: landscape) { #ps-panel #ps-dock { display: none; } }
+/* Collapsed: head + CAPTURE/DONE foot only; the whole frame shows. */
+#photo-studio[data-sheet="collapsed"] #ps-panel { height: auto; }
+#photo-studio[data-sheet="collapsed"] #ps-body { display: none; }
 #ps-panel #ps-sheet-tools > button { min-width: var(--tap); }
 @media (pointer: coarse) { #ps-panel #ps-sheet-tools > button { min-width: var(--tap-paint); } }
 #ps-panel #ps-dock[aria-pressed="true"] { background: var(--plate-on); border-color: var(--red); }
@@ -217,12 +223,9 @@ body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc((var(-
        were clipped to the panel. Body still scrolls; foot stays pinned. */
     overflow: visible;
   }
-  /* Head may wrap to two rows: title, MOVE CAMERA, DOCK and HIDE do not fit 360-393 px on one. */
   #photo-studio[data-review="true"] #ps-panel {
     height: calc(min(76svh, 100svh - var(--safe-t) - var(--safe-b)) / var(--sheet-scale, var(--ui-scale)));
   }
-  #ps-panel .sheet-head { flex-wrap: wrap; row-gap: calc(var(--gap) * .5); }
-  #ps-sheet-tools { display: flex; margin-inline-start: auto; }
   /* Docked top (#7017): the sheet sits under safe-t and the preview band is
      everything below it, so a 4:5 subject's lower half stays clear. The export
      guide stays centred on the full canvas (the crop does not move). */
@@ -234,9 +237,6 @@ body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc((var(-
     top: calc(var(--safe-t) / var(--sheet-scale, var(--ui-scale)));
     bottom: auto;
   }
-  /* Collapsed: head + CAPTURE/DONE foot only; the whole frame shows. */
-  #photo-studio[data-sheet="collapsed"] #ps-panel { height: auto; }
-  #photo-studio[data-sheet="collapsed"] #ps-body { display: none; }
   #ps-body {
     /* Bottom sheet: native selects may extend past the clip; body still scrolls. */
     overflow-x: hidden;

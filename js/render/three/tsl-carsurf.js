@@ -200,13 +200,22 @@ const TLXCarSurf = (function () {
     const perturbN = (Nv, g, k) => { Nv.assign(normalize(Nv.sub(g.sub(Nv.mul(dot(Nv, g))).mul(k)))); };
 
     function begin(o) {
-      const { objP, Ngeo, N, V, sunDir, vd, classifiedCar } = o;
-      // Top-level anchors: derivatives in uniform control flow, model axes once.
-      const px = max(length(fwidth(objP)), 1e-5).toVar();
-      const dNx = dFdx(Ngeo).toVar(), dNy = dFdy(Ngeo).toVar();
-      const ax = normalize(modelWorldMatrix.mul(vec4(1.0, 0.0, 0.0, 0.0)).xyz).toVar();
-      const ay = normalize(modelWorldMatrix.mul(vec4(0.0, 1.0, 0.0, 0.0)).xyz).toVar();
-      const az = normalize(modelWorldMatrix.mul(vec4(0.0, 0.0, 1.0, 0.0)).xyz).toVar();
+      const { objP, Ngeo, N, V, sunDir, vd, classifiedCar, carMesh } = o;
+      // Top-level anchors: derivatives and model axes once. CAR MESHES ONLY (#14261): carMesh is the per-draw
+      // uniform tlx.js sets from the geometry's surface ids (buildGeometry tlxCar), so the If stays in uniform
+      // control flow and every non-car plain draw skips the derivatives and axis builds. The defaults are inert:
+      // every reader of cs is gated on a car surface id, which a carMesh 0 geometry never carries.
+      const px = float(1e-5).toVar();
+      const dNx = vec3(0.0).toVar(), dNy = vec3(0.0).toVar();
+      const ax = vec3(1.0, 0.0, 0.0).toVar(), ay = vec3(0.0, 1.0, 0.0).toVar(), az = vec3(0.0, 0.0, 1.0).toVar();
+      const prologue = () => {
+        px.assign(max(length(fwidth(objP)), 1e-5));
+        dNx.assign(dFdx(Ngeo)); dNy.assign(dFdy(Ngeo));
+        ax.assign(normalize(modelWorldMatrix.mul(vec4(1.0, 0.0, 0.0, 0.0)).xyz));
+        ay.assign(normalize(modelWorldMatrix.mul(vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+        az.assign(normalize(modelWorldMatrix.mul(vec4(0.0, 0.0, 1.0, 0.0)).xyz));
+      };
+      if (carMesh) If(carMesh.greaterThan(0.5), prologue); else prologue();
       const an = float(0.0).toVar();      // carbon anisotropy, set by weave()
       const ao = float(1.0).toVar();      // panel-line occlusion, applied to albedo by applyAO()
       const txt = float(0.0).toVar();     // sidewall text ink coverage, applied to albedo by applyAO()

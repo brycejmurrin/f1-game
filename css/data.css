@@ -205,7 +205,9 @@ body[data-width="wide"][data-density="normal"] .dh-card {
 }
 .sheet-head > .dh-tabs .dh-tab.active { background: none; border-bottom-color: var(--red); color: var(--text); }
 /* ⋯ overflow menu: GPS TRACE EXPORT and other developer tools. */
-.sheet-head > .dh-developer-tools { position: relative; flex: 0 0 auto; align-self: center; margin-inline-start: auto; }
+/* #14167 f14: both head buttons pin to row 1's top (centred, an open ⋯ dropped ✕ 26 px). */
+.sheet-head > .dh-developer-tools { position: relative; flex: 0 0 auto; align-self: start; margin-inline-start: auto; }
+.dh-card > .sheet-head > .dh-close { align-self: start; }
 /* Keep More and Close together when the tabs move below the heading. */
 body[data-density="normal"] .dh-card > .sheet-head :is(.dh-close, .dh-developer-tools > summary) {
   min-width: max(var(--tap), var(--tap-paint));
@@ -517,7 +519,8 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
   background: linear-gradient(90deg in oklab,
     color-mix(in oklab, var(--row-team, var(--red)) 16%, transparent), transparent 58%);
 }
-.dh-row-cons { flex-wrap: wrap; }
+/* #14168: H2H bars always own a line; wrapping only on a long name flipped rows between one and two lines. */
+.dh-row-cons { flex-wrap: wrap; } .dh-row-cons .dh-h2h-wrap { flex-basis: 100%; }
 /* One main-info recipe for both row kinds. The standings and live rows wrote
    the same four declarations twice, differing only in the wrap floor — the
    live tab's rows (inside the live card) keep their tighter one below. */
@@ -549,15 +552,13 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 .dh-swatch { width: 12px; height: 12px; border-radius: var(--r-xs); flex: 0 0 auto; }
 .dh-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Live / constructors put the team (or nothing) AFTER the name inside
-   .dh-cons-main. Growing the name parks that team on the far right when the
-   row has no gap column (P1), while P2+ keep it beside the name. */
+   .dh-cons-main; growing the name would park that team far from it. */
 .dh-cons-main .dh-name { flex: 0 1 auto; }
 /* PHONE-LANDSCAPE CONSTRUCTOR NAMES. The constructors column is ~385px at
    844x390, and the H2H bars (min 140px) shared the row with .dh-cons-main
    (min 200px), so the name, the only shrinkable piece, collapsed to "Me…",
    "F.", "N" (touch inspect 2026-10-17). Give the name the same floor as the
-   narrow tier and let the main info size to its content: when both no longer
-   fit, the row's existing wrap drops the H2H bars to their own line. */
+   narrow tier and let the main info size to its content (H2H bars: own line). */
 .dh-row-cons .dh-cons-main { min-width: auto; }
 .dh-row-cons .dh-cons-main .dh-name { min-width: 6.5em; }
 .dh-wins { font-size: var(--fs-2); color: var(--gold, #f6d200); font-weight: 700; flex: 0 0 auto; }
@@ -602,7 +603,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 .dh-table tbody tr[aria-expanded="true"] { background: var(--wash-subtle); }
 .dh-table tbody tr.dh-lap-board > td { padding: 0 0 calc(var(--gap) * 0.5) calc(var(--gap) * 1.2); background: color-mix(in oklab, var(--text) 3%, transparent); }
 @media (prefers-reduced-motion: reduce) { .dh-table tbody tr[aria-expanded] > td:first-child::before { transition: none; } }
-.dh-td-pos { width: 26px; text-align: right; color: var(--dim); }
+.dh-td-pos, th[data-col="pos"] { width: 26px; text-align: right; color: var(--dim); }
 /* chip + driver name side by side in the driver cell */
 .dh-td-driver {
   min-width: 0; overflow: visible; text-overflow: clip; white-space: normal;
@@ -610,21 +611,21 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
      when the chip left too little inline room. Name sits under the chip so
      the surname gets the full cell. */
   overflow-wrap: normal; word-break: normal;
-  width: 28%;
 }
+.dh-td-driver, th[data-col="driver"] { width: 28%; }
 .dh-td-driver .dh-codechip { display: inline-flex; margin-right: calc(var(--gap) * 0.5); vertical-align: middle; }
 .dh-td-driver .dh-name {
   display: block; min-width: 0; white-space: normal;
   overflow-wrap: normal; word-break: normal;
 }
-.dh-td-team {
+.dh-td-team, th[data-col="team"] {
   color: var(--dim); font-size: var(--fs-2); width: 100px; max-width: 100px;
   overflow: visible; text-overflow: clip; white-space: normal;
   overflow-wrap: normal; word-break: normal;
 }
-.dh-td-grid { width: 30px; text-align: center; color: var(--dim); }
-.dh-td-time { width: 88px; text-align: right; color: var(--dim); font-size: var(--fs-micro); }
-.dh-td-pts  { width: 34px; text-align: right; font-weight: 700; }
+.dh-td-grid, th[data-col="grid"] { width: 30px; text-align: center; color: var(--dim); }
+.dh-td-time, th[data-col="time"] { width: 88px; text-align: right; color: var(--dim); font-size: var(--fs-micro); }
+.dh-td-pts, th[data-col="pts"] { width: 34px; text-align: right; font-weight: 700; }
 /* RESULTS: the picker stays at the top and everything under it is replaced
    whole as the player moves between sessions. The min-height holds the card's
    size across that swap, so picking FP2 does not collapse the panel to the
@@ -766,6 +767,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
   border: 1px solid var(--plate-line);
   border-left-width: 3px;
   color: var(--text);
+  gap: .3em; /* #14168: code · surname; inline-flex strips the span's leading space */
 }
 /* SELECTED CHIP, one rule for the six Data Hub chips (#7051). Placed at the first of them, so the
    later .dh-onboard.dh-tplaying blue still wins on the onboard PLAY button: same (0,2,0), later. */
@@ -1078,16 +1080,12 @@ body[data-width="narrow"] .dh-glabel {
 /* Last Race: hide secondary columns before they can overflow. Driver, position,
    time/status, and points remain. Compact landscape is often still "wide" in
    --wide-at units, so density also drops TEAM. */
-body[data-width="narrow"] .dh-th-team,
-body[data-width="narrow"] .dh-td-team { display: none; }
-body[data-width="narrow"] .dh-th-grid,
-body[data-width="narrow"] .dh-td-grid { display: none; }
-body[data-density="compact"] .dh-th-team,
-body[data-density="compact"] .dh-td-team { display: none; }
+body[data-width="narrow"] :is(.dh-td-team, .dh-td-grid, th[data-col="team"], th[data-col="grid"]),
+body[data-density="compact"] :is(.dh-td-team, th[data-col="team"]) { display: none; }
 body[data-width="narrow"] .dh-table td,
 body[data-width="narrow"] .dh-table thead th { padding: calc(var(--gap) * 0.5) calc(var(--gap) / 3); }
-body[data-width="narrow"] .dh-td-time { width: auto; font-size: var(--fs-micro); }
-body[data-width="narrow"] .dh-td-pts { width: 28px; }
+body[data-width="narrow"] :is(.dh-td-time, th[data-col="time"]) { width: auto; font-size: var(--fs-micro); }
+body[data-width="narrow"] :is(.dh-td-pts, th[data-col="pts"]) { width: 28px; }
 body[data-density="compact"] .dh-row { padding: 4px 4px; font-size: var(--fs-2); }
 body[data-density="compact"] .dh-pts { min-width: 36px; }
 body[data-density="compact"] .dh-gap { min-width: 30px; margin-right: calc(var(--gap) / 2); }
@@ -1180,8 +1178,9 @@ body[data-density="compact"][data-width="wide"] .dh-race-grid {
    Viewport landscape+max-height could not see UI SIZE. */
 body[data-density="compact"][data-width="wide"] {
   .dh-content.dh-has-split { padding: 0; overflow: hidden; }
+  /* #14167 f3: a grid; the rail spans every row, the credit (hub.js footer) sits under R. */
   .dh-split {
-    flex-direction: row;
+    display: grid; grid-template: minmax(0, 1fr) / auto minmax(0, 1fr);
     flex: 1;
     min-height: 0;
     height: 100%;
@@ -1189,6 +1188,7 @@ body[data-density="compact"][data-width="wide"] {
     gap: 0;
   }
   .dh-split-L {
+    grid-column: 1; grid-row: 1 / span 3; min-height: 0;
     width: 260px;
     flex-shrink: 0;
     overflow-y: auto;
@@ -1199,6 +1199,7 @@ body[data-density="compact"][data-width="wide"] {
     gap: 8px;
   }
   .dh-split-R {
+    grid-column: 2; grid-row: 1; min-height: 0;
     flex: 1;
     overflow-y: auto;
     overscroll-behavior-y: contain; touch-action: manipulation;
@@ -1207,6 +1208,7 @@ body[data-density="compact"][data-width="wide"] {
     min-width: 0;
     gap: 10px;
   }
+  .dh-split > :is(.dh-footnote, .dh-footnote + [data-feed]) { grid-column: 2; padding-inline: var(--gap); }
   .dh-split-L .dh-picker {
     margin-bottom: 0;
     padding-bottom: 8px;
