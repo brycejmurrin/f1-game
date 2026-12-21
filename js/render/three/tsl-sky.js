@@ -316,7 +316,7 @@
       // wT: the weight derive() wants; A.w carries it only once the sky-view LUT holds a bake (makeLut, #14257).
       // sun / az feed the bake; azB is the compass the LUT was baked with, the one the fragment's tap decodes by
       // (lutBake copies it), so a frame with no bake after a sun move reads the old LUT consistently.
-      wT: 0, sun: uniform(new THREE.Vector3(0, 1, 0)), az: uniform(new THREE.Vector2(1, 0)), azB: uniform(new THREE.Vector2(1, 0)) };
+      wT: 0, sunSet: false, sun: uniform(new THREE.Vector3(0, 1, 0)), az: uniform(new THREE.Vector2(1, 0)), azB: uniform(new THREE.Vector2(1, 0)) };
     let L = null;   // the sky-view LUT, built beside atmoFn below (ATMO only)
     const C = ctx && ctx.cache ? makeCache() : null;
     const sstep = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
@@ -590,9 +590,12 @@
         renderer.setRenderTarget(t);
         if (mrt) renderer.setMRT(mrt);
       }
-      L.bakes++; L.ready = true; L.dirty = false;
+      L.bakes++;
+      // A bake before any real sun (the draw warm ahead of the first update) only builds the pipeline: it
+      // stays not-ready and dirty, so a frame that skips cacheStep never shows an overhead-sun LUT.
+      L.ready = L.ready || A.sunSet; L.dirty = !A.sunSet;
       A.azB.value.copy(A.az.value);
-      A.w.value = A.wT;
+      A.w.value = L.ready ? A.wT : 0;
     }
     // typeof: tests/unit/tlx-hunt4b.test.mjs evaluates this stretch without the LUT's declaration.
     const lutOf = () => (typeof L !== "undefined" ? L : null);
@@ -668,6 +671,7 @@
       // The sky-view LUT warms by baking for real (a whole-target draw; harmless, and it builds the pipeline).
       let lutN = 0;
       const L = lutOf();
+      // A throw here leaves the LUT dirty: the next lutStep retries, and retires and reports it if it fails again.
       if (L && !L.dead && renderer) { try { lutBake(renderer); lutN = 1; } catch (_) { /* lutStep reports it */ } }
       if (!C || C.dead || !renderer) return C ? 0 : lutN;
       const t = renderer.getRenderTarget(), mrt = renderer.getMRT ? renderer.getMRT() : null, ac = renderer.autoClear;
@@ -777,6 +781,7 @@
       s1(U.cloudDef, sky.cloudDef, 1);
       U.lightning.value = sky.lightning !== undefined ? sky.lightning : 0;
       updateClock();
+      A.sunSet = true;   // a real frame sun: the factory's derive() ran on the default one
       if (lightingChanged) { derive(); lightingChanged = false; }
     }
 

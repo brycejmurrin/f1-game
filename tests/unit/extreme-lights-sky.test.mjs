@@ -318,6 +318,9 @@ test("skyAtmo LUT: bakes once per sun move before the scene pass, restores the r
     const r = { autoClear: true, t: prev, mrt: "mrt", draws: [], getRenderTarget() { return this.t; }, setRenderTarget(t) { this.t = t; },
       getMRT() { return this.mrt; }, setMRT(m) { this.mrt = m; }, render(sc) { this.draws.push({ sc, t: this.t, mrt: this.mrt, ac: this.autoClear }); } };
     const noon = { sunDir: [0.3, 0.9, 0.3], sunColor: [1, 1, 1], zenith: [0.18, 0.4, 0.78], horizon: [0.6, 0.7, 0.86], cloud: 0, time: 1 };
+    sky.cacheDrawWarm(r);   // the draw warm ahead of any real sun: builds the pipeline, never marks the LUT ready
+    assert.deepEqual([sky.atmoState().ready, sky.atmoState().dirty], [false, true]);
+    r.draws.length = 0;
     sky.update(noon);
     assert.equal(sky.atmoState().weight, 0, "no bake yet: the painted dome only");
     sky.cacheStep(r);
