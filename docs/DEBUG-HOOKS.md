@@ -2303,13 +2303,13 @@ sheet; with it closed (menu, or a race in progress) it runs the same
 player body, cockpit and wheel meshes — `live: true` in the reply. That is how
 `parts-mesh-cache.spec.js` walks nine tyre/brake pairs on ONE race boot.
 
-### `carEffects() → {exhaustFlame, brakeGlow, brakeRingEmissive, brakeRingAlpha, ersDeploy, gridLights, gridStrobe, boostFlame, brakeHeat, brakeGlowThreshold} | null`
+### `carEffects() → {exhaustFlame, brakeGlow, brakeRingEmissive, brakeRingAlpha, ersDeploy, gridLights, gridStrobe, brakeHeat, brakeGlowThreshold} | null`
 The player car's visual-effect flags as the renderer sees them this frame:
 exhaust pop, brake-disc ring (`CarWheels.brakeRingOk` on the player's ring cue;
 `brakeRingEmissive` / `brakeRingAlpha` are the draw ramp, 0 when the ring is
 off), ERS deploy lighting, grid lights/strobe during the countdown.
-`brakeGlowThreshold` is `CarWheels.BRAKE_RING_HEAT_MIN`. `boostFlame` is false
-while the boost mesh has no race draw. `null` before a player exists.
+`brakeGlowThreshold` is `CarWheels.BRAKE_RING_HEAT_MIN`. `null` before a
+player exists.
 
 ### `caution(arg?) → {level, label, sector, frac, total, sectors, sinceT, cause, phase, enabled, lowGrip, owed, owedT, owedCode}`
 `RaceControl.info()` plus the give-back window (`cautionInfo()`, `js/game.js`): `phase` is `"stopping"` /
@@ -4152,7 +4152,7 @@ Static per-track data — **fetch once per session, never per tick**.
 
 The `track` block grounds the circuit in the real world: `gp` (the Grand Prix
 this is), `realLengthKm` and `lengthErrorPct` — the built geometry vs the actual
-circuit (Monza builds 5777.2 m against a real 5.79 km, `-0.4%`), so an agent can
+circuit (Monza builds 5773.5 m against a real 5.79 km, `-0.3%`), so an agent can
 sanity-check its own world against the track it claims to be — plus `startFrac`
 and `reverse`.
 
