@@ -10,8 +10,9 @@ const Quali = (function () {
   // it carries margin, brakes early and does not take the optimal line. A ratio near
   // 0.97 (model lap / the same car's driven lap) is the target: the simulated pole
   // sits just inside the best lap the AI actually manages and pole has to be earned.
-  // It does NOT put a player at AI pace mid-field today: the sheet is about a second
-  // wide (see SPREAD below), so at 0.97 a lap at the AI's own pace is slower than
+  // It does NOT put a player at AI pace mid-field today: the driven sheet's median
+  // spread, P1 to P22, is ~3.7 % of the lap (tests/data/quali-calibration.json,
+  // 156 track × level cells), so at 0.97 a lap at the AI's own pace is slower than
   // P22 almost everywhere (docs/notes/QUALI-REFIT-2026-11-18.md; #5786). Above 1.0
   // would hand out free poles — and that is what this file shipped until the refit.
   //
