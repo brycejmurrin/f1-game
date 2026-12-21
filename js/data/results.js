@@ -223,11 +223,16 @@ const DataResults = (function () {
       Dom.paintPressed(button, selected);
     }
 
-    // #14167 f13: a th carries its td's class — table-layout:fixed sizes columns from the header row.
+    // #14167 f13: a th carries data-col="<col>", sized beside its .dh-td-<col> in data.css — table-layout:fixed
+    // sizes columns from the header row. An attribute, not the td class, keeps `.dh-td-*` meaning body cells.
     function tableHead(cols) {
       const thead = el("thead");
       const hr = el("tr");
-      cols.forEach(function (h) { hr.appendChild(el("th", h[1], h[0])); });
+      cols.forEach(function (h) {
+        const th = el("th", null, h[0]);
+        if (h[1]) th.setAttribute("data-col", h[1]);
+        hr.appendChild(th);
+      });
       thead.appendChild(hr);
       return thead;
     }
@@ -296,11 +301,11 @@ const DataResults = (function () {
 
     function flatTable(meta, rows, byNum) {
       const kind = kindOf(meta);
-      const cols = [["POS", "dh-td-pos"], ["DRIVER", "dh-td-driver"], ["TEAM", "dh-td-team"],
-                    ["LAPS", "dh-td-grid"]];
-      cols.push(kind === "practice" ? ["BEST", "dh-td-time"] : ["TIME", "dh-td-time"]);
-      cols.push(["GAP", "dh-td-time"]);
-      if (kind === "race") cols.push(["PTS", "dh-td-pts"]);
+      const cols = [["POS", "pos"], ["DRIVER", "driver"], ["TEAM", "team"],
+                    ["LAPS", "grid"]];
+      cols.push(kind === "practice" ? ["BEST", "time"] : ["TIME", "time"]);
+      cols.push(["GAP", "time"]);
+      if (kind === "race") cols.push(["PTS", "pts"]);
 
       const t = el("table", "dh-table");
       t.appendChild(tableHead(cols));
@@ -332,7 +337,7 @@ const DataResults = (function () {
     // OVERALL: the classification, with a band wherever the field thinned.
     function qualiTable(meta, rows, byNum) {
       const t = el("table", "dh-table");
-      t.appendChild(tableHead([["POS", "dh-td-pos"], ["DRIVER", "dh-td-driver"], ["TEAM", "dh-td-team"],
+      t.appendChild(tableHead([["POS", "pos"], ["DRIVER", "driver"], ["TEAM", "team"],
                           [qLabel(meta, 0), null], [qLabel(meta, 1), null], [qLabel(meta, 2), null]]));
       const tbody = el("tbody");
       let prev = null;
@@ -385,7 +390,7 @@ const DataResults = (function () {
       }
 
       const t = el("table", "dh-table");
-      t.appendChild(tableHead([["POS", "dh-td-pos"], ["DRIVER", "dh-td-driver"], ["TEAM", "dh-td-team"],
+      t.appendChild(tableHead([["POS", "pos"], ["DRIVER", "driver"], ["TEAM", "team"],
                           [qLabel(meta, i), null], ["GAP", null]]));
       const tbody = el("tbody");
       ran.forEach(function (r, n) {

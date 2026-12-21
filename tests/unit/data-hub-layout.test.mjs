@@ -194,13 +194,15 @@ test("mobile-ui: ICS row share in data.css; the howto/quali/install overrides ar
 
 // #14167 f13: `.dh-table{table-layout:fixed}` takes column widths from the HEADER
 // row; the headers' dh-th-* classes had no CSS, so every column came out equal.
-// Each th now carries its column's td class, whose base rule holds the width.
-test("every results.js header cell names a td class with a base width", () => {
+// Each th carries data-col="<col>", not the td class (so `.dh-td-*` still means a
+// body cell: browser-ui-hunt reads `.dh-td-driver` first() as the P1 name), and
+// shares its column's base rule, which holds the width.
+test("every results.js header cell names a data-col sized with its td column", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/data/results.js"), "utf8");
   const heads = [...src.matchAll(/\[(?:"[A-Z]+"|qLabel\([^)]*\)), ("[^"]+"|null)\]/g)].map((m) => m[1]);
   const named = [...new Set(heads.filter((h) => h !== "null").map((h) => h.slice(1, -1)))].sort();
-  assert.deepEqual(named, ["dh-td-driver", "dh-td-grid", "dh-td-pos", "dh-td-pts", "dh-td-team", "dh-td-time"]);
-  const base = (cls) => rules.find((r) => r.selector.trim() === "." + cls && r.decls.has("width"))?.decls.get("width");
+  assert.deepEqual(named, ["driver", "grid", "pos", "pts", "team", "time"]);
+  const base = (cls) => rules.find((r) => r.selector.trim() === `.dh-td-${cls}, th[data-col="${cls}"]` && r.decls.has("width"))?.decls.get("width");
   assert.deepEqual(named.map(base), ["28%", "30px", "26px", "34px", "100px", "88px"], "each column's width comes with its class");
 });
 

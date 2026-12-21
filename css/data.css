@@ -604,7 +604,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 .dh-table tbody tr[aria-expanded="true"] { background: var(--wash-subtle); }
 .dh-table tbody tr.dh-lap-board > td { padding: 0 0 calc(var(--gap) * 0.5) calc(var(--gap) * 1.2); background: color-mix(in oklab, var(--text) 3%, transparent); }
 @media (prefers-reduced-motion: reduce) { .dh-table tbody tr[aria-expanded] > td:first-child::before { transition: none; } }
-.dh-td-pos { width: 26px; text-align: right; color: var(--dim); }
+.dh-td-pos, th[data-col="pos"] { width: 26px; text-align: right; color: var(--dim); }
 /* chip + driver name side by side in the driver cell */
 .dh-td-driver {
   min-width: 0; overflow: visible; text-overflow: clip; white-space: normal;
@@ -612,21 +612,21 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
      when the chip left too little inline room. Name sits under the chip so
      the surname gets the full cell. */
   overflow-wrap: normal; word-break: normal;
-  width: 28%;
 }
+.dh-td-driver, th[data-col="driver"] { width: 28%; }
 .dh-td-driver .dh-codechip { display: inline-flex; margin-right: calc(var(--gap) * 0.5); vertical-align: middle; }
 .dh-td-driver .dh-name {
   display: block; min-width: 0; white-space: normal;
   overflow-wrap: normal; word-break: normal;
 }
-.dh-td-team {
+.dh-td-team, th[data-col="team"] {
   color: var(--dim); font-size: var(--fs-2); width: 100px; max-width: 100px;
   overflow: visible; text-overflow: clip; white-space: normal;
   overflow-wrap: normal; word-break: normal;
 }
-.dh-td-grid { width: 30px; text-align: center; color: var(--dim); }
-.dh-td-time { width: 88px; text-align: right; color: var(--dim); font-size: var(--fs-micro); }
-.dh-td-pts  { width: 34px; text-align: right; font-weight: 700; }
+.dh-td-grid, th[data-col="grid"] { width: 30px; text-align: center; color: var(--dim); }
+.dh-td-time, th[data-col="time"] { width: 88px; text-align: right; color: var(--dim); font-size: var(--fs-micro); }
+.dh-td-pts, th[data-col="pts"] { width: 34px; text-align: right; font-weight: 700; }
 /* RESULTS: the picker stays at the top and everything under it is replaced
    whole as the player moves between sessions. The min-height holds the card's
    size across that swap, so picking FP2 does not collapse the panel to the
@@ -1080,12 +1080,12 @@ body[data-width="narrow"] .dh-glabel {
 /* Last Race: hide secondary columns before they can overflow. Driver, position,
    time/status, and points remain. Compact landscape is often still "wide" in
    --wide-at units, so density also drops TEAM. */
-body[data-width="narrow"] :is(.dh-td-team, .dh-td-grid),
-body[data-density="compact"] .dh-td-team { display: none; }
+body[data-width="narrow"] :is(.dh-td-team, .dh-td-grid, th[data-col="team"], th[data-col="grid"]),
+body[data-density="compact"] :is(.dh-td-team, th[data-col="team"]) { display: none; }
 body[data-width="narrow"] .dh-table td,
 body[data-width="narrow"] .dh-table thead th { padding: calc(var(--gap) * 0.5) calc(var(--gap) / 3); }
-body[data-width="narrow"] .dh-td-time { width: auto; font-size: var(--fs-micro); }
-body[data-width="narrow"] .dh-td-pts { width: 28px; }
+body[data-width="narrow"] :is(.dh-td-time, th[data-col="time"]) { width: auto; font-size: var(--fs-micro); }
+body[data-width="narrow"] :is(.dh-td-pts, th[data-col="pts"]) { width: 28px; }
 body[data-density="compact"] .dh-row { padding: 4px 4px; font-size: var(--fs-2); }
 body[data-density="compact"] .dh-pts { min-width: 36px; }
 body[data-density="compact"] .dh-gap { min-width: 30px; margin-right: calc(var(--gap) / 2); }
