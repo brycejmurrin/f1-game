@@ -284,11 +284,8 @@ function codeMap(raw) {
   });
   return out;
 }
-function clearQuali(season) {
-  delete season.qualiOrder;
-  delete season.qualiTrack;
-  delete season.qualiMode;
-  delete season.qualiSeat;
+function clearQuali(s) {
+  for (const k of ["qualiOrder", "qualiTrack", "qualiMode", "qualiSeat"]) delete s[k];
 }
 // The standalone `apex26.season` save, made safe to race. A save from a LONGER
 // calendar than the one now configured would sit past its own last round and
@@ -345,7 +342,8 @@ function resume(saved) {
   // A save from before separate sprint qualifying carries the sprint RESULT as
   // the GP grid. The GP no longer copies it (qualifying, or the championship
   // order: B2.5.4(a)), so the field is dropped; its stage and points stand.
-  if (s.sprintOrder) delete s.sprintOrder;
+  delete s.sprintOrder;
+  if (s.qualiMode === "gp") clearQuali(s);
   return s;
 }
 let lastLossy = false;

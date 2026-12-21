@@ -689,6 +689,45 @@ test("reopening QUALIFYING after quit-to-menu and a reload shows the driven grid
   } finally { g.close(); }
 });
 
+// #14174 m1: a one-off GP's driven order is persisted stamped "gp" (RACE AGAIN grids from it), and only
+// quit-to-menu forgot it. A reload after the race read it back, so the next one-off GP at the same circuit and
+// seat skipped qualifying (RACE SETTINGS' GO saw qualiResults() truthy) and gridded off the old lap times.
+// SeasonCal.resume now drops a gp-stamped order: the reload is the end of that weekend.
+test("a one-off GP's quali order does not survive a reload: the next GP qualifies again", async () => {
+  const { createGame, settle } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  let model = null;
+  const g = await createGame({ track: "monza", carMeshes: false, onEval(f, ctx) {
+    if (f !== "js/race/quali-model.js") return;
+    const mod = ctx.Quali;
+    ctx.Quali = Object.freeze(Object.assign({}, mod, { create() { return (model = mod.create.apply(this, arguments)); } }));
+  } });
+  try {
+    const G = g.G, $ = (id) => g.sandbox.document.getElementById(id);
+    g.apex.headless(true);
+    const S = vm.runInContext("SeasonCal", g.ctx);
+    const toGp = () => { G.daily.stop(); G.timeTrial = false; G.practice = false; G.flow = "gp"; G.session = "race"; G.raceQuali = true; };
+    toGp();
+    G.season = S.applyConfig(Object.assign(S.fresh(), { quali: true, trackIds: ["monza", "spa"] })).season;
+    G.trackIdx = S.trackIndex(0); G.raceLaps = 3;
+    G.openRaceSettings("select");
+    const qLabel = $("rs-go").textContent;
+    $("rs-go").onclick();
+    await settle(() => G.session === "quali" && !$("quali").hidden, 4000);   // GO qualified: the sheet is up
+    const poleT = Math.min(...model.rows().filter((r) => r.t > 0).map((r) => r.t));
+    model.simulate(+(poleT - 1.234).toFixed(3));   // the driven lap
+    assert.equal(G.season.qualiMode, "gp", "the one-off GP's driven order persisted, stamped gp");
+    assert.ok(S.load().qualiOrder === undefined, "a reload drops the gp-stamped order");
+    // The reload: the in-memory classification is gone (memory only, no forget) and the season is read back.
+    model.clear();
+    $("quali").hidden = true;
+    G.season = S.load();
+    toGp();
+    G.openRaceSettings("select");
+    assert.equal($("rs-go").textContent, qLabel, "the next one-off GP opens qualifying (qualiResults() is null)");
+    assert.equal(model.results(), null);
+  } finally { g.close(); }
+});
+
 // ── the grid is a pure function of (seed, round) ────────────────────────────
 // In VS FRIEND each peer computes the whole classification itself — the AI
 // times come from simLap(seed, round, car) — so two peers agree on the grid
