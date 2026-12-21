@@ -1237,8 +1237,7 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) var(--carbon);
 }
-/* The garage panes' thumb: text 38% over carbon (#14214 token, local value). */
-#cs-tabs, #cs-options { --scroll-thumb: color-mix(in oklab, var(--text) 38%, var(--carbon)); }
+#cs-tabs, #cs-options { /* garage thumb: text 38% on carbon (#14214) */ --scroll-thumb: color-mix(in oklab, var(--text) 38%, var(--carbon)); }
 /* Native scrollbars on the two garage panes default to a bright track that
    clashes with the dark sheet. Theme both the Firefox shorthand (above) and
    the Chromium pseudo-elements the live Pages shot showed. */
@@ -1253,8 +1252,7 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
 }
 #cs-inner[data-pair="on"] #cs-tabs::-webkit-scrollbar-thumb,
 #cs-options::-webkit-scrollbar-thumb {
-  background: var(--scroll-thumb);
-  border-radius: var(--r-xs);
+  background: var(--scroll-thumb); border-radius: var(--r-xs);
 }
 
 /* ---------- preview controls (bottom-left) ----------
