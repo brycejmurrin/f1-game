@@ -85,7 +85,8 @@ test("updateFrame uploads the mapped lamp's track id from the fixed position mat
 // lamp grid on), taken at 5f486952 before this change. nodeVar / nodeUniform ids stripped.
 // Re-pinned for #5777 R24 (the wet env base is gated on porous columns in tsl-lit.js; lamp path untouched).
 // #10215: +1e-5 half-vector / pow clamp moved this pin (f348187a → 7f69aedb).
-const PHONE_CHUNK_HASH = "7f69aedb41b63490d7e6de985b2b51e66fd47d4aa1df662dae29b052550a4723";
+// #14251: the envBlend probe tap reuses the clearcoat tap (lamp path untouched; 7f69aedb → e26d1838).
+const PHONE_CHUNK_HASH = "e26d18381f477a901dbdb9142b47232c6a980d4b6ecf2afbb13a018d73e4b04b";
 const OLD_DESK_CHUNK_HASH = "0c66571f5b4cd386009aa9b95f73258049d4cec96e03d640fa31156d49da24b5";
 
 installThreeGlobals();
