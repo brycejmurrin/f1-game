@@ -470,8 +470,9 @@ test("cloudShadowHi off builds today's lit shader under today's key; on samples 
   // #10215: +1e-5 half-vector / pow clamp moved both pins (off a5abf9bc → 08ee4201, on 8ce7a41e → 318bd2d9).
   // #13588: the rubber rescale on the road moved both (off 08ee4201 → a1351072, on 318bd2d9 → 63fec493).
   // #14251: the envBlend probe tap reuses the clearcoat tap; both moved (off: as tsl-road-marks wgsl; on: 63fec493 → 7c1d5dcc).
-  assert.equal(digest(off.wgsl), "9c12f88f8fe3b538fe99072b41f3d295d4502fcccb2566bd4c82a5a6bd3afd8b");
-  assert.equal(digest(on.wgsl), "7c1d5dcca806903fbcc26cf344bace64ee12b5f5797febacdd059b2c35293864");
+  // #14249: analytic ground/paint noise gradients, merged over #14251 (off 9c12f88f → a30c72f3, on 7c1d5dcc → 8472e5c2).
+  assert.equal(digest(off.wgsl), "a30c72f3a95ad38e2bd5c5fb8ffaae17fa8016499ac28eaddd41e039be775baf");
+  assert.equal(digest(on.wgsl), "8472e5c2870876bb9161ec6e56f97453fb9d1550ed6b9f30d52f61c479aad53f");
   assert.equal(on.key, "tlx-lit+cloud", "a different program never shares a cache key");
   assert.match(on.wgsl, /127\.1/, "the sky hash family");
   assert.match(on.wgsl, /0\.0028/, "the sky's drift1");

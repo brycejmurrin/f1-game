@@ -30,8 +30,9 @@ const PIN = {
   // #13588: the rubber rescale in tsl-lit.js changed the non-chunked road fragment (08ee4201 → a1351072, 21e0c301 → 8e367883; the ground-id decode, not surfaceId, for surface-id-parity).
   // #14251: the envBlend probe tap reuses the clearcoat tap (one shared graph, so the road text moves; no road token
   // changed: a13510726 → 9c12f88f, 8e367883 → a1c9dc19).
-  wgsl: "9c12f88f8fe3b538fe99072b41f3d295d4502fcccb2566bd4c82a5a6bd3afd8b",
-  glsl: "a1c9dc199a8a40fda70b1cd3369bc1460da0c5bae46cfb365b1c73efd1a4f54b",
+  // #14249: analytic ground/paint noise gradients in tsl-lit.js, merged over #14251 (9c12f88f → a30c72f3, a1c9dc19 → 4a448fa0).
+  wgsl: "a30c72f3a95ad38e2bd5c5fb8ffaae17fa8016499ac28eaddd41e039be775baf",
+  glsl: "4a448fa0207c871a660efd3926eb37cd9699bfca15ee8e932623b7821e7691a5",
 };
 
 const norm = (src, marker) => {
