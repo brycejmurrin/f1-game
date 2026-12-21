@@ -1,1 +1,0 @@
-Fixed: career hub text no longer ghosts through the season round results card on phone landscape or portrait.

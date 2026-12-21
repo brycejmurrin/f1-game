@@ -1,1 +1,0 @@
-Fixed: Learn's "Try it in the car" drill links no longer look dead when a drill cannot start: the lesson now says why on the Learn sheet, and a tap on a phone whose screen order put the title first starts the drill (#12914).

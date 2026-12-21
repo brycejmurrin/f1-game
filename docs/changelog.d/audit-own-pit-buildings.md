@@ -1,1 +1,0 @@
-Improved: Estoril, Portimão, Korea, Dijon, Okayama and Mosport show their own pit buildings instead of the generic garage boxes, and their pit-building landmarks, which the generic boxes used to hide, now stand.

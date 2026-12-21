@@ -1,1 +1,0 @@
-Improved: In multi-driver telemetry, open Drivers to isolate the first pair and restore your selection. Follow sector boundaries across speed and gap charts. Speed differences now account for drivers reporting at different instants. Missing readings stay blank during feed outages, and Track Replay highlights the followed driver.
