@@ -702,7 +702,7 @@ function create(G) {
       objCard.tabIndex = -1;
       // CHANGE OBJECTIVE (experience.js raceBrief) focuses this card: give it a name (#14164).
       objCard.setAttribute("role", "group");
-      objCard.setAttribute("aria-label", "Round objective");
+      objCard.setAttribute("aria-label", I18n.t("career.hub.objectiveGroup", null, "Round objective"));
       planningObjective = objCard;
       // THE BRIEF IS A CHOICE. Three, drawn from the seed, one of them the kind
       // a single dealt brief would be — so this is a decision (take the points brief in a
