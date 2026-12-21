@@ -1,15 +1,19 @@
 // pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // auto-sync.test.mjs — CI auto-sync of `land` PRs on a real needs-sync verdict (#13303, D-090): scope, verdict → act,
 // sync-pr outcome → act, the push side's bundle check, and the workflow's trust split.
+import "../helpers/git-fixture-env.mjs";
 import test from "node:test";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import {
   scopeOf, actFor, planRows, newestMark, issueComments, syncMatrix, syncOutcome, conflictPaths, checkSynced, commentBody,
-  summaryLine, parseArgs, resolvePlanPath, LABEL, MARK, AUTO_SYNC_NAME, MAX_SYNCS, MAX_SYNC_COMMITS,
+  summaryLine, parseArgs, resolvePlanPath, LABEL, MARK, AUTO_SYNC_NAME, MAX_SYNCS, MAX_SYNC_COMMITS, cmdPlan, pushSynced,
 } from "../../tools/ci/auto-sync.mjs";
 
 const NOW = Date.parse("2026-12-17T20:00:00Z");
@@ -182,4 +186,48 @@ test("act: a zero-sync run's flattened plan.json is found (#13516)", () => {
     fs.writeFileSync(plan, JSON.stringify({ tip: "c".repeat(40), dryRun: true, rows: [] }));
     assert.equal(resolvePlanPath(path.join(dir, "auto-sync-plan", "plan.json")), plan);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("plan: one undecided PR is printed by number and the plan still exits 0 (#14204)", async (t) => {
+  const lines = [];
+  t.mock.method(console, "log", (m) => lines.push(String(m)));
+  // Under CI the plan would append to the test step's own outputs.
+  const ghOutput = process.env.GITHUB_OUTPUT;
+  delete process.env.GITHUB_OUTPUT;
+  t.after(() => { if (ghOutput !== undefined) process.env.GITHUB_OUTPUT = ghOutput; });
+  const error = "refs/pull/8/head is missing on origin, and so is refs/heads/claude/x";
+  const sweepOf = () => ({ ok: true, tip: H, results: [{ ok: true, pr: 7, verdict: "no", why: "clean" }, { ok: false, pr: 8, error }] });
+  const code = await cmdPlan({ dryRun: true }, { readPulls: () => [pull(), pull({ number: 8 })], sweepOf, comments: () => [] });
+  t.mock.restoreAll();
+  assert.equal(code, 0);
+  assert.ok(lines.some((l) => l.startsWith("= auto-sync none: #7 no")), lines.join("\n"));
+  assert.ok(lines.includes(`= auto-sync unknown: #8 unknown (needs-sync could not decide: ${error})`), lines.join("\n"));
+});
+
+test("pushSynced: with no pull ref on origin the PR's branch is fetched; with neither it is unsafe (#14204)", () => {
+  const DEPLOY = "claude/f1-game-project-26h3ng";
+  const origin = mkTmpDir("auto-sync-origin-"), clone = mkTmpDir("auto-sync-clone-");
+  const g = initRepo(origin, { branch: DEPLOY });
+  const commit = (f) => { fs.writeFileSync(path.join(origin, f), f); g("add", "."); g("commit", "-qm", f); return g("rev-parse", "HEAD"); };
+  commit("base");
+  g("checkout", "-qb", "claude/x"); const head = commit("pr");
+  g("checkout", "-q", DEPLOY); const tip = commit("tip");
+  g("checkout", "-q", "--detach", head);
+  g("-c", `user.name=${AUTO_SYNC_NAME}`, "merge", "-q", "--no-edit", tip);
+  const synced = g("rev-parse", "HEAD"), bundle = path.join(origin, "sync.bundle");
+  g("update-ref", "refs/auto-sync/7", synced);
+  g("bundle", "create", bundle, "refs/auto-sync/7", `^${head}`, `^${tip}`);
+  g("checkout", "-q", DEPLOY);
+  const c = initRepo(clone, { branch: "work" });
+  c("remote", "add", "origin", origin);
+  const fetched = [];
+  const git = (args) => {
+    if (args[0] === "fetch" && args.includes("origin")) fetched.push(args.at(-1));
+    const r = spawnSync("git", args, { cwd: clone, encoding: "utf8" });
+    return { code: r.status ?? 1, out: (r.stdout || "").trim(), err: (r.stderr || "").trim() };
+  };
+  const row = { pr: 7, branch: "claude/x", head }, res = { commit: synced, tip };
+  assert.deepEqual(pushSynced(row, res, bundle, true, git), { done: `would push ${synced.slice(0, 8)} (1 sync commit(s))` });
+  assert.deepEqual(fetched, ["+refs/pull/7/head:refs/auto-sync/head-7", "+refs/heads/claude/x:refs/auto-sync/head-7"]);
+  assert.match(pushSynced({ ...row, branch: "claude/gone" }, res, bundle, true, git).unsafe, /^fetch failed: .*refs\/heads\/claude\/gone/);
 });
