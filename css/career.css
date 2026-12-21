@@ -163,7 +163,10 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
    pointer, or a short side of at least 600 CSS px. A phone-sized window never
    pairs, at any UI SIZE — `--pair-compact: off` already stacks it while the
    sheet is compact; this gate is the UI SIZE <= 74 % case, where a 480 sheet
-   turns normal on a 393 px window and 620 own px of width would have paired. */
+   turns normal on a 393 px window and 620 own px of width would have paired.
+   A landscape phone stays stacked too (#14170: pairing it overflowed #cr-body
+   by 406 px at 844x390); its stacked hub is shortened by the per-mode RECOVER
+   chip instead (career-ui.js `recoverChip`). */
 @media (pointer: fine), ((min-width: 600px) and (min-height: 600px)) {
   #cr-inner { --pair-at: 620px; }
 }

@@ -277,3 +277,34 @@ test("#10998 G253: totals() on a capped career counts the closed seasons once", 
     tally: { seasons: 4, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 100 } };
   assert.equal(career.totals(retired).seasons, 5);
 });
+
+// #14164 (#14011 N10): the next-race facts read as separate facts, and a future calendar tile reads
+// "Upcoming", not "Ahead". The objective card's role/name (N19) is pinned beside the real hub render
+// in career-cross-tab.test.mjs.
+const HUB_TRACKS = [{ id: "melbourne", name: "Albert Park", country: "Australia", lengthKm: 5.3 },
+  { id: "suzuka", name: "Suzuka", country: "Japan", lengthKm: 5.8 }, { id: "monza", name: "Monza", country: "Italy" }];
+function hubBoot() {
+  const { career, dom } = boot({ Career: { calendar: () => HUB_TRACKS, objectiveLabel: () => "Finish P6",
+    objectiveLocked: () => false, goalLabel: () => "" }, Tracks: { SEASON: HUB_TRACKS } });
+  return { career, dom, G: { $: dom.byId, cssCol: () => "#fff" } };
+}
+// mini-dom keeps textContent per node, so read a row as its children's text.
+const rowText = (node) => node.children.map((n) => n.textContent).join("");
+
+test("next-race facts are separated and the team is labelled (#14164)", () => {
+  const { career, G } = hubBoot();
+  const card = career.raceBrief(G, { team: "alpine", season: { round: 0 } }, { rounds: 3, obj: null }, { name: "Alpine", color: [0, 0, 1] });
+  assert.equal(rowText(card.querySelector('[data-career-part="facts"]')), "5.3 km · Australia · Your team · Alpine");
+  const bare = career.raceBrief(G, { team: "haas", season: { round: 2 } }, { rounds: 3, obj: null }, null);
+  assert.equal(rowText(bare.querySelector('[data-career-part="facts"]')), "Italy · Your team · haas", "no leading separator");
+});
+
+test("a future calendar tile reads Upcoming, not Ahead (#14164)", () => {
+  const { career, dom, G } = hubBoot();
+  for (const id of ["cr-left", "cr-right", "cr-header"]) dom.document.body.appendChild(dom.byId(id));
+  const c = { year: 2026, team: "alpine", flavour: "driver", season: { round: 1 }, results: [{ r: 0, p: 4, pts: 12 }] };
+  career.mount(G, c, { rounds: 3 }, null);
+  const last = (t) => t.children.at(-1).textContent;
+  assert.deepEqual(dom.byId("cr-right").querySelector('[data-career-part="calendar"]').children.map(last),
+    ["P4 · 12 pts", "NEXT RACE", "Upcoming"]);
+});

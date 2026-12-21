@@ -1156,3 +1156,23 @@ test("#11332 applyPhonePreset treats a \"4\" blob as v4 and keeps its Standard p
   assert.deepEqual(plain(t.values.hudLayout.standard.other), { gear: { x: 1, y: 1, s: 100 } });
   assert.equal(t.warns.length, 0);
 });
+
+test("applySnapshot stores a look as its diff vs ship values, never the full normalized look (#14142 H8)", () => {
+  const SHIP = { btn: 100, density: "roomy" };
+  const ScreenLooks = { normalize: (_id, v) => ({ ...SHIP, ...v }), shipDef: (_id, k) => SHIP[k], apply() {}, refresh() {} };
+  const { studio, values } = load({}, true, false, undefined, { ScreenLooks });
+  studio.applySnapshot({ ...studio.snapshot(), lookRace: { btn: 150 } });
+  assert.deepEqual(plain(values.lookRace), { btn: 150 }, "only the changed knob is pinned");
+  studio.applySnapshot({ ...studio.snapshot(), lookRace: { ...SHIP } }, { history: false });
+  assert.equal(values.lookRace, undefined, "a look equal to the ship values leaves the key unset");
+  assert.equal(studio.storedValue("lookCareer", { btn: 100, density: "tight" }).density, "tight");
+  assert.equal(studio.storedValue("motion", null), undefined);
+});
+
+test("normalizeSnapshot hands each titleLayout shape to TitleLayout.normalize (#14142 H10)", () => {
+  const TitleLayout = { normalize: (v, sh) => ({ ...v, sh }) };
+  const { studio } = load({}, true, false, undefined, { TitleLayout });
+  const out = studio.normalizeSnapshot({ titleLayout: { v: 2, wide: { btns: { x: 3 } }, tall: { btns: { x: 1 } } } }).titleLayout;
+  assert.equal(out.wide.sh, "wide");
+  assert.equal(out.tall.sh, "tall");
+});

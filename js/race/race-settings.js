@@ -431,7 +431,7 @@ const RaceSettings = (function () {
       bar.hidden = !plan;
       if (!plan) return;
       const stints = $("rs-plan-stints");
-      if (typeof stints.replaceChildren === "function") stints.replaceChildren(); else stints.innerHTML = "";
+      stints.replaceChildren();
       const total = plan.stints.reduce((a, v) => a + v, 0) || 1;
       for (let i = 0; i < plan.stints.length; i++) {
         const cls = plan.seq[i], rec = TyreModel.AI_CLASS[cls] || TyreModel.AI_CLASS.medium;
@@ -569,7 +569,7 @@ const RaceSettings = (function () {
 
     function buildDuelPicker() {
       const list = $("duel-list");
-      if (typeof list.replaceChildren === "function") list.replaceChildren(); else list.innerHTML = "";
+      list.replaceChildren();
       const current = duelValue(() => G.duel, () => G.duelLegend);
       for (const [id, label] of duelOpts()) {
         const b = document.createElement("button");
@@ -808,6 +808,9 @@ const RaceSettings = (function () {
       buildRaceSettings();
       Screens.go("race-settings", { hide: [rsReturn] });
       scheduleFlybyTrack();
+      // #14170 f6 (career opened it ~350 px down): a closed dialog.screen is display:none, so a scrollTop
+      // write before TopModal's showModal microtask is dropped. Reset the box and its .sheet-body after it.
+      Promise.resolve().then(() => { const rs = $("race-settings"); for (const b of [rs, ...rs.querySelectorAll(".sheet-body")]) b.scrollTop = 0; });
     }
 
     // Search reveals the current preferences without staging a new race draft.

@@ -580,3 +580,70 @@ test("career section at its cap applies through the door; over it, read() refuse
   const h2 = await boot(), o = plain(await h2.SF.applyDoor("career", over));
   assert.deepEqual([o.applied, o.skipped, h2.slot("driver", 1)], [0, 1, null], "skipped and named, nothing written");
 });
+
+// #14126 R1: a legacy row with no flavour takes its key's. The door's pre-migrate stamped "driver" on a
+// career.myteam.N row, and the backup gate refused the whole file as flavour-mismatch.
+test("legacy career file: a flavour-less MY TEAM row writes its myteam slot (#14126 R1)", async () => {
+  const h = await boot();
+  const row = plain(fixture("career-v1.json").careers["career.myteam.0"]);
+  delete row.flavour; row.v = 0;
+  const r = plain(await h.SF.applyDoor("career", { format: "apex26-career-v1", careers: { "career.myteam.0": row } }));
+  assert.equal(r.ok, true, "applied: " + r.reason);
+  assert.equal(r.applied, 1);
+  const got = h.slot("myteam", 0);
+  assert.ok(got, "the myteam slot was written");
+  assert.equal(got.flavour, "myteam", "it stays a MY TEAM career");
+  assert.equal(h.slot("driver", 0), null, "and no driver slot");
+});
+
+// #14126 R5: the section cap is the slot rows' headroom; extras (daily history here) no longer count, so a
+// legacy file under its 5 MiB file cap is not dropped whole as too-large.
+test("legacy career file of ~5 MiB − 10 KiB with a large daily history is accepted (#14126 R5)", async () => {
+  const h = await boot();
+  const file = plain(fixture("career-v1.json"));
+  const target = h.SF.FILE_CAP["apex26-career-v1"] - 10 * 1024;
+  const size = () => new Blob([JSON.stringify(file)]).size;
+  const days = {};
+  file.daily = { days };
+  // Each day row `"YYYY-MM-DD":{"laps":1},` is 24 bytes: fill to ~1 KiB under the target, then pad one slot.
+  const k = Math.floor((target - size() - 1024) / 24);
+  for (let n = 0; n < k; n++) days[(1000 + (n % 9000)) + "-" + String(Math.floor(n / 9000)).padStart(2, "0") + "-01"] = { laps: 1 };
+  const slot = file.careers["career.driver.1"];
+  slot.notes = (slot.notes || "") + "n".repeat(target - size());
+  const bytes = size();
+  assert.ok(new Blob([JSON.stringify(Object.fromEntries(Object.entries(file.careers).filter(([k]) => /^career\./.test(k))))]).size
+    < h.SF.SECTION_CAP.career, "the slot rows alone are under the section cap");
+  assert.ok(bytes > h.SF.SECTION_CAP.career && bytes <= h.SF.FILE_CAP["apex26-career-v1"], "between the section and file caps: " + bytes);
+  const rd = plain(h.SF.read(file));
+  assert.ok(rd.sections.career, "read() keeps the career section");
+  assert.deepEqual(rd.skipped, []);
+  const r = plain(await h.SF.applyDoor("career", file));
+  assert.equal(r.ok, true, "applied: " + r.reason);
+  assert.ok(r.applied >= 1 && h.slot("driver", 0), "the slots landed");
+});
+
+// #14126 R5 boundary: six minimal v0 rows grow most on migrate + re-wrap. At the legacy total bound
+// (CAREER_CAP less 1 KiB a row) the door applies; one byte over, read() leaves the section out up front
+// instead of accepting it and refusing it too-large on apply.
+test("legacy career file at its total bound applies; one byte over is refused by read() (#14126 R5)", async () => {
+  const sized = (h, over) => {
+    const file = plain(fixture("career-v1.json"));
+    for (const k of Object.keys(file.careers)) if (/^career\./.test(k)) file.careers[k] = { v: 0, notes: "" };
+    const data = () => { const d = { ...file.careers }; if (file.badges) d.badges = file.badges; if (file.daily) d["daily.v1"] = file.daily; return d; };
+    const sz = () => new Blob([JSON.stringify(data())]).size;
+    const bound = h.SF.FILE_CAP["apex26-career-v1"] - 6 * 1024 + over;
+    const days = {}; file.daily = { days };
+    const k = Math.floor((bound - sz() - 1024) / 24);
+    for (let n = 0; n < k; n++) days[(1000 + (n % 9000)) + "-" + String(Math.floor(n / 9000)).padStart(2, "0") + "-01"] = { laps: 1 };
+    file.careers["career.driver.1"].notes = "n".repeat(bound - sz());
+    assert.equal(sz(), bound);
+    return file;
+  };
+  const h = await boot(), at = sized(h, 0);
+  assert.ok(plain(h.SF.read(at)).sections.career, "read() accepts it at the bound");
+  const r = plain(await h.SF.applyDoor("career", at));
+  assert.equal(r.ok, true, "and the door applies it: " + r.reason);
+  const h2 = await boot(), over = plain(h2.SF.read(sized(h2, 1)));
+  assert.equal(over.sections.career, undefined, "one byte over: left out up front");
+  assert.deepEqual(over.skipped, [{ section: "career", key: null, reason: "too-large" }]);
+});

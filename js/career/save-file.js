@@ -217,6 +217,17 @@ const SaveFile = (function () {
   const SECTION_CAP = Object.freeze({ settings: 8 * 1024 * 1024, garage: 1024 * 1024, career: CAREER_CAP - CAREER_HEADROOM, progress: 8 * 1024 * 1024 });
   const ENVELOPE_CAP = MAX_BYTES;   // one file, the settings file's cap; each section also meets its own
   const jsonBytes = (v) => { try { return byteSize(JSON.stringify(v)); } catch (_) { return Infinity; } };
+  // Migrating a minimal v0 row and re-wrapping it grows it by ~0.6 KB (measured, #14126 R5); 1 KiB a row keeps margin.
+  const CAREER_ROW_GROWTH = 1024;
+  function careerFits(data) {
+    const rows = {};
+    let n = 0;
+    for (const k of Object.keys(data || {})) {
+      if (/^career(Setup)?\./.test(k)) rows[k] = data[k];
+      if (CAREER_ROW_RE.test(k)) n++;
+    }
+    return jsonBytes(rows) <= SECTION_CAP.career && jsonBytes(data) <= CAREER_CAP - n * CAREER_ROW_GROWTH;
+  }
 
   const settingsEntryCount = groups => Object.values(isObj(groups) ? groups : {}).reduce(
     (total, group) => total + (isObj(group) ? Object.keys(group).length : 0), 0);
@@ -239,9 +250,11 @@ const SaveFile = (function () {
       out = envelope(f, skipped);
     } else if (typeof f.format === "string" && has(LEGACY, f.format)) {
       out = LEGACY[f.format](f, skipped);
-      // A legacy career file meets the section cap too (its file cap is the whole 5 MiB; #12466 B5).
+      // A legacy career file meets the section cap too (its file cap is the whole 5 MiB; #12466 B5). The slot rows
+      // alone meet SECTION_CAP; the whole section, extras included, keeps only each row's re-wrap growth below
+      // validate()'s 5 MiB, so a near-cap file with a big daily history still loads (#14126 R5).
       const c = out.sections.career;
-      if (c && !c.recovery && jsonBytes(c.data) > SECTION_CAP.career) {
+      if (c && !c.recovery && !careerFits(c.data)) {
         delete out.sections.career; skipped.push({ section: "career", key: null, reason: "too-large" });
       }
     } else return { ok: false, reason: "wrong-format" };

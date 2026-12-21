@@ -66,7 +66,7 @@ const LoadingCard = (function () {
   function packSettled(s) {
     return !s || s.supported === false || !!s.uploaded || !!s.error || s.tier === "off";
   }
-  function warmPresentReady(assetsState) { return packSettled(assetsState); }
+  function warmPresentReady(s) { return packSettled(s); }
 
   /* THE CARD'S FACTS. A circuit gets laps, length, turns, weather and time. A
    * REAL RACE joined mid-race gets where it stands instead — the lap, your
@@ -109,11 +109,15 @@ const LoadingCard = (function () {
     }
     return [
       ["LAPS", info && info.laps ? String(info.laps) : "—"],
-      ["LENGTH", km ? km.toFixed(3) + " km" : "—"],
+      ["LENGTH", lengthText(km) || "—"],
       ["TURNS", turns ? String(turns) : "—"],
       wx, tod,
     ];
   }
+  /** The one circuit-length format (#14165): the loading card and Circuit
+   *  Details both print "5.4 km", never "5.412 km" on one and "5.4 km" on the
+   *  other. "" for a missing or non-positive length; callers pick their dash. */
+  const lengthText = (km) => +km > 0 ? (+km).toFixed(1) + " km" : "";
   /** The streak after one flyby: a skip extends it, a flyby watched to the end
    *  clears it. Capped so a stored number never grows without bound. */
   function nextSkips(skips, skipped) {
@@ -269,9 +273,10 @@ const LoadingCard = (function () {
   }
   /** A team colour ([r,g,b] in 0..1, or a CSS string) as CSS, lifted toward
    *  white when it is too dark to see on the card (the 2026 Mercedes is black). */
+  const isRgb = (c) => Array.isArray(c) && c.length > 2 && c.slice(0, 3).every((v) => Number.isFinite(+v));
   function gridColour(col) {
     if (typeof col === "string" && col) return col;
-    if (!Array.isArray(col) || col.length < 3 || !col.slice(0, 3).every((v) => Number.isFinite(+v))) return "#e10600";
+    if (!isRgb(col)) return "#e10600";
     let [r, g, b] = col.slice(0, 3).map((v) => Math.max(0, Math.min(1, +v)));
     const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     if (lum < 0.18) { const k = 0.45; r += (1 - r) * k; g += (1 - g) * k; b += (1 - b) * k; }
@@ -280,13 +285,13 @@ const LoadingCard = (function () {
   /** Text on the player's chip, which is filled with their team colour: dark
    *  on a light livery (white on a yellow chip could not be read), else white. */
   function gridInk(col) {
-    if (!Array.isArray(col) || col.length < 3 || !col.slice(0, 3).every((v) => Number.isFinite(+v))) return "#ffffff";
+    if (!isRgb(col)) return "#ffffff";
     const [r, g, b] = col.slice(0, 3).map((v) => Math.max(0, Math.min(1, +v)));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55 ? "#0a0a10" : "#ffffff";
   }
   return {
     FLY_MS, isAutomation, CARD_MS, SHORT_FLY_MS, SKIP_GRACE_MS, SKIP_STREAK, FLY_MAX_MS,
-    flyMsFor, packSettled, warmPresentReady, metaRows, nextSkips,
+    flyMsFor, packSettled, warmPresentReady, metaRows, nextSkips, lengthText,
     wxWord: (w) => WX[w] || String(w || "").toUpperCase(),   // the one weather word: overcast is CLOUDY everywhere (#5897)
     CARD, CARD_KEYS, clampCard, cardPristine, cardVars,
     isGridShot, gridField, gridLayout, gridColour, gridInk, GRID_ROW_MIN,
