@@ -9,6 +9,11 @@
     "sha256": {
       "tests/fixtures/circuits/monza-pin/monza.js": "d687aa922d3fae5ce6e2a6ba682571257b347a4218d500808ea51f6695b08fa9",
       "tests/fixtures/circuits/monza-pin/scenery/monza.js": "077af3b270fee92861a5389f0d051e88ae18affbae5c4f02192e919c69d74289"
+    },
+    "built": {
+      "n": 1444,
+      "total": 5777.579011126656,
+      "toTurnInSum": 791295.5739936978
     }
   }
 }

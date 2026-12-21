@@ -60,16 +60,28 @@ test("an unknown pin id fails loudly", async () => {
   await assert.rejects(() => createGame({ pinCircuits: ["nowhere"] }), /no circuit pin for "nowhere"/);
 });
 
-test("the copy is faithful at birth: pinned and live Monza build the same track", (t) => {
-  const P = pinned.G.track, L = live.G.track;
+// circuit-pins.json `built` is what the fixture built on the tip that copied it. The pinned boot
+// must always reproduce it; the live boot must too while live Monza is still byte-identical to the
+// copy (once #14179 moves live Monza, only the pinned half applies — that is the fixture's job).
+const fingerprint = (T) => ({ n: T.n, total: T.total, toTurnInSum: sum(T.toTurnIn) });
+const sameTrack = (got, want, who) => {
+  assert.equal(got.n, want.n, `${who}: node count`);
+  assert.ok(Math.abs(got.total - want.total) < 1e-6, `${who}: lap length ${got.total} vs ${want.total}`);
+  assert.ok(Math.abs(got.toTurnInSum - want.toTurnInSum) < 1e-6, `${who}: toTurnIn sum ${got.toTurnInSum} vs ${want.toTurnInSum}`);
+};
+const liveUnchanged = () => LIVE.every((f) => {
+  const frozen = read(PINS.monza.files[f]);
+  return frozen.slice(frozen.indexOf("\n") + 1) === read(f);
+});
+
+test("the pinned boot builds the track the fixture built when it was copied", () => {
+  const P = pinned.G.track;
   assert.equal(P.def.id, "monza");
-  const liveSame = LIVE.every((f) => {
-    const frozen = fs.readFileSync(path.join(ROOT, PINS.monza.files[f]), "utf8");
-    return frozen.slice(frozen.indexOf("\n") + 1) === fs.readFileSync(path.join(ROOT, f), "utf8");
-  });
-  if (!liveSame) { t.skip("live Monza has moved since the pin — the fixture is doing its job"); return; }
   assert.ok(P.n > 0 && P.toTurnIn && P.toTurnIn.length > 0, "the pinned track built its centreline and line");
-  assert.equal(P.n, L.n, "node count");
-  assert.equal(P.total, L.total, "lap length");
-  assert.equal(sum(P.toTurnIn), sum(L.toTurnIn), "toTurnIn sum");
+  sameTrack(fingerprint(P), PINS.monza.built, "pinned");
+});
+
+test("while live Monza equals the copy, the live boot builds the same track", () => {
+  // After live Monza moves, the pinned test above carries the guarantee; this one has nothing to compare.
+  if (liveUnchanged()) sameTrack(fingerprint(live.G.track), PINS.monza.built, "live");
 });
