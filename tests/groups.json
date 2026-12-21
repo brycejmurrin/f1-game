@@ -352,6 +352,8 @@
     "tests/unit/circuit-count-shell.test.mjs",
     "tests/unit/circuit-def-fields.test.mjs",
     "tests/unit/circuit-meta.test.mjs",
+    "// #14199: createGame({ pinCircuits }) swaps live Monza for the frozen fixture pair (sha256-pinned). 2 VM boots, ~4 s.",
+    "tests/unit/circuit-pin-vm.test.mjs",
     "// #11806: Okayama/Qatar/Zolder scenery dead code stays gone (track-build-vm, ~3 s).",
     "tests/unit/circuit-scenery-dead-1214.test.mjs",
     "// #11805: Shanghai start-straight props via sl(), one Imola lamp run, one Silverstone lamp at 0.03. 3 VM builds.",

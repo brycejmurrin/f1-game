@@ -557,7 +557,7 @@ function makeGlx(record) {
 
 function buildSandbox(opts) {
   const vmSearch = opts && opts.search != null ? opts.search : "?seed=1";
-  const record = { meshes: 0, gfxUnknown: new Set(), console: [], scripts: [], rejections: [], carMeshes: "real", carMeshStubs: 0, rapier: !!(opts && opts.rapier) };
+  const record = { meshes: 0, gfxUnknown: new Set(), console: [], scripts: [], rejections: [], carMeshes: "real", carMeshStubs: 0, rapier: !!(opts && opts.rapier), pins: resolvePins(opts) };
   const timers = makeTimers();
   const rafQueue = [];
   const echo = !!opts.verbose;
@@ -686,7 +686,7 @@ function buildSandbox(opts) {
     const rel = String(el.src).replace(/\?.*$/, "").replace(/^\.\//, "");
     setImmediate(() => {
       try {
-        if (!fs.existsSync(path.join(ROOT, rel))) throw new Error("missing " + rel);
+        if (!fs.existsSync(path.join(ROOT, circuitPath(rel, record)))) throw new Error("missing " + circuitPath(rel, record));
         runFile(ctx, rel, record);
         if (opts.onScript) opts.onScript(rel, ctx);
         if (typeof el.onload === "function") el.onload({ type: "load" });
@@ -785,6 +785,31 @@ function stubCarMeshes(ctx, record) {
 // file. Only that one file gets the hook. Opt-in because a live debris world
 // changes crash outcomes, and traces recorded without it must stay as they are.
 const RAPIER_SCRIPT = "js/physics/debris-world.js";
+
+// CIRCUIT PINS (#14199, plan #14196): createGame({ pinCircuits: ["monza"] }) or
+// APEX_PIN_CIRCUITS=monza swaps js/circuits/<id>.js and js/circuits/scenery/<id>.js
+// for the frozen pair tests/data/circuit-pins.json names, so a frac-placed VM
+// scenario survives a live geometry change. Tracks.hydrate copies every raw key,
+// so the swapped file wins whole (length, revision, kerbStrips). Default: live.
+const CIRCUIT_PINS_JSON = path.join(ROOT, "tests/data/circuit-pins.json");
+function resolvePins(opts) {
+  const ids = opts && opts.pinCircuits != null ? opts.pinCircuits
+    : String(process.env.APEX_PIN_CIRCUITS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!ids || !ids.length) return null;
+  const table = JSON.parse(fs.readFileSync(CIRCUIT_PINS_JSON, "utf8"));
+  const map = new Map();
+  for (const id of ids) {
+    const pin = table[id];
+    if (!pin || !pin.files) throw new Error("game-vm: no circuit pin for " + JSON.stringify(id) + " in tests/data/circuit-pins.json");
+    for (const [live, frozen] of Object.entries(pin.files)) map.set(live, frozen);
+  }
+  return map;
+}
+function circuitPath(rel, record) {
+  const pins = record && record.pins;
+  return (pins && pins.get(rel)) || rel;
+}
+
 function runRapierScript(body, ctx, filename) {
   const loader = vm.constants && vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER;
   if (!loader) throw new Error("game-vm: rapier:true needs Node >= 21.7 (vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER)");
@@ -820,7 +845,8 @@ function loadJs(ctx, relPath, opts) {
   return vm.runInContext((constToVar ? src.replace(/^const\b/gm, "var") : src) + tail, ctx, { filename });
 }
 
-function runFile(ctx, relPath, record) {
+function runFile(ctx, rel, record) {
+  const relPath = circuitPath(rel, record);
   const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
   const t0 = performance.now();
   // Absolute filename: Node's V8 coverage (NODE_V8_COVERAGE / --experimental-test-coverage)
@@ -864,6 +890,9 @@ async function settle(pred, maxTurns) {
  *           Leave off for tests that redefine module properties after boot.
  *   intrinsics false skips the script-scope aliases of Math, Number, … (on by
  *           default; they make built-in reads main-context fast, #5056)
+ *   pinCircuits ["monza"] reads the frozen fixture pair tests/data/circuit-pins.json
+ *           names instead of the live circuit files (env APEX_PIN_CIRCUITS=monza);
+ *           record.scripts then lists the fixture paths. Default: live files.
  *   allowScriptErrors  true keeps a lazily injected script's load error in
  *           record.scripts instead of rejecting (createGame and race() reject
  *           by default; see assertScriptsLoaded)
