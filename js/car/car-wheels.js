@@ -69,6 +69,9 @@ const CarWheels = (function () {
   // because this file evaluates before car-materials.js.
   function tintColour(v) { return v ? CarMaterials.zoneColour(v) : null; }
   const q255 = (c) => c ? c.map((x) => Math.round(x * 255)).join(",") : "";
+  // THE rim order for every wheel site (garage, race player, field, cockpit preview; #7719, #14202):
+  // the livery's rim tint, else the WHEELS part's rim, else the BRAKES part's rim.
+  function rimOf(tint, wheel, brake) { return (tint && tint.rim) || (wheel && wheel.rim) || (brake && brake.rim) || undefined; }
   function tints(liv) {
     if (!liv || typeof liv !== "object") return NO_TINTS;
     let t = _tintMemo.get(liv);
@@ -95,7 +98,7 @@ const CarWheels = (function () {
       const v = tiers._visual || {}, t = v.tyres, b = v.brakes, w = v.wheels, tint = tints(liv);
       const band = t && t.band || Car3D.TYRE_BAND[tiers.tyres] || Car3D.TYRE_BAND[1];
       const cal = tint.cal || (b && b.cal) || Car3D.BRAKE_CALIPER[tiers.brakes];
-      const rim = tint.rim || w?.rim || b?.rim;
+      const rim = rimOf(tint, w, b);
       // The garage turntable's wheels at the player's desktop level (EXTREME tyres there; 0 on every phone).
       const gd = Car3D.garageDetail ? Car3D.garageDetail().detail : 0;
       const f = Car3D.buildWheelLayers(.32, band, cal, rim, false, t, b, w, tint.ink, tint.surf, gd, worn ? 1 : 0);
@@ -975,7 +978,7 @@ const CarWheels = (function () {
       const wt = _pwWt, pd = _pwDetail, frontWear = _pwWear & 3, rearWear = _pwWear >> 2;
       const band = playerTyreVisual && playerTyreVisual.band || Car3D.TYRE_BAND[playerTyreTier];
       const caliper = wt.cal || (playerBrakeVisual ? playerBrakeVisual.cal : Car3D.BRAKE_CALIPER[playerBrakesTier]);
-      const rim = wt.rim || (playerWheelVisual && playerWheelVisual.rim) || (playerBrakeVisual && playerBrakeVisual.rim);   // the garage's order (CarWheels, Car3D): tint, WHEELS rim, brake rim (#7719)
+      const rim = rimOf(wt, playerWheelVisual, playerBrakeVisual);   // the garage's order: tint, WHEELS rim, brake rim (#7719)
       const front = Car3D.buildWheelLayers(0.32, band, caliper, rim, false,
         playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, frontWear);
       const rear = Car3D.buildWheelLayers(0.38, band, caliper, rim, false,
@@ -1035,7 +1038,7 @@ const CarWheels = (function () {
         const band = (tyre && tyre.band) || Car3D.TYRE_BAND[vt.tyres] || Car3D.TYRE_BAND[1];
         const wt = _fwTints;
         const caliper = wt.cal || (brake ? brake.cal : Car3D.BRAKE_CALIPER[vt.brakes]);
-        const rim = wt.rim || (wheel && wheel.rim) || (brake && brake.rim);   // the garage's order (#7719)
+        const rim = rimOf(wt, wheel, brake);   // the garage's order (#7719)
         const rd = carDetail().rival;   // meshHi rival wheels (the level joins fwKey above)
         const front = Car3D.buildWheelLayers(0.32, band, caliper, rim, false, tyre, brake, wheel, wt.ink, wt.surf, rd);
         const rear = Car3D.buildWheelLayers(0.38, band, caliper, rim, false, tyre, brake, wheel, wt.ink, wt.surf, rd);
@@ -1292,7 +1295,7 @@ const CarWheels = (function () {
   }
 
   return {
-    create, tints, createGarage, createRaceWheels, phaseStep, wrapPhase, brakeCue, poseArc, WHEEL_R,
+    create, tints, rimOf, createGarage, createRaceWheels, phaseStep, wrapPhase, brakeCue, poseArc, WHEEL_R,
     BRAKE_RING_HEAT_MIN, brakeRingOk, brakeRingEmissive, brakeRingAlpha,
   };
 })();

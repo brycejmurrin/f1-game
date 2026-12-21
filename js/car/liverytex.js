@@ -1714,7 +1714,10 @@ const LiveryTex = (function () {
     const board = (typeof Car3D !== "undefined" && Car3D.PANEL_COL) || [0.82, 0.82, 0.86];
     const podBg = [board];
     const stripBg = [c2];
-    const ink = inkOn([c1, c2]);             // nose / endplate number
+    // Nose / endplate number: drawNumber fills its patch with c1 alone, so the
+    // ink scores against c1 only. The old [c1, c2] best-worst-case picked dark
+    // ink on a navy patch when c2 was white (1.07:1, #14202).
+    const ink = inkOn([c1]);
     // The crest, the spine designs and the flank marks all sit on the ENGINE
     // COVER, so they ink against ITS colour: a white cover (the SF-26) under a
     // red car would otherwise take the red car's ink and read as nothing.

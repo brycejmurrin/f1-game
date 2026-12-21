@@ -98,7 +98,7 @@ test("wheel mesh caches key on the tints (source pins)", () => {
   assert.match(draw, /playerWheelId \+ wt\.key/, "player wheel key lacks the tint key");
   assert.match(draw, /st\.fwKeyFull = base \+ wt\.key/,"field wheel key lacks the tint key");
   assert.match(draw, /wt\.cal \|\| \(playerBrakeVisual/);
-  assert.match(draw, /wt\.rim \|\| \(wheel && wheel\.rim\) \|\| \(brake && brake\.rim\)/, "field rim: tint, WHEELS rim, brake rim (#7719)");
+  assert.match(draw, /rimOf\(wt, wheel, brake\)/, "field rim: tint, WHEELS rim, brake rim (#7719)");
   assert.match(read("js/camera/cockpit-preview.js"), /CarWheels\.tints\(s\.livery\)/);
 });
 
@@ -197,4 +197,13 @@ test("two unchanged player wheel calls build the key once", async () => {
   v.carDraw.setPlayerParts(starburstParts("soft"), "memo");
   drawRimWheels(v, car);
   assert.equal(v.rims.length, 4, "a changed input still keys a new pair (2 builds per pair)");
+});
+
+// #14202: one rim order for every wheel site (garage, race player, field, cockpit preview).
+test("rimOf(): livery tint, then the WHEELS rim, then the BRAKES rim, else undefined (the default rim)", () => {
+  const T = { rim: MAG }, W = { rim: CYAN }, B = { rim: [0.5, 0.5, 0.5] };
+  assert.equal(CarWheels.rimOf(T, W, B), MAG);
+  assert.equal(CarWheels.rimOf({ rim: null }, W, B), CYAN);
+  assert.equal(CarWheels.rimOf(CarWheels.tints({}), null, B), B.rim);
+  assert.equal(CarWheels.rimOf(undefined, {}, {}), undefined);
 });
