@@ -379,7 +379,7 @@ test("catalogue, garage, settings, data table, and compact multiplayer fit", asy
     host.style.width = "100%"; host.style.position = "fixed"; host.style.inset = "0";
     const content = document.createElement("div"); content.className = "dh-content";
     const table = document.createElement("table"); table.className = "dh-table";
-    table.innerHTML = `<thead><tr><th>POS</th><th>DRIVER</th><th class="dh-th-team">TEAM</th><th class="dh-th-grid">GRID</th><th>TIME</th><th>PTS</th></tr></thead>
+    table.innerHTML = `<thead><tr><th>POS</th><th>DRIVER</th><th class="dh-td-team">TEAM</th><th class="dh-td-grid">GRID</th><th>TIME</th><th>PTS</th></tr></thead>
       <tbody><tr class="dh-lr-p1"><td class="dh-td-pos">1</td><td class="dh-td-driver"><span class="dh-codechip">NOR</span><span class="dh-name">Lando Norris</span></td><td class="dh-td-team">McLaren</td><td class="dh-td-grid">1</td><td class="dh-td-time">1:39:56.180</td><td class="dh-td-pts">25</td></tr></tbody>`;
     content.appendChild(table); host.appendChild(content); document.body.appendChild(host);
     const tr = table.getBoundingClientRect(), cr = content.getBoundingClientRect();
