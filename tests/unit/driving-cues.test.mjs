@@ -27,7 +27,7 @@ function load() {
   const ctx = {
     Log: { info() {}, warn() {}, debug() {}, enabled() { return false; } },
     M4: { clamp: (v, a, b) => (v < a ? a : v > b ? b : v) },
-    PhysicsConsts: { FIXED_DT: 1 / 60, LAT_MAX: 22, BRAKE: 22, VMAX: 72 },
+    PhysicsConsts: { FIXED_DT: 1 / 60, LAT_MAX: 22, LAT_REF: 22, BRAKE: 22, VMAX: 72 },
     Tracks: {
       curvature(track, s) {
         curvatureCalls.push(s);
@@ -357,7 +357,7 @@ test("audio driving cues stay silent during a real-race WATCH (same gate as the 
   const ctx = {
     Log: { info() {}, warn() {}, debug() {}, enabled() { return false; } },
     M4: { clamp: (v, a, b) => (v < a ? a : v > b ? b : v) },
-    PhysicsConsts: { FIXED_DT: 1 / 60, LAT_MAX: 22, BRAKE: 22, VMAX: 72 },
+    PhysicsConsts: { FIXED_DT: 1 / 60, LAT_MAX: 22, LAT_REF: 22, BRAKE: 22, VMAX: 72 },
     RealRace: { isWatch: () => true, status: () => { throw new Error("WATCH guard must not build a status snapshot"); } },
     Tracks: {
       curvature(track, s) {
@@ -442,7 +442,7 @@ test("condition mode delegates to the shared capacity estimate only while cues a
   ctx.BrakeCue.conditionCapacity = (p, pc, state, dt) => { estimates++; assert.ok(dt > 0); return { lat: 11, brake: 11 }; };
   const cue = ctx.DrivingCues.create({ state: "race", paused: false, soundOn: false, player: { s: 10, speed: 40 }, track: { total: 200 }, vTop: () => 72 });
   cue.setLevel(6); cue.tick(); assert.equal(estimates, 1, "condition-aware is the default (#2177)");
-  cue.setConditionAware(false); cue.tick(); assert.equal(estimates, 1, "off: the bare LAT_MAX/BRAKE timing");
+  cue.setConditionAware(false); cue.tick(); assert.equal(estimates, 1, "off: the bare LAT_REF/BRAKE timing");
   cue.setConditionAware(true); cue.tick(); assert.equal(estimates, 2);
   cue.setLevel(1); const reads = ctx.curvatureCalls.length; cue.tick();
   assert.equal(estimates, 2); assert.equal(ctx.curvatureCalls.length, reads);

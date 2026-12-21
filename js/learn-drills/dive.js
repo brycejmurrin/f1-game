@@ -5,7 +5,7 @@
    0.45 index, learn/suspension/lab.js). Before the higher run's first firm brake the player predicts what happens to
    the front load: less, same or more.
    THE LESSON IS THE MODEL'S OWN: load transfer comes from the measured deceleration (game.js's axEstSm term,
-   FRONT_WEIGHT + clamp(-axEstSm / LAT_MAX * WT_LONG)), and pitch feeds no force. The scale moves only what is seen
+   FRONT_WEIGHT + clamp(-axEstSm / LAT_REF * WT_LONG)), and pitch feeds no force. The scale moves only what is seen
    (the body, the camera nod, the floor and the plank sparks), so the same pedal trace stops in the same metres
    (pinned bit-identical by tests/unit/drill-dive-vm.test.mjs). The card says so.
    MEDALS (a pure function of this launch's results): bronze = a clean lower run and a clean higher run; silver = and the
@@ -35,7 +35,7 @@ const DiveDrill = (function () {
   /** The front axle's load share the grip model uses this frame: game.js's own term, from the measured axEstSm. */
   function frontShare(c) {
     const P = PhysicsConsts;
-    const wt = Math.max(-0.16, Math.min(0.18, -(c.axEstSm || 0) / P.LAT_MAX * P.WT_LONG));
+    const wt = Math.max(-0.16, Math.min(0.18, -(c.axEstSm || 0) / P.LAT_REF * P.WT_LONG));
     return P.FRONT_WEIGHT + wt;
   }
 

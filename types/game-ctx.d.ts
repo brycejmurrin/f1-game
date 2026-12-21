@@ -963,7 +963,10 @@ declare const WeatherArc: GameModuleFactory;
 // js/physics/tyre-model.js — create(env): NOT the ctx (#7896). game.js builds this narrow
 // getter list at the call site; the module reads nothing else from the game.
 type TyreEnv = Pick<GameCtx, "raceTyreWear" | "track" | "session" | "lapsTarget" | "raceWeather"
-  | "weatherArc" | "trackWetness" | "aTop" | "vTop" | "LAT_MAX">;
+  | "weatherArc" | "trackWetness" | "aTop" | "vTop"> & {
+  /** PhysicsConsts.LAT_REF: the fixed lateral scale; a grip (LAT_MAX) retune never moves it. */
+  readonly LAT_REF: number;
+};
 declare const TyreModel: { create(env: TyreEnv): Record<string, unknown> };
 declare const StartLights: GameModuleFactory;
 declare const MarshalPanels: GameModuleFactory;

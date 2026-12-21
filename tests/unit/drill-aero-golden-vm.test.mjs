@@ -107,7 +107,7 @@ test("Aero scope: a dirty-air level change at the same pose rebuilds the wake fo
     // game.js's drivingLineApi(track), rebuilt from the same parts (it is not reachable from the VM).
     const api = vm.runInContext(`(function (trk) { return { id: trk.def.id, total: trk.total, track: trk,
       sample: (s, o) => Tracks.sample(trk, s, o), curvature: (s) => Tracks.curvature(trk, s),
-      lineAt: trk.line ? (s) => TrackLine.at(trk, s) : null, latMax: PhysicsConsts.LAT_MAX, brake: PhysicsConsts.BRAKE,
+      lineAt: trk.line ? (s) => TrackLine.at(trk, s) : null, latMax: PhysicsConsts.LAT_REF, brake: PhysicsConsts.BRAKE,
       accel: 10, vTop: G.vTop(), grip: 1 }; })(G.track)`, Object.assign(g.ctx, { G }));
     let canvases = 0;
     const doc = g.ctx.document, make = doc.createElement.bind(doc);
