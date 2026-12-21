@@ -276,7 +276,7 @@ window.ScreenRegions = (function () {
   screen("home-style", "Home text and buttons", {
     buttons: homePart("#menu-buttons", "All menu buttons"),
     career: homePart("#mb-career", "Career Modes"),
-    retention: homePart("#menu-retention", "Continue and Daily Time Trial"),
+    retention: homePart("#menu-retention", "Daily Time Trial, Evening Run and Weekly Cup"),
     create: homePart("#menu-create", "Studio and designer buttons"),
     utilities: homePart("#menu-secondary", "Settings and utilities"),
     info: homePart("#menu-meta", "Sound and notice"),
