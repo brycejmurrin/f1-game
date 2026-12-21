@@ -378,6 +378,28 @@ test("HELMET and COCKPIT presets seat the free camera in the race camera's drive
   assert.equal(shot(b, "HELMET"), undefined, "the garage keeps its own shot list");
 });
 
+test("#14169 f18: FRAME CAR centres the car in portrait (no 3 m side shift) and keeps landscape's sheet-side offset", () => {
+  const player = { s: 100, x: 0, px: 100, pz: 0, head: 0, yawVis: 0, speed: 0 };   // fx 0, fz 1: the side shift is on x
+  const b = boot({ player });
+  b.G.paused = true;
+  b.win.innerWidth = 393;
+  const aim = (aspect) => { b.G.gfx.aspect = aspect; b.dom.byId("ps-car-frame").click(); return b.restored().target; };
+  b.api.open({ source: "race" });
+  const wide = aim(2);
+  assert.deepEqual([wide[0], wide[2]], [97, 0], "landscape: 3 m toward the free side, left of the side sheet (unchanged)");
+  assert.ok(Math.abs(wide[1] - 2.5) < 1e-9, "landscape keeps the car-height aim");
+  const tall = aim(393 / 852);
+  assert.deepEqual([tall[0], tall[2]], [100, 0], "portrait: no lateral offset; half-width at ~9 m is only ~2.4 m");
+  assert.ok(tall[1] < 2.5, "portrait bottom sheet: aim below the car so it sits in the band above the sheet");
+  b.dom.byId("ps-dock").click();
+  assert.ok(aim(393 / 852)[1] > 2.5, "portrait top sheet: aim above the car so it sits in the band below the sheet");
+  b.dom.byId("ps-collapse").click();
+  assert.ok(Math.abs(aim(393 / 852)[1] - 2.5) < 1e-9, "a folded sheet frees the frame: aim at the car");
+  b.win.innerWidth = 700;
+  assert.deepEqual([aim(0.7)[0], aim(0.7)[1]], [97, 2.5], "a tall window over 640 px keeps the side sheet and its offset");
+  b.api.close(false);
+});
+
 test("a driver's-eye seat rides the placed car instead of reframing to CHASE", () => {
   const player = { s: 100, x: 0, px: 100, pz: 0, head: 0, yawVis: 0, speed: 0 };
   const b = boot({ player });

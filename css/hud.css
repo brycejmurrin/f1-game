@@ -1867,9 +1867,14 @@ body.lt-open:not(.pc-nopanel) .pc-look-wrap {
    LOOK above it, the climb/dive pair as a row on top. Each stacked offset
    includes the actual diameter beneath it and space for its label. */
 @media (orientation: portrait) {
+  /* The column must stop under the fly-cam bar (#pc-bar, top-left, wraps to rows in this strip): without this
+     reserve the climb/dive row sat 53 % under EXIT at 393x852 (#14169). --pc-bar-space = the bar's top offset
+     plus --pc-bar-rows rows of touch buttons and its padding, in the cluster's units. */
   body.lt-open:not(.pc-nopanel) #photo-controls {
+    --pc-bar-rows: 2;
+    --pc-bar-space: calc(14px + var(--pc-bar-rows) * max(var(--tap-min), var(--tap-paint)) + (var(--pc-bar-rows) + 1) * var(--gap));
     --pc-max-diameter: min(calc((100vw - var(--dock-px) - var(--sal)) / var(--pc-control-z) - 20px),
-      calc(((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - 20px - 56px) / 2 - var(--pc-label-space)));
+      calc(((100svh - var(--safe-t) - max(var(--safe-b), var(--dock-pb))) / var(--pc-control-z) - 20px - 56px - var(--pc-bar-space)) / 2 - var(--pc-label-space)));
   }
   /* A portrait bottom-sheet tuner (css/tuner.css) publishes its painted height as --dock-pb (0 for a right rail): the
      column stands on the sheet's top edge instead of the screen's foot. */
