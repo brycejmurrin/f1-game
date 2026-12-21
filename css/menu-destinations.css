@@ -356,6 +356,8 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
 @media (orientation: portrait) and (min-aspect-ratio: 9/10) and (min-width: 900px) {
   :root:not([data-title-btns], [data-title-btnw]) #overlay #menu-buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   :root:not([data-title-btns], [data-title-btnw]) #overlay #menu-buttons #menu-secondary > .bigbtn { flex-basis: 5.5rem; }
+  /* #14215: a ~130 px tile cannot fit a 1em icon beside "CHAMPIONSHIP,": the icon sits above the label. */
+  :root:not([data-title-btns], [data-title-btnw]) #overlay #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore) > .bigbtn { flex-direction: column; gap: .2em; }
 }
 /* On wide desktops the play, explore and create rows line up with the three daily events. */
 @media (pointer: fine) and (orientation: landscape) and (min-width: 1000px) and (min-height: 520px) {
