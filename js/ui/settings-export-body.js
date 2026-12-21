@@ -554,12 +554,15 @@ async function resetGarage() {
   return result;
 }
 
-function migrateSlot(raw) {
+function migrateSlot(raw, flavour) {
   if (raw == null) return null;
   // Clone before migrateCareer: it mutates in place, and export must not
   // rewrite the live Career.data() object sitting in the store cache.
   let copy = raw;
   try { copy = JSON.parse(JSON.stringify(raw)); } catch (_) { return null; }
+  // A flavour-less row takes its key's flavour first: migrateCareer would stamp "driver" on a
+  // career.myteam.N row and the backup gate would refuse the whole file (#14126 R1; #12464 B2).
+  if (flavour && copy && typeof copy === "object" && !Array.isArray(copy) && copy.flavour == null) copy.flavour = flavour;
   const gs = dep.GameStore; if (gs && gs.migrateCareer) return gs.migrateCareer(copy);
   return copy && typeof copy === "object" && !Array.isArray(copy) ? copy : null;
 }
@@ -603,7 +606,7 @@ function collectCareer() {
           if (s != null) raw = JSON.parse(s);
         } catch (_) { raw = null; }
       }
-      const c = futureCareerSlot(raw, f) ? JSON.parse(JSON.stringify(raw)) : migrateSlot(raw);
+      const c = futureCareerSlot(raw, f) ? JSON.parse(JSON.stringify(raw)) : migrateSlot(raw, f);
       if (!c) continue;
       out[k] = c;
       n++;
@@ -691,7 +694,7 @@ async function applyCareer(file, revisions) {
     const skip = () => { skipped++; skippedSlots.add(match[1] + ":" + match[2]); };
     if (futureCareerSlot(bag[k], match[1])) { skip(); continue; }
     if (poisonedCareerMoney(bag[k], match[1])) { skip(); continue; }
-    const c = migrateSlot(bag[k]);
+    const c = migrateSlot(bag[k], match[1]);
     if (!c) { skip(); continue; }
     slots.push({ flavour: match[1], i: Number(match[2]), data: c });
   }
