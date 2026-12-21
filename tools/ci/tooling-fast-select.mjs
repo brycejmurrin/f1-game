@@ -639,9 +639,13 @@ function readPackagePair(opts = {}) {
 /** Source directories a VM-build test reads through a builder it imports, never by name, so no path pin links them
  *  (#13782: tests/unit/scenery-baked-models-pin.test.mjs builds circuits through tools/lib/track-build-vm.cjs; PR #13742
  *  changed js/track/scenery/ and its shards skipped the pin, train #13773 went red on it). A path under a key selects
- *  its tests in `--changed`, and so in the CI guards shards that run the same selection (guardsRanFiles). */
+ *  its tests in `--changed`, and so in the CI guards shards that run the same selection (guardsRanFiles).
+ *  A circuit's own scenery file routes only where a pin fully builds that circuit (#14322): baked-models builds monza,
+ *  cota and singapore, small-carves builds qatar. */
+const SCENERY_PINS = Object.freeze(["tests/unit/scenery-baked-models-pin.test.mjs", "tests/unit/scenery-small-carves-pin.test.mjs"]);
 const VM_BUILD_ROUTES = Object.freeze({
-  "js/track/scenery/": Object.freeze(["tests/unit/scenery-baked-models-pin.test.mjs"]),
+  "js/track/scenery/": Object.freeze([SCENERY_PINS[0]]),
+  ...Object.fromEntries(["monza", "cota", "singapore", "qatar"].map((id) => [`js/circuits/scenery/${id}.js`, SCENERY_PINS])),
 });
 
 /** The VM_BUILD_ROUTES tests one changed path selects. */
