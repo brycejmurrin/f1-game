@@ -148,6 +148,106 @@ export async function openGarageTab(p, tab) {
   await p.waitForSelector(`#cs-options[aria-labelledby="cs-tab-${tab}"] > *`, { state: "attached", timeout: 15000 });
 }
 
+// SETTINGS on one page, by the player's doors: the title button, then the page's rows in order.
+async function openSettingsPage(p, doors, panel, timeout = 15000) {
+  await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout });
+  for (const door of doors) await p.click(door);
+  await p.waitForSelector(`${panel}:not([hidden])`, { timeout });
+}
+
+/** In-page: click `<summary>`s until `foldId` is the only open <details> in `panelSel` (its ancestors stay open). */
+export function isolateFold([panelSel, foldId]) {
+  const panel = document.querySelector(panelSel), want = document.getElementById(foldId);
+  if (!panel || !want || !panel.contains(want)) return false;
+  const press = (d) => [...d.children].find((c) => c.tagName === "SUMMARY")?.click();
+  for (const d of panel.querySelectorAll("details")) if (d.open !== d.contains(want)) press(d);
+  return true;
+}
+
+/** In-page: scroll the fold's summary to the top of its pane, then say whether the fold is shot-ready:
+ *  no other fold open, the summary on screen, and the first row under it inside the window. */
+export function foldFramed([panelSel, foldId]) {
+  const panel = document.querySelector(panelSel), want = document.getElementById(foldId);
+  if (!panel || !want || !want.open) return false;
+  if ([...panel.querySelectorAll("details")].some((d) => d.open && !d.contains(want) && !want.contains(d))) return false;
+  const summary = [...want.children].find((c) => c.tagName === "SUMMARY");
+  summary.scrollIntoView({ block: "start", behavior: "instant" });
+  const inside = (r) => r.height > 0 && r.top >= -1 && r.top + Math.min(r.height, 24) <= innerHeight;
+  const body = summary.nextElementSibling;
+  // The first painted row: the body itself for a flat fold, its first laid-out child for a wrapped one.
+  const kids = body ? [...body.children].filter((c) => c.getBoundingClientRect().height > 0) : [];
+  const row = body?.getAttribute("role") === "group" || body?.id === "adv-extra" ? kids[0] : body;
+  return !!row && inside(summary.getBoundingClientRect()) && inside(row.getBoundingClientRect());
+}
+
+/** One settings fold open and framed. Throws when it never gets there, so a closed fold is never filed as its shot. */
+export async function openFold(p, panelSel, foldId, timeout = 15000) {
+  // The METRICS, CAMERA FEEL and COCKPIT folds mount when their owners load, after the panel shows.
+  await p.waitForSelector(`${panelSel} #${foldId}`, { state: "attached", timeout });
+  if (!(await p.evaluate(isolateFold, [panelSel, foldId]))) throw new Error(`fold #${foldId} is not in ${panelSel}`);
+  await p.waitForFunction(foldFramed, [panelSel, foldId], { polling: 100, timeout });
+}
+
+// Every settings fold with its own archive shot: [id, name, page doors, panel, <details> id] (#13736 S3).
+const AUDIO = [["#pm-audio"], "#audioset"], DRIVING = [["#pm-open-driving"], "#pm-panel-driving"];
+const DISPLAY = [["#pm-open-display"], "#pm-panel-display"];
+const SETTINGS_FOLDS = [
+  ["audioset-music", "Music & sound — music", ...AUDIO, "as-music-details"],
+  ["audioset-sound", "Music & sound — sound", ...AUDIO, "as-sound-details"],
+  ["audioset-radio", "Music & sound — team radio", ...AUDIO, "as-radio-details"],
+  ["audioset-announcer", "Music & sound — announcer", ...AUDIO, "as-ann-details"],
+  ["audioset-engine", "Music & sound — engine tone", ...AUDIO, "as-engine-details"],
+  ["audioset-tracks", "Music & sound — your tracks", ...AUDIO, "as-tracks-details"],
+  ["settingsdriving-aids", "Settings — driving aids fold", ...DRIVING, "adv-aids-details"],
+  ["settingsdriving-braking", "Settings — braking cues", ...DRIVING, "pm-braking-cues"],
+  ["settingsdisplay-hud", "Settings — HUD layout", ...DISPLAY, "pm-hud-details"],
+  ["settingsdisplay-metrics", "Settings — metrics", ...DISPLAY, "pm-metrics-details"],
+  ["settingsdisplay-camfeel", "Settings — camera feel", ...DISPLAY, "pm-camfeel"],
+  ["settingsdisplay-cockpit", "Settings — cockpit", ...DISPLAY, "pm-cockpit"],
+  ["advanced-more", "Advanced — input tuning & car handling", ["#pm-open-controls", "#pm-advanced"], "#advanced", "adv-details"],
+];
+
+// The livery editor's area tabs (js/garage/livery-design-editor.js AREAS), minus their labels (#13736 G6).
+const LIVERY_AREAS = ["quick", "body", "cover", "wings", "fin", "marks", "cockpit", "wheels", "running", "helmet"];
+
+/** In-page: bring the area's tab to the top of the sheet, then say whether one of its controls is really on screen.
+ *  At rest a landscape phone shows only the pane's heading above the pinned CANCEL / SAVE row. */
+export function liveryAreaFramed(area) {
+  const tab = document.getElementById("cs-liv-tab-" + area), pane = document.getElementById("cs-liv-pane-" + area);
+  if (!tab || !pane || pane.hidden) return false;
+  const strip = tab.parentElement, controls = [...pane.querySelectorAll("button, input, select")];
+  // Only the strip moves sideways: scrollIntoView on the tab also shifted the whole sheet a few px.
+  const top = (el, block) => {
+    el.scrollIntoView({ block, inline: "nearest", behavior: "instant" });
+    for (let e = strip.parentElement; e; e = e.parentElement) if (e.scrollLeft) e.scrollLeft = 0;
+  };
+  const painted = () => controls.some((el) => {
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const hit = r.width > 0 && r.height > 0 ? document.elementFromPoint(x, y) : null;
+    return !!hit && (hit === el || el.contains(hit) || !!el.closest("label")?.contains(hit));
+  });
+  const t = tab.getBoundingClientRect(), s = strip.getBoundingClientRect();
+  strip.scrollTo({ left: strip.scrollLeft + t.left + t.width / 2 - (s.left + s.width / 2), behavior: "instant" });
+  top(strip, "start");
+  if (painted()) return true;
+  // A long blurb (HELMET) fills a short sheet: move on to the first control.
+  const first = controls.find((el) => el.getBoundingClientRect().height > 0);
+  if (first) top(first, "center");
+  return painted();
+}
+
+/** GARAGE → LIVERY → CREATE → one area tab. The editor remembers its last tab, so the tab is always pressed. */
+export async function openLiveryArea(p, area, timeout = 15000) {
+  await openGarageTab(p, "livery");
+  await p.waitForSelector(".cs-liv-create", { state: "attached", timeout });
+  await p.evaluate(() => document.querySelector(".cs-liv-create").click());
+  await p.waitForSelector(`#cs-liv-tab-${area}`, { state: "attached", timeout });
+  await p.evaluate((id) => document.getElementById(id).click(), `cs-liv-tab-${area}`);
+  await p.waitForSelector(`#cs-liv-tab-${area}[aria-selected="true"]`, { state: "attached", timeout });
+  await p.waitForSelector(`#cs-liv-pane-${area}:not([hidden])`, { timeout });
+  await p.waitForFunction(liveryAreaFramed, area, { polling: 100, timeout });
+}
+
 // DATA HUB on one tab, settled (#13909 m1): the hub's own done signal, not a
 // sleep. #dh-panel names the tab it shows (aria-labelledby) and holds
 // aria-busy="true" while that tab's load is in flight (#13930); a settled
@@ -735,6 +835,20 @@ export const SCREENS = [
         await p.waitForSelector("#shift-up:not([hidden])", { timeout: 15000 });
       }
       await p.waitForTimeout(600); /* wait: the touch docks rebuild for manual gears */ } },
+
+  // ---- states behind a fold, a search or an editor tab (#13734, #13736) ----
+  // After their base cells: a fold stays open for the rest of the boot, and `audioset` shoots them closed.
+  ...SETTINGS_FOLDS.map(([id, name, doors, panel, fold]) => ({ id, view: panel, name, root: "#pmsettings", open: async (p) => {
+      await openSettingsPage(p, doors, panel);
+      await openFold(p, panel, fold); } })),
+
+  { id: "settings-search", view: "#pm-settings-index", name: "Settings — search results", root: "#pmsettings", open: async (p) => {
+      await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 });
+      await p.fill("[data-settings-search] input", "brake");
+      await p.waitForSelector("[data-settings-search] [data-setting-result]", { timeout: 15000 }); } },
+
+  ...LIVERY_AREAS.map((area) => ({ id: "garagelivery-" + area, view: "#cs-liv-pane-" + area, name: "Livery editor — " + area,
+    root: "#carsetup", open: async (p) => { await openLiveryArea(p, area); } })),
 ];
 
 export const OVERLAY_IDS = [

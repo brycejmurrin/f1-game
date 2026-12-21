@@ -16,6 +16,12 @@ export const SCREEN_IDS = Object.freeze([
   "dataschedule", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
   "datastandings", "dataresults", "datalive", "dataexport", "resultsseason", "hudtouch", "hudbuttons",
   "garagewheels", "hudmanual",
+  "audioset-music", "audioset-sound", "audioset-radio", "audioset-announcer", "audioset-engine",
+  "audioset-tracks", "settingsdriving-aids", "settingsdriving-braking", "settingsdisplay-hud",
+  "settingsdisplay-metrics", "settingsdisplay-camfeel", "settingsdisplay-cockpit", "advanced-more",
+  "settings-search", "garagelivery-quick", "garagelivery-body", "garagelivery-cover", "garagelivery-wings",
+  "garagelivery-fin", "garagelivery-marks", "garagelivery-cockpit", "garagelivery-wheels",
+  "garagelivery-running", "garagelivery-helmet",
 ]);
 
 export function listScreenIds() {
