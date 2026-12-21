@@ -82,7 +82,13 @@
   #sel-inner { --sheet-w: min(var(--menu-fit-sheet-wide, 1360px), calc(100vw - 80px)); }
 }
 #sel-car { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--gap) * 0.15); min-width: 0; }
-#sel-car small { font-size: var(--fs-micro); font-style: normal; color: var(--dim); max-width: 100%; overflow-wrap: anywhere; white-space: normal; text-align: center; }
+/* #14213 (archive#117 f33): ONE LINE. A wrapping team name grew CHANGE CAR to 3 lines (57 px,
+   desktop 84) beside 44 px BACK and GO; the full name stays in the button's aria-label. */
+#sel-car small { font-size: var(--fs-micro); font-style: normal; color: var(--dim); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+/* The select foot stretches its three buttons to one shared height (the global .sheet-foot
+   centres them, which only centred the mismatch). Scoped here, not in css/components.css. */
+#sel-inner > .sheet-foot { align-items: stretch; }
+#sel-inner > .sheet-foot > .bigbtn { min-height: var(--tap); }
 #sel-track-count { letter-spacing: var(--ls-2); }
 /* The body is a flex column that does NOT scroll: shelf, then hero section.
    The section is the vertical scroller when its caption does not fit. */
@@ -458,12 +464,17 @@
   /* 2. BESIDE — wide-shaped only; a tall 800px tablet keeps the stack. */
   #sel-inner:not([data-shape="tall"]) #sel-track-preview {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
     align-content: stretch;
   }
   #sel-inner:not([data-shape="tall"]) #sel-hero {
     aspect-ratio: auto; max-height: none; height: 100%; align-self: stretch;
+    grid-column: 1; grid-row: 1 / -1;
   }
+  /* The numbers scroll in row 1 of the right column; the doors are pinned under them (#14213). */
+  #sel-inner:not([data-shape="tall"]) #sel-preview-info { grid-column: 2; grid-row: 1; }
+  #sel-inner:not([data-shape="tall"]) #sel-detail-chip { grid-column: 2; grid-row: 2; justify-self: stretch; }
+  #sel-inner:not([data-shape="tall"]) #sel-edit-chip { grid-column: 2; grid-row: 3; justify-self: stretch; }
   /* The numbers scroll in their own column if they must, so the still never
      shrinks to make room for a long list. */
   #sel-inner:not([data-shape="tall"]) #sel-preview-info {
@@ -644,6 +655,22 @@
 }
 #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-rec { display: none; }
 #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-detail-chip { flex: 0 0 auto; align-self: center; margin-left: auto; pointer-events: auto; }
+/* #14213: the doors left the band's scroller. They ride the band's end corner in two `auto`
+   columns (EDIT's is 0 wide when absent) while the still and the band span all three; the band
+   keeps a chip's height so its gradient still backs them. Explicit rows undo the BESIDE placement
+   for a short desktop window that is both compact and beside. */
+#sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-track-preview { grid-template-columns: minmax(0, 1fr) auto auto; }
+#sel-inner[data-density="compact"]:not([data-shape="tall"]) :is(#sel-hero, #sel-preview-info) { grid-column: 1 / -1; grid-row: 1; }
+#sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-info {
+  min-height: calc(max(var(--chip-h), var(--tap)) + var(--gap) * 0.9);
+}
+#sel-inner[data-density="compact"]:not([data-shape="tall"]) :is(#sel-detail-chip, #sel-edit-chip) {
+  grid-row: 1; position: relative; z-index: 3;
+  align-self: end; margin: 0 calc(var(--gap) * 0.5) calc(var(--gap) * 0.45) 0;
+}
+#sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-detail-chip { grid-column: 2; }
+#sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-edit-chip { grid-column: 3; }
+#sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-track-preview > .sel-chip:last-child { margin-inline-end: var(--pad); }
 /* After the meta rules above, which it must beat at equal specificity.
    A SHORT ROOM (C, the Safari tab: the hero is what 283 CSS px leave, ~70 own)
    has no height for a band under the caption: the numbers go (CIRCUIT DETAIL
@@ -654,6 +681,7 @@
     padding: 0; background: none; border-radius: 0;
   }
   #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-meta { display: none; }
+  #sel-inner[data-density="compact"]:not([data-shape="tall"]) :is(#sel-detail-chip, #sel-edit-chip) { align-self: start; margin-block: calc(var(--gap) * 0.45) 0; }
 }
 /* PORTRAIT PHONE: THE ACTION BAR WAS A THIRD OF THE SHEET. MEASURED
    (layout-audit, ios-iphone-portrait 393x659, 2026-10-05, tip a7d27757f):
@@ -684,7 +712,6 @@
     padding: calc(var(--gap) * 0.6) calc(var(--gap) * 0.8) calc(var(--gap) * 0.6) var(--gap);
     white-space: normal;
   }
-  #sel-inner #sel-car small { white-space: normal; overflow-wrap: anywhere; }
   /* ~500 width is often still data-density=normal (--compact-at is a HEIGHT
      floor). Let the stats values wrap instead of TURNS 1.. / 3.04… */
   #sel-inner #sel-preview-meta dd {
@@ -756,9 +783,11 @@
    visibility, not display: the canvas keeps its box, so nothing re-flows and
    the next refit on a taller hero brings it straight back. */
 #sel-hero { container: sel-hero / size; }
-@container sel-hero (max-height: 110px) {
-  #sel-preview-map { visibility: hidden; }
-}
+/* #14213 (archive#117 f32): the old `@container sel-hero (max-height: 110px)` asked the HERO's
+   height (127 px in Bryce landscape) — not the band left after the caption and the numbers, so
+   the outline shrank to 22x32 instead of hiding. fitPreviewMapBand (js/ui/select-screen.js)
+   measures that band and stamps data-map="off" when its short side is under the floor. */
+#sel-preview-map[data-map="off"] { visibility: hidden; }
 /* NO BOX UNTIL THE FIRST DRAW. The shell's canvas carries width="520"
    height="300" (the attribute default), and js/ui/select-screen.js only fits
    and draws it once the hero has a size — after the open's double-rAF /
@@ -866,6 +895,10 @@
   opacity: 0.85;
 }
 #sel-detail-chip { align-self: flex-start; }
+/* The doors (#14213): CIRCUIT DETAIL (+ EDIT, inserted after it) are #sel-track-preview's own grid
+   items, outside the numbers' scroller — their own rows when stacked, the beside column's foot, the
+   lower-third band's corner on a phone (rules above). */
+#sel-track-preview > .sel-chip { justify-self: start; }
 /* Compact: the extras go — the badges, the elevation strip, the label — and
    the caption steps down a rung so a 393px-tall phone keeps the still. */
 #sel-inner[data-density="compact"] #sel-preview-facts { display: none; }
