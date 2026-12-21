@@ -14,7 +14,10 @@
  *   - a hint across the seam: the same bounds (the hint is wrapped, the window folds over n);
  *   - a hint a half lap away: the ±16-node window cannot contain the point, so project() lands
  *     nowhere near it. That is the contract (the caller drops a rejected hint and re-queries
- *     without one, which recovers exactly), pinned so a change to it is a deliberate one.
+ *     without one, which recovers exactly), pinned so a change to it is a deliberate one;
+ *   - Monaco's hairpin, wide on the inside, and a hint 120 m off: the two cases that need the
+ *     continuity term and the local window. Three gating rows of tests/data/mutants.json
+ *     (m-projection-*) break project() and must turn these red (#14043).
  *
  * Run: node --test tests/unit/track-project-hints.test.mjs
  */
@@ -32,12 +35,12 @@ const tracks = new Map(CIRCUITS.map((id) => [id, T.build(T.LIST.find((t) => t.id
 const wrapDelta = (d, L) => { d %= L; if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; };
 
 /** Project a world point built at (s, lat); hint(s) picks the hint (or undefined for none). */
-function sweep(track, ss, hint) {
+function sweep(track, ss, hint, lats = LATS) {
   const L = track.total, smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0] };
   let worstS = 0, worstLat = 0, minS = Infinity;
   for (const s0 of ss) {
     const s = ((s0 % L) + L) % L;
-    for (const lat of LATS) {
+    for (const lat of lats) {
       T.sample(track, s, smp);
       const p = T.project(track, smp.p[0] + smp.r[0] * lat, smp.p[2] + smp.r[2] * lat, hint(s, L));
       const es = Math.abs(wrapDelta(p.s - s, L));
@@ -103,3 +106,20 @@ for (const id of CIRCUITS) {
     }
   });
 }
+
+// On the inside of the hairpin both legs are about equally near the point, so distance alone picks
+// the wrong one: only CONT·Δs² keeps the answer on the hinted leg.
+test("monaco hairpin: wide on the inside, the true hint keeps project() on its own leg", () => {
+  const r = sweep(tracks.get("monaco"), [1226, 1227, 1228, 1229, 1230], (s) => s, [-12, -10]);
+  assert.ok(r.worstS < 6, `arc error ${r.worstS.toFixed(2)} m: project() took the other leg`);
+});
+
+// 120 m is past the window (±16 nodes) but near enough that the continuity penalty alone would
+// not keep a whole-track search off the point, which the half-lap test above cannot show.
+test("monaco: a hint 120 m off cannot find the point, because the search window is local", () => {
+  const track = tracks.get("monaco");
+  for (const off of [120, -120]) {
+    const r = sweep(track, lap(track), (s) => s + off, [0]);
+    assert.ok(r.minS > 30, `hint ${off} m: landed ${r.minS.toFixed(1)} m from the truth, so the search is not local`);
+  }
+});

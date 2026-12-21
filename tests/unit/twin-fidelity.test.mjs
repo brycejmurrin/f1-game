@@ -55,7 +55,11 @@ test("a twin that sleeps through a mutant FAILS, and a missing test never reads 
 
 test("the open questions keep their evidence rather than being deleted", () => {
   const open = MATRIX.openQuestions || [];
-  assert.ok(open.length > 0, "the projection finding must not vanish silently");
+  // #14043 closed the projection question: its three mutants gate now, and must keep gating.
+  for (const id of ["m-projection-cont-zero", "m-projection-cont-inverted", "m-projection-window-global"]) {
+    assert.ok(MUTANTS.some((m) => m.id === id), `${id} must gate: the projection finding must not vanish silently`);
+  }
+  assert.deepEqual(open.filter((q) => /projection/.test(q.id)), [], "the projection question is answered, not open");
   for (const q of open) {
     assert.ok(q.finding && q.measured && q.sowhat, `${q.id} must keep finding/measured/sowhat`);
     assert.ok(!MUTANTS.some((m) => m.id === q.id), `${q.id} cannot both gate and be open`);
