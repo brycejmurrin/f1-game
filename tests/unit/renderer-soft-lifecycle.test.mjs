@@ -646,6 +646,49 @@ test("all renderers share zero/reveal, orientation, and UI-scale CSS-size semant
   }
 });
 
+test("CanvasCssSize ends the settle window once two reads agree on the reflowed box (#14259 L3)", () => {
+  const listeners = new Map();
+  const window = { innerWidth: 852, innerHeight: 393, addEventListener(t, fn) { listeners.set(t, fn); }, removeEventListener() {} };
+  const load = (globals) => {
+    const ctx = vm.createContext({ window, Number, Math, ...globals });
+    vm.runInContext(read("js/render/shared/canvas-css-size.js"), ctx, { filename: absSrc("js/render/shared/canvas-css-size.js") });
+    return vm.runInContext("CanvasCssSize", ctx);
+  };
+  const CanvasCssSize = load({ ResizeObserver: class { observe() {} disconnect() {} } });
+  let w = 852, h = 393, reads = 0;
+  const canvas = {};
+  Object.defineProperties(canvas, {
+    clientWidth: { get() { reads++; return w; } },
+    clientHeight: { get() { reads++; return h; } },
+  });
+  const cache = CanvasCssSize.create(canvas, { settleFrames: 30 });
+  cache.read(); cache.read();
+  const steady = reads;
+  // Rotation whose reflow lands one frame late: the stale box, then the new one twice, then the window closes.
+  window.innerWidth = 393; window.innerHeight = 852; listeners.get("orientationchange")();
+  cache.read();
+  w = 393; h = 852;
+  assert.deepEqual({ ...cache.read() }, { width: 393, height: 852 });
+  cache.read();
+  const settled = reads;
+  assert.equal(settled - steady, 6, "three reads: the stale box and two agreeing reflowed ones");
+  for (let i = 0; i < 40; i++) cache.read();
+  assert.equal(reads, settled, "no clientWidth read once two reads agree");
+
+  // A viewport change that never moves the canvas box keeps the bounded window (the reflow may still be coming).
+  window.innerWidth = 400; listeners.get("resize")();
+  for (let i = 0; i < 40; i++) cache.read();
+  assert.equal((reads - settled) / 2, 30, "an unchanged box reads for the whole window, then stops");
+
+  // No ResizeObserver: nothing would catch a two-step reflow, so the window runs its full length.
+  const bare = load({}).create(canvas, { settleFrames: 30 });
+  bare.read();
+  window.innerWidth = 852; window.innerHeight = 393; w = 852; h = 393;
+  const before = reads;
+  for (let i = 0; i < 40; i++) bare.read();
+  assert.equal(reads - before, 30 * 2, "no observer: agreeing reflowed reads do not close it; the whole 30-frame window runs");
+});
+
 test("TLX picks its backend on what three will BIND, not on navigator.gpu existing", () => {
   // The see-through car on three.js. bootRenderer only supplies its own
   // `alpha: false` WebGL2 context when `forceWebGL` is set — and the file's own

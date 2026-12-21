@@ -10,6 +10,10 @@ const CanvasCssSize = (() => {
     const win = typeof window !== "undefined" ? window : null;
     let width = 0, height = 0, dirty = true;
     let viewportW = -1, viewportH = -1, recheck = 0;
+    // The settle window ends early (#14259 L3) once two consecutive reads inside it agree on a box that differs
+    // from the one before the viewport change: the reflow has landed. Only with a ResizeObserver on the canvas, which
+    // catches a later (two-step) reflow; without one, or for a box that never changes, the window runs its length.
+    let fromW = 0, fromH = 0, lastW = -1, lastH = -1;
     let watched = false, observer = null;
     const size = { width: 0, height: 0 };
 
@@ -36,17 +40,21 @@ const CanvasCssSize = (() => {
         if (vw !== viewportW || vh !== viewportH) {
           const first = viewportW < 0;
           viewportW = vw; viewportH = vh;
-          if (!first) recheck = settleFrames;
+          if (!first && settleFrames > 0) { recheck = settleFrames; fromW = width; fromH = height; lastW = lastH = -1; }
         }
       }
       // Zero means hidden or not laid out. Never cache it as a lasting 1x1
       // surface; a reveal must self-correct even if no observer is available.
       if (!watched) dirty = true;
       if (dirty || width <= 0 || height <= 0 || recheck > 0) {
-        if (recheck > 0) recheck--;
         width = canvas ? Number(canvas.clientWidth) || 0 : 0;
         height = canvas ? Number(canvas.clientHeight) || 0 : 0;
         dirty = false;
+        if (recheck > 0) {
+          recheck--;
+          if (observer && width === lastW && height === lastH && width > 0 && height > 0 && (width !== fromW || height !== fromH)) recheck = 0;
+          lastW = width; lastH = height;
+        }
       }
       size.width = width; size.height = height;
       return size;
