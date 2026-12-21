@@ -70,7 +70,7 @@ const TouchButtonSettings = (() => {
     name.oninput = () => { if (review) say(""); };
     const actions = element("div", "", "balanced-row");
     actions.append(apply, save, update, remove);
-    fold.append(element("summary", "Button profiles"));
+    fold.append(element("summary", "Button profiles", "adv-more-btn"));
     if (modes.length > 1) {
       for (const item of modes) modeSelect.appendChild(option(item.id, item.name));
       modeSelect.value = mode.id;

@@ -1612,3 +1612,33 @@ test("OFF and MUTED in Settings summaries clear AA on phone sheet colours with b
     }
   }
 });
+
+test("#14216 f38: every <summary> in the pause settings panes and the touch-button builder carries adv-more-btn", () => {
+  const start = HTML.indexOf('<section id="pm-panel-');
+  const panes = HTML.slice(start, HTML.indexOf("</dialog>", start));
+  const tags = [...panes.matchAll(/<summary\b[^>]*>/g)].map((m) => m[0]);
+  const plain = (t) => !/\bclass="[^"]*\badv-more-btn\b/.test(t);
+  assert.notEqual(panes.indexOf('<summary class="adv-more-btn">Compare throttle modes</summary>'), -1, "the throttle fold is in the panes, styled");
+  assert.deepEqual(tags.filter(plain), [], "one accordion style across the settings folds");
+  // The builder, run: every <summary> touch-button-settings.js makes carries the class.
+  const builder = code("js/ui/touch-button-settings.js");
+  const built = [...builder.matchAll(/element\("summary"[^)]*\)/g)].map((m) => m[0]);
+  const named = [...builder.matchAll(/(\w+) = document\.createElement\("summary"\)/g)].map((m) => m[1]);
+  assert.deepEqual({ built: built.length > 0, bare: built.filter((c) => !/"adv-more-btn"/.test(c)),
+    unclassed: named.filter((v) => !new RegExp(`\\b${v}\\.className = "adv-more-btn"`).test(builder)) },
+  { built: true, bare: [], unclassed: [] });
+});
+
+test("#14216 f39: rail-mode contents links (How to Play, Guide, History) are flat tabs, not 60px pills", () => {
+  const overlays = cssRules(readCssSource("css/overlays.css")), career = cssRules(readCssSource("css/career.css"));
+  const rail = [
+    [overlays, /^#howtoplay-inner\[data-shape="wide"\]:not\(\[data-density="compact"\]\) > #htp-contents a$/],
+    [career, /#career-guide \.sheet\[data-shape="wide"\]:not\(\[data-density="compact"\]\) > #cg-contents a,\s*#career-history \.sheet\[data-shape="wide"\]:not\(\[data-density="compact"\]\) > #ch-contents a/],
+  ];
+  const got = rail.map(([rules, sel]) => [decl(rules, sel, "border-radius"), decl(rules, sel, "min-height")]);
+  assert.deepEqual(got, [["var(--r-sm)", "var(--tap-min)"], ["var(--r-sm)", "var(--tap-min)"]], "rail corners and height");
+  // Compact density turns a wide sheet back into a strip: no --r-sm contents-link rule may reach it.
+  const leaks = [...overlays, ...career].filter((r) => /contents a\b/.test(r.selector) && /--r-sm/.test(r.decls.get("border-radius") || "") && !/:not\(\[data-density="compact"\]\)/.test(r.selector));
+  assert.deepEqual(leaks.map((r) => r.selector), []);
+  assert.equal(decl(overlays, /^#htp-contents a, #cg-contents a, #ch-contents a$/, "border-radius"), "var(--r-pill)", "strip mode keeps the pill");
+});

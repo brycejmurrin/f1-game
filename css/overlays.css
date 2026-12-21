@@ -537,6 +537,10 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   border-right: 1px solid var(--wash-hover);
 }
 #howtoplay-inner[data-shape="wide"] > #htp-contents > :first-child { margin-inline-start: 0; }
+/* Rail links (#14216 f39): the strip pill became a 60px stadium in the rail, so
+   only 4 of 8 fitted on the phone. The rail stacks flat tabs; strips (compact density
+   turns a wide sheet back into one) keep the pill. */
+#howtoplay-inner[data-shape="wide"]:not([data-density="compact"]) > #htp-contents a { min-height: var(--tap-min); border-radius: var(--r-sm); }
 /* The jump strip in the other shapes: room past the last chip so it can scroll
    clear of the sheet edge. Its "more to pan" edge is ScrollFade's .sf-l / .sf-r
    (js/ui/scroll-fade.js lists #htp-contents), not a static mask: a fixed mask
