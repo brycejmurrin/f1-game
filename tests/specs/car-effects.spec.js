@@ -62,6 +62,8 @@ test.describe("Car runtime effects", () => {
       gridLights: expect.any(Boolean),
       gridStrobe: expect.any(Boolean),
     }));
+    // The boost flame has no race draw, so the hook reports no constant for it (#14037 member 3).
+    expect(await effects(page)).not.toHaveProperty("boostFlame");
   });
 
   test("ERS deployment lights the deploy lamp", async ({ page }) => {
