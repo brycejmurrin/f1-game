@@ -454,12 +454,13 @@ for (const c of HOME_FIT) {
       await page.goto("/");
       await waitTitle(page);
       if (c.scale) await page.evaluate((p) => window.__apex.uiScale(p), c.scale);
-      // Settled = the scroller's geometry and the density class held for 20 frames in a row.
+      // Settled = the scroller's geometry and the density class held for 20 frames in a row,
+      // counted only once no SheetShape late pass (SETTLE_MS, to 1500 ms after a viewport event) is still due.
       await page.evaluate(() => new Promise((done) => {
         let last = "", stable = 0;
         const tick = () => {
           const key = document.getElementById("menu-buttons").scrollHeight + "/" + document.body.dataset.density;
-          if (key === last) { if (++stable >= 20) return done(); } else { stable = 0; last = key; }
+          if (key === last && !window.SheetShape.settled().pending) { if (++stable >= 20) return done(); } else { stable = 0; last = key; }
           requestAnimationFrame(tick);
         };
         tick();
