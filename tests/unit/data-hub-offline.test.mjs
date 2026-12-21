@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { makeDom } from '../helpers/mini-dom.mjs';
 import { absSrc } from "../helpers/abs-src.mjs";
 
-function harness(online) {
+function harness(online, { loadTelemetry } = {}) {
   const dom = makeDom();
   let now = Date.now(), calls = 0, staleSeq = 0, staleEvent = null;
   const pending = [];
@@ -21,7 +21,7 @@ function harness(online) {
     DataSchedule: create({ loadSchedule: () => { calls++; return new Promise((resolve, reject) => pending.push({resolve, reject})); } }),
     DataStandings: create({ loadStandings: empty }), DataResults: create({ loadResults: empty }),
     DataLive: create({ loadLive: empty, stopLiveAuto() {}, disarmLiveAuto() {} }),
-    DataTelemetry: create({ loadTelemetry: empty, closeTelemPopup() {} }),
+    DataTelemetry: create({ loadTelemetry: loadTelemetry ? () => loadTelemetry(dom.document) : empty, closeTelemPopup() {} }),
     DataRealRace: create({ loadRealRace: empty, cancel() {} }), DataExport: create({ loadExport: empty }) });
   for (const file of ['js/ui/dom.js', 'js/data/tab-utils.js', 'js/data/session-select.js', 'js/data/hub.js']) {
     vm.runInContext(fs.readFileSync(new URL('../../' + file, import.meta.url), 'utf8'), ctx, { filename: absSrc(file) });
@@ -176,4 +176,26 @@ test('a tab showing feed data carries the data-source line with the licence', as
   assert.equal(text, 'Data: Jolpica F1, CC BY-NC-SA 4.0 · unofficial, non-commercial');
   const links = src.querySelectorAll('a');
   assert.deepEqual(links.map((a) => a.href), ['https://github.com/jolpica/jolpica-f1', 'https://creativecommons.org/licenses/by-nc-sa/4.0/']);
+});
+
+// #14167 f3: a split tab's credit lives INSIDE its .dh-split (compact landscape's
+// grid sets it under the right pane); as a sibling of the split it took 78 px off
+// the rail. A revisit repaints it once, not twice.
+test('a split tab keeps its footnote and source line inside .dh-split, once per visit', async () => {
+  const h = harness(true, { loadTelemetry: (doc) => {
+    const wrap = doc.createElement('div'); wrap.className = 'dh-tabbody dh-split';
+    for (const c of ['dh-split-L', 'dh-split-R']) { const p = doc.createElement('div'); p.className = c; wrap.appendChild(p); }
+    return Promise.resolve(wrap);
+  } });
+  h.hub.open('telemetry'); await h.flush();
+  const split = h.panel().querySelector('.dh-split');
+  assert.ok(split, 'the telemetry split painted');
+  const direct = h.panel().children;
+  assert.ok(!direct.some((n) => n.classList.contains('dh-footnote') || (n.dataset && n.dataset.feed)),
+    'neither footer line is a sibling of .dh-split');
+  const tail = () => split.children.slice(2);
+  assert.deepEqual(tail().map((n) => n.classList.contains('dh-footnote') ? 'footnote' : n.dataset.feed), ['footnote', 'openf1'],
+    'L, R, then the freshness footnote and the OpenF1 credit');
+  h.hub.close(); h.hub.open('telemetry'); await h.flush();
+  assert.equal(split.children.length, 4, 'a cached revisit replaces the footer rather than stacking a second one');
 });

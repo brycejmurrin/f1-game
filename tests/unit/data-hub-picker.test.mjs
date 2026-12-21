@@ -830,7 +830,7 @@ test("developer export stays directly reachable outside player tab navigation", 
   assert.equal(strip.children.length, 6);
   assert.ok(strip.children.every((n) => n.getAttribute("role") === "tab"));
   h.DataHub.open("export"); await h.drain();
-  assert.equal(exp.parentNode.open, true);
+  assert.ok(!exp.parentNode.open, "#14167 f14: EXPORT as the page leaves ⋯ shut (open, it padded the head)");
   assert.equal(h.content().getAttribute("role"), "region");
   assert.equal(h.content().getAttribute("aria-labelledby"), exp.id);
   h.tab("schedule"); await h.drain();
@@ -1281,4 +1281,19 @@ test("the head's DOM order is the screen order: title, ⋯, ✕, then the tab st
   const strip = head.children[head.children.length - 1];
   assert.equal(strip.getAttribute("data-sf-strip"), "", "tagged for ScrollFade's strip fade and snap");
   assert.ok(cls.indexOf("dh-developer-tools") >= 0 && cls.indexOf("dh-developer-tools") < cls.length - 2, "⋯ comes before ✕ on row 1");
+});
+
+// #14167 f14: choosing GPS TRACE EXPORT from the open ⋯ menu shuts the menu (open,
+// its padding dropped ✕ 26 px below ⋯) and hands focus to ⋯, the export's door.
+test("picking EXPORT from the open ⋯ menu shuts it and keeps focus on ⋯", async () => {
+  const h = harness();
+  h.DataHub.open("schedule"); await h.drain();
+  const exp = h.root.find((n) => n.id === "dh-tab-export");
+  const menu = exp.parentNode, summary = menu.firstChild;
+  assert.equal(summary.tagName, "SUMMARY");
+  menu.open = true; exp.focus();
+  exp.dispatch("click"); await h.drain();
+  assert.equal(h.content().getAttribute("aria-labelledby"), exp.id, "EXPORT is the page");
+  assert.equal(menu.open, false, ".dh-developer-tools is closed once EXPORT shows");
+  assert.equal(h.document.activeElement, summary, "focus stays on the menu's ⋯, not a hidden button");
 });

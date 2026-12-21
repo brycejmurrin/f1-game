@@ -201,3 +201,14 @@ test("a scoped paint that empties the queue cancels the flush instead of widenin
   assert.equal(r.hits("b", 1001, 2000), 0, "the other layer is not measured either");
   assert.equal(r.hits("a", 1010, 1010), 1, "the scoped paint itself still measured A");
 });
+
+// #14167 f3: the Live/Telemetry rail (.dh-split-L) is its own scroller in compact
+// landscape; as no fade target its Session and 22 driver chips read as absent.
+test("the Data Hub split rail .dh-split-L is a fade target", () => {
+  const r = rig();
+  let asked = null;
+  r.win.ScrollFade.paintAll({ querySelectorAll: (sel) => { asked = sel; return []; }, matches: () => false });
+  assert.ok(asked, "a scoped paint queries the region selector");
+  const dh = asked.split(",").map((s) => s.trim()).filter((s) => /^\.dh-(split|pick-years)/.test(s));
+  assert.deepEqual(dh, [".dh-pick-years", ".dh-split-L"], "the rail is a region beside .dh-pick-years; R stays the hub's page scroll");
+});

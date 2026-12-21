@@ -205,7 +205,9 @@ body[data-width="wide"][data-density="normal"] .dh-card {
 }
 .sheet-head > .dh-tabs .dh-tab.active { background: none; border-bottom-color: var(--red); color: var(--text); }
 /* ⋯ overflow menu: GPS TRACE EXPORT and other developer tools. */
-.sheet-head > .dh-developer-tools { position: relative; flex: 0 0 auto; align-self: center; margin-inline-start: auto; }
+/* #14167 f14: both head buttons pin to row 1's top (centred, an open ⋯ dropped ✕ 26 px). */
+.sheet-head > .dh-developer-tools { position: relative; flex: 0 0 auto; align-self: start; margin-inline-start: auto; }
+.dh-card > .sheet-head > .dh-close { align-self: start; }
 /* Keep More and Close together when the tabs move below the heading. */
 body[data-density="normal"] .dh-card > .sheet-head :is(.dh-close, .dh-developer-tools > summary) {
   min-width: max(var(--tap), var(--tap-paint));
@@ -1078,11 +1080,7 @@ body[data-width="narrow"] .dh-glabel {
 /* Last Race: hide secondary columns before they can overflow. Driver, position,
    time/status, and points remain. Compact landscape is often still "wide" in
    --wide-at units, so density also drops TEAM. */
-body[data-width="narrow"] .dh-th-team,
-body[data-width="narrow"] .dh-td-team { display: none; }
-body[data-width="narrow"] .dh-th-grid,
-body[data-width="narrow"] .dh-td-grid { display: none; }
-body[data-density="compact"] .dh-th-team,
+body[data-width="narrow"] :is(.dh-td-team, .dh-td-grid),
 body[data-density="compact"] .dh-td-team { display: none; }
 body[data-width="narrow"] .dh-table td,
 body[data-width="narrow"] .dh-table thead th { padding: calc(var(--gap) * 0.5) calc(var(--gap) / 3); }
@@ -1180,8 +1178,9 @@ body[data-density="compact"][data-width="wide"] .dh-race-grid {
    Viewport landscape+max-height could not see UI SIZE. */
 body[data-density="compact"][data-width="wide"] {
   .dh-content.dh-has-split { padding: 0; overflow: hidden; }
+  /* #14167 f3: a grid; the rail spans every row, the credit (hub.js footer) sits under R. */
   .dh-split {
-    flex-direction: row;
+    display: grid; grid-template: minmax(0, 1fr) / auto minmax(0, 1fr);
     flex: 1;
     min-height: 0;
     height: 100%;
@@ -1189,6 +1188,7 @@ body[data-density="compact"][data-width="wide"] {
     gap: 0;
   }
   .dh-split-L {
+    grid-column: 1; grid-row: 1 / span 3; min-height: 0;
     width: 260px;
     flex-shrink: 0;
     overflow-y: auto;
@@ -1199,6 +1199,7 @@ body[data-density="compact"][data-width="wide"] {
     gap: 8px;
   }
   .dh-split-R {
+    grid-column: 2; grid-row: 1; min-height: 0;
     flex: 1;
     overflow-y: auto;
     overscroll-behavior-y: contain; touch-action: manipulation;
@@ -1207,6 +1208,7 @@ body[data-density="compact"][data-width="wide"] {
     min-width: 0;
     gap: 10px;
   }
+  .dh-split > :is(.dh-footnote, .dh-footnote + [data-feed]) { grid-column: 2; padding-inline: var(--gap); }
   .dh-split-L .dh-picker {
     margin-bottom: 0;
     padding-bottom: 8px;

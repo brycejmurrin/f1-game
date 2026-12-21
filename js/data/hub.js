@@ -223,9 +223,9 @@ const DataHub = (function () {
       else return;
       ev.preventDefault();
       // ⋯ is a menu button: Down opens it onto EXPORT; leaving EXPORT shuts it
-      // unless EXPORT is the page (showTab keeps it open then).
+      // (showTab shuts it too once EXPORT is the page, #14167).
       if (to === exportBtn) developerTools.open = true;
-      else if (target === exportBtn && active !== "export") developerTools.open = false;
+      else if (target === exportBtn) developerTools.open = false;
       const id = ev.key === "ArrowUp" || ev.key === "ArrowDown" ? null : ids.find(function (k) { return tabButtons[k] === to; });
       if (id && id !== active) { doorTab = id; showTab(id); }
       if (to !== document.activeElement && to.focus) to.focus();
@@ -382,7 +382,13 @@ const DataHub = (function () {
       }
 
     }
-    if (developerTools && id === "export") developerTools.open = true;
+    // #14167 f14: the ⋯ menu shuts once EXPORT is the page — left open it padded the
+    // head and dropped ✕ below ⋯. Focus that was on EXPORT moves to ⋯, its door.
+    if (developerTools && id === "export" && developerTools.open) {
+      const inMenu = developerTools.contains && developerTools.contains(document.activeElement);
+      developerTools.open = false;
+      if (inMenu && developerTools.firstChild && developerTools.firstChild.focus) developerTools.firstChild.focus();
+    }
     if (contentEl) contentEl.setAttribute("role", id === "export" ? "region" : "tabpanel");
     // Scroll the active tab into view only when the strip actually overflows
     // and the button is clipped — a wrap row (desktop) or a fully-visible
@@ -612,10 +618,19 @@ const DataHub = (function () {
     line.appendChild(el("span", null, " · unofficial, non-commercial"));
     return line;
   }
-  /** The freshness footnote, then the source line: the footer of a tab showing data. */
+  /** The freshness footnote, then the source line: the footer of a tab showing data.
+   *  #14167 f3: a split tab (Live, Telemetry) keeps them INSIDE its .dh-split, the
+   *  node itself, so compact landscape's grid sets them under the right pane rather
+   *  than below the whole split, where they cost the rail 78 px. The panes repaint
+   *  their own children; the split's direct children are only L, R and this footer. */
   function footer(id, st) {
-    contentEl.appendChild(footnote(st.dataAt || st.at, st.offlineCopy));
-    contentEl.appendChild(sourceLine(id));
+    const split = st.node?.classList?.contains?.("dh-split") ? st.node : null;
+    const host = split || contentEl;
+    if (split) Array.from(split.children).forEach(function (n) {   // a revisit's old footer
+      if (n.classList?.contains?.("dh-footnote") || n.dataset?.feed) split.removeChild(n);
+    });
+    host.appendChild(footnote(st.dataAt || st.at, st.offlineCopy));
+    host.appendChild(sourceLine(id));
   }
 
   let lastEmpty = "";
