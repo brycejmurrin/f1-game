@@ -5,7 +5,7 @@ const DataRealRace = (function () {
   const {
     build, trackIdFor, todFor, weatherFor, rainByLap, cautionsFor,
     gridFor, lapBoard, raceBook,
-    fmtLap, fmtGap, pitDuel, traceDetails, SCRIPT_V
+    fmtLap, fmtGap, pitDuel, weatherLabel, traceDetails, SCRIPT_V
   } = DataRealRaceScript;
   const {
     fetchRaw, forgetRaw, cached, provisional, remember, fetchTraces, packTrace, traceGet, tracePut,
@@ -495,7 +495,7 @@ const DataRealRace = (function () {
       const meta = F1API.placeLabel(script.circuit, script.country);
       const winner = script.drivers.find((d) => d.pos === 1);
       head.appendChild(el("div", "dh-lr-meta", [meta, script.dateStart ? fmtDateTime(script.dateStart) : "", script.laps + " laps",
-        winner ? "won by " + winner.name : "", script.cautions.filter((c) => c.level < 4).length + " safety car / VSC", script.weather.toUpperCase()].filter(Boolean).join(" · ")));
+        winner ? "won by " + winner.name : "", script.cautions.filter((c) => c.level < 4).length + " safety car / VSC", (weatherLabel(script) || "weather unavailable").toUpperCase()].filter(Boolean).join(" · ")));
       slot.appendChild(head);
       const playable = !!script.trackId && tracks().some((t) => t.id === script.trackId);
       if (!playable) { slot.appendChild(emptyMsg(NO_TRACK_MSG)); return; }
