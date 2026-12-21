@@ -27,7 +27,7 @@ const PREFIXES = {
 // unrelated edit to either sheet never trips it.)
 const PINS = {
   "css/dialogs.css": [16, "10fbffeae178cee6"],
-  "css/overlays.css": [31, "434cd5c9138510a6"],   // #14002: deliberate re-pin (open pause fold, tray align + RESUME align-self)
+  "css/overlays.css": [32, "ea7e4cc0c46e29a9"],   // #14143: deliberate re-pin (PAUSE LAYOUT help short-phone ::after note)
 };
 const slice = (f) => flatRules(read(f)).filter((r) => PREFIXES[f].some((p) => r[1] && r[1].includes(p)));
 
