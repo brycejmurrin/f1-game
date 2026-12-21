@@ -337,8 +337,9 @@ test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race us
   for (const line of GAME.matchAll(/^.*quali\.clear\(true\).*$/gm))
     assert.match(line[0], /!isChampionship\(\)/,
       "a clear(true) anywhere else is legitimate only for a one-off GP, and must say so");
-  assert.match(fs.readFileSync(path.join(ROOT, "js/career/season-cal.js"), "utf8"), /delete season\.qualiOrder/,
-    "award() must forget the weekend's order — without it qualiResults() stays truthy for the rest of the championship and every later grid comes off round 1's times (pages.yml 1888/1889, 2026-09-02)");
+  // award() must forget the weekend's order, or qualiResults() stays truthy for the rest of the championship
+  // and every later grid comes off round 1's times (pages.yml 1888/1889, 2026-09-02). That is proven by
+  // behaviour, not a lexical needle: season-cal.test.mjs "a sprint weekend qualifies TWICE" calls S.award and checks every quali* key.
   // `if (settles) quali.clear()` — the in-memory classification goes when the
   // round scores — is proven by behaviour in the VM test "award-time clear".
   // THE FRIEND-RACE GATE IS ARMED INSIDE openQuali, FROM ITS ARGUMENT. It used

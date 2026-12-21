@@ -1,5 +1,8 @@
 {
   "tree": {
-    "eagerCodeBytes": -2
+    "assertPins": -1,
+    "assertPinsAll": -1,
+    "eagerCodeBytes": -2,
+    "jsSourcePins": -1
   }
 }
