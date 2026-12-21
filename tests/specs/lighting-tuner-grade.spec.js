@@ -425,7 +425,7 @@ for (const name of ["safari-short", "portrait"]) test.describe("the tools drawer
   const { width, height } = WINDOWS[name];
   test.use({ ...uiTestOptions({ touch: true, viewport: { width, height }, deviceScaleFactor: 1 }) });
 
-  test("an open drawer shows every row, or fades the edge that hides some", async ({ page }) => {
+  test("an open drawer fades the edge that hides rows", async ({ page }) => {
     await openImageTuner(page);
     await page.waitForFunction(() => !!document.getElementById("lighting-inner").dataset.density, null, { polling: 100, timeout: BOOT_MS });
     await page.evaluate(() => {
@@ -438,10 +438,11 @@ for (const name of ["safari-short", "portrait"]) test.describe("the tools drawer
       // Inside the sheet, above DONE: a drawer the sheet itself clips would hide rows that no fade reports.
       const foot = document.querySelector("#lighting-inner > .sheet-foot").getBoundingClientRect();
       const inside = tools.getBoundingClientRect().bottom <= foot.top + 1;
-      return { open: tools.open, inside, below: left > 2 === has("sf-b"), above: tools.scrollTop > 2 === has("sf-t"), sideways: has("sf-l") || has("sf-r") };
+      return { open: tools.open, clips: tools.scrollHeight > tools.clientHeight + 2, inside, below: left > 2 === has("sf-b"), above: tools.scrollTop > 2 === has("sf-t"), sideways: has("sf-l") || has("sf-r") };
     });
     // Polled: ScrollFade repaints 48 ms after the toggle, and on the scroll event.
-    const cued = { open: true, inside: true, below: true, above: true, sideways: false };
+    // Both windows clip it (84 of 298 px short, 140 of 388 px portrait), so the cue is really exercised.
+    const cued = { open: true, clips: true, inside: true, below: true, above: true, sideways: false };
     await expect.poll(read, { message: "at the top", timeout: BOOT_MS }).toEqual(cued);
     await page.evaluate(() => { const t = document.querySelector("#lighting-inner > .ew-tools"); t.scrollTop = t.scrollHeight; });
     await expect.poll(read, { message: "scrolled to the end", timeout: BOOT_MS }).toEqual(cued);
