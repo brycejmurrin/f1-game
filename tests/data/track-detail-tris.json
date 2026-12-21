@@ -3,14 +3,14 @@
   "circuits": {
     "monza": {
       "detail0": {
-        "road": 51742,
-        "props": 287887,
+        "road": 51836,
+        "props": 287853,
         "glass": 1356,
         "floor": 4
       },
       "detail2": {
-        "road": 56926,
-        "props": 559508,
+        "road": 57276,
+        "props": 558796,
         "glass": 2184,
         "floor": 36864
       }
