@@ -6294,11 +6294,12 @@ test("spatial upscale persists once through GameStore at the UI boundary", () =>
 test("TLX timing enables the bundled backend, not a shadow renderer property", async () => {
   const THREE = await import("../../vendor/three-0.187.0/three.webgpu.min.js");
   const renderer = new THREE.WebGPURenderer({ canvas: { width: 1, height: 1, style: {} } });
-  let _gpuTimerOn = false, _gpuMs = 12, _gpuTimerEpoch = 0, _inspectorHold = false;
+  let _gpuTimerOn = false, _gpuMs = 12, _gpuTimerEpoch = 0, _inspectorHold = false, _gpuTimerWant = false;
   let _gpuSampleAt = -1, _gpuSamples = 0;
   const _deviceLost = false, _nowMs = () => 100, _gpuSupported = () => true;
-  const body = fnBody(code("js/render/three/tlx.js"), "gpuTimer");
-  const timer = eval("(function(on){" + body + "})");
+  const src = code("js/render/three/tlx.js");
+  const applyGpuTimer = eval("(function(){" + fnBody(src, "applyGpuTimer") + "})");
+  const timer = eval("(function(on){" + fnBody(src, "gpuTimer") + "})");
   assert.equal(timer(true).on, true);
   assert.equal(renderer.backend.trackTimestamp, true);
   timer(false);
@@ -6682,7 +6683,7 @@ test("TLX defers resize during compilation and applies the latest requested size
   }
 });
 
-function tlxTimerFixture(webgl = false) {
+function tlxTimerFixture(webgl = false, supported = true) {
   const src = read("js/render/three/tlx.js"), pending = [];
   let now = 100, disjoint = false;
   const pool = { frames: [], currentQueryIndex: 0, pendingResolve: false, isDisposed: false,
@@ -6691,16 +6692,16 @@ function tlxTimerFixture(webgl = false) {
     gl: { QUERY_RESULT_AVAILABLE: 2, getParameter: () => disjoint, getQueryParameter: q => q.ready } },
     resolveTimestampsAsync: () => new Promise(resolve => pending.push(resolve)) };
   const state = span(src, "      let _gpuTimerOn = false, _gpuMs = -1, _gpuTimerEpoch", "      function _gpuSupported()", "GPU timer state");
-  const make = new Function("renderer", "clock", `
+  const make = new Function("renderer", "clock", "supported", `
     let _deviceLost = false;
-    const _nowMs = clock, _gpuSupported = () => true, Log = { debug() {} };
+    const _nowMs = clock, _gpuSupported = () => supported, Log = { debug() {} };
     ${state}
     return { timer(on) { ${fnBody(src, "gpuTimer")} }, resolve: resolveGpuTimer,
       ms() { ${fnBody(src, "gpuMs")} }, lost() { _deviceLost = true; },
       inspectorHost() { ${fnBody(src, "inspectorHost")} } };
   `);
-  const api = make(renderer, () => now);
-  return { ...api, pool, pending, clock(t) { now = t; }, disjoint(v) { disjoint = v; },
+  const api = make(renderer, () => now, supported);
+  return { ...api, renderer, pool, pending, clock(t) { now = t; }, disjoint(v) { disjoint = v; },
     queue() { pool.currentQueryIndex = 2; pool.queryOffsets.set("r:1:0:f1", 0); pool.queryStates.set(0, "ended"); pool.queries[0] = { ready: true }; },
     async finish(ms, fresh = true) {
       if (fresh) pool.frames = [1]; // new array even for a second resolved batch with the same frame/duration
@@ -6757,6 +6758,98 @@ test("TLX ignores old epochs, inspector/lost-device completions and disjoint res
   assert.equal(h.timer().on, false); assert.equal(h.timer().sampleAt, -1); assert.equal(h.timer().samples, 1);
   h.inspectorHost().hold(false); h.timer(true); h.queue(); h.resolve(); h.lost(); await h.finish(9);
   assert.equal(h.ms(), -1); assert.equal(h.timer().samples, 1); assert.equal(h.timer().sampleAt, -1);
+});
+
+/* The REAL governor, TLX timer and Inspector lifecycle on one timestamp-capable renderer (#14108). The renderer's own
+ * inspector setter is exercised in three-inspector.test.mjs. */
+function inspectorTimerFixture(supported = true) {
+  const f = tlxTimerFixture(false, supported), asks = [], tracking = [];
+  let track = false;
+  f.renderer.inspector = {};
+  Object.defineProperty(f.renderer.backend, "trackTimestamp", { get: () => track, set(v) { track = v; tracking.push(v); } });
+  const gfx = { __tlx: {}, isMobile: false, getRenderScale: () => 1, setRenderScale: () => false, gpuMs: f.ms,
+    inspectorHost: f.inspectorHost, gpuTimer(on) { if (on !== undefined) asks.push(on); return f.timer(on); } };
+  const node = () => ({ style: {}, setAttribute() {}, addEventListener() {} });
+  const ctx = vm.createContext({ Log: { info() {}, warn() {}, debug() {} }, window: {}, localStorage: { setItem() {} },
+    GameStore: { store: { raw: () => null, rawSet() {}, rawDel() {}, get: (_, d) => d, set() {} } },
+    document: { body: { appendChild() {} }, createElement: node },
+    GfxQuality: { SHED_ORDER: ["ssgi"], hasShedExtras: () => true, feature: () => true, setShed: (n) => n, shed: () => 0 },
+    load: async () => ({ Inspector: class { constructor() { f.renderer.backend.trackTimestamp = true; } } }) });
+  const gov = vm.runInContext(read("js/perf/governor.js") + ";PerfGov", ctx, { filename: absSrc("js/perf/governor.js") });
+  const TI = vm.runInContext(read("js/perf/three-inspector.js").replace("await import(URL_ID)", "await load(URL_ID)") + ";ThreeInspector", ctx,
+    { filename: absSrc("js/perf/three-inspector.js") });
+  gov.init(gfx);
+  return { ...f, gfx, gov, asks, tracking,
+    tick(n = 1) { for (let i = 0; i < n; i++) gov.tick(16.7); },
+    async open() { TI.set(gfx, true); await new Promise((r) => setImmediate(r)); assert.equal(TI.status().on, true); },
+    close() { TI.set(gfx, false); },
+    state: () => [gfx.gpuTimer().on, track] };
+}
+
+test("release restores the governor's timer demand, opened before or after the first tick, on every toggle", async () => {
+  for (const before of [false, true]) {
+    const f = inspectorTimerFixture();
+    f.gov.sentinelArm(true);
+    if (!before) { f.tick(); assert.deepEqual(f.state(), [true, true]); }
+    for (let i = 0; i < 3; i++) {
+      await f.open();
+      f.tick(5);
+      assert.deepEqual(f.state(), [false, true], "the Inspector alone resolves while it is open");
+      f.queue(); f.resolve();
+      assert.equal(f.pending.length, 0, "no second resolver");
+      f.close();
+      assert.deepEqual(f.state(), [true, true], `before=${before} toggle ${i}: on at release, not at a later tick`);
+    }
+    const writes = f.tracking.length;
+    f.tick(200);
+    assert.deepEqual(f.state(), [true, true]);
+    assert.deepEqual(f.asks, [true], "one governor request; nothing polls");
+    assert.equal(f.tracking.length, writes, "no per-frame backend writes");
+  }
+});
+
+test("release applies the demand as it is now, not as it was at open", async () => {
+  const f = inspectorTimerFixture();
+  f.gov.sentinelArm(true); f.tick();
+  await f.open();
+  f.gov.setTierHold(true);
+  assert.deepEqual(f.state(), [false, true], "a dropped demand leaves the Inspector's tracking alone");
+  f.close();
+  assert.deepEqual(f.state(), [false, false], "demand dropped during the hold");
+  await f.open();
+  f.gov.setTierHold(false); f.tick();
+  assert.deepEqual(f.state(), [false, true]);
+  f.close();
+  assert.deepEqual(f.state(), [true, true], "demand raised during the hold");
+});
+
+test("release leaves both off on a renderer without timestamp queries", async () => {
+  const f = inspectorTimerFixture(false);
+  f.gov.sentinelArm(true); f.tick();
+  await f.open(); f.close(); f.tick(5);
+  assert.deepEqual(f.state(), [false, false]);
+});
+
+test("a resolve in flight at open is rejected after release; the next one publishes", async () => {
+  const f = inspectorTimerFixture();
+  f.gov.sentinelArm(true); f.tick();
+  f.queue(); f.resolve();
+  assert.equal(f.pending.length, 1);
+  await f.open(); f.close();
+  await f.finish(9);
+  assert.equal(f.gfx.gpuMs(), -1); assert.equal(f.gfx.gpuTimer().samples, 0, "pre-hold sample");
+  f.queue(); f.resolve();
+  await f.finish(4);
+  assert.equal(f.gfx.gpuMs(), 4); assert.equal(f.gfx.gpuTimer().samples, 1);
+});
+
+test("release does not start a second resolver beside an inspector that replaced ours", async () => {
+  const f = inspectorTimerFixture();
+  f.gov.sentinelArm(true); f.tick();
+  await f.open();
+  f.renderer.inspector = {};
+  f.close();
+  assert.deepEqual(f.state(), [false, true]);
 });
 
 function glxTimerFixture(queryHooks = {}) {

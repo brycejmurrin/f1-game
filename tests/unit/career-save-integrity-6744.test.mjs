@@ -19,6 +19,7 @@ import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
+const CAL10 = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].map((id) => ({ id }));
 function save(round, extra) {
   return {
     v: 1, flavour: "driver", year: 2026, year0: 2026, money: 100, rep: 30, seat: 0,
@@ -47,7 +48,8 @@ function boot(disk) {
     Log: { warn() {}, info() {} },
     Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], isReal: (t) => !!t && !t.custom,
       LIST: [{ id: "haas", tier: 4, stats: {}, drivers: [{ name: "A", code: "AAA", num: 1 }, { name: "B", code: "BBB", num: 2 }] }] },
-    Tracks: { LIST: [{ id: "a" }], SEASON: [{ id: "a" }], seasonIndex: () => 0 },
+    // Ten rounds: fixture saves sit at round 7, and adoption caps a round at the calendar (#14127).
+    Tracks: { LIST: CAL10, SEASON: CAL10, seasonIndex: () => 0 },
     // Every season is its own era, so a year that moves is visible in the legality key.
     Regulations: { eraFor: (n) => ({ id: "era" + n }), seasonsLeft: () => 1, legalityFor: (id) => ({ id }),
       bannedIds: () => [], isLegal: () => true },

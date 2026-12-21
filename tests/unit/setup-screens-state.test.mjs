@@ -888,6 +888,35 @@ test("garage: livery search filters the built cards in place, never runs buildSe
   assert.equal(builds, before, "still no rebuild");
 });
 
+test("garage: a query only the FITTED livery matches is a hit, by name or id; a real miss still says so (#14111)", () => {
+  const factory = [];
+  for (let i = 0; i < 6; i++) factory.push({ id: i ? "f" + i : "default", name: "Paint " + i, c1: [1, 0, 0], c2: [0, 0, 1] });
+  const gold = { id: "gr-special", name: "Gold Rush", c1: [1, 1, 0], c2: [0, 0, 0] };
+  for (const customs of [[], [gold]]) {   // fitted as a factory finish, then as a custom paint job
+    const { dom, ui, $ } = loadSetupUi({ getLiveries: () => [...factory, gold], getCustomLiveries: () => customs, getLiveryId: () => gold.id });
+    ui.openSetup(); empty(dom, "cs-options"); ui.buildSetup();
+    const opts = $("cs-options"), search = opts.querySelector(".cs-liv-search");
+    const none = opts.querySelector(":scope > div.cs-opt-desc"), fold = opts.querySelector("details.cs-liv-factory");
+    const shown = () => opts.querySelectorAll(".cs-liv").filter((b) => b.dataset.csLivery && !b.hidden).map((b) => b.dataset.csLivery);
+    search.focus();
+    const type = (q) => { search.value = q; search.oninput(); };
+    for (const q of ["gold rush", " GOLD ", "gr-special"]) {
+      type("zzz");
+      assert.equal(none.hidden, false, "a real miss shows the line");
+      assert.equal(none.textContent, "No paint matches “zzz”");
+      assert.deepEqual(shown(), [gold.id], "a real miss keeps FITTED visible");
+      type(q);
+      assert.deepEqual(shown(), [gold.id], `"${q}" leaves only the fitted card`);
+      assert.equal(none.hidden, true, `"${q}" matches the fitted card: no empty-state line`);
+      assert.equal(none.textContent, "", "and nothing for the live region to announce");
+      assert.ok(fold.hidden, "the fold has no hit, so it stays hidden");
+    }
+    assert.equal(opts.querySelector(":scope > div.cs-opt-desc"), none, "the same live region node");
+    assert.equal(none.getAttribute("aria-live"), "polite");
+    assert.equal(dom.document.activeElement, search, "the input keeps focus");
+  }
+});
+
 test("career hub: the round's brief is three pressable choices, with the taken one marked", () => {
   const { ui, $ } = loadCareerUi({ career: hubCareer(), state: hubState(), objPick: 1 });
   ui.openHub();

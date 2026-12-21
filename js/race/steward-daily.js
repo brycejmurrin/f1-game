@@ -2,7 +2,8 @@
    (the Daily's Hash32 recipe under its own "steward:" prefix, so the Daily plan never moves). A run is scored in stars
    against the drill's OWN fixed medal tiers (DrillRegistry descriptor `medals`: bronze ★, silver ★★, gold ★★★), the
    first MAX_ATTEMPTS scored runs of the day count, the best is kept, and the date rolls the record over. Pure over a
-   { get, set } store; create(host) adds the launcher the Time Trial picker's chip calls (js/ui/select-daily.js).
+   { get, set } store; create(host) adds the launcher the Time Trial picker's chip calls (js/ui/select-daily.js); the
+   drill's end returns to that picker.
    No physics, no protected config. LAZY_UI_PRESETS, loaded by select-daily.js beside its chip. */
 "use strict";
 const StewardDaily = (function () {
@@ -61,7 +62,7 @@ const StewardDaily = (function () {
     return "APEX STEWARD #" + p.n + " · " + p.label + " · " + starLine(t.best);
   }
 
-  /** The launcher: host is the G façade (DailyChallenge game(): store, drills(), daily, announce()).
+  /** The launcher: host is the G façade (DailyChallenge game(): store, drills(), daily, announce(), openTimeTrialPicker()).
    *  launch() loads LAZY_LEARN, starts the day's drill, and watches the host's lastResult(): every scored run of
    *  that drill banks its stars until the day's attempts run out. */
   function create(host) {
@@ -80,6 +81,18 @@ const StewardDaily = (function () {
         if (!live || live.id !== id) stopWatch();
       }, 200);   // under the card's quit: end() drops lastResult
     }
+    /** The drill's end (DrillRegistry opts.reopen, #14056): back to the Time Trial picker with the Daily staged, where
+     *  the Steward chip repaints today's stars, not to a LEARN lesson the player never opened. Waits for the title. */
+    function backToPicker(lesson, result, notice) {
+      if (!host.openTimeTrialPicker) return false;
+      let tries = 0;
+      const go = () => {   // notice: why the drill could not start (#12914), said on the picker
+        if (UiLayers.top()?.id === "overlay") { host.openTimeTrialPicker({ kind: "daily" }); if (notice) host.announce(notice, 4, "warning"); return; }
+        if (++tries < 30) setTimeout(go, 100);
+      };
+      setTimeout(go, 0);
+      return true;
+    }
     async function launch() {
       const p = plan();
       if (!canAttempt(host.store)) { host.announce("STEWARD · NO ATTEMPTS LEFT TODAY", 3); return false; }
@@ -90,7 +103,7 @@ const StewardDaily = (function () {
       DrillRegistry.ensureDefined?.();
       if (host.daily?.isActive()) host.daily.stop();   // a selected Daily must not ride into the drill race (its record, banner, build)
       const d = host.drills(), seen = d.lastResult();
-      const ok = d.launch(p.id) !== false;
+      const ok = d.launch(p.id, undefined, { reopen: backToPicker }) !== false;
       if (!ok) { host.announce("COULD NOT START THE STEWARD DRILL — " + (d.failure() || "TRY AGAIN"), 4, "warning"); return false; }
       observe(p.id, seen);
       return true;

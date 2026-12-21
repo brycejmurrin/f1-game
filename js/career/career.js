@@ -286,7 +286,8 @@ function persistMigrations() {
   const wanted = pendingPointer;
   pendingPointer = null;
   if (wanted) holdPointer(wanted) || setLive({ migration: true });
-  save({ migration: true });
+  booting = true;
+  try { save({ migration: true }); } finally { booting = false; }
   return career;
 }
 function setLive(options) { pointerHeld = false; store.set("careerSlot", `${slotFlavour}:${slotIdx}`, options); }
@@ -309,7 +310,7 @@ function holdPointer(wanted) {
   return true;
 }
 let lastSave = { ok: true, durable: true, reason: null };
-let sealing = false;
+let sealing = false, booting = false;
 const isEnded = () => !!(career && career.ended);
 function writeResult(key, value, options) {
   if (typeof store.write === "function") return store.write(key, value, options);
@@ -324,10 +325,12 @@ function save(options) {
     lastSave = { ok: false, durable: false, reason: blockedReason(slotFlavour, slotIdx) };
     return career;
   }
-  if (isEnded() && !sealing) {
+  const endedMig = isEnded() && !sealing;   // persistMigrations still writes an ended save (#14127)
+  if (endedMig && !booting) {
     if (!options?.migration) lastSave = { ok: false, durable: false, reason: "ended" };
     return career;
   }
+  const kept = lastSave;
   if (career) {
     // A storage event invalidates GameStore's parsed cache, but this module owns a
     // long-lived object reference. Never write that reference over a newer save
@@ -337,11 +340,12 @@ function save(options) {
     if (careerConflict || (careerRevision != null && now !== careerRevision)) {
       careerConflict = true;
       lastSave = { ok: false, durable: false, reason: "conflict" };
-      return career;
+    } else {
+      lastSave = writeResult(liveSlotKey(), career, options);
+      armRevision();
     }
-    lastSave = writeResult(liveSlotKey(), career, options);
-    armRevision();
   }
+  if (endedMig && !careerConflict) lastSave = kept;
   return career;
 }
 function saveStatus() { return Object.assign({}, lastSave); }
@@ -1986,6 +1990,12 @@ function calendarOf(c) {
   return out;
 }
 const CAL_MAX = 64;
+// A legacy round is bounded only below; migrate re-raises it past a stray r (#14127 R4).
+function capRound(c) {
+  const len = calendarOf(c).length, s = c.season;
+  if (len && Number.isInteger(s.round) && s.round > len) s.round = len;
+  return c;
+}
 // Missing stamped circuits stay read-only until explicit adoption.
 function adoptCalendar(c, explicit) {
   const s = c && c.season;
@@ -2000,10 +2010,10 @@ function adoptCalendar(c, explicit) {
       ids.some((id) => typeof id !== "string") || new Set(ids).size !== ids.length) {
     if (explicit) { if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0); s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {}; c.results = []; c.paidSponsors = []; }
     stampCalendar(s, c.calSet);
-    return c;
+    return capRound(c);
   }
   const known = new Set((Tracks.LIST || []).map((t) => t && t.id));
-  if (!known.size || ids.every((id) => known.has(id))) return c;
+  if (!known.size || ids.every((id) => known.has(id))) return capRound(c);
   const keep = ids.filter((id) => known.has(id));
   if (!keep.length) { if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0); s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {}; c.results = []; c.paidSponsors = []; stampCalendar(s, c.calSet); return c; }
   const done = Number.isInteger(s.round) ? Math.min(Math.max(s.round, 0), ids.length) : 0;
@@ -2021,7 +2031,7 @@ function adoptCalendar(c, explicit) {
   }
   if (Array.isArray(c.results)) {
     c.results = c.results.filter((r) => r &&
-      ((typeof r.archivedCircuit === "string" && !("r" in r)) || Number.isInteger(r.r) && r.r >= 0 && r.r < ids.length));
+      (!("r" in r) || Number.isInteger(r.r) && r.r >= 0 && r.r < ids.length));
     c.results.forEach((r) => {
       if (!("r" in r)) return;
       if (to[r.r] >= 0) r.r = to[r.r];
