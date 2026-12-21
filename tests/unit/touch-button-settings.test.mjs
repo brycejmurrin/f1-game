@@ -890,3 +890,42 @@ test("desktop, no watcher: applying a Screen touch buttons profile forks the pho
   assert.notEqual(phoneRead, null);
   assert.equal(phoneRead.buttons.gas.travel, 80, "the phone keeps the pre-apply map");
 });
+
+test("a flat slide greys out SLIDE DISTANCE and SLIDE RESPONSE and says why (#14140 H3)", () => {
+  const { host, dom, editor, model } = boot();
+  editor.mount(host);
+  const field = key => dom.byId("touch-test-" + key);
+  const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+  choose("button", "gas");
+  assert.equal(field("travel").disabled, false, "the shipped gas slide is live");
+  model.setButtonProfile("gas", { travel: 40, start: 100, end: 100 }); field("button").onchange();
+  const gas = model.buttonProfile("gas");
+  assert.equal(model.flatSlide(gas), true);
+  for (const advance of [0, 20, 40, 200]) assert.equal(model.level(gas, advance), 1, "TRAVEL cannot move a flat slide");
+  assert.equal(field("travel").disabled, true);
+  assert.equal(field("slideCurve").disabled, true);
+  assert.equal(field("deadPx").disabled, true, "a dead zone offsets a slide that never moves");
+  choose("end", "20");
+  assert.equal(model.flatSlide(model.buttonProfile("gas")), false);
+  assert.equal(field("travel").disabled, false, "a real slide end re-enables the row");
+  model.setButtonProfile("gas", { end: 100, buildMs: 500, holdEnd: 30 });
+  assert.equal(model.flatSlide(model.buttonProfile("gas")), false, "a hold build moves the start, so the slide is live");
+});
+
+test("slider start, end and curve are dropped without an edge (#14140 H4)", () => {
+  const { model } = boot();
+  const stray = { start: 100, end: 20, sliderStart: 100, sliderEnd: 20, sliderCurve: "quick" };
+  const plain = value => JSON.parse(JSON.stringify(value));
+  assert.deepEqual(plain(model.normalizeProfiles({ v: 1, buttons: { brake: stray } })), { v: 1, buttons: { brake: { start: 100, end: 20 } } });
+  assert.deepEqual(plain(model.normalizeProfiles({ v: 1, buttons: { brake: { ...stray, sliderEdge: "top" } } }).buttons.brake),
+    { start: 100, end: 20, sliderEdge: "top", sliderStart: 100, sliderEnd: 20, sliderCurve: "quick" });
+  model.setButtonProfile("brake", stray);
+  model.setButtonProfile("brake", { sliderEdge: "top" });
+  const brake = model.buttonProfile("brake");
+  assert.deepEqual([brake.sliderStart, brake.sliderEnd, brake.sliderCurve], [undefined, undefined, undefined],
+    "the first edge slider starts from the shipped 0-100 linear mapping, not the stale inverted one");
+  model.setButtonProfile("brake", { sliderStart: 30, sliderEnd: 90 });
+  model.setButtonProfile("brake", { sliderEdge: "relative" });
+  model.setButtonProfile("brake", { sliderEdge: "top" });
+  assert.equal(model.buttonProfile("brake").sliderStart, undefined, "by design: RELATIVE SLIDE clears the edge mapping (H4 trade-off)");
+});
