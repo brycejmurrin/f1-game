@@ -55,7 +55,7 @@ function openTrackDetail() {
   const elev = TrackMaps.elevRange(t);
   const meta = [
     t.country,
-    t.lengthKm ? t.lengthKm.toFixed(1) + " km" : "",
+    LoadingCard.lengthText(t.lengthKm),   // one format with the loading card (#14165)
     crns.length + " turns",
     dir ? (dir === "CW" ? "Clockwise" : "Anti-clockwise") : "",
     elev > 2 ? "+" + elev + " m elev" : "",

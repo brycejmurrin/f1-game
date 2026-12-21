@@ -1021,12 +1021,22 @@ test("flyMsFor: habitual short cut waits for warmReady (would fail before the wa
   assert.equal(flyMsFor(0, 0, false), FLY_MS, "no streak: full cut either way");
 });
 
+test("#14165: the loading card and Circuit Details print a length through the one LoadingCard.lengthText", () => {
+  assert.equal(LC.lengthText(6.003), "6.0 km");
+  assert.equal(LC.lengthText(5.412), "5.4 km");
+  assert.equal(LC.lengthText(0), "");
+  assert.equal(LC.lengthText(undefined), "");
+  const rows = LC.metaRows({ track: { id: "x", lengthKm: 5.412 }, laps: 3, weather: "dry", tod: "default" }, 10);
+  assert.equal(rows.find((r) => r[0] === "LENGTH")[1], LC.lengthText(5.412), "the card's LENGTH row is the helper's text");
+  // Circuit Details' side is behaviour-tested in select-screen-fixes.test.mjs (DRS zone labels).
+});
+
 test("metaRows: a circuit gets its facts; a real race joined mid-race gets the lap, your place, tyres, stops, leader and flag", () => {
   const metaRows = (...a) => JSON.parse(JSON.stringify(LS.metaRows(...a)));   // the module's arrays are another realm's
   // Baku races in daylight (night: false since 2026-11-10); "default" reads DAY, an explicit night pick reads NIGHT.
   const track = { id: "baku", name: "BAKU", lengthKm: 6.003, night: false };
   assert.deepEqual(metaRows({ track, laps: 12, weather: "dry", tod: "default" }, 20),
-    [["LAPS", "12"], ["LENGTH", "6.003 km"], ["TURNS", "20"], ["WEATHER", "DRY"], ["TIME", "DAY"]]);
+    [["LAPS", "12"], ["LENGTH", "6.0 km"], ["TURNS", "20"], ["WEATHER", "DRY"], ["TIME", "DAY"]]);
   assert.deepEqual(metaRows({ track, laps: 12, weather: "dry", tod: "night" }, 20).at(-1), ["TIME", "NIGHT"]);
   const story = {
     lap: 40, realLaps: 51, grid: false, leader: { code: "RUS" }, out: [{}, {}, {}, {}, {}, {}], cautions: [],

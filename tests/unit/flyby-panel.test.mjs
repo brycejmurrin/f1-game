@@ -57,6 +57,34 @@ test("selecting a flyby shot retains focus and names its panel after the selecte
   assert.equal(byId("fb-status").classList.contains("fb-inside"), true);
 });
 
+test("#14165 N13: the flyby status keeps the verdict but shows u/eye/fov only at the debug log level", () => {
+  const run = (debug) => {
+    const { document, byId } = makeDom();
+    const Log = { DEBUG: 4, info() {}, enabled: (cat, lvl) => debug && cat === "game" && lvl === 4 };   // js/core/log.js DEBUG = 4
+    const sb = { document, FlybyPanel: FP, FlybySeq: { DEFAULT: goodList() }, Log };
+    loadDom(sb);
+    const editor = vm.runInNewContext(read("js/camera/flyby-editor.js") + "\nFlybyEditor", sb, { filename: absSrc("js/camera/flyby-editor.js") });
+    const rail = byId("fb-shots");
+    Object.defineProperty(rail, "textContent", { set() { while (rail.firstChild) rail.removeChild(rail.firstChild); } });
+    editor.create({ $: byId, store: { get: () => null } });
+    editor.refresh();
+    sb.__apex = { flybyCam: () => ({ u: 0.25, shot: "one", index: 0, eye: [1, 2, 3], fov: 40, lift: 1.5, inside: { kind: "stand" } }) };
+    byId("fb-tab-0").click();
+    return byId("fb-status").textContent;
+  };
+  const plain = run(false);
+  assert.doesNotMatch(plain, /eye |\bu 0|fov /, "no developer coordinates by default");
+  assert.equal(plain, "one [0]  ·  lifted 1.5 m  ·  INSIDE A STAND — move this eye", "the shot, lift and verdict still show");
+  assert.equal(run(true), "one [0]  ·  u 0.250  ·  eye 1, 2, 3  ·  fov 40  ·  lifted 1.5 m  ·  INSIDE A STAND — move this eye",
+    "debug brings the readout back");
+});
+
+test("#14165 N13: the durations hint names the normalise button by its own label", () => {
+  const label = (read("index.html").match(/<button[^>]*id="fb-norm"[^>]*>([^<]+)<\/button>/) || [])[1];
+  const hint = (read("js/camera/flyby-editor.js").match(/\(press ([A-Z]+)\)/) || [])[1];
+  assert.equal(hint, label, "the hint and the button agree");
+});
+
 test("an unavailable flyby preview retries on reopening without repeated requests during edits", async () => {
   const { document, byId } = makeDom();
   const sb = { document, FlybyPanel: FP, FlybySeq: { DEFAULT: goodList() }, Log: { info() {}, warn() {} } };
