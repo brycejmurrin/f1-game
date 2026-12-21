@@ -112,9 +112,8 @@ test("the real game at LAT_MAX 17.5: weight transfer, AI yaw budget, tyre scale 
     } });
     try {
       seen.loadF.length = 0; seen.yawMax.length = 0;
-      g.apex.setInput({ brake: true });
       const p = g.G.player;
-      p.speed = 60; p.axEstSm = -20;
+      p.speed = 60; p.axEstSm = -8;   // a coast: under the 0.18 transfer clamp at both scales, or the pin could not fail
       const cars = g.G.cars.filter((c) => !c.human);
       for (const c of cars) c.speed = 60;
       g.step(1);
@@ -126,7 +125,7 @@ test("the real game at LAT_MAX 17.5: weight transfer, AI yaw budget, tyre scale 
   const a = await run(null), b = await run(RETUNE);
   assert.deepEqual([a.gripMax, b.gripMax], [22, RETUNE], "the retune reached the game VM");
   assert.deepEqual([a.line.at(-1), b.line.at(-1)], [22, 22], "the driving line's flat corner budget");
-  assert.ok(a.loadF.length && a.loadF[0] > 0.5, `weight moved forward: ${a.loadF[0]}`);
+  assert.ok(a.loadF.length && a.loadF[0] > 0.5 && a.loadF[0] < 0.47 + 0.18, `weight moved forward, unclamped: ${a.loadF[0]}`);
   assert.equal(b.loadF[0], a.loadF[0], "weight transfer");
   assert.ok(a.yawMax.length && a.yawMax[0] > 0 && a.yawMax[0] < 1.2, `the yaw budget is live, under its cap: ${a.yawMax[0]}`);
   assert.equal(b.yawMax[0], a.yawMax[0], "AI yaw budget");

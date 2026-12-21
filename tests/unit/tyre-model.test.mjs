@@ -1659,8 +1659,8 @@ test("treaded tyres have their own optimum, cooler than any slick; tread 0 is th
 // ── The env contract (#7896): the stateful half reads ONLY the narrow env ─────
 test("create(env) reads only the TyreEnv list game.js builds — no G façade member beyond it", () => {
   const dts = readFileSync(join(ROOT, "types/game-ctx.d.ts"), "utf8");
-  const pick = dts.slice(dts.indexOf("type TyreEnv = Pick<GameCtx,"), dts.indexOf(">;", dts.indexOf("type TyreEnv")));
-  const allowed = new Set([...pick.matchAll(/"(\w+)"/g)].map((m) => m[1]));
+  const pick = dts.slice(dts.indexOf("type TyreEnv = Pick<GameCtx,"), dts.indexOf("\n};", dts.indexOf("type TyreEnv")));
+  const allowed = new Set([...pick.matchAll(/"(\w+)"|readonly (\w+):/g)].map((m) => m[1] || m[2]));
   assert.equal(allowed.size, 10, "TyreEnv names ten members: " + [...allowed]);
   const base = {
     raceTyreWear: "real", lapsTarget: 10, session: "race", track: { total: 5386, def: {} }, LAT_REF: 22,
