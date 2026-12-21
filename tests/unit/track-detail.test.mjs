@@ -22,6 +22,9 @@
 //    (painted == masked: monza 342, monaco 506; +21 / +39 end quads, flat ribbon at detail 0 and profiled at 2). Kerb
 //    flags hash the same; only track.roadGeo (render-only debris collider, never a car) gains the quads. The props
 //    pins re-measured with them are the tip's (identical with the base mesh.js); measured, not widened.
+//  * 2026-12-21 (#14130): monza road 51742 -> 51836 / 56926 -> 57276, props 287887 -> 287853 / 559508 -> 558796
+//    (detail0 / detail2) — the Lesmo 2 R=65 m fillet is 10 path vertices at 10 m where the trace had 6, so the
+//    road tessellates finer there; props follow the same change (track-build-vm-release STRIP). Measured, not widened.
 //  * Detail 2 adds no zero-area triangle; its drawn road (with the profiled kerbs) is what a later re-chunk draws
 //    (track.roadDrawGeo), crowd3d seats figures, treesHi stamps the pack's LOD0 trees, and Monaco's street panels
 //    wear the W-beam face (propsHi). The TLX crowd vertex stage: tests/unit/tlx-crowd-anim.test.mjs.
