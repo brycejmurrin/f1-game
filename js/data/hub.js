@@ -624,10 +624,10 @@ const DataHub = (function () {
    *  than below the whole split, where they cost the rail 78 px. The panes repaint
    *  their own children; the split's direct children are only L, R and this footer. */
   function footer(id, st) {
-    const split = st.node && st.node.classList && st.node.classList.contains("dh-split") ? st.node : null;
+    const split = st.node?.classList?.contains?.("dh-split") ? st.node : null;
     const host = split || contentEl;
     if (split) Array.from(split.children).forEach(function (n) {   // a revisit's old footer
-      if (n.classList.contains("dh-footnote") || "feed" in n.dataset) split.removeChild(n);
+      if (n.classList?.contains?.("dh-footnote") || n.dataset?.feed) split.removeChild(n);
     });
     host.appendChild(footnote(st.dataAt || st.at, st.offlineCopy));
     host.appendChild(sourceLine(id));
