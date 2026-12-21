@@ -122,6 +122,24 @@ test("depth of field: CoC is zero at focus, grows both ways, clamps at maxPx", (
   assert.ok(rs.every((r, i) => i === 0 || r > rs[i - 1]), "radius increases along the spiral");
 });
 
+test("#14258 P3: closed-form view z equals viewPosNdc's z over a depth grid", () => {
+  // A three-style perspective (column-major) and its inverse, as tlx-post.js setPersp fills ipZW = invProj (14, 11, 15).
+  for (const [fov, aspect, n, f] of [[1, 2, 0.1, 1000], [0.6, 16 / 9, 0.05, 5000], [1.4, 1, 1, 50]]) {
+    const t = 1 / Math.tan(fov / 2);
+    const P = [t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, -(f + n) / (f - n), -1, 0, 0, -2 * f * n / (f - n), 0];
+    // Inverse of that projection (closed form for a symmetric frustum).
+    const ip = [aspect / t, 0, 0, 0, 0, 1 / t, 0, 0, 0, 0, 0, 1 / P[14], 0, 0, -1, P[10] / P[14]];
+    const ipZW = [ip[14], ip[11], ip[15]];
+    for (let x = 0; x <= 1; x += 0.25) for (let y = 0; y <= 1; y += 0.25) for (let d = 0; d < 1; d += 1 / 64) {
+      const nz = d * 2 - 1, nx = x * 2 - 1, ny = y * 2 - 1;
+      // The full unproject viewPosNdc stands for: invProj * (nx, ny, nz, 1), then / w.
+      const v = [0, 1, 2, 3].map((r) => ip[r] * nx + ip[4 + r] * ny + ip[8 + r] * nz + ip[12 + r]);
+      const z = v[2] / v[3];
+      assert.ok(near(GI.viewZ(ipZW, nz), z, Math.abs(z) * 1e-9 + 1e-9), `fov ${fov} d ${d}: ${GI.viewZ(ipZW, nz)} vs ${z}`);
+    }
+  }
+});
+
 test("autofocus: car taps win, else the centre, clamped to the lens range; the pull snaps on a cut", () => {
   assert.equal(GI.focusDistance([{ z: 5, car: true }, { z: 7, car: true }, { z: 90, car: false }], 40), 6);
   assert.equal(GI.focusDistance([{ z: 90, car: false }], 40), 40);

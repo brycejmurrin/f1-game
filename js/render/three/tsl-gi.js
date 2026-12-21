@@ -79,6 +79,9 @@
     if (!(z > 0) || !(f > 0)) return 0;
     return Math.max(0, Math.min(1, aperture * Math.abs(1 - f / z))) * maxPx;
   }
+  // View-space z alone from NDC z (#14258 P3): the z row of tsl-post.js viewPosNdc, ipZW = invProj (14, 11, 15).
+  // A DoF / focus / GTAO-centre depth read keeps only z, so the TSL twin (viewZ below) skips the xy unproject.
+  function viewZ(ipZW, nz) { return ipZW[0] / (nz * ipZW[1] + ipZW[2]); }
   // Golden-angle spiral, n taps on the unit disc (sqrt radius: equal area per tap).
   function dofKernel(n) {
     const ga = Math.PI * (3 - Math.sqrt(5)), k = [];
@@ -230,7 +233,9 @@
       })(), key);
       return { mat, tex, U };
     }
-    const zFrom = (U) => (uv) => viewPosNdc(U, uv, depthAt(uv).mul(2.0).sub(1.0)).z;
+    // viewZ's TSL twin: z of viewPosNdc without its xy (one fma + one divide per tap).
+    const viewZT = (U, nz) => U.ipZW.x.div(nz.mul(U.ipZW.y).add(U.ipZW.z));
+    const zFrom = (U) => (uv) => viewZT(U, depthAt(uv).mul(2.0).sub(1.0));
 
     // GTAO: horizon-based, BUDGET.gtaoSlices slices x 2 sides x BUDGET.gtaoSteps steps, then today's contact shadows.
     if (plan.gtao) {
@@ -433,7 +438,7 @@
         blend: uniform(1),
       });
       const prevTex = texture(own());
-      const dist = (uv, depth) => viewPosNdc(fU, uv, depth.mul(2.0).sub(1.0)).z.negate();
+      const dist = (uv, depth) => viewZT(fU, depth.mul(2.0).sub(1.0)).negate();
       const focusMat = passMaterial(Fn(() => {
         const prev = float(prevTex.sample(vec2(0.5)).r);
         const target = float(prev).toVar();
@@ -469,7 +474,7 @@
         maxPx: uniform(DOF.maxPx1080),
         minFocus: uniform(FOCUS_MIN),
       });
-      const zDist = (uv) => viewPosNdc(dU, uv, depthAt(uv).mul(2.0).sub(1.0)).z.negate();
+      const zDist = (uv) => viewZT(dU, depthAt(uv).mul(2.0).sub(1.0)).negate();
       const K = dofKernel(BUDGET.dofTaps);
       const dofMat = passMaterial(Fn(() => {
         const vUV = glUV();
@@ -557,7 +562,7 @@
 
   const gi = {
     NAMES, BUDGET, MB, DOF, FOCUS_MIN, FOCUS_MAX, BILATERAL_G, BILATERAL_O,
-    ssaoKernel, marchReach, gtaoSliceVis, gtaoFalloff, bilateralDepthW, cocPx, dofKernel, focusDistance, focusBlend,
+    ssaoKernel, marchReach, gtaoSliceVis, gtaoFalloff, bilateralDepthW, cocPx, viewZ, dofKernel, focusDistance, focusBlend,
     mbVelocity, buildPlan, livePlan, anyBuilt, gfxEnv, gfxFeature, build,
     GI_ACC, historyBlend, giPhase, giEffectiveRays,
   };
