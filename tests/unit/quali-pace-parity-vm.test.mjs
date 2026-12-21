@@ -28,7 +28,7 @@ const TOL = 0.03;
 const KEEP = (i) => i % 4 === 0;   // the sampled field: every fourth grid slot
 
 async function medianRatio(track, pace) {
-  const g = await createGame({ track, carMeshes: false });
+  const g = await createGame({ pinCircuits: ["monza"], track, carMeshes: false });
   try {
     const a = g.apex, G = g.G;
     a.headless(true);
@@ -65,7 +65,7 @@ async function medianRatio(track, pace) {
 // Mutation hunt 2026-11-20: QUALI_TRIM 0.92→0.80 survived the pace-parity suites.
 // AI pole = QUALI_TRIM × raw top lap; the player medal pole is calibrated (no trim).
 test("QUALI_TRIM pins AI pole scale vs player medal pole", { timeout: 120000 }, async () => {
-  const g = await createGame({ track: "monza", carMeshes: false });
+  const g = await createGame({ pinCircuits: ["monza"], track: "monza", carMeshes: false });
   try {
     const G = g.G, sb = g.sandbox;
     await g.race("monza", "day", "dry", { laps: 3 });
@@ -93,7 +93,7 @@ test("QUALI_TRIM pins AI pole scale vs player medal pole", { timeout: 120000 }, 
 // hand one out: reload the class against a model whose pole is 10 % quicker and the
 // held medal and its pole are the stored ones.
 test("a stored time-trial medal is not recomputed when the pole model changes", { timeout: 120000 }, async () => {
-  const g = await createGame({ track: "monza", carMeshes: false });
+  const g = await createGame({ pinCircuits: ["monza"], track: "monza", carMeshes: false });
   try {
     const G = g.G;
     G.daily.stop(); G.timeTrial = true; G.raceWeather = "dry";
