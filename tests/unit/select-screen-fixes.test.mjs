@@ -91,6 +91,8 @@ function boot(disk = {}, o = {}) {
   const drawSrc = src("js/ui/track-maps.js").match(/function drawElevProfile\([\s\S]*?\n  }\n/)[0];
   vm.runInNewContext(drawSrc + "\nthis.drawElevProfile = drawElevProfile;", sb, { filename: absSrc("js/ui/track-maps.js") });
   sb.TrackMaps.drawElevProfile = sb.drawElevProfile;
+  // LoadingCard (FULL, eager) owns the one circuit-length format the panel prints (#14165).
+  vm.runInNewContext(src("js/ui/loading-card.js"), sb, { filename: absSrc("js/ui/loading-card.js") });
   const installTrackDetail = () => vm.runInNewContext(src("js/ui/circuit-details-panel.js"), sb, { filename: absSrc("js/ui/circuit-details-panel.js") });
   const installDaily = () => vm.runInNewContext(src("js/ui/select-daily.js"), sb, { filename: absSrc("js/ui/select-daily.js") });
   if (!o.loadTrackDetail) installTrackDetail();
@@ -707,6 +709,9 @@ test("DRS zone labels name an S/F wrap with arrow markers", () => {
   assert.equal(tm.drsZoneWraps({ a: 0.5, b: 0.4 }), true);
   assert.equal(tm.drsZoneWraps({ a: 0.2, b: 0.8 }), false);
   h.menus.openTrackDetail();
+  // #14165: the panel prints the length through LoadingCard.lengthText, the loading card's own format.
+  const metaParts = h.dom.byId("track-detail-meta").textContent.split("  ·  ");
+  assert.equal(metaParts.indexOf(h.sb.LoadingCard.lengthText(5.771)) >= 0 && metaParts.indexOf("5.8 km") >= 0, true, metaParts.join(" | "));
   const [zone] = h.dom.byId("track-detail-drs-list").children;
   const [marker, distance] = zone.children;
   assert.equal(zone.className, "tdd-zone", "the panel row comes from TrackMaps.drsZoneRow");

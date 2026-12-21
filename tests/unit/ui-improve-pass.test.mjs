@@ -175,6 +175,7 @@ function bootMenus(disk = {}, o = {}) {
       aeroColor: () => "blue", cornerSpeed: () => 122, cornerSpeedColors: () => ["red", "amber", "cyan"],
     },
   });
+  vm.runInNewContext(src("js/ui/loading-card.js"), sb, { filename: absSrc("js/ui/loading-card.js") });   // the length format (#14165)
   vm.runInNewContext(src("js/ui/circuit-details-panel.js"), sb, { filename: absSrc("js/ui/circuit-details-panel.js") });
   vm.runInNewContext(src("js/ui/select-daily.js"), sb, { filename: absSrc("js/ui/select-daily.js") });
   loadDom(sb);   // Dom.paintPressed / rovingStep: dom.js is eager and earlier in the page
