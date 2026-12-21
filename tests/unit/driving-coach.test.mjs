@@ -823,3 +823,19 @@ test('#14019 N8: an empty Session Review list says so in a <p> after the <ol>, n
   assert.equal(ol.children.length, 1); assert.equal(empty.hidden, true);
   assert.equal(review.querySelectorAll('p').filter(p => p.getAttribute('data-help') === 'keep').length, 1, 'repaints reuse the one line');
 });
+
+test('#14216 f26: in the armable, not-yet-practice state the arming notice is written once, to #pm-practice-state', () => {
+  const { coach, G, nodes } = fixture();
+  nodes.set('pm-practice-help', { textContent: 'Choose a goal and save your starting point before resuming.' });
+  G.timeTrial = false; G.practice = false; G.flow = 'gp';
+  assert.equal(coach.canArm(), true);
+  assert.equal(coach.canPractice(), false);
+  coach.paint();
+  const help = nodes.get('pm-practice-help').textContent, state = nodes.get('pm-practice-state').textContent;
+  assert.equal(state.startsWith('Arming practice makes'), true, 'the notice sits where the buttons\' aria-describedby points');
+  assert.notEqual(help, state, 'the two paragraphs never hold the same text');
+  assert.equal(help, '');
+  assert.equal(coach.armPractice(), true);
+  coach.paint();
+  assert.notEqual(nodes.get('pm-practice-help').textContent, nodes.get('pm-practice-state').textContent, 'armed: still distinct');
+});

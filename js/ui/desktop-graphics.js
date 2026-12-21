@@ -111,16 +111,16 @@ const DesktopGraphics = (() => {
     }
     if (!GLX.isMobile) {
       const options = [["display", "Display refresh rate"], ["60", "60 FPS"], ["120", "Up to 120 FPS"]];
-      const { row, label } = SettingRow.build("pm-desktop-fps", "Race frame rate", options);
+      // #14171 (archive#117 f25): the label stays a plain label beside its stepper; the help is a sibling fold after the row.
+      const { row } = SettingRow.build("pm-desktop-fps", "Race frame rate", options);
       const detail = document.createElement("details");
-      label.replaceWith(detail);
-      const summary = add(detail, "summary");
-      summary.className = "adv-more-btn";
-      summary.appendChild(label);
+      detail.id = "pm-desktop-fps-help";
+      add(detail, "summary", "About race frame rate").className = "adv-more-btn";
       const note = add(detail, "p", "Display refresh rate draws on each browser frame. Choose 60 FPS for lower GPU use or up to 120 FPS for smoother motion on a high-refresh display. The display and GPU determine the rate you can reach. Changes apply immediately during races.");
       note.className = "adv-help";
       note.dataset.help = "keep";
-      panel.insertBefore(row, panel.firstChild);
+      panel.insertBefore(detail, panel.firstChild);
+      panel.insertBefore(row, detail);
       SettingRow.wire(row, {
         read: () => RenderRate.desktopTarget(),
         write(value) {
