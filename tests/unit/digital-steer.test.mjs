@@ -684,6 +684,15 @@ test("resting on-screen arrows skip the exponent; a press/release script steers 
   }
 });
 
+test("a flat {start:100,end:100} arrow is untuned: ADAPTIVE BUTTONS shapes it like the shipped arrow (#14140 H2)", () => {
+  for (const mix of [4 / 9, 1]) {
+    const shipped = buttonScript(bootButtons(), mix);
+    const h = bootButtons();
+    for (const id of ["left", "right"]) h.model.setButtonProfile(id, { start: 100, end: 100 });
+    assert.deepEqual(buttonScript(h, mix), shipped, `mix ${mix}: the no-op pair must not bypass adaptive scaling`);
+  }
+});
+
 test("dropping a pad still forgets its use record when the live set is reused", () => {
   const h = boot();
   h.Input.setSteerMode("touch");
