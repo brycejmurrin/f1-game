@@ -89,6 +89,22 @@ test("pooled path: a same-size retired texture takes the source, reused counts, 
   assert.equal(t.matrixAutoUpdate, true, "a non-canvas source restores automatic UV updates");
 });
 
+test("#14203 m1: an image-kind pooled texture taken for a canvas gets a static UV matrix; the reverse stays automatic", () => {
+  const { gfx, pooled } = rig();
+  const img = { width: 64, height: 32 };
+  const t = gfx.createTexture(img).tex;
+  assert.equal(t.matrixAutoUpdate, true, "an image source keeps automatic UV updates");
+  pooled.push(t);
+  assert.equal(gfx.createTexture(canvas()).tex, t, "the pool hands the image texture to a canvas source");
+  assert.equal(t.matrixAutoUpdate, false, "canvas UVs belong to the geometry, pooled or fresh");
+  pooled.push(t);
+  assert.equal(gfx.createTexture({ width: 64, height: 32 }).tex, t);
+  assert.equal(t.matrixAutoUpdate, true, "back to an image: automatic again");
+  const h = gfx.createTexture({ width: 32, height: 16 });
+  assert.equal(gfx.refillTexture(h, canvas(32, 16)), true, "an image-kind handle refilled with a canvas");
+  assert.equal(h.tex.matrixAutoUpdate, false, "the refill freezes the canvas UV matrix too");
+});
+
 test("disposeSource: one dispose listener releases the source once; a throw is swallowed; the pool can call it", () => {
   const { gfx } = rig();
   const freed = [];
