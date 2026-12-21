@@ -1498,6 +1498,9 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
 }
 :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="preview"] > :not(.ew-toolbar):not(.sheet-foot) { display: none; }
 .editor-workspace[data-editor-view="preview"] > .sheet-foot > :not(#lt-close):not(#ct-close):not(#fb-close):not(#ga-close) { display: none; }
+/* The open drawer is a ScrollFade region (#14227). It has no padding lane, so the thumb would sit on its buttons: the edge
+   fade alone is the cue. overflow-x is hidden below because the tab strips' side bleed read as a sideways scroll. */
+.editor-workspace > .ew-tools.sf-scroll::before { display: none; }
 /* THE SHORT WORKSPACE, twice (UI scaling contract gap 24): height = sheet density (--compact-at: 620px, in sheet px, so
    UI SIZE moves it); width = a 600 px media branch. One prelude can't hold both: keep the two bodies identical. Tools open
    (#14171): a 35% drawer cut RESET / COPY VALUES; the drawer takes its height, the rows (basis 0) the rest, and it scrolls
@@ -1507,7 +1510,7 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
   .ew-tools { display: block; flex: 0 0 auto; }
   .ew-tools > summary { display: list-item; list-style: disclosure-closed inside; }
   .ew-tools[open] > summary { list-style-type: disclosure-open; }
-  .ew-tools[open] { flex: 0 1 auto; max-height: none; overflow-y: auto; overscroll-behavior-y: contain; }
+  .ew-tools[open] { flex: 0 1 auto; max-height: none; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view] :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) {
     flex: 1 1 auto; min-height: var(--ew-tap); max-height: none; overflow-y: auto; overscroll-behavior-y: contain;
   }
@@ -1523,7 +1526,7 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
   .editor-workspace .ew-tools { display: block; flex: 0 0 auto; }
   .editor-workspace .ew-tools > summary { display: list-item; list-style: disclosure-closed inside; }
   .editor-workspace .ew-tools[open] > summary { list-style-type: disclosure-open; }
-  .editor-workspace .ew-tools[open] { flex: 0 1 auto; max-height: none; overflow-y: auto; overscroll-behavior-y: contain; }
+  .editor-workspace .ew-tools[open] { flex: 0 1 auto; max-height: none; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) {
     flex: 1 1 auto; min-height: var(--ew-tap); max-height: none; overflow-y: auto; overscroll-behavior-y: contain;
   }
