@@ -58,7 +58,8 @@ const ThreeInspector = (function () {
       }
     } catch (_) { /* renderer may be gone */ }
     try { if (insp && insp.domElement && insp.domElement.parentNode) insp.domElement.parentNode.removeChild(insp.domElement); } catch (_) { /* detached already */ }
-    try { if (h) h.hold(false); } catch (_) { /* renderer may be gone */ }
+    // Last, so the timer's current demand wins over the tracking state cached at open.
+    try { if (h) h.hold(false, h.renderer.inspector !== previous); } catch (_) { /* renderer may be gone */ }
   }
 
   async function enable(gfx) {

@@ -1285,6 +1285,13 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       let _gpuTimerOn = false, _gpuMs = -1, _gpuTimerEpoch = 0, _gpuTimerFailLogged = false;
       let _gpuSamples = 0, _gpuSampleAt = -1, _gpuResolvePending = false;
       let _inspectorHold = false;   // dev Inspector owns timestamp resolution (inspectorHost below)
+      let _gpuTimerWant = false;    // last gpuTimer(on) request, kept through a hold: callers memoize and never re-ask
+      function applyGpuTimer() {
+        const next = _gpuTimerWant && !_inspectorHold && _gpuSupported();
+        if (next !== _gpuTimerOn) { _gpuTimerEpoch++; _gpuMs = -1; _gpuSampleAt = -1; }
+        _gpuTimerOn = next;
+        if (!_inspectorHold) try { renderer.backend.trackTimestamp = next; } catch (_) {}
+      }
       const _gpuEndedQueries = [];   // Only the single in-flight WebGL resolution uses this snapshot.
       function resolveGpuTimer() {
         if (!_gpuTimerOn || _deviceLost || _gpuResolvePending) return;
@@ -5064,29 +5071,22 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // GPU frame timer — the GLX gpuTimer/gpuMs contract (_gpuTimerBegin/_gpuMs in glx.js).
         // Both three backends expose it through three's timestamp-query pool
         // (WebGL2: EXT_disjoint_timer_query_webgl2, e.g. Chrome on Apple
-        // Metal in gpu-census); software GL (SwiftShader/CI) -> {supported:false}
-        // / gpuMs()=-1 even though it exposes the extension. Never fabricates: gpuMs mirrors three's own resolved
-        // renderer.info.render.timestamp (already in ms), populated async in
-        // present() only while the timer is on.
+        // Metal in gpu-census); software GL (SwiftShader/CI) -> {supported:false} / gpuMs()=-1 even though it
+        // exposes the extension. Never fabricates: gpuMs mirrors three's own resolved renderer.info.render.timestamp
+        // (already in ms), populated async in present() only while the timer is on.
         gpuTimer(on) {
           const sup = _gpuSupported();
-          if (on !== undefined) {
-            const next = !!on && sup && !_inspectorHold;
-            if (next !== _gpuTimerOn) { _gpuTimerEpoch++; _gpuMs = -1; _gpuSampleAt = -1; }
-            _gpuTimerOn = next;
-            if (!_inspectorHold) try { renderer.backend.trackTimestamp = _gpuTimerOn; } catch (_) {}
-            if (!_gpuTimerOn) { _gpuMs = -1; _gpuSampleAt = -1; }
-          }
+          if (on !== undefined) { _gpuTimerWant = !!on; applyGpuTimer(); }
           if (_deviceLost) { _gpuMs = -1; _gpuSampleAt = -1; }
           // sampleAt dates resolution, not submission; reads never mint samples.
           return { supported: sup, on: _gpuTimerOn, samples: _gpuSamples, sampleAt: _gpuSampleAt,
             sampleAgeMs: _gpuSampleAt < 0 ? -1 : Math.max(0, _nowMs() - _gpuSampleAt) };
         },
         gpuMs() { return _deviceLost ? -1 : _gpuMs; },
-        // Dev Inspector hand-off (js/perf/three-inspector.js): the renderer plus the gpuTimer interlock — while held,
-        // gpuTimer stays off so only the Inspector's own pass resolves timestamp queries.
+        // Dev Inspector hand-off (js/perf/three-inspector.js): gpuTimer stays off while held, so one pass resolves the
+        // queries. Release re-applies the latest request once, unless another inspector `replaced` ours and resolves them.
         inspectorHost() {
-          return { renderer, hold(on) { _inspectorHold = !!on; if (on) { _gpuTimerOn = false; _gpuMs = -1; _gpuSampleAt = -1; _gpuTimerEpoch++; } } };
+          return { renderer, hold(on, replaced) { _inspectorHold = !!on; if (on || !replaced) applyGpuTimer(); } };
         },
         // "Skipped for cadence, map still valid" — see tlx-shadow.js §KEEP.
         carShadowKeep() { return !!(shadowSys && shadowSys.carShadowKeep()); },
