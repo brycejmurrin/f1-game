@@ -127,7 +127,9 @@ window.ScreenRegions = (function () {
     hubPages[tab] = part('#dh-panel[aria-labelledby="dh-tab-' + tab + '"]', label + " panel");
   }
   screen("datahub", "Data Hub", {
-    heading, navigation: part(".dh-tabs", "Tabs"), content: part("#dh-panel", "All tab panels"), ...hubPages,
+    heading,
+    // #14168 f15: the strip stretches its tabs and each draws its underline at its own bottom, so a saved height floated the line ~50 px under the label.
+    navigation: { ...part(".dh-tabs", "Tabs"), height: false }, content: part("#dh-panel", "All tab panels"), ...hubPages,
     close: part("#dh-close-btn", "Close"), filters: part(".dh-picker", "Session filters"),
     nextRace: part('[data-nextgp="tile"]', "Next Grand Prix"), scheduleList: part(".dh-race-grid", "Schedule grid"),
     telemetryDrivers: part(".dh-driverpick", "Telemetry driver picker"), timingControls: part(".dh-livecontrols", "Live timing controls"),

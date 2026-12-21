@@ -186,8 +186,10 @@ const DataTelemetry = (function () {
           const parts = fullName.trim().split(/\s+/);
           const shortName = parts.length > 1 ? parts[parts.length - 1] : fullName;
           // The surname in its own span: a phone shows the code alone (css/data.css), and aria-label keeps the full name.
-          const b = el("button", "dh-dchip", dcode(d));
-          b.appendChild(el("span", null, " · " + shortName));
+          // .dh-dchip is inline-flex, which strips each part's edge spaces ("NOR· NORRIS", #14168): the chip's gap
+          // spaces the parts on screen; the code's trailing space only keeps textContent "NOR · Norris".
+          const b = el("button", "dh-dchip", dcode(d) + " ");
+          b.appendChild(el("span", null, "· " + shortName));
           b.type = "button";
           b.style.borderColor = cssColor(driverColor(d));
           b.setAttribute("aria-label", "Select " + fullName);
