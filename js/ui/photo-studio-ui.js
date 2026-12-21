@@ -543,7 +543,7 @@ function create(G, deps) {
   ]);
   const slots = ["landscape", "portrait"];
   const clearButtons = slots.map((slot) => button("CLEAR " + slot.toUpperCase() + " BACKGROUND", () => clearBackground(slot), "ps-clear-" + slot));
-  const adjustButton = button("ADJUST BACKGROUND", () => { if (!st.busy) PhotoStudio.adjust({ opener: adjustButton }); }, "ps-adjust-background");   // #10272 frame editor
+  const adjustButton = button("ADJUST BACKGROUND", adjustBackground, "ps-adjust-background");   // #10272 frame editor
   const backgroundSlots = mk("details", { id: "ps-background-slots" }, [
     mk("summary", { textContent: "MENU BACKGROUNDS" }),
     adjustButton, ...clearButtons,
@@ -599,6 +599,14 @@ function create(G, deps) {
   root.setAttribute("aria-label", "Photo Studio");
   root.setAttribute("data-esc-close", "ps-close");
   const say = (s) => { E["ps-message"].textContent = s; };
+  async function adjustBackground() {
+    if (st.busy) return;
+    const gen = st.generation, opening = "Opening the background editor…";
+    say(opening);   // a repeated failure is then a change the status region announces
+    const ok = await PhotoStudio.adjust({ opener: adjustButton });
+    if (gen !== st.generation || E["ps-message"].textContent !== opening) return;
+    say(ok || !PhotoStudio.background() ? "" : "Background editor could not load. Check your connection, then tap again.");
+  }
   function busy(value) {
     st.busy = value;
     const closing = !!st.closing;

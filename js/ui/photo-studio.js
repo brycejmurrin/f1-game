@@ -107,12 +107,15 @@ const PhotoStudio = (function () {
     return 0;
   }
   // ADJUST BACKGROUND (js/ui/photo-frame-editor.js, lazy). `opener` gets focus back when it closes.
-  let _editor = null;
+  // Taps during one download share it and the newest tap's opts win; a false, missing or rejected load frees the next tap to retry (#14106).
+  const hasEditor = () => typeof PhotoFrameEditor !== "undefined";
+  let _editor = null, _adjust = null;
   function adjust(opts) {
-    const has = () => typeof PhotoFrameEditor !== "undefined", go = () => has() && PhotoFrameEditor.open({ opener: document.activeElement, ...opts });
-    _editor ||= has() ? Promise.resolve() : Promise.resolve().then(() => ScriptLoader.create().load(["js/ui/photo-frame-editor.js"], [], { strict: true }))
-      .catch((e) => { _editor = null; logWarn("background editor did not load: " + (e && e.message || e)); });
-    return _editor.then(go);
+    _adjust = { opener: document.activeElement, ...opts };
+    _editor ||= (hasEditor() ? Promise.resolve(true) : Promise.resolve().then(() => ScriptLoader.create().load(["js/ui/photo-frame-editor.js"], [], { strict: true, ready: hasEditor })))
+      .catch((e) => { logWarn("background editor did not load: " + (e && e.message || e)); })
+      .then(() => { if (!hasEditor()) { _editor = null; logWarn("background editor unavailable; the next tap retries"); } });
+    return _editor.then(() => hasEditor() && PhotoFrameEditor.open(_adjust));
   }
   const shareCancelled = (e) => typeof NativeDownload !== "undefined" && !!NativeDownload.isCancelled && NativeDownload.isCancelled(e);
   const logWarn = (msg) => { if (typeof Log !== "undefined") Log.warn("ui", msg); };
