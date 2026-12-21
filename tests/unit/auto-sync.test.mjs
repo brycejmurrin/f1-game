@@ -1,8 +1,9 @@
 // pin-ignore: js/ css/ index.html (#14051: game paths here are fixture strings, not loads)
 // auto-sync.test.mjs — CI auto-sync of `land` PRs on a real needs-sync verdict (#13303, D-090): scope, verdict → act,
 // sync-pr outcome → act, the push side's bundle check, and the workflow's trust split.
-import { initRepo } from "../helpers/git-fixture-env.mjs";
+import "../helpers/git-fixture-env.mjs";
 import test from "node:test";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
