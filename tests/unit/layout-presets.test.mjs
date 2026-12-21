@@ -346,3 +346,15 @@ test("successful layout receipts survive reload and a newer edit blocks a refuse
   assert.equal(a.receipt(), "Layout changed");
   assert.ok(a.M.canUndo);
 });
+
+test("arranged screens: SHIPPED clears screenPlacement, reads CUSTOM while placed, UNDO restores it (#14142 H9)", () => {
+  const place = { v: 1, screens: { pause: { x: 10, y: 0, w: 50, h: 80 } } };
+  const { M, data } = boot({ stored: { screenPlacement: place } });
+  assert.equal(M.current(), "custom", "an arranged screen is not SHIPPED");
+  M.apply("shipped");
+  assert.equal(data.screenPlacement, undefined, "SHIPPED means every screen sits as it ships");
+  assert.equal(M.current(), "shipped");
+  assert.equal(M.undo(), true);
+  assert.deepEqual(plain(data.screenPlacement), place);
+  assert.equal(M.current(), "custom");
+});

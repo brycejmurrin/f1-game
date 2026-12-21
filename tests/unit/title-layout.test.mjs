@@ -1143,3 +1143,17 @@ test("touch floor: the 852x368 Safari tab takes 6 rows of 4 at the floor; 852x39
   const iphone = floorRig({ rowH: 52, innerH: 393, size: 100, baseRows: 7 });
   assert.equal(iphone.mb.getAttribute("data-home-rows"), null, "852x393 keeps its untiered 3 columns");
 });
+
+test("normalize(v, shape) fills missing keys from this device's ship layout, not DEFAULT (#14142 H10)", () => {
+  const viewport = { innerWidth: 852, innerHeight: 393, matchMedia: q => ({ matches: q === "(pointer: coarse)" }) };
+  const { M } = boot({}, { viewport });
+  const wide = M.normalize({ btns: { x: 3 } }, "wide");
+  assert.equal(wide.btns.x, 3);
+  assert.equal(wide.btns.size, 106, "phone landscape ship size");
+  assert.equal(wide.btns.width, 25, "phone landscape ship width");
+  assert.equal(wide.art.size, 86);
+  assert.equal(M.normalize({ btns: { x: 3 } }, "tall").btns.size, 105);
+  assert.equal(M.normalize({ btns: { x: 3 } }).btns.size, 100, "no shape still reads DEFAULT");
+  const tablet = boot({}, { viewport: { ...viewport, innerWidth: 1024, innerHeight: 768 } });
+  assert.equal(tablet.M.normalize({ btns: { x: 3 } }, "wide").btns.size, 100);
+});
