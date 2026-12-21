@@ -1450,3 +1450,55 @@ test("UI hunt: successful timing refresh retires WATCH queued against the old sc
   finishPositions(positionRows(old)); await flush();
   assert.equal(launches.length, 0, "the old WATCH request cannot close the Hub or launch after repaint");
 });
+
+test("#14104 a label says what the weather feed observed: no usable reading is unavailable, never dry", () => {
+  const { S, findTeam } = load();
+  const make = (weather) => host(S.build({ ...rawBaku(), weather }, findTeam, TRACKS));
+  const duel = (s) => host(S.pitDuel(s, 63, 31, 16, 31));
+  const base = make([]), start = (lap) => Math.min(...base.drivers.map((d) => d.lapStart[lap - 1]).filter((t) => t != null));
+  const at = (sec, rainfall) => ({ date: new Date(base.t0 + sec * 1000).toISOString(), rainfall });
+  const inDuel = start(31) + 5, end = Math.max(...base.drivers.map((d) => (d.lapStart[50] || 0) + (d.laps[50] || 0)));
+  const cases = [
+    // name, rows, race label, duel rain
+    ["empty", [], null, null],
+    ["null-only", [at(inDuel, null)], null, null],
+    ["not a rainfall", [at(inDuel, "x"), at(inDuel, -1), { rainfall: 0 }, null], null, null],
+    ["pre-race only", [at(-1800, 0), at(-900, 1)], null, null],
+    ["post-race only", [at(end + 60, 0), at(end + 120, 1)], null, null],
+    ["the last seconds of the last lap", [at(end - 5, 0)], "dry", null],
+    ["in the race, outside the duel", [at(start(5) + 5, 0)], "dry", null],
+    ["rain outside the duel", [at(start(5) + 5, 1)], "rain", null],
+    ["valid zero in the duel", [at(inDuel, 0)], "dry", false],
+    ["rain in the duel", [at(inDuel, 0.2), at(inDuel + 10, 0)], "wet", true],
+    ["a wet grid does not wet a dry race", [at(-900, 1), at(inDuel, 0)], "dry", false],
+  ];
+  for (const [name, rows, label, rain] of cases) {
+    const s = make(rows), d = duel(s);
+    assert.equal(S.weatherLabel(s), label, name + ": race label");
+    assert.equal(d.rain, rain, name + ": duel rain");
+    assert.ok(Math.abs(d.change - 7.273) < 1e-6, name + ": the gap is timing, not weather");
+    assert.deepEqual([d.before, d.after], [30, 32], name);
+    assert.equal(s.weather, S.weatherFor(rows), name + ": the played weather still comes from every row");
+    assert.deepEqual(s.rain, host(S.rainByLap(rawBaku().laps, rows, 51)), name + ": the played rain is untouched");
+  }
+  assert.equal(make([]).weather, "dry", "no reading at all still plays dry");
+  assert.deepEqual(host(S.raceBook(make([at(inDuel, 1)]))).filter((b) => b.rain).map((b) => b.lap), [31], "the lap list marks the wet lap only");
+  assert.ok(S.raceBook(make([at(end + 60, 1)])).every((b) => !b.rain), "post-race rain is not the last lap's");
+
+  // A script cached before `observed` existed: its rain is evidence, its dry is not.
+  const legacy = (rows) => { const s = make(rows); delete s.observed; return s; };
+  const dry = legacy([at(inDuel, 0)]), wet = legacy([at(inDuel, 1)]);
+  assert.deepEqual([S.weatherLabel(dry), duel(dry).rain], [null, null]);
+  assert.deepEqual([S.weatherLabel(wet), duel(wet).rain], ["rain", true]);
+  assert.ok(Math.abs(duel(dry).change - 7.273) < 1e-6);
+});
+
+test("#14104 an unpublished lap 1 start leaves lap 1 unobserved, but still plays its rain", () => {
+  const { S, findTeam } = load();
+  const raw = rawBaku();
+  for (const l of raw.laps) if (l.lap_number === 1) l.date_start = null;
+  raw.weather = [{ date: "2026-09-26T10:30:00Z", rainfall: 1 }];
+  const s = host(S.build(raw, findTeam, TRACKS));
+  assert.equal(s.rain[1], true);
+  assert.equal(S.weatherLabel(s), null);
+});
