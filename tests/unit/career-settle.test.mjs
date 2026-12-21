@@ -2158,3 +2158,22 @@ test("#12439: sponsorAt/sponsorSlot return promptly off the calendar (Infinity, 
   assert.ok(Date.now() - t0 < 1000, "no loop runs to the bad round");
   for (const r of [0, 21]) assert.ok(Career.sponsorAt(r), `round ${r} still has its slot`);
 });
+
+// #14174 m3: rollover deleted qualiOrder/qualiTrack/qualiMode but left qualiSeat behind.
+test("#14174 rollover leaves no quali* key on the new season", () => {
+  for (const withSeasonCal of [true, false]) {
+    const loaded = load(4, withSeasonCal);
+    const Career = withSeasonCal ? loaded.Career : loaded;
+    Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed: 7 });
+    Career.engage(true);
+    const career = Career.data();
+    Object.assign(career.season, { qualiOrder: [{ id: "haas:1", t: 80, human: true }], qualiTrack: "monza",
+      qualiMode: "career:driver:0", qualiSeat: "haas:1@haas" });
+    career.season.round = Career.roundsTotal();
+    const year = career.year;
+    assert.ok(Career.rollover(), "the winter rolls");
+    assert.equal(career.year, year + 1);
+    assert.deepEqual(Object.keys(career.season).filter((k) => k.startsWith("quali")), [],
+      `withSeasonCal=${withSeasonCal}`);
+  }
+});

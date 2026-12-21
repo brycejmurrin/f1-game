@@ -1930,9 +1930,9 @@ function rolloverApply() {
   // …and the per-round tallies: award() ADDS into roundPts[id][round], so each
   // index kept summing across years, and objPick is keyed by round alone, so
   // last season's round-1 brief was pre-selected for the new round 1.
-  s.roundPts = {}; delete s.lastFl;
-  delete s.stage; delete s.sprintOrder; delete s.qualiOrder; delete s.qualiTrack; delete s.qualiMode;
-  delete s.startedRound;   // markWeekendStarted's stamp: kept, it locked the same round's brief next year
+  s.roundPts = {};
+  // startedRound is markWeekendStarted's stamp: kept, it locked the same round's brief next year.
+  for (const k of ["lastFl", "stage", "sprintOrder", "qualiOrder", "qualiTrack", "qualiMode", "qualiSeat", "startedRound"]) delete s[k];
   stampCalendar(s, career.calSet);
   career.results = [];
   career.obj = null;

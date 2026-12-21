@@ -299,7 +299,7 @@ function create(G) {
     const season = G.season;
     // Qualifying is work to protect, but not scored standings (hasProgress).
     return !(SeasonCal.canRace(season) && SeasonCal.matchesConfig(season, draft)) && (SeasonCal.hasProgress(season)
-      || !!(season && Array.isArray(season.qualiOrder) && season.qualiOrder.length));
+      || Array.isArray(season?.qualiOrder) && season.qualiOrder.length > 0 && season.qualiMode !== "gp");
   }
 
   function build() {
