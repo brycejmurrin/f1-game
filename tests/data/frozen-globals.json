@@ -65,6 +65,7 @@
     "DataTelemetryRender",
     "DataTelemetryReplay",
     "DataTelemetryView",
+    "DataTraceStore",
     "DesignerCanvas",
     "DesignerProfile",
     "DesignerShareCard",
