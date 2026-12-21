@@ -187,3 +187,44 @@ test("stable prop options shared by instanced and chunked submissions build once
   draw();
   assert.equal(memo.builds(), modes.length * 2);
 });
+
+// #14260 T1: a weather cross-fade (WX_BLEND_S 25 s) moves GradeTint.carPaint's floats every frame. The key
+// quantises them, so the REAL materialFor mints a bounded set of materials over a fade, not one a frame.
+function liftMaterialFor() {
+  const a = SRC.indexOf("      const matCache = new Map();");
+  const b = SRC.indexOf("      // POOLED DRAW RECORDS", a);
+  assert.ok(a > 0 && b > a, "the matCache..materialFor block moved — update this test");
+  const made = [];
+  const lit = { makeMaterial: (o) => { const m = { o: { ...o } }; made.push(m); return m; }, releaseMaterial() {} };
+  const api = new Function("lit", `"use strict";
+    const _drawMatMode = 0, vizMat = null, unlitMat = {}, unlitInstancedMat = {}, rawUnlitMat = {};
+    let _aiDefault = null; const _aiOf = (m) => m, _attrInst = (m) => m;
+    ${SRC.slice(a, b)}
+    return { materialFor, stats: () => ({ hit: _matHit, miss: _matMiss, evict: _matEvict, size: matCache.size }),
+      frame: () => { _matFrame++; } };`)(lit);
+  return { ...api, made };
+}
+
+test("#14260 T1: 300 frames of a 1e-4/frame paint fade mint a bounded set of materials", () => {
+  const R = liftMaterialFor();
+  const paint = { roughness: 0.22, metalness: 0.12, specular: 0.85, clearcoat: 0.9, carPaint: 1, sparkle: 1, carFinish: true, doubleSided: true };
+  for (let f = 0; f < 300; f++) {
+    R.frame();
+    paint.roughness -= 1e-4; paint.metalness += 1e-4; paint.specular += 1e-4; paint.clearcoat += 1e-4;
+    R.materialFor(paint, false, false);
+  }
+  const s = R.stats();
+  // 300 x 1e-4 = 0.03 of travel per field: ceil(0.03 x 128) + 1 = 5 key steps per field, all four moving
+  // together can cross a step on different frames — at most 4 x 5 = 20 keys. Raw floats minted 300.
+  assert.ok(s.miss <= 20, `misses ${s.miss} over a 300-frame fade (raw float keys: 300)`);
+  assert.equal(s.evict, 0, "a fade alone never pushes the cache past MAT_CACHE_CAP");
+  assert.equal(s.hit + s.miss, 300);
+});
+
+test("#14260 T1: a quantised key still separates values a step apart and keeps distinct enum values", () => {
+  assert.notEqual(buildMatKey({ roughness: 0.22 }, false, false), buildMatKey({ roughness: 0.16 }, false, false));
+  assert.equal(buildMatKey({ roughness: 0.22 }, false, false), buildMatKey({ roughness: 0.22 + 1e-4 }, false, false));
+  assert.notEqual(buildMatKey({ detail: 2 }, false, false), buildMatKey({ detail: 3 }, false, false));
+  assert.equal(buildMatKey({}, false, false), buildMatKey({ roughness: 0.7, metalness: 0, specular: 0.5, sparkle: 1 }, false, false),
+    "an absent field keys as its default");
+});

@@ -1572,3 +1572,76 @@ test("#7420 row 5: the post quad and its camera compose no matrix on a post rend
   assert.equal(quad.matrixWorld.equals(new THREE.Matrix4()), true, "identity world: the picture is the same");
   assert.equal(quad.camera.matrixWorldInverse.equals(new THREE.Matrix4()), true, "identity view");
 });
+
+// ── #14260 T3 / T2 / S-gap ──────────────────────────────────────────────────────────────────────────────────────
+// T3: buildGeometry takes the cull box, so the first mirrorEnd reads no position. The real buildGeometry runs
+// here (stand-ins for its packers), then its position array is swapped for a proxy that counts element reads.
+function builtGeo(z) {
+  const build = new Function("THREE", "TLXShaders", "vp", `"use strict";
+    ${MIR_CULL}
+    TLXShaders.makeFrustumPlanes(vp, _mirPlanes);
+    const _pk = null, isWebGPU = () => false, _regGeo = (g) => g;
+    ${fnSource(TLX, "function buildGeometry(data) {")}
+    return { buildGeometry, visible: mirrorRecVisible, mainVisible: (g) => recBoxVisible(g, _mainPlanes), _mainPlanes };`);
+  const R = build(THREE, { ...FR, packIndex: null }, mirrorVP());
+  const pos = [];
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) pos.push(sx, sy, z + sz);
+  return { R, geo: R.buildGeometry({ pos, idx: [0, 1, 2] }) };
+}
+function countReads(geo) {
+  const p = geo.attributes.position, raw = p.array, n = { reads: 0 };
+  p.array = new Proxy(raw, { get(t, k) { if (typeof k === "string" && /^\d+$/.test(k)) n.reads++; const v = t[k]; return typeof v === "function" ? v.bind(t) : v; } });
+  return n;
+}
+
+test("#14260 T3: buildGeometry boxes the record; the first mirror test reads no position", () => {
+  const { R, geo } = builtGeo(20);
+  assert.ok(Array.isArray(geo.__tlxMirBox), "the box was taken at build (base: at the first mirrorEnd)");
+  const n = countReads(geo);
+  assert.equal(R.visible(geo), false, "behind the mirror camera: culled, from the build-time box");
+  assert.equal(n.reads, 0, "no position element read inside the mirror test");
+  const front = builtGeo(-20);
+  const m = countReads(front.geo);
+  assert.equal(front.R.visible(front.geo), true);
+  assert.equal(m.reads, 0);
+});
+
+test("#14260 T3: the real mirrorEnd scans no position of a built record", () => {
+  const { geo } = builtGeo(20), pooled = [];
+  const n = countReads(geo);
+  const drawList = [{ geo, m: null }];
+  drawList.n = 1;
+  const ctx = vm.createContext({ THREE, TLXShaders: FR, _mirVP: mirrorVP(), _mirActive: true, _poolBatch: 0, drawList,
+    acquireMesh: (g) => { pooled.push(g); return {}; },
+    _showInstanced() {}, chunkedSys: null, meshPool: [], _hideUndrawnInstanced() {}, scene: { backgroundNode: null },
+    pinSkyMaterial() {}, mirRT: {}, mirCam: {}, _gpuLastOperation: "", _mirRenders: 0, _mirReady: false, _mirFails: 0,
+    _mirDead: false, _mirErr: null, _kidsBegin() {}, _kidsMir: [], _poolShow() {}, _mirMrt: () => false, _mirMrtArm() {},
+    post: null, _mirInv: () => null, _mirDiscards: 0, mirrorRearView: false, resetRecs() {}, softOutRT: () => null,
+    _dMatUsed: 0, _fxMatUsed: 0, renderer: { setRenderTarget() {}, render() {} } });
+  const src = { filename: absSrc("js/render/three/tlx.js") };
+  // The box buildGeometry took travels on the geometry; this context has never seen it.
+  vm.runInContext(MIR_CULL, ctx, src);
+  const me = tslice("        mirrorEnd() {", "        mirrorRect(r, flip)");
+  vm.runInContext("({" + me.replace(/,\s*$/, "") + "})", ctx, src).mirrorEnd();
+  assert.equal(ctx._mirRenders, 1);
+  assert.deepEqual(pooled, [], "culled");
+  assert.equal(n.reads, 0, "the first mirrorEnd read no position (base: a whole-array scan)");
+});
+
+test("#14260 T2: the main pass culls a plain identity record by the same padded box, against the frame planes", () => {
+  const { R, geo } = builtGeo(20);
+  FR.makeFrustumPlanes(mirrorVP(), R._mainPlanes);
+  assert.equal(R.mainVisible(geo), false, "behind the frame camera");
+  assert.equal(R.mainVisible(builtGeo(-20).geo), true, "in front");
+  const pinned = builtGeo(20).geo; pinned.__tlxPin = true;
+  assert.equal(R.mainVisible(pinned), true, "a stream always draws");
+});
+
+test("#14260 S-gap: the non-post and noEnv photo paths bake the sky LUT before the scene draws", () => {
+  const post = tslice("            } else if (post && _postF.proj && (!_postF.noEnv || photoFocus)) {", "              const _tag = ");
+  const gate = post.indexOf("if (!_postF.noEnv || (skyMesh && skyMesh.visible)) skyCacheStep();");
+  assert.notEqual(gate, -1, "the post branch bakes on a noEnv photo focus too, before the MRT and the scene pass (base: !noEnv only)");
+  const direct = tslice("              // #14260 S-gap: the direct path", "            painted = true;");
+  const bake = direct.indexOf("if (skyMesh && skyMesh.visible) skyCacheStep();"), draw = direct.indexOf("paintCanvas(this);");
+  assert.ok(bake > 0 && draw > bake, "the direct (no-post) branch bakes before paintCanvas draws the sky");
+});

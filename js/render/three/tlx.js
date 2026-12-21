@@ -1972,18 +1972,17 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // Props submit the same options to instanced batches and then to chunked geometry each frame.
       // Keep a weak memo per draw mode so those two submissions can both hit.
       const _matKeyMemo = Array.from({ length: 6 }, () => new WeakMap());
+      // #14260 T1: floats key at 1/128. A 25 s weather fade moves GradeTint.carPaint every frame: raw keys minted a
+      // material a frame (evicting past MAT_CACHE_CAP). A step's first draw mints it (<= 1/256 off). Memo compares these.
+      // Local, not shared: tests lift buildMatKey alone (field-lod, tlx-hunt3).
       function buildMatKey(o, chunked, instanced) {
+        const _qk = (v, d) => Math.round((v !== undefined ? v : d) * 128) / 128;
         // emissive and alpha are NOT in the key: they are per-draw uniforms
         // (tsl-lit.js perObject, written by acquireMesh). Only alpha < 1 is,
         // because it picks the blend state and the render list.
         return (o.alpha !== undefined && o.alpha < 1 ? "t," : "o,") +
-          (o.roughness !== undefined ? o.roughness : 0.7) + "," +
-          (o.metalness !== undefined ? o.metalness : 0) + "," +
-          (o.specular !== undefined ? o.specular : 0.5) + "," +
-          (o.detail !== undefined ? o.detail : 0) + "," +
-          (o.clearcoat !== undefined ? o.clearcoat : 0) + "," +
-          (o.carPaint !== undefined ? o.carPaint : 0) + "," +
-          (o.sparkle !== undefined ? o.sparkle : 1) +
+          _qk(o.roughness, 0.7) + "," + _qk(o.metalness, 0) + "," + _qk(o.specular, 0.5) + "," + _qk(o.detail, 0) + "," +
+          _qk(o.clearcoat, 0) + "," + _qk(o.carPaint, 0) + "," + _qk(o.sparkle, 1) +
           (o.carFinish ? "|cf" : "") +
           (o.doubleSided ? "|ds" : "") +
           (o.noAlphaWrite ? "|na" : "") +
@@ -2001,16 +2000,17 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // A NaN field compares false against itself, so a caller feeding one
         // degrades to rebuilding every frame — the behaviour before this memo,
         // never a stale key.
-        const tr = o.alpha !== undefined && o.alpha < 1;
-        if (c !== undefined && c.tr === tr && c.ro === o.roughness
-          && c.me === o.metalness && c.sp === o.specular && c.de === o.detail
-          && c.cc === o.clearcoat && c.cp === o.carPaint && c.sk === o.sparkle
+        const tr = o.alpha !== undefined && o.alpha < 1, _qk = (v, d) => Math.round((v !== undefined ? v : d) * 128) / 128;
+        const ro = _qk(o.roughness, 0.7), me = _qk(o.metalness, 0), sp = _qk(o.specular, 0.5), de = _qk(o.detail, 0);
+        const cc = _qk(o.clearcoat, 0), cp = _qk(o.carPaint, 0), sk = _qk(o.sparkle, 1);
+        if (c !== undefined && c.tr === tr && c.ro === ro
+          && c.me === me && c.sp === sp && c.de === de
+          && c.cc === cc && c.cp === cp && c.sk === sk
           && c.cf === !!o.carFinish && c.ds === !!o.doubleSided && c.na === !!o.noAlphaWrite && c.nd === !!o.noDepthTest
           && c.hb === !!db && c.b0 === db0 && c.b1 === db1) return c.key;
         if (c === undefined) { c = {}; memo.set(o, c); }
-        c.tr = tr; c.ro = o.roughness; c.me = o.metalness;
-        c.sp = o.specular; c.de = o.detail; c.cc = o.clearcoat; c.cp = o.carPaint;
-        c.sk = o.sparkle; c.cf = !!o.carFinish; c.ds = !!o.doubleSided; c.na = !!o.noAlphaWrite;
+        c.tr = tr; c.ro = ro; c.me = me; c.sp = sp; c.de = de; c.cc = cc; c.cp = cp;
+        c.sk = sk; c.cf = !!o.carFinish; c.ds = !!o.doubleSided; c.na = !!o.noAlphaWrite;
         c.nd = !!o.noDepthTest; c.hb = !!db; c.b0 = db0; c.b1 = db1;
         c.key = buildMatKey(o, chunked, instanced);
         return c.key;
@@ -2177,25 +2177,26 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // test, and three does not cull (frustumCulled false). Their rest box, padded by the vertex motion it does
       // not hold (Frustum MOTION_PAD: flag cloth and foliage sway at WIND 3), against the mirror frustum: a box
       // outside it draws no pixel, so skipping it is pixel-identical. Unmeasurable or moving geometry draws.
-      const MIR_MOTION_PAD = 2, _mirPlanes = [0, 1, 2, 3, 4, 5].map(() => new Float32Array(4));
+      const MIR_MOTION_PAD = 2, _mirPlanes = [0, 1, 2, 3, 4, 5].map(() => new Float32Array(4)), _mainPlanes = _mirPlanes.map(() => new Float32Array(4));   // _mainPlanes: #14260 T2
       const _mirBn = [0, 0, 0], _mirBx = [0, 0, 0];
       let _mirRecCulled = 0;
-      function mirrorRecVisible(geo) {
+      // The rest box, or null (draw). #14260 T3: buildGeometry takes it, so no first mirrorEnd scans positions.
+      function recBoxTake(geo) {
         // Only a box that cannot go stale culls: a plain static position attribute, read once. A stream
         // (skid marks, driving line: interleaved, __tlxPin), a morph or a non-static usage always draws, and a
         // geometry whose positions move after the box was taken (version bump) draws from then on.
-        if (geo.__tlxMirDyn || geo.__tlxPin) return true;
+        if (geo.__tlxMirDyn || geo.__tlxPin) return null;
         const p = geo.attributes && geo.attributes.position;
         if (!p || p.isInterleavedBufferAttribute || p.usage !== THREE.StaticDrawUsage
-          || (geo.morphAttributes && geo.morphAttributes.position)) { geo.__tlxMirDyn = true; return true; }
+          || (geo.morphAttributes && geo.morphAttributes.position)) { geo.__tlxMirDyn = true; return null; }
         let bx = geo.__tlxMirBox;
-        if (bx && geo.__tlxMirVer !== p.version) { geo.__tlxMirDyn = true; geo.__tlxMirBox = null; return true; }
+        if (bx && geo.__tlxMirVer !== p.version) { geo.__tlxMirDyn = true; geo.__tlxMirBox = null; return null; }
         if (!bx) {
           const a = p.array, st = p.itemSize;
           if (!a || !a.length || st < 3) {
             // A released mirror (releaseGeoMirrors) froze its data and cached its bounds from it first.
             const bb = geo.__tlxFreed ? geo.boundingBox : null;
-            if (!bb) return true;
+            if (!bb) return null;
             bx = [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z];
           } else {
             bx = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -2206,13 +2207,18 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               if (z < bx[2]) bx[2] = z; if (z > bx[5]) bx[5] = z;
             }
           }
-          if (!(bx[0] <= bx[3] && bx[1] <= bx[4] && bx[2] <= bx[5])) { geo.__tlxMirDyn = true; return true; }   // empty or NaN
+          if (!(bx[0] <= bx[3] && bx[1] <= bx[4] && bx[2] <= bx[5])) { geo.__tlxMirDyn = true; return null; }   // empty or NaN
           geo.__tlxMirBox = bx; geo.__tlxMirVer = p.version;
         }
+        return bx;
+      }
+      function recBoxVisible(geo, planes) {
+        const bx = recBoxTake(geo); if (!bx) return true;
         _mirBn[0] = bx[0] - MIR_MOTION_PAD; _mirBn[1] = bx[1] - MIR_MOTION_PAD; _mirBn[2] = bx[2] - MIR_MOTION_PAD;
         _mirBx[0] = bx[3] + MIR_MOTION_PAD; _mirBx[1] = bx[4] + MIR_MOTION_PAD; _mirBx[2] = bx[5] + MIR_MOTION_PAD;
-        return TLXShaders.aabbInFrustum(_mirPlanes, _mirBn, _mirBx);
+        return TLXShaders.aabbInFrustum(planes, _mirBn, _mirBx);
       }
+      function mirrorRecVisible(geo) { return recBoxVisible(geo, _mirPlanes); }
       function makeSplit(geo, data) {
         geo.computeBoundingSphere(); geo.computeBoundingBox();
         const slots = [];
@@ -3192,6 +3198,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       const _glowCorners = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
       let frameEye = null; const _lodView = { hPx: 0, tanHalf: 0 };   // frame.eye (glow fade origin); LodSelect's view (begin)
       const _frameVP = new Float32Array(16);
+      const _mainVP = new Float32Array(16), _mainRecCullOn = TLXUtil.latchOn("apex26.tlxMainRecCull");   // #14260 T2: "0" = no main-pass box cull (A/B)
+      let _mainCull = false;
       let frameCullDist = 0;        // frame.cullDist — the radial draw cap (0 = off)
       let frameCullFog = null;      // frame.cullFog — the fog-wall pair (Frustum.radialCulled)
       // PER-CHUNK LAMPS, latched the way frameEye/frameCullDist are: the frame
@@ -3218,8 +3226,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         skyHi: null, skyLo: null, viewProj: null, sunDir: null, sunColor: null,
         eye: null, time: 0, cloud: 0, cloudSpeed: 1, lights: null, fogDensity: 0,
       };
-      const _chunkFrame = { total: 0, visible: 0 };   // reset each begin
-      const _chunkLast = { total: 0, visible: 0 };    // latched at present — __tlx.chunkState()
+      const _chunkFrame = { total: 0, visible: 0, recCulled: 0 };   // reset each begin; recCulled: #14260 T2's main-pass box culls
+      const _chunkLast = { total: 0, visible: 0, recCulled: 0 };    // latched at present — __tlx.chunkState()
       const _mirrorRelease = [];    // chunked meshes whose first lit draw is THIS render
       const _fxFrame = { shadows: 0, marks: 0, skidVerts: 0, glow: 0, particles: 0, decals: 0, lineVerts: 0 };
       // Diagnostic: what the mesh pool holds for the driving line (the strip
@@ -4629,6 +4637,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           if (v >= 20 && v <= 90) g.userData.tlxCar = true;
           if (v >= 60 && v <= 85) { g.userData.tlxFx = true; break; }
         }
+        recBoxTake(g);   // #14260 T3: the cull box at build, not inside the first mirrorEnd
         return _regGeo(g, "mesh");
       }
       let _casterWarned = false;
@@ -5893,6 +5902,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           frameEye = (frame && frame.eye) || null; LodSelect.viewOf(_lodView, frame && frame.proj, renderer.domElement ? renderer.domElement.height : 0);
           // M7: latch the cull frustum + radial cap for present()'s chunk cull.
           if (frame && frame.viewProj) _frameVP.set(frame.viewProj);
+          // #14260 T2: main-pass plain-record planes from the camera's own P·V (the garage lens shift); none without a frame camera, in XR.
+          _mainCull = !!(_mainRecCullOn && frame && frame.viewProj && !_xrActive && TLXShaders.makeFrustumPlanes && TLXShaders.aabbInFrustum);
+          if (_mainCull) { _mainVP.set(frame.proj && frame.invProj && frame.view && frame.view.length >= 16 ? _tmpMat4.fromArray(frame.proj).multiply(_tmpMat4b.fromArray(frame.view)).elements : frame.viewProj); TLXShaders.makeFrustumPlanes(_mainVP, _mainPlanes); }
           frameCullDist = (frame && frame.cullDist) || 0;
           frameCullFog = (frame && frame.cullFog) || null;
           // frame-lights.js fills allLights only while the knob is on, so a null
@@ -5923,7 +5935,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           _postF.cloud = (frame && frame.cloud != null) ? frame.cloud : 0;
           _postF.cloudSpeed = (frame && frame.cloudSpeed != null) ? frame.cloudSpeed : 1;
           _postF.lights = (frame && frame.lights) || null; _postF.fogDensity = frame && frame.fogDensity != null ? frame.fogDensity : 0;
-          _chunkFrame.total = 0; _chunkFrame.visible = 0;
+          _chunkFrame.total = 0; _chunkFrame.visible = 0; _chunkFrame.recCulled = 0;
           _fxMatUsed = 0;
           _fxFrame.shadows = 0; _fxFrame.marks = 0; _fxFrame.skidVerts = 0;
           _fxFrame.glow = 0; _fxFrame.particles = 0; _fxFrame.decals = 0; _fxFrame.lineVerts = 0;
@@ -6256,6 +6268,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               continue;
             }
             if (rec.split && _drawSplit(rec, i, _frameVP, frameEye, 0, null)) continue;
+            if (_mainCull && !rec.m && rec.geo && !rec.geo.__tlxSplit && !recBoxVisible(rec.geo, _mainPlanes)) { _chunkFrame.recCulled++; continue; }
             acquireMesh(rec.geo, rec.m, rec.mat, rec).renderOrder = i;
           }
           _poolShow();
@@ -6304,7 +6317,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               painted = true;   // nothing drawn this frame by design; the last blit stays up
             } else if (post && _postF.proj && (!_postF.noEnv || photoFocus)) {
               pinSkyMaterial();
-              if (!_postF.noEnv) skyCacheStep();   // E1: before the MRT goes on (its own target, MRT null)
+              // E1: before the MRT goes on (its own target, MRT null). #14260 S-gap: a noEnv photo focus's dome too.
+              if (!_postF.noEnv || (skyMesh && skyMesh.visible)) skyCacheStep();
               const _tag = !post.tagOn || post.tagOn();   // R3: a one-attachment scene target takes no MRT
               // #7438: arm INSIDE the try its finally undoes, so a throw from setMirror/_mirPx/_ssrMrtNode cannot
               // leave the MRT bound for paintCanvas (and saved as the next frame's _prevMrt).
@@ -6341,6 +6355,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               postClean();   // reached only when present() did not throw
               if (_softBlit && post.presentedTarget) _queueSoftBlit(post.presentedTarget());
             } else {
+              // #14260 S-gap: the direct path bakes the sky-view LUT too (else EXTREME showed the painted dome here).
+              if (skyMesh && skyMesh.visible) skyCacheStep();
               paintCanvas(this);
             }
             painted = true;
@@ -6408,7 +6424,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               }
             } catch (_) { /* no sessionStorage: cannot persist the AUTO path, so do not reload */ }
           }
-          _chunkLast.total = _chunkFrame.total; _chunkLast.visible = _chunkFrame.visible;
+          _chunkLast.total = _chunkFrame.total; _chunkLast.visible = _chunkFrame.visible; _chunkLast.recCulled = _chunkFrame.recCulled;
           // Count the CHUNKED releases too. tlxMirror reported only the static
           // sweep, so an A/B of the chunked half — the half that maps to road
           // and terrain — could not tell "ran and was harmless" from "never
