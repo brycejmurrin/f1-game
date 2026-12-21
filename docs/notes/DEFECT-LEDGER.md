@@ -1622,6 +1622,17 @@ conclusion ("the VM is blind") into the right one ("the test is hollow").
 The gate ships green on the one verified mutant (`m-wall-scrub-flat`: caught
 by the scrub test, correctly ignored by the continuity test).
 
+**CLOSED 2026-12-21 (#14043), and the "likely reason" above is wrong.**
+`roadFollow` is not why the mutants survive. The player's lap distance is read by
+`trackFrom()` in `js/game.js`, a local refinement that never calls `project()`,
+so no driving in that test could reach a `project()` mutant. The browser test
+stays, as the guard on `trackFrom()`; its comments no longer claim projection
+coverage. `tests/unit/track-project-hints.test.mjs` now calls `project()`
+directly in the two cases that matter: wide on the inside of Monaco's hairpin
+(s 1226-1230, lateral -12 and -10), where only the continuity penalty picks the
+right leg, and a hint 120 m off, which only the local window rejects. All three
+mutants are gating rows (`m-projection-*`) in `tests/data/mutants.json`.
+
 ### 2026-09-16 — Monaco now escalates to a RED FLAG where it raised no flag at all (product, found by benchmarking)
 
 **Reproduced twice on an idle box, byte-identical both times**, and the same

@@ -773,7 +773,7 @@
       };
       _warmCompiles = _warmCompiles.then(job).catch(() => { /* the live draw builds it then */ });
     }
-    // SUBMIT HOLD (vendor PATCHES.md §21; docs/notes/RENDER-FRAME-COST-2026-11-18.md). three submits once per render
+    // SUBMIT HOLD (vendor PATCHES.md §21; docs/archive/notes/RENDER-FRAME-COST-2026-11-18.md). three submits once per render
     // context, so this chain is one queue.submit per pass (ten at the phone tier) and WebKit does not coalesce
     // command buffers. While ctx.postSubmitHold() is on (WebGPU only, default off: ?lab=postSubmit or
     // __tlx.postSubmit(true)), present() parks the chain's finished command buffers on device.apexSubmitHold and

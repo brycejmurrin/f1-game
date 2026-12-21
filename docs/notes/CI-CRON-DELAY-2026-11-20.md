@@ -1,13 +1,43 @@
 # Scheduled-run delay and queue quiet hours, 2026-11-20
 
-Summary: GitHub starts this repo's daily scheduled runs 6 to 10.5 h late (median about 8 h), and the late
-start put the nightly and the ratchets fold into the busiest hours of the queue (09-14 UTC). The ci.yml nightly
-cron moves from 04:17 to 16:17 UTC and ratchets-fold from 06:17 to 17:17 UTC, so the measured delay lands their
-starts in the quiet window (about 21-05 UTC, quietest 00-02 UTC).
+Summary: GitHub's scheduled-run delay (median about 8 h in November) ended on 2026-12-01; daily crons now start
+within minutes. The nightly and the ratchets fold, moved to 16:17 and 17:13 UTC to absorb that delay, now start at
+about 16:25 and 17:17 UTC. Those are still light hours of the queue, so the crons stay.
 
-Kind: measurement · Re-measure-by: 2026-12-20 (check the new starts land 22-03 UTC; the delay is GitHub's, not ours).
+Kind: measurement · Re-measure-by: 2027-01-31 (check the delay has not come back: the crons assume on-time starts now).
 
-## Method
+## Re-measured 2026-12-21: the delay is gone
+Same API and delay formula, `event=schedule` runs created 2026-11-21 to 2026-12-21. Hours late, split at
+2026-12-01 04:00 UTC:
+
+| workflow | cron (UTC) | before: n, min / median / max | after: n, min / median / max |
+|---|---|---|---|
+| ci.yml nightly | 16:17 | 9, 5.40 / 7.80 / 10.67 | 22, 0.07 / 0.15 / 14.68 |
+| ratchets-fold | 17:13 | 9, 4.95 / 7.30 / 10.10 | 22, 0.03 / 0.07 / 14.50 |
+| gpu-census | 05:47 | 10, 7.83 / 10.02 / 11.67 | 21, 0.03 / 0.03 / 0.12 |
+| process-dashboard | 04:47 | 10, 8.10 / 9.73 / 11.47 | 21, 0.07 / 0.07 / 0.13 |
+| garage-before | 10:23 | 10, 7.27 / 9.32 / 13.08 | 21, 0.05 / 0.07 / 0.17 |
+| knowledge-gc | 07:23 | 7, 8.90 / 10.43 / 13.02 | 21, 0.05 / 0.13 / 0.32 |
+
+The two 14 h maxima are one event: the 11-30 slots that started on 12-01 (06:58 and 07:43 UTC). Every later run was
+on time.
+
+**Did the starts land 22-03 UTC?** No. Until 11-29 most did (21:41-03:19 UTC); since 12-01 the nightly starts 16:21-16:32
+and the fold 17:15-17:22 UTC. **Does that matter?** Not today: the busy hours moved too. Mean ci.yml runs in flight
+by UTC hour, 2026-12-08 to 12-21 (6,537 runs, same 3 h cap; ci.yml only, and 12-21 was not over):
+
+| 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | 10 | 11 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3.05 | 2.72 | 2.93 | 3.98 | 2.40 | 3.26 | 3.75 | 4.44 | 5.23 | 4.47 | 3.41 | 2.36 |
+
+| 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1.88 | 1.24 | 0.92 | 0.72 | 2.32 | 2.57 | 3.07 | 3.50 | 3.47 | 3.90 | 3.22 | 3.28 |
+
+The quietest hours are now 12-15 UTC and the busiest 07-09. A cron move is optional, not needed. Comments in ci.yml,
+ratchets-fold.yml and two unit tests still describe the old ~8 h delay. Everything below is the November record.
+
+## Method (2026-11-20)
 Actions REST API, read-only, 2026-11-06 to 2026-11-20. Delay = `created_at` minus that day's cron time, for
 every `event=schedule` run of each daily workflow (`run_started_at` equals `created_at` on all of them). Load =
 runs in flight (`run_started_at` to `updated_at`, capped at 3 h) per minute for ci.yml, pages.yml,

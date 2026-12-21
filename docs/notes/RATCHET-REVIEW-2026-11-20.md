@@ -1,6 +1,21 @@
 # Ratchet review: why `eagerBytes` costs so much, and what it measures, 2026-11-20
 
-Kind: investigation · Re-measure-by: 2026-12-20
+Kind: investigation · Re-measure-by: 2027-03-01
+
+**Re-checked 2026-12-21 on tip 601436bb: B + D shipped (D-036) and its reasoning still holds.** `eagerBytes` is retired
+for `eagerCodeBytes` (comments and spare whitespace stripped by `tools/lib/js-strip.mjs`, not minified as §4 first
+proposed), with `absorb: 5000`; `boot-wall-weekly.yml` reports the growth and its last five runs were green. The wall now,
+against the figures below (same method: the stage's `minifySource`, then gzip -9 per file):
+
+| Measure | 2026-11-20 (309 scripts) | 2026-12-21 (294 scripts) |
+| --- | ---: | ---: |
+| raw source | 7,972,011 | 8,069,095 |
+| `eagerCodeBytes` (what the ratchet counts) | not measured | 4,063,002 |
+| terser-minified | 3,325,036 | 3,340,461 |
+| minified + gzip -9 | 1,186,476 | 1,201,157 |
+
+A month of growth added 15 KB minified (0.5 %) against 97 KB raw. The gzip rows may differ slightly in how files were
+summed. Sections 1-5 are the November record; the friction counts in §2 were not re-counted.
 
 Decision: **B + D**, Bryce via the orchestrator session (session_01BEw9UHmq8je5APtVk54ssF, AskUserQuestion
 2026-11-20 07:49Z: "B+D: count shipped bytes, ask only above 5 KB (Recommended)"). The implementation is a separate PR
