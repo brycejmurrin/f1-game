@@ -9,12 +9,13 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
-import { absSrc } from "../helpers/abs-src.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 
-const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+const { createGame, loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 const RETUNE = 17.5;
 const read = (f) => readFileSync(join(ROOT, f), "utf8");
+
+function evalIn(ctx, src) { return vm.runInContext(src, ctx, { filename: "lat-ref:eval" }); }
 
 function load(latMax, files) {
   const ctx = vm.createContext({ console, performance: { now: () => 0 } });
@@ -22,11 +23,10 @@ function load(latMax, files) {
   ctx.window = ctx;
   ctx.GameStore = { store: { get: (_k, d) => d, set() {}, raw: () => null } };
   ctx.GameAudio = { driveBrakeTone() {}, cornerCall() {}, brakeCue() {} };
-  const run = (f) => vm.runInContext(read(f), ctx, { filename: absSrc(f) });
-  run("js/core/mat4.js"); run("js/physics/consts.js");
+  loadJs(ctx, "js/core/mat4.js"); loadJs(ctx, "js/physics/consts.js");
   if (latMax != null) ctx.PhysicsConsts.LAT_MAX = latMax;
-  files.forEach(run);
-  return { ctx, get: (name) => vm.runInContext(name, ctx, { filename: absSrc("lat-ref:get") }), PC: ctx.PhysicsConsts };
+  for (const f of files) loadJs(ctx, f);
+  return { ctx, get: (name) => evalIn(ctx, name), PC: ctx.PhysicsConsts };
 }
 /** fn's result at the shipped LAT_MAX and at RETUNE. */
 const pair = (files, fn) => [null, RETUNE].map((lat) => fn(load(lat, files)));
@@ -59,7 +59,7 @@ test("the Dive Test's front-load share ignores a LAT_MAX retune", () => {
     // frontShare is private: evaluate the shipped function text itself.
     const body = read("js/learn-drills/dive.js").match(/function frontShare\(c\) \{[^]*?\n {2}\}/);
     assert.ok(body, "frontShare is present");
-    return vm.runInContext(`(${body[0]})(__c)`, v.ctx, { filename: absSrc("js/learn-drills/dive.js") });
+    return evalIn(v.ctx, `(${body[0]})(__c)`);
   }, "frontShare");
   assert.ok(out > 0.47);
 });
@@ -101,7 +101,7 @@ test("the real game at LAT_MAX 17.5: weight transfer, AI yaw budget, tyre scale 
     }, onEval(rel, ctx) {
       if (rel === "js/physics/consts.js" && latMax != null) ctx.PhysicsConsts.LAT_MAX = latMax;
       ctx.__seen = seen;
-      const ev = (src) => vm.runInContext(src, ctx, { filename: "lat-ref:spy" });   // the modules are frozen: rebind the global
+      const ev = evalIn.bind(null, ctx);   // the modules are frozen: rebind the global
       if (rel === "js/physics/tyre-model.js") ev(`TyreModel = Object.assign({}, TyreModel, { __c: TyreModel.create,
         create(env) { __seen.env = env; return TyreModel.__c(env); } })`);
       if (rel === "js/physics/player-forces.js") ev(`PlayerForces = Object.assign({}, PlayerForces, { __c: PlayerForces.create,

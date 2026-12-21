@@ -86,8 +86,8 @@ test("fitting a set owns explicit tread and rebuilds modifiers without accumulat
 
 test("a wet or inter set costs a human exactly what it costs an AI: 1 + off on vmax with wear on, nothing else (#5289)", () => {
   const base = { speed: 1.1, accel: 0.9, cornering: 1.05, braking: 1.02 };
-  const G = { lapsTarget: 5, track: { total: 5386, def: {} }, LAT_REF: 22, raceTyreWear: "off" };
-  const s = T.create(G);
+  const env = { lapsTarget: 5, track: { total: 5386, def: {} }, LAT_REF: 22, raceTyreWear: "off" };
+  const s = T.create(env);
   const sets = [T.classRecord("wet"), T.classRecord("inter"),
                 T.optionRecord(TYRES.find((o) => o.id === "wet_full")), T.optionRecord(TYRES.find((o) => o.id === "intermediate"))];
   for (const level of ["off", "light", "real"]) {
@@ -131,18 +131,18 @@ test("lateralCurve's front path reads floor and fallW when given, and defaults t
 test("wear OFF: a garage slick follows the weather's tread; a garage wet set, wear on and the AI sentinel do not (#5253)", () => {
   const slick = T.optionRecord(TYRES.find((o) => o.id === "soft")), inter = TYRES.find((o) => o.id === "intermediate");
   let wet = 0;
-  const G = { lapsTarget: 5, track: { total: 5386, def: {} }, LAT_REF: 22, raceTyreWear: "off",
+  const env = { lapsTarget: 5, track: { total: 5386, def: {} }, LAT_REF: 22, raceTyreWear: "off",
               raceWeather: "dry", weatherArc: null, trackWetness: () => wet };
-  const s = T.create(G);
+  const s = T.create(env);
   const car = { human: true, tread: 0, tyreOpt: TYRES.find((o) => o.id === "soft"), tyreBaseMods: { speed: 1, accel: 1, cornering: 1, braking: 1 }, mods: {} };
   s.fit(car, slick);
   assert.equal(car.wxFollow, true);
   const key = JSON.stringify([car.tread, car.mods]);
-  wet = 1; G.raceWeather = "rain"; s.update(car, 1 / 60);
+  wet = 1; env.raceWeather = "rain"; s.update(car, 1 / 60);
   assert.equal(car.tyre.code, "W"); assert.equal(T.treadOf(car, "rain", 1), 2);
-  wet = 0.5; G.raceWeather = "wet"; s.update(car, 1 / 60);
+  wet = 0.5; env.raceWeather = "wet"; s.update(car, 1 / 60);
   assert.equal(car.tyre.code, "I"); assert.equal(T.treadOf(car, "wet", 0.5), 1);
-  wet = 0; G.raceWeather = "dry"; s.update(car, 1 / 60);
+  wet = 0; env.raceWeather = "dry"; s.update(car, 1 / 60);
   assert.equal(car.tyre.id, "soft"); assert.equal(T.treadOf(car, "dry", 0), 0);
   assert.equal(JSON.stringify([car.tread, car.mods]), key, "c.tread / c.mods (the session-record key) never move");
   // A treaded set the player chose stays theirs; an explicit tread on it is honoured.
@@ -162,15 +162,15 @@ test("wear OFF: a garage slick follows the weather's tread; a garage wet set, we
 test("TYRE WEAR off→on without a refit stops weather-follow: the fitted set stays (#11838 P1)", () => {
   const slick = T.optionRecord(TYRES.find((o) => o.id === "soft"));
   let wet = 0;
-  const G = { lapsTarget: 5, track: { total: 5386, def: {} }, LAT_REF: 22, raceTyreWear: "off", aTop: () => 7, vTop: () => 60,
+  const env = { lapsTarget: 5, track: { total: 5386, def: {} }, LAT_REF: 22, raceTyreWear: "off", aTop: () => 7, vTop: () => 60,
               raceWeather: "dry", weatherArc: null, trackWetness: () => wet };
-  const s = T.create(G);
+  const s = T.create(env);
   s.setLevel("off");
   const car = { human: true, tread: 0, tyreOpt: TYRES.find((o) => o.id === "soft"), tyreBaseMods: { speed: 1, accel: 1, cornering: 1, braking: 1 }, mods: {} };
   s.fit(car, slick);
   assert.equal(car.wxFollow, true, "precondition: a wear-off garage slick follows the weather");
   s.setLevel("real");
-  wet = 1; G.raceWeather = "rain";
+  wet = 1; env.raceWeather = "rain";
   s.update(car, 1 / 60);
   assert.equal(car.tyre.id, slick.id, "wear on: no compound change without a pit stop");
   // A change already in flight still completes its grip blend.
@@ -215,8 +215,8 @@ test("wear OFF: a car on its own garage slick is fitted the weather's tread at t
   // Measured in the VM (silverstone, rain, TYRE WEAR off): player grip 0.72 on the
   // garage slick against an AI field at 0.97, PitLane.enabled() false all race.
   const slick = TYRES.find((o) => !o.wetTread), inter = TYRES.find((o) => o.wetTread === 1);
-  const G = { lapsTarget: 5, track: { total: 5386, def: {} }, LAT_REF: 22, raceTyreWear: "off" };
-  const s = T.create(G);
+  const env = { lapsTarget: 5, track: { total: 5386, def: {} }, LAT_REF: 22, raceTyreWear: "off" };
+  const s = T.create(env);
   assert.equal(s.on(), false);
   const player = { human: true, tyreOpt: slick };
   assert.equal(s.startRecord(player, 2).tread, 2, "rain, no stop possible: full wets");
@@ -443,17 +443,17 @@ test("updateCar's shared trMul is the model's tractionMul exactly", () => {
 test("ambient temperature follows a weather arc, not the flip of raceWeather", () => {
   // It read T_AMBIENT[raceWeather] alone, so the tyres saw 30 C -> 13 C on the
   // tick the weather changed, minutes before the road was wet.
-  const G = { lapsTarget: 20, track: { total: 5386, def: {} }, LAT_REF: 22, aTop: () => 7, vTop: () => 60,
+  const env = { lapsTarget: 20, track: { total: 5386, def: {} }, LAT_REF: 22, aTop: () => 7, vTop: () => 60,
               raceWeather: "rain", weatherArc: { from: "dry", to: "rain", t: 0, dur: 300 } };
-  const s = T.create(G); s.setLevel("real");
+  const s = T.create(env); s.setLevel("real");
   const c = freshCar(s, 0.74);
   assert.equal(s.info(c).ambient, T._t.T_AMBIENT.dry, "the arc has not started: still the dry track");
-  G.weatherArc.t = 150;
+  env.weatherArc.t = 150;
   const mid = s.info(c).ambient;
   assert.ok(Math.abs(mid - (T._t.T_AMBIENT.dry + T._t.T_AMBIENT.rain) / 2) < 1e-9, `half way: ${mid}`);
-  G.weatherArc.t = 300;
+  env.weatherArc.t = 300;
   assert.equal(s.info(c).ambient, T._t.T_AMBIENT.rain);
-  G.weatherArc = null;
+  env.weatherArc = null;
   assert.equal(s.info(c).ambient, T._t.T_AMBIENT.rain, "no arc: the race's weather");
 });
 
@@ -1558,8 +1558,8 @@ test("physical set age keeps pre-line pit adjustment across a red-flag scoring r
 test("lapsLeft measures the wear rate over the laps AND the part-lap driven on the set", () => {
   // n / w with whole-lap n and continuous w read (n + 1) / n high late in a lap: at 2.95 laps
   // and wear 0.54 the set has 2.5 laps left, not 1.7 (VM: every AI boxed wet-for-wet on that).
-  const G = { lapsTarget: 5, track: { total: 1000, def: {} }, LAT_REF: 22, raceTyreWear: "real" };
-  const s = T.create(G); s.setLevel("real");
+  const env = { lapsTarget: 5, track: { total: 1000, def: {} }, LAT_REF: 22, raceTyreWear: "real" };
+  const s = T.create(env); s.setLevel("real");
   const c = { human: false, lap: 0, prog: 0, tread: null };
   s.fit(c, T.classRecord("wet"));
   c.lap = 3; c.prog = 2950; c.tyreWear = 0.54;
@@ -1574,8 +1574,8 @@ test("lapsLeft measures the wear rate over the laps AND the part-lap driven on t
 test("lapsLeft counts the exact distance from the fit point, not the rounded part lap (#6611 RW7)", () => {
   const len = 1000;
   for (const [fitAt, drive] of [[0.3, 1.7], [0.45, 0.55], [0.7, 1.7], [0.6, 2.25]]) {
-    const G = { lapsTarget: 10, track: { total: len, def: {} }, LAT_REF: 22, raceTyreWear: "real" };
-    const s = T.create(G); s.setLevel("real");
+    const env = { lapsTarget: 10, track: { total: len, def: {} }, LAT_REF: 22, raceTyreWear: "real" };
+    const s = T.create(env); s.setLevel("real");
     const c = { human: false, lap: 5, s: fitAt * len, prog: (4 + fitAt) * len, _progGift: 0, tread: null };
     s.fit(c, T.classRecord("medium"));
     c.prog = (4 + fitAt + drive) * len; c.lap = 5 + Math.floor(fitAt + drive); c.s = c.prog % len; c.tyreWear = 0.4;
