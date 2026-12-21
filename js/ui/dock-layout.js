@@ -426,7 +426,7 @@ const DockLayout = (function () {
 
   let arrangeController;
 
-  /** #14055: each race start (StartLights' "apex-race-start") with a HUD piece painted fully off the safe
+  /** #14055: each race start (StartLights' "apex:race-start") with a HUD piece painted fully off the safe
    *  rect (HudArrange.offScreen's rule) offers arrange-open's "Bring into view (N)" as a chip; the tap runs the editor's recovery (recover()
    *  resolves to its message). Checked in a microtask: startRace shows #hud later in the same synchronous pass. */
   function raceStartOffer(G, recover) {
@@ -458,7 +458,7 @@ const DockLayout = (function () {
       clearTimeout(timer); timer = setTimeout(drop, 12000);
     }
     // Only a race start or a red-flag restart arms the tape: a resume, lap-retry or jump-in count never does.
-    addEventListener("apex-race-start", () => queueMicrotask(check));
+    addEventListener("apex:race-start", () => queueMicrotask(check));
     return { check, chip: () => chip };
   }
   function create(G, uiScale, previewControls) {

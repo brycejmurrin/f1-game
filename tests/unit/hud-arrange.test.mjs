@@ -1505,7 +1505,7 @@ test("editor: recoverOffScreen runs the offer's Bring Into View in one pass and 
   assert.equal(e.api.isEditing(), true);
 });
 
-// #14055: DockLayout.raceStartOffer on a fake #hud; a start is StartLights.tape.arm()'s "apex-race-start" (startRace, red flag).
+// #14055: DockLayout.raceStartOffer on a fake #hud; a start is StartLights.tape.arm()'s "apex:race-start" (startRace, red flag).
 function raceOffer({ boxes, hudHidden = false }) {
   const nodes = {}, listeners = {}, timers = [], announced = [], recovered = [];
   const el = (id) => ({ id, hidden: false, attrs: {}, style: {}, children: [],
@@ -1528,7 +1528,7 @@ function raceOffer({ boxes, hudHidden = false }) {
   vm.runInContext(DOCK.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/dock-layout.js") });
   const G = { $: id => nodes[id] || null, announce: (m) => announced.push(m) };
   const offer = ctx.DockLayout.raceStartOffer(G, () => (recovered.push(1), Promise.resolve("Brought 1 item into view. Size unchanged.")));
-  const start = () => { for (const fn of listeners["apex-race-start"] || []) fn(); };
+  const start = () => { for (const fn of listeners["apex:race-start"] || []) fn(); };
   return { offer, hud, start, timers, announced, recovered };
 }
 

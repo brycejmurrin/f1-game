@@ -26,6 +26,7 @@ const WIRE = Object.freeze([
   "apex:spotify-authorizing",
   "apex:spotify-arrange-return",
   "apex26:photo-background",
+  "apex:race-start",
 ]);
 
 // Blank comments, keep newlines, so a commented-out call is not a live name
