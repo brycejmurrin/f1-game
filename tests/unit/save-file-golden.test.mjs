@@ -99,7 +99,7 @@ async function boot({ desktop = false } = {}) {
     ctx, { filename: absSrc("js/ui/settings-export-body.js") });
   const slot = (f, i) => { const s = disk.get("apex26.career." + f + "." + i); return s == null ? null : JSON.parse(s); };
   return {
-    disk, saved, SE, CB, SF, store, G, slot, download,
+    disk, saved, SE, CB, SF, store, G, slot, download, PT: vm.runInContext("PedalTravel", ctx),
     core: vm.runInContext("SettingsExport._core", ctx),
     CAREER_V: vm.runInContext("SaveMigrate.CAREER_V", ctx),
     ST: vm.runInContext("SteerTuning", ctx),
@@ -182,10 +182,12 @@ for (const d of Object.keys(BRYCE)) {
     h.settings(file);
     const back = plain(h.SE.collect("all", h.G));
     const drift = [];
+    // Button profiles come back in their normalized shape: stray slider* without an edge is dropped (#14140 H4).
+    const canon = (k, v) => /ButtonProfiles$/.test(k) ? plain(h.PT.normalizeProfiles(v, true)) : v;
     for (const row of h.SPEC) {
       const g = file.settings[row.group];
       if (!g || !Object.hasOwn(g, row.k) || NEVER_WRITTEN(row)) continue;
-      if (JSON.stringify(back.settings[row.group][row.k]) !== JSON.stringify(g[row.k])) drift.push(row.group + "." + row.k);
+      if (JSON.stringify(back.settings[row.group][row.k]) !== JSON.stringify(canon(row.k, g[row.k]))) drift.push(row.group + "." + row.k);
     }
     assert.deepEqual(drift, [], "rows that did not survive the round trip");
     for (const [k, v] of Object.entries(HEADLINE[d])) assert.deepEqual(back.settings.display[k], v, `${d} display.${k}`);

@@ -434,6 +434,21 @@ test("season setup: unchanged qualifying survives APPLY; changing rules requires
   assert.equal(G.season.config.laps, 3);
 });
 
+// #14174 m2: a one-off GP rides the standalone season object; its quali order is no championship work,
+// so changing the rules must not warn RESTART over it. An unstamped (older) order still counts.
+test("season setup: a one-off GP's quali order does not make APPLY restart the season", () => {
+  for (const [mode, want] of [["gp", "APPLY"], ["season", "APPLY — RESTART SEASON"], [undefined, "APPLY — RESTART SEASON"]]) {
+    const { ui, $, G } = loadSeasonUi(["a", "b"], {
+      matchesConfig: (season, next) => !!season && season.config.laps === next.laps,
+    });
+    G.season = { round: 0, config: { laps: 57 }, qualiTrack: "a",
+      qualiOrder: [{ id: "driver", t: 80, human: true }], ...(mode ? { qualiMode: mode } : {}) };
+    ui.open();
+    $("ss-laps-sel").click();   // a rules change
+    assert.equal($("ss-apply").textContent, want, `qualiMode ${mode}`);
+  }
+});
+
 test("season setup: changed rounds and sprint results still warn, and unchanged APPLY keeps the selected round", () => {
   for (const season of [{ round: 2 }, { round: 0, stage: "race" }]) {
     let changed = true, confirms = 0, selected = null;

@@ -38,3 +38,19 @@ test("tall title SOUND divides its floor by the brand's TITLE SIZE zoom", () => 
     /44\.2px \/ var\(--ui-scale\) \/ var\(--tl-title-size, 1\) \/ var\(--tf, 1\)/, /@layer layout/),
     "in a layer above menus.css's components rule, deferred (the blocking census is full)");
 });
+
+test("#14169 f19: the portrait free-cam column reserves the fly-cam bar, so climb/dive never sit under EXIT", () => {
+  const ctrl = "body.lt-open:not(.pc-nopanel) #photo-controls";
+  assert.ok(has(hud, ctrl, "--pc-bar-space", /--pc-bar-rows\).*max\(var\(--tap-min\), var\(--tap-paint\)\)/, /portrait/),
+    "the reserve counts rows of touch buttons, not a bare px guess");
+  assert.ok(has(hud, ctrl, "--pc-max-diameter", /- 56px - var\(--pc-bar-space\)\) \/ 2/, /portrait/),
+    "the vertical term subtracts the bar before splitting MOVE / LOOK");
+  assert.ok(has(hud, "body.lt-open:not(.pc-nopanel) .pc-altcol", "flex-direction", /^row$/, /portrait/), "climb/dive stay a row");
+  // The arithmetic at 393x852 (safe-t 59, a 46svh bottom sheet, UI SIZE 100, tap 44, gap 8): the column top
+  // (from the foot) must stay below the bar's bottom.
+  const H = 852, safeT = 59, sheet = 0.46 * H, tap = 44, gap = 8, label = 32, rows = 2;
+  const bar = 14 + rows * tap + (rows + 1) * gap;
+  const d = Math.max(44, Math.min(118, (H - safeT - sheet - 20 - 56 - bar) / 2 - label));
+  const columnTop = H - (20 + sheet + 2 * d + 2 * label + 56);
+  assert.ok(columnTop >= safeT + bar, `column top ${columnTop} under the bar bottom ${safeT + bar}`);
+});

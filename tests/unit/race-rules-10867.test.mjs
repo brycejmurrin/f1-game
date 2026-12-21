@@ -67,7 +67,21 @@ test("G017: a remote human is not fined from the host's pedal or auto-throttle",
 
   const ai = { human: false, local: false, code: "AI", speed: 40, penalty: 0, launchOn: true, launch: { react: 1 } };
   bootJump({ auto: true }).jsp.tickReaction(ai);
-  assert.equal(ai.penalty, 5, "an AI launch inside the window is still a false start");
+  assert.equal(ai.penalty, 0, "an AI has no thrust before its react: speed there is contact, never a false start");
+});
+
+test("#14176: an AI pushed to speed before its react (zero launch multiplier) is not fined", () => {
+  const ctx = vm.createContext({ Math, Number,
+    M4: { clamp: (v, a, b) => Math.min(b, Math.max(a, v)), lerp: (a, b, t) => a + (b - a) * t } });
+  loadJs(ctx, "js/physics/ai-start.js", { constToVar: true });
+  const AiStart = vm.runInContext("AiStart", ctx);
+  const launch = { react: 0.1, grip: 1 };
+  assert.equal(AiStart.launchMul(0.05, launch), 0, "precondition: the AI's own launch multiplier is zero at t=0.05");
+  const ai = { human: false, local: false, code: "AI", speed: 5, penalty: 0, launchOn: true, launch };
+  const { jsp } = bootJump({ auto: false, pedal: 0 }); // G.raceT 0.05, launchT0 0: t = 0.05
+  jsp.tickReaction(ai);
+  assert.equal(ai.penalty, 0, "5 m/s > 0.04·vTop came from contact, not a launch");
+  assert.equal(ai.jumpStartFined, undefined);
 });
 
 test("G017: a player named only by isPlayer is still the local driver", () => {
