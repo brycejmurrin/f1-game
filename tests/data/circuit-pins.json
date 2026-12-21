@@ -1,0 +1,14 @@
+{
+  "_comment": "Frozen circuit fixtures for VM suites (#14199, plan #14196). createGame({ pinCircuits: [id] }) or APEX_PIN_CIRCUITS=id reads these files instead of js/circuits/<id>.js and js/circuits/scenery/<id>.js. Each fixture is a byte copy of the live pair at `sha` plus one header line; tests/unit/circuit-pin-vm.test.mjs holds the sha256 so a fixture is never hand-edited. Re-pin by a fresh copy and new hashes in one commit.",
+  "monza": {
+    "sha": "f756cf636753a5876b8cc6ad942ef1490ed199a9",
+    "files": {
+      "js/circuits/monza.js": "tests/fixtures/circuits/monza-pin/monza.js",
+      "js/circuits/scenery/monza.js": "tests/fixtures/circuits/monza-pin/scenery/monza.js"
+    },
+    "sha256": {
+      "tests/fixtures/circuits/monza-pin/monza.js": "d687aa922d3fae5ce6e2a6ba682571257b347a4218d500808ea51f6695b08fa9",
+      "tests/fixtures/circuits/monza-pin/scenery/monza.js": "077af3b270fee92861a5389f0d051e88ae18affbae5c4f02192e919c69d74289"
+    }
+  }
+}
