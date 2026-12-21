@@ -1,1 +1,0 @@
-Fixed: On a landscape phone, CUSTOMIZE shows its fields in two columns so the DRIVER rows stay above the buttons; the circuit picker hides an outline too small to read and keeps CIRCUIT DETAIL in reach; BACK, CHANGE CAR and GO are one height again (#14213).

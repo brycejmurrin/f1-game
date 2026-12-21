@@ -1,2 +1,0 @@
-Fixed: VR settings no longer reload the page when your browser cannot save the preference; a short hint appears instead.
-Fixed: A rare XR entry race could leave the wrong graphics layer attached after entering VR twice in quick succession.

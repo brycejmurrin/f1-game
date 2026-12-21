@@ -1,1 +1,0 @@
-Fixed: landscape pause menu shows a compact **PAUSED** label in the race status row on phone landscape (852×393).
