@@ -115,3 +115,20 @@ test("idle action buttons fade their background by --btn-a, not the whole elemen
   const own = ids.map((id) => { const d = all5.find((r) => r.sel === id)?.decl ?? {}; return [id, "--btn-fill" in d, "background" in d]; });
   assert.deepEqual(own, ids.map((id) => [id, true, false]), "each idle rule names --btn-fill and leaves background to the :is rule");
 });
+
+/* #14214 f40b: red TEXT reads --red-ink, never raw --red. Raw --red is 3.27:1 on
+   the sheet plate (4.37:1 for tuner values on ember), under 4.5:1 for small
+   text; tokens.css derives --red-ink for it (#8334). Only the `color` property
+   is checked: borders, outlines, fills and accent-color stay on --red. This
+   stands in for a stylelint rule (the repo has none). The one exemption is
+   #title-car, whose colour feeds the title SVG art's currentColor strokes and
+   gradient stops, not text. */
+test("no `color: var(--red)` text declaration in css/ (red text reads --red-ink)", () => {
+  const EXEMPT = ["title.css #title-car"];
+  const hits = all.flatMap(({ name, src }) => rules(src)
+    .filter((r) => /^var\(\s*--red\s*\)(\s*!important)?$/.test(r.decl.color ?? ""))
+    .map((r) => `${name} ${r.sel}`));
+  assert.deepEqual(hits, EXEMPT, "red text reads var(--red-ink); var(--red) stays for borders, rules and fills");
+  const inks = all.flatMap(({ name, src }) => [...src.matchAll(/--red-ink\s*:\s*([^;]+);/g)].map((m) => `${name}: ${m[1].trim()}`));
+  assert.deepEqual(inks, ["tokens.css: color-mix(in srgb, var(--red) 55%, var(--text))"], "--red-ink is defined once");
+});

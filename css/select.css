@@ -258,7 +258,7 @@
 #sel-tracks .track-row[data-fav] { position: relative; }
 #sel-tracks .track-row[data-fav]::after {
   content: "♥"; position: absolute; top: 2px; right: 4px;
-  font-size: var(--fs-micro); line-height: 1; color: var(--red);
+  font-size: var(--fs-micro); line-height: 1; color: var(--red-ink);
   pointer-events: none;
 }
 #sel-track-empty { padding: var(--pad); text-align: center; align-self: center; margin: 0; }
@@ -943,7 +943,7 @@
   white-space: normal; overflow: visible; text-overflow: clip;
   overflow-wrap: break-word;
 }
-.tm-chev { flex: none; color: var(--red); font-size: var(--fs-micro); }
+.tm-chev { flex: none; color: var(--red-ink); font-size: var(--fs-micro); }
 .team-tile.active .tm-name { color: var(--text); }
 /* Tiles fill the picker in as many columns as fit; each stays a big target.
  *
@@ -1041,7 +1041,7 @@ h3.sel-label {
 .season-upcoming-head { font-size: var(--fs-micro); font-weight: 700; letter-spacing: var(--ls-5); color: var(--dim); margin-top: 10px; margin-bottom: 4px; padding: 0 4px; }
 .season-upcoming-row { display: flex; align-items: baseline; gap: calc(var(--gap) * 2 / 3); padding: calc(var(--gap) / 2) calc(var(--gap) * 5 / 6); border-bottom: 1px solid var(--card-line); cursor: default; }
 .season-upcoming-row:last-child { border-bottom: none; }
-.sur-rnd { font-size: var(--fs-micro); font-weight: 700; color: var(--red); letter-spacing: var(--ls-3); min-width: 24px; }
+.sur-rnd { font-size: var(--fs-micro); font-weight: 700; color: var(--red-ink); letter-spacing: var(--ls-3); min-width: 24px; }
 .sur-name { font-size: var(--fs-micro); font-weight: 700; color: var(--text); flex: 1; font-style: italic; letter-spacing: var(--ls-1); }
 .sur-country { font-size: var(--fs-micro); color: var(--dim); }
 } /* @layer components */
