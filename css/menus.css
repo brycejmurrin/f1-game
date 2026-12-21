@@ -158,7 +158,7 @@
   color: var(--text);
 }
 .minibtn .btn-ico { margin-right: 0.35em; }
-#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn, #menu-buttons #mb-continue.bigbtn {
+#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn {
   background:
     linear-gradient(90deg, var(--red) 0 4px, transparent 4px) border-box,
     color-mix(in oklab, var(--carbon) 88%, var(--text) 9%);
@@ -167,7 +167,7 @@
   box-shadow: none;
   transition: transform var(--dur-1, 120ms) var(--ease-out, ease-out);
 }
-#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn::before, #menu-buttons #mb-continue.bigbtn::before {
+#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn::before {
   content: "";
   position: absolute; inset: 0; z-index: -1;
   pointer-events: none;
@@ -178,9 +178,9 @@
   transition: opacity var(--dur-1, 120ms) var(--ease-out, ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
-  #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:hover::before, #menu-buttons #mb-continue.bigbtn:hover::before { opacity: 1; }
+  #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:hover::before { opacity: 1; }
 }
-#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:is(:active, :focus-visible)::before, #menu-buttons #mb-continue.bigbtn:is(:active, :focus-visible)::before { opacity: 1; }
+#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:is(:active, :focus-visible)::before { opacity: 1; }
 #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:active { box-shadow: var(--press-lit); }
 #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn .btn-ico { color: color-mix(in oklab, var(--red) 88%, var(--text)); }
 :is(#mb-career, #mb-continue) { transition: transform var(--dur-1, 120ms) var(--ease-out, ease-out); }
@@ -266,7 +266,7 @@ html[data-home-live] #overlay :is(#menu-retention, #menu-primary, #menu-garage, 
 }
 html[data-home-live] #overlay :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn > span { align-items: flex-start; }
 html[data-home-live] #overlay #menu-secondary .bigbtn { transform: none; font-style: normal; }
-html[data-home-live] #overlay #mb-continue.bigbtn { background: var(--plate); transform: none; justify-content: flex-start; font-style: normal; }
+html[data-home-live] #overlay #mb-continue.bigbtn { transform: none; justify-content: flex-start; font-style: normal; }
 html[data-home-live] #overlay #menu-brand {
   align-self: end; position: relative; z-index: 1; isolation: isolate; overflow: hidden;
   padding: var(--gap); border-radius: var(--r-md); background: var(--scrim-heavy);
