@@ -44,11 +44,14 @@ const PedalTravel = (function () {
   });
   const allButtons = new Set([...Object.keys(raceButtons), ...phoneButtons]);
   const colors = Object.freeze({ red: "--red", green: "--faster", blue: "--zone", purple: "--sec-best", orange: "--spark", yellow: "--gold", white: "--hud-ink-light" });
+  const pct = (v, l = 0, h = 100) => Math.max(l, Math.min(h, Math.round(v)));
   const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
   function startPercent(profile) {
     return profile.start ?? (profile.press === "progressive" ? 12 : 100);
   }
+  // The level never moves: slide distance is inert (#14140 H3).
+  const flatSlide = p => !p.sliderEdge && p.end === startPercent(p) && (!p.buildMs || (p.holdEnd ?? 100) === p.end);
 
   function advance(profile, dx, dy, instantAxis) {
     switch (profile.direction) {
@@ -132,7 +135,7 @@ const PedalTravel = (function () {
       }
       for (const { key, defaultMs, min, max } of Object.values(gestureTiming)) {
         if (!Number.isFinite(value[key])) continue;
-        const ms = Math.max(min, Math.min(max, Math.round(value[key] / 10) * 10));
+        const ms = pct(value[key] / 10, min / 10, max / 10) * 10;
         if (ms !== defaultMs) out[key] = ms;
       }
       // PRESS MODE (#6365): the phone's latching toggles (PhonePadPage.latchButtons, test-pinned). TOGGLE is the
@@ -144,21 +147,22 @@ const PedalTravel = (function () {
     if (curves.includes(value.slideCurve)) out.slideCurve = value.slideCurve;
     if (DEAD_ZONES.includes(value.deadPx)) out.deadPx = value.deadPx;
     if (Number.isFinite(value.travel)) {
-      const travel = Math.max(40, Math.min(160, Math.round(value.travel)));
+      const travel = pct(value.travel, 40, 160);
       if (travel !== TRAVEL_PX) out.travel = travel;
     }
     if ((id === "left" || id === "right") && Number.isFinite(value.adaptive))
-      out.adaptive = Math.max(1, Math.min(10, Math.round(value.adaptive)));
+      out.adaptive = pct(value.adaptive, 1, 10);
     if (directions.includes(value.direction)) out.direction = value.direction;
     for (const field of ["start", "end", "holdEnd"]) {
-      if (Number.isFinite(value[field])) out[field] = Math.max(0, Math.min(100, Math.round(value[field])));
+      if (Number.isFinite(value[field])) out[field] = pct(value[field]);
     }
     if (out.holdEnd === 100) delete out.holdEnd;
     if (edges.includes(value.fullEdge)) out.fullEdge = value.fullEdge;
-    if (edges.includes(value.sliderEdge)) out.sliderEdge = value.sliderEdge;
-    if (Number.isFinite(value.sliderStart)) out.sliderStart = Math.max(0, Math.min(100, Math.round(value.sliderStart)));
-    if (Number.isFinite(value.sliderEnd)) out.sliderEnd = Math.max(0, Math.min(100, Math.round(value.sliderEnd)));
-    if (curves.includes(value.sliderCurve)) out.sliderCurve = value.sliderCurve;
+    if (edges.includes(value.sliderEdge)) {
+      out.sliderEdge = value.sliderEdge;
+      for (const f of ["sliderStart", "sliderEnd"]) if (Number.isFinite(value[f])) out[f] = pct(value[f]);
+      if (curves.includes(value.sliderCurve)) out.sliderCurve = value.sliderCurve;
+    }
     if (id === "gas" || id === "brake") {
       if (value.sliderEntry === "enter" || value.sliderEntry === "stay") out.sliderEntry = value.sliderEntry;
     }
@@ -285,7 +289,7 @@ const PedalTravel = (function () {
     return buttonProfile(id);
   }
 
-  return { migrate, raceButtons, phoneButtons, colors, directions, DEAD_PX, DEAD_ZONES, TRAVEL_PX, MIN, RAMP_PX, ease, arrive, level, advance, startPercent, buildOnHold, normalizeProfiles, buttonOverrides, buttonProfile, contactProfile, sliderLevel, sliderEntry,
+  return { migrate, raceButtons, phoneButtons, colors, directions, DEAD_PX, DEAD_ZONES, TRAVEL_PX, MIN, RAMP_PX, ease, arrive, level, advance, startPercent, flatSlide, buildOnHold, normalizeProfiles, buttonOverrides, buttonProfile, contactProfile, sliderLevel, sliderEntry,
     watchButtonProfile, setButtonProfile, resetButtonProfile: id => setButtonProfile(id, null) };
 })();
 Object.freeze(PedalTravel);
