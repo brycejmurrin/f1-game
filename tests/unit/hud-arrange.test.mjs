@@ -1508,7 +1508,7 @@ test("editor: recoverOffScreen runs the offer's Bring Into View in one pass and 
 // #14055: DockLayout.raceStartOffer on a fake #hud and #lights: a start shows the lights (startRace, Restart, red flag).
 function raceOffer({ boxes, hudHidden = false }) {
   const nodes = {}, observers = [], timers = [], announced = [], recovered = [];
-  const el = (id) => ({ id, hidden: false, attrs: {}, style: {}, children: [],
+  const el = (id) => ({ id, hidden: false, attrs: {}, style: {}, children: [], classList: Object.assign(new Set(), { contains(c) { return this.has(c); } }),
     appendChild(c) { this.children.push(c); return c; },
     setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] ?? null; }, closest: () => null });
   const hud = nodes.hud = el("hud"), lights = nodes.lights = el("lights");
@@ -1530,7 +1530,7 @@ function raceOffer({ boxes, hudHidden = false }) {
   const offer = ctx.DockLayout.raceStartOffer(G, () => (recovered.push(1), Promise.resolve("Brought 1 item into view. Size unchanged.")));
   const lightsTo = (hidden) => { lights.hidden = hidden; for (const o of observers) o.fn(); };
   const start = () => lightsTo(false);
-  return { offer, hud, start, lightsTo, timers, announced, recovered };
+  return { offer, hud, lights, start, lightsTo, timers, announced, recovered };
 }
 
 test("race start: a fully off-screen piece raises the Bring Into View chip and its tap runs the recovery (#14055)", async () => {
@@ -1538,7 +1538,7 @@ test("race start: a fully off-screen piece raises the Bring Into View chip and i
   assert.equal(r.offer.chip(), null, "no chip before the lights come up");
   r.start();
   const chip = r.offer.chip();
-  assert.ok(r.hud.children.includes(chip), "the chip lives in #hud");
+  assert.equal(r.hud.children[0], chip, "the chip lives in #hud");
   assert.equal(chip.hidden, false);
   assert.equal(chip.textContent, "Bring into view (1)", "the partly visible piece is not counted");
   assert.equal(chip.getAttribute("aria-label"), "Bring into view: 1 HUD item is off screen");
@@ -1553,6 +1553,11 @@ test("race start: a fully off-screen piece raises the Bring Into View chip and i
   assert.equal(chip.hidden, true, "lights out alone raises nothing");
   r.start();
   assert.equal(chip.hidden, false, "every start offers again while the piece is still off screen");
+  // A solo RESUME (or lap retry, jump-in) counts down on the lights through handoverCount: no offer mid-race.
+  chip.onclick(); r.lightsTo(true);
+  r.lights.classList.add("count");
+  r.start();
+  assert.equal(chip.hidden, true, "a resume count is not a race start");
 });
 
 test("race start: partly visible pieces, a hidden HUD and the timeout leave no chip (#14055)", () => {

@@ -447,7 +447,7 @@ const DockLayout = (function () {
         chip = hud.appendChild(document.createElement("button"));
         chip.type = "button"; chip.id = "hud-offscreen-offer";
         // #hud is pointer-events: none: a tap target like #hud-mirror-chip (css/ is not this file's).
-        chip.style.cssText = "position:absolute;left:50%;top:calc(var(--sat) + 28%);transform:translateX(-50%);min-height:var(--tap);"
+        chip.style.cssText = "position:absolute;left:50%;top:calc(var(--sat) + 42%);transform:translateX(-50%);min-height:var(--tap);"
           + "padding:0 var(--gap);border:0;border-radius:var(--r-md);background:var(--plate-strong);color:var(--text);"
           + "font-size:var(--fs-micro);font-weight:700;letter-spacing:var(--ls-3);pointer-events:auto";
         chip.onclick = () => { drop(); Promise.resolve(recover()).then(m => m && G.announce?.(m, 3, "info")); };
@@ -457,7 +457,8 @@ const DockLayout = (function () {
       chip.hidden = false;
       clearTimeout(timer); timer = setTimeout(drop, 12000);
     }
-    new MutationObserver(() => { const on = !lights.hidden; if (on !== up && (up = on)) check(); })
+    // A resume, lap-retry or jump-in count is handoverCount's: the lights carry `count` (startRace clears it first).
+    new MutationObserver(() => { const on = !lights.hidden; if (on !== up && (up = on) && !lights.classList.contains("count")) check(); })
       .observe(lights, { attributes: true, attributeFilter: ["hidden"] });
     return { check, chip: () => chip };
   }
