@@ -160,8 +160,8 @@ function create(G, deps) {
     mk("label", { className: "tune-row" }, [mk("span", { className: "tune-label", textContent: "Focal length (35 mm eq.)" }), focalInput, focalValue]),
     depthRow, mk("div", { className: "balanced-row" }, [resetLens, autoFocus]), focusHint,
   ]);
-  // Portrait sheet placement (#7017): the bottom sheet hid a 4:5 subject. DOCK moves it to the top
-  // (persisted), HIDE folds it to its header and footer for this visit. Landscape and desktop CSS ignore both.
+  // Sheet placement (#7017): the bottom sheet hid a 4:5 subject. DOCK moves it to the top (persisted,
+  // portrait only); HIDE folds the sheet to its header and footer for this visit in every form (#14169).
   const DOCK_KEY = "apex26.photoDock";
   st.dock = (() => { try { return localStorage.getItem(DOCK_KEY) === "top" ? "top" : "bottom"; } catch (_) { return "bottom"; } })();
   st.collapsed = false;
@@ -669,13 +669,17 @@ function create(G, deps) {
       }
       const fov = id === "detail" ? 35 : id === "wide" ? 80 : 60;
       if (hasCar() && G.player && id !== "corner") {
-        // Keep the subject above the phone sticks and left of the studio sheet.
+        // Keep the subject above the phone sticks and clear of the studio sheet: left of a side sheet in
+        // landscape; centred and pitched into the open band in portrait, where a 3 m shift leaves the frame (#14169).
         const c = G.player, sample = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0] };
         Tracks.sample(G.track, c.s, sample);
         const bank = Tracks.banking ? Tracks.banking(G.track, c.s, c.x) : null;
         const y = sample.p[1] + (bank ? bank.dy : 0), fx = Math.sin(c.head), fz = Math.cos(c.head);
+        // Same gate as the CSS bottom sheet: a tall window over 640 px keeps the side sheet and its offset.
+        const sheetBelow = (G.gfx?.aspect || 16 / 9) < 1 && window.innerWidth <= 640, side = sheetBelow ? 0 : 3;
+        const lift = !sheetBelow || st.collapsed ? .5 : st.dock === "top" ? 2.2 : -1.6;
         fc.cmd({ eye: [c.px - fx * 9, y + 3.2, c.pz - fz * 9],
-          target: [c.px - fz * 3, y + .5, c.pz + fx * 3], fov, preserveInput });
+          target: [c.px - fz * side, y + lift, c.pz + fx * side], fov, preserveInput });
       } else fc.cmd(id === "corner" ? { snap: "corner" } : { snap: "car", fov });
     }
     paintPov(); paintFocal();
