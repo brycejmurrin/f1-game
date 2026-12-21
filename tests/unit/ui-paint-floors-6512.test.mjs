@@ -63,3 +63,17 @@ test("portrait title brand floors by its own zoom (#6599)", () => {
   has("css/experience.css", brand + " :is(#soundbtn, #disclaimer)", "font-size", "max(var(--fs-micro), var(--brand-fs-floor))",
     "SOUND and the disclaimer 9.6 px in portrait");
 });
+
+test("the tuner tools drawer is never a hard-cut inner scroller (#14171, archive#117 f12)", () => {
+  // Text scan, not the rule parser: the drawer rules sit in nested blocks css-rules.mjs does not descend into.
+  // RESET / COPY VALUES showed 20 of 54 px in a `max-height: 35%; overflow-y: auto` drawer with no fade.
+  const css = fs.readFileSync(path.join(ROOT, "css/tuner.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const open = [...css.matchAll(/([^{};]*\.ew-tools\[open\])\s*\{([^{}]*)\}/g)];
+  assert.ok(open.length >= 2, "both short-workspace bodies style the open drawer");
+  for (const [, sel, body] of open) {
+    const max = /max-height:\s*([^;]+)/.exec(body)?.[1].trim();
+    const scrolls = /overflow(-y)?:\s*(auto|scroll)/.test(body);
+    const fade = /mask-image|scroll-fade/.test(body);
+    assert.ok(!(max && max !== "none" && scrolls && !fade), `${sel.trim()} { ${body.trim()} } cuts its last row`);
+  }
+});
