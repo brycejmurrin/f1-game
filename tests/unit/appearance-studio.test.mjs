@@ -927,6 +927,8 @@ test("the real screen picker, theme preview and profile target are independent",
   for (const file of ["js/ui/screen-regions.js", "js/ui/appearance-arrangement-picker.js"]) {
     vm.runInContext(fs.readFileSync(absSrc(file), "utf8"), pickerContext, { filename: absSrc(file) });
   }
+  // #14168 f15: the Data Hub tabs stretch to the strip and draw their underline at the bottom, so a saved height floated it.
+  assert.equal(pickerContext.window.ScreenRegions.datahub.regions.navigation.height, false, "the .dh-tabs strip takes no saved height");
   const picker = panel.querySelector("#appearance-arrange-screen");
   const profileTarget = panel.querySelector("#appearance-profile-target");
   const reset = panel.querySelector("#appearance-profile-reset");

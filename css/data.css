@@ -519,7 +519,8 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
   background: linear-gradient(90deg in oklab,
     color-mix(in oklab, var(--row-team, var(--red)) 16%, transparent), transparent 58%);
 }
-.dh-row-cons { flex-wrap: wrap; }
+/* #14168: H2H bars always own a line; wrapping only on a long name flipped rows between one and two lines. */
+.dh-row-cons { flex-wrap: wrap; } .dh-row-cons .dh-h2h-wrap { flex-basis: 100%; }
 /* One main-info recipe for both row kinds. The standings and live rows wrote
    the same four declarations twice, differing only in the wrap floor — the
    live tab's rows (inside the live card) keep their tighter one below. */
@@ -551,15 +552,13 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 .dh-swatch { width: 12px; height: 12px; border-radius: var(--r-xs); flex: 0 0 auto; }
 .dh-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Live / constructors put the team (or nothing) AFTER the name inside
-   .dh-cons-main. Growing the name parks that team on the far right when the
-   row has no gap column (P1), while P2+ keep it beside the name. */
+   .dh-cons-main; growing the name would park that team far from it. */
 .dh-cons-main .dh-name { flex: 0 1 auto; }
 /* PHONE-LANDSCAPE CONSTRUCTOR NAMES. The constructors column is ~385px at
    844x390, and the H2H bars (min 140px) shared the row with .dh-cons-main
    (min 200px), so the name, the only shrinkable piece, collapsed to "Me…",
    "F.", "N" (touch inspect 2026-10-17). Give the name the same floor as the
-   narrow tier and let the main info size to its content: when both no longer
-   fit, the row's existing wrap drops the H2H bars to their own line. */
+   narrow tier and let the main info size to its content (H2H bars: own line). */
 .dh-row-cons .dh-cons-main { min-width: auto; }
 .dh-row-cons .dh-cons-main .dh-name { min-width: 6.5em; }
 .dh-wins { font-size: var(--fs-2); color: var(--gold, #f6d200); font-weight: 700; flex: 0 0 auto; }
@@ -768,6 +767,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
   border: 1px solid var(--plate-line);
   border-left-width: 3px;
   color: var(--text);
+  gap: .3em; /* #14168: code · surname; inline-flex strips the span's leading space */
 }
 /* SELECTED CHIP, one rule for the six Data Hub chips (#7051). Placed at the first of them, so the
    later .dh-onboard.dh-tplaying blue still wins on the onboard PLAY button: same (0,2,0), later. */

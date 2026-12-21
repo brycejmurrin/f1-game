@@ -1098,6 +1098,8 @@ for (const sampleCount of [8, 9, 801]) test(`telemetry clipping, lane colors and
   dom.byId("datahub").appendChild(body);
   const chips = body.querySelectorAll(".dh-dchip");
   assert.equal(chips.length, 3);
+  // #14168: inline-flex strips a flex item's leading space ("NOR· NORRIS"); the chip's gap spaces the parts.
+  chips.forEach((chip) => chip.querySelectorAll("span").forEach((part) => assert.doesNotMatch(part.textContent, /^\s/, "chip part has no leading space")));
   chips.forEach((chip) => chip.click());
   body.querySelector(".dh-livebtn").click();
   for (let i = 0; i < 12; i++) await Promise.resolve();
