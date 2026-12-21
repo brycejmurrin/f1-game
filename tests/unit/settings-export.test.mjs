@@ -3194,6 +3194,26 @@ test("all preferences reset preserves saves and reusable profiles and rejects un
   assert.deepEqual([...b.disk.keys()].sort(), retained.sort());
 });
 
+test("a refused reset reports whether its rollback landed (#14284)", () => {
+  // A reset removes overrides, so the refused write is a removeItem; its rollback is a setItem.
+  const run = (refuseRollback) => {
+    const b = boot({ realStore: true, disk: { "apex26.volMusic": "0.3", "apex26.sound": "true" } });
+    const ls = b.sb.localStorage, set = ls.setItem, del = ls.removeItem;
+    ls.removeItem = (k) => { if (k === "apex26.volMusic") throw Error("refused"); del(k); };
+    ls.setItem = (k, v) => { if (refuseRollback && k === "apex26.sound") throw Error("refused"); set(k, v); };
+    return { b, r: b.SettingsExport.resetSettings("audio") };
+  };
+  const clean = run(false), partial = run(true);
+  assert.equal(clean.r.ok, false);
+  assert.equal(clean.r.reason, "Preferences were not changed.");
+  assert.equal(clean.b.disk.get("apex26.sound"), "true", "the rollback put the reset key back");
+  assert.equal(partial.r.ok, false);
+  assert.equal(partial.r.reason, "Some preferences could not be restored.");
+  assert.equal(partial.b.disk.has("apex26.sound"), false, "the refused rollback left the key reset");
+  assert.notEqual(clean.r.reason, partial.r.reason, "a failed recovery does not read like nothing changed");
+  assert.equal(JSON.stringify(partial.r.rows.map(r => [r.key, r.reason])), '[["volMusic","write refused"],["sound","rollback refused"]]');
+});
+
 test("Reset Appearance preserves Garage looks across reload", () => {
   const looks = { garageLook: "workshop", crewLook: "sculpted", garageMood: "night" };
   const disk = Object.fromEntries(Object.entries(looks).map(([key, value]) => ["apex26." + key, value]));
