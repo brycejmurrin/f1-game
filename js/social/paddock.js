@@ -88,14 +88,22 @@ const Paddock = (function () {
     const id = String(leagueId || "").trim().toLowerCase();
     const name = cleanName(leagueName);
     if (!id || id.length > 12 || !name) return CORRUPT;
-    const code = LINK_MAGIC + ".l." + id + "~" + nameTag(name);
+    // The tag alone is the old two-field code. Any other name rides whole in a third field, URI-encoded:
+    // codeFromInput strips spaces, "~" is the separator, encodeURIComponent throws on half an emoji, and a
+    // chat app may drop punctuation it leaves bare from the end of a tapped link.
+    const tag = nameTag(name);
+    const full = name === tag ? "" : encodeURIComponent(name.replace(/[\uD800-\uDFFF]/gu, ""))
+      .replace(/[~.!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+    const code = LINK_MAGIC + ".l." + id + "~" + tag + (full ? "~" + full : "");
     return { ok: true, kind: "link", code, url: paddockUrl(code), leagueId: id, name };
   }
   function decodeLink(code) {
     const raw = String(code || "").trim();
-    const m = new RegExp("^" + LINK_MAGIC + "\\.l\\.([a-z0-9]{4,12})~([A-Z0-9]{1," + MAX_TAG + "})$").exec(raw);
+    const m = new RegExp("^" + LINK_MAGIC + "\\.l\\.([a-z0-9]{4,12})~([A-Z0-9]{1," + MAX_TAG + "})(?:~([^~]+))?$").exec(raw);
     if (!m) return CORRUPT;
-    return { ok: true, kind: "link", code: raw, leagueId: m[1], nameTag: m[2] };
+    let name = "";
+    try { name = cleanName(decodeURIComponent(m[3] || "")); } catch (_) { /* a mangled name still joins under its tag */ }
+    return { ok: true, kind: "link", code: raw, leagueId: m[1], nameTag: m[2], name: name || m[2] };
   }
 
   function encodeResult(payload) {
@@ -176,8 +184,7 @@ const Paddock = (function () {
     const selfName = cleanName(selfDisplayName);
     if (!selfName) return CORRUPT;
     const root = read(store);
-    const row = normalizeLeague(root.leagues[linkDecoded.leagueId], linkDecoded.leagueId, linkDecoded.nameTag);
-    row.name = cleanName(row.name || linkDecoded.nameTag);
+    const row = normalizeLeague(root.leagues[linkDecoded.leagueId], linkDecoded.leagueId, linkDecoded.name || linkDecoded.nameTag);
     const selfId = memberIdFor(row.id, selfName);
     ensureMember(row, selfId, selfName);
     row.selfId = selfId;
@@ -299,22 +306,39 @@ const Paddock = (function () {
     return m ? m[1] : null;
   }
 
-  async function consumeHash(store, hooks) {
-    const raw = hashFromLocation(typeof location !== "undefined" ? location.hash : "");
-    if (!raw) return null;
-    const valid = hooks && hooks.valid ? hooks.valid : () => true;
-    if (!valid()) return null;
-    const decoded = decode(raw);
-    const applied = decoded.kind === "link"
-      ? (hooks && hooks.onLink ? hooks.onLink(decoded) : joinLeague(store, decoded, hooks?.defaultName || "Friend"))
-      : applyResult(store, decoded);
-    if (hooks && hooks.notify) hooks.notify(applied);
+  function stripHash() {
     try {
       const url = new URL(location.href);
       const next = String(url.hash || "").replace(/&?paddock=[^&]*/g, "").replace(/^#&/, "#").replace(/^#$/, "");
       url.hash = next === "#" ? "" : next;
       if (typeof history !== "undefined" && history.replaceState) history.replaceState(history.state, "", url.pathname + url.search + url.hash);
     } catch (_) { /* opaque */ }
+  }
+
+  // The invite on screen but not used yet. Its link stays in the URL, so a reload before JOIN offers it again.
+  let stagedCode = null;
+  function settleInvite() {
+    if (!stagedCode) return;
+    // A newer invite may have replaced the hash while the sheet was up: leave that one to be read next.
+    const raw = hashFromLocation(typeof location !== "undefined" ? location.hash : "");
+    if (raw && decode("#paddock=" + raw).code === stagedCode) stripHash();
+    stagedCode = null;
+  }
+
+  async function consumeHash(store, hooks) {
+    const raw = hashFromLocation(typeof location !== "undefined" ? location.hash : "");
+    if (!raw) return null;
+    const valid = hooks && hooks.valid ? hooks.valid : () => true;
+    if (!valid()) return null;
+    const decoded = decode("#paddock=" + raw);   // the prefix makes codeFromInput undo paddockUrl's encoding
+    const isLink = decoded.ok && decoded.kind === "link";
+    if (isLink && decoded.code === stagedCode) return null;   // every hash change lands here: do not reopen it
+    const applied = isLink
+      ? (hooks && hooks.onLink ? hooks.onLink(decoded) : joinLeague(store, decoded, hooks?.defaultName || "Friend"))
+      : applyResult(store, decoded);
+    if (applied && applied.reason === "needs-display-name") stagedCode = decoded.code;
+    else stripHash();
+    if (hooks && hooks.notify) hooks.notify(applied);
     return applied;
   }
 
@@ -343,6 +367,8 @@ const Paddock = (function () {
     dialog.hidden = true;
     dialog.setAttribute("aria-labelledby", "paddock-sheet-title");
     dialog.setAttribute("data-esc-close", "paddock-close");
+    // A platform close (Android back) skips the CLOSE button; a late event from an earlier close finds it open again.
+    dialog.addEventListener("close", () => { if (!dialog.open) settleInvite(); });
     document.body.appendChild(dialog);
     return dialog;
   }
@@ -404,10 +430,14 @@ const Paddock = (function () {
         if (!displayName.value.trim()) { status.textContent = "Enter your display name to join."; return; }
         const joined = paddock.joinLeague(decoded, displayName.value);
         status.textContent = joined.ok ? "Joined " + joined.league.name + "." : "Could not join.";
-        if (joined.ok) paint(G, paddock);
+        if (joined.ok) { settleInvite(); paint(G, paddock); }
       };
       dlg.append(btnCreate, btnJoin);
     } else {
+      const status = Dom.el("p", "adv-help");   // above the table: in view on a short phone
+      status.id = "paddock-status";
+      status.setAttribute("role", "status");
+      dlg.appendChild(status);
       dlg.appendChild(row("League", league.name));
       dlg.appendChild(row("You", league.selfName || "—"));
       dlg.appendChild(row("Today", paddock.postedTodayNudge(league, day).label));
@@ -448,7 +478,7 @@ const Paddock = (function () {
     const close = Dom.el("button", "sel-chip", "CLOSE");
     close.type = "button";
     close.id = "paddock-close";
-    close.onclick = () => { dialog.hidden = true; if (typeof dialog.close === "function") dialog.close(); };
+    close.onclick = () => { settleInvite(); dialog.hidden = true; if (typeof dialog.close === "function") dialog.close(); };
     dlg.appendChild(close);
   }
 
@@ -456,18 +486,23 @@ const Paddock = (function () {
     const paddock = G.paddock || Paddock.create(G.store);
     paint(G, paddock);
     const stage = opts && opts.stageInvite;
-    if (stage && stage.ok && stage.kind === "link") {
+    const staged = !!(stage && stage.ok && stage.kind === "link");
+    if (staged) {
       const joinIn = document.getElementById("paddock-join-in");
-      const status = document.getElementById("paddock-status");
       if (joinIn) {
-        const enc = stage.code ? null : Paddock.encodeLink(stage.leagueId, stage.nameTag || stage.leagueId);
+        const enc = stage.code ? null : Paddock.encodeLink(stage.leagueId, stage.name || stage.nameTag || stage.leagueId);
         joinIn.value = stage.code || (enc && enc.ok ? (enc.url || enc.code) : "");
       }
-      if (status) status.textContent = "Enter your display name, then tap JOIN FROM LINK.";
     }
     const dlg = ensureDialog();
     dlg.hidden = false;
     if (typeof dlg.showModal === "function") dlg.showModal();
+    // After showModal: a live region announces only a change made while it is on screen.
+    const status = staged ? document.getElementById("paddock-status") : null;
+    const league = status && paddock.activeLeague();
+    if (status) status.textContent = league
+      ? "Invite not used: this device is already in " + league.name + "."
+      : "Enter your display name, then tap JOIN FROM LINK.";
   }
 
   return { open };
