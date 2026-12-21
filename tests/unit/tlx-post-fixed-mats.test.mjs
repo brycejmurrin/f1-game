@@ -121,7 +121,7 @@ test("fixed phone FXAA maps the destination through HIGH → MED → LOW → HIG
       dest, aaRT, ldrRT, _last: {}, _lastPresentRT: null, _mirComposites: 0, _warmFlipUp: false,
       AA: null, taaLive: () => false,   // traa off: the FXAA / SGSR branches below are today's
       presentSize: () => [presentW, presentH], mirrorPass() {}, fxaaMirror: () => false, bindWater(field) { P.fxaa.waterField = field; }, bindLens(field) { P.fxaa.bendTex.field = field; },
-      cinemaPost: (rt) => rt, F: {}, o: { visorLens: { bend: { x: .03, y: .05 }, light: {} } },   // the desktop-tier CINEMA hook: off below EXTREME (tsl-gi.js)
+      cinemaPost: (rt) => rt, mbRuns: () => false, F: {}, o: { visorLens: { bend: { x: .03, y: .05 }, light: {} } },   // the desktop-tier CINEMA hook: off below EXTREME (tsl-gi.js)
       vset(p, w, h) { p.V.set(w, h); },
       runPass(mat, target) { draws.push({ mat, target, view: P[mat].V.values.slice() }); },
       enabled: true, screenCoordinate: { xy: [presentW / 2, presentH / 2] },

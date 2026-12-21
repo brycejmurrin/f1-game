@@ -311,7 +311,7 @@ test("mirror-vs-main grade parity: the inset runs the composite's grade stages i
     .map((m) => [m[1], m[3] || ""].join(" ").trim());
   const raw = readFileSync(new URL("../../js/render/three/tsl-post.js", import.meta.url), "utf8");
   const compStart = raw.indexOf("function compositeFrag(hi)");
-  const comp = raw.slice(raw.indexOf("c.mulAssign(C.exposure);", compStart), raw.indexOf("return vec4(c, 1.0);", compStart));
+  const comp = raw.slice(raw.indexOf("c.mulAssign(C.exposure);", compStart), raw.indexOf("return vec4(c, ", compStart));   // #14265: the alpha is outA (the MB car tag)
   const tone = /function mirrorTone\(c\) \{([\s\S]*?)\n    \}/.exec(raw)[1];
   const TS = ["hdrGradeT", "toneOutT", "colourGradeT", "ditherT"];
   const tlx = { comp: calls(comp, TS), mir: calls(tone, TS).map((x) => x.replace("mirrorU.hdr", "C.sceneHdr")) };
