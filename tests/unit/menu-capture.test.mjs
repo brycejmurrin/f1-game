@@ -415,7 +415,8 @@ test("settings-search types into the search box and waits for a result row (#143
   const page = recordingPage();
   await SCREENS.find((s) => s.id === "settings-search").open(page);
   assert.deepEqual(page.calls.filter((c) => c.kind === "fill").map((c) => [c.what, c.arg]), [["[data-settings-search] input", "brake"]]);
-  assert.match(page.calls.at(-1).what, /data-setting-result/);
+  assert.deepEqual([page.calls.at(-1).kind, page.calls.at(-1).what],
+    ["waitForSelector", "[data-settings-search] [data-setting-result]"], "ends on a visible result row");
 });
 
 test("each livery area id presses CREATE and its own tab, and waits for its pane (#14309)", async () => {
@@ -425,8 +426,7 @@ test("each livery area id presses CREATE and its own tab, and waits for its pane
     assert.ok(page.calls.some((c) => c.kind === "evaluate" && c.what.includes(".cs-liv-create")), `${id} presses CREATE`);
     assert.ok(page.calls.some((c) => c.kind === "evaluate" && c.arg === "cs-liv-tab-" + area), `${id} presses its tab`);
     const waits = page.calls.filter((c) => c.kind === "waitForSelector").map((c) => c.what);
-    assert.ok(waits.includes(`#cs-liv-tab-${area}[aria-selected="true"]`), id);
-    assert.equal(waits.at(-1), `#cs-liv-pane-${area}:not([hidden])`, id);
+    assert.deepEqual(waits.slice(-2), [`#cs-liv-tab-${area}[aria-selected="true"]`, `#cs-liv-pane-${area}:not([hidden])`], id);
     assert.deepEqual([page.calls.at(-1).what, page.calls.at(-1).arg], ["liveryAreaFramed", area], `${id} ends on the framed check`);
   }
 });
