@@ -2339,6 +2339,22 @@ test("clean-room 40: hazardSide commits to the side the car is on, else the room
   assert.equal(A.hazardHead(-0.3, 4.5, hz, clear, 3.9, v, yaw, -1), -0.3, "side -1 is that old rule");
 });
 
+test("#14113: hazardSide leaves a side with no room for the gap when the other side has it", () => {
+  const clear = 2.8, hw = 7;   // the aim is clamped at 6.5, so a side fits while side * hzX <= 3.7
+  // Own side has no room: flip, mirrored.
+  assert.equal(A.hazardSide(6.05, 5, clear, hw), -1, "outside a car at +5: the aim 7.8 is off the road, pass at 2.2");
+  assert.equal(A.hazardSide(-6.05, -5, clear, hw), 1, "the mirror image");
+  // The boundary: a gap that fits exactly is kept, one just short flips.
+  assert.equal(A.hazardSide(5, 3.69, clear, hw), 1, "the +x gap just fits");
+  assert.equal(A.hazardSide(5, 3.71, clear, hw), -1, "the +x gap is just short");
+  // Neither side fits (a narrow road): today's side stands, committed or roomier.
+  for (const [x, hzX] of [[2, 0.5], [-2, -0.5], [-2, 0.5], [2, -0.5], [0.4, 0.5], [-0.4, -0.5]])
+    assert.equal(A.hazardSide(x, hzX, clear, 2.5), A.hazardSide(x, hzX), `neither fits: x ${x}, hazard ${hzX}`);
+  // Both fit: nothing changes.
+  for (const [x, hzX] of [[4, 0.5], [-3, 0.5], [0.6, 2], [-1.5, -2], [4.5, 3], [-4.5, -3]])
+    assert.equal(A.hazardSide(x, hzX, clear, hw), A.hazardSide(x, hzX), `both fit: x ${x}, hazard ${hzX}`);
+});
+
 // ── #10300: AI racecraft around lappers and local yellows, in the game VM ──
 // A2: a LAPPED AI with awareness 0 saw only 0.6 s back while letPassCase yields at 1.2 s,
 // so a lapper 1.05-1.2 s back was never seen (game.js now asks AiDrive.lapperBehind).
