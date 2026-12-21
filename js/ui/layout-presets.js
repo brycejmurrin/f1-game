@@ -43,9 +43,12 @@ const LayoutPresets = (function () {
     side: Object.freeze({ set: "setSide", read: "sideMode", list: "SIDES", def: "centre", key: "pauseSide" }),
     dim: Object.freeze({ set: "setDim", read: "dimMode", list: "DIMS", def: "full", key: "pauseDim" }),
   });
+  // Arranged screens (ScreenPlacement) are part of every preset's picture: each preset starts shipped (#14142 H9).
+  const PLACE_KEY = "screenPlacement";
+  const placed = () => { const v = store() ? store().get(PLACE_KEY, null) : null; return !!(v && v.screens && Object.keys(v.screens).length); };
   const row = (screen, knob, value) => Object.freeze([screen, knob, value]);
   const PRESETS = Object.freeze([
-    Object.freeze({ id: "shipped", name: "SHIPPED", note: "Every screen looks as it ships. Your main-menu layout stays yours.", set: Object.freeze([]) }),
+    Object.freeze({ id: "shipped", name: "SHIPPED", note: "Every screen looks and sits as it ships. Your main-menu layout stays yours.", set: Object.freeze([]) }),
     Object.freeze({ id: "thumb", name: "THUMB", note: "Two-thumb phone grip: the pause menu is a strip on the right edge, pop-ups and the circuit strip sit low, buttons are taller.",
       set: Object.freeze([
         row("pauseOpts", "layout", "sidebar"), row("pauseOpts", "side", "right"),
@@ -136,6 +139,7 @@ const LayoutPresets = (function () {
   function matches(id) {
     const want = expected(id);
     if (!want) return false;
+    if (placed()) return false;
     const got = actual();
     for (const k in want) if (got[k] !== want[k]) return false;
     return true;
@@ -161,11 +165,12 @@ const LayoutPresets = (function () {
   function resetAll() {
     for (const s of screens()) if (!ScreenLooks.isShipped(s.id)) ScreenLooks.reset(s.id);
     if (has("PauseOpts")) for (const k in PAUSE_KNOBS) setKnob("pauseOpts", k, PAUSE_KNOBS[k].def);
+    if (placed()) store().set(PLACE_KEY, undefined);   // removed, as ScreenPlacement clears it
   }
   /** The managed state, in owner terms, for UNDO. */
   function snapshot() {
     const st = store();
-    const snap = { label: current(), preset: st ? st.get(KEY, null) : null, looks: {}, pause: {}, title: null };
+    const snap = { label: current(), preset: st ? st.get(KEY, null) : null, looks: {}, pause: {}, title: null, place: st ? st.get(PLACE_KEY, null) : null };
     for (const s of screens()) snap.looks[s.id] = ScreenLooks.read(s.id);
     if (has("PauseOpts")) for (const k in PAUSE_KNOBS) snap.pause[k] = PauseOpts[PAUSE_KNOBS[k].read]();
     if (has("TitleLayout")) snap.title = TitleLayout.all();
@@ -179,6 +184,7 @@ const LayoutPresets = (function () {
       for (const n of s.knobs) setKnob(id, n.k, snap.looks[id][n.k]);   // setKnob writes only a difference
     }
     for (const k in snap.pause) if (Object.hasOwn(PAUSE_KNOBS, k)) setKnob("pauseOpts", k, snap.pause[k]);
+    if (snap.place) store().set(PLACE_KEY, snap.place);
   }
 
   // Compare both the cached owners and uncached bytes. A storage event may
@@ -187,7 +193,7 @@ const LayoutPresets = (function () {
     const st = store();
     if (!st.keyRevision || !st.raw || !st.getStored || !st.sessionKeys) return null;
     const session = new Set(st.sessionKeys());
-    const keys = [KEY, ...screens().map(s => s.key), ...Object.values(PAUSE_KNOBS).map(p => p.key)];
+    const keys = [KEY, PLACE_KEY, ...screens().map(s => s.key), ...Object.values(PAUSE_KNOBS).map(p => p.key)];
     return keys.map(key => {
       const raw = st.raw(key, { storedOnly: true });
       const cached = JSON.stringify(st.getStored(key)) ?? null;
