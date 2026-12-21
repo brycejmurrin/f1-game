@@ -196,7 +196,7 @@ function race({ from = "dry", to = "rain", dur = 420, tread = 0, arc = true, see
   const wa = weatherArc(G);
   Object.defineProperty(G, "weatherArc", { get: () => wa.arc });
   G.trackWetness = () => wa.wetness();
-  G.tyres = T.create({ lapsTarget: laps, track: G.track, LAT_MAX: 22, aTop: () => 7, vTop: () => 60, raceWeather: from });
+  G.tyres = T.create({ lapsTarget: laps, track: G.track, LAT_REF: 22, aTop: () => 7, vTop: () => 60, raceWeather: from });
   G.tyres.setLevel("real");
   const eng = E.create(G);
   const c = { human: true, local: true, speed: LEN / LAP_S, lap: 1, consistency: 0.75, accSm: 0, lastLap: 0, prog: 0 };
