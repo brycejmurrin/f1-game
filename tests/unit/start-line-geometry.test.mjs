@@ -23,7 +23,9 @@ const channels = (g) => ({ pos: g.pos, nrm: g.nrm, col: g.col, idx: g.idx });
 
 // id → [gate geometry, start-line geometry, track.startGate]
 const PINNED = {
-  monza: ["f81bcb2af996ea0f", "120d9c082dce2dd5", "7aafb6684de04f1b"],
+  // #14130: monza re-recorded; the Lesmo 2 fillet shortens the lap 4.3 m and real elevation is read by arc
+  // fraction, so the start gate/line heights shift (passes with the two monza files at base 0ee33507).
+  monza: ["7c20b99b69362508", "f1391835a20ddf37", "e6392804871103b9"],
   monaco: ["361be326cd52b125", "013b8bbdceb648dc", "b34fecf57f1ce97a"],
   spa: ["bbd19d6377ebd19f", "726d310c924a9c34", "195ed20a40b8690d"],
 };
