@@ -65,11 +65,19 @@ for (const { viewport, touch } of [{ viewport: LANDSCAPE, touch: true }, { viewp
     test("CONTINUE's computed fill, ink and border match CAREER's in the default and flat styles", async ({ page }) => {
       await bootTitle(page);
       for (const style of ["default", "flat"]) {
-        const got = await page.evaluate((s) => {
+        const got = await page.evaluate(async (s) => {
           if (s === "default") delete document.documentElement.dataset.titleButtonStyle;
           else document.documentElement.dataset.titleButtonStyle = s;
           /** @type {HTMLElement} */ (document.getElementById("mb-continue")).hidden = false;
           /** @type {HTMLElement | null} */ (document.activeElement)?.blur?.();
+          // The style flip starts colour, background and shadow transitions (train #14314 read them at their start
+          // values: a transparent flat fill, a half-way ink). Read the settled styles: wait for every finite animation
+          // on the three tiles to finish, then one frame.
+          const tiles = ["mb-career", "mb-continue", "mb-daily"].map((id) => /** @type {HTMLElement} */ (document.getElementById(id)));
+          const running = tiles.flatMap((el) => el.getAnimations({ subtree: true }))
+            .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime)));
+          await Promise.all(running.map((a) => a.finished.catch(() => null)));
+          await new Promise((r) => requestAnimationFrame(() => r(null)));
           const look = (/** @type {string} */ id) => {
             const el = /** @type {HTMLElement} */ (document.getElementById(id)), cs = getComputedStyle(el);
             const sub = el.querySelector(".mb-sub"), ico = el.querySelector(".btn-ico");
