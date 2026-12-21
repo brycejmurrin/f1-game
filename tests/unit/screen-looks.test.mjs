@@ -849,6 +849,16 @@ test("region saves validate input, preserve both orientation and screen boundari
   assert.deepEqual(plain(model.read("garage", "portrait")), {});
 });
 
+// #14141 H6: a screen id this build does not register survives another screen's save.
+test("a save keeps a stored placement for an unregistered screen id", () => {
+  const { model, store } = bootPlacement(false);
+  const old = { portrait: { panel: { x: 3 } } };
+  store.value = { v: 1, screens: { "old-garage": old } };
+  model.save("garage", "landscape", { panel: { width: 60 } });
+  assert.deepEqual(plain(store.value.screens["old-garage"]), old);
+  assert.equal(store.value.screens.garage.landscape.panel.width, 60);
+});
+
 test("region control sizes survive import while defaults, nonnumeric values and unknown regions stay absent", () => {
   const { model } = bootPlacement();
   const source = { v: 1, screens: {

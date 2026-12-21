@@ -63,12 +63,24 @@ window.ScreenPlacement = (function () {
     const raw = GameStore.store.get(KEY, null);
     return cleanRegions(id, raw?.v === 1 ? raw.screens?.[id]?.[shape(dir)] : null);
   }
+  // A screen id this build does not register (renamed, retired, or from a newer
+  // build) is kept verbatim on save; only registered screens are re-cleaned (#14141 H6).
+  function unknownScreens(raw) {
+    const out = {};
+    if (raw?.v !== 1 || !raw.screens || typeof raw.screens !== "object") return out;
+    for (const [id, value] of Object.entries(raw.screens)) {
+      if (!Object.hasOwn(registry(), id) && value && typeof value === "object") out[id] = value;
+    }
+    return out;
+  }
   function save(id, dir, map) {
     const side = shape(dir);
     if (!side || !Object.hasOwn(registry(), id)) return false;
-    const data = normalize(GameStore.store.get(KEY, null));
+    const stored = GameStore.store.get(KEY, null);
+    const data = normalize(stored);
     (data.screens[id] ||= {})[side] = map;
     const next = normalize(data);
+    Object.assign(next.screens, unknownScreens(stored));
     return GameStore.store.set(KEY, Object.keys(next.screens).length ? next : undefined);
   }
 
