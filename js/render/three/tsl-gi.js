@@ -512,7 +512,9 @@
         invVP: uniform(new THREE.Matrix4()), prevVP: uniform(new THREE.Matrix4()),
         shutter: uniform(MB.shutter), maxLen: uniform(MB.maxLen), cutLen: uniform(MB.cutLen),
       };
-      const isCar = (uv) => smoothstep(0.42, 0.55, tagT.sample(TL(uv)).r).oneMinus();
+      // The composite packs the raw car tag into its output alpha on the frames this pass runs (tsl-post.js tagA,
+      // tlx-post.js mbRuns), so one RGBA read per step answers colour AND car-ness: 1 + mbTaps reads, not 2 x. #14265.
+      const carOf = (a) => smoothstep(0.42, 0.55, a).oneMinus();
       const mbMat = passMaterial(Fn(() => {
         const vUV = glUV();
         const d = min(depthAt(vUV), 0.99999).toVar();
@@ -522,7 +524,8 @@
         const puv = pc.xy.div(max(pc.w, 1e-4)).mul(0.5).add(0.5).toVar();
         const raw = vUV.sub(puv).toVar();
         const len = length(raw).toVar();
-        const carC = velT ? isCar(vUV).toVar() : null;
+        const s0 = vec4(src.sample(TL(vUV))).toVar();
+        const carC = carOf(s0.a).toVar();
         let mv = raw, mlen = len;
         if (velT) {
           const ov = vec2(raw).toVar();
@@ -530,11 +533,10 @@
           mv = ov; mlen = length(ov).toVar();
         }
         const vel = mv.mul(mU.shutter).mul(min(float(1.0), mU.maxLen.div(max(mlen.mul(mU.shutter), 1e-6)))).toVar();
-        If(len.greaterThan(mU.cutLen).or(pc.w.lessThanEqual(0.0)).or(velT ? mlen.greaterThan(mU.cutLen) : isCar(vUV).greaterThan(0.5)), () => {
+        If(len.greaterThan(mU.cutLen).or(pc.w.lessThanEqual(0.0)).or(velT ? mlen.greaterThan(mU.cutLen) : carC.greaterThan(0.5)), () => {
           vel.assign(vec2(0.0));
         });
-        const c0 = vec3(src.sample(TL(vUV)).rgb).toVar();
-        const acc = vec3(c0).toVar();
+        const acc = vec3(s0.rgb).toVar();
         const wsum = float(1.0).toVar();
         If(length(vel).greaterThan(0.0005), () => {
           const ign = ignoise(screenCoordinate.xy).toVar();
@@ -542,9 +544,10 @@
           for (let i = 0; i < N; i++) {
             const t = float(i).add(ign).div(N).sub(0.5);
             const uv = clamp(vUV.add(vel.mul(t)), vec2(0.0), vec2(1.0)).toVar();
+            const s = vec4(src.sample(TL(uv))).toVar();
             // A car tap would smear the car into the world; a car pixel blurs over whatever its motion crosses.
-            const wt = (velT ? max(isCar(uv).oneMinus(), carC) : isCar(uv).oneMinus()).toVar();
-            acc.addAssign(vec3(src.sample(TL(uv)).rgb).mul(wt));
+            const wt = (velT ? max(carOf(s.a).oneMinus(), carC) : carOf(s.a).oneMinus()).toVar();
+            acc.addAssign(s.rgb.mul(wt));
             wsum.addAssign(wt);
           }
         });

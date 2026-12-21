@@ -638,6 +638,7 @@
     const C = {
       aoTexel: uniform(new THREE.Vector2(0, 0)),
       aoAlpha: uniform(0),        // D7: 1 = the AO term is the godray target's alpha
+      tagA: uniform(0),           // #14265: 1 = the output alpha carries the raw car tag for CINEMA motion blur
       haveGodray: uniform(0),
       bloomAmt: uniform(0.55), bloomKnee: uniform(0.5),
       sunUV: uniform(new THREE.Vector2(-2, -2)),
@@ -1276,7 +1277,11 @@
           const gLuma = luma601(c);
           c.addAssign(vec3(gn.mul(C.grain).mul(abs(gLuma.sub(0.5)).mul(1.4).oneMinus())));
         });
-        return vec4(c, 1.0);
+        // #14265: on a motion-blur frame the alpha is the raw car tag, so tsl-gi.js's blur reads one texture a step.
+        // Motion blur writes alpha 1 and is the only reader; TAA, FXAA and SGSR read rgb (tsl-gi.test.mjs #14265 pins it).
+        const outA = float(1.0).toVar();
+        If(C.tagA.greaterThan(0.5), () => { outA.assign(tagT.sample(TL(vUV)).r); });
+        return vec4(c, outA);
       })();
     }
     const composite = {
