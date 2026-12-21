@@ -7,9 +7,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 
-const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+import { drillGame as createGame } from "../helpers/drill-boot.mjs";   // frozen Monza (#14200)
 
 // [tag, state, cars, player s, speed, rival s, speed, towing, wake, aeroX, practice goal]
 // steps 36 → 37 on the #7199/#7181 tip (2026-11-27): the tip's own launch takes one more step to stage; re-captured
