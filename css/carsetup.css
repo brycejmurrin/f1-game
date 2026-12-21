@@ -1214,7 +1214,7 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
   overflow-x: hidden; overflow-y: auto;
   overscroll-behavior-y: contain; touch-action: manipulation;
   scrollbar-width: thin; scrollbar-gutter: stable;
-  scrollbar-color: color-mix(in oklab, var(--text) 38%, var(--carbon)) var(--carbon);
+  scrollbar-color: var(--scroll-thumb) var(--carbon);
   /* Rows exactly as tall as a tab, packed from the top. Left to stretch, the
      nine categories divided up whatever height the rail had and each tab came
      out a couple of px shorter than its own two lines of text. The rail is a
@@ -1235,8 +1235,10 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
 #cs-inner[data-pair="on"] #cs-options {
   padding: calc(var(--pad) * 0.25) var(--pad) calc(var(--pad) * 0.5) 0;
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in oklab, var(--text) 38%, var(--carbon)) var(--carbon);
+  scrollbar-color: var(--scroll-thumb) var(--carbon);
 }
+/* The garage panes' thumb: text 38% over carbon (#14214 token, local value). */
+#cs-tabs, #cs-options { --scroll-thumb: color-mix(in oklab, var(--text) 38%, var(--carbon)); }
 /* Native scrollbars on the two garage panes default to a bright track that
    clashes with the dark sheet. Theme both the Firefox shorthand (above) and
    the Chromium pseudo-elements the live Pages shot showed. */
@@ -1251,7 +1253,7 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
 }
 #cs-inner[data-pair="on"] #cs-tabs::-webkit-scrollbar-thumb,
 #cs-options::-webkit-scrollbar-thumb {
-  background: color-mix(in oklab, var(--text) 38%, var(--carbon));
+  background: var(--scroll-thumb);
   border-radius: var(--r-xs);
 }
 

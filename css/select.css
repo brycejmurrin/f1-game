@@ -20,8 +20,7 @@
     radial-gradient(120% 80% at 50% 0% in oklab, color-mix(in oklab, var(--red) 12%, transparent), transparent 58%),
     var(--scrim);
   /* Token scrollbars — native Chrome thumbs on this dark UI are near-white.
-     tokens.css is claimed elsewhere; these resolve existing colour tokens. */
-  --scroll-thumb: color-mix(in oklab, var(--text) 34%, transparent);
+     --scroll-thumb comes from tokens.css; the track is local. */
   --scroll-track: color-mix(in oklab, var(--surf-1) 82%, transparent);
 }
 #select .pane,
@@ -473,12 +472,13 @@
     padding-right: calc(var(--gap) * 0.4);
     color-scheme: dark;
     scrollbar-width: thin;
-    scrollbar-color: var(--plate-line) transparent;
+    --scroll-thumb: var(--plate-line);
+    scrollbar-color: var(--scroll-thumb) transparent;
   }
   #sel-inner:not([data-shape="tall"]) #sel-preview-info::-webkit-scrollbar { width: 8px; }
   #sel-inner:not([data-shape="tall"]) #sel-preview-info::-webkit-scrollbar-track { background: transparent; }
   #sel-inner:not([data-shape="tall"]) #sel-preview-info::-webkit-scrollbar-thumb {
-    background: var(--plate-line); border-radius: var(--r-md);
+    background: var(--scroll-thumb); border-radius: var(--r-md);
   }
   /* The door spans its column so that ArrowDown from a flag tile above the
      numbers lands on it (MenuNav scores a candidate whose box spans your

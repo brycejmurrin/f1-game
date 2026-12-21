@@ -132,3 +132,32 @@ test("no `color: var(--red)` text declaration in css/ (red text reads --red-ink)
   const inks = all.flatMap(({ name, src }) => [...src.matchAll(/--red-ink\s*:\s*([^;]+);/g)].map((m) => `${name}: ${m[1].trim()}`));
   assert.deepEqual(inks, ["tokens.css: color-mix(in srgb, var(--red) 55%, var(--text))"], "--red-ink is defined once");
 });
+
+/* #14214 f40a: ONE scroll-thumb token. Every native thumb (a
+   ::-webkit-scrollbar-thumb background, the first colour of scrollbar-color)
+   reads var(--scroll-thumb). tokens.css defines the base once in :root; a
+   scroller that deliberately differs sets the token on itself, and those are
+   the pinned list below, so a new literal thumb colour cannot creep back in.
+   .sf-scroll::before (components.css) is the ScrollFade position indicator, a
+   drawn element and not a native thumb: it keeps var(--accent). */
+test("every native scroll thumb reads var(--scroll-thumb), set in one place per context", () => {
+  const flat = all.flatMap(({ name, src }) => rules(src).map((r) => ({ name, ...r })));
+  const thumbs = flat.filter((r) => /::-webkit-scrollbar-thumb/.test(r.sel) && "background" in r.decl)
+    .filter((r) => r.decl.background !== "var(--scroll-thumb)").map((r) => `${r.name} ${r.sel}: ${r.decl.background}`);
+  assert.deepEqual(thumbs, [], "a ::-webkit-scrollbar-thumb background reads var(--scroll-thumb)");
+  const colors = flat.filter((r) => "scrollbar-color" in r.decl && !/^var\(--scroll-thumb\) /.test(r.decl["scrollbar-color"]))
+    .map((r) => `${r.name} ${r.sel}: ${r.decl["scrollbar-color"]}`);
+  assert.deepEqual(colors, [], "scrollbar-color starts with var(--scroll-thumb)");
+  const defs = flat.filter((r) => "--scroll-thumb" in r.decl).map((r) => `${r.name} ${r.sel}: ${r.decl["--scroll-thumb"]}`);
+  assert.deepEqual(defs, [
+    "carsetup.css #cs-tabs, #cs-options: color-mix(in oklab, var(--text) 38%, var(--carbon))",
+    "dialogs.css #vsfriend :is(#vs-code-in, #vs-invite, #vs-answer-in, #vs-invite-in, #vs-answer): color-mix(in oklab, var(--steel) 55%, transparent)",
+    "race-setup.css #ss-inner:not([data-pair=\"on\"]) > #ss-body: var(--plate-line)",
+    "race-setup.css #ss-inner[data-pair=\"on\"] :is(#ss-cal, #ss-pool): var(--plate-line)",
+    "race-setup.css #race-settings > .sheet:is([data-shape=\"tall\"], [data-page=\"on\"]): var(--plate-line)",
+    "select.css #sel-inner:not([data-shape=\"tall\"]) #sel-preview-info: var(--plate-line)",
+    "tokens.css :root: color-mix(in oklab, var(--text) 34%, transparent)",
+  ], "the base token once in tokens.css :root, plus the named local contexts");
+  assert.equal(rule("components.css", ".sf-scroll::before")?.background, "var(--accent)",
+    "the ScrollFade indicator is drawn, not a native thumb, and keeps the accent");
+});

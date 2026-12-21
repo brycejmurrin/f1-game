@@ -630,6 +630,10 @@
      4.5:1 in every theme (#8334). color-mix, so changing --red moves all three. */
   --red-fill: color-mix(in oklab, var(--red) 90%, #1a0008);
   --red-ink: color-mix(in srgb, var(--red) 55%, var(--text));
+  /* THE SCROLL THUMB (#14214): every native ::-webkit-scrollbar-thumb and
+     scrollbar-color in css/ reads this, a neutral that ignores the team colour.
+     A scroller that wants a different thumb sets the token on itself. */
+  --scroll-thumb: color-mix(in oklab, var(--text) 34%, transparent);
   --grad-primary:     linear-gradient(135deg in oklab,
                         color-mix(in oklab, var(--red-fill) 76%, #fff) 0%,
                         color-mix(in oklab, var(--red-fill) 74%, #000) 100%);

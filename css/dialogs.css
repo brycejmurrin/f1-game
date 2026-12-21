@@ -612,7 +612,8 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
     color: var(--text);
     border: 1px solid var(--plate-line);
     scrollbar-width: thin;
-    scrollbar-color: color-mix(in oklab, var(--steel) 55%, transparent) transparent;
+    --scroll-thumb: color-mix(in oklab, var(--steel) 55%, transparent);
+    scrollbar-color: var(--scroll-thumb) transparent;
   }
   #vsfriend :is(#vs-code-in, #vs-invite, #vs-answer-in, #vs-invite-in, #vs-answer)::-webkit-scrollbar {
     width: 8px; height: 8px; background: transparent;
@@ -621,7 +622,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
     background: transparent;
   }
   #vsfriend :is(#vs-code-in, #vs-invite, #vs-answer-in, #vs-invite-in, #vs-answer)::-webkit-scrollbar-thumb {
-    background: color-mix(in oklab, var(--steel) 55%, transparent);
+    background: var(--scroll-thumb);
     border-radius: 4px;
   }
   #vsfriend :is(#vs-code-in, #vs-invite, #vs-answer-in, #vs-invite-in, #vs-answer)::placeholder {
