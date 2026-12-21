@@ -14,12 +14,11 @@ import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT, read } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const PINS = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/circuit-pins.json"), "utf8"));
+const PINS = JSON.parse(read("tests/data/circuit-pins.json"));
 const LIVE = ["js/circuits/monza.js", "js/circuits/scenery/monza.js"];
 const FROZEN = LIVE.map((f) => PINS.monza.files[f]);
 
