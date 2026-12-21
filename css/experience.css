@@ -6,7 +6,7 @@
      --bg, so without the override DAILY TIME TRIAL painted black-on-carbon
      (shipped menuAccent ember, 2026-10-06 phone landscape). */
   .bigbtn:not(.alt) { color: var(--menu-accent-ink, var(--text)); }
-  #overlay #mb-career .mb-sub { color: inherit; }
+  #overlay :is(#mb-career, #mb-continue) .mb-sub { color: inherit; }
   #menu-retention .bigbtn,
   #menu-primary .bigbtn,
   #menu-garage .bigbtn,
