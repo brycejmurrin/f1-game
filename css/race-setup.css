@@ -823,6 +823,17 @@
 #customize .sheet[data-shape="wide"] #cz-body .cz-sep,
 #customize .sheet[data-shape="wide"] #cz-body #cz-preview,
 #customize .sheet[data-shape="wide"] #cz-body #cz-paint { grid-column: 1 / -1; }
+/* #14213 (archive#117 f29): SHORT LANDSCAPE — TWO FIXED COLUMNS. At 852x393 the auto-fill grid
+   above fitted three 205px tracks, so ACCENT sat alone on its row beside ~300px of empty space and
+   the DRIVER rows fell under the foot. Two columns (TEAM | DRIVER pairs) and the --tap-min input
+   rung (was the 60px coarse --chip-h on Bryce's profile) keep the driver fields above the foot. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #customize #cz-body { --chip-h: var(--tap-min); }
+  #customize .sheet[data-shape="wide"] #cz-body,
+  #customize .sheet[data-shape="wide"] #cz-paint-rows {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 
 /* ---------- THE TOUCH TYPE FLOOR ----------------------------------------
    css/tokens.css says --label is "the smallest type this UI has" and sets it
