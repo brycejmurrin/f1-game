@@ -279,7 +279,36 @@ test("career validator rejects non-objects and accepts a minimal save", () => {
   assert.equal(R.validateKey("career.driver.0", []), false);
 });
 
-test("SaveMigrate.validateCareerSave matches registry career slots", () => {
+// #14128: Career.save writes on every commit; the write-path check is shape-only, so a
+// career write never clones the save nor runs the migration ladder.
+test("a career slot write runs migrateCareer 0 times (shape-only check, #14128)", () => {
+  const disk = new Map(), warns = [];
+  const ctx = vm.createContext({ console, Math, JSON, Object, Array, Number, String, Map, Set, isFinite, Promise,
+    setTimeout, clearTimeout, window: { addEventListener() {} },
+    localStorage: { get length() { return disk.size; }, key: (i) => [...disk.keys()][i], getItem: (k) => disk.get(k) ?? null,
+      setItem: (k, v) => { disk.set(k, String(v)); }, removeItem: (k) => disk.delete(k) },
+    Teams: { LIST: [{ id: "haas", drivers: [{ code: "A" }, { code: "B" }] }] },
+    Log: { warn: (...a) => warns.push(a.join(" ")), info() {} } });
+  seedSaveMigrate(ctx);
+  const real = vm.runInContext("SaveMigrate", ctx), calls = [];
+  // Any SaveMigrate entry point a write reaches is counted (validateCareerSave clones + migrates).
+  ctx.SaveMigrate = Object.fromEntries(Object.entries(real).map(([p, f]) =>
+    [p, typeof f === "function" ? (...a) => { calls.push(p); return f.apply(real, a); } : f]));
+  const src = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var");
+  vm.runInContext(src("js/core/save-schema-registry.js"), ctx, { filename: absSrc("js/core/save-schema-registry.js") });
+  vm.runInContext(src("js/core/store.js"), ctx, { filename: absSrc("js/core/store.js") });
+  const store = vm.runInContext("GameStore.store", ctx);
+  calls.length = 0;
+  const save = { v: 5, flavour: "driver", team: "haas", money: 10, history: [{ pos: 1, pts: 200, year: 2025 }] };
+  const r = store.write("career.driver.0", save);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(calls.filter((c) => /migrate|validateCareerSave/i.test(c)), [], "a career write must not migrate");
+  assert.ok(disk.has("apex26.career.driver.0"), "the slot is written");
+  store.write("career.driver.0", ["not", "a", "save"]);
+  assert.ok(warns.some((w) => w.includes("invalid save value apex26.career.driver.0")), "a wrong shape still warns");
+});
+
+test("SaveMigrate.validateCareerSave (full ladder, off the write path) accepts a slot save", () => {
   const ctx = vm.createContext({ Math, JSON, Object, Array, Number, String, console,
     Teams: { LIST: [{ id: "haas", drivers: [{ code: "A" }, { code: "B" }] }] },
     Log: { warn() {}, info() {} } });

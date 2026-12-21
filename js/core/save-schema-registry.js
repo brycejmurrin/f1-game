@@ -24,10 +24,10 @@ const SaveSchemaRegistry = (function () {
       if (Array.isArray(v)) return true;
       return typeof v === "object" && (v.v === 2 || Array.isArray(v.laps));
     },
-    career(v) {
-      if (typeof SaveMigrate !== "undefined" && SaveMigrate.validateCareerSave) return SaveMigrate.validateCareerSave(v);
-      return v == null || (typeof v === "object" && !Array.isArray(v));
-    },
+    // Shape only (#14128): Career.save writes on every commit and this check only feeds a
+    // log line, so it must not clone + migrate the whole save each time (~240 µs on a
+    // 5-season career). The full ladder runs where a save is read: SaveMigrate.migrateCareer.
+    career(v) { return v == null || (typeof v === "object" && !Array.isArray(v)); },
     disposable() { return true; },
   };
 
