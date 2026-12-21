@@ -25,12 +25,12 @@ const IDS = ["pm-pit-panel", "pm-pit-help", "pm-pit-estimate", "pm-pit-choice"];
 const OWNED = [{ id: "soft_c5", label: "Soft C5", code: "S" }, { id: "medium", label: "Medium", code: "M" }, { id: "hard", label: "Hard", code: "H" }];
 
 /** One paint of a fresh coach under `opts`; returns the panel as recorded data. */
-function paintPanel({ state = "race", watch = false, wear = true, player = {}, net = false, canWork = null, estimate = null, noPlayer = false } = {}) {
+function paintPanel({ state = "race", watch = false, wear = true, player = {}, net = false, canWork = null, estimate = null, noPlayer = false, owned = OWNED } = {}) {
   const nodes = new Map(IDS.map((id) => [id, { id, textContent: "", hidden: false }]));
   const rows = [];
   const car = Object.assign({ speed: 60, lapTime: 0, brakeDemand: 0, throttleDemand: 1, s: 100, x: 0, pitState: "none" }, player);
-  const pits = { ownedTyres: () => OWNED.map(({ id, label }) => ({ id, label })),
-    choices: () => OWNED.map(({ id, code }) => ({ id, code })), estimate: () => estimate,
+  const pits = { ownedTyres: () => owned.map(({ id, label }) => ({ id, label })),
+    choices: () => owned.map(({ id, code }) => ({ id, code })), estimate: () => estimate,
     pickFor: () => ({ id: "hard", code: "H" }), workS: 4 };
   if (canWork) pits.canWork = canWork;
   const G = { player: noPlayer ? null : car, cars: [], track: { total: 1000, def: { turns: [0.1, 0.5] } }, state, raceT: 0, paused: false,
@@ -64,9 +64,18 @@ const TABLE = [
   ["racing, a chosen set, estimate without a gap", { player: { pitNext: { id: "soft_c5", code: "S" } }, estimate: { lossS: 19, gapS: null } },
     { hidden: false, help: "Next tyres: Soft C5 (S) · drive into pit entry", note: "Estimated pit loss: 19.0s",
       choice: [["paint", "soft_c5", CHOICES_PLAIN], ["disable", false]] }],
+  // #14166 N17 (a deliberate copy change, not a re-record): the compound leads, a renamed garage part is a suffix.
+  ["racing, a renamed garage part fits the soft letter",
+    { player: { pitNext: { id: "hypersoft", code: "S" } }, owned: [{ id: "hypersoft", label: "Hyper Soft", code: "S" }, ...OWNED.slice(1)] },
+    { hidden: false, help: "Next tyres: Soft (S) · Hyper Soft build · drive into pit entry", note: "",
+      choice: [["paint", "hypersoft", [["auto", "AUTO"], ["hypersoft", "S · Hyper Soft"], ["medium", "M · Medium"], ["hard", "H · Hard"]]], ["disable", false]] }],
   ["racing, a chosen set the catalogue does not name", { player: { pitNext: { id: "super_soft", code: "X" } } },
     { hidden: false, help: "Next tyres: super soft (X) · drive into pit entry", note: "",
       choice: [["paint", "super_soft", CHOICES_PLAIN], ["disable", false]] }],
+  ["racing, a stock part named for its compound keeps its label (Intermediate, not Inter · Intermediate build)",
+    { player: { pitNext: { id: "intermediate", code: "I" } }, owned: [...OWNED, { id: "intermediate", label: "Intermediate", code: "I" }] },
+    { hidden: false, help: "Next tyres: Intermediate (I) · drive into pit entry", note: "",
+      choice: [["paint", "intermediate", [...CHOICES_PLAIN, ["intermediate", "I · Intermediate"]]], ["disable", false]] }],
   ["racing, in the pit lane (entry)", { player: { pitState: "entry" } },
     { hidden: false, help: "Next tyres: Hard (H) · follow the pit lane", note: "",
       choice: [["paint", "auto", CHOICES], ["disable", false]] }],

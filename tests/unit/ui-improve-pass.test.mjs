@@ -2060,6 +2060,11 @@ test("title settings, pause standings, and career modes stay reachable", () => {
   }
   assert.equal(decl(css("css/components.css"), /#pmsettings-inner\[data-density="compact"\] :is\(#pm-display-adv-body, #pm-visual-tuners-body\)/, "display"), "grid",
     "compact ADVANCED packs 2-up via SheetShape density, not a height media");
+  // #14166 N16: a shown "Only during a race" reason sits beside its control in compact density too, not a third cell.
+  const reasonGrid = /^#pmsettings-inner\[data-density="compact"\] #pm-visual-tuners-body:has\(\[data-dep-reason\]:not\(\[hidden\]\)\)$/;
+  assert.equal(decl(css("css/components.css"), reasonGrid, "grid-template-columns"), "minmax(0, 1fr) auto",
+    "compact Visual Studio lays its race-only reasons out like the wide sheet");
+  assert.equal(decl(css("css/components.css"), reasonGrid, "align-items"), "center");
   assert.equal(decl(css("css/components.css"), "#pmsettings-inner #pm-display-adv-body > :is(#pm-screenshots, #pm-save-shot, #pm-copy-diag)", "background"), "transparent",
     "SCREENSHOTS / SAVE / COPY DIAG are secondary rows, not peer plates of RESET");
   assert.equal(decl(css("css/components.css"), "#pmsettings-inner #pm-display-adv-body > :is(#pm-screenshots, #pm-save-shot, #pm-copy-diag, #pm-gfx-status, .set-row, .adv-help)", "grid-column"), "1 / -1",
