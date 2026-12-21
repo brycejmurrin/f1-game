@@ -26,12 +26,12 @@ test("canary: screenUV appears only as the import and the identity fallback", ()
     if (n) hits[f] = n;
   }
   // tsl-post.js: the TSL destructure + the `uv: () => screenUV` fallback.
-  // tsl-sky.js: the destructure, the `: screenUV` fallback of imageUV, and the cloud-cache
-  // fill — it draws into its OWN full S x S target, never a sub-viewport.
+  // tsl-sky.js: the destructure, the `: screenUV` fallback of imageUV, the cloud-cache
+  // fill and the sky-view LUT fill (#14257) — each draws into its OWN full target, never a sub-viewport.
   // tsl-viewport.js: the destructure + the disabled return.
   // tsl-aa.js: the destructure + the TRAA resolve and copy, full-target passes only (tlx-post taaLive is false
   // whenever targets are fixed or orient-covered, the only sub-viewport mode).
-  assert.deepEqual(hits, { "tsl-aa.js": 3, "tsl-post.js": 2, "tsl-sky.js": 3, "tsl-viewport.js": 2 });
+  assert.deepEqual(hits, { "tsl-aa.js": 3, "tsl-post.js": 2, "tsl-sky.js": 4, "tsl-viewport.js": 2 });
 });
 
 test("canary: every texture node in tsl-post is a VP.tex wrapper or on the explicit list", () => {

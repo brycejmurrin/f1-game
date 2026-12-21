@@ -235,13 +235,14 @@
     // Seven steps, ends on today's plane. i = 3 of 0..6 is h = 0.42 (dir.xz / up * 0.42). The
     // half-width 0.12 puts the end samples at 0.30 and 0.54 in that same noise scale.
     const VOL_N = 7, VOL_MID = 0.42, VOL_HALF = 0.12;
-    /* cloudsVol CLEAR-SKY EARLY-OUT (#14257 S2), a LAB flag: off unless apex26.tlxVolSkip = "1" (or ctx.volSkip),
+    /* cloudsVol CLEAR-SKY EARLY-OUT (#14257 S2), a LAB flag: off unless apex26.gfxx.cloudsVolSkip = "1" (GfxQuality's
+     * override, no preset row) or ctx.volSkip,
      * until a frozen-frame diff passes. The march is skipped where the caller's own mid-slice tap (h = 0.42) is
      * clear by a margin: plane coverage 0, f below covLo - VOL_SKIP_M, and up >= VOL_SKIP_UP (lower, the end
      * slices sit too far from the mid one). No extra tap. It is not exact: the other six slices see other noise,
      * so a skipped column may have held a wisp (tests/unit/extreme-lights-sky.test.mjs bounds it on a seed). */
     const VOL_SKIP = CLOUDS_VOL && (ctx && ctx.volSkip !== undefined ? ctx.volSkip === true
-      : TLXUtil.storageGet("apex26.tlxVolSkip") === "1");
+      : TLXUtil.gfxFeature("cloudsVolSkip", { strict: true }));
     const VOL_SKIP_M = 0.15, VOL_SKIP_UP = 0.2;
 
     /* the 28 uniforms (drawSky upload in js/render/glx/glx.js) */
@@ -593,7 +594,10 @@
       A.azB.value.copy(A.az.value);
       A.w.value = A.wT;
     }
+    // typeof: tests/unit/tlx-hunt4b.test.mjs evaluates this stretch without the LUT's declaration.
+    const lutOf = () => (typeof L !== "undefined" ? L : null);
     function retireLut() {
+      const L = lutOf();
       if (!L || L.retired) return;
       L.dead = true; L.retired = true; A.w.value = 0;
       try {   // the fragment keeps the tap bound: a 1x1 stand-in, so no bind re-creates the disposed target
@@ -604,6 +608,7 @@
       TLXUtil.safeDispose(L.rt, L.geo, L.mat);
     }
     function lutStep(renderer) {
+      const L = lutOf();
       if (!L || L.dead || !renderer || !L.dirty || !(A.wT > 0)) return;
       try { lutBake(renderer); } catch (e) { retireLut(); throw e; }
     }
@@ -662,6 +667,7 @@
     function cacheDrawWarm(renderer) {
       // The sky-view LUT warms by baking for real (a whole-target draw; harmless, and it builds the pipeline).
       let lutN = 0;
+      const L = lutOf();
       if (L && !L.dead && renderer) { try { lutBake(renderer); lutN = 1; } catch (_) { /* lutStep reports it */ } }
       if (!C || C.dead || !renderer) return C ? 0 : lutN;
       const t = renderer.getRenderTarget(), mrt = renderer.getMRT ? renderer.getMRT() : null, ac = renderer.autoClear;
@@ -715,10 +721,11 @@
         texIsPlaceholder: !!C.ph && C.tex.value === C.ph, texW: (C.tex.value && C.tex.value.image && C.tex.value.image.width) | 0 } : null;
     }
     function atmoState() {
+      const L = lutOf();
       return L ? { w: L.W, h: L.H, ready: L.ready, dirty: L.dirty, dead: L.dead, bakes: L.bakes, weight: A.w.value,
         azB: [A.azB.value.x, A.azB.value.y] } : null;
     }
-    function dispose() { retireCache(); retireLut(); if (L && L.ph) TLXUtil.safeDispose(L.ph); }
+    function dispose() { retireCache(); retireLut(); const L = lutOf(); if (L && L.ph) TLXUtil.safeDispose(L.ph); }
     // A steady sky still animates clouds and dithering as the clock advances.
     function updateClock() {
       const cT = U.time.value * U.cloudSpeed.value;
