@@ -807,10 +807,10 @@ const RaceSettings = (function () {
       stageDraft();
       buildRaceSettings();
       Screens.go("race-settings", { hide: [rsReturn] });
+      scheduleFlybyTrack();
       // #14170 f6 (career opened it ~350 px down): a closed dialog.screen is display:none, so a scrollTop
       // write before TopModal's showModal microtask is dropped. Reset the box and its .sheet-body after it.
       Promise.resolve().then(() => { const rs = $("race-settings"); for (const b of [rs, ...rs.querySelectorAll(".sheet-body")]) b.scrollTop = 0; });
-      scheduleFlybyTrack();
     }
 
     // Search reveals the current preferences without staging a new race draft.
