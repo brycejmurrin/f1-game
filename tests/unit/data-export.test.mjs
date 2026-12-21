@@ -595,3 +595,92 @@ test("Cancel during the 90 s rate-limit wait stops within a second", async () =>
   assert.ok(h.context.Date.now() - at <= 1000, `stopped ${h.context.Date.now() - at} ms after Cancel`);
   assert.ok(status.textContent.endsWith("Cancelled — press Gather to start again."), status.textContent);
 });
+
+// #13447: a gather handed the rows an earlier run stored asks OpenF1 nothing for them.
+function resumeRig(meetings) {
+  const h = boot(async () => { throw new Error("the stub F1API makes no fetch"); });
+  const calls = [], logs = [];
+  const t0 = Date.parse("2026-07-26T14:00:00.000Z");
+  const note = (name, meeting) => { calls.push(name + ":" + meeting); };
+  Object.assign(h.context.F1API, {
+    meetings: async () => meetings,
+    sessionsForMeeting: async (mk) => { note("session", mk); return [{ sessionKey: mk, name: "Qualifying" }]; },
+    sessionDrivers: async (sk) => { note("drivers", sk); return [{ num: 16, code: "LEC" }]; },
+    fastestLap: async (sk) => { note("lap", sk); return { dateStart: new Date(t0).toISOString(), lapDuration: 80 }; },
+    locationData: async (sk) => {
+      note("location", sk);
+      return Array.from({ length: 300 }, (_, i) => ({ x: sk * 1000 + i, y: i, date: t0 + i * 80000 / 299 }));
+    },
+  });
+  const { gatherStartLines } = h.context.DataExport.create({ el: () => ({}), clear() {}, isOpen: () => true });
+  async function gather(stop, resume) {
+    let done = null;
+    const from = h.context.Date.now();
+    calls.length = logs.length = 0;
+    gatherStartLines(2026, (m) => logs.push(m), stop, resume)
+      .then((out) => { done = { out }; }, (error) => { done = { error }; });
+    await h.pump(() => !!done);
+    return { ...done, calls: calls.slice(), logs: logs.slice(), ms: h.context.Date.now() - from };
+  }
+  return { gather };
+}
+const GPS = ["Monza", "Spa", "Suzuka", "Imola"].map((circuit, i) =>
+  ({ meetingKey: i + 1, circuit, country: "X", name: circuit + " Grand Prix" }));
+const askedFor = (calls) => [...new Set(calls.map((c) => Number(c.split(":")[1])))];
+
+test("a cancelled gather resumes from its stored rows without asking for them again", async () => {
+  const { gather } = resumeRig(GPS);
+  const rows = [], stop = { on: false, wake: new Set() };
+  const first = await gather(stop, { rows: [], onTrace(key, row, meta) {
+    rows.push({ key, row, ...meta });
+    if (rows.length === 2) stop.on = true;
+    return true;
+  } });
+  assert.equal(first.error.userStop, true);
+  assert.deepEqual(rows.map((r) => [r.key, r.meetingKey, r.testing, r.row.circuit]),
+    [["Monza", 1, false, "Monza"], ["Spa", 2, false, "Spa"]]);
+
+  const second = await gather(null, { rows, onTrace: async (key, row, meta) => { rows.push({ key, row, ...meta }); return true; } });
+  assert.deepEqual(askedFor(second.calls), [3, 4], "no session, driver, lap or location request for a stored circuit");
+  assert.deepEqual(Object.keys(second.out.circuits), ["Monza", "Spa", "Suzuka", "Imola"]);
+  assert.equal(second.out.circuits.Monza, rows[0].row);
+
+  const full = await gather(null, { rows });
+  assert.deepEqual(full.calls, []);
+  assert.equal(full.ms, 0, "nothing requested, so nothing to pace");
+  assert.equal(Object.keys(full.out.circuits).length, 4);
+});
+
+test("a stored testing lap is replaced by the Grand Prix lap, never by another testing one", async () => {
+  const { gather } = resumeRig([
+    { meetingKey: 1, circuit: "Sakhir", country: "Bahrain", name: "Pre-Season Testing" },
+    { meetingKey: 2, circuit: "Sakhir", country: "Bahrain", name: "Bahrain Grand Prix" },
+  ]);
+  const saved = [], stored = { circuit: "Sakhir", trace: [[0, 0]] };
+  const { out, calls } = await gather(null, { rows: [{ key: "Sakhir", testing: true, row: stored }],
+    onTrace(key, row, meta) { saved.push([key, meta.meetingKey, meta.testing]); } });
+  assert.deepEqual(askedFor(calls), [2]);
+  assert.equal(out.circuits.Sakhir.sf[0], 2000);
+  assert.deepEqual(saved, [["Sakhir", 2, false]]);
+});
+
+for (const [how, onTrace] of [
+  ["throws", () => { throw new Error("quota"); }],
+  ["rejects", () => Promise.reject(new Error("quota"))],
+  ["answers false", async () => false],
+  ["never settles", () => new Promise(() => {})],
+]) {
+  test(`a save that ${how} does not stop the gather`, async () => {
+    const { gather } = resumeRig(GPS.slice(0, 2));
+    const { out, logs } = await gather(null, { onTrace });
+    assert.deepEqual(Object.keys(out.circuits), ["Monza", "Spa"]);
+    assert.equal(logs.filter((l) => l.startsWith("· could not save ")).length, how === "never settles" ? 0 : 2);
+  });
+}
+
+test("a gather without a resume argument keeps its pause after a circuit it already has", async () => {
+  const twice = [GPS[0], { ...GPS[0], meetingKey: 9 }, GPS[1]];
+  const { gather } = resumeRig(twice);
+  const plain = await gather(null), resumed = await gather(null, {});
+  assert.equal(plain.ms - resumed.ms, 5000);
+});
