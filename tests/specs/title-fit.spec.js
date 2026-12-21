@@ -56,6 +56,36 @@ async function measure(page) {
   return { frames, m };
 }
 
+// #14283 — Bryce, 2026-12-21: "on title screen I want the continue career button to be red to match the
+// career button". CONTINUE wears CAREER's hero: fill, ink, border, icon and sub-line ink compute the same, in
+// the default and the flat title style, on his phone window and his desktop window.
+for (const { viewport, touch } of [{ viewport: LANDSCAPE, touch: true }, { viewport: { width: 1728, height: 1117 }, touch: false }]) {
+  test.describe(`CONTINUE wears the CAREER hero at ${viewport.width}×${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: touch, isMobile: touch });
+    test("CONTINUE's computed fill, ink and border match CAREER's in the default and flat styles", async ({ page }) => {
+      await bootTitle(page);
+      for (const style of ["default", "flat"]) {
+        const got = await page.evaluate((s) => {
+          if (s === "default") delete document.documentElement.dataset.titleButtonStyle;
+          else document.documentElement.dataset.titleButtonStyle = s;
+          /** @type {HTMLElement} */ (document.getElementById("mb-continue")).hidden = false;
+          /** @type {HTMLElement | null} */ (document.activeElement)?.blur?.();
+          const look = (/** @type {string} */ id) => {
+            const el = /** @type {HTMLElement} */ (document.getElementById(id)), cs = getComputedStyle(el);
+            const sub = el.querySelector(".mb-sub"), ico = el.querySelector(".btn-ico");
+            return { bg: cs.backgroundImage, bgc: cs.backgroundColor, ink: cs.color, border: cs.borderTopColor, borderW: cs.borderTopWidth,
+              shadow: cs.boxShadow, sheen: getComputedStyle(el, "::before").backgroundImage,
+              sub: sub && getComputedStyle(sub).color, ico: ico && getComputedStyle(ico).color };
+          };
+          return { career: look("mb-career"), cont: look("mb-continue") };
+        }, style);
+        expect(got.cont.bg, `${style}: precondition, the hero paints a fill`).not.toBe("none");
+        expect(got.cont, `${style}: ${JSON.stringify(got)}`).toEqual(got.career);
+      }
+    });
+  });
+}
+
 for (const geo of GEOS) {
   test.describe(`title fit ${geo.name}`, () => {
     test.use({ viewport: { width: geo.w, height: geo.h }, hasTouch: true, isMobile: true });
