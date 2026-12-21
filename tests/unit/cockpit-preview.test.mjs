@@ -177,3 +177,39 @@ test("an F2 / F3 wheel pick sends its dressing profile and repaints on a change"
   assert.ok(s.delivered.length>n);
   assert.equal(s.delivered.at(-1).wheel,"f3");
 });
+
+// #14202: the preview frame takes the rim in the garage's order (tint, WHEELS rim, brakes rim) through
+// CarWheels.rimOf; it used to skip the WHEELS part, so a wheels rim with no brakes rim drew the default.
+test("the preview frame passes the WHEELS part's rim when the brakes carry none", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { ROOT } = await import("../helpers/root.mjs");
+  const el = () => ({ hidden: false, style: {}, addEventListener() {} });
+  const els = { view: el(), hud: el(), tip: el(), err: el() };
+  const rims = [], STOP = new Error("stop after the wheel build");
+  const ctx = vm.createContext({
+    document: { readyState: "complete", getElementById: (id) => els[id] || null, addEventListener() {} },
+    location: { search: "?cockpitpreview=1", pathname: "/cockpit-view.html" }, addEventListener() {}, removeEventListener() {},
+    Float32Array, Math, JSON, Object, Array, WeakMap,
+    M4: { ident: () => new Float32Array(16) },
+    GLX: { init: () => true, resize() {}, freeMesh() {}, createMesh: (m) => m },
+    CarMesh: { init() {} },
+    Car3D: { build: () => ({}), TYRE_BAND: [0, [1, 1, 1]], BRAKE_CALIPER: [0, [1, 0, 0]],
+             buildWheelLayers: (r, band, cal, rim) => { rims.push(rim); throw STOP; } },
+  });
+  ctx.window = ctx; ctx.self = ctx; ctx.top = {};
+  for (const f of ["js/car/car-wheels.js", "js/camera/cockpit-preview.js"])
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  const GOLD = [0.9, 0.7, 0.1], BRONZE = [0.5, 0.3, 0.1];
+  const send = (visual) => {
+    const s = { teamId: "a", livery: { c1: [1, 0, 0], c2: [0, 0, 0] }, parts: { tyres: 1, brakes: 1, _visual: visual },
+                body: "standard", halo: 2, layout: {} };
+    assert.throws(() => ctx.CockpitPreviewFrame.set(s), (e) => e === STOP);
+  };
+  send({ wheels: { rim: GOLD } });
+  assert.deepEqual(rims.at(-1), GOLD, "the WHEELS rim reaches the preview's wheel build");
+  send({ wheels: { rim: GOLD }, brakes: { rim: BRONZE } });
+  assert.deepEqual(rims.at(-1), GOLD, "WHEELS outranks BRAKES, the garage's order");
+  send({ brakes: { rim: BRONZE } });
+  assert.deepEqual(rims.at(-1), BRONZE, "no WHEELS rim falls back to the brakes rim");
+});

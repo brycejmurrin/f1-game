@@ -956,3 +956,71 @@ test("emblemLetter takes the whole first code point of the team name (#9144)", (
   EMBLEMS.shield(surrogateCtx().ctx, { x: 0, y: 0, w: 200, h: 200 }, { mark: [1, 0, 0], alt: [1, 1, 1] }, false, "custom");
   assert.deepEqual(seen, ["😀"]);
 });
+
+// #14202 m1: the nose / endplate race number is drawn on a patch filled with c1 alone
+// (drawNumber's `bg`), so its ink has to read against c1 — not the best worst case over
+// c1 AND c2. Dark c1 + white c2 used to pick a dark ink on the navy patch (1.07:1, no halo).
+// Replays the real buildAtlas against crest-sweep's recording context.
+{
+
+function loadAtlas() {
+  const made = [];
+  const canvas = () => {
+    const c = { width: 0, height: 0, _ctx: null };
+    c.getContext = () => (c._ctx ||= new RecCtx());
+    made.push(c);
+    return c;
+  };
+  const sandbox = {
+    console, Math, Object, Array, String, Number, JSON, Map, Set, isNaN, parseInt, parseFloat,
+    document: { querySelector: () => null, createElement: canvas },
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/liveries.js",
+                   "js/car/crest-paths.js", "js/car/livery-design.js", "js/car/livery-graphics.js",
+                   "js/car/crest-draw.js", "js/car/liverytex.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sandbox, { filename: absSrc(f) });
+  return { LT: vm.runInContext("LiveryTex", sandbox), made };
+}
+
+const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+const parse = (s) => { const m = /rgba?\((\d+),(\d+),(\d+)/.exec(String(s)); return m && [m[1] / 255, m[2] / 255, m[3] / 255]; };
+
+// Every fillText of the race number whose box lies inside the nose number region.
+function numberFills(LT, made, colors, num) {
+  made.length = 0;
+  LT.buildAtlas("custom", colors, num, false, false);
+  const cv = made.find((c) => c._ctx);
+  assert.ok(cv, "buildAtlas painted a recorded canvas");
+  // The atlas paints in SIZE space through setTransform(1/div): scale the region to canvas px.
+  const k = cv.width / LT.SIZE, R = LT.REGIONS.num, pad = 2;
+  // Opaque fills only: the translucent drop shadow under the digits is not the ink.
+  return cv._ctx.ops.filter((o) => o.kind === "text" && o.text === String(num) && /^rgb\(/.test(o.style) &&
+    o.pts[0].every(([x, y]) => x >= R.x * k - pad && x <= (R.x + R.w) * k + pad &&
+                               y >= R.y * k - pad && y <= (R.y + R.h) * k + pad));
+}
+
+test("nose number ink reads against the c1 patch it sits on (navy c1, white c2, accent = c1)", () => {
+  const { LT, made } = loadAtlas();
+  const navy = [0.05, 0.08, 0.22], white = [0.97, 0.97, 0.98];
+  const fills = numberFills(LT, made, { c1: navy, c2: white, accent: navy }, 27);
+  assert.ok(fills.length >= 1, "the race number was drawn in REGIONS.num");
+  for (const f of fills) {
+    const ink = parse(f.style);
+    assert.ok(ink, "fill style parses: " + f.style);
+    const r = contrast(ink, navy);
+    assert.ok(r >= 3, `number ink ${f.style} on navy c1 is ${r.toFixed(2)}:1, need >= 3`);
+  }
+});
+
+test("a light c1 with a dark c2 still inks dark on the patch", () => {
+  const { LT, made } = loadAtlas();
+  const pale = [0.92, 0.92, 0.9], black = [0.04, 0.04, 0.05];
+  const fills = numberFills(LT, made, { c1: pale, c2: black, accent: pale }, 4);
+  assert.ok(fills.length >= 1, "the race number was drawn in REGIONS.num");
+  for (const f of fills) assert.ok(contrast(parse(f.style), pale) >= 3, `ink ${f.style} on pale c1`);
+});
+}
