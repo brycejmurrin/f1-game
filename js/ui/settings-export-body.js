@@ -22,6 +22,7 @@ const dep = Object.freeze({
   get ProgressBackup() { return typeof ProgressBackup !== "undefined" ? ProgressBackup : null; }, get SaveHealth() { return typeof SaveHealth !== "undefined" ? SaveHealth : null; },
   get SettingsDefaults() { return typeof SettingsDefaults !== "undefined" ? SettingsDefaults : null; }, get SettingsNav() { return typeof SettingsNav !== "undefined" ? SettingsNav : null; },
   get ShareCode() { return typeof ShareCode !== "undefined" ? ShareCode : null; }, get Tracks() { return typeof Tracks !== "undefined" ? Tracks : null; },
+  get SteerTuning() { return typeof SteerTuning !== "undefined" ? SteerTuning : null; },
 });
 const liveStore = () => { const gs = dep.GameStore; return gs ? gs.store : null; };
 
@@ -88,6 +89,14 @@ function collect(mode, G) {
     const stored = row.normalize && raw !== null ? row.normalize(raw) ?? null : raw;
     const def = defaultOf(row, G);
     const has = stored !== null;
+    // A migration stamp rides in EVERY mode (#14139): an unstamped file reads as v1 on import and re-runs the
+    // steering ladder over values already current. Unstored, it is this build's own version, never the v1 default.
+    if (row.k === "steerSchema") {
+      const now = dep.SteerTuning ? dep.SteerTuning.STEER_SCHEMA : undefined;
+      const v = has ? stored : now !== undefined ? now : all ? def : undefined;
+      if (v !== undefined) (settings[row.group] ||= {})[row.k] = v;
+      continue;
+    }
     // An undefined default is not known yet (engineTable): nothing to diff against, so never CHANGED.
     let diff = has && !row.info && def !== undefined && (row.changed ? row.changed(stored) : !same(stored, def));
     // perDevice: an UNSET key whose default depends on this device (a phone's
@@ -749,7 +758,8 @@ async function download(obj, name) {   // SaveFile.write builds every file: the 
 function settingsScope(file) {
   const descriptions = [];
   const groups = isObj(file.settings) ? file.settings : {};
-  const settings = Object.values(groups).reduce((n, group) => n + (isObj(group) ? Object.keys(group).length : 0), 0);
+  // The steering stamp is context (#14139), not a setting: a no-change file still reads as empty.
+  const settings = Object.entries(groups).reduce((n, [g, group]) => n + (isObj(group) ? Object.keys(group).filter((k) => !(g === "steering" && k === "steerSchema")).length : 0), 0);
   if (settings) descriptions.push(settings + (settings === 1 ? " settings entry in file" : " settings entries in file"));
   if (isObj(file.ttlb)) descriptions.push("time-trial boards merged for " + Object.keys(file.ttlb).length + " circuits");
   const progress = file.progress || {};

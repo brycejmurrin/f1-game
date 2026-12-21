@@ -56,10 +56,10 @@ function boot({ disk: seed = {}, mobile = false, refuseAt = 0 } = {}) {
   vm.runInContext(read("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
   seedSaveFile(ctx);   // LAZY_SAVES_DATA beside the body: applySettings runs SaveFile.migrate (#7933 m1)
   vm.runInContext(read("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // the LAZY_SAVES_DATA body (#4748)
-  const SE = vm.runInContext("SettingsExport", ctx), ST = vm.runInContext("SteerTuning", ctx);
+  const SE = vm.runInContext("SettingsExport", ctx), ST = vm.runInContext("SteerTuning", ctx), Body = vm.runInContext("SettingsExportBody", ctx);
   const G = { gfx: { isMobile: mobile } };
   const plain = (v) => JSON.parse(JSON.stringify(v));
-  return { disk, logs, ST, SE, loadFile: (file) => plain(SE.applySettings(file, G)), load: (settings, extra = {}) => plain(SE.applySettings({ format: FORMAT, settings, ...extra }, G)),
+  return { disk, logs, ST, SE, Body, loadFile: (file) => plain(SE.applySettings(file, G)), load: (settings, extra = {}) => plain(SE.applySettings({ format: FORMAT, settings, ...extra }, G)),
     collect: (mode) => plain(SE.collect(mode, G)) };
 }
 
@@ -115,6 +115,26 @@ test("#12633: a file without a steerSchema stamp is pre-stamp (v1) and migrates,
   const b = boot();
   b.load({ steering: { pace: 3, adaptiveButtons: 1 } });
   assert.equal(b.disk.get("apex26.pace"), "9", "an unstamped v2-era PACE 3 runs the ladder");
+});
+
+// #14139 (hunt #14138 H1): steerSchema is an info row, so a CHANGES export dropped it and LOAD SETTINGS read the
+// file as v1: drivingHelp reset to OFF and PACE regridded on values already at today's schema.
+test("#14139: a CHANGES export carries steerSchema, so its pace and driving help round-trip unmigrated", () => {
+  const src = boot({ disk: { "apex26.pace": "5", "apex26.drivingHelp": "2" } });
+  const file = src.collect("changes");
+  assert.equal(file.settings.steering.steerSchema, src.ST.STEER_SCHEMA, "unstored: this build's own version");
+  assert.equal(boot({ disk: { "apex26.steerSchema": "5" } }).collect("changes").settings.steering.steerSchema, 5, "stored: the stamp as stored");
+  const dst = boot();
+  dst.loadFile(file);
+  assert.equal(dst.disk.get("apex26.pace"), "5");
+  assert.equal(dst.disk.get("apex26.drivingHelp"), "2");
+  assert.equal(dst.disk.has("apex26.steerSchema"), false, "the stamp is context, never written");
+  const all = boot().collect("all");
+  assert.equal(all.settings.steering.steerSchema, src.ST.STEER_SCHEMA, "ALL, unstored: this build's version, not the v1 default");
+  const fresh = boot().collect("changes");
+  assert.deepEqual(fresh.changed, [], "the stamp is never a change");
+  assert.deepEqual(fresh.settings, { steering: { steerSchema: src.ST.STEER_SCHEMA } }, "a no-change file is the stamp alone");
+  assert.equal(src.Body._data.settingsScope(fresh), "No supported settings or progress", "the stamp is not counted as a setting");
 });
 
 const DESKTOP_DISPLAY = { gfxPreset: "high", gfxBackend: "wgx", tlxForceGL: "1", xrBackend: "webgpu" };

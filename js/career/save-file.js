@@ -31,6 +31,7 @@ const SaveFile = (function () {
   const isObj = M4.isObj;
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const str = (v) => (typeof v === "string" ? v : null);
+  const steer = () => (typeof SteerTuning !== "undefined" ? SteerTuning : null);   // read at call time: lazy siblings
 
 
   // ── THE LADDER ─────────────────────────────────────────────────────────
@@ -55,8 +56,9 @@ const SaveFile = (function () {
     // A STEERING SHEET FROM AN OLDER SCHEMA (#5004): the boot migration never runs over imported values (this
     // device is already at STEER_SCHEMA), so the file's own steerSchema runs the same ladder: a v2 PACE 3
     // is 0.750 of ground speed there and would read as 0.527 on today's grid.
-    if (isObj(groups.steering) && typeof SteerTuning !== "undefined" && SteerTuning.migrateValues) {
-      groups.steering = SteerTuning.migrateValues(groups.steering.steerSchema, groups.steering);
+    const ST = steer();
+    if (isObj(groups.steering) && ST && ST.migrateValues) {
+      groups.steering = ST.migrateValues(groups.steering.steerSchema, groups.steering);
     }
     return groups;
   }
@@ -280,8 +282,9 @@ const SaveFile = (function () {
   // (SaveFile.migrate) does not scale an imported PACE a second time (SteerTuning.migrateValues keys off it).
   function settingsFile(sec, progress, rd) {
     const settings = Object.assign({}, sec ? sec.data : {});
-    if (isObj(settings.steering) && typeof SteerTuning !== "undefined" && Number.isInteger(SteerTuning.STEER_SCHEMA)) {
-      settings.steering = Object.assign({}, settings.steering, { steerSchema: SteerTuning.STEER_SCHEMA });
+    const ST = steer();
+    if (isObj(settings.steering) && ST && Number.isInteger(ST.STEER_SCHEMA)) {
+      settings.steering = Object.assign({}, settings.steering, { steerSchema: ST.STEER_SCHEMA });
     }
     const file = { format: "apex26-settings-v1", mode: sec ? sec.mode : "all", settings };
     if (rd.device) file.device = rd.device;
