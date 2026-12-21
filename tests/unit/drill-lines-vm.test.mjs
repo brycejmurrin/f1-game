@@ -78,13 +78,7 @@ test("source: the racing line is read only by begin() (placement); nothing reads
 });
 
 let run = null;
-// The reference runs pin a Monza run: boot the frozen fixture (#14201, plan #14196). linesDrill() forwards only
-// storage, so the env seam pins it for this boot alone.
-async function pinnedDrill() {
-  process.env.APEX_PIN_CIRCUITS = "monza";
-  try { return await linesDrill(); } finally { delete process.env.APEX_PIN_CIRCUITS; }
-}
-before(async () => { run = await pinnedDrill(); });
+before(async () => { run = await linesDrill(); });
 after(() => { if (run) run.close(); });
 
 test("each cone counts within 1.5 m, the runs match the references and LATE exits faster than EARLY", () => {
@@ -123,7 +117,7 @@ test("two LATE runs on one seed: the same score and medal; the right answer make
 
 test("a fresh launch: the right answer after three cones lifts the stage to silver, kept by the medal store", async () => {
   run.close();
-  run = await pinnedDrill();
+  run = await linesDrill();
   const { LD } = run;
   for (const [k, id] of ["early", "geometric", "late"].entries()) { if (k) run.retry(); run.drive(id); }
   assert.equal(LD.answer("late"), true);
