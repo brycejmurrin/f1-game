@@ -69,9 +69,8 @@ const CarWheels = (function () {
   // because this file evaluates before car-materials.js.
   function tintColour(v) { return v ? CarMaterials.zoneColour(v) : null; }
   const q255 = (c) => c ? c.map((x) => Math.round(x * 255)).join(",") : "";
-  // THE rim order for every wheel site (garage, race player, field, cockpit preview; #7719, #14202):
-  // the livery's rim tint, else the WHEELS part's rim, else the BRAKES part's rim.
-  function rimOf(tint, wheel, brake) { return (tint && tint.rim) || (wheel && wheel.rim) || (brake && brake.rim) || undefined; }
+  // The one rim order (#7719): tint, WHEELS rim, BRAKES rim.
+  function rimOf(t, w, b) { return t?.rim || w?.rim || b?.rim; }
   function tints(liv) {
     if (!liv || typeof liv !== "object") return NO_TINTS;
     let t = _tintMemo.get(liv);
