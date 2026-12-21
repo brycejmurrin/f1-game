@@ -1669,7 +1669,7 @@
         });
         const classifiedCar = surfaceId.greaterThanEqual(20.0).and(surfaceId.lessThanEqual(90.0)).toVar();
         // carSurf: derivatives + model axes at the top level, then the rounded-edge catch (tsl-carsurf.js begin).
-        const cs = CSN && !chunked && !instanced ? CSN.begin({ objP, Ngeo, N, V, sunDir: U.sunDir, vd, classifiedCar }) : null;
+        const cs = CSN && !chunked && !instanced ? CSN.begin({ objP, Ngeo, N, V, sunDir: U.sunDir, vd, classifiedCar, carMesh: matU.carMesh }) : null;
         // 34 = METALLIC FLAKE, 35 = CANDY: paint responses (js/render/glx/shaders/glsl-lit.js); grain / saturation / rim below.
         const flakeSurface = surfaceId.equal(34.0).toVar();
         const candySurface = surfaceId.equal(35.0).toVar();
@@ -3134,10 +3134,13 @@
     // bindings are read. Per-draw keys fall back to the material's value for
     // meshes the pool never touched; an absent key keeps the last value (as the
     // old per-key uniforms did).
+    // w = carMesh (#14261): 1 when the draw's geometry carries a car surface id (tlx.js acquireMesh from
+    // buildGeometry's tlxCar scan); gates the carSurf begin() prologue. Unlike the other keys an absent value is
+    // never "keep the last": it falls back to 1, the ungated (pre-#14261) program.
     const _drawKeys = ["tlxEmissive", "tlxAlpha", "tlxLgRoad"];
     function perDrawUniforms() {
       const pA = uniform(_PACK_A_DEF.clone()), pB = uniform(_PACK_B_DEF.clone());
-      const draw = uniform(new THREE.Vector3(0, 1, 0)).onObjectUpdate(({ object, material }) => {
+      const draw = uniform(new THREE.Vector4(0, 1, 0, 1)).onObjectUpdate(({ object, material }) => {
         const v = draw.value, mud = material ? material.userData : null;
         for (let i = 0; i < 3; i++) {
           const k = _drawKeys[i];
@@ -3145,6 +3148,8 @@
           if (x === undefined && mud) x = mud[k];
           if (x !== undefined) v.setComponent(i, x);
         }
+        const cm = object ? object.userData.tlxCarMesh : undefined;
+        v.w = cm === undefined ? 1 : cm;
         pA.value = (mud && mud.tlxPackA) || _PACK_A_DEF;
         pB.value = (mud && mud.tlxPackB) || _PACK_B_DEF;
         return v;
@@ -3172,7 +3177,7 @@
         // object per pass — census 289 put updateReference at 4.6-5.6 % of the
         // three.js/WebGL2 leg's CPU; one callback now feeds all of them.
         const { draw, pA, pB } = perDrawUniforms();
-        const matU = { emissive: draw.x, alpha: draw.y, lgRoad: draw.z };
+        const matU = { emissive: draw.x, alpha: draw.y, lgRoad: draw.z, carMesh: draw.w };
         matU.roughness = pA.x; matU.metalness = pA.y;
         matU.specular = pA.z;  matU.detail = pA.w;
         matU.clearcoat = pB.x; matU.carPaint = pB.y; matU.sparkle = pB.z; matU.carFinish = pB.w;
