@@ -823,3 +823,65 @@ test("the tinted and fixed crowd batches own their history after pairing", () =>
   assert.notEqual(fixed, tinted);
   assert.equal(attach("crowd-fig|0|0"), fixed);
 });
+
+// ---- #14259 L1 / L2: the twin cull runs once per cell; the band tally folds once per select ------------------------
+test("tree twins share one frustum + radial verdict per cell: one aabbInFrustum per cell across the pair (#14259 L1)", () => {
+  const { Frustum, LodSelect } = loadPure();
+  const m = instances(), reg = new Map();
+  const B1 = { ...BOX, pos: BOX.pos.map((v, i) => (i % 3 === 1 ? v : v * 0.75)) };
+  const a = { cells: Frustum.bucketInstances(m, N, BOX.pos, 72, 4) }, b = { cells: Frustum.bucketInstances(m, N, B1.pos, 72, 3) };
+  LodSelect.attach(a, rec("mesh:pine_lod0", m), 1, reg);
+  LodSelect.attach(b, rec("mesh:pine_lod1", m), 1, reg);
+  let calls = 0;
+  const counted = (p, mn, mx) => { calls++; return Frustum.aabbInFrustum(p, mn, mx); };
+  const ka = new Int32Array(a.cells.length), kb = new Int32Array(b.cells.length), own = new Int32Array(a.cells.length);
+  for (let i = 0; i < FRAMES; i++) {
+    const f = framePath(i), planes = Frustum.makeFrustumPlanes(f.viewProj);
+    const [x, y, kx, ky] = i % 2 ? [b, a, kb, ka] : [a, b, ka, kb];
+    calls = 0;
+    const nx = LodSelect.select(planes, x.cells, kx, counted, f.eye, f.cullDist, f.cullFog, x.lod);
+    const ny = LodSelect.select(planes, y.cells, ky, counted, f.eye, f.cullDist, f.cullFog, y.lod);
+    assert.equal(calls, a.cells.length, `frame ${i}: cells.length tests, not 2 x cells.length`);
+    // Whichever twin culls first, neither drops a cell its OWN box keeps in its band range (the union box is conservative).
+    for (const [t, ks, n] of [[x, kx, nx], [y, ky, ny]]) {
+      const drawn = new Set(ks.subarray(0, n));
+      const no = LodSelect.select(planes, t.cells, own, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog);
+      for (const c of own.subarray(0, no)) {
+        const band = t.lod.share.prev[c];
+        if (band >= t.lod.band && band <= t.lod.bandTo) assert.ok(drawn.has(c), `frame ${i}: cell ${c} dropped by the ${t.lod.band ? "lod1" : "lod0"} twin`);
+      }
+    }
+  }
+  // A new view (same eye, other planes) re-tests; the same view again does not.
+  const f = framePath(3), planes = Frustum.makeFrustumPlanes(f.viewProj);
+  LodSelect.select(planes, a.cells, ka, counted, f.eye, f.cullDist, f.cullFog, a.lod);
+  calls = 0;
+  LodSelect.select(planes, b.cells, kb, counted, f.eye, f.cullDist, f.cullFog, b.lod);
+  assert.equal(calls, 0, "the second twin reuses the verdict");
+  const g = framePath(9);
+  LodSelect.select(Frustum.makeFrustumPlanes(g.viewProj), b.cells, kb, counted, f.eye, f.cullDist, f.cullFog, b.lod);
+  assert.equal(calls, b.cells.length, "new planes re-test every cell");
+});
+
+test("band histogram over the path equals one count per in-view cell of its band (#14259 L2)", () => {
+  const { Frustum, LodSelect } = loadPure();
+  const cells = cellsOf(Frustum), tree = LodSelect.KINDS.tree;
+  const lod = { kind: tree.name, r: tree.r, bands: tree.bands, band: 0, bandTo: 1, prev: new Int8Array(cells.length).fill(-1) };
+  const ks = new Int32Array(cells.length), plain = new Int32Array(cells.length);
+  LodSelect.histogram(true);
+  const expect = {};
+  for (let i = 0; i < FRAMES; i++) {
+    const f = framePath(i), planes = Frustum.makeFrustumPlanes(f.viewProj);
+    const n = LodSelect.select(planes, cells, ks, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog, lod);
+    const np = LodSelect.select(planes, cells, plain, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog);
+    let inRange = 0;
+    for (const c of plain.subarray(0, np)) {
+      const key = tree.bands[lod.prev[c]].band;
+      expect[key] = (expect[key] || 0) + 1;
+      if (lod.prev[c] <= 1) inRange++;
+    }
+    assert.equal(n, inRange, `frame ${i}: kN is the in-view cells of bands 0..1`);
+  }
+  assert.ok(Object.keys(expect).length > 1, "the path crosses a band edge");
+  assert.deepEqual({ ...LodSelect.histogram(true) }, expect);
+});
