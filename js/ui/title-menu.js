@@ -127,6 +127,24 @@ const TitleMenu = (function () {
   function setText(node, text) {
     if (node && node.textContent !== text) node.textContent = text;
   }
+  // " · " parts as nowrap .mb-seg spans: a tile breaks between parts (#14215).
+  function setSub(node, text) {
+    if (!node) return;
+    text = String(text);
+    if (node.textContent === text && (text.indexOf("·") < 0 || node.firstElementChild)) return;
+    const parts = text.split(/(\s*·\s*)/);
+    const owner = node.ownerDocument;
+    if (parts.length < 3 || !owner || typeof node.replaceChildren !== "function") { setText(node, text); return; }
+    const kids = [];
+    for (let i = 0; i < parts.length; i += 2) {
+      const sep = parts[i + 1] || "", lead = sep.slice(0, sep.indexOf("·"));
+      const seg = owner.createElement("span"); seg.className = "mb-seg";
+      seg.textContent = parts[i] + (sep ? lead + "·" : "");
+      kids.push(seg);
+      if (sep) kids.push(sep.slice(sep.indexOf("·") + 1));
+    }
+    node.replaceChildren(...kids);
+  }
   function setAttr(node, name, value) {
     if (node && node.getAttribute(name) !== value) node.setAttribute(name, value);
   }
@@ -355,12 +373,12 @@ const TitleMenu = (function () {
         setText(label, typeof I18n !== "undefined" ? I18n.t("title.career", null, "CAREER MODES") : "CAREER MODES");   // keep data-i18n's string (#8334 row 13)
         const sub = $("mb-career-sub");
         if (sub) {
-          if (!c) setText(sub, "DRIVER CAREER  ·  MY TEAM");
+          if (!c) setSub(sub, "DRIVER CAREER  ·  MY TEAM");
           else {
             const team = Teams.LIST.find((t) => t.id === c.team);
             const who = c.flavour === "myteam" ? "MY TEAM" : (c.driver ? c.driver.code : "YOU");
             const used = usedSaveCount(G.store, c);
-            setText(sub, who + " · " + String(team ? team.name : c.team).toUpperCase()
+            setSub(sub, who + " · " + String(team ? team.name : c.team).toUpperCase()
               + " · " + c.year + " R" + Math.min(c.season.round + 1, cal.length)
               + (used > 1 ? "  ·  " + used + " SAVED" : ""));
           }
@@ -383,10 +401,10 @@ const TitleMenu = (function () {
           if (hint.kind === "career" && c && !hint.sub) {
             // ShareCode absent: the same stamped-calendar line continueHint builds
             const next = cal[Math.min(c.season.round, cal.length - 1)];
-            setText(contSub, c.year + " · ROUND " + Math.min(c.season.round + 1, cal.length)
+            setSub(contSub, c.year + " · ROUND " + Math.min(c.season.round + 1, cal.length)
               + (next ? " · " + next.name : ""));
           } else {
-            setText(contSub, hint.sub || "");
+            setSub(contSub, hint.sub || "");
           }
           const detail = hint.detail || contSub.textContent;
           setAttr(cont, "aria-label", detail ? label + " — " + detail : label);
@@ -396,7 +414,7 @@ const TitleMenu = (function () {
       const dailyBtn = $("mb-daily"), dailySub = $("mb-daily-sub");
       if (dailyBtn && dailySub) {
         const p = G.daily.plan(), streak = G.daily.liveStreak ? G.daily.liveStreak() : 0;   // a broken streak is not shown
-        setText(dailySub, p.trackName + " · " + (typeof LoadingCard !== "undefined" ? LoadingCard.wxWord(p.weather) : p.weather.toUpperCase())
+        setSub(dailySub, p.trackName + " · " + (typeof LoadingCard !== "undefined" ? LoadingCard.wxWord(p.weather) : p.weather.toUpperCase())
           + (streak > 0 ? " · STREAK " + streak : ""));
         // WCAG 2.5.3 (label in name): the name must contain the visible label, "DAILY TIME TRIAL".
         setAttr(dailyBtn, "aria-label", "Daily time trial — " + dailySub.textContent);
@@ -406,7 +424,7 @@ const TitleMenu = (function () {
       if (eveningSub && G.daily.eveningPlan) {
         const plan = G.daily.eveningPlan();
         const detail = plan.tod.toUpperCase() + " · " + plan.laps + " LAPS";
-        setText(eveningSub, detail);
+        setSub(eveningSub, detail);
         setAttr(eveningBtn, "aria-label", "Evening run — " + detail);
       }
 
