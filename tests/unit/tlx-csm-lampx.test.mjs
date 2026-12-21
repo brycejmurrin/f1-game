@@ -444,7 +444,8 @@ function passRig(withX) {
     const D = ctx.TLXShaders.csmMath.lampXDriver({ n: 2, M4: ctx.M4, begin: (k) => { calls.push("lampXBegin" + k); return true; },
       end: (k) => calls.push("lampXEnd" + k), keep: (k) => { calls.push("lampXKeep" + k); return true; } });
     const bind = ctx.TLXShaders.csmMath.bindField;   // what shadowSys.x does before its planner / driver
-    gfx.shadowX = { csmOn: true, lampOn: true, csmPass: (i) => P.pass(bind(i, false)), lampPass: (i) => D.pass(bind(i, true)), reset() { calls.push("xReset"); P.reset(); D.reset(); } };
+    gfx.shadowX = { csmOn: true, lampOn: true, csmPass: (i) => P.pass(bind(i, false)), lampPass: (i) => D.pass(bind(i, true)), reset() { calls.push("xReset"); P.reset(); D.reset(); },
+      csmSkip() { calls.push("csmSkip"); } };
   }
   const player = { team: 0, head: 0, speed: 0 };
   const G = {
@@ -452,7 +453,7 @@ function passRig(withX) {
     gfx, camEye: [0, 3, -8], camTgt: [0, 0, 0], player, state: "race",
   };
   const sp = ctx.ShadowPass.create(G, { vStd: (v) => v, teamMesh: () => ({}) });
-  return { sp, calls, G };
+  return { sp, calls, G, ctx };
 }
 
 test("shadow-pass: no gfx.shadowX = today's call sequence; with it the cascades cast inside their own passes", () => {
@@ -817,4 +818,63 @@ test("far cascades: projections per fragment, the issue's fixture (80 m box: 2 -
   assert.deepEqual(proj(260), [2, 1]);
   assert.deepEqual(proj(580), [2, 0]);
   assert.deepEqual(proj(100), [1, 1], "inside cascade 1's full weight: unchanged");
+});
+
+// #14243 m1: the cascade car layer's key quantum is CAR_Q texels of the cascade, not the near maps' 0.25 m.
+test("csmCarQ: the car-layer key quantum is CAR_Q cascade texels, floored at 0.25 m", () => {
+  assert.equal(CM.csmCarQ(240), CSM.CAR_Q * 480 / CSM.SIZE);
+  assert.equal(CM.csmCarQ(10), 0.25);
+  const at = (x) => { const m = new Float64Array(16); m[0] = m[5] = m[10] = m[15] = 1; m[12] = x; return m; };
+  const f = { n: 0, eye: [0, 0, 0], player: {}, mats: [], cars: [], ok: [], pm: () => at(pm), castP() {}, castR() {} };
+  let pm = 0.2;
+  const k1 = CM.fieldCars(f, true, [0, 0, 0], 1e6, false, false, 2);
+  pm = 0.9;
+  assert.equal(CM.fieldCars(f, true, [0, 0, 0], 1e6, false, false, 2), k1, "inside one 2 m cell: the same key");
+  assert.notEqual(CM.fieldCars(f, true, [0, 0, 0], 1e6, false, false), k1, "the default 0.25 m key sees the move");
+  pm = 1.1;
+  assert.notEqual(CM.fieldCars(f, true, [0, 0, 0], 1e6, false, false, 2), k1, "past the cell edge: a new key");
+});
+
+test("car layer churn: a player moving 0.5 m/frame refreshes cascade 1's car layer about half as often (60 frames)", () => {
+  const at = (x) => { const m = new Float64Array(16); m[0] = m[5] = m[10] = m[15] = 1; m[12] = x; m[14] = 3; return m; };
+  const run = (oldKey) => {
+    const log = [], { P } = carPlanner(log);
+    let px = 0;
+    const f = { n: 0, eye: [0, 0, 0], player: {}, mats: [], cars: [], ok: [], pm: () => at(px), castP() {}, castR() {} };
+    const I = CM.bindField(inp({ f, live: true, carsOk: true }), false);
+    if (oldKey) I.carKey = (i, cw, r2) => CM.fieldCars(f, true, cw, r2, false, false);   // the 0.25 m key before #14243
+    for (let fr = 0; fr < 60; fr++) { I.frameNo = fr; px = fr * 0.5; P.pass(I); }
+    return log.filter((r) => r === "copy0").length;   // carsBegin(0, false): a 2048² depth copy + a car pass each
+  };
+  const before = run(true), after = run(false);
+  assert.equal(before, 29, "0.25 m key: every due (even) frame after the first build");
+  assert.equal(after, 15, "CAR_Q texels (~1.9 m at the 240 m cascade): about every 4th frame");
+});
+
+// #14243 m2: the cascades shed at PerfGov tier >= 2 (the lamp map's gate) and read absent, not stale.
+test("gfx-hi csm: tier >= 2 skips csmPass (csmSkip instead); tier 0 runs it", () => {
+  const day = { sunDir: norm([0.4, 0.8, 0.3]), sunColor: [1, 1, 1] };
+  const { sp, calls, ctx } = passRig(true);
+  ctx.PerfGov.tier = () => 2;
+  for (let f = 0; f < 4; f++) sp.sunPass(day, f, false);
+  assert.ok(!calls.some((c) => /^csmBegin/.test(c)), calls.join());
+  assert.equal(calls.filter((c) => c === "csmSkip").length, 4);
+  calls.length = 0; ctx.PerfGov.tier = () => 0;
+  for (let f = 4; f < 8; f++) sp.sunPass(day, f, false);
+  assert.ok(calls.includes("csmBegin0") && calls.includes("csmBegin1"), calls.join());
+  assert.ok(!calls.includes("csmSkip"));
+});
+
+test("shadowSys csmSkip (#14243 m2): every cascade reads invalid (the lit flag off) until the pass runs again", async (t) => {
+  const renderer = await rig(t);
+  const sys = withFeatures(["csm"], () => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL,
+    { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false, extras: true }));
+  const day = { sd: norm([0.4, 0.8, 0.3]), ctr: [0, 0, 0], box: 80, far: 320, propTop: 20, frameNo: 0, sunRebuilt: false, read: true, cast() {} };
+  for (let f = 0; f < 2; f++) { day.frameNo = f; sys.x.csmPass(day); }
+  assert.deepEqual(sys.S.csm.valid, [true, true]);
+  sys.x.csmSkip();
+  assert.deepEqual(sys.S.csm.valid, [false, false], "tsl-lit / tlx-post set csmOn from these: absent, not stale");
+  assert.equal(sys.S.csm.on, true, "a shed, not a failure");
+  for (let f = 2; f < 6; f++) { day.frameNo = f; sys.x.csmPass(day); }
+  assert.deepEqual(sys.S.csm.valid, [true, true], "rebuilt on the first due frames back under tier 2");
 });

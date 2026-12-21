@@ -110,6 +110,10 @@ const GfxHi = (function () {
       csm(sd, box, far, built, read, frameNo, livePlayer) {
         const x = G.gfx.shadowX;
         if (!x || x.csmOn !== true) return;
+        // #14243 m2: the governor's tier >= 2 sheds the cascades as it sheds the lamp map (lampPass's tier() < 2):
+        // no pass, and csmSkip marks every cascade invalid so the lit pass reads them absent, never stale; the
+        // planner rebuilds them on the first frame back under tier 2.
+        if (PerfGov.tier() >= 2) { if (typeof x.csmSkip === "function") x.csmSkip(); return; }
         csmIn.sd = sd; csmIn.box = box; csmIn.far = far; csmIn.propTop = G.track.propTop;
         csmIn.frameNo = frameNo; csmIn.sunRebuilt = built; csmIn.read = read;
         // the far car layer: the car map's gates (closed = no casters, so the layer refreshes empty)
