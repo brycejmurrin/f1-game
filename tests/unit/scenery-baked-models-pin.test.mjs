@@ -48,8 +48,11 @@ const { buildContext } = require(path.join(ROOT, "tools", "lib", "track-build-vm
 const PINS = {
   // #12290 (PR #12813): one pit-side panel at s 0.03 moves 36 -> 35.9 m off the road to clear a 19 mm z-fight
   // with a build-props slab; verts and models only (inst, lamps unchanged).
-  "monza|inst": { verts: "c773022c3d7da45f", inst: "b8d3d4fe9035f9e0", models: "6fc1d1824640bbb0", lamps: "d8da1f66a7daf57b" },
-  "monza|copy": { verts: "e24249c8d6b4052c", inst: "d1a8464274c6afe4", models: "d1c24b95326e48d5", lamps: "d8da1f66a7daf57b" },
+  // #14130 (PR #14179, PIN_PRINT=1): the Lesmo 2 R=65 m fillet shortens the lap 4.3 m, so lap-fraction
+  // scenery and lamps slide along the road, and verge shrubs beside the marshal posts are skipped; passes
+  // with js/circuits/monza.js and scenery/monza.js at base 0ee33507.
+  "monza|inst": { verts: "f0ed2fdaee88c536", inst: "d64d664a032cdffb", models: "c2ef6fd3abc157ee", lamps: "0dd39bf2aa0c7096" },
+  "monza|copy": { verts: "ce516553bee95ada", inst: "4058598082769132", models: "505bbc66263aa757", lamps: "0dd39bf2aa0c7096" },
   "cota|inst": { verts: "3098a48fd2d4921a", inst: "1fc467cddca1f93d", models: "ba27cd753175c619", lamps: "19531eed7326e25e" },
   "cota|copy": { verts: "331bf0df473a3ed3", inst: "1fc467cddca1f93d", models: "ba27cd753175c619", lamps: "19531eed7326e25e" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
