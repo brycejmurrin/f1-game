@@ -27,14 +27,14 @@ const { neutralMods } = require("./neutral-mods-vm.cjs");
 const K = ["speed", "accel", "cornering", "braking"];
 
 async function seat(track, teamId, parts) {
-  const probe = await createGame({ carMeshes: false });
+  const probe = await createGame({ pinCircuits: ["monza"], carMeshes: false });
   const ti = probe.sandbox.Teams.LIST.findIndex((t) => t.id === teamId);
   probe.close();
-  return createGame({ track, carMeshes: false, storage: { team: ti, driver: 0, ["parts." + teamId]: parts || {} } });
+  return createGame({ pinCircuits: ["monza"], track, carMeshes: false, storage: { team: ti, driver: 0, ["parts." + teamId]: parts || {} } });
 }
 
 async function worksOf(teamId) {
-  const g = await createGame({ carMeshes: false });
+  const g = await createGame({ pinCircuits: ["monza"], carMeshes: false });
   try { const t = g.sandbox.Teams.LIST.find((x) => x.id === teamId); return { ...g.sandbox.Parts.worksMods(t) }; } finally { g.close(); }
 }
 

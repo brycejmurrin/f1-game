@@ -97,7 +97,7 @@ const RESCUE_SENTINELS = {
 };
 
 async function bootRace() {
-  const g = await createGame({});
+  const g = await createGame({ pinCircuits: ["monza"] });
   await g.race("monza");
   return g;
 }
@@ -285,7 +285,7 @@ test("declareNewRace's named stores carry the table's newRace values, in table o
 
 test("declareNewRace declares exactly the newRace fields a freshly spawned car lacks (none silently skipped)", async () => {
   const spawned = [];
-  const g = await createGame({});
+  const g = await createGame({ pinCircuits: ["monza"] });
   try {
     const CFl = g.ctx.CarFields, pre = CFl.predeclare;
     CFl.predeclare = (c) => { pre(c); spawned.push(new Set(Object.keys(c))); return c; };
@@ -386,7 +386,7 @@ test("js/agent/apex.js no longer declares EPISODE_TRANSIENTS (the episode op is 
 });
 
 test("the table's IDLE_RPM is PhysicsConsts.IDLE_RPM", async () => {
-  const g = await createGame({});
+  const g = await createGame({ pinCircuits: ["monza"] });
   try {
     const want = g.ctx.PhysicsConsts.IDLE_RPM;
     for (const op of ["redFlag", "episode"]) assert.equal(CF.RESETS.find((r) => r.key === "rpm").ops[op], want, op);
@@ -410,7 +410,7 @@ test("SimState reads its car-state lists from CarFields.SNAPSHOT, not a second c
 // rescuePlayer drops the car to 16 m/s (pace-scaled). The gear row's rescue column is CALLER: in a manual gearbox
 // the rescue writes naturalGear(speed), so the car is not left in 6th with gearMult 0 until the player downshifts.
 test("a manual-gearbox rescue sets the gear of its speed, and the car drives away under throttle", async () => {
-  const g = await createGame({ storage: { manual: true, steerMode: "keys" } });
+  const g = await createGame({ pinCircuits: ["monza"], storage: { manual: true, steerMode: "keys" } });
   try {
     await g.race("monza");
     const G = g.G, p = G.player, PC = g.ctx.PhysicsConsts;

@@ -36,6 +36,7 @@ const G_KEYS = ["state", "session", "flow", "seasonMode", "practice", "timeTrial
  * @param {string[]} [cfg.gObjects]  G sub-objects whose function members the guard pins
  * @param {string[]} [cfg.sheets]    element ids whose `hidden` the guard pins and the fresh path restores
  * @param {(g: any) => object} [cfg.extra]  more fingerprint fields
+ * @param {string[]} [cfg.pin]       circuits read from their frozen fixture (createGame pinCircuits; #14201)
  */
 export function bootPool(cfg = {}) {
   const RACE = cfg.race || ["monza", "day", "dry"];
@@ -43,6 +44,7 @@ export function bootPool(cfg = {}) {
   const MODULES = cfg.modules || [];
   const G_OBJECTS = cfg.gObjects || [];
   const SHEETS = cfg.sheets || [];
+  const PIN = cfg.pin ? { pinCircuits: cfg.pin } : {};
   const PER_TEST = process.env.APEX_VM_BOOT_PER_TEST === "1";
   const pool = new Map();
   const stats = { boots: 0, uses: 0 };
@@ -121,7 +123,7 @@ export function bootPool(cfg = {}) {
     // createGame with the circuit seeded but not raced, so the stream position the first race starts from can be
     // read and handed back before every later race. Even the first test runs through raceFresh, so every shared
     // test starts from one state and the guard compares like with like.
-    const g = await createGame({ ...opts, track: undefined, storage: { trackId: RACE[0] } });
+    const g = await createGame({ ...PIN, ...opts, track: undefined, storage: { trackId: RACE[0] } });
     stats.boots++;
     const e = { g, stream: [g.G.simSeed(), g.G.simSeed(undefined, true)], uses: 0, undo: [] };
     await g.race(...RACE);
@@ -155,7 +157,7 @@ export function bootPool(cfg = {}) {
       stats.uses++;
       if (PER_TEST) {
         stats.boots++;
-        const g = await createGame({ ...opts, track: RACE[0], tod: RACE[1], wx: RACE[2] });
+        const g = await createGame({ ...PIN, ...opts, track: RACE[0], tod: RACE[1], wx: RACE[2] });
         const h = Object.create(g);
         h.patchGlobal = () => {}; h.patchProp = () => {};
         return h;
