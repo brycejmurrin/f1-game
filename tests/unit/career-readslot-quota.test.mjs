@@ -245,9 +245,14 @@ test("R3: a v0 result row without `r` survives a calendar shrink (#14127)", () =
 
 test("R4: a v0 round 40 on a 24-round calendar is capped at the calendar length (#14127)", () => {
   const ids = Array.from({ length: 24 }, (_, i) => ({ id: `t${i}` }));
-  const { Career } = load({ disk: oldSlot(0, 40), tracks: { LIST: ids, SEASON: ids, seasonIndex: () => 0 } });
-  Career.persistMigrations();
-  const st = Career.state();
-  assert.equal(st.rounds, 24);
-  assert.ok(st.round <= st.rounds, `round ${st.round} of ${st.rounds}`);
+  const tracks = { LIST: ids, SEASON: ids, seasonIndex: () => 0 };
+  // A stray row at r 30 makes migrate re-raise the round on every boot: the cap must hold on the next one too.
+  const disk = oldSlot(0, 40, { results: [{ r: 30, p: 1, pts: 25 }] });
+  for (let boot = 1; boot <= 2; boot++) {
+    const { Career } = load({ disk, tracks });
+    Career.persistMigrations();
+    const st = Career.state();
+    assert.equal(st.rounds, 24);
+    assert.ok(st.round <= st.rounds, `boot ${boot}: round ${st.round} of ${st.rounds}`);
+  }
 });
