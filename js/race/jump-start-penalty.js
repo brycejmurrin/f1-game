@@ -62,10 +62,9 @@ var JumpStartPenalty = (function () {
       if (localHuman(c)) {
         // The assist launches at green itself; a fast build must not fine it.
         if (!autoThrottle() && SportingRegs.jumpStartFastLaunch(t, c.speed || 0, vRef)) fine(c);
-        return;
       }
-      if (c.launchOn && c.launch && t < c.launch.react
-          && SportingRegs.jumpStartFastLaunch(t, c.speed || 0, vRef)) fine(c);
+      // No AI branch (#14176): AiStart.launchMul is 0 before the car's own react, so an AI
+      // can never launch early; speed inside the window is contact, not a false start.
     }
 
     // THE GRID CUE (#5775 R7). The fine is for throttle held AT lights-out while the
