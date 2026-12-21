@@ -163,9 +163,16 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
    pointer, or a short side of at least 600 CSS px. A phone-sized window never
    pairs, at any UI SIZE — `--pair-compact: off` already stacks it while the
    sheet is compact; this gate is the UI SIZE <= 74 % case, where a 480 sheet
-   turns normal on a 393 px window and 620 own px of width would have paired. */
+   turns normal on a 393 px window and 620 own px of width would have paired.
+   A short LANDSCAPE phone (852x393) pairs too (#14170 f36): stacked, its hub
+   was one ~2,550 px column. That sheet is compact (393 < --compact-at 480), so
+   it also needs `--pair-compact: wide` — SELECT's answer: a short horizontal
+   sheet splits, a tall one still stacks; each pane is its own scroller. */
 @media (pointer: fine), ((min-width: 600px) and (min-height: 600px)) {
   #cr-inner { --pair-at: 620px; }
+}
+@media (orientation: landscape) and (min-width: 700px) {
+  #cr-inner { --pair-at: 620px; --pair-compact: wide; }
 }
 
 /* Keyed on the ATTRIBUTE, not on a second copy of the 620px threshold. Two
