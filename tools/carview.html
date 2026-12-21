@@ -225,7 +225,7 @@
     hud: qp("hud", "1") !== "0",
     spin: qp("spin", "0") !== "0",
     sweep: qp("sweep", "0") !== "0",     // a bright point light orbiting the car (reflection test)
-    effects: { exhaustFlame: false, brakeGlow: false, brakeHeat: 0, ersDeploy: false, boostFlame: false },
+    effects: { exhaustFlame: false, brakeGlow: false, brakeHeat: 0, ersDeploy: false },
   };
   const PART_CATS = ["engine", "aero", "suspension", "brakes", "tyres", "ers", "gearbox", "fuel", "exhaust", "floor", "cockpit", "wheels"];
   let sweepA = 0;
@@ -601,7 +601,6 @@
         exhaustFlame: !!S.effects.exhaustFlame,
         brakeGlow: ringOk,
         ersDeploy: !!S.effects.ersDeploy,
-        boostFlame: false,
         brakeHeat: +heat.toFixed(4),
         brakeGlowThreshold: min,
         brakeRingEmissive: ringOk ? +CarWheels.brakeRingEmissive(heat).toFixed(4) : 0,
