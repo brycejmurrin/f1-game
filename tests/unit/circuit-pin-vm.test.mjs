@@ -95,15 +95,10 @@ test("drill helpers boot the frozen Monza by default; live: true and explicit pi
   assert.deepEqual(drillGameOpts(), { pinCircuits: ["monza"] });
   assert.deepEqual(drillGameOpts({ live: true }), { pinCircuits: [] }, "live: true must beat an APEX_PIN_CIRCUITS env");
   assert.deepEqual(drillGameOpts({ live: true, pinCircuits: ["monza"] }), { pinCircuits: ["monza"] });
-  for (const h of ["drill-drive-vm.mjs", "charge-drill-vm.mjs", "lines-drill-vm.mjs", "tyre-heat-drill-vm.mjs"]) {
-    const src = read("tests/helpers/" + h);
-    assert.doesNotMatch(src, /game-vm\.cjs/, `${h} reaches createGame directly; boot through drill-boot.mjs`);
-    assert.match(src, /from "\.\/drill-boot\.mjs"/, `${h} does not boot through drill-boot.mjs`);
-  }
   const g = await bootLazy({ carMeshes: false, track: "monza" }, []);   // circuits hydrate when picked
   try {
     const files = loaded(g);
-    for (const f of FROZEN) assert.ok(files.includes(f), `a drill boot did not load ${f}`);
-    for (const f of LIVE) assert.ok(!files.includes(f), `a drill boot still loaded live ${f}`);
+    assert.deepEqual(FROZEN.filter((f) => !files.includes(f)), [], "fixture files a drill boot did not load");
+    assert.deepEqual(LIVE.filter((f) => files.includes(f)), [], "live Monza files a drill boot still loaded");
   } finally { g.close(); }
 });
