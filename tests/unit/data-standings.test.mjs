@@ -90,14 +90,17 @@ test("driver and constructor rows keep the API's order, gaps read to P1, and the
   assert.deepEqual(drows.map((r) => textOf(r, "dh-name")), ["Lando Norris", "Oscar Piastri", "Test Driver", "—"],
     "a nameless entry reads — rather than throwing");
   assert.deepEqual(drows.map((r) => textOf(r, "dh-pts")), ["120", "101", "88", "40"]);
-  assert.deepEqual(drows.map((r) => textOf(r, "dh-gap")), [null, "−19", "−32", "−80"], "no gap on the leader");
+  assert.deepEqual(drows.map((r) => textOf(r, "dh-gap")), ["", "−19", "−32", "−80"], "the leader's gap cell is empty");
+  // #14168: every row, P1 included, carries the cell so the points column lines up.
+  assert.ok(drows.every((r) => find(r, has("dh-gap")).length === 1), "every driver row has one .dh-gap cell");
+  assert.equal(find(drows[0], has("dh-gap"))[0].getAttribute("aria-hidden"), "true", "the empty cell is hidden from readers");
   assert.deepEqual(drows.map((r) => textOf(r, "dh-wins")), ["3W", "1W", null, null], "zero wins shows no badge");
   assert.deepEqual(drows.map((r) => r.classList.contains("dh-row-lead")), [true, false, false, false]);
 
   const crows = rowsIn(ccol);
   assert.deepEqual(crows.map((r) => textOf(r, "dh-name")), ["McLaren", "Black Racing"]);
   assert.deepEqual(crows.map((r) => textOf(r, "dh-codechip")), ["MCL", "BLK"], "chip is the resolved team's short name");
-  assert.deepEqual(crows.map((r) => textOf(r, "dh-gap")), [null, "−93"]);
+  assert.deepEqual(crows.map((r) => textOf(r, "dh-gap")), ["", "−93"]);
   assert.ok(crows.every((r) => r.classList.contains("dh-row-cons")));
 });
 
@@ -194,8 +197,8 @@ test("a rival tied on points with the leader shows no gap, not \"−0\"", async 
     { pos: 1, points: 221, wins: 4, name: "McLaren" }, { pos: 2, points: 221, wins: 0, name: "Black Racing" },
   ]).loadStandings();
   const [dcol, ccol] = cols(wrap);
-  assert.deepEqual(rowsIn(dcol).map((r) => textOf(r, "dh-gap")), [null, null, "−2"]);
-  assert.deepEqual(rowsIn(ccol).map((r) => textOf(r, "dh-gap")), [null, null]);
+  assert.deepEqual(rowsIn(dcol).map((r) => textOf(r, "dh-gap")), ["", "", "−2"]);
+  assert.deepEqual(rowsIn(ccol).map((r) => textOf(r, "dh-gap")), ["", ""]);
 });
 
 // #7422 row 4 (Bryce's pick A): STANDINGS' near-black rule is one shared helper,

@@ -235,3 +235,12 @@ test("compact landscape split: the rail spans the footer rows; the credit takes 
   assert.ok(foot, "footer placement rule");
   assert.equal(foot.decls.get("grid-column"), "2");
 });
+
+test("#14168: driver chip parts are spaced by a gap and constructor H2H bars own a line", () => {
+  const chip = rules.find(r => r.selector.trim() === ".dh-dchip" && r.decls.has("gap"));
+  assert.ok(chip, ".dh-dchip has a gap (inline-flex strips the surname span's leading space)");
+  const h2h = ruleFor(rules, /^\.dh-row-cons\s+\.dh-h2h-wrap$/);
+  assert.ok(h2h, "constructor H2H rule");
+  assert.equal(h2h.decls.get("flex-basis"), "100%", "constructor rows are uniform: bars always on their own line");
+  // The tab strip's saved-height opt-out: tests/unit/appearance-studio.test.mjs (ScreenRegions in its VM).
+});
