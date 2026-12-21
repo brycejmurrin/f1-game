@@ -3198,7 +3198,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       const _glowCorners = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
       let frameEye = null; const _lodView = { hPx: 0, tanHalf: 0 };   // frame.eye (glow fade origin); LodSelect's view (begin)
       const _frameVP = new Float32Array(16);
-      const _mainVP = new Float32Array(16), _mainRecCullOn = !labOn("noMainRecCull");   // #14260 T2: ?lab=noMainRecCull = no main-pass box cull (A/B)
+      const _mainVP = new Float32Array(16), _mainRecCullOn = labOn("mainRecCull");   // #14260 T2: opt-in ?lab=mainRecCull until a frame diff proves it
       let _mainCull = false;
       let frameCullDist = 0;        // frame.cullDist — the radial draw cap (0 = off)
       let frameCullFog = null;      // frame.cullFog — the fog-wall pair (Frustum.radialCulled)
