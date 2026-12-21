@@ -203,7 +203,9 @@ function same(a, b, msg) {
 
 // Blessed on the pre-helper tree (monza, spa, silverstone). A mismatch is a
 // limit that moved. Re-read the three call sites before replacing the digest.
-const FACE_GOLDEN = "e74eb658a60ea23a";
+// #14130: re-blessed for the Lesmo 2 R=65 m fillet (monza wall limits move with the road; call sites
+// unchanged; passes with js/circuits/monza.js and scenery/monza.js at base 0ee33507).
+const FACE_GOLDEN = "16dc0f2451544f39";
 
 test("three circuits: wallLimits, previous face and pitWallX match the spelling", () => {
   const { buildContext } = require("../../tools/lib/track-build-vm.cjs");
