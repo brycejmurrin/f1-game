@@ -74,6 +74,28 @@ test("at most 3 scored runs a day; best kept; a new local date resets", () => {
   assert.equal(S.today(st, day).attempts, 3, "a tampered record never counts past the cap");
 });
 
+test("the drill's end returns to the Time Trial daily picker, not a LEARN lesson (#14056)", async () => {
+  const st = memStore(), calls = [], said = [];
+  let top = "race";   // the quit has not reached the title yet
+  let opts = null;
+  const drills = { lastResult: () => null, active: () => null, failure: () => "", launch: (id, v, o) => { opts = o; return true; } };
+  const ctx = vm.createContext({ DailyChallenge: { dayKey: () => "2026-12-21" }, setTimeout, setInterval, clearInterval,
+    DrillRegistry: { ensureDefined() {} }, UiLayers: { top: () => ({ id: top }) } });
+  seedHash32(ctx);
+  vm.runInContext(SRC.replace(/^const StewardDaily\b/m, "var StewardDaily"), ctx, { filename: absSrc("js/race/steward-daily.js") });
+  const host = { store: st, drills: () => drills, daily: { isActive: () => false }, announce: (m) => said.push(m),
+    openTimeTrialPicker: (req) => calls.push(req) };
+  assert.equal(await ctx.StewardDaily.create(host).launch(), true);
+  assert.equal(typeof opts?.reopen, "function", "the launch hands the registry its own reopen");
+  assert.equal(opts.reopen("grip", null, "COULD NOT START"), true);
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(calls, [], "waits for the title overlay");
+  top = "overlay";
+  await new Promise(r => setTimeout(r, 150));
+  assert.deepEqual(calls.map(c => c.kind), ["daily"], "back on the picker with the Daily staged");
+  assert.deepEqual(said, ["COULD NOT START"], "a start that failed says why on the picker");
+});
+
 test("share line: APEX STEWARD #NN · SCENARIO · stars, no times", () => {
   const S = load(), st = memStore(), day = "2026-12-24";
   S.bank(st, 2, day);

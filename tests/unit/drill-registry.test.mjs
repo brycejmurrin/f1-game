@@ -417,6 +417,13 @@ test("a start that could not place the cars reopens its lesson with a notice (#1
   assert.equal(ctx.DrillRegistry.lastFailure(), "", "a new launch clears the last reason");
   drills.end("quit");   // an ordinary quit (no failed begin, e.g. backing out of the loading screen) reopens it, no notice
   assert.deepEqual(log.at(-1), ["nope-lesson", ""]);
+  // #14056: a launch's own opts.reopen (BEAT THE STEWARD → the daily picker) replaces the lesson, for that launch only
+  drills.launch("nope", undefined, { reopen: (lesson, r, notice) => log.push(["own", lesson, notice]) });
+  drills.end("quit");
+  assert.deepEqual(log.at(-1), ["own", "nope-lesson", ""]);
+  drills.launch("nope");
+  drills.end("quit");
+  assert.deepEqual(log.at(-1), ["nope-lesson", ""], "the next plain launch reopens the lesson again");
 });
 
 // ── #8338 m3 + m5: Charge's medal rule through the host, and the live-card chrome dive + charge share ──────────

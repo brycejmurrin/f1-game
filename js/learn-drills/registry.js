@@ -178,7 +178,9 @@ const DrillRegistry = (function () {
 
     // Use the production race, wind, aero and checkpoint code. These settings
     // belong to the drill and are restored when its race ends or cannot start.
-    function launch(id, variant) {
+    /** opts.reopen(lesson, result, notice) (optional) replaces the LEARN lesson reopen at end(): BEAT THE STEWARD returns
+     *  to the daily picker instead (js/race/steward-daily.js, #14056). */
+    function launch(id, variant, opts) {
       const d = defs.get(id);
       failure = !d ? "NO DRILL " + id : G.netPlay.active() ? "A MULTIPLAYER SESSION IS OPEN" : G.state !== "menu" ? "THE GAME IS NOT AT THE TITLE"
         : current || thumbHostBusy() ? "ANOTHER DRILL IS STILL RUNNING" : "";
@@ -206,6 +208,7 @@ const DrillRegistry = (function () {
         id,
         d,
         guide,
+        reopen: opts?.reopen || null,   // end()'s return, null = the lesson
         staging: false,
         run: null,       // {acc, prog}: the live run's accumulator, made on its first tick
         reps: null,      // a multi-rep set in progress {list: scored reps, events: goal finishes}, null between sets
@@ -321,7 +324,7 @@ const DrillRegistry = (function () {
       if (reason !== "stale") {   // "stale": the LEARN door clears a leftover, then launches (#9174)
         const notice = failed || reason === "place-failed" ? "COULD NOT START THE DRILL — ITS CARS COULD NOT BE PLACED" : "";
         if (notice) lastFailure = notice;
-        const reopen = hooks.reopenLesson || ((lesson, r, n) => typeof LearnDoor !== "undefined" && LearnDoor.reopen(lesson, r, n));
+        const reopen = a.reopen || hooks.reopenLesson || ((lesson, r, n) => typeof LearnDoor !== "undefined" && LearnDoor.reopen(lesson, r, n));
         reopen(d.lesson, result ? { id: d.id, result } : null, notice);
       }
       return true;
