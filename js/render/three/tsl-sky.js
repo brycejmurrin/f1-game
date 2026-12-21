@@ -599,10 +599,12 @@
     }
     // typeof: tests/unit/tlx-hunt4b.test.mjs evaluates this stretch without the LUT's declaration.
     const lutOf = () => (typeof L !== "undefined" ? L : null);
+    // Retire once, the cloud cache's way (retireCache): a closure flag, not a field on the LUT record.
+    let lutRetired = false;
     function retireLut() {
       const L = lutOf();
-      if (!L || L.retired) return;
-      L.dead = true; L.retired = true; A.w.value = 0;
+      if (!L || lutRetired) return;
+      lutRetired = true; L.dead = true; A.w.value = 0;
       try {   // the fragment keeps the tap bound: a 1x1 stand-in, so no bind re-creates the disposed target
         const ph = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
         ph.colorSpace = THREE.NoColorSpace; ph.needsUpdate = true;
@@ -867,7 +869,7 @@
       const scene = new THREE.Scene();
       scene.add(mesh);
       return { W, H, rt, mat, geo, scene, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), tex: texture(rt.texture),
-        ready: false, dirty: true, dead: false, retired: false, bakes: 0, ph: null };
+        ready: false, dirty: true, dead: false, bakes: 0, ph: null };
     }
     L = ATMO ? makeLut() : null;
 
