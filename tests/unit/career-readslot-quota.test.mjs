@@ -214,3 +214,45 @@ test("Career.state() does not clone or migrate the other save slots (#9462)", ()
   assert.deepEqual(reads, [], "state() must not read, clone or migrate the non-live slots");
   assert.equal("slotsUsed" in st, false);
 });
+
+// #14127 — an old save loaded by the current build.
+function oldSlot(v, round, extra) {
+  const s = Object.assign(save(round, 100), { v }, extra);
+  return new Map([["apex26.career.driver.0", JSON.stringify(s)], ["apex26.careerSlot", JSON.stringify("driver:0")]]);
+}
+
+test("R2: an ended v2 slot passed through persistMigrations is stored at CAREER_V (#14127)", () => {
+  const { Career, disk, ctx } = load({ disk: oldSlot(2, 0, { ended: { reason: "cap", year: 2026 } }) });
+  const before = Career.saveStatus();
+  Career.persistMigrations();
+  assert.equal(JSON.parse(disk.get("apex26.career.driver.0")).v, vm.runInContext("GameStore.CAREER_V", ctx));
+  assert.deepEqual(Career.saveStatus(), before, "the boot write leaves saveStatus alone");
+  Career.save();
+  assert.equal(Career.saveStatus().reason, "ended", "an ordinary save of an ended career is still refused");
+});
+
+test("R3: a v0 result row without `r` survives a calendar shrink (#14127)", () => {
+  const disk = oldSlot(0, 1, { results: [{ p: 1, pts: 25 }] });
+  const s = JSON.parse(disk.get("apex26.career.driver.0"));
+  s.season.calIds = ["a", "gone"];
+  disk.set("apex26.career.driver.0", JSON.stringify(s));
+  const { Career } = load({ disk });
+  Career.load(); Career.engage(true);
+  assert.equal(Career.planning().adopt(), true);
+  assert.deepEqual(Array.from(Career.data().season.calIds), ["a"]);
+  assert.equal(Career.data().results.length, 1);
+});
+
+test("R4: a v0 round 40 on a 24-round calendar is capped at the calendar length (#14127)", () => {
+  const ids = Array.from({ length: 24 }, (_, i) => ({ id: `t${i}` }));
+  const tracks = { LIST: ids, SEASON: ids, seasonIndex: () => 0 };
+  // A stray row at r 30 makes migrate re-raise the round on every boot: the cap must hold on the next one too.
+  const disk = oldSlot(0, 40, { results: [{ r: 30, p: 1, pts: 25 }] });
+  for (let boot = 1; boot <= 2; boot++) {
+    const { Career } = load({ disk, tracks });
+    Career.persistMigrations();
+    const st = Career.state();
+    assert.equal(st.rounds, 24);
+    assert.ok(st.round <= st.rounds, `boot ${boot}: round ${st.round} of ${st.rounds}`);
+  }
+});
