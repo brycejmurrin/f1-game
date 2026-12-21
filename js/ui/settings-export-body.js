@@ -343,7 +343,8 @@ function resetSettings(section) {
   const writes = SPEC.filter(row => resetOwns(row, section)).map(row => [row, null]);
   try {
     const result = writePreferences(writes);
-    return { ...result, ok: result.failed === 0, reason: result.failed ? "Storage refused the reset; preferences were restored where possible." : null };
+    // Keep writePreferences' reason: "not changed" and "could not be restored" are different outcomes (#14284).
+    return { ...result, ok: result.failed === 0, reason: result.failed ? result.reason : null };
   } catch (_) { return { ok: false, applied: 0, failed: 1, reason: "Storage is unavailable. Nothing was reset." }; }
 }
 
