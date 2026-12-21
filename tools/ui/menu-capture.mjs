@@ -64,6 +64,18 @@ export const ARCHIVE_NAMES = Object.freeze({
   datastandings: "datahub-standings", dataresults: "datahub-results", datalive: "datahub-live",
   dataexport: "datahub-export", resultsseason: "results-season", hudtouch: "hud-touch", hudbuttons: "hud-buttons",
   garagewheels: "garage-wheels", hudmanual: "hud-manual",
+  "audioset-music": "audio-settings-music", "audioset-sound": "audio-settings-sound",
+  "audioset-radio": "audio-settings-radio", "audioset-announcer": "audio-settings-announcer",
+  "audioset-engine": "audio-settings-engine", "audioset-tracks": "audio-settings-tracks",
+  "settingsdriving-aids": "settings-driving-aids", "settingsdriving-braking": "settings-driving-braking",
+  "settingsdisplay-hud": "settings-display-hud", "settingsdisplay-metrics": "settings-display-metrics",
+  "settingsdisplay-camfeel": "settings-display-camfeel", "settingsdisplay-cockpit": "settings-display-cockpit",
+  "advanced-more": "advanced-more", "settings-search": "settings-search",
+  "garagelivery-quick": "garage-livery-quick", "garagelivery-body": "garage-livery-body",
+  "garagelivery-cover": "garage-livery-cover", "garagelivery-wings": "garage-livery-wings",
+  "garagelivery-fin": "garage-livery-fin", "garagelivery-marks": "garage-livery-marks",
+  "garagelivery-cockpit": "garage-livery-cockpit", "garagelivery-wheels": "garage-livery-wheels",
+  "garagelivery-running": "garage-livery-running", "garagelivery-helmet": "garage-livery-helmet",
 });
 // Archive shots no SCREENS entry opens yet: listed in the plan so the gap is visible, never silently dropped.
 export const ARCHIVE_UNMAPPED = Object.freeze(["pause-quit-confirm"]);

@@ -22,6 +22,7 @@ const {
   SCREENS,
   urlWithLang,
 } = await import("../../tools/ui/menu-capture.mjs");
+const { foldFramed, isolateFold } = await import("../../tools/ui/menu-screens.mjs");
 
 test("cellFileBase and cellPaths agree", () => {
   const base = cellFileBase("settings", "ios-iphone-landscape");
@@ -341,6 +342,92 @@ test("layout-audit --diff counts repeated controls sharing a descriptor", async 
   assert.deepEqual(d.added.map(x => x.finding), ["clipped #2: g past #title-car", "clipped #3: g past #title-car"]);
   assert.deepEqual(diffAudits(after, before).removed, d.added);
   assert.equal(diffVerdict(diffAudits(after, audit(group, group, other, group))), "ok");
+});
+
+// #14309: the states behind a settings fold, the settings search and the livery editor tabs.
+const FOLD_IDS = ["audioset-music", "audioset-sound", "audioset-radio", "audioset-announcer", "audioset-engine", "audioset-tracks",
+  "settingsdriving-aids", "settingsdriving-braking", "settingsdisplay-hud", "settingsdisplay-metrics", "settingsdisplay-camfeel",
+  "settingsdisplay-cockpit", "advanced-more"];
+const LIVERY_IDS = ["quick", "body", "cover", "wings", "fin", "marks", "cockpit", "wheels", "running", "helmet"].map((a) => "garagelivery-" + a);
+
+/** A page that records every call; `answers` picks an evaluate's result by the function's name. */
+function recordingPage(answers = {}) {
+  const calls = [];
+  const note = (kind) => async (what, arg) => {
+    calls.push({ kind, what: typeof what === "function" ? what.name || String(what) : what, arg });
+    return kind === "evaluate" && what.name in answers ? answers[what.name] : undefined;
+  };
+  return { calls, click: note("click"), fill: note("fill"), evaluate: note("evaluate"),
+    waitForSelector: note("waitForSelector"), waitForFunction: note("waitForFunction"),
+    waitForTimeout: async () => { throw new Error("a fixed sleep"); }, locator: () => ({ count: async () => 0 }) };
+}
+
+test("each settings fold id opens its page by the player's doors, then isolates and frames its fold (#14309)", async () => {
+  const seen = new Set();
+  for (const id of FOLD_IDS) {
+    const s = SCREENS.find((x) => x.id === id), page = recordingPage({ isolateFold: true });
+    await s.open(page);
+    const clicks = page.calls.filter((c) => c.kind === "click").map((c) => c.what);
+    assert.equal(clicks[0], "#mb-settings", id);
+    assert.ok(clicks.length >= 2, `${id} opens a settings page`);
+    const [panel, fold] = page.calls.find((c) => c.what === "isolateFold").arg;
+    assert.equal(panel, s.view, id);
+    seen.add(fold);
+    const last = page.calls.at(-1);
+    assert.equal(last.what, "foldFramed", `${id} ends on the framed check`);
+    assert.deepEqual(last.arg, [panel, fold], id);
+    await assert.rejects(s.open(recordingPage({ isolateFold: false })), /is not in/, `${id} throws without its fold`);
+  }
+  assert.equal(seen.size, FOLD_IDS.length, "one fold per id");
+});
+
+test("isolateFold and foldFramed leave one open fold, its first row in the window (#14309)", () => {
+  const prev = { document: globalThis.document, innerHeight: globalThis.innerHeight };
+  let rowTop = 60;
+  const box = (top, height) => () => ({ top: typeof top === "function" ? top() : top, height });
+  const fold = (id, open) => {
+    const d = { id, open, contains: (x) => x === d };
+    const row = { getBoundingClientRect: box(() => rowTop, 44) };
+    const body = { children: [row], getAttribute: () => "group", getBoundingClientRect: box(() => rowTop, 300) };
+    const summary = { tagName: "SUMMARY", nextElementSibling: body, click: () => { d.open = !d.open; },
+      scrollIntoView: () => {}, getBoundingClientRect: box(0, 44) };
+    d.children = [summary, body];
+    return d;
+  };
+  const folds = [fold("a", true), fold("b", false), fold("c", true)];
+  const panel = { contains: (x) => folds.includes(x), querySelectorAll: () => folds };
+  try {
+    globalThis.innerHeight = 393;
+    globalThis.document = { querySelector: () => panel, getElementById: (id) => folds.find((f) => f.id === id) || null };
+    assert.equal(foldFramed(["#p", "b"]), false, "a closed fold is not framed");
+    assert.equal(isolateFold(["#p", "b"]), true);
+    assert.deepEqual(folds.map((f) => f.open), [false, true, false]);
+    assert.equal(foldFramed(["#p", "b"]), true);
+    folds[0].open = true;
+    assert.equal(foldFramed(["#p", "b"]), false, "a second open fold is not framed");
+    folds[0].open = false; rowTop = 390;
+    assert.equal(foldFramed(["#p", "b"]), false, "a first row below the window is not framed");
+    assert.equal(isolateFold(["#p", "gone"]), false);
+  } finally { Object.assign(globalThis, prev); }
+});
+
+test("settings-search types into the search box and waits for a result row (#14309)", async () => {
+  const page = recordingPage();
+  await SCREENS.find((s) => s.id === "settings-search").open(page);
+  assert.deepEqual(page.calls.filter((c) => c.kind === "fill").map((c) => [c.what, c.arg]), [["[data-settings-search] input", "brake"]]);
+  assert.match(page.calls.at(-1).what, /data-setting-result/);
+});
+
+test("each livery area id presses CREATE and its own tab, and waits for its pane (#14309)", async () => {
+  for (const id of LIVERY_IDS) {
+    const area = id.split("-")[1], page = recordingPage();
+    await SCREENS.find((s) => s.id === id).open(page);
+    assert.ok(page.calls.some((c) => c.kind === "evaluate" && c.what.includes(".cs-liv-create")), `${id} presses CREATE`);
+    assert.ok(page.calls.some((c) => c.kind === "evaluate" && c.arg === "cs-liv-tab-" + area), `${id} presses its tab`);
+    const waits = page.calls.filter((c) => c.kind === "waitForSelector").map((c) => c.what);
+    assert.ok(waits.includes(`#cs-liv-tab-${area}[aria-selected="true"]`), id);
+    assert.equal(waits.at(-1), `#cs-liv-pane-${area}:not([hidden])`, id);
+  }
 });
 
 // #13770: the UI archive profile. The id map covers every SCREENS id, one-to-one; the matrix is screens × 2 × 3.
