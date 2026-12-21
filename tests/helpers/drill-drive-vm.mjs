@@ -15,18 +15,16 @@
  * Writer: `node tests/helpers/drill-drive-vm.mjs --write-grip` re-runs GRIP_RUNS into tests/data/learn-drill-refs.json. */
 import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../../tools/lib/is-main.mjs";
 import { repWatch } from "./drill-reps.mjs";
+import { drillGame } from "./drill-boot.mjs";
 
-const require = createRequire(import.meta.url);
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const REFS = ROOT + "tests/data/learn-drill-refs.json";
 
 export async function drillDrive(id, opts = {}) {
-  const { createGame } = require(ROOT + "tools/lib/game-vm.cjs");
-  const g = await createGame({ carMeshes: false, ...(opts.game || {}) });
+  const g = await drillGame({ carMeshes: false, ...(opts.game || {}) });   // frozen Monza unless opts.game.live (#14200)
   const ev = (src) => vm.runInContext(src, g.ctx, { filename: "drill-drive-vm:ev" });
   try {
     const launched = await g.apex.drillLaunch(id);

@@ -85,3 +85,20 @@ test("while live Monza equals the copy, the live boot builds the same track", ()
   // After live Monza moves, the pinned test above carries the guarantee; this one has nothing to compare.
   if (liveUnchanged()) sameTrack(fingerprint(live.G.track), PINS.monza.built, "live");
 });
+
+// The drill suites (#14200) boot through tests/helpers/drill-boot.mjs: bootDrill, bootLazy and drillDrive all reach
+// createGame via drillGame, which pins Monza unless the caller says `live: true` or names its own pinCircuits.
+test("drill helpers boot the frozen Monza by default; live: true and explicit pins opt out", async () => {
+  const { drillGameOpts, bootLazy, DRILL_PINS } = await import("../helpers/drill-boot.mjs");
+  assert.deepEqual([...DRILL_PINS], ["monza"]);
+  assert.deepEqual(drillGameOpts({ carMeshes: false }), { carMeshes: false, pinCircuits: ["monza"] });
+  assert.deepEqual(drillGameOpts(), { pinCircuits: ["monza"] });
+  assert.deepEqual(drillGameOpts({ live: true }), { pinCircuits: [] }, "live: true must beat an APEX_PIN_CIRCUITS env");
+  assert.deepEqual(drillGameOpts({ live: true, pinCircuits: ["monza"] }), { pinCircuits: ["monza"] });
+  const g = await bootLazy({ carMeshes: false, track: "monza" }, []);   // circuits hydrate when picked
+  try {
+    const files = loaded(g);
+    assert.deepEqual(FROZEN.filter((f) => !files.includes(f)), [], "fixture files a drill boot did not load");
+    assert.deepEqual(LIVE.filter((f) => files.includes(f)), [], "live Monza files a drill boot still loaded");
+  } finally { g.close(); }
+});
