@@ -1695,8 +1695,9 @@ const PhonePadPage = (function () {
         dom.sheet.hidden = !on;
         if (on && !dom.sheet.open) dom.sheet.showModal();
       }
-      if (on && dom.responses && typeof TouchButtonSettings !== "undefined") {
-        TouchButtonSettings.mount(dom.responses, PedalTravel.phoneButtons, { standalone: true });
+      if (dom.responses && typeof TouchButtonSettings !== "undefined") {
+        if (on) TouchButtonSettings.mount(dom.responses, PedalTravel.phoneButtons, { standalone: true });
+        else TouchButtonSettings.cancelReview(dom.responses);   // a delete review left open must not greet the next visit (#14107)
       }
       (on ? dom.done : launcher())?.focus?.();
     }
@@ -1896,6 +1897,10 @@ const PhonePadPage = (function () {
     dom.bar?.addEventListener("keydown", wrapTab);
     dom.doc?.addEventListener?.("keydown", e => {
       if (e.key !== "Escape" || (!arranging() && (!dom.sheet || dom.sheet.hidden))) return;
+      // One press, one step: a held key's repeats never close what the first press left open.
+      if (e.repeat) { e.preventDefault(); e.stopPropagation(); return; }
+      // The delete review owns its first Escape, as in TopModal (#14107).
+      if (!arranging() && e.target?.dataset?.editEscape === "cancel") return;
       e.preventDefault(); e.stopPropagation();
       if (arranging()) arrange(false, false);
       else show(false);
