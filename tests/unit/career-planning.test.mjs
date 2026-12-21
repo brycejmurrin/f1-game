@@ -128,7 +128,7 @@ test("#10290 C7: a string or junk proposedWages gives a finite cash projection",
 });
 
 // The REAL Career + planning pair (the hub stub above has no sponsor model).
-function loadCareer(seasonLen) {
+function loadCareerCtx(seasonLen) {
   const stored = new Map();
   const ctx = vm.createContext({
     Math, JSON, Object, Array, String, Number, Date, isNaN, isFinite, console,
@@ -157,8 +157,9 @@ function loadCareer(seasonLen) {
     "js/career/career-market.js", "js/career/career.js", "js/career/career-objectives.js"]) {
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   }
-  return vm.runInContext("Career", ctx);
+  return ctx;
 }
+const loadCareer = (seasonLen) => vm.runInContext("Career", loadCareerCtx(seasonLen));
 
 test("#11603 H4: every sponsor card quotes the window, pay and ask that choosing it gives, under pick 0 and pick 1", () => {
   const pick = (o) => ({ type: o.type, window: o.window, pay: o.pay, value: o.value, label: o.label });
@@ -195,4 +196,61 @@ test("#11603 H4: every sponsor card quotes the window, pay and ask that choosing
   assert.equal(kinds.size, 4, "every sponsor kind was quoted");
   assert.ok(differ > 0, "a pair whose windows differ (e.g. points 5 -> finishes 4) was exercised");
   assert.ok(cut > 0, "a finale-cut card was exercised");
+});
+
+// #14110: the open helper names the rounds a shorter pick leaves without a sponsor.
+function sponsorHelper(ctx) {
+  const el = (tag, cls, text) => ({ tag, text, children: [], appendChild(x) { this.children.push(x); return x; } });
+  const left = el("div");
+  vm.runInContext("CareerPlanningUI", ctx).append({ left, el, row: () => el("div"), rebuild() {} });
+  const card = left.children.find((n) => n.children[0].text === "SPONSOR OPTIONS");
+  return card.children.at(-1).text;
+}
+
+test("#14110: the sponsor helper names uncovered rounds only when the offers differ in length", () => {
+  const SAME = "Choose before the first weekend; both offers use the same window.";
+  const seen = new Set();
+  // 24 rounds: whole slots; 3, 5 and 9: the finale cuts a slot, to equal or still unequal offers.
+  for (const seasonLen of [24, 9, 5, 3]) {
+    for (let seed = 1; seed <= 20; seed++) {
+      const ctx = loadCareerCtx(seasonLen);
+      Object.assign(ctx, { Dom: { paintPressed() {} }, I18n: { n: String } });
+      vm.runInContext(read("js/career/career-planning-ui.js"), ctx, { filename: absSrc("js/career/career-planning-ui.js") });
+      const Career = vm.runInContext("Career", ctx);
+      Career.start({ flavour: "myteam", teamId: "custom", seed }); Career.engage(true);
+      const p = Career.planning();
+      for (let r = 0; r < seasonLen; r++) {
+        if (Career.sponsorSlot(r).start !== r) continue;
+        Career.data().season.round = r;
+        // Truth from the contracts themselves: 1-based rounds the shorter pick has no sponsor for.
+        const covered = [0, 1].map((i) => { assert.equal(p.chooseSponsor(i), true); return Career.sponsorAt(r).end; });
+        const gap = [];
+        for (let q = Math.min(...covered) + 1; q <= Math.max(...covered); q++) gap.push(q + 1);
+        const slotLen = Career.sponsorSlot(r).kind.window, cut = r + slotLen > seasonLen;
+        for (const i of [0, 1]) {
+          p.chooseSponsor(i);
+          const text = sponsorHelper(ctx), at = `len ${seasonLen} seed ${seed} r${r} pick ${i}`;
+          if (!gap.length) assert.equal(text, SAME, at);
+          else {
+            const rounds = gap.length === 1 ? `round ${gap[0]}` : `rounds ${gap[0]}–${gap.at(-1)}`;
+            assert.equal(text, `Choose before the first weekend. The ${Math.min(...covered) - r + 1}-round offer leaves ${rounds} without a sponsor.`, at);
+            assert.ok(gap.at(-1) <= seasonLen, `${at}: no round past the finale`);
+          }
+        }
+        seen.add(`${gap.length}${cut ? " cut" : ""}`);
+      }
+    }
+  }
+  for (const k of ["0", "1", "2", "0 cut", "1 cut"]) assert.ok(seen.has(k), `exercised: gap ${k} (saw ${[...seen]})`);
+});
+
+test("#14110: seed 1 names rounds 5–6, and the locked copy is unchanged", () => {
+  const ctx = loadCareerCtx(24);
+  Object.assign(ctx, { Dom: { paintPressed() {} }, I18n: { n: String } });
+  vm.runInContext(read("js/career/career-planning-ui.js"), ctx, { filename: absSrc("js/career/career-planning-ui.js") });
+  const Career = vm.runInContext("Career", ctx);
+  Career.start({ flavour: "myteam", teamId: "custom", seed: 1 }); Career.engage(true);
+  assert.equal(sponsorHelper(ctx), "Choose before the first weekend. The 4-round offer leaves rounds 5–6 without a sponsor.");
+  Career.data().season.round = 1;
+  assert.equal(sponsorHelper(ctx), "Sponsor choice is locked for this window.");
 });
