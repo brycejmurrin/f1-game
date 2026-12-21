@@ -167,8 +167,11 @@ function status(r, note) {
   // The clearance's rescue, made visible: a shot authored beside a building
   // lifts a metre or two, one authored inside a grandstand lifts twenty.
   const lift = r.lift > 0.05 ? "  ·  lifted " + r.lift.toFixed(1) + " m" : "";
-  host.textContent = "u " + r.u.toFixed(3) + "  ·  " + r.shot + " [" + r.index + "]" +
-    "  ·  eye " + r.eye.join(", ") + "  ·  fov " + r.fov + lift + verdict;
+  // The u/eye/fov coordinates are a developer readout (#14165 N13): shown only
+  // with the game's debug log level on; the author's verdict always shows.
+  const dev = !!Log.enabled && Log.enabled("game", Log.DEBUG);   // core/log.js loads first
+  const coords = dev ? "  ·  u " + r.u.toFixed(3) + "  ·  eye " + r.eye.join(", ") + "  ·  fov " + r.fov : "";
+  host.textContent = r.shot + " [" + r.index + "]" + coords + lift + verdict;
   host.classList.toggle("fb-inside", bad);
 }
 
@@ -491,7 +494,7 @@ function refreshChips() {
     let sum = 0;
     for (const s of list) sum += (s.dur || 0);
     prof.textContent = list.length + " shots  ·  durations sum " + sum.toFixed(3) +
-      (Math.abs(sum - 1) > 0.01 ? "  (press NORMALISE)" : "");
+      (Math.abs(sum - 1) > 0.01 ? "  (press NORM)" : "");
   }
 }
 
