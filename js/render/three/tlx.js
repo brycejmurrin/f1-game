@@ -4411,6 +4411,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         ud.tlxEmissive = rec && rec.em !== undefined ? rec.em : undefined;
         ud.tlxAlpha = rec && rec.al !== undefined ? rec.al : undefined;
         ud.tlxLgRoad = rec && rec.lg ? 1 : 0;   // PER-CHUNK ROAD: the road draw only
+        ud.tlxCarMesh = geo.userData.tlxCar === false ? 0 : 1;   // carSurf begin() gate (#14261); unscanned = 1
         geo.__tlxDrawnBatch = _poolBatch;   // uploaded by the render that closes THIS batch
         m.__tlxBatch = _poolBatch;
         m.__tlxSeen = _poolNow;   // one clock read per present (prunePool needs ~seconds resolution)
@@ -4621,7 +4622,13 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // FINISHES ON DEMAND: a car geometry wearing a 60-85 finish id draws its carFinish material through the
         // `fx` lit graph (materialFor), the only one that carries those tints. Scanned once, here.
         const ids = data.mat;
-        if (ids) for (let i = 0; i < ids.length; i++) { const v = Math.round(ids[i]); if (v >= 60 && v <= 85) { g.userData.tlxFx = true; break; } }
+        // CAR MESH (#14261): any car surface id 20-90 (tsl-lit.js classifiedCar) runs the carSurf begin() prologue.
+        g.userData.tlxCar = false;
+        if (ids) for (let i = 0; i < ids.length; i++) {
+          const v = Math.round(ids[i]);
+          if (v >= 20 && v <= 90) g.userData.tlxCar = true;
+          if (v >= 60 && v <= 85) { g.userData.tlxFx = true; break; }
+        }
         return _regGeo(g, "mesh");
       }
       let _casterWarned = false;

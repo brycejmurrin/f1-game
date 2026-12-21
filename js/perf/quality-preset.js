@@ -163,9 +163,10 @@ function feature(name, building = false, ignoreShed = false) {
       return o === "0" ? false : o === "1" || option(name, apexPreset());
     } catch (_) { return false; }
   }
+  // Before the row test: a lab name with no row (cloudsVolSkip, #14257) answers only to its override.
+  try { const o = gstore() && gstore().raw("apex26.gfxx." + name); if (o === "0") return false; if (o === "1") return true; } catch (_) { /* no override */ }
   const need = FEATURES[name];
   if (!need) return !1;
-  try { const o = gstore() && gstore().raw("apex26.gfxx." + name); if (o === "0") return false; if (o === "1") return true; } catch (_) { /* no override */ }
   const have = detail() + (_cinema && detail() >= 2 ? 1 : 0);
   if (!option(name, have >= need) || (need === 3 && !_cinema && !building)) return false;
   const i = SHED_ORDER.indexOf(name);
