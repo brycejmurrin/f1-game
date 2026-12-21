@@ -476,5 +476,7 @@ const TouchButtonSettings = (() => {
     fields.id = "pm-touch-response-fields"; fold.append(summary, fields); help.after(fold);
     fold.ontoggle = () => { if (fold.open) mount(fields); };
   }
-  return Object.freeze({ mount, mountControls });
+  /** Drops an open profile-delete review; saved profiles stay as they are. */
+  function cancelReview(host) { profilePickers.get(host)?.(); }
+  return Object.freeze({ mount, mountControls, cancelReview });
 })();
