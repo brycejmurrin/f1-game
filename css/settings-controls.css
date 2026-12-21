@@ -844,6 +844,11 @@ button:has(> [data-fold]) {
 #pmsettings-inner[data-density="compact"] :is(#pm-display-adv-body, #pm-visual-tuners-body) > button {
   width: auto;
 }
+/* #14166 N16: compact (phones) lays a shown "Only during a race" reason
+   beside its control too, as the wide sheet does below. */
+#pmsettings-inner[data-density="compact"] #pm-visual-tuners-body:has([data-dep-reason]:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+}
 #pm-visual-tuners-body > .adv-help { grid-column: 1 / -1; }
 /* The same fold plates on a wide (≥ 52rem own, not compact) sheet — gap 3's
    gate, never the aspect. */
