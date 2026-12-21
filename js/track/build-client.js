@@ -61,7 +61,7 @@ const TrackBuildClient = (function () {
   function set(on) {
     try { localStorage.setItem(KEY, on ? "1" : "0"); } catch (_) { /* private mode: the row still reads back what stuck */ }
     if (on) { _fails = 0; spawn(); }   // parse the build modules now, not at the next RACE!
-    else if (_w) drop("turned off");   // the worker holds a whole TRACK_VM heap (~20 MB) for nothing
+    else if (_w || _ready) drop("turned off");   // the worker holds a whole TRACK_VM heap (~20 MB) for nothing
   }
   // LAB coldBuild (perf lane B 2026-11-18, OFF by default): the FIRST build of a circuit — the menu's
   // prep build and startRaceBody's — goes to the worker too, not only an in-session switch (PR #1175
@@ -168,13 +168,27 @@ const TrackBuildClient = (function () {
     if (!enabled() || typeof Worker === "undefined" || !files) return null;
     // The version gate (ScriptLoader honours it for lazy scripts): under a
     // mismatched build the worker's importScripts would fetch the wrong files,
-    // so build in steps on this thread instead. Quiet: the stepped build still
-    // runs, and must not rewrite the UPDATE READY chip the way a refused script does.
-    if (typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad?.({ quiet: true })) return null;
+    // so build in steps on this thread instead. Quiet: no UPDATE READY chip rewrite.
+    const UC = typeof UpdateCheck !== "undefined" ? UpdateCheck : null;
+    if (UC?.blocksLazyLoad?.({ quiet: true })) return null;
+    let ok;
+    const ready = _ready = new Promise((res) => { ok = _readyRes = res; });
+    // #14177: no controller → read version.json first, as ScriptLoader does (a deploy after the idle
+    // freshen). A refusal or a drop() meanwhile settles false: the stepped build (a refusal is loud).
+    let c;
+    try { c = navigator.serviceWorker.controller; } catch (_) { /* none */ }
+    if (!UC?.prepareLazyLoad || c) return start(files, ready, ok);
+    Promise.resolve().then(() => UC.prepareLazyLoad()).catch(() => false).then((fresh) => {
+      if (_ready !== ready) return;
+      if (!fresh) { _ready = _readyRes = null; ok(false); }
+      else try { start(files, ready, ok); } catch (e) { drop("start " + e?.message, true); }
+    });
+    return ready;
+  }
+  function start(files, ready, ok) {
     _workerModels = new Set();
     try { _w = new Worker(url("js/track/build-worker.js")); } catch (e) { drop("spawn " + e.message, true); return null; }
-    let ok;
-    const worker = _w, ready = _ready = new Promise((res) => { ok = _readyRes = res; });
+    const worker = _w;
     const failed = (why) => { if (_w === worker) { ok(false); drop(why, true); } };
     worker.onmessage = (e) => {
       if (_w !== worker) return;
@@ -289,7 +303,7 @@ const TrackBuildClient = (function () {
       if (typeof setTimeout === "function") initTimer = setTimeout(() => { timedOut = true; res(false); }, left(deadline));
     })]);
     if (initTimer != null) clearTimeout(initTimer);
-    if (timedOut && _ready === r) drop("worker init gave no answer in " + ANSWER_MS / 1000 + " s", true);
+    if (timedOut && _ready === r) drop("worker init gave no answer in " + ANSWER_MS / 1000 + " s", !!_w);
     return up && _w && _ready === r ? _w : null;
   }
   // THE post path for both message kinds (#9287 m1): a pending entry, one answer timer, one send.
