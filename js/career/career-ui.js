@@ -1694,14 +1694,6 @@ function create(G) {
     }
     if (!Career.active()) return;
     G.openRaceSettings("career");
-    // #14170 f6: it opened ~350 px down. A closed dialog.screen is display:none (components.css), so
-    // a scrollTop write before TopModal's showModal microtask is dropped: reset the box and #rs-body after it.
-    Promise.resolve().then(() => {
-      const rs = $("race-settings");
-      if (!rs) return;
-      rs.scrollTop = 0;
-      for (const b of rs.querySelectorAll(".sheet-body")) b.scrollTop = 0;
-    });
   };
   $("co-back").onclick = () => {
     if (previewing >= 0) { if (G.soundOn) GameAudio.uiSelect(); backToOffers(); return; }

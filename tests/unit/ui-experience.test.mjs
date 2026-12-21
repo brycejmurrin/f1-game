@@ -8,7 +8,6 @@ import { absSrc } from '../helpers/abs-src.mjs';
 import { screensStub } from '../helpers/screens-stub.mjs';
 import { loadDom } from '../helpers/dom-vm.mjs';
 import { gameSource } from '../helpers/game-source.mjs';
-import { loadCareerUi, hubCareer } from '../helpers/career-ui-vm.mjs';
 const code = fs.readFileSync(new URL('../../js/ui/experience.js', import.meta.url), 'utf8');
 const ctx = vm.createContext({}); loadDom(ctx); vm.runInContext(code + ';globalThis.api=UiExperience;', ctx);
 test('Home solo practice stays in sync with the coach and does not offer goals requiring rivals', () => {
@@ -867,19 +866,6 @@ test('#11112 G577: career overlays, #howtoplay and #vsfriend reopen with .sheet-
   }
   const other = sheet('select'); Screens.go('select'); other.body.scrollTop = 50; Screens.go('select', true); Screens.go('select');
   assert.equal(other.body.scrollTop, 50, 'unlisted screens keep their scroll');
-});
-test('#14170 f6: career careergo opens Race Settings at scrollTop 0, after showModal paints the dialog', async () => {
-  const h = loadCareerUi();
-  h.Career.setCareer(hubCareer()); h.Career.hirePending = () => null;
-  let opened = null;
-  h.G.openRaceSettings = (from) => { opened = from; };
-  const rs = h.dom.byId('race-settings'), body = { scrollTop: 350 };
-  rs.scrollTop = 120; rs.querySelectorAll = (q) => (q === '.sheet-body' ? [body] : []);
-  h.$('cr-go').onclick();
-  assert.equal(opened, 'career');
-  assert.deepEqual([rs.scrollTop, body.scrollTop], [120, 350], 'nothing is written while the dialog is still display:none');
-  await Promise.resolve(); await Promise.resolve();
-  assert.deepEqual([rs.scrollTop, body.scrollTop], [0, 0], 'the dialog box and #rs-body both reset after the showModal microtask');
 });
 test('#11112 G577: every #howtoplay door opens through Screens.go; the lobby resets scroll on open and on each step', () => {
   const game = gameSource(), lobby = rootFile('js/net/lobby.js');
