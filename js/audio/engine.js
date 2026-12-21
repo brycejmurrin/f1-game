@@ -254,7 +254,7 @@ var GameAudio = (function () {
     idleLayers(false);
   }
   let engineOn = false;
-  let engineWanted = false;         // a race wants the engine graph but SFX are off: built when they come on (perf hunt 4)
+  let engineWanted = false, lostSnap = null;   // a race wants the engine graph but SFX are off: built when they come on (perf hunt 4)
   let sfxOffArmed = false;           // field contact was armed when SFX OFF tore the graph down
   let mutedSuspended = false;        // the context was suspended BY setEnabled(false), not by iOS or a hidden tab
   let engineActionGeneration = 0;   // every explicit start/stop transfers engine ownership
@@ -400,8 +400,10 @@ var GameAudio = (function () {
     },
     gestureSeen: () => soundtrack.retryStreamUnlock(),
     attachLayers() { attachRivalPassBy(); attachErsLayer(); },
-    restartEngine() {
-      if (engineWanted && !engineOn) tryStartEngineGraph("restart on init");
+    restartEngine() {   // lostSnap: music / rain a failed rebuild dropped; a start / stop since then wins (#13135)
+      const snap = lostSnap; lostSnap = null;
+      if (snap) restoreGraph({ wasMusic: snap.wasMusic, wasTrack: soundtrack.lastTrack(), wasEngine: engineWanted });
+      else if (engineWanted && !engineOn) tryStartEngineGraph("restart on init");
     },
     onVisibility,
     stopEngine: () => stopEngine(),
@@ -416,17 +418,17 @@ var GameAudio = (function () {
       engineOn = false;               // old nodes died with the old context
       return snap;
     },
-    dropGraph,
-    rebuildFailed(snap) { if (snap.wasEngine) engineWanted = true; },
-    restoreGraph(snap) {
-      attachCrowd();
-      if (snap.wasEngine) { try { startEngineGraph(); } catch (e) { Log.warn("audio", "engine rebuild failed: " + ((e && e.message) || e)); } }   // #11670 B1
-      // After the rebuilt graph and music exist: the tune, venue and duck reach new nodes, not null ones (#11118).
-      reapplyContextState();
-      if (snap.wasMusic) soundtrack.resumeMusic(snap.wasTrack);
-      if (rainWanted) startRain();
-    },
+    dropGraph, restoreGraph,
+    rebuildFailed(snap) { lostSnap = snap; if (snap.wasEngine) engineWanted = true; },
   });
+  function restoreGraph(snap) {
+    attachCrowd();
+    if (snap.wasEngine) { try { startEngineGraph(); } catch (e) { Log.warn("audio", "engine rebuild failed: " + ((e && e.message) || e)); } }   // #11670 B1
+    // After the rebuilt graph and music exist: the tune, venue and duck reach new nodes, not null ones (#11118).
+    reapplyContextState();
+    if (snap.wasMusic) soundtrack.resumeMusic(snap.wasTrack);
+    if (rainWanted) startRain();
+  }
   const { init, initOffline, resumeIfNeeded, resumeRejected } = lc;
 
   // AudioHost (#7407 item 1): one record for every factory; each reads its own keys. Thunks, so a
@@ -471,7 +473,7 @@ var GameAudio = (function () {
   const soundtrack = GameAudioSoundtrack.create(host);
   const cues = GameAudioCues.create({ blip, sfxOk, now });
   const { brakeCue, assistPlaybackQuiet, driveBrakeTone, cornerCall } = cues;
-  const { startMusic, stopMusic, setMusicEnabled, skipTrack, prevTrack, trackName, tracks, addTracks, removeTrack, playTrackId, currentTrackId, setMusicBackend, musicBackend, setMusicSource, musicSource, sourceCounts, setMusicVolume, setRadioDuck: soundtrackRadioDuck } = soundtrack;
+  const { setMusicEnabled, skipTrack, prevTrack, trackName, tracks, addTracks, removeTrack, playTrackId, currentTrackId, setMusicBackend, musicBackend, setMusicSource, musicSource, sourceCounts, setMusicVolume, setRadioDuck: soundtrackRadioDuck } = soundtrack;
   host.musicBackend = () => musicBackend();
   host.remoteMusicPlayback = () => {
     const b = musicBackend();
@@ -1914,9 +1916,8 @@ var GameAudio = (function () {
   }
 
   function startRain(gain) {
-    // Remember the last requested level: the tab-return and ctx-rebuild paths
-    // call startRain() with no argument, and the bare 0.065 default reset a
-    // heavy-rain session to drizzle until the next weather flip.
+    // Remember the last requested level: the tab-return and ctx-rebuild paths pass no
+    // argument, and the bare 0.065 default reset heavy rain to drizzle until the next flip.
     const g = gain == null ? rainLastGain : (rainLastGain = gain);
     rainWanted = true;
     if (rainSrc) { if (rainGain) rainGain.gain.setTargetAtTime(g * weatherLevel(), now(), 0.8); return; }
@@ -1924,8 +1925,7 @@ var GameAudio = (function () {
     // A start landing inside stopRain's 1.2 s teardown must not be dropped: the
     // callers only fire on discrete weather FLIPS (race start, setWeatherLive),
     // so a rain→dry→rain inside that window would leave the loop silent for the
-    // whole wet session with nothing to retry it. Queue it for the teardown
-    // callback instead of returning empty-handed.
+    // whole wet session with nothing to retry it. Queue it for the teardown callback.
     if (rainStopping) { rainPending = g; return; }
     rainSrc = ctx.createBufferSource();
     rainSrc.buffer = loopNoise("rain", 4);   // cached per context: a pause/resume or weather flip regenerated 4 s of PCM
@@ -2632,10 +2632,10 @@ var GameAudio = (function () {
     penalty,
     startRain,
     stopRain,
-    startMusic,
-    stopMusic,
+    startMusic(i) { if (lostSnap) lostSnap.wasMusic = true; soundtrack.startMusic(i); },
+    stopMusic() { if (lostSnap) lostSnap.wasMusic = false; soundtrack.stopMusic(); },
     musicPlaybackGeneration: soundtrack.musicPlaybackGeneration,
-    stopMusicIfGeneration: soundtrack.stopMusicIfGeneration,
+    stopMusicIfGeneration(g) { const ok = soundtrack.stopMusicIfGeneration(g); if (ok && lostSnap) lostSnap.wasMusic = false; return ok; },
     musicStalled: soundtrack.musicStalled,
     setMusicEnabled,
     skipTrack,
