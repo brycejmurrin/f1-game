@@ -25,7 +25,7 @@
     N: 2, SIZE: 2048, MULT: Object.freeze([3, 7.5]), CAP: Object.freeze([400, 1000]), PERIOD: Object.freeze([2, 4]), STARVE: 3,
     FADE: Object.freeze([Object.freeze([0.62, 0.84]), Object.freeze([0.70, 0.92])]),
     BACK_MIN: 150, BACK_MAX: 1200, RECV: 170, BOX0: 80,
-    CARS: 1, CAR_M: 100, CAR_PAD: 8, DITHER: 0.15, DITHER_CELL: 0.25,
+    CARS: 1, CAR_M: 100, CAR_PAD: 8, DITHER: 0.15, DITHER_CELL: 0.25, CAR_Q: 8,
   });
   const LAMPX = Object.freeze({ N: 2, HANDOVER: 1.2, PAD_IN: 36, PAD_OUT: 72 });   // shadow-pass.js's lamp constants
   // Cascade half-sizes: out[0] = the near box, then each far cascade, strictly growing (>= 1.5x the previous).
@@ -88,6 +88,11 @@
   // The factor on a rival's camera distance² that turns FieldLod.castsShadow(d2 x K) (a SHADOW_CAST_M gate) into the
   // cascade's CAR_M one. 1 when castM is unknown (the gate then stays the near one: never wider than asked).
   function csmGateK(castM) { return castM > 0 ? (castM / CSM.CAR_M) * (castM / CSM.CAR_M) : 1; }
+  // #14243 m1: the car-layer key's position quantum for a cascade of half-size h: CAR_Q of its texels (2h / SIZE),
+  // never finer than the near maps' 0.25 m. At the 240 m mid cascade that is ~1.9 m, so a car at 30 m/s refreshes
+  // the layer about every 4th frame, not every 2nd (each refresh is a 2048² depth copy + a car pass). The player's
+  // own shadow there is the near map's (the cascade is read only past the near box's fade band).
+  function csmCarQ(h) { return Math.max(0.25, CSM.CAR_Q * 2 * h / CSM.SIZE); }
   // Is a changed cascade allowed to rebuild this frame?
   function csmDue(i, waited, frameNo, sunRebuilt) {
     const p = CSM.PERIOD[i];
@@ -144,7 +149,7 @@
         if (lu[0] === k.lu && lu[1] === k.lv && h === k.h && sd[0] === k.sx && sd[1] === k.sy && sd[2] === k.sz) {
           waited[i] = 0;
           if (!cars) continue;
-          const ck = inp.carKey ? inp.carKey(i, k.cw, k.r2) | 0 : 0;
+          const ck = inp.carKey ? inp.carKey(i, k.cw, k.r2, csmCarQ(h)) | 0 : 0;
           if (ck === carK[i]) { carWait[i] = 0; continue; }
           if (built > 0 || !csmDue(i, carWait[i], inp.frameNo, inp.sunRebuilt)) { carWait[i]++; st.carDeferred[i]++; continue; }
           if (!io.carsBegin(i, false)) { dirty(i); continue; }   // no valid static copy: a static rebuild on the next due frame
@@ -161,7 +166,7 @@
         M.mulTo(vp, proj, view);
         const bk = csmBiasK(inp.box, inp.far, io.size0, h, span[1], CSM.SIZE);
         const r2 = cars ? csmReach2(b, h, span[0], span[1]) : 0;
-        const ck = cars && inp.carKey ? inp.carKey(i, ctrW, r2) | 0 : 0;
+        const ck = cars && inp.carKey ? inp.carKey(i, ctrW, r2, csmCarQ(h)) | 0 : 0;
         let ok = false, viaCopy = false, n = 0;
         // Car layer: the static depth into its cache, then copy + cars into the live map.
         if (cars && io.staticBegin && io.staticBegin(i, vp, h, bk)) {
@@ -305,10 +310,11 @@
     }
     return { pass, reset, state: st };
   }
-  // One caster folded into a set key: position at 0.25 m, the forward axis at 1/8 (shadow-pass.js _lampCasterKey's
-  // quantisation; the keys here only ever compare with themselves).
-  function csmCarHash(k, m) {
-    k = (k * 31 + Math.round(m[12] * 4)) | 0; k = (k * 31 + Math.round(m[13] * 4)) | 0; k = (k * 31 + Math.round(m[14] * 4)) | 0;
+  // One caster folded into a set key: position at 0.25 m (or 1 / s m: a cascade's csmCarQ), the forward axis at 1/8
+  // (shadow-pass.js _lampCasterKey's quantisation; the keys here only ever compare with themselves).
+  function csmCarHash(k, m, s) {
+    if (!(s > 0)) s = 4;
+    k = (k * 31 + Math.round(m[12] * s)) | 0; k = (k * 31 + Math.round(m[13] * s)) | 0; k = (k * 31 + Math.round(m[14] * s)) | 0;
     k = (k * 31 + Math.round(m[8] * 8)) | 0; k = (k * 31 + Math.round(m[9] * 8)) | 0;
     return (k * 31 + Math.round(m[10] * 8)) | 0;
   }
@@ -317,12 +323,14 @@
   // pooled FieldLod flag (ok[j]), the silhouette (castR(j, null)) — the one-lamp map's set. Otherwise a far cascade:
   // horizontal reach, FieldLod.castsShadow at the cascade's CAR_M (csmGateK), the shared rival body (decimated past
   // FieldLod.farBody). The player's stale pooled entry never counts; `live` adds the live player (castP).
-  // castIt false = the set's key (0 = none), true = cast it; returns the key / the count.
-  function fieldCars(f, live, c, r2, lamp, castIt) {
+  // castIt false = the set's key (0 = none), true = cast it; returns the key / the count. q: the key's position
+  // quantum in metres (a cascade's csmCarQ; absent = 0.25 m).
+  function fieldCars(f, live, c, r2, lamp, castIt, q) {
     let k = 0, n = 0;
+    const s = q > 0 ? 1 / q : 4;
     if (live) {
       const pm = f.pm(), dx = pm[12] - c[0], dy = lamp ? pm[13] - c[1] : 0, dz = pm[14] - c[2];
-      if (dx * dx + dy * dy + dz * dz <= r2) { if (castIt) f.castP(); else k = csmCarHash(1, pm); n++; }
+      if (dx * dx + dy * dy + dz * dz <= r2) { if (castIt) f.castP(); else k = csmCarHash(1, pm, s); n++; }
     }
     const FL = !lamp && typeof FieldLod !== "undefined" && FieldLod.castsShadow ? FieldLod : null;
     const gk = FL ? csmGateK(FL.T && FL.T.SHADOW_CAST_M) : 1, e = f.eye;
@@ -337,7 +345,7 @@
         // The body draw's own verdict (lens, model budget, ±10 % hysteresis), not the raw-distance table (#11839 A2).
         far = !!(FL && FL.farVerdict && FL.farVerdict(f.cars[j], d2));
       }
-      if (castIt) f.castR(j, far); else k = csmCarHash(k, m);
+      if (castIt) f.castR(j, far); else k = csmCarHash(k, m, s);
       n++;
     }
     return castIt ? n : k;
@@ -352,13 +360,13 @@
       inp.castCars = (reach, r2) => { fieldCars(inp.f, inp.live, reach, r2, true, true); };
       inp.cast = (reach, r2) => { inp.castCars(reach, r2); inp.castProps(reach); };
     } else {
-      inp.carKey = (i, cw, r2) => (inp.carsOk ? fieldCars(inp.f, inp.live, cw, r2, false, false) : 0);
+      inp.carKey = (i, cw, r2, q) => (inp.carsOk ? fieldCars(inp.f, inp.live, cw, r2, false, false, q) : 0);
       inp.castCars = (i, cw, r2) => (inp.carsOk ? fieldCars(inp.f, inp.live, cw, r2, false, true) : 0);
     }
     return inp;
   }
   const csmMath = Object.freeze({ CSM, LAMPX, csmHalves, csmSpan, lightBasis, csmSnap, csmBiasK, csmWeight, csmJitter, csmReach2, csmGateK,
-    csmDue, csmPlanner, lampPick, lampXDriver, csmCarHash, fieldCars, bindField });
+    csmCarQ, csmDue, csmPlanner, lampPick, lampXDriver, csmCarHash, fieldCars, bindField });
 
   window.TLXShaders = Object.assign(window.TLXShaders || {}, { csmMath });
 })();
