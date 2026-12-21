@@ -1084,3 +1084,10 @@ test("#14170 f6: Race Settings opens with the dialog and its .sheet-body at scro
   assert.deepEqual([rs, ...bodies].map((b) => b.scrollTop), [rs, ...bodies].map(() => 0));
   rs.querySelectorAll = qsa; rs.hidden = true;
 });
+
+// #14175 m3: REVERSED (revchamp) is a championship rule; the one-off menu never offers it, and gridOrderFor
+// only applies it in a championship. A saved one-off "revchamp" seeds champGrid, then reads TIER.
+test("a saved one-off revchamp grid seeds the championship rule and runs as tier (#14175)", async () => {
+  const h = await createGame({ track: null, storage: { raceGrid: "revchamp", champGrid: null } });
+  try { assert.deepEqual([h.G.raceGrid, h.G.champGrid], ["tier", "revchamp"]); } finally { h.close(); }
+});

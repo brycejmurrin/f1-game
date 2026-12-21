@@ -19,7 +19,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
-import { gameSource } from "../helpers/game-source.mjs";
+import { gameSource, GAME_REL } from "../helpers/game-source.mjs";
 
 import { fleetFindings, variedAudit } from "../helpers/flyby-audit-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -1099,12 +1099,13 @@ test("the menu grid seats YOUR car where the race will start it, in every mode",
     const ctx = {
       cars, player, season: {}, raceGrid: o.rule || "tier", duelOn: () => !!o.duel,
       isQuali: () => !!o.quali, isTimeTrial: () => !!o.tt, isChampionship: () => !!o.champ, gridFromQuali: () => !!o.qorder,
-      quali: { order: () => (o.qorder ? cars.slice().reverse() : null) }, SeasonCal: { grid: () => null, quali: () => false, rank: (a, b) => (a < b ? -1 : 1) },
+      quali: { order: (live) => (o.qorder ? live.slice().sort((a, b) => b.id - a.id) : null) }, SeasonCal: { grid: () => null, quali: () => false, rank: (a, b) => (a < b ? -1 : 1) },
       Duel: { pick: (cs) => cs.filter((c) => !c.isPlayer).sort((a, b) => b.skill - a.skill)[0],
               asLegend: (c, lg) => { c.code = lg.code; } },
       duelLegend: o.legend || "", DriverRatings: {},
       Legends: { byId: (id) => ({ id, name: "Legend", code: "LEG" }), ratings: () => ({}), raceTeam: () => null },
       netPlay: { active: () => false }, simRnd: () => { draws++; return 0.5; },
+      lastOutRace: () => !!o.lastOut, LastOut: { trim: (cs, p) => [p].concat(cs.filter((c) => c !== p).slice(0, 9)) },
     };
     if (o.tiers) for (const c of cars) c.tier = o.tiers(c);
     const order = vm.runInNewContext(src, ctx);
@@ -1119,8 +1120,38 @@ test("the menu grid seats YOUR car where the race will start it, in every mode",
   assert.equal(run({ qorder: true, rule: "rev10" }).slot, 18, "rev10 flips only the top ten");
   assert.equal(run({ rule: "random" }).order, null, "a random grid is the race's draw: not knowable, so no grid-mine");
   assert.equal(run({ duel: true, legend: "senna" }).order[0].code, "LEG", "a legend duel shows the legend the race grids, not the real driver it replaces");
+  // #14175 m2: LAST OUT trims the QUALIFYING order (startRaceBody), not the unsorted field. Reversed
+  // stub: the player qualifies P19, races in the top-nine-plus-you field from the back (P10).
+  const lo = run({ qorder: true, lastOut: true });
+  assert.deepEqual([lo.slot, lo.n, lo.order[0].id], [9, 10, 21], "LAST OUT + quali grid: P10 of the ten the race grids");
+  assert.deepEqual([run({ qorder: true, lastOut: true, rule: "rev10" }).slot], [0], "LAST OUT + rev10: P10 reversed to pole");
+  assert.equal(run({ lastOut: true }).n, 10, "LAST OUT on pace order: ten cars");
   const t = run({ tiers: (c) => (c.id >= 18 ? 1 : 3) });   // gridUp sorts by tier: the fast cars go to the front
   assert.deepEqual([t.slot, t.order.slice(0, 4).map((c) => c.id)], [11, [18, 19, 20, 21]], "pace order is gridUp's tier order, you at P12");
+  // #14175 m1: the quali sheet's P-x is the box the race grids you in. startRaceBody trims the
+  // QUALIFYING order to you + the first nine (LastOut.start), then grids that field; the sheet
+  // used to index the full order. The sheet runs in session "quali", where LastOut.on is false.
+  const one = (name) => { const i = game.indexOf("function " + name + "("); assert.ok(i > 0, name); return game.slice(i, game.indexOf("\n", i) + 1); };
+  const qsrc = fn("qualifyingStartPosition") + one("lastOutRace") + fn("gridRule") + fn("gridOrderFor");
+  const trim = (cs, p) => [p].concat(cs.filter((c) => c !== p).slice(0, 9));
+  for (const [rule, pIdx] of [["quali", 3], ["quali", 15], ["rev10", 15], ["rev10", 4]]) {
+    const all = Array.from({ length: 22 }, (_, i) => ({ driverId: "d" + i, q: (i * 7) % 22 })), player = all[pIdx];
+    const ctx = vm.createContext({
+      cars: all, player, session: "quali", season: null, raceGrid: rule,
+      gridFromQuali: () => true, duelSetting: () => false, isChampionship: () => false, isTimeTrial: () => false,
+      netPlay: { active: () => false }, simRnd: () => 0.5, SeasonCal: { quali: () => false },
+      quali: { order: (live) => live.slice().sort((a, b) => a.q - b.q) },
+    });
+    ctx.G = { get session() { return ctx.session; } };
+    ctx.LastOut = { on: (G) => G.session === "race", trim };
+    vm.runInContext(qsrc, ctx, { filename: absSrc(GAME_REL) });
+    const sheet = vm.runInContext("qualifyingStartPosition()", ctx);
+    assert.deepEqual([ctx.session, ctx.cars], ["quali", all], "the sheet leaves the session and the field as they were");
+    ctx.session = "race";   // startRaceBody: LastOut.start(quali.order(cars)), then gridUp(gridOrderFor(quali.order(cars)))
+    ctx.cars = trim(ctx.quali.order(all), player);
+    const race = vm.runInContext("gridOrderFor(quali.order(cars)).indexOf(player) + 1", ctx);
+    assert.equal(sheet, race, `${rule}, qualified P${ctx.quali.order(all).indexOf(player) + 1}: sheet P${sheet} = race P${race}`);
+  }
 });
 
 test("a random grid's flyby leaves out the shot of your car", async () => {
