@@ -338,7 +338,7 @@ test("--tally skills counts Skill calls by name; --tally cache-breaks lists turn
   assert.equal(parseArgs(["p.txt", "--grep", "--x"]).grep.source, "--x", "a value is not a flag");
 });
 
-// docs/notes/AGENT-ROLES-2026-11-25.md: the subagent tool-use audit, repeatable. A call made inside a subagent carries
+// docs/archive/notes/AGENT-ROLES-2026-11-25.md: the subagent tool-use audit, repeatable. A call made inside a subagent carries
 // parent_tool_use_id and subagent_type; a Bash pipeline counts as search only when a stage STARTS with grep/rg.
 test("--tally agents splits each thread's calls by method: lsp, grep, read, browser", () => {
   const sub = (s, content, type) => wrap("assistant", s, { parent_tool_use_id: "toolu_p", subagent_type: type, message: { role: "assistant", content } });

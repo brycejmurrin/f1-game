@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @doc Download the screenshots attached to an issue or PR (body + comments) so a worker can open and measure them.
-// issue-shots.mjs — the path from the owner's phone to a worker (docs/notes/TOOLING-HUNT-2026-11-09.md).
+// issue-shots.mjs — the path from the owner's phone to a worker (docs/archive/notes/TOOLING-HUNT-2026-11-09.md).
 //
 // A screenshot sent in chat reaches ONE session; every other worker gets the report re-typed as numbers. An image
 // dropped into a GitHub issue or comment is a URL in the Markdown body, and this repo is public, so any session can

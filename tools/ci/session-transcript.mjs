@@ -353,7 +353,7 @@ export function tallySkills(rows) {
 // --tally agents: per thread (main, or the subagent_type a call ran under), how the calls split by METHOD —
 // apex-lsp (the MCP tools or the lsp-mcp.mjs shell), text search (Grep, or a Bash pipeline that STARTS with
 // grep/rg/git grep; a `| grep` filter is not a search), file reads (Read, or cat/sed -n/head/tail first), browser
-// MCP (playwright, chrome-devtools, js-debugger). The audit in docs/notes/AGENT-ROLES-2026-11-25.md: a card's
+// MCP (playwright, chrome-devtools, js-debugger). The audit in docs/archive/notes/AGENT-ROLES-2026-11-25.md: a card's
 // `tools:` list, not its prose, decides these shares. Pure; the hand-back pseudo-tool is not a call.
 const BROWSER = /^mcp__(playwright[^_]*|chrome-devtools|js-debugger|browserstack)__/;
 export function methodOf(row) {

@@ -1,6 +1,8 @@
 # Process review: merge train, labels, a review step and a consolidation step (2026-11-24)
 
-Kind: research + proposal · Re-measure-by: 2026-12-23 (re-measured 2026-12-09 in §4a; A0 chosen by the orchestrator)
+Kind: research + proposal · Was due: 2026-12-23 (re-measured 2026-12-09 in §4a; A0 chosen by the orchestrator)
+
+Archived 2026-12-21 (#14323), finished: the picks are D-047 in `docs/DECISIONS.md`, and A0 was chosen on 2026-12-09. The figures keep their original date.
 
 Ask (Bryce, 2026-11-24 ~21:32Z, relayed in the orchestrator's brief): "let's use a session to do a bunch of web
 research, look at our git processes merge train labels etc and consider adding a review step and maybe a

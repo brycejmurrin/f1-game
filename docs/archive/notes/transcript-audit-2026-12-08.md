@@ -1,6 +1,8 @@
 # Transcript audit, 2026-12-08: where workers stall
 
-Kind: measurement · Re-measure-by: 2026-12-22
+Kind: measurement · Was due: 2026-12-22
+
+Archived 2026-12-21 (#14323), not re-measured: a finished one-day audit that nothing cites. The figures keep their original date.
 
 TASK transcript-audit-2026-12-08 (Bryce's ask, 2026-12-08 02:36Z: "pull the last 24 hours of Claude session
 transcripts … see where workers are getting stuck, wasting time, blocking, using wrong tools"). The window is sessions

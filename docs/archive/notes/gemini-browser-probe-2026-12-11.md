@@ -1,6 +1,8 @@
 # Gemini review — the 10 NEEDS-BROWSER rows, probed (2026-12-11)
 
-Kind: measurement · Re-measure-by: 2026-12-25
+Kind: measurement · Was due: 2026-12-25
+
+Archived 2026-12-21 (#14323), not re-measured: a finished browser probe; it needs a browser, so it was not repeated. The figures keep their original date.
 
 Issue #10845, from the Gemini review #10816. Build `74dd2121`. Box: Chromium on SwiftShader, TLX on WebGL2
 soft-blit (`#game-soft`), 852×393, one chrome-devtools page (skill `runtime-hunt`, mode B). D12 was settled in

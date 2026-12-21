@@ -1,6 +1,8 @@
 # Agent friction retro — 2026-12-08
 
-Kind: measurement · Re-measure-by: 2026-12-22
+Kind: measurement · Was due: 2026-12-22
+
+Archived 2026-12-21 (#14323), not re-measured: a finished one-day retro. The figures keep their original date.
 
 Refs #8584. Where the 2026-12-08 worker sessions lost time, ranked by minutes summed across sessions. This note only
 reports; it implements nothing. Rows already tracked in #8584 / #9173 (B1-B9, D1-D3, E1-E5, R1/R2, P1-P3, F1/F2/F6)

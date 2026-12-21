@@ -1709,7 +1709,7 @@ export function cssSpecs(changed) {
   // The smoke above is ONE boot at 844x390 on the default profile: it proves a control can be tapped, never how
   // big it paints or whether a sheet fits a phone. The specs that MEASURE a stylesheet's surface at phone shapes
   // ran only for a JS diff, so a pure-CSS change to the HUD, the pause sheet or the title could land with none of
-  // them (docs/notes/TEST-TRUTH-HUNT-2026-11-09.md G1). Route each sheet to the layout spec that measures it.
+  // them (docs/archive/notes/TEST-TRUTH-HUNT-2026-11-09.md G1). Route each sheet to the layout spec that measures it.
   for (const [re, add] of CSS_LAYOUT_SPECS) {
     if (files.some((f) => re.test(f))) for (const spec of add) specs.add(spec);
   }

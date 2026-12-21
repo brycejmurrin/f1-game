@@ -1,10 +1,12 @@
 # pr-reviewer calibration replay (2026-11-24)
 
-Kind: measurement · Re-measure-by: 2026-12-23 (re-measured 2026-12-09, below; A0 chosen by the orchestrator)
+Kind: measurement · Was due: 2026-12-23 (re-measured 2026-12-09, below; A0 chosen by the orchestrator)
+
+Archived 2026-12-21 (#14323), finished: the 2026-12-09 re-measure settled it as A0 (advisory). The figures keep their original date.
 
 Bryce's `decision: A1` (PR #6377, comment 7145323212) adds the advisory `.claude/agents/pr-reviewer.md`, with a
 two-week pilot. Before it ran on a live PR, the card was replayed read-only on the reds the proposal names
-(`docs/notes/PROCESS-REVIEW-2026-11-24.md` §4a). Each replay judged only what the card reads at the red head: the
+(`docs/archive/notes/PROCESS-REVIEW-2026-11-24.md` §4a). Each replay judged only what the card reads at the red head: the
 diff, the issue's Done-when and the routed specs. Two sonnet agents did the replays by reasoning, without running a
 spec. The verdicts are estimates, not measured catches.
 
