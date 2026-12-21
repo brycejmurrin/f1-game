@@ -80,9 +80,8 @@ body #overlay #menu-buttons {
 body:not(.desktop) #overlay #menu-buttons { --hrow: max(clamp(44px, 6.4svh, 64px), calc(44.2px / var(--ui-scale))); }
 body #overlay #menu-buttons :is(#menu-hero, #menu-primary, #menu-garage) { display: contents; }
 body #overlay #menu-buttons :is(#mb-career, #menu-retention, #menu-explore, #menu-create, #menu-secondary) { grid-column: 1 / -1; }
-/* #14215: CONTINUE beside CAREER, the challenges below; it keeps their ink and intro beat. */
+/* #14215: CONTINUE beside CAREER, the challenges below. #14283: it wears CAREER's hero fill and ink. */
 body #overlay #menu-buttons:has(#mb-continue:not([hidden])) #mb-career { grid-column: auto; }
-#overlay #menu-buttons #mb-continue.bigbtn { color: var(--text); }
 :root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #mb-continue { --n: 1; }
 body #overlay #menu-buttons :is(#menu-retention, #menu-explore, #menu-create, #menu-secondary) { display: flex; flex-wrap: wrap; gap: var(--hg); width: 100%; }
 body #overlay #menu-buttons .bigbtn {
@@ -299,18 +298,18 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
   font-style: var(--flat-font, italic); box-shadow: var(--flat-none, revert-layer);
   background: var(--flat-fill, revert-layer);
 }
-#overlay #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn, #overlay #menu-buttons #mb-continue.bigbtn {
+#overlay #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn {
   background: var(--flat-fill, linear-gradient(90deg, var(--red) 0 4px, transparent 4px) border-box, color-mix(in oklab, var(--carbon) 88%, var(--text) 9%));
 }
-#overlay #menu-buttons #mb-career {
+#overlay #menu-buttons :is(#mb-career, #mb-continue) {
   background: var(--flat-hero, var(--grad-primary)); color: var(--flat-ink, var(--menu-accent-ink, var(--text)));
 }
 /* High-contrast and forced-colors borders come from responsive.css. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
   #overlay #menu-buttons .bigbtn { border-color: var(--flat-border, revert-layer); }
-  #overlay #menu-buttons #mb-career { border-color: var(--flat-hero-border, revert-layer); }
+  #overlay #menu-buttons :is(#mb-career, #mb-continue) { border-color: var(--flat-hero-border, revert-layer); }
 }
-#overlay #menu-buttons #mb-career .mb-sub { color: inherit; }
+#overlay #menu-buttons :is(#mb-career, #mb-continue) .mb-sub { color: inherit; }
 #overlay #menu-buttons .bigbtn::before { background: var(--flat-none, revert-layer); }
 #overlay #menu-buttons .bigbtn:active { transform: var(--flat-press, skewX(-6deg) scale(.98)); }
 /* At comfortable heights the destinations retain their groups instead of
