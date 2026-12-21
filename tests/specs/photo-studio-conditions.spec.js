@@ -237,7 +237,9 @@ test("Photo Studio keeps the landscape side dock usable during composition and r
     for (const { width, height } of windows) {
       await page.setViewportSize({ width, height });
       const tag = `${width}×${height} ${review ? "review" : "camera"}`;
-      await expect(page.locator("#ps-sheet-tools"), tag).toBeHidden();
+      // HIDE folds the side sheet in every form (#14169); DOCK is portrait-phone only.
+      await expect(page.locator("#ps-collapse"), tag).toBeVisible();
+      await expect(page.locator("#ps-dock"), tag).toBeHidden();
       await expect.poll(() => page.evaluate(() => {
         const panel = CssZoom.viewportRect(document.getElementById("ps-panel"));
         const body = CssZoom.viewportRect(document.getElementById("ps-body"));
