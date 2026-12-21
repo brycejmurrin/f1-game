@@ -85,6 +85,9 @@ function create(G) {
   let pickerMode = "driver";
   let armedDelete = "";
   let armedImport = "";   // `${flavour}:${i}` or `${flavour}:${i}:other` for cross-mode confirm
+  // #14170 f36: one RECOVER chip per mode reveals the per-slot RECOVER SLOT n buttons
+  // (three full buttons per mode made the phone hub one ~2,550 px column).
+  const recoverOpen = { driver: false, myteam: false };
   let pendingImport = null; // { envelope, focusFlavour, revisions }
   let backupPicker = null;
   let backupReadGeneration = 0; // only the latest picker/read in this screen visit may update its review
@@ -331,7 +334,7 @@ function create(G) {
       build();
     };
     card.appendChild(open);
-    appendImport(card, s.flavour, s.i);
+    if (recoverOpen[s.flavour] || armedImport.startsWith(`${s.flavour}:${s.i}`)) appendImport(card, s.flavour, s.i);
     if (s.used) {
       const id = `${s.flavour}:${s.i}`;
       const revision = Career.slotRevision(s.flavour, s.i);
@@ -419,7 +422,7 @@ function create(G) {
         // A recovery file: the legacy one, or the broken-storage export's apex26-save envelope (kind "recovery", #8404).
         const recovery = obj.format === "apex26-recovery-v1" || (obj.format === "apex26-save" && obj.kind === "recovery");
         if (!recovery && SAVES_DATA_FORMATS.includes(obj.format)) { announce("USE LOAD FILE IN SAVES & DATA FOR THIS FILE"); return; }
-        if (recovery && slot == null) { announce("CHOOSE RECOVER SLOT FOR A RECOVERY FILE"); return; }
+        if (recovery && slot == null) { recoverOpen[flavour] = true; build(); announce("CHOOSE RECOVER SLOT FOR A RECOVERY FILE"); return; }
         if (!recovery && slot != null) { announce("USE RESTORE " + modeName.toUpperCase() + " SAVES FOR A CAREER BACKUP"); return; }
         const stage = (v) => {
           if (!v.ok) { announce("IMPORT FAILED — " + String(v.reason || "error").toUpperCase()); return; }
@@ -431,6 +434,7 @@ function create(G) {
           pendingImport = { envelope: v.envelope || obj, focusFlavour: flavour, rawText: text, filename, revisions: expectedRevisions(),
             recovery, skippedRows, seasonRevision: recovery && GameStore.store.keyRevision ? GameStore.store.keyRevision("season") : null };
           armedImport = id;
+          if (slot != null) recoverOpen[flavour] = true;   // the staged slot's chip reads HIDE RECOVER, and CANCEL keeps its row
           build();
         };
         if (!recovery) { stage(CareerBackup.validate(obj, text)); return; }
@@ -480,6 +484,23 @@ function create(G) {
         card.appendChild(cancel);
       }
     }
+    if (slot == null) card.appendChild(recoverChip(flavour));   // after the mode's RESTORE (#14170 f36)
+  }
+
+  function recoverChip(flavour) {
+    const on = recoverOpen[flavour];
+    const chip = el("button", "sel-chip", on ? "HIDE RECOVER" : "RECOVER A SLOT");
+    chip.type = "button"; chip.id = "cr-recover-" + flavour;
+    chip.setAttribute("data-cr-act", "recover-open");
+    chip.setAttribute("aria-expanded", on ? "true" : "false");
+    chip.onclick = (ev) => {
+      ev.stopPropagation();
+      if (G.soundOn) GameAudio.uiTick();
+      recoverOpen[flavour] = !on;
+      build();
+      $("cr-recover-" + flavour)?.focus?.({ preventScroll: true });   // the rebuilt chip keeps the keyboard
+    };
+    return chip;
   }
 
   function modeColumn(pane, flavour) {
