@@ -210,6 +210,32 @@ const SETTINGS_FOLDS = [
 // The livery editor's area tabs (js/garage/livery-design-editor.js AREAS), minus their labels (#13736 G6).
 const LIVERY_AREAS = ["quick", "body", "cover", "wings", "fin", "marks", "cockpit", "wheels", "running", "helmet"];
 
+/** In-page: bring the area's tab to the top of the sheet, then say whether one of its controls is really on screen.
+ *  At rest a landscape phone shows only the pane's heading above the pinned CANCEL / SAVE row. */
+export function liveryAreaFramed(area) {
+  const tab = document.getElementById("cs-liv-tab-" + area), pane = document.getElementById("cs-liv-pane-" + area);
+  if (!tab || !pane || pane.hidden) return false;
+  const strip = tab.parentElement, controls = [...pane.querySelectorAll("button, input, select")];
+  // Only the strip moves sideways: scrollIntoView on the tab also shifted the whole sheet a few px.
+  const top = (el, block) => {
+    el.scrollIntoView({ block, inline: "nearest", behavior: "instant" });
+    for (let e = strip.parentElement; e; e = e.parentElement) if (e.scrollLeft) e.scrollLeft = 0;
+  };
+  const painted = () => controls.some((el) => {
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const hit = r.width > 0 && r.height > 0 ? document.elementFromPoint(x, y) : null;
+    return !!hit && (hit === el || el.contains(hit) || !!el.closest("label")?.contains(hit));
+  });
+  const t = tab.getBoundingClientRect(), s = strip.getBoundingClientRect();
+  strip.scrollTo({ left: strip.scrollLeft + t.left + t.width / 2 - (s.left + s.width / 2), behavior: "instant" });
+  top(strip, "start");
+  if (painted()) return true;
+  // A long blurb (HELMET) fills a short sheet: move on to the first control.
+  const first = controls.find((el) => el.getBoundingClientRect().height > 0);
+  if (first) top(first, "center");
+  return painted();
+}
+
 /** GARAGE → LIVERY → CREATE → one area tab. The editor remembers its last tab, so the tab is always pressed. */
 export async function openLiveryArea(p, area, timeout = 15000) {
   await openGarageTab(p, "livery");
@@ -219,6 +245,7 @@ export async function openLiveryArea(p, area, timeout = 15000) {
   await p.evaluate((id) => document.getElementById(id).click(), `cs-liv-tab-${area}`);
   await p.waitForSelector(`#cs-liv-tab-${area}[aria-selected="true"]`, { state: "attached", timeout });
   await p.waitForSelector(`#cs-liv-pane-${area}:not([hidden])`, { timeout });
+  await p.waitForFunction(liveryAreaFramed, area, { polling: 100, timeout });
 }
 
 // DATA HUB on one tab, settled (#13909 m1): the hub's own done signal, not a

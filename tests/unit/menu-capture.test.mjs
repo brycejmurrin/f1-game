@@ -427,6 +427,7 @@ test("each livery area id presses CREATE and its own tab, and waits for its pane
     const waits = page.calls.filter((c) => c.kind === "waitForSelector").map((c) => c.what);
     assert.ok(waits.includes(`#cs-liv-tab-${area}[aria-selected="true"]`), id);
     assert.equal(waits.at(-1), `#cs-liv-pane-${area}:not([hidden])`, id);
+    assert.deepEqual([page.calls.at(-1).what, page.calls.at(-1).arg], ["liveryAreaFramed", area], `${id} ends on the framed check`);
   }
 });
 
