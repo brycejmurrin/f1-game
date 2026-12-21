@@ -4152,7 +4152,7 @@ Static per-track data — **fetch once per session, never per tick**.
 
 The `track` block grounds the circuit in the real world: `gp` (the Grand Prix
 this is), `realLengthKm` and `lengthErrorPct` — the built geometry vs the actual
-circuit (Monza builds 5777.2 m against a real 5.79 km, `-0.4%`), so an agent can
+circuit (Monza builds 5773.5 m against a real 5.79 km, `-0.3%`), so an agent can
 sanity-check its own world against the track it claims to be — plus `startFrac`
 and `reverse`.
 

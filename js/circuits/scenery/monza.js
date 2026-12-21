@@ -110,6 +110,10 @@
       // the barrier line ("trees where the Armco should be"): keep them behind it.
       const behindWall = (s, side, gap = 0) => CORNER_WALLS.some(([s0, s1, sd, , g]) =>
         sd === side && s >= s0 - 0.004 && s <= s1 + 0.004 && gap < g + 2.5);
+      // Sprinkled marshal posts (gap 8.5, side by node hash, laid below): the verge shrubs
+      // (gap 5-10.5) keep ~12 m clear of each, either side (clip-audit cone×box @ 0.840, #14130).
+      const POST_S = [0.12, 0.20, 0.38, 0.58, 0.66, 0.84, 0.96];
+      const nearPost = (s) => POST_S.some((p) => Math.abs(s - p) < 0.002);
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
       every(24, (k) => {
         const h = hash(k * 31);
@@ -183,7 +187,7 @@
         const h = hash(k * 97 + 23);
         if (h < 0.50) return;
         const s = k / n;
-        if (flyoverClear(s) || curvaGrandeHedge(s)) return;
+        if (flyoverClear(s) || curvaGrandeHedge(s) || nearPost(s)) return;
         const sd = h < 0.77 ? -1 : 1;
         if (!behindWall(s, sd)) bush(k, sd, 6.5 + h * 4,
              h < 0.66 ? [0.16, 0.36, 0.16] : [0.20, 0.42, 0.18]);
@@ -559,7 +563,7 @@
 
       // Marshal posts sprinkled around the rest of the lap.
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
-      for (const s of [0.12, 0.20, 0.38, 0.58, 0.66, 0.84, 0.96]) {
+      for (const s of POST_S) {
         const side = hash(K(s)) < 0.5 ? -1 : 1;
         // Not on a corner's run-off: the post stands behind it, or not at all.
         if (RUNOFF.some(([, c, sd, , len]) => sd === side && Math.abs(s - c) * n * ds <= len / 2 + 6)) continue;
