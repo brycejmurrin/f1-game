@@ -80,6 +80,7 @@ test("parseReportJson: flaky → flaky-pass, unexpected → fail", () => {
       title: "Parts persistence — localStorage writes › selecting a gearbox part saves it to localStorage",
       kind: "fail",
       runId: 38392542652,
+      retried: false,
     },
   ]);
 });
@@ -97,7 +98,7 @@ test("parseLiveLogFlakes reads = FLAKY BLOCKING rows and x FAIL lines", () => {
 const PAREN = JSON.parse(fs.readFileSync(path.join(FIX, "paren-titles.json"), "utf8"));
 
 /** One run's log as Actions stores it: each case fails its only attempt, or passes on retry. */
-function reporterLog(cases, { retryPass = false, stamp = true } = {}) {
+function reporterLog(cases, { retryPass = false, stamp = true, statuses = retryPass ? ["failed", "passed"] : ["failed"] } = {}) {
   const r = new LiveReporter();
   const lines = [];
   r.write = (l) => lines.push(l);
@@ -106,13 +107,13 @@ function reporterLog(cases, { retryPass = false, stamp = true } = {}) {
     id: `t${i}`,
     titlePath: () => ["", "", spec, ...parts],
     location: { file: `/w/tests/${spec}` },
-    retries: retryPass ? 1 : 0,
+    retries: statuses.length - 1,
     results: [],
     outcome: () => (retryPass ? "flaky" : "unexpected"),
   }));
   r.onBegin({ workers: 1 }, { allTests: () => tests });
   for (const t of tests) {
-    for (const status of retryPass ? ["failed", "passed"] : ["failed"]) {
+    for (const status of statuses) {
       const result = { status, duration: 1234, workerIndex: 0, annotations: [], steps: [], attachments: [] };
       t.results.push(result);
       r.onTestBegin(t, result);
@@ -140,7 +141,7 @@ test("#14112: (large) and (larger) failures stay separate rows; the same title o
   assert.deepEqual([baseRedRows(mixed), proposeRows(mixed)], [[], []]);
   for (const c of PAREN) {
     const same = tallyEvents([...at(c, 1), ...at(c, 2), ...at(c, 3)]);
-    assert.deepEqual([same.length, baseRedRows(same).length, proposeRows(same).length], [1, 1, 1], c.path.join(" › "));
+    assert.deepEqual([same.length, baseRedRows(same).length, bugRows(same).length], [1, 1, 1], c.path.join(" › "));
   }
 });
 
@@ -313,6 +314,11 @@ test("#2188: GitHub callers default to the proxy-aware fetch; curl carries heade
 // ── daily tally (2026-10-16, CI/CD review #2333) ───────────────────────────
 import {
   proposeRows,
+  bugRows,
+  collectQuarantinedRetries,
+  greenCiLanes,
+  groupsHolding,
+  runFlakeTally,
   quarantineRows,
   quarantineSchemaKeys,
   formatIssueBody,
@@ -340,7 +346,7 @@ test("tallyEvents keeps the distinct branches a test failed on", () => {
   assert.deepEqual(rows[0].branches, ["cursor/p", "cursor/q"]);
 });
 
-test("proposeRows: a pass-on-retry in 2 runs or a first-try fail on 3 branches is proposed; one branch's red is not", () => {
+test("proposeRows: a pass-on-retry in 2 runs, or a fail on 3 branches with a pass on retry, is proposed; one branch's red is not", () => {
   assert.equal(PROPOSE_FLAKY_RUNS, 2);
   assert.equal(PROPOSE_FAIL_BRANCHES, 3);
   const rows = tallyEvents([
@@ -349,6 +355,7 @@ test("proposeRows: a pass-on-retry in 2 runs or a first-try fail on 3 branches i
     { spec: "tests/specs/hud-layout.spec.js", title: "u", kind: "fail", runId: 3, branch: "p" },
     { spec: "tests/specs/hud-layout.spec.js", title: "u", kind: "fail", runId: 4, branch: "q" },
     { spec: "tests/specs/hud-layout.spec.js", title: "u", kind: "fail", runId: 5, branch: "r" },
+    { spec: "tests/specs/hud-layout.spec.js", title: "u", kind: "flaky", runId: 9, branch: "r" },
     { spec: "tests/specs/menu-baseline.spec.js", title: "v", kind: "fail", runId: 6, branch: "p" },
     { spec: "tests/specs/menu-baseline.spec.js", title: "v", kind: "fail", runId: 7, branch: "p" },
     { spec: "tests/specs/agent-view.spec.js", title: "w", kind: "flaky", runId: 8, branch: "p" },
@@ -356,7 +363,117 @@ test("proposeRows: a pass-on-retry in 2 runs or a first-try fail on 3 branches i
   const p = proposeRows(rows);
   assert.deepEqual(p.map((r) => r.spec).sort(), ["tests/specs/hud-layout.spec.js", "tests/specs/smoke.spec.js"]);
   assert.match(p.find((r) => r.spec.endsWith("smoke.spec.js")).reason, /passed only on retry in 2 run/);
-  assert.match(p.find((r) => r.spec.endsWith("hud-layout.spec.js")).reason, /3 branches \(p, q, r\)/);
+  assert.equal(p.find((r) => r.spec.endsWith("hud-layout.spec.js")).reason, "failed first-try on 3 branches (p, q, r) and passed on retry in 1 run(s)");
+  assert.deepEqual(bugRows(rows), [], "a pass on retry, or one branch's red, is not on the bug list");
+});
+
+/** The non-empty lines under one `## ` heading of a report (heading included), or [] when it is absent. */
+const section = (md, heading) => (md.split(/\n(?=## |Re-run by hand)/).find((part) => part.startsWith(`## ${heading}`)) || "").split("\n").filter(Boolean);
+
+test("#14325: red on 3 branches with no pass on retry is one bug row, never a proposal or a quarantine row", () => {
+  const spec = "tests/specs/phone-shipped-defaults.spec.js";
+  const at = (retried) => tallyEvents(["p", "q", "r"].map((branch, i) =>
+    ({ spec, title: "fits", kind: "fail", runId: i + 1, branch, ...(retried[i] === undefined ? {} : { retried: retried[i] }) })));
+  const rows = at([false, false, false]);   // three --retries=0 legs
+  assert.deepEqual([proposeRows(rows), quarantineRows(proposeRows(rows)), baseRedRows(rows).length], [[], [], 1]);
+  assert.deepEqual(bugRows(rows).map((b) => [b.spec, b.reason]),
+    [[spec, "failed on 3 branches (p, q, r), no pass on retry; no retry was tried"]]);
+  const why = "failed on 3 branches (p, q, r), no pass on retry";
+  assert.equal(bugRows(at([true, false, true]))[0].reason, `${why}; no retry was tried in 1 of 3 failures`);
+  assert.equal(bugRows(at([true, true, true]))[0].reason, why);
+  assert.equal(bugRows(at([]))[0].reason, why, "a source that does not say claims nothing");
+  const body = formatIssueBody(rows, { proposals: proposeRows(rows), bugs: bugRows(rows) });
+  assert.equal(section(body, "Proposed quarantine rows").length, 2, "the heading and its None line: no row, no JSON");
+  assert.deepEqual(section(body, "Fails every time"), ["## Fails every time, treat as a bug (1)", `- \`${spec}\` › fits — ${why}; no retry was tried`]);
+  assert.deepEqual(section(body, "Quarantined retries"), [], "no green read, no section");
+});
+
+test("#14325: the live log says whether a failure had a retry", () => {
+  const [c] = PAREN;
+  assert.deepEqual(parseLiveLogFlakes(reporterLog([c]), 1).map((e) => e.retried), [false]);
+  assert.deepEqual(parseLiveLogFlakes(reporterLog([c], { statuses: ["failed", "failed"] }), 1).map((e) => [e.kind, e.retried]), [["fail", true]]);
+});
+
+// ── #14325 member 2: a quarantined test's retries on green runs ──────────
+const Q_ROW = { spec: "tests/specs/garage-out-before-card.spec.js", title: "garage-out › Data Hub JUMP IN" };
+const Q_LOG = ["2026-12-20T02:12:40.5Z [02:12:40] = FLAKY: 1 test(s) passed only on retry (deterministic suite — investigate)",
+  `2026-12-20T02:12:40.5Z              quarantined  ${Q_ROW.spec} › ${Q_ROW.title}`,
+  "2026-12-20T02:12:40.5Z [02:12:40] = run passed  (224/216 done, 0 failed, 0 skipped)"].join("\n");
+const Q_GROUPS = { "test:car": { kind: "browser", files: ["tests/specs/garage-*.spec.js"] }, "test:ui": { kind: "browser", files: ["tests/specs/hud.spec.js"] } };
+const Q_LEG = "Selected specs (change-aware gate) (oversize-garage-out-before-card-1of2, tests/specs/garage-out-...";
+
+/** GitHub with one green train run (a quarantined leg), one green PR run and `sweeps` green sweeps. */
+function greenHooks({ sweeps = 0, log = Q_LOG } = {}) {
+  const calls = [];
+  const json = (o) => ({ status: 200, arrayBuffer: async () => Buffer.from(typeof o === "string" ? o : JSON.stringify(o)) });
+  setFlakeTallyTestHooks({ delay: async () => {}, fetch: async (url) => {
+    calls.push(url);
+    if (/actions\/runs\?status=failure/.test(url)) return json({ workflow_runs: [] });
+    if (/tip-sweep\.yml\/runs\?status=success/.test(url)) return json({ workflow_runs: Array.from({ length: sweeps }, (_, i) => ({ id: 100 + i })) });
+    if (/ci\.yml\/runs\?status=success/.test(url)) return json({ workflow_runs: [{ id: 7, head_branch: "claude/x" }, { id: 8, head_branch: "train/20261221T1" }] });
+    if (/runs\/8\/artifacts/.test(url)) return json({ artifacts: [{ name: "spec-timings-junit-selected-oversize-garage-out-before-card-1of2-10" }, { name: "spec-timings-junit-selected-packed-1-2" }] });
+    if (/runs\/8\/jobs/.test(url)) return json({ jobs: [{ id: 81, name: "Selected specs (change-aware gate) (packed-1, tests/specs/a.spec.js)", conclusion: "success" }, { id: 82, name: Q_LEG, conclusion: "success" }] });
+    if (/runs\/1\d\d\/jobs/.test(url)) return json({ jobs: [{ id: 91, name: "sweep ui 2/4", conclusion: "success" }, { id: 92, name: "sweep car", conclusion: "success" }] });
+    if (/jobs\/(82|92)\/logs/.test(url)) return json(log);
+    throw new Error(`unexpected ${url}`);
+  } });
+  return calls;
+}
+
+test("#14325: one green run with a quarantined retry counts 1; only lanes that can hold the row are read", async () => {
+  try {
+    let calls = greenHooks();
+    const g = await collectQuarantinedRetries({ token: "t", quarantine: [Q_ROW], groups: Q_GROUPS });
+    assert.deepEqual(g.rows, [{ ...Q_ROW, retries: 1, legs: 1 }]);
+    assert.deepEqual([g.calls, calls.length, g.capped, g.notes], [5, 5, false, []], "2 run lists, artifacts, jobs, 1 log");
+    assert.equal(calls.filter((u) => u.split("/").includes("7")).length, 0, "a PR-branch run is not read");
+
+    greenHooks({ sweeps: 1 });
+    assert.deepEqual((await collectQuarantinedRetries({ token: "t", quarantine: [Q_ROW], groups: Q_GROUPS })).rows, [{ ...Q_ROW, retries: 2, legs: 2 }], "a green sweep of its group counts too");
+
+    greenHooks({ log: Q_LOG.replace("quarantined ", "unlisted    ") });
+    assert.deepEqual((await collectQuarantinedRetries({ token: "t", quarantine: [Q_ROW], groups: Q_GROUPS })).rows, [{ ...Q_ROW, retries: 0, legs: 1 }]);
+
+    calls = greenHooks();
+    const none = await collectQuarantinedRetries({ token: "t", quarantine: [], groups: Q_GROUPS });
+    assert.deepEqual([none.rows, none.calls, calls], [[], 0, []], "no quarantine rows: no API call");
+
+    calls = greenHooks({ sweeps: 30 });
+    const capped = await collectQuarantinedRetries({ token: "t", quarantine: [Q_ROW], groups: Q_GROUPS, cap: 6 });
+    assert.deepEqual([capped.calls, calls.length, capped.capped], [6, 6, true]);
+    assert.equal(section(formatIssueBody([], { green: capped }), "Quarantined retries").at(-1), "**Partial read:** the 6-call cap was reached, so each count is a minimum.");
+  } finally { setFlakeTallyTestHooks(); }
+});
+
+test("#14325: the daily tally reports the green-run count; --base-red never reads green runs", async () => {
+  const workDir = mkTmpDir("flake-tally-");
+  const saved = { s: process.env.GITHUB_STEP_SUMMARY, o: process.env.GITHUB_OUTPUT };
+  delete process.env.GITHUB_STEP_SUMMARY; delete process.env.GITHUB_OUTPUT;
+  try {
+    let calls = greenHooks();
+    const r = await runFlakeTally(["--events", "all", "--propose", "--work-dir", workDir], { token: "t", quarantine: [Q_ROW] });
+    assert.equal(section(r.text, "Quarantined retries").at(-1), `- \`${Q_ROW.spec}\` › ${Q_ROW.title} — 1 pass(es) on retry in 1 green leg(s) read`);
+    calls = greenHooks();
+    const empty = await runFlakeTally(["--events", "all", "--propose", "--work-dir", workDir], { token: "t", quarantine: [] });
+    assert.deepEqual([calls.length, section(empty.text, "Quarantined retries")], [1, []], "an empty ledger adds no call: the failed-run list only");
+    calls = greenHooks();
+    await runFlakeTally(["--base-red", "--work-dir", workDir], { token: "t", quarantine: [Q_ROW] });
+    assert.equal(calls.length, 1);
+  } finally {
+    setFlakeTallyTestHooks();
+    for (const [k, v] of [["GITHUB_STEP_SUMMARY", saved.s], ["GITHUB_OUTPUT", saved.o]]) if (v !== undefined) process.env[k] = v;
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("#14325: lane names match the real legs, and a spec whose name starts the same does not", () => {
+  const [lane] = greenCiLanes([Q_ROW.spec]);
+  const art = (n) => lane.artifact.test(`spec-timings-junit-selected-${n}`);
+  assert.deepEqual(["oversize-garage-out-before-card-17", "oversize-garage-out-before-card-1of2-25", "oversize-garage-out-before-card-more-3", "packed-1-26"].map(art), [true, true, false, false]);
+  const smoke = greenCiLanes(["tests/specs/smoke.spec.js"], true)[1];
+  assert.deepEqual([lane.job.test(Q_LEG), smoke.job.test("Smoke (page boots, __apex responds) (1)")], [true, true]);
+  const groups = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups;
+  assert.notEqual(groupsHolding([Q_ROW.spec], groups).indexOf("car"), -1);
 });
 
 test("quarantineRows follows the ledger's shape: legacy spec rows, or #2280's exact-title rows with evidence and expiry", () => {
@@ -734,8 +851,8 @@ test("node jobs count: tooling-fast FAIL blocks become first-try fails on the un
     "2026-10-26T16:28:03.1Z   | not ok 9 - an unattributed TAP line is ignored",
   ].join("\n");
   assert.deepEqual(parseNodeLogFails(log, 7), [
-    { spec: "tests/unit/census-verdict.test.mjs", title: "census gate repo cleans up", kind: "fail", runId: 7 },
-    { spec: "tests/unit/cross-tool-guards.test.mjs", title: "deny beats allow", kind: "fail", runId: 7 },
+    { spec: "tests/unit/census-verdict.test.mjs", title: "census gate repo cleans up", kind: "fail", runId: 7, retried: false },
+    { spec: "tests/unit/cross-tool-guards.test.mjs", title: "deny beats allow", kind: "fail", runId: 7, retried: false },
   ]);
   // NODE_JOB / BROWSER_JOB are the subject here: every job name is classified exactly once.
   const names = ["Structural guards (tooling B)", "Pure-node unit suites (vm-a1)", "ci / Parts option-resolution census", "Smoke (page boots, __apex responds)", "Selected specs (change-aware gate) (selected-2)"];

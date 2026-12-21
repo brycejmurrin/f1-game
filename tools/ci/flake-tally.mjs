@@ -29,8 +29,11 @@
  * jobs (one jobs call + one log per red browser job, not an artifact per
  * leg: a day is ~1,300 runs and the token has ~1,000 requests an hour), and
  * `proposeRows()` names the repeat offenders — a test that passed on retry in
- * ≥ 2 runs, or failed on ≥ 3 distinct branches (a red that follows the test,
- * not the change). `.github/workflows/flake-tally.yml` runs it daily and keeps
+ * ≥ 2 runs, or failed on ≥ 3 distinct branches and passed on retry at least
+ * once. One that failed on ≥ 3 branches with no pass on retry is a bug, not a
+ * flake: `bugRows()` lists it apart, never as a quarantine row (#14325).
+ * GREEN runs hide only a QUARANTINED test's retries; `collectQuarantinedRetries()`
+ * counts those while the ledger has rows. `.github/workflows/flake-tally.yml` runs it daily and keeps
  * one open issue; the quarantine file itself stays a human/agent commit, so
  * the ledger keeps an owner and an evidence URL (AGENTS.md §Coordination).
  *   node tools/ci/flake-tally.mjs --runs 7
@@ -58,7 +61,7 @@ const MAX_ALL_RUNS = 400;
 const MAX_ALL_PAGES = 15;
 /** proposeRows: a test that passed only on retry in this many runs is a flake. */
 export const PROPOSE_FLAKY_RUNS = 2;
-/** proposeRows: a test that failed on this many distinct branches follows the test, not the change. */
+/** proposeRows / bugRows: a test that failed on this many distinct branches follows the test, not the change. */
 export const PROPOSE_FAIL_BRANCHES = 3;
 export const ISSUE_TITLE = "Flaky tests (daily tally)";
 const ISSUE_LABEL = "flaky";
@@ -66,6 +69,10 @@ export const ISSUE_MARKER = "<!-- flake-tally: rewritten daily by .github/workfl
 export const ARTIFACT_PREFIX = "playwright-artifacts-";
 /** --base-red (2026-10-16 CI jobs review): a spec red on UNRELATED diffs within a short window is the base's, not a branch's. */
 const BASE_RED_HOURS = 3;
+/** #14325: most API requests one daily run spends on green runs (quarantined retries); a retried request counts once. */
+export const GREEN_CALL_CAP = 200;
+/** The sweep workflow: its green runs can hold a quarantined retry (playwright.config.js gives CI one retry). */
+const SWEEP_WORKFLOW_FILE = "tip-sweep.yml";
 /** This workflow's file: --since-last-success reads its own run history. */
 export const TALLY_WORKFLOW_FILE = "flake-tally.yml";
 /** --since-last-success: the window when no earlier successful base-red run is found (or the lookup fails). */
@@ -87,10 +94,11 @@ export const BASE_RED_MARKER = "<!-- flake-tally base-red: rewritten every 2 h b
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const API = API_ROOT;
 
-/** @typedef {{ spec: string, title: string, kind: "fail"|"flaky", runId: number|string, branch?: string }} FlakeEvent */
+/** @typedef {{ spec: string, title: string, kind: "fail"|"flaky", runId: number|string, branch?: string, retried?: boolean }} FlakeEvent */
+/** `retried` (a `fail` only): true = a retry ran and failed too, false = no retry was tried; absent = the source does not say. */
 /** `branches`: every branch the test failed first-try or passed only on retry on (display); `failBranches`: only the
  *  branches where it stayed red (#9848 m2: the first-try failure thresholds count these, never a retry-pass). */
-/** @typedef {{ test: string, spec: string, fails: number, flakyPasses: number, runsSeen: number, lastSeenRunId: number|string, branches: string[], failBranches: string[] }} TallyRow */
+/** @typedef {{ test: string, spec: string, fails: number, flakyPasses: number, runsSeen: number, lastSeenRunId: number|string, branches: string[], failBranches: string[], noRetryFails: number }} TallyRow */
 
 // ── pure parsers (unit-tested) ─────────────────────────────────────────────
 
@@ -120,7 +128,9 @@ export function parseReportJson(report, runId) {
       if (!title) continue;
       const outcome = t.outcome || t.status;
       if (outcome === "flaky") out.push({ spec, title, kind: "flaky", runId });
-      else if (outcome === "unexpected") out.push({ spec, title, kind: "fail", runId });
+      else if (outcome === "unexpected") {
+        out.push({ spec, title, kind: "fail", runId, ...(Array.isArray(t.results) ? { retried: t.results.length > 1 } : {}) });
+      }
     }
   }
   return out;
@@ -189,12 +199,14 @@ export function readZipEntry(buf, entryName) {
  *   x FAIL   N/M spec › title (1.2s)
  * Only that terminal duration is dropped: a title may hold parentheses of its
  * own ("… (large)" / "… (larger)"), and cutting at the first one merged them (#14112).
+ * A failed attempt with a retry queued prints `! retry` first, so an `x FAIL` with none before it had no retry.
  */
 export function parseLiveLogFlakes(text, runId) {
   /** @type {FlakeEvent[]} */
   const out = [];
   const lines = String(text || "").split("\n");
   let inFlaky = false;
+  const queued = new Set();   // "spec › title" of every `! retry` line so far
   for (const raw of lines) {
     const line = raw.replace(/^\S+Z\s/, ""); // Actions timestamp prefix
     if (/=\s*FLAKY:/i.test(line)) {
@@ -212,6 +224,8 @@ export function parseLiveLogFlakes(text, runId) {
         inFlaky = false;
       }
     }
+    const again = /!\s+retry\s+\d+\/\d+\s+(\S.*?\s+›\s+.+)\s+\(\d+(?:\.\d+)?s\)\s*$/.exec(line);
+    if (again) queued.add(again[1]);
     const fail = /x\s+FAIL\s+\d+\/\d+\s+(\S.*?)\s+›\s+(.+)\s+\(\d+(?:\.\d+)?s\)\s*$/.exec(line);
     if (fail) {
       const spec = normaliseSpec(fail[1]);
@@ -219,8 +233,19 @@ export function parseLiveLogFlakes(text, runId) {
       // describe repeats its file; its FLAKY row does not. Drop it so both join.
       const [first, ...rest] = fail[2].trim().split(" › ");
       const repeated = rest.length > 0 && isSpecFile(first) && normaliseSpec(first) === spec;
-      out.push({ spec, title: repeated ? rest.join(" › ") : fail[2].trim(), kind: "fail", runId });
+      out.push({ spec, title: repeated ? rest.join(" › ") : fail[2].trim(), kind: "fail", runId,
+        retried: queued.has(`${fail[1]} › ${fail[2]}`) });
     }
+  }
+  return out;
+}
+
+/** The `quarantined  spec › title` rows of a log's `= FLAKY` blocks: retries the ledger excused. */
+export function parseQuarantinedRetries(text) {
+  const out = [];
+  for (const raw of String(text || "").split("\n")) {
+    const m = /^\s+quarantined\s+(\S.*?)\s+›\s+(.+?)\s*$/.exec(raw.replace(/^\S+Z\s/, ""));
+    if (m) out.push({ spec: normaliseSpec(m[1]), title: m[2] });
   }
   return out;
 }
@@ -233,7 +258,7 @@ export function parseLiveLogFlakes(text, runId) {
  * echo its TAP as `[<tag>]   | not ok k - <title>`; each such pair is a
  * first-try `fail` on that unit file. Node tests have no retry, so a node
  * "flake" shows up the way base-red does: the same title failing on several
- * branches (proposeRows' failBranches rule).
+ * branches (bugRows).
  */
 export function parseNodeLogFails(text, runId) {
   /** @type {FlakeEvent[]} */
@@ -244,7 +269,7 @@ export function parseNodeLogFails(text, runId) {
     const head = /^\[[\w:-]+\]\s+FAIL\s+\d+\/\d+\s+(tests\/\S+\.test\.[cm]?js)\b/.exec(line);
     if (head) { file = head[1]; continue; }
     const sub = /^\[[\w:-]+\]\s+\|\s+not ok \d+ - (.+?)\s*$/.exec(line);
-    if (sub && file) { out.push({ spec: file, title: sub[1], kind: "fail", runId }); continue; }
+    if (sub && file) { out.push({ spec: file, title: sub[1], kind: "fail", runId, retried: false }); continue; }
     if (/^\[[\w:-]+\]\s+(PASS|FAIL|ok)\b/.test(line)) file = null;
   }
   return out;
@@ -296,11 +321,11 @@ export function tallyEvents(events) {
     const key = JSON.stringify([e.spec, e.title]);
     let row = map.get(key);
     if (!row) {
-      row = { spec: e.spec, title: e.title, fails: 0, flakyPasses: 0, runs: new Set(), branches: new Set(), failBranches: new Set(), last: e.runId };
+      row = { spec: e.spec, title: e.title, fails: 0, flakyPasses: 0, runs: new Set(), branches: new Set(), failBranches: new Set(), noRetryFails: 0, last: e.runId };
       map.set(key, row);
     }
     if (e.kind === "flaky") row.flakyPasses++;
-    else if (e.kind === "fail") row.fails++;
+    else if (e.kind === "fail") { row.fails++; if (e.retried === false) row.noRetryFails++; }
     else continue;
     row.runs.add(String(e.runId));
     if (e.branch) row.branches.add(String(e.branch));
@@ -324,6 +349,7 @@ export function tallyEvents(events) {
     lastSeenRunId: r.last,
     branches: [...r.branches].sort(),
     failBranches: [...r.failBranches].sort(),
+    noRetryFails: r.noRetryFails,
   }));
   rows.sort((a, b) =>
     (b.fails + b.flakyPasses) - (a.fails + a.flakyPasses)
@@ -338,15 +364,48 @@ export function tallyEvents(events) {
  * The repeat offenders: rows worth a quarantine proposal. A pass-on-retry in
  * PROPOSE_FLAKY_RUNS runs is a flake by definition; a first-try failure on
  * PROPOSE_FAIL_BRANCHES distinct branches follows the test, not any one
- * change. A row that only fails on one branch is that branch's regression and
- * is NOT proposed.
+ * change, and is a flake only when a retry also passed in the window (#14325:
+ * phone-shipped-defaults failed the same way on 5 trains, a real layout bug).
+ * A row that only fails on one branch is that branch's regression and is NOT
+ * proposed.
  * @param {TallyRow[]} rows
  */
 export function proposeRows(rows, { flakyRuns = PROPOSE_FLAKY_RUNS, failBranches = PROPOSE_FAIL_BRANCHES } = {}) {
-  return (rows || []).filter((r) => r.flakyPasses >= flakyRuns || (r.failBranches || []).length >= failBranches)
+  return (rows || []).filter((r) => r.flakyPasses >= flakyRuns || (r.flakyPasses > 0 && (r.failBranches || []).length >= failBranches))
     .map((r) => ({ ...r, reason: r.flakyPasses >= flakyRuns
       ? `passed only on retry in ${r.flakyPasses} run(s)`
-      : `failed first-try on ${r.failBranches.length} branches (${r.failBranches.slice(0, 4).join(", ")})` }));
+      : `failed first-try on ${failedOn(r)} and passed on retry in ${r.flakyPasses} run(s)` }));
+}
+
+const failedOn = (r) => `${r.failBranches.length} branches (${r.failBranches.slice(0, 4).join(", ")})`;
+
+/**
+ * "Fails every time, treat as a bug" (#14325): red on PROPOSE_FAIL_BRANCHES or
+ * more branches with no pass on retry in the window. Never a quarantine row.
+ * Most legs run --retries=0, so the reason says when no retry was tried.
+ * @param {TallyRow[]} rows
+ */
+export function bugRows(rows, { failBranches = PROPOSE_FAIL_BRANCHES } = {}) {
+  return (rows || []).filter((r) => !r.flakyPasses && (r.failBranches || []).length >= failBranches)
+    .map((r) => ({ ...r, reason: `failed on ${failedOn(r)}, no pass on retry`
+      + (!r.noRetryFails ? "" : r.noRetryFails >= r.fails ? "; no retry was tried" : `; no retry was tried in ${r.noRetryFails} of ${r.fails} failures`) }));
+}
+
+/** Markdown for the bug list (issue body and stdout share it). */
+function formatBugSection(bugs) {
+  return [`## Fails every time, treat as a bug (${bugs.length})`, "",
+    ...(bugs.length ? bugs.map((b) => `- \`${b.spec}\` › ${b.test} — ${b.reason}`)
+      : [`None: no test failed on ≥ ${PROPOSE_FAIL_BRANCHES} branches without a pass on retry.`])];
+}
+
+/** Markdown for the green-run read, or [] when it was not made (no quarantine rows). */
+function formatGreenSection(green) {
+  if (!green || !green.rows.length) return [];
+  return ["## Quarantined retries on green runs", "",
+    `Green \`tip-sweep.yml\` runs and green train / deploy-branch \`ci.yml\` runs: ${green.runsRead} run(s), ${green.legs} leg log(s), ${green.calls} API call(s). Green PR-branch runs are not read.`, "",
+    ...green.rows.map((r) => `- \`${r.spec}\` › ${r.title} — ${r.retries} pass(es) on retry in ${r.legs} green leg(s) read`),
+    ...(green.capped ? ["", `**Partial read:** the ${green.cap}-call cap was reached, so each count is a minimum.`] : []),
+    ...(green.notes.length ? ["", `**Partial read:** ${green.notes.length} read(s) failed, so each count is a minimum: ${green.notes.slice(0, 5).join("; ")}.`] : [])];
 }
 
 /**
@@ -512,7 +571,7 @@ export function quarantineSchemaKeys(file = path.join(ROOT, "tests/data/flaky-qu
 }
 
 /** The issue body: marker, the table, the proposals, how to act. */
-export function formatIssueBody(rows, { runsExamined = 0, days = DEFAULT_DAYS, proposals = [], quarantine = [], now = new Date(), unread = 0 } = {}) {
+export function formatIssueBody(rows, { runsExamined = 0, days = DEFAULT_DAYS, proposals = [], bugs = [], quarantine = [], green = null, now = new Date(), unread = 0 } = {}) {
   const lines = [ISSUE_MARKER, "",
     `Every FAILED \`ci.yml\` and \`pages.yml\` run of the last ${days} day(s), read ${now.toISOString().slice(0, 16)}Z: **${runsExamined}** runs (a green run holds no unquarantined flake under APEX_FAIL_ON_FLAKY=1; cancelled runs skipped; at most ${MAX_ALL_RUNS}).`,
     ...(unread ? [`**Partial read:** ${unread} run(s) or run-list page(s) were not read in full (notes in the workflow log), so this table is not an exhaustive scan of the window.`] : []),
@@ -525,11 +584,14 @@ export function formatIssueBody(rows, { runsExamined = 0, days = DEFAULT_DAYS, p
   }
   if (!rows.length) lines.push("| (no failures or retries in the window) | | | | | | |");
   lines.push("", `## Proposed quarantine rows (${proposals.length})`, "");
-  if (!proposals.length) lines.push("None: no test passed only on retry in ≥ 2 runs or failed first-try on ≥ 3 branches.");
+  if (!proposals.length) lines.push("None: no test passed only on retry in ≥ 2 runs, or failed first-try on ≥ 3 branches and passed on a retry.");
   for (const p of proposals) lines.push(`- \`${p.spec}\` › ${p.test} — ${p.reason}`);
   if (quarantine.length) {
     lines.push("", "Rows in the ledger's current shape (`tests/data/flaky-quarantine.json`; a PR adds them with an owner and the evidence run — never a silent add, AGENTS.md rule 9):", "", "```json", JSON.stringify(quarantine, null, 2), "```");
   }
+  lines.push("", ...formatBugSection(bugs));
+  const greenLines = formatGreenSection(green);
+  if (greenLines.length) lines.push("", ...greenLines);
   lines.push("", `Re-run by hand: \`node tools/ci/flake-tally.mjs --events all --days ${days} --propose\`. A row that fails on ONE branch only is that branch's regression: fix it there.`);
   return lines.join("\n");
 }
@@ -561,6 +623,118 @@ export async function listAllRuns({ days = DEFAULT_DAYS, token, now = new Date()
     if (batch.length < 100) return { runs };
   }
   return { runs, incomplete: runs.length >= maxRuns ? `runs: ${maxRuns}-run cap reached` : `runs: ${maxPages}-page cap reached` };
+}
+
+/** The rows of tests/data/flaky-quarantine.json, one per exact spec + title (expired rows too: their count is read at review). */
+export function readQuarantineRows(file = path.join(ROOT, "tests/data/flaky-quarantine.json")) {
+  try {
+    const seen = new Map();
+    for (const r of JSON.parse(fs.readFileSync(file, "utf8")).quarantine || []) {
+      if (r?.spec && r?.title) seen.set(JSON.stringify([r.spec, r.title]), { spec: r.spec, title: r.title });
+    }
+    return [...seen.values()];
+  } catch { return []; }
+}
+
+const reEscape = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Names (without `test:`) of the browser groups in tests/groups.json that hold any of `specs`; `*` is the only glob used there. */
+export function groupsHolding(specs, groups) {
+  return Object.entries(groups || {}).filter(([, g]) => g?.kind === "browser" && (g.files || []).some((f) => {
+    const re = new RegExp(`^${String(f).split("*").map(reEscape).join("[^/]*")}$`);
+    return specs.some((s) => re.test(s));
+  })).map(([name]) => name.replace(/^test:/, ""));
+}
+
+/**
+ * Where a quarantined spec's retry can hide in a green ci.yml run: its own `oversize-<spec>` leg (select-specs
+ * shards(): the only `selected` leg with a retry), or the smoke job when the smoke group holds the spec.
+ * `artifact` matches the junit a green leg uploads, `job` the leg's job name.
+ */
+export function greenCiLanes(specs, smoke = false) {
+  const bases = [...new Set(specs.map((s) => reEscape(path.basename(s, ".spec.js"))))].join("|");
+  const lanes = [{ artifact: new RegExp(`^spec-timings-junit-selected-oversize-(?:${bases})(?:-\\d+of\\d+)?(?:-\\d+)?-\\d+$`),
+    job: new RegExp(`\\(oversize-(?:${bases})(?:-\\d+of\\d+)?(?:-\\d+)?,`) }];
+  if (smoke) lanes.push({ artifact: /^spec-timings-junit-smoke-\d+$/, job: /^(?:ci \/ )?Smoke\b/ });
+  return lanes;
+}
+
+/**
+ * #14325: a quarantined test's passes on retry on GREEN runs. APEX_FAIL_ON_FLAKY=1 reds a run on any other retry, so
+ * these are the only ones a green run hides. Playwright's junit does not record a retry that passed, so the source is
+ * the `quarantined` line of the leg's log; the artifact list (one call a run) says which runs have such a leg.
+ * Read: tip-sweep.yml runs, then ci.yml runs of trains and the deploy branch, newest first. PR-branch runs are not
+ * read (0 of 310 held a quarantined leg on 2026-12-21, against 9 of 41 here). At most `cap` requests; none with no rows.
+ * -> { rows: [{ spec, title, retries, legs }], runsRead, legs, calls, cap, capped, notes }
+ */
+export async function collectQuarantinedRetries({ token, days = DEFAULT_DAYS, now = new Date(), cap = GREEN_CALL_CAP,
+  quarantine = readQuarantineRows(), groups = null } = {}) {
+  const out = { rows: quarantine.map((r) => ({ ...r, retries: 0, legs: 0 })), runsRead: 0, legs: 0, calls: 0, cap, capped: false, notes: [] };
+  if (!quarantine.length) return out;
+  if (!groups) {
+    try { groups = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups; }
+    catch (e) { out.notes.push(`tests/groups.json: ${e.message}`); groups = {}; }
+  }
+  const specs = [...new Set(quarantine.map((r) => r.spec))];
+  const since = encodeURIComponent(">=" + new Date(now.getTime() - days * 864e5).toISOString().slice(0, 19) + "Z");
+  /** One budgeted GET; null when the cap is reached or the read failed (noted). `key`: the list the answer must hold. */
+  const get = async (what, pathQs, key) => {
+    if (out.calls >= cap) { out.capped = true; return null; }
+    out.calls++;
+    const r = await githubApi("GET", pathQs, { token, raw: !key });
+    const why = r.error || (key && !Array.isArray(r.json?.[key]) ? "malformed response" : null);
+    if (why) { out.notes.push(`${what}: ${why}`); return null; }
+    return key ? r.json[key] : r.text || "";
+  };
+  /** Every page of a list, until a short page or `done(items)`. */
+  const pages = async (what, pathQs, key, per, done = () => false) => {
+    const items = [];
+    for (let page = 1; ; page++) {
+      const got = await get(`${what} page ${page}`, `${pathQs}per_page=${per}&page=${page}`, key);
+      if (got) items.push(...got);
+      if (!got || got.length < per || done(items)) return items;
+    }
+  };
+  const readLegs = async (run, jobs, specsOf) => {
+    for (const job of jobs) {
+      const text = await get(`log ${job.id}`, `actions/jobs/${job.id}/logs`, null);
+      if (text === null) continue;
+      out.legs++;
+      const hits = new Set(parseQuarantinedRetries(text).map((h) => JSON.stringify([h.spec, h.title])));
+      for (const row of out.rows) {
+        if (!specsOf(job).includes(row.spec)) continue;
+        row.legs++;
+        if (hits.has(JSON.stringify([row.spec, row.title]))) row.retries++;
+      }
+    }
+  };
+
+  const swept = groupsHolding(specs, groups);
+  if (swept.length) {
+    const sweepJob = new RegExp(`^sweep (${swept.map(reEscape).join("|")})(?: \\d+/\\d+)?$`);
+    const inGroup = new Map(swept.map((g) => [g, specs.filter((s) => groupsHolding([s], { [`test:${g}`]: groups[`test:${g}`] }).length)]));
+    for (const run of await pages("tip-sweep runs", `actions/workflows/${SWEEP_WORKFLOW_FILE}/runs?status=success&created=${since}&`, "workflow_runs", 100)) {
+      if (out.capped) break;
+      const jobs = await pages(`run ${run.id} jobs`, `actions/runs/${run.id}/jobs?`, "jobs", JOBS_PAGE);
+      out.runsRead++;
+      await readLegs(run, jobs.filter((j) => j.conclusion === "success" && sweepJob.test(j.name)), (j) => inGroup.get(sweepJob.exec(j.name)[1]));
+    }
+  }
+
+  const smokeSpecs = specs.filter((s) => groupsHolding([s], { "test:smoke": groups["test:smoke"] }).length);
+  const lanes = greenCiLanes(specs, smokeSpecs.length > 0);
+  const ci = out.capped ? [] : await pages("ci runs", `actions/workflows/${WORKFLOW_FILE}/runs?status=success&created=${since}&`, "workflow_runs", 100);
+  for (const run of ci.filter((r) => r.head_branch === DEPLOY_BRANCH || /^train\//.test(String(r.head_branch || "")))) {
+    if (out.capped) break;
+    const arts = await pages(`run ${run.id} artifacts`, `actions/runs/${run.id}/artifacts?`, "artifacts", 100);
+    out.runsRead++;
+    const want = new Set(arts.map((a) => String(a.name)).filter((n) => lanes.some((l) => l.artifact.test(n)))).size;
+    if (!want) continue;
+    const isLeg = (j) => j.conclusion === "success" && lanes.some((l) => l.job.test(j.name));
+    const jobs = (await pages(`run ${run.id} jobs`, `actions/runs/${run.id}/jobs?`, "jobs", JOBS_PAGE, (js) => js.filter(isLeg).length >= want)).filter(isLeg);
+    await readLegs(run, jobs, (j) => lanes[1]?.job.test(j.name) ? smokeSpecs : specs.filter((s) => greenCiLanes([s])[0].job.test(j.name)));
+  }
+  return out;
 }
 
 /** Create or rewrite the one open `flaky`-labelled issue whose body starts with ISSUE_MARKER. */
@@ -847,9 +1021,13 @@ to stdout and appends it to $GITHUB_STEP_SUMMARY when set.
 
 --events all   every FAILED ci.yml / pages.yml run of the last --days N
                (default ${DEFAULT_DAYS}) on any branch, newest ${MAX_ALL_RUNS} at most;
-               only the logs of its failed browser and node jobs are read
+               only the logs of its failed browser and node jobs are read.
+               While the quarantine ledger has rows, green tip-sweep, train
+               and deploy-branch runs are read too, for its tests' retries
+               (at most ${GREEN_CALL_CAP} API calls)
 --propose      also print the repeat offenders as quarantine rows (JSON) in
-               the ledger's current shape; nothing is written
+               the ledger's current shape, and apart from them the tests
+               that fail every time (a bug, never a row); nothing is written
 --issue        create or rewrite the open \`${ISSUE_LABEL}\`-labelled issue
                "${ISSUE_TITLE}" with the table and the proposals
 --base-red     (implies --events all) read the last --hours N (default ${BASE_RED_HOURS}) and name the specs
@@ -889,7 +1067,7 @@ function parseArgs(argv) {
   };
 }
 
-export async function runFlakeTally(argv = process.argv.slice(2), { token } = {}) {
+export async function runFlakeTally(argv = process.argv.slice(2), { token, quarantine: ledger = undefined } = {}) {
   const args = parseArgs(argv);
   if (args.help) return { code: 0, text: USAGE };
   const auth = token !== undefined ? token : githubToken();
@@ -946,15 +1124,19 @@ export async function runFlakeTally(argv = process.argv.slice(2), { token } = {}
     return { code: issue && issue.error ? 3 : 0, text, suspects, issue, runsExamined: runs.length, notes: runNotes, complete, scan: scanNote, hours: args.hours };
   }
   const proposals = args.propose || args.issue ? proposeRows(rows) : [];
+  const bugs = args.propose || args.issue ? bugRows(rows) : [];
+  const green = args.all ? await collectQuarantinedRetries({ token: auth, days: args.days, quarantine: ledger }) : null;
   const quarantine = proposals.length ? quarantineRows(proposals, { schemaKeys: quarantineSchemaKeys() }) : [];
   let md = formatMarkdownTable(rows, { runsExamined: runs.length, days: args.all ? args.days : null }) + notesText;
   if (args.propose) md += `\n## Proposed quarantine rows (${proposals.length})\n\n` + (proposals.length
     ? proposals.map((p) => `- \`${p.spec}\` › ${p.test} — ${p.reason}`).join("\n") + "\n\n```json\n" + JSON.stringify(quarantine, null, 2) + "\n```\n"
-    : "None.\n");
+    : "None.\n") + `\n${formatBugSection(bugs).join("\n")}\n`;
+  const greenLines = formatGreenSection(green);
+  if (greenLines.length) md += `\n${greenLines.join("\n")}\n`;
   let issue = null;
   if (args.issue) {
     const unread = runNotes.length + (scanNote ? 1 : 0);
-    issue = await upsertIssue(formatIssueBody(rows, { runsExamined: runs.length, days: args.days, proposals, quarantine, unread }), { token: auth });
+    issue = await upsertIssue(formatIssueBody(rows, { runsExamined: runs.length, days: args.days, proposals, bugs, quarantine, green, unread }), { token: auth });
     md += `\nissue: ${issue.error ? `ERROR ${issue.error}` : `#${issue.number} ${issue.created ? "created" : "updated"}`}\n`;
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
@@ -965,12 +1147,12 @@ export async function runFlakeTally(argv = process.argv.slice(2), { token } = {}
   if (args.json) {
     return {
       code: 0,
-      text: JSON.stringify({ runsExamined: runs.length, runs: runs.map((r) => r.id), rows, proposals, quarantine, issue, notes: runNotes }, null, 2) + "\n",
+      text: JSON.stringify({ runsExamined: runs.length, runs: runs.map((r) => r.id), rows, proposals, bugs, quarantine, green, issue, notes: runNotes }, null, 2) + "\n",
       rows,
       runsExamined: runs.length,
     };
   }
-  return { code: issue && issue.error ? 3 : 0, text: md, rows, proposals, quarantine, issue, runsExamined: runs.length, notes: runNotes };
+  return { code: issue && issue.error ? 3 : 0, text: md, rows, proposals, bugs, quarantine, green, issue, runsExamined: runs.length, notes: runNotes };
 }
 
 async function main() {
