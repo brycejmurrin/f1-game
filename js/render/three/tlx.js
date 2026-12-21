@@ -3198,7 +3198,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       const _glowCorners = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
       let frameEye = null; const _lodView = { hPx: 0, tanHalf: 0 };   // frame.eye (glow fade origin); LodSelect's view (begin)
       const _frameVP = new Float32Array(16);
-      const _mainVP = new Float32Array(16), _mainRecCullOn = TLXUtil.latchOn("apex26.tlxMainRecCull");   // #14260 T2: "0" = no main-pass box cull (A/B)
+      const _mainVP = new Float32Array(16), _mainRecCullOn = !labOn("noMainRecCull");   // #14260 T2: ?lab=noMainRecCull = no main-pass box cull (A/B)
       let _mainCull = false;
       let frameCullDist = 0;        // frame.cullDist — the radial draw cap (0 = off)
       let frameCullFog = null;      // frame.cullFog — the fog-wall pair (Frustum.radialCulled)
@@ -4637,7 +4637,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           if (v >= 20 && v <= 90) g.userData.tlxCar = true;
           if (v >= 60 && v <= 85) { g.userData.tlxFx = true; break; }
         }
-        recBoxTake(g);   // #14260 T3: the cull box at build, not inside the first mirrorEnd
         return _regGeo(g, "mesh");
       }
       let _casterWarned = false;
@@ -5145,6 +5144,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           _meshMade.mesh++;
           const kind = data._releaseCpuMirror ? "carSh" : "mesh";
           const geo = _regGeo(buildGeometry(data), kind);
+          recBoxTake(geo);   // #14260 T3: the cull box at build, not inside the first mirrorEnd
           if (TLXShaders.roadRanges && data.trk && data.trk.length === data.pos.length && data.idx && data.idx.length >= SPLIT_MIN_IDX) geo.__tlxSplit = makeSplit(geo, data);
           return { __tlx: true, geo, count: (data.idx && data.idx.length) || 0 };
         },

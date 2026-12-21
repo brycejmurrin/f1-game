@@ -1574,19 +1574,23 @@ test("#7420 row 5: the post quad and its camera compose no matrix on a post rend
 });
 
 // ── #14260 T3 / T2 / S-gap ──────────────────────────────────────────────────────────────────────────────────────
-// T3: buildGeometry takes the cull box, so the first mirrorEnd reads no position. The real buildGeometry runs
-// here (stand-ins for its packers), then its position array is swapped for a proxy that counts element reads.
+// T3: createMesh takes the cull box right after buildGeometry, so the first mirrorEnd reads no position. The real
+// buildGeometry + recBoxTake run here (stand-ins for the packers); a proxy then counts position element reads.
 function builtGeo(z) {
   const build = new Function("THREE", "TLXShaders", "vp", `"use strict";
     ${MIR_CULL}
     TLXShaders.makeFrustumPlanes(vp, _mirPlanes);
     const _pk = null, isWebGPU = () => false, _regGeo = (g) => g;
     ${fnSource(TLX, "function buildGeometry(data) {")}
-    return { buildGeometry, visible: mirrorRecVisible, mainVisible: (g) => recBoxVisible(g, _mainPlanes), _mainPlanes };`);
+    return { buildGeometry, take: recBoxTake, visible: mirrorRecVisible, mainVisible: (g) => recBoxVisible(g, _mainPlanes), _mainPlanes };`);
   const R = build(THREE, { ...FR, packIndex: null }, mirrorVP());
   const pos = [];
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) pos.push(sx, sy, z + sz);
-  return { R, geo: R.buildGeometry({ pos, idx: [0, 1, 2] }) };
+  const geo = R.buildGeometry({ pos, idx: [0, 1, 2] });
+  const cm = tslice("        createMesh(data) {", "        createTexMesh(data) {");
+  assert.ok(cm.indexOf("recBoxTake(geo);") > cm.indexOf("buildGeometry(data)"), "createMesh boxes the geometry it builds");
+  R.take(geo);
+  return { R, geo };
 }
 function countReads(geo) {
   const p = geo.attributes.position, raw = p.array, n = { reads: 0 };
@@ -1596,7 +1600,7 @@ function countReads(geo) {
 
 test("#14260 T3: buildGeometry boxes the record; the first mirror test reads no position", () => {
   const { R, geo } = builtGeo(20);
-  assert.ok(Array.isArray(geo.__tlxMirBox), "the box was taken at build (base: at the first mirrorEnd)");
+  assert.ok(Array.isArray(geo.__tlxMirBox), "the box was taken at createMesh (base: at the first mirrorEnd)");
   const n = countReads(geo);
   assert.equal(R.visible(geo), false, "behind the mirror camera: culled, from the build-time box");
   assert.equal(n.reads, 0, "no position element read inside the mirror test");

@@ -3,5 +3,8 @@
     "js/render/three/tlx.js": {
       "lines": 16
     }
+  },
+  "tree": {
+    "assertPinsAll": 1
   }
 }
