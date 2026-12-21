@@ -450,3 +450,43 @@ test("#7875 m4 facade surface: only a desktop detail program compiles the branch
     assert.equal((await build({ detail: { matDetail: true, facadeHd: false } }, lang)).fs, plain.fs, "opt-out is the detail program exactly");
   }
 });
+
+// #14250: graph shape — TLXSurface's costly terms sit inside the test that uses them. A recording If (runs its body
+// at once, keeps the condition stack) and spies on vnoise and the wear-strip tap show which conditions guard each.
+test("#14250 paint vnoise is gated on lift; the wear tap sits inside the road-or-kerb test", () => {
+  const T = THREE.TSL, conds = [], log = [];
+  const TSL = Object.assign({}, T, { If: (c, fn) => { conds.push(c); try { fn(); } finally { conds.pop(); } } });
+  const chunks = { hash21: () => T.float(0.5), smoothstepDown: (a, b, x) => T.smoothstep(b, a, x),
+    vnoise: () => { log.push({ k: "vnoise", conds: [...conds] }); return T.float(0.5); } };
+  const texGroup = (n) => { const s = n.sample.bind(n); n.sample = (...a) => { log.push({ k: "tap", conds: [...conds] }); return s(...a); }; return n; };
+  const warn = console.warn; console.warn = () => {};   // assign outside a Fn() warns; the graph is only read here
+  try {
+    for (const flags of [{ closeLayers: true, wearMask: true }, { wearMask: true }, { closeLayers: true }]) {
+      log.length = 0;
+      const surf = globalThis.TLXSurface.nodes(THREE, TSL, flags, texGroup, chunks);
+      const sf = { trkA: T.vec4(1, 2, 3, 4).toVar(), pix: T.vec2(1).toVar() };
+      const args = { albedo: T.vec3(0.5).toVar(), rough: T.float(0.5).toVar(), matA: T.float(16).toVar(), wp: T.vec3(1).toVar(), k: T.float(1) };
+      const pre = surf.apply(sf, args);
+      const taps = log.filter((l) => l.k === "tap");
+      assert.equal(taps.length, 1, JSON.stringify(flags));
+      const gate = taps[0].conds;
+      assert.equal(gate.length, 2, "surfOn, then the road/kerb test");
+      // Road alone is an && chain; with closeLayers the kerb joins it by ||.
+      assert.equal(gate[1].op, flags.closeLayers ? "||" : "&&", JSON.stringify(flags));
+      const eqs = nodesIn(gate[1], (n) => n.op === "==").map((n) => n.bNode && n.bNode.value);
+      assert.notEqual(eqs.indexOf(16), -1, "the gate holds the road test (terr == 16)");
+      assert.equal(eqs.indexOf(0) !== -1, !!flags.closeLayers,"the kerb test (terr == 0) joins with closeLayers");
+      for (const v of log.filter((l) => l.k === "vnoise")) assert.ok(v.conds.length >= 3, "apply's vnoise sits under road or kerb");
+      log.length = 0;
+      surf.paint(sf, pre, args);
+      const paintNoise = log.filter((l) => l.k === "vnoise");
+      assert.equal(paintNoise.length, flags.closeLayers ? 1 : 0, "paint runs only with closeLayers");
+      if (paintNoise.length) {
+        const c = paintNoise[0].conds;
+        assert.equal(c.length, 2, "surfOn, then lift > 0");
+        assert.equal(c[1].op, ">");
+        assert.equal(c[1].bNode.value, 0);
+      }
+    }
+  } finally { console.warn = warn; }
+});

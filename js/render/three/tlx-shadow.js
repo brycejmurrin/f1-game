@@ -1174,6 +1174,15 @@
           return 0;
         }
       },
+      // #14243 m2: GfxHi's tier gate skipped csmPass this frame. The planner's reset clears every key and (invalidate)
+      // every valid flag, so tsl-lit / tlx-post read the cascades as absent and the first pass back rebuilds them.
+      csmSkip() {
+        if (!_csmPlan) return;
+        let any = false;
+        for (let i = 0; i < S.csm.valid.length; i++) if (S.csm.valid[i]) any = true;
+        for (let i = 0; i < _csmStaticValid.length; i++) if (_csmStaticValid[i]) any = true;
+        if (any) _csmPlan.reset();
+      },
       reset() { if (_csmPlan) _csmPlan.reset(); if (_lampDrv) _lampDrv.reset(); },
       // A/B writers for the two kill switches (both read at build: reload after). gfx.shadowX.setCsmCars(false).
       setCsmCars(on) { try { localStorage.setItem("apex26.tlxCsmCars", on ? "1" : "0"); } catch (_) { /* no storage */ } return !!on; },

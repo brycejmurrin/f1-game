@@ -2523,6 +2523,8 @@
         // ccTrans: the share the lacquer lets through to the base (glsl-lit.js);
         // the metal env term below reflects only that share.
         const ccTrans = float(1.0).toVar();
+        // The clearcoat probe tap (w = 1 once taken): the envBlend tap reuses it, one cube fetch not two (#14251).
+        const ccCubeTap = envCubeNode ? vec4(0.0).toVar() : null;
         If(envSurface, () => {
           const Rg = reflect(V.negate(), Ngeo).toVar();
           const NoVc = max(dot(Ngeo, V), 1e-4);
@@ -2553,8 +2555,8 @@
             // Only while the probe is live: mix(…, 0) threw the fetch away (hunt #5777 R17a). An explicit
             // LOD, so the branch needs no uniform control flow; envCC is a var, so the assign does not strand.
             If(probeLive.greaterThan(0.0), () => {
-              const cubeRefl = cubeTexture(envCubeNode, probeDirection(Rg), rough.mul(2.5)).rgb;
-              envCC.assign(mix(envCC, cubeRefl, probeLive));
+              ccCubeTap.assign(vec4(cubeTexture(envCubeNode, probeDirection(Rg), rough.mul(2.5)).rgb, 1.0));
+              envCC.assign(mix(envCC, ccCubeTap.rgb, probeLive));
             });
           }
           // sun disc in the mirror: pow-400 lobe widened by the AA variance. A finite
@@ -2611,6 +2613,7 @@
         const envBlend = clamp(float(0.40).sub(rough).div(0.30), 0.0, 1.0).mul(specular).mul(select(U.wetMax.greaterThan(0.001).and(classifiedCar.not()), porous.oneMinus(), float(1.0))).toVar();   // #5777 R24: a wet porous verge keeps no sky mirror (glsl-lit.js porousWet)
         // The probe tap below (rgb) and its weight (w > 0 once taken), reused by the metal block (same R + LOD).
         const envCubeTap = envCubeNode ? vec4(0.0).toVar() : null;
+        const metalEnvSurface = metalSurface.or(satinMetalSurface).or(mirrorSurface).or(gunSurface).or(hammerSurface).or(anodSurface).toVar();
         envBlend.assign(max(envBlend, max(wetSheen.mul(0.55), puddle.mul(0.90))));   // PUDDLES: strong mirror even with SSR shed
         If(envBlend.greaterThan(0.001), () => {
           const R = reflect(V.negate(), N).toVar();
@@ -2627,9 +2630,14 @@
                 .mul(clamp(vd.sub(60.0).div(90.0).oneMinus(), 0.0, 1.0)).toVar();
               if (ENV_ALL) probeW.assign(select(classifiedCar, probeW, U.envWorld.mul(clamp(vd.sub(90.0).div(150.0).oneMinus(), 0.0, 1.0))));
               If(probeW.greaterThan(0.001), () => {
-                const direction = probeDirection(R);
-                const tapAll = ENV_ALL ? cubeTexture(envCubeNode, direction, select(classifiedCar, rough.mul(2.5), sqrt(rough).mul(ENV_LODS))) : null;
-                envCubeTap.assign(vec4(tapAll ? tapAll.rgb : cubeTexture(envCubeNode, direction, rough.mul(2.5)).rgb, probeW));
+                // Reuse the clearcoat tap (Rg vs R: the peel tilt). Own fetch without one, on a metal finish (dents
+                // live in N, and the metal block reflects this tap) and, under envAll, off the car (another LOD).
+                const fetchOwn = ccCubeTap.w.equal(0.0).or(metalEnvSurface);
+                If(ENV_ALL ? fetchOwn.or(classifiedCar.not()) : fetchOwn, () => {
+                  const direction = probeDirection(R);
+                  const tapAll = ENV_ALL ? cubeTexture(envCubeNode, direction, select(classifiedCar, rough.mul(2.5), sqrt(rough).mul(ENV_LODS))) : null;
+                  envCubeTap.assign(vec4(tapAll ? tapAll.rgb : cubeTexture(envCubeNode, direction, rough.mul(2.5)).rgb, probeW));
+                }).Else(() => { envCubeTap.assign(vec4(ccCubeTap.rgb, probeW)); });
                 envColor.assign(mix(envColor, envCubeTap.rgb, envCubeTap.w));
               });
             });
@@ -2655,7 +2663,7 @@
         // METAL ENV REFLECTION (glsl-lit.js, constant for constant): the metal
         // share the block above drops with (1 - metalness) — env x Schlick(NoV,
         // F0 = albedo) x metalness, sky/ground split + live probe as envCC, x ccTrans.
-        If(metalSurface.or(satinMetalSurface).or(mirrorSurface).or(gunSurface).or(hammerSurface).or(anodSurface), () => {
+        If(metalEnvSurface, () => {
           const Rm = reflect(V.negate(), N).toVar();
           const skyM = mix(vec3(U.skyHorizon).mul(1.2), vec3(U.skyZenith), sqrt(max(Rm.y, 0.0)));
           const envMet = mix(vec3(U.ambGround).mul(0.6), skyM, smoothstep(-0.12, 0.30, Rm.y)).toVar();
@@ -3105,9 +3113,9 @@
      * compileAsync path. The scalars therefore become per-object uniforms
      * reading `material.userData.tlx*` — per-RENDER-OBJECT uniform
      * updates against ONE shared graph (exactly how three shares programs
-     * between classic material instances). Three graphs total: chunked reads
-     * no `trk` attribute, and instanced multiplies canonical vertex colour by
-     * its placement tint (see buildFragment header). */
+     * between classic material instances). Six graphs total: [plain, chunked,
+     * instanced] x [base, fx]. Chunked reads no `trk` attribute, and instanced
+     * multiplies canonical vertex colour by its placement tint (buildFragment). */
     // EMISSIVE AND ALPHA ARE PER-DRAW, NOT PER-MATERIAL. A lamp that pulses
     // or follows the battery sends a new value every frame; while these read
     // material.userData, every new value had to be a new MATERIAL, and on TLX

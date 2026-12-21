@@ -84,7 +84,7 @@ const PIN = {
 };
 
 test("car-placement hooks: every car's placement and the return value match the pre-carve pin", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await createGame({ pinCircuits: ["monza"], track: "monza" });
   try {
     await g.race("monza");
     const A = g.apex, G = g.G;
@@ -105,7 +105,7 @@ test("car-placement hooks: every car's placement and the return value match the 
 // #10714: park() refused a bad frac only inside jump(), after the field was shoved 600 m back, the lights
 // cleared and the scene frozen. A non-finite or string frac must now leave every car and the controller alone.
 test("park(NaN) and park(\"0.5\") refuse before touching the field, the lights or the freeze", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await createGame({ pinCircuits: ["monza"], track: "monza" });
   try {
     await g.race("monza");
     const A = g.apex, G = g.G;

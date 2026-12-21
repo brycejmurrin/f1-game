@@ -86,7 +86,7 @@ async function trace(track, seed) {
     }
     if (A !== mod) Object.freeze(A);
   };
-  const g = await createGame({ track, carMeshes: false, onEval, storage: { difficulty: "hard", tyreWear: seed === 1 ? "off" : "real", raceGrid: null } });
+  const g = await createGame({ pinCircuits: ["monza"], track, carMeshes: false, onEval, storage: { difficulty: "hard", tyreWear: seed === 1 ? "off" : "real", raceGrid: null } });
   try {
     g.apex.seed(seed); await g.race(track, null, null, { laps: 3 });
     const player = g.G.cars.find((c) => c.isPlayer || c.human);

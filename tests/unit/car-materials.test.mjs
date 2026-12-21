@@ -428,7 +428,8 @@ test("gunmetal: metal lobe with a dark livery-hue tint and the dark-metal env bo
       `albedo.assign(mix(vec3(${lit3(G.base)}), albedo.div(max(max(albedo.r, max(albedo.g, albedo.b)), ${G.chromaFloor})).mul(${f2(G.hueGain)}), ${f2(G.hueMix)}));`,
       `clearcoat.assign(min(matU.clearcoat, ${f2(G.clearcoatMax)})); metalness.assign(max(matU.metalness, ${f2(G.metalness)})); specular.assign(${f2(G.specular)});`,
       `If(gunSurface, () => { rough.assign(clamp(rough, ${f2(G.roughLo)}, ${f2(G.roughHi)})); });`,
-      "If(metalSurface.or(satinMetalSurface).or(mirrorSurface).or(gunSurface).or(hammerSurface).or(anodSurface), () => {", "If(metalSurface.or(gunSurface), () => {"],
+      "const metalEnvSurface = metalSurface.or(satinMetalSurface).or(mirrorSurface).or(gunSurface).or(hammerSurface).or(anodSurface).toVar();",
+      "If(metalEnvSurface, () => {", "If(metalSurface.or(gunSurface), () => {"],
   };
   for (const [name, list] of Object.entries(pins))
     for (const p of list) assert.match(src[name], p instanceof RegExp ? p : new RegExp(esc(p)), `${name}: gunmetal drifted: ${p}`);
