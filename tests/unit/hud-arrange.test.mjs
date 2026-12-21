@@ -1505,21 +1505,21 @@ test("editor: recoverOffScreen runs the offer's Bring Into View in one pass and 
   assert.equal(e.api.isEditing(), true);
 });
 
-// #14055: DockLayout.raceStartOffer on a fake #hud and #lights: a start shows the lights (startRace, Restart, red flag).
+// #14055: DockLayout.raceStartOffer on a fake #hud; a start is StartLights.tape.arm()'s "apex-race-start" (startRace, red flag).
 function raceOffer({ boxes, hudHidden = false }) {
-  const nodes = {}, observers = [], timers = [], announced = [], recovered = [];
-  const el = (id) => ({ id, hidden: false, attrs: {}, style: {}, children: [], classList: Object.assign(new Set(), { contains(c) { return this.has(c); } }),
+  const nodes = {}, listeners = {}, timers = [], announced = [], recovered = [];
+  const el = (id) => ({ id, hidden: false, attrs: {}, style: {}, children: [],
     appendChild(c) { this.children.push(c); return c; },
     setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] ?? null; }, closest: () => null });
-  const hud = nodes.hud = el("hud"), lights = nodes.lights = el("lights");
-  hud.hidden = hudHidden; lights.hidden = true;
+  const hud = nodes.hud = el("hud");
+  hud.hidden = hudHidden;
   const pieces = Object.fromEntries(Object.entries(boxes).map(([id, b]) => [id, Object.assign(el(id),
     { getBoundingClientRect: () => ({ left: b[0], top: b[1], right: b[2], bottom: b[3] }) })]));
-  const MutationObserver = class { constructor(fn) { this.fn = fn; observers.push(this); } observe() {} };
   const ctx = {
     document: { documentElement: { clientWidth: 400, clientHeight: 200 }, createElement: () => el(""),
       querySelector: sel => pieces[sel.slice(1)] || null },
-    window: { MutationObserver }, MutationObserver, innerWidth: 400, innerHeight: 200,
+    window: {}, innerWidth: 400, innerHeight: 200,
+    addEventListener: (type, fn) => (listeners[type] ||= []).push(fn), queueMicrotask: fn => fn(),
     HudLayout: { ELEMENTS: Object.keys(boxes).map(id => [id, id, "#" + id]), maxRect: (id, e) => e.getBoundingClientRect(),
       screenBounds: () => ({ left: 0, top: 0, right: 400, bottom: 200 }) },
     setTimeout: (fn) => (timers.push(fn), timers.length), clearTimeout() {},
@@ -1528,14 +1528,13 @@ function raceOffer({ boxes, hudHidden = false }) {
   vm.runInContext(DOCK.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/dock-layout.js") });
   const G = { $: id => nodes[id] || null, announce: (m) => announced.push(m) };
   const offer = ctx.DockLayout.raceStartOffer(G, () => (recovered.push(1), Promise.resolve("Brought 1 item into view. Size unchanged.")));
-  const lightsTo = (hidden) => { lights.hidden = hidden; for (const o of observers) o.fn(); };
-  const start = () => lightsTo(false);
-  return { offer, hud, lights, start, lightsTo, timers, announced, recovered };
+  const start = () => { for (const fn of listeners["apex-race-start"] || []) fn(); };
+  return { offer, hud, start, timers, announced, recovered };
 }
 
 test("race start: a fully off-screen piece raises the Bring Into View chip and its tap runs the recovery (#14055)", async () => {
   const r = raceOffer({ boxes: { sectors: [500, 20, 600, 60], gaps: [380, 20, 480, 60] } });
-  assert.equal(r.offer.chip(), null, "no chip before the lights come up");
+  assert.equal(r.offer.chip(), null, "no chip before a start");
   r.start();
   const chip = r.offer.chip();
   assert.equal(r.hud.children[0], chip, "the chip lives in #hud");
@@ -1548,16 +1547,8 @@ test("race start: a fully off-screen piece raises the Bring Into View chip and i
   assert.equal(r.recovered.length, 1);
   await new Promise(done => setImmediate(done));
   assert.deepEqual(r.announced, ["Brought 1 item into view. Size unchanged."]);
-  // Restart Race / a flying start: the lights go out (green) with #hud still up, then come back for the next start.
-  r.lightsTo(true);
-  assert.equal(chip.hidden, true, "lights out alone raises nothing");
   r.start();
-  assert.equal(chip.hidden, false, "every start offers again while the piece is still off screen");
-  // A solo RESUME (or lap retry, jump-in) counts down on the lights through handoverCount: no offer mid-race.
-  chip.onclick(); r.lightsTo(true);
-  r.lights.classList.add("count");
-  r.start();
-  assert.equal(chip.hidden, true, "a resume count is not a race start");
+  assert.equal(chip.hidden, false, "every start (Restart, red flag) offers again while the piece is still off screen");
 });
 
 test("race start: partly visible pieces, a hidden HUD and the timeout leave no chip (#14055)", () => {
@@ -1566,7 +1557,7 @@ test("race start: partly visible pieces, a hidden HUD and the timeout leave no c
   assert.equal(partly.offer.chip(), null);
   const handover = raceOffer({ hudHidden: true, boxes: { sectors: [500, 20, 600, 60] } });
   handover.start();
-  assert.equal(handover.offer.chip(), null, "lights without the race HUD (a menu count) offer nothing");
+  assert.equal(handover.offer.chip(), null, "a start with the race HUD down offers nothing");
   const timed = raceOffer({ boxes: { sectors: [500, 20, 600, 60] } });
   timed.start();
   timed.timers.at(-1)();

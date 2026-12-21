@@ -299,3 +299,15 @@ test("#1882: the race-session stub answers countCredit with no credit", () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/session-stub.js"), "utf8"), sb, { filename: absSrc("js/race/session-stub.js") });
   assert.equal(vm.runInContext("StartLights.create({}).countCredit(30, 0.25, 0.1)", sb), 0);
 });
+
+test("tape.arm() announces each start as \"apex-race-start\" for UI outside #lights (#14055)", () => {
+  const fired = [];
+  const sandbox = { Math, Event: class { constructor(type) { this.type = type; } }, dispatchEvent: e => fired.push(e.type) };
+  vm.createContext(sandbox);
+  const SL = vm.runInContext(SRC + ";StartLights", sandbox, { filename: absSrc("js/race/start-lights.js") });
+  SL.tape.arm();
+  assert.deepEqual(fired, ["apex-race-start"]);
+  SL.tape.green(); SL.tape.lamp(0);
+  assert.equal(fired.length, 1, "only arming the start announces it");
+  assert.doesNotThrow(() => load().tape.arm(), "no event target (node): arming stays silent");
+});

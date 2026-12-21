@@ -426,13 +426,13 @@ const DockLayout = (function () {
 
   let arrangeController;
 
-  /** #14055: each race start (#lights shown) with a HUD piece painted fully off the safe rect (HudArrange.offScreen's
-   *  rule) offers arrange-open's "Bring into view (N)" as a chip; the tap runs the editor's recovery (recover()
-   *  resolves to its message). Checked in the observer's microtask: a flying start hides the lights that frame. */
+  /** #14055: each race start (StartLights' "apex-race-start") with a HUD piece painted fully off the safe
+   *  rect (HudArrange.offScreen's rule) offers arrange-open's "Bring into view (N)" as a chip; the tap runs the editor's recovery (recover()
+   *  resolves to its message). Checked in a microtask: startRace shows #hud later in the same synchronous pass. */
   function raceStartOffer(G, recover) {
-    const lights = G.$("lights"), hud = G.$("hud");
-    if (!lights || !hud || !window.MutationObserver) return null;
-    let chip = null, timer = 0, up = !lights.hidden;
+    const hud = G.$("hud");
+    if (!hud) return null;
+    let chip = null, timer = 0;
     const drop = () => { clearTimeout(timer); if (chip) chip.hidden = true; };
     function check() {
       const H = typeof HudLayout !== "undefined" && HudLayout, root = document.documentElement;
@@ -457,9 +457,8 @@ const DockLayout = (function () {
       chip.hidden = false;
       clearTimeout(timer); timer = setTimeout(drop, 12000);
     }
-    // A resume, lap-retry or jump-in count is handoverCount's: the lights carry `count` (startRace clears it first).
-    new MutationObserver(() => { const on = !lights.hidden; if (on !== up && (up = on) && !lights.classList.contains("count")) check(); })
-      .observe(lights, { attributes: true, attributeFilter: ["hidden"] });
+    // Only a race start or a red-flag restart arms the tape: a resume, lap-retry or jump-in count never does.
+    addEventListener("apex-race-start", () => queueMicrotask(check));
     return { check, chip: () => chip };
   }
   function create(G, uiScale, previewControls) {
