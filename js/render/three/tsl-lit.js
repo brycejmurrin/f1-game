@@ -97,14 +97,13 @@
     const CSN = (() => {
       try { return typeof TLXCarSurf !== "undefined" && TLXCarSurf.enabled() ? TLXCarSurf.nodes(TSL, ctx.chunks) : null; } catch (_) { return null; }
     })();
-    // ROAD NORMAL V2 (default ON; apex26.tlxRoadNormalV2=0 restores the old
-    // shader exactly, for an A/B): the near micro-normal and the ASPHALT bump
-    // take each octave's ANALYTIC gradient (vnoiseGrad, 4 hashes) instead of a
-    // 3-vnoise finite difference whose 0.22 step spans 0.86-5.7 lattice cells on
-    // every octave but one, i.e. a difference of unrelated values, not a slope.
-    // The per-octave weights below match the old perturbation's RMS (measured
-    // over 4e5 samples), so the relief keeps its amplitude; the pattern changes.
+    // ROAD NORMAL V2 (default ON; apex26.tlxRoadNormalV2=0 restores the old shader exactly, an A/B): the micro-normal,
+    // the ground bump and the paint peel take each octave's ANALYTIC gradient (vnoiseGrad) instead of a 3-tap
+    // difference (0.22 m spans up to 5.7 cells: unrelated values, not a slope). Weights match the old RMS (4e5 samples).
     const ROAD_NORMAL_V2 = TLXUtil.latchOn("apex26.tlxRoadNormalV2");
+    // LITE (#14249; tlx.js litCtx `lite: _tier.lite`): a BUILD flag, so the WGSL drops the code. One micro-normal and
+    // one asphalt octave (V2, RMS of both), no fine-albedo or crack octave: the phone pays ~half the road noise.
+    const LITE = !!(ctx && ctx.lite);
     const SHARED_TEX = !(ctx && ctx.sharedUniforms === false) && TLXUtil.latchOn("apex26.tlxSharedTex");
     // ONE base node per shadow map; the PCF taps are its .sample() clones. With
     // vendor patch 10 the clones share the base's flipY uniform, so a map's 4-8
@@ -857,15 +856,10 @@
         h.assign(vnoise(uv.mul(9.0)).mul(0.34).add(vnoise(uv.mul(26.0)).mul(0.16)));
       });
       return h;
-      // LAYOUT: applyMaterialNormal calls this 6× (one per coordinate family),
-      // and without a layout three INLINES the whole 15-branch chain at every
-      // call — 5.2 KB and ~25 node variables each, 31 KB of the 99 KB lit
-      // fragment. Pure: no uniform, texture, varying or derivative read (the
-      // fwidth widths are the caller's, passed in), which is what makes the
-      // layout legal at all — see vendor/three-0.187.0/PATCHES.md §4 and
-      // tsl-chunks.js. WGX declares the same helper as a real WGSL function
-      // (wgsl-chunks.js `fn matBumpHeight`), so this is parity, not novelty.
-      // `mid` stays float: TSL compares it with .equal(1.0), never as an int.
+      // LAYOUT: applyMaterialNormal calls this 3x (walls; 6x with V2 off), and without a layout three INLINES the
+      // 15-branch chain at every call (5.2 KB, ~25 node variables each). Pure: no uniform, texture, varying or
+      // derivative read (the caller passes fwidth), which makes the layout legal (vendor PATCHES.md §4,
+      // tsl-chunks.js). WGX's `fn matBumpHeight` is the same helper. `mid` stays float: compared via .equal(1.0).
     }).setLayout({ name: "apexMatBumpHeight", type: "float",
       inputs: [{ name: "mid", type: "float" }, { name: "uv", type: "vec2" }] });
 
@@ -919,13 +913,8 @@
                 .mul(amt.mul(bumpFade).mul(aaFade).div(e)))));
           });
         }).Else(() => {
-          // Ground/road gets the SAME grazing-angle guard as the wall branch
-          // (glsl-lit.js aaG, 0.10/0.55 on the xz footprint). It was missing here, so
-          // the road — the one horizontal surface viewed almost edge-on at
-          // 80 m/s — kept full relief where a pixel spans many times the 0.22
-          // probe epsilon and the 3-tap gradient aliases into crawling moire.
-          // The fade only ever REDUCES bump, so head-on grass/sand/rock are
-          // unchanged.
+          // The wall branch's grazing-angle guard (glsl-lit.js aaG, 0.10/0.55 on the xz footprint): without it the
+          // edge-on road at 80 m/s kept full relief and aliased into crawling moire. It only ever REDUCES bump.
           const aaG = clamp(fwGround.sub(0.10).div(0.55).oneMinus(), 0.0, 1.0).toVar();
           const fdBump = () => {
             const e = 0.22;
@@ -941,12 +930,18 @@
           };
           If(aaG.greaterThan(0.005), () => {
             if (!ROAD_NORMAL_V2) { fdBump(); return; }
-            // ASPHALT (ROAD_NORMAL_V2): -grad h, h = 0.34 vn(9p) + 0.16 vn(26p), the
-            // octaves RMS-matched to the old 2.0 / 5.7-cell differences (x0.403, x0.137).
-            If(mid.equal(16.0), () => {
-              const g = vnoiseGrad(wp.xz.mul(9.0)).yz.mul(1.233).add(vnoiseGrad(wp.xz.mul(26.0)).yz.mul(0.571));
-              N.assign(normalize(N.sub(vec3(g.x, 0.0, g.y).mul(bumpFade.mul(aaG).mul(0.025)))));
-            }).Else(fdBump);
+            // V2 (#14249), every ground id: weight = amp x freq x r(freq x 0.22 cells), r = old RMS / slope RMS; sand's sine exact.
+            const wq = wp.xz, gG = vec2(0.0).toVar();
+            const oct = (os) => os.reduce((a, [f, w]) => a.add(vnoiseGrad(wq.mul(f)).yz.mul(w)), vec2(0.0));
+            const sand = () => { const lo = vnoiseGrad(wq.mul(0.3)).toVar();   // 0.5 sin(3x + 6 vn(0.3p)) + 0.2 vn(8p)
+              return vec2(1.5, 0.0).add(lo.yz.mul(0.9)).mul(cos(wq.x.mul(3.0).add(lo.x.mul(6.0)))).add(oct([[8.0, 0.721]])); };
+            let c = null;   // [id, amt, octaves]: asphalt (LITE: the 9p octave at both octaves' RMS), grass, foliage, rock, snow, sand
+            for (const [id, amt, os] of [[16, 0.025, LITE ? [[9.0, 1.359]] : [[9.0, 1.233], [26.0, 0.571]]], [9, 0.07, [[6.0, 1.410], [20.0, 0.902]]],
+              [6, 0.07, [[3.2, 1.348], [11.0, 1.075]]], [10, 0.14, [[1.3, 0.758], [4.5, 0.976], [15.0, 0.535]]], [11, 0.07, [[1.8, 0.763], [21.0, 0.650]]], [8, 0.16, sand]]) {
+              const body = () => { gG.assign((typeof os === "function" ? os() : oct(os)).mul(amt)); }, at = mid.equal(float(id));
+              c = c ? c.ElseIf(at, body) : If(at, body);
+            }
+            N.assign(normalize(N.sub(vec3(gG.x, 0.0, gG.y).mul(bumpFade.mul(aaG)))));
           });
         });
       });
@@ -1632,7 +1627,8 @@
             const mnp = wp.xz.mul(1.7);
             if (ROAD_NORMAL_V2) {
               // -grad h, h = 0.7 vn(p) + 0.3 vn(3.9p): weights 0.7*0.976 and 0.3*3.9*0.769
-              const g = vnoiseGrad(mnp).yz.mul(0.683).add(vnoiseGrad(mnp.mul(3.9)).yz.mul(0.900));
+              const g = LITE ? vnoiseGrad(mnp).yz.mul(1.130)   // LITE: the coarse octave at hypot(0.683, 0.900)
+                : vnoiseGrad(mnp).yz.mul(0.683).add(vnoiseGrad(mnp.mul(3.9)).yz.mul(0.900));
               N.assign(normalize(N.sub(vec3(g.x, 0.0, g.y).mul(matU.detail.mul(0.4).mul(mnFade)))));
               return;
             }
@@ -1804,14 +1800,17 @@
           If(pFade.greaterThan(0.01), () => {
             const puv = objP.xz.mul(34.0).add(objP.y.mul(29.0));
             const fuv = objP.xz.mul(130.0).add(objP.y.mul(111.0));
+            const pT = normalize(cross(N, vec3(0.0, 1.0, 0.001)).add(vec3(1e-4)));
+            const pB = cross(N, pT);
+            // V2 (#14249): 2 vnoiseGrad for 6 vnoise; weight = amp x step x r(step) of the 0.09 / 0.342-cell differences.
+            const pg = ROAD_NORMAL_V2 ? vnoiseGrad(puv).yz.mul(0.054).add(vnoiseGrad(fuv).yz.mul(0.131)) : null;
+            if (pg) { N.assign(normalize(N.add(pT.mul(pg.x).add(pB.mul(pg.y)).mul(carPaint.mul(pFade).mul(0.28))))); return; }
             const pe = 0.09;
             const pb0 = vnoise(puv).mul(0.6).add(vnoise(fuv).mul(0.4));
             const pbx = vnoise(puv.add(vec2(pe, 0.0))).mul(0.6)
               .add(vnoise(fuv.add(vec2(pe * 3.8, 0.0))).mul(0.4)).sub(pb0);
             const pby = vnoise(puv.add(vec2(0.0, pe))).mul(0.6)
               .add(vnoise(fuv.add(vec2(0.0, pe * 3.8))).mul(0.4)).sub(pb0);
-            const pT = normalize(cross(N, vec3(0.0, 1.0, 0.001)).add(vec3(1e-4)));
-            const pB = cross(N, pT);
             N.assign(normalize(N.add(pT.mul(pbx).add(pB.mul(pby))
               .mul(carPaint.mul(pFade).mul(0.28)))));
           });
@@ -1880,18 +1879,19 @@
         // hard WGSL derivative_uniformity error on Firefox; r187 switches that
         // diagnostic off everywhere else); detail-0 draws skip the vnoise.
         If(matU.detail.greaterThan(0.0), () => {
-          const cr = abs(vnoise(wp.xz.mul(0.9).add(3.3)).mul(2.0).sub(1.0)).toVar();
-          const crAA = max(float(0.075), fwidth(cr).add(0.015)).toVar();
+          const cr = LITE ? null :   // LITE (#14249): no crack field, no fine octave (2 vnoise, not 5)
+            abs(vnoise(wp.xz.mul(0.9).add(3.3)).mul(2.0).sub(1.0)).toVar();
+          const crAA = LITE ? null : max(float(0.075), fwidth(cr).add(0.015)).toVar();
           const gxz = wp.xz;
           const fineFade = clamp(vd.sub(35.0).div(90.0).oneMinus(), 0.0, 1.0);
           const n = vnoise(gxz.mul(0.35)).mul(0.60).toVar();
-          If(fineFade.greaterThan(0.0), () => { n.addAssign(vnoise(gxz.mul(2.1)).mul(0.40).mul(fineFade)); });
+          if (!LITE) If(fineFade.greaterThan(0.0), () => { n.addAssign(vnoise(gxz.mul(2.1)).mul(0.40).mul(fineFade)); });
           albedo.mulAssign(n.sub(0.5).mul(matU.detail).add(1.0));
           patchM.assign(vnoise(gxz.mul(0.055).add(9.1)));
           const pm = smoothstep(0.52, 0.72, patchM);
           albedo.mulAssign(pm.mul(0.05).mul(min(matU.detail.mul(4.0), 1.0)).oneMinus());
-          const crackFade = clamp(vd.sub(18.0).div(45.0).oneMinus(), 0.0, 1.0).toVar();
-          If(crackFade.greaterThan(0.01), () => {
+          const crackFade = LITE ? null : clamp(vd.sub(18.0).div(45.0).oneMinus(), 0.0, 1.0).toVar();
+          if (!LITE) If(crackFade.greaterThan(0.01), () => {
             const crack = smoothstep(0.015, crAA, cr).oneMinus()
               .mul(smoothstep(0.40, 0.70, vnoise(gxz.mul(0.11).add(7.7))));
             albedo.mulAssign(crack.mul(0.30).mul(crackFade).mul(min(matU.detail.mul(4.0), 1.0)).oneMinus());

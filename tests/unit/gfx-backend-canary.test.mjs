@@ -752,7 +752,7 @@ test("TLX hoists crack fwidth and MAT samples before the detail/live If (WGSL de
   // a uniform is uniform control flow, so WGSL accepts the derivative there — and BEFORE the
   // per-fragment crackFade If, which is not.
   const gate = lit.indexOf("If(matU.detail.greaterThan(0.0)");
-  const at = lit.indexOf("const cr = abs(vnoise(wp.xz", gate);
+  const at = lit.indexOf("abs(vnoise(wp.xz.mul(0.9)", gate);   // #14249: `const cr = LITE ? null :` precedes it
   const fw = lit.indexOf("fwidth(cr)", at);
   const perFrag = lit.indexOf("If(crackFade.greaterThan(0.01)", at);
   assert.ok(gate > 0 && at > gate && fw > at && perFrag > fw,

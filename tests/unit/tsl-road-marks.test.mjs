@@ -28,8 +28,9 @@ for (const f of LOAD) vm.runInThisContext(read(f), { filename: absSrc(f) });
 const PIN = {
   // #10215: +1e-5 half-vector / pow clamp moved both pins (a5abf9bc → 08ee4201, ac5984a7 → 21e0c301).
   // #13588: the rubber rescale in tsl-lit.js changed the non-chunked road fragment (08ee4201 → a1351072, 21e0c301 → 8e367883; the ground-id decode, not surfaceId, for surface-id-parity).
-  wgsl: "a13510726f612411e6103cfea45d6832c3344ceb3d7ffdf8300960e0b2fe1fdb",
-  glsl: "8e3678834e439088851dab74274c22764e2fba490e9d33a97df0af664e8157bc",
+  // #14249: analytic ground/paint noise gradients in tsl-lit.js (a1351072 → f074ce6f, 8e367883 → 85dd4904).
+  wgsl: "f074ce6f98d1f2d1c9d68f7cde0fc5f87312369cf74d998aa96bfbaa338f5c7e",
+  glsl: "85dd49047dfecfc9a069c8ed2f272f28b10b46dd890cb9112fdf49cddadb21bd",
 };
 
 const norm = (src, marker) => {
