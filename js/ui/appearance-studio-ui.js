@@ -117,7 +117,7 @@ const AppearanceStudioBody = (function () {
         if (options.prelude) options.prelude();
         for (const k of options.scope === "screen" ? [...keys, "screenPlacement"] : keys) {
           if (JSON.stringify(before[k]) === JSON.stringify(next[k])) continue;
-          if (store.set(k, k === "motion" && next[k] === null ? undefined : clone(next[k])) === false) durable = false;
+          if (store.set(k, AppearanceStudio.storedValue(k, next[k])) === false) durable = false;
         }
       });
       refreshOwners(snapshot());
