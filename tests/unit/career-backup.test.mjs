@@ -1303,10 +1303,16 @@ test("career file actions identify their scope and slot cards offer recovery", (
   const right = G.$("cr-right");
   const emptyActs = right.querySelectorAll("[data-cr-act]").map((n) => n.textContent);
   assert.ok(emptyActs.includes("RESTORE MY TEAM SAVES"));
-  assert.ok(emptyActs.includes("RECOVER SLOT 1"));
+  // #14170 f36: one RECOVER chip per mode; the per-slot buttons wait behind it.
+  assert.deepEqual(emptyActs.filter((t) => /RECOVER/.test(t)), ["RECOVER A SLOT"], "at most one recover control per mode");
+  for (const pane of [left, right]) assert.equal(pane.querySelectorAll('[data-cr-act="recover"]').length, 0);
   assert.equal(right.querySelectorAll('[data-cr-act="import"]').length, 1);
   assert.equal(right.querySelectorAll('[data-cr-act="export"]').length, 0, "one export across both modes");
   assert.equal(right.querySelectorAll(".cr-slot-del").length, 0, "empty slots have no DELETE");
+  right.querySelector('[data-cr-act="recover-open"]').onclick({ stopPropagation() {} });
+  const opened = G.$("cr-right").querySelectorAll("[data-cr-act]").map((n) => n.textContent);
+  assert.ok(opened.includes("RECOVER SLOT 1") && opened.includes("HIDE RECOVER"));
+  assert.equal(G.$("cr-left").querySelectorAll('[data-cr-act="recover"]').length, 0, "the other mode stays closed");
 });
 
 test("finishing a previous restore preserves a newer file review", async () => {
@@ -1857,6 +1863,7 @@ test('recovery qualifying uses the merged PR1517 validator without losing owners
  const restored=h.store.get('season');for(const key of ['qualiOrder','qualiTrack','qualiMode','qualiSeat'])assert.deepEqual(JSON.parse(JSON.stringify(restored[key])),season[key]);
 });
 async function chooseRecovery(ui, raw) {
+ ui.G.$('cr-left').querySelector('[data-cr-act="recover-open"]').onclick({stopPropagation(){}});
  const button=ui.G.$('cr-left').querySelectorAll('[data-cr-act="recover"]')[1];
  ui.G.$('cr-left').replaceChildren();ui.G.$('cr-right').replaceChildren();button.onclick({stopPropagation(){}});
  const picker=ui.dom.document.body.querySelector('input'),text=JSON.stringify(raw);
