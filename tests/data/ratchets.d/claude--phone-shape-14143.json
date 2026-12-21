@@ -1,9 +1,5 @@
 {
-  "files": {
-    "css/overlays.css": {
-      "lines": -1
-    }
-  },
+  "files": {},
   "tree": {
     "assertPins": 1,
     "assertPinsAll": 1,
