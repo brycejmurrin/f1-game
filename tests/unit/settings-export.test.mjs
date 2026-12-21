@@ -725,7 +725,7 @@ test("a fresh store exports no changes, and ALL lists every key at its default",
   assert.equal(changes.format, "apex26-settings-v1");
   assert.equal(changes.mode, "changes");
   assert.deepEqual(changes.changed, []);
-  assert.deepEqual(changes.settings, {});
+  assert.deepEqual(changes.settings, {}, "this VM loads no SteerTuning, so no stamp (with it: settings-import-safety #14139)");
   const all = collect("all");
   assert.equal(all.mode, "all");
   const n = Object.values(all.settings).reduce((a, g) => a + Object.keys(g).length, 0);
