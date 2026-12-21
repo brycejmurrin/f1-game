@@ -400,10 +400,12 @@ function measurePaint(id) {
 }
 
 // Recorded on the pre-carve tree. #9717 re-recorded pitLane and pitMarks after fitting limiter lines and chevrons to the lane.
+// #14130 re-recorded monza (PIT_MESH_PIN_PRINT=1): the Lesmo 2 R=65 m fillet shortens the lap 4.3 m and monza's
+// real elevation is sampled by arc fraction, so grid and pit paint heights shift slightly; slot count unchanged.
 const PAINT_PINNED = {
-  monza: { gridSlots: 22, gridSlot: "4cfd87ddc29068c6", gridBoxes: "1a8968e658146723", gridBoxes24: "66620107bfe789f6",
-    pitLane: "37145ad6e86587c0", pitMarks: "fb0d7e5dc555f9d5", pitHatch: "a430f4dd8fa16c31", pitHatchMesh: "002c5e4930b7c1e1",
-    pitBoxes: "0a2ca76fbec5b26c", painted: "700e3c9071936f20" },
+  monza: { gridSlots: 22, gridSlot: "e1063779346871e0", gridBoxes: "a37f0cf93db544a9", gridBoxes24: "0cdb60d6143935db",
+    pitLane: "025304f5a0471693", pitMarks: "08e42fb36405bc00", pitHatch: "b1075bfbb9666cbf", pitHatchMesh: "4c5101f92571cce7",
+    pitBoxes: "c17cfae0a70ceea3", painted: "dbd8e2a1fc96f54e" },
   jeddah: { gridSlots: 22, gridSlot: "f5a33cefc0fbae76", gridBoxes: "d39ba989ba127cf6", gridBoxes24: "a9e97075bc9e9978",
     pitLane: "45e7fc476e75e330", pitMarks: "73631f5b483d9c73", pitHatch: "7308a74babb3380d", pitHatchMesh: "91c3489a10a1a2bd",
     pitBoxes: "b606252171fc919b", painted: "1dfae9ceb60397ef" },
