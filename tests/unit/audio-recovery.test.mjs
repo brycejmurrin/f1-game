@@ -1084,6 +1084,63 @@ test("AudioContext constructor throw leaves GameAudio without a context (no over
   assert.ok(warns.some((w) => /AudioContext unavailable/.test(w)), "warn names the refusal");
 });
 
+// #13135: a rebuild whose constructor throws once kept only the engine's intent, so the
+// next good init() brought the engine back with no music and no rain bed.
+async function failedRebuild({ music = true, rain = true } = {}, between = () => {}) {
+  let now = 10000;
+  class ClockDate extends Date { static now() { return now; } }
+  const h = boot({ Date: ClockDate });
+  const { A, contexts, sandbox } = h;
+  A.init(); A.startEngine();
+  if (music) A.startMusic(); else A.stopMusic();
+  if (rain) A.startRain(0.1);
+  await flush();
+  assert.equal(A.currentTrackId(), music ? "builtin:menu" : null);
+  const Good = sandbox.AudioContext;
+  sandbox.AudioContext = function () { sandbox.AudioContext = Good; throw new Error("device busy"); };
+  contexts[0].state = "interrupted";
+  A.init();                 // first gesture attempts resume
+  now += 1000;
+  A.init();                 // a later one rebuilds, and the constructor throws
+  assert.equal(A.context(), null, "the rebuild failed");
+  assert.equal(A.currentTrackId(), null);
+  between(A);
+  const mark = h.started.length;
+  A.init(); await flush();  // the next gesture gets a good context
+  assert.equal(contexts.length, 2);
+  const fresh = h.started.slice(mark).filter((n) => n.kind === "src" && n.buffer);
+  return { A, track: A.currentTrackId(), musicSources: fresh.filter((n) => !n.loop).length,
+    rainBeds: fresh.filter((n) => n.loop && contexts[1].buffers.includes(n.buffer) && n.buffer.duration === 4).length };
+}
+
+test("#13135: music and rain return on the init after a failed rebuild, once", async () => {
+  const { A, track, musicSources, rainBeds } = await failedRebuild();
+  assert.equal(A.debug().engineOn, true);
+  assert.deepEqual([track, musicSources, rainBeds], ["builtin:menu", 1, 1]);
+  A.stopMusic(); A.init(); await flush();
+  assert.equal(A.currentTrackId(), null, "a later init does not replay the saved state");
+});
+
+test("#13135: a stop between the failed rebuild and the recovery wins", async () => {
+  const noMusic = await failedRebuild({}, (A) => A.stopMusic());
+  assert.deepEqual([noMusic.track, noMusic.musicSources, noMusic.rainBeds], [null, 0, 1]);
+  const noRain = await failedRebuild({}, (A) => A.stopRain());
+  assert.deepEqual([noRain.track, noRain.musicSources, noRain.rainBeds], ["builtin:menu", 1, 0]);
+  const noEngine = await failedRebuild({}, (A) => A.stopEngine());
+  assert.equal(noEngine.A.debug().engineOn, false);
+  const owned = await failedRebuild({}, (A) => assert.equal(A.stopMusicIfGeneration(A.musicPlaybackGeneration()), true));
+  assert.equal(owned.track, null, "the generation-checked stop is a stop too");
+  // The latest request wins: a start in between, alone or after a stop, plays on recovery.
+  assert.equal((await failedRebuild({}, (A) => A.startMusic())).track, "builtin:menu");
+  assert.equal((await failedRebuild({}, (A) => { A.stopMusic(); A.startMusic(); })).track, "builtin:menu");
+});
+
+test("#13135: a failed rebuild starts neither music nor rain that was not playing", async () => {
+  const { A, track, musicSources, rainBeds } = await failedRebuild({ music: false, rain: false });
+  assert.equal(A.debug().engineOn, true);
+  assert.deepEqual([track, musicSources, rainBeds], [null, 0, 0]);
+});
+
 // ── audit W19 (2026-11-09): interruption, activation and frozen-clock one-shots ──
 
 // Row 1: "interrupted" while VISIBLE is iOS holding the session (a call, Siri,
