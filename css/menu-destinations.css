@@ -30,11 +30,11 @@
 }
 /* Create: label over subtitle, wrapping (200% zoom, 1280 wide). */
 #menu-create .bigbtn { white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
-#menu-create .mb-sub { white-space: normal; overflow-wrap: anywhere; }
+#menu-create .mb-sub { white-space: normal; overflow-wrap: break-word; }
 /* Compact Home (Oct-15 shape). */
 :where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-buttons { grid-template-rows: repeat(5, max-content); row-gap: calc(var(--gap)*.15); --home-g: calc(var(--gap)*.2); padding-block: calc(var(--gap)/8); }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay :is(#menu-hero, #menu-retention, #menu-explore, #menu-create) { display: flex; width: 100%; gap: var(--home-g); }
-:where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-hero:has(#mb-continue:not([hidden])) { flex-direction: column; }
+:where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-hero:has(#mb-continue:not([hidden])) { flex-wrap: wrap; }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay :is(#menu-hero, #menu-primary, #menu-garage, #menu-explore, #menu-create) { grid-column: 2; align-self: start; }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-primary { display: grid; grid-template-columns: 1fr 1fr; gap: var(--home-g); width: 100%; }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay :is(#menu-retention, #menu-explore, #menu-create) > .bigbtn { flex: 1 1 0; width: auto; min-width: 0; }
@@ -63,7 +63,7 @@
   padding: calc(var(--gap)/10) calc(var(--gap)/8); min-height: max(40px, var(--tap-paint)); box-sizing: border-box;
   height: auto; max-height: none; min-width: 0; letter-spacing: 0; white-space: normal; text-wrap: balance; overflow-wrap: normal; overflow: hidden;
 }
-:where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-secondary > .bigbtn .btn-ico { width: .85em; height: .85em; flex: none; margin: 0; }
+:where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-secondary > .bigbtn .btn-ico { width: 1em; height: 1em; flex: none; margin: 0; }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-secondary .btn-ico { display: none; }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-secondary > .bigbtn:not([hidden]) { flex: 1 1 auto; min-width: min-content; }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-secondary:has(#mb-standings:not([hidden])) > .bigbtn { font-size: clamp(calc(.6rem * var(--arrange-text-size, 1)), calc(1.25*var(--vwz) * var(--arrange-text-size, 1)), var(--fs-micro)); }
@@ -80,6 +80,10 @@ body #overlay #menu-buttons {
 body:not(.desktop) #overlay #menu-buttons { --hrow: max(clamp(44px, 6.4svh, 64px), calc(44.2px / var(--ui-scale))); }
 body #overlay #menu-buttons :is(#menu-hero, #menu-primary, #menu-garage) { display: contents; }
 body #overlay #menu-buttons :is(#mb-career, #menu-retention, #menu-explore, #menu-create, #menu-secondary) { grid-column: 1 / -1; }
+/* #14215: CONTINUE beside CAREER, the challenges below; it keeps their ink and intro beat. */
+body #overlay #menu-buttons:has(#mb-continue:not([hidden])) #mb-career { grid-column: auto; }
+#overlay #menu-buttons #mb-continue.bigbtn { color: var(--text); }
+:root:not([data-motion="reduce"]):not([data-title-intro="off"]) #overlay[data-intro] #mb-continue { --n: 1; }
 body #overlay #menu-buttons :is(#menu-retention, #menu-explore, #menu-create, #menu-secondary) { display: flex; flex-wrap: wrap; gap: var(--hg); width: 100%; }
 body #overlay #menu-buttons .bigbtn {
   display: flex; align-items: center; justify-content: center; gap: .4em; width: 100%; min-width: 0; min-height: var(--hrow); box-sizing: border-box;
@@ -88,7 +92,7 @@ body #overlay #menu-buttons .bigbtn {
 }
 body #overlay #menu-buttons .bigbtn > span { align-items: center; text-align: center; max-width: 100%; }
 body #overlay #menu-buttons :is(#menu-retention, #menu-explore, #menu-create, #menu-secondary) > .bigbtn { flex: 1 1 5.5rem; width: auto; }
-body #overlay #menu-buttons .btn-ico { flex: none; margin: 0; width: .8em; height: .8em; }
+body #overlay #menu-buttons .btn-ico { flex: none; margin: 0; width: 1em; height: 1em; }
 body #overlay #menu-buttons .mb-sub { display: none; }
 #overlay #menu-buttons #mb-career .mb-sub{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body:not([data-density="compact"]) #overlay #menu-buttons #mb-career .mb-sub { white-space: normal; text-wrap: balance; }
@@ -206,9 +210,10 @@ html:not([data-home-live]) :where(body:not(.desktop)[data-shape="wide"]) #overla
   #overlay #menu-buttons #menu-secondary { flex-wrap: wrap; }
   #overlay #menu-buttons #menu-secondary > .bigbtn { flex: 1 1 calc(50% - var(--gap)); width: auto; min-width: 0; overflow-wrap: anywhere; }
   /* Stack retention, explore, create; Garage takes the cell beside Practice. */
-  :root:not([data-title-btns="row"]) #overlay #menu-buttons :is(#menu-retention, #menu-explore, #menu-create) {
+  :root:not([data-title-btns="row"]) #overlay #menu-buttons :is(#menu-hero, #menu-retention, #menu-explore, #menu-create) {
     display: flex; flex-direction: column; flex-wrap: nowrap;
   }
+  :root:not([data-title-btns="row"]) #overlay #menu-buttons #menu-hero > :is(#mb-career, #mb-continue, #menu-retention) { flex: none; width: 100%; }
   :root:not([data-title-btns="row"]) #overlay #menu-buttons :is(#menu-retention, #menu-explore, #menu-create) > .bigbtn {
     flex: 0 0 auto; width: 100%; min-width: 0;
   }
@@ -294,7 +299,7 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
   font-style: var(--flat-font, italic); box-shadow: var(--flat-none, revert-layer);
   background: var(--flat-fill, revert-layer);
 }
-#overlay #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn {
+#overlay #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn, #overlay #menu-buttons #mb-continue.bigbtn {
   background: var(--flat-fill, linear-gradient(90deg, var(--red) 0 4px, transparent 4px) border-box, color-mix(in oklab, var(--carbon) 88%, var(--text) 9%));
 }
 #overlay #menu-buttons #mb-career {
@@ -320,7 +325,8 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
   :root:not([data-title-btns]) #overlay #menu-buttons :is(#menu-hero, #menu-primary, #menu-garage) {
     display: flex; flex-wrap: wrap; gap: var(--hg); width: 100%;
   }
-  :root:not([data-title-btns]) #overlay #menu-buttons #menu-hero { flex-direction: column; }
+  :root:not([data-title-btns]) #overlay #menu-buttons #menu-hero > :is(#mb-career, #mb-continue) { flex: 1 1 0; min-width: 0; }
+  :root:not([data-title-btns]) #overlay #menu-buttons #menu-hero > #menu-retention { flex: 0 0 100%; }
   :root:not([data-title-btns]) #overlay #menu-buttons #menu-primary > .bigbtn { flex: 1 1 max(calc(50% - var(--hg)), calc(8rem * var(--ui-compact-text, 1) * var(--ui-compact-text, 1))); width: auto; }
   :root:not([data-title-btns]) #overlay #menu-buttons :is(#menu-primary, #menu-explore, #menu-create)::before {
     content: attr(aria-label); flex: 0 0 100%;
@@ -454,7 +460,8 @@ body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons {
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons :is(#menu-primary, #menu-garage) { display: contents; }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons :is(#menu-hero, #menu-explore, #menu-create, #menu-secondary) { grid-column: 1 / -1; grid-row: auto; width: 100%; min-height: 0; align-self: auto; justify-self: auto; }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons :is(#menu-hero, #menu-retention, #menu-explore, #menu-create, #menu-secondary) { display: flex; flex-flow: row nowrap; gap: var(--home-g); width: 100%; }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-hero { flex-direction: column; }
+body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-hero { flex-wrap: wrap; }
+body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-hero > #menu-retention { flex: 0 0 100%; }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .bigbtn {
   --home-row: 31px;
   display: flex; flex: 1 1 0; flex-flow: row nowrap; align-items: center; justify-content: center; gap: .45em;
@@ -465,11 +472,11 @@ body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .bigbtn {
   white-space: normal; text-wrap: balance; overflow-wrap: normal; hyphens: none; overflow: hidden;
 }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .bigbtn > span { display: inline-flex; flex-direction: column; align-items: center; gap: 0; min-width: 0; max-width: 100%; overflow:hidden; text-align: center; }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .btn-ico { flex: none; margin: 0; width:var(--home-ico,.95em); height:var(--home-ico,.95em); }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #mb-career { --home-row: 37px; flex: none; }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-retention .bigbtn{--home-row:33px;--home-ico:.30em;--home-sub:calc(12px/var(--home-b,1));letter-spacing:-.03em;white-space:normal;padding-inline:calc(var(--gap)/10);font-size:var(--home-sub);min-height:calc(48.2px/var(--home-b,1))}
+body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .btn-ico { flex: none; margin: 0; width: 1em; height: 1em; }
+body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons :is(#mb-career, #mb-continue) { --home-row: 37px; flex: 1 1 0; }
+body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-retention .bigbtn{--home-row:33px;--home-sub:calc(12px/var(--home-b,1));letter-spacing:-.03em;white-space:normal;padding-inline:calc(var(--gap)/10);font-size:var(--home-sub);min-height:calc(48.2px/var(--home-b,1))}
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .mb-sub { display: none; }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons :is(#mb-career, #menu-retention) .mb-sub {
+body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons :is(#mb-career, #mb-continue, #menu-retention) .mb-sub {
   display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-size: max(calc(var(--fs-micro) * .62 * var(--ui-compact-text, 1)), var(--home-sub, 0em)); line-height: 1.1; letter-spacing: .06em;
 }
@@ -483,6 +490,8 @@ body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons :is(#menu-create, #
 /* LAYOUT: STACK is one door per line, ROW the six play doors on one line. */
 :root[data-title-btns="stack"]:not([hidden]) :where(body[data-shape="wide"]) #overlay #menu-buttons { grid-template-columns: minmax(0, 1fr); }
 :root[data-title-btns="stack"]:not([hidden]) :where(body[data-shape="wide"]) #overlay #menu-buttons :is(#menu-retention, #menu-explore, #menu-create, #menu-secondary) { flex-direction: column; }
+:root[data-title-btns="stack"]:not([hidden]) :where(body[data-shape="wide"]) #overlay #menu-buttons #menu-hero { flex-flow: column nowrap; }
+:root[data-title-btns="stack"]:not([hidden]) :where(body[data-shape="wide"]) #overlay #menu-buttons #menu-hero > :is(#mb-career, #mb-continue, #menu-retention) { flex: none; }
 :root[data-title-btns="row"]:not([hidden]) :where(body[data-shape="wide"]) #overlay #menu-buttons { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 /* TOUCH PAINT FLOOR (#5213; docs/notes/UI-HISTORY-2026-11-06.md item 8). Under a finger a SIZE
    under 100 paints as 100, a door is 44 px there, a label 12. js/ui/title-layout.js re-flows
@@ -502,7 +511,7 @@ body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) #men
 body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) #menu-secondary .bigbtn { font-size: max(calc(var(--home-fs) * .64 * var(--ui-compact-text, 1)), calc(var(--home-fs) * .86 / var(--home-b))); }
 /* Bottom row at 852 px: tighter tracking and side padding keep SAVES & DATA off its button edges and the USE AS CONTROLLER wrap balanced (#7726). */
 body[data-shape="wide"] #overlay #menu-buttons #menu-secondary > .bigbtn { letter-spacing: -.02em; padding-inline: calc(var(--gap) / 3); }
-/* Keep Career full width and Continue / Daily beneath it at every fit tier.
+/* Keep Career (and Continue beside it) full width, the challenges beneath, at every fit tier.
    Short phones recover vertical space by packing the play doors below them. */
 body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="7"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="6"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }

@@ -78,10 +78,11 @@ for (const geo of GEOS) {
           const withContinue = await measure(page);
           const rows = {};
           for (const d of withContinue.m.doors) (rows[Math.round(d.t)] ||= []).push(d.id);
-          expect(Object.values(rows).slice(0, 2), "Career has the top row, with Continue, Daily, Evening Run and Weekly Cup below").toEqual([["mb-career"], ["mb-continue", "mb-daily", "mb-evening", "mb-weekly"]]);
-          // offsetWidth excludes the Racing skin's skewed corners, and measures the full clickable tile.
-          const widths = await page.evaluate(() => ["mb-career", "menu-retention"].map(id => document.getElementById(id).offsetWidth));
-          expect(Math.abs(widths[0] - widths[1]), "Career spans the entire retention row").toBeLessThanOrEqual(1);
+          expect(Object.values(rows).slice(0, 2), "Career and Continue share the top row, Daily, Evening Run and Weekly Cup below (#14215)").toEqual([["mb-career", "mb-continue"], ["mb-daily", "mb-evening", "mb-weekly"]]);
+          // offsetLeft/offsetWidth exclude the Racing skin's skewed corners, and measure the full clickable tile.
+          const edges = await page.evaluate(() => ["mb-career", "mb-continue", "menu-retention"].map((id) => { const e = document.getElementById(id); return [e.offsetLeft, e.offsetLeft + e.offsetWidth]; }));
+          expect(Math.abs(edges[0][0] - edges[2][0]), "Career starts at the retention row's left edge").toBeLessThanOrEqual(1);
+          expect(Math.abs(edges[1][1] - edges[2][1]), "Continue ends at the retention row's right edge").toBeLessThanOrEqual(1);
           expect(Object.values(rows).map((r) => r.length), `${geo.name} ${prof.name} rows ${JSON.stringify(rows)}`).toEqual(prof.name === "fresh" ? geo.freshRows : geo.rows);
           expect(judge(withContinue.m, { offsets: prof.offsets }), `${geo.name} ${prof.name} with CONTINUE`).toEqual([]);
           expect(judgeLabels(withContinue.m), `${geo.name} ${prof.name} with CONTINUE: no clipped label (#5378)`).toEqual([]);
