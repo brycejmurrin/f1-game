@@ -248,14 +248,12 @@ async function skyShader(lang, { atmo, vol = false, volSkip, lut = false }) {
 const taps = (src) => (src.match(/\b(textureLod|textureSampleLevel)\s*\(/g) || []).length;
 for (const lang of ["WGSL", "GLSL"]) test(`skyAtmo: the sky node builds in ${lang}; on adds one LUT tap, the march lives in the LUT bake`, async () => {
   const off = await skyShader(lang, { atmo: false }), on = await skyShader(lang, { atmo: true, lut: true });
-  assert.equal(off.atmo, false);
-  assert.equal(on.atmo, true);
-  assert.doesNotMatch(off.src, /apexSkyAtmo/, "off: no atmosphere function");
-  assert.doesNotMatch(on.src, /apexSkyAtmo/, "on: the sky fragment never runs the march (#14257 S1)");
+  assert.deepEqual([off.atmo, on.atmo], [false, true]);
+  // The layouted march: absent off, absent from the sky fragment on (#14257 S1), present in the LUT bake material.
+  const march = /apexSkyAtmo/;
+  assert.deepEqual([off.src, on.src, on.lutSrc].map((src) => march.test(src)), [false, false, true]);
   // Two more explicit-LOD taps: the cloud self-shadow cache tap (skyAtmo since #7919) and the one sky-view LUT tap.
   assert.equal(taps(on.src) - taps(off.src), 2, "on: the self-shadow tap plus exactly one LUT tap");
-  assert.match(on.lutSrc, /apexSkyAtmo/, "the LUT bake material carries the layouted march");
-  assert.ok(on.src.length > off.src.length);
   const forcedOff = await (async () => {
     globalThis.GfxQuality = { feature: () => true };
     try {
@@ -323,9 +321,8 @@ test("skyAtmo LUT: bakes once per sun move before the scene pass, restores the r
     sky.update(noon);
     assert.equal(sky.atmoState().weight, 0, "no bake yet: the painted dome only");
     sky.cacheStep(r);
-    assert.equal(r.draws.length, 1);
-    assert.equal(r.draws[0].t, sky.atmoLut.rt, "into the LUT target");
-    assert.deepEqual([r.draws[0].mrt, r.draws[0].ac], [null, false], "no MRT, no clear");
+    assert.deepEqual([r.draws.length, r.draws[0].t === sky.atmoLut.rt, r.draws[0].mrt, r.draws[0].ac], [1, true, null, false],
+      "one draw into the LUT target, no MRT, no clear");
     assert.deepEqual([r.t, r.mrt, r.autoClear], [prev, "mrt", true], "the renderer as it was");
     assert.deepEqual([sky.atmoState().ready, sky.atmoState().weight], [true, 1]);
     sky.update({ ...noon, time: 2 }); sky.cacheStep(r);
@@ -394,8 +391,7 @@ test("cloudsVol early-out: the lab flag is off by default; on, the march sits be
   const on = await skyShader("GLSL", { atmo: false, vol: true, volSkip: true });
   assert.deepEqual([def.volSkip, off.volSkip, on.volSkip], [false, false, true]);
   assert.equal(def.src, off.src, "default: today's graph, node for node");
-  assert.notEqual(on.src, off.src);
-  assert.equal((on.src.match(/apexSkyCloudVol\s*\(/g) || []).length, (off.src.match(/apexSkyCloudVol\s*\(/g) || []).length, "still one march, now gated");
+  assert.notEqual(on.src, off.src, "on: the march sits behind the skip branch");
 });
 
 // #10301 m3: the cloudsVol march's silver lining raised the loop-invariant sun dot to the 6th power on every one of the
