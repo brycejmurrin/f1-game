@@ -410,8 +410,16 @@ function applySettings(file, G) {
       }
       continue;
     }
-    const v = row.normalize ? row.normalize(g[row.k]) : g[row.k];
+    // normalizeReport also counts the parts a partial clean drops (#14141 H5).
+    const report = row.normalizeReport ? { dropped: 0 } : null;
+    const v = report ? row.normalizeReport(g[row.k], report) : row.normalize ? row.normalize(g[row.k]) : g[row.k];
     if (v === undefined) { skipped++; continue; }
+    if (report && report.dropped) {
+      skipped += report.dropped;
+      rows.push({ section: "settings", key: row.k, reason: report.dropped + (report.dropped === 1 ? " part" : " parts") + " not on this build", dropped: report.dropped });
+      // Nothing usable left: keep the receiver's own value rather than clearing it.
+      if (v === null) continue;
+    }
     if (v === null && row.perDevice) {
       // An ALL backup from the same device class records that this preference was unpinned.
       if (profile ? restoreProfileDefaults : restoreAdaptiveDefaults) writes.push([row, null]);
