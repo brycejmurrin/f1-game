@@ -154,8 +154,10 @@ test.describe("a clean phone profile paints what the owner's 2026-11-20 appearan
     // the fit their CURRENT label size. Before the fix every door's label read its previous font-size for one frame.
     for (const [who, m] of [["clean", clean], ["his export", his]]) {
       const hero = m.title.rects["mb-career"], retention = m.title.rects["menu-retention"];
-      expect(hero[2], who + ": Career spans the menu column").toBeGreaterThanOrEqual(retention[2] - 1);
-      expect(retention[1], who + ": Continue and Daily follow Career").toBeGreaterThanOrEqual(hero[1] + hero[3] - 1);
+      // Career leads the column; a shown CONTINUE takes the other half of its row (#14215).
+      expect(Math.abs(hero[0] - retention[0]), who + ": Career starts the menu column (skewed corners included)").toBeLessThanOrEqual(6);
+      expect(hero[2], who + ": Career spans at least half the menu column").toBeGreaterThanOrEqual(retention[2] / 2 - 8);
+      expect(retention[1], who + ": the challenges follow Career").toBeGreaterThanOrEqual(hero[1] + hero[3] - 1);
       expect(m.lag.motion, `${who}: this spec boots with MOTION REDUCED (the state #5578 needs)`).toBe("reduce");
       expect(m.lag.late, `${who}: a title door's label and icon follow the door's font-size in the same frame`).toEqual([]);
     }

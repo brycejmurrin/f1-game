@@ -169,11 +169,11 @@ const TitleLayout = (function () {
       slack = Math.min(availH / (needH || 1), availW / (needW || 1));
       needAt = needH;
       if ((!widthOnly && needH > availH) || needW > availW) return false;
-      // A clipped label span rejects the tier, the .mb-sub ellipsis excepted (#5378: Safari 852×283).
+      // A clipped label span rejects the tier, the .mb-sub and .mb-seg ellipses excepted (#5378: Safari 852×283; #14215).
       for (const b of el.querySelectorAll(".bigbtn")) {
         if (b.hidden || b.closest("[hidden]")) continue;
         if (b.scrollWidth > b.clientWidth + 1) return false;
-        for (const s of b.querySelectorAll("span:not(.mb-sub)")) {
+        for (const s of b.querySelectorAll("span:not(.mb-sub, .mb-seg)")) {
           if (s.scrollWidth <= s.clientWidth + 1) continue;
           const sub = s.querySelector(".mb-sub");
           const label = s.querySelector(".mb-label");
