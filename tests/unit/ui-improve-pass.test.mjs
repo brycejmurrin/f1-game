@@ -278,8 +278,9 @@ test("select preview uses a dark token scrollbar and a readable GP subtitle", ()
   assert.equal(decl(rules, "#select", "color-scheme"), "dark");
   assert.equal(
     decl(rules, '#sel-inner:not([data-shape="tall"]) #sel-preview-info', "scrollbar-color"),
-    "var(--plate-line) transparent",
+    "var(--scroll-thumb) transparent",
   );
+  assert.equal(decl(rules, '#sel-inner:not([data-shape="tall"]) #sel-preview-info', "--scroll-thumb"), "var(--plate-line)");
   assert.equal(
     decl(rules, '#sel-inner:not([data-shape="tall"]) #sel-preview-info', "color-scheme"),
     "dark",
