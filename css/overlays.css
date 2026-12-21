@@ -108,7 +108,7 @@ body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
 #thumb-drill-lap > strong { font-size: var(--fs-3); }
 #td-corners { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem .5rem; font-size: var(--fs-2); }
 #td-corners [data-grade="good"] { color: var(--faster); }
-#td-corners [data-grade="low"] { color: var(--red); }
+#td-corners [data-grade="low"] { color: var(--red-ink); }
 #td-actions { display: flex; justify-content: center; gap: var(--gap); }
 #thumb-drill-lap button { min-height: var(--tap); min-width: var(--tap); padding: 0 var(--pad); font: inherit; font-weight: 700; }
 @media (max-height: 500px) {

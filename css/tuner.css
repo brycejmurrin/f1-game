@@ -396,7 +396,7 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
    tuner above, and the profile label with the flyby editor. */
 #ct-profile, #fb-profile {
   font-size: var(--fs-micro); letter-spacing: var(--ls-3); font-weight: 700;
-  color: var(--red); margin: calc(var(--gap) / 6) 0 calc(var(--gap) / 3);
+  color: var(--red-ink); margin: calc(var(--gap) / 6) 0 calc(var(--gap) / 3);
 }
 /* A mode whose framing has been changed keeps a red outline even when it is not
    the selected chip — the panel shows one camera at a time, so this is the only
@@ -413,7 +413,7 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   overflow-wrap: anywhere;
 }
 /* Highlight the verdict when a shot puts the camera inside a grandstand. */
-#fb-status.fb-inside { color: var(--red); font-weight: 700; }
+#fb-status.fb-inside { color: var(--red-ink); font-weight: 700; }
 #fb-scrub { margin: calc(var(--gap) / 3) 0; }
 /* ---------- free camera (js/camera/free-cam.js) ----------
    Everything is styled by id because the panel is built in JS. */
@@ -457,7 +457,7 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
    one undifferentiated column without them. */
 #fb-rows .fb-group {
   font-size: var(--fs-micro); letter-spacing: var(--ls-3); font-weight: 700;
-  color: var(--red); margin: var(--gap) 0 calc(var(--gap) / 3);
+  color: var(--red-ink); margin: var(--gap) 0 calc(var(--gap) / 3);
   padding-top: calc(var(--gap) / 3); border-top: 1px solid var(--card-line);
 }
 #fb-rows .fb-group:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
@@ -517,7 +517,7 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
      on the label/value; chrome-devtools measured 10.8 / 11.7 visual. */
   font-size: var(--fs-micro); letter-spacing: var(--ls-2); opacity: 0.9; margin-bottom: calc(var(--gap) / 6);
 }
-.tune-label b { color: var(--red); font-size: var(--fs-micro); flex: none; margin-left: auto; }
+.tune-label b { color: var(--red-ink); font-size: var(--fs-micro); flex: none; margin-left: auto; }
 .tune-row input[type="range"] {
   /* --slider, not --tap-min: painted 32px hit at every UI SIZE. Native
      accent-color chrome (not a custom thumb). See css/tokens.css. */
@@ -1273,9 +1273,9 @@ details[open] > summary.adv-more-btn::after { content: "\25B4"; }
 }
 .music-del { opacity: 0.7; }
 @media (hover: hover) and (pointer: fine) {
-  .music-del:hover { opacity: 1; border-color: var(--red); color: var(--red); }
+  .music-del:hover { opacity: 1; border-color: var(--red); color: var(--red-ink); }
 }
-.music-del:focus-visible { opacity: 1; border-color: var(--red); color: var(--red); }
+.music-del:focus-visible { opacity: 1; border-color: var(--red); color: var(--red-ink); }
 
 /* ---------- MUSIC & SOUND: Spotify (personal use) ---------- */
 /* THE PANEL'S FIELD RECIPE, once. All six inputs/selects here wrote the same

@@ -441,7 +441,7 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
   box-sizing: border-box;
 }
 .cr-obj-pick.on { color: var(--text); font-weight: 700; }
-.cr-obj-pick.on::before { content: "\25B8  "; color: var(--red); }
+.cr-obj-pick.on::before { content: "\25B8  "; color: var(--red-ink); }
 .cr-obj-pick:not(.on)::before { content: "\00a0\00a0\00a0"; }
 /* Pointer only, with an :active twin for touch: a tap leaves :hover stuck on iOS
    (the css/tokens.css policy phone-touch-surface enforces). */
@@ -817,11 +817,11 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
 }
 @media (hover: hover) and (pointer: fine) {
   .cr-slot-del:hover,
-  [data-cr-act]:hover { color: var(--red); border-color: var(--red); }
+  [data-cr-act]:hover { color: var(--red-ink); border-color: var(--red); }
 }
 .cr-slot-del:active, [data-cr-act]:active,
 .cr-slot-del:focus-visible,
-[data-cr-act]:focus-visible { color: var(--red); border-color: var(--red); }
+[data-cr-act]:focus-visible { color: var(--red-ink); border-color: var(--red); }
 .cr-slot-del.armed,
 [data-cr-act].armed {
   color: var(--ink-on-accent); border-color: var(--red); background: var(--armed-fill);
@@ -858,7 +858,7 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
   display: flex; align-items: center; gap: calc(var(--gap) * 0.5);
   min-height: var(--tap-paint); padding-block: 0; padding-inline: calc(var(--pad) * 0.7);
 }
-#cg-body > details > summary::after { content: "\25BE"; margin-left: auto; color: var(--red); }
+#cg-body > details > summary::after { content: "\25BE"; margin-left: auto; color: var(--red-ink); }
 #cg-body > details[open] > summary::after { content: "\25B4"; }
 #cg-body > details > .cg-card { border: 0; background: transparent; padding-top: 0; }
 .cg-card { gap: 9px; }
@@ -943,7 +943,7 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
   margin: 0;
 }
 #cr-funds > summary::after {
-  content: "\25BE"; color: var(--red); font-size: var(--fs-micro); letter-spacing: var(--ls-5);
+  content: "\25BE"; color: var(--red-ink); font-size: var(--fs-micro); letter-spacing: var(--ls-5);
 }
 #cr-funds[open] > summary::after { content: "\25B4"; }
 
