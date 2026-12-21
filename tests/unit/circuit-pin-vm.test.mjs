@@ -85,3 +85,25 @@ test("while live Monza equals the copy, the live boot builds the same track", ()
   // After live Monza moves, the pinned test above carries the guarantee; this one has nothing to compare.
   if (liveUnchanged()) sameTrack(fingerprint(live.G.track), PINS.monza.built, "live");
 });
+
+// The drill suites (#14200) boot through tests/helpers/drill-boot.mjs: bootDrill, bootLazy and drillDrive all reach
+// createGame via drillGame, which pins Monza unless the caller says `live: true` or names its own pinCircuits.
+test("drill helpers boot the frozen Monza by default; live: true and explicit pins opt out", async () => {
+  const { drillGameOpts, bootLazy, DRILL_PINS } = await import("../helpers/drill-boot.mjs");
+  assert.deepEqual([...DRILL_PINS], ["monza"]);
+  assert.deepEqual(drillGameOpts({ carMeshes: false }), { carMeshes: false, pinCircuits: ["monza"] });
+  assert.deepEqual(drillGameOpts(), { pinCircuits: ["monza"] });
+  assert.deepEqual(drillGameOpts({ live: true }), { pinCircuits: [] }, "live: true must beat an APEX_PIN_CIRCUITS env");
+  assert.deepEqual(drillGameOpts({ live: true, pinCircuits: ["monza"] }), { pinCircuits: ["monza"] });
+  for (const h of ["drill-drive-vm.mjs", "charge-drill-vm.mjs", "lines-drill-vm.mjs", "tyre-heat-drill-vm.mjs"]) {
+    const src = read("tests/helpers/" + h);
+    assert.doesNotMatch(src, /game-vm\.cjs/, `${h} reaches createGame directly; boot through drill-boot.mjs`);
+    assert.match(src, /from "\.\/drill-boot\.mjs"/, `${h} does not boot through drill-boot.mjs`);
+  }
+  const g = await bootLazy({ carMeshes: false, track: "monza" }, []);   // circuits hydrate when picked
+  try {
+    const files = loaded(g);
+    for (const f of FROZEN) assert.ok(files.includes(f), `a drill boot did not load ${f}`);
+    for (const f of LIVE) assert.ok(!files.includes(f), `a drill boot still loaded live ${f}`);
+  } finally { g.close(); }
+});
