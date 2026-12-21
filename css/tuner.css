@@ -823,20 +823,6 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   padding: calc(var(--gap) / 2) calc(var(--gap) * 5 / 6);
   font-size: var(--fs-micro); min-height: var(--tap-paint);
 }
-/* LANDSCAPE PHONE, tools open (#14017 N3, extends #117-12): the rail sat in a
-   35% disclosure (.ew-tools[open]) and showed 77 of its 295 px — the scrub, the
-   twelve shot chips and ADD / DUPE / DEL were off view in a scroller inside a
-   scroller. Here the sheet is the ONE scroller: the disclosure and the slider
-   rows take their own height, and only the foot (DONE) is pinned. Portrait and
-   the rail-on grid keep their own arrangements. */
-@media (orientation: landscape) {
-  #flyby-inner.editor-workspace[data-density="compact"][data-editor-view]:not([data-rail="on"], [data-editor-view="preview"]):has(> .ew-tools[open]) {
-    overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
-    & > .ew-tools[open] { flex: none; max-height: none; overflow: visible; }
-    & #fb-rows { flex: none; max-height: none; overflow-y: visible; }
-    & > .sheet-foot { position: sticky; bottom: 0; z-index: 2; }
-  }
-}
 body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="compact"][data-rail="on"]) {
   --dock-w: min(calc(70 * var(--vwz)), 560px);
 }
@@ -1502,7 +1488,9 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
 }
 :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view="preview"] > :not(.ew-toolbar):not(.sheet-foot) { display: none; }
 .editor-workspace[data-editor-view="preview"] > .sheet-foot > :not(#lt-close):not(#ct-close):not(#fb-close):not(#ga-close) { display: none; }
-/* THE SHORT WORKSPACE, twice (UI scaling contract gap 24). Height half: the sheet's own density (--compact-at: 620px,
+/* Tools open (#14017 N3, #14171): the open drawer takes its own height and the sheet is the ONE scroller, foot pinned
+   (a 35% inner scroller cut RESET / COPY VALUES to 20 of 54 px). Preview and the rail-on grid keep their own layouts.
+   THE SHORT WORKSPACE, twice (UI scaling contract gap 24). Height half: the sheet's own density (--compact-at: 620px,
    the old `(max-height: 620px)` band, but SheetShape measures it in sheet px, so UI SIZE moves it). Width half: a media
    branch, as a 600 px WINDOW is a width fact. A media condition and a selector cannot share one prelude: keep the two
    bodies identical. */
@@ -1511,9 +1499,14 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
   .ew-tools { display: block; flex: 0 0 auto; }
   .ew-tools > summary { display: list-item; list-style: disclosure-closed inside; }
   .ew-tools[open] > summary { list-style-type: disclosure-open; }
-  .ew-tools[open] { max-height: 35%; overflow-y: auto; overscroll-behavior-y: contain; }
+  .ew-tools[open] { max-height: none; overflow: visible; }
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view] :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) {
     flex: 1 1 auto; min-height: var(--ew-tap); max-height: none; overflow-y: auto; overscroll-behavior-y: contain;
+  }
+  &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view]:not([data-rail="on"], [data-editor-view="preview"]):has(> .ew-tools[open]) {
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
+    & :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) { flex: none; overflow-y: visible; }
+    & > .sheet-foot { position: sticky; bottom: 0; z-index: 2; }
   }
   &:is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner)[data-editor-view] :is(button, select, summary, input:not([type="hidden"])) { min-height: var(--ew-tap); }
   & > .sheet-foot { background: var(--plate); }
@@ -1526,9 +1519,14 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
   .editor-workspace .ew-tools { display: block; flex: 0 0 auto; }
   .editor-workspace .ew-tools > summary { display: list-item; list-style: disclosure-closed inside; }
   .editor-workspace .ew-tools[open] > summary { list-style-type: disclosure-open; }
-  .editor-workspace .ew-tools[open] { max-height: 35%; overflow-y: auto; overscroll-behavior-y: contain; }
+  .editor-workspace .ew-tools[open] { max-height: none; overflow: visible; }
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) {
     flex: 1 1 auto; min-height: var(--ew-tap); max-height: none; overflow-y: auto; overscroll-behavior-y: contain;
+  }
+  :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view]:not([data-rail="on"], [data-editor-view="preview"]):has(> .ew-tools[open]) {
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
+    & :is(#lt-rows, #ct-rows, #fb-rows, #ga-rows) { flex: none; overflow-y: visible; }
+    & > .sheet-foot { position: sticky; bottom: 0; z-index: 2; }
   }
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] :is(button, select, summary, input:not([type="hidden"])) { min-height: var(--ew-tap); }
   .editor-workspace > .sheet-foot { background: var(--plate); }
