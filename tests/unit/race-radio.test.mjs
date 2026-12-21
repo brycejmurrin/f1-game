@@ -1535,7 +1535,7 @@ test("engineer lines and a BOX call survive a saturated announce queue; announce
   }
   const TyreModel = vm.runInContext("TyreModel", tctx);
   const tm = TyreModel.create({
-    lapsTarget: 8, track: { total: LAP, def: {} }, LAT_MAX: 22,
+    lapsTarget: 8, track: { total: LAP, def: {} }, LAT_REF: 22,
     aTop: () => 7, vTop: () => 60, raceWeather: "dry",
   });
   tm.setLevel("real");

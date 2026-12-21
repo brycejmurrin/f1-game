@@ -19,6 +19,8 @@ window.PhysicsConsts = {
   GRAVITY_SLOPE: 9,    // m/s^2 along-slope pull on elevation (~g, arcade-tuned)
   LAT_MAX: 22,         // m/s^2 cornering grip at rest (mechanical); the lateral mu is speed-keyed,
                        //   LAT_MAX * (1 + DOWNFORCE * min(1, (v/vTop())^2)), player AND AI (DOWNFORCE below)
+  LAT_REF: 22,         // m/s^2 the fixed lateral SCALE other systems divide by (weight transfer, tyre load, roll,
+                       //   the aero-less cue and line speeds). Never grip: a LAT_MAX retune must not move it (#14295)
   STEER_VMAX: 15,      // lateral m/s at full lock, full speed (AI)
 
   FRONT_WEIGHT: 0.47,  // static front-axle load fraction (F1 is rear-biased)
@@ -72,6 +74,7 @@ window.PhysicsConsts = {
   // number). 0.65 -> 1.3 (#7922, #6563 fix 1): Suzuka Spoon 157 -> 176 km/h against a
   // real 186, Stowe 196 -> 233 against 239 (tools/check/corner-speeds.mjs, PACE 1).
   DOWNFORCE: 1.3,      // extra grip fraction at VMAX (0 = no wings)
+  DF_BOUND: 3,         // sanity ceiling the brake cue clamps DOWNFORCE to; keep it above DOWNFORCE
   AI_WING_GRIP: 0.055,  // AI only: the wing's share of corner grip (docs/PHYSICS.md, #5791)
 
   X_VMAX_GAIN_LO: 0.055,  // top-speed gain at full X-mode, smallest wing

@@ -60,7 +60,7 @@ function loadTable() {
     for (const offroad of [false, true]) {
       for (const onKerb of [false, true]) {
         for (const k of [0, 1, 2, 3, 4, 5, 6]) {
-          const s = T.create({ lapsTarget: 10, track: { total: 5000, def: {} }, LAT_MAX: 22,
+          const s = T.create({ lapsTarget: 10, track: { total: 5000, def: {} }, LAT_REF: 22,
             aTop: () => 7, vTop: () => 60, raceWeather: "dry" });
           s.setLevel("real");
           const c = { human, offroad, onKerb, lap: k % 4, speed: 20 + 9 * k,

@@ -324,7 +324,7 @@ let season = SeasonCal.load();      // standalone owner adds score maps, config 
 // together with the rationale that tuned them; game.js destructures them once
 // here. Everything slider- or harness-tunable stays a `let` below.
 const { VMAX, ACCEL, BRAKE, REVERSE_MAX, REVERSE_ACCEL, COAST_DRAG,
-        GRAVITY_SLOPE, LAT_MAX, STEER_VMAX, FRONT_WEIGHT,
+        GRAVITY_SLOPE, LAT_MAX, LAT_REF, STEER_VMAX, FRONT_WEIGHT,
         WT_LONG, DOWNFORCE, X_OPEN_RATE, X_CLOSE_RATE,
         X_MIN_SPEED, OT_MIN_SPEED, OFF_GRIP, ASSIST_KUS, LINE_PURSUIT,
         LONG_GRIP, GRASS_V, KERB_SHAKE, KERB_CUE_HOLD,
@@ -3482,7 +3482,7 @@ wxArc = WeatherArc.create(G, { isTimeTrial, isQuali });
 tyres = TyreModel.create({
   get raceTyreWear() { return raceTyreWear; }, get track() { return track; }, get session() { return session; },
   get lapsTarget() { return lapsTarget; }, get raceWeather() { return raceWeather; }, get weatherArc() { return wxArc.arc; },
-  trackWetness, aTop: () => aTop(), vTop: () => vTop(), LAT_MAX,
+  trackWetness, aTop: () => aTop(), vTop: () => vTop(), LAT_REF,
 });
 // AUTO SOAK + BENCHMARK + PHONE TEST are LAZY_PERF: idle-loaded, or at once to resume a BENCHMARK run; bound on landing.
 lazyBundles.bootPerfRig(() => { SoakRun.create(G); BenchRun.create(G); });
@@ -4215,7 +4215,7 @@ function drivingLineApi(trk) {
     _dlApi.sample = (s, out) => Tracks.sample(trk, s, out);
     _dlApi.curvature = (s) => Tracks.curvature(trk, s);   // wraps s itself
     _dlApi.lineAt = trk.line ? (s) => TrackLine.at(trk, s) : null;   // the baked racing line the AI drives
-    _dlApi.latMax = PhysicsConsts.LAT_MAX; _dlApi.brake = PhysicsConsts.BRAKE; _dlApi.accel = aTop();   // moves with vTop (both driveTune.PACE)
+    _dlApi.latMax = LAT_REF; _dlApi.brake = BRAKE; _dlApi.accel = aTop();   // moves with vTop (both driveTune.PACE)
     _dlApi.vTop = vTop(); _dlApi.grip = 1; DrivingLine.reset();
   }
   return _dlApi;
@@ -4869,7 +4869,7 @@ const AI_XTRACK_GAIN = 2.5;    // 1/s: Stanley cross-track gain, ~0.4 s to close
 const AI_HEAD_MAX = 0.45;      // rad: the heading a car may hold off the road tangent
 const AI_HEAD_JUMP = 4;        // vStd m/s: a speed jump between two heading writes no step drives — the speed was SET (rescue,
                                // crash hand-back, drop-in): face the road as every placer's c.head does (#5338: a crawl's 0.45 rad was full lock at 80 m/s)
-const AI_YAW_LAT = 0.6;        // share of LAT_MAX·grip the heading change may spend (a_lat = v·yawRate)
+const AI_YAW_LAT = 0.6;        // share of LAT_REF·grip the heading change may spend (a_lat = v·yawRate)
 const AI_YAW_MAX = 1.2;        // rad/s: yaw-rate cap at crawl speeds
 const AI_BIAS_SLEW = 3.0;      // m/s: how fast a pass / defend / yield / separation bias may move the target
 const AI_LOOK_CAP = 64;        // samples the per-car look-ahead cache keeps (160 m / ~4 m nodes ≈ 41; a longer window just recomputes the tail)
@@ -6149,13 +6149,13 @@ function updateCarLateral(c, dt, S) {
       // Now the car carries a heading off the road tangent, steered toward the
       // target path's tangent plus a cross-track term atan(k·e/v) (Stanley),
       // and the heading may only change at the yaw rate the lateral grip
-      // budget allows: a_lat = v·yawRate ≤ AI_YAW_LAT·LAT_MAX·grip. The
+      // budget allows: a_lat = v·yawRate ≤ AI_YAW_LAT·LAT_REF·grip. The
       // lateral speed is v·sin(heading); `steer` is that as a fraction of the
       // full-lock authority, so every existing multiplier on the step below
       // (grip taper, kerb, contact give, off-track fade) still applies.
       // These inputs stay fixed through the heading and lateral-authority calculations.
       const ls = AiDrive.lateralScales(c.speed, c.aeroLoad, (S.classDrive?.cornering ?? 1) * S.gmC * S.tyreGrip, driveTune.PACE, VMAX, aeroDfMult(c), undefined, dirtyAirMul(c.wake || 0, c.speed));   // yaw and lateral from one q/prefix (X-mode costs the AI its wings only in .lat; the wake comes off the wings as the player's, #12433)
-      const yawMax = Math.min(AI_YAW_MAX, AI_YAW_LAT * LAT_MAX * ls.yaw / vAbs);   // no wings in the yaw budget (AiDrive.yawScale)
+      const yawMax = Math.min(AI_YAW_MAX, AI_YAW_LAT * LAT_REF * ls.yaw / vAbs);   // no wings in the yaw budget (AiDrive.yawScale)
       const headWant = AiDrive.hazardHead(AiDrive.edgeHead(clamp(Math.atan(tanT) + Math.atan(AI_XTRACK_GAIN * err / Math.max(vAbs, 1)), -AI_HEAD_MAX, AI_HEAD_MAX), c.x, hw, desiredX, vAbs, yawMax), c.x, hz, hzClear, desiredX, vAbs, yawMax, c._hzSide);   // stop before the edge (AiDrive.edgeHead) and before a hazard's gap (hazardHead)
       const head0 = c.aiHeadV != null && vStd(Math.abs(vAbs - c.aiHeadV)) > AI_HEAD_JUMP ? 0 : c.aiHead || 0;
       c.aiHead = head0 + clamp(headWant - head0, -yawMax * dt, yawMax * dt); c.aiHeadV = vAbs;
@@ -6275,7 +6275,7 @@ function updateCarBicycle(c, dt, S) {
       : (onThrottle ? Math.min((ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : 1) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu, S.axThr)
           : -COAST_DRAG * (S.classDrive?.coast ?? 1) * (1 - xCoastCut(c) * (c.aeroX || 0)));
     c.axEstSm = dampS(c.axEstSm ?? axEstTarget, axEstTarget, S.classDrive?.springRate ?? 10, dt);
-    const wt = clamp(-c.axEstSm / LAT_MAX * WT_LONG * (S.classDrive?.transfer ?? 1), -0.16, 0.18);
+    const wt = clamp(-c.axEstSm / LAT_REF * WT_LONG * (S.classDrive?.transfer ?? 1), -0.16, 0.18);
     const loadF = FRONT_WEIGHT + wt, loadR = (1 - FRONT_WEIGHT) - wt;
     // --- road-surface grip modifiers ---
     // bankMu computed above, shared with AI.
