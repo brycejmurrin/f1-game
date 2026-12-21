@@ -91,11 +91,12 @@ test.describe.serial("car viewer, booted once at ?team=mclaren", () => {
     await page.waitForFunction((frame) => window.CARVIEW.frame > frame, before, {
       polling: 100, timeout: BOOT_MS,
     });
-    expect(await page.evaluate(() => window.CARVIEW.effects)).toEqual({
+    // boostFlame has no race draw, so its constant is not pinned (#14037 member 3).
+    const { boostFlame: _unpinned, ...drawn } = await page.evaluate(() => window.CARVIEW.effects);
+    expect(drawn).toEqual({
       exhaustFlame: true,
       brakeGlow: true,
       ersDeploy: false,
-      boostFlame: false,
       brakeHeat: 0.8,
       brakeGlowThreshold: 0.05,
       brakeRingEmissive: 0.86,

@@ -1887,7 +1887,6 @@ const api = {
       brakeRingAlpha: ringOk ? +CarWheels.brakeRingAlpha(brakeHeat).toFixed(4) : 0,
       ersDeploy: isErsDeploying(G.player),
       gridLights: G.state === "count", gridStrobe: G.state === "count" && CarMesh.gridStrobe(G.countT),
-      boostFlame: false,   // getBoostFlame mesh only; no race draw yet
       brakeHeat,
       brakeGlowThreshold,
     };

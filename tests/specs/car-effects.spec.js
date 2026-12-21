@@ -57,12 +57,13 @@ test.describe("Car runtime effects", () => {
       brakeRingEmissive: expect.any(Number),
       brakeRingAlpha: expect.any(Number),
       ersDeploy: expect.any(Boolean),
-      boostFlame: expect.any(Boolean),
       brakeHeat: expect.any(Number),
       brakeGlowThreshold: expect.any(Number),
       gridLights: expect.any(Boolean),
       gridStrobe: expect.any(Boolean),
     }));
+    // The boost flame has no race draw, so the hook reports no constant for it (#14037 member 3).
+    expect(await effects(page)).not.toHaveProperty("boostFlame");
   });
 
   test("ERS deployment lights the deploy lamp", async ({ page }) => {
