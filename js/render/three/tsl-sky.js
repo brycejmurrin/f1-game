@@ -149,7 +149,30 @@
     const k = la / Math.max(lz, 1e-6);
     return k > 0 && k < 1e4 ? k : (k >= 1e4 ? 1e4 : 0);
   }
-  const SkyAtmo = Object.freeze({ AT, phaseR, phaseM, sunDepth, viewDepth, sunTransmit, scatter, exposure, lum });
+  /* THE SKY-VIEW LUT (#14257 S1). For a fixed sun, scatter(d, s) depends only on the view elevation and on
+   * the view azimuth relative to the sun's (the model is symmetric about the vertical and mirror-symmetric
+   * about the sun's vertical plane), so the TSL march is baked into a W x H RGBA16F texture once per sun
+   * move and the sky fragment takes one bilinear tap. u = phi / PI (0 toward the sun's compass, 1 away);
+   * v = sqrt(elevation / (PI/2)) so the rows crowd the horizon, where the colour changes fastest (Hillaire
+   * 2020's sky-view mapping). Texel centres sit on u, v = 0 and 1. 192 x 108 keeps the tap within 1/255
+   * of scatter() x exposure (relative above 1) for any sun at or above the horizon; the earth-shadow edge
+   * of a sun just below it costs up to ~3/255 (tests/unit/extreme-lights-sky.test.mjs). */
+  const LUT = Object.freeze({ W: 192, H: 108, UP0: 0.0005 });
+  // Unit view dir of LUT coordinate (u, v) for the sun's unit compass direction az = [x, z].
+  function lutDir(u, v, az) {
+    const up = Math.max(Math.sin(v * v * PI / 2), LUT.UP0), r = Math.sqrt(Math.max(1 - up * up, 0));
+    const c = Math.cos(u * PI), s = Math.sin(u * PI);
+    return [r * (c * az[0] - s * az[1]), up, r * (c * az[1] + s * az[0])];
+  }
+  // [u, v] of unit view dir d (its elevation clamped to UP0, as the fragment does).
+  function lutCoord(d, az) {
+    const up = Math.min(Math.max(d[1], LUT.UP0), 1);
+    const cr = Math.abs(d[0] * az[1] - d[2] * az[0]), dt = d[0] * az[0] + d[2] * az[1];
+    return [Math.atan2(cr, dt + 1e-7) / PI, Math.sqrt(Math.asin(up) / (PI / 2))];
+  }
+  // The sun's unit compass direction; straight overhead, any (the model has no azimuth then).
+  function lutAz(s) { const l = Math.hypot(s[0], s[2]); return l > 1e-6 ? [s[0] / l, s[2] / l] : [1, 0]; }
+  const SkyAtmo = Object.freeze({ AT, LUT, phaseR, phaseM, sunDepth, viewDepth, sunTransmit, scatter, exposure, lum, lutDir, lutCoord, lutAz });
 
   function sky(THREE, TSL, ctx) {
     const {
@@ -157,7 +180,7 @@
       float, int, vec2, vec3, vec4, sqrt,
       screenUV, screenCoordinate,
       fract, floor, dot, mix, smoothstep, clamp, pow, exp,
-      abs, max, min, normalize, length, sin, atan, step,
+      abs, max, min, normalize, length, sin, cos, asin, atan, step,
     } = TSL;
     const { smoothstepDown } = ctx.chunks;   // tsl-chunks: the one declaration (#7926)
     // The 0..1 image uv of the scene pass: screenUV, or (fixed targets, #2655)
@@ -212,6 +235,14 @@
     // Seven steps, ends on today's plane. i = 3 of 0..6 is h = 0.42 (dir.xz / up * 0.42). The
     // half-width 0.12 puts the end samples at 0.30 and 0.54 in that same noise scale.
     const VOL_N = 7, VOL_MID = 0.42, VOL_HALF = 0.12;
+    /* cloudsVol CLEAR-SKY EARLY-OUT (#14257 S2), a LAB flag: off unless apex26.tlxVolSkip = "1" (or ctx.volSkip),
+     * until a frozen-frame diff passes. The march is skipped where the caller's own mid-slice tap (h = 0.42) is
+     * clear by a margin: plane coverage 0, f below covLo - VOL_SKIP_M, and up >= VOL_SKIP_UP (lower, the end
+     * slices sit too far from the mid one). No extra tap. It is not exact: the other six slices see other noise,
+     * so a skipped column may have held a wisp (tests/unit/extreme-lights-sky.test.mjs bounds it on a seed). */
+    const VOL_SKIP = CLOUDS_VOL && (ctx && ctx.volSkip !== undefined ? ctx.volSkip === true
+      : TLXUtil.storageGet("apex26.tlxVolSkip") === "1");
+    const VOL_SKIP_M = 0.15, VOL_SKIP_UP = 0.2;
 
     /* the 28 uniforms (drawSky upload in js/render/glx/glx.js) */
     const U = {
@@ -280,7 +311,12 @@
      * cloud self-shadow and phase silver-lining strengths. A.on is ATMO (declared above U; the
      * typeof keeps a harness that evaluates only this stretch on today's path). */
     const A = { on: typeof ATMO !== "undefined" && ATMO === true,
-      w: uniform(0.0), k: uniform(0.0), shOff: uniform(new THREE.Vector2()), shK: uniform(0.0), silK: uniform(0.0) };
+      w: uniform(0.0), k: uniform(0.0), shOff: uniform(new THREE.Vector2()), shK: uniform(0.0), silK: uniform(0.0),
+      // wT: the weight derive() wants; A.w carries it only once the sky-view LUT holds a bake (makeLut, #14257).
+      // sun / az feed the bake; azB is the compass the LUT was baked with, the one the fragment's tap decodes by
+      // (lutBake copies it), so a frame with no bake after a sun move reads the old LUT consistently.
+      wT: 0, sun: uniform(new THREE.Vector3(0, 1, 0)), az: uniform(new THREE.Vector2(1, 0)), azB: uniform(new THREE.Vector2(1, 0)) };
+    let L = null;   // the sky-view LUT, built beside atmoFn below (ATMO only)
     const C = ctx && ctx.cache ? makeCache() : null;
     const sstep = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
     const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -394,11 +430,19 @@
     function atmoDerive(night, overcast, rich) {
       const sd = U.sunDir.value, ze = U.zenith.value;
       const w = (1 - night) * (1 - overcast);
-      A.w.value = w;
+      A.wT = w;
+      A.w.value = L && L.ready && !L.dead ? w : 0;
       if (w > 0 && (sd.x !== _atX || sd.y !== _atY || sd.z !== _atZ || ze.x !== _atR || ze.y !== _atG || ze.z !== _atB)) {
+        const sunMoved = sd.x !== _atX || sd.y !== _atY || sd.z !== _atZ;
         _atX = sd.x; _atY = sd.y; _atZ = sd.z; _atR = ze.x; _atG = ze.y; _atB = ze.z;
-        const l = Math.hypot(sd.x, sd.y, sd.z) || 1;
-        A.k.value = SkyAtmo.exposure([sd.x / l, sd.y / l, sd.z / l], [ze.x, ze.y, ze.z]);
+        const l = Math.hypot(sd.x, sd.y, sd.z) || 1, s = [sd.x / l, sd.y / l, sd.z / l];
+        A.k.value = SkyAtmo.exposure(s, [ze.x, ze.y, ze.z]);
+        // The LUT is keyed by the sun alone (k scales it in the fragment): only a sun move re-bakes it.
+        if (sunMoved) {
+          const az = SkyAtmo.lutAz(s);
+          A.sun.value.set(s[0], s[1], s[2]); A.az.value.set(az[0], az[1]);
+          if (L) L.dirty = true;
+        }
       }
       const damp = 1 - 0.85 * w;
       D.mieK.value *= damp;
@@ -529,7 +573,49 @@
       } catch (_) { /* dispose proceeds regardless */ }
       TLXUtil.safeDispose(...C.rts, C.geo, C.mat);   // each in its own try: retire the remaining resources too
     }
+    /* SKY-VIEW LUT bake (#14257 S1): the whole W x H target in one draw (~21 k texels of the march,
+     * against ~1 M sky pixels a 1080p frame), only when the sun moved and the dome is in use. Leaves the
+     * renderer's target, MRT and autoClear as it found them. A throw retires the LUT: A.w stays 0 and
+     * the painted dome is the whole answer, as on any tier below EXTREME. */
+    function lutBake(renderer) {
+      const t = renderer.getRenderTarget(), mrt = renderer.getMRT ? renderer.getMRT() : null, ac = renderer.autoClear;
+      try {
+        if (mrt) renderer.setMRT(null);
+        renderer.autoClear = false;   // every texel is written
+        renderer.setRenderTarget(L.rt);
+        renderer.render(L.scene, L.cam);
+      } finally {
+        renderer.autoClear = ac;
+        renderer.setRenderTarget(t);
+        if (mrt) renderer.setMRT(mrt);
+      }
+      L.bakes++; L.ready = true; L.dirty = false;
+      A.azB.value.copy(A.az.value);
+      A.w.value = A.wT;
+    }
+    function retireLut() {
+      if (!L || L.retired) return;
+      L.dead = true; L.retired = true; A.w.value = 0;
+      try {   // the fragment keeps the tap bound: a 1x1 stand-in, so no bind re-creates the disposed target
+        const ph = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+        ph.colorSpace = THREE.NoColorSpace; ph.needsUpdate = true;
+        L.tex.value = ph; L.ph = ph;
+      } catch (_) { /* dispose proceeds regardless */ }
+      TLXUtil.safeDispose(L.rt, L.geo, L.mat);
+    }
+    function lutStep(renderer) {
+      if (!L || L.dead || !renderer || !L.dirty || !(A.wT > 0)) return;
+      try { lutBake(renderer); } catch (e) { retireLut(); throw e; }
+    }
+    // Once a frame before the scene pass (tlx.js skyCacheStep): the LUT, then one cloud-cache band. A LUT
+    // failure is re-thrown after the cloud step so tlx.js logs it without losing that band.
     function cacheStep(renderer) {
+      let lutErr = null;
+      try { lutStep(renderer); } catch (e) { lutErr = e; }
+      cloudStep(renderer);
+      if (lutErr) throw lutErr;
+    }
+    function cloudStep(renderer) {
       if (!C || C.dead || !renderer || !(U.cloud.value > 0.001)) return;
       if (!C.filling) {
         if (C.valid && C.maxOff <= C.MARGIN * 0.5) return;
@@ -574,7 +660,10 @@
      * mid-race from cacheStep. y0 = y1 collapses the band: no texel changes.
      * Returns the number of draws (0 or 1). */
     function cacheDrawWarm(renderer) {
-      if (!C || C.dead || !renderer) return 0;
+      // The sky-view LUT warms by baking for real (a whole-target draw; harmless, and it builds the pipeline).
+      let lutN = 0;
+      if (L && !L.dead && renderer) { try { lutBake(renderer); lutN = 1; } catch (_) { /* lutStep reports it */ } }
+      if (!C || C.dead || !renderer) return C ? 0 : lutN;
       const t = renderer.getRenderTarget(), mrt = renderer.getMRT ? renderer.getMRT() : null, ac = renderer.autoClear;
       const y0 = C.F.y0.value, y1 = C.F.y1.value;
       try {
@@ -625,7 +714,11 @@
         // Scalars only: __tlx.skyState() is JSON-stringified by the census harness (a live Texture is circular, #7451).
         texIsPlaceholder: !!C.ph && C.tex.value === C.ph, texW: (C.tex.value && C.tex.value.image && C.tex.value.image.width) | 0 } : null;
     }
-    function dispose() { retireCache(); }
+    function atmoState() {
+      return L ? { w: L.W, h: L.H, ready: L.ready, dirty: L.dirty, dead: L.dead, bakes: L.bakes, weight: A.w.value,
+        azB: [A.azB.value.x, A.azB.value.y] } : null;
+    }
+    function dispose() { retireCache(); retireLut(); if (L && L.ph) TLXUtil.safeDispose(L.ph); }
     // A steady sky still animates clouds and dithering as the clock advances.
     function updateClock() {
       const cT = U.time.value * U.cloudSpeed.value;
@@ -682,8 +775,9 @@
 
     /* SKY ATMO: the TSL twin of SkyAtmo.scatter (top of this file), built only when ATMO is on. One
      * layouted function: AT.N view samples, each with an AT.NL-step march to the sun (48 exp pairs a
-     * sky pixel, desktop EXTREME only). Heights clamp at 0, so a sun below the horizon marches through
-     * the ground at full density and the sample goes dark: the planet's shadow, with no branch. */
+     * LUT texel, desktop EXTREME only: makeLut bakes it, the sky fragment never runs it). Heights clamp
+     * at 0, so a sun below the horizon marches through the ground at full density and the sample goes
+     * dark: the planet's shadow, with no branch. */
     const atmoFn = ATMO ? Fn(([dIn, sIn]) => {
       const d = vec3(dIn).toVar(), s = vec3(sIn).toVar();
       const oy = float(AT.R + AT.H0);
@@ -726,6 +820,44 @@
         .div(pow(max(mu.mul(-2 * g).add(1 + g2), 1e-4), 1.5));
       return sumR.mul(bR).mul(pR).add(sumM.mul(AT.BM).mul(pM)).mul(AT.SUN);
     }).setLayout({ name: "apexSkyAtmo", type: "vec3", inputs: [{ name: "dIn", type: "vec3" }, { name: "sIn", type: "vec3" }] }) : null;
+
+    /* THE SKY-VIEW LUT (#14257 S1; mapping and bound: LUT at the top of this file). atmoFn runs only in
+     * this bake material, once per texel per sun move; the sky fragment takes one bilinear tap. */
+    function makeLut() {
+      const { W, H, UP0 } = LUT;
+      const rt = new THREE.RenderTarget(W, H, {
+        type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false,
+        generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+        wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping,
+      });
+      rt.texture.colorSpace = THREE.NoColorSpace;
+      rt.texture.name = "tlx-sky-atmo-lut";
+      // Texel centres on u, v = 0 and 1 (lutDir); screenUV addresses the target as sample() reads it.
+      const fill = Fn(() => {
+        const q = clamp(vec2(screenUV).sub(vec2(0.5 / W, 0.5 / H)).div(vec2(1 - 1 / W, 1 - 1 / H)), 0.0, 1.0).toVar();
+        const up = max(sin(q.y.mul(q.y).mul(Math.PI / 2)), UP0).toVar();
+        const r = sqrt(max(up.mul(up).oneMinus(), 0.0));
+        const c = cos(q.x.mul(Math.PI)).toVar(), s = sin(q.x.mul(Math.PI)).toVar();
+        const d = vec3(r.mul(c.mul(A.az.x).sub(s.mul(A.az.y))), up, r.mul(c.mul(A.az.y).add(s.mul(A.az.x))));
+        return vec4(atmoFn(d, A.sun), 1.0);
+      })();
+      const mat = new THREE.MeshBasicNodeMaterial();
+      mat.fragmentNode = fill;
+      mat.vertexNode = vec4(positionGeometry.x, positionGeometry.y, 0.0, 1.0);
+      mat.depthTest = false; mat.depthWrite = false; mat.side = THREE.DoubleSide;
+      mat.lights = false; mat.fog = false; mat.toneMapped = false; mat.transparent = false;
+      mat.blending = THREE.NoBlending;
+      mat.customProgramCacheKey = () => "tlx-sky-atmo-lut";
+      const geo = new THREE.BufferGeometry();   // one clip-space triangle over the whole target
+      geo.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+      const scene = new THREE.Scene();
+      scene.add(mesh);
+      return { W, H, rt, mat, geo, scene, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), tex: texture(rt.texture),
+        ready: false, dirty: true, dead: false, retired: false, bakes: 0, ph: null };
+    }
+    L = ATMO ? makeLut() : null;
 
     /* APEX cloudsVol (#7919 m8a march, m8b light). One layouted march, built only when CLOUDS_VOL is
      * on. Seven samples of today's coverage field through a slab whose middle sample is today's plane
@@ -871,8 +1003,13 @@
       // blends from the model's horizon (ray clamped to up = 0) so the seam matches the dome above it.
       if (ATMO) {
         If(A.w.greaterThan(0.0), () => {
-          const ad = normalize(vec3(dir.x, max(up, 0.0005), dir.z));
-          const phys = min(atmoFn(ad, normalize(U.sunDir)).mul(A.k), vec3(8.0)).toVar();
+          // One tap of the sky-view LUT (#14257 S1; SkyAtmo.lutCoord is the CPU twin of this mapping).
+          const ad = normalize(vec3(dir.x, max(up, LUT.UP0), dir.z)).toVar();
+          const cr = abs(ad.x.mul(A.azB.y).sub(ad.z.mul(A.azB.x)));
+          const dt = ad.x.mul(A.azB.x).add(ad.z.mul(A.azB.y));
+          const lq = vec2(atan(cr, dt.add(1e-7)).div(Math.PI), sqrt(asin(min(ad.y, 1.0)).div(Math.PI / 2)));
+          const luv = lq.mul(vec2(1 - 1 / LUT.W, 1 - 1 / LUT.H)).add(vec2(0.5 / LUT.W, 0.5 / LUT.H));
+          const phys = min(L.tex.sample(luv).level(float(0.0)).xyz.mul(A.k), vec3(8.0)).toVar();
           If(up.greaterThanEqual(0.0), () => {
             c.assign(mix(c, phys, A.w));
           }).Else(() => {
@@ -945,9 +1082,14 @@
         const volCol = CLOUDS_VOL ? vec3(0.0).toVar() : null;
         const volMean = CLOUDS_VOL ? float(0.0).toVar() : null;
         if (CLOUDS_VOL) {
-          const vol = cloudVol(dir, up, sd).toVar();
-          volMean.assign(vol.w); volCol.assign(vol.xyz);
-          cov.assign(max(vol.w, cov));
+          const march = () => {
+            const vol = cloudVol(dir, up, sd).toVar();
+            volMean.assign(vol.w); volCol.assign(vol.xyz);
+            cov.assign(max(vol.w, cov));
+          };
+          // S2 lab flag: skipped, volMean stays 0, so cov and the flat grade are today's plane.
+          if (VOL_SKIP) If(up.lessThan(VOL_SKIP_UP).or(cov.greaterThan(0.0)).or(f.greaterThanEqual(D.covLo.sub(VOL_SKIP_M))), march);
+          else march();
         }
         // cov == 0 (clear sky between clouds): the thickness FBM and the whole
         // lighting stack feed only mix(c, lit, 0) = c and a cityThick every
@@ -1155,7 +1297,8 @@
       return vec4(mix(U.zenith, U.horizon, t), 1.0);
     })();
 
-    return { node, fallbackNode, uniforms: U, update, cacheStep, cacheWarm, cacheDrawWarm, cacheState, dispose, atmo: ATMO, cloudsVol: CLOUDS_VOL };
+    return { node, fallbackNode, uniforms: U, update, cacheStep, cacheWarm, cacheDrawWarm, cacheState, atmoState, dispose,
+      atmo: ATMO, cloudsVol: CLOUDS_VOL, volSkip: VOL_SKIP, atmoLut: L };
   }
 
   window.TLXShaders = Object.assign(window.TLXShaders || {}, { sky, skyAtmo: SkyAtmo });

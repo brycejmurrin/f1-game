@@ -6,8 +6,10 @@
  *             shader's own attenuation; a governor shed slides back to today's 48 / 24 in about half
  *             a second with no recompile (the shader's cap is a uniform).
  *   skyAtmo   the CPU twin of the TSL single-scattering atmosphere (phase functions, optical depth,
- *             noon / sunset colour), and the real sky factory built through three's WGSL and GLSL
- *             node builders over the fake GL: on adds the apexSkyAtmo function, off is the old graph.
+ *             noon / sunset colour), the sky-view LUT against scatter() (#14257 S1), and the real sky
+ *             factory built through three's WGSL and GLSL node builders over the fake GL: on adds one LUT
+ *             tap to the sky fragment and apexSkyAtmo to the LUT's bake material; off is the old graph.
+ *   cloudsVol the clear-sky early-out lab flag (#14257 S2) on a CPU twin of the column, and its graph.
  *
  * No GPU: none of this is evidence the picture looks right. That is gfx-probe + gpu-census.yml.
  * Run: node --test tests/unit/extreme-lights-sky.test.mjs
@@ -214,7 +216,7 @@ const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/t
 const TSL = THREE.TSL;
 for (const f of ["js/render/three/tsl-chunks.js", "js/render/three/tsl-sky.js"]) vm.runInThisContext(read(f), { filename: absSrc(f) });
 
-async function skyShader(lang, { atmo, vol = false }) {
+async function skyShader(lang, { atmo, vol = false, volSkip, lut = false }) {
   const fg = makeFakeGL();
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   const had = globalThis.GfxQuality;
@@ -222,15 +224,19 @@ async function skyShader(lang, { atmo, vol = false }) {
     await renderer.init();
     renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });   // the WGSL builder asks; fake GL lacks it
     if (atmo || vol) globalThis.GfxQuality = { feature: (n) => (atmo && n === "skyAtmo") || (vol && n === "cloudsVol") };
-    const sky = globalThis.TLXShaders.sky(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), cache: true });
+    const sky = globalThis.TLXShaders.sky(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), cache: true, volSkip });
+    const build = (m) => {
+      const B = lang === "WGSL" ? THREE.WGSLNodeBuilder : THREE.GLSLNodeBuilder;
+      const b = new B(new THREE.Mesh(new THREE.PlaneGeometry(), m), renderer);
+      b.camera = new THREE.PerspectiveCamera(); b.scene = new THREE.Scene(); b.build();
+      return b.fragmentShader;
+    };
     const mat = new THREE.MeshBasicNodeMaterial();
     mat.colorNode = sky.node;
-    const B = lang === "WGSL" ? THREE.WGSLNodeBuilder : THREE.GLSLNodeBuilder;
-    const b = new B(new THREE.Mesh(new THREE.PlaneGeometry(), mat), renderer);
-    b.camera = new THREE.PerspectiveCamera(); b.scene = new THREE.Scene(); b.build();
+    const src = build(mat);
     // A noon update drives derive() + atmoDerive() through the real factory.
     sky.update({ sunDir: [0.3, 0.9, 0.3], sunColor: [1, 0.97, 0.9], zenith: [0.18, 0.4, 0.78], horizon: [0.6, 0.72, 0.86], cloud: 0.4, time: 10 });
-    const out = { src: b.fragmentShader, atmo: sky.atmo, k: null };
+    const out = { src, atmo: sky.atmo, volSkip: sky.volSkip, lutSrc: lut && sky.atmoLut ? build(sky.atmoLut.mat) : null };
     sky.dispose();
     return out;
   } finally {
@@ -239,12 +245,16 @@ async function skyShader(lang, { atmo, vol = false }) {
   }
 }
 
-for (const lang of ["WGSL", "GLSL"]) test(`skyAtmo: the sky node builds in ${lang}; on adds apexSkyAtmo, off is the old graph`, async () => {
-  const off = await skyShader(lang, { atmo: false }), on = await skyShader(lang, { atmo: true });
+const taps = (src) => (src.match(/\b(textureLod|textureSampleLevel)\s*\(/g) || []).length;
+for (const lang of ["WGSL", "GLSL"]) test(`skyAtmo: the sky node builds in ${lang}; on adds one LUT tap, the march lives in the LUT bake`, async () => {
+  const off = await skyShader(lang, { atmo: false }), on = await skyShader(lang, { atmo: true, lut: true });
   assert.equal(off.atmo, false);
   assert.equal(on.atmo, true);
   assert.doesNotMatch(off.src, /apexSkyAtmo/, "off: no atmosphere function");
-  assert.match(on.src, /apexSkyAtmo/, "on: the layouted atmosphere function is emitted");
+  assert.doesNotMatch(on.src, /apexSkyAtmo/, "on: the sky fragment never runs the march (#14257 S1)");
+  // Two more explicit-LOD taps: the cloud self-shadow cache tap (skyAtmo since #7919) and the one sky-view LUT tap.
+  assert.equal(taps(on.src) - taps(off.src), 2, "on: the self-shadow tap plus exactly one LUT tap");
+  assert.match(on.lutSrc, /apexSkyAtmo/, "the LUT bake material carries the layouted march");
   assert.ok(on.src.length > off.src.length);
   const forcedOff = await (async () => {
     globalThis.GfxQuality = { feature: () => true };
@@ -253,10 +263,139 @@ for (const lang of ["WGSL", "GLSL"]) test(`skyAtmo: the sky node builds in ${lan
       await r.init();
       const sky = globalThis.TLXShaders.sky(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), cache: true, atmo: false });
       r.dispose();
-      return sky.atmo;
+      return [sky.atmo, sky.atmoLut];
     } finally { delete globalThis.GfxQuality; }
   })();
-  assert.equal(forcedOff, false, "ctx.atmo === false wins over the feature");
+  assert.deepEqual(forcedOff, [false, null], "ctx.atmo === false wins over the feature, and builds no LUT");
+});
+
+/* ── skyAtmo LUT (#14257 S1): the tap against scatter() ─────────────────── */
+// IEEE half rounding (the RGBA16F target): 11 significant bits.
+const half = (x) => { if (x === 0) return 0; const e = Math.max(Math.floor(Math.log2(Math.abs(x))), -14); const q = 2 ** (e - 10); return Math.round(x / q) * q; };
+function lutTap(s) {
+  const { W, H } = SA.LUT, az = SA.lutAz(s), tex = [];
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) tex.push(SA.scatter(SA.lutDir(i / (W - 1), j / (H - 1), az), s).map(half));
+  return (d) => {
+    const [u, v] = SA.lutCoord(d, az), x = u * (W - 1), y = v * (H - 1);
+    const i0 = Math.min(Math.floor(x), W - 2), j0 = Math.min(Math.floor(y), H - 2), fx = x - i0, fy = y - j0, T = (i, j) => tex[j * W + i];
+    return [0, 1, 2].map((c) => (T(i0, j0)[c] * (1 - fx) + T(i0 + 1, j0)[c] * fx) * (1 - fy) + (T(i0, j0 + 1)[c] * (1 - fx) + T(i0 + 1, j0 + 1)[c] * fx) * fy);
+  };
+}
+test("skyAtmo LUT: the bilinear fp16 tap matches scatter() x exposure within 1/255 on an (up, mu) grid", () => {
+  const authored = [0.18, 0.40, 0.78];
+  for (const [el, bound] of [[70, 1], [30, 1], [8, 1], [2, 1], [0.2, 1], [-2, 3]]) {
+    const e = el * Math.PI / 180, s = [Math.cos(e) * 0.6, Math.sin(e), Math.cos(e) * 0.8];
+    const k = SA.exposure(s, authored), tap = lutTap(s), az = SA.lutAz(s);
+    let worst = 0;
+    // The grid in (up, mu): elevation x azimuth from the sun's compass, both sides of its vertical plane.
+    for (let a = -180; a <= 180; a += 2.3) for (let b = 0; b <= 90; b += 0.41) {
+      const up = Math.sin(b * Math.PI / 180), r = Math.cos(b * Math.PI / 180), ca = Math.cos(a * Math.PI / 180), sa = Math.sin(a * Math.PI / 180);
+      const d = [r * (ca * az[0] - sa * az[1]), Math.max(up, 0), r * (ca * az[1] + sa * az[0])];
+      const ref = SA.scatter(SA.lutDir(...SA.lutCoord(d, az), az), s), got = tap(d);
+      for (let c = 0; c < 3; c++) {   // the fragment's min(x k, 8); HDR above 1 is compared relative
+        const R = Math.min(ref[c] * k, 8), G = Math.min(got[c] * k, 8);
+        worst = Math.max(worst, Math.abs(G - R) / Math.max(1, R));
+      }
+    }
+    assert.ok(worst * 255 <= bound, `sun ${el} deg: worst ${(worst * 255).toFixed(2)}/255 > ${bound}/255`);
+  }
+});
+
+test("skyAtmo LUT: lutCoord inverts lutDir, and the elevation rows crowd the horizon", () => {
+  const az = SA.lutAz([0.3, 0.5, -0.8]);
+  for (const [u, v] of [[0, 0.5], [0.25, 0.1], [0.5, 0.9], [1, 0.3], [0.77, 1]]) {
+    const [u2, v2] = SA.lutCoord(SA.lutDir(u, v, az), az);
+    if (v < 1) assert.ok(Math.abs(u2 - u) < 1e-6, `u ${u}`);   // the zenith row has no azimuth
+    assert.ok(Math.abs(v2 - v) < 1e-6, `v ${v}`);
+  }
+  const H = SA.LUT.H, el = (j) => Math.asin(SA.lutDir(0, j / (H - 1), az)[1]) * 180 / Math.PI;
+  assert.ok(el(1) - el(0) < 0.02 && el(H - 1) - el(H - 2) > 1.5, "sub-0.02 deg rows at the horizon, > 1.5 deg at the zenith");
+});
+
+test("skyAtmo LUT: bakes once per sun move before the scene pass, restores the renderer, retires on a throw", async () => {
+  globalThis.GfxQuality = { feature: (n) => n === "skyAtmo" };
+  try {
+    const sky = globalThis.TLXShaders.sky(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL) });
+    const prev = { t: "scene-rt" };
+    const r = { autoClear: true, t: prev, mrt: "mrt", draws: [], getRenderTarget() { return this.t; }, setRenderTarget(t) { this.t = t; },
+      getMRT() { return this.mrt; }, setMRT(m) { this.mrt = m; }, render(sc) { this.draws.push({ sc, t: this.t, mrt: this.mrt, ac: this.autoClear }); } };
+    const noon = { sunDir: [0.3, 0.9, 0.3], sunColor: [1, 1, 1], zenith: [0.18, 0.4, 0.78], horizon: [0.6, 0.7, 0.86], cloud: 0, time: 1 };
+    sky.update(noon);
+    assert.equal(sky.atmoState().weight, 0, "no bake yet: the painted dome only");
+    sky.cacheStep(r);
+    assert.equal(r.draws.length, 1);
+    assert.equal(r.draws[0].t, sky.atmoLut.rt, "into the LUT target");
+    assert.deepEqual([r.draws[0].mrt, r.draws[0].ac], [null, false], "no MRT, no clear");
+    assert.deepEqual([r.t, r.mrt, r.autoClear], [prev, "mrt", true], "the renderer as it was");
+    assert.deepEqual([sky.atmoState().ready, sky.atmoState().weight], [true, 1]);
+    sky.update({ ...noon, time: 2 }); sky.cacheStep(r);
+    sky.update({ ...noon, zenith: [0.2, 0.4, 0.8] }); sky.cacheStep(r);
+    assert.equal(r.draws.length, 1, "the clock and the authored zenith (exposure only) never re-bake");
+    const before = sky.atmoState().azB;
+    sky.update({ ...noon, sunDir: [-0.3, 0.85, 0.35] });
+    assert.deepEqual(sky.atmoState().azB, before, "no bake yet: the tap still decodes by the baked compass");
+    sky.cacheStep(r);
+    assert.equal(r.draws.length, 2, "a sun move re-bakes");
+    assert.notDeepEqual(sky.atmoState().azB, before, "the bake adopts the new compass");
+    sky.update({ ...noon, sunDir: [0.3, 0.8, 0.4], stars: true }); sky.cacheStep(r);
+    assert.equal(r.draws.length, 2, "night: weight 0, no bake");
+    r.render = () => { throw new Error("lost"); };
+    sky.update({ ...noon, sunDir: [0.2, 0.9, 0.3] });
+    assert.throws(() => sky.cacheStep(r), /lost/, "the failure reaches tlx.js's log");
+    assert.deepEqual([sky.atmoState().dead, sky.atmoState().weight], [true, 0], "retired: the painted dome");
+    assert.equal(r.t, prev, "restored after the throw");
+    sky.dispose();
+  } finally { delete globalThis.GfxQuality; }
+});
+
+/* ── cloudsVol clear-sky early-out (#14257 S2) ──────────────────────────── */
+// A CPU twin of the column's coverage (cloudVol's dens, the caller's mid-slice f and plane cov) in the SKY noise
+// family. Colour is left out: a skipped column contributes volMean 0, so coverage lost is the whole error.
+const fr = (x) => x - Math.floor(x), lerp = (a, b, t) => a + (b - a) * t;
+const sst = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+const h2 = (x, y) => { let px = fr(x * 127.1), py = fr(y * 311.7); const d = px * (px + 34.5) + py * (py + 34.5); px += d; py += d; return fr(px * py); };
+const vn = (x, y) => { const ix = Math.floor(x), iy = Math.floor(y); let fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  return lerp(lerp(h2(ix, iy), h2(ix + 1, iy), fx), lerp(h2(ix, iy + 1), h2(ix + 1, iy + 1), fx), fy); };
+const fb = (x, y) => { let s = 0, a = 0.5; for (let o = 0; o < 4; o++) { s += vn(x, y) * a; x *= 2.02; y *= 2.02; a *= 0.5; } return s; };
+function slab(cloud, dx, dz, up, drift) {
+  const covLo = 0.5 - cloud * 0.42, defMix = 0.85, fade = sst(0.013, 0.05, up);
+  const dens = (cx, cz) => { const f = fb(cx, cz), bl = fb(cx * 2.3 + 11.7, cz * 2.3 + 4.3);
+    let v = sst(covLo, 0.84, f) * fade; v = lerp(v, Math.max(v, sst(0.42, 0.80, f * 0.6 + bl * 0.45) * fade), defMix);
+    return { f, v: lerp(v, sst(0.18, 0.82, v), 0.5) }; };
+  let acc = 0;
+  for (let i = 0; i < 7; i++) { const h = 0.42 + 0.12 * (i / 3 - 1); acc += dens(dx / up * h + drift[0], dz / up * h + drift[1]).v; }
+  const mid = dens(dx / up * 0.42 + drift[0], dz / up * 0.42 + drift[1]);
+  return { column: acc / 7, f: mid.f, cov: mid.v, covLo };
+}
+test("cloudsVol early-out: on a fixed seed it skips clear sky and loses under 1/255 of coverage on average", () => {
+  const drift = [0.1, 0.04];
+  for (const [cloud, minSkip, maxWorst] of [[0.2, 0.4, 0.15], [0.44, 0.3, 0.01], [0.8, 0, 0.001]]) {
+    let n = 0, skip = 0, lost = 0, worst = 0;
+    for (let el = 1; el < 89; el += 0.7) for (let az = 0; az < 360; az += 2.1) {
+      const e = el * Math.PI / 180, a = az * Math.PI / 180, up = Math.sin(e);
+      if (up <= 0.012) continue;
+      const c = slab(cloud, Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), up, drift);
+      n++;
+      // The TSL gate: march unless up < VOL_SKIP_UP, the plane is covered, or f is within VOL_SKIP_M of covLo.
+      if (up < 0.2 || c.cov > 0 || c.f >= c.covLo - 0.15) continue;
+      skip++;
+      const l = Math.max(0, c.column - c.cov); lost += l; worst = Math.max(worst, l);
+    }
+    assert.ok(skip / n >= minSkip, `cloud ${cloud}: skipped ${(100 * skip / n).toFixed(1)} %`);
+    assert.ok(lost / n < 1 / 255, `cloud ${cloud}: mean coverage lost ${(lost / n).toFixed(5)}`);
+    // The tail is why the flag ships off: a wisp the mid slice missed, up to ~0.1 at thin cloud.
+    assert.ok(worst <= maxWorst, `cloud ${cloud}: worst column lost ${worst.toFixed(4)}`);
+  }
+});
+
+test("cloudsVol early-out: the lab flag is off by default; on, the march sits behind one branch", async () => {
+  const def = await skyShader("GLSL", { atmo: false, vol: true });
+  const off = await skyShader("GLSL", { atmo: false, vol: true, volSkip: false });
+  const on = await skyShader("GLSL", { atmo: false, vol: true, volSkip: true });
+  assert.deepEqual([def.volSkip, off.volSkip, on.volSkip], [false, false, true]);
+  assert.equal(def.src, off.src, "default: today's graph, node for node");
+  assert.notEqual(on.src, off.src);
+  assert.equal((on.src.match(/apexSkyCloudVol\s*\(/g) || []).length, (off.src.match(/apexSkyCloudVol\s*\(/g) || []).length, "still one march, now gated");
 });
 
 // #10301 m3: the cloudsVol march's silver lining raised the loop-invariant sun dot to the 6th power on every one of the
