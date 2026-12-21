@@ -252,3 +252,15 @@ test("bench-capture: rAF gaps live in a fixed-size ring; 25000 pushes keep the n
   const small = B.gapRing(); [16, 17, 40, 60, 120, 300, 1500].forEach((g) => B.gapPush(small, g));
   assert.deepEqual(J(B.gapStats(small)), { frames: 7, max: 1500, over33: 5, over50: 4, over100: 3, over250: 2, over1000: 1 });
 });
+
+test("bench-capture keeps legacy calls and distinguishes cumulative renders from frame draws", () => {
+  const h = timedCapture();
+  const render = h.renderer.info.render = { calls: 124, drawCalls: 731 };
+  h.gfx.memState = () => ({ calls: render.calls, draws: 91 });
+  h.B.legStart({}, { gfx: h.gfx });
+  const step = h.B.step();
+  assert.deepEqual([step.calls, step.renderCallsTotal, step.drawCallsPerFrame], [124, 124, 731]);
+  render.calls += 3; render.drawCalls = 0;
+  const end = h.B.legEnd().end;
+  assert.deepEqual([end.calls, end.draws, end.renderCallsTotal, end.drawCallsPerFrame], [127, 91, 127, 0]);
+});
