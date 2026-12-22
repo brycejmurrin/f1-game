@@ -560,7 +560,7 @@ test("one caster key: lampPass rebuilds exactly when csmCarHash changes, and a h
   // the fold written out for one matrix: quarter metres, then the forward axis in eighths
   assert.equal(key(base), [12, 2, -16, Math.round(base[8] * 8), 0, Math.round(base[10] * 8)].reduce((k, v) => (k * 31 + v) | 0, 1));
   assert.equal(key(at(3, 0.5, -4, Math.PI - 1e-3)), key(at(3, 0.5, -4, -Math.PI + 1e-3)), "±π is one heading");
-  const steps = [base, base, at(3.05, 0.5, -4, 0.3), at(3.25, 0.5, -4, 0.3), at(3.25, 0.75, -4, 0.3), at(3.25, 0.75, -4.25, 0.3),
+  const steps = [base, base, at(3.1, 0.5, -4, 0.3), at(3.25, 0.5, -4, 0.3), at(3.25, 0.75, -4, 0.3), at(3.25, 0.75, -4.25, 0.3),
     at(3.25, 0.75, -4.25, 0.6), at(3.25, 0.75, -4.25, 0.6, 0.2), at(3.25, 0.75, -4.25, Math.PI - 1e-3), at(3.25, 0.75, -4.25, -Math.PI + 1e-3)];
   const { sp, G } = passRig(false), night = { sunDir: [0, 1, 0], sunColor: [0.1, 0.1, 0.1], lights: lights([[0, 10, 0, 5, 40]]), tailCount: 0 };
   let prev = null, builds = 0;
