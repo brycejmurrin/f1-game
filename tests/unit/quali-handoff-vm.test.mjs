@@ -99,6 +99,48 @@ test("the friend-race gate survives openQuali's await, and TO THE GRID runs the 
     "TO THE GRID must run the lobby's finishStart — netPlay.start() has no other caller");
 });
 
+// #14320: gridUp() falls back to the pace order whenever it is handed no order, so a solo race that
+// ignored qualifying would still start with a plausible grid. The model is captured as the game creates
+// it, and its order() is read before the start.
+test("a solo race grids in the qualifying order", async () => {
+  let model = null;
+  const game = await createGame({ track: "monza", carMeshes: false, search: "?seed=42", onEval: (rel, ctx) => {
+    if (rel !== "js/race/quali-model.js") return;
+    const mod = ctx.Quali;
+    ctx.Quali = Object.freeze({ ...mod, create(...args) { return (model = mod.create(...args)); } });
+  } });
+  try {
+    const { G, made, sandbox } = game, el = (id) => sandbox.document.getElementById(id);
+    const grid = () => Array.from(G.cars).sort((a, b) => a.gridPos - b.gridPos).map((c) => c.driverId);
+    const slot = (ids) => ids.indexOf(G.player.driverId) + 1;
+    game.apex.headless(true);   // the sheet's buttons start the race with no pre-race intro (no frames here)
+    G.raceGrid = "tier";
+    await G.startRace();
+    assert.equal(G.state, "count");
+    const paceGrid = grid();
+
+    G.raceGrid = "quali";
+    G.quitToMenu();
+    made.QualiNet.openQualiForNet();   // no lobby callback = the solo sheet
+    assert.ok(await game.settle(() => !el("quali").hidden, 4000), "the qualifying sheet never opened");
+    el("q-drive").onclick();
+    assert.ok(await game.settle(() => G.session === "quali" && (G.state === "count" || G.state === "race"), 8000), "the qualifying session never started");
+    G.player.lastLap = G.player.best = 60;   // faster than any modelled lap: pole
+    G.endRace();
+    assert.ok(await game.settle(() => !el("quali").hidden, 4000), "the qualifying result never opened");
+    const order = Array.from(model.order(G.cars), (c) => c.driverId);
+    assert.equal(order.length, G.cars.length);
+    assert.equal(slot(order), 1, "the driven lap took pole");
+    assert.notEqual(slot(paceGrid), 1, "anti-vacuity: the default grid does not start the player on pole");
+    assert.notDeepEqual(order, paceGrid, "anti-vacuity: qualifying differs from the default grid");
+
+    const qualiCars = G.cars;
+    el("q-go").onclick();
+    assert.ok(await game.settle(() => G.cars !== qualiCars && G.session === "race" && G.state === "count", 8000), "the race never reached its grid");
+    assert.deepEqual(grid(), order);
+  } finally { game.close(); }
+});
+
 // openQuali is async and none of its four callers await it, so a throw inside
 // it was an unhandled rejection: the global error overlay, over a settings
 // screen that race-settings had already hidden — no menu under it. It now
