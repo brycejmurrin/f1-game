@@ -1,7 +1,7 @@
 /* Apex 26 — TLXShaders.csmMath: the pure maths of the GRAPHICS: EXTREME shadow extras (far sun cascades and extra
  * lamp maps), carved out of tlx-shadow.js (#7926 m4). Splits, depth spans, texel snapping, bias scale, fades,
  * cadence, the far-cascade planner, the lamp picker / driver and the pooled-field car hooks. No three.js, no GPU:
- * M4 (js/core/mat4.js) and FieldLod are read at call time. tlx-shadow.js shadowSys reads TLXShaders.csmMath when it
+ * M4 (js/core/mat4.js), ShadowPass and FieldLod are read at call time. tlx-shadow.js shadowSys reads TLXShaders.csmMath when it
  * is called (not at eval), so this file loads before it (DEFERRED.three). */
 "use strict";
 
@@ -27,7 +27,7 @@
     BACK_MIN: 150, BACK_MAX: 1200, RECV: 170, BOX0: 80,
     CARS: 1, CAR_M: 100, CAR_PAD: 8, DITHER: 0.15, DITHER_CELL: 0.25, CAR_Q: 8,
   });
-  const LAMPX = Object.freeze({ N: 2, HANDOVER: 1.2, PAD_IN: 36, PAD_OUT: 72 });   // shadow-pass.js's lamp constants
+  const LAMPX = Object.freeze({ N: 2 });   // the pick's handover and pads are ShadowPass.LAMP
   // Cascade half-sizes: out[0] = the near box, then each far cascade, strictly growing (>= 1.5x the previous).
   function csmHalves(sBox, out) {
     out[0] = sBox;
@@ -45,24 +45,9 @@
   }
   const UP_X = [1, 0, 0], UP_Y = [0, 1, 0];
   const _m4 = () => (typeof M4 !== "undefined" ? M4 : null);   // js/core/mat4.js, resolved at call time
-  // The light basis exactly as M4.lookAtTo (and shadow-pass.js sunPass) derives it: b[0..2] = x, b[3..5] = y,
-  // b[6..8] = z = sd. Returns the up vector the view must be built with.
-  function lightBasis(sd, b) {
-    const up = Math.abs(sd[1]) > 0.98 ? UP_X : UP_Y;
-    const zx = sd[0], zy = sd[1], zz = sd[2];
-    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
-    const xl = Math.hypot(xx, xy, xz) || 1; xx /= xl; xy /= xl; xz /= xl;
-    b[0] = xx; b[1] = xy; b[2] = xz;
-    b[3] = zy * xz - zz * xy; b[4] = zz * xx - zx * xz; b[5] = zx * xy - zy * xx;
-    b[6] = zx; b[7] = zy; b[8] = zz;
-    return up;
-  }
-  // The anchor snapped to a whole `step` on the light's x / y axes (sunPass's lu / lv).
-  function csmSnap(b, c, step, out) {
-    out[0] = Math.round((b[0] * c[0] + b[1] * c[1] + b[2] * c[2]) / step) * step;
-    out[1] = Math.round((b[3] * c[0] + b[4] * c[1] + b[5] * c[2]) / step) * step;
-    return out;
-  }
+  // The sun basis and the texel snap are sunPass's own (ShadowPass.lightBasis / lightSnap), read at call time.
+  const lightBasis = (sd, b) => ShadowPass.lightBasis(sd, b);
+  const csmSnap = (b, c, step, out) => ShadowPass.lightSnap(b, c, step, out);
   // The lit shader's near-map bias is in normalised depth; this scales it so its WORLD size follows the cascade's
   // texel (half / size) instead of the near map's: x (h / h0) (size0 / size), and x far0 / far for the depth span.
   function csmBiasK(h0, far0, size0, h, far, size) { return (h / h0) * (size0 / size) * (far0 / far); }
@@ -260,14 +245,14 @@
     function pass(inp) {
       const L = inp.L, M = io.M4 || _m4();
       if (!M) return 0;
-      lampPick(L, inp.nRec, inp.tailFrom, inp.lum, inp.eye, inp.primary, slots, pick, LAMPX.HANDOVER);
+      lampPick(L, inp.nRec, inp.tailFrom, inp.lum, inp.eye, inp.primary, slots, pick, ShadowPass.LAMP.HANDOVER);
       let built = 0;
       for (let k = 0; k < n; k++) {
         const idx = pick[k], s = slots[k];
         if (idx < 0) { s.near = false; continue; }
         const o = idx * 15, rad = L[o + 6];
         const ex = L[o] - inp.eye[0], ey = L[o + 1] - inp.eye[1], ez = L[o + 2] - inp.eye[2];
-        const lim = rad + (s.near ? LAMPX.PAD_OUT : LAMPX.PAD_IN);
+        const lim = rad + (s.near ? ShadowPass.LAMP.PAD_OUT : ShadowPass.LAMP.PAD_IN);
         if (ex * ex + ey * ey + ez * ez > lim * lim) { s.near = false; continue; }
         s.near = true;
         const lx = L[o], ly = L[o + 1], lz = L[o + 2];
@@ -310,14 +295,8 @@
     }
     return { pass, reset, state: st };
   }
-  // One caster folded into a set key: position at 0.25 m (or 1 / s m: a cascade's csmCarQ), the forward axis at 1/8
-  // (shadow-pass.js _lampCasterKey's quantisation; the keys here only ever compare with themselves).
-  function csmCarHash(k, m, s) {
-    if (!(s > 0)) s = 4;
-    k = (k * 31 + Math.round(m[12] * s)) | 0; k = (k * 31 + Math.round(m[13] * s)) | 0; k = (k * 31 + Math.round(m[14] * s)) | 0;
-    k = (k * 31 + Math.round(m[8] * 8)) | 0; k = (k * 31 + Math.round(m[9] * 8)) | 0;
-    return (k * 31 + Math.round(m[10] * 8)) | 0;
-  }
+  // One caster folded into a set key: the one-lamp map's own fold (s: 1 / metres, a cascade's csmCarQ; absent = 0.25 m).
+  const csmCarHash = (k, m, s) => ShadowPass.casterKey(k, m, s);
   // THE FIELD'S CASTERS for one extra map. f is shadow-pass.js's pooled view (_fld: n, eye, player, mats, cars, ok,
   // pm(), castP(), castR(j, far)); c the map's centre, r2 its reach². lamp = an extra floodlight: 3-D reach, the
   // pooled FieldLod flag (ok[j]), the silhouette (castR(j, null)) — the one-lamp map's set. Otherwise a far cascade:

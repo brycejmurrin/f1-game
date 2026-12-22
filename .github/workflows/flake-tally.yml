@@ -6,12 +6,18 @@ name: Flake tally
 # read them. This reads every FAILED ci.yml / pages.yml run of the last 2
 # days (PR fast tiers, ready full tiers, the train, the nightly), tallies by
 # spec + title, names the repeat offenders (passed only on retry in ≥ 2 runs,
-# or failed first-try on ≥ 3 branches) and rewrites ONE open issue labelled
-# `flaky`. Only failed runs are read (APEX_FAIL_ON_FLAKY=1 reds a run on an
-# unquarantined retry, so a green run holds no news) and only the logs of
-# their failed browser jobs: ~3 requests per red run against the token's
-# ~1,000 an hour. It never edits tests/data/flaky-quarantine.json: a quarantine row
-# is a PR with an owner and the evidence run (AGENTS.md rule 9).
+# or failed first-try on ≥ 3 branches and also passed on a retry in the window)
+# and rewrites ONE open issue labelled `flaky`. A test red on ≥ 3 branches with
+# no pass on retry goes on its "Fails every time, treat as a bug" list, never in
+# the proposed quarantine JSON (#14325). Of the failed runs only the logs of
+# their failed browser jobs are read: ~3 requests per red run against the
+# token's ~1,000 an hour. A green run hides only a QUARANTINED test's retries
+# (APEX_FAIL_ON_FLAKY=1 reds a run on any other), so while
+# tests/data/flaky-quarantine.json has rows, green tip-sweep.yml runs and green
+# train and deploy-branch ci.yml runs are read too, for those retries (at most
+# 200 API calls, GREEN_CALL_CAP; 110 measured on 2026-12-21). It never edits that
+# ledger: a quarantine row is a PR with an owner and the evidence run
+# (AGENTS.md rule 9).
 #
 # BASE-RED DETECTOR (2026-10-16, CI jobs review): the same job runs every 2 h in
 # `base-red` mode over the failed runs since 1 h before the last COMPLETE

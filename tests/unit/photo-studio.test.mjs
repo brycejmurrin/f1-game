@@ -1725,6 +1725,50 @@ test("capture opens review, and Back to Camera restores the camera pane and its 
   assert.equal(b.api.state().aspect, "portrait");
 });
 
+// #14345: SUBJECT and CAMERA stay open; every later group is a <details>, closed on each open().
+const FOLDS = ["car", "conditions", "line", "lighting", "visor", "garage", "composition", "capture-settings"];
+const foldState = (b) => FOLDS.filter((id) => b.dom.byId("ps-group-" + id).open);
+test("SUBJECT and CAMERA open first; the other groups fold, keep their ids and order, and close on each visit", () => {
+  const b = boot();
+  b.api.open({ source: "race", subject: () => {} });
+  const groups = b.dom.byId("ps-camera-controls").children.filter((el) => el.id.startsWith("ps-group-"));
+  assert.deepEqual(groups.map((el) => el.id.slice("ps-group-".length)), ["subject", "camera", ...FOLDS]);
+  assert.deepEqual(groups.map((el) => el.tagName), ["SECTION", "SECTION", ...FOLDS.map(() => "DETAILS")]);
+  assert.equal(groups[0].hidden, false);
+  assert.ok(b.dom.byId("ps-shots").closest("section"), "the shot presets are in an open group");
+  for (const el of groups.slice(2)) {
+    const [summary, ...rest] = el.children;
+    assert.equal(summary.tagName, "SUMMARY", el.id);
+    assert.equal(summary.textContent, el.getAttribute("aria-label"), el.id + " names itself");
+    assert.equal(rest.some((kid) => kid.tagName === "SUMMARY"), false, el.id + " has one summary");
+  }
+  assert.deepEqual(foldState(b), [], "closed on opening");
+  const saved = [...b.storage.keys()];
+  b.dom.byId("ps-group-line").open = b.dom.byId("ps-group-conditions").open = true;
+  b.api.close(false);
+  assert.deepEqual([...b.storage.keys()], saved, "no save key for a fold");
+  b.api.open({ source: "race" });
+  assert.deepEqual(foldState(b), [], "the next visit starts closed");
+});
+
+test("review and back work with COMPOSITION closed, and an opened group stays open for the visit", async () => {
+  const b = boot(), composition = b.dom.byId("ps-group-composition");
+  const inComposition = () => ["ps-aspect-row", "ps-postcard-row"].map((id) => b.dom.byId(id).parentNode === composition);
+  b.api.open({ source: "garage" });
+  b.dom.byId("ps-group-garage").open = true;
+  const order = composition.children.map((el) => el.id);
+  assert.equal(await b.api.capture(), true);
+  for (const id of ["ps-aspect-row", "ps-postcard-row"]) assert.equal(b.dom.byId(id).parentNode, b.dom.byId("ps-review-frame"), id + " is outside the closed group");
+  const aspect = b.dom.byId("ps-aspect");
+  aspect.value = "square"; aspect.dispatchEvent({ type: "change" });
+  assert.equal(b.api.state().aspect, "square");
+  b.dom.byId("ps-back-camera").click();
+  assert.deepEqual(inComposition(), [true, true]);
+  assert.deepEqual(composition.children.map((el) => el.id), order, "same rows, same order");
+  assert.equal(composition.children[0].tagName, "SUMMARY");
+  assert.deepEqual(foldState(b), ["garage"], "COMPOSITION still closed, the opened group still open");
+});
+
 test("deferred capture keeps its requested composition; recrop retains the uncropped frame", async () => {
   let resolve; const b = boot({ readback: new Promise((r) => { resolve = r; }) });
   b.api.open({ metadata: { title: "Requested moment" } });
@@ -1872,7 +1916,7 @@ test("Photo Lighting clones the profile store, writes via the light store, and r
   const original = { "monza|day|dry": { exposureMul: 1.1 } };
   const b = boot({ profiles: original });
   assert.equal(b.api.open({ source: "race" }), true);
-  const group = b.dom.byId("ps-lt-tabs").closest("section");
+  const group = b.dom.byId("ps-group-lighting");
   assert.equal(group.hidden, false, "PHOTO LIGHTING shows on a circuit shoot");
   assert.equal(group.getAttribute("aria-label"), "PHOTO LIGHTING");
   assert.ok(b.dom.byId("ps-lt-tab-sun-moon"), "builds a tab per TUNE_DEFS group");
@@ -2022,7 +2066,7 @@ test("Photo Lighting locks both controls for desktop-only knobs on mobile", () =
 test("Photo Lighting stays out of the garage subject", () => {
   const b = boot({ profiles: { "*": { exposureMul: 1 } } });
   b.api.open({ source: "garage" });
-  assert.equal(b.dom.byId("ps-lt-tabs").closest("section").hidden, true);
+  assert.equal(b.dom.byId("ps-group-lighting").hidden, true);
   assert.equal(b.ltWrites.length, 0);
 });
 
@@ -2030,7 +2074,7 @@ test("Time & weather preview changes the session live and every reset or close r
   const arc = { from: "dry", to: "rain" };
   const { api, G, dom } = boot({ arc });
   api.open({ source: "race" });
-  const group = dom.byId("ps-tod").closest("section");
+  const group = dom.byId("ps-group-conditions");
   assert.equal(group.hidden, false);
   const reset = dom.byId("ps-cond-reset");
   assert.equal(reset.disabled, true, "nothing to reset until a condition changes");
@@ -2048,7 +2092,7 @@ test("Time & weather preview changes the session live and every reset or close r
 test("Time & weather group stays out of the garage subject", () => {
   const { api, G, dom } = boot({});
   api.open({ source: "garage" });
-  assert.equal(dom.byId("ps-tod").closest("section").hidden, true);
+  assert.equal(dom.byId("ps-group-conditions").hidden, true);
   assert.deepEqual([G.raceTimeOfDay, G.raceWeather], ["day", "dry"]);
 });
 

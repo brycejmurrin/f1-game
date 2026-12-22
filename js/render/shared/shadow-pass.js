@@ -13,6 +13,50 @@
 "use strict";
 
 const ShadowPass = (function () {
+  // ── ONE HOME (#14378): the shadow rules the near passes below share with the TLX EXTREME extras
+  // (js/render/three/tlx-shadow-math.js, which reads them here at call time). Here because this file boots on every
+  // backend and three/ loads on TLX alone. Pinned on both users: tests/unit/tlx-csm-lampx.test.mjs.
+  const UP_X = [1, 0, 0], UP_Y = [0, 1, 0];   // shadow-basis up choices (read-only)
+  // The light basis exactly as M4.lookAtTo derives it, z = sd, x = norm(up×z), y = z×x: b[0..2] = x, b[3..5] = y,
+  // b[6..8] = z. Returns the up vector the view must be built with.
+  function lightBasis(sd, b) {
+    const up = Math.abs(sd[1]) > 0.98 ? UP_X : UP_Y;
+    const zx = sd[0], zy = sd[1], zz = sd[2];
+    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+    const xl = Math.hypot(xx, xy, xz) || 1; xx /= xl; xy /= xl; xz /= xl;
+    b[0] = xx; b[1] = xy; b[2] = xz;
+    b[3] = zy * xz - zz * xy; b[4] = zz * xx - zx * xz; b[5] = zx * xy - zy * xx;
+    b[6] = zx; b[7] = zy; b[8] = zz;
+    return up;
+  }
+  // The anchor c snapped to a whole `step` on the light's x / y axes.
+  function lightSnap(b, c, step, out) {
+    out[0] = Math.round((b[0] * c[0] + b[1] * c[1] + b[2] * c[2]) / step) * step;
+    out[1] = Math.round((b[3] * c[0] + b[4] * c[1] + b[5] * c[2]) / step) * step;
+    return out;
+  }
+  // HANDOVER: a rival lamp takes the map only when its score (distance² / level, lower
+  // wins) beats the current lamp's by 20% — ~10% in range, well past the
+  // flicker's few percent (tests/unit/lamp-shadow-pick.test.mjs), so a car
+  // parked near the midline of two floods keeps one.
+  // PAD_IN / PAD_OUT: the map is one flood's pool. Past the pool plus a pad, the
+  // carved shadow is the cone the other lamps already use, so the prop depth
+  // pass stays off. The wider pad is the leave distance: a car on the
+  // boundary does not rebuild the map every frame.
+  const LAMP = Object.freeze({ HANDOVER: 1.2, PAD_IN: 36, PAD_OUT: 72 });
+  // One caster folded into a car key: position at 1 / s m (s absent = 4: 0.25 m; a cascade passes its csmCarQ) and
+  // orientation (the forward axis at 1/8), all from the column-major world matrix the cast uses.
+  function _lampCasterKey(k, m, s) {
+    if (!(s > 0)) s = 4;
+    k = (k * 31 + Math.round(m[12] * s)) | 0;
+    k = (k * 31 + Math.round(m[13] * s)) | 0;
+    k = (k * 31 + Math.round(m[14] * s)) | 0;
+    // Orientation from the forward axis itself, not an angle: atan2 wraps at
+    // ±π (two keys for one heading) and carried no pitch. Components at 1/8.
+    k = (k * 31 + Math.round(m[8] * 8)) | 0;
+    k = (k * 31 + Math.round(m[9] * 8)) | 0;
+    return (k * 31 + Math.round(m[10] * 8)) | 0;
+  }
   function create(G, deps) {
     Log.info("game", "ShadowPass.create");
     // The LIVE lighting-knob values (js/lighting/knobs.js, re-exported by the
@@ -36,7 +80,7 @@ const ShadowPass = (function () {
     // map still holds an older frame's cars, so a cadence keep must not arm it.
     let _carMapEmpty = false;
 
-    const _upX = [1, 0, 0], _upY = [0, 1, 0];   // shadow-basis up choices (read-only)
+    const _sunB = new Float64Array(9), _sunL = [0, 0];   // sunPass's light basis and snapped anchor (lightBasis / lightSnap)
     // lookAtTo() eye/target scratches — it reads all three vectors synchronously
     // and retains none. CULL_NO_UPLOAD: shadow cull packs to a second buffer
     // (GLX shadowIbo / WGX shadowInstBuf / TLX CPU pack) — camera ibo untouched.
@@ -93,15 +137,6 @@ const ShadowPass = (function () {
     let _lampShX = null, _lampShY = null, _lampShZ = null;   // the lamp, by world position (static fixture => exact match)
     let _lampShR = null, _lampShC = null, _lampShDx = null, _lampShDy = null, _lampShDz = null;   // ...and its VP inputs (radius, cone, aim)
     let _lampShCarKey = 0;   // quantised positions of the cars in the map
-    // A rival lamp takes the map only when its score (distance² / level, lower
-    // wins) beats the current lamp's by 20% — ~10% in range, well past the
-    // flicker's few percent (tests/unit/lamp-shadow-pick.test.mjs).
-    const LAMP_HANDOVER = 1.2;   // a parked car near the midline of two floods keeps one
-    // The map is one flood's pool. Past the pool plus a pad, the carved
-    // shadow is the cone the other lamps already use, so the prop depth
-    // pass stays off. The wider pad is the leave distance: a car on the
-    // boundary does not rebuild the map every frame.
-    const LAMP_PAD_IN = 36, LAMP_PAD_OUT = 72;
     let _lampNear = false;
     const _shadowCtr = [0, 0, 0];   // unsnapped shadow anchor (glides) — the shader fades by distance from this
 
@@ -271,12 +306,7 @@ const ShadowPass = (function () {
       // edges at a new sub-texel phase — a visible shimmer/jump each step (sBox/4).
       if (G.track) {
         const sd = frame.sunDir;
-        const up = Math.abs(sd[1]) > 0.98 ? _upX : _upY;
-        // Light basis exactly as lookAtTo derives it: z = sd, x = norm(up×z), y = z×x.
-        const zx = sd[0], zy = sd[1], zz = sd[2];
-        let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
-        const xl = Math.hypot(xx, xy, xz) || 1; xx /= xl; xy /= xl; xz /= xl;
-        const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+        const b = _sunB, up = lightBasis(sd, b);
         // SHADOW DISTANCE knob: re-render the map when the box size changes too (not
         // only on the position snap), so the slider responds without driving.
         const sBox = LT.shadowRange != null ? LT.shadowRange : 80;
@@ -312,8 +342,8 @@ const ShadowPass = (function () {
         _shadowCtr[0] = G.camEye[0] + fbx; _shadowCtr[1] = G.camTgt[1]; _shadowCtr[2] = G.camEye[2] + fbz;
         frame.shadowCtr = _shadowCtr;
         const cx = _shadowCtr[0], cy = _shadowCtr[1], cz = _shadowCtr[2];
-        const lu = Math.round((xx * cx + xy * cy + xz * cz) / step) * step;
-        const lv = Math.round((yx * cx + yy * cy + yz * cz) / step) * step;
+        lightSnap(b, _shadowCtr, step, _sunL);
+        const lu = _sunL[0], lv = _sunL[1];
         // Sun direction is part of the gate: a sunDir change (SUN ELEVATION/AZIMUTH
         // sliders, a time-of-day flip) would otherwise leave the map STALE until the
         // next cell crossing — shadows look dead while dragging, then all jump at once.
@@ -351,10 +381,10 @@ const ShadowPass = (function () {
           _shadowSunX = sd[0]; _shadowSunY = sd[1]; _shadowSunZ = sd[2];
           // Rebuild the snapped centre in world space. The along-sun component needs
           // no snap — it only shifts depth values, which the bias absorbs.
-          const lw = zx * cx + zy * cy + zz * cz;
-          const wx = xx * lu + yx * lv + zx * lw;
-          const wy = xy * lu + yy * lv + zy * lw;
-          const wz = xz * lu + yz * lv + zz * lw;
+          const lw = b[6] * cx + b[7] * cy + b[8] * cz;
+          const wx = b[0] * lu + b[3] * lv + b[6] * lw;
+          const wy = b[1] * lu + b[4] * lv + b[7] * lw;
+          const wz = b[2] * lu + b[5] * lv + b[8] * lw;
           _shEye[0] = wx + sd[0] * SUN_BACK; _shEye[1] = wy + sd[1] * SUN_BACK; _shEye[2] = wz + sd[2] * SUN_BACK;
           _shCtr[0] = wx; _shCtr[1] = wy; _shCtr[2] = wz;
           M4.lookAtTo(_mLView, _shEye, _shCtr, up);
@@ -477,18 +507,6 @@ const ShadowPass = (function () {
     }
 
     // Nearest-floodlight spot shadow map (night only).
-    // One lamp caster folded into the car key: position at 0.25 m (x, y, z) and
-    // orientation (the forward axis at 1/8), all from the column-major world matrix the cast uses.
-    function _lampCasterKey(k, m) {
-      k = (k * 31 + Math.round(m[12] * 4)) | 0;
-      k = (k * 31 + Math.round(m[13] * 4)) | 0;
-      k = (k * 31 + Math.round(m[14] * 4)) | 0;
-      // Orientation from the forward axis itself, not an angle: atan2 wraps at
-      // ±π (two keys for one heading) and carried no pitch. Components at 1/8.
-      k = (k * 31 + Math.round(m[8] * 8)) | 0;
-      k = (k * 31 + Math.round(m[9] * 8)) | 0;
-      return (k * 31 + Math.round(m[10] * 8)) | 0;
-    }
     function lampPass(frame, _frameNo, _hasLivePlayerShadow) {
       // Night only: ONE lamp — the nearest/strongest to the camera — gets a real
       // per-frame 512² depth map (perspective, looking down its beam) so the car
@@ -520,7 +538,7 @@ const ShadowPass = (function () {
           // beam jumping sides several times a second with the car parked.
           // Score on frame.lampLum (frame-lights.js: the same level without the
           // flicker; warm-up kept), and hold the current lamp while it is still a
-          // candidate unless a rival beats its score by LAMP_HANDOVER.
+          // candidate unless a rival beats its score by LAMP.HANDOVER.
           const lum = frame.lampLum && frame.lampLum.length >= tailFrom ? frame.lampLum : null;
           let flBest = -1, flScore = Infinity, flCur = -1, flCurScore = Infinity;
           for (let i = 0; i < nRec; i++) {
@@ -535,13 +553,13 @@ const ShadowPass = (function () {
             if (s < flScore) { flScore = s; flBest = i; }
             if (L[o] === _lampShX && L[o + 1] === _lampShY && L[o + 2] === _lampShZ) { flCur = i; flCurScore = s; }
           }
-          if (flCur >= 0 && flBest !== flCur && flScore * LAMP_HANDOVER >= flCurScore) flBest = flCur;
+          if (flCur >= 0 && flBest !== flCur && flScore * LAMP.HANDOVER >= flCurScore) flBest = flCur;
           if (flBest >= 0) {
             const o = flBest * 15;
             const rad = L[o + 6];
             const _camDx = L[o] - G.camEye[0], _camDy = L[o + 1] - G.camEye[1], _camDz = L[o + 2] - G.camEye[2];
             const _camD2 = _camDx * _camDx + _camDy * _camDy + _camDz * _camDz;
-            const _pad = _lampNear ? LAMP_PAD_OUT : LAMP_PAD_IN;
+            const _pad = _lampNear ? LAMP.PAD_OUT : LAMP.PAD_IN;
             const _lim = rad + _pad;
             if (_camD2 > _lim * _lim) _lampNear = false;
             else {
@@ -631,7 +649,7 @@ const ShadowPass = (function () {
             // cars changes the casters, not the lamp's projection or view.
             if (!_sameLamp) {
               const fov = Math.min(2.6, 2 * Math.acos(M4.clamp(L[o + 11], -0.999, 0.999)) * 1.1 + 0.15);
-              const up = Math.abs(L[o + 8]) > 0.95 ? _upX : _upY;
+              const up = Math.abs(L[o + 8]) > 0.95 ? UP_X : UP_Y;
               _flEye[0] = L[o]; _flEye[1] = L[o + 1]; _flEye[2] = L[o + 2];
               _flTgt[0] = L[o] + L[o + 7]; _flTgt[1] = L[o + 1] + L[o + 8]; _flTgt[2] = L[o + 2] + L[o + 9];
               M4.lookAtTo(_mFlView, _flEye, _flTgt, up);
@@ -728,6 +746,6 @@ const ShadowPass = (function () {
       livePlayerMat: _livePlayerShadowMat,
     };
   }
-  return { create };
+  return { create, lightBasis, lightSnap, LAMP, casterKey: _lampCasterKey };
 })();
 Object.freeze(ShadowPass);
