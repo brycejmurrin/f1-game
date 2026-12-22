@@ -35,6 +35,15 @@ const ShadowPass = (function () {
     out[1] = Math.round((b[3] * c[0] + b[4] * c[1] + b[5] * c[2]) / step) * step;
     return out;
   }
+  // HANDOVER: a rival lamp takes the map only when its score (distance² / level, lower
+  // wins) beats the current lamp's by 20% — ~10% in range, well past the
+  // flicker's few percent (tests/unit/lamp-shadow-pick.test.mjs), so a car
+  // parked near the midline of two floods keeps one.
+  // PAD_IN / PAD_OUT: the map is one flood's pool. Past the pool plus a pad, the
+  // carved shadow is the cone the other lamps already use, so the prop depth
+  // pass stays off. The wider pad is the leave distance: a car on the
+  // boundary does not rebuild the map every frame.
+  const LAMP = Object.freeze({ HANDOVER: 1.2, PAD_IN: 36, PAD_OUT: 72 });
   function create(G, deps) {
     Log.info("game", "ShadowPass.create");
     // The LIVE lighting-knob values (js/lighting/knobs.js, re-exported by the
@@ -115,15 +124,6 @@ const ShadowPass = (function () {
     let _lampShX = null, _lampShY = null, _lampShZ = null;   // the lamp, by world position (static fixture => exact match)
     let _lampShR = null, _lampShC = null, _lampShDx = null, _lampShDy = null, _lampShDz = null;   // ...and its VP inputs (radius, cone, aim)
     let _lampShCarKey = 0;   // quantised positions of the cars in the map
-    // A rival lamp takes the map only when its score (distance² / level, lower
-    // wins) beats the current lamp's by 20% — ~10% in range, well past the
-    // flicker's few percent (tests/unit/lamp-shadow-pick.test.mjs).
-    const LAMP_HANDOVER = 1.2;   // a parked car near the midline of two floods keeps one
-    // The map is one flood's pool. Past the pool plus a pad, the carved
-    // shadow is the cone the other lamps already use, so the prop depth
-    // pass stays off. The wider pad is the leave distance: a car on the
-    // boundary does not rebuild the map every frame.
-    const LAMP_PAD_IN = 36, LAMP_PAD_OUT = 72;
     let _lampNear = false;
     const _shadowCtr = [0, 0, 0];   // unsnapped shadow anchor (glides) — the shader fades by distance from this
 
@@ -537,7 +537,7 @@ const ShadowPass = (function () {
           // beam jumping sides several times a second with the car parked.
           // Score on frame.lampLum (frame-lights.js: the same level without the
           // flicker; warm-up kept), and hold the current lamp while it is still a
-          // candidate unless a rival beats its score by LAMP_HANDOVER.
+          // candidate unless a rival beats its score by LAMP.HANDOVER.
           const lum = frame.lampLum && frame.lampLum.length >= tailFrom ? frame.lampLum : null;
           let flBest = -1, flScore = Infinity, flCur = -1, flCurScore = Infinity;
           for (let i = 0; i < nRec; i++) {
@@ -552,13 +552,13 @@ const ShadowPass = (function () {
             if (s < flScore) { flScore = s; flBest = i; }
             if (L[o] === _lampShX && L[o + 1] === _lampShY && L[o + 2] === _lampShZ) { flCur = i; flCurScore = s; }
           }
-          if (flCur >= 0 && flBest !== flCur && flScore * LAMP_HANDOVER >= flCurScore) flBest = flCur;
+          if (flCur >= 0 && flBest !== flCur && flScore * LAMP.HANDOVER >= flCurScore) flBest = flCur;
           if (flBest >= 0) {
             const o = flBest * 15;
             const rad = L[o + 6];
             const _camDx = L[o] - G.camEye[0], _camDy = L[o + 1] - G.camEye[1], _camDz = L[o + 2] - G.camEye[2];
             const _camD2 = _camDx * _camDx + _camDy * _camDy + _camDz * _camDz;
-            const _pad = _lampNear ? LAMP_PAD_OUT : LAMP_PAD_IN;
+            const _pad = _lampNear ? LAMP.PAD_OUT : LAMP.PAD_IN;
             const _lim = rad + _pad;
             if (_camD2 > _lim * _lim) _lampNear = false;
             else {
@@ -745,6 +745,6 @@ const ShadowPass = (function () {
       livePlayerMat: _livePlayerShadowMat,
     };
   }
-  return { create, lightBasis, lightSnap };
+  return { create, lightBasis, lightSnap, LAMP };
 })();
 Object.freeze(ShadowPass);

@@ -27,7 +27,7 @@
     BACK_MIN: 150, BACK_MAX: 1200, RECV: 170, BOX0: 80,
     CARS: 1, CAR_M: 100, CAR_PAD: 8, DITHER: 0.15, DITHER_CELL: 0.25, CAR_Q: 8,
   });
-  const LAMPX = Object.freeze({ N: 2, HANDOVER: 1.2, PAD_IN: 36, PAD_OUT: 72 });   // shadow-pass.js's lamp constants
+  const LAMPX = Object.freeze({ N: 2 });   // the pick's handover and pads are ShadowPass.LAMP
   // Cascade half-sizes: out[0] = the near box, then each far cascade, strictly growing (>= 1.5x the previous).
   function csmHalves(sBox, out) {
     out[0] = sBox;
@@ -245,14 +245,14 @@
     function pass(inp) {
       const L = inp.L, M = io.M4 || _m4();
       if (!M) return 0;
-      lampPick(L, inp.nRec, inp.tailFrom, inp.lum, inp.eye, inp.primary, slots, pick, LAMPX.HANDOVER);
+      lampPick(L, inp.nRec, inp.tailFrom, inp.lum, inp.eye, inp.primary, slots, pick, ShadowPass.LAMP.HANDOVER);
       let built = 0;
       for (let k = 0; k < n; k++) {
         const idx = pick[k], s = slots[k];
         if (idx < 0) { s.near = false; continue; }
         const o = idx * 15, rad = L[o + 6];
         const ex = L[o] - inp.eye[0], ey = L[o + 1] - inp.eye[1], ez = L[o + 2] - inp.eye[2];
-        const lim = rad + (s.near ? LAMPX.PAD_OUT : LAMPX.PAD_IN);
+        const lim = rad + (s.near ? ShadowPass.LAMP.PAD_OUT : ShadowPass.LAMP.PAD_IN);
         if (ex * ex + ey * ey + ez * ez > lim * lim) { s.near = false; continue; }
         s.near = true;
         const lx = L[o], ly = L[o + 1], lz = L[o + 2];
