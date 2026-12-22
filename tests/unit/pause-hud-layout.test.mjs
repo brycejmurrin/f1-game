@@ -6,9 +6,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { symbolSource } from "../helpers/game-source.mjs";
 
 function openBanner({ profile = "standard", camId = "chase", now = () => 0 } = {}) {
   const shown = [];
@@ -429,4 +431,77 @@ test("a context lost within 3 s of becoming visible is iOS's late-reported BACKG
     assert.doesNotMatch(src, /(?:addEventListener\(|_listen\(window, )"pageshow", function \(\) \{ _shownAt/, f + " must not treat the initial load as a return");
     assert.match(src, /_nowMs\(\) - _shownAt < 3000/, f + " treats a loss inside that window as the background loss");
   }
+});
+
+// #14400: `frozen` is shared by __apex.freeze() (the capture hold), the LEARN drills and pause -> RESTART. Only the
+// capture hold stops the card's clock. Pumps the real game's frame loop, so the gate in tickBody is what runs.
+test("the race message holds under the capture freeze and a pause, and runs out once released", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", carMeshes: false });
+  try {
+    g.G.daily.stop();
+    g.apex.go();
+    g.apex.headless(true);
+    let now = 100000;
+    const pump = (s) => { for (let i = 0; i < s * 10; i++) { now += 100; g.pumpFrame(now); } };
+    // The race talks too: each case follows its OWN card by text, raised once the screen is free.
+    const els = g.G.els;
+    let msg = "", n = 0;
+    const up = () => !els.announce.hidden && els.announceText.textContent === msg;
+    const raise = () => {
+      for (let i = 0; i < 300 && g.G.announceBusy; i++) pump(0.1);
+      assert.equal(g.G.announceBusy, false, "the screen is free before the case");
+      msg = "RED FLAG " + ++n;
+      g.G.announce(msg, 3.5, "warning");
+      pump(1);
+      assert.equal(up(), true, "the card is up");
+    };
+    pump(0.2);
+
+    raise(); pump(8);
+    assert.equal(up(), false, "running: the card expires");
+
+    raise(); g.apex.freeze(true); pump(30);
+    assert.equal(up(), true, "capture hold: the card stays");
+    g.apex.freeze(false); pump(1);
+    assert.equal(up(), true, "the hold cost it no time");
+    pump(8);
+    assert.equal(up(), false, "released: it runs out");
+
+    raise(); g.G.cmd.pause(true, "test"); pump(30);
+    assert.equal(up(), true, "paused: the card waits, as before");
+    g.G.cmd.pause(false, "test"); pump(12);
+    assert.equal(up(), false, "resumed: it runs out");
+  } finally { g.close(); }
+});
+
+test("a drill's own freeze does not hold the race message", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ carMeshes: false });
+  try {
+    const launched = await g.apex.drillLaunch("vsc");
+    assert.equal(launched.ok, true, JSON.stringify(launched));
+    assert.ok(g.G.drills().active(), "the drill is live");
+    for (let i = 0; i < 400 && g.G.state === "menu"; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(["race", "count"].includes(g.G.state), "the drill's race is live, not the menu: " + g.G.state);
+    g.G.agentCtl.freeze(true);   // the call registry.js, undercut.js, vsc.js and stint.js make
+    g.G.announce("RED FLAG", 3.5, "warning");
+    assert.equal(g.G.announceBusy, true);
+    let now = 100000;
+    for (let i = 0; i < 80; i++) { now += 100; g.pumpFrame(now); }
+    assert.equal(g.G.frozen, true, "still frozen");
+    assert.ok(["race", "count"].includes(g.G.state), "still in the drill's race: " + g.G.state);
+    assert.equal(g.G.announceBusy, false, "the card expired under the drill's freeze");
+  } finally { g.close(); }
+});
+
+test("pause -> RESTART's freeze ages the race message", () => {
+  const gate = symbolSource("function tickBody(").match(/^ *if \((.*)\) banner\.tick\(dt\);/m)[1];
+  const run = new Function("frozen", "raceRestarting", "state", "drills", "return !!(" + gate + ");");
+  const ages = ({ frozen = true, raceRestarting = false, state = "race", drills = null }) => run(frozen, raceRestarting, state, drills);
+  assert.equal(ages({}), false, "the capture hold");
+  assert.equal(ages({ state: "count" }), false, "the capture hold on the grid");
+  assert.equal(ages({ drills: { active: () => ({}) } }), true, "a drill's freeze");
+  assert.equal(ages({ raceRestarting: true }), true, "a restart in flight");
+  assert.equal(ages({ frozen: false }), true, "running");
 });

@@ -3075,7 +3075,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // A one-off GP's driven quali order stays persisted (quali-persist contract);
   // quali's qualiTrack + qualiMode stamps refuse it on another circuit or mode.
   dbgCam = null;
-  buildResults(order, { sprint: wasSprint, duel: duelOn() });   // endRace's own read: scored() is stale after a season save conflict
+  buildResults(order, { sprint: wasSprint, duel: duelOn() });   // endRace's own read: lastLeg() is stale after a season save conflict
   if (!quitting && !isPractice()) garageBuild.grid?.finish(order, track.def);
   if (!quitting && !RaceCeremony.afterClassify(G, order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() })) resultsCam.onFlag();
   setupCam.noteResult(order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() });   // AFTER THE RACE: the next garage visit brings the car home
@@ -8736,7 +8736,7 @@ function tickBody(now) {
     GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
   }
   replayBuf.onTick(raceT, cars, state); // 30 Hz solo ring — never under netplay / scrub
-  banner.tick(dt);
+  if (!frozen || raceRestarting || (state !== "race" && state !== "count") || drills?.active()) banner.tick(dt);   // only a capture hold (__apex.freeze) keeps the card up (#14400)
   // Hit-stop runs at 0.15x only for the hold's remaining wall time; the rest
   // of the frame advances normally. Camera/render dt stays on the wall clock.
   let simTime = dt;

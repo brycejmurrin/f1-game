@@ -736,7 +736,7 @@ test("resuming after a forced preview judges the actual preceding draw", () => {
   ctx.photoState.mode = true; frame(1);
   const judged = [], noop = () => {};
   ctx.photoState.mode = false;
-  Object.assign(ctx, { paused: false, frozen: true, raceRestarting: false, track: null, raceT: 0,
+  Object.assign(ctx, { paused: false, frozen: true, raceRestarting: false, drills: null, track: null, raceT: 0,
     PerfGov: { tick: (_ms, drew) => judged.push(drew) },
     banner: { tick: noop }, feel: { hitStop: 0 }, physAcc: 0, PHYS_DT: 1 / 60,
     clamp: (n, lo, hi) => Math.max(lo, Math.min(n, hi)), renderAlpha: 0, updateHud: noop });
