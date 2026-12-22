@@ -147,6 +147,7 @@ process.exitCode = await main(process.argv.slice(2), { cwd: process.cwd() });\n`
   assert.equal(pick(ref, tip), "", "a plain train keeps the default base");
   // The pick hides nothing of the stacked train's own: a car's unbooked pin is still red.
   put(BASE_FILE, PIN, "a");
+  git("add", BASE_FILE); // on CI the pins are counted from the index (pinIndexOnly)
   const own = shard(parent);
   assert.deepEqual([own.ok, own.unbooked], [false, 1]);
 });
