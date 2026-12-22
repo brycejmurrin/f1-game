@@ -135,6 +135,7 @@ const NetPlay = (function () {
           (e.t != null && (!Number.isFinite(e.t) || e.t < 0)) ||
           (e.p != null && (!Number.isFinite(e.p) || e.p < 0)) ||
           (e.lap != null && (!Number.isInteger(e.lap) || e.lap < 0 || e.lap > 255)) ||
+          (e.best != null && (!Number.isFinite(e.best) || e.best <= 0)) ||
           (e.classified != null && typeof e.classified !== "boolean")) return false;
       seen.add(e.d);
     }
@@ -1618,6 +1619,8 @@ const NetPlay = (function () {
           // `r`: the DNF reason (0 = not retired) — each peer draws its reliability
           // plan off its own seed, so the host's verdict rules. c.dsq here: only a WATCH's scripted DSQ (unguarded in a room).
           d: c.driverId, t: c.finishT, p: c.penalty, w: c.penaltyWhy || null, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
+          // Only the host times its AI: without this a guest's sheet and badge gave it an AI's fastest lap (#14496 C).
+          best: c.best > 0 && Number.isFinite(c.best) ? c.best : undefined,
         })));
         return order;
       }
@@ -1627,20 +1630,9 @@ const NetPlay = (function () {
       // (validClassification) ran against the field at arrival; this one is against the field classified now.
       if (!Array.isArray(verdict) || !verdict.length) return order;   // never arrived
       const cars = deps.cars || [];
+      // The complete bijection and timing fields BEFORE changing any car: a malformed late row could mutate half.
+      if (!validClassification(verdict, cars)) return order;
       const byId = new Map(cars.map((c) => [c.driverId, c]));
-      // Validate the complete bijection and timing fields BEFORE changing any car.
-      // A duplicated id passes a length check and would draw the same car twice,
-      // omitting another; a malformed late row could partially mutate times.
-      if (verdict.length !== byId.size) return order;
-      const seen = new Set();
-      for (const e of verdict) {
-        if (!e || !byId.has(e.d) || seen.has(e.d) ||
-            (e.t != null && (!Number.isFinite(e.t) || e.t < 0)) ||
-            (e.p != null && (!Number.isFinite(e.p) || e.p < 0)) ||
-            (e.lap != null && (!Number.isInteger(e.lap) || e.lap < 0 || e.lap > 255)) ||
-            (e.classified != null && typeof e.classified !== "boolean")) return order;
-        seen.add(e.d);
-      }
       const sorted = verdict.map((e) => byId.get(e.d));
       verdict.forEach((e) => {
         const c = byId.get(e.d);
@@ -1649,6 +1641,8 @@ const NetPlay = (function () {
         if (e.p != null) { c.penalty = e.p; c.penaltyWhy = typeof e.w === "string" && e.w ? e.w : null; }
         if (e.lap != null) c.lap = e.lap;
         if (typeof e.classified === "boolean") c.classified = e.classified;
+        // This player's own best is its own clock's; every other car's is the host's.
+        if (!c.isPlayer && lapTimeOk(e.best, (deps.track && deps.track.total) || 0)) c.best = e.best;
       });
       return sorted;
     }

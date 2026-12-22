@@ -3083,6 +3083,50 @@ test("a guest that backed out of quali joins the race when the host sends qgo (a
   } finally { h.lobby.cancel(); }
 });
 
+test("TO THE GRID after the host started builds the host's grid, not this guest's own sheet (#14496 B)", async () => {
+  const { h, made } = await guestInQuali();
+  const entries = [], said = [];
+  h.G.announce = (msg) => said.push(msg);
+  h.G.startRace = async (entry) => { entries.push(entry); return { ok: true }; };
+  h.G.netPlay = { start: () => ({ ok: true }), hostStart() {} };
+  try {
+    made[0].deliver("qgo", { revision: 1, grid: ["alpha:0", "beta:0"] });
+    assert.deepEqual(said, [], "a grid from another room revision is not this race's");
+    made[0].deliver("qgo", { revision: 0, grid: ["beta:0", "alpha:0"] });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(entries.length, 0, "the message alone does not start the race");
+    assert.deepEqual(said, ["THE HOST HAS STARTED — FINISH QUALIFYING TO JOIN"], "the player is told");
+    const node = (id, hidden) => ({ id, hidden, textContent: "", focus() {}, setAttribute() {}, removeAttribute() {} });
+    const title = node("q-title", false);
+    h.elements.set("quali", node("quali", false)); h.elements.set("q-title", title);
+    made[0].deliver("qgo", { revision: 0, grid: ["beta:0", "alpha:0"] });
+    assert.equal(title.textContent, said[0], "the open sheet covers the banner, so its heading says it");
+    assert.equal(said.length, 1);
+    await h.G._qualiDone();                        // TO THE GRID
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].friend, true);
+    assert.deepEqual(Array.from(entries[0].grid), ["beta:0", "alpha:0"], "the host's order");
+    assert.equal(entries[0].held, true, "startRace may fall back to the sheet if the fields differ");
+  } finally { h.lobby.cancel(); }
+});
+
+test("a held host grid dies with its room revision and with BACK (#14496 B)", async () => {
+  for (const how of ["revision", "back"]) {
+    const { h, made } = await guestInQuali();
+    const entries = [];
+    h.G.startRace = async (entry) => { entries.push(entry); return { ok: true }; };
+    h.G.netPlay = { start: () => ({ ok: true }), hostStart() {} };
+    try {
+      made[0].deliver("qgo", { revision: 0, grid: ["beta:0", "alpha:0"] });
+      if (how === "revision") made[0].deliver("settings", initialGuestSettings({ quali: true, laps: 5, revision: 1 }));
+      else h.lobby.abortQuali();
+      await h.G._qualiDone();
+      assert.equal(entries.length, 1);
+      assert.equal(entries[0].grid, undefined, how + ": no stale grid");
+    } finally { h.lobby.cancel(); }
+  }
+});
+
 for (const changed of [false, true]) {
   test(`qualifying exit orders QGO after ${changed ? "changed" : "unchanged"} queued settings`, async () => {
     const { h, made: [session] } = await guestInQuali();
@@ -3788,7 +3832,7 @@ test("leaving the room releases the host's custom circuit from Tracks.LIST (#731
   assert.equal(h.G.trackIdx, 0, "the guest's own track is back");
 });
 
-test("#7711 row 1: a host that leaves during the race build gives the guest its own rules back when that race ends", async () => {
+for (const custom of [false, true]) test(`#7711 row 1: a host that leaves during the race build gives the guest its own rules back when that race ends${custom ? " (the host's custom circuit)" : ""}`, async () => {
   const closers = [];
   const made = [];
   const h = harness({ scanFactory: () => ({ stop() {}, start() {} }), teams: TWO_TEAMS,
@@ -3798,6 +3842,8 @@ test("#7711 row 1: a host that leaves during the race build gives the guest its 
     return t;
   });
   h.G.raceLaps = 3; h.G.difficulty = "normal"; h.G.duel = true;
+  const said = [];
+  h.G.announce = (msg) => said.push(msg);
   let onStop = null, netStarts = 0;
   h.G.netPlay = {   // NetPlay's contract: an inactive local stop runs the armed hook once
     active: () => false,
@@ -3808,7 +3854,7 @@ test("#7711 row 1: a host that leaves during the race build gives the guest its 
   let built = 0;
   h.G.startRace = async () => {
     built++;
-    h.context.UiLayers = { inRace: () => true };   // the race screen is up while it builds
+    h.context.UiLayers = { inRace: () => false };   // state "count" is set at the END of the build (#14496 A)
     closers[closers.length - 1]("remote");          // the host's last transport closes mid-build
     return { ok: true };
   };
@@ -3817,19 +3863,75 @@ test("#7711 row 1: a host that leaves during the race build gives the guest its 
     h.lobby.watchForOpen();
     for (let i = 0; i < 40 && !made.length; i++) await new Promise((r) => setTimeout(r, 50));
     assert.equal(made.length, 1, "the guest's session was bound");
-    made[0].deliver("settings", initialGuestSettings({ laps: 9, difficulty: "hard" }));
+    const LIST = h.context.Tracks.LIST, ownTracks = LIST.length, ownIdx = h.G.trackIdx;
+    if (custom) {
+      h.context.CustomTracks = { sanitize: (d) => (d && d.pts ? { id: "custom-hash1", name: d.name, pts: d.pts } : null), toRaw: (it) => it };
+      h.context.TrackDef = { fromRaw: (raw) => ({ id: raw.id, custom: true }) };
+    }
+    made[0].deliver("settings", initialGuestSettings({ laps: 9, difficulty: "hard",
+      ...(custom ? { track: -1, circuit: { name: "Loop", pts: [[0, 0], [1, 0], [1, 1]] } } : {}) }));
     assert.equal(h.G.raceLaps, 9, "precondition: the host's rules are in force");
+    const roomIdx = h.G.trackIdx;
+    if (custom) assert.equal(roomIdx, ownTracks, "precondition: the host's circuit is installed and picked");
     h.lobby.setReady(true);
     made[0].deliver("go", {});
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
     assert.equal(built, 1, "the guest built the race");
     assert.equal(netStarts, 0, "nobody left to race: NetPlay never started");
     assert.equal(h.G.raceLaps, 9, "the solo race still runs on the room's rules");
+    assert.equal(h.G.trackIdx, roomIdx, "…on the room's circuit");
+    if (custom) assert.equal(LIST.length, ownTracks + 1, "…which stays in Tracks.LIST while it is raced");
     h.G.netPlay.stop("local");                      // quit / race again ends that race
     assert.equal(h.G.raceLaps, 3);
     assert.equal(h.G.difficulty, "normal");
     assert.equal(h.G.duel, true, "the guest's solo Duel choice comes back");
+    assert.equal(h.G.trackIdx, ownIdx);
+    assert.equal(LIST.length, ownTracks, "the host's circuit is released with the race");
+    assert.deepEqual(said, ["HOST LEFT — RIVALS NOW AI"], "the player is told why the race is solo");
   } finally { delete h.context.UiLayers; h.lobby.cancel(); }
+});
+
+test("the last guest leaving mid-load leaves the host in its race, not back in the pick (#14496 A)", async () => {
+  const { h, made, closers } = closableHarness();
+  let built = 0;
+  h.G.startRace = async () => { built++; closers.at(-1)("remote"); assert.equal(h.status.textContent, "Connection closed."); return { ok: true }; };
+  h.G.netPlay = { active: () => false, start() { assert.fail("no networking without a peer"); }, setOnStop() {} };
+  try {
+    h.lobby.open(); h.lobby.wire();
+    await h.lobby.host();
+    h.lobby.watchForOpen();
+    for (let i = 0; i < 40 && !made.length; i++) await new Promise((r) => setTimeout(r, 50));
+    made[0].deliver("hello", { team: "beta", driver: 0 });
+    made[0].deliver("ready", { ready: true });
+    h.lobby.setReady(true);
+    assert.equal(h.lobby.startFromRoom(), true);
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(built, 1);
+    assert.equal(h.elements.get("vsfriend").hidden, true, "the lobby closes behind the solo race");
+    assert.equal(h.lobby.status().guests, 0);
+  } finally { h.lobby.cancel(); }
+});
+
+test("a build that fails after the host left mid-load quits to the menu with the guest's own rules (#14496 A)", async () => {
+  const { h, made, closers } = closableHarness();
+  let quits = 0;
+  h.G.raceLaps = 3;
+  h.G.quitToMenu = () => { quits++; };
+  h.G.startRace = async () => { closers.at(-1)("remote"); throw new Error("scenery failed"); };
+  try {
+    h.lobby.open();
+    await h.lobby.join();
+    h.lobby.watchForOpen();
+    for (let i = 0; i < 40 && !made.length; i++) await new Promise((r) => setTimeout(r, 50));
+    made[0].deliver("settings", initialGuestSettings({ laps: 9 }));
+    h.lobby.setReady(true);
+    assert.equal(h.elements.get("vsfriend").hidden, false, "no qualifying: the lobby is still up while the race builds");
+    made[0].deliver("go", {});
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(quits, 1, "there is no room to go back to");
+    assert.equal(h.G.raceLaps, 3);
+    assert.equal(h.elements.get("vsfriend").hidden, true);
+  } finally { h.lobby.cancel(); }
 });
 
 // ── every RULES row applies and restores (#7929 B): applySettings and restoreOwnRules loop RULES ──

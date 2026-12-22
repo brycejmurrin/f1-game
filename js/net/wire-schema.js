@@ -182,7 +182,7 @@ const NetWire = (function () {
     }
     return Object.freeze(out);
   }
-  const RESULT_KEYS = ["d", "t", "p", "w", "lap", "classified", "r"];
+  const RESULT_KEYS = ["d", "t", "p", "w", "lap", "classified", "r", "best"];
   function resultRows(d) {
     if (!Array.isArray(d) || d.length > 64) return null;
     const rows = [];

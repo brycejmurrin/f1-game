@@ -36,6 +36,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
+import { fnSource } from "../helpers/fn-source.mjs";
 import { fakeG, netStubG } from "../helpers/fake-g.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -128,6 +129,49 @@ test("host RESULT preserves authoritative laps and NC status, with optional fiel
     guest.net.netOrder(cars);
     assert.equal(cars[0].lap, 11); assert.equal(cars[0].classified, true, "the entire verdict validates before any mutation");
   }
+});
+
+test("an AI car's faster lap reaches the guest with the RESULT, so its own best earns no FASTEST LAP (#14496 C)", () => {
+  const field = (role) => {
+    const G = stubG(3), net = netOf(G), s = fakeSession();
+    assert.equal(net.start({ role, session: s }).ok, true);
+    G.cars.forEach((c, i) => Object.assign(c, { driverId: ["host", "guest", "ai"][i], best: Infinity, finished: true, isPlayer: i === (role === "host" ? 0 : 1) }));
+    return { G, net, s };
+  };
+  const host = field("host"), guest = field("guest");
+  [82, 81, 80.25].forEach((t, i) => { host.G.cars[i].best = t; });
+  guest.G.cars[0].best = 82; guest.G.cars[1].best = 81;   // LAP carried the humans' laps; nothing carried the AI's
+  host.net.netOrder(host.G.cars);
+  const rows = JSON.parse(JSON.stringify(host.s.sent.find((e) => e.t === "result").d));
+  const badge = (order) => {
+    let got;
+    vm.runInNewContext(fnSource(src("js/ui/results-sheet.js"), "function awardBadges(order, duel)") + "\nawardBadges(order, false);", {
+      order, G: { player: guest.G.cars[1] }, dep: { Badges: { onRace: (r) => { got = r; return []; } } },
+    }, { filename: absSrc("js/ui/results-sheet.js") });
+    return got.fastest;
+  };
+  assert.equal(badge(guest.G.cars), true, "premise: without the host's times the guest looks fastest");
+  guest.s.deliver("result", rows);
+  const order = guest.net.netOrder(guest.G.cars.slice());
+  assert.equal(guest.G.cars[2].best, 80.25);
+  assert.equal(badge(order), false);
+
+  // The player's own best is its own; an undrivable time is not adopted; a malformed one refuses the verdict.
+  guest.s.deliver("result", [{ d: "host", best: 0.001 }, { d: "guest", best: 70 }, { d: "ai" }]);
+  guest.net.netOrder(guest.G.cars.slice());
+  assert.deepEqual(guest.G.cars.map((c) => c.best), [82, 81, 80.25]);
+  const before = guest.net.peerResult();
+  for (const best of ["fast", -1, 0]) {
+    guest.s.deliver("result", [{ d: "host" }, { d: "guest" }, { d: "ai", best }]);
+    assert.equal(guest.net.peerResult(), before, `best ${best} refuses the sheet`);
+  }
+});
+
+test("a car with no timed lap sends no best (#14496 C)", () => {
+  const { G, net, s } = started("host");
+  G.cars[0].best = Infinity; G.cars[1].best = 80;
+  net.netOrder(G.cars);
+  assert.deepEqual(JSON.parse(JSON.stringify(s.sent.find((e) => e.t === "result").d)).map((r) => r.best), [undefined, 80]);
 });
 
 // endRace's race-order seam (#9690): pinned on game.js's netOrder over real NetPlay instances before the
