@@ -390,3 +390,44 @@ test("note() ignores an attribute without an array and records its class (#9436 
   assert.ok(a.array instanceof Uint16Array);
   assert.equal(L.size(), 0, "a repaired attribute leaves the ledger");
 });
+
+// ── #14446: the attribute instance step moves LAST frame's position too ───────────────────────────────────────────
+// VelocityNode reads positionPrevious, a varying of the raw position apart from positionLocal. An instance step that
+// moves only positionLocal leaves the prototype's position as last frame's: false motion on every instanced prop.
+test("#14446: tlx.js's instance step writes positionPrevious under a velocity MRT, and only there", async (t) => {
+  const { TSL } = THREE;
+  const at = TLX.indexOf("const _aiInstance = TSL.Fn("), end = TLX.indexOf('}, "void");', at);
+  assert.ok(at > 0 && end > at, "the instance step is found in tlx.js");
+  const attrInst = new Function("TSL", `${TLX.slice(at, end)}}, "void");\n${fnSource(TLX, "function _attrInst(m) {")}\nreturn _attrInst;`)(TSL);
+  const vertexOf = async (velocity, run) => {
+    const fg = makeFakeGL(32, 32);
+    const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+    await renderer.init();
+    t.after(() => renderer.dispose());
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+    const ib = new THREE.InstancedInterleavedBuffer(new Float32Array(32), 16, 1);
+    for (let c = 0; c < 4; c++) geo.setAttribute("iM" + c, new THREE.InterleavedBufferAttribute(ib, 4, c * 4));
+    if (run) for (let c = 0; c < 4; c++) geo.setAttribute("iP" + c, new THREE.InterleavedBufferAttribute(new THREE.InstancedInterleavedBuffer(new Float32Array(32), 16, 1), 4, c * 4));
+    const mat = new THREE.MeshBasicNodeMaterial();
+    mat.customProgramCacheKey = () => "t14446";   // _attrInst calls the key unbound: every TLX material sets its own
+    const mesh = new THREE.Mesh(geo, attrInst(mat));
+    mesh.count = 2; mesh.frustumCulled = false;
+    const scene = new THREE.Scene(); scene.add(mesh);
+    const rt = new THREE.RenderTarget(8, 8, { count: velocity ? 2 : 1 });
+    rt.textures[0].name = "output";
+    if (velocity) { rt.textures[1].name = "velocity"; renderer.setMRT(TSL.mrt({ output: TSL.output, velocity: TSL.velocity })); }
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, new THREE.PerspectiveCamera());
+    const vs = fg.shaders.find((s) => /\biM0\b/.test(s) && /gl_Position/.test(s));
+    assert.ok(vs, "the instanced program was built");
+    return vs;
+  };
+  const vs = await vertexOf(true);
+  const writes = (name) => vs.split("\n").filter((l) => new RegExp(`\\b${name} = `).test(l));
+  assert.ok(writes("positionLocal").some((l) => /\* vec4\( positionLocal/.test(l)), "this frame's position is instanced");
+  assert.ok(writes("positionPrevious").some((l) => /\* vec4\( positionPrevious/.test(l)), "last frame's position is instanced");
+  assert.doesNotMatch(vs, /\biP0\b/, "a prop batch is static: one matrix for both");
+  assert.match(await vertexOf(true, true), /\biP0\b/, "a run with last frame's matrices reads them");
+  assert.doesNotMatch(await vertexOf(false), /positionPrevious/, "no velocity output: the program is unchanged");
+});
