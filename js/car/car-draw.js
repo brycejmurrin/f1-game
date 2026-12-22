@@ -1484,6 +1484,9 @@ const CarDraw = (function () {
     // #5387: each warm-built mesh once at a zero matrix (TLX mints at first draw).
     let _primeArmed = 0;   // 0 off, 1 armed, 2 primed (held)
     const _primeZ = new Float32Array(16);
+    // The rear-light RUN's prime (#14441): TLX picks the run by the matrix's determinant sign, and a zero matrix picks
+    // the one no car uses. A nanometre mirrored basis picks the cars' run and still covers no pixel.
+    const _primeMirror = new Float32Array([-1e-9, 0, 0, 0, 0, 1e-9, 0, 0, 0, 0, 1e-9, 0, 0, 0, 0, 1]);
     // = game.js `const _wheelOpts` (cockpit-wheels pins it). Cockpit wheels share it:
     // both writes set emissive, then draw, before the other runs.
     const _primeWheelOpts = { roughness: 0.55, metalness: 0.30, specular: 0.45, emissive: 0, doubleSided: true };
@@ -1508,6 +1511,7 @@ const CarDraw = (function () {
       if (ws === "retro" && typeof CarMesh.primeRetroDigits === "function") { CarMesh.primeRetroDigits(Z); n += 40; }
       if (paint) {
         const co = coOpt(paint), cars = G.cars;
+        if (gfx.coalesce === true) { CarMesh.queueRearLights(_primeMirror, 1); n++; }   // flushed after this frame's car loop
         // #6485: one silhouette per team, drawn once per car inside the shadow bubble. The bunched
         // start only binds the cars ahead of the camera, so a rear team's caster — or the second
         // car of a team — mints a bind group when the field strings out. Build every caster here;
