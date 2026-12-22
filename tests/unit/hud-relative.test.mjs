@@ -13,11 +13,13 @@ import { loadDom } from "../helpers/dom-vm.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-relative.js"), "utf8");
+const PACK = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8");
 
 function load(extra = {}) {
   const ctx = { console, ...extra };
   vm.createContext(ctx); withI18n(ctx);
   loadDom(ctx);
+  vm.runInContext(PACK, ctx, { filename: absSrc("js/ui/hud-layout-pack.js") });   // HudLayoutPack.rectsHit, read by fitRows
   vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/hud-relative.js") });   // a filename, so V8 coverage attributes the run to the file
   vm.runInContext("this.HudRelative = HudRelative;", ctx);
   return ctx.HudRelative;
@@ -272,6 +274,39 @@ test("fitRows caps max-height above an overlapping BRAKE", () => {
   const left = String(root.style.left || "");
   assert.ok(/74/.test(cap) || parseFloat(left) > 50,
     "either height-cap (brake below) or slide right of a left pedal: cap=" + cap + " left=" + left);
+});
+
+test("fitRows: a control clashes only past 0.5 px of overlap on both axes (#14406)", () => {
+  const mk = () => {
+    const el = { hidden: true, attrs: {}, children: [], textContent: "",
+      style: { setProperty(k, v) { el.style[k] = v; }, removeProperty(k) { delete el.style[k]; } },
+      setAttribute(k, v) { el.attrs[k] = String(v); }, removeAttribute(k) { delete el.attrs[k]; },
+      appendChild(c) { el.children.push(c); return c; } };
+    return el;
+  };
+  const rect = (left, top, right, bottom) => () => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+  const clashes = (box) => {
+    const root = mk(), brake = mk();
+    root.clientHeight = 40; root.scrollHeight = 40; root.currentCSSZoom = 1;
+    root.getBoundingClientRect = rect(100, 100, 300, 200);
+    brake.hidden = false; brake.getBoundingClientRect = box;
+    const els = { "hud-rel": root, "btn-brake": brake };
+    const doc = { body: { classList: { contains: () => false } }, getElementById: (id) => els[id] || null, createElement: mk };
+    const R = load({ document: doc, HudElements: { isOn: () => true } });
+    const p = car("YOU", 1000, 3, { speed: 60, rank: 2 });
+    R.tick({ cars: [p, car("A1", 1100, 3, { rank: 1 })], track: { total: L }, vTop: () => 90, cssCol: () => "", store: { rev: 1 } }, p);
+    return !!(root.style.left || root.style.maxHeight);
+  };
+  // The control reaches n px into the card (100..300 × 100..200) from each side.
+  const sides = {
+    right: (n) => rect(300 - n, 120, 380, 180), left: (n) => rect(20, 120, 100 + n, 180),
+    bottom: (n) => rect(120, 200 - n, 180, 280), top: (n) => rect(120, 20, 180, 100 + n),
+  };
+  for (const [side, at] of Object.entries(sides)) {
+    assert.equal(clashes(at(0.4)), false, side + ": 0.4 px is clear");
+    assert.equal(clashes(at(0.5)), false, side + ": exactly 0.5 px is clear");
+    assert.equal(clashes(at(0.6)), true, side + ": 0.6 px clashes");
+  }
 });
 
 test("fitRows divides by --hud-scale when the fit removed --hud-z-top (HUD SIZE > 100 %, hunt3 1b-F2)", () => {

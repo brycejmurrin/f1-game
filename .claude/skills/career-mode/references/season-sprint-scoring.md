@@ -12,8 +12,8 @@ Work in this order; each step is one read in `js/career/season-cal.js` unless no
    gated on `shortFrac(run)` in `award()`; test `the fastest-lap point pays +1 to a top-ten finisher only, and never on a sprint`.
 4. Consumer order in `js/game.js` `endRace`: `wasSprint` is read BEFORE `award()` advances the
    stage; `buildResults(order, { sprint: wasSprint })` takes it explicitly.
-5. `js/ui/results-sheet.js` falls back to `SeasonCal.scored()` for the sprint flag, which is
+5. `js/ui/results-sheet.js` falls back to `SeasonCal.lastLeg()` for the sprint flag, which is
    stale after a season save conflict — check the conflict before blaming the table.
-6. `resetWeekend()` (module-private) only resets the last-scored marker `scored()` reads; the weekend stage is
+6. `resetWeekend()` (module-private) only resets the last-scored marker `lastLeg()` reads; the weekend stage is
    `season.stage`, which only `award()` writes; a reload mid-weekend must keep the stage
    (test `resume keeps a mid-weekend stage, so a reload cannot re-pay a sprint`).
