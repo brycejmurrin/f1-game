@@ -15,9 +15,9 @@ import { plan, toShell, SCOPED, RUN_ALL_PATHS, ALWAYS_ON_TOPICAL, THINNED_VM, to
 import { COMMENT_ONLY_REASON, commentOnlyDiff } from "../../tools/ci/pick-tests.mjs";
 import { filesFor, runGroup } from "../../tools/ci/run-group.mjs";
 import { spawnSync } from "node:child_process";
-import { nodeGroupPhases, fileVerdicts, runNodeGroup, withFileVerdict } from "../../tools/ci/run-node-group.mjs";
+import { nodeGroupPhases, fileVerdicts, runNodeGroup, withFileVerdict, streamReporter, quietLines, checkPhase } from "../../tools/ci/run-node-group.mjs";
 import { collect } from "../../tools/ci/file-verdict-reporter.mjs";
-import { TOOLING_FAST_FILES, guardsRanFiles, isPlanNeutralData } from "../../tools/ci/tooling-fast.mjs";
+import { TOOLING_FAST_FILES, tapSummary, guardsRanFiles, isPlanNeutralData } from "../../tools/ci/tooling-fast.mjs";
 import { gateNodeSuites } from "../../tools/ci/deploy.mjs";
 import { ADAPTED, ADAPTED_RUNNER } from "../../tools/ci/twinned-specs.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -454,6 +454,28 @@ test("W6: run-node-group fails a real `node --test` phase whose file process.exi
       assert.deepEqual(r, { code: 1, signal: null }, `${bad}: node --test exits 0 here; the per-file verdict must not`);
       assert.ok(lines.some((l) => l.includes(bad)), lines.join("\n"));
     }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("#14088 R8: an agent's captured run streams dot plus per-file verdicts; a terminal keeps spec and CI keeps TAP", () => {
+  assert.equal(streamReporter({ isTTY: true, env: { CI: "1" } }), "spec");
+  assert.equal(streamReporter({ isTTY: false, env: { CI: "true" } }), "tap");
+  assert.equal(streamReporter({ isTTY: false, env: { GITHUB_ACTIONS: "true" } }), "tap");
+  assert.equal(streamReporter({ isTTY: false, env: {} }), "dot");
+  assert.equal(withFileVerdict(["--test", "x"], "/d", "dot")[1], "--test-reporter=dot");
+  const c = (o) => ({ enqueued: 1, done: 1, pass: 1, fail: 0, skipped: 0, todo: 0, fileMarker: null, ...o });
+  const summary = { "/r/ok.mjs": c({ pass: 3 }), "/r/red.mjs": c({ pass: 1, fail: 2 }), "/r/crash.mjs": c({ pass: 0, fileMarker: "fail" }) };
+  const lines = quietLines(summary, { root: "/r" });
+  assert.deepEqual(lines, ["FAIL red.mjs: 2 failed, 1 passed", "FAIL crash.mjs: 1 failed, 0 passed", "= node phase: 3 files, 4 passed, 3 failed, 0 skipped, 0 todo"]);
+  assert.deepEqual(tapSummary(lines.join("\n")), tapSummary(""), "never read as a TAP footer");
+  const dir = mkTmpDir("apex-quiet-phase-");
+  try {
+    const dest = path.join(dir, "v.json"), said = { dot: [], tap: [] };
+    for (const reporter of ["dot", "tap"]) {
+      fs.writeFileSync(dest, JSON.stringify(summary));
+      assert.equal(checkPhase(["ok.mjs"], dest, { root: "/r", reporter, say: (l) => said[reporter].push(l) }), true);
+    }
+    assert.deepEqual(said, { dot: lines, tap: [] });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

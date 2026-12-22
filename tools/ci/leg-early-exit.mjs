@@ -177,9 +177,9 @@ function currentCiRun(watch, observed, gh, closed = false) {
   return run;
 }
 
-/** Poll for the triggering PR event's CI attempt. Read failures and indexing delays wait within the existing bound. */
+/** Poll once a minute for the triggering PR event's CI attempt (#13154 F5 R5: every 20 s was three times the API reads). Read failures and indexing delays wait within the existing bound. */
 export function watchRun({ env = process.env, pr, read = ciRunJobs, run = spawnSync, sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
-  everyMs = 20_000, maxMs = 25 * 60_000, closeMs = 10 * 60_000, now = Date.now, log = (s) => console.log(s) }) {
+  everyMs = 60_000, maxMs = 25 * 60_000, closeMs = 10 * 60_000, now = Date.now, log = (s) => console.log(s) }) {
   const identity = watchIdentity(env, pr);
   if (!identity) { log("::warning::train-red-watch: PR event identity unavailable; nothing kicked or cancelled"); return { act: "wait" }; }
   const gh = (args, opts) => ghSpawn(args, opts, run);

@@ -11,6 +11,11 @@
 // lost enqueued tests, or skipped everything fails the phase (fileVerdicts;
 // tooling-fast's emptyRunReason is the one-file-per-child twin). A caller that
 // forwards its own --test-reporter keeps the bare exit code.
+//
+// QUIET FOR AGENTS (#14088 R8): off a terminal and off CI the stream is `dot` (failures still print in full), not one
+// TAP block per test. checkPhase then adds what dot leaves out: a FAIL line per red file and one count line
+// (never in TAP's `# pass N` form: tooling-fast would read it as the footer of a test that calls runGroup in-process).
+// CI keeps TAP: tip-alarm, ci-watch and merge-gate read test names from it.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -22,11 +27,17 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const REPORTER = pathToFileURL(path.join(ROOT, "tools/ci/file-verdict-reporter.mjs")).href;
 
+/** The human stream's reporter: spec on a terminal, TAP on CI, dot for an agent's captured run. Pure over its arguments. */
+export function streamReporter({ isTTY = !!process.stdout.isTTY, env = process.env } = {}) {
+  if (isTTY) return "spec";
+  return env.CI || env.GITHUB_ACTIONS ? "tap" : "dot";
+}
+
 /** Add the per-file verdict reporter to one phase's `node --test` argv (the human stream stays on stdout).
  *  Null when the caller forwarded its own reporter: destinations pair with reporters by position. */
-export function withFileVerdict(args, dest, isTTY = !!process.stdout.isTTY) {
+export function withFileVerdict(args, dest, reporter = streamReporter()) {
   if (args[0] !== "--test" || args.some((a) => a.startsWith("--test-reporter"))) return null;
-  return ["--test", `--test-reporter=${isTTY ? "spec" : "tap"}`, "--test-reporter-destination=stdout",
+  return ["--test", `--test-reporter=${reporter}`, "--test-reporter-destination=stdout",
     `--test-reporter=${REPORTER}`, `--test-reporter-destination=${dest}`, ...args.slice(1)];
 }
 
@@ -56,11 +67,24 @@ export function verdictPath(root = ROOT) {
   return path.join(dir, `file-verdict-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`);
 }
 
-/** After a phase exited 0: read and delete its summary, print one FAIL line per empty file. True = verified. */
-export function checkPhase(files, dest, { root = ROOT, log = console.error } = {}) {
+/** The lines a dot stream leaves out: one FAIL per file with a red test, then the phase's counts. Pure. */
+export function quietLines(summary, { root = ROOT } = {}) {
+  const rows = Object.entries(summary || {}), total = { pass: 0, fail: 0, skipped: 0, todo: 0 }, out = [];
+  for (const [file, c] of rows) {
+    const fail = c.fail + (c.fileMarker === "fail" && !c.fail ? 1 : 0);
+    if (fail) out.push(`FAIL ${path.relative(root, file)}: ${fail} failed, ${c.pass} passed`);
+    total.pass += c.pass; total.fail += fail; total.skipped += c.skipped; total.todo += c.todo;
+  }
+  return [...out, `= node phase: ${rows.length} files, ${total.pass} passed, ${total.fail} failed, ${total.skipped} skipped, ${total.todo} todo`];
+}
+
+/** After a phase ended: read and delete its summary; print the quiet lines of a dot stream and one FAIL line per empty
+ *  file. True = verified. A red phase passes `files` = [] (its exit code is the verdict already). */
+export function checkPhase(files, dest, { root = ROOT, log = console.error, reporter = streamReporter(), say = console.log } = {}) {
   let summary = null;
   try { summary = JSON.parse(fs.readFileSync(dest, "utf8")); } catch (_) { /* missing: every file fails below */ }
   try { fs.rmSync(dest, { force: true }); } catch (_) { /* best effort */ }
+  if (summary && reporter === "dot") for (const l of quietLines(summary, { root })) say(l);
   const bad = fileVerdicts(summary, files, { root });
   for (const b of bad) log(`FAIL ${b.file}: exit 0 but ${b.reason}`);
   return bad.length === 0;
@@ -118,7 +142,7 @@ export async function runNodeGroup(name, extraArgs = [], { doc = loadGroups(), s
         child.on("close", (code, signal) => { child = null; resolve({ code, signal }); });
       });
       if (interrupted) return { code: null, signal: interrupted };
-      if (result.signal || result.code !== 0) { try { fs.rmSync(dest, { force: true }); } catch (_) {} return result; }
+      if (result.signal || result.code !== 0) { checkPhase([], dest); return result; }
       if (args !== phase && !checkPhase(phaseFiles(phase), dest)) return { code: 1, signal: null };
     }
     return { code: 0, signal: null };
