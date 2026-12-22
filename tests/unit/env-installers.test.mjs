@@ -349,13 +349,17 @@ os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
 test("Linux subreaper relays termination and preserves the child's signal", { skip: process.platform !== "linux" && "PR_SET_CHILD_SUBREAPER requires Linux" }, async () => {
   const probe = `
 import os, signal
+# Block, then sigwait: with a handler and pause(), a TERM landing just before the
+# syscall is deferred by Python and pause() sleeps until the alarm.
+inherited = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+assert signal.SIGTERM not in inherited, "the wrapper leaked its signal mask"
 signal.alarm(5)
-signal.signal(signal.SIGTERM, lambda *_: os.kill(os.getpid(), signal.SIGUSR1))
-print("ready", flush=True)
-signal.pause()
+# Ask the wrapper directly: a stalled Node event loop must not delay the TERM.
+os.kill(os.getppid(), signal.SIGTERM)
+signal.sigwait({signal.SIGTERM})
+os.kill(os.getpid(), signal.SIGUSR1)
 `;
   const child = spawn("python3", [path.join(ROOT, "tools/env/with-subreaper.py"), "python3", "-c", probe],
-    { timeout: 10000, env: cleanEnv() });
-  child.stdout.once("data", () => child.kill("SIGTERM"));
+    { timeout: 10000, killSignal: "SIGKILL", env: cleanEnv() });
   assert.deepEqual(await once(child, "close"), [null, "SIGUSR1"]);
 });
