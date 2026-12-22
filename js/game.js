@@ -6982,7 +6982,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
   const _rr = LT.roadRough, _sd = LT.surfDetail;
   if (!hideMeshes.terrain) {
     const m = night ? _wmTerrainN : _wmTerrainD; m.detail = 0.42 * _sd;
-    // Camera-pass terrain chunking, the road's tier gate; the env probe skips it (!envProbe below). A non-empty
+    // Camera-pass terrain chunking (TLX: built so at every tier); the env probe skips it (!envProbe below). A non-empty
     // chunked copy owns the draw: the fused sibling is freed then, not at Tracks.free (#13902 m1; road likewise).
     let _tMesh = track.meshes.terrain || track.meshes.terrainChunked, _tChunked = !!(_tMesh && _tMesh.chunks && _tMesh.chunks.length);
     if (PerfGov.tier() < 3) {
