@@ -151,6 +151,7 @@ const StintDrill = (function () {
     const form = document.createElement("form");
     form.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:8px 14px;" +
       "width:min(480px,calc(100vw - 64px));margin-top:8px;pointer-events:auto;";
+    form.tabIndex = -1;   // focusable by the keydown handler below, not a Tab stop
     const slopes = form.appendChild(document.createElement("div"));
     const laps = form.appendChild(document.createElement("div"));
     const fuel = slider(slopes, "Fuel effect"), wear = slider(slopes, "Tyre effect");
@@ -189,11 +190,10 @@ const StintDrill = (function () {
         if (onLap) cell.focus();   // else Enter would act on the lap button left behind
         cell.click();
       } else if (pauses) {
-        if (!onSlider) return;   // the game's own key handler pauses
-        // That handler ignores keys on an INPUT, so a slider pauses here. preventDefault: the pause dialog must not
-        // close again on this Escape's keyup.
-        e.preventDefault();
-        if (!e.repeat) document.getElementById("pausebtn").click();
+        // The game's own key handler pauses, but it ignores keys on an INPUT: a slider hands focus to the form first,
+        // and RESUME brings focus back to the form, where the digits and Enter still work.
+        if (onSlider) form.focus();
+        return;
       } else if (e.key === "Enter" && crossing !== undefined && !(onLap && e.target !== cells.get(crossing))) {
         // On a lap not yet chosen, Enter is that button's own click. A held Enter must not choose and then submit.
         e.preventDefault();

@@ -89,18 +89,20 @@ test("Enter on another lap button chooses that lap and does not submit the first
 });
 
 // #14491 R9: every plain key stopped at the form, and the game's key handler ignores keys on an INPUT.
-test("Escape and P pause from the form: a lap button lets the key through, a slider pauses itself", () => {
+test("Escape and P pause from the form: the key reaches the game's handler, and a slider gives up focus first", () => {
   const { G } = d, doc = d.g.ctx.document;
   const form = children(panel()).find((el) => el.tagName === "FORM");
   const fuel = named(form, "Fuel effect"), wear = named(form, "Tyre effect"), lap = named(form, "Lap 3");
   // Bubble as a browser does: the form first, then the window unless it was stopped.
+  form.focus = () => { doc.activeElement = form; };   // the VM's focus() does not move activeElement
   const press = (target, key, code) => {
     let stopped = false, cancelled = false;
     doc.activeElement = target;
     const ev = inputEvent({ type: "keydown", key, code, target, stopPropagation() { stopped = true; }, preventDefault() { cancelled = true; } });
     form.dispatchEvent(ev);
+    const heldByForm = stopped;   // read before the window: its own listeners may stop the key once they took it
     if (!stopped) d.g.ctx.dispatchEvent(ev);
-    return { stopped, cancelled };
+    return { heldByForm, cancelled };
   };
   const loading = doc.getElementById("loading"), loadHidden = loading.hidden;
   loading.hidden = true;   // the VM leaves the loading plate up as the top layer, and it would own every key
@@ -111,7 +113,7 @@ test("Escape and P pause from the form: a lap button lets the key through, a sli
         assert.equal(G.paused, false);
         const r = press(target, key, code);
         assert.equal(G.paused, true, key + " pauses from " + target.getAttribute("aria-label"));
-        assert.equal(r.stopped, target !== lap);
+        assert.equal(r.heldByForm, false);
         if (key === "Escape") assert.equal(r.cancelled, true, "the pause dialog survives this Escape's keyup");
         resume();
       }
