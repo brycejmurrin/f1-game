@@ -28,6 +28,7 @@ const TABLE = [
   [{ session: "race" },                                        "race",     true,  true],
   [{ session: "race", championship: true },                    "season",   true,  true],
   [{ session: "race", championship: true, stage: "sprint" },   "sprint",   true,  false],
+  [{ session: "race", realSprint: true },                      "sprint",   true,  false],
   [{ session: "race", practice: true },                        "practice", false, false],
   [{ session: "race", duel: true },                            "duel",     false, false],
   [{ session: "race", duel: true, championship: true },        "season",   true,  true],
@@ -68,4 +69,15 @@ test("flags(G) reads the façade, and SeasonCal only inside a championship", () 
   assert.equal(S.read(Object.assign({}, G, { seasonMode: true })).kind, "sprint");
   assert.equal(S.read(Object.assign({}, G, { seasonMode: true, season: "wk" })).kind, "season");
   assert.equal(SK.read(Object.assign({}, G, { seasonMode: true })).kind, "season", "no SeasonCal loaded: not a sprint");
+});
+
+test("flags(G): a staged real Sprint lifts the compound rule; a staged real Race keeps it (#14471)", () => {
+  const G = (session) => ({ session: "race", seasonMode: false, realRace: { current: () => (session ? { session } : null) } });
+  assert.equal(SK.read(G("Sprint")).kind, "sprint");
+  assert.equal(SK.read(G("Sprint")).compoundRule, false);
+  assert.equal(SK.read(G("Sprint")).scored, true, "a Sprint is still a classified finish");
+  for (const s of ["Race", "Sprint Qualifying", null]) {
+    assert.equal(SK.read(G(s)).kind, "race", String(s));
+    assert.equal(SK.read(G(s)).compoundRule, true, String(s));
+  }
 });

@@ -978,6 +978,9 @@ test("launch({intro}) goes through the pre-race screen; intro() describes the ev
   const { story, ...intro } = rr.intro();
   assert.deepEqual({ ...intro }, { title: ((script.year ? script.year + " " : "") + script.name).trim(), driver: "Charles Leclerc",
     startLap: 12, realLaps: script.laps | 0, watch: false, reel: false });
+  assert.equal(R.create(G).intro(), null);
+  const sprint = R.create(G); sprint.stage({ ...script, session: "Sprint" }, { seat: "LEC" });
+  assert.equal(sprint.intro().title, intro.title + " Sprint", "a Sprint is named (#14471)");
   assert.equal(story.lap, 12, "the race so far, read at the lap joined (situation(), tested below)");
   assert.equal(story.you.code, "LEC");
   G.state = "count"; rr.update(1 / 60);   // the lights: armed, so the card's description is done
@@ -1397,6 +1400,43 @@ test("a driven real race judges the human car on the two-compound rule; an AI ca
     assert.equal(rus.dsq, "real race classification", "the AI's scripted DSQ is kept");
     assert.equal(rus.finPos, G.cars.length - 1, "classified behind every runner, ahead of the player's DSQ");
     assert.ok(aiClean.every((code) => !G.cars.find((c) => c.code === code).dsq), "no AI puppet is judged on its simulated tyre log");
+  } finally { g.close(); }
+});
+
+test("a driven 19-lap real Sprint on one dry compound is not disqualified (#14471)", async () => {
+  const { g, G } = await drivenRace({ seat: "LEC", laps: 19 }, (script) => { script.session = "Sprint"; });
+  try {
+    g.step(2); g.apex.go(); g.step(30);
+    const P = seatOf(G);
+    assert.equal(G.lapsTarget, 19); assert.equal(G.raceWeather, "dry");
+    assert.equal(G.tyres.on(), true, "wear is on, so only the session exempts it");
+    assert.equal(G.pits.twoCompoundApplies(), false, "the rule names the Race only");
+    finishPlayer(G, P, ["M"]);
+    G.endRace();
+    assert.equal(P.dsq ?? null, null, "no stop, no DSQ");
+    assert.equal(P.finPos, 1, "classified: the only finisher wins");
+  } finally { g.close(); }
+});
+
+test("TYRE WEAR off: the staged race runs REAL live, the stored option never changes (#14471)", async () => {
+  const g = await createGame({ track: "baku", carMeshes: false, storage: { tyreWear: "off" } });
+  const { G } = g;
+  try {
+    G.daily.stop(); G.timeTrial = false; G.practice = false;
+    evalRealRace(g.ctx);
+    const Teams = vm.runInContext("Teams", g.ctx), Tracks = vm.runInContext("Tracks", g.ctx), Real = vm.runInContext("RealRace", g.ctx);
+    const script = vm.runInContext("DataRealRaceScript", g.ctx).build(host(FIXTURE), (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
+    assert.equal(G.raceTyreWear, "off");
+    assert.ok(G.realRace.stage(script, { seat: "LEC" }), "staged");
+    assert.equal(G.raceTyreWear, "real", "live");
+    assert.equal(G.store.get("tyreWear", "real"), "off", "a page closed here keeps the player's setting");
+    G.realRace.stop();
+    assert.equal(G.raceTyreWear, "off", "the live level is handed back");
+    assert.equal(G.store.get("tyreWear", "real"), "off");
+    G.store.rawDel("tyreWear"); G.raceTyreWear = "off"; G.store.rawDel("tyreWear");
+    G.realRace.stage(script, { seat: "LEC" });
+    assert.equal(G.store.getStored("tyreWear"), undefined, "an unset option stays unset");
+    assert.ok(Real.status().active);
   } finally { g.close(); }
 });
 
