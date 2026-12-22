@@ -8736,7 +8736,7 @@ function tickBody(now) {
     GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
   }
   replayBuf.onTick(raceT, cars, state); // 30 Hz solo ring — never under netplay / scrub
-  banner.tick(dt);
+  if (!frozen || raceRestarting || (state !== "race" && state !== "count") || drills?.active()) banner.tick(dt);   // only a capture hold (__apex.freeze) keeps the card up (#14400)
   // Hit-stop runs at 0.15x only for the hold's remaining wall time; the rest
   // of the frame advances normally. Camera/render dt stays on the wall clock.
   let simTime = dt;
