@@ -56,25 +56,37 @@ const SelectDaily = Object.freeze((function () {
     b.className = "sel-chip";
     b.id = "sel-steward";
     const stars = StewardDaily.starLine(t.best);
-    b.textContent = "BEAT THE STEWARD · " + p.label + " · " + stars + " · " + (left > 0 ? left + "/" + StewardDaily.MAX_ATTEMPTS + " LEFT" : "DONE");
-    b.setAttribute("aria-label", "Beat the Steward, today's scenario #" + p.n + " · " + p.label + " · best " + t.best
-      + " of 3 stars · " + left + " of " + StewardDaily.MAX_ATTEMPTS + " attempts left");
+    const name = "BEAT THE STEWARD · " + p.label + " · " + stars + " · ";
+    b.textContent = name + (left > 0 ? left + "/" + StewardDaily.MAX_ATTEMPTS + " LEFT" : "DONE");
+    const spoken = "Beat the Steward, today's scenario #" + p.n + " · " + p.label + " · best " + t.best
+      + " of 3 stars · " + left + " of " + StewardDaily.MAX_ATTEMPTS + " attempts left";
+    b.setAttribute("aria-label", spoken);
     b.title = p.goal + " — scored in stars against the drill's fixed targets, " + StewardDaily.MAX_ATTEMPTS + " attempts a day (" + p.day + ", local date)";
     b.onclick = async (e) => {
       e.stopPropagation();
-      if (s.left() <= 0) { copyShare(s.shareText()); return; }   // done (read now, not at mount): the chip shares the result line
+      if (s.left() <= 0) return shareResult(b, s.shareText(), name, spoken);   // done (read now, not at mount): the chip shares the result line
       b.disabled = true;
       try { await s.launch(); } finally { b.disabled = false; }
     };
     after.after(b);
   }
 
-  // The spoiler-free result line: the share sheet where there is one, else the clipboard.
-  function copyShare(text) {
-    try {
-      if (navigator.share) navigator.share({ text }).catch(() => {});
-      else navigator.clipboard?.writeText(text).catch(() => {});
-    } catch (_) { /* neither: the chip's label still shows the stars */ }
+  // The spoiler-free result line: the share sheet where there is one, else the clipboard. The chip's last word says how
+  // it went; a refused copy keeps DONE and shows the line in GhostChallengeCard's selectable text (#14422), whose
+  // bundle (LAZY_RESULTS_SHEET) a picker visit may not have loaded: until it has, there is no line to clear.
+  async function shareResult(b, text, name, spoken) {
+    const say = (word) => b.setAttribute("aria-label", spoken + (word ? " · " + word.toLowerCase() : ""));
+    const paint = (ok, word) => {
+      try { GhostChallengeCard.copyResult(b, ok, text, name + "DONE", name + word); say(ok && word); }
+      catch (_) { const w = ok ? word : "UNAVAILABLE"; b.textContent = name + w; say(w); }   // its file is not in
+    };
+    if (navigator.share) {
+      try { await navigator.share({ text }); return paint(true, "SHARED"); }
+      catch (e) { if (e && e.name === "AbortError") return; }   // the player closed the sheet: say nothing
+    }
+    if (await ApexClipboard.write(text).catch(() => false)) return paint(true, "COPIED");
+    await GameResults.ensureLoaded().catch(() => false);
+    paint(false);
   }
 
   function clearSelection(bar, daily) {

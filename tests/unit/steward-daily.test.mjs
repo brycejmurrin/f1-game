@@ -15,6 +15,8 @@ import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const SRC = readFileSync(join(ROOT, "js/race/steward-daily.js"), "utf8");
 
@@ -101,4 +103,62 @@ test("share line: APEX STEWARD #NN · SCENARIO · stars, no times", () => {
   S.bank(st, 2, day);
   const line = S.shareText(st, day);
   assert.equal(line, "APEX STEWARD #5 · " + S.plan(day).label + " · ★★☆");
+});
+
+// #14422: a used-up chip shared the line silently, and a refused clipboard showed nothing at all.
+test("a refused share on the used-up chip shows the whole result line in a selectable element", async () => {
+  for (const refuse of [async () => false, async () => { throw new Error("denied"); }]) {
+    const dom = makeDom(), st = memStore(), nav = { clipboard: { writeText: () => Promise.reject(new Error("denied")) } };
+    let write = refuse, loads = 0, bundle = true;
+    const ctx = vm.createContext({ document: dom.document, navigator: nav, DailyChallenge: { dayKey: () => "2026-12-24" },
+      Dom: { paintPressed() {} }, ApexClipboard: { write: (t) => write(t) },
+      GameResults: { ensureLoaded: async () => { loads++; if (bundle && !ctx.GhostChallengeCard) run("js/ui/ghost-challenge-card.js"); return true; } } });   // true even when the card file alone failed
+    const run = (file) => loadJs(ctx, file, { constToVar: true });
+    seedHash32(ctx);
+    run("js/race/steward-daily.js"); run("js/ui/select-daily.js");
+    for (const stars of [1, 2, 0]) ctx.StewardDaily.bank(st, stars);
+    const bar = dom.document.createElement("div");
+    // mini-dom has no after() / nextSibling / isConnected chain here: the chip only needs its place in the bar.
+    const make = dom.document.createElement;
+    dom.document.createElement = (tag) => {
+      const n = make(tag);
+      n.after = (x) => bar.insertBefore(x, bar.children[bar.children.indexOf(n) + 1] || null);
+      Object.defineProperty(n, "nextSibling", { configurable: true, get: () => bar.children[bar.children.indexOf(n) + 1] || null });
+      return n;
+    };
+    const plan = { trackName: "Monza", weather: "dry", tod: "day", day: "2026-12-24" };
+    ctx.SelectDaily.mount(bar, { current: () => null, plan: () => plan, today: () => null, game: () => ({ store: st }) }, String, () => {});
+    const chip = bar.children.find((c) => c.id === "sel-steward"), S = ctx.StewardDaily, label = S.plan("2026-12-24").label;
+    const lines = () => bar.children.filter((c) => "copyRefused" in c.dataset);
+    const tap = () => chip.onclick({ stopPropagation() {} });
+    const name = "BEAT THE STEWARD · " + label + " · ★★☆ · ";
+    assert.equal(chip.textContent, name + "DONE");
+    nav.share = async () => { const e = new Error("no"); e.name = "AbortError"; throw e; };
+    await tap();
+    assert.deepEqual([chip.textContent, lines().length, loads], [name + "DONE", 0, 0], "a cancelled share sheet says nothing");
+    delete nav.share;
+    bundle = false; await tap();
+    assert.deepEqual([chip.textContent, lines().length], [name + "UNAVAILABLE", 0], "no card file, no line, still an answer");
+    bundle = true; await tap(); await tap();
+    assert.equal(chip.textContent, name + "DONE", "the chip's label is still a label");
+    assert.equal(lines().length, 1, "one line, reused by the second tap");
+    assert.equal(bar.children[bar.children.indexOf(chip) + 1], lines()[0], "right after its chip");
+    assert.equal(lines()[0].textContent, "APEX STEWARD #5 · " + label + " · ★★☆");
+    write = async () => true; await tap();
+    assert.deepEqual([chip.textContent, lines().length], [name + "COPIED", 0], "a copy that works says so and clears the line");
+    assert.ok(chip.getAttribute("aria-label").endsWith("attempts left · copied"), "and says it to a screen reader");
+    write = refuse; nav.share = async () => { throw new Error("not allowed"); };
+    await tap();
+    assert.deepEqual([chip.textContent, lines().length], [name + "DONE", 1], "a share sheet that fails falls back to the clipboard, then the line");
+    nav.share = async () => {}; await tap();
+    assert.deepEqual([chip.textContent, lines().length], [name + "SHARED", 0]);
+  }
+});
+
+test("the refused line sits beside its chip on the one-row toolbar (#14422)", () => {
+  const css = readFileSync(join(ROOT, "css/select.css"), "utf8");
+  const rules = [...css.matchAll(/^#sel-inner(\S*) #sel-track-filter > \[data-copy-refused\] \{([^}]*)\}/gm)].map((m) => [m[1], m[2].trim()]);
+  // The phone card's tighter cap: at 40% the longest label's chip lost 15 px at 852x393.
+  assert.deepEqual(rules, [[':not([data-shape="tall"])', "flex: 0 0 auto; max-width: 40%; margin-block: 0;"],
+    ['[data-density="compact"]:not([data-shape="tall"])', "max-width: 36%;"]], "a wider line pans the chip out of view");
 });
