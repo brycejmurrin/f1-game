@@ -329,7 +329,7 @@ test("fade vs SSR strength: full wet march → 0 (desktop ULTRA unchanged); shed
   assert.equal(LS.ssrStrength({ wetness: 1, tier: 0, mobile: true }), low, "the phone LOW road budget = the tier-3 budget");
   assert.equal(LS.fade(LS.ssrStrength({ wetness: 1, tier: 1, autoTier: 4 })), 1, "overload drop: SSR off, full streak");
   assert.equal(LS.fade(LS.ssrStrength({ wetness: 1, tier: 1, emergency: true })), 1);
-  assert.equal(LS.fade(LS.ssrStrength({ wetness: 1, tier: 0, knob: 0 })), 1, "WET MIRROR 0: no SSR, streak instead");
+  assert.equal(LS.fade(LS.ssrStrength({ wetness: 1, tier: 0, knob: 0 })), 1, "WET MIRROR 0: no SSR (knobScale turns the streak off too, below)");
   let prev = -1;
   for (let s = 1; s >= 0; s -= 0.05) { const f = LS.fade(s); assert.ok(f >= prev - 1e-12); prev = f; }
 });
@@ -384,6 +384,117 @@ test("selection: the player's brake spill is never a tail streak; paint-mode tai
   assert.equal(m, 6);
   assert.deepEqual([out[4 * 8 + 2], out[5 * 8 + 2]], [5, 15]);
   for (let k = 0; k < 4; k++) assert.equal(out[k * 8 + 1], 8, "no spill record among the lamps");
+});
+
+// ── #14361: the streaks were blown out and jumped while driving ──
+const M4 = vm.runInThisContext("M4");
+/** The camera's invViewProj at (0, 1.5, z), looking along +z. */
+const lookZ = (z) => {
+  const [p, v, vp, inv] = [0, 0, 0, 0].map(() => M4.ident());
+  M4.perspectiveTo(p, 1.1, 2.1, 0.3, 900); M4.lookAtTo(v, [0, 1.5, z], [0, 1.5, z + 1], [0, 1, 0]);
+  M4.mulTo(vp, p, v); M4.invertTo(inv, vp);
+  return inv;
+};
+const LAMP_L = 2500;   // a real lamp record's max channel (ePhys, track-lights.js; measured 2300-3900 on Singapore wet night)
+/** Drive a wet phone frame loop; returns the packed level (red) per light, keyed by x|z. */
+function driver(lights, more = {}) {
+  const st = LS.state();
+  return (z, t) => {
+    LS.update(st, { lights, eye: [0, 1.5, z], invViewProj: lookZ(z), wetness: 0.9, time: t, ...more }, true, gov(0));
+    const m = new Map();
+    for (let i = 0; i < st.n; i++) m.set(st.buf[i * 8] + "|" + st.buf[i * 8 + 2], st.buf[i * 8 + 4]);
+    return m;
+  };
+}
+
+test("pick continuity: at 80 m/s past a lamp row, no lamp's level jumps when the picked set changes", () => {
+  const lights = [];
+  for (let i = 0; i < 40; i++) lights.push(...rec(i % 2 ? 9 : -9, 8, i * 22, LAMP_L * (1 + 0.5 * (i % 3)), 2000, 1800));
+  const at = driver(lights), V = 80, DT = 1 / 60;
+  let prev = at(0, 0), worst = 0, peak = 0, swaps = 0;
+  for (let t = DT; t < 8; t += DT) {
+    const now = at(V * t, t);
+    for (const k of new Set([...prev.keys(), ...now.keys()])) {
+      worst = Math.max(worst, Math.abs((now.get(k) || 0) - (prev.get(k) || 0)));
+      if (prev.has(k) !== now.has(k)) swaps++;
+    }
+    for (const v of now.values()) peak = Math.max(peak, v);
+    prev = now;
+  }
+  assert.ok(swaps > 10, "the run does change the picked set");
+  assert.ok(peak > 0, "lamps are drawn");
+  assert.ok(worst < 0.25 * peak, `largest one-frame step is ${(worst / peak).toFixed(3)} of the peak level`);
+});
+
+test("pick: near-equal lamps do not trade slots, a camera cut snaps, the env probe's face matrix is ignored", () => {
+  const five = [0, 1, 2, 3, 4].flatMap((i) => rec(i * 4 - 8, 8, 40, LAMP_L, 1, 1));
+  const at = driver(five), first = [...at(0, 0).keys()].sort();
+  for (let i = 1; i < 60; i++) { five[4 * 15 + 3] = LAMP_L * (i % 2 ? 1.1 : 0.9); assert.deepEqual([...at(0, i / 60).keys()].sort(), first); }
+  const two = [...rec(0, 8, 40, LAMP_L, 1, 1), ...rec(0, 8, 540, LAMP_L, 1, 1)], cut = driver(two);
+  cut(0, 0);
+  assert.equal(cut(500, 1 / 60).get("0|540"), Math.fround(Math.fround(LAMP_L) * (LS.lampLevel(LAMP_L) / LAMP_L)), "full level on the frame after a cut");
+  const probe = driver(two, { viewProj: M4.ident() }), main = driver(two);
+  assert.deepEqual([...probe(0, 0)], [...main(0, 0)]);
+});
+
+test("pick: lamps behind the camera take no slot, and the one just passed fades out", () => {
+  const lights = [...[-5, -10, -15, -20].flatMap((z) => rec(3, 8, z, LAMP_L * 2, 1, 1)), ...rec(3, 8, 60, LAMP_L, 1, 1)];
+  assert.deepEqual([...driver(lights)(0, 0).keys()], ["3|60"], "only the lamp ahead");
+  const at = driver(rec(3, 8, 40, LAMP_L, 1, 1)), lv = [20, 35, 38, 41].map((z, i) => at(z, i / 60).get("3|40") || 0);
+  assert.ok(lv[0] > lv[1] && lv[1] > lv[2] && lv[2] > 0, "a lone lamp fades as the camera reaches it");
+  assert.ok(!(at(42, 1).get("3|40") > 0), "and is gone once passed");
+});
+
+test("tail-lights: a moving car keeps its slot; a car leaving the pick fades", () => {
+  const tail = (z) => rec(0, 0.6, z, 4.5, 0.1, 0.1, 8), lamp = rec(9, 8, 400, LAMP_L, 1, 1);
+  const st = LS.state();
+  const step = (zs, t) => { const glow = [...lamp, ...zs.flatMap(tail)];
+    LS.update(st, { lights: lamp, glowLights: glow, tailStart: 1, tailCount: 0, eye: [0, 1.5, 80 * t], invViewProj: lookZ(80 * t), wetness: 0.9, time: t }, true, gov(0));
+    return [...Array(st.n)].map((_, i) => [st.buf[i * 8 + 2], st.buf[i * 8 + 4]]).filter((r) => r[0] < 390); };
+  for (let i = 0; i < 30; i++) { const t = i / 60, r = step([80 * t + 20, 80 * t + 32], t); assert.equal(r.length, 2); assert.ok(r.every((x) => x[1] > 4.49), "full level every frame"); }
+  const gone = step([80 * 0.5 + 20], 0.5).map((r) => r[1]).sort((a, b) => a - b);
+  assert.ok(gone.length === 2 && gone[0] > 2 && gone[0] < 4.4, "no pop");
+});
+
+test("behind lamp: the node's e = Ld - R miss cannot see it, facing() removes it", () => {
+  // Fragment at the origin, view ray along +z at grazing angle: R = (0, s, c). A lamp the same height behind it.
+  const a = 0.05, R = [0, Math.sin(a), Math.cos(a)], B = [0, Math.cos(a), -Math.sin(a)];
+  const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const at = (z) => { const h = Math.hypot(8, z), Ld = [0, 8 / h, z / h];
+    return LS.streak({ lat: 0, vert: dot(Ld, B), facing: dot(Ld, R), rough: 0.3, nov: 0.05, dist: h, wetSheen: 1, ssr: 0 }); };
+  assert.ok(at(60) > 0, "ahead: drawn");
+  assert.equal(at(-60), 0, "behind: none");
+  let prev = LS.facing(-1);
+  for (let c = -1; c <= 1; c += 0.01) { const f = LS.facing(c); assert.ok(f >= prev && f - prev < 0.06, "smooth, monotone"); prev = f; }
+});
+
+test("WET MIRROR scales the streak monotonically and 0 turns it off, in every SSR budget", () => {
+  const lights = rec(0, 8, 20, LAMP_L, 2000, 1800);
+  for (const g of [gov(0), gov(3), gov(1, 4)]) {
+    let prev = -1;
+    for (const knob of [0, 0.13, 0.34, 1, 1.4, 2.4]) {
+      const st = LS.state();
+      LS.update(st, { lights, eye: [0, 1, 0], wetness: 0.9, time: 0 }, true, g, knob);
+      assert.ok(st.fade > prev, `knob ${knob}`); prev = st.fade;
+      if (knob === 0) { assert.equal(st.fade, 0); assert.equal(st.n, 0); }
+    }
+  }
+  const o = { lat: 0, vert: 0, rough: 0.1, nov: 0.1, dist: 20, wetSheen: 1, ssr: 0.25 };
+  assert.equal(LS.streak({ ...o, knob: 0 }), 0);
+  assert.ok(LS.streak({ ...o, knob: 0.5 }) < LS.streak({ ...o, knob: 1 }));
+  assert.equal(LS.streak({ ...o, knob: 1 }), LS.streak(o), "the def is the shipped look");
+});
+
+test("no blow-out: a lamp's packed level is bounded for real records, DAYTIME LAMPS 3.329 × POOL ENERGY 1.082 included", () => {
+  const lvl = (lum) => { const out = new Float32Array(LSK.MAX * 8);
+    LS.select({ lights: rec(0, 8, 20, lum, lum / 2, 1) }, [0, 1, 0], 4, 2, out);
+    assert.ok(Math.abs(out[5] / out[4] - 0.5) < 1e-6, "hue kept"); return out[4]; };
+  const night = lvl(LAMP_L), day = lvl(LAMP_L * 3.329 * 1.082 / 0.55), bank = lvl(20000);
+  assert.ok(night > LSK.LAMP_MAX * 0.6, "a default night lamp still shows");
+  assert.ok(day > night && bank > day, "brighter lamps still read brighter");
+  assert.ok(lvl(1e7) <= LSK.LAMP_MAX * (1 + 1e-6), "bounded for any record");
+  const peak = LS.streak({ lat: 0, vert: 0, rough: 0.05, nov: 0, dist: 0, wetSheen: 1, ssr: LSK.SSR_Q[2] });
+  assert.ok(peak * LSK.LAMP_MAX < 1, "the hottest point of a lamp's streak stays under white on the phone");
 });
 
 test("update: a dry or day frame packs nothing; a wet night on a phone fades in; a wet sector counts", () => {
