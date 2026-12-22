@@ -282,3 +282,48 @@ test("#13430: Silverstone plots measured GPS on the road and keeps the shared li
   assert.ok(old, "a trace that is not the circuit stays on the speed-integrated line");
   opened.replay.dispose();
 });
+
+test("#13447: a stored trace converts to an undated sample, and alone it fits the road", () => {
+  const centre = GEOMETRY.center, { replay } = harness();
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  assert.deepEqual(plain(replay.traceSample({ trace: [[10, -20], [30, 40]] })), [{ x: 10, y: -20 }, { x: 30, y: 40 }],
+    "x and y only: no time the replay clock could read");
+  for (const bad of [null, {}, { trace: null }, { trace: "x" }]) assert.deepEqual(plain(replay.traceSample(bad)), []);
+  const trace = centre.map((p) => toFeed(p).map(Math.round));
+  const fit = replay.fitRoad(centre, [replay.traceSample({ trace })]);
+  assert.ok(fit && Math.abs(fit.scale - SCALE) < 0.1, `the trace registers at the feed scale (${fit && fit.scale})`);
+  const back = fit.toMetres(toFeed(centre[40]));
+  assert.ok(distToPath(centre, back) < 1.5, "a point on the centre comes back to it");
+  assert.ok(replay.fitWithTrace(centre, [], null, { trace }), "laps that do not fit leave the road to the trace");
+});
+
+test("#13447: a stored trace never replaces a fit with a worse one or none", () => {
+  const centre = GEOMETRY.center, { replay } = harness();
+  const laps = [dated(bumped(centre).map(toFeed))], today = replay.fitRoad(centre, laps);
+  const good = centre.map((p) => toFeed(p).map(Math.round));
+  const next = replay.fitWithTrace(centre, laps, today, { trace: good });
+  assert.ok(next && next.rms <= today.rms, "a good trace is pooled in");
+  const line = Array.from({ length: 240 }, (_, i) => [i * 200, 0]);
+  const short = good.slice(0, 10), holes = good.map(() => [null, NaN]);
+  const wide = centre.map((p, i) => toFeed([p[0] + 90 * Math.sin(i / 3), p[1] + 90 * Math.cos(i / 5)]));
+  for (const trace of [line, short, holes, [null], undefined, wide]) {
+    assert.equal(replay.fitWithTrace(centre, laps, today, { trace }), null, "today's fit stays");
+  }
+  assert.equal(replay.fitWithTrace(centre, laps, null, { trace: line }), null);
+});
+
+test("#13447: a trace that pools into a worse fit, or that the laps do not lie on, is refused", () => {
+  const centre = GEOMETRY.center, { replay } = harness(), nrm = normals(centre);
+  const weave = (m) => centre.map((p, i) => toFeed([p[0] + nrm[i][0] * m * Math.sin(i / 6), p[1] + nrm[i][1] * m * Math.sin(i / 6)]));
+  const clean = [dated(centre.map(toFeed))], today = replay.fitRoad(centre, clean), rough = weave(15);
+  const alone = replay.fitRoad(centre, [replay.traceSample({ trace: rough })]), pooled = replay.fitRoad(centre, clean.concat([dated(rough)]));
+  assert.ok(alone && pooled && pooled.rms > today.rms, "the rough trace fits alone and worsens the pooled fit");
+  assert.equal(replay.fitWithTrace(centre, clean, today, { trace: rough }), null);
+
+  const good = centre.map(toFeed), shifted = good.map(([x, y]) => [x + 300 * SCALE, y]);
+  const noisy = [dated(weave(25))], noisyFit = replay.fitRoad(centre, noisy), part = [dated(good.slice(0, 40))];
+  assert.ok(replay.fitWithTrace(centre, noisy, noisyFit, { trace: good }), "a cleaner trace of the same road is used");
+  assert.equal(replay.fitWithTrace(centre, noisy, noisyFit, { trace: shifted }), null, "a trace 300 m off the laps is not");
+  assert.ok(replay.fitWithTrace(centre, part, null, { trace: good }), "a part lap on the trace takes its road");
+  assert.equal(replay.fitWithTrace(centre, part, null, { trace: shifted }), null, "a part lap off the trace keeps today's view");
+});

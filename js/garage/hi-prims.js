@@ -2,8 +2,8 @@
  * feature "garageHi" / "crewHi", desktop EXTREME only). LAZY (tools/manifest.cjs
  * LAZY_RACE: LazyBundles.ensureGarageData loads it with the garage's Blender
  * tables). It also holds every EXTREME-only branch of the eager garage files: their
- * hooks route block / cyl / tube / hose and the dense equipment details here only
- * inside this file's dense() scope, and only while it is resident; HIGH and below, every
+ * hooks build block / hose and the dense equipment details here (cyl / tube take only
+ * segs()) inside this file's dense() scope, and only while it is resident; HIGH and below, every
  * phone and the trackside pit rows never reach it. Every triangle is oriented
  * against its intended normal and zero-area triangles are dropped, so a builder
  * here cannot ship a back-facing or degenerate face.
@@ -233,8 +233,8 @@ const GarageHiPrims = (function () {
 
   /* The EXTREME build scope. Everything EXTREME-only lives here so the eager
    * boot carries only small hooks (the boot wall's eagerCodeBytes): while
-   * dense(true, fn) runs, GaragePrims.hi(api) points block / cyl / tube / hose
-   * and the builders' GaragePrims.ex(name, ...) hooks at this file; while
+   * dense(true, fn) runs, GaragePrims.hi(api) points block / hose and the
+   * builders' GaragePrims.ex(name, ...) hooks at this file (cyl / tube take segs()); while
    * detail(true, fn) runs, GarageCrewDraw.body.hi(denseSpec) does the same for
    * the crew lofts. Outside a scope both are unset and every primitive is
    * today's (HIGH, phones, pit rows, car-mesh.js). run / build open both scopes
