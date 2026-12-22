@@ -157,6 +157,8 @@ test("a refused share on the used-up chip shows the whole result line in a selec
 
 test("the refused line sits beside its chip on the one-row toolbar (#14422)", () => {
   const css = readFileSync(join(ROOT, "css/select.css"), "utf8");
-  const rule = css.match(/#sel-inner:not\(\[data-shape="tall"\]\) #sel-track-filter > \[data-copy-refused\] \{([^}]*)\}/);
-  assert.equal(rule?.[1].trim(), "flex: 0 0 auto; max-width: 40%; margin-block: 0;", "a full-width line pans the chip out of view");
+  const rules = [...css.matchAll(/^#sel-inner(\S*) #sel-track-filter > \[data-copy-refused\] \{([^}]*)\}/gm)].map((m) => [m[1], m[2].trim()]);
+  // The phone card's tighter cap: at 40% the longest label's chip lost 15 px at 852x393.
+  assert.deepEqual(rules, [[':not([data-shape="tall"])', "flex: 0 0 auto; max-width: 40%; margin-block: 0;"],
+    ['[data-density="compact"]:not([data-shape="tall"])', "max-width: 36%;"]], "a wider line pans the chip out of view");
 });

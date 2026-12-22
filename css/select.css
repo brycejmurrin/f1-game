@@ -133,6 +133,7 @@
 #sel-daily { flex: 0 0 auto; }
 /* A refused share's line sits BESIDE its chip (#14422): the full-width line of css/overlays.css panned the chip away. */
 #sel-inner:not([data-shape="tall"]) #sel-track-filter > [data-copy-refused] { flex: 0 0 auto; max-width: 40%; margin-block: 0; }
+#sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-track-filter > [data-copy-refused] { max-width: 36%; }   /* the longest label's chip still fits a phone's row */
 #sel-track-search {
   flex: 1 1 12rem;
   min-width: 12rem;
