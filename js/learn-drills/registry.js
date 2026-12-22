@@ -69,6 +69,7 @@ const DrillRegistry = (function () {
     defs.set(d.id, d);
     return d;
   }
+  let cardUp = () => false;   // create() sets it: the live host's medal card is on screen (js/race/retired-card.js reads it without making a host)
   let briefArmed = false;
   /** The LEARN door's launch only (learn-door.js): armBrief(true) around it, so launch() wants the briefing. __apex
    *  drill launches and VM specs leave it off and start at once. */
@@ -92,14 +93,13 @@ const DrillRegistry = (function () {
    *  evaluated before this file found no registry and its eval-time define() returned null: on a phone's network
    *  that was most of them, and TRY IN THE CAR did nothing. Each is defined here when its id is still missing. */
   const LATE = {   // a bare name of a file not evaluated yet throws a ReferenceError: ensureDefined skips only that (no typeof ladder)
-    lines: () => LinesDrill, "tyre-heat": () => TyreHeatDrill, taper: () => TaperDrill, grip: () => GripDrill, torque: () => TorqueDrill,
+    aero: () => ({ define: () => define(AeroDrill.descriptor()) }), lines: () => LinesDrill, "tyre-heat": () => TyreHeatDrill, taper: () => TaperDrill, grip: () => GripDrill, torque: () => TorqueDrill,
     wake: () => WakeDrill, telemetry: () => TelemetryDrill, harvest: () => HarvestDrill, charge: () => ChargeDrill, rain: () => RainDrill,
     dive: () => DiveDrill, vsc: () => VscDrill, stint: () => StintDrill,
     "pit-duel": () => UndercutDrill,   // a const (no globalThis property, #11401 D2); its define() registers all three pit duels
   };
-  /** Idempotent. Aero and Undercut only expose define() (no eval-time call); the rest call define() at eval, and again here if that ran too early. */
+  /** Idempotent. Aero (its descriptor()) and Undercut make no eval-time call; the rest call define() at eval, and again here if that ran too early. */
   function ensureDefined() {
-    if (typeof AeroDrill !== "undefined" && typeof AeroDrill.descriptor === "function") define(AeroDrill.descriptor());
     for (const id in LATE) {
       if (defs.has(id)) continue;
       try { LATE[id]().define(); } catch (e) {   // #11401 D1: only "not evaluated yet" is silent; a bad descriptor is logged
@@ -147,6 +147,7 @@ const DrillRegistry = (function () {
       result: (scored, action) => settle(scored, action),   // a sim drill hands in its own score and optional card action
     });
     let current = null;
+    cardUp = () => !!(current && current.result);
     const card = () => (typeof DrillCard !== "undefined" ? DrillCard : null);   // DrillCard is LAZY_LEARN
     const hideCard = () => card()?.hide(), briefUi = () => card()?.brief || null;
     let briefMode = null;   // the briefing on screen: "start" | "next" | "howto" | null (state())
@@ -395,8 +396,9 @@ const DrillRegistry = (function () {
       a.run = null;
       Log.info("ui", "drill " + d.id + " " + Number(r.value).toFixed(1) + " " + r.unit + " " + (r.medal || "no medal"));
       const vs = d.variants || [], k = vs.findIndex(v => v.id === a.variant), nv = vs.length > 1 ? vs[(k + 1) % vs.length] : null;
+      // The click took the card down: `result` goes with it, or the race would be held for a card nobody sees (#14490).
       const next = action
-        ? { label: action.label, run: () => { if (current === a && a.result === r) action.run(); } }
+        ? { label: action.label, run: () => { if (current === a && a.result === r) { a.result = null; action.run(); } } }
         : nv ? { label: nv.cta || "TRY " + nv.label.toUpperCase(), run: () => { if (rerun(nv.id) && a.wantsBrief) briefOver("next"); } } : null;
       DrillCard.show(r, { retry, back: () => G.quitToMenu(), next, paused: () => !!G.paused });
       return r;
@@ -503,6 +505,6 @@ const DrillRegistry = (function () {
     return { rep: { i: Math.min((a.reps ? a.reps.events : 0) + 1, set.n), n: set.n, best: top ? top.value : null } };
   }
 
-  return { define, briefError, armBrief, get, ids, forLesson, create, physOf, hold, thumbHostBusy, registryHostBusy, ensureDefined, lastFailure: () => lastFailure };
+  return { define, briefError, armBrief, get, ids, forLesson, create, physOf, hold, thumbHostBusy, registryHostBusy, ensureDefined, lastFailure: () => lastFailure, cardUp: () => cardUp() };
 })();
 Object.freeze(DrillRegistry);
