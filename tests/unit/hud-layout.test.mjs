@@ -2146,6 +2146,7 @@ test('MOVE & SIZE visibility invokes original map/gaps/mirror owners and preserv
 
 test('grouped tower visibility stays mixed until explicitly changed and writes one hide list', () => {
   const e = visibilityEditor();
+  e.document.getElementById('pm-hudlayout').open = true;   // the controls paint only while their fold is open (#14457)
   e.E.set('delta', false);
   e.flush();
   e.choose('pm-hl-el-sel', 'tower');
@@ -3375,4 +3376,40 @@ test("#14379: every HUD overlap test calls the same pair a hit (0.5 px slack on 
     assert.equal(hits(a, b), want, form + ": " + name);
     assert.equal(hits(b, a), want, form + ", swapped: " + name);
   }
+});
+
+test("#14457 H1: a camera switch with the placement fold closed reads no style and no box; opening it paints the reasons", () => {
+  const e = visibilityEditor(), reads = [];
+  // The HUD is up and every element has a box, so hiddenReason would measure each one.
+  e.ctx.getComputedStyle = () => { reads.push("getComputedStyle"); return { display: "block", getPropertyValue: () => "" }; };
+  const hud = e.dom.makeElement("div", "hud"); e.dom.body.appendChild(hud);
+  const gear = e.dom.makeElement("div", "hud-gearbox"); hud.appendChild(gear);
+  const query = e.document.querySelector;
+  e.document.querySelector = (sel) => (sel === e.H.ELEMENTS.find((x) => x[0] === "gearbox")[2] ? gear : query.call(e.document, sel));
+  let w = 40;
+  gear.getBoundingClientRect = () => { reads.push("getBoundingClientRect"); return { left: 0, top: 0, right: w, bottom: w, width: w, height: w }; };
+  const fold = e.document.getElementById("pm-hudlayout"), sum = e.document.getElementById("pm-hudlayout-sum");
+  const label = () => e.document.getElementById("pm-hl-el-sel").options.find((o) => o.value === "gearbox").textContent;
+  // apply() reads boxes of its own for a placed piece: count only the reads that name the editor.
+  const editorReads = (fn) => {
+    reads.length = 0; const stacks = [];
+    const push = reads.push; reads.push = function (x) { stacks.push(new Error(x).stack); return push.call(this, x); };
+    fn(); delete reads.push;
+    return stacks.filter((s) => /hud-layout-editor\.js/.test(s)).length;
+  };
+  e.H.setCam("cockpit");
+  w = 0; e.document.body.classList.add("cockpit-cam", "desktop");
+  assert.equal(editorReads(() => { e.H.setCam("chase"); e.H.setCam("cockpit"); }), 0, "closed: the editor measures nothing");
+  fold.open = true;
+  assert.ok(editorReads(() => e.dom.dispatch(fold, { type: "toggle" })) > 0, "open: it measures (the probe sees the editor)");
+  assert.equal(label(), e.H.ELEMENTS.find((x) => x[0] === "gearbox")[1] + " (hidden: the wheel's display shows it in the cockpit)");
+  // Closed again, the summary still follows the style on screen: SHIPPED for one, CUSTOM for the edited one.
+  fold.open = false; e.dom.dispatch(fold, { type: "toggle" });
+  e.H.set("map", { x: 12 }, "other", "minimal");
+  e.document.body.classList.add("hud-prof-minimal");
+  assert.equal(editorReads(() => e.H.setCam("chase")), 0);
+  assert.equal(sum.textContent, "EXACT HUD PLACEMENT · CUSTOM");
+  e.document.body.classList.remove("hud-prof-minimal");
+  e.H.setCam("cockpit");
+  assert.equal(sum.textContent, "EXACT HUD PLACEMENT · SHIPPED");
 });

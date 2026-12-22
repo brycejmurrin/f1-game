@@ -1238,3 +1238,67 @@ test("fitSettled: post-window text churn under 24 px is not owed; inside the win
     assert.equal(big.settledAt(500).settled, false, `delay ${d} ms: a >24 px change stays owed after the timer`);
   }
 });
+
+/* #14457 H2: an empty dock is retried every tick only while one is due. */
+const DOCK_PHONE = { W: 852, H: 393, scale: 1 };
+/** The harness with a real button in each dock and `ticks(n)` = full fits run (each starts one zoom-1 cap pass). */
+function dockHarness(o, { hidden = false, laid = false } = {}) {
+  const h = bootFlipHarness(o), body = h.sb.document.body;
+  const btns = ["btn-steer-left", "btn-brake"].map((id, i) => {
+    const b = h.$(id); b.classList.add("touchbtn"); b.hidden = hidden;
+    const grp = h.$(i ? "dock-right" : "dock-left").children[0];
+    grp.appendChild(b);
+    return { b, grp, box: grp._rect };
+  });
+  const empty = h.R(0, 0, 0, 0);
+  const lay = (on) => { for (const { grp, box } of btns) grp._rect = on ? box : empty; };
+  // paintAt re-lays every box on a top-zoom write; the dock keeps the state the test set.
+  let up = laid;
+  const paint = h.root.style.setProperty, unpaint = h.root.style.removeProperty;
+  h.root.style.setProperty = (k, v) => { paint(k, v); lay(up); };
+  h.root.style.removeProperty = (k) => { unpaint(k); lay(up); };
+  lay(up);
+  const probe = h.sb.document.querySelectorAll;   // fitHud re-reads the [data-hl] list once per full fit
+  let fits = 0;
+  h.sb.document.querySelectorAll = (sel) => { if (sel === "[data-hl]") fits++; return probe.call(h.sb.document, sel); };
+  const ticks = (n) => { fits = 0; for (let i = 0; i < n; i++) h.tick(); return fits; };
+  ticks(70);   // spend the boot's own retries
+  return { ...h, body, btns, ticks, setLaid(on) { up = on; lay(on); } };
+}
+
+test("fitHud: with every dock button hidden one invalidateFit gives one full fit, landscape and portrait (#14457 H2)", () => {
+  for (const o of [DOCK_PHONE, PORTRAIT_PHONE]) {
+    const h = dockHarness(o, { hidden: true });
+    h.invalidate();
+    assert.equal(h.ticks(25), 1, (o.portrait ? "portrait" : "landscape") + ": no dock is coming, so nothing to retry");
+  }
+});
+
+test("fitHud: portrait's fixed ladder and the retired wait have no dock box to wait for (#14457 H2)", () => {
+  const p = dockHarness(PORTRAIT_PHONE);
+  p.invalidate();
+  assert.equal(p.ticks(25), 1, "portrait, buttons showing: position:fixed, the groups measure 0");
+  const custom = dockHarness(PORTRAIT_PHONE);
+  custom.$("dock-left").setAttribute("data-dock-custom", "");
+  custom.invalidate();
+  assert.ok(custom.ticks(25) > 20, "a custom portrait dock IS a box, so its late landing is still retried");
+  const r = dockHarness(DOCK_PHONE);
+  r.body.setAttribute("data-retired-wait", "");
+  r.invalidate();
+  assert.equal(r.ticks(25), 1, "retired wait: CSS takes the dock away");
+  r.setLaid(true);
+  r.body.removeAttribute("data-retired-wait");
+  assert.ok(r.ticks(1) >= 1, "the dock's return re-fits on the next tick, not at the 3 s backstop");
+});
+
+test("fitHud: a landscape dock that lands two ticks late still gets its cap (#14457 H2)", () => {
+  const h = dockHarness({ ...DOCK_PHONE, scale: 3 });
+  h.root.style.setProperty("--hud-btn-scale", "3");
+  const cap = () => h.root.style.getPropertyValue("--hud-z-dock");
+  h.invalidate();
+  assert.equal(h.ticks(2), 2, "a shown button with no box yet: retried every tick");
+  assert.equal(cap(), "", "no dock, no cap");
+  h.setLaid(true);
+  h.ticks(1);
+  assert.ok(+cap() > 0 && +cap() < 3, "the tick after it lands writes the cap; got " + cap());
+});
