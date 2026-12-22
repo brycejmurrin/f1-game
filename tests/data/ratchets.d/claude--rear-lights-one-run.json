@@ -1,9 +1,4 @@
 {
-  "files": {
-    "js/render/three/tlx.js": {
-      "lines": 1
-    }
-  },
   "tree": {
     "eagerCodeBytes": 623
   }

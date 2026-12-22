@@ -3112,9 +3112,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           b.rec = -1;
         }
       }
-      // Warm the mirrored runs' pipelines: double-sided opaque (wheels, shared rival paint), then the rear lights' (car-mesh.js
-      // _RL_RUN, #14441; HDR colours, so their own vertex layout); a visible run does not prove the scene warm compiled one.
-      // `front`: the garage crew's single-sided, unreflected run instead.
+      // Warm the mirrored runs' pipelines (a visible run does not prove the scene warm did): wheels and shared rival paint, then the
+      // rear lights (car-mesh.js _RL_RUN, #14441; HDR colours = own vertex layout). `front`: the garage crew's unreflected run.
       const _coProbes = [], _CO_WARM = [[{ doubleSided: true }, 1], [{ roughness: 0.9, specular: 0, noAlphaWrite: true }, 1.75]], _CO_FRONT = [[{}, 1]];
       async function _coWarm(front = false) {
         if (!_coOn || !lit || skipBatches()) return;
