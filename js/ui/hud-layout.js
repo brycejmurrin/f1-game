@@ -610,7 +610,7 @@ const HudLayout = (function () {
     }
     return out;
   }
-  const hits = (a, b) => a.left < b.right - .5 && a.right > b.left + .5 && a.top < b.bottom - .5 && a.bottom > b.top + .5;
+  const hits = HudLayoutPack.rectsHit;
   // Rounds of read all, then write all (#11674 L4): each re-measures what it moved, so a HUD scale is never predicted.
   function clearControls(W, H, lay) {   // lay: fit()'s read (#13124 m2)
     if (!doc || !doc.querySelectorAll) return;

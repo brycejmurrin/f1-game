@@ -65,6 +65,8 @@ test("radioPaintedCollapse collapses a radio card painted over the gearbox or th
     root.style.setProperty("--announce-lane-w", "220px");
     const sb = { document: dom.document, Map, Math, Object, parseFloat, getComputedStyle: () => ({ getPropertyValue: () => "47" }) };
     loadDom(sb);
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8").replace(/^const\b/gm, "var"),
+      sb, { filename: absSrc("js/ui/hud-layout-pack.js") });   // the overlap rule the HUD files share (#14379)
     vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-radio-lane.js"), "utf8").replace(/^const\b/gm, "var") + ";this.lane=HudRadioLane;",
       sb, { filename: absSrc("js/ui/hud-radio-lane.js") });
     const lane = sb.lane.create({ els }, { vpW: () => 844, vpH: () => 390, top: () => tower, docks: () => [], fitKey: () => "",

@@ -95,6 +95,7 @@ function bootFlipHarness(o = {}) {
   vm.runInNewContext(src("js/ui/live-region.js"), sb, { filename: absSrc("js/ui/live-region.js") });
   vm.runInNewContext(src("js/ui/hud-minimap.js"), sb, { filename: absSrc("js/ui/hud-minimap.js") });   // GameHud.create builds its HudMinimap (#1656)
   loadDom(sb);
+  vm.runInNewContext(src("js/ui/hud-layout-pack.js"), sb, { filename: absSrc("js/ui/hud-layout-pack.js") });   // the overlap rule the HUD files share (#14379)
   vm.runInNewContext(src("js/ui/hud-radio-lane.js"), sb, { filename: absSrc("js/ui/hud-radio-lane.js") });   // …and its HudRadioLane (#3261)
   loadDom(sb);
   vm.runInNewContext(src("js/race/race-control.js").replace(/^const RaceControl\b/m, "var RaceControl"), sb, { filename: absSrc("js/race/race-control.js") });   // flag LEVEL/LABEL/ID (#7930 m5)
@@ -208,7 +209,7 @@ function bootFlipHarness(o = {}) {
   });
 
   return {
-    SCALE, W, H, R, $, root, minimap, top, liveZ, pub, snap, sb,
+    SCALE, W, H, R, $, root, minimap, top, liveZ, pub, snap, sb, els,
     paintAt,
     invalidate() { sb.GameHud.invalidateFit(); },
     tick() { hud.updateHud(true); },
@@ -392,6 +393,27 @@ test("fitHud: a small plate right of Boost does not trigger same-key collision r
   const initial = fits;
   for (let i = 0; i < 5; i++) h.tick();
   assert.equal(fits, initial, "a non-overlapping saved plate does not reopen the full fitter");
+});
+
+test("fitHud: a same-key tick re-fits for a radio card over the sector plate by more than 0.5 px, not for less (#14379)", () => {
+  for (const [name, dx, dy, want] of [
+    ["touching in x", 100, 0, false], ["0.4 px in x", 99.6, 0, false], ["0.6 px in x", 99.4, 0, true],
+    ["touching in y", 0, 40, false], ["0.4 px in y", 0, 39.6, false], ["0.6 px in y", 0, 39.4, true],
+  ]) {
+    const h = bootFlipHarness();
+    const sec = h.$("hud-sectors"), card = h.els.announce = h.$("announce");
+    sec.hidden = false; sec._rect = h.R(400, 100, 100, 40);
+    card.hidden = true;
+    let fits = 0;
+    h.sb.HudLayout = { fit() { fits++; } };
+    h.invalidate();
+    for (let i = 0; i < 3; i++) h.tick();
+    const settled = fits;
+    card.hidden = false; card.removeAttribute("data-lane-collapsed");
+    card._rect = h.R(400 + dx, 100 + dy, 100, 40);
+    h.tick();
+    assert.equal(fits > settled, want, name);
+  }
 });
 
 // Font metrics quantize with zoom: the tower measured at zoom z is not INTRINSIC * z.
@@ -627,6 +649,7 @@ function bootOrderHarness({ events = true } = {}) {
   vm.runInNewContext(src("js/ui/live-region.js"), sb, { filename: absSrc("js/ui/live-region.js") });
   vm.runInNewContext(src("js/ui/hud-minimap.js"), sb, { filename: absSrc("js/ui/hud-minimap.js") });   // GameHud.create builds its HudMinimap (#1656)
   loadDom(sb);
+  vm.runInNewContext(src("js/ui/hud-layout-pack.js"), sb, { filename: absSrc("js/ui/hud-layout-pack.js") });   // the overlap rule the HUD files share (#14379)
   vm.runInNewContext(src("js/ui/hud-radio-lane.js"), sb, { filename: absSrc("js/ui/hud-radio-lane.js") });   // …and its HudRadioLane (#3261)
   loadDom(sb);
   vm.runInNewContext(src("js/race/race-control.js").replace(/^const RaceControl\b/m, "var RaceControl"), sb, { filename: absSrc("js/race/race-control.js") });   // flag LEVEL/LABEL/ID (#7930 m5)

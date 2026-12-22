@@ -2,6 +2,10 @@
 const HudLayoutPack = (function () {
   "use strict";
 
+  /** THE HUD overlap rule (#14379): two {left, top, right, bottom} rects hit when they share more than 0.5 px on both
+   *  axes. Every HUD caller asks this one and keeps its own null / width > 0 / hidden guard. */
+  const rectsHit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+
   function create(deps) {
     const doc = deps.doc, store = deps.store, vp = deps.vp, screenBounds = deps.screenBounds;
     const ELEMENTS = deps.ELEMENTS, manuallyPlaced = deps.manuallyPlaced;
@@ -41,13 +45,12 @@ const HudLayoutPack = (function () {
     }
     const isFixed = (id) => !!fixed[id];
     const rect = (m) => ({
-      L: m.x + m.dx, T: m.y + m.dy, R: m.x + m.dx + m.w, B: m.y + m.dy + m.h,
+      left: m.x + m.dx, top: m.y + m.dy, right: m.x + m.dx + m.w, bottom: m.y + m.dy + m.h,
     });
-    const hit = (a, b) => a.L < b.R - 0.5 && b.L < a.R - 0.5 && a.T < b.B - 0.5 && b.T < a.B - 0.5;
     const clampOn = (m) => {
       const r = rect(m);
-      m.dx += clampAxis(r.L, r.R, bounds.left, bounds.right);
-      m.dy += clampAxis(r.T, r.B, bounds.top, bounds.bottom);
+      m.dx += clampAxis(r.left, r.right, bounds.left, bounds.right);
+      m.dy += clampAxis(r.top, r.bottom, bounds.top, bounds.bottom);
     };
     for (const id of PACK_MOVE) if (by[id] && !isFixed(id)) clampOn(by[id]);
     const separate = (moverId, obstacleId) => {
@@ -56,11 +59,11 @@ const HudLayoutPack = (function () {
       let changed = false;
       for (let n = 0; n < 10; n++) {
         const mr = rect(m), or = rect(o);
-        if (!hit(mr, or)) break;
-        const down = or.B - mr.T + PACK_AIR;
-        const left = mr.R - or.L + PACK_AIR;
-        const right = or.R - mr.L + PACK_AIR;
-        const up = mr.B - or.T + PACK_AIR;
+        if (!rectsHit(mr, or)) break;
+        const down = or.bottom - mr.top + PACK_AIR;
+        const left = mr.right - or.left + PACK_AIR;
+        const right = or.right - mr.left + PACK_AIR;
+        const up = mr.bottom - or.top + PACK_AIR;
         let dx = 0, dy = 0;
         if (isFixed(obstacleId)) {
           // Map/tower stay above the dock; a control below can be cleared UP.
@@ -271,6 +274,6 @@ const HudLayoutPack = (function () {
     return { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide, clearMemo };
   }
 
-  return { create };
+  return { create, rectsHit };
 })();
 Object.freeze(HudLayoutPack);
