@@ -2,10 +2,12 @@
 const WatchTransport = (function () {
   "use strict";
   // A real race runs past the hour: "1:32:14", not "92:14" (Dom.fmtRaceClock).
-  function clock(t) {
-    const whole = Math.floor(t || 0), s = Math.abs(whole), sign = whole < 0 ? "−" : "";
-    if (typeof Dom !== "undefined" && Dom.fmtRaceClock) return sign + Dom.fmtRaceClock(s, 0);
-    return sign + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  // Whole seconds floor; `digits` decimals round, as the slider's own tenths do.
+  function clock(t, digits = 0) {
+    const k = 10 ** digits, n = digits ? Math.round((t || 0) * k) : Math.floor(t || 0);
+    const s = Math.abs(n) / k, sign = n < 0 ? "−" : "";
+    if (typeof Dom !== "undefined" && Dom.fmtRaceClock) return sign + Dom.fmtRaceClock(s, digits);
+    return sign + Math.floor(s / 60) + ":" + (s % 60).toFixed(digits).padStart(digits ? digits + 3 : 2, "0");
   }
   // THE PHONE BAR (UI scaling contract gap 19): short landscape uses one row, narrow phones put the seek below —
   // play, prev, next, DRIVER, the seek with its clocks, and a ⋯ MORE chip whose popover holds
@@ -33,6 +35,13 @@ const WatchTransport = (function () {
       if (pendingSeek == null || !root) { pendingSeek = null; return; }
       const v = pendingSeek; pendingSeek = null;
       replay.seek(v);
+    }
+    // A paused step moves one tenth, so a paused clock shows tenths. A recording bound that is
+    // off that grid shows hundredths: its slider stop can round to the same tenth as the next one.
+    function stamp(t, paused, start, end) {
+      if (!paused) return clock(t);
+      const offGrid = (t === start && +refs.seek.min !== start) || (t === end && +refs.seek.max !== end);
+      return clock(t, offGrid ? 2 : 1);
     }
     function cancelScrub() {
       // The next frame can still service any new input that follows the jump.
@@ -129,7 +138,7 @@ const WatchTransport = (function () {
       // with the latest value (a browser without rAF seeks at once).
       seek.addEventListener("input", () => {
         const target = readSeek();
-        scrubbing = true; refs.time.textContent = clock(target);
+        scrubbing = true; refs.time.textContent = stamp(target, replay.status()?.paused, t0, duration);
         pendingSeek = target;
         if (typeof requestAnimationFrame !== "function") { flushSeek(); return; }
         if (!seekFrame) seekFrame = requestAnimationFrame(flushSeek);
@@ -236,12 +245,14 @@ const WatchTransport = (function () {
       // and painted the button in the pressed red while paused.
       setText(refs.play, s.paused ? "▶︎" : "❚❚");
       setAttr(refs.play, "aria-label", s.paused ? "Play replay" : "Pause replay");
-      const atEnd = s.T >= +s.duration.toFixed(2);
+      const start = Math.min(0, desc.startT || 0);
+      // Replay status rounds T to centiseconds, so compare a bound at that precision. While
+      // paused the exact time decides a tie: a step off a bound may be under 5 ms from it,
+      // and calling that the bound would snap the thumb back and block reverse stepping.
+      const at = (t) => s.T === +t.toFixed(2) && (!s.paused || !replay.isPausedAt || replay.isPausedAt(t));
+      const atStart = s.T < +start.toFixed(2) || at(start), atEnd = s.T > +s.duration.toFixed(2) || at(s.duration);
       if (!scrubbing) {
-        const start = Math.min(0, desc.startT || 0);
-        // Replay status rounds T to centiseconds. Use the same precision when
-        // showing an endpoint, then compare a value the range can store.
-        const value = s.T <= +start.toFixed(2) ? refs.seek.min
+        const value = atStart ? refs.seek.min
           : atEnd ? refs.seek.max : String(Math.round(s.T * 10) / 10);
         setVal(refs.seek, value);
       }
@@ -249,8 +260,10 @@ const WatchTransport = (function () {
       // sitting on it during playback: a focused range whose valuetext changes
       // every second is read every second. Publish the endpoint once even with focus.
       const focused = typeof document !== "undefined" && document.activeElement === refs.seek;
-      const elapsed = clock(atEnd ? s.duration : s.T);
-      if (atEnd || !focused || s.paused || scrubbing) setAttr(refs.seek, "aria-valuetext", elapsed + " of " + clock(s.duration));
+      const elapsed = stamp(atEnd ? s.duration : atStart ? start : s.T, s.paused, start, s.duration);
+      // A whole-second total stays short; a fractional one must not read less than the paused time.
+      const total = stamp(s.duration, s.paused && s.duration % 1 !== 0, start, s.duration);
+      if (atEnd || !focused || s.paused || scrubbing) setAttr(refs.seek, "aria-valuetext", elapsed + " of " + total);
       setText(refs.time, elapsed); setVal(refs.speed, String(s.speed));
       // These availability getters follow the posed cars, including after a
       // rewind. Never let a refused selection lock the previous subject.

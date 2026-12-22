@@ -642,7 +642,7 @@ test("WATCH transport: no aria-pressed on PLAY, and a focused, playing timeline 
   state.T = 11; ui.paint(); state.T = 12; ui.paint();
   assert.equal(seek.getAttribute("aria-valuetext"), spoken, "the focused, playing timeline is not re-announced every second");
   play.dispatch("click");                       // paused: the value is live again
-  assert.equal(seek.getAttribute("aria-valuetext"), "0:12 of 1:40");
+  assert.equal(seek.getAttribute("aria-valuetext"), "0:12.0 of 1:40");
   doc.activeElement = null; play.dispatch("click"); state.T = 13; ui.paint();
   assert.equal(seek.getAttribute("aria-valuetext"), "0:13 of 1:40", "focus elsewhere: it follows the clock");
   ui.stop();
