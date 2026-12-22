@@ -239,6 +239,39 @@ test("podium camera stays live on a phone; finish cut stays off", () => {
   assert.equal(cam.live(), true);
 });
 
+test("podium -> results: a phone or a shedding desktop stops drawing the world, desktop keeps its orbit (#14453)", () => {
+  const run = (isMobile, tier) => {
+    const env = boot({ mobile: isMobile });
+    env.ctx.PerfGov = { tier: () => tier };
+    const field = threeCars().map((c, i) => ({ s: 0, x: 0, px: i, py: 1, pz: 2, head: 0, speed: 0, ...c }));
+    const G = {
+      session: "race", practice: false, player: field[0], cars: field, dbgCam: null,
+      els: { results: { hidden: true, dataset: {} } }, netPlay: { active: () => false },
+      gfx: { isMobile }, cssCol: () => "#f00",
+      camVantage: () => ({ eye: [0, 4, -10], target: [0, 1, 0], fov: 58 }),
+    };
+    const cam = env.ResultsCam.create(G);
+    const api = env.RaceCeremony.create(G, { resultsCam: () => cam });
+    api.start(G.cars, {});
+    api.seek("podium");
+    assert.equal(cam.status().phase, "podium", "the podium camera runs on every device");
+    assert.equal(cam.live(), true);
+    api.skip();
+    assert.equal(api.status().phase, "results");
+    cam.tick(1 / 30);
+    return { live: cam.live(), world: api.needsWorldFrame(), dbg: G.dbgCam };
+  };
+  for (const [isMobile, tier] of [[true, 0], [false, 2]]) {
+    const r = run(isMobile, tier);
+    assert.equal(r.live, false, `mobile ${isMobile} tier ${tier}: camera released`);
+    assert.equal(r.world, false, "no world frame needed behind the sheet");
+    assert.equal(r.dbg, null);
+  }
+  const desk = run(false, 0);
+  assert.equal(desk.live, true, "desktop keeps its orbit");
+  assert.ok(desk.dbg && desk.dbg._resultsCam);
+});
+
 test("ceremony keeps a world frame through the podium beat", () => {
   const env = boot();
   const results = { hidden: true, dataset: {} };

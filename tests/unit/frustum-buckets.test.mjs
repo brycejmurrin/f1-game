@@ -181,8 +181,20 @@ test("every backend's chunk loop culls through radialCulled, and game.js feeds i
     assert.doesNotMatch(src, /aabbDist2\([^)]*\)\s*>\s*cd2|dist2\s*>\s*cd2/, `${f}: still compares against one radius`);
   }
   const game = read("js/game.js");
-  assert.match(game, /_cullFog\[0\] = \(dbgCam \|\| cine\) \? 0 : \(frame\.fogDensity \|\| 0\) \* \(LT\.fogDensityMul != null \? LT\.fogDensityMul : 1\);/,
-    "the density the SHADER renders (frame.fogDensity * FOG DENSITY), off under the thinned-fog cameras");
+  // Run the shipped line: the cull density is the one gfx.begin() is handed, for every camera (#14453).
+  const line = game.match(/^\s*_cullFog\[0\] = .*$/m);
+  assert.ok(line, "game.js still feeds the cull density");
+  const density = new Function("frame", "LT", "_fogMul", "dbgCam", "cine", `const _cullFog = [NaN, 0]; ${line[0]}\n return _cullFog[0];`);
+  const near = (got, want, why) => assert.ok(Math.abs(got - want) < 1e-12, `${why}: ${got} != ${want}`);
+  const f = { fogDensity: 0.004 };
+  near(density(f, { fogDensityMul: 1.5 }, null, null, false), 0.006, "race: base x FOG DENSITY");
+  near(density(f, {}, null, null, false), 0.004, "race, knob unset");
+  near(density(f, { fogDensityMul: 1.5 }, 1, { fog: 1 }, false), 0.006, "photo / TV / results lens: the full race fog");
+  near(density(f, { fogDensityMul: 1.5 }, 0.15, {}, false), 0.0009, "dev view(): the thinned fog");
+  near(density(f, {}, 0.2, null, true), 0.0008, "cinematic: the flyby's fog");
+  near(density(f, {}, 0, { fog: 0 }, false), 0, "a fog-free camera has no fog wall");
+  near(density(f, { fogDensityMul: 0 }, null, null, false), 0, "FOG DENSITY 0 has no fog wall");
+  assert.match(game, /frame\.fogDensity = bf \* _fogMul;/, "the same multiplier reaches the shader");
   assert.match(game, /_cullFog\[1\] = LT\.fogHeight != null \? LT\.fogHeight : \(frame\.fogHeight \|\| 0\);/, "uFogHeight's own fallback");
   assert.doesNotMatch(game, /Math\.ceil\(3 \/ _fogDens\)/, "the single eye-level radius is gone");
   // The latch each backend reads it through.

@@ -96,6 +96,26 @@ test("create: chequered → orbit; disabled on mobile / high PerfGov tier", () =
   assert.equal(api.live(), false);
 });
 
+test("every results shot carries the race lens: fog 1, far 900 desktop / 1100 phone (#14453)", () => {
+  const R = boot();
+  const player = { s: 0, x: 0, px: 1, py: 1, pz: 2, head: 0, speed: 40, finPos: 1 };
+  const G = {
+    player, cars: [player], dbgCam: null, netPlay: { active: () => false }, gfx: { isMobile: false },
+    camVantage: () => ({ eye: [0, 4, -10], target: [0, 1, 0], fov: 58 }),
+  };
+  const api = R.create(G);
+  const lens = (phase, far) => {
+    assert.equal(api.status().phase, phase);
+    assert.equal(G.dbgCam.fog, 1, phase + " fog");
+    assert.equal(G.dbgCam.far, far, phase + " far");
+  };
+  api.onFlag(); lens("chequered", 900);
+  api.startOrbit(); lens("orbit", 900);
+  G.gfx.isMobile = true;
+  api.reset();
+  api.startPodium(); lens("podium", 1100);
+});
+
 test("PerfGov tier >= 2 turns the results camera off; tier 1 keeps it", () => {
   const car = { s: 0, x: 0, px: 1, py: 1, pz: 2, head: 0, speed: 40, finPos: 1 };
   const mk = (tier) => {
