@@ -300,12 +300,14 @@ function bootTonePanel() {
   let profile = "team", tune = { ...FLAT, ...PRESET.team };
   const layers = { whine: true, harvest: true, ers: true, wind: true, limiter: true, screech: true,
     sub: true, gravel: true, brakes: true, rivals: true, reverb: true, overrun: true, kerb: true, crowd: true, weather: true };
+  // Like GameAudioToneModel.nameForTune: a tune dragged back onto a preset takes that name again.
+  const nameFor = () => Object.keys(PRESET).find((n) => Object.entries({ ...FLAT, ...PRESET[n] }).every(([k, v]) => Math.abs(tune[k] - v) < 1e-6)) || "custom";
   const calls = [], paints = [];
   const audio = {
     profile: () => profile,
     setProfile: (n) => { calls.push(["setProfile", n]); profile = PRESET[n] ? n : "team"; tune = { ...FLAT, ...PRESET[profile] }; return profile; },
     tune: () => ({ ...tune }),
-    setTune: (o) => { calls.push(["setTune", JSON.stringify(o)]); Object.assign(tune, o); profile = "custom"; },
+    setTune: (o) => { calls.push(["setTune", JSON.stringify(o)]); Object.assign(tune, o); profile = nameFor(); },
     layers: () => ({ ...layers }),
     setLayer: (k, on) => { calls.push(["setLayer", k, on]); layers[k] = !!on; },
     uiTick: () => calls.push(["uiTick"]),
@@ -391,7 +393,7 @@ test("ENGINE TONE characterization: stored tone restores, then sliders, layers, 
   assert.deepEqual(s4.sliders["as-t-range"], ["110", "130"]);
 });
 
-test("a tone slider drag repaints only its readout; the full sync runs once, when the profile flips to custom", () => {
+test("a tone slider drag repaints only its readout; the full sync runs only when the profile flips", () => {
   const h = bootTonePanel();
   h.panel.init();
   h.wired.get("as-p").write("broadcast");
@@ -405,6 +407,8 @@ test("a tone slider drag repaints only its readout; the full sync runs once, whe
   assert.equal(drag("42"), 0);
   assert.equal(h.dom.byId("as-t-pitch-v").textContent, "102");
   assert.equal(pitch.getAttribute("aria-valuetext"), "102%");
+  assert.equal(drag("30"), 1, "dragging back onto the preset syncs once more");
+  assert.equal(h.snap().paint[1], "broadcast");
 });
 
 test("Kerb pitch persists independently of level and resets with the sound profile", () => {
