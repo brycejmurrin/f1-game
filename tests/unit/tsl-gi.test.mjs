@@ -759,6 +759,9 @@ test("#14444 P2: the SSGI upsample skips sky and its taps are explicit level 0",
   const sky = GI.GI_ACC.skyD;
   assert.equal(sky, 0.999999, "not 0.99999: that is under 1 km away and would catch real geometry");
   const [hi] = await glslOf({ gtao: true, ssgi: true }, (P) => [P.composite.matHi]);
+  // The shared centre depth is read when SSGI runs OR a half-size AO upsample needs it (else it would read as sky).
+  const shared = blocksOf(hi).filter((b) => /> 0\.5 \) \|\| \( \w+ && \( nodeUniform\d+ < 0\.5 \) \)/.test(b.cond));
+  assert.deepEqual(shared.map((b) => implicitReads(b.body)), [1], "giOn or (AO live and not full size): one depth read");
   const up = blocksOf(hi).filter((b) => b.cond.includes(`< ${sky}`) && b.cond.includes("> 0.5"));
   assert.equal(up.length, 1, "one gate: giOn and not sky");
   assert.deepEqual([implicitReads(up[0].body), lodReads(up[0].body)], [0, 8], "4 depth + 4 GI, the centre depth is shared");
