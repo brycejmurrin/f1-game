@@ -55,6 +55,7 @@ const LampStreak = (function () {
     IN_S: 0.35, OUT_S: 0.2,  // seconds a light takes to fade in on its slot, and out once it leaves the pick
     KEEP: 1.25,              // score bonus of a light already on a slot: near-equal lamps do not trade places
     CUT: 50,                 // metres the eye moves in one frame that count as a camera cut (snap, no fade)
+    EYE_TOL: 0.05,           // metres: the same eye, float32 matrix rounding included
   });
   const STRIDE = 15;         // frame.lights record (js/lighting/frame-lights.js)
   const { clamp, smoothstep: smooth } = M4;   // js/core/mat4.js (eager, loads first)
@@ -103,15 +104,13 @@ const LampStreak = (function () {
   // ── per-frame pick + pack ────────────────────────────────────────────────
   const _pick = [];          // [score, offset, ahead] triples, reused
   const _view = new Float64Array(4);   // unit view direction and its eye offset
-  /** An env-probe face? It swaps frame.viewProj and eye, not invViewProj, so the pair
-   *  stops being inverses. Not the camera's view: it must not pick or use up the dt. */
+  /** An env-probe face? It swaps frame.eye, not invViewProj, whose eye (the point it
+   *  maps clip (0, 0, 1, 0) to) then disagrees. Not viewProj: in VR that is the union
+   *  frustum of both eyes. A face must not pick or use up the dt. */
   function probeFace(f) {
-    const v = f && f.viewProj, m = f && f.invViewProj;
-    if (!v || !m) return false;
-    const at = (a, i, x, y, z, w) => a[i] * x + a[i + 4] * y + a[i + 8] * z + a[i + 12] * w;
-    const x = at(m, 0, 0.5, 0.5, 0.5, 1), y = at(m, 1, 0.5, 0.5, 0.5, 1), z = at(m, 2, 0.5, 0.5, 0.5, 1), w = at(m, 3, 0.5, 0.5, 0.5, 1);
-    const cw = at(v, 3, x, y, z, w);
-    return !(Math.abs(at(v, 0, x, y, z, w) / cw - 0.5) < 0.05 && Math.abs(at(v, 1, x, y, z, w) / cw - 0.5) < 0.05);
+    const e = f && f.eye, m = f && f.invViewProj;
+    if (!e || !m || !m[11]) return false;
+    return Math.hypot(m[8] / m[11] - e[0], m[9] / m[11] - e[1], m[10] / m[11] - e[2]) > K.EYE_TOL;
   }
   /** View direction and eye offset from frame.invViewProj. */
   function _setView(m, ex, ey, ez) {
@@ -190,7 +189,9 @@ const LampStreak = (function () {
     st.tol = 1.5 + 100 * Math.min(dt, 0.05);
     // A cut snaps; so does a move under a held clock (__apex.renderClock), where no fade can run.
     const moved = Math.hypot(ex - st.ex, ey - st.ey, ez - st.ez);
-    if (!(moved < K.CUT) || (dt === 0 && moved > 0.01)) { dt = Infinity; st.lv.fill(0); }
+    const turned = _setView(frame.invViewProj, ex, ey, ez) ? 1 - (_view[0] * st.vx + _view[1] * st.vy + _view[2] * st.vz) : 0;
+    if (!(moved < K.CUT) || (dt === 0 && (moved > K.EYE_TOL || turned > 1e-6))) { dt = Infinity; st.lv.fill(0); }
+    st.vx = _view[0]; st.vy = _view[1]; st.vz = _view[2];
     st.ex = ex; st.ey = ey; st.ez = ez;
     const n = select(frame, e, nLamps, K.TAILS, _tgt, st), nL = _nLamps;
     _follow(st, 0, K.LAMPS, 0, nL, 0.5, dt);
@@ -228,7 +229,7 @@ const LampStreak = (function () {
    *  per-sector slots, time) and the governor (PerfGov, read at call time). */
   function state() {
     return { buf: new Float32Array(K.MAX * 8), n: 0, fade: 0, t: NaN,
-      slot: new Float32Array(K.MAX * 8), lv: new Float32Array(K.MAX), tol: 0, ex: NaN, ey: NaN, ez: NaN };
+      slot: new Float32Array(K.MAX * 8), lv: new Float32Array(K.MAX), tol: 0, ex: NaN, ey: NaN, ez: NaN, vx: 0, vy: 0, vz: 0 };
   }
   function update(st, frame, mobile, gov, knob) {
     const G = gov || (typeof PerfGov !== "undefined" ? PerfGov : null);

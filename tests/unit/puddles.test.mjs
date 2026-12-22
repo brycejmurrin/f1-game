@@ -389,12 +389,13 @@ test("selection: the player's brake spill is never a tail streak; paint-mode tai
 // ── #14361: the streaks were blown out and jumped while driving ──
 const M4 = vm.runInThisContext("M4");
 /** The camera's invViewProj at (0, 1.5, z), looking along +z. */
-const lookZ = (z) => {
+const lookAlong = (e, d) => {
   const [p, v, vp, inv] = [0, 0, 0, 0].map(() => M4.ident());
-  M4.perspectiveTo(p, 1.1, 2.1, 0.3, 900); M4.lookAtTo(v, [0, 1.5, z], [0, 1.5, z + 1], [0, 1, 0]);
+  M4.perspectiveTo(p, 1.1, 2.1, 0.3, 900); M4.lookAtTo(v, e, [e[0] + d[0], e[1] + d[1], e[2] + d[2]], [0, 1, 0]);
   M4.mulTo(vp, p, v); M4.invertTo(inv, vp);
   return inv;
 };
+const lookZ = (z) => lookAlong([0, 1.5, z], [0, 0, 1]);
 const LAMP_L = 2500;   // a real lamp record's max channel (ePhys, track-lights.js; measured 2300-3900 on Singapore wet night)
 /** Drive a wet phone frame loop; returns the packed level (red) per light, keyed by x|z. */
 function driver(lights, more = {}) {
@@ -437,6 +438,10 @@ test("pick: near-equal lamps do not trade slots, a camera cut and a held clock s
   const held = driver([...rec(3, 8, 20, LAMP_L, 1, 1), ...rec(3, 8, 60, LAMP_L, 1, 1)]); held(0, 0);
   assert.deepEqual([...held(25, 0).keys()], ["3|60"]);
   assert.ok(held(25, 0).get("3|60") > 0);
+  const st = LS.state(), side = rec(60, 8, 5, LAMP_L, 1, 1), f = { lights: [...side, ...rec(-3, 8, 60, LAMP_L, 1, 1)], eye: [0, 1.5, 0], invViewProj: lookZ(0), wetness: 0.9, time: 0 };
+  LS.update(st, f, true, gov(0));
+  LS.update(st, { ...f, invViewProj: lookAlong([0, 1.5, 0], [1, 0, 0]) }, true, gov(0));
+  assert.ok(st.n === 1 && st.buf[0] === 60 && st.buf[4] > 0, "a held clock snaps on a turn too");
 });
 
 test("pick: lamps behind the camera take no slot, and the one just passed fades out", () => {
@@ -598,6 +603,10 @@ test("TLX lit: the streak uniform nodes are registered, follow the wet-night inp
     lit.updateFrame(main);
     assert.equal(U.streakL.array[1].x, level, "no flicker on a probe frame");
   }
+  // VR (xr-boot.js): viewProj is the union cull frustum of both eyes, not the inverse of eye 0's invViewProj.
+  const union = Float32Array.from(vp); union[0] *= 0.7; union[8] += 0.3;
+  for (let t = 5; t <= 6; t += 0.05) lit.updateFrame({ ...main, time: t, viewProj: union, lights: rec(0, 8, 45, 1, 1, 1) });
+  assert.equal(U.streakL.array[0].z, 45, "a VR frame is not taken for a probe face");
   frame.wetness = 0;
   for (let t = 1; t <= 2; t += 0.05) { frame.time = t; lit.updateFrame(frame); }
   assert.equal(U.streakN.value, 0); assert.equal(U.streakW.value, 0, "dry: the block's uniform gate is shut");
@@ -609,5 +618,6 @@ test("TLX lit: the streak uniform nodes are registered, follow the wet-night inp
   renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
   const b = new THREE.WGSLNodeBuilder(m, renderer);
   b.scene = scene; b.camera = cam; b.build();
+  assert.ok(b.fragmentShader.length > 0);
   g.dispose(); m.material.dispose(); renderer.dispose();
 });
