@@ -671,6 +671,48 @@ test("the crash-sentinel floor still cannot be defeated by pinning the resolutio
   assert.equal(PerfGov.tier(), 4, "the sentinel floor must hold even with the resolution pinned");
 });
 
+// #14321: a tab return (platform-session.js visibilitychange) re-arms the crash sentinel with sentinelResume(). It is
+// not a race start, so the frame averages the governor derived before the hide must survive; sentinelArm(true) resets them.
+test("sentinelResume() re-arms the crash sentinel on a tab return without the race-start reset", () => {
+  const ACTIVE = "apex26.raceActive";
+  const hideAndReturn = (back) => {
+    const { PerfGov, scale } = makeGov();   // a phone
+    globalThis.localStorage = makeStorage();
+    PerfGov.sentinelArm(true);
+    assert.equal(localStorage.getItem(ACTIVE), "1", "precondition: the race armed it");
+    feed(PerfGov, () => 33.3, 1200);        // Low Power Mode: the derived floor settles at the 30 fps cap
+    const before = PerfGov.floorMs();
+    assert.ok(Math.abs(before - 33.3) < 0.5 && scale() === 1, `precondition: settled at the cap, floor ${before}, scale ${scale()}`);
+    PerfGov.sentinelArm(false);             // the tab hides
+    assert.equal(localStorage.getItem(ACTIVE), null, "precondition: hiding disarmed it");
+    back(PerfGov);
+    const active = localStorage.getItem(ACTIVE), after = PerfGov.floorMs();
+    let minScale = 1;
+    for (let i = 0; i < 180; i++) { PerfGov.tick(33.3); minScale = Math.min(minScale, scale()); }
+    return { active, before, after, minScale };
+  };
+  const resume = hideAndReturn((g) => g.sentinelResume());
+  assert.equal(resume.active, "1", "a kill after the return must count as a crash");
+  assert.equal(resume.after, resume.before, "the derived frame floor survives the return");
+  assert.equal(resume.minScale, 1, "the same capped frames still cost no resolution");
+  // The contrast: a race start forgets the floor, and the same frames then read as an overload.
+  const arm = hideAndReturn((g) => g.sentinelArm(true));
+  assert.equal(arm.active, "1");
+  assert.equal(arm.after, 16.7, "sentinelArm(true) resets the floor");
+  assert.ok(arm.minScale < 1, "and the governor cuts resolution on the capped clock");
+});
+
+test("sentinelResume() writes nothing on a desktop", () => {
+  const PerfGov = eval(SRC + ";PerfGov");
+  const writes = [];
+  globalThis.window = { __APEX_BUILD: 1 };
+  globalThis.localStorage = { getItem: () => null, setItem: (k) => writes.push("set " + k), removeItem: (k) => writes.push("remove " + k) };
+  PerfGov.init({ isMobile: false, getRenderScale: () => 1, setRenderScale: () => false });
+  writes.length = 0;
+  PerfGov.sentinelResume();
+  assert.deepEqual(writes, []);
+});
+
 test("two crash strikes cap the backend's DPR at 1 at init; one strike or a desktop leaves it alone (#1641)", () => {
   const boot = (strikes, isMobile, after) => {
     globalThis.localStorage = {
