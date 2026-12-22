@@ -3146,18 +3146,18 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           b.rec = -1;
         }
       }
-      // Warm wheels' and shared rival paint's double-sided opaque pipeline (a visible run does not prove the scene
-      // warm compiled it), or `front`: the garage crew's single-sided, unreflected run.
-      let _coProbe = null;
+      // Warm the mirrored runs' pipelines (a visible run does not prove the scene warm did): wheels and shared rival paint, then the
+      // rear lights (car-mesh.js _RL_RUN, #14441; HDR colours = own vertex layout). `front`: the garage crew's unreflected run.
+      const _coProbes = [], _CO_WARM = [[{ doubleSided: true }, 1], [{ roughness: 0.9, specular: 0, noAlphaWrite: true }, 1.75]], _CO_FRONT = [[{}, 1]];
       async function _coWarm(front = false) {
         if (!_coOn || !lit || skipBatches()) return;
-        if (!_coProbe) _coProbe = buildGeometry({ pos: [0, 0, 0, 1, 0, 0, 0, 1, 0], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1], col: [1, 1, 1, 1, 1, 1, 1, 1, 1], idx: [0, 1, 2] });
-        const b = _coRun(_coProbe, !front), m = b.imesh;
-        b.ib.array[0] = b.ib.array[5] = b.ib.array[10] = b.ib.array[15] = 1;
-        setRange0(b.ib, CO_STRIDE); b.ib.needsUpdate = true;
-        m.count = 1; m.visible = true;
-        m.material = materialFor({ doubleSided: !front }, false, 2);
-        try { await renderer.compileAsync(m, camera, scene); } finally { m.visible = false; }
+        for (const [i, [o, c]] of (front ? _CO_FRONT : _CO_WARM).entries()) {
+          const g = _coProbes[i] || (_coProbes[i] = buildGeometry({ pos: [0, 0, 0, 1, 0, 0, 0, 1, 0], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1], col: [c, 1, 1, c, 1, 1, c, 1, 1], idx: [0, 1, 2] }));
+          const b = _coRun(g, !front), m = b.imesh;
+          b.ib.array[0] = b.ib.array[5] = b.ib.array[10] = b.ib.array[15] = 1; setRange0(b.ib, CO_STRIDE); b.ib.needsUpdate = true;
+          m.count = 1; m.visible = true; m.material = materialFor(o, false, 2);
+          try { await renderer.compileAsync(m, camera, scene); } finally { m.visible = false; }
+        }
       }
       function ensureStream(slot, verts) {
         if (slot.geo && slot.cap >= verts) return false;
