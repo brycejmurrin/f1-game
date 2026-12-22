@@ -76,6 +76,9 @@ export const ARCHIVE_NAMES = Object.freeze({
   "garagelivery-fin": "garage-livery-fin", "garagelivery-marks": "garage-livery-marks",
   "garagelivery-cockpit": "garage-livery-cockpit", "garagelivery-wheels": "garage-livery-wheels",
   "garagelivery-running": "garage-livery-running", "garagelivery-helmet": "garage-livery-helmet",
+  "racehud-yellow": "race-hud-yellow", "racehud-vsc": "race-hud-vsc", "racehud-sc": "race-hud-sc",
+  "racehud-redflag": "race-hud-redflag", "racehud-lights": "race-hud-lights", "racehud-pit-near": "race-hud-pit-near",
+  "racehud-pit-armed": "race-hud-pit-armed", "racehud-wet": "race-hud-wet", "racehud-night": "race-hud-night",
 });
 // Archive shots no SCREENS entry opens yet: listed in the plan so the gap is visible, never silently dropped.
 export const ARCHIVE_UNMAPPED = Object.freeze(["pause-quit-confirm"]);
@@ -381,10 +384,15 @@ export async function applyInsets(page, insets) {
 }
 
 export async function captureOpenScreen(page, screen, { insets, requireReady } = {}) {
+  // Before open() too: a cell that freezes its race (racehud-lights) ends the HUD's ticks, so insets that first arrive
+  // after it would never be laid out. In a sweep the previous cell already left them set.
+  await applyInsets(page, insets);
   await screen.open(page, screen.circuit);
   await waitScreenReady(page, screen, { requireReady });
   await applyInsets(page, insets);
   await waitHudFitSettled(page, screen.id);
+  // A passing moment (a flag, a lamp, the pit cue) may have gone during those waits: never file the shot without it.
+  if (screen.shown && !(await page.evaluate(screen.shown, screen.shownArg))) throw new Error(`${screen.id}: its state passed before the shot`);
 }
 
 /** In-race HUD fit settled before a shot (#14061). Past the fit's 3 s backstop plus one settle window;
