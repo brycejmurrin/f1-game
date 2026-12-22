@@ -2,7 +2,7 @@
 
 Kind: measurement · Re-measure-by: 2027-01-15 (re-scan `run_attempt>1` successes on ci.yml; the garage row expires 12-12)
 
-Worker task `quarantine-hygiene` for the CI and process review (`docs/notes/CI-PROCESS-REVIEW-2026-12-03.md`, PR
+Worker task `quarantine-hygiene` for the CI and process review (`docs/archive/notes/CI-PROCESS-REVIEW-2026-12-03.md`, PR
 #8353): row 2 and three next-in-line rows. Tree: deploy tip `85f2ecbf`.
 
 ## 1. Quarantine expiry judged on the commit date
