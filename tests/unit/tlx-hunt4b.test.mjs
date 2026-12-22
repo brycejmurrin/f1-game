@@ -781,6 +781,7 @@ test("A-P1: no SSAO / contact / godray / SSR / flare input -> the depth is not n
   assert.ok(offSun.visible && offSun.flare > 0, "fixture: in front and bright, so only the screen bound decides");
   assert.ok(Math.abs(offSun.ndcx) > 1, "fixture: off screen");
   assert.equal(post.needsDepth(OFF, DAY_OFF), false, "a sun in front but off screen: the flare never taps depth");
+  assert.equal(post.needsDepth(OFF, { ...DAY, sunDir: [0, 0.3, 0.95] }), false, "a day sun behind the camera: no tap");
   assert.equal(post.needsDepth({ ...OFF, ssao: 0.5 }, { ...NIGHT, invProj: null }), false, "no invProj: SSAO cannot run");
 });
 
