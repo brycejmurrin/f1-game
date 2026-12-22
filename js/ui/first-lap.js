@@ -19,6 +19,7 @@ const MEDAL_LABEL = { platinum: "PLATINUM", gold: "GOLD", silver: "SILVER", bron
 const TICK_MS = 200;
 const BAIL_TICKS = 50;                   // ~10 s back on the title with no race seen: startRace bailed or was quit
 const THROTTLE_ON = 0.1;
+const SWAP_MS = 16, SWAP_TRIES = 60;     // ~1 s for the select swap (select-screen.js vt applies it within 60 ms)
 
 function maskOf(store) {
   let v = 0;
@@ -83,6 +84,7 @@ function create(G, deps) {
   const store = G && G.store;
   const now = d.now || (() => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()));
   const every = d.setInterval || ((fn, ms) => setInterval(fn, ms));
+  const later = d.setTimeout || ((fn, ms) => setTimeout(fn, ms));
   const unevery = d.clearInterval || ((id) => clearInterval(id));
   const verdict = decide(store, loc);
   const api = { verdict, quickLap, showAll, state: () => phase, result: () => result };
@@ -158,9 +160,16 @@ function create(G, deps) {
     lap0 = last0 = throttleS = result = null; seenRace = false; menuTicks = 0;
     // The real TIME TRIAL entry (title-flow openTimeTrial: mode, free-play selection, circuit), then GO at once.
     d.openTimeTrial(false, { track: preset.trackId });
-    G.startRace();
+    startAfterSwap(SWAP_TRIES);
     timer = every(tick, TICK_MS);
     Log.info("ui", "FirstLap quick lap " + preset.trackId);
+  }
+  /** On desktop a view transition shows the select screen a few frames late. On a loaded circuit the race's menu sweep
+   *  ran before it, and the screen then opened over the race (#14360). Phones swap at once, so the start stays in the tap. */
+  function startAfterSwap(tries) {
+    const menu = menuEl();   // the swap hides the title around it
+    if (menu && menu.closest && !menu.closest("[hidden]") && tries > 0) { later(() => startAfterSwap(tries - 1), SWAP_MS); return; }
+    G.startRace();
   }
   function stop() { if (timer) unevery(timer); timer = 0; }
   function tick() {
