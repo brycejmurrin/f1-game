@@ -33,7 +33,8 @@ Session rules (numbers are cited repo-wide; a (hook) rule's refusal says what to
 7. A timeout on a busy box measures the box; triage: skill `check-changes` `references/triage.md`.
 8. On CI, `cancelled` with zero failures is a timeout until proven otherwise, except a designed cancel:
    a newer run in a `cancel-in-progress` group replaced it (a draft's run and its
-   `ready_for_review` run share a group, so the flip cancels the first on the same `head_sha`).
+   `ready_for_review` run share a group, so the flip cancels the first on the same `head_sha`), or the PR closed
+   (`ci-cancel-on-close.yml`).
 9. Never widen a tolerance or skip a test to get green. A pass that needed a retry or re-run is a red: name it in
    the PR (quarantine by name in `tests/data/flaky-quarantine.json`). Stopping with unverified groups named beats guessing; the same test red 3 runs is a stop (skill `check-changes`).
 10. A subagent never starts a browser (hooks: `bash-guard.sh`, `mcp-browser-guard.sh`; Claude Code only).

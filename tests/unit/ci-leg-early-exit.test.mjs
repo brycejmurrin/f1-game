@@ -141,6 +141,15 @@ test("same-head reopen ignores old and ambiguous same-second CI, then watches a 
   assert.equal(got.calls.some((args) => args[1].includes("/runs/777/attempts/2/jobs")), true);
 });
 
+test("#13154 F5 R5: --watch polls once a minute by default", () => {
+  let t = 0;
+  const waits = [];
+  const got = watchRun({ env: { ...env, PR_ACTION: "synchronize" }, pr: "9", read: () => null, run: () => ({ status: 1 }), sleep: (ms) => { waits.push(ms); t += ms; }, now: () => t, log() {} });
+  assert.equal(got.act, "wait");
+  assert.deepEqual([...new Set(waits)], [60_000]);
+  assert.equal(waits.length, 25, "the 25 min bound is unchanged");
+});
+
 test("ordinary opens and synchronize events still kick the current PR attempt", () => {
   for (const action of ["opened", "synchronize"]) {
     const row = ci({ created_at: iso });

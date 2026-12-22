@@ -618,6 +618,18 @@
       "line": "assert.match(tallTabs.decls.get(\"grid-template-columns\") || \"\", /repeat\\(3,\\s*minmax\\(0,\\s*1fr\\)\\)/,",
       "removed": true,
       "reason": "#13930: the portrait 3-column tab grid is replaced by the one-row strip; the same test asserts no portrait .dh-tabs grid rule and the --tap-paint floor on portrait tabs"
+    },
+    {
+      "file": "tests/unit/ai-drive.test.mjs",
+      "line": "assert.ok(gain(0.05) < 1.075 && gain(0.004) > 1.25, \"slow corners barely move, fast ones carry the wings\");",
+      "to": 1.075,
+      "reason": "Bryce's pick 1a, PR #14294 comment 7961256818: the 18.25 / 1.88 grip pair (#14132) gives +7.36 %"
+    },
+    {
+      "file": "tests/unit/quali-pace-parity-vm.test.mjs",
+      "line": "const TOL = 0.035;",
+      "to": 0.035,
+      "reason": "Bryce's pick 3a, PR #14294 comment 7961256818: Monaco 3.3 % at PACE 0.44, Monza 3.4 % at 1.34; #14433 brings it back to 0.03"
     }
   ]
 }

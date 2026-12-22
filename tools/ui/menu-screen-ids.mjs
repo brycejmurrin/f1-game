@@ -23,6 +23,8 @@ export const SCREEN_IDS = Object.freeze([
   "audioset-music", "audioset-sound", "audioset-radio", "audioset-announcer", "audioset-engine",
   "audioset-tracks", "settingsdriving-aids", "settingsdriving-braking", "settingsdisplay-hud",
   "settingsdisplay-metrics", "settingsdisplay-camfeel", "settingsdisplay-cockpit", "advanced-more",
+  "settingsappearance-general", "settingsappearance-pausemenu", "settingsappearance-titlescreen",
+  "settingscredits-software", "settingscredits-fonts", "settingscredits-assets",
   "settings-search", "garagelivery-quick", "garagelivery-body", "garagelivery-cover", "garagelivery-wings",
   "garagelivery-fin", "garagelivery-marks", "garagelivery-cockpit", "garagelivery-wheels",
   "garagelivery-running", "garagelivery-helmet", "racehud-campicker",
@@ -30,9 +32,11 @@ export const SCREEN_IDS = Object.freeze([
   "lightingtuner-atmosphere", "lightingtuner-road-reflections", "lightingtuner-car", "lightingtuner-sky-weather",
   "lightingtuner-image-colour", "lightingtuner-fx",
   "cameratuner-chase", "cameratuner-cockpit", "cameratuner-tcam",
+  "cameratuner-presets", "cameratuner-comfort",
   "garagetune-presets", "garage-camera", "customize-paint", "trackdesigner-library", "trackdesigner-howto",
+  "trackdesigner-scenery", "trackdesigner-delete", "settingsappearance-arrange",
   "photostudio-review", "photostudio-frame",
-  "settingsfiles-load", "careerhub-hire", "career-slots-filled", "careerhistory-filled", "careeroffers-preview",
+  "settingsfiles-load", "careerhub-hire", "career-slots-filled", "career-import", "career-ended", "careerhistory-filled", "careeroffers-preview",
 ]);
 
 export function listScreenIds() {

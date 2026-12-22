@@ -420,9 +420,13 @@ test("under the safety car, passing a healthy car warns and passing a car being 
     const L = G.track.total;
     // Put the player DELTA metres in front of the car directly ahead of it,
     // short of the next one, on that car's lap and speed.
-    const passNext = (prep) => {
+    const carsAhead = () => G.cars.filter((c) => c !== G.player && !c.retired && !c.finished && c.prog > G.player.prog).sort((a, b) => a.prog - b.prog);
+    const passNext = async (prep) => {
       const p = G.player;
-      const ahead = G.cars.filter((c) => c !== p && !c.retired && !c.finished && c.prog > p.prog).sort((a, b) => a.prog - b.prog);
+      // The next two can run side by side (1.5 m apart, #14132): wait until there is room to pass one alone.
+      const room = await game.stepUntil(() => { const [a, b] = carsAhead(); return !!b && b.prog - a.prog > 8; }, { maxSteps: 60 * 30 });
+      assert.ok(room.ok, "the next two cars ahead are more than 8 m apart");
+      const ahead = carsAhead();
       assert.ok(ahead.length >= 2, "two cars ahead of the player");
       const [t, t2] = ahead;
       // Moving: well above stricken()'s "all but stopped" line (vTop × 0.05).
@@ -435,13 +439,14 @@ test("under the safety car, passing a healthy car warns and passing a car being 
       p.lap = t.lap; p.prog = t.prog + delta;
       game.step(1);
       assert.ok(p.prog > t.prog, "the player is ahead of the target after the step");
+      assert.ok(p.prog < t2.prog, "and has not passed the car beyond it");
       const warns = game.sandbox.Log.records({ ns: "game", since }).filter((r) => /Caution pass warn/.test(r.msg));
       return { t, warns, owed: apex.caution().owed, owedBefore };
     };
-    const rescued = passNext((t) => { t.rescueT = 2; });
+    const rescued = await passNext((t) => { t.rescueT = 2; });
     assert.equal(rescued.warns.length, 0, "a car being rescued as stuck (rescueT > 0.25) may be passed under the SC");
     assert.equal(rescued.owed, rescued.owedBefore, "…and nothing is owed for it");
-    const healthy = passNext();
+    const healthy = await passNext();
     assert.equal(healthy.t.rescueT || 0, 0, "the second target is healthy");
     assert.equal(healthy.warns.length, 1, "passing a healthy car under the SC raises the give-back warning");
     assert.equal(healthy.owed, healthy.owedBefore + 1, "one place is owed");

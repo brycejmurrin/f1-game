@@ -18,7 +18,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const read = (rel) => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
-function rig({ safe = true, state = "menu", cover = false, persist, reloadedTo = null } = {}) {
+function rig({ safe = true, state = "menu", cover = false, persist, reloadedTo = null, now } = {}) {
   let navigations = 0, replaced = null, persisted = 0;
   const w = { safe, state, cover };
   const store = new Map(reloadedTo ? [["apex26.shellReloadedTo", String(reloadedTo)]] : []);
@@ -35,7 +35,7 @@ function rig({ safe = true, state = "menu", cover = false, persist, reloadedTo =
   vm.runInContext(read("js/ui/update-check.js"), sb, { filename: absSrc("js/ui/update-check.js") });
   const UC = vm.runInContext("UpdateCheck", sb);
   const u = UC.create({
-    guardOk: () => true, fetch: async () => ({ ok: true, json: async () => ({ build: 105 }) }),
+    now, guardOk: () => true, fetch: async () => ({ ok: true, json: async () => ({ build: 105 }) }),
     inRace: () => w.state === "race" || w.state === "count", state: () => w.state,
     cover: () => ({ hidden: !w.cover }), chip: () => chip, safe: (asked) => (typeof w.safe === "function" ? w.safe(asked) : w.safe),
     persist: () => { persisted++; return persist?.(); },
@@ -166,4 +166,51 @@ test("platform-session's safe(asked): menu state, no friend session or RACE A FR
     Object.assign(s, { state: "menu", net: false, friend: true, top: "overlay", active: false, open: [] }, over);
     assert.equal(safe(asked), want, why);
   }
+});
+
+// #14172 r3: one reload per tap burst.
+function tapRig({ safe = () => true, persist, now } = {}) {
+  const h = rig({ safe, persist, now });
+  h.u.markReady(105);
+  return h;
+}
+
+test("a double tap on the chip persists once and reloads once, before and after the navigation starts", async () => {
+  const h = tapRig();
+  assert.deepEqual(await Promise.all([h.u.apply(), h.u.apply()]), [true, true]);
+  assert.equal(await h.u.apply(), true, "a late second tap, while the page is still unloading");
+  assert.deepEqual([h.persisted, h.navigations], [1, 1]);
+});
+
+test("a tap that joins an automatic reload is honoured even when the page is no longer safe for an automatic one", async () => {
+  let ok = true, release;
+  const h = tapRig({ safe: () => ok, persist: () => new Promise((r) => { release = r; }) });
+  const auto = h.u.apply(false);
+  await flush();
+  ok = false;
+  const tap = h.u.apply();
+  release();
+  assert.deepEqual(await Promise.all([auto, tap]), [true, true]);
+  assert.deepEqual([h.persisted, h.navigations], [1, 1]);
+});
+
+test("a refused apply() does not lock the next one out", async () => {
+  const h = tapRig();
+  h.w.state = "race";
+  assert.equal(await h.u.apply(), false);
+  h.w.state = "menu";
+  assert.equal(await h.u.apply(), true);
+  assert.deepEqual([h.persisted, h.navigations], [1, 1]);
+});
+
+test("a navigation that died can be retried by a tap once the hold has passed", async () => {
+  let clock = 1e6;
+  const h = tapRig({ now: () => clock });
+  await h.u.apply();
+  clock += 9_000;
+  await h.u.apply();
+  assert.equal(h.navigations, 1, "still held");
+  clock += 2_000;
+  assert.equal(await h.u.apply(), true);
+  assert.deepEqual([h.persisted, h.navigations], [2, 2]);
 });

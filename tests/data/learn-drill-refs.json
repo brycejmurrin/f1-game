@@ -13,31 +13,31 @@
       },
       {
         "duty": 0.95,
-        "closed": 15.96,
+        "closed": 15.86,
         "clean": true,
         "reason": ""
       },
       {
         "duty": 0.9,
-        "closed": 16.44,
+        "closed": 16.98,
         "clean": true,
         "reason": ""
       },
       {
         "duty": 0.85,
-        "closed": 15.72,
+        "closed": 16.45,
         "clean": true,
         "reason": ""
       },
       {
         "duty": 0.8,
-        "closed": 16.1,
+        "closed": 16.99,
         "clean": false,
         "reason": "left the track"
       },
       {
         "duty": 0.75,
-        "closed": 16.19,
+        "closed": 16.71,
         "clean": false,
         "reason": "left the track"
       },
@@ -55,7 +55,7 @@
       },
       {
         "duty": 0.6,
-        "closed": 7.87,
+        "closed": 7.86,
         "clean": false,
         "reason": "dropped out of the wake"
       },
@@ -129,7 +129,7 @@
     "tiers": {
       "bronze": 7.1,
       "silver": 9.2,
-      "gold": 15.7,
+      "gold": 15.8,
       "goldClean": true
     }
   },
@@ -142,7 +142,7 @@
         "variant": "vline",
         "script": "vline",
         "args": [],
-        "value": 42.1,
+        "value": 42.5,
         "clean": true,
         "reason": "",
         "gateS": 17.82
@@ -151,7 +151,7 @@
         "variant": "trail",
         "script": "trail",
         "args": [],
-        "value": 47.6,
+        "value": 49.5,
         "clean": true,
         "reason": "",
         "gateS": 17.62
@@ -160,7 +160,7 @@
         "variant": "free",
         "script": "free",
         "args": [],
-        "value": 42.2,
+        "value": 42.6,
         "clean": true,
         "reason": "",
         "gateS": 17.72
@@ -171,7 +171,7 @@
         "args": [
           27
         ],
-        "value": 43.5,
+        "value": 43.9,
         "clean": true,
         "reason": "",
         "gateS": 17.82
@@ -182,7 +182,7 @@
         "args": [
           31
         ],
-        "value": 40.7,
+        "value": 41.2,
         "clean": true,
         "reason": "",
         "gateS": 17.82
@@ -193,7 +193,7 @@
         "args": [
           33
         ],
-        "value": 39.6,
+        "value": 40.1,
         "clean": true,
         "reason": "",
         "gateS": 17.72
@@ -206,7 +206,7 @@
           8,
           128
         ],
-        "value": 46.4,
+        "value": 47.5,
         "clean": true,
         "reason": "",
         "gateS": 17.52
@@ -219,7 +219,7 @@
           16,
           128
         ],
-        "value": 46.6,
+        "value": 48.2,
         "clean": true,
         "reason": "",
         "gateS": 17.52
@@ -228,32 +228,32 @@
         "variant": "trail",
         "script": "trail",
         "args": [
-          33,
+          32,
           8,
           128
         ],
-        "value": 45.5,
+        "value": 47,
         "clean": true,
         "reason": "",
-        "gateS": 17.42
+        "gateS": 17.52
       },
       {
         "variant": "trail",
         "script": "trail",
         "args": [
-          33,
+          32,
           16,
           128
         ],
-        "value": 44.6,
+        "value": 49.8,
         "clean": true,
         "reason": "",
-        "gateS": 17.52
+        "gateS": 17.62
       }
     ],
     "tiers": {
-      "silver": 44,
-      "gold": 47
+      "silver": 45,
+      "gold": 49
     }
   },
   "tyre-heat": {
@@ -275,43 +275,43 @@
       },
       {
         "pace": 1.05,
-        "inWindow": 87.5,
+        "inWindow": 88.1,
         "clean": true,
         "reason": ""
       },
       {
         "pace": 1,
-        "inWindow": 83.9,
+        "inWindow": 84.5,
         "clean": true,
         "reason": ""
       },
       {
         "pace": 0.95,
-        "inWindow": 80.3,
+        "inWindow": 80.6,
         "clean": true,
         "reason": ""
       },
       {
         "pace": 0.9,
-        "inWindow": 65.4,
+        "inWindow": 65.7,
         "clean": true,
         "reason": ""
       },
       {
         "pace": 0.85,
-        "inWindow": 45.7,
+        "inWindow": 46.5,
         "clean": true,
         "reason": ""
       },
       {
         "pace": 0.8,
-        "inWindow": 22.9,
+        "inWindow": 23.2,
         "clean": true,
         "reason": ""
       },
       {
         "pace": 0.75,
-        "inWindow": 2.6,
+        "inWindow": 2.8,
         "clean": true,
         "reason": ""
       },
@@ -335,8 +335,8 @@
       }
     ],
     "tiers": {
-      "bronze": 55.5,
-      "silver": 84.8,
+      "bronze": 56.1,
+      "silver": 85.4,
       "gold": 90.3,
       "goldClean": true,
       "allClean": true
@@ -361,25 +361,25 @@
         "variant": "early",
         "counted": true,
         "miss": 1.37,
-        "vMin": 22.58,
-        "vExit": 44.71,
-        "gateS": 25.68
+        "vMin": 22.45,
+        "vExit": 44.7,
+        "gateS": 25.7
       },
       {
         "variant": "geometric",
         "counted": true,
         "miss": 0.95,
-        "vMin": 24,
-        "vExit": 44.56,
-        "gateS": 24.94
+        "vMin": 23.89,
+        "vExit": 44.52,
+        "gateS": 24.97
       },
       {
         "variant": "late",
         "counted": true,
         "miss": 0.83,
-        "vMin": 30.12,
-        "vExit": 45.43,
-        "gateS": 23.6
+        "vMin": 30.27,
+        "vExit": 45.49,
+        "gateS": 23.57
       }
     ],
     "tiers": {
@@ -532,51 +532,51 @@
     "runs": [
       {
         "offset": 0,
-        "value": 88.8,
+        "value": 87,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 0.5,
-        "value": 89.8,
+        "value": 88.2,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 1,
-        "value": 91.1,
+        "value": 89.8,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 1.5,
-        "value": 92.6,
+        "value": 91.4,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 2,
-        "value": 94,
+        "value": 93,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 2.5,
-        "value": 95.3,
+        "value": 94.6,
         "clean": true,
         "reason": ""
       },
       {
         "offset": 3,
-        "value": 96.7,
+        "value": 96.2,
         "clean": true,
         "reason": ""
       }
     ],
     "tiers": {
-      "bronze": 88.8,
-      "silver": 91.4,
-      "gold": 94,
+      "bronze": 87,
+      "silver": 90,
+      "gold": 93,
       "goldClean": true,
       "allClean": true
     }
@@ -621,7 +621,7 @@
       {
         "mode": "groove",
         "off": 2,
-        "share": 71.92,
+        "share": 71.97,
         "seconds": 70.42,
         "clean": true,
         "medal": "bronze"
@@ -629,7 +629,7 @@
       {
         "mode": "groove",
         "off": -2,
-        "share": 78.04,
+        "share": 78.06,
         "seconds": 70.52,
         "clean": true,
         "medal": "silver"
@@ -637,7 +637,7 @@
       {
         "mode": "groove",
         "off": 3,
-        "share": 54.59,
+        "share": 54.62,
         "seconds": 70.42,
         "clean": true,
         "medal": null
@@ -694,25 +694,25 @@
         "fix": null
       },
       "early": {
-        "value": 0.193,
+        "value": 0.194,
         "clean": true,
         "reason": "",
         "medal": "silver",
-        "total": 0.204,
+        "total": 0.208,
         "window": {
-          "from": 60,
-          "to": 160,
-          "loss": 0.193
+          "from": 90,
+          "to": 190,
+          "loss": 0.194
         },
         "cause": "brake",
         "fix": null
       },
       "picked": {
         "medal": "silver",
-        "value": 0.193
+        "value": 0.194
       },
       "fix": {
-        "value": 0.193,
+        "value": 0.194,
         "clean": true,
         "reason": "",
         "medal": "gold",
@@ -724,7 +724,7 @@
         },
         "cause": null,
         "fix": {
-          "won": 0.193,
+          "won": 0.194,
           "frac": 1,
           "faster": true
         }
@@ -734,16 +734,16 @@
         "clean": true,
         "reason": "",
         "medal": null,
-        "total": 0.355,
+        "total": 0.354,
         "window": {
           "from": 130,
           "to": 230,
-          "loss": 0.369
+          "loss": 0.367
         },
         "cause": "throttle",
         "fix": {
-          "won": 0.193,
-          "frac": 1,
+          "won": 0.184,
+          "frac": 0.948,
           "faster": false
         }
       }
@@ -781,7 +781,7 @@
       {
         "plan": "manual/deploy/manual",
         "kmh": 203.2,
-        "lapS": 120.82,
+        "lapS": 120.92,
         "netMJ": 1.222,
         "clean": true,
         "reason": ""
@@ -790,14 +790,14 @@
         "plan": "manual/deploy/deploy",
         "kmh": 203.6,
         "lapS": 120.62,
-        "netMJ": -0.673,
+        "netMJ": -0.693,
         "clean": false,
-        "reason": "borrowed 0.67 MJ"
+        "reason": "borrowed 0.69 MJ"
       },
       {
         "plan": "manual/deploy/save",
         "kmh": 203.2,
-        "lapS": 120.82,
+        "lapS": 120.92,
         "netMJ": 1.222,
         "clean": true,
         "reason": ""
@@ -852,7 +852,7 @@
       },
       {
         "plan": "deploy/deploy/manual",
-        "kmh": 203.3,
+        "kmh": 203.2,
         "lapS": 120.82,
         "netMJ": 1.93,
         "clean": true,
@@ -860,7 +860,7 @@
       },
       {
         "plan": "deploy/deploy/deploy",
-        "kmh": 203.8,
+        "kmh": 203.7,
         "lapS": 120.52,
         "netMJ": -0.632,
         "clean": false,
@@ -868,7 +868,7 @@
       },
       {
         "plan": "deploy/deploy/save",
-        "kmh": 203.3,
+        "kmh": 203.2,
         "lapS": 120.82,
         "netMJ": 1.93,
         "clean": true,
@@ -925,7 +925,7 @@
       {
         "plan": "save/deploy/manual",
         "kmh": 203.2,
-        "lapS": 120.82,
+        "lapS": 120.92,
         "netMJ": 1.222,
         "clean": true,
         "reason": ""
@@ -934,14 +934,14 @@
         "plan": "save/deploy/deploy",
         "kmh": 203.6,
         "lapS": 120.62,
-        "netMJ": -0.673,
+        "netMJ": -0.693,
         "clean": false,
-        "reason": "borrowed 0.67 MJ"
+        "reason": "borrowed 0.69 MJ"
       },
       {
         "plan": "save/deploy/save",
         "kmh": 203.2,
-        "lapS": 120.82,
+        "lapS": 120.92,
         "netMJ": 1.222,
         "clean": true,
         "reason": ""
@@ -973,8 +973,8 @@
     ],
     "tiers": {
       "bronze": 202.2,
-      "silver": 202.6,
-      "gold": 203,
+      "silver": 202.5,
+      "gold": 202.9,
       "goldClean": true,
       "cleanRequired": true
     }
@@ -1093,29 +1093,32 @@
   },
   "stint": {
     "how": "node tests/helpers/stint-drill-vm.mjs --write: the stint drill, one boot, one call per round; each round's REAL, WEAR-ONLY (tank held) and FUEL-ONLY (set frozen) branches run by DrillFork over the 10-lap stint",
-    "metric": "least-squares slope of your car's lap times, s/lap, laps 2-10 of each branch (js/learn-drills/stint.js roundOf); a round is right when the pick names the REAL slope's sign",
-    "rule": "medals count right calls: bronze 1, silver 2, gold 3; deterministic, so no noise band (#6559 decision 4)",
+    "metric": "least-squares slope of your car's lap times, s/lap, laps 2-10 of each branch, and the lap where tyre loss overtakes fuel gain relative to lap 2",
+    "rule": "bronze for the right signs, silver within 50% and two laps, gold within 25% and one lap, on every compound",
     "rounds": [
       {
         "id": "soft",
         "best": "slower",
-        "real": 0.936,
-        "wear": 1.011,
-        "fuel": -0.103
+        "real": 1.038,
+        "wear": 1.131,
+        "fuel": -0.071,
+        "crossing": null
       },
       {
         "id": "medium",
         "best": "slower",
-        "real": 0.128,
-        "wear": 0.218,
-        "fuel": -0.075
+        "real": 0.145,
+        "wear": 0.249,
+        "fuel": -0.064,
+        "crossing": null
       },
       {
         "id": "hard",
         "best": "slower",
-        "real": 0.106,
-        "wear": 0.197,
-        "fuel": -0.048
+        "real": 0.129,
+        "wear": 0.204,
+        "fuel": -0.034,
+        "crossing": null
       }
     ],
     "tiers": {

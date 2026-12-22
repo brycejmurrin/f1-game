@@ -254,7 +254,7 @@ const AeroDrill = (function () {
   // The Aero Lab's medal tiers, in metres closed on the rival (the best approach from the 24 m start). Derived from
   // 20 VM runs (tests/data/learn-drill-refs.json, pinned by tests/unit/drill-aero-medals-vm.test.mjs): bronze is their median,
   // silver the furthest a run got before it dropped out of the wake, gold the shortest clean finish in the wake.
-  const AERO_MEDALS = Object.freeze({ bronze: 7.1, silver: 9.2, gold: 15.7, goldClean: true });
+  const AERO_MEDALS = Object.freeze({ bronze: 7.1, silver: 9.2, gold: 15.8, goldClean: true });
 
   /** A5 (#6555): the grip the wake costs this car now, in whole %: 1 − wakeAeroGrip / clearGrip, the share
    *  player-forces actually took (#12434: the wake comes off the aero term only, so the raw 1 − _dirtyAirMul
@@ -307,7 +307,7 @@ const AeroDrill = (function () {
         "The run ends at 8 m, on a pass, out of the wake past 34 m, or after 45 s.",
       ],
       scoring: "Metres of gap closed.",
-      tiers: { bronze: "7.1 m closed", silver: "9.2 m closed", gold: "15.7 m closed on a clean run" },
+      tiers: { bronze: "7.1 m closed", silver: "9.2 m closed", gold: "15.8 m closed on a clean run" },
       variants: { classic: "Classic air: the classic wake.", cfd: "CFD air: the same start in the CFD wake." },
     },
     setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "real" },

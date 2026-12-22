@@ -23,7 +23,7 @@ const GripDrill = (function () {
   const LEAD_M = 650;        // the start, metres before the apex: flat out, then the whole braking zone
   // Tiers from the VM reference runs (tests/data/learn-drill-refs.json "grip", #6559 §1e rule 4): silver = their
   // median clean rim use, gold = the best clean one; pinned by tests/unit/drill-grip-vm.test.mjs.
-  const MEDALS = Object.freeze({ silver: 44, gold: 47, goldGateS: 0.15 });
+  const MEDALS = Object.freeze({ silver: 45, gold: 49, goldGateS: 0.15 });
   const VARIANTS = Object.freeze([
     { id: "vline", label: "V-line", task: "Brake hard in a straight line, release, then turn" },
     { id: "trail", label: "Trail", task: "Turn in while you bleed the brake off" },
@@ -190,7 +190,7 @@ const GripDrill = (function () {
           "Going off, contact, a lock over 0.3 s or a spin fails the run.",
         ],
         scoring: "Percent of the grip circle's rim you use.",
-        tiers: { bronze: "A clean run", silver: "44 % rim use", gold: "47 % rim use + the gate within 0.15 s of your best TRAIL run" },
+        tiers: { bronze: "A clean run", silver: "45 % rim use", gold: "49 % rim use + the gate within 0.15 s of your best TRAIL run" },
         variants: { vline: "V-line: brake hard in a straight line, release, then turn.", trail: "Trail: turn in while you bleed the brake off.", free: "Free: your own way. Ride the rim of the circle." },
       },
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },

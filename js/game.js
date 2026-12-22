@@ -5497,15 +5497,15 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // the larger radius the line buys), off it the road's — so a car fighting
     // off-line is slower through the corner, as a real one is. Or on the line 0.4 s back: through fast esses
     // the yaw budget trails the line by 2-6 m at 245 km/h, and read as off-line it braked for the road (#8470).
-    const onLine = Math.abs(TrackLine.at(track, c.s).x - c.x) < 1.5 || Math.abs(TrackLine.at(track, c.s - c.speed * 0.4).x - c.x) < 1.5;
+    // The line PASSING OVER the car within that 0.4 s counts too: at the Ascari exit it swept from 3.2 m one side to 1.7 m the other and HARD braked for the road (#14132).
+    const e0 = TrackLine.at(track, c.s).x - c.x, e1 = TrackLine.at(track, c.s - c.speed * 0.4).x - c.x, onLine = e0 * e1 < 0 || Math.abs(e0) < 1.5 || Math.abs(e1) < 1.5;
     // EVERY NODE, NODE-ALIGNED — not every 14 m from the car. A 14 m stride
     // anchored on c.s slid across the 4 m curvature nodes as the car moved, so
     // the sample set (and the min over it) changed every frame and the brake
     // target stepped: throttle/brake chatter at every corner entry. Anchored
     // on the nodes, the window gains one node ahead and drops one behind per
     // node travelled, and the target moves as smoothly as the LUT.
-    const dsN = track.total / track.n;
-    const directLook = look / dsN + 2 <= AI_LOOK_CAP;   // conservative capacity bound; unusual dense tracks retain the pooled path
+    const dsN = track.total / track.n, directLook = look / dsN + 2 <= AI_LOOK_CAP;   // conservative capacity bound; unusual dense tracks retain the pooled path
     if (!directLook) AiDrive.beginLook();
     // FROM THE CAR, not 12 m ahead of it. The old floor meant the nearest
     // sample sat 12 m away, and brakeTarget's entry speed for a sample is
@@ -5537,8 +5537,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
       const kk = Tracks.curvature(track, ss);
       const ak = Math.abs(kk);
       if (ak > kMax) kMax = ak;
-      const lkV = onLine ? TrackLine.pathK(track, ss) : kk;
-      const line = onLine ? TrackLine.at(track, ss) : null;
+      const lkV = onLine ? TrackLine.pathK(track, ss) : kk, line = onLine && TrackLine.at(track, ss);
       // Positive relative bank supports this turn (+k is left, +roll raises the right edge).
       const lkB = Math.sign(lkV) * Tracks.bankAngle(track, ss, line ? line.x * line.w : 0);
       const lkM = AiDrive.bankGrip(lkB);

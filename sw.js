@@ -2597,7 +2597,11 @@ self.addEventListener("fetch", (event) => {
   // A bare request only: an explicit query is the caller's own key.
   const assetKey = !DEV_HOST && !url.search ? assetHashKey(url) : null;
   const key = assetKey || req;
+  // The lazy loader's SRI probe (`&probe=1`) asks what the NETWORK holds now: never answered from a
+  // cache, never filed (#14172 r6).
+  const probe = url.searchParams.has("probe");
   const remember = (res, verified = false) => {
+    if (probe) return;
     const copy = res.clone();
     cacheWrite = (async () => {
       if (!verified) await verifyHashedResponse(key, copy);
@@ -2619,7 +2623,7 @@ self.addEventListener("fetch", (event) => {
     }
     const found = {};
     // A throwing learn-script lookup (shell .text(), URL parse) falls back like a miss (#11567 S2).
-    const cached = await matchLearnScript(url).catch(() => undefined) || await matchPreferCurrent(key, undefined, found);
+    const cached = probe ? null : await matchLearnScript(url).catch(() => undefined) || await matchPreferCurrent(key, undefined, found);
     if (cached) {
       if (found.name) { const copy = cached.clone(); cacheWrite = promoteHit(key, copy, found.name).catch(noteCacheWriteFail); }
       return cached;
@@ -2637,7 +2641,7 @@ self.addEventListener("fetch", (event) => {
         try { await verifyHashedResponse(req, res); } catch (_) {
           // A REFUSED HASH IS PERMANENT (#10319): the lazy loader's SRI probe (`&probe=1`)
           // gets a 409, not the error a dropped connection gives, so it stops retrying.
-          return url.searchParams.has("probe") ? new Response(null, { status: 409, statusText: "Content hash mismatch" }) : Response.error();
+          return probe ? new Response(null, { status: 409, statusText: "Content hash mismatch" }) : Response.error();
         }
         remember(res, true);
       }

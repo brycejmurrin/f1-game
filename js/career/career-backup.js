@@ -553,7 +553,13 @@ const CareerBackup = (function () {
   }
   function cleanBadges(raw) {
     const r = plain(raw);
-    return { v: 1, got: idMap(r.got, 200, (v) => { const n = num(v, 1, 8.64e15); return n == null ? undefined : n; }) };
+    const out = { v: 1, got: idMap(r.got, 200, (v) => { const n = num(v, 1, 8.64e15); return n == null ? undefined : n; }) };
+    // BEST OVERTAKE (Badges.noteClimb): a whole number of places no grid can exceed, else absent.
+    const c = isObj(r.climb) ? plain(r.climb) : null;
+    if (c && Number.isInteger(c.gained) && c.gained > 0 && c.gained < 100) {
+      out.climb = { gained: c.gained, trackId: typeof c.trackId === "string" ? c.trackId.slice(0, 64) : "", ts: num(c.ts, 0, 8.64e15) || 0 };
+    }
+    return out;
   }
   function cleanBest(v) { const n = num(v, 0, 1e6); return n && n > 0 ? n : null; }
   function cleanDayEntry(raw, nested) {

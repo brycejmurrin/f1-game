@@ -15,12 +15,13 @@ import { plan, toShell, SCOPED, RUN_ALL_PATHS, ALWAYS_ON_TOPICAL, THINNED_VM, to
 import { COMMENT_ONLY_REASON, commentOnlyDiff } from "../../tools/ci/pick-tests.mjs";
 import { filesFor, runGroup } from "../../tools/ci/run-group.mjs";
 import { spawnSync } from "node:child_process";
-import { nodeGroupPhases, fileVerdicts, runNodeGroup, withFileVerdict } from "../../tools/ci/run-node-group.mjs";
+import { nodeGroupPhases, fileVerdicts, runNodeGroup, withFileVerdict, streamReporter, quietLines, checkPhase } from "../../tools/ci/run-node-group.mjs";
 import { collect } from "../../tools/ci/file-verdict-reporter.mjs";
-import { TOOLING_FAST_FILES, guardsRanFiles, isPlanNeutralData } from "../../tools/ci/tooling-fast.mjs";
+import { TOOLING_FAST_FILES, tapSummary, guardsRanFiles, isPlanNeutralData } from "../../tools/ci/tooling-fast.mjs";
 import { gateNodeSuites } from "../../tools/ci/deploy.mjs";
 import { ADAPTED, ADAPTED_RUNNER } from "../../tools/ci/twinned-specs.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
@@ -454,6 +455,58 @@ test("W6: run-node-group fails a real `node --test` phase whose file process.exi
       assert.deepEqual(r, { code: 1, signal: null }, `${bad}: node --test exits 0 here; the per-file verdict must not`);
       assert.ok(lines.some((l) => l.includes(bad)), lines.join("\n"));
     }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("#14088 R8: an agent's captured run streams dot plus per-file verdicts; a terminal keeps spec and CI keeps TAP", () => {
+  assert.equal(streamReporter({ isTTY: true, env: { CI: "1" } }), "spec");
+  assert.equal(streamReporter({ isTTY: false, env: { CI: "true" } }), "tap");
+  assert.equal(streamReporter({ isTTY: false, env: { GITHUB_ACTIONS: "true" } }), "tap");
+  assert.equal(streamReporter({ isTTY: false, env: {} }), "dot");
+  assert.equal(withFileVerdict(["--test", "x"], "/d", "dot")[1], "--test-reporter=dot");
+  const c = (o) => ({ enqueued: 1, done: 1, pass: 1, fail: 0, skipped: 0, todo: 0, fileMarker: null, ...o });
+  const summary = { "/r/ok.mjs": c({ pass: 3 }), "/r/red.mjs": c({ pass: 1, fail: 2 }), "/r/crash.mjs": c({ pass: 0, fileMarker: "fail" }) };
+  const lines = quietLines(summary, { root: "/r" });
+  assert.deepEqual(lines, ["FAIL red.mjs: 2 failed, 1 passed", "FAIL crash.mjs: 1 failed, 0 passed", "= node phase: 3 files, 4 passed, 3 failed, 0 skipped, 0 todo"]);
+  assert.deepEqual(tapSummary(lines.join("\n")), tapSummary(""), "never read as a TAP footer");
+  const dir = mkTmpDir("apex-quiet-phase-");
+  try {
+    const dest = path.join(dir, "v.json"), said = { dot: [], tap: [] };
+    for (const reporter of ["dot", "tap"]) {
+      fs.writeFileSync(dest, JSON.stringify(summary));
+      assert.equal(checkPhase(["ok.mjs"], dest, { root: "/r", reporter, say: (l) => said[reporter].push(l) }), true);
+    }
+    assert.deepEqual(said, { dot: lines, tap: [] });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("#14088 R8: a red quiet phase names the file, prints a load-time crash's own output and keeps the full TAP; a green one leaves no file", () => {
+  const dir = mkTmpDir("apex-quiet-red-");
+  try {
+    fs.writeFileSync(path.join(dir, "ok.test.mjs"), 'import { test } from "node:test"; test("one", () => { console.log("chatter"); });\n');
+    fs.writeFileSync(path.join(dir, "crash.test.mjs"), 'console.error("before the crash"); throw new Error("LOADBOOM");\n');
+    const env = cleanEnv({ CI: "" });
+    const go = (names) => {
+      const doc = { isolatedFiles: [], groups: { "test:x": { kind: "node", files: names.map((n) => path.join(dir, n)) } } };
+      const src = `import { runNodeGroup } from ${JSON.stringify(new URL("../../tools/ci/run-node-group.mjs", import.meta.url).href)};
+process.exitCode = (await runNodeGroup("test:x", [], { doc: ${JSON.stringify(doc)} })).code;`;
+      return spawnSync(process.execPath, ["--input-type=module", "-e", src], { encoding: "utf8", env, timeout: 30_000 });
+    };
+    const red = go(["ok.test.mjs", "crash.test.mjs"]);
+    assert.equal(red.status, 1, red.stderr);
+    const lines = red.stdout.split("\n");
+    const seen = (all, wanted) => all.filter((l) => wanted.has(l));
+    const failLine = `FAIL ${path.relative(ROOT, path.join(dir, "crash.test.mjs"))}: 1 failed, 0 passed`;
+    assert.deepEqual(seen(lines, new Set([failLine, "  | before the crash", "  | Error: LOADBOOM", "chatter"])),
+      [failLine, "  | before the crash", "  | Error: LOADBOOM"], "the crash's own output, never a passing file's chatter");
+    const [label, kept] = lines.at(-2).split(": ");
+    assert.equal(label, "full TAP");
+    const tap = fs.readFileSync(path.join(ROOT, kept), "utf8").split("\n");
+    fs.rmSync(path.join(ROOT, kept));
+    assert.deepEqual(seen(tap, new Set(["# chatter", "# Error: LOADBOOM"])).sort(), ["# Error: LOADBOOM", "# chatter"]);
+    const green = go(["ok.test.mjs"]);
+    assert.equal(green.status, 0, green.stderr);
+    assert.equal(green.stdout.split("\n").at(-2), "= node phase: 1 files, 1 passed, 0 failed, 0 skipped, 0 todo", "no TAP path after a green phase");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

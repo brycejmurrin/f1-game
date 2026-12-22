@@ -212,6 +212,7 @@ export async function openFold(p, panelSel, foldId, timeout = 15000) {
 // Every settings fold with its own archive shot: [id, name, page doors, panel, <details> id] (#13736 S3).
 const AUDIO = [["#pm-audio"], "#audioset"], DRIVING = [["#pm-open-driving"], "#pm-panel-driving"];
 const DISPLAY = [["#pm-open-display"], "#pm-panel-display"];
+const APPEARANCE = [["#pm-open-appearance"], "#pm-panel-appearance"], CREDITS = [["#pm-open-credits"], "#pm-panel-credits"];
 const SETTINGS_FOLDS = [
   ["audioset-music", "Music & sound — music", ...AUDIO, "as-music-details"],
   ["audioset-sound", "Music & sound — sound", ...AUDIO, "as-sound-details"],
@@ -226,7 +227,25 @@ const SETTINGS_FOLDS = [
   ["settingsdisplay-camfeel", "Settings — camera feel", ...DISPLAY, "pm-camfeel"],
   ["settingsdisplay-cockpit", "Settings — cockpit", ...DISPLAY, "pm-cockpit"],
   ["advanced-more", "Advanced — input tuning & car handling", ["#pm-open-controls", "#pm-advanced"], "#advanced", "adv-details"],
+  ["settingsappearance-general", "Settings — appearance, general", ...APPEARANCE, "pm-general"],
+  ["settingsappearance-pausemenu", "Settings — appearance, pause menu", ...APPEARANCE, "pm-pausemenu"],
+  ["settingsappearance-titlescreen", "Settings — appearance, title screen", ...APPEARANCE, "pm-titlescreen"],
+  ["settingscredits-software", "About & credits — software", ...CREDITS, "credits-software"],
+  ["settingscredits-fonts", "About & credits — fonts", ...CREDITS, "credits-fonts"],
+  ["settingscredits-assets", "About & credits — assets", ...CREDITS, "credits-assets"],
 ];
+
+// The screen arranger over the Pause card, by the player's door: Appearance → Arrange a screen → Pause menu (#13736 S7).
+// Its own CANCEL (the Escape door ui-reset presses) hides the card again and returns to Appearance.
+async function openArranger(p) {
+  await openSettingsPage(p, ["#pm-open-appearance"], "#pm-panel-appearance");
+  await p.waitForSelector("#appearance-arrange-screen", { state: "attached", timeout: 15000 });
+  await p.click("#appearance-show-screen-layouts");
+  await p.selectOption("#appearance-arrange-screen", "pausemenu");
+  await p.click("#pm-panel-appearance .arrange-route");
+  await p.waitForSelector("#screen-arranger[open]", { timeout: 15000 });
+  await settle(p);
+}
 
 // The livery editor's area tabs (js/garage/livery-design-editor.js AREAS), minus their labels (#13736 G6).
 const LIVERY_AREAS = ["quick", "body", "cover", "wings", "fin", "marks", "cockpit", "wheels", "running", "helmet"];
@@ -352,10 +371,44 @@ async function openCareerHire(p) {
   null, { polling: 100, timeout: 15000 });
 }
 
-async function openFilledSlots(p) {
+// A career retired after one full season: its read-only SUMMARY (#13736 C5). It sorts after the two slot-list cells, which
+// would show the ended save, and the next cell starts over it.
+async function openEndedCareer(p) {
+  await closedSeason(p, "career-ended");
+  if (await p.evaluate(() => Career.retire()) !== true) throw new Error("career-ended: the career was not retired");
+  await p.evaluate(() => { window.__apex.career(true); });
+  await p.waitForSelector("#cr-ended", { state: "attached", timeout: 15000 });
+  await p.click("#cr-go");   // CAREER SUMMARY
+  await p.waitForSelector("#career-history:not([hidden]) #ch-ended", { timeout: 15000 });
+}
+
+async function openSlotsWithCareer(p, id) {
   const up = await p.evaluate(() => window.__apex.career({ teamId: "haas", seat: 1, seed: 42, slot: 0 })?.flavour === "driver");
-  if (!up) throw new Error("career-slots-filled: the career did not start");
+  if (!up) throw new Error(id + ": the career did not start");
   await p.click("#cr-slots");
+}
+
+/** In-page: RESTORE is armed, and its IMPORT? button with the review under it is on screen. */
+export function importFramed(sel) {
+  const b = document.querySelector(sel);
+  if (!b || !b.classList.contains("armed") || b.textContent !== "IMPORT?") return false;
+  b.scrollIntoView({ block: "start", behavior: "instant" });
+  const r = b.getBoundingClientRect();
+  return r.height > 0 && r.top >= -1 && r.bottom <= innerHeight && /Review restore/.test(b.parentElement.textContent);
+}
+
+// RESTORE DRIVER CAREER SAVES with a backup of these very saves picked: armed, never pressed again (that applies it).
+async function openCareerImport(p) {
+  await openSlotsWithCareer(p, "career-import");
+  const text = await p.evaluate(() => CareerBackup.serialize(CareerBackup.build([])));
+  const sel = '#cr-left [data-cr-act="import"]';
+  const [chooser] = await Promise.all([p.waitForEvent("filechooser", { timeout: 15000 }), p.click(sel)]);
+  await chooser.setFiles({ name: "apex26-career-backup.json", mimeType: "application/json", buffer: Buffer.from(text) });
+  await p.waitForFunction(importFramed, sel, { polling: 100, timeout: 15000 });
+}
+
+async function openFilledSlots(p) {
+  await openSlotsWithCareer(p, "career-slots-filled");
   await p.click("#career .cr-slot.used.active .cr-slot-del");   // once: the second press deletes the save
   await p.waitForFunction(() => {
     const del = document.querySelector("#career .cr-slot.used.active .cr-slot-del.armed");
@@ -559,6 +612,41 @@ async function openDesigner(p, pane = null) {
   await p.waitForSelector(`#td-pane-${pane}:not([hidden])`, { timeout: 15000 });
 }
 
+// DESIGN on its SCENERY mode: themes, atmosphere and objects.
+async function openDesignerScenery(p) {
+  await openDesigner(p, "design");
+  await p.click('#trackdesigner button[data-mode="scenery"]');
+  await p.waitForSelector("#td-scenery-panel-themes", { timeout: 15000 });
+  // A phone shows the map and the actions first: bring the panel's tabs to the top of the rail.
+  await p.evaluate(() => document.getElementById("td-scenery-tab-themes").scrollIntoView({ block: "start", behavior: "instant" }));
+  await settle(p);
+}
+
+/** In-page: press DELETE on the saved circuit's card once; true when it then asks DELETE? on screen. The list is redrawn. */
+export function armCircuitDelete(id) {
+  const del = () => [...document.querySelectorAll("#td-pane-library .td-card")].find((c) => c.dataset.trackId === id)
+    ?.querySelector(".td-chips button:last-child");
+  if (!del()) return false;
+  if (del().textContent === "DELETE") del().click();
+  const b = del();
+  if (!b || b.textContent !== "DELETE?") return false;
+  b.scrollIntoView({ block: "center", behavior: "instant" });
+  const r = b.getBoundingClientRect();
+  return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+}
+
+// MY CIRCUITS with the open design saved and its delete armed. The circuit then leaves the store, not the drawn list, so
+// a later circuit picker has none.
+async function openCircuitDelete(p) {
+  await openDesigner(p, "design");
+  const saved = await p.evaluate(() => TrackDesigner.save(false));
+  if (!saved || !saved.ok) throw new Error("trackdesigner-delete: the design was not saved: " + ((saved && saved.reason) || "no answer"));
+  try {
+    await p.evaluate(() => TrackDesigner.showPane("library"));
+    await p.waitForFunction(armCircuitDelete, saved.id, { polling: 100, timeout: 15000 });
+  } finally { await p.evaluate((id) => { CustomTracks.remove(id); }, saved.id); }
+}
+
 // PLACE YOUR CAR's rows, on screen: #14390 folds the group into a closed <details>; before that it is a plain section.
 async function openStudioCarGroup(p) {
   const shut = await p.evaluate(() => { const d = document.getElementById("ps-group-car"); return !!d && d.tagName === "DETAILS" && !d.open; });
@@ -704,6 +792,18 @@ async function openLightingTuner(p, slug = "sun-moon") {
   await pickTunerTab(p, "lt-tab-" + slug);
 }
 const CAMERA_TABS = ["chase", "cockpit", "tcam"];
+
+/** In-page: scroll the tuner row to the top of its pane; true when its first line is on screen.
+ *  The tools fold above the rows is closed first: open, it leaves a landscape phone one line of them. */
+export function tunerRowFramed(sel) {
+  const el = document.querySelector(sel);
+  if (!el || !el.getClientRects().length) return false;
+  const tools = document.querySelector("#camtune details.ew-tools[open]");
+  if (tools && !tools.contains(el)) { tools.querySelector("summary").click(); return false; }
+  el.scrollIntoView({ block: "start", behavior: "instant" });
+  const r = el.getBoundingClientRect();
+  return r.height > 0 && r.top >= -1 && r.top + Math.min(r.height, 24) <= innerHeight;
+}
 
 // `race` marks a screen that leaves the title for an in-race layer. menu-capture's
 // `orderScreens` sweeps those last, so no menu cell starts from a race (#11493):
@@ -1199,6 +1299,11 @@ export const SCREENS = [
       await p.evaluate(keepCamera);
       await pickTunerTab(p, "ct-tab-" + mode); } })),
 
+  ...[["presets", "presets", "#ct-presets"], ["comfort", "comfort", "#ct-comfort-head"]].map(([id, label, row]) => ({
+    id: "cameratuner-" + id, race: "live", view: row, name: "Camera tuner — " + label, root: "#camtune", open: async (p) => {
+      await openTuner(p, "pm-camtune", "#camtune");
+      await p.waitForFunction(tunerRowFramed, row, { polling: 100, timeout: 15000 }); } })),
+
   // ---- garage, designer and photo states (#14313) ----
   { id: "garagetune-presets", view: "#cs-tab-tune", name: "Garage — saved setups", root: "#carsetup", open: (p) => openSetupPresets(p) },
   { id: "garage-camera", view: "#cs-cam-panel", name: "Garage — camera panel", root: "#carsetup", open: openGarageCamera },
@@ -1207,6 +1312,9 @@ export const SCREENS = [
       await openFold(p, "#customize", "cz-paint"); } },
   ...[["library", "my circuits"], ["howto", "how to"]].map(([pane, label]) => ({ id: "trackdesigner-" + pane, view: "#td-pane-" + pane,
     name: "Track designer — " + label, root: "#trackdesigner", open: (p) => openDesigner(p, pane) })),
+  { id: "trackdesigner-scenery", view: "#td-scenery-panel-themes", name: "Track designer — scenery", root: "#trackdesigner", open: openDesignerScenery },
+  { id: "trackdesigner-delete", view: "#td-pane-library", name: "Track designer — delete a circuit", root: "#trackdesigner", open: openCircuitDelete },
+  { id: "settingsappearance-arrange", name: "Screen arranger — pause menu", root: "#screen-arranger", open: openArranger },
   // canvas: the photo is a picture the DOM hash cannot see.
   { id: "photostudio-review", canvas: true, view: "#ps-group-photo", name: "Photo Studio — your photo", root: "#photo-studio", open: openPhotoReview },
   { id: "photostudio-frame", canvas: true, name: "Photo Studio — adjust background", root: "#photo-frame-editor", open: openPhotoFrame },
@@ -1215,6 +1323,8 @@ export const SCREENS = [
   { id: "settingsfiles-load", view: "#pm-panel-files", name: "Saves & Data — restore preview", root: "#pmsettings", open: openRestorePreview },
   { id: "careerhub-hire", name: "Career hub — My Team hire", root: "#career", open: openCareerHire },
   { id: "career-slots-filled", name: "Career modes — filled slots", root: "#career", open: openFilledSlots },
+  { id: "career-import", name: "Career modes — restore armed", root: "#career", open: openCareerImport },
+  { id: "career-ended", name: "Career history — ended career", root: "#career-history", open: openEndedCareer },
   { id: "careerhistory-filled", name: "Career history — archived season", root: "#career-history", open: openFilledHistory },
   { id: "careeroffers-preview", name: "Career contract offers — compare", root: "#career-offers", open: openOfferPreview },
 ];

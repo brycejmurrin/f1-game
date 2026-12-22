@@ -259,12 +259,14 @@ test("an SRI load that met a 5xx still runs the retry ladder", async () => {
 const ORIGIN = "https://apex.test";
 const swSource = readFileSync(new URL("../../sw.js", import.meta.url), "utf8");
 const sha = async (text) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-function serviceWorker(network) {
-  const listeners = new Map();
-  const caches = {
+function emptyCaches() {
+  return {
     async open() { return { async put() {}, async match() { return undefined; }, async keys() { return []; }, async delete() { return false; } }; },
     async match() { return undefined; }, async keys() { return []; }, async delete() { return false; }, async has() { return false; },
   };
+}
+function serviceWorker(network, caches = emptyCaches(), waits = []) {
+  const listeners = new Map();
   const self = {
     location: { origin: ORIGIN, hostname: "apex.test", href: ORIGIN + "/sw.js?v=321" },
     clients: { async claim() {} }, addEventListener: (type, fn) => listeners.set(type, fn), skipWaiting() {},
@@ -274,7 +276,7 @@ function serviceWorker(network) {
   // A controlled page's fetch: the worker's respondWith answer, and a network error for Response.error().
   return async (href, init) => {
     let answer;
-    listeners.get("fetch")({ request: new Request(ORIGIN + "/" + href, init), respondWith: (p) => { answer = p; }, waitUntil() {} });
+    listeners.get("fetch")({ request: new Request(ORIGIN + "/" + href, init), respondWith: (p) => { answer = p; }, waitUntil(p) { waits.push(p); } });
     const res = await answer;
     if (res.type === "error") throw new TypeError("Failed to fetch");
     return res;
@@ -305,6 +307,37 @@ test("the worker's 409 answers only the probe: a plain hash-refused request is s
   const page = serviceWorker(async () => new Response("a newer build under the old key", { status: 200 }));
   await assert.rejects(page("x.js?v=" + pinned), TypeError, "a <script>, importScripts or warm() fetch sees no new status");
   assert.equal((await page("x.js?v=" + pinned + "&probe=1", { cache: "no-store" })).status, 409);
+});
+
+test("the probe is neither answered from a cache nor filed in one (#14172 r6)", async () => {
+  const body = "the pinned build";
+  const pinned = Buffer.from(await sha(body)).toString("hex").slice(0, 12);
+  const files = new Map(), waits = [];
+  const urlOf = (k) => new URL(typeof k === "string" ? k : k.url, ORIGIN + "/").href;
+  const cache = {
+    async put(k, res) { files.set(urlOf(k), await res.text()); },
+    async match(k) { const b = files.get(urlOf(k)); return b === undefined ? undefined : new Response(b); },
+    async keys() { return [...files.keys()].map((u) => new Request(u)); }, async delete(k) { return files.delete(urlOf(k)); },
+  };
+  const caches = { async open() { return cache; }, match: (k) => cache.match(k), async keys() { return ["apex26-321"]; },
+    async delete() { return false; }, async has() { return true; } };
+  let reads = 0;
+  const page = serviceWorker(async (req) => {
+    if (String(req.url || req).includes("version.json")) return new Response('{"build":321}');
+    reads++; return new Response(body);
+  }, caches, waits);
+  const plain = "x.js?v=" + pinned, probe = plain + "&probe=1";
+  const jsKeys = () => [...files.keys()].filter((u) => u.includes("x.js"));
+  assert.equal(await (await page(plain)).text(), body);
+  await Promise.all(waits);
+  assert.deepEqual(jsKeys(), [ORIGIN + "/" + plain], "control: the plain request is filed");
+  reads = 0;
+  await page(probe, { cache: "no-store" });
+  await Promise.all(waits);
+  assert.deepEqual(jsKeys(), [ORIGIN + "/" + plain], "the probe is not filed");
+  files.set(ORIGIN + "/" + probe, "filed by an older worker");
+  assert.equal(await (await page(probe, { cache: "no-store" })).text(), body, "a copy an older worker filed does not answer");
+  assert.equal(reads, 2, "each probe reads the network");
 });
 
 test("under the worker, a true network failure is still transient: the retry ladder runs", async () => {

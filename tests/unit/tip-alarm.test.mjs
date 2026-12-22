@@ -55,6 +55,16 @@ test("green closes only its own workflow's open red, only from a newer run, and 
   assert.deepEqual([ciGreen.action, ciGreen.label], ["green", null], "CI green: its bulletin closes, the Pages label stays");
 });
 
+test("#13128 RD2-11: a green re-run of the red run itself (same id, higher run_attempt) leaves the red open", () => {
+  const red = comment(5, "tip-red: pages.yml run 10 on dc8ebfdc failure");
+  const at = (id, run_attempt) => decide({ run: pages({ id, run_attempt, conclusion: "success" }), deployBranch: DEPLOY, comments: [red],
+    labels: ["deploy:red"], jobs: PROOF });
+  const rerun = at(10, 2);
+  assert.deepEqual([rerun.action, rerun.label], ["none", null], "a pass that needed a re-run is still a red (AGENTS.md rule 9)");
+  assert.equal(rerun.reason, "pages.yml run 10 is green but older than the red run 10: the red stands");
+  assert.deepEqual([at(11, 1).action, at(11, 1).label], ["green", "remove"], "the next run's green closes it");
+});
+
 test("#9710 D1: tip-alarm: a no-op does not close a Pages live verification red; exact byte proof does", () => {
   const red = comment(5, "tip-red: pages.yml run 10 on dc8ebfdc failure");
   const green = (jobs) => decide({ run: pages({ id: 48044805297, event: "schedule", conclusion: "success" }), deployBranch: DEPLOY,

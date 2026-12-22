@@ -10,10 +10,11 @@ const Quali = (function () {
   // it carries margin, brakes early and does not take the optimal line. A ratio near
   // 0.97 (model lap / the same car's driven lap) is the target: the simulated pole
   // sits just inside the best lap the AI actually manages and pole has to be earned.
-  // It does NOT put a player at AI pace mid-field today: the sheet is about a second
-  // wide (see SPREAD below), so at 0.97 a lap at the AI's own pace is slower than
-  // P22 almost everywhere (docs/notes/QUALI-REFIT-2026-11-18.md; #5786). Above 1.0
-  // would hand out free poles — and that is what this file shipped until the refit.
+  // That target now places only referencePole. The simulated FIELD is calibrated to the
+  // driven lap itself (CALIB, below), so its pole sits about on the fastest AI's own lap;
+  // its median spread is ~3.7 % of the lap (driven ~4.2 %; tests/data/quali-calibration.json,
+  // 156 track × level cells). Above 1.0 would hand out free poles — and that is what this
+  // file shipped until the refit (docs/notes/QUALI-REFIT-2026-11-18.md; #5786).
   //
   // HISTORY. A straight-line trim (0.75 of the car's cap) was fitted at PACE 1 and
   // carried to other paces by a shape ratio (R3-RACE-INTEGRITY-1). At the shipped
@@ -73,17 +74,17 @@ const Quali = (function () {
   // TRACK DESIGNER layout) takes CALIB_DEFAULT, the calendar median.
   // @gen-quali-calib start
   const CALIB = {
-    abudhabi: 0.9838, albert_park: 0.9686, anderstorp: 1.0059, bahrain: 0.9690, baku: 0.9947, brands_hatch: 0.9921,
-    buddh: 1.0126, buenos_aires: 0.9891, catalunya: 0.9804, cota: 0.9624, dijon: 0.9653, donington: 0.9966,
-    estoril: 0.9759, fuji: 0.9593, hockenheim: 0.9822, hungaroring: 0.9728, imola: 0.9911, indianapolis: 0.9809,
-    interlagos: 0.9737, istanbul: 0.9682, jacarepagua: 0.9817, jeddah: 1.0001, jerez: 0.9831, korea: 0.9621,
-    kyalami: 0.9806, madrid: 0.9685, magny_cours: 0.9914, mexico: 0.9690, miami: 0.9741, monaco: 0.9786,
-    mont_tremblant: 0.9898, montreal: 0.9935, monza: 0.9948, mosport: 0.9708, mugello: 1.0077, nurburgring: 0.9778,
-    okayama: 0.9873, paul_ricard: 0.9625, portimao: 1.0016, qatar: 1.0128, redbull: 0.9726, sepang: 0.9852,
-    shanghai: 0.9752, silverstone: 0.9822, singapore: 0.9812, sochi: 0.9838, spa: 0.9983, suzuka: 0.9856,
-    vegas: 0.9832, watkins_glen: 0.9990, zandvoort: 0.9908, zolder: 0.9741,
+    abudhabi: 0.9764, albert_park: 0.9636, anderstorp: 1.0019, bahrain: 0.9651, baku: 0.9882, brands_hatch: 0.9858,
+    buddh: 1.0032, buenos_aires: 0.9821, catalunya: 0.9644, cota: 0.9558, dijon: 0.9614, donington: 0.9899,
+    estoril: 0.9717, fuji: 0.9524, hockenheim: 0.9774, hungaroring: 0.9657, imola: 0.9853, indianapolis: 0.9753,
+    interlagos: 0.9694, istanbul: 0.9612, jacarepagua: 0.9736, jeddah: 0.9986, jerez: 0.9793, korea: 0.9553,
+    kyalami: 0.9769, madrid: 0.9620, magny_cours: 0.9849, mexico: 0.9596, miami: 0.9706, monaco: 0.9712,
+    mont_tremblant: 0.9847, montreal: 0.9817, monza: 0.9980, mosport: 0.9690, mugello: 1.0100, nurburgring: 0.9709,
+    okayama: 0.9834, paul_ricard: 0.9579, portimao: 0.9965, qatar: 1.0045, redbull: 0.9682, sepang: 0.9805,
+    shanghai: 0.9682, silverstone: 0.9746, singapore: 0.9750, sochi: 0.9787, spa: 0.9966, suzuka: 0.9803,
+    vegas: 0.9768, watkins_glen: 0.9966, zandvoort: 0.9853, zolder: 0.9667,
   };
-  const CALIB_DEFAULT = 0.9822;
+  const CALIB_DEFAULT = 0.9766;
   // @gen-quali-calib end
   const EXEC_SPREAD = 0.012;
   const QUALI_BIAS = 0.003;

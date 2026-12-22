@@ -28,7 +28,8 @@
 // check-runs only, so a refused `gate` status (#13522: ratchets + retest-broad) never read RED. Each status in
 // `failure`/`error` prints `RED #<n> · <context> · <description>` under the PR line; `pending` is no red. The read
 // stays here, not in ci-watch.mjs, so nothing in the merge-gate's import closure changes.
-// Read-only on GitHub. Exit: 0 every PR read or a skip, 2 usage, 3 at least one PR or its CI could not be read (the others still print).
+// Read-only on GitHub. Exit: 0 every PR read or a skip, 2 usage, 3 at least one PR or its CI could not be read (the others still print),
+// or a --board file that is empty or was made without --sessions.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -50,7 +51,7 @@ const USAGE = "usage: node tools/ci/sentinel-reconcile.mjs [<n>[,<n>…] …] [-
   "  --drafts       with --board: the file of `#<n> <sha8>` draft heads and `#<n> orch` forwards already sent (scratch/sentinel/drafts.txt)\n" +
   "  --merged-since <ISO|30m|3h|2d>  with --watch-file: ONE pr-board closed-PR list read; a `SENTINEL #<n> merged` line per watched PR merged since T\n" +
   "  --json         { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, statusReds, merged, mergedAt, report }], errors }\n" +
-  "exit: 0 ok or skip, 2 usage, 3 a PR or its CI could not be read";
+  "exit: 0 ok or skip, 2 usage, 3 a PR or its CI could not be read, or the --board file is empty or made without --sessions";
 
 /** PR numbers named in a watch-list file's text: each `#123` on a line; a line with no `#<n>` gives its bare numbers.
  *  A bare token beside a `#<n>` is that PR's sha8 (`#11850 37505029`), never a PR: an all-digit sha8 read as a PR
@@ -101,6 +102,13 @@ export function boardEmpty(text) {
   return b && Array.isArray(b.rows) ? null : "no rows list";
 }
 
+/** Why a board cannot judge owners, or null: pr-board writes `ownerGone` on every row only with --sessions, and without
+ *  it an archived lease holder reads as live (#13890 R1). An empty board has no owner to misread. Pure. */
+export function boardNoSessions(rows) {
+  const n = rows.filter((r) => !Object.hasOwn(r || {}, "ownerGone")).length;
+  return n ? `${n} of ${rows.length} rows carry no ownerGone (made without --sessions)` : null;
+}
+
 /** The HOW 3 report line for a merged or closed pull, ready to send; null for an open one. Pure. */
 export function reportLine(pr) {
   if (!pr || (pr.state !== "closed" && !pr.merged_at)) return null;
@@ -135,6 +143,8 @@ function boardMain(F, { log, readFile }) {
   const empty = boardEmpty(text);
   if (empty) { log(`= board-empty — ${F.flag("--board")}: ${empty}; re-run pr-board --json --sessions <page> (read its stderr) before acting, never act on no board`); return 3; }
   board = JSON.parse(text);
+  const blind = boardNoSessions(board.rows);
+  if (blind) { log(`= board-no-sessions — ${F.flag("--board")}: ${blind}; a dead owner would read as live: save list_sessions and re-run pr-board --json --sessions <page>`); return 3; }
   const wf = F.flag("--watch-file"), df = F.flag("--drafts");
   try { if (wf) watched = new Set(watchFileNumbers(readFile(wf))); } catch (e) { if (e.code !== "ENOENT") { log(`--watch-file ${wf}: ${e.code || e.message}`); return 2; } }
   try { if (df) sent = sentDrafts(readFile(df)); } catch (e) { if (e.code !== "ENOENT") { log(`--drafts ${df}: ${e.code || e.message}`); return 2; } }
