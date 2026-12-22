@@ -27,7 +27,7 @@ const TyreHeatDrill = (function () {
   const T_LO = 50, T_HI = 150;  // the strip's temperature axis, °C
   // Medal tiers in % of the run with the surface in its window: the VM-derived tiers
   // (tests/data/learn-drill-refs.json "tyre-heat"; regenerate with node tests/helpers/tyre-heat-drill-vm.mjs --write).
-  const MEDALS = Object.freeze({ bronze: 55.5, silver: 84.8, gold: 90.3, goldClean: true, allClean: true });   // an unclean run earns none, whatever its value (#11792)
+  const MEDALS = Object.freeze({ bronze: 56.1, silver: 85.4, gold: 90.3, goldClean: true, allClean: true });   // an unclean run earns none, whatever its value (#11792)
 
   /** The window for this set: {opt, lo, hi, blister} in °C (TyreModel's own optTemp, T_WINDOW and BLIST_OVER). */
   function windowOf(c) {
@@ -185,7 +185,7 @@ const TyreHeatDrill = (function () {
           "The run ends 150 m before the line.",
         ],
         scoring: "Percent of the run with the tyres in the window. Every medal needs a clean run.",
-        tiers: { bronze: "55.5 % in the window, clean", silver: "84.8 % in the window, clean", gold: "90.3 % in the window, clean" },
+        tiers: { bronze: "56.1 % in the window, clean", silver: "85.4 % in the window, clean", gold: "90.3 % in the window, clean" },
       },
       setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       stage, begin, guide, goal: "thermal", sample, score, medals: MEDALS,

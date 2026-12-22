@@ -16,7 +16,7 @@ const Director = (function () {
   const SHOT_MIN_S = (typeof Broadcast !== "undefined" && Broadcast.SHOT_MIN_S) || 5;
   const SHOT_MAX_S = (typeof Broadcast !== "undefined" && Broadcast.SHOT_MAX_S) || 14;
   const BATTLE_S = 1.0;
-  const TV_NEAR = 0.9, TV_FAR = 2500;   // m: the TV shots' clip planes (no shot frames anything closer than a T-cam)
+  const TV_NEAR = 0.9;   // m: the TV shots' near plane (no shot frames anything closer than a T-cam)
   // Establish the followed car before widening out; no onboard shot that hides it.
   const FINISH_SHOTS = ["chase", "side", "heli", "cinematic"];
 
@@ -161,8 +161,10 @@ const Director = (function () {
       scratchEye[0] = v.eye[0]; scratchEye[1] = v.eye[1]; scratchEye[2] = v.eye[2];
       scratchTgt[0] = v.tgt[0]; scratchTgt[1] = v.tgt[1]; scratchTgt[2] = v.tgt[2];
       // A TV lens, not a debug fly-cam: game.js fits its fov to the screen (fitFov) like every race camera, and its
-      // planes keep a race-like ratio (TV_FAR / TV_NEAR ≈ 2800:1) instead of 6000 m against 0.3 m (20000:1, G329).
-      if (!_dbgCam) _dbgCam = { eye: scratchEye, target: scratchTgt, fov: 55, far: TV_FAR, near: TV_NEAR, fitFov: true };
+      // planes keep the race's ratio (900 / TV_NEAR = 1000:1) instead of 6000 m against 0.3 m (20000:1, G329).
+      // fog 1: with no fog field render() thins the fog to the dev view() hook's 0.15 (#4957, #14453).
+      if (!_dbgCam) _dbgCam = { eye: scratchEye, target: scratchTgt, fov: 55, far: 900, near: TV_NEAR, fog: 1, fitFov: true };
+      _dbgCam.far = G.gfx?.isMobile ? 1100 : 900;   // the race's stock far plane (RENDER DISTANCE does not scale it); photo mode's on a phone
       _dbgCam.fov = v.fov || 55;
       ownCamera = G.dbgCam = _dbgCam;
       onAirShot = shot;

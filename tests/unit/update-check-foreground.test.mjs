@@ -279,3 +279,30 @@ test('a quiet blocksLazyLoad is the same answer and leaves the chip text alone',
   assert.equal(h.U.blocksLazyLoad(), true);
   assert.equal(h.chip.textContent, 'UPDATE READY · RELOAD TO CONTINUE');
 });
+
+test('#14172 r2: a tab that stays visible reads version.json on the slow tick, throttled, never hidden or in a race', async () => {
+  const ticks = [];
+  let clock = 1e6, reads = 0, racing = false, build = 100;
+  const sb = vm.createContext({ Promise, Number, Date, Object, AbortController, setTimeout: () => 1, clearTimeout() {},
+    setInterval: (f, ms) => { ticks.push({ f, ms }); return ticks.length; }, clearInterval() {}, navigator: {} });
+  vm.runInContext(source + ';globalThis.U = UpdateCheck;', sb, { filename: absSrc('js/ui/update-check.js') });
+  const chip = { hidden: true, setAttribute() {}, textContent: '' };
+  const api = sb.U.create({ booted: 100, now: () => clock, guardOk: () => true, chip: () => chip, inRace: () => racing,
+    register: () => Promise.resolve({}), fetch: async () => { reads++; return { ok: true, json: async () => ({ build }) }; } });
+  const doc = { ...target(), hidden: false };
+  sb.U.listen(api, target(), doc);
+  assert.equal(ticks.length, 1, 'listen() starts one timer');
+  const tick = async () => { clock += ticks[0].ms; ticks[0].f(); await flush(); };
+  await tick();
+  assert.equal(reads, 0, 'inside the throttle: no read');
+  clock += sb.U._test.THROTTLE_MS; build = 105;
+  doc.hidden = true; await tick();
+  assert.equal(reads, 0, 'hidden: no read');
+  doc.hidden = false; racing = true; await tick();
+  assert.equal(reads, 0, 'in a race: no read');
+  racing = false; await tick();
+  assert.equal(reads, 1); assert.equal(chip.hidden, false, 'UPDATE READY shows with no foreground event');
+  await tick();
+  assert.equal(reads, 1, 'throttled again after a good read');
+  api.stop();
+});

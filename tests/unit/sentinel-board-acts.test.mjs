@@ -18,7 +18,7 @@ test("boardActs: subscribe, hand back, report a draft once per head, leave null 
 });
 
 test("--board reads files only", async () => {
-  const files = { "b.json": JSON.stringify({ rows }), "w.txt": "#2 bbbbbbbb\n#5\n" };
+  const files = { "b.json": JSON.stringify({ rows: rows.map((r) => ({ ...r, ownerGone: null })) }), "w.txt": "#2 bbbbbbbb\n#5\n" };
   const out = [];
   const code = await main(["--board", "b.json", "--watch-file", "w.txt", "--drafts", "none.txt"], { log: (l) => out.push(l),
     request: () => { throw new Error("no API"); }, readFile: (f) => { if (!(f in files)) throw Object.assign(new Error("x"), { code: "ENOENT" }); return files[f]; } });

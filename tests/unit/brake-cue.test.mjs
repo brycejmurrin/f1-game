@@ -189,13 +189,14 @@ test("DrivingCues.urgencyOf reads BrakeCue.urgencyOf: one function, no parity co
   assert.equal(calls.length, 1, "DrivingCues computes nothing itself: one call, answered by BrakeCue");
 });
 
-test("#7125 empty PhysicsConsts fallbacks (PC_LAT/BRAKE/VMAX) are unchanged", () => {
+test("#7125 empty PhysicsConsts falls back to the shipped car: its grip (LAT_MAX, not LAT_REF) and brakes", () => {
   const capped = BrakeCue.conditionCapacity({}, {}, {}, 1);
-  assert.equal(capped.lat, 22);
+  assert.notEqual(PhysicsConsts.LAT_MAX, PhysicsConsts.LAT_REF, "the two are told apart (#14132)");
+  assert.equal(capped.lat, PhysicsConsts.LAT_MAX);
   assert.equal(capped.brake, 22);
   assert.equal(capped.df, 0);
   const falsy = BrakeCue.conditionCapacity({}, { LAT_MAX: 0, BRAKE: 0 }, {}, 1);
-  assert.equal(falsy.lat, 22);
+  assert.equal(falsy.lat, PhysicsConsts.LAT_MAX);
   assert.equal(falsy.brake, 22);
 });
 

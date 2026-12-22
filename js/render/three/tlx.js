@@ -3113,13 +3113,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         }
       }
       // Warm the mirrored runs' pipelines: double-sided opaque (wheels, shared rival paint), then the rear lights' (car-mesh.js
-      // _RL_RUN, #14441; HDR colours, so their own vertex layout). A visible run alone does not prove the scene warm compiled one.
-      const _coProbes = [], _CO_WARM = [[{ doubleSided: true }, 1], [{ roughness: 0.9, specular: 0, noAlphaWrite: true }, 1.75]];
-      async function _coWarm() {
+      // _RL_RUN, #14441; HDR colours, so their own vertex layout); a visible run does not prove the scene warm compiled one.
+      // `front`: the garage crew's single-sided, unreflected run instead.
+      const _coProbes = [], _CO_WARM = [[{ doubleSided: true }, 1], [{ roughness: 0.9, specular: 0, noAlphaWrite: true }, 1.75]], _CO_FRONT = [[{}, 1]];
+      async function _coWarm(front = false) {
         if (!_coOn || !lit || skipBatches()) return;
-        for (let i = 0; i < _CO_WARM.length; i++) {
-          const [o, c] = _CO_WARM[i], g = _coProbes[i] || (_coProbes[i] = buildGeometry({ pos: [0, 0, 0, 1, 0, 0, 0, 1, 0], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1], col: [c, 1, 1, c, 1, 1, c, 1, 1], idx: [0, 1, 2] }));
-          const b = _coRun(g, true), m = b.imesh;
+        for (const [i, [o, c]] of (front ? _CO_FRONT : _CO_WARM).entries()) {
+          const g = _coProbes[i] || (_coProbes[i] = buildGeometry({ pos: [0, 0, 0, 1, 0, 0, 0, 1, 0], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1], col: [c, 1, 1, c, 1, 1, c, 1, 1], idx: [0, 1, 2] }));
+          const b = _coRun(g, !front), m = b.imesh;
           b.ib.array[0] = b.ib.array[5] = b.ib.array[10] = b.ib.array[15] = 1; setRange0(b.ib, CO_STRIDE); b.ib.needsUpdate = true;
           m.count = 1; m.visible = true; m.material = materialFor(o, false, 2);
           try { await renderer.compileAsync(m, camera, scene); } finally { m.visible = false; }
@@ -3681,7 +3682,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           renderer.setRenderTarget(softOutRT());
           _gpuLastOperation = "compile-garage-scene";
           warmShowSky();
-          await renderer.compileAsync(scene, camera);
+          await renderer.compileAsync(scene, camera); await _coWarm(true);   // no crew stands in this frame
           return;
         }
         pinSkyMaterial();
@@ -3697,7 +3698,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         _warmStages.scene = Math.round(performance.now() - _tStage); _tStage = performance.now();
         _gpuLastOperation = "compile-fx";
         await warmFxPrograms();
-        await warmLateLit();
+        await warmLateLit(); if (_postF.noEnv && !usePost) await _coWarm(true);   // post off: this stage's target is the garage's
         _warmStages.fx = Math.round(performance.now() - _tStage);
         // MRT STAYS SET THROUGH THE POST WARM. present() sets the ssrTag MRT
         // node for the scene pass and calls post.present() BEFORE restoring

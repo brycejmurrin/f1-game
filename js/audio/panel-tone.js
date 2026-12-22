@@ -113,15 +113,19 @@ var AudioPanelTone = (() => {
       }
     }
 
+    function setReadout(t, el, tune) {
+      const percent = String(Math.round(tune[t.k] * 100));
+      setText(toneValue(t), percent);
+      setAttr(el, "aria-valuetext", percent + "%");
+    }
+
     function syncTonePanel(paint = true) {
       const tune = GameAudio.tune();
       for (const t of TONE) {
         const el = toneSlider(t);
         if (!el) continue;
         setValue(el, String(Math.round((tune[t.k] - t.lo) / t.step)));
-        const percent = String(Math.round(tune[t.k] * 100));
-        setText(toneValue(t), percent);
-        setAttr(el, "aria-valuetext", percent + "%");
+        setReadout(t, el, tune);
       }
       const layers = GameAudio.layers();
       for (const l of TONE_LAYERS) {
@@ -163,9 +167,11 @@ var AudioPanelTone = (() => {
       // change while dragging. The WRITE is on `change`: oninput fires per pixel
       // of drag and every one of those would be a localStorage round-trip.
       el.oninput = () => {
+        const was = toneProfile();
         GameAudio.setTune({ [t.k]: t.lo + (+el.value || 0) * t.step });
-        setText($(t.id + "-v"), String(Math.round(GameAudio.tune()[t.k] * 100)));
-        syncTonePanel();   // the engine may have just flipped itself to "custom"
+        // A drag frame repaints its own readout; the rest only when the engine flipped the profile.
+        if (toneProfile() === was) setReadout(t, el, GameAudio.tune());
+        else syncTonePanel();
       };
       el.onchange = () => {
         persistTone();

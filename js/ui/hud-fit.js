@@ -117,6 +117,7 @@ const HudFit = (function () {
     const _boostOnRightHalf = deps._boostOnRightHalf, _hudRectsHit = deps._hudRectsHit, radioPaintedKey = deps.radioPaintedKey;
     const phonePaintedClash = deps.phonePaintedClash, gapPaintedDrop = deps.gapPaintedDrop, gapMirrorDrop = deps.gapMirrorDrop;
     const nudgeAero = deps.nudgeAero;
+    const retiredWait = () => document.body.hasAttribute?.("data-retired-wait");
     // The limits-left restack belongs to this pass.
     let _tyreRestack = null;   // the paint pass's stored limits-left TYRES restack { key, leftBot, metricsB } (#2797)
     function fitPass(canon, scale, btnScale, placedSectors) {
@@ -276,8 +277,7 @@ const HudFit = (function () {
   // model. Broadcast already stacks; this is the same idea for the default
   // centred tower.
   const portraitPhone = !Dom.isDesktop()
-    && typeof window !== "undefined" && window.matchMedia
-    && window.matchMedia("(orientation: portrait) and (max-width: 500px)").matches;
+    && window.matchMedia?.("(orientation: portrait) and (max-width: 500px)").matches;
   const capFor = (l) => (bcast
     ? (vpW() - sal - sar) / Math.max(Math.max(top, l) + right, 1)
     : portraitPhone
@@ -362,12 +362,7 @@ const HudFit = (function () {
   // y=-216, GAS 96px into the notch). Height, not width, is the binding
   // axis: cap = the viewport height less top air over the tallest column's
   // intrinsic (zoom-invariant) height.
-  const tall = (el, pub) => {
-    if (!el) return 0;
-    const r = fitRect(el);
-    if (!r.height) return 0;
-    return r.height / zoomDiv(el, pub);
-  };
+  const tall = (el, pub) => (el ? fitRect(el).height / zoomDiv(el, pub) : 0);
   // THE TOWER'S HEIGHT, for the broadcast stack. `.hud-top` and `#minimap`
   // share --hud-z-top, so dividing the rect by that same zoom gives a length
   // the map's own `top: calc(...)` can add without double-counting the zoom.
@@ -397,7 +392,7 @@ const HudFit = (function () {
     const pauseR = els.pausebtn ? els.pausebtn.getBoundingClientRect() : null;
     const colTop = scR && scR.height ? scR.top : (pauseR && pauseR.height ? pauseR.bottom + 4 : 0);
     const limBot = colTop + (secH + CHIP_DROP + CHIP_H) * chromeZ;
-    const dockR = fitLets._dockR ? fitLets._dockR.getBoundingClientRect() : null;
+    const dockR = fitLets._dockR?.getBoundingClientRect();
     const hitsRight = !!(dockR && dockR.width && limBot > dockR.top);
     // WHEN THE RIGHT COLUMN IS FULL, GO LEFT — DO NOT WALK INTO THE MIDDLE.
     // Standing off the dock's width is the only way to stay right-anchored, and
@@ -417,7 +412,7 @@ const HudFit = (function () {
     let leftBot = bcast && fitLets._hudTop ? layoutRect(fitLets._hudTop).bottom : 0;
     if (mmR && mmR.width) leftBot = Math.max(leftBot, mmR.bottom);
     if (gapsR && gapsR.width) leftBot = Math.max(leftBot, gapsR.bottom);
-    const dockL = fitLets._dockL ? fitLets._dockL.getBoundingClientRect() : null;
+    const dockL = fitLets._dockL?.getBoundingClientRect();
     // Gaps strip alone (centre flag clears it; TYRES must not lift the flag).
     hStyle(root, "--hud-gaps-b", ((gapsR && gapsR.width ? gapsR.bottom : 0) / chromeZ).toFixed(1) + "px");
     // Phone landscape: when the dock-top TYRES anchor would cover the map (HUD
@@ -431,8 +426,8 @@ const HudFit = (function () {
     // THE LIMITS-LEFT RESTACK IS DECIDED ONCE PER INPUT (#2797). Each full fit un-stacked TYRES (A), read
     // the panel and re-stacked it (B): root writes that restyled the whole document every ~3 s for a still
     // layout. The outcome is a function of what is read here in the stacked state, so the same read replays it.
-    const tyreFree = phone && tyreEl && !tyreEl.hidden && !(tyreEl.hasAttribute && tyreEl.hasAttribute("data-hl-user"));
-    const gmEl = typeof document !== "undefined" ? document.getElementById("game-metrics") : null;
+    const tyreFree = phone && tyreEl && !tyreEl.hidden && !tyreEl.hasAttribute?.("data-hl-user");
+    const gmEl = document.getElementById("game-metrics");
     const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, tR.left, tR.top, tR.height,
       dockL ? dockL.top + "," + dockL.width : "-", hitsRight, gR && gR.width ? gR.top + "," + gR.bottom + gmEl.dataset.pos : "-", chromeZ, tyreZ].join("|");
     const restackKey = tyreFree && _tyreRestack ? readRestackKey() : "";
@@ -607,10 +602,13 @@ const HudFit = (function () {
   // the key here left the cap unwritten for the whole 3 s same-key backoff
   // (measured: the un-blinded audit probes at ~0.6 s and saw the uncapped
   // dock every time). Same retry-next-tick treatment as the !top guard
-  // above; a desktop body keeps the backoff, since its docks stay empty
-  // forever and re-measuring them every tick is the cost the backoff exists
-  // to avoid.
-  if (!dockH && !Dom.isDesktop()) retry = true;
+  // above, but only while a dock with a height is still to come (#14457): not on
+  // a desktop body, not with every button hidden (gamepad, keyboard), not in the
+  // retired wait, not in portrait, whose shipped ladder is position:fixed (only
+  // a custom dock is a box there). Those keep the backoff: re-measuring every
+  // tick is the cost it exists to avoid.
+  if (!dockH && !Dom.isDesktop() && !retiredWait() && dockButtons().some((b) => !b.hidden)
+    && (vpW() > vpH() || fitLets._dockL?.hasAttribute("data-dock-custom"))) retry = true;
   // PORTRAIT height cap, OUTSIDE the dock block: the ladder buttons are
   // position:fixed, so dockH is 0 and the block above never runs. The tyre
   // rides one box above the column and the column's bottom:112px is zoomed,
@@ -619,7 +617,7 @@ const HudFit = (function () {
   fitPortraitDocks();
   let capPortrait = Infinity;
   if (!Dom.isDesktop() && fitLets._hudBottom
-      && window.matchMedia && window.matchMedia("(orientation: portrait)").matches) {
+      && window.matchMedia?.("(orientation: portrait)").matches) {
     const zNowP = zoomDiv(fitLets._hudBottom, zBotPub) || 1;
     const stackR = fitLets._hudBottom.getBoundingClientRect();
     if (stackR.height) {
@@ -1121,8 +1119,9 @@ function fitHud() {
   // per tick, no layout.
   // Which dock buttons are showing is part of the key: showTouchControls hides/unhides BOOST, OT, AERO
   // and the shifts after the first fit, and a taller column under a stale cap overflowed the top.
-  let dockSig = "";
-  for (const b of dockButtons()) dockSig += b.hidden ? "0" : "1";   // the list is cached; per tick only `.hidden`
+  // The retired wait takes the whole dock away by CSS, so it is in the key too: the dock's return re-fits.
+  let dockSig = "" + retiredWait();
+  for (const b of dockButtons()) dockSig += +b.hidden;   // the list is cached; per tick only `.hidden`
   const head = vpW() + "x" + vpH() + "@" + scale + "+" + btnScale + "|" + gapLen + "." + secRows + "." + dockSig + (_rx.delta && !_rx.delta.hidden ? "d" : "") + "|";
   const tail = "|" + document.body.className;
   const sameKey = head + hlKey() + tail === fitLets._fitKey;

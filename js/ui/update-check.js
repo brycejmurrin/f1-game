@@ -18,6 +18,12 @@ const UpdateCheck = (function () {
   // update for ten minutes on exactly the flaky link that dropped the request.
   const FAIL_BACKOFF_MS = 30 * 1000;
   const CHECK_WAIT_MS = 15000;
+  // A tab that stays visible and focused fires no foreground event, so listen() also ticks this
+  // often (#14172 r2). check() keeps its own throttle: version.json is still read at most every 10 min.
+  const TICK_MS = 60 * 1000;
+  // After loc.replace() the page lives on until the navigation commits: a second tap in that gap
+  // must not flush and navigate again (#14172 r3). Bounded, so a navigation that died can be retried.
+  const RELOAD_HOLD_MS = 10 * 1000;
   // What the player reads when a lazy load was refused to avoid mixing builds.
   const REFUSED_CHIP = "UPDATE READY · RELOAD TO CONTINUE";
   const REFUSED_SAY = "UPDATE READY — RELOAD TO CONTINUE";
@@ -93,6 +99,7 @@ const UpdateCheck = (function () {
     let refusedFor = 0;   // the build a refused lazy load was last explained for (once per build)
     let refusedSaid = "";  // …and the build + line the screen reader has been given
     const safe = o.safe || (() => false);   // reloadIfSafe: may a refused load reload now?
+    let applying = null, tapped = false, reloadedAt = -Infinity;   // one apply() at a time; tapped: the player asked during it
     let autoFor = 0;   // the build reloadIfSafe last reloaded into (once per build)
 
     function render() {
@@ -261,7 +268,15 @@ const UpdateCheck = (function () {
     // "Depending on your web app, you may want to auto-save or persist
     // transient state before triggering the reload."
     // https://developer.chrome.com/docs/workbox/handling-service-worker-updates
-    async function apply(asked) {
+    function apply(asked) {
+      if (now() - reloadedAt < RELOAD_HOLD_MS) return Promise.resolve(true);
+      // A tap that joins an automatic reload still counts as a tap: safe() may not drop it.
+      if (asked === undefined) tapped = true;
+      if (!applying) applying = reload(asked).finally(() => { applying = null; tapped = false; });
+      return applying;
+    }
+
+    async function reload(asked) {
       if (!ready || busy()) return false;
       if (o.persist) {
         try {
@@ -271,7 +286,7 @@ const UpdateCheck = (function () {
       }
       if (busy()) { render(); return false; } // a race may have started while persistence was pending
       // Only automatic recovery must still be safe after the flush (e.g. Garage opened).
-      if (asked !== undefined && !safe(asked)) return false;
+      if (!tapped && !safe(asked)) return false;
       const loc = o.location || location;
       try { sessionStorage.setItem(RELOAD_KEY, String(ready)); } catch (e) { /* private mode: the guard may reload once more, harmlessly */ }
       // Same URL shape as the boot guard: ?b= busts the cached shell, the rest
@@ -279,6 +294,7 @@ const UpdateCheck = (function () {
       const q = new URLSearchParams(loc.search || "");
       q.set("b", String(ready));
       loc.replace(loc.pathname + "?" + q.toString() + (loc.hash || ""));
+      reloadedAt = now();
       return true;
     }
 
@@ -289,6 +305,9 @@ const UpdateCheck = (function () {
       check(false);
       render();
     }
+
+    // The slow tick (listen()): never in a race, where a found build would start a worker install.
+    function tick() { if (!busy()) check(false); }
 
     // A lazy load with no controller: a forced read when the last one is stale.
     function freshen() {
@@ -307,7 +326,7 @@ const UpdateCheck = (function () {
     } catch (e) { /* the follow timer still catches up */ }
 
     const api = {
-      check, markReady, newerActive, apply, render, onVisible, blocked, checkController, noteRefused, freshen,
+      check, markReady, newerActive, apply, render, onVisible, tick, blocked, checkController, noteRefused, freshen,
       state: () => ({ booted, ready, lastCheck: since(), checking: !!inflight }),
       stop: () => { clearInterval(follow); follow = 0; },
     };
@@ -370,6 +389,7 @@ const UpdateCheck = (function () {
     // load asks; freshen() then rarely waits. Never when a worker controls the tab or the read is fresh.
     if (win && !controller()) setTimeout(api.freshen, 3000);
     doc?.addEventListener?.("visibilitychange", poll);
+    if (typeof setInterval === "function") setInterval(() => { if (!doc?.hidden) api.tick(); }, TICK_MS);
     if (win?.addEventListener) {
       win.addEventListener("pageshow", (e) => { if (e?.persisted) poll(); });
       win.addEventListener("focus", () => { api.check(false); api.render(); });   // throttled read only: no worker round trip per click-in

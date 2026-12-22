@@ -965,6 +965,7 @@
 
       // --- Sky gradient ---
       const c = vec3(0.0).toVar();
+      const paint = () => {
       If(up.greaterThanEqual(0.0), () => {
         // Under heavy overcast, flatten zenith/horizon toward a uniform grey.
         // NIGHT-GATED, like daytime/twilight above: this target is a DAYLIGHT
@@ -1012,6 +1013,9 @@
         const gnd = clamp(up.negate().mul(5.0), 0.0, 1.0);
         c.assign(mix(U.horizon.mul(0.85), vec3(0.035, 0.030, 0.022), gnd.mul(gnd)));
       });
+      };
+      // #14445: at A.w 1 the dome below replaces every painted pixel, so skip the painting (a uniform branch).
+      if (ATMO) If(A.w.lessThan(1.0), paint); else paint();
       // SKY ATMO: the physical dome replaces the painted gradient by A.w (0 at night and under full
       // overcast, where the painted path above stays the whole answer). Below the horizon the earth
       // blends from the model's horizon (ray clamped to up = 0) so the seam matches the dome above it.

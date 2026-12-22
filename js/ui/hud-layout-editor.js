@@ -760,6 +760,9 @@ const HudLayoutEditor = (() => {
       resetOne.disabled = off;
       why.textContent = off ? "Not drawn now: " + r.reason + ". Its controls come back when it shows." : r ? "Note: " + r.reason + "." : "";
     }
+    // Closed, only the summary line shows. The rest reads computed style and boxes (hiddenReason), a forced
+    // layout on every camera switch in a race (#14457): the toggle below paints it when the fold opens.
+    const paintClosed = () => { editingProf = profile(); paintSum(); };
     function paintAll() {
       if (!fold.open) editingProf = profile();
       if (setPick.value !== editing) setPick.value = editing;
@@ -770,15 +773,14 @@ const HudLayoutEditor = (() => {
     // Open: preview the layout being edited and outline the selected element.
     // Closed: the race shows the camera's layout again.
     fold.addEventListener("toggle", () => {
-      if (fold.open) { editing = camera(); editingProf = profile(); setPreview(editing, editingProf); select(sel); }
-      else { setPreview(null, null); select(null); previewPending = false; }
-      apply(); paintAll();
+      if (fold.open) { editing = camera(); editingProf = profile(); setPreview(editing, editingProf); select(sel); apply(); paintAll(); }
+      else { setPreview(null, null); select(null); previewPending = false; apply(); paintClosed(); }
     });
     // The STYLE / LAYOUT / MAP / GAPS rows share this HUD fold: a change there
     // moves the edited style and what is hidden. Next tick, after it applied.
     const refresh = () => {
-      if (fold.open) { editingProf = profile(); setPreview(editing, editingProf); apply(); }
-      paintAll();
+      if (!fold.open) { paintClosed(); return; }
+      editingProf = profile(); setPreview(editing, editingProf); apply(); paintAll();
     };
     host.addEventListener("change", (ev) => { if (!fold.contains(ev.target)) setTimeout(refresh, 0); });
     // SettingRow.wire stops `change` propagation and the chevrons fire none, so

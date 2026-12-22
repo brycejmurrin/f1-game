@@ -1206,7 +1206,8 @@ function arrivalTickHarness({ paused = false, preview = false, garage = true, ra
   vm.runInContext(camera.slice(previewStart, previewEnd), c);
   const dispatchStart = camera.indexOf('function renderSetupPreview(dt,'), dispatchEnd = camera.indexOf('\n  if (!home.active &&', dispatchStart);
   assert.ok(dispatchStart >= 0 && dispatchEnd > dispatchStart);
-  vm.runInContext(camera.slice(dispatchStart, dispatchEnd) + '\n  previewFrames.push({ dt, pose: arriving }); return true;\n}', c);
+  const capStart = camera.indexOf('const BAY_MIN_MS');
+  vm.runInContext(camera.slice(capStart, camera.indexOf('let pickCar', capStart)) + camera.slice(dispatchStart, dispatchEnd) + '\n  previewFrames.push({ dt, pose: arriving }); return true;\n}', c, { filename: absSrc('js/garage/setup-camera.js') });
   const renderStart = game.indexOf('function render(dt) {'), renderEnd = game.indexOf('  setupCam.endGarageRes();', renderStart);
   const lostStart = game.lastIndexOf('function gfxContextLost()', renderStart);
   assert.ok(lostStart >= 0 && renderStart > lostStart && renderEnd > renderStart);
@@ -1246,6 +1247,32 @@ test('the real paused tick keeps settings PREVIEW IN at wall pace on a slow phon
     assert.ok(Math.abs(frame / fps - Arrival.DURATION) <= 0.11, `${fps} FPS: preview ends at the saved speed`);
     assert.equal(h.c.setupPreviewOn, false);
   }
+});
+
+test('#14451: on a phone a paused show takes the 30 Hz bay cap; a playing show, a drive-out and an arrival do not', () => {
+  // Two garage frames 16 ms apart on a phone: is the second one refused?
+  const second = ({ preview = false, setup = '' }) => {
+    const { c } = arrivalTickHarness({ paused: preview, preview });
+    let now = 1000;
+    c.performance = { now: () => now };
+    c.gfx.isMobile = true;
+    vm.runInContext(setup, c);
+    const step = () => { now += 16; return vm.runInContext('[renderSetupPreview(0.016), refusal].join()', c); };
+    now += 1000; assert.equal(step(), 'true,', 'the first frame after a gap always draws');
+    return { c, step, next: step() };
+  };
+  const CAP = 'false,bay-cap', DRAWN = 'true,';
+  const held = second({ preview: true, setup: 'preview.paused = true;' });
+  assert.equal(held.next, CAP, 'a paused show holds one pose');
+  assert.equal(held.step(), DRAWN, '32 ms after the last drawn frame it draws again');
+  assert.equal(second({ preview: true, setup: 'previewEdit(true);' }).next, CAP, 'EDIT holds the pose too');
+  const seek = second({ preview: true, setup: 'previewSeek(2);' });
+  assert.equal(seek.next, CAP, 'so does a scrub');
+  assert.equal(second({ preview: true }).next, DRAWN, 'a playing show');
+  assert.equal(second({}).next, DRAWN, 'an arrival');
+  assert.equal(second({ setup: 'driveOut = { cfg: {} }; stepDriveOut = () => ({ active: true });' }).next, DRAWN, 'a drive-out');
+  vm.runInContext('preview.paused = false;', held.c);
+  held.step(); assert.equal(held.step(), DRAWN, 'playing again: full rate from the first drawn frame');
 });
 
 test('garage ticks retain the 100 ms background-stall bound and other render paths retain 50 ms', () => {

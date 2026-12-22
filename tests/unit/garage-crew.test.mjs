@@ -616,3 +616,24 @@ test("alternating two crew styles builds the base meshes once (#12477 R8)", () =
   Crew.draw({ c1: [0.2, 0.7, 0.1], c2: liv.c2 }, eye, pose);
   assert.ok(base.every((m) => freed.includes(m)), "a new palette frees the old base");
 });
+
+test("#14451: every crew body part carries `coalesce` on a backend that merges runs, with the same matrices in the same order", () => {
+  const { Motion } = load();
+  const bag = { roughness: 0.55, emissive: 0 }, show = (coalesce, opts) => {
+    const draws = [], gfx = { coalesce, createMesh: (d) => ({ d }), freeMesh() {}, draw: (mesh, m, o) => draws.push({ mesh, m: Array.from(m), o, seen: Object.assign({}, o) }) };
+    const rig = Motion.create(gfx, LIV.c1, LIV.c2, (a) => a.pos.push(0, 0, 0)), name = new Map(Object.entries(rig.mesh).map(([k, v]) => [v, k]));
+    for (let i = 0; i < 3; i++) Motion.draw(rig, gfx, i, -2, 0.4 * i, { door: 0.6, seconds: 1 + i }, i, opts);
+    return draws.map((d) => ({ part: name.get(d.mesh), m: d.m, o: d.o, seen: d.seen }));
+  };
+  const plain = show(undefined, bag), run = show(true, bag);
+  assert.equal(plain.length, 36, "three actors of twelve parts");
+  assert.ok(plain.every((d) => d.o === bag), "GLX / WGX: the caller's own bag");
+  assert.deepEqual(run.map((d) => [d.part, d.m]), plain.map((d) => [d.part, d.m]));
+  for (const d of run) assert.deepEqual({ ...d.seen }, { roughness: 0.55, emissive: 0, coalesce: true });
+  assert.equal(new Set(run.map((d) => d.part)).size, 7, "seven meshes: at most seven runs, however many actors");
+  assert.equal("coalesce" in bag, false, "the caller's bag is never written");
+  bag.emissive = 0.3;   // the pit stop's bag moves its emissive between frames
+  assert.ok(show(true, bag).every((d) => d.seen.emissive === 0.3), "refreshed per call");
+  const ghost = { alpha: 0.5 };
+  assert.ok(show(true, ghost).every((d) => d.o === ghost), "alpha < 1 never coalesces");
+});

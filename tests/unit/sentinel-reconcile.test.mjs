@@ -2,7 +2,7 @@
 // shapes `pulls/<n>`, `issues/<n>/events`, `actions/runs?head_sha=` and `actions/runs/<id>/jobs` return).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { watchFileNumbers, ciWord, row, main, statusReds, recentStamp, stampPath, boardActs, sentDrafts, reportLine, mergedReports, boardEmpty, memoRequest } from "../../tools/ci/sentinel-reconcile.mjs";
+import { watchFileNumbers, ciWord, row, main, statusReds, recentStamp, stampPath, boardActs, sentDrafts, reportLine, mergedReports, boardEmpty, boardNoSessions, memoRequest } from "../../tools/ci/sentinel-reconcile.mjs";
 import { DEPLOY, REPO } from "../../tools/ci/ci-watch.mjs";
 
 const sha = (p) => p.padEnd(40, "0");
@@ -191,7 +191,7 @@ test("#12309 item 5: a needs-orchestrator PR is FORWARDed once per PR, beside it
 });
 
 test("--board: the forward and the subscribe print, reading files only", async () => {
-  const files = { "b.json": JSON.stringify({ rows: [{ number: 7, sha: "cccccccc33", ownerless: true, needsOrch: true }] }) };
+  const files = { "b.json": JSON.stringify({ rows: [{ number: 7, sha: "cccccccc33", ownerless: true, needsOrch: true, ownerGone: null }] }) };
   const out = [];
   const code = await main(["--board", "b.json", "--watch-file", "w.txt", "--drafts", "d.txt"], { log: (l) => out.push(l),
     request: () => { throw new Error("no API"); }, readFile: (f) => { if (!(f in files)) throw Object.assign(new Error("x"), { code: "ENOENT" }); return files[f]; } });
@@ -231,6 +231,22 @@ test("an empty or rowless board is the named board-empty error (exit 3), not a p
   const out = [];
   assert.equal(await main(["--board", "b.json"], { log: (l) => out.push(l), readFile: () => "" }), 3);
   assert.match(out.join("\n"), /^= board-empty — b\.json: empty/);
+});
+
+test("#13890 R1: a board made without --sessions is refused (exit 3): an archived lease holder would read as live", async () => {
+  const row = { number: 7, sha: "cccccccc33", ownerless: false, owner: "cloud:session_x" };
+  const board = async (rows) => {
+    const out = [];
+    const code = await main(["--board", "b.json"], { log: (l) => out.push(l), request: () => { throw new Error("no API"); }, readFile: () => JSON.stringify({ rows }) });
+    return { code, out };
+  };
+  const blind = await board([row, { ...row, number: 8, ownerGone: null }]);
+  assert.equal(blind.code, 3);
+  assert.deepEqual(blind.out, ["= board-no-sessions — b.json: 1 of 2 rows carry no ownerGone (made without --sessions); a dead owner would read as live: "
+    + "save list_sessions and re-run pr-board --json --sessions <page>"], "no act line is printed");
+  assert.equal((await board([{ ...row, ownerGone: null }])).code, 0);
+  assert.equal((await board([])).code, 0, "an empty board has no owner to misread");
+  assert.equal(boardNoSessions([{ ownerGone: { why: "archived" } }]), null);
 });
 
 test("#13120 m1: a value flag's value is never a PR token; --drafts without --board names the misuse", async () => {

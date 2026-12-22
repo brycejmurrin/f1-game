@@ -14,10 +14,8 @@ const ResultsCam = (function () {
   const FRAME_DT = 1 / 30;
 
   function enabled(G) {
-    const g = G.gfx;
-    if (g && g.isMobile) return false;
-    if (typeof PerfGov !== "undefined" && PerfGov.tier && PerfGov.tier() >= 2) return false;
-    return true;
+    if (G.gfx?.isMobile) return false;
+    return !(typeof PerfGov !== "undefined" && PerfGov.tier?.() >= 2);
   }
 
   /** Orbit eye/target around a world point (winner), written into o.eye/o.target (3-arrays): no per-frame pose (#12575). */
@@ -68,14 +66,13 @@ const ResultsCam = (function () {
     let phase = "idle";   // idle | chequered | orbit | highlights | done
     let age = 0, orbitYaw = 0, frameAcc = 0;
     let reel = [], reelIdx = 0, clipAge = 0;
-    const _cam = { eye: [0, 0, 0], target: [0, 0, 0], fov: 55, far: 6000, _resultsCam: true };   // publish()'s pooled dbgCam
+    const _cam = { eye: [0, 0, 0], target: [0, 0, 0], fov: 55, far: 900, fog: 1, _resultsCam: true };   // publish()'s pooled dbgCam; no fog field = the dev hook's 0.15 (#4957, #14453)
     let replayApi = null;
     const anchor = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
     const bankScratch = { dy: 0, roll: 0 };
     const _cx = { carPos: null, carHead: 0, noLook: true, frameSubject: true, snap: true, bankDy: 0 }, _cq = [0, 0], _ct = [0, 0, 0];
     const _cp = { eye: null, target: null, fov: 58 };   // cheqPose pools (#12886)
-    const allowed = () => enabled(G) && (!eligible || eligible()) &&
-      !(G.netPlay && G.netPlay.active && G.netPlay.active());
+    const allowed = () => enabled(G) && (!eligible || eligible()) && podiumAllowed();
     function highlightsPresentation(playing) {
       if (typeof document === "undefined") return;
       const results = document.getElementById("results"), button = document.getElementById("res-highlights");
@@ -124,6 +121,7 @@ const ResultsCam = (function () {
       // Pooled (#7678): publish runs every live frame; G.dbgCam identity is only compared.
       const c = _cam;
       for (let i = 0; i < 3; i++) { c.eye[i] = pose.eye[i]; c.target[i] = pose.target[i]; }
+      c.far = G.gfx?.isMobile ? 1100 : 900;   // Director's TV lens
       c.fov = pose.fov || 55; c.roll = 0; c.onboard = undefined; c.cine = undefined; c.dof = null;   // FreeCam decorate() may write these
       G.dbgCam = c;
     }

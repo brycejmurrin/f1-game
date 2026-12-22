@@ -118,6 +118,9 @@ const CareerBackupMerge = (function () {
         }
         out.got = got;
       }
+      // BEST OVERTAKE is a record: the larger climb wins, this device's on a tie.
+      const gained = (b) => isObj(b.climb) && Number.isFinite(b.climb.gained) ? b.climb.gained : 0;
+      if (gained(incoming) > gained(local)) out.climb = incoming.climb;
       return out;
     }
 

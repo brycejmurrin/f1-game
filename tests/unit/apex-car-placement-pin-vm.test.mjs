@@ -48,41 +48,44 @@ SCENARIOS["rivals"] = (A) => A.rivals([{ dProg: 8, dx: -1 }, { dProg: -6, dx: 1.
 // Re-recorded for #11753 (reset() starts the player on lap 1 so prog === (lap-1)*total + s): an un-hashed field
 // diff of every scenario moves ONLY `lap` (the player, and rival()/rivals() cars that copy it); s/prog/x/return unchanged.
 // Re-recorded for #12433 (PR #12675): an AI car in a wake loses grip off its wings only (PlayerForces.wakeAeroGrip), not off its whole grip; clear air is bit-identical (DirtyAir.mul returns 1, the old expression runs), so the field moves only through cars inside a wake (APEX_PIN_PRINT=1): every row moves, the 30 s pre-roll field included.
+// Re-recorded for #14132 (grip 22/1.3 -> 18.25/1.88, APEX_PIN_PRINT=1): the pre-roll field moves with the cornering
+// grip. An un-hashed diff of reset(*) moves no car field, only insights.distance (metres rolled in the pre-roll).
 // Re-recorded 2026-12-21 for #14113 (PR #14335): an AI car passes a crawling car on the side with room. One hazard side
 // of 71 flips in the 30 s pre-roll (25.32 s), so the pre-roll field moves (APEX_PIN_PRINT=1); the reset(*) rows are unchanged.
+// Re-recorded for the #14132 AI retune (the on-line rule for a car that crossed the line, AI_WING_GRIP 0.08): the pre-roll field moves.
 const PIN = {
-  "jump(undefined)": "84e75102120f4505",
-  "park(undefined)": "75cb15e0630bedd7",
-  "aiPlace(undefined)": "5aea1ddc304d03f3",
-  "reset(undefined)": "8b36dc3959fdb472",
-  "cinematic(undefined)": "f049fc678f88476a",
-  "jump(-0.25)": "4a848c87fa30804c",
-  "park(-0.25)": "07d628816ed33c6d",
-  "aiPlace(-0.25)": "9193337987ce4cdb",
-  "reset(-0.25)": "1375a3142f522468",
-  "cinematic(-0.25)": "d8192356145acaae",
-  "jump(0)": "84e75102120f4505",
-  "park(0)": "75cb15e0630bedd7",
-  "aiPlace(0)": "5aea1ddc304d03f3",
-  "reset(0)": "af28950af31fe65b",
-  "cinematic(0)": "6c664d4ecf35ec72",
-  "jump(0.5)": "435e8b00269c5aed",
-  "park(0.5)": "afcc0b26121c5f4f",
-  "aiPlace(0.5)": "cfb49e05cf646e42",
-  "reset(0.5)": "c007a3ab0b6009a0",
-  "cinematic(0.5)": "89a62a0066b9be10",
-  "jump(1.25)": "d1aabaab97e85afb",
-  "park(1.25)": "a4ab3c48da61d81a",
-  "aiPlace(1.25)": "8380c28fc73560c0",
-  "reset(1.25)": "d1e7be5169b273e4",
-  "cinematic(1.25)": "dcd1ed788151a3e6",
-  "pair()": "7cf6ec7eda9ecebe",
-  "pair(0.6,50)": "3fc41d0314956d9a",
-  "jam()": "e3edf9d09f46e1ab",
-  "jam(3)": "2b50ec97f6f9f9e1",
-  "rival(12,1.5)": "bfdda066165a6f87",
-  "rival()": "e7c04d365011d99d",
-  "rivals": "db5b17ff1dec7fee"
+  "jump(undefined)": "9f3316daf98aae57",
+  "park(undefined)": "609b96141ad6bec3",
+  "aiPlace(undefined)": "6574c1ff72dea17b",
+  "reset(undefined)": "66a3c449352525ca",
+  "cinematic(undefined)": "a73cf4c12b29e259",
+  "jump(-0.25)": "06dc019daad8cafa",
+  "park(-0.25)": "d5504682b8ac10b1",
+  "aiPlace(-0.25)": "01eefc2f6bc7bfd2",
+  "reset(-0.25)": "ee2389edb02e1625",
+  "cinematic(-0.25)": "d9433b64889ba7c1",
+  "jump(0)": "9f3316daf98aae57",
+  "park(0)": "609b96141ad6bec3",
+  "aiPlace(0)": "6574c1ff72dea17b",
+  "reset(0)": "66a3c449352525ca",
+  "cinematic(0)": "9627aa231fc65528",
+  "jump(0.5)": "7041098c8d52ed0a",
+  "park(0.5)": "3a48281842d0c3ba",
+  "aiPlace(0.5)": "ea60c96e1846c2fb",
+  "reset(0.5)": "1b66d7fcfa143394",
+  "cinematic(0.5)": "7fae8684f1966fc1",
+  "jump(1.25)": "a6c01b72645b9e1c",
+  "park(1.25)": "eedcd29d555abdec",
+  "aiPlace(1.25)": "f4d16d02fb3a5837",
+  "reset(1.25)": "30991d5bdfeb1337",
+  "cinematic(1.25)": "192889610645ad54",
+  "pair()": "92783172b273379a",
+  "pair(0.6,50)": "6f34c529fd90daa5",
+  "jam()": "f1a5973afa0b73d2",
+  "jam(3)": "06ee5ad17c68946b",
+  "rival(12,1.5)": "251bf7bd243f13a9",
+  "rival()": "9c5da6969320b3dc",
+  "rivals": "ff5b7ca8ded31a26"
 };
 
 test("car-placement hooks: every car's placement and the return value match the pre-carve pin", async () => {

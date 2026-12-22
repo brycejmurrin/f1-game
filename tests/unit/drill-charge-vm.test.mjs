@@ -11,7 +11,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { chargeDrill, deriveChargeTiers, PLANS, REFS } from "../helpers/charge-drill-vm.mjs";
+import { chargeDrill, deriveChargeTiers, PACE_K, PLANS, REFS } from "../helpers/charge-drill-vm.mjs";
+import { createPursuitInput } from "../helpers/drill-pursuit.mjs";
 
 const refs = JSON.parse(readFileSync(REFS, "utf8")).charge;
 const at = (plan) => refs.runs.find(r => r.plan === plan.join("/"));
@@ -19,6 +20,30 @@ const PLAYER_PLAN = ["save", "deploy", "manual"];
 let run;
 before(async () => { run = await chargeDrill({ planBefore: PLAYER_PLAN }); });
 after(() => run?.close());
+
+/** Drive the test driver until `stop()` is true or maxS passes; whether it stopped. */
+function driveUntil(r, stop, maxS) {
+  const input = createPursuitInput(r.G, vm.runInContext("Tracks", r.g.ctx));
+  for (let i = 0; i < 60 * maxS; i++) {
+    if (stop()) return true;
+    r.g.apex.act(input(PACE_K), 1 / 60, 1);
+  }
+  return stop();
+}
+const savedRow = (r) => JSON.parse(r.g.sandbox.localStorage.getItem("apex26.learnMedals.v1") || "{}")["charge|classic"];
+/** Drive most of a lap, REWIND ~10 s, then finish what is left of it. */
+function rewoundLap(r) {
+  const p = r.G.player, L = r.G.track.total, attempt = r.host.state().attempt, saved = savedRow(r);
+  r.EnergyPlan.setPlan(["manual", "deploy", "manual"]);
+  assert.ok(driveUntil(r, () => p.prog > L * 0.95, 200), "most of the lap");
+  const from = p.prog;
+  assert.equal(r.G.coach.rewind(), true, "REWIND");
+  assert.ok(p.prog < from - 100, "the car went back");
+  assert.ok(driveUntil(r, () => p.prog > L - 25, 60), "past the drill's gate");
+  assert.equal(r.host.state().attempt, attempt, "no result");
+  assert.equal(r.host.state().result, null, "no medal card");
+  assert.deepEqual(savedRow(r), saved, "nothing is saved");
+}
 
 test("learn-drill-refs.json: all 27 plans, and the tiers follow from them by the documented rule", () => {
   assert.deepEqual(refs.runs.map(r => r.plan), PLANS.map(p => p.join("/")));
@@ -77,6 +102,14 @@ test("the ledger adds up: deploy + brake + coast + part per sector sum to the me
   assert.equal(saved().best, before.best, "the saved best is unchanged by a borrowed lap");
 });
 
+test("REWIND mid-lap: the rest of the lap earns no medal and saves nothing; a full lap after RETRY scores as before (#14488)", () => {
+  assert.ok(run.retry());
+  rewoundLap(run);
+  assert.ok(run.retry(), "RETRY");
+  const plan = ["manual", "deploy", "manual"], r = run.drive(plan);
+  assert.deepEqual([r.value, r.lapS, r.medal, r.clean], [at(plan).kmh, at(plan).lapS, "gold", true]);
+});
+
 test("a plan chip on the live card cycles the sector's policy: MANUAL -> DEPLOY -> SAVE -> MANUAL", () => {
   const doc = run.g.sandbox.document, chip = doc.getElementById("learn-charge-s2");
   assert.ok(chip, "the card's S2 chip");
@@ -124,4 +157,15 @@ test("sample() and score() are read-only on the car (#6559 §1e rule 1)", () => 
   assert.equal(r.clean, false, "the store fell: borrowed");
   assert.ok(r.metrics.length >= 2 && r.metrics.length <= 6);
   assert.deepEqual(["deploy", "brake", "coast", "part"].map(k => C.classOf(car(k === "deploy" ? { deploying: true } : k === "brake" ? { brakeDemand: 1 } : k === "coast" ? { throttleDemand: 0 } : {}))), ["deploy", "brake", "coast", "part"]);
+});
+
+test("a rewound lap that reaches the flag with no medal card ends on the results sheet, and MENU leaves it (#14488)", async () => {
+  const r = await chargeDrill();
+  try {
+    rewoundLap(r);
+    assert.ok(driveUntil(r, () => r.G.state === "results", 30), "the results sheet opens");
+    r.G.quitToMenu();
+    assert.equal(r.G.state, "menu");
+    assert.equal(r.host.active(), null);
+  } finally { r.close(); }
 });

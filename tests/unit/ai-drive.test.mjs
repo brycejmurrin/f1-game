@@ -930,9 +930,9 @@ test("factory wing and hold change the AI corner limit; midpoint stays put", () 
 
 test("AI pace calibration terms (#5330): the scripted trim, bounded ERS, the clear-road line", () => {
   assert.equal(A.aeroDragMul, undefined, "#5791 neutralised the AI wing trade; no drag term on top");
-  assert.equal(A._t.AERO_GRIP_K, 0.055);
-  assert.equal(A.lateralScale(0, 1, 1, 1, 72), 1.0275);
-  assert.equal(A.lateralScale(0, 0, 1, 1, 72), 0.9725);
+  assert.equal(A._t.AERO_GRIP_K, 0.08);
+  assert.equal(A.lateralScale(0, 1, 1, 1, 72), 1.04);
+  assert.equal(A.lateralScale(0, 0, 1, 1, 72), 0.96);
   // Scripted trim: 1 at the mid-field reference, PACE_GAIN x the relative scripted pace either side.
   assert.equal(A._t.PACE_GAIN, 2.5);
   assert.equal(A._t.PACE_REF, 0.9332);
@@ -1713,10 +1713,11 @@ test("the AI's lateral envelope carries the car's downforce, and the yaw budget 
   // flat out; a hairpin barely moves.
   assert.ok(A.cornerSpeed(0.004, 22, 1, 72) > 72 * 0.99);
   // A hairpin's gain is the closed form 1/sqrt(1 - L*D/(k*V^2)) of the flat solve (#7922: +6.0 % at
-  // r = 20 m with DOWNFORCE 1.3, where 0.65 gave +2.9 %), a fraction of a 250 m corner's.
-  const D = PhysicsConsts.DOWNFORCE, gain = (k) => A.cornerSpeed(k, 22, 1, 72) / Math.sqrt(22 / k);
-  assert.ok(Math.abs(gain(0.05) - 1 / Math.sqrt(1 - 22 * D / (0.05 * 72 * 72))) < 1e-12);
-  assert.ok(gain(0.05) < 1.07 && gain(0.004) > 1.25, "slow corners barely move, fast ones carry the wings");
+  // r = 20 m with DOWNFORCE 1.3, where 0.65 gave +2.9 %), a fraction of a 250 m corner's. The 18.25 / 1.88 pair
+  // reads +7.36 %; the limit went 7 -> 7.5 % on Bryce's pick 1a (PR #14294, 2026-12-22).
+  const D = PhysicsConsts.DOWNFORCE, L = PhysicsConsts.LAT_MAX, gain = (k) => A.cornerSpeed(k, L, 1, 72) / Math.sqrt(L / k);
+  assert.ok(Math.abs(gain(0.05) - 1 / Math.sqrt(1 - L * D / (0.05 * 72 * 72))) < 1e-12);
+  assert.ok(gain(0.05) < 1.075 && gain(0.004) > 1.25, "slow corners barely move, fast ones carry the wings");
 });
 
 test("passSideClosed: the lane closes only when the car can no longer REACH it", () => {
