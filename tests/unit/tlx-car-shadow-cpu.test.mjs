@@ -104,7 +104,7 @@ function casterRig() {
     ${lift(tlx, "_coAppend")}
     ${lift(tlx, "_captureRec")}
     ${method("draw(mesh, model, opts)")}
-    ${method("drawChunked(mesh, model, opts)")}
+    ${method("drawChunked(mesh, model, opts, asFused)")}
     ${method("drawMirrorGlass(mesh, model, opts)")}
     ${method("drawDecal(mesh, modelMat, tex, opts)")}
     return { build: buildGeometry, draw: m_draw, drawChunked: m_drawChunked, drawMirrorGlass: m_drawMirrorGlass, drawDecal: m_drawDecal,

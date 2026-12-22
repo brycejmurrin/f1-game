@@ -36,7 +36,8 @@ const Tracks = (function () {
   function buildMemoKey(def, opts, track) {
     const chunk = !!(opts && opts.chunkRibbons && track._gfx && track._gfx.createChunkedMesh);
     const slots = track._gridSlots != null ? track._gridSlots : 0;
-    return [def.id, track._night ? 1 : 0, slots, chunk ? 1 : 0, track._detail | 0].join("|");
+    const terrain = !!(opts && opts.chunkTerrain && track._gfx && track._gfx.createChunkedMesh);
+    return [def.id, track._night ? 1 : 0, slots, chunk ? 1 : terrain ? 2 : 0, track._detail | 0].join("|");
   }
 
   function previewKey(def) {
@@ -323,7 +324,9 @@ const Tracks = (function () {
       track._buildMemoKey = buildMemoKey(def, opts, track);
       track._buildMemoCache = _prevBuildMemoKey != null && _prevBuildMemoKey !== track._buildMemoKey;
       const buildRibbon = (geo, key) => {
-        const canChunk = chunkRibbons && (key !== "road" || G.chunkedTrackCoords !== false);
+        // chunkTerrain: the terrain alone, whatever chunkRibbons says (#14443; the road and roadDrawGeo keep that key).
+        const canChunk = key === "road" ? chunkRibbons && G.chunkedTrackCoords !== false
+          : chunkRibbons || !!(opts && opts.chunkTerrain && G.createChunkedMesh);
         if (!canChunk) {
           track.meshes[key] = G.createMesh(geo);
           // Quality recovery may build a chunked copy later. Keep the source

@@ -10,6 +10,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { fnSource } from "../helpers/fn-source.mjs";
 
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
@@ -855,4 +856,65 @@ test("freeInstancedBatch during a warm queues the dispose until flushDropped (#1
   assert.deepEqual(disposed, []);
   R.flushDropped(true); R.flushDropped(true);
   assert.deepEqual(disposed, ["shadow", im2, geo2]);
+});
+
+// #14443: LOW's terrain is chunked and culled, and drawn as the one fused mesh was. The real drawChunked entry,
+// _drawChunked and _chunkAsFused, lifted from tlx.js over a recording chunk system.
+function asFusedHarness() {
+  const tlx = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
+  const entry = fnSource(tlx, "drawChunked(mesh, model, opts, asFused) {");
+  const culls = [], merges = [], recs = [], disposed = [];
+  const visList = [];
+  const chunkedSys = {
+    visList,
+    cull(mesh, _vp, _eye, cd, fog) { culls.push([cd, fog]); mesh.chunks.forEach((c, i) => { visList[i] = c; }); return mesh.chunks.length; },
+    mergeVisible(mesh, n, slot) { merges.push(slot); mesh._tlxMv ||= []; return (mesh._tlxMv[slot] ||= { geo: geo(mesh.chunks[0].geo.attributes) }).geo; },
+    fineCells() { throw new Error("the mirror's capped cells are not for an uncapped record"); },
+  };
+  const geo = (attrs) => ({ attributes: { ...attrs }, userData: {}, setAttribute(k, v) { this.attributes[k] = v; }, deleteAttribute(k) { delete this.attributes[k]; } });
+  const ctx = vm.createContext({ chunkedSys, recs, THREE, TLXUtil: { safeDispose: (a) => disposed.push(a) }, materialFor: (_o, chunked) => ({ chunked }) });
+  const api = vm.runInContext(`(() => { "use strict";
+    const _pk = null, _chunkMerge = true, _chunkPrimeNow = false, isWebGPU = () => false, acquireMesh = () => ({});
+    const poolModelMat = () => null, drawEm = () => 0, drawAl = () => 1, casterRefused = () => false;
+    let chunkCount = 0;
+    const pushRec = (g, m, mat, em, al, lg, chunked) => { recs.push({ geo: g, m, mat, al, chunked }); if (chunked) chunkCount++; };
+    ${fnSource(tlx, "function _chunkAsFused(")}
+    ${fnSource(tlx, "function _drawChunked(")}
+    const api = { ${entry} };
+    return { drawChunked: api.drawChunked, flush: _drawChunked, lampRecs: () => chunkCount }; })()`, ctx, { filename: absSrc("js/render/three/tlx.js") });
+  const position = { count: 6 };
+  const mesh = { chunks: [{ geo: geo({ position }) }, { geo: geo({ position }) }] };
+  return { ...api, mesh, recs, culls, merges, disposed };
+}
+
+test("LOW's terrain record: plain lit material, frustum-only in the main view and the mirror, outside the lamp grid (#14443)", () => {
+  const h = asFusedHarness(), fog = [0.01, 0];
+  h.drawChunked(h.mesh, null, {}, true);
+  const rec = h.recs[0];
+  assert.equal(rec.mat.chunked, false, "the fused mesh's material: no per-chunk lamps");
+  assert.equal(h.lampRecs(), 0, "its cells never join the props' and road's lamp-grid bake");
+  h.flush(rec, 0, [], [0, 0, 0], 900, fog, 0);
+  h.flush(rec, 0, [], [0, 0, 0], 250, fog, 1);
+  assert.deepEqual(h.culls, [[0, null], [0, null]], "neither farPlane nor the mirror's cap cuts it");
+  const trk = h.mesh.chunks[0].geo.attributes.trk;
+  assert.equal(trk.array.length, 18);
+  assert.ok(trk.array.every((v) => v === 0));
+  for (const g of [...h.mesh.chunks, ...h.mesh._tlxMv].map((c) => c.geo)) {
+    assert.equal(g.attributes.trk, trk, "one zero attribute shared by chunks and merge slots");
+    assert.equal(g.userData.tlxCar, false);
+  }
+});
+
+test("a chunked record keeps the draw distance and the lamp grid, and drops the fused look's attribute (#14443)", () => {
+  const h = asFusedHarness(), fog = [0.01, 0];
+  h.drawChunked(h.mesh, null, {}, true);
+  h.flush(h.recs[0], 0, [], [0, 0, 0], 900, fog, 0);
+  const trk = h.mesh.chunks[0].geo.attributes.trk;
+  h.drawChunked(h.mesh, null, {});   // the governor climbed below tier 3
+  assert.equal(h.recs[1].mat.chunked, true);
+  assert.equal(h.lampRecs(), 1);
+  h.flush(h.recs[1], 0, [], [0, 0, 0], 900, fog, 0);
+  assert.deepEqual(h.culls[1], [900, fog]);
+  for (const g of [...h.mesh.chunks, ...h.mesh._tlxMv].map((c) => c.geo)) assert.equal("trk" in g.attributes, false);
+  assert.deepEqual(h.disposed, [trk]);
 });
