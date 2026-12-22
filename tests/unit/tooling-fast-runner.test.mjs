@@ -632,6 +632,17 @@ test("a circuit or track-engine edit also selects the whole-roster readers, capp
   assert.deepEqual(noCircuit.files.filter((f) => f === tdf), [], "an unrelated edit does not pay for the roster readers");
 });
 
+test("#14322: a circuit scenery edit selects both scenery pins, only for a circuit a pin builds", () => {
+  const pins = ["scenery-baked-models-pin", "scenery-small-carves-pin"].map((n) => `tests/unit/${n}.test.mjs`);
+  const picked = (id) => {
+    const sel = selectToolingFastChanged([["js/circuits/scenery", `${id}.js`].join("/")]);
+    assert.equal(sel.reason, "matched", id);
+    return pins.filter((f) => sel.files.includes(f));
+  };
+  for (const id of ["monza", "cota", "singapore", "qatar"]) assert.deepEqual(picked(id), pins, id);
+  assert.deepEqual(picked("monaco"), [], "neither pin builds monaco");
+});
+
 test("select-recall guards cases: --changed selects the unit test that caught each real escape (#8283 -> track-def-factory)", () => {
   const rows = guardsRecall();
   assert.equal(rows.length >= 1, true, "the guards case history is the harness: do not let it shrink");

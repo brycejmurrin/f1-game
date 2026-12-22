@@ -1481,6 +1481,8 @@ export const SOURCE_AFFECTED = [
   // A ui/car route never picked them, so #1290 shipped red there (Browser group
   // input 38015514694, Pages 38016755004); real-race owns the JUMP IN card.
   ...["quali", "steering", "real-race"].map((s) => [/^js\/(ui\/loading-screen|garage\/(setup-camera|arrival))\.js$/, `tests/specs/${s}.spec.js`]),
+  // The drive-out / card order itself (#14322): the card half has no other pin here.
+  [/^js\/ui\/loading-(screen|card)\.js$/, "tests/specs/garage-out-before-card.spec.js"],
   // UI SIZE's RANGE (#5383): a phone's minimum moved 40 -> 70 in js/ui/scale.js (#5229) and the two specs that
   // drive the slider to its low end were not routed, so the merge went red on Pages (run #5057) and was reverted.
   ...["time-trial", "title-fit"].map((s) => [/^js\/ui\/scale\.js$/, `tests/specs/${s}.spec.js`]),
