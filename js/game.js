@@ -2676,11 +2676,10 @@ async function startRaceBody() {
   // self-heals because #quali is a <dialog> in the top layer, which draws over
   // the scrim. Lower it anyway rather than rely on that.
   // Awaited so startRace's latch spans the sheet's build; openQuali lands its own failure on the menu.
-  const room = arguments[1], friendGrid = room?.grid;
-  const byId = friendGrid && new Map(cars.map((c) => [c.driverId, c]));
-  const order = friendGrid ? friendGrid.map((id) => byId.get(id)) : gridFromQuali() ? quali.order(cars) : null;
-  if (friendGrid && (!gridFromQuali() || order.length !== cars.length || order.some((c) => !c) ||
-      new Set(order).size !== cars.length)) throw new Error("Friend race grid does not match the field");
+  const room = arguments[1], sent = room?.grid?.map((id) => cars.find((c) => c.driverId === id));
+  const friendGrid = sent?.length === cars.length && gridFromQuali() && new Set(sent.filter(Boolean)).size === cars.length;
+  if (sent && !friendGrid && !room.held) throw new Error("Friend race grid does not match the field");   // held: a custom team is only in its owner's field, so this guest's own sheet rules
+  const order = friendGrid ? sent : gridFromQuali() ? quali.order(cars) : null;
   if (!isQuali() && gridFromQuali() && !order) { loadingScreen.stop(); await openQuali(); return false; } if (isCareer()) Career.markWeekendStarted();   // loaded, no conflict, built, no quali redirect: the brief locks
   if (typeof LastOut !== "undefined") cars = LastOut.start(G, friendGrid ? cars : order || cars, player, !!room);
   RaceEntryProfile.mark("gridCountdown:start");
@@ -2831,7 +2830,7 @@ const _customTrackStarts = new WeakSet();
 function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio(),
   lazyBundles.ensureGarageSetup().then((ok) => ok && SetupTrials.mountPause(G))]) p?.catch?.(() => 0); }   // the pause comparison box mounted at boot before #13894
 function startRace() {
-  const room = arguments[0]?.friend === true ? { grid: arguments[0].grid?.slice() } : null;
+  const room = arguments[0]?.friend === true ? { grid: arguments[0].grid?.slice(), held: arguments[0].held } : null;
   pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
   if (setupTrialSession && !setupTrialSession.pending()) { setupTrialSession.cancel(); if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session restarted"); }   // cold RACE! tap: no sheet, no trial (#13894)
   // TopModal mirrors hidden→close via MutationObserver (next task). Sync-close

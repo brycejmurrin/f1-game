@@ -74,6 +74,9 @@ const NetLobby = (function () {
     const joinRank = (id) => Number(String(id).slice(1)) || 0;   // "gN" (mintGuestId) -> N
     const { TEAM_OF, span, replace, summaryRow } = LobbyRoster;
     let friendQualifying = false;
+    let buildGen = 0, hostGrid = null;   // finishStart's build (inRace() is false until the countdown); the grid of a host that started while we qualify (#14496)
+    const building = () => buildGen !== 0 && operationCurrent(buildGen);
+    const racingNow = () => friendQualifying || building() || !!(typeof UiLayers !== "undefined" && UiLayers && UiLayers.inRace && UiLayers.inRace());
     const sessions = new Map();
     let session = null;
     const allSessions = () => [...sessions.values()];
@@ -300,17 +303,12 @@ const NetLobby = (function () {
         if (tearingDown) return;
         Log.info("net", "peer leave " + id + (why ? " " + why : ""));
         session = [...sessions.values()][0] || null;
-        // OCCUPANCY IS TRANSPORTS, NOT LOBBY SESSIONS. finishStart() hands the
-        // sessions map to NetPlay and clears it, but leaves transports up for
-        // the race. Gating on !sessions.size made every mid-race drop look like
-        // an empty room ("Connection closed." / "Your friend left the room.",
-        // _peers wiped) even when another guest's transport was still live —
-        // the multi-peer branch below was unreachable once the race started.
-        // Room-phase behaviour is unchanged: sessions and transports agree.
+        // OCCUPANCY IS TRANSPORTS, NOT LOBBY SESSIONS: finishStart() hands the sessions map to NetPlay and
+        // clears it, so gating on it made every mid-race drop look like an empty room.
         if (!transports.size) {
           clearInterval(pumpTimer); pumpTimer = null;
           // In the race (finishStart emptied sessions) the rival is now AI; in the ROOM the room is simply over.
-          const racing = friendQualifying || (typeof UiLayers !== "undefined" && UiLayers && UiLayers.inRace && UiLayers.inRace());
+          const racing = racingNow();
           // Relayed profiles ("g2", "g3"…) are keyed by the host's ids, not
           // this transport's, so the delete above missed them. Clear them in
           // BOTH branches: during friend quali QualiNet.waiting() reads
@@ -375,7 +373,7 @@ const NetLobby = (function () {
           }
           // A removed player must not walk back in on the code onConnected reopened.
           // Another guest mid-ICE (codeReopen) or a parked code: rotating now drops that handshake, so the reopen rotates.
-          if (wasHostEvict && role === "host" && !friendQualifying && !(typeof UiLayers !== "undefined" && UiLayers && UiLayers.inRace && UiLayers.inRace())) {
+          if (wasHostEvict && role === "host" && !racingNow()) {
             if (codeRoom || codeReopenTimer) rotateRoomAfterEvict(); else if (codeReopen || codeParked) codeRotateDue = true;
           }
         }
@@ -749,8 +747,14 @@ const NetLobby = (function () {
       });
       // A guest that left the quali sheet never reaches finishStart on its own; the host's qgo is its GO.
       onGuestStart(QGO, (d) => {
-        if (!qualiAborted || !settingsCurrent() || settingsNeedsReady) return;
+        if (!settingsCurrent() || settingsNeedsReady) return;
         if (d.grid && d.revision !== settingsRevision) return;
+        if (!qualiAborted) {   // still on the sheet: not a start, but the grid comes once, so keep it for TO THE GRID
+          if (!friendQualifying || building() || !d.grid) return;
+          hostGrid = d; const msg = "THE HOST HAS STARTED — FINISH QUALIFYING TO JOIN", sheet = $("quali"), title = $("q-title");
+          if (sheet && !sheet.hidden && title) title.textContent = msg; else if (G.announce) G.announce(msg, 4, "info");   // the open sheet covers the banner
+          return;
+        }
         qualiAborted = false;
         close();
         finishStart(d.grid);
@@ -1349,7 +1353,7 @@ const NetLobby = (function () {
       G.seed = G.seed;
       if (soloDuel === null) soloDuel = !!G.duel;
       G.duel = false;   // qualifying and the race both use the full room grid
-      qualiAborted = false;
+      qualiAborted = false; hostGrid = null;
       if (G.raceQuali && qn().openQualiForNet) {
         friendQualifying = true;
         say("Qualifying…");
@@ -1392,22 +1396,18 @@ const NetLobby = (function () {
       // A peer can leave this room during the build; an empty room still needs
       // its normal cleanup. Any surviving session must belong to this start.
       const current = () => operationCurrent(gen) && (!session || startingSessions.has(session));
-      say("Starting race…");
+      const held = !friendGrid && hostGrid && hostGrid.revision === settingsRevision ? hostGrid.grid : null;
+      hostGrid = null; buildGen = gen; say("Starting race…");
       sealRoom();      // idempotent: the quali branch may already have run it
       if (rs().setNetRoom) rs().setNetRoom(false);
       try {
         // A friend race is a one-off Grand Prix, never a championship round
         // or a time trial. flow/session are the authority (js/game.js).
         GameModes.enter(G, "race");
-        // startRace is ASYNC (it awaits ensureScenery) — without the await,
-        // netPlay.start() below ran before makeCars()/gridUp(): on a fresh
-        // page G.cars was [] (no_slot → cancel → quitToMenu, the friend race
-        // never started); after a quali the slots were picked from the OLD
-        // car objects that makeCars() then replaced, so owns() never matched
-        // and the rival's slot ran as AI while our own pose parked on the
-        // old grid.
-        const outcome = await G.startRace({ friend: true, grid: friendGrid });
-        starting = false;
+        // startRace is ASYNC: without the await netPlay.start() ran before makeCars()/gridUp(), on no cars
+        // or on the OLD car objects makeCars() then replaced (owns() never matched).
+        const outcome = await G.startRace({ friend: true, grid: held || friendGrid, held: !!held });
+        starting = false; if (buildGen === gen) buildGen = 0;
         if (!current()) return; // cancel/re-entry owns a different room, including failure cleanup
         // Every failed exit ends the lobby's hold on qualifying: left true,
         // Quali.persistOrder skipped saving for the rest of the page session.
@@ -1418,7 +1418,7 @@ const NetLobby = (function () {
         // own-rules restore on NetPlay's local stop (the quit that ends this race) and drop the room (#7711).
         if (!sessions.size) {
           friendQualifying = false; clearInterval(pumpTimer); pumpTimer = null;
-          teardown(); role = null;
+          if (role === "guest" && G.announce) G.announce("HOST LEFT — RIVALS NOW AI", 4, "info"); teardown(); role = null;
           if (G.netPlay && G.netPlay.setOnStop) G.netPlay.setOnStop(restoreOwnRules);
           close(); return;
         }
@@ -1428,13 +1428,13 @@ const NetLobby = (function () {
           broadcast(QGO, grid ? { revision: settingsRevision, grid } : null);
         }
       } catch (e) {
-        starting = false;
+        starting = false; if (buildGen === gen) buildGen = 0;
         if (!current()) return;
         say("Could not start the race: " + (e && e.message), true);
         friendQualifying = false;   // keep the room and its message up, but stop gating quali saves
         // beginRace hid the lobby — quit rather than idle an open session.
         const screen = els().screen;
-        if (screen && screen.hidden) {
+        if (!sessions.size || (screen && screen.hidden)) {   // or everyone left mid-build: no room to go back to
           cancel(); if (G.quitToMenu) G.quitToMenu();
           // say() wrote into the hidden lobby: tell the player on the menu they land on (H30).
           if (G.announce) G.announce("COULD NOT START THE RACE — BACK TO MENU", 4, "info");
@@ -2134,7 +2134,7 @@ const NetLobby = (function () {
     function releaseFriendQualiUI() {
       friendQualifying = false;
       starting = false;
-      qualiAborted = true;
+      qualiAborted = true; hostGrid = null;
       if (qn().takeGoCallback) qn().takeGoCallback();
       else if (qn().resetSoft) qn().resetSoft();
       try {
@@ -2172,7 +2172,7 @@ const NetLobby = (function () {
     // Abandoning the lobby must tear the half-built connection down, or a
     // stale RTCPeerConnection sits there gathering candidates forever.
     // Shared with the empty-room BACK (#11832 A3); quali flags drop BEFORE teardown() (its onClose reads friendQualifying).
-    function dropQualiFlags() { friendQualifying = false; qualiAborted = false; }
+    function dropQualiFlags() { friendQualifying = false; qualiAborted = false; hostGrid = null; }
     function resetSeat() { _peers.clear(); _ready.clear(); selfReady = false; clashClear(); myRank = Infinity; restoreOwnRules(); }
     function cancel() {
       dropQualiFlags(); stopScan();

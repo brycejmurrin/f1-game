@@ -141,6 +141,32 @@ test("a solo race grids in the qualifying order", async () => {
   } finally { game.close(); }
 });
 
+// #14496 B: a held grid is the host's order when it fits this field; a custom team rides only in its owner's
+// field, so one that does not fit leaves the guest its own sheet.
+test("a held host grid that does not fit the field falls back to the guest's own sheet", async () => {
+  const game = await createGame({ track: "monza", carMeshes: false, search: "?seed=42" });
+  try {
+    const { G, made, sandbox } = game, el = (id) => sandbox.document.getElementById(id);
+    const grid = () => Array.from(G.cars).sort((a, b) => a.gridPos - b.gridPos).map((c) => c.driverId);
+    game.apex.headless(true);
+    G.raceGrid = "quali";
+    await made.QualiNet.openQualiForNet(() => {});
+    assert.ok(await game.settle(() => !el("quali").hidden, 4000), "the qualifying sheet never opened");
+    el("q-sim").onclick();
+    el("q-go").onclick();
+    const ids = Array.from(G.cars, (c) => c.driverId), host = ids.slice().reverse();
+    vm.runInContext("GameModes", game.ctx).enter(G, "race");   // as the lobby's finishStart does
+    await G.startRace({ friend: true, grid: host, held: true });
+    assert.equal(G.state, "count");
+    assert.deepEqual(grid(), host, "a grid that fits is used");
+    await G.startRace({ friend: true, grid: ["custom:0", ...host], held: true });
+    assert.equal(G.state, "count", "the race still starts");
+    assert.equal(G.cars.length, ids.length);
+    assert.notDeepEqual(grid(), host, "…on this guest's own classification");
+    await assert.rejects(G.startRace({ friend: true, grid: ["custom:0", ...host] }), /does not match the field/, "an explicit hand-off still refuses");
+  } finally { game.close(); }
+});
+
 // openQuali is async and none of its four callers await it, so a throw inside
 // it was an unhandled rejection: the global error overlay, over a settings
 // screen that race-settings had already hidden — no menu under it. It now
