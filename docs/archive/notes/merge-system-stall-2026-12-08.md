@@ -1,10 +1,12 @@
 # Merge system stall audit — 2026-12-08
 
-Kind: measurement · Re-measure-by: 2026-12-22
+Kind: measurement · Was due: 2026-12-22
+
+Archived 2026-12-21 (#14323), not re-measured: a finished one-window audit that nothing live cites by path. The figures keep their original date.
 
 Refs #8584. Where the MERGE SYSTEM (Actions runs, the train, git) lost time, the machine side only. Window:
 2026-12-05T18:00Z to 2026-12-08T18:30Z (72 h); cadence rows cover 7 days. This note only reports: every fix is a
-proposal. Rows already in `docs/notes/agent-friction-2026-12-08.md` (R1), the round-2 note on PR #9422 (R2), #9427
+proposal. Rows already in `docs/archive/notes/agent-friction-2026-12-08.md` (R1), the round-2 note on PR #9422 (R2), #9427
 and #9184 are cited where they recur, not re-diagnosed.
 
 ## Method

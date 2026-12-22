@@ -7,7 +7,7 @@ Bryce, orchestrator chat 2026-11-18 ~09:05Z: "Launch a session that will first l
 skills and subagents, then launch each type of subagent and for each skill launch a subagent to invoke and use it".
 Measured on deploy tip `9bde6e79` (branch `claude/agent-surface-exercise-2026-11-18`). Prior art, not re-reported
 (rows marked KNOWN): issue #5674 (the 29 game skills walked through earlier today; a worker is fixing it) and PR #5628
-(the card/hook mismatch tune-up, open with `land`). Older prior art: `docs/notes/TOOLING-HUNT-2026-11-09.md`,
+(the card/hook mismatch tune-up, open with `land`). Older prior art: `docs/archive/notes/TOOLING-HUNT-2026-11-09.md`,
 `docs/notes/SKILL-REVIEW-2026-10-28.md`, `docs/plans/2026-11-03-agent-surface-reset.md` (prior-art-scout, 28 rows).
 
 Contents: §1 Inventory · §2 Per-unit analysis · §3 Subagent runs · §4 Skill runs · §5 Confirmed findings (ranked) ·

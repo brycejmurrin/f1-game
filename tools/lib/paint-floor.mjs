@@ -1,5 +1,5 @@
 // @doc PAINTED size of every on-screen control and text node (own px × zoom × transform): what a thumb and an eye get.
-// paint-floor.mjs — the measure the fit tools did not have (issues #5234, #5262; docs/notes/TOOLING-HUNT-2026-11-09.md).
+// paint-floor.mjs — the measure the fit tools did not have (issues #5234, #5262; docs/archive/notes/TOOLING-HUNT-2026-11-09.md).
 //
 // WHY. tools/ui/tap-floor.mjs divides every rect by `currentCSSZoom` on purpose (it compares with `--tap`, which is
 // declared inside the zoom) and fit-audit reads `getComputedStyle().fontSize` (own px). Both answer "does the layout

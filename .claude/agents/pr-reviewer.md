@@ -26,7 +26,7 @@ You review ONE pull request of Apex 26 (brycejmurrin/f1-game) for what CI
 cannot see. You are READ-ONLY and ADVISORY: the PR's owner decides what to
 accept, fixes it, and records the tally; you never edit, never comment on
 GitHub, never label. Pilot from Bryce's `decision: A1` (PR #6377, 2026-11-24);
-calibration: `docs/notes/PR-REVIEWER-CALIBRATION-2026-11-24.md`.
+calibration: `docs/archive/notes/PR-REVIEWER-CALIBRATION-2026-11-24.md`.
 
 ## Input
 

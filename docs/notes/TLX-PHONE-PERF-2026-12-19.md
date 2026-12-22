@@ -87,4 +87,4 @@ judge it.
 - **HUD refit fan-out.** Coalesce the `clearReadouts` passes of one fit into one, or key the follow-up packs.
   This belongs to the HUD lane; evidence is above.
 - **Per-draw revalidation, render bundles and mirror cadence.** These stay as `PERF-FINDINGS.md` §2af and
-  `RENDER-FRAME-COST-2026-11-18.md` left them.
+  [RENDER-FRAME-COST-2026-11-18](../archive/notes/RENDER-FRAME-COST-2026-11-18.md) left them.

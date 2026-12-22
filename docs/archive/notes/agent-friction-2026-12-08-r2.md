@@ -1,8 +1,10 @@
 # Agent friction retro, round 2 — 2026-12-08
 
-Kind: measurement · Re-measure-by: 2026-12-22
+Kind: measurement · Was due: 2026-12-22
 
-Refs #8584. Round 1 is `docs/notes/agent-friction-2026-12-08.md` (PR #9403, 17 sessions). This round reads the 36
+Archived 2026-12-21 (#14323), not re-measured: a finished one-day retro. The figures keep their original date.
+
+Refs #8584. Round 1 is `docs/archive/notes/agent-friction-2026-12-08.md` (PR #9403, 17 sessions). This round reads the 36
 rotation-2 worker sessions round 1 did not, plus the orchestrator from 13:52Z to 16:48Z, and asks where agents got
 stuck, waited, or acted on an assumption. It only reports: every fix below is a row for the orchestrator to launch.
 Round 1's rows (R1-1 to R1-14) and #9408's are not re-reported; their recurrences are counted in §Fixed since round 1.

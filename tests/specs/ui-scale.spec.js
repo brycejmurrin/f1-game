@@ -1990,7 +1990,7 @@ test.describe("Factory Home on touch", () => {
 // phone cells with his exported profile (HUD SIZE 155.25, BUTTON SIZE 245): each race size slider is driven through
 // the range the row offers and the rects are read back. Before the fix HUD SIZE painted nothing above 100 %, BUTTON
 // SIZE was dead under 82 % and over the cap, a smaller HUD SIZE grew the steer pad and a bigger BUTTON SIZE shrank
-// the gear cluster (docs/notes/CONTROL-AUDIT-5206-2026-11-10.md). The pure half: tests/unit/hud-feel.test.mjs.
+// the gear cluster (docs/archive/notes/CONTROL-AUDIT-5206-2026-11-10.md). The pure half: tests/unit/hud-feel.test.mjs.
 const CONTROL_REG = JSON.parse(readFileSync(new URL("../data/control-registry.json", import.meta.url), "utf8"));
 const OWNER_PROFILE = JSON.parse(readFileSync(new URL("../../" + CONTROL_REG.profile, import.meta.url), "utf8"));
 async function bootOwnerCell(page, cell, { race = true, store = {} } = {}) {

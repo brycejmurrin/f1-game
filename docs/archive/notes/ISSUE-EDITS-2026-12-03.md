@@ -1,10 +1,12 @@
 # Issue edits 2026-12-03: the triage's top edits, applied
 
-Kind: decision · Re-measure-by: 2026-12-22 (measure pending, re-dated 2026-12-09) (re-check: the Done-whens below closed or renewed, the released issues
+Kind: decision · Was due: 2026-12-22 (measure pending, re-dated 2026-12-09) (re-check: the Done-whens below closed or renewed, the released issues
 re-owned or still open)
 
+Archived 2026-12-21 (#14323), not re-measured: a finished one-off issue pass. The figures keep their original date.
+
 Bryce's ask (2026-12-03 ~09:25Z, orchestrator chat): "Let's launch sessions to fix all findings". This session carried
-out the TOP EDITS of the issue triage (#8356, `docs/notes/ISSUE-TRIAGE-2026-12-03.md`, Proposed edits 1-14) with
+out the TOP EDITS of the issue triage (#8356, `docs/archive/notes/ISSUE-TRIAGE-2026-12-03.md`, Proposed edits 1-14) with
 `gh api` REST, task `issue-hygiene`, session `cloud:session_01BEw9UFjXRpHQL7Q4eJ6vvM`.
 
 - **Tree:** deploy tip `85f2ecbf`. Every cite was re-read there before its edit.
