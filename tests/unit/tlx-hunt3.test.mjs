@@ -788,15 +788,16 @@ test("R1: shared body transforms, finish fallback and warm remain bounded", asyn
   delete geo.userData.tlxFx;
   R.show();
   const warm = [];
-  renderer.compileAsync = async (m) => warm.push({ side: m.material.side, sign: Math.sign(m.matrixWorld.determinant()) });
+  renderer.compileAsync = async (m) => warm.push({ side: m.material.side, sign: Math.sign(m.matrixWorld.determinant()), na: m.material.blending === THREE.CustomBlending });
   await R.warm();
-  assert.deepEqual(warm, [{ side: THREE.DoubleSide, sign: -1 }], "visible runs cannot skip the reflected paint warm");
+  assert.deepEqual(warm, [{ side: THREE.DoubleSide, sign: -1, na: false }, { side: THREE.FrontSide, sign: -1, na: true }],
+    "visible runs cannot skip the reflected paint warm; the rear-light run's pipeline is warmed too (#14441)");
   assert.equal(run.imesh.visible, true, "warm never hides a submitted body");
   const probes = [...R.runs.keys()].filter(g => g !== geo);
-  assert.equal(probes.length, 1);
-  assert.equal(R.runs.get(probes[0])[1].imesh.visible, false);
+  assert.equal(probes.length, 2);
+  for (const p of probes) assert.equal(R.runs.get(p)[1].imesh.visible, false);
   await R.warm();
-  assert.equal(R.runs.size, 2, "re-entry reuses the warm geometry");
+  assert.equal(R.runs.size, 3, "re-entry reuses the warm geometry");
   R.resetRecs();
   assert.equal(R.append(geo, model, paint), true);
   assert.equal(run.visible, 1, "new pass does not retain old instances");

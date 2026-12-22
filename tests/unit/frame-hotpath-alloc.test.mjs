@@ -293,7 +293,34 @@ test("TLX decal runs: A6's live-record guard, one material per run, and the norm
   assert.match(body, /a\[o \+ 4\] = nx; a\[o \+ 5\] = ny; a\[o \+ 6\] = nz; a\[o \+ 7\] = 0;/);
   assert.match(tlx, /if \(opts && opts\.batch && _decalAppend\(mesh\.geo, modelMat, mat\)\) return;/, "only batch-marked decals (livery atlases stay per record)");
   assert.match(tlx, /for \(const run of \[_blob, \.\.\._decalRuns\.values\(\)\]\)/, "a hidden run is warmed like A6's blob");
-  assert.match(gameSource(), /CarMesh\.flushTailGlows\(\);[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*carDraw\.flushDecals\(night\);/, "flushed after the car loop, before the livery decals (their old relative order)");
+  assert.match(gameSource(), /CarMesh\.flushRearLights\(\); CarMesh\.flushTailGlows\(\);[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*carDraw\.flushDecals\(night\);/, "flushed after the car loop, before the livery decals (their old relative order)");
+});
+
+test("the field's rear lights: a coalescing backend gets one contiguous run after the car loop; others draw at once (#14441)", () => {
+  const field = (gfxExtra) => {
+    const M = loadParts(), draws = [];
+    M.CarMesh.init(Object.assign({ createMesh: (d) => ({ d }), freeMesh() {},
+      draw: (mesh, mat, opts) => draws.push({ mesh, mat: Array.from(mat), opts: { ...opts } }) }, gfxExtra));
+    const mat = new Float32Array([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);   // one reused scratch, as tmpMat
+    const frame = (em) => {
+      draws.length = 0;
+      for (let i = 0; i < 22; i++) { draws.push({ body: i }); mat[12] = i * 8; M.CarMesh.queueRearLights(mat, em(i)); }
+      M.CarMesh.flushRearLights();
+      return draws.slice();
+    };
+    return { frame, M, draws };
+  };
+  const tlx = field({ coalesce: true }), run = tlx.frame(() => 1);
+  assert.equal(run.length, 44);
+  assert.ok(run.slice(0, 22).every((d) => "body" in d), "every body first");
+  const lights = run.slice(22);
+  assert.ok(lights.every((d) => d.mesh === lights[0].mesh && d.opts.coalesce === true && d.opts.noAlphaWrite === true && d.opts.emissive === 1), "one mesh, one bag");
+  assert.deepEqual(lights.map((d) => d.mat[12]), Array.from({ length: 22 }, (_, i) => i * 8), "each car's own matrix, copied");
+  tlx.draws.length = 0; tlx.M.CarMesh.flushRearLights();
+  assert.equal(tlx.draws.length, 0, "a flush empties the queue");
+  assert.deepEqual(tlx.frame((i) => i / 22).slice(22).map((d) => d.opts.emissive), Array.from({ length: 22 }, (_, i) => i / 22), "night: each car's own brightness");
+  const plain = field({}).frame(() => 1);
+  assert.ok(plain.every((d, i) => i % 2 ? !("coalesce" in d.opts) : "body" in d), "GLX / WGX: right after its body, the plain bag");
 });
 
 test("blueWatch.tick gets the pooled _blueCtx, never a per-step literal (issue #1649)", () => {

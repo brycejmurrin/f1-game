@@ -3112,18 +3112,18 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           b.rec = -1;
         }
       }
-      // Warm the double-sided opaque pipeline used by wheels and shared rival paint.
-      // A visible run alone does not prove the scene warm compiled this pipeline.
-      let _coProbe = null;
+      // Warm the mirrored runs' pipelines: double-sided opaque (wheels, shared rival paint), then the rear lights' (car-mesh.js
+      // _RL_RUN, #14441; HDR colours, so their own vertex layout). A visible run alone does not prove the scene warm compiled one.
+      const _coProbes = [], _CO_WARM = [[{ doubleSided: true }, 1], [{ roughness: 0.9, specular: 0, noAlphaWrite: true }, 1.75]];
       async function _coWarm() {
         if (!_coOn || !lit || skipBatches()) return;
-        if (!_coProbe) _coProbe = buildGeometry({ pos: [0, 0, 0, 1, 0, 0, 0, 1, 0], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1], col: [1, 1, 1, 1, 1, 1, 1, 1, 1], idx: [0, 1, 2] });
-        const b = _coRun(_coProbe, true), m = b.imesh;
-        b.ib.array[0] = b.ib.array[5] = b.ib.array[10] = b.ib.array[15] = 1;
-        setRange0(b.ib, CO_STRIDE); b.ib.needsUpdate = true;
-        m.count = 1; m.visible = true;
-        m.material = materialFor({ doubleSided: true }, false, 2);
-        try { await renderer.compileAsync(m, camera, scene); } finally { m.visible = false; }
+        for (let i = 0; i < _CO_WARM.length; i++) {
+          const [o, c] = _CO_WARM[i], g = _coProbes[i] || (_coProbes[i] = buildGeometry({ pos: [0, 0, 0, 1, 0, 0, 0, 1, 0], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1], col: [c, 1, 1, c, 1, 1, c, 1, 1], idx: [0, 1, 2] }));
+          const b = _coRun(g, true), m = b.imesh;
+          b.ib.array[0] = b.ib.array[5] = b.ib.array[10] = b.ib.array[15] = 1; setRange0(b.ib, CO_STRIDE); b.ib.needsUpdate = true;
+          m.count = 1; m.visible = true; m.material = materialFor(o, false, 2);
+          try { await renderer.compileAsync(m, camera, scene); } finally { m.visible = false; }
+        }
       }
       function ensureStream(slot, verts) {
         if (slot.geo && slot.cap >= verts) return false;

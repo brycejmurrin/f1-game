@@ -1903,7 +1903,7 @@ GarageScene.init(gfx);
 // Transient FX particle pool (tyre smoke / sparks / kickup / rain spray) —
 // js/fx/particles.js; same injected-renderer pattern as CarMesh above.
 Particles.init(gfx);
-const { getCarDecalMesh, drawRearLights, drawMirrorLights } = CarMesh;
+const { getCarDecalMesh, queueRearLights, drawMirrorLights } = CarMesh;
 // Reusable { dy, roll } scratches for Tracks.banking — one for the physics step,
 // one for the render loop (both called once per car per frame) so banking() no
 // longer allocates a fresh object ~23×/frame.
@@ -8259,7 +8259,7 @@ function render(dt) {
       drawAeroFlaps(pt, aSt.val, c.aeroX || 0, tmpMat, paint, aSt.aero, null,
         !c.isPlayer && fdx * fdx + fdy * fdy + fdz * fdz >= FieldLod.flapsM() ** 2);
     }
-    // Rear lights (CarMesh.drawRearLights: the centre RIS light plus the 2026
+    // Rear lights (CarMesh.queueRearLights: the centre RIS light plus the 2026
     // mirrored light on each rear wing endplate). FIA strobe in the wet (~4 Hz,
     // 55% duty) and STEADY at night — a car's rear faces receive none of the
     // downward-aimed floodlight beams, so a car directly ahead at night was a
@@ -8290,7 +8290,7 @@ function render(dt) {
       if (c.isPlayer || ldx * ldx + ldy * ldy + ldz * ldz < lGate * lGate) {
         // Wet, grid and ERS-code lights stay full-bright — a status light must
         // not dim with battery. Otherwise 0.45 (flat) -> 1.0 (full).
-        drawRearLights(tmpMat, (wet || preGrid || ersCode === 1) ? 1.0 : (0.45 + 0.55 * clamp(c.energy || 0, 0, 1)));
+        queueRearLights(tmpMat, (wet || preGrid || ersCode === 1) ? 1.0 : (0.45 + 0.55 * clamp(c.energy || 0, 0, 1)));
       }
     }
     // TAIL-LIGHT EMIT 0: the road spill is a painted decal standing in for the
@@ -8320,7 +8320,7 @@ function render(dt) {
     // within 60 m, FieldLod): js/car/car-draw.js drawExhaustFx.
     carDraw.drawExhaustFx(c, tmpMat, c.isPlayer && isErsDeploying(c), FieldLod.flame(_lodD2, fovY));
   }
-  CarMesh.flushTailGlows();   // the night tail glows queued above, one run (TLX instances it; hunt 2 F3)
+  CarMesh.flushRearLights(); CarMesh.flushTailGlows();   // the rear lights and night tail glows queued above, one run each (TLX instances them; #14441, hunt 2 F3)
   // Flush all accumulated car decals in one decal-program block — not
   // interleaved with the lit body draws (~2 program+state flips per car).
   carDraw.flushDecals(night);
