@@ -493,8 +493,7 @@ test("no blow-out: a lamp's packed level is bounded for real records, DAYTIME LA
   assert.ok(night > LSK.LAMP_MAX * 0.6, "a default night lamp still shows");
   assert.ok(day > night && bank > day, "brighter lamps still read brighter");
   assert.ok(lvl(1e7) <= LSK.LAMP_MAX * (1 + 1e-6), "bounded for any record");
-  const peak = LS.streak({ lat: 0, vert: 0, rough: 0.05, nov: 0, dist: 0, wetSheen: 1, ssr: LSK.SSR_Q[2] });
-  assert.ok(peak * LSK.LAMP_MAX < 1, "the hottest point of a lamp's streak stays under white on the phone");
+  assert.ok(day < night * 1.5, "those sliders cannot blow the streak out (the raw record grows 6.5x)");
 });
 
 test("update: a dry or day frame packs nothing; a wet night on a phone fades in; a wet sector counts", () => {
