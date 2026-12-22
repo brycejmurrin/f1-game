@@ -12,6 +12,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";   // title-flow.js is not a game.js carve-out
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
@@ -538,6 +539,7 @@ async function queuedTitleLinkHarness() {
   h.ctx.deps = { vt: (fn) => transitions.push(() => h.ctx.vt(fn)),
     restoreFreePlaySelection() {}, careerUi: {}, refreshTitle() {}, ensureNet() {} };
   ensureGameModes(h.ctx);
+  h.ctx.I18n = { ...i18nStub(), onChange() {} };
   vm.runInContext(titleSource, h.ctx);
   const api = vm.runInContext("TitleFlow.create(G, deps)", h.ctx);
   await Promise.resolve();   // settle create's initial no-link read before setting a test link

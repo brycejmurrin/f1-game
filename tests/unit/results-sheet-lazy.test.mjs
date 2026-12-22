@@ -207,3 +207,26 @@ test("#8146 a results bundle that loads on the first ask still starts, and a fai
   }
 });
 
+
+test("the POST TO PADDOCK button and its note keep their English and take a locale (#14317)", async () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/ui/results-sheet.js"), "utf8");
+  const start = src.indexOf('const padBtn = document.createElement("button")');
+  const end = src.indexOf("els.resultsTable.appendChild(padNote);", start);
+  assert.ok(start > 0 && end > start);
+  const translator = src.slice(src.indexOf("const tr ="), src.indexOf("const trN ="));
+  const run = async (I18n) => {
+    const made = [], built = { ok: false, reason: "no-lap" }, seen = [];
+    const ctx = vm.createContext({ I18n, dep: null, league: {}, daily: { day: "2026-12-18" }, G: {}, Ghost: { snapshot: () => null },
+      els: { resultsTable: { appendChild() {} } }, document: { createElement: () => { const el = {}; made.push(el); return el; } },
+      pad: { buildDailyResult: () => built, applyResult() {}, postedTodayNudge: () => ({ label: "1 of 2 posted today" }) },
+      Paddock: { decodeResult: () => null }, ApexClipboard: { write: async () => true } });
+    vm.runInContext(translator + src.slice(start, end), ctx, { filename: absSrc("js/ui/results-sheet.js") });
+    const [btn, note] = made, press = async () => { btn.onclick(); await new Promise((r) => setTimeout(r, 0)); seen.push(btn.textContent); };
+    seen.push(btn.textContent);
+    await press(); built.reason = "corrupt"; await press(); built.ok = true; await press();
+    return [...seen, note.textContent];
+  };
+  assert.deepEqual(await run(undefined), ["POST TO PADDOCK", "NO LAP YET", "UNAVAILABLE", "COPIED",
+    "1 of 2 posted today · paste codes or use invite links to sync tables (honour system)"]);
+  assert.deepEqual(await run({ t: (key) => key }), ["results.paddockPost", "results.paddockNoLap", "results.unavailable", "results.copied", "results.paddockNote"]);
+});

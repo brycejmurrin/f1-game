@@ -827,21 +827,21 @@ function buildTTResults() {
       padBtn.type = "button";
       padBtn.className = "sel-chip";
       padBtn.id = "res-paddock-post";
-      padBtn.textContent = "POST TO PADDOCK";
+      padBtn.textContent = tr("results.paddockPost", null, "POST TO PADDOCK");
       padBtn.onclick = () => {
         const built = pad.buildDailyResult(G, Ghost.snapshot());
-        if (!built.ok) { padBtn.textContent = built.reason === "no-lap" ? "NO LAP YET" : "UNAVAILABLE"; return; }
+        if (!built.ok) { padBtn.textContent = built.reason === "no-lap" ? tr("results.paddockNoLap", null, "NO LAP YET") : tr("results.unavailable", null, "UNAVAILABLE"); return; }
         const decoded = Paddock.decodeResult(built.code);
         if (decoded && decoded.ok) pad.applyResult(decoded);
         ApexClipboard.write(built.code).then((ok) => {
-          padBtn.textContent = ok ? "COPIED" : built.code;
+          padBtn.textContent = ok ? tr("results.copied", null, "COPIED") : built.code;
         }, () => { padBtn.textContent = built.code; });
       };
       els.resultsTable.appendChild(padBtn);
       const nudge = pad.postedTodayNudge(league, daily.day);
       const padNote = document.createElement("p");
       padNote.className = "res-row";
-      padNote.textContent = nudge.label + " · paste codes or use invite links to sync tables (honour system)";
+      padNote.textContent = tr("results.paddockNote", { posted: nudge.label }, "{posted} · paste codes or use invite links to sync tables (honour system)");
       els.resultsTable.appendChild(padNote);
     }
   }

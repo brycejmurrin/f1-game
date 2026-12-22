@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const read = (rel) => fs.readFileSync(absSrc(rel), "utf8");
@@ -26,7 +27,7 @@ function boot({ share = null } = {}) {
   // Every mode-flag write, in order: the flow setter (game.js setFlow) must still run before session.
   const G = new Proxy(base, { set(t, k, v) { if (MODE_KEYS.has(k)) writes.push(`${String(k)}=${v}`); t[k] = v; return true; } });
   const ctx = vm.createContext({
-    Log: { info() {}, warn() {} }, Promise, GameAudio: { uiSelect() {} },
+    I18n: { ...i18nStub(), onChange() {} }, Log: { info() {}, warn() {} }, Promise, GameAudio: { uiSelect() {} },
     Screens: { go() {} }, UiLayers: { inRace: () => false, top: () => null },
     GhostShare: { consumeHash: async () => null },
     DailyChallenge: { dayKey: () => "2026-12-08" }, Tracks: { LIST: [{ id: "monza" }] }, Teams: { LIST: [] },
