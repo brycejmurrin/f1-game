@@ -240,6 +240,7 @@ const SETTINGS_FOLDS = [
 async function openArranger(p) {
   await openSettingsPage(p, ["#pm-open-appearance"], "#pm-panel-appearance");
   await p.waitForSelector("#appearance-arrange-screen", { state: "attached", timeout: 15000 });
+  await p.click("#appearance-show-screen-layouts");
   await p.selectOption("#appearance-arrange-screen", "pausemenu");
   await p.click("#pm-panel-appearance .arrange-route");
   await p.waitForSelector("#screen-arranger[open]", { timeout: 15000 });
@@ -613,8 +614,10 @@ async function openDesigner(p, pane = null) {
 // DESIGN on its SCENERY mode: themes, atmosphere and objects.
 async function openDesignerScenery(p) {
   await openDesigner(p, "design");
-  await p.click('#td-pane-design [data-mode="scenery"]');
+  await p.click('#trackdesigner button[data-mode="scenery"]');
   await p.waitForSelector("#td-scenery-panel-themes", { timeout: 15000 });
+  // A phone shows the map and the actions first: bring the panel's tabs to the top of the rail.
+  await p.evaluate(() => document.getElementById("td-scenery-tab-themes").scrollIntoView({ block: "start", behavior: "instant" }));
   await settle(p);
 }
 
@@ -789,10 +792,13 @@ async function openLightingTuner(p, slug = "sun-moon") {
 }
 const CAMERA_TABS = ["chase", "cockpit", "tcam"];
 
-/** In-page: scroll the tuner row to the top of its pane; true when its first line is on screen. */
+/** In-page: scroll the tuner row to the top of its pane; true when its first line is on screen.
+ *  The tools fold above the rows is closed first: open, it leaves a landscape phone one line of them. */
 export function tunerRowFramed(sel) {
   const el = document.querySelector(sel);
   if (!el || !el.getClientRects().length) return false;
+  const tools = document.querySelector("#camtune details.ew-tools[open]");
+  if (tools && !tools.contains(el)) { tools.querySelector("summary").click(); return false; }
   el.scrollIntoView({ block: "start", behavior: "instant" });
   const r = el.getBoundingClientRect();
   return r.height > 0 && r.top >= -1 && r.top + Math.min(r.height, 24) <= innerHeight;

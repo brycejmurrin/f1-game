@@ -411,6 +411,14 @@ test("the designer's DELETE is armed once and the saved circuit leaves the store
   }
 });
 
+test("the arranger cell opens by Appearance's own Screen layouts tab and Arrange button (#13736 S7)", async () => {
+  const page = stubRacePage(), taps = [];
+  page.click = async (sel) => { taps.push(sel); };
+  page.selectOption = async (sel, value) => { taps.push(value); };
+  await SCREENS.find((s) => s.id === "settingsappearance-arrange").open(page);
+  assert.deepEqual(taps, ["#mb-settings", "#pm-open-appearance", "#appearance-show-screen-layouts", "pausemenu", "#pm-panel-appearance .arrange-route"]);
+});
+
 test("the restore cell's file is a clean apex26-save v1 backup with all four sections (#14312)", () => {
   const had = globalThis.SaveFile;
   try {
