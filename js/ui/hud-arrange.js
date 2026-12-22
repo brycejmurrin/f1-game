@@ -1448,7 +1448,18 @@ const HudArrange = (() => {
       // One tap, one Undo step: drop the later pieces' entries (an index would drift once the 64-entry cap shifts).
       while (first && history[history.length - 1] !== first) history.pop();
       selected = keep;
-      after(moved ? "Brought " + moved + (moved === 1 ? " item" : " items") + " into view. Size unchanged." : "Nothing could be moved into view.");
+      const message = moved ? "Brought " + moved + (moved === 1 ? " item" : " items") + " into view. Size unchanged." : "Nothing could be moved into view.";
+      after(message);
+      return message;
+    }
+    // #14055: the race-start chip's tap (DockLayout.raceStartOffer). The arrange-open offer's own path in one
+    // synchronous pass: open the draft, bring every fully off-screen piece in, apply. Nothing paints in between.
+    function recoverOffScreen() {
+      if (editing) return "";
+      setEditing(true, undefined, true);
+      const message = offScreenIds().length ? bringAllIntoView() : "";
+      setEditing(false, undefined, true);
+      return message;
     }
 
     /* ---- pieces the race hides until something happens: show them with sample content ---- */
@@ -1951,7 +1962,7 @@ const HudArrange = (() => {
       }
     }
 
-    return Object.freeze({ setEditing, finishDraft, isEditing: () => editing, selected: () => selected });
+    return Object.freeze({ setEditing, finishDraft, recoverOffScreen, isEditing: () => editing, selected: () => selected });
   }
 
   // Test seams: every member but create (tests/unit/hud-arrange.test.mjs;

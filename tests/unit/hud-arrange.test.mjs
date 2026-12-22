@@ -1492,6 +1492,78 @@ test("editor: a partly visible piece gets no offer, and a piece dragged off mid-
   assert.equal(offer.hidden, true, 'only opening Arrange checks: unrestricted placement stays the player\u2019s choice');
 });
 
+test("editor: recoverOffScreen runs the offer's Bring Into View in one pass and leaves the editor closed (#14055)", () => {
+  const e = editor('map', { on: true, width: 420, height: 180, rect: { left: 900, top: -300, width: 100, height: 40 } });
+  assert.equal(e.api.recoverOffScreen(), 'Brought 1 item into view. Size unchanged.');
+  assert.equal(e.api.isEditing(), false);
+  const r = e.ids.get('map').getBoundingClientRect();
+  assert.ok(r.left >= 4 && r.top >= 4 && r.right <= 416 && r.bottom <= 176, JSON.stringify(r));
+  assert.equal(r.width, 100); assert.equal(e.get('map').s, 100);
+  assert.equal(e.api.recoverOffScreen(), '', 'nothing off screen: no move, no message');
+  e.api.setEditing(true);
+  assert.equal(e.api.recoverOffScreen(), '', 'never inside an open Arrange session');
+  assert.equal(e.api.isEditing(), true);
+});
+
+// #14055: DockLayout.raceStartOffer on a fake #hud; a start is StartLights.tape.arm()'s "apex:race-start" (startRace, red flag).
+function raceOffer({ boxes, hudHidden = false }) {
+  const nodes = {}, listeners = {}, timers = [], announced = [], recovered = [];
+  const el = (id) => ({ id, hidden: false, attrs: {}, style: {}, children: [],
+    appendChild(c) { this.children.push(c); return c; },
+    setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] ?? null; }, closest: () => null });
+  const hud = nodes.hud = el("hud");
+  hud.hidden = hudHidden;
+  const pieces = Object.fromEntries(Object.entries(boxes).map(([id, b]) => [id, Object.assign(el(id),
+    { getBoundingClientRect: () => ({ left: b[0], top: b[1], right: b[2], bottom: b[3] }) })]));
+  const ctx = {
+    document: { documentElement: { clientWidth: 400, clientHeight: 200 }, createElement: () => el(""),
+      querySelector: sel => pieces[sel.slice(1)] || null },
+    window: {}, innerWidth: 400, innerHeight: 200,
+    addEventListener: (type, fn) => (listeners[type] ||= []).push(fn), queueMicrotask: fn => fn(),
+    HudLayout: { ELEMENTS: Object.keys(boxes).map(id => [id, id, "#" + id]), maxRect: (id, e) => e.getBoundingClientRect(),
+      screenBounds: () => ({ left: 0, top: 0, right: 400, bottom: 200 }) },
+    setTimeout: (fn) => (timers.push(fn), timers.length), clearTimeout() {},
+  };
+  vm.createContext(ctx);
+  vm.runInContext(DOCK.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/dock-layout.js") });
+  const G = { $: id => nodes[id] || null, announce: (m) => announced.push(m) };
+  const offer = ctx.DockLayout.raceStartOffer(G, () => (recovered.push(1), Promise.resolve("Brought 1 item into view. Size unchanged.")));
+  const start = () => { for (const fn of listeners["apex:race-start"] || []) fn(); };
+  return { offer, hud, start, timers, announced, recovered };
+}
+
+test("race start: a fully off-screen piece raises the Bring Into View chip and its tap runs the recovery (#14055)", async () => {
+  const r = raceOffer({ boxes: { sectors: [500, 20, 600, 60], gaps: [380, 20, 480, 60] } });
+  assert.equal(r.offer.chip(), null, "no chip before a start");
+  r.start();
+  const chip = r.offer.chip();
+  assert.equal(r.hud.children[0], chip, "the chip lives in #hud");
+  assert.equal(chip.hidden, false);
+  assert.equal(chip.textContent, "Bring into view (1)", "the partly visible piece is not counted");
+  assert.equal(chip.getAttribute("aria-label"), "Bring into view: 1 HUD item is off screen");
+  assert.equal(r.recovered.length, 0, "the offer alone never moves a saved placement");
+  chip.onclick();
+  assert.equal(chip.hidden, true);
+  assert.equal(r.recovered.length, 1);
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual(r.announced, ["Brought 1 item into view. Size unchanged."]);
+  r.start();
+  assert.equal(chip.hidden, false, "every start (Restart, red flag) offers again while the piece is still off screen");
+});
+
+test("race start: partly visible pieces, a hidden HUD and the timeout leave no chip (#14055)", () => {
+  const partly = raceOffer({ boxes: { gaps: [380, 20, 480, 60] } });
+  partly.start();
+  assert.equal(partly.offer.chip(), null);
+  const handover = raceOffer({ hudHidden: true, boxes: { sectors: [500, 20, 600, 60] } });
+  handover.start();
+  assert.equal(handover.offer.chip(), null, "a start with the race HUD down offers nothing");
+  const timed = raceOffer({ boxes: { sectors: [500, 20, 600, 60] } });
+  timed.start();
+  timed.timers.at(-1)();
+  assert.equal(timed.offer.chip().hidden, true, "the offer times out untouched");
+});
+
 test('editor: recovery pins oversized leading edges and preserves the requested size', () => {
   const e = editor('map', { on: true, width: 420, height: 180,
     rect: { left: -100, top: 400, width: 800, height: 300 } });
