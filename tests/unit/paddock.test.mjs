@@ -10,6 +10,7 @@ import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
@@ -26,6 +27,7 @@ function harness(fnv1a) {
   seedHash32(ctx);
   if (fnv1a) ctx.Hash32 = { ...ctx.Hash32, fnv1a };   // paddock.js reads the Hash32 global at call time
   seedStore(ctx);
+  withI18n(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/social/paddock.js"), "utf8"), ctx, { filename: absSrc("js/social/paddock.js") });
   return { ctx, Paddock: vm.runInContext("Paddock", ctx), store: vm.runInContext("GameStore.store", ctx) };
 }
@@ -149,4 +151,79 @@ test("joining strips the invite and stores the full name; a failed JOIN keeps it
   join.click();
   assert.equal(h.ctx.location.hash, "");
   assert.equal(h.Paddock.create(h.store).activeLeague().name, LONG);
+});
+
+/** Every text, placeholder and label painted in the dialog. */
+function painted(h) {
+  const out = [], walk = (el) => {
+    out.push(el.textContent, el.placeholder, el.title, el.getAttribute("aria-label"));
+    el.children.forEach(walk);
+  };
+  walk(h.byId("paddock-sheet"));
+  return out.filter(Boolean);
+}
+
+/** Drive every state of the dialog, calling check(texts) after each. */
+async function tour(h, check) {
+  h.ctx.ApexClipboard = { write: async () => true };
+  h.ctx.location.hash = "";
+  const press = async (i) => {
+    h.byId("paddock-sheet").children.filter((el) => el.tagName === "BUTTON")[i].click();
+    await new Promise((r) => setTimeout(r, 0));
+    check(painted(h));
+  };
+  const G = { store: h.store }, area = () => h.byId("paddock-sheet").children.find((el) => el.tagName === "TEXTAREA");
+  const invite = h.Paddock.decode(h.Paddock.encodeLink("abc12", "Zed Club").code);
+  h.Paddock.Ui.open(G); check(painted(h));
+  await press(0);                                           // CREATE with no names
+  await press(1);                                           // JOIN with no invite
+  h.Paddock.Ui.open(G, { stageInvite: invite }); check(painted(h));
+  await press(1);                                           // JOIN with no display name
+  h.byId("paddock-display-name").value = "Zoe";
+  await press(1);                                           // joined: the league view
+  h.Paddock.Ui.open(G, { stageInvite: invite }); check(painted(h));   // already in a league
+  await press(0);                                           // COPY INVITE LINK
+  await press(1);                                           // IMPORT with no code
+  const post = (leagueId) => h.Paddock.encodeResult({ day: "1970-01-01", leagueId, memberId: "00rs", memberName: "Yan", time: 75, medal: "gold", ghostHash: "aa" }).code;
+  area().value = post("zzzz9"); await press(1);             // a league not joined
+  area().value = post("abc12"); await press(1);             // a result: the standings rows
+}
+
+test("the dialog leaves no English under a locale, except league and player names (#14317)", async () => {
+  const h = sheet(), keys = new Set();
+  Object.assign(h.ctx.I18n, { t: (k, vars) => { keys.add(k); return "«" + Object.values(vars || {}).join("|") + "»"; }, n: (x) => "#" + x });
+  let seen = 0;
+  await tour(h, (texts) => {
+    for (const text of texts) {
+      seen++;
+      assert.doesNotMatch(text.replace(/Zed Club|Zoe|YAN/g, ""), /\p{L}/u, "untranslated: " + text);
+    }
+  });
+  assert.ok(seen > 60);
+  for (const k of ["needNames", "inviteBad", "needDisplayName", "inviteStaged", "inviteUnused", "codeBad", "notJoined", "updated", "standing", "postedToday"]) {
+    assert.ok(keys.has("paddock." + k), k + " was shown");
+  }
+  assert.ok(keys.has("results.copied"));
+});
+
+test("the dialog's English is unchanged without a locale (#14317)", async () => {
+  const h = sheet(), all = new Set();
+  await tour(h, (texts) => texts.forEach((t) => all.add(t)));
+  const { ctx, Paddock, store, byId } = h;
+  assert.equal(vm.runInContext("I18n.lang()", ctx), "en");
+  assert.deepEqual([...all], [
+    "PADDOCK MINI-LEAGUE",
+    "No account and no server: your table updates only when someone shares a link or pastes a daily result code. Points are by finishing order among members who posted that day (honour system).",
+    "League name", "Your display name", "Or paste an invite link / code to join:", "#paddock=… or APXP0…",
+    "CREATE PADDOCK", "JOIN FROM LINK", "CLOSE",
+    "Enter a league name and display name.", "That invite is incomplete or invalid.",
+    "Enter your display name, then tap JOIN FROM LINK.", "Enter your display name to join.",
+    "League", "Zed Club", "You", "Zoe", "Today", "0 of 1 posted today", "COPY INVITE LINK",
+    "Paste a friend's daily result code", "IMPORT RESULT CODE", "THIS WEEK", "THIS SEASON",
+    "Invite not used: this device is already in Zed Club.", "COPIED",
+    "That code is incomplete or invalid.", "Join that league first: open its invite link.",
+    "1 of 2 posted today", "1", "YAN · 1 pts",
+  ]);
+  assert.equal(Paddock.create(store).activeLeague().name, "Zed Club");
+  assert.equal(byId("paddock-close").textContent, "CLOSE");
 });
