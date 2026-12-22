@@ -507,7 +507,7 @@ const AiDrive = (function () {
   // gripScale / yaw cap) share this one curve: aero on the planner alone outruns the actuator
   // (docs/notes/AI-FIELD-RESEARCH.md). PLAYER_GRIP's assist headroom is NOT copied.
   const PC = typeof PhysicsConsts !== "undefined" ? PhysicsConsts : {};   // unit VMs load this file alone
-  const AI_DF = PC.DOWNFORCE || 1.3;   // PhysicsConsts.DOWNFORCE, one number (#7922); the literal: unit VMs load this file alone
+  const AI_DF = PC.DOWNFORCE || 1.88;   // PhysicsConsts.DOWNFORCE, one number (#7922); the literal: unit VMs load this file alone
   // `aero` scales the wing term. The YAW budget (yawScale) gets no wings: it is a lane-change smoothness
   // budget, and wings took ai-racecraft-vm's solo lateral jerk from 5.9 to 8.1 m/s² (cap 7.5).
   const AERO_GRIP_K = PC.AI_WING_GRIP || 0.08;   // the literal: unit VMs (as AI_DF)

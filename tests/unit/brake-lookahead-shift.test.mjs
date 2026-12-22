@@ -8,6 +8,8 @@
  * (lk.n = 0 forces the full refill). Every AI car's samples must match (Object.is per float) and the cars must
  * stay in the same place, across at least one full lap of every AI car, on two circuits.
  *
+ * The last test pins which cars plan on the racing line at all (#8470, #14132).
+ *
  * Run: node --test tests/unit/brake-lookahead-shift.test.mjs
  */
 import { test } from "node:test";
@@ -62,3 +64,23 @@ for (const track of ["bahrain", "monza"]) {
     } finally { A.g.close(); B.g.close(); }
   });
 }
+
+test("monza: the brake plan uses the line when it passed over the car in the last 0.4 s, and the road when it stayed off to one side (#14132)", { timeout: 300_000 }, async () => {
+  const { g, ai } = await boot("monza");
+  try {
+    const TL = g.sandbox.TrackLine, track = g.G.track;
+    let crossed = 0, off = 0;
+    for (let f = 0; f < 3000; f++) {
+      const pre = ai.map((c) => [TL.at(track, c.s).x - c.x, TL.at(track, c.s - c.speed * 0.4).x - c.x]);
+      g.step(1, DT);
+      ai.forEach((c, i) => {
+        const [now, back] = pre[i];
+        if (!c._lk || Math.abs(now) < 1.5 || Math.abs(back) < 1.5) return;   // near the line: the older rule
+        const sides = `car ${i} frame ${f}: line ${now.toFixed(2)} m now, ${back.toFixed(2)} m back`;
+        if (now * back < 0) { crossed++; assert.equal(c._lk.on, true, `${sides}: crossed, but planned on the road`); }
+        else { off++; assert.equal(c._lk.on, false, `${sides}: off to one side, but planned on the line`); }
+      });
+    }
+    assert.ok(crossed > 50 && off > 1000, `both cases seen (crossed ${crossed}, off ${off})`);
+  } finally { g.close(); }
+});

@@ -225,14 +225,14 @@ so garage brakes spend the friction ellipse. Measured end to end:
 
 | aero part | load | top speed | downforce given up | net grip at 70 m/s |
 |---|---|---|---|---|
-| `minimal` | 0.00 | +5.5 % | 42 % | −23.2 % |
-| `medium` | 0.41 | +9.6 % | 57 % | −31.4 % |
-| `ground_effect` | 1.00 | +15.5 % | 78 % | −43.0 % |
+| `minimal` | 0.00 | +5.5 % | 42 % | −26.9 % |
+| `medium` | 0.41 | +9.6 % | 57 % | −36.3 % |
+| `ground_effect` | 1.00 | +15.5 % | 78 % | −49.9 % |
 
-Net grip is `(1 + D·(1 − loss)·q²) / (1 + D·q²) − 1` at `D = DOWNFORCE` 1.3 (#7922; it read −16.0 / −21.4 /
-−27.3 % at 0.65): the same share of a bigger aero term, so open flaps cost more grip in a fast corner. The
+Net grip is `(1 + D·(1 − loss)·q²) / (1 + D·q²) − 1` at `D = DOWNFORCE` 1.88 (#14132; it read −23.2 / −31.4 /
+−43.0 % at 1.3): the same share of a bigger aero term, so open flaps cost more grip in a fast corner. The
 lateral μ is `LAT_MAX·(1 + DOWNFORCE·min(1, (v/vTop)²))` for the player AND the AI (`AI_DF` reads
-`PhysicsConsts.DOWNFORCE`), keyed on speed only: ~2.3 g at rest, ~4.6 g at 230 km/h; Suzuka Spoon 176 km/h
+`PhysicsConsts.DOWNFORCE`), keyed on speed only: ~1.9 g at rest, ~4.7 g at 230 km/h; Suzuka Spoon 170 km/h
 vs a real 186 (`tools/check/corner-speeds.mjs`, `tests/unit/speed-keyed-downforce-vm.test.mjs`).
 
 The SETUP sheet's rake (rear minus front ride height, from the team's default)
