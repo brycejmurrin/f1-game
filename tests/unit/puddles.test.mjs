@@ -329,7 +329,7 @@ test("fade vs SSR strength: full wet march → 0 (desktop ULTRA unchanged); shed
   assert.equal(LS.ssrStrength({ wetness: 1, tier: 0, mobile: true }), low, "the phone LOW road budget = the tier-3 budget");
   assert.equal(LS.fade(LS.ssrStrength({ wetness: 1, tier: 1, autoTier: 4 })), 1, "overload drop: SSR off, full streak");
   assert.equal(LS.fade(LS.ssrStrength({ wetness: 1, tier: 1, emergency: true })), 1);
-  assert.equal(LS.fade(LS.ssrStrength({ wetness: 1, tier: 0, knob: 0 })), 1, "WET MIRROR 0: no SSR, streak instead");
+  assert.equal(LS.fade(LS.ssrStrength({ wetness: 1, tier: 0, knob: 0 })), 1, "WET MIRROR 0: no SSR (knobScale turns the streak off too, below)");
   let prev = -1;
   for (let s = 1; s >= 0; s -= 0.05) { const f = LS.fade(s); assert.ok(f >= prev - 1e-12); prev = f; }
 });
@@ -386,6 +386,123 @@ test("selection: the player's brake spill is never a tail streak; paint-mode tai
   for (let k = 0; k < 4; k++) assert.equal(out[k * 8 + 1], 8, "no spill record among the lamps");
 });
 
+// ── #14361: the streaks were blown out and jumped while driving ──
+const M4 = vm.runInThisContext("M4");
+/** The camera's invViewProj at (0, 1.5, z), looking along +z. */
+const lookAlong = (e, d) => {
+  const [p, v, vp, inv] = [0, 0, 0, 0].map(() => M4.ident());
+  M4.perspectiveTo(p, 1.1, 2.1, 0.3, 900); M4.lookAtTo(v, e, [e[0] + d[0], e[1] + d[1], e[2] + d[2]], [0, 1, 0]);
+  M4.mulTo(vp, p, v); M4.invertTo(inv, vp);
+  return inv;
+};
+const lookZ = (z) => lookAlong([0, 1.5, z], [0, 0, 1]);
+const LAMP_L = 2500;   // a real lamp record's max channel (ePhys, track-lights.js; measured 2300-3900 on Singapore wet night)
+/** Drive a wet phone frame loop; returns the packed level (red) per light, keyed by x|z. */
+function driver(lights, more = {}) {
+  const st = LS.state();
+  return (z, t) => {
+    LS.update(st, { lights, eye: [0, 1.5, z], invViewProj: lookZ(z), wetness: 0.9, time: t, ...more }, true, gov(0));
+    const m = new Map();
+    for (let i = 0; i < st.n; i++) m.set(st.buf[i * 8] + "|" + st.buf[i * 8 + 2], st.buf[i * 8 + 4]);
+    return m;
+  };
+}
+
+test("pick continuity: at 80 m/s past a lamp row, no lamp's level jumps when the picked set changes", () => {
+  const lights = [];
+  for (let i = 0; i < 40; i++) lights.push(...rec(i % 2 ? 9 : -9, 8, i * 22, LAMP_L * (1 + 0.5 * (i % 3)), 2000, 1800));
+  const at = driver(lights), V = 80, DT = 1 / 60;
+  let prev = at(0, 0), worst = 0, peak = 0, swaps = 0;
+  for (let t = DT; t < 8; t += DT) {
+    const now = at(V * t, t);
+    for (const k of new Set([...prev.keys(), ...now.keys()])) {
+      worst = Math.max(worst, Math.abs((now.get(k) || 0) - (prev.get(k) || 0)));
+      if (prev.has(k) !== now.has(k)) swaps++;
+    }
+    for (const v of now.values()) peak = Math.max(peak, v);
+    prev = now;
+  }
+  assert.ok(swaps > 10, "the run does change the picked set");
+  assert.ok(peak > 0, "lamps are drawn");
+  assert.ok(worst < 0.25 * peak, `largest one-frame step is ${(worst / peak).toFixed(3)} of the peak level`);
+});
+
+test("pick: near-equal lamps do not trade slots, a camera cut and a held clock snap", () => {
+  const five = [0, 1, 2, 3, 4].flatMap((i) => rec(i * 4 - 8, 8, 40, LAMP_L, 1, 1));
+  const at = driver(five), first = [...at(0, 0).keys()].sort();
+  for (let i = 1; i < 60; i++) { five[4 * 15 + 3] = LAMP_L * (i % 2 ? 1.1 : 0.9); assert.deepEqual([...at(0, i / 60).keys()].sort(), first); }
+  const two = [...rec(0, 8, 40, LAMP_L, 1, 1), ...rec(0, 8, 540, LAMP_L, 1, 1)], cut = driver(two);
+  cut(0, 0);
+  assert.equal(cut(500, 1 / 60).get("0|540"), Math.fround(Math.fround(LAMP_L) * (LS.lampLevel(LAMP_L) / LAMP_L)), "full level on the frame after a cut");
+  // __apex.renderClock holds frame.time: a moved camera must not keep the old view's lamps.
+  const held = driver([...rec(3, 8, 20, LAMP_L, 1, 1), ...rec(3, 8, 60, LAMP_L, 1, 1)]); held(0, 0);
+  assert.deepEqual([...held(25, 0).keys()], ["3|60"]);
+  assert.ok(held(25, 0).get("3|60") > 0);
+  const st = LS.state(), side = rec(60, 8, 5, LAMP_L, 1, 1), f = { lights: [...side, ...rec(-3, 8, 60, LAMP_L, 1, 1)], eye: [0, 1.5, 0], invViewProj: lookZ(0), wetness: 0.9, time: 0 };
+  LS.update(st, f, true, gov(0));
+  LS.update(st, { ...f, invViewProj: lookAlong([0, 1.5, 0], [1, 0, 0]) }, true, gov(0));
+  assert.ok(st.n === 1 && st.buf[0] === 60 && st.buf[4] > 0, "a held clock snaps on a turn too");
+});
+
+test("pick: lamps behind the camera take no slot, and the one just passed fades out", () => {
+  const lights = [...[-5, -10, -15, -20].flatMap((z) => rec(3, 8, z, LAMP_L * 2, 1, 1)), ...rec(3, 8, 60, LAMP_L, 1, 1)];
+  assert.deepEqual([...driver(lights)(0, 0).keys()], ["3|60"], "only the lamp ahead");
+  const at = driver(rec(3, 8, 40, LAMP_L, 1, 1)), lv = [20, 35, 38, 41].map((z, i) => at(z, i / 60).get("3|40") || 0);
+  assert.ok(lv[0] > lv[1] && lv[1] > lv[2] && lv[2] > 0, "a lone lamp fades as the camera reaches it");
+  assert.ok(!(at(42, 1).get("3|40") > 0), "and is gone once passed");
+});
+
+test("tail-lights: a moving car keeps its slot; a car leaving the pick fades", () => {
+  const tail = (z) => rec(0, 0.6, z, 4.5, 0.1, 0.1, 8), lamp = rec(9, 8, 400, LAMP_L, 1, 1);
+  const st = LS.state();
+  const step = (zs, t) => { const glow = [...lamp, ...zs.flatMap(tail)];
+    LS.update(st, { lights: lamp, glowLights: glow, tailStart: 1, tailCount: 0, eye: [0, 1.5, 80 * t], invViewProj: lookZ(80 * t), wetness: 0.9, time: t }, true, gov(0));
+    return [...Array(st.n)].map((_, i) => [st.buf[i * 8 + 2], st.buf[i * 8 + 4]]).filter((r) => r[0] < 390); };
+  for (let i = 0; i < 30; i++) { const t = i / 60, r = step([80 * t + 20, 80 * t + 32], t); assert.equal(r.length, 2); assert.ok(r.every((x) => x[1] > 4.49), "full level every frame"); }
+  const gone = step([80 * 0.5 + 20], 0.5).map((r) => r[1]).sort((a, b) => a - b);
+  assert.ok(gone.length === 2 && gone[0] > 2 && gone[0] < 4.4, "no pop");
+});
+
+test("behind lamp: the node's e = Ld - R miss cannot see it, facing() removes it", () => {
+  // Fragment at the origin, view ray along +z at grazing angle: R = (0, s, c). A lamp the same height behind it.
+  const a = 0.05, R = [0, Math.sin(a), Math.cos(a)], B = [0, Math.cos(a), -Math.sin(a)];
+  const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const at = (z) => { const h = Math.hypot(8, z), Ld = [0, 8 / h, z / h];
+    return LS.streak({ lat: 0, vert: dot(Ld, B), facing: dot(Ld, R), rough: 0.3, nov: 0.05, dist: h, wetSheen: 1, ssr: 0 }); };
+  assert.ok(at(60) > 0, "ahead: drawn");
+  assert.equal(at(-60), 0, "behind: none");
+  let prev = LS.facing(-1);
+  for (let c = -1; c <= 1; c += 0.01) { const f = LS.facing(c); assert.ok(f >= prev && f - prev < 0.06, "smooth, monotone"); prev = f; }
+});
+
+test("WET MIRROR scales the streak monotonically and 0 turns it off, in every SSR budget", () => {
+  const lights = rec(0, 8, 20, LAMP_L, 2000, 1800);
+  for (const g of [gov(0), gov(3), gov(1, 4)]) {
+    let prev = -1;
+    for (const knob of [0, 0.13, 0.34, 1, 1.4, 2.4]) {
+      const st = LS.state();
+      LS.update(st, { lights, eye: [0, 1, 0], wetness: 0.9, time: 0 }, true, g, knob);
+      assert.ok(st.fade > prev, `knob ${knob}`); prev = st.fade;
+      if (knob === 0) { assert.equal(st.fade, 0); assert.equal(st.n, 0); }
+    }
+  }
+  const o = { lat: 0, vert: 0, rough: 0.1, nov: 0.1, dist: 20, wetSheen: 1, ssr: 0.25 };
+  assert.equal(LS.streak({ ...o, knob: 0 }), 0);
+  assert.ok(LS.streak({ ...o, knob: 0.5 }) < LS.streak({ ...o, knob: 1 }));
+  assert.equal(LS.streak({ ...o, knob: 1 }), LS.streak(o), "the def is the shipped look");
+});
+
+test("no blow-out: a lamp's packed level is bounded for real records, DAYTIME LAMPS 3.329 × POOL ENERGY 1.082 included", () => {
+  const lvl = (lum) => { const out = new Float32Array(LSK.MAX * 8);
+    LS.select({ lights: rec(0, 8, 20, lum, lum / 2, 1) }, [0, 1, 0], 4, 2, out);
+    assert.ok(Math.abs(out[5] / out[4] - 0.5) < 1e-6, "hue kept"); return out[4]; };
+  const night = lvl(LAMP_L), day = lvl(LAMP_L * 3.329 * 1.082 / 0.55), bank = lvl(20000);
+  assert.ok(night > LSK.LAMP_MAX * 0.6, "a default night lamp still shows");
+  assert.ok(day > night && bank > day, "brighter lamps still read brighter");
+  assert.ok(lvl(1e7) <= LSK.LAMP_MAX * (1 + 1e-6), "bounded for any record");
+  assert.ok(day < night * 1.5, "those sliders cannot blow the streak out (the raw record grows 6.5x)");
+});
+
 test("update: a dry or day frame packs nothing; a wet night on a phone fades in; a wet sector counts", () => {
   const st = LS.state();
   const lights = rec(0, 8, 20, 1, 0.9, 0.7);
@@ -406,6 +523,47 @@ test("update: a dry or day frame packs nothing; a wet night on a phone fades in;
   assert.ok(seg.fade > 0 && seg.n === 1, "dry global, wet sector ahead: streaks on (tsl-lit's wetMax)");
 });
 
+/** A numeric stand-in for the few TSL calls node() makes: v is a number, or a 3 / 4 array. */
+class Num {
+  constructor(v) { this.v = v; }
+  get value() { return this.v; } set value(v) { this.v = v; }
+  get xyz() { return new Num([this.v.x, this.v.y, this.v.z]); }
+  op(b, f) { const a = this.v, c = b instanceof Num ? b.v : b; return new Num(Array.isArray(a) ? a.map((x, i) => f(x, Array.isArray(c) ? c[i] : c)) : Array.isArray(c) ? c.map((y) => f(a, y)) : f(a, c)); }
+  add(b) { return this.op(b, (x, y) => x + y); } sub(b) { return this.op(b, (x, y) => x - y); }
+  mul(b) { return this.op(b, (x, y) => x * y); } div(b) { return this.op(b, (x, y) => x / y); }
+  negate() { return this.mul(-1); } oneMinus() { return new Num(1 - this.v); } toVar() { return new Num(this.v); }
+  addAssign(b) { this.v = this.add(b).v; } mulAssign(b) { this.v = this.mul(b).v; }
+  greaterThan(b) { return new Num(this.v > b); } greaterThanEqual(b) { return new Num(this.v >= b.v); } and(b) { return new Num(this.v && b.v); }
+}
+const num = (x) => x instanceof Num ? x : new Num(x), STOP = {};
+const dotN = (a, b) => a.v[0] * b.v[0] + a.v[1] * b.v[1] + a.v[2] * b.v[2];
+const numTSL = {
+  uniform: num, uniformArray: (a) => ({ element: (i) => new Num(a[i.v]) }), float: num, int: num, vec3: (x, y = x, z = x) => new Num([x, y, z]),
+  If: (c, f) => { if (c.v) f(); }, Break: () => { throw STOP; },
+  Loop: (o, f) => { try { for (let i = o.start.v; i < o.end.v; i++) f({ i: num(i) }); } catch (e) { if (e !== STOP) throw e; } },
+  dot: (a, b) => num(dotN(a, b)), length: (a) => num(Math.sqrt(dotN(a, a))), normalize: (a) => a.div(Math.sqrt(dotN(a, a))),
+  cross: ({ v: a }, { v: b }) => num([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]),
+  reflect: (i, n) => i.sub(n.mul(2 * dotN(i, n))), select: (c, a, b) => c.v ? a : b, exp: (a) => num(Math.exp(a.v)), sqrt: (a) => num(Math.sqrt(a.v)),
+  max: (a, b) => num(Math.max(num(a).v, num(b).v)), clamp: (a, lo, hi) => num(Math.min(hi, Math.max(lo, a.v))),
+  smoothstep: (a, b, x) => { const t = Math.min(1, Math.max(0, (x.v - a) / (b - a))); return num(t * t * (3 - 2 * t)); },
+};
+
+test("node(): run on numbers, a lamp ahead adds what streak() says and one behind the fragment adds nothing", () => {
+  const c = Math.cos(0.12), s = Math.sin(0.12), D = 40;
+  const lit = (z) => {
+    const U = {}, bind = LS.tslBind({ Vector4: class { set(...a) { [this.x, this.y, this.z, this.w] = a; } } }, numTSL, U, true);
+    const frame = { lights: rec(0, D * s, z, LAMP_L, LAMP_L, LAMP_L), eye: [0, 1, 0], wetness: 0.9, time: 0 };
+    for (let t = 0; t <= 1; t += 0.05) { frame.time = t; bind.sync(frame); }
+    const out = bind.node({ V: num([0, s, -c]), N: num([0, 1, 0]), NoV: num(s), wp: num([0, 0, 0]), rough: num(0.1), wetSheen: num(0.8), puddle: num(0) }).v[0];
+    return { out, packed: bind.state.buf[4], fade: bind.state.fade };
+  };
+  const front = lit(D * c), back = lit(-D * c);
+  const want = front.packed * LS.streak({ lat: 0, vert: 0, rough: 0.1, nov: s, dist: D, wetSheen: 0.8, puddle: 0, ssr: 1 - front.fade });
+  assert.ok(want > 0 && Math.abs(front.out / want - 1) < 1e-5, `node ${front.out} vs streak() ${want}`);
+  assert.ok(back.packed > 0, "the lamp behind is packed (no view matrix here), so facing() decides");
+  assert.equal(back.out, 0);
+});
+
 test("TLX lit: the streak uniform nodes are registered, follow the wet-night input, skip a mirror frame, and the program builds", async () => {
   const fg = makeFakeGL();
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
@@ -424,6 +582,31 @@ test("TLX lit: the streak uniform nodes are registered, follow the wet-night inp
   lit.updateFrame({ ...frame, lights: rec(99, 8, 99, 5, 5, 5), glowLights: null, tailStart: 1, time: 1.05 }, true);
   assert.equal(U.streakN.value, 2, "a mirror frame leaves the main view's streaks alone");
   assert.equal(U.streakL.array[0].z, 20);
+  // Rear-view mirror on: tlx.js mirrorBegin runs updateFrame(frame, true), then begin() runs updateView(frame, false) alone.
+  const wm = { ...frame, glowLights: null, wetness: 0.9 };
+  for (let t = 1.1; t <= 2; t += 0.05) { wm.time = t; wm.lights = rec(5, 8, 33, 1, 1, 1); wm.tailStart = 1; lit.updateFrame(wm, true); lit.updateView(wm, false); }
+  assert.equal(U.streakN.value, 1, "mirror on: the streaks still follow the main view");
+  assert.equal(U.streakL.array[0].z, 33);
+  wm.tune = { ssrWetMul: 0 };
+  for (let t = 2; t <= 3; t += 0.05) { wm.time = t; lit.updateFrame(wm, true); lit.updateView(wm, false); }
+  assert.equal(U.streakW.value, 0, "mirror on: WET MIRROR 0 still turns them off");
+  // An env-probe face (tlx.js envFaceBegin) swaps viewProj and eye, keeps invViewProj: it must not pick, nor use up the dt.
+  const inv = lookZ(0), vp = M4.ident(); M4.invertTo(vp, inv);
+  const main = { ...wm, tune: null, eye: [0, 1.5, 0], viewProj: vp, invViewProj: inv, lights: rec(0, 8, 30, 1, 1, 1) };
+  for (let t = 3.1; t <= 4; t += 0.05) { main.time = t; lit.updateFrame(main); }
+  assert.equal(U.streakN.value, 1, "the camera's own viewProj / invViewProj pair is not taken for a face");
+  const level = U.streakL.array[1].x; assert.ok(level > 0);
+  for (const [i, z] of [[1, 31], [2, -30], [3, 500]]) {   // looking back, or a TV camera 500 m away
+    main.time = 4 + i / 60;
+    lit.updateFrame({ ...main, eye: [0, 1, z], viewProj: (() => { const m = M4.ident(); M4.invertTo(m, lookZ(z)); return m; })() });
+    assert.equal(U.streakL.array[1].x, level);
+    lit.updateFrame(main);
+    assert.equal(U.streakL.array[1].x, level, "no flicker on a probe frame");
+  }
+  // VR (xr-boot.js): viewProj is the union cull frustum of both eyes, not the inverse of eye 0's invViewProj.
+  const union = Float32Array.from(vp); union[0] *= 0.7; union[8] += 0.3;
+  for (let t = 5; t <= 6; t += 0.05) lit.updateFrame({ ...main, time: t, viewProj: union, lights: rec(0, 8, 45, 1, 1, 1) });
+  assert.equal(U.streakL.array[0].z, 45, "a VR frame is not taken for a probe face");
   frame.wetness = 0;
   for (let t = 1; t <= 2; t += 0.05) { frame.time = t; lit.updateFrame(frame); }
   assert.equal(U.streakN.value, 0); assert.equal(U.streakW.value, 0, "dry: the block's uniform gate is shut");
