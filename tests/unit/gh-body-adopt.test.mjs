@@ -10,16 +10,20 @@ const NOW = Date.parse("2026-12-09T02:00:00Z");
 const ME = "cloud:session_me";
 const body = (owner) => ["## Plan", "- [ ] **now:** x", "- [ ] land: y", "## Hand-off", "```handoff", "head: abc1234", `owner: ${owner}`, "next: push", "```"].join("\n");
 
-function fixture(owner, { labels = [], comments = [], state = "open", conflict = false, postError = false, persist = false, rollbackFails = false, pr = {}, checkRuns = [], statuses = [], headAt = null } = {}) {
+function fixture(owner, { labels = [], comments = [], state = "open", conflict = false, postError = false, persist = false, rollbackFails = false, pr = {}, checkRuns = [], statuses = [], headAt = null, board = [], boardEvents = { events: [] } } = {}) {
   let saved = body(owner);
-  const writes = [], out = [];
+  const writes = [], out = [], boardReads = [];
   let head = "feedc0de1122";
   return {
-    writes, out, comments,
+    writes, out, comments, boardReads,
     changeHead: (sha) => { head = sha; },
     setBody: (b) => { saved = b; },
     deps: {
-      get: (kind, n) => ({ json: { number: Number(n), state, body: saved, labels: labels.map((name) => ({ name })), head: { sha: head }, ...pr } }),
+      get: (kind, n) => {
+        if (kind === "issues") { boardReads.push(`labels ${n}`); return Array.isArray(board) ? { json: { labels: board.map((name) => ({ name })) } } : board; }
+        return { json: { number: Number(n), state, body: saved, labels: labels.map((name) => ({ name })), head: { sha: head }, ...pr } };
+      },
+      events: (n) => { boardReads.push(`events ${n}`); return boardEvents; },
       checks: () => ({ json: checkRuns }), statuses: () => ({ json: statuses }),
       commit: () => ({ json: headAt ? { commit: { committer: { date: headAt } } } : null }),
       patch: (kind, n, b, allowShrink, expected) => {
@@ -762,4 +766,72 @@ test("#13797: --adopt on a doubled Cursor body drops the stale copy in its lease
   const h = fixture(LAPSED);
   assert.equal(main(["--adopt", "--pr", "7"], h.deps), 0, "a single body is unchanged");
   assert.equal(h.writes[0][3], body(LAPSED));
+});
+
+// #14319: Bryce's own `host-out:<host>` label on the Board (#1780) voids that host's live and open leases.
+const hostOutEvt = (host, extra = {}) => ({ id: 991, event: "labeled", label: { name: `host-out:${host}` }, actor: { login: "brycejmurrin" },
+  performed_via_github_app: null, created_at: "2026-12-09T01:40:00Z", ...extra });
+const hostOutReason = (host) => `reason: host-out:${host} set by Bryce 2026-12-09T01:40:00Z (#1780, event 991)`;
+const FRESH = new Date(NOW - 5 * 60e3).toISOString();
+const ADOPT7 = ["--adopt", "--pr", "7"];
+
+test("#14319: --adopt takes a live or open lease of a host Bryce marked out, his label event on the receipt", () => {
+  for (const [host, owner] of [
+    ["cursor", "cursor:bc-8 until 2026-12-09T05:00:00Z"], ["cursor", "cursor:bc-8"],
+    ["grok", "grok:g1 until 2026-12-09T05:00:00Z"], ["codex", "codex:th_1 until 2026-12-09T05:00:00Z"],
+  ]) {
+    const f = fixture(owner, { headAt: FRESH, board: [`host-out:${host}`], boardEvents: { events: [hostOutEvt(host)] } });
+    assert.equal(main(ADOPT7, f.deps), 0, f.out.join("\n"));
+    assert.deepEqual(f.writes.map((w) => w[0]), ["PATCH", "POST"]);
+    assert.equal(f.writes[1][2].split("\n")[1], hostOutReason(host), owner);
+    assert.deepEqual(f.boardReads, ["labels 1780", "events 1780"]);
+  }
+});
+
+test("#14319: an agent's label, a lifted one, another host's and a failed read leave today's rules", () => {
+  const owner = "cursor:bc-8 until 2026-12-09T05:00:00Z";
+  const events = [hostOutEvt("cursor")];
+  const failed = (why) => `gh-body: reading #1780 for host-out:cursor failed (${why}): treated as not set`;
+  for (const [name, opts, line] of [
+    ["set through the Claude app", { board: ["host-out:cursor"], boardEvents: { events: [hostOutEvt("cursor", { performed_via_github_app: { slug: "claude" } })] } }],
+    ["label no longer on the issue", { board: [], boardEvents: { events } }],
+    ["another host is out", { board: ["host-out:codex"], boardEvents: { events: [hostOutEvt("codex")] } }],
+    ["events unread", { board: ["host-out:cursor"], boardEvents: { error: "HTTP 502" } }, failed("HTTP 502")],
+    ["labels unread", { board: { error: "HTTP 403" }, boardEvents: { events } }, failed("HTTP 403")],
+  ]) {
+    const f = fixture(owner, { headAt: FRESH, ...opts });
+    assert.equal(main(ADOPT7, f.deps), 1, name);
+    assert.deepEqual(f.writes, [], name);
+    assert.equal(f.out.at(-1), `gh-body refused: PR #7 lease is live (owner: ${owner}); the lease runs until 2026-12-09T05:00:00Z and the owner is quiet 5 min, under 60 (non-cloud). Nothing written.`, name);
+    assert.deepEqual(f.out.slice(0, -1), line ? [line] : [], name);
+  }
+  // A Codex lease is adoptable without the switch, and then carries no reason.
+  const c = fixture("codex:th_1 until 2026-12-09T05:00:00Z", { headAt: FRESH });
+  assert.equal(main(ADOPT7, c.deps), 0);
+  assert.ok(!c.writes[1][2].includes("reason:"));
+});
+
+test("#14319: a cloud lease is never voided and never reads the Board; hold, land and park labels still refuse", () => {
+  const all = ["codex", "cursor", "grok", "cloud"];
+  const out = { headAt: FRESH, board: all.map((h) => `host-out:${h}`), boardEvents: { events: all.map((h) => hostOutEvt(h)) } };
+  const cloud = fixture("cloud:session_old until 2026-12-09T05:00:00Z", out);
+  assert.equal(main(ADOPT7, cloud.deps), 1);
+  assert.deepEqual([cloud.writes, cloud.boardReads], [[], []]);
+  for (const host of ["cursor", "codex", "grok"]) {
+    for (const label of ["hold", "land", "needs-decision", "blocked"]) {
+      const f = fixture(`${host}:x1 until 2026-12-09T05:00:00Z`, { ...out, labels: [label] });
+      assert.equal(main(ADOPT7, f.deps), 1, `${host} ${label}`);
+      assert.deepEqual(f.writes, [], `${host} ${label}`);
+    }
+    const landing = fixture(`landing ${host}:x1 until 2026-12-09T05:00:00Z`, out);
+    assert.equal(main(ADOPT7, landing.deps), 1, `${host} landing`);
+    assert.deepEqual(landing.writes, []);
+  }
+});
+
+test("#14319: --foreign-green under the switch keeps the standing grant's own reason line, which ship-pr matches whole", () => {
+  const f = fixture("cursor:bc-8 until 2026-12-09T05:00:00Z", { headAt: FRESH, board: ["host-out:cursor"], boardEvents: { events: [hostOutEvt("cursor")] },
+    pr: { draft: true }, checkRuns: [{ name: "unit", status: "completed", conclusion: "success" }] });
+  assert.equal(main([...ADOPT7, "--foreign-green"], { ...f.deps, readyGate: () => 0 }), 0, f.out.join("\n"));
+  assert.deepEqual(f.writes[1][2].split("\n").slice(1, 3), [`reason: ${FOREIGN_GREEN_REASON}`, hostOutReason("cursor")]);
 });
