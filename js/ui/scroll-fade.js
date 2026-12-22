@@ -53,6 +53,8 @@ window.ScrollFade = (function () {
     // Career hub body and Track Designer tool rail: overflow scrollers with
     // native bars hidden — need fade + thumb like other menu panes.
     "#cr-body", ".td-rail",
+    // Tuner tools drawer (#14227); `>` skips the help nested in the rows.
+    ".editor-workspace > .ew-tools",
   ].concat(STRIPS).join(",");
   // Overlays whose [hidden] flip is what first gives their regions a box. The
   // data hub (#datahub) and track detail (#track-detail) are toggled by the

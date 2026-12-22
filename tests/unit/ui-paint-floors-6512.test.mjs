@@ -5,12 +5,28 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules, declares } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const rules = (f) => cssRules(fs.readFileSync(path.join(ROOT, f), "utf8"));
 const has = (f, sel, prop, value, why) => assert.ok(declares(rules(f), sel, prop, value), `${f} ${sel} { ${prop} } — ${why}`);
+
+// The region selectors js/ui/scroll-fade.js really queries, read by running it.
+function scrollFadeRegions() {
+  let asked = "";
+  const ctx = {
+    Log: { info() {} }, addEventListener() {}, setTimeout: () => 0, clearTimeout() {},
+    document: { readyState: "complete", addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] },
+  };
+  ctx.globalThis = ctx; ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/scroll-fade.js"), "utf8"), ctx, { filename: absSrc("js/ui/scroll-fade.js") });
+  ctx.ScrollFade.paintAll({ querySelectorAll: (sel) => { asked = sel; return []; }, matches: () => false });
+  return asked.split(",").map((s) => s.trim());
+}
 
 test("text floors at UI SIZE 70 (#6512)", () => {
   has("css/tuner.css", ".editor-workspace :is(.ew-toolbar, .ew-tools, .adv-item > button)", "font-size", "max(1em, var(--fs-floor))",
@@ -70,10 +86,13 @@ test("the tuner tools drawer is never a hard-cut inner scroller (#14171, archive
   const css = fs.readFileSync(path.join(ROOT, "css/tuner.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const open = [...css.matchAll(/([^{};]*\.ew-tools\[open\])\s*\{([^{}]*)\}/g)];
   assert.ok(open.length >= 2, "both short-workspace bodies style the open drawer");
+  // At the rows' tap floor the drawer still scrolls, so ScrollFade must treat it as a region (#14227): ask the module.
+  const region = scrollFadeRegions().includes(".editor-workspace > .ew-tools");
   for (const [, sel, body] of open) {
     const max = /max-height:\s*([^;]+)/.exec(body)?.[1].trim();
     const scrolls = /overflow(-y)?:\s*(auto|scroll)/.test(body);
-    const fade = /mask-image|scroll-fade/.test(body);
-    assert.ok(!(max && max !== "none" && scrolls && !fade), `${sel.trim()} { ${body.trim()} } cuts its last row`);
+    const fade = region || /mask-image/.test(body);
+    // Never a height cap (it cut RESET / COPY VALUES), and never a scroll without the fade.
+    assert.ok(!scrolls || (fade && (!max || max === "none")), `${sel.trim()} { ${body.trim()} } cuts its last row`);
   }
 });
