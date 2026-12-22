@@ -3012,6 +3012,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const iM = TSL.mat4(TSL.attribute("iM0", "vec4"), TSL.attribute("iM1", "vec4"),
           TSL.attribute("iM2", "vec4"), TSL.attribute("iM3", "vec4"));
         TSL.positionLocal.assign(iM.mul(TSL.positionLocal).xyz);
+        if (builder.needsPreviousData()) TSL.positionPrevious.assign(iM.mul(TSL.positionPrevious).xyz);
         if (builder.hasGeometryAttribute("normal")) TSL.normalLocal.assign(TSL.transformNormal(TSL.normalLocal, iM));
       }, "void");
       // The lit instanced material (vertexColor x instanceTint fragment) on that instance step.
