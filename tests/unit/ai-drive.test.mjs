@@ -1713,10 +1713,11 @@ test("the AI's lateral envelope carries the car's downforce, and the yaw budget 
   // flat out; a hairpin barely moves.
   assert.ok(A.cornerSpeed(0.004, 22, 1, 72) > 72 * 0.99);
   // A hairpin's gain is the closed form 1/sqrt(1 - L*D/(k*V^2)) of the flat solve (#7922: +6.0 % at
-  // r = 20 m with DOWNFORCE 1.3, where 0.65 gave +2.9 %), a fraction of a 250 m corner's.
+  // r = 20 m with DOWNFORCE 1.3, where 0.65 gave +2.9 %), a fraction of a 250 m corner's. The 18.25 / 1.88 pair
+  // reads +7.36 %; the limit went 7 -> 7.5 % on Bryce's pick 1a (PR #14294, 2026-12-22).
   const D = PhysicsConsts.DOWNFORCE, L = PhysicsConsts.LAT_MAX, gain = (k) => A.cornerSpeed(k, L, 1, 72) / Math.sqrt(L / k);
   assert.ok(Math.abs(gain(0.05) - 1 / Math.sqrt(1 - L * D / (0.05 * 72 * 72))) < 1e-12);
-  assert.ok(gain(0.05) < 1.07 && gain(0.004) > 1.25, "slow corners barely move, fast ones carry the wings");
+  assert.ok(gain(0.05) < 1.075 && gain(0.004) > 1.25, "slow corners barely move, fast ones carry the wings");
 });
 
 test("passSideClosed: the lane closes only when the car can no longer REACH it", () => {

@@ -8,7 +8,7 @@
  * at the bottom notch, a pole 4 % beyond the field's pace at the top.
  *
  * THE ASSERTION: on each circuit the median ratio at PACE 0.44 and 1.34 sits within
- * ±3 % of that circuit's own PACE-1 ratio (the calibrated one). Measured the way
+ * ±3.5 % of that circuit's own PACE-1 ratio (the calibrated one). Measured the way
  * scratch/hunt3-race-integrity/quali-pace.cjs measures it — AI-only field, each
  * car's first full racing lap in sim time — on a SAMPLED field (every fourth car,
  * the rest retired before the start) so six VM races fit the time budget.
@@ -24,7 +24,9 @@ const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
 const PACES = [0.44, 1, 1.34];
-const TOL = 0.03;
+// 3.0 -> 3.5 % on Bryce's pick 3a (PR #14294, 2026-12-22): with the 18.25 / 1.88 grip pair (#14132) Monaco at PACE 0.44
+// reads 3.3 % and Monza at 1.34 reads 3.4 %, spread over many corner exits.
+const TOL = 0.035;
 const KEEP = (i) => i % 4 === 0;   // the sampled field: every fourth grid slot
 
 async function medianRatio(track, pace) {

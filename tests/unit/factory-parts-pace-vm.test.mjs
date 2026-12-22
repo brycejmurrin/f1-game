@@ -6,7 +6,7 @@
  * one. Pinned here, driving the player's own physics:
  *   1. LAP PACE, Monza and Suzuka, McLaren and Williams: a factory-kit lap is no slower than the same car on
  *      neutral ×1 stat mods (within 0.5 %), its mods are that car × the half grip reserve (#6705, Parts.worksMods),
- *      and the old raw-factory mods lap quicker still and ≥ 3 % under neutral (Monza Williams, a small upgrade:
+ *      and the old raw-factory mods lap quicker still and ≥ 3 % under neutral (Williams, a small upgrade:
  *      ≥ 2 %, RAW_GAP below).
  *   2. STRAIGHT LINE (Ferrari, field benched, full throttle): an empty free-play sheet IS the works car, and a
  *      speed/accel upgrade above the works part still reaches 0.6·vTop sooner and runs a higher peak.
@@ -85,8 +85,9 @@ async function lap(track, teamId, arm) {
 // The raw factory kit's lap gain over the neutral car, per row (≥ 3 % unless named). #6573's brake over-rotation
 // damp stopped the neutral car losing time to mid-corner brake snaps (Monza Williams neutral 151.53 → 146.00 s), so
 // Williams' small-upgrade raw kit now measures 2.6 % at Monza (raw 142.20 s); Suzuka Williams 4.8 %, McLaren ≥ 22 %.
-// Re-anchored from those numbers by Bryce's decision A (PR #6662, 2026-11-25).
-const RAW_GAP = { "monza williams": 0.02 };
+// Re-anchored from those numbers by Bryce's decision A (PR #6662, 2026-11-25). The 18.25 / 1.88 grip pair (#14132)
+// brought Suzuka Williams to 2.3 % (raw 162.40 s, neutral 166.27 s): the same 2 % by his pick 2a (PR #14294, 2026-12-22).
+const RAW_GAP = { "monza williams": 0.02, "suzuka williams": 0.02 };
 // The works car's lap is no more than 10 % under neutral (the lower bound; #6731).
 const WORKS_FLOOR = 0.9;
 // THE GRIP RESERVE (#6705, Bryce's pick B after "braking and grip got worse"): the works car keeps half (log share)
