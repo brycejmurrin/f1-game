@@ -16,6 +16,7 @@ const DataRealRace = (function () {
   const NO_TRACK_MSG = "This circuit is not in Apex 26 yet — pick another Grand Prix.";
   const NO_RACE_MSG = "No race timing published for this weekend yet.";
   const FETCH_FAIL_MSG = "Race timing could not load. Retry this session or choose another completed Grand Prix.";
+  const PICK_FAIL_MSG = "Couldn't load race timing. Check your connection and retry.";
   const INCOMPLETE_MSG = "Timing is still coming in for this race — it plays as far as the data goes.";
   const NO_SEAT_MSG = "no seat in this roster";
   const DISTANCES = [1, 0.5, 0.2, 0.1];   // FULL, half, a fifth, a tenth of the real distance
@@ -93,12 +94,24 @@ const DataRealRace = (function () {
       return ensureSession(false).then(() => {
         const wrap = el("div");
         if (generation !== bodyGen) return wrap;
-        wrap.appendChild(buildPicker((meta) => { renderBody(meta, body); if (invalidateOther) invalidateOther("race"); }));
+        wrap.appendChild(buildPicker((meta) => { renderBody(meta, body); if (invalidateOther) invalidateOther("race"); }, null,
+          () => showPickerState(body, emptyMsg(PICK_FAIL_MSG)),
+          (changed) => {
+            if (changed && invalidateOther) invalidateOther("race");
+            if (sel.sessionKey === null) showPickerState(body, spinner());
+          }));
         const body = el("div");
         wrap.appendChild(body);
         renderBody(sel.meta, body);
         return wrap;
       });
+    }
+
+    // The picker's session list is loading or failed: neither says the weekend has no race (#14473).
+    function showPickerState(body, node) {
+      abandon({ keepTraces: true });
+      clear(body);
+      body.appendChild(node);
     }
 
     function renderBody(meta, body, preview = null, choices = null, returnToKey = null) {
