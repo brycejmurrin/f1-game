@@ -36,7 +36,7 @@ export const SCREEN_IDS = Object.freeze([
   "garagetune-presets", "garage-camera", "customize-paint", "trackdesigner-library", "trackdesigner-howto",
   "trackdesigner-scenery", "trackdesigner-delete", "settingsappearance-arrange",
   "photostudio-review", "photostudio-frame",
-  "settingsfiles-load", "careerhub-hire", "career-ended", "career-slots-filled", "career-import", "careerhistory-filled", "careeroffers-preview",
+  "settingsfiles-load", "careerhub-hire", "career-slots-filled", "career-import", "career-ended", "careerhistory-filled", "careeroffers-preview",
 ]);
 
 export function listScreenIds() {

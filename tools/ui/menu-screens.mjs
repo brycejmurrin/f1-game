@@ -348,8 +348,8 @@ export function clickCareerOffersGo() {
 // slots by then, and a start with no slot is refused. The last one leaves the save careeroffers leaves today.
 const OFFERS_SLOT = 2;
 
-async function closedSeason(p, id, slot = OFFERS_SLOT) {
-  const prep = await p.evaluate(prepareCareerOffers, slot);
+async function closedSeason(p, id) {
+  const prep = await p.evaluate(prepareCareerOffers, OFFERS_SLOT);
   if (!prep || prep.ok !== true) throw new Error(`${id}: ${(prep && prep.reason) || "could not close a season"}`);
 }
 
@@ -371,9 +371,10 @@ async function openCareerHire(p) {
   null, { polling: 100, timeout: 15000 });
 }
 
-// A career retired after one full season: its read-only SUMMARY (#13736 C5).
+// A career retired after one full season: its read-only SUMMARY (#13736 C5). It sorts after the two slot-list cells, which
+// would show the ended save, and the next cell starts over it.
 async function openEndedCareer(p) {
-  await closedSeason(p, "career-ended", 1);
+  await closedSeason(p, "career-ended");
   if (await p.evaluate(() => Career.retire()) !== true) throw new Error("career-ended: the career was not retired");
   await p.evaluate(() => { window.__apex.career(true); });
   await p.waitForSelector("#cr-ended", { state: "attached", timeout: 15000 });
@@ -1321,9 +1322,9 @@ export const SCREENS = [
   // ---- filled saves (#14312): the last menu cells, see OFFERS_SLOT ----
   { id: "settingsfiles-load", view: "#pm-panel-files", name: "Saves & Data — restore preview", root: "#pmsettings", open: openRestorePreview },
   { id: "careerhub-hire", name: "Career hub — My Team hire", root: "#career", open: openCareerHire },
-  { id: "career-ended", name: "Career history — ended career", root: "#career-history", open: openEndedCareer },
   { id: "career-slots-filled", name: "Career modes — filled slots", root: "#career", open: openFilledSlots },
   { id: "career-import", name: "Career modes — restore armed", root: "#career", open: openCareerImport },
+  { id: "career-ended", name: "Career history — ended career", root: "#career-history", open: openEndedCareer },
   { id: "careerhistory-filled", name: "Career history — archived season", root: "#career-history", open: openFilledHistory },
   { id: "careeroffers-preview", name: "Career contract offers — compare", root: "#career-offers", open: openOfferPreview },
 ];

@@ -24,7 +24,7 @@ const {
   urlWithLang,
 } = await import("../../tools/ui/menu-capture.mjs");
 const { armCircuitDelete, backupFileText, dropPreset, foldFramed, getScreen, importFramed, isolateFold, keepMenuPhoto, prepareCareerOffers,
-  restoreMenuPhotoOnClose } = await import("../../tools/ui/menu-screens.mjs");
+  restoreMenuPhotoOnClose, tunerRowFramed } = await import("../../tools/ui/menu-screens.mjs");
 const { saveFileModule } = await import("../../tools/lib/bryce-phone.mjs");
 
 test("cellFileBase and cellPaths agree", () => {
@@ -319,7 +319,7 @@ test("closeRaceLayers shuts an open CAM picker, or refuses the reuse (#14311)", 
   } finally { Object.assign(globalThis, had); }
 });
 
-const SAVE_IDS = ["settingsfiles-load", "careerhub-hire", "career-ended", "career-slots-filled", "career-import",
+const SAVE_IDS = ["settingsfiles-load", "careerhub-hire", "career-slots-filled", "career-import", "career-ended",
   "careerhistory-filled", "careeroffers-preview"];
 
 test("the cells that write a save run after every other menu cell, and the last leaves careeroffers' save (#14312)", () => {
@@ -340,7 +340,7 @@ test("each filled career cell names its slot, so a sweep that used all three sti
       // A refused start is an error, never a shot of whatever career was open.
       await assert.rejects(SCREENS.find((s) => s.id === id).open(page), new RegExp("^Error: " + id + ": "));
     }
-    assert.deepEqual(slots, { "careerhub-hire": 0, "career-ended": 1, "career-slots-filled": 0, "career-import": 0, "careerhistory-filled": 2, "careeroffers-preview": 2 });
+    assert.deepEqual(slots, { "careerhub-hire": 0, "career-slots-filled": 0, "career-import": 0, "career-ended": 2, "careerhistory-filled": 2, "careeroffers-preview": 2 });
     // The base cell still takes the first free slot.
     let base;
     globalThis.window = { __apex: { career(o) { if (o) base = o; return null; }, careerRollover: () => null } };
@@ -417,6 +417,49 @@ test("the arranger cell opens by Appearance's own Screen layouts tab and Arrange
   page.selectOption = async (sel, value) => { taps.push(value); };
   await SCREENS.find((s) => s.id === "settingsappearance-arrange").open(page);
   assert.deepEqual(taps, ["#mb-settings", "#pm-open-appearance", "#appearance-show-screen-layouts", "pausemenu", "#pm-panel-appearance .arrange-route"]);
+});
+
+test("the ended career is retired, then opened by its own summary button (#13736 C5)", async () => {
+  const run = async (retired) => {
+    const page = stubRacePage(), steps = [];
+    page.evaluate = async (fn) => {
+      if (fn === prepareCareerOffers) { steps.push("season"); return { ok: true }; }
+      if (String(fn).includes("Career.retire()")) { steps.push("retire"); return retired; }
+      return true;
+    };
+    page.click = async (sel) => { steps.push(sel); };
+    page.waitForSelector = async (sel) => { steps.push(sel); };
+    const opened = SCREENS.find((s) => s.id === "career-ended").open(page);
+    if (retired) await opened; else await assert.rejects(opened, /career-ended: the career was not retired/);
+    return steps;
+  };
+  assert.deepEqual(await run(true), ["season", "retire", "#cr-ended", "#cr-go", "#career-history:not([hidden]) #ch-ended"]);
+  assert.deepEqual(await run(false), ["season", "retire"]);
+});
+
+test("a camera tuner row is framed only with the tools fold shut (#13734)", () => {
+  const had = { document: globalThis.document, innerHeight: globalThis.innerHeight };
+  try {
+    globalThis.innerHeight = 393;
+    let open = true, top = 40;
+    const row = { getClientRects: () => [1], scrollIntoView() {}, getBoundingClientRect: () => ({ height: 60, top }) };
+    const tools = { contains: () => false, querySelector: () => ({ click() { open = false; } }) };
+    globalThis.document = { querySelector: (sel) => (sel === "#row" ? row : sel.includes("ew-tools") && open ? tools : null) };
+    assert.equal(tunerRowFramed("#row"), false);
+    assert.equal(open, false, "the open fold was pressed shut");
+    assert.equal(tunerRowFramed("#row"), true);
+    top = 380;
+    assert.equal(tunerRowFramed("#row"), false, "below the fold line");
+    assert.equal(tunerRowFramed("#gone"), false);
+  } finally { Object.assign(globalThis, had); }
+});
+
+test("the designer scenery cell presses the mode bar's own button (#13736 G13)", async () => {
+  const page = stubRacePage(), taps = [];
+  page.locator = () => ({ count: async () => 0 });
+  page.click = async (sel) => { taps.push(sel); };
+  await SCREENS.find((s) => s.id === "trackdesigner-scenery").open(page);
+  assert.equal(taps.at(-1), '#trackdesigner button[data-mode="scenery"]');
 });
 
 test("the restore cell's file is a clean apex26-save v1 backup with all four sections (#14312)", () => {
