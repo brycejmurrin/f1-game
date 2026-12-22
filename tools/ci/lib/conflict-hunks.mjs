@@ -12,7 +12,8 @@
 //   union            both sides only ADDED lines at the same spot (an appended test list, a docs bullet, a
 //                    changelog line, an import): keep the tip's additions, then the branch's. Needs the diff3 base
 //                    section to prove nothing was edited or removed; a trailing comma is fixed for list items; two
-//                    additions with the same key (`"key":`, a table row's first cell) are a real clash.
+//                    additions with the same key (`"key":`, a table row's first cell) are a real clash. Added
+//                    code blocks (two tests at the end of a file) stay whole; the same opening line twice is a clash.
 //   decision         docs/DECISIONS.md rows: the tip's row stands (it landed). New rows take `D-#<issue>` (E1, #13426),
 //                    which cannot collide, so two appended rows are a plain union. A branch's legacy numbered row
 //                    (written before the rule) that clashes moves to `D-#<issue>` when the caller knows the branch's
@@ -87,7 +88,57 @@ function additions(base, side) {
   return j === base.length ? { ins, kept } : null;
 }
 
-/** The union of an additions-only hunk: per gap, the tip's added lines, then the branch's not already there.
+const STRINGS = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g;
+/** A line's bracket balance outside strings: { net, low } (low < 0 when it closes something it did not open). */
+function brackets(l) {
+  let net = 0, low = 0;
+  for (const c of l.replace(STRINGS, "")) {
+    if ("([{".includes(c)) net++;
+    else if (")]}".includes(c)) low = Math.min(low, --net);
+  }
+  return { net, low };
+}
+const indentOf = (l) => /^\s*/.exec(l)[0].length;
+const outerLines = (run) => {
+  const full = run.filter((l) => l.trim());
+  const min = Math.min(...full.map(indentOf));
+  return full.filter((l) => indentOf(l) === min);
+};
+/** Is a run of lines a code BLOCK (a line opens or closes a bracket, or the indentation varies), not a flat list? */
+const isBlock = (run) => new Set(run.filter((l) => l.trim()).map(indentOf)).size > 1
+  || run.some((l) => { const b = brackets(l); return b.net !== 0 || b.low < 0; });
+
+/** Both sides' added runs at one spot when either is a block (#13850): the tip's, then the branch's, each whole,
+ *  because a repeated `});` belongs to both. Identical runs once. A shared opening line (one test title) or outer key
+ *  is a clash. `inList`: the line before is a list item, so the tip's last line needs its comma. → { lines } or { why }. */
+function blockUnion(tAdd, oAdd, { inList = false } = {}) {
+  if (!tAdd.length || !oAdd.length) return { lines: [...tAdd, ...oAdd] };
+  if (tAdd.map(norm).join("\n") === oAdd.map(norm).join("\n")) return { lines: [...tAdd] };
+  const first = (run) => run.find((l) => l.trim());
+  const opens = (run) => new Set(outerLines(run).filter((l) => brackets(l).net > 0 || (l === first(run) && brackets(l).low === 0)).map(norm));
+  const tOpens = opens(tAdd);
+  const same = [...opens(oAdd)].find((l) => tOpens.has(l));
+  if (same) return { why: `both sides added a block opening with "${same.trim()}"` };
+  const keys = (run) => outerLines(run).map((l) => keyOf(l, false)).filter(Boolean);
+  const tKeys = new Set(keys(tAdd));
+  const key = keys(oAdd).find((k) => tKeys.has(k));
+  if (key) return { why: `both sides added "${key}" with different text` };
+  const lines = [...tAdd];
+  const end = lines.findLastIndex((l) => l.trim());
+  if ((inList || hasComma(oAdd.findLast((l) => l.trim()) || "")) && end >= 0 && !NO_COMMA.test(lines[end])) lines[end] = lines[end].trimEnd() + ",";
+  return { lines: [...lines, ...oAdd] };
+}
+// Lines that never take a list comma: blank, already ended by , ; or an open bracket, a comment.
+const NO_COMMA = /^\s*$|[,;{[(]\s*$|^\s*(?:\/\/|#)/;
+
+/** A flat list's added lines on one side: every one but the last ends in a comma, and the last not in `;`. */
+function flatListRun(ins) {
+  const run = ins.flat().filter((l) => l.trim() && !/^\s*(?:\/\/|#)/.test(l));
+  return run.slice(0, -1).every(hasComma) && !/;\s*$/.test(run.at(-1) || "");
+}
+
+/** The union of an additions-only hunk: per gap, the tip's added lines, then the branch's not already there
+ *  (code blocks: both whole, blockUnion). List commas are fixed in JSON and in a true flat list only.
  *  `tail` = the next text line closes a list (`]`/`}`), so the last item takes no comma in JSON.
  *  → { lines } or { why }. */
 export function unionHunk(h, { json = false, tail = false, md = false, list = json } = {}) {
@@ -98,6 +149,14 @@ export function unionHunk(h, { json = false, tail = false, md = false, list = js
   const out = [];
   for (let g = 0; g <= h.base.length; g++) {
     const tAdd = t.ins[g];
+    if (!json && !md && (isBlock(tAdd) || isBlock(o.ins[g]))) {
+      const prev = g ? [o.kept[g - 1], t.kept[g - 1]] : [];
+      const b = blockUnion(tAdd, o.ins[g], { inList: list && prev.some(hasComma) });
+      if (b.why) return b;
+      out.push(...b.lines);
+      if (g < h.base.length) out.push(o.kept[g] !== h.base[g] ? o.kept[g] : t.kept[g]);
+      continue;
+    }
     const seen = new Set(tAdd.map(norm));
     const oAdd = o.ins[g].filter((l) => !seen.has(norm(l)));
     const tKeys = new Map(tAdd.map((l) => [keyOf(l, md), l]).filter(([k]) => k));
@@ -109,7 +168,8 @@ export function unionHunk(h, { json = false, tail = false, md = false, list = js
     if (g < h.base.length) out.push(o.kept[g] !== h.base[g] ? o.kept[g] : t.kept[g]);
   }
   const all = [...h.ours, ...h.theirs, ...h.base];
-  if (list && all.some(hasComma)) {
+  const flat = json || (!isBlock(out) && flatListRun(o.ins) && flatListRun(t.ins));
+  if (list && flat && all.some(hasComma)) {
     const last = (a) => (a.length ? hasComma(a[a.length - 1]) : false);
     const lastComma = json ? !tail : last(h.ours) || last(h.theirs);
     const skip = (l) => !l.trim() || /[,{[(]\s*$/.test(l) || /^\s*(?:\/\/|#)/.test(l);
@@ -254,22 +314,31 @@ export function listOpts(path) {
 
 /** `--resolve <mode>` on a merge in progress (the retro's `take-ours|take-theirs|union`): every hunk in `text` takes
  *  the branch's side (ours), the tip's (theirs), or both (union: the additions-only union when it holds, else the
- *  tip's lines then the branch's lines not already there). → { text, hunks } or { error }. */
+ *  tip's lines then the branch's lines not already there; code blocks whole, or an error when both sides open the
+ *  same one). → { text, hunks } or { error }. */
 export const RESOLVE_MODES = ["ours", "theirs", "union"];
 export function resolveText(text, mode, path = "") {
   if (!RESOLVE_MODES.includes(mode)) return { error: `--resolve takes ${RESOLVE_MODES.join("|")}` };
   const parsed = parseConflicts(text);
   if (parsed.error) return { error: parsed.error };
   const hunks = parsed.parts.filter(isHunk).length;
+  const opts = listOpts(path);
+  let error = null;
   const out = parsed.parts.map((p, i) => {
     if (!isHunk(p)) return p;
     if (mode !== "union") return { text: mode === "ours" ? p.ours : p.theirs };
     const nx = parsed.parts[i + 1];
-    const u = unionHunk(p, { ...listOpts(path), tail: /^\s*[\]}]/.test((nx && !isHunk(nx) && nx.text.find((l) => l.trim())) || "") });
+    const u = unionHunk(p, { ...opts, tail: /^\s*[\]}]/.test((nx && !isHunk(nx) && nx.text.find((l) => l.trim())) || "") });
     if (u.lines) return { text: u.lines };
+    if (!opts.json && !opts.md && (isBlock(p.theirs) || isBlock(p.ours))) {
+      const b = blockUnion(p.theirs, p.ours);
+      if (b.why) error ||= `line ${p.line}: ${b.why}: a hand merge`;
+      return { text: b.lines || [] };
+    }
     const seen = new Set(p.theirs.map(norm));
     return { text: [...p.theirs, ...p.ours.filter((l) => !seen.has(norm(l)))] };
   });
+  if (error) return { error };
   return { text: join(out), hunks };
 }
 

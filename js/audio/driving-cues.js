@@ -157,7 +157,7 @@ var DrivingCues = (function () {
 
       const estimate = conditionAware && typeof BrakeCue !== "undefined" && BrakeCue.conditionCapacity
         ? BrakeCue.conditionCapacity(p, PC, capacity, dt) : null;
-      const lat = estimate ? estimate.lat : PC.LAT_MAX, brake = estimate ? estimate.brake : PC.BRAKE, df = (estimate && estimate.df) || 0;
+      const lat = estimate ? estimate.lat : PC.LAT_REF, brake = estimate ? estimate.brake : PC.BRAKE, df = (estimate && estimate.df) || 0;
       const vRef = PC.VMAX;
       const vt = (G.vTop ? G.vTop() : 0) || vRef;
       const lookLo = 28 * Math.max(vt / vRef, 0.05);

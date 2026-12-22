@@ -17,7 +17,8 @@
  * measured 110-114 s (the scenery-catalog rebuild 61 s, ratchets 41 s), so a 27-PR loop hit a 30-minute limit at 22
  * PRs (2026-12-03), while the git half for 22 PRs together is ~1 s.
  *   - ONE `git fetch` with an explicit refspec per head (`+refs/pull/<n>/head:refs/remotes/origin/pr/<n>` when the PR
- *     number is known, which also reads a head whose branch is already deleted), and ONE deploy-tip read.
+ *     number is known, which also reads a head whose branch is already deleted), and ONE deploy-tip read. A missing
+ *     pull ref falls back to the PR's branch in this repo; with that missing too, only that PR is `unknown` (#14204).
  *   - The cheap pass decides every PR first (conflict, union-conflict, github-dirty, the CI and `gate` reads). The
  *     local merge (tip-crossed) then runs only where it can change the verdict (a green, behind head that read `no`),
  *     and NEVER for a train-boardable car (ready, `land`, no `hold`, unarmed): the train's fold screen runs ratchets
@@ -699,7 +700,7 @@ export function needsSyncSweep(targets, { offline = false, readGit = git, reques
   let snap = null;
   if (!request) { snap = createSnapshot(); request = snap.get; prefetch = prefetch || snap.prefetch; }
   if (allLand && offline) return { ok: false, error: "--all-land needs the API (not --offline)" };
-  /** @type {{ pr: number|null, branch: string, pull: object|null, ref: string, spec: string, error?: string, gone?: boolean }[]} */
+  /** @type {{ pr: number|null, branch: string, pull: object|null, ref: string, spec: string, error?: string, gone?: boolean, viaBranch?: boolean }[]} */
   const rows = [];
   const byNumber = new Map();
   const all = [...(targets || [])];
@@ -725,14 +726,23 @@ export function needsSyncSweep(targets, { offline = false, readGit = git, reques
     rows.push({ pr: t.pr, branch: pull?.head?.ref || `pr/${t.pr}`, pull, ref: pullTracking(t.pr), spec: pullRefspec(t.pr) });
   }
   if (!offline) {
-    // One fetch. A branch that is gone falls back to its PR's pull ref; git names one missing ref per attempt.
+    // One fetch. A branch that is gone falls back to its PR's pull ref, a missing pull ref to its PR's branch (#14204);
+    // git names one missing ref per attempt, and a row can miss twice.
     for (let attempt = 0; ; attempt++) {
       const specs = rows.filter((r) => !r.error).map((r) => r.spec);
       const f = readGit(["fetch", "--no-tags", "origin", headRefspec(DEPLOY), ...specs]);
       if (f.code === 0) break;
       const gone = missingRemoteRef(f);
-      const row = gone && attempt < all.length ? rows.find((r) => !r.error && r.pr == null && (gone === r.branch || gone === `refs/heads/${r.branch}`)) : null;
+      const row = gone && attempt < 2 * all.length ? rows.find((r) => !r.error && (r.pr == null || r.viaBranch
+        ? gone === r.branch || gone === `refs/heads/${r.branch}` : gone === `refs/pull/${r.pr}/head`)) : null;
       if (!row) return { ok: false, error: `fetch failed: ${f.err || f.out}` };
+      if (row.pr != null) {
+        const pullRef = `refs/pull/${row.pr}/head`;
+        if (!row.viaBranch && row.pull?.head?.ref && row.pull.head.repo?.full_name === REPO) {
+          Object.assign(row, { viaBranch: true, spec: `+refs/heads/${row.branch}:${row.ref}` });
+        } else row.error = `${pullRef} is missing on origin${row.viaBranch ? `, and so is refs/heads/${row.branch}` : ""}`;
+        continue;
+      }
       const n = prNumberOfBranch(request, row.branch);
       if (!n) { row.error = `origin/${row.branch} is gone and no PR of that head into ${DEPLOY} was found`; continue; }
       Object.assign(row, { pr: n, ref: pullTracking(n), spec: pullRefspec(n), gone: true });
@@ -756,6 +766,7 @@ export function needsSyncSweep(targets, { offline = false, readGit = git, reques
     const v = r.error ? { ok: false, error: r.error }
       : needsSync(r.branch, { fetch: false, offline, readGit, request, mergeCheck: check, headRef: r.ref, pull: r.pull, deployTip, trainCarSkipsMerge: true, mergeCache, trains });
     if (v.ok && r.gone) v.note = `origin/${r.branch} is gone: the head is read from refs/pull/${r.pr}/head${v.note ? `; ${v.note}` : ""}`;
+    if (v.ok && r.viaBranch) v.note = `refs/pull/${r.pr}/head is missing on origin: the head is read from refs/heads/${r.branch}${v.note ? `; ${v.note}` : ""}`;
     if (ran) merges.run++;
     if (v.mergeSkipped === "cached") merges.cached++;
     if (v.mergeSkipped === "train-car") merges.skippedTrainCar++;

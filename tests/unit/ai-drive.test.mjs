@@ -1909,7 +1909,7 @@ test("AI heading reuses current grip without changing normal or recovery steerin
   const control = new Function("v", "deps", `
     const { c, desiredX, tanT, unstuckActive, rubClamp, dt, PACE, inputSteer, hw, hz, hzClear } = v;
     const { AiDrive, gripMult, tyres, dirtyAirMul, aeroDfMult, clamp, damp, K, aiT } = deps;
-    const { VMAX, LAT_MAX, STEER_VMAX, AI_HEAD_VMIN, AI_XTRACK_GAIN, AI_HEAD_MAX, AI_YAW_LAT, AI_YAW_MAX } = K;
+    const { VMAX, LAT_REF, STEER_VMAX, AI_HEAD_VMIN, AI_XTRACK_GAIN, AI_HEAD_MAX, AI_YAW_LAT, AI_YAW_MAX } = K;
     const vStd = speed => speed * VMAX / (VMAX * Math.max(PACE, 0.05));
     const driveTune = { PACE };
     // updateCar snapshots weather and tread grip after tyre/pit updates; the
@@ -1959,7 +1959,7 @@ test("AI heading reuses current grip without changing normal or recovery steerin
       const vl = steer * K.STEER_VMAX * latFac;
       head = vAbs > 1 ? clamp(Math.asin(clamp(vl / vAbs, -1, 1)), -K.AI_HEAD_MAX, K.AI_HEAD_MAX) : 0;
     } else if (!c.human) {
-      const max = Math.min(K.AI_YAW_MAX, K.AI_YAW_LAT * K.LAT_MAX * A._t.yawScale(speed, original.aeroLoad, grip, PACE, K.VMAX) / vAbs);
+      const max = Math.min(K.AI_YAW_MAX, K.AI_YAW_LAT * K.LAT_REF * A._t.yawScale(speed, original.aeroLoad, grip, PACE, K.VMAX) / vAbs);
       const want = A.edgeHead(clamp(Math.atan(v.tanT) + Math.atan(K.AI_XTRACK_GAIN * err / Math.max(vAbs, 1)), -K.AI_HEAD_MAX, K.AI_HEAD_MAX), original.x, v.hw, v.desiredX, vAbs, max);
       head = (head || 0) + clamp(want - (head || 0), -max * v.dt, max * v.dt);
       steer = sm = clamp(vAbs * Math.sin(head) / Math.max(K.STEER_VMAX * latFac * lateral, 1), -1, 1);

@@ -62,7 +62,7 @@ const BrakeCue = (function () {
     state.lat += (latTarget - state.lat) * alpha; state.brake += (brakeTarget - state.brake) * alpha;
     // One result object per state, refilled each tick: the cue runs every frame (#7676).
     const o = state.o || (state.o = {});
-    o.lat=(pc.LAT_MAX||PC.LAT_MAX)*state.lat;o.brake=(pc.BRAKE||PC.BRAKE)*state.brake;o.df=clamp(pc.DOWNFORCE||0,0,2)*(player?.tyreBaseMods?.drive?.aero ?? 1);   // bound 2, not 1: DOWNFORCE 1.3 since #7922
+    o.lat=(pc.LAT_MAX||PC.LAT_MAX)*state.lat;o.brake=(pc.BRAKE||PC.BRAKE)*state.brake;o.df=clamp(pc.DOWNFORCE||0,0,PC.DF_BOUND)*(player?.tyreBaseMods?.drive?.aero ?? 1);   // LAT_MAX, not LAT_REF: with df this is the car's real grip envelope (AiDrive.cornerSpeed)
     return o;
   }
 
@@ -92,7 +92,7 @@ const BrakeCue = (function () {
         lastU = 0; return;
       }
       const estimate = conditionAware ? conditionCapacity(p, PC, capacity, dt) : null;
-      const lat=estimate?estimate.lat:PC.LAT_MAX,brake=estimate?estimate.brake:PC.BRAKE,df=estimate?estimate.df:0;
+      const lat=estimate?estimate.lat:PC.LAT_REF,brake=estimate?estimate.brake:PC.BRAKE,df=estimate?estimate.df:0;
       // The bounds are METRES, so they ride the OVERALL SPEED scale: ground
       // speed carries PACE while `brake` is absolute, which puts braking
       // distance on PACE². A bare 120 m ceiling stops the sample loop short of
