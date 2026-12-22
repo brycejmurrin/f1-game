@@ -6,6 +6,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 
@@ -28,7 +29,7 @@ function boot({ ensureNet = () => Promise.resolve(true), top = () => null, racin
     $: (id) => btns[id] || (btns[id] = { id, addEventListener() {} }),
   };
   const ctx = vm.createContext({
-    Log: { info() {}, warn() {} }, Promise, GameAudio: { uiSelect() {} },
+    I18n: { ...i18nStub(), onChange: (fn) => { listeners.lang = fn; } }, Log: { info() {}, warn() {} }, Promise, GameAudio: { uiSelect() {} },
     // Screens.go (js/ui/layers.js, #7924 m8a): the one hidden writer, over G.els here.
     Screens: { go(id, o) { if (typeof o === "boolean") { G.els[id].hidden = o; return; } for (const h of (o && o.hide) || []) G.els[h].hidden = true; G.els[id].hidden = false; } },
     UiLayers: { inRace: () => racing, top: () => top() },
@@ -300,6 +301,23 @@ test("a Paddock link whose bundle fails to load announces once and keeps the has
   await h.api.consumeGhostHash();
   assert.deepEqual(h.log.announce.map((a) => a[0]), ["PADDOCK FAILED TO LOAD — RELOAD TO JOIN"]);
   assert.equal(h.ctx.location.hash, INVITE);
+});
+
+test("the Paddock announcement goes through the locale (#14317)", async () => {
+  const h = await paddockBoot(false, INVITE);
+  h.ctx.I18n.t = (key) => "«" + key + "»";
+  await h.api.consumeGhostHash();
+  assert.deepEqual(h.log.announce.map((a) => a[0]), ["«title.paddock.failJoin»"]);
+});
+
+test("a language change repaints the Paddock door, text and label (#14317)", () => {
+  const h = boot(), door = h.G.$("mb-paddock"), attrs = {};
+  Object.assign(door, { lastChild: { textContent: "PADDOCK" }, setAttribute: (k, v) => { attrs[k] = v; } });
+  h.listeners.lang();
+  assert.deepEqual([door.lastChild.textContent, attrs["aria-label"]], ["PADDOCK", "Paddock — Daily mini-league via links"]);
+  h.ctx.I18n.t = (key) => key;
+  h.listeners.lang();
+  assert.deepEqual([door.lastChild.textContent, attrs["aria-label"]], ["title.paddock", "title.paddock.label"]);
 });
 
 test("the same staged Paddock invite does not reopen the dialog", async () => {
