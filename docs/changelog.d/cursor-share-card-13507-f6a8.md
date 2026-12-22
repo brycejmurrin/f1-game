@@ -1,1 +1,0 @@
-Fixed: Share result cards no longer break emojis when a long track or driver name is trimmed.

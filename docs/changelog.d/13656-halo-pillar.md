@@ -1,1 +1,0 @@
-New: COCKPIT HALO PILLAR brings back the single centre halo post as SINGLE, the default again on every hoop, and keeps the two-leg V from #12966 as an option that clears the middle of the screen (#13656).

@@ -1,1 +1,0 @@
-Fixed: Graphics settings now show when post-processing is waiting for its first frame, reserving recovery messages for actual retries. Reset Renderer also warns about reloading directly on the button.
