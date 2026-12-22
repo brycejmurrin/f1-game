@@ -497,7 +497,8 @@ test("a drill's own freeze does not hold the race message", async () => {
 
 test("pause -> RESTART's freeze ages the race message", () => {
   const gate = symbolSource("function tickBody(").match(/^ *if \((.*)\) banner\.tick\(dt\);/m)[1];
-  const ages = (o) => vm.runInNewContext("!!(" + gate + ")", { frozen: true, raceRestarting: false, state: "race", drills: null, ...o }, { filename: absSrc("js/game.js#bannerGate") });
+  const run = new Function("frozen", "raceRestarting", "state", "drills", "return !!(" + gate + ");");
+  const ages = ({ frozen = true, raceRestarting = false, state = "race", drills = null }) => run(frozen, raceRestarting, state, drills);
   assert.equal(ages({}), false, "the capture hold");
   assert.equal(ages({ state: "count" }), false, "the capture hold on the grid");
   assert.equal(ages({ drills: { active: () => ({}) } }), true, "a drill's freeze");
