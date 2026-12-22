@@ -28,10 +28,17 @@ test("Vegas Thumb Drill: start from LEARN, cue, lap summary, RETRY LAP, and the 
 
   // Through T17 and over the line: hold GAS and the LEFT arrow, the corner's own script (flat, ◀). Render off: on a
   // software-GL box the rendered race runs near a tenth of real time (measured 2026-11-26, ~4 m of arc a second).
+  // The first crossing only ends the run-up, which is no lap (#14486 R3); the second closes a lap begun at the line.
+  // The hop to half distance between them is seen as a teleport, so the run-up's open windows are dropped.
   await page.evaluate(() => { window.__apex.headless(true); window.__apex.jump(0.978, 45, 0); });
   await page.keyboard.down("ArrowUp");
   await page.keyboard.down("ArrowLeft");
+  await page.waitForFunction(() => window.__apex.physState().s < 1000, null, { polling: 50, timeout: 60000 });
   const card = page.locator("#thumb-drill-lap");
+  await expect(card).toBeHidden();
+  const hopT = await page.evaluate(() => { window.__apex.jump(0.5, 45, 0); return window.__apex.obs().raceT; });
+  await page.waitForFunction((t) => window.__apex.obs().raceT > t + 0.6, hopT, { polling: 50, timeout: 60000 });
+  await page.evaluate(() => { window.__apex.jump(0.978, 45, 0); });
   await expect(card).toBeVisible({ timeout: 60000 });
   await page.keyboard.up("ArrowLeft");
   await page.keyboard.up("ArrowUp");

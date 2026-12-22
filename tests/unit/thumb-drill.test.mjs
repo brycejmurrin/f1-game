@@ -126,6 +126,7 @@ test("crossing the line closes the lap with its corners and their mean", () => {
   assert.notEqual(lap, "none");
   assert.deepEqual([...lap.corners.map(c => c.name)], ["T17"]);
   assert.equal(lap.all, scored[0].all);
+  assert.equal(lap.whole, false, "a run-up: the scorer reports it, the drill neither cards nor saves it as a lap");
   assert.equal(scorer.results().size, 0, "the next lap starts empty");
 });
 
@@ -402,4 +403,130 @@ test("a startRace that resolves after the drill tore down calls G.quitToMenu (#1
   resolveRace();
   await Promise.resolve();
   assert.equal(quits, 1, "late resolve must not leave a stray race running");
+});
+
+/** The drill in its own frame loop, driven at 45 m/s from `s`. drive(until) runs frames to `until()` or 200 s. */
+function drivenDrill({ s = 5669, total = 6209 } = {}) {
+  const { TD, G, sb } = thumbDrillKeysHarness();
+  const frames = [], coach = { active: false, world: null, marks: [], canPractice: () => G.state === "race",
+    practiceGoal: () => null, setPracticeGoal() {},
+    mark() { coach.active = true; coach.world = { t: G.raceT, s: G.player.s }; coach.marks.push(G.player.s); return true; },
+    retry() { if (!coach.world) return false; G.raceT = coach.world.t; G.player.s = coach.world.s; return true; } };
+  const store = new Map();
+  sb.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+  sb.requestAnimationFrame = (f) => frames.push(f);
+  G.coach = coach;
+  G.startRace = () => { G.state = "race"; G.raceT = 0; G.track = { def: sb.Tracks.LIST[G.trackIdx], total }; G.player = { s, speed: 45 }; return Promise.resolve(); };
+  assert.equal(TD.launch(G), true);
+  const frame = () => frames.pop()();
+  function drive(until, seen) {
+    for (let i = 0; i < 200 * 60; i++) {
+      G.raceT += 1 / 60; G.player.s = (G.player.s + 45 / 60) % total;
+      frame(); seen?.();
+      if (until()) return true;
+    }
+    return false;
+  }
+  const best = () => vm.runInNewContext("ThumbTrainer.readBest().track || {}", sb);
+  // RESTART as game.js stages it: new cars and coach.reset() while the state is still "race" and the clock is stopped.
+  function restart() {
+    G.player = { s: 0, speed: 0 }; coach.active = false; coach.world = null; coach.marks.length = 0;
+    frame(); frame();
+    assert.equal(coach.world, null, "no checkpoint of the half-built grid");
+    G.raceT = 0; G.player.s = s; G.player.speed = 45;
+  }
+  return { TD, G, coach, frame, drive, best, restart, total };
+}
+
+test("the run-up over T17 is not a lap: no card, no lap best; the full lap after it is both (#14486 R3)", () => {
+  const { TD, G, coach, drive, best } = drivenDrill();
+  let carded = false;
+  assert.ok(drive(() => G.player.s > 300 && G.player.s < 400, () => { carded ||= TD.state().lap; }), "over the line, on to T1");
+  assert.equal(carded, false, "no lap card for the run-up");
+  assert.equal(best().lap, undefined, "no lap best from the run-up");
+  assert.equal(typeof best().T17, "number", "T17 itself was driven: its corner best stays");
+  assert.ok(coach.marks.length === 2 && coach.marks[1] < 1, "the checkpoint moved to the line: " + coach.marks);
+  assert.ok(drive(() => TD.state().lap), "the full lap cards");
+  assert.equal(TD.state().laps.length, 1);
+  assert.equal(best().lap, TD.state().laps[0]);
+  TD.stop();
+});
+
+test("RESTART mid-lap clears the scorer and arms practice again, so RETRY LAP moves the car (#14486 R4, R5)", () => {
+  const { TD, G, coach, drive, best, restart } = drivenDrill();
+  drive(() => G.player.s > 300 && G.player.s < 400);
+  assert.ok(drive(() => TD.state().scored >= 6), "six corners into the lap");
+  restart();
+  drive(() => true);
+  assert.equal(TD.state().scored, 0, "no corner of the old race is left");
+  assert.equal(TD.state().marked, true);
+  assert.equal(coach.active, true, "practice is armed again");
+  let carded = false;
+  drive(() => G.player.s > 100 && G.player.s < 200, () => { carded ||= TD.state().lap; });
+  assert.equal(carded, false, "the run-up after a restart is no lap either");
+  assert.equal(best().lap, undefined);
+  assert.ok(drive(() => TD.state().lap), "the next full lap cards");
+  const t = G.raceT;
+  G.coach.retry();
+  assert.ok(G.raceT < t - 60 && G.player.s < 1, "RETRY LAP goes back to the start of the lap just driven");
+  TD.stop();
+});
+
+test("a lap re-entered backwards over the line is not whole; a retry inside the lap is", () => {
+  const { ThumbTrainer: TT, ThumbDrill: TD } = load();
+  const { total, marks } = vegas(TT, TD);
+  for (const [back, whole] of [[total - 400, false], [1, true]]) {
+    const scorer = TD.createScorer(TT, marks, total);
+    let t = 50, s = total - 100, lap = null;
+    const run = (until) => { while (!until()) { lap = scorer.step({ t, s, a: -1, b: 0, g: 1 }).lap || lap; t += 1 / 60; s = (s + 45 / 60) % total; } };
+    run(() => s > 500 && s < 600);
+    lap = null; t -= 12; s = back;
+    run(() => lap);
+    assert.equal(lap.whole, whole, "back to " + back);
+  }
+});
+
+test("reversing over the line and driving T17 again is no whole lap: the clock never went back", () => {
+  const { ThumbTrainer: TT, ThumbDrill: TD } = load();
+  const { total, marks } = vegas(TT, TD);
+  const scorer = TD.createScorer(TT, marks, total);
+  let t = 50, s = total - 100, lap = null;
+  const run = (until) => { while (!until()) { lap = scorer.step({ t, s, a: -1, b: 0, g: 1 }).lap || lap; t += 1 / 60; s = (s + 45 / 60) % total; } };
+  run(() => s > 100 && s < 110);
+  lap = null; s = total - 90;
+  assert.ok(s < marks[16].s, "back behind T17's apex");
+  run(() => lap);
+  assert.deepEqual([...lap.corners.map(c => c.name)], ["T17"]);
+  assert.equal(lap.whole, false);
+});
+
+test("the real game: RESTART re-arms practice, so laps stay off the Time Trial board, and RETRY LAP moves the car (#14486 R5)", async () => {
+  const g = await require("../../tools/lib/game-vm.cjs").createGame({ track: "vegas" });
+  try {
+    for (const rel of ["js/ui/thumb-trainer.js", "js/learn-drills/registry.js", "js/learn-drills/thumb-drill.js"]) vm.runInContext(src(rel), g.ctx, { filename: absSrc(rel) });
+    const TD = vm.runInContext("ThumbDrill", g.ctx), G = g.G;
+    let clock = g.sandbox.performance.now();
+    const pump = (n) => { for (let i = 0; i < n; i++) g.pumpFrame(clock += 50); };
+    const racing = async (old) => {
+      assert.ok(await g.settle(() => G.player && G.player !== old && G.state === "count", 6000), "the grid is built");
+      pump(1);   // the drill's first frame of the new race drops the old race's guards
+      for (let i = 0; i < 200 && !TD.state().marked; i++) pump(1);
+    };
+    if (G.state !== "menu") G.quitToMenu();
+    const old = G.player;
+    assert.equal(TD.launch(G), true);
+    await racing(old);
+    assert.equal(G.coach.practiceActive(), true, "armed at the first start");
+    pump(40);
+    const before = G.player;
+    g.sandbox.document.getElementById("pm-restart").onclick();
+    await racing(before);
+    assert.equal(G.coach.practiceActive(), true, "armed again after RESTART: game.js voids a lap while practice is active");
+    const at = { t: G.raceT, s: G.player.s };
+    pump(60);
+    assert.ok(G.raceT > at.t + 1 && Math.abs(G.player.s - at.s) > 20, "the car drove on");
+    assert.equal(G.coach.retry(), true);
+    assert.ok(Math.abs(G.raceT - at.t) < 0.2 && Math.abs(G.player.s - at.s) < 20, `RETRY LAP moved the car back: ${G.player.s} vs ${at.s}`);
+    TD.stop();
+  } finally { g.close(); }
 });
