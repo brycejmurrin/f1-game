@@ -22,7 +22,7 @@ log (#9633), from about 30 evenly spaced non-skipped Land runs per window (#1432
 
 - **The ceiling is now 5,000 an hour, not 1,000:** used plus remaining is 5,000 in every line read. The 2026-12-11
   outage (§Status of rows 2 and 6) already logged `core.used=5000`. The 1,000 below is what the docs said on 2026-12-09.
-- **The spend is at most about 27% of that ceiling** in these windows. No sampled job hit the limit or the 300-call reserve.
+- **The highest spend sampled was about 27% of that ceiling.** No sampled job hit the limit or the 300-call reserve.
   This is a sample: a peak between two reads can be higher. Two of the peaks are above 1,000, so the old ceiling would
   have run out again.
 - Shipped since: row 1's `STALE_MAX: 2`, rows 2 and 6 (see §Status), and row 9 (Land's cron is `7,37`, the relay's is

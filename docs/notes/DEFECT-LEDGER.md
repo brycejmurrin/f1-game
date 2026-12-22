@@ -1622,7 +1622,8 @@ conclusion ("the VM is blind") into the right one ("the test is hollow").
 The gate ships green on the one verified mutant (`m-wall-scrub-flat`: caught
 by the scrub test, correctly ignored by the continuity test).
 
-**CLOSED 2026-12-21 (#14043), and the "likely reason" above is wrong.**
+**CLOSED by PR #14329 (#14043; the test, mutant and comment changes named here land
+with that PR), and the "likely reason" above is wrong.**
 `roadFollow` is not why the mutants survive. The player's lap distance is read by
 `trackFrom()` in `js/game.js`, a local refinement that never calls `project()`,
 so no driving in that test could reach a `project()` mutant. The browser test
