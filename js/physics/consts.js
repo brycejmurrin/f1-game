@@ -65,7 +65,7 @@ window.PhysicsConsts = {
   // than its share, the unloaded one loses less, and the pair under full braking
   // has ~1.3 % less lateral grip than at rest. Static balance is untouched (the
   // factor is 1 at each axle's static load).
-  LOAD_SENS: 0.10,
+  LOAD_SENS: 0.1,
 
   // AERODYNAMIC DOWNFORCE rises with v² (~1.9 g at rest, ~5.4 g at vTop(): LAT_MAX 18.25
   // × 2.88 = 52.6 m/s²). Grip is 1 + DOWNFORCE·aeroDf·min(1,(v/vTop())²), keyed on
@@ -87,7 +87,7 @@ window.PhysicsConsts = {
   X_COAST_CUT_HI: 0.55,   // ...and the biggest
 
   X_OPEN_RATE: 2.6,    // aeroX per second opening (~0.385 s, inside the 400 ms cap)
-  X_CLOSE_RATE: 8.0,   // aeroX per second closing (~0.125 s back to Z — well inside the cap)
+  X_CLOSE_RATE: 8,    // aeroX per second closing (~0.125 s back to Z — well inside the cap)
   X_MIN_SPEED: 25,     // m/s (a vStd() threshold) — no X-mode at crawl speed
   // Overtake's own crawl floor, and a vStd() threshold for exactly the same
   // reason X_MIN_SPEED is one. Named rather than inline so the next reader can
@@ -178,9 +178,9 @@ window.PhysicsConsts = {
   // s — bridges the ~20 Hz per-node flicker of the raw TrackMesh.onKerb flag
   // (a ~4 m node lookup, so it strobes at speed while the car straddles the
   // kerb line): rumble, shake and haptics run off this sticky hold instead.
-  KERB_CUE_HOLD: 0.10,
+  KERB_CUE_HOLD: 0.1,
 
-  DEPLOY_A: 3.0,       // extra accel from electric deploy
+  DEPLOY_A: 3,        // extra accel from electric deploy
   TAPER_LO: 41, TAPER_HI: 53,  // deploy tapers to 0 across this speed band
                                        //   (a vStd() band — pace-normalised, so the
                                        //   taper sits at the same place on the dial).
