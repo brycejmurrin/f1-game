@@ -197,6 +197,50 @@ test("ensureGarageData: loads garage-data.js alone, retries a dropped request, n
   assert.deepEqual(attempts.filter((f) => f === "js/garage/garage-data.js").length, 2, "resident: nothing more to fetch");
 });
 
+// The GARAGE FILE row rides the garage door (#4748): setup-sheet.js reads SettingsExport.garageRow synchronously.
+test("ensureGarageData: loads the saves bundle too, even with the garage tables resident, and re-asks after a miss", async () => {
+  const BODY = "js/ui/settings-export-body.js", attempts = [];
+  const ctx = vm.createContext({
+    ApexRoster: { DEFERRED: {}, DEFERRED_EDGES: [], LAZY_AGENT: [], LAZY_EDGES: [], LAZY_RACE: manifest.LAZY_RACE, SCENERY_DIR: "", LAZY_DATA: [],
+      LAZY_SAVES_DATA: manifest.LAZY_SAVES_DATA, LAZY_SAVES_DATA_EDGES: manifest.LAZY_SAVES_DATA_EDGES },
+    window: { __APEX_BUILD: "test" },
+    els: {},
+    bodyIn: false,
+    GarageData: { RIGS: {}, CLIPS: {} },   // resident: the early return must not skip the saves ask
+    Log: { warn() {}, info() {} },
+    document: {
+      createElement() { return { dataset: {}, remove() {} }; },
+      head: { appendChild(node) {
+        if (node.rel === "preload") return;
+        const file = node.src.split("?")[0];
+        attempts.push(file);
+        const first = attempts.filter((f) => f === file).length === 1;
+        queueMicrotask(() => {
+          if (file === BODY && first) { node.onerror(); return; }   // the first request is dropped
+          if (file === BODY) ctx.bodyIn = true;
+          node.onload();
+        });
+      } },
+    },
+  });
+  vm.runInContext("var SettingsExport = { loaded: () => bodyIn };", ctx);
+  vm.runInContext(loader + "\n" + bundles + "\nglobalThis.__lb = LazyBundles.create({ els, loadBackendScripts: ScriptLoader.create().load, getContext: () => ({ trackIdx: 0 }), applyLightTuneIfReady() {} });", ctx, { filename: absSrc("js/core/lazy-bundles.js") });
+  const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
+  const bodies = () => attempts.filter((f) => f === BODY).length;
+  assert.equal(await ctx.__lb.ensureGarageData(), true);
+  await flush();
+  assert.deepEqual([...new Set(attempts)].sort(), [...manifest.LAZY_SAVES_DATA].sort(), "the whole saves bundle, nothing else");
+  assert.equal(bodies(), 1);
+  assert.equal(ctx.bodyIn, false, "the first request was dropped");
+  await ctx.__lb.ensureGarageData();
+  await flush();
+  assert.equal(bodies(), 2, "the next garage ask re-asks the saves bundle");
+  assert.equal(ctx.bodyIn, true);
+  await ctx.__lb.ensureGarageData();
+  await flush();
+  assert.equal(bodies(), 2, "resident: nothing more to fetch");
+});
+
 test("ensureDataHub: one transient script failure retries with cache-bust and then opens", async () => {
   const urls = [];
   let tabUtilsLoads = 0;
