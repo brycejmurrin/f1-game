@@ -21,9 +21,9 @@ test(`Save Health dates follow the game's locale, not the browser's, in ${zone} 
   vm.runInContext(src("js/ui/save-health.js") + ";globalThis.Health=SaveHealth", c, { filename: absSrc("js/ui/save-health.js") });
   const at = Date.UTC(2026, 10, 26, 15, 4, 5);
   const german = vm.runInContext(`new Date(${at}).toLocaleString()`, c, { filename: absSrc("js/ui/save-health.js") });
-  assert.ok(german.startsWith(`${day}.11.2026`), "fixture: the simulated browser locale is German");
+  assert.equal(german.split(",")[0], `${day}.11.2026`, "fixture: the simulated browser locale is German");
   const shown = vm.runInContext(`Health.stamp(${at})`, c, { filename: absSrc("js/ui/save-health.js") });
-  assert.ok(shown.startsWith(`11/${day}/2026`), "the en game locale formats the date, got " + shown);
+  assert.equal(shown.split(",")[0], `11/${day}/2026`, "the en game locale formats the date, got " + shown);
   assert.notEqual(shown, german);
 });
 
@@ -42,7 +42,7 @@ test(`the rendered restore-point button shows the en date under a German browser
   slot.value = "driver.0";
   await show.onclick();
   const label = list.children[0].textContent;
-  assert.ok(label.startsWith(`11/${day}/2026`), "button label follows the en game locale, got " + label);
+  assert.equal(label.split(",")[0], `11/${day}/2026`, "button label follows the en game locale, got " + label);
   assert.doesNotMatch(label, /^2[567]\.11\.2026/);
 });
 }
