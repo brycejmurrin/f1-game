@@ -50,7 +50,7 @@ const AppearanceStudioBody = (function () {
   let hooks = {}, ui = null, previewPage = "home", previewShape = "desktop", scope = "global", selectedProfile = "", activePreset = "";
   let muted = false, pending = 0, last = dep.AppearanceStudio ? snapshot() : undefined, previewSceneKey = "";
   const undoStack = [], sceneListeners = [];
-  let photoRows = [], photoGeneration = 0, photoPanelVisible = false;
+  let photoRows = [], photoGeneration = 0, photoVisit = 0, adjustTap = 0, photoPanelVisible = false;
   function say(message) { if (ui) ui.status.textContent = message; }
   function invoke(name, ...args) { try { if (typeof hooks[name] === "function") return hooks[name](...args); } catch (e) { Log.warn("ui", "Appearance " + name + ": " + e.message); say("Your appearance is saved; the scene preview could not refresh. Try another scene."); } }
   function scene() {
@@ -245,7 +245,7 @@ const AppearanceStudioBody = (function () {
     ui.photoBox.hidden = s.homeScene !== "photo"; paintAdjust();
     const visible = photoPickerOpen();
     if (visible && !photoPanelVisible) refreshPhotos();
-    else if (!visible && photoPanelVisible) { photoGeneration++; ui.photoBox.removeAttribute("aria-busy"); }
+    else if (!visible && photoPanelVisible) { photoGeneration++; photoVisit++; ui.photoBox.removeAttribute("aria-busy"); }
     photoPanelVisible = visible;
   }
   function photoPickerOpen() {
@@ -298,8 +298,15 @@ const AppearanceStudioBody = (function () {
   function paintAdjust() { const photo = dep.PhotoStudio; ui.photoAdjust.disabled = !(photo && photo.adjust && photo.background()); }
   function adjustPhoto() {
     const photo = dep.PhotoStudio; if (!photo || !photo.adjust || ui.photoAdjust.disabled) return;
-    photo.adjust({ opener: ui.photoAdjust, onClose: (r) => { if (r === "done") ui.photoNote.textContent = "Background framing saved."; } })
-      .then((ok) => { if (!ok) ui.photoNote.textContent = "The background editor could not open. Choose a photo first, or try again."; });
+    // photoVisit, not photoGeneration: REFRESH PHOTOS during the download keeps the tap wanted.
+    const tap = ++adjustTap, visit = photoVisit, wanted = () => visit === photoVisit && photoPickerOpen(), opening = "Opening the background editor…";
+    ui.photoNote.textContent = opening;   // replaces an older failure, and makes a repeated one a change the status region announces
+    photo.adjust({ opener: ui.photoAdjust, wanted, onClose: (r) => { if (r === "done") ui.photoNote.textContent = "Background framing saved."; } })
+      .then((ok) => {
+        if (tap !== adjustTap) return;   // a newer tap owns the note
+        if (!ok && wanted()) ui.photoNote.textContent = "The background editor could not open. Choose a photo first, or try again.";
+        else if (ui.photoNote.textContent === opening) ui.photoNote.textContent = "";
+      });
   }
   function initUI() {
     if (last === undefined) last = snapshot();
@@ -431,7 +438,7 @@ const AppearanceStudioBody = (function () {
         : (fn) => setTimeout(fn, 0);
       const visible = () => {
         if (panel.hidden || (settings && settings.hidden)) {
-          photoGeneration++; photoPanelVisible = false; ui.photoBox.removeAttribute("aria-busy");
+          photoGeneration++; photoVisit++; photoPanelVisible = false; ui.photoBox.removeAttribute("aria-busy");
           openGen++;
           panel.removeAttribute("aria-busy");
           // Drop a pending input/store debounce so render()/sceneChanged() cannot
