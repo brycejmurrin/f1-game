@@ -46,7 +46,7 @@ const LampStreak = (function () {
     WL0: 0.012, WL_R: 0.10,  // lateral half-width at rough 0, + per unit roughness
     WV0: 0.10, WV_R: 0.90,   // vertical (along-view) half-width: the stretch
     GAIN: 0.35,              // streak radiance per unit of packed light level
-    LAMP_MAX: 80,            // ceiling of a lamp's packed level (lampLevel); tail-lights (~5) pack as they are
+    LAMP_MAX: 200,           // ceiling of a lamp's packed level (lampLevel); tail-lights (~5) pack as they are
     LAMP_HALF: 1000,         // lamp record at half that ceiling: real ones are ~2300 (street) to ~20000 (flood bank)
     DIST: 0.004,             // distance falloff 1 / (1 + DIST d²), d in metres (light → fragment)
     MIN_LUM: 0.02,           // a record dimmer than this (max channel) is skipped
