@@ -798,6 +798,20 @@ test("malformed qualifying classifications refuse the whole backup before slot o
   }
 });
 
+test("mergeBadges keeps the larger climb of the two devices", () => {
+  const h = loadHarness();
+  vm.runInContext(src("js/career/career-backup-merge.js"), h.ctx, { filename: absSrc("js/career/career-backup-merge.js") });
+  const merge = vm.runInContext("CareerBackupMerge", h.ctx).create({ cleanExtra: () => ({ ok: true }), DAY_RE: /./ }).mergeBadges;
+  const b = (gained, trackId) => ({ v: 1, got: {}, ...(gained ? { climb: { gained, trackId, ts: 1 } } : {}) });
+  const got = (local, incoming) => merge(local, incoming).climb?.trackId;
+  assert.equal(got(b(3, "here"), b(9, "backup")), "backup", "a larger climb in the backup wins");
+  assert.equal(got(b(9, "here"), b(3, "backup")), "here");
+  assert.equal(got(b(4, "here"), b(4, "backup")), "here", "a tie keeps this device's");
+  assert.equal(got(b(0), b(3, "backup")), "backup");
+  assert.equal(got(b(3, "here"), b(0)), "here");
+  assert.equal("climb" in merge(b(0), b(0)), false, "none is invented");
+});
+
 test("import unions badges and keeps a standalone season that is further along", () => {
   const a = loadHarness();
   a.disk.set("apex26.career.driver.0", JSON.stringify(save({ money: 111 })));

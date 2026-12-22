@@ -167,3 +167,38 @@ test("platform-session's safe(asked): menu state, no friend session or RACE A FR
     assert.equal(safe(asked), want, why);
   }
 });
+
+// #14172 r3: one reload per tap burst.
+function tapRig({ safe = () => true, persist } = {}) {
+  const h = rig({ safe, persist });
+  h.u.markReady(105);
+  return h;
+}
+
+test("a double tap on the chip persists once and reloads once, before and after the navigation starts", async () => {
+  const h = tapRig();
+  assert.deepEqual(await Promise.all([h.u.apply(), h.u.apply()]), [true, true]);
+  assert.equal(await h.u.apply(), true, "a late second tap, while the page is still unloading");
+  assert.deepEqual([h.persisted, h.navigations], [1, 1]);
+});
+
+test("a tap that joins an automatic reload is honoured even when the page is no longer safe for an automatic one", async () => {
+  let ok = true, release;
+  const h = tapRig({ safe: () => ok, persist: () => new Promise((r) => { release = r; }) });
+  const auto = h.u.apply(false);
+  await flush();
+  ok = false;
+  const tap = h.u.apply();
+  release();
+  assert.deepEqual(await Promise.all([auto, tap]), [true, true]);
+  assert.deepEqual([h.persisted, h.navigations], [1, 1]);
+});
+
+test("a refused apply() does not lock the next one out", async () => {
+  const h = tapRig();
+  h.w.state = "race";
+  assert.equal(await h.u.apply(), false);
+  h.w.state = "menu";
+  assert.equal(await h.u.apply(), true);
+  assert.deepEqual([h.persisted, h.navigations], [1, 1]);
+});
