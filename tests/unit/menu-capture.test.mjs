@@ -651,14 +651,14 @@ test("garagetune-presets saves and previews one setup, then drops it from the st
 
 test("garage-camera, customize-paint and the designer panes open by the player's control (#14313)", async () => {
   const run = async (id, chooser = false) => {
-    const page = recordingPage({ isolateFold: true }), picked = [];
+    const page = recordingPage({ isolateFold: true, pressControl: true }), picked = [];
     page.locator = (sel) => ({ count: async () => (chooser ? 1 : 0), isVisible: async () => chooser,
       selectOption: async (v) => { picked.push([sel, v]); } });
     await getScreen(id).open(page);
     return { calls: page.calls, picked, clicks: page.calls.filter((c) => c.kind === "click").map((c) => c.what) };
   };
   const cam = await run("garage-camera");
-  assert.equal(cam.clicks.at(-1), "#cs-cam");
+  assert.equal(cam.calls.find((c) => c.what === "pressControl").arg, "cs-cam");
   assert.equal(cam.calls.at(-1).what, "#cs-cam-panel:not([hidden])");
   const paint = await run("customize-paint");
   assert.deepEqual([paint.calls.at(-1).what, paint.calls.at(-1).arg], ["foldFramed", ["#customize", "cz-paint"]]);
@@ -673,29 +673,31 @@ test("garage-camera, customize-paint and the designer panes open by the player's
 });
 
 test("photostudio-review renders until the capture is done, and a refused capture is an error (#14313)", async () => {
-  const run = async (said) => {
-    const page = recordingPage(), log = [];
-    const { evaluate, waitForFunction, click } = page;
+  const run = async (said, pressed = true) => {
+    const page = recordingPage({ pressControl: pressed }), log = [];
+    const { evaluate, waitForFunction } = page;
     page.evaluate = async (fn, arg) => {
       const src = String(fn);
       if (src.includes("headless(false)")) log.push("render");
       else if (src.includes("headless(h)")) log.push("restore");
+      else if (src.includes("#ps-shots button")) log.push("shot");
+      else if (fn.name === "pressControl") log.push(arg);
       if (src.includes("ps-message")) return said;
       return evaluate(fn, arg);
     };
     page.waitForFunction = async (fn, ...a) => { if (String(fn).includes(".busy")) log.push("captured"); return waitForFunction(fn, ...a); };
-    page.click = async (sel) => { log.push(sel); return click(sel); };
     await getScreen("photostudio-review").open(page);
     return log;
   };
-  assert.deepEqual(await run(""), ["render", "#ps-capture", "captured", "restore"]);
+  assert.deepEqual(await run(""), ["render", "shot", "ps-capture", "captured", "restore"]);
   await assert.rejects(run("Capture failed: x."), /photo review: Capture failed: x\./);
+  await assert.rejects(run("", false), /#ps-capture could not be pressed/);
 });
 
 test("photostudio-frame puts the menu photo and Home scene back when its dialog closes (#14313)", async () => {
-  const page = recordingPage();
+  const page = recordingPage({ pressControl: true });
   await getScreen("photostudio-frame").open(page);
-  const at = (what) => page.calls.findIndex((c) => c.what === what);
+  const at = (what) => page.calls.findIndex((c) => (what[0] === "#" ? c.arg === what.slice(1) : c.what === what));
   assert.ok(at("keepMenuPhoto") >= 0 && at("keepMenuPhoto") < at("#ps-background"), "noted before the photo is stored");
   assert.ok(at("#ps-background") < at("#ps-adjust-background") && at("#ps-adjust-background") < at("restoreMenuPhotoOnClose"));
 

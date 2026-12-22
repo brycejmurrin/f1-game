@@ -433,11 +433,26 @@ async function openPhotoStudio(p, source, whileRendering = null) {
   }
 }
 
+// A tap made in-page: on a large window the scene behind keeps drawing, and Playwright's actionability checks
+// outlast the cell budget (a 1440x900 studio timed out on #ps-capture). A missing or disabled control throws.
+function pressControl(id) {
+  const b = document.getElementById(id);
+  if (!b || b.disabled) return false;
+  b.click();
+  return true;
+}
+async function tapInPage(p, id) {
+  if (await p.evaluate(pressControl, id) !== true) throw new Error(`#${id} could not be pressed`);
+}
+
 // CAPTURE in the Home studio, still rendering: the shot is read from a drawn frame. A finished capture opens YOUR PHOTO
-// by itself (REVIEW PHOTO is the way back to it), so no second tap. A refused capture throws with the studio's own words.
+// by itself (REVIEW PHOTO is the way back to it), so no second tap. The Home scene moves its own camera, so a second
+// visit opened on a blurred close-up: the first shot preset sets the framing. A refused capture throws with the studio's own words.
 async function openPhotoReview(p) {
   await openPhotoStudio(p, "home", async () => {
-    await p.click("#ps-capture");
+    await p.evaluate(() => document.querySelector("#ps-shots button").click());
+    await p.evaluate(() => window.__apex.awaitPresent(60000));
+    await tapInPage(p, "ps-capture");
     await p.waitForFunction(() => !PhotoStudio.state().busy, null, { polling: 250, timeout: 120000 });
   });
   const said = await p.evaluate(() => (PhotoStudio.state().captured ? "" : document.getElementById("ps-message").textContent || "no photo"));
@@ -470,10 +485,10 @@ export function restoreMenuPhotoOnClose() {
 async function openPhotoFrame(p) {
   await openPhotoReview(p);
   await p.evaluate(keepMenuPhoto);
-  await p.click("#ps-background");   // USE AS MENU BACKGROUND, which also unfolds MENU BACKGROUNDS
+  await tapInPage(p, "ps-background");   // USE AS MENU BACKGROUND, which also unfolds MENU BACKGROUNDS
   await p.waitForFunction(() => PhotoStudio.state().background && document.getElementById("ps-background-slots").open,
     null, { polling: 100, timeout: 15000 });
-  await p.click("#ps-adjust-background");
+  await tapInPage(p, "ps-adjust-background");
   await p.waitForSelector("#photo-frame-editor[open]", { timeout: 15000 });
   await p.evaluate(restoreMenuPhotoOnClose);
   // The stage paints the photo once its size is known.
@@ -486,23 +501,15 @@ async function openPhotoFrame(p) {
 // GARAGE → TUNE → SAVED SETUPS with one setup saved and its apply previewed (#14313).
 const PRESETS = '#carsetup [aria-label="Named mechanical setups"]';
 
-/** In-page: the setup picker and CONFIRM APPLY on screen together, the picker showing the saved setup. */
+/** In-page: the picker holds the saved setup, and its CONFIRM APPLY is on screen. */
 export function presetFramed([panelSel, name]) {
   const panel = document.querySelector(panelSel), pick = panel?.querySelector("select");
   const apply = [...(panel?.querySelectorAll("button") || [])].find((b) => b.textContent === "CONFIRM APPLY");
   if (!pick || !apply || !pick.value || !pick.selectedOptions[0].textContent.startsWith(name)) return false;
-  // A landscape phone's pane is a few px shorter than picker to button: share the overlap between the two edges.
+  // A landscape phone's pane is shorter than picker to button: the button wins, over the "Saved <date>" line.
   apply.scrollIntoView({ block: "end", behavior: "instant" });
-  let pane = panel.parentElement;
-  while (pane && !(pane.scrollHeight > pane.clientHeight && /auto|scroll/.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement;
-  if (pane) {
-    const box = pane.getBoundingClientRect();
-    pane.scrollTop += (pick.getBoundingClientRect().top + apply.getBoundingClientRect().bottom - box.top - box.bottom) / 2;
-  }
-  return [pick, apply].every((el) => {
-    const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return r.height > 0 && !!hit && (hit === el || el.contains(hit));
-  });
+  const r = apply.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return r.height > 0 && !!hit && (hit === apply || apply.contains(hit));
 }
 
 /** In-page: drop the saved setup from the store and leave the panel as drawn, so a later garage cell has none. */
@@ -523,7 +530,7 @@ async function openSetupPresets(p, name = "Monza low drag") {
 
 async function openGarageCamera(p) {
   await openGarageTab(p, "engine");
-  await p.click("#cs-cam");
+  await tapInPage(p, "cs-cam");
   await p.waitForSelector('#cs-cam[aria-expanded="true"]', { timeout: 15000 });
   await p.waitForSelector("#cs-cam-panel:not([hidden])", { timeout: 15000 });
 }
