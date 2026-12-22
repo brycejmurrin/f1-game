@@ -140,6 +140,7 @@ test("COPY DAILY CODE binds time and medal to the same class PB across repeats",
     TextEncoder, TextDecoder, btoa, atob,
     Tracks: { LIST: [{ id: "monza", name: "MONZA" }], SEASON: [{ id: "monza", name: "MONZA" }] },
     ApexClipboard: { write: (code) => { copied = code; return Promise.resolve(true); } },
+    GhostChallengeCard: { copyResult(btn, ok, text, label, done) { btn.textContent = ok ? done : label; } },
     codeBtn: {},
   });
   seedLog(ctx); seedHash32(ctx); ensureM4(ctx);

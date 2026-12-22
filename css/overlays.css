@@ -309,13 +309,13 @@ html:has(> body > :is(#pausemenu, #results):is(:not([hidden]), [open])) #ios-ins
   padding: var(--gap); text-align: center; text-wrap: balance; font-size: var(--fs-3);
 }
 #standings-body > .sel-label:first-child { margin-top: 0; }
-#res-daily-share, #res-ghost-clear {
-  display: flex;
-  width: max-content;
-  margin-top: var(--gap);
-  margin-inline: auto;
-}
+#res-daily-share, #res-ghost-clear { display: flex; width: max-content; margin-top: var(--gap); margin-inline: auto; }
 #res-ghost-clear { opacity: 0.6; }
+/* A refused copy's text, to select by hand (#14412). A ghost link runs to thousands of characters: it scrolls. */
+[data-copy-refused] {
+  flex: 1 0 100%; min-width: 0; max-height: 8em; overflow-y: auto; margin: calc(var(--gap) / 2) 0; color: var(--text); overflow-wrap: anywhere;
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; cursor: text;
+}
 /* Results footage keeps only its controls over the scene. The dialog remains
    modal so keyboard focus stays on BACK TO RESULTS / MENU / NEXT. */
 #results[data-results-playback="playing"] { align-items: end !important; background: transparent !important; }

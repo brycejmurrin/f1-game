@@ -307,6 +307,12 @@ test("the status line that holds the link can be selected and wraps anywhere (#1
   assert.deepEqual(Object.fromEntries(Object.keys(want).map((p) => [p, decl(rules, "#paddock-status", p)])), want);
 });
 
+test("a long league or driver name wraps inside its row (#14412)", () => {
+  const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/paddock.css"), "utf8"));
+  assert.equal(decl(rules, "#paddock-sheet .res-row span", "overflow-wrap"), "anywhere");
+  assert.equal(decl(rules, "#paddock-sheet .res-row span", "min-width"), "0");
+});
+
 test("a good import says so on the repainted dialog, under the button; a bad one repaints nothing (#14396)", async () => {
   const c = created(), h = c.h, leagueId = h.Paddock.decode(c.link).leagueId;
   const area = () => h.byId("paddock-sheet").children.find((el) => el.tagName === "TEXTAREA");

@@ -7,16 +7,18 @@ import path from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
-function harness() {
+function harness(extra = {}) {
   const sandbox = {
     module: { exports: {} }, TextEncoder, TextDecoder, Uint8Array, Blob, Response, CompressionStream, DecompressionStream,
     btoa, atob, URL,
     location: { origin: "https://example.test", pathname: "/f1-game/", href: "https://example.test/f1-game/", hash: "" },
     Tracks: { LIST: [{ id: "monza", name: "Monza" }, { id: "spa", name: "Spa-Francorchamps" }] },
+    ...extra,
   };
   const ctx = vm.createContext(sandbox);
   seedHash32(ctx);
@@ -124,4 +126,45 @@ test("CHALLENGE BACK builds a #ghost= link that decodes to the receiver's lap", 
   assert.deepEqual({ ...decoded.cond }, { weather: "dry", tod: "night" });
   const none = await Card.challengeBack(null, { track: "monza" });
   assert.equal(none.ok, false);
+});
+
+test("a refused CHALLENGE BACK copy keeps the label and shows the whole link in a line after it (#14412)", async () => {
+  for (const refuse of [async () => false, async () => { throw new Error("denied"); }]) {
+    const dom = makeDom(), mine = trace(60, 79.876), selected = [];
+    let write = refuse, link = null;
+    dom.document.getSelection = () => ({ selectAllChildren: (el) => selected.push(el) });
+    const navigator = {};
+    const { GhostShare, Card } = harness({
+      document: dom.document, navigator,
+      MutationObserver: class { observe() {} disconnect() {} },
+      ApexClipboard: { write: (text) => { link = text; return write(text); } },
+      Ghost: { snapshot: () => mine, context: () => null },
+    });
+    const decoded = await GhostShare.decode((await GhostShare.encode(trace(40, 81.345), { track: "monza" })).code);
+    assert.equal(GhostShare.installGuest(decoded).ok ?? true, true);
+    const G = { timeTrial: true, player: { best: 79.876 }, track: { def: { id: "monza" } }, raceWeather: "dry", raceTimeOfDay: "day",
+      els: { select: dom.byId("select"), selGo: dom.byId("sel-go") } };
+    assert.ok(Card.show(G, decoded), "the link arms the strip");
+    const strip = Card.strip(G), btn = strip.children.find((c) => c.id === "gc-back");
+    const tap = async () => { btn.onclick(); for (let i = 0; i < 200 && btn.disabled; i++) await new Promise((r) => setTimeout(r, 5)); };
+    await tap(); await tap();
+    const line = strip.children[strip.children.indexOf(btn) + 1];
+    assert.equal(btn.textContent, "CHALLENGE BACK");
+    assert.equal(btn.disabled, false);
+    assert.equal(line.textContent, link);
+    assert.equal((await GhostShare.decode(line.textContent)).ghost.time, 79.876, "the shown link is the whole link");
+    assert.ok("copyRefused" in line.dataset);
+    assert.equal(selected.at(-1), line, "selected, ready for the player's own Copy");
+    assert.equal(strip.children.filter((c) => "copyRefused" in c.dataset).length, 1);
+    write = async () => true;
+    await tap();
+    assert.equal(btn.textContent, "LINK COPIED");
+    assert.equal(strip.children.at(-1), btn, "a copy that works clears the line");
+    write = refuse;
+    await tap();
+    navigator.share = async () => {};
+    await tap();
+    assert.equal(btn.textContent, "SENT");
+    assert.equal(strip.children.at(-1), btn, "a share that works clears the line too");
+  }
 });

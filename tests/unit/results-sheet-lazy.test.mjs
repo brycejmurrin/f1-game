@@ -219,7 +219,8 @@ test("the POST TO PADDOCK button and its note keep their English and take a loca
     const ctx = vm.createContext({ I18n, dep: null, league: {}, daily: { day: "2026-12-18" }, G: {}, Ghost: { snapshot: () => null },
       els: { resultsTable: { appendChild() {} } }, document: { createElement: () => { const el = {}; made.push(el); return el; } },
       pad: { buildDailyResult: () => built, applyResult() {}, postedTodayNudge: () => ({ label: "1 of 2 posted today" }) },
-      Paddock: { decodeResult: () => null }, ApexClipboard: { write: async () => true } });
+      Paddock: { decodeResult: () => null }, ApexClipboard: { write: async () => true },
+      GhostChallengeCard: { copyResult(btn, ok, text, label, done) { btn.textContent = ok ? done : label; } } });
     vm.runInContext(translator + src.slice(start, end), ctx, { filename: absSrc("js/ui/results-sheet.js") });
     const [btn, note] = made, press = async () => { btn.onclick(); await new Promise((r) => setTimeout(r, 0)); seen.push(btn.textContent); };
     seen.push(btn.textContent);

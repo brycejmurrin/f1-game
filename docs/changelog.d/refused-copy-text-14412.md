@@ -1,0 +1,1 @@
+Fixed: when the browser blocks copying a challenge link, daily result, daily code or Paddock result code, the text now appears in a line you can select instead of inside the button, and a long league name wraps inside the Paddock dialog (#14412).
