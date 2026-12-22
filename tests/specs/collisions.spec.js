@@ -23,7 +23,6 @@ test.describe("Apex 26 — collisions", () => {
   test("two overlapping cars push apart and settle without exploding", async ({ page }) => {
     const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
-    const ids = await page.evaluate(() => window.__apex.pair(0.3, 55));
     // Start clearly overlapped (pair() sets x = +0.6 / -0.6, ~1.2 m apart).
     //
     // Measure the separation over the window in which the two are actually
@@ -33,23 +32,29 @@ test.describe("Apex 26 — collisions", () => {
     // positions, not a separation. The push itself is prompt and correct:
     // 1.2 -> 1.97 m within 0.25 s, held at ~2.0 m for the second the cars are
     // still side by side.
-    const before = await cars(page);
-    const gap0 = Math.abs(before[ids.a].x - before[ids.b].x);
-    const peak = await page.evaluate((p) => {
-      let best = 0;
+    //
+    // Stage and sample in ONE evaluate: between two round trips the live frame
+    // loop steps the race too, and 6-12 ticks there put gap0 at the push's own
+    // peak (3.6 m), which nothing after it can exceed (tip sweep 51176230933).
+    const { ids, gap0, peak, after } = await page.evaluate(() => {
+      const A = window.__apex;
+      const ids = A.pair(0.3, 55);
+      const before = A.cars();
+      const gap0 = Math.abs(before[ids.a].x - before[ids.b].x);
+      let peak = 0;
       for (let i = 0; i < 60; i++) {          // 1 s, while still overlapped
-        window.__apex.step(1 / 60, 1);
-        const cs = window.__apex.cars();
-        const a = cs.find((c) => c.id === p.a), b = cs.find((c) => c.id === p.b);
+        A.step(1 / 60, 1);
+        const cs = A.cars();
+        const a = cs.find((c) => c.id === ids.a), b = cs.find((c) => c.id === ids.b);
         if (Math.abs(a.prog - b.prog) > 4) break;   // no longer side by side
-        best = Math.max(best, Math.abs(a.x - b.x));
+        peak = Math.max(peak, Math.abs(a.x - b.x));
       }
-      return best;
-    }, ids);
-    await step(page, 60);    // out to 2 s total, for the stability checks below
-    const after = await cars(page);
+      for (let i = 0; i < 60; i++) A.step(1 / 60, 1);   // on to ~2 s, for the stability checks below
+      return { ids, gap0, peak, after: A.cars() };
+    });
 
     expect(errors).toEqual([]);
+    expect(gap0).toBeCloseTo(1.2, 2);                         // sampled as staged, no live frame between
     expect(peak).toBeGreaterThan(gap0);                       // they separated
     expect(peak).toBeGreaterThan(1.6);                        // to ~a car width+
     for (const id of [ids.a, ids.b]) {
