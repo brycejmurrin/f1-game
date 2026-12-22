@@ -1224,8 +1224,8 @@ function careerFitted(teamId) {
 }
 // Career fits stay with the owned car. Free-play models have independent
 // builds in the existing parts namespace, including garage export and reset.
-// classOn() (below) keeps Time Trial, championships, daily and netplay on the F1 set.
-const garageBuild = { model: "", grid: null, prepare() {
+// classOn() (below) keeps Time Trial, championships, daily and netplay on the F1 set. friend: startRace({friend}) to the next start or quit (netPlay is active only after the build, #14495).
+const garageBuild = { model: "", grid: null, friend: false, prepare() {
   this.grid?.release();
   this.grid = player?.tyreBaseMods?.drive && !duelOn() && !drills?.active() ?
     raceModel()?.series?.start(cars, player, isChampionship(), isTimeTrial()) : null;
@@ -2500,7 +2500,7 @@ function armReliability(field) {
     // In a friend race each peer arms the whole field but knows only its OWN
     // build, so build relief must be OFF or the two peers draw split thresholds
     // off the same shared hash and disagree on who retires.
-    networked: !!(netPlay && netPlay.active && netPlay.active()),
+    networked: garageBuild.friend || netPlay.active(),   // armed during the build, before netPlay is active (#14495)
   });
   return field;
 }
@@ -2831,7 +2831,7 @@ function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [
   lazyBundles.ensureGarageSetup().then((ok) => ok && SetupTrials.mountPause(G))]) p?.catch?.(() => 0); }   // the pause comparison box mounted at boot before #13894
 function startRace() {
   const room = arguments[0]?.friend === true ? { grid: arguments[0].grid?.slice() } : null;
-  pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
+  garageBuild.friend = !!room; pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
   if (setupTrialSession && !setupTrialSession.pending()) { setupTrialSession.cancel(); if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session restarted"); }   // cold RACE! tap: no sheet, no trial (#13894)
   // TopModal mirrors hidden→close via MutationObserver (next task). Sync-close
   // so #loading is not trapped under :modal for the rest of this long task.
@@ -3545,8 +3545,8 @@ const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setT
 // wheel spec, decal queue, cockpit rig, planted wheels, warm-ups, GLB body.
 // resolveLivery lives in CustomLiveries; partsVisualKey / drawAeroFlaps / damp
 // stay here (the garage and the setup preview share them via deps).
-// F2/F3/GT race only in solo free play: Time Trial (records, ghosts), championships, daily and netplay stay F1 (#12672 pick A).
-const classOn = () => !realRace.isWatch() && !netPlay.active() && !daily.isActive() && !isTimeTrial() && !isChampionship();
+// F2/F3/GT race only in solo free play: Time Trial (records, ghosts), championships, daily and netplay (room, qualifying, race) stay F1 (#12672 pick A, #14495).
+const classOn = () => !realRace.isWatch() && !garageBuild.friend && !netPlay.active() && !qualiNet?.hasArmed() && !raceSettings?.netRoom && !daily.isActive() && !isTimeTrial() && !isChampionship();
 function raceModel() { return classOn() ? setupCam.raceModel?.() : null; }
 const carDraw = CarDraw.create(G, { raceModel, photoState, resolveLivery, factoryLivery, partsVisualKey, drawAeroFlaps, damp, isTimeTrial, isQuali });
 const { teamMesh, teamBodyMesh, playerBodyMesh, teamDecalState, carDecalNum,
@@ -3622,7 +3622,7 @@ const seasonUi = SeasonUI.create(G);
 // in two; quali-model calls drawRound itself and reads this only as the fallback when SeasonCal is absent.
 const quali = Quali.create(G, {
   classDrive: c => garageBuild.grid?.get(c),
-  classKey: () => !netPlay.active() && !daily.isActive() && raceModel()?.series?.key() || "",
+  classKey: () => raceModel()?.series?.key() || "",
   seasonRound: () => (isChampionship() && season ? season.round : raceIndex), aeroZoneAllowed: (zone) => aeroZ.allowed(zone) });
 qualiNet = QualiNet.create({
   $, fmtTime, isQuali,
@@ -4474,7 +4474,7 @@ function quitToMenu() {
   // menuBlank and the per-car draw break both gate on !active(). Idempotent.
   loadingScreen.stop();
   if (skipToResults(true, settleNow)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
-  setState("menu", "quit"); paused = false; releaseFieldScratch(true); try { Scopes.exit("race", { why: "quit" }); } catch (e) { Log.error("game", "quit scope", e); } wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race; a throwing scope registrant is logged, the teardown still finishes (#10315)
+  setState("menu", "quit"); garageBuild.friend = paused = false; releaseFieldScratch(true); try { Scopes.exit("race", { why: "quit" }); } catch (e) { Log.error("game", "quit scope", e); } wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race; a throwing scope registrant is logged, the teardown still finishes (#10315)
   drills?.end("quit");
   // A netplay lights-out instant is consumed by the countdown (the
   // `netStart = null` at its end). Quitting BEFORE that consumption stranded
@@ -9107,7 +9107,7 @@ $("mb-settings").onclick = () => { ensureAudio().then(() => { if (soundOn) GameA
 // screen already hidden and NO menu under it. The menu is where it lands.
 const qualiPacedBuild = (() => { try { return new URLSearchParams(location.search).get("lab")?.split(",").includes("qualiPacedBuild"); } catch (_) { return false; } })();
 function openQuali(fresh, netDone) {
-  const key = entrySettings() + "|" + !!fresh, idx = trackIdx;
+  garageBuild.friend = false; const key = entrySettings() + "|" + !!fresh, idx = trackIdx;   // friend qualifying stays F1 through qualiNet.hasArmed()
   const valid = () => key === entrySettings() + "|" + !!fresh, paced = qualiPacedBuild && state === "menu";
   // The scenery may download first: cover it as startRaceCovered does, or the
   // screen sits blank between RACE settings and the sheet.

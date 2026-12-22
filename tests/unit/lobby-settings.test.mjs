@@ -42,7 +42,7 @@ function peers(hostStored) {
         rawDel: (k) => { delete data[k]; },
       },
     };
-    for (const f of ["js/core/hash32.js", "js/editor/track-themes.js", "js/editor/custom-tracks.js"]) {
+    for (const f of ["js/core/hash32.js", "js/race/wind.js", "js/editor/track-themes.js", "js/editor/custom-tracks.js"]) {
       vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
     }
     vm.runInContext(read("js/net/lobby-settings.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/net/lobby-settings.js") });
@@ -177,4 +177,19 @@ test("damage is a roomOnly rule row and a boolean on the wire (#3971)", () => {
   assert.equal(guest.S.normaliseSettings({ ...base, damage: false }).damage, false);
   assert.equal("damage" in guest.S.normaliseSettings(base), false, "an older host omits it");
   for (const bad of ["on", 1, {}]) assert.equal(guest.S.normaliseSettings({ ...base, damage: bad }), null);
+});
+
+test("WIND travels validated, and the room summary lists Wind and Damage (#14495)", () => {
+  const { S } = peers({}).guest;
+  assert.equal(S.normaliseSettings({ laps: 3, wind: "off" }).wind, "off");
+  assert.equal("wind" in S.normaliseSettings({ laps: 3 }), false, "absent from an older host: keep ours");
+  assert.equal(S.normaliseSettings({ laps: 3, wind: "gale" }), null);
+  assert.equal(S.normaliseSettings({ laps: 3, wind: 0 }), null);
+  const rows = () => Object.fromEntries(Array.from(S.raceRuleRows({ trackIdx: 0, raceDamage: true }), (r) => Array.from(r)));
+  S.setWind("off");
+  assert.equal(rows().Wind, "Off");
+  assert.equal(rows().Damage, "On");
+  S.setWind("real");
+  assert.equal(rows().Wind, "Real");
+  assert.equal(S.windLevel(), "real");
 });
