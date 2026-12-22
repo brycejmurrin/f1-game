@@ -66,6 +66,17 @@ test("post: a build answer timeout settles null, drops the worker and names the 
   assert.equal(p.client.busy(), false);
 });
 
+test("post: the terrain chunk option crosses to the worker apart from the ribbons' (#14443)", async () => {
+  const p = page();
+  const built = p.client.build(1, { id: "monza" }, { ...opts, chunkRibbons: false, chunkTerrain: true }, gfx, null);
+  await up(p);
+  const sent = p.workers[0].posts.find((m) => m.type === "build").opts;
+  assert.equal(sent.chunkRibbons, false);
+  assert.equal(sent.chunkTerrain, true);
+  p.fire();
+  assert.equal(await built, null);
+});
+
 test("post: a preview answer timeout settles false and keeps the worker (the no-drop case)", async () => {
   const p = page();
   const prev = p.client.previewMap(p.def);

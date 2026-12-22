@@ -281,7 +281,7 @@ const TrackBuildClient = (function () {
     const prepare = gfx.trackPrepareConfig ? gfx.trackPrepareConfig() : null;
     // The page's desktop detail level rides the build message (post); it is boot-time (GfxQuality.detail), so a
     // page's requests share one level and the key need not carry it.
-    const key = [JSON.stringify(prepare), def.id, opts.night, opts.gridSlots, !!opts.chunkRibbons, !!gfx.mobileTier].join("|");
+    const key = [JSON.stringify(prepare), def.id, opts.night, opts.gridSlots, !!opts.chunkRibbons, !!opts.chunkTerrain, !!gfx.mobileTier].join("|");
     // A live caller owns its own permit; unrelated equal-key callers retain
     // their shared request without inheriting another caller's cancellation.
     if (!_last || _last.key !== key || _last.live !== live) _last = { key, live, p: postBuild(idx, def, opts, gfx, sceneryFile, live) };
@@ -344,7 +344,7 @@ const TrackBuildClient = (function () {
     return post(worker, "build", seq, { def, live, treesHi }, ms,
       () => { if (_w === worker) drop("no answer for " + def.id + " in " + ANSWER_MS / 1000 + " s"); }, () => ({
         type: "build", seq, idx, id: def.id, checkLive: !!live,
-        opts: { night: opts.night, gridSlots: opts.gridSlots, chunkRibbons: !!opts.chunkRibbons, retainGraph: false,
+        opts: { night: opts.night, gridSlots: opts.gridSlots, chunkRibbons: !!opts.chunkRibbons, chunkTerrain: !!opts.chunkTerrain, retainGraph: false,
           // The graph cannot cross; the CPU geometry only when the dev surface will read it.
           retainGeometry: !!(opts.retainGraph || (typeof Tracks !== "undefined" && Tracks.keepGeometry && Tracks.keepGeometry())) },
         mobileTier: !!gfx.mobileTier, chunkedTrackCoords: gfx.chunkedTrackCoords,

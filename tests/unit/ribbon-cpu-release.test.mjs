@@ -53,21 +53,22 @@ test("debris trimesh still builds from pos+idx after drop", () => {
 
 // #13902 m1: a governor shed after a fused (chunkRibbons:false) build lazily chunks the ribbons in drawWorldMeshes;
 // the fused road + terrain are freed then, not left resident until Tracks.free.
-function drawOnce(tr, createChunkedMesh) {
+function drawOnce(tr, createChunkedMesh, tier = 2, base = gfx) {
   const fused = [tr.meshes.road, tr.meshes.terrain], freed = [], drawn = [];
-  const g = { ...gfx, createChunkedMesh, freeMesh(h) { if (h) freed.push(h); },
-    draw: (h) => drawn.push(["draw", h]), drawChunked: (h) => drawn.push(["drawChunked", h]) };
+  const g = { ...base, createChunkedMesh, freeMesh(h) { if (h) freed.push(h); },
+    draw: (h) => drawn.push(["draw", h]), drawChunked: (h, _m, _o, asFused) => drawn.push(["drawChunked", h, asFused]) };
   const ctx = vm.createContext({
     Math, track: tr, gfx: g, hideMeshes: { props: true, gate: true, startline: true }, MAT_IDENT: [],
     LT: { roadRough: 1, surfDetail: 1, roadChunkLamps: 0, perChunkLights: 0 },
-    PerfGov: { tier: () => 2, autoShed: () => 0 }, _perChunkOff: false,
+    PerfGov: { tier: () => tier, autoShed: () => 0 }, _perChunkOff: false,
     clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
     _wmFloorN: {}, _wmFloorD: {}, _wmTerrainN: {}, _wmTerrainD: {}, _wmRoadWetN: {}, _wmRoadWetD: {}, _wmRoadDryN: {}, _wmRoadDryD: {},
   });
   vm.runInContext(symbolSource("function drawWorldMeshes("), ctx, { filename: absSrc(GAME_REL) });
   vm.runInContext("drawWorldMeshes({}, false, false, 0, false, null)", ctx);
   const ribbon = new Set([tr.meshes.roadChunked, tr.meshes.terrainChunked, ...fused]);
-  return { freed, drawn: drawn.filter((d) => ribbon.has(d[1])) };
+  return { freed, drawn: drawn.filter((d) => ribbon.has(d[1])), at: (t) => { tier = t; drawn.length = 0;
+    vm.runInContext("drawWorldMeshes({}, false, false, 0, false, null)", ctx); return drawn.filter((d) => ribbon.has(d[1])); } };
 }
 
 test("tier shed after a fused build frees the fused road and terrain once chunked (#13902 m1)", () => {
@@ -97,4 +98,40 @@ test("an empty chunked build keeps the fused road and terrain drawing (#13902 m1
   assert.equal(tr.meshes.road, road);
   assert.equal(tr.meshes.terrain, terrain);
   assert.deepEqual(drawn, [["draw", terrain], ["draw", road]]);
+});
+
+// #14443: TLX (chunkedTrackCoords false) chunks the terrain at every tier; GLX/WGX and every road keep the tier key.
+const tlxGfx = { ...gfx, chunkedTrackCoords: false };
+const lowOpts = (g) => ({ gfx: g, retainGraph: false, chunkRibbons: false, chunkTerrain: g.chunkedTrackCoords === false });
+const monza = (T) => T.LIST.find((d) => d.id === "monza");
+
+test("a tier-4 TLX build chunks the terrain and leaves the road one mesh; GLX/WGX stay fused (#14443 m1)", () => {
+  const T = buildContext(null, { quiet: true });
+  const tr = T.build(monza(T), lowOpts(tlxGfx));
+  assert.equal(tr.meshes.terrain, null);
+  assert.ok(tr.meshes.terrainChunked.chunks.length);
+  assert.ok(tr.meshes.road);
+  assert.equal(tr.meshes.roadChunked, undefined);
+  const gl = T.build(monza(T), lowOpts(gfx));
+  assert.ok(gl.meshes.road && gl.meshes.terrain);
+  assert.equal(gl.meshes.roadChunked, undefined);
+  assert.equal(gl.meshes.terrainChunked, undefined);
+});
+
+test("chunkTerrain is part of the build memo key (#14443)", () => {
+  const T = buildContext(null, { quiet: true });
+  const key = (o) => T.build(monza(T), { ...lowOpts(tlxGfx), ...o })._buildMemoKey;
+  const keys = [key({}), key({ chunkTerrain: false }), key({ chunkRibbons: true })];
+  assert.equal(new Set(keys).size, 3, keys.join(" / "));
+});
+
+test("tier 4 -> 2 never chunks a TLX terrain mid-race, and the fused look ends there for good (#14443 m2)", () => {
+  const T = buildContext(null, { quiet: true });
+  const tr = T.build(monza(T), lowOpts(tlxGfx)), terrain = tr.meshes.terrainChunked, road = tr.meshes.road;
+  const never = () => { throw new Error("createChunkedMesh inside a frame"); };
+  const h = drawOnce(tr, never, 4, tlxGfx);
+  assert.deepEqual(h.drawn, [["drawChunked", terrain, true], ["draw", road]]);
+  assert.deepEqual(h.at(2), [["drawChunked", terrain, false], ["draw", road]]);
+  assert.deepEqual(h.at(4), [["drawChunked", terrain, false], ["draw", road]], "a later shed keeps the chunked material: no second program swap");
+  assert.deepEqual(h.freed, []);
 });
