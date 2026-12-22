@@ -1466,7 +1466,7 @@
       // later unfolded frame (the night-veil defect). The fold reads godrayRT.a
       // through the godray slot (C.aoAlpha); godray-off has its own black.
       P.composite.tex.ssao.value = haveAO ? ssaoRT.texture : whiteTex;
-      C.aoAlpha.value = aoGR ? 1 : 0;
+      C.aoAlpha.value = aoGR ? 1 : 0; C.aoFull.value = _aoFull && aoOn && !aoGR ? 1 : 0;   // the target's own size, never the tier (a shed halves it)
       C.aoTexel.value.set(aoOn ? 1 / aoW : 0, aoOn ? 1 / aoH : 0);
       P.composite.tex.godray.value = haveGR ? godrayRT.texture : (P.composite.grOffTex || blackTex);
       C.haveGodray.value = haveGR ? 1 : 0;
