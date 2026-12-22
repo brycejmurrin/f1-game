@@ -355,7 +355,7 @@ test("a graphics check survives the reload it initiated, and backgrounding a new
 });
 
 test("graphics check times 30 FPS draws on a 120 Hz display while the advanced race measures callbacks", async () => {
-  async function measureLeg(id) {
+  async function measureLeg(id, prefs = {}) {
     const game = { state: "menu" }, timers = new Map(), data = new Map();
     let raf, now = 0;
     const ctx = vm.createContext({
@@ -375,7 +375,7 @@ test("graphics check times 30 FPS draws on a 120 Hz display while the advanced r
     const rate = vm.runInContext("RenderRate", ctx);
     rate.setMode("30");
     const B = benchInContext(ctx);
-    const plan = B.newPlan(id, {});
+    const plan = B.newPlan(id, prefs);
     plan.legs = plan.legs.slice(0, 1);
     plan.legs[0].state = "booting";
     data.set(B.KEY, JSON.stringify(plan));
@@ -395,11 +395,16 @@ test("graphics check times 30 FPS draws on a 120 Hz display while the advanced r
     }
     timers.get(20000)();
     await new Promise(resolve => setImmediate(resolve));
-    return JSON.parse(data.get(B.KEY)).legs[0].steps[0];
+    const leg = JSON.parse(data.get(B.KEY)).legs[0];
+    assert.equal(leg.backend, "three");
+    return leg;
   }
-  const graphics = await measureLeg("graphics"), advanced = await measureLeg("races");
+  const graphics = (await measureLeg("graphics")).steps[0], advanced = (await measureLeg("races")).steps[0];
+  assert.equal(graphics.n33ThresholdMs, 33);
+  assert.equal((await measureLeg("graphics", { backend: "three", threePath: "1" })).rendererMismatch, true);
   assert.equal(graphics.p95, 33.33);
   assert.equal(graphics.fps, 30);
+  assert.equal(graphics.n33, graphics.frames);
   assert.equal(advanced.p95, 8.33);
   assert.equal(advanced.fps, 120);
 });
@@ -520,7 +525,7 @@ test("bench-run summary block: summarize / scenes / overs / growth / graphicsAdv
   assert.deepEqual(["overs", "growth", "summarize", "scenes", "graphicsAdvice"].filter((k) => k in B), [], "bench-run reads them through BenchSummary");
   assert.deepEqual(J(S.summarize(LEGS)), GOLD.summarize);
   assert.deepEqual(J(S.scenes(LEGS)), GOLD.scenes);
-  assert.deepEqual(J(FRAMES.map((d) => S.overs(d))), GOLD.overs);
+  assert.deepEqual(J(FRAMES.map((d) => S.overs(d, 33.4))), GOLD.overs);
   assert.deepEqual(J(COUNTERS.map(([a, b]) => S.growth(a, b))), GOLD.growth);
   assert.deepEqual([S.graphicsAdvice(graphicsResults(B.newPlan("graphics", {}))), S.graphicsAdvice([])], GOLD.advice);
 });
@@ -699,4 +704,42 @@ test("bench-run: a plan from before #12610 (phoneRec inside plan.restore) still 
   B.stop();
   await new Promise((r) => setImmediate(r));
   assert.equal(ls.getItem("apex26.phoneRec"), "player's old recording");
+});
+
+test("benchmark separates three.js from direct renderers even under the same API", () => {
+  for (const [api, direct] of [["webgpu", "wgx"], ["webgl2", "glx"]]) {
+    const rows = [leg(api, [10, 20], { backend: "three" }), leg(api, [40, 80], { backend: api })];
+    const sum = S.summarize(rows);
+    assert.deepEqual(Object.keys(sum), ["tlx/" + api, direct + "/" + api]);
+    assert.equal(sum["tlx/" + api].phases.default.p50, 10);
+    assert.equal(sum[direct + "/" + api].phases.default.p50, 40);
+    assert.equal(Object.keys(S.summarize([leg(api, [10, 20], { engine: "three.js r187 " + api }),
+      leg(api, [40, 80], { engine: null })])).length, 2);
+  }
+});
+
+test("graphics advice rejects fallbacks and renderer changes within or between scenes", async () => {
+  const { graphicsResults } = await import("./fixtures/bench-legs.mjs");
+  const results = graphicsResults(load().newPlan("graphics", {})).map(l => ({ ...l, backend: "three" }));
+  const insufficient = S.graphicsAdvice([]);
+  assert.equal(S.graphicsAdvice(results), S.graphicsAdvice(graphicsResults(load().newPlan("graphics", {}))));
+  assert.notEqual(S.graphicsAdvice(results), insufficient);
+  for (const mismatch of [{ backend: "webgpu" }, { path: "webgl2" }, { fallbackWhy: "boot failed" }, { rendererMismatch: true }, { api: null }]) {
+    const mixed = results.map(l => l.variant === "base" ? l : { ...l, ...mismatch });
+    assert.equal(S.graphicsAdvice(mixed), insufficient);
+  }
+  assert.equal(S.graphicsAdvice(results.map(l => l.weather === "rain" ? { ...l, backend: "webgpu" } : l)), insufficient);
+});
+
+test("benchmark counts strict 33 ms overs before rounding", () => {
+  assert.deepEqual(J(S.overs([33, 33.01, 33.4, 33.5])), { n33: 3, n50: 0, over33: 75 });
+});
+
+test("benchmark phase statistics use nearest rank at exact percentile boundaries", () => {
+  const ctx = vm.createContext({ performance: { now: () => 0 } });
+  bootPerf(ctx);
+  const path = "js/perf/gpu-test-run.js";
+  vm.runInContext(readFileSync(absSrc(path), "utf8"), ctx, { filename: absSrc(path) });
+  const stats = vm.runInContext("GpuTestRun", ctx).phaseStats(Array.from({ length: 100 }, (_, i) => 100 - i), [], {});
+  assert.deepEqual([stats.p50, stats.p95, stats.p99], [50, 95, 99]);
 });

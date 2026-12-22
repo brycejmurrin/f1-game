@@ -28,6 +28,9 @@
 //             took its fallback stands at the caller's guess, not the ground. A count under the cap is a
 //             WARN ("lower the baseline"); the fleet test tests/unit/ground-fallback-baseline.test.mjs
 //             fails it, so the baseline can only fall.
+// A failed row whose child audit crashed, was killed or never started says so: the
+// summary names the exit status / signal / spawn error and the last stderr lines,
+// and `child: {status, signal, error, stderr}` carries them in --json (#14405).
 // A circuit missing from a baseline reads as cap 0 for every check (clip /
 // coplanar / float / ground / groundAt) — same as each audit's own --gate mode.
 
@@ -46,10 +49,35 @@ const USAGE = "usage: node tools/track/audit-circuit.cjs <trackId> [--json] [--c
 function readJson(rel, fallback) {
   try { return JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8")); } catch (_) { return fallback; }
 }
-function run(rel, args) {
+/** Run node with `argv` and keep everything that says how the child ended. */
+function runNode(argv) {
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, [path.join(ROOT, rel), ...args], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
-  return { status: r.status, stdout: r.stdout || "", stderr: r.stderr || "", ms: Date.now() - t0, error: r.error ? String(r.error.message) : null };
+  const r = spawnSync(process.execPath, argv, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
+  return { status: r.status, signal: r.signal || null, stdout: r.stdout || "", stderr: r.stderr || "", ms: Date.now() - t0, error: r.error ? String(r.error.message) : null };
+}
+// Checks call it through module.exports so a test can hand them a dead child.
+function run(rel, args) { return runNode([path.join(ROOT, rel), ...args]); }
+
+const STDERR_LINES = 3, STDERR_CHARS = 200;
+// The last stderr lines that carry a message. An uncaught throw ends in stack
+// frames and "Node.js vX", which would push the error itself out of the tail.
+function stderrTail(text) {
+  return (text || "").split("\n").map((l) => l.trim())
+    .filter((l) => l && !/^at .*(:\d+\)?|<anonymous>\)?)$/.test(l) && !/^\^+$/.test(l) && !/^Node\.js v\d/.test(l))
+    .slice(-STDERR_LINES).map((l) => l.slice(0, STDERR_CHARS));
+}
+/** `row`, plus why its child died: a spawn error, a signal, an exit status outside `expected`, or no result
+ *  (`parsed` false). A passing row and an ordinary cap failure come back untouched; `ok` never changes. */
+function withChildCause(tool, r, parsed, row, expected = [0]) {
+  if (row.ok) return row;
+  const why = [];
+  if (r.error) why.push(`spawn error: ${r.error}`);
+  if (r.signal) why.push(`killed by ${r.signal}`);
+  if (r.status != null && (!parsed || !expected.includes(r.status))) why.push(`exit ${r.status}`);
+  if (!why.length && parsed) return row;
+  const stderr = stderrTail(r.stderr);
+  return { ...row, child: { status: r.status, signal: r.signal || null, error: r.error || null, stderr },
+    summary: `${row.summary} — ${tool} ${why.join(", ") || "ended with no status"}; stderr: ${stderr.join(" | ") || "(empty)"}` };
 }
 function lastJson(text) {
   // The audits print their JSON last; anything before it is progress.
@@ -79,7 +107,7 @@ function fallbackVerdict(n, cap) {
 }
 /** One circuit's ground-audit row ({id, counts, ids, advisory}) and the spawn result behind it. */
 function measureGround(id) {
-  const r = run("tools/track/ground-audit.cjs", [id, "--json"]);
+  const r = module.exports.run("tools/track/ground-audit.cjs", [id, "--json"]);
   const j = lastJson(r.stdout);
   return { r, row: Array.isArray(j) ? j.find((x) => x && x.id === id) || null : null };
 }
@@ -96,37 +124,40 @@ function measureFallback(id) {
 
 const CHECKS = {
   verify(id) {
-    const r = run("tools/track/verify-track.cjs", [id, "--quiet"]);
+    const r = module.exports.run("tools/track/verify-track.cjs", [id, "--quiet"]);
     const line = (r.stdout + r.stderr).trim().split("\n").filter(Boolean).pop() || "";
-    return { ok: r.status === 0, ms: r.ms, summary: line.slice(0, 200) };
+    // Exit 1 is verify-track's own verdict only beside its "FAIL <id>: ..." line; an uncaught throw exits 1 too.
+    const parsed = r.status === 0 || /^FAIL\b/m.test(r.stderr);
+    return withChildCause("verify-track", r, parsed, { ok: r.status === 0, ms: r.ms,
+      summary: parsed ? line.slice(0, 200) : "no verdict line from verify-track" }, [0, 1]);
   },
   float(id) {
-    const r = run("tools/track/float-audit.cjs", [id, "--json"]);
+    const r = module.exports.run("tools/track/float-audit.cjs", [id, "--json"]);
     const j = lastJson(r.stdout), cap = readJson("tools/track/float-baseline.json", {})[id] || 0;
     const n = j && Array.isArray(j.floating) ? j.floating.length : null;
-    return { ok: floatOk(r, n, cap), ms: r.ms, floating: n, cap,
-      summary: n == null ? "no JSON from float-audit" : `${n} unsupported floating cluster(s), cap ${cap}` };
+    return withChildCause("float-audit", r, n != null, { ok: floatOk(r, n, cap), ms: r.ms, floating: n, cap,
+      summary: n == null ? "no JSON from float-audit" : `${n} unsupported floating cluster(s), cap ${cap}` }, [0, 1]);
   },
   clip(id) {
-    const r = run("tools/track/clip-audit.cjs", [id]);
+    const r = module.exports.run("tools/track/clip-audit.cjs", [id]);
     const m = /(\d+) severe spot\(s\)/.exec(r.stdout), cap = readJson("tools/track/clip-baseline.json", {})[id] || 0;
     const n = m ? Number(m[1]) : null;
-    return { ok: r.status === 0 && n != null && n <= cap, ms: r.ms, severe: n, cap,
-      summary: n == null ? "no severe-spot line from clip-audit" : `${n} severe spot(s), baseline ${cap}` };
+    return withChildCause("clip-audit", r, n != null, { ok: r.status === 0 && n != null && n <= cap, ms: r.ms, severe: n, cap,
+      summary: n == null ? "no severe-spot line from clip-audit" : `${n} severe spot(s), baseline ${cap}` });
   },
   coplanar(id) {
-    const r = run("tools/track/coplanar-audit.cjs", [id]);
+    const r = module.exports.run("tools/track/coplanar-audit.cjs", [id]);
     const m = /(\d+) spot\(s\)/.exec(r.stdout), cap = readJson("tools/track/coplanar-baseline.json", {})[id] || 0;
     const n = m ? Number(m[1]) : null;
-    return { ok: r.status === 0 && n != null && n <= cap, ms: r.ms, spots: n, cap,
-      summary: n == null ? "no spot line from coplanar-audit" : `${n} same-facing coplanar spot(s), baseline ${cap}` };
+    return withChildCause("coplanar-audit", r, n != null, { ok: r.status === 0 && n != null && n <= cap, ms: r.ms, spots: n, cap,
+      summary: n == null ? "no spot line from coplanar-audit" : `${n} same-facing coplanar spot(s), baseline ${cap}` });
   },
   props(id) {
-    const r = run("tools/track/props-tris.cjs", [id, "--json"]);
+    const r = module.exports.run("tools/track/props-tris.cjs", [id, "--json"]);
     const j = lastJson(r.stdout), row = Array.isArray(j) ? j.find((x) => x && x.id === id) : j;
     const identical = row ? row.identical === true : null;
-    return { ok: r.status === 0 && identical === true, ms: r.ms, tris: row ? row.tris : null, identical,
-      summary: row ? `${row.tris} tris after compaction, identical=${row.identical}` : "no JSON from props-tris" };
+    return withChildCause("props-tris", r, !!row, { ok: r.status === 0 && identical === true, ms: r.ms, tris: row ? row.tris : null, identical,
+      summary: row ? `${row.tris} tris after compaction, identical=${row.identical}` : "no JSON from props-tris" }, [0, 1]);
   },
   ground(id) {
     // Through module.exports so a test can stub the audit (tests/unit/audit-circuit.test.mjs).
@@ -147,9 +178,9 @@ const CHECKS = {
       total: warnings, omitted: Math.max(0, warnings - 3),
       detailCommand: `node tools/track/ground-audit.cjs ${row.id} --why --json`,
     }) : null;
-    return { ok: r.status === 0 && !!row && !over.length, ms: r.ms, counts: row ? row.counts : null, over, advisory, warnings,
+    return withChildCause("ground-audit", r, !!row, { ok: r.status === 0 && !!row && !over.length, ms: r.ms, counts: row ? row.counts : null, over, advisory, warnings,
       summary: row ? (over.length ? over.join(", ") : Object.entries(row.counts).map(([k, v]) => `${k} ${v}`).join(", ") + " (within baseline)") +
-        `; footprint warnings ${warnings}, unjudged samples ${advisory ? advisory.unknownSamples : "?"} (advisory)` : "no JSON from ground-audit" };
+        `; footprint warnings ${warnings}, unjudged samples ${advisory ? advisory.unknownSamples : "?"} (advisory)` : "no JSON from ground-audit" });
   },
   groundAt(id) {
     const t0 = Date.now();
@@ -195,5 +226,5 @@ function main(argv) {
   return ok ? 0 : 1;
 }
 
-module.exports = { main, CHECKS, ORDER, floatOk, fallbackVerdict, measureFallback, measureGround, FALLBACK_BASELINE };
+module.exports = { main, run, runNode, CHECKS, ORDER, floatOk, fallbackVerdict, measureFallback, measureGround, FALLBACK_BASELINE };
 if (require.main === module) process.exit(main(process.argv.slice(2)));

@@ -190,3 +190,73 @@ test("CHECKS.groundAt: a build that throws fails with the error, never a count",
   assert.equal(res.fallbacks, null);
   assert.equal(res.summary, "build threw: no such track: nowhere");
 });
+
+// #14405: a child that died early left only "no severe-spot line from clip-audit".
+// Every check that runs a child names the cause; these children are real processes.
+const CHILD_CHECKS = AC.ORDER.filter((c) => c !== "groundAt");
+const TOOL = { verify: "verify-track", float: "float-audit", clip: "clip-audit", coplanar: "coplanar-audit", props: "props-tris", ground: "ground-audit" };
+const causeOf = (res) => res.summary.slice(res.summary.indexOf(" — ") + 3);
+const eachDeadChild = (t, child, verify) => {
+  t.mock.method(AC, "run", child);
+  for (const name of CHILD_CHECKS) {
+    const res = AC.CHECKS[name]("monza");
+    assert.equal(res.ok, false, name);
+    verify(res, name);
+  }
+};
+
+test("a child that crashes: every check's row names the exit status and the thrown error", (t) => {
+  eachDeadChild(t, () => AC.runNode(["-e", "throw new Error('boom in the audit')"]), (res, name) => {
+    assert.equal(causeOf(res), `${TOOL[name]} exit 1; stderr: ${res.child.stderr.join(" | ")}`);
+    assert.equal(res.child.status, 1);
+    assert.equal(res.child.stderr.at(-1), "Error: boom in the audit", "stack frames do not push the error out");
+    assert.ok(res.child.stderr.length <= 3);
+  });
+});
+
+test("a child killed by a signal: every check's row names the signal", (t) => {
+  const code = "require('fs').writeSync(2, 'half way\\n'); process.kill(process.pid, 'SIGKILL'); setInterval(() => {}, 1000)";
+  eachDeadChild(t, () => AC.runNode(["-e", code]), (res, name) => {
+    assert.equal(causeOf(res), `${TOOL[name]} killed by SIGKILL; stderr: half way`);
+    assert.deepEqual(res.child, { status: null, signal: "SIGKILL", error: null, stderr: ["half way"] });
+  });
+});
+
+test("a child that cannot start: every check's row names the spawn error", (t) => {
+  const missing = path.join(path.dirname(fileURLToPath(import.meta.url)), "no-such-node");
+  const real = process.execPath;
+  process.execPath = missing;
+  try {
+    eachDeadChild(t, () => AC.runNode(["-e", "0"]), (res, name) => {
+      assert.equal(causeOf(res), `${TOOL[name]} spawn error: spawnSync ${missing} ENOENT; stderr: (empty)`);
+      assert.deepEqual(res.child, { status: null, signal: null, error: `spawnSync ${missing} ENOENT`, stderr: [] });
+    });
+  } finally { process.execPath = real; }
+});
+
+test("a child that exits 0 with no result, or prints one and exits 2, names the exit status", (t) => {
+  let r = { status: 0, signal: null, stdout: "", stderr: "", ms: 1, error: null };
+  t.mock.method(AC, "run", () => r);
+  assert.equal(AC.CHECKS.clip("monza").summary, "no severe-spot line from clip-audit — clip-audit exit 0; stderr: (empty)");
+  r = { ...r, status: 2, stdout: "monza: 0 severe spot(s)", stderr: "late failure\n" };
+  const res = AC.CHECKS.clip("monza");
+  assert.equal(res.ok, false);
+  assert.equal(res.summary, `0 severe spot(s), baseline ${res.cap} — clip-audit exit 2; stderr: late failure`);
+});
+
+test("an ordinary failure keeps its row: the audit's own verdict is not a dead child", (t) => {
+  let r;
+  t.mock.method(AC, "run", () => ({ signal: null, stderr: "progress noise\n", ms: 1, error: null, ...r }));
+  const plain = (name, child, summary) => {
+    r = child;
+    const res = AC.CHECKS[name]("monza");
+    assert.equal(res.ok, false, name);
+    assert.ok(!Object.hasOwn(res, "child"), name);
+    assert.equal(res.summary, summary(res.cap), name);
+  };
+  plain("clip", { status: 0, stdout: "999 severe spot(s)" }, (cap) => `999 severe spot(s), baseline ${cap}`);
+  plain("coplanar", { status: 0, stdout: "999 spot(s)" }, (cap) => `999 same-facing coplanar spot(s), baseline ${cap}`);
+  plain("float", { status: 1, stdout: JSON.stringify({ floating: Array(999).fill({}) }) }, (cap) => `999 unsupported floating cluster(s), cap ${cap}`);
+  plain("props", { status: 1, stdout: JSON.stringify([{ id: "monza", tris: 5, identical: false }]) }, () => "5 tris after compaction, identical=false");
+  plain("verify", { status: 1, stdout: "", stderr: "FAIL monza: mesh has invalid indices\n" }, () => "FAIL monza: mesh has invalid indices");
+});
