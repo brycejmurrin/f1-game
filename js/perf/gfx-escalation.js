@@ -75,13 +75,17 @@ const GfxEscalation = (function () {
     } catch (_) { /* harness */ }
   }
 
+  /** Only a spent budget leaves this page dead: under it the backend has already scheduled its own reload (#14484). */
   function stashInPageRecoverFlags() {
+    if (reloadCount() <= 2) return;
     try {
       sessionStorage.setItem("apex26.ctxLostNeedReload", "1");
       sessionStorage.setItem("apex26.ctxLostExhausted", "1");
     } catch (_) { /* Retry + card copy */ }
   }
 
+  // "This page's context is dead" says nothing about a fresh page: a reload the player made by hand paid it already.
+  try { sessionStorage.removeItem("apex26.ctxLostNeedReload"); } catch (_) { /* blocked storage: never set */ }
   initReloadBudgetSession();
 
   let _menuRecover = null;

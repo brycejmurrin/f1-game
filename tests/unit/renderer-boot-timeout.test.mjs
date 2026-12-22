@@ -43,6 +43,12 @@ function boot({ stored = "three", gfxCreate, tlxCreate, wgxCreate, loadBackend, 
   ctx.window = ctx;
   if (build) ctx.__APEX_BUILD = build;
   ctx.dispatchEvent = () => true;
+  const on = {};
+  for (const o of [ctx, ctx.document]) {
+    o.addEventListener = (t, fn) => { (on[t] ||= new Set()).add(fn); };
+    o.removeEventListener = (t, fn) => { on[t]?.delete(fn); };
+  }
+  const page = (t) => { for (const fn of [...(on[t] || [])]) fn({ type: t }); };
   const loadScripts = loadBackend || (async (files) => {
     calls.push(...files);
     deferBackendFakes(ctx, files, { tlxCreate, wgxCreate });
@@ -58,7 +64,7 @@ function boot({ stored = "three", gfxCreate, tlxCreate, wgxCreate, loadBackend, 
     loadBackendScripts: loadScripts,
   });
   const fire = (ms) => { for (const t of timers) if (t.live && t.ms === ms) { t.live = false; t.fn(); } };
-  return { rb, ls, ss, warns, calls, fire, timers };
+  return { rb, ls, ss, warns, calls, fire, timers, page };
 }
 
 test("a Gfx.create() that never settles resolves start() with GLX, canary left armed", async () => {
@@ -184,7 +190,7 @@ function claimedHang(opts) {
 test("a claimed hang reloads once; the reloaded tab binds GLX and keeps the hang's strike", async () => {
   const ls = new Map([["apex26.gfxBackend", "three"]]), ss = new Map();
   let reloads = 0;
-  const h1 = claimedHang({ ls, ss, onReload: () => reloads++ });
+  const h1 = claimedHang({ ls, ss, onReload: () => { reloads++; h1.page("pagehide"); } });   // a real reload fires pagehide (#14484)
   const p1 = h1.rb.start(); await settle(); h1.fire(BOOT_STEP_MS);
   assert.equal(await p1, null);
   assert.equal(reloads, 1);
