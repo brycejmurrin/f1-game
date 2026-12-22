@@ -137,6 +137,8 @@ test("the phone pause card (#5153 gap 10) is keyed on the body's own density + s
   assert.match(overlays, new RegExp(String.raw`:root\[data-pause-side="right"\]:has\(> ` + PHONE + String.raw`\) #pausemenu \.sheet-body \{[^}]*"tools tools resume"`));
   // SIDEBAR's full-height strip is geometry: the phone card keeps its own height.
   assert.match(overlays, new RegExp(PHONE + String.raw` #pausemenu > \.sheet \{ height: auto; \}`));
+  // #14143 H11: the PAUSE LAYOUT help says so on exactly that key.
+  assert.match(overlays, new RegExp(PHONE + String.raw` #pm-pausemenu-help::after \{ content: "[^"]*SIDEBAR makes no strip`));
   assert.doesNotMatch(overlays + dialogs, /body\[data-density="compact"\]\[data-shape="wide"\] (#pausemenu|#pm-|:is\(#pm-)/, "no pause rule is left on the own-px key alone");
 });
 
