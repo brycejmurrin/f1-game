@@ -13,8 +13,9 @@ const DataTelemetryReplay = (function () {
     const f = (t - a[0]) / (b[0] - a[0]);
     return a[col] + (b[col] - a[col]) * f;
   }
+  const seasonOf = (lane) => new Date(lane.lap?.dateStart).getUTCFullYear();
   function supports(lane) {
-    const year = new Date(lane.lap?.dateStart).getUTCFullYear();
+    const year = seasonOf(lane);
     return /^silverstone(?: circuit)?$/i.test(lane.circuit || "") && year >= 2023 && year <= 2026;
   }
   function validGeometry(g) {
@@ -277,6 +278,43 @@ const DataTelemetryReplay = (function () {
     return { scale: best.scale, rot: best.rot, tx: best.tx, ty: best.ty, reflect: best.reflect, rms: best.rms, unit: best.scale,
       toFeed: (p) => applySim(p, best), toMetres: (p) => applySimInv(Array.isArray(p) ? p : [p.x, p.y], best) };
   }
+  // A stored circuit trace ([[x, y], ...], no times) as one more fitRoad sample. It carries no date, so nothing can
+  // read it as a lap on the replay clock (#13447).
+  function traceSample(row) {
+    return Array.isArray(row?.trace) ? row.trace.map((p) => ({ x: p?.[0], y: p?.[1] })) : [];
+  }
+  // Mean distance from the laps' points to the trace, feed units: laps driven on the traced road lie along it.
+  function offTrace(locs, trace) {
+    let sum = 0, n = 0;
+    for (const loc of locs) for (const p of loc) {
+      if (!finite(p.x) || !finite(p.y)) continue;
+      let best = Infinity;
+      for (let i = 0; i < trace.length; i++) {
+        const a = trace[i], b = trace[(i + 1) % trace.length], dx = b[0] - a[0], dy = b[1] - a[1];
+        const q = clamp(((p.x - a[0]) * dx + (p.y - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+        best = Math.min(best, Math.hypot(p.x - a[0] - q * dx, p.y - a[1] - q * dy));
+      }
+      sum += best; n++;
+    }
+    return n ? sum / n : 0;
+  }
+  const OFF_TRACE_M = 20;   // two racing lines on one road plus feed noise; another layout or frame is far outside
+  // The road with the stored trace added, or null to keep `today` (the loaded laps' own fit, null when they do not
+  // fit). Laps that do not fit are left out: pooling them would bend the road the trace gives.
+  function fitWithTrace(center, locs, today, row) {
+    const sample = traceSample(row);
+    const alone = fitRoad(center, [sample]);
+    if (!alone || offTrace(locs, xyRun(sample)) > OFF_TRACE_M * alone.unit) return null;
+    const next = fitRoad(center, today ? locs.concat([sample]) : [sample]);
+    return next && (!today || next.rms <= today.rms) ? next : null;
+  }
+  // The row this device holds for the lane's season and circuit; the key is the gather's (OpenF1 circuit_short_name).
+  function storedRow(lane) {
+    const key = lane.circuit, year = seasonOf(lane);
+    if (!key || !finite(year)) return Promise.resolve(null);
+    return Promise.resolve().then(() => DataTraceStore.list(year))   // a missing store rejects, it does not throw
+      .then((rows) => rows.find((r) => r.year === year && r.key === key)?.row || null);
+  }
   function poolTrace(locs) {
     const samples = [];
     for (const loc of locs || []) { const s = sampleTrace(loc); if (s) samples.push(s); }
@@ -510,21 +548,23 @@ const DataTelemetryReplay = (function () {
     }
     let bounds = measureBounds(fallbackLine);
     const band = feedBand(raw, view.track);
-    let fixed = null, gpsFit = null, pooled = false;
-    const located = view.laps.filter((lane) => lane.loc?.length > 1);
+    let fixed = null, gpsFit = null, pooled = false, stored = false;
+    const located = view.laps.filter((lane) => lane.loc?.length > 1), feeds = located.map((lane) => lane.loc);
     const centre = trackCentre(view.track);
-    const fitted = centre && fitRoad(centre.xy, located.map((lane) => lane.loc));
-    if (fitted) {
-      const mapped = centre.xy.map((p) => fitted.toFeed(p));
-      const rib = ribbon(mapped, centre.half.map((h) => h * fitted.scale));
+    function useRoad(fit) {
+      const mapped = centre.xy.map((p) => fit.toFeed(p));
+      const rib = ribbon(mapped, centre.half.map((h) => h * fit.scale));
       road = rib.road; edges = rib.edges; linePath = rib.centre; bounds = rib.bounds;
-      fixed = { unit: fitted.unit, name: centre.name };
-    } else if (located.length > 1) {
-      const mean = poolTrace(located.map((lane) => lane.loc));
+      fixed = { unit: fit.unit, name: centre.name };
+    }
+    const fitted = centre && fitRoad(centre.xy, feeds);
+    if (fitted) useRoad(fitted);
+    else if (located.length > 1) {
+      const mean = poolTrace(feeds);
       if (mean) { pooled = true; linePath = path(mean, nearlyClosed(mean)); bounds = measureBounds(mean); }
     }
     // One GPS lap and no matched centreline: the ribbon is that driver's path. Do not dash a fake centre over it.
-    const driverOnly = !fixed && !!band && located.length < 2;
+    const driverOnly = () => !fixed && !!band && located.length < 2;
     function resize() {
       if (disposed || !box.isConnected) return;
       const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -597,11 +637,11 @@ const DataTelemetryReplay = (function () {
             c.globalAlpha = .3; c.strokeStyle = ink; c.stroke(linePath); c.restore(); }
           // The centre line is a guide under the trail and marker: dashed on a registered road, faint on a
           // pooled band. A lone feed lap with no matched centreline is the driver's own path — width only.
-          const guide = !!(geometry || fixed || (!driverOnly && band && !mini));
+          const guide = !!(geometry || fixed || (!driverOnly() && band && !mini));
           c.strokeStyle = ink; c.lineWidth = (mini ? 1 : band && !road ? .75 : 1.5) / s;
-          if (band && !road && !driverOnly) c.globalAlpha = .35;
+          if (band && !road && !driverOnly()) c.globalAlpha = .35;
           if (guide) c.setLineDash([5 / s, 4 / s]);
-          if (!driverOnly || geometry || fixed) c.stroke(linePath);
+          if (!driverOnly() || geometry || fixed) c.stroke(linePath);
           c.setLineDash([]); c.globalAlpha = 1;
           function strokeTrail(i, rank) {
             const points = trails[i];
@@ -814,14 +854,17 @@ const DataTelemetryReplay = (function () {
     }
     const clocks = " Lap clocks aligned, not simultaneous race positions.";
     const widthM = band ? Math.round(band.width / band.unit) : 0;
-    const feedHead = !linePath ? "Location data unavailable for this lap."
+    const feedHead = () => !linePath ? "Location data unavailable for this lap."
       : fixed ? "Circuit centreline registered to the GPS feed · measured positions keep their lateral offset. Road from the game's " + (band?.name || fixed.name || "circuit") + " circuit."
-      : driverOnly ? "Driver path only · no fixed circuit centreline matched, so no centre guide is drawn. Road width from the game's " + band.name + " circuit (" + widthM + " m, approximate)."
+      : driverOnly() ? "Driver path only · no fixed circuit centreline matched, so no centre guide is drawn. Road width from the game's " + band.name + " circuit (" + widthM + " m, approximate)."
       : band ? "Feed-position replay · road width from the game's " + band.name + " circuit (" + widthM + " m, approximate)."
       : "Feed-position replay · track width unavailable for this circuit.";
-    const fallback = feedHead + clocks + (pooled && !fixed ? " Road centre estimated from the loaded laps." : "");
+    const fallback = () => feedHead() + clocks + (stored ? " Road fitted with the circuit trace saved on this device."
+      : pooled && !fixed ? " Road centre estimated from the loaded laps." : "");
     const supported = view.laps.every(supports);
-    note.textContent = supported ? "Loading Silverstone geometry…" : fallback;
+    let waiting = supported, lead = "";   // waiting: the Silverstone geometry has not settled
+    const loadingNote = "Loading Silverstone geometry…";
+    note.textContent = supported ? loadingNote : fallback();
     showSource(supported);
     if (supported) {
       loadGeometry().then((built) => {
@@ -830,7 +873,7 @@ const DataTelemetryReplay = (function () {
         const fit = fitRoad(built.data.center, view.laps.map((lane) => lane.loc));
         const gpsOk = !!(fit && view.laps.some((lane) => lane.loc?.length > 1));
         if (!models.some(Boolean) && !gpsOk) throw new Error("Insufficient telemetry coverage");
-        geometry = built.data; gpsFit = gpsOk ? fit : null;
+        waiting = false; geometry = built.data; gpsFit = gpsOk ? fit : null;
         linePath = gpsFit ? path(built.data.center, true) : built.linePath;
         edges = built.edges; road = built.road; bounds = built.bounds;
         clearPointers(); panX = panY = 0; lastTrailKey = ""; headings.clear(); // Feed offsets and trails use different units.
@@ -840,10 +883,21 @@ const DataTelemetryReplay = (function () {
         showSource(); resize();
       }).catch(() => {
         if (disposed) return;
-        note.textContent = "Width-aware replay unavailable. " + fallback;
+        waiting = false; lead = "Width-aware replay unavailable. ";
+        note.textContent = lead + fallback();
         showSource(); draw(true);
       });
     }
+    // The stored trace arrives after the replay is open. Same feed frame, so the cars and trails do not move.
+    // With no located lap there is no car to place, and the Silverstone geometry (metres) brings its own road.
+    if (centre && located.length) storedRow(view.primary).then((row) => {
+      const next = row && !disposed && !geometry && fitWithTrace(centre.xy, feeds, fitted, row);
+      if (!next) return;
+      stored = true; useRoad(next); headings.clear();
+      note.textContent = waiting ? loadingNote : lead + fallback();
+      showSource(waiting);
+      draw(true);
+    }).catch(() => {});   // the road already drawn stays
     const redraw = () => draw(true);
     // A Dark/Light switch (data-ui-theme / data-ui-contrast on :root) or an OS scheme change under SYSTEM
     // drops the cached palette, so a playing draw(false) picks the new colours up (#11971 R4).
@@ -865,6 +919,6 @@ const DataTelemetryReplay = (function () {
       for (const lane of view.laps) if (lane._replayRedraw === redraw) delete lane._replayRedraw; // #10292 T2
     } };
   }
-  return { supports, validGeometry, feedBand, motion, interpolate, contextAt, sampleLaneAt, trailAt, fitRoad, poolTrace, create };
+  return { supports, validGeometry, feedBand, motion, interpolate, contextAt, sampleLaneAt, trailAt, fitRoad, traceSample, fitWithTrace, poolTrace, create };
 })();
 Object.freeze(DataTelemetryReplay);
