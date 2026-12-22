@@ -13,6 +13,7 @@ export const SCREEN_IDS = Object.freeze([
   "teampicker", "racesettings", "duelpicker",
   "racehud-yellow", "racehud-vsc", "racehud-sc", "racehud-redflag", "racehud-lights", "racehud-pit-near",
   "racehud-pit-armed", "racehud-wet", "racehud-night",
+  "racehud-retired", "ceremony-cooldown", "ceremony-parc", "ceremony-podium",
   "results", "pause", "hud", "hudpause", "trackdetail", "quali",
   "standings", "customize", "advanced", "audioset", "spotify", "loading", "careerguide", "bench",
   "careerhub", "careerhistory", "careeroffers", "garagelivery", "garageteam", "datatelemetry",
@@ -24,7 +25,11 @@ export const SCREEN_IDS = Object.freeze([
   "settingsdisplay-metrics", "settingsdisplay-camfeel", "settingsdisplay-cockpit", "advanced-more",
   "settings-search", "garagelivery-quick", "garagelivery-body", "garagelivery-cover", "garagelivery-wings",
   "garagelivery-fin", "garagelivery-marks", "garagelivery-cockpit", "garagelivery-wheels",
-  "garagelivery-running", "garagelivery-helmet",
+  "garagelivery-running", "garagelivery-helmet", "racehud-campicker",
+  "lightingtuner-ambient-bounce", "lightingtuner-shadows", "lightingtuner-lamps", "lightingtuner-night-glow-bloom",
+  "lightingtuner-atmosphere", "lightingtuner-road-reflections", "lightingtuner-car", "lightingtuner-sky-weather",
+  "lightingtuner-image-colour", "lightingtuner-fx",
+  "cameratuner-chase", "cameratuner-cockpit", "cameratuner-tcam",
 ]);
 
 export function listScreenIds() {

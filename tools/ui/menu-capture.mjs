@@ -79,6 +79,14 @@ export const ARCHIVE_NAMES = Object.freeze({
   "racehud-yellow": "race-hud-yellow", "racehud-vsc": "race-hud-vsc", "racehud-sc": "race-hud-sc",
   "racehud-redflag": "race-hud-redflag", "racehud-lights": "race-hud-lights", "racehud-pit-near": "race-hud-pit-near",
   "racehud-pit-armed": "race-hud-pit-armed", "racehud-wet": "race-hud-wet", "racehud-night": "race-hud-night",
+  "racehud-retired": "race-hud-retired", "ceremony-cooldown": "ceremony-cooldown", "ceremony-parc": "ceremony-parc",
+  "ceremony-podium": "ceremony-podium", "racehud-campicker": "race-hud-campicker",
+  "lightingtuner-ambient-bounce": "lighting-tuner-ambient-bounce", "lightingtuner-shadows": "lighting-tuner-shadows",
+  "lightingtuner-lamps": "lighting-tuner-lamps", "lightingtuner-night-glow-bloom": "lighting-tuner-night-glow-bloom",
+  "lightingtuner-atmosphere": "lighting-tuner-atmosphere", "lightingtuner-road-reflections": "lighting-tuner-road-reflections",
+  "lightingtuner-car": "lighting-tuner-car", "lightingtuner-sky-weather": "lighting-tuner-sky-weather",
+  "lightingtuner-image-colour": "lighting-tuner-image-colour", "lightingtuner-fx": "lighting-tuner-fx",
+  "cameratuner-chase": "camera-tuner-chase", "cameratuner-cockpit": "camera-tuner-cockpit", "cameratuner-tcam": "camera-tuner-tcam",
 });
 // Archive shots no SCREENS entry opens yet: listed in the plan so the gap is visible, never silently dropped.
 export const ARCHIVE_UNMAPPED = Object.freeze(["pause-quit-confirm"]);
@@ -336,6 +344,10 @@ export async function closeRaceLayers() {
     if (!how || !(await until(() => !open(layer) || top() !== layer, 5000))) return { ok: false, stuck: layer.id || "?", closed };
     closed.push(layer.id + ":" + how);
   }
+  // The CAM picker sits outside the layer stack; CAM itself is its toggle.
+  const picker = document.getElementById("campicker");
+  if (picker && !picker.hidden && press("btn-cam") && await until(() => picker.hidden, 5000)) closed.push("campicker:btn-cam");
+  if (picker && !picker.hidden) return { ok: false, stuck: "campicker", closed };
   const pm = document.getElementById("pausemenu");
   if (pm && !pm.hidden) pm.hidden = true;   // the `pause` cell shows it by hidden=false, outside the layer stack
   const cls = document.body.classList;

@@ -95,6 +95,9 @@ test("a gallery whose Chromium launch throws still closes the server (#11493 m2)
 
 const RACE_HUD_IDS = ["racehud-yellow", "racehud-vsc", "racehud-sc", "racehud-redflag", "racehud-lights", "racehud-pit-near",
   "racehud-pit-armed", "racehud-wet", "racehud-night"];
+const FINISH_ROOTS = { "racehud-retired": "#retired-card", "ceremony-cooldown": "#ceremony-cooldown", "ceremony-parc": "#ceremony-parc",
+  "ceremony-podium": "#ceremony-podium" };
+const FINISH_IDS = Object.keys(FINISH_ROOTS);
 
 test("race screens sort after every menu screen, and the race-starters carry the flag (#11493 m3)", () => {
   const ordered = orderScreens(SCREENS);
@@ -102,10 +105,10 @@ test("race screens sort after every menu screen, and the race-starters carry the
   assert.ok(firstRace > 0);
   assert.ok(ordered.slice(firstRace).every((s) => s.race), "no menu screen after a race screen");
   for (const id of ["pause", "standings", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
-    "hudtouch", "hudbuttons", "hudmanual", "settingspractice", "settingsstrategy", "settingsreview"]) {
+    "hudtouch", "hudbuttons", "hudmanual", "settingspractice", "settingsstrategy", "settingsreview", "racehud-campicker"]) {
     assert.equal(SCREENS.find((s) => s.id === id)?.race, "live", id);
   }
-  for (const id of [...RACE_HUD_IDS, "results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
+  for (const id of [...RACE_HUD_IDS, ...FINISH_IDS, "results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
   // A screen that builds a race goes through enterMonza and carries `live` or `tail`; none calls __apex.race itself.
   for (const s of SCREENS) {
     assert.ok(!String(s.open).includes("__apex.race("), `${s.id} calls __apex.race directly: use enterMonza`);
@@ -142,7 +145,7 @@ test("orderScreens groups the live race cells and runs the results tail last (#1
   assert.ok(kinds.slice(0, firstLive).every((k) => k === "survey"), kinds.join(","));
   assert.ok(kinds.slice(firstLive, firstTail).every((k) => k === "live"), kinds.join(","));
   assert.ok(kinds.slice(firstTail).every((k) => k === "tail"), kinds.join(","));
-  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, "results", "resultsseason"]);
+  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, ...FINISH_IDS, "results", "resultsseason"]);
 });
 
 // A stub page that answers every call the race cells make and counts Monza builds.
@@ -180,7 +183,7 @@ test("a sweep builds Monza once for the live group, then once per results tail c
     raceUp = screen.race === "live";
   }
   // Before #13769: 11 builds (every live cell, results and resultsseason).
-  assert.equal(page.st.builds, 3 + RACE_HUD_IDS.length, "one shared live build, plus a fresh race for each racehud-* cell, results and resultsseason");
+  assert.equal(page.st.builds, 3 + RACE_HUD_IDS.length + FINISH_IDS.length, "one shared live build, plus a fresh race for each racehud-* and ceremony-* tail cell, results and resultsseason");
   const live = orderScreens(SCREENS).filter((s) => s.race === "live").map((s) => s.id);
   assert.deepEqual(reused, live.slice(1), "every live cell after the first reuses the race; no tail cell does");
 });
@@ -207,6 +210,84 @@ test("a race HUD cell is refused when its flag, lamp or pit cue is not on screen
     if (up) await captureOpenScreen(page, yellow);
     else await assert.rejects(captureOpenScreen(page, yellow), /racehud-yellow: its state passed before the shot/);
   }
+});
+
+test("the retired card and each post-flag beat is shot on its own root, never over the results (#14311)", () => {
+  const had = globalThis.document;
+  try {
+    for (const [id, root] of Object.entries(FINISH_ROOTS)) {
+      const cell = SCREENS.find((s) => s.id === id);
+      assert.equal(cell.root, root, id);
+      assert.equal(cell.shownArg, root, id);
+      const el = { hidden: false, getClientRects: () => [{}] }, results = { hidden: true };
+      globalThis.document = { querySelector: (sel) => (sel === root ? el : null), getElementById: () => results };
+      assert.equal(cell.shown(cell.shownArg), true, id);
+      results.hidden = false;
+      assert.equal(cell.shown(cell.shownArg), false, `${id}: the sheet is up`);
+      results.hidden = true; el.hidden = true;
+      assert.equal(cell.shown(cell.shownArg), false, `${id}: the beat has passed`);
+    }
+  } finally { globalThis.document = had; }
+});
+
+test("the lighting tuner has one cell per knob group, and each cell picks its own tab (#14311)", async () => {
+  const knobs = fs.readFileSync(path.join(ROOT, "js/lighting/knobs.js"), "utf8");
+  const slugs = [...new Set([...knobs.matchAll(/\bgroup: *"([^"]+)"/g)].map((m) => m[1]))]
+    .map((g) => g.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""));   // tuner-panel.js ltSlug
+  assert.ok(slugs.length > 1);
+  assert.deepEqual(SCREENS.filter((s) => s.id.startsWith("lightingtuner-")).map((s) => s.id), slugs.slice(1).map((g) => "lightingtuner-" + g));
+  const pressed = async (id) => {
+    const page = stubRacePage(), tabs = [];
+    const evaluate = page.evaluate.bind(page);
+    page.evaluate = async (fn, arg) => { if (/^[lc]t-tab-/.test(arg)) tabs.push(arg); return evaluate(fn, arg); };
+    await SCREENS.find((s) => s.id === id).open(page);
+    return tabs;
+  };
+  // The panel remembers its last tab: the base and free-camera cells must ask for the first one.
+  for (const id of ["lightingtuner", "lightingtunerfly"]) assert.deepEqual(await pressed(id), ["lt-tab-" + slugs[0]], id);
+  assert.deepEqual(await pressed("lightingtuner-fx"), ["lt-tab-fx"]);
+  assert.deepEqual(await pressed("cameratuner"), []);
+  for (const mode of ["chase", "cockpit", "tcam"]) assert.deepEqual(await pressed("cameratuner-" + mode), ["ct-tab-" + mode]);
+});
+
+test("a camera tab's saved camera is put back by the next race cell (#14311)", async () => {
+  const had = { window: globalThis.window, sessionStorage: globalThis.sessionStorage };
+  const kept = new Map();
+  let mode = "far";
+  try {
+    globalThis.window = { __apex: { camera: (m) => { if (m) mode = m; return { mode }; } } };
+    globalThis.sessionStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+    const page = stubRacePage();
+    const evaluate = page.evaluate.bind(page);
+    page.evaluate = async (fn, arg) => {
+      if (fn.name === "keepCamera" || fn.name === "restoreCamera") return fn();
+      if (/^ct-tab-/.test(arg)) mode = arg.slice(7);
+      return evaluate(fn, arg);
+    };
+    const open = (id) => SCREENS.find((s) => s.id === id).open(page);
+    await open("cameratuner-cockpit");
+    assert.equal(mode, "cockpit");
+    await open("cameratuner-tcam");
+    assert.equal(mode, "tcam");
+    await open("pause");
+    assert.equal(mode, "far");
+  } finally { Object.assign(globalThis, had); }
+});
+
+test("closeRaceLayers shuts an open CAM picker, or refuses the reuse (#14311)", async () => {
+  const had = { window: globalThis.window, document: globalThis.document };
+  try {
+    for (const works of [true, false]) {
+      const picker = { hidden: false };
+      const cam = { click() { if (works) picker.hidden = true; } };
+      globalThis.window = {};
+      globalThis.document = { getElementById: (id) => ({ campicker: picker, "btn-cam": cam })[id] || null, body: { classList: { contains: () => false } } };
+      const r = await closeRaceLayers();
+      assert.equal(r.ok, works);
+      if (works) assert.deepEqual(r.closed, ["campicker:btn-cam"]);
+      else assert.equal(r.stuck, "campicker");
+    }
+  } finally { Object.assign(globalThis, had); }
 });
 
 test("prepareCell falls back to the title reset when a layer will not close (#13769)", async () => {
