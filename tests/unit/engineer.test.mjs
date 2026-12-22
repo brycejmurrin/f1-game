@@ -56,7 +56,7 @@ function sessionFor({ weather = "dry", cautionLevel = 0, arc = null, laps = 25, 
   let hear = heard;
   const setHeard = (v) => { hear = v; };
   const tyres = T.create({
-    lapsTarget: laps, track: { total: 5386, def: {} }, LAT_MAX: 22,
+    lapsTarget: laps, track: { total: 5386, def: {} }, LAT_REF: 22,
     aTop: () => 7, vTop: () => 60, raceWeather: weather,
   });
   tyres.setLevel("real");
@@ -569,7 +569,7 @@ test("our own stop answers a rival's latched undercut: no BOX NOW on the out-lap
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const E = vm.runInContext("RaceEngineer", ctx), T = vm.runInContext("TyreModel", ctx);
   const said = [];
-  const tyres = T.create({ lapsTarget: 25, track: { total: 5386, def: {} }, LAT_MAX: 22, aTop: () => 7, vTop: () => 60, raceWeather: "dry" });
+  const tyres = T.create({ lapsTarget: 25, track: { total: 5386, def: {} }, LAT_REF: 22, aTop: () => 7, vTop: () => 60, raceWeather: "dry" });
   tyres.setLevel("real");
   let hear = false; // the card queue is full / quiet gap on the tick VER boxes
   const G = { tyres, raceWeather: "dry", lapsTarget: 25, cautionLevel: () => 0,

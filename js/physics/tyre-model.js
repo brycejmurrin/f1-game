@@ -11,7 +11,7 @@
  * ONLY that env — the narrow getter object js/game.js builds — never the G
  * façade (#7896): what this module needs from the game is the list below.
  *   env  raceTyreWear  track  session  lapsTarget  raceWeather  weatherArc
- *        trackWetness()  aTop()  vTop()  LAT_MAX
+ *        trackWetness()  aTop()  vTop()  LAT_REF
  *
  * THE NUMBER THAT MATTERS MOST IS NOT A PHYSICS NUMBER. Lap options are
  * 3/5/10/25/FULL, and a full Monza is 53 laps of ~124 s — 110 minutes. Real
@@ -228,8 +228,8 @@ const TyreModel = (function () {
   // Squared, not linear, for two reasons: tyre energy is not linear in load, and
   // it is what makes a tidy lap materially cheaper than a scrappy one — the
   // thing this system exists to reward.
-  function humanLoad(c, latMax) {
-    const lat = clamp(Math.abs(fin(c.speed, 0) * fin(c.yawRateCur, 0)) / Math.max(1, fin(latMax, 1)), 0, 1.2);
+  function humanLoad(c, latRef) {
+    const lat = clamp(Math.abs(fin(c.speed, 0) * fin(c.yawRateCur, 0)) / Math.max(1, fin(latRef, 1)), 0, 1.2);
     const lng = clamp(fin(c.axFrac, 0), 0, 1);
     const slide = clamp(fin(c.skidIntensity, 0), 0, 1);
     const raw = clamp(LOAD_IDLE + W_LAT * lat * lat + W_LONG * lng * lng + W_SLIDE * slide
@@ -965,7 +965,7 @@ const TyreModel = (function () {
       if (!track || !(track.total > 0) || !(dt > 0)) return;
       if (!c.tyre) fit(c, classRecord("medium"));
       const aTop = env.aTop(), arc = env.weatherArc, weather = env.raceWeather;   // one env read each (see ambientAt)
-      const load = (c.human ? humanLoad(c, env.LAT_MAX) : aiLoad(c, aTop))
+      const load = (c.human ? humanLoad(c, env.LAT_REF) : aiLoad(c, aTop))
         * (1 + FUEL_LOAD * fuelOf(c));
       c._tyreLoad = load;    // debug/telemetry only — see __apex.tyres()
       // TEMPERATURE FIRST, and on the CLOCK rather than on distance. Heat is a

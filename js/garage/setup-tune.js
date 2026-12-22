@@ -154,7 +154,7 @@ const SetupTune = (function () {
   function axleGrip(bias, lateralAccel, frontLoad = 0.47) {
     axleOut.f = 1; axleOut.r = 1;
     if (!Number.isFinite(bias) || !bias || !Number.isFinite(lateralAccel)) return axleOut;
-    const demand = Math.min(1, Math.abs(lateralAccel) / PhysicsConsts.LAT_MAX);
+    const demand = Math.min(1, Math.abs(lateralAccel) / PhysicsConsts.LAT_REF);
     const share = Math.max(0.2, Math.min(0.8, frontLoad + bias));
     const transfer = demand * 0.28;
     function capacity(load, shift) {

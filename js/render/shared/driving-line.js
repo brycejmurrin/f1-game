@@ -16,7 +16,7 @@
  * formula (game.js `lineX`) read against the CHANGE in curvature so a long
  * arc keeps its apex (see lateral()).
  *
- * THE SPEED. A cornering cap v = sqrt(LAT_MAX·grip/|k|) capped at vTop, swept
+ * THE SPEED. A cornering cap v = sqrt(LAT_REF·grip/|k|) capped at vTop, swept
  * BACKWARDS under the brake budget (a car can only lose so much speed per
  * metre) and FORWARDS under the accel budget. The backward sweep is what turns
  * the cap into braking ZONES that begin before the corner — the part a player
