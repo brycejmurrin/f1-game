@@ -30,6 +30,7 @@ import {
   DEPLOY_BRANCH,
   ARTIFACT_PREFIX,
 } from "../../tools/ci/flake-tally.mjs";
+import LiveReporter from "../helpers/live-reporter.js";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -90,6 +91,65 @@ test("parseLiveLogFlakes reads = FLAKY BLOCKING rows and x FAIL lines", () => {
   assert.equal(ev.filter((e) => e.kind === "fail").length, 1);
   assert.ok(ev.some((e) => e.kind === "flaky" && /atmosphere/.test(e.title)));
   assert.ok(ev.some((e) => e.kind === "fail" && e.spec.endsWith("menu-keyboard.spec.js")));
+});
+
+// #14112: titlePath() tails, driven through the real reporter so a format change there reds here.
+const PAREN = JSON.parse(fs.readFileSync(path.join(FIX, "paren-titles.json"), "utf8"));
+
+/** One run's log as Actions stores it: each case fails its only attempt, or passes on retry. */
+function reporterLog(cases, { retryPass = false, stamp = true } = {}) {
+  const r = new LiveReporter();
+  const lines = [];
+  r.write = (l) => lines.push(l);
+  r.startHeartbeat = () => {};
+  const tests = cases.map(({ spec, path: parts }, i) => ({
+    id: `t${i}`,
+    titlePath: () => ["", "", spec, ...parts],
+    location: { file: `/w/tests/${spec}` },
+    retries: retryPass ? 1 : 0,
+    results: [],
+    outcome: () => (retryPass ? "flaky" : "unexpected"),
+  }));
+  r.onBegin({ workers: 1 }, { allTests: () => tests });
+  for (const t of tests) {
+    for (const status of retryPass ? ["failed", "passed"] : ["failed"]) {
+      const result = { status, duration: 1234, workerIndex: 0, annotations: [], steps: [], attachments: [] };
+      t.results.push(result);
+      r.onTestBegin(t, result);
+      r.onTestEnd(t, result);
+    }
+  }
+  r.onEnd({ status: retryPass ? "passed" : "failed" });
+  return lines.map((l) => (stamp ? `2026-12-21T11:47:13.9864105Z ${l}` : l)).join("\n");
+}
+
+test("#14112: live-reporter titles round-trip whole: only the terminal duration is dropped", () => {
+  const want = PAREN.map((c) => [`tests/${c.spec}`, c.path.join(" › ")]);
+  assert.ok(want.some(([, t]) => /\(large\)$/.test(t)) && want.some(([, t]) => /\(larger\)$/.test(t)));
+  for (const stamp of [true, false]) {
+    const got = parseLiveLogFlakes(reporterLog(PAREN, { stamp }), 1).filter((e) => e.kind === "fail");
+    assert.deepEqual(got.map((e) => [e.spec, e.title]), want, `timestamp prefix: ${stamp}`);
+  }
+});
+
+test("#14112: (large) and (larger) failures stay separate rows; the same title on 3 branches still counts", () => {
+  const at = (c, i) => parseLiveLogFlakes(reporterLog([c]), i).map((e) => ({ ...e, branch: `cursor/${i}` }));
+  const [large, larger] = PAREN;
+  const mixed = tallyEvents([...at(large, 1), ...at(larger, 2), ...at(large, 3)]);
+  assert.deepEqual(mixed.map((r) => [r.test, r.fails]), [[large.path.join(" › "), 2], [larger.path.join(" › "), 1]]);
+  assert.deepEqual([baseRedRows(mixed), proposeRows(mixed)], [[], []]);
+  for (const c of PAREN) {
+    const same = tallyEvents([...at(c, 1), ...at(c, 2), ...at(c, 3)]);
+    assert.deepEqual([same.length, baseRedRows(same).length, proposeRows(same).length], [1, 1, 1], c.path.join(" › "));
+  }
+});
+
+test("#14112: a retry pass joins the row of the same title's failure", () => {
+  const rows = tallyEvents([
+    ...parseLiveLogFlakes(reporterLog(PAREN), 1),
+    ...parseLiveLogFlakes(reporterLog(PAREN, { retryPass: true }), 2),
+  ]);
+  assert.deepEqual(rows.map((r) => [r.fails, r.flakyPasses]), PAREN.map(() => [1, 1]));
 });
 
 test("parseJunitAttempts: fail-then-pass is flaky; lone failure is fail", () => {

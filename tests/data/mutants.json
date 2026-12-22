@@ -220,31 +220,46 @@
         "autopilot drives safely and makes progress at monza": false,
         "autopilot drives safely and makes progress at suzuka": false
       }
+    },
+    {
+      "id": "m-projection-cont-zero",
+      "file": "js/track/core/spline.js",
+      "find": "const CONT = 0.08;",
+      "replace": "const CONT = 0;",
+      "why": "Removes project()'s arc-length penalty, so a point wide on the inside of Monaco's hairpin snaps to whichever leg is nearer, 58-70 m of arc away.",
+      "spec": "tests/unit/track-project-hints.test.mjs",
+      "catchers": {
+        "monaco hairpin: wide on the inside, the true hint keeps project() on its own leg": true,
+        "monaco: a hint 120 m off cannot find the point, because the search window is local": false,
+        "monaco: a point on the centreline projects to lateral ~0": false
+      }
+    },
+    {
+      "id": "m-projection-cont-inverted",
+      "file": "js/track/core/spline.js",
+      "find": "cost += CONT * da * da;",
+      "replace": "cost -= CONT * da * da;",
+      "why": "Inverts project()'s arc-length penalty, so the search rewards landing far from the hint and the hairpin point jumps to the other leg.",
+      "spec": "tests/unit/track-project-hints.test.mjs",
+      "catchers": {
+        "monaco hairpin: wide on the inside, the true hint keeps project() on its own leg": true,
+        "monaco: a hint 120 m off cannot find the point, because the search window is local": false,
+        "monaco: a point on the centreline projects to lateral ~0": false
+      }
+    },
+    {
+      "id": "m-projection-window-global",
+      "file": "js/track/core/spline.js",
+      "find": "const W = 16;",
+      "replace": "const W = n;",
+      "why": "Opens project()'s ±16-node window to the whole track, so a hint 120 m off, which must not find the point, does. The penalty still holds the hairpin.",
+      "spec": "tests/unit/track-project-hints.test.mjs",
+      "catchers": {
+        "monaco hairpin: wide on the inside, the true hint keeps project() on its own leg": false,
+        "monaco: a hint 120 m off cannot find the point, because the search window is local": true,
+        "monaco: a point on the centreline projects to lateral ~0": false
+      }
     }
   ],
-  "openQuestions": [
-    {
-      "id": "m-projection-*",
-      "owner": "#14043",
-      "file": "js/track/core/spline.js",
-      "spec": "tests/specs/physics-fixes.spec.js",
-      "test": "lap distance stays continuous driving wide through Monaco",
-      "finding": "That test's comment calls it 'a guard that the projection stays continuous (and that future changes don't reintroduce a teleport)'. It is not. THREE separate mutations of project() leave it green: CONT = 0 (the arc-length penalty removed), CONT inverted (cost -= ..., which actively REWARDS snapping far from the last arc), and W = track.n (the +/-16-node locality window opened to a global nearest-point search, the pre-hint behaviour that caused the original teleports).",
-      "measured": {
-        "CONT = 0": {
-          "twin": "2/2 green",
-          "browser": "2/2 green (114.6s, 115.8s)"
-        },
-        "cost -= CONT*da*da": {
-          "twin": "2/2 green",
-          "browser": "2/2 green (110.2s, 117.7s)"
-        },
-        "W = track.n": {
-          "twin": "2/2 green",
-          "browser": "not measured — two browser columns already agreed"
-        }
-      },
-      "sowhat": "The test costs ~110 s of browser per run and guards less than it claims. Before it can gate anything, someone has to find driving that MAKES the projection ambiguous (roadFollow 0.7 may hold the car too near the line for a hairpin to be ambiguous at all) — and until then it should not be cited as projection coverage. Recorded rather than quietly deleted: docs/notes/DEFECT-LEDGER.md, 2026-09-16."
-    }
-  ]
+  "openQuestions": []
 }

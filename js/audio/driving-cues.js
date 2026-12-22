@@ -157,7 +157,7 @@ var DrivingCues = (function () {
 
       const estimate = conditionAware && typeof BrakeCue !== "undefined" && BrakeCue.conditionCapacity
         ? BrakeCue.conditionCapacity(p, PC, capacity, dt) : null;
-      const lat = estimate ? estimate.lat : PC.LAT_MAX, brake = estimate ? estimate.brake : PC.BRAKE, df = (estimate && estimate.df) || 0;
+      const lat = estimate ? estimate.lat : PC.LAT_REF, brake = estimate ? estimate.brake : PC.BRAKE, df = (estimate && estimate.df) || 0;
       const vRef = PC.VMAX;
       const vt = (G.vTop ? G.vTop() : 0) || vRef;
       const lookLo = 28 * Math.max(vt / vRef, 0.05);
@@ -178,7 +178,7 @@ var DrivingCues = (function () {
       // call window (look * 0.85) also give the corner side's peak, and a spaced tick adds
       // one read at the window's far edge: nS + 1 curvatures, not up to 2 * nS.
       const callLook = look * 0.85;
-      let u = 0, peakK = 0, peakAbs = 0;
+      let u = 0, peakK = 0, peakAbs = 0, nearK = 0;
       for (let i = 1; i <= nS + 1; i++) {
         const edge = i > nS;
         if (edge && !spaced) break;
@@ -189,6 +189,7 @@ var DrivingCues = (function () {
           if (ui > u) u = ui;
         }
         if (dist <= callLook && Math.abs(k) > peakAbs) { peakAbs = Math.abs(k); peakK = k; }
+        if (!nearK && dist <= callLook && Math.abs(k) >= K_CALL) nearK = k;
       }
       lastU = u;
 
@@ -209,7 +210,9 @@ var DrivingCues = (function () {
       }
 
       // Corner call — once per turn, +k = LEFT; the side comes from the pass above.
-      const side = spaced ? sideOfPeak(peakK) : 0;
+      // The FIRST call after a reset takes the nearest bend: a resume can open with a whole chicane
+      // in view, and its harder second bend must not go first (#14105). Later calls keep the peak.
+      const side = spaced ? sideOfPeak(lastCallSide ? peakK : nearK) : 0;
       // Re-arm once the called turn is behind the car (forward arc past callExitM).
       // Forward-only (fwd < L/2): a rewind/flashback behind lastCallS wraps the
       // long way (~L) and must not re-arm. side===0 alone is not enough — a

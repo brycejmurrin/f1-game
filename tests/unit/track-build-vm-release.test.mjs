@@ -328,7 +328,10 @@ const STRIP = {
   //   unchanged, 2 fewer tris stripped as enclosed. Strip-after 288239 -> 288241.
   // 2026-12-17 #12815 (PR #12936): hedge fold skip + MIN_SEP lattice (nature.js), PL_SINK 0.08 (city.js), pit shell
   //   caps MIN_SEP under the roof (pits.js). Emission 316776 -> 316320, strip-after 288241 -> 287887.
-  monza: { before: 316320, after: 287887 },
+  // 2026-12-21 #14130 (PR #14179): Lesmo 2 R=65 m fillet (monza.js, lap 4.3 m shorter, T7 run-off/walls reshape)
+  //   and verge shrubs skipped beside the marshal posts (scenery/monza.js). Emission 316320 -> 316372,
+  //   strip-after 287887 -> 287853 (props-tris.cjs monza: identical).
+  monza: { before: 316372, after: 287853 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {

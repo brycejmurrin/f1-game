@@ -6,13 +6,13 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 
-function boot(globals = {}) {
+function boot(globals = {}, extra = []) {
   const dom = makeDom(), context = vm.createContext({ document: dom.document, ...globals });
-  for (const path of ["js/input/pedal-travel.js", "js/input/controller-profiles.js", "js/input/touch-button-actions.js", "js/ui/touch-button-settings.js"]) {
+  for (const path of ["js/input/pedal-travel.js", "js/input/controller-profiles.js", "js/input/touch-button-actions.js", "js/ui/touch-button-settings.js", ...extra]) {
     vm.runInContext(fs.readFileSync(absSrc(path), "utf8"), context, { filename: absSrc(path) });
   }
   const host = dom.document.createElement("div"); host.id = "touch-test"; dom.body.appendChild(host);
-  return { dom, host, actions: vm.runInContext("TouchButtonActions", context), editor: vm.runInContext("TouchButtonSettings", context), model: vm.runInContext("PedalTravel", context) };
+  return { dom, host, context, actions: vm.runInContext("TouchButtonActions", context), editor: vm.runInContext("TouchButtonSettings", context), model: vm.runInContext("PedalTravel", context) };
 }
 
 test("changing, reopening and resetting a touch response edits only the selected button", () => {
@@ -137,6 +137,83 @@ test("profile deletion reviews the saved name after a rejected rename and cancel
   mode.value = "keyboard"; mode.onchange();
   assert.equal(action("Confirm delete"), undefined);
   assert.equal(saved(), "Imported,Second");
+});
+
+/** The phone controller's Wheel Layout sheet around a real profile picker, with document capture listeners run first. */
+function wheelLayout() {
+  const storage = new Map();
+  const store = { get: (k, d) => storage.get(k) ?? d, getStored: k => storage.get(k), subscribe: () => () => {},
+    set(k, v) { storage.set(k, v); return true; } };
+  const { dom, host, context } = boot({ GameStore: { store }, window: { addEventListener() {} } },
+    ["js/core/log.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/ui/dom.js", "js/input/phone-pad-page.js"]);
+  const { document } = dom, capture = [], bubble = document.addEventListener;
+  document.addEventListener = (type, fn, opts) => (opts === true || opts?.capture ? capture.push([type, fn]) : bubble(type, fn));
+  const sheet = document.createElement("dialog"), open = document.createElement("button"), done = document.createElement("button");
+  const arrangeBtn = document.createElement("button");
+  sheet.open = false; sheet.hidden = true;
+  sheet.showModal = () => { sheet.open = true; };
+  sheet.close = () => { sheet.open = false; };
+  dom.body.append(open, sheet); sheet.append(done, arrangeBtn, host);
+  open.getClientRects = () => [{}];
+  vm.runInContext("PhonePadPage", context).layout({ sheet, open, done, arrangeBtn, responses: host, doc: document, body: dom.body });
+  const press = (key, repeat = false) => {
+    const event = { type: "keydown", key, repeat, bubbles: true, target: document.activeElement, defaultPrevented: false, propagationStopped: false,
+      preventDefault() { event.defaultPrevented = true; }, stopPropagation() { event.propagationStopped = true; } };
+    for (const [type, fn] of capture) if (type === "keydown" && !event.propagationStopped) fn.call(document, event);
+    if (!event.propagationStopped) dom.dispatch(event.target, event);
+    // A browser turns an Escape nobody cancelled into the dialog's cancel event.
+    if (key === "Escape" && !event.defaultPrevented && sheet.open) dom.dispatch(sheet, { type: "cancel" });
+  };
+  const action = text => host.querySelectorAll("button").find(btn => btn.textContent === text);
+  return { dom, sheet, open, done, arrangeBtn, host, press, action, saved: () => JSON.stringify(storage.get("controlButtonPresets")) };
+}
+
+test("Wheel Layout: the first Escape cancels a pending profile deletion, the second closes the sheet (#14107)", () => {
+  const h = wheelLayout(), active = () => h.dom.document.activeElement;
+  h.open.click();
+  h.host.querySelector("#pm-button-profiles").querySelector("input").value = "Gentle";
+  h.action("Save as new").onclick();
+  const before = h.saved();
+  assert.equal(JSON.parse(before).modes.phone[0].name, "Gentle");
+  for (const focus of ["Cancel", "Confirm delete"]) {
+    h.action("Delete").onclick();
+    h.action(focus).focus();
+    h.press("Escape");
+    assert.equal(h.sheet.open, true, focus + ": the sheet stays open");
+    assert.equal(!!h.action("Confirm delete"), false, focus + ": the review is gone");
+    assert.equal(active() === h.action("Delete"), true, focus + ": focus is on Delete");
+    h.press("Escape", true);
+    assert.equal(h.sheet.open, true, focus + ": holding the key does not close the sheet");
+    h.press("Escape");
+    assert.equal(h.sheet.open, false);
+    assert.equal(active() === h.open, true, "the opener has focus again");
+    h.open.click();
+  }
+  assert.equal(h.saved(), before);
+});
+
+test("Wheel Layout: every way out of the sheet clears a pending profile deletion and keeps the profile (#14107)", () => {
+  const h = wheelLayout();
+  h.open.click();
+  h.host.querySelector("#pm-button-profiles").querySelector("input").value = "Gentle";
+  h.action("Save as new").onclick();
+  const before = h.saved();
+  const exits = {
+    "Done": () => h.done.click(),
+    "dialog cancel (Back)": () => h.dom.dispatch(h.sheet, { type: "cancel" }),
+    "Escape outside the review": () => { h.done.focus(); h.press("Escape"); },
+    "Move & size": () => h.arrangeBtn.click(),
+  };
+  for (const [name, exit] of Object.entries(exits)) {
+    h.action("Delete").onclick();
+    assert.equal(!!h.action("Confirm delete"), true, name);
+    exit();
+    assert.equal(h.sheet.open, false, name);
+    assert.equal(!!h.action("Confirm delete"), false, name);
+    assert.equal(h.saved(), before, name);
+    if (h.dom.body.classList.contains("arranging")) h.press("Escape");
+    if (!h.sheet.open) h.open.click();
+  }
 });
 
 test("controller editor offers only the controls its caller supports", () => {

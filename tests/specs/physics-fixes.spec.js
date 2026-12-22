@@ -1,6 +1,6 @@
 // @ts-check
 // Regression tests for the physics/collision robustness pass:
-//  - projection continuity: a car running wide near a hairpin must not teleport
+//  - lap-distance continuity: a car running wide near a hairpin must not teleport
 //    its lap distance onto the other leg of the corner.
 //  - wall slide: a glancing scrape costs far less speed than burying the nose in.
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
@@ -34,16 +34,17 @@ async function start(page, circuit) {
 test.describe("Apex 26 — physics robustness", () => {
   test.describe.configure({ timeout: 300_000 });
   // Monaco's hairpins put the inbound and outbound legs metres apart — the
-  // geometry that could make the world→(s) projection flip onto the wrong leg
-  // and teleport lap distance. This drives wide through the whole lap and
-  // asserts lap distance never jumps backwards: a guard that the projection
-  // stays continuous (and that future changes don't reintroduce a teleport).
+  // geometry that could flip a world→(s) reading onto the wrong leg and teleport
+  // lap distance. This drives wide through the whole lap and asserts lap distance
+  // never jumps backwards. The player's s comes from trackFrom() in js/game.js, so
+  // that is what this guards. It does NOT cover Tracks.project(), which
+  // tests/unit/track-project-hints.test.mjs does (#14043).
   test("lap distance stays continuous driving wide through Monaco", async ({ page }) => {
     await start(page, "monaco");
     const r = await page.evaluate(() => {
       // THE CAUTION LAYER IS OFF FOR THIS MEASUREMENT, and that is not a
       // tolerance being widened — the 5 m ceiling below is untouched. This test
-      // measures ONE thing: whether the world->(s) projection stays continuous
+      // measures ONE thing: whether the player's world->(s) reading stays continuous
       // at Monaco's hairpins. A red flag's STANDING RESTART re-grids all 22
       // cars, which repositions the player by design, and a reposition is not
       // a teleport: it read as a 253 m "backwards jump" and failed this test
@@ -53,7 +54,7 @@ test.describe("Apex 26 — physics robustness", () => {
       // control's RED_MIN of 16 — 11 hazards before that commit, 17 after.
       // Full reproduction and the bisect: docs/notes/DEFECT-LEDGER.md,
       // 2026-09-16. Race control keeps its own coverage in race-control.spec.js
-      // and pit-lane.spec.js; this file owns the projection.
+      // and pit-lane.spec.js; this file owns lap distance.
       window.__apex.caution(false);
       const L = window.__apex.info().total;
       let maxBackJump = 0, finite = true;
@@ -78,7 +79,7 @@ test.describe("Apex 26 — physics robustness", () => {
     });
     expect(r.finite).toBe(true);
     // The guard on the guard: if a flag flew anyway, something repositioned the
-    // car and maxBackJump below is measuring that, not the projection.
+    // car and maxBackJump below is measuring that, not trackFrom().
     expect(r.cautionLevel).toBe(0);
     expect(r.L).toBeGreaterThan(100);              // sanity: real length, not a null
     // A genuine wrong-leg teleport jumps tens of metres; normal motion + tiny

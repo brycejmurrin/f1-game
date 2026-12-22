@@ -168,7 +168,7 @@ test("tyres cool at SC pace through the existing thermal step", () => {
 
 test("weaving adds modest heat for the player and the AI", () => {
   const env = {
-    lapsTarget: 10, track: { total: 5000, def: {} }, LAT_MAX: 22,
+    lapsTarget: 10, track: { total: 5000, def: {} }, LAT_REF: 22,
     aTop: () => 7, vTop: () => 90, raceWeather: "dry", raceTyreWear: "real",
   };
   function run(human, weave) {

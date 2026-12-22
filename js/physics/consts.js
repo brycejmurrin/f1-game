@@ -19,6 +19,8 @@ window.PhysicsConsts = {
   GRAVITY_SLOPE: 9,    // m/s^2 along-slope pull on elevation (~g, arcade-tuned)
   LAT_MAX: 17.5,       // m/s^2 cornering grip at rest (mechanical); the lateral mu is speed-keyed,
                        //   LAT_MAX * (1 + DOWNFORCE * min(1, (v/vTop())^2)), player AND AI (DOWNFORCE below)
+  LAT_REF: 22,         // m/s^2 the fixed lateral SCALE other systems divide by (weight transfer, tyre load, roll,
+                       //   the aero-less cue and line speeds). Never grip: a LAT_MAX retune must not move it (#14295)
   STEER_VMAX: 15,      // lateral m/s at full lock, full speed (AI)
 
   FRONT_WEIGHT: 0.47,  // static front-axle load fraction (F1 is rear-biased)
@@ -74,6 +76,7 @@ window.PhysicsConsts = {
   // LAT_MAX 22 -> 17.5 and DOWNFORCE 1.3 -> 2.35 (#14132): the split was inverted
   // vs real (slow refs 1.16x, fast 0.92x); now slow-ref median 1.06, fast 0.91.
   DOWNFORCE: 2.35,     // extra grip fraction at VMAX (0 = no wings)
+  DF_BOUND: 3,         // sanity ceiling the brake cue clamps DOWNFORCE to; keep it above DOWNFORCE
   AI_WING_GRIP: 0.055,  // AI only: the wing's share of corner grip (docs/PHYSICS.md, #5791)
 
   X_VMAX_GAIN_LO: 0.055,  // top-speed gain at full X-mode, smallest wing

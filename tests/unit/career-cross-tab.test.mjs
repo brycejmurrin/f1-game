@@ -36,6 +36,7 @@ function save(round, money) {
   };
 }
 
+const CAL10 = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].map((id) => ({ id }));
 function load(options = {}) {
   const disk = options.disk || new Map([
     ["apex26.career.driver.0", JSON.stringify(save(1, 100))],
@@ -111,7 +112,8 @@ function load(options = {}) {
     // the real isReal from js/data/teams.js; a beatRival goal walks the grid through it.
     Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], LIST: [team],
              byId: (id) => (id === team.id ? team : undefined), isReal: realIsReal },
-    Tracks: options.tracks || { LIST: [{ id: "a" }], SEASON: [{ id: "a" }], seasonIndex: () => 0 },
+    // Ten rounds: fixture saves sit at rounds up to 9, and adoption caps a round at the calendar (#14127).
+    Tracks: options.tracks || { LIST: CAL10, SEASON: CAL10, seasonIndex: () => 0 },
     Parts: { CATALOG: [], getFactorySetup: () => ({}), getCost: () => 0 },
   });
   vm.runInContext(readFileSync(join(ROOT, "js/core/hash32.js"), "utf8"), ctx, { filename: absSrc("js/core/hash32.js") });

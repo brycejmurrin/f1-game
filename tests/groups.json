@@ -1032,6 +1032,8 @@
     "// Round-2: the m:ss formatters round before splitting (no 1:60.00) and signed deltas never print -0.000.",
     "tests/unit/lap-format-rollover.test.mjs",
     "tests/unit/lap-grade.test.mjs",
+    "// LAT_REF (#14295): a LAT_MAX retune moves grip only; every normaliser reader reads the same. Two game VM boots, ~10 s.",
+    "tests/unit/lat-ref-normalisers.test.mjs",
     "tests/unit/layer-flags-pin.test.mjs",
     "tests/unit/layers-anyopen-memo.test.mjs",
     "tests/unit/layers-nav-memo.test.mjs",

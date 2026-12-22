@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
 import { handoffLease, ownerLiveness } from "./lib/lease.mjs";
 import { getAll } from "./lib/gh-rows.mjs";
+import { missingRemoteRef } from "./needs-sync.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const LABEL = "needs-sync";
@@ -173,10 +174,11 @@ export const summaryLine = (r) => `- #${r.pr} \`${r.verdict}\` → ${r.done || r
 // ---- I/O ------------------------------------------------------------------------------------------------------
 
 const log = (m) => process.stderr.write(`[auto-sync] ${m}\n`);
-const git = (args, opts = {}) => {
+const runGit = (args, opts = {}) => {
   const r = spawnSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20, ...opts });
   return { code: r.status ?? 1, out: (r.stdout || "").trim(), err: (r.stderr || "").trim() };
 };
+const git = runGit;
 const ghOut = (lines) => { if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n"); };
 const ghSummary = (lines) => { if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n"); };
 const runUrl = () => process.env.GITHUB_RUN_ID ? `https://github.com/${REPO}/actions/runs/${process.env.GITHUB_RUN_ID}` : "";
@@ -196,14 +198,15 @@ export const issueComments = (n, request = api) => {
   try { return getAll(request, `issues/${n}/comments`); } catch { return null; }
 };
 
-async function cmdPlan(flags) {
+/** The plan job. `readPulls`, `sweepOf` and `comments` are injectable for tests. */
+export async function cmdPlan(flags, { readPulls = openPulls, sweepOf = null, comments = issueComments } = {}) {
   const { needsSyncSweep, createMergeCache } = await import("./needs-sync.mjs");
   const { openTrainCarIds } = await import("./merge-train.mjs");
-  const pulls = openPulls();
+  const pulls = readPulls();
   // No local merge: it runs PR code (gen) and is skipped for train cars, which every in-scope PR is (see TRUST).
-  const s = needsSyncSweep([], { allLand: true, mergeCheck: null, mergeCache: createMergeCache() });
+  const s = (sweepOf || needsSyncSweep)([], { allLand: true, mergeCheck: null, mergeCache: createMergeCache() });
   if (!s.ok) throw new Error(`needs-sync sweep: ${s.error}`);
-  const rows = planRows({ pulls, sweep: s.results, trainCarIds: openTrainCarIds(pulls), comments: issueComments });
+  const rows = planRows({ pulls, sweep: s.results, trainCarIds: openTrainCarIds(pulls), comments });
   const plan = { tip: s.tip, at: new Date().toISOString(), dryRun: flags.dryRun, rows };
   if (flags.out) fs.writeFileSync(flags.out, JSON.stringify(plan, null, 2) + "\n");
   const matrix = flags.dryRun ? [] : syncMatrix(rows);
@@ -251,10 +254,15 @@ function handBack(row, res, dry) {
   return `handed back (${res.outcome})${l.error || c.error ? `; write error: ${l.error || c.error}` : ""}`;
 }
 
-function pushSynced(row, res, bundle, dry) {
+/** Check the sync job's bundle on fresh refs, then push it. `git` is injectable for tests. */
+export function pushSynced(row, res, bundle, dry, git = runGit) {
   const token = process.env.APP_TOKEN || "";
   const ref = `refs/auto-sync/${row.pr}`;
-  const f = git(["fetch", "--no-tags", "origin", `+refs/heads/${DEPLOY}:refs/remotes/origin/${DEPLOY}`, `+refs/pull/${row.pr}/head:refs/auto-sync/head-${row.pr}`]);
+  const pullRef = `refs/pull/${row.pr}/head`;
+  const fetchHead = (from) => git(["fetch", "--no-tags", "origin", `+refs/heads/${DEPLOY}:refs/remotes/origin/${DEPLOY}`, `+${from}:refs/auto-sync/head-${row.pr}`]);
+  let f = fetchHead(pullRef);
+  // GitHub can lack an open PR's pull ref (#14204). An in-scope PR's branch is in this repo; the checks below still hold.
+  if (f.code && missingRemoteRef(f) === pullRef) f = fetchHead(`refs/heads/${row.branch}`);
   if (f.code) return { unsafe: `fetch failed: ${f.err}` };
   if (git(["fetch", bundle, `+${ref}:${ref}`]).code) return { unsafe: "the bundle does not apply on the PR head and the tip" };
   const commit = git(["rev-parse", "--verify", `${ref}^{commit}`]).out;

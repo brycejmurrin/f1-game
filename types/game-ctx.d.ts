@@ -807,7 +807,7 @@ interface GameCtx {
   /** RED FLAG → standing restart: clears the surface, re-grids in race order, re-arms the lights. */
   readonly redFlagRestart: () => boolean;
   /** The day's time-trial plan (js/race/daily-challenge.js). */
-  readonly daily: any;
+  readonly daily: DailyApi;
   /** Friend mini-league API — js/social/paddock.js (#13585). */
   readonly paddock: any;
   /** Fly a flag by script — level 1-3 holds it at least that high; 0 releases it (js/race/race-control.js hold). */
@@ -840,7 +840,10 @@ interface GameCtx {
 
 /** What DrillRegistry.create returns: one drill at a time, launched from the menu. */
 interface DrillHost {
-  launch(id: string): boolean;
+  /** opts.reopen replaces end()'s LEARN lesson reopen (BEAT THE STEWARD: back to the daily picker, #14056). */
+  launch(id: string, variant?: string, opts?: { reopen?: (lesson: string, result: { id: string; result: DrillResult } | null, notice: string) => boolean }): boolean;
+  lastResult(): DrillResult | null;
+  failure(): string;
   field(cars: CarState[], player: CarState): CarState[];
   begin(): boolean;
   end(reason?: string): boolean;
@@ -963,11 +966,39 @@ declare const WeatherArc: GameModuleFactory;
 // js/physics/tyre-model.js — create(env): NOT the ctx (#7896). game.js builds this narrow
 // getter list at the call site; the module reads nothing else from the game.
 type TyreEnv = Pick<GameCtx, "raceTyreWear" | "track" | "session" | "lapsTarget" | "raceWeather"
-  | "weatherArc" | "trackWetness" | "aTop" | "vTop" | "LAT_MAX">;
+  | "weatherArc" | "trackWetness" | "aTop" | "vTop"> & {
+  /** PhysicsConsts.LAT_REF: the fixed lateral scale; a grip (LAT_MAX) retune never moves it. */
+  readonly LAT_REF: number;
+};
 declare const TyreModel: { create(env: TyreEnv): Record<string, unknown> };
 declare const StartLights: GameModuleFactory;
 declare const MarshalPanels: GameModuleFactory;
+/** A scored drill run as DrillRegistry settles it (registry.js settle()): the fields StewardDaily reads. */
+interface DrillResult { id: string; variant: string; medal: string | null; value: number; unit: string; [k: string]: unknown }
 declare const DailyChallenge: GameModuleFactory;
+/** js/race/daily-challenge.js create(G, opts)'s api as G.daily: game() hands back the G façade, StewardDaily's host
+ *  (js/ui/select-daily.js passes daily.game() to StewardDaily.create, #13581). */
+interface DailyApi { game(): GameCtx; isActive(): boolean; stop(): void; [k: string]: any }
+/** The slice of G that StewardDaily.create(host) reads (js/race/steward-daily.js, #13581, #14056). */
+type StewardHost = Pick<GameCtx, "store" | "drills" | "daily" | "announce" | "openTimeTrialPicker">;
+interface StewardPlan { day: string; n: number; id: string; label: string; goal: string }
+interface StewardDay { day: string; id: string; attempts: number; best: number; runs: number[] }
+/** js/race/steward-daily.js (LAZY_UI_PRESETS): BEAT THE STEWARD, one LEARN drill a day scored in stars. */
+declare const StewardDaily: {
+  readonly KEY: string;
+  readonly MAX_ATTEMPTS: number;
+  readonly SCENARIOS: readonly { id: string; label: string; goal: string }[];
+  plan(day?: string): StewardPlan;
+  number(day: string): number;
+  starsOf(medal: string | null | undefined): number;
+  starLine(n: number): string;
+  today(store: StoreApi, day?: string): StewardDay;
+  left(store: StoreApi, day?: string): number;
+  canAttempt(store: StoreApi, day?: string): boolean;
+  bank(store: StoreApi, stars: number, day?: string): (StewardDay & { stars: number }) | null;
+  shareText(store: StoreApi, day?: string): string;
+  create(host: StewardHost): { launch(): Promise<boolean>; plan(): StewardPlan; today(): StewardDay; left(): number; shareText(): string };
+};
 declare const RealRace: GameModuleFactory;
 declare const RealRaceBody: GameModuleFactory;
 declare const FlyingStart: GameModuleFactory;

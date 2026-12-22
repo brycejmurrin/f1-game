@@ -736,6 +736,50 @@ test("an AI lapped car yields to the lapper under green, never under a VSC or sa
   } finally { a.caution({ force: 0 }); a.clearInput(); }
 });
 
+// #14320: the caution cap binds the PLAYER. The cut vmax alone is only an acceleration ceiling (a car
+// above it coasts down to 1.06 × the cap), so the car has to be braked to the cap itself.
+test("the player at full throttle is held to the VSC and safety-car speed", async () => {
+  await startRace();
+  const a = g.apex, G = g.G, p = G.player, L = G.track.total, T = g.sandbox.Tracks, RC = g.sandbox.RaceControl;
+  const DT = 1 / 60;
+  for (const c of G.cars) if (c !== p) c.retired = true;   // a clear road: no tow, no contact
+  let sFlat = 0, best = Infinity;
+  for (let s = 0; s < L; s += 2) {
+    let m = 0; for (let d = 0; d <= 120; d += 4) m = Math.max(m, Math.abs(T.curvature(G.track, (s + d) % L)));
+    if (m < best) { best = m; sFlat = s; }
+  }
+  const limitOf = (level) => {
+    const rule = RC.carRule(level);
+    return G.vTop() * (rule.queue ? RC.scQueueFrac(p, G.cars, L, G.ranked[0], G.vTop(), G.pits.outsideQueue) : rule.cap);
+  };
+  // Every second the car goes back to the straight with the speed it carried, so it never meets a corner.
+  const run = (force) => {
+    a.caution({ force });
+    let v = G.vTop() * 0.9; const trace = [];
+    for (let i = 0; i < 12; i++) {
+      a.jump(sFlat / L, v, 0);
+      g.step(60, DT);
+      v = p.speed; trace.push(v);
+    }
+    assert.equal(a.caution().level, force, "the flag is flying");
+    // Green is still gaining: it only has to be over the limit.
+    if (force) assert.ok(Math.abs(v - trace[trace.length - 2]) < 0.05, `level ${force}: settled (${trace.map((x) => x.toFixed(2)).join(" ")})`);
+    return v;
+  };
+  const margin = G.aTop() * DT;   // one step of full acceleration
+  a.setInput({ throttle: true, steer: 0 });
+  try {
+    const green = run(0);
+    for (const level of [2, 3]) {
+      const v = run(level), limit = limitOf(level);
+      assert.ok(limit > 0 && margin < limit * 0.06, `level ${level}: the margin ${margin.toFixed(3)} is finer than the 6 % coast band of ${limit.toFixed(2)}`);
+      assert.ok(green > limit + margin, `anti-vacuity: under green the player runs ${green.toFixed(2)} m/s, over ${limit.toFixed(2)}`);
+      assert.ok(v <= limit + margin, `level ${level}: ${v.toFixed(2)} m/s is over the ${limit.toFixed(2)} m/s limit`);
+      assert.ok(v > limit * 0.9, `level ${level}: the player still drives at the cap, not parked (${v.toFixed(2)} of ${limit.toFixed(2)} m/s)`);
+    }
+  } finally { a.caution({ force: 0 }); a.clearInput(); }
+});
+
 test("a lapper in the pit lane never blue-flags a car on the road (#10914 G202)", () => {
   const AiDrive = g.sandbox.AiDrive, L = 5000;
   const c = { prog: 1000, x: 0 };

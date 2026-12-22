@@ -17,7 +17,7 @@ const PITCH_MAX   = 0.024;             // ≈1.4° cap
 const ROLL_OMEGA  = 7;                 // rad/s spring rate — cornering lean
 const ROLL_MAX    = 0.055;             // ≈3.1° cap at full lateral grip
 const ROLL_LIM    = 0.075;             // ≈4.3° — the lean PLUS a kerb strike's kick, never more
-const LAT_MAX     = PhysicsConsts.LAT_MAX;  // m/s² cornering grip — the model's own
+const LAT_REF     = PhysicsConsts.LAT_REF;  // m/s² the fixed lateral scale, not the grip
 const HEAVE_OMEGA = 20;                // rad/s (≈3.2 Hz natural freq). Was 12 (≈1.9 Hz) —
 const HEAVE_GAIN  = 0.55;              // gain on ground-velocity impulses. ζ=1 relative
 const HEAVE_AERO_FLOOR = 0.35;         // gain multiplier at FULL downforce. A real car
@@ -171,7 +171,7 @@ function update(c, groundY, dt, ygV, dfFrac, vFrac) {
   // sign is opposite the yaw-rate sign).
   const aLat = c.human ? (c.speed || 0) * (c.yawRateCur || 0)
                           : -(c.speed || 0) * (c.speed || 0) * (c.kCur || 0);
-  const rollT = clamp(aLat / LAT_MAX, -1, 1) * ROLL_MAX;
+  const rollT = clamp(aLat / LAT_REF, -1, 1) * ROLL_MAX;
   crit(s.r, rollT, ROLL_OMEGA, dtc, rollDecay);
 
   // Downforce stiffens the (virtual) suspension: the caller passes the same

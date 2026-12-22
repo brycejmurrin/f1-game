@@ -1616,7 +1616,9 @@ const LANDMARK_PIN = {
   // standing grid; its framing moves on all three (no other shot's plan does).
   // #12815: monza plans re-pinned: the hedge fold skip and MIN_SEP height lattice (nature.js) move the hedge
   // boxes a flyby plan's occlusion samples read.
-  monza: {"lm":"4ed7c983a8c966e3","base":"d743f4e2febf4ce0","bounds":"114593039e686bb1","corners":"7939fa9882da8a4c","anchors":"1e192705d85e8a12","fallback":"126cd7a9f14757f8","plans":"621233bef1eaa745","select":"9381a1e2d9b08f2b"},
+  // #14130: Lesmo 2 widened to R=65 m (path vertices 59-64) shortens the lap 4.3 m, so every
+  // lap-fraction anchor slides along the unchanged road (T7 +12 m, others <=5 m); select unchanged.
+  monza: {"lm":"cad1f2866c66941f","base":"9968ad516a7908ee","bounds":"9ea2ef5913bad641","corners":"a5d1f05c69cf022b","anchors":"113d9f0b0f19f406","fallback":"42ffc4ae25143c4e","plans":"b6351001a90b7abc","select":"9381a1e2d9b08f2b"},
   monaco: {"lm":"c701561676065700","base":"b3740991fffe1ea8","bounds":"f8f8fe58725939aa","corners":"724e744544b67c67","anchors":"b3577f9272e8f0d8","fallback":"e2fa1b64b3bfa086","plans":"2f85e653a9a594b6","select":"9381a1e2d9b08f2b"},
   // #9719: Resited banks move two grandstand bases and one wide2 candidate's
   // visibility score. Landmark order and selected framing stay the same.

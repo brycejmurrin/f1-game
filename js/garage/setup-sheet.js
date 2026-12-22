@@ -1276,16 +1276,17 @@ function buildLiveryOptions(container, team) {
   fitLivSwatches(container, team);
 }
 
-// The FITTED row always shows, whatever the query (#4928); a fold with no hit hides.
-const livHit = (liv, q, cur) => !q || liv.id === cur || ((liv.name || "") + "\n" + liv.id).toLowerCase().includes(q);
+// The FITTED row always shows, whatever the query (#4928), but only a real match counts as a hit (#14111); a fold with no hit hides.
+const livHit = (liv, q) => !q || ((liv.name || "") + "\n" + liv.id).toLowerCase().includes(q);
 function filterLiveries(container, team, cur) {
   const q = String(csLivQuery || "").trim().toLowerCase(), byId = new Map(getLiveries(team).map((l) => [l.id, l]));
   let hits = 0;
   for (const row of container.querySelectorAll(".cs-liv-row")) {
     const card = row.children[0], liv = byId.get(card.dataset.csLivery);
     if (!liv) continue;
-    row.hidden = card.hidden = !livHit(liv, q, cur);
-    if (!card.hidden && liv.id !== cur) hits++;
+    const hit = livHit(liv, q);
+    row.hidden = card.hidden = !hit && liv.id !== cur;
+    if (hit) hits++;
   }
   const fold = container.querySelector("details.cs-liv-factory"), none = container.querySelector(":scope > div.cs-opt-desc");
   if (fold) {

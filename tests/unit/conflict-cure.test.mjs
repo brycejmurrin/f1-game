@@ -205,6 +205,53 @@ test("union: an appended test list keeps the tip's entry then the branch's, with
   assert.equal(js.text, 'const L = [\n  "c",\n  "b",\n];\n');
 });
 
+// #13850: two PRs each append a test at the end of one file. The cure wrote `});,` and dropped the branch's `});`.
+const block = (title, n) => ["", `test("${title}", () => {`, `  const x = [${n}, 2];`, "  assert.deepEqual(x, [", `    ${n},`, "    2,", "  ]);", "});"];
+const HEAD_LINE = "const test = (n, f) => f(), assert = { deepEqual() {} };";
+const parses = (text) => assert.doesNotThrow(() => new Function(text), `does not parse:\n${text}`);
+
+test("union: test blocks both sides appended at the end of a file stay whole, with no added comma (#13850)", () => {
+  const f = at("tests", "unit", "x.test.mjs");
+  const want = [HEAD_LINE, ...block("tip", 1), ...block("mine", 3), ""].join("\n");
+  const r = cureConflictText(f, `${HEAD_LINE}\n${D3(block("mine", 3), [], block("tip", 1))}\n`);
+  assert.deepEqual(r.hand, []);
+  assert.equal(r.text, want, "both blocks byte-identical (so no `;,`), the tip's first");
+  parses(r.text);
+  // One-line statements beside a comma-ended line are no list either.
+  const flat = cureConflictText(f, D3(["const a = 1;", "const b = 2;"], [], ["f(1,", "2);"]));
+  assert.equal(flat.text, "f(1,\n2);\nconst a = 1;\nconst b = 2;");
+  const once = cureConflictText(f, D3(block("same", 1), [], block("same", 1)));
+  assert.equal(once.text, block("same", 1).join("\n"), "identical blocks once");
+});
+
+test("resolveText union fallback: appended blocks stay whole without a diff3 base (#13850)", () => {
+  const text = [HEAD_LINE, "<<<<<<< HEAD", ...block("mine", 3), "=======", ...block("tip", 1), ">>>>>>> tip", ""].join("\n");
+  const r = resolveText(text, "union", at("tests", "unit", "x.test.mjs"));
+  assert.equal(r.text, [HEAD_LINE, ...block("tip", 1), ...block("mine", 3), ""].join("\n"));
+  parses(r.text);
+});
+
+test("union refuses two blocks with the same opening line, in the cure and in the fallback (#13850)", () => {
+  const f = at("tests", "unit", "x.test.mjs");
+  const text = D3([...block("own", 9), ...block("same", 3)], [], block("same", 1));
+  const r = cureConflictText(f, text);
+  assert.equal(r.hand[0].why, 'both sides added a block opening with "test("same", () => {"');
+  assert.equal(r.text, text, "the markers stay for the hand merge");
+  assert.equal(resolveText(text, "union", f).error, 'line 1: both sides added a block opening with "test("same", () => {": a hand merge');
+  assert.equal(resolveText(text.replace(/\|{7} base\n/, ""), "union", f).text, undefined, "no base section: refused too");
+});
+
+test("union: multi-line list items keep their inner lines and get only the comma between them (#13850)", () => {
+  const item = (n, end = "") => ["  {", `    n: ${n}`, `  }${end}`];
+  const r = cureConflictText(at("tools", "x.mjs"), `return [\n${D3([...item(0, ","), ...item(2)], item(0), [...item(0, ","), ...item(1)])}\n];\n`);
+  // Both items open with `{`, so this is a hand merge, not a guess.
+  assert.equal(r.hand[0].why, 'both sides added a block opening with "{"');
+  const named = (n, end = "") => [`  f(${n}, {`, `    n: ${n}`, `  })${end}`];
+  const k = cureConflictText(at("tools", "x.mjs"), `const f = (n) => n;\nreturn [\n${D3([...named(0, ","), ...named(2)], named(0), [...named(0, ","), ...named(1)])}\n];\n`);
+  assert.deepEqual(k.hand, []);
+  assert.deepEqual(new Function(k.text)(), [0, 1, 2]);
+});
+
 test("union: docs and changelog lines appended by both sides keep both; a line both added once", () => {
   const r = cureConflictText(at("docs", "notes", "X.md"), `# h\n${D3(["- shared", "- mine"], [], ["- shared", "- tip, with a comma,"])}\n`);
   assert.equal(r.text, "# h\n- shared\n- tip, with a comma,\n- mine\n", "prose commas untouched, the shared line once");

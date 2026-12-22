@@ -110,7 +110,7 @@ test("pitch and roll are capped and heave saturates below its ceiling", () => {
   for (let i = 0; i < 120; i++) worst = Math.max(worst, Math.abs(api.update(c, 0, DT, i % 2 ? 50 : -50, 0).heave));
   assert.ok(worst > 0.01, "a ground impulse must move the body");
   assert.ok(worst < 0.05, `heave ${worst} reached the ±5 cm rail — the tanh knee is gone`);
-  assert.equal(consts.LAT_MAX > 0, true, "the roll scale is the model's own LAT_MAX");
+  assert.equal(consts.LAT_REF > 0, true, "the roll scale is the model's own LAT_REF");
 });
 
 test("a stalled frame is clamped: dt=10 s behaves like dt=MAX_DT and stays finite", () => {
@@ -162,7 +162,7 @@ test("shared decay preserves the uncached closed-form spring state and body offs
       if (r.ground == null || Math.abs(ground - r.ground) > 1.5) { r.z = { x: 0, v: 0 }; r.ygV = ygV; }
       r.p = spring(r.p, clamp(-c.axEstSm * 0.00095, -0.024, 0.024), 9, dtc);
       const lateral = c.human ? c.speed * c.yawRateCur : -c.speed * c.speed * c.kCur;
-      r.r = spring(r.r, clamp(lateral / consts.LAT_MAX, -1, 1) * 0.055, 7, dtc);
+      r.r = spring(r.r, clamp(lateral / consts.LAT_REF, -1, 1) * 0.055, 7, dtc);
       r.z.v -= (ygV - r.ygV) * 0.55 * (1 - (1 - 0.35) * df);
       r.z = spring(r.z, 0, 20, dtc); r.ygV = ygV; r.ground = ground;
       const pitch = clamp(r.p.x + 0.003 * df, -0.024, 0.024), roll = clamp(r.r.x, -0.075, 0.075);

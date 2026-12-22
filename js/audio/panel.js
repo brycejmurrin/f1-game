@@ -697,7 +697,7 @@ var AudioPanel = (() => {
         const watching = typeof RealRace !== "undefined" && RealRace.status && RealRace.status().watch;
         const p = G.player;
         const raceUnsafe = G.state === "race" && ((G.cautionLevel && G.cautionLevel() !== 0)
-          || (p && ((p.brakeDemand || 0) > 0.15 || Math.abs(p.lateralAccel || 0) > (G.LAT_MAX || 30) * 0.5)));
+          || (p && ((p.brakeDemand || 0) > 0.15 || Math.abs(p.lateralAccel || 0) > PhysicsConsts.LAT_REF * 0.5)));
         if (!battleNow() || !G.soundOn || !battlePreview || watching || raceUnsafe
             || (G.state !== "menu" && !G.paused)
             || (rr() && rr().trafficBusy && rr().trafficBusy())

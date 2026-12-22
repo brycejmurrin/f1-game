@@ -1,6 +1,14 @@
 /* Read-only Career planning cards and explicit local save recovery actions. */
 const CareerPlanningUI = (function () {
   "use strict";
+  // The longer offer fills the slot; the next sponsor cannot start inside it, so the shorter one
+  // leaves its last rounds uncovered (#14110). Finale-cut offers arrive already shortened.
+  function openNote(offers, start) {
+    const lens = offers.map((o) => o.window), short = Math.min(...lens), long = Math.max(...lens);
+    if (short === long) return "Choose before the first weekend; both offers use the same window.";
+    const from = start + short + 1, to = start + long;
+    return `Choose before the first weekend. The ${short}-round offer leaves ${from === to ? `round ${from}` : `rounds ${from}–${to}`} without a sponsor.`;
+  }
   function append({ left, objective, factory, rebuild, onReload, el, row }) {
     // A swapped save (Reload, Adopt) can change the round: re-enter through openCareer so the game's
     // season/trackIdx aliases follow it; a bare rebuild only repaints the hub (#11282 H1).
@@ -57,11 +65,12 @@ const CareerPlanningUI = (function () {
       const n = card("SPONSOR OPTIONS");
       note(n, sp.possible ? "Current target remains achievable." : "TARGET LOST — remaining rounds cannot meet this target.");
       const locked = Career.objectiveLocked() || Career.round() !== sp.start;
-      for (const offer of p.sponsorOffers()) {
+      const offers = p.sponsorOffers();
+      for (const offer of offers) {
         const b = button(n, `${offer.chosen ? "SELECTED · " : ""}${offer.label} · ${offer.pay} cr`, () => { if (p.chooseSponsor(offer.i)) rebuild(); }, locked);
         Dom.paintPressed(b, offer.chosen);
       }
-      note(n, locked ? "Sponsor choice is locked for this window." : "Choose before the first weekend; both offers use the same window.");
+      note(n, locked ? "Sponsor choice is locked for this window." : openNote(offers, sp.start));
       left.appendChild(n);
     }
     const last = p.lastSponsor();

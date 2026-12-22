@@ -425,6 +425,42 @@ const DockLayout = (function () {
   }
 
   let arrangeController;
+
+  /** #14055: each race start (StartLights' "apex:race-start") with a HUD piece painted fully off the safe
+   *  rect (HudArrange.offScreen's rule) offers arrange-open's "Bring into view (N)" as a chip; the tap runs the editor's recovery (recover()
+   *  resolves to its message). Checked in a microtask: startRace shows #hud later in the same synchronous pass. */
+  function raceStartOffer(G, recover) {
+    const hud = G.$("hud");
+    if (!hud) return null;
+    let chip = null, timer = 0;
+    const drop = () => { clearTimeout(timer); if (chip) chip.hidden = true; };
+    function check() {
+      const H = typeof HudLayout !== "undefined" && HudLayout, root = document.documentElement;
+      if (!H?.screenBounds || hud.hidden) return;
+      const b = H.screenBounds(root.clientWidth || innerWidth, root.clientHeight || innerHeight, 0);
+      const n = H.ELEMENTS.filter(([id, , sel]) => {
+        const el = document.querySelector(sel), r = el && !el.closest("[hidden]") && H.maxRect(id, el);
+        return r && r.right > r.left && r.bottom > r.top && !hit(r, b);
+      }).length;
+      if (!n) return drop();
+      if (!chip) {
+        chip = hud.appendChild(document.createElement("button"));
+        chip.type = "button"; chip.id = "hud-offscreen-offer";
+        // #hud is pointer-events: none: a tap target like #hud-mirror-chip (css/ is not this file's).
+        chip.style.cssText = "position:absolute;left:50%;top:calc(var(--sat) + 42%);transform:translateX(-50%);min-height:var(--tap);"
+          + "padding:0 var(--gap);border:0;border-radius:var(--r-md);background:var(--plate-strong);color:var(--text);"
+          + "font-size:var(--fs-micro);font-weight:700;letter-spacing:var(--ls-3);pointer-events:auto";
+        chip.onclick = () => { drop(); Promise.resolve(recover()).then(m => m && G.announce?.(m, 3, "info")); };
+      }
+      chip.textContent = "Bring into view (" + n + ")";
+      chip.setAttribute("aria-label", "Bring into view: " + n + (n === 1 ? " HUD item is" : " HUD items are") + " off screen");
+      chip.hidden = false;
+      clearTimeout(timer); timer = setTimeout(drop, 12000);
+    }
+    // Only a race start or a red-flag restart arms the tape: a resume, lap-retry or jump-in count never does.
+    addEventListener("apex:race-start", () => queueMicrotask(check));
+    return { check, chip: () => chip };
+  }
   function create(G, uiScale, previewControls) {
     Log.info("ui", "DockLayout.create");
     const { $, store } = G;
@@ -610,6 +646,7 @@ const DockLayout = (function () {
       setEditing, finishDraft,
     });
     arrangeController = arrange;
+    raceStartOffer(G, () => arrange?.recover?.());
 
     // BUTTON SHAPE row, injected under BUTTON OPACITY (the shell's node count is
     // at its ceiling, so new SETTINGS chrome is built here, like REPOSITION).
@@ -881,13 +918,15 @@ const DockLayout = (function () {
       arrange.onclick = () => open("hud", arrange);
       display.parentNode.insertBefore(arrange, display.nextSibling);
     }
-    return touch ? { open, close, switchMode } : btn;
+    // #14055: the race-start offer's tap — the HUD editor's own Bring Into View, never beside an open session.
+    const recover = () => session ? "" : loadHud().then(ed => ed ? ed.recoverOffScreen() : "Could not open ARRANGE HUD. Open it from Pause to bring items into view.");
+    return touch ? { open, close, switchMode, recover } : btn;
   }
 
   return Object.freeze({
     KEY, SCHEMES, SIDES, MAX, SHAPE_KEY, SHAPES, DRIVE_LAYOUTS, arrangeDoor,
     requested: () => requested, clampXY, normalize, load, save, apply, isIdentity, emptyScheme, usablePad, create, shapeOf, applyShape, sizeStep,
-    islandSide, islandBounds, islandHudBand, islandWidget, cutoutGuide,
+    islandSide, islandBounds, islandHudBand, islandWidget, cutoutGuide, raceStartOffer,
     openArrange: (mode, opener) => arrangeController?.open(mode, opener),
     cancelArrange: () => arrangeController?.close(false),
   });

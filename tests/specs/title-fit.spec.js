@@ -56,6 +56,52 @@ async function measure(page) {
   return { frames, m };
 }
 
+// #14283 — Bryce, 2026-12-21: "on title screen I want the continue career button to be red to match the
+// career button". CONTINUE wears CAREER's hero: fill, ink, border, icon and sub-line ink compute the same, in
+// the default and the flat title style, on his phone window and his desktop window.
+for (const { viewport, touch } of [{ viewport: LANDSCAPE, touch: true }, { viewport: { width: 1728, height: 1117 }, touch: false }]) {
+  test.describe(`CONTINUE wears the CAREER hero at ${viewport.width}×${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: touch, isMobile: touch });
+    test("CONTINUE's computed fill, ink and border match CAREER's in the default and flat styles", async ({ page }) => {
+      await bootTitle(page);
+      for (const style of ["default", "flat"]) {
+        const got = await page.evaluate(async (s) => {
+          if (s === "default") delete document.documentElement.dataset.titleButtonStyle;
+          else document.documentElement.dataset.titleButtonStyle = s;
+          /** @type {HTMLElement} */ (document.getElementById("mb-continue")).hidden = false;
+          /** @type {HTMLElement | null} */ (document.activeElement)?.blur?.();
+          // The style flip starts colour, background and shadow transitions (train #14314 read them at their start
+          // values: a transparent flat fill, a half-way ink). Read the settled styles: wait for every finite animation
+          // on the three tiles to finish, then one frame.
+          const tiles = ["mb-career", "mb-continue", "mb-daily"].map((id) => /** @type {HTMLElement} */ (document.getElementById(id)));
+          const running = tiles.flatMap((el) => el.getAnimations({ subtree: true }))
+            .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime)));
+          await Promise.all(running.map((a) => a.finished.catch(() => null)));
+          await new Promise((r) => requestAnimationFrame(() => r(null)));
+          const look = (/** @type {string} */ id) => {
+            const el = /** @type {HTMLElement} */ (document.getElementById(id)), cs = getComputedStyle(el);
+            const sub = el.querySelector(".mb-sub"), ico = el.querySelector(".btn-ico");
+            return { bg: cs.backgroundImage, bgc: cs.backgroundColor, ink: cs.color, border: cs.borderTopColor, borderW: cs.borderTopWidth,
+              shadow: cs.boxShadow, sheen: getComputedStyle(el, "::before").backgroundImage,
+              sub: sub && getComputedStyle(sub).color, ico: ico && getComputedStyle(ico).color };
+          };
+          // The colour fill's alpha as painted: computed colours may be oklab(), so let a canvas parse them.
+          const ctx = /** @type {CanvasRenderingContext2D} */ (document.createElement("canvas").getContext("2d", { willReadFrequently: true }));
+          const alpha = (/** @type {string} */ c) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); return ctx.getImageData(0, 0, 1, 1).data[3]; };
+          const tile = getComputedStyle(/** @type {HTMLElement} */ (document.getElementById("mb-daily")));
+          return { career: look("mb-career"), cont: look("mb-continue"), tile: { bg: tile.backgroundImage, bgc: tile.backgroundColor },
+            contAlpha: alpha(getComputedStyle(/** @type {HTMLElement} */ (document.getElementById("mb-continue"))).backgroundColor) };
+        }, style);
+        // The racing hero is a gradient image; the flat hero is a plain, opaque colour (--flat-hero) with no image.
+        if (style === "default") expect(got.cont.bg, `${style}: the hero paints a gradient fill`).not.toBe("none");
+        else expect(got.contAlpha, `${style}: the hero paints an opaque colour fill (${got.cont.bgc})`).toBe(255);
+        expect({ bg: got.cont.bg, bgc: got.cont.bgc }, `${style}: the hero fill differs from an ordinary tile's (DAILY)`).not.toEqual(got.tile);
+        expect(got.cont, `${style}: ${JSON.stringify(got)}`).toEqual(got.career);
+      }
+    });
+  });
+}
+
 for (const geo of GEOS) {
   test.describe(`title fit ${geo.name}`, () => {
     test.use({ viewport: { width: geo.w, height: geo.h }, hasTouch: true, isMobile: true });
