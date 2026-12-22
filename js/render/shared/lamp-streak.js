@@ -31,7 +31,7 @@
 //
 // The JS half (pick, pack, fade) and streak(), the scalar reference of the TSL
 // node tslBind() builds for TLX tsl-lit.js (TLX only for now: GLX/WGX parity is
-// a follow-up). tests/unit/puddles.test.mjs §LAMP STREAKS samples both. Render
+// a follow-up). tests/unit/puddles.test.mjs §LAMP STREAKS samples the JS half and checks the node's build. Render
 // only: no physics reads it.
 const LampStreak = (function () {
   const K = Object.freeze({
@@ -103,8 +103,17 @@ const LampStreak = (function () {
   // ── per-frame pick + pack ────────────────────────────────────────────────
   const _pick = [];          // [score, offset, ahead] triples, reused
   const _view = new Float64Array(4);   // unit view direction and its eye offset
-  /** View direction from frame.invViewProj: the env probe swaps frame.viewProj for
-   *  a cube face and runs this same update, and only the camera's view may pick. */
+  /** An env-probe face? It swaps frame.viewProj and eye, not invViewProj, so the pair
+   *  stops being inverses. Not the camera's view: it must not pick or use up the dt. */
+  function probeFace(f) {
+    const v = f && f.viewProj, m = f && f.invViewProj;
+    if (!v || !m) return false;
+    const at = (a, i, x, y, z, w) => a[i] * x + a[i + 4] * y + a[i + 8] * z + a[i + 12] * w;
+    const x = at(m, 0, 0.5, 0.5, 0.5, 1), y = at(m, 1, 0.5, 0.5, 0.5, 1), z = at(m, 2, 0.5, 0.5, 0.5, 1), w = at(m, 3, 0.5, 0.5, 0.5, 1);
+    const cw = at(v, 3, x, y, z, w);
+    return !(Math.abs(at(v, 0, x, y, z, w) / cw - 0.5) < 0.05 && Math.abs(at(v, 1, x, y, z, w) / cw - 0.5) < 0.05);
+  }
+  /** View direction and eye offset from frame.invViewProj. */
   function _setView(m, ex, ey, ez) {
     if (!m) return false;
     const w0 = 1 / m[15], w1 = 1 / (m[15] + 0.5 * m[11]);
@@ -150,11 +159,11 @@ const LampStreak = (function () {
   }
   let _nLamps = 0;           // how many of select()'s last picks are lamps
   const _tgt = new Float32Array(K.MAX * 8), _used = new Uint8Array(K.MAX);
+  function _take(B, i, t) { for (let c = 0; c < 8; c++) B[i * 8 + c] = _tgt[t * 8 + c]; _used[t] = 1; }
   /** Slots s0..s1 follow this frame's picks t0..t1 (in _tgt): a light keeps its
    *  slot while picked, else fades out where it was; a slot at 0 takes a new one. */
   function _follow(st, s0, s1, t0, t1, tol, dt) {
     const B = st.slot, lv = st.lv;
-    const take = (i, t) => { for (let c = 0; c < 8; c++) B[i * 8 + c] = _tgt[t * 8 + c]; _used[t] = 1; };
     _used.fill(0, t0, t1);
     for (let i = s0; i < s1; i++) {
       if (!(lv[i] > 0)) continue;
@@ -164,22 +173,24 @@ const LampStreak = (function () {
         const o = t * 8, d = _used[t] ? Infinity : Math.hypot(_tgt[o] - B[b], _tgt[o + 1] - B[b + 1], _tgt[o + 2] - B[b + 2]);
         if (d < bd) { bd = d; best = t; }
       }
-      if (best >= 0) { take(i, best); lv[i] = Math.min(1, lv[i] + dt / K.IN_S); }
+      if (best >= 0) { _take(B, i, best); lv[i] = Math.min(1, lv[i] + dt / K.IN_S); }
       else lv[i] = Math.max(0, lv[i] - dt / K.OUT_S);
     }
     for (let i = s0, t = t0; i < s1; i++) {
       if (lv[i] > 0) continue;
       while (t < t1 && _used[t]) t++;
       if (t >= t1) break;
-      take(i, t); lv[i] = Math.min(1, dt / K.IN_S);
+      _take(B, i, t); lv[i] = Math.min(1, dt / K.IN_S);
     }
   }
   /** Fill st.buf (compact, slot level applied) from the frame; return the count. */
   function _pack(st, frame, nLamps, dt) {
     const e = frame.eye, ex = e ? e[0] : 0, ey = e ? e[1] : 0, ez = e ? e[2] : 0;
-    // Metres a tail-light can move in a frame: cars are never this close nose to tail at a big dt.
+    // Metres a tail-light can move in a frame, capped so a long frame does not match the next car.
     st.tol = 1.5 + 100 * Math.min(dt, 0.05);
-    if (!(Math.hypot(ex - st.ex, ey - st.ey, ez - st.ez) < K.CUT)) { dt = Infinity; st.lv.fill(0); }
+    // A cut snaps; so does a move under a held clock (__apex.renderClock), where no fade can run.
+    const moved = Math.hypot(ex - st.ex, ey - st.ey, ez - st.ez);
+    if (!(moved < K.CUT) || (dt === 0 && moved > 0.01)) { dt = Infinity; st.lv.fill(0); }
     st.ex = ex; st.ey = ey; st.ez = ez;
     const n = select(frame, e, nLamps, K.TAILS, _tgt, st), nL = _nLamps;
     _follow(st, 0, K.LAMPS, 0, nL, 0.5, dt);
@@ -251,6 +262,7 @@ const LampStreak = (function () {
     U.streakL = uniformArray(v4); U.streakN = uniform(0.0); U.streakW = uniform(0.0);
     const st = state();
     function sync(frame) {
+      if (probeFace(frame)) return;
       const T = frame && frame.tune;   // the resolved WET MIRROR knob; absent → the shipped def (on)
       update(st, frame, mobile, null, T && T.ssrWetMul != null ? T.ssrWetMul : null);
       const b = st.buf;
@@ -287,6 +299,6 @@ const LampStreak = (function () {
     return { sync, node, state: st };
   }
 
-  return { K, ssrStrength, fade, knobScale, facing, lampLevel, wetMask, lobe, streak, select, state, update, tslBind };
+  return { K, ssrStrength, fade, knobScale, facing, lampLevel, probeFace, wetMask, lobe, streak, select, state, update, tslBind };
 })();
 Object.freeze(LampStreak);

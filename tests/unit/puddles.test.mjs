@@ -426,15 +426,17 @@ test("pick continuity: at 80 m/s past a lamp row, no lamp's level jumps when the
   assert.ok(worst < 0.25 * peak, `largest one-frame step is ${(worst / peak).toFixed(3)} of the peak level`);
 });
 
-test("pick: near-equal lamps do not trade slots, a camera cut snaps, the env probe's face matrix is ignored", () => {
+test("pick: near-equal lamps do not trade slots, a camera cut and a held clock snap", () => {
   const five = [0, 1, 2, 3, 4].flatMap((i) => rec(i * 4 - 8, 8, 40, LAMP_L, 1, 1));
   const at = driver(five), first = [...at(0, 0).keys()].sort();
   for (let i = 1; i < 60; i++) { five[4 * 15 + 3] = LAMP_L * (i % 2 ? 1.1 : 0.9); assert.deepEqual([...at(0, i / 60).keys()].sort(), first); }
   const two = [...rec(0, 8, 40, LAMP_L, 1, 1), ...rec(0, 8, 540, LAMP_L, 1, 1)], cut = driver(two);
   cut(0, 0);
   assert.equal(cut(500, 1 / 60).get("0|540"), Math.fround(Math.fround(LAMP_L) * (LS.lampLevel(LAMP_L) / LAMP_L)), "full level on the frame after a cut");
-  const probe = driver(two, { viewProj: M4.ident() }), main = driver(two);
-  assert.deepEqual([...probe(0, 0)], [...main(0, 0)]);
+  // __apex.renderClock holds frame.time: a moved camera must not keep the old view's lamps.
+  const held = driver([...rec(3, 8, 20, LAMP_L, 1, 1), ...rec(3, 8, 60, LAMP_L, 1, 1)]); held(0, 0);
+  assert.deepEqual([...held(25, 0).keys()], ["3|60"]);
+  assert.ok(held(25, 0).get("3|60") > 0);
 });
 
 test("pick: lamps behind the camera take no slot, and the one just passed fades out", () => {
@@ -534,6 +536,27 @@ test("TLX lit: the streak uniform nodes are registered, follow the wet-night inp
   lit.updateFrame({ ...frame, lights: rec(99, 8, 99, 5, 5, 5), glowLights: null, tailStart: 1, time: 1.05 }, true);
   assert.equal(U.streakN.value, 2, "a mirror frame leaves the main view's streaks alone");
   assert.equal(U.streakL.array[0].z, 20);
+  // Rear-view mirror on: tlx.js mirrorBegin runs updateFrame(frame, true), then begin() runs updateView(frame, false) alone.
+  const wm = { ...frame, glowLights: null, wetness: 0.9 };
+  for (let t = 1.1; t <= 2; t += 0.05) { wm.time = t; wm.lights = rec(5, 8, 33, 1, 1, 1); wm.tailStart = 1; lit.updateFrame(wm, true); lit.updateView(wm, false); }
+  assert.equal(U.streakN.value, 1, "mirror on: the streaks still follow the main view");
+  assert.equal(U.streakL.array[0].z, 33);
+  wm.tune = { ssrWetMul: 0 };
+  for (let t = 2; t <= 3; t += 0.05) { wm.time = t; lit.updateFrame(wm, true); lit.updateView(wm, false); }
+  assert.equal(U.streakW.value, 0, "mirror on: WET MIRROR 0 still turns them off");
+  // An env-probe face (tlx.js envFaceBegin) swaps viewProj and eye, keeps invViewProj: it must not pick, nor use up the dt.
+  const inv = lookZ(0), vp = M4.ident(); M4.invertTo(vp, inv);
+  const main = { ...wm, tune: null, eye: [0, 1.5, 0], viewProj: vp, invViewProj: inv, lights: rec(0, 8, 30, 1, 1, 1) };
+  for (let t = 3.1; t <= 4; t += 0.05) { main.time = t; lit.updateFrame(main); }
+  assert.equal(U.streakN.value, 1, "the camera's own viewProj / invViewProj pair is not taken for a face");
+  const level = U.streakL.array[1].x; assert.ok(level > 0);
+  for (const [i, z] of [[1, 31], [2, -30], [3, 500]]) {   // looking back, or a TV camera 500 m away
+    main.time = 4 + i / 60;
+    lit.updateFrame({ ...main, eye: [0, 1, z], viewProj: (() => { const m = M4.ident(); M4.invertTo(m, lookZ(z)); return m; })() });
+    assert.equal(U.streakL.array[1].x, level);
+    lit.updateFrame(main);
+    assert.equal(U.streakL.array[1].x, level, "no flicker on a probe frame");
+  }
   frame.wetness = 0;
   for (let t = 1; t <= 2; t += 0.05) { frame.time = t; lit.updateFrame(frame); }
   assert.equal(U.streakN.value, 0); assert.equal(U.streakW.value, 0, "dry: the block's uniform gate is shut");
@@ -545,6 +568,6 @@ test("TLX lit: the streak uniform nodes are registered, follow the wet-night inp
   renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
   const b = new THREE.WGSLNodeBuilder(m, renderer);
   b.scene = scene; b.camera = cam; b.build();
-  assert.ok(b.fragmentShader.length > 0);
+  assert.match(b.fragmentShader, /smoothstep\(\s*0\.0,\s*0\.35,\s*dot\(/, "facing() is in the node: a lamp behind the mirror ray adds nothing");
   g.dispose(); m.material.dispose(); renderer.dispose();
 });

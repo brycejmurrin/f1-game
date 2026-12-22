@@ -447,7 +447,6 @@
     }
     function updateFrame(frame, mirror) {
       updateFrameShared(frame);
-      if (LSB && !mirror) LSB.sync(frame);   // the main view's lights only: a mirror frame has its own cull
       updateView(frame, mirror);
     }
     function updateFrameShared(frame) {
@@ -509,6 +508,7 @@
       U.envStr.value = 0; if (U.envWorld) U.envWorld.value = 0;   // M9: begin() setEnvStr overwrites both; a probe face never does, so a stale envWorld samples the black dummy
     }
     function updateView(frame, mirror) {
+      if (LSB && !mirror) LSB.sync(frame);   // the main view's lights only. Here, not in updateFrame: with the mirror on, begin() runs this half alone (#14361)
       const T = (frame && frame.tune) || null;
       _tuneT = T;
       const k = _tk;
