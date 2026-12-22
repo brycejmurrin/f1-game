@@ -9,7 +9,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
@@ -22,7 +22,7 @@ const FLAT_CAP = JSON.parse(
 ).flatCoplanar.dijon ?? 0; // The ground audit omits circuits with a zero cap.
 
 function auditDijon() {
-  const out = execFileSync(
+  const r = spawnSync(
     process.execPath,
     [
       path.join(ROOT, "tools", "track", "audit-circuit.cjs"),
@@ -33,7 +33,11 @@ function auditDijon() {
     ],
     { cwd: ROOT, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 },
   );
-  return JSON.parse(out);
+  // Exit 1 is a failed check: its name and numbers are in stdout. A kill or crash leaves only the signal or stderr.
+  assert.equal(r.status, 0, `audit-circuit exit ${r.status}, signal ${r.signal}, error ${r.error?.message ?? "none"}
+stdout: ${r.stdout}
+stderr: ${r.stderr}`);
+  return JSON.parse(r.stdout);
 }
 
 // The pre-#3348 saturating caps. Later trains ratchet the baselines lower
