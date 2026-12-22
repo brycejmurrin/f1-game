@@ -452,9 +452,12 @@ const Paddock = (function () {
         const copyBtn = Dom.el("button", "sel-chip", I18n.t("paddock.copyInvite", null, "COPY INVITE LINK"));
         copyBtn.type = "button";
         copyBtn.onclick = () => {
-          ApexClipboard.write(link.url || link.code).then((ok) => {
-            copyBtn.textContent = ok ? I18n.t("results.copied", null, "COPIED") : (link.url || link.code);
-          }, () => { copyBtn.textContent = link.url || link.code; });
+          const text = link.url || link.code;
+          ApexClipboard.write(text).catch(() => false).then((ok) => {
+            copyBtn.textContent = ok ? I18n.t("results.copied", null, "COPIED") : I18n.t("paddock.copyInvite", null, "COPY INVITE LINK");
+            status.textContent = ok ? "" : text;   // selectable there (css/paddock.css), not in a button
+            if (!ok) status.scrollIntoView?.({ block: "nearest" });   // the button can be on screen without it
+          });
         };
         dlg.appendChild(copyBtn);
       }
@@ -464,12 +467,17 @@ const Paddock = (function () {
       const importBtn = Dom.el("button", "sel-chip", I18n.t("paddock.import", null, "IMPORT RESULT CODE"));
       importBtn.type = "button";
       const importStatus = Dom.el("p", "adv-help");
+      importStatus.id = "paddock-import-status";
       importStatus.setAttribute("role", "status");
       importBtn.onclick = () => {
         const res = paddock.importCode(importIn.value);
-        importStatus.textContent = res.ok ? I18n.t("paddock.updated", null, "Table updated.")
-          : res.reason === "not-joined" ? I18n.t("paddock.notJoined", null, "Join that league first: open its invite link.") : I18n.t("paddock.codeBad", null, "That code is incomplete or invalid.");
-        if (res.ok) paint(G, paddock);
+        if (res.ok) {
+          paint(G, paddock);
+          // The repaint replaced importStatus. Its new copy, not #paddock-status: that one is scrolled away on a phone.
+          document.getElementById("paddock-import-status").textContent = I18n.t("paddock.updated", null, "Table updated.");
+          return;
+        }
+        importStatus.textContent = res.reason === "not-joined" ? I18n.t("paddock.notJoined", null, "Join that league first: open its invite link.") : I18n.t("paddock.codeBad", null, "That code is incomplete or invalid.");
       };
       dlg.append(importIn, importBtn, importStatus);
       dlg.appendChild(Dom.el("div", "sel-label", I18n.t("paddock.thisWeek", null, "THIS WEEK")));
