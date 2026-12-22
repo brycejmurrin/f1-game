@@ -5497,18 +5497,15 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // the larger radius the line buys), off it the road's — so a car fighting
     // off-line is slower through the corner, as a real one is. Or on the line 0.4 s back: through fast esses
     // the yaw budget trails the line by 2-6 m at 245 km/h, and read as off-line it braked for the road (#8470).
-    // A car that CROSSED the line in those 0.4 s is on it too: HARD swings 3.2 m to 1.7 m across it at the Ascari exit
-    // and braked 175 -> 157 km/h for the road there (#14132).
-    const lnE = TrackLine.at(track, c.s).x - c.x, lnB = TrackLine.at(track, c.s - c.speed * 0.4).x - c.x;
-    const onLine = Math.abs(lnE) < 1.5 || Math.abs(lnB) < 1.5 || lnE * lnB < 0;
+    // CROSSING it in those 0.4 s counts too: HARD swung 3.2 m to 1.7 m across at the Ascari exit and braked for the road (#14132).
+    const e0 = TrackLine.at(track, c.s).x - c.x, e1 = TrackLine.at(track, c.s - c.speed * 0.4).x - c.x, onLine = e0 * e1 < 0 || Math.min(Math.abs(e0), Math.abs(e1)) < 1.5;
     // EVERY NODE, NODE-ALIGNED — not every 14 m from the car. A 14 m stride
     // anchored on c.s slid across the 4 m curvature nodes as the car moved, so
     // the sample set (and the min over it) changed every frame and the brake
     // target stepped: throttle/brake chatter at every corner entry. Anchored
     // on the nodes, the window gains one node ahead and drops one behind per
     // node travelled, and the target moves as smoothly as the LUT.
-    const dsN = track.total / track.n;
-    const directLook = look / dsN + 2 <= AI_LOOK_CAP;   // conservative capacity bound; unusual dense tracks retain the pooled path
+    const dsN = track.total / track.n, directLook = look / dsN + 2 <= AI_LOOK_CAP;   // conservative capacity bound; unusual dense tracks retain the pooled path
     if (!directLook) AiDrive.beginLook();
     // FROM THE CAR, not 12 m ahead of it. The old floor meant the nearest
     // sample sat 12 m away, and brakeTarget's entry speed for a sample is
@@ -5540,8 +5537,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
       const kk = Tracks.curvature(track, ss);
       const ak = Math.abs(kk);
       if (ak > kMax) kMax = ak;
-      const lkV = onLine ? TrackLine.pathK(track, ss) : kk;
-      const line = onLine ? TrackLine.at(track, ss) : null;
+      const lkV = onLine ? TrackLine.pathK(track, ss) : kk, line = onLine && TrackLine.at(track, ss);
       // Positive relative bank supports this turn (+k is left, +roll raises the right edge).
       const lkB = Math.sign(lkV) * Tracks.bankAngle(track, ss, line ? line.x * line.w : 0);
       const lkM = AiDrive.bankGrip(lkB);

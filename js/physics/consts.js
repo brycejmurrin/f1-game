@@ -288,7 +288,7 @@ window.PhysicsConsts = {
     // every grid, including an ordinary duel's, still sits under the ceiling
     // this comment describes.
     // corner 1.072 = sqrt(PLAYER_GRIP): the player's envelope, never past it (AiDrive.diffCorner).
-    hard:   { ai: 1.030, band: 0.02, corner: 1.072, err: 1.0 },  // band was 0.03 — smarter OT/ERS/brake cuts rubber-band need
+    hard:   { ai: 1.03, band: 0.02, corner: 1.072, err: 1 },  // band was 0.03 — smarter OT/ERS/brake cuts rubber-band need
   },
 };
 // The fixed physics step. game.js's accumulator (PHYS_DT) runs on it and the
