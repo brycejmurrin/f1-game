@@ -449,6 +449,18 @@ const DrivingCoachBody = (function () {
         if (choice) { choice.disabled = !canPractice(); choice.onclick = () => { if (canPractice()) setPracticeGoal(mode); }; }
       }
     }
+    // The report's two corners (#14114): the biggest loss, then the strongest gain worth repeating (0.20s or more),
+    // else the second corner. When every corner is a gain the biggest leads. `segments` is sorted most-lost first;
+    // compare the hundredths the driver reads, so 0.20s on screen is always 0.20s here.
+    function lapCorners(segments) {
+      const cs = r => Math.round(Number(r.lost.toFixed(2)) * 100), first = segments[0];
+      const gains = segments.filter(r => cs(r) < 0).sort((a, b) => cs(a) - cs(b));
+      if (!gains.length || cs(gains[0]) > -20) return (gains.length === segments.length ? gains : segments).slice(0, 2)
+        .map(r => "Turn " + r.turn + " " + (r.lost >= 0 ? "+" : "") + r.lost.toFixed(2) + "s").join(", ");
+      const gained = r => "Turn " + r.turn + " (" + (-r.lost).toFixed(2) + "s gained)";
+      return cs(first) > 0 ? "Focus on Turn " + first.turn + " (" + first.lost.toFixed(2) + "s lost). Repeat " + gained(gains[0])
+        : "Repeat " + gains.slice(0, 2).filter(r => cs(r) <= -20).map(gained).join(" and ");
+    }
     function paint() {
       paintProgress();
       SettingRow.paint($("pm-coach"), enabled ? "on" : "off");
@@ -470,7 +482,7 @@ const DrivingCoachBody = (function () {
         // a driver improves nothing.
         : "Last lap: " + (lapReport.total >= 0 ? lapReport.total.toFixed(2) + "s slower than" : Math.abs(lapReport.total).toFixed(2) + "s faster than")
           + " your best, measured corner by corner. "
-          + lapReport.segments.slice(0, 2).map(r => "Turn " + r.turn + " " + (r.lost >= 0 ? "+" : "") + r.lost.toFixed(2) + "s").join(", ")
+          + lapCorners(lapReport.segments)
           + ". Each figure covers the corner and the straight after it, because exit speed is paid for at the apex.";
       if (coachSummary) coachSummary.textContent = coaching.total ? coaching.total + " tip" + (coaching.total === 1 ? "" : "s")
         + " recorded this session. " + coaching.counts.map(r => r.label + ": " + r.count).join(" · ") + "."
