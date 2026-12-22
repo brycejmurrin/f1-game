@@ -387,6 +387,32 @@ test("Profile boundary rejects duplicates and bad ids and enforces the saved-pro
   assert.equal(studio.profiles().length, 12); assert.equal(studio.saveProfile("Overflow").reason, "limit");
 });
 
+test("normalizeProfiles: the stub and the body clean saved looks the same way (#14406)", () => {
+  const dock = vm.runInNewContext(fs.readFileSync(absSrc("js/ui/dock-layout.js"), "utf8") + "\nDockLayout", {}, { filename: absSrc("js/ui/dock-layout.js") });
+  const { studio, body } = load({}, true, false, undefined, { HudLayout: { migrate: v => ({ standard: v.standard }), apply() {} },
+    DockLayout: dock, SettingsExport: { normalizePlacement: v => v } });
+  const LAYOUT = ["hudLayout", "dockLayout", "hudBtnShape", "screenPlacement"];
+  const row = (id, extra = {}) => ({ id, name: id, values: {}, ...extra });
+  for (const [who, clean] of [["stub", studio.normalizeProfiles], ["body", body.normalizeProfiles]]) {
+    const ids = raw => plain(clean(raw)).map(p => p.id);
+    assert.deepEqual(plain(clean({ id: "a" })), [], who + ": not a list");
+    assert.deepEqual(plain(clean([row("a", { name: "First" }), row("a", { name: "Second" }), row("b")])).map(p => p.name), ["First", "b"], who + ": the first of a duplicate id wins");
+    assert.deepEqual(ids([row("<script>"), row(""), row("x".repeat(65)), row(7), null, row("ok-1")]), ["ok-1"], who + ": bad ids dropped");
+    assert.deepEqual(plain(clean([row("a", { name: "  " + "n".repeat(50) }), row("b", { name: " " })])).map(p => p.name), ["n".repeat(40)], who + ": name trimmed, cut to 40, blank dropped");
+    const many = Array.from({ length: 14 }, (_, i) => row("p" + i));
+    assert.deepEqual(ids(many), many.slice(0, 12).map(p => p.id), who + ": first 12 only");
+    const [bare, noValues, full] = clean([row("bare", { values: { uiTheme: "light", steering: "pro" } }), { id: "none", name: "None" },
+      row("full", { values: { hudLayout: null, dockLayout: null, hudBtnShape: "square", screenPlacement: null } })]);
+    assert.equal(bare.values.uiTheme, "light"); assert.equal("steering" in bare.values, false);
+    for (const k of LAYOUT) {
+      assert.equal(k in bare.values, false, who + ": " + k + " absent from the saved look stays absent");
+      assert.equal(k in noValues.values, false, who + ": " + k + " with no values at all");
+      assert.equal(k in full.values, true, who + ": " + k + " present in the saved look is kept");
+    }
+    assert.equal(full.values.hudBtnShape, "square");
+  }
+});
+
 test("Scene events and independent background motion respect OS reduce and unsubscribe", () => {
   const { studio } = load({}, true, true); assert.deepEqual(plain(studio.scene()), { mode: "static", motion: "ambient" });
   const changes = []; const stop = studio.onSceneChange((v) => changes.push(plain(v)));
