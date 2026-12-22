@@ -108,25 +108,20 @@
     // ONE base node per shadow map; the PCF taps are its .sample() clones. With
     // vendor patch 10 the clones share the base's flipY uniform, so a map's 4-8
     // taps cost one per-object update on three's WebGL2 backend, not one each.
-    // setUpdateMatrix(false): the taps pass explicit UVs, never the uv matrix.
-    const shadowMapNode = (tex) => texGroup(texture(tex).setUpdateMatrix(false));
+    const shadowMapNode = (tex) => texGroup(texture(tex));
     // B14 (perf hunt 3 R2, lane TLX-2) — THE LIT TEXTURES IN renderGroup. Each sat in three's per-object
     // group, so every render object of every pass walked ~8-11 texture bindings; in the shared group the
     // first object of a render() call does it (vendor PATCHES.md §13 makes a texture binding keyable there
     // and lets .sample()/.compare() clones keep the group). Every .value swap here (setEnvCube around a
     // probe face, setMaterialMaps, updateFrame's setLampBake) lands between render() calls. Rides
-    // SHARED_UNIFORMS' ctx switch; apex26.tlxSharedTex=0 restores the per-object textures alone.
-    function texGroup(n) { return SHARED_TEX && n ? n.setGroup(renderGroup) : n; }
+    // SHARED_UNIFORMS' ctx switch; apex26.tlxSharedTex=0 restores the per-object textures alone. No uv matrix (#14462):
+    // every tap passes explicit coordinates. three's clone() drops the flag, so a textureLoad / blocker tap repeats it.
+    function texGroup(n) { if (n) n.setUpdateMatrix(false); return SHARED_TEX && n ? n.setGroup(renderGroup) : n; }
 
-    // r184 NodeMaterial.customProgramCacheKey() hashes child-node ids, and
-    // MeshBasicNodeMaterial.lights defaults TRUE. setup() mints a fresh
-    // wrapper graph on every NodeBuilder miss, the key changes, the next
-    // mesh misses again — a Monza load compiled 593 unique vertex programs
-    // whose GLSL differed only in `NodeUniforms<id>` names (measured
-    // 2026-08-17, ~60 s inside getProgramParameter). We do not use three's
-    // lights (colorNode is the whole shader). A stable key + lights=false
-    // lets the node-builder cache hit across every mesh that shares a
-    // program family (lit vs lit-chunked).
+    // three's customProgramCacheKey() hashes child-node ids and setup() mints a fresh wrapper graph on every
+    // NodeBuilder miss, so each mesh missed again: a Monza load compiled 593 unique vertex programs differing only
+    // in `NodeUniforms<id>` names (2026-08-17, ~60 s). A stable key + lights=false (colorNode is the whole shader)
+    // lets the cache hit across every mesh of a program family (lit vs lit-chunked).
     function pinProgram(m, key) {
       m.lights = false;
       // Lit already does its own fog / albedo. three's NodeMaterial fog
@@ -153,18 +148,11 @@
     // Independent of initial post success: retry may create that target later.
     // setSsrMrt arms compatible passes only; canvas alpha remains real opacity.
     const SSR_TAG = !!ctx.ssrTag;
-    // M9: the live env-probe cube (tlx.js CubeRenderTarget.texture), bound at
-    // factory time. Null (no probe target) keeps the analytic-gradient mirror
-    // ONLY — the pre-M9 look. A JS-level guard, so the cube fetch is absent
-    // from the compiled program when there's no cube (no dummy binding needed).
-    // ONE shared cube node across every material variant (like the U.* uniform
-    // nodes): tlx.js swaps its .value to a black dummy cube while rendering
-    // INTO the probe (the env pass draws glass, an envSurface — sampling the
-    // live cube there would be a texture feedback loop; GLX's dummy-cube guard,
-    // js/render/glx/glx.js). cubeTexture(base, dir, lod) clones per use with
-    // referenceNode = base (three.js CubeTextureNode), so the swap covers
-    // every variant. CubeTextureNode has no .uv() — that is a 2D TextureNode
-    // setter and threw on every chrome/env surface.
+    // M9: the live env-probe cube (tlx.js CubeRenderTarget.texture), bound at factory time; null compiles the cube
+    // fetch out and keeps the analytic-gradient mirror only. ONE shared node across every material variant: tlx.js
+    // swaps its .value to a black dummy while rendering INTO the probe (sampling the live cube there is a feedback
+    // loop), and cubeTexture(base, dir, lod) clones with referenceNode = base, so the swap covers every variant.
+    // CubeTextureNode has no .uv(): that is a 2D TextureNode setter and threw on every chrome/env surface.
     const ENV_CUBE = ctx.envCube || null;
     // The base carries a constant direction: every tap is a clone with its own
     // R, but the builder still sets the base up (the clones' referenceNode),
@@ -317,25 +305,18 @@
     // bleed). volW/glareW are godray/glow-pass fields — not consumed here.
     // dir.w = LIVE-ONLY (LampBake.liveOnlyAt: a lamp left out of the bake, so
     // it gets no step-aside); a vec3 array pads to vec4 anyway, so it is free.
+    const MD_HEX_IDS = [8, 9, 11, 16];   // the hex-tiled MAT ids (mdHex)
     const lampPos = Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3());
     const lampCol = Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3());
     const lampDir = Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0, -1, 0, 0));
     const lampGeo = Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(1, 0.8, 0.5, 0));
     U.lampPos = uniformArray(lampPos);
-    // BAKED MATERIALS (TUNE_DEFS matTexMix, shipped 1.0 — the pack ships ON)
-    // + per-layer world tile size. 17 entries so the array is indexable by MAT
-    // id directly; 0 means "this material has no baked layer" and every sample
-    // site tests it first.
-    // WAS 0.0, on both this declaration and the updateFrame fallback below,
-    // while TUNE_DEFS and the glx.js bindMaterialMaps() call both defaulted to
-    // 1.0. A frame arriving with no `tune` object — or with matTexMix absent
-    // from it — therefore rendered pure procedural on TLX and baked on GLX
-    // from the same input, breaking the rule stated in the `frame` contract of
-    // js/render/gfx.js that a backend's defaults MUST mirror TUNE_DEFS.
-    // Defaulting ON is safe with no pack: matTexScale stays all-zero and every
-    // sample site gates on it (and MAT_MAPS absent compiles none of this in).
+    // BAKED MATERIALS (TUNE_DEFS matTexMix 1.0) + per-layer world tile size, 17 entries so MAT ids index it directly;
+    // 0 = no baked layer, and every sample site tests it first, so 1.0 is safe with no pack. This default and
+    // updateFrame's fallback MUST mirror TUNE_DEFS (the `frame` contract in js/render/gfx.js).
     U.matTexMix = uniform(1.0);
     U.matTexScale = uniformArray(Array(17).fill(0));
+    if (ctx.detail && ctx.detail.matDetail) for (const id of MD_HEX_IDS) U[`matMean${id}`] = uniform(new THREE.Vector4());   // setMatMeans; four members of the shared block, not a uniformArray: each array is a binding, and WebGPU's default limit is 12 per stage
     U.lampCol = uniformArray(lampCol);
     U.lampDir = uniformArray(lampDir);
     U.lampGeo = uniformArray(lampGeo);
@@ -371,20 +352,13 @@
       U.garageCentre = uniform(new THREE.Vector3());
     }
     if (ENV_ALL) U.envWorld = uniform(0.0);   // envAll: 1 while the live probe is sampleable (setEnvStr's 2nd arg)
-    // SHARED FRAME BLOCK. Every member of U is written once per frame/pass
-    // (updateFrame, setLampGrid, setEnvStr, setMaterialMaps) and never per
-    // draw, so it belongs in three's render group: ONE uniform buffer per
-    // material program, updated once per renderer.render(), instead of one
-    // per render object updated per object per pass. A LOOP, not per-line
-    // edits: three's _getBindGroup shares a group only when EVERY binding in
-    // it carries the identical groupNode — and the group also holds three's
-    // own camera uniforms — so a single omitted member would silently demote
-    // camera + U back to per-object clones. renderGroup (once per render
-    // call), not frameGroup: TLX renders the shadow maps, the optional env
-    // faces and the scene in separate render() calls with updateFrame between
-    // them. apex26.tlxSharedUniforms=0 (ctx.sharedUniforms=false) restores the
-    // per-object layout for an A/B; UniformArrayNode → BufferNode → UniformNode,
-    // so the lamp arrays take setGroup too.
+    // SHARED FRAME BLOCK. Every member of U is written once per frame/pass (updateFrame, setLampGrid, setEnvStr,
+    // setMaterialMaps), never per draw, so it belongs in three's render group: ONE uniform buffer per material
+    // program, updated once per renderer.render(). A LOOP, not per-line edits: _getBindGroup shares a group only when
+    // EVERY binding carries the identical groupNode, so one omitted member would silently demote camera + U back to
+    // per-object clones. renderGroup, not frameGroup: the shadow maps, env faces and scene are separate render()
+    // calls with updateFrame between them. apex26.tlxSharedUniforms=0 (ctx.sharedUniforms=false) restores the
+    // per-object layout for an A/B; UniformArrayNode extends UniformNode, so the lamp arrays take setGroup too.
     if (CSMX) {   // per-cascade VP; csmP = (half1, half2, biasK1, biasK2); csmOn = each map valid
       U.csmVP0 = uniform(new THREE.Matrix4()); U.csmVP1 = uniform(new THREE.Matrix4());
       U.csmP = uniform(new THREE.Vector4(240, 600, 1, 1)); U.csmOn = uniform(new THREE.Vector2(0, 0));
@@ -717,7 +691,7 @@
                 const bt = float(1.5 / (SHD.blockerSize || 512)).mul(boxK).toVar();
                 const blkT = shadowMapNode(SHD.blockerTex);
                 const btap = (px, py) =>
-                  blkT.sample(flipUV(sc.xy.add(vec2(px, py).mul(bt)))).r;
+                  blkT.sample(flipUV(sc.xy.add(vec2(px, py).mul(bt)))).setUpdateMatrix(false).r;
                 const zb = !SHADOW_UHD ? min(min(btap(-1.0, 1.0), btap(1.0, 1.0)), min(btap(-1.0, -1.0), btap(1.0, -1.0))) : blk16(btap);
                 const pen = clamp(z.sub(zb).mul(U.pcssPen), 0.0, 1.0);
                 R.assign(mix(float(1.5), float(6.0), pen));
@@ -1085,14 +1059,9 @@
     // this material", which the callers test before sampling (GLASS and FLAG
     // are deliberately never baked — see tools/gen/assets.mjs SCALES).
     //
-    // Pack layers are MAT 1..16. Car surfaces are 20-27 (car3d.js SURFACES).
-    // GLX matTexUV and WGX matTexUV both refuse mid>16 BEFORE indexing the
-    // 17-layer array. Sampling `.depth(int(mid))` and `uMatTexScale[mid]` raw
-    // is OOB on every painted/tyre/carbon fragment: SwiftShader/WebGL then
-    // returns black (or discards), so the whole car vanishes. Clamp the layer for the
-    // hoisted sample (an early-out around it is non-uniform CF: undefined
-    // derivatives, and a compile error on Firefox where r187 keeps the check)
-    // and keep the apply-gate on the REAL id so cars stay procedural.
+    // Pack layers are MAT 1..16, car surfaces 20-27 (car3d.js SURFACES). An unclamped layer is OOB on every painted /
+    // tyre / carbon fragment (SwiftShader/WebGL returns black: the car vanishes), so clamp it for the hoisted sample
+    // (an early-out around it is non-uniform control flow) and keep the apply-gate on the REAL id: cars stay procedural.
     const matTexLayer = (mid) => clamp(mid, float(0.0), float(16.0));
     // Array slot of a pack MAT id (#13669): FLAT 0, GLASS 3, FLAG 15 hold no layer, so the arrays are 14 deep.
     // Assets.MAT_SLOT is the table; the scale gate (0 on those ids) keeps them procedural.
@@ -1173,7 +1142,7 @@
      * decided in tlx.js, passed as ctx.detail.matDetail). Absent, nothing below is built and the two functions above
      * are the program, byte for byte. On, the fragment calls the *Hd pair instead:
      *   a. stochastic hex tiling (Mikkelsen, JCGT 2022) on the ground layers in MD_HEX: three taps at hash-offset
-     *      copies on a triangle grid, colour blended variance-preserving about the layer mean (its deepest mip),
+     *      copies on a triangle grid, colour blended variance-preserving about the layer mean (setMatMeans),
      *      normals blended as derivatives. Tiles are offset, not rotated, so the derivatives need no rotation back;
      *   b. biplanar (z,y)/(x,y) blending on wall-like layers instead of the hard x-or-z plane switch;
      *   c. a close-range detail normal: the same layer at MD_DETAIL_FREQ x the frequency, gone by 15 m;
@@ -1189,6 +1158,7 @@
     const FACADE_HD = !!(ctx.detail && (ctx.detail.matDetail || ctx.detail.envAll) && ctx.detail.facadeHd !== false);
     const MD_DETAIL_FREQ = 4.7, MD_DETAIL_AMT = 0.35, MD_POM_STEPS = 6, MD_POM_DEPTH = 0.045, MD_HEX_GAIN = 3;
     const mdHex = (mid) => ctx.detail.hexTiling === false ? float(0).equal(1) : mid.equal(8.0).or(mid.equal(9.0)).or(mid.equal(11.0)).or(mid.equal(16.0));
+    const mdRamp = (w) => max(w.sub(0.01), 0.0);   // weights under 1% ramp to 0, no step at the cutoff; callers renormalise
     // Triangle grid (Mikkelsen's TriangleGrid): barycentric weights (sum 1) and the three lattice vertices.
     const mdHexGrid = (uv) => {
       const st = uv.mul(2.0 * Math.sqrt(3.0));
@@ -1201,9 +1171,24 @@
       const w = vec3(z.negate().mul(s2), s.sub(f.y.mul(s2)), s.sub(f.x.mul(s2))).toVar();
       // Contrast gain (w^3, renormalised) narrows the blend bands, as the paper's Gain3 does.
       const g = w.mul(w).mul(w);
-      const wg = g.div(max(g.x.add(g.y).add(g.z), 1e-6)).toVar();
+      const r = mdRamp(g.div(max(g.x.add(g.y).add(g.z), 1e-6))).toVar(), wg = r.div(r.x.add(r.y).add(r.z));
       const off = (v) => vec2(hash21(v), hash21(v.add(vec2(37.0, 17.0))));
-      return { w: wg, o1: off(base.add(vec2(s, s))), o2: off(base.add(vec2(s, s.oneMinus()))), o3: off(base.add(vec2(s.oneMinus(), s))) };
+      return { w: wg, o12: vec4(off(base.add(vec2(s, s))), off(base.add(vec2(s, s.oneMinus())))), o3: off(base.add(vec2(s.oneMinus(), s))) };
+    };
+    // #14445: the grid, once per fragment for both *Hd functions (hex layers take no parallax offset, so one uv serves
+    // both). 520 m = the albedo's reach, the longer of the two.
+    const mdHexOnce = (mid, wp, vd) => {
+      const w = vec3(1.0, 0.0, 0.0).toVar(), o12 = vec4(0.0).toVar(), o3 = vec2(0.0).toVar();
+      If(mdLive(mid).and(mdHex(mid)).and(vd.lessThan(520.0)), () => {
+        const h = mdHexGrid(wp.xz.div(max(matTexScaleOf(mid), float(0.0001))).toVar());
+        w.assign(h.w); o12.assign(h.o12); o3.assign(h.o3);
+      });
+      return [w, o12, o3];
+    };
+    // The live taps' weighted sum: a tap whose ramped weight is 0 is never fetched (explicit gradients: legal here).
+    const mdHexSum = (sum, node, f, w, o12, o3, uv, gx, gy, layer) => {
+      [[w.x, o12.xy], [w.y, o12.zw], [w.z, o3]].forEach(([wi, o]) => If(wi.greaterThan(0.0), () => { sum.addAssign(f(mdTap(node, uv.add(o), gx, gy, layer)).mul(wi)); }));
+      return sum;
     };
     const mdVarScale = (w) => float(1.0).div(sqrt(max(dot(w, w), 1e-4)));   // 1/sqrt(sum w^2): 1 at a vertex, sqrt(3) at a centroid
     const mdTap = (node, uv, gx, gy, layer) => node.sample(uv).grad(gx, gy).depth(layer);
@@ -1212,8 +1197,15 @@
     const mdBiW = (n) => {
       const a = abs(n);
       const wx = a.x.mul(a.x).mul(a.x.mul(a.x)).add(1e-6), wz = a.z.mul(a.z).mul(a.z.mul(a.z)).add(1e-6);
-      return vec2(wx, wz).div(wx.add(wz)).toVar();
+      const r = mdRamp(vec2(wx, wz).div(wx.add(wz))).toVar();
+      return r.div(r.x.add(r.y)).toVar();
     };
+    // The (z,y)- and (x,y)-plane taps, vec4(0) for a plane with no weight.
+    const mdBiTaps = (node, bw, wp, dpx, dpy, sc, layer) => [[bw.x, "zy"], [bw.y, "xy"]].map(([wi, s]) => {
+      const t = vec4(0.0).toVar();
+      If(wi.greaterThan(0.0), () => { t.assign(mdTap(node, wp[s].div(sc), dpx[s].div(sc), dpy[s].div(sc), layer)); });
+      return t;
+    });
     const mdLive = (mid) => U.matTexMix.greaterThan(0.001).and(matTexInPack(mid)).and(matTexScaleOf(mid).greaterThan(0.0));
 
     // Parallax offset (world metres on xz) for gravel near the camera in .xy, vec2(0) everywhere else; .zw is the
@@ -1243,7 +1235,7 @@
       return vec4(off, rg);
     }) : null;
 
-    const applyMaterialTexNormalHd = MAT_DETAIL && matNormalNode ? Fn(([mid, Nin, wpIn, vd, nGeoIn, dpx, dpy, pom, pomRG]) => {
+    const applyMaterialTexNormalHd = MAT_DETAIL && matNormalNode ? Fn(([mid, Nin, wpIn, vd, nGeoIn, dpx, dpy, pom, hxW, hxA, hxB, pomRG]) => {
       const N = vec3(Nin).toVar();
       const wp = vec3(wpIn).toVar();
       const nGeo = normalize(vec3(nGeoIn)).toVar();
@@ -1271,15 +1263,10 @@
             return;
           }
           const bw = mdBiW(nGeo);
-          const da = dOf(mdTap(matNormalNode, vec2(wp.z, wp.y).div(sc), vec2(dpx.z, dpx.y).div(sc), vec2(dpy.z, dpy.y).div(sc), layer));
-          const db = dOf(mdTap(matNormalNode, vec2(wp.x, wp.y).div(sc), vec2(dpx.x, dpx.y).div(sc), vec2(dpy.x, dpy.y).div(sc), layer));
+          const [da, db] = mdBiTaps(matNormalNode, bw, wp, dpx, dpy, sc, layer).map(dOf);
           d.assign(vec3(db.x.mul(bw.y), da.y.mul(bw.x).add(db.y.mul(bw.y)), da.x.mul(bw.x)));
         }).ElseIf(mdHex(mid), () => {
-          const hx = mdHexGrid(pUV);
-          const d1 = dOf(mdTap(matNormalNode, pUV.add(hx.o1), pGx, pGy, layer));
-          const d2 = dOf(mdTap(matNormalNode, pUV.add(hx.o2), pGx, pGy, layer));
-          const d3 = dOf(mdTap(matNormalNode, pUV.add(hx.o3), pGx, pGy, layer));
-          const dd = d1.mul(hx.w.x).add(d2.mul(hx.w.y)).add(d3.mul(hx.w.z)).mul(mdVarScale(hx.w));
+          const dd = mdHexSum(vec2(0.0).toVar(), matNormalNode, dOf, hxW, hxA, hxB, pUV, pGx, pGy, layer).mul(mdVarScale(hxW));
           d.assign(vec3(dd.x, 0.0, dd.y));
         }).Else(() => {
           // Relief on: a gravel pixel the POM march tapped already holds this uv's RG (#7940 m2).
@@ -1301,7 +1288,7 @@
     }) : null;
 
     // Returns vec4(albedo, rough), matching applyMaterialTex.
-    const applyMaterialTexHd = MAT_DETAIL ? Fn(([mid, albedoIn, roughIn, wpIn, nrmIn, vd, dpx, dpy, pom]) => {
+    const applyMaterialTexHd = MAT_DETAIL ? Fn(([mid, albedoIn, roughIn, wpIn, nrmIn, vd, dpx, dpy, pom, hxW, hxA, hxB]) => {
       const albedo = vec3(albedoIn).toVar();
       const rough = float(roughIn).toVar();
       const wp = vec3(wpIn).toVar();
@@ -1318,18 +1305,12 @@
             return;
           }
           const bw = mdBiW(normalize(vec3(nrmIn)));
-          const ta = mdTap(matAlbedoNode, vec2(wp.z, wp.y).div(sc), vec2(dpx.z, dpx.y).div(sc), vec2(dpy.z, dpy.y).div(sc), layer);
-          const tb = mdTap(matAlbedoNode, vec2(wp.x, wp.y).div(sc), vec2(dpx.x, dpx.y).div(sc), vec2(dpy.x, dpy.y).div(sc), layer);
+          const [ta, tb] = mdBiTaps(matAlbedoNode, bw, wp, dpx, dpy, sc, layer);
           t.assign(ta.mul(bw.x).add(tb.mul(bw.y)));
         }).ElseIf(mdHex(mid), () => {
-          const uv = wp.xz.div(sc).toVar();
-          const gx = dpx.xz.div(sc), gy = dpy.xz.div(sc);
-          const hx = mdHexGrid(uv);
-          const mean = matAlbedoNode.sample(uv).level(float(16.0)).depth(layer).toVar();
-          const dv = mdTap(matAlbedoNode, uv.add(hx.o1), gx, gy, layer).sub(mean).mul(hx.w.x)
-            .add(mdTap(matAlbedoNode, uv.add(hx.o2), gx, gy, layer).sub(mean).mul(hx.w.y))
-            .add(mdTap(matAlbedoNode, uv.add(hx.o3), gx, gy, layer).sub(mean).mul(hx.w.z));
-          t.assign(clamp(mean.add(dv.mul(mdVarScale(hx.w))), 0.0, 1.0));
+          const mean = select(mid.equal(8.0), U.matMean8, select(mid.equal(9.0), U.matMean9, select(mid.equal(11.0), U.matMean11, U.matMean16))).toVar();
+          const dv = mdHexSum(vec4(0.0).toVar(), matAlbedoNode, (a) => a.sub(mean), hxW, hxA, hxB, wp.xz.div(sc), dpx.xz.div(sc), dpy.xz.div(sc), layer);
+          t.assign(clamp(mean.add(dv.mul(mdVarScale(hxW))), 0.0, 1.0));
         }).Else(() => {
           t.assign(mdTap(matAlbedoNode, wp.xz.add(pom).div(sc), dpx.xz.div(sc), dpy.xz.div(sc), layer));
         });
@@ -1851,7 +1832,8 @@
         // Baked normal map composes on top (no-op at matTexMix 0 / no pack).
         const mdPomT = mdPomOffset ? mdPomOffset(surfaceId, wp, V, vd, Nvary, mdDx, mdDy).toVar() : null;
         const mdPom = mdPomT ? mdPomT.xy : (MAT_DETAIL ? vec2(0.0) : null);
-        if (applyMaterialTexNormalHd) N.assign(applyMaterialTexNormalHd(surfaceId, N, wp, vd, Nsaa, mdDx, mdDy, mdPom, ...(mdPomT ? [mdPomT.zw] : [])));
+        const mdHx = MAT_DETAIL ? mdHexOnce(surfaceId, wp, vd) : null;
+        if (applyMaterialTexNormalHd) N.assign(applyMaterialTexNormalHd(surfaceId, N, wp, vd, Nsaa, mdDx, mdDy, mdPom, ...mdHx, ...(mdPomT ? [mdPomT.zw] : [])));
         else if (applyMaterialTexNormal) N.assign(applyMaterialTexNormal(surfaceId, N, wp, vd, Nsaa));
 
         const L = vec3(U.sunDir).toVar();
@@ -1989,7 +1971,7 @@
         albedo.assign(packedMat.xyz);
         rough.assign(packedMat.w);
         if (applyMaterialTex) {
-          const packedTex = applyMaterialTexHd ? applyMaterialTexHd(surfaceId, albedo, rough, wp, Nvary, vd, mdDx, mdDy, mdPom)
+          const packedTex = applyMaterialTexHd ? applyMaterialTexHd(surfaceId, albedo, rough, wp, Nvary, vd, mdDx, mdDy, mdPom, ...mdHx)
             : applyMaterialTex(surfaceId, albedo, rough, wp, Nvary, vd);
           albedo.assign(packedTex.xyz);
           rough.assign(packedTex.w);
@@ -2279,7 +2261,7 @@
           const base = float(0.0).toVar();
           const cnt = float(0.0).toVar();
           If(inside, () => {
-            const g = textureLoad(LG_TEX.grid, ivec2(cx, cz));
+            const g = textureLoad(LG_TEX.grid, ivec2(cx, cz)).setUpdateMatrix(false);
             base.assign(g.x);
             cnt.assign(g.y);
           });
@@ -2292,9 +2274,9 @@
         // path no iteration pays it. No .toVar() inside, or it would emit unconditionally.
         const lampRow = PC ? (i, grid) => {
           const k = PC.base.add(float(i)), r = floor(k.div(U.lgIdxW));
-          return select(grid, textureLoad(LG_TEX.idx, ivec2(k.sub(r.mul(U.lgIdxW)), r)).r, float(0.0)).toVar();
+          return select(grid, textureLoad(LG_TEX.idx, ivec2(k.sub(r.mul(U.lgIdxW)), r)).setUpdateMatrix(false).r, float(0.0)).toVar();
         } : null;
-        const _fetch = (row, col) => textureLoad(LG_TEX.lamp, ivec2(float(col), row));
+        const _fetch = (row, col) => textureLoad(LG_TEX.lamp, ivec2(float(col), row)).setUpdateMatrix(false);
         const LGeo = PC ? ((i, r, grid) => select(grid, _fetch(r, 3), U.lampGeo.element(i)))
                         : ((i) => U.lampGeo.element(i));
         // Texel 0 carries the radius in .w (setLampGrid packs L[o + 6] there, the same value as texel 3's .x), so the
@@ -3377,6 +3359,17 @@
       }
     }
 
+    // The hex layers' mean texel (0..1), read here because the bytes are dropped after the first upload; kept per texture.
+    const _matMeans = new WeakMap();
+    function setMatMeans(tex) {
+      const { data, width: n } = tex.image || {}, means = _matMeans.get(tex) || (data ? MD_HEX_IDS.map((id) => {
+        const m = [0, 0, 0, 0], at = Assets.MAT_SLOT[id] * n * n * 4;
+        for (let i = 0; i < n * n * 4; i++) m[i & 3] += data[at + i];
+        return m.map((x) => x / (n * n * 255));
+      }) : []);
+      _matMeans.set(tex, means);
+      means.forEach((m, i) => U[`matMean${MD_HEX_IDS[i]}`].value.fromArray(m));
+    }
     // Adopt a loaded asset pack (js/render/shared/assets.js). The texture nodes were
     // bound to the placeholders at factory time, so — exactly like setEnvCube
     // above — the swap is a `.value` assignment on the shared node, NOT a
@@ -3384,7 +3377,7 @@
     // a material has a baked layer, so clearing them is what turns the feature
     // back off; passing a falsy `maps` does precisely that.
     function setMaterialMaps(maps) {
-      if (matAlbedoNode && maps && maps.albedo) matAlbedoNode.value = maps.albedo;
+      if (matAlbedoNode && maps && maps.albedo) { matAlbedoNode.value = maps.albedo; if (U.matMean8) setMatMeans(maps.albedo); }
       if (matNormalNode && maps && maps.normal) matNormalNode.value = maps.normal;
       // uniformArray exposes its backing store as .array (three r187).
       const store = U.matTexScale.array;

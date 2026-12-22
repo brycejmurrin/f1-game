@@ -932,7 +932,7 @@ test("B14: a texture .value swapped between render() calls is the one bound by t
 
 test("B14: tsl-lit groups the shadow, bake, lamp-grid, material-array and env-cube base nodes; the vendor key and clone pins", () => {
   const src = read("js/render/three/tsl-lit.js");
-  assert.match(src, /function texGroup\(n\) \{ return SHARED_TEX && n \? n\.setGroup\(renderGroup\) : n; \}/);
+  assert.match(src, /function texGroup\(n\) \{ if \(n\) n\.setUpdateMatrix\(false\); return SHARED_TEX && n \? n\.setGroup\(renderGroup\) : n; \}/);
   assert.match(src, /const SHARED_TEX = !\(ctx && ctx\.sharedUniforms === false\) && /, "rides SHARED_UNIFORMS' ctx switch");
   for (const re of [/const shadowMapNode = \(tex\) => texGroup\(/, /const envCubeNode = ENV_CUBE \? texGroup\(/, /const BAKE_NODE = texGroup\(/,
     /const BAKE_IDX_NODE = texGroup\(/, /const matAlbedoNode = [^\n]*texGroup\(/, /const matNormalNode = [^\n]*texGroup\(/])
@@ -942,6 +942,35 @@ test("B14: tsl-lit groups the shadow, bake, lamp-grid, material-array and env-cu
   assert.ok(ids.includes(13));
 });
 function THREE_PATCH_IDS() { return JSON.parse(read("vendor/three-0.187.0/MANIFEST.json")).patches; }
+
+test("#14462: a lit draw never rebuilds a texture's uv matrix (shadow, PCSS blocker, lamp grid, bake, material arrays)", async (t) => {
+  const fg = makeFakeGL(), bound = new Set();
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+  await renderer.init();
+  t.after(() => renderer.dispose());
+  const dt = (n, fmt) => { const x = new THREE.DataTexture(new Float32Array(n), 4, 4, fmt, THREE.FloatType); x.needsUpdate = true; return x; };
+  const arr = () => { const a = new THREE.DataArrayTexture(new Uint8Array(14 * 4), 1, 1, 14); a.needsUpdate = true; return a; };
+  const depth = () => { const d = new THREE.DepthTexture(4, 4); d.compareFunction = THREE.LessEqualCompare; return d; };
+  const named = { sun: depth(), blocker: dt(64, THREE.RGBAFormat), lamp: dt(64, THREE.RGBAFormat), idx: dt(16, THREE.RedFormat),
+    grid: dt(32, THREE.RGFormat), albedo: arr(), normal: arr() };
+  const lit = globalThis.TLXShaders.lit(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), ssrTag: false, envCube: null,
+    matMaps: { albedo: named.albedo, normal: named.normal }, sharedUniforms: true, maxLights: 16,
+    lampGrid: { lampTex: named.lamp, idxTex: named.idx, gridTex: named.grid, LAMPS: 4, IDXW: 4, G: 4 },
+    shadow: { S: { enabled: true, carEnabled: false, lampEnabled: false, lampArmed: false, lampIdx: -1, pcssEnabled: true,
+      lightVP: new Float32Array(16), carLightVP: new Float32Array(16), lampLightVP: new Float32Array(16) },
+      sunTex: named.sun, blockerTex: named.blocker, blockerSize: 4, lampTex: null, sunSize: 4, lampSize: 4 } });
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera();
+  for (const m of [lit.makeMaterial({}), lit.makeMaterial({ chunked: true })])
+    for (let i = 0; i < 4; i++) { const mesh = new THREE.Mesh(r1Geo(), m); mesh.frustumCulled = false; scene.add(mesh); }
+  const get = renderer._textures.get.bind(renderer._textures);
+  renderer._textures.get = (x) => { bound.add(x); return get(x); };
+  const calls = new Map(), orig = THREE.Texture.prototype.updateMatrix;
+  THREE.Texture.prototype.updateMatrix = function () { calls.set(this, (calls.get(this) || 0) + 1); return orig.call(this); };
+  try { for (let i = 0; i < 3; i++) renderer.render(scene, cam); } finally { THREE.Texture.prototype.updateMatrix = orig; }
+  for (const [k, tex] of Object.entries(named)) assert.ok(bound.has(tex), `${k} is bound by the lit draws`);
+  assert.deepEqual(Object.entries(named).filter(([, tex]) => calls.has(tex)).map(([k, tex]) => `${k} x${calls.get(tex)}`), []);
+  assert.equal([...calls.values()].reduce((a, b) => a + b, 0), 0, "nor for the bake pair the factory owns");
+});
 
 // R8 / A2 (lane TLX-2): the prop batches as attribute-instanced plain Meshes (tlx.js _aiMesh), on the REAL
 // R1 instance step and lit material, three r186 WebGL2 over the fake GL.
