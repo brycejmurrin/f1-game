@@ -823,14 +823,14 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
     & > .sheet-foot { position: sticky; bottom: 0; z-index: 2; }
   }
 }
-/* FLY's sheet is the scroller there, so ScrollFade tags the SHEET (#14347); its mask would fade the pinned DONE. The same 36px
-   cue is painted off the foot (over the rows, under its buttons) and, once scrolled, at the top in place of the thumb. */
-#flyby-inner:is(.sf-t, .sf-b) { --fb-cue: 36px; mask-image: none; -webkit-mask-image: none; }
-#flyby-inner.sf-b > .sheet-foot::after { content: ""; position: absolute; z-index: -1; pointer-events: none;
-  inset: calc(var(--fb-cue) * -1) calc(var(--gap) * -7 / 6) calc(var(--gap) * -5 / 6); background: linear-gradient(to bottom, transparent, var(--carbon) var(--fb-cue)); }
-#flyby-inner.sf-scroll:not(.sf-t)::before { display: none; }
-#flyby-inner.sf-t::before { top: calc(var(--gap) * -5 / 6); width: auto; height: var(--fb-cue); border-radius: 0; opacity: 1;
-  margin: 0 calc(var(--gap) * -7 / 6) calc(var(--fb-cue) * -1 - var(--gap) * .5); background: linear-gradient(to top, transparent, var(--carbon)); }   /* .5: the flex gap, so no row moves */
+/* FLY's sheet is the scroller there, so ScrollFade tags the SHEET (#14347); its mask would fade the pinned DONE. The same cue is
+   painted off the foot (over the rows, under its buttons) and at the top for the thumb; height 0 while an edge hides nothing. */
+#flyby-inner { --fb-cue: var(--sfade-b); --fb-top: var(--sfade-t); mask-image: none; -webkit-mask-image: none; }
+#flyby-inner > .sheet-foot::after { content: ""; position: absolute; z-index: -1; pointer-events: none;
+  left: calc(var(--gap) * -7 / 6); right: calc(var(--gap) * -7 / 6); bottom: calc(var(--gap) * -5 / 6);
+  height: min(var(--fb-cue) * 9, 100% + var(--fb-cue) + var(--gap) * 5 / 6); background: linear-gradient(to bottom, transparent, var(--carbon) var(--fb-cue)); }
+#flyby-inner::before { top: calc(var(--gap) * -5 / 6); width: auto; height: var(--fb-top); border-radius: 0; opacity: 1;
+  margin: 0 calc(var(--gap) * -7 / 6) calc(var(--fb-top) * -1 - var(--gap) * .5); background: linear-gradient(to top, transparent, var(--carbon)); }   /* .5: the flex gap, so no row moves */
 body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="compact"][data-rail="on"]) {
   --dock-w: min(calc(70 * var(--vwz)), 560px);
 }
