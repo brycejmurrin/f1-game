@@ -723,6 +723,41 @@ test("the reference pole runs the weather's tyre: the field's grip in wet and ra
   await g.race("monza", "day", "dry");
 });
 
+// #14499: the sheet opens on makeCars()' field, where the player still carries the garage slick (tread 0) that the
+// race swaps for the weather's tread at the lights. Graded on that slick, a storm sheet read P22 (+11 s at Monza).
+test("the solo qualifying sheet grades a garage slick on the weather's tread, a treaded set on its own (#14499)", async () => {
+  const G = g.G, sb = g.sandbox, $ = (id) => sb.document.getElementById(id);
+  const keep = { flow: G.flow, session: G.session, raceGrid: G.raceGrid };
+  try {
+    for (const wx of ["storm", "dry"]) {
+      await g.race("monza", "day", wx);
+      const raced = G.cars;
+      G.flow = "gp"; G.session = "race"; G.raceGrid = "quali";   // the shipped rule; the VM pins "random"
+      G.openRaceSettings("select");
+      $("rs-go").onclick();   // START QUALIFYING -> openQuali(): makeCars(), then the simulated sheet
+      await settle(() => G.session === "quali" && G.cars !== raced && !$("quali").hidden, 4000);
+      assert.equal(G.session, "quali", wx + ": the sheet is open");
+      const me = G.cars.find((c) => c.isPlayer), quali = sb.Quali.create(G);
+      const row = () => quali.preview(0).find((r) => r.isPlayer);
+      assert.equal(me.tread, 0, wx + ": the player sits on the garage slick");
+      const slick = row();
+      me.tread = null;
+      const fitted = row();
+      assert.equal(slick.t, fitted.t, wx + ": the same lap as on the weather's tread");
+      assert.equal(slick.pos, fitted.pos, wx + ": the same place");
+      me.tread = 1;
+      const treaded = row();
+      assert.ok(treaded.t > fitted.t, wx + ": a treaded garage set is graded as itself");
+      me.tread = 0;
+      $("quali").hidden = true;
+      G.qualiClear();
+    }
+  } finally {
+    Object.assign(G, keep);
+    await g.race("monza", "day", "dry");
+  }
+});
+
 // Audit item 73, Bryce's decision C (2026-11-20): the time-trial and daily MEDAL target is the field's own calibrated
 // model (calibFor x the integrated lap), so gold sits 1.4-1.8 % under the AI's simulated pole on every
 // circuit; on referencePole's fixed 0.92 it was 0.930 (Imola) to 0.974 (Silverstone) of that pole. Pit loss and the

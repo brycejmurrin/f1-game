@@ -335,8 +335,8 @@ const Quali = (function () {
     // driver (skill 1) in the tier-0 car on a flying lap — the same model
     // capFor()/lapTime() grid a field with (both flying laps) — at the
     // current pace, difficulty and weather grip. 0 with no track loaded.
-    // The grip is the WEATHER'S TYRE on today's road, which is what every car in the session runs
-    // (TyreModel.treadOf: no fitted tread => treadFor). A bare G.gripMult() is the slick column — in the wet
+    // The grip is the WEATHER'S TYRE on today's road, which every car in the session runs unless its garage set
+    // is treaded (compute). A bare G.gripMult() is the slick column — in the wet
     // a lap no car drives, 0.4 % (wet) to 3.4 % (rain) slower than the field's own pole at Monza (#5585).
     // Dry is the same number either way.
     function referenceGrip() {
@@ -369,8 +369,7 @@ const Quali = (function () {
     function drivenMap(driven) {
       if (!driven) return null;
       if (typeof driven === "number") {
-        if (!(driven > 0)) return null;
-        const me = G.cars.find((c) => c.isPlayer);
+        const me = driven > 0 && G.cars.find((c) => c.isPlayer);
         return me ? new Map([[me.driverId, driven]]) : null;
       }
       if (driven instanceof Map) return driven.size ? driven : null;
@@ -404,8 +403,10 @@ const Quali = (function () {
       const rows = G.cars.map((c) => ({
         driverId: c.driverId, code: c.code, name: c.name,
         team: c.team && c.team.id, isPlayer: !!c.isPlayer,
-        human: !!(real && real.has(c.driverId)),
-        t: (real && real.get(c.driverId) > 0) ? real.get(c.driverId) : simLap(c, track, G.gripMult(c), round, seed),
+        human: !!real?.has(c.driverId),
+        // A garage slick (the player, a MY TEAM mate) is graded on the weather's tread, which the race fits to it at
+        // the lights (TyreModel's startRecord, #5251). A treaded set is graded as itself (#14499).
+        t: real?.get(c.driverId) > 0 ? real.get(c.driverId) : simLap(c, track, G.gripMult(c.tread === 0 ? { ...c, tread: null } : c), round, seed),
         car: c,
       }));
       // NO TIME (driven = Infinity: every lap deleted for track limits) sits
