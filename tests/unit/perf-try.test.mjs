@@ -308,7 +308,8 @@ test("env-probe radial cull is 150 m without a toggle", () => {
 
   // game.js: the chunk-ribbon and probe gates are tier reads, not a toggle.
   const game = shader("js/game.js");
-  assert.match(game, /chunkRibbons:\s*PerfGov\.tier\(\)\s*<\s*3/);
+  // ...and chunkTerrain is TLX alone, at every tier (#14443).
+  assert.match(game, /chunkRibbons:\s*PerfGov\.tier\(\)\s*<\s*3,\s*chunkTerrain:\s*gfx\?\.chunkedTrackCoords\s*===\s*false/);
   assert.doesNotMatch(game, /envCull|PerfTry/);
   assert.match(game, /drawWorldMeshes\(frame,\s*night,\s*wet,\s*_floodEmit,\s*true\)/,
     "probe face passes envProbe so drawWorldMeshes can skip city/chunked");

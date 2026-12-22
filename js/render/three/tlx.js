@@ -2133,8 +2133,22 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         _chunkPrimeN++;
         return true;
       }
+      // asFused (#14443): the plain lit graph reads `trk`, which chunk geometry omits. One zero-filled attribute (a view
+      // of the shared zeros, as the fused mesh had) keeps the fused mesh's program; it goes when the record turns chunked.
+      function _chunkAsFused(mesh, on) {
+        if (!!mesh._tlxTrk === on) return;
+        const n = on ? mesh.chunks[0].geo.attributes.position.count * 3 : 0, old = mesh._tlxTrk;
+        const a = mesh._tlxTrk = on ? (_pk ? _pk(THREE, null, n, 3, null, isWebGPU()) : new THREE.BufferAttribute(new Float32Array(n), 3)) : null;
+        for (const list of [mesh.chunks, mesh._tlxMv, mesh._tlxFine && mesh._tlxFine._tlxMv]) for (const s of list || []) {
+          if (!s || !s.geo) continue;
+          if (on) { s.geo.setAttribute("trk", a); s.geo.userData.tlxCar = false; } else s.geo.deleteAttribute("trk");
+        }
+        if (old) TLXUtil.safeDispose(old);
+      }
       function _drawChunked(rec, order, vp, eye, cd, fog, slot) {
         if (!chunkedSys) return 0;
+        const asFused = !!rec.chunked._tlxTrk;
+        if (asFused) { cd = 0; fog = null; }   // the one fused mesh was never cut by the draw distance: frustum only
         if (_chunkPrimeNow && slot === 0 && _chunkMerge && chunkedSys.mergeVisible) _primeMergeSlot(rec, order);
         const mat = rec.mat;
         // The mirror (slot 1) under a draw-distance cap culls a record's CELLS, not its merged blocks (tlx-chunked.js
@@ -2153,7 +2167,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             && !(mat && (mat.transparent || mat.depthWrite === false))
             && !(rec.al < 1)) {
           const g = chunkedSys.mergeVisible(rec.chunked, n, slot);
-          if (g) { acquireMesh(g, rec.m, rec.mat, rec).renderOrder = order; return n; }
+          if (g) { if (asFused) g.userData.tlxCar = false; acquireMesh(g, rec.m, rec.mat, rec).renderOrder = order; return n; }
         }
         const vis = chunkedSys.visList;
         for (let j = 0; j < n; j++) acquireMesh(vis[j].geo, rec.m, rec.mat, rec).renderOrder = order;
@@ -5967,10 +5981,15 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           if (mesh && mesh.geo && !casterRefused(mesh.geo)) pushRec(mesh.geo, poolModelMat(model), materialFor(opts, false, undefined, fxFor(mesh.geo, opts)), drawEm(opts), drawAl(opts),
             opts && opts.surfaceId === 16 ? 1 : 0, null, null);
         },
-        drawChunked(mesh, model, opts) {
+        // asFused (LOW's terrain, #14443): culled in chunks but drawn as draw() would, with the plain lit material (no
+        // per-chunk lamps), no draw-distance cap, and outside the lamp-grid bake (its cells would move the props' and road's lamps).
+        drawChunked(mesh, model, opts, asFused) {
           if (!mesh) return;
           if (mesh.chunks && chunkedSys) {
-            pushRec(null, poolModelMat(model), materialFor(opts, true), drawEm(opts), drawAl(opts), 0, mesh, null);
+            const fused = !!asFused && mesh.chunks.length > 0;
+            _chunkAsFused(mesh, fused);
+            pushRec(null, poolModelMat(model), materialFor(opts, !fused), drawEm(opts), drawAl(opts), 0, mesh, null);
+            if (fused) chunkCount--;
           } else if (mesh.geo && !casterRefused(mesh.geo)) {
             pushRec(mesh.geo, poolModelMat(model), materialFor(opts, true), drawEm(opts), drawAl(opts), 0, null, null);
           }

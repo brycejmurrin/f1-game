@@ -1972,7 +1972,8 @@ const sessionDarkFor = (def) => raceTimeOfDay === "night" || raceTimeOfDay === "
   raceTimeOfDay === "dawn" || (raceTimeOfDay === "default" && !!def.night);
 const builtWorldFits = (def) => builtTrackId === def.id && builtTrackNight === sessionDarkFor(def) &&
   builtGridSlots === fieldSize() && !bareStale();
-const trackBuildOpts = (night, gridSlots) => ({ night, gfx, chunkRibbons: PerfGov.tier() < 3, gridSlots, retainGraph: wantAgentSurface() });
+// chunkTerrain (#14443): TLX chunks the terrain at every tier; at tier >= 3 it still draws as the one fused mesh did.
+const trackBuildOpts = (night, gridSlots) => ({ night, gfx, chunkRibbons: PerfGov.tier() < 3, chunkTerrain: gfx?.chunkedTrackCoords === false, gridSlots, retainGraph: wantAgentSurface() });
 // The world freed: the old one before a stepped rebuild, or one the player picked away from (scheduleFlybyTrack).
 function dropTrackWorld() {
   _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuGate.warm = 0; _menuFly = null;
@@ -6985,6 +6986,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
     // chunked copy owns the draw: the fused sibling is freed then, not at Tracks.free (#13902 m1; road likewise).
     let _tMesh = track.meshes.terrain || track.meshes.terrainChunked, _tChunked = !!(_tMesh && _tMesh.chunks && _tMesh.chunks.length);
     if (PerfGov.tier() < 3) {
+      track._terrainCells = true;   // latched: from here on the chunked look (lamp cells, cullDist) stays, through a later shed too
       if (track.meshes.terrainChunked === undefined) {
         track.meshes.terrainChunked = null;
         if (track.terrainGeo && gfx.createChunkedMesh) {
@@ -6996,7 +6998,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
       const _tc = track.meshes.terrainChunked;
       if (_tc && _tc.chunks && _tc.chunks.length) { _tMesh = _tc; _tChunked = true; if (track.meshes.terrain) { gfx.freeMesh(track.meshes.terrain); track.meshes.terrain = null; } }
     }
-    if (_tChunked) { if (!envProbe) gfx.drawChunked(_tMesh, MAT_IDENT, m); }
+    if (_tChunked) { if (!envProbe) gfx.drawChunked(_tMesh, MAT_IDENT, m, !track._terrainCells); }   // 4th: asFused (TLX)
     else gfx.draw(_tMesh, MAT_IDENT, m);
   }
   if (!hideMeshes.road) {

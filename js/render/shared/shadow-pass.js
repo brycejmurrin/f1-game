@@ -185,7 +185,8 @@ const ShadowPass = (function () {
       if (G.track.meshes[key] === undefined) {
         G.track.meshes[key] = null;
         // TIER GATE. Tracks.build() only chunks the ribbons when
-        // PerfGov.tier() < 3; above that it writes the FUSED mesh and leaves
+        // PerfGov.tier() < 3 (TLX terrain at every tier, #14443, so it never
+        // reaches this); above that it writes the FUSED mesh and leaves
         // roadChunked/terrainChunked undefined. This lazy build then made a
         // SECOND GPU copy of road and terrain anyway — measured +2.78 MiB
         // median, +3.81 on spa — on precisely the devices that had already
