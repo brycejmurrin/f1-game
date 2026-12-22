@@ -20,6 +20,14 @@ async function boot(page) {
   await page.waitForFunction(() => window.__apex && window.__apex.race,
     null, { polling: 100, timeout: BOOT_MS });
 }
+/** Open folded studio groups (#14345) by their summary, as a player does. */
+async function unfold(page, ...ids) {
+  for (const id of ids) {
+    const group = page.locator("#ps-group-" + id);
+    if (!(await group.evaluate((el) => el.open))) await group.locator(":scope > summary").click();
+    await expect(group).toHaveAttribute("open", "");
+  }
+}
 const light = (page) => page.evaluate(() => JSON.stringify(__apex.lightState()));
 // TIME chips rebuild on the deferred path (setTimeOfDay defer:true, #7059): the world is null mid-build and a
 // weather chip only re-lights a built world, so wait for the rebuilt world and a signature that holds still.
@@ -60,6 +68,8 @@ test("Paused race photo changes time of day and weather live, resets, and leaves
   await clickLive(page, "pm-photo");
   await expect(page.locator("#ps-group-car")).toBeVisible();
   expect(await phys(page), "opening preserves the paused race pose").toEqual(before);
+  await expect(page.locator("#ps-tod"), "TIME & WEATHER opens folded").toBeHidden();
+  await unfold(page, "car", "conditions", "lighting");
   for (const [id, value] of [["ps-car-position", "25"], ["ps-car-offset", "3"], ["ps-car-rotation", "90"]]) {
     await page.locator("#" + id).evaluate((el, v) => {
       el.value = v; el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -131,6 +141,7 @@ test("Paused race photo changes time of day and weather live, resets, and leaves
   expect(await phys(page)).toEqual(before);
   // A second visit must retain the same full lighting panel, with fresh session values.
   await clickLive(page, "pm-photo");
+  await unfold(page, "lighting");
   await expect(page.locator("#ps-lt-tabs")).toBeVisible();
   const controls = await page.evaluate(() => LightTune.TUNE_DEFS.map(d => d.id));
   for (const id of controls) await expect(page.locator("#ps-lt-in-" + id)).toHaveCount(1);
@@ -158,6 +169,7 @@ test("Time & weather controls fit the phone sheet at 852x393 and 390x844", async
   });
   await clickLive(page, "pausebtn");
   await clickLive(page, "pm-photo");
+  await unfold(page, "conditions");
   await page.evaluate(() => __apex.headless(false));
   for (const viewport of [LANDSCAPE, PORTRAIT]) {
     await page.setViewportSize(viewport);
@@ -192,6 +204,7 @@ test("Title circuit photo changes time and weather for the shoot and restores Ho
   await page.locator("#ps-subject").selectOption("circuit");
   await page.waitForFunction(() => PhotoStudio.state().open && PhotoStudio.state().source === "home-track",
     null, { polling: 100, timeout: BOOT_MS });
+  await unfold(page, "conditions");
   await expect(page.locator("#ps-tod")).toBeVisible();
   const start = await phys(page);
   await page.locator("#ps-tod").selectOption("night");
@@ -210,7 +223,7 @@ test("Title circuit photo changes time and weather for the shoot and restores Ho
   await page.locator("#ps-subject").selectOption("garage");
   await page.waitForFunction(() => PhotoStudio.state().open && PhotoStudio.state().source === "home",
     null, { polling: 100, timeout: BOOT_MS });
-  await expect(page.locator("#ps-tod")).toBeHidden();
+  await expect(page.locator("#ps-group-conditions"), "no empty summary in the garage").toBeHidden();
   await clickLive(page, "ps-close");
   expect(pageErrors).toEqual([]);
 });

@@ -173,6 +173,7 @@ test("Photo Studio capture quality and resolution reset on reload", async ({ pag
     await page.locator("#mb-photo").dispatchEvent("click");
     const samples = page.locator("#ps-samples");
     const resolution = page.locator("#ps-resolution");
+    await page.locator("#ps-group-capture-settings > summary").click({ timeout: BOOT_MS });   // folded on open (#14345)
     await expect(samples).toHaveValue("1", { timeout: BOOT_MS });
     await expect(resolution).toHaveValue("normal");
     return { samples, resolution };

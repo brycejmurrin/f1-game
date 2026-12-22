@@ -40,6 +40,10 @@ body.photo-studio-open { background: var(--bg); }
 /* Scroll-thumb lane (components.css .sheet-body.sf-scroll::before) at -6px, not 6px - var(--pad): the thumb sits in the padding without pushing scrollWidth 10px past the clipped x-axis (#3338). */
 #ps-body.sf-scroll::before { margin-right: calc(var(--gap) / -2); }
 #ps-camera-controls > section { display: flex; flex-direction: column; gap: calc(var(--gap) * .6); min-width: 0; }
+/* Folded groups (#14345): plain blocks inside <details>, so the rows carry the gap and the buttons fill the pane. */
+#ps-camera-controls > details { min-width: 0; }
+#ps-camera-controls > details > :not(summary) { margin-block: calc(var(--gap) * .6) 0; }
+#ps-camera-controls > details > button { display: block; width: 100%; }
 #ps-body .adv-sec { margin: 0; }
 /* The first row already says Subject. Keep its heading for screen readers
    and give the camera presets the space above the capture bar. */
@@ -168,6 +172,8 @@ body[data-density="compact"] #ps-panel #ps-pos-row > [data-nudge] { min-width: v
 #ps-panel input[type="file"] { min-width: 0; max-width: 100%; min-height: var(--tap); padding: calc(var(--gap) * .5); font-family: var(--font-ui); font-size: var(--fs-2); color: var(--text); background: var(--surf-3); border: 1px solid var(--plate-line); border-radius: var(--r-sm); }
 #ps-panel :is(select, input, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 #ps-panel summary { min-height: var(--tap); padding-block: calc(var(--gap) * .5); cursor: pointer; font-weight: 700; font-size: var(--fs-micro); }
+/* The ID rule above outranks the shared coarse floor (components.css), so restate it. */
+@media (pointer: coarse) { #ps-panel summary { min-height: var(--tap-paint); } }
 #ps-context, #ps-help, #ps-message { margin: 0; font-size: var(--fs-micro); }
 #ps-message { color: var(--dim); }
 #ps-preview { width: 100%; min-width: 0; object-fit: contain; border-radius: var(--r-md); }
