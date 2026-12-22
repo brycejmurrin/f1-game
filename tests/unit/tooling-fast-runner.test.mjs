@@ -632,6 +632,17 @@ test("a circuit or track-engine edit also selects the whole-roster readers, capp
   assert.deepEqual(noCircuit.files.filter((f) => f === tdf), [], "an unrelated edit does not pay for the roster readers");
 });
 
+test("#14322: a circuit scenery edit selects both scenery pins, only for a circuit a pin builds", () => {
+  const pins = ["scenery-baked-models-pin", "scenery-small-carves-pin"].map((n) => `tests/unit/${n}.test.mjs`);
+  const picked = (id) => {
+    const sel = selectToolingFastChanged([["js/circuits/scenery", `${id}.js`].join("/")]);
+    assert.equal(sel.reason, "matched", id);
+    return pins.filter((f) => sel.files.includes(f));
+  };
+  for (const id of ["monza", "cota", "singapore", "qatar"]) assert.deepEqual(picked(id), pins, id);
+  assert.deepEqual(picked("monaco"), [], "neither pin builds monaco");
+});
+
 test("select-recall guards cases: --changed selects the unit test that caught each real escape (#8283 -> track-def-factory)", () => {
   const rows = guardsRecall();
   assert.equal(rows.length >= 1, true, "the guards case history is the harness: do not let it shrink");
@@ -702,6 +713,42 @@ test("a css/ edit also selects the whole-tree CSS scanners that are not named cs
     "both scan all of css/ and must run on a css/ edit");
   assert.deepEqual(cssTreeScanners().filter((f) => !real.includes(f)), []);
   assert.deepEqual(CSS_TREE_SCAN_VIA_TOOL.filter((f) => !fs.existsSync(path.join(ROOT, f))), [], "a named scanner left the tree");
+});
+
+// #14353: #14293 added a DOM event name, passed its own CI without apex-events-names, and failed train #14343.
+test("a js/ edit also selects the whole-tree js/ scanners, which name no js/ file (apex-events-names)", () => {
+  const scripts = { "test:tooling-fast": "node tools/ci/tooling-fast.mjs" };
+  const file = ["js/race", "start-lights.js"].join("/"), sheet = ["css", "overlays.css"].join("/");
+  const t = (n) => "tests/unit/" + `${n}.test.mjs`;
+  // Assembled, so this file does not read as a js/ scanner itself.
+  const dir = JSON.stringify("js"), list = "readdirSync" + "(d)", walker = "../helpers/" + "walker.mjs", lint = "tools/check/" + "x-lint.mjs";
+  const src = {
+    [t("own-walk")]: `const f = (d) => fs.${list}; f(path.join(ROOT, ${dir}));`,
+    [t("roots")]: `const f = (d) => fs.${list}; f([${dir}, "tools"]);`,
+    [t("url")]: `fs.${list}; new URL("../../${"js"}/", import.meta.url);`,
+    [t("walk-import")]: `import { walk } from "${walker}"; walk(${dir});`,
+    [t("helper-default")]: `import { jsFiles } from "../helpers/${"default.mjs"}"; jsFiles();`,
+    [t("via-tool")]: `run("${lint}");`,
+    [t("slow")]: `fs.${list}; walk(${dir});`,
+    [t("one-file")]: `fs.${list}; path.join(ROOT, ${dir}, "one.js"); [${dir}, "a.js"].join("/");`,
+    [t("fixture")]: `fs.${list}; fs.mkdirSync(path.join(box, ${dir}));`,
+    [t("no-list")]: `walk(${dir});`,
+    ["tests/helpers/" + "walker.mjs"]: `export const walk = (d) => fs.${list};`,
+    ["tests/helpers/" + "default.mjs"]: `export function jsFiles(d = ${dir}, out = []) { fs.${list}; }`,
+    [lint]: `fs.${list}; scan(path.join(root, ${dir}));`,
+  };
+  src[t("ignored")] = `// ${"pin-ignore"}: js/ css/\n${src[t("own-walk")]}`;
+  const allFiles = Object.keys(src).filter((f) => f.startsWith("tests/unit/")), one = t("one-file");
+  const opts = { allFiles, scripts, jsScan: { read: (f) => src[f] || "", timings: { [t("slow")]: ROSTER_READER_MAX_MS + 1 } },
+    pinIndex: new Map([[file, new Set([one])], [sheet, new Set([one])]]) };
+  // `one` by its pin; the rest as scanners: not a fixture's mkdir, not a file under js/, not over the cap, not pin-ignored.
+  assert.deepEqual(selectToolingFastChanged([file], opts).files, ["own-walk", "roots", "url", "walk-import", "helper-default", "via-tool", "one-file"].map(t));
+  assert.deepEqual(selectToolingFastChanged([sheet], opts).files, [one], "a css/ edit does not pay for the js/ scanners");
+  assert.equal(selectToolingFastChanged([file], { ...opts, pinIndex: new Map() }).reason, "no-pin-match", "a scanner never narrows an unpinned edit");
+  // The real floor: apex-events-names failed #14343 on this file; docs-integrity passes the always-on gate as a scanner.
+  const real = selectToolingFastChanged([file]).files;
+  const want = ["apex-events-names", "docs-integrity", "class-usage", "store-registry", "html-sink-lint", "settings-defaults"].map(t);
+  assert.deepEqual(want.filter((f) => !real.includes(f)), []);
 });
 
 test("gate-only VM suites: an exact pin reports them as vm, never in files (#8353 row 7)", () => {
@@ -1877,7 +1924,9 @@ test("pin-ignore lanes: js/-only diffs drop fleet tests, never a game guard (#14
   const ms = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/tooling-fast-timings.json"), "utf8")).ms;
   const sum = (sel) => sel.files.reduce((t, f) => t + (ms[f] || 0), 0);
   for (const [diff, floor] of [[GAME_REL, 0.4], ["js/ui/hud.js", 0.5]]) {
-    const a = selectToolingFastChanged([diff], { pinIndex: before }), b = selectToolingFastChanged([diff], { pinIndex: after });
+    // The marker's saving on the PINNED tests: the js/ scanners (#14353) run on both sides whatever a pin says.
+    const jsScan = { read: () => "" };
+    const a = selectToolingFastChanged([diff], { pinIndex: before, jsScan }), b = selectToolingFastChanged([diff], { pinIndex: after, jsScan });
     assert.equal(b.reason, "matched", `${diff}: still a narrow selection`);
     const lost = a.files.filter((f) => !b.files.includes(f));
     assert.deepEqual(lost.filter((f) => guards.has(f) || !marked.includes(f)), [], `${diff}: only marked fleet tests drop`);

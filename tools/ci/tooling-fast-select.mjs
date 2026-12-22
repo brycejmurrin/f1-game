@@ -639,9 +639,13 @@ function readPackagePair(opts = {}) {
 /** Source directories a VM-build test reads through a builder it imports, never by name, so no path pin links them
  *  (#13782: tests/unit/scenery-baked-models-pin.test.mjs builds circuits through tools/lib/track-build-vm.cjs; PR #13742
  *  changed js/track/scenery/ and its shards skipped the pin, train #13773 went red on it). A path under a key selects
- *  its tests in `--changed`, and so in the CI guards shards that run the same selection (guardsRanFiles). */
+ *  its tests in `--changed`, and so in the CI guards shards that run the same selection (guardsRanFiles).
+ *  A circuit's own scenery file routes only where a pin fully builds that circuit (#14322): baked-models builds monza,
+ *  cota and singapore, small-carves builds qatar. */
+const SCENERY_PINS = Object.freeze(["tests/unit/scenery-baked-models-pin.test.mjs", "tests/unit/scenery-small-carves-pin.test.mjs"]);
 const VM_BUILD_ROUTES = Object.freeze({
-  "js/track/scenery/": Object.freeze(["tests/unit/scenery-baked-models-pin.test.mjs"]),
+  "js/track/scenery/": Object.freeze([SCENERY_PINS[0]]),
+  ...Object.fromEntries(["monza", "cota", "singapore", "qatar"].map((id) => [`js/circuits/scenery/${id}.js`, SCENERY_PINS])),
 });
 
 /** The VM_BUILD_ROUTES tests one changed path selects. */
@@ -803,6 +807,49 @@ export function cssTreeScanners(files = null, { timings = loadTimings([TIMINGS_F
   if (files) return pick(files);
   if (!_cssTreeScanners) _cssTreeScanners = pick([...TOOLING_FAST_FILES, ...topicalPool()]);
   return _cssTreeScanners;
+}
+
+/** WHOLE-TREE JS SCANNERS (#14353). apex-events-names.test.mjs walks js/ and names no js/ file, so #14293's new
+ *  event name passed its own CI (552 files) and failed train #14343. Read from the files, never a list: a test that
+ *  names the bare js/ directory (`"js")`, `["js", "tools"]`, `"../../js/"`, a `dir = "js"` default) and lists
+ *  directories itself or through a module it imports; or one that imports a tests/helpers/ module, or names a
+ *  tools/check/ script, that does both. A path joined from segments and a fixture's mkdir are not the directory.
+ *  A test whose pin-ignore marker covers js/ quotes it as a fixture and is no scanner. Capped like the roster readers:
+ *  a committed timing over ROSTER_READER_MAX_MS stays out. `opts.jsScan` ({ read, timings }) overrides the reads. */
+const LISTS_DIR_RE = /\b(?:readdirSync|opendirSync|globSync)\(|["'`]ls-files["'`]/;
+const JS_DIR_RE = /(?<!mkdirSync\((?:path\.)?join\(\w+,\s*)(["'`])(?:\.\.\/\.\.\/)?js\/?\1\s*(?:\)|,\s*import\.meta)|=\s*(["'`])js\2\s*[,)]|\[(?:\s*["'`][\w.-]+["'`]\s*,)*\s*(["'`])js\3\s*(?:,\s*["'`][\w.-]+["'`]\s*)*,?\s*\](?!\s*\.join)/;
+const SCAN_MODULE_RE = /^(?:tests\/helpers|tools\/check)\/[^/]+\.(?:m?js|cjs)$/;
+const CHECK_TOOL_RE = /["'`](?:\.\.\/\.\.\/)?(tools\/check\/[\w.-]+\.(?:m?js|cjs))["'`]/g;
+let _jsTreeScanners = null;
+function jsTreeScanners(files = null, { timings = loadTimings([TIMINGS_FILE]), maxMs = ROSTER_READER_MAX_MS, root = ROOT,
+  read = (f) => { try { return fs.readFileSync(path.join(root, f), "utf8"); } catch (_) { return ""; } } } = {}) {
+  const facts = new Map();
+  const of = (f) => {
+    if (!facts.has(f)) {
+      const src = read(f);
+      const mods = new Set([...src.matchAll(CHECK_TOOL_RE)].map((m) => m[1]));
+      for (const m of src.matchAll(REL_PIN_RE)) mods.add(path.posix.join(path.posix.dirname(f), m[1]));
+      facts.set(f, { lists: LISTS_DIR_RE.test(src), names: JS_DIR_RE.test(src), mods: [...mods].filter((x) => /\.(?:m?js|cjs)$/.test(x)) });
+    }
+    return facts.get(f);
+  };
+  const scans = (f) => {
+    if (ignoredBy(pinIgnorePrefixes(read(f)))("js/")) return false;
+    const t = of(f);
+    return (t.names && (t.lists || t.mods.some((m) => of(m).lists)))
+      || t.mods.some((m) => SCAN_MODULE_RE.test(m) && of(m).lists && of(m).names);
+  };
+  const pick = (list) => list.filter((f) => !f.startsWith("//") && !(timings[f] > maxMs) && scans(f));
+  if (files) return pick(files);
+  if (!_jsTreeScanners) _jsTreeScanners = pick([...TOOLING_FAST_FILES, ...topicalPool()]);
+  return _jsTreeScanners;
+}
+
+/** The js/ scanners a diff selects: none without a js/ path; an injected `allFiles` runs them only with `jsScan`. */
+function jsScannersFor(changed, opts) {
+  if (!changed.some((f) => /^js\//.test(String(f).replace(/\\/g, "/")))) return [];
+  if (opts.jsScan) return jsTreeScanners([...(opts.allFiles || TOOLING_FAST_FILES), ...(opts.topicalFiles || [])], opts.jsScan);
+  return opts.allFiles ? [] : jsTreeScanners();
 }
 
 /** WHOLE-ROSTER READERS (lens 11 N2, 2026-12-03). A unit test that walks every circuit (`Tracks.LIST`, the
@@ -1081,7 +1128,9 @@ function coupledSources(opts) {
  *  gets none unless it passes `vmFiles` too. */
 function withAlwaysGate(sel, changed, opts) {
   if (!sel.files?.length || sel.widened) return sel;
-  const files = filterAlwaysFiles(sel.files, changed, { widened: sel.widened, all: opts.all });
+  const gated = new Set(filterAlwaysFiles(sel.files, changed, { widened: sel.widened, all: opts.all }));
+  for (const t of jsScannersFor(changed, opts)) gated.add(t);   // docs-integrity reads all of js/ too (#14353)
+  const files = sel.files.filter((f) => gated.has(f));
   if (files.length === sel.files.length) return sel;
   const allFiles = (opts.allFiles || TOOLING_FAST_FILES).filter((f) => !f.startsWith("//"));
   return { ...sel, files, shards: shardsCoveringFiles(files, allFiles) };
@@ -1352,6 +1401,7 @@ function selectFloorChanged(changed, opts = {}) {
   if (changed.some((f) => ROSTER_SOURCE_RE.test(f.replace(/\\/g, "/")))) {
     for (const t of opts.rosterReaders || (opts.allFiles ? [] : rosterReaders())) selected.add(t);
   }
+  for (const t of jsScannersFor(changed, opts)) selected.add(t);
   // After the no-pin-match test: a generator seed must not turn an unpinned edit's fail-safe full run into a narrow one.
   for (const t of generatorSourceTests(changed.filter((f) => !benignNarrow.has(f.replace(/\\/g, "/"))))) selected.add(t);
 

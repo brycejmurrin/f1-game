@@ -95,6 +95,8 @@ test("loading circuits one after another keeps one world in memory and does not 
       await pickTrack(page, id);
       // A stuck present fails inside the receipt poll with its stage, present() calls and rAF liveness
       // (tools/lib/presentation.mjs budgetMs, under waitUntilDrawn's wall deadline; #13813), not on that deadline.
+      // voidedRead (#14352) records a pick whose previous world still had a soft-present readback in flight: menuQuiet
+      // does not watch readbacks, and that one would have held back every warm present of this world.
       let drawn;
       try { drawn = await waitUntilDrawn(page, id); }
       catch (error) {
@@ -107,7 +109,7 @@ test("loading circuits one after another keeps one world in memory and does not 
       await awaitMenuQuiet(page);
       const c = await censusAfterGc(page, cdp);
       const nbc = await page.evaluate(() => { const n = window.renderer && window.renderer._nodes; let zero = 0; if (n) for (const st of n.nodeBuilderCache.values()) if (st.usedTimes <= 0) zero++; return n ? { size: n.nodeBuilderCache.size, zero } : null; });
-      readings.push({ visit, id, presentation: drawn?.timing ?? null, ...c, renderObjects: c.three?.renderObjects, nodeBuilderCache: nbc });
+      readings.push({ visit, id, presentation: drawn?.timing ?? null, voidedRead: drawn?.voidedRead ?? null, ...c, renderObjects: c.three?.renderObjects, nodeBuilderCache: nbc });
       writeFileSync(censusPath, JSON.stringify(readings, null, 1));
       expect(c.aliveTracks, `visit ${visit} to ${id}: built tracks still reachable after GC`).toEqual([id]);
       expect(c.three && c.three.renderObjects, `visit ${visit} to ${id}: the world must have drawn for this reading to mean anything`)

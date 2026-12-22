@@ -212,3 +212,51 @@ test("the Data Hub split rail .dh-split-L is a fade target", () => {
   const dh = asked.split(",").map((s) => s.trim()).filter((s) => /^\.dh-(split|pick-years)/.test(s));
   assert.deepEqual(dh, [".dh-pick-years", ".dh-split-L"], "the rail is a region beside .dh-pick-years; R stays the hub's page scroll");
 });
+
+// #14227: the tuner's open tools drawer scrolls by itself at the rows' tap floor (css/tuner.css), so it is a region.
+// querySelectorAll answers from the module's own SEL, so the case fails when the drawer is not listed.
+function drawerRig({ open = true, scrollHeight = 300, nested = false } = {}) {
+  const on = new Set(), ctx = {};
+  const node = (cls, parent) => ({ cls, parentNode: parent, isConnected: true });
+  const sheet = node(["sheet", "editor-workspace"], null);
+  const rows = node(["set-rows"], sheet);
+  const el = Object.assign(node(["ew-tools"], nested ? rows : sheet), {
+    open, scrollTop: 0, scrollLeft: 0, clientHeight: 100, clientWidth: 100, scrollWidth: 100, scrollHeight: open ? scrollHeight : 100,
+    closest: () => null, classList: { toggle: (c, v) => { if (v) on.add(c); else on.delete(c); } },
+    style: { setProperty() {}, removeProperty() {} },
+  });
+  const one = (n, s) => /^\.[\w-]+$/.test(s) && n.cls.includes(s.slice(1));
+  const hit = (n, sel) => sel.split(",").some((s) => {
+    const parts = s.trim().split(/\s*>\s*/);
+    for (let i = parts.length - 1, at = n; i >= 0; i--, at = at.parentNode) if (!at || !one(at, parts[i])) return false;
+    return true;
+  });
+  el.matches = (sel) => hit(el, sel);
+  const root = { querySelectorAll: (sel) => (hit(el, sel) ? [el] : []), matches: () => false };
+  Object.assign(ctx, {
+    Log: { info() {} }, addEventListener() {},
+    document: { readyState: "complete", addEventListener() {}, getElementById: () => null, querySelectorAll: root.querySelectorAll },
+    // css/tuner.css: only the [open] drawer is overflow-y: auto.
+    getComputedStyle: () => ({ overflowY: open ? "auto" : "visible", overflowX: open ? "auto" : "visible", paddingRight: "0" }),
+    setTimeout: () => 0, clearTimeout() {},
+  });
+  ctx.globalThis = ctx; ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx, { filename: absSrc("js/ui/scroll-fade.js") });
+  return { el, cue: () => { ctx.ScrollFade.paintAll(root); return [...on].filter((c) => /^sf-[tb]$/.test(c)).sort(); } };
+}
+
+test("a clipped, open tuner tools drawer shows the fade on the edge with more rows (#14227)", () => {
+  const r = drawerRig();
+  assert.deepEqual(r.cue(), ["sf-b"], "rows below the fold");
+  r.el.scrollTop = 80;
+  assert.deepEqual(r.cue(), ["sf-b", "sf-t"], "rows on both sides");
+  r.el.scrollTop = 200;
+  assert.deepEqual(r.cue(), ["sf-t"], "scrolled to the end");
+});
+
+test("a closed, fitting or nested tools disclosure gets no fade (#14227)", () => {
+  assert.deepEqual(drawerRig({ open: false }).cue(), [], "closed");
+  assert.deepEqual(drawerRig({ scrollHeight: 100 }).cue(), [], "every row fits");
+  assert.deepEqual(drawerRig({ nested: true }).cue(), [], "Help and reset sits inside the rows, which already fade");
+});
