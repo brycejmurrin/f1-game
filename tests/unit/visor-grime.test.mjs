@@ -12,6 +12,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/fx/visor-grime.js"), "utf8");
+const CSS_SIZE = fs.readFileSync(path.join(ROOT, "js/render/shared/canvas-css-size.js"), "utf8");
 
 function load(extra = {}) {
   const calls = { clear: 0, draw: 0, fill: 0 };
@@ -23,21 +24,31 @@ function load(extra = {}) {
   };
   const canvas = () => ({ width: 0, height: 0, hidden: true, getContext: () => g2d, setAttribute() {}, addEventListener() {} });
   const body = { appended: [], appendChild(n) { this.appended.push(n); }, hasAttribute: () => true };
-  const store = {};
+  const store = {}, grime = canvas();
   const sandbox = {
     Math, Date, Object, setTimeout, clearTimeout,
     window: { devicePixelRatio: 1, innerWidth: 852, innerHeight: 393 },
     document: { body, documentElement: { clientWidth: 852, clientHeight: 393 }, createElement: () => Object.assign(canvas(), { textContent: "", disabled: false }), addEventListener() {} },
     GameStore: { store: { raw: (k) => store[k] ?? null, rawSet: (k, v) => { store[k] = v; } } },
     matchMedia: () => ({ matches: true }),
-    Droplets: { lookupFxCanvas: () => canvas() },
+    Droplets: { lookupFxCanvas: () => grime },
     Log: { info() {} },
     VisorOptics: { ctx: () => null }, Input: { keyAction: () => null }, GameAudio: { context: () => null },
     ...extra,
   };
   vm.createContext(sandbox);
+  vm.runInContext(CSS_SIZE + "\nthis.CanvasCssSize = CanvasCssSize;", sandbox, { filename: absSrc("js/render/shared/canvas-css-size.js") });
   vm.runInContext(SRC + "\nthis.VisorGrime = VisorGrime;", sandbox, { filename: absSrc("js/fx/visor-grime.js") });
-  return { V: sandbox.VisorGrime, calls, store };
+  return { V: sandbox.VisorGrime, calls, store, grime, body };
+}
+
+/** Kick gravel onto the live visor until a hit lands and is painted. */
+function dirty(V, player, reduced) {
+  const from = V.stats().splats;
+  player.offT = 1;
+  for (let i = 0; i < 20 && V.stats().splats === from; i++) V.tick(0.1, true, 0, 40, reduced, { player });
+  player.offT = 0;
+  V.tick(0.016, true, 0, 0, reduced, { player });
 }
 
 /** Drive a model through `seconds` of capped steps. */
@@ -161,14 +172,64 @@ test("off the helmet view and in XR nothing shows and tear-off is refused", () =
 test("reduced motion paints static: instant tear, and repaints only when the visible level moves", () => {
   const { V, calls } = load();
   const p = { lap: 1, speed: 0, _dirtyAirMul: 1 };
-  V.tick(0.1, true, 0, 0, true, { player: p });
+  dirty(V, p, true);
   const first = calls.clear;
+  assert.ok(first > 0, "the splat painted");
   for (let i = 0; i < 50; i++) V.tick(0.1, true, 0, 0, true, { player: p });   // 5 s solo: grime moves < 1/64
   assert.equal(calls.clear, first, "no repaint while the level is static");
   assert.notEqual(V.paintKey(0.5, 0.4), V.paintKey(0.5, -1), "a running peel repaints");
   assert.ok(V.tearOff());
   assert.equal(V.stats().peel, -1, "no peel animation under reduced motion");
   assert.ok(V.fleckCount(1, true) <= V.fleckCount(1, false), "phones draw fewer flecks");
+});
+
+test("a clean visor hides the canvas and keeps the TEAR button; a splat or a peel shows the canvas", () => {
+  const { V, grime, body } = load();
+  const p = { lap: 1, speed: 0, _dirtyAirMul: 1 };
+  V.tick(0.1, true, 0, 0, false, { player: p });
+  const btn = body.appended[0];
+  assert.equal(btn.id, "tear-off-btn");
+  assert.deepEqual([grime.hidden, btn.hidden], [true, false], "clean");
+  dirty(V, p, false);
+  assert.deepEqual([grime.hidden, btn.hidden], [false, false], "after a splat");
+  assert.ok(V.tearOff());
+  V.tick(0.1, true, 0, 0, false, { player: p });
+  assert.ok(V.stats().peel > 0 && V.stats().grime < 0.001, "mid-peel, already clean underneath");
+  assert.deepEqual([grime.hidden, btn.hidden], [false, false], "during the peel");
+  for (let i = 0; i < 5; i++) V.tick(0.1, true, 0, 0, false, { player: p });
+  assert.deepEqual([grime.hidden, btn.hidden], [true, false], "clean again after the peel");
+  dirty(V, p, false);
+  V.tick(0.1, false, 0, 0, false, { player: p });
+  assert.deepEqual([grime.hidden, btn.hidden], [true, true], "off the helmet view");
+  V.tick(0.1, true, 0, 0, false, { player: p });
+  assert.deepEqual([grime.hidden, btn.hidden], [false, false], "back on it, still dirty");
+});
+
+test("page size: read only in the settle window, a resize is picked up, and a DPR 3 phone gets a CSS-size canvas", () => {
+  let reads = 0, w = 852, h = 393;
+  const on = {};
+  const window = { devicePixelRatio: 3, innerWidth: w, innerHeight: h, addEventListener: (t, f) => { on[t] = f; } };
+  const base = load();
+  const { V, grime } = load({ window, document: {
+    body: base.body, createElement: () => Object.assign({}, base.grime, { textContent: "", disabled: false }), addEventListener() {},
+    documentElement: { get clientWidth() { reads++; return w; }, get clientHeight() { reads++; return h; } },
+  } });
+  const p = { lap: 1, speed: 0, _dirtyAirMul: 1 }, ticks = (n) => { for (let i = 0; i < n; i++) V.tick(0.016, true, 0, 0, false, { player: p }); };
+  ticks(60);
+  assert.equal(reads, 0, "a clean visor needs no size");
+  dirty(V, p, false);
+  assert.deepEqual([grime.width, grime.height], [852, 393], "DPR 3 phone: canvas at CSS size");
+  const settled = reads;
+  ticks(60);
+  assert.equal(reads, settled, "a stable size is not re-read");
+  w = window.innerWidth = 393; h = window.innerHeight = 852; on.resize();
+  ticks(1);
+  assert.deepEqual([grime.width, grime.height], [393, 852], "the resize is picked up");
+  ticks(29);
+  const after = reads;
+  assert.ok(after - settled <= 60, "at most 30 frames of width + height reads: " + (after - settled));
+  ticks(60);
+  assert.equal(reads, after, "and the reads stop");
 });
 
 test("AUTO persists under apex26.tearOffAuto", () => {

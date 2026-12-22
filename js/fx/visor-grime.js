@@ -26,6 +26,7 @@ const VisorGrime = (function () {
   const AUTO_AT = 0.6;             // AUTO tears past this level
   const PEEL_S = 0.35;
   const FLECKS_DESK = 48, FLECKS_PHONE = 30;
+  const DPR_MAX_DESK = 1.5, DPR_MAX_PHONE = 1;   // as droplets.js: soft flecks need no 3x canvas
   const AUTO_KEY = "apex26.tearOffAuto";
 
   /** Follow factor 0..1 from the player's applied wake multiplier (1 = clean air). */
@@ -76,14 +77,14 @@ const VisorGrime = (function () {
 
   /** Visible fleck count for a grime level: static under reduced motion is the same count (the layout never moves). */
   function fleckCount(grime, mobile) { return Math.round(Math.max(0, Math.min(1, grime)) * (mobile ? FLECKS_PHONE : FLECKS_DESK)); }
-  /** Repaint key: the overlay repaints only when this changes (or a peel runs). */
+  /** Repaint key: the overlay repaints only when this changes (or a peel runs). 0 = a clean visor, nothing to paint. */
   function paintKey(grime, peel) { return peel >= 0 ? -1 - Math.round(peel * 30) : Math.round(grime * 64); }
 
   // ---- live instance (browser) ----
   let _auto = false;
   try { _auto = GameStore.store.raw(AUTO_KEY) === "1"; } catch { /* storage not booted */ }
   const model = createModel({ auto: _auto });
-  let _cv = null, _ctx = null, _looked = false, _shown = false, _w = 0, _h = 0, _key = NaN, _mobile = null;
+  let _cv = null, _ctx = null, _looked = false, _shown = false, _painted = false, _cssSize = null, _w = 0, _h = 0, _key = NaN, _mobile = null;
   let _btn = null, _player = null, _lap = 0, _reduced = false, _live = false, _running = false;
   const _fx = [], _fy = [], _fr = [], _fv = [];
   let _sprite = null;
@@ -132,10 +133,11 @@ const VisorGrime = (function () {
 
   function _resize() {
     if (typeof window === "undefined" || !_cv) return false;
-    const dpr = Math.min(window.devicePixelRatio || 1, _mob() ? 2 : 1.5);
-    const de = document.documentElement;
-    const w = Math.max(1, Math.round(((de && de.clientWidth) || window.innerWidth || 1) * dpr));
-    const h = Math.max(1, Math.round(((de && de.clientHeight) || window.innerHeight || 1) * dpr));
+    const dpr = Math.min(window.devicePixelRatio || 1, _mob() ? DPR_MAX_PHONE : DPR_MAX_DESK);
+    if (!_cssSize) _cssSize = CanvasCssSize.create(document.documentElement, { settleFrames: 30 });
+    const box = _cssSize.read();
+    const w = Math.max(1, Math.round((box.width || window.innerWidth || 1) * dpr));
+    const h = Math.max(1, Math.round((box.height || window.innerHeight || 1) * dpr));
     if (w === _w && h === _h) return false;
     _w = w; _h = h; _cv.width = w; _cv.height = h;
     return true;
@@ -174,13 +176,20 @@ const VisorGrime = (function () {
     }
   }
 
-  function _show(on) {
-    if (on === _shown) return;
-    _shown = on;
+  /** The canvas is shown only with something to paint: a clear full-screen layer still costs a blend (#14454). */
+  function _showCanvas(on) {
+    if (on === _painted) return;
+    _painted = on;
     if (_cv) _cv.hidden = !on;
-    if (_btn) _btn.hidden = !on;
     if (!on && _ctx && _w) _ctx.clearRect(0, 0, _w, _h);
     _key = NaN;
+  }
+  /** The helmet view is live: the TEAR button shows on a clean visor too. */
+  function _show(on) {
+    if (!on) _showCanvas(false);
+    if (on === _shown) return;
+    _shown = on;
+    if (_btn) _btn.hidden = !on;
   }
 
   function _sound() {
@@ -266,6 +275,8 @@ const VisorGrime = (function () {
     _ensureButton();
     _show(true);
     const st = model.stats(), key = paintKey(st.grime, _reduced ? -1 : st.peel);
+    _showCanvas(key !== 0);
+    if (key === 0) return;
     if (_resize() || key !== _key) { _key = key; _draw(); }
   }
 
