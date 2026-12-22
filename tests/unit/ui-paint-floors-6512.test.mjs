@@ -88,6 +88,7 @@ test("the tuner tools drawer is never a hard-cut inner scroller (#14171, archive
   assert.ok(open.length >= 2, "both short-workspace bodies style the open drawer");
   // At the rows' tap floor the drawer still scrolls, so ScrollFade must treat it as a region (#14227): ask the module.
   const region = scrollFadeRegions().includes(".editor-workspace > .ew-tools");
+  assert.ok(scrollFadeRegions().includes("#flyby-inner"), "FLY's whole-sheet scroller is a region too (#14347)");
   for (const [, sel, body] of open) {
     const max = /max-height:\s*([^;]+)/.exec(body)?.[1].trim();
     const scrolls = /overflow(-y)?:\s*(auto|scroll)/.test(body);

@@ -448,3 +448,44 @@ for (const name of ["safari-short", "portrait"]) test.describe("the tools drawer
     await expect.poll(read, { message: "scrolled to the end", timeout: BOOT_MS }).toEqual(cued);
   });
 });
+
+// #14347: FLY in compact landscape scrolls its whole sheet under a pinned DONE, so its cue is painted off the foot, not masked.
+test.describe("the flyby sheet in the standalone window", () => {
+  const { width, height } = WINDOWS.standalone;
+  test.use({ ...uiTestOptions({ touch: true, viewport: { width, height }, deviceScaleFactor: 1 }) });
+
+  test("an open drawer cues the hidden rows and leaves DONE clear", async ({ page }) => {
+    await page.goto("/");
+    await bootHeadless(page, "monza");
+    await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: TRACK_MS });
+    await page.evaluate(() => { window.__apex.go(); window.__apex.park(0.1); });
+    await page.waitForFunction(() => { const b = document.getElementById("pausebtn"); return !!b && !b.hidden; }, null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => { for (const id of ["pausebtn", "pm-settings", "pm-open-visual", "pm-flyby"]) document.getElementById(id).click(); });
+    await page.waitForFunction(() => !document.getElementById("flyby").hidden && !!document.getElementById("flyby-inner").dataset.density,
+      null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => {
+      const tools = document.querySelector("#flyby-inner > .ew-tools");
+      if (!tools.open) tools.querySelector("summary").click();
+    });
+    const read = () => page.evaluate(() => {
+      const sheet = document.getElementById("flyby-inner"), foot = sheet.querySelector(":scope > .sheet-foot"), done = document.getElementById("fb-close");
+      const cue = getComputedStyle(foot, "::after"), top = getComputedStyle(sheet, "::before"), d = done.getBoundingClientRect();
+      const left = sheet.scrollHeight - sheet.clientHeight - sheet.scrollTop;
+      const painted = (cs) => cs.content !== "none" && cs.display !== "none" && cs.backgroundImage.includes("gradient");
+      return {
+        clips: sheet.scrollHeight > sheet.clientHeight + 2,
+        below: left > 2 === painted(cue), above: sheet.scrollTop > 2 === painted(top),
+        // The cue reaches a row's height above the foot, under its buttons, and takes no tap.
+        reach: left <= 2 || (cue.top === "-36px" && cue.zIndex === "-1" && cue.pointerEvents === "none"),
+        mask: getComputedStyle(sheet).maskImage,
+        done: d.top >= 0 && d.bottom <= innerHeight && document.elementFromPoint((d.left + d.right) / 2, (d.top + d.bottom) / 2) === done,
+      };
+    });
+    const cued = { clips: true, below: true, above: true, reach: true, mask: "none", done: true };
+    await expect.poll(read, { message: "at the top", timeout: BOOT_MS }).toEqual(cued);
+    for (const [message, y] of [["part way", 150], ["scrolled to the end", 1e6]]) {
+      await page.evaluate((v) => { document.getElementById("flyby-inner").scrollTop = v; }, y);
+      await expect.poll(read, { message, timeout: BOOT_MS }).toEqual(cued);
+    }
+  });
+});

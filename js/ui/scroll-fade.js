@@ -55,6 +55,8 @@ window.ScrollFade = (function () {
     "#cr-body", ".td-rail",
     // Tuner tools drawer (#14227); `>` skips the help nested in the rows.
     ".editor-workspace > .ew-tools",
+    // FLY in compact landscape scrolls its whole sheet (#14347); css/tuner.css paints its cue clear of DONE.
+    "#flyby-inner",
   ].concat(STRIPS).join(",");
   // Overlays whose [hidden] flip is what first gives their regions a box. The
   // data hub (#datahub) and track detail (#track-detail) are toggled by the
@@ -117,8 +119,7 @@ window.ScrollFade = (function () {
       };
       styleCache.set(el, st);
     }
-    const yOk = st.yOk;
-    const xOk = st.xOk;
+    const { yOk, xOk } = st;
     const scrollH = el.scrollHeight;
     const scrollW = el.scrollWidth;
     const max = yOk ? scrollH - track : 0;
