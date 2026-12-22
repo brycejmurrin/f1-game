@@ -11,6 +11,7 @@ const LobbySettings = (function () {
   // (a host who staged it sends plain "dusk", and Atmosphere skips the arc while netPlay is active).
   const TIME_OF_DAY = new Set(["default", "dawn", "day", "dusk", "night"]);
   const DIFFICULTY = new Set(["easy", "normal", "hard"]);
+  const hasWind = () => typeof Wind !== "undefined";
   const GRID = new Set(["tier", "quali", "rev10", "revchamp", "random"]);   // game.js GRID_RULES
   const GRID_LABEL = Object.freeze({
     tier: "Pace order", quali: "Qualifying lap", rev10: "Reverse top 10",
@@ -102,7 +103,9 @@ const LobbySettings = (function () {
       ["Weather", wx], ["Conditions", G.raceChangeable ? "Changeable" : "Stable"], ["Time", tod],
       ["Difficulty", display(G.difficulty)], ["Tyre wear", display(G.raceTyreWear)],
       ["Reliability", display(G.raceReliability)], ["Dirty air", display(G.raceDirtyAir)], ["AI pace", display(G.aiPace)],
+      ["Damage", G.raceDamage ? "On" : "Off"],
     ];
+    if (hasWind()) rows.push(["Wind", display(Wind.level())]);
     if (arc && arc.dur) rows.push(["Weather transition", arc.dur + " s"]);
     return rows;
   }
@@ -120,6 +123,10 @@ const LobbySettings = (function () {
     else if (st.set) st.set(key, before);
   }
 
+  // WIND is not a G rule: its level lives in Wind, and setLevel never writes the store, so a room's is in memory only.
+  const windLevel = () => (hasWind() ? Wind.level() : undefined);
+  const setWind = (v) => { if (hasWind() && v !== undefined) Wind.setLevel(v); };
+
   function normaliseSettings(d) {
     if (!d || typeof d !== "object" || Array.isArray(d)) return null;
     const out = {};
@@ -128,8 +135,7 @@ const LobbySettings = (function () {
       let json;
       try { json = JSON.stringify(d.circuit); } catch (_) { return null; }
       if (!json || json.length > MAX_CIRCUIT_JSON) return null;
-      if (typeof CustomTracks === "undefined" || !CustomTracks.sanitize) return null;
-      const it = CustomTracks.sanitize(d.circuit);
+      const it = circuitPayload(d.circuit);
       if (!it) return null;
       out.circuit = it;
     }
@@ -202,6 +208,10 @@ const LobbySettings = (function () {
       if (typeof d.damage !== "boolean") return null;
       out.damage = d.damage;
     }
+    if (own(d, "wind") && d.wind != null) {   // absent from an older host: keep ours
+      if (typeof d.wind !== "string" || (hasWind() && !Wind.isLevel(d.wind))) return null;
+      out.wind = d.wind;
+    }
     // simSeed() stores a uint32 and treats 0 as "unset" (game.js): accept
     // exactly the values the setter would keep.
     if (own(d, "seed")) {
@@ -217,7 +227,7 @@ const LobbySettings = (function () {
 
   // WEATHER / TIME_OF_DAY / DIFFICULTY / GRID stay module-local (normaliseSettings); GRID_LABEL feeds raceRuleRows only.
   return {
-    RULES, MAX_CIRCUIT_JSON, raceRuleRows, roomOnly,
+    RULES, MAX_CIRCUIT_JSON, raceRuleRows, roomOnly, windLevel, setWind,
     own, customPicked, circuitPayload, installCircuit, releaseEphemeral, normaliseSettings,
   };
 })();

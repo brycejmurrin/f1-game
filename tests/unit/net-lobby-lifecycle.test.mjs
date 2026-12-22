@@ -1375,7 +1375,7 @@ test("a guest applies the host's seed and round, and keeps its own on a payload 
 });
 
 test("a READY cleared by a round-only change explains itself (#11623)", async () => {
-  // seed, round and damage are in the fingerprint but not raceRuleRows(), so a
+  // seed and round are in the fingerprint but not raceRuleRows(), so a
   // next-round payload cleared READY while the note fell back to the default.
   const { h, s } = await connectedGuest({ receiveSettings: false });
   try {
@@ -3851,6 +3851,40 @@ test("a guest applies and restores every RULES row", async () => {
     for (const [name, prop] of RULES) if (name !== "track") assert.equal(h.G[prop], wire[name], `${name} -> G.${prop} applied`);
   } finally { h.lobby.cancel(); }
   for (const [name, prop] of RULES) if (name !== "track") assert.equal(h.G[prop], own[prop], `G.${prop} restored`);
+});
+
+test("a room carries the host's WIND: applied for the room, never saved, the guest's own level back after (#14495)", async () => {
+  const { h, s } = await connectedGuest({ receiveSettings: false });
+  let level = "real";
+  h.context.Wind = { isLevel: (v) => v === "off" || v === "real", level: () => level, setLevel: (v) => (level = v) };
+  const writes = [];
+  h.G.store = { get: (k, d) => d, set: (k) => writes.push(k), rawDel() {} };
+  try {
+    s.deliver("settings", initialGuestSettings({ wind: "off" }));
+    assert.equal(level, "off", "the guest races in the host's still air");
+    s.deliver("settings", initialGuestSettings({ wind: "real", revision: 1 }));
+    assert.equal(level, "real");
+    assert.match(h.elements.get("vs-race-note").textContent, /^Host changed Wind\./, "the room names the change");
+    s.deliver("settings", initialGuestSettings({ wind: "off", revision: 2 }));
+    s.deliver("settings", initialGuestSettings({ revision: 3 }));
+    assert.equal(level, "off", "a payload without wind keeps the current level");
+  } finally { h.lobby.cancel(); }
+  assert.equal(level, "real", "the guest's own level is restored");
+  assert.ok(!writes.includes("wind"), "the room never touches the saved WIND");
+});
+
+test("the host publishes its WIND level (#14495)", async () => {
+  const made = [];
+  const h = harness({ scanFactory: () => ({ stop() {}, start() {} }), teams: TWO_TEAMS,
+    netSession: fakeNetSession(made), transportStatus: "open" });
+  h.context.Wind = { isLevel: () => true, level: () => "off", setLevel() {} };
+  try {
+    h.lobby.wire();
+    await h.lobby.host();
+    h.lobby.watchForOpen();
+    for (let i = 0; i < 40 && !made.length; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(made[0].sent.find((m) => m.t === "settings")?.d.wind, "off");
+  } finally { h.lobby.cancel(); }
 });
 
 test("#10474 row 2: a startRace that throws with the lobby still up leaves START enabled, not greyed", async () => {

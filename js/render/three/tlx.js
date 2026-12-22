@@ -3012,6 +3012,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const iM = TSL.mat4(TSL.attribute("iM0", "vec4"), TSL.attribute("iM1", "vec4"),
           TSL.attribute("iM2", "vec4"), TSL.attribute("iM3", "vec4"));
         TSL.positionLocal.assign(iM.mul(TSL.positionLocal).xyz);
+        const pM = builder.hasGeometryAttribute("iP0") ? TSL.mat4(...[0, 1, 2, 3].map((c) => TSL.attribute("iP" + c, "vec4"))) : iM;
+        if (builder.needsPreviousData()) TSL.positionPrevious.assign(pM.mul(TSL.positionPrevious).xyz);
         if (builder.hasGeometryAttribute("normal")) TSL.normalLocal.assign(TSL.transformNormal(TSL.normalLocal, iM));
       }, "void");
       // The lit instanced material (vertexColor x instanceTint fragment) on that instance step.
@@ -3065,13 +3067,31 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const ib = new THREE.InstancedInterleavedBuffer(a, CO_STRIDE, 1);
         ib.setUsage(_instUsage);   // A-H1: a plain Mesh, versioned per render(); _coAppend pushes each range
         for (let c = 0; c < 4; c++) v.setAttribute("iM" + c, new THREE.InterleavedBufferAttribute(ib, 4, c * 4));
-        v.setAttribute("instanceTint", new THREE.InterleavedBufferAttribute(ib, 3, 16));
+        v.setAttribute("instanceTint", new THREE.InterleavedBufferAttribute(ib, 3, 16)); let pb = null;
+        if (post && post.velocityOn && post.velocityOn()) {   // iP0..3, last frame's matrices: only with the velocity attachment (#14446)
+          pb = new THREE.InstancedInterleavedBuffer(new Float32Array(CO_CAP * 16), 16, 1).setUsage(_instUsage);
+          for (let c = 0; c < 4; c++) v.setAttribute("iP" + c, new THREE.InterleavedBufferAttribute(pb, 4, c * 4));
+        }
         const m = new THREE.Mesh(v, unlitMat);
         m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.frustumCulled = false;
         if (neg) m.matrixWorld.copy(_coReflect);
         m.visible = false;
         _instAdd(m); _instRegistry.push(m);   // _showInstanced / _hideUndrawnInstanced, like every run
-        return (pair[s] = { __tlx: true, imesh: m, ib, instances: CO_CAP, visible: 0, rec: -1, key: "" });
+        return (pair[s] = { __tlx: true, imesh: m, ib, instances: CO_CAP, visible: 0, rec: -1, key: "", pb, neg, hist: pb && new Float32Array(CO_CAP * 16), hn: 0, hf: -1 });
+      }
+      // #14446, main pass: slot i's previous matrix is its last present's. Count changed, a present sat out, or a slot moved > 4 m
+      // or > 0.5 m along its axle (another car's part): every slot is a point far off to the right, which all readers reject.
+      function _coPrev(b) {
+        const a = b.ib.array, h = b.hist, p = b.pb.array, n = b.visible, e = camera.matrixWorld.elements; let ok = b.hf === _presentN - 1 && b.hn === n;
+        for (let s = 0, d = 0; ok && d < n * 16; s += CO_STRIDE, d += 16) {
+          const x = a[s + 12] - h[d + 12], y = a[s + 13] - h[d + 13], z = a[s + 14] - h[d + 14], l = x * a[s] + y * a[s + 1] + z * a[s + 2];
+          ok = x * x + y * y + z * z <= 16 && l * l <= 0.25 * (a[s] * a[s] + a[s + 1] * a[s + 1] + a[s + 2] * a[s + 2]);
+        }
+        for (let i = 0, k = 0; i < n * 16; k = ++i & 15) {
+          p[i] = ok ? h[i] : k < 12 || k > 14 ? 0 : (e[k - 12] * 1e6 - e[k - 4] * 1e3) * (b.neg && k === 12 ? -1 : 1);
+          h[i] = a[(i >> 4) * CO_STRIDE + k];
+        }
+        b.hf = _presentN; b.hn = n; setRange0(b.pb, n * 16); b.pb.needsUpdate = true;
       }
       function _coAppend(geo, w, opts) {
         if (!_coOn || !w || _drawMatMode || vizMat || !lit || geo.__tlxCasterOnly || (opts.alpha !== undefined && opts.alpha < 1) || skipBatches() || fxFor(geo, opts)) return false;
@@ -6222,7 +6242,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           for (let i = 0; i < drawList.n; i++) {
             const rec = drawList[i];
             if (rec.instanced) {
-              _showInstanced(rec, i);
+              if (rec.instanced.pb && !_xrActive) _coPrev(rec.instanced); _showInstanced(rec, i);
               continue;
             }
             if (rec.chunked) {

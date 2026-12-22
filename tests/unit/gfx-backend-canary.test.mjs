@@ -4298,7 +4298,7 @@ test("the boot canary holds across a run of frames, and no path arms it behind s
 // RendererBoot.start() itself, booted in a VM: the canary's strike ledger
 // across cold boots that share one localStorage. `bindPick` = the deferred
 // backend's create() succeeds; GLX always attaches.
-function rendererBootRun(ls, { bindPick = true, calls = [], ss = new Map(), build = undefined, tlxCreate, wgxCreate } = {}) {
+function rendererBootRun(ls, { bindPick = true, calls = [], ss = new Map(), build = undefined, tlxCreate, wgxCreate, page = null } = {}) {
   const tlx = tlxCreate || (async () => (bindPick ? { api: "three" } : null));
   const wgx = wgxCreate || (async () => (bindPick ? { api: "webgpu" } : null));
   const ctx = vm.createContext({
@@ -4314,6 +4314,7 @@ function rendererBootRun(ls, { bindPick = true, calls = [], ss = new Map(), buil
   });
   ctx.window = ctx;
   ctx.dispatchEvent = () => true;
+  if (page) page.attach(ctx);
   if (build !== undefined) ctx.__APEX_BUILD = build;
   seedLog(ctx);
   installRealGfx(ctx);
@@ -4381,6 +4382,76 @@ test("a GLX fallback boot that proves itself does not erase the pick's crash str
   assert.equal(boot.bound, false);
   assert.equal(ls.get("apex26.gfxBackend"), "webgl2", "the second consecutive strike retires the pick");
   assert.equal(ls.has("apex26.gfxProbeStrikes"), false, "retiring resets the ledger");
+});
+
+/** Page lifecycle for a boot VM: hide / show / leave (pagehide, then hidden: the order a refresh fires them). */
+function fakePage({ hidden = false } = {}) {
+  const on = new Map();
+  let doc = null;
+  const add = (t, fn) => { if (!on.has(t)) on.set(t, new Set()); on.get(t).add(fn); };
+  const del = (t, fn) => { on.get(t)?.delete(fn); };
+  const fire = (t) => { for (const fn of [...(on.get(t) || [])]) fn({ type: t }); };
+  const vis = (h) => { doc.hidden = h; fire("visibilitychange"); };
+  return {
+    attach(ctx) { doc = ctx.document; doc.hidden = hidden; for (const o of [ctx, doc]) { o.addEventListener = add; o.removeEventListener = del; } },
+    hide: () => vis(true), show: () => vis(false),
+    leave: () => { fire("pagehide"); vis(true); },
+    fire,
+    listeners: () => [...on.values()].reduce((n, s) => n + s.size, 0),
+  };
+}
+const bootTurn = () => new Promise((r) => setImmediate(r));
+
+test("leaving while create() is pending is not a strike: the next boot is THREE again, twice over (#14484)", async () => {
+  const ls = new Map([["apex26.gfxBackend", "three"]]);
+  for (const round of [1, 2]) {
+    const page = fakePage();
+    rendererBootRun(ls, { page, tlxCreate: () => new Promise(() => {}) }).start();
+    await bootTurn();
+    assert.equal(ls.get("apex26.gfxBackendProbe"), "three", `leave ${round}: armed while create() is out`);
+    page.leave();
+    assert.equal(ls.has("apex26.gfxBackendProbe"), false, `leave ${round}: a clean leave takes the probe down`);
+  }
+  const page = fakePage();
+  const boot = await rendererBootRun(ls, { page }).start();
+  assert.equal(boot.bound, true, "THREE binds on the next boot");
+  assert.equal(ls.has("apex26.gfxProbeStrikes"), false, "no strike");
+  assert.equal(ls.get("apex26.gfxBackend"), "three");
+  assert.equal(ls.has("apex26.gfxRetired"), false);
+  assert.equal(page.listeners(), 0, "the leave listeners go when create() settles");
+});
+
+test("a hidden tab holds the boot probe down and re-arms it on return only while create() is pending (#14484)", async () => {
+  for (const hidden of [false, true]) {
+    const ls = new Map([["apex26.gfxBackend", "three"]]), page = fakePage({ hidden });
+    let finish;
+    const started = rendererBootRun(ls, { page, tlxCreate: () => new Promise((r) => { finish = r; }) }).start();
+    await bootTurn();
+    if (!hidden) page.hide();
+    assert.equal(ls.has("apex26.gfxBackendProbe"), false, "a background kill is not a crash");
+    page.show();
+    assert.equal(ls.get("apex26.gfxBackendProbe"), "three", "back in front with create() still out: a crash counts again");
+    page.hide();
+    finish({ api: "three" });
+    assert.equal((await started).bound, true);
+    page.show();
+    assert.equal(ls.has("apex26.gfxBackendProbe"), false, "nothing re-arms after the bind");
+  }
+  // pagehide and pageshow (bfcache) each work without a visibilitychange beside them.
+  const cached = new Map([["apex26.gfxBackend", "three"]]), bf = fakePage();
+  rendererBootRun(cached, { page: bf, tlxCreate: () => new Promise(() => {}) }).start();
+  await bootTurn();
+  bf.fire("pagehide");
+  assert.equal(cached.has("apex26.gfxBackendProbe"), false);
+  bf.fire("pageshow");
+  assert.equal(cached.get("apex26.gfxBackendProbe"), "three");
+  // A probe the backend cleared itself (TLX refuseTab) is not ours to put back.
+  const ls = new Map([["apex26.gfxBackend", "three"]]), page = fakePage();
+  rendererBootRun(ls, { page, tlxCreate: () => new Promise(() => {}) }).start();
+  await bootTurn();
+  ls.delete("apex26.gfxBackendProbe");
+  page.hide(); page.show();
+  assert.equal(ls.has("apex26.gfxBackendProbe"), false);
 });
 
 test("a retired pick leaves a record every later boot can read, and only while WEBGL2 is still the pick (#4995)", async () => {
