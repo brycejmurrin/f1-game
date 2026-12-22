@@ -242,6 +242,21 @@ test("a portrait phone's rotate gate refuses a race HUD or tuner cell at once (#
   }
 });
 
+test("the circuit Photo Studio cell unfolds the car group only when it is a closed fold (#14390)", async () => {
+  const had = globalThis.document;
+  try {
+    for (const [group, taps] of [[{ tagName: "SECTION" }, 0], [{ tagName: "DETAILS", open: true }, 0], [{ tagName: "DETAILS", open: false }, 1]]) {
+      const page = stubRacePage(), clicked = [];
+      globalThis.document = { getElementById: (id) => (id === "ps-group-car" ? group : null) };
+      page.selectOption = async () => {};
+      page.evaluate = async (fn, arg) => (String(fn).includes("ps-group-car") ? fn(arg) : undefined);
+      page.click = async (sel) => { clicked.push(sel); group.open = true; };
+      await SCREENS.find((s) => s.id === "photostudiocircuit").open(page);
+      assert.deepEqual(clicked, taps ? ["#ps-group-car > summary"] : [], JSON.stringify(group));
+    }
+  } finally { globalThis.document = had; }
+});
+
 test("the lighting tuner has one cell per knob group, and each cell picks its own tab (#14311)", async () => {
   const knobs = fs.readFileSync(path.join(ROOT, "js/lighting/knobs.js"), "utf8");
   const slugs = [...new Set([...knobs.matchAll(/\bgroup: *"([^"]+)"/g)].map((m) => m[1]))]

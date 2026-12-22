@@ -342,6 +342,14 @@ async function openPhotoStudio(p, source) {
   }
 }
 
+// PLACE YOUR CAR's rows, on screen: #14390 folds the group into a closed <details>; before that it is a plain section.
+async function openStudioCarGroup(p) {
+  const shut = await p.evaluate(() => { const d = document.getElementById("ps-group-car"); return !!d && d.tagName === "DETAILS" && !d.open; });
+  if (!shut) return;
+  await p.click("#ps-group-car > summary");
+  await p.waitForFunction(() => document.getElementById("ps-group-car").open, null, { polling: 100, timeout: 5000 });
+}
+
 // THE RACE HUD'S OWN MOMENTS (#14310): a flag, the gantry, the pit cue, the weather. Each row is
 // [id, name, setup, shown, extra]. `setup` drives the race with __apex; `shown` is polled until the PLAYER can see the
 // moment (never: it times out and throws) and asked again just before the shot (menu-capture captureOpenScreen).
@@ -490,7 +498,7 @@ export const SCREENS = [
   { id: "photostudio", name: "Photo Studio", root: "#photo-studio", open: (p) => openPhotoStudio(p, "home") },
   // The circuit subject: PLACE YOUR CAR (◀ circuit position ▶, #6397) shows only with a car on the track.
   { id: "photostudiocircuit", view: "#ps-group-car", name: "Photo Studio — circuit", root: "#photo-studio",
-    open: (p) => openPhotoStudio(p, "home-track") },
+    open: async (p) => { await openPhotoStudio(p, "home-track"); await openStudioCarGroup(p); } },
   { id: "title", name: "Title / main menu", root: "#overlay", open: async () => {} },
   { id: "select", name: "Circuit select", root: menuDoor("select").root, mapAxis: true, open: async (p, circuit) => {
       await p.click(menuDoor("select").firstClick); await p.waitForSelector("#select:not([hidden])", { timeout: 15000 });
