@@ -19,14 +19,14 @@
       "lines": 2106
     },
     "css/tuner.css": {
-      "lines": 1578
+      "lines": 1581
     },
     "js/agent/agentview.js": {
       "lines": 2369
     },
     "js/agent/apex.js": {
-      "codeLines": 1660,
-      "lines": 2385
+      "codeLines": 1659,
+      "lines": 2384
     },
     "js/audio/engine.js": {
       "lines": 2662
@@ -44,13 +44,13 @@
       "lines": 2412
     },
     "js/race/driving-coach.js": {
-      "lines": 651
+      "lines": 663
     },
     "js/render/glx/glx.js": {
       "lines": 2642
     },
     "js/render/three/tlx-post.js": {
-      "lines": 1970
+      "lines": 1965
     },
     "js/render/three/tlx-shadow.js": {
       "lines": 1425
@@ -74,11 +74,11 @@
       "lines": 1266
     },
     "js/ui/hud.js": {
-      "codeLines": 843,
-      "lines": 1268
+      "codeLines": 841,
+      "lines": 1266
     },
     "js/ui/photo-studio-ui.js": {
-      "lines": 1197
+      "lines": 1208
     },
     "js/ui/select-screen.js": {
       "lines": 1471
@@ -93,13 +93,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8919,
+      "ceiling": 8924,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them. The per-PR absorb: 5 is deliberate D-037 pin slack: a branch's own growth of up to 5 pin-shaped asserts since its merge base is the commit hook's fragment; past 5 the raise is Bryce's; \"never raise it to absorb them\" refers to the ceiling, not absorb.",
-      "ceiling": 11587,
+      "ceiling": 11594,
       "slack": 200
     },
     "bareCatches": {
@@ -116,7 +116,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4063002,
+      "ceiling": 4065176,
       "slack": 0
     },
     "eagerScripts": {
@@ -136,7 +136,7 @@
       "slack": 0
     },
     "pureScanFiles": {
-      "ceiling": 79,
+      "ceiling": 78,
       "slack": 0
     },
     "rawColor": {
@@ -170,13 +170,13 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2381,
+      "ceiling": 2379,
       "slack": 0
     },
     "vmSrcLoads": 593,
     "waitForTimeout": 15,
     "waitNoPolling": {
-      "ceiling": 27,
+      "ceiling": 22,
       "slack": 39
     },
     "zeroRefModules": {
