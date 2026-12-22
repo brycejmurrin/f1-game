@@ -98,7 +98,8 @@ export const GRIP_SCRIPTS = {
   lock: () => ({ toApex }) => (toApex > 110 ? { throttle: true, brake: false } : { throttle: false, brake: true, brakeLevel: 1 }),
 };
 
-/** The reference rollouts: the three variant scripts, then a sweep of trail and V-line release points. */
+/** The reference rollouts: the three variant scripts, then a sweep of trail and V-line release points. The faster trail
+ *  pair is 32 m/s, not 33: on the 18.25 / 1.88 grip pair (#14132) the 33 / 16 run leaves the track, so it is no reference. */
 export const GRIP_RUNS = [
   { variant: "vline", script: "vline", args: [] },
   { variant: "trail", script: "trail", args: [] },

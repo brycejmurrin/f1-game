@@ -10,11 +10,11 @@ const Quali = (function () {
   // it carries margin, brakes early and does not take the optimal line. A ratio near
   // 0.97 (model lap / the same car's driven lap) is the target: the simulated pole
   // sits just inside the best lap the AI actually manages and pole has to be earned.
-  // It does NOT put a player at AI pace mid-field today: the simulated sheet's median
-  // spread is ~3.7 % of the lap (driven ~4.2 %; tests/data/quali-calibration.json,
-  // 156 track × level cells), so at 0.97 a lap at the fastest AI's own pace, ~3.1 % off
-  // pole, lands near the back (docs/notes/QUALI-REFIT-2026-11-18.md; #5786). Above 1.0
-  // would hand out free poles — and that is what this file shipped until the refit.
+  // That target now places only referencePole. The simulated FIELD is calibrated to the
+  // driven lap itself (CALIB, below), so its pole sits about on the fastest AI's own lap;
+  // its median spread is ~3.7 % of the lap (driven ~4.2 %; tests/data/quali-calibration.json,
+  // 156 track × level cells). Above 1.0 would hand out free poles — and that is what this
+  // file shipped until the refit (docs/notes/QUALI-REFIT-2026-11-18.md; #5786).
   //
   // HISTORY. A straight-line trim (0.75 of the car's cap) was fitted at PACE 1 and
   // carried to other paces by a shape ratio (R3-RACE-INTEGRITY-1). At the shipped

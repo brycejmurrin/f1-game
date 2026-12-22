@@ -43,6 +43,12 @@ test("the speed-keyed mu: LAT_MAX at rest, F1-like g in fast corners", () => {
   assert.ok(g(230) > 4.3 && g(230) < 5.2, `${g(230).toFixed(2)} g at 230 km/h (a 2025 car pulls ~4.5-5 g)`);
 });
 
+test("the grip pair and REVISION move together: a new pair makes old lap records incomparable", () => {
+  // SessionRecords.config, InputGhost and StrategyWire key on REVISION. Changing the pair? Bump REVISION, then this row.
+  const { PC } = load();
+  assert.deepEqual([PC.LAT_MAX, PC.DOWNFORCE, PC.REVISION], [18.25, 1.88, "2026-12-corner-grip-split-1"]);
+});
+
 const refs = loadRefs();
 // Every ref in tests/data/corner-speed-refs.json, one headless lap per circuit (#14132).
 // Lesmo 2 is excluded: its centreline is a geometry finding (#14130), not a grip one.
