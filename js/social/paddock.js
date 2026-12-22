@@ -421,10 +421,12 @@ const Paddock = (function () {
       btnCreate.onclick = () => {
         const made = paddock.createLeague(createName.value, displayName.value);
         if (!made.ok) { status.textContent = I18n.t("paddock.needNames", null, "Enter a league name and display name."); return; }
-        ApexClipboard.write(made.link.url || made.link.code).then(() => {
-          status.textContent = I18n.t("paddock.inviteCopied", null, "Invite link copied — share it with friends.");
-        }, () => { status.textContent = made.link.url || made.link.code; });
+        const link = made.link.url || made.link.code, copied = ApexClipboard.write(link);
         paint(G, paddock);
+        const shown = document.getElementById("paddock-status");   // the repaint replaced `status`
+        copied.catch(() => false).then((ok) => {
+          if (dialog.open && shown.isConnected) shown.textContent = ok ? I18n.t("paddock.inviteCopied", null, "Invite link copied — share it with friends.") : link;
+        });
       };
       const btnJoin = Dom.el("button", "sel-chip", I18n.t("paddock.join", null, "JOIN FROM LINK"));
       btnJoin.type = "button";
@@ -433,8 +435,8 @@ const Paddock = (function () {
         if (!decoded.ok || decoded.kind !== "link") { status.textContent = I18n.t("paddock.inviteBad", null, "That invite is incomplete or invalid."); return; }
         if (!displayName.value.trim()) { status.textContent = I18n.t("paddock.needDisplayName", null, "Enter your display name to join."); return; }
         const joined = paddock.joinLeague(decoded, displayName.value);
-        status.textContent = joined.ok ? I18n.t("paddock.joined", { league: joined.league.name }, "Joined {league}.") : I18n.t("paddock.joinFailed", null, "Could not join.");
         if (joined.ok) { settleInvite(); paint(G, paddock); }
+        document.getElementById("paddock-status").textContent = joined.ok ? I18n.t("paddock.joined", { league: joined.league.name }, "Joined {league}.") : I18n.t("paddock.joinFailed", null, "Could not join.");
       };
       dlg.append(btnCreate, btnJoin);
     } else {

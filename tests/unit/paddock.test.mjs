@@ -218,7 +218,7 @@ test("the dialog's English is unchanged without a locale (#14317)", async () => 
     "CREATE PADDOCK", "JOIN FROM LINK", "CLOSE",
     "Enter a league name and display name.", "That invite is incomplete or invalid.",
     "Enter your display name, then tap JOIN FROM LINK.", "Enter your display name to join.",
-    "League", "Zed Club", "You", "Zoe", "Today", "0 of 1 posted today", "COPY INVITE LINK",
+    "Joined Zed Club.", "League", "Zed Club", "You", "Zoe", "Today", "0 of 1 posted today", "COPY INVITE LINK",
     "Paste a friend's daily result code", "IMPORT RESULT CODE", "THIS WEEK", "THIS SEASON",
     "Invite not used: this device is already in Zed Club.", "COPIED",
     "That code is incomplete or invalid.", "Join that league first: open its invite link.",
@@ -226,4 +226,59 @@ test("the dialog's English is unchanged without a locale (#14317)", async () => 
   ]);
   assert.equal(Paddock.create(store).activeLeague().name, "Zed Club");
   assert.equal(byId("paddock-close").textContent, "CLOSE");
+});
+
+const statusText = (h) => h.byId("paddock-status").textContent;
+const button = (h, label) => h.byId("paddock-sheet").children.find((el) => el.tagName === "BUTTON" && el.textContent === label);
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+/** Open the dialog and press CREATE; `answer` settles the clipboard write, and `link` is what was written. */
+function created() {
+  const h = sheet(), out = { h };
+  h.ctx.ApexClipboard = { write: (text) => { out.link = text; return new Promise((resolve, reject) => { out.answer = resolve; out.fail = reject; }); } };
+  const make = h.ctx.document.createElement;   // mini-dom has no native dialog: open and close as a browser does
+  h.ctx.document.createElement = (tag) => {
+    const el = make(tag);
+    if (tag === "dialog") Object.assign(el, { open: false, showModal() { el.open = true; }, close() { el.open = false; el.dispatchEvent({ type: "close" }); } });
+    return el;
+  };
+  h.Paddock.Ui.open({ store: h.store });
+  h.byId("paddock-create-name").value = "Zed Club";
+  h.byId("paddock-display-name").value = "Zoe";
+  button(h, "CREATE PADDOCK").click();
+  assert.ok(button(h, "COPY INVITE LINK"), "the league view is painted");
+  return out;
+}
+
+test("CREATE shows the copied message on the repainted dialog, or the link when the clipboard refuses (#14376)", async () => {
+  const copied = created();
+  copied.answer(true); await settle();
+  assert.equal(statusText(copied.h), "Invite link copied — share it with friends.");
+  for (const refuse of [(c) => c.answer(false), (c) => c.fail(new Error("denied"))]) {   // ApexClipboard.write resolves false on a refusal
+    const c = created();
+    refuse(c); await settle();
+    assert.equal(statusText(c.h), c.link);
+    assert.equal(c.h.Paddock.decode(c.link).name, "Zed Club");
+  }
+});
+
+test("JOIN shows the joined message on the repainted dialog (#14376)", () => {
+  const h = sheet();
+  h.Paddock.Ui.open({ store: h.store }, { stageInvite: h.Paddock.decode(h.Paddock.encodeLink("abc12", "Zed Club").code) });
+  h.byId("paddock-display-name").value = "Zoe";
+  button(h, "JOIN FROM LINK").click();
+  assert.ok(button(h, "COPY INVITE LINK"), "the league view is painted");
+  assert.equal(statusText(h), "Joined Zed Club.");
+});
+
+test("a copy that finishes after the dialog closed does nothing, reopened or not (#14376)", async () => {
+  const closed = created();
+  button(closed.h, "CLOSE").click();
+  closed.answer(true); await settle();
+  assert.equal(statusText(closed.h), "");
+  const reopened = created();
+  button(reopened.h, "CLOSE").click();
+  reopened.h.Paddock.Ui.open({ store: reopened.h.store });
+  reopened.answer(false); await settle();
+  assert.equal(statusText(reopened.h), "");
 });
