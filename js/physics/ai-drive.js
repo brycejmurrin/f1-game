@@ -496,7 +496,7 @@ const AiDrive = (function () {
     const hs = houseStyle(ctx && ctx.team, ctx && ctx.seat, ctx && ctx.stats);
     const energy = ctx && ctx.energy;
     if (energy == null) return true;
-    return energy > (0.20 - hs.attack * 0.08);
+    return energy > 0.2 - hs.attack * 0.08;
   }
 
   // One feasible lateral envelope for the planner and the kinematic actuator.
