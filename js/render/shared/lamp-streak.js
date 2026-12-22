@@ -51,7 +51,7 @@ const LampStreak = (function () {
     DIST: 0.004,             // distance falloff 1 / (1 + DIST d²), d in metres (light → fragment)
     MIN_LUM: 0.02,           // a record dimmer than this (max channel) is skipped
     FACE: 0.35,              // dot(light dir, R) at which a lamp counts as fully in front of the mirror ray
-    AHEAD: 20,               // metres of view depth over which a lamp the camera passes leaves the pick
+    AHEAD: 20, AHEAD_TAIL: 4,   // metres of view depth over which a lamp / a tail-light the camera passes fades out
     IN_S: 0.35, OUT_S: 0.2,  // seconds a light takes to fade in on its slot, and out once it leaves the pick
     KEEP: 1.25,              // score bonus of a light already on a slot: near-equal lamps do not trade places
     CUT: 50,                 // metres the eye moves in one frame that count as a camera cut (snap, no fade)
@@ -73,8 +73,9 @@ const LampStreak = (function () {
   }
   /** Streak weight from SSR strength: exact 0 at full SSR. */
   function fade(ssr) { return clamp(1 - (ssr || 0), 0, 1); }
-  /** WET MIRROR as a streak scale: linear, 0 = no streak, absent = the def (1). */
-  function knobScale(knob) { return knob == null ? 1 : Math.max(0, +knob || 0); }
+  /** WET MIRROR as a streak scale: 0 = no streak, 1 (the def, or absent) = 1; a
+   *  square root, so the night presets' 0.34 keeps most of the look. */
+  function knobScale(knob) { return knob == null ? 1 : Math.sqrt(Math.max(0, +knob || 0)); }
   /** Side test for a light along Ld: 0 when R points away from it. */
   function facing(ldDotR) { return smooth(ldDotR / K.FACE); }
   /** A lamp record's max channel → packed level: monotone, never above LAMP_MAX. */
@@ -129,7 +130,7 @@ const LampStreak = (function () {
       if (!(lum > K.MIN_LUM)) continue;
       const dx = L[o] - ex, dy = L[o + 1] - ey, dz = L[o + 2] - ez;
       // A lamp beside or behind the camera is behind every road fragment on screen.
-      const ahead = view ? smooth((_view[0] * L[o] + _view[1] * L[o + 1] + _view[2] * L[o + 2] - _view[3]) / K.AHEAD) : 1;
+      const ahead = view ? smooth((_view[0] * L[o] + _view[1] * L[o + 1] + _view[2] * L[o + 2] - _view[3]) / (near ? K.AHEAD_TAIL : K.AHEAD)) : 1;
       if (!(ahead > 0)) continue;
       const keep = st && _onSlot(st, near ? K.LAMPS : 0, near ? K.MAX : K.LAMPS, near ? st.tol : 0.5, L[o], L[o + 1], L[o + 2]) ? K.KEEP : 1;
       _pick.push((near ? 1 : lum) * keep * ahead / (1 + K.DIST * (dx * dx + dy * dy + dz * dz)), o, ahead);
