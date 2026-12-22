@@ -31,7 +31,7 @@ const ChargeDrill = (function () {
   // Mean-speed tiers (km/h) from the VM rollouts of every plan (tests/data/learn-drill-refs.json "charge"; the rule in
   // its "rule" field). allClean: a lap that ends with less store than it started earns no medal however quick
   // (DrillCard.medalOf, the one tier rule, #8338 m3).
-  const MEDALS = Object.freeze({ bronze: 202.2, silver: 202.6, gold: 203, goldClean: true, allClean: true });
+  const MEDALS = Object.freeze({ bronze: 202.2, silver: 202.5, gold: 202.9, goldClean: true, allClean: true });
   const ES = () => PhysicsConsts.ES_MJ || 4;
   const mj = (v, sign) => (sign && v >= 0 ? "+" : "") + (v * ES()).toFixed(2);
 
@@ -226,7 +226,7 @@ const ChargeDrill = (function () {
           "Cross the gate with the store at or above where it started.",
         ],
         scoring: "Mean speed; it counts only if the store at the gate is at or above the start. Every medal needs it.",
-        tiers: { bronze: "202.2 km/h, clean", silver: "202.6 km/h, clean", gold: "203 km/h, clean" },
+        tiers: { bronze: "202.2 km/h, clean", silver: "202.5 km/h, clean", gold: "202.9 km/h, clean" },
       },
       setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       stage, begin, guide, goal: "charge", sample, score,

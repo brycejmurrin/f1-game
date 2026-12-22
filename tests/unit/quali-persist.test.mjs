@@ -958,10 +958,12 @@ test("one def id with a different lineK or geometry does not reuse the curvature
 test("quali bias (#1566): a one-lap specialist is quicker on Saturday, zero-mean, keyed by driver not by seat", () => {
   const ratings = (qb) => ({ get: (code) => ({ consistency: 90, qualiBias: code === "HAM" ? qb : 0 }), style01: (v) => Math.max(-1, Math.min(1, (v || 0) / 30)) });
   const lap = (qb, isPlayer = false) => {
-    const { q } = loadQuali({ ratings: ratings(qb), cars: [car("p1", "VER", "Verstappen", "rb", true), car("p2", "HAM", "Hamilton", "me", isPlayer)] });
+    // A 6 km lap (over 50 s): both times are rounded to the ms, and on a 44 s lap that alone could pass the 2e-5 below (#14132).
+    const { q } = loadQuali({ track: { n: 120, total: 6000, def: { id: "monza" } }, ratings: ratings(qb), cars: [car("p1", "VER", "Verstappen", "rb", true), car("p2", "HAM", "Hamilton", "me", isPlayer)] });
     return q.simulate(0).find((r) => r.driverId === "p2").t;
   };
   const flat = lap(0), quick = lap(30), slow = lap(-30);
+  assert.ok(quick > 50, `the lap is long enough for ms rounding to fit the tolerance (${quick} s)`);
   assert.ok(quick < flat && flat < slow, `${quick} < ${flat} < ${slow}`);
   assert.ok(Math.abs((flat - quick) - (slow - flat)) <= 0.002, "symmetric (times are rounded to the ms): a zero-mean column leaves the field mean where it was");
   assert.ok(Math.abs(quick / flat - 0.997) < 2e-5, `at most 0.3 % of the lap (${quick} / ${flat})`);

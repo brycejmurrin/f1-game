@@ -13,31 +13,31 @@
       },
       {
         "duty": 0.95,
-        "closed": 15.96,
+        "closed": 15.86,
         "clean": true,
         "reason": ""
       },
       {
         "duty": 0.9,
-        "closed": 16.44,
+        "closed": 16.98,
         "clean": true,
         "reason": ""
       },
       {
         "duty": 0.85,
-        "closed": 15.72,
+        "closed": 16.45,
         "clean": true,
         "reason": ""
       },
       {
         "duty": 0.8,
-        "closed": 16.1,
+        "closed": 16.99,
         "clean": false,
         "reason": "left the track"
       },
       {
         "duty": 0.75,
-        "closed": 16.19,
+        "closed": 16.71,
         "clean": false,
         "reason": "left the track"
       },
@@ -55,7 +55,7 @@
       },
       {
         "duty": 0.6,
-        "closed": 7.87,
+        "closed": 7.86,
         "clean": false,
         "reason": "dropped out of the wake"
       },
@@ -129,7 +129,7 @@
     "tiers": {
       "bronze": 7.1,
       "silver": 9.2,
-      "gold": 15.7,
+      "gold": 15.8,
       "goldClean": true
     }
   },
@@ -781,7 +781,7 @@
       {
         "plan": "manual/deploy/manual",
         "kmh": 203.2,
-        "lapS": 120.82,
+        "lapS": 120.92,
         "netMJ": 1.222,
         "clean": true,
         "reason": ""
@@ -790,14 +790,14 @@
         "plan": "manual/deploy/deploy",
         "kmh": 203.6,
         "lapS": 120.62,
-        "netMJ": -0.673,
+        "netMJ": -0.693,
         "clean": false,
-        "reason": "borrowed 0.67 MJ"
+        "reason": "borrowed 0.69 MJ"
       },
       {
         "plan": "manual/deploy/save",
         "kmh": 203.2,
-        "lapS": 120.82,
+        "lapS": 120.92,
         "netMJ": 1.222,
         "clean": true,
         "reason": ""
@@ -852,7 +852,7 @@
       },
       {
         "plan": "deploy/deploy/manual",
-        "kmh": 203.3,
+        "kmh": 203.2,
         "lapS": 120.82,
         "netMJ": 1.93,
         "clean": true,
@@ -860,7 +860,7 @@
       },
       {
         "plan": "deploy/deploy/deploy",
-        "kmh": 203.8,
+        "kmh": 203.7,
         "lapS": 120.52,
         "netMJ": -0.632,
         "clean": false,
@@ -868,7 +868,7 @@
       },
       {
         "plan": "deploy/deploy/save",
-        "kmh": 203.3,
+        "kmh": 203.2,
         "lapS": 120.82,
         "netMJ": 1.93,
         "clean": true,
@@ -925,7 +925,7 @@
       {
         "plan": "save/deploy/manual",
         "kmh": 203.2,
-        "lapS": 120.82,
+        "lapS": 120.92,
         "netMJ": 1.222,
         "clean": true,
         "reason": ""
@@ -934,14 +934,14 @@
         "plan": "save/deploy/deploy",
         "kmh": 203.6,
         "lapS": 120.62,
-        "netMJ": -0.673,
+        "netMJ": -0.693,
         "clean": false,
-        "reason": "borrowed 0.67 MJ"
+        "reason": "borrowed 0.69 MJ"
       },
       {
         "plan": "save/deploy/save",
         "kmh": 203.2,
-        "lapS": 120.82,
+        "lapS": 120.92,
         "netMJ": 1.222,
         "clean": true,
         "reason": ""
@@ -973,8 +973,8 @@
     ],
     "tiers": {
       "bronze": 202.2,
-      "silver": 202.6,
-      "gold": 203,
+      "silver": 202.5,
+      "gold": 202.9,
       "goldClean": true,
       "cleanRequired": true
     }
