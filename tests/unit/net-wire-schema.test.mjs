@@ -237,6 +237,17 @@ test("hostile numbers: Infinity, NaN-making and huge values are refused or clamp
   assert.equal(frame("digest", '{"caution":0,"rows":[{"id":0,"lap":1,"fin":0,"ret":0,"s":4000}]}')[0].d.rows[0].s, undefined, "DIGEST drops position");
 });
 
+test("wire strings: 64 characters pass and 65 are dropped, for a peer id, an epoch and a LAP scalar", () => {
+  const at = "x".repeat(64), over = "x".repeat(65);
+  const io = ingress("guest");
+  for (const [t, base, key] of [["ready", { ready: true }, "from"], ["left", { wire: 2 }, "from"], ["model", { wire: 1 }, "epoch"], ["lap", { lap: 3 }, "code"]]) {
+    const ok = io.send(t, { ...base, [key]: at }), long = io.send(t, { ...base, [key]: over });
+    assert.equal(ok[0].d[key], at, `${t}.${key}: 64 characters survive`);
+    assert.equal(long.length, 1, `${t}: the frame itself still arrives`);
+    assert.equal(key in long[0].d, false, `${t}.${key}: 65 characters are dropped, not truncated`);
+  }
+});
+
 test("wire helpers with no caller outside the module are not exported (#7312 row 6)", () => {
   assert.equal(NetWire.plain, undefined);
   assert.equal(NetWire.LAP_KEYS, undefined);

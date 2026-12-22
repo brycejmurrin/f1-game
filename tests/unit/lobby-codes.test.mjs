@@ -122,6 +122,18 @@ test("codeFrom lifts a code out of a message and re-joins one a mail client hard
   assert.equal(LobbyCodes.codeFrom("join me https://x.test/play#vs=" + code + " now"), code);
 });
 
+test("codeFrom: a 20-character run after the code is a wrapped fragment, a 19-character one only as the last tail", () => {
+  const { LobbyCodes } = boot();
+  const code = "APEX1.s." + "Q".repeat(60);
+  const t19 = "z".repeat(19), t20 = "z".repeat(20), long = "k".repeat(40);
+  // Letters only, so length alone decides.
+  assert.equal(LobbyCodes.codeFrom(code + "\n" + t20), code + t20, "20 joins by itself");
+  assert.equal(LobbyCodes.codeFrom(code + "\n" + t19), code, "19 does not: no long fragment came before it");
+  assert.equal(LobbyCodes.codeFrom(code + "\n" + t20 + "\nthanks"), code + t20, "20 joins with prose after it");
+  assert.equal(LobbyCodes.codeFrom(code + "\n" + long + "\n" + t19), code + long + t19, "19 joins as the last tail of a wrapped code");
+  assert.equal(LobbyCodes.codeFrom(code + "\n" + long + "\n" + t19 + "\nthanks"), code + long, "but not with prose after it");
+});
+
 test("paintQr hides the wrap when encoding fails", () => {
   const { LobbyCodes } = boot({ qrOk: false });
   const wrap = { hidden: true };

@@ -745,21 +745,15 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
 }
 
 /* ---------- FLYBY compact (mirrors lighting/camera short-panel; was missing) -----
-   #flyby-inner already declares --compact-at / --rail-at and ships #fb-rail for
-   the rail grid (index.html), but every compact rule below was scoped to
-   lighting+camtune only. Measured 2026-10-05 ios-iphone-landscape-safari:
-   sticky RESET/COPY VALUES covered shot tabs 3–10, #fb-rows underHW by 87px,
-   deepScroll 26 screens in an 84px band. Compact strip + static foot reclaim
-   the head; rail-on puts furniture left and sliders full-height. */
+   Compact strip + static foot reclaim the head (a sticky foot covered shot tabs 3–10); rail-on puts furniture left and
+   sliders full-height. */
 #flyby-inner[data-density="compact"] {
   display: flex;
   flex-direction: column;
   padding: calc(var(--gap) * 5 / 6) calc(var(--gap) * 7 / 6);
   overflow: hidden;
 }
-/* Cap the furniture so RESET/COPY/DONE stay inside the panel. Without this the
-   head (status+scrub+shots+ops) plus min 84px rows push the static foot below
-   the dock — layout-audit then reports foot offscreen and #fb-rows underHW. */
+/* Cap the furniture: the head plus min 84px rows would push the static foot below the dock. */
 #flyby-inner[data-density="compact"] #fb-rail {
   display: flex; flex-direction: column;
   flex: 0 1 auto;
@@ -801,11 +795,7 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   min-height: var(--tap-paint); padding: calc(var(--gap) / 3) calc(var(--gap) / 6);
   font-size: var(--fs-micro);
 }
-/* The six-column editor row is comfortable on the desktop dock, but a compact
-   rail can leave the operations strip only a few hundred local pixels wide.
-   At that width DOWN › and NORM overflow their equal grid cells while the
-   parent clips horizontal overflow. Two rows preserve the readable labels and
-   the full tap target; the desktop six-column layout above is unchanged. */
+/* Two rows: on a compact rail six columns clip DOWN › and NORM. */
 #flyby-inner[data-density="compact"] #fb-ops {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -833,6 +823,14 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
     & > .sheet-foot { position: sticky; bottom: 0; z-index: 2; }
   }
 }
+/* FLY's sheet is the scroller there, so ScrollFade tags the SHEET (#14347); its mask would fade the pinned DONE. The same cue is
+   painted off the foot (over the rows, under its buttons) and at the top for the thumb; height 0 while an edge hides nothing. */
+#flyby-inner { --fb-cue: var(--sfade-b); --fb-top: var(--sfade-t); mask-image: none; -webkit-mask-image: none; }
+#flyby-inner > .sheet-foot::after { content: ""; position: absolute; z-index: -1; pointer-events: none;
+  left: calc(var(--gap) * -7 / 6); right: calc(var(--gap) * -7 / 6); bottom: calc(var(--gap) * -5 / 6);
+  height: min(var(--fb-cue) * 9, 100% + var(--fb-cue) + var(--gap) * 5 / 6); background: linear-gradient(to bottom, transparent, var(--carbon) var(--fb-cue)); }
+#flyby-inner::before { top: calc(var(--gap) * -5 / 6); width: auto; height: var(--fb-top); border-radius: 0; opacity: 1;
+  margin: 0 calc(var(--gap) * -7 / 6) calc(var(--fb-top) * -1 - var(--gap) * .5); background: linear-gradient(to top, transparent, var(--carbon)); }   /* .5: the flex gap, so no row moves */
 body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="compact"][data-rail="on"]) {
   --dock-w: min(calc(70 * var(--vwz)), 560px);
 }
