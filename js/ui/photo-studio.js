@@ -108,6 +108,7 @@ const PhotoStudio = (function () {
   }
   // ADJUST BACKGROUND (js/ui/photo-frame-editor.js, lazy). `opener` gets focus back when it closes.
   // Taps during one download share it and the newest tap's opts win; a false, missing or rejected load frees the next tap to retry (#14106).
+  // opts.wanted (optional): is the asking screen still open? A download that outlives it opens nothing and answers null (#14306).
   const hasEditor = () => typeof PhotoFrameEditor !== "undefined";
   let _editor = null, _adjust = null;
   function adjust(opts) {
@@ -115,7 +116,7 @@ const PhotoStudio = (function () {
     _editor ||= (hasEditor() ? Promise.resolve(true) : Promise.resolve().then(() => ScriptLoader.create().load(["js/ui/photo-frame-editor.js"], [], { strict: true, ready: hasEditor })))
       .catch((e) => { logWarn("background editor did not load: " + (e && e.message || e)); })
       .then(() => { if (!hasEditor()) { _editor = null; logWarn("background editor unavailable; the next tap retries"); } });
-    return _editor.then(() => hasEditor() && PhotoFrameEditor.open(_adjust));
+    return _editor.then(() => hasEditor() && (_adjust.wanted?.() === false ? null : PhotoFrameEditor.open(_adjust)));
   }
   const shareCancelled = (e) => typeof NativeDownload !== "undefined" && !!NativeDownload.isCancelled && NativeDownload.isCancelled(e);
   const logWarn = (msg) => { if (typeof Log !== "undefined") Log.warn("ui", msg); };
@@ -123,7 +124,7 @@ const PhotoStudio = (function () {
   function bodyRef() {
     try { return typeof PhotoStudioBody !== "undefined" ? PhotoStudioBody : null; } catch (_) { return null; }
   }
-  const sampling = () => { const b = bodyRef(); return b && b.sampling; };
+  const sampling = () => bodyRef()?.sampling;
 
   // PhotoStudioBody reads PhotoLibrary at call time, so the two may evaluate in either order (#8294).
   const BODY = ["js/ui/photo-library.js", "js/ui/photo-studio-ui.js"];
@@ -175,7 +176,7 @@ const PhotoStudio = (function () {
     body();
     const wait = (name) => (...args) => {
       const r = body();
-      if (r && typeof r[name] === "function") return r[name](...args);
+      if (typeof r?.[name] === "function") return r[name](...args);
       return ensureBody().then(ok => ok ? body()?.[name]?.(...args) ?? null : null);
     };
     return {
@@ -190,10 +191,9 @@ const PhotoStudio = (function () {
 
   // Both public album operations can be called before a studio visit.
   function request(name, kind, ...args) {
-    const r = live;
-    if (r && r[name]) return r[name](...args);
+    if (live?.[name]) return live[name](...args);
     return ensureBody().then(() => {
-      const api = newest && newest();
+      const api = newest?.();
       if (!api?.[name]) throw new Error("Photo " + kind + " unavailable");
       return api[name](...args);
     });

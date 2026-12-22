@@ -603,7 +603,7 @@ function create(G, deps) {
     if (st.busy) return;
     const gen = st.generation, opening = "Opening the background editor…";
     say(opening);   // a repeated failure is then a change the status region announces
-    const ok = await PhotoStudio.adjust({ opener: adjustButton });
+    const ok = await PhotoStudio.adjust({ opener: adjustButton, wanted: () => gen === st.generation && st.open && !st.closing });
     if (gen !== st.generation || E["ps-message"].textContent !== opening) return;
     say(ok || !PhotoStudio.background() ? "" : "Background editor could not load. Check your connection, then tap again.");
   }
