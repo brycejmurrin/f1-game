@@ -114,8 +114,9 @@ test("source: the pre-race flyby route restarts menu music after endRace stopped
 // that follows the flag was run under the starting weather with no rain.
 async function bootFlagWeather() {
   // Particles freezes itself: leave that one object open, so its rainShow can be watched.
-  const g = await createGame({ carMeshes: false, onSandbox: (_sb, ctx) => vm.runInContext(
-    "{ const f = Object.freeze; Object.freeze = (o) => (o && o.rainShow ? o : f(o)); }", ctx) });
+  const g = await createGame({ carMeshes: false, onSandbox(_sb, ctx) {
+    vm.runInContext("{ const f = Object.freeze; Object.freeze = (o) => (o && o.rainShow ? o : f(o)); }", ctx);
+  } });
   const sb = g.sandbox, rain = { on: null, audio: null };
   const watch = (o, k, fn) => { const real = o[k]; o[k] = (...a) => { fn(...a); return real(...a); }; };
   await g.race("monza", "day", "dry", { laps: 1 });
