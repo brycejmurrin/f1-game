@@ -5,9 +5,14 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+// The stamp is in the player's own time zone. The date asserted below depends on it, so each case sets the zone
+// (the runner's was read before: 0/2 under Pacific/Kiritimati, UTC+14). 15:04 UTC is already the 27th there.
+const ZONES = [["UTC", 26], ["America/Los_Angeles", 26], ["Pacific/Kiritimati", 27]];
 const src = (file) => fs.readFileSync(new URL("../../" + file, import.meta.url), "utf8");
 
-test("Save Health dates follow the game's locale, not the browser's (#6900)", () => {
+for (const [zone, day] of ZONES) {
+test(`Save Health dates follow the game's locale, not the browser's, in ${zone} (#6900)`, () => {
+  process.env.TZ = zone;
   const c = vm.createContext({ console });
   // Simulate a German browser: Date.prototype.toLocaleString with no argument answers in de-DE.
   vm.runInContext(`(function(){ const o = Date.prototype.toLocaleString;
@@ -16,13 +21,14 @@ test("Save Health dates follow the game's locale, not the browser's (#6900)", ()
   vm.runInContext(src("js/ui/save-health.js") + ";globalThis.Health=SaveHealth", c, { filename: absSrc("js/ui/save-health.js") });
   const at = Date.UTC(2026, 10, 26, 15, 4, 5);
   const german = vm.runInContext(`new Date(${at}).toLocaleString()`, c, { filename: absSrc("js/ui/save-health.js") });
-  assert.match(german, /^26\.11\.2026/, "fixture: the simulated browser locale is German");
+  assert.ok(german.startsWith(`${day}.11.2026`), "fixture: the simulated browser locale is German");
   const shown = vm.runInContext(`Health.stamp(${at})`, c, { filename: absSrc("js/ui/save-health.js") });
-  assert.match(shown, /^11\/2[56]\/2026/, "the en game locale formats the date, got " + shown);
+  assert.ok(shown.startsWith(`11/${day}/2026`), "the en game locale formats the date, got " + shown);
   assert.notEqual(shown, german);
 });
 
-test("the rendered restore-point button shows the en date under a German browser (#6900)", async () => {
+test(`the rendered restore-point button shows the en date under a German browser in ${zone} (#6900)`, async () => {
+  process.env.TZ = zone;
   const c = vm.createContext({ console, setTimeout, Promise });
   vm.runInContext(`(function(){ const o = Date.prototype.toLocaleString;
     Date.prototype.toLocaleString = function (l, x) { return o.call(this, l || "de-DE", x); }; })()`, c, { filename: absSrc("js/ui/save-health.js") });
@@ -36,6 +42,7 @@ test("the rendered restore-point button shows the en date under a German browser
   slot.value = "driver.0";
   await show.onclick();
   const label = list.children[0].textContent;
-  assert.match(label, /^11\/2[56]\/2026/, "button label follows the en game locale, got " + label);
-  assert.doesNotMatch(label, /^2[56]\.11\.2026/);
+  assert.ok(label.startsWith(`11/${day}/2026`), "button label follows the en game locale, got " + label);
+  assert.doesNotMatch(label, /^2[567]\.11\.2026/);
 });
+}

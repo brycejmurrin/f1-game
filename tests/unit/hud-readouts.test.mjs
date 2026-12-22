@@ -194,6 +194,26 @@ test("lapTrace: adopts a lap only when it became the new best, then interpolates
   assert.equal(tr.has(), false);
 });
 
+test("lapTrace: a jump back across the line with no lap counted spoils the lap; a short reverse does not", () => {
+  const { R } = load();
+  const L = 1000;
+  // Lap 1 to s = 900, back to `back`, then on to the flag as a new best.
+  const run = (back) => {
+    const tr = R.lapTrace(), c = { lap: 1, s: 0, lapTime: 0, best: Infinity, lastLap: 0 };
+    for (let s = 0; s <= 900; s += 5) { c.s = s; c.lapTime = s / 50; tr.sample(c, L); }
+    for (let s = back; s <= 995; s += 5) { c.s = s; c.lapTime = 18 + (s - back) / 50; tr.sample(c, L); }
+    c.lap = 2; c.s = 1; c.lapTime = 0.02; c.best = c.lastLap = 38; tr.sample(c, L);
+    return { tr, c };
+  };
+  assert.equal(run(750).tr.has(), true, "control: 150 m back is a reverse, still one lap");
+  const { tr, c } = run(5);
+  assert.equal(tr.has(), false, "900 m back across the line is not one lap");
+  // The spoil is that lap's only: the next clean best is adopted.
+  for (let s = 5; s <= 995; s += 5) { c.s = s; c.lapTime = s / 50; tr.sample(c, L); }
+  c.lap = 3; c.s = 1; c.lapTime = 0.02; c.best = c.lastLap = 20; tr.sample(c, L);
+  assert.ok(Math.abs(tr.timeAt(500) - 10) < 1e-3, "the next lap records again");
+});
+
 test("speaker: position held 2 s, one line per 2 s, yields to the radio", () => {
   const { R, timers } = load();
   const live = { textContent: "" };

@@ -306,6 +306,18 @@ test("DrillCard.record keeps {best, medal, n} under learnMedals.v1 only: the bes
   assert.deepEqual({ ...ctx.DrillCard.read(store) }, {}, "a corrupt row reads as empty");
 });
 
+test("DrillCard.bestMedal takes the top medal over two variants of one drill, in either save order", () => {
+  const { ctx } = loadCard();
+  for (const medals of [["bronze", "gold"], ["gold", "bronze"], ["silver", null], [null, "silver"]]) {
+    const store = memStore();
+    ctx.DrillCard.record(store, "aero|classic", { value: 5, medal: medals[0] });
+    ctx.DrillCard.record(store, "aero|wet", { value: 9, medal: medals[1] });
+    ctx.DrillCard.record(store, "aerobrake|classic", { value: 9, medal: "gold" });   // another drill, same prefix
+    const want = medals.includes("gold") ? "gold" : "silver";
+    assert.equal(ctx.DrillCard.bestMedal(store, ["aero"]), want, medals.join(" then "));
+  }
+});
+
 test("DrillCard.record reports a new best only when the saved score increases", () => {
   const { ctx } = loadCard(), store = memStore();
   const record = value => ctx.DrillCard.record(store, "aero|classic", { value, medal: null });
