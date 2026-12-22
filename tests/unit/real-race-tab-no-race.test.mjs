@@ -361,3 +361,36 @@ test("WATCH launches a recreation and JUMP IN stays the driven scored path (#140
   assert.equal(launches.length, 2);
   assert.equal(launches[1].watch, true, "WATCH is a recreation, not a driven race");
 });
+
+test("WATCH & DRIVE prints weather unavailable instead of DRY when nothing was observed (#14104)", async () => {
+  const driver = (num, offset) => ({ num, code: "D" + num, name: "D " + num, team: "T", grid: num, pos: num, stints: [], pits: [2],
+    laps: [10, 10, 10], lapStart: [0, 10, 20].map((t) => t + offset), lapsDone: 3 });
+  const paint = async (weather) => {
+    const { D, F, S } = bootDataRealRace({
+      RealRace: { mapField: s => s.drivers, replay() {}, launch: () => true }, F1API: { cancelAll() {} },
+    }, { monza: true, placeLabel: true });
+    F.remember({ sessionKey: 14104, v: S.SCRIPT_V, t0: 100000, complete: true, laps: 3, drivers: [driver(1, 0), driver(2, 1)],
+      trackId: "monza", session: "Race", name: "Test", cautions: [], weather: "dry", rain: [false, false, false, false], ...weather });
+    const ui = makeDataTabDom();
+    const tab = D.create({
+      ...ui, emptyMsg: t => ui.el("div", null, t), spinner: () => ui.el("div"),
+      sel: { meta: { sessionKey: 14104, name: "Race", type: "Race" } },
+      ensureSession: async () => {}, buildPicker: () => ui.el("div"),
+      teamChip: c => ui.el("span", null, c), isOpen: () => true, close() {},
+    });
+    const tree = await tab.loadRealRace();
+    await settle();
+    const nodes = ui.walk(tree);
+    for (const [label, value] of [["First driver and stop", "1:2"], ["Second driver and stop", "2:2"]]) {
+      const pick = nodes.find((n) => n["aria-label"] === label);
+      pick.value = value;
+      pick.fire("change");
+    }
+    const text = (start) => nodes.map((n) => n.text ?? n.textContent ?? "").find((t) => t.includes(start));
+    return [text("safety car / VSC").split(" · ").at(-1), text("Observed net gap change:").split(" · ").at(-1)];
+  };
+  assert.deepEqual(await paint({}), ["WEATHER UNAVAILABLE", "rain data unavailable"], "a script cached before coverage was recorded");
+  assert.deepEqual(await paint({ observed: { weather: null, rain: [null, null, null, null] } }), ["WEATHER UNAVAILABLE", "rain data unavailable"]);
+  assert.deepEqual(await paint({ observed: { weather: "dry", rain: [null, null, false, null] } }), ["DRY", "no recorded rain overlap"]);
+  assert.deepEqual(await paint({ weather: "wet", observed: { weather: "wet", rain: [null, null, true, null] } }), ["WET", "rain overlap"]);
+});

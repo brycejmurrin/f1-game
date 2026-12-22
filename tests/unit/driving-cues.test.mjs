@@ -352,6 +352,49 @@ test("a race-pace chicane still gets both calls (1.4 s / 69 m apart)", () => {
   assert.deepEqual(ctx._calls, ["L", "R"], "both chicane calls, got " + JSON.stringify(ctx._calls));
 });
 
+test("#14105 a resume with both chicane bends in view calls them in road order; the approach is unchanged", () => {
+  // Was: the first call after a reset took the sharpest bend in the window, so the
+  // harder second bend was called first and the first one never.
+  const run = (s0, sign, resumed) => {
+    const ctx = load();
+    ctx.Tracks.curvature = (track, s) => {
+      const u = ((s % track.total) + track.total) % track.total;
+      if (u > 1000 && u < 1040) return 0.02 * sign;
+      if (u > 1069 && u < 1110) return -0.03 * sign;   // harder, opposite side
+      return 0;
+    };
+    const G = {
+      paused: false, state: "race", soundOn: true,
+      player: { s: 940, speed: 72, axEstSm: 0, finished: false, retired: false },
+      track: { total: 2000 },
+      vTop: () => 72,
+    };
+    ctx.DrivingCues.create(G);
+    ctx.DrivingCues.setLevel(10);
+    ctx.DrivingCues.setConditionAware(false);
+    if (resumed) {   // one call already made, then a pause: the pause must clear it
+      ctx.DrivingCues.tick();
+      assert.equal(ctx._calls.length, 1, "precondition: a call before the pause");
+      G.paused = true; ctx.DrivingCues.tick(); G.paused = false;
+    }
+    const calls = [];
+    for (let i = 1; i <= 300; i++) {
+      ctx._t = i * 1000 / 60; G.player.s = s0 + i * 72 / 60;
+      const n = ctx._calls.length;
+      ctx.DrivingCues.tick();
+      if (ctx._calls.length > n) calls.push(ctx._calls.at(-1) + "@" + Math.round(G.player.s));
+    }
+    return calls;
+  };
+  assert.deepEqual(run(800, 1), ["L@901", "R@969"], "approach");
+  assert.deepEqual(run(800, -1), ["R@901", "L@969"], "approach, mirrored");
+  const sides = (calls) => calls.map((c) => c[0]);
+  const fresh = run(970, 1), mirror = run(970, -1);
+  assert.deepEqual([sides(fresh), sides(mirror)], [["L", "R"], ["R", "L"]], JSON.stringify([fresh, mirror]));
+  const again = run(970, 1, true), againMirror = run(970, -1, true);
+  assert.deepEqual([sides(again), sides(againMirror)], [["L", "R"], ["R", "L"]], JSON.stringify([again, againMirror]));
+});
+
 test("audio driving cues stay silent during a real-race WATCH (same gate as the spotter)", () => {
   const curvatureCalls = [];
   const ctx = {

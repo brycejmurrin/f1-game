@@ -17,9 +17,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { bootGlx } from "../helpers/glx-mock.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
@@ -397,6 +398,59 @@ test("no material pack means no baked mix on WGX, as on GLX", () => {
   assert.ok(fn, "WGX: fn applyMaterial not found");
   assert.match(fn[0], /let hoisted = packOn && [^;]*matScale\(mid\) > 0\.0;/,
     "WGX: the hoisted baked-albedo path must require matScale(mid) > 0, as GLX/TLX do");
+});
+
+// #14321: TLX (the default renderer) enforces the same rule differently: it uploads the knob as is, and every baked
+// read is gated on the MAT's layer scale, which setMaterialMaps zeroes without a pack. The real lit factory runs here.
+test("TLX uploads the live matTexMix knob, and no material pack means no baked mix there either", async () => {
+  installThreeGlobals();
+  globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
+  const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
+  for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/shared/assets.js",
+    "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js"])
+    vm.runInThisContext(read(f), { filename: absSrc(f) });
+  const S = globalThis.TLXShaders;
+  const texel = () => new THREE.DataArrayTexture(new Uint8Array(4 * 14), 1, 1, 14);
+  const albedo = texel(), normal = texel();
+  const lit = S.lit(THREE, THREE.TSL, { chunks: S.chunks(THREE, THREE.TSL), maxLights: 16, matMaps: { albedo, normal } });
+  const mix = lit.uniforms.matTexMix, scales = () => [...lit.uniforms.matTexScale.array].slice(0, 17);
+  const upload = (tune) => { lit.updateFrame({ tune }); return mix.value; };
+  assert.equal(upload({ matTexMix: 0.35 }), 0.35, "the upload follows the knob");
+  assert.equal(upload({ matTexMix: 0 }), 0, "__apex.matTex(0), the A/B switch, reaches the shader");
+  assert.equal(upload({ matTexMix: 0.8 }), 0.8, "and it comes back on, not latched");
+  assert.equal(upload(undefined), 1, "a frame with no tune ships the pack ON (TUNE_DEFS def)");
+
+  // No pack: the mix stays at 1 on TLX, so the zero scales are what keep the placeholder out.
+  assert.ok(scales().every((v) => v === 0), "no layer is live before a pack arrives: " + scales());
+  lit.setMaterialMaps({ albedo, normal, scales: Array(17).fill(2) });
+  assert.ok(scales().every((v) => v === 2), "a pack's scales reach the shader: " + scales());
+  lit.setMaterialMaps(null);
+  assert.ok(scales().every((v) => v === 0), "unloading the pack turns every layer off: " + scales());
+
+  // ...and every branch the built shader opens on the mix also needs a layer scale above 0. If() is recorded while
+  // three compiles the material, once as the default program and once as the EXTREME matDetail one (its own branches);
+  // a condition is an && tree of comparisons over the lit uniforms.
+  const terms = (n) => (n.op === "&&" ? [...terms(n.aNode), ...terms(n.bNode)] : [n]);
+  for (const matDetail of [false, true]) {
+    const gates = [];
+    const TSL = { ...THREE.TSL, If: (cond, ...rest) => { gates.push(terms(cond)); return THREE.TSL.If(cond, ...rest); } };
+    const fg = makeFakeGL();
+    const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+    await renderer.init();
+    const built = S.lit(THREE, TSL, { chunks: S.chunks(THREE, THREE.TSL), maxLights: 16, matMaps: { albedo, normal }, detail: { matDetail } });
+    const geo = new THREE.BufferGeometry();
+    for (const [n, k] of [["position", 3], ["normal", 3], ["color", 3], ["mat", 1], ["trk", 3]])
+      geo.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
+    const mesh = new THREE.Mesh(geo, built.makeMaterial({})), scene = new THREE.Scene();
+    mesh.frustumCulled = false; scene.add(mesh);
+    renderer.render(scene, new THREE.PerspectiveCamera());
+    renderer.dispose();
+    const U = built.uniforms;
+    const onMix = gates.filter((g) => g.some((t) => t.aNode === U.matTexMix));
+    assert.ok(onMix.length >= 2, `TLX matDetail ${matDetail}: expected the baked normal and albedo branches, found ${onMix.length}`);
+    const needsScale = (g) => g.some((t) => t.op === ">" && t.aNode.node === U.matTexScale && t.bNode.value >= 0);
+    assert.equal(onMix.filter((g) => !needsScale(g)).length, 0, `TLX matDetail ${matDetail}: a baked branch opens at layer scale 0`);
+  }
 });
 
 // garage-perf-2026-10-20 finding 2: the finish 60-85 AA inputs + tint switch run on car-paint draws only, behind a

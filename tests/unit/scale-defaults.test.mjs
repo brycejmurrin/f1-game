@@ -265,8 +265,26 @@ test("PANEL OPACITY: unset writes nothing; the slider clamps to 20-100 and rever
   assert.equal("hudPanelOpacity" in stored, false);
   assert.equal(rootStyle.has("--hud-panel-a"), false);
   assert.equal(rootStyle.has("--hud-btn-opacity"), false, "BUTTON OPACITY is a separate axis");
-  // A stored out-of-range number is clamped on boot.
-  assert.equal(bootScale({ hudPanelOpacity: 250 }).rootStyle.get("--hud-panel-a"), "1");
+  // A stored out-of-range number is clamped on boot: 250 clamps to 100, the default, so it is unset.
+  const over = bootScale({ hudPanelOpacity: 250 });
+  assert.equal(over.rootStyle.has("--hud-panel-a"), false);
+  assert.equal("hudPanelOpacity" in over.stored, false);
+});
+
+test("OPACITY 100 is the default, never an override (#14143 H12)", () => {
+  for (const [id, key, prop] of [["pm-panelopacity", "hudPanelOpacity", "--hud-panel-a"], ["pm-btnopacity", "hudBtnOpacity", "--hud-btn-opacity"]]) {
+    const a = bootScale();
+    a.el(id).oninput({ target: { value: "60" } });
+    a.el(id).oninput({ target: { value: "100" } });
+    assert.equal(key in a.stored, false, `${id} at 100 leaves apex26.${key} unset`);
+    assert.equal(a.rootStyle.has(prop), false);
+    assert.equal(a.el(`${id}-r`).hidden, true, "no revert for the default");
+    // Bryce's 11-26 export stored hudPanelOpacity 100: it boots unset, with no override bar.
+    const legacy = bootScale({ [key]: 100 });
+    assert.equal(key in legacy.stored, false, `a stored ${key} 100 is unset on boot`);
+    assert.equal(legacy.el(`${id}-r`).hidden, true);
+    assert.equal(legacy.el(`${id}-v`).textContent, "100%");
+  }
 });
 
 test("HUD SIZE / BUTTON SIZE / BUTTON + PANEL OPACITY survive a reload with the same CSS value (B·H11 settings audit)", () => {

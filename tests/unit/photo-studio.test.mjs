@@ -113,7 +113,7 @@ function boot(options = {}) {
   const PS = ctx.PhotoStudio, api = PS.create(G, { photoState, freeCam, garage, raceFov: options.raceFov, renderFrame: () => { order.push("draw"); options.renderSample?.(ctx.PhotoStudioBody.sampling); },
     ltStore: GAME_DEPS.has("ltStore") ? ltStore : undefined, ltSet: GAME_DEPS.has("ltSet") ? ltStore.set : undefined,
     borrowCar: options.borrowCar ? () => options.borrowCar(G) : undefined });
-  return { api, PS, win: ctx.window, Body: ctx.PhotoStudioBody, dom, order, downloads, canvasOps, G, photoState, storage, scene, LT, ltProfiles, ltWrites, latchWrites, windowEvents,
+  return { ctx, api, PS, win: ctx.window, Body: ctx.PhotoStudioBody, dom, order, downloads, canvasOps, G, photoState, storage, scene, LT, ltProfiles, ltWrites, latchWrites, windowEvents,
     closed: () => closed, restored: () => restored, overlays: () => overlays, entryLenses };
 }
 
@@ -2718,4 +2718,67 @@ test("PhotoLibrary averages RGB on the final sample and keeps that frame's alpha
     assert.equal(frames.length, i);
   }
   assert.deepEqual(frames, [[15, 80, 100, 75]]);
+});
+
+// #14106: the real ScriptLoader against a network the test switches. "offline" fires onerror, "empty" fires onload
+// without the global (a truncated body), "held" keeps the request pending until release().
+function adjustFixture() {
+  const b = boot({ storage: [["apex26.photoBackground", "data:image/jpeg;base64,ZmFrZQ=="]] });
+  const net = { mode: "offline", requests: [], held: [], opened: [] };
+  b.ctx.editorOpen = (opts) => { net.opened.push(opts.opener); return true; };
+  // A global property, not a const: node:vm keeps answering a cached "undefined" for a const declared after the first typeof.
+  const online = (el) => { b.ctx.PhotoFrameEditor = { open: (o) => b.ctx.editorOpen(o) }; el.onload(); };
+  b.dom.document.head = { appendChild(el) {
+    net.requests.push(el.src);
+    if (net.mode === "held") net.held.push(() => online(el));
+    else queueMicrotask(() => net.mode === "offline" ? el.onerror() : net.mode === "empty" ? el.onload() : online(el));
+  } };
+  net.release = () => { for (const go of net.held.splice(0)) go(); };
+  b.ctx.ApexRoster = { DEFERRED_EDGES: [] };
+  vm.runInContext(fs.readFileSync(new URL("../../js/core/script-loader.js", import.meta.url), "utf8"), b.ctx, { filename: absSrc("js/core/script-loader.js") });
+  b.api.open({ source: "garage" });
+  const button = b.dom.byId("ps-adjust-background"), message = () => b.dom.byId("ps-message").textContent;
+  return { b, net, button, message, tap: async () => { button.click(); await turn(); await turn(); } };
+}
+
+for (const mode of ["offline", "empty"]) test(`#14106: ADJUST BACKGROUND after a failed download (${mode}) says so, and the next tap retries and opens`, async () => {
+  const f = adjustFixture();
+  f.net.mode = mode;
+  await f.tap();
+  const first = f.net.requests.length;
+  assert.ok(first >= 1); assert.equal(f.net.opened.length, 0);
+  assert.match(f.message(), /could not load.*tap again/);
+  await f.tap();
+  assert.ok(f.net.requests.length > first, "a tap while still failing asks the network again");
+  const failed = f.net.requests.length;
+  f.net.mode = "online";
+  await f.tap();
+  assert.equal(f.net.requests.length, failed + 1);
+  assert.equal(f.net.opened.length, 1);
+  assert.ok(f.net.opened[0] === f.button, "focus returns to the tapped button");   // never a deep diff of the DOM
+  assert.equal(f.message(), "", "the retry message goes once the editor opens");
+  await f.tap();
+  assert.equal(f.net.requests.length, failed + 1, "a loaded editor is reused");
+  assert.equal(f.net.opened.length, 2);
+});
+
+test("#14106: concurrent ADJUST taps share one download and open for the latest opener", async () => {
+  const f = adjustFixture(), older = {}, newer = {};
+  f.net.mode = "held";
+  const both = [f.b.PS.adjust({ opener: older }), f.b.PS.adjust({ opener: newer })];
+  await turn();
+  assert.equal(f.net.requests.length, 1);
+  f.net.release();
+  assert.deepEqual(await Promise.all(both), [true, true]);
+  assert.ok(f.net.opened.length && f.net.opened.every((o) => o === newer));
+});
+
+test("#14106: a failed editor load leaves a reopened Studio's message alone", async () => {
+  const f = adjustFixture();
+  f.button.click();
+  f.b.api.close(false); f.b.api.open({ source: "garage" });
+  const before = f.message();
+  await turn(); await turn();
+  assert.equal(f.message(), before);
+  assert.doesNotMatch(f.message(), /could not load/);
 });

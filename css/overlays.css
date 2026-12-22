@@ -1364,7 +1364,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   }
   /* SIDEBAR's full-height strip and WIDE's bottom dock are geometry: the phone
      card keeps its own height; a player's VERTICAL POSITION still moves it. */
-  & #pausemenu > .sheet { height: auto; }
+  & #pausemenu > .sheet { height: auto; } & #pm-pausemenu-help::after { content: " A short landscape screen keeps one pause card: SIDEBAR makes no strip there."; }   /* #14143 */
   :root[data-pause-layout="sidebar"]:not([data-look-pause-vpos]):has(> &) #pausemenu { align-items: center; }
   & #pausemenu .sheet-head { display: none; }
   & #pausemenu .sheet-body {

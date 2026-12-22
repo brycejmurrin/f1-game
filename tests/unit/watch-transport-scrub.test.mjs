@@ -129,7 +129,7 @@ test("50 scrub `input` events cost at most one seek (one paint) before the next 
   const seek = t.find("seek");
   for (let i = 1; i <= 50; i++) { seek.value = String(i); seek.dispatch("input"); }
   assert.ok(t.seeks.length <= 1, `seeks before the frame: ${t.seeks.length}`);
-  assert.equal(t.find("time").textContent, "0:50", "the clock text still follows every event");
+  assert.equal(t.find("time").textContent, "0:50.0", "the clock text still follows every event");
   t.flush();
   assert.deepEqual(t.seeks, [50], "one seek with the latest value");
   seek.value = "60"; seek.dispatch("input"); seek.value = "61"; seek.dispatch("change");
@@ -230,7 +230,7 @@ test("WATCH shows time before lights-out while scrubbing and when paused", () =>
   const t = setup({ raf: true, startT: -10 });
   const seek = t.find("seek"), time = t.find("time");
   t.document.activeElement = seek;
-  for (const [value, label] of [["-8", "−0:08"], ["-0.2", "−0:01"], ["0", "0:00"], ["1.2", "0:01"]]) {
+  for (const [value, label] of [["-8", "−0:08.0"], ["-0.2", "−0:00.2"], ["0", "0:00.0"], ["1.2", "0:01.2"]]) {
     seek.value = value;
     seek.dispatch("input");
     assert.equal(time.textContent, label, "scrub preview at " + value);
@@ -271,7 +271,7 @@ test("WATCH endpoint hold keeps the slider, elapsed and spoken clock at duration
   t.ui.tick(0.1);
   assert.equal(seek.value, seek.max);
   assert.equal(t.find("time").textContent, "0:30");
-  assert.equal(seek.getAttribute("aria-valuetext"), "0:30 of 0:30");
+  assert.equal(seek.getAttribute("aria-valuetext"), "0:30 of 0:30", "playback keeps whole seconds");
   assert.equal(t.state.T, 33.1, "the results hold keeps its own clock");
   assert.deepEqual(t.seeks, [30.4], "painting the endpoint does not seek the replay");
   t.ui.stop();
@@ -286,11 +286,72 @@ test("WATCH announces the endpoint when the timeline stays focused during playba
   t.state.paused = false;
   t.state.T = 29;
   t.ui.tick(0.1);
-  assert.equal(seek.getAttribute("aria-valuetext"), "0:28 of 0:30", "in-range playback stays quiet");
+  assert.equal(seek.getAttribute("aria-valuetext"), "0:28.0 of 0:30.00", "in-range playback stays quiet");
   t.state.T = t.state.duration;
   t.ui.tick(0.1);
   assert.equal(seek.value, seek.max);
   assert.equal(seek.getAttribute("aria-valuetext"), "0:30 of 0:30", "the endpoint updates even with focus");
+  t.ui.stop();
+});
+
+test("WATCH paused steps change the visible and spoken time by one tenth in both directions", () => {
+  const t = setup({ raf: true, startT: -10, duration: 30 });
+  const seek = t.find("seek"), time = t.find("time");
+  t.document.activeElement = seek;
+  const step = (v) => {
+    seek.value = String(v); seek.dispatch("input");
+    const preview = time.textContent;
+    t.flush(); seek.dispatch("change");
+    assert.equal(time.textContent, preview, "the preview and the committed clock agree at " + v);
+    assert.equal(seek.getAttribute("aria-valuetext"), preview + " of 0:30");
+    return preview;
+  };
+  const stops = [-0.2, -0.1, 0, 2.9, 3, 3.1, 3.2, 3.9, 4];
+  const labels = ["−0:00.2", "−0:00.1", "0:00.0", "0:02.9", "0:03.0", "0:03.1", "0:03.2", "0:03.9", "0:04.0"];
+  assert.deepEqual(stops.map(step), labels);
+  assert.deepEqual(stops.slice().reverse().map(step), labels.slice().reverse());
+  t.state.paused = false; t.state.T = 5.7; t.ui.paint();
+  assert.equal(time.textContent, "0:05", "playback returns to whole seconds");
+  assert.equal(seek.getAttribute("aria-valuetext"), "−0:00.2 of 0:30", "focused playback stays quiet");
+  seek.value = "6.4"; seek.dispatch("input");
+  assert.equal(time.textContent, "0:06", "a scrub during playback keeps whole seconds");
+  t.ui.stop();
+});
+
+test("WATCH steps on and off a fractional recording bound always change the time", () => {
+  for (const [startT, duration] of [[-5.03, 299.94], [-5.004, 299.904], [Math.fround(-5.1), Math.fround(30.1)]]) {
+    const t = setup({ raf: true, startT, duration });
+    const seek = t.find("seek"), time = t.find("time");
+    for (const [bound, inward, exact] of [["min", 0.1, startT], ["max", -0.1, duration]]) {
+      const seen = [];
+      for (const i of [0, 1, 2, 1, 0]) {
+        seek.value = String(+seek[bound] + i * inward);
+        const chosen = seek.value;
+        seek.dispatch("input"); t.flush(); seek.dispatch("change");
+        assert.equal(seek.value, chosen, `the thumb stays where it was put: ${bound} of ${startT}..${duration}, step ${i}`);
+        assert.ok(seek.getAttribute("aria-valuetext").startsWith(time.textContent + " of "));
+        if (i === 0) assert.equal(t.seeks.at(-1), exact);
+        seen.push(time.textContent);
+      }
+      assert.equal(new Set(seen.slice(0, 3)).size, 3, seen.join(" "));
+      assert.deepEqual(seen.slice(3), [seen[1], seen[0]], "reverse stepping is symmetric");
+    }
+    t.ui.stop();
+  }
+});
+
+test("WATCH stable pause writes the clock and spoken value once", () => {
+  const t = setup({ raf: false, startT: -5.03, duration: 299.94 });
+  const seek = t.find("seek"), time = t.find("time");
+  const writes = [], setAttribute = seek.setAttribute;
+  let text = time.textContent;
+  Object.defineProperty(time, "textContent", { get: () => text, set(v) { writes.push(v); text = v; } });
+  seek.setAttribute = (k, v) => { writes.push(v); setAttribute(k, v); };
+  for (const [T, label] of [[12.33, "0:12.3"], [299.94, "4:59.94"], [-5.03, "−0:05.03"]]) {
+    t.state.T = T; writes.length = 0;
+    for (let i = 0; i < 100; i++) t.ui.tick(0.1);
+    assert.deepEqual(writes, [label + " of 4:59.94", label]);
+  }
   t.ui.stop();
 });
 

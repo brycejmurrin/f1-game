@@ -1870,3 +1870,31 @@ test("the map push never lands a control on a neighbour; with no legal exit it s
   assert.equal(overlaps(b, box), false, "BRAKE leaves the map");
   assert.equal(overlaps(b, g), false, "and does not land on THROTTLE");
 });
+
+// #14143 H13: placements read body[data-shape] (the one shape looks and pause layout swap on), not the raw
+// (orientation: portrait) query, and re-apply when data-shape changes.
+test("ScreenPlacement.orientation follows body[data-shape] over the orientation media query (#14143 H13)", () => {
+  const observed = [], mediaCbs = [];
+  let shapeAttr = null, reads = 0;
+  const ctx = {
+    window: { addEventListener() {}, requestAnimationFrame() { return 1; } },
+    document: { body: { getAttribute: (n) => n === "data-shape" ? shapeAttr : null }, getElementById: () => null },
+    MutationObserver: class { constructor(cb) { this.cb = cb; } observe(node, opts) { observed.push([opts.attributeFilter, this.cb]); } },
+    UiShape: { orientation: () => "portrait", orientationMedia: { addEventListener(_t, cb) { mediaCbs.push(cb); } } },
+    GameStore: { store: { get: (k) => { if (k === "screenPlacement") reads++; return null; }, subscribe() {} } },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(absSrc("js/ui/screen-placement.js"), "utf8"), ctx, { filename: absSrc("js/ui/screen-placement.js") });
+  const sp = ctx.window.ScreenPlacement;
+  assert.equal(sp.orientation(), "portrait", "no data-shape stamp yet: the media query is the fallback");
+  shapeAttr = "wide";
+  assert.equal(sp.orientation(), "landscape", "media says portrait, data-shape says wide: data-shape wins");
+  shapeAttr = "tall";
+  assert.equal(sp.orientation(), "portrait");
+  assert.deepEqual(spPlain(observed.map(([f]) => f)), [["data-shape"]], "a data-shape change restores placements");
+  assert.equal(mediaCbs.length, 1, "the media listener stays for pages that never stamp data-shape (controller.html)");
+  const before = reads;
+  observed[0][1]();
+  mediaCbs[0]();
+  assert.equal(reads, before + 2, "both routes run restoreAll");
+});

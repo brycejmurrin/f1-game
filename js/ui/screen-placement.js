@@ -16,7 +16,8 @@ window.ScreenPlacement = (function () {
   let garageRevision = 0, garagePanelMoved = false;
   let editorZoom = new WeakMap();
   const registry = () => typeof ScreenRegions === "undefined" ? {} : ScreenRegions;
-  const orientation = () => UiShape.orientation();
+  // body[data-shape] first: the shape looks swap on (#14143 H13); the media query where none is stamped.
+  const orientation = () => ({ tall: "portrait", wide: "landscape" })[globalThis.document?.body?.getAttribute("data-shape")] || UiShape.orientation();
   function shape(value) {
     if (!value) return orientation();
     if (value === "wide") return "landscape";
@@ -435,6 +436,7 @@ window.ScreenPlacement = (function () {
     }
     window.addEventListener?.("resize", resized);
     UiShape.orientationMedia?.addEventListener("change", restoreAll);
+    if (globalThis.MutationObserver && document.body) new MutationObserver(restoreAll).observe(document.body, { attributeFilter: ["data-shape"] });
     GameStore.store.subscribe(change => {
       if (change.key === KEY || change.key === null) restoreAll();
       else if (change.key === "uiScale") resized();

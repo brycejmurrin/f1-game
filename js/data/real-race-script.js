@@ -227,6 +227,7 @@ const DataRealRaceScript = (function () {
       for (let n = 1; n <= done; n++) if (!covered.has(d.num + "|" + n)) return false;
       return true;
     });
+    const starts = lapStarts(laps, totalLaps);
     return {
       v: SCRIPT_V, source: "openf1", fetchedAt: new Date().toISOString(),
       sessionKey: num(s.session_key), meetingKey: num(s.meeting_key), year: num(s.year),
@@ -234,7 +235,8 @@ const DataRealRaceScript = (function () {
       session: String(s.session_name || "Race"),
       circuit: String(s.circuit_short_name || ""), country: String(s.country_name || ""),
       trackId: trackIdFor(s, tracks), dateStart: String(s.date_start || ""),
-      tod: todFor(s), weather: weatherFor(raw.weather), rain: rainByLap(laps, raw.weather, totalLaps),
+      tod: todFor(s), weather: weatherFor(raw.weather), rain: rainByLap(laps, raw.weather, totalLaps, starts),
+      observed: observedWeather(starts, raw.weather, totalLaps),
       laps: totalLaps, drivers, cautions: cautionsFor(raw.raceControl, secs), passes: passesFor(raw.overtakes, laps, totalLaps, drivers, secs), complete,
       t0: t0 || null, fastest,
       radio: arr(raw.teamRadio).map((r) => ({ t: secs(r && r.date), num: num(r && r.driver_number), url: String(r && r.recording_url || "") }))
@@ -379,7 +381,7 @@ const DataRealRaceScript = (function () {
     return { available: true, before, after, startLap: before, gapBefore, gapAfter, change: gapAfter - gapBefore,
       compounds: [a, b].map((d) => (compoundAt(d, before) || "—") + " → " + (compoundAt(d, after) || "—")),
       caution: (script.cautions || []).some((c) => c.from <= after && (c.to || c.from) >= before),
-      rain: script.rain ? script.rain.slice(before, after + 1).some(Boolean) : null };
+      rain: observedRain(script, before, after) };
   }
 
   /** Download facts, separate from sporting retirement and cache identity. */
@@ -413,7 +415,7 @@ const DataRealRaceScript = (function () {
       for (const r of board) if (r.t != null && (!fastest || r.t < fastest.t)) fastest = r;
       book.push({
         lap, leader: lead ? lead.code : "", flag,
-        rain: !!(Array.isArray(script.rain) && script.rain[lap]),
+        rain: observedRain(script, lap, lap) === true,
         passes: (script.passes || []).filter((p) => p.lap === lap).map((p) => ({ by: code(p.by), over: code(p.over), pos: p.pos })),
         pits: board.filter((r) => r.pitIn).map((r) => r.code),
         out: (script.drivers || []).filter((d) => d.dnf && !d.dns && !d.dsq && (d.lapsDone | 0) + 1 === lap && (d.lapsDone | 0) < laps).map((d) => d.code),
@@ -430,32 +432,71 @@ const DataRealRaceScript = (function () {
   /** Rain lap by lap (index = real lap, true when any weather sample inside that
    *  lap's window — the leader's lap start to the next — reports rainfall), or
    *  null when the lap rows carry no timestamps to align the samples to. */
-  function rainByLap(laps, weatherRows, totalLaps) {
-    const starts = new Array(totalLaps + 2).fill(Infinity);
-    let any = false;
-    for (const l of arr(laps)) {
-      const n = num(l && l.lap_number), t = Date.parse(l && l.date_start || "");
-      if (n >= 1 && n <= totalLaps && isFinite(t) && t < starts[n]) { starts[n] = t; any = true; }
-    }
-    if (!any) return null;
-    // A lap nobody timed starts where the next timed lap does (zero width), so rain never slides onto the lap AFTER the gap;
-    // an untimed lap 1 opens the window (-Infinity) so rain before lap 2 can still be filed under it.
-    const firstUntimed = !isFinite(starts[1]);
-    for (let n = totalLaps - 1; n >= 1; n--) if (!isFinite(starts[n])) starts[n] = starts[n + 1];
-    if (firstUntimed) starts[1] = -Infinity;
+  function rainByLap(laps, weatherRows, totalLaps, lapTimes = lapStarts(laps, totalLaps)) {
+    if (!lapTimes) return null;
+    const starts = lapTimes.at.slice();
+    // An untimed lap 1 opens the window (-Infinity) so rain before lap 2 can still be filed under it.
+    if (lapTimes.firstUntimed) starts[1] = -Infinity;
     const out = new Array(totalLaps + 1).fill(false);
     for (const w of arr(weatherRows)) {
       if (!(num(w && w.rainfall) > 0)) continue;
-      const t = Date.parse(w.date || "");
-      if (!isFinite(t)) continue;
-      for (let n = 1; n <= totalLaps; n++) {
-        const end = n < totalLaps && isFinite(starts[n + 1]) ? starts[n + 1] : Infinity;
-        if (t >= starts[n] && t < end) { out[n] = true; break; }
-      }
+      const n = lapAt(starts, Date.parse(w.date || ""), totalLaps);
+      if (n) out[n] = true;
     }
     return out;
   }
+  /** What the feed really OBSERVED in the race, for labels only (`rain` / `weather` above default to dry so the
+   *  race can be played): {weather, rain}, rain[lap] true / false / null (no valid reading in that lap's window).
+   *  weather is null when no valid reading falls inside the race. */
+  function observedWeather(lapTimes, weatherRows, totalLaps) {
+    const rain = new Array(totalLaps + 1).fill(null), seen = [];
+    if (!lapTimes) return { weather: null, rain };
+    // Closed at both ends: the last lap ends at its latest crossing, and an unpublished lap 1 start is unknown, so
+    // pre-race and post-race readings never count.
+    for (const w of arr(weatherRows)) {
+      const mm = num(w && w.rainfall), t = Date.parse(w && w.date || "");
+      const n = mm != null && mm >= 0 && t <= lapTimes.end ? lapAt(lapTimes.at, t, totalLaps) : 0;
+      if (!n) continue;
+      seen.push(w);
+      rain[n] = rain[n] === true || mm > 0;
+    }
+    return { weather: seen.length ? weatherFor(seen) : null, rain };
+  }
+  /** Did it rain on laps from..to: true, false (readings, none wet) or null (no reading). A script cached before
+   *  `observed` existed only proves rain: its false may be a missing reading. */
+  function observedRain(script, from, to) {
+    const rows = arr(script.observed ? script.observed.rain : script.rain).slice(from, to + 1);
+    return rows.includes(true) ? true : script.observed && rows.includes(false) ? false : null;
+  }
+  /** The race's weather for a label, or null when the feed never observed it. */
+  function weatherLabel(script) {
+    if (script.observed) return script.observed.weather;
+    return observedRain(script, 1, script.laps) ? script.weather : null;
+  }
+  /** {at: each lap's start (the leader's, ms; index = real lap), firstUntimed, end: the latest crossing}, or null
+   *  when the rows carry no timestamps. */
+  function lapStarts(laps, totalLaps) {
+    const starts = new Array(totalLaps + 2).fill(Infinity);
+    let any = false, end = -Infinity;
+    for (const l of arr(laps)) {
+      const n = num(l && l.lap_number), t = Date.parse(l && l.date_start || "");
+      if (!(n >= 1 && n <= totalLaps && isFinite(t))) continue;
+      if (t < starts[n]) { starts[n] = t; any = true; }
+      end = Math.max(end, t + (num(l.lap_duration) || 0) * 1000);
+    }
+    if (!any) return null;
+    // A lap nobody timed starts where the next timed lap does (zero width), so rain never slides onto the lap AFTER the gap.
+    const firstUntimed = !isFinite(starts[1]);
+    for (let n = totalLaps - 1; n >= 1; n--) if (!isFinite(starts[n])) starts[n] = starts[n + 1];
+    return { at: starts, firstUntimed, end };
+  }
+  /** The lap whose window holds time t, or 0. */
+  function lapAt(starts, t, totalLaps) {
+    if (!isFinite(t)) return 0;
+    for (let n = 1; n <= totalLaps; n++) if (t >= starts[n] && t < starts[n + 1]) return n;
+    return 0;
+  }
 
-  return { build, trackIdFor, todFor, weatherFor, rainByLap, cautionsFor, gridFor, lapBoard, raceBook, fmtLap, fmtGap, pitDuel, traceDetails, offsetHours, SCRIPT_V };
+  return { build, trackIdFor, todFor, weatherFor, rainByLap, cautionsFor, gridFor, lapBoard, raceBook, fmtLap, fmtGap, pitDuel, weatherLabel, traceDetails, offsetHours, SCRIPT_V };
 })();
 Object.freeze(DataRealRaceScript);
