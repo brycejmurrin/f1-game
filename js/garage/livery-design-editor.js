@@ -245,7 +245,9 @@ const GarageLiveryDesignEditor = (function () {
     const nodes = Array.from(root.children).filter((n) => n.hasAttribute("data-liv-section"));
     const first = nodes[0];
     const tablist = document.createElement("div"); tablist.setAttribute("role", "tablist"); tablist.setAttribute("aria-label", "Livery areas");
-    root.insertBefore(tablist, first);
+    // ScrollFade masks the tablist, background included: the sticky, opaque box is this unmasked parent (#14348).
+    const strip = document.createElement("div"); strip.setAttribute("data-liv-strip", ""); strip.appendChild(tablist);
+    root.insertBefore(strip, first);
     const panes = [];
     for (const [id, title, sections] of AREAS) {
       let list = nodes.filter((n) => sections.includes(n.getAttribute("data-liv-section")));

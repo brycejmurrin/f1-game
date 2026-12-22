@@ -79,6 +79,11 @@
   .cs-liv-editor [role="tablist"] {
     display: flex; gap: calc(var(--gap) * 0.5); overflow-x: auto; scrollbar-width: none;
     overscroll-behavior-x: contain; touch-action: manipulation;
+  }
+  /* The pinned, opaque box is the tablist's parent: ScrollFade's edge mask on the tablist would
+     also cut its background, and the rows scrolling under it showed through (#14348). */
+  .cs-liv-editor > [data-liv-strip] {
+    flex: 0 0 auto; min-width: 0;
     position: sticky; top: 0; z-index: 2; background: var(--carbon); padding-block: calc(var(--gap) * 0.5);
   }
   /* var(--tap), not 44px: a literal inside the sheet zoom painted 30.8 px at UI SIZE 70 (#5672). */
