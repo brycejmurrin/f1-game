@@ -918,6 +918,65 @@ test("the SHARE CODE block builds its row with ShareCode loaded (#12522)", () =>
   assert.deepEqual(row.children.map((b) => b.id), ["cs-share-setup", "cs-share-livery"]);
 });
 
+// #14418: a refused copy used to write the code into the chip, where it cannot be selected.
+function shareCodeRow(extra) {
+  const sheet = source("js/garage/setup-sheet.js"), line = "const mk = (t, c) =>";
+  const from = sheet.indexOf('if (typeof ShareCode !== "undefined" && ShareCode.encode)');
+  const block = sheet.slice(from, sheet.indexOf("// BACK stays only when DONE"));
+  const mkDef = sheet.slice(sheet.indexOf(line), sheet.indexOf("\n", sheet.indexOf(line)));
+  const dom = makeDom(), opts = dom.document.createElement("div");
+  const ctx = vm.createContext({
+    document: dom.document, Teams: { LIST: [{ id: "t1" }] }, G: { teamIdx: 0 }, opts,
+    csLabel: () => dom.document.createElement("div"), SetupTune: { get: () => ({}) },
+    getLiveryId: () => "liv", getCustomLiveries: () => [], ...extra,
+  });
+  vm.runInContext(`${mkDef}\nfunction share(optsEl) {\n${block}\nshare(opts);`, ctx, { filename: absSrc("js/garage/setup-sheet.js") });
+  const row = opts.children.find((e) => e.id === "cs-share-code-row");
+  for (const b of [...row.children]) Object.defineProperty(b, "nextSibling", { get: () => row.children[row.children.indexOf(b) + 1] || null });   // mini-dom has none
+  return { ctx, row, lines: () => row.children.filter((c) => "copyRefused" in c.dataset) };
+}
+
+test("a refused COPY SETUP / LIVERY CODE keeps the label and shows the code in a selectable line (#14418)", async () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  for (const refuse of [async () => false, async () => { throw new Error("denied"); }]) {
+    let write = refuse, loads = 0, encodes = true;
+    const h = shareCodeRow({
+      ShareCode: { encode: (kind) => encodes ? { ok: true, code: "APX." + kind } : { ok: false } },
+      ApexClipboard: { write: (t) => write(t) },
+      GameResults: { ensureLoaded: async () => {   // the results bundle is not in yet on a first garage visit
+        if (!loads++) vm.runInContext(source("js/ui/ghost-challenge-card.js"), h.ctx, { filename: absSrc("js/ui/ghost-challenge-card.js") });
+        return true;
+      } },
+    });
+    for (const [id, label, code] of [["cs-share-setup", "COPY SETUP CODE", "APX.setup"], ["cs-share-livery", "COPY LIVERY CODE", "APX.livery"]]) {
+      const btn = h.row.children.find((b) => b.id === id);
+      const tap = async () => { btn.onclick(); await tick(); };
+      write = refuse; encodes = true;
+      await tap(); await tap();
+      assert.equal(btn.textContent, label, id);
+      assert.deepEqual(h.lines().map((l) => l.textContent), [code], id + ": one line with the whole code");
+      assert.equal(h.row.children[h.row.children.indexOf(btn) + 1], h.lines()[0], id + ": right after its chip");
+      encodes = false; await tap();
+      assert.deepEqual([btn.textContent, h.lines().length], ["UNAVAILABLE", 0], id + ": no stale code");
+      encodes = true; await tap();
+      write = async () => true; await tap();
+      assert.deepEqual([btn.textContent, h.lines().length], ["COPIED", 0], id);
+    }
+  }
+});
+
+test("SHARE CODE before the results bundle: a good copy loads nothing, a failed load never puts the code in the chip (#14418)", async () => {
+  let ok = true, loads = 0;
+  const h = shareCodeRow({ ShareCode: { encode: () => ({ ok: true, code: "APX.code" }) }, ApexClipboard: { write: async () => ok },
+    GameResults: { ensureLoaded: async () => { loads++; return false; } } });
+  const btn = h.row.children[0], tap = async () => { btn.onclick(); await new Promise((r) => setTimeout(r, 0)); };
+  await tap();
+  assert.deepEqual([btn.textContent, loads], ["COPIED", 0]);
+  ok = false;
+  await tap();
+  assert.deepEqual([btn.textContent, loads], ["UNAVAILABLE", 1]);
+});
+
 // #13596: SHARE DESIGN CARD sits in the QUICK START pane (the tab pass drops REVIEW & SAVE
 // extras left outside a pane) and its tap builds the design card from the live draft.
 test("SHARE DESIGN CARD survives the tab pass and builds the card from the draft", async () => {

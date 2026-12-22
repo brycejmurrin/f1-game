@@ -158,7 +158,8 @@ function share(url, btn) {
   return copy(url, btn);
 }
 // One copy tap's result (#14412). A refused copy keeps the button's label and shows the text in a line after it:
-// text in a button cannot be selected (css/overlays.css [data-copy-refused]). results-sheet.js uses it too.
+// text in a button cannot be selected (css/overlays.css [data-copy-refused]). results-sheet.js, daily-grid.js
+// and the garage SHARE CODE row (setup-sheet.js) use it too.
 const refusedLines = new WeakMap();   // button -> its line, so a second tap reuses it
 function copyResult(btn, ok, text, label, done) {
   btn.textContent = ok ? done : label;
