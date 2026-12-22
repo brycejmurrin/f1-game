@@ -20,6 +20,8 @@ function load(els) {
     document: { querySelectorAll: (q) => { const want = q.split(/,\s*/); return nodes.filter((n) => want.includes(n.sel)); } },
     getComputedStyle: () => ({ display: "block", visibility: "visible" }),
   };
+  vm.runInNewContext(fs.readFileSync(absSrc("js/ui/hud-layout-pack.js"), "utf8").replace(/^const HudLayoutPack\b/m, "var HudLayoutPack"), sb,
+    { filename: absSrc("js/ui/hud-layout-pack.js") });   // the overlap rule the HUD files share (#14379)
   vm.runInNewContext(fs.readFileSync(absSrc("js/ui/hud-radio-lane.js"), "utf8").replace(/^const HudRadioLane\b/m, "var HudRadioLane"), sb,
     { filename: absSrc("js/ui/hud-radio-lane.js") });
   return sb.HudRadioLane;

@@ -13,6 +13,7 @@ import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { stubHudLayout } from "../helpers/hud-layout-stub.mjs";
+import { bootHudPhone } from "../helpers/hud-phone-fit-boot.mjs";
 
 const CAMG = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8");
 const PACK = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8");
@@ -3329,5 +3330,49 @@ test("#13124 m3: the phone factory seed is frozen to its placements", () => {
     assert.throws(() => { raw.standard.other.tower.s = 1; }, TypeError);
     assert.equal(H.get("tower", "other").s, 80, "the seed survives an attempted edit");
     assert.equal(H.get("speed", "other").x, portrait ? -20 : 10.04, portrait ? "portrait seed" : "landscape seed");
+  }
+});
+
+test("#14379: every HUD overlap test calls the same pair a hit (0.5 px slack on both axes)", () => {
+  const { H } = load();
+  const phone = bootHudPhone();
+  const { R, sb, dom, els, root } = phone;
+  const card = dom.byId("announce"), boost = dom.byId("btn-boost");
+  const write = { hStyle: (el, k, v) => el.style.setProperty(k, v), hUnstyle: (el, k) => el.style.removeProperty(k), hToggle: (el, c, on) => el.classList.toggle(c, on) };
+  const lane = sb.HudRadioLane.create({ els }, { vpW: () => 852, vpH: () => 393, fitKey: () => "", top: () => null, docks: () => [], write });
+  const screen = R(4, 4, 844, 385), stay = () => ({ dx: 0, dy: 0 });
+  const forms = {
+    "HudLayout.keepClear": (a, b) => { const k = H.keepClear(a, screen, [b]); return k.dx !== 0 || k.dy !== 0; },
+    "HudLayout.packPhoneRects": (a, b) => {
+      const as = (id, r) => ({ id, x: r.left, y: r.top, w: r.width, h: r.height });
+      const m = H.packPhoneRects([as("speed", a), as("map", b)], 852, 393).speed;
+      return !!m && (m.dx !== 0 || m.dy !== 0);
+    },
+    "HudRadioLane.keepMoved": (a, b) => sb.HudRadioLane.keepMoved(card, a, screen, [b], stay) !== null,
+    "HudRadioLane.radioPaintedCollapse": (a, b) => {
+      card.hidden = els.flag.hidden = false;
+      card.removeAttribute("data-lane-collapsed");
+      card._rect = a; els.flag._rect = b;
+      lane.radioPaintedCollapse(root);
+      const hit = card.hasAttribute("data-lane-collapsed");
+      card.hidden = els.flag.hidden = true;
+      return hit;
+    },
+    "GameHud.syncPhoneFit": (a, b) => {
+      els.hudSectors.hidden = boost.hidden = false;
+      els.hudSectors._rect = a; boost._rect = b;
+      return !sb.GameHud.syncPhoneFit();
+    },
+  };
+  const a = R(500, 100, 100, 40);
+  const pairs = [
+    ["touching in x", R(600, 100, 100, 40), false], ["touching in y", R(500, 140, 100, 40), false],
+    ["0.4 px in x", R(599.6, 100, 100, 40), false], ["0.4 px in y", R(500, 139.6, 100, 40), false],
+    ["0.6 px in x", R(599.4, 100, 100, 40), true], ["0.6 px in y", R(500, 139.4, 100, 40), true],
+    ["0.4 px in x, 0.6 px in y", R(599.6, 139.4, 100, 40), false], ["0.6 px in both", R(599.4, 139.4, 100, 40), true],
+  ];
+  for (const [form, hits] of Object.entries(forms)) for (const [name, b, want] of pairs) {
+    assert.equal(hits(a, b), want, form + ": " + name);
+    assert.equal(hits(b, a), want, form + ", swapped: " + name);
   }
 });

@@ -308,9 +308,7 @@ function radioPaintedCollapse(root, flush = true) {
     const hit = (el) => {
       if (!el || el.hidden) return false;
       const r = el.getBoundingClientRect();
-      return !!(a.width > 0 && r.width > 0
-        && r.left < a.right - 0.5 && a.left < r.right - 0.5
-        && r.top < a.bottom - 0.5 && a.top < r.bottom - 0.5);
+      return a.width > 0 && r.width > 0 && HudLayoutPack.rectsHit(r, a);
     };
     const tower = top() || (typeof document !== "undefined" ? document.querySelector(".hud-top") : null);
     const gear = typeof document !== "undefined" ? document.getElementById("hud-gearbox") : null;
@@ -374,7 +372,7 @@ return {
 // instruments (the transient chips the survey forces on with it may stay under it). null = where it was put.
 const MOVED_HARD = "#minimap, .hud-top, #hud-sectors, .hud-gaps, #hud-tyre, #hud-gearbox, #hud-speed, #hud-energy";
 const MOVED_SOFT = "#hud-flag, #hud-mirror, #hud-limits";
-const hits = (b, obs) => obs.some((o) => b.left < o.right - 0.5 && o.left < b.right - 0.5 && b.top < o.bottom - 0.5 && o.top < b.bottom - 0.5);
+const hits = (b, obs) => obs.some((o) => HudLayoutPack.rectsHit(b, o));
 function painted(card, sel) {
   const out = [];
   for (const el of document.querySelectorAll(sel)) {
