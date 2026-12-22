@@ -13,4 +13,10 @@
     width: 100%;
     box-sizing: border-box;
   }
+  /* Holds the raw invite link when copying fails: the player selects it by hand. */
+  #paddock-status {
+    overflow-wrap: anywhere;
+    -webkit-user-select: text; user-select: text;
+    -webkit-touch-callout: default;
+  }
 }

@@ -41,7 +41,6 @@ const AppearanceStudioBody = (function () {
     { id: "drafting", name: "DRAFTING", note: "Blueprint-blue surfaces, ruled borders and cyan controls", paletteOnly: true, values: { uiTheme: "drafting", menuAccent: "cyan" } },
   ]);
   const clone = (v) => JSON.parse(JSON.stringify(v));
-  const isObject = M4.isObj;
   function snapshot() {
     const defaults = AppearanceStudio.DEFAULTS, out = {};
     for (const k of AppearanceStudio.VISUAL_KEYS) out[k] = store.get(k, defaults[k]);
@@ -142,18 +141,7 @@ const AppearanceStudioBody = (function () {
   function durabilityNote(result) { return result.durable ? "." : " for this session; browser storage is unavailable."; }
   function undo() { const previous = undoStack.pop(); if (!previous) return false; activePreset = ""; const result = applySnapshot(previous, { history: false }); say("Previous visual settings restored" + durabilityNote(result)); return true; }
   function reset(chosenScope = scope) { const result = applySnapshot(AppearanceStudio.DEFAULTS, { scope: chosenScope, render: false }); activePreset = ""; render(); say((chosenScope === "screen" ? pageLabel() : "All visual settings") + " reset" + durabilityNote(result) + " Undo restores your previous choices."); }
-  function normalizeProfiles(raw) {
-    if (!Array.isArray(raw)) return [];
-    const ids = new Set();
-    return raw.slice(0, 12).filter((p) => isObject(p) && typeof p.id === "string" && /^[a-z0-9-]{1,64}$/i.test(p.id) && typeof p.name === "string" && p.name.trim() && !ids.has(p.id) && ids.add(p.id))
-      .map((p) => {
-        const values = AppearanceStudio.normalizeSnapshot(p.values);
-        // Profiles saved before layout capture leave these devices and screens as configured.
-        for (const k of ["hudLayout", "dockLayout", "hudBtnShape", "screenPlacement"]) if (!Object.hasOwn(p.values || {}, k)) delete values[k];
-        return { id: p.id, name: p.name.trim().slice(0, 40), values };
-      });
-  }
-  function profiles() { return normalizeProfiles(store.get(PROFILE_KEY, [])); }
+  function profiles() { return AppearanceStudio.normalizeProfiles(store.get(PROFILE_KEY, [])); }
   function writeProfiles(rows) {
     const result = store.write ? store.write(PROFILE_KEY, rows) : { ok: true, durable: store.set(PROFILE_KEY, rows) !== false };
     say(result.durable ? "Appearance profile saved." : "Profile saved for this session. Browser storage could not save it for your next visit."); render(); return result;
@@ -473,12 +461,12 @@ const AppearanceStudioBody = (function () {
     Object.defineProperty(api, key, { enumerable: true, get() { return AppearanceStudio[key]; } });
   }
   Object.assign(api, { SCREEN_KEYS, PRESETS, PRESET_PRESERVE });
-  for (const key of ["normalizeSnapshot"]) {
+  for (const key of ["normalizeSnapshot", "normalizeProfiles"]) {
     Object.defineProperty(api, key, { enumerable: true, get() { return AppearanceStudio[key]; } });
   }
   Object.assign(api, {
     snapshot, scene, homeCamera, setHomeCamera, effectiveSceneMotion, setScene, onSceneChange,
-    applySnapshot, applyPreset, undo, reset, profiles, normalizeProfiles, saveProfile, loadProfile, deleteProfile, shapeNow, attach, setPreviewFrame, notify: say, initUI, afterShapeSwap,
+    applySnapshot, applyPreset, undo, reset, profiles, saveProfile, loadProfile, deleteProfile, shapeNow, attach, setPreviewFrame, notify: say, initUI, afterShapeSwap,
   });
   return Object.freeze(api);
 })();

@@ -292,12 +292,13 @@ export async function openDataTab(p, tab, timeout = 15000) {
 // the calendar on the live save first (the same door tests/specs/ui-audit.spec.js
 // uses), then open the sheet through CareerUI. #cr-go stays the boot stub until
 // CareerScreen.create rebinds it, and a click in that window never reaches offers.
-export function prepareCareerOffers() {
+// `slot`: overwrite that DRIVER slot instead of the first free one (null when all three are used).
+export function prepareCareerOffers(slot) {
   const apex = window.__apex;
   if (!apex || typeof apex.career !== "function" || typeof apex.careerRollover !== "function") {
     return { ok: false, reason: "__apex career hooks are not available" };
   }
-  apex.career({ teamId: "haas", seat: 1, seed: 42 });
+  apex.career({ teamId: "haas", seat: 1, seed: 42, ...(slot == null ? null : { slot }) });
   const live = apex.career();
   if (!live || !live.season || typeof live.season !== "object") return { ok: false, reason: "career did not start" };
   const state = typeof apex.careerState === "function" ? apex.careerState() : null;
@@ -321,6 +322,95 @@ export function clickCareerOffersGo() {
   if (!go || typeof go.click !== "function") return false;
   go.click();
   return true;
+}
+
+// THE FILLED CAREER STATES AND THE RESTORE PREVIEW (#14312). Each cell writes a save, so they sort after every other menu
+// cell, and each names its slot: a sweep's careerhub, careerhistory and careeroffers cells have used all three DRIVER
+// slots by then, and a start with no slot is refused. The last one leaves the save careeroffers leaves today.
+const OFFERS_SLOT = 2;
+
+async function closedSeason(p, id) {
+  const prep = await p.evaluate(prepareCareerOffers, OFFERS_SLOT);
+  if (!prep || prep.ok !== true) throw new Error(`${id}: ${(prep && prep.reason) || "could not close a season"}`);
+}
+
+async function openCareerHire(p) {
+  const up = await p.evaluate(() => {
+    const c = window.__apex.career({ flavour: "myteam", hire: "NKM", seed: 4242, slot: 0 });
+    const hire = c && c.flavour === "myteam" && c.roster && c.roster[0];
+    if (!hire) return false;
+    hire.left = 0;
+    hire.pending = { kind: "renew", ask: hire.salary + Career.HIRE_MIN };
+    Career.save();
+    window.__apex.career(true);
+    return !!window.__apex.careerHire();
+  });
+  if (!up) throw new Error("careerhub-hire: the hire is not out of contract");
+  await p.click("#cr-go");   // REVIEW DRIVERS: brings the heading up and focuses it
+  await p.waitForFunction(() => document.activeElement?.id === "cr-hire-heading"
+    && !!document.getElementById("cr-rehire") && document.querySelectorAll("#career .cr-seats .cr-seat").length > 0,
+  null, { polling: 100, timeout: 15000 });
+}
+
+async function openFilledSlots(p) {
+  const up = await p.evaluate(() => window.__apex.career({ teamId: "haas", seat: 1, seed: 42, slot: 0 })?.flavour === "driver");
+  if (!up) throw new Error("career-slots-filled: the career did not start");
+  await p.click("#cr-slots");
+  await p.click("#career .cr-slot.used.active .cr-slot-del");   // once: the second press deletes the save
+  await p.waitForFunction(() => {
+    const del = document.querySelector("#career .cr-slot.used.active .cr-slot-del.armed");
+    return !!del && del.textContent === "DELETE?" && window.__apex.careerSlots("driver")[0].used;
+  }, null, { polling: 100, timeout: 15000 });
+}
+
+async function openOfferPreview(p) {
+  await closedSeason(p, "careeroffers-preview");
+  if (await p.evaluate(clickCareerOffersGo) !== true) throw new Error("careeroffers-preview: #cr-go is not available");
+  await p.click("#career-offers:not([hidden]) .co-offer:not(.staying)");
+  await p.waitForFunction(() => {
+    const body = document.getElementById("co-body");
+    return /COMPARE YOUR MOVE/.test(body.textContent) && [...body.querySelectorAll("button")].some((b) => b.textContent === "SIGN CONTRACT");
+  }, null, { polling: 100, timeout: 15000 });
+}
+
+async function openFilledHistory(p) {
+  await closedSeason(p, "careerhistory-filled");
+  await p.click("#cr-history");
+  await p.waitForSelector("#career-history:not([hidden])", { timeout: 15000 });
+  // The archived season sits under the totals: bring its row above the sheet's fade.
+  const row = await p.evaluate(() => {
+    const first = document.getElementById("ch-seasons")?.nextElementSibling;
+    if (!window.__apex.career().history.length || !first) return false;
+    first.scrollIntoView({ block: "center", behavior: "instant" });
+    return true;
+  });
+  if (!row) throw new Error("careerhistory-filled: no archived season");
+}
+
+/** In-page: a small apex26-save v1 file with all four sections, as JSON text. SaveFile.write builds the envelope. */
+export function backupFileText() {
+  const w = SaveFile.write({
+    settings: { format: "apex26-settings-v1", settings: { appearance: { uiTheme: "dark" }, driving: { lineBrakeCue: "on" } },
+      progress: { howtoSeen: true } },
+    garage: { format: "apex26-garage-v1", garage: { "cset.haas": {} } },
+    career: { format: "apex26-career-v1", careers: { "career.driver.0": { v: 2, flavour: "driver", team: "haas" } } },
+  });
+  if (!w.ok || Object.keys(w.file.sections).length !== 4) throw new Error("settingsfiles-load: the backup file was not built");
+  return JSON.stringify(w.file);
+}
+
+// The picker is an <input type=file> made on the click. The review never applies: APPLY FILE is not pressed.
+async function openRestorePreview(p) {
+  await openSettingsPage(p, ["#pm-open-files"], "#pm-panel-files");
+  await p.click("#pm-files-show-restore");
+  await p.waitForSelector("#pm-file-load", { timeout: 15000 });
+  const text = await p.evaluate(backupFileText);
+  const [chooser] = await Promise.all([p.waitForEvent("filechooser", { timeout: 15000 }), p.click("#pm-file-load")]);
+  await chooser.setFiles({ name: "apex26-save.json", mimeType: "application/json", buffer: Buffer.from(text) });
+  await p.waitForFunction(() => document.querySelectorAll("#pm-file-preview:not([hidden]) input[type=checkbox]:checked").length === 4
+    && document.getElementById("pm-file-load").textContent === "APPLY FILE", null, { polling: 100, timeout: 15000 });
+  // A landscape phone fits the ticks and APPLY FILE only with the review at the foot of the pane.
+  await p.evaluate(() => document.getElementById("pm-file-load").scrollIntoView({ block: "end", behavior: "instant" }));
 }
 
 // A cold live Garage needs rendered frames to open Studio. Keep rendering
@@ -992,6 +1082,13 @@ export const SCREENS = [
       await openTuner(p, "pm-camtune", "#camtune");
       await p.evaluate(keepCamera);
       await pickTunerTab(p, "ct-tab-" + mode); } })),
+
+  // ---- filled saves (#14312): the last menu cells, see OFFERS_SLOT ----
+  { id: "settingsfiles-load", view: "#pm-panel-files", name: "Saves & Data — restore preview", root: "#pmsettings", open: openRestorePreview },
+  { id: "careerhub-hire", name: "Career hub — My Team hire", root: "#career", open: openCareerHire },
+  { id: "career-slots-filled", name: "Career modes — filled slots", root: "#career", open: openFilledSlots },
+  { id: "careerhistory-filled", name: "Career history — archived season", root: "#career-history", open: openFilledHistory },
+  { id: "careeroffers-preview", name: "Career contract offers — compare", root: "#career-offers", open: openOfferPreview },
 ];
 
 export const OVERLAY_IDS = [

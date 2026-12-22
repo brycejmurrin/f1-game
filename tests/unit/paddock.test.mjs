@@ -10,6 +10,7 @@ import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
@@ -222,7 +223,7 @@ test("the dialog's English is unchanged without a locale (#14317)", async () => 
     "Paste a friend's daily result code", "IMPORT RESULT CODE", "THIS WEEK", "THIS SEASON",
     "Invite not used: this device is already in Zed Club.", "COPIED",
     "That code is incomplete or invalid.", "Join that league first: open its invite link.",
-    "1 of 2 posted today", "1", "YAN · 1 pts",
+    "1 of 2 posted today", "Table updated.", "1", "YAN · 1 pts",
   ]);
   assert.equal(Paddock.create(store).activeLeague().name, "Zed Club");
   assert.equal(byId("paddock-close").textContent, "CLOSE");
@@ -281,4 +282,42 @@ test("a copy that finishes after the dialog closed does nothing, reopened or not
   reopened.h.Paddock.Ui.open({ store: reopened.h.store });
   reopened.answer(false); await settle();
   assert.equal(statusText(reopened.h), "");
+});
+
+test("a refused COPY INVITE LINK puts the link in the status line, never in the button (#14396)", async () => {
+  for (const refuse of [(c) => c.answer(false), (c) => c.fail(new Error("denied"))]) {
+    const c = created(), copy = button(c.h, "COPY INVITE LINK");
+    c.answer(true); await settle();
+    copy.click(); c.answer(true); await settle();
+    assert.equal(copy.textContent, "COPIED");
+    let shown = 0;
+    c.h.byId("paddock-status").scrollIntoView = () => { shown++; };
+    copy.click(); refuse(c); await settle();
+    assert.equal(statusText(c.h), c.link);
+    assert.equal(shown, 1, "the link is brought into view");
+    assert.equal(copy.textContent, "COPY INVITE LINK", "no stale COPIED beside the link");
+    copy.click(); c.answer(true); await settle();
+    assert.equal(statusText(c.h), "", "a copy that works clears the link");
+  }
+});
+
+test("the status line that holds the link can be selected and wraps anywhere (#14396)", () => {
+  const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/paddock.css"), "utf8"));
+  const want = { "overflow-wrap": "anywhere", "-webkit-user-select": "text", "user-select": "text" };
+  assert.deepEqual(Object.fromEntries(Object.keys(want).map((p) => [p, decl(rules, "#paddock-status", p)])), want);
+});
+
+test("a good import says so on the repainted dialog, under the button; a bad one repaints nothing (#14396)", async () => {
+  const c = created(), h = c.h, leagueId = h.Paddock.decode(c.link).leagueId;
+  const area = () => h.byId("paddock-sheet").children.find((el) => el.tagName === "TEXTAREA");
+  const line = () => h.byId("paddock-sheet").children.find((el) => el.id === "paddock-import-status");
+  const before = area();
+  before.value = "nope"; button(h, "IMPORT RESULT CODE").click();
+  assert.equal(line().textContent, "That code is incomplete or invalid.");
+  assert.equal(area(), before);
+  before.value = h.Paddock.encodeResult({ day: "1970-01-01", leagueId, memberId: "00rs", memberName: "Yan", time: 75, medal: "gold", ghostHash: "aa" }).code;
+  button(h, "IMPORT RESULT CODE").click();
+  assert.notEqual(area(), before, "the dialog was repainted");
+  assert.ok(painted(h).includes("Table updated."));
+  assert.equal(line().textContent, "Table updated.");
 });

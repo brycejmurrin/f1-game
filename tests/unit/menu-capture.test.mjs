@@ -23,7 +23,8 @@ const {
   SCREENS,
   urlWithLang,
 } = await import("../../tools/ui/menu-capture.mjs");
-const { foldFramed, isolateFold } = await import("../../tools/ui/menu-screens.mjs");
+const { backupFileText, foldFramed, isolateFold, prepareCareerOffers } = await import("../../tools/ui/menu-screens.mjs");
+const { saveFileModule } = await import("../../tools/lib/bryce-phone.mjs");
 
 test("cellFileBase and cellPaths agree", () => {
   const base = cellFileBase("settings", "ios-iphone-landscape");
@@ -315,6 +316,62 @@ test("closeRaceLayers shuts an open CAM picker, or refuses the reuse (#14311)", 
       else assert.equal(r.stuck, "campicker");
     }
   } finally { Object.assign(globalThis, had); }
+});
+
+const SAVE_IDS = ["settingsfiles-load", "careerhub-hire", "career-slots-filled", "careerhistory-filled", "careeroffers-preview"];
+
+test("the cells that write a save run after every other menu cell, and the last leaves careeroffers' save (#14312)", () => {
+  const menu = orderScreens(SCREENS).filter((s) => !s.race).map((s) => s.id);
+  assert.deepEqual(menu.slice(-SAVE_IDS.length), SAVE_IDS);
+});
+
+test("each filled career cell names its slot, so a sweep that used all three still opens it (#14312)", async () => {
+  const had = globalThis.window;
+  const slots = {};
+  try {
+    for (const id of SAVE_IDS.slice(1)) {
+      const page = stubRacePage();
+      page.evaluate = async (fn, arg) => {
+        globalThis.window = { __apex: { career(o) { if (o && o !== true) slots[id] = o.slot; return null; }, careerState: () => null, careerRollover: () => null } };
+        return fn(arg);
+      };
+      // A refused start is an error, never a shot of whatever career was open.
+      await assert.rejects(SCREENS.find((s) => s.id === id).open(page), new RegExp("^Error: " + id + ": "));
+    }
+    assert.deepEqual(slots, { "careerhub-hire": 0, "career-slots-filled": 0, "careerhistory-filled": 2, "careeroffers-preview": 2 });
+    // The base cell still takes the first free slot.
+    let base;
+    globalThis.window = { __apex: { career(o) { if (o) base = o; return null; }, careerRollover: () => null } };
+    prepareCareerOffers();
+    assert.deepEqual(base, { teamId: "haas", seat: 1, seed: 42 });
+  } finally { globalThis.window = had; }
+});
+
+test("DELETE is pressed once on a filled slot, and APPLY FILE never (#14312)", async () => {
+  const taps = async (id) => {
+    const page = stubRacePage(), clicked = [];
+    page.evaluate = async (fn) => (fn === backupFileText ? "{}" : true);
+    page.click = async (sel) => { clicked.push(sel); };
+    page.waitForEvent = async () => ({ setFiles: async (f) => { clicked.push(f.name); } });
+    await SCREENS.find((s) => s.id === id).open(page);
+    return clicked;
+  };
+  assert.equal((await taps("career-slots-filled")).filter((s) => s.includes("cr-slot-del")).length, 1);
+  const load = await taps("settingsfiles-load");
+  assert.equal(load.filter((s) => s === "#pm-file-load").length, 1, "the second press would apply the file");
+  assert.equal(load.at(-1), "apex26-save.json");
+});
+
+test("the restore cell's file is a clean apex26-save v1 backup with all four sections (#14312)", () => {
+  const had = globalThis.SaveFile;
+  try {
+    const SaveFile = globalThis.SaveFile = saveFileModule();
+    const rd = SaveFile.read(backupFileText());
+    assert.deepEqual([rd.ok, rd.format, rd.kind, rd.skipped.length], [true, "apex26-save", "backup", 0]);
+    const pv = SaveFile.preview(rd);
+    assert.deepEqual([...pv.sections].map((x) => x.name), ["settings", "progress", "garage", "career"]);
+    assert.equal(pv.door, null);
+  } finally { if (had === undefined) delete globalThis.SaveFile; else globalThis.SaveFile = had; }
 });
 
 test("prepareCell falls back to the title reset when a layer will not close (#13769)", async () => {
