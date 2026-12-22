@@ -21,6 +21,7 @@ import { TOOLING_FAST_FILES, tapSummary, guardsRanFiles, isPlanNeutralData } fro
 import { gateNodeSuites } from "../../tools/ci/deploy.mjs";
 import { ADAPTED, ADAPTED_RUNNER } from "../../tools/ci/twinned-specs.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
@@ -476,6 +477,36 @@ test("#14088 R8: an agent's captured run streams dot plus per-file verdicts; a t
       assert.equal(checkPhase(["ok.mjs"], dest, { root: "/r", reporter, say: (l) => said[reporter].push(l) }), true);
     }
     assert.deepEqual(said, { dot: lines, tap: [] });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("#14088 R8: a red quiet phase names the file, prints a load-time crash's own output and keeps the full TAP; a green one leaves no file", () => {
+  const dir = mkTmpDir("apex-quiet-red-");
+  try {
+    fs.writeFileSync(path.join(dir, "ok.test.mjs"), 'import { test } from "node:test"; test("one", () => { console.log("chatter"); });\n');
+    fs.writeFileSync(path.join(dir, "crash.test.mjs"), 'console.error("before the crash"); throw new Error("LOADBOOM");\n');
+    const env = cleanEnv({ CI: "" });
+    const go = (names) => {
+      const doc = { isolatedFiles: [], groups: { "test:x": { kind: "node", files: names.map((n) => path.join(dir, n)) } } };
+      const src = `import { runNodeGroup } from ${JSON.stringify(new URL("../../tools/ci/run-node-group.mjs", import.meta.url).href)};
+process.exitCode = (await runNodeGroup("test:x", [], { doc: ${JSON.stringify(doc)} })).code;`;
+      return spawnSync(process.execPath, ["--input-type=module", "-e", src], { encoding: "utf8", env, timeout: 30_000 });
+    };
+    const red = go(["ok.test.mjs", "crash.test.mjs"]);
+    assert.equal(red.status, 1, red.stderr);
+    const lines = red.stdout.split("\n");
+    const seen = (all, wanted) => all.filter((l) => wanted.has(l));
+    const failLine = `FAIL ${path.relative(ROOT, path.join(dir, "crash.test.mjs"))}: 1 failed, 0 passed`;
+    assert.deepEqual(seen(lines, new Set([failLine, "  | before the crash", "  | Error: LOADBOOM", "chatter"])),
+      [failLine, "  | before the crash", "  | Error: LOADBOOM"], "the crash's own output, never a passing file's chatter");
+    const [label, kept] = lines.at(-2).split(": ");
+    assert.equal(label, "full TAP");
+    const tap = fs.readFileSync(path.join(ROOT, kept), "utf8").split("\n");
+    fs.rmSync(path.join(ROOT, kept));
+    assert.deepEqual(seen(tap, new Set(["# chatter", "# Error: LOADBOOM"])).sort(), ["# Error: LOADBOOM", "# chatter"]);
+    const green = go(["ok.test.mjs"]);
+    assert.equal(green.status, 0, green.stderr);
+    assert.equal(green.stdout.split("\n").at(-2), "= node phase: 1 files, 1 passed, 0 failed, 0 skipped, 0 todo", "no TAP path after a green phase");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

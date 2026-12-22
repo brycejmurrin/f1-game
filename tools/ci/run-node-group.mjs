@@ -12,8 +12,10 @@
 // tooling-fast's emptyRunReason is the one-file-per-child twin). A caller that
 // forwards its own --test-reporter keeps the bare exit code.
 //
-// QUIET FOR AGENTS (#14088 R8): off a terminal and off CI the stream is `dot` (failures still print in full), not one
-// TAP block per test. checkPhase then adds what dot leaves out: a FAIL line per red file and one count line
+// QUIET FOR AGENTS (#14088 R8): off a terminal and off CI the stream is `dot` (each failed test with its error), not
+// one TAP block per test. The full TAP goes to a file beside the summary: a green phase deletes it, a red or killed
+// one keeps it and checkPhase prints its path, a FAIL line per red file, a crashed file's own output (dot drops a
+// load-time throw) and one count line
 // (never in TAP's `# pass N` form: tooling-fast would read it as the footer of a test that calls runGroup in-process).
 // CI keeps TAP: tip-alarm, ci-watch and merge-gate read test names from it.
 import { spawn } from "node:child_process";
@@ -38,6 +40,7 @@ export function streamReporter({ isTTY = !!process.stdout.isTTY, env = process.e
 export function withFileVerdict(args, dest, reporter = streamReporter()) {
   if (args[0] !== "--test" || args.some((a) => a.startsWith("--test-reporter"))) return null;
   return ["--test", `--test-reporter=${reporter}`, "--test-reporter-destination=stdout",
+    ...(reporter === "dot" ? ["--test-reporter=tap", `--test-reporter-destination=${tapPath(dest)}`] : []),
     `--test-reporter=${REPORTER}`, `--test-reporter-destination=${dest}`, ...args.slice(1)];
 }
 
@@ -67,12 +70,25 @@ export function verdictPath(root = ROOT) {
   return path.join(dir, `file-verdict-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`);
 }
 
+/** The full TAP a dot phase writes beside its summary. Pure. */
+export const tapPath = (dest) => dest.replace(/\.json$/, "") + ".tap";
+
+/** What a file that failed outside any test printed: the `# ` lines TAP puts just before that file's own entry, at most
+ *  `max`. [] when the entry is not found. Pure. */
+export function crashOutput(tap, file, max = 40) {
+  const lines = String(tap || "").split(/\r?\n/), base = path.basename(file);
+  const at = lines.findIndex((l) => l.startsWith("# Subtest: ") && l.endsWith(base));
+  let from = at;
+  while (from > 0 && lines[from - 1].startsWith("# ") && !lines[from - 1].startsWith("# Subtest: ")) from--;
+  return at < 0 ? [] : lines.slice(from, at).slice(-max).map((l) => `  | ${l.slice(2)}`);
+}
+
 /** The lines a dot stream leaves out: one FAIL per file with a red test, then the phase's counts. Pure. */
-export function quietLines(summary, { root = ROOT } = {}) {
+export function quietLines(summary, { root = ROOT, tap = "" } = {}) {
   const rows = Object.entries(summary || {}), total = { pass: 0, fail: 0, skipped: 0, todo: 0 }, out = [];
   for (const [file, c] of rows) {
     const fail = c.fail + (c.fileMarker === "fail" && !c.fail ? 1 : 0);
-    if (fail) out.push(`FAIL ${path.relative(root, file)}: ${fail} failed, ${c.pass} passed`);
+    if (fail) out.push(`FAIL ${path.relative(root, file)}: ${fail} failed, ${c.pass} passed`, ...(c.fileMarker === "fail" ? crashOutput(tap, file) : []));
     total.pass += c.pass; total.fail += fail; total.skipped += c.skipped; total.todo += c.todo;
   }
   return [...out, `= node phase: ${rows.length} files, ${total.pass} passed, ${total.fail} failed, ${total.skipped} skipped, ${total.todo} todo`];
@@ -84,8 +100,15 @@ export function checkPhase(files, dest, { root = ROOT, log = console.error, repo
   let summary = null;
   try { summary = JSON.parse(fs.readFileSync(dest, "utf8")); } catch (_) { /* missing: every file fails below */ }
   try { fs.rmSync(dest, { force: true }); } catch (_) { /* best effort */ }
-  if (summary && reporter === "dot") for (const l of quietLines(summary, { root })) say(l);
+  const tapFile = tapPath(dest);
+  let tap = null;
+  if (reporter === "dot") try { tap = fs.readFileSync(tapFile, "utf8"); } catch (_) { /* a forwarded reporter wrote none */ }
+  if (summary && reporter === "dot") for (const l of quietLines(summary, { root, tap })) say(l);
   const bad = fileVerdicts(summary, files, { root });
+  if (tap !== null) {
+    if (bad.length || !files.length) say(`full TAP: ${path.relative(root, tapFile)}`);
+    else fs.rmSync(tapFile, { force: true });
+  }
   for (const b of bad) log(`FAIL ${b.file}: exit 0 but ${b.reason}`);
   return bad.length === 0;
 }
@@ -141,7 +164,7 @@ export async function runNodeGroup(name, extraArgs = [], { doc = loadGroups(), s
         child.on("error", error => { console.error(error.message); });
         child.on("close", (code, signal) => { child = null; resolve({ code, signal }); });
       });
-      if (interrupted) return { code: null, signal: interrupted };
+      if (interrupted) { checkPhase([], dest); return { code: null, signal: interrupted }; }
       if (result.signal || result.code !== 0) { checkPhase([], dest); return result; }
       if (args !== phase && !checkPhase(phaseFiles(phase), dest)) return { code: 1, signal: null };
     }
