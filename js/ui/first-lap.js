@@ -1,6 +1,6 @@
 /* Apex 26 — FIRST LAP (#13579): the cold-start path. A first-time visitor gets ONE choice over the title —
    QUICK LAP (a flying-start time trial on a forgiving dry circuit, straight from the tap) or SHOW ME EVERYTHING —
-   and, after that first lap, its time, a medal and one next step before the full menu shows.
+   and, after that first lap, its time, a medal and one next step before the full menu shows (an untimed lap: a retry).
    LAZY (LAZY_UI_PRESETS): js/ui/title-flow.js loads this file alone, and only while the `onboarded` mask lacks
    FIRST_LAP, so a returning player never fetches it. Nothing here runs at load: the DOM is touched in create().
    The settled bit rides the exported `onboarded` mask (ProgressBackup merges it by OR), so no new save key.
@@ -154,6 +154,8 @@ function create(G, deps) {
     unmount(true);   // the title under the race is the normal one again; the result card hides it later
     settle(store);   // one offer: a reload mid-lap lands on the normal title
     phase = "driving";
+    // RETRY QUICK LAP comes back through here: each run is judged on its own lap.
+    lap0 = last0 = throttleS = result = null; seenRace = false; menuTicks = 0;
     // The real TIME TRIAL entry (title-flow openTimeTrial: mode, free-play selection, circuit), then GO at once.
     d.openTimeTrial(false, { track: preset.trackId });
     G.startRace();
@@ -190,13 +192,18 @@ function create(G, deps) {
     if (G.quitToMenu) G.quitToMenu(showResult); else showResult();
   }
   function showResult() {
+    const toMenu = button("fl-menu", "MAIN MENU", null, () => { phase = "off"; unmount(true); }, false);
+    if (!(result && result.lap > 0)) {   // no time says nothing about why, and earns no Daily or share offer
+      card("FIRST LAP", ["LAP NOT TIMED"], [button("fl-retry", "RETRY QUICK LAP", null, quickLap, true), toMenu]);
+      return;
+    }
     const daily = !!(G.daily && G.daily.select);
     const step = nextStep({ dailyAvailable: daily });
-    const lines = [result && result.lap > 0 ? "LAP " + fmtLap(result.lap) : "LAP NOT TIMED — CUT THE TRACK?"];
-    if (result && result.medal) lines.push(MEDAL_LABEL[result.medal] + " MEDAL");
+    const lines = ["LAP " + fmtLap(result.lap)];
+    if (result.medal) lines.push(MEDAL_LABEL[result.medal] + " MEDAL");
     card("FIRST LAP", lines, [
       button("fl-next", step.label, null, () => { phase = "off"; unmount(true); runStep(step); }, true),
-      button("fl-menu", "MAIN MENU", null, () => { phase = "off"; unmount(true); }, false),
+      toMenu,
     ]);
   }
   function runStep(step) {
