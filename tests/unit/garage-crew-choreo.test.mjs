@@ -249,6 +249,22 @@ function raceCtx(Pit, u, isPlayer = true) {
   const G = { camEye: [0, 2, 10], pits: { stopAnim: () => { calls.stopAnim++; return { u, lift: u > 0.12 && u < 0.88 ? 0.22 : 0, off: 0 }; } } };
   return { c, G, calls };
 }
+test("#14451: every draw of a boxed stop, props included, carries one `coalesce` bag on a backend that merges runs", () => {
+  const stop = (coalesce) => {
+    const { Pit, gfx } = load(), bag = { roughness: 0.55, emissive: 0, doubleSided: true }, seen = [];
+    Object.assign(gfx, { coalesce, draw: (mesh, m, o) => seen.push({ m: Array.from(m), o }) });
+    const { c, G } = raceCtx(Pit, 0.5); G.gfx = gfx;
+    assert.equal(Pit.draw(G, c, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 4, 1]), bag), true);
+    return { seen, bag };
+  };
+  const plain = stop(undefined), run = stop(true);
+  assert.equal(run.seen.length, 130, "ten members of twelve parts, four guns, two jacks of three parts");
+  assert.ok(plain.seen.every((d) => d.o === plain.bag), "GLX / WGX: the caller's own bag");
+  assert.deepEqual(run.seen.map((d) => d.m), plain.seen.map((d) => d.m), "the same matrices in the same order");
+  assert.equal(new Set(run.seen.map((d) => d.o)).size, 1, "bodies and props share one bag");
+  assert.deepEqual({ ...run.seen[0].o }, { ...run.bag, coalesce: true });
+  assert.equal("coalesce" in run.bag, false);
+});
 test("PitCrewAnim draws the player's stop, deterministically, and leaves AI cars to the static mesh", () => {
   const { Pit, gfx, draws, meshes } = load();
   const base = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 4, 1]);

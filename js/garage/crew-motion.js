@@ -94,7 +94,7 @@ const GarageCrewMotion = (function () {
   // is (the pit stop's bag moves its emissive); GLX, WGX and an alpha < 1 bag get the caller's bag.
   const coSib = new WeakMap();
   function coBag(gfx, o) {
-    if (!o || gfx.coalesce !== true || o.alpha < 1) return o;
+    if (!o || o.coalesce || gfx.coalesce !== true || o.alpha < 1) return o;
     let s = coSib.get(o);
     if (!s) coSib.set(o, s = {});
     Object.assign(s, o).coalesce = true;
@@ -131,5 +131,5 @@ const GarageCrewMotion = (function () {
       part(rig, gfx, "fore", ax, ey, ez, hy - ey, hz - ez, ARM, opts);
     }
   }
-  return Object.freeze({ create, free, draw, sample, sampleCount: KEYS.length });
+  return Object.freeze({ create, free, draw, coBag, sample, sampleCount: KEYS.length });
 })();
