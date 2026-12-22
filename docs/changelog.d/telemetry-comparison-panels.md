@@ -1,1 +1,0 @@
-Improved: In Charts, open Drivers and choose VS to compare the reference lap with any rival. The gap chart, map and Braking Zone Duel follow the pair. Restore brings back your previous filters. Replay options open over the track without moving the timeline or resizing the map.

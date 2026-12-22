@@ -1,3 +1,0 @@
-Improved: The cockpit wheel keeps its carbon rim and adds suede grips, and the default halo is titanium with a centre pillar that stays off the middle of a phone screen. The tub gains head padding and an opening lip, and the dash and mirrors keep their stalks and housings (#12966).
-New: Cockpit choices add SPAR, DISH and D-SHAPE wheels, NARROW, FLARED and RAISED bodies, BLADE, TITANIUM and SPINE halos, and ALCANTARA and QUILTED interior trims. Saved choices and the old defaults are unchanged (#12966).
-Removed: The helmet's 4 mm endplate fins, which covered 4 pixels when the lid filled a 852×393 frame (#12966).

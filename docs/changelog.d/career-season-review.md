@@ -1,1 +1,0 @@
-Fixed: Review Season shows your finished Career standings without advancing until you choose Begin Next Season or Finish Career.

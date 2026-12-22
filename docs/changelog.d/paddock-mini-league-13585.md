@@ -1,1 +1,0 @@
-New: Paddock mini-leagues let friends share an invite link, post compact Daily result codes, and keep honour-system week and season tables on-device (#13585).

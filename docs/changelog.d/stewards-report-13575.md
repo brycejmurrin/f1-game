@@ -1,1 +1,0 @@
-Fixed: Race results now include a stewards report with lap, sector, rule and outcome per incident, a friend-race summary per driver, and career history shows the season clean-racing tally.
