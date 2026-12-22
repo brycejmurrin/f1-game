@@ -741,3 +741,107 @@ test("#13140 m1: playback clamps the frame step after a stall", () => {
   assert.ok(paints >= 2, "each advanced frame paints");
   player.pauseAnim(view);
 });
+
+// #13447 the stored circuit trace: read after the replay opens, one refit, never a lane.
+const TRACE_SEASON = 2024, TRACE_START = Date.parse("2024-07-08T15:14:00Z");
+const tick = () => new Promise((r) => setImmediate(r));
+function storedHarness({ list, count = 40, circuit = "Sakhir", start = TRACE_START, fetch } = {}) {
+  const h = harness({ fetch }), asked = [], strokes = [];
+  h.ctx.Path2D = class { constructor() { this.pts = []; } moveTo(...p) { this.pts.push(p); } lineTo(...p) { this.pts.push(p); } closePath() {} addPath() {} };
+  if (list) h.ctx.DataTraceStore = { list: (year) => { asked.push(year); return list(year); } };
+  const feed = GEOMETRY.center.map((p) => [Math.round(p[0] * 10 + 500), Math.round(p[1] * 10 - 300)]);
+  const part = feed.slice(0, count);   // a part lap: it does not fit the road alone
+  const one = lane(1, { circuit, lap: { dateStart: new Date(start).toISOString(), lapDuration: 10, s1: 3, s2: 3, s3: 4 },
+    loc: part.map(([x, y], i) => ({ x, y, date: start + i * 10000 / part.length })), car: [{ t: 0, date: start, speed: 100 }] });
+  h.ctx.view = { playing: false, cursorT: 5, tMax: 10, rate: 1, primary: one, laps: [one], laneCols: [0], hasDrs: false,
+    track: { id: "x", name: "X", lengthKm: 5.8, points: GEOMETRY.center.map((p) => [p[0], 0, p[1], 8, 0]) } };
+  const replay = vm.runInContext("DataTelemetryReplay.create(view, { el, cssColor: color => String(color) }, { pauseAnim() {}, paintFrame() {} })", h.ctx);
+  h.dom.document.body.appendChild(replay.element);
+  const ctx = canvasCtx();
+  replay.element.querySelector("canvas").getContext = () => ctx;
+  let draws = 0;
+  ctx.clearRect = (x, y, w) => { if (w === 320) { draws++; strokes.length = 0; } };
+  ctx.stroke = (p) => { if (p) strokes.push(p.pts); };
+  ctx.arc = (...a) => strokes.push(a);
+  replay.resize();
+  const note = () => replay.element.querySelectorAll("p").map((p) => p.textContent).join("|");
+  const said = { saved: "Road fitted with the circuit trace saved on this device", feedOnly: "Feed-position replay",
+    loading: "Loading Silverstone geometry", failed: "Width-aware replay unavailable. Circuit centreline registered" };
+  return { h, replay, asked, one, row: { trace: feed }, draws: () => draws, drawn: () => JSON.stringify(strokes), note,
+    says: () => Object.keys(said).filter((k) => note().split(said[k]).length > 1),
+    source: () => replay.element.querySelector("[data-replay-source]").textContent };
+}
+const record = (row, extra) => ({ v: 1, year: TRACE_SEASON, key: "Sakhir", row, ...extra });
+
+test("#13447: nothing stored, no store or a failing store draws as before", async () => {
+  const base = storedHarness();
+  const want = [base.drawn(), base.note(), base.source(), base.draws()];
+  assert.equal(base.source(), "Feed positions", "the part lap alone has no registered road");
+  for (const list of [() => Promise.resolve([]), () => Promise.reject(new Error("no db"))]) {
+    const s = storedHarness({ list });
+    await tick();
+    assert.deepEqual(s.asked, [TRACE_SEASON], "the season on screen is asked for once");
+    assert.deepEqual([s.drawn(), s.note(), s.source(), s.draws()], want);
+    s.replay.dispose();
+  }
+  base.replay.dispose();
+});
+
+test("#13447: the stored row arriving after open refits and redraws once", async () => {
+  let give; const later = new Promise((r) => { give = r; });
+  const s = storedHarness({ list: () => later });
+  const before = s.drawn(), draws = s.draws(), loc = JSON.stringify(s.one.loc);
+  assert.deepEqual(s.says(), ["feedOnly"]);
+  give([record(s.row)]);
+  await tick();
+  assert.equal(s.draws(), draws + 1, "one redraw");
+  assert.notEqual(s.drawn(), before);
+  assert.equal(s.source(), "Registered centreline");
+  assert.deepEqual(s.says(), ["saved"]);
+  assert.equal(JSON.stringify(s.one.loc), loc, "the lap keeps its own positions");
+  assert.equal(s.h.ctx.view.laps.length, 1, "the trace is not a lane");
+  await tick();
+  assert.equal(s.draws(), draws + 1);
+  s.replay.dispose();
+});
+
+test("#13447: a replay disposed before the row arrives draws nothing", async () => {
+  let give; const later = new Promise((r) => { give = r; });
+  const s = storedHarness({ list: () => later });
+  const draws = s.draws(), note = s.note();
+  s.replay.dispose();
+  give([record(s.row)]);
+  await tick();
+  assert.equal(s.draws(), draws);
+  assert.equal(s.note(), note);
+});
+
+test("#13447: a row of another season or circuit, or one that does not fit, is not used", async () => {
+  const line = { trace: Array.from({ length: 240 }, (_, i) => [i * 200, 0]) };
+  for (const make of [(row) => record(row, { year: 2023 }), (row) => record(row, { key: "Bahrain Grand Prix" }), () => record(line)]) {
+    let give; const later = new Promise((r) => { give = r; });
+    const s = storedHarness({ list: () => later });
+    const before = [s.drawn(), s.note(), s.draws()];
+    give([make(s.row)]);
+    await tick();
+    assert.deepEqual([s.drawn(), s.note(), s.draws()], before);
+    s.replay.dispose();
+  }
+});
+
+test("#13447: Silverstone keeps its own geometry; the stored road shows only when that fails", async () => {
+  const silverstone = { circuit: "Silverstone", count: GEOMETRY.center.length };
+  for (const rowFirst of [true, false]) for (const ok of [true, false]) {
+    let give, settle; const later = new Promise((r) => { give = r; });
+    const s = storedHarness({ ...silverstone, list: () => later,
+      fetch: () => new Promise((res, rej) => { settle = () => ok ? res({ ok: true, json: async () => structuredClone(GEOMETRY) }) : rej(new Error("offline")); }) });
+    const row = () => give([record(s.row, { key: "Silverstone" })]);
+    for (const step of rowFirst ? [row, settle] : [settle, row]) {
+      step();
+      await tick();
+      if (rowFirst && step === row) assert.deepEqual([s.source(), s.says()], ["Registered centreline", ["loading"]], "the row does not end the wait");
+    }
+    assert.deepEqual([s.source(), s.says()], ok ? ["Measured GPS", []] : ["Registered centreline", ["saved", "failed"]]);
+    s.replay.dispose();
+  }
+});
