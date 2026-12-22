@@ -837,6 +837,9 @@ const NetLobby = (function () {
         }
         say("A player left qualifying — their time is set to none.");
       });
+      // The lobby is a dialog over the menu, and the room is where both players now wait, so it must survive the
+      // screens it opens. Before HELLO: a room carries the F1 build it will race, not a garage class's (#14495).
+      if (rs().setNetRoom) rs().setNetRoom(true);
       made.sendEvent(NetPlay.EV.HELLO, Object.assign(helloProfile(), role === "host" ? { rank: joinRank(id) } : null));
       if (role === "host") {
         publishSettings();
@@ -886,16 +889,13 @@ const NetLobby = (function () {
       if (sessions.size <= 1) { selfReady = false; _ready.clear(); }
       Log.info("net", "lobby room");
       show("room");
-      // The lobby is a dialog over the menu, and the room is where both players
-      // now wait — so it must survive the screens it opens.
-      if (rs().setNetRoom) rs().setNetRoom(true);
       renderRoom();
       say(role === "host"
         ? "Pick the race, then start when you are both ready."
         : "The host is picking the race. Choose your car.");
     }
 
-    const { raceRuleRows, roomOnly, RULES, own, normaliseSettings, circuitPayload, installCircuit, releaseEphemeral } = LobbySettings;
+    const { raceRuleRows, roomOnly, windLevel, setWind, RULES, own, normaliseSettings, circuitPayload, installCircuit, releaseEphemeral } = LobbySettings;
     const customPicked = () => LobbySettings.customPicked(G);
 
     function publishSettings() {
@@ -925,7 +925,7 @@ const NetLobby = (function () {
         // and the guest's own car could DNF under a level nobody picked.
         tyres: G.raceTyreWear, reliab: G.raceReliability,
         // DIRTY AIR and AI PACE change every AI car's grip and vmax: same argument.
-        dirtyAir: G.raceDirtyAir, aiPace: G.aiPace, damage: !!G.raceDamage,   // DAMAGE: HANDLING is a race rule too (#3971)
+        dirtyAir: G.raceDirtyAir, aiPace: G.aiPace, damage: !!G.raceDamage, wind: windLevel(),   // DAMAGE: HANDLING (#3971) and WIND (#14495) are race rules too
         // The SIM seed and race counter every reproducible draw hashes on:
         // reliability DNFs (armReliability), the weather arc, the AI
         // restart/skill rolls and the AI qualifying times that set the grid.
@@ -967,7 +967,7 @@ const NetLobby = (function () {
         if (!own(snap, prop) || snap[prop] === undefined) continue;
         if (key) roomOnly(G.store, key, () => { G[prop] = snap[prop]; }); else G[prop] = snap[prop];
       }
-      G.wxArcPlan = null;
+      setWind(snap.wind); G.wxArcPlan = null;
       return true;
     }
 
@@ -993,7 +993,7 @@ const NetLobby = (function () {
       const previousRows = settingsAccepted && settingsFingerprint !== null ? new Map(raceRuleRows(G)) : null;
       const rulesChanged = previousRows !== null && fingerprint !== settingsFingerprint;
       settingsRevision = revision; settingsFingerprint = fingerprint; settingsAccepted = true;
-      if (!ownRules) { ownRules = {}; for (const [, prop] of RULES) ownRules[prop] = G[prop]; }
+      if (!ownRules) { ownRules = { wind: windLevel() }; for (const [, prop] of RULES) ownRules[prop] = G[prop]; }
       if (own(next, "circuit")) {
         const idx = installCircuit(next.circuit);
         if (idx < 0) {
@@ -1010,10 +1010,10 @@ const NetLobby = (function () {
         if (name === "track" || !own(next, name)) continue;
         if (key) roomOnly(G.store, key, () => { G[prop] = next[name]; }); else G[prop] = next[name];
       }
-      if (own(next, "wxArc")) G.wxArcPlan = next.wxArc;
+      setWind(next.wind); if (own(next, "wxArc")) G.wxArcPlan = next.wxArc;
       if (previousRows) {
         changedRuleNames = raceRuleRows(G).filter(([name, value]) => previousRows.get(name) !== value).map(([name]) => name);
-        // Damage, seed and round are in the fingerprint but not the summary rows: a change to only those still
+        // Seed and round are in the fingerprint but not the summary rows: a change to only those still
         // cleared READY, so say so rather than show the default note (#11623).
         if (rulesChanged && !changedRuleNames.length) changedRuleNames = ["race settings"];
       }
@@ -1324,7 +1324,7 @@ const NetLobby = (function () {
     // survived into the race for the whole HOST_TIMEOUT_MS (~120 s). A second guest
     // arriving on that still-live code drove onJoiner -> onConnected mid-race:
     // the lobby's 25 ms pump restarted alongside NetPlay, a session NetPlay never
-    // adopts was built, and openRoom()'s setNetRoom(true) sent later garage /
+    // adopts was built, and onConnected()'s setNetRoom(true) sent later garage /
     // race-settings exits back to the hidden #vsfriend dialog. Nobody can join a
     // race that has already started, so stop advertising one.
     function sealRoom() {

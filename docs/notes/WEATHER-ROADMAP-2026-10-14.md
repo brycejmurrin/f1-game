@@ -130,6 +130,6 @@ docs/PHYSICS.md table.
   (fixtures and game-vm pin it, like `tyreWear`). The engineer says "GUSTY OUT THERE" once per gusty spell.
 - **Storm temperatures** — tyre-model.js reads a storm as rain everywhere (ambient 13 °C, track +1 °C, wetness 1,
   full wets); a fixed storm used to read as dry 30 °C.
-- Not done: no WIND race-settings row or HUD readout, friend rooms do not carry the wind level (both peers default
-  to "real"; the wind itself is seed+clock deterministic), aquaplaning reads the lap-wide `trackWetness()` (sector
+- WIND is a race-settings row, and a friend room carries the host's level (#14495); the wind itself is seed+clock
+  deterministic. Not done: no HUD readout; aquaplaning reads the lap-wide `trackWetness()` (sector
   rain cells would make it local).

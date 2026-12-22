@@ -670,3 +670,51 @@ test("garage classes race only in solo free play: Time Trial and championships k
     assert.equal(classOn(), false, "a championship keeps F1");
   } finally { cam.raceModel = prev; G.flow = flow0; G.session = session0; game.close(); }
 });
+
+test("a friend race and its qualifying hold F1 from before the cars are built until they end (#14495)", async () => {
+  const {handling} = await import("../../car-studio/handling.mjs");
+  const game = await createGame({ track:"monza", seat:"pin", storage:{autoThrottle:false} });
+  const G = game.G, cam = G.setupCam, prev = cam.raceModel;
+  let grids = 0;
+  const grid = { release() {}, get: () => null, model: () => null, finish() {}, report() {}, lap() {}, hud() {} };
+  const drive = () => G.player.tyreBaseMods.drive, recomputed = () => { G.recomputePlayerMods(); return drive(); };
+  try {
+    cam.raceModel = () => ({ drive: handling.F2, series: { start: () => (grids++, grid), key: () => "f2" } });
+    await G.startRace({ friend: true });
+    assert.equal(G.netPlay.active(), false, "networking has not started: the build alone must know");
+    assert.equal(drive(), undefined, "the friend race builds an F1 car");
+    assert.equal(grids, 0, "and no class field");
+    assert.equal(recomputed(), undefined, "still F1 while it runs");
+    const { arm } = game.sandbox.Reliability; let armed = null;
+    game.sandbox.Reliability = { ...game.sandbox.Reliability, arm: (field, o) => { armed = o; return arm(field, o); } };
+    G.armReliability();
+    assert.equal(armed?.networked, true, "the build arms the shared DNF draw without this player's own build relief");
+    G.quitToMenu();
+    assert.ok(recomputed(), "the quit gives the garage class back");
+    await G.startRace();
+    assert.ok(drive(), "a solo race takes the class");
+    assert.equal(grids, 1);
+    G.quitToMenu();
+    await game.made.QualiNet.openQualiForNet(() => {});
+    assert.equal(drive(), undefined, "friend qualifying builds an F1 car");
+    assert.equal(grids, 1);
+    game.made.QualiNet.resetSoft();
+    assert.ok(recomputed(), "a cancelled friend qualifying gives the class back");
+    // The room: HELLO must be read under the F1 rule, so it carries the build that will race, not the class car's own.
+    const real = G.getTeamParts;
+    G.getTeamParts = (id) => (recomputed() ? { ...real(id), klass: true } : real(id));
+    let far = null;
+    const hellos = [], L = G.netLobby;
+    L.setTransportFactory(() => { const [a, b] = game.sandbox.NetTransport.loopback({ latencyMs: 0 }); far = b; return a; });
+    L.open(); await L.host(); L.watchForOpen();
+    far.onMessage((channel, data) => { if (channel === "event") { const m = JSON.parse(data); if (m.t === "hello") hellos.push(m.d); } });
+    for (let i = 0; i < 80 && !hellos.length; i++) {
+      await new Promise((r) => setTimeout(r, 25)); game.flushTimers(true); far.pump(performance.now());
+    }
+    assert.equal(G.netRoom, true, "the room opened");
+    assert.equal(hellos.length > 0 && !hellos[0].parts.klass, true, "HELLO carries the F1 build");
+    assert.equal(recomputed(), undefined, "the room is F1");
+    L.cancel(); G.getTeamParts = real;
+    assert.ok(recomputed(), "leaving the room gives the class back");
+  } finally { cam.raceModel = prev; game.close(); }
+});
