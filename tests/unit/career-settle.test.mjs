@@ -1917,7 +1917,7 @@ test("factory savings uses rounded quotes, owned-all zero and cash forecast owne
   vm.runInContext(source, ctx);
   const Planning = vm.runInContext("CareerPlanning", ctx);
   const data = { year: 2026, team: "custom", flavour: "myteam", money: 100, owned: [], roster: [{ salary: 95 }] };
-  const api = { facility: () => 1, facilityCost: () => 4800, isOwned: (id) => data.owned.includes(id), freeMoney: () => false, prizeFor: () => 900 };
+  const api = { facility: () => 1, facilityCost: () => 4800, researchCost: (o, l) => Math.round(o.cost * 3 * (1 - l * .05)), isOwned: (id) => data.owned.includes(id), freeMoney: () => false, prizeFor: () => 900 };
   const p = Planning.create({ data: () => data, api: () => api });
   assert.equal(p.factory().savings, (Math.round(21 * .95) - Math.round(21 * .9)) + (Math.round(33 * .95) - Math.round(33 * .9)));
   assert.equal(p.cash(50).afterPurchase, 50); assert.equal(p.cash(50).wages, 95); assert.equal(p.cash(50).low, 0);

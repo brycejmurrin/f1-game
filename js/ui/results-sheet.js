@@ -365,9 +365,9 @@ function stintStrip(c) {
 }
 
 // `race` is endRace's own read of the session ({ sprint, duel }). The sprint
-// flag must not come from SeasonCal.scored() alone: award() returns early on a
+// flag must not come from SeasonCal.lastLeg() alone: award() returns early on a
 // save conflict and leaves the weekend's sprint marker, so a Grand Prix read
-// back as a sprint. Callers without it fall back to scored().
+// back as a sprint. Callers without it fall back to lastLeg().
 function noteLastSession(session) {
   const share = dep.ShareCode; if (!share || !share.recordSession || !G.store || !G.track) return;
   share.recordSession(G.store, {
@@ -401,7 +401,7 @@ function buildResults(order, race) {
     els.resMenu.dataset.friend = friend ? "1" : "";
   }
   const sprint = race && typeof race.sprint === "boolean" ? race.sprint
-    : G.seasonMode && SeasonCal.scored() === "sprint";
+    : G.seasonMode && SeasonCal.lastLeg() === "sprint";
   els.resultsTitle.textContent = sprint ? tr("results.sprintTitle", { track: track.def.name }, "SPRINT — {track}")
     : G.seasonMode ? tr("results.roundTitle", { round: trN(season.round), track: track.def.name }, "ROUND {round} — {track}")
     : tr("results.raceTitle", { track: track.def.name }, "{track} RESULT");

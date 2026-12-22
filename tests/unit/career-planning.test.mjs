@@ -36,14 +36,10 @@ function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = 
     season: { round: 0 }, roster: [],
   };
   const PRIZE = [900, 700, 560, 460, 380, 320, 270, 230, 200, 170];
-  ctx.Career = {
-    RESEARCH_MULT: 3,
-    FACILITY_MAX: 8,
-    FACILITY_DISCOUNT_MAX: 0.4,
-  };
   const api = {
     facility: () => career.facility,
     facilityCost: () => 3000,
+    researchCost: (opt) => opt.cost,   // the real price is pinned by #14393 below
     freeMoney: () => false,
     prizeFor: (pos) => (pos < 1 ? 0 : pos <= PRIZE.length ? PRIZE[pos - 1] : 80),
     seasonsElapsed: () => seasonsElapsed,
@@ -208,6 +204,24 @@ test("#11603 H4: every sponsor card quotes the window, pay and ask that choosing
   assert.equal(kinds.size, 4, "every sponsor kind was quoted");
   assert.ok(differ > 0, "a pair whose windows differ (e.g. points 5 -> finishes 4) was exercised");
   assert.ok(cut > 0, "a finale-cut card was exercised");
+});
+
+// #14393: the hub's savings figure is what the garage would charge less, one facility level up.
+test("#14393: factory() savings are pinned at facility 0, 3 and the maximum, and are researchCost's own", () => {
+  const ctx = loadCareerCtx(24);
+  const parts = [{ id: "a", cost: 10 }, { id: "b", cost: 333 }, { id: "c", cost: 1250 }];
+  ctx.Parts.CATALOG = [{ id: "wing", options: [{ id: "stock", cost: 0 }, ...parts, { id: "mine", cost: 500 }] }];
+  const Career = vm.runInContext("Career", ctx);
+  Career.start({ flavour: "myteam", teamId: "custom", seed: 1 }); Career.engage(true);
+  Career.data().owned = ["mine"];
+  for (const [level, savings] of [[0, 238], [3, 240], [Career.FACILITY_MAX, 0]]) {
+    Career.data().facility = level;
+    const quote = Career.planning().factory();
+    assert.equal(quote.count, parts.length, `level ${level}: free and owned parts are not quoted`);
+    assert.equal(quote.savings, savings, `level ${level}`);
+    assert.equal(parts.reduce((n, o) => n + Career.researchCost(o, level) - Career.researchCost(o, level + 1), 0), savings);
+    for (const o of parts) assert.equal(Career.researchCost(o), Career.researchCost(o, level), "the default is the live level");
+  }
 });
 
 // #14110: the open helper names the rounds a shorter pick leaves without a sponsor.
