@@ -84,6 +84,8 @@ function create(G, deps) {
   const importFile = mk("input", { id: "ps-import", type: "file", accept: "image/png,image/jpeg,image/webp", attrs: { "aria-label": "Import a personal photo" } });
   importFile.addEventListener("change", () => importPhoto(importFile.files && importFile.files[0]));
   const group = (id, title, kids) => mk("section", { id: "ps-group-" + id, attrs: { "aria-label": title } }, [mk("h3", { className: "adv-sec", textContent: title }), ...kids]);
+  // Every group after SUBJECT and CAMERA folds, so the phone opens on those two and the shutter (#14345). open() closes them.
+  const fold = (id, title, kids) => mk("details", { id: "ps-group-" + id, attrs: { "aria-label": title } }, [mk("summary", { textContent: title }), ...kids]);
   const reticle = mk("div", { id: "ps-focus-reticle", hidden: true, attrs: { "aria-hidden": "true" } });
   const focalInput = mk("input", { id: "ps-focal-length", type: "range", min: "8", max: "135", step: "1" });
   const focalValue = mk("output", { attrs: { for: "ps-focal-length" } });
@@ -218,12 +220,12 @@ function create(G, deps) {
   const todRow = pick("Time of day", TODS, () => G.setTimeOfDay(), setTod, "ps-tod");
   const wxRow = pick("Weather", WXS, () => G.weather(), setWx, "ps-weather");
   const condReset = button("RESET CONDITIONS", () => resetCond(), "ps-cond-reset");
-  const condGroup = group("conditions", "TIME & WEATHER", [todRow, wxRow, condReset,
+  const condGroup = fold("conditions", "TIME & WEATHER", [todRow, wxRow, condReset,
     mk("p", { className: "adv-help", textContent: "Changes the light and weather for this photo only. Your race and results stay as they were." })]);
   // DRIVING LINE: show or hide the suggested-line ribbon for this photo only (DrivingLine.setPhoto), put back on close.
   const lineRow = select("Driving line", [["on", "Shown"], ["off", "Hidden"]], () => (DrivingLine.shown() ? "on" : "off"),
     (v) => { if (st.busy || st.closing || isGarage()) return; DrivingLine.setPhoto(v === "on"); }, "ps-line");
-  const lineGroup = group("line", "DRIVING LINE", [lineRow,
+  const lineGroup = fold("line", "DRIVING LINE", [lineRow,
     mk("p", { className: "adv-help", textContent: "Shows or hides the racing line for this photo only. Your DRIVING LINE setting stays as it is." })]);
   function paintCond() {
     for (const [id, row, v] of [["ps-tod", todRow, G.setTimeOfDay()], ["ps-weather", wxRow, G.weather()]]) {
@@ -244,7 +246,7 @@ function create(G, deps) {
   // TEAM tab's GARAGE / CREW / LIGHTING pickers (deps.garage.looks = SetupUI's lookRowSpecs, one table) and call the
   // same setters, so a pick here applies live and is saved exactly as there (apex26.garageLook / crewLook /
   // garageMood) — no reset on close. LIGHTING carries the hour: NIGHT, DAYLIGHT, SHOWROOM…
-  const looksGroup = group("garage", "GARAGE & LIGHTING", [mk("p", { className: "adv-help", textContent: "Room, crew and lighting for your garage. Saved like the Team tab." })]);
+  const looksGroup = fold("garage", "GARAGE & LIGHTING", [mk("p", { className: "adv-help", textContent: "Room, crew and lighting for your garage. Saved like the Team tab." })]);
   const lookRows = {};
   let looksChanged = false;
   const lookSpecs = () => (deps.garage && deps.garage.looks ? deps.garage.looks() || [] : []);
@@ -280,7 +282,7 @@ function create(G, deps) {
   const ltTabs = mk("div", { id: "ps-lt-tabs", attrs: { role: "tablist", "aria-label": "Lighting groups" } });
   const ltRows = mk("div", { id: "ps-lt-rows" });
   const ltReset = button("RESET LIGHTING", () => resetLight(), "ps-lt-reset");
-  const lightGroup = group("lighting", "PHOTO LIGHTING", [
+  const lightGroup = fold("lighting", "PHOTO LIGHTING", [
     mk("p", { className: "adv-help", textContent: "Full lighting knobs for this photo only. Closing restores the race lighting exactly." }),
     ltTabs, ltRows, ltReset,
   ]);
@@ -476,7 +478,7 @@ function create(G, deps) {
     mk("div", { id: "ps-pos-row" }, [nudge(-1, "Back 1 metre", "ps-car-position-back"), posInput, nudge(1, "Forward 1 metre", "ps-car-position-fwd")]),
     posOut,
   ]);
-  const carGroup = group("car", "PLACE YOUR CAR", [
+  const carGroup = fold("car", "PLACE YOUR CAR", [
     posRow,
     placement("Sideways", "ps-car-offset", -20, 20, .1, " m"),
     placement("Rotation", "ps-car-rotation", -180, 180, 1, "°"),
@@ -490,7 +492,7 @@ function create(G, deps) {
     photoVisor[key] = v; say("Press Capture to preview the new visor look.");
   }, "ps-visor-" + key);
   const strengths = [["off", "Off"], ["light", "Light"], ["medium", "Medium"], ["strong", "Strong"]];
-  const visorGroup = group("visor", "HELMET VISOR", [
+  const visorGroup = fold("visor", "HELMET VISOR", [
     visorRow("frame", "Visor frame", [["on", "Shown"], ["off", "Hidden"]]),
     visorRow("level", "Reflections", strengths), visorRow("beams", "Beams", strengths),
     visorRow("style", "Style", [["classic", "Classic"], ["compact", "Compact"], ["scratches", "Short rays"]]),
@@ -510,7 +512,7 @@ function create(G, deps) {
     () => st.aspect, (v) => { if (!st.busy) { framePicked = true; st.aspect = v; guides(); recompose(true); } }, "ps-aspect");
   const captionRow = select("Caption", [["off", "Off"], ["on", "Postcard"]],
     () => st.postcard ? "on" : "off", (v) => { if (!st.busy) { st.postcard = v === "on"; recompose(true); } }, "ps-postcard");
-  const composition = group("composition", "COMPOSITION", [
+  const composition = fold("composition", "COMPOSITION", [
     select("Guide", [["off", "Off"], ["thirds", "Thirds"], ["centre", "Centre"]], () => st.grid, (v) => { st.grid = v; guides(); }, "ps-grid-select"),
     coaching(),
     frameRow, captionRow,
@@ -522,7 +524,7 @@ function create(G, deps) {
   const cameraControls = mk("div", { id: "ps-camera-controls" }, [
     mk("p", { id: "ps-context", className: "adv-help" }),
     subjectGroup, cameraGroup, carGroup, condGroup, lineGroup, lightGroup, visorGroup, looksGroup, composition,
-    group("capture-settings", "CAPTURE SETTINGS", [
+    fold("capture-settings", "CAPTURE SETTINGS", [
       select("Capture resolution", [["normal", "Standard HD"], ["4k", "Up to 4K"]], () => st.highRes ? "4k" : "normal",
         v => { if (!st.busy) st.highRes = v === "4k"; }, "ps-resolution"),
       sampleRow, mk("p", { className: "adv-help", textContent: "More samples smooth edges on a frozen scene. Online sessions use Instant." }),
@@ -771,6 +773,7 @@ function create(G, deps) {
     subjectGroup.hidden = !st.subject;
     if (st.subject) SettingRow.paint(subjectRow, subjectValue());
     document.body.classList.add("photo-studio-open");
+    for (const g of cameraControls.children) if (g.tagName === "DETAILS") g.open = false;   // this visit's folds only; nothing is saved
     showCamera(false);
     E["ps-context"].textContent = PhotoStudio.text(st.metadata.title || (isGarage() ? "Your garage" : trackName()) || "Race photo");
     E["ps-help"].textContent = isGarage() ? "Choose a shot or drag the scene to orbit. Guides stay out of the exported photo." : (coarse() ? "Left stick moves · right stick looks · ▲ ▼ set height. Guides and HUD stay out of the photo." : "WASD move · drag to look · R/F height · Shift boost. Guides and HUD stay out of the photo.");

@@ -54,6 +54,7 @@ test.describe("Photo Studio capture quality", () => {
     const samples = page.locator("#ps-samples");
     await expect(samples).toHaveValue("1");
     await expect(samples.locator('option[value="32"]')).toHaveCount(1);
+    await page.locator("#ps-group-capture-settings > summary").click();   // folded on open (#14345)
     await samples.selectOption("8");
     await page.evaluate(() => window.__apex.awaitPresent(20000));
     // Record the progress announcements so an instant capture cannot pass as eight samples.

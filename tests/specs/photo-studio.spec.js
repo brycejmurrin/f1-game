@@ -22,6 +22,14 @@ async function boot(page) {
   await page.waitForFunction(() => window.__apex && window.__apex.race,
     null, { polling: 100, timeout: BOOT_MS });
 }
+/** Open folded studio groups (#14345) by their summary, as a player does. */
+async function unfold(page, ...ids) {
+  for (const id of ids) {
+    const group = page.locator("#ps-group-" + id);
+    if (!(await group.evaluate((el) => el.open))) await group.locator(":scope > summary").click();
+    await expect(group).toHaveAttribute("open", "");
+  }
+}
 async function present(page) {
   await page.evaluate(() => __apex.awaitPresent(20000));
 }
@@ -102,6 +110,7 @@ test("Title circuit photo provides a car to place without starting a race", asyn
   await evidence(page, info, "title-circuit-car");
   expect(await page.evaluate(() => __apex.cars().length)).toBe(1);
   const start = await page.evaluate(() => __apex.physState());
+  await unfold(page, "car");
   await page.locator("#ps-car-position").fill("25");
   await page.locator("#ps-car-offset").fill("3");
   const view = await page.evaluate(() => __apex.freeCam());
@@ -126,6 +135,7 @@ test("Title circuit photo provides a car to place without starting a race", asyn
   await page.locator("#ps-shots").getByRole("button", { name: "HELMET" }).click();
   expect(await page.evaluate(() => __apex.freeCam().pov)).toBe("helmet");
   await expect(page.locator("#ps-group-visor")).toBeVisible();
+  await unfold(page, "visor");
   await page.locator("#ps-visor-level").selectOption("medium");
   await page.locator("#ps-visor-beams").selectOption("strong");
   await page.locator("#ps-visor-style").selectOption("scratches");
@@ -245,8 +255,17 @@ test("Garage photo offers the Team tab's room, crew and lighting at phone size a
   await page.evaluate(() => AppearanceStudio.setScene("garage", "still"));
   await page.waitForSelector('#overlay[data-home-ready="1"]', { timeout: BOOT_MS });
   await clickLive(page, "mb-photo");
+  // SUBJECT and CAMERA are open; the rest starts folded, and a circuit group leaves no empty summary (#14345).
+  await expect(page.locator("#ps-shots")).toBeVisible();
+  await expect(page.locator("#ps-look-mood-row")).toBeHidden();
+  await expect(page.locator("#ps-group-conditions > summary")).toBeHidden();
+  const foot = () => page.evaluate(() => { const r = CssZoom.viewportRect(document.getElementById("ps-capture")); return [Math.round(r.x), Math.round(r.y)]; });
+  const summary = page.locator("#ps-group-garage > summary"), shut = await foot();
+  expect(await summary.evaluate((el) => CssZoom.viewportRect(el).height), "a summary meets the 44 px tap floor").toBeGreaterThanOrEqual(44);
+  await summary.focus();
+  await page.keyboard.press("Enter");
   await expect(page.locator("#ps-look-mood-row")).toBeVisible();
-  await expect(page.locator("#ps-tod-row")).toBeHidden();
+  expect(await foot(), "opening a group leaves CAPTURE in place").toEqual(shut);
   const looks = await page.evaluate(() => ["room", "crew", "mood"].map((k) => {
     const sel = document.getElementById("ps-look-" + k);
     return { k, value: sel.value, n: sel.options.length, label: document.getElementById("ps-look-" + k + "-row-label").textContent };
@@ -334,7 +353,7 @@ test("Paused race photo keeps controls reachable at 200% and isolates panel scro
   });
   await clickLive(page, "pausebtn");
   await clickLive(page, "pm-photo");
-  await expect(page.getByRole("region", { name: "PLACE YOUR CAR" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "PLACE YOUR CAR" })).toBeVisible();
   for (const id of ["ps-car-position", "ps-car-offset", "ps-car-rotation"]) await expect(page.locator("#" + id)).toBeEnabled();
   await page.evaluate(() => { __apex.uiScale(200); __apex.headless(false); });
   for (const [name, viewport] of [["race-landscape-200", LANDSCAPE], ["race-portrait-200", PORTRAIT]]) {
