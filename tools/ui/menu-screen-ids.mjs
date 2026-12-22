@@ -30,6 +30,8 @@ export const SCREEN_IDS = Object.freeze([
   "lightingtuner-atmosphere", "lightingtuner-road-reflections", "lightingtuner-car", "lightingtuner-sky-weather",
   "lightingtuner-image-colour", "lightingtuner-fx",
   "cameratuner-chase", "cameratuner-cockpit", "cameratuner-tcam",
+  "garagetune-presets", "garage-camera", "customize-paint", "trackdesigner-library", "trackdesigner-howto",
+  "photostudio-review", "photostudio-frame",
   "settingsfiles-load", "careerhub-hire", "career-slots-filled", "careerhistory-filled", "careeroffers-preview",
 ]);
 
