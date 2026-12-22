@@ -1169,7 +1169,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
     if (!GaragePrebuild.packSettled(pack)) { refusal = "pack"; return false; }
   }
   // PHONE BAY CAP (perf hunt 4): the governor never ticks here, so the bay redrew the whole scene on
-  // every rAF. On a phone a settled bay (no arrival, drive-out, preview or Home) draws at ~30 Hz with the
+  // every rAF. On a phone a settled bay (no arrival, drive-out, playing preview or Home) draws at ~30 Hz with the
   // skipped dt carried into the next draw, so the turntable speed is unchanged. A gap > BAY_GAP_MS means the
   // bay was not running: draw at once (first present, reopen), which keeps the garageReady handshake.
   if (G.setupPreviewOn && dt > 0 && gfx.isMobile) {
@@ -1223,7 +1223,8 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // This frame's ctx was made before the moment set (or restored) its mood: re-read the hour so the
   // first and last frames of a show light with the right one (#4965).
   if (typeof GarageScene !== "undefined" && GarageScene.moodCtx) GarageScene.moodCtx(context);
-  _bayBusy = home.active || !!driveOut || !!preview || !!(arriving && arriving.active);
+  // A paused show (scrubbed, or in EDIT) holds one pose, though stepPreview keeps it active: capped like a settled bay.
+  _bayBusy = home.active || !!driveOut || (preview ? !preview.paused : !!(arriving && arriving.active));
   if (!home.active && (!arriving || !arriving.active)) applyHeldSetupCam(dt);                               // held on-screen controls
   // Title Home ambient is already gated by home.moving (respects OS / Menu
   // motion: reduce). The #carsetup turntable is an EXPLICIT inspection control

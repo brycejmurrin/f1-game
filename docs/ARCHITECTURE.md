@@ -839,7 +839,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `tlx-warmprobe.js` | `TLXWarmProbe` | DEFERRED:three | tlx-warmprobe.js — TLX's warm-probe helpers, carved out of tlx.js (#9718 m3, #7151): compileWarmProbe (a cached probe mesh per geometry, material and winding… |
 | `tlx-softblit.js` | `TLXSoftBlit` | DEFERRED:three | TLXSoftBlit: the soft-present readback and #game-soft overlay, carved verbatim out of tlx.js (#7926 m4c). |
 | `tlx.js` | `TLX` | DEFERRED:three | TLX: default three.js/TSL renderer behind js/render/gfx.js. |
-| `tsl-mat-detail-math.js` | `TLXShaders` | LAZY_AGENT | TLXShaders.matDetailMath: the plain-JS twin of the EXTREME matDetail weight maths in tsl-lit.js (mdHexGrid / mdBiW / mdVarScale), carved out of tsl-lit.js… |
+| `tsl-mat-detail-math.js` | `TLXShaders` | LAZY_AGENT | TLXShaders.matDetailMath: the plain-JS twin of the EXTREME matDetail weight maths in tsl-lit.js (mdHexGrid / mdBiW / mdVarScale / mdRamp), carved out of… |
 | `tsl-surface.js` | `TLXSurface` | LAZY_GFX_HI | TLXSurface: close-up road surfaces for the TLX lit program (#6509 items 1 + 2; GfxQuality features `closeLayers` and `wearMask`, FEATURES level 2: desktop… |
 
 **`js/agent/`**

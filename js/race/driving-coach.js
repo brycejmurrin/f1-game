@@ -66,7 +66,7 @@ const DrivingCoachBody = (function () {
     let enabled = G.store.get("drivingCoach", false), elapsed = 0, quiet = 0;
     // trace: a fixed TRACE_N-slot ring of reused sample rows (traceHead = oldest once full); traceRows() reads it in time order.
     const TRACE_N = 600, ring = [];
-    let traceHead = 0, checkpoint = null, practice = false, drillMode = "free";
+    let traceHead = 0, checkpoint = null, base = null, practice = false, drillMode = "free";
     // REWIND: a rolling window of the same capture a checkpoint takes.
     // 2 Hz, not 60: a rewind lands you on a corner approach, and the half
     // second of granularity that buys is invisible against the 10 s jump —
@@ -355,24 +355,24 @@ const DrivingCoachBody = (function () {
       return true;
     }
     // A CHECKPOINT IS A WORLD TOO. Same reasoning as rewind: saving a starting
-    // point in a race and restoring only your own car would put you back on the
-    // road with rivals who never went back — the order scrambled and a rival
-    // possibly sitting where you just materialised. In a solo session this is
-    // a one-car world and behaves exactly as it always did.
-    function mark() {
+    // point in a race and restoring only your own car would put you back among
+    // rivals who never went back, one possibly where you just materialised. In a solo session this is
+    // a one-car world. A LEARN drill pins its own start with mark({drill}), apart from the player's; `own` is live: false once a run starts elsewhere (#14488).
+    function mark(o) {
+      if (o && o.drill) { base = checkpoint && { ...checkpoint, own: true }; return base; }
       if (!canPractice()) return false;
       spoilTrial("Checkpoint changed during attempt");
       if (!insights.startDrill(drillMode)) return false;
       checkpoint = { world: captureWorld(), mode: drillMode }; elapsed = 0;   // a run starts at the same point in the 0.1 s cycle
-      practice = true; G.records.invalidate();
+      if (base) base.own = false; practice = true; G.records.invalidate();
       G.announce("PRACTICE: " + goal() + " — LAPS NOT SAVED", 3, "practice");
       return true;
     }
-    function retry() {
-      if (!checkpoint || !canPractice()) return false;
+    function retry(o) {
+      const from = (o && o.drill && base) || checkpoint; if (!from || !canPractice()) return false;
       spoilTrial("Checkpoint retry invalidates a measured attempt");
-      restoreWorld(checkpoint.world);
-      drillMode = checkpoint.mode;
+      restoreWorld(from.world);
+      drillMode = from.mode; if (base) base.own = from.world === base.world;
       if (!insights.startDrill(drillMode)) return true;
       G.announce("TRY AGAIN: " + goal(), 2, "practice");
       return true;
@@ -395,7 +395,7 @@ const DrivingCoachBody = (function () {
       rewindAcc = 0;
       practice = true;                // rewinding IS practising, whether or not a checkpoint was set
       const n = (G.cars || []).length;
-      restoreWorld(e.world);
+      restoreWorld(e.world); if (base) base.own = false;
       // RE-ARM THE DRILL, exactly as retry() does. RaceInsights fails any
       // in-progress attempt when the clock or the arc jumps backwards
       // (js/race/race-insights.js, "position jumped") — which is precisely what
@@ -410,7 +410,7 @@ const DrivingCoachBody = (function () {
     // World snapshots serve live practice controls. The coaching trace and journal
     // remain available for review from Settings after the driver leaves the track.
     function releasePracticeWorlds() {
-      checkpoint = null; rewindBuf.length = 0; rewindAcc = 0;
+      checkpoint = base = null; rewindBuf.length = 0; rewindAcc = 0;
     }
     function reset() {
       for (const mode of pathwayModes) { const check = $("pm-pathway-check-" + mode); if (check) check.checked = false; }

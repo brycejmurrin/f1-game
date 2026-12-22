@@ -254,6 +254,9 @@ for (const lang of ["WGSL", "GLSL"]) test(`skyAtmo: the sky node builds in ${lan
   assert.deepEqual([off.src, on.src, on.lutSrc].map((src) => march.test(src)), [false, false, true]);
   // Two more explicit-LOD taps: the cloud self-shadow cache tap (skyAtmo since #7919) and the one sky-view LUT tap.
   assert.equal(taps(on.src) - taps(off.src), 2, "on: the self-shadow tap plus exactly one LUT tap");
+  // #14445: with the dome on, the painted gradient sits behind `A.w < 1`; without it the paint is unconditional.
+  const guard = /if \( \( [\w.]+ < 1\.0 \) \) \{\s*if \( \( \w+(?:\.y)? >= 0\.0 \) \) \{/;
+  assert.deepEqual([off.src, on.src].map((src) => guard.test(src)), [false, true]);
   const forcedOff = await (async () => {
     globalThis.GfxQuality = { feature: () => true };
     try {
