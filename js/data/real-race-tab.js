@@ -23,7 +23,7 @@ const DataRealRace = (function () {
 
   function create(deps) {
     const { el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker, invalidateOther, teamChip, fmtDateTime, findTeam, close, isOpen, backToSchedule } = deps;
-    let bodyGen = 0;
+    let bodyGen = 0, treeGen = 0;
     let distance = 1;   // the fraction of the real distance the player races (DISTANCES)
     let startLap = 1;   // the REAL lap the player drops into (1 = the grid)
     let lapSession = null;   // the race startLap belongs to
@@ -90,28 +90,29 @@ const DataRealRace = (function () {
 
     function loadRealRace() {
       cancel();
-      const generation = bodyGen;
+      const tree = ++treeGen, generation = bodyGen;
       return ensureSession(false).then(() => {
         const wrap = el("div");
         if (generation !== bodyGen) return wrap;
+        // The picker's session list is loading or failed: neither says the weekend has no race (#14473).
+        const showPickerState = (node) => {
+          if (tree !== treeGen) return;   // a tab already left: its late failure must not abandon the new one
+          abandon({ keepTraces: true });
+          clear(body);
+          body.appendChild(node);
+        };
         wrap.appendChild(buildPicker((meta) => { renderBody(meta, body); if (invalidateOther) invalidateOther("race"); }, null,
-          () => showPickerState(body, emptyMsg(PICK_FAIL_MSG)),
+          () => showPickerState(emptyMsg(PICK_FAIL_MSG)),
           (changed) => {
             if (changed && invalidateOther) invalidateOther("race");
-            if (sel.sessionKey === null) showPickerState(body, spinner());
+            if (sel.sessionKey === null) showPickerState(spinner());
           }));
         const body = el("div");
         wrap.appendChild(body);
-        renderBody(sel.meta, body);
+        // No session yet: the picker is still loading its first lists, and answers through onPick or onFail.
+        if (sel.sessionKey === null) body.appendChild(spinner()); else renderBody(sel.meta, body);
         return wrap;
       });
-    }
-
-    // The picker's session list is loading or failed: neither says the weekend has no race (#14473).
-    function showPickerState(body, node) {
-      abandon({ keepTraces: true });
-      clear(body);
-      body.appendChild(node);
     }
 
     function renderBody(meta, body, preview = null, choices = null, returnToKey = null) {

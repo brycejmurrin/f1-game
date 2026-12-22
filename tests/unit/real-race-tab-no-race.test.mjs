@@ -427,7 +427,7 @@ test("a loading or failed picker change never claims the weekend has no race (#1
     teamChip: (c) => el("span", null, c), fmtDateTime: (v) => String(v), isOpen: () => true, close() {},
   });
   const tree = await tab.loadRealRace();
-  const [box, body] = tree.children;
+  let [box, body] = tree.children;
   const has = (re) => ui.walk(body).some((n) => re.test(n.textContent || ""));
   const loading = () => ui.walk(body).some((n) => n.cls === "dh-spinner");
   const NO_RACE = /No race timing published/, FAILED = /Couldn't load race timing/;
@@ -448,6 +448,22 @@ test("a loading or failed picker change never claims the weekend has no race (#1
   isLoading("a pending GP change");
   await answer("reject", new Error("offline"));
   isFailed("a failed GP change");
+  // Leaving and coming back with nothing picked: the new picker loads its lists again.
+  [box, body] = (await tab.loadRealRace()).children;
+  isLoading("a tab reopened after a failed pick");
+  await answer("reject", new Error("offline"));
+  isFailed("a reopened tab whose lists fail");
+  await tab.loadRealRace();
+  const stale = waiting.shift();
+  const again = tab.loadRealRace();
+  stale.reject(new Error("late"));
+  [box, body] = (await again).children;
+  assert.ok(body, "a late failure from the tab just left does not blank the new one");
+  isLoading("a tab reopened over a late failure");
+  await answer("resolve", meetings);
+  isLoading("the reopened tab's sessions still pending");
+  await answer("reject", new Error("offline"));
+  isFailed("the reopened tab's failed sessions");
   button("RETRY").fire("click");
   isLoading("a retried GP change");
   await answer("resolve", []);
