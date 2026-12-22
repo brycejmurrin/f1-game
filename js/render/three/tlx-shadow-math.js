@@ -1,7 +1,7 @@
 /* Apex 26 — TLXShaders.csmMath: the pure maths of the GRAPHICS: EXTREME shadow extras (far sun cascades and extra
  * lamp maps), carved out of tlx-shadow.js (#7926 m4). Splits, depth spans, texel snapping, bias scale, fades,
  * cadence, the far-cascade planner, the lamp picker / driver and the pooled-field car hooks. No three.js, no GPU:
- * M4 (js/core/mat4.js) and FieldLod are read at call time. tlx-shadow.js shadowSys reads TLXShaders.csmMath when it
+ * M4 (js/core/mat4.js), ShadowPass and FieldLod are read at call time. tlx-shadow.js shadowSys reads TLXShaders.csmMath when it
  * is called (not at eval), so this file loads before it (DEFERRED.three). */
 "use strict";
 
@@ -295,14 +295,8 @@
     }
     return { pass, reset, state: st };
   }
-  // One caster folded into a set key: position at 0.25 m (or 1 / s m: a cascade's csmCarQ), the forward axis at 1/8
-  // (shadow-pass.js _lampCasterKey's quantisation; the keys here only ever compare with themselves).
-  function csmCarHash(k, m, s) {
-    if (!(s > 0)) s = 4;
-    k = (k * 31 + Math.round(m[12] * s)) | 0; k = (k * 31 + Math.round(m[13] * s)) | 0; k = (k * 31 + Math.round(m[14] * s)) | 0;
-    k = (k * 31 + Math.round(m[8] * 8)) | 0; k = (k * 31 + Math.round(m[9] * 8)) | 0;
-    return (k * 31 + Math.round(m[10] * 8)) | 0;
-  }
+  // One caster folded into a set key: the one-lamp map's own fold (s: 1 / metres, a cascade's csmCarQ; absent = 0.25 m).
+  const csmCarHash = (k, m, s) => ShadowPass.casterKey(k, m, s);
   // THE FIELD'S CASTERS for one extra map. f is shadow-pass.js's pooled view (_fld: n, eye, player, mats, cars, ok,
   // pm(), castP(), castR(j, far)); c the map's centre, r2 its reach². lamp = an extra floodlight: 3-D reach, the
   // pooled FieldLod flag (ok[j]), the silhouette (castR(j, null)) — the one-lamp map's set. Otherwise a far cascade:

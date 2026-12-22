@@ -44,6 +44,19 @@ const ShadowPass = (function () {
   // pass stays off. The wider pad is the leave distance: a car on the
   // boundary does not rebuild the map every frame.
   const LAMP = Object.freeze({ HANDOVER: 1.2, PAD_IN: 36, PAD_OUT: 72 });
+  // One caster folded into a car key: position at 1 / s m (s absent = 4: 0.25 m; a cascade passes its csmCarQ) and
+  // orientation (the forward axis at 1/8), all from the column-major world matrix the cast uses.
+  function _lampCasterKey(k, m, s) {
+    if (!(s > 0)) s = 4;
+    k = (k * 31 + Math.round(m[12] * s)) | 0;
+    k = (k * 31 + Math.round(m[13] * s)) | 0;
+    k = (k * 31 + Math.round(m[14] * s)) | 0;
+    // Orientation from the forward axis itself, not an angle: atan2 wraps at
+    // ±π (two keys for one heading) and carried no pitch. Components at 1/8.
+    k = (k * 31 + Math.round(m[8] * 8)) | 0;
+    k = (k * 31 + Math.round(m[9] * 8)) | 0;
+    return (k * 31 + Math.round(m[10] * 8)) | 0;
+  }
   function create(G, deps) {
     Log.info("game", "ShadowPass.create");
     // The LIVE lighting-knob values (js/lighting/knobs.js, re-exported by the
@@ -494,18 +507,6 @@ const ShadowPass = (function () {
     }
 
     // Nearest-floodlight spot shadow map (night only).
-    // One lamp caster folded into the car key: position at 0.25 m (x, y, z) and
-    // orientation (the forward axis at 1/8), all from the column-major world matrix the cast uses.
-    function _lampCasterKey(k, m) {
-      k = (k * 31 + Math.round(m[12] * 4)) | 0;
-      k = (k * 31 + Math.round(m[13] * 4)) | 0;
-      k = (k * 31 + Math.round(m[14] * 4)) | 0;
-      // Orientation from the forward axis itself, not an angle: atan2 wraps at
-      // ±π (two keys for one heading) and carried no pitch. Components at 1/8.
-      k = (k * 31 + Math.round(m[8] * 8)) | 0;
-      k = (k * 31 + Math.round(m[9] * 8)) | 0;
-      return (k * 31 + Math.round(m[10] * 8)) | 0;
-    }
     function lampPass(frame, _frameNo, _hasLivePlayerShadow) {
       // Night only: ONE lamp — the nearest/strongest to the camera — gets a real
       // per-frame 512² depth map (perspective, looking down its beam) so the car
@@ -745,6 +746,6 @@ const ShadowPass = (function () {
       livePlayerMat: _livePlayerShadowMat,
     };
   }
-  return { create, lightBasis, lightSnap, LAMP };
+  return { create, lightBasis, lightSnap, LAMP, casterKey: _lampCasterKey };
 })();
 Object.freeze(ShadowPass);
