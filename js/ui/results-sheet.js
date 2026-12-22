@@ -784,7 +784,7 @@ function buildTTResults() {
   });
 
   // DAILY: the shareable line, copied on tap (clipboard needs a secure
-  // context; the fallback shows the text where the button was).
+  // context; a refused copy shows the text in a selectable line, #14412).
   if (G.daily && G.daily.isActive()) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -792,11 +792,11 @@ function buildTTResults() {
     btn.id = "res-daily-share";
     btn.textContent = daily?.weekly ? tr("results.copyWeeklyResult", null, "COPY WEEKLY RESULT")
       : daily?.evening ? tr("results.copyEveningResult", null, "COPY EVENING RESULT") : tr("results.copyDailyResult", null, "COPY DAILY RESULT");
+    const label = btn.textContent;
     btn.onclick = () => {
       const text = G.daily.shareText();   // today's medal, from today's best (daily-challenge.js)
-      ApexClipboard.write(text).then((ok) => {
-        btn.textContent = ok ? tr("results.copied", null, "COPIED") : text;
-      }, () => { btn.textContent = text; });
+      const settle = (ok) => GhostChallengeCard.copyResult(btn, ok, text, label, tr("results.copied", null, "COPIED"));
+      ApexClipboard.write(text).then(settle, () => settle(false));
     };
     els.resultsTable.appendChild(btn);
     if (dep.DailyGrid) dep.DailyGrid.mount(els.resultsTable, G, tr, { medals: Quali.MEDALS, clipboard: ApexClipboard });   // COPY RESULT GRID + SHOW TIME (#13568)
@@ -814,9 +814,9 @@ function buildTTResults() {
       codeBtn.onclick = () => {
         const encoded = dep.ShareCode.encode("daily", G.daily.shareResult());
         if (!encoded.ok) { codeBtn.textContent = tr("results.unavailable", null, "UNAVAILABLE"); return; }
-        ApexClipboard.write(encoded.code).then((ok) => {
-          codeBtn.textContent = ok ? tr("results.copied", null, "COPIED") : encoded.code;
-        }, () => { codeBtn.textContent = encoded.code; });
+        const settle = (ok) => GhostChallengeCard.copyResult(codeBtn, ok, encoded.code,
+          tr("results.copyDailyCode", null, "COPY DAILY CODE"), tr("results.copied", null, "COPIED"));
+        ApexClipboard.write(encoded.code).then(settle, () => settle(false));
       };
       els.resultsTable.appendChild(codeBtn);
     }
@@ -833,9 +833,9 @@ function buildTTResults() {
         if (!built.ok) { padBtn.textContent = built.reason === "no-lap" ? tr("results.paddockNoLap", null, "NO LAP YET") : tr("results.unavailable", null, "UNAVAILABLE"); return; }
         const decoded = Paddock.decodeResult(built.code);
         if (decoded && decoded.ok) pad.applyResult(decoded);
-        ApexClipboard.write(built.code).then((ok) => {
-          padBtn.textContent = ok ? tr("results.copied", null, "COPIED") : built.code;
-        }, () => { padBtn.textContent = built.code; });
+        const settle = (ok) => GhostChallengeCard.copyResult(padBtn, ok, built.code,
+          tr("results.paddockPost", null, "POST TO PADDOCK"), tr("results.copied", null, "COPIED"));
+        ApexClipboard.write(built.code).then(settle, () => settle(false));
       };
       els.resultsTable.appendChild(padBtn);
       const nudge = pad.postedTodayNudge(league, daily.day);

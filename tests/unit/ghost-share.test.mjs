@@ -13,6 +13,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
+import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";   // title-flow.js is not a game.js carve-out
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
@@ -654,7 +655,7 @@ test("BACK consumes the latest link once after overlapping decodes defer under S
   assert.equal(h.writes.length, 1);
 });
 
-function resultsHarness({ ghost = null, guest = false, recordedContext = null, sessionContext = null, daily = null, extra = {}, records = {} } = {}) {
+function resultsHarness({ ghost = null, guest = false, recordedContext = null, sessionContext = null, daily = null, extra = {}, records = {}, paddock = null } = {}) {
   const dom = makeDom();
   const encodes = [];   // the shareOpts each GhostShare.encode received
   const Ghost = {
@@ -693,6 +694,7 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
   seedLog(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/stewards-report.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/race/stewards-report.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/results-coach.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/results-coach.js") });
+  if (extra.realCard) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/ghost-challenge-card.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/ghost-challenge-card.js") });
   const source = fs.readFileSync(path.join(ROOT, "js/ui/results-sheet.js"), "utf8").replace(/^const\b/gm, "var");
   vm.runInContext(source, ctx, { filename: absSrc("js/ui/results-sheet.js") });
   const G = {
@@ -712,6 +714,7 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
     cssCol: () => "#fff",
     fmtTime: (value) => value.toFixed(3),
     daily: daily || { isActive: () => false, current: () => null },
+    paddock,
     // game.js armConfirm's contract: the first press arms, the second runs the action (#5672).
     armConfirm: (btn, text, action) => { if (!btn._armed) { btn._armed = true; btn.textContent = text; return false; } btn._armed = false; action(); return true; },
   };
@@ -769,6 +772,45 @@ test("a refused clipboard reuses ONE select-and-copy box across taps (no duplica
   const boxes = table.children.filter((c) => c.id === "res-ghost-copy-fallback");
   assert.equal(boxes.length, 1, "each refused tap reuses the box");
   assert.equal(boxes[0].value, "APXG1.p.code", "the box shows the latest tap's value");
+});
+
+test("a refused copy keeps each daily button's label and shows the text in one line after it (#14412)", async () => {
+  const plan = { day: "2026-12-04", trackId: "monza" };
+  for (const refuse of [async () => false, async () => { throw new Error("denied"); }]) {
+    let write = refuse;
+    const extra = {
+      ApexClipboard: { write: (text) => write(text), copySelection() {} },
+      ShareCode: { encode: () => ({ ok: true, code: "APXS1.daily" }) },
+      Paddock: { decodeResult: () => null },
+      realCard: true,
+    };
+    const h = resultsHarness({ extra, daily: { isActive: () => true, current: () => plan, shareText: () => "APEX 26 DAILY · MONZA", shareResult: () => ({}) },
+      paddock: { activeLeague: () => ({}), postedTodayNudge: () => ({ label: "" }), buildDailyResult: () => ({ ok: true, code: "APXP1.result" }) } });
+    const table = h.dom.byId("results-table");
+    for (const [id, label, text] of [["res-daily-share", "COPY DAILY RESULT", "APEX 26 DAILY · MONZA"],
+      ["res-daily-share-code", "COPY DAILY CODE", "APXS1.daily"], ["res-paddock-post", "POST TO PADDOCK", "APXP1.result"]]) {
+      const btn = h.dom.byId(id);
+      Object.defineProperty(btn, "nextSibling", { get: () => table.children[table.children.indexOf(btn) + 1] || null });   // mini-dom has none
+      const lines = () => table.children.filter((c) => c.textContent === text);
+      const tap = async () => { btn.onclick(); await new Promise((r) => setTimeout(r, 0)); };
+      write = refuse;
+      await tap(); await tap();
+      assert.equal(btn.textContent, label, id);
+      assert.equal(lines().length, 1, id + ": one line, reused by the second tap");
+      assert.equal(lines()[0], table.children[table.children.indexOf(btn) + 1], id + ": right after its button");
+      assert.ok("copyRefused" in lines()[0].dataset, id + ": the element css/overlays.css makes selectable");
+      write = async () => true;
+      await tap();
+      assert.equal(btn.textContent, "COPIED", id);
+      assert.equal(lines().length, 0, id + ": a copy that works clears the line");
+    }
+  }
+});
+
+test("the refused-copy line can be selected and wraps (#14412)", () => {
+  const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/overlays.css"), "utf8"));
+  const want = { "overflow-wrap": "anywhere", "-webkit-user-select": "text", "user-select": "text" };
+  assert.deepEqual(Object.fromEntries(Object.keys(want).map((p) => [p, decl(rules, "[data-copy-refused]", p)])), want);
 });
 
 test("CLEAR GHOST rebuilds the sheet inside TopModal.keepFocus on the results root", () => {
