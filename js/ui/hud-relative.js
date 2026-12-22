@@ -329,9 +329,7 @@ const HudRelative = (function () {
           if (!el || el.hidden) continue;
           const box = el.getBoundingClientRect();
           if (!(box.width && box.height)) continue;
-          const hitX = box.left < rr.right - 0.5 && rr.left < box.right - 0.5;
-          const hitY = box.top < rr.bottom - 0.5 && rr.top < box.bottom - 0.5;
-          if (!hitX || !hitY) continue;
+          if (!HudLayoutPack.rectsHit(box, rr)) continue;
           hit = true;
           // TILT parks BRAKE in the map column: slide past the pedal, else cap height.
           // Centre controls (OT/gear) that already contain REL's top: slide only
