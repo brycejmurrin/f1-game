@@ -545,7 +545,8 @@ function award(season, order, fastestId, run) {
   Log.info("game", `SeasonCal.award ${scoring} round=${season.round}`);
   return scoring;
 }
-function scored() { return lastScored; }
+// The last leg award() scored, "sprint" or "race". Not Career.scored(car), which asks if a result counts.
+function lastLeg() { return lastScored; }
 
 // Standings order for two driver ids: points, then countback (more wins, then
 // more seconds, …), then the id so the order is total and stable (not
@@ -808,7 +809,7 @@ return {
   load, lastLoadLossy, save, clear, conflicted, saveStatus,
   resume, blank, restart, canRace, hasProgress,
   quali, qualiLabel, stage, midWeekend, sprintOn, lapsFor, formatLaps, roundLaps, pointsTable,
-  award, scored, rank, rankTeams, netPts, drawRound, luckSeed, seatPlayer,
+  award, lastLeg, rank, rankTeams, netPts, drawRound, luckSeed, seatPlayer,
   presetIds, preset, shuffled, gpName, legacyIds,
 };
 })();
