@@ -82,6 +82,22 @@ test("hex grid: the weights are continuous across a cell edge (no seam in the bl
   }
 });
 
+test("#14445 ramped tap weights: sum 1, continuous at the 1% cutoff, and exactly 0 under it", () => {
+  let skipped = 0;
+  for (const [u, v] of pts) {
+    const { gained, w } = M.hexGrid(u, v);
+    assert.ok(Math.abs(w[0] + w[1] + w[2] - 1) < 1e-9);
+    w.forEach((x, i) => { if (gained[i] <= 0.01) { assert.equal(x, 0); skipped++; } else assert.ok(x > 0); });
+  }
+  assert.ok(skipped / pts.length > 0.5, `${(3 - skipped / pts.length).toFixed(2)} live taps of 3 on average`);
+  for (const rest of [[0.5, 0.5], [0.9, 0.1], [1]]) {
+    const at = (x) => M.ramp([x, ...rest.map((r) => r * (1 - x))]);
+    const lo = at(0.01 - 1e-7), hi = at(0.01 + 1e-7);
+    lo.forEach((x, i) => assert.ok(Math.abs(x - hi[i]) < 1e-6, `weight ${i} steps at the cutoff`));
+  }
+  assert.deepEqual(M.biplanar(1, 0), [1, 0], "a square-on wall takes one plane");
+});
+
 test("variance-preserving scale: 1 at a vertex, sqrt(3) at a centroid", () => {
   assert.ok(Math.abs(M.varScale([1, 0, 0]) - 1) < 1e-9);
   assert.ok(Math.abs(M.varScale([1 / 3, 1 / 3, 1 / 3]) - Math.sqrt(3)) < 1e-9);
@@ -168,7 +184,12 @@ test("the built matDetail graph computes the twin's hex and biplanar weights, at
   // a. the hex grid: the step that picks the triangle, the gain's normaliser, the barycentric weights and the uv input.
   const steps = C.filter((c) => c.k === "step" && nodesIn(c.a[1], (n) => n.method === "fract").length);
   const sums = C.filter((c) => c.k === "max" && c.a[0].op === "+" && steps.some((s) => has(c.a[0], s.r.id)));
-  assert.ok(sums.length >= 2, "the hex grid is built for the normal and the albedo taps");
+  assert.equal(sums.length, 1, "#14445: one hex grid per material evaluation, shared by the normal and the albedo taps");
+  // The weights the taps use: max(w - 0.01, 0) over their own sum.
+  const ramps = C.filter((c) => c.k === "max" && c.a[1] === 0 && c.a[0].op === "-" && c.a[0].bNode.value === 0.01);
+  const ramped = (c, at) => { const r = tslEval(c.r, at), s = r.reduce((a, b) => a + b, 0); return r.map((x) => x / s); };
+  const hexRamp = ramps.filter((c) => steps.some((s) => has(c.r, s.r.id)));
+  assert.equal(hexRamp.length, 1);
   for (const sum of sums) {
     const g = nodesIn(sum.a[0], (n) => n.type === "SplitNode")[0].node;
     const w = nodesIn(g, (n) => n.type === "VarNode" && steps.some((s) => has(n, s.r.id)))[0];
@@ -179,7 +200,8 @@ test("the built matDetail graph computes the twin's hex and biplanar weights, at
       const at = (n) => (n.id === uv[0].id ? [u, v] : undefined);
       const twin = M.hexGrid(u, v), gs = tslEval(g, at), norm = tslEval(sum.r, at)[0];
       tslEval(w, at).forEach((x, i) => assert.ok(Math.abs(x - twin.bary[i]) < 1e-9, `barycentric ${i} at ${u},${v}`));
-      gs.forEach((x, i) => assert.ok(Math.abs(x / norm - twin.w[i]) < 1e-9, `gained weight ${i} at ${u},${v}`));
+      gs.forEach((x, i) => assert.ok(Math.abs(x / norm - twin.gained[i]) < 1e-9, `gained weight ${i} at ${u},${v}`));
+      ramped(hexRamp[0], at).forEach((x, i) => assert.ok(Math.abs(x - twin.w[i]) < 1e-9, `tap weight ${i} at ${u},${v}`));
     }
   }
   // b. the biplanar wall weights: vec2(|n.x|^4 + eps, |n.z|^4 + eps) over the geometric normal.
@@ -188,11 +210,12 @@ test("the built matDetail graph computes the twin's hex and biplanar weights, at
     && nodesIn(x, (n) => absIds.has(n.id)).length));
   assert.ok(biW.length >= 2, "biplanar weights for the wall normal and albedo");
   for (const c of biW) {
-    const nIn = nodesIn(c.a[0], (n) => absIds.has(n.id))[0].aNode;
+    const nIn = nodesIn(c.a[0], (n) => absIds.has(n.id))[0].aNode, ramp = ramps.filter((r) => has(r.r, c.r.id));
+    assert.equal(ramp.length, 1, "the plane weights are ramped");
     for (let a = 0; a <= Math.PI * 2; a += 0.05) {
       const at = (n) => (n.id === nIn.id ? [Math.cos(a), 0.3, Math.sin(a)] : undefined);
-      const [wx, wz] = c.a.map((x) => tslEval(x, at)[0]), twin = M.biplanar(Math.cos(a), Math.sin(a));
-      assert.ok(Math.abs(wx / (wx + wz) - twin[0]) < 1e-9 && Math.abs(wz / (wx + wz) - twin[1]) < 1e-9, `biplanar at ${a}`);
+      const got = ramped(ramp[0], at), twin = M.biplanar(Math.cos(a), Math.sin(a));
+      assert.ok(Math.abs(got[0] - twin[0]) < 1e-9 && Math.abs(got[1] - twin[1]) < 1e-9, `biplanar at ${a}`);
     }
   }
   // e. the distance ramps matDetail adds: baked normal 44->160 m and albedo 180->520 m, twice today's 22->80 and
@@ -239,6 +262,10 @@ for (const language of ["wgsl", "glsl"]) {
     assert.deepEqual(on.detail, { matDetail: true, envAll: true });
     // normal: 2 biplanar + 3 hex + 1 plain + 1 detail; albedo: 2 + 3 + 1; parallax: MD_POM_STEPS (6).
     assert.equal((on.fs.match(grad) || []).length, 19, "every matDetail tap takes explicit gradients");
+    // #14445: the 4 biplanar and 6 hex taps each sit directly inside their own `weight > 0` branch
+    // (GLSL puts its flipY if / else between the two).
+    const gated = on.fs.match(/if \( \( [\w.]+ > 0\.0 \) \) \{[^{}]*?(?:\{[^{}]*\}[^{}]*?){0,2}(?:textureSampleGrad|textureGrad)\(/g) || [];
+    assert.equal(gated.length, 10, "a tap with no weight is not fetched");
     // The env cube taps' mip level, read off the graph at roughness 0.04 / 0.25 / 1 on a world and on a car pixel.
     const today = ["0.1,0.625,2.5|0.1,0.625,2.5"];
     assert.deepEqual(envLods(none.calls), today, "today: rough x 2.5 everywhere");
@@ -248,6 +275,31 @@ for (const language of ["wgsl", "glsl"]) {
     assert.deepEqual(envLods(matOnly.calls), today, "envAll off keeps today's env LOD");
   });
 }
+
+test("#14445 layer means: setMaterialMaps fills them from the pack bytes, per slot, across swaps and a dropped source", async () => {
+  const { lit, fs: src } = await build({ detail: { matDetail: true } }, "wgsl");
+  const base = await build({}, "wgsl"), levels = (p) => p.split("textureSampleLevel(").length;
+  assert.equal(levels(src), levels(base.fs), "matDetail adds no explicit-level tap (it was the deepest mip, per fragment)");
+  assert.equal(base.lit.uniforms.matTexMean, undefined, "not built below EXTREME");
+  const n = 4, slots = [8, 9, 11, 16].map((id) => Assets.MAT_SLOT[id]);
+  const pack = (seed) => {
+    const data = new Uint8Array(n * n * 4 * Assets.MAT_SLOTS).map((_, i) => (i * seed + (i >> 6) * 17) % 256);
+    return new THREE.DataArrayTexture(data, n, n, Assets.MAT_SLOTS);
+  };
+  const want = (t) => slots.map((s) => [0, 1, 2, 3].map((c) => {
+    let sum = 0;
+    for (let i = 0; i < n * n; i++) sum += t.image.data[(s * n * n + i) * 4 + c];
+    return sum / (n * n * 255);
+  }));
+  const got = () => slots.map((s) => lit.uniforms.matTexMean.array[s].toArray());
+  const near = (a, b) => a.flat().forEach((x, i) => assert.ok(Math.abs(x - b.flat()[i]) < 1e-9, `mean ${i}: ${x} vs ${b.flat()[i]}`));
+  const a = pack(7), b = pack(31), wa = want(a), wb = want(b);
+  assert.notDeepEqual(wa, wb);
+  lit.setMaterialMaps({ albedo: a }); near(got(), wa);
+  lit.setMaterialMaps({ albedo: b }); near(got(), wb);
+  a.image = { data: null, width: n, height: n, depth: Assets.MAT_SLOTS };   // tlx-matpack.js drops the bytes after the upload
+  lit.setMaterialMaps({ albedo: a }); near(got(), wa);
+});
 
 test("Silverstone surface pilot builds in both shader languages and resets when the circuit changes", async () => {
   for (const lang of ["wgsl", "glsl"]) {

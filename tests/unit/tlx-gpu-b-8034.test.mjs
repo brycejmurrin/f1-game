@@ -63,8 +63,8 @@ test("#7942 m1: setLampGrid packs each lamp's radius into texel 0 .w, bit-identi
 
 test("#7942 m1: the grid lamp loop reads texel 0 before the range reject and texel 3 only after it", () => {
   const src = frag(mkLit(mkGrid()));
-  // The lamp texture is the one sampled at columns 0..3 with i32( k.0 ).
-  const loads = [...src.matchAll(/textureLoad\( (\w+), vec2<i32>\( \( object\.\w+ \* vec3<f32>\( vec2<f32>\( vec2<i32>\( i32\( ([0-3])\.0 \)/g)];
+  // The lamp texture is the one sampled at columns 0..3 with i32( k.0 ); no uv matrix on the texel (#14462).
+  const loads = [...src.matchAll(/textureLoad\( (\w+), vec2<i32>\( i32\( ([0-3])\.0 \)/g)];
   assert.ok(loads.length >= 4, `the lamp texel loads are found (${loads.length})`);
   const tex = loads[0][1];
   assert.ok(loads.every((m) => m[1] === tex), "one lamp texture");
