@@ -92,6 +92,13 @@ export const ARCHIVE_NAMES = Object.freeze({
   "photostudio-review": "photo-studio-review", "photostudio-frame": "photo-studio-frame",
   "settingsfiles-load": "settings-files-load", "careerhub-hire": "career-hub-hire", "career-slots-filled": "career-slots-filled",
   "careerhistory-filled": "career-history-filled", "careeroffers-preview": "career-offers-preview",
+  "settingsappearance-general": "settings-appearance-general", "settingsappearance-pausemenu": "settings-appearance-pausemenu",
+  "settingsappearance-titlescreen": "settings-appearance-titlescreen", "settingscredits-software": "settings-credits-software",
+  "settingscredits-fonts": "settings-credits-fonts", "settingscredits-assets": "settings-credits-assets",
+  "settingsappearance-arrange": "settings-appearance-arrange", "cameratuner-presets": "camera-tuner-presets",
+  "cameratuner-comfort": "camera-tuner-comfort", "trackdesigner-scenery": "track-designer-scenery",
+  "trackdesigner-delete": "track-designer-delete", "career-ended": "career-ended",
+  "career-import": "career-import",
 });
 // Archive shots no SCREENS entry opens yet: listed in the plan so the gap is visible, never silently dropped.
 export const ARCHIVE_UNMAPPED = Object.freeze(["pause-quit-confirm"]);

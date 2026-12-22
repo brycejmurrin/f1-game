@@ -23,7 +23,7 @@ const {
   SCREENS,
   urlWithLang,
 } = await import("../../tools/ui/menu-capture.mjs");
-const { backupFileText, dropPreset, foldFramed, getScreen, isolateFold, keepMenuPhoto, prepareCareerOffers,
+const { armCircuitDelete, backupFileText, dropPreset, foldFramed, getScreen, importFramed, isolateFold, keepMenuPhoto, prepareCareerOffers,
   restoreMenuPhotoOnClose } = await import("../../tools/ui/menu-screens.mjs");
 const { saveFileModule } = await import("../../tools/lib/bryce-phone.mjs");
 
@@ -319,7 +319,8 @@ test("closeRaceLayers shuts an open CAM picker, or refuses the reuse (#14311)", 
   } finally { Object.assign(globalThis, had); }
 });
 
-const SAVE_IDS = ["settingsfiles-load", "careerhub-hire", "career-slots-filled", "careerhistory-filled", "careeroffers-preview"];
+const SAVE_IDS = ["settingsfiles-load", "careerhub-hire", "career-ended", "career-slots-filled", "career-import",
+  "careerhistory-filled", "careeroffers-preview"];
 
 test("the cells that write a save run after every other menu cell, and the last leaves careeroffers' save (#14312)", () => {
   const menu = orderScreens(SCREENS).filter((s) => !s.race).map((s) => s.id);
@@ -339,7 +340,7 @@ test("each filled career cell names its slot, so a sweep that used all three sti
       // A refused start is an error, never a shot of whatever career was open.
       await assert.rejects(SCREENS.find((s) => s.id === id).open(page), new RegExp("^Error: " + id + ": "));
     }
-    assert.deepEqual(slots, { "careerhub-hire": 0, "career-slots-filled": 0, "careerhistory-filled": 2, "careeroffers-preview": 2 });
+    assert.deepEqual(slots, { "careerhub-hire": 0, "career-ended": 1, "career-slots-filled": 0, "career-import": 0, "careerhistory-filled": 2, "careeroffers-preview": 2 });
     // The base cell still takes the first free slot.
     let base;
     globalThis.window = { __apex: { career(o) { if (o) base = o; return null; }, careerRollover: () => null } };
@@ -361,6 +362,53 @@ test("DELETE is pressed once on a filled slot, and APPLY FILE never (#14312)", a
   const load = await taps("settingsfiles-load");
   assert.equal(load.filter((s) => s === "#pm-file-load").length, 1, "the second press would apply the file");
   assert.equal(load.at(-1), "apex26-save.json");
+});
+
+test("RESTORE is pressed once with the saves' own backup, and a frame needs IMPORT? armed (#13736 C12)", async () => {
+  const page = stubRacePage(), clicked = [];
+  page.evaluate = async (fn) => (String(fn).includes("CareerBackup") ? "{}" : true);
+  page.click = async (sel) => { clicked.push(sel); };
+  page.waitForEvent = async () => ({ setFiles: async (f) => { clicked.push(f.name); } });
+  await SCREENS.find((s) => s.id === "career-import").open(page);
+  assert.deepEqual(clicked, ["#cr-slots", '#cr-left [data-cr-act="import"]', "apex26-career-backup.json"]);
+  const had = { document: globalThis.document, innerHeight: globalThis.innerHeight };
+  try {
+    globalThis.innerHeight = 393;
+    const button = (armed, text) => ({ classList: { contains: () => armed }, textContent: text, scrollIntoView() {},
+      getBoundingClientRect: () => ({ height: 40, top: 0, bottom: 40 }), parentElement: { textContent: "Review restore — press IMPORT? to apply" } });
+    for (const [b, want] of [[button(true, "IMPORT?"), true], [button(false, "RESTORE DRIVER CAREER SAVES"), false], [null, false]]) {
+      globalThis.document = { querySelector: () => b };
+      assert.equal(importFramed("x"), want);
+    }
+  } finally { Object.assign(globalThis, had); }
+});
+
+test("the designer's DELETE is armed once and the saved circuit leaves the store, even when the arm fails (#13736 G11)", async () => {
+  const had = { document: globalThis.document, innerHeight: globalThis.innerHeight };
+  try {
+    globalThis.innerHeight = 393;
+    let presses = 0;
+    const del = { textContent: "DELETE", click() { presses++; this.textContent = "DELETE?"; }, scrollIntoView() {},
+      getBoundingClientRect: () => ({ height: 40, top: 100, bottom: 140 }) };
+    globalThis.document = { querySelectorAll: () => [{ dataset: { trackId: "custom-a" }, querySelector: () => del }] };
+    assert.equal(armCircuitDelete("custom-b"), false);
+    assert.equal(armCircuitDelete("custom-a"), true);
+    assert.equal(armCircuitDelete("custom-a"), true);
+    assert.equal(presses, 1, "a second press would delete it");
+  } finally { Object.assign(globalThis, had); }
+  const cell = SCREENS.find((s) => s.id === "trackdesigner-delete");
+  for (const fails of [false, true]) {
+    const page = stubRacePage(), removed = [];
+    page.locator = () => ({ count: async () => 0 });
+    page.evaluate = async (fn, arg) => {
+      if (String(fn).includes("TrackDesigner.save")) return { ok: true, id: "custom-a" };
+      if (String(fn).includes("CustomTracks.remove")) removed.push(arg);
+      return true;
+    };
+    page.waitForFunction = async (fn) => { if (fails && fn === armCircuitDelete) throw new Error("timeout"); return true; };
+    if (fails) await assert.rejects(cell.open(page), /timeout/); else await cell.open(page);
+    assert.deepEqual(removed, ["custom-a"]);
+  }
 });
 
 test("the restore cell's file is a clean apex26-save v1 backup with all four sections (#14312)", () => {
