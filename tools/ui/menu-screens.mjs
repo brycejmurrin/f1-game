@@ -43,9 +43,11 @@ export function monzaLive() {
 // race still live (menu-capture closes only the in-race layers between them) and
 // reuses it; a cold page or a finished race builds it. Every `liveRace` screen
 // enters through here and nowhere else.
-export async function enterMonza(p, timeout = 40000) {
+export async function enterMonza(p, timeout = 40000, laps = null) {
   const live = await p.evaluate(monzaLive);
-  if (!live) await p.evaluate(async () => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier" }); });
+  // The sweep is headless: a picture an earlier cell rendered (racehud-night) would stay behind every later one.
+  if (!live) await p.evaluate(() => { const c = document.getElementById("game-soft"); if (c) c.getContext("2d")?.clearRect(0, 0, c.width, c.height); });
+  if (!live) await p.evaluate(async (n) => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier", laps: n }); }, laps);
   await p.waitForFunction(() => window.__apex.info().track === "monza", null, { polling: 100, timeout });
   return !live;
 }
@@ -321,12 +323,92 @@ async function openPhotoStudio(p, source) {
   }
 }
 
+// THE RACE HUD'S OWN MOMENTS (#14310): a flag, the gantry, the pit cue, the weather. Each row is
+// [id, name, setup, shown, extra]. `setup` drives the race with __apex; `shown` is polled until the PLAYER can see the
+// moment (never: it times out and throws) and asked again just before the shot (menu-capture captureOpenScreen).
+//   then   — a second step, run once the HUD fit has settled on the setup.
+//   hold   — freeze the race once shown: a countdown goes green in seconds. A frozen race ticks no HUD, so only after the fit.
+//   scene  — render the 3D picture too (the sweep runs headless), for this many live frames: a wet road ramps up per frame.
+//   canvas — the shot changes where the #hud DOM hash cannot see: the 3D picture, or #lights and #announce, outside #hud.
+// Parked on the straight after the Lesmos, ahead of the field: nobody steers, so a rolling car leaves the road and
+// puts a TRACK LIMITS card and a gravel picture in the shot.
+const parkOut = () => { window.__apex.go(); window.__apex.jump(0.5, 0, 0); window.__apex.snapCam(); };
+const flagRow = (id, name, level, cls) => ["racehud-" + id, name, parkOut,
+  (want) => { const f = document.getElementById("hud-flag"); return !f.hidden && f.classList.contains(want); },
+  { want: cls, then: (n) => { window.__apex.caution({ force: n }); }, arg: level }];
+// Late in a 25-lap race on one compound, parked 300 m short of the pit entry: the second compound is due, so the cue
+// shows. The entry is where pit().atM counts from, and pit() has a lane centre only inside the window.
+const pitRow = (phase, name, arm) => ["racehud-pit-" + phase, name,
+  () => {
+    const A = window.__apex, L = A.info().total;
+    A.go(); A.tyres({ level: "real" }); A.setLap(22);
+    let f = 0.9;
+    for (; f < 0.999; f += 0.005) { A.jump(f, 0); if (A.pit().inWindow) break; }
+    A.jump(f - (A.pit().atM + 300) / L, 0); A.aim(0); A.snapCam();
+  },
+  (want) => { const c = document.getElementById("hud-pit"); return !c.hidden && c.dataset.phase === want; },
+  { want: phase, then: (on) => { window.__apex.pit({ arm: on }); }, arg: arm, laps: 25 }];
+const RACE_HUD = [
+  flagRow("yellow", "yellow flag", 1, "flag-yellow"),
+  flagRow("vsc", "virtual safety car", 2, "flag-vsc"),
+  flagRow("sc", "safety car", 3, "flag-sc"),
+  ["racehud-redflag", "red flag, standing restart", parkOut,
+    () => { const a = document.getElementById("announce");
+      return window.__apex.info().state === "count" && !document.getElementById("lights").hidden && !a.hidden && a.dataset.kind === "warning"; },
+    { then: () => { window.__apex.redFlag(); }, hold: true, canvas: true }],
+  ["racehud-lights", "start lights", () => {},
+    () => !document.getElementById("lights").hidden && document.querySelectorAll("#lights .on").length > 0, { hold: true, canvas: true }],
+  pitRow("near", "pit entry ahead", false),
+  pitRow("armed", "pit stop called", true),
+  ["racehud-wet", "wet", parkOut, () => window.__apex.weather() === "wet",
+    { then: () => { window.__apex.weather("wet"); }, scene: 60, canvas: true }],
+  ["racehud-night", "night", parkOut, () => window.__apex.setTimeOfDay() === "night",
+    { then: () => { window.__apex.setTimeOfDay("night"); }, scene: 5, canvas: true }],
+];
+
+// The live cells hudtouch, hudbuttons and hudmanual pick steering and gears in SETTINGS, and the choice outlives their race.
+// keepControls() notes the page's own picks before the first change; restoreControls() puts them back for a race HUD cell.
+function keepControls() {
+  window.__mmControls ??= ["pm-steer-sel", "pm-gears-sel"].map((id) => [id, document.getElementById(id)?.value]);
+}
+function restoreControls() {
+  for (const [id, value] of window.__mmControls || []) {
+    const sel = document.getElementById(id);
+    if (sel && value && sel.value !== value) { sel.value = value; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
+}
+
+const hudFitted = (p) => p.waitForFunction(() => { const s = window.__apex.hudFitSettled(); return s.ok === false || s.settled; },
+  null, { polling: 50, timeout: 30000 });
+
+async function openRaceHud(p, setup, shown, { want = null, then = null, arg = null, laps = null, hold = false, scene = 0 }) {
+  await enterMonza(p, 40000, laps);
+  await p.evaluate(restoreControls);
+  await p.evaluate(setup);
+  if (then) { await hudFitted(p); await p.evaluate(then, arg); }
+  await p.waitForFunction(shown, want, { polling: 50, timeout: 30000 });
+  if (hold) { await hudFitted(p); await p.evaluate(() => { window.__apex.freeze(true); }); }
+  if (scene) {
+    const was = await p.evaluate((n) => {
+      const h = window.__apex.headless();
+      window.__mmTicks = window.__apex.info().liveTicks + n;
+      window.__apex.headless(false);
+      return h;
+    }, scene);
+    try {
+      await p.waitForFunction(() => window.__apex.info().liveTicks >= window.__mmTicks, null, { polling: 100, timeout: 120000 });
+      await p.evaluate(() => window.__apex.awaitPresent(60000));
+    } finally { await p.evaluate((h) => window.__apex.headless(h), was); }
+  }
+  await settle(p);
+}
+
 // `race` marks a screen that leaves the title for an in-race layer. menu-capture's
 // `orderScreens` sweeps those last, so no menu cell starts from a race (#11493):
 //   true   — the survey HUD fakes a race (no build);
 //   "live" — a real Monza race through `enterMonza`; consecutive live cells share ONE
 //            build, menu-capture closing only the in-race layers between them (#13769);
-//   "tail" — finishes a fresh race (results): swept after every live cell, never reusing it.
+//   "tail" — changes a fresh race (a flag, weather, time of day) or finishes it: swept after every live cell, never reused.
 export const SCREENS = [
   { id: "photostudio", name: "Photo Studio", root: "#photo-studio", open: (p) => openPhotoStudio(p, "home") },
   // The circuit subject: PLACE YOUR CAR (◀ circuit position ▶, #6397) shows only with a car on the track.
@@ -459,6 +541,9 @@ export const SCREENS = [
       await openFieldFold(p);
       await p.click("#rs-duel-open");
       await p.waitForSelector("#duel-picker:not([hidden])", { timeout: 15000 }); } },
+  // Before the results cells, so a flag, a wet track or a night sky that outlived its race would show there.
+  ...RACE_HUD.map(([id, name, setup, shown, extra]) => ({ id, race: "tail", canvas: !!extra.canvas, name: "In-race HUD — " + name,
+    root: "#hud", shown, shownArg: extra.want ?? null, open: async (p) => { await openRaceHud(p, setup, shown, extra); } })),
   { id: "results", race: "tail", name: "Results", root: "#results", open: async (p) => {
       await enterMonza(p);
       await p.evaluate(() => { window.__apex.go(); window.__apex.setLap(3); window.__apex.finishRace(); });
@@ -802,6 +887,7 @@ export const SCREENS = [
     id: "hud" + mode, race: "live", name: "In-race HUD — " + label, root: "#hud", open: async (p) => {
       await enterMonza(p);
       await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 45); });
+      await p.evaluate(keepControls);
       // #pm-steer is a setting row (‹ TILT | BUTTONS | TOUCH ›): pick in its select.
       await p.evaluate((want) => {
         const sel = document.getElementById("pm-steer-sel");
@@ -821,6 +907,7 @@ export const SCREENS = [
       // /AERO elsewhere — a different control stack, not a restyle of the same
       // one, and it is the arrangement most likely to collide on a short screen.
       await enterMonza(p);
+      await p.evaluate(keepControls);
       // Button steering forces automatic gears. Drive the settings rows
       // so the game exposes the shift buttons as well as moving the docks.
       await p.evaluate(() => {

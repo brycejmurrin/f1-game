@@ -14,6 +14,7 @@ const {
   cellRecorded,
   listScreenIds,
   orderScreens,
+  captureOpenScreen,
   prepareCell,
   closeRaceLayers,
   parseMenuGalleryArgv,
@@ -92,6 +93,9 @@ test("a gallery whose Chromium launch throws still closes the server (#11493 m2)
   assert.equal(shut, 1, "shutdown() ran");
 });
 
+const RACE_HUD_IDS = ["racehud-yellow", "racehud-vsc", "racehud-sc", "racehud-redflag", "racehud-lights", "racehud-pit-near",
+  "racehud-pit-armed", "racehud-wet", "racehud-night"];
+
 test("race screens sort after every menu screen, and the race-starters carry the flag (#11493 m3)", () => {
   const ordered = orderScreens(SCREENS);
   const firstRace = ordered.findIndex((s) => s.race);
@@ -101,7 +105,7 @@ test("race screens sort after every menu screen, and the race-starters carry the
     "hudtouch", "hudbuttons", "hudmanual", "settingspractice", "settingsstrategy", "settingsreview"]) {
     assert.equal(SCREENS.find((s) => s.id === id)?.race, "live", id);
   }
-  for (const id of ["results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
+  for (const id of [...RACE_HUD_IDS, "results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
   // A screen that builds a race goes through enterMonza and carries `live` or `tail`; none calls __apex.race itself.
   for (const s of SCREENS) {
     assert.ok(!String(s.open).includes("__apex.race("), `${s.id} calls __apex.race directly: use enterMonza`);
@@ -138,7 +142,7 @@ test("orderScreens groups the live race cells and runs the results tail last (#1
   assert.ok(kinds.slice(0, firstLive).every((k) => k === "survey"), kinds.join(","));
   assert.ok(kinds.slice(firstLive, firstTail).every((k) => k === "live"), kinds.join(","));
   assert.ok(kinds.slice(firstTail).every((k) => k === "tail"), kinds.join(","));
-  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), ["results", "resultsseason"]);
+  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, "results", "resultsseason"]);
 });
 
 // A stub page that answers every call the race cells make and counts Monza builds.
@@ -176,9 +180,33 @@ test("a sweep builds Monza once for the live group, then once per results tail c
     raceUp = screen.race === "live";
   }
   // Before #13769: 11 builds (every live cell, results and resultsseason).
-  assert.equal(page.st.builds, 3, "one shared live build, plus results and resultsseason each on a fresh race");
+  assert.equal(page.st.builds, 3 + RACE_HUD_IDS.length, "one shared live build, plus a fresh race for each racehud-* cell, results and resultsseason");
   const live = orderScreens(SCREENS).filter((s) => s.race === "live").map((s) => s.id);
   assert.deepEqual(reused, live.slice(1), "every live cell after the first reuses the race; no tail cell does");
+});
+
+test("a race HUD cell is refused when its flag, lamp or pit cue is not on screen (#14310)", async () => {
+  for (const id of RACE_HUD_IDS) assert.equal(typeof SCREENS.find((s) => s.id === id)?.shown, "function", id);
+  // What changes outside the #hud DOM hash re-shoots every time: the 3D picture, the gantry, the radio card.
+  assert.deepEqual(SCREENS.filter((s) => s.race === "tail" && s.canvas).map((s) => s.id),
+    ["racehud-redflag", "racehud-lights", "racehud-wet", "racehud-night"]);
+  // open() waits on the state and lets the timeout out.
+  const yellow = SCREENS.find((s) => s.id === "racehud-yellow");
+  const never = stubRacePage();
+  never.waitForFunction = async (fn) => { if (fn === yellow.shown) throw new Error("timeout"); return true; };
+  await assert.rejects(yellow.open(never), /timeout/);
+  // It arrived, then passed during the readiness waits: captureOpenScreen throws before any shot.
+  for (const up of [false, true]) {
+    const page = stubRacePage();
+    const evaluate = page.evaluate.bind(page);
+    page.evaluate = async (fn, arg) => {
+      if (fn !== yellow.shown) return evaluate(fn, arg);
+      assert.equal(arg, "flag-yellow");
+      return up;
+    };
+    if (up) await captureOpenScreen(page, yellow);
+    else await assert.rejects(captureOpenScreen(page, yellow), /racehud-yellow: its state passed before the shot/);
+  }
 });
 
 test("prepareCell falls back to the title reset when a layer will not close (#13769)", async () => {
