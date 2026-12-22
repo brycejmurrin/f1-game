@@ -613,10 +613,10 @@ test("onAssistBundle re-reads the throttle, shows the pedals again and only anno
     const calls = [];
     const rec = (n) => (...a) => { calls.push([n, ...a]); };
     // eslint-disable-next-line no-new-func
-    const out = Function("store", "Input", "paintThrottleMode", "refreshGearsBtn", "showTouchControls", "announce", "state",
+    const out = Function("store", "Input", "paintThrottleMode", "refreshGearsBtn", "showTouchControls", "announce", "inSession",
       `let autoThrottleOpt = true, throttleLatchOpt = false; ${body}; return autoThrottleOpt;`)(
       { get: (k, d) => (k === "autoThrottle" ? stored : d) }, { setThrottleLatch: rec("latch") },
-      rec("paint"), rec("gears"), rec("touch"), rec("announce"), "race");
+      rec("paint"), rec("gears"), rec("touch"), rec("announce"), () => true);
     return { out, names: calls.map((c) => c[0]) };
   };
   const leaving = run(false);
