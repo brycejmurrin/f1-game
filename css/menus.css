@@ -85,7 +85,7 @@
 #menu-buttons .bigbtn > span { min-width: 0; max-width: 100%; }
 /* On the red hero the 72% mix measured under 4.5:1 against the gradient's
    light end; full ink passes. The dark plates keep the dim sub line. */
-#overlay #mb-career .mb-sub { color: var(--text); }
+#overlay :is(#mb-career, #mb-continue) .mb-sub { color: var(--text); }
 /* The 2x2 modes stack label over sub. No span for the label itself: a bare
    text node is already an anonymous flex item, so only the stack needs a box. */
 #menu-retention .bigbtn > span,
@@ -158,7 +158,7 @@
   color: var(--text);
 }
 .minibtn .btn-ico { margin-right: 0.35em; }
-#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn, #menu-buttons #mb-continue.bigbtn {
+#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn {
   background:
     linear-gradient(90deg, var(--red) 0 4px, transparent 4px) border-box,
     color-mix(in oklab, var(--carbon) 88%, var(--text) 9%);
@@ -167,7 +167,7 @@
   box-shadow: none;
   transition: transform var(--dur-1, 120ms) var(--ease-out, ease-out);
 }
-#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn::before, #menu-buttons #mb-continue.bigbtn::before {
+#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn::before {
   content: "";
   position: absolute; inset: 0; z-index: -1;
   pointer-events: none;
@@ -178,13 +178,13 @@
   transition: opacity var(--dur-1, 120ms) var(--ease-out, ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
-  #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:hover::before, #menu-buttons #mb-continue.bigbtn:hover::before { opacity: 1; }
+  #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:hover::before { opacity: 1; }
 }
-#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:is(:active, :focus-visible)::before, #menu-buttons #mb-continue.bigbtn:is(:active, :focus-visible)::before { opacity: 1; }
-#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:active, #menu-buttons #mb-continue.bigbtn:active { box-shadow: var(--press-lit); }
-#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn .btn-ico, #menu-buttons #mb-continue.bigbtn .btn-ico { color: color-mix(in oklab, var(--red) 88%, var(--text)); }
-#mb-career { transition: transform var(--dur-1, 120ms) var(--ease-out, ease-out); }
-#mb-career::before {
+#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:is(:active, :focus-visible)::before { opacity: 1; }
+#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn:active { box-shadow: var(--press-lit); }
+#menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn .btn-ico { color: color-mix(in oklab, var(--red) 88%, var(--text)); }
+:is(#mb-career, #mb-continue) { transition: transform var(--dur-1, 120ms) var(--ease-out, ease-out); }
+:is(#mb-career, #mb-continue)::before {
   content: "";
   position: absolute; inset: 0; z-index: -1;
   pointer-events: none;
@@ -193,25 +193,25 @@
   transition: opacity var(--dur-1, 120ms) var(--ease-out, ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
-  #mb-career:hover { background: var(--grad-primary); }
-  #mb-career:hover::before { opacity: 1; }
+  :is(#mb-career, #mb-continue):hover { background: var(--grad-primary); }
+  :is(#mb-career, #mb-continue):hover::before { opacity: 1; }
 }
-#mb-career:is(:active, :focus-visible) { background: var(--grad-primary); }
-#mb-career:is(:active, :focus-visible)::before { opacity: 1; }
+:is(#mb-career, #mb-continue):is(:active, :focus-visible) { background: var(--grad-primary); }
+:is(#mb-career, #mb-continue):is(:active, :focus-visible)::before { opacity: 1; }
 /* Light theme (#11125): no one ink clears 4.5:1 at both ends of the shared
    ramp, so each accent takes pickInk's ink and a ramp on that ink's side.
    Custom/team keep pickInk. Pinned: light-title-contrast-11125.test.mjs. */
-#mb-career {
+:is(#mb-career, #mb-continue) {
   --hero-w: linear-gradient(135deg in oklab, var(--red-fill), color-mix(in oklab, var(--red-fill) 74%, var(--ink-black)));
   --hero-w-hot: linear-gradient(135deg in oklab, color-mix(in oklab, var(--red-fill) 94%, var(--ink-on-accent)), color-mix(in oklab, var(--red-fill) 84%, var(--ink-black)));
   --hero-k: linear-gradient(135deg in oklab, color-mix(in oklab, var(--red) 72%, var(--ink-on-accent)), var(--red));
   --hero-k-hot: linear-gradient(135deg in oklab, color-mix(in oklab, var(--red) 58%, var(--ink-on-accent)), color-mix(in oklab, var(--red) 90%, var(--ink-on-accent)));
 }
-:root[data-ui-theme="light"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) #mb-career { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--hero-w); --grad-primary-hot: var(--hero-w-hot); }
-:root[data-ui-theme="light"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) #mb-career { --menu-accent-ink: var(--text); --grad-primary: var(--hero-k); --grad-primary-hot: var(--hero-k-hot); }
+:root[data-ui-theme="light"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :is(#mb-career, #mb-continue) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--hero-w); --grad-primary-hot: var(--hero-w-hot); }
+:root[data-ui-theme="light"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue) { --menu-accent-ink: var(--text); --grad-primary: var(--hero-k); --grad-primary-hot: var(--hero-k-hot); }
 @media (prefers-color-scheme: light) {
-  :root[data-ui-theme="system"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) #mb-career { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--hero-w); --grad-primary-hot: var(--hero-w-hot); }
-  :root[data-ui-theme="system"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) #mb-career { --menu-accent-ink: var(--text); --grad-primary: var(--hero-k); --grad-primary-hot: var(--hero-k-hot); }
+  :root[data-ui-theme="system"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :is(#mb-career, #mb-continue) { --menu-accent-ink: var(--ink-on-accent); --grad-primary: var(--hero-w); --grad-primary-hot: var(--hero-w-hot); }
+  :root[data-ui-theme="system"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue) { --menu-accent-ink: var(--text); --grad-primary: var(--hero-k); --grad-primary-hot: var(--hero-k-hot); }
 }
 /* Branding and small print as blocks — portrait stacks them centred, exactly as
    the loose elements did. */
@@ -266,7 +266,7 @@ html[data-home-live] #overlay :is(#menu-retention, #menu-primary, #menu-garage, 
 }
 html[data-home-live] #overlay :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn > span { align-items: flex-start; }
 html[data-home-live] #overlay #menu-secondary .bigbtn { transform: none; font-style: normal; }
-html[data-home-live] #overlay #mb-continue.bigbtn { background: var(--plate); transform: none; justify-content: flex-start; font-style: normal; }
+html[data-home-live] #overlay #mb-continue.bigbtn { transform: none; justify-content: flex-start; font-style: normal; }
 html[data-home-live] #overlay #menu-brand {
   align-self: end; position: relative; z-index: 1; isolation: isolate; overflow: hidden;
   padding: var(--gap); border-radius: var(--r-md); background: var(--scrim-heavy);

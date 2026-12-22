@@ -200,7 +200,7 @@ body:not(.hud-hidden) #hud-restore { display: none; }
     .bigbtn:hover { border-color: Highlight; }
   }
   /* the hero is the one door that was only told apart by its red fill */
-  #mb-career { border-width: 3px; }
+  :is(#mb-career, #mb-continue) { border-width: 3px; }
 }
 /* prefers-contrast: more — css/components.css already makes the sheets opaque;
    here the title doors get a full-strength edge and the disclaimer drops its
