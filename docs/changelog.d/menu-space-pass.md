@@ -1,1 +1,0 @@
-Improved: Career pairs empty slots with their recovery buttons, Garage leaves more room for parts, and Controls gives steering labels more space. Race Settings keeps Time of Day beside Conditions on wide screens. Data Hub tabs and race results actions are easier to reach.
