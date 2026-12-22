@@ -13,7 +13,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 
 const { createGame, loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 const RETUNE = 17.5;
-const BASE = 22;   // LAT_MAX before the #14132 retune (it now ships at RETUNE): both runs pin it
+const BASE = 22;   // LAT_MAX before the #14132 retune (it now ships at 18.25): both runs pin it
 const read = (f) => readFileSync(join(ROOT, f), "utf8");
 
 function evalIn(ctx, src) { return vm.runInContext(src, ctx, { filename: "lat-ref:eval" }); }
@@ -33,7 +33,7 @@ function load(latMax, files) {
 const pair = (files, fn) => [BASE, RETUNE].map((lat) => fn(load(lat, files)));
 const same = (files, fn, label) => { const [a, b] = pair(files, fn); assert.deepEqual(b, a, label); return a; };
 
-test("LAT_REF is 22, and equals the shipped LAT_MAX until the grip retune (#14132)", () => {
+test("LAT_REF is 22, whatever the grip retune ships as LAT_MAX (#14132)", () => {
   const { PC } = load(null, []);
   assert.equal(PC.LAT_REF, 22);
   assert.ok(PC.DF_BOUND > 2.35, "the cue's bound clears the #14132 DOWNFORCE");
