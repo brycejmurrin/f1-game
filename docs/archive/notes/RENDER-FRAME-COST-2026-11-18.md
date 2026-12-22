@@ -2,11 +2,15 @@
 
 Summary: TLX WebGPU phone-tier render cost ranked from one throttled driven-race profile and two exact censuses; what is left is per-draw work inside three, the mirror pass and two forced layouts.
 
-Kind: measurement · Re-measure-by: 2026-12-20
+Kind: measurement
+
+**Archived 2026-12-21, not re-measured** (it needs a browser run). Every figure is from 2026-11-18. The newer profile of the
+same path is [TLX-PHONE-PERF-2026-12-19](../../notes/TLX-PHONE-PERF-2026-12-19.md). Two things built here are still live on
+tip 601436bb: the mirror's `fineCells` cull and the `?lab=postSubmit` arm, still off by default and awaiting an iPhone A/B.
 
 Perf lane A (rendering), branch `claude/perf-render-frame-cost`. Path measured: TLX on three's WebGPU backend,
 phone tier (`apex26.forceMobileTier=1`), the path Bryce's iPhone takes (D-013). Continues
-[PHONE-PERF-MEASURE-2026-11-10](PHONE-PERF-MEASURE-2026-11-10.md); nothing there is re-quoted as true.
+[PHONE-PERF-MEASURE-2026-11-10](../../notes/PHONE-PERF-MEASURE-2026-11-10.md); nothing there is re-quoted as true.
 
 **Evidence class of every number here: `software`** (this container, Dawn over SwiftShader/Lavapipe, no GPU).
 A time is main-thread JavaScript under CDP CPU throttle ×4, never GPU time. A count (draws, passes, triangles,
@@ -50,7 +54,7 @@ Sim (`update` 2,305 ms, 23%) is Perf lane B's and is not ranked here.
 | frame | 51 | 238,294 |
 
 The mirror submits 68% of the main pass's triangles into a 138×39 target (about 18 triangles a pixel). Monaco was
-not in [TLX-PHONE-PASS-CENSUS-2026-10-23](TLX-PHONE-PASS-CENSUS-2026-10-23.md), whose worst case was Vegas at 42%;
+not in [TLX-PHONE-PASS-CENSUS-2026-10-23](../../notes/TLX-PHONE-PASS-CENSUS-2026-10-23.md), whose worst case was Vegas at 42%;
 that note's reopen condition (b), clipping merged world chunks to the mirror's 120 m cap per cell, is the cut that
 applies. It removes geometry the mirror draws today, so it changes mirror pixels: Bryce's call.
 

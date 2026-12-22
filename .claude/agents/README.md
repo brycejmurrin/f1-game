@@ -6,7 +6,7 @@ Cursor both load this path (the `.cursor/agents/` copies are listed in
 worker's hand conflicts, skill `fleet` `references/sync.md` §Hand back); **sentinel-pass** and **shepherd-pass** joined 2026-12-12 (the
 one-shot twins of the PR sentinel and PR shepherd roles, skill `fleet` `references/sentinel.md` and `references/shepherd.md`; session or subagent: skill `dispatcher` §Session or
 subagent); **gardener** and **session-reader** joined
-2026-11-25 (Bryce's Gardener role, PR #6451; the tool-use audit, `docs/notes/AGENT-ROLES-2026-11-25.md`);
+2026-11-25 (Bryce's Gardener role, PR #6451; the tool-use audit, `docs/archive/notes/AGENT-ROLES-2026-11-25.md`);
 **pr-reviewer** joined 2026-11-24 (Bryce's `decision: A1` on PR #6377) to the eleven of 2026-11-03 (plan
 `docs/plans/2026-11-03-agent-surface-reset.md` §4.6): `bloat-auditor` folded
 into **code-hunter** (`focus: dead-code`), `agent-surface-reviewer` re-specced
@@ -27,7 +27,7 @@ as the cross-file **surface-reviewer**; earlier folds: `worktree-regression-chec
 | **surface-reviewer** | Cross-file review of a SET of agent-surface units (skills, cards, hooks, rules, settings, AGENTS.md sections): extracts every claim unit A makes about unit B and tests it against B (`--help`, anchors, the hook's pinned test, WebFetch for a host-doc claim), flags one-home collisions and pointer cycles, writes a ≤ 60-line report to `scratch/**.md` (`tools/hooks/scratch-md-only.sh`; no Bash writes) and returns `VERDICT` + `CLAIM` rows; `retest <old report>` adds BEFORE/AFTER. |
 | **session-reader** | The orchestrator's read of its worker sessions: `get_session` / `list_events` (the four read tools of claude-code-remote, nothing that sends or steers), saved pages digested by `session-transcript.mjs` (`--digest`, `--tally agents` for the lsp / grep / browser split per subagent type). Haiku; returns `SESSION` / `METHODS` rows. |
 | **finding-verifier** | Re-reads up to 15 `file:line — claim` rows on the current tree and returns `CONFIRMED / STALE / REFUTED / NEEDS-BROWSER` with evidence, then `refuted: k/N stale: k/N`. Run it before acting on any hunt, survey, review or audit finding; never fixes. A workflow's verifier schema carries `needsBrowser` so a renderer/HUD claim is reported, not refuted. |
-| **pr-reviewer** | Advisory read of ONE code PR (js/, css/, index.html, sw.js) before the ready flip (skill `steward` §Land): the diff, the linked issue's Done-when, the groups and specs `pick-tests.mjs` / `select-specs.mjs` route to it; returns ≤ 10 `FINDING` rows (`file:line — claim — why — test`), each `blocker-candidate` or `nit`, then `findings: n`. Read-only (`readonly-bash.sh`), sonnet; never edits, labels, comments on GitHub or starts a browser. Calibration: `docs/notes/PR-REVIEWER-CALIBRATION-2026-11-24.md`. |
+| **pr-reviewer** | Advisory read of ONE code PR (js/, css/, index.html, sw.js) before the ready flip (skill `steward` §Land): the diff, the linked issue's Done-when, the groups and specs `pick-tests.mjs` / `select-specs.mjs` route to it; returns ≤ 10 `FINDING` rows (`file:line — claim — why — test`), each `blocker-candidate` or `nit`, then `findings: n`. Read-only (`readonly-bash.sh`), sonnet; never edits, labels, comments on GitHub or starts a browser. Calibration: `docs/archive/notes/PR-REVIEWER-CALIBRATION-2026-11-24.md`. |
 | **gardener** | Structure survey of ONE `js/` slice for skill `gardener` (copied helpers, coupling through `G`, a file doing many jobs), one per slice in parallel. Its `tools:` list leads with the apex-lsp tools and every JS-symbol number in its ≤ 12 `FINDING` rows cites the LSP query behind it; Grep only for text shapes; ends `tools used: lsp <n> · grep <m> · read <k>`. Read-only (`readonly-bash.sh`), sonnet; never a bug or perf hunt. |
 | **sentinel-pass** | ONE PR-sentinel reconcile inside the orchestrator's turn (skill `fleet` preloaded, its `references/sentinel.md` read): the PRs it names or the board's ownerless rows, read once with `sentinel-reconcile.mjs` / `pr-board.mjs`, returned as the skill's `RED` / `SENTINEL` lines plus `NEEDS-WATCH`. Read-only (`readonly-bash.sh`), sonnet; never subscribes, waits, sends or posts. |
 | **shepherd-pass** | ONE draft PR judged as the shepherd judges it (skill `fleet` preloaded, its `references/shepherd.md` read): same-head review check, the diff or body review, ready-gate and merge-gate read-only; returns `FINDING` rows and `VERDICT SHIP\|NO-SHIP`. Read-only (`readonly-bash.sh`), inherits the model; never ships, adopts, labels, comments or pushes. |
@@ -48,7 +48,7 @@ definition, a caller, a fan-in, "unused") cites the apex-lsp call that shows it,
 e.g. `lsp references G.setupCam → 3 files`. A grep on that name is the
 cross-check for text consumers (HTML ids, `__apex` hooks, string lookups,
 `tools/manifest.cjs`), not the evidence. The audit that set this
-(`docs/notes/AGENT-ROLES-2026-11-25.md`) counted 5 lsp calls in 390 subagent
+(`docs/archive/notes/AGENT-ROLES-2026-11-25.md`) counted 5 lsp calls in 390 subagent
 calls. A low lsp share on a JS slice is the signal; re-measure with
 `node tools/ci/session-transcript.mjs <pages> --tally agents`.
 

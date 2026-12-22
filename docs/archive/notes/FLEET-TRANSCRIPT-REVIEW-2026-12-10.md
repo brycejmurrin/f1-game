@@ -1,6 +1,8 @@
 # Fleet transcript review, 2026-12-10: where each role spends its time
 
-Kind: measurement · Re-measure-by: 2026-12-24
+Kind: measurement · Was due: 2026-12-24
+
+Archived 2026-12-21 (#14323), not re-measured: a finished one-off review. The figures keep their original date.
 
 TASK fleet-transcript-review (Bryce's ask, 2026-12-10 ~20:20Z: pull transcripts from sessions and their subagents,
 review how workers, sentinels, orchestrators and reviewers work, where they wait, what should be a skill or a script,

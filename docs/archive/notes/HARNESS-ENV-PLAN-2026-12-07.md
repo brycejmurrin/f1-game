@@ -2,7 +2,9 @@
 
 Summary: plan (nothing applied) for the fleet's cloud environments, their variables and setup scripts, and the routes to Cursor, Grok, Codex and the second Claude account; 9 decisions for Bryce
 
-Kind: plan · Re-measure-by: 2026-12-21
+Kind: plan · Was due: 2026-12-21
+
+Archived 2026-12-21 (#14323), not re-measured: the plan was answered on 2026-12-07 (§Decisions taken) and nothing cites it. The figures keep their original date.
 
 Ask: Bryce, 2026-12-07 19:56Z: "So with this info let's use a fable planning session for fixing our environments
 cars setups connections to other harnesses". Written by a planner session in environment W

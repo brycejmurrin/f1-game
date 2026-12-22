@@ -2,11 +2,20 @@
 
 Summary: the GPU census can now fail a forced ULTRA or EXTREME run when a feature that level turns on did not actually run on the real Metal GPU, instead of reading green on gpuErrors=0 alone.
 
-Kind: design · Re-measure-by: 2026-12-20
+Kind: design · Re-measure-by: 2027-03-01
+
+**Re-checked 2026-12-21 on tip 601436bb: built, and it has run on the real GPU.** The §6 diff is in `gpu-census.yml`
+(the `detail` input), and `TIER_SKIPS` still holds only `lampShadows`. Five dispatched runs at `gfxDetail=2` between
+11-20 and 11-21 (44758039522, 44779524723, 44838753422 by day; 44779536798, 44838765419 at night) printed `GATED`
+and no `DID NOT RUN` or `GATE OFF` row. `superSample` read `ran` on the runner; `hdrOut` had no signal (no HDR display);
+at night `gtao` and `ssaoHi` had none (no AO pass in the last frame) while `lampShadows` ran. Those runs held the extras on
+(`gfxHoldExtras=1`), so they prove that the features build, not that they hold frame rate. The six track features and
+`garageHi` / `crewHi` still have no signal. `GfxQuality.FEATURES` has since gained `closeLayers` and `wearMask`, which are
+not in the §2 table. No newer run at detail 1 or 2 was found among the last 30 dispatches.
 
 Asked by Bryce 2026-11-20 ("implement the test"), a follow-up to #5951 and
 [DESKTOP-GRAPHICS-TIERS-2026-11-20](DESKTOP-GRAPHICS-TIERS-2026-11-20.md). Evidence class: `read` plus node tests;
-no GPU here, so the gate itself has not run on a runner yet (see §5).
+no GPU here. Written before the gate's first run (results above).
 
 ## 1. The gap
 Run 44714645589 (macos-latest, monza, `ls apex26.gfxDetail=2`) reported `webgpu phase=done ok=true gpuErrors=0`,
@@ -76,13 +85,13 @@ would also share the `nightly` concurrency group, which cancels in progress. Doi
 two crons apart in the gate (`github.event.schedule`) and giving the EXTREME leg its own group. Until then, dispatch
 the two runs above when a tier changes.
 
-## 5. Unverified
+## 5. Unverified on 2026-11-20 (the first item is answered above)
 - No census has run with the gate: the first EXTREME dispatch may show `no signal` rows where a surface reads
   differently on the runner (e.g. `superSample` if the headless DPR exceeds 1.25), or a real silent fallback.
 - `raysHi`, `ssaoHi`/`gtao` and `ssrHi` read only the LAST presented frame; a base pass that the scene skipped that
   frame reads null, not false.
 
-## 6. The workflow diff (main applies it; workers cannot edit `.github/`)
+## 6. The workflow diff (applied; kept as the record)
 ```diff
 --- a/.github/workflows/gpu-census.yml
 +++ b/.github/workflows/gpu-census.yml

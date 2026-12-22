@@ -1,5 +1,5 @@
 // @doc Shared iPhone 15 screen and viewport sizes, native resolution, DPR, safe-area insets and saved settings.
-// bryce-phone.mjs — the owner's iPhone as an emulation recipe, in one place (2026-11-10, docs/notes/TOOLING-HUNT-2026-11-09.md).
+// bryce-phone.mjs — the owner's iPhone as an emulation recipe, in one place (2026-11-10, docs/archive/notes/TOOLING-HUNT-2026-11-09.md).
 //
 // The shared device record keeps viewport units, capture density and safe areas consistent across UI tools.
 //

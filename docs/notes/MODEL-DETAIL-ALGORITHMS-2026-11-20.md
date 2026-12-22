@@ -2,11 +2,25 @@
 
 Summary: Ranked techniques for giving the procedural car, wheels, cockpit, props and trees more visible detail on desktop WebGPU without authored models, with algorithm steps, pitfalls and sources.
 
-Kind: research · Re-measure-by: 2026-12-20
+Kind: research · Re-measure-by: 2027-03-01
+
+**Status, re-checked 2026-12-21 on tip 601436bb (code read; the web sources were not re-read, no cost measured).**
+Ranks refer to the §1 table.
+
+| Rank | On the tip |
+|---|---|
+| 1 loft UVs | built for the EXTREME hero body (`CarGeometry.loftUv`) |
+| 2 edge bevels | built for the hero car (`MeshDetail.bevel`, called from `js/car/car-hero.js`) |
+| 3 procedural micro-detail, 6 paint and anisotropy | built in `js/render/three/tsl-carsurf.js` (`carSurf`): panels, fasteners, tyre, twill anisotropy, flakes |
+| 4 subdivision, 7 simplified LODs | `MeshDetail` has its own Loop / Butterfly `subdivide` and a `simplify` (no meshoptimizer); no car code calls either |
+| 9 parallax | built for gravel only (`tsl-lit.js`, `matDetail`) |
+| 5 baked AO, 10 meshlets, 11 impostors, 12 `DecalGeometry`, 13 dual contouring | no code found |
+
+The rest of this note is the November research and still serves as the list for what is unbuilt.
 
 Companion to [DESKTOP-GRAPHICS-TIERS-2026-11-20](DESKTOP-GRAPHICS-TIERS-2026-11-20.md) (§4 Phase 4 proposes an
-authored hero car; this note is the procedural alternative and the shading work that helps either path). Nothing
-here is built or measured. **Evidence class: `read` + `web`.** A claim marked *unverified* has one secondary source
+authored hero car; this note is the procedural alternative and the shading work that helps either path). When written,
+nothing here was built or measured. **Evidence class: `read` + `web`.** A claim marked *unverified* has one secondary source
 or a forum figure; every cost below is an estimate for the laptop bench, not a measurement (no GPU here).
 
 What the code already does, so the ranking starts from the right place (read on this branch):
