@@ -33,11 +33,11 @@ test("Vegas Thumb Drill: start from LEARN, cue, lap summary, RETRY LAP, and the 
   await page.evaluate(() => { window.__apex.headless(true); window.__apex.jump(0.978, 45, 0); });
   await page.keyboard.down("ArrowUp");
   await page.keyboard.down("ArrowLeft");
-  await page.waitForFunction(() => window.__apex.physState().s < 1000, null, { polling: 50, timeout: 60000 });
+  await expect.poll(() => page.evaluate(() => window.__apex.physState().s), { intervals: [50], timeout: 60000 }).toBeLessThan(1000);
   const card = page.locator("#thumb-drill-lap");
   await expect(card).toBeHidden();
   const hopT = await page.evaluate(() => { window.__apex.jump(0.5, 45, 0); return window.__apex.obs().raceT; });
-  await page.waitForFunction((t) => window.__apex.obs().raceT > t + 0.6, hopT, { polling: 50, timeout: 60000 });
+  await expect.poll(() => page.evaluate(() => window.__apex.obs().raceT), { intervals: [50], timeout: 60000 }).toBeGreaterThan(hopT + 0.6);
   await page.evaluate(() => { window.__apex.jump(0.978, 45, 0); });
   await expect(card).toBeVisible({ timeout: 60000 });
   await page.keyboard.up("ArrowLeft");

@@ -11,6 +11,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { bootLazy } from "../helpers/drill-boot.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 const require = createRequire(import.meta.url);
@@ -427,7 +428,7 @@ function drivenDrill({ s = 5669, total = 6209 } = {}) {
     }
     return false;
   }
-  const best = () => vm.runInNewContext("ThumbTrainer.readBest().track || {}", sb);
+  const TT = vm.runInNewContext("ThumbTrainer", sb), best = () => TT.readBest().track || {};
   // RESTART as game.js stages it: new cars and coach.reset() while the state is still "race" and the clock is stopped.
   function restart() {
     G.player = { s: 0, speed: 0 }; coach.active = false; coach.world = null; coach.marks.length = 0;
@@ -501,9 +502,8 @@ test("reversing over the line and driving T17 again is no whole lap: the clock n
 });
 
 test("the real game: RESTART re-arms practice, so laps stay off the Time Trial board, and RETRY LAP moves the car (#14486 R5)", async () => {
-  const g = await require("../../tools/lib/game-vm.cjs").createGame({ track: "vegas" });
+  const g = await bootLazy({ track: "vegas" }, ["js/ui/thumb-trainer.js", "js/learn-drills/registry.js", "js/learn-drills/thumb-drill.js"]);
   try {
-    for (const rel of ["js/ui/thumb-trainer.js", "js/learn-drills/registry.js", "js/learn-drills/thumb-drill.js"]) vm.runInContext(src(rel), g.ctx, { filename: absSrc(rel) });
     const TD = vm.runInContext("ThumbDrill", g.ctx), G = g.G;
     let clock = g.sandbox.performance.now();
     const pump = (n) => { for (let i = 0; i < n; i++) g.pumpFrame(clock += 50); };
