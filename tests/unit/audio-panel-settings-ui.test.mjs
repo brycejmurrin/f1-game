@@ -391,6 +391,22 @@ test("ENGINE TONE characterization: stored tone restores, then sliders, layers, 
   assert.deepEqual(s4.sliders["as-t-range"], ["110", "130"]);
 });
 
+test("a tone slider drag repaints only its readout; the full sync runs once, when the profile flips to custom", () => {
+  const h = bootTonePanel();
+  h.panel.init();
+  h.wired.get("as-p").write("broadcast");
+  const rowPaints = () => h.paints.filter(([el]) => el === h.dom.byId("as-p")).length;
+  const pitch = h.dom.byId("as-t-pitch");
+  const drag = (v) => { const n = rowPaints(); pitch.value = v; pitch.oninput(); return rowPaints() - n; };
+  assert.equal(drag("40"), 1, "the flip to custom syncs the whole panel once");
+  assert.equal(h.snap().paint[1], "custom");
+  assert.equal(h.snap().note, "Your own tune. RESET returns to your team's engine sound.");
+  assert.equal(drag("41"), 0);
+  assert.equal(drag("42"), 0);
+  assert.equal(h.dom.byId("as-t-pitch-v").textContent, "102");
+  assert.equal(pitch.getAttribute("aria-valuetext"), "102%");
+});
+
 test("Kerb pitch persists independently of level and resets with the sound profile", () => {
   const h = bootTonePanel();
   h.panel.init();
