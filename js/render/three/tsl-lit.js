@@ -305,6 +305,7 @@
     // bleed). volW/glareW are godray/glow-pass fields — not consumed here.
     // dir.w = LIVE-ONLY (LampBake.liveOnlyAt: a lamp left out of the bake, so
     // it gets no step-aside); a vec3 array pads to vec4 anyway, so it is free.
+    const MD_HEX_IDS = [8, 9, 11, 16];   // the hex-tiled MAT ids (mdHex)
     const lampPos = Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3());
     const lampCol = Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3());
     const lampDir = Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0, -1, 0, 0));
@@ -315,7 +316,7 @@
     // updateFrame's fallback MUST mirror TUNE_DEFS (the `frame` contract in js/render/gfx.js).
     U.matTexMix = uniform(1.0);
     U.matTexScale = uniformArray(Array(17).fill(0));
-    if (ctx.detail && ctx.detail.matDetail) U.matTexMean = uniformArray(Array.from({ length: 14 }, () => new THREE.Vector4()));   // per slot: setMaterialMaps
+    if (ctx.detail && ctx.detail.matDetail) for (const id of MD_HEX_IDS) U[`matMean${id}`] = uniform(new THREE.Vector4());   // setMatMeans; four members of the shared block, not a uniformArray: each array is a binding, and WebGPU's default limit is 12 per stage
     U.lampCol = uniformArray(lampCol);
     U.lampDir = uniformArray(lampDir);
     U.lampGeo = uniformArray(lampGeo);
@@ -1141,7 +1142,7 @@
      * decided in tlx.js, passed as ctx.detail.matDetail). Absent, nothing below is built and the two functions above
      * are the program, byte for byte. On, the fragment calls the *Hd pair instead:
      *   a. stochastic hex tiling (Mikkelsen, JCGT 2022) on the ground layers in MD_HEX: three taps at hash-offset
-     *      copies on a triangle grid, colour blended variance-preserving about the layer mean (its deepest mip),
+     *      copies on a triangle grid, colour blended variance-preserving about the layer mean (setMatMeans),
      *      normals blended as derivatives. Tiles are offset, not rotated, so the derivatives need no rotation back;
      *   b. biplanar (z,y)/(x,y) blending on wall-like layers instead of the hard x-or-z plane switch;
      *   c. a close-range detail normal: the same layer at MD_DETAIL_FREQ x the frequency, gone by 15 m;
@@ -1307,7 +1308,7 @@
           const [ta, tb] = mdBiTaps(matAlbedoNode, bw, wp, dpx, dpy, sc, layer);
           t.assign(ta.mul(bw.x).add(tb.mul(bw.y)));
         }).ElseIf(mdHex(mid), () => {
-          const mean = U.matTexMean.element(layer).toVar();
+          const mean = select(mid.equal(8.0), U.matMean8, select(mid.equal(9.0), U.matMean9, select(mid.equal(11.0), U.matMean11, U.matMean16))).toVar();
           const dv = mdHexSum(vec4(0.0).toVar(), matAlbedoNode, (a) => a.sub(mean), hxW, hxA, hxB, wp.xz.div(sc), dpx.xz.div(sc), dpy.xz.div(sc), layer);
           t.assign(clamp(mean.add(dv.mul(mdVarScale(hxW))), 0.0, 1.0));
         }).Else(() => {
@@ -3361,13 +3362,13 @@
     // The hex layers' mean texel (0..1), read here because the bytes are dropped after the first upload; kept per texture.
     const _matMeans = new WeakMap();
     function setMatMeans(tex) {
-      const { data, width: n } = tex.image || {}, means = _matMeans.get(tex) || (data ? [8, 9, 11, 16].map((id) => {
+      const { data, width: n } = tex.image || {}, means = _matMeans.get(tex) || (data ? MD_HEX_IDS.map((id) => {
         const m = [0, 0, 0, 0], at = Assets.MAT_SLOT[id] * n * n * 4;
         for (let i = 0; i < n * n * 4; i++) m[i & 3] += data[at + i];
-        return [Assets.MAT_SLOT[id], m.map((x) => x / (n * n * 255))];
+        return m.map((x) => x / (n * n * 255));
       }) : []);
       _matMeans.set(tex, means);
-      for (const [slot, m] of means) U.matTexMean.array[slot].fromArray(m);
+      means.forEach((m, i) => U[`matMean${MD_HEX_IDS[i]}`].value.fromArray(m));
     }
     // Adopt a loaded asset pack (js/render/shared/assets.js). The texture nodes were
     // bound to the placeholders at factory time, so — exactly like setEnvCube
@@ -3376,7 +3377,7 @@
     // a material has a baked layer, so clearing them is what turns the feature
     // back off; passing a falsy `maps` does precisely that.
     function setMaterialMaps(maps) {
-      if (matAlbedoNode && maps && maps.albedo) { matAlbedoNode.value = maps.albedo; if (U.matTexMean) setMatMeans(maps.albedo); }
+      if (matAlbedoNode && maps && maps.albedo) { matAlbedoNode.value = maps.albedo; if (U.matMean8) setMatMeans(maps.albedo); }
       if (matNormalNode && maps && maps.normal) matNormalNode.value = maps.normal;
       // uniformArray exposes its backing store as .array (three r187).
       const store = U.matTexScale.array;

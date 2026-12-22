@@ -280,7 +280,11 @@ test("#14445 layer means: setMaterialMaps fills them from the pack bytes, per sl
   const { lit, fs: src } = await build({ detail: { matDetail: true } }, "wgsl");
   const base = await build({}, "wgsl"), levels = (p) => p.split("textureSampleLevel(").length;
   assert.equal(levels(src), levels(base.fs), "matDetail adds no explicit-level tap (it was the deepest mip, per fragment)");
-  assert.equal(base.lit.uniforms.matTexMean, undefined, "not built below EXTREME");
+  assert.equal(base.lit.uniforms.matMean8, undefined, "not built below EXTREME");
+  // Each uniformArray is its own binding; WebGPU's default maxUniformBuffersPerShaderStage is 12 and tlx.js asks for no more.
+  const ubos = (p) => p.split("var<uniform>").length - 1;
+  assert.ok(ubos(base.fs) > 0, "the count reads real bindings");
+  assert.equal(ubos(src), ubos(base.fs), "matDetail adds no uniform-buffer binding");
   const n = 4, slots = [8, 9, 11, 16].map((id) => Assets.MAT_SLOT[id]);
   const pack = (seed) => {
     const data = new Uint8Array(n * n * 4 * Assets.MAT_SLOTS).map((_, i) => (i * seed + (i >> 6) * 17) % 256);
@@ -291,7 +295,7 @@ test("#14445 layer means: setMaterialMaps fills them from the pack bytes, per sl
     for (let i = 0; i < n * n; i++) sum += t.image.data[(s * n * n + i) * 4 + c];
     return sum / (n * n * 255);
   }));
-  const got = () => slots.map((s) => lit.uniforms.matTexMean.array[s].toArray());
+  const got = () => [8, 9, 11, 16].map((id) => lit.uniforms[`matMean${id}`].value.toArray());
   const near = (a, b) => a.flat().forEach((x, i) => assert.ok(Math.abs(x - b.flat()[i]) < 1e-9, `mean ${i}: ${x} vs ${b.flat()[i]}`));
   const a = pack(7), b = pack(31), wa = want(a), wb = want(b);
   assert.notDeepEqual(wa, wb);
