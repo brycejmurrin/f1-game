@@ -49,7 +49,26 @@ export async function enterMonza(p, timeout = 40000, laps = null) {
   if (!live) await p.evaluate(() => { const c = document.getElementById("game-soft"); if (c) c.getContext("2d")?.clearRect(0, 0, c.width, c.height); });
   if (!live) await p.evaluate(async (n) => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier", laps: n }); }, laps);
   await p.waitForFunction(() => window.__apex.info().track === "monza", null, { polling: 100, timeout });
+  await p.evaluate(restoreCamera);
   return !live;
+}
+
+// A portrait phone shows "Rotate to landscape to race" and the race stays paused behind it, so a HUD moment or a tuner
+// never arrives. Say so at once instead of after a 15-30 s wait per cell (#14311).
+const rotateGateUp = () => document.getElementById("rotate-device")?.getAttribute("aria-hidden") === "false";
+async function enterRunningMonza(p, laps = null) {
+  await enterMonza(p, 40000, laps);
+  if (await p.evaluate(rotateGateUp)) throw new Error("the rotate-to-landscape gate holds the race paused in this viewport");
+}
+
+// A CAMERA TUNER tab is a real camera pick, saved and kept across races. keepCamera() notes the camera before the first
+// tab cell changes it; enterMonza puts it back for every later race cell. sessionStorage: a reset may reload the page.
+function keepCamera() {
+  if (!sessionStorage.getItem("mmCamera")) sessionStorage.setItem("mmCamera", window.__apex.camera().mode);
+}
+function restoreCamera() {
+  const was = sessionStorage.getItem("mmCamera");
+  if (was && window.__apex.camera().mode !== was) window.__apex.camera(was);
 }
 
 // THE PLAYER'S PAUSE DOOR (#13925 m1): the HUD's own pause button (#pausebtn,
@@ -323,6 +342,14 @@ async function openPhotoStudio(p, source) {
   }
 }
 
+// PLACE YOUR CAR's rows, on screen: #14390 folds the group into a closed <details>; before that it is a plain section.
+async function openStudioCarGroup(p) {
+  const shut = await p.evaluate(() => { const d = document.getElementById("ps-group-car"); return !!d && d.tagName === "DETAILS" && !d.open; });
+  if (!shut) return;
+  await p.click("#ps-group-car > summary");
+  await p.waitForFunction(() => document.getElementById("ps-group-car").open, null, { polling: 100, timeout: 5000 });
+}
+
 // THE RACE HUD'S OWN MOMENTS (#14310): a flag, the gantry, the pit cue, the weather. Each row is
 // [id, name, setup, shown, extra]. `setup` drives the race with __apex; `shown` is polled until the PLAYER can see the
 // moment (never: it times out and throws) and asked again just before the shot (menu-capture captureOpenScreen).
@@ -366,6 +393,22 @@ const RACE_HUD = [
     { then: () => { window.__apex.setTimeOfDay("night"); }, scene: 5, canvas: true }],
 ];
 
+// The player's retirement and the three post-flag beats (#14311): each is its own root over a finished or running race.
+// A beat advances on wall time (parc 8 s, podium 6.5 s): `shown` is asked again before the shot, so a late one throws.
+const rootUp = (sel) => {
+  const el = document.querySelector(sel), results = document.getElementById("results");
+  return !!el && !el.hidden && el.getClientRects().length > 0 && results.hidden;
+};
+const beatRow = (id, name, beat) => ["ceremony-" + id, name, () => { window.__apex.go(); window.__apex.setLap(3); }, rootUp,
+  // {ceremony: true}: a plain finishRace() goes straight to #results and the seek returns false.
+  { want: "#ceremony-" + id, then: (b) => { window.__apex.finishRace({ ceremony: true }); window.__apex.ceremony(b); }, arg: beat }];
+const FINISH = [
+  ["racehud-retired", "retired", parkOut, rootUp, { want: "#retired-card", then: () => { window.__apex.retire(); } }],
+  beatRow("cooldown", "cooldown lap", "cooldown"),
+  beatRow("parc", "parc fermé", "parcFerme"),
+  beatRow("podium", "podium", "podium"),
+];
+
 // The live cells hudtouch, hudbuttons and hudmanual pick steering and gears in SETTINGS, and the choice outlives their race.
 // keepControls() notes the page's own picks before the first change; restoreControls() puts them back for a race HUD cell.
 function keepControls() {
@@ -382,7 +425,7 @@ const hudFitted = (p) => p.waitForFunction(() => { const s = window.__apex.hudFi
   null, { polling: 50, timeout: 30000 });
 
 async function openRaceHud(p, setup, shown, { want = null, then = null, arg = null, laps = null, hold = false, scene = 0 }) {
-  await enterMonza(p, 40000, laps);
+  await enterRunningMonza(p, laps);
   await p.evaluate(restoreControls);
   await p.evaluate(setup);
   if (then) { await hudFitted(p); await p.evaluate(then, arg); }
@@ -403,6 +446,48 @@ async function openRaceHud(p, setup, shown, { want = null, then = null, arg = nu
   await settle(p);
 }
 
+// A visual tuner over a live race: pause → SETTINGS → DISPLAY → ADVANCED VISUALS → its button.
+async function openTuner(p, button, root) {
+  await enterRunningMonza(p);
+  await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
+  // Open SETTINGS through the app's own door (pause -> SETTINGS), not by
+  // forcing `hidden = false`. The screen keeps internal state, and a cell
+  // that had already opened it left that state saying "open" while the
+  // between-cell reset hid the element — so the next click on a panel button
+  // did nothing at all. Every tuner cell in the sweep skipped from that, and
+  // in isolation they all passed, which is what made it look like a route bug.
+  await openPause(p);
+  await p.evaluate(() => document.getElementById("pm-settings")?.click());
+  await p.waitForFunction(() => !document.getElementById("pmsettings").hidden, null, { polling: 100, timeout: 15000 });
+  await openVisualTuner(p, button);
+  // waitForSelector requires VISIBILITY, and the panel is un-hidden a frame
+  // before its rows are built, so it has a zero box at that instant. Wait on
+  // the attribute instead, then let the layout settle.
+  await p.waitForFunction((sel) => !document.querySelector(sel).hidden, root, { polling: 100, timeout: 15000 });
+  await settle(p);
+}
+
+// One tab of an open tuner, pressed and selected with a visible row in the panel it controls.
+async function pickTunerTab(p, tab) {
+  await p.evaluate((id) => { const t = document.getElementById(id); if (t && t.getAttribute("aria-selected") !== "true") t.click(); }, tab);
+  await p.waitForFunction((id) => {
+    const t = document.getElementById(id), panel = t && document.getElementById(t.getAttribute("aria-controls"));
+    return !!panel && t.getAttribute("aria-selected") === "true"
+      && [...panel.querySelectorAll(".adv-item")].some((r) => r.getClientRects().length > 0);
+  }, tab, { polling: 100, timeout: 15000 });
+  await settle(p);
+}
+
+// The LIGHTING tuner's groups after the first, as the panel's tab slugs (js/lighting/tuner-panel.js ltSlug). The panel
+// keeps its last tab for the rest of the boot, so every cell picks its own: the base cells always show the first group.
+const LIGHTING_GROUPS = ["ambient-bounce", "shadows", "lamps", "night-glow-bloom", "atmosphere", "road-reflections", "car",
+  "sky-weather", "image-colour", "fx"];
+async function openLightingTuner(p, slug = "sun-moon") {
+  await openTuner(p, "pm-lighting", "#lighting");
+  await pickTunerTab(p, "lt-tab-" + slug);
+}
+const CAMERA_TABS = ["chase", "cockpit", "tcam"];
+
 // `race` marks a screen that leaves the title for an in-race layer. menu-capture's
 // `orderScreens` sweeps those last, so no menu cell starts from a race (#11493):
 //   true   — the survey HUD fakes a race (no build);
@@ -413,7 +498,7 @@ export const SCREENS = [
   { id: "photostudio", name: "Photo Studio", root: "#photo-studio", open: (p) => openPhotoStudio(p, "home") },
   // The circuit subject: PLACE YOUR CAR (◀ circuit position ▶, #6397) shows only with a car on the track.
   { id: "photostudiocircuit", view: "#ps-group-car", name: "Photo Studio — circuit", root: "#photo-studio",
-    open: (p) => openPhotoStudio(p, "home-track") },
+    open: async (p) => { await openPhotoStudio(p, "home-track"); await openStudioCarGroup(p); } },
   { id: "title", name: "Title / main menu", root: "#overlay", open: async () => {} },
   { id: "select", name: "Circuit select", root: menuDoor("select").root, mapAxis: true, open: async (p, circuit) => {
       await p.click(menuDoor("select").firstClick); await p.waitForSelector("#select:not([hidden])", { timeout: 15000 });
@@ -544,6 +629,8 @@ export const SCREENS = [
   // Before the results cells, so a flag, a wet track or a night sky that outlived its race would show there.
   ...RACE_HUD.map(([id, name, setup, shown, extra]) => ({ id, race: "tail", canvas: !!extra.canvas, name: "In-race HUD — " + name,
     root: "#hud", shown, shownArg: extra.want ?? null, open: async (p) => { await openRaceHud(p, setup, shown, extra); } })),
+  ...FINISH.map(([id, name, setup, shown, extra]) => ({ id, race: "tail", name: "End of the race — " + name,
+    root: extra.want, shown, shownArg: extra.want, open: async (p) => { await openRaceHud(p, setup, shown, extra); } })),
   { id: "results", race: "tail", name: "Results", root: "#results", open: async (p) => {
       await enterMonza(p);
       await p.evaluate(() => { window.__apex.go(); window.__apex.setLap(3); window.__apex.finishRace(); });
@@ -725,45 +812,9 @@ export const SCREENS = [
   { id: "dataschedule", view: "#dh-tab-schedule", name: "Data hub — schedule", root: "#datahub", open: async (p) => {
       await openDataTab(p, "schedule"); } },
 
-  { id: "lightingtuner", race: "live", name: "Lighting tuner", root: "#lighting", open: async (p) => {
-      await enterMonza(p);
-      await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
-      // Open SETTINGS through the app's own door (pause -> SETTINGS), not by
-      // forcing `hidden = false`. The screen keeps internal state, and a cell
-      // that had already opened it left that state saying "open" while the
-      // between-cell reset hid the element — so the next click on a panel button
-      // did nothing at all. Every tuner cell in the sweep skipped from that, and
-      // in isolation they all passed, which is what made it look like a route bug.
-      await openPause(p);
-      await p.evaluate(() => document.getElementById("pm-settings")?.click());
-      await p.waitForFunction(() => !document.getElementById("pmsettings").hidden,
-        null, { timeout: 15000 });
-      await openVisualTuner(p, "pm-lighting");
-      // waitForSelector requires VISIBILITY, and the panel is un-hidden a frame
-      // before its rows are built, so it has a zero box at that instant. Wait on
-      // the attribute instead, then let the layout settle.
-      await p.waitForFunction(() => !document.querySelector("#lighting").hidden, null, { timeout: 15000 });
-      await settle(p); } },
+  { id: "lightingtuner", race: "live", name: "Lighting tuner", root: "#lighting", open: (p) => openLightingTuner(p) },
 
-  { id: "cameratuner", race: "live", name: "Camera tuner", root: "#camtune", open: async (p) => {
-      await enterMonza(p);
-      await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
-      // Open SETTINGS through the app's own door (pause -> SETTINGS), not by
-      // forcing `hidden = false`. The screen keeps internal state, and a cell
-      // that had already opened it left that state saying "open" while the
-      // between-cell reset hid the element — so the next click on a panel button
-      // did nothing at all. Every tuner cell in the sweep skipped from that, and
-      // in isolation they all passed, which is what made it look like a route bug.
-      await openPause(p);
-      await p.evaluate(() => document.getElementById("pm-settings")?.click());
-      await p.waitForFunction(() => !document.getElementById("pmsettings").hidden,
-        null, { timeout: 15000 });
-      await openVisualTuner(p, "pm-camtune");
-      // waitForSelector requires VISIBILITY, and the panel is un-hidden a frame
-      // before its rows are built, so it has a zero box at that instant. Wait on
-      // the attribute instead, then let the layout settle.
-      await p.waitForFunction(() => !document.querySelector("#camtune").hidden, null, { timeout: 15000 });
-      await settle(p); } },
+  { id: "cameratuner", race: "live", name: "Camera tuner", root: "#camtune", open: (p) => openTuner(p, "pm-camtune", "#camtune") },
 
   // The FLYBY SHOT EDITOR, reached the same way and for the same reason: it is
   // the third panel in DISPLAY -> ADVANCED VISUALS and shares the docked-sheet
@@ -771,16 +822,7 @@ export const SCREENS = [
   // rows are the tallest of the three (four poses x nine sliders behind one
   // anchor picker each), which makes it the worst case for the short-viewport
   // scroll rung rather than a duplicate of the camera tuner's cell.
-  { id: "flybyeditor", race: "live", name: "Flyby shot editor", root: "#flyby", open: async (p) => {
-      await enterMonza(p);
-      await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
-      await openPause(p);
-      await p.evaluate(() => document.getElementById("pm-settings")?.click());
-      await p.waitForFunction(() => !document.getElementById("pmsettings").hidden,
-        null, { timeout: 15000, polling: 100 });
-      await openVisualTuner(p, "pm-flyby");
-      await p.waitForFunction(() => !document.querySelector("#flyby").hidden, null, { timeout: 15000, polling: 100 });
-      await settle(p); } },
+  { id: "flybyeditor", race: "live", name: "Flyby shot editor", root: "#flyby", open: (p) => openTuner(p, "pm-flyby", "#flyby") },
 
   // ---- THE LIGHTING TUNER WHILE FLYING, a DIFFERENT LAYOUT, not a mood ----
   //
@@ -813,14 +855,7 @@ export const SCREENS = [
   // trap the skip counting documents.
   { id: "lightingtunerfly", race: "live", name: "Lighting tuner — free camera", root: "#lighting",
     open: async (p) => {
-      await enterMonza(p);
-      await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
-      await openPause(p);
-      await p.evaluate(() => document.getElementById("pm-settings")?.click());
-      await p.waitForFunction(() => !document.getElementById("pmsettings").hidden, null, { timeout: 15000 });
-      await openVisualTuner(p, "pm-lighting");
-      await p.waitForFunction(() => !document.querySelector("#lighting").hidden, null, { polling: 100, timeout: 15000 });
-      await settle(p);
+      await openLightingTuner(p);
       // The panel's own FREE CAMERA button, which is what a player presses.
       await p.evaluate(() => document.getElementById("pc-toggle")?.click());
       await p.waitForFunction(() => document.body.classList.contains("photo-mode"),
@@ -936,6 +971,27 @@ export const SCREENS = [
 
   ...LIVERY_AREAS.map((area) => ({ id: "garagelivery-" + area, view: "#cs-liv-pane-" + area, name: "Livery editor — " + area,
     root: "#carsetup", open: async (p) => { await openLiveryArea(p, area); } })),
+
+  // ---- the CAM picker and the tuners' other tabs (#14311) ----
+  { id: "racehud-campicker", race: "live", name: "In-race HUD — camera picker", root: "#campicker", open: async (p) => {
+      await enterRunningMonza(p);
+      await p.evaluate(() => {
+        window.__apex.go(); window.__apex.jump(0.2, 45); window.__apex.snapCam();
+        // The desktop door; on touch it is a long press on the same button.
+        document.getElementById("btn-cam").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      });
+      await p.waitForFunction(() => [...document.querySelectorAll("#campicker:not([hidden]) [role=menuitemradio]")]
+        .some((b) => b.getClientRects().length > 0), null, { polling: 100, timeout: 15000 });
+      await settle(p); } },
+
+  ...LIGHTING_GROUPS.map((slug) => ({ id: "lightingtuner-" + slug, race: "live", view: "#lt-tab-" + slug,
+    name: "Lighting tuner — " + slug.replace(/-/g, " "), root: "#lighting", open: (p) => openLightingTuner(p, slug) })),
+
+  ...CAMERA_TABS.map((mode) => ({ id: "cameratuner-" + mode, race: "live", view: "#ct-tab-" + mode,
+    name: "Camera tuner — " + mode, root: "#camtune", open: async (p) => {
+      await openTuner(p, "pm-camtune", "#camtune");
+      await p.evaluate(keepCamera);
+      await pickTunerTab(p, "ct-tab-" + mode); } })),
 ];
 
 export const OVERLAY_IDS = [
