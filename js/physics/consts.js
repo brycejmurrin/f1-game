@@ -77,7 +77,7 @@ window.PhysicsConsts = {
   // The pair keeps the grip at 45 m/s (notch 11), so lift-off, trail braking and the 60 m/s skidpad hold.
   DOWNFORCE: 1.88,     // extra grip fraction at VMAX (0 = no wings)
   DF_BOUND: 3,         // sanity ceiling the brake cue clamps DOWNFORCE to; keep it above DOWNFORCE
-  AI_WING_GRIP: 0.055,  // AI only: the wing's share of corner grip (docs/PHYSICS.md, #5791)
+  AI_WING_GRIP: 0.08,  // AI only: the wing's share of corner grip (docs/PHYSICS.md, #5791)
 
   X_VMAX_GAIN_LO: 0.055,  // top-speed gain at full X-mode, smallest wing
   X_VMAX_GAIN_HI: 0.155,  // ...and the biggest (more drag to shed)
@@ -272,7 +272,7 @@ window.PhysicsConsts = {
   // policy ceiling above) just under HARD's straight-line ceiling (ai 1.025 < 1.030, see there); HARD alone
   // corners past 1, at the player's grip. Mistakes (`err`) stay the third axis.
   DIFF: {
-    easy:   { ai: 0.95, band: 0.18, corner: 0.96, err: 3.5 },   // was ai 0.851, corner 0.93
+    easy:   { ai: 0.959, band: 0.18, corner: 0.95, err: 3.5 },   // was ai 0.851, corner 0.93; then 0.95, 0.96 (#14132: 7.4 % off the reference at Monza, 6.6 % at Red Bull Ring)
     // corner 0.995 (#8470, Bryce pick 2, c7394335278): the linked-esses line gain reached NORMAL more than HARD
     // (HARD sits power- and lag-limited through Ascari), closing Monza HARD->NORMAL to 1.14 %; 0.995 restores 1.54 %
     // (Red Bull Ring 1.90 %). Measured on tests/unit/ai-difficulty-pace-vm (0.99 overshot NORMAL's band).

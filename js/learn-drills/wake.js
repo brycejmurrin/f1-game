@@ -23,7 +23,7 @@ const WakeDrill = (function () {
   const WAKE_HOT = 0.5;      // "in the wake" for the time-in-wake metric
   // Grip retained, %. From 7 VM runs (tests/data/learn-drill-refs.json "wake", pinned by drill-wake-vm.test.mjs):
   // bronze = a centred follow, gold = 2 m (a car-width) to the side, silver = halfway; gold needs a clean run.
-  const MEDALS = Object.freeze({ bronze: 88.8, silver: 91.4, gold: 94, goldClean: true, allClean: true });   // an unclean run earns none, whatever its value (#11792)
+  const MEDALS = Object.freeze({ bronze: 87, silver: 90, gold: 93, goldClean: true, allClean: true });   // an unclean run earns none, whatever its value (#11792)
 
   const rivalOf = G => G.cars.find(c => c !== G.player) || null;
   const apexS = G => G.track.def.turns[TURN] * G.track.total;
@@ -146,7 +146,7 @@ const WakeDrill = (function () {
           "A car-width aside gets your grip back.",
         ],
         scoring: "Percent of grip retained. Every medal needs a clean run.",
-        tiers: { bronze: "88.8 % grip retained, clean", silver: "91.4 % grip retained, clean", gold: "94 % grip retained, clean" },
+        tiers: { bronze: "87 % grip retained, clean", silver: "90 % grip retained, clean", gold: "93 % grip retained, clean" },
       },
       setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "corner", sample, score, medals: MEDALS,

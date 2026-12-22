@@ -59,7 +59,7 @@ async function lap(track, teamId, arm) {
     }
     const mods = G.player.mods, tuning = A.tuning();
     const prof = A.trackProfile(480), total = A.world().track.lengthM, ds = total / prof.length;
-    const mu = 22 * (tuning.playerGrip || 1) * 0.8 * mods.cornering, brake = 22 * 0.8 * mods.braking;
+    const G0 = g.sandbox.PhysicsConsts.LAT_MAX, mu = G0 * (tuning.playerGrip || 1) * 0.8 * mods.cornering, brake = G0 * 0.8 * mods.braking;
     const vt = new Float64Array(prof.length);
     for (let i = 0; i < prof.length; i++) { const k = Math.abs(prof[i].k); vt[i] = k > 1e-5 ? Math.sqrt(mu / k) : 1e4; }
     for (let p = 0; p < 2; p++) for (let i = prof.length - 1; i >= 0; i--) {

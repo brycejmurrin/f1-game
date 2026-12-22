@@ -31,9 +31,9 @@ const children = (el) => el.children.flatMap((child) => [child, ...children(chil
 const named = (el, name) => children(el).find((child) => child.getAttribute("aria-label") === name);
 const inputEvent = (extra = {}) => ({ preventDefault() {}, stopPropagation() {}, ...extra });
 const predictions = [
-  { fuel: -0.10, wear: 1, crossing: null },
-  { fuel: -0.10, wear: 0.20, crossing: null },   // medium fuel −0.083 once the parked car is seated off the road (#11026 G410)
-  { fuel: -0.05, wear: 0.20, crossing: null },
+  { fuel: -0.07, wear: 1.1, crossing: null },   // the measured slopes at grip 18.25 / 1.88 and the retuned AI (#14132)
+  { fuel: -0.065, wear: 0.25, crossing: null },
+  { fuel: -0.035, wear: 0.20, crossing: null },
 ];
 
 test("a 10-lap drill race with your car on the AI, the player's car parked, wear real", () => {

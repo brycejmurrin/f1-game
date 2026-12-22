@@ -104,7 +104,7 @@ export const GRIP_RUNS = [
   { variant: "trail", script: "trail", args: [] },
   { variant: "free", script: "free", args: [] },
   ...[27, 31, 33].map((v) => ({ variant: "vline", script: "vline", args: [v] })),
-  ...[29, 33].flatMap((v) => [8, 16].map((sl) => ({ variant: "trail", script: "trail", args: [v, sl, 128] }))),
+  ...[29, 32].flatMap((v) => [8, 16].map((sl) => ({ variant: "trail", script: "trail", args: [v, sl, 128] }))),
 ];
 
 const floor1 = (v) => Math.floor(v + 1e-9);

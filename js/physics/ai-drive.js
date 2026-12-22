@@ -510,7 +510,7 @@ const AiDrive = (function () {
   const AI_DF = PC.DOWNFORCE || 1.3;   // PhysicsConsts.DOWNFORCE, one number (#7922); the literal: unit VMs load this file alone
   // `aero` scales the wing term. The YAW budget (yawScale) gets no wings: it is a lane-change smoothness
   // budget, and wings took ai-racecraft-vm's solo lateral jerk from 5.9 to 8.1 m/s² (cap 7.5).
-  const AERO_GRIP_K = PC.AI_WING_GRIP || 0.055;   // the literal: unit VMs (as AI_DF)
+  const AERO_GRIP_K = PC.AI_WING_GRIP || 0.08;   // the literal: unit VMs (as AI_DF)
   // THE AI aero-grip rule, one home (#7258; decision 7248-P2c A): setup-only (the wing's aeroLoad), no speed term —
   // the AI's speed term is AI_DF in lateralScale. The player's rule is speed-dependent (player-forces.js); the two
   // differ on purpose (docs/PHYSICS.md §AI aero grip). Bit-identical to the inline copies it replaced for a numeric load.

@@ -219,7 +219,7 @@ has no resolved setup falls back to 0.5 via `aeroLoadOf`. `AiDrive.houseStyle`
 reads `team.stats` (career `tdev` via `Career.teamStats` baked as `c.houseStats`),
 then seat 0 attacks / seat 1 holds; `ordersMul` stops #2 diving #1 and lets #1
 through. AI corner `vLim` scales with that same `aeroLoad` (±`AI_WING_GRIP`/2,
-±2.75 % at the catalog ends; it was ±8 % before #5791); harvest/overcharge maps shift `wantBoost`; hold cars mix less
+±4 % at the catalog ends; it was ±8 % before #5791); harvest/overcharge maps shift `wantBoost`; hold cars mix less
 racing line and may keep Z-mode. Player `mods.braking` now reaches `axEstTarget`
 so garage brakes spend the friction ellipse. Measured end to end:
 
@@ -250,7 +250,7 @@ That is the PLAYER's trade: the base top-speed cost is the aero part's
 `mods.speed`, and AI cars carry no part mods. So an AI car's X-mode reads the
 NEUTRAL wing (`xLoadOf` in `js/race/pace-math.js`: `human === false` → 0.5), and
 its wing buys only the `AI_WING_GRIP` corner share, sized so the same car alone at
-Monza is about 1 s a lap quicker at wing 1 than at wing 0 (it was 5.9 s, the
+Monza is about 0.7 s a lap quicker at wing 1 than at wing 0 (it was 5.9 s, the
 whole field 4-6 s wide from wing alone; #5791, Bryce's `decision: b`).
 `physState()` reports `aeroLoad`, `xVmaxGain`, `xDfLoss`, `vmaxNow`, `aeroGrip`
 and `aeroDf`, so none of this has to be read out of `updateCar` again.
@@ -264,7 +264,7 @@ The player and the AI read a wing's grip through DIFFERENT rules, and that is a 
   `1 + DOWNFORCE·aeroDfMult·min(1, (v/vTop)²)` × the wake's `dirtyMul`, feeding the slip
   model's `muBase`. The wing's load moves the downforce itself.
 - **AI** (`AiDrive.aeroGrip(load)`, `js/physics/ai-drive.js`): setup-only,
-  `1 + (aeroLoad − 0.5)·AI_WING_GRIP` (±2.75 % at the catalog ends), a calibrated
+  `1 + (aeroLoad − 0.5)·AI_WING_GRIP` (±4 % at the catalog ends), a calibrated
   competence term of the kinematic AI model. Its speed term is separate (`AI_DF` in
   `AiDrive.lateralScale`), so the planner (`brakeTarget`, `cornerSpeed`) and the lateral
   step read one envelope. `aeroGrip()` is the rule's one home; `lateralScale`,

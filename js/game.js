@@ -5497,7 +5497,10 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // the larger radius the line buys), off it the road's — so a car fighting
     // off-line is slower through the corner, as a real one is. Or on the line 0.4 s back: through fast esses
     // the yaw budget trails the line by 2-6 m at 245 km/h, and read as off-line it braked for the road (#8470).
-    const onLine = Math.abs(TrackLine.at(track, c.s).x - c.x) < 1.5 || Math.abs(TrackLine.at(track, c.s - c.speed * 0.4).x - c.x) < 1.5;
+    // A car that CROSSED the line in those 0.4 s is on it too: HARD swings 3.2 m to 1.7 m across it at the Ascari exit
+    // and braked 175 -> 157 km/h for the road there (#14132).
+    const lnE = TrackLine.at(track, c.s).x - c.x, lnB = TrackLine.at(track, c.s - c.speed * 0.4).x - c.x;
+    const onLine = Math.abs(lnE) < 1.5 || Math.abs(lnB) < 1.5 || lnE * lnB < 0;
     // EVERY NODE, NODE-ALIGNED — not every 14 m from the car. A 14 m stride
     // anchored on c.s slid across the 4 m curvature nodes as the car moved, so
     // the sample set (and the min over it) changed every frame and the brake
