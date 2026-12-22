@@ -797,6 +797,11 @@ test("R1: shared body transforms, finish fallback and warm remain bounded", asyn
   assert.equal(R.runs.get(probes[0])[1].imesh.visible, false);
   await R.warm();
   assert.equal(R.runs.size, 2, "re-entry reuses the warm geometry");
+  warm.length = 0;
+  await R.warm(true);
+  assert.deepEqual(warm, [{ side: THREE.FrontSide, sign: 1 }], "#14451: the garage crew's run is single-sided and not reflected");
+  assert.equal(R.runs.size, 2, "on the same probe geometry");
+  assert.equal(R.runs.get(probes[0])[0].imesh.visible, false, "hidden again after its warm");
   R.resetRecs();
   assert.equal(R.append(geo, model, paint), true);
   assert.equal(run.visible, 1, "new pass does not retain old instances");

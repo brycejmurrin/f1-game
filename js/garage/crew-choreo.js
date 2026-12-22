@@ -128,6 +128,7 @@ const GarageCrewChoreo = (function () {
   function draw(body, props, gfx, id, t, side, seconds, calm, opts, parent = null, lift = 0) {
     const out = body.choreo || (body.choreo = actors(12)), n = sample(id, t, side, out, seconds, calm);
     body.parent = parent;
+    opts = GarageCrewMotion.coBag(gfx, opts);   // the props join runs too (#14451)
     for (let i = 0; i < n; i++) {
       const a = out[i];
       GarageCrewMotion.draw(body, gfx, a.x, a.z, a.yaw, a, i, opts);
