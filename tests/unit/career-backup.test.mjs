@@ -798,6 +798,45 @@ test("malformed qualifying classifications refuse the whole backup before slot o
   }
 });
 
+test("mergeBadges keeps the larger climb of the two devices", () => {
+  const h = loadHarness();
+  vm.runInContext(src("js/career/career-backup-merge.js"), h.ctx, { filename: absSrc("js/career/career-backup-merge.js") });
+  const merge = vm.runInContext("CareerBackupMerge", h.ctx).create({ cleanExtra: () => ({ ok: true }), DAY_RE: /./ }).mergeBadges;
+  const b = (gained, trackId) => ({ v: 1, got: {}, ...(gained ? { climb: { gained, trackId, ts: 1 } } : {}) });
+  const got = (local, incoming) => merge(local, incoming).climb?.trackId;
+  assert.equal(got(b(3, "here"), b(9, "backup")), "backup", "a larger climb in the backup wins");
+  assert.equal(got(b(9, "here"), b(3, "backup")), "here");
+  assert.equal(got(b(4, "here"), b(4, "backup")), "here", "a tie keeps this device's");
+  assert.equal(got(b(0), b(3, "backup")), "backup");
+  assert.equal(got(b(3, "here"), b(0)), "here");
+  assert.equal("climb" in merge(b(0), b(0)), false, "none is invented");
+});
+
+test("restoring a backup keeps the larger climb, and drops one that does not validate", () => {
+  const restore = (localGained, climb) => {
+    const a = loadHarness();
+    a.disk.set("apex26.career.driver.0", JSON.stringify(save({ money: 111 })));
+    a.disk.set("apex26.badges", JSON.stringify({ v: 1, got: { pole: 10 }, climb }));
+    a.Career.load();
+    const b = loadHarness();
+    b.disk.set("apex26.badges", JSON.stringify({ v: 1, got: {},
+      ...(localGained ? { climb: { gained: localGained, trackId: "spa", ts: 5 } } : {}) }));
+    b.Career.load();
+    assert.equal(b.CareerBackup.apply(JSON.parse(JSON.stringify(a.CareerBackup.build())), { focusFlavour: "driver" }).ok, true);
+    const badges = JSON.parse(b.disk.get("apex26.badges"));
+    assert.equal(badges.got.pole, 10, "the badges still restore");
+    return badges.climb;
+  };
+  const nine = { gained: 9, trackId: "monza", ts: 7 };
+  assert.deepEqual(restore(3, nine), nine, "local 3, backup 9");
+  assert.deepEqual(restore(0, nine), nine, "nothing local");
+  assert.equal(restore(12, nine).gained, 12, "local 12, backup 9");
+  for (const bad of [undefined, null, 9, [], { gained: "9" }, { gained: 2.5 }, { gained: -4 }, { gained: 1e9 }]) {
+    assert.equal(restore(3, bad).gained, 3, "a bad climb never wins: " + JSON.stringify(bad));
+    assert.equal(restore(0, bad), undefined, "a bad climb is not restored: " + JSON.stringify(bad));
+  }
+});
+
 test("import unions badges and keeps a standalone season that is further along", () => {
   const a = loadHarness();
   a.disk.set("apex26.career.driver.0", JSON.stringify(save({ money: 111 })));
