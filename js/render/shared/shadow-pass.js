@@ -13,6 +13,28 @@
 "use strict";
 
 const ShadowPass = (function () {
+  // ── ONE HOME (#14378): the shadow rules the near passes below share with the TLX EXTREME extras
+  // (js/render/three/tlx-shadow-math.js, which reads them here at call time). Here because this file boots on every
+  // backend and three/ loads on TLX alone. Pinned on both users: tests/unit/tlx-csm-lampx.test.mjs.
+  const UP_X = [1, 0, 0], UP_Y = [0, 1, 0];   // shadow-basis up choices (read-only)
+  // The light basis exactly as M4.lookAtTo derives it, z = sd, x = norm(up×z), y = z×x: b[0..2] = x, b[3..5] = y,
+  // b[6..8] = z. Returns the up vector the view must be built with.
+  function lightBasis(sd, b) {
+    const up = Math.abs(sd[1]) > 0.98 ? UP_X : UP_Y;
+    const zx = sd[0], zy = sd[1], zz = sd[2];
+    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+    const xl = Math.hypot(xx, xy, xz) || 1; xx /= xl; xy /= xl; xz /= xl;
+    b[0] = xx; b[1] = xy; b[2] = xz;
+    b[3] = zy * xz - zz * xy; b[4] = zz * xx - zx * xz; b[5] = zx * xy - zy * xx;
+    b[6] = zx; b[7] = zy; b[8] = zz;
+    return up;
+  }
+  // The anchor c snapped to a whole `step` on the light's x / y axes.
+  function lightSnap(b, c, step, out) {
+    out[0] = Math.round((b[0] * c[0] + b[1] * c[1] + b[2] * c[2]) / step) * step;
+    out[1] = Math.round((b[3] * c[0] + b[4] * c[1] + b[5] * c[2]) / step) * step;
+    return out;
+  }
   function create(G, deps) {
     Log.info("game", "ShadowPass.create");
     // The LIVE lighting-knob values (js/lighting/knobs.js, re-exported by the
@@ -36,7 +58,7 @@ const ShadowPass = (function () {
     // map still holds an older frame's cars, so a cadence keep must not arm it.
     let _carMapEmpty = false;
 
-    const _upX = [1, 0, 0], _upY = [0, 1, 0];   // shadow-basis up choices (read-only)
+    const _sunB = new Float64Array(9), _sunL = [0, 0];   // sunPass's light basis and snapped anchor (lightBasis / lightSnap)
     // lookAtTo() eye/target scratches — it reads all three vectors synchronously
     // and retains none. CULL_NO_UPLOAD: shadow cull packs to a second buffer
     // (GLX shadowIbo / WGX shadowInstBuf / TLX CPU pack) — camera ibo untouched.
@@ -271,12 +293,7 @@ const ShadowPass = (function () {
       // edges at a new sub-texel phase — a visible shimmer/jump each step (sBox/4).
       if (G.track) {
         const sd = frame.sunDir;
-        const up = Math.abs(sd[1]) > 0.98 ? _upX : _upY;
-        // Light basis exactly as lookAtTo derives it: z = sd, x = norm(up×z), y = z×x.
-        const zx = sd[0], zy = sd[1], zz = sd[2];
-        let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
-        const xl = Math.hypot(xx, xy, xz) || 1; xx /= xl; xy /= xl; xz /= xl;
-        const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+        const b = _sunB, up = lightBasis(sd, b);
         // SHADOW DISTANCE knob: re-render the map when the box size changes too (not
         // only on the position snap), so the slider responds without driving.
         const sBox = LT.shadowRange != null ? LT.shadowRange : 80;
@@ -312,8 +329,8 @@ const ShadowPass = (function () {
         _shadowCtr[0] = G.camEye[0] + fbx; _shadowCtr[1] = G.camTgt[1]; _shadowCtr[2] = G.camEye[2] + fbz;
         frame.shadowCtr = _shadowCtr;
         const cx = _shadowCtr[0], cy = _shadowCtr[1], cz = _shadowCtr[2];
-        const lu = Math.round((xx * cx + xy * cy + xz * cz) / step) * step;
-        const lv = Math.round((yx * cx + yy * cy + yz * cz) / step) * step;
+        lightSnap(b, _shadowCtr, step, _sunL);
+        const lu = _sunL[0], lv = _sunL[1];
         // Sun direction is part of the gate: a sunDir change (SUN ELEVATION/AZIMUTH
         // sliders, a time-of-day flip) would otherwise leave the map STALE until the
         // next cell crossing — shadows look dead while dragging, then all jump at once.
@@ -351,10 +368,10 @@ const ShadowPass = (function () {
           _shadowSunX = sd[0]; _shadowSunY = sd[1]; _shadowSunZ = sd[2];
           // Rebuild the snapped centre in world space. The along-sun component needs
           // no snap — it only shifts depth values, which the bias absorbs.
-          const lw = zx * cx + zy * cy + zz * cz;
-          const wx = xx * lu + yx * lv + zx * lw;
-          const wy = xy * lu + yy * lv + zy * lw;
-          const wz = xz * lu + yz * lv + zz * lw;
+          const lw = b[6] * cx + b[7] * cy + b[8] * cz;
+          const wx = b[0] * lu + b[3] * lv + b[6] * lw;
+          const wy = b[1] * lu + b[4] * lv + b[7] * lw;
+          const wz = b[2] * lu + b[5] * lv + b[8] * lw;
           _shEye[0] = wx + sd[0] * SUN_BACK; _shEye[1] = wy + sd[1] * SUN_BACK; _shEye[2] = wz + sd[2] * SUN_BACK;
           _shCtr[0] = wx; _shCtr[1] = wy; _shCtr[2] = wz;
           M4.lookAtTo(_mLView, _shEye, _shCtr, up);
@@ -631,7 +648,7 @@ const ShadowPass = (function () {
             // cars changes the casters, not the lamp's projection or view.
             if (!_sameLamp) {
               const fov = Math.min(2.6, 2 * Math.acos(M4.clamp(L[o + 11], -0.999, 0.999)) * 1.1 + 0.15);
-              const up = Math.abs(L[o + 8]) > 0.95 ? _upX : _upY;
+              const up = Math.abs(L[o + 8]) > 0.95 ? UP_X : UP_Y;
               _flEye[0] = L[o]; _flEye[1] = L[o + 1]; _flEye[2] = L[o + 2];
               _flTgt[0] = L[o] + L[o + 7]; _flTgt[1] = L[o + 1] + L[o + 8]; _flTgt[2] = L[o + 2] + L[o + 9];
               M4.lookAtTo(_mFlView, _flEye, _flTgt, up);
@@ -728,6 +745,6 @@ const ShadowPass = (function () {
       livePlayerMat: _livePlayerShadowMat,
     };
   }
-  return { create };
+  return { create, lightBasis, lightSnap };
 })();
 Object.freeze(ShadowPass);

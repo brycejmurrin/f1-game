@@ -45,24 +45,9 @@
   }
   const UP_X = [1, 0, 0], UP_Y = [0, 1, 0];
   const _m4 = () => (typeof M4 !== "undefined" ? M4 : null);   // js/core/mat4.js, resolved at call time
-  // The light basis exactly as M4.lookAtTo (and shadow-pass.js sunPass) derives it: b[0..2] = x, b[3..5] = y,
-  // b[6..8] = z = sd. Returns the up vector the view must be built with.
-  function lightBasis(sd, b) {
-    const up = Math.abs(sd[1]) > 0.98 ? UP_X : UP_Y;
-    const zx = sd[0], zy = sd[1], zz = sd[2];
-    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
-    const xl = Math.hypot(xx, xy, xz) || 1; xx /= xl; xy /= xl; xz /= xl;
-    b[0] = xx; b[1] = xy; b[2] = xz;
-    b[3] = zy * xz - zz * xy; b[4] = zz * xx - zx * xz; b[5] = zx * xy - zy * xx;
-    b[6] = zx; b[7] = zy; b[8] = zz;
-    return up;
-  }
-  // The anchor snapped to a whole `step` on the light's x / y axes (sunPass's lu / lv).
-  function csmSnap(b, c, step, out) {
-    out[0] = Math.round((b[0] * c[0] + b[1] * c[1] + b[2] * c[2]) / step) * step;
-    out[1] = Math.round((b[3] * c[0] + b[4] * c[1] + b[5] * c[2]) / step) * step;
-    return out;
-  }
+  // The sun basis and the texel snap are sunPass's own (ShadowPass.lightBasis / lightSnap), read at call time.
+  const lightBasis = (sd, b) => ShadowPass.lightBasis(sd, b);
+  const csmSnap = (b, c, step, out) => ShadowPass.lightSnap(b, c, step, out);
   // The lit shader's near-map bias is in normalised depth; this scales it so its WORLD size follows the cascade's
   // texel (half / size) instead of the near map's: x (h / h0) (size0 / size), and x far0 / far for the depth span.
   function csmBiasK(h0, far0, size0, h, far, size) { return (h / h0) * (size0 / size) * (far0 / far); }
