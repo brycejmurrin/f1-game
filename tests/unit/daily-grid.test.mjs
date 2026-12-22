@@ -13,6 +13,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 
 const host = (v) => JSON.parse(JSON.stringify(v));
 const MEDALS = [["platinum", 0.99], ["gold", 1.0], ["silver", 1.03], ["bronze", 1.07]];   // Quali.MEDALS
@@ -124,7 +125,8 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 test("mount: COPY RESULT GRID copies the grid on desktop; SHOW TIME toggles the time in and out", async () => {
   const dom = fakeDom(), copied = [];
-  const D = loadGrid({ document: dom.document, matchMedia: () => ({ matches: false }), setTimeout });
+  const D = loadGrid({ document: dom.document, matchMedia: () => ({ matches: false }), setTimeout,
+    GhostChallengeCard: { copyResult(btn, ok, text, label, done) { btn.textContent = ok ? done : label; } } });
   const clipboard = { write: async (t) => { copied.push(t); return true; } };
   const kids = [], container = { appendChild: (e) => kids.push(e) };
   const G = { daily: { current: () => null, shareResult: () => ({ day: "2026-01-10", trackName: "Monza", weather: "dry", best: 91, medal: "gold", streak: 0 }), bestLapSectors: () => [29, 31, 40] },
@@ -143,6 +145,42 @@ test("mount: COPY RESULT GRID copies the grid on desktop; SHOW TIME toggles the 
   assert.equal(copied[1].split("\n")[1], "🟪 🟨 ⬜ · T91");
   toggle.onclick();
   assert.equal(D.showTime(), false);
+});
+
+test("a refused COPY RESULT GRID keeps the label and shows the whole grid in a selectable line (#14418)", async () => {
+  for (const refuse of [async () => false, async () => { throw new Error("denied"); }]) {
+    const dom = makeDom(), table = dom.document.createElement("div"), nav = {};
+    let write = refuse, coarse = false;
+    const cardSrc = readFileSync(join(ROOT, "js/ui/ghost-challenge-card.js"), "utf8");
+    const ctx = vm.createContext({ document: dom.document, navigator: nav, matchMedia: () => ({ matches: coarse }) });
+    vm.runInContext(cardSrc, ctx, { filename: absSrc("js/ui/ghost-challenge-card.js") });
+    vm.runInContext(GRID_SRC + "\nthis.DailyGrid = DailyGrid;", ctx, { filename: absSrc("js/race/daily-grid.js") });
+    const G = { daily: { current: () => null, shareResult: () => ({ day: "2026-01-10", trackName: "Monza", weather: "dry", best: 91, medal: "gold", streak: 0 }), bestLapSectors: () => [29, 31, 40] },
+      referencePole: () => 90, track: { def: { sectors: null } }, fmtTime: (t) => "T" + t };
+    const { button, toggle } = ctx.DailyGrid.mount(table, G, undefined, { medals: MEDALS, clipboard: { write: (t) => write(t) } });
+    Object.defineProperty(button, "nextSibling", { get: () => table.children[table.children.indexOf(button) + 1] || null });   // mini-dom has none
+    const lines = () => table.children.filter((c) => "copyRefused" in c.dataset);
+    const tap = async () => { button.onclick(); await flush(); };
+    await tap(); await tap();
+    assert.equal(button.textContent, "COPY RESULT GRID");
+    assert.equal(lines().length, 1, "one line, reused by the second tap");
+    assert.equal(table.children[1], lines()[0], "right after its button");
+    assert.equal(lines()[0].textContent, "APEX DAILY #10 · MONZA ☀️\n🟪 🟨 ⬜\nGOLD");
+    toggle.onclick();
+    assert.equal(lines().length, 0, "SHOW TIME drops the grid it made stale");
+    await tap();
+    assert.equal(lines()[0].textContent.split("\n")[1], "🟪 🟨 ⬜ · T91");
+    write = async () => true;
+    await tap();
+    assert.deepEqual([button.textContent, lines().length], ["COPIED", 0]);
+    write = refuse; await tap();
+    coarse = true; nav.share = async () => { const e = new Error("no"); e.name = "AbortError"; throw e; };
+    await tap();
+    assert.deepEqual([button.textContent, lines().length], ["COPY RESULT GRID", 0], "a cancelled share");
+    nav.share = async () => {};
+    await tap();
+    assert.equal(button.textContent, "SHARED");
+  }
 });
 
 test("deliver: the share sheet on touch; a cancelled sheet copies nothing, another share error falls back to the clipboard", async () => {

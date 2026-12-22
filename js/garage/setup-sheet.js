@@ -653,11 +653,18 @@ function buildTeamOptions(optsEl, team) {
             payload = { team: team.id, id: idLiv, livery: liv || undefined };
           }
           const encoded = ShareCode.encode(kind, payload);
-          if (!encoded.ok) { b.textContent = "UNAVAILABLE"; return; }
-          const done = (ok) => { b.textContent = ok ? "COPIED" : encoded.code; };
-          if (typeof ApexClipboard !== "undefined" && ApexClipboard.write) {
-            ApexClipboard.write(encoded.code).then(done, () => done(false));
-          } else done(false);
+          // A refused copy shows the code in a selectable line after the chip (#14418). GhostChallengeCard rides
+          // LAZY_RESULTS_SHEET, which a garage visit may not have loaded; until it has, there is no line to clear.
+          const paint = (ok, word) => {
+            if (typeof GhostChallengeCard !== "undefined") GhostChallengeCard.copyResult(b, ok, encoded.code, label, word);
+            else b.textContent = ok ? word : label;
+          };
+          if (!encoded.ok) { paint(true, "UNAVAILABLE"); return; }
+          const done = (ok) => {
+            if (ok) return paint(true, "COPIED");
+            return GameResults.ensureLoaded().then((ready) => paint(!ready, "UNAVAILABLE"));
+          };
+          ApexClipboard.write(encoded.code).then(done, () => done(false));
         };
         return b;
       };
