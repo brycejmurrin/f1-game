@@ -1250,15 +1250,14 @@ test('the real paused tick keeps settings PREVIEW IN at wall pace on a slow phon
 });
 
 test('#14451: on a phone a paused show takes the 30 Hz bay cap; a playing show, a drive-out and an arrival do not', () => {
-  const run = (c, code) => vm.runInContext(code, c);
   // Two garage frames 16 ms apart on a phone: is the second one refused?
   const second = ({ preview = false, setup = '' }) => {
     const { c } = arrivalTickHarness({ paused: preview, preview });
     let now = 1000;
     c.performance = { now: () => now };
     c.gfx.isMobile = true;
-    run(c, setup);
-    const step = () => { now += 16; return run(c, '[renderSetupPreview(0.016), refusal].join()'); };
+    vm.runInContext(setup, c);
+    const step = () => { now += 16; return vm.runInContext('[renderSetupPreview(0.016), refusal].join()', c); };
     now += 1000; assert.equal(step(), 'true,', 'the first frame after a gap always draws');
     return { c, step, next: step() };
   };
@@ -1272,7 +1271,7 @@ test('#14451: on a phone a paused show takes the 30 Hz bay cap; a playing show, 
   assert.equal(second({ preview: true }).next, DRAWN, 'a playing show');
   assert.equal(second({}).next, DRAWN, 'an arrival');
   assert.equal(second({ setup: 'driveOut = { cfg: {} }; stepDriveOut = () => ({ active: true });' }).next, DRAWN, 'a drive-out');
-  run(held.c, 'preview.paused = false;');
+  vm.runInContext('preview.paused = false;', held.c);
   held.step(); assert.equal(held.step(), DRAWN, 'playing again: full rate from the first drawn frame');
 });
 
