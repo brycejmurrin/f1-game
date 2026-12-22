@@ -230,6 +230,18 @@ test("the retired card and each post-flag beat is shot on its own root, never ov
   } finally { globalThis.document = had; }
 });
 
+test("a portrait phone's rotate gate refuses a race HUD or tuner cell at once (#14311)", async () => {
+  for (const id of ["racehud-yellow", "racehud-retired", "ceremony-podium", "racehud-campicker", "lightingtuner-fx", "cameratuner"]) {
+    const page = stubRacePage();
+    const evaluate = page.evaluate.bind(page);
+    page.evaluate = async (fn, arg) => (fn.name === "rotateGateUp" ? true : evaluate(fn, arg));
+    let waits = 0;
+    page.waitForFunction = async () => { waits++; return true; };
+    await assert.rejects(SCREENS.find((s) => s.id === id).open(page), /rotate-to-landscape gate/, id);
+    assert.equal(waits, 1, `${id}: only the track wait ran`);
+  }
+});
+
 test("the lighting tuner has one cell per knob group, and each cell picks its own tab (#14311)", async () => {
   const knobs = fs.readFileSync(path.join(ROOT, "js/lighting/knobs.js"), "utf8");
   const slugs = [...new Set([...knobs.matchAll(/\bgroup: *"([^"]+)"/g)].map((m) => m[1]))]

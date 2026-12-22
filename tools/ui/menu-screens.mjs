@@ -53,6 +53,14 @@ export async function enterMonza(p, timeout = 40000, laps = null) {
   return !live;
 }
 
+// A portrait phone shows "Rotate to landscape to race" and the race stays paused behind it, so a HUD moment or a tuner
+// never arrives. Say so at once instead of after a 15-30 s wait per cell (#14311).
+const rotateGateUp = () => document.getElementById("rotate-device")?.getAttribute("aria-hidden") === "false";
+async function enterRunningMonza(p, laps = null) {
+  await enterMonza(p, 40000, laps);
+  if (await p.evaluate(rotateGateUp)) throw new Error("the rotate-to-landscape gate holds the race paused in this viewport");
+}
+
 // A CAMERA TUNER tab is a real camera pick, saved and kept across races. keepCamera() notes the camera before the first
 // tab cell changes it; enterMonza puts it back for every later race cell. sessionStorage: a reset may reload the page.
 function keepCamera() {
@@ -409,7 +417,7 @@ const hudFitted = (p) => p.waitForFunction(() => { const s = window.__apex.hudFi
   null, { polling: 50, timeout: 30000 });
 
 async function openRaceHud(p, setup, shown, { want = null, then = null, arg = null, laps = null, hold = false, scene = 0 }) {
-  await enterMonza(p, 40000, laps);
+  await enterRunningMonza(p, laps);
   await p.evaluate(restoreControls);
   await p.evaluate(setup);
   if (then) { await hudFitted(p); await p.evaluate(then, arg); }
@@ -432,7 +440,7 @@ async function openRaceHud(p, setup, shown, { want = null, then = null, arg = nu
 
 // A visual tuner over a live race: pause → SETTINGS → DISPLAY → ADVANCED VISUALS → its button.
 async function openTuner(p, button, root) {
-  await enterMonza(p);
+  await enterRunningMonza(p);
   await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
   // Open SETTINGS through the app's own door (pause -> SETTINGS), not by
   // forcing `hidden = false`. The screen keeps internal state, and a cell
@@ -958,7 +966,7 @@ export const SCREENS = [
 
   // ---- the CAM picker and the tuners' other tabs (#14311) ----
   { id: "racehud-campicker", race: "live", name: "In-race HUD — camera picker", root: "#campicker", open: async (p) => {
-      await enterMonza(p);
+      await enterRunningMonza(p);
       await p.evaluate(() => {
         window.__apex.go(); window.__apex.jump(0.2, 45); window.__apex.snapCam();
         // The desktop door; on touch it is a long press on the same button.
