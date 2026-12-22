@@ -505,6 +505,76 @@ test('repeated same-track builds cannot reuse an earlier build submission receip
   assert.match(pickerReceiptStatus('monza').error, /no proven submission/);
 }));
 
+// #14352: the real TLX readback module, with the test settling each read by hand. `present` mirrors tlx.js present():
+// while a read is in flight and not overdue it submits nothing.
+function tlxPicker(run) {
+  const src = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
+  const reads = [];
+  const canvas = { width: 2, height: 2, setAttribute() {},
+    getContext: () => ({ createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }) };
+  const box = { document: { createElement: () => canvas }, performance, setTimeout, clearTimeout };
+  runInNewContext(src('js/render/shared/soft-waiters.js') + src('js/render/three/tlx-softblit.js')
+    + ';globalThis.TLXSoftBlit = TLXSoftBlit;', box);
+  const soft = box.TLXSoftBlit.create({ renderer: {
+    readRenderTargetPixelsAsync: () => new Promise((resolve) => reads.push(() => resolve(new Uint8Array(16).fill(200)))) } });
+  soft.setEnabled(true);
+  soft.mount({ parentNode: { insertBefore() {} }, nextSibling: null });
+  return pickerControlAsync(({ logs, gfx }) => {
+    Object.assign(gfx, { softPresentState: () => soft.state(true), invalidateSoftPresent: () => soft.cancel(),
+      present() { if (!soft.blocking()) soft.queue({ width: 2, height: 2 }); return true; } });
+    const settleRead = async (i) => { reads[i](); await new Promise((resolve) => setImmediate(resolve)); };
+    return run({ logs, gfx, reads, settleRead });
+  });
+}
+async function pickerControlAsync(run) {
+  const saved = Object.fromEntries(['window', 'GLX', 'Log'].map((k) => [k, globalThis[k]]));
+  const logs = [];
+  globalThis.window = {}; globalThis.Log = { records: () => logs }; globalThis.GLX = { softPresent: () => true };
+  try { await run({ logs, gfx: globalThis.GLX }); }
+  finally { for (const [k, value] of Object.entries(saved)) { if (value === undefined) delete globalThis[k]; else globalThis[k] = value; } }
+}
+test('#14352: a previous world\'s slow TLX read cannot starve the next pick\'s warm presents', () => tlxPicker(async ({ logs, gfx, reads, settleRead }) => {
+  gfx.present(); // monaco's late (lit) warm pair, after its own receipt completed: a read is in flight
+  assert.equal(reads.length, 1);
+  installPickerReceipt('monza');
+  logs.push({ id: 1, msg: 'build done monza total=1' });
+  gfx.present();
+  logs.push({ id: 2, msg: 'menu warm drawn monza' });
+  gfx.present(); // the picker is paused after this one: nothing else would ever submit
+  assert.equal(reads.length, 2, 'the new world submitted exactly one read');
+  let status = pickerReceiptStatus('monza');
+  assert.equal(status.target, 2);
+  assert.equal(status.voidedRead.submittedGen, 1);
+  await settleRead(0);
+  status = pickerReceiptStatus('monza');
+  assert.equal(status.ok, false, 'the voided read never counts as this world');
+  await settleRead(1);
+  status = pickerReceiptStatus('monza');
+  assert.equal(status.error, null);
+  assert.equal(status.ok, true);
+}));
+test('#14352: the same build\'s own read is never voided, and a build with no stale read voids nothing', () => tlxPicker(async ({ logs, gfx, reads, settleRead }) => {
+  installPickerReceipt('monza');
+  logs.push({ id: 1, msg: 'build done monza total=1' });
+  gfx.present();
+  logs.push({ id: 2, msg: 'menu warm drawn monza' });
+  gfx.present(); gfx.present();
+  assert.equal(reads.length, 1, 'back-pressure still holds inside one build');
+  assert.equal(pickerReceiptStatus('monza').voidedRead, null);
+  await settleRead(0);
+  assert.equal(pickerReceiptStatus('monza').ok, true);
+}));
+test('#14352: a starved receipt names the read that held it', () => pickerControl(({ logs, state, gfx }) => {
+  gfx.present = () => {}; state.pending = false;
+  installPickerReceipt('monza');
+  logs.push({ id: 3, msg: 'build done monza new' }, { id: 4, msg: 'menu warm drawn monza' });
+  gfx.present();
+  state.pending = true;
+  window.__pickerPresentation.awaitSince -= window.__pickerPresentation.awaitMs + 1;
+  assert.equal(pickerReceiptStatus('monza').error, 'final warm present has no proven submission; presentation incomplete '
+    + '(none within 15000 ms); soft read pending=true submitted=10 shown=9');
+}));
+
 test("robust post-warm slope outvotes one odd reading but still catches the H12 leak", () => {
   const ser = (heaps) => heaps.map((heapMB, i) => ({ cycle: i + 1, heapMB }));
   // Pages #4577: cycle 5 dipped, cycle 6 back on the plateau (pair = +14.3), two confirming cycles flat.
