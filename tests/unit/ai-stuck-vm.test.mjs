@@ -97,6 +97,36 @@ test("contactT is armed while welded and clears once the cars are apart", async 
   assert.equal(end.pCt, 0, `player contactT still armed with the cars apart: ${end.pCt}`);
 });
 
+// #14113: a car stopped towards the road edge, a rival closing at 35 m/s already 1.05 m to its OUTSIDE.
+// The rival committed to that side though the road edge left it under a car's width there. Measured
+// before the fix: contact at ~3.2 s in three of these four (monza -5 passed).
+async function closeOnStopped(track, px, dx) {
+  const A = g.apex;
+  await g.race(track);
+  A.seed(1);
+  A.headless(true);
+  A.reset(0.3, 35, px);
+  const idx = A.rival(-55, dx).rival;
+  A.jump(0.3, 0, px);
+  let contactAt = null, ahead = -Infinity;
+  for (let i = 0; i < 8 * 60; i++) {
+    A.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1);
+    const cars = A.cars(), p = cars.find((c) => c.p), ai = cars[idx];
+    if (contactAt == null && (ai.ct > 0 || p.ct > 0)) contactAt = i / 60;
+    ahead = ai.prog - p.prog;
+  }
+  A.headless(false);
+  return { contactAt, ahead };
+}
+
+for (const track of ["monza", "spa"]) for (const side of [1, -1]) {
+  test(`#14113: at ${track} an AI passes a car stopped at x ${5 * side} on the side with room`, async () => {
+    const r = await closeOnStopped(track, 5 * side, 1.05 * side);
+    assert.equal(r.contactAt, null, `contact at ${r.contactAt} s`);
+    assert.ok(r.ahead > 20, `only ${r.ahead.toFixed(1)} m ahead after 8 s`);
+  });
+}
+
 test("a correction of numerical dust does not count as contact", async () => {
   // `corr > 0` reads like "did this frame separate them" and is not: at the
   // slop distance the penetration is `LCAR - |dProg|`, so corr lands at ~3e-16

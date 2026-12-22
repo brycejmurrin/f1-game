@@ -939,11 +939,13 @@ const AiDrive = (function () {
   // ...AND THE HEADING STOPS AT THAT GAP (the edgeHead rule; tanT carried a car 0.85 m past a
   // clamped aim) on the committed `side` (hazardSide; absent: the centre side). An aim beyond the
   // line (pit lane, rub yield) is left alone. hazardSide: once per hazard (clean-room 40), the
-  // car's own side, else the roomier one; -1 = pass on its -x side.
+  // car's own side, else the roomier one; -1 = pass on its -x side. A side the road
+  // edge leaves too narrow gives way to the other if that fits (#14113).
   const HAZARD_COMMIT_M = 1;
-  function hazardSide(x, hzX) {
-    if (Math.abs(x - hzX) >= HAZARD_COMMIT_M) return x < hzX ? -1 : 1;
-    return hzX > 0 ? -1 : 1;
+  function hazardSide(x, hzX, clear, hw) {
+    const side = (Math.abs(x - hzX) < HAZARD_COMMIT_M ? hzX > 0 : x < hzX) ? -1 : 1;
+    const room = hw - 0.5 - clear;   // NaN with two arguments: side stands
+    return side * hzX > room && -side * hzX <= room ? -side : side;
   }
   function hazardHead(want, x, hz, clear, desiredX, v, yawMax, side) {
     if (!hz || !(v > 1) || !(yawMax > 0)) return want;
