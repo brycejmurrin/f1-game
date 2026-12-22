@@ -3112,17 +3112,17 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           b.rec = -1;
         }
       }
-      // Warm the double-sided opaque pipeline used by wheels and shared rival paint.
-      // A visible run alone does not prove the scene warm compiled this pipeline.
+      // Warm wheels' and shared rival paint's double-sided opaque pipeline (a visible run does not prove the scene
+      // warm compiled it), or `front`: the garage crew's single-sided, unreflected run.
       let _coProbe = null;
-      async function _coWarm() {
+      async function _coWarm(front = false) {
         if (!_coOn || !lit || skipBatches()) return;
         if (!_coProbe) _coProbe = buildGeometry({ pos: [0, 0, 0, 1, 0, 0, 0, 1, 0], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1], col: [1, 1, 1, 1, 1, 1, 1, 1, 1], idx: [0, 1, 2] });
-        const b = _coRun(_coProbe, true), m = b.imesh;
+        const b = _coRun(_coProbe, !front), m = b.imesh;
         b.ib.array[0] = b.ib.array[5] = b.ib.array[10] = b.ib.array[15] = 1;
         setRange0(b.ib, CO_STRIDE); b.ib.needsUpdate = true;
         m.count = 1; m.visible = true;
-        m.material = materialFor({ doubleSided: true }, false, 2);
+        m.material = materialFor({ doubleSided: !front }, false, 2);
         try { await renderer.compileAsync(m, camera, scene); } finally { m.visible = false; }
       }
       function ensureStream(slot, verts) {
@@ -3681,7 +3681,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           renderer.setRenderTarget(softOutRT());
           _gpuLastOperation = "compile-garage-scene";
           warmShowSky();
-          await renderer.compileAsync(scene, camera);
+          await renderer.compileAsync(scene, camera); await _coWarm(true);   // no crew stands in this frame
           return;
         }
         pinSkyMaterial();
@@ -3697,7 +3697,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         _warmStages.scene = Math.round(performance.now() - _tStage); _tStage = performance.now();
         _gpuLastOperation = "compile-fx";
         await warmFxPrograms();
-        await warmLateLit();
+        await warmLateLit(); if (_postF.noEnv && !usePost) await _coWarm(true);   // post off: this stage's target is the garage's
         _warmStages.fx = Math.round(performance.now() - _tStage);
         // MRT STAYS SET THROUGH THE POST WARM. present() sets the ssrTag MRT
         // node for the scene pass and calls post.present() BEFORE restoring

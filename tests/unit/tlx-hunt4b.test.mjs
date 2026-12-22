@@ -877,6 +877,7 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
     const fx = null, vizMat = null, softGpu = () => SOFT, softwareGL = SOFT, softContent = () => false;
     const isWebGPU = () => !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);   // tlx.js's one spelling (#7926)
     const pinSkyMaterial = () => {}, mintLateLit = () => {}, warmFxPrograms = async () => {}, warmLateLit = async () => {};
+    const coWarms = [], _coWarm = async (front = false) => { coWarms.push({ front, tg: renderer.getRenderTarget(), mrt: renderer.getMRT() }); };
     const warmPlusOn = () => true, casterWarmOn = warmPlusOn, wantMirrorWarm = () => true, softOutRT = () => null;
     const I = new THREE.Matrix4().toArray();
     const _postF = { proj: I, invProj: I, invVP: I, viewProj: I, upVS: [0, 1, 0], time: 0, sunVS: [0, 0, -1], noEnv: NOENV };
@@ -888,7 +889,7 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
     ${tslice("      function _mirWarmSwap() {", "      function _showInstanced(rec, order) {")}
     ${tslice("      let _ssrMrt = null, _ssrMrtV = null;", "      let _poolNow = ")}
     ${tslice("      // A-W1 (perf hunt 4): THE DRAW WARM.", "      const ENV_PROBE_TRIES")}
-    return { startProgramWarm, pending: () => _warmPending, stages: _warmStages, history: _warmHistory, mrtNode: _ssrMrtNode, mirRT: () => mirRT };`);
+    return { startProgramWarm, coWarms, pending: () => _warmPending, stages: _warmStages, history: _warmHistory, mrtNode: _ssrMrtNode, mirRT: () => mirRT };`);
   const W1 = mk(THREE, TSL, renderer, scene, camera, lit, post, shadowSys, latchLs, latchBox.TLXUtil,
     globalThis.Log, soft, noEnv);
   const calls = [];
@@ -1112,6 +1113,8 @@ test("garage warm: noEnv runs post warm then a garage-scene compile on softOutRT
   const garageCompile = compiles[compiles.length - 1];
   assert.notEqual(garageCompile.tg, h.post.sceneTarget(), "garage pass never the post scene target");
   assert.equal(garageCompile.mrt, null, "garage pass: no ssrTag MRT");
+  // #14451: the garage crew's coalesced run (single-sided, unreflected) is warmed into the target a show draws to.
+  assert.deepEqual(h.W1.coWarms, [{ front: true, tg: garageCompile.tg, mrt: null }], "the crew run's warm, once, in the garage pass");
   assert.ok(Number.isFinite(h.W1.stages.garageScene) && h.W1.stages.garageScene >= 0, "garageScene stage timed");
   const sceneRT = h.post.sceneTarget();
   assert.ok(h.calls.some((c) => c.tg === sceneRT), "the post pass may run the draw warm into the scene target");
@@ -1121,6 +1124,12 @@ test("garage warm: noEnv runs post warm then a garage-scene compile on softOutRT
   await race.warm();
   assert.equal(raceCompiles[0].tg, race.post.sceneTarget(), "a race frame (noEnv unset) still warms through post");
   assert.equal(raceCompiles[0].tg, race.post.sceneTarget(), "race warm compiles the scene into the post target");
+  assert.deepEqual(race.W1.coWarms, [], "a race frame shows no garage crew run");
+  const noPost = await warmRig(t, { noEnv: true });
+  noPost.post.enabled = () => false;
+  await noPost.warm();
+  assert.equal(noPost.W1.stages.failed, 0);
+  assert.deepEqual(noPost.W1.coWarms, [{ front: true, tg: null, mrt: null }], "post off: the one pass already targets the garage's canvas");
 });
 
 function cloudCacheHarness() {

@@ -89,7 +89,19 @@ const GarageCrewMotion = (function () {
     // rig.parent (GarageCrewChoreo.draw): the in-race stop places the crew in the car's grounded basis.
     gfx.draw(rig.mesh[name], rig.parent ? GarageCrewDraw.mul(rig.pm, rig.parent, m) : m, opts);
   }
+  // The actors of a show share the rig's seven meshes: on a backend that coalesces (TLX) an opaque bag goes out
+  // through a sibling carrying `coalesce`, one instanced run per mesh. Refreshed per call, as car-wheels.js coOpt
+  // is (the pit stop's bag moves its emissive); GLX, WGX and an alpha < 1 bag get the caller's bag.
+  const coSib = new WeakMap();
+  function coBag(gfx, o) {
+    if (!o || gfx.coalesce !== true || o.alpha < 1) return o;
+    let s = coSib.get(o);
+    if (!s) coSib.set(o, s = {});
+    Object.assign(s, o).coalesce = true;
+    return s;
+  }
   function draw(rig, gfx, x, z, yaw, pose, side, opts) {
+    opts = coBag(gfx, opts);
     rig.x = x; rig.z = z; rig.cy = Math.cos(yaw); rig.sy = Math.sin(yaw);
     const walk = Number.isFinite(pose.walkDistance) ? walking(pose.walkDistance, rig.walk) : sample(pose.door, rig.walk);
     const time = Number.isFinite(pose.seconds) ? pose.seconds : 0;
