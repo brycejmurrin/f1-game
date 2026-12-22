@@ -510,3 +510,309 @@ test("trace, gap and touch controls share one clock and pause on a sample", asyn
   press(gap, "Home");
   assert.equal(time.textContent, "0:00.00");
 });
+
+/* DOWNLOAD ALL CIRCUITS in the lap view (#13447): the real view, controller and gather (js/data/export.js) over a
+ * stub F1API, an in-memory trace store and a virtual clock. */
+const T0 = 1e12, LAP_S = 80;
+const past = (circuit, i) => ({ meetingKey: i + 1, circuit, country: "X", name: circuit + " Grand Prix", dateStart: "2026-03-01T00:00:00Z" });
+const GPS = ["Monza", "Spa", "Suzuka"].map(past);
+const cancelled = () => Object.assign(new Error("cancelled"), { cancelled: true });
+
+async function downloadRig({ meetings = GPS, stored = [], idb = {}, saves = () => true, noSession = 0 } = {}) {
+  const dom = makeDom();
+  const makeElement = dom.document.createElement;
+  dom.document.createElement = (tag) => {
+    const node = makeElement(tag);
+    node.ownerDocument = dom.document;
+    if (tag === "canvas") {
+      const drawing = new Proxy({}, { get: (t, k) => t[k] || (() => {}) });
+      node.getContext = () => drawing;
+      node.currentCSSZoom = 1;
+      node._rect = { left: 0, top: 0, width: 330, height: 100 };
+    }
+    if (tag === "dialog") {
+      node.showModal = () => { node.open = true; };
+      node.close = () => { node.open = false; dom.dispatch(node, { type: "close" }); };
+    }
+    return node;
+  };
+  dom.document.createTextNode = (text) => {
+    const node = makeElement("text");
+    node.nodeType = 3; node.textContent = text;
+    return node;
+  };
+  const el = (tag, cls, text) => {
+    const node = dom.document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = String(text);
+    return node;
+  };
+
+  const timers = new Map();
+  let now = 0, nextId = 0;
+  // Every request made after `hold` is set waits for release() or a cancelAll(), like a real slow answer.
+  const net = { asked: [], cancels: 0, hold: false, waiting: new Set(), isOpen: true };
+  const answer = (name, key, value) => {
+    net.asked.push(name + ":" + key);
+    if (!net.hold) return Promise.resolve(value);
+    return new Promise((resolve, reject) => {
+      const w = { name, release() { net.waiting.delete(w); resolve(value); }, cancel() { net.waiting.delete(w); reject(cancelled()); } };
+      net.waiting.add(w);
+    });
+  };
+  const loc = Array.from({ length: 300 }, (_, i) => ({ x: 1000 * Math.cos(i / 48), y: 1000 * Math.sin(i / 48), date: T0 + i * LAP_S * 1000 / 299 }));
+  const car = Array.from({ length: LAP_S * 10 }, (_, i) => ({ t: i / 10, date: T0 + i * 100, speed: 200, gear: 7, throttle: 80, brake: 0, rpm: 10000 }));
+  const rows = stored.map((r) => ({ year: 2026, testing: false, row: { circuit: r.key, trace: [[0, 0]] }, ...r }));
+  const context = vm.createContext({
+    document: dom.document, indexedDB: idb, TextEncoder,
+    window: { innerHeight: 393, innerWidth: 852, devicePixelRatio: 1 },
+    setTimeout(fn, ms) { const id = ++nextId; timers.set(id, { fn, at: now + (ms || 0) }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    requestAnimationFrame: () => 0, cancelAnimationFrame() {},
+    DataTraceStore: {
+      list: async (year) => rows.filter((r) => r.year === year),
+      put: async (year, key, row, meta) => {
+        const ok = saves(key);
+        if (ok) rows.push({ year, key, row, testing: meta.testing });
+        return ok;
+      },
+    },
+    F1API: {
+      placeLabel: (c, n, sep) => [c, n].filter(Boolean).join(sep || ", "),
+      meetings: async () => (typeof meetings === "function" ? meetings() : meetings),
+      sessionsForMeeting: (mk) => answer("session", mk, mk === noSession ? [] : [{ sessionKey: mk, name: "Qualifying" }]),
+      sessionDrivers: (sk) => answer("drivers", sk, [{ num: 1, name: "First Driver", code: "ONE", color: "ff0000" }]),
+      fastestLap: (sk) => answer("lap", sk, { dateStart: new Date(T0).toISOString(), lapDuration: LAP_S, lapNumber: 3, s1: 25, s2: 25, s3: 30 }),
+      carData: (sk) => answer("car", sk, car),
+      locationData: (sk) => answer("location", sk, loc),
+      stints: async () => [], pits: async () => [],
+      OPENF1: "https://openf1.test/v1", request: async () => [],
+      cancelAll: () => { net.cancels++; [...net.waiting].forEach((w) => w.cancel()); },
+    },
+  });
+  seedDom(context);
+  seedLog(context);
+  for (const file of [
+    "js/core/mat4.js", "js/ui/cvd-palette.js", "js/ui/track-maps.js", "js/data/tab-utils.js",
+    "js/data/telemetry-model.js", "js/data/telemetry-render.js", "js/data/telemetry-player.js",
+    "js/data/telemetry-context.js", "js/data/telemetry-replay.js", "js/data/telemetry-view.js",
+    "js/data/telemetry.js", "js/data/export.js",
+  ]) vm.runInContext(readFileSync(file, "utf8"), context, { filename: absSrc(file) });
+  const { gatherStartLines } = vm.runInContext("DataExport", context).create({ el, clear() {}, isOpen: () => net.isOpen });
+  const meta = { sessionKey: 7, meetingKey: 99, name: "Race", type: "Race", circuit: "" };
+  const api = vm.runInContext("DataTelemetry", context).create({
+    el, clear: (node) => node.replaceChildren(), emptyMsg: (text) => el("div", "dh-empty", text),
+    spinner: () => el("div", "dh-spinner"), sel: { year: 2026, sessionKey: 7, meta },
+    ensureSession: async () => {}, buildPicker: () => el("div"), invalidateOther() {},
+    isOpen: () => net.isOpen, gatherStartLines,
+    findTeam: () => null, cssColor: (c) => String(c), textColorOn: () => "white", COMPOUND: {}, NO_TELEM_MSG: "No data",
+  });
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+  /** Run the virtual clock until `when` holds. */
+  async function pump(when, what = "the expected state") {
+    for (let i = 0; i < 2000; i++) {
+      await settle();
+      if (when()) return;
+      const due = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      assert.ok(due, "nothing left to run before " + what);
+      timers.delete(due[0]);
+      now = Math.max(now, due[1].at);
+      due[1].fn();
+    }
+    assert.fail("never reached " + what);
+  }
+  const body = await api.loadTelemetry();
+  dom.byId("datahub").appendChild(body);
+  await settle();
+  const card = () => dom.document.querySelectorAll(".dh-livecard").find((n) => n.dataset.hubPart === "circuit-download") || null;
+  const view = {
+    dom, net, api, rows, pump, settle, body, card,
+    text: () => card().querySelector(".dh-live-sub").textContent,
+    button: () => card().querySelector(".dh-livebtn"),
+    popup: () => dom.document.querySelector(".dh-tpopup"),
+    pressLoad: () => body.querySelectorAll(".dh-livebtn").find((b) => /LOAD FASTEST LAP/.test(b.textContent)).click(),
+    async openLap() {
+      if (!body.querySelector(".dh-livebtn")) body.querySelector(".dh-dchip").click();
+      view.pressLoad();
+      await pump(() => card(), "the lap view");
+      await settle();
+      net.asked.length = 0;
+    },
+  };
+  return view;
+}
+
+test("the control appears with a loaded lap, and nothing downloads until it is pressed", async () => {
+  const v = await downloadRig();
+  v.body.querySelector(".dh-dchip").click();
+  assert.equal(v.card(), null, "hidden before a lap is loaded");
+  await v.openLap();
+  assert.equal(v.button().textContent, "DOWNLOAD ALL CIRCUITS");
+  assert.equal(v.text(), "0 of 3 circuits from 2026 are on this device. A full download takes about 10 minutes.");
+  assert.deepEqual(v.net.asked, [], "it never starts by itself");
+});
+
+test("a run saves each circuit, counts up, and ends as a complete season that cannot run again", async () => {
+  const v = await downloadRig();
+  await v.openLap();
+  v.button().click();
+  assert.equal(v.button().textContent, "CANCEL");
+  await v.pump(() => v.rows.length === 1);
+  assert.equal(v.text(), "Downloading 2026: 1 of 3 circuits. Keep Data Hub open.");
+  await v.pump(() => v.button().hidden, "the end of the season");
+  assert.deepEqual(v.rows.map((r) => r.key), ["Monza", "Spa", "Suzuka"]);
+  assert.equal(v.text(), "Season complete: all 3 circuits from 2026 are on this device.");
+  v.net.asked.length = 0;
+  v.button().click();
+  await v.settle();
+  assert.deepEqual(v.net.asked, [], "a complete season makes no request");
+});
+
+test("cancel keeps the stored circuits and resume asks only for the rest", async () => {
+  const v = await downloadRig();
+  await v.openLap();
+  v.button().click();
+  await v.pump(() => v.rows.length === 1);
+  v.button().click();
+  assert.equal(v.button().textContent, "CANCELLING…");
+  assert.equal(v.button().getAttribute("aria-disabled"), "true");
+  await v.settle();
+  assert.equal(v.button().textContent, "RESUME DOWNLOAD");
+  assert.equal(v.button().getAttribute("aria-disabled"), null);
+  assert.equal(v.text(), "Download cancelled. 1 of 3 circuits from 2026 are on this device.");
+  v.net.asked.length = 0;
+  v.button().click();
+  await v.pump(() => v.button().hidden);
+  assert.equal(v.net.asked.some((a) => a.endsWith(":1")), false, "no request for the stored circuit");
+  assert.equal(v.rows.length, 3);
+});
+
+test("a season stored on an earlier visit opens complete; a stored testing lap still owes the Grand Prix", async () => {
+  const full = await downloadRig({ stored: GPS.map((m) => ({ key: m.circuit })) });
+  await full.openLap();
+  assert.equal(full.button().hidden, true);
+  assert.equal(full.text(), "Season complete: all 3 circuits from 2026 are on this device.");
+
+  const owed = await downloadRig({ stored: GPS.map((m, i) => ({ key: m.circuit, testing: i === 0 })) });
+  await owed.openLap();
+  assert.equal(owed.button().textContent, "RESUME DOWNLOAD");
+  assert.equal(owed.text().split(" circuits")[0], "2 of 3");
+});
+
+test("a round that has not been run is not counted, and the run ends without asking for it", async () => {
+  const v = await downloadRig({ meetings: [...GPS, { ...past("Imola", 3), dateStart: "2999-01-01T00:00:00Z" }] });
+  await v.openLap();
+  assert.equal(v.text().split(" circuits")[0], "0 of 3");
+  v.button().click();
+  await v.pump(() => v.button().hidden);
+  assert.equal(v.net.asked.some((a) => a.endsWith(":4")), false);
+  assert.equal(v.text(), "All 3 circuits raced so far in 2026 are on this device.");
+});
+
+test("reopening a lap after a full run says it is checking, then complete", async () => {
+  const v = await downloadRig();
+  await v.openLap();
+  v.button().click();
+  await v.pump(() => v.button().hidden);
+  v.api.closeTelemPopup();
+  v.pressLoad();
+  await v.pump(() => v.card(), "the lap view");
+  assert.notEqual(v.text(), "undefined");
+  await v.settle();
+  assert.equal(v.text(), "Season complete: all 3 circuits from 2026 are on this device.");
+});
+
+test("a season list that fails says why, and pressing again recovers", async () => {
+  for (const [status, said] of [[500, "Download stopped. Check your connection, then try again."], [403, "OpenF1's free feed pauses"]]) {
+    let down = true;
+    const v = await downloadRig({ meetings: () => { if (down) throw Object.assign(new Error("HTTP " + status), { status }); return GPS; } });
+    await v.openLap();
+    assert.equal(v.text(), "Couldn't load the season's circuits. Try again.");
+    v.button().click();
+    await v.settle();
+    assert.equal(v.text().startsWith(said), true, v.text());
+    down = false;
+    v.button().click();
+    await v.pump(() => v.button().hidden);
+    assert.equal(v.rows.length, 3);
+  }
+});
+
+test("circuits that give no lap are named as missing, and the run can be resumed", async () => {
+  const v = await downloadRig({ noSession: 2 });
+  await v.openLap();
+  v.button().click();
+  await v.pump(() => v.button().textContent === "RESUME DOWNLOAD", "the end of the run");
+  assert.equal(v.text(), "Couldn't get a lap for the remaining circuits. Try again later. 2 of 3 circuits from 2026 are on this device.");
+});
+
+test("with no IndexedDB the card says so, offers no download, and the lap view works", async () => {
+  const v = await downloadRig({ idb: null });
+  await v.openLap();
+  assert.equal(v.text(), "This browser can't store circuits, so they can't be downloaded.");
+  assert.equal(v.button().hidden, true);
+  assert.ok(v.popup().querySelector(".dh-canvas"), "the trace is drawn");
+});
+
+test("a failed save stops the run and says so, and can be tried again", async () => {
+  let room = false;
+  const v = await downloadRig({ saves: () => room });
+  await v.openLap();
+  v.button().click();
+  await v.pump(() => /Couldn't save/.test(v.text()));
+  assert.equal(v.text(), "Couldn't save to this device. Free up some storage, then try again. 0 of 3 circuits from 2026 are on this device.");
+  assert.deepEqual([...new Set(v.net.asked.map((a) => a.split(":")[1]))], ["1"], "nothing more is fetched for nothing");
+  assert.ok(v.popup().open, "the lap view stays up");
+  room = true;
+  v.button().click();
+  await v.pump(() => v.button().hidden);
+  assert.equal(v.rows.length, 3);
+});
+
+test("laps loaded during a run open, and any number of cancelled requests neither ends nor restarts the run", async () => {
+  const v = await downloadRig();
+  await v.openLap();
+  v.button().click();
+  await v.pump(() => v.rows.length === 1);
+  v.api.closeTelemPopup();
+  assert.equal(v.popup(), null, "the lap is closed and the run goes on");
+
+  // More foreign cancels on one circuit than the gather's own three retries.
+  for (let i = 0; i < 6; i++) {
+    v.net.hold = true;
+    await v.pump(() => v.net.waiting.size, "a gather request in flight");
+    const before = v.net.cancels;
+    v.pressLoad();                              // lanes in flight
+    await v.settle();
+    v.body.querySelector(".dh-dchip").click();  // deselect mid-load: abortStaleLanes → F1API.cancelAll()
+    assert.equal(v.net.cancels, before + 1);
+    v.body.querySelector(".dh-dchip").click();
+  }
+  v.net.hold = false;
+
+  v.pressLoad();
+  await v.pump(() => v.card(), "the new lap, with the run still going");
+  assert.equal(v.text().split(":")[0], "Downloading 2026");
+  assert.equal(v.button().textContent, "CANCEL");
+  await v.pump(() => v.button().hidden, "the end of the season");
+  assert.deepEqual(v.rows.map((r) => r.key), ["Monza", "Spa", "Suzuka"], "each circuit once");
+});
+
+test("closing the hub during a run ends it; the next lap offers to resume", async () => {
+  const v = await downloadRig();
+  await v.openLap();
+  v.button().click();
+  await v.pump(() => v.rows.length === 1);
+  // hub.js close()
+  v.net.isOpen = false;
+  v.api.closeTelemPopup();
+  v.api.stopDownload();
+  v.net.asked.length = 0;
+  await v.settle();
+  v.net.isOpen = true;
+  await v.openLap();
+  assert.equal(v.button().textContent, "RESUME DOWNLOAD");
+  assert.equal(v.text().split(" circuits")[0], "1 of 3");
+  await v.settle();
+  assert.deepEqual(v.net.asked, [], "reopening does not restart it");
+});

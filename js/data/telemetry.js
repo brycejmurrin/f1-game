@@ -2,14 +2,129 @@
 const DataTelemetry = (function () {
   "use strict";
 
+  // A weekend counts toward the season once its qualifying has been run: the gather finds no lap before that.
+  const RUN_AFTER_MS = 2 * 24 * 3600 * 1000;
+
+  /** DOWNLOAD ALL CIRCUITS (#13447): one gather at a time, owned by the hub and not by the popup that shows it, so
+   *  closing a lap leaves it running. attach(year, paint) hands a view every state change:
+   *  { phase, year, done, total, toCome, note } with phase loading | unsupported | idle | running | stopping. */
+  function createDownload(gather, isOpen) {
+    let run = null, note = "", seen = 0;
+    let paint = /** @type {((s: object) => void) | null} */ (null);
+    let year = null, want = null, held = new Map(), toCome = false;   // want: circuit key -> a Grand Prix runs there; held: key -> testing lap
+
+    function supported() {
+      try { return typeof indexedDB !== "undefined" && !!indexedDB; } catch (_) { return false; }   // a blocked-storage getter throws
+    }
+    function done() {
+      let n = 0;
+      want?.forEach(function (gp, key) { if (held.has(key) && !(gp && held.get(key))) n++; });
+      return n;
+    }
+    function emit() {
+      if (!paint) return;
+      const phase = !supported() ? "unsupported" : run ? (run.stop.on && run.reason !== "complete" ? "stopping" : "running")
+        : want || note ? "idle" : "loading";
+      paint({ phase: phase, year: year, done: done(), total: want ? want.size : null, toCome: toCome, note: note });
+    }
+    // What the season has and what this device holds. Keys as gatherStartLines makes them.
+    function read(y) {
+      return Promise.all([F1API.meetings(y), DataTraceStore.list(y)]).then(function (res) {
+        const keys = new Map();
+        let later = false;
+        res[0].forEach(function (m) {
+          if (Date.parse(m.dateStart) + RUN_AFTER_MS > Date.now()) { later = true; return; }   // an unknown date counts
+          const key = m.circuit || m.name;
+          keys.set(key, keys.get(key) || !/test/i.test(m.name || ""));
+        });
+        return { want: keys, toCome: later, rows: res[1], held: new Map(res[1].map(function (r) { return [r.key, !!r.testing]; })) };
+      });
+    }
+    function halt(reason) {
+      if (!run || run.stop.on) return;
+      run.reason = reason;
+      run.stop.on = true;
+      Array.from(run.stop.wake).forEach(function (wake) { wake(); });
+    }
+    function attempt(job) {
+      return read(job.year).then(function (now) {
+        ({ want, held, toCome } = now);
+        emit();
+        if (job.stop.on || done() === want.size) return null;
+        return gather(job.year, function (line) { Log.info("data", "circuit download " + line); }, job.stop, {
+          rows: now.rows,
+          onTrace: function (key, row, meta) {
+            const saved = DataTraceStore.put(job.year, key, row, meta).then(function (ok) {
+              // With no room for one trace the next would be fetched for nothing.
+              if (!ok) { halt("save"); return false; }
+              held.set(key, !!meta.testing);
+              emit();
+              if (done() === want.size) halt("complete");   // the rest of the calendar has not been run
+              return true;
+            });
+            job.saves.push(saved);
+            return saved;
+          }
+        });
+      }).catch(function (e) {
+        // F1API.cancelAll() is global and a gather outlasts only three per circuit. The hub is open and nobody
+        // pressed Cancel, so carry on from the stored rows; only another cancelAll() can bring us back here.
+        if (!(e && e.cancelled) || job.stop.on || !isOpen()) throw e;
+        return Promise.all(job.saves).then(function () { return attempt(job); });
+      });
+    }
+    function start() {
+      if (run || !supported() || year == null) return;
+      const job = run = { year: year, stop: { on: false, wake: new Set() }, saves: [], reason: "" };
+      note = "";
+      Log.info("data", "circuit download " + year);
+      emit();
+      attempt(job).then(null, function (e) {
+        if (e && e.cancelled) return;
+        job.reason = job.reason || (DataTabUtils.liveLockout(e) ? "lockout" : "failed");
+        Log.warn("data", "circuit download fail " + (e && e.message || e));
+      }).then(function () { return Promise.all(job.saves); }).then(function () {
+        run = null;
+        note = job.reason === "complete" ? "" : job.reason || (want && done() < want.size ? "missing" : "");
+        emit();
+      });
+    }
+    return {
+      start: start,
+      cancel: function () { halt("cancel"); emit(); },
+      // The hub closed: end the run now, not at its next checkpoint. The stored circuits stay.
+      stop: function () { halt("closed"); },
+      detach: function () { paint = null; },
+      attach: function (y, fn) {
+        paint = fn;
+        const mine = ++seen;
+        if (run || !supported()) { emit(); return; }   // a running season keeps the panel
+        if (y !== year || note === "closed") note = "";
+        year = y; want = null; held = new Map();
+        emit();
+        read(y).then(function (now) {
+          if (mine !== seen || run) return;
+          ({ want, held, toCome } = now);
+          emit();
+        }, function () {
+          if (mine !== seen || run) return;
+          note = note || "unread";   // Download asks again
+          emit();
+        });
+      }
+    };
+  }
+
   function create(ctx) {
     const { el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker,
             invalidateOther, cssColor, textColorOn, NO_TELEM_MSG, loadCircuit } = ctx;
 
     const { driverColor, laneColors } = DataTelemetryModel.create(ctx);
     const { dcode, sessionShort, laneRole } = DataTelemetryModel;
+    const download = ctx.gatherStartLines ? createDownload(ctx.gatherStartLines, ctx.isOpen) : null;
     const { buildTelemetryView, pauseAnim, contextPending } = DataTelemetryView.create(ctx, {
       stop: stopTelAnim,
+      download: download && Object.assign({}, download, { attach: function (paint) { download.attach(sel.year, paint); } }),
       setView: function (view) { telView = view; }
     });
 
@@ -299,6 +414,7 @@ const DataTelemetry = (function () {
     // it aborted anything, so the hub drops this tab's now half-failed node.
     function closeTelemPopup(leavingTab) {
       ++telGen;   // a lap load in flight must not resurrect the popup after close
+      download?.detach();   // the run itself goes on while the hub is open
       releaseFilterEscape?.();
       releaseFilterEscape = null;
       const restore = telemPopup ? telemReturnFocus : null;
@@ -484,7 +600,7 @@ const DataTelemetry = (function () {
         });
     }
 
-    return { loadTelemetry, closeTelemPopup };
+    return { loadTelemetry, closeTelemPopup, stopDownload: function () { download?.stop(); } };
   }
 
   return { create };

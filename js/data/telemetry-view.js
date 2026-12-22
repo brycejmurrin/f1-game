@@ -673,6 +673,7 @@ const DataTelemetryView = (function () {
 
       placeGauges();
       appendStintsPits(sideArea, primary);
+      if (lifecycle.download) appendDownload(sideArea, lifecycle.download);
 
       detail.appendChild(mainArea);
       detail.appendChild(sideArea);
@@ -854,6 +855,63 @@ const DataTelemetryView = (function () {
         });
         detail.appendChild(sec);
       }
+    }
+
+    // DOWNLOAD ALL CIRCUITS (#13447). The run lives in telemetry.js; this card only paints it.
+    const DOWNLOAD_NOTES = {
+      cancel: "Download cancelled.",
+      save: "Couldn't save to this device. Free up some storage, then try again.",
+      failed: "Download stopped. Check your connection, then try again.",
+      unread: "Couldn't load the season's circuits. Try again.",
+      missing: "Couldn't get a lap for the remaining circuits. Try again later."
+    };
+    function downloadText(s) {
+      if (s.phase === "unsupported") return "This browser can't store circuits, so they can't be downloaded.";
+      if (s.phase === "loading") return "Checking which circuits are on this device…";
+      if (s.phase === "stopping") return "Cancelling. Saved circuits stay on this device.";
+      if (s.phase === "running") {
+        return s.total == null ? "Starting the " + s.year + " download…"
+          : "Downloading " + s.year + ": " + s.done + " of " + s.total + " circuits. Keep Data Hub open.";
+      }
+      const note = s.note === "lockout" ? DataTabUtils.LOCKOUT_MSG : DOWNLOAD_NOTES[s.note];
+      if (s.total == null) return note;
+      if (!s.total) return "No " + s.year + " circuits to download yet.";
+      if (s.done === s.total && s.toCome) return "All " + s.total + " circuits raced so far in " + s.year + " are on this device.";
+      if (s.done === s.total) return "Season complete: all " + s.total + " circuits from " + s.year + " are on this device.";
+      return (note ? note + " " : "") + s.done + " of " + s.total + " circuits from " + s.year + " are on this device." +
+        (note ? "" : " A full download takes about 10 minutes.");
+    }
+    function appendDownload(detail, download) {
+      const sec = el("div", "dh-livecard");
+      sec.dataset.hubPart = "circuit-download";
+      sec.appendChild(el("h3", "dh-section", "CIRCUIT TRACES"));
+      const status = el("div", "dh-live-sub");
+      status.setAttribute("role", "status");
+      status.tabIndex = -1;
+      const button = el("button", "dh-livebtn");
+      button.type = "button";
+      button.dataset.block = "tight";
+      sec.append(status, button);
+      detail.appendChild(sec);
+      let phase = "";
+      // One button for all three acts, so focus stays put as it turns into Cancel and back.
+      button.addEventListener("click", function () {
+        if (phase === "running") download.cancel();
+        else if (phase === "idle") download.start();
+      });
+      download.attach(function (s) {
+        phase = s.phase;
+        const text = downloadText(s);
+        if (status.textContent !== text) status.textContent = text;
+        button.textContent = phase === "running" ? "CANCEL" : phase === "stopping" ? "CANCELLING…"
+          : s.done ? "RESUME DOWNLOAD" : "DOWNLOAD ALL CIRCUITS";
+        // aria-disabled, not disabled: a disabled button drops the focus it holds.
+        if (phase === "loading" || phase === "stopping") button.setAttribute("aria-disabled", "true");
+        else button.removeAttribute("aria-disabled");
+        const none = phase === "unsupported" || (phase === "idle" && s.total != null && s.done === s.total);
+        if (none && document.activeElement === button) status.focus({ preventScroll: true });
+        button.hidden = none;
+      });
     }
 
     // Lap-context loads in flight: closeTelemPopup(true) cancels them with the lanes (#9471).
