@@ -518,6 +518,47 @@ test("update: a dry or day frame packs nothing; a wet night on a phone fades in;
   assert.ok(seg.fade > 0 && seg.n === 1, "dry global, wet sector ahead: streaks on (tsl-lit's wetMax)");
 });
 
+/** A numeric stand-in for the few TSL calls node() makes: v is a number, or a 3 / 4 array. */
+class Num {
+  constructor(v) { this.v = v; }
+  get value() { return this.v; } set value(v) { this.v = v; }
+  get xyz() { return new Num([this.v.x, this.v.y, this.v.z]); }
+  op(b, f) { const a = this.v, c = b instanceof Num ? b.v : b; return new Num(Array.isArray(a) ? a.map((x, i) => f(x, Array.isArray(c) ? c[i] : c)) : Array.isArray(c) ? c.map((y) => f(a, y)) : f(a, c)); }
+  add(b) { return this.op(b, (x, y) => x + y); } sub(b) { return this.op(b, (x, y) => x - y); }
+  mul(b) { return this.op(b, (x, y) => x * y); } div(b) { return this.op(b, (x, y) => x / y); }
+  negate() { return this.mul(-1); } oneMinus() { return new Num(1 - this.v); } toVar() { return new Num(this.v); }
+  addAssign(b) { this.v = this.add(b).v; } mulAssign(b) { this.v = this.mul(b).v; }
+  greaterThan(b) { return new Num(this.v > b); } greaterThanEqual(b) { return new Num(this.v >= b.v); } and(b) { return new Num(this.v && b.v); }
+}
+const num = (x) => x instanceof Num ? x : new Num(x), STOP = {};
+const dotN = (a, b) => a.v[0] * b.v[0] + a.v[1] * b.v[1] + a.v[2] * b.v[2];
+const numTSL = {
+  uniform: num, uniformArray: (a) => ({ element: (i) => new Num(a[i.v]) }), float: num, int: num, vec3: (x, y = x, z = x) => new Num([x, y, z]),
+  If: (c, f) => { if (c.v) f(); }, Break: () => { throw STOP; },
+  Loop: (o, f) => { try { for (let i = o.start.v; i < o.end.v; i++) f({ i: num(i) }); } catch (e) { if (e !== STOP) throw e; } },
+  dot: (a, b) => num(dotN(a, b)), length: (a) => num(Math.sqrt(dotN(a, a))), normalize: (a) => a.div(Math.sqrt(dotN(a, a))),
+  cross: ({ v: a }, { v: b }) => num([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]),
+  reflect: (i, n) => i.sub(n.mul(2 * dotN(i, n))), select: (c, a, b) => c.v ? a : b, exp: (a) => num(Math.exp(a.v)), sqrt: (a) => num(Math.sqrt(a.v)),
+  max: (a, b) => num(Math.max(num(a).v, num(b).v)), clamp: (a, lo, hi) => num(Math.min(hi, Math.max(lo, a.v))),
+  smoothstep: (a, b, x) => { const t = Math.min(1, Math.max(0, (x.v - a) / (b - a))); return num(t * t * (3 - 2 * t)); },
+};
+
+test("node(): run on numbers, a lamp ahead adds what streak() says and one behind the fragment adds nothing", () => {
+  const c = Math.cos(0.12), s = Math.sin(0.12), D = 40;
+  const lit = (z) => {
+    const U = {}, bind = LS.tslBind({ Vector4: class { set(...a) { [this.x, this.y, this.z, this.w] = a; } } }, numTSL, U, true);
+    const frame = { lights: rec(0, D * s, z, LAMP_L, LAMP_L, LAMP_L), eye: [0, 1, 0], wetness: 0.9, time: 0 };
+    for (let t = 0; t <= 1; t += 0.05) { frame.time = t; bind.sync(frame); }
+    const out = bind.node({ V: num([0, s, -c]), N: num([0, 1, 0]), NoV: num(s), wp: num([0, 0, 0]), rough: num(0.1), wetSheen: num(0.8), puddle: num(0) }).v[0];
+    return { out, packed: bind.state.buf[4], fade: bind.state.fade };
+  };
+  const front = lit(D * c), back = lit(-D * c);
+  const want = front.packed * LS.streak({ lat: 0, vert: 0, rough: 0.1, nov: s, dist: D, wetSheen: 0.8, puddle: 0, ssr: 1 - front.fade });
+  assert.ok(want > 0 && Math.abs(front.out / want - 1) < 1e-5, `node ${front.out} vs streak() ${want}`);
+  assert.ok(back.packed > 0, "the lamp behind is packed (no view matrix here), so facing() decides");
+  assert.equal(back.out, 0);
+});
+
 test("TLX lit: the streak uniform nodes are registered, follow the wet-night input, skip a mirror frame, and the program builds", async () => {
   const fg = makeFakeGL();
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
@@ -568,6 +609,5 @@ test("TLX lit: the streak uniform nodes are registered, follow the wet-night inp
   renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
   const b = new THREE.WGSLNodeBuilder(m, renderer);
   b.scene = scene; b.camera = cam; b.build();
-  assert.match(b.fragmentShader, /smoothstep\(\s*0\.0,\s*0\.35,\s*dot\(/, "facing() is in the node: a lamp behind the mirror ray adds nothing");
   g.dispose(); m.material.dispose(); renderer.dispose();
 });

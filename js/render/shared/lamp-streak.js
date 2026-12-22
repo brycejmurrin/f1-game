@@ -31,7 +31,7 @@
 //
 // The JS half (pick, pack, fade) and streak(), the scalar reference of the TSL
 // node tslBind() builds for TLX tsl-lit.js (TLX only for now: GLX/WGX parity is
-// a follow-up). tests/unit/puddles.test.mjs §LAMP STREAKS samples the JS half and checks the node's build. Render
+// a follow-up). tests/unit/puddles.test.mjs §LAMP STREAKS samples both (the node on numbers). Render
 // only: no physics reads it.
 const LampStreak = (function () {
   const K = Object.freeze({
