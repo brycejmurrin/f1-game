@@ -29,6 +29,7 @@ function mathCtx() {
   seedLog(ctx);
   seedTlxUtil(ctx);
   vm.runInContext(read("js/core/mat4.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(read("js/render/shared/shadow-pass.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/render/shared/shadow-pass.js") });
   vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   return ctx;
@@ -481,6 +482,101 @@ test("shadow-pass: the night lamp pass maps the primary and then the two extras 
   b.calls.length = 0;
   b.sp.lampPass(night, 1, false);
   assert.deepEqual(b.calls, ["lampShadowKeep", "lampXKeep0", "lampXKeep1"], "same lamps, same cars: every map kept");
+});
+
+// ── #14378: the rules the near passes and the EXTREME extras share. Each is pinned on BOTH users, by behaviour. ──
+test("one sun basis: sunPass's map is built on lightBasis and a whole sBox / 4 snap, overhead sun included", () => {
+  const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+  const tilt = (sy) => [Math.sqrt(1 - sy * sy) * 0.6, sy, Math.sqrt(1 - sy * sy) * 0.8];
+  for (const sd of [norm([0.4, 0.8, 0.3]), norm([-0.7, 0.2, 0.5]), tilt(0.979), tilt(0.981), tilt(-0.99), [0, 1, 0]]) {
+    // the oracle, written out: x = norm(up x z), y = z x x, up = world x once |sy| > 0.98
+    const up = Math.abs(sd[1]) > 0.98 ? [1, 0, 0] : [0, 1, 0], x = norm(cross(up, sd)), y = cross(sd, x);
+    const b = new Float64Array(9);
+    assert.deepEqual(Array.from(CM.lightBasis(sd, b)), up, `sd ${sd}: the up vector`);
+    [...x, ...y, ...sd].forEach((v, i) => assert.ok(Math.abs(b[i] - v) < 1e-12, `sd ${sd}: basis[${i}] ${b[i]} vs ${v}`));
+    const { sp, G, ctx } = passRig(false), M = ctx.M4, box = 80, step = box / 4;
+    let vp = null;
+    G.gfx.shadowBegin = (m) => { vp = Float32Array.from(m); };
+    G.camEye = [1003.2, 14, -481.7]; G.camTgt = [1003.2, 12, -470];
+    sp.sunPass({ sunDir: sd, sunColor: [1, 1, 1] }, 0, false);
+    const c = [G.camEye[0], G.camTgt[1], G.camEye[2] + 20];   // the anchor: 20 m ahead on heading 0, at the look height
+    const l = CM.csmSnap(b, c, step, [0, 0]);
+    const dot = (v) => v[0] * c[0] + v[1] * c[1] + v[2] * c[2];
+    assert.deepEqual(Array.from(l, (v) => v / step), [Math.round(dot(x) / step), Math.round(dot(y) / step)], "the nearest whole step");
+    const lw = dot(sd), w = [0, 1, 2].map((a) => b[a] * l[0] + b[3 + a] * l[1] + b[6 + a] * lw);
+    const view = new Float32Array(16), proj = new Float32Array(16), want = new Float32Array(16);
+    M.lookAtTo(view, w.map((v, a) => v + sd[a] * 150), w, up);
+    M.orthoTo(proj, -box, box, -box, box, 1, 320);
+    M.mulTo(want, proj, view);
+    assert.deepEqual(Array.from(vp), Array.from(want), `sd ${sd}: sunPass's VP, bit for bit`);
+  }
+});
+
+test("one set of lamp pick constants: 1.2 / 36 / 72 in lampPass and in the extra-lamp driver", () => {
+  const night = (list) => ({ sunDir: [0, 1, 0], sunColor: [0.1, 0.1, 0.1], lights: lights(list), tailCount: 0 });
+  // Each user as (list, eye x) -> the x of the lamp its map holds this frame, or null.
+  const near = () => {
+    const { sp, G } = passRig(false);
+    let on = null, f = 0;
+    G.gfx.lampShadowBegin = G.gfx.lampShadowKeep = (...a) => { on = a[a.length - 1]; };
+    G.player = { team: 0, head: 0, speed: 0 };
+    return (list, x) => { on = null; G.camEye = [x, 10, 0]; const n = night(list); sp.lampPass(n, f, false); f += 2; return on === null ? null : n.lights[on * 15]; };
+  };
+  const extra = () => {
+    let on = null, f = 0;
+    const D = CM.lampXDriver({ n: 1, M4: MC.M4, begin: (k, vp, i) => { on = i; return true; }, end() {}, keep: (k, i) => { on = i; return true; } });
+    return (list, x) => {
+      on = null;
+      const L = lights(list);
+      D.pass({ L, nRec: list.length, tailFrom: list.length, lum: null, eye: [x, 10, 0], primary: -1, frameNo: f, carKey: () => 0, cast() {} });
+      f += 2;
+      return on === null ? null : L[on * 15];
+    };
+  };
+  for (const [name, make] of [["lampPass", near], ["lampXDriver", extra]]) {
+    const one = [[0, 10, 0, 5, 40]], pad = make();
+    assert.equal(pad(one, 40 + 36.1), null, `${name}: past radius + 36 the map stays off`);
+    assert.equal(pad(one, 40 + 35.9), 0, `${name}: inside radius + 36 it comes on`);
+    assert.equal(pad(one, 40 + 71.9), 0, `${name}: and holds to radius + 72`);
+    assert.equal(pad(one, 40 + 72.1), null, `${name}: then leaves`);
+    assert.equal(pad(one, 40 + 71.9), null, `${name}: and does not come back in the band`);
+    // Two equal floods 40 m apart: the held one's distance² may exceed the rival's by 1.2, no more.
+    const two = [[0, 10, 0, 5, 40], [40, 10, 0, 5, 40]], hand = make();
+    const at = (k) => 40 * Math.sqrt(k) / (1 + Math.sqrt(k));   // where the distance² ratio is k
+    assert.equal(hand(two, 5), 0);
+    assert.equal(hand(two, at(1.19)), 0, `${name}: a rival 1.19 better does not take the map`);
+    assert.equal(hand(two, at(1.21)), 40, `${name}: 1.21 does`);
+  }
+});
+
+test("one caster key: lampPass rebuilds exactly when csmCarHash changes, and a heading across ±π is one key", () => {
+  const at = (x, y, z, h, pitch = 0) => {
+    const m = new Float32Array(16);
+    m[0] = m[5] = m[15] = 1; m[8] = Math.sin(h) * Math.cos(pitch); m[9] = Math.sin(pitch); m[10] = Math.cos(h) * Math.cos(pitch);
+    m[12] = x; m[13] = y; m[14] = z;
+    return m;
+  };
+  const base = at(3, 0.5, -4, 0.3), key = (m) => CM.csmCarHash(1, m);
+  // the fold written out for one matrix: quarter metres, then the forward axis in eighths
+  assert.equal(key(base), [12, 2, -16, Math.round(base[8] * 8), 0, Math.round(base[10] * 8)].reduce((k, v) => (k * 31 + v) | 0, 1));
+  assert.equal(key(at(3, 0.5, -4, Math.PI - 1e-3)), key(at(3, 0.5, -4, -Math.PI + 1e-3)), "±π is one heading");
+  const steps = [base, base, at(3.05, 0.5, -4, 0.3), at(3.25, 0.5, -4, 0.3), at(3.25, 0.75, -4, 0.3), at(3.25, 0.75, -4.25, 0.3),
+    at(3.25, 0.75, -4.25, 0.6), at(3.25, 0.75, -4.25, 0.6, 0.2), at(3.25, 0.75, -4.25, Math.PI - 1e-3), at(3.25, 0.75, -4.25, -Math.PI + 1e-3)];
+  const { sp, G } = passRig(false), night = { sunDir: [0, 1, 0], sunColor: [0.1, 0.1, 0.1], lights: lights([[0, 10, 0, 5, 40]]), tailCount: 0 };
+  let prev = null, builds = 0;
+  G.gfx.lampShadowBegin = () => { builds++; };
+  const seen = steps.map((m, i) => {
+    sp.livePlayerMat.set(m);
+    builds = 0;
+    sp.lampPass(night, i * 2, true);   // even frames: a car-only change is never deferred
+    const built = builds === 1;
+    assert.equal(built, key(m) !== prev, `step ${i}: the map is rebuilt when, and only when, the key moved`);
+    prev = key(m);
+    return built;
+  });
+  assert.deepEqual(seen, [true, false, false, true, true, true, true, true, true, false]);
+  // a cascade's coarser quantum scales the position alone
+  assert.equal(CM.csmCarHash(1, base, 0.5), [2, 0, -2, Math.round(base[8] * 8), 0, Math.round(base[10] * 8)].reduce((k, v) => (k * 31 + v) | 0, 1));
 });
 
 test("shadow-pass far cars: cascade 1 casts gated rivals (the shared low-poly body) inside its car pass, keyed on that set", () => {
