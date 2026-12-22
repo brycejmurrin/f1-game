@@ -16,6 +16,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const SRC = readFileSync(join(ROOT, "js/race/steward-daily.js"), "utf8");
 
@@ -111,11 +112,10 @@ test("a refused share on the used-up chip shows the whole result line in a selec
     let write = refuse, loads = 0, bundle = true;
     const ctx = vm.createContext({ document: dom.document, navigator: nav, DailyChallenge: { dayKey: () => "2026-12-24" },
       Dom: { paintPressed() {} }, ApexClipboard: { write: (t) => write(t) },
-      GameResults: { ensureLoaded: async () => { loads++; if (bundle && !ctx.GhostChallengeCard) run("js/ui/ghost-challenge-card.js", "GhostChallengeCard"); return true; } } });   // true even when the card file alone failed
-    const run = (file, name) => vm.runInContext(readFileSync(join(ROOT, file), "utf8").replace(new RegExp("^const " + name + "\\b", "m"), "var " + name),
-      ctx, { filename: absSrc(file) });
+      GameResults: { ensureLoaded: async () => { loads++; if (bundle && !ctx.GhostChallengeCard) run("js/ui/ghost-challenge-card.js"); return true; } } });   // true even when the card file alone failed
+    const run = (file) => loadJs(ctx, file, { constToVar: true });
     seedHash32(ctx);
-    run("js/race/steward-daily.js", "StewardDaily"); run("js/ui/select-daily.js", "SelectDaily");
+    run("js/race/steward-daily.js"); run("js/ui/select-daily.js");
     for (const stars of [1, 2, 0]) ctx.StewardDaily.bank(st, stars);
     const bar = dom.document.createElement("div");
     // mini-dom has no after() / nextSibling / isConnected chain here: the chip only needs its place in the bar.
