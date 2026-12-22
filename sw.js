@@ -1120,6 +1120,7 @@ async function precacheAssetLists() {
     "js/data/telemetry-player.js",
     "js/data/telemetry-view.js",
     "js/data/telemetry.js",
+    "js/data/trace-store.js",
     "js/data/export.js",
     "js/data/schedule.js",
     "js/data/ics.js",

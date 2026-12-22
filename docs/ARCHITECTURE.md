@@ -203,6 +203,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `telemetry-player.js` | `DataTelemetryPlayer` | LAZY_DATA | telemetry transport, scrub interaction, playback, gauges and accessible summary. |
 | `telemetry-view.js` | `DataTelemetryView` | LAZY_DATA | telemetry DOM layout, lane legends, stint tables and responsive canvas sizing. |
 | `telemetry.js` | `DataTelemetry` | LAZY_DATA | telemetry tab controller: selection, async lap loading and popup lifecycle. |
+| `trace-store.js` | `DataTraceStore` | LAZY_DATA | on-device store for gathered circuit traces. |
 | `export.js` | `DataExport` | LAZY_DATA | the data hub's EXPORT tab (dev tool): gathers one fast-lap GPS trace per circuit from OpenF1 and downloads a ZIP of the traces JSON plus a labelled map PNG… |
 | `schedule.js` | `DataSchedule` | LAZY_DATA | — (no header comment) |
 | `ics.js` | `DataIcs` | LAZY_DATA | the Schedule tab's calendar export: an RFC 5545 VCALENDAR string built from the cached Jolpica schedule. |

@@ -370,6 +370,40 @@ test('a lap report is a copy, clears on reset, and needs a reference lap to exis
   assert.equal(coach.status().lapReport, null);
 });
 
+// #14114: `deltas` are seconds against the 20 s reference segments of T1, T2 and T3; `tick(.05)` in `at` is part of each.
+function cornersLine(deltas) {
+  const { coach, c, G, tick, enable, nodes, announcements } = fixture(); enable();
+  const at = lapDriver({ c, G, tick });
+  c.s = 0; tick(.05); at(105);
+  [505, 985, 105].forEach((s, i) => at(s, 19.95 + deltas[i]));
+  coach.paint();
+  const [, head, corners] = nodes.get('pm-lap-report').textContent
+    .match(/^Last lap: (.*?) than your best, measured corner by corner\. (.*)\. Each figure covers/);
+  return { head, corners, said: announcements.map(a => a[0]), segments: coach.status().lapReport.segments };
+}
+
+test('the lap report pairs the biggest loss with the strongest gain worth repeating (#14114)', () => {
+  const mixed = cornersLine([.30, .25, -.45]);
+  assert.equal(mixed.head, '0.10s slower', 'the lap total is unchanged');
+  assert.equal(mixed.corners, 'Focus on Turn 1 (0.30s lost). Repeat Turn 3 (0.45s gained)');
+  assert.ok(mixed.said.includes('TURN 1 COST 0.30S'), 'the live advisory still names the loss');
+  assert.equal(mixed.segments.length, 3, 'the report data keeps every corner');
+  assert.equal(cornersLine([.30, -.20, .25]).corners, 'Focus on Turn 1 (0.30s lost). Repeat Turn 2 (0.20s gained)', '0.20s qualifies');
+});
+
+test('with every corner gained the biggest gain leads, and nothing is called a loss (#14114)', () => {
+  assert.equal(cornersLine([-.25, -.60, -.35]).corners, 'Repeat Turn 2 (0.60s gained) and Turn 3 (0.35s gained)');
+  assert.equal(cornersLine([-.25, -.05, -.10]).corners, 'Repeat Turn 1 (0.25s gained)', 'a small gain is not one to repeat');
+  assert.equal(cornersLine([-.05, -.15, -.10]).corners, 'Turn 2 -0.15s, Turn 3 -0.10s', 'small gains stay plain figures');
+  assert.equal(cornersLine([0, -.40, 0]).corners, 'Repeat Turn 2 (0.40s gained)', 'an even corner is not a loss');
+});
+
+test('without a gain of 0.20s the lap report keeps its two worst corners (#14114)', () => {
+  assert.equal(cornersLine([.30, .25, -.15]).corners, 'Turn 1 +0.30s, Turn 2 +0.25s');
+  assert.equal(cornersLine([.30, -.15, .25]).corners, 'Turn 1 +0.30s, Turn 3 +0.25s');
+  assert.equal(cornersLine([.10, .40, .20]).corners, 'Turn 2 +0.40s, Turn 3 +0.20s');
+});
+
 test('a teleport cannot invent a segment, and a faster lap reads as faster', () => {
   const { coach, c, G, tick, enable, announcements } = fixture(); enable();
   const at = lapDriver({ c, G, tick });
