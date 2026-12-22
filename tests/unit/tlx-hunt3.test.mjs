@@ -657,11 +657,12 @@ async function r1Rig(t, ls = {}) {
       return cache.get(k);
     }
     function buildGeometry() { return new THREE.BoxGeometry(); }
-    let _warmPending = null;
+    let _warmPending = null, _presentN = 0;
+    const post = { velocityOn: () => !!env.vel };   // #14446
     ${DROP}
     ${H1_USAGE}
     ${R1}
-    return { mfCalls: () => _mfN, warming(value) { _warmPending = value; }, flush: flushDropped, append: _coAppend, drop: _coDrop, runs: _coRuns, stat: _coStat, drawList, resetRecs, materialFor, _instRegistry,
+    return { prev: _coPrev, presented(n = 1) { _presentN += n; }, mfCalls: () => _mfN, warming(value) { _warmPending = value; }, flush: flushDropped, append: _coAppend, drop: _coDrop, runs: _coRuns, stat: _coStat, drawList, resetRecs, materialFor, _instRegistry,
       aiMesh: _aiMesh, aiOf: _aiOf, aiOn: _aiInst, unlitMat, warm: _coWarm,
       show() { for (let i = 0; i < drawList.n; i++) { const r = drawList[i]; if (!r.instanced) continue;
         const b = r.instanced; b.imesh.count = b.visible; b.imesh.material = r.mat; b.imesh.userData.tlxEmissive = r.em; b.imesh.visible = true; } } };`);
@@ -719,6 +720,53 @@ test("R1: N same-mesh opaque draws are ONE instanced draw; R x W per instance re
   assert.equal(fg.counts.drawElements || 0, 5, "control: five per-record draws");
   assert.ok(front.length > 0 && front2.length > 0, "both renders set a front face");
   assert.equal(front[front.length - 1], front2[front2.length - 1], "the run rasterises with the per-record front face (CW for the reflected basis)");
+});
+
+test("#14446: a run carries last frame's matrices only with the velocity attachment, and never a stale one as valid", async (t) => {
+  const { R, env, camera } = await r1Rig(t);
+  const opts = { roughness: 0.55, doubleSided: true, coalesce: true };
+  const off = r1Geo();
+  R.append(off, carWheel(0), opts);
+  const plain = R.drawList[0].instanced;
+  assert.equal(plain.pb, null, "no velocity attachment: no second buffer to upload");
+  assert.equal(plain.hist, null);
+  assert.deepEqual(Object.keys(plain.imesh.geometry.attributes).filter((k) => /^iP/.test(k)), [], "no extra attribute, so no new program key");
+  R.resetRecs();
+  env.vel = true;
+  const geo = r1Geo();
+  const step = (ms, wait = 1) => {   // one present: append, resolve the history, count it
+    R.resetRecs(); for (const m of ms) R.append(geo, m, opts);
+    const b = R.drawList[0].instanced; R.prev(b); R.presented(wait);
+    return b;
+  };
+  const moved = (m, along, side = 0) => {   // along: in the wheel's own plane; side: along its axle
+    const o = Float32Array.from(m);
+    for (let k = 0; k < 3; k++) o[12 + k] += m[8 + k] * along + m[k] * side;
+    return o;
+  };
+  const cur = (b, i) => [...b.ib.array.subarray(i * 19, i * 19 + 12), ...b.ib.array.subarray(i * 19 + 12, i * 19 + 15)];
+  const prev = (b, i) => [...b.pb.array.subarray(i * 16, i * 16 + 15)];
+  // Rejected: the previous position leaves the frame by far more than VEL_MAX_PX, whatever the prototype vertex.
+  const rejected = (b, i) => {
+    const m = prev(b, i);
+    assert.ok(m.slice(0, 12).every((x) => x === 0), "every vertex collapses to one point");
+    const p = new THREE.Vector4(m[12], m[13], m[14], 1).applyMatrix4(b.imesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+    assert.ok(Math.abs(p.x / p.w) > 100, `ndc x ${p.x / p.w} is off the screen by far`);
+  };
+  const A = [carWheel(0), carWheel(1)];
+  let b = step(A);
+  assert.ok(b.pb && ["iP0", "iP1", "iP2", "iP3"].every((k) => b.imesh.geometry.getAttribute(k)), "the velocity tier's run has the stream");
+  assert.deepEqual(b.pb.updateRanges, [{ start: 0, count: 32 }], "only the live slots upload");
+  rejected(b, 0); rejected(b, 1);   // new
+  const was = [cur(b, 0), cur(b, 1)];
+  const B = A.map((m) => moved(m, 1.3));
+  b = step(B);
+  assert.deepEqual([prev(b, 0), prev(b, 1)], was, "a moving wheel: exactly last frame's matrices");
+  b = step([B[0]]); rejected(b, 0);                       // the count changed: slots may have shifted
+  b = step([B[0]], 2); assert.deepEqual(prev(b, 0), cur(b, 0), "a still wheel: no motion");
+  b = step([B[0]]); rejected(b, 0);                       // it sat out a present
+  b = step([moved(B[0], 0, 2)]); rejected(b, 0);          // the car alongside took the slot
+  b = step([moved(B[0], 8, 2)]); rejected(b, 0);          // the car ahead took it
 });
 
 test("R1: the sentinel, the fallbacks and the kill switch", async (t) => {

@@ -1,10 +1,11 @@
 {
   "files": {
     "js/render/three/tlx.js": {
-      "lines": 1
+      "lines": 21
     }
   },
   "tree": {
-    "assertPinsAll": 1
+    "assertPins": 1,
+    "assertPinsAll": 3
   }
 }

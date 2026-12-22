@@ -96,6 +96,7 @@ async function rig(t, ls = {}) {
     function disposeGeometry(g) { g.dispose(); }
     let _mirActive = false; const _instPerPass = true;
     let _warmPending = null;
+    const post = null, _presentN = 0;   // no velocity attachment (#14446)
     ${SRC.drop}
     ${SRC.range0}
     ${SRC.instanceRange}

@@ -399,7 +399,7 @@ test("#14446: tlx.js's instance step writes positionPrevious under a velocity MR
   const at = TLX.indexOf("const _aiInstance = TSL.Fn("), end = TLX.indexOf('}, "void");', at);
   assert.ok(at > 0 && end > at, "the instance step is found in tlx.js");
   const attrInst = new Function("TSL", `${TLX.slice(at, end)}}, "void");\n${fnSource(TLX, "function _attrInst(m) {")}\nreturn _attrInst;`)(TSL);
-  const vertexOf = async (velocity) => {
+  const vertexOf = async (velocity, run) => {
     const fg = makeFakeGL(32, 32);
     const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
     await renderer.init();
@@ -408,6 +408,7 @@ test("#14446: tlx.js's instance step writes positionPrevious under a velocity MR
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
     const ib = new THREE.InstancedInterleavedBuffer(new Float32Array(32), 16, 1);
     for (let c = 0; c < 4; c++) geo.setAttribute("iM" + c, new THREE.InterleavedBufferAttribute(ib, 4, c * 4));
+    if (run) for (let c = 0; c < 4; c++) geo.setAttribute("iP" + c, new THREE.InterleavedBufferAttribute(new THREE.InstancedInterleavedBuffer(new Float32Array(32), 16, 1), 4, c * 4));
     const mat = new THREE.MeshBasicNodeMaterial();
     mat.customProgramCacheKey = () => "t14446";   // _attrInst calls the key unbound: every TLX material sets its own
     const mesh = new THREE.Mesh(geo, attrInst(mat));
@@ -426,5 +427,7 @@ test("#14446: tlx.js's instance step writes positionPrevious under a velocity MR
   const writes = (name) => vs.split("\n").filter((l) => new RegExp(`\\b${name} = `).test(l));
   assert.ok(writes("positionLocal").some((l) => /\* vec4\( positionLocal/.test(l)), "this frame's position is instanced");
   assert.ok(writes("positionPrevious").some((l) => /\* vec4\( positionPrevious/.test(l)), "last frame's position is instanced");
+  assert.doesNotMatch(vs, /\biP0\b/, "a prop batch is static: one matrix for both");
+  assert.match(await vertexOf(true, true), /\biP0\b/, "a run with last frame's matrices reads them");
   assert.doesNotMatch(await vertexOf(false), /positionPrevious/, "no velocity output: the program is unchanged");
 });
