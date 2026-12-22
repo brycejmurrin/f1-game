@@ -155,11 +155,12 @@ async function consumeGhostHash() {
     });
   }
   // Paddock rides LAZY_RESULTS_SHEET (off the boot wall): an invite or result link loads it first.
-  // GameResults.ensureLoaded() is true once the sheet is in, so a lone paddock.js 404 says so here instead of going quiet.
-  const paddockLink = /(?:^#|&)paddock=/.test(globalThis.location?.hash || "") && titleLive() && await GameResults.ensureLoaded();
-  if (paddockLink && typeof Paddock === "undefined") G.announce("PADDOCK FAILED TO LOAD — RELOAD TO JOIN", 4, "warning");
-  else if (paddockLink && titleLive()) {
-    await Paddock.create(G.store).consumeHash({
+  // ensureLoaded() is true once the sheet is in, so a lone paddock.js 404 is checked apart. A failed load keeps the link.
+  if (/(?:^#|&)paddock=/.test(globalThis.location?.hash || "") && titleLive()) {
+    const ok = await GameResults.ensureLoaded();
+    if (!titleLive()) return shared;
+    if (!ok || typeof Paddock === "undefined") G.announce("PADDOCK FAILED TO LOAD — RELOAD TO JOIN", 4, "warning");
+    else await Paddock.create(G.store).consumeHash({
       valid: titleLive,
       onLink: (link) => {
         Paddock.Ui.open(G, { stageInvite: link });
@@ -167,9 +168,6 @@ async function consumeGhostHash() {
       },
       notify: (result) => {
         if (result && result.ok && result.kind === "result") G.announce("Paddock updated — open PADDOCK for standings.", 3, "info");
-        else if (result && result.reason === "needs-display-name") {
-          if (!result.link) Paddock.Ui.open(G);
-        }
       },
     });
   }

@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { seedHash32 } from "../helpers/seed-hash32.mjs";
 
 const source = fs.readFileSync(new URL("../../js/ui/title-flow.js", import.meta.url), "utf8").replace(/^const TitleFlow/m, "var TitleFlow");
 const deepLinkSource = fs.readFileSync(new URL("../../js/ui/deep-link.js", import.meta.url), "utf8");
@@ -275,4 +278,62 @@ test("FIRST LAP loads only on a player's first visit: a spec or dev page (wantAg
   assert.deepEqual(run(false), ["js/ui/first-lap.js"], "a player's fresh profile fetches the card");
   assert.deepEqual(run(true), [], "a harness or dev page keeps the normal title");
   assert.deepEqual(run(false, { onboarded: 16 }), [], "a settled choice never fetches it again");
+});
+
+// Paddock invites (#13801). `loaded` is what GameResults.ensureLoaded() answers; the real paddock.js runs when it is true.
+async function paddockBoot(loaded, hash, top) {
+  const h = boot({ top }), dom = makeDom(), saved = {};
+  await tick();
+  h.G.store = { get: (k, d) => (k in saved ? saved[k] : d), set: (k, v) => { saved[k] = v; } };
+  Object.assign(h.ctx, { document: dom.document, URL, GameResults: { ensureLoaded: async () => loaded } });
+  h.ctx.location.hash = hash; h.ctx.location.href = "https://example.test/" + hash;
+  if (loaded) {
+    seedHash32(h.ctx); loadDom(h.ctx);
+    vm.runInContext(fs.readFileSync(new URL("../../js/social/paddock.js", import.meta.url), "utf8"), h.ctx, { filename: absSrc("js/social/paddock.js") });
+  }
+  return { ...h, dom, Paddock: loaded && vm.runInContext("Paddock", h.ctx) };
+}
+const INVITE = "#paddock=APXP0.l.abc12~SUNDAYNI";
+
+test("a Paddock link whose bundle fails to load announces once and keeps the hash", async () => {
+  const h = await paddockBoot(false, INVITE);
+  await h.api.consumeGhostHash();
+  assert.deepEqual(h.log.announce.map((a) => a[0]), ["PADDOCK FAILED TO LOAD — RELOAD TO JOIN"]);
+  assert.equal(h.ctx.location.hash, INVITE);
+});
+
+test("the same staged Paddock invite does not reopen the dialog", async () => {
+  const h = await paddockBoot(true, INVITE);
+  await h.api.consumeGhostHash();
+  const name = h.dom.document.getElementById("paddock-display-name");
+  name.value = "Bo";
+  await h.listeners.hashchange();
+  assert.equal(h.dom.document.getElementById("paddock-display-name"), name, "the half-typed form was not repainted");
+  assert.equal(h.dom.document.getElementById("paddock-status").textContent, "Enter your display name, then tap JOIN FROM LINK.");
+  assert.equal(h.ctx.location.hash, INVITE);
+});
+
+test("an invite on a device already in a league says it was not used", async () => {
+  const h = await paddockBoot(true, INVITE);
+  h.Paddock.createLeague(h.G.store, "My Club", "Al");
+  await h.api.consumeGhostHash();
+  assert.equal(h.dom.document.getElementById("paddock-sheet").hidden, false);
+  assert.equal(h.dom.document.getElementById("paddock-status").textContent, "Invite not used: this device is already in My Club.");
+});
+
+test("a newer invite that arrives while the sheet is up is shown after CLOSE", async () => {
+  let sheet = null;   // the browser's UiLayers.top() names the open dialog
+  const watches = [], h = await paddockBoot(true, INVITE, () => (sheet && !sheet.hidden ? sheet : null));
+  h.ctx.setTimeout = setTimeout;
+  h.ctx.MutationObserver = class { constructor(fn) { this.fn = fn; } observe() { if (!watches.includes(this)) watches.push(this); } disconnect() {} };
+  await h.api.consumeGhostHash();
+  sheet = h.dom.document.getElementById("paddock-sheet");
+  h.ctx.location.hash = "#paddock=APXP0.l.def34~OTHER"; h.ctx.location.href = "https://example.test/" + h.ctx.location.hash;
+  await h.listeners.hashchange();
+  assert.equal(h.dom.document.getElementById("paddock-join-in").value, "APXP0.l.abc12~SUNDAYNI");
+  h.dom.document.getElementById("paddock-close").click();
+  watches[0].fn();
+  await tick(); await tick();
+  assert.equal(sheet.hidden, false);
+  assert.equal(h.dom.document.getElementById("paddock-join-in").value, "APXP0.l.def34~OTHER");
 });
