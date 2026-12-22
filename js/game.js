@@ -2982,10 +2982,12 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // it in state "race"), so without this a flying flag survives into results
   // for anything reading raceCtl.info()/level between races.
   const suspended = raceCtl.level === FLAG.RED;   // ended under a red flag, never resumed: B6.3.6's 30 s, not a DSQ
-  // Judged on the weather AT THE FLAG: endSession() below puts the starting weather back, and a MIXED race that
+  // Judged on the weather AT THE FLAG: holdWeather() / endSession() below puts the starting weather back, and a MIXED race that
   // turned wet then disqualified every car on one slick for "one dry compound" (B6.3.6 is off in a wet race).
   const cmpApplies = cmpAtFlag !== null ? cmpAtFlag : pits.twoCompoundApplies();
-  Scopes.exit("race", { why: "finish" }); wxArc.endSession();   // raceCtl + takeovers (#7077 K7); debris stands at the flag; an arc that outlives the race would override the next race's weather
+  // A ceremony follows: the race's sky and rain stay for it, back at showWeather() below.
+  const wxHeld = !quitting && RaceCeremony.holdWeather?.(G, { duel: duelOn(), watch: realRace.isWatch() });
+  Scopes.exit("race", { why: "finish" }); if (!wxHeld) wxArc.endSession();   // raceCtl + takeovers (#7077 K7); debris stands at the flag; an arc that outlives the race would override the next race's weather
   // Close every car's open stint so the results strip has an end lap. Done here
   // rather than in the sheet: a retired car stopped laps ago and its last stint
   // must end where the CAR did, not where the leader is when the flag falls.
@@ -3003,12 +3005,12 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   els.pausebtn.hidden = true;
   if (els.btnCam) els.btnCam.hidden = true;
   showTouchControls(false);
-  GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain();
+  GameAudio.stopEngine(); GameAudio.setSkid(0);
   GameAudio.stopMusic();   // the race loop must not play under the results sheet
   // quitToMenu hides the rain field; endRace must too — otherwise it keeps
   // drawing into every frame behind the results sheet (audio alone stopped).
-  // Particles.rainActive() is the seed gate, not the audio flag.
-  Particles.rainShow(false);
+  // Particles.rainActive() is the seed gate, not the audio flag. Held for a ceremony, RaceCeremony's endWeather() does both.
+  if (!wxHeld) { GameAudio.stopRain(); Particles.rainShow(false); }
   if (soundOn && !quitting) GameAudio.finish();
   if (GameModes.resultsSheet(G, endSheets)) return;   // qualifying / time trial end in their own sheet (GameModes results hooks, #9562 m3)
   careerSettlement = null;   // whatever the last career round paid is not this race's news
@@ -3080,6 +3082,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   if (!quitting && !RaceCeremony.afterClassify(G, order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() })) resultsCam.onFlag();
   setupCam.noteResult(order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() });   // AFTER THE RACE: the next garage visit brings the car home
   if (!quitting) announcer.wrapUp(order, Object.assign(loadingInfo(), { sprint: wasSprint }));   // js/audio/announcer.js — the broadcaster's read over the results
+  if (wxHeld) RaceCeremony.showWeather(G);
 }
 
 let /** @type {ReturnType<typeof LightStore.create> | null} */ ltStore = null;   // LightStore.create(G), assigned once G exists (below)
@@ -8592,7 +8595,7 @@ function render(dt) {
   PerfSpans.end("present"); if (typeof VisorOptics !== "undefined") VisorOptics.folded(po.visorFolded);
   if (homeTrack && !(gfx.warming && gfx.warming())) uiExperience.didRenderTrack();
   RaceEntryProfile.afterPresent(loadingScreen, gfx, mirrorPass.preparing());
-  if (ceremonyView === "parcFerme" && !(gfx.warming && gfx.warming())) ceremony.worldPresented();
+  if (ceremony && !(gfx.warming && gfx.warming())) ceremony.worldPresented();
   // Boot canary disarmed once the backend has presented a RUN of world frames,
   // not one. Until then the probe stays armed in storage and a load that dies
   // reverts on the next boot, which is the whole point of it.

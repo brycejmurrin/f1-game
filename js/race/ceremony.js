@@ -49,6 +49,36 @@ var RaceCeremony = (function () {
     return (order || []).filter((c) => c && scored(c)).slice(0, 3).length;
   }
 
+  // THE CEREMONY RUNS IN THE RACE'S WEATHER (#14474). endRace classifies and paints the sheet on the chip's pick
+  // (holdWeather), then puts the flag's sky, road and rain back in the same task (showWeather); the sheet, or
+  // whatever cuts the ceremony short, ends them (endWeather). No frame is drawn between hold and show.
+  let _held = null, _shown = false;
+  /** @returns {boolean} held: an armed, eligible ceremony follows. False: endRace clears the weather itself. */
+  function holdWeather(G, meta) {
+    if (!_want || !_api || !eligible(G, meta)) return false;
+    _held = G.wxArc.swapLive(); _shown = false;
+    G.wxArc.plan = null;   // the plan ends at the flag: one set later is the next race's
+    return true;
+  }
+  function showWeather(G) {
+    if (_held && !_shown) { G.wxArc.swapLive(_held); _shown = true; }
+    if (!_api || !_api.live()) endWeather(G);
+  }
+  /** @returns {boolean} the picture changed: the rain left it, or the starting weather came back. */
+  function endWeather(G) {
+    if (!_held) return false;
+    const wx = G.wxArc, frame = G.frame;
+    if (!_shown) wx.swapLive(_held);
+    _held = null;
+    const was = G.raceWeather, rain = wx.viewRainfall() > 0.01;
+    wx.endSession(true);
+    const back = G.raceWeather !== was;
+    // The sheet may freeze the next frame: the road and its ripples cut with the sky.
+    if (back && frame) { wx.syncWetness(0, true); frame.rain = Math.min(1, wx.viewRainfall()); }
+    Particles.rainShow(false); GameAudio.stopRain();
+    return back || rain;
+  }
+
   function get() { return _api; }
   function want(v) {
     if (v === undefined) return _want;
@@ -111,6 +141,7 @@ var RaceCeremony = (function () {
     let order = null;
     let meta = null;
     let sessionEligible = false, parkPainted = false, speedEl = null;
+    let lastFrame = false;   // one more world frame before the sheet freezes it
 
     function liveMeta() {
       return meta || { duel: !!duelOn(), watch: !!isWatch() };
@@ -134,8 +165,14 @@ var RaceCeremony = (function () {
       if (G.els && G.els.results) Screens.go("results");
     }
     const cameraPhase = () => phase === "cooldown" || phase === "parcFerme" ? phase : null;
-    const needsWorldFrame = () => phase === "cooldown" || phase === "podium" || (phase === "parcFerme" && (!parkPainted || (parc && !parc.staticView())));
-    const worldPresented = () => { parkPainted = true; };
+    const needsWorldFrame = () => lastFrame || phase === "cooldown" || phase === "podium" || (phase === "parcFerme" && (!parkPainted || (parc && !parc.staticView())));
+    const worldPresented = () => {
+      parkPainted = true;
+      if (!lastFrame) return;
+      lastFrame = false;
+      const camera = resultsCamera();
+      if (camera?.enabled?.() === false) camera.reset();
+    };
     const playerDrives = () => phase === "cooldown" && cool?.driveAllowed();
     function stepResultsField(cars, dt, updateCar) {
       if (!playerDrives()) return;
@@ -180,6 +217,7 @@ var RaceCeremony = (function () {
     function enter(next) {
       let p = next;
       if (p === "podium" && podiumCount(order, meta) < 3) p = "results";
+      lastFrame = false;
       endBeats();
       if (p !== "results" && G.els && G.els.results) Screens.go("results", true);   // a seek back from the sheet re-runs a beat over a clear screen (G332)
       phase = p;
@@ -208,8 +246,12 @@ var RaceCeremony = (function () {
       if (p === "results") {
         // The podium camera runs on phones; the orbit behind the sheet does not. Left live it redrew the world
         // every frame until the player left (#14453): release it and the last podium frame stays up.
+        const cleared = endWeather(G);   // the race's weather ends with the ceremony (#14474)
+        const off = camera?.enabled?.() === false;
         if (camera && !camera.live()) camera.onFlag();
-        else if (camera?.enabled?.() === false) camera.reset();
+        // Rain or a wet sky in that last frame would stay behind the sheet: draw one clean frame, then freeze.
+        if (cleared && (off || !camera?.live())) lastFrame = true;
+        else if (off) camera.reset();
         showSheet();
       }
       return p;
@@ -271,6 +313,8 @@ var RaceCeremony = (function () {
     }
     function reset() {
       endBeats();
+      lastFrame = false;
+      endWeather(G);
       phase = "idle";
       age = 0;
       skipped = false;
@@ -285,6 +329,6 @@ var RaceCeremony = (function () {
     return _api;
   }
 
-  return { create, get, want, afterClassify, resetLive, apexCall, finishThrough, eligible, PHASES, SEEKABLE, DUR, podiumCount };
+  return { create, get, want, holdWeather, showWeather, afterClassify, resetLive, apexCall, finishThrough, eligible, PHASES, SEEKABLE, DUR, podiumCount };
 })();
 Object.freeze(RaceCeremony);
