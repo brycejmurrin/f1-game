@@ -432,7 +432,7 @@ export function mergeInProgressMessage(m) {
 export const SYNC_REGEN_SUBJECT = "merge: regenerate derived files on the union (npm run gen)";
 
 /**
- * A deploy-tip sync, pure or not, with the paths the MERGE itself decided (2026-11-10, docs/notes/TOOLING-HUNT-2026-11-09.md).
+ * A deploy-tip sync, pure or not, with the paths the MERGE itself decided (2026-11-10, docs/archive/notes/TOOLING-HUNT-2026-11-09.md).
  * `syncMergePaths` is all-or-nothing: one regenerated digest (tools/shot/scenery-locations.json on 8 of 14 real syncs)
  * or one auto-merged file sent the sync back to the whole branch diff, which the push before it had already verified.
  * Here HEAD is the sync merge, or deploy.mjs's regen commit right on top of it, and `impure` is every path whose merged

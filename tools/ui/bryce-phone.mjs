@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @doc Inspect the iPhone 15 viewport and native resolution, check emulation (--measure) or save a screenshot (--shot).
-// bryce-phone.mjs — the one command for tools/lib/bryce-phone.mjs (docs/notes/TOOLING-HUNT-2026-11-09.md).
+// bryce-phone.mjs — the one command for tools/lib/bryce-phone.mjs (docs/archive/notes/TOOLING-HUNT-2026-11-09.md).
 //
 //   node tools/ui/bryce-phone.mjs                         # the preset: window, DPR, insets, profile summary
 //   node tools/ui/bryce-phone.mjs --json                  # all of it, localStorage entries included

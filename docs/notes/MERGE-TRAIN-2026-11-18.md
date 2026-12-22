@@ -97,7 +97,7 @@ gate already passed (it arms alone)". It sat about 1h20m; #6451 the same (issue 
 
 ## Cap (#6528)
 
-The cap had never bound (docs/notes/PROCESS-REVIEW-2026-11-24.md §3.2: trains averaged 2.5 cars), because green PRs
+The cap had never bound (docs/archive/notes/PROCESS-REVIEW-2026-11-24.md §3.2: trains averaged 2.5 cars), because green PRs
 that armed alone were not candidates. Closed trains from the API, 2026-11-25 07:30Z:
 
 | window | trains | merged / red / stale | per-car red rate (MLE, independent cars) | best single-shot size |

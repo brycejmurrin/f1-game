@@ -1,7 +1,9 @@
 # Issue triage 2026-12-03: all 90 open issues
 
-Kind: decision · Re-measure-by: 2026-12-22 (measure pending, re-dated 2026-12-09) (re-check: by then the EDIT rows below are applied or dropped and the
+Kind: decision · Was due: 2026-12-22 (measure pending, re-dated 2026-12-09) (re-check: by then the EDIT rows below are applied or dropped and the
 NEEDS-BRYCE rows answered)
+
+Archived 2026-12-21 (#14323), not re-measured: a finished one-off triage list. The figures keep their original date.
 
 Bryce's ask (2026-12-03 09:05Z, relayed by the orchestrator, task `issue-triage`): "Launch a session to use subagents
 to sort read all open issues and consider what is still applicable, needs editing, closing, batching, planning etc".

@@ -1,11 +1,31 @@
 # Graphics tiers above ULTRA for desktop GPUs: inventory, web research, design (2026-11-20)
 
-Summary: ULTRA draws the same picture as HIGH on the default desktop path; this note inventories every detail ceiling, records web research on models, lighting and textures, and proposes two desktop-only tiers built in five phases.
+Summary: The design behind the desktop graphics tiers (ULTRA, EXTREME, CINEMA, later APEX): the detail ceilings before them, web research on models, lighting and textures, and the five build phases. Most of it has shipped; the status table says what has not.
 
-Kind: research · Re-measure-by: 2026-12-20
+Kind: research · Re-measure-by: 2027-03-01
+
+## Status, re-checked 2026-12-21 on tip 601436bb (code read; no GPU, no look or cost claim)
+The tiers shipped in #5951 (closed). `js/perf/quality-preset.js` `FEATURES` is the live list, and
+[TIER-CENSUS-TEST-2026-11-20](TIER-CENSUS-TEST-2026-11-20.md) has the real-GPU runs. **§1 and §2 describe the game before
+that work: read them as history, line numbers included.**
+
+| Design item | On the tip |
+|---|---|
+| Detail level 0 / 1 / 2, phones at 0 | built: `GfxQuality.detail()`. Some features now have a phone opt-in (`phoneEffects`) |
+| Governor sheds extras first, reads GPU time | built: `SHED_ORDER`, `_gpuMs()` in `js/perf/governor.js` |
+| Phase 1 constants (ULTRA) | built as `mirrorHi`, `ssaoHi`, `raysHi`, `superSample`, `liveryHi`, `meshHi` |
+| Phase 2 lighting (EXTREME) | built: `csm`, `lampShadows`, `traa`, `gtao`, `ssgi`, `ssrHi`, `hdrOut`, `lightsHi`, `skyAtmo` |
+| Phase 3 textures | partly: `packHd` is 14 layers at **512²** PNG, not 1024² BC7 (no BC7 code in js/ or tools/gen); hex tiling and gravel parallax are in `tsl-lit.js` (`matDetail`) |
+| Phase 4 hero car | built **procedurally** (`js/car/car-hero.js`; the EXTREME player car is 108,700 triangles in `tests/data/car-detail-tris.json`), not as an authored model |
+| Phase 4 scenery | built: `crowd3d`, `treesHi`, `farTerrain`, `kerbProfile`, `density`, `propsHi`. No octahedral impostors |
+| Phase 5 CINEMA | built: `dof`, `motionBlur`, `ss2x` (level 3) |
+| Added since | `carSurf`, `garageHi`, `crewHi`, `closeLayers`, `wearMask`, and the opt-in APEX tier (D-050) |
+
+The §6 questions are closed by that work, except compressed textures, which nothing has reopened. The vendored
+three.js is still r187 (npm latest is 0.188.0); the web claims in §3 were not re-read.
 
 Asked by Bryce 2026-11-20: the laptop runs ULTRA easily, so design higher graphics levels for desktops (more
-triangles, more textures, better lighting). Nothing here is built. **Evidence class: `read`** (code and docs read on
+triangles, more textures, better lighting). When written, nothing here was built. **Evidence class: `read`** (code and docs read on
 `claude/trusting-clarke-01d9ui`, no browser, no GPU) plus `web` (sources at the end; a claim marked *unverified* has
 one secondary source). No GPU cost in this note is measured: this container has no GPU, so every cost is a question
 for the laptop bench (Phase 0).

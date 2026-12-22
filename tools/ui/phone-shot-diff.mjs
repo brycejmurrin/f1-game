@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @doc Compare a phone screenshot with the live page on the Bryce-phone preset: which elements are a different SIZE.
-// phone-shot-diff.mjs — a screenshot in, a size table out (docs/notes/TOOLING-HUNT-2026-11-09.md).
+// phone-shot-diff.mjs — a screenshot in, a size table out (docs/archive/notes/TOOLING-HUNT-2026-11-09.md).
 //
 // The owner sends a 2000x923 screenshot; the report used to be re-typed by hand as measurements. This boots the working
 // tree on the shared preset (tools/lib/bryce-phone.mjs: 852x393, insets, his export), drives it to the same screen

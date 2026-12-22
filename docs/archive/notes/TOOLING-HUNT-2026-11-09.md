@@ -1,6 +1,8 @@
 # Tooling hunt, 2026-11-09
 
-Kind: measurement · Re-measure-by: 2026-12-22 (measure pending, re-dated 2026-12-09)
+Kind: measurement · Was due: 2026-12-22 (measure pending, re-dated 2026-12-09)
+
+Archived 2026-12-21 (#14323), not re-measured: a finished one-off hunt; source comments cite it only as history. The figures keep their original date.
 
 Brief (orchestrator A, the owner's ask "new tools or fix tools"): run every tool, believe only output produced here.
 Each row: what was run, what happened, the fix, and the saving per use. Hook, skill, AGENTS.md and workflow changes are
