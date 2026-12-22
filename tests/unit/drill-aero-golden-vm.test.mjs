@@ -47,19 +47,20 @@ import { drillGame as createGame } from "../helpers/drill-boot.mjs";   // frozen
 // (CI run 50562529804 and APEX_PRINT_GOLDEN=1 agree); every row and `ended` unchanged (only `steps` differed).
 // steps 51 → 52 (#13573): js/fx/visor-grime.js joined LAZY_RACE_SESSION, one more load tick (local VM);
 // every row and `ended` unchanged (only `steps` differed).
+// rows re-recorded for #14132 (grip split and AI retune, APEX_PRINT_GOLDEN=1): the leader's line moves by millimetres (tow and wake, 0.005 at most).
 const GOLDEN = {
   steps: 52,
   rows: [
     ["start", "race", 2, 100, 56.825, 124, 48.362, 0, 0, 0, "slipstream"],
     ["t1", "race", 2, 114.006, 55.315, 136.16, 48.888, 0.38, 0.38, 0, "slipstream"],
-    ["t2", "race", 2, 127.634, 53.805, 148.459, 49.463, 0.305, 0.305, 0, "slipstream"],
-    ["t3", "race", 2, 140.886, 52.294, 160.902, 50.035, 0.136, 0.136, 0, "slipstream"],
-    ["t4", "race", 2, 153.758, 50.782, 173.485, 50.592, 0.01, 0.01, 0, "slipstream"],
+    ["t2", "race", 2, 127.634, 53.805, 148.459, 49.463, 0.304, 0.304, 0, "slipstream"],
+    ["t3", "race", 2, 140.886, 52.294, 160.902, 50.035, 0.134, 0.134, 0, "slipstream"],
+    ["t4", "race", 2, 153.758, 50.782, 173.485, 50.592, 0.011, 0.011, 0, "slipstream"],
     ["t5", "race", 2, 166.253, 49.27, 186.206, 51.136, 0, 0, 0, "slipstream"],
-    ["t6", "race", 2, 178.369, 47.757, 199.061, 51.668, 0.005, 0.005, 0, "slipstream"],
-    ["t7", "race", 2, 190.106, 46.244, 212.048, 52.189, 0.057, 0.057, 0, "slipstream"],
-    ["t8", "race", 2, 201.466, 44.732, 225.163, 52.698, 0.087, 0.087, 0, "slipstream"],
-    ["quit", "menu", 2, 201.466, 44.732, 225.163, 52.698, 0.087, 0.087, 0, "free"],
+    ["t6", "race", 2, 178.369, 47.757, 199.061, 51.668, 0.01, 0.01, 0, "slipstream"],
+    ["t7", "race", 2, 190.106, 46.244, 212.048, 52.188, 0.059, 0.059, 0, "slipstream"],
+    ["t8", "race", 2, 201.466, 44.732, 225.163, 52.698, 0.088, 0.088, 0, "slipstream"],
+    ["quit", "menu", 2, 201.466, 44.732, 225.163, 52.698, 0.088, 0.088, 0, "free"],
   ],
   ended: {"ok": true, "id": "aero", "reason": "quit", "state": "menu"},
 };

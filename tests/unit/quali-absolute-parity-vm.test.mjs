@@ -23,7 +23,8 @@ const CAL = JSON.parse(fs.readFileSync(new URL("../data/quali-calibration.json",
 const KEEP = (i) => i % 4 === 0;
 
 async function measure(track, difficulty) {
-  const g = await createGame({ pinCircuits: ["monza"], track, carMeshes: false, storage: { difficulty } });
+  // The live circuit, not the frozen Monza (#14199): quali-calibrate.mjs measures the live one.
+  const g = await createGame({ track, carMeshes: false, storage: { difficulty } });
   try {
     const a = g.apex, G = g.G;
     a.headless(true);

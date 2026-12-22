@@ -1133,8 +1133,8 @@ test("Learn opens the wake lesson and returns keyboard focus to its title door",
   await lesson.click();
   const lab = page.frameLocator("#learn-lab");
   await expect(lab.locator("#wake")).toHaveText("86%");
-  // Grip = DirtyAir.mul(wake 0.86 at 10 m, VMAX, classic, DOWNFORCE 1.3): 83 % since #8151 (88 % at DOWNFORCE 0.65).
-  await expect(lab.locator("#grip")).toHaveText("83%");
+  // Grip = DirtyAir.mul(wake 0.86 at 10 m, VMAX, classic, DOWNFORCE 1.88): 80 % since #14132 (83 % at DOWNFORCE 1.3).
+  await expect(lab.locator("#grip")).toHaveText("80%");
   await expect(lab.locator("#tow")).toHaveText("86%");
   await lab.getByRole("slider", { name: "Following gap", exact: false }).press("ArrowRight");
   await expect(lab.locator("#gap")).toHaveValue("11");
@@ -1156,10 +1156,10 @@ test("Learn opens the wake lesson and returns keyboard focus to its title door",
   await lab.getByRole("tab", { name: "Predict" }).click();
   await lab.getByLabel("The tow goes away. The wake still reduces grip.").check();
   await lab.getByRole("button", { name: "Check prediction" }).click();
-  await expect(lab.locator("#feedback")).toHaveText("Correct. The usable tow drops from 86% to 0%. Grip stays at 83% of clean air.");
+  await expect(lab.locator("#feedback")).toHaveText("Correct. The usable tow drops from 86% to 0%. Grip stays at 80% of clean air.");
   await expect(lab.locator("#gap")).toHaveValue("10");
   await expect(lab.locator("#tow")).toHaveText("0%");
-  await expect(lab.locator("#grip")).toHaveText("83%");
+  await expect(lab.locator("#grip")).toHaveText("80%");
   await lab.getByRole("tab", { name: "Rules" }).click();
   await expect(lab.getByRole("heading", { name: "2026 F1 ACTIVE AERO" })).toBeVisible();
   await lab.getByRole("tab", { name: "Explore" }).click();
@@ -1167,7 +1167,7 @@ test("Learn opens the wake lesson and returns keyboard focus to its title door",
   await lab.getByRole("slider", { name: "Local flow speed", exact: false }).press("ArrowRight");
   await expect(lab.locator("#local-pressure")).toHaveText("66%");
   await expect(lab.locator("#pressure-ratio")).toHaveText("0.81² = 0.66 of the clean-air pressure and force.");
-  await expect(lab.locator("#grip")).toHaveText("83%");
+  await expect(lab.locator("#grip")).toHaveText("80%");
   // Appearance changes must reach the iframe without resetting the lesson.
   await page.evaluate(() => {
     AppearanceOpts.setTheme("light");
@@ -1179,8 +1179,8 @@ test("Learn opens the wake lesson and returns keyboard focus to its title door",
   await expect(lab.locator("#state")).toHaveText("Cornering in wake");
   await lab.getByRole("slider", { name: "Lateral offset" }).fill("-2");
   // Offset −2 m halves the classic lateral factor (1 − |dx| / TOW_HALF_W).
-  // wake = (34 − 10) / 28 × 0.5; DirtyAir.mul at DOWNFORCE 1.3 rounds to 92 % (94 % at 0.65).
-  await expect(lab.locator("#grip")).toHaveText("92%");
+  // wake = (34 − 10) / 28 × 0.5; DirtyAir.mul at DOWNFORCE 1.88 rounds to 90 % (92 % at 1.3).
+  await expect(lab.locator("#grip")).toHaveText("90%");
   await lab.getByRole("button", { name: "Move to 4 m boundary" }).click();
   await expect(lab.locator("#grip")).toHaveText("100%");
   await lab.locator("#gap").press("Escape");

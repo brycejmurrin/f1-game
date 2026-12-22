@@ -154,7 +154,10 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // DIGEST_REDFLAG re-recorded for #13900 (PR #13919 at a4eb78b9, AI brake look-ahead shift; orchestrator pick A extended,
 // PR comment 12:15Z, APEX_PRINT_DIGEST=1): samples take ss = (node0+i)*dsN, an ulp-level change that moves the 90 s Monza
 // AI field (ai-vmax-stage-trace-vm moves with it). DIGEST_GRID, DIGEST_RESCUE and DIGEST_EPISODE unchanged.
-const DIGEST_REDFLAG = "3a0f2e81faa25a8856aaa54339cd356eadfaf36843ae35316033795c38a049c6";
+// DIGEST_REDFLAG re-recorded for #14132 (PR #14294, APEX_PRINT_DIGEST=1), was 3a0f2e81…49c6: the grip split 22/1.3 -> 18.25/1.88
+// changes corner speeds, so the 90 s Monza field reaches the flag in a different state. The other three digests are unchanged.
+// Again for the #14132 AI retune: the on-line rule for a car that crossed the line, AI_WING_GRIP 0.08 and EASY 0.959 / 0.95.
+const DIGEST_REDFLAG = "6b59295705427112ae2bbca247089611b654ae990c0f8b6978b7a69a852394b8";
 // DIGEST_EPISODE re-recorded for #11753 (reset() starts the player on lap 1): setting G.player.lap back to 0 after the
 // final reset reproduces the old value 8b3ac309…7a37 exactly, so player.lap is the only field that moved. Re-recorded
 // again (reset() also sets player._recross and incidentInvalidLap true): setting both back to undefined reproduces 574d428f….

@@ -22,6 +22,10 @@ before(async () => {
 test("F7: a stall retirement queues exactly one banner", () => {
   const el = g.sandbox.document.getElementById("announce-text");
   const writes = [];
+  // Only the drawn frame drains the banner: let any race line already up (a lost place) finish, or the retirement queues behind it.
+  const card = g.sandbox.document.getElementById("announce");
+  for (let i = 0, t = performance.now(); i < 1200 && !card.hidden; i++) g.pumpFrame(t += 1000 * DT);
+  assert.ok(card.hidden, "the banner is free before the stall");
   let cur = el.textContent;
   Object.defineProperty(el, "textContent", { configurable: true, get: () => cur, set: (v) => { cur = v; writes.push(v); } });
   const p = G.cars.find((c) => c.local && !c.retired);

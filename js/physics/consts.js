@@ -7,7 +7,7 @@
 // physics block, so load order matters (a HARD_EDGES entry in
 // tools/manifest.cjs).
 window.PhysicsConsts = {
-  REVISION: "2026-12-speed-keyed-downforce-1", // increment when comparable lap physics changes
+  REVISION: "2026-12-corner-grip-split-1", // increment when comparable lap physics changes
   VMAX: 72,            // m/s base (~259 km/h) — F1 race pace; scales all speeds
                        //   (PACE and the vTop()/vStd() normalisers live in js/race/pace-math.js)
   ACCEL: 7,            // m/s^2 at low speed
@@ -17,7 +17,7 @@ window.PhysicsConsts = {
   REVERSE_ACCEL: 5,    // m/s^2 — how quickly the reverse crawl builds
   COAST_DRAG: 6,       // m/s^2 deceleration when off the throttle
   GRAVITY_SLOPE: 9,    // m/s^2 along-slope pull on elevation (~g, arcade-tuned)
-  LAT_MAX: 22,         // m/s^2 cornering grip at rest (mechanical); the lateral mu is speed-keyed,
+  LAT_MAX: 18.25,      // m/s^2 cornering grip at rest (mechanical); the lateral mu is speed-keyed,
                        //   LAT_MAX * (1 + DOWNFORCE * min(1, (v/vTop())^2)), player AND AI (DOWNFORCE below)
   LAT_REF: 22,         // m/s^2 the fixed lateral SCALE other systems divide by (weight transfer, tyre load, roll,
                        //   the aero-less cue and line speeds). Never grip: a LAT_MAX retune must not move it (#14295)
@@ -65,17 +65,19 @@ window.PhysicsConsts = {
   // than its share, the unloaded one loses less, and the pair under full braking
   // has ~1.3 % less lateral grip than at rest. Static balance is untouched (the
   // factor is 1 at each axle's static load).
-  LOAD_SENS: 0.10,
+  LOAD_SENS: 0.1,
 
-  // AERODYNAMIC DOWNFORCE rises with v² (~2.3 g slow, ~5.2 g at vTop(): LAT_MAX 22
-  // × 2.3 = 50.6 m/s²). Grip is 1 + DOWNFORCE·aeroDf·min(1,(v/vTop())²), keyed on
+  // AERODYNAMIC DOWNFORCE rises with v² (~1.9 g at rest, ~5.4 g at vTop(): LAT_MAX 18.25
+  // × 2.88 = 52.6 m/s²). Grip is 1 + DOWNFORCE·aeroDf·min(1,(v/vTop())²), keyed on
   // SPEED only, never on curvature (docs/PHYSICS.md §Curvature channels): for the player
   // (js/physics/player-forces.js) and the AI (AiDrive.lateralScale reads this same
   // number). 0.65 -> 1.3 (#7922, #6563 fix 1): Suzuka Spoon 157 -> 176 km/h against a
   // real 186, Stowe 196 -> 233 against 239 (tools/check/corner-speeds.mjs, PACE 1).
-  DOWNFORCE: 1.3,      // extra grip fraction at VMAX (0 = no wings)
+  // LAT_MAX 22 -> 18.25 and DOWNFORCE 1.3 -> 1.88 (#14132): slow corners ran 1.16x real; now 1.07x (fast 0.93x).
+  // The pair keeps the grip at 45 m/s (notch 11), so lift-off, trail braking and the 60 m/s skidpad hold.
+  DOWNFORCE: 1.88,     // extra grip fraction at VMAX (0 = no wings)
   DF_BOUND: 3,         // sanity ceiling the brake cue clamps DOWNFORCE to; keep it above DOWNFORCE
-  AI_WING_GRIP: 0.055,  // AI only: the wing's share of corner grip (docs/PHYSICS.md, #5791)
+  AI_WING_GRIP: 0.08,  // AI only: the wing's share of corner grip (docs/PHYSICS.md, #5791)
 
   X_VMAX_GAIN_LO: 0.055,  // top-speed gain at full X-mode, smallest wing
   X_VMAX_GAIN_HI: 0.155,  // ...and the biggest (more drag to shed)
@@ -85,7 +87,7 @@ window.PhysicsConsts = {
   X_COAST_CUT_HI: 0.55,   // ...and the biggest
 
   X_OPEN_RATE: 2.6,    // aeroX per second opening (~0.385 s, inside the 400 ms cap)
-  X_CLOSE_RATE: 8.0,   // aeroX per second closing (~0.125 s back to Z — well inside the cap)
+  X_CLOSE_RATE: 8,    // aeroX per second closing (~0.125 s back to Z — well inside the cap)
   X_MIN_SPEED: 25,     // m/s (a vStd() threshold) — no X-mode at crawl speed
   // Overtake's own crawl floor, and a vStd() threshold for exactly the same
   // reason X_MIN_SPEED is one. Named rather than inline so the next reader can
@@ -176,9 +178,9 @@ window.PhysicsConsts = {
   // s — bridges the ~20 Hz per-node flicker of the raw TrackMesh.onKerb flag
   // (a ~4 m node lookup, so it strobes at speed while the car straddles the
   // kerb line): rumble, shake and haptics run off this sticky hold instead.
-  KERB_CUE_HOLD: 0.10,
+  KERB_CUE_HOLD: 0.1,
 
-  DEPLOY_A: 3.0,       // extra accel from electric deploy
+  DEPLOY_A: 3,        // extra accel from electric deploy
   TAPER_LO: 41, TAPER_HI: 53,  // deploy tapers to 0 across this speed band
                                        //   (a vStd() band — pace-normalised, so the
                                        //   taper sits at the same place on the dial).
@@ -270,7 +272,7 @@ window.PhysicsConsts = {
   // policy ceiling above) just under HARD's straight-line ceiling (ai 1.025 < 1.030, see there); HARD alone
   // corners past 1, at the player's grip. Mistakes (`err`) stay the third axis.
   DIFF: {
-    easy:   { ai: 0.95, band: 0.18, corner: 0.96, err: 3.5 },   // was ai 0.851, corner 0.93
+    easy:   { ai: 0.959, band: 0.18, corner: 0.95, err: 3.5 },   // was ai 0.851, corner 0.93; then 0.95, 0.96 (#14132: 7.4 % off the reference at Monza, 6.6 % at Red Bull Ring)
     // corner 0.995 (#8470, Bryce pick 2, c7394335278): the linked-esses line gain reached NORMAL more than HARD
     // (HARD sits power- and lag-limited through Ascari), closing Monza HARD->NORMAL to 1.14 %; 0.995 restores 1.54 %
     // (Red Bull Ring 1.90 %). Measured on tests/unit/ai-difficulty-pace-vm (0.99 overshot NORMAL's band).
@@ -286,7 +288,7 @@ window.PhysicsConsts = {
     // every grid, including an ordinary duel's, still sits under the ceiling
     // this comment describes.
     // corner 1.072 = sqrt(PLAYER_GRIP): the player's envelope, never past it (AiDrive.diffCorner).
-    hard:   { ai: 1.030, band: 0.02, corner: 1.072, err: 1.0 },  // band was 0.03 — smarter OT/ERS/brake cuts rubber-band need
+    hard:   { ai: 1.03, band: 0.02, corner: 1.072, err: 1 },  // band was 0.03 — smarter OT/ERS/brake cuts rubber-band need
   },
 };
 // The fixed physics step. game.js's accumulator (PHYS_DT) runs on it and the
