@@ -1,6 +1,6 @@
 // @doc LAT_REF (#14295): with LAT_MAX retuned to 17.5 in a VM, every reader that uses the lateral scale as a normaliser gives the same number.
 // LAT_MAX is cornering GRIP; LAT_REF is the fixed scale other systems divide by. Each case below runs the shipped
-// source twice, at the shipped LAT_MAX and at RETUNE, and compares bit for bit. The grip readers are asserted to MOVE,
+// source twice, at the pre-retune LAT_MAX (BASE, 22) and at RETUNE, and compares bit for bit. The grip readers are asserted to MOVE,
 // so the retune is known to have reached the VM.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -13,6 +13,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 
 const { createGame, loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 const RETUNE = 17.5;
+const BASE = 22;   // LAT_MAX before the #14132 retune (it now ships at RETUNE): both runs pin it
 const read = (f) => readFileSync(join(ROOT, f), "utf8");
 
 function evalIn(ctx, src) { return vm.runInContext(src, ctx, { filename: "lat-ref:eval" }); }
@@ -28,8 +29,8 @@ function load(latMax, files) {
   for (const f of files) loadJs(ctx, f);
   return { ctx, get: (name) => evalIn(ctx, name), PC: ctx.PhysicsConsts };
 }
-/** fn's result at the shipped LAT_MAX and at RETUNE. */
-const pair = (files, fn) => [null, RETUNE].map((lat) => fn(load(lat, files)));
+/** fn's result at BASE and at RETUNE. */
+const pair = (files, fn) => [BASE, RETUNE].map((lat) => fn(load(lat, files)));
 const same = (files, fn, label) => { const [a, b] = pair(files, fn); assert.deepEqual(b, a, label); return a; };
 
 test("LAT_REF is 22, and equals the shipped LAT_MAX until the grip retune (#14132)", () => {
@@ -122,7 +123,7 @@ test("the real game at LAT_MAX 17.5: weight transfer, AI yaw budget, tyre scale 
       return seen;
     } finally { g.close(); }
   };
-  const a = await run(null), b = await run(RETUNE);
+  const a = await run(BASE), b = await run(RETUNE);
   assert.deepEqual([a.gripMax, b.gripMax], [22, RETUNE], "the retune reached the game VM");
   assert.deepEqual([a.line.at(-1), b.line.at(-1)], [22, 22], "the driving line's flat corner budget");
   assert.ok(a.loadF.length && a.loadF[0] > 0.5 && a.loadF[0] < 0.47 + 0.18, `weight moved forward, unclamped: ${a.loadF[0]}`);
