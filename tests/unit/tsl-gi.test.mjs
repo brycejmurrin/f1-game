@@ -188,7 +188,7 @@ test("SSGI accumulation: history clamped to the spatial neighbourhood, weight 0.
   const src = read("js/render/three/tsl-gi.js");
   const acc = src.slice(src.indexOf("function giAccPass("), src.indexOf("if (plan.ssgi) {"));
   const textual = (acc.match(/\.sample\(/g) || []).length;   // velocity, centre, the loop body once, history
-  assert.equal(textual + 7 + 1, B.giAccTaps, "the loop body runs 8 times; depthAt is the 13th tap");
+  assert.equal(textual + 7 + 1, B.giAccTaps, "the loop body runs 8 times; depthAt is the 12th tap");
   assert.match(acc, /velRej.*lessThanEqual\(float\(96\)\)\.not\(\)/s, "#11008 G320: giAcc rejects absurd object motion");
 });
 
@@ -692,4 +692,86 @@ test("#14265 the composite writes the car tag into alpha only on frames motion b
   const kinds = (a) => (a.length ? [...new Set(a)].sort() : ["none found"]);
   assert.deepEqual({ fxaa: kinds(fx), sgsr: kinds(sg), taa: kinds(ta) }, { fxaa: ["rgb"], sgsr: ["g", "rgb"], taa: ["rgb"] },
     "every resolve read of the composite output takes rgb (SGSR luma: g), never alpha");
+});
+
+// #14444: the generated GLSL of post-pass materials, and its if / else blocks as { cond, body, other, at, end }.
+async function glslOf(hi, pick) {
+  const T = globalThis.TLXShaders, fg = makeFakeGL(64, 32);
+  const tex = () => new THREE.RenderTarget(64, 32).texture;
+  const P = T.post(THREE, TSL, { chunks: T.chunks(THREE, TSL), blackTex: tex(), whiteTex: tex(), sceneTex: tex(), sceneDepthTex: tex(),
+    sceneTagTex: tex(), velTex: tex(), giTemporal: true, trackMaterial: () => {}, ownTexture: () => {}, hi });
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
+  await renderer.init();
+  try {
+    return pick(P).map((m) => {
+      const b = new THREE.GLSLNodeBuilder(new THREE.QuadMesh(m), renderer);
+      b.camera = new THREE.PerspectiveCamera(); b.scene = new THREE.Scene(); b.build();
+      return b.fragmentShader.slice(b.fragmentShader.indexOf("void main()"));
+    });
+  } finally { renderer.dispose(); }
+}
+function blocksOf(src) {
+  const close = (i) => { let d = 1; for (; d > 0; i++) d += src[i] === "{" ? 1 : src[i] === "}" ? -1 : 0; return i; };
+  return [...src.matchAll(/if \((.*)\) \{/g)].map((m) => {
+    const open = m.index + m[0].length, end = close(open), els = /^\s*else \{/.exec(src.slice(end));
+    const from = els ? end + els[0].length : end, to = els ? close(from) : end;
+    return { cond: m[1], body: src.slice(open, end), other: els ? src.slice(from, to) : "", at: m.index, end: to };
+  });
+}
+// Counts calls in the GENERATED program (what the driver runs), not in our source.
+const calls = (fn) => (glsl) => glsl.split(` ${fn}(`).length - 1;
+const implicitReads = calls("texture"), lodReads = calls("textureLod");
+const UNIFORM_ON = /^\s*\(\s*nodeUniform\d+ > 0\.5\s*\)\s*$/;
+
+test("#14444 P1: a full-size AO target takes ONE composite read, a half-size one the depth-aware upsample", async () => {
+  const [base, hi] = await glslOf({ gtao: true, ssgi: true }, (P) => [P.composite.matBase, P.composite.matHi]);
+  // The upsample: 4 depth + 4 x (godray alpha | AO) reads; today's composite reads its own centre depth there too.
+  for (const [name, src, slow] of [["base", base, 13], ["hi", hi, 12]]) {
+    const hit = blocksOf(src).filter((b) => UNIFORM_ON.test(b.cond) && implicitReads(b.body) === 1 && implicitReads(b.other) === slow);
+    assert.equal(hit.length, 1, `${name}: one branch on a uniform alone (implicit sampling stays legal), 1 read or ${slow}`);
+  }
+  // No full-size AO pass built: neither the branch nor a new program key.
+  const [plain] = await glslOf({ ssrHi: true }, (P) => {
+    assert.equal(P.composite.matBase.customProgramCacheKey(), "tlx-post-comp");
+    return [P.composite.matBase];
+  });
+  assert.equal(implicitReads(base) - implicitReads(plain), 1, "the full-size tap is the only difference");
+});
+
+test("#14444 P1: aoFull follows the AO target's real size, off for the half-size and the folded AO", async (t) => {
+  const h = await rig(t, ["gtao", "ssaoHi"]);
+  const U = h.P.composite.U;
+  h.present();
+  assert.deepEqual([h.post.state().hi.ran.aoHi, U.aoFull.value, U.aoTexel.value.x], [2, 1, 1 / 320], "GTAO, full size");
+  h.present({ ssao: 0, godray: 0.8 });
+  assert.equal(U.aoFull.value, 0, "no AO this frame");
+  h.on.delete("gtao");
+  for (let i = 0; i < 17; i++) h.present();
+  assert.deepEqual([h.post.state().hi.ran.aoHi, U.aoFull.value], [1, 1], "16-tap SSAO, full size");
+  h.on.delete("ssaoHi");   // the governor's shed: the tier is unchanged, the target is half size
+  for (let i = 0; i < 17; i++) h.present({ ssao: 0.8 });
+  assert.deepEqual([U.aoAlpha.value, U.aoFull.value, U.aoTexel.value.x], [0, 0, 1 / 160], "half-size AO in its own target");
+  h.present();
+  assert.deepEqual([U.aoAlpha.value, U.aoFull.value], [1, 0], "AO folded into the god-ray target");
+});
+
+test("#14444 P2: the SSGI upsample skips sky and its taps are explicit level 0", async () => {
+  const sky = GI.GI_ACC.skyD;
+  assert.equal(sky, 0.999999, "not 0.99999: that is under 1 km away and would catch real geometry");
+  const [hi] = await glslOf({ gtao: true, ssgi: true }, (P) => [P.composite.matHi]);
+  const up = blocksOf(hi).filter((b) => b.cond.includes(`< ${sky}`) && b.cond.includes("> 0.5"));
+  assert.equal(up.length, 1, "one gate: giOn and not sky");
+  assert.deepEqual([implicitReads(up[0].body), lodReads(up[0].body)], [0, 8], "4 depth + 4 GI, the centre depth is shared");
+});
+
+test("#14444 P3: the bilateral blurs and the accumulate pass return their own value at sky depth", async () => {
+  const srcs = await glslOf({ gtao: true, ssgi: true }, (P) => [P.gi.gtaoH, P.gi.gtaoV, P.gi.giH, P.gi.giV, P.gi.giAcc].map((x) => x.mat));
+  // Reads inside the gate: 4 depth + 4 colour; velocity + 8 neighbours + history.
+  srcs.forEach((src, i) => {
+    const gate = blocksOf(src).filter((b) => b.cond.includes(`< ${GI.GI_ACC.skyD}`));
+    assert.equal(gate.length, 1, `pass ${i}: one sky gate`);
+    const outside = src.slice(0, gate[0].at) + src.slice(gate[0].end);
+    assert.deepEqual([implicitReads(outside), lodReads(outside)], [2, 0], `pass ${i}: a sky pixel reads its depth and its own value`);
+    assert.deepEqual([implicitReads(gate[0].body), lodReads(gate[0].body)], [0, i < 4 ? 8 : 10], `pass ${i}: level 0 inside`);
+  });
 });

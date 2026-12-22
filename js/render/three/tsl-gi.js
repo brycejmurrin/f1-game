@@ -33,7 +33,7 @@
     // Temporal SSGI: fewer rays a frame (rotated per frame by giPhase), the history carries the rest. Per pixel
     // 4 x 8 march steps + the accumulate pass's 13 taps (depth, velocity x2, 3x3 current, history) against today's
     // 6 x 8 (tsl-gi.test.mjs pins the inequality).
-    ssgiRaysT: 4, giAccTaps: 13,
+    ssgiRaysT: 4, giAccTaps: 12,
     dofTaps: 24, mbTaps: 12,
   });
 
@@ -189,7 +189,7 @@
   }
 
   // -------------------------------------------------------------------------------------------------------------------
-  // TSL BUILDERS. bag = tsl-post.js's helpers: { passMaterial, depthAt, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU,
+  // TSL BUILDERS. bag = tsl-post.js's helpers: { passMaterial, depthAt, depthAt0, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU,
   // ssaoU, contactShadowT, ignoise, blackTex }. Every material keeps its own customProgramCacheKey; every texture slot
   // gets its OWN placeholder (three merges texture nodes that hold one texture at build time, tsl-post.js composite).
   // -------------------------------------------------------------------------------------------------------------------
@@ -199,7 +199,7 @@
       dot, cross, mix, clamp, max, min, abs, normalize, length, select, sin, cos, sqrt, acos, sign, fract, smoothstep,
       dFdx, dFdy, exp,
     } = TSL;
-    const { passMaterial, depthAt, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, ignoise, luma601 } = bag;
+    const { passMaterial, depthAt, depthAt0, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, ignoise, luma601 } = bag;
     const own = () => {
       const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
       t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
@@ -210,36 +210,41 @@
     const out = {};
     const PI = Math.PI;
 
-    // Bilateral denoise (H or V by U.dir). zOf: view z (negative) at a GL uv, from the U the caller keeps current.
-    function makeBilateral(key, zOf) {
+    // viewZ's TSL twin: z of viewPosNdc without its xy (one fma + one divide per tap).
+    const viewZT = (U, nz) => U.ipZW.x.div(nz.mul(U.ipZW.y).add(U.ipZW.z));
+    // Bilateral denoise (H or V by U.dir). pU: the persp uniforms the caller keeps current (view z from depth). A sky
+    // pixel keeps its own value (AO 1, GI 0) and reads no neighbour; per-pixel branch, so level 0 inside (#14444).
+    function makeBilateral(key, pU) {
+      const zFrom = (d) => viewZT(pU, d.mul(2.0).sub(1.0));
       const tex = texture(own());
       const U = { dir: uniform(new THREE.Vector2()) };
       const mat = passMaterial(Fn(() => {
         const vUV = glUV();
-        const zc = float(zOf(vUV)).toVar();
+        const d = depthAt(vUV).toVar();
         const c0 = vec4(tex.sample(TL(vUV))).toVar();
-        const s = vec4(c0.mul(BILATERAL_G[0])).toVar();
-        const wsum = float(BILATERAL_G[0]).toVar();
-        for (let k = 0; k < 2; k++) {
-          for (const sg of [1, -1]) {
-            const uv = vUV.add(U.dir.mul(BILATERAL_O[k] * sg)).toVar();
-            const dz = float(zOf(uv)).sub(zc);
-            const w = float(BILATERAL_G[k + 1]).mul(exp(abs(dz).negate().div(abs(zc).mul(0.04).add(0.05)))).toVar();
-            s.addAssign(tex.sample(TL(uv)).mul(w));
-            wsum.addAssign(w);
+        const res = vec3(c0.rgb).toVar();
+        If(d.lessThan(GI_ACC.skyD), () => {
+          const zc = float(zFrom(d)).toVar();
+          const s = vec3(c0.rgb.mul(BILATERAL_G[0])).toVar();
+          const wsum = float(BILATERAL_G[0]).toVar();
+          for (let k = 0; k < 2; k++) {
+            for (const sg of [1, -1]) {
+              const uv = vUV.add(U.dir.mul(BILATERAL_O[k] * sg)).toVar();
+              const dz = float(zFrom(depthAt0(uv))).sub(zc);
+              const w = float(BILATERAL_G[k + 1]).mul(exp(abs(dz).negate().div(abs(zc).mul(0.04).add(0.05)))).toVar();
+              s.addAssign(tex.sample(TL(uv)).level(0).rgb.mul(w));
+              wsum.addAssign(w);
+            }
           }
-        }
-        return vec4(s.div(wsum).rgb, 1.0);
+          res.assign(s.div(wsum));
+        });
+        return vec4(res, 1.0);
       })(), key);
       return { mat, tex, U };
     }
-    // viewZ's TSL twin: z of viewPosNdc without its xy (one fma + one divide per tap).
-    const viewZT = (U, nz) => U.ipZW.x.div(nz.mul(U.ipZW.y).add(U.ipZW.z));
-    const zFrom = (U) => (uv) => viewZT(U, depthAt(uv).mul(2.0).sub(1.0));
 
     // GTAO: horizon-based, BUDGET.gtaoSlices slices x 2 sides x BUDGET.gtaoSteps steps, then today's contact shadows.
     if (plan.gtao) {
-      const zAO = zFrom(ssaoU);
       const vp = (uv) => viewPosNdc(ssaoU, uv, depthAt(uv).mul(2.0).sub(1.0));
       const texel = uniform(new THREE.Vector2(1, 1));   // 1 / AO target size
       const halfH = uniform(1);                         // 0.5 * AO target height (px per NDC unit)
@@ -307,8 +312,8 @@
         return vec4(res, res, res, 1.0);
       })(), "tlx-gi-gtao");
       out.gtao = { mat, U: { texel, halfH } };
-      out.gtaoH = makeBilateral("tlx-gi-gtao-bl-h", zAO);
-      out.gtaoV = makeBilateral("tlx-gi-gtao-bl-v", zAO);
+      out.gtaoH = makeBilateral("tlx-gi-gtao-bl-h", ssaoU);
+      out.gtaoV = makeBilateral("tlx-gi-gtao-bl-v", ssaoU);
     }
 
     // SSGI: one diffuse bounce from the lit HDR scene, half resolution; cosine-weighted rays marched in view space.
@@ -382,34 +387,34 @@
         const d = min(depthAt(vUV), float(GI_ACC.skyD)).toVar();
         const wp = aU.invVP.mul(vec4(vUV.mul(2.0).sub(1.0), d.mul(2.0).sub(1.0), 1.0)).toVar();
         const wCur = min(float(1.0).div(wp.w), float(GI_ACC.wMax));
-        const pc = aU.prevVP.mul(vec4(wp.xyz.div(wp.w), 1.0)).toVar();
-        const pUv = pc.xy.div(pc.w).mul(0.5).add(0.5).toVar();
-        if (velT) If(d.lessThan(float(GI_ACC.skyD)), () => { pUv.assign(vUV.sub(vec2(velT.sample(TL(vUV)).xy).mul(0.5))); });
         const c = vec3(curT.sample(TL(vUV)).rgb).toVar();
-        const mn = vec3(c).toVar(), mx = vec3(c).toVar();
-        for (let y = -1; y <= 1; y++) {
-          for (let x = -1; x <= 1; x++) {
-            if (!x && !y) continue;
-            const sN = curT.sample(TL(vUV.add(vec2(x, y).mul(aU.texel)))).rgb;
-            mn.assign(min(mn, sN)); mx.assign(max(mx, sN));
+        const res = vec3(c).toVar();
+        // Sky always rejected its history: it now skips the reprojection and its reads too (same output, #14444).
+        If(d.lessThan(GI_ACC.skyD), () => {
+          const pc = aU.prevVP.mul(vec4(wp.xyz.div(wp.w), 1.0)).toVar();
+          const vel = velT ? vec2(velT.sample(TL(vUV)).level(0).xy).toVar() : null;
+          const pUv = (vel ? vUV.sub(vel.mul(0.5)) : pc.xy.div(pc.w).mul(0.5).add(0.5)).toVar();
+          const mn = vec3(c).toVar(), mx = vec3(c).toVar();
+          for (let y = -1; y <= 1; y++) {
+            for (let x = -1; x <= 1; x++) {
+              if (!x && !y) continue;
+              const sN = curT.sample(TL(vUV.add(vec2(x, y).mul(aU.texel)))).level(0).rgb;
+              mn.assign(min(mn, sN)); mx.assign(max(mx, sN));
+            }
           }
-        }
-        let velRej = null;
-        if (velT) {
-          const vel = vec2(velT.sample(TL(vUV)).xy).toVar();
-          const nCur = vUV.mul(2.0).sub(1.0).toVar();
-          const camV = nCur.sub(pc.xy.div(pc.w));
-          const objPx = length(vel.sub(camV).mul(0.5).div(aU.texel));
-          velRej = d.lessThan(float(GI_ACC.skyD)).and(objPx.lessThanEqual(float(96)).not());
-        }
-        const h = vec4(histT.sample(TL(pUv))).toVar();
-        const wPrev = min(pc.w, float(GI_ACC.wMax));
-        let rej = aU.reset.greaterThan(0.5).or(d.greaterThanEqual(float(GI_ACC.skyD)))
-          .or(pUv.x.lessThan(0.0)).or(pUv.x.greaterThan(1.0)).or(pUv.y.lessThan(0.0)).or(pUv.y.greaterThan(1.0))
-          .or(pc.w.lessThanEqual(0.0)).or(abs(h.a.sub(wPrev)).div(max(wPrev, 1e-3)).greaterThan(aU.depthTol));
-        if (velRej) rej = rej.or(velRej);
-        const blended = mix(c, clamp(h.rgb, mn, mx), aU.weight);
-        return vec4(select(rej, c, blended), wCur);
+          const h = vec4(histT.sample(TL(pUv)).level(0)).toVar();
+          const wPrev = min(pc.w, float(GI_ACC.wMax));
+          let rej = aU.reset.greaterThan(0.5)
+            .or(pUv.x.lessThan(0.0)).or(pUv.x.greaterThan(1.0)).or(pUv.y.lessThan(0.0)).or(pUv.y.greaterThan(1.0))
+            .or(pc.w.lessThanEqual(0.0)).or(abs(h.a.sub(wPrev)).div(max(wPrev, 1e-3)).greaterThan(aU.depthTol));
+          if (vel) {
+            const camV = vUV.mul(2.0).sub(1.0).sub(pc.xy.div(pc.w));
+            const velRej = length(vel.sub(camV).mul(0.5).div(aU.texel)).lessThanEqual(float(96)).not();
+            rej = rej.or(velRej);
+          }
+          res.assign(select(rej, c, mix(c, clamp(h.rgb, mn, mx), aU.weight)));
+        });
+        return vec4(res, wCur);
       })(), "tlx-gi-ssgi-acc");
       return { mat, U: aU, cur: curT, hist: histT, velocity: !!velT };
     }
@@ -424,9 +429,8 @@
       }
       if (!pass) pass = ssgiPass(BUDGET.ssgiRays, "tlx-gi-ssgi", false);
       out.ssgi = pass;
-      const zGI = zFrom(pass.U);
-      out.giH = makeBilateral("tlx-gi-ssgi-bl-h", zGI);
-      out.giV = makeBilateral("tlx-gi-ssgi-bl-v", zGI);
+      out.giH = makeBilateral("tlx-gi-ssgi-bl-h", pass.U);
+      out.giV = makeBilateral("tlx-gi-ssgi-bl-v", pass.U);
     }
 
     // Autofocus probe (1x1, float): 5x3 taps round focusUV; car-tagged taps win; blended with the previous value.

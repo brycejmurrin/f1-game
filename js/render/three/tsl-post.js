@@ -74,6 +74,7 @@
     const depthT = VP.tex(texture(ctx.sceneDepthTex));
     const dirtT = texture(ctx.dirtTex || ctx.blackTex);
     const depthAt = (uvGl) => float(depthT.sample(TL(uvGl)));
+    const depthAt0 = (uvGl) => float(depthT.sample(TL(uvGl)).level(0));   // under a per-pixel If: no implicit LOD
     /** Fullscreen overwrite pass material (POST_VS role is three's QuadMesh). */
     const _pinKeys = Object.create(null);
     function passMaterial(fragNode, key) {
@@ -638,6 +639,7 @@
     const C = {
       aoTexel: uniform(new THREE.Vector2(0, 0)),
       aoAlpha: uniform(0),        // D7: 1 = the AO term is the godray target's alpha
+      aoFull: uniform(0),         // 1 = the AO target is at the composite's own size: one tap, no upsample (#14444)
       tagA: uniform(0),           // #14265: 1 = the output alpha carries the raw car tag for CINEMA motion blur
       haveGodray: uniform(0),
       bloomAmt: uniform(0.55), bloomKnee: uniform(0.5),
@@ -830,6 +832,9 @@
     const giOffTex = HI && GIM && HI.ssgi ? new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) : null;
     if (giOffTex) { giOffTex.colorSpace = THREE.NoColorSpace; giOffTex.needsUpdate = true; }
     const giTexN = giOffTex ? VP.tex(texture(giOffTex)) : null;
+    // The full-size AO tap exists only where a full-size AO pass was built; every other chain keeps today's graph.
+    const AO_FULL = !!(HI && GIM && (HI.ssaoHi || HI.gtao));
+    const aoFullKey = AO_FULL ? "+ao-full" : "";
     function compositeFrag(hi) {
       return Fn(() => {
         // anchors
@@ -889,8 +894,12 @@
         });
 
         const aoV = float(1.0).toVar();
-        If(C.aoTexel.x.greaterThan(0.0), () => {
-          const aoDc = depthAt(vUV).toVar();
+        const aoLive = C.aoTexel.x.greaterThan(0.0);
+        // The centre depth, read once for both depth-aware upsamples (AO here, SSGI below) when either runs.
+        const upD = hi && giTexN ? float(1.0).toVar() : null;
+        if (upD) If(C.giOn.greaterThan(0.5).or(AO_FULL ? aoLive.and(C.aoFull.lessThan(0.5)) : aoLive), () => { upD.assign(depthAt(vUV)); });
+        const aoUpsample = () => {
+          const aoDc = upD || depthAt(vUV).toVar();
           const aoG = vUV.div(C.aoTexel).sub(0.5).toVar();
           const aoF = fract(aoG).toVar();
           const aoB = floor(aoG).add(0.5).mul(C.aoTexel).toVar();
@@ -914,6 +923,11 @@
             aoW.addAssign(w);
           }
           aoV.assign(aoSum.div(aoW));
+        };
+        If(aoLive, () => {
+          // Full size: the sample sits on the AO texel centre, where the upsample's own weight is ~1e4 to at most ~1.
+          if (AO_FULL) If(C.aoFull.greaterThan(0.5), () => { aoV.assign(ssaoTexN.sample(TL(vUV)).r); }).Else(aoUpsample);
+          else aoUpsample();
         });
         c.mulAssign(aoV);
 
@@ -925,8 +939,8 @@
         // SSGI (hi only): the half-res bounce, depth-aware upsampled with the AO weights, onto a receiver proxy
         // c / (c + 0.25) (no albedo target exists: an approximation, kept conservative by C.giStr).
         if (hi && giTexN) {
-          If(C.giOn.greaterThan(0.5), () => {
-            const gDc = depthAt(vUV).toVar();
+          // Sky has no surface to bounce light onto: skip its 4 taps. Per-pixel branch, so level 0 inside.
+          If(C.giOn.greaterThan(0.5).and(upD.lessThan(GIM.GI_ACC.skyD)), () => {
             const gG = vUV.div(C.giTexel).sub(0.5).toVar();
             const gF = fract(gG).toVar();
             const gB = floor(gG).add(0.5).mul(C.giTexel).toVar();
@@ -937,8 +951,8 @@
                 (gi >= 2) ? C.giTexel.y : float(0.0))).toVar();
               const bw = (gi === 0 ? gF.x.oneMinus().mul(gF.y.oneMinus()) : gi === 1 ? gF.x.mul(gF.y.oneMinus())
                 : gi === 2 ? gF.x.oneMinus().mul(gF.y) : gF.x.mul(gF.y)).add(1e-4);
-              const w = bw.div(abs(gDc.sub(depthAt(guv))).mul(30.0).add(1e-4)).toVar();
-              gSum.addAssign(giTexN.sample(TL(guv)).rgb.mul(w));
+              const w = bw.div(abs(upD.sub(depthAt0(guv))).mul(30.0).add(1e-4)).toVar();
+              gSum.addAssign(giTexN.sample(TL(guv)).level(0).rgb.mul(w));
               gW.addAssign(w);
             }
             c.addAssign(gSum.div(gW).mul(C.giStr).mul(c.div(c.add(0.25))));
@@ -1286,12 +1300,12 @@
     }
     const composite = {
       U: C, V: compV, tex: { bloom: bloomTexN, ssao: ssaoTexN, godray: godrayTexN }, grOffTex,
-      mat: passMaterial(compositeFrag(false), "tlx-post-comp" + ssrReceiverKey + hdrPeakKey),
+      mat: passMaterial(compositeFrag(false), "tlx-post-comp" + aoFullKey + ssrReceiverKey + hdrPeakKey),
     };
     // tlx-post.js swaps composite.mat between these two per frame (the shed / cinema can turn the extras off).
     if (HI && GIM && (HI.ssrHi || HI.ssgi)) {
       composite.matBase = composite.mat;
-      composite.matHi = passMaterial(compositeFrag(true), "tlx-post-comp-hi" + (WET_HI ? "+wet" : "") + ssrReceiverKey + hdrPeakKey);
+      composite.matHi = passMaterial(compositeFrag(true), "tlx-post-comp-hi" + (WET_HI ? "+wet" : "") + aoFullKey + ssrReceiverKey + hdrPeakKey);
       composite.tex.gi = giTexN; composite.giOffTex = giOffTex;
     }
 
@@ -1596,7 +1610,7 @@
     const buildGi = (plan) => GIM.build(THREE, TSL, {
       // GL bottom-left uv of the pass's own fragment (phys targets never build these, so VP is the identity here).
       passUV: () => { const suv = vec2(VP.uv(VP.view())).toVar(); return vec2(suv.x, suv.y.oneMinus()).toVar(); },
-      passMaterial, depthAt, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, contactShadowT, ignoise, luma601,
+      passMaterial, depthAt, depthAt0, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, contactShadowT, ignoise, luma601,
       ownTexture: ctx.ownTexture,
       // tlx-post.js: the scene's velocity attachment (null without it) and the SSGI temporal set (native WebGPU).
       velTex: ctx.velTex || null, giTemporal: !!ctx.giTemporal,
