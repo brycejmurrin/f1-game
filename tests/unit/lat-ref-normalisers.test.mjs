@@ -92,7 +92,7 @@ test("the condition-aware cue IS a grip reader: it follows LAT_MAX, and DOWNFORC
   assert.equal(cap(v).df, 2.35, "not clipped at the old bound of 2");
 });
 
-test("the real game at LAT_MAX 17.5: weight transfer, AI yaw budget, tyre scale and driving line are unchanged", async () => {
+test("the real game at LAT_MAX 17.5: weight transfer, AI yaw budget and tyre scale are unchanged, the driving line follows", async () => {
   const run = async (latMax) => {
     const seen = { loadF: [], yawMax: [], line: [] };
     const g = await createGame({ track: "monza", carMeshes: false, onSandbox(S) {
@@ -125,7 +125,7 @@ test("the real game at LAT_MAX 17.5: weight transfer, AI yaw budget, tyre scale 
   };
   const a = await run(BASE), b = await run(RETUNE);
   assert.deepEqual([a.gripMax, b.gripMax], [22, RETUNE], "the retune reached the game VM");
-  assert.deepEqual([a.line.at(-1), b.line.at(-1)], [22, 22], "the driving line's flat corner budget");
+  assert.deepEqual([a.line.at(-1), b.line.at(-1)], [BASE, RETUNE], "the driving line is a grip reader (#14395): it follows LAT_MAX");
   assert.ok(a.loadF.length && a.loadF[0] > 0.5 && a.loadF[0] < 0.47 + 0.18, `weight moved forward, unclamped: ${a.loadF[0]}`);
   assert.equal(b.loadF[0], a.loadF[0], "weight transfer");
   assert.ok(a.yawMax.length && a.yawMax[0] > 0 && a.yawMax[0] < 1.2, `the yaw budget is live, under its cap: ${a.yawMax[0]}`);

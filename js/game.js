@@ -4208,14 +4208,14 @@ DrivingLine.setMode(store.get("drivingLine", "full"));
 // a circuit change AND on a driveTune.PACE change — DrivingLine caches by circuit id
 // alone, so a new vTop needs the explicit reset() (the brake cue reads that
 // same LUT, and stayed pinned to the pace the line was built at).
-const _dlApi = { id: null, total: 0, track: null, sample: null, curvature: null, latMax: 0, brake: 0, accel: 0, vTop: 0, grip: 1 };
+const _dlApi = { id: null, total: 0, track: null, sample: null, curvature: null, latMax: 0, downforce: 0, brake: 0, accel: 0, vTop: 0, grip: 1 };
 function drivingLineApi(trk) {
   if (_dlApi.track !== trk || _dlApi.vTop !== vTop()) {
     _dlApi.id = trk.def.id; _dlApi.total = trk.total; _dlApi.track = trk;
     _dlApi.sample = (s, out) => Tracks.sample(trk, s, out);
     _dlApi.curvature = (s) => Tracks.curvature(trk, s);   // wraps s itself
     _dlApi.lineAt = trk.line ? (s) => TrackLine.at(trk, s) : null;   // the baked racing line the AI drives
-    _dlApi.latMax = LAT_REF; _dlApi.brake = BRAKE; _dlApi.accel = aTop();   // moves with vTop (both driveTune.PACE)
+    _dlApi.latMax = LAT_MAX; _dlApi.downforce = DOWNFORCE; _dlApi.brake = BRAKE; _dlApi.accel = aTop();   // moves with vTop (both driveTune.PACE)
     _dlApi.vTop = vTop(); _dlApi.grip = 1; DrivingLine.reset();
   }
   return _dlApi;
