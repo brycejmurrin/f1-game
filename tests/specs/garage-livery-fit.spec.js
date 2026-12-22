@@ -102,6 +102,51 @@ test.describe("garage LIVERY fit, landscape 844x390", () => {
   test("#cs-options fits inside #cs-body", async ({ page }) => { await fits(page, "landscape 844x390"); });
 });
 
+// #14348: ScrollFade's sideways mask cut the sticky strip's own background, so the rows scrolling under it
+// painted through the faded edge. The pinned opaque box must be an UNMASKED ancestor that covers the strip.
+test.describe("livery editor area tabs, landscape 852x393", () => {
+  test.use({ viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true });
+  test("rows scrolled under the area-tab strip stay behind an opaque, unmasked box", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => window.__apex.headless(true));
+    await page.locator("#mb-garage").tap();
+    await page.waitForFunction(() => document.querySelectorAll('#cs-tabs [role="tab"]').length > 0,
+      null, { polling: 100, timeout: BOOT_MS });
+    await pickGarageCategory(page, "livery");
+    await page.locator(".cs-liv-create").evaluate((b) => b.click());
+    const list = page.locator('.cs-liv-editor [role="tablist"]');
+    await expect(list).toBeVisible();
+    await page.locator("#cs-liv-tab-helmet").evaluate((b) => b.click());
+    await list.evaluate((el) => { el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; });
+    // Park the HELMET heading behind the pinned strip.
+    await page.evaluate(() => {
+      const opts = document.getElementById("cs-options");
+      const head = document.querySelector("#cs-liv-pane-helmet .cs-liv-ed-sec");
+      const z = opts.getBoundingClientRect().height / opts.offsetHeight;
+      opts.scrollTop += (head.getBoundingClientRect().top - opts.getBoundingClientRect().top) / z - 20;
+    });
+    // The fade still says there are more tabs, both ways.
+    await expect(list).toHaveClass(/sf-l/);
+    await expect(list).toHaveClass(/sf-r/);
+    const m = await list.evaluate((el) => {
+      const masked = (n) => getComputedStyle(n).maskImage !== "none";
+      const alpha = (n) => { const c = getComputedStyle(n).backgroundColor.match(/[\d.]+/g).map(Number); return c.length > 3 ? c[3] : 1; };
+      let box = el;
+      while (box.id !== "cs-options" && getComputedStyle(box).position !== "sticky") box = box.parentElement;
+      const l = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+      const h = document.querySelector("#cs-liv-pane-helmet .cs-liv-ed-sec").getBoundingClientRect();
+      const top = document.elementFromPoint(h.left + 4, (Math.max(h.top, b.top) + Math.min(h.bottom, b.bottom)) / 2);
+      return {
+        listMasked: masked(el), position: getComputedStyle(box).position, boxMasked: masked(box), boxAlpha: alpha(box),
+        covers: b.left <= l.left + 1 && b.right >= l.right - 1 && b.top <= l.top + 1 && b.bottom >= l.bottom - 1,
+        headingUnder: h.top < b.bottom && h.bottom > b.top, stripOnTop: box.contains(top),
+      };
+    });
+    expect(m).toEqual({ listMasked: true, position: "sticky", boxMasked: false, boxAlpha: 1, covers: true, headingUnder: true, stripOnTop: true });
+  });
+});
+
 test.describe("garage TEAM fit, portrait 390x844 @75%", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("#cs-options children stay inside content edge", async ({ page }) => {
