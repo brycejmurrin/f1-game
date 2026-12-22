@@ -111,8 +111,9 @@ const DailyGrid = (function () {
     btn.onclick = () => {
       const s = gridText(G);
       deliver(s, deps.clipboard).then((how) => {
-        btn.textContent = how === "copied" ? t("results.copied", null, "COPIED") : how === "shared" ? t("results.shared", null, "SHARED")
-          : how === "cancelled" ? label() : s;
+        // A refused copy keeps the label and shows the grid in a selectable line after the chip (#14418).
+        GhostChallengeCard.copyResult(btn, how !== "failed", s, label(), how === "copied" ? t("results.copied", null, "COPIED")
+          : how === "shared" ? t("results.shared", null, "SHARED") : label());
       });
     };
     const tog = document.createElement("button");
@@ -122,7 +123,7 @@ const DailyGrid = (function () {
       tog.setAttribute("aria-pressed", on ? "true" : "false");
       tog.textContent = on ? t("results.gridTimeOn", null, "SHOW TIME: ON") : t("results.gridTimeOff", null, "SHOW TIME: OFF");
     };
-    tog.onclick = () => { showTimeOn = !showTimeOn; paint(); btn.textContent = label(); };
+    tog.onclick = () => { showTimeOn = !showTimeOn; paint(); GhostChallengeCard.copyResult(btn, true, "", label(), label()); };   // a shown grid is stale now
     paint();
     container.appendChild(btn); container.appendChild(tog);
     return { button: btn, toggle: tog };

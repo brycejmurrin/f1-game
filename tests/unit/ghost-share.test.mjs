@@ -809,7 +809,7 @@ test("a refused copy keeps each daily button's label and shows the text in one l
 
 test("the refused-copy line can be selected and wraps (#14412)", () => {
   const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/overlays.css"), "utf8"));
-  const want = { "overflow-wrap": "anywhere", "-webkit-user-select": "text", "user-select": "text" };
+  const want = { "overflow-wrap": "anywhere", "-webkit-user-select": "text", "user-select": "text", "white-space": "pre-line" };
   assert.deepEqual(Object.fromEntries(Object.keys(want).map((p) => [p, decl(rules, "[data-copy-refused]", p)])), want);
 });
 

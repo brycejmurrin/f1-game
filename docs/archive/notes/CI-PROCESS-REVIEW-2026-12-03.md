@@ -184,7 +184,7 @@ same draft head; guards already reuse it. That is 674 heads a week at 11.2 job-m
 
 ## Sent to the roles and skills review
 
-The sibling review (`docs/notes/ROLES-SKILLS-REVIEW-2026-12-03.md`, headings "Roles: cross-host" and "Roles: seams")
+The sibling review (`docs/archive/notes/ROLES-SKILLS-REVIEW-2026-12-03.md`, headings "Roles: cross-host" and "Roles: seams")
 owns the fixes for these; the measurements are in the lens 8 report.
 
 - Re-owning on lease lapse alone: 15 of 59 adoptions in 22 h were on green, queued `land` PRs (82 adopts and 15

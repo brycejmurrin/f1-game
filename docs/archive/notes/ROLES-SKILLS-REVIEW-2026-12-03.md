@@ -8,7 +8,7 @@ Bryce, 2026-12-03 ~08:55Z (12:55 AM PT): "Let's launch another session to analyz
 can improve that should message and coordinate with you and that session". Tip read: `b4587201`. Read-only: no
 skill, card, hook, rule, label, issue or other PR was touched. The orchestrator turns the ranked list into batches
 (D-059). The sibling review of CI, trains and the PR lifecycle is
-`docs/notes/CI-PROCESS-REVIEW-2026-12-03.md` on PR #8353 (not on this branch); the split is in §Method.
+`docs/archive/notes/CI-PROCESS-REVIEW-2026-12-03.md` on PR #8353 (not on this branch); the split is in §Method.
 
 ## The answer in six lines
 

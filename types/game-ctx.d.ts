@@ -1060,5 +1060,5 @@ declare const PlatformSession: GameModuleFactory;
 declare const PhonePairingUI: GameModuleFactory;
 
 declare const DeepLink: GameModuleFactory;
-declare const GhostChallengeCard: { cardData(decoded: any, tracks?: any[]): any; stripData(you: number, rival: number): any; challengeBack(ghost: any, opts: any): Promise<any>; contextNotice(recorded: any, current: any): string; fmt(t: number): string; show(G: any, decoded: any): any; close(): void; strip(G: any): HTMLElement | null; readonly CARD_ID: string; readonly STRIP_ID: string };
+declare const GhostChallengeCard: { cardData(decoded: any, tracks?: any[]): any; stripData(you: number, rival: number): any; challengeBack(ghost: any, opts: any): Promise<any>; contextNotice(recorded: any, current: any): string; fmt(t: number): string; show(G: any, decoded: any): any; close(): void; strip(G: any): HTMLElement | null; copyResult(btn: HTMLElement, ok: boolean, text: string, label: string, done: string): void; readonly CARD_ID: string; readonly STRIP_ID: string };
 declare const TitleFlow: GameModuleFactory;
