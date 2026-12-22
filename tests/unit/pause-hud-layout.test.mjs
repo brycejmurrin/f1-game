@@ -434,8 +434,8 @@ test("a context lost within 3 s of becoming visible is iOS's late-reported BACKG
 });
 
 // #14400: `frozen` is shared by __apex.freeze() (the capture hold), the LEARN drills and pause -> RESTART. Only the
-// capture hold stops the card's clock. Pumps the real game's frame loop, so the gate in tickBody is what runs.
-test("the race message holds under the capture freeze and a pause, and runs out once released", async () => {
+// capture hold stops the card's clock, and only for a race-control warning. Pumps the real game's frame loop, so the gate in tickBody is what runs.
+test("a race-control warning holds under the capture freeze and a pause, and runs out once released", async () => {
   const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
   const g = await createGame({ track: "monza", carMeshes: false });
   try {
@@ -448,11 +448,11 @@ test("the race message holds under the capture freeze and a pause, and runs out 
     const els = g.G.els;
     let msg = "", n = 0;
     const up = () => !els.announce.hidden && els.announceText.textContent === msg;
-    const raise = () => {
+    const raise = (kind = "warning") => {
       for (let i = 0; i < 300 && g.G.announceBusy; i++) pump(0.1);
       assert.equal(g.G.announceBusy, false, "the screen is free before the case");
       msg = "RED FLAG " + ++n;
-      g.G.announce(msg, 3.5, "warning");
+      g.G.announce(msg, 3.5, kind);
       pump(1);
       assert.equal(up(), true, "the card is up");
     };
@@ -467,6 +467,19 @@ test("the race message holds under the capture freeze and a pause, and runs out 
     assert.equal(up(), true, "the hold cost it no time");
     pump(8);
     assert.equal(up(), false, "released: it runs out");
+
+    // Coach and radio cards are not held: a held one kept RELATIVE slid off its home (hud-layout.spec opt-ins, train #14413).
+    for (const kind of ["coach", "info"]) {
+      raise(kind); g.apex.freeze(true); pump(8);
+      assert.equal(up(), false, "capture hold: a " + kind + " card runs out");
+      g.apex.freeze(false);
+    }
+
+    // A warning queued behind a coach card takes over once that card's floor is spent, and then holds.
+    raise("coach"); msg = "RED FLAG " + ++n; g.G.announce(msg, 3.5, "warning");
+    g.apex.freeze(true); pump(30);
+    assert.equal(up(), true, "capture hold: a queued warning still arrives, and stays");
+    g.apex.freeze(false);
 
     raise(); g.G.cmd.pause(true, "test"); pump(30);
     assert.equal(up(), true, "paused: the card waits, as before");
@@ -497,11 +510,15 @@ test("a drill's own freeze does not hold the race message", async () => {
 
 test("pause -> RESTART's freeze ages the race message", () => {
   const gate = symbolSource("function tickBody(").match(/^ *if \((.*)\) banner\.tick\(dt\);/m)[1];
-  const run = new Function("frozen", "raceRestarting", "state", "drills", "return !!(" + gate + ");");
-  const ages = ({ frozen = true, raceRestarting = false, state = "race", drills = null }) => run(frozen, raceRestarting, state, drills);
+  const run = new Function("frozen", "raceRestarting", "inSession", "drills", "els", "return !!(" + gate + ");");
+  const ages = ({ frozen = true, raceRestarting = false, state = "race", drills = null, kind = "warning" }) =>
+    run(frozen, raceRestarting, () => state === "race" || state === "count", drills, { announce: { dataset: { kind } } });
   assert.equal(ages({}), false, "the capture hold");
   assert.equal(ages({ state: "count" }), false, "the capture hold on the grid");
+  assert.equal(ages({ kind: "coach" }), true, "a coach card under the capture hold");
+  assert.equal(ages({ kind: "" }), true, "a radio card under the capture hold");
   assert.equal(ages({ drills: { active: () => ({}) } }), true, "a drill's freeze");
   assert.equal(ages({ raceRestarting: true }), true, "a restart in flight");
+  assert.equal(ages({ state: "menu" }), true, "no race on");
   assert.equal(ages({ frozen: false }), true, "running");
 });

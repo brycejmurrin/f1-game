@@ -3279,7 +3279,7 @@ const G = {
     Input.setThrottleLatch(throttleLatchOpt);
     paintThrottleMode();
     refreshGearsBtn();
-    if (state === "race" || state === "count") showTouchControls(true);
+    if (inSession()) showTouchControls(true);
     if (autoThrottleOpt) announce("ROOKIE — the car brakes, steers and accelerates with you. Turn it down in SETTINGS as you get quicker.", 4, "coach");
   },
   get musicEnabled() { return musicEnabled; }, set musicEnabled(v) { musicEnabled = v; },
@@ -8736,7 +8736,7 @@ function tickBody(now) {
     GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
   }
   replayBuf.onTick(raceT, cars, state); // 30 Hz solo ring — never under netplay / scrub
-  if (!frozen || raceRestarting || (state !== "race" && state !== "count") || drills?.active()) banner.tick(dt);   // only a capture hold (__apex.freeze) keeps the card up (#14400)
+  if (!frozen || raceRestarting || !inSession() || drills?.active() || els.announce.dataset.kind !== "warning") banner.tick(dt);   // a capture hold (__apex.freeze) keeps a race-control warning up, no other card (#14400)
   // Hit-stop runs at 0.15x only for the hold's remaining wall time; the rest
   // of the frame advances normally. Camera/render dt stays on the wall clock.
   let simTime = dt;
