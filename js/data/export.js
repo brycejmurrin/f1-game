@@ -59,7 +59,11 @@ const DataExport = (function () {
     // stop: optional { on, wake: Set<fn> }; Cancel sets `on` and calls each
     // `wake` (#13141). A user stop is never retried as a foreign cancel and ends
     // the gather at the next checkpoint with the hub still open.
-    function gatherStartLines(year, log, stop) {
+    // resume: optional { rows, onTrace } (#13447). `rows` are DataTraceStore.list
+    // records: their circuits are not requested again. onTrace(key, row,
+    // { meetingKey, testing }) runs per captured trace and never holds the gather;
+    // a throw, a rejection or a false answer is logged as a failed save.
+    function gatherStartLines(year, log, stop, resume) {
       const out = { year: year, generatedAt: new Date().toISOString(), circuits: {} };
       const GAP = 5000;
       const DRIVERS = 3;
@@ -112,6 +116,21 @@ const DataExport = (function () {
       function isTestingMeeting(m) {
         return /test/i.test(String((m && m.name) || ""));
       }
+      ((resume && resume.rows) || []).forEach(function (r) {
+        if (!r || !r.key || !r.row) return;
+        out.circuits[r.key] = r.row;
+        if (r.testing) testingKeys[r.key] = true;
+      });
+      function saveTrace(key, m, testing) {
+        if (!resume || !resume.onTrace) return;
+        const failed = function (e) { log("· could not save " + key + (e ? ": " + (e.message || e) : "")); };
+        try {
+          Promise.resolve(resume.onTrace(key, out.circuits[key], { meetingKey: m.meetingKey, testing: testing }))
+            .then(function (ok) { if (ok === false) failed(); }, failed);
+        } catch (e) { failed(e); }
+      }
+
+      const HELD = "held";   // truthy: captured, and no request was made for it
 
       function tryMeeting(m, retrying) {
         const key = m.circuit || m.name;
@@ -119,7 +138,7 @@ const DataExport = (function () {
         const incomingTest = isTestingMeeting(m);
         if (have && (incomingTest || !testingKeys[key])) {
           log("· already have " + key);
-          return Promise.resolve(true);
+          return Promise.resolve(HELD);
         }
         return F1API.sessionsForMeeting(m.meetingKey).then(function (ss) {
           const s = ss.find(function (x) { return /quali/i.test(x.name || ""); }) ||
@@ -171,6 +190,7 @@ const DataExport = (function () {
                     if (incomingTest) testingKeys[key] = true;
                     else delete testingKeys[key];
                     log("✓ " + key + "  pts=" + trace.length + " (" + (d.code || ("#" + d.num)) + ")");
+                    saveTrace(key, m, incomingTest);
                     return true;
                   });
                 }).catch(function (e) {
@@ -205,8 +225,12 @@ const DataExport = (function () {
           chain = chain.then(function () {
             log("Circuit " + (i + 1) + "/" + list.length + " · " + (m.circuit || m.name || "unknown"));
             return again(function () { return tryMeeting(m, false); }, m.circuit || m.name || "circuit")
-              .then(function (ok) { if (!ok) missed.push(m); });
-          }).then(function () { return i < list.length - 1 ? sleepCk(GAP) : null; });
+              .then(function (ok) { if (!ok) missed.push(m); return ok; });
+          }).then(function (ok) {
+            if (i >= list.length - 1) return null;
+            // A resumed run has nothing to pace after a circuit it already held.
+            return resume && ok === HELD ? ck() : sleepCk(GAP);
+          });
         });
         return chain.then(function () { return missed; });
       }
