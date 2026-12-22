@@ -58,3 +58,11 @@ test("flyby tap-paint floors from #1774 still stand", () => {
     "#1774 pose-select --tap-paint floor must remain",
   );
 });
+
+test("the flyby sheet's scroll cue never masks its pinned DONE (#14347)", () => {
+  const tagged = "#flyby-inner", cue = "#flyby-inner > .sheet-foot::after";
+  assert.deepEqual({
+    mask: decl(rules, tagged, "mask-image"), webkit: decl(rules, tagged, "-webkit-mask-image"),
+    source: decl(rules, tagged, "--fb-cue"), z: decl(rules, cue, "z-index"), taps: decl(rules, cue, "pointer-events"),
+  }, { mask: "none", webkit: "none", source: "var(--sfade-b)", z: "-1", taps: "none" }, "over the rows, under the foot's buttons");
+});
