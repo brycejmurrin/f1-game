@@ -682,7 +682,7 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
     Math, JSON, Object, Array, String, Number, Set, Map, isFinite,
     Ghost, GhostShare, GhostChallengeCard: { strip: () => null },
     Teams: { POINTS: [], LIST: [] },
-    SeasonCal: { scored: () => "race" },
+    SeasonCal: { lastLeg: () => "race" },
     Quali: { MEDALS: [], MEDAL_RANK: {} },
     Career: { objectiveLabel: () => "", OBJ_BONUS: 0 },
     GameAudio: { finish() {} },

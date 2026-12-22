@@ -72,11 +72,6 @@ const CareerPlanning = (function () {
       if (!c()) return null;
       const level = api().facility();
       const team = Teams.LIST.find((t) => t.id === c().team);
-      // Match Career.researchCost: RESEARCH_MULT × (1 − facilityDiscount). Prefer
-      // the live Career constants so a cost tweak cannot leave the hub quote stale.
-      const mult = (typeof Career !== "undefined" && Career.RESEARCH_MULT) || 3;
-      const dMax = (typeof Career !== "undefined" && Career.FACILITY_DISCOUNT_MAX) || 0.4;
-      const dStep = dMax / ((typeof Career !== "undefined" && Career.FACILITY_MAX) || 8);
       // Open-era Parts.isOptionAvailable is null, so the next era's banned ids
       // would still count unless we exclude them here — the hub copy says
       // "Future regulation inventory excluded."
@@ -91,9 +86,7 @@ const CareerPlanning = (function () {
         if (!opt.cost || (c().owned || []).includes(Parts.ownId ? Parts.ownId(opt) : opt.id)) continue;
         if (Parts.isOptionAvailable && !Parts.isOptionAvailable(opt, team)) continue;
         if (nextBan && nextBan.has(Regulations.banKey(cat.id, opt.id))) continue;
-        const current = Math.round(opt.cost * mult * (1 - Math.min(dMax, level * dStep)));
-        const next = Math.round(opt.cost * mult * (1 - Math.min(dMax, (level + 1) * dStep)));
-        savings += current - next; count++;
+        savings += api().researchCost(opt, level) - api().researchCost(opt, level + 1); count++;
       }
       return { savings, count, cost: api().facilityCost(), unlimited: api().freeMoney() };
     }

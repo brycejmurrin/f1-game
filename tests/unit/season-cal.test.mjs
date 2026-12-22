@@ -425,7 +425,7 @@ test("a sprint scores its own table and does NOT advance the round", () => {
   const season = S.blank();
   const scored = S.award(season, field(4));
   assert.equal(scored, "sprint");
-  assert.equal(S.scored(), "sprint");
+  assert.equal(S.lastLeg(), "sprint");
   assert.equal(season.round, 0, "the weekend is not over");
   assert.equal(season.stage, "race", "…and the Grand Prix is what comes next");
   assert.equal(season.pts.d0, 8);

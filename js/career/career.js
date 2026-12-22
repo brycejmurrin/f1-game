@@ -937,9 +937,10 @@ function owned(teamId) {
   return s;
 }
 // The facility discount lands HERE, not at the point of sale, so the garage's
-// RESEARCH price and the balance charged can never disagree.
-function researchCost(opt) {
-  return Math.round((opt.cost || 0) * RESEARCH_MULT * (1 - facilityDiscount()));
+// RESEARCH price and the balance charged can never disagree. `level` quotes another
+// facility level (CareerPlanning.factory); the default is the one the career has.
+function researchCost(opt, level = facility()) {
+  return Math.round((opt.cost || 0) * RESEARCH_MULT * (1 - facilityDiscount(level)));
 }
 
 // What the team's own works car costs — the baseline every career budget is
@@ -1242,8 +1243,8 @@ function facilityCost() {
     : Math.round(FACILITY_BASE * Math.pow(FACILITY_STEP, lvl) / 50) * 50;
 }
 // What the facility takes off a research bill, 0..FACILITY_DISCOUNT_MAX.
-function facilityDiscount() {
-  return Math.min(FACILITY_DISCOUNT_MAX, facility() * FACILITY_DISCOUNT);
+function facilityDiscount(level = facility()) {
+  return Math.min(FACILITY_DISCOUNT_MAX, level * FACILITY_DISCOUNT);
 }
 function upgradeFacility() {
   const raw = facilityCost();
