@@ -230,7 +230,26 @@ function reloadOnceIntoGlx(disarm) {
   try { location.reload(); } catch (_) { /* a reload that throws leaves the page as it is; nothing to recover */ }
   return true;
 }
+// Arms the canary and keeps it off while the tab is hidden or leaving: a refresh, a quit or a background kill mid-boot
+// is not a crash (game.js's _disarmProbeOnLeave rule, for the window before that listener exists; #14484). Only a probe
+// this took down is put back, so one a backend cleared itself stays cleared. Returns the listeners' undo.
+function armProbeWhileShown(value) {
+  const KEY = "apex26.gfxBackendProbe", pairs = [];
+  let held = true;
+  const sync = (e) => {
+    try {
+      if (document.hidden || (e && e.type === "pagehide")) {
+        if (localStorage.getItem(KEY) === value) { localStorage.removeItem(KEY); held = true; }
+      } else if (held) { held = false; localStorage.setItem("apex26.gfxBackendProbe", value); }
+    } catch (_) { /* blocked storage: no probe means no auto-revert; the button is still the way back */ }
+  };
+  sync();
+  // pageshow: a bfcache return resumes the pending create()
+  try { for (const [o, t] of [[window, "pagehide"], [window, "pageshow"], [document, "visibilitychange"]]) { o.addEventListener(t, sync); pairs.push([o, t]); } } catch (_) { /* no page events (harness) */ }
+  return () => { for (const [o, t] of pairs) o.removeEventListener(t, sync); };
+}
 let gfx = null;
+let _probeOff = () => {};    // drops the canary's leave listeners once create() has settled
 let _claimSkipped = false;   // this boot consumed a claim-fail latch
 let /** @type {ReturnType<typeof Gfx.createInitOwner> | null} */ _initOwner = null;
 let _createHung = false;     // the backend's create() never answered: leave its canary armed
@@ -348,7 +367,7 @@ try {
   if (optIn && typeof Gfx === "undefined") why = "Gfx factory absent";
   if (optIn && typeof Gfx !== "undefined") {
     // Armed HERE, not at `optIn`: no Gfx = the canvas is never handed over.
-    try { localStorage.setItem(PROBE_KEY, pref); } catch (_) { /* no probe means no auto-revert; the button is still the way back */ }
+    _probeOff = armProbeWhileShown(pref);
     // FETCH THE BACKEND ONLY NOW: neither alternate has a <script> tag, so the
     // ~550 KB is fetched only for the resolved deferred pick. The list is
     // DEFERRED in tools/manifest.cjs (load-order.test.mjs asserts
@@ -397,6 +416,7 @@ try {
     }
   }
 } catch (e) { gfx = null; why = "boot threw: " + ((e && e.message) || e); }
+finally { _probeOff(); }   // before the claimed-hang reload below, whose own pagehide must not clear the hang's strike
 if (!gfx) {
   // An alternate that claimed the canvas (getContext succeeded) then timed out
   // cannot attach GLX on this load — same rule as init-fail below, without
