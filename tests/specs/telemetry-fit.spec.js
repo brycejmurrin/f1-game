@@ -135,6 +135,39 @@ test.describe("landscape 852x393 notch", () => {
     await expect(replay.getByRole("button", { name: "EXPAND", exact: true })).toBeFocused();
   });
 });
+test.describe("DOWNLOAD ALL CIRCUITS · landscape 852x393 notch", () => {
+  test.use({ viewport: { width: VIEWS[0].w, height: VIEWS[0].h }, hasTouch: true });
+  test("the control is reachable, and progress, CANCEL and RESUME are at the coarse-pointer tap floor", async ({ page }) => {
+    await openTrace(page, VIEWS[0], ["VER"]);
+    const card = page.locator('[data-hub-part="circuit-download"]');
+    const button = card.getByRole("button"), status = card.getByRole("status");
+    const checkBox = async (label) => {
+      await expect(button).toHaveText(label);
+      await button.scrollIntoViewIfNeeded();
+      const r = await button.evaluate((node) => {
+        const b = node.getBoundingClientRect(), body = node.closest(".dh-tpopup-body").getBoundingClientRect();
+        const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return { w: b.width, h: b.height, inside: b.top >= body.top - 1 && b.bottom <= body.bottom + 1 && b.right <= body.right + 1,
+          hit: node.contains(hit), clipped: node.scrollWidth > node.clientWidth + 1 };
+      });
+      expect(r.h, label + " height").toBeGreaterThanOrEqual(44);
+      expect(r.w, label + " width").toBeGreaterThanOrEqual(44);
+      expect(r, label).toMatchObject({ inside: true, hit: true, clipped: false });
+    };
+    await expect(status).toContainText("0 of 1 circuits");
+    await checkBox("DOWNLOAD ALL CIRCUITS");
+    // Hold the gather at its first request, so the running state stays up.
+    await page.evaluate(() => { F1API.sessionsForMeeting = () => new Promise((resolve) => { window["__release"] = () => resolve([]); }); });
+    await button.tap();
+    await expect(status).toContainText("0 of 1 circuits. Keep Data Hub open.");
+    await checkBox("CANCEL");
+    await button.tap();
+    await expect(button).toHaveText("CANCELLING…");
+    await page.evaluate(() => window["__release"]());
+    await expect(status).toContainText("Download cancelled.");
+    await checkBox("DOWNLOAD ALL CIRCUITS");
+  });
+});
 test.describe("portrait 390x844", () => {
   test.use({ viewport: { width: VIEWS[1].w, height: VIEWS[1].h }, hasTouch: true });
   test("telemetry compare view is not clipped, overlapped or narrower than its column", async ({ page }) => { await checkFit(page, VIEWS[1]); });

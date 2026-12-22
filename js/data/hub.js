@@ -296,6 +296,7 @@ const DataHub = (function () {
     Log.info("data", "hub close");
     disarmLiveAuto();
     closeTelemPopup();
+    stopDownload?.();
     // Nothing still loading is wanted: bump every tab's generation so the
     // cancelled rejections are ignored, then drop the requests themselves —
     // in-flight OpenF1 fetches (15 s timeouts, 10–60 s 429 backoffs) used to
@@ -687,10 +688,11 @@ const DataHub = (function () {
   });
 
   // Implementation: js/data/telemetry.js.
-  const { loadTelemetry, closeTelemPopup } = DataTelemetry.create({
+  const { loadTelemetry, closeTelemPopup, stopDownload } = DataTelemetry.create({
     el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker,
     invalidateOther, COMPOUND, findTeam, cssColor, textColorOn, NO_TELEM_MSG,
-    loadCircuit: (index) => loadCircuit(index)
+    loadCircuit: (index) => loadCircuit(index), isOpen,
+    gatherStartLines: (...args) => gatherStartLines(...args)   // DataExport is created below
   });
   // Implementation: js/data/real-race-tab.js — the WATCH & DRIVE tab: one real Grand
   // Prix's timing as a script, and every real driver's seat as a JUMP IN.
@@ -705,7 +707,7 @@ const DataHub = (function () {
     invalidateOther, teamChip, fmtDateTime, findTeam, close, isOpen, backToSchedule
   });
   // Implementation: js/data/export.js.
-  const { loadExport } = DataExport.create({ el, clear, isOpen });
+  const { loadExport, gatherStartLines } = DataExport.create({ el, clear, isOpen });
   return { init, open, close, isOpen, compoundChipLabel };
 })();
 Object.freeze(DataHub);

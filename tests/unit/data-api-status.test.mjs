@@ -597,8 +597,8 @@ for (const delay of [100, 2000]) test(`four-driver dependent telemetry graph wit
   h.context.DataTelemetryView = { create: () => ({}) };
   for (const name of ["core/mat4", "data/telemetry-model", "data/telemetry"]) {
     let source = await readFile(new URL(`../../js/${name}.js`, import.meta.url), "utf8");
-    if (name === "data/telemetry") source = source.replace("return { loadTelemetry, closeTelemPopup };",
-      "return { loadTelemetry, closeTelemPopup, fetchDriverTel };");
+    if (name === "data/telemetry") source = source.replace("return { loadTelemetry, closeTelemPopup,",
+      "return { loadTelemetry, closeTelemPopup, fetchDriverTel,");
     vm.runInContext(source, h.context, { filename: absSrc(`js/${name}.js`) });
   }
   const controller = vm.runInContext("DataTelemetry.create({})", h.context);
