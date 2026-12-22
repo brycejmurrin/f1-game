@@ -87,6 +87,8 @@ export const ARCHIVE_NAMES = Object.freeze({
   "lightingtuner-car": "lighting-tuner-car", "lightingtuner-sky-weather": "lighting-tuner-sky-weather",
   "lightingtuner-image-colour": "lighting-tuner-image-colour", "lightingtuner-fx": "lighting-tuner-fx",
   "cameratuner-chase": "camera-tuner-chase", "cameratuner-cockpit": "camera-tuner-cockpit", "cameratuner-tcam": "camera-tuner-tcam",
+  "settingsfiles-load": "settings-files-load", "careerhub-hire": "career-hub-hire", "career-slots-filled": "career-slots-filled",
+  "careerhistory-filled": "career-history-filled", "careeroffers-preview": "career-offers-preview",
 });
 // Archive shots no SCREENS entry opens yet: listed in the plan so the gap is visible, never silently dropped.
 export const ARCHIVE_UNMAPPED = Object.freeze(["pause-quit-confirm"]);
