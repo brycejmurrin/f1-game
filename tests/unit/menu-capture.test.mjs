@@ -23,7 +23,8 @@ const {
   SCREENS,
   urlWithLang,
 } = await import("../../tools/ui/menu-capture.mjs");
-const { backupFileText, foldFramed, isolateFold, prepareCareerOffers } = await import("../../tools/ui/menu-screens.mjs");
+const { backupFileText, dropPreset, foldFramed, getScreen, isolateFold, keepMenuPhoto, prepareCareerOffers,
+  restoreMenuPhotoOnClose } = await import("../../tools/ui/menu-screens.mjs");
 const { saveFileModule } = await import("../../tools/lib/bryce-phone.mjs");
 
 test("cellFileBase and cellPaths agree", () => {
@@ -624,6 +625,102 @@ test("each livery area id presses CREATE and its own tab, and waits for its pane
   }
 });
 
+test("garagetune-presets saves and previews one setup, then drops it from the store only (#14313)", async () => {
+  const s = getScreen("garagetune-presets"), page = recordingPage({ dropPreset: true });
+  await s.open(page);
+  assert.equal(page.calls.filter((c) => c.kind === "fill").length, 1, "names the setup");
+  const taps = page.calls.filter((c) => c.kind === "click").map((c) => c.what);
+  assert.ok(taps.at(-2).includes("SAVE CURRENT SETUP") && taps.at(-1).includes("PREVIEW APPLY"), taps.join(" | "));
+  assert.equal(taps.filter((t) => t.includes("APPLY")).length, 1, "a second press would apply the setup");
+  assert.deepEqual(page.calls.slice(-2).map((c) => c.what), ["presetFramed", "dropPreset"], "framed first, then removed");
+  await assert.rejects(s.open(recordingPage({ dropPreset: false })), /was not removed/);
+
+  const had = { document: globalThis.document, GameStore: globalThis.GameStore, Teams: globalThis.Teams, SetupPresets: globalThis.SetupPresets };
+  const saved = { haas: [{ id: "mine" }], audi: [{ id: "ours" }, { id: "kept" }] };
+  try {
+    globalThis.document = { querySelector: () => ({ querySelector: () => ({ value: "ours" }) }) };
+    globalThis.GameStore = { store: {} };
+    globalThis.Teams = { LIST: [{ id: "haas" }, { id: "audi" }] };
+    globalThis.SetupPresets = { list: (_, t) => saved[t],
+      remove: (_, t, id) => { saved[t] = saved[t].filter((r) => r.id !== id); return { ok: true }; } };
+    assert.equal(dropPreset("#panel"), true);
+    assert.deepEqual(saved, { haas: [{ id: "mine" }], audi: [{ id: "kept" }] }, "only the cell's own setup goes");
+    assert.equal(dropPreset("#panel"), false, "a setup no team holds is a failure");
+  } finally { Object.assign(globalThis, had); }
+});
+
+test("garage-camera, customize-paint and the designer panes open by the player's control (#14313)", async () => {
+  const run = async (id, chooser = false) => {
+    const page = recordingPage({ isolateFold: true, pressControl: true }), picked = [];
+    page.locator = (sel) => ({ count: async () => (chooser ? 1 : 0), isVisible: async () => chooser,
+      selectOption: async (v) => { picked.push([sel, v]); } });
+    await getScreen(id).open(page);
+    return { calls: page.calls, picked, clicks: page.calls.filter((c) => c.kind === "click").map((c) => c.what) };
+  };
+  const cam = await run("garage-camera");
+  assert.equal(cam.calls.find((c) => c.what === "pressControl").arg, "cs-cam");
+  assert.equal(cam.calls.at(-1).what, "#cs-cam-panel:not([hidden])");
+  const paint = await run("customize-paint");
+  assert.deepEqual([paint.calls.at(-1).what, paint.calls.at(-1).arg], ["foldFramed", ["#customize", "cz-paint"]]);
+  for (const pane of ["library", "howto"]) {
+    const wide = await run("trackdesigner-" + pane), small = await run("trackdesigner-" + pane, true);
+    assert.deepEqual(wide.clicks, ["#mb-designer", "#td-tab-" + pane]);
+    assert.deepEqual(small.clicks, ["#mb-designer"]);
+    assert.deepEqual(small.picked, [["#trackdesigner .td-workspace-picker > select", pane]], "a small screen has only the chooser");
+    for (const r of [wide, small]) assert.equal(r.calls.at(-1).what, `#td-pane-${pane}:not([hidden])`);
+  }
+  assert.deepEqual((await run("trackdesigner")).clicks, ["#mb-designer"], "the base cell keeps its pane");
+});
+
+test("photostudio-review renders until the capture is done, and a refused capture is an error (#14313)", async () => {
+  const run = async (said, pressed = true) => {
+    const page = recordingPage({ pressControl: pressed }), log = [];
+    const { evaluate, waitForFunction } = page;
+    page.evaluate = async (fn, arg) => {
+      const src = String(fn);
+      if (src.includes("headless(false)")) log.push("render");
+      else if (src.includes("headless(h)")) log.push("restore");
+      else if (src.includes("#ps-shots button")) log.push("shot");
+      else if (fn.name === "pressControl") log.push(arg);
+      if (src.includes("ps-message")) return said;
+      return evaluate(fn, arg);
+    };
+    page.waitForFunction = async (fn, ...a) => { if (String(fn).includes(".busy")) log.push("captured"); return waitForFunction(fn, ...a); };
+    await getScreen("photostudio-review").open(page);
+    return log;
+  };
+  assert.deepEqual(await run(""), ["render", "shot", "ps-capture", "captured", "restore"]);
+  await assert.rejects(run("Capture failed: x."), /photo review: Capture failed: x\./);
+  await assert.rejects(run("", false), /#ps-capture could not be pressed/);
+});
+
+test("photostudio-frame puts the menu photo and Home scene back when its dialog closes (#14313)", async () => {
+  const page = recordingPage({ pressControl: true });
+  await getScreen("photostudio-frame").open(page);
+  const at = (what) => page.calls.findIndex((c) => (what[0] === "#" ? c.arg === what.slice(1) : c.what === what));
+  assert.ok(at("keepMenuPhoto") >= 0 && at("keepMenuPhoto") < at("#ps-background"), "noted before the photo is stored");
+  assert.ok(at("#ps-background") < at("#ps-adjust-background") && at("#ps-adjust-background") < at("restoreMenuPhotoOnClose"));
+
+  const had = { window: globalThis.window, document: globalThis.document, PhotoStudio: globalThis.PhotoStudio, AppearanceStudio: globalThis.AppearanceStudio };
+  const bg = { landscape: "his photo", portrait: "" }, frames = { landscape: { zoom: 2 }, portrait: { zoom: 1 } };
+  let scene = { mode: "garage", motion: "still" }, writes = 0;
+  const dlg = new EventTarget();
+  try {
+    globalThis.window = {};
+    globalThis.document = { getElementById: () => dlg };
+    globalThis.PhotoStudio = { background: (s) => bg[s], frame: (s) => frames[s],
+      setBackground: (v, s) => { writes++; bg[s] = v; frames[s] = { zoom: 1 }; }, setFrame: (f, s) => { frames[s] = f; } };
+    globalThis.AppearanceStudio = { scene: () => scene, setScene: (mode, motion) => { scene = { mode, motion }; } };
+    keepMenuPhoto();
+    PhotoStudio.setBackground("the shot", "landscape"); scene = { mode: "photo", motion: "still" };
+    restoreMenuPhotoOnClose();
+    assert.equal(bg.landscape, "the shot", "nothing moves while the dialog is up");
+    dlg.dispatchEvent(new Event("close"));
+    assert.deepEqual([bg, frames.landscape, scene], [{ landscape: "his photo", portrait: "" }, { zoom: 2 }, { mode: "garage", motion: "still" }]);
+    assert.equal(writes, 2, "the untouched slot is not written");
+  } finally { Object.assign(globalThis, had); }
+});
+
 // #13770: the UI archive profile. The id map covers every SCREENS id, one-to-one; the matrix is screens × 2 × 3.
 test("ARCHIVE_NAMES maps every SCREENS id to a unique kebab archive name", async () => {
   const { ARCHIVE_NAMES, ARCHIVE_UNMAPPED, archiveName } = await import("../../tools/ui/menu-capture.mjs");
@@ -669,7 +766,7 @@ test("layout-audit --gallery --archive --dry-run prints the full matrix with no 
 
 /* #13909: re-capture only what changed. */
 const {
-  cellPlan, cellHash, isCanvasScreen, readPriorCells, writeMenuCapture, pageFingerprint, getScreen,
+  cellPlan, cellHash, isCanvasScreen, readPriorCells, writeMenuCapture, pageFingerprint,
 } = await import("../../tools/ui/menu-capture.mjs");
 const { collectDomInfo } = await import("../../tools/ui/css-play.mjs");
 

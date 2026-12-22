@@ -13,6 +13,8 @@
     width: 100%;
     box-sizing: border-box;
   }
+  /* A 32-letter league or driver name with no spaces wraps inside its row (#14412). */
+  #paddock-sheet > div > span { min-width: 0; overflow-wrap: anywhere; }
   /* Holds the raw invite link when copying fails: the player selects it by hand. */
   #paddock-status {
     overflow-wrap: anywhere;

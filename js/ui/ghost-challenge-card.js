@@ -148,7 +148,7 @@ function show(G, decoded) {
 }
 
 function share(url, btn) {
-  const done = (text) => { btn.textContent = text; btn.disabled = false; };
+  const done = (text) => { copyResult(btn, true, url, text, text); btn.disabled = false; };   // clears an earlier refusal's line
   if (navigator.share) {
     return navigator.share({ title: "Apex 26 ghost challenge", url }).then(() => done("SENT"), (e) => {
       if (e && e.name === "AbortError") return done("CHALLENGE BACK");
@@ -157,9 +157,28 @@ function share(url, btn) {
   }
   return copy(url, btn);
 }
+// One copy tap's result (#14412). A refused copy keeps the button's label and shows the text in a line after it:
+// text in a button cannot be selected (css/overlays.css [data-copy-refused]). results-sheet.js uses it too.
+const refusedLines = new WeakMap();   // button -> its line, so a second tap reuses it
+function copyResult(btn, ok, text, label, done) {
+  btn.textContent = ok ? done : label;
+  let line = refusedLines.get(btn);
+  if (ok) { if (line) { line.remove(); refusedLines.delete(btn); } return; }
+  if (!btn.parentNode) return;   // the sheet was rebuilt while the clipboard answered
+  if (!line) {
+    line = el("p");
+    line.dataset.copyRefused = "";
+    line.setAttribute("role", "status");
+    refusedLines.set(btn, line);
+    btn.parentNode.insertBefore(line, btn.nextSibling);
+  }
+  line.textContent = text;
+  if (document.getSelection) document.getSelection().selectAllChildren(line);   // ready for the player's own Copy
+  if (line.scrollIntoView) line.scrollIntoView({ block: "nearest" });
+}
 function copy(url, btn) {
-  return Promise.resolve().then(() => ApexClipboard.write(url)).then((wrote) => { btn.textContent = wrote ? "LINK COPIED" : url; btn.disabled = false; },
-    () => { btn.textContent = url; btn.disabled = false; });
+  const settle = (ok) => { copyResult(btn, ok, url, "CHALLENGE BACK", "LINK COPIED"); btn.disabled = false; };
+  return Promise.resolve().then(() => ApexClipboard.write(url)).then(settle, () => settle(false));
 }
 // The results strip: results-sheet.js calls this while it builds a time trial's table and leads the table with it.
 function strip(G) {
@@ -191,6 +210,6 @@ function strip(G) {
   }
   return box;
 }
-return { cardData, stripData, challengeBack, contextNotice, fmt, show, close, strip, CARD_ID, STRIP_ID };
+return { cardData, stripData, challengeBack, contextNotice, fmt, show, close, strip, copyResult, CARD_ID, STRIP_ID };
 })();
 Object.freeze(GhostChallengeCard);

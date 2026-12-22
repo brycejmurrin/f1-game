@@ -415,7 +415,7 @@ async function openRestorePreview(p) {
 
 // A cold live Garage needs rendered frames to open Studio. Keep rendering
 // through the subject switch and the first composited frame, even in surveys.
-async function openPhotoStudio(p, source) {
+async function openPhotoStudio(p, source, whileRendering = null) {
   const was = await p.evaluate(() => window.__apex.headless());
   try {
     await p.evaluate(() => { window.__apex.headless(false); document.getElementById("mb-photo").click(); });
@@ -427,9 +427,136 @@ async function openPhotoStudio(p, source) {
       return state.open && state.source === wanted && document.getElementById("overlay").dataset.homeReady === "1";
     }, source, { polling: 250, timeout: 90000 });
     await p.evaluate(() => window.__apex.awaitPresent(30000));
+    if (whileRendering) await whileRendering();
   } finally {
     await p.evaluate((h) => window.__apex.headless(h), was);
   }
+}
+
+// A tap made in-page: on a large window the scene behind keeps drawing, and Playwright's actionability checks
+// outlast the cell budget (a 1440x900 studio timed out on #ps-capture). A missing or disabled control throws.
+function pressControl(id) {
+  const b = document.getElementById(id);
+  if (!b || b.disabled) return false;
+  b.click();
+  return true;
+}
+async function tapInPage(p, id) {
+  if (await p.evaluate(pressControl, id) !== true) throw new Error(`#${id} could not be pressed`);
+}
+
+// CAPTURE in the Home studio, still rendering: the shot is read from a drawn frame. A finished capture opens YOUR PHOTO
+// by itself (REVIEW PHOTO is the way back to it), so no second tap. The Home scene moves its own camera, so a second
+// visit opened on a blurred close-up: the first shot preset sets the framing. A refused capture throws with the studio's own words.
+async function openPhotoReview(p) {
+  await openPhotoStudio(p, "home", async () => {
+    await p.evaluate(() => document.querySelector("#ps-shots button").click());
+    await p.evaluate(() => window.__apex.awaitPresent(60000));
+    await tapInPage(p, "ps-capture");
+    await p.waitForFunction(() => !PhotoStudio.state().busy, null, { polling: 250, timeout: 120000 });
+  });
+  const said = await p.evaluate(() => (PhotoStudio.state().captured ? "" : document.getElementById("ps-message").textContent || "no photo"));
+  if (said) throw new Error("photo review: " + said);
+  await p.waitForFunction(() => {
+    const img = document.getElementById("ps-preview");
+    return !document.getElementById("ps-group-photo").hidden && !img.hidden && img.complete && img.naturalWidth > 0;
+  }, null, { polling: 100, timeout: 15000 });
+}
+
+/** In-page: note the menu photo, its framing and the Home scene. The frame editor needs a stored photo, and storing one
+ *  changes the title behind every later cell. */
+export function keepMenuPhoto() {
+  window.__mmPhoto = { scene: AppearanceStudio.scene(),
+    slots: ["landscape", "portrait"].map((slot) => [slot, PhotoStudio.background(slot), PhotoStudio.frame(slot)]) };
+}
+/** In-page: put them back when the frame dialog closes, which is the first thing every tool's title reset does. */
+export function restoreMenuPhotoOnClose() {
+  document.getElementById("photo-frame-editor").addEventListener("close", () => {
+    const was = window.__mmPhoto;
+    for (const [slot, image, frame] of was.slots) {
+      if (PhotoStudio.background(slot) === image) continue;
+      PhotoStudio.setBackground(image, slot);
+      if (image) PhotoStudio.setFrame(frame, slot);
+    }
+    AppearanceStudio.setScene(was.scene.mode, was.scene.motion);
+  }, { once: true });
+}
+
+async function openPhotoFrame(p) {
+  await openPhotoReview(p);
+  await p.evaluate(keepMenuPhoto);
+  await tapInPage(p, "ps-background");   // USE AS MENU BACKGROUND, which also unfolds MENU BACKGROUNDS
+  await p.waitForFunction(() => PhotoStudio.state().background && document.getElementById("ps-background-slots").open,
+    null, { polling: 100, timeout: 15000 });
+  await tapInPage(p, "ps-adjust-background");
+  await p.waitForSelector("#photo-frame-editor[open]", { timeout: 15000 });
+  await p.evaluate(restoreMenuPhotoOnClose);
+  // The stage paints the photo once its size is known.
+  await p.waitForFunction(() => {
+    const dlg = document.getElementById("photo-frame-editor"), src = PhotoStudio.background();
+    return dlg.offsetHeight > 0 && dlg.style.getPropertyValue("--pfe-image").includes("data:image/") && PhotoStudio.imageAspect(src) > 0;
+  }, null, { polling: 100, timeout: 15000 });
+}
+
+// GARAGE → TUNE → SAVED SETUPS with one setup saved and its apply previewed (#14313).
+const PRESETS = '#carsetup [aria-label="Named mechanical setups"]';
+
+/** In-page: the picker holds the saved setup, and its CONFIRM APPLY is on screen. */
+export function presetFramed([panelSel, name]) {
+  const panel = document.querySelector(panelSel), pick = panel?.querySelector("select");
+  const apply = [...(panel?.querySelectorAll("button") || [])].find((b) => b.textContent === "CONFIRM APPLY");
+  if (!pick || !apply || !pick.value || !pick.selectedOptions[0].textContent.startsWith(name)) return false;
+  // A landscape phone's pane is shorter than picker to button: the button wins, over the "Saved <date>" line.
+  apply.scrollIntoView({ block: "end", behavior: "instant" });
+  const r = apply.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return r.height > 0 && !!hit && (hit === apply || apply.contains(hit));
+}
+
+/** In-page: drop the saved setup from the store and leave the panel as drawn, so a later garage cell has none. */
+export function dropPreset(panelSel) {
+  const id = document.querySelector(panelSel).querySelector("select").value, store = GameStore.store;
+  const team = Teams.LIST.find((t) => SetupPresets.list(store, t.id).some((r) => r.id === id));
+  return !!team && SetupPresets.remove(store, team.id, id).ok;
+}
+
+async function openSetupPresets(p, name = "Monza low drag") {
+  await openGarageTab(p, "tune");
+  await p.fill(`${PRESETS} input[aria-label="Setup name"]`, name);
+  await p.click(`${PRESETS} button:text-is("SAVE CURRENT SETUP")`);
+  await p.click(`${PRESETS} button:text-is("PREVIEW APPLY")`);
+  await p.waitForFunction(presetFramed, [PRESETS, name], { polling: 100, timeout: 15000 });
+  if (await p.evaluate(dropPreset, PRESETS) !== true) throw new Error("garagetune-presets: the saved setup was not removed");
+}
+
+async function openGarageCamera(p) {
+  await openGarageTab(p, "engine");
+  await tapInPage(p, "cs-cam");
+  await p.waitForSelector('#cs-cam[aria-expanded="true"]', { timeout: 15000 });
+  await p.waitForSelector("#cs-cam-panel:not([hidden])", { timeout: 15000 });
+}
+
+async function openCustomize(p) {
+  await openGarageTab(p, "team");
+  // EDIT MY TEAM is rendered by the TEAM tab (js/garage/setup-sheet.js), not the
+  // LIVERY one — an easy thing to assume wrong, and it costs a whole cell.
+  await p.waitForSelector("#cs-customize", { state: "attached", timeout: 15000 });   // same race as teampicker
+  await p.evaluate(() => document.getElementById("cs-customize")?.click());
+  await p.waitForFunction(() => {
+    const dialog = document.querySelector("#customize[open]:not([hidden])");
+    return dialog?.offsetHeight > 0 && getComputedStyle(dialog).opacity === "1";
+  }, null, { polling: 100, timeout: 60000 });
+}
+
+// TRACK DESIGNER, on its last pane or on `pane`: its tab, or the Workspace chooser a small screen shows instead.
+async function openDesigner(p, pane = null) {
+  await p.click("#mb-designer"); await p.waitForSelector("#trackdesigner:not([hidden])", { timeout: 15000 });
+  await p.waitForFunction(() => typeof TrackDesigner !== "undefined" && TrackDesigner.isOpen() && !TrackDesigner.state().pending, null, { polling: 100, timeout: 15000 });
+  if (!pane) return;
+  const chooser = p.locator("#trackdesigner .td-workspace-picker > select");
+  if (await chooser.count() && await chooser.isVisible()) await chooser.selectOption(pane);
+  else await p.click("#td-tab-" + pane);
+  await p.waitForSelector(`#td-tab-${pane}[aria-selected="true"]`, { state: "attached", timeout: 15000 });
+  await p.waitForSelector(`#td-pane-${pane}:not([hidden])`, { timeout: 15000 });
 }
 
 // PLACE YOUR CAR's rows, on screen: #14390 folds the group into a closed <details>; before that it is a plain section.
@@ -606,9 +733,7 @@ export const SCREENS = [
       await p.click(menuDoor("career").firstClick); await p.waitForSelector("#career:not([hidden])", { timeout: 15000 }); } },
   { id: "datahub", view: "#dh-tab-schedule", name: "F1 data hub", root: menuDoor("datahub").root, open: async (p) => {
       await openDataTab(p, null); } },
-  { id: "trackdesigner", name: "Track designer", root: "#trackdesigner", open: async (p) => {
-      await p.click("#mb-designer"); await p.waitForSelector("#trackdesigner:not([hidden])", { timeout: 15000 });
-      await p.waitForFunction(() => typeof TrackDesigner !== "undefined" && TrackDesigner.isOpen() && !TrackDesigner.state().pending, null, { polling: 100, timeout: 15000 }); } },
+  { id: "trackdesigner", name: "Track designer", root: "#trackdesigner", open: (p) => openDesigner(p) },
   { id: "howtoplay", name: "How to play", root: "#howtoplay", open: async (p) => {
       await p.click("#mb-help"); await p.waitForSelector("#howtoplay:not([hidden])", { timeout: 15000 }); } },
   { id: "settings", view: "#pm-settings-index", name: "Settings", root: menuDoor("settings").root, open: async (p) => {
@@ -795,16 +920,7 @@ export const SCREENS = [
       await p.evaluate(() => document.getElementById("pm-standings")?.click());
       await p.waitForSelector("#standings:not([hidden])", { timeout: 15000 }); } },
 
-  { id: "customize", name: "Livery editor", root: "#customize", open: async (p) => {
-      await openGarageTab(p, "team");
-      // EDIT MY TEAM is rendered by the TEAM tab (js/garage/setup-sheet.js), not the
-      // LIVERY one — an easy thing to assume wrong, and it costs a whole cell.
-      await p.waitForSelector("#cs-customize", { state: "attached", timeout: 15000 });   // same race as teampicker
-      await p.evaluate(() => document.getElementById("cs-customize")?.click());
-      await p.waitForFunction(() => {
-        const dialog = document.querySelector("#customize[open]:not([hidden])");
-        return dialog?.offsetHeight > 0 && getComputedStyle(dialog).opacity === "1";
-      }, null, { polling: 100, timeout: 60000 }); } },
+  { id: "customize", name: "Livery editor", root: "#customize", open: openCustomize },
 
   { id: "advanced", view: "#advanced", name: "Advanced input & handling", root: "#pmsettings", open: async (p) => {
       await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 });
@@ -1082,6 +1198,18 @@ export const SCREENS = [
       await openTuner(p, "pm-camtune", "#camtune");
       await p.evaluate(keepCamera);
       await pickTunerTab(p, "ct-tab-" + mode); } })),
+
+  // ---- garage, designer and photo states (#14313) ----
+  { id: "garagetune-presets", view: "#cs-tab-tune", name: "Garage — saved setups", root: "#carsetup", open: (p) => openSetupPresets(p) },
+  { id: "garage-camera", view: "#cs-cam-panel", name: "Garage — camera panel", root: "#carsetup", open: openGarageCamera },
+  { id: "customize-paint", view: "#cz-paint", name: "Livery editor — extra paint", root: "#customize", open: async (p) => {
+      await openCustomize(p);
+      await openFold(p, "#customize", "cz-paint"); } },
+  ...[["library", "my circuits"], ["howto", "how to"]].map(([pane, label]) => ({ id: "trackdesigner-" + pane, view: "#td-pane-" + pane,
+    name: "Track designer — " + label, root: "#trackdesigner", open: (p) => openDesigner(p, pane) })),
+  // canvas: the photo is a picture the DOM hash cannot see.
+  { id: "photostudio-review", canvas: true, view: "#ps-group-photo", name: "Photo Studio — your photo", root: "#photo-studio", open: openPhotoReview },
+  { id: "photostudio-frame", canvas: true, name: "Photo Studio — adjust background", root: "#photo-frame-editor", open: openPhotoFrame },
 
   // ---- filled saves (#14312): the last menu cells, see OFFERS_SLOT ----
   { id: "settingsfiles-load", view: "#pm-panel-files", name: "Saves & Data — restore preview", root: "#pmsettings", open: openRestorePreview },
