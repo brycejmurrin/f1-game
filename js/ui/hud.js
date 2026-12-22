@@ -487,14 +487,12 @@ function mirrorClear(root) {
   const b = r && r.width && r.left < cx + MIR_COL && r.right > cx - MIR_COL ? r.bottom : 0;
   hStyle(root, "--mir-paint-b", b.toFixed(1) + "px");
 }
-/** Conservative rect overlap — same 0.5 px slack as hud-layout.spec.js probes. */
 const manualHud = (el) => !!(el && el.hasAttribute && el.hasAttribute("data-hl-user"));
 // The cap passes measure the factory phone seed (data-hl-seed, js/ui/hud-layout.js) like an automatic piece.
 const capManual = (el) => manualHud(el) && !el.hasAttribute("data-hl-seed");
+/** Two painted boxes overlap (the 0.5 px rule: js/ui/hud-layout-pack.js); a zero-width box never does. */
 function _hudRectsHit(a, b) {
-  return !!(a && b && a.width > 0 && b.width > 0
-    && a.left < b.right - 0.5 && b.left < a.right - 0.5
-    && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5);
+  return !!(a && b && a.width > 0 && b.width > 0 && HudLayoutPack.rectsHit(a, b));
 }
 function _boostOnRightHalf() {
   const boost = typeof document !== "undefined" ? document.getElementById("btn-boost") : null;

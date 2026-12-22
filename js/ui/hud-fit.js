@@ -1146,8 +1146,7 @@ function fitHud() {
         const ann = els.announce;
         if (ann && !manualHud(ann) && !ann.hidden && !ann.hasAttribute("data-lane-collapsed")) {
           const a = ann.getBoundingClientRect();
-          if (a.width > 0 && s.width && s.left < a.right - .5 && a.left < s.right - .5
-              && s.top < a.bottom - .5 && a.top < s.bottom - .5) clash = true;
+          if (_hudRectsHit(s, a)) clash = true;
         }
       }
     }
