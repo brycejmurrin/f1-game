@@ -79,6 +79,44 @@ test("braking or lifting before the taper is not clean and earns no medal", () =
   assert.equal(lifted.reason, "lifted before the taper");
 });
 
+/** One frame flat out; the host's settled result, or null. */
+const flat = () => { run.g.apex.act({ throttle: true, brake: false, steer: 0 }, 1 / 60, 1); return run.host.tick(); };
+
+test("REWIND inside a rep: that rep does not count and is driven again (#14488)", () => {
+  assert.ok(run.retry());
+  const p = run.G.player, s0 = p.prog;
+  const start = () => ({ ...run.host.state().rep });
+  assert.deepEqual(start(), { i: 1, n: REPS, best: null });
+  for (let i = 0; i < 150; i++) assert.equal(flat(), null);
+  assert.equal(run.G.coach.rewind(), true, "REWIND");
+  let k = 0;
+  while (p.prog > s0 + 1 || k < 5) { assert.equal(flat(), null); assert.ok(++k < 60 * 30, "the rep re-armed at the drill's start"); }
+  assert.deepEqual(start(), { i: 1, n: REPS, best: null }, "the rewound rep is not banked");
+  const r = run.drive(0.5);
+  assert.equal(r.reps, REPS, "a full set of full reps");
+  assert.equal(r.straightS, at(0.5).seconds);
+});
+
+test("SAVE STARTING POINT mid-run: RETRY still starts at the drill's start, and a run from the saved point does not count (#14488)", () => {
+  assert.ok(run.retry());
+  const p = run.G.player, s0 = p.prog, v0 = p.speed;
+  for (let i = 0; i < 150; i++) flat();
+  assert.equal(run.G.coach.mark(), true, "SAVE STARTING POINT");
+  const saved = p.prog;
+  assert.ok(saved > s0 + 20);
+  for (let i = 0; i < 10; i++) flat();
+  assert.equal(run.G.coach.retry(), true, "RESTORE STARTING POINT");
+  assert.equal(p.prog, saved, "the player's own point is still theirs");
+  let k = 0;
+  while (p.prog > s0 + 1 || k < 5) { assert.equal(flat(), null); assert.ok(++k < 60 * 30, "the rep re-armed at the drill's start"); }
+  assert.equal(run.host.state().rep.i, 1, "the run from the saved point is not banked");
+  for (let i = 0; i < 60; i++) flat();
+  assert.ok(run.retry(), "RETRY");
+  assert.deepEqual([p.prog, p.speed], [s0, v0]);
+  const r = run.drive(0.5);
+  assert.equal(r.straightS, at(0.5).seconds);
+});
+
 test("sample() and score() are read-only on the car (#6559 §1e rule 1)", () => {
   const T = vm.runInContext("TorqueDrill", run.g.ctx);
   const player = Object.freeze({ speed: 30, energy: 0.2, deploying: true, throttleDemand: 1, brakeDemand: 0 });

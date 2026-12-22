@@ -210,6 +210,7 @@ const DrillRegistry = (function () {
         guide,
         reopen: opts?.reopen || null,   // end()'s return, null = the lesson
         staging: false,
+        start: null,     // the coach's pin on begin()'s checkpoint {own}: own false = the live run started elsewhere
         run: null,       // {acc, prog}: the live run's accumulator, made on its first tick
         reps: null,      // a multi-rep set in progress {list: scored reps, events: goal finishes}, null between sets
         result: null,    // the last finished run's result, while its card is up
@@ -243,7 +244,8 @@ const DrillRegistry = (function () {
           if (guide) guide.hide();
           const ok = d.begin(G, port);
           if (!ok) this.failed = true;   // game.js quits; end() then reopens nothing
-          else if (this.wantsBrief) briefUi()?.chip(() => { if (!briefMode) briefOver("howto"); });   // HOW TO: the briefing again, mid-run
+          else this.start = G.coach.mark?.({ drill: true }) || null;
+          if (ok && this.wantsBrief) briefUi()?.chip(() => { if (!briefMode) briefOver("howto"); });   // HOW TO: the briefing again, mid-run
           return ok;
         },
         restore() {
@@ -346,6 +348,9 @@ const DrillRegistry = (function () {
       return true;
     }
 
+    /** Back to begin()'s checkpoint, never to a point the player saved since (#14488 R2). */
+    const toStart = () => (current && current.start ? G.coach.retry({ drill: true }) : hooks.retry());
+
     /** RETRY (the card, the guide's chip): back to the begin() checkpoint, a fresh run.
      *  A drill with vary() reapplies it first, so the Dive Test's higher run asks for a new prediction. */
     function retry() {
@@ -357,7 +362,7 @@ const DrillRegistry = (function () {
       current.tickWarned = false;
       if (typeof current.d.vary === "function") current.d.vary(G, current.variant);   // the one call per rerun() too (#11792)
       if (typeof current.d.retry === "function") return !!current.d.retry(G, port);   // a sim drill replays its own rounds
-      return !!hooks.retry();
+      return !!toStart();
     }
 
     /** NEXT VARIANT (the card): the variant's dirty-air level, then a fresh run from the begin() checkpoint. */
@@ -399,7 +404,8 @@ const DrillRegistry = (function () {
 
     /** Called where the coach updates (game.js). Samples the live run read-only; a finished run becomes a result.
      *  A run is the goal's RaceInsights drill, finished once after this host saw it live: RETRY, the RECOVER key and
-     *  REWIND restart it, and a backward jump in progress starts a new accumulator. */
+     *  REWIND restart it, and a backward jump in progress starts a new accumulator. Only a run from begin()'s checkpoint
+     *  is scored: one from a REWIND or a saved starting point is dropped, and a rep of a set is driven again (#14488). */
     function tick() {
       try { return drillTickBody(); } catch (e) {
         if (!current || !current.tickWarned) Log.warn("ui", "drill tick failed: " + (e && e.message || e));
@@ -424,21 +430,26 @@ const DrillRegistry = (function () {
         return null;
       }
       if (!a.run || !s.lastDrill) return null;
-      const set = repsOf(a.d);
+      const set = repsOf(a.d), partial = !!a.start && a.start.own === false;
+      if (partial && !set) {
+        a.run = null;
+        port.announce("NOT SCORED — RETRY FOR A FULL RUN", 3, "practice");
+        return null;
+      }
       if (!set) return finish(s.lastDrill);
       // One rep of a multi-rep run: score it on its own accumulator, bank it, re-arm until n are banked.
       // history: settled results only, never this set's earlier reps.
-      const rep = a.d.score(G, s.lastDrill, a.run.acc, a.variant, a.history.slice());
-      const set1 = { list: (a.reps ? a.reps.list : []).concat(rep ? [rep] : []), events: (a.reps ? a.reps.events : 0) + 1 };
+      const rep = partial ? null : a.d.score(G, s.lastDrill, a.run.acc, a.variant, a.history.slice());
+      const set1 = { list: (a.reps ? a.reps.list : []).concat(rep ? [rep] : []), events: (a.reps ? a.reps.events : 0) + (partial ? 0 : 1) };
       a.run = null;   // the next live tick starts a fresh accumulator; the done summary is never counted twice
       a.reps = set1;   // banked before next(): a throwing next() keeps it
       if (set1.events < set.n) {
         let armed = false;
-        try { armed = set.next ? set.next(G, port) : hooks.retry(); }
+        try { armed = set.next ? set.next(G, port) : toStart(); }
         catch (e) { Log.warn("ui", "drill " + a.d.id + " reps.next threw: " + (e && e.message || e)); }
         if (current !== a) return null;   // next() ended or replaced the drill
         a.reps = set1;   // a next() through port.retry() cleared the set
-        if (armed !== false) { port.announce("REP " + (set1.events + 1) + "/" + set.n, 1.5, "practice"); return null; }
+        if (armed !== false) { port.announce((partial ? "NOT SCORED — " : "") + "REP " + (set1.events + 1) + "/" + set.n, 1.5, "practice"); return null; }
       }
       a.reps = null;   // n goal events, or next() could not re-arm: the banked reps settle
       return set1.list.length ? settle(pickRep(set1.list, set.pick)) : null;
