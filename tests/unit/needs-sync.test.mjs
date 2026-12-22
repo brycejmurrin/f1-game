@@ -677,6 +677,39 @@ test("needsSyncSweep: a deleted head branch falls back to refs/pull/<n>/head (on
   assert.deepEqual(r3.fetches[0].slice(4), ["+refs/pull/103/head:refs/remotes/origin/pr/103"]);
 });
 
+/** A fetch answered as git does: exit 128 naming the first asked ref that is in `missing`. */
+const missingRefs = (...missing) => (args) => {
+  const hit = args.map((a) => /^\+(.+?):/.exec(a)?.[1]).find((ref) => missing.includes(ref));
+  return hit ? { code: 128, out: "", err: `fatal: couldn't find remote ref ${hit}` } : { code: 0, out: "", err: "" };
+};
+const landPull = (n, repo = REPO) => pullOf(n, { labels: [{ name: "land" }], head: { ref: `b${n}`, repo: { full_name: repo } } });
+
+test("needsSyncSweep: a missing pull ref reads the PR's own branch; the sweep goes on (#14204)", () => {
+  const r = sweepRepo();
+  const s = needsSyncSweep([], { allLand: true, readGit: r.readGit(missingRefs("refs/pull/102/head")), request: sweepApi([101, 102, 103].map((n) => landPull(n))) });
+  assert.equal(s.ok, true, s.error);
+  assert.deepEqual(r.fetches.map((f) => f.slice(4)), [
+    ["+refs/pull/101/head:refs/remotes/origin/pr/101", "+refs/pull/102/head:refs/remotes/origin/pr/102", "+refs/pull/103/head:refs/remotes/origin/pr/103"],
+    ["+refs/pull/101/head:refs/remotes/origin/pr/101", "+refs/heads/b102:refs/remotes/origin/pr/102", "+refs/pull/103/head:refs/remotes/origin/pr/103"]]);
+  assert.deepEqual(s.results.map((v) => [v.pr, v.verdict]), [[101, "no"], [102, "conflict"], [103, "no"]]);
+  assert.match(s.results[1].note, /^refs\/pull\/102\/head is missing on origin: the head is read from refs\/heads\/b102/);
+});
+
+test("needsSyncSweep: a PR with no readable head is that row's error; the others keep their verdicts (#14204)", () => {
+  const pulls = [101, 102, 103].map((n) => landPull(n));
+  const both = needsSyncSweep([], { allLand: true, readGit: sweepRepo().readGit(missingRefs("refs/pull/102/head", "refs/heads/b102")), request: sweepApi(pulls) });
+  assert.equal(both.ok, true, both.error);
+  assert.deepEqual(both.results.map((v) => [v.pr, v.verdict || v.error]), [[101, "no"], [102, "refs/pull/102/head is missing on origin, and so is refs/heads/b102"], [103, "no"]]);
+  // A fork's branch name may exist here too: it is never read as the fork's head.
+  const fork = sweepRepo();
+  const f = needsSyncSweep([], { allLand: true, readGit: fork.readGit(missingRefs("refs/pull/102/head")), request: sweepApi([pulls[0], landPull(102, "someone/fork"), pulls[2]]) });
+  assert.deepEqual(f.results.map((v) => [v.pr, v.verdict || v.error]), [[101, "no"], [102, "refs/pull/102/head is missing on origin"], [103, "no"]]);
+  assert.ok(!fork.fetches.flat().some((a) => a.includes("refs/heads/b102")));
+  // Every row missing twice stays inside the retry bound.
+  const all = needsSyncSweep([], { allLand: true, request: sweepApi(pulls), readGit: sweepRepo().readGit(missingRefs(...[101, 102, 103].flatMap((n) => [`refs/pull/${n}/head`, `refs/heads/b${n}`]))) });
+  assert.deepEqual([all.ok, all.counts], [true, { unknown: 3 }]);
+});
+
 test("needsSync: a single branch that is gone on origin reads its PR's pull ref; any other fetch failure is still an error", () => {
   const r = sweepRepo();
   const gone = (args, nth) => (nth === 1 ? { code: 128, out: "", err: "fatal: couldn't find remote ref train/x" } : { code: 0, out: "", err: "" });
