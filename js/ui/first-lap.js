@@ -1,6 +1,6 @@
 /* Apex 26 — FIRST LAP (#13579): the cold-start path. A first-time visitor gets ONE choice over the title —
    QUICK LAP (a flying-start time trial on a forgiving dry circuit, straight from the tap) or SHOW ME EVERYTHING —
-   and, after that first lap, its time, a medal and one next step before the full menu shows.
+   and, after that first lap, its time, a medal and one next step before the full menu shows (an untimed lap: a retry).
    LAZY (LAZY_UI_PRESETS): js/ui/title-flow.js loads this file alone, and only while the `onboarded` mask lacks
    FIRST_LAP, so a returning player never fetches it. Nothing here runs at load: the DOM is touched in create().
    The settled bit rides the exported `onboarded` mask (ProgressBackup merges it by OR), so no new save key.
@@ -19,6 +19,7 @@ const MEDAL_LABEL = { platinum: "PLATINUM", gold: "GOLD", silver: "SILVER", bron
 const TICK_MS = 200;
 const BAIL_TICKS = 50;                   // ~10 s back on the title with no race seen: startRace bailed or was quit
 const THROTTLE_ON = 0.1;
+const SWAP_MS = 16, SWAP_TRIES = 60;     // ~1 s for the select swap (select-screen.js vt applies it within 60 ms)
 
 function maskOf(store) {
   let v = 0;
@@ -83,6 +84,7 @@ function create(G, deps) {
   const store = G && G.store;
   const now = d.now || (() => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()));
   const every = d.setInterval || ((fn, ms) => setInterval(fn, ms));
+  const later = d.setTimeout || ((fn, ms) => setTimeout(fn, ms));
   const unevery = d.clearInterval || ((id) => clearInterval(id));
   const verdict = decide(store, loc);
   const api = { verdict, quickLap, showAll, state: () => phase, result: () => result };
@@ -154,11 +156,20 @@ function create(G, deps) {
     unmount(true);   // the title under the race is the normal one again; the result card hides it later
     settle(store);   // one offer: a reload mid-lap lands on the normal title
     phase = "driving";
+    // RETRY QUICK LAP comes back through here: each run is judged on its own lap.
+    lap0 = last0 = throttleS = result = null; seenRace = false; menuTicks = 0;
     // The real TIME TRIAL entry (title-flow openTimeTrial: mode, free-play selection, circuit), then GO at once.
     d.openTimeTrial(false, { track: preset.trackId });
-    G.startRace();
+    startAfterSwap(SWAP_TRIES);
     timer = every(tick, TICK_MS);
     Log.info("ui", "FirstLap quick lap " + preset.trackId);
+  }
+  /** On desktop a view transition shows the select screen a few frames late. On a loaded circuit the race's menu sweep
+   *  ran before it, and the screen then opened over the race (#14360). Phones swap at once, so the start stays in the tap. */
+  function startAfterSwap(tries) {
+    const menu = menuEl();   // the swap hides the title around it
+    if (menu && menu.closest && !menu.closest("[hidden]") && tries > 0) { later(() => startAfterSwap(tries - 1), SWAP_MS); return; }
+    G.startRace();
   }
   function stop() { if (timer) unevery(timer); timer = 0; }
   function tick() {
@@ -190,13 +201,18 @@ function create(G, deps) {
     if (G.quitToMenu) G.quitToMenu(showResult); else showResult();
   }
   function showResult() {
+    const toMenu = button("fl-menu", "MAIN MENU", null, () => { phase = "off"; unmount(true); }, false);
+    if (!(result && result.lap > 0)) {   // no time says nothing about why, and earns no Daily or share offer
+      card("FIRST LAP", ["LAP NOT TIMED"], [button("fl-retry", "RETRY QUICK LAP", null, quickLap, true), toMenu]);
+      return;
+    }
     const daily = !!(G.daily && G.daily.select);
     const step = nextStep({ dailyAvailable: daily });
-    const lines = [result && result.lap > 0 ? "LAP " + fmtLap(result.lap) : "LAP NOT TIMED — CUT THE TRACK?"];
-    if (result && result.medal) lines.push(MEDAL_LABEL[result.medal] + " MEDAL");
+    const lines = ["LAP " + fmtLap(result.lap)];
+    if (result.medal) lines.push(MEDAL_LABEL[result.medal] + " MEDAL");
     card("FIRST LAP", lines, [
       button("fl-next", step.label, null, () => { phase = "off"; unmount(true); runStep(step); }, true),
-      button("fl-menu", "MAIN MENU", null, () => { phase = "off"; unmount(true); }, false),
+      toMenu,
     ]);
   }
   function runStep(step) {

@@ -2047,6 +2047,8 @@
     "tests/unit/tools-w13a-helmet-sheet.test.mjs",
     "tests/unit/tools-w13a-probe-page.test.mjs",
     "tests/unit/tools-w13a-quick-validate.test.mjs",
+    "// Data Hub: gathered circuit traces kept in IndexedDB, over a fake one. ~0.1 s.",
+    "tests/unit/trace-store.test.mjs",
     "// Node port of f1-track-accuracy.spec.js: authored path + built centreline vs the pinned reference, ~0.4 s.",
     "tests/unit/track-accuracy-circuits.test.mjs",
     "tests/unit/track-accuracy-validator.test.mjs",

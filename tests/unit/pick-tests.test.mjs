@@ -462,9 +462,13 @@ test("jsDiffs builds nothing without a base, and skips non-JS paths (#10604)", (
 });
 
 test("jsDiffs: one batched git diff equals the one-spawn-per-file form (#13690)", () => {
-  const base = execFileSync("git", ["rev-parse", "HEAD~15"], { cwd: ROOT, encoding: "utf8" }).trim();
-  const changed = execFileSync("git", ["diff", "--name-only", base, "HEAD"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
-  const files = [...changed.slice(0, 80), ["js", "no", "such-file.js"].join("/"), "docs/PHYSICS.md"];
+  const git = gitIn(ROOT);
+  const jsSince = (from) => git("diff", "--name-only", from, "HEAD").split("\n").filter((f) => /\.(?:m?js|cjs)$/.test(f));
+  // JS before the cut: a docs-heavy train had 30 JS files, none in the first 80 paths (#14354). A range with no JS
+  // compares against the empty tree instead, where every tracked file is a diff.
+  let base = git("rev-parse", "HEAD~15"), js = jsSince(base).slice(0, 80);
+  if (!js.length) { base = git("hash-object", "-t", "tree", "/dev/null"); js = jsSince(base).slice(0, 20); }
+  const files = [...js, ["js", "no", "such-file.js"].join("/"), "docs/PHYSICS.md"];
   const batched = jsDiffs(files, [base]);
   assert.ok(Object.keys(batched).length > 0, "the fixture range has JS diffs");
   assert.deepEqual(batched, jsDiffsPerFile(files, [base]));

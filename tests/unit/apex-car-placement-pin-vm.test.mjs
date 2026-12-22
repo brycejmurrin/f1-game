@@ -50,6 +50,8 @@ SCENARIOS["rivals"] = (A) => A.rivals([{ dProg: 8, dx: -1 }, { dProg: -6, dx: 1.
 // Re-recorded for #12433 (PR #12675): an AI car in a wake loses grip off its wings only (PlayerForces.wakeAeroGrip), not off its whole grip; clear air is bit-identical (DirtyAir.mul returns 1, the old expression runs), so the field moves only through cars inside a wake (APEX_PIN_PRINT=1): every row moves, the 30 s pre-roll field included.
 // Re-recorded for #14132 (grip 22/1.3 -> 18.25/1.88, APEX_PIN_PRINT=1): the pre-roll field moves with the cornering
 // grip. An un-hashed diff of reset(*) moves no car field, only insights.distance (metres rolled in the pre-roll).
+// Re-recorded 2026-12-21 for #14113 (PR #14335): an AI car passes a crawling car on the side with room. One hazard side
+// of 71 flips in the 30 s pre-roll (25.32 s), so the pre-roll field moves (APEX_PIN_PRINT=1); the reset(*) rows are unchanged.
 const PIN = {
   "jump(undefined)": "7aafe12d3db32595",
   "park(undefined)": "7776fb38b18289f5",

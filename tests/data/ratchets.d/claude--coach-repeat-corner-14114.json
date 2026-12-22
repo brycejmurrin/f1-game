@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/race/driving-coach.js": {
+      "lines": 12
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1
+  }
+}

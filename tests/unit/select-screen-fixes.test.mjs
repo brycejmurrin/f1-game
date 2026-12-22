@@ -28,6 +28,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
@@ -333,7 +334,7 @@ async function sharedPicker(filter, savedId) {
   // Keep the real plan generator deterministic on this fixture's one-event season.
   sb.Tracks.SEASON = [roster[4]];
   Object.assign(sb, {
-    TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams,
+    I18n: { ...i18nStub(), onChange() {} }, TextEncoder, TextDecoder, btoa, atob, URL, URLSearchParams,
     location: { origin: "https://example.test", pathname: "/", search: "", hash: "", href: "https://example.test/" },
     UiLayers: { inRace: () => false, top: () => null },
     Screens: { go(id, { hide }) { hide.forEach(name => { G.els[name].hidden = true; }); G.els[id].hidden = false; } },

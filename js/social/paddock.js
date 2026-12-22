@@ -273,7 +273,7 @@ const Paddock = (function () {
   function postedTodayNudge(league, day) {
     const members = Object.keys(league.members || {}).length;
     const posted = Object.keys((league.posts && league.posts[day]) || {}).length;
-    return { posted, members, label: posted + " of " + members + " posted today" };
+    return { posted, members, label: I18n.t("paddock.postedToday", { posted: I18n.n(posted), members: I18n.n(members) }, "{posted} of {members} posted today") };
   }
 
   function activeLeague(store) {
@@ -379,13 +379,17 @@ const Paddock = (function () {
     return wrap;
   }
 
+  function standingRow(e, i) {
+    return row(I18n.n(i + 1), I18n.t("paddock.standing", { name: e.name, points: I18n.n(e.points) }, "{name} · {points} pts"));
+  }
+
   function paint(G, paddock) {
     const dlg = ensureDialog();
     dlg.replaceChildren();
-    const title = Dom.el("h2", "", "PADDOCK MINI-LEAGUE");
+    const title = Dom.el("h2", "", I18n.t("paddock.title", null, "PADDOCK MINI-LEAGUE"));
     title.id = "paddock-sheet-title";
     dlg.appendChild(title);
-    const note = Dom.el("p", "adv-help", "No account and no server: your table updates only when someone shares a link or pastes a daily result code. Points are by finishing order among members who posted that day (honour system).");
+    const note = Dom.el("p", "adv-help", I18n.t("paddock.note", null, "No account and no server: your table updates only when someone shares a link or pastes a daily result code. Points are by finishing order among members who posted that day (honour system)."));
     note.setAttribute("data-help", "keep");
     dlg.appendChild(note);
 
@@ -395,41 +399,41 @@ const Paddock = (function () {
     if (!league) {
       const createName = Dom.el("input", "sel-chip");
       createName.id = "paddock-create-name";
-      createName.placeholder = "League name";
-      createName.setAttribute("aria-label", "League name");
+      createName.placeholder = I18n.t("paddock.leagueName", null, "League name");
+      createName.setAttribute("aria-label", createName.placeholder);
       const displayName = Dom.el("input", "sel-chip");
       displayName.id = "paddock-display-name";
-      displayName.placeholder = "Your display name";
-      displayName.setAttribute("aria-label", "Your display name");
+      displayName.placeholder = I18n.t("paddock.displayName", null, "Your display name");
+      displayName.setAttribute("aria-label", displayName.placeholder);
       dlg.append(createName, displayName);
-      dlg.appendChild(Dom.el("p", "adv-help", "Or paste an invite link / code to join:"));
+      dlg.appendChild(Dom.el("p", "adv-help", I18n.t("paddock.joinHelp", null, "Or paste an invite link / code to join:")));
       const joinIn = Dom.el("textarea", "sel-chip");
       joinIn.id = "paddock-join-in";
       joinIn.rows = 2;
-      joinIn.placeholder = "#paddock=… or APXP0…";
+      joinIn.placeholder = I18n.t("paddock.joinPlaceholder", null, "#paddock=… or APXP0…");
       dlg.appendChild(joinIn);
       const status = Dom.el("p", "adv-help");
       status.id = "paddock-status";
       status.setAttribute("role", "status");
       dlg.appendChild(status);
-      const btnCreate = Dom.el("button", "sel-chip", "CREATE PADDOCK");
+      const btnCreate = Dom.el("button", "sel-chip", I18n.t("paddock.create", null, "CREATE PADDOCK"));
       btnCreate.type = "button";
       btnCreate.onclick = () => {
         const made = paddock.createLeague(createName.value, displayName.value);
-        if (!made.ok) { status.textContent = "Enter a league name and display name."; return; }
+        if (!made.ok) { status.textContent = I18n.t("paddock.needNames", null, "Enter a league name and display name."); return; }
         ApexClipboard.write(made.link.url || made.link.code).then(() => {
-          status.textContent = "Invite link copied — share it with friends.";
+          status.textContent = I18n.t("paddock.inviteCopied", null, "Invite link copied — share it with friends.");
         }, () => { status.textContent = made.link.url || made.link.code; });
         paint(G, paddock);
       };
-      const btnJoin = Dom.el("button", "sel-chip", "JOIN FROM LINK");
+      const btnJoin = Dom.el("button", "sel-chip", I18n.t("paddock.join", null, "JOIN FROM LINK"));
       btnJoin.type = "button";
       btnJoin.onclick = () => {
         const decoded = Paddock.decode(joinIn.value);
-        if (!decoded.ok || decoded.kind !== "link") { status.textContent = "That invite is incomplete or invalid."; return; }
-        if (!displayName.value.trim()) { status.textContent = "Enter your display name to join."; return; }
+        if (!decoded.ok || decoded.kind !== "link") { status.textContent = I18n.t("paddock.inviteBad", null, "That invite is incomplete or invalid."); return; }
+        if (!displayName.value.trim()) { status.textContent = I18n.t("paddock.needDisplayName", null, "Enter your display name to join."); return; }
         const joined = paddock.joinLeague(decoded, displayName.value);
-        status.textContent = joined.ok ? "Joined " + joined.league.name + "." : "Could not join.";
+        status.textContent = joined.ok ? I18n.t("paddock.joined", { league: joined.league.name }, "Joined {league}.") : I18n.t("paddock.joinFailed", null, "Could not join.");
         if (joined.ok) { settleInvite(); paint(G, paddock); }
       };
       dlg.append(btnCreate, btnJoin);
@@ -438,44 +442,44 @@ const Paddock = (function () {
       status.id = "paddock-status";
       status.setAttribute("role", "status");
       dlg.appendChild(status);
-      dlg.appendChild(row("League", league.name));
-      dlg.appendChild(row("You", league.selfName || "—"));
-      dlg.appendChild(row("Today", paddock.postedTodayNudge(league, day).label));
+      dlg.appendChild(row(I18n.t("paddock.league", null, "League"), league.name));
+      dlg.appendChild(row(I18n.t("paddock.you", null, "You"), league.selfName || "—"));
+      dlg.appendChild(row(I18n.t("paddock.today", null, "Today"), paddock.postedTodayNudge(league, day).label));
       const link = Paddock.encodeLink(league.id, league.name);
       if (link.ok) {
-        const copyBtn = Dom.el("button", "sel-chip", "COPY INVITE LINK");
+        const copyBtn = Dom.el("button", "sel-chip", I18n.t("paddock.copyInvite", null, "COPY INVITE LINK"));
         copyBtn.type = "button";
         copyBtn.onclick = () => {
           ApexClipboard.write(link.url || link.code).then((ok) => {
-            copyBtn.textContent = ok ? "COPIED" : (link.url || link.code);
+            copyBtn.textContent = ok ? I18n.t("results.copied", null, "COPIED") : (link.url || link.code);
           }, () => { copyBtn.textContent = link.url || link.code; });
         };
         dlg.appendChild(copyBtn);
       }
       const importIn = Dom.el("textarea", "sel-chip");
       importIn.rows = 2;
-      importIn.placeholder = "Paste a friend's daily result code";
-      const importBtn = Dom.el("button", "sel-chip", "IMPORT RESULT CODE");
+      importIn.placeholder = I18n.t("paddock.importPlaceholder", null, "Paste a friend's daily result code");
+      const importBtn = Dom.el("button", "sel-chip", I18n.t("paddock.import", null, "IMPORT RESULT CODE"));
       importBtn.type = "button";
       const importStatus = Dom.el("p", "adv-help");
       importStatus.setAttribute("role", "status");
       importBtn.onclick = () => {
         const res = paddock.importCode(importIn.value);
-        importStatus.textContent = res.ok ? "Table updated."
-          : res.reason === "not-joined" ? "Join that league first: open its invite link." : "That code is incomplete or invalid.";
+        importStatus.textContent = res.ok ? I18n.t("paddock.updated", null, "Table updated.")
+          : res.reason === "not-joined" ? I18n.t("paddock.notJoined", null, "Join that league first: open its invite link.") : I18n.t("paddock.codeBad", null, "That code is incomplete or invalid.");
         if (res.ok) paint(G, paddock);
       };
       dlg.append(importIn, importBtn, importStatus);
-      dlg.appendChild(Dom.el("div", "sel-label", "THIS WEEK"));
+      dlg.appendChild(Dom.el("div", "sel-label", I18n.t("paddock.thisWeek", null, "THIS WEEK")));
       paddock.standings(league, "week", day).forEach((e, i) => {
-        dlg.appendChild(row(String(i + 1), e.name + " · " + e.points + " pts"));
+        dlg.appendChild(standingRow(e, i));
       });
-      dlg.appendChild(Dom.el("div", "sel-label", "THIS SEASON"));
+      dlg.appendChild(Dom.el("div", "sel-label", I18n.t("paddock.thisSeason", null, "THIS SEASON")));
       paddock.standings(league, "season", day).forEach((e, i) => {
-        dlg.appendChild(row(String(i + 1), e.name + " · " + e.points + " pts"));
+        dlg.appendChild(standingRow(e, i));
       });
     }
-    const close = Dom.el("button", "sel-chip", "CLOSE");
+    const close = Dom.el("button", "sel-chip", I18n.t("paddock.close", null, "CLOSE"));
     close.type = "button";
     close.id = "paddock-close";
     close.onclick = () => { settleInvite(); dialog.hidden = true; if (typeof dialog.close === "function") dialog.close(); };
@@ -501,11 +505,25 @@ const Paddock = (function () {
     const status = staged ? document.getElementById("paddock-status") : null;
     const league = status && paddock.activeLeague();
     if (status) status.textContent = league
-      ? "Invite not used: this device is already in " + league.name + "."
-      : "Enter your display name, then tap JOIN FROM LINK.";
+      ? I18n.t("paddock.inviteUnused", { league: league.name }, "Invite not used: this device is already in {league}.")
+      : I18n.t("paddock.inviteStaged", { button: I18n.t("paddock.join", null, "JOIN FROM LINK") }, "Enter your display name, then tap {button}.");
   }
 
-  return { open };
+  /** Take a #paddock= link while the title is live: stage an invite in the dialog, or add a result to the table. */
+  function consumeLink(G, valid) {
+    return Paddock.create(G.store).consumeHash({
+      valid,
+      onLink: (link) => {
+        open(G, { stageInvite: link });
+        return { ok: false, reason: "needs-display-name", link };
+      },
+      notify: (result) => {
+        if (result && result.ok && result.kind === "result") G.announce(I18n.t("paddock.linkUpdated", null, "Paddock updated — open PADDOCK for standings."), 3, "info");
+      },
+    });
+  }
+
+  return { open, consumeLink };
   })();
 
   return {

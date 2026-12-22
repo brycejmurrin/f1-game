@@ -1,11 +1,33 @@
 # Actions API burn — audit, 2026-12-09
 
-Kind: measurement · Re-measure-by: 2026-12-23
+Kind: measurement · Re-measure-by: 2027-03-01
 
 Read-only audit, asked by Bryce after the GitHub Actions installation token (`GITHUB_TOKEN`) hit
 "API rate limit exceeded for installation" on 2026-12-09. Window measured: 00:00:09Z–02:52:29Z (785 runs, every run
 of the repository in that window). Workflow sources read at deploy tip `b40305e2`. Raw run pages and the job logs
 cited below are in `artifacts/logs/actions-burn/` (not committed).
+
+## Re-measured 2026-12-21
+
+Read with the Actions API and the `github token: core.used=… core.remaining=…` lines that Land's resolve and post jobs
+log (#9633), from about 30 evenly spaced non-skipped Land runs per window (#14323).
+
+| Window (Z) | Runs | Land runs (non-skipped) | Highest `core.used` seen in an hour |
+|---|---:|---:|---:|
+| 12-09 00:00–02:52 (the audit below) | 785 | 486 (303) | ran out twice |
+| 12-19 00:00–02:52 | 522 | 328 (164) | 1,276 |
+| 12-20 00:00–02:52 | 138 | 67 (46) | 941 |
+| 12-21 00:00–02:52 | 486 | 301 (137) | 1,363 |
+| 12-21 07:00–09:00 | 199 | 89 (60) | 851 |
+
+- **The ceiling is now 5,000 an hour, not 1,000:** used plus remaining is 5,000 in every line read. The 2026-12-11
+  outage (§Status of rows 2 and 6) already logged `core.used=5000`. The 1,000 below is what the docs said on 2026-12-09.
+- **The highest spend sampled was about 27% of that ceiling.** No sampled job hit the limit or the 300-call reserve.
+  This is a sample: a peak between two reads can be higher. Two of the peaks are above 1,000, so the old ceiling would
+  have run out again.
+- Shipped since: row 1's `STALE_MAX: 2`, rows 2 and 6 (see §Status), and row 9 (Land's cron is `7,37`, the relay's is
+  `29`). Rows 3, 4, 5, 7 and 8 were not checked. The per-workflow call counts and `land.yml` line numbers below are
+  from 2026-12-09.
 
 ## The budget
 

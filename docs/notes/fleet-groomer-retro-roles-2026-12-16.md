@@ -22,7 +22,7 @@ weighs three shapes for each job and recommends one. It implements nothing. Evid
 
 | When | Session / output | Write powers the brief gave |
 |---|---|---|
-| 2026-12-08 | the groomer in the 12-08 friction sample (`docs/notes/agent-friction-2026-12-08.md`) | — |
+| 2026-12-08 | the groomer in the 12-08 friction sample (`docs/archive/notes/agent-friction-2026-12-08.md`) | — |
 | 2026-12-15 05:05Z | #12181 `Issue groom 2026-12-15`: one issue, 47 rows in seven buckets, a ledger comment. A planner (`plan-groom-12181`) then filed batches #12192–#12196 from it | read-only; one new issue |
 | 2026-12-16 08:38Z | `groom-issues-1216b`: ledger on #12181. Added `ready` to 15 issues and filed batch #12687 | add `ready`; file a batch |
 | 2026-12-16 ~09:53Z | `Issue groomer w-i · 1` (live, sonnet, 23-line brief) | close or relabel issues, merge duplicates, split a batch into new issues |

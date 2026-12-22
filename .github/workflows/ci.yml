@@ -510,10 +510,27 @@ jobs:
           path: .verdict-guards-a
           key: ${{ steps.h.outputs.key }}
           lookup-only: true
+      # STACKED TRAIN (#14351): ratchets.test.mjs in a shard judged a stacked train against the merge ref's first
+      # parent, so the unlanded train under it was counted too. Same pick as "Ratchet ceilings vs the base" (#8239);
+      # empty (the test's own default base) for every other PR and event.
+      - name: Ratchet base of a stacked train
+        id: trainbase
+        if: steps.reuse.outputs.reuse != 'true' && (env.NO_MEMO == '1' || steps.memo.outputs.cache-hit != 'true') && github.event_name == 'pull_request' && startsWith(github.head_ref, 'train/')
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          TRAIN_REF: ${{ github.event.pull_request.head.ref }}
+          TRAIN_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          base="$(bash tools/ci/ci-pr-base.sh "$PR_BASE")"
+          b="$(node tools/ci/merge-train.mjs --ratchet-base "$base")" || b=""
+          if [ -n "$b" ] && [ "$b" != "$base" ] && git cat-file -e "$b^{commit}" 2>/dev/null; then
+            echo "base=$b" | tee -a "$GITHUB_OUTPUT"
+          fi
       - name: Tooling-fast shard 1/4
         if: steps.reuse.outputs.reuse != 'true' && (env.NO_MEMO == '1' || steps.memo.outputs.cache-hit != 'true')
         env:
           GUARDS_CHANGED: ${{ steps.scope.outputs.mode == 'changed' && '1' || '' }}
+          APEX_RATCHET_BASE_REF: ${{ steps.trainbase.outputs.base }}
           APEX_DOCS_FIGURES_ADVISORY: ${{ github.event_name != 'pull_request' && '1' || '' }}
           APEX_NOTES_AGE_ADVISORY: ${{ github.event_name != 'pull_request' && github.ref_name == 'claude/f1-game-project-26h3ng' && '1' || '' }}   # knowledge-gc.mjs ageGate: a note's age warns on the deploy tip only (a bot branch's dispatch stays strict)
         # --bail (2026-10-16 CI jobs review): stop STARTING files after the first
@@ -526,6 +543,7 @@ jobs:
         if: env.DRAFT_PAIR == '1' && steps.reuse.outputs.reuse != 'true' && (env.NO_MEMO == '1' || steps.memo.outputs.cache-hit != 'true')
         env:
           GUARDS_CHANGED: ${{ steps.scope.outputs.mode == 'changed' && '1' || '' }}
+          APEX_RATCHET_BASE_REF: ${{ steps.trainbase.outputs.base }}
           APEX_DOCS_FIGURES_ADVISORY: ${{ github.event_name != 'pull_request' && '1' || '' }}
           APEX_NOTES_AGE_ADVISORY: ${{ github.event_name != 'pull_request' && github.ref_name == 'claude/f1-game-project-26h3ng' && '1' || '' }}   # knowledge-gc.mjs ageGate: a note's age warns on the deploy tip only (a bot branch's dispatch stays strict)
         run: node tools/ci/tooling-fast.mjs ${GUARDS_CHANGED:+--changed} --jobs=4 --shard=2/4 --bail
@@ -667,10 +685,25 @@ jobs:
           path: .verdict-guards-b
           key: ${{ steps.h.outputs.key }}
           lookup-only: true
+      # Stacked train's ratchet base, as guards-a (#14351).
+      - name: Ratchet base of a stacked train
+        id: trainbase
+        if: steps.reuse.outputs.reuse != 'true' && (env.NO_MEMO == '1' || steps.memo.outputs.cache-hit != 'true') && github.event_name == 'pull_request' && startsWith(github.head_ref, 'train/')
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          TRAIN_REF: ${{ github.event.pull_request.head.ref }}
+          TRAIN_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          base="$(bash tools/ci/ci-pr-base.sh "$PR_BASE")"
+          b="$(node tools/ci/merge-train.mjs --ratchet-base "$base")" || b=""
+          if [ -n "$b" ] && [ "$b" != "$base" ] && git cat-file -e "$b^{commit}" 2>/dev/null; then
+            echo "base=$b" | tee -a "$GITHUB_OUTPUT"
+          fi
       - name: Tooling-fast shard 2/4
         if: steps.reuse.outputs.reuse != 'true' && (env.NO_MEMO == '1' || steps.memo.outputs.cache-hit != 'true')
         env:
           GUARDS_CHANGED: ${{ steps.scope.outputs.mode == 'changed' && '1' || '' }}
+          APEX_RATCHET_BASE_REF: ${{ steps.trainbase.outputs.base }}
           APEX_DOCS_FIGURES_ADVISORY: ${{ github.event_name != 'pull_request' && '1' || '' }}
           APEX_NOTES_AGE_ADVISORY: ${{ github.event_name != 'pull_request' && github.ref_name == 'claude/f1-game-project-26h3ng' && '1' || '' }}   # knowledge-gc.mjs ageGate: a note's age warns on the deploy tip only (a bot branch's dispatch stays strict)
         run: node tools/ci/tooling-fast.mjs ${GUARDS_CHANGED:+--changed} --jobs=4 --shard=2/4 --bail
@@ -836,10 +869,25 @@ jobs:
           path: .verdict-guards-c
           key: ${{ steps.h.outputs.key }}
           lookup-only: true
+      # Stacked train's ratchet base, as guards-a (#14351).
+      - name: Ratchet base of a stacked train
+        id: trainbase
+        if: steps.reuse.outputs.reuse != 'true' && (env.NO_MEMO == '1' || steps.memo.outputs.cache-hit != 'true') && github.event_name == 'pull_request' && startsWith(github.head_ref, 'train/')
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          TRAIN_REF: ${{ github.event.pull_request.head.ref }}
+          TRAIN_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          base="$(bash tools/ci/ci-pr-base.sh "$PR_BASE")"
+          b="$(node tools/ci/merge-train.mjs --ratchet-base "$base")" || b=""
+          if [ -n "$b" ] && [ "$b" != "$base" ] && git cat-file -e "$b^{commit}" 2>/dev/null; then
+            echo "base=$b" | tee -a "$GITHUB_OUTPUT"
+          fi
       - name: Tooling-fast shard 3/4
         if: steps.reuse.outputs.reuse != 'true' && (env.NO_MEMO == '1' || steps.memo.outputs.cache-hit != 'true')
         env:
           GUARDS_CHANGED: ${{ steps.scope.outputs.mode == 'changed' && '1' || '' }}
+          APEX_RATCHET_BASE_REF: ${{ steps.trainbase.outputs.base }}
           APEX_DOCS_FIGURES_ADVISORY: ${{ github.event_name != 'pull_request' && '1' || '' }}
           APEX_NOTES_AGE_ADVISORY: ${{ github.event_name != 'pull_request' && github.ref_name == 'claude/f1-game-project-26h3ng' && '1' || '' }}   # knowledge-gc.mjs ageGate: a note's age warns on the deploy tip only (a bot branch's dispatch stays strict)
         # --bail (2026-10-16 CI jobs review): stop STARTING files after the first
@@ -852,6 +900,7 @@ jobs:
         if: env.DRAFT_PAIR == '1' && steps.reuse.outputs.reuse != 'true' && (env.NO_MEMO == '1' || steps.memo.outputs.cache-hit != 'true')
         env:
           GUARDS_CHANGED: ${{ steps.scope.outputs.mode == 'changed' && '1' || '' }}
+          APEX_RATCHET_BASE_REF: ${{ steps.trainbase.outputs.base }}
           APEX_DOCS_FIGURES_ADVISORY: ${{ github.event_name != 'pull_request' && '1' || '' }}
           APEX_NOTES_AGE_ADVISORY: ${{ github.event_name != 'pull_request' && github.ref_name == 'claude/f1-game-project-26h3ng' && '1' || '' }}   # knowledge-gc.mjs ageGate: a note's age warns on the deploy tip only (a bot branch's dispatch stays strict)
         run: node tools/ci/tooling-fast.mjs ${GUARDS_CHANGED:+--changed} --jobs=4 --shard=4/4 --bail
@@ -949,10 +998,25 @@ jobs:
           path: .verdict-guards-d
           key: ${{ steps.h.outputs.key }}
           lookup-only: true
+      # Stacked train's ratchet base, as guards-a (#14351).
+      - name: Ratchet base of a stacked train
+        id: trainbase
+        if: steps.reuse.outputs.reuse != 'true' && (env.NO_MEMO == '1' || steps.memo.outputs.cache-hit != 'true') && github.event_name == 'pull_request' && startsWith(github.head_ref, 'train/')
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          TRAIN_REF: ${{ github.event.pull_request.head.ref }}
+          TRAIN_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          base="$(bash tools/ci/ci-pr-base.sh "$PR_BASE")"
+          b="$(node tools/ci/merge-train.mjs --ratchet-base "$base")" || b=""
+          if [ -n "$b" ] && [ "$b" != "$base" ] && git cat-file -e "$b^{commit}" 2>/dev/null; then
+            echo "base=$b" | tee -a "$GITHUB_OUTPUT"
+          fi
       - name: Tooling-fast shard 4/4
         if: steps.reuse.outputs.reuse != 'true' && (env.NO_MEMO == '1' || steps.memo.outputs.cache-hit != 'true')
         env:
           GUARDS_CHANGED: ${{ steps.scope.outputs.mode == 'changed' && '1' || '' }}
+          APEX_RATCHET_BASE_REF: ${{ steps.trainbase.outputs.base }}
           APEX_DOCS_FIGURES_ADVISORY: ${{ github.event_name != 'pull_request' && '1' || '' }}
           APEX_NOTES_AGE_ADVISORY: ${{ github.event_name != 'pull_request' && github.ref_name == 'claude/f1-game-project-26h3ng' && '1' || '' }}   # knowledge-gc.mjs ageGate: a note's age warns on the deploy tip only (a bot branch's dispatch stays strict)
         run: node tools/ci/tooling-fast.mjs ${GUARDS_CHANGED:+--changed} --jobs=4 --shard=4/4 --bail

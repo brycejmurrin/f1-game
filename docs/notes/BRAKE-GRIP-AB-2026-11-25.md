@@ -1,9 +1,25 @@
 # Braking and grip on Bryce's profile: A/B of today's merges (#6705, 2026-11-25)
 
-Kind: measurement · Re-measure-by: 2026-12-22 (measure pending, re-dated 2026-12-09), or as soon as `Parts.playerMods` or the player brake path changes
+Kind: measurement · Re-measure-by: 2027-03-01, or as soon as `Parts.playerMods` or the player brake path changes
 (rerun the script below at the tip).
 
 Ask (Bryce, 2026-11-25 ~21:40Z): "On the current live I feel like breaking and grip got worse". He chose "Measure first".
+
+## Re-measured 2026-12-21
+
+The script below was run again at tip `601436bb` (point "tip" only, #14323). Option B is still what ships:
+
+| metric | B as measured 2026-11-25 | 2026-12-21 |
+|---|---|---|
+| player mods, cornering / braking | ×1.41 / ×1.18 | ×1.41 / ×1.18 |
+| brake 300→100, straight | 141 m | 141.0 m (2.55 s) |
+| skidpad at vStd 45, full lock | 3.0 g | 3.49 g |
+| laps, envelope 1.8 / 2.2 / 2.6 g | 124–126 s | 120.8 / 120.2 / 123.0 s |
+| mid-corner stamp αR max | 12.7° | 13.1° |
+
+Braking and the mods have not moved. Full-lock grip is higher and the laps are 1 to 6 s faster; what caused that was not
+traced. Points b, r, c, t and n are old trees and were not run again. The table in §B as built comes from
+`tests/unit/factory-parts-pace-vm.test.mjs` and was not re-read here.
 
 ## Method (repeatable, Node VM, no browser)
 

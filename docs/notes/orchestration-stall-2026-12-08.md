@@ -1,12 +1,29 @@
 # Orchestration stall audit — 2026-12-08
 
-Kind: measurement · Re-measure-by: 2026-12-22
+Kind: measurement · Re-measure-by: 2027-03-01
 
 Refs #8584. Where the ORCHESTRATION lost time on 2026-12-08, measured from agent session transcripts: the
 orchestrator's loop, hand-offs, worker idle time and the PR sentinel. The Actions and git side is the sibling audit
 (TASK stall-audit-ci-git); GitHub is used here only to timestamp a label or a merge. This note reports; it implements
-nothing. Rows of `docs/notes/agent-friction-2026-12-08.md` (R1-n below) and of the round-2 note on PR #9422 (R2-n) are
+nothing. Rows of `docs/archive/notes/agent-friction-2026-12-08.md` (R1-n below) and of the round-2 note on PR #9422 (R2-n) are
 not re-reported: they are counted in §Recurrences.
+
+## Re-checked 2026-12-21
+
+The minutes, costs and counts below belong to 2026-12-08 and were NOT measured again (#14323). What was re-checked, by
+reading the tree at `601436bb`, is whether each ranked fix exists. The note stays here because `tools/check/ratchets.mjs`
+(a PROTECTED path) cites it by path for row 8; archive it when that comment is next edited.
+
+| Rank | State on 2026-12-21 |
+|---|---|
+| 1 | Built another way: `tools/ci/config-carry.mjs` names each PR whose sync voided `config-ok`; the FULL routine runs it |
+| 3 | Built in part: `brief.mjs sync` re-reads `needs-sync` on the live head; `lint` refuses `allow-protected` |
+| 4, 11 | Built: the routines run their reads in the background and forbid polling (dispatcher `routines.md`) |
+| 5 | Built: `brief.mjs launch` runs spec, render and lint in one call |
+| 6 | Built another way: a `landing` lease reads `lapsed` at its until-time (steward `lease.md`); no archive step rewrites it |
+| 8 | Built: `OVER_BUDGET_ASK` in `ratchets.mjs` |
+| 9 | Superseded: the orchestrator compacts in place on a 400k window (dispatcher `rotation.md`) |
+| 2, 7, 10, 12 | Not found in a text search of the named files; not proved absent |
 
 ## Summary
 

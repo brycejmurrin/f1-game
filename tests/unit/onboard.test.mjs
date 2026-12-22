@@ -444,13 +444,15 @@ function flHarness(storeInit, loc, gExtra) {
   const store = flStore(storeInit);
   const G = flG(store, gExtra);
   let tickFn = null;
+  const timeouts = [];
   const api = ctx.FirstLap.create(G, {
+    setTimeout: (fn) => { timeouts.push(fn); },
     doc, menu: () => doc.getElementById("menu-buttons"), loc: loc || { hash: "", search: "" },
     setInterval: (fn) => { tickFn = fn; return 1; }, clearInterval: () => { tickFn = null; },
     now: () => 12345,
     openTimeTrial: (daily, staged) => { G.openedTT = daily; G.mode = "tt"; if (staged) G.staged = staged.track; },
   });
-  return { ctx, doc, store, G, api, tick: () => tickFn && tickFn(), ticking: () => !!tickFn };
+  return { ctx, doc, store, G, api, timeouts, tick: () => tickFn && tickFn(), ticking: () => !!tickFn };
 }
 
 test("FirstLap #13579: FIRST_LAP is the same bit in FirstLap and Onboard, outside the coach marks' ALL", () => {
@@ -584,16 +586,98 @@ test("FirstLap #13579: SHOW ME EVERYTHING settles and reveals the menu; quitting
   assert.equal(c.doc.getElementById("menu-buttons").hidden, false);
 });
 
+/** Drive the run in progress to its card: `lapS` a timed lap, null a lap counter that ran on with no time. */
+function flRun(h, lapS, throttle = 0) {
+  h.G.state = "race"; h.G.player = { lap: 1, lastLap: undefined, throttleDemand: throttle };
+  h.tick();
+  h.G.player.lap = lapS ? 2 : 3;
+  if (lapS) h.G.player.lastLap = lapS;
+  h.tick();
+}
+const flCard = (h) => {
+  const kids = h.doc.getElementById("first-lap").children;
+  return { lines: kids.filter((c) => c.tagName === "P").map((c) => c.textContent),
+    buttons: kids.find((c) => c.tagName === "DIV").children.map((c) => c.textContent) };
+};
+const FL_UNTIMED = { lines: ["LAP NOT TIMED"], buttons: ["RETRY QUICK LAP", "MAIN MENU"] };
+
+test("FirstLap #14344: an untimed lap offers RETRY QUICK LAP and MAIN MENU, no Daily or share", () => {
+  for (const extra of [{}, { daily: null }]) {   // with a Daily, and with none (the share offer)
+    const h = flHarness({}, null, extra);
+    h.doc.getElementById("fl-quick").click();
+    flRun(h, null);
+    assert.deepEqual(flCard(h), FL_UNTIMED);
+    assert.equal(h.doc.getElementById("fl-next"), null);
+    assert.equal(h.doc.focused, h.doc.getElementById("fl-retry"), "focus lands on the retry");
+    h.doc.getElementById("fl-menu").click();
+    assert.equal(h.doc.getElementById("first-lap"), null);
+    assert.equal(h.doc.getElementById("menu-buttons").hidden, false);
+    assert.equal(h.G.started, 1, "MAIN MENU starts nothing");
+    assert.equal(h.api.state(), "off");
+  }
+});
+
+test("FirstLap #14344: RETRY QUICK LAP stages the same circuit, starts once, and is judged on its own lap", () => {
+  const h = flHarness();
+  h.doc.getElementById("fl-quick").click();
+  for (let i = 0; i < 40; i++) h.tick();   // a slow first load uses most of the bail window
+  flRun(h, null, 1);
+  assert.equal(h.api.result().throttleS, 12.345);
+  h.G.staged = h.G.openedTT = null;
+  h.doc.getElementById("fl-retry").click();
+  assert.equal(h.G.staged, "monza");
+  assert.equal(h.G.openedTT, false, "free-play time trial, not the Daily");
+  assert.equal(h.G.started, 2, "one more start");
+  assert.equal(h.api.state(), "driving");
+  assert.equal(h.api.result(), null, "the first run's result is gone");
+  assert.equal(h.doc.getElementById("first-lap"), null);
+  assert.equal(h.ticking(), true);
+  // The load gets the whole bail window again, then a second untimed lap offers the retry again.
+  for (let i = 0; i < 50; i++) h.tick();
+  assert.equal(h.ticking(), true);
+  flRun(h, null);
+  assert.deepEqual(flCard(h), FL_UNTIMED);
+  assert.equal(h.api.result().throttleS, null, "no throttle on this run");
+  // A timed lap after a retry reports that lap's time.
+  h.doc.getElementById("fl-retry").click();
+  flRun(h, 84.5);
+  assert.equal(h.api.result().lap, 84.5);
+  assert.deepEqual(flCard(h), { lines: ["LAP 1:24.500", "BRONZE MEDAL"], buttons: ["PLAY TODAY'S DAILY", "MAIN MENU"] });
+  assert.equal(h.G.started, 3);
+});
+
+test("FirstLap #14360: QUICK LAP and its retry start the race only after the select screen has swapped in", () => {
+  const h = flHarness();
+  let titleUp = true;
+  h.doc.getElementById("menu-buttons").closest = () => (titleUp ? null : {});   // the hidden title around the menu
+  for (const [i, id] of ["fl-quick", "fl-retry"].entries()) {
+    titleUp = true;   // a view transition: openTimeTrial returned, the swap has not run
+    h.doc.getElementById(id).click();
+    h.timeouts.shift()();
+    assert.equal(h.G.started, i, id + ": no start while the select screen is still to come");
+    titleUp = false;
+    h.timeouts.shift()();
+    assert.equal(h.G.started, i + 1, id + ": one start, after the swap");
+    assert.equal(h.timeouts.length, 0);
+    flRun(h, null);
+  }
+  h.doc.getElementById("fl-retry").click();
+  assert.equal(h.G.started, 3, "already swapped (phone, reduced motion): the start stays in the tap");
+  // A swap that never comes must not strand the player on the title.
+  flRun(h, null);
+  titleUp = true;
+  h.doc.getElementById("fl-retry").click();
+  for (let n = 0; n < 200 && h.timeouts.length; n++) h.timeouts.shift()();
+  assert.equal(h.G.started, 4);
+});
+
 test("FirstLap #13579: an invalid first lap still ends at the card, untimed", () => {
   const h = flHarness();
   h.doc.getElementById("fl-quick").click();
-  h.G.state = "race"; h.G.player = { lap: 1 };
-  h.tick();
-  h.G.player.lap = 3;
-  h.tick();
+  flRun(h, null);
   assert.equal(h.api.result().lap, null);
   assert.equal(h.api.result().medal, null);
-  assert.equal(h.doc.getElementById("first-lap").children[1].textContent, "LAP NOT TIMED — CUT THE TRACK?");
+  assert.equal(h.doc.getElementById("first-lap").children[1].textContent, "LAP NOT TIMED");
 });
 
 test("FirstLap #13579: Onboard: the FIRST_LAP bit is no coach mark, and both resets keep it", () => {

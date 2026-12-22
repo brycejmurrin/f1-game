@@ -105,6 +105,18 @@ export function installPickerReceipt(id) {
       if (gfx.invalidateSoftPresent) gfx.invalidateSoftPresent();
       else receipt.error = "missing synchronous capture invalidation API";
     }
+    if (matching && receipt.voidCheckedBuilt !== built.id) {
+      // #14352: a TLX read started by the PREVIOUS world (a late warm pair after its receipt completed; llvmpipe
+      // reads took 11 s) back-pressures every warm present of this build, and the paused picker draws no other.
+      // On the build's first present only, void that read, as install does for WGX: this build's reads are kept.
+      receipt.voidCheckedBuilt = built.id;
+      if (gfx.softPresent?.() && before.pending && Number.isFinite(before.submittedGen)) {
+        if (gfx.invalidateSoftPresent) {
+          gfx.invalidateSoftPresent();
+          receipt.voidedRead = { built: built.id, submittedGen: before.submittedGen, shownGen: before.shownGen ?? null };
+        } else receipt.error = "missing stale read invalidation API";
+      }
+    }
     const native = warm && !gfx.softPresent?.() && gfx.awaitSoftPresent && receipt.target == null;
     if (native) {
       // Register before the final warm draw: the paused picker has no next frame.
@@ -188,7 +200,8 @@ export function pickerReceiptStatus(id) {
       || gfx?.__tlx?.renderer !== r.tlxRenderer || gfx?.backendState !== r.backendState
       || gfx?.__tlx?.backendState !== r.tlxBackendState) error = "renderer replaced";
   if (!error && r.target == null && r.awaitSince != null && Date.now() - r.awaitSince > r.awaitMs)
-    error = `final warm present has no proven submission; presentation incomplete (none within ${r.awaitMs} ms)`;
+    error = `final warm present has no proven submission; presentation incomplete (none within ${r.awaitMs} ms)`
+      + `; soft read pending=${s.pending ?? "unknown"} submitted=${s.submittedGen ?? "none"} shown=${s.shownGen ?? "none"}`;
   if (s.hold) error = "presentation held";
   if (r.target != null && r.epoch != null && s.epoch !== r.epoch) error = "display epoch changed";
   if (r.target != null && r.display && JSON.stringify(r.display) !== JSON.stringify(s.display)) error = "display resized";
@@ -214,7 +227,7 @@ export function pickerReceiptStatus(id) {
   }
   const ok = !error && complete;
   return { ok, error, id, timing, built: r.built, warm: r.warm, mode: r.mode, target: r.target, requiredSeq: r.requiredSeq ?? null, shown,
-    submissionBuilt: r.submissionBuilt ?? null, phase: r.phase ?? null, awaitSince: r.awaitSince ?? null, candidate: r.candidate ?? null, finalPresent: r.finalPresent ?? null,
+    submissionBuilt: r.submissionBuilt ?? null, phase: r.phase ?? null, awaitSince: r.awaitSince ?? null, candidate: r.candidate ?? null, voidedRead: r.voidedRead ?? null, finalPresent: r.finalPresent ?? null,
     boundary: "renderer display completion; not physical scanout",
     backend: gfx?.__tlx?.backendState?.() || gfx?.backendState?.() || null, state: s };
 }

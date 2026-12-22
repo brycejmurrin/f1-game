@@ -1481,6 +1481,8 @@ export const SOURCE_AFFECTED = [
   // A ui/car route never picked them, so #1290 shipped red there (Browser group
   // input 38015514694, Pages 38016755004); real-race owns the JUMP IN card.
   ...["quali", "steering", "real-race"].map((s) => [/^js\/(ui\/loading-screen|garage\/(setup-camera|arrival))\.js$/, `tests/specs/${s}.spec.js`]),
+  // The drive-out / card order itself (#14322): the card half has no other pin here.
+  [/^js\/ui\/loading-(screen|card)\.js$/, "tests/specs/garage-out-before-card.spec.js"],
   // UI SIZE's RANGE (#5383): a phone's minimum moved 40 -> 70 in js/ui/scale.js (#5229) and the two specs that
   // drive the slider to its low end were not routed, so the merge went red on Pages (run #5057) and was reverted.
   ...["time-trial", "title-fit"].map((s) => [/^js\/ui\/scale\.js$/, `tests/specs/${s}.spec.js`]),
@@ -1709,7 +1711,7 @@ export function cssSpecs(changed) {
   // The smoke above is ONE boot at 844x390 on the default profile: it proves a control can be tapped, never how
   // big it paints or whether a sheet fits a phone. The specs that MEASURE a stylesheet's surface at phone shapes
   // ran only for a JS diff, so a pure-CSS change to the HUD, the pause sheet or the title could land with none of
-  // them (docs/notes/TEST-TRUTH-HUNT-2026-11-09.md G1). Route each sheet to the layout spec that measures it.
+  // them (docs/archive/notes/TEST-TRUTH-HUNT-2026-11-09.md G1). Route each sheet to the layout spec that measures it.
   for (const [re, add] of CSS_LAYOUT_SPECS) {
     if (files.some((f) => re.test(f))) for (const spec of add) specs.add(spec);
   }

@@ -159,28 +159,26 @@ async function consumeGhostHash() {
   if (/(?:^#|&)paddock=/.test(globalThis.location?.hash || "") && titleLive()) {
     const ok = await GameResults.ensureLoaded();
     if (!titleLive()) return shared;
-    if (!ok || typeof Paddock === "undefined") G.announce("PADDOCK FAILED TO LOAD — RELOAD TO JOIN", 4, "warning");
-    else await Paddock.create(G.store).consumeHash({
-      valid: titleLive,
-      onLink: (link) => {
-        Paddock.Ui.open(G, { stageInvite: link });
-        return { ok: false, reason: "needs-display-name", link };
-      },
-      notify: (result) => {
-        if (result && result.ok && result.kind === "result") G.announce("Paddock updated — open PADDOCK for standings.", 3, "info");
-      },
-    });
+    if (!ok || typeof Paddock === "undefined") G.announce(I18n.t("title.paddock.failJoin", null, "PADDOCK FAILED TO LOAD — RELOAD TO JOIN"), 4, "warning");
+    else await Paddock.Ui.consumeLink(G, titleLive);
   }
   return shared;
 }
 consumeGhostHash();
-if ($("mb-paddock")) $("mb-paddock").onclick = () => {
+const door = $("mb-paddock");
+if (door) door.onclick = () => {
   if (G.soundOn) GameAudio.uiSelect();
   GameResults.ensureLoaded().then((ok) => {
     if (ok && typeof Paddock !== "undefined") Paddock.Ui.open(G);
-    else G.announce("PADDOCK FAILED TO LOAD — TAP AGAIN", 3, "warning");
+    else G.announce(I18n.t("title.paddock.failTap", null, "PADDOCK FAILED TO LOAD — TAP AGAIN"), 3, "warning");
   });
 };
+const paintDoor = () => {   // the text node after the icon, and the label
+  if (!door?.lastChild) return;
+  door.lastChild.textContent = I18n.t("title.paddock", null, "PADDOCK");
+  door.setAttribute("aria-label", I18n.t("title.paddock.label", null, "Paddock — Daily mini-league via links"));
+};
+paintDoor(); I18n.onChange(paintDoor);
 DeepLink.create(G);   // installed-icon shortcuts: ?go=race|daily|nextgp|garage
 window.addEventListener("hashchange", consumeGhostHash);
 // HTP section links write #htp-*; CLOSE (and Esc via data-esc-close) must drop

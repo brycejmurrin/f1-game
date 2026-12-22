@@ -14,6 +14,7 @@ const {
   cellRecorded,
   listScreenIds,
   orderScreens,
+  captureOpenScreen,
   prepareCell,
   closeRaceLayers,
   parseMenuGalleryArgv,
@@ -22,6 +23,7 @@ const {
   SCREENS,
   urlWithLang,
 } = await import("../../tools/ui/menu-capture.mjs");
+const { foldFramed, isolateFold } = await import("../../tools/ui/menu-screens.mjs");
 
 test("cellFileBase and cellPaths agree", () => {
   const base = cellFileBase("settings", "ios-iphone-landscape");
@@ -91,6 +93,9 @@ test("a gallery whose Chromium launch throws still closes the server (#11493 m2)
   assert.equal(shut, 1, "shutdown() ran");
 });
 
+const RACE_HUD_IDS = ["racehud-yellow", "racehud-vsc", "racehud-sc", "racehud-redflag", "racehud-lights", "racehud-pit-near",
+  "racehud-pit-armed", "racehud-wet", "racehud-night"];
+
 test("race screens sort after every menu screen, and the race-starters carry the flag (#11493 m3)", () => {
   const ordered = orderScreens(SCREENS);
   const firstRace = ordered.findIndex((s) => s.race);
@@ -100,7 +105,7 @@ test("race screens sort after every menu screen, and the race-starters carry the
     "hudtouch", "hudbuttons", "hudmanual", "settingspractice", "settingsstrategy", "settingsreview"]) {
     assert.equal(SCREENS.find((s) => s.id === id)?.race, "live", id);
   }
-  for (const id of ["results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
+  for (const id of [...RACE_HUD_IDS, "results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
   // A screen that builds a race goes through enterMonza and carries `live` or `tail`; none calls __apex.race itself.
   for (const s of SCREENS) {
     assert.ok(!String(s.open).includes("__apex.race("), `${s.id} calls __apex.race directly: use enterMonza`);
@@ -137,7 +142,7 @@ test("orderScreens groups the live race cells and runs the results tail last (#1
   assert.ok(kinds.slice(0, firstLive).every((k) => k === "survey"), kinds.join(","));
   assert.ok(kinds.slice(firstLive, firstTail).every((k) => k === "live"), kinds.join(","));
   assert.ok(kinds.slice(firstTail).every((k) => k === "tail"), kinds.join(","));
-  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), ["results", "resultsseason"]);
+  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, "results", "resultsseason"]);
 });
 
 // A stub page that answers every call the race cells make and counts Monza builds.
@@ -175,9 +180,33 @@ test("a sweep builds Monza once for the live group, then once per results tail c
     raceUp = screen.race === "live";
   }
   // Before #13769: 11 builds (every live cell, results and resultsseason).
-  assert.equal(page.st.builds, 3, "one shared live build, plus results and resultsseason each on a fresh race");
+  assert.equal(page.st.builds, 3 + RACE_HUD_IDS.length, "one shared live build, plus a fresh race for each racehud-* cell, results and resultsseason");
   const live = orderScreens(SCREENS).filter((s) => s.race === "live").map((s) => s.id);
   assert.deepEqual(reused, live.slice(1), "every live cell after the first reuses the race; no tail cell does");
+});
+
+test("a race HUD cell is refused when its flag, lamp or pit cue is not on screen (#14310)", async () => {
+  for (const id of RACE_HUD_IDS) assert.equal(typeof SCREENS.find((s) => s.id === id)?.shown, "function", id);
+  // What changes outside the #hud DOM hash re-shoots every time: the 3D picture, the gantry, the radio card.
+  assert.deepEqual(SCREENS.filter((s) => s.race === "tail" && s.canvas).map((s) => s.id),
+    ["racehud-redflag", "racehud-lights", "racehud-wet", "racehud-night"]);
+  // open() waits on the state and lets the timeout out.
+  const yellow = SCREENS.find((s) => s.id === "racehud-yellow");
+  const never = stubRacePage();
+  never.waitForFunction = async (fn) => { if (fn === yellow.shown) throw new Error("timeout"); return true; };
+  await assert.rejects(yellow.open(never), /timeout/);
+  // It arrived, then passed during the readiness waits: captureOpenScreen throws before any shot.
+  for (const up of [false, true]) {
+    const page = stubRacePage();
+    const evaluate = page.evaluate.bind(page);
+    page.evaluate = async (fn, arg) => {
+      if (fn !== yellow.shown) return evaluate(fn, arg);
+      assert.equal(arg, "flag-yellow");
+      return up;
+    };
+    if (up) await captureOpenScreen(page, yellow);
+    else await assert.rejects(captureOpenScreen(page, yellow), /racehud-yellow: its state passed before the shot/);
+  }
 });
 
 test("prepareCell falls back to the title reset when a layer will not close (#13769)", async () => {
@@ -341,6 +370,93 @@ test("layout-audit --diff counts repeated controls sharing a descriptor", async 
   assert.deepEqual(d.added.map(x => x.finding), ["clipped #2: g past #title-car", "clipped #3: g past #title-car"]);
   assert.deepEqual(diffAudits(after, before).removed, d.added);
   assert.equal(diffVerdict(diffAudits(after, audit(group, group, other, group))), "ok");
+});
+
+// #14309: the states behind a settings fold, the settings search and the livery editor tabs.
+const FOLD_IDS = ["audioset-music", "audioset-sound", "audioset-radio", "audioset-announcer", "audioset-engine", "audioset-tracks",
+  "settingsdriving-aids", "settingsdriving-braking", "settingsdisplay-hud", "settingsdisplay-metrics", "settingsdisplay-camfeel",
+  "settingsdisplay-cockpit", "advanced-more"];
+const LIVERY_IDS = ["quick", "body", "cover", "wings", "fin", "marks", "cockpit", "wheels", "running", "helmet"].map((a) => "garagelivery-" + a);
+
+/** A page that records every call; `answers` picks an evaluate's result by the function's name. */
+function recordingPage(answers = {}) {
+  const calls = [];
+  const note = (kind) => async (what, arg) => {
+    calls.push({ kind, what: typeof what === "function" ? what.name || String(what) : what, arg });
+    return kind === "evaluate" && what.name in answers ? answers[what.name] : undefined;
+  };
+  return { calls, click: note("click"), fill: note("fill"), evaluate: note("evaluate"),
+    waitForSelector: note("waitForSelector"), waitForFunction: note("waitForFunction"),
+    waitForTimeout: async () => { throw new Error("a fixed sleep"); }, locator: () => ({ count: async () => 0 }) };
+}
+
+test("each settings fold id opens its page by the player's doors, then isolates and frames its fold (#14309)", async () => {
+  const seen = new Set();
+  for (const id of FOLD_IDS) {
+    const s = SCREENS.find((x) => x.id === id), page = recordingPage({ isolateFold: true });
+    await s.open(page);
+    const clicks = page.calls.filter((c) => c.kind === "click").map((c) => c.what);
+    assert.equal(clicks[0], "#mb-settings", id);
+    assert.ok(clicks.length >= 2, `${id} opens a settings page`);
+    const [panel, fold] = page.calls.find((c) => c.what === "isolateFold").arg;
+    assert.equal(panel, s.view, id);
+    seen.add(fold);
+    const last = page.calls.at(-1);
+    assert.equal(last.what, "foldFramed", `${id} ends on the framed check`);
+    assert.deepEqual(last.arg, [panel, fold], id);
+    await assert.rejects(s.open(recordingPage({ isolateFold: false })), /is not in/, `${id} throws without its fold`);
+  }
+  assert.equal(seen.size, FOLD_IDS.length, "one fold per id");
+});
+
+test("isolateFold and foldFramed leave one open fold, its first row in the window (#14309)", () => {
+  const prev = { document: globalThis.document, innerHeight: globalThis.innerHeight };
+  let rowTop = 60;
+  const box = (top, height) => () => ({ top: typeof top === "function" ? top() : top, height });
+  const fold = (id, open) => {
+    const d = { id, open, contains: (x) => x === d };
+    const row = { getBoundingClientRect: box(() => rowTop, 44) };
+    const body = { children: [row], getAttribute: () => "group", getBoundingClientRect: box(() => rowTop, 300) };
+    const summary = { tagName: "SUMMARY", nextElementSibling: body, click: () => { d.open = !d.open; },
+      scrollIntoView: () => {}, getBoundingClientRect: box(0, 44) };
+    d.children = [summary, body];
+    return d;
+  };
+  const folds = [fold("a", true), fold("b", false), fold("c", true)];
+  const panel = { contains: (x) => folds.includes(x), querySelectorAll: () => folds };
+  try {
+    globalThis.innerHeight = 393;
+    globalThis.document = { querySelector: () => panel, getElementById: (id) => folds.find((f) => f.id === id) || null };
+    assert.equal(foldFramed(["#p", "b"]), false, "a closed fold is not framed");
+    assert.equal(isolateFold(["#p", "b"]), true);
+    assert.deepEqual(folds.map((f) => f.open), [false, true, false]);
+    assert.equal(foldFramed(["#p", "b"]), true);
+    folds[0].open = true;
+    assert.equal(foldFramed(["#p", "b"]), false, "a second open fold is not framed");
+    folds[0].open = false; rowTop = 390;
+    assert.equal(foldFramed(["#p", "b"]), false, "a first row below the window is not framed");
+    assert.equal(isolateFold(["#p", "gone"]), false);
+  } finally { Object.assign(globalThis, prev); }
+});
+
+test("settings-search types into the search box and waits for a result row (#14309)", async () => {
+  const page = recordingPage();
+  await SCREENS.find((s) => s.id === "settings-search").open(page);
+  assert.deepEqual(page.calls.filter((c) => c.kind === "fill").map((c) => [c.what, c.arg]), [["[data-settings-search] input", "brake"]]);
+  assert.deepEqual([page.calls.at(-1).kind, page.calls.at(-1).what],
+    ["waitForSelector", "[data-settings-search] [data-setting-result]"], "ends on a visible result row");
+});
+
+test("each livery area id presses CREATE and its own tab, and waits for its pane (#14309)", async () => {
+  for (const id of LIVERY_IDS) {
+    const area = id.split("-")[1], page = recordingPage();
+    await SCREENS.find((s) => s.id === id).open(page);
+    assert.ok(page.calls.some((c) => c.kind === "evaluate" && c.what.includes(".cs-liv-create")), `${id} presses CREATE`);
+    assert.ok(page.calls.some((c) => c.kind === "evaluate" && c.arg === "cs-liv-tab-" + area), `${id} presses its tab`);
+    const waits = page.calls.filter((c) => c.kind === "waitForSelector").map((c) => c.what);
+    assert.deepEqual(waits.slice(-2), [`#cs-liv-tab-${area}[aria-selected="true"]`, `#cs-liv-pane-${area}:not([hidden])`], id);
+    assert.deepEqual([page.calls.at(-1).what, page.calls.at(-1).arg], ["liveryAreaFramed", area], `${id} ends on the framed check`);
+  }
 });
 
 // #13770: the UI archive profile. The id map covers every SCREENS id, one-to-one; the matrix is screens × 2 × 3.

@@ -168,6 +168,7 @@ const BUNDLES = {
     "js/data/telemetry-view.js": () => typeof DataTelemetryView !== "undefined",
     "js/data/api.js": () => typeof F1API !== "undefined",
     "js/data/telemetry.js": () => typeof DataTelemetry !== "undefined",
+    "js/data/trace-store.js": () => !!DataTraceStore,
     "js/data/export.js": () => typeof DataExport !== "undefined",
     "js/data/schedule.js": () => typeof DataSchedule !== "undefined",
     "js/data/ics.js": () => typeof DataIcs !== "undefined",

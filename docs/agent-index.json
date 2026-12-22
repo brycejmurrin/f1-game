@@ -3969,6 +3969,11 @@
       "roster": "LAZY_DATA"
     },
     {
+      "path": "js/data/trace-store.js",
+      "global": "DataTraceStore",
+      "roster": "LAZY_DATA"
+    },
+    {
       "path": "js/editor/bridge-panel.js",
       "global": "DesignerBridges",
       "roster": "LAZY_EDITOR"

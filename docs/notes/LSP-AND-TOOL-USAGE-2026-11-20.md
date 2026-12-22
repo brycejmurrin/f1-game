@@ -1,7 +1,39 @@
 # apex-lsp and tool usage by agents: measured 2026-11-20
 
-Kind: measurement · Re-measure-by: 2026-12-20 (re-run Part 1 on 13 recent workers after the alwaysLoad change;
-re-run `node tools/mcp/lsp-coverage.mjs` when TypeScript 7.1 stable ships).
+Kind: measurement · Re-measure-by: 2027-01-31 (re-run Part 1 on whole transcripts, not newest pages).
+
+## Re-measured 2026-12-21
+
+**Usage (Part 1).** Eight worker sessions created 2026-12-21 20:43-22:44Z, the newest 100 events of each. This is a
+partial sample, not comparable call for call with November's 13 sessions, and not every session was checked for js/ edits.
+
+| Measure | 2026-11-20 (658 calls, 13 sessions) | 2026-12-21 (201 calls, 8 sessions) |
+|---|---|---|
+| apex-lsp MCP calls | 0 | 9, in 5 sessions (6 by the `pr-reviewer` subagent, 3 by workers) |
+| `lsp-mcp.mjs` shell calls | 0 | 0 |
+| ToolSearch calls that load lsp / `code-nav` Skill calls | 0 / 0 | 0 / 0 |
+| Bash grep / Grep tool | 181 / 1 | 16 / 19 |
+| Read tool | 4 | 22 |
+
+So the tool is now used, mostly by the reviewer. Symbol-shaped greps were not classified this time.
+
+**Accuracy (Part 2), tip 601436bb.** `lsp-coverage` was archived (`docs/archive/tools/`) and was run from a scratch
+copy; TypeScript 7.1.2 is now stable, so both compilers were measured:
+
+| Measure | 7.0.2 (pinned) | 7.1.2 |
+|---|---|---|
+| refs missed / 64,086 same-file refs (11,533 bindings) | 0 | 0 |
+| members: sampled reads resolving | 115/400 | 115/400 |
+| defs correct (mean) | 445/450 (57 ms) | 445/450 (61 ms) |
+| `lsp-eval` | 17/17 | 17/17 |
+
+7.1.2 gains nothing measurable, so there is no accuracy reason to move the pin. Three of the five wrong defs are
+`SettingsNav` members in `js/ui/settings-tabs.js`, which the tool resolves against `settings-export-body.js`; the other two
+(`DesignerProfile`) are right answers tagged as fallbacks.
+
+**Superseded steering (§4).** `alwaysLoad` was taken off apex-lsp again
+([MCP-CONTEXT-DIET-2026-12-08](MCP-CONTEXT-DIET-2026-12-08.md)): the server is deferred like the rest, and the separate
+`lsp_*` tools are now one `lsp` tool with an `op`. Everything below is the November record.
 
 Ask: Bryce, 2026-11-20 ~07:05Z: "my sessions haven't been using our lsp or tools as much as I think they should.
 Launch a session to investigate session transcripts and also test and use the lsp a ton to find bugs, coverage

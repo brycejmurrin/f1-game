@@ -106,7 +106,7 @@ test("gpu-census: the nightly skips an unchanged renderer, fail-safe; legs time 
   assert.ok(gate, "the nightly gate step is gone");
   assert.equal(gate.if, undefined, "the gate runs on every event and decides by EVENT");
   assert.match(gate.run, /if \[ "\$EVENT" != "schedule" \]; then echo "run=true" >> "\$GITHUB_OUTPUT"; exit 0; fi/, "a dispatch always runs");
-  assert.match(gate.run, /PATHS="js\/render js\/lighting tools\/gfx vendor \.github\/workflows\/gpu-census\.yml"/);
+  assert.match(gate.run, /PATHS="js\/render js\/lighting js\/track js\/circuits tools\/gfx vendor \.github\/workflows\/gpu-census\.yml"/);
   assert.match(gate.run, /event=schedule&status=success&branch=\$BRANCH&per_page=1/, "the base is the last GREEN nightly");
   assert.equal((gate.run.match(/echo "run=false"/g) || []).length, 2, "exactly two paths skip: an inherited push request, an unchanged nightly");
   assert.equal(wf.jobs.plan.permissions.actions, "read");

@@ -10,12 +10,21 @@ export const SCREEN_IDS = Object.freeze([
   "trackdesigner", "howtoplay", "settings", "settingscontrols", "settingsdriving", "settingsdisplay",
   "settingsgraphics", "settingsvisual", "settingsprogress", "settingscredits", "settingsfiles",
   "settingspractice", "settingsstrategy", "settingsreview", "settingsappearance", "settingsa11y", "vsfriend",
-  "teampicker", "racesettings", "duelpicker", "results", "pause", "hud", "hudpause", "trackdetail", "quali",
+  "teampicker", "racesettings", "duelpicker",
+  "racehud-yellow", "racehud-vsc", "racehud-sc", "racehud-redflag", "racehud-lights", "racehud-pit-near",
+  "racehud-pit-armed", "racehud-wet", "racehud-night",
+  "results", "pause", "hud", "hudpause", "trackdetail", "quali",
   "standings", "customize", "advanced", "audioset", "spotify", "loading", "careerguide", "bench",
   "careerhub", "careerhistory", "careeroffers", "garagelivery", "garageteam", "datatelemetry",
   "dataschedule", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
   "datastandings", "dataresults", "datalive", "dataexport", "resultsseason", "hudtouch", "hudbuttons",
   "garagewheels", "hudmanual",
+  "audioset-music", "audioset-sound", "audioset-radio", "audioset-announcer", "audioset-engine",
+  "audioset-tracks", "settingsdriving-aids", "settingsdriving-braking", "settingsdisplay-hud",
+  "settingsdisplay-metrics", "settingsdisplay-camfeel", "settingsdisplay-cockpit", "advanced-more",
+  "settings-search", "garagelivery-quick", "garagelivery-body", "garagelivery-cover", "garagelivery-wings",
+  "garagelivery-fin", "garagelivery-marks", "garagelivery-cockpit", "garagelivery-wheels",
+  "garagelivery-running", "garagelivery-helmet",
 ]);
 
 export function listScreenIds() {

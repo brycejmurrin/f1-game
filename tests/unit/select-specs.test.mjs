@@ -1519,6 +1519,15 @@ test("SOURCE_AFFECTED elevates career.spec.js when career-ui or career-backup ch
   assert.equal(pinned.overBudgetSpecs.length, 0);
 });
 
+test("#14322: loading-screen.js and loading-card.js each select garage-out-before-card", () => {
+  const spec = "tests/specs/garage-out-before-card.spec.js";
+  const ui = (f) => specsAffectedBySource(["js/ui/" + f]);
+  assert.deepEqual(ui("loading-screen.js").sort(),
+    [spec, ...["quali", "real-race", "steering"].map((s) => `tests/specs/${s}.spec.js`)].sort());
+  assert.deepEqual(ui("loading-card.js"), [spec], "the card takes this spec only, not the three launch specs");
+  assert.equal(ui("scale.js").includes(spec), false, "an unrelated js/ui/ file does not select it");
+});
+
 test("a spec this tool cannot READ is reported, never silently dropped", () => {
   // It used to `continue` into no bucket at all, in a file whose entire
   // contract is that nothing leaves the selection unaccounted for. Reachable
