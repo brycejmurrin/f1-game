@@ -206,7 +206,10 @@ var RaceCeremony = (function () {
       } else if (p === "parcFerme" && parc) parc.start({ onSkip: () => skip() });
       else if (p === "podium" && podium) podium.start(order, meta, () => { if (phase === "podium") enter("results"); });
       if (p === "results") {
+        // The podium camera runs on phones; the orbit behind the sheet does not. Left live it redrew the world
+        // every frame until the player left (#14453): release it and the last podium frame stays up.
         if (camera && !camera.live()) camera.onFlag();
+        else if (camera?.enabled?.() === false) camera.reset();
         showSheet();
       }
       return p;

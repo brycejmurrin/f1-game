@@ -7782,7 +7782,7 @@ function render(dt) {
   const _fogMul = cine ? FlybySeq.FOG
     : (dbgCam ? (dbgCam.fog != null ? dbgCam.fog : 0.15) : null);
   const _cullFog = frame.cullFog || (frame.cullFog = [0, 0]);
-  _cullFog[0] = (dbgCam || cine) ? 0 : (frame.fogDensity || 0) * (LT.fogDensityMul != null ? LT.fogDensityMul : 1);
+  _cullFog[0] = (frame.fogDensity || 0) * (LT.fogDensityMul != null ? LT.fogDensityMul : 1) * (_fogMul ?? 1);   // dbgCam/cine too, at the thinned density they draw (#14453; no longer off)
   _cullFog[1] = LT.fogHeight != null ? LT.fogHeight : (frame.fogHeight || 0);   // uFogHeight's own fallback
   const _farCull = farPlane * Math.hypot(1, Math.tan(fovY * 0.5) * Math.hypot(1, gfx.aspect || 1));
   frame.cullDist = (dbgCam || cine) ? (gfx.isMobile ? 700 : 0) : (PerfGov.tier() >= 3 ? farPlane : _farCull);
