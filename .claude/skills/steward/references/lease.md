@@ -39,7 +39,11 @@ ownership rules skill `steward` §Lane 3 points at.
   all completed green, `ready-gate.mjs` exits 0 on that head and the head did not move meanwhile; it writes
   `reason: Bryce standing grant (#12325)` on the adopt comment. `cloud:`/`grok:` owners, `hold`, `land` and park
   labels still refuse. Right before the flip, `gh-body.mjs --stand-down --pr <n>` exits 1 if the owner pushed since
-  the adopt: flip nothing. Notify a gone foreign owner
+  the adopt: flip nothing. **Host-out switch (#14319):** while Bryce's own `host-out:<host>` label (`codex` | `cursor` |
+  `grok`, never `cloud`) is on the Board (#1780), that host's live and open leases read gone: plain `--adopt` takes
+  them and writes `reason: host-out:<host> set by Bryce <time> (#1780, event <id>)`. Only Bryce adds or lifts it (an
+  agent's add counts as not set, as does a failed read); `hold`, `land`, a `landing` lease and park labels still refuse.
+  Notify a gone foreign owner
   through the [cross-host procedure](../../dispatcher/references/other-hosts.md) (a courtesy, not a wait).
   The route is `node tools/ci/gh-body.mjs --adopt --pr <n>` (lease, then the adopt comment). When the comment is
   refused or unverified it rolls its own lease back (exit 3, owner line unchanged; #12853): re-run `--adopt`. A refusal
