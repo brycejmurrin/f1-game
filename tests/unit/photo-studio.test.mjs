@@ -2773,6 +2773,30 @@ test("#14106: concurrent ADJUST taps share one download and open for the latest 
   assert.ok(f.net.opened.length && f.net.opened.every((o) => o === newer));
 });
 
+for (const [left, leave] of [
+  ["closed", (api) => api.close(false)],
+  ["closing", (api) => api.close(true)],
+  ["closed and reopened", (api) => { api.close(false); api.open({ source: "garage" }); }],
+]) test(`#14306: a download that lands after Photo Studio is ${left} opens nothing, and the next tap works`, async () => {
+  const f = adjustFixture();
+  f.net.mode = "held";
+  await f.tap();
+  assert.equal(f.net.held.length, 1);
+  const raf = f.b.ctx.requestAnimationFrame;
+  if (left === "closing") f.b.ctx.requestAnimationFrame = () => 1;   // hold the restore: the Studio is still up but leaving
+  leave(f.b.api);
+  if (left === "closing") assert.equal(f.b.api.state().open, true);
+  f.net.release(); await turn(); await turn();
+  assert.equal(f.net.opened.length, 0, "the asking visit is over");
+  f.b.ctx.requestAnimationFrame = raf;
+  if (left === "closing") f.b.api.close(false);
+  if (!f.b.api.state().open) f.b.api.open({ source: "garage" });
+  await f.tap();
+  assert.equal(f.net.opened.length, 1);
+  assert.ok(f.net.opened[0] === f.button);
+  assert.equal(f.net.requests.length, 1, "the late download is reused");
+});
+
 test("#14106: a failed editor load leaves a reopened Studio's message alone", async () => {
   const f = adjustFixture();
   f.button.click();

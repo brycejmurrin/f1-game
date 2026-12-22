@@ -1059,6 +1059,72 @@ test("ADJUST BACKGROUND (#10272) opens the frame editor for the chosen photo and
   assert.equal(opened[0].opener, adjust, "the editor returns focus to this button");
 });
 
+// #14306: the real PhotoStudio.adjust (its download held by the test) behind the real Appearance caller.
+const ADJUST_FAILED = "The background editor could not open. Choose a photo first, or try again.";
+async function adjustHarness() {
+  const dom = makeDom(), panel = dom.byId("pm-panel-appearance"), observers = [], loads = [], opened = [];
+  panel.prepend = node => panel.insertBefore(node, panel.firstChild);
+  const stub = vm.createContext({ Log: { info() {}, warn() {} }, document: dom.document, window: {}, localStorage: { getItem: () => null },
+    ScriptLoader: { create: () => ({ load: () => new Promise((resolve, reject) => loads.push({ resolve, reject })) }) } });
+  vm.runInContext(fs.readFileSync(new URL("../../js/ui/photo-studio.js", import.meta.url), "utf8").replace(/^const PhotoStudio/m, "var PhotoStudio"),
+    stub, { filename: absSrc("js/ui/photo-studio.js") });
+  load({ homeScene: "photo" }, true, false, dom.document, {
+    PhotoStudio: { album: async () => [], background: () => "data:image/jpeg;base64,AAAA", adjust: stub.PhotoStudio.adjust },
+    ScreenLooks: { endPeek() {}, normalize: (_id, value) => value, apply() {}, refresh() {} },
+    MutationObserver: class { constructor(cb) { observers.push(cb); } observe() {} },
+    requestAnimationFrame: fn => { setImmediate(fn); return 1; },
+  });
+  const settle = async () => { for (let i = 0; i < 4; i++) await photoTick(); };
+  await settle();
+  const note = panel.querySelectorAll("section").find(n => n.dataset.as === "photo-picker").children.at(-1);
+  const show = async (on) => { panel.hidden = !on; for (const cb of observers) cb(); if (on) await settle(); };
+  return { opened, loads, settle, show, note: () => note.textContent,
+    refresh: () => panel.querySelectorAll("button").find(b => b.textContent === "REFRESH PHOTOS").click(),
+    tap: async () => { dom.byId("ap-photo-adjust").click(); await settle(); },
+    arrive: async () => { stub.PhotoFrameEditor = { open: o => { opened.push(o); return true; } }; loads.at(-1).resolve(); await settle(); },
+    fail: async () => { loads.at(-1).reject(new Error("offline")); await settle(); } };
+}
+
+test("#14306: a successful ADJUST BACKGROUND clears the note an earlier failure left", async () => {
+  const h = await adjustHarness();
+  await h.tap(); await h.fail();
+  assert.equal(h.note(), ADJUST_FAILED); assert.equal(h.opened.length, 0);
+  await h.tap(); await h.arrive();
+  assert.equal(h.opened.length, 1);
+  assert.notEqual(h.note(), ADJUST_FAILED);
+  h.opened[0].onClose("cancel");
+  assert.equal(h.note(), "", "closing without saving leaves no failure behind");
+  await h.tap(); h.opened[1].onClose("done");
+  assert.equal(h.note(), "Background framing saved.");
+});
+
+for (const back of [false, true]) test(`#14306: a download that lands after Appearance is ${back ? "closed and reopened" : "closed"} opens nothing, and the next tap works`, async () => {
+  const h = await adjustHarness();
+  await h.tap(); assert.equal(h.loads.length, 1);
+  await h.show(false); if (back) await h.show(true);
+  await h.arrive();
+  assert.equal(h.opened.length, 0, "the asking visit is over");
+  assert.notEqual(h.note(), ADJUST_FAILED);
+  if (!back) await h.show(true);
+  await h.tap();
+  assert.equal(h.opened.length, 1); assert.equal(h.loads.length, 1, "the late download is reused");
+});
+
+test("#14306: a failure still shows after a superseded tap or a photo refresh during the download", async () => {
+  const again = await adjustHarness();
+  await again.tap(); await again.show(false); await again.show(true); await again.tap(); await again.fail();
+  assert.equal(again.note(), ADJUST_FAILED, "the older visit's tap does not clear the newer tap's note");
+  const refreshed = await adjustHarness();
+  await refreshed.tap(); refreshed.refresh(); await refreshed.settle(); await refreshed.fail();
+  assert.equal(refreshed.note(), ADJUST_FAILED);
+});
+
+test("#14306: REFRESH PHOTOS during the download does not drop the tap", async () => {
+  const h = await adjustHarness();
+  await h.tap(); h.refresh(); await h.settle(); await h.arrive();
+  assert.equal(h.opened.length, 1);
+});
+
 test("Screen to arrange select (#appearance-arrange-screen) is themed, not a UA native control (#11126)", async () => {
   const { cssRules } = await import("../helpers/css-rules.mjs");
   const rules = cssRules(fs.readFileSync(new URL("../../css/appearance-studio.css", import.meta.url), "utf8"));
