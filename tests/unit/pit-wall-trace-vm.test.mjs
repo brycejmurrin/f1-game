@@ -62,6 +62,9 @@ const digest = (o) => crypto.createHash("sha256").update(JSON.stringify(o)).dige
 
 // Blessed on the tip. A phase 9/10 PR that changes one names the intended diff in its body.
 const GOLDEN = {
+  // #14132 (PR #14294, PIT_TRACE_PRINT=1): the grip split 22/1.3 -> 18.25/1.88 moves lap pace, so all four move: dry
+  // 9a15b9a1965da94b, wet 8233ba64eda93cd9, safety car 09139de5becf868b, red flag 87bf8f7337af4aac before. At 480 s: dry 6
+  // cars have stopped once, wet 1, safety car 0, red flag 0.
   // All four re-blessed on the sync of #8151 (Bryce pick A, DOWNFORCE 1.3, c7334290176) onto f73f2079 (PIT_TRACE_PRINT=1):
   // speed-keyed downforce moves lap pace and pit timing; red flag reads the same as #8151 before the sync.
   // Tick-start rival acceleration changes passing traffic and the 480 s pit timing for LEC, PIA and OCO.
@@ -76,16 +79,16 @@ const GOLDEN = {
   // move. Passing traffic changes who is where at the 120-480 s checkpoints, so the pit-timing digest changes.
   // #12433 (PR #12675): an AI car in a wake loses grip off its wings only (PlayerForces.wakeAeroGrip), not off its whole grip; clear air is bit-identical (DirtyAir.mul returns 1, the old expression runs), so the field moves only through cars inside a wake (PIT_TRACE_PRINT=1): all four move; passing traffic changes who is where at the 120-480 s checkpoints.
   // #13751 (PR #13752): curated-turn kerbs on 21 circuits move the AI line through the new kerb quads (PIT_TRACE_PRINT=1): dry and wet move; safety car and red flag held.
-  dry: "9a15b9a1965da94b",
+  dry: "4326c18a69b55ea2",
   // #10588 TR7: intermediates leave the blanket at 60 C, so the wet stint
   // moves. The 480 s row is still all inters; three cars have stopped once.
   // #11720 T1 (digest-only): the AI inter/wet class records lost their dead `mods`, and snap() hashes
   // c.pitPlan.seq (class records), so 703d1c310b715947 moved; no js/ code read those mods during the race.
-  wet: "8233ba64eda93cd9",
+  wet: "b84b9b2ba9becaa6",
   // #13593 SC restart skill (PIT_TRACE_PRINT=1): 2a7f8d6c13fa8a03 → 09139de5becf868b.
   // At 240 s ALO is on lap 3 instead of 2 (unlap / restart pace); compounds, stops and plans hold.
-  "safety car": "09139de5becf868b",
-  "red flag": "87bf8f7337af4aac",
+  "safety car": "cbaf828c3219e1d6",
+  "red flag": "5517335403370c2a",
 };
 
 for (const [name, sc] of Object.entries(SCENARIOS)) {
