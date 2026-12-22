@@ -3067,8 +3067,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const ib = new THREE.InstancedInterleavedBuffer(a, CO_STRIDE, 1);
         ib.setUsage(_instUsage);   // A-H1: a plain Mesh, versioned per render(); _coAppend pushes each range
         for (let c = 0; c < 4; c++) v.setAttribute("iM" + c, new THREE.InterleavedBufferAttribute(ib, 4, c * 4));
-        v.setAttribute("instanceTint", new THREE.InterleavedBufferAttribute(ib, 3, 16));
-        let pb = null;
+        v.setAttribute("instanceTint", new THREE.InterleavedBufferAttribute(ib, 3, 16)); let pb = null;
         if (post && post.velocityOn && post.velocityOn()) {   // iP0..3, last frame's matrices: only with the velocity attachment (#14446)
           pb = new THREE.InstancedInterleavedBuffer(new Float32Array(CO_CAP * 16), 16, 1).setUsage(_instUsage);
           for (let c = 0; c < 4; c++) v.setAttribute("iP" + c, new THREE.InterleavedBufferAttribute(pb, 4, c * 4));
