@@ -258,9 +258,15 @@ runs `node tools/ci/flake-tally.mjs --events all --days 2 --propose --issue`
 every morning over every FAILED `ci.yml` and `pages.yml` run of the last two
 days (a green run holds no unquarantined flake under `APEX_FAIL_ON_FLAKY=1`, a
 cancelled run tested nothing), tallied by spec + title, with the repeat offenders
-proposed as quarantine rows — a test that passed only on retry in ≥ 2 runs, or
-failed first-try on ≥ 3 branches. It rewrites one open issue labelled `flaky`;
-the ledger itself stays a PR with an owner and the evidence run.
+proposed as quarantine rows: a test that passed only on retry in ≥ 2 runs, or
+failed first-try on ≥ 3 branches and also passed on a retry in the window. With
+no such pass, a test red on ≥ 3 branches goes on the "Fails every time, treat as
+a bug" list, never in the proposed quarantine JSON (#14325). While
+`tests/data/flaky-quarantine.json` has rows, the tally also reads green
+`tip-sweep.yml` runs and green train and deploy-branch `ci.yml` runs, for the
+quarantined tests' retries only (at most 200 API calls, `GREEN_CALL_CAP`; 110
+measured on 2026-12-21). It rewrites one open issue labelled `flaky`; the ledger
+itself stays a PR with an owner and the evidence run.
 
 **Base-red detector.** The same workflow runs every 2 hours in `--base-red` mode
 over the failed runs since 1 h before the last complete base-red run (3 h at least, 24 h at most): a spec that failed first-try on 3 or more
