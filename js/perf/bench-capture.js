@@ -136,7 +136,12 @@ const BenchCapture = (function () {
       errRing: safe(() => w.__apexErrors.length, undefined),
     };
     const ri = safe(() => renderer().info, null);
-    if (ri && ri.render) o.tris = ri.render.triangles;
+    // Three resets drawCalls each frame. render.calls counts render invocations since initialization.
+    if (ri && ri.render) {
+      o.tris = ri.render.triangles;
+      o.renderCallsTotal = ri.render.calls;
+      o.drawCallsPerFrame = ri.render.drawCalls;
+    }
     for (const k of Object.keys(o)) if (o[k] === undefined || o[k] === null) delete o[k];
     return o;
   }
@@ -241,6 +246,7 @@ const BenchCapture = (function () {
   function snapLight(L) {
     const m = memory(), t = r2((now() - L.t0) / 1000);
     return { t, st: _G ? _G.state : null, heap: m.heapMB, geo: m.rGeo, tex: m.rTex, progs: m.progs, calls: m.calls, draws: m.draws,
+      renderCallsTotal: m.renderCallsTotal, drawCallsPerFrame: m.drawCallsPerFrame,
       gpuMs: r2(safe(() => { for (const g of gfx()) if (g.gpuMs) return g.gpuMs(); return null; }, null)),
       err: L.errors.length, lt: L.lt.n, gaps: L.gaps.n };
   }
@@ -308,6 +314,7 @@ const BenchCapture = (function () {
     pullLogs(L);
     const t = now() - L.t0, m = memory(), gpu = readGpu(L, L.gpuStepFrame, "step");
     const o = { heap: m.heapMB, geo: m.rGeo, tex: m.rTex, progs: m.progs, calls: m.calls, tris: m.tris,
+      renderCallsTotal: m.renderCallsTotal, drawCallsPerFrame: m.drawCallsPerFrame,
       gpuPasses: gpu.passes, gpuSample: gpu.sample,
       compiles: compileStats(L.compiles, L.stepFrom, t), errors: L.errors.length - L.stepErr, longTasks: L.lt.n - L.stepLt };
     L.stepFrom = t; L.stepErr = L.errors.length; L.stepLt = L.lt.n;

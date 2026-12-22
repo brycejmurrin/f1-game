@@ -93,7 +93,15 @@ const BenchRun = (function () {
   }
   // Point the next boot at three.js on `path` ("webgpu" | "webgl2"); null keeps whatever the player has.
   function pathPrefs(path, base) { return path ? { backend: "three", threePath: path === "webgl2" ? "1" : "0" } : base; }
-  function liveApi() { try { return (RP() && RP().liveThreeApi()) || (RP() && RP().liveBackend()) || null; } catch (_) { return null; } }
+  function liveRenderer() {
+    try {
+      const picker = RP(), three = picker && picker.liveThreeApi();
+      const backend = three ? "three" : picker && picker.liveBackend();
+      const api = three || backend;
+      if (api === "webgpu" || api === "webgl2") return { backend, api };
+    } catch (_) { /* renderer still booting */ }
+    return null;
+  }
 
   function stillRunning() { const p = load(); return !_stopping && !!(p && p.state === "running"); }
   // Screen Wake Lock: a hands-free run must not let the phone sleep. The browser drops the lock whenever the page hides,
@@ -153,7 +161,7 @@ const BenchRun = (function () {
   async function waitReady() {
     const t0 = now();
     while (now() - t0 < READY_MS) {
-      if (_G && _G.state === "menu" && typeof GpuTestRun !== "undefined" && typeof SoakRun !== "undefined" && liveApi()) return true;
+      if (_G && _G.state === "menu" && typeof GpuTestRun !== "undefined" && typeof SoakRun !== "undefined" && liveRenderer()) return true;
       await sleep(500);
     }
     return false;
@@ -173,7 +181,13 @@ const BenchRun = (function () {
     const leg = plan.legs[plan.i];
     if (!(await waitReady())) { leg.state = "failed"; leg.reason = "game not ready after reload"; return false; }
     if (!stillRunning()) return "aborted";
-    leg.api = liveApi();
+    const live = liveRenderer();
+    if (!live) { leg.state = "failed"; leg.reason = "renderer unavailable"; return false; }
+    Object.assign(leg, live);
+    const wanted = pathPrefs(leg.path, plan.prefs || {});
+    const pin = wanted.threePath === "1" ? "webgl2" : wanted.threePath === "0" ? "webgpu" : null;
+    leg.rendererMismatch = !!((wanted.backend && wanted.backend !== live.backend)
+      || (live.backend === "three" && pin && pin !== live.api));
     try { leg.engine = document.getElementById("game").getAttribute("data-engine"); } catch (_) { leg.engine = null; }
     try { leg.fallbackWhy = sessionStorage.getItem("apex26.gfxFallbackWhy"); } catch (_) { leg.fallbackWhy = null; }
     if (!plan.facts) try { plan.facts = PhoneRecorder.liveEnv().facts(); } catch (_) { plan.facts = null; }
@@ -228,7 +242,7 @@ const BenchRun = (function () {
     return () => {
       if (st) return st;
       on = false; unhook();
-      st = Object.assign(GpuTestRun.phaseStats(d, [], counts), BenchSummary.overs(d));
+      st = Object.assign(GpuTestRun.phaseStats(d, [], counts), BenchSummary.overs(d), { n33ThresholdMs: 33 });
       const cap = BC() && BC().step();
       if (cap) st.cap = cap;
       return st;
