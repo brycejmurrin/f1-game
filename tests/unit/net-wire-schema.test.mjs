@@ -48,7 +48,7 @@ const SAMPLES = {
   quali: { driverId: "ferrari:0", t: 80.123 },
   qlive: { driverId: "ferrari:0", t: 12, frac: 0.3 },
   lap: { lap: 2, time: 81.2, best: 80.9, driverId: "ferrari:0" },
-  result: [{ d: "ferrari:0", t: 5000, p: 0, lap: 5, classified: true, r: 0 }],
+  result: [{ d: "ferrari:0", t: 5000, p: 0, lap: 5, classified: true, r: 0, best: 80.9 }],
   caution: { level: 1, sector: 2, sectors: [0, 1, 0] },
   digest: { caution: 1, rows: [{ id: 0, lap: 2, fin: 0, ret: 0 }, { id: 3, lap: 1, fin: 1, ret: 0 }] },
   bye: {},
@@ -218,6 +218,7 @@ test("hostile numbers: Infinity, NaN-making and huge values are refused or clamp
   assert.equal(frame("quali", '{"driverId":-1e999,"t":80}').length, 0, "nor -Infinity");
   assert.deepEqual(Object.keys(frame("lap", '{"lap":1e999}')[0].d), [], "LAP drops an Infinity scalar");
   assert.equal(frame("result", '[{"d":"a:0","t":1},"junk"]').length, 0, "a RESULT row that is not an object refuses the sheet");
+  assert.equal(frame("result", '[{"d":"a:0","best":80.25}]')[0].d[0].best, 80.25, "a RESULT row keeps the car's best lap (#14496 C)");
   assert.equal(frame("result", JSON.stringify(Array.from({ length: 65 }, () => ({ d: "x" })))).length, 0, "RESULT bounded to 64 rows");
   assert.equal(frame("model", '"rev"').length, 0, "MODEL must be an object");
   const longR = frame("result", JSON.stringify([{ d: "a:0", r: "DSQ — " + "x".repeat(200) }]))[0].d;
