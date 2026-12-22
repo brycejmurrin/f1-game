@@ -20,8 +20,8 @@ const NetLobby = (function () {
     let _answersSeen = null;   // {code, set}: answers already taken for this room code (see codeHost)
     let codeReopenTimer = null;        // the pending 250 ms reopen — owned, cancellable
     let codeRoomCode = null;           // the code codeRoom (or a pending reopen) advertises
-    // The code INVITE ANOTHER stopped with guests in: CLOSE back to the room
-    // reopens it, since the host was last told it is "still open" (#2197).
+    // The code INVITE ANOTHER stopped, or a FULL room's: CLOSE (#2197), a link guest settling, or a
+    // freed seat (#14497) reopens it, since the host was last told it is "still open".
     let codeParked = null;
     let codeRotateDue = false;         // a remove landed mid-handshake: the next reopen mints a NEW code (#6622)
     const mintGuestId = () => "g" + (++nextGuestId);
@@ -376,6 +376,8 @@ const NetLobby = (function () {
           if (wasHostEvict && role === "host" && !racingNow()) {
             if (codeRoom || codeReopenTimer) rotateRoomAfterEvict(); else if (codeReopen || codeParked) codeRotateDue = true;
           }
+          // A full room's seat is free (#4820). A pending invite or INVITE ANOTHER's steps reopen it themselves.
+          if (codeParked && !transport && role === "host" && !racingNow() && els().roomStep && !els().roomStep.hidden) reopenRoom(true);
         }
         renderRoom(); if (qn().refreshQualiGate) qn().refreshQualiGate();
       });
@@ -542,25 +544,24 @@ const NetLobby = (function () {
       }, 250);
     }
 
-    // Consume codeReopen; when `ok`, reopen that code quietly in 250 ms.
-    // OWNED timer + generation guard: with a discarded handle
-    // cancel()/sealRoom() cannot stop it — and the late codeHost() begins
-    // its OWN generation, so invalidateOperations() cannot stale it
-    // either. 250 ms after leaving the lobby it would mint a fresh
-    // RTCPeerConnection and six relay sockets — the exact zombie
-    // sealRoom() exists to kill.
+    // Consume codeReopen or codeParked; when `ok`, reopen it quietly in 250 ms (a full room parks it).
+    // codeRotateDue outlives a re-park, so the code a removed player holds never comes back.
+    // OWNED timer + generation guard: with a discarded handle cancel()/sealRoom() cannot stop it, and
+    // the late codeHost() begins its OWN generation, so invalidateOperations() cannot stale it either:
+    // 250 ms after leaving the lobby it would mint a fresh RTCPeerConnection and six relay sockets,
+    // the exact zombie sealRoom() exists to kill.
     function reopenRoom(ok) {
-      const again = codeReopen;
-      codeReopen = null;
-      const rotate = codeRotateDue; codeRotateDue = false;
-      if (!again || !ok) return;
+      const again = codeReopen || codeParked;
+      codeReopen = null; codeParked = null;
+      if (again && !ok && transports.size >= MAX_GUESTS) { codeParked = again; return; }
+      if (!again || !ok) { codeRotateDue = false; return; }
       const gen = operationGeneration;
       clearTimeout(codeReopenTimer);
       codeRoomCode = again;
       codeReopenTimer = setTimeout(() => {
         codeReopenTimer = null;
         if (!operationCurrent(gen)) return;
-        if (rotate) { rotateRoomAfterEvict(); return; }   // never the code the removed player holds
+        if (codeRotateDue) { rotateRoomAfterEvict(); return; }   // never the code the removed player holds
         codeHost({ code: again, quiet: true }).catch((e) => { Log.warn("net", "room reopen for the next guest failed:", e && e.message); });
       }, 250);
     }
@@ -740,7 +741,7 @@ const NetLobby = (function () {
         renderRoom();
       }, readyGate));
       onGuestStart(NetPlay.EV.GO, (d) => {
-        if (!settingsCurrent() || settingsNeedsReady || (d && d.revision != null && (d.revision !== settingsRevision || !selfReady))) {
+        if (!settingsCurrent() || settingsNeedsReady || (d && d.revision != null && d.revision !== settingsRevision)) {   // not selfReady: an un-READY crossing START must still race, the host saw us ready (#4815)
           say("Review the host’s race settings and press READY before starting.", true); return;
         }
         beginRace();
@@ -1508,11 +1509,10 @@ const NetLobby = (function () {
         say("That is four players — the grid is full.", true);
         return NetBytes.ERR(NetBytes.CODE.ROOM_FULL);
       }
-      // Stop the reopened code room (as host() does) rather than orphan it:
-      // invalidateOperations() stales its generation, after which it reposts
-      // its offer but drops every answer. CLOSE brings the same code back.
-      const live = (codeRoom || codeReopenTimer) ? codeRoomCode : null;
-      invalidateOperations();
+      // Stop the reopened code room (as host() does) rather than orphan it: a stale generation
+      // reposts its offer but drops every answer. CLOSE brings the same code back.
+      const live = (codeRoom || codeReopenTimer) ? codeRoomCode : codeReopen;   // codeReopen: a joiner was mid-ICE
+      codeReopen = null; invalidateOperations();
       stopCodeWait(); dropPending();
       clearTimeout(codeReopenTimer); codeReopenTimer = null;
       if (live) codeParked = live;
@@ -2247,7 +2247,7 @@ const NetLobby = (function () {
       // invite, keep the guests. A camera never outlives the step that opened it.
       const backToRoom = () => {
         invalidateOperations(); stopScan(); dropPending(); stopCodeWait();
-        if (codeParked) { codeReopen = codeParked; codeParked = null; reopenRoom(transports.size < MAX_GUESTS); }
+        if (codeParked || codeReopen) reopenRoom(transports.size < MAX_GUESTS);
         show("room"); renderRoom(); say("");
       };
       const leaveRoom = () => {
