@@ -23,6 +23,7 @@ import path from "node:path";
 import { createContext, runInContext } from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
@@ -1243,6 +1244,30 @@ test("pit rooms: the sun, lamp and EXTREME shadow maps cast the rooms with the p
       lights: [eye[0], 10, eye[2], 1, 0.9, 0.7, 40, 0, -1, 0, 0, 0.5, 0, 0, 1] }, 0, false);
     const both = ["props", "bays"];
     assert.deepEqual(cast, { sun: both, cascade: both, lamp: both, "extra lamp": both }, name);
+  }
+});
+
+// TLX lights the world from one lamp list per 72 m props cell, picked by the cell's box. Without the rooms two okayama
+// boxes shrank by up to 4 m and one lost a lamp, in every view (#14567). The first draw decision grows them back.
+test("pit rooms: the props' lamp cells keep the boxes they had with the rooms in them", () => {
+  const ctx = createContext({ window: {}, localStorage: { getItem: () => null } });
+  seedLog(ctx);
+  seedTlxUtil(ctx, ctx.localStorage);
+  for (const f of ["js/render/shared/frustum.js", "js/render/shared/chunk-bins.js", "js/render/three/tlx-chunked.js",
+    "js/track/scenery/pit-bays.js"])
+    runInContext(readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  const S = ctx.window.TLXShaders;
+  const cellsOf = (list) => Array.from(list, (c) => [c.gx, c.gz, ...c.min, ...c.max].join()).sort();
+  for (const merge of [1, 3]) {
+    const handle = (geo) => S.prepareChunks({ ...geo }, 72, { ...S.chunkPrepareConfig(), merge }, false);
+    const want = cellsOf((({ lampCells, chunks }) => lampCells || chunks)(handle(whole.propsGeo)));
+    const meshes = { props: handle(split.propsGeo), bays: handle(split.baysGeo) };
+    assert.notDeepEqual(cellsOf(meshes.props.lampCells || meshes.props.chunks), want, "the split alone moves a cell");
+    for (const eye of [EYES["far behind the row"], EYES["on the lane"]]) {
+      ctx.SceneryPitBays.shown({ pitBays: split.pitBays, meshes }, eye);
+      assert.deepEqual(cellsOf(meshes.props.lampCells), want, `merge ${merge}`);
+      assert.equal(meshes.bays.lampCells.length, 0, "the rooms add no cells of their own");
+    }
   }
 });
 

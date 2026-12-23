@@ -89,16 +89,26 @@ const SceneryPitBays = (function () {
     if (g) { g._keepPositions = g._keepFullGeometry = keep; TrackHiddenFaces.compact(g); }
     return (track.baysGeo = g || null);
   }
-  // No lamp cells of its own: the rooms light from the props' cells they stand in (TLX lamp grid), so drawing or
-  // skipping them never changes a cell's lamp list. The worker's token carries it to the page.
-  function lampless(h) {
-    if (h && h.chunks) h.lampCells = [];
-    return h;
+  // The rooms light from the props' cells they stand in (TLX lamp grid), so drawing or skipping them never changes a
+  // cell's lamps: each props cell grows to the box it had with the rooms in it, and the rooms keep no cells. Once per
+  // handle and on the page: a worker build's handles are tokens until the page uploads them. GLX/WGX have no lampCells.
+  const NO_CELLS = Object.freeze([]);
+  function joinLampCells(props, bays) {
+    if (!bays || !bays.chunks || bays.lampCells === undefined || bays.lampCells === NO_CELLS || !props || !props.chunks) return;
+    const cells = (props.lampCells || props.chunks).map((c) => ({ min: Array.from(c.min), max: Array.from(c.max), gx: c.gx, gz: c.gz }));
+    for (const r of bays.lampCells || bays.chunks) {
+      const c = cells.find((o) => o.gx === r.gx && o.gz === r.gz);
+      if (!c) { cells.push({ min: Array.from(r.min), max: Array.from(r.max), gx: r.gx, gz: r.gz }); continue; }
+      for (let a = 0; a < 3; a++) { c.min[a] = Math.min(c.min[a], r.min[a]); c.max[a] = Math.max(c.max[a], r.max[a]); }
+    }
+    props.lampCells = cells;
+    bays.lampCells = NO_CELLS;
   }
   // Can `eye` see into any garage? On the door side of a bay (per bay: rows curve), or within NEAR of one, where
   // the 10 cm seams between bays (pits.js) are wider than about a phone pixel. The whole row draws or none.
   const NEAR = 100;
   function shown(track, eye) {
+    if (track.meshes) joinLampCells(track.meshes.props, track.meshes.bays);
     const d = track.pitBays && track.pitBays.door;
     if (!d || !eye) return true;
     for (let i = 0; i < d.length; i += 4) {
@@ -108,6 +118,6 @@ const SceneryPitBays = (function () {
     return false;
   }
 
-  return { packBay, bayMesh, seat, rooms, lampless, shown, bayCacheSize: () => BAY_CACHE.size, clearLowTier };
+  return { packBay, bayMesh, seat, rooms, shown, bayCacheSize: () => BAY_CACHE.size, clearLowTier };
 })();
 Object.freeze(SceneryPitBays);

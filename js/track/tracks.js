@@ -425,7 +425,7 @@ const Tracks = (function () {
       try { _unchunked = localStorage.getItem("apex26.propsUnchunked") === "1"; } catch { /* no storage */ }
       track.meshes.props = G.createChunkedMesh && !_unchunked
         ? chunkedOrPlain(propsGeo) : G.createMesh(propsGeo);
-      if (baysGeo) track.meshes.bays = SceneryPitBays.lampless(G.createChunkedMesh && !_unchunked ? chunkedOrPlain(baysGeo) : G.createMesh(baysGeo));
+      if (baysGeo) track.meshes.bays = G.createChunkedMesh && !_unchunked ? chunkedOrPlain(baysGeo) : G.createMesh(baysGeo);
       lap("props", "up"); yield track; _t = _now();
       track.meshes.propBatches = null;
       if (track.graph && G.createInstancedBatch) {
