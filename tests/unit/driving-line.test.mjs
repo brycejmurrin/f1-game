@@ -445,7 +445,7 @@ test("the suggested speed is at most 15 % under what the car can hold, in a slow
   const cam = g.G.setupCam, prev = cam.raceModel;
   try {
     await g.race("monza");
-    const G = g.G, P = G.player, V = G.vTop(), { cornerSpeed } = g.sandbox.AiDrive, DL = load();
+    const G = g.G, P = G.player, V = G.vTop(), { cornerSpeed } = g.sandbox.AiDrive, DL = load(), laps = [];
     for (const c of G.cars) if (c !== P) { c.retired = true; c.x = 80; }
     for (const id of ["F1", "F2", "F3", "GT", "F1"]) {
       const drive = handling[id] || null, cls = drive?.cornering ?? 1;
@@ -455,6 +455,10 @@ test("the suggested speed is at most 15 % under what the car can hold, in a slow
       assert.equal(P.tyreBaseMods.drive ?? null, drive, `${id}: the class is on`);
       api = null; g.pumpFrame();
       assert.ok(api, `${id}: render() handed the line its api`);
+      // the game's OWN cached ribbon, not the api alone: mean suggested speed round the lap
+      let sum = 0; for (let s = 0; s < G.track.total; s += 5) sum += g.sandbox.DrivingLine.speedAt(s);
+      laps.push(sum);
+      assert.ok(Math.abs(api.latMax - G.LAT_MAX * cls) < 1e-9, `${id}: the class's own cornering factor`);
       assert.ok(Math.abs(api.brake - g.sandbox.PhysicsConsts.BRAKE * (drive?.braking ?? 1)) < 1e-9, `${id}: braking zones use the class's brakes`);
       const capacity = (v) => {
         g.apex.jump(0, v, 0); P.mods.cornering = cls; P.axEstSm = 0;
@@ -479,5 +483,7 @@ test("the suggested speed is at most 15 % under what the car can hold, in a slow
       }
       if (!drive) assert.ok(rows[2].line > 40, `the corners span the range: ${say}`);
     }
+    assert.ok(laps[0] > laps[1] && laps[1] > laps[2] && laps[2] > laps[3], `the cached line slows F1 → F2 → F3 → GT: ${laps}`);
+    assert.equal(laps[4], laps[0], "and is F1's again after the switch back");
   } finally { cam.raceModel = prev; g.close(); }
 });
