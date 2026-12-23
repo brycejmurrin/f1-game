@@ -138,8 +138,30 @@ test("units = mph: the card prints the km/h mean speed converted, with the mph l
   } finally { AO.setUnits("kmh"); }
 });
 
+test("driving on past the flag with the medal card up: no results sheet, no FINISHED card, and RETRY still works (#14490)", () => {
+  const $ = (id) => run.g.sandbox.document.getElementById(id), plan = ["manual", "deploy", "manual"];
+  const pastFlag = () => {
+    assert.ok(run.host.state().result, "the card is up");
+    assert.ok(driveUntil(run, () => run.G.player.finished, 20), "the car took the flag");
+    assert.equal(driveUntil(run, () => run.G.state !== "race", 10), false, "10 s later the race still runs: no results sheet");
+    const fin = $("retired-card");
+    assert.ok(!fin || fin.hidden, "the FINISHED / SKIP TO RESULTS card stays away");
+    $("pm-skip-results").onclick();
+    assert.equal(run.G.state, "race", "SKIP TO RESULTS leaves the race running");
+    assert.ok(run.host.state().result && $("drill-card-retry") && $("drill-card-back"), "the card and its buttons are still up");
+  };
+  assert.ok(run.retry());
+  assert.ok(run.drive(plan));
+  pastFlag();
+  $("drill-card-retry").click();
+  assert.equal(run.G.player.finished, false, "RETRY: back before the flag");
+  const r = run.drive(plan);
+  assert.deepEqual([r.value, r.medal], [at(plan).kmh, "gold"]);
+  pastFlag();   // left past the flag for BACK TO LESSON below
+});
+
 test("BACK TO LESSON: end() restores the player's own plan and session", () => {
-  run.G.quitToMenu();
+  run.g.sandbox.document.getElementById("drill-card-back").click();
   assert.equal(run.G.state, "menu");
   assert.equal(run.host.active(), null);
   assert.deepEqual([...run.EnergyPlan.plan()], PLAYER_PLAN, "stage()'s undo put the player's plan back");

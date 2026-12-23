@@ -2631,10 +2631,10 @@ async function startRaceBody() {
   // Learn drill starts unscored, and isPractice() handles Time Trial itself.
   // duelMode is NOT cleared: it is a race SETTING like difficulty or tyre wear,
   // chosen on the settings sheet and meant to stick until the player changes it.
-  const aeroDrill = drills?.active(); practiceMode = !!aeroDrill;
+  const drill = drills?.active(); practiceMode = !!drill;
   releaseFieldScratch(); makeCars(); garageBuild.prepare(); rlap("makeCars");
   coach.reset(); PerfGov.resetFrameStats();
-  if (aeroDrill) {
+  if (drill) {
     cars = drills.field(cars, player);
     lapsTarget = drills.laps();
   } else if (isQuali()) {
@@ -2683,7 +2683,7 @@ async function startRaceBody() {
   if (!isQuali() && gridFromQuali() && !order) { loadingScreen.stop(); await openQuali(); return false; } if (isCareer()) Career.markWeekendStarted();   // loaded, no conflict, built, no quali redirect: the brief locks
   if (typeof LastOut !== "undefined") cars = LastOut.start(G, friendGrid ? cars : order || cars, player, !!room);
   RaceEntryProfile.mark("gridCountdown:start");
-  gridUp(aeroDrill ? cars : friendGrid ? order : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
+  gridUp(drill ? cars : friendGrid ? order : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
   rlap("gridUp");
   wxArc.startChangeable(0); frame.rain = Math.min(1, wxArc.viewRainfall());   // else the last race's rain eases over this start (#11164 m2)
   recomputePlayerMods();
@@ -2702,7 +2702,7 @@ async function startRaceBody() {
   // M35/B6: arm on the SAME raceIndex gridUp just hashed (launch/tyre/phase), THEN
   // bump. Bumping first changed AI draws and broke quali-pace-parity at PACE 1.34.
   // armReliability freezes raceDrawRound for the in-race mistake hash after the bump.
-  const bumpRaceIndex = session === "race" && !aeroDrill; if (bumpRaceIndex) armReliability(cars);   // the bump waits for the start to COMMIT (below the last stale() await, #4484)
+  const bumpRaceIndex = session === "race" && !drill; if (bumpRaceIndex) armReliability(cars);   // the bump waits for the start to COMMIT (below the last stale() await, #4484)
   resultT = 0; postFinish.since = -1;
   feel.camRoll = 0; camSlipSm = 0;
   feel.shake = 0; feel.hitStop = 0; stormFx._thunderT = -1; announce._waitAt = NaN;   // a crash's shake, a queued thunder or the WAITING card's quiet window from the last session must not reach this grid
@@ -2738,7 +2738,7 @@ async function startRaceBody() {
   await carWarmed(() => RaceEntryProfile.spanAsync("warmCarAssets", () => warmCarAssetsAsync(() => !stale(), vmNoFramePump ? Infinity : 8, { deferRear: !headlessMode })));
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
-  if (aeroDrill) aeroDrill.staging = true;
+  if (drill) drill.staging = true;
   setState("count", "race-start"); StartLights.tape.arm(); countT = 0; feel.countHold = true; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
   RaceEntryProfile.mark("gridCountdown:end");
   if (bumpRaceIndex) quali.clearDeletedLap(player, netLobby.qualifying());
@@ -2801,8 +2801,8 @@ async function startRaceBody() {
   if (player !== entryPlayer || (state !== "count" && state !== "race")) return false;
   clearRaceEntrySoften(); if (bumpRaceIndex) raceIndex++;   // committed: raceDrawRound froze this race's mistake-hash round in armReliability
 
-  if (aeroDrill) { const go = await aeroDrill.brief(); if (stale() || player !== entryPlayer || (state !== "count" && state !== "race")) return false; if (!go) { quitToMenu(); return false; } }   // LEARN brief card: lights hold until START
-  if (aeroDrill && !aeroDrill.begin()) {
+  if (drill) { const go = await drill.brief(); if (stale() || player !== entryPlayer || (state !== "count" && state !== "race")) return false; if (!go) { quitToMenu(); return false; } }   // LEARN brief card: lights hold until START
+  if (drill && !drill.begin()) {
     quitToMenu(); announce("COULD NOT START THE AERO DRILL", 3, "info"); return false;
   }
 
@@ -4430,7 +4430,7 @@ if (typeof GfxEscalation !== "undefined" && GfxEscalation.registerMenuRecover) {
 // with the race: left open, the title showed RETURN TO RACE, whose closePitWork charged a dead race.
 function quitToMenu() {
   const settleNow = arguments[0] === true && soloPlayerDone();   // explicit portrait EXIT settles this frame
-  if (!settleNow && !frozen && !gfxContextLost() && soloPlayerDone() && !postFinishWait()) {
+  if (!settleNow && !frozen && !gfxContextLost() && soloPlayerDone() && !postFinishWait(1)) {
     if (!pendingFinishQuit) announce("SETTLING FINISH — RETURNING TO MENU", 4, "info");
     pendingFinishQuit = true;
     setPaused(false, "restart");   // normal physics gives runners their corrected-time opportunity ("restart": no 3-2-1)
@@ -4769,7 +4769,7 @@ function update(dt) {
   // The pre-motion zero-dt sample primes new races; this sample also charges
   // final-step offences before any result/exit action becomes available.
   if (!isPractice() && !isQuali() && !realRace.owns(player)) scPassCall(scWatch.tick(player, ranked, raceCtl.level, dt));
-  if (pendingFinishQuit && postFinishWait()) { quitToMenu(); return; }
+  if (pendingFinishQuit && postFinishWait(1)) { quitToMenu(); return; }
 
   // B1 — debris caution + driving coach + race radio: presentation only
   // (announce / audio). Once per FRAME on the last physics step with the
@@ -4792,7 +4792,7 @@ function update(dt) {
   // countdown below would hit zero in that window and endRace() would run
   // before takeRestart() ever asked. Once anyone has finished the restart is
   // off the table and the countdown stands.
-  if (raceCtl.level === FLAG.RED && !anyFinished()) resultT = 0;
+  if (raceCtl.level === FLAG.RED && !anyFinished() || drills?.active()?.result) resultT = 0;   // a LEARN medal card up: its buttons decide what follows, not the sheet (#14490)
   else if (resultT === 0) {
     postFinish.net = session === "race" && netPlay.active(); postFinish.solo = session === "race" && !postFinish.net && !realRace.isWatch();
     resultT = RaceControl.finishDelay(cars, raceT, lapsTarget, realRace.raceT0(), postFinish);
@@ -9518,11 +9518,11 @@ function setPaused(p, why) {
 }
 els.pausebtn.onclick = () => setPaused(true);
 // SKIP TO RESULTS: the player is home and the solo field is still finishing (RaceControl.finishDelay waits for it).
-function soloPlayerDone() { return state === "race" && session === "race" && !netPlay.active() && !realRace.isWatch() && player && (player.finished || player.retired); }
-function postFinishWait() { return soloPlayerDone() && !RaceControl.finishPending(cars, raceT, lapsTarget, realRace.raceT0()); }
-function skipToResults(quitting, settleNow = false) { if (!settleNow && !postFinishWait()) return false; resultT = 0; replayBuf.endScrub(); G.endRace(undefined, quitting); return true; }   // RealRace's wrap; a scrub skips it
+function soloPlayerDone() { return state === "race" && session === "race" && !netPlay.active() && !realRace.isWatch() && player && RaceControl.isOut(player); }
+function postFinishWait(quit) { return soloPlayerDone() && (quit || !drills?.active()?.result) && !RaceControl.finishPending(cars, raceT, lapsTarget, realRace.raceT0()); }   // a LEARN medal card up: only a quit settles (#14490)
+function skipToResults(quitting, now) { if (!now && !postFinishWait(quitting)) return false; resultT = 0; replayBuf.endScrub(); G.endRace(undefined, quitting); return true; }   // RealRace's wrap; a scrub skips it
 $("pm-skip-results").onclick = () => skipToResults();
-addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paused && postFinishWait() && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test((e.target && e.target.tagName) || "")) skipToResults(); });
+addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paused && postFinishWait() && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target?.tagName)) skipToResults(); });
 // Finish the run after the pit drive-in and keep the garage open until the driver asks for the lap sheet.
 function endTimeTrialFromBox() {
   if (state !== "race" || !isTimeTrial() || !pits.canWork(player) || paused || netPlay.active() || !garageWarm()) return;

@@ -28,10 +28,10 @@ function fakeDom() {
   return { nodes, attrs, document };
 }
 
-function load(dom, now = { t: 0 }) {
+function load(dom, now = { t: 0 }, globals = {}) {
   const frames = [];
   const ctx = vm.createContext({ document: dom.document, performance: { now: () => now.t },
-    requestAnimationFrame: (f) => { frames.push(f); return frames.length; }, Date });
+    requestAnimationFrame: (f) => { frames.push(f); return frames.length; }, Date, ...globals });
   seedLog(ctx); loadDom(ctx);
   for (const f of ["js/core/mat4.js", "js/race/real-race-boot.js", "js/race/race-control.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });   // RealRace.watching (#7883 R4)
   vm.runInContext(SRC, ctx, { filename: absSrc("js/race/retired-card.js") });
@@ -182,4 +182,19 @@ test("a pause with NO frames (hidden tab) does not hide the card on the first fr
   now.t = 5000; dom.document.hidden = false; on.visibilitychange();
   G.paused = false; frames.shift()();
   assert.equal(RC.shown, true, "first frame after the pause restarts the stale clock");
+});
+
+test("a LEARN medal card keeps the FINISHED card and its SKIP away, and RETRY's next finish shows it again (#14490)", () => {
+  const dom = fakeDom();
+  let up = false;
+  const { RC } = load(dom, undefined, { DrillRegistry: { cardUp: () => up } });
+  const G = { state: "race", session: "race", timeTrial: false, player: { retired: false, finished: true, penalty: 0 },
+    netPlay: { active: () => false }, realRace: { isWatch: () => false }, drills: () => assert.fail("a race tick must not make the drill host") };
+  RC.tickG(G);
+  assert.equal(dom.nodes["retired-card"].hidden, false, "no medal card: the way out");
+  up = true; RC.tickG(G);
+  assert.equal(dom.nodes["retired-card"].hidden, true);
+  assert.ok(!dom.attrs.has("data-retired-wait"));
+  up = false; RC.tickG(G);
+  assert.equal(dom.nodes["retired-card"].hidden, false);
 });
