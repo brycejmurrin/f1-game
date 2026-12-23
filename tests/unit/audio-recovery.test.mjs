@@ -560,6 +560,32 @@ test("a streamed track keeps its position when a stalled AudioContext is rebuilt
   assert.equal(Audio.made[1].currentTime, 0, "an explicit stop still starts from the top");
 });
 
+test("a second hide before the reloaded stream has metadata keeps the saved position (#14485)", async () => {
+  // Media-element timing: a src change drops to readyState 0 at 0:00, and metadata arrives only when the test says so.
+  const els = [];
+  function Audio() {
+    let src = "";
+    const el = { preload: "", paused: true, ended: false, duration: NaN, currentTime: 0, readyState: 0,
+      play() { el.paused = false; return Promise.resolve(); }, pause() { el.paused = true; }, load() {},
+      removeAttribute() { el.src = ""; },
+      get src() { return src; }, set src(v) { src = v; el.readyState = 0; el.duration = NaN; el.currentTime = 0; },
+      metadata() { el.readyState = 1; el.duration = 240; if (el.onloadedmetadata) el.onloadedmetadata(); } };
+    els.push(el);
+    return el;
+  }
+  const h = boot({ Audio, mediaSource: true });
+  const setHidden = async (on) => { h.document.hidden = on; h.listeners.visibilitychange(); await flush(); };
+  h.A.init(); h.A.addTracks([UPLOAD]); h.A.playTrackId(UPLOAD.id); await flush();
+  const el = els[0];
+  el.metadata(); el.currentTime = 120;
+  await setHidden(true); await setHidden(false);
+  assert.equal(el.src, UPLOAD.url, "the return reloads the track");
+  assert.equal(el.readyState, 0, "and its metadata has not arrived");
+  await setHidden(true); await setHidden(false);
+  el.metadata();
+  assert.equal(el.currentTime, 120, "the second return resumes where the song was");
+});
+
 test("the shipped tracks decode on desktop only when apex26.musicStream is 0, next to a streamed upload", async () => {
   const { A, decoded, sandbox } = boot({ Audio: fakeAudio(200), mediaSource: true });
   sandbox.localStorage = { getItem: (k) => (k === "apex26.musicStream" ? "0" : null) };

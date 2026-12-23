@@ -182,7 +182,8 @@ var GameAudioSoundtrack = (function () {
       pe.src = e.url;
     }
     function captureStreamPos() {
-      if (musicStreaming && musicEl) { musicResumeBuf = musicElUrl; musicResumeAt = NaN; musicResumeOff = +musicEl.currentTime || 0; }
+      // No metadata yet: the resume seek is still pending and currentTime reads 0, so the saved offset stands (#14485).
+      if (musicStreaming && musicEl && musicEl.readyState !== 0) { musicResumeBuf = musicElUrl; musicResumeAt = NaN; musicResumeOff = +musicEl.currentTime || 0; }
     }
     // `release` (an explicit stop) also drops the src so the media decoder and
     // its buffered bytes go; a track change keeps the element for the next src.
