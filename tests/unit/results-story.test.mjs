@@ -51,6 +51,24 @@ test("the player's story head reads DNF for a raw retirement cause, never the ca
   assert.equal(RS.outLabel("NC"), "NC");
 });
 
+// #14475 R3: LAST OUT's runner-up stood on the story podium under "A tough finish / DNF".
+test("an eliminated P2 heads the story with its place; a classified mechanical retirement still reads DNF", () => {
+  const headOf = (x) => {
+    const el = (tag, cls, text) => ({ tag, text: text == null ? "" : String(text), kids: [], style: { setProperty() {} },
+      setAttribute() {}, appendChild(k) { this.kids.push(k); return k; }, append(...k) { this.kids.push(...k); } });
+    const c2 = vm.createContext({ Dom: { el } });
+    vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), c2, { filename: absSrc(rel) });
+    const me = car("p", { isPlayer: true, retired: true, ...x.car });
+    const order = [car("a"), car("b"), car("c"), car("d")];
+    order.splice(x.pos - 1, 0, me);
+    return vm.runInContext("ResultsStory", c2).render({ cssCol: () => "#fff" }, order, { points }).kids[0].kids.map((k) => k.text);
+  };
+  assert.deepEqual(headOf({ pos: 2, car: { dnf: "eliminated" } }), ["On the podium", "P2 · ELIMINATED · 18 points"]);
+  assert.deepEqual(headOf({ pos: 4, car: { dnf: "eliminated" } }), ["A tough finish", "P4 · ELIMINATED · 12 points"]);
+  assert.deepEqual(headOf({ pos: 2, car: { dnf: "mechanical" } }), ["A tough finish", "DNF · 18 points"]);
+  assert.deepEqual(headOf({ pos: 2, car: { dnf: "eliminated", classified: false } }), ["A tough finish", "DNF"]);
+});
+
 // #14016 N5: the podium bar drew Mercedes' near-black body paint on --carbon, invisible.
 test("every team's podium bar reaches 3:1 on --carbon", () => {
   const tctx = vm.createContext({ M4: { isObj: (v) => !!v && typeof v === "object" && !Array.isArray(v) } });

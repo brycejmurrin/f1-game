@@ -202,7 +202,7 @@ function spokenText(n) {
 function sayCards(sheet, table, key) {
   const liveNow = () => (typeof dep !== "undefined" && dep ? dep.LiveRegion : LiveRegion); if (!table || !liveNow() || key === saidFor) return;
   saidFor = key;
-  if (saidPending) { saidPending.disconnect(); saidPending = null; }
+  dropSaid();
   if (sheet && saidWatch !== sheet && typeof MutationObserver !== "undefined") {
     if (saidMo) { saidMo.disconnect(); saidMo = null; }
     saidWatch = sheet;
@@ -222,6 +222,9 @@ function sayCards(sheet, table, key) {
   saidPending = mo;
   mo.observe(sheet, { attributes: true, attributeFilter: ["hidden"] });
 }
+
+// Another view took the sheet: a race built hidden (quit after your own finish) must not be read over it (#14475).
+function dropSaid() { if (saidPending) { saidPending.disconnect(); saidPending = null; } }
 
 function create(G) {
 Log.info("ui", "GameResults.create");
@@ -300,8 +303,9 @@ function awardBadges(order, duel) {
   const badges = dep.Badges; if (!badges || !p || p.classified === false || G.practice || G.timeTrial || duel || order.length < 3) return [];
   let best = Infinity;
   for (const c of order) if (!c.retired && !c.dsq && c.best < best) best = c.best;   // finished or running at the flag, as endRace finds it
+  const knockedOut = !!dep.ResultsStory?.placeLabel(p, p.dnf, 0);   // LAST OUT: the place it earned, not a retirement (#14475)
   return badges.onRace({
-    pos: order.indexOf(p) + 1, retired: !!p.retired || !!p.dsq, finished: !!p.finished,
+    pos: order.indexOf(p) + 1, retired: (!!p.retired && !knockedOut) || !!p.dsq, finished: !!p.finished,
     cuts: p.cuts | 0, penalty: p.penalty || 0, trackId: G.track && G.track.def && G.track.def.id,
     fastest: isFinite(best) && p.best === best, grid: Number.isInteger(p.gridPos) ? p.gridPos : undefined,   // the recap's BEST OVERTAKE (#13596)
   });
@@ -481,8 +485,9 @@ function buildResults(order, race) {
   const playerPlace = order.findIndex((c) => c.isPlayer);
   if (playerPlace >= 0 && !watched) {
     const self = order[playerPlace], verdict = sourceOf(self), elapsed = correctedFinish(verdict);
+    const placed = dep.ResultsStory?.placeLabel(self, dnfOf(self), playerPlace + 1);
     const card = document.createElement("div"); card.className = "res-personal";
-    const heading = document.createElement("strong"); heading.textContent = tr("results.yourRace", null, "YOUR RACE") + " · " + (dnfOf(self) ? outOf(dnfOf(self)) : self.classified === false ? "NC" : "P" + (playerPlace + 1));
+    const heading = document.createElement("strong"); heading.textContent = tr("results.yourRace", null, "YOUR RACE") + " · " + (placed || (dnfOf(self) ? outOf(dnfOf(self)) : self.classified === false ? "NC" : "P" + (playerPlace + 1)));
     const detail = document.createElement("span");
     // The card the player reads without scrolling to their row: where they
     // started (gridPos, game.js's grid build) and the places gained, their best
@@ -490,7 +495,7 @@ function buildResults(order, race) {
     // the penalty time the classification carried.
     const parts = [self.name];
     if (elapsed != null) parts.push(raceClock(G, elapsed));
-    const classified = !dnfOf(self) && self.classified !== false;
+    const classified = (!dnfOf(self) || !!placed) && self.classified !== false;
     if (self.gridPos > 0) {
       const gained = classified ? self.gridPos - (playerPlace + 1) : 0;
       parts.push(tr("results.fromGrid", { pos: trN(self.gridPos) }, "FROM P{pos}") + (gained ? " (" + (gained > 0 ? "▲" : "▼") + Math.abs(gained) + ")" : ""));
@@ -678,6 +683,7 @@ function buildResults(order, race) {
 }
 
 function buildTTResults() {
+  dropSaid();
   noteLastSession("tt");
   const els = G.els;
   if (els.results) els.results.dataset.resultsView = "tt";
@@ -1029,6 +1035,7 @@ function appendRoundInfo(body, round, rounds, midWeekend) {
 }
 
 function buildChampion() {
+  dropSaid();
   const els = G.els;
   if (els.results) els.results.dataset.resultsView = "champion";
   const season = G.season;
