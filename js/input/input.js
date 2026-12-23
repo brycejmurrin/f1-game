@@ -1750,7 +1750,7 @@ const Input = (function () {
     beforeReleaseAll(keepLatch) { if (!keepLatch) { throttleLatched = false; latchArmPid = null; paintLatch(); } },
     slideEase: () => pedalSlide === "ease",
   });
-  const { wireHold, wireTap, holdReleasePointer, holdReleaseAll, holdTargetGone, lostCaptureShouldRelease } = holdButtons;
+  const { wireHold, wireTap, holdReleasePointer, holdReleaseAll, holdTouchSeen, holdLostTouches, holdTargetGone, lostCaptureShouldRelease } = holdButtons;
 
   // getGamepads(), or null when the API is absent or throws (warned once).
   function readPads() {
@@ -2833,32 +2833,28 @@ const Input = (function () {
       if (e.target && e.target !== document && !lostCaptureShouldRelease(e.target, e.pointerId)) return;
       holdReleasePointer(e.pointerId);
     }, true);
-    // Net #4, and the only one that is not built on pointer events: WebKit
-    // under heavy multi-touch can leave a pointer with no pointerup and no
-    // pointercancel (w3c/pointerevents#407 tracks that as a real, unfixed
-    // cross-engine class) while still delivering the touch-event lift. A ghost
-    // id then sits in a hold set indefinitely (PE3 only requires uniqueness
-    // among ACTIVE pointers, so the id may or may not be recycled later; the
-    // fix does not depend on it). Worse,
-    // a fresh press+release cannot clear it: the new id is added and removed
-    // while the ghost keeps the set non-empty, so apply(false) never runs —
-    // the exact "throttle stays on no matter what I press" shape a player
-    // reported after an off-track rescue in buttons mode (a moment of frantic
-    // multi-touch plus a camera snap). TouchEvent.touches is ground truth the
-    // pointer stream cannot contradict: zero touches on the glass means
-    // nothing is held, whatever the pointer bookkeeping believes. A finger
-    // still down keeps touches.length > 0, so a legitimate hold survives.
-    // Passive: these only READ touches.length and never preventDefault, so
-    // declaring so lets the compositor skip waiting on them for every touch
-    // release on the page (a non-passive window touch listener is a scroll
-    // and tap-latency cost on Android Chrome). Capture stays.
+    // Net #4, and the only one that is not built on pointer events: WebKit under
+    // heavy multi-touch can drop both pointerup and pointercancel (w3c/pointerevents#407)
+    // while still delivering the touch-event lift. The ghost id then sits in a hold set,
+    // and a fresh press+release cannot clear it: the set never empties, so apply(false)
+    // never runs ("throttle stays on no matter what I press", after an off-track rescue).
+    // TouchEvent.touches is ground truth: zero touches on the glass means nothing is held.
+    // With a finger still down, only contacts whose landing button has no touch left let go (#14483).
+    // Passive: these only READ the lists, so the compositor need not wait on them. Capture stays.
     // The same net frees a ghost steering finger: a lost canvas touchend left `touches` pinned at its last offset.
     const noFingers = function (e) {
-      if (e.touches.length !== 0) return;
+      if (e.touches.length !== 0) {
+        for (const id of holdLostTouches(e.touches)) {
+          if (id === latchArmPid && e.type === "touchcancel") undoLatchArm();
+          holdReleasePointer(id);
+        }
+        return;
+      }
       if (e.type === "touchcancel" && latchArmPid !== null) undoLatchArm(); else latchArmPid = null;
       holdReleaseAll(true, true);
       if (touches.size) { touches.clear(); recomputeTouchSteer(); }
     };
+    window.addEventListener("touchstart", (e) => holdTouchSeen(e.changedTouches), { capture: true, passive: true });
     window.addEventListener("touchend", noFingers, { capture: true, passive: true });
     window.addEventListener("touchcancel", noFingers, { capture: true, passive: true });
 

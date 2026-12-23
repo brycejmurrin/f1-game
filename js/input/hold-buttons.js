@@ -25,7 +25,21 @@ const InputHoldButtons = (function () {
     const holdBtns = [];
     const holdById = new Map();   // id -> record: a hand-off finds its sibling without a DOM lookup
     const holdByEl = new Map();   // el -> holdBtns record: lostpointercapture looks its button up without a scan
+    // Touch contacts by the button they LANDED on, kept across a slide hand-off: a Touch keeps its
+    // landing target for life. `seen`: its touchstart arrived, so TouchEvent.touches must list it.
+    const landed = new Map();   // pointerId -> { el, seen }
+    const touchOn = (list, el) => [...list].some((t) => el.contains(t.target));
+    function holdTouchSeen(changed) {
+      for (const c of landed.values()) c.seen ||= touchOn(changed, c.el);
+    }
+    // Contacts whose landing button no finger on the glass belongs to: the lift was lost (#14483).
+    // A contact still waiting for its touchstart is new, not lost.
+    const holdLostTouches = (live) => [...landed.keys()].filter((id) => {
+      const c = landed.get(id);
+      return c.seen && !touchOn(live, c.el);
+    });
     function holdReleasePointer(pointerId) {
+      landed.delete(pointerId);
       for (const h of holdBtns) h.release(pointerId);
     }
     function holdReleaseAll(keepLatch, touchOnly = false) {
@@ -35,6 +49,7 @@ const InputHoldButtons = (function () {
       // lifting (keepLatch): TouchEvent.touches is empty on every ordinary lift, so
       // dropping it there switched LATCH off the moment the thumb left GAS.
       beforeReleaseAll(keepLatch);
+      landed.clear();
       for (const h of holdBtns) {
         if (touchOnly) {
           for (const id of h.touchIds) h.release(id);
@@ -209,8 +224,10 @@ const InputHoldButtons = (function () {
         // LATCH toggles only on a tap (#6618).
         if (!ids.size) apply(true, arrived, e.pointerId);
         ids.add(e.pointerId);
-        if (e.pointerType === "touch") touchIds.add(e.pointerId);
-        else touchIds.delete(e.pointerId);
+        if (e.pointerType === "touch") {
+          touchIds.add(e.pointerId);
+          if (!arrived) landed.set(e.pointerId, { el, seen: false });
+        } else touchIds.delete(e.pointerId);
         // A TRUSTED press hit-tested a rendered button, so it was visible: only a synthetic
         // (dispatched) event pays holdTargetGone's getComputedStyle walk up every ancestor.
         live.set(e.pointerId, e.isTrusted === false ? !holdTargetGone(el) : true);
@@ -361,7 +378,7 @@ const InputHoldButtons = (function () {
       // focus still needs its release (including a rebound Space/GAS binding).
     }
 
-    return { wireHold, wireTap, holdReleasePointer, holdReleaseAll, holdTargetGone, lostCaptureShouldRelease,
+    return { wireHold, wireTap, holdReleasePointer, holdReleaseAll, holdTouchSeen, holdLostTouches, holdTargetGone, lostCaptureShouldRelease,
       refreshLevels() { for (const h of holdBtns) if (h.ids.size) h.paintLevel(); },
       pointerCounts: () => holdBtns.map((h) => h.ids.size) };
   }

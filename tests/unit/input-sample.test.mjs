@@ -164,3 +164,107 @@ test("parkedPadPreview reads the active pad's pedal row, not the last driving pa
   h.state.pads = [B]; h.step();
   assert.equal(h.Input.throttleLevel(), pv.throttle, "the driving path agrees once B is polled");
 });
+
+/* #14483 T2: a hold button whose lift arrives only as a touchend, with another finger still down.
+   Real Input over button elements that keep their listeners; a Touch keeps the target it LANDED on. */
+function bootTouch() {
+  const listeners = {}, els = new Map(), glass = new Map();
+  const mk = (id, box) => {
+    const on = {}, attrs = {};
+    return { id, on, contains(n) { return n === this; }, hidden: false, disabled: false, isConnected: true, parentElement: null, dataset: {}, children: [],
+      style: { setProperty() {}, removeProperty() {} }, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      addEventListener(t, f) { (on[t] ||= []).push(f); }, removeEventListener() {},
+      setAttribute(k, v) { attrs[k] = v; }, getAttribute: (k) => attrs[k] ?? null, removeAttribute(k) { delete attrs[k]; },
+      getBoundingClientRect: () => box, setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false };
+  };
+  const box = (left, top) => ({ left, top, right: left + 100, bottom: top + 100, width: 100, height: 100 });
+  const AT = { "btn-brake": [0, 0], "btn-throttle": [0, 100], "btn-steer-left": [300, 0], "btn-steer-right": [400, 0] };
+  for (const [id, [x, y]] of Object.entries(AT)) els.set(id, mk(id, box(x, y)));
+  const other = mk("other", box(900, 900));
+  const sb = { Math, Object, Array, Number, isFinite, JSON, Map, Set, Date, Event,
+    performance: { now: () => 100 }, navigator: { getGamepads: () => [] }, screen: {}, getComputedStyle: () => ({}),
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    addEventListener: (t, f) => { (listeners[t] ||= []).push(f); }, removeEventListener() {}, dispatchEvent() {}, setTimeout: () => 0, clearTimeout() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { addEventListener(t, f) { (listeners[t] ||= []).push(f); }, removeEventListener() {}, getElementById: (id) => els.get(id) || other, querySelector: () => other, querySelectorAll: () => [], hidden: false, body: other } };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  for (const f of ["js/core/mat4.js", "js/input/tilt-roll.js", "js/input/controller-profiles.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js"])
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const Input = vm.runInContext("Input", ctx);
+  Input.init(mk("canvas", box(0, 0)));
+  Input.setSteerMode("buttons");
+  const fire = (type, target, extra) => {
+    const e = { type, target, preventDefault() {}, stopPropagation() {}, pointerType: "touch", isTrusted: true, ...extra };
+    for (const f of listeners[type] || []) f(e);
+    if (target) for (const f of target.on[type] || []) f(e);
+  };
+  const touches = (skip) => [...glass].filter(([pid]) => pid !== skip).map(([, target]) => ({ target }));
+  const at = (id) => ({ clientX: AT[id][0] + 50, clientY: AT[id][1] + 50 });
+  const api = { Input, held: () => { const b = Input.debugState().btn; return { throttle: b.throttle, brake: b.brake, left: b.left }; },
+    pointerdown(pid, id) { glass.set(pid, els.get(id)); fire("pointerdown", els.get(id), { pointerId: pid, ...at(id) }); },
+    touchstart(pid) { const target = glass.get(pid); fire("touchstart", target, { touches: touches(), changedTouches: [{ target }] }); },
+    down(pid, id) { api.pointerdown(pid, id); api.touchstart(pid); },
+    slide(pid, id) { fire("pointermove", glass.get(pid), { pointerId: pid, ...at(id) }); },
+    touchend(pid, type = "touchend", skip) { const target = glass.get(pid); glass.delete(pid); fire(type, target, { touches: touches(skip), changedTouches: [{ target }] }); },
+    up(pid) { fire("pointerup", glass.get(pid), { pointerId: pid }); api.touchend(pid); } };
+  return api;
+}
+
+test("#14483 T2: an arrow whose pointerup is lost lets go while the other thumb holds GAS", () => {
+  for (const type of ["touchend", "touchcancel"]) {
+    const h = bootTouch();
+    h.down(1, "btn-throttle"); h.down(2, "btn-steer-left");
+    for (let i = 0; i < 60; i++) h.Input.sample(1 / 60);
+    assert.ok(h.Input.sample(1 / 60).steer < -0.5, "precondition: LEFT steers");
+    const level = h.Input.sample(1 / 60).throttleLevel;
+    assert.equal(level, 1, "precondition: GAS is full");
+    h.touchend(2, type);
+    for (let i = 0; i < 120; i++) h.Input.sample(1 / 60);
+    const s = h.Input.sample(1 / 60);
+    assert.equal(Math.abs(s.steer), 0, type + ": steer returns to centre");
+    assert.equal(s.throttleLevel, level, type + ": GAS is untouched");
+  }
+});
+
+test("#14483 T2: a thumb slid from GAS onto BRAKE keeps braking through another finger's touchend", () => {
+  const h = bootTouch();
+  h.down(1, "btn-throttle"); h.slide(1, "btn-brake"); h.down(2, "btn-steer-left");
+  assert.deepEqual(h.held(), { throttle: false, brake: true, left: true });
+  h.touchend(2);
+  assert.deepEqual(h.held(), { throttle: false, brake: true, left: false }, "the touch still lists GAS, where it landed");
+  // The slid thumb's own lift, lost the same way, frees BRAKE.
+  h.down(3, "btn-steer-left"); h.touchend(1);
+  assert.deepEqual(h.held(), { throttle: false, brake: false, left: true });
+});
+
+test("#14483 T2: two fingers on one button keep it held when one lifts", () => {
+  const h = bootTouch();
+  h.down(1, "btn-throttle"); h.down(2, "btn-throttle");
+  h.up(1);
+  assert.equal(h.held().throttle, true);
+  h.down(3, "btn-steer-left"); h.touchend(2);
+  assert.deepEqual(h.held(), { throttle: false, brake: false, left: true }, "the last one's lost lift frees it");
+});
+
+test("#14483 T2: a finger whose touchstart has not arrived yet is not released", () => {
+  const h = bootTouch();
+  h.down(1, "btn-throttle"); h.down(2, "btn-brake");
+  h.pointerdown(3, "btn-steer-left");
+  h.touchend(2, "touchend", 3);   // finger 2's lift, with a list built before finger 3 was counted
+  assert.deepEqual(h.held(), { throttle: true, brake: false, left: true });
+  h.touchstart(3); h.touchend(3);
+  assert.equal(h.held().left, false, "once it was counted, its lost lift frees it");
+});
+
+test("#14483 T2: a GAS tap cancelled without its pointercancel undoes the latch it armed; a lost lift keeps it", () => {
+  for (const [type, latched] of [["touchcancel", false], ["touchend", true]]) {
+    const h = bootTouch();
+    h.Input.setThrottleLatch(true);
+    h.down(1, "btn-throttle"); h.down(2, "btn-steer-left");
+    assert.equal(h.Input.throttleLatched(), true, "precondition: the tap armed the latch");
+    h.touchend(1, type);
+    assert.equal(h.Input.throttleLatched(), latched, type);
+    assert.equal(h.held().left, true, type + ": the other thumb still steers");
+  }
+});
