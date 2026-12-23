@@ -21,7 +21,6 @@ import { fileURLToPath } from "node:url";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { createContext, runInContext } from "node:vm";
-import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -1166,8 +1165,8 @@ test("a short pit window keeps every box short of the exit line (#11011 G347)", 
 
 // ── The garages' rooms are their own mesh (#14456) ─────────────────────────
 // The triangles behind the door planes (~39k a circuit) are drawn only when a view can see into one, so: props +
-// rooms are exactly the triangles the props held; drawWorldMeshes draws the rooms from the lane and close behind
-// the row, not from far behind it; the shadow maps (cached, so not the camera's business) cast them from every eye.
+// rooms are exactly the triangles the props held, and the shadow maps (cached, so not the camera's business) cast
+// them from every eye. The draw itself: env-probe-world-draw.test.mjs (this sweep suite must not read game.js).
 const player = buildContext({ compact: true });
 const buildRooms = (C) => C.Tracks.build(C.Tracks.LIST.find((d) => d.id === "okayama"), {});
 const split = buildRooms(player);                 // what a player's build uploads
@@ -1218,32 +1217,6 @@ test("pit rooms: the rooms hold every bay, and nothing in front of its door", ()
   }
   assert.ok(n > 1 && seen.every((t) => t > 1000), `triangles per bay: ${seen}`);
   assert.equal(front, 0);
-});
-
-/** The meshes drawWorldMeshes draws chunked from `eye`. */
-function drawn(eye, envProbe = false) {
-  const calls = [];
-  const ctx = createContext({
-    Math, SceneryPitBays: runInContext("SceneryPitBays", player.sandbox), hideMeshes: { gate: true, startline: true },
-    LT: { roadRough: 1, surfDetail: 1, roadChunkLamps: 0, perChunkLights: 0, glareStr: 1 }, MAT_IDENT: [],
-    gfx: { chunkedTrackCoords: true, createChunkedMesh: () => ({ chunks: [{}] }), draw() {}, drawChunked: (m) => calls.push(m.tag) },
-    PerfGov: { tier: () => 0, autoShed: () => 0 }, _perChunkOff: false, _studioRig: false,
-    clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
-    _wmTerrainN: {}, _wmTerrainD: {}, _wmRoadWetN: {}, _wmRoadWetD: {}, _wmRoadDryN: {}, _wmRoadDryD: {},
-    _wmPropsWetN: {}, _wmPropsWetD: {}, _wmPropsDryN: {}, _wmPropsDryD: {},
-    track: { pitBays: split.pitBays, meshes: { props: { tag: "props" }, bays: { tag: "bays" } }, terrainGeo: {}, roadGeo: {} },
-    frame: { eye }, probe: envProbe,
-  });
-  runInContext(symbolSource("function drawWorldMeshes("), ctx, { filename: absSrc(GAME_REL) });
-  runInContext("drawWorldMeshes(frame, false, false, 0, probe, null)", ctx);
-  return calls.filter(Boolean);
-}
-
-test("pit rooms: drawWorldMeshes draws the rooms from the lane and near the row, not from far behind it", () => {
-  assert.deepEqual(drawn(EYES["far behind the row"]), ["props"]);
-  assert.deepEqual(drawn(EYES["on the lane"]), ["props", "bays"]);
-  assert.deepEqual(drawn(EYES["near, behind the row"]), ["props", "bays"]);
-  assert.deepEqual(drawn(EYES["on the lane"], true), [], "the env probe draws neither");
 });
 
 test("pit rooms: the sun, lamp and EXTREME shadow maps cast the rooms with the props from every eye", () => {

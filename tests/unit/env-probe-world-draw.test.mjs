@@ -11,6 +11,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import vm from "node:vm";
 import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -57,4 +58,24 @@ test("tier 0: the env probe draws no chunked road or terrain (#12850 R2)", () =>
   assert.deepEqual(ctx.calls, [], "nor any unchunked fallback draw");
   // Same frame state, camera pass after the probe: both chunked meshes are live.
   assert.deepEqual(chunkedDraws(ctx, false), ["road", "terrain"]);
+});
+
+// #14456: the pit garages' rooms (meshes.bays) draw only for a view that can see into one. A 300 m row on z = 0
+// whose doors open towards +z, so "behind" is -z.
+test("the pit rooms draw from the lane and close behind the row, not from far behind it", () => {
+  const ctx = load(), door = [];
+  const rel = "js/track/scenery/pit-bays.js";
+  vm.runInContext(fs.readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(rel) });
+  for (let x = 0; x <= 300; x += 30) door.push(x, 0, 0, 1);
+  Object.assign(ctx, { hideMeshes: { gate: true, startline: true }, _wmPropsWetN: {}, _wmPropsWetD: {}, _wmPropsDryN: {}, _wmPropsDryD: {} });
+  Object.assign(ctx.track, { pitBays: { door }, meshes: { props: { tag: "props" }, bays: { tag: "bays" } } });
+  const drawn = (eye, probe = false) => {
+    ctx.calls.length = 0; ctx.eye = eye; ctx.probe = probe;
+    vm.runInContext("drawWorldMeshes({ eye }, false, false, 0, probe, null)", ctx);
+    return ctx.calls.map((c) => c[1]).filter((t) => t === "props" || t === "bays");
+  };
+  assert.deepEqual(drawn([150, 3, -600]), ["props"], "far behind the row");
+  assert.deepEqual(drawn([150, 3, 8]), ["props", "bays"], "on the lane");
+  assert.deepEqual(drawn([150, 3, -40]), ["props", "bays"], "near, behind the row");
+  assert.deepEqual(drawn([150, 3, 8], true), [], "the env probe draws neither");
 });
