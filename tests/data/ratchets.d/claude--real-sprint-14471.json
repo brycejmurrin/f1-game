@@ -1,5 +1,7 @@
 {
   "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1,
     "gWrites": -1
   }
 }

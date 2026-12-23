@@ -1514,6 +1514,24 @@ test("all announcer packs speak results and real race facts using their shipped 
   }
 });
 
+test("a recorded real Sprint speaks the Race's venue line in every shipped pack; the synthesised read names the Sprint (#14471)", () => {
+  const { A } = load();
+  const ctx = vm.createContext({});
+  vm.runInContext(read("js/audio/voice-pack.js"), ctx, { filename: absSrc("js/audio/voice-pack.js") });
+  const vp = ctx.VoicePack, race = bakuJoin(), sprintGp = race.gp + " Sprint";
+  const venue = (over) => A.script({ ...bakuJoin(), ...over }).find((l) => /^This is/.test(l));
+  for (let variant = 0; variant < 3; variant++) {
+    const spoken = venue({ gp: sprintGp, recorded: true, variant });
+    assert.equal(spoken, venue({ recorded: true, variant }), "variant " + variant);
+    assert.match(venue({ gp: sprintGp, variant }), /Grand Prix Sprint/, "the synthesised voice keeps the suffix");
+    for (const voice of Object.keys(vp.VOICES)) {
+      const id = vp.packFor(voice, "announcer");
+      const clips = JSON.parse(read("assets/voice/" + id + ".json")).clips;
+      assert.ok(vp.compose(spoken, (k) => Object.hasOwn(clips, k)), id + " composes: " + spoken);
+    }
+  }
+});
+
 test("readMs is the full read's length at the channel's rate, and 0 when nothing will be said", () => {
   const { A: An, G } = load();
   const a = An.create(G);
