@@ -2112,6 +2112,7 @@ function codeRoomHarness({ acceptAnswer } = {}) {
       hostRoom: async (o) => {
         const room = { code: o.code, onJoiner: o.onJoiner, onFail: o.onFail, stopped: 0, stop() { room.stopped++; }, rotate() {} };
         rooms.push(room);
+        if (codes.hold) await codes.hold;             // the room is still opening
         return { ok: true, stop: () => room.stop(), rotate: () => {} };
       },
     },
@@ -2413,6 +2414,43 @@ for (const then of ["another guest leaves", "INVITE ANOTHER and CLOSE"]) {
     } finally { h.lobby.cancel(); }
   });
 }
+
+test("removing a guest while a freed seat's code is still opening rotates it (#4937)", async () => {
+  const room = codeRoomHarness(), { h, rooms, ts, until, codes } = room;
+  const gate = deferred();
+  try {
+    await fillRoom(room);
+    codes.hold = gate.promise;
+    ts[1].closers[0]("remote");
+    await until(() => rooms.length === 4, "the freed seat is opening the code");
+    codes.next = "NEW567";
+    assert.equal(h.lobby.removeGuest("g1"), true);
+    for (const fn of ts[0].closers) fn();
+    gate.resolve();
+    await until(() => rooms.length === 5 && rooms[3].stopped > 0, "the old code was stopped and a room opened");
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual(rooms.slice(4).map((r) => [r.code, r.stopped]), [["NEW567", 0]], "only the fresh code is live");
+  } finally { gate.resolve(); h.lobby.cancel(); }
+});
+
+test("INVITE ANOTHER while the code is still opening parks it for CLOSE (#14497)", async () => {
+  const room = codeRoomHarness(), { h, rooms, ts, until, codes } = room;
+  const gate = deferred();
+  h.lobby.wire();
+  try {
+    await fillRoom(room);
+    codes.hold = gate.promise;
+    ts[1].closers[0]("remote");
+    await until(() => rooms.length === 4, "the freed seat is opening the code");
+    assert.equal((await h.lobby.inviteAnother()).ok, true);
+    gate.resolve();
+    await until(() => rooms[3].stopped > 0, "the room that was opening is stopped");
+    h.click("vs-close");
+    await until(() => rooms.length === 5, "CLOSE reopened the code");
+    assert.equal(rooms[4].code, "ABC234");
+    assert.equal(rooms[4].stopped, 0);
+  } finally { gate.resolve(); h.lobby.cancel(); }
+});
 
 test("a room code that expires with nobody in it is taken down, with host copy (#2200)", async () => {
   // onFail said nostr's GUEST line ("Check the six characters…") and left the
