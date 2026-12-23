@@ -58,16 +58,14 @@ const WeatherArc = (function () {
   // can read its own pit-entry-to-finish window in constant time.
   const TYRE_FORECAST_STEP = 5;
   const showerTyreForecast = new WeakMap();
-  function showerStopPays(arc, tread, entry, finish, loss, entryPaid) {
-    const dryAgain = arc.cell.life + 3 * TAU_DRY;
-    const end = Math.min(finish, dryAgain);
-    if (entry >= end) return false;
+  // Milliseconds of work: startChangeable builds both wet treads before the lights, not in a race step (#14480).
+  function showerForecast(arc, tread) {
     let forecast = showerTyreForecast.get(arc);
     if (!forecast) { forecast = []; showerTyreForecast.set(arc, forecast); }
     let gain = forecast[tread];
     if (!gain) {
       const n = arc.w0s ? arc.w0s.length : RainCells.SEGS;
-      gain = new Float64Array(Math.ceil(dryAgain / TYRE_FORECAST_STEP) + 1);
+      gain = new Float64Array(Math.ceil((arc.cell.life + 3 * TAU_DRY) / TYRE_FORECAST_STEP) + 1);
       for (let bin = 1; bin < gain.length; bin++) {
         const t = (bin - 0.5) * TYRE_FORECAST_STEP;
         let delta = 0;
@@ -79,6 +77,13 @@ const WeatherArc = (function () {
       }
       forecast[tread] = gain;
     }
+    return gain;
+  }
+  function showerStopPays(arc, tread, entry, finish, loss, entryPaid) {
+    const dryAgain = arc.cell.life + 3 * TAU_DRY;
+    const end = Math.min(finish, dryAgain);
+    if (entry >= end) return false;
+    const gain = showerForecast(arc, tread);
     // Once the road recovers, getting back onto slicks costs another stop.
     const cost = (entryPaid ? 0 : loss) + (finish > dryAgain ? loss : 0);
     return gain[Math.floor(end / TYRE_FORECAST_STEP)] - gain[Math.floor(entry / TYRE_FORECAST_STEP)] > cost;
@@ -270,6 +275,7 @@ const WeatherArc = (function () {
       if (a) {
         const preview = plannedArc(a.from, p, G.track && G.track.total);
         a.cell = preview.cell; a.wetIn = preview.wetIn;
+        if (a.cell && a.w0 < 0.25 && hasTM()) { showerForecast(a, 1); showerForecast(a, 2); }   // the only arcs recommendedTread prices
         Log.info("game", "changeable " + G.raceWeather + " -> " + p.to + " over " + p.dur + " s" + (a.cell ? " (local shower, " + Math.round(a.cell.h * 200) + "% of the lap)" : ""));
       }
       return a;

@@ -43,7 +43,7 @@ function boot() {
   });
   wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   const at = (t) => { G.raceT = t; wa.tick(0); };
-  return { G, wa, RC: ctx.RainCells, TM: ctx.TyreModel, at };
+  return { G, wa, RC: ctx.RainCells, TM: ctx.TyreModel, WA: ctx.WeatherArc, ctx, at };
 }
 
 /** Arm dry→rain over `dur` at raceT 0 with `cell` (null = global). */
@@ -248,4 +248,47 @@ test("source guards: gripMult reads the surface at the car, tread advice the lap
   const man = read("tools/manifest.cjs");
   assert.ok(man.indexOf('"js/race/rain-cells.js"') >= 0 && man.indexOf('"js/race/rain-cells.js"') < man.indexOf('"js/race/weather-arc.js"'));
   assert.match(read("docs/PHYSICS.md"), /rain-cells\.js/, "PHYSICS.md classifies the per-position wetness read");
+});
+
+// #14480: the first pit call that asked built the tyre forecast, 5-12 ms (Node) inside one race step.
+test("a dry-start local shower's tyre forecasts are built at the race start, with the same numbers", () => {
+  const b = boot(), { RC, TM, WA } = b;
+  const wetOf = (w) => TM.wetness(w, null);
+  let dur = 120;
+  while (!RC.forPlan("dry", "rain", dur, TOTAL, wetOf)) dur++;
+  b.G.state = "count";
+  b.wa.changeable = true;
+  b.wa.plan = { to: "rain", dur };
+  let calls = 0;
+  b.ctx.RainCells = { ...RC, segWet: (...a) => { calls++; return RC.segWet(...a); } };
+  const arc = b.wa.startChangeable(0);
+  assert.ok(arc.cell, "fixture: a local shower");
+  assert.ok(calls > 0, "fixture: the spy sees the road reads");
+  calls = 0;
+  const entry = 100, finish = arc.cell.life, a = Math.floor(entry / 5), z = Math.floor(finish / 5);
+  const pays = (tread, loss) => WA.showerStopPays(arc, tread, entry, finish, loss, false);
+  for (const tread of [1, 2]) pays(tread, 20);
+  assert.equal(calls, 0, "the first pit call for either wet tyre reads no road");
+
+  // The per-tread sum it replaced: a stop pays below exactly this many seconds of pit loss, and not at it.
+  for (const tread of [1, 2]) {
+    const gain = [0];
+    for (let bin = 1; bin <= z; bin++) {
+      let delta = 0;
+      for (let i = 0; i < RC.SEGS; i++) {
+        const wet = RC.segWet({ rs: 0, w1: 1, dur, wOut: 0, cell: arc.cell, tauW: TAU_WET, tauD: TAU_DRY }, RC.segFrac(i, RC.SEGS), (bin - 0.5) * 5);
+        delta += 1 / Math.sqrt(TM.weatherGrip(0, wet)) - 1 / Math.sqrt(TM.weatherGrip(tread, wet));
+      }
+      gain[bin] = gain[bin - 1] + delta * 5 / RC.SEGS;
+    }
+    const want = gain[z] - gain[a];
+    assert.equal(pays(tread, want), false, `tread ${tread}: no gain above ${want}`);
+    assert.equal(pays(tread, want - Math.abs(want) * 1e-15), true, `tread ${tread}: no gain below ${want}`);
+  }
+
+  // A mid-race re-target carries no cell, so pit-strategy.js never prices it: startArc has no forecast to build.
+  b.G.state = "race";
+  b.at(60);
+  const next = b.wa.startArc("rain", "dry", 90);
+  assert.equal(next.cell, undefined);
 });
