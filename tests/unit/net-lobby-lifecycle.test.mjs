@@ -705,7 +705,7 @@ test("the reopen, watch and clash timers are all owned and cancellable", () => {
   assert.match(SOURCE,
     /connect fail[\s\S]{0,900}?reopenRoom\([^)]*\);\s*\n\s*dropPending\(\)/,
     "a failed ICE/timeout must settle codeReopen before dropPending/teardown");
-  assert.match(SOURCE, /function reopenRoom\(ok\) \{\s*\n\s*const again = codeReopen;\s*\n\s*codeReopen = null;/,
+  assert.match(SOURCE, /function reopenRoom\(ok\) \{\s*\n\s*const again = codeReopen \|\| codeParked;\s*\n\s*codeReopen = null; codeParked = null;/,
     "reopenRoom() consumes codeReopen whether or not it reopens");
   // waitForOpen: the deadline applies even while the transport is still being
   // built — the old early return skipped the timeout check and the poll spun
@@ -2112,6 +2112,7 @@ function codeRoomHarness({ acceptAnswer } = {}) {
       hostRoom: async (o) => {
         const room = { code: o.code, onJoiner: o.onJoiner, onFail: o.onFail, stopped: 0, stop() { room.stopped++; }, rotate() {} };
         rooms.push(room);
+        if (codes.hold) await codes.hold;             // the room is still opening
         return { ok: true, stop: () => room.stop(), rotate: () => {} };
       },
     },
@@ -2298,6 +2299,157 @@ test("INVITE ANOTHER stops the reopened code room, and CLOSE brings the same cod
     await rooms[2].onJoiner("g2", "answer-2");
     assert.equal(rooms[2].stopped, 1, "a joiner's answer on the reopened room is acted on");
   } finally { h.lobby.cancel(); }
+});
+
+// #14497 A: only CLOSE restored the code INVITE ANOTHER parked; a link guest settling left it dead.
+for (const outcome of ["connects", "fails"]) {
+  test(`a link invite that ${outcome} after INVITE ANOTHER reopens the same room code (#14497)`, async () => {
+    const { h, made, rooms, ts, until, withGuest } = codeRoomHarness();
+    try {
+      await withGuest();
+      assert.equal((await h.lobby.inviteAnother()).ok, true);
+      assert.equal((await h.lobby.host()).ok, true);
+      assert.equal(rooms.length, 2, "the code stays closed while the link invite is out");
+      h.lobby.watchForOpen();
+      ts[ts.length - 1].status = outcome === "connects" ? "open" : "closed";
+      await until(() => rooms.length === 3, "the parked code reopened");
+      assert.equal(rooms[2].code, "ABC234");
+      assert.equal(rooms[2].stopped, 0);
+      assert.equal(made.length, outcome === "connects" ? 2 : 1);
+      assert.equal(h.elements.get("vs-room").hidden, false, "the host is in the waiting room");
+    } finally { h.lobby.cancel(); }
+  });
+}
+
+test("INVITE ANOTHER while a joiner negotiates still parks the code for CLOSE (#14497)", async () => {
+  const { h, rooms, until, withGuest } = codeRoomHarness();
+  h.lobby.wire();
+  try {
+    await withGuest();
+    await rooms[1].onJoiner("g2", "answer-2");         // the room closes for the handshake
+    assert.equal((await h.lobby.inviteAnother()).ok, true);
+    h.click("vs-close");
+    await until(() => rooms.length === 3, "CLOSE reopened the room");
+    assert.equal(rooms[2].code, "ABC234");
+  } finally { h.lobby.cancel(); }
+});
+
+test("CLOSE while a joiner of a NEW code negotiates reopens that new code (#14497)", async () => {
+  const { h, rooms, until, withGuest, codes } = codeRoomHarness();
+  h.lobby.wire();
+  try {
+    await withGuest();
+    await h.lobby.inviteAnother();
+    codes.next = "NEW567";
+    assert.equal((await h.lobby.codeHost()).ok, true);
+    await rooms[2].onJoiner("g2", "answer-2");         // the new code closes for the handshake
+    h.click("vs-close");                               // …which going back to the room drops
+    await until(() => rooms.length === 4, "going back reopened the room");
+    assert.equal(rooms[3].code, "NEW567");
+  } finally { h.lobby.cancel(); }
+});
+
+// #14497 B (re-lands #4850): the third guest consumed the reopen, so a freed seat had no code.
+async function fillRoom({ h, made, rooms, ts, until, withGuest }) {
+  await withGuest();
+  for (const n of [2, 3]) {
+    const t = ts[ts.length - 1];
+    await rooms[rooms.length - 1].onJoiner("g" + n, "answer-" + n);
+    t.status = "open";
+    await until(() => made.length === n, "guest " + n + "'s session was bound");
+    if (n === 2) await until(() => rooms.length === 3, "the code reopened for guest 3");
+  }
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(h.lobby.status().guests, 3);
+  assert.equal(rooms.length, 3, "a full room does not advertise its code");
+}
+
+test("a FULL code room reopens the same code when a guest leaves (#4820)", async () => {
+  const room = codeRoomHarness(), { h, rooms, ts, until } = room;
+  try {
+    await fillRoom(room);
+    ts[1].closers[0]("remote");                        // guest 2 drops
+    await until(() => rooms.length === 4, "the freed seat reopened the code");
+    assert.equal(rooms[3].code, "ABC234");
+    assert.equal(rooms[3].stopped, 0);
+  } finally { h.lobby.cancel(); }
+});
+
+test("a guest leaving under INVITE ANOTHER's link keeps that invite, and CLOSE reopens the code (#14497)", async () => {
+  const room = codeRoomHarness(), { h, rooms, ts, until, withGuest, made } = room;
+  h.lobby.wire();
+  try {
+    await withGuest();
+    await rooms[1].onJoiner("g2", "answer-2");
+    ts[1].status = "open";
+    await until(() => made.length === 2 && rooms.length === 3, "guest 2 in, code reopened");
+    await h.lobby.inviteAnother();
+    await h.lobby.host();
+    const link = ts[ts.length - 1];
+    ts[1].closers[0]("remote");
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(rooms.length, 3, "the parked code does not reopen over the link invite");
+    assert.notEqual(link.status, "closed", "the link invite is still live");
+    h.click("vs-close");
+    await until(() => rooms.length === 4, "CLOSE reopened the code");
+    assert.equal(rooms[3].code, "ABC234");
+  } finally { h.lobby.cancel(); }
+});
+
+for (const then of ["another guest leaves", "INVITE ANOTHER and CLOSE"]) {
+  test(`removing a guest from a FULL room rotates the code, also when ${then} at once (#4937)`, async () => {
+    const room = codeRoomHarness(), { h, rooms, ts, until, codes } = room;
+    h.lobby.wire();
+    try {
+      await fillRoom(room);
+      codes.next = "NEW567";
+      assert.equal(h.lobby.removeGuest("g1"), true);
+      for (const fn of ts[0].closers) fn();
+      if (then === "another guest leaves") ts[1].closers[0]("remote");
+      else { await h.lobby.inviteAnother(); h.click("vs-close"); }
+      await until(() => rooms.length > 3, "the freed seat opened a room");
+      await new Promise((r) => setTimeout(r, 400));
+      assert.ok(rooms.slice(3).every((r) => r.code === "NEW567"), "the removed player's code is never reopened");
+      assert.equal(rooms[rooms.length - 1].stopped, 0);
+    } finally { h.lobby.cancel(); }
+  });
+}
+
+test("removing a guest while a freed seat's code is still opening rotates it (#4937)", async () => {
+  const room = codeRoomHarness(), { h, rooms, ts, until, codes } = room;
+  const gate = deferred();
+  try {
+    await fillRoom(room);
+    codes.hold = gate.promise;
+    ts[1].closers[0]("remote");
+    await until(() => rooms.length === 4, "the freed seat is opening the code");
+    codes.next = "NEW567";
+    assert.equal(h.lobby.removeGuest("g1"), true);
+    for (const fn of ts[0].closers) fn();
+    gate.resolve();
+    await until(() => rooms.length === 5 && rooms[3].stopped > 0, "the old code was stopped and a room opened");
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual(rooms.slice(4).map((r) => [r.code, r.stopped]), [["NEW567", 0]], "only the fresh code is live");
+  } finally { gate.resolve(); h.lobby.cancel(); }
+});
+
+test("INVITE ANOTHER while the code is still opening parks it for CLOSE (#14497)", async () => {
+  const room = codeRoomHarness(), { h, rooms, ts, until, codes } = room;
+  const gate = deferred();
+  h.lobby.wire();
+  try {
+    await fillRoom(room);
+    codes.hold = gate.promise;
+    ts[1].closers[0]("remote");
+    await until(() => rooms.length === 4, "the freed seat is opening the code");
+    assert.equal((await h.lobby.inviteAnother()).ok, true);
+    gate.resolve();
+    await until(() => rooms[3].stopped > 0, "the room that was opening is stopped");
+    h.click("vs-close");
+    await until(() => rooms.length === 5, "CLOSE reopened the code");
+    assert.equal(rooms[4].code, "ABC234");
+    assert.equal(rooms[4].stopped, 0);
+  } finally { gate.resolve(); h.lobby.cancel(); }
 });
 
 test("a room code that expires with nobody in it is taken down, with host copy (#2200)", async () => {
@@ -3502,6 +3654,19 @@ test("delayed first full SETTINGS cannot inherit pre-snapshot READY", async () =
     assert.equal(h.lobby.roomState().selfReady, true, "identical first snapshot replay preserves fresh consent");
     s.deliver("go", { revision: 0 }); await new Promise((r) => setImmediate(r));
     assert.equal(starts, 1);
+  } finally { h.lobby.cancel(); }
+});
+
+test("a guest that un-readied inside one round trip of START still takes GO at the host's revision (#4815)", async () => {
+  const { h, s } = await connectedGuest();
+  let starts = 0; h.G.startRace = async () => { starts++; return false; };
+  try {
+    h.lobby.setReady(true); h.lobby.setReady(false);
+    s.deliver("go", { revision: 1 });
+    assert.equal(starts, 0, "another revision is still refused");
+    s.deliver("go", { revision: 0 });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(starts, 1, "the host saw this guest READY at this revision: GO starts");
   } finally { h.lobby.cancel(); }
 });
 
