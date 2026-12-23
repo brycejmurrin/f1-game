@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { gameSource } from "../helpers/game-source.mjs";
 import path from "node:path";
+import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
@@ -83,9 +84,9 @@ test("quitToMenu from results restarts menu music", async () => {
 test("source: endRace stops music; buildChampion does not re-finish", () => {
   const game = readFileSync(path.join(ROOT, "js/game.js"), "utf8");
   const sheet = readFileSync(path.join(ROOT, "js/ui/results-sheet.js"), "utf8");
-  assert.match(game, /GameAudio\.stopEngine\(\); GameAudio\.setSkid\(0\); GameAudio\.stopRain\(\);\s*GameAudio\.stopMusic\(\)/,
+  assert.match(game, /GameAudio\.stopEngine\(\); GameAudio\.setSkid\(0\);\s*GameAudio\.stopMusic\(\)/,
     "endRace stops the race loop with the other race SFX");
-  assert.match(game, /Particles\.rainShow\(false\);\s*if \(soundOn && !quitting\) GameAudio\.finish\(\);/,
+  assert.match(game, /if \(!wxHeld\) \{ GameAudio\.stopRain\(\); Particles\.rainShow\(false\); \}\s*if \(soundOn && !quitting\) GameAudio\.finish\(\);/,
     "endRace still owns the single finish fanfare");
   assert.doesNotMatch(sheet, /function buildChampion\(\)[\s\S]*GameAudio\.finish\(\)/,
     "champion sheet must not stack a second fanfare");
@@ -107,4 +108,93 @@ test("results → qualifying sheet restarts menu music (#6886 row 1)", async () 
 test("source: the pre-race flyby route restarts menu music after endRace stopped it (#6886 row 1)", () => {
   assert.match(gameSource(), /setState\("menu", "sheet-start"\); if \(soundOn\) GameAudio\.startMusic\(-1\);/,
     "startRaceFromSheet must restart menu music (the VM has no flyby path: headless starts straight away)");
+});
+
+// #14474: endRace ran wxArc.endSession(), stopRain and rainShow(false) for every race, so the drivable cooldown lap
+// that follows the flag was run under the starting weather with no rain.
+async function bootFlagWeather() {
+  // Particles freezes itself: leave that one object open, so its rainShow can be watched.
+  const g = await createGame({ carMeshes: false, onSandbox(_sb, ctx) {
+    vm.runInContext("{ const f = Object.freeze; Object.freeze = (o) => (o && o.rainShow ? o : f(o)); }", ctx);
+  } });
+  const sb = g.sandbox, rain = { on: null, audio: null };
+  const watch = (o, k, fn) => { const real = o[k]; o[k] = (...a) => { fn(...a); return real(...a); }; };
+  await g.race("monza", "day", "dry", { laps: 1 });
+  watch(vm.runInContext("Particles", g.ctx), "rainShow", (v) => { rain.on = !!v; });
+  watch(sb.GameAudio, "stopRain", () => { rain.audio = false; });
+  watch(sb.GameAudio, "startRain", () => { rain.audio = true; });
+  const wet = async (wx = "dry", arc = true) => {
+    await g.race("monza", "day", wx, { laps: 1 });
+    g.G.soundOn = true;
+    if (arc) { g.apex.weatherArc("dry", "rain", 1); for (let i = 0; i < 90 && g.G.trackWetness() < 0.95; i++) g.step(60); }
+    else sb.GameAudio.startRain();   // the start's own call ran before soundOn was set
+    assert.equal(g.G.state, "race", "still racing at the flag");
+    assert.equal(g.G.raceWeather, "rain");
+    assert.equal(rain.on, true, "rain on show at the flag");
+  };
+  return { g, sb, rain, wet };
+}
+
+test("MIXED turned wet: the ceremony keeps the rain, the results sheet puts the starting weather back (#14474)", async () => {
+  const { g, rain, wet } = await bootFlagWeather();
+  try {
+    await wet();
+    g.apex.finishRace({ ceremony: true });
+    assert.equal(g.apex.ceremony().phase, "cooldown");
+    assert.equal(g.G.raceWeather, "rain", "the cooldown lap runs in the race's weather");
+    assert.ok(g.G.trackWetness() > 0.9, "on the race's road");
+    assert.equal(rain.on, true); assert.equal(rain.audio, true);
+    g.apex.ceremony("podium");
+    assert.equal(g.G.raceWeather, "rain", "so does the podium");
+    assert.equal(rain.on, true);
+    g.apex.ceremony("results");
+    assert.equal(g.G.raceWeather, "dry", "the sheet: the starting weather");
+    assert.equal(g.G.trackWetness(), 0);
+    assert.equal(rain.on, false, "no rain behind the sheet"); assert.equal(rain.audio, false);
+  } finally { g.close(); }
+});
+
+test("a plain RAIN race keeps its rain through the ceremony and hides it at the sheet (#14474)", async () => {
+  const { g, rain, wet } = await bootFlagWeather();
+  try {
+    await wet("rain", false);
+    g.apex.finishRace({ ceremony: true });
+    assert.equal(g.apex.ceremony().phase, "cooldown");
+    assert.equal(rain.on, true); assert.equal(rain.audio, true);
+    g.apex.ceremony("results");
+    assert.equal(rain.on, false); assert.equal(rain.audio, false);
+    assert.equal(g.G.raceWeather, "rain", "the picked weather stands");
+  } finally { g.close(); }
+});
+
+test("no ceremony (SKIP TO RESULTS): the weather and the rain clear at once (#14474)", async () => {
+  const { g, rain, wet } = await bootFlagWeather();
+  try {
+    await wet();
+    g.apex.finishRace();
+    assert.equal(g.G.state, "results");
+    assert.equal(g.G.raceWeather, "dry");
+    assert.equal(rain.on, false); assert.equal(rain.audio, false);
+  } finally { g.close(); }
+});
+
+test("QUIT and RACE AGAIN from the middle of the ceremony start on the picked weather (#14474)", async () => {
+  const { g, sb, rain, wet } = await bootFlagWeather();
+  try {
+    await wet();
+    g.apex.finishRace({ ceremony: true });
+    g.G.quitToMenu();
+    assert.equal(g.G.state, "menu");
+    assert.equal(g.G.raceWeather, "dry");
+    assert.equal(rain.on, false); assert.equal(rain.audio, false);
+    await wet();
+    g.apex.finishRace({ ceremony: true });
+    assert.equal(g.G.raceWeather, "rain");
+    g.G.els.resNext.onclick();
+    await settle(() => g.G.state === "count" || g.G.state === "race", 4000);
+    assert.notEqual(g.G.state, "results", "RACE AGAIN started a race");
+    assert.equal(g.G.raceWeather, "dry", "on the picked weather, not the arc's");
+    assert.equal(g.G.weatherArc, null);
+    assert.equal(sb.RaceCeremony.get().live(), false);
+  } finally { g.close(); }
 });
