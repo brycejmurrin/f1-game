@@ -87,11 +87,20 @@ const RealRaceBody = (function () {
       G.raceWeather = weatherAt(script, startLap);
       G.raceTimeOfDay = raceTod(script.tod, Tracks.LIST[idx]);
       G.raceChangeable = false;
-      if (G.raceTyreWear === "off") G.raceTyreWear = "real";   // the stops are the story
+      if (G.raceTyreWear === "off") liveWear("real");   // the stops are the story
       if (G.resetRaceDraft) G.resetRaceDraft();
       armed = false; placed = false;
       Log.info("game", "RealRace.stage " + script.name + " " + script.trackId + " laps=" + laps + "/" + script.laps + " from=" + startLap + " seat=" + want.code + (watch ? (active.reel ? " HIGHLIGHTS" : " WATCH") : ""));
       return watch ? { trackId: script.trackId, laps, seat: want.code, startLap, watch: true, reel: active.reel } : { trackId: script.trackId, laps, seat: want.code, startLap };
+    }
+
+    /** Set the live wear level, then put the SAVED option back (the G setter persists): a page closed mid-race
+     *  leaves the player's setting alone (SimDrill's keepWear, a lazy file this one cannot reach; #14471). */
+    function liveWear(level) {
+      const st = G.store, had = st ? st.getStored("tyreWear") : undefined;
+      G.raceTyreWear = level;
+      if (!st) return;
+      if (had === undefined) st.rawDel("tyreWear"); else st.set("tyreWear", had);
     }
 
     /** A real race — JUMP IN, WATCH or HIGHLIGHTS — runs at DAWN when it ran by day (or its hour
@@ -129,7 +138,7 @@ const RealRaceBody = (function () {
     function intro() {
       if (!active || armed) return null;
       const s = active.script, d = Array.isArray(s.drivers) ? s.drivers.find((x) => x.code === active.seatCode) : null;
-      return { title: ((s.year ? s.year + " " : "") + String(s.name || "")).trim(), driver: properName(d && d.name) || active.seatCode || "",
+      return { title: ((s.year ? s.year + " " : "") + String(s.name || "") + (/^sprint$/i.test(s.session || "") ? " Sprint" : "")).trim(), driver: properName(d && d.name) || active.seatCode || "",
                startLap: active.startLap, realLaps: s.laps | 0, watch: !!active.watch, reel: !!active.reel,
                story: situation(s, active.startLap, active.seatCode, active.laps) };   // the race so far, for the card and the announcer
     }
@@ -139,7 +148,8 @@ const RealRaceBody = (function () {
       const s = active.saved;
       G.teamIdx = s.teamIdx; G.driverIdx = s.driverIdx; G.raceLaps = s.raceLaps;
       G.raceWeather = s.raceWeather; G.raceTimeOfDay = s.raceTimeOfDay; G.duel = s.duel;
-      G.raceTyreWear = s.raceTyreWear; G.raceChangeable = s.raceChangeable;
+      if (G.raceTyreWear !== s.raceTyreWear) liveWear(s.raceTyreWear);
+      G.raceChangeable = s.raceChangeable;
       G.trackIdx = s.trackIdx; if (s.flow && G.flow !== s.flow) GameModes.setFlow(G, s.flow);
       disarm();
       globalThis.document?.body?.removeAttribute?.("data-watch-replay");

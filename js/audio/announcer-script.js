@@ -136,9 +136,9 @@ var AnnouncerScript = (function () {
     if (!info || typeof info !== "object") info = {};
     const t = info.track || {};
     const name = broadcast(t.name);
-    // The baked venue introductions omit the year in real race titles.
+    // The baked venue introductions omit the year, and a Sprint's suffix, in real race titles (the card keeps both).
     const title = broadcast(info.gp || t.gp);
-    const gp = info.recorded && info.real ? title.replace(/^\d{4}\s+/, "") : title;
+    const gp = info.recorded && info.real ? title.replace(/^\d{4}\s+|\s+Sprint$/gi, "") : title;
     const km = +t.lengthKm || 0;
     const turns = +(info && info.turns) || 0;
     const laps = +(info && info.laps) || 0;

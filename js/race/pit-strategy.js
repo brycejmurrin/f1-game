@@ -73,7 +73,7 @@ var PitStrategy = (function () {
     }
     /** FIA 2026 SR B6.3.6: a DRY *Race* uses two dry compounds. Not below TWO_COMPOUND_MIN_LAPS (the game's
      *  3-7 lap races would be one forced stop and nothing else), never in a SPRINT (the article names the Race
-     *  only). The PLAYER is held to it too: endRace disqualifies a car that ran one dry compound
+     *  only; a real Sprint from the Data Hub too, #14471). The PLAYER is held to it: endRace disqualifies a car that ran one dry compound
      *  (js/race/sporting-regs.js); compoundDue() is the engineer's warning with COMPOUND_WARN_LAPS left. Armed
      *  practice and a free-play DUEL are exempt (#5775 R2): SessionKind's compoundRule (js/race/session-kind.js),
      *  which endRace's cmpOn reaches through twoCompoundApplies(). Only where a stop is possible (enabled()). */

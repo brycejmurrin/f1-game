@@ -9,8 +9,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+
+const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 function load() {
   const sandbox = { window: {}, Math, Float32Array, console, M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) } };
@@ -420,4 +423,67 @@ test("draw with no api returns false instead of throwing (#7890)", () => {
     assert.equal(DL.draw(gfx, null, 0), false);
     assert.equal(DL.draw(gfx, undefined, 0), false);
   }
+});
+
+// #14395: the ribbon's corner speed is the CAR's, slow to fast. "Can hold" is read off the shipped force model: the
+// lateral force both axles can make at a pinned speed (gripFront + gripRear), solved for k·v² = capacity(v). The
+// reference car has no garage cornering bonus (only its class's own factor), as the line has none; PLAYER_GRIP's
+// headroom stays. MARGIN: never above what the car holds, and at most 15 % under it: PLAYER_GRIP's headroom, which
+// v²-keyed grip compounds with speed (F1 measured 6, 8 and 12 % under). The old flat 22 read 5, 17 and 33 % under, and
+// 2 % over the field's speed in the slow one.
+// The garage classes corner on their own grip and wing (car-studio/handling.mjs). One race switches class on one
+// circuit, so a line cached from the last class fails too: on F1's line a GT was asked for 1.40 of what it holds at R55.
+const HOLD_LO = 0.85, HOLD_HI = 1.0;
+test("the suggested speed is at most 15 % under what the car can hold, in a slow, a medium and a fast corner, for F1, F2, F3 and GT (#14395)", async () => {
+  const { handling } = await import("../../car-studio/handling.mjs");
+  let api = null;
+  const g = await createGame({ track: "monza", carMeshes: false, onSandbox(S) {
+    let real;   // drivingLineApi is closure-local: read it where render() hands it over
+    Object.defineProperty(S, "DrivingLine", { configurable: true, get: () => real,
+      set: (v) => { real = { ...v, draw: (gfx, a, sp) => { api = { ...a }; return v.draw(gfx, a, sp); } }; } });
+  } });
+  const cam = g.G.setupCam, prev = cam.raceModel;
+  try {
+    await g.race("monza");
+    const G = g.G, P = G.player, V = G.vTop(), { cornerSpeed } = g.sandbox.AiDrive, DL = load(), laps = [];
+    for (const c of G.cars) if (c !== P) { c.retired = true; c.x = 80; }
+    for (const id of ["F1", "F2", "F3", "GT", "F1"]) {
+      const drive = handling[id] || null, cls = drive?.cornering ?? 1;
+      cam.raceModel = () => (drive ? { drive } : null);
+      G.recomputePlayerMods();
+      cam.raceModel = prev;   // the handling stays on the player; the class's body mesh is not under test
+      assert.equal(P.tyreBaseMods.drive ?? null, drive, `${id}: the class is on`);
+      api = null; g.pumpFrame();
+      assert.ok(api, `${id}: render() handed the line its api`);
+      // the game's OWN cached ribbon, not the api alone: mean suggested speed round the lap
+      let sum = 0; for (let s = 0; s < G.track.total; s += 5) sum += g.sandbox.DrivingLine.speedAt(s);
+      laps.push(sum);
+      assert.ok(Math.abs(api.latMax - G.LAT_MAX * cls) < 1e-9, `${id}: the class's own cornering factor`);
+      assert.ok(Math.abs(api.brake - g.sandbox.PhysicsConsts.BRAKE * (drive?.braking ?? 1)) < 1e-9, `${id}: braking zones use the class's brakes`);
+      const capacity = (v) => {
+        g.apex.jump(0, v, 0); P.mods.cornering = cls; P.axEstSm = 0;
+        g.apex.setInput({ steer: 0, throttle: false });
+        for (let i = 0; i < 5; i++) { P.speed = v; P.axEstSm = 0; g.step(1, 1 / 60); }
+        return P.gripFront + P.gripRear;
+      };
+      const holds = (k) => { let lo = 5, hi = V; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (k * m * m <= capacity(m)) lo = m; else hi = m; } return lo; };
+      const rows = [];
+      for (const [name, R] of [["slow", 15], ["medium", 35], ["fast", 55]]) {
+        const st = stadium({ R });
+        DL.reset();
+        DL.build({ ...st, latMax: api.latMax, downforce: api.downforce, brake: api.brake, accel: api.accel, vTop: api.vTop, grip: api.grip });
+        const line = DL.speedAt(st.straight + st.arc / 2), car = holds(1 / R);
+        rows.push({ name, R, line, car, ratio: line / car });
+      }
+      const say = `${id}: ` + rows.map((r) => `${r.name} R${r.R}: line ${r.line.toFixed(1)}, car ${r.car.toFixed(1)}, ratio ${r.ratio.toFixed(3)}`).join(" | ");
+      assert.ok(rows[0].car < 70 / 3.6 && rows[2].car < V - 1, `slow is slow and none is flat out: ${say}`);
+      for (const r of rows) {
+        assert.ok(r.ratio >= HOLD_LO && r.ratio <= HOLD_HI, say);
+        if (!drive) assert.ok(Math.abs(r.line - cornerSpeed(1 / r.R, G.LAT_MAX, 1, V)) < 0.05, `the line is the field's own corner speed (AiDrive.cornerSpeed): ${say}`);
+      }
+      if (!drive) assert.ok(rows[2].line > 40, `the corners span the range: ${say}`);
+    }
+    assert.ok(laps[0] > laps[1] && laps[1] > laps[2] && laps[2] > laps[3], `the cached line slows F1 → F2 → F3 → GT: ${laps}`);
+    assert.equal(laps[4], laps[0], "and is F1's again after the switch back");
+  } finally { cam.raceModel = prev; g.close(); }
 });

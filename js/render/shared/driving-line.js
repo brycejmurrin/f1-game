@@ -16,7 +16,8 @@
  * formula (game.js `lineX`) read against the CHANGE in curvature so a long
  * arc keeps its apex (see lateral()).
  *
- * THE SPEED. A cornering cap v = sqrt(LAT_REF·grip/|k|) capped at vTop, swept
+ * THE SPEED. A cornering cap on the car's own speed-keyed grip (cornerCap below:
+ * latMax at rest, more with v² as the wings load up) capped at vTop, swept
  * BACKWARDS under the brake budget (a car can only lose so much speed per
  * metre) and FORWARDS under the accel budget. The backward sweep is what turns
  * the cap into braking ZONES that begin before the corner — the part a player
@@ -40,7 +41,7 @@ window.DrivingLine = (function () {
   // build()'s fallbacks when the api omits a budget (m/s², m/s); `brakeMul`
   // derates the brake budget for a display that reads as early, not late.
   // Exported so tests/unit/track-line-circuits.test.mjs models the same sweep.
-  const DEFAULTS = Object.freeze({ latMax: 22, brake: 22, brakeMul: 0.85, accel: 7, vTop: 72, grip: 1 });
+  const DEFAULTS = Object.freeze({ latMax: 22, brake: 22, brakeMul: 0.85, accel: 7, vTop: 72, grip: 1, downforce: 0 });
   const LIFT = 0.03;         // m above the road (the road mesh sits at +0.02)
   const MODES = ["off", "corner", "full"];
   const KMIN = 1 / 400;      // |k| above this is "a corner" (radius under 400 m)
@@ -160,15 +161,24 @@ window.DrivingLine = (function () {
     return clamp(-k * 170 + (kA + kB) * 85, -0.72, 0.72) * Math.max(0, hw - 0.6);
   }
 
+  /* The speed a corner of curvature k holds, on the envelope the force models share
+     (js/physics/consts.js DOWNFORCE): k·v² = lat·(1 + D·(v/V)²), so v² = lat / (k − lat·D/V²).
+     No root means the wings outgrow the corner before V: flat out. AiDrive.cornerSpeed solves the
+     same equation, but loads with the race; the unit test holds the two equal. D = 0 is a flat cap. */
+  function cornerCap(k, lat, D, V) {
+    const den = k - lat * D / (V * V);
+    return den > 0 ? Math.min(V, Math.sqrt(lat / den)) : V;
+  }
+
   /* Build the strip for `api` — see game.js drivingLineApi() for the shape:
      { id, total, track, sample(s, out), curvature(s), lineAt?(s) → {x, w},
-       latMax, brake, accel, vTop, grip }. Returns the cache; call once per circuit. */
+       latMax, downforce, brake, accel, vTop, grip }. Returns the cache; call once per circuit. */
   function build(api) {
     const L = api.total, n = Math.max(8, Math.round(L / STEP));
     const ds = L / n;
     const D = DEFAULTS;
     const latMax = api.latMax || D.latMax, brake = (api.brake || D.brake) * D.brakeMul, accel = api.accel || D.accel;
-    const vTop = api.vTop || D.vTop, grip = api.grip || D.grip;
+    const vTop = api.vTop || D.vTop, grip = api.grip || D.grip, downforce = api.downforce || D.downforce;
     const v = new Float32Array(n), zone = new Float32Array(n), x = new Float32Array(n);
     const smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 0 };
     // 1. cornering cap and the line's lateral offset, per sample
@@ -176,7 +186,7 @@ window.DrivingLine = (function () {
       const s = i * ds;
       api.sample(s, smp);
       const k = Math.max(Math.abs(api.curvature(s)), 1e-5);
-      v[i] = Math.min(vTop, Math.sqrt(latMax * grip / k));
+      v[i] = cornerCap(k, latMax * grip, downforce, vTop);
       x[i] = lateral(api, s, smp.hw);
     }
     // 2. backward sweep: entering sample i, a car can be at most as fast as it
