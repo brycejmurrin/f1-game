@@ -3529,7 +3529,7 @@ const { buildResults, buildTTResults, buildStandings, buildChampion, quali: qual
 const hud = GameHud.create(G, garageBuild);
 const updateHud = hud.updateHud;
 // Session atmosphere: applyRaceSettings + per-track bias (js/lighting/atmosphere.js).
-const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
+const _atmo = Atmosphere.create(G, garageBuild), applyRaceSettings = _atmo.applyRaceSettings;
 // CAR SETUP panel UI (js/garage/setup-sheet.js, LAZY_GARAGE_SETUP #13680): created on first need, so these
 // five stubs forward. Before the bundle lands no sheet is on screen: a refresh is a no-op, lookRowSpecs is [],
 // and setModelPaint reads false (refused): only the open sheet's own model panes call it, so nothing is dropped.
