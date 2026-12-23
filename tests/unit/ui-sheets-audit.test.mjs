@@ -1598,6 +1598,24 @@ test("results announcements from races quit while the sheet was hidden do not pi
   assert.deepEqual(h.said.map((t) => /HAM/.test(t)), [true], "one announcement, for the sheet shown: " + JSON.stringify(h.said));
 });
 
+test("a race quit while its sheet was hidden is not read over the next TIME TRIAL or CHAMPION sheet (#14475)", () => {
+  for (const next of ["tt", "champion"]) {
+    const h = bootSpoken();
+    const cars = raceOf("VER"); h.G.player = cars[1]; h.G.cars = cars;
+    h.api.buildResults(cars);
+    if (next === "tt") {
+      h.G.records = { acceptedBest: () => 90, acceptedNewRecord: () => false, acceptedPriorBest: () => 90, board: () => [] };
+      h.G.teamById = () => null; h.G.armConfirm = () => false;
+      h.api.buildTTResults();
+    } else {
+      h.G.season = { round: 3, pts: { VER0: 25 }, teamPts: {}, driverCodes: {}, finishes: {} };
+      h.api.buildChampion();
+    }
+    h.show();
+    assert.deepEqual(h.said, [], next + ": nothing from the race");
+  }
+});
+
 test("each driver's tyre-stint disclosure is named for that driver", () => {
   const stints = () => [{ code: "M", laps: 5, lap0: 1, lap1: 5, colour: [1, 1, 1] }];
   const h = bootSpoken();

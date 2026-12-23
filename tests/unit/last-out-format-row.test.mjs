@@ -344,3 +344,35 @@ test("the box hides off the racing phase and when the next race runs standard", 
   assert.equal(h.sb.LastOut.run, null);
   assert.deepEqual([chip(h.dom).hidden, chip(h.dom).last], [true, false], "a standard restart clears box and tint");
 });
+
+// ── #14475 R3: the YOUR RACE card and the finish badge, on the real sheet ──
+/** One settled sheet: the player (grid P6) second, retired for `why` and classified. */
+function sheetOf(why) {
+  const dom = makeDom(), onRace = [];
+  const sb = vm.createContext({ console, document: dom.document, Log: { info() {}, warn() {}, debug() {}, error() {} },
+    GameStore: { store: { get: (k, d) => d, set() {}, subscribe: () => () => {} } }, Career: { objectiveLabel: () => "" },
+    Tracks: { LIST: [], SEASON: [] }, Teams: { POINTS: [25, 18, 15], LIST: [] },
+    Badges: { setNotifier() {}, onRace: (r) => { onRace.push(r); return []; }, labelOf: (id) => id } });
+  sb.window = sb;
+  seedDom(sb);
+  for (const f of ["js/career/season-cal.js", "js/race/race-control.js", "js/ui/results-story.js", "js/race/stewards-report.js",
+    "js/ui/results-coach.js", "js/race/session-entry.js", "js/ui/results-sheet.js"])
+    vm.runInContext(readFileSync(absSrc(f), "utf8").replace(/^const\b/gm, "var"), sb, { filename: absSrc(f) });
+  const cars = ["AAA", "YOU", "CCC"].map((code, i) => ({ driverId: code, code, name: code, team: { id: "r", name: "R", color: [1, 0, 0] },
+    best: Infinity, gridPos: [1, 6, 3][i], isPlayer: i === 1, retired: i > 0, dnf: i > 0 ? why : null, classified: true }));
+  const $ = (id) => dom.byId(id), table = $("results-table");
+  sb.GameResultsSheet.create({ $, cars, player: cars[1], state: "results", seasonMode: false, track: { def: { id: "monza", name: "MONZA" } },
+    els: { results: $("results"), resultsTable: table, resultsTitle: $("results-title"), resNext: $("res-next"), resMenu: $("res-menu") },
+    cssCol: () => "#f00", announce() {} }).buildResults(cars);
+  const card = table.children.find((e) => e.classList.contains("res-personal"));
+  return { card: card.children.map((x) => x.textContent), badge: onRace[0] };
+}
+test("an eliminated P2 reads as P2 on the YOUR RACE card and earns the P2 badge; a mechanical P2 stays DNF", () => {
+  const out = sheetOf("eliminated");
+  assert.equal(out.card[0], "YOUR RACE · P2 · ELIMINATED");
+  assert.equal(out.card[1], "YOU · FROM P6 (▲4)", "the place it earned counts from the grid");
+  assert.deepEqual([out.badge.pos, out.badge.retired], [2, false], "Badges.forRace sees a P2, not a retirement");
+  const dnf = sheetOf("mechanical");
+  assert.equal(dnf.card[0], "YOUR RACE · DNF");
+  assert.equal(dnf.badge.retired, true);
+});

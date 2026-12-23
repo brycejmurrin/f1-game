@@ -198,3 +198,40 @@ test("VM: the live race with LAST OUT on runs 10 cars and the race step eliminat
     assert.ok(run.done);
   } finally { G.lastOut = false; }
 });
+
+// #14475 R4: the elimination end armed no ceremony, so the winner went straight to the sheet.
+async function decided(playerWins) {
+  const A = g.apex, G = g.G;
+  await g.race("monza");
+  A.headless(true); A.go();
+  for (let i = 0; i < 60; i++) A.step(1 / 60, 1);
+  const run = g.sandbox.LastOut.run, rival = G.cars.find((c) => c !== G.player);
+  for (const c of G.cars) if (c !== G.player && c !== rival) G.retireCar(c, "mechanical");
+  // The last elimination is the clock's own: whoever is behind goes out.
+  (playerWins ? rival : G.player).prog -= 5e4;
+  for (let n = 0; G.state === "race" && n < 60 * 45; n++) A.step(1 / 60, 1);
+  assert.equal(G.state, "results"); assert.ok(run.done);
+  return { A, G };
+}
+test("VM: a LAST OUT win by elimination enters the ceremony and the winner drives the cooldown lap", async () => {
+  g.G.lastOut = true;
+  try {
+    const { A, G } = await decided(true);
+    assert.equal(G.player.finPos, 1);
+    assert.equal(A.ceremony().phase, "cooldown");
+    assert.equal(A.ceremony().inputOwner, "player");
+    assert.equal(g.sandbox.document.getElementById("results").hidden, true, "the sheet waits for the ceremony");
+    const from = G.player.prog;
+    G.player.speed = 30;
+    for (let i = 0; i < 30; i++) A.step(1 / 60, 1);
+    assert.ok(G.player.prog > from + 5, `the winner's car moves in the cooldown (${G.player.prog - from} m)`);
+  } finally { g.G.lastOut = false; }
+});
+test("VM: a player eliminated last is P2 and enters the ceremony at parc fermé", async () => {
+  g.G.lastOut = true;
+  try {
+    const { A, G } = await decided(false);
+    assert.equal(G.player.dnf, "eliminated"); assert.equal(G.player.finPos, 2); assert.equal(G.player.classified, true);
+    assert.equal(A.ceremony().phase, "parcFerme");
+  } finally { g.G.lastOut = false; }
+});
