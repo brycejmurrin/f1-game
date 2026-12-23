@@ -274,9 +274,13 @@ const WeatherArc = (function () {
       }
       return a;
     }
-    function endChangeable(keepPlan) {
-      if (base != null && G.raceWeather !== base) G.raceWeather = base;   // the chip's pick, not where the arc ended
+    /** Back to the chip's pick, not where the arc ended. */
+    function dropBase() {
+      if (base != null && G.raceWeather !== base) G.raceWeather = base;
       base = null;
+    }
+    function endChangeable(keepPlan) {
+      dropBase();
       // The plan is the HOST's for the duration of one networked race. Keeping it
       // afterwards made a guest's later SOLO changeable races replay that host's
       // {to, dur} instead of deriving their own from the seed. `keepPlan` is the
@@ -289,8 +293,7 @@ const WeatherArc = (function () {
      *  plan for THIS race is set before startRace runs, and endChangeable()
      *  would throw it away. startChangeable() re-arms after. */
     function restoreBase() {
-      if (base != null && G.raceWeather !== base) G.raceWeather = base;
-      base = null;
+      dropBase();
       arc = null; grooveEnd = null;
     }
     /** The flag, or a quit to the menu: an arc that outlived the race would
@@ -303,6 +306,15 @@ const WeatherArc = (function () {
       const restored = base != null && G.raceWeather !== base;
       endChangeable(keepPlan);
       if (restored && G.track) { Particles.rainShow(false); G.applyRaceSettings(); }
+    }
+
+    /** Swap the live weather out (no argument: the chip's pick, no arc) or back in (what an earlier swap returned).
+     *  Paints nothing: RaceCeremony holds the flag's weather with it while endRace classifies (#14474). */
+    function swapLive(h) {
+      const was = { arc, grooveEnd, w: G.raceWeather };
+      arc = h ? h.arc : null; grooveEnd = h ? h.grooveEnd : null;
+      G.raceWeather = h ? h.w : base ?? was.w;
+      return was;
     }
 
     // ── Dynamic weather progression ─────────────────────────────────────────
@@ -679,7 +691,7 @@ const WeatherArc = (function () {
 
     return {
       setWeatherLive, setTimeOfDay, weather,
-      startArc, tick, syncWetness, wetness, wetnessAt, isWetRoad: isWetAt, isWetAt, seedDrizzle, sectorWetness, dryLine, viewWetness, rainfallAt, viewRainfall, sheltered, rainSectors, planFor, previewPlan, previewArc, startChangeable, endChangeable, restoreBase, endSession,
+      startArc, tick, syncWetness, wetness, wetnessAt, isWetRoad: isWetAt, isWetAt, seedDrizzle, sectorWetness, dryLine, viewWetness, rainfallAt, viewRainfall, sheltered, rainSectors, planFor, previewPlan, previewArc, startChangeable, endChangeable, restoreBase, endSession, swapLive,
       get arc() { return arc; }, set arc(v) { arc = v; grooveEnd = null; if (!arc) setWeatherLive(G.raceWeather); },
       get changeable() { return changeable; }, set changeable(v) { changeable = v; },
       get plan() { return plan; }, set plan(v) { plan = v; },

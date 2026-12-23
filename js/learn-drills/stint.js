@@ -151,6 +151,7 @@ const StintDrill = (function () {
     const form = document.createElement("form");
     form.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:8px 14px;" +
       "width:min(480px,calc(100vw - 64px));margin-top:8px;pointer-events:auto;";
+    form.tabIndex = -1;   // focusable by the keydown handler below, not a Tab stop
     const slopes = form.appendChild(document.createElement("div"));
     const laps = form.appendChild(document.createElement("div"));
     const fuel = slider(slopes, "Fuel effect"), wear = slider(slopes, "Tyre effect");
@@ -179,12 +180,24 @@ const StintDrill = (function () {
     });
     form.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      const onLap = [...cells.values()].includes(e.target), onSlider = e.target === fuel || e.target === wear;
+      // Read per key: PAUSE can be rebound from the pause menu while this form is up. A slider keeps its own keys.
+      const pauses = e.key === "Escape" || (Input.keyBindings().find((a) => a.id === "pause").codes.includes(e.code) &&
+        !(onSlider && /^(Arrow|Home|End|Page)/.test(e.key)));
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
-        cells.get(Number(e.key) || LAPS).click();
-      } else if (e.key === "Enter" && crossing !== undefined) {
+        const cell = cells.get(Number(e.key) || LAPS);
+        if (onLap) cell.focus();   // else Enter would act on the lap button left behind
+        cell.click();
+      } else if (pauses) {
+        // The game's own key handler pauses, but it ignores keys on an INPUT: a slider hands focus to the form first,
+        // and RESUME brings focus back to the form, where the digits and Enter still work.
+        if (onSlider) form.focus();
+        return;
+      } else if (e.key === "Enter" && crossing !== undefined && !(onLap && e.target !== cells.get(crossing))) {
+        // On a lap not yet chosen, Enter is that button's own click. A held Enter must not choose and then submit.
         e.preventDefault();
-        submitPrediction();
+        if (!e.repeat) submitPrediction();
       }
       e.stopPropagation();
     });
@@ -376,7 +389,7 @@ const StintDrill = (function () {
           "Hungaroring, 10 laps, one round per compound.",
           "Set the fuel slope and tyre slope sliders (±2 s/lap).",
           "Set the crossing lap.",
-          "Submit with Enter.",
+          "Submit with REVEAL or Enter.",
         ],
         scoring: "Your medal is your lowest round across the compounds.",
         tiers: { bronze: "Fuel slope negative and tyre slope positive", silver: "Within 50 % and ±2 laps", gold: "Within 25 % and ±1 lap" },

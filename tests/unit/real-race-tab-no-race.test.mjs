@@ -6,12 +6,16 @@
  * 3. A WATCH tapped while the same race's positions load starts the replay
  *    when they land, instead of being dropped.
  *
+ * 4. A year or Grand Prix pick that is loading or failed says so; only a weekend
+ *    that answered without a race says "no race timing" (#14473).
+ *
  * Run: node --test tests/unit/real-race-tab-no-race.test.mjs
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { bootDataRealRace, makeDataTabDom } from "../helpers/data-tab-dom.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -393,4 +397,87 @@ test("WATCH & DRIVE prints weather unavailable instead of DRY when nothing was o
   assert.deepEqual(await paint({ observed: { weather: null, rain: [null, null, null, null] } }), ["WEATHER UNAVAILABLE", "rain data unavailable"]);
   assert.deepEqual(await paint({ observed: { weather: "dry", rain: [null, null, false, null] } }), ["DRY", "no recorded rain overlap"]);
   assert.deepEqual(await paint({ weather: "wet", observed: { weather: "wet", rain: [null, null, true, null] } }), ["WET", "rain overlap"]);
+});
+
+test("a loading or failed picker change never claims the weekend has no race (#14473)", async () => {
+  const f = cachingApi(), waiting = [];
+  const deferred = () => new Promise((resolve, reject) => { waiting.push({ resolve, reject }); });
+  f.api.meetings = deferred;
+  f.api.sessionsForMeeting = deferred;
+  const answer = async (how, value) => { waiting.shift()[how](value); await settle(); };
+  const { D } = load({ F1API: f.api });
+  const ui = dom();
+  const el = (tag, cls, text) => Object.assign(ui.el(tag, cls, text), { classList: { toggle() {} }, removeAttribute() {} });
+  const ctx = vm.createContext({
+    Dom: { el }, DataTabUtils: { clear: ui.clear, openf1Years: () => [2026, 2025] }, F1API: f.api,
+    I18n: { t: (_k, _v, d) => d }, Log: { info() {}, warn() {} }, Date,
+  });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/session-select.js"), "utf8")
+    + ";globalThis.DataSessionSelect = DataSessionSelect;", ctx, { filename: path.join(ROOT, "js/data/session-select.js") });
+  let tab;
+  const picker = ctx.DataSessionSelect.create({
+    state: {}, gen: {}, isOpen: () => true, activeTab: () => "race", cancelRealRace: () => tab.cancel(),
+  });
+  // A picked practice session: its weekend's sessions name the Race to open, so the body is not empty.
+  const practice = { sessionKey: 101, meetingKey: 1, type: "Practice", name: "Practice 1" };
+  Object.assign(picker.sel, { year: 2026, meetingKey: 1, sessionKey: 101, meta: practice, pinned: true });
+  tab = D.create({
+    el, clear: ui.clear, emptyMsg: (t) => el("div", "dh-empty", t), spinner: () => el("div", "dh-spinner"),
+    sel: picker.sel, ensureSession: picker.ensureSession, buildPicker: picker.buildPicker, invalidateOther: picker.invalidateOther,
+    teamChip: (c) => el("span", null, c), fmtDateTime: (v) => String(v), isOpen: () => true, close() {},
+  });
+  const tree = await tab.loadRealRace();
+  let [box, body] = tree.children;
+  const has = (re) => ui.walk(body).some((n) => re.test(n.textContent || ""));
+  const loading = () => ui.walk(body).some((n) => n.cls === "dh-spinner");
+  const NO_RACE = /No race timing published/, FAILED = /Couldn't load race timing/;
+  const gp = ui.walk(box).filter((n) => n.tag === "select")[0];
+  const button = (text) => ui.walk(box).find((n) => n.tag === "button" && n.textContent === text);
+  const meetings = [{ meetingKey: 1, name: "One", dateStart: "2026-03-01" }, { meetingKey: 2, name: "Two", dateStart: "2026-04-01" }];
+  const isLoading = (when) => { assert.ok(loading(), when + ": loading"); assert.ok(!has(NO_RACE) && !has(FAILED), when + ": no verdict yet"); };
+  const isFailed = (when) => { assert.ok(has(FAILED), when + ": the load failure"); assert.ok(!has(NO_RACE) && !loading(), when + ": only the failure"); };
+
+  // Opening asks for the meetings (picker) and the weekend's sessions (body), then the picker's own sessions.
+  const [forA, forB] = waiting.splice(0);
+  for (const w of [forA, forB]) w.resolve([]);
+  await settle();
+  waiting.length = 0;
+
+  gp.value = "2";
+  gp.fire("change");
+  isLoading("a pending GP change");
+  await answer("reject", new Error("offline"));
+  isFailed("a failed GP change");
+  // Leaving and coming back with nothing picked: the new picker loads its lists again.
+  [box, body] = (await tab.loadRealRace()).children;
+  isLoading("a tab reopened after a failed pick");
+  await answer("reject", new Error("offline"));
+  isFailed("a reopened tab whose lists fail");
+  await tab.loadRealRace();
+  const stale = waiting.shift();
+  const again = tab.loadRealRace();
+  stale.reject(new Error("late"));
+  [box, body] = (await again).children;
+  assert.ok(body, "a late failure from the tab just left does not blank the new one");
+  isLoading("a tab reopened over a late failure");
+  await answer("resolve", meetings);
+  isLoading("the reopened tab's sessions still pending");
+  await answer("reject", new Error("offline"));
+  isFailed("the reopened tab's failed sessions");
+  button("RETRY").fire("click");
+  isLoading("a retried GP change");
+  await answer("resolve", []);
+  assert.ok(has(NO_RACE), "a weekend that answered without sessions still says no race timing");
+  assert.ok(!loading() && !has(FAILED));
+
+  button("2025").fire("click");
+  isLoading("a pending year change");
+  await answer("reject", new Error("offline"));
+  isFailed("a failed year change");
+  button("RETRY").fire("click");
+  await answer("resolve", meetings);
+  isLoading("the year's sessions still pending");
+  await answer("resolve", [{ sessionKey: 201, meetingKey: 2, type: "Race", name: "Race", dateStart: "2026-04-01T12:00:00Z" }]);
+  assert.ok(has(NO_RACE), "a race whose timing is not published still says so");
+  assert.ok(!loading() && !has(FAILED));
 });

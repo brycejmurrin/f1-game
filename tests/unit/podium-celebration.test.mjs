@@ -272,6 +272,37 @@ test("podium -> results: a phone or a shedding desktop stops drawing the world, 
   assert.ok(desk.dbg && desk.dbg._resultsCam);
 });
 
+test("podium -> results in the rain: one clean world frame from the podium's camera, then the phone freezes (#14474)", () => {
+  const env = boot({ mobile: true });
+  env.ctx.PerfGov = { tier: () => 0 };
+  const field = threeCars().map((c, i) => ({ s: 0, x: 0, px: i, py: 1, pz: 2, head: 0, speed: 0, ...c }));
+  const G = {
+    session: "race", practice: false, player: field[0], cars: field, dbgCam: null,
+    els: { results: { hidden: true, dataset: {} } }, netPlay: { active: () => false },
+    gfx: { isMobile: true }, cssCol: () => "#f00",
+  };
+  const cam = env.ResultsCam.create(G);
+  let ends = 0;
+  G.wxArc = { swapLive: () => ({}), viewRainfall: () => 1, endSession() { ends++; }, syncWetness() {} };
+  env.ctx.GameAudio = { ...env.ctx.GameAudio, stopRain() {} };
+  const api = env.RaceCeremony.create(G, { resultsCam: () => cam });
+  env.RaceCeremony.want(true);
+  assert.equal(env.RaceCeremony.holdWeather(G, {}), true);
+  api.start(G.cars, {});
+  env.RaceCeremony.showWeather(G);
+  api.seek("podium");
+  api.worldPresented();
+  assert.equal(ends, 0, "the weather outlives every beat");
+  api.skip();
+  assert.equal(ends, 1, "and ends with the sheet");
+  assert.equal(api.needsWorldFrame(), true, "the wet frame is redrawn");
+  assert.equal(cam.live(), true, "from the podium's camera");
+  api.worldPresented();
+  assert.equal(api.needsWorldFrame(), false);
+  assert.equal(cam.live(), false, "then the camera is released");
+  assert.equal(G.dbgCam, null);
+});
+
 test("ceremony keeps a world frame through the podium beat", () => {
   const env = boot();
   const results = { hidden: true, dataset: {} };

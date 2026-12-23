@@ -12,6 +12,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { carDrawVm, runInVm } from "../helpers/car-draw-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const RIG = fs.readFileSync(path.join(ROOT, "js/car/cockpit-rig.js"), "utf8");
@@ -512,4 +513,77 @@ test("mirror fallback and cockpit decal: a not-lost null is retried, not held (#
 test("CarMesh no longer re-exports CockpitRig.wheelFinishPass (#12479 R12)", () => {
   const { CarMesh } = load();
   assert.equal(CarMesh.wheelFinishPass, undefined);
+});
+
+// #14482: a pit stop's first-use uploads belong to the race warm. The real CarDraw and CarWheels over the real
+// CarMesh getters: after the warm and primeRace, the draw a stop makes must create no mesh.
+function primedRace(wearOn = true, coalesce = false) {
+  const { CarMesh, made } = load();
+  const v = carDrawVm({ carMesh: { getCrewMesh: CarMesh.getCrewMesh, getCompoundRing: CarMesh.getCompoundRing } });
+  const { ctx, G, carDraw } = v;
+  runInVm(ctx, "js/physics/tyre-model.js");
+  Object.assign(ctx.CockpitOpts, { wheel: () => "f1", wheelHasScreen: () => true });
+  ctx.Car3D.mirrorLightAnchors = () => [];
+  ctx.Car3D.bodyStyleKey = () => "standard";
+  // Outside a career every tyre row is owned: PitLane.choices is optionRecord over the catalogue.
+  const sets = loadParts().Parts.CATALOG.find((c) => c.id === "tyres").options.map((o) => ctx.TyreModel.optionRecord(o));
+  G.tyres = { on: () => wearOn };
+  G.pits = { choices: (c) => (c === G.player ? sets : []), stopAnim: () => null };
+  v.field((_c, i) => 1000 - 8 * i);
+  for (const c of G.cars) c.tyre = ctx.TyreModel.classRecord("medium");
+  const zero = [], primed = [];
+  G.gfx.coalesce = coalesce;
+  G.gfx.draw = (mesh, m) => { primed.push({ mesh, m: Array.from(m) }); if (Array.from(m).every((x) => x === 0)) zero.push(mesh); };
+  carDraw.warmCarAssets();
+  const warmed = made.length;
+  assert.ok(carDraw.primeRace({ roughness: 0.3 }, false) > 0, "primed");
+  return { v, G, carDraw, made, zero, primed, sets, warmed };
+}
+const BASE = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 4, 1]);
+
+test("after the race warm, no rival's first boxed draw builds its crew mesh, on any team", () => {
+  const { G, carDraw, made, zero, warmed } = primedRace();
+  const crews = made.filter((m) => m._crewPeople);
+  assert.equal(crews.length, new Set(G.cars.map((c) => c.team)).size, "one crew per team");
+  assert.ok(crews.every((m) => m.id < warmed), "built by the warm, not on the prime's rendered frame");
+  for (const m of crews) assert.equal(zero.filter((z) => z === m).length, 1, "each primed once at the zero matrix");
+  const before = made.length;
+  for (const c of G.cars) {
+    if (c.isPlayer) continue;
+    c.pitState = "box";
+    assert.equal(carDraw.drawPitCrew(c, BASE, {}), true, c.team.id + ": the crew draws");
+  }
+  assert.equal(made.length, before, "no createMesh on a rival's stop");
+});
+
+test("after primeRace, fitting any catalogue tyre set builds no stripe", () => {
+  const { v, G, carDraw, made, sets } = primedRace();
+  const ai = new Set(Object.values(v.ctx.TyreModel.AI_CLASS).map((r) => String(r.colour)));
+  assert.ok(sets.filter((r) => !ai.has(String(r.colour))).length > 5, "the catalogue holds colours no AI class wears");
+  const before = made.length;
+  let stripes = 0;
+  G.gfx.draw = (mesh) => { if (made.includes(mesh)) stripes++; };
+  for (const r of sets) { G.player.tyre = r; carDraw.drawPlayerWheels(G.player, BASE, 1 / 60, {}); }
+  assert.equal(stripes, sets.length * 4, "a stripe on each wheel, every set");
+  assert.equal(made.length, before, "no createMesh after the fit");
+});
+
+test("TYRE WEAR off: no stop can change the set, so the catalogue stripes are not primed", () => {
+  assert.ok(primedRace(false).made.length < primedRace().made.length);
+});
+
+// TLX coalesces the stripes into one run per (mesh, determinant sign); a zero matrix built the run no wheel uses.
+test("a coalescing backend primes each stripe with the handedness the wheels draw it at", () => {
+  const { G, carDraw, made, primed, sets } = primedRace(true, true);
+  const mirrored = (w) => w[0] * (w[5] * w[10] - w[6] * w[9]) - w[4] * (w[1] * w[10] - w[2] * w[9]) + w[8] * (w[1] * w[6] - w[2] * w[5]) < 0;
+  const seen = new Set(primed.filter((p) => mirrored(p.m)).map((p) => p.mesh));
+  const car = Float32Array.from(BASE); car[0] = -1;   // the car basis is a reflection (det -1)
+  let stripes = 0;
+  G.gfx.draw = (mesh, m) => {
+    if (!made.includes(mesh)) return;
+    stripes++;
+    assert.ok(mirrored(m) && seen.has(mesh), "the run this stripe draws from was primed");
+  };
+  for (const r of sets) { G.player.tyre = r; carDraw.drawPlayerWheels(G.player, car, 1 / 60, {}); }
+  assert.equal(stripes, sets.length * 4);
 });

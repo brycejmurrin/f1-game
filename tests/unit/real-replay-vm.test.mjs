@@ -18,6 +18,22 @@ const { createGame } = require("../../tools/lib/game-vm.cjs");
 import { ROOT, FIXTURE, host, scriptIn, line, transportReplay, watchEnvironment } from "../helpers/real-replay-fixtures.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
+/** #14477 W7: each car's whole body is clear of the racing surface, inside the barrier and out of the pit lane. */
+function offTheRoad(g, cars) {
+  const Tracks = vm.runInContext("Tracks", g.ctx), { track } = g.G, half = vm.runInContext("ContactGeometry", g.ctx).HALF_WIDE;
+  const p = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 0 };
+  assert.ok(cars.length > 15, "untraced cars: " + cars.length);
+  for (const c of cars) {
+    Tracks.sample(track, c.s, p);
+    const where = `${c.code} s=${c.s.toFixed(0)} x=${c.x.toFixed(2)} hw=${p.hw.toFixed(2)}`;
+    assert.ok(Math.abs(c.x) - half >= p.hw, "off the racing surface: " + where);
+    assert.ok(Math.abs(c.x) < Tracks.wallAt(track, c.s, Math.sign(c.x)), "inside the barrier: " + where);
+    const lane = Tracks.pitLaneAt(track, c.s);
+    if (lane) assert.ok(Math.abs(c.x - lane.centre) > 2 * half, "clear of a car in the pit lane: " + where);
+    assert.ok(Math.abs(Math.hypot(c.px - p.p[0], c.pz - p.p[2]) - Math.abs(c.x)) < 0.05, "the drawn position moved too: " + where);
+  }
+}
+
 test("an unplayable WATCH never starts a human race", async () => {
   const g = await createGame({ track: "baku", carMeshes: false });
   try {
@@ -161,6 +177,7 @@ test("WATCH: the field becomes puppets on the countdown frame, the camera on the
     const by = (code) => G.cars.find((c) => c.code === code);
     assert.ok(RR.replay().owns(by("RUS")) && RR.replay().owns(by("LEC")) && RR.replay().owns(by("HAM")), "every car is the replay's");
     assert.ok(by("HAM").retired, "a car with no data is parked");
+    offTheRoad(g, G.cars.filter((c) => !["RUS", "LEC", "STR"].includes(c.code)));
     g.apex.go();
     g.step(60);   // one second of the race at 1x
     st = RR.status();
@@ -599,5 +616,40 @@ test("follow() answers with the driver a remapped seat wears, as status().follow
   assert.equal(replay.follow(1), "BBB", "the real driver's code, not the seat's roster code");
   assert.equal(replay.status().follow, "BBB");
   assert.equal(replay.follow(-1), replay.status().follow, "follow(-1) agrees with status() too");
+  replay.stop();
+});
+
+test("a HIGHLIGHTS seek past the last item plays the recording on to its end instead of ending it (#14477 W8)", () => {
+  const { replay, options } = transportReplay({}, { completeSubject: true });
+  options.script.passes = [{ t: 5, lap: 1, by: 2, over: 1, pos: 1 }];
+  options.traces.cars = { 1: line(0, 50, 0, 0, 60), 2: line(0, 45, 0, 0, 60) };
+  replay.start({ ...options, reel: true });
+  replay.seek(40); replay.tick(0.1); replay.tick(0.1);
+  assert.equal(replay.status().finished, false, "a scrub never ends the replay");
+  assert.ok(Math.abs(replay.status().T - 40.2) < 0.01, "it plays on from where the viewer let go");
+  const shot = replay.status().broadcast.cuts;
+  replay.tick(15); replay.tick(0.1);
+  assert.ok(replay.status().broadcast.cuts > shot, "the TV director cuts the rest: no reel item is left to");
+  replay.seek(5); replay.tick(0.1);
+  assert.equal(replay.status().finished, false, "scrubbing back returns to the reel");
+  replay.tick(20);
+  assert.equal(replay.status().finished, true, "playback past the last hold still finishes the reel");
+  replay.start({ ...options, reel: true });
+  replay.seek(59); replay.tick(20);
+  assert.equal(replay.status().finished, true, "playback reaching the end of the recording finishes");
+  replay.stop();
+});
+
+test("WATCH from lap N starts there when the winner's lap start is missing (#14477 W9)", () => {
+  const { replay, options, drivers } = transportReplay();
+  const starts = Array.from({ length: 12 }, (_, i) => i * 10), without = (...laps) => starts.map((t, i) => laps.includes(i + 1) ? null : t);
+  options.script.laps = 12;
+  options.traces.cars = { 1: line(0, 100, 0, 0, 120), 2: line(0, 95, 0, 0, 120) };
+  const from10 = (a, b) => { drivers[0].lapStart = a; drivers[1].lapStart = b; replay.start({ ...options, startLap: 10 }); return replay.status().T; };
+  assert.equal(from10(starts, starts.map((t) => t + 1)), 90, "the winner's own start wins");
+  assert.equal(from10(without(10), starts.map((t) => t + 1)), 91, "another driver's start of that lap");
+  assert.equal(from10(without(9, 10), without(9, 10)), 90, "between the neighbouring laps");
+  assert.equal(from10(without(10, 11, 12), without(10, 11, 12)), 80, "the last lap the feed has");
+  assert.equal(from10([], []), 0, "no lap starts at all: lights out");
   replay.stop();
 });

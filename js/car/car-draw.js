@@ -882,6 +882,7 @@ const CarDraw = (function () {
     // phones, uploaded) — hundreds of ms landing on the lights animation. The same
     // keys the per-car draw uses (queueCarDecals / teamBodyMesh / playerBodyMesh),
     // so the caches simply hit; the cost joins the load stall instead.
+    const drawsField = (casters) => casters || typeof V.gfx?.mirrorBegin === "function";   // a real backend, not an inert stub
     function warmCarAssets() {
       if (carModelBuf) return;   // a GLB body is one piece with no procedural build to warm
       const at = performance.now();
@@ -896,9 +897,7 @@ const CarDraw = (function () {
       // present — see tools/lib/game-vm.cjs). game-vm's inert gfx omits
       // mirrorBegin on purpose (and has no casters); a real backend always
       // exposes the mirror API even when the HUD mirror is off.
-      const gfx = V.gfx || {};
-      const lodWarm = FieldLod.on && !V.headlessMode &&
-        !!(casters || typeof gfx.mirrorBegin === "function");
+      const lodWarm = FieldLod.on && !V.headlessMode && drawsField(casters);
       const sliced = carWarmSliceOn();
       for (let i = 0; i < G.cars.length; i++) {
         const c = G.cars[i];
@@ -1019,6 +1018,7 @@ const CarDraw = (function () {
         }
       }
     }
+    const crewOf = (c) => c?.team && CarMesh.getCrewMesh(c.team.color);   // a rival's still pit crew (#14482)
     // Wheel extras and compound rings the per-car draw mints on first sight —
     // one-shot after the field warm so green flag does not grow geoLive (D·DP3).
     // Not inside warmCarPhase (D·DP1 owns that).
@@ -1035,18 +1035,15 @@ const CarDraw = (function () {
           if (me) warmFlaps(me);
         } catch (e) { Log.warn("gfx", "player flap mesh warm failed", e); }
         try {
-          getBrakeRing(); getSpinDisc();
+          getBrakeRing(); getSpinDisc(); (cars || G.cars).forEach(crewOf);
           if (typeof TyreModel !== "undefined" && TyreModel.AI_CLASS) {
-            for (const k of Object.keys(TyreModel.AI_CLASS)) {
-              const rec = TyreModel.AI_CLASS[k];
-              if (rec && rec.colour) getCompoundRing(rec.colour);
-            }
+            for (const rec of Object.values(TyreModel.AI_CLASS)) if (rec?.colour) getCompoundRing(rec.colour);
           }
         } catch (e) { Log.warn("gfx", "wheel-extra mesh warm failed", e); }
         // Finite cockpit / rear-light LCDs the opening stretch otherwise mints as
         // gear, speed, LED and throttle/brake states appear.
         try {
-          if (typeof CarMesh.getBoostFlame === "function") CarMesh.getBoostFlame();
+          CarMesh.getBoostFlame?.();
           getErsBar(); getOtLamp(false); getOtLamp(true);
           for (let g = 0; g <= 9; g++) getGearDigit(g);
           for (let d = 0; d <= 9; d++) getSpeedDigit(d);
@@ -1096,8 +1093,8 @@ const CarDraw = (function () {
       if (!carWarmSliceOn()) { warmCarAssets(); return true; }
       const at = performance.now(), budget = sliceMs > 0 ? sliceMs : 8;
       _mirrorWarmAllowed = mirrorWarmPolicy();
-      const casters = shadowCastersWanted(), gfx = V.gfx || {};
-      const lodWarm = FieldLod.on && !V.headlessMode && !!(casters || typeof gfx.mirrorBegin === "function");
+      const casters = shadowCastersWanted();
+      const lodWarm = FieldLod.on && !V.headlessMode && drawsField(casters);
       const cars = G.cars.slice();
       // opts.deferRear: a car more than one slot behind the player (gridUp's gridPos, 1-based) defers its atlas
       // upload and caster to the lights (the queue above). The player and the cars it sees first stay eager.
@@ -1211,7 +1208,7 @@ const CarDraw = (function () {
       // AND THE LAUNCH'S FIELD-LOD SET (perf hunt 4 F3.3, apex26.carWarmSlice): every
       // rival's planted wheels and flap solve (~20-135 ms per recipe, memoised), a step
       // each after the bodies, under warmCarAssets' lodWarm gate — race entry then hits.
-      const lodPrep = carWarmSliceOn() && FieldLod.on && !!(casters || typeof V.gfx.mirrorBegin === "function");
+      const lodPrep = carWarmSliceOn() && FieldLod.on && drawsField(casters);
       const plan = lodPrep ? steps.concat(field.filter(c => !c.isPlayer).map(c => ({ lod: c }))) : steps;
       let cpuMs = 0, maxCpuMs = 0, yields = 0, sliceAt = performance.now();
       const t0 = sliceAt;
@@ -1492,14 +1489,14 @@ const CarDraw = (function () {
     const _primeWheelOpts = { roughness: 0.55, metalness: 0.30, specular: 0.45, emissive: 0, doubleSided: true };
     function primeRace(paint, night) {
       if (!_primeArmed || carModelBuf || !G.cars || !G.cars.length) return 0;
-      const gfx = V.gfx, held = !!((gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()));
+      const gfx = V.gfx, held = !!(gfx.warming?.() || gfx.warmQueued?.());
       // Prime each warm-held present, stop at the first free one (no warm: prime it).
       if (!held && _primeArmed === 2) { _primeArmed = 0; return 0; }
       _primeArmed = held ? 2 : 0;
       const Z = _primeZ; let n = 0;
-      if (typeof gfx.primeChunkMerge === "function") gfx.primeChunkMerge();
+      gfx.primeChunkMerge?.();
       if (typeof Particles !== "undefined" && Particles.armPrime) Particles.armPrime();
-      const d = (mesh, opts) => { if (mesh) { gfx.draw(mesh, Z, opts); n++; } };
+      const d = (mesh, opts, m = Z) => { if (mesh) { gfx.draw(mesh, m, opts); n++; } };
       // gear x1, speed x3 places
       for (let k = 0; k <= 9; k++) { d(getGearDigit(k), _rigFx); for (let j = 0; j < 3; j++) d(getSpeedDigit(k), _rigFx); }
       const ws = CockpitOpts.wheel();
@@ -1507,8 +1504,8 @@ const CarDraw = (function () {
       d(getErsBar(), _rigFx); _rigFxA.alpha = 0.75; d(getErsBar(), _rigFxA);
       d(getOtLamp(false), _rigFx); _rigFxA.alpha = 0.7; d(getOtLamp(true), _rigFxA);
       for (const a of [0.6, 1]) { _ersLightOpts.alpha = a; d(pin(CarMesh.getErsLight()), _ersLightOpts); }
-      if (typeof CarMesh.primeWheelExtras === "function") { CarMesh.primeWheelExtras(Z); n += 9; }
-      if (ws === "retro" && typeof CarMesh.primeRetroDigits === "function") { CarMesh.primeRetroDigits(Z); n += 40; }
+      if (CarMesh.primeWheelExtras) { CarMesh.primeWheelExtras(Z); n += 9; }
+      if (ws === "retro" && CarMesh.primeRetroDigits) { CarMesh.primeRetroDigits(Z); n += 40; }
       if (paint) {
         const co = coOpt(paint), cars = G.cars;
         if (gfx.coalesce === true) { CarMesh.queueRearLights(_primeMirror, 1); n++; }   // flushed after this frame's car loop
@@ -1523,8 +1520,11 @@ const CarDraw = (function () {
         const rings = new Map(), AI = typeof TyreModel !== "undefined" && TyreModel.AI_CLASS;
         const ring = (col, n) => { const k = String(col), r = rings.get(k); if (!r) rings.set(k, { col, n }); else r.n = Math.min(cars.length, r.n + n); };
         if (AI) for (const k in AI) if (AI[k].colour) ring(AI[k].colour, cars.length);
-        for (const c of cars) if (c && c.tyre && c.tyre.colour) ring(c.tyre.colour, 1);
-        for (const r of rings.values()) { const m = getCompoundRing(r.col); for (let k = 0; k < r.n * 4; k++) d(m, wo); }
+        for (const c of cars) if (c?.tyre?.colour) ring(c.tyre.colour, 1);
+        // Any set the player's stop can fit (#14482).
+        if (G.pits && G.player && G.tyres?.on()) for (const r of G.pits.choices(G.player)) ring(r.colour, 1);
+        for (const r of rings.values()) { const m = getCompoundRing(r.col); for (let k = 0; k < r.n * 4; k++) d(m, wo, gfx.coalesce === true ? _primeMirror : Z); }   // the run the wheels use, as the rear lights
+        for (const m of new Set(cars.map(crewOf))) d(m, _primeWheelOpts);
         const fw = FieldLod.on ? getFarWheels() : null;
         for (let i = 0; i < cars.length; i++) {
           const c = cars[i];
@@ -1532,7 +1532,8 @@ const CarDraw = (function () {
           const pt = paintTeam(c);   // as the race loop draws it (#5037)
           if (gfx.drawShadow) { gfx.drawShadow(Z, 2.4, 5.8); n++; }
           if (gfx.drawMark) { gfx.drawMark(Z, 1, 1); n++; }
-          queueCarDecals(pt, Z, carDecalNum(c.team, c), false, !!c.isPlayer, c.isPlayer ? null : c.visualSetup, c.isPlayer ? null : c.visStamp); n++;
+          const su = c.isPlayer ? null : c.visualSetup, st = c.isPlayer ? null : c.visStamp;
+          queueCarDecals(pt, Z, carDecalNum(c.team, c), false, !!c.isPlayer, su, st); n++;
           _ringOpts.emissive = 0; _ringOpts.alpha = 0.5;
           for (let k = 0; k < 4; k++) d(getSpinDisc(), _ringOpts);
           // Brake ring per wheel (both blend keys) + after-fire flame: else minted at the first hard stop (#6438).
@@ -1542,7 +1543,7 @@ const CarDraw = (function () {
           // Rear-light set and mirror lamps, once per car as game.js draws them (#6665: geometry #494-#496, built and
           // first drawn mid-race the moment more cars lit up than ever before).
           CarMesh.drawRearLights(Z, 1); n++;
-          const mSt = teamDecalState(pt, c.isPlayer, c.isPlayer ? null : c.visualSetup, c.isPlayer ? null : c.visStamp), cm = mSt.parts && mSt.parts._visual && mSt.parts._visual.cockpit;
+          const mSt = teamDecalState(pt, c.isPlayer, su, st), cm = mSt.parts?._visual?.cockpit;
           if (Car3D.mirrorLightAnchors) { CarMesh.drawMirrorLights(Z, Car3D.mirrorLightAnchors(Car3D.bodyStyleKey(c.team.id, livOf(pt).bodyStyle), cm && cm.mirror)); n++; }
           if (c.isPlayer) continue;
           if (_sharedRivalBody) d(sharedRivalBodyMesh(false, c), co);

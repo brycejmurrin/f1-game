@@ -400,6 +400,25 @@ const RealReplay = (function () {
     return { fit, byNum: out, width: widthMap(track.total, [...out.values()]) };
   }
 
+  /** The clock at the start of real lap n: the winner's, else the field's first car to start it, else
+   *  between the nearest laps the feed does have (OpenF1 can omit a lap row or its date_start); null with none. */
+  function lapStartAt(script, n) {
+    const drivers = script.drivers || [], lead = drivers.find((d) => d.pos === 1) || drivers[0];
+    const own = lead && Array.isArray(lead.lapStart) ? lead.lapStart[n - 1] : null;
+    if (own != null) return own;
+    const first = (lap) => {
+      let t = Infinity;
+      for (const d of drivers) { const v = Array.isArray(d.lapStart) ? d.lapStart[lap - 1] : null; if (v != null && v < t) t = v; }
+      return t;
+    };
+    let lo = n, hi = n;
+    while (lo > 1 && first(lo) === Infinity) lo--;
+    while (hi < (script.laps | 0) && first(hi) === Infinity) hi++;
+    const a = first(lo), b = first(hi);
+    if (a === Infinity) return b === Infinity ? null : b;
+    return b === Infinity || hi === lo ? a : a + (b - a) * (n - lo) / (hi - lo);
+  }
+
   // ── The engine ────────────────────────────────────────────────────────────
   function create(G, deps) {
     const { photoState } = deps;
@@ -413,7 +432,7 @@ const RealReplay = (function () {
     // What it reads each frame — one object for the run, the lists computed only when asked.
     const bcState = {
       get script() { return run.script; }, get T() { return run.T; }, get speed() { return run.speed; },
-      get list() { return run.list; }, get reel() { return !!run.reel; }, get follow() { return run.follow; },
+      get list() { return run.list; }, get reel() { return !!run.reel && !run.reelDone; }, get follow() { return run.follow; },
       get followNum() { const f = run.follow && run.cars.get(run.follow); return f ? f.num : null; },
       nameOf: (car) => run.cars.get(car)?.d?.name,
       kphOf: (car) => run.cars.get(car)?.traceKph,
@@ -455,11 +474,10 @@ const RealReplay = (function () {
       });
       const events = reelFor(list), reel = o.reel && events.length ? events : null;
       let T = 0;
-      const lead = (script.drivers || []).find((d) => d.pos === 1) || (script.drivers || [])[0];
-      if (o.startLap > 1 && lead && Array.isArray(lead.lapStart) && lead.lapStart[o.startLap - 1] != null) T = lead.lapStart[o.startLap - 1];
+      if (o.startLap > 1) T = lapStartAt(script, o.startLap) ?? 0;
       if (reel && reel.length) T = reel[0].t - LEAD_S;
       T = clamp(T, startT, duration);
-      run = { script, cars, T, speed: o.rate > 0 ? clamp(o.rate, SPEEDS[0], SPEEDS[SPEEDS.length - 1]) : 1, paused: false, follow: null, reel, reelIdx: 0, deferredHighlight: null, cutItem: null, list, eventCursor: eventCursor(list, T), fit: built.fit, width: built.width, posed: [], finished: false, onKey: null };
+      run = { script, cars, T, speed: o.rate > 0 ? clamp(o.rate, SPEEDS[0], SPEEDS[SPEEDS.length - 1]) : 1, paused: false, follow: null, reel, reelIdx: 0, reelDone: false, deferredHighlight: null, cutItem: null, list, eventCursor: eventCursor(list, T), fit: built.fit, width: built.width, posed: [], finished: false, onKey: null };
       run.startT = startT; run.duration = duration; run.events = events; run.onTimeline = o.onTimeline;
       run.savedCamera = G.camMode;
       run.cameraOwner = {};
@@ -596,6 +614,7 @@ const RealReplay = (function () {
         if (highlight) run.cutItem = null;
         const i = k >= 0 ? k : run.reel.findIndex((h) => h.t + HOLD_S >= T);
         run.reelIdx = i < 0 ? Math.max(0, run.reel.length - 1) : i;
+        run.reelDone = i < 0;   // scrubbed past the last item: the recording plays on to its end, cut by the TV director
         // A scrub keeps its clock but cuts to the item ahead, so its event is on camera (#2196).
         if (!highlight && i >= 0) highlight = run.reel[i];
       }
@@ -753,12 +772,29 @@ const RealReplay = (function () {
       c.speed = 0;
       if (typeof PhysicsConsts !== "undefined" && PhysicsConsts.IDLE_RPM > 0) c.rpm = PhysicsConsts.IDLE_RPM;
     }
+    // A car with no positions leaves its grid slot, or the field drives through it every lap: off the road beside
+    // it, away from the pit lane where that side has room, else on the verge between the road and the lane
+    // (a few street slots there have under a car's width to spare to the lane).
+    function parkOffRoad(c) {
+      const track = G.track;
+      if (!track.barR) return;   // a test stub track has no walls to park against
+      Tracks.sample(track, c.s, smp);
+      const lane = Tracks.pitLaneAt(track, c.s), laneSide = lane ? Math.sign(lane.centre) : 0;
+      const verge = smp.hw + ContactGeometry.HALF_WIDE + 0.1, room = (sd) => Tracks.wallAt(track, c.s, sd) - 0.6;
+      let side = laneSide ? -laneSide : c.x >= 0 ? 1 : -1;
+      if (room(side) < verge && room(-side) > room(side)) side = -side;
+      const x = side * clamp(side === laneSide ? verge : Math.max(verge, room(side) - 1), 0, Math.max(0, room(side)));
+      const rl = Math.hypot(smp.r[0], smp.r[2]) || 1;
+      c.x = c.xVis = c.rPrevX = x; c.rPrevS = c.s;
+      c.px = c.rPrevPx = smp.p[0] + smp.r[0] / rl * x; c.pz = c.rPrevPz = smp.p[2] + smp.r[2] / rl * x;
+      c.head = c.rPrevHead = Math.atan2(smp.t[0], smp.t[2]);
+    }
     /** Pose every car at the clock. */
     function pose(discontinuous) {
       const track = G.track, total = track.total, posed = run.posed;
       let n = 0;
       for (const [c, f] of run.cars) {
-        if (!f.tr) { if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dns ? "dns" : f.d && f.d.dnf ? "dnf" : null); idle(c); } continue; }
+        if (!f.tr) { if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dns ? "dns" : f.d && f.d.dnf ? "dnf" : null); idle(c); parkOffRoad(c); } continue; }
         sampleAt(f.tr, run.T, at, f);
         f.cameraSpeed = Number.isFinite(at.speed) ? at.speed : 0;
         f.traceKph = at.speedKnown ? at.speed * 3.6 : undefined;
@@ -879,7 +915,7 @@ const RealReplay = (function () {
       fire();
       recoverSubject(true);
       if (bc) bc.tick(dt, bcState);
-      if (run.reel) {
+      if (run.reel && !run.reelDone) {
         const h = run.reel[run.reelIdx];
         if (!h || run.T > Math.min(run.duration, h.t + HOLD_S)) advanceReel();
         return;

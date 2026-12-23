@@ -190,12 +190,27 @@ test("#8338: LearnDoor delegates registration to DrillRegistry.ensureDefined onl
 
 // #10220: three throw paths in the drill hosts.
 const TSETUP = { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "calm" };
-function registryHost(defs) {
-  const { ctx } = load(["js/learn-drills/registry.js"], { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
+function registryHost(defs, globals = {}) {
+  const { ctx } = load(["js/learn-drills/registry.js"], { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} }, ...globals });
   for (const d of defs) ctx.DrillRegistry.define({ lesson: d.id, setup: TSETUP, begin: () => true, score() {}, ...d });
   const { G } = makeG({ raceDirtyAir: "x" });
-  return { G, host: ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {}, reopenLesson() {} }) };
+  return { G, cardUp: () => ctx.DrillRegistry.cardUp(), host: ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {}, reopenLesson() {} }) };
 }
+
+test("#14490: a card action (DRIVE OUT-LAP) takes the result down with the card, so the race is not held for it", () => {
+  let port, next, ran = 0;
+  const DrillCard = { medalOf: () => "gold", record: () => ({ row: null }), hide() {}, show(r, actions) { next = actions.next; } };
+  const { host, cardUp } = registryHost([{ id: "a", begin: (_, p) => { port = p; return true; } }], { DrillCard });
+  assert.equal(cardUp(), false, "no drill");
+  assert.ok(host.launch("a") && host.begin());
+  assert.equal(cardUp(), false, "no result yet");
+  port.result({ value: 1, unit: "of 3" }, { label: "DRIVE OUT-LAP", run: () => { ran++; } });
+  assert.equal(cardUp(), true);
+  next.run();
+  assert.deepEqual([ran, cardUp(), host.state().result], [1, false, null]);
+  next.run();
+  assert.equal(ran, 1, "a detached card's button does nothing");
+});
 
 test("#10220 L1: a throwing restore still clears the drill, so a second launch() succeeds", () => {
   let undos = 0;

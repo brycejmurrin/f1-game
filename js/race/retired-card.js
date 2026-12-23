@@ -6,8 +6,9 @@ var RetiredCard = (function () {
 
   // The pure rule. A solo Grand Prix (not a room, not WATCH, not a lone lap)
   // whose player can leave the remaining field to the classification rules.
+  // A LEARN medal card has the screen to itself: its buttons decide what follows (#14490).
   function wanted(v) {
-    if (!v || v.state !== "race" || v.session !== "race" || v.net || v.watch || v.timeTrial) return false;
+    if (!v || v.drillCard || v.state !== "race" || v.session !== "race" || v.net || v.watch || v.timeTrial) return false;
     const p = v.player;
     return !!(p && RaceControl.isOut(p) && !v.pending);
   }
@@ -77,7 +78,7 @@ var RetiredCard = (function () {
   }
 
   function tick(v) {
-    lastTick = typeof performance !== "undefined" ? performance.now() : Date.now();
+    lastTick = performance.now();
     show(wanted(v), v.player?.finished);
   }
 
@@ -88,6 +89,7 @@ var RetiredCard = (function () {
     view.state = G.state; view.session = G.session; view.timeTrial = !!G.timeTrial;
     view.net = !!(G.netPlay && G.netPlay.active()); view.watch = RealRace.watching(G); view.player = G.player;
     view.pending = !!(G.player && (G.player.finished || G.player.retired) && G.cars && RaceControl.finishPending(G.cars, G.raceT, G.lapsTarget, G.realRace.raceT0()));
+    view.drillCard = typeof DrillRegistry !== "undefined" && DrillRegistry.cardUp();   // LAZY_LEARN; never G.drills(), which would make the host
     tick(view);
   }
 
