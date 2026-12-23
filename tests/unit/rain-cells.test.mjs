@@ -286,7 +286,7 @@ test("a dry-start local shower's tyre forecasts are built at the race start, wit
     assert.equal(pays(tread, want - Math.abs(want) * 1e-15), true, `tread ${tread}: no gain below ${want}`);
   }
 
-  // A mid-race re-target carries no cell, so it is never priced and startArc must not build a forecast for it.
+  // A mid-race re-target carries no cell, so pit-strategy.js never prices it: startArc has no forecast to build.
   b.G.state = "race";
   b.at(60);
   const next = b.wa.startArc("rain", "dry", 90);
