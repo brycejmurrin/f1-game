@@ -531,22 +531,31 @@ function primedRace(wearOn = true, coalesce = false) {
   G.pits = { choices: (c) => (c === G.player ? sets : []), stopAnim: () => null };
   v.field((_c, i) => 1000 - 8 * i);
   for (const c of G.cars) c.tyre = ctx.TyreModel.classRecord("medium");
-  const zero = [], primed = [];
+  const primed = [], pinned = [];
+  G.gfx.pinMesh = (m) => { pinned.push(m); };
   G.gfx.coalesce = coalesce;
-  G.gfx.draw = (mesh, m) => { primed.push({ mesh, m: Array.from(m) }); if (Array.from(m).every((x) => x === 0)) zero.push(mesh); };
+  G.gfx.draw = (mesh, m) => { primed.push({ mesh, m: Array.from(m) }); };
   carDraw.warmCarAssets();
   const warmed = made.length;
   assert.ok(carDraw.primeRace({ roughness: 0.3 }, false) > 0, "primed");
-  return { v, G, carDraw, made, zero, primed, sets, warmed };
+  return { v, G, carDraw, made, primed, pinned, sets, warmed };
 }
+const mirrored = (w) => w[0] * (w[5] * w[10] - w[6] * w[9]) - w[4] * (w[1] * w[10] - w[2] * w[9]) + w[8] * (w[1] * w[6] - w[2] * w[5]) < 0;
 const BASE = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 4, 1]);
 
 test("after the race warm, no rival's first boxed draw builds its crew mesh, on any team", () => {
-  const { G, carDraw, made, zero, warmed } = primedRace();
+  const { G, carDraw, made, primed, pinned, warmed } = primedRace();
   const crews = made.filter((m) => m._crewPeople);
   assert.equal(crews.length, new Set(G.cars.map((c) => c.team)).size, "one crew per team");
   assert.ok(crews.every((m) => m.id < warmed), "built by the warm, not on the prime's rendered frame");
-  for (const m of crews) assert.equal(zero.filter((z) => z === m).length, 1, "each primed once at the zero matrix");
+  // #14543: a stop draws the crew through the car's reflected basis, and three keys a pipeline on the determinant
+  // sign. TLX prunes a wrapper idle for 600 s, so a late first stop needs the prime's one pinned.
+  for (const m of crews) {
+    const p = primed.filter((x) => x.mesh === m);
+    assert.equal(p.length, 1, "each primed once");
+    assert.ok(mirrored(p[0].m), "at a negative-determinant matrix");
+    assert.equal(pinned.filter((x) => x === m).length, 1, "and pinned, once, against the idle prune");
+  }
   const before = made.length;
   for (const c of G.cars) {
     if (c.isPlayer) continue;
@@ -575,7 +584,6 @@ test("TYRE WEAR off: no stop can change the set, so the catalogue stripes are no
 // TLX coalesces the stripes into one run per (mesh, determinant sign); a zero matrix built the run no wheel uses.
 test("a coalescing backend primes each stripe with the handedness the wheels draw it at", () => {
   const { G, carDraw, made, primed, sets } = primedRace(true, true);
-  const mirrored = (w) => w[0] * (w[5] * w[10] - w[6] * w[9]) - w[4] * (w[1] * w[10] - w[2] * w[9]) + w[8] * (w[1] * w[6] - w[2] * w[5]) < 0;
   const seen = new Set(primed.filter((p) => mirrored(p.m)).map((p) => p.mesh));
   const car = Float32Array.from(BASE); car[0] = -1;   // the car basis is a reflection (det -1)
   let stripes = 0;
@@ -586,4 +594,18 @@ test("a coalescing backend primes each stripe with the handedness the wheels dra
   };
   for (const r of sets) { G.player.tyre = r; carDraw.drawPlayerWheels(G.player, car, 1 / 60, {}); }
   assert.equal(stripes, sets.length * 4);
+});
+
+// #14543: TLX holds CO_CAP instances per run; past it the frame's own wheels fall back to one draw each.
+test("the prime and the whole field's wheels fit one coalesced run per stripe", () => {
+  const cap = 128;   // js/render/three/tlx.js CO_CAP
+  const { G, carDraw, made, primed } = primedRace(true, true);
+  const count = new Map();
+  const add = (mesh) => count.set(mesh, (count.get(mesh) || 0) + 1);
+  for (const p of primed) add(p.mesh);
+  const field = new Map();
+  G.gfx.draw = (mesh) => { if (made.includes(mesh)) { add(mesh); field.set(mesh, (field.get(mesh) || 0) + 1); } };
+  for (const c of G.cars) carDraw.drawPlayerWheels(c, BASE, 1 / 60, {});   // every car on mediums: the fullest run
+  assert.equal(Math.max(...field.values()), G.cars.length * 4, "one stripe carries the field");
+  for (const [mesh] of field) assert.ok(count.get(mesh) <= cap, count.get(mesh) + " instances in a run of " + cap);
 });
