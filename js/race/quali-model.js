@@ -400,13 +400,16 @@ const Quali = (function () {
           ? SeasonCal.luckSeed(G.season, G.simSeed()) : G.simSeed();
       const real = drivenMap(driven);
 
+      // The tread a car is graded on is the one it races. A garage slick (the player, a MY TEAM mate) gets the weather's
+      // tread, which the race fits at the lights (TyreModel's startRecord, #5251, #14499). With TYRE WEAR on every AI
+      // car, the mate included, gets a pit plan at the grid and startRecord() drops its garage set, so a treaded one is
+      // not graded either (#14512). There is no plan yet here: read the setting gridUp arms. isPlayer, not `human`,
+      // which is false through the flying-start handover; a remote rival's tread is null, so it grades the same.
       const rows = G.cars.map((c) => ({
         driverId: c.driverId, code: c.code, name: c.name,
         team: c.team && c.team.id, isPlayer: !!c.isPlayer,
         human: !!real?.has(c.driverId),
-        // A garage slick (the player, a MY TEAM mate) is graded on the weather's tread, which the race fits to it at
-        // the lights (TyreModel's startRecord, #5251). A treaded set is graded as itself (#14499).
-        t: real?.get(c.driverId) > 0 ? real.get(c.driverId) : simLap(c, track, G.gripMult(c.tread === 0 ? { ...c, tread: null } : c), round, seed),
+        t: real?.get(c.driverId) > 0 ? real.get(c.driverId) : simLap(c, track, G.gripMult(c.tread === 0 || !(c.isPlayer || G.raceTyreWear === "off") ? { ...c, tread: null } : c), round, seed),
         car: c,
       }));
       // NO TIME (driven = Infinity: every lap deleted for track limits) sits
@@ -449,8 +452,8 @@ const Quali = (function () {
       // save. The lobby owns qualifying BEFORE NetPlay adopts its sessions;
       // the active race flag alone cannot identify this phase.
       if (!classification.some((r) => r.human)) return;
-      if (G.netLobby && G.netLobby.qualifying && G.netLobby.qualifying()) return;
-      if (G.netPlay && G.netPlay.active && G.netPlay.active()) return;
+      if (G.netLobby?.qualifying?.()) return;
+      if (G.netPlay?.active?.()) return;
       if (typeof Career !== "undefined" && Career.conflicted && Career.conflicted()) return;
       if (typeof SeasonCal !== "undefined" && SeasonCal.conflicted && SeasonCal.conflicted()) return;
       // A one-off GP runs on the standalone season's object: it must never
