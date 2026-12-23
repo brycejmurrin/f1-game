@@ -74,15 +74,17 @@ const RealRacePace = (function () {
    *  the start). A lap OpenF1 left untimed (a red-flag lap, a pit-lane quirk)
    *  for a driver who went on is filled with the field's median for that lap;
    *  the row ends only where the driver's race did — the last lap they are
-   *  classified with, or the last lap they have a time for. */
-  function cumTable(script) {
+   *  classified with, or the last lap they have a time for. `runOn` carries a
+   *  lapped finisher's row on to the race distance (field medians) for the sim,
+   *  which needs a crossing for every lap; a timing board must not have it. */
+  function cumTable(script, runOn) {
     const out = {};
     const ref = paceTable(script).ref;
     for (const d of script.drivers || []) {
       const laps = d.laps || [];
       let last = -1;
       for (let i = 0; i < laps.length; i++) if (laps[i] > 0) last = i;
-      const end = Math.max(last + 1, Math.min(laps.length, d.dnf ? d.lapsDone | 0 : laps.length));
+      const end = Math.max(last + 1, Math.min(laps.length, d.dnf || (!runOn && d.lapsDone > 0) ? d.lapsDone | 0 : laps.length));
       const row = [0];
       let t = 0, fill = 0;
       for (let i = 0; i < laps.length; i++) if (laps[i] > 0) { fill = laps[i]; break; }
@@ -142,15 +144,17 @@ const RealRacePace = (function () {
     return clamp((done + 0.5) / realLaps, 0.001, 0.999);
   }
 
-  /** Safety-car / VSC / red windows on the sim's lap axis (leader's lap, inclusive). */
+  /** Safety-car / VSC / red windows on the sim's lap axis (leader's lap, inclusive).
+   *  `realTo` keeps the real end lap: condensed, several real laps share one sim lap. */
   function cautionsFor(script, simLaps) {
     const realLaps = script.laps | 0;
     const out = [];
     for (const w of script.cautions || []) {
       if (!w || !(w.level >= 2)) continue;
       const from = simLapFor(w.from, simLaps, realLaps);
-      const to = Math.max(from, simLapFor(w.to != null ? w.to : w.from, simLaps, realLaps));
-      out.push({ level: Math.min(4, w.level | 0), from, to, cause: w.cause || (w.level >= 4 ? "RED FLAG" : w.level === 3 ? "SAFETY CAR" : "VSC"), done: false });
+      const realTo = w.to != null ? w.to : w.from;
+      const to = Math.max(from, simLapFor(realTo, simLaps, realLaps));
+      out.push({ level: Math.min(4, w.level | 0), from, to, realTo, cause: w.cause || (w.level >= 4 ? "RED FLAG" : w.level === 3 ? "SAFETY CAR" : "VSC"), done: false });
     }
     return out;
   }
@@ -200,7 +204,7 @@ const RealRacePace = (function () {
       return out;
     }
     const done = L - 1;   // laps the leader has completed when you take over
-    const cum = cumTable(script);
+    const cum = cumTable(script, true);
     const rowOf = (d) => cum[d.num] || [0];
     const orderAt = (k) => drivers.filter((d) => rowOf(d).length > k).sort((a, b) => rowOf(a)[k] - rowOf(b)[k]);
     const board = orderAt(done);
@@ -300,7 +304,7 @@ const RealRacePace = (function () {
     const laps = script.laps | 0;
     const L = clamp(startLap | 0, 1, Math.max(1, laps));
     if (L <= 1) return null;
-    const cum = cumTable(script);
+    const cum = cumTable(script, true);
     let t0 = Infinity;
     for (const d of script.drivers || []) { const row = cum[d.num]; if (row.length > L - 1 && row[L - 1] < t0) t0 = row[L - 1]; }
     if (!isFinite(t0)) return null;
