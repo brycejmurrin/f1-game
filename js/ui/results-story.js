@@ -10,6 +10,10 @@ const ResultsStory = (function () {
   // A raw cause reads DNF/DSQ, as results-sheet's outLabel (#13111).
   const outLabel = (why) => (why === "NC" ? "NC" : String(why).indexOf("DSQ") === 0 ? "DSQ" : "DNF");
 
+  // LAST OUT (js/race/last-out.js): an elimination is the place the car earned, not a failure. Null for any other
+  // stop, a classified mechanical DNF included (#4931).
+  const placeLabel = (c, why, pos) => (why === "eliminated" && c.classified && !c.dsq ? "P" + pos + " · ELIMINATED" : null);
+
   // Podium bar >= 3:1 on --carbon (#14016)
   const podiumBar = (t) => t && t.color ? [t.color, t.color2].find((c) => c && .21 * c[0] ** 2.2 + .72 * c[1] ** 2.2 + .07 * c[2] ** 2.2 > .13) || [1, 1, 1] : null;
 
@@ -36,9 +40,9 @@ const ResultsStory = (function () {
       const p = data.player;
       head.appendChild(el("span", "", "Unscored session" + (p ? " · " + (p.out || "P" + p.pos) : "")));
     } else if (data.player && !o.watched) {
-      const p = data.player, pt = " · " + p.points + " point" + (p.points === 1 ? "" : "s");
-      head.append(el("strong", "", p.out ? "A tough finish" : p.pos === 1 ? "Race winner" : p.pos <= 3 ? "On the podium" : "Across the line"),
-        el("span", "", p.out === "NC" ? "NC · 0 points" : p.out ? outLabel(p.out) + (p.points ? pt : "") : "P" + p.pos + pt));
+      const p = data.player, placed = placeLabel(p.car, p.out, p.pos), pt = " · " + p.points + " point" + (p.points === 1 ? "" : "s");
+      head.append(el("strong", "", p.out && !(placed && p.pos <= 3) ? "A tough finish" : p.pos === 1 ? "Race winner" : p.pos <= 3 ? "On the podium" : "Across the line"),
+        el("span", "", p.out === "NC" ? "NC · 0 points" : placed ? placed + pt : p.out ? outLabel(p.out) + (p.points ? pt : "") : "P" + p.pos + pt));
       if (G.careerSettlement && G.careerSettlement.obj) head.appendChild(el("span", "", G.careerSettlement.obj.done
         ? "Round objective achieved" : "Round objective missed"));
     } else head.appendChild(el("strong", "", "At the chequered flag"));
@@ -60,6 +64,6 @@ const ResultsStory = (function () {
     return story;
   }
 
-  return { summary, render, outLabel, podiumBar };
+  return { summary, render, outLabel, placeLabel, podiumBar };
 })();
 Object.freeze(ResultsStory);

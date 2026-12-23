@@ -4693,7 +4693,7 @@ function update(dt) {
   wxArc.tick(dt);   // dynamic weather progression (no-op unless an arc is armed)
   _atmo.tick(dt);   // the lighting cross-fade a weather-arc step started (no-op otherwise)
   checkRetirements(dt);
-  if (typeof LastOut !== "undefined" && LastOut.tick(dt)) { G.endRace(); return; }   // LAST OUT (#9563): one car left ends the race, as the flag's endRace below does
+  if (typeof LastOut !== "undefined" && LastOut.tick(dt)) { RaceCeremony.want(true); G.endRace(); if (player && !player.retired && LastOut.run?.survivor() === player) player.finished = true; return; }   // LAST OUT (#9563): one car left ends the race, ceremony armed as at the flag; the winner is `finished` only AFTER settlement (it crossed no line), so the cooldown lap drives it
   // RETIREMENTS ARE NOT IN THE FIELD. Dropping them here is one exclusion that
   // does four jobs: the HUD position stops counting a parked car, the AI stops
   // treating it as a blocker, resolveCollisions leaves it where it was put, and
