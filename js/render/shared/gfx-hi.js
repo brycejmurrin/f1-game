@@ -92,14 +92,14 @@ const GfxHi = (function () {
       cast(i) {
         p.rib(G.track.terrainGeo, "terrainChunked", G.track.meshes.terrain);
         p.rib(G.track.roadGeo, "roadChunked", G.track.meshes.road, G.gfx.chunkedTrackCoords !== false);
-        G.gfx.castShadowChunked(G.track.meshes.props, I);
+        p.props();
         if (i === 0) p.pb();
       } };
     // Each extra lamp map holds what the one-lamp map holds: the cars within reach + the props.
     const lxIn = { L: null, nRec: 0, tailFrom: 0, lum: null, eye: null, primary: -1, frameNo: 0, live: false, f: fld,
       castProps(reach) {
         for (let j = 0; j < 4; j++) p.reach[j] = reach[j];
-        G.gfx.castShadowChunked(G.track.meshes.props, I, p.reach);
+        p.props(p.reach);
         p.pb(p.reach);
       } };
     function fldNow() { fld.n = p.n(); fld.eye = G.camEye; fld.player = G.player; }

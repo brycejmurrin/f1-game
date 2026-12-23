@@ -31,6 +31,7 @@ const SceneryPits = (function () {
     const { track, out, rawBox, rawEmit, upOf, bankOffsetAt, terrainYAt } = ctx;
     const p = track && track.pit;
     if (!p || !out) return { bays: 0, wall: false, lamps: 0 };
+    if (!ctx.exteriorOnly) track.pitBays = null;   // seat() starts this build's own record, also on a finished track (#14456)
     const night = !!ctx.night;
     const lensCol = ctx.lensAlbedo ? ctx.lensAlbedo("led") : [0.96, 1.00, 1.05];
     const MAT = TrackGeom.MAT;
@@ -637,7 +638,8 @@ const SceneryPits = (function () {
         const rotY = Math.atan2(-sd * f.r[0], -sd * f.r[2]);
         const c = atF(f, sd * (h + garage + B.depth / 2), 0.02, k);
         if (mesh) {
-          if (TrackGeom.addMesh(out, mesh, { x: c[0], y: c[1], z: c[2], rotY })) bays++;
+          const v0 = out.pos.length / 3, at = { x: c[0], y: c[1], z: c[2], rotY };
+          if (TrackGeom.addMesh(out, mesh, at)) { bays++; SceneryPitBays.seat(track, mesh, v0, at, B.depth); }
         }
         placed.push(box.s);
         // The skin the inward-wound bay does not have: jambs and a team lintel
