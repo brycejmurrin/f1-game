@@ -98,6 +98,26 @@ test("the drill's end returns to the Time Trial daily picker, not a LEARN lesson
   assert.deepEqual(said, ["COULD NOT START"], "a start that failed says why on the picker");
 });
 
+test("a run launched before midnight and finished after it banks on the launch day's drill (#14492 R11)", async () => {
+  const st = memStore(), said = [];
+  let today = "2026-12-22", result = null, tick = null, launched = "";
+  const drills = { lastResult: () => result, active: () => ({ id: launched }), failure: () => "", launch: (id) => { launched = id; return true; } };
+  const ctx = vm.createContext({ DailyChallenge: { dayKey: () => today }, setTimeout, setInterval: (f) => { tick = f; return 1; }, clearInterval() {},
+    DrillRegistry: { ensureDefined() {} } });
+  seedHash32(ctx);
+  vm.runInContext(SRC.replace(/^const StewardDaily\b/m, "var StewardDaily"), ctx, { filename: absSrc("js/race/steward-daily.js") });
+  const S = ctx.StewardDaily, id = S.plan("2026-12-22").id;
+  assert.notEqual(S.plan("2026-12-23").id, id, "the two days draw different drills");
+  assert.equal(await S.create({ store: st, drills: () => drills, announce: (m) => said.push(m) }).launch(), true);
+  assert.equal(launched, id);
+  today = "2026-12-23";
+  result = { id, medal: "gold" };
+  tick();
+  assert.deepEqual({ ...st.get(S.KEY) }, { day: "2026-12-22", id, runs: [3] });
+  assert.equal(S.today(st).attempts, 0, "the new day keeps its three attempts");
+  assert.deepEqual(said, ["STEWARD · ★★★ · 2 LEFT FOR 2026-12-22"]);
+});
+
 test("share line: APEX STEWARD #NN · SCENARIO · stars, no times", () => {
   const S = load(), st = memStore(), day = "2026-12-24";
   S.bank(st, 2, day);

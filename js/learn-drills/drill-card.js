@@ -68,6 +68,22 @@ const DrillCard = (function () {
     card = null;
   }
 
+  /** The medal line: "SILVER · 2 / 3 · NEW BEST". A count ("of 3", "/ 3") prints whole, a measure to 0.1. */
+  function paintMedal(el, r) {
+    // r.display {unit, k}: the value and best are in r.unit (the medal tiers' unit), printed as value x k in display.unit.
+    const k = r.display ? r.display.k : 1, unit = r.display ? r.display.unit : r.unit;
+    const dp = /^(of|\/) \d+$/.test(unit) ? 0 : 1, text = v => (v * k).toFixed(dp) + " " + unit;
+    el.dataset.medal = r.medal || "none";
+    el.textContent = (r.medal ? LABEL[r.medal] : "NO MEDAL") + " · " + (Number.isFinite(r.value) ? text(r.value) : "—")
+      + (r.improved ? " · NEW BEST" : Number.isFinite(r.best) ? " · best " + text(r.best) : "");
+  }
+  /** Repaint the open card's medal and verdict after a re-score (Racing Lines' answer). No card: nothing to do. */
+  function refresh(r) {
+    if (!card) return;
+    paintMedal(document.getElementById("drill-card-medal"), r);
+    document.getElementById("drill-card-verdict").textContent = r.verdict || "";
+  }
+
   /** r: {title, value, unit, display?: {unit, k}, clean, reason, medal, metrics: [[label, value, unit]], verdict, improved, best}. */
   function show(r, actions) {
     hide();
@@ -82,11 +98,7 @@ const DrillCard = (function () {
     const medal = document.createElement("p");
     medal.id = "drill-card-medal";
     medal.setAttribute("role", "status");
-    medal.dataset.medal = r.medal || "none";
-    // r.display {unit, k}: the value and best are in r.unit (the medal tiers' unit), printed as value x k in display.unit.
-    const k = r.display ? r.display.k : 1, unit = r.display ? r.display.unit : r.unit;
-    medal.textContent = (r.medal ? LABEL[r.medal] : "NO MEDAL") + " · " + (Number.isFinite(r.value) ? (r.value * k).toFixed(1) + " " + unit : "—")
-      + (r.improved ? " · NEW BEST" : Number.isFinite(r.best) ? " · best " + (r.best * k).toFixed(1) + " " + unit : "");
+    paintMedal(medal, r);
     const rows = document.createElement("dl");
     rows.id = "drill-card-metrics";
     for (const [label, value, unit] of (r.metrics || []).slice(0, 6)) {
@@ -255,6 +267,6 @@ const DrillCard = (function () {
     return Object.freeze({ show, hide, chip, controlsOf, open: () => !!card, DRIVE, DECIDE });
   })();
 
-  return { KEY, medalOf, read, record, bestMedal, show, hide, liveCard, brief, open: () => !!card };
+  return { KEY, medalOf, read, record, bestMedal, show, refresh, hide, liveCard, brief, open: () => !!card };
 })();
 Object.freeze(DrillCard);

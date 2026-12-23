@@ -102,7 +102,7 @@ test("each cone counts within 1.5 m, the runs match the references and LATE exit
   assert.equal(run.host.state().result.medal, "bronze", "all three apexes: bronze");
 });
 
-test("two LATE runs on one seed: the same score and medal; the right answer makes it silver, saved", () => {
+test("two LATE runs on one seed: the same score and medal; one answer a launch, and a wrong one stays bronze", () => {
   const { LD, host } = run;
   const first = LD.book().runs.at(-1);
   assert.ok(run.retry());
@@ -112,19 +112,28 @@ test("two LATE runs on one seed: the same score and medal; the right answer make
   assert.equal(LD.answer("geometric"), true, "the question opens once all three apexes count");
   assert.equal(LD.answer("late"), false, "one answer per launch");
   assert.equal(LD.book().answer.pick, "geometric", "the first answer stands");
+  const saved = JSON.parse(vm.runInContext('localStorage.getItem("apex26.learnMedals.v1")', run.g.ctx))["lines|classic"];
+  assert.equal(saved.medal, "bronze", "the wrong answer stores no silver");
   host.end("quit");   // a fresh launch, a fresh book
 });
 
 test("a fresh launch: the right answer after three cones lifts the stage to silver, kept by the medal store", async () => {
   run.close();
   run = await linesDrill();
-  const { LD } = run;
+  const { LD, G, host } = run, doc = run.g.ctx.document;
+  const saved = () => plain(JSON.parse(vm.runInContext('localStorage.getItem("apex26.learnMedals.v1")', run.g.ctx))["lines|classic"]);
+  G.drills = () => host;   // the helper's host stands in for game.js's, so the answer finds the card's result
+  assert.equal(G.drills(), host);
   for (const [k, id] of ["early", "geometric", "late"].entries()) { if (k) run.retry(); run.drive(id); }
+  assert.deepEqual(saved(), { best: 1, medal: "bronze", n: 3 });
   assert.equal(LD.answer("late"), true);
+  assert.deepEqual(saved(), { best: 2, medal: "silver", n: 3 }, "#14492 R7: silver is stored by the answer, with no further run");
+  assert.equal(host.lastResult().medal, "silver");
+  assert.equal(doc.getElementById("drill-card-medal").textContent, "SILVER · 2 / 3 · NEW BEST", "the open card shows it");
+  assert.equal(doc.getElementById("drill-card-verdict").textContent.split(".")[0], "Right: LATE");
   run.retry();
   const r = run.drive("late").result;
   assert.equal(r.value, 2);
   assert.equal(r.medal, "silver");
-  const saved = JSON.parse(vm.runInContext('localStorage.getItem("apex26.learnMedals.v1")', run.g.ctx))["lines|classic"];
-  assert.deepEqual(saved && { best: saved.best, medal: saved.medal }, { best: 2, medal: "silver" });
+  assert.deepEqual(saved(), { best: 2, medal: "silver", n: 4 });
 });
