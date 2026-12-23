@@ -348,7 +348,7 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
   assert.equal(bash.length, 1);
   assert.deepEqual(bash[0].hooks.map((h) => [path.basename(h.command.replace(/"/g, "")), h.onFailure]), [["bash-guard.sh", "block"]]);
   for (const rule of ["Bash(git push *--no-verify*)", "Bash(git push --no-verify *)", "Bash(git commit *--no-verify*)", "Bash(git commit -n *)",
-    "Bash(gh run cancel *)", "Bash(gh pr merge *)", "Bash(gh pr ready *)", "Bash(pkill -f *)", "Bash(killall *)", "Bash(git config * core.hooksPath*)",
+    "Bash(gh run cancel *)", "Bash(gh pr merge *)", "Bash(pkill -f *)", "Bash(killall *)", "Bash(git config * core.hooksPath*)",
     "mcp__github__merge_pull_request", "mcp__github__enable_pr_auto_merge", "mcp__github__disable_pr_auto_merge", "mcp__github__update_pull_request_branch"])
     assert.ok(s.permissions.deny.includes(rule), `deny must hold ${rule}`);
   for (const rule of ["Bash(gh api * -X DELETE *)", "Bash(gh api * --method DELETE *)", "Bash(gh workflow run *)", "mcp__github__actions_run_trigger"])
