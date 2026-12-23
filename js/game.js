@@ -4205,17 +4205,19 @@ DrivingLine.setMode(store.get("drivingLine", "full"));
 // the STATIC curvature LUT (a render-only read — docs/PHYSICS.md §curvature
 // reads), plus the same physics numbers the AI's brake targets use, so the
 // braking zones it shows are the ones the field actually brakes in. Rebuilt on
-// a circuit change AND on a driveTune.PACE change — DrivingLine caches by circuit id
+// a circuit change, a driveTune.PACE change AND a car class change — DrivingLine caches by circuit id
 // alone, so a new vTop needs the explicit reset() (the brake cue reads that
 // same LUT, and stayed pinned to the pace the line was built at).
-const _dlApi = { id: null, total: 0, track: null, sample: null, curvature: null, latMax: 0, downforce: 0, brake: 0, accel: 0, vTop: 0, grip: 1 };
+const _dlApi = { id: null, total: 0, track: null, sample: null, curvature: null, latMax: 0, downforce: 0, brake: 0, accel: 0, vTop: 0, grip: 1, drive: null };
 function drivingLineApi(trk) {
-  if (_dlApi.track !== trk || _dlApi.vTop !== vTop()) {
+  const drive = player?.tyreBaseMods?.drive || null;   // F2 / F3 / GT: their own grip, wing and brakes, as in the force model
+  if (_dlApi.track !== trk || _dlApi.vTop !== vTop() || _dlApi.drive !== drive) {
     _dlApi.id = trk.def.id; _dlApi.total = trk.total; _dlApi.track = trk;
     _dlApi.sample = (s, out) => Tracks.sample(trk, s, out);
     _dlApi.curvature = (s) => Tracks.curvature(trk, s);   // wraps s itself
     _dlApi.lineAt = trk.line ? (s) => TrackLine.at(trk, s) : null;   // the baked racing line the AI drives
-    _dlApi.latMax = LAT_MAX; _dlApi.downforce = DOWNFORCE; _dlApi.brake = BRAKE; _dlApi.accel = aTop();   // moves with vTop (both driveTune.PACE)
+    _dlApi.drive = drive; _dlApi.latMax = LAT_MAX * (drive?.cornering ?? 1); _dlApi.downforce = DOWNFORCE * (drive?.aero ?? 1); _dlApi.brake = BRAKE * (drive?.braking ?? 1);
+    _dlApi.accel = aTop();   // moves with vTop (both driveTune.PACE)
     _dlApi.vTop = vTop(); _dlApi.grip = 1; DrivingLine.reset();
   }
   return _dlApi;
