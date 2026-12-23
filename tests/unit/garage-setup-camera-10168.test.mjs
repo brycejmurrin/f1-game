@@ -85,9 +85,9 @@ test('opening a friend room re-reads the fitted parts for the bay car key (#1451
     partsVisualKey: () => G.netRoom ? 'F1 parts' : 'F2 parts',   // game.js partsOwner follows classOn()
   });
   vm.runInContext(slice('function previewKey()', 'function getSetupPreviewMesh()'), ctx, { filename: absSrc(REL) });
-  assert.match(ctx.previewKey(), /F2 parts/);
+  assert.equal(ctx.previewKey(), 'mclaren:F2 parts:');
   G.netRoom = true;
-  assert.match(ctx.previewKey(), /F1 parts/, 'no store write happened, yet the key follows the room');
+  assert.equal(ctx.previewKey(), 'mclaren:F1 parts:', 'no store write happened, yet the key follows the room');
   G.netRoom = false;
-  assert.match(ctx.previewKey(), /F2 parts/, 'and follows it back out');
+  assert.equal(ctx.previewKey(), 'mclaren:F2 parts:', 'and follows it back out');
 });
