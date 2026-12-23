@@ -7,7 +7,7 @@
    A run COUNTS when the car passes its cone within 1.5 m. Medals (stageOf below, per launch): bronze = all three
    apexes counted; silver = plus the right answer to "which apex won to the gate?", asked by the widget from the
    player's own runs; gold = plus a later run on the winning apex, within 0.5 m of its cone, that beats the player's
-   best gate time there. The result's value is that stage (0..3), so the card's tiers are {1, 2, 3}.
+   best gate time there. The answer saves its stage at once (settleAnswer). The result's value is that stage (0..3), so the card's tiers are {1, 2, 3}.
    THE ARC NEVER REACHES THE DRIVER: sample(), score() and the widget read the player's arc position, lateral offset,
    speed and the race clock, and the road's half-width (Tracks.sample). The racing line is shown nowhere here and read
    only by begin() to seat the car (TrackLine.at, as the Aero drill places its cars); no curvature is read at all
@@ -34,6 +34,7 @@ const LinesDrill = (function () {
 
   // One launch's runs (a fresh book per launch: the registry calls guide() once per launch).
   let book = newBook(), variant = VARIANTS[0].id;
+  let live = null;   // the launch on track {G, port}, guide() to remove(): where an answer saves its medal
   function newBook() { return { runs: [], answer: null }; }
 
   /** Pure: the best counted gate time per apex ({early: s, …}, missing apexes absent). */
@@ -62,7 +63,28 @@ const LinesDrill = (function () {
   function answer(pick) {
     if (book.answer || !winner(book.runs) || !VARIANTS.some(v => v.id === pick)) return false;
     book.answer = { pick, after: book.runs.length };
+    settleAnswer();
     return true;
+  }
+  /** What the gate says, once the question is answered. */
+  function answerVerdict(stage, w) {
+    return stage === 1 ? "The gate says " + w.toUpperCase() + " won: exit speed down a long straight beats minimum speed."
+      : stage === 2 ? "Right: " + w.toUpperCase() + ". For gold, beat your gate time there within " + GOLD_M + " m of the cone."
+      : "Gold: you read your own data and drove the winning apex faster still.";
+  }
+  /** The answer is the silver step itself (#14492 R7): save the book's stage now, not at the next run, and refresh
+   *  the card if the last run's is still up. The run was already recorded: n is unchanged. */
+  function settleAnswer() {
+    if (!live) return;
+    const { G, port } = live, stage = stageOf(book);
+    const saved = DrillCard.record(port.store, "lines|" + port.variant(), { value: stage, medal: DrillCard.medalOf({ value: stage, clean: true }, MEDALS) }, true);
+    const host = G.drills && G.drills(), r = host && host.lastResult();
+    if (!r || r.id !== "lines") return;
+    r.value = stage;
+    r.medal = DrillCard.medalOf(r, MEDALS);   // an uncounted last run still earns none itself (#11792)
+    if (saved.row) { r.best = saved.row.best; r.improved = !!(r.improved || saved.improved); }
+    r.verdict = answerVerdict(stage, winner(book.runs));
+    DrillCard.refresh(r);
   }
 
   /** Read-only accumulator, one call per host tick: the marks of this run, then each one as the car crosses it. */
@@ -120,9 +142,7 @@ const LinesDrill = (function () {
     const verdict = !counted ? "Not counted: " + reason + ". Pass within " + HIT_M + " m of the " + v.label.toUpperCase() + " cone."
       : !w ? v.label.toUpperCase() + " counted. " + VARIANTS.filter(o => !(o.id in b)).map(o => o.label.toUpperCase()).join(" and ") + " to go, then say which apex won to the gate."
       : !book.answer ? "All three apexes are in. Answer on the widget: which one won to the gate?"
-      : stage === 1 ? "The gate says " + w.toUpperCase() + " won: exit speed down a long straight beats minimum speed."
-      : stage === 2 ? "Right: " + w.toUpperCase() + ". For gold, beat your gate time there within " + GOLD_M + " m of the cone."
-      : "Gold: you read your own data and drove the winning apex faster still.";
+      : answerVerdict(stage, w);
     return {
       value: stage, unit: "/ 3", better: "high", clean: counted, reason, gateS,
       metrics: [
@@ -156,6 +176,7 @@ const LinesDrill = (function () {
   /** The live widget: the three apexes' speed traces, the cone readout, the chips, RETRY and the question. */
   function guide(G, port) {
     book = newBook();
+    const mine = live = { G, port };
     variant = VARIANTS[0].id;
     const kmh = kmhOf(G);
     const { root, scope, ctx, task, readout, retry, copy } = DrillCard.liveCard("lines", port);
@@ -209,7 +230,7 @@ const LinesDrill = (function () {
       ask.hidden = !!book.answer || !winner(book.runs);
       return false;   // no road markings: the driving line keeps the road
     }
-    return { draw, car: () => null, hide() { root.hidden = true; }, remove() { root.remove(); } };
+    return { draw, car: () => null, hide() { root.hidden = true; }, remove() { root.remove(); if (live === mine) live = null; } };
   }
 
   function define() {

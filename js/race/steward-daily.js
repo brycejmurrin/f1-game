@@ -64,19 +64,20 @@ const StewardDaily = (function () {
 
   /** The launcher: host is the G façade (DailyChallenge game(): store, drills(), daily, announce(), openTimeTrialPicker()).
    *  launch() loads LAZY_LEARN, starts the day's drill, and watches the host's lastResult(): every scored run of
-   *  that drill banks its stars until the day's attempts run out. */
+   *  that drill banks its stars, on the day it was launched (#14492 R11), until that day's attempts run out. */
   function create(host) {
     let watch = null;
     function stopWatch() { if (watch) clearInterval(watch); watch = null; }
-    function observe(id, seen) {
+    function observe({ id, day }, seen) {
       stopWatch();
+      const when = () => (day === dayKey() ? "TODAY" : "FOR " + day);   // a run can finish past midnight
       let last = seen;
       watch = setInterval(() => {
         const d = host.drills(), r = d.lastResult(), live = d.active();
         if (r && r !== last && r.id === id) {
           last = r;
-          const b = bank(host.store, starsOf(r.medal));   // a RETRY on the card is a new attempt: only 3 runs a day count
-          host.announce(b ? "STEWARD · " + starLine(b.stars) + " · " + (MAX_ATTEMPTS - b.attempts) + " LEFT TODAY" : "STEWARD · NO ATTEMPTS LEFT TODAY — PRACTICE ONLY", 3);
+          const b = bank(host.store, starsOf(r.medal), day);   // a RETRY on the card is a new attempt: only 3 runs a day count
+          host.announce(b ? "STEWARD · " + starLine(b.stars) + " · " + (MAX_ATTEMPTS - b.attempts) + " LEFT " + when() : "STEWARD · NO ATTEMPTS LEFT " + when() + " — PRACTICE ONLY", 3);
         }
         if (!live || live.id !== id) stopWatch();
       }, 200);   // under the card's quit: end() drops lastResult
@@ -95,7 +96,7 @@ const StewardDaily = (function () {
     }
     async function launch() {
       const p = plan();
-      if (!canAttempt(host.store)) { host.announce("STEWARD · NO ATTEMPTS LEFT TODAY", 3); return false; }
+      if (!canAttempt(host.store, p.day)) { host.announce("STEWARD · NO ATTEMPTS LEFT TODAY", 3); return false; }
       if (typeof DrillRegistry === "undefined") {
         const ok = await ScriptLoader.create().load(ApexRoster.LAZY_LEARN, [], { strict: true }).catch(() => false);
         if (!ok) { host.announce("COULD NOT LOAD THE STEWARD DRILL — TRY AGAIN", 3, "warning"); return false; }
@@ -105,7 +106,7 @@ const StewardDaily = (function () {
       const d = host.drills(), seen = d.lastResult();
       const ok = d.launch(p.id, undefined, { reopen: backToPicker }) !== false;
       if (!ok) { host.announce("COULD NOT START THE STEWARD DRILL — " + (d.failure() || "TRY AGAIN"), 4, "warning"); return false; }
-      observe(p.id, seen);
+      observe(p, seen);
       return true;
     }
     return { launch, plan, today: () => today(host.store), left: () => left(host.store), shareText: () => shareText(host.store) };

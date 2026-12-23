@@ -23,6 +23,7 @@ let d = null, first = null;
 before(async () => { d = await vscDrill(); });
 after(() => { if (d) d.close(); });
 
+const medalLine = () => d.g.ctx.document.getElementById("drill-card-medal").textContent;
 const times = (r) => r.rounds.map((x) => [x.id, x.box, x.stay]);
 
 test("a 12-lap drill race with your car on the AI and the player's car parked", () => {
@@ -102,6 +103,7 @@ test("three calls: every right call is the faster branch, round 2 is BOX, gold s
   assert.ok(first.rounds[0].stay < first.rounds[0].box, "a fresh set near the flag: staying out wins");
   assert.equal(first.value, 3);
   assert.equal(first.medal, "gold");
+  assert.deepEqual(medalLine().split(" · ").slice(0, 2), ["GOLD", "3 of 3"], "a count has no decimals (#14492 R12)");
   const saved = d.G.store.get("learnMedals.v1", {})["vsc|classic"];
   assert.ok(saved && saved.medal === "gold" && saved.best === 3, "learnMedals.v1 row: " + JSON.stringify(saved));
   assert.equal(d.G.cautionInfo().level, 0, "no VSC is left flying between rounds");
@@ -117,6 +119,7 @@ test("RETRY replays the same rounds byte-identically; a wrong call costs exactly
   again.rounds.forEach((x) => assert.ok(Math.abs(x.lost - Math.abs(x.box - x.stay)) <= 0.011, JSON.stringify(x)));
   assert.equal(again.value, 0);
   assert.equal(again.medal, null);
+  assert.equal(medalLine(), "NO MEDAL · 0 of 3 · best 3 of 3", "nor does its best");
   assert.equal(d.G.store.get("learnMedals.v1", {})["vsc|classic"].medal, "gold", "a worse run keeps the best medal");
 });
 
