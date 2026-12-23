@@ -208,10 +208,16 @@ const ShadowPass = (function () {
       if (ch && ch.chunks) G.gfx.castShadowChunked(ch, MAT_IDENT);
       else G.gfx.castShadow(plain, MAT_IDENT);
     }
+    // The props and the pit garages' rooms (their own mesh, #14456), which cast whatever the camera sees: the maps are cached.
+    function _castProps(reach) {
+      const m = G.track.meshes;
+      G.gfx.castShadowChunked(m.props, MAT_IDENT, reach);
+      if (m.bays) G.gfx.castShadowChunked(m.bays, MAT_IDENT, reach);
+    }
     // GRAPHICS: EXTREME casters for the TLX far cascades and extra lamp maps (gfx.shadowX): GfxHi.shadow (lazy).
     const _hx = typeof GfxHi !== "undefined" ? GfxHi.shadow(G, deps, { mats: _shadowMats, cars: _shadowCars, ok: _shadowCast,
       teams: _shadowTeams, pm: _playerMat, castP: _castPlayer, ctr: _shadowCtr, reach: _flReach, rib: _castRibbonSh,
-      pb: _castPropBatchesShadow, I: MAT_IDENT, n: () => _shadowCount }) : null;
+      pb: _castPropBatchesShadow, props: _castProps, I: MAT_IDENT, n: () => _shadowCount }) : null;
 
     // Sun-shadow snap caches — loadTrack invalidates them so a new track whose
     // first snapped cell + sunDir happen to match the previous track's last values
@@ -405,7 +411,7 @@ const ShadowPass = (function () {
             _castRibbonSh(G.track.terrainGeo, "terrainChunked", G.track.meshes.terrain);
             _castRibbonSh(G.track.roadGeo, "roadChunked", G.track.meshes.road, G.gfx.chunkedTrackCoords !== false);
             // Both lighting and shafts need the same prop silhouettes.
-            G.gfx.castShadowChunked(G.track.meshes.props, MAT_IDENT);
+            _castProps();
             _castPropBatchesShadow();
             open = false; G.gfx.shadowEnd();
           } catch (e) {
@@ -691,7 +697,7 @@ const ShadowPass = (function () {
             _flReach[0] = L[o]; _flReach[1] = L[o + 1]; _flReach[2] = L[o + 2]; _flReach[3] = _lsR;
             if (!_carsOnlyPass && G.gfx.lampStaticBegin && G.gfx.lampStaticBegin(_mFlVP)) {
               _open = 1;
-              G.gfx.castShadowChunked(G.track.meshes.props, MAT_IDENT, _flReach);
+              _castProps(_flReach);
               _castPropBatchesShadow(_flReach);
               _open = 0; G.gfx.lampStaticEnd();
               _carsOnlyPass = !!(G.gfx.lampCarsBegin && G.gfx.lampCarsBegin(_mFlVP, flBest));
@@ -723,7 +729,7 @@ const ShadowPass = (function () {
               if (_shadowCars[i] !== G.player) G.gfx.castShadow(deps.teamMesh(_shadowTeams[i], _shadowCars[i], true), _shadowMats[i]);
             }
             if (!_carsOnlyPass) {
-              G.gfx.castShadowChunked(G.track.meshes.props, MAT_IDENT, _flReach);
+              _castProps(_flReach);
               // Lamp pass: cull against the lamp perspective frustum (castCullVP).
               _castPropBatchesShadow(_flReach);
             }

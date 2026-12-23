@@ -18,6 +18,8 @@ import vm from "node:vm";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 
 const read = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 function span(src, from, endMark) {
@@ -240,4 +242,43 @@ for (const backend of ["tlx", "glx", "wgx"]) test(`${backend}: cell-key hit cann
   assert.equal(writes(), 1, "different planes and eye, identical cells: no upload");
   assert.equal(ctx.cull(b, all), 2, "old planes with newer eye is a different selection");
   assert.equal(writes(), 2);
+});
+
+// TLX lights the world from one lamp list per 72 m props cell, picked by the cell's box. The pit garages' rooms are
+// their own mesh (#14456), and without them two okayama boxes shrank by up to 4 m and one lost a lamp in every view
+// (#14567). The first draw decision grows the boxes back, over the real chunk preparation.
+test("the props' lamp cells keep the boxes they had with the pit garages' rooms in them", () => {
+  const ctx = vm.createContext({ window: {}, localStorage: { getItem: () => null } });
+  seedLog(ctx);
+  seedTlxUtil(ctx, ctx.localStorage);
+  for (const f of ["js/render/shared/frustum.js", "js/render/shared/chunk-bins.js", "js/render/three/tlx-chunked.js", "js/track/scenery/pit-bays.js"])
+    vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  const S = ctx.window.TLXShaders;
+  // 2100 one-metre triangles from x0 to x1: enough that the preparation bins them.
+  const geo = (...spans) => {
+    const g = { pos: [], nrm: [], col: [], mat: [], idx: [] };
+    for (const [x0, x1] of spans) for (let i = 0; i < 2100; i++) {
+      const x = x0 + (x1 - x0 - 1) * i / 2099, v = g.pos.length / 3;
+      g.pos.push(x, 0, 5, x + 1, 0, 5, x, 1, 6);
+      for (let k = 0; k < 3; k++) { g.nrm.push(0, 1, 0); g.col.push(0.5, 0.5, 0.5); g.mat.push(0); }
+      g.idx.push(v, v + 1, v + 2);
+    }
+    return g;
+  };
+  const PROPS = [2, 30], ROOMS = [20, 100];   // one shared cell, and one cell only the rooms stand in
+  const cellsOf = (list) => Array.from(list, (c) => [c.gx, c.gz, ...c.min, ...c.max].join()).sort();
+  for (const merge of [1, 3]) {
+    const handle = (g) => S.prepareChunks(g, 72, { ...S.chunkPrepareConfig(), merge }, false);
+    const whole = handle(geo(PROPS, ROOMS)), want = cellsOf(whole.lampCells || whole.chunks);
+    const meshes = { props: handle(geo(PROPS)), bays: handle(geo(ROOMS)) };
+    assert.notDeepEqual(cellsOf(meshes.props.lampCells || meshes.props.chunks), want, "the split alone moves a cell");
+    let first = null;
+    for (const eyeZ of [500, -500]) {   // behind the door, then in front of it: joined either way, and only once
+      assert.equal(ctx.SceneryPitBays.shown({ pitBays: { door: [0, 0, 0, -1] }, meshes }, [0, 2, eyeZ]), eyeZ < 0);
+      assert.deepEqual(cellsOf(meshes.props.lampCells), want, `merge ${merge}`);
+      assert.equal(meshes.bays.lampCells.length, 0, "the rooms add no cells of their own");
+      first = first || meshes.props.lampCells;
+      assert.equal(meshes.props.lampCells, first, "the grid's cell list is not rebuilt per draw");
+    }
+  }
 });

@@ -190,7 +190,7 @@ function transferables(root) {
 // channel left as a plain array is structured-cloned element by element on the
 // page when the answer lands (monza still had ~610 KB of those; vegas ~500 KB).
 function typePostedChannels(track, recs) {
-  const geos = track ? [track.roadGeo, track.terrainGeo, track.propsGeo, track.pitSigns, track.pitSignal] : [];
+  const geos = track ? [track.roadGeo, track.terrainGeo, track.propsGeo, track.baysGeo, track.pitSigns, track.pitSignal] : [];
   for (const r of recs || []) if (r && r.args) geos.push(r.args[0]);
   for (const g of geos) TrackGeoBuffers.typedRibbon(g);
 }
