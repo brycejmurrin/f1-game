@@ -601,6 +601,34 @@ const flCard = (h) => {
 };
 const FL_UNTIMED = { lines: ["LAP NOT TIMED"], buttons: ["RETRY QUICK LAP", "MAIN MENU"] };
 
+test("FirstLap #14500: a load longer than the bail window keeps the FIRST LAP card; a settled start still bails", async () => {
+  for (const end of ["resolve", "reject"]) {
+    const loads = [];
+    const h = flHarness({}, null, { startRace() { this.started++; return new Promise((resolve, reject) => loads.push({ resolve, reject })); } });
+    h.doc.getElementById("fl-quick").click();
+    for (let i = 0; i < 60; i++) h.tick();
+    assert.equal(h.ticking(), true, "still loading: the watcher waits");
+    flRun(h, 84.5);
+    assert.equal(h.api.state(), "result");
+    assert.deepEqual(flCard(h).lines, ["LAP 1:24.500", "BRONZE MEDAL"]);
+    const b = flHarness({}, null, { startRace() { this.started++; return new Promise((resolve, reject) => loads.push({ resolve, reject })); } });
+    b.doc.getElementById("fl-quick").click();
+    for (let i = 0; i < 60; i++) b.tick();
+    loads.at(-1)[end](new Error("load failed"));
+    await new Promise((r) => setImmediate(r));
+    for (let i = 0; i < 50; i++) b.tick();
+    assert.equal(b.ticking(), true, end + ": the whole window after the start settled");
+    b.tick();
+    assert.equal(b.ticking(), false, end + ": then the watcher gives up");
+    assert.equal(b.api.state(), "off");
+  }
+});
+
+test("FirstLap #14500: a button's sub line stacks under its label", () => {
+  const css = readFileSync(join(ROOT, "css/menus.css"), "utf8");
+  assert.match(css, /#first-lap \.bigbtn > \.mb-sub \{ display: block; \}/);
+});
+
 test("FirstLap #14344: an untimed lap offers RETRY QUICK LAP and MAIN MENU, no Daily or share", () => {
   for (const extra of [{}, { daily: null }]) {   // with a Daily, and with none (the share offer)
     const h = flHarness({}, null, extra);
