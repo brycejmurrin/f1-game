@@ -1523,7 +1523,7 @@ test("a recorded real Sprint speaks the Race's venue line in every shipped pack;
   for (let variant = 0; variant < 3; variant++) {
     const spoken = venue({ gp: sprintGp, recorded: true, variant });
     assert.equal(spoken, venue({ recorded: true, variant }), "variant " + variant);
-    assert.match(venue({ gp: sprintGp, variant }), /Grand Prix Sprint/, "the synthesised voice keeps the suffix");
+    assert.equal(venue({ gp: sprintGp, variant }), venue({ variant }).replace(race.gp, sprintGp), "the synthesised voice keeps the suffix");
     for (const voice of Object.keys(vp.VOICES)) {
       const id = vp.packFor(voice, "announcer");
       const clips = JSON.parse(read("assets/voice/" + id + ".json")).clips;
