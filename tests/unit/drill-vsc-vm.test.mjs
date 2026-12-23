@@ -56,6 +56,35 @@ test("the VSC keyboard choice leaves the visible pause layer in control", () => 
   assert.equal(d.V.state().phase, "decide");
 });
 
+// #14491 R10: the brief said "QUIT (q) leaves", and Q was bound only on the failure card.
+test("every key the brief names has a handler", () => {
+  const { G, g } = d, doc = g.ctx.document;
+  const brief = vm.runInContext('DrillRegistry.get("vsc").brief', g.ctx);
+  const named = [...new Set([...brief.steps.join(" ").matchAll(/\((\w+)\)/g)].map((m) => m[1]))];
+  const press = (key) => g.ctx.dispatchEvent({ type: "keydown", key, code: key, target: doc.body, preventDefault() {}, stopPropagation() {} });
+  const works = {
+    b() { press("b"); return d.V.state().phase === "running" && d.V.state().picks[0] === "box"; },
+    s() { press("s"); return d.V.state().phase === "running" && d.V.state().picks[0] === "stay"; },
+    Enter() { d.V.choose("box"); d.V.drain(); press("Enter"); return d.V.state().phase === "decide" && d.V.state().round === 1; },
+    r() {   // the result card's own key (js/learn-drills/drill-card.js), after round 3
+      d.play(["box", "box", "box"]);
+      doc.dispatchEvent({ type: "keydown", key: "r", target: doc.body, preventDefault() {}, stopPropagation() {} });
+      return d.V.state().phase === "decide" && d.V.state().round === 0;
+    },
+    Escape() { press("Escape"); const up = G.paused; if (up) doc.getElementById("pm-resume").click(); return up && !G.paused; },
+  };
+  const loading = doc.getElementById("loading"), loadHidden = loading.hidden;
+  loading.hidden = true;   // the VM leaves the loading plate up as the top layer, and it would own every key
+  try {
+    for (const key of named) {
+      assert.ok(works[key], "the brief names a key this test cannot press: " + key);
+      assert.equal(works[key](), true, key + " does what the brief says");
+      assert.ok(d.retry(), "back to round 1");
+    }
+  } finally { loading.hidden = loadHidden; }
+  assert.deepEqual(named.sort(), ["Enter", "Escape", "b", "r", "s"]);
+});
+
 test("three calls: every right call is the faster branch, round 2 is BOX, gold saved in learnMedals.v1", () => {
   const picks = refs.rounds.map((x) => x.best);
   first = d.play(picks);

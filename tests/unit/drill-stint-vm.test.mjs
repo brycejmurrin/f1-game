@@ -61,6 +61,76 @@ test("a 10-lap drill race with your car on the AI, the player's car parked, wear
   assert.equal(G.store.get("tyreWear", null), d.before.tyreWear, "stage() does not save tyre wear");
 });
 
+// #14491 R8: the form's handler cancelled the focused button's own click and submitted the lap picked before.
+test("Enter on another lap button chooses that lap and does not submit the first", () => {
+  const form = children(panel()).find((el) => el.tagName === "FORM");
+  const lap3 = named(form, "Lap 3"), lap7 = named(form, "Lap 7");
+  // A browser clicks the focused button on Enter unless the keydown was cancelled.
+  const enter = (target, extra = {}) => {
+    let cancelled = false;
+    form.dispatchEvent(inputEvent({ type: "keydown", key: "Enter", code: "Enter", target, preventDefault() { cancelled = true; }, ...extra }));
+    if (!cancelled) target.click();
+  };
+  let focused = null;
+  lap7.focus = () => { focused = lap7; };
+  form.dispatchEvent(inputEvent({ type: "keydown", key: "7", code: "Digit7", target: lap3 }));
+  assert.equal(focused, lap7, "a digit pressed on a lap button moves focus, so Enter submits the digit's lap");
+  lap3.click();
+  enter(lap7);
+  assert.equal(d.V.state().phase, "decide", "nothing is submitted");
+  assert.equal(lap7.getAttribute("aria-pressed"), "true");
+  assert.equal(lap3.getAttribute("aria-pressed"), "false");
+  enter(lap7, { repeat: true });
+  assert.equal(d.V.state().phase, "decide", "holding Enter does not submit the lap it just chose");
+  enter(lap7);
+  assert.equal(d.V.state().phase, "running", "a second press reveals");
+  assert.equal(d.V.state().picks[0].crossing, 7);
+  assert.ok(d.retry(), "back to round 1");
+});
+
+// #14491 R9: every plain key stopped at the form, and the game's key handler ignores keys on an INPUT.
+test("Escape and P pause from the form: the key reaches the game's handler, and a slider gives up focus first", () => {
+  const { G } = d, doc = d.g.ctx.document;
+  const form = children(panel()).find((el) => el.tagName === "FORM");
+  const fuel = named(form, "Fuel effect"), wear = named(form, "Tyre effect"), lap = named(form, "Lap 3");
+  // Bubble as a browser does: the form first, then the window unless it was stopped.
+  form.focus = () => { doc.activeElement = form; };   // the VM's focus() does not move activeElement
+  const press = (target, key, code) => {
+    let stopped = false, cancelled = false;
+    doc.activeElement = target;
+    const ev = inputEvent({ type: "keydown", key, code, target, stopPropagation() { stopped = true; }, preventDefault() { cancelled = true; } });
+    form.dispatchEvent(ev);
+    const heldByForm = stopped;   // read before the window: its own listeners may stop the key once they took it
+    if (!stopped) d.g.ctx.dispatchEvent(ev);
+    return { heldByForm, cancelled };
+  };
+  const loading = doc.getElementById("loading"), loadHidden = loading.hidden;
+  loading.hidden = true;   // the VM leaves the loading plate up as the top layer, and it would own every key
+  const resume = () => { doc.getElementById("pm-resume").click(); assert.equal(G.paused, false, "resumed"); };
+  try {
+    for (const [key, code] of [["Escape", "Escape"], ["p", "KeyP"]]) {
+      for (const target of [fuel, wear, lap]) {
+        assert.equal(G.paused, false);
+        const r = press(target, key, code);
+        assert.equal(G.paused, true, key + " pauses from " + target.getAttribute("aria-label"));
+        assert.equal(r.heldByForm, false);
+        if (key === "Escape") assert.equal(r.cancelled, true, "the pause dialog survives this Escape's keyup");
+        resume();
+      }
+    }
+    const Input = vm.runInContext("Input", d.g.ctx);
+    try {
+      Input.setKeyBinding("pause", 0, "F7");
+      press(fuel, "F7", "F7");
+      assert.equal(G.paused, true, "a PAUSE rebound while the form is up works, printable or not");
+      resume();
+    } finally { Input.setKeyBinding("pause", 0, "KeyP"); }
+    press(fuel, "x", "KeyX");
+    assert.equal(G.paused, false, "another key on a slider does nothing");
+    assert.equal(d.V.state().phase, "decide", "pausing leaves the prediction open");
+  } finally { doc.activeElement = null; loading.hidden = loadHidden; }
+});
+
 test("predict and reveal three measured rounds through the card, including the medal save", () => {
   for (const pick of predictions) {
     const form = children(panel()).find((el) => el.tagName === "FORM");

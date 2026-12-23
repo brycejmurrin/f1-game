@@ -235,7 +235,7 @@ const VscDrill = (function () {
           "Red Bull Ring, 12 laps; the AI drives.",
           "Each round, call BOX (b) or STAY OUT (s).",
           "NEXT ROUND (Enter) moves on.",
-          "RETRY (r) replays the rounds; QUIT (q) leaves.",
+          "After round 3, RETRY (r) replays the rounds. To leave early, pause (Escape) and pick QUIT.",
         ],
         scoring: "Rounds called right. A miss by under 0.5 s counts as marginal.",
         tiers: { bronze: "1 round right", silver: "2 rounds right", gold: "All 3 rounds right" },
