@@ -253,3 +253,29 @@ test("#7745: a queued loud card still drains with voice", () => {
   ab.tick(10);
   assert.deepEqual(spoken, ["FIRST", "LOUD"]);
 });
+
+// ── #14483 T3 ────────────────────────────────────────────────────────────────
+test("#14483 T3: a latched throttle on the grid is told to tap GAS off; a held one to lift; both are fined", () => {
+  const run = (latched, scripted = null) => {
+    const notes = [];
+    const ctx = vm.createContext({ Math, Number, Object, GameAudio: { penalty() {} },
+      Input: { throttleLevel: () => 1, throttleLatched: () => latched } });
+    seedLog(ctx);
+    runFile(ctx, "js/race/sporting-regs.js");
+    runFile(ctx, "js/race/jump-start-penalty.js");
+    const G = { session: "race", practice: false, track: {}, raceT: 0.05, resultT: 1, vTop: () => 90,
+      announce: (m) => { notes.push(m); return true; } };
+    const jsp = vm.runInContext("JumpStartPenalty", ctx).create(G, {
+      autoThrottle: () => false, inputOf: () => scripted, launchT0: () => 0, soundOn: () => false,
+      isQuali: () => false, isTimeTrial: () => false,
+    });
+    const car = { human: true, isPlayer: true, code: "PLY", penalty: 0, speed: 0 };
+    jsp.tickGrid(car);
+    const cue = notes[0];
+    jsp.tickAtGreen(car);
+    return { cue, penalty: car.penalty };
+  };
+  assert.deepEqual(run(true), { cue: "TAP GAS OFF — WAIT FOR LIGHTS", penalty: 5 });
+  assert.deepEqual(run(false), { cue: "LIFT — WAIT FOR LIGHTS", penalty: 5 });
+  assert.equal(run(true, { throttle: true }).cue, "LIFT — WAIT FOR LIGHTS", "a scripted throttle is not the touch latch");
+});
