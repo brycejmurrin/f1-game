@@ -502,6 +502,7 @@ const ThumbTrainer = (function () {
     }
     function start() {
       if (running || countdown) { stop(); idle(); drawAll(null); return; }
+      if (!nodes["tt-explore"].hidden) setView(false);   // a run is never timed unseen behind the pedal explorer (#14493)
       readColors();
       rec = []; countdown = 3; scoreEl.textContent = "";
       nodes["tt-go"].textContent = "STOP";
@@ -517,10 +518,13 @@ const ThumbTrainer = (function () {
     function finish() {
       stop();
       const s = score(name, rec), pct = v => Math.round(v * 100) + "%";
-      best[name] = Math.max(best[name] || 0, s.all);
-      best.last = name; best.speed = speed;
-      writeBest(best);
-      scoreEl.textContent = `Match ${pct(s.all)} · arrow ${pct(s.arrow)} · brake ${pct(s.brake)} · gas ${pct(s.gas)} · best ${pct(best[name])}`;
+      // An idle thumb still matches the script's quiet stretches (about half): a run with no input saves nothing (#14493).
+      if (rec.some(r => r.s || r.b || r.g)) {
+        best[name] = Math.max(best[name] || 0, s.all);
+        best.last = name; best.speed = speed;
+        writeBest(best);
+      }
+      scoreEl.textContent = `Match ${pct(s.all)} · arrow ${pct(s.arrow)} · brake ${pct(s.brake)} · gas ${pct(s.gas)}` + (best[name] ? ` · best ${pct(best[name])}` : "");
       cue.textContent = s.tips.slice(0, 2).join(" ") || "Done. START to go again.";
       drawAll(null);
     }
@@ -528,6 +532,24 @@ const ThumbTrainer = (function () {
       stop();
       name = next; pick.value = next; rec = [];
       idle(); drawAll(null);
+    }
+
+    // The speed scales the run clock from t0, so a change mid-run rebases t0 at the last frame: no jump (#14493).
+    function nextSpeed() {
+      const was = speed;
+      speed = SPEEDS[(SPEEDS.findIndex(s => s[0] === speed) + 1) % SPEEDS.length][0];
+      if (running) t0 = lastNow - (lastNow - t0) * was / speed;
+      paintSpeed();
+    }
+    function setView(exploring) {
+      stop();
+      nodes["tt-explore"].hidden = !exploring; nodes["tt-drill"].hidden = exploring;
+      nodes["tt-view"].textContent = exploring ? "DRILL" : "PEDALS";
+      nodes["tt-view"].setAttribute("aria-label", exploring ? "Timing drill" : "Pedal explorer");
+      cue.hidden = exploring;
+      cancelAnimationFrame(chartFrame);
+      if (exploring) chartFrame = requestAnimationFrame(drawChart);
+      else { chartFrame = 0; idle(); place(); }
     }
 
     // PEDAL EXPLORER: the selected preset's curves beside the saved profile, from PedalTravel itself.
@@ -590,20 +612,10 @@ const ThumbTrainer = (function () {
     const handlers = [
       ["tt-back", () => close()],
       ["tt-go", start],
-      ["tt-speed", () => { speed = SPEEDS[(SPEEDS.findIndex(s => s[0] === speed) + 1) % SPEEDS.length][0]; paintSpeed(); }],
+      ["tt-speed", nextSpeed],
       ["tt-prev", () => choose(CORNERS[(CORNERS.findIndex(c => c.name === name) + CORNERS.length - 1) % CORNERS.length].name)],
       ["tt-next", () => choose(CORNERS[(CORNERS.findIndex(c => c.name === name) + 1) % CORNERS.length].name)],
-      ["tt-view", () => {
-        const exploring = nodes["tt-explore"].hidden;
-        stop();
-        nodes["tt-explore"].hidden = !exploring; nodes["tt-drill"].hidden = exploring;
-        nodes["tt-view"].textContent = exploring ? "DRILL" : "PEDALS";
-        nodes["tt-view"].setAttribute("aria-label", exploring ? "Timing drill" : "Pedal explorer");
-        cue.hidden = exploring;
-        cancelAnimationFrame(chartFrame);
-        if (exploring) chartFrame = requestAnimationFrame(drawChart);
-        else { chartFrame = 0; idle(); place(); }
-      }],
+      ["tt-view", () => setView(nodes["tt-explore"].hidden)],
     ];
     // TRY IT ON TRACK: close without reopening LEARN, then start the drill; a refused start reopens it after all.
     handlers.push(["tt-track", () => { const back = onClose; onClose = null; close(); queueMicrotask(() => ThumbDrill.launch(G, { onFail: back })); }]);
