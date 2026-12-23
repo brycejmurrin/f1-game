@@ -66,14 +66,15 @@ function channels(tr) {
   const m = tr.meshes;
   return {
     road: hash(tr.roadGeo), roadDrawn: hash(cap(m.road) || cap(m.roadChunked)), terrain: hash(tr.terrainGeo),
-    props: hash(tr.propsGeo), floor: hash(cap(m.floor)), glass: hash(cap(m.glass)), water: hash(cap(m.water)),
+    props: hash(tr.propsGeo), bays: hash(tr.baysGeo), floor: hash(cap(m.floor)), glass: hash(cap(m.glass)), water: hash(cap(m.water)),
     kerbL: hash({ idx: tr.kerbL }), kerbR: hash({ idx: tr.kerbR }), barL: hash({ idx: tr.barL }), barR: hash({ idx: tr.barR }),
     floorY: tr.surface.floorY,
   };
 }
+// The pit garages' rooms are their own mesh (#14456): `props` counts both, the content the pins were measured on.
 function totals(tr) {
   const m = tr.meshes;
-  return { road: tris(cap(m.road) || cap(m.roadChunked)), props: tris(tr.propsGeo), glass: tris(cap(m.glass)), floor: tris(cap(m.floor)) };
+  return { road: tris(cap(m.road) || cap(m.roadChunked)), props: tris(tr.propsGeo) + tris(tr.baysGeo), glass: tris(cap(m.glass)), floor: tris(cap(m.floor)) };
 }
 const finite = (g) => { for (let i = 0; i < g.pos.length; i++) if (!Number.isFinite(g.pos[i])) return false; return true; };
 // Zero-area triangles (cross product under 1e-10 m^2): detail 2 may not add any.
@@ -91,7 +92,7 @@ const degenerate = (g) => {
 };
 // The drawn road as the harness captures it (pos / nrm / idx).
 const drawnOf = (tr) => cap(tr.meshes.road) || cap(tr.meshes.roadChunked);
-const degs = (tr) => ({ props: degenerate(tr.propsGeo), road: degenerate(drawnOf(tr)), floor: degenerate(cap(tr.meshes.floor)) });
+const degs = (tr) => ({ props: degenerate(tr.propsGeo) + degenerate(tr.baysGeo), road: degenerate(drawnOf(tr)), floor: degenerate(cap(tr.meshes.floor)) });
 const modelKinds = (tr) => new Set(((tr.graph && tr.graph.nodes) || []).map((nd) => String(nd.model).split("|")[0]));
 const lod0 = (tr) => Object.entries(tr.modelInstances || {}).filter(([k]) => /_lod0$/.test(k)).reduce((o, [k, v]) => (o[k] = v.n, o), {});
 
@@ -108,7 +109,7 @@ function measure() {
     const off = channels(build(id, { detail: 2, detailFeatures: ALL_OFF }));
     const d2 = build(id, { detail: 2 });
     out[id] = { c0, off, c2: channels(d2), t0, t2: totals(d2),
-      finite: [d2.roadGeo, d2.propsGeo, cap(d2.meshes.floor), drawnOf(d2)].every((g) => g && finite(g)),
+      finite: [d2.roadGeo, d2.propsGeo, d2.baysGeo, cap(d2.meshes.floor), drawnOf(d2)].every((g) => g && finite(g)),
       deg0: degs(d0), deg2: degs(d2), kinds0: modelKinds(d0), kinds2: modelKinds(d2), lod0_0: lod0(d0), lod0_2: lod0(d2),
       drawGeo0: d0.roadDrawGeo, drawGeo2: d2.roadDrawGeo && hash({ pos: d2.roadDrawGeo.pos, nrm: d2.roadDrawGeo.nrm, idx: d2.roadDrawGeo.idx }), chunked2: d2.meshes.roadChunked };
   }
