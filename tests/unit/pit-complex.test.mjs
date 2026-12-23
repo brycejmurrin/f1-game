@@ -20,7 +20,10 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { runInContext } from "node:vm";
+import { createContext, runInContext } from "node:vm";
+import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
@@ -1158,5 +1161,124 @@ test("a short pit window keeps every box short of the exit line (#11011 G347)", 
     // The row is refitted, not stacked: every box keeps its own place.
     for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i].through > boxes[i - 1].through, `L ${L}: box ${i} shares a place`);
     assert.ok(pit.row.first + (boxes.length - 1) * pit.row.pitch < pit.lenM, `L ${L}: the row's span fits the window`);
+  }
+});
+
+// ── The garages' rooms are their own mesh (#14456) ─────────────────────────
+// The triangles behind the door planes (~39k a circuit) are drawn only when a view can see into one, so: props +
+// rooms are exactly the triangles the props held; drawWorldMeshes draws the rooms from the lane and close behind
+// the row, not from far behind it; the shadow maps (cached, so not the camera's business) cast them from every eye.
+const player = buildContext({ compact: true });
+const buildRooms = (C) => C.Tracks.build(C.Tracks.LIST.find((d) => d.id === "okayama"), {});
+const split = buildRooms(player);                 // what a player's build uploads
+const whole = buildRooms(buildContext({}));       // the audit harness: one props buffer
+const DOOR = split.pitBays.door;
+
+/** Every triangle as its corners' position, normal, colour and material, counted in `into`. */
+function triangles(geo, into = new Map(), step = 1) {
+  const vert = (v) => [geo.pos.slice(v * 3, v * 3 + 3), geo.nrm.slice(v * 3, v * 3 + 3), geo.col.slice(v * 3, v * 3 + 3)]
+    .map((a) => Array.from(a, Math.fround).join()).join("|") + "|" + (geo.mat ? geo.mat[v] : "");
+  for (let i = 0; i < geo.idx.length; i += 3) {
+    const k = vert(geo.idx[i]) + ";" + vert(geo.idx[i + 1]) + ";" + vert(geo.idx[i + 2]);
+    into.set(k, (into.get(k) || 0) + step);
+  }
+  return into;
+}
+
+/** An eye `m` metres out of the middle bay's door (+ = the lane side). */
+function eyeAt(m) {
+  const i = (DOOR.length / 8 | 0) * 4;
+  return [DOOR[i] + DOOR[i + 2] * m, split.py[0] + 3, DOOR[i + 1] + DOOR[i + 3] * m];
+}
+const EYES = { "far behind the row": eyeAt(-600), "on the lane": eyeAt(8), "near, behind the row": eyeAt(-40) };
+
+test("pit rooms: props + rooms hold exactly the triangles the props held", () => {
+  assert.equal(whole.baysGeo, null, "the audit harness keeps one buffer");
+  assert.ok(split.baysGeo.idx.length / 3 > 30000, `${split.baysGeo.idx.length / 3} room triangles`);
+  assert.equal(split.propsGeo.idx.length + split.baysGeo.idx.length, whole.propsGeo.idx.length);
+  const left = triangles(whole.propsGeo);
+  triangles(split.propsGeo, left, -1);
+  triangles(split.baysGeo, left, -1);
+  assert.equal([...left.values()].filter((n) => n !== 0).length, 0, "no triangle lost, added or changed");
+});
+
+test("pit rooms: the rooms hold every bay, and nothing in front of its door", () => {
+  const g = split.baysGeo, n = DOOR.length / 4, seen = new Array(n).fill(0);
+  let front = 0;
+  for (let i = 0; i < g.idx.length; i += 3) {
+    let best = -1, bd = Infinity, out = 0;
+    const v = g.idx[i] * 3;
+    for (let b = 0; b < n; b++) {
+      const x = g.pos[v] - DOOR[b * 4], z = g.pos[v + 2] - DOOR[b * 4 + 1], nx = DOOR[b * 4 + 2], nz = DOOR[b * 4 + 3];
+      const d = Math.abs(x * nz - z * nx);
+      if (d < bd) { bd = d; best = b; out = x * nx + z * nz; }
+    }
+    seen[best]++;
+    if (out > 0.01) front++;
+  }
+  assert.ok(n > 1 && seen.every((t) => t > 1000), `triangles per bay: ${seen}`);
+  assert.equal(front, 0);
+});
+
+/** The meshes drawWorldMeshes draws chunked from `eye`. */
+function drawn(eye, envProbe = false) {
+  const calls = [];
+  const ctx = createContext({
+    Math, SceneryPitBays: runInContext("SceneryPitBays", player.sandbox), hideMeshes: { gate: true, startline: true },
+    LT: { roadRough: 1, surfDetail: 1, roadChunkLamps: 0, perChunkLights: 0, glareStr: 1 }, MAT_IDENT: [],
+    gfx: { chunkedTrackCoords: true, createChunkedMesh: () => ({ chunks: [{}] }), draw() {}, drawChunked: (m) => calls.push(m.tag) },
+    PerfGov: { tier: () => 0, autoShed: () => 0 }, _perChunkOff: false, _studioRig: false,
+    clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
+    _wmTerrainN: {}, _wmTerrainD: {}, _wmRoadWetN: {}, _wmRoadWetD: {}, _wmRoadDryN: {}, _wmRoadDryD: {},
+    _wmPropsWetN: {}, _wmPropsWetD: {}, _wmPropsDryN: {}, _wmPropsDryD: {},
+    track: { pitBays: split.pitBays, meshes: { props: { tag: "props" }, bays: { tag: "bays" } }, terrainGeo: {}, roadGeo: {} },
+    frame: { eye }, probe: envProbe,
+  });
+  runInContext(symbolSource("function drawWorldMeshes("), ctx, { filename: absSrc(GAME_REL) });
+  runInContext("drawWorldMeshes(frame, false, false, 0, probe, null)", ctx);
+  return calls.filter(Boolean);
+}
+
+test("pit rooms: drawWorldMeshes draws the rooms from the lane and near the row, not from far behind it", () => {
+  assert.deepEqual(drawn(EYES["far behind the row"]), ["props"]);
+  assert.deepEqual(drawn(EYES["on the lane"]), ["props", "bays"]);
+  assert.deepEqual(drawn(EYES["near, behind the row"]), ["props", "bays"]);
+  assert.deepEqual(drawn(EYES["on the lane"], true), [], "the env probe draws neither");
+});
+
+test("pit rooms: the sun, lamp and EXTREME shadow maps cast the rooms with the props from every eye", () => {
+  for (const [name, eye] of Object.entries(EYES)) {
+    const ctx = createContext({ Math, Float32Array, Float64Array, Int32Array, Array, Object, Number, Infinity, NaN });
+    seedLog(ctx);
+    runInContext("var PerfGov = { tier: () => 0 }, LightTune = { LT: { shadowRange: 80, carShadow: false, moonShadow: 0, lampShadow: true, shadowStr: 1 } };", ctx);
+    for (const f of ["js/core/mat4.js", "js/render/shared/gfx-hi.js", "js/render/shared/shadow-pass.js"])
+      runInContext(readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+    const cast = {}, noop = () => {}, on = () => true;
+    let map = null;
+    const begin = (m) => () => { map = m; cast[m] = cast[m] || []; return true; };
+    const gfx = {
+      shadowBegin: begin("sun"), shadowEnd: noop, lampShadowBegin: begin("lamp"), lampShadowEnd: noop, lampShadowKeep: on,
+      castShadow: noop, castShadowChunked: (m) => cast[map].push(m.tag),
+      shadowX: { csmOn: true, lampOn: true, reset: noop, csmSkip: noop,
+        csmPass: (i) => { begin("cascade")(); i.cast(0); }, lampPass: (i) => { begin("extra lamp")(); i.castProps([0, 0, 0, 40]); } },
+    };
+    const G = { gfx, state: "race", player: { team: 0, head: 0, speed: 0 }, camEye: eye, camTgt: [eye[0], eye[1], eye[2] + 9],
+      track: { propTop: 20, meshes: { terrain: {}, road: {}, props: { tag: "props" }, bays: { tag: "bays" } } } };
+    const sp = ctx.ShadowPass.create(G, { vStd: (v) => v, teamMesh: () => ({}) });
+    sp.sunPass({ sunDir: [0.42, 0.85, 0.32], sunColor: [1, 1, 1] }, 0, false);
+    sp.lampPass({ sunDir: [0, 1, 0], sunColor: [0.1, 0.1, 0.1], tailCount: 0,
+      lights: [eye[0], 10, eye[2], 1, 0.9, 0.7, 40, 0, -1, 0, 0, 0.5, 0, 0, 1] }, 0, false);
+    const both = ["props", "bays"];
+    assert.deepEqual(cast, { sun: both, cascade: both, lamp: both, "extra lamp": both }, name);
+  }
+});
+
+test("pit rooms: Tracks.free releases the rooms on both renderer kinds", () => {
+  for (const kind of ["freeChunkedMesh", "freeMesh"]) {
+    const freed = [], gfx = { freeMesh: (m) => m && freed.push(m) };
+    if (kind === "freeChunkedMesh") gfx.freeChunkedMesh = (m) => freed.push(m);
+    const bays = {};
+    player.Tracks.free({ meshes: { props: {}, bays } }, gfx);
+    assert.equal(freed.filter((m) => m === bays).length, 1, kind);
   }
 });

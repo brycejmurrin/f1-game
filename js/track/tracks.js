@@ -393,6 +393,7 @@ const Tracks = (function () {
         : TrackHiddenFaces.strip(propsGeo, _stripOpts);
       // ...then drop the vertices only stripped triangles used (28 B each in
       // the VBO). This one DOES move vertex ranges — see compactProps.
+      const baysGeo = SceneryPitBays.rooms(track, compactProps ? propsGeo : null, keepGeometry);   // the pit garages' own mesh (#14456)
       if (compactProps) {
         propsGeo._compact = TrackHiddenFaces.compact(propsGeo);
         // A block's `from` is its STAGE buffer (plain-array pos/nrm/col/mat/idx),
@@ -424,6 +425,7 @@ const Tracks = (function () {
       try { _unchunked = localStorage.getItem("apex26.propsUnchunked") === "1"; } catch { /* no storage */ }
       track.meshes.props = G.createChunkedMesh && !_unchunked
         ? chunkedOrPlain(propsGeo) : G.createMesh(propsGeo);
+      if (baysGeo) track.meshes.bays = SceneryPitBays.lampless(G.createChunkedMesh && !_unchunked ? chunkedOrPlain(baysGeo) : G.createMesh(baysGeo));
       lap("props", "up"); yield track; _t = _now();
       track.meshes.propBatches = null;
       if (track.graph && G.createInstancedBatch) {
@@ -466,7 +468,7 @@ const Tracks = (function () {
       // (__apex.trackGeometry); the meshes are already uploaded. A player build frees them, as it
       // does the graph. A page that wants them (agent surface, trackGeometry(true)) says so.
       if (opts && opts.retainGraph === false && !opts.retainGeometry && !keepGeometry) {
-        track.propsGeo = track.glassGeo = track.waterGeo = null;
+        track.propsGeo = track.baysGeo = track.glassGeo = track.waterGeo = null;
       }
       dropRibbonCpuIfReady(track, opts);
     }
@@ -488,11 +490,12 @@ const Tracks = (function () {
     for (const h of [m.floor, m.road, m.terrain, m.gate, m.startline]) gfx.freeMesh(h);
     if (ck) {
       gfx.freeChunkedMesh(m.props);
+      if (m.bays) gfx.freeChunkedMesh(m.bays);
       if (m.roadChunked) gfx.freeChunkedMesh(m.roadChunked);
       if (m.terrainChunked) gfx.freeChunkedMesh(m.terrainChunked);
       if (m.glass) gfx.freeChunkedMesh(m.glass);
       if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership();
-    } else gfx.freeMesh(m.props);
+    } else { gfx.freeMesh(m.props); if (m.bays) gfx.freeMesh(m.bays); }
     if (m.glass && !ck) { gfx.freeMesh(m.glass); }
     if (m.water) gfx.freeMesh(m.water);
     if (m.propBatches && gfx.freeInstancedBatch) { for (const b of m.propBatches) gfx.freeInstancedBatch(b); m.propBatches = null; }

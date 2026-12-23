@@ -637,7 +637,8 @@ const SceneryPits = (function () {
         const rotY = Math.atan2(-sd * f.r[0], -sd * f.r[2]);
         const c = atF(f, sd * (h + garage + B.depth / 2), 0.02, k);
         if (mesh) {
-          if (TrackGeom.addMesh(out, mesh, { x: c[0], y: c[1], z: c[2], rotY })) bays++;
+          const v0 = out.pos.length / 3, at = { x: c[0], y: c[1], z: c[2], rotY };
+          if (TrackGeom.addMesh(out, mesh, at)) { bays++; SceneryPitBays.seat(track, mesh, v0, at, B.depth); }
         }
         placed.push(box.s);
         // The skin the inward-wound bay does not have: jambs and a team lintel

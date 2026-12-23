@@ -7089,6 +7089,8 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
       }
     }
     if (!envProbe) gfx.drawChunked(track.meshes.props, MAT_IDENT, m);
+    // The pit garages' rooms (#14456): only when this view's eye can see into one. The shadow passes always cast them.
+    if (!envProbe && track.meshes.bays && SceneryPitBays.shown(track, frame.eye)) gfx.drawChunked(track.meshes.bays, MAT_IDENT, m);
   }
   // Building glass: a low-roughness reflective pass so the lit shader mirrors the
   // sky in the windows (real, view-dependent reflection). Only populated for day
