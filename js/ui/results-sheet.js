@@ -202,7 +202,7 @@ function spokenText(n) {
 function sayCards(sheet, table, key) {
   const liveNow = () => (typeof dep !== "undefined" && dep ? dep.LiveRegion : LiveRegion); if (!table || !liveNow() || key === saidFor) return;
   saidFor = key;
-  dropSaid();
+  if (saidPending) { saidPending.disconnect(); saidPending = null; }
   if (sheet && saidWatch !== sheet && typeof MutationObserver !== "undefined") {
     if (saidMo) { saidMo.disconnect(); saidMo = null; }
     saidWatch = sheet;
