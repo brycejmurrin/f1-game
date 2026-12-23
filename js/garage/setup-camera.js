@@ -836,7 +836,8 @@ function seatTag(team, seat) { return (seat && seat.num) + (team.legends && seat
 // raw-input stamp gates it (perf hunt 9): the team (its engine picks the
 // supplier-locked fallbacks; legends what seatTag adds), every fitted part id, the
 // legality era, the livery id, the seat (num + code, what seatTag reads), the
-// career save (and its fitted-parts object), the store revision and the live paint draft. spMeshBust clears it.
+// career save (and its fitted-parts object), the store revision, the live paint draft and the friend room (it swaps
+// a picked class's parts for the F1 build's, #14516). spMeshBust clears it.
 // The fitted parts themselves are NOT re-read per frame (getTeamParts returns a fresh spread): every write
 // goes through saveTeamParts (a store.set bumping store.rev, or a new c.fitted + Career.save), so the stamp
 // misses and the parts are read only on a miss (via partsVisualKey).
@@ -845,7 +846,7 @@ function previewKey() {
   st.length = 0;
   st.push(team, team.id, team.engine, team.legends, G.getLiveryId(team.id), seat && seat.num, seat && seat.code,
     Parts.legalityKey ? Parts.legalityKey() : "", typeof GameStore !== "undefined" && GameStore.store ? GameStore.store.rev : 0,
-    Career.inCareer() ? Career.data() : null, Career.inCareer() && Career.data() ? Career.data().fitted : null, G.livDraftOverride);
+    Career.inCareer() ? Career.data() : null, Career.inCareer() && Career.data() ? Career.data().fitted : null, G.livDraftOverride, G.netRoom);
   if (_pk.val !== null && st.length === _pk.was.length) {
     let same = true;
     for (let i = 0; i < st.length; i++) if (st[i] !== _pk.was[i]) { same = false; break; }
@@ -1407,9 +1408,9 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   if (context.realExterior && arriving) GarageExterior.poseMatrix(arriving, arrivalCar);
   const team = Teams.LIST[G.teamIdx];
   // The bay uses a static copy. Only the player gets the animated model on track.
-  const bay = !home.active && !driveOut && !preview && $("carsetup");
-  const parked = bay && !bay.hidden && !arriving?.active;
-  const model = (parked || driveOut) && pickCar(true);
+  // A friend room runs the F1 set (js/game.js classOn): draw that car, not the F2/F3/GT pick (#14516).
+  const model = (driveOut || (!home.active && !preview && !arriving?.active && $("carsetup")?.hidden === false)) &&
+    !G.netRoom && pickCar(true);
   const concept = model && GarageScene.previewMesh(model.key, model.key, model.build);
   if (concept) _spMeshKey = "";   // concept variants can evict the previously parked F1 from the shared preview LRU
   const carMesh = concept ? concept.mesh : getSetupPreviewMesh();
