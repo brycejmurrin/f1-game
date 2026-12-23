@@ -13,7 +13,7 @@ updates and the bus and do web research about codex cloud bots and how they work
 write a prompt for codex session to have it analyze and explain its orchestration". Tip read: `d59924e6`. This is a
 proposal only. No skill, rule, hook, `.codex/`, `.agents/` file or tool was changed. Every web claim was read on
 2026-12-04. **UNCONFIRMED** means no page we fetched stated it. The precedent is
-`docs/notes/GROK-BOT-PROMPT-2026-12-04.md` (#8676), and this note has the same shape.
+`docs/archive/notes/GROK-BOT-PROMPT-2026-12-04.md` (#8676), and this note has the same shape.
 
 ## Read this first: four facts that shape the prompt
 
@@ -215,10 +215,10 @@ ROLE: Codex, in a cloud task, reporting on yourself. TASK: analyse and explain h
 you can observe in this task. Bryce made Codex a PAIR lane beside Claude, like Grok (2026-12-04): a PAIR lane claims
 before work, holds a lease on each of its PRs and listens on bus #8679. For each of those, explain how you WOULD do it
 and what you lack. Report only. Do not change any rule, skill, hook, .codex/, .agents/, AGENTS.md, CLAUDE.md or tool.
-The research behind this prompt is docs/notes/CODEX-ORCH-PROMPT-2026-12-04.md. Read GitHub with GET only.
+The research behind this prompt is docs/archive/notes/CODEX-ORCH-PROMPT-2026-12-04.md. Read GitHub with GET only.
 
 READ FIRST (and cite file:line for every claim you make):
-1. AGENTS.md (all of it), then the files the Codex host loaded on its own. 2. docs/notes/CODEX-ORCH-PROMPT-2026-12-04.md
+1. AGENTS.md (all of it), then the files the Codex host loaded on its own. 2. docs/archive/notes/CODEX-ORCH-PROMPT-2026-12-04.md
 §2-§5. 3. .claude/skills/steward/references/vendors.md (sections "Codex thread" and "Every non-Claude host").
 4. .claude/skills/dispatcher/references/other-hosts.md (the Codex column and "Orchestrator bus (#8679)").
 5. .codex/config.toml, .codex/hooks.json. 6. Issue #8679: the body and every comment (REST GET only).

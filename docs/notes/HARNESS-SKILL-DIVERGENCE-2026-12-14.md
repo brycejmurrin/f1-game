@@ -42,7 +42,7 @@ implement.
 | Hooks | `.claude/hooks/` (rule tables `bash-guard.py`, `github_rules.py`, `protect-files.py`) | `.cursor/hooks/` (4 adapters and `stop-gate.py`), `.codex/hooks/` (3 adapters and `plugin-pull.sh`) | hand-written adapters that translate the payload and call the Claude script | `cross-tool-guards.test.mjs`, `github-guard-parity.test.mjs`, `cursor-stop-gate.test.mjs` | shared policy, per-host adapter |
 | MCP servers | `.mcp.json` | `.cursor/mcp.json`, `.codex/config.toml` | hand-edited three times | `agent-surface.test.mjs` lockstep (names and commands) | hand copy, test-pinned |
 | Codex plugin | `plugins/f1-dev-tools/` (base) | `variants/codex/` overlay | `tools/agent/build-f1-dev-tools.mjs` builds base + overlay; `--pull` takes Codex's in-place edits back | `f1-dev-tools*.test.mjs` | generated per-host variant |
-| Grok bot | bot instructions stored in the bot's own account | `docs/notes/GROK-BOT-PROMPT-2026-12-04.md` | hand; `tools/ci/grok-bot.mjs` reads it back, read-only | none | hand fork outside the repo |
+| Grok bot | bot instructions stored in the bot's own account | `docs/archive/notes/GROK-BOT-PROMPT-2026-12-04.md` | hand; `tools/ci/grok-bot.mjs` reads it back, read-only | none | hand fork outside the repo |
 
 Host-specific text inside the shared skill tree (`grep` over `.claude/skills/**/*.md`, 194 files):
 
