@@ -73,6 +73,8 @@ const ShareCardData = (function () {
       : (c) => c.dsq ? "DSQ" : c.retired ? c.dnf || "DNF" : null;
     const status = (c) => {
       const o = out(c);
+      // LAST OUT: an elimination is the place the car earned, as the results sheet says (#14562).
+      if (o && ResultsStory.placeLabel(c, o, 0)) return null;
       return o ? (/^\s*dsq/i.test(o) ? "DSQ" : "DNF") : c.classified === false ? "NC" : null;
     };
     const tint = typeof opts.color === "function" ? opts.color : () => null;
@@ -86,7 +88,7 @@ const ShareCardData = (function () {
       if (!eligible && !c.isPlayer) return;
       let value = reason || "";
       if (eligible && points) {
-        const bonus = !reason && opts.fastestLap != null && opts.fastestLap === c.driverId ? 1 : 0;
+        const bonus = !out(c) && opts.fastestLap != null && opts.fastestLap === c.driverId ? 1 : 0;
         value = (reason ? reason + " · " : "") + "+" + ((points[i] || 0) + bonus) + " PTS";
       }
       rows.push(row(i + 1, c.code, c.name || team(c), tint(c), value, c.isPlayer));
