@@ -597,12 +597,12 @@ test('paused WATCH and HIGHLIGHTS describe the replay and followed driver withou
 });
 
 
-test('WATCH pause omits driving strategy copy and restores the strategy door for a live race', () => {
+test('WATCH and HIGHLIGHTS pause omit driving strategy copy, STRATEGY and RECOVER CAR; a driven race has both, before or after a replay (#14478)', () => {
   const dom = makeDom(), observers = [];
-  let watching = true;
+  let watching = false, reel = 0;
   const sandbox = { document: dom.document,
     MutationObserver: class { constructor(fn) { this.fn = fn; } observe(node) { observers.push([node, this.fn]); } },
-    RealRace: { status: () => ({ watch: watching, replay: { follow: 'LEC' } }) },
+    RealRace: { status: () => ({ watch: watching, replay: { follow: 'LEC', reel } }) },
     HomeWorld: { create: () => ({ end() {}, active: () => false, state: () => ({}) }) },
     GameStore: { store: { get: (_key, value) => value, set() {} } }, TitleFx: { mode: () => 'on' },
     AppearanceStudio: { scene: () => ({ mode: 'garage', motion: 'still' }), homeCamera: () => 'auto', onSceneChange() {} },
@@ -619,10 +619,16 @@ test('WATCH pause omits driving strategy copy and restores the strategy door for
   dom.byId('pausemenu').hidden = false;
   const refresh = observers.find(([node]) => node === dom.byId('pausemenu'))[1];
   refresh();
+  assert.equal(dom.byId('pm-recover').hidden, false, 'a driven race offers RECOVER CAR');
+  watching = true; refresh();
+  assert.equal(dom.byId('pm-recover').hidden, true, 'WATCH: the replay owns every car, so RECOVER CAR would only resume');
   assert.equal(dom.byId('pm-strategy').hidden, true);
   assert.equal(dom.byId('pm-strategy').disabled, true);
   assert.doesNotMatch(Array.from(dom.byId('pm-race-context').children, el => el.textContent).join(' '), /AUTO|pit loss|RACE · P1/);
-  watching = false; refresh();
+  reel = 5; refresh();
+  assert.equal(dom.byId('pm-recover').hidden, true, 'HIGHLIGHTS too');
+  watching = false; reel = 0; refresh();
+  assert.equal(dom.byId('pm-recover').hidden, false, 'a race started after a replay offers it again');
   assert.equal(dom.byId('pm-strategy').hidden, false);
   assert.equal(dom.byId('pm-strategy').disabled, false);
   assert.match(Array.from(dom.byId('pm-race-context').children, el => el.textContent).join(' '), /AUTO will fit/);
