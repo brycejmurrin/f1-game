@@ -90,11 +90,17 @@ test("Enter on another lap button chooses that lap and does not submit the first
 
 // #14491 R9: every plain key stopped at the form, and the game's key handler ignores keys on an INPUT.
 test("Escape and P pause from the form: the key reaches the game's handler, and a slider gives up focus first", () => {
-  const { G } = d, doc = d.g.ctx.document;
+  const { G } = d, doc = d.g.ctx.document, create = doc.createElement;
+  // tabIndex reads -1 on an element nobody made focusable, in the VM and in a browser: blank it to see the write.
+  doc.createElement = (tag) => { const el = create.call(doc, tag); if (tag === "form") el.tabIndex = null; return el; };
+  try { assert.ok(d.retry(), "round 1 again, with a new form"); } finally { doc.createElement = create; }
   const form = children(panel()).find((el) => el.tagName === "FORM");
   const fuel = named(form, "Fuel effect"), wear = named(form, "Tyre effect"), lap = named(form, "Lap 3");
+  const focusOn = (el, why) => assert.ok(doc.activeElement === el, why);   // equal() would print the whole DOM on a failure
+  assert.equal(form.tabIndex, -1, "a form takes focus() only with a tabindex; without it the slider keeps focus and swallows the pause key");
+  // The VM's focus() does not move activeElement or fire the event.
+  for (const el of [form, fuel, wear]) el.focus = () => { doc.activeElement = el; el.dispatchEvent({ type: "focus", target: el }); };
   // Bubble as a browser does: the form first, then the window unless it was stopped.
-  form.focus = () => { doc.activeElement = form; };   // the VM's focus() does not move activeElement
   const press = (target, key, code) => {
     let stopped = false, cancelled = false;
     doc.activeElement = target;
@@ -106,7 +112,15 @@ test("Escape and P pause from the form: the key reaches the game's handler, and 
   };
   const loading = doc.getElementById("loading"), loadHidden = loading.hidden;
   loading.hidden = true;   // the VM leaves the loading plate up as the top layer, and it would own every key
-  const resume = () => { doc.getElementById("pm-resume").click(); assert.equal(G.paused, false, "resumed"); };
+  // A closing <dialog> focuses what had focus when it opened: the form after a slider, else the lap button itself.
+  const resume = (from) => {
+    const opener = doc.activeElement;
+    focusOn(from === lap ? lap : form, "a slider hands focus to the form, a lap button keeps it");
+    doc.getElementById("pm-resume").click();
+    assert.equal(G.paused, false, "resumed");
+    if (opener === form) form.focus();
+    focusOn(from, "RESUME returns focus to " + from.getAttribute("aria-label"));
+  };
   try {
     for (const [key, code] of [["Escape", "Escape"], ["p", "KeyP"]]) {
       for (const target of [fuel, wear, lap]) {
@@ -115,16 +129,35 @@ test("Escape and P pause from the form: the key reaches the game's handler, and 
         assert.equal(G.paused, true, key + " pauses from " + target.getAttribute("aria-label"));
         assert.equal(r.heldByForm, false);
         if (key === "Escape") assert.equal(r.cancelled, true, "the pause dialog survives this Escape's keyup");
-        resume();
+        resume(target);
       }
     }
-    const Input = vm.runInContext("Input", d.g.ctx);
+    form.focus();
+    focusOn(form, "the slider is given back once: focus on the form later stays there");
+    press(fuel, "p", "KeyP");
+    doc.getElementById("pm-resume").click();   // focus does not come back to the form, as after a visit to SETTINGS
+    assert.equal(G.paused, false);
+    press(wear, "p", "KeyP");
+    assert.equal(G.paused, true, "a slider left waiting for focus does not take it back from the next pause");
+    resume(wear);
+    const Input = vm.runInContext("Input", d.g.ctx), keys = Input.getKeyMap();
     try {
       Input.setKeyBinding("pause", 0, "F7");
       press(fuel, "F7", "F7");
       assert.equal(G.paused, true, "a PAUSE rebound while the form is up works, printable or not");
-      resume();
-    } finally { Input.setKeyBinding("pause", 0, "KeyP"); }
+      resume(fuel);
+      Input.setKeyBinding("pause", 0, "ArrowUp");
+      for (const target of [fuel, wear]) {
+        const r = press(target, "ArrowUp", "ArrowUp");
+        assert.equal(G.paused, false, "a slider keeps its own ArrowUp when PAUSE is bound to it");
+        assert.equal(r.cancelled, false, "and the browser still moves the slider");
+        focusOn(target, "and focus stays on the slider");
+      }
+      press(lap, "ArrowUp", "ArrowUp");
+      assert.equal(G.paused, true, "the ArrowUp binding is live off the sliders");
+      resume(lap);
+    } finally { Input.setKeyMap(keys); }   // ArrowUp was taken from another action
+    assert.deepEqual(Input.getKeyMap(), keys);
     press(fuel, "x", "KeyX");
     assert.equal(G.paused, false, "another key on a slider does nothing");
     assert.equal(d.V.state().phase, "decide", "pausing leaves the prediction open");
