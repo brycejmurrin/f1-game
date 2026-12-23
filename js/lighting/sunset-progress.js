@@ -143,7 +143,7 @@ const SunsetProgress = (function () {
     }
     function apply() {
       const np = G.netPlay, rr = G.realRace;
-      if (!applies({ enabled: true, tod: G.raceTimeOfDay, netRoom: !!(np && np.active()), timeTrial: !!G.timeTrial, replay: !!(rr && rr.isActive()) })) return false;
+      if (!applies({ enabled: true, tod: G.raceTimeOfDay, netRoom: !!deps.room?.friend || !!(np && np.active()), timeTrial: !!G.timeTrial, replay: !!(rr && rr.isActive()) })) return false;
       const key = G.track.def.id + "|" + G.raceWeather;
       if (!nightCache || nightCache.key !== key || !racing()) {
         const tod = (v) => { G.raceTimeOfDay = v; };   // the night pass runs the body as a night session

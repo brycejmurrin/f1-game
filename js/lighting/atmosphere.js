@@ -10,7 +10,8 @@
 const Atmosphere = (function () {
   "use strict";
 
-function create(G) {
+/** @param {{ friend: boolean }} [room] game.js garageBuild: friend is true from a VS FRIEND start, before netPlay is active (#14476) */
+function create(G, room) {
 Log.info("game", "Atmosphere.create");
 // Stable helpers from the game.js closure. Wet/rain atmosphere branches stay on
 // the discrete raceWeather enum so a mid-arc stage flip updates sky/fog with
@@ -188,8 +189,8 @@ function tick(dt) {
 // distance for a solo-GP dusk session with the stored opt-in; any other session drops it, floods un-held.
 let _arc = null;
 function _applyArcAware() {
-  if (G.raceTimeOfDay === "dusk" && G.flow === "gp" && G.store.get("sunsetArc", false) === true && typeof SunsetProgress !== "undefined"
-    && (_arc = _arc || SunsetProgress.drive(G, { body: _applyRaceBody, ltBaseInto: _ltBaseInto })).apply()) return;
+  if (G.flow === "gp" && G.store.get("sunsetArc", false) === true && typeof SunsetProgress !== "undefined"
+    && (_arc = _arc || SunsetProgress.drive(G, { body: _applyRaceBody, ltBaseInto: _ltBaseInto, room })).apply()) return;
   _arc = null; G.frame.floodHold = false; _applyRaceBody();
 }
 function wxBlend() { return _wx ? { t: _wx.t, dur: _wx.dur } : null; }
