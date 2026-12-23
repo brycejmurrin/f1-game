@@ -43,6 +43,8 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   last sync: a config push voids it, and so does a sync that touched the PR's config files (steward `references/labels.md`). Never let the PR's own worker add either. A PROTECTED path
   (merge-gate `PROTECTED_CONFIG_PATH`: the gate's import closure, `land.yml`, every host's hooks and settings) needs
   Bryce's own tap (#5455): batch those taps from `node tools/ci/pr-board.mjs --taps` into one message per wave.
+- **Ship it yourself (D-#14573).** A draft whose `ship-pr.mjs --pr <n>` passes on the live head, with a recorded review of 0
+  blockers, is yours to mark ready and label `land`; no ask to Bryce. Refused by a hook or classifier: stop and put it on Needs.
 - **Guard files** (a hook, settings, `.githooks/`, `tools/hooks/`, `.mcp.json`, a host's hooks: protect-files.py
   `GUARD`) are never a worker's edit: an issue whose fix IS a guard edit gets an attended brief (`brief.mjs render`
   makes one when OWNED holds a PROTECTED path), never a worker launch (#13082 C-R6: workers stalled on it). A worker

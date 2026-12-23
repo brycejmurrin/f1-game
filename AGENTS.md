@@ -94,7 +94,7 @@ worker asks on GitHub (`needs-decision` + a comment), never at turn end; the orc
 Bryce (AskUserQuestion, PushNotification; D-076, D-083): `hold`, merges, PROTECTED `config-ok`, secrets, device acts, ratchet
 raises over budget. Never echo, store or commit a pasted token; Bryce rotates it to an environment secret. A hook
 or classifier denial is final for that action. An orchestrator does reversible things without asking and reports
-after; it never merges or changes a label Bryce set.
+after; it ships (ready, `land`) any reviewed PR that passes ready-gate (D-#14573); it never merges or changes a label Bryce set.
 WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs failed jobs or dispatches, each act
 logged (steward §CI, D-064).
 Codex task parents use [native delegation](.claude/skills/dispatcher/references/other-hosts.md#native-codex-delegation)
