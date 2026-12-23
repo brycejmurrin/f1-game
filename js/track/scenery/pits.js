@@ -31,6 +31,7 @@ const SceneryPits = (function () {
     const { track, out, rawBox, rawEmit, upOf, bankOffsetAt, terrainYAt } = ctx;
     const p = track && track.pit;
     if (!p || !out) return { bays: 0, wall: false, lamps: 0 };
+    if (!ctx.exteriorOnly) track.pitBays = null;   // seat() starts this build's own record, also on a finished track (#14456)
     const night = !!ctx.night;
     const lensCol = ctx.lensAlbedo ? ctx.lensAlbedo("led") : [0.96, 1.00, 1.05];
     const MAT = TrackGeom.MAT;

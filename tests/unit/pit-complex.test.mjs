@@ -1219,6 +1219,31 @@ test("pit rooms: the rooms hold every bay, and nothing in front of its door", ()
   assert.equal(front, 0);
 });
 
+test("pit rooms: a second pit build on a finished track starts its own record", () => {
+  const SP = runInContext("SceneryPits", player.sandbox), doors = Array.from(DOOR);
+  const curve = (s) => runInContext("TrackSpline", player.sandbox).curvature(split, s);
+  const again = (track, more = {}) => {
+    const out = { pos: [], nrm: [], col: [], idx: [], mat: [] };
+    const { bays } = SP.build({ track, out, rawBox: player.TrackGeom.addBox, rawEmit: player.TrackGeom.emit,
+      upOf: player.TrackMesh.upOf, bankOffsetAt: player.TrackMesh.bankOffsetAt, curvature: curve,
+      terrainYAt: (x, z) => player.Tracks.terrainY(track, x, z), registerLamp: () => true, ...more });
+    player.trim(0);
+    return bays;
+  };
+  assert.equal(split.pitBays.src, null, "the finished build dropped its vertex notes");
+  const copy = { ...split, pit: { ...split.pit, row: { ...split.pit.row } } };
+  for (const pass of ["second", "third"]) {
+    const bays = again(copy);
+    assert.equal(bays, doors.length / 4, `${pass} build seats every bay`);
+    assert.equal(copy.pitBays.src.length, bays, `${pass} build notes its own bays only`);
+    assert.deepEqual(Array.from(copy.pitBays.door), doors, `${pass} build lists each door once`);
+  }
+  assert.deepEqual(Array.from(split.pitBays.door), doors, "the first track's doors are untouched");
+  const kept = copy.pitBays;
+  again(copy, { exteriorOnly: true });
+  assert.equal(copy.pitBays, kept, "an exterior-only build seats no rooms, so it leaves the record alone");
+});
+
 test("pit rooms: the sun, lamp and EXTREME shadow maps cast the rooms with the props from every eye", () => {
   for (const [name, eye] of Object.entries(EYES)) {
     const ctx = createContext({ Math, Float32Array, Float64Array, Int32Array, Array, Object, Number, Infinity, NaN });
