@@ -393,13 +393,11 @@ const UiExperience = (function () {
       context.replaceChildren(node("strong", info.title), node("span", info.detail));
       if (info.objective) context.appendChild(node("small", info.objective));
       const watching = typeof RealRace !== "undefined" && !!RealRace.status().watch;
-      const strategyDoor = $("pm-strategy");
-      if (strategyDoor) { strategyDoor.hidden = watching; strategyDoor.disabled = watching; }
-      const practiceDoor = $("pm-practice");
-      if (practiceDoor) practiceDoor.hidden = watching || !!G.daily?.current();
+      // A replay owns every car: no strategy to call, and RECOVER CAR (built in js/game.js) would only resume.
+      for (const tile of [$("pm-strategy"), $("pm-recover")]) if (tile) tile.hidden = tile.disabled = watching;
       const checkpoints = $("pm-checkpoint");
+      for (const tile of [$("pm-practice"), checkpoints]) if (tile) tile.hidden = watching || !!G.daily?.current();
       if (checkpoints) {
-        checkpoints.hidden = watching || !!G.daily?.current();
         const summary = checkpoints.querySelector("summary");
         if (summary) summary.textContent = "PRACTICE CHECKPOINTS";
       }
