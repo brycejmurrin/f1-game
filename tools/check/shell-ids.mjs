@@ -63,6 +63,7 @@ const AUXILIARY_HOSTS = {
  *  KNOWN_EXTERNAL_READS in tests/unit/global-registry.test.mjs: every entry is a
  *  decision with its reason, and the list may only shrink without a note here. */
 export const RUNTIME_IDS = {
+  "pm-recover": "js/game.js builds the pause card's RECOVER CAR tile in #pm-quick-doors with Object.assign; refreshPause hides it in a replay, null-guarded (#14478).",
   "pm-padgasdz": "SteerTuning mounts the controller pedal dead-zone rows beside Stick Saturation. This lookup prevents mounting the rows twice.",
   "pm-assists": "SteerTuning mounts the ASSISTS ADAPTIVE/MANUAL row under DRIVING HELP with SettingRow.build (#13580); the lookup prevents mounting the row twice.",
   "pm-look-popups": "ScreenLooks.build creates each appearance fold from its screen ID when Appearance opens. The shared popup picker focuses this fold.",

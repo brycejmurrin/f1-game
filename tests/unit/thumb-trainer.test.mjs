@@ -132,7 +132,8 @@ test("Escape and BACK are one door, and closing puts the title, HUD and dock bac
 });
 
 // #7406: a run cut short by a frame gap (the app backgrounded) scored only the samples before it and saved a false best.
-function runHarness(ctx2d, seed) {
+// `held` is what the thumbs hold (Input.touchLevels), changeable mid-run: a run with no input saves nothing (#14493).
+function runHarness(ctx2d, seed, held = { brake: 0, gas: 1, left: 0, right: 0 }) {
   const dom = makeDom(), store = new Map(seed ? [["apex26.thumbTrainer.best", seed]] : []), frames = [], clock = { now: 1000 };
   let timeouts = [];
   const sb = { Math, Object, Array, Map, Set, JSON, Promise, String, Number, document: dom.document, devicePixelRatio: 1, innerWidth: 852, innerHeight: 393,
@@ -140,7 +141,7 @@ function runHarness(ctx2d, seed) {
     addEventListener() {}, removeEventListener() {}, performance: { now: () => clock.now },
     requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; }, cancelAnimationFrame() {},
     setTimeout: (fn) => { timeouts.push(fn); return timeouts.length; }, clearTimeout() {}, queueMicrotask() {},
-    getComputedStyle: () => ({ getPropertyValue: () => "", fontSize: "15px" }), Dom: { safeInsets: () => ({ l: 0, r: 0, t: 0, b: 0 }), paintPressed() {} }, Input: { reset() {}, touchLevels: () => ({ brake: 0, gas: 0, left: 0, right: 0 }) } };
+    getComputedStyle: () => ({ getPropertyValue: () => "", fontSize: "15px" }), Dom: { safeInsets: () => ({ l: 0, r: 0, t: 0, b: 0 }), paintPressed() {} }, Input: { reset() {}, touchLevels: () => ({ ...held }) } };
   sb.window = sb;
   vm.runInNewContext(src("js/ui/thumb-trainer.js"), sb, { filename: absSrc("js/ui/thumb-trainer.js") });
   const TT = vm.runInNewContext("ThumbTrainer", sb);
@@ -152,7 +153,7 @@ function runHarness(ctx2d, seed) {
   frames.length = 0;
   const go = () => { dom.byId("tt-go").click(); while (timeouts.length) { const t = timeouts; timeouts = []; t.forEach((fn) => fn()); } };
   const frame = (dt) => { clock.now += dt; const fn = frames.shift(); fn(clock.now); };
-  return { TT, s, dom, go, frame, frames, clock };
+  return { TT, s, dom, go, frame, frames, clock, store };
 }
 
 test("a run interrupted by a frame gap is dropped unscored; a full run still saves its best (#7406)", () => {
@@ -301,4 +302,56 @@ test("place() bumps the trainer's fitSeq stamp once per refit, so a spec waits o
   h.s.place(); h.s.place();
   assert.equal(seq(), s0 + 3, "every refit advances it again, not only the first");
   assert.ok(root.dataset.fit, "the fit verdict is written in the same pass");
+});
+
+// #14493 R13: the clock was (now - t0) * speed, so a tap on the speed control jumped the run forward (or back).
+test("a speed change mid-run keeps the run clock continuous (#14493)", () => {
+  // The dot's place on the sketch is the only outside view of t, so count the frames the run takes instead.
+  const framesFor = (taps) => {
+    const h = runHarness();
+    h.go();
+    let n = 0;
+    while (h.s.state().running && n < 2000) { if (taps.includes(n)) h.dom.byId("tt-speed").click(); h.frame(20); n++; }
+    h.s.close();
+    return n;
+  };
+  const dur = runHarness().TT.SHAPES.big.dur * 1000;             // T6 is a big stop; it opens at ½×
+  const near = (got, want, what) => assert.ok(Math.abs(got - want) <= 2, `${what}: ${got} frames, want ${want}`);
+  near(framesFor([]), dur / (20 * 0.5), "½× all the way");
+  // 100 frames at ½× is 1.0 s of script; the rest runs at ¾×.
+  near(framesFor([100]), 100 + (dur - 1000) / (20 * 0.75), "½× then ¾×");
+  // 40 more at ¾× is 0.6 s, then real time: the last step used to jump the clock furthest.
+  near(framesFor([100, 140]), 140 + (dur - 1600) / 20, "½×, ¾×, then 1×");
+  // And round to ½× again, which used to run the clock back.
+  near(framesFor([100, 140, 150]), 150 + (dur - 1800) / (20 * 0.5), "back to ½×");
+});
+
+// #14493 R14: START in the PEDALS view timed a run nobody could see, and an idle run scored about half and saved it.
+test("START from PEDALS returns to the corner view, and a run with no input saves no best (#14493)", () => {
+  const held = { brake: 0, gas: 0, left: 0, right: 0 }, h = runHarness(null, null, held);
+  const run = () => { h.go(); let n = 0; while (h.s.state().running && n++ < 2000) h.frame(16); };
+  h.dom.byId("tt-view").click();
+  h.frames.length = 0;                  // the explorer's chart frame
+  assert.equal(h.dom.byId("tt-explore").hidden, false);
+  h.go();
+  assert.equal(h.s.state().running, true);
+  assert.equal(h.dom.byId("tt-explore").hidden, true, "the explorer steps aside");
+  assert.equal(h.dom.byId("tt-drill").hidden, false, "the run is on screen");
+  assert.equal(h.dom.byId("tt-cue").hidden, false);
+  assert.equal(h.dom.byId("tt-view").textContent, "PEDALS");
+  let n = 0;
+  while (h.s.state().running && n++ < 2000) h.frame(16);
+  assert.equal(h.s.state().running, false, "the idle run finished");
+  assert.equal(h.store.size, 0, "nothing is saved without input");
+  const parts = h.dom.byId("tt-score").textContent.split(" · ").map(p => p.split(" ")[0]);
+  assert.deepEqual(parts, ["Match", "arrow", "brake", "gas"], "the run is scored, with no best claimed");
+
+  held.gas = 1;
+  run();
+  const earned = h.TT.readBest().T6;
+  assert.ok(earned > 0, "a run with input saves");
+  held.gas = 0;
+  run();
+  assert.equal(h.TT.readBest().T6, earned, "an idle run leaves the earned best alone");
+  h.s.close();
 });
