@@ -75,6 +75,9 @@ var JumpStartPenalty = (function () {
     // caller can clear it off the screen at lights-out instead of holding LIGHTS OUT!
     // behind the card's 3 s floor.
     const GRID_CUE = "LIFT — WAIT FOR LIGHTS";
+    // THROTTLE = LATCH holds the gas with the thumb already up, so "lift" fixes nothing: only a second tap does (#14483).
+    const LATCH_CUE = "TAP GAS OFF — WAIT FOR LIGHTS";
+    const gridCue = (c) => (!inputOf(c) && Input.throttleLatched?.() ? LATCH_CUE : GRID_CUE);
     // Both latches hold the CAR, not a flag (#11846 R2): this instance outlives a race, and a quit or restart
     // mid-countdown with the throttle still held never released them. makeCars() builds new cars each race,
     // so a latch from the last grid never matches this one's player and the cue is offered again.
@@ -87,7 +90,7 @@ var JumpStartPenalty = (function () {
       if (cueShown && cueShown !== c) cueShown = null;
       if (!heldOnGrid(c)) { cueHold = null; return; }
       if (cueHold === c || !c.isPlayer) return;
-      cueHold = G.announce(GRID_CUE, 1.5, "penalty-warn", () => heldOnGrid(c)) ? c : null;
+      cueHold = G.announce(gridCue(c), 1.5, "penalty-warn", () => heldOnGrid(c)) ? c : null;
       // A refused offer (full banner queue) leaves an earlier card of this hold on screen: keep it shown (#11971 R1).
       if (cueHold) cueShown = cueHold;
     }

@@ -42,17 +42,17 @@ test("P3: yawOf(quatFromYaw(θ)) ≈ θ over a sweep (heading = atan2(tx, tz))",
   assert.ok(Math.abs(yawOf(q) - th) < 0.05);
 });
 
-function cooldownAt(pace) {
+function cooldownAt(pace, inp = { throttle: true, brake: false, steer: 1 }, speed = 0) {
   const body = symbolSource("function cooldownDrive(c, dt)");
   const VMAX = 72;
   const ctx = vm.createContext({ PhysicsConsts, Math, VMAX,
-    inputOf: () => ({ throttle: true, brake: false, steer: 1 }),
+    inputOf: () => inp,
     Input: {}, clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     vTop: () => VMAX * pace, vStd: (v) => v / pace,
     wrapS: (s) => s, Tracks: { sample: (t, s, o) => { o.hw = 100; o.t = [0, 0, 1]; } }, track: {}, smp: {},
     worldFromTrack: () => ({ x: 0, z: 0 }) });
   vm.runInContext(body, ctx, { filename: absSrc(GAME_REL) });
-  const c = { speed: 0, s: 0, prog: 0, x: 0 };
+  const c = { speed, s: 0, prog: 0, x: 0 };
   vm.runInContext("cooldownDrive", ctx)(c, 0.1);
   return c;
 }
@@ -62,4 +62,13 @@ test("P7: cooldownDrive throttle accel and steer rate scale with PACE", () => {
   assert.ok(Math.abs(a.speed - 1.8) < 1e-9);
   assert.ok(Math.abs(b.speed - 0.9) < 1e-9, "accel halves at pace 0.5");
   assert.ok(Math.abs(b.x / a.x - 0.5) < 1e-9, "steer slew halves at pace 0.5");
+});
+
+test("#14483 T1: after the flag BRAKE wins over GAS, as in the race", () => {
+  const from = 25;
+  const brake = cooldownAt(1, { throttle: false, brake: true, steer: 0 }, from);
+  const both = cooldownAt(1, { throttle: true, brake: true, steer: 0 }, from);
+  assert.ok(brake.speed < from, "brake alone slows the car");
+  assert.equal(both.speed, brake.speed, "gas under the brake changes nothing");
+  assert.ok(cooldownAt(1, { throttle: true, brake: false, steer: 0 }, from).speed > from, "gas alone still drives");
 });

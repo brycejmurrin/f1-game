@@ -1,0 +1,1 @@
+Fixed: After the flag, BRAKE now slows the car even with GAS down or latched, an arrow or pedal no longer stays held when the phone loses its lift while your other thumb is down, and a latched throttle on the grid now says TAP GAS OFF (#14483).
