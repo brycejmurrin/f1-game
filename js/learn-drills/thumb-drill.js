@@ -23,24 +23,26 @@ const ThumbDrill = (function () {
 
   /** Pure: the scorer. TT is ThumbTrainer (script/score). step(sample) takes one frame,
    *  {t (race clock s), s (arc m), a (signed arrow -1..1), b (brake 0..1), g (gas 0..1)}, and returns
-   *  {scored: [{name, all, arrow, brake, gas, tips}], lap: null | {corners, all}, jumped}. */
+   *  {scored: [{name, all, arrow, brake, gas, tips}], lap: null | {corners, all, whole}, crossed, jumped}. `crossed`: this frame crossed
+   *  the line. `whole`: the lap started at the line or holds every corner; a run-up or a rewound lap does not. */
   function createScorer(TT, marks, total) {
-    let buf = [], pending = [], prev = null, results = new Map(), closing = null;
-    function reset() { buf = []; pending = []; prev = null; results = new Map(); closing = null; }
+    let buf = [], pending = [], prev = null, results = new Map(), closing = null, whole = false;
+    function reset() { buf = []; pending = []; prev = null; results = new Map(); closing = null; whole = false; }
     function windowFor(p) {
       const C = TT.script(p.name);
       return buf.map(r => ({ t: r.t - p.tApex + C.apex, s: r.a, b: r.b, g: r.g })).filter(r => r.t >= 0 && r.t <= C.dur);
     }
-    function lapOf(map) {
+    function lapOf({ results: map, whole: started }) {
       const corners = marks.filter(m => map.has(m.name)).map(m => ({ name: m.name, ...map.get(m.name) }));
-      return corners.length ? { corners, all: corners.reduce((a, c) => a + c.all, 0) / corners.length } : null;
+      return corners.length ? { corners, all: corners.reduce((a, c) => a + c.all, 0) / corners.length, whole: started || corners.length === marks.length } : null;
     }
     function step(x) {
-      const out = { scored: [], lap: null, jumped: false };
+      const out = { scored: [], lap: null, crossed: false, jumped: false };
       if (prev && x.t <= prev.t) {
         if (x.t === prev.t) return out;    // paused: the clock stood still
         // RETRY / REWIND: the world went back. Drop the windows it undid and the corners after the car's new place.
         out.jumped = true;
+        if (x.s > prev.s) whole = false;   // back over the line: the corners of the lap it re-enters are gone
         buf = []; pending = []; closing = null;
         for (const m of marks) if (results.has(m.name) && m.s > x.s) results.delete(m.name);
         prev = x; buf.push(x);
@@ -48,7 +50,7 @@ const ThumbDrill = (function () {
       }
       if (prev) {
         const d = fwd(prev.s, x.s, total);
-        if (d > total - JUMP_M) { prev = x; buf.push(x); return out; }   // rolled back a little (a spin, a reverse): no crossings
+        if (d > total - JUMP_M) { if (x.s > prev.s) whole = false; prev = x; buf.push(x); return out; }   // rolled back a little (a spin, a reverse): no crossings
         if (d > JUMP_M) {   // a teleport forward (a debug jump, a reset to the road): no corner was driven through
           out.jumped = true;
           buf = []; pending = []; closing = null;
@@ -60,10 +62,11 @@ const ThumbDrill = (function () {
           if (to > 0 && to <= d) pending.push({ name: m.name, tApex: prev.t + (x.t - prev.t) * to / Math.max(1e-6, d), lap: !!closing });
         }
         if (x.s < prev.s) {   // the line: a corner still open (T17's window runs past it) joins the lap it began in
-          if (closing) { out.lap = lapOf(closing.results); }
-          closing = { results, open: new Set(pending.filter(p => !p.lap).map(p => p.name)) };
+          out.crossed = true;
+          if (closing) { out.lap = lapOf(closing); }
+          closing = { results, whole, open: new Set(pending.filter(p => !p.lap).map(p => p.name)) };
           for (const p of pending) p.lap = true;
-          results = new Map();
+          results = new Map(); whole = true;
         }
       }
       buf.push(x);
@@ -81,7 +84,7 @@ const ThumbDrill = (function () {
         if (into) into.open.delete(p.name);
         return false;
       });
-      if (closing && !closing.open.size) { out.lap = lapOf(closing.results) || out.lap; closing = null; }
+      if (closing && !closing.open.size) { out.lap = lapOf(closing) || out.lap; closing = null; }
       prev = x;
       return out;
     }
@@ -169,6 +172,7 @@ const ThumbDrill = (function () {
     const best = Object.assign({}, TT.readBest().track);
     const keys = { left: false, right: false };
     let scorer = null, marks = null, total = 0, raf = 0, left = false, raced = false, marked = false, armedLap = false;
+    let driven = null, heldT = null;   // the car this race belongs to; the old race's stopped clock while a RESTART stages
     let flash = null, cardUntil = 0, cueText = "", subText = "";
     const session = [];   // this launch's lap scores, oldest first
     let loadSeen = performance.now(), starting = false;
@@ -217,11 +221,13 @@ const ThumbDrill = (function () {
       const l = Math.max(lv.left, keys.left ? 1 : 0), r = Math.max(lv.right, keys.right ? 1 : 0);
       return { t: G.raceT, s: c.s, a: l && !r ? -l : r && !l ? r : 0, b: Input.brakeLevel(), g: Input.throttleLevel() };
     }
-    function showLap(lap) {
-      const prevBest = best.lap || 0;
-      best.lap = Math.max(prevBest, lap.all);
+    /** Corner bests count from any lap; the lap best only from a whole one (#14486 R3). */
+    function saveBests(lap) {
       for (const c of lap.corners) best[c.name] = Math.max(best[c.name] || 0, c.all);
+      if (lap.whole) best.lap = Math.max(best.lap || 0, lap.all);
       TT.writeBest(Object.assign(TT.readBest(), { track: best }));
+    }
+    function showLap(lap, prevBest) {
       // The session: every scored lap of this launch, so a lap reads against the average of the laps before it.
       session.push(lap.all);
       const n = session.length, avg = session.reduce((a, v) => a + v, 0) / n;
@@ -235,6 +241,13 @@ const ThumbDrill = (function () {
       }));
       card.hidden = false;
       Log.info("ui", "ThumbDrill lap " + pct(lap.all));
+    }
+    /** RESTART built a new race: nothing scored or armed in the old one carries over (#14486 R4, R5). */
+    function newRace() {
+      scorer?.reset();
+      marked = armedLap = false;
+      flash = null; card.hidden = true;
+      heldT = G.raceT;
     }
     function tick() {
       raf = requestAnimationFrame(tick);
@@ -251,7 +264,10 @@ const ThumbDrill = (function () {
       }
       raced = true;
       const c = G.player;
-      if (!c || !G.track || G.state !== "race") { root.hidden = true; return; }
+      if (c && c !== driven) { if (driven) newRace(); driven = c; }   // each start makes its own cars
+      if (G.state !== "race" || G.raceT !== heldT) heldT = null;
+      // The state stays "race" while a RESTART stages, so a checkpoint set before its clock runs would hold a half-built grid.
+      if (!c || !G.track || G.state !== "race" || heldT !== null) { root.hidden = true; return; }
       if (!scorer) {
         total = G.track.total;
         marks = apexes(G.track.def, total, TT.CORNERS);
@@ -265,11 +281,15 @@ const ThumbDrill = (function () {
       if (r.jumped) { flash = null; card.hidden = true; }
       if (!card.hidden && x.t > cardUntil) card.hidden = true;
       for (const s of r.scored) flash = { s, until: x.t + 1.6 };
+      // RETRY LAP returns to the start of a lap: move the checkpoint from the run-up to the first line crossed, once.
+      if (r.crossed && !armedLap && G.coach.mark()) armedLap = true;
       if (r.lap) {
-        showLap(r.lap);
-        cardUntil = x.t + 8;   // it steps aside for the next lap on its own
-        // RETRY LAP returns to the start of the lap just driven: move the checkpoint to this line once.
-        if (!armedLap && G.coach.mark()) armedLap = true;
+        const prevBest = best.lap || 0;
+        saveBests(r.lap);
+        if (r.lap.whole) {   // the run-up over T17 is not a lap: no card, the cue carries on into T1
+          showLap(r.lap, prevBest);
+          cardUntil = x.t + 8;   // it steps aside for the next lap on its own
+        }
       }
       root.hidden = !card.hidden;   // the lap card takes the cue card's place while it is up
       if (flash && x.t <= flash.until) {
