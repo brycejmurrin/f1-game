@@ -17,7 +17,7 @@ const RETURNING_KEYS = ["onboarded", "onboardRaces", "pitTaught", "circuitMaster
   "customTracks", "career", "season", "badges", "daily.v1", "records", "lastSession"];
 const MEDAL_LABEL = { platinum: "PLATINUM", gold: "GOLD", silver: "SILVER", bronze: "BRONZE", finisher: "FINISHER" };
 const TICK_MS = 200;
-const BAIL_TICKS = 50;                   // ~10 s back on the title with no race seen: startRace bailed or was quit
+const BAIL_TICKS = 50;                   // ~10 s on the title after the start settled, no race seen: it bailed or was quit
 const THROTTLE_ON = 0.1;
 const SWAP_MS = 16, SWAP_TRIES = 60;     // ~1 s for the select swap (select-screen.js vt applies it within 60 ms)
 
@@ -89,7 +89,7 @@ function create(G, deps) {
   const verdict = decide(store, loc);
   const api = { verdict, quickLap, showAll, state: () => phase, result: () => result };
   let phase = verdict === "offer" ? "offered" : "off", panel = null, timer = 0, result = null;
-  let lap0 = null, last0 = null, seenRace = false, throttleS = null, menuTicks = 0;
+  let lap0 = null, last0 = null, seenRace = false, throttleS = null, menuTicks = 0, starting = null;
   Log.info("ui", "FirstLap " + verdict);
   if (verdict === "challenge" || verdict === "returning") settle(store);
   if (verdict !== "offer") return api;
@@ -157,7 +157,7 @@ function create(G, deps) {
     settle(store);   // one offer: a reload mid-lap lands on the normal title
     phase = "driving";
     // RETRY QUICK LAP comes back through here: each run is judged on its own lap.
-    lap0 = last0 = throttleS = result = null; seenRace = false; menuTicks = 0;
+    lap0 = last0 = throttleS = result = null; seenRace = false; menuTicks = 0; starting = null;
     // The real TIME TRIAL entry (title-flow openTimeTrial: mode, free-play selection, circuit), then GO at once.
     d.openTimeTrial(false, { track: preset.trackId });
     startAfterSwap(SWAP_TRIES);
@@ -169,7 +169,9 @@ function create(G, deps) {
   function startAfterSwap(tries) {
     const menu = menuEl();   // the swap hides the title around it
     if (menu && menu.closest && !menu.closest("[hidden]") && tries > 0) { later(() => startAfterSwap(tries - 1), SWAP_MS); return; }
-    G.startRace();
+    // The state stays "menu" for the whole load, so a slow one must not use up the bail window (#14500).
+    const load = starting = G.startRace(), done = () => { if (starting === load) starting = null; };
+    if (load && load.then) load.then(done, done); else starting = null;   // startRace reports its own failure
   }
   function stop() { if (timer) unevery(timer); timer = 0; }
   function tick() {
@@ -188,7 +190,7 @@ function create(G, deps) {
       return;
     }
     // Quit before the lap, or startRace bailed (a failed load quits to the menu before "race"): stop watching.
-    if (st === "menu" && (seenRace || ++menuTicks > BAIL_TICKS)) { stop(); phase = "off"; }
+    if (st === "menu" && (seenRace || (!starting && ++menuTicks > BAIL_TICKS))) { stop(); phase = "off"; }
   }
   function finish(lapS) {
     stop();

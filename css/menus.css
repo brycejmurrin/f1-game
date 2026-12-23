@@ -81,6 +81,7 @@
   font-style: normal; color: color-mix(in oklab, var(--text) 72%, transparent);
   text-transform: none;
 }
+#first-lap .bigbtn > .mb-sub { display: block; }
 #mb-career-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 #menu-buttons .bigbtn > span { min-width: 0; max-width: 100%; }
 /* On the red hero the 72% mix measured under 4.5:1 against the gradient's
