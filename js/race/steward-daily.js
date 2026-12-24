@@ -1,9 +1,9 @@
 /* Apex 26 — BEAT THE STEWARD (#13581): one LEARN scenario drill per local calendar date, picked from the date alone
    (the Daily's Hash32 recipe under its own "steward:" prefix, so the Daily plan never moves). A run is scored in stars
    against the drill's OWN fixed medal tiers (DrillRegistry descriptor `medals`: bronze ★, silver ★★, gold ★★★), the
-   first MAX_ATTEMPTS scored runs of the day count, the best is kept, and the date rolls the record over. Pure over a
-   { get, set } store; create(host) adds the launcher the Time Trial picker's chip calls (js/ui/select-daily.js); the
-   drill's end returns to that picker.
+   first MAX_ATTEMPTS scored runs of the day count (Racing Lines: launches, #14556), the best is kept, and the date rolls
+   the record over. Pure over a { get, set } store; create(host) adds the launcher the Time Trial picker's chip calls
+   (js/ui/select-daily.js); the drill's end returns to that picker.
    No physics, no protected config. LAZY_UI_PRESETS, loaded by select-daily.js beside its chip. */
 "use strict";
 const StewardDaily = (function () {
@@ -22,6 +22,8 @@ const StewardDaily = (function () {
     { id: "wake", label: "WAKE AT MONZA", goal: "Read the car ahead's wake" },
     { id: "dive", label: "DIVE TEST AT MONZA", goal: "Brake hard and keep the car's pitch in check" },
   ]);
+  // Its medal grades the whole launch (bronze needs three runs, gold a later one), so one LAUNCH is one attempt (#14556).
+  const PER_LAUNCH = "lines";
   const STARS = Object.freeze({ bronze: 1, silver: 2, gold: 3 });
 
   const dayKey = d => DailyChallenge.dayKey(d);
@@ -56,6 +58,14 @@ const StewardDaily = (function () {
     store.set(KEY, { day, id: t.id, runs });
     return { ...t, runs, attempts: runs.length, best: Math.max(t.best, s), stars: s };
   }
+  /** Raise banked attempt `slot` of the day to `stars`; it never drops and no attempt is spent. Null when nothing rose. */
+  function raise(store, slot, stars, day) {
+    const t = today(store, day);
+    if (!(stars > t.runs[slot])) return null;   // also a slot another tab's day has replaced
+    const runs = t.runs.map((s, i) => (i === slot ? stars : s));
+    store.set(KEY, { day, id: t.id, runs });
+    return { ...t, runs, best: Math.max(...runs), stars };
+  }
   /** "APEX STEWARD #NN · BRAKING AT MONZA · ★★☆" — spoiler-free: no times, the best stars of the day. */
   function shareText(store, day = dayKey()) {
     const p = plan(day), t = today(store, day);
@@ -64,20 +74,28 @@ const StewardDaily = (function () {
 
   /** The launcher: host is the G façade (DailyChallenge game(): store, drills(), daily, announce(), openTimeTrialPicker()).
    *  launch() loads LAZY_LEARN, starts the day's drill, and watches the host's lastResult(): every scored run of
-   *  that drill banks its stars, on the day it was launched (#14492 R11), until that day's attempts run out. */
+   *  that drill banks its stars, on the day it was launched (#14492 R11), until that day's attempts run out.
+   *  Racing Lines banks one attempt on the launch's first scored run, then raises it as the launch earns more. */
   function create(host) {
     let watch = null;
     function stopWatch() { if (watch) clearInterval(watch); watch = null; }
     function observe({ id, day }, seen) {
       stopWatch();
       const when = () => (day === dayKey() ? "TODAY" : "FOR " + day);   // a run can finish past midnight
-      let last = seen;
+      let last = seen, slot = -1;   // slot: the attempt this Racing Lines launch banked
+      const say = b => host.announce(b ? "STEWARD · " + starLine(b.stars) + " · " + (MAX_ATTEMPTS - b.attempts) + " LEFT " + when() : "STEWARD · NO ATTEMPTS LEFT " + when() + " — PRACTICE ONLY", 3);
       watch = setInterval(() => {
         const d = host.drills(), r = d.lastResult(), live = d.active();
-        if (r && r !== last && r.id === id) {
+        if (slot >= 0) {
+          // `value` is the launch's own stage, 0-3. The medal is the last run's: none when that run did not count, even
+          // as the right answer earns silver. The answer writes the same object, so every tick reads it, not a new one.
+          const b = r && r.id === id ? raise(host.store, slot, Math.min(3, r.value), day) : null;
+          if (b) say(b);
+        } else if (r && r !== last && r.id === id) {
           last = r;
           const b = bank(host.store, starsOf(r.medal), day);   // a RETRY on the card is a new attempt: only 3 runs a day count
-          host.announce(b ? "STEWARD · " + starLine(b.stars) + " · " + (MAX_ATTEMPTS - b.attempts) + " LEFT " + when() : "STEWARD · NO ATTEMPTS LEFT " + when() + " — PRACTICE ONLY", 3);
+          if (b && id === PER_LAUNCH) slot = b.attempts - 1;
+          say(b);
         }
         if (!live || live.id !== id) stopWatch();
       }, 200);   // under the card's quit: end() drops lastResult
