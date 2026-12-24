@@ -988,12 +988,49 @@ test("graph-parity compareGeo flags a NaN in the head buffer, in positions and i
   assert.equal(compareGeo("propsGeo", base, { pos: [0, 1, 2], nrm: [0, NaN, 0] }).problems.length, 1, "an attribute NaN alone fails");
 });
 
+test("graph-parity compares baysGeo so a rooms-only change is visible (#14598)", async () => {
+  const fs = await import("node:fs");
+  const { createRequire } = await import("node:module");
+  const { main, compareGeo } = createRequire(import.meta.url)("../../tools/track/graph-parity.cjs");
+  const same = { propsGeo: { pos: [0, 0, 0] }, glassGeo: { pos: [] }, waterGeo: { pos: [] }, roadGeo: { pos: [] }, terrainGeo: { pos: [] } };
+  const baseGeo = { ...same, baysGeo: { pos: [0, 0, 0] } };
+  const headGeo = { ...same, baysGeo: { pos: [0, 0, 0, 1, 1, 1] } };
+  fs.mkdirSync(path.join(ROOT, "scratch"), { recursive: true });
+  const scratch = fs.mkdtempSync(path.join(ROOT, "scratch", "graph-parity-bays-"));
+  const out = [], log = console.log, error = console.error;
+  console.log = (line) => out.push(line);
+  console.error = (line) => out.push(line);
+  let exit;
+  try {
+    exit = main({
+      args: ["--json", "old"], baseRef: "fixture", explicitBase: true,
+      runGit: (cmd, argv) => (argv[0] === "status" ? "" : "c".repeat(40) + "\n"),
+      materialise: () => fs.mkdtempSync(path.join(scratch, "base-")),
+      loadContext: (root) => ({
+        LIST: [{ id: "old" }], setKeepGeometry() {},
+        build: () => (root === ROOT ? headGeo : baseGeo),
+      }),
+    });
+  } finally {
+    console.log = log; console.error = error;
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+  assert.equal(exit, 1, out.join("\n"));
+  const report = JSON.parse(out.at(-1));
+  assert.equal(report.verdict, "different");
+  const bays = report.tracks[0].buffers.find((b) => b.name === "baysGeo");
+  assert.ok(bays, "the compared buffers include baysGeo");
+  assert.equal(bays.baselineVertices, 1);
+  assert.equal(bays.currentVertices, 2);
+  assert.deepEqual(compareGeo("baysGeo", null, null).problems, [], "two missing rooms buffers are equal");
+});
+
 // #11422 T2: a circuit only the head LIST has threw "no such track" on the baseline arm and failed the run.
 test("graph-parity reports a circuit the tree adds as `added` and exits 0", async () => {
   const fs = await import("node:fs");
   const { createRequire } = await import("node:module");
   const { main } = createRequire(import.meta.url)("../../tools/track/graph-parity.cjs");
-  const geo = { propsGeo: { pos: [0, 0, 0] }, glassGeo: { pos: [] }, waterGeo: { pos: [] }, roadGeo: { pos: [] }, terrainGeo: { pos: [] } };
+  const geo = { propsGeo: { pos: [0, 0, 0] }, baysGeo: { pos: [] }, glassGeo: { pos: [] }, waterGeo: { pos: [] }, roadGeo: { pos: [] }, terrainGeo: { pos: [] } };
   const ctx = (ids) => ({ LIST: ids.map((id) => ({ id })), setKeepGeometry() {}, build: () => geo });
   fs.mkdirSync(path.join(ROOT, "scratch"), { recursive: true });
   const scratch = fs.mkdtempSync(path.join(ROOT, "scratch", "graph-parity-added-"));

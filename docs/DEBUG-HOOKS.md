@@ -4227,14 +4227,16 @@ geometry use `__apex.trackGeometry()`, which needs `Tracks.setKeepGeometry(true)
 before the build and returns megabytes of floats — a file to analyse with code,
 never something to read into context.
 
-### `trackGeometry(keep?) → {road, terrain, props, glass, water, keep, kept} | null`
+### `trackGeometry(keep?) → {road, terrain, props, bays, glass, water, keep, kept} | null`
 The raw geometry buffers of the active track (live objects, not copies: never
 write them). A boolean argument first sets `Tracks.setKeepGeometry(keep)`, a
 GLOBAL flag that stays set for every later build until `trackGeometry(false)`
 and only affects builds that START afterwards, so call `trackGeometry(true)`
 BEFORE `race()`/`tt()`. `keep` is that flag now; `kept` says whether the
 CURRENT build kept its full geometry (false: the props buffers were stripped
-after upload). Returns `null` when no track is built. Megabytes of floats: write them to
+after upload). `bays` is the pit garages' rooms (`baysGeo`), split out of
+`props`; `null` when there are none or they were freed. Returns `null` when no
+track is built. Megabytes of floats: write them to
 a file and analyse with code, never read them into context.
 
 `detail: "sections"` adds a corner-by-corner walk of the lap:
