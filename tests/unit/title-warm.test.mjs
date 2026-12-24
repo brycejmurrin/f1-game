@@ -129,6 +129,12 @@ test("leaving the menus mid-prep re-arms it; tapping RACE keeps it running throu
   assert.equal(h.W.state().wanted, true, "RACE -> the picker: the prep runs on (its own current() covers the picker)");
   h.setReady(true); h.tick(1000);
   assert.equal(h.disk.get("titleWarm"), "1700", "and the build is recorded when it finishes there");
+  const rs = rig({ phone: true });
+  rs.idle();
+  rs.els.overlay.hidden = true; rs.els["race-settings"].hidden = false; rs.tick(1000);
+  assert.equal(rs.W.state().wanted, true, "RACE SETTINGS visible: prep stays wanted like the picker");
+  rs.setReady(true); rs.tick(1000);
+  assert.equal(rs.disk.get("titleWarm"), "1700");
   const g = rig({ phone: true });
   g.idle();
   g.els.overlay.hidden = true; g.tick(1000);
