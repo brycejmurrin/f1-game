@@ -418,6 +418,16 @@ const RealReplay = (function () {
     if (a === Infinity) return b === Infinity ? null : b;
     return b === Infinity || hi === lo ? a : a + (b - a) * (n - lo) / (hi - lo);
   }
+  /** Every lap's start (lap n at n - 1) on lapStartAt's clock, so what follows the lap agrees with where WATCH enters it.
+   *  Null outside the laps the feed has: lapStartAt holds its last known time there, which would start them all at once. */
+  function lapStarts(script) {
+    const rows = (script.drivers || []).map((d) => Array.isArray(d.lapStart) ? d.lapStart : []);
+    const n = Math.max(0, ...rows.map((r) => r.length)), known = (i) => rows.some((r) => r[i] != null);
+    let lo = 0, hi = n - 1;
+    while (lo < n && !known(lo)) lo++;
+    while (hi > lo && !known(hi)) hi--;
+    return lo === n ? [] : Array.from({ length: hi + 1 }, (_, i) => i < lo ? null : lapStartAt(script, i + 1));
+  }
 
   // ── The engine ────────────────────────────────────────────────────────────
   function create(G, deps) {
@@ -948,7 +958,7 @@ const RealReplay = (function () {
   }
 
   return { create, fitFrame, trackTrace, buildTraces, sampleAt, widthMap, fitLateral, separate, highlightsFor, reelFor,
-    fmtLap,
+    lapStarts, fmtLap,
     LEAD_S, HOLD_S, ENDED_S };
 })();
 Object.freeze(RealReplay);

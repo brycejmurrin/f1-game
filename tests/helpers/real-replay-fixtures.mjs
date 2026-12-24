@@ -103,7 +103,7 @@ export function visibleTransportReplay() {
   return { ...fixture, find };
 }
 
-export async function watchEnvironment(startLap = 1, duration = 350, tyreWear = "real") {
+export async function watchEnvironment(startLap = 1, duration = 350, tyreWear = "real", edit = null) {
   const g = await createGame({ track: "baku", storage: { tyreWear } });
   const { script } = scriptIn(g), RR = vm.runInContext("RealRace", g.ctx);
   for (const d of script.drivers) {
@@ -113,6 +113,7 @@ export async function watchEnvironment(startLap = 1, duration = 350, tyreWear = 
   script.cautions = [{ from: 2, to: 3, level: 3, tFrom: 12, tTo: 27, cause: "SAFETY CAR" },
     { from: 5, to: 7, level: 4, tFrom: 42, tTo: 69, cause: "RED FLAG" }];
   script.rain = Array.from({ length: 52 }, (_, lap) => lap >= 2 && lap <= 30);
+  if (edit) edit(script);
   const v = g.G.track.total / 10;
   const traces = { frame: "track", cars: { 63: line(1, v, 0, 0, duration), 16: line(-20, v, 1, 0, duration) } };
   const previousCar = g.G.cars[0];

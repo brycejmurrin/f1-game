@@ -243,9 +243,8 @@ const RealRaceBody = (function () {
         const pos = f.d.pos != null ? f.d.pos : Infinity;
         if (row.length > refLen || (row.length === refLen && pos < refPos)) { refLen = row.length; refPos = pos; refNum = f.d.num; }
       }
-      const winner = script.drivers.find((d) => d.pos === 1) || script.drivers[0];
       tables = { pace: paceTable(script), cum, refNum, wins: cautionsFor(script, simLaps), at: fieldAt(script, active.startLap),
-        watchStarts: winner && winner.lapStart || [], watchCautions: script.cautions || [] };
+        watchStarts: active.watch ? RealReplay.lapStarts(script) : [], watchCautions: script.cautions || [] };
       const wearOn = G.tyres && G.tyres.on && G.tyres.on();
       wrapEndRace();
       for (const c of cars) {

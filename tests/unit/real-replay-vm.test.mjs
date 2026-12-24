@@ -500,6 +500,25 @@ test("WATCH entry and paused seeks take weather from the recording, independent 
   }
 });
 
+// The winner's lap-N start missing: the scan stayed on lap N-1 until the winner's next recorded start.
+test("WATCH from lap N has lap N's weather and cautions when the winner's start of it is missing (#14534)", async () => {
+  const { g, G, replay } = await watchEnvironment(10, 350, "real", (script) => {
+    for (const d of script.drivers) d.lapStart[9] = d.pos === 1 ? null : 91;
+    script.rain = Array.from({ length: 52 }, (_, lap) => lap >= 10);
+    script.cautions = [{ from: 10, to: 12, level: 3 }];   // laps only: the feed gave it no times
+  });
+  try {
+    const now = () => [G.raceWeather, g.apex.caution().level];
+    assert.ok(Math.abs(replay.status().T - 91) < 0.05, "entry on the field's first start of lap 10");
+    assert.deepEqual(now(), ["rain", 3], "entry: lap 10");
+    g.apex.go(); replay.setPaused(true);
+    replay.seek(90); assert.deepEqual(now(), ["dry", 0], "lap 9 until then");
+    replay.seek(95); assert.deepEqual(now(), ["rain", 3], "inside lap 10");
+    replay.seek(100); assert.deepEqual(now(), ["rain", 3], "lap 11, from the winner's own start");
+    replay.seek(121); assert.deepEqual(now(), ["rain", 0], "lap 13: the caution is over");
+  } finally { g.close(); }
+});
+
 test("WATCH takes its recorded flag ownership through the normal starting countdown", async () => {
   const { g, G, RR, script, traces, replay } = await watchEnvironment(3);
   try {
@@ -637,6 +656,16 @@ test("a HIGHLIGHTS seek past the last item plays the recording on to its end ins
   replay.start({ ...options, reel: true });
   replay.seek(59); replay.tick(20);
   assert.equal(replay.status().finished, true, "playback reaching the end of the recording finishes");
+  replay.stop();
+});
+
+test("lapStarts: the winner's own, the field's for a gap, null outside the laps the feed has (#14534)", () => {
+  const { replay, ctx } = transportReplay();
+  const L = (laps, ...rows) => host(vm.runInContext("RealReplay", ctx).lapStarts({ laps, drivers: rows.map((lapStart, i) => ({ pos: i + 1, lapStart })) }));
+  assert.deepEqual(L(3, [0, 10, 20], [1, 11, 21]), [0, 10, 20]);
+  assert.deepEqual(L(4, [0, null, null, 30], [1, 11, null, 31]), [0, 11, 20.5, 30], "a rival's start, then between the neighbours");
+  assert.deepEqual(L(5, [null, 10, 20, null, null], [null, 11]), [null, 10, 20], "no invented first or last lap");
+  assert.deepEqual(L(5, [], [null]), []); assert.deepEqual(L(5), []);
   replay.stop();
 });
 
