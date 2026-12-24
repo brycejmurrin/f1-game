@@ -164,6 +164,79 @@ test("the lap-by-lap re-cut leaves a player's recorded stops alone", () => {
   assert.equal(W.replan(c, rain), true, "an ordinary race's plan is still re-cut");
 });
 
+// #14706: replan is the once-a-lap call. A slot the player drove past goes; the rest of the recording stays put.
+function drive(c, lap, over = {}) {
+  c.lap = lap;
+  return W.replan(c, world({ persona: "player", ...over }));
+}
+
+test("a recorded stop the player skipped expires, and the next recorded stop keeps its lap and set", () => {
+  const c = seat();
+  assert.equal(drive(c, 8), false, "due now");
+  assert.equal(drive(c, 9), false, "one lap late is still that stop");
+  assert.equal(nextStop(c), 8);
+  assert.equal(drive(c, 10), true, "two laps on it is missed");
+  assert.deepEqual([...c.pitPlan.lapsAt], [14]);
+  assert.deepEqual([...c.pitPlan.seq], ["medium", "soft"]);
+  assert.deepEqual([...c.pitPlan.stints], [14, 6]);
+  assert.equal(c.pitPlan.stops, 1);
+  assert.deepEqual([...c.pitPlan.realFrom], [9, 15], "jump-in history is the original recording");
+  assert.equal(drive(c, 11), false);
+  assert.equal(drive(c, 16), true, "the last one can be skipped too");
+  assert.equal(nextStop(c), undefined, "none is due");
+  assert.equal(c.pitPlan.stops, 0);
+});
+
+test("a stop one lap late, or already called, is still the recorded stop", () => {
+  const late = seat();
+  drive(late, 9);
+  assert.equal(box(late, 9, 0, "H"), false);
+  assert.equal(nextStop(late), 14);
+  const called = seat();
+  called.pitArmed = true;
+  assert.equal(drive(called, 10), false);
+  assert.equal(nextStop(called), 8);
+});
+
+test("two missed recorded stops in a row never leave a second one overdue", () => {
+  const both = seat({ stops: 3, lapsAt: [6, 8, 14], seq: ["medium", "hard", "medium", "soft"] });
+  assert.equal(drive(both, 10), true);
+  assert.deepEqual([...both.pitPlan.lapsAt], [14], "both went at once");
+  assert.deepEqual([...both.pitPlan.seq], ["medium", "soft"]);
+  assert.equal(both.pitPlan.stops, 1);
+  const close = seat({ lapsAt: [8, 9] });
+  assert.equal(drive(close, 9), true, "the lap 9 stop is due, so the lap 8 one is gone");
+  assert.equal(nextStop(close), 9);
+  box(close, 9, 0, "S");
+  assert.equal(nextStop(close), undefined, "one stop clears the call");
+});
+
+test("a skipped stop made after an earlier one keeps the stops already made", () => {
+  const c = seat();
+  box(c, 8, 0, "H");
+  assert.equal(drive(c, 16), true);
+  assert.deepEqual([...c.pitPlan.lapsAt], [8]);
+  assert.deepEqual([...c.pitPlan.seq], ["medium", "hard"]);
+  assert.equal(c.pitPlan.stops, 1);
+});
+
+test("a late change to the skipped stop's tread keeps the next recorded stop, and the change back is it", () => {
+  const c = seat({ seq: ["medium", "wet", "hard"] });
+  assert.equal(drive(c, 10, { wantTread: 2 }), true, "rain does not hold the expiry");
+  assert.equal(box(c, 11, 2, "W"), true);
+  assert.equal(nextStop(c), 14);
+  assert.equal(box(c, 13, 0, "H"), false, "the recorded change back, a lap early");
+  assert.equal(nextStop(c), undefined);
+});
+
+test("an AI car's recorded stops never expire", () => {
+  const c = seat();
+  c.human = c.local = false; c.lap = 12;
+  assert.equal(W.replan(c, world()), false);
+  assert.deepEqual([...c.pitPlan.lapsAt], [8, 14]);
+  assert.equal(W.think(c, world()), "plan");
+});
+
 test("a player's early stop on the recorded tread uses up its recorded stop", () => {
   const dry = seat();
   assert.equal(box(dry, 6, 0, "H"), false);
