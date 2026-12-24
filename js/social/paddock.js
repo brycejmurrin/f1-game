@@ -381,6 +381,13 @@ const Paddock = (function () {
     return wrap;
   }
 
+  /** Why a code was refused, or that a good one changed nothing. "" when it was added, or is an invite to stage. */
+  function resultNotice(res) {
+    if (res.ok) return res.skipped ? I18n.t("paddock.timeKept", null, "Existing time kept: that lap is not faster.") : "";
+    if (res.reason === "needs-display-name") return "";
+    return res.reason === "not-joined" ? I18n.t("paddock.notJoined", null, "Join that league first: open its invite link.") : I18n.t("paddock.codeBad", null, "That code is incomplete or invalid.");
+  }
+
   function standingRow(e, i) {
     return row(I18n.n(i + 1), I18n.t("paddock.standing", { name: e.name, points: I18n.n(e.points) }, "{name} · {points} pts"));
   }
@@ -484,13 +491,13 @@ const Paddock = (function () {
       importStatus.setAttribute("role", "status");
       importBtn.onclick = () => {
         const res = paddock.importCode(importIn.value);
-        if (res.ok) {
+        if (res.ok && !res.skipped) {
           repaint(G, paddock, true);
           // The repaint replaced importStatus. Its new copy, not #paddock-status: that one is scrolled away on a phone.
           document.getElementById("paddock-import-status").textContent = I18n.t("paddock.updated", null, "Table updated.");
           return;
         }
-        importStatus.textContent = res.reason === "not-joined" ? I18n.t("paddock.notJoined", null, "Join that league first: open its invite link.") : I18n.t("paddock.codeBad", null, "That code is incomplete or invalid.");
+        importStatus.textContent = resultNotice(res) || I18n.t("paddock.codeBad", null, "That code is incomplete or invalid.");   // "" is an invite: not a result code
       };
       dlg.append(importIn, importBtn, importStatus);
       dlg.appendChild(Dom.el("div", "sel-label", I18n.t("paddock.thisWeek", null, "THIS WEEK")));
@@ -541,7 +548,9 @@ const Paddock = (function () {
         return { ok: false, reason: "needs-display-name", link };
       },
       notify: (result) => {
-        if (result && result.ok && result.kind === "result") G.announce(I18n.t("paddock.linkUpdated", null, "Paddock updated — open PADDOCK for standings."), 3, "info");
+        const notice = resultNotice(result);
+        if (notice) G.announce(notice, 4, result.ok ? "info" : "warning");
+        else if (result.ok) G.announce(I18n.t("paddock.linkUpdated", null, "Paddock updated — open PADDOCK for standings."), 3, "info");
       },
     });
   }

@@ -11,6 +11,9 @@ import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
+import { withI18n } from "../helpers/i18n-ctx.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 
 function harness() {
@@ -24,7 +27,7 @@ function harness() {
   seedHash32(ctx);
   seedStore(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/social/paddock.js"), "utf8"), ctx, { filename: absSrc("js/social/paddock.js") });
-  return { Paddock: vm.runInContext("Paddock", ctx), store: vm.runInContext("GameStore.store", ctx) };
+  return { ctx, Paddock: vm.runInContext("Paddock", ctx), store: vm.runInContext("GameStore.store", ctx) };
 }
 
 test("join, result code, points by finishing order", () => {
@@ -81,4 +84,32 @@ test("a result for an unjoined league is refused and never becomes active", () =
   assert.equal(pad.activeLeague().id, mine.id);
   assert.equal(pad.activeLeague().selfId != null, true);
   assert.deepEqual(Object.keys(pad.read().leagues), [mine.id]);
+});
+
+test("a slower or equal lap says the existing time is kept, by import and by link (#14810)", async () => {
+  const { ctx, Paddock, store } = harness(), dom = makeDom(), said = [];
+  ctx.document = dom.document;
+  ctx.URL = URL;
+  withI18n(ctx);
+  loadDom(ctx);
+  const G = { store, announce: (...a) => said.push(a) }, kept = "Existing time kept: that lap is not faster.";
+  const { league } = Paddock.createLeague(store, "Mine", "Ana");
+  const code = (time) => Paddock.encodeResult({ day: "2026-12-18", leagueId: league.id, memberId: "00rs", memberName: "Yan", time, medal: "gold", ghostHash: "aa" }).code;
+  const time = () => Paddock.create(store).activeLeague().posts["2026-12-18"]["00rs"].time;
+  const byLink = async (t) => { ctx.location.hash = "#paddock=" + code(t); await Paddock.Ui.consumeLink(G, () => true); return said.pop(); };
+  const byImport = (t) => {
+    Paddock.Ui.open(G);
+    const sheet = dom.document.getElementById("paddock-sheet");
+    sheet.children.find((el) => el.tagName === "TEXTAREA").value = code(t);
+    dom.document.getElementById("paddock-import").click();
+    return dom.document.getElementById("paddock-import-status").textContent;
+  };
+  assert.equal(byImport(75), "Table updated.");
+  for (const t of [75, 76]) {
+    assert.equal(byImport(t), kept);
+    assert.deepEqual(await byLink(t), [kept, 4, "info"]);
+    assert.equal(time(), 75);
+  }
+  assert.deepEqual(await byLink(74), ["Paddock updated — open PADDOCK for standings.", 3, "info"]);
+  assert.equal(time(), 74);
 });
