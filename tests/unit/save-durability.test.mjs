@@ -641,6 +641,33 @@ test("a durable career with unsaved setup sheets offers reload and identifies th
   assert.match(list.children[0].children[0].textContent, /Driver slot 2 was saved.*haas/);
   assert.equal(dom.document.activeElement.textContent, "RELOAD SAVED CAREER");
 });
+test("RESTORE THIS POINT keeps focus while restoring and a second press starts nothing (#14856)", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const dom = makeDom(); h.c.document = dom.document;
+  vm.runInContext(src("js/ui/save-health.js") + ";globalThis.Health=SaveHealth", h.c, { filename: absSrc("js/ui/save-health.js") });
+  const summary = { year: 2026, round: 1 };
+  let complete, restores = 0;
+  const api = {
+    async list() { return { ok: true, items: [{ id: "point", at: 1, reason: "round", summary }] }; },
+    async preview() { return { ok: true, point: summary }; },
+    restore() { restores++; return new Promise(resolve => { complete = resolve; }); }
+  };
+  const health = h.c.Health.mount(dom.byId("health-busy"), { store: h.store, restorePoints: api });
+  const [, slot, show, list] = health.root.children[1].children.at(-1).children;
+  slot.value = "driver.0"; await show.onclick(); await list.children[0].onclick();
+  const accept = list.children[0].children[1];
+  accept.focus();
+  const pending = accept.onclick();
+  assert.ok(!accept.disabled, "native disabled drops keyboard focus");
+  assert.equal(accept.getAttribute("aria-disabled"), "true");
+  assert.equal(dom.document.activeElement, accept);
+  await accept.onclick();
+  assert.equal(restores, 1, "the second press restored nothing");
+  complete({ ok: false, durable: false, reason: "conflict" });
+  await pending;
+  assert.equal(dom.document.activeElement, show, "a failed restore hands focus to VIEW RESTORE POINTS");
+  assert.equal(show.disabled, false);
+});
 test("storage health tolerates denied storage getters and keeps report and cleanup controls usable", async () => {
   const h = boot(); await h.store.mirror.ready;
   const dom = makeDom(); h.c.document = dom.document;

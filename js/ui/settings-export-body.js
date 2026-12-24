@@ -1313,22 +1313,22 @@ function create(G) {
     let revision = 0;
     async function checkProtection(request) {
       const current = ++revision;
-      protection.disabled = true;
+      SaveFileUI.setBusy(protection, true);
       try {
         const protectedSaves = await (request ? storage.persist() : storage.persisted());
         if (current !== revision) return;
-        protection.disabled = protectedSaves || typeof storage.persist !== "function";
+        SaveFileUI.setBusy(protection, protectedSaves);   // a grant leaves nothing to press, but native disabled drops focus (#14856)
         protection.textContent = protectedSaves ? "LOCAL SAVES PROTECTED" : "PROTECT LOCAL SAVES";
         status.textContent = protectedSaves
           ? "Browser storage protection is enabled. Clearing site data still removes saves. Save a career file for a separate backup."
           : "Browser storage protection is not enabled. Save a career file regularly to keep a separate backup.";
       } catch (_) {
         if (current !== revision) return;
-        protection.disabled = !storage || typeof storage.persist !== "function";
+        SaveFileUI.setBusy(protection, false);
         status.textContent = "Storage protection could not be confirmed. Save a career file to keep a separate backup.";
       }
     }
-    protection.onclick = () => { if (!protection.disabled) { tick(); checkProtection(true); } };
+    protection.onclick = () => { if (!protection.disabled && !SaveFileUI.isBusy(protection)) { tick(); checkProtection(true); } };
     status.textContent = "Storage protection is unavailable in this browser. Save a career file to keep a separate backup.";
     protection.disabled = !storage || typeof storage.persist !== "function";
     if (storage && typeof storage.persisted === "function") {
