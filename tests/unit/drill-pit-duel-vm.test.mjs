@@ -110,7 +110,8 @@ for (const entry of seeds) test(`pit duel ${entry.track} seed ${entry.seed}`, as
       assert.equal(row.trace.at(-1), row.margin, label);
     }
     assert.ok(Math.max(...margins) - Math.min(...margins) > 1 / 60, label + ": all four seeded outcomes tied");
-    assert.equal(result.outcomes[result.best].margin, Math.max(...margins), label + ": fastest margin wins");
+    const onOffer = names.map((n) => result.outcomes[n]).filter((o) => o.stop >= 5 && o.stop <= 7).map((o) => o.margin);
+    assert.equal(result.outcomes[result.best].margin, Math.max(...onOffer), label + ": fastest margin among the stops on offer wins");
     assert.ok(result.outcomes.chosen.stop != null && result.outcomes.chosen.outLap > 0, label + ": the chosen branch completed its stop and out-lap");
     assert.ok(result.outcomes.chosen.rivalStop != null, label + ": the rival made a live pit call");
     if (entry.best) assert.equal(result.best, entry.best, label + ": the scenario changed its lesson");

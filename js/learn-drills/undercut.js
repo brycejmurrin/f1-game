@@ -9,10 +9,18 @@ const UndercutDrill = (function () {
   const PIT_LEAD_M = 330, WARMUP_SPEED = 34;
   const OPTIONS = ["earlier", "chosen", "later", "after"];
   const SCENARIOS = Object.freeze([
-    { id: "pit-duel", track: "hungaroring", seed: 117, label: "Hungaroring · Soft versus medium", yours: "soft", theirs: "medium", wear: 0.69, rivalWear: 0.77, gap: 1.2 },
-    { id: "pit-duel-high", track: "redbull", seed: 271, label: "Austria · High degradation", yours: "medium", theirs: "medium", wear: 0.85, rivalWear: 0.9, gap: 2.3 },
-    { id: "pit-duel-low", track: "monza", seed: 619, label: "Monza · Low degradation", yours: "hard", theirs: "soft", wear: 0.28, rivalWear: 0.78, gap: 1.1, rivalLap: FIRST },
+    { id: "pit-duel", track: "hungaroring", seed: 117, label: "Hungaroring · Soft versus medium", yours: "soft", theirs: "medium", wear: 0.6, rivalWear: 0.85, gap: 1.2, rivalLap: 6 },
+    { id: "pit-duel-high", track: "redbull", seed: 271, label: "Austria · High degradation", yours: "medium", theirs: "medium", wear: 0.55, rivalWear: 0.65, gap: -0.9, rivalLap: 6 },
+    { id: "pit-duel-low", track: "monza", seed: 619, label: "Monza · Low degradation", yours: "soft", theirs: "soft", wear: 0.05, rivalWear: 0.78, gap: -1.5, rivalLap: FIRST },
   ]);
+  // Every AI car is this one, whatever team and difficulty the player has: the car, its driver's ratings and the race's
+  // own dice (game.js makeCars, DriverRatings, gridUp). The scenarios are tuned on it so that the winning call wins for every
+  // team. The other calls can still score differently: each team's pit box is its own, and that changes who the cars meet.
+  const CAR = Object.freeze({ tier: 1, tierV: 0.9674, aeroLoad: 0.8148, ersDeploy: 0.5848, ersRegen: 0.5214, skill: 0.9694, craft: 0.74,
+    awareness: 0.71, experience: 0.62, consistency: 0.9, aggression: -0.3333, optimism: -0.2667, composure: 0.5333, tyreCare: 0.5333,
+    ersBias: -0.1333, phaseRoll: 0.7965, raceHash: 3420420324, lane: 0.101, lanePref: 0.101, seat: 0,
+    houseStats: Object.freeze({ speed: 85, accel: 85, cornering: 85, braking: 85 }) });
+  const DIFFICULTY = "hard";
   let run = null;
 
   const ms = (v) => +v.toFixed(3);
@@ -47,7 +55,10 @@ const UndercutDrill = (function () {
     const unwear = SimDrill.stageRealWear(G);
     // The drill reseeds the sim; the player's next GP or career race must not inherit it (#11026 G411).
     const seed = G.simSeed(), stream = G.simSeed(undefined, true);
+    const difficulty = G.difficulty;
+    G.difficulty = DIFFICULTY;
     return () => {
+      G.difficulty = difficulty;
       const r = run;
       run = null;
       // cancel runs before releaseWheel, on its own: a throwing releaseWheel left the queued fork jobs alive (#10220 L6)
@@ -79,6 +90,9 @@ const UndercutDrill = (function () {
     if (G.state !== "count" || !G.track || G.cars.length < 4 || !G.tyres.on() || !G.coach.captureWorld) return false;
     abort(G);
     if (!G.goRolling()) return false;
+    // One rival from another team (a team-mate drives to team orders), the rest slower: the pace sample always lands on it.
+    const field = G.cars.filter((c) => c !== G.player), rival = field.find((c) => c.team !== field[0].team);
+    for (const c of field) Object.assign(c, CAR, c === field[0] || c === rival ? null : { skill: CAR.skill - 0.02 });
     G.agentCtl.freeze(true);
     // A branch that throws ends on the failure card (RETRY / QUIT), never on RUNNING (#10640 L2).
     const sim = SimDrill.create(G, { onFail: (e) => { if (run && run.sim === sim) failed(run, "A branch threw: " + (e && e.message || e)); } });
@@ -118,8 +132,12 @@ const UndercutDrill = (function () {
     });
   }
 
-  function stopOf(c, stop) {
-    return stop == null && c.pitState === "box" ? c.lap : stop;
+  /** The lap a car came in on, known once it is in its box. Some teams' boxes are past the line, where c.lap is already the next lap. */
+  function stopOf(c, stop, seen) {
+    if (stop != null) return stop;
+    if (c.pitState === "lane") seen.set(c, seen.get(c) ?? c.lap);
+    else if (c.pitState !== "box") seen.delete(c);
+    return c.pitState === "box" ? seen.get(c) ?? c.lap : null;
   }
 
   function startRound(r) {
@@ -161,11 +179,12 @@ const UndercutDrill = (function () {
     r.exit = r.driveResult = null;
     SimDrill.panel({ title: "ADVANCING TO THE PIT WINDOW", lines: [sc.label] });
     let rivalStop = null;
+    const seen = new Map();
     const observe = () => {
       manual(G, G.cars[r.me]);
       return { step() {
         const c = G.cars[r.me], other = G.cars[r.rival];
-        rivalStop = stopOf(other, rivalStop);
+        rivalStop = stopOf(other, rivalStop, seen);
         if (c.lap >= OPEN && c.lap <= LAST && !r.decisions.has(c.lap)) {
           r.decisions.set(c.lap, sim.capture());
         }
@@ -235,15 +254,15 @@ const UndercutDrill = (function () {
     const samples = {};
     const branch = (key, stopLap) => {
       const { G } = r;
-      const sample = samples[key] = { stop: null, rivalStop: null };
+      const sample = samples[key] = { stop: null, rivalStop: null }, seen = new Map();
       const after = key === "after";
       const drive = () => {
         manual(G, G.cars[r.me]);
         G.cars[r.me].pitNext = G.tyres.classRecord(r.scenario.yours === "medium" ? "hard" : "medium");
         return { step() {
           const c = G.cars[r.me], rival = G.cars[r.rival];
-          sample.stop = stopOf(c, sample.stop);
-          sample.rivalStop = stopOf(rival, sample.rivalStop);
+          sample.stop = stopOf(c, sample.stop, seen);
+          sample.rivalStop = stopOf(rival, sample.rivalStop, seen);
           if (key === "chosen") sampleExit(r, sample, c);
           if (after && sample.stop == null && sample.rivalStop != null && !c.pitArmed &&
               c.pitState === "none" && c.lap < settle && G.pits.toEntry(c) >= 85) G.pits.arm(c, true);
@@ -298,6 +317,14 @@ const UndercutDrill = (function () {
     return lost <= 1 ? 1 : 0;
   }
 
+  /** The best call of the round: a stop on a lap the card offers, made before the lap the round is scored on. The runs on
+   *  laps 4 and 8 are shown but never offered, and a car still on its in-lap has not paid the pit loss (#14721). */
+  const offered = (row) => row.stop != null && row.stop >= OPEN && row.stop <= LAST;
+  function bestOf(outcomes, settle) {
+    return OPTIONS.filter((k) => k === "chosen" || (offered(outcomes[k]) && outcomes[k].stop < settle))
+      .reduce((k, x) => outcomes[x].margin > outcomes[k].margin ? x : k);
+  }
+
   function addGapChart(panel, called, best, lastLap) {
     const card = panel?.firstChild;
     if (!card || !document.createElementNS) return;
@@ -313,7 +340,7 @@ const UndercutDrill = (function () {
       points: gaps.map((gap, i) => (6 + i * 268 / (gaps.length - 1)) + "," + y(gap)).join(" ") });
     const chart = node("svg", { viewBox: "0 0 280 44", width: "280", height: "44", role: "img",
       "aria-label": "Gap in seconds, laps " + FIRST + " through " + lastLap + ". Your call: " + called.join(", ") +
-        ". Best call: " + best.join(", ") + ". Positive is ahead." });
+        ". Best call compared: " + best.join(", ") + ". Positive is ahead." });
     chart.style.maxWidth = "100%";
     chart.append(node("line", { x1: 6, x2: 274, y1: y(0), y2: y(0), stroke: "#a0a7b5", "stroke-dasharray": "4 3" }),
       plot(best, "#fff"), plot(called, "#74c2ff"));
@@ -324,7 +351,7 @@ const UndercutDrill = (function () {
     if (run !== r) return;
     const outcomes = Object.fromEntries(OPTIONS.map((key) => [key, readBranch(r, jobs[key], samples[key], settle)]));
     if (OPTIONS.some((key) => !outcomes[key])) return failed(r, "One of the pit calls did not reach lap " + settle + ".");
-    const best = OPTIONS.reduce((k, x) => outcomes[x].margin > outcomes[k].margin ? x : k);
+    const best = bestOf(outcomes, settle);
     const chosen = outcomes.chosen.margin;
     const result = { id: r.scenario.id, pick, lap, best, rival: r.G.cars[r.rival].code, outcomes,
       medal: medal(chosen, outcomes[best].margin) };
@@ -334,10 +361,12 @@ const UndercutDrill = (function () {
     const names = { earlier: "Lap " + (lap - 1), chosen: "Your call · Lap " + lap, later: "Lap " + (lap + 1), after: "Wait for rival" };
     const lines = OPTIONS.map((k) => {
       const row = outcomes[k];
-      return names[k] + ": " + marginText(row.margin) + " · Out-lap " + (row.outLap == null ? "—" : sec(row.outLap)) +
+      const name = names[k] + (k === "chosen" || offered(row) ? ": " : " (not one of your calls): ");
+      if (row.stop == null) return name + "no stop by lap " + settle;
+      return name + marginText(row.margin) + " · Out-lap " + (row.outLap == null ? "—" : sec(row.outLap)) +
         " · Rival " + (row.rivalStop == null ? "stayed out" : "boxed L" + row.rivalStop);
     });
-    lines.push("Gap by lap · Blue: your call · White: best call");
+    lines.push("Gap by lap · Blue: your call · White: best call compared");
     const panel = SimDrill.panel({ title: marginText(chosen).toUpperCase(), lines,
       buttons: [{ label: "RESULT", key: "enter", side: "right", run: next }] });
     addGapChart(panel, outcomes.chosen.trace, outcomes[best].trace, settle);
@@ -349,8 +378,8 @@ const UndercutDrill = (function () {
     r.phase = "done";
     SimDrill.hide();
     const { best, medal: value, outcomes } = r.result;
-    const metrics = [["Your call", marginText(outcomes.chosen.margin), ""], ["Best call", marginText(outcomes[best].margin), ""],
-      ["Time lost to the best call", sec(outcomes[best].margin - outcomes.chosen.margin), ""]];
+    const metrics = [["Your call", marginText(outcomes.chosen.margin), ""], ["Best call compared", marginText(outcomes[best].margin), ""],
+      ["Time lost to the best call compared", sec(outcomes[best].margin - outcomes.chosen.margin), ""]];
     const unlocked = value >= 1 || DrillCard.bestMedal(r.port.store, [r.scenario.id]);
     const canDrive = unlocked && r.exit?.ai > 0;
     r.port.result({ value, unit: "of 3", better: "high", clean: true, metrics, pitDuel: r.result,
@@ -463,8 +492,8 @@ const UndercutDrill = (function () {
           "Each lap, call BOX (b), STAY (s) or COPY (c).",
           "Then DRIVE OUT-LAP: take the wheel from pit exit.",
         ],
-        scoring: "Your call against your rival, and against the best call.",
-        tiers: { bronze: "Lose 1 s or less to the best call", silver: "Beat your rival", gold: "Beat your rival with the best call" },
+        scoring: "Your call against your rival, and against the best call compared.",
+        tiers: { bronze: "Lose 1 s or less to the best call compared", silver: "Beat your rival", gold: "Beat your rival with the best call compared" },
       },
       setup: { laps: LAPS, field: 4, flow: "gp", session: "race", track: scenario.track, weather: "dry",
         changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
