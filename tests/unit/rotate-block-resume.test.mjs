@@ -16,6 +16,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import { readFileSync } from "node:fs";
 import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
@@ -131,3 +132,23 @@ test("the blocker never lifts an inert another owner set (compat recovery, surve
   ctx.rotateBlockMql.matches = false; ctx.syncRotateBlocker(true);
   assert.equal(layers.hud.inert, true, "the blocker's round trip does not clear it either");
 });
+
+// #14772: CAMERA TUNER, LIGHTING and FLYBY each hold body.lt-open while open. The rotation event put the
+// modal pause card over them.
+for (const tool of ["CAMERA TUNER", "LIGHTING", "FLYBY"]) {
+  test(`#14772: rotating with ${tool} open keeps the pause card off it`, () => {
+    const { ctx, pausemenu } = rig({ pausedFirst: true });
+    const open = { "CAMERA TUNER": "js/camera/tuner-panel.js", LIGHTING: "js/lighting/tuner-panel.js", FLYBY: "js/camera/flyby-editor.js" }[tool];
+    const cls = /document\.body\.classList\.add\("([\w-]+)"\)/.exec(readFileSync(absSrc(open), "utf8"))[1];
+    ctx.document.body.classList.add(cls);   // the class the tool's own open() sets
+    pausemenu.hidden = true;   // the tool was opened from SETTINGS, which hid the card
+    ctx.rotateBlockMql.matches = false; ctx.syncRotateBlocker(true);
+    assert.equal(pausemenu.hidden, true, "landscape: the tool keeps the screen");
+    ctx.rotateBlockMql.matches = true; ctx.syncRotateBlocker(true);
+    ctx.racePortrait();   // RACE IN PORTRAIT accepted: every rotation takes this path
+    assert.equal(pausemenu.hidden, true, "portrait play: still the tool");
+    ctx.document.body.classList.remove(cls);   // the tool closed
+    ctx.syncRotateBlocker(true);
+    assert.equal(pausemenu.hidden, false, "no tool open: the card returns");
+  });
+}
