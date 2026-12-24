@@ -46,7 +46,7 @@ function cooldownAt(pace, inp = { throttle: true, brake: false, steer: 1 }, spee
   const body = symbolSource("function cooldownDrive(c, dt)");
   const VMAX = 72;
   const ctx = vm.createContext({ PhysicsConsts, Math, VMAX,
-    inputOf: () => inp,
+    inputOf: () => inp, naturalGear: () => 1,
     Input: {}, clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     vTop: () => VMAX * pace, vStd: (v) => v / pace,
     wrapS: (s) => s, Tracks: { sample: (t, s, o) => { o.hw = 100; o.t = [0, 0, 1]; } }, track: {}, smp: {},

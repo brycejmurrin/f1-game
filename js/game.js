@@ -4669,7 +4669,7 @@ function update(dt) {
     _gridIdleOpts.soundOn = soundOn; _gridIdleOpts.wet = isWetAt(); _gridIdleOpts.step = _audioParamStep;
     GameAudio.setGridIdle(player, _gridIdleOpts); return;
   }
-  if (state === "results") return RaceCeremony.get()?.stepResultsField(cars, dt, updateCar);
+  if (state === "results") return RaceCeremony.get()?.stepResultsField(cars, dt, updateCar, driveAudio);
   if (state !== "race") return;
   if (!realRace.owns(player)) raceT += dt;   // WATCH's transport owns its clock, including paused seeks
   if (netGreen && !netPlay.active()) netGreen = null;   // the rival left: a solo pause must not add its wall time on resume
@@ -4824,6 +4824,9 @@ function update(dt) {
   // before the requestAnimationFrame re-schedule, so the render loop dies for
   // the rest of the session. Measured: __apex.race() + go() left the canvas at
   // ZERO draws a frame, permanently. docs/PERF-FINDINGS.md 2i.
+  driveAudio();
+}
+function driveAudio() {   // the player's car and the field around it: the race step, and the driven cooldown lap's (#14756)
   // Continuous audio parameters (engine, skid, brake cue, rivals) are set on the
   // LAST physics step of a frame only: each call is a setTargetAtTime insertion
   // on the audio thread, and a 2-5 step frame on a slow device paid them 2-5x
@@ -4833,13 +4836,11 @@ function update(dt) {
     _engArg.slip = player.slipFactor ?? 1; _engArg.ax = player.axEstSm ?? 0; _engArg.axStd = aStd(_engArg.ax);   // braking stays absolute; the pull rides driveTune.PACE
     _engArg.onKerb = !!player.onKerb; _engArg.wet = isWetAt(player); _engArg.tow = player.towing || 0;
     // ERS state for the deploy whine: continuous, charge-scaled, part-flavoured.
-    _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1;
-    _engArg.ersDeploy = player.ersDeploy ?? 0.5;
+    _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1; _engArg.ersDeploy = player.ersDeploy ?? 0.5;
     _engArg.throttle = player.throttleDemand ?? 0; _engArg.brake = player.brakeDemand ?? 0;
     _engArg.powertrain = player.tyreBaseMods?.drive; _engArg.spool = player.turboSpool || 0;
     _engArg.regen = player.ersRegen ?? 0.5; _engArg.manual = gearsManual();
-    GameAudio.setEngine(revFrac, player.deploying ? 1 : 0, player.offroad,
-      clamp(player.speed / vTop(), 0, 1), player.gear, _engArg);
+    GameAudio.setEngine(revFrac, _engArg.deploy, player.offroad, clamp(player.speed / vTop(), 0, 1), player.gear, _engArg);
     // Squeal from the CAR's slip, via the same skidIntensity the marks and smoke
     // use, never the road's curvature (|k| * speed): that squeals every corner
     // whether or not the car is sliding and leaves a genuine slide down a
@@ -4851,11 +4852,11 @@ function update(dt) {
     // supplies the urgency from the same over = speed/lineSpeed the shaders
     // colour with, so the beep and the red arrive together.
     // ONE producer: the slider cue (BrakeCue.tick) owns the pulse while it is on.
-    if (DrivingLineOpts.brakeCue() && !BrakeCue.on()) GameAudio.brakeCue(track ? DrivingLine.cue(Math.abs(player.speed), player.s) || 0 : 0);
+    if (state === "race" && DrivingLineOpts.brakeCue() && !BrakeCue.on()) GameAudio.brakeCue(DrivingLine.cue(Math.abs(player.speed), player.s) || 0);
     // The field around you: panned, distance-rolled and Doppler-shifted. Before
     // this there was no opponent audio at all, so a car alongside was silent.
     GameAudio.setRivals(rivalAudio.collect(player));
-    if (rivalAudio.emitFieldSfx) rivalAudio.emitFieldSfx(player);   // Radio r9: AI lock-up / slide squeal
+    rivalAudio.emitFieldSfx?.(player);   // Radio r9: AI lock-up / slide squeal
   } PerfSpans.end("audio");
   if (sfxOn() && player) carSfx.update(player);
 }
@@ -4965,13 +4966,14 @@ function updateCar(c, dt, ranked) {
   }
   // A retirement is out of the race: no driving model, no coast, no lap timing.
   // It stays exactly where retireCar() parked it until the flag.
-  if (c.retired) { c._prevS = c.s; c.skidIntensity = c.wheelLock = c.brakeDemand = c.throttleDemand = c.towing = c.wake = 0; c.deploying = false; c.collideT = Math.max(0, c.collideT - dt); return; }   // the cues below are about driving: zero them, or squeal / smoke / marks / the ERS whine freeze at the last value until the flag
+  if (c.retired || (c.finished && !netPlay.owns(c))) { c.skidIntensity = c.wheelLock = c.brakeDemand = c.throttleDemand = c.towing = c.wake = 0; c.deploying = false; c.collideT = Math.max(0, c.collideT - dt); }   // cues about driving: zero them, or squeal / smoke / marks / the ERS whine freeze at the last value until the flag
+  if (c.retired) { c._prevS = c.s; return; }
   // A net-owned rival takes no local motion, finished or not: coasting it here
   // fought poseRemote every tick (jitter, prog drift). See js/net/netplay.js.
   // The revs follow the coast DOWN in the gear it crossed in (a lift, not a downshift ladder):
   // returning before `c.rpm = rpmFor(...)` below held the crossing's revs — flat out on the
   // limiter — while coast() bled the car to a crawl (setEngine / RivalAudio read c.rpm).
-  if (c.finished && !netPlay.owns(c)) { pits.update(c, dt); if (c === player && state === "results" && RaceCeremony.get()?.playerDrives()) cooldownDrive(c, dt); else coast(c, dt); c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; c.skidIntensity = c.wheelLock = c.brakeDemand = c.throttleDemand = c.towing = c.wake = 0; c.deploying = false; c.collideT = Math.max(0, c.collideT - dt); return; }
+  if (c.finished && !netPlay.owns(c)) { pits.update(c, dt); if (c === player && RaceCeremony.get()?.playerDrives()) cooldownDrive(c, dt); else coast(c, dt); c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
   // Incident-sim takeover (R2/R3/C1): while Rapier owns this car's 6-DoF body,
   // the bespoke integration + wall clamp + collision writeback are SKIPPED —
   // postStep drives px/pz/head/(s,x) from the dynamic body instead. Bounded and
@@ -6790,12 +6792,11 @@ function onTTLap(lapTime) {
 function cooldownDrive(c, dt) {
   const inp = inputOf(c), drive = inp || Input.sample(dt), vMax = vTop() * 0.55, pk = vTop() / VMAX;   // pk = PACE: std-scale accels and the 20 m/s steer ref ride it
   let thr = !!drive.throttle, brk = !!drive.brake, steer = drive.steer; if (inp) steer = clamp(+inp.steer || 0, -1, 1); else brk = drive.brakeLevel > 0;
-  c.speed = clamp(c.speed + (brk ? -40 : thr ? 18 : -6) * pk * dt, 0, vMax); c._coastHeld = false;
+  c.speed = clamp(c.speed + (brk ? -40 : thr ? 18 : -6) * pk * dt, 0, vMax); c._coastHeld = false; c.brakeDemand = +brk; c.throttleDemand = +(thr && !brk); c.gear = naturalGear(c.speed);   // heard by driveAudio
   c.s = wrapS(c.s + c.speed * dt); c.prog += c.speed * dt;
   Tracks.sample(track, c.s, smp);
   c.x = clamp(c.x + steer * Math.min(vStd(c.speed), 20) * pk * 0.25 * dt, -smp.hw * 0.9, smp.hw * 0.9);
-  const w = worldFromTrack(c.s, c.x, smp);
-  c.px = w.x; c.pz = w.z; c.head = Math.atan2(smp.t[0], smp.t[2]);
+  const w = worldFromTrack(c.s, c.x, smp); c.px = w.x; c.pz = w.z; c.head = Math.atan2(smp.t[0], smp.t[2]);
 }
 function coast(c, dt) {
   // Same shape as the grass-drag floor (see updateCar): a bare Math.max(24, …)
