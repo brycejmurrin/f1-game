@@ -985,12 +985,11 @@ const RaceControl = (function () {
       const restart = !!(st.caution.endCued || st.wxR > 0);
       if (restart && !scLive.restart) { scLive.restartU = restartU(scLive.seed); scLive.cueSet = false; }
       scLive.restart = restart;
-      if (!scLive.unlap && st.caution.sinceT >= UNLAP_AFTER_S) {
-        scLive.unlap = true;
-        if (!scLive.unlapCued) {
-          port.announce("LAPPED CARS MAY NOW OVERTAKE", 3, "info");
-          scLive.unlapCued = true;
-        }
+      if (st.caution.sinceT >= UNLAP_AFTER_S) scLive.unlap = true;
+      // Called only once a running car is a full lap down (#14774).
+      if (scLive.unlap && !scLive.unlapCued && anyLapped()) {
+        port.announce("LAPPED CARS MAY NOW OVERTAKE", 3, "info");
+        scLive.unlapCued = true;
       }
       if (!scLive.tyreCued) {
         port.announce("TYRES COOLING, WEAVE", 3, "info");
@@ -1018,7 +1017,8 @@ const RaceControl = (function () {
   // Restart window (#13593): after "SAFETY CAR IN THIS LAP" the leader sets
   // pace inside [RESTART_LO, RESTART_HI] until the control line. An AI leader
   // draws the punch-it point from the race seed, never simRnd (draw-count
-  // contract). Punch-it is a fraction of the 15 s cue at SC pace. Unlapping
+  // contract). Punch-it is a fraction of the 15 s cue at SC pace. Followers may
+  // match the leader once it goes (restartFollowPace). Unlapping
   // lets a car a lap down run UNLAP_PACE past the queue.
   const RESTART_LO = 0.38, RESTART_HI = 0.58, UNLAP_PACE = 0.72, UNLAP_AFTER_S = 8, RESTART_LEAD_S = 15;
   const WEAVE_STEER = 0.22, AI_WEAVE = 0.65;
@@ -1028,6 +1028,7 @@ const RaceControl = (function () {
     on: false, restart: false, unlap: false, playerLeads: false,
     aiPace: SC_PACE, seed: 1, restartU: 0, cueProg: 0,
     unlapCued: false, tyreCued: false, leaderLap: 0, cueSet: false,
+    total: 0, leader: null,   // the lap length and queue leader scQueueFrac was last handed
   };
   function hash32(str) {
     let h = 0x811c9dc5;
@@ -1040,8 +1041,15 @@ const RaceControl = (function () {
     const f = typeof frac === "number" && isFinite(frac) ? frac : SC_PACE;
     return Math.min(RESTART_HI, Math.max(RESTART_LO, f));
   }
+  // Lapped = a full lap down by PROGRESS (#14774). Lap counters differ for the whole field each time the
+  // leader starts a lap. A lapped car that has passed the leader is no longer lapped: it catches up the queue.
   function lappedOf(c, leader) {
-    return !!(c && leader && c !== leader && (leader.lap || 0) > (c.lap || 0));
+    return !!(c && leader && c !== leader && scLive.total > 0 && snapProg(leader) - snapProg(c) >= scLive.total);
+  }
+  function anyLapped() {
+    const cars = scLive.cars;
+    for (let i = 0, n = cars ? cars.length : 0; i < n; i++) if (cars[i] && !isOut(cars[i]) && lappedOf(cars[i], scLive.leader)) return true;
+    return false;
   }
   function unlapOrder(cars, leader) {
     const live = [];
@@ -1061,17 +1069,24 @@ const RaceControl = (function () {
     scLive.restartU = 0; scLive.cueProg = 0;
     scLive.unlapCued = false; scLive.tyreCued = false; scLive.leaderLap = 0;
     scLive.cueSet = false;
-    scLive.cars = null;
+    scLive.cars = null; scLive.leader = null; scLive.total = 0;
     if (cars) for (let i = 0; i < cars.length; i++) if (cars[i]) cars[i]._scWeave = 0;
   }
   function aiRestartPace(leader, vTop) {
     const point = 0.22 + 0.56 * scLive.restartU;
-    const gone = Math.max(0, (leader.prog || 0) - scLive.cueProg);
+    const gone = Math.max(0, (snapProg(leader) || 0) - scLive.cueProg);
     const window = Math.max(80, (vTop > 0 ? vTop : 90) * SC_PACE * RESTART_LEAD_S);
     const need = window * point;
     if (gone < need) return SC_PACE;
     const t = Math.min(1, (gone - need) / Math.max(1, window * 0.12));
     return SC_PACE + (RESTART_HI - SC_PACE) * t;
+  }
+  // The pace a follower may match in the restart window (#14774): an AI leader's drawn cap, or the speed a
+  // leading player is really doing. SC_PACE until the leader goes; never past the top of the band.
+  function restartFollowPace(leader, vTop) {
+    if (!scLive.restart || !leader) return SC_PACE;
+    if (!leader.human) return scLive.cueSet ? aiRestartPace(leader, vTop) : SC_PACE;
+    return Math.max(SC_PACE, clampLeaderPace((snapSpeed(leader) || 0) / Math.max(1, vTop)));
   }
   // Other cars' pose from the per-tick traffic snapshot game.js stamps on every car
   // before any updateCar runs (as ai-corridor.js does), so a rival already moved this
@@ -1122,7 +1137,7 @@ const RaceControl = (function () {
     }
     if (!c || !(total > 0)) return SC_PACE;
     if (scLive.on && cars) {
-      scLive.cars = cars;
+      scLive.cars = cars; scLive.leader = leader; scLive.total = total;
       for (let i = 0; i < cars.length; i++) {
         const o = cars[i];
         if (!o || isOut(o)) { if (o) o._scWeave = 0; continue; }
@@ -1134,7 +1149,7 @@ const RaceControl = (function () {
     }
     if (c === leader) {
       if (scLive.restart) {
-        if (!scLive.cueSet) { scLive.cueProg = leader.prog || 0; scLive.cueSet = true; }
+        if (!scLive.cueSet) { scLive.cueProg = snapProg(leader) || 0; scLive.cueSet = true; }
         if (c.human) return RESTART_HI;
         scLive.aiPace = aiRestartPace(leader, vTop);
         return scLive.aiPace;
@@ -1163,10 +1178,11 @@ const RaceControl = (function () {
         if (d > 0 && d < gap) gap = d;
       }
     }
-    if (!Number.isFinite(gap)) return SC_PACE;
+    const pace = restartFollowPace(leader, vTop);
+    if (!Number.isFinite(gap)) return pace;
     const gapS = gap / Math.max(1, SC_PACE * vTop);   // seconds at the SC pace
     const t = Math.min(1, Math.max(0, gapS - SC_QUEUE_GAP));
-    return SC_PACE + (SC_CATCH - SC_PACE) * t;
+    return Math.max(pace, SC_PACE + (SC_CATCH - SC_PACE) * t);
   }
 
   // NO PASSING UNDER A CAUTION — FOR THE AI TOO. The VSC/SC cap is a TOP speed,

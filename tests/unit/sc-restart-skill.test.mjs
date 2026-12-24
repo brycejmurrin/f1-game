@@ -48,7 +48,7 @@ function car(over) {
 function field() {
   const leader = car({ human: true, lap: 3, prog: 3000, s: 3000, steerCommand: 0 });
   const p2 = car({ lap: 3, prog: 2900, s: 2900 });
-  const lapped = car({ lap: 2, prog: 2800, s: 2800 });
+  const lapped = car({ lap: 2, prog: -2200, s: 2800 });   // 200 m back on the road, a full 5000 m lap by progress
   const cars = [leader, p2, lapped];
   return { leader, p2, lapped, cars, ranked: [leader, p2, lapped] };
 }
@@ -83,6 +83,11 @@ function makeCtx(over = {}, savedCaution = true) {
 function flySc(rc) {
   rc.hold(3, "SAFETY CAR");
   rc.update(1 / 60);
+}
+
+// game.js asks scQueueFrac for every car on every SC step; that call hands the machine its field.
+function capField(ctx) {
+  return ctx.cars.map((c) => RC.scQueueFrac(c, ctx.cars, 5000, ctx.ranked[0], 90));
 }
 
 function cueRestart(rc) {
@@ -196,16 +201,93 @@ test("unlap ordering and LAPPED CARS MAY NOW OVERTAKE", () => {
   const ctx = makeCtx();
   const rc = RC.create(ctx);
   flySc(rc);
+  capField(ctx);
   for (let i = 0; i < 9; i++) rc.update(1);
   assert.ok(ctx.notes.some((m) => m === "LAPPED CARS MAY NOW OVERTAKE"), "the director's unlap call goes out: " + JSON.stringify(ctx.notes));
   assert.ok(ctx.notes.some((m) => m === "TYRES COOLING, WEAVE"));
   assert.equal(RC.scSkill.live().unlap, true);
   const order = SK.unlapOrder(ctx.cars, ctx.field.leader);
-  assert.deepEqual(Array.from(order, (c) => c.prog), [3000, 2900, 2800],
+  assert.deepEqual(Array.from(order, (c) => c.prog), [3000, 2900, -2200],
     "lead-lap cars keep order; the lapped car rejoins at the back");
   assert.equal(RC.holdCap(ctx.field.lapped, ctx.ranked, null), Infinity, "a lapped car may pass");
   assert.equal(RC.scQueueFrac(ctx.field.lapped, ctx.cars, 5000, ctx.field.leader, 90), SK.UNLAP_PACE);
   rc.reset();
+});
+
+function scOutFor(cars, seconds) {
+  const ctx = makeCtx({ cars, ranked: cars, player: cars[0], field: { leader: cars[0], cars, ranked: cars } });
+  const rc = RC.create(ctx);
+  flySc(rc);
+  for (let i = 0; i < seconds; i++) { capField(ctx); rc.update(1); }
+  return { ctx, rc };
+}
+
+test("a lead-lap car is not lapped while the leader alone has crossed the line (#14774)", () => {
+  const leader = car({ lap: 3, prog: 10005 }), p2 = car({ lap: 2, prog: 9998 }), p3 = car({ lap: 2, prog: 9965 });
+  const { ctx, rc } = scOutFor([leader, p2, p3], 10);
+  assert.equal(SK.live().unlap, true, "the unlap window is open");
+  assert.equal(RC.scQueueFrac(p3, ctx.cars, 5000, leader, 90), SK.SC_PACE, "it queues at the SC pace");
+  assert.equal(RC.holdCap(p2, ctx.ranked, null), 40, "and an AI car keeps its place behind the car ahead");
+  assert.deepEqual(Array.from(SK.unlapOrder([p3, p2, leader], leader), (c) => c.prog), [10005, 9998, 9965]);
+  rc.reset();
+});
+
+test("LAPPED CARS MAY NOW OVERTAKE waits for a running car a full lap down (#14774)", () => {
+  const said = (ctx) => ctx.notes.filter((m) => m === "LAPPED CARS MAY NOW OVERTAKE").length;
+  const leader = car({ lap: 3, prog: 10005 }), p2 = car({ lap: 2, prog: 9965 });
+  const gone = car({ lap: 0, prog: 700, retired: true });
+  const { ctx, rc } = scOutFor([leader, p2, gone], 10);
+  assert.equal(said(ctx), 0, "nobody running is lapped: no call");
+  p2.prog = 5005;
+  for (let i = 0; i < 3; i++) { capField(ctx); rc.update(1); }
+  assert.equal(said(ctx), 1, "a full lap down: called once");
+  rc.reset();
+});
+
+test("a lapped car that has passed the leader heads round for the back of the queue (#14774)", () => {
+  const leader = car({ lap: 3, prog: 10005 }), p2 = car({ lap: 2, prog: 9965 }), lapped = car({ lap: 2, prog: 5000 });
+  const { ctx, rc } = scOutFor([leader, p2, lapped], 10);
+  const frac = (c) => RC.scQueueFrac(c, ctx.cars, 5000, leader, 90);
+  assert.equal(frac(lapped), SK.UNLAP_PACE, "still behind the leader on the road: it may pass");
+  lapped.prog = 5010;   // 5 m ahead of the leader on the road
+  assert.ok(frac(lapped) > SK.SC_PACE && frac(lapped) < SK.UNLAP_PACE, "past it: the queue's catch-up cap, still faster than the train");
+  assert.equal(frac(leader), SK.SC_PACE, "the leader does not chase it");
+  assert.equal(RC.holdCap(lapped, ctx.ranked, null), Infinity, "the train is most of a lap ahead");
+  lapped.prog = 9945;   // caught the tail
+  assert.equal(frac(lapped), SK.SC_PACE, "it joins the back of the queue");
+  assert.equal(SK.unlapOrder(ctx.cars, leader).at(-1), lapped);
+  rc.reset();
+});
+
+test("followers run up to the leader's pace once it has gone at the restart (#14774)", () => {
+  const setup = (human) => {
+    const leader = car({ human, lap: 3, prog: 1000 }), p2 = car({ lap: 3, prog: 980 }), p3 = car({ lap: 3, prog: 972 });
+    const cars = [leader, p2, p3];
+    const ctx = makeCtx({ cars, ranked: cars, player: leader, field: { leader, cars, ranked: cars } });
+    const rc = RC.create(ctx);
+    flySc(rc);
+    cueRestart(rc);
+    const frac = (c) => RC.scQueueFrac(c, cars, 5000, leader, 90);
+    frac(leader);
+    return { leader, p2, p3, rc, frac, ranked: cars };
+  };
+  const ai = setup(false);
+  assert.equal(ai.frac(ai.p2), SK.SC_PACE, "before the leader goes the queue holds");
+  for (const c of ai.ranked) c.prog += 90 * SK.SC_PACE * 15;
+  assert.equal(ai.frac(ai.leader), SK.RESTART_HI, "the AI leader has gone");
+  assert.ok(ai.frac(ai.p2) >= ai.frac(ai.leader), "P2 may match it");
+  assert.equal(ai.frac(ai.p3), ai.frac(ai.p2), "and so may the car behind, wherever it sits in cars[]");
+  assert.equal(RC.holdCap(ai.p3, ai.ranked, null), 40, "holdCap still stops an AI pass");
+  ai.rc.reset();
+
+  const me = setup(true);
+  me.leader.speed = 90 * 0.40;
+  assert.equal(me.frac(me.p2), SK.SC_PACE, "a leading player backing the field up releases nobody");
+  me.leader.speed = 90 * 0.52;
+  assert.ok(Math.abs(me.frac(me.p2) - 0.52) < 1e-9, "the player's actual speed is the pace");
+  me.leader.speed = 90 * 0.8;
+  assert.equal(me.frac(me.p2), SK.RESTART_HI, "never past the top of the restart band");
+  me.rc.reset();
 });
 
 test("cautions opt-in: CAUTIONS off raises no restart, unlap, weave or call", () => {
@@ -291,7 +373,7 @@ test("determinism: two runs with the same seed match restartU, AI pace and unlap
   function once(seed) {
     const leader = car({ human: false, lap: 4, prog: 1200 });
     const p2 = car({ lap: 4, prog: 1100 });
-    const lapped = car({ lap: 3, prog: 1000 });
+    const lapped = car({ lap: 3, prog: -3900 });   // a full 5000 m lap down
     const cars = [leader, p2, lapped];
     const ctx = makeCtx({ seed, cars, ranked: cars, player: null, field: { leader, cars, ranked: cars } });
     ctx.player = { tyreTs: 90 };
