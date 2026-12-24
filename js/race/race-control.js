@@ -987,7 +987,7 @@ const RaceControl = (function () {
       scLive.restart = restart;
       if (st.caution.sinceT >= UNLAP_AFTER_S) scLive.unlap = true;
       // Called only once a running car is a full lap down (#14774).
-      if (scLive.unlap && !scLive.unlapCued && anyLapped()) {
+      if (scLive.unlap && !scLive.unlapCued && scLive.lapped) {
         port.announce("LAPPED CARS MAY NOW OVERTAKE", 3, "info");
         scLive.unlapCued = true;
       }
@@ -1028,7 +1028,7 @@ const RaceControl = (function () {
     on: false, restart: false, unlap: false, playerLeads: false,
     aiPace: SC_PACE, seed: 1, restartU: 0, cueProg: 0,
     unlapCued: false, tyreCued: false, leaderLap: 0, cueSet: false,
-    total: 0, leader: null,   // the lap length and queue leader scQueueFrac was last handed
+    total: 0, lapped: false,   // scQueueFrac's: the lap length, and whether a running car is lapped
   };
   function hash32(str) {
     let h = 0x811c9dc5;
@@ -1045,11 +1045,6 @@ const RaceControl = (function () {
   // leader starts a lap. A lapped car that has passed the leader is no longer lapped: it catches up the queue.
   function lappedOf(c, leader) {
     return !!(c && leader && c !== leader && scLive.total > 0 && snapProg(leader) - snapProg(c) >= scLive.total);
-  }
-  function anyLapped() {
-    const cars = scLive.cars;
-    for (let i = 0, n = cars ? cars.length : 0; i < n; i++) if (cars[i] && !isOut(cars[i]) && lappedOf(cars[i], scLive.leader)) return true;
-    return false;
   }
   function unlapOrder(cars, leader) {
     const live = [];
@@ -1069,7 +1064,7 @@ const RaceControl = (function () {
     scLive.restartU = 0; scLive.cueProg = 0;
     scLive.unlapCued = false; scLive.tyreCued = false; scLive.leaderLap = 0;
     scLive.cueSet = false;
-    scLive.cars = null; scLive.leader = null; scLive.total = 0;
+    scLive.cars = null; scLive.total = 0; scLive.lapped = false;
     if (cars) for (let i = 0; i < cars.length; i++) if (cars[i]) cars[i]._scWeave = 0;
   }
   function aiRestartPace(leader, vTop) {
@@ -1137,10 +1132,11 @@ const RaceControl = (function () {
     }
     if (!c || !(total > 0)) return SC_PACE;
     if (scLive.on && cars) {
-      scLive.cars = cars; scLive.leader = leader; scLive.total = total;
+      scLive.cars = cars; scLive.total = total; scLive.lapped = false;
       for (let i = 0; i < cars.length; i++) {
         const o = cars[i];
         if (!o || isOut(o)) { if (o) o._scWeave = 0; continue; }
+        if (lappedOf(o, leader)) scLive.lapped = true;
         if (o.human) {
           const steer = Math.abs(o.steerCommand || 0);
           o._scWeave = steer >= WEAVE_STEER ? Math.min(1, steer) : 0;
