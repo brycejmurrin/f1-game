@@ -141,6 +141,7 @@ var RaceRadio = (function () {
         energyCallLap: -1,        // last lap an energy-chess engineer call went out (#13574)
         toldPos: null,            // the position the driver was last told
         wasPit: false,            // the player was in the pit lane last tick
+        lastLapOwed: false,       // a red flag re-runs the last lap: its leaderLap is still to come (#14778)
         pitLap: -9,               // the lap the player was last in the pit lane (in-lap / out-lap are not pace)
         cautionLap: -9,           // …and last ran under a caution: a lap that ends green was mostly neutralised
         bestPos: 99,
@@ -170,6 +171,16 @@ var RaceRadio = (function () {
       m.said.clear(); m.eng = m.tv = -Infinity;
       evalT = 0; t = G.raceT || 0;
       last = facts.observe(G, 0).f;
+    }
+
+    // A red-flag restart put the leader back before the last lap (game.js redFlagRestart): both
+    // last-lap lines may be said again, and one still queued from before the flag is dropped (#14778).
+    // RaceFacts' leaderLap is a high-water mark, silent on a re-run: update() raises it for the lap owed here.
+    function rearmLastLap() {
+      m.lastLapOwed = true;
+      m.once.delete("last"); m.once.delete("tvLast");
+      queue.eng.delete("last");
+      if (queue.tv.get("arc")?.once === "tvLast") queue.tv.delete("arc");
     }
 
     const gapT = RadioLines.gapText, timeT = RadioLines.timeText;
@@ -691,6 +702,10 @@ var RaceRadio = (function () {
       m.wasPit = !!f.pitting;
       if (f.pitting) m.pitLap = f.lap;
       if (f.caution > LV.GREEN) m.cautionLap = f.lap;
+      if (m.lastLapOwed && f.leaderToGo === 1) {
+        m.lastLapOwed = false;
+        if (!ev.some((e) => e.type === "leaderLap")) ev.push({ type: "leaderLap", car: f.leader, lap: f.leader.lap });
+      }
       evalT -= dt;
       // Facts and driver requests stay current every tick. Between rule evaluations,
       // an empty queue and no event leave nothing for either channel to schedule.
@@ -830,7 +845,7 @@ var RaceRadio = (function () {
     }
 
     return {
-      update, request, reset, resetTimeline, setChat, setComm, replayEvent, setWatching,
+      update, request, reset, resetTimeline, rearmLastLap, setChat, setComm, replayEvent, setWatching,
       battleEarcon, setBattleEarcon, stopBattleEarcon,
       /** Commentary will speak in a WATCH (not OFF): the replay's captions stand down for it. */
       commentates: () => comm !== "off",

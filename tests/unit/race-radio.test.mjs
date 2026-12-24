@@ -653,6 +653,34 @@ test("a lapped player hears the last lap on the last lap, and nothing after the 
   assert.ok(r.lines().some((m) => /ONE TO GO|LAST LAP|ONE MORE/.test(m)), `the last lap is called: ${r.lines().join(" | ")}`);
 });
 
+test("#14778: a retired player hears the leader's last lap again when a red flag re-runs it", () => {
+  const A = simCar("AAA", SIM_L + 2800, 60), B = simCar("BBB", SIM_L + 2700, 60);
+  const P = simCar("PLY", SIM_L + 500, 0, { isPlayer: true, retired: true });
+  const r = sim([A, B, P], 3);
+  const last = () => r.radio.debug().log.filter((l) => l.ch === "tv" && l.id === "arc").length;
+  r.step(15);
+  assert.equal(A.lap, 3); assert.equal(last(), 1, "called the first time");
+  for (const c of [A, B]) { c.lap = 2; c.prog = 2 * SIM_L - (c === A ? 600 : 620); }   // game.js redFlagRestart's rewind
+  r.radio.rearmLastLap();
+  r.step(8);
+  assert.equal(A.lap, 2); assert.equal(last(), 1, "not before the leader starts it again");
+  r.step(20);
+  assert.equal(A.lap, 3); assert.equal(last(), 2, "called once more, and only once");
+});
+
+test("#14778: a last-lap line still queued when the red flag falls is dropped", () => {
+  const P = simCar("PLY", 2 * SIM_L - 20, 60, { isPlayer: true });
+  const r = sim([P, simCar("BBB", SIM_L + 2700, 60)], 3);
+  const say = r.G.announce;
+  r.step(0.1);
+  r.G.announce = () => false;   // the banner refuses: the line waits in the queue
+  r.step(2);
+  assert.ok(r.radio.debug().pending.eng.includes("last"), "precondition: queued");
+  r.radio.rearmLastLap();
+  assert.ok(!r.radio.debug().pending.eng.includes("last"));
+  r.G.announce = say;
+});
+
 test("gaps closed under the safety car are not called as pace after the restart", () => {
   const A = simCar("AAA", 1300, 60), P = simCar("PLY", 1000, 60, { isPlayer: true }), B = simCar("BBB", 820, 60);
   const r = sim([A, P, B], 30);

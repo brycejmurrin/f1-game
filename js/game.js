@@ -604,7 +604,7 @@ function restartTTRecorders() {
   if (typeof InputGhost !== "undefined" && records.inputMeta) InputGhost.startLap(records.inputMeta());
 }
 
-// FINAL LAP is the leader's, once per race (#10303 L1): no recall on a recross; never a 1-lap session's start.
+// FINAL LAP is the leader's, once per race (#10303 L1), again if a red flag re-runs it (#14778): no recall on a recross; never a 1-lap session's start.
 function finalLap(c) {
   if (lapRec.finalLap || c.lap !== lapsTarget || lapsTarget < 2) return;
   lapRec.finalLap = 1; raceRadio.callsLastLap() || announce("FINAL LAP", 1.6, "race");   // the radio's call counts
@@ -1707,9 +1707,8 @@ function redFlagRestart() {
   // car 150 m behind a leader that had just crossed (one lap number lower, not
   // lapped) a full lap down after the restart. The leader re-runs its lap; every
   // other car keeps the laps it was actually down at the flag, by distance.
-  const lead = order[0];
-  const leadAtFlag = redOrder.get(lead) || lead;
-  const leadProg = leadAtFlag ? leadAtFlag.prog : 0, leadLap = leadAtFlag ? Math.max(0, leadAtFlag.lap - 1) : 0;
+  const lead = redOrder.get(order[0]) || order[0];
+  const leadProg = lead?.prog || 0, leadLap = Math.max(0, (lead?.lap || 0) - 1);
   order.forEach((c, i) => {
     const slot = TrackMesh.gridSlot(track, i);
     c.s = wrapS(slot.s); c.x = slot.x; c.xVis = c.x;
@@ -1726,9 +1725,8 @@ function redFlagRestart() {
     // lap was classified finished 14 m after the lights. Same lap/prog
     // relation as gridUp (lap 0 ↔ prog just under 0).
     const progWas = c.prog, lapWas = c.lap;
-    const atFlag = redOrder.get(c) || c;
-    const down = Math.max(0, Math.floor((leadProg - atFlag.prog) / L));
-    const lapNew = c === lead ? leadLap : Math.min(atFlag.lap, Math.max(0, leadLap - down));
+    const atFlag = redOrder.get(c) || c, down = Math.max(0, Math.floor((leadProg - atFlag.prog) / L));
+    const lapNew = Math.min(atFlag.lap, Math.max(0, leadLap - down));   // the leader is 0 down: leadLap
     if (lapNew < lapWas) {
       // Fuel follows laps actually driven, not the scoring lap we replay from
       // the grid. A restart cannot put burned fuel back in the tank.
@@ -1768,6 +1766,7 @@ function redFlagRestart() {
   });
   redOrder.clear();
   seedPlayerPose();
+  if (leadLap < lapsTarget) { lapRec.finalLap = 0; raceRadio.rearmLastLap?.(); }   // the last lap is called again (#14778)
   raceCtl.rewound();   // the leader re-runs its lap: a pending Overtake hold follows it (#2166)
   yellowPassCall(yellowWatch.settle());   // a yellow place still owed is charged, not wiped by the pass-watch exit (#10840)
   feel.restartPending = true; replayBuf.breakTimeline();   // same clock, every car teleported: a scrub must not blend track position into the grid box
