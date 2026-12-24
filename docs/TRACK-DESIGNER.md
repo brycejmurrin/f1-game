@@ -404,8 +404,9 @@ and lists what it finds:
 
 Select a point and press **TEST HERE** (under TEST, or in
 the press-and-hold row on the canvas). The designer saves the circuit and drops
-you on that point at a standstill in a **time trial** — your stored weather and
-laps, no race-settings sheet, no rivals. It plays the same pre-race screen as
+you on that point at a standstill in a **time trial** — always dry, 4 laps, at
+the circuit's own time of day, in your free-play team and driver's car. There is
+no race-settings sheet, no rivals and no Daily. It plays the same pre-race screen as
 every solo start (garage leave, card, flyby; a tap skips them); a hidden or
 headless page goes straight to the grid. The run up to the start line is an
 out-lap; the timed lap begins when you cross it, and lands on the circuit's

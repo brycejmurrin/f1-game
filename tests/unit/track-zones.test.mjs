@@ -134,3 +134,37 @@ test("remapZones: a width zone squeezed to zero length at the edit's edge is dro
   assert.equal(r.hwZones[0].hw, 6, "a zone that keeps length is clipped, not dropped");
   assert.ok(r.hwZones[0].s1 - r.hwZones[0].s0 > 0.1);
 });
+
+// #14811: a move changes the lap length, so every fraction shifts; unlike a stamp it has no
+// "inside" to drop, so the zones on the two segments beside the moved point stay too.
+test("moveZones: a move drops no zone inside the moved segments and keeps the rest on their ground", () => {
+  const { Z } = load();
+  const old = [];
+  for (let i = 0; i < 40; i++) { const a = i / 40 * 2 * Math.PI; old.push([600 * Math.cos(a), 400 * Math.sin(a)]); }
+  const neu = old.map((p, i) => (i === 10 ? [p[0] + 30, p[1] + 60] : p));
+  const cO = Z.cumArc(old), cN = Z.cumArc(neu), at = (c, k, t) => (c[k] + t * (c[k + 1] - c[k])) / c[40];
+  const ks = [3, 9, 10, 30];   // 9 and 10 are the segments the moved point ends
+  const d = {
+    heights: old.map((_, i) => i),
+    bankZones: ks.map((k) => ({ frac: at(cO, k, 0.5), angleDeg: -k, widthM: 40 })),
+    elevations: ks.map((k) => ({ s: at(cO, k, 0.5), h: k })),
+    bridges: ks.map((k) => ({ s: at(cO, k, 0.5) })),
+    props: ks.map((k) => ({ s: at(cO, k, 0.5), side: 1, kind: "tree" })),
+    hwZones: [{ s0: at(cO, 9, 0.25), s1: at(cO, 10, 0.5), hw: 5 }, { s0: at(cO, 9, 0.2), s1: at(cO, 9, 0.6), hw: 6 }, { s0: 0, s1: 1, hw: 7 }],
+  };
+  const r = Z.moveZones(d, old, neu);
+  for (const key of ["bankZones", "elevations", "bridges", "props"]) assert.equal(r[key].length, ks.length, key + ": none dropped");
+  assert.deepEqual([...r.bankZones].map((z) => z.angleDeg), ks.map((k) => -k), "angles untouched, order kept");
+  assert.equal(r.heights, d.heights, "heights stay with their points");
+  // Width zones live on the polygon: the same share of the same segment, exactly.
+  assert.equal(r.hwZones.length, 3);
+  const eq = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, `${what}: ${a} vs ${b}`);
+  eq(r.hwZones[0].s0, at(cN, 9, 0.25), "s0"); eq(r.hwZones[0].s1, at(cN, 10, 0.5), "s1");
+  eq(r.hwZones[1].s0, at(cN, 9, 0.2), "inside s0"); eq(r.hwZones[1].s1, at(cN, 9, 0.6), "inside s1");
+  assert.deepEqual([r.hwZones[2].s0, r.hwZones[2].s1], [0, 1], "a full-lap width stays full");
+  // Moving back is the way home, and a move of nothing changes nothing.
+  const back = Z.moveZones(r, neu, old);
+  back.bankZones.forEach((z, i) => eq(z.frac, d.bankZones[i].frac, "round trip"));
+  Z.moveZones(d, old, old).props.forEach((p, i) => eq(p.s, d.props[i].s, "no move"));
+  assert.equal(Z.moveZones(d, old, old.slice(1)), d, "another point count is not a move");
+});

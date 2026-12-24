@@ -133,6 +133,41 @@ const TrackZones = (function () {
     };
     return withZones(d, { heights: remapHeights(d, oldPts, newPts) }, at, false);
   }
+  /** cumArc's twin on the road the engine builds: TrackDef.realPoints' two
+   *  Laplacian passes (L = 0.25), then the Catmull-Rom. A dragged point adds far
+   *  less length there than on the polygon, whose fractions left a bank up to
+   *  13 m off its apex (seeds 7, 11, 23; one 24 m drag). */
+  function builtArc(pts) {
+    const N = pts.length, SUB = 8;
+    let p = pts;
+    for (let it = 0; it < 2; it++) p = p.map((q, i) => {
+      const a = p[(i + N - 1) % N], b = p[(i + 1) % N];
+      return [q[0] + 0.25 * ((a[0] + b[0]) / 2 - q[0]), q[1] + 0.25 * ((a[1] + b[1]) / 2 - q[1])];
+    });
+    const c = cumArc(S.catmull(p, SUB));
+    return c.filter((_, i) => i % SUB === 0);
+  }
+  /** After a move (drag or nudge of a point or a span): the control points keep
+   *  their number and order, so each segment maps onto itself and a zone keeps
+   *  its share of the segment it sits on. Nothing is inside an edited span, so
+   *  no point zone is dropped; heights are index-aligned and stand as they are.
+   *  hwZones map on the polygon (toRaw's frame), the rest on the built lap. */
+  function moveZones(d, oldPts, newPts) {
+    const N = oldPts.length;
+    if (!N || newPts.length !== N) return d;
+    const through = (cO, cN) => (f) => {
+      const x = M4.wrapMod(f, 1) * cO[N];
+      let k = 0;
+      while (k < N - 1 && x >= cO[k + 1]) k++;
+      const seg = cO[k + 1] - cO[k];
+      return (cN[k] + (seg > 0 ? (x - cO[k]) / seg : 0) * (cN[k + 1] - cN[k])) / cN[N];
+    };
+    const pO = cumArc(oldPts), pN = cumArc(newPts), bO = builtArc(oldPts), bN = builtArc(newPts);
+    if (!(pO[N] > 0 && pN[N] > 0 && bO[N] > 0 && bN[N] > 0)) return d;
+    const next = withZones(d, null, through(bO, bN), false);
+    next.hwZones = zoneMap({ hwZones: d.hwZones }, through(pO, pN), false).hwZones;
+    return next;
+  }
   /** Keep per-node heights on shared control points; a new point takes the
    *  arc-weighted blend of the nearest kept heights either side (0 m would carve
    *  a notch when it is inserted mid-hill). */
@@ -157,6 +192,6 @@ const TrackZones = (function () {
     return typeof ElevPresets !== "undefined" ? ElevPresets.sanitize(newPts, next) : next;
   }
 
-  return Object.freeze({ wrap01: (v) => M4.wrapMod(v, 1), cumArc, withZones, remapZones });
+  return Object.freeze({ wrap01: (v) => M4.wrapMod(v, 1), cumArc, withZones, remapZones, moveZones });
 })();
 Object.freeze(TrackZones);
