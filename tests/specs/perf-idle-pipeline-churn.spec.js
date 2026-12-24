@@ -13,6 +13,8 @@
 // (a governor step re-creates the post targets: a resize, an intended cost of its own, not steady-state churn)
 // — every window builds 0 pipelines. Driver:
 // tools/perf/idle-pipeline-census.mjs. Red on the tree of 2026-10-24 by design until #3713 lands.
+// The warm includes CarDraw.primeRace (js/car/car-draw.js), which routing does not map to this spec: a change to the
+// prime names this file in its diff so the PR runs it (#14543).
 // Where the runner has no WebGPU adapter (CI's llvmpipe) three falls back to WebGL2 and an annotation says so.
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { measureIdleWindows } from "../../tools/perf/idle-pipeline-census.mjs";
