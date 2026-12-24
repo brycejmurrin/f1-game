@@ -245,7 +245,8 @@ function bootCareer(opts = {}) {
     const node = {
       tagName: String(tag || "div").toUpperCase(), id: "", className: "", textContent: "", title: "",
       hidden: false, disabled: false, type: "", children: [], style: {}, download: "", href: "",
-      setAttribute() {}, getAttribute: () => null, addEventListener() {}, remove() {},
+      attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] ?? null; }, removeAttribute(k) { delete this.attrs[k]; },
+      addEventListener() {}, remove() {},
       append(...kids) { for (const kid of kids) { node.children.push(kid); touch(kid); } },
       insertBefore(kid, ref) { if (ref == null) node.append(kid); else { node.children.splice(node.children.indexOf(ref), 0, kid); touch(kid); } return kid; },
       querySelector: () => null,

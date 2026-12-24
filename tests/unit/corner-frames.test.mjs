@@ -22,7 +22,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import fs, { readFileSync } from "node:fs";
 
 const require = createRequire(import.meta.url);
 const CF = require("../../tools/track/corner-frames.cjs");
@@ -50,7 +50,7 @@ test("Attwood banking peaks at the surveyed exit station", () => {
   assert.equal(measuredRow().bad, true, "a measured peak moving several road nodes fails");
 });
 
-test("Istanbul Turn 8 banking covers both built apexes and the road between them", () => {
+test("Istanbul Turn 8 banking covers its first and last apex and the road between them", () => {
   const stable = "istanbul|bank:frac0.457";
   const row = rows.find(r => r.stable === stable);
   assert.ok(row && !row.bad && row.offsetM === 0, row?.detail);
@@ -67,6 +67,45 @@ test("Istanbul Turn 8 banking covers both built apexes and the road between them
   zone.widthM = 300;
   zone.angleDeg = -7;
   assert.equal(measuredRow().bad, true, "continuous adverse camber fails");
+});
+
+test("a one-turn continuous bank rejects outward camber, a span off its apex and a wrong turn", (t) => {
+  const tracks = CF.context();
+  const def = tracks.LIST.find(d => d.id === "istanbul");
+  const zone = def.bankZones.find(z => z.frac === 0.457);
+  const LABEL = "// T8 continuous bank 0.4386-0.4764";
+  const read = fs.readFileSync;
+  // measure() reads the label from the circuit source, so swap the label there.
+  const rowWith = (label) => {
+    let swapped = false;
+    const mock = t.mock.method(fs, "readFileSync", (file, ...rest) => {
+      const text = read.call(fs, file, ...rest);
+      if (typeof text !== "string" || !text.includes(LABEL)) return text;
+      swapped = true;
+      return text.replace(LABEL, label);
+    });
+    try {
+      const row = CF.measure(tracks, "istanbul").find(r => CF.stableKey(r) === "istanbul|bank:frac0.457");
+      assert.ok(swapped, "the label was swapped in the source measure() read");
+      return row;
+    } finally { mock.mock.restore(); }
+  };
+  // [bad, the reason the audit gives in its closing brackets]
+  const verdict = (label) => { const r = rowWith(label); return [r.bad, r.detail.replace(/ — ".*$/, "").split("(").pop()]; };
+  const off = [true, "not that turn's span)"], loose = [true, "span ends off the apexes)"];
+  assert.deepEqual({
+    own: verdict(LABEL),
+    wrongTurnBefore: verdict("// T7 continuous bank 0.4386-0.4764"),
+    wrongTurnAfter: verdict("// T9 continuous bank 0.4386-0.4764"),
+    spanShortOfApex: verdict("// T8 continuous bank 0.4386-0.4650"),
+    startOffApex: verdict("// T8 continuous bank 0.4500-0.4764"),
+    endOffApex: verdict("// T8 continuous bank 0.4386-0.4850"),
+    spanOverNextTurn: verdict("// T8 continuous bank 0.4386-0.6234"),
+  }, { own: [false, "continuous camber)"], wrongTurnBefore: off, wrongTurnAfter: off, spanShortOfApex: off,
+    startOffApex: loose, endOffApex: loose, spanOverNextTurn: off });
+
+  zone.angleDeg = -7;
+  assert.deepEqual(verdict(LABEL), [true, "span not covered)"], "outward camber fails");
 });
 
 test("corner-frames: label parsing names the corners a comment means", () => {
@@ -175,7 +214,7 @@ test("a named fraction bank measures its own peak beside a taller neighbour", ()
   for (const [key, turn, maxOffset] of [
     ["cota|bank:frac0.23206", 6, 5],
     ["cota|bank:frac0.25896", 7, 2],
-    ["sepang|bank:frac0.66", 11, CF.BANK_M],
+    ["sepang|bank:frac0.66", 12, CF.BANK_M],
   ]) {
     const row = banks.find(bank => bank.stable === key);
     assert.ok(row && !row.bad && row.offsetM <= maxOffset, `${key}: ${row?.detail}`);

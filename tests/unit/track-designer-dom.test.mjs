@@ -4117,6 +4117,34 @@ test("EXPORT turn markers match the preview after REVERSE, START HERE, insert, d
   await expectExportTurns("insert");
 });
 
+// #14811: banking is a fraction of the built lap, and a drag changes the lap length. Seed 23's T5 is
+// the short corner where mapping on the control polygon alone still lost 1.2° to a 25 m drag.
+for (const [seed, turn, i, dx, dz] of [[7, 2, 150, 80, 28], [23, 5, 12, -40, -14]]) {
+  test(`a far move, move-span or nudge keeps T${turn}'s bank on its corner (seed ${seed}, #14811)`, () => {
+    const b = bootHooked();
+    openGreen(b, seed);
+    assert.equal(b.D.setCornerBank(turn, -4), true);
+    const v0 = b.D.preview(), P = plain(b.D.state().design.pts);
+    const c = b.ctx.TrackInsight.corners(v0.tr, P, null, v0.turns)[turn - 1], k0 = Math.round(c.sApex / v0.tr.total * v0.tr.n) % v0.tr.n;
+    const apex = [v0.tr.px[k0], v0.tr.pz[k0]];
+    assert.ok(Math.hypot(P[i][0] - apex[0], P[i][1] - apex[1]) > 300, "the moved point is far from the corner");
+    const bank = (tr) => {   // degrees where the road passes the old apex
+      let at = 0, best = Infinity;
+      for (let k = 0; k < tr.n; k++) { const d = Math.hypot(tr.px[k] - apex[0], tr.pz[k] - apex[1]); if (d < best) { best = d; at = k; } }
+      return b.Tracks.bankAngle(tr, at / tr.n * tr.total) * 180 / Math.PI;
+    };
+    const was = bank(v0.tr);
+    near(Math.abs(was), 4, 0.05, "banked before the move");
+    for (const [kind, len] of [["move", 1], ["move-span", 5], ["nudge", 1], ["nudge-span", 5]]) {
+      b.hooks.onChange(P.map((p, j) => (j >= i && j < i + len ? [p[0] + dx, p[1] + dz] : p)), kind);
+      const v = b.D.preview();
+      assert.notEqual(v.tr.total, v0.tr.total, kind + " changes the lap length");
+      near(bank(v.tr), was, 0.2, kind);
+      b.D.undo();
+    }
+  });
+}
+
 // #11028 G431: the KEEP MINE / USE THEIRS sheet is fixed to body; close() must drop it, and a second SAVE adds none.
 test("a second SAVE reuses the open label dialog; close() removes it (#11028 G431)", () => {
   const b = bootScreen();

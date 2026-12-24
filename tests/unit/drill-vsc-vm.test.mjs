@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { vscDrill, REFS } from "../helpers/vsc-drill-vm.mjs";
+import { vmPad } from "../helpers/key-binds-rig.mjs";
 
 const refs = JSON.parse(readFileSync(REFS, "utf8")).vsc;
 let d = null, first = null;
@@ -84,6 +85,27 @@ test("every key the brief names has a handler", () => {
     }
   } finally { loading.hidden = loadHidden; }
   assert.deepEqual(named.sort(), ["Enter", "Escape", "b", "r", "s"]);
+});
+
+test("#14838 a pad alone answers a round, presses NEXT ROUND and retries a failed one", () => {
+  const { V, S, g } = d, p = vmPad(g);
+  try {
+    p.arm();
+    assert.equal(p.label(), "BOX");
+    p.press(1);
+    assert.equal(V.state().phase, "decide", "B does nothing: this panel has no way out");
+    p.press(15);
+    assert.equal(p.label(), "STAY OUT");
+    p.press(0);
+    assert.deepEqual([V.state().phase, V.state().picks[0]], ["running", "stay"]);
+    V.drain();
+    p.arm(); p.press(0);
+    assert.deepEqual([V.state().phase, V.state().round], ["decide", 1], "A pressed NEXT ROUND");
+    S.panel({ title: "FAILED", lines: [], buttons: [{ label: "RETRY", key: "r", side: "left", run: () => d.retry() }, { label: "QUIT", key: "q", side: "right", run() {} }] });
+    p.arm(); p.press(0);
+    assert.deepEqual([V.state().phase, V.state().round], ["decide", 0], "A pressed RETRY");
+  } finally { p.close(); }
+  assert.ok(d.retry(), "back to round 1");
 });
 
 test("three calls: every right call is the faster branch, round 2 is BOX, gold saved in learnMedals.v1", () => {

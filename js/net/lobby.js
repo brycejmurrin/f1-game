@@ -1245,7 +1245,7 @@ const NetLobby = (function () {
       if (e.inviteMore) {
         e.inviteMore.hidden = !host;
         const full = sessions.size >= MAX_GUESTS;
-        e.inviteMore.disabled = full;
+        e.inviteMore.setAttribute("aria-disabled", String(full));   // native disabled drops focus (#14823); inviteAnother() refuses
         e.inviteMore.textContent = full ? "ROOM FULL (4 PLAYERS)" : "INVITE ANOTHER";
       }
       if (e.ready) {
@@ -1254,7 +1254,7 @@ const NetLobby = (function () {
       }
       if (e.start) {
         e.start.hidden = !host;
-        e.start.disabled = starting || !(selfReady && peersReady());
+        e.start.setAttribute("aria-disabled", String(starting || !(selfReady && peersReady())));   // startFromRoom() refuses
         e.start.title = "";
       }
       if (refocus) refocus([e.ready, e.editCar]);   // last: the fallbacks are painted
@@ -1324,7 +1324,7 @@ const NetLobby = (function () {
       // will not encode — do not start a race the guest cannot build.
       if (!publishSettings()) { renderRoom(); return false; }
       if (!(selfReady && peersReady())) { renderRoom(); say("Everyone needs to review the updated race settings.", true); return false; }
-      starting = true; if (els().start) els().start.disabled = true;   // cleared when the build settles, on quali BACK, or by teardown
+      starting = true; if (els().start) els().start.setAttribute("aria-disabled", "true");   // cleared when the build settles, on quali BACK, or by teardown
       broadcast(NetPlay.EV.GO, { revision: settingsRevision });
       beginRace();
       return true;
@@ -2251,7 +2251,7 @@ const NetLobby = (function () {
         const c = ($("vs-code-value") || {}).textContent || "";
         return handOff({ title: "Apex 26", text: "Race me on Apex 26 — " + (NetRendezvous.usingPrivateRelay() ? "private room token " : "room code ") + c }, c);
       });
-      on("vs-start", tiltToo(startFromRoom));
+      on("vs-start", () => (starting || !(selfReady && peersReady()) ? startFromRoom : tiltToo(startFromRoom))());   // a refused press asks for no tilt
       // In a room, a sub-step steps back to the room: abandon the half-built
       // invite, keep the guests. A camera never outlives the step that opened it.
       const backToRoom = () => {

@@ -190,6 +190,12 @@ function bankZoneComments(src) {
     /\{\s*(frac|turn)\s*:/.test(line) ? [(sourceLines[i].split("//")[1] || "").trim()] : []);
 }
 
+// `T8 continuous bank 0.4386-0.4764`: the first and last apex of one numbered corner.
+function bankArc(comment) {
+  const m = /^T\d+ continuous bank (0\.\d+)-(0\.\d+)$/.exec(comment);
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
+
 // An explicit adjacent-turn link is anchored between its apexes, in racing direction.
 function bankLinkGap(comment, turns, frac) {
   const link = /^T(\d+)-T(\d+) link$/.exec(comment);
@@ -355,6 +361,9 @@ function measure(Tracks, id) {
         /^T\d+ exit, measured peak (\d+(?:\.\d+)?) m after apex$/i.exec(comment);
       const continuousBank = !turnAnchor && claim.length === 2 && claim[1] === claim[0] + 1 &&
         /^T\d+-T\d+ continuous bank$/.test(comment);
+      // One corner with several apexes takes one turn number, so its bank names
+      // the racing fractions of its first and last apex instead of two turns.
+      const arc = !turnAnchor && claim.length === 1 ? bankArc(comment) : null;
       const linkGap = turnAnchor ? null : bankLinkGap(comment, turns, at);
       if (exitStation) {
         const stationM = Number(exitStation[1]);
@@ -363,9 +372,9 @@ function measure(Tracks, id) {
         const halfWidth = (z.widthM || 40) / 2;
         bad = stationM > halfWidth || lapGap(apex, at) * L > halfWidth || m > L / n;
         detail = `claims T${claim[0]} exit +${stationM} m, builds at ${at.toFixed(4)}`;
-      } else if (continuousBank) {
-        const first = Math.round(turns[claim[0] - 1] * n) % n;
-        const last = Math.round(turns[claim[1] - 1] * n) % n;
+      } else if (continuousBank || arc) {
+        const first = Math.round((arc ? arc[0] : turns[claim[0] - 1]) * n) % n;
+        const last = Math.round((arc ? arc[1] : turns[claim[1] - 1]) * n) % n;
         const span = (last - first + n) % n;
         const peak = lapDelta(at, first / n) * n;
         m = Math.max(0, -peak, peak - span) * L / n;
@@ -378,8 +387,14 @@ function measure(Tracks, id) {
           const k = (first + j) % n;
           covered = lift[k] > (other?.lift[k] ?? 0) && bankTrack.bankP.bsign[k] === side;
         }
-        bad = m > L / n / 2 || !covered;
-        detail = `claims continuous T${claim[0]}–T${claim[1]} span, peaks at ${at.toFixed(4)} (${covered ? "continuous camber" : "span not covered"})`;
+        // An arc must hold the apex of the turn it names and no other turn's (one
+        // road node of slack), and start and end on built curvature peaks.
+        const inSpan = (t) => { const d = lapDelta(t, first / n) * n; return d >= -1 && d <= span + 1; };
+        const apexIn = !arc || turns.every((t, j) => inSpan(t) === (j === claim[0] - 1));
+        const onPeaks = !arc || arc.every((f) => peaks.some((p) => lapGap(p.f, f) * L <= TURN_M));
+        bad = m > L / n / 2 || !covered || !apexIn || !onPeaks;
+        const label = arc ? `T${claim[0]}` : `T${claim[0]}–T${claim[1]}`;
+        detail = `claims continuous ${label} span, peaks at ${at.toFixed(4)} (${!apexIn ? "not that turn's span" : !onPeaks ? "span ends off the apexes" : covered ? "continuous camber" : "span not covered"})`;
       } else if (linkGap !== null) {
         m = linkGap * L;
         bad = m > L / n / 2;
