@@ -1006,3 +1006,50 @@ test("slider start, end and curve are dropped without an edge (#14140 H4)", () =
   model.setButtonProfile("brake", { sliderEdge: "top" });
   assert.equal(model.buttonProfile("brake").sliderStart, undefined, "by design: RELATIVE SLIDE clears the edge mapping (H4 trade-off)");
 });
+
+test("gamepad Back cancels a focused Button profiles review before leaving Controls", () => {
+  const disk = new Map(), capture = [];
+  const store = { get: (k, d) => disk.get(k) ?? d, set(k, v) { disk.set(k, v); return true; } };
+  const window = { addEventListener(type, fn, opts) { if (type === "cancel" && opts === true) capture.push(fn); } };
+  const { dom, editor, context } = boot({ Input: {}, window, SettingRow: { paint() {} },
+    Event: class { constructor(type, opts) { this.type = type; Object.assign(this, opts); } },
+    MutationObserver: class { observe() {} } }, ["js/input/pad-menu.js"]);
+  const dialog = dom.document.createElement("dialog"); dialog.id = "pmsettings";
+  dialog.setAttribute("data-esc-close", "pm-settings-close");
+  dialog.showModal = () => { dialog.open = true; };
+  dom.body.appendChild(dialog);
+  dialog.appendChild(dom.byId("pm-panel-controls"));
+  let backs = 0;
+  dom.byId("pm-settings-close").onclick = () => { backs++; };
+  window.UiLayers = { top: () => dialog };
+  dom.document.readyState = "loading";
+  vm.runInContext(fs.readFileSync(absSrc("js/ui/modal.js"), "utf8"), context, { filename: absSrc("js/ui/modal.js") });
+  window.TopModal.wire(dialog);
+  // mini-dom lacks window capture. Run that phase before TopModal's dialog listener.
+  const dispatch = dialog.dispatchEvent;
+  dialog.dispatchEvent = e => {
+    e.target = dialog;
+    e.preventDefault = () => { e.defaultPrevented = true; };
+    e.stopPropagation = () => { e.stopped = true; };
+    for (const fn of capture) fn(e);
+    return e.stopped ? false : dispatch(e);
+  };
+  const pad = vm.runInContext("InputPadMenu.create({})", context);
+  editor.mountControls(store);
+  const picker = dom.byId("pm-button-profiles");
+  picker.open = true;
+  const action = text => picker.querySelectorAll("button").find(btn => btn.textContent === text);
+  picker.querySelector("input").value = "Practice";
+  action("Save as new").click();
+  for (const target of ["Cancel", "Confirm delete"]) {
+    action("Delete").click();
+    action(target).focus();
+    pad.escape();
+    assert.equal(backs, 0, "first Back stays on Controls");
+    assert.equal(action("Confirm delete"), undefined);
+    assert.equal(dom.document.activeElement === action("Delete"), true);
+    assert.equal(disk.get("controlButtonPresets").modes.touch.length, 1);
+  }
+  pad.escape();
+  assert.equal(backs, 1, "next Back uses the Settings door");
+});
