@@ -147,6 +147,21 @@ test("WATCH retains a classified finisher through a missing position tail; a tim
   assert.equal(cars[1].retired, false);
 });
 
+// The pause card reads RealRace.status().reel, which is the replay's own answer while one runs (real-replay-vm.test.mjs).
+test("scrubbed past the last highlight, the plate and the replay's status both leave HIGHLIGHTS (#14534)", () => {
+  const { document } = makeDom();
+  const { replay, options } = transportReplay({ document }, { completeSubject: true });
+  options.script.passes = [{ t: 5, lap: 1, by: 2, over: 1, pos: 1 }];
+  replay.start({ ...options, reel: true });
+  const labels = () => [document.querySelector("#bc-viewer").children[0].textContent, replay.status().reel];
+  assert.deepEqual(labels(), ["HIGHLIGHTS", 1]);
+  replay.seek(25);
+  assert.deepEqual(labels(), ["RACE REPLAY", 0]);
+  replay.seek(5);
+  assert.deepEqual(labels(), ["HIGHLIGHTS", 1], "scrubbing back returns to the reel");
+  replay.stop();
+});
+
 test("clicking a timing row without current footage leaves AUTO in control", () => {
   const { document } = makeDom();
   const { replay } = transportReplay({ document });

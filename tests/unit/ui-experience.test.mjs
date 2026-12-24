@@ -589,7 +589,7 @@ test('paused WATCH and HIGHLIGHTS describe the replay and followed driver withou
   assert.match(brief.detail, /FOLLOWING LEC/);
   assert.doesNotMatch(brief.detail, /RACE|P1/);
   assert.equal(brief.objective || '', '');
-  watched.replay.reel = 5;
+  watched.reel = true;
   brief = local.api.raceBrief(G);
   assert.match(brief.detail, /HIGHLIGHTS/);
   watched = { watch: false };

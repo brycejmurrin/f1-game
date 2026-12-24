@@ -23,7 +23,7 @@ const UiExperience = (function () {
     if (real && real.watch) {
       const replay = real.replay;
       return { title: real.name || t.name || t.id,
-        detail: (real.reel || (replay && replay.reel) ? "HIGHLIGHTS" : "WATCH") + (replay && replay.follow ? " · FOLLOWING " + replay.follow : "") };
+        detail: (real.reel ? "HIGHLIGHTS" : "WATCH") + (replay && replay.follow ? " · FOLLOWING " + replay.follow : "") };
     }
     const daily = G.daily?.current();
     const activePractice = G.timeTrial ? G.coach?.practiceActive() : G.practice;

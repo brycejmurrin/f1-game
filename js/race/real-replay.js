@@ -442,7 +442,7 @@ const RealReplay = (function () {
     // What it reads each frame — one object for the run, the lists computed only when asked.
     const bcState = {
       get script() { return run.script; }, get T() { return run.T; }, get speed() { return run.speed; },
-      get list() { return run.list; }, get reel() { return !!run.reel && !run.reelDone; }, get follow() { return run.follow; },
+      get list() { return run.list; }, get reel() { return onReel(); }, get follow() { return run.follow; },
       get followNum() { const f = run.follow && run.cars.get(run.follow); return f ? f.num : null; },
       nameOf: (car) => run.cars.get(car)?.d?.name,
       kphOf: (car) => run.cars.get(car)?.traceKph,
@@ -532,6 +532,8 @@ const RealReplay = (function () {
       Log.info("game", "RealReplay.stop");
     }
 
+    /** HIGHLIGHTS is on air: a reel, not yet scrubbed past its last item (after that it is ordinary WATCH). */
+    function onReel() { return !!run.reel && !run.reelDone; }
     function owns(c) { return !!run && run.cars.has(c); }
     // The lens and look-ahead stay at the sampled pace while the audio sees a stopped car.
     function cameraSpeed(c) { return (run && !run.finished ? run.cars.get(c)?.cameraSpeed : undefined) ?? (c?.speed || 0); }
@@ -721,7 +723,7 @@ const RealReplay = (function () {
       reposition(clamp(h.t - LEAD_S, run.startT, run.duration), h);
     }
     function skip() {
-      if (!run || !run.reel || run.reelDone) return;   // scrubbed past the last item it is ordinary WATCH: nothing to skip to
+      if (!run || !onReel()) return;   // scrubbed past the last item it is ordinary WATCH: nothing to skip to
       transport?.cancelScrub();
       run.reelIdx++;
       if (run.reelIdx < run.reel.length) cutTo(run.reel[run.reelIdx]); else finish();
@@ -762,7 +764,7 @@ const RealReplay = (function () {
       }
       else if (e.code === KEY_SPEED_UP) stepSpeed(+1);
       else if (e.code === KEY_SPEED_DOWN) stepSpeed(-1);
-      else if (e.code === KEY_SKIP && run.reel && !run.reelDone) skip();
+      else if (e.code === KEY_SKIP && onReel()) skip();
       else if (e.code === "Space") setPaused(!run.paused);
       else used = false;
       if (used) { e.preventDefault(); e.stopPropagation(); if (G.announce && e.code !== KEY_SKIP) G.announce(followCode() + " · " + run.speed + "×", 1.2, "info"); }
@@ -925,7 +927,7 @@ const RealReplay = (function () {
       fire();
       recoverSubject(true);
       if (bc) bc.tick(dt, bcState);
-      if (run.reel && !run.reelDone) {
+      if (onReel()) {
         const h = run.reel[run.reelIdx];
         if (!h || run.T > Math.min(run.duration, h.t + HOLD_S)) advanceReel();
         return;
@@ -938,7 +940,7 @@ const RealReplay = (function () {
     function status() {
       if (!run) return null;
       const followed = run.follow && run.cars.get(run.follow);
-      return { T: +run.T.toFixed(2), duration: run.duration, paused: run.paused, speed: run.speed, follow: followed && followed.d ? followed.d.code : null, reel: run.reel ? run.reel.length : 0, reelIdx: run.reelIdx,
+      return { T: +run.T.toFixed(2), duration: run.duration, paused: run.paused, speed: run.speed, follow: followed && followed.d ? followed.d.code : null, reel: onReel() ? run.reel.length : 0, reelIdx: run.reelIdx,
                highlights: run.list.length, fit: run.fit ? { rms: +run.fit.rms.toFixed(2), refl: run.fit.refl } : null, finished: run.finished,
                cars: [...run.cars.values()].filter((f) => f.tr).length, broadcast: bc ? bc.status() : null,
                // The last team radio message as text plus its source link (caption-only, D-032).

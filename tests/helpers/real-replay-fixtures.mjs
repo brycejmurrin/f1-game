@@ -103,7 +103,7 @@ export function visibleTransportReplay() {
   return { ...fixture, find };
 }
 
-export async function watchEnvironment(startLap = 1, duration = 350, tyreWear = "real", edit = null) {
+export async function watchEnvironment(startLap = 1, duration = 350, tyreWear = "real", edit = null, opts = {}) {
   const g = await createGame({ track: "baku", storage: { tyreWear } });
   const { script } = scriptIn(g), RR = vm.runInContext("RealRace", g.ctx);
   for (const d of script.drivers) {
@@ -117,7 +117,7 @@ export async function watchEnvironment(startLap = 1, duration = 350, tyreWear = 
   const v = g.G.track.total / 10;
   const traces = { frame: "track", cars: { 63: line(1, v, 0, 0, duration), 16: line(-20, v, 1, 0, duration) } };
   const previousCar = g.G.cars[0];
-  RR.launch(script, { seat: "RUS", watch: true, camera: "heli", traces, startLap });
+  RR.launch(script, { seat: "RUS", watch: true, camera: "heli", traces, startLap, ...opts });
   await g.settle(() => g.G.cars[0] !== previousCar && g.G.state === "count", 8000);
   g.step(2);
   return { g, G: g.G, RR, script, traces, replay: RR.replay() };
