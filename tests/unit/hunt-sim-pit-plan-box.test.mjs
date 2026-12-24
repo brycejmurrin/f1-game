@@ -71,3 +71,102 @@ test("planInfo reads the allocation-free caution level, never cautionInfo", () =
   G.cautionLevel = () => 0;
   assert.equal(pits.planInfo(c).state, "", "green: the plain plan line");
 });
+
+// #14776: replan stops with <2 laps left, so a skipped stop keeps a stale lapsAt; planInfo must not BOX on the flag lap.
+function session14776(over = {}) {
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
+  ctx.window = ctx;
+  ctx.M4 = { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) };
+  ctx.PitGeom = { STRAIGHT_V: 0.9 };
+  ctx.TyreModel = {
+    treadFor: () => 0,
+    AI_CLASS: { medium: { code: "M" }, hard: { code: "H" }, soft: { code: "S" } },
+  };
+  ctx.AiStrategy = { cautionWindow: () => false, STRAT: { CAUTION_REACH: 6 } };
+  vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), ctx, { filename: absSrc("js/race/sporting-regs.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8"), ctx, { filename: absSrc("js/race/race-control.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/session-kind.js"), "utf8"), ctx, { filename: absSrc("js/race/session-kind.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/pit-strategy.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-strategy.js") });
+  if (over.cautionWindow) ctx.AiStrategy.cautionWindow = over.cautionWindow;
+  const G = {
+    cautionInfo: () => ({ level: 0 }),
+    cautionLevel: () => 0,
+    raceWeather: "dry",
+    trackWetness: () => 0,
+    session: "race",
+    vTop: () => 60,
+    track: { total: 5000 },
+    cars: [],
+    ...over.G,
+  };
+  const nextSlot = (c, plan) => plan.seq[(c.pitStops || 0) + (c.pitState === "box" && !c.pitFitted ? 0 : 1)];
+  const lane = {
+    z: () => ({ lenM: 200, boxS: 22, entryRoadM: 50, exitRoadM: 50 }),
+    enabled: () => true,
+    limit: () => 22,
+    estimate: () => null,
+    nextFor: () => null,
+    nextSlot,
+    refreshAiNext() {},
+    setNext() {},
+    arm() {},
+    toEntry: () => 0,
+    cautionLevel: () => (G.cautionLevel ? G.cautionLevel() : 0),
+    ...over.lane,
+  };
+  return { pits: vm.runInContext("PitStrategy", ctx).create(G, lane), G };
+}
+
+test("#14776: last lap with a skipped stop and no second compound owed reads as no box call", () => {
+  const { pits } = session14776({ G: { lapsTarget: 7 } });
+  const c = {
+    local: true,
+    lap: 7,
+    pitStops: 0,
+    pitState: "none",
+    pitFitted: false,
+    tyreLog: [{ code: "S", lap0: 0, lap1: null }],
+    tyre: { code: "S", tread: 0 },
+    pitPlan: { stops: 1, seq: ["soft", "medium"], stints: [6, 2], lapsAt: [6] },
+  };
+  const i = pits.planInfo(c);
+  assert.deepEqual({ next: i.next, lapsToStop: i.lapsToStop, state: i.state }, { next: null, lapsToStop: null, state: "" });
+});
+
+test("#14776: last lap still says BOX when the second dry compound is owed (8+ lap race)", () => {
+  const { pits, G } = session14776({ G: { lapsTarget: 8 } });
+  const c = {
+    local: true,
+    lap: 8,
+    pitStops: 0,
+    pitState: "none",
+    tyreLog: [{ code: "M", lap0: 0, lap1: null }],
+    tyre: { code: "M", tread: 0 },
+    pitPlan: { stops: 1, seq: ["medium", "hard"], stints: [4, 4], lapsAt: [4] },
+  };
+  assert.equal(pits.owesCompound(c), true, "anti-vacuity");
+  const i = pits.planInfo(c);
+  assert.deepEqual({ state: i.state, lapsToStop: i.lapsToStop }, { state: "now", lapsToStop: -4 });
+  G.cars = [{ finished: true }];
+  const flagged = pits.planInfo({ ...c, lap: 5 });
+  assert.equal(pits.owesCompound({ ...c, lap: 5 }), true);
+  assert.equal(flagged.state, "now", "after the leader flags, owed compound still boxes");
+});
+
+test("#14776: last lap under caution does not paint CHEAPER STOP when no compound is owed", () => {
+  const { pits } = session14776({
+    cautionWindow: (lv) => lv >= 2 && lv < 4,
+    G: { lapsTarget: 7, cautionLevel: () => 2 },
+    lane: { estimate: () => ({ lossS: 9.6, marginS: 4 }) },
+  });
+  const c = {
+    local: true,
+    lap: 7,
+    pitStops: 0,
+    pitState: "none",
+    tyreLog: [{ code: "S", lap0: 0, lap1: null }],
+    pitPlan: { stops: 1, seq: ["soft", "medium"], stints: [6, 2], lapsAt: [6] },
+  };
+  const i = pits.planInfo(c);
+  assert.deepEqual({ next: i.next, state: i.state }, { next: null, state: "" });
+});

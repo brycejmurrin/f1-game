@@ -85,10 +85,7 @@ var PitStrategy = (function () {
     }
     const COMPOUND_WARN_LAPS = 5;
     function twoCompoundApplies() { return enabled() && twoCompoundRule(G.lapsTarget); }
-    // #9139 H1: endRace judges B6.3.6 on game.js's cmpAtFlag, the live rule the step the first car flags. Once a
-    // flag is out this reads the rule latched at its first read here (a cache that clears whenever no flag is out),
-    // and on a car's final lap it holds the rule once it bound, so the owed arm and compoundDue read what the
-    // verdict will. Callers reach it only in the final laps: the flag test is a field scan outside a step.
+    // #9139 H1: endRace cmpAtFlag latch; flag scan clears when green; final lap holds the rule the verdict will use.
     const _cmp = { latch: null, held: new WeakSet() };
     function compoundRuleFor(c) {
       const live = twoCompoundApplies();
@@ -156,6 +153,9 @@ var PitStrategy = (function () {
       const label = stops ? stops + "-STOP" : "NO STOP";
       if (next == null) return { text: "PLAN " + label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
       const lapsToStop = next - lap;
+      const fin = G.lapsTarget > 0 && lap >= G.lapsTarget;
+      if ((fin && !owesCompound(c)) || (!fin && lapsToStop <= 0 && flagNow() && !owesCompound(c)))
+        return { text: "PLAN " + label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
       let est = null;
       const lvl = cautionLevel(); // #11847 P1: no per-tick cautionInfo alloc; green (0) is never a window
       if (lvl && AiStrategy.cautionWindow(lvl)) {
@@ -259,9 +259,7 @@ var PitStrategy = (function () {
       // The flying-start run-up hands the player's car to the AI for a few
       // seconds (js/race/flying-start.js); its plan is still the player's.
       if (G.flyingStart && G.flyingStart.owns(c)) return "";
-      // Once the leader takes the flag, even lapped cars stop pitting — unless
-      // this car still owes its second dry compound. pit-lane.js keeps that arm;
-      // a late red flag clears it, and think() has to put it back (B6.3.6, #10867).
+      // After the leader flags, no pit unless B6.3.6 still owes the second dry (#10867).
       const lastLap = (G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow();
       if (lastLap && !owesCompound(c)) return "";
       // A red flag (4) is not a pit window: the field is held and the restart clears arms.
@@ -275,8 +273,7 @@ var PitStrategy = (function () {
       w.treadLapsLeft = wrongTread && trackM > 0
         ? Math.max(0, lapsToFlag(c) - (clamp(c.s, 0, trackM) + (toService ? toService(c) : 0)) / trackM) : null;
       let why = AiPitWall.think(c, w);
-      // The wall's own final-lap guard is outside this file. The owed stop still
-      // has to re-arm: the restart cleared it, and missing it is a DSQ.
+      // Owed compound still re-arms after a restart cleared it (#10867).
       if (!why && lastLap && owesCompound(c) && !plan.scripted) why = "plan";
       if (!why) return "";
       const want = aiClassFor(c, wantTread, wrongTread);
