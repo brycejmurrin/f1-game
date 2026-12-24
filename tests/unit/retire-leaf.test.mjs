@@ -55,7 +55,7 @@ const SITES = [
   [GAME_REL, 'CarFields.retire(c, c.dnfWhy || "mechanical")', 1],    // early-finish sweep (was :2988)
   [GAME_REL, 'CarFields.retire(c, reason || "mechanical")', 1],      // retireCar (was :6647)
   ["js/race/real-race.js", 'CarFields.retire(c, why || "accident")', 1], // parkCar (was :309)
-  ["js/race/real-replay.js", 'CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null)', 2],   // trace ended (was :629, :645)
+  ["js/race/real-replay.js", 'CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null)', 1],   // trace ended: one path for playback and seeks (#14534)
   ["js/race/real-replay.js", 'CarFields.retire(c, f.d && f.d.dns ? "dns" : f.d && f.d.dnf ? "dnf" : null)', 1], // no-trace park (#7930 m8b)
   ["js/race/real-replay.js", 'CarFields.retire(c, !d || d.dns ? "dns" : "dnf")', 1], // published classification
   ["js/race/real-replay.js", "CarFields.unretire(c)", 3],                // in-trace pose, a finisher, a DSQ

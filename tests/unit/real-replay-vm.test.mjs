@@ -744,8 +744,8 @@ test("a HIGHLIGHTS seek past the last item plays the recording on to its end ins
 });
 
 test("lapStarts: the winner's own, the field's for a gap, null outside the laps the feed has (#14534)", () => {
-  const { replay, ctx } = transportReplay();
-  const L = (laps, ...rows) => host(vm.runInContext("RealReplay", ctx).lapStarts({ laps, drivers: rows.map((lapStart, i) => ({ pos: i + 1, lapStart })) }));
+  const { replay, ctx } = transportReplay(), R = vm.runInContext("RealReplay", ctx);
+  const L = (laps, ...rows) => host(R.lapStarts({ laps, drivers: rows.map((lapStart, i) => ({ pos: i + 1, lapStart })) }));
   assert.deepEqual(L(3, [0, 10, 20], [1, 11, 21]), [0, 10, 20]);
   assert.deepEqual(L(4, [0, null, null, 30], [1, 11, null, 31]), [0, 11, 20.5, 30], "a rival's start, then between the neighbours");
   assert.deepEqual(L(5, [null, 10, 20, null, null], [null, 11]), [null, 10, 20], "no invented first or last lap");
@@ -756,7 +756,7 @@ test("lapStarts: the winner's own, the field's for a gap, null outside the laps 
 test("the pause card says HIGHLIGHTS only while the reel is on air (#14534)", async () => {
   const { g, G, RR } = await watchEnvironment(1, 350, "real", null, { reel: true });
   try {
-    const brief = () => vm.runInContext("UiExperience", g.ctx).raceBrief(G).detail;
+    const Ui = vm.runInContext("UiExperience", g.ctx), brief = () => Ui.raceBrief(G).detail;
     g.apex.go(); g.step(2);
     assert.match(brief(), /^HIGHLIGHTS · FOLLOWING /); assert.equal(RR.status().reel, true);
     RR.replay().setPaused(true); RR.replay().seek(349);
