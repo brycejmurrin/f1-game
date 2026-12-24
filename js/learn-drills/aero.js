@@ -7,6 +7,9 @@
 const AeroDrill = (function () {
   "use strict";
 
+  // The drill keeps the picked class's handling, so its speeds are shares of that car's own top speed. F1: vTop().
+  const topOf = (G) => G.vTop() * (G.player?.tyreBaseMods?.drive?.speed ?? 1);
+
   function beginAeroDrill(G) {
     // Start just past the line with a closing speed and a 24 m gap inside
     // the 34 m Classic tow window. Both cars need room left in the aero zone.
@@ -14,7 +17,7 @@ const AeroDrill = (function () {
     const zone = G.aeroZoneAt(start), player = G.player;
     const rival = G.cars.find(c => c !== player);
     if (!zone || G.aeroZoneAt(start + gap) !== zone || !player || !rival || G.state !== "count") return false;
-    const speed = G.vTop();
+    const speed = topOf(G);
     const place = (c, s, entrySpeed) => {
       c.s = c._prevS = c.prog = c.rPrevS = s;
       c.lap = 1;
@@ -50,7 +53,7 @@ const AeroDrill = (function () {
     const windArrows = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"];
     const demo = { s: 0, x: 0, aeroX: 0, braking: false };
     const air = { cross: 0, speed: 1, time: 0, rear: 0, lane: 0, wake: true };
-    let count = 0, brakeAt, profile;
+    let count = 0, brakeAt, profile, profileDrive;
 
     function smooth(v) {
       const t = M4.clamp(v, 0, 1);
@@ -186,12 +189,16 @@ const AeroDrill = (function () {
       if (!rival || player.s > turnAt + 45) { hide(); return; }
       // Build the profile even when the normal driving line is off.
       DrivingLine.prepare(api);
-      if (profile !== api.vTop) {
+      // The line is swept back from the apex on the class's own brakes, so the metre it drops under 0.94 of the class's
+      // top speed is that car's braking point (within 10 m: tests/unit/drill-aero-class-vm.test.mjs).
+      const drive = G.player.tyreBaseMods?.drive;
+      if (profile !== api.vTop || profileDrive !== drive) {
         profile = api.vTop;
+        profileDrive = drive;
         brakeAt = null;
         for (let s = 144; s < turnAt; s += 4) {
           const speed = DrivingLine.speedAt(s);
-          if (speed != null && speed < G.vTop() * 0.94) { brakeAt = s; break; }
+          if (speed != null && speed < topOf(G) * 0.94) { brakeAt = s; break; }
         }
       }
       const toBrake = brakeAt == null ? Infinity : brakeAt - player.s;

@@ -195,7 +195,7 @@ function loadFlybyRuntime(extra = {}) {
 }
 
 test("#1571: the flyby hero reaches the apex at mid-shot on the racing line", () => {
-  const speedReads = [];
+  const timers = [];
   const Tracks = {
     sample(_track, s, out) {
       out.p[0] = 0; out.p[1] = 3; out.p[2] = s;
@@ -206,24 +206,39 @@ test("#1571: the flyby hero reaches the apex at mid-shot on the racing line", ()
     },
   };
   const TrackLine = { at: (_track, s) => ({ x: 2 + s / 1000 }) };
-  const DrivingLine = { speedAt: (s) => { speedReads.push(s); return 40 + s / 100; } };
-  const F = loadFlybyRuntime({ Tracks, TrackLine, DrivingLine });
+  const cache = { id: "monza", v: "the last race's line" }, builds = [];
+  const DrivingLine = { _cache: () => cache, speedAt() { throw new Error("the hero read the last race's line"); },
+    build(api) { builds.push(api); return Object.assign(cache, { id: api.id, v: Float32Array.from({ length: 10 }, (_, i) => 40 + i), n: 10, step: 100 }); } };
+  const PhysicsConsts = { LAT_MAX: 10, DOWNFORCE: 2, BRAKE: 20 };
+  const F = loadFlybyRuntime({ Tracks, TrackLine, DrivingLine, PhysicsConsts, setTimeout: (fn) => timers.push(fn) });
   const cars = [
-    { isPlayer: true, s: 10, x: 0, px: 0, pz: 10 },
+    { isPlayer: true, s: 10, x: 0, px: 0, pz: 10, tyreBaseMods: { drive: { cornering: 0.8, aero: 0.5, braking: 0.6 } } },
     { isPlayer: false, s: 20, x: 0, px: 0, pz: 20 },
   ];
-  const hero = F.driveHero({ total: 1000 }, 300, 0.5, 3, cars);
+  const track = { total: 1000 };
+  F.setHeroCars(cars, { vTop: () => 60, aTop: () => 7 });
+  assert.equal(F.driveHero(track, 300, 0.5, 3), null, "no line yet: the car waits on its grid box");
+  assert.equal(cars[0].s, 10);
+  F.driveHero(track, 300, 0.5, 3);
+  assert.equal(timers.length, 1, "one build, off the frame");
+  timers[0]();
+  const { latMax, downforce, brake, vTop } = builds[0];
+  assert.deepEqual([latMax, downforce, brake, vTop], [8, 1, 12, 60], "the class on screen's grip, wing and brakes");
+  assert.deepEqual([cache.id, cache.v], ["monza", "the last race's line"], "the race's own line is put back");
+  const hero = F.driveHero(track, 300, 0.5, 3);
   assert.strictEqual(hero, cars[0], "the player's menu model stays inside the renderer's player-relative car cull");
   assert.equal(hero.s, 300, "the car apexes at the exact middle of the shot");
   assert.equal(hero.x, 2.3, "the car sits on TrackLine.at");
-  assert.equal(hero.speed, 43, "its displayed speed comes from DrivingLine.speedAt");
-  assert.deepEqual(speedReads, [300, 300], "speedAt drives both travel and the rendered speed");
+  assert.equal(hero.speed, 43, "its displayed speed is its own line's");
+  assert.equal(F.driveHero(track, 300, 1, 2).s, 343, "and so is its travel");
+  F.driveHero(track, 300, 0.5, 3);
   assert.equal(hero.px, 2.3);
   assert.equal(hero.pz, 300);
 });
 
 test("#1572: lights 1-3 select grid shots and light 4 restores the player camera", () => {
   const calls = [];
+  let hero = null;
   const FlybySeqStub = {
     GRID_SHOTS: [{ id: "grid-a", dur: 1 }, { id: "grid-b", dur: 1 }, { id: "grid-c", dur: 1 }],
     countdownCue: (lit, list) => ({ u: (lit - 0.5) / 3, shots: list || FlybySeqStub.GRID_SHOTS }),
@@ -232,7 +247,7 @@ test("#1572: lights 1-3 select grid shots and light 4 restores the player camera
       return { eye: [u, 2, 3], tgt: [4, 5, 6], fov: 40 + u };
     },
     FAR: 6000, FOG: 0.15,
-    setHeroCars() {},
+    setHeroCars: (...args) => { hero = args; },
   };
   const sb = { Math, WeakMap, FlybySeq: FlybySeqStub };
   vm.createContext(sb);
@@ -252,6 +267,10 @@ test("#1572: lights 1-3 select grid shots and light 4 restores the player camera
   G.lightsLit = 4;
   runtime.update();
   assert.equal(G.dbgCam, null, "light 4 hands back to the player's selected camera");
+  assert.equal(hero[0], null, "no hero car once the countdown runs");
+  Object.assign(G, { state: "menu", cars: [{ isPlayer: true }], loadingScreen: { active: () => true } });
+  runtime.update();
+  assert.ok(hero[0] === G.cars && hero[1] === G, "the loading flyby gets the cars and the façade its hero's line reads (#14550)");
 });
 
 // #7612 D1: the countdown passed the bare GRID_SHOTS, so each grid shot got a
@@ -1649,3 +1668,46 @@ for (const id of CIRCUITS) {
     });
   });
 }
+
+// #14550: the hero drove whatever line the last race left in DrivingLine's cache: another class's, or another circuit's.
+test("#14550: the flyby hero drives its own class's line after a race in another class, and is in frame at mid-shot (Miami)", async () => {
+  const { handling } = await import("../../car-studio/handling.mjs");
+  const g = await createGame({ track: "miami", carMeshes: false });
+  try {
+    const S = g.sandbox, F = S.FlybySeq, DL = S.DrivingLine, G = g.G, T = G.track, PC = S.PhysicsConsts;
+    const list = F.bindCorners(T, F.DEFAULT), total = list.reduce((a, s) => a + s.dur, 0);
+    const lineOf = (drive) => DL.build({ id: "miami", total: T.total, sample: (s, o) => S.Tracks.sample(T, s, o),
+      curvature: (s) => S.Tracks.curvature(T, s), lineAt: () => null, latMax: PC.LAT_MAX * (drive?.cornering ?? 1),
+      downforce: PC.DOWNFORCE * (drive?.aero ?? 1), brake: PC.BRAKE * (drive?.braking ?? 1), accel: G.aTop(), vTop: G.vTop() });
+    F.setDuration(12000);
+    for (const [id, raced] of [["F1", "GT"], ["F2", "F1"], ["F3", "F1"], ["GT", "F1"]]) {
+      const drive = handling[id] || null;
+      lineOf(drive);
+      const want = new Map(list.filter((s) => /^turn/.test(s.id)).map((s) => [s.id, DL.speedAt(F.cornerS(T, s.eye[0].n))]));
+      assert.equal(want.size, 3, "Miami ships three corner shots");
+      lineOf(handling[raced]);   // the last race's line
+      const left = DL._cache().v, s0 = 10;
+      const hero = { isPlayer: true, s: s0, x: 0, px: 0, pz: 0, speed: 0, tyreBaseMods: { drive } };
+      F.setHeroCars([hero], G); F.reset();
+      F.solve(T, 0);
+      g.flushTimers();   // the line's own timer slice
+      assert.equal(DL._cache().v, left, "the race's cached line is put back");
+      let acc = 0;
+      for (const sh of list) {
+        if (want.has(sh.id)) {
+          const cam = F.solve(T, (acc + sh.dur / 2) / total);
+          assert.ok(Math.abs(hero.speed - want.get(sh.id)) < 1e-3, `${id} ${sh.id}: ${hero.speed} is not ${want.get(sh.id)}`);
+          const smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 0 };
+          S.Tracks.sample(T, hero.s, smp);
+          for (const aspect of [852 / 393, 16 / 9]) {
+            const q = S.FlybySight.project(S.FlybySight.camera(cam.eye, cam.tgt, cam.fov, aspect), [hero.px, smp.p[1] + 0.6, hero.pz]);
+            assert.ok(q && Math.abs(q.x) <= 1 && Math.abs(q.y) <= 1, `${id} ${sh.id} at ${aspect.toFixed(2)}: hero off frame ${JSON.stringify(q)}`);
+          }
+        }
+        acc += sh.dur;
+      }
+      F.setHeroCars(null);
+      assert.equal(hero.s, s0, "the car goes back to its grid box");
+    }
+  } finally { g.close(); }
+});
