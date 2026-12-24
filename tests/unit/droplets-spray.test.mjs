@@ -744,3 +744,22 @@ test("droplets: a dry race after a wet one starts with frame.rain 0 on its first
     assert.equal(g.G.frame.rain, 0, "and the first frame stays dry");
   } finally { g.close(); }
 });
+
+test("droplets: RESTART clears the last race's drops off the visor (#14808)", async () => {
+  const { createRequire } = await import("node:module");
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const lens = vm.runInContext("Droplets", g.ctx);
+    vm.runInContext("GfxQuality", g.ctx).set("high");   // LOW draws no lens water
+    const doc = g.sandbox.document;   // the VM's by-id element is a DIV: lend it a 2D context
+    doc.getElementById("fx-droplets").getContext = (kind) => doc.createElement("canvas").getContext(kind);
+    await g.race("monza", "day", "rain", { laps: 1 });
+    for (let i = 0; i < 300; i++) lens.tick(1 / 60, true, 1, false, 0, false, "cockpit");
+    assert.ok(lens.stats().n > 0, "the wet race left drops on the lens");
+    g.sandbox.Scopes.exit("race", { why: "restart-red", phase: "grid" });
+    assert.ok(lens.stats().n > 0, "a red-flag re-grid is the same race: its rain stays");
+    await g.G.startRace();
+    assert.equal(lens.stats().n, 0, "the restarted race begins with a clear visor");
+  } finally { g.close(); }
+});

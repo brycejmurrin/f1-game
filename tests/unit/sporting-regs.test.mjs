@@ -878,6 +878,46 @@ test("#7321 M3: the HUD blue-flag hold is SportingRegs.BLUE_KEEP_S, read at call
   assert.doesNotMatch(readFileSync(join(ROOT, "js/ui/hud-readouts.js"), "utf8"), /BLUE_HOLD_S/, "one source for the hold");
 });
 
+// #14808: the HUD hides the blue flag for a place owed under a LOCAL YELLOW too, but the race step handed the
+// watch only the Safety Car debt, so the hold counted unseen: a warning at 4 s, +5 s at 8 s.
+test("#14808 game.js: a place owed from a local yellow holds the blue-flag clock at 0 after the yellow drops", async () => {
+  const game = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, apex } = game;
+    apex.headless(true);
+    await game.race("monza", "day", "dry", { laps: 5 });
+    apex.caution(true);
+    const ready = await game.stepUntil(() => G.state === "race" && G.raceT > 15, { maxSteps: 60 * 40 });
+    assert.ok(ready.ok, "the race is running");
+    const p = G.player, L = G.track.total, [passed, lapper, ...rest] = G.cars.filter((c) => c !== p);
+    for (const c of rest) apex.retire(G.cars.indexOf(c));
+    for (const c of [passed, lapper]) c.dnfAt = null;
+    // `prog` alone decides who is ahead and who laps whom: hold both rivals at a chosen gap each step.
+    let gap = 30;
+    const hold = () => {
+      Object.assign(passed, { prog: p.prog + gap, lap: p.lap, speed: 50 });
+      Object.assign(lapper, { prog: p.prog - 40 + L, lap: p.lap + 1, speed: 60 });
+      Object.assign(p, { speed: 50, rescueT: 0, offT: 0, offroad: false });
+    };
+    const step = (n) => { for (let i = 0; i < n; i++) { hold(); game.step(1); } };
+    const blue = () => game.sandbox.Scopes.snapshot("race")["pass-watch"].blue;
+    G.applyCaution({ level: 1, sector: -1, replay: true });
+    step(5);
+    gap = -200;   // past it under the yellow
+    step(5);
+    assert.equal(apex.caution().owed, 1, "the place is owed");
+    G.applyCaution({ level: 0, sector: -1, replay: true });
+    step(120);
+    assert.equal(apex.caution().level, 0, "the yellow has dropped");
+    assert.equal(apex.caution().owed, 1, "and the place is still owed");
+    assert.equal(blue().hold, 0, "no hold time banked while the HUD hides the blue flag");
+    gap = 200;    // the place goes back: the same lapper is now a real, visible blue flag
+    step(60);
+    assert.equal(apex.caution().owed, 0, "the place is returned");
+    assert.ok(blue().hold > 0.5, `the blue clock runs again (${blue().hold})`);
+  } finally { game.close(); }
+});
+
 test("SKIP after a player DNF under red applies the suspended-race compound tariff", async () => {
   const game = await createGame({ track: "monza", carMeshes: false });
   try {

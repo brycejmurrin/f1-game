@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { makeDom } from '../helpers/mini-dom.mjs';
 import { seedStore } from '../helpers/seed-store.mjs';
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -9,6 +10,7 @@ import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { GAME_REL } from "../helpers/game-source.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
+const { createGame } = createRequire(import.meta.url)('../../tools/lib/game-vm.cjs');
 const read = p => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const sheet = read('js/garage/setup-sheet.js');
 const plain = v => JSON.parse(JSON.stringify(v));
@@ -812,6 +814,70 @@ test("NOSE TIP wears the NOSE CAP colour when the livery sets one, else the acce
   assert.deepEqual(paintStations({ c1, nose }).fills.noseTip, nose);
   assert.deepEqual(paintStations({ c1 }).fills.noseTip, [0.9, 0.1, 0.1]);
   assert.equal(paintStations({ c1, nose, decalNoseTip: "off" }).fills.noseTip, undefined);
+});
+
+// #14808: only cancel() restored the sheet, so a quit left the trial setup on the car for the next normal race.
+test('the end of a session hands the setup back and keeps the comparison for the next attempt (#14808)',async()=>{
+ const h=measuredFixture(),recover=()=>h.store.get('setupTrialRecover',null)??null;h.begin();
+ const mine=plain(h.S.get('haas'));
+ await h.T.attempt('candidate');assert.equal(h.S.get('haas').arbF,h.candidate.arbF);
+ h.T.record({mode:'launch',clean:true,score:3},h.context());h.T.endSession('quit');
+ assert.deepEqual(plain(h.S.get('haas')),mine,'the original setup is back');assert.equal(recover(),null,'nothing left to recover');
+ assert.equal(h.T.active(),true);assert.equal(h.T.summary().groups.candidate.n,1,'the clean attempt is kept');
+ // An edit between attempts is the player's own setup: the next hand-back returns to it.
+ h.S.set('haas',{arbF:11});assert.equal(await h.T.attempt('control'),true,'the next attempt runs');
+ assert.equal(recover().before.arbF,11);h.T.endSession('quit');
+ assert.equal(h.S.get('haas').arbF,11);assert.equal(h.T.summary().receipts[1].valid,false,'an unfinished attempt is excluded');
+ // An edit during the attempt is never overwritten.
+ await h.T.attempt('candidate');h.S.set('haas',{arbF:9});h.T.endSession('quit');assert.equal(h.S.get('haas').arbF,9);h.T.cancel();
+ assert.equal(h.S.get('haas').arbF,9);
+});
+test('a launch drill that never started leaves the original setup on the car (#14808)',async()=>{
+ const h=measuredFixture();h.begin(async()=>({ok:false,reason:'no start'}));
+ assert.equal(await h.T.attempt('candidate'),false);assert.deepEqual(plain(h.S.get('haas')),plain(h.baseline));assert.equal(h.T.summary().reason,'no start');h.T.cancel();
+});
+test('a quit during the launch, or one whose restore storage refuses, still gets the original setup back (#14808)',async()=>{
+ const h=measuredFixture(),mine=plain(h.baseline),journal=()=>h.store.get('setupTrialRecover',null)??null;
+ let finish;h.begin(()=>new Promise(r=>finish=r));
+ const pending=h.T.attempt('candidate');h.T.endSession('quit');
+ assert.deepEqual(plain(h.S.get('haas')),mine);assert.equal(journal(),null);
+ finish({ok:false,reason:'superseded'});assert.equal(await pending,false);
+ assert.equal(h.T.summary().busy,false);assert.deepEqual(plain(h.S.get('haas')),mine);h.T.cancel();
+ h.begin();await h.T.attempt('candidate');
+ const write=h.store.write;h.store.write=()=>({ok:false,durable:false});
+ assert.equal(h.T.endSession('quit'),false);assert.notEqual(journal(),null,'the recovery record is kept');
+ h.store.write=write;assert.equal(h.T.endSession('retry'),true);
+ assert.deepEqual(plain(h.S.get('haas')),mine);assert.equal(journal(),null);h.T.cancel();
+});
+test('game.js: quitting or restarting out of a setup comparison races the original setup; RETURN keeps the attempts (#14808)',async()=>{
+  const g = await createGame({ track: 'monza', carMeshes: false });
+  try {
+    const { G } = g, { T, S, Teams } = vm.runInContext('({ T: SetupTrials, S: SetupTune, Teams })', g.ctx), teamId = Teams.LIST[G.teamIdx].id;
+    g.apex.headless(true); G.quitToMenu(); G.raceWeather = 'dry'; G.raceChangeable = false;
+    const mine = plain(S.get(teamId)), candidate = { ...mine, arbF: mine.arbF + 2 };
+    const trial = G.setupTrialSession;
+    assert.equal(T.create({ teamId, store: G.store, baseline: mine, candidate, admissionIssue: trial.admissionIssue, launch: trial.restart }), true);
+    const attempt = async arm => { assert.equal(await T.attempt(arm), true, T.summary().reason); assert.equal(S.get(teamId).arbF, arm === 'candidate' ? candidate.arbF : mine.arbF); };
+    await attempt('candidate');
+    G.quitToMenu();
+    assert.deepEqual(plain(S.get(teamId)), mine, 'quit: the original setup is back');
+    await G.startRace();
+    assert.deepEqual(plain(S.get(teamId)), mine, 'a normal race uses it');
+    G.quitToMenu();
+    await attempt('candidate');
+    await G.startRace();   // RESTART from the pause card
+    assert.deepEqual(plain(S.get(teamId)), mine, 'restart: the original setup is back');
+    G.quitToMenu();
+    await attempt('candidate');
+    const pause = T.mountPause(G), kept = T.summary().receipts.length;
+    G.openGarageFrom = () => {};
+    [...pause.section.children[1].children].find(b => /^RETURN/.test(b.textContent)).onclick();
+    assert.equal(G.state, 'menu');
+    assert.equal(T.active(), true); assert.equal(T.summary().receipts.length, kept + 1, 'RETURN keeps every attempt');
+    assert.deepEqual(plain(S.get(teamId)), mine);
+    await attempt('baseline');
+    T.cancel();
+  } finally { g.close(); }
 });
 
 // #5879: attempt() writes the trial tune into the saved setup; a reload mid-comparison used to keep it for good.
