@@ -125,6 +125,7 @@
   "paddock.standing": "{name} · {points} pts",
   "paddock.thisSeason": "THIS SEASON",
   "paddock.thisWeek": "THIS WEEK",
+  "paddock.timeKept": "Existing time kept: that lap is not faster.",
   "paddock.title": "PADDOCK MINI-LEAGUE",
   "paddock.today": "Today",
   "paddock.updated": "Table updated.",
