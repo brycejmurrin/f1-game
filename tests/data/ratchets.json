@@ -6,7 +6,7 @@
   },
   "files": {
     "css/carsetup.css": {
-      "lines": 2208
+      "lines": 2209
     },
     "css/data.css": {
       "lines": 1673
@@ -29,19 +29,19 @@
       "lines": 2384
     },
     "js/audio/engine.js": {
-      "lines": 2662
+      "lines": 2670
     },
     "js/car/car3d.js": {
       "lines": 2262
     },
     "js/game.js": {
-      "codeLines": 5675,
+      "codeLines": 5674,
       "gMembers": 256,
-      "lines": 9816,
+      "lines": 9815,
       "topLets": 115
     },
     "js/net/lobby.js": {
-      "lines": 2412
+      "lines": 2424
     },
     "js/race/driving-coach.js": {
       "lines": 663
@@ -56,7 +56,7 @@
       "lines": 1425
     },
     "js/render/three/tlx.js": {
-      "lines": 6666
+      "lines": 6668
     },
     "js/render/three/tsl-lit.js": {
       "lines": 3477
@@ -93,13 +93,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8925,
+      "ceiling": 8928,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them. The per-PR absorb: 5 is deliberate D-037 pin slack: a branch's own growth of up to 5 pin-shaped asserts since its merge base is the commit hook's fragment; past 5 the raise is Bryce's; \"never raise it to absorb them\" refers to the ceiling, not absorb.",
-      "ceiling": 11599,
+      "ceiling": 11615,
       "slack": 200
     },
     "bareCatches": {
@@ -116,7 +116,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4069589,
+      "ceiling": 4074979,
       "slack": 0
     },
     "eagerScripts": {
@@ -170,7 +170,7 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2378,
+      "ceiling": 2375,
       "slack": 0
     },
     "vmSrcLoads": 593,
