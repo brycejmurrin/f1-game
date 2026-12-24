@@ -1853,9 +1853,9 @@ var GameAudio = (function () {
     { const p = ev(); if (p) p.setFieldArmed(false); }   // countdown: field contact stays silent
     const o = opts || {};
     if (!player || o.soundOn === false || o.step === false) return;
-    const a = _gridArg;   // one record rewritten in place (the _scrubArg pattern): this runs every countdown step
+    const rev = revOf(player), a = _gridArg;   // one record rewritten in place (the _scrubArg pattern): this runs every countdown step
     a.wet = !!o.wet; a.energy = player.energy ?? 1; a.ersDeploy = player.ersDeploy ?? 0.5;
-    setEngine(revOf(player), 0, false, 0, player.gear, a);
+    setEngine(rev, 0, false, 0, player.gear, a);
   }
   const _gridArg = { slip: 1, ax: 0, onKerb: false, wet: false, tow: 0, deploy: 0, energy: 1, ersDeploy: 0.5 };
 
