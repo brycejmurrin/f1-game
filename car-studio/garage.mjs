@@ -76,10 +76,9 @@ export function install(bay, speed, setup, raceModel) {
   const choices = [['','F1','8 speeds · hybrid'],['F2','F2','Turbo · late brakes'],['F3','F3','Light · high revs'],['GT','GT','Heavy · brake early']];
   for (const [id,name] of choices) picker.add(new Option('CAR · ' + name,id));
   const bar = SettingRow.tiles('cs-model-tiles','Player car for this session',choices,{label:false,write:choose});
-  bar.row.title = 'Drive this car until you change it or reload.';
   const field = SettingRow.tiles('rs-model','CAR MODEL',choices,{write:choose});
   const row = field.row;
-  const show = id => { bar.paint(id); field.paint(setup.fixed() ? '' : id); };
+  const show = id => { bar.paint(setup.classOn() ? id : ''); field.paint(setup.fixed() ? '' : id); };
   const help = document.createElement('p');
   help.id = 'rs-model-help';
   help.className = 'adv-help';
@@ -225,17 +224,28 @@ export function install(bay, speed, setup, raceModel) {
     build:el=>{ el.append(panel.element); openDesign(); },
     leave:closeDesign
   });
-  let model = null, refresh = null, api = null;
+  let model = null, refresh = null, api = null, summary = '';
+  // Where the F1 set races (js/game.js classOn) the bay names the F1 car: no class caption, no PARTS
+  // shortcut, F1 the only live tile. The pick itself waits for free play (#14592).
+  function syncClass() {
+    const on=setup.classOn(), id=on ? picker.value : '';
+    for (const b of bar.group.children) b.disabled=b._ctOff || (!on && !!b.dataset.value);
+    show(picker.value);
+    bar.row.title=on ? 'Drive this car until you change it or reload.' : 'This mode races the F1 car.';
+    edit.hidden=!(id && model);
+    aero.hidden=!edit.hidden;
+    if (id && summary) stats?.setAttribute('data-summary',summary);
+    else stats?.removeAttribute('data-summary');
+  }
+  new MutationObserver(syncClass).observe(bay,{attributeFilter:['hidden']});
   function reset() {
     model?.release();
     model = refresh = makeSample = null;
     series.fit(null);
-    stats?.removeAttribute('data-summary');
+    summary = '';
     picker.value = '';
-    show('');
-    edit.hidden = true;
+    syncClass();
     closeDesign();
-    aero.hidden = false;
   }
   function unavailable(error) {
     Log.warn('game','Experimental car unavailable',error);
@@ -276,12 +286,11 @@ export function install(bay, speed, setup, raceModel) {
       model = refresh(); series.fit(model,api);
       note.textContent=model.drive.description + ' No hybrid boost. Garage ratings cover the team and setup only. Parts: Garage → PARTS.';
       const trait={F2:'Turbo V6',F3:'Light turn-in',GT:'Brake early'};
-      stats?.setAttribute('data-summary',id+' · '+trait[id]+' / Ratings for team & setup only');
-      edit.hidden = false;
+      summary=id+' · '+trait[id]+' / Ratings for team & setup only';
       edit.title='Edit '+id+' parts';
       concept.href='car-studio/studio.html?cockpit='+id;
       concept.textContent='View original '+id+' design study ↗';
-      aero.hidden = true;
+      syncClass();
       // The sheet built this tab before the car was ready; fill it now.
       if (panel.element.isConnected) openDesign();
     } catch (error) {
@@ -289,7 +298,7 @@ export function install(bay, speed, setup, raceModel) {
     }
   }
   picker.onchange = () => choose(picker.value);
-  show(picker.value);
+  syncClass();
   // Camera, shadow and car passes share the last committed garage model.
   // Only a garage preview or race handoff reads the fitting state.
   function updateModel() {
@@ -310,6 +319,6 @@ export function installFrom(bay, G, deps, locals) {
     game: G, factoryLivery: deps.factoryLivery, previewKey: locals.previewKey, garageSeat: locals.garageSeat,
     getTeamParts: locals.getTeamParts, team: () => Teams.LIST[G.teamIdx],
     setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
-    fixed: () => G.daily?.current()?.class === "standard",
+    classOn: deps.classOn, fixed: () => G.daily?.current()?.class === "standard",
   }, locals.raceModel);
 }
