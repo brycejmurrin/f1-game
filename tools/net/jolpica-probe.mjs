@@ -23,7 +23,9 @@
  * `live=yes` says the clock is inside it, `live=no` with a 403 points at the proxy) · shape (no session row).
  * --openf1 --shape re-reads the recorded session's bodies (SHAPE_BODIES) and diffs their keys against SHAPE_FIXTURE:
  * verdict drift (a recorded key gone, i.e. a rename like pit_duration → lane_duration, or a key added on a raw body;
- * exit 1), lockout (exit 1), ok. `.github/workflows/api-shape-probe.yml` runs it weekly and files one issue on drift.
+ * exit 1), lockout (exit 1), ok.
+ * Both --openf1 modes space their reads (OPENF1_GAP_MS) and wait out a 429 (OPENF1_RETRIES per run); one that outlasts
+ * the retries is exit 3. `.github/workflows/api-shape-probe.yml` runs it weekly and files one issue on drift.
  */
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
@@ -51,6 +53,22 @@ export const OPENF1 = "https://api.openf1.org/v1";
 export const OPENF1_COUNTS = ["drivers", "session_result", "laps"];
 export const openf1Url = (what, key) => `${OPENF1}/${what}?session_key=${encodeURIComponent(key)}`;
 const LIVE_PAD_MS = 30 * 60 * 1000;
+
+/** OpenF1's free tier is 3 requests/s and 30/min (js/data/api-transport.js): the gap between reads, as MIN_GAP_MS there. */
+export const OPENF1_GAP_MS = 400;
+/** 429 retries for the WHOLE run, not per read: with RETRY_CAP_MS that bounds the waiting at 4.5 min, inside the
+ *  workflow's 10 min job timeout. */
+export const OPENF1_RETRIES = 3;
+const RETRY_BASE_MS = 20_000, RETRY_CAP_MS = 90_000;
+const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
+
+/** The wait before 429 retry `attempt` (0-based): `Retry-After` (seconds or an HTTP date) when it parses, else
+ *  20 s x 2^attempt (proxy-fetch's curl answer carries no headers); never over RETRY_CAP_MS. Pure. */
+export function retryWaitMs(header, attempt, nowMs) {
+  const raw = String(header ?? "").trim();
+  const asked = /^\d+$/.test(raw) ? Number(raw) * 1000 : Date.parse(raw) - nowMs;
+  return Math.min(RETRY_CAP_MS, Number.isFinite(asked) ? Math.max(OPENF1_GAP_MS, asked) : RETRY_BASE_MS * 2 ** attempt);
+}
 
 /** The URL the hub's driverStandings(year) reads (first page; Jolpica pages at limit 100). Pure. */
 export const standingsUrl = (year) => `${JOLPICA}/${year}/driverstandings.json?limit=100`;
@@ -181,10 +199,29 @@ export function formatShape(s) {
   return lines.join("\n");
 }
 
-async function probeShape(fetchImpl, fixture) {
+async function probeShape(fetchImpl, fixture, wait) {
+  const read = openf1Reader(fetchImpl, wait);
   const key = fixture.session.session_key, live = {};
-  for (const { body, endpoint, q = "" } of SHAPE_BODIES) live[body] = await openf1Rows(fetchImpl, openf1Url(endpoint, key) + q);
+  for (const { body, endpoint, q = "" } of SHAPE_BODIES) live[body] = await read(openf1Url(endpoint, key) + q);
   return summarizeShape(fixture, live);
+}
+
+/** One run's OpenF1 reads: openf1Rows, spaced by OPENF1_GAP_MS, on a fetch that retries a 429. The retries are shared by
+ *  the run; once they are spent the 429 goes through and openf1Rows throws on it. */
+function openf1Reader(fetchImpl, wait) {
+  let first = true, retries = 0;
+  const patient = async (url, init) => {
+    for (;;) {
+      const r = await fetchImpl(url, init);
+      if (r.status !== 429 || retries >= OPENF1_RETRIES) return r;
+      await wait(retryWaitMs(r.headers?.get("retry-after"), retries++, Date.now()));
+    }
+  };
+  return async (url) => {
+    if (!first) await wait(OPENF1_GAP_MS);
+    first = false;
+    return openf1Rows(patient, url);
+  };
 }
 
 /** Rows of one OpenF1 read: the array, 0 for its 404 "No results found", `{ status }` for a 401/403; throws otherwise. */
@@ -197,14 +234,15 @@ async function openf1Rows(fetchImpl, url) {
   return Array.isArray(j) ? j : [];
 }
 
-async function probeOpenf1(fetchImpl, now) {
-  const list = await openf1Rows(fetchImpl, `${OPENF1}/sessions?session_key=latest`);
+async function probeOpenf1(fetchImpl, now, wait) {
+  const read = openf1Reader(fetchImpl, wait);
+  const list = await read(`${OPENF1}/sessions?session_key=latest`);
   if (!Array.isArray(list)) return summarizeOpenf1(null, {}, now, list.status);
   const session = list[0] || null;
   const counts = {};
   if (session && session.session_key != null) {
     for (const what of OPENF1_COUNTS) {
-      const rows = await openf1Rows(fetchImpl, openf1Url(what, session.session_key));
+      const rows = await read(openf1Url(what, session.session_key));
       counts[what] = Array.isArray(rows) ? rows.length : rows;
     }
   }
@@ -235,20 +273,20 @@ export function parseArgs(argv) {
 }
 
 export async function main(argv, { fetchImpl = proxyFetch, log = console.log, error = console.error, now = Date.now,
-  fixture = null } = {}) {
+  fixture = null, wait = sleep } = {}) {
   let o;
   try { o = parseArgs(argv); } catch (e) { error(`${e.message}\n${USAGE}`); return 2; }
   if (o.pageExpr) { log(pageExpr({ clear: o.clear })); return 0; }
   if (o.shape) {
     const fx = fixture || JSON.parse(fs.readFileSync(path.join(ROOT, SHAPE_FIXTURE), "utf8"));
     let s;
-    try { s = await probeShape(fetchImpl, fx); } catch (e) { error(`fetch failed: ${String(e && e.message).slice(0, 200)}`); return 3; }
+    try { s = await probeShape(fetchImpl, fx, wait); } catch (e) { error(`fetch failed: ${String(e && e.message).slice(0, 200)}`); return 3; }
     log(o.json ? JSON.stringify(s) : formatShape(s));
     return s.verdict === "ok" ? 0 : 1;
   }
   if (o.openf1) {
     let s;
-    try { s = await probeOpenf1(fetchImpl, now()); } catch (e) { error(`fetch failed: ${String(e && e.message).slice(0, 200)}`); return 3; }
+    try { s = await probeOpenf1(fetchImpl, now(), wait); } catch (e) { error(`fetch failed: ${String(e && e.message).slice(0, 200)}`); return 3; }
     log(o.json ? JSON.stringify(s) : formatOpenf1(s));
     return s.verdict === "ok" ? 0 : 1;
   }
