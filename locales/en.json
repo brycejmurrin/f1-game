@@ -561,6 +561,10 @@
     "MIRRORS. {behind} IS {gap} BACK",
     "{behind} WITHIN A SECOND. STAY TIGHT"
   ],
+  "radio.eng.eliminated": [
+    "P{pos}. LAST CAR ON THE ROAD, SO WE'RE OUT",
+    "WE'RE OUT IN P{pos}. LAST ON THE ROAD"
+  ],
   "radio.eng.fastest": [
     "FASTEST LAP OF THE RACE! {time}",
     "PURPLE! FASTEST LAP, {time}",
@@ -761,8 +765,11 @@
     "P1! WHAT A DRIVE!"
   ],
   "radio.eng.yellow": [
-    "YELLOW FLAG AHEAD. CAREFUL",
-    "YELLOWS IN THE NEXT SECTOR. TAKE CARE"
+    "YELLOW FLAG IN SECTOR {sector}. CAREFUL",
+    "YELLOWS IN SECTOR {sector}. TAKE CARE"
+  ],
+  "radio.eng.yellowAny": [
+    "YELLOW FLAG, P{pos}. CAREFUL"
   ],
   "radio.tv.battle": [
     "{a} AND {b}, {gap} APART FOR P{pos}",
@@ -776,6 +783,10 @@
   "radio.tv.closeWin": [
     "BY JUST {gap}! {a} WINS IT!",
     "{a} HOLDS ON BY {gap}!"
+  ],
+  "radio.tv.eliminated": [
+    "{a} IS OUT OF THE RACE, P{pos}",
+    "HEARTBREAK FOR {a}, P{pos}"
   ],
   "radio.tv.fastest": [
     "FASTEST LAP FOR {a}. {time}",
@@ -851,6 +862,7 @@
   ],
   "radio.why.accident": "A BIG ACCIDENT",
   "radio.why.damage": "TOO MUCH DAMAGE",
+  "radio.why.eliminated": "ELIMINATED",
   "radio.why.engine": "ENGINE FAILURE",
   "radio.why.gearbox": "GEARBOX TROUBLE",
   "radio.why.mechanical": "MECHANICAL TROUBLE",

@@ -6759,7 +6759,7 @@ function retireCar(c, reason) {
   // The broadcast call. Every retirement is announced, not only the player's:
   // losing a rival is race information, and it is the only way a DNF that
   // happened half a lap away is visible at all. A stall says WHY in this ONE banner (#6634 F7).
-  announce(...(reason === "stationary" ? ["RETIRED — CAR STATIONARY FOR 60 s", 3, "penalty-hit"] : ["RETIREMENT — " + c.code, 2, "info"]));
+  announce(...(reason === "stationary" ? ["RETIRED — CAR STATIONARY FOR 60 s", 3, "penalty-hit"] : [RetiredCard.banner(c), 2, "info"]));
   if (c.local && soundOn) GameAudio.offtrack();
 }
 
