@@ -28,12 +28,13 @@
     17,
     18,
     19,
-    21
+    21,
+    22
   ],
   "files": {
     "three.webgpu.min.js": {
-      "sha256": "fe45f45d112cb638c53f5c5b83f1887f10ff6a0c6b443ed87e60b0720bdc9050",
-      "bytes": 445979
+      "sha256": "7ce9db1301157a281680dfd47c34ec5ba7c81ff52f659307324f4aaa1f4064b1",
+      "bytes": 446499
     },
     "three.core.min.js": {
       "sha256": "882d0d54d959fc33757ff20103468ceccd046b4d7085088dfddab3ac2e6d98f5",

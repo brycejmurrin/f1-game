@@ -291,6 +291,52 @@ export const PATCHES = [
       },
     ],
   },
+  {
+    id: 22,
+    title: "per-attachment MRT blend reads the material mrtNode when that attachment sets a mode",
+    file: "build/three.webgpu.js",
+    why: "WebGPUPipelineUtils and WebGLBackend.setMRTBlending take every attachment's blend from the " +
+      "scene pass MRT (renderer.setMRT / context.mrt). A material mrtNode can setBlendMode for ssrTag " +
+      "or velocity, and NodeMaterial merges those modes into the shader outputs, but the draw still " +
+      "uses the scene node's NoBlending for any name other than output. TLX FX and lit keep-nodes " +
+      "therefore replace dest ssrTag (and, on EXTREME, velocity). Prefer material.mrtNode.blendModes[name] " +
+      "when that attachment set a mode, else the scene MRT. The WebGPU pipeline cache key and " +
+      "needsRenderUpdate must include those material modes: without them a later keep reused a pipeline " +
+      "built for NoBlending.",
+    upstream: "unchanged on 0.188.0 as of 2026-12-24: context.mrt.getBlendMode(texture.name) on both backends",
+    edits: [
+      {
+        find: "					if ( this.backend.compatibilityMode !== true ) {\n\n						const blendMode = mrt.getBlendMode( texture.name );\n",
+        replace: "					if ( this.backend.compatibilityMode !== true ) {\n\n						const matModes = material.mrtNode !== null ? material.mrtNode.blendModes : null;\n						const blendMode = ( matModes !== null && matModes[ texture.name ] !== undefined ) ? matModes[ texture.name ] : mrt.getBlendMode( texture.name );\n",
+        count: 1,
+      },
+      {
+        find: "			if ( mrt !== null ) {\n\n				const blendMode = mrt.getBlendMode( texture.name );\n",
+        replace: "			if ( mrt !== null ) {\n\n				const matModes = material.mrtNode !== null ? material.mrtNode.blendModes : null;\n				const blendMode = ( matModes !== null && matModes[ texture.name ] !== undefined ) ? matModes[ texture.name ] : mrt.getBlendMode( texture.name );\n",
+        count: 1,
+      },
+      {
+        find: "class WebGPUBackend extends Backend {\n",
+        replace: "function _apexMrtBlendKey( material ) {\n\n	const modes = material.mrtNode !== null && material.mrtNode !== undefined ? material.mrtNode.blendModes : null;\n\n	if ( modes === null ) return '';\n\n	let key = '';\n\n	for ( const name in modes ) {\n\n		const mode = modes[ name ];\n\n		key += name + ':' + mode.blending + ',' + mode.blendSrc + ',' + mode.blendDst + ',' + mode.blendSrcAlpha + ',' + mode.blendDstAlpha + ',' + mode.blendEquation + ',' + mode.blendEquationAlpha + ';';\n\n	}\n\n	return key;\n\n}\n\nclass WebGPUBackend extends Backend {\n",
+        count: 1,
+      },
+      {
+        find: "			data.clippingContextCacheKey !== renderObject.clippingContextCacheKey\n		) {\n",
+        replace: "			data.clippingContextCacheKey !== renderObject.clippingContextCacheKey ||\n			data.apexMrtBlendKey !== _apexMrtBlendKey( material )\n		) {\n",
+        count: 1,
+      },
+      {
+        find: "			data.clippingContextCacheKey = renderObject.clippingContextCacheKey;\n\n			needsUpdate = true;\n",
+        replace: "			data.clippingContextCacheKey = renderObject.clippingContextCacheKey;\n			data.apexMrtBlendKey = _apexMrtBlendKey( material );\n\n			needsUpdate = true;\n",
+        count: 1,
+      },
+      {
+        find: "			this.attributeUtils.getVertexBufferLayoutCacheKey( renderObject ),\n			renderObject.clippingContextCacheKey\n		].join();\n",
+        replace: "			this.attributeUtils.getVertexBufferLayoutCacheKey( renderObject ),\n			renderObject.clippingContextCacheKey,\n			_apexMrtBlendKey( material )\n		].join();\n",
+        count: 1,
+      },
+    ],
+  },
 ];
 
 /** Retired patches, kept so the canary can assert the UPSTREAM form is present. */

@@ -95,7 +95,11 @@
     function setSsrMrt(on) {
       if (typeof mrt !== "function" || _ssrOn === !!on) return;   // as tsl-lit: fxMaterial takes _ssrOn at birth
       _ssrOn = !!on;
-      if (on && !_ssrTagNode) _ssrTagNode = mrt({ ssrTag: float(1) }).setBlendMode("ssrTag", _tagKeep);
+      if (on && !_ssrTagNode) {
+        _ssrTagNode = mrt({ ssrTag: float(1) }).setBlendMode("ssrTag", _tagKeep);
+        // Velocity exists only on the EXTREME scene MRT; MRTNode.setup skips a missing name.
+        if (TSL.velocity) _ssrTagNode.setBlendMode("velocity", _tagKeep);
+      }
       const node = on ? _ssrTagNode : null;
       for (let i = 0; i < _fxMats.length; i++) _fxMats[i].mrtNode = node;
     }
