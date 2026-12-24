@@ -7,5 +7,17 @@
     "Missing or invalid policy fields fail closed. The spec still gets an isolated retrying shard while its exact-test policy is active.",
     "signature (optional; required on rows since 2026-10-26): a case-sensitive regex source starting with ^, matched against the retried attempt's first error line with ANSI codes and a leading 'Error: ' removed (flaky-policy.mjs errorLine). The row then exempts only that failure; the same test failing with any other message still blocks. Several rows may name one spec, one per exact title."
   ],
-  "quarantine": []
+  "quarantine": [
+    {
+      "spec": "tests/specs/garage-out-before-card.spec.js",
+      "title": "garage-out before race/session card \u203a Data Hub JUMP IN: garage-out before the race card",
+      "signature": "^page\\.waitForFunction: Timeout 180000ms exceeded\\.",
+      "owner": "brycejmurrin",
+      "since": "2026-12-22",
+      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/51047804743/job/157612537458",
+      "expires": "2027-01-05",
+      "review": "Renewed 2026-12-24 (#14599): second timeout-on-retry sighting while row was expiring; #14597 stays open for cause or three cold passes after fix. Prior evidence 50493919541 job 155802660740 (2026-12-19).",
+      "why": "tip-sweep run 51047804743 job 'sweep car' (157612537458): attempt 1 ~181 s waitForFunction timeout 180000 ms (same signature as 2026-12-19); retry 1 passed ~58 s. Cold passes on tip/deploy do not clear without a third cold pass since removal was blocked."
+    }
+  ]
 }
