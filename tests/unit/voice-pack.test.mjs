@@ -358,7 +358,7 @@ test("every engineer line, lap times included, composes from the pack, for every
     if (!pool.startsWith("eng.")) continue;
     for (const tpl of lines) {
       names.forEach((name, i) => {
-        const text = RadioLines.fill(tpl, { pos: 7, grid: 12, n: 3, left: 5, laps: 4, passed: name, by: name, ahead: name,
+        const text = RadioLines.fill(tpl, { pos: 7, grid: 12, sector: 1 + (i % 3), n: 3, left: 5, laps: 4, passed: name, by: name, ahead: name,
           behind: name, name, leader: name, gap: RadioLines.gapText(1.4) + "s", gapA: RadioLines.gapText(0.8) + "s", gapB: RadioLines.gapText(2.3) + "s", rate: RadioLines.gapText(0.3) + "s", a: name, b: name,
           time: RadioLines.timeText(64.9 + i * 2.3), delta: RadioLines.gapText(0.4) });
         if (!text) return;   // a slot this sweep does not fill (the radio check's pair of gaps)

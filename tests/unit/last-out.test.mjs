@@ -171,6 +171,18 @@ test("VM: an eliminated car leaves the racing line the way a DNF does", async ()
   assert.equal(G.ranked.indexOf(dnf), -1);
 });
 
+test("VM: the banner says ELIMINATED for a knocked-out car and RETIREMENT for a failure (#14779)", () => {
+  const G = g.G, card = g.sandbox.document.getElementById("announce"), el = g.sandbox.document.getElementById("announce-text");
+  let t = performance.now();
+  const drain = () => { for (let i = 0; i < 1200 && !card.hidden; i++) g.pumpFrame(t += 1000 / 60); assert.ok(card.hidden, "the banner is free"); };
+  for (const [why, word] of [["eliminated", "ELIMINATED"], ["mechanical", "RETIREMENT"]]) {
+    drain();
+    const c = G.cars.find((k) => !k.human && !k.retired && !k.finished);
+    G.retireCar(c, why);
+    assert.equal(el.textContent, `${word} — ${c.code}`);
+  }
+});
+
 test("VM: the live race with LAST OUT on runs 10 cars and the race step eliminates one at 40 s", async () => {
   const A = g.apex, G = g.G;
   G.lastOut = true;

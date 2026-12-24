@@ -13,6 +13,11 @@ var RetiredCard = (function () {
     return !!(p && RaceControl.isOut(p) && !v.pending);
   }
 
+  // LAST OUT: out on the clock, not broken down (#14779).
+  const knockedOut = (c) => !!c && c.dnf === "eliminated";
+  /** The banner retireCar (js/game.js) announces for a car that is out. */
+  const banner = (c) => (knockedOut(c) ? "ELIMINATED — " : "RETIREMENT — ") + c.code;
+
   // Built on first show, not shipped in index.html: the shell-node ratchet
   // (tests/data/ratchets.json shellNodes) is shrink-only without the owner's label.
   function els() {
@@ -35,11 +40,11 @@ var RetiredCard = (function () {
     return card;
   }
 
-  function show(on, finished) {
+  function show(on, player) {
     if (on === shown) return;
     const card = els();
     if (!card) return;
-    if (on && title) title.textContent = finished ? "FINISHED" : "RETIRED";
+    if (on && title) title.textContent = player?.finished ? "FINISHED" : knockedOut(player) ? "ELIMINATED" : "RETIRED";
     shown = on;
     card.hidden = !on && !previewing;
     document.body.toggleAttribute("data-retired-wait", on);
@@ -79,7 +84,7 @@ var RetiredCard = (function () {
 
   function tick(v) {
     lastTick = performance.now();
-    show(wanted(v), v.player?.finished);
+    show(wanted(v), v.player);
   }
 
   // RaceControl's adapter: the view off the façade, one reused object per frame.
@@ -93,6 +98,6 @@ var RetiredCard = (function () {
     tick(view);
   }
 
-  return { wanted, tick, tickG, preview, hide: () => show(false), get shown() { return shown; } };
+  return { wanted, banner, tick, tickG, preview, hide: () => show(false), get shown() { return shown; } };
 })();
 Object.freeze(RetiredCard);

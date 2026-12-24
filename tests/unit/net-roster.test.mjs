@@ -634,7 +634,7 @@ test("retireCar clears the car's skid intensity so a parked car does not screech
     car, CarFields, netPlay: { active: () => false, ownsRaceControl: () => false }, incidentSim: { release() {} }, collide: { forgetMotion() {} }, track: { total: 5000 },
     smp: { hw: 8, t: [0, 0, 1] }, Tracks: { sample() {}, wallAt: () => 10, inPitLane: () => true }, Collide: { WCAR: 2 },
     clamp: M4.clamp, worldFromTrack: (s, x) => ({ x, z: s }), IDLE_RPM: 4000,
-    OvertakeMode: { reset() {} }, announce() {}, soundOn: false, pits: { clearArm() {} },   // retireCar clears a stale pit arm (bug-hunt 7.3)
+    OvertakeMode: { reset() {} }, announce() {}, RetiredCard: { banner() {} }, soundOn: false, pits: { clearArm() {} },   // retireCar clears a stale pit arm (bug-hunt 7.3)
   });
   assert.equal(car.retired, true);
   assert.equal(car.speed, 0);

@@ -198,3 +198,11 @@ test("a LEARN medal card keeps the FINISHED card and its SKIP away, and RETRY's 
   up = false; RC.tickG(G);
   assert.equal(dom.nodes["retired-card"].hidden, false);
 });
+
+test("a LAST OUT elimination titles the card ELIMINATED, a car failure RETIRED (#14779)", () => {
+  for (const [dnf, title] of [["eliminated", "ELIMINATED"], ["engine", "RETIRED"]]) {
+    const dom = fakeDom(), { RC } = load(dom);
+    RC.tick(view({ player: { retired: true, finished: false, dnf } }));
+    assert.equal(dom.nodes["retired-card"].children[0].textContent, title);
+  }
+});

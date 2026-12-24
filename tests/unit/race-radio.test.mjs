@@ -45,7 +45,7 @@ const { ctx, RV, RL, RF, RR } = load();
 // gap, a lap time with minutes.
 const LONG = { pos: 20, passed: "VERSTAPPEN", by: "VERSTAPPEN", n: 12, gap: "10.5", ahead: "VERSTAPPEN",
   behind: "VERSTAPPEN", rate: "0.8", laps: 12, gapA: "10.5", gapB: "10.5", time: "1:32.4", delta: "2.3",
-  left: 10, grid: 20, name: "VERSTAPPEN", leader: "VERSTAPPEN", a: "VERSTAPPEN", b: "HULKENBERG",
+  left: 10, grid: 20, sector: 3, name: "VERSTAPPEN", leader: "VERSTAPPEN", a: "VERSTAPPEN", b: "HULKENBERG",
   why: "MECHANICAL TROUBLE" };
 test("every phrasebook line can be spoken inside its own card", () => {
   const refused = [];
@@ -104,7 +104,7 @@ function race(opts = {}) {
     state: "race", raceT: 0, cars, player: cars.find((c) => c.isPlayer), track: { total: LAP },
     lapsTarget: opts.laps || 20, timeTrial: false, practice: false, camMode: opts.cam || 0, hudPrefs: { hudProfile: "standard" },
     LAT_MAX: 30, vTop: () => 80, raceRound: 0, announceBusy: false,
-    cautionInfo: () => ({ level: G._caution || 0 }),
+    cautionInfo: () => ({ level: G._caution || 0, sector: G._sector ?? -1 }),
     cautionLevel: () => G._caution || 0,
     store: { get: (k, d) => (store.has(k) ? store.get(k) : d), set: (k, v) => store.set(k, v) },
     announce: (msg, dur, kind) => {
@@ -512,6 +512,31 @@ test("a retirement ahead is told once, as the new place — never as a pass on t
   const after = r.said.filter((s) => s.t > 15);
   assert.deepEqual(after.map((s) => s.msg).filter((m) => /P\d/.test(m)).length, 1, JSON.stringify(after));
   assert.match(after[0].msg, /BBB.*P3/);
+});
+
+test("LAST OUT: a knocked-out player hears the elimination, never that the car is stopping (#14779)", () => {
+  for (const [dnf, key] of [["eliminated", "eng.eliminated"], ["engine", "eng.out"]]) {
+    const r = race(); r.step(0.05, 40);
+    r.G.player.retired = true; r.G.player.dnf = dnf;
+    r.step(0.05, 200);
+    const row = r.radio.debug().log.find((l) => l.id === "result");
+    assert.ok(row, dnf + ": the player is told");
+    const heard = (k) => { const own = new Set(RL.POOLS[k].map((tpl) => RL.fill(tpl, { pos: 3 }))); return r.said.filter((s) => own.has(s.msg)).length; };
+    assert.deepEqual([heard("eng.eliminated"), heard("eng.out")], key === "eng.out" ? [0, 1] : [1, 0], `${dnf}: ${JSON.stringify(r.said)}`);
+  }
+});
+
+test("LAST OUT: the commentary never calls a rival's elimination a car failure (#14779)", () => {
+  const cam = ctx.CamModes.CAM_MODES.findIndex((c) => c.id === "heli");
+  for (const [dnf, want] of [["eliminated", ", P3"], ["mechanical", ". MECHANICAL TROUBLE"]]) {
+    const r = race({ cam, cars: [car("AAA", 400, 60), car("PLY", 370, 60, { isPlayer: true, local: true }), car("BBB", 340, 60)] });
+    r.step(0.05, 40);
+    r.cars[2].retired = true; r.cars[2].dnf = dnf;
+    r.step(0.05, 300);
+    const tv = r.said.filter((s) => s.kind === "comm" && /BBB/.test(s.msg) && /OUT OF THE RACE|HEARTBREAK/.test(s.msg));
+    assert.equal(tv.length, 1, `${dnf}: ${JSON.stringify(r.said)}`);
+    assert.equal(tv[0].msg.slice(-want.length), want);
+  }
 });
 
 test("a retirement behind in the tick the player is passed never reads as a rival out ahead (#7746)", () => {
@@ -1115,6 +1140,27 @@ test('local yellow instructions use the protected race channel', () => {
   const r = race(); r.step(.1, 2); r.G._caution = 1; r.step(.1);
   const flag = r.said.find(row => /YELLOW/.test(row.msg));
   assert.ok(flag); assert.equal(flag.kind, 'warning');
+});
+
+test("the yellow call names the flagged sector, or no place when none is known (#14779)", () => {
+  for (const sector of [0, 1, 2, -1]) {
+    const r = race(); r.G._sector = sector; r.step(.1, 2); r.G._caution = 1; r.step(.1);
+    const flag = r.said.find((row) => /YELLOW/.test(row.msg));
+    assert.ok(flag, "sector " + sector);
+    const own = new Set(RL.POOLS[sector >= 0 ? "eng.yellow" : "eng.yellowAny"].map((tpl) => RL.fill(tpl, { sector: sector + 1, pos: 3 })));
+    assert.ok(own.has(flag.msg), `sector ${sector}: ${flag.msg}`);
+  }
+  const placed = [...RL.POOLS["eng.yellow"], ...RL.POOLS["eng.yellowAny"]].filter((tpl) => /NEXT|AHEAD/.test(tpl));
+  assert.deepEqual(placed, [], "no line places the yellow relative to the car");
+});
+
+test("a yellow call still waiting says the sector flagged when it is spoken (#14779)", () => {
+  const r = race(); r.step(.1, 2);
+  r.G._holdAnnounce = true; r.G._sector = 0; r.G._caution = 1; r.step(.1, 3);
+  r.G._sector = 2; r.G._holdAnnounce = false; r.step(.1, 30);
+  const flags = r.said.filter((row) => /YELLOW/.test(row.msg));
+  assert.equal(flags.length, 1, JSON.stringify(r.said));
+  assert.equal(/SECTOR (\d)/.exec(flags[0].msg)[1], "3");
 });
 
 // ── REAL RACE WATCH (js/race/real-replay.js setWatching / replayEvent) ─────

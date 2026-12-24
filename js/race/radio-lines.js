@@ -81,9 +81,13 @@ var RadioLines = (function () {
     // ── ENGINEER: incidents and flags ─────────────────────────────────────
     "eng.sc": ["SAFETY CAR, SAFETY CAR. NO OVERTAKING", "SAFETY CAR DEPLOYED. HOLD POSITION"],
     "eng.vsc": ["VSC, VSC. SLOW DOWN, HOLD POSITION", "VIRTUAL SAFETY CAR. BACK OFF"],
-    "eng.yellow": ["YELLOW FLAG AHEAD. CAREFUL", "YELLOWS IN THE NEXT SECTOR. TAKE CARE"],
+    // {sector} is the flagged sector (1-3); yellowAny is for a yellow with no sector known, so it names no place.
+    "eng.yellow": ["YELLOW FLAG IN SECTOR {sector}. CAREFUL", "YELLOWS IN SECTOR {sector}. TAKE CARE"],
+    "eng.yellowAny": ["YELLOW FLAG, P{pos}. CAREFUL"],
     "eng.green": ["GREEN FLAG. RACE ON", "GREEN, GREEN. GO GO GO", "TRACK IS CLEAR. PUSH NOW"],
     "eng.out": ["WE'RE STOPPING THE CAR. SORRY", "THAT'S THE END OF OUR RACE. SORRY"],
+    // LAST OUT (js/race/last-out.js): last on the road when the clock ran out. The car is fine.
+    "eng.eliminated": ["P{pos}. LAST CAR ON THE ROAD, SO WE'RE OUT", "WE'RE OUT IN P{pos}. LAST ON THE ROAD"],
     "eng.red": ["RED FLAG, RED FLAG. SLOW DOWN", "RED FLAG. BACK OFF, THE RACE IS STOPPED"],
     "eng.hit": ["BIG HIT. ARE YOU OKAY?", "THAT WAS A BIG ONE. CHECK THE CAR", "CONTACT. KEEP IT CALM"],
     "eng.rivalOut": ["{name} IS OUT. THAT'S P{pos}", "{name} HAS RETIRED. UP TO P{pos}"],
@@ -112,6 +116,8 @@ var RadioLines = (function () {
     "tv.charge": ["{a} IS ON A CHARGE. P{pos} FROM P{grid}", "{a} CARVING THROUGH, UP TO P{pos}"],
     "tv.fastest": ["FASTEST LAP FOR {a}. {time}", "{a} GOES FASTEST, A {time}"],
     "tv.retire": ["{a} IS OUT OF THE RACE. {why}", "HEARTBREAK FOR {a}. {why}"],
+    // LAST OUT: recorded words only, so the booth can say it. The banner says ELIMINATED.
+    "tv.eliminated": ["{a} IS OUT OF THE RACE, P{pos}", "HEARTBREAK FOR {a}, P{pos}"],
     // Pack-safe (assets/voice/fable.json): no "runs wide"/"locks up" clips yet —
     // "OH" + surname is the closest committed reaction without regenerating the pack.
     "tv.mistake": ["OH! {a}", "{a}. OH!", "OH! {a}!"],
@@ -132,7 +138,7 @@ var RadioLines = (function () {
   // Retirement codes (js/race/reliability.js REASONS, and retireCar reasons) as
   // words a commentator says.
   const WHY = Object.freeze({ engine: "ENGINE FAILURE", gearbox: "GEARBOX TROUBLE", accident: "A BIG ACCIDENT",
-    mechanical: "MECHANICAL TROUBLE", damage: "TOO MUCH DAMAGE" });
+    mechanical: "MECHANICAL TROUBLE", damage: "TOO MUCH DAMAGE", eliminated: "ELIMINATED" });
 
   /** Fill `{slot}` holes; "" when any slot is missing — a half-filled line is a lie. */
   function fill(tpl, vars) {

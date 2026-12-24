@@ -227,6 +227,7 @@ var RaceRadio = (function () {
 
     function speak(c, kind) {
       if (c.id === "last" && c.ch === "eng") refreshLastLap(c, f2());
+      else if (isYellow(c)) refreshYellow(c, f2());
       const text = lines.pick(c.key, c.vars, true);   // peek: only a line that is shown counts as heard
       if (!text) { queue[c.ch].delete(c.id); return false; }
       // Accepted cards may wait across a seek or the start of another race.
@@ -247,7 +248,8 @@ var RaceRadio = (function () {
           defer = now.key !== c.key || now.vars.pos !== c.vars.pos || now.vars.gap !== c.vars.gap
             || (c.key === "eng.lastAttack" && now.vars.ahead !== c.vars.ahead)
             || (c.key === "eng.lastDefend" && now.vars.behind !== c.vars.behind);
-        } else if (c.tier < 5) defer = underLoad(G.player) || (spotter && spotter.occupied()) || filmShot();
+        } else if (isYellow(c) && c.vars.sector !== yellowSector()) defer = true;   // the worst sector moved: say the new one
+        else if (c.tier < 5) defer = underLoad(G.player) || (spotter && spotter.occupied()) || filmShot();
         return !defer;
       };
       valid.onInvalid = () => { if (defer) valid.onDrop("defer"); };
@@ -409,7 +411,12 @@ var RaceRadio = (function () {
           break;
         }
         case "retire": {
-          if (e.car === p) { offer({ id: "result", ch: "eng", tier: 5, chat: 1, once: "result", key: "eng.out", vars: {}, ttl: 10 }); break; }
+          if (e.car === p) {
+            const knockedOut = e.why === "eliminated";   // LAST OUT: the car is fine, the place is the news
+            offer({ id: "result", ch: "eng", tier: 5, chat: 1, once: "result", key: knockedOut ? "eng.eliminated" : "eng.out",
+              vars: knockedOut ? { pos: e.pos || pos } : {}, ttl: 10 });
+            break;
+          }
           // AHEAD only: the retired car's place against the player's, both from the
           // order before this tick's rank() (a same-tick pass cannot flip it). The place
           // TOLD is the player's new one, so the playerPos event that lands a second later
@@ -440,8 +447,11 @@ var RaceRadio = (function () {
           if (L === LV.RED) offer({ id: "flag", ch: "eng", tier: 5, chat: 1, key: "eng.red", vars: {}, ttl: 8, still: () => f2().caution === LV.RED });
           else if (L === LV.SC) offer({ id: "flag", ch: "eng", tier: 5, chat: 1, key: "eng.sc", vars: {}, ttl: 8, still: () => f2().caution === LV.SC });
           else if (L === LV.VSC) offer({ id: "flag", ch: "eng", tier: 5, chat: 1, key: "eng.vsc", vars: {}, ttl: 8, still: () => f2().caution === LV.VSC });
-          else if (L === LV.YELLOW && e.prev === LV.GREEN) offer({ id: "flag", ch: "eng", tier: 4, chat: 2, key: "eng.yellow", vars: {}, ttl: 6,
-            still: () => f2().caution === LV.YELLOW });
+          else if (L === LV.YELLOW && e.prev === LV.GREEN) {
+            const call = { id: "flag", ch: "eng", tier: 4, chat: 2, ttl: 6, still: () => f2().caution === LV.YELLOW };
+            refreshYellow(call, f);
+            offer(call);
+          }
           else if (L === LV.GREEN && e.prev > LV.GREEN && e.prev < LV.RED) offer({ id: "flag", ch: "eng", tier: e.prev >= LV.VSC ? 5 : 3, chat: e.prev >= LV.VSC ? 1 : 3,
             key: "eng.green", vars: {}, ttl: 6, still: () => f2().caution === LV.GREEN });
           break;
@@ -460,6 +470,18 @@ var RaceRadio = (function () {
           break;
         }
       }
+    }
+
+    /** The flagged sector as the HUD names it (1-3), or null when race control gives none. */
+    function yellowSector() {
+      const s = G.cautionInfo ? G.cautionInfo().sector : -1;
+      return s >= 0 ? s + 1 : null;
+    }
+    const isYellow = (call) => call.key === "eng.yellow" || call.key === "eng.yellowAny";
+    /** The yellow call for the sector flagged NOW: race control moves the sector without a new caution event. */
+    function refreshYellow(call, f) {
+      const sector = yellowSector();
+      call.key = sector ? "eng.yellow" : "eng.yellowAny"; call.vars = { sector, pos: f.rawPos || f.pos };
     }
 
     /** How many places the race being run pays. The finish is spoken before SeasonCal.award(), so
@@ -590,8 +612,8 @@ var RaceRadio = (function () {
           if (f.lap > 2 && e.prev) offer({ id: "fastest", ch: "tv", tier: 2, cd: 40, key: "tv.fastest", vars: { a: S(e.car), time: timeT(e.time) }, ttl: 10 });
           break;
         case "retire":
-          offer({ id: "retire", ch: "tv", tier: 3, key: "tv.retire",
-            vars: { a: S(e.car), why: RadioLines.why(e.why) }, ttl: 12 });
+          offer({ id: "retire", ch: "tv", tier: 3, key: e.why === "eliminated" && e.pos > 0 ? "tv.eliminated" : "tv.retire",
+            vars: { a: S(e.car), pos: e.pos, why: RadioLines.why(e.why) }, ttl: 12 });
           break;
         case "mistake": {
           if (f.caution >= LV.VSC) break;

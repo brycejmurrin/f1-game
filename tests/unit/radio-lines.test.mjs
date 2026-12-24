@@ -23,7 +23,7 @@ const RL = loadRL();
 
 const LONG = { pos: 20, passed: "VERSTAPPEN", by: "VERSTAPPEN", n: 12, gap: "10.5", ahead: "VERSTAPPEN",
   behind: "VERSTAPPEN", rate: "0.8", laps: 12, gapA: "10.5", gapB: "10.5", time: "1:32.4", delta: "2.3",
-  left: 10, grid: 20, name: "VERSTAPPEN", leader: "VERSTAPPEN", a: "VERSTAPPEN", b: "HULKENBERG",
+  left: 10, grid: 20, sector: 3, name: "VERSTAPPEN", leader: "VERSTAPPEN", a: "VERSTAPPEN", b: "HULKENBERG",
   why: "MECHANICAL TROUBLE" };
 
 test("every template fills every slot with longest plausible values", () => {
@@ -83,4 +83,10 @@ test("a peeked pick counts as heard only once committed (refused cards must not 
     const again = rl.pick(key, vars, true);
     assert.notEqual(again, first, "the committed line is in the anti-repeat window");
   }
+});
+
+test("a LAST OUT elimination has its own words, not a car failure (#14779)", () => {
+  assert.notEqual(RL.why("eliminated"), RL.why("mechanical"));
+  assert.equal(RL.why("eliminated"), "ELIMINATED");
+  assert.equal(RL.why("no-such-code"), RL.why("mechanical"), "an unknown cause still falls back");
 });
