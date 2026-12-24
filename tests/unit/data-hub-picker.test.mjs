@@ -19,6 +19,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { REAL_RACE_FILES } from "../helpers/eval-real-race.mjs";
 
 // The harness's default latest session (key 500, meeting 50) belongs to this season. A test that picks
 // "another year" to reach meeting 40 / session 400 derives it from here, not from the host clock, or it picks
@@ -26,7 +27,7 @@ import { ROOT } from "../helpers/root.mjs";
 const FIXTURE_YEAR = 2026;
 
 
-function harness({ motion, latest = undefined, realTelemetry = false, drivers = [], sessions, scheduleOnline = true,
+function harness({ motion, latest = undefined, realTelemetry = false, realRace = false, drivers = [], sessions, scheduleOnline = true,
                    emptyMeeting = null, emptyYear = null, clock = null, globals = {} } = {}) {
   let docRoot = null;
   const scrolls = [];
@@ -130,8 +131,11 @@ function harness({ motion, latest = undefined, realTelemetry = false, drivers = 
     ctx.DataTelemetryView = { create: () => ({ buildTelemetryView() {}, pauseAnim() {}, contextPending: () => 0 }) };
     delete ctx.DataTelemetry;
   }
+  // realRace: the real WATCH & DRIVE tab, its script builder and its cache.
+  if (realRace) delete ctx.DataRealRace;
   const files = ["js/ui/dom.js", "js/data/tab-utils.js", "js/data/schedule.js", "js/data/standings.js", "js/data/results.js", "js/data/live.js"];
   if (realTelemetry) files.push("js/data/telemetry-model.js", "js/data/telemetry.js");
+  if (realRace) files.push(...REAL_RACE_FILES.filter((f) => !files.includes(f)));
   files.push("js/data/session-select.js", "js/data/hub.js");
   for (const f of files)
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
@@ -1296,4 +1300,111 @@ test("picking EXPORT from the open ⋯ menu shuts it and keeps focus on ⋯", as
   assert.equal(h.content().getAttribute("aria-labelledby"), exp.id, "EXPORT is the page");
   assert.equal(menu.open, false, ".dh-developer-tools is closed once EXPORT shows");
   assert.equal(h.document.activeElement, summary, "focus stays on the menu's ⋯, not a hidden button");
+});
+
+// #14533: a pick whose lists are loading or failed is not a session without data.
+const PICK_COPY = {
+  live: { failed: "Couldn't load live timing", nothing: "No live data" },
+  telemetry: { failed: "Couldn't load telemetry", nothing: "No telemetry available" },
+  race: { failed: "Couldn't load race timing", nothing: "No race timing published" },
+};
+/** Everything the panel says about the selection, joined: "loading", "failed", "nothing", or a mix (a bug). */
+function shows(h, id) {
+  const panel = h.content(), copy = PICK_COPY[id];
+  return [panel.querySelector(".dh-spinner") && "loading",
+    ...Object.keys(copy).filter((k) => panel.textContent.includes(copy[k]))].filter(Boolean).join("+");
+}
+const panelBusy = (h) => h.content().getAttribute("aria-busy");
+const dated = (h) => !!h.content().querySelector(".dh-footnote");
+async function failNext(h, name) {
+  const p = h.pending.shift();
+  assert.equal(p.name, name);
+  p.reject(new Error("offline"));
+  await h.flush(); await h.flush();
+}
+async function retryPick(h) {
+  h.content().find((n) => n.classList.contains("dh-picker-retry")).dispatch("click");
+  await h.flush();
+}
+for (const id of ["live", "telemetry"]) {
+  test(`${id.toUpperCase()}: only a selection that answered empty shows the "nothing here" message (#14533)`, async () => {
+    const h = harness({ realTelemetry: true, emptyMeeting: 40 });
+    h.DataHub.open(id);
+    await h.drain();
+    const gp = h.content().selects()[0];
+    gp.value = "40"; gp.dispatch("change"); await h.flush();
+    assert.equal(shows(h, id), "loading", "a pending GP pick");
+    await failNext(h, "sessions(40)");
+    assert.equal(shows(h, id), "failed", "a failed GP pick");
+    await retryPick(h);
+    assert.equal(shows(h, id), "loading", "a retried GP pick");
+    await h.settle("sessions(40)");
+    assert.equal(shows(h, id), "nothing", "a weekend with no sessions");
+    h.DataHub.close();
+  });
+
+  test(`${id.toUpperCase()}: a cold open with no latest session loads, then fails, without the "nothing here" message (#14533)`, async () => {
+    const h = harness({ realTelemetry: true, latest: null });
+    h.DataHub.open(id);
+    await h.settle("latestSession");
+    assert.equal(shows(h, id), "loading", "the first lists are loading");
+    if (id === "live") assert.equal(panelBusy(h), "true", "the panel is busy until the first lists answer");
+    await failNext(h, "meetings");
+    assert.equal(shows(h, id), "failed", "the first lists failed");
+    assert.equal(panelBusy(h), "false");
+    h.DataHub.close();
+  });
+
+  for (const [answer, opts, end] of [
+    ["a session", { drivers: [{ num: 44, name: "Lewis Hamilton", code: "HAM" }] }, id === "live" ? "nothing" : ""],   // LIVE's fixture session has no timing rows
+    ["no meetings", { emptyYear: new Date().getFullYear() }, "nothing"],
+    ["no sessions", { emptyMeeting: 40 }, "nothing"],
+  ]) {
+    test(`${id.toUpperCase()}: first lists that answer ${answer} after the player left leave no endless spinner on return (#14533)`, async () => {
+      const h = harness({ realTelemetry: true, latest: null, ...opts });
+      h.DataHub.open(id);
+      await h.settle("latestSession");
+      h.tab("schedule"); await h.flush();
+      await h.drain();
+      h.tab(id);
+      await h.drain();
+      assert.equal(shows(h, id), end);
+      assert.equal(panelBusy(h), "false");
+      h.DataHub.close();
+    });
+  }
+}
+
+test("WATCH & DRIVE reports loading and unavailable to the hub: no footnote under either, busy until the first answer (#14533)", async () => {
+  const h = harness({ realRace: true, latest: null });
+  h.api.request = () => new Promise((res, reject) => h.pending.push({ name: "timing", res: () => res([]), reject }));
+  h.DataHub.open("race");
+  await h.settle("latestSession");
+  assert.equal(shows(h, "race"), "loading", "the first lists are loading");
+  assert.equal(panelBusy(h), "true", "busy while the first lists load");
+  assert.equal(dated(h), false, "no 'updated just now' under a spinner");
+  await failNext(h, "meetings");
+  assert.equal(shows(h, "race"), "failed");
+  assert.equal(panelBusy(h), "false", "a failure is an answer");
+  assert.equal(dated(h), false, "no 'updated just now' under a failure");
+  await retryPick(h);
+  await h.settle("meetings"); await h.settle("sessions(40)");
+  assert.equal(shows(h, "race"), "loading", "the race's own timing is still loading");
+  assert.equal(dated(h), false);
+  await h.drain();
+  assert.equal(shows(h, "race"), "nothing");
+  assert.equal(dated(h), true, "an answered tab is dated again");
+
+  const gp = h.content().selects()[0];
+  gp.focus();
+  h.content().scrollTop = 140;
+  gp.value = "50"; gp.dispatch("change"); await h.flush();
+  assert.equal(shows(h, "race"), "loading", "a later pick");
+  assert.equal(dated(h), false, "a later pick takes the footnote away while it loads");
+  assert.equal(h.document.activeElement, gp, "the repaint keeps the picker focused");
+  assert.equal(h.content().scrollTop, 140, "and the panel scroll");
+  await failNext(h, "sessions(50)");
+  assert.equal(shows(h, "race"), "failed");
+  assert.equal(dated(h), false, "and keeps it away when the pick fails");
+  h.DataHub.close();
 });

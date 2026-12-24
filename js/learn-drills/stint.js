@@ -178,6 +178,12 @@ const StintDrill = (function () {
       e.preventDefault();
       submitPrediction();
     });
+    let pausedOn = null;   // the slider a pause was pressed on
+    form.addEventListener("focus", () => {   // RESUME: the closing pause dialog hands focus back to the form
+      const back = pausedOn;
+      pausedOn = null;
+      if (back) back.focus();
+    });
     form.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
       const onLap = [...cells.values()].includes(e.target), onSlider = e.target === fuel || e.target === wear;
@@ -191,8 +197,12 @@ const StintDrill = (function () {
         cell.click();
       } else if (pauses) {
         // The game's own key handler pauses, but it ignores keys on an INPUT: a slider hands focus to the form first,
-        // and RESUME brings focus back to the form, where the digits and Enter still work.
-        if (onSlider) form.focus();
+        // and gets it back on RESUME (the focus listener above).
+        if (onSlider) {
+          pausedOn = null;   // still set if the last RESUME did not focus the form (by way of SETTINGS)
+          form.focus();
+          pausedOn = e.target;
+        }
         return;
       } else if (e.key === "Enter" && crossing !== undefined && !(onLap && e.target !== cells.get(crossing))) {
         // On a lap not yet chosen, Enter is that button's own click. A held Enter must not choose and then submit.

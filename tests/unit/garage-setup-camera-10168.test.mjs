@@ -56,3 +56,38 @@ test('one Escape with a preview show and the camera panel both open closes one l
   assert.deepEqual(calls, ['pause'], 'Space pauses the show and never touches the panel');
   assert.deepEqual(later, ['Escape', ' '], 'same-target listeners registered later still run');
 });
+
+test('the garage opened from a friend room draws the F1 car, and the picked class again after it (#14516)', () => {
+  const carsetup = { hidden: false }, picks = [];
+  const f2 = { key: 'F2', build() {} };
+  const G = { netRoom: false };
+  const ctx = vm.createContext({
+    G, $: () => carsetup, home: { active: false }, preview: null, arriving: null,
+    GarageScene: { previewMesh: key => ({ mesh: key + ' mesh' }) }, getSetupPreviewMesh: () => 'F1 mesh',
+    pickCar(update) { picks.push(update); return f2; },
+  });
+  // The production frame's own car choice, from the bay test to the mesh it draws.
+  vm.runInContext(`let _spMeshKey = "", driveOut = null;
+    globalThis.drawn = () => { ${slice('const model = (driveOut ||', 'context.reflectionHull =')} return carMesh; };`, ctx, { filename: absSrc(REL) });
+  assert.equal(ctx.drawn(), 'F2 mesh', 'solo: the picked class');
+  assert.deepEqual(picks, [true], 'solo: the parked car settles pending part edits');
+  G.netRoom = true;
+  assert.equal(ctx.drawn(), 'F1 mesh', 'waiting room: the F1 car that races');
+  G.netRoom = false;
+  assert.equal(ctx.drawn(), 'F2 mesh', 'room left: the picked class is back');
+});
+
+test('opening a friend room re-reads the fitted parts for the bay car key (#14516)', () => {
+  const team = { id: 'mclaren' }, G = { netRoom: false, teamIdx: 0, getLiveryId: () => 'default' };
+  const ctx = vm.createContext({
+    G, Teams: { LIST: [team] }, Parts: {}, Career: { inCareer: () => false }, garageSeat: () => null, seatTag: () => '',
+    _pk: { now: [], was: [], val: null },
+    partsVisualKey: () => G.netRoom ? 'F1 parts' : 'F2 parts',   // game.js partsOwner follows classOn()
+  });
+  vm.runInContext(slice('function previewKey()', 'function getSetupPreviewMesh()'), ctx, { filename: absSrc(REL) });
+  assert.equal(ctx.previewKey(), 'mclaren:F2 parts:');
+  G.netRoom = true;
+  assert.equal(ctx.previewKey(), 'mclaren:F1 parts:', 'no store write happened, yet the key follows the room');
+  G.netRoom = false;
+  assert.equal(ctx.previewKey(), 'mclaren:F2 parts:', 'and follows it back out');
+});

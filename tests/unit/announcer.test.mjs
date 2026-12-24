@@ -1247,6 +1247,23 @@ for (const retired of [false, true]) {
   });
 }
 
+// #14562: LAST OUT flags an eliminated car retired, but classifies it.
+for (const [dnf, classified, placed] of [["eliminated", true, true], ["engine", true, false], ["eliminated", false, false]]) {
+  test(`the public wrap-up reads a LAST OUT elimination as its place (dnf=${dnf}, classified=${classified})`, () => {
+    const { A: An, G, synth, context: ctx } = load();
+    vm.runInContext(read("js/ui/results-story.js"), ctx, { filename: absSrc("js/ui/results-story.js") });
+    const ann = An.create(G);
+    const winner = { name: "Lando Norris", lap: 5, finPos: 1, best: 80 };
+    const you = { name: "Oscar Piastri", isPlayer: true, retired: true, dnf, classified, lap: 5, finPos: 2, gridPos: 7 };
+    ann.wrapUp([winner, you, { name: "A" }, { name: "B" }], info());
+    for (let i = 0; i < 8; i++) finishLine(synth);
+    const text = spoken(synth).join(" ");
+    assert.equal(/a podium for you, 2nd, up 5 places/i.test(text), placed, text);
+    assert.equal(/retirement/i.test(text), !placed, text);
+    ann.stop();
+  });
+}
+
 test("the public wrap-up omits a DSQ runner-up margin when the player wins", () => {
   const { A: An, G, synth } = load();
   const ann = An.create(G);

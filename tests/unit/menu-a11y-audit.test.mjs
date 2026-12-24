@@ -1483,8 +1483,8 @@ const ESC_TABLE = [
     listen: /document\.addEventListener\("keydown", onKey, true\);/ },
   { file: "learn-drills/drill-card.js", phase: "window", consumes: true, why: "the drill briefing card (DrillCard.brief) is BACK: before START it quits the drill, from HOW TO it goes back to the lesson. Not a layer; stands down while the pause menu is open, and stops the race's own Space/Enter/Escape while up",
     listen: /\baddEventListener\("keydown", onKey, true\);\s*start\.focus\(\)/ },
-  { file: "learn-drills/stint.js", phase: "element", consumes: false, why: "the prediction form lets Escape and PAUSE through to input.js, which pauses; a slider hands focus to the form first (#14491)",
-    listen: /form\.addEventListener\("keydown", \(e\) => \{[\s\S]*?if \(onSlider\) form\.focus\(\);\s*return;/ },
+  { file: "learn-drills/stint.js", phase: "element", consumes: false, why: "the prediction form lets Escape and PAUSE through to input.js, which pauses; a slider hands focus to the form first (#14491) and gets it back on RESUME (#14544)",
+    listen: /form\.addEventListener\("keydown", \(e\) => \{[\s\S]*?if \(onSlider\) \{[^}]*form\.focus\(\);[^}]*\}\s*return;/ },
   // Slice 3 (#7924 m8): js/input, js/camera, js/core, js/game.js. None takes Escape instead of a door today.
   { file: "input/input.js", phase: "bubble", consumes: false, why: "Escape pauses only in a race with no layer open and no text field (preventDefault only); the door ran first (capture) whenever one is",
     listen: /window\.addEventListener\("keydown", function \(e\) \{ onKey\(e, true\); \}\);/ },

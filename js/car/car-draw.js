@@ -1507,8 +1507,8 @@ const CarDraw = (function () {
       if (CarMesh.primeWheelExtras) { CarMesh.primeWheelExtras(Z); n += 9; }
       if (ws === "retro" && CarMesh.primeRetroDigits) { CarMesh.primeRetroDigits(Z); n += 40; }
       if (paint) {
-        const co = coOpt(paint), cars = G.cars;
-        if (gfx.coalesce === true) { CarMesh.queueRearLights(_primeMirror, 1); n++; }   // flushed after this frame's car loop
+        const co = coOpt(paint), cars = G.cars, run = !!gfx.coalesce;
+        if (run) { CarMesh.queueRearLights(_primeMirror, 1); n++; }   // flushed after this frame's car loop
         // #6485: one silhouette per team, drawn once per car inside the shadow bubble. The bunched
         // start only binds the cars ahead of the camera, so a rear team's caster — or the second
         // car of a team — mints a bind group when the field strings out. Build every caster here;
@@ -1523,8 +1523,10 @@ const CarDraw = (function () {
         for (const c of cars) if (c?.tyre?.colour) ring(c.tyre.colour, 1);
         // Any set the player's stop can fit (#14482).
         if (G.pits && G.player && G.tyres?.on()) for (const r of G.pits.choices(G.player)) ring(r.colour, 1);
-        for (const r of rings.values()) { const m = getCompoundRing(r.col); for (let k = 0; k < r.n * 4; k++) d(m, wo, gfx.coalesce === true ? _primeMirror : Z); }   // the run the wheels use, as the rear lights
-        for (const m of new Set(cars.map(crewOf))) d(m, _primeWheelOpts);
+        // Coalesced: ONE instance builds the run the wheels use; the full count would fill it (TLX CO_CAP 128) under this frame's own wheels (#14543).
+        for (const r of rings.values()) for (let k = run ? 1 : r.n * 4; k--;) d(getCompoundRing(r.col), wo, run ? _primeMirror : Z);
+        // The crew draws through the car's mirrored basis (three keys a pipeline on the sign), and a first stop can come after the idle prune: pinned.
+        for (const m of new Set(cars.map(crewOf))) d(pin(m), _primeWheelOpts, _primeMirror);
         const fw = FieldLod.on ? getFarWheels() : null;
         for (let i = 0; i < cars.length; i++) {
           const c = cars[i];

@@ -918,7 +918,7 @@ test("primeRace: the race's first rendered frame draws every warm-built mesh onc
   Object.assign(G, { raceTimeOfDay: "day", track: { total: 5000, def: {} }, dashKph: (sp) => sp * 3.6, raceT: 0 });
   const paint = { roughness: 0.3, carFinish: true };
   const drawn = [];
-  G.gfx.draw = (mesh, m) => drawn.push({ name: mesh && mesh.carMesh, arg: mesh && mesh.arg, far: !!(mesh && mesh.far), zero: Array.from(m).every((x) => x === 0) });
+  G.gfx.draw = (mesh, m) => drawn.push({ name: mesh && mesh.carMesh, arg: mesh && mesh.arg, far: !!(mesh && mesh.far), m: Array.from(m), zero: Array.from(m).every((x) => x === 0) });
   let warming = false, quads = [];
   G.gfx.warming = () => warming;
   G.gfx.drawShadow = (m) => quads.push({ kind: "shadow", zero: Array.from(m).every((x) => x === 0) });
@@ -942,7 +942,8 @@ test("primeRace: the race's first rendered frame draws every warm-built mesh onc
   for (const c of G.cars) c.tyre = { colour: c.isPlayer ? [0.5, 0.5, 0.5] : [0.9, 0.1, 0.1] };
   const n = prime();
   assert.ok(n > 0, "with no warm, the first free frame primes");
-  assert.equal(drawn.every((d) => d.zero), true, "every prime draw is at the zero matrix");
+  const off = drawn.filter((d) => !d.zero);   // the crew alone: mirrored, nanometre-scale (#14543)
+  assert.ok(off.length && off.every((d) => d.name === "getCrewMesh" && d.m[0] < 0 && d.m.slice(0, 15).every((x) => Math.abs(x) < 1e-6)), "every other prime draw is at the zero matrix");
   assert.deepEqual(tally("getGearDigit"), ten(1), "every gear digit once");
   assert.deepEqual(tally("getSpeedDigit"), ten(3), "every speed digit three times (a reading holds up to three of one)");
   assert.deepEqual(tally("getLedStrip"), ten(1), "every LED strip state of the wheel in use");

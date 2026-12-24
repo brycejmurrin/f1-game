@@ -660,26 +660,29 @@ const DataHub = (function () {
   const LOCKOUT_REUSE_MS = 2 * MINUTE;
   const SESSION_TABS = { results: 1, live: 1, telemetry: 1, race: 1 };
 
+  // A session tab's own state changed after its load (a pick, a failure, data): repaint it.
+  function repaintOutcome(id, node) {
+    const st = state[id];
+    if (!st || st.node !== node) return;   // detached/closed/replaced picker
+    Object.assign(st, node.tabOutcome);
+    if (!openFlag || active !== id) return;
+    // Every pick publishes loading, then ready: the repaint detaches the node, which
+    // blurs the picker control and resets the panel scroll. Keep both (#11834 B3).
+    const focused = document.activeElement, keep = node.contains && node.contains(focused) ? focused : null;
+    const top = contentEl.scrollTop;
+    showTab(id);
+    if (node.parentNode !== contentEl) return;
+    contentEl.scrollTop = top;
+    if (keep && keep.isConnected && document.activeElement !== keep) keep.focus({ preventScroll: true });
+  }
+
   // Implementation: js/data/results.js. Built after buildPicker — the RESULTS
   // tab drives the same `sel` selection as LIVE and TELEMETRY, so picking FP2
   // in one leaves all three describing the same session.
   const { loadResults } = DataResults.create({
     el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker,
     invalidateOther, teamChip, fmtDateTime, NO_RESULT_MSG,
-    onOutcome(node) {
-      const st = state.results;
-      if (!st || st.node !== node) return;   // detached/closed/replaced picker
-      Object.assign(st, node.tabOutcome);
-      if (!openFlag || active !== "results") return;
-      // Every pick publishes loading, then ready: the repaint detaches the node, which
-      // blurs the picker control and resets the panel scroll. Keep both (#11834 B3).
-      const focused = document.activeElement, keep = node.contains && node.contains(focused) ? focused : null;
-      const top = contentEl.scrollTop;
-      showTab("results");
-      if (node.parentNode !== contentEl) return;
-      contentEl.scrollTop = top;
-      if (keep && keep.isConnected && document.activeElement !== keep) keep.focus({ preventScroll: true });
-    }
+    onOutcome: (node) => repaintOutcome("results", node)
   });
 
   const { loadLive, stopLiveAuto, disarmLiveAuto } = DataLive.create({
@@ -704,7 +707,8 @@ const DataHub = (function () {
 
   const { loadRealRace, cancel: cancelRealRace } = DataRealRace.create({
     el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker,
-    invalidateOther, teamChip, fmtDateTime, findTeam, close, isOpen, backToSchedule
+    invalidateOther, teamChip, fmtDateTime, findTeam, close, isOpen, backToSchedule,
+    onOutcome: (node) => repaintOutcome("race", node)
   });
   // Implementation: js/data/export.js.
   const { loadExport, gatherStartLines } = DataExport.create({ el, clear, isOpen });

@@ -82,6 +82,7 @@ const Input = (function () {
   // Stick is latched each poll; mouse deltas accumulate until consumeLookMouse().
   let lookStickX = 0, lookStickY = 0;
   let lookMouseDx = 0, lookMouseDy = 0;
+  function lookMouseOff() { lookMouseDown = false; lookMouseDx = lookMouseDy = 0; }
   let lookMouseDown = false;
   const LOOK_STICK_DEAD = 0.18;
 
@@ -1661,7 +1662,7 @@ const Input = (function () {
     for (const t of e.changedTouches) {
       touches.set(t.identifier, {
         // seq 0 until it moves past the dead zone: a resting finger never steals steering.
-        anchorX: t.clientX, anchorY: t.clientY, x: t.clientX, seq: 0,
+        anchorX: t.clientX, anchorY: t.clientY, x: t.clientX, seq: 0, el: t.target,
       });
     }
     recomputeTouchSteer();
@@ -1686,6 +1687,12 @@ const Input = (function () {
       touches.delete(t.identifier);
     }
     recomputeTouchSteer();
+  }
+
+  // A lost lift leaves its record steering while a pedal is held (#14564). TouchEvent.touches lists every finger on the
+  // glass: a record it lacks lets go. The landing element is checked too, as Chromium reuses a freed identifier.
+  function dropLostDrags(e) {
+    if (e.touches) for (const [id, rec] of touches) if (![...e.touches].some((t) => t.identifier === id && t.target === rec.el)) { touches.delete(id); recomputeTouchSteer(); }
   }
 
   // Physics does not unwind the ramps under Pause or its Resume countdown.
@@ -1734,7 +1741,7 @@ const Input = (function () {
   function paintLatch() {
     const el = typeof document !== "undefined" && document.getElementById("btn-throttle");
     if (!el) return;
-    el.classList.toggle("on", throttleLatch && throttleLatched);
+    el.classList.toggle("on", throttleLatched);
     if (throttleLatch) el.setAttribute("aria-pressed", throttleLatched ? "true" : "false");
     else el.removeAttribute("aria-pressed");
   }
@@ -2546,7 +2553,7 @@ const Input = (function () {
   }
 
   function clearCanvasSteering() {
-    if (activeTouch) hideDragAnchor();
+    hideDragAnchor();
     touches.clear();
     touchSteer = 0; activeTouch = null; touchSteerVal = 0; touchSteerT = 0;
     dragFilterClear();
@@ -2735,9 +2742,7 @@ const Input = (function () {
     // A drag's anchor is in the old screen space; the next move would read W - 2x as a steer.
     // Zero the ramp state too (setSteerMode / reset already do): leaving touchSteerVal
     // at full lock made steer() unwind via KEY_RAMP_OUT after the fingers were cleared.
-    touches.clear(); touchSteer = 0; activeTouch = null;
-    touchSteerVal = 0; touchSteerT = 0;
-    dragFilterClear(); hideDragAnchor();
+    clearCanvasSteering();
     // viewLong() caches the long edge "on resize / rotation" — resize clears it; so must we.
     _viewLong = 0;
     // The dock re-lays out under a held thumb: every hold lets go (a latch is kept, as on a lift).
@@ -2798,15 +2803,10 @@ const Input = (function () {
         lookMouseDy += e.movementY || 0;
       });
       const lookUp = function (e) {
-        if (e.button === 2) {
-          lookMouseDown = false;
-          lookMouseDx = 0; lookMouseDy = 0;
-        }
+        if (e.button === 2) lookMouseOff();
       };
       canvas.addEventListener("pointerup", lookUp);
-      canvas.addEventListener("pointercancel", function () {
-        lookMouseDown = false; lookMouseDx = 0; lookMouseDy = 0;
-      });
+      canvas.addEventListener("pointercancel", lookMouseOff);
       canvas.addEventListener("lostpointercapture", function () {
         lookMouseDown = false;
       });
@@ -2814,10 +2814,11 @@ const Input = (function () {
       // Passive: it only READS positions and never calls preventDefault (the
       // touch listeners below own that), so the compositor need not wait on it.
       canvas.addEventListener("pointermove", onCanvasPointerMove, { passive: true });
-      canvas.addEventListener("touchstart", onTouchStart, { passive: false });
-      canvas.addEventListener("touchmove", onTouchMove, { passive: false });
-      canvas.addEventListener("touchend", onTouchEnd, { passive: false });
-      canvas.addEventListener("touchcancel", onTouchEnd, { passive: false });
+      const active = { passive: false };
+      canvas.addEventListener("touchstart", onTouchStart, active);
+      canvas.addEventListener("touchmove", onTouchMove, active);
+      canvas.addEventListener("touchend", onTouchEnd, active);
+      canvas.addEventListener("touchcancel", onTouchEnd, active);
     }
     window.addEventListener("blur", reset);
     document.addEventListener("visibilitychange", function () {
@@ -2842,8 +2843,10 @@ const Input = (function () {
     // With a finger still down, only contacts whose landing button has no touch left let go (#14483).
     // Passive: these only READ the lists, so the compositor need not wait on them. Capture stays.
     // The same net frees a ghost steering finger: a lost canvas touchend left `touches` pinned at its last offset.
+    const readOnly = { capture: true, passive: true };
     const noFingers = function (e) {
-      if (e.touches.length !== 0) {
+      dropLostDrags(e);
+      if (e.touches.length) {
         for (const id of holdLostTouches(e.touches)) {
           if (id === latchArmPid && e.type === "touchcancel") undoLatchArm();
           holdReleasePointer(id);
@@ -2852,18 +2855,19 @@ const Input = (function () {
       }
       if (e.type === "touchcancel" && latchArmPid !== null) undoLatchArm(); else latchArmPid = null;
       holdReleaseAll(true, true);
-      if (touches.size) { touches.clear(); recomputeTouchSteer(); }
     };
-    window.addEventListener("touchstart", (e) => holdTouchSeen(e.changedTouches), { capture: true, passive: true });
-    window.addEventListener("touchend", noFingers, { capture: true, passive: true });
-    window.addEventListener("touchcancel", noFingers, { capture: true, passive: true });
+    window.addEventListener("touchstart", (e) => { holdTouchSeen(e.changedTouches); dropLostDrags(e); }, readOnly);
+    // The held pedal's own thumb is what still sends events after a lost lift, and it sends moves.
+    window.addEventListener("touchmove", dropLostDrags, readOnly);
+    window.addEventListener("touchend", noFingers, readOnly);
+    window.addEventListener("touchcancel", noFingers, readOnly);
 
     wireHold("btn-throttle", function (v, arrived, pid) {
       // Toggle on the DOWN edge only: the matching up-edge must not undo it, and
       // holdReleaseAll()'s apply(false) must not either — that path CLEARS the
       // latch outright rather than toggling it (see holdReleaseAll). A thumb that SLID
       // onto GAS (arrived) holds throttle while it stays and never flips the latch (#6618).
-      if (throttleLatch && v && !arrived) { throttleLatched = !throttleLatched; latchArmPid = throttleLatched && pid != null ? pid : null; paintLatch(); }
+      if (throttleLatch && v && !arrived) { throttleLatched = !throttleLatched; latchArmPid = throttleLatched ? pid ?? null : null; paintLatch(); }
       if (!v) latchArmPid = null;   // the contact let go (lift or slide-off): the latch is committed
       btnThrottle = throttleLatch ? throttleLatched || !!arrived : v;
     }, function (l) { btnThrottleVal = l; noteTouchDrive(l); }, { button: "gas", sibling: "btn-brake" });
@@ -2979,10 +2983,7 @@ const Input = (function () {
     drivingPadKey = null;
     remoteOwnsDrive = false;
     heldKeys.clear();
-    touches.clear();
-    hideDragAnchor();
-    touchSteer = 0; activeTouch = null; touchSteerVal = 0; touchSteerT = 0;
-    dragFilterClear();   // else a press right after a blur/reset blends from the last drag
+    clearCanvasSteering();   // drag filter too, else a press right after a blur/reset blends from the last drag
     timeScale = 1;   // the loop re-reports it next frame; never leave it stalled slow
     // Clear the hold buttons THROUGH their closures (ghost-pointer purge), not
     // just the exported booleans — see InputHoldButtons for why both must happen.
@@ -3006,7 +3007,7 @@ const Input = (function () {
     keyLookBack = false;
     clearDriveToggles();
     haptics.stop();   // else rumble runs on up to 5 s (#11002)
-    lookMouseDx = 0; lookMouseDy = 0; lookMouseDown = false;
+    lookMouseOff();
     clearRemoteControls();   // paired remotes may take control again with their next fresh sample
     remoteWas = false;       // a blur is not a link loss: no onPadLost edge for a phone that is still sending
     // padPrevButtons is deliberately KEPT: emptying it on a window blur made
@@ -3184,7 +3185,8 @@ const Input = (function () {
       clearDriveToggles();
       undoLatchArm();
     },
-    throttleLatched: () => throttleLatch && throttleLatched,
+    // GAS stays on after a lift: the touch latch, or a keyboard/pad TOGGLE (#14564). Only another press ends it.
+    throttleLatched: () => throttleLatched || keyThrottleToggle || padThrottleToggle,
     primeHaptics,
     setPadLabelMode, padLabelMode: padLabelModeOf,
     controllerProfile: () => deviceProfiles ? deviceProfiles.current() : null,
