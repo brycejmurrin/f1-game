@@ -199,8 +199,8 @@ body:not(.hud-prof-broadcast) #hud-best { color: var(--hud-glance); }
    costs the layout nothing. The padding stays: it is what keeps the text off
    the rail. */
 .hud-gaps > div { box-shadow: inset 3px 0 0 var(--gap-team, transparent); padding-left: calc(var(--gap) / 3); }
-/* In the slipstream (hud.js data-tow): the ahead chip picks up the faster ink's halo. */
-.hud-gaps > div[data-tow] { text-shadow: 0 0 6px var(--faster); }
+/* In the slipstream (hud.js data-tow): a box, not only a glow; an OUTLINE takes no width, so the learned gap fit holds. */
+.hud-gaps > div[data-tow] { text-shadow: 0 0 6px var(--faster); outline: 1.5px solid currentColor; outline-offset: 1px; }
 .hud-gaps {
   position: absolute;
   /* BESIDE the minimap, top-left cluster, the two readouts STACKED — ahead over

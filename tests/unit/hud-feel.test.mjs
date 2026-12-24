@@ -653,6 +653,14 @@ test("the ahead chip marks the slipstream from player.towing", () => {
   assert.equal(els.gapA.dataset.tow, undefined, "and it clears when the tow fades");
 });
 
+test("the tow marker is a shape, not only a glow, and takes no layout width (#14663)", () => {
+  const rules = cssRules(read("css/hud.css")), sel = ".hud-gaps > div[data-tow]";
+  assert.equal(decl(rules, sel, "outline"), "1.5px solid currentColor", "a box in the text ink marks the tow");
+  for (const prop of ["border", "padding", "padding-left", "margin", "width", "font-size", "font-weight", "letter-spacing"]) {
+    assert.ok(!decl(rules, sel, prop), prop + " would change the gap's learned width");
+  }
+});
+
 test("every banner is the SAME small radio card — no kind gets billboard type back", () => {
   // The banners used to be tiered billboards (64px race, 40px info, 26px
   // coach). They are one radio card now (js/game.js radioWho, index.html
