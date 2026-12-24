@@ -32,7 +32,7 @@ import { isMain } from "../lib/is-main.mjs";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(import.meta.url);
 export const DATA = join(ROOT, "tests/data/lod-census.json");
-export const CHANNELS = ["road", "terrain", "props", "glass", "water", "floor", "gate", "startline"];
+export const CHANNELS = ["road", "terrain", "props", "bays", "glass", "water", "floor", "gate", "startline"];
 // #6547 §2.1 tier rows: the track build's detail level and the asset-pack tier (assets.js _wantTier) each draws with.
 export const TIERS = Object.freeze({
   "P-LOW": { detail: 0, pack: "low" },

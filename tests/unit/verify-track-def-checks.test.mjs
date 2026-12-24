@@ -77,6 +77,15 @@ test("the guard builds with the baked asset pack (more prop verts than a pack-le
   assert.ok(withPack.props > bare.props, `pack ${withPack.props} vs bare ${bare.props}`);
 });
 
+test("the prop vertex count includes the pit garage rooms (#14598)", () => {
+  const r = VT.verifyTrack("monza", { quiet: true });
+  const propMesh = r.track.meshes.props ? r.track.meshes.props.verts : 0;
+  const bayMesh = r.track.meshes.bays ? r.track.meshes.bays.verts : 0;
+  assert.ok(bayMesh > 0, "monza ships a rooms mesh");
+  assert.equal(r.props, propMesh + bayMesh, `reported ${r.props} vs props ${propMesh} + bays ${bayMesh}`);
+  assert.ok(r.props <= 1100000, `monza props+bays ${r.props} stays under the fleet cap`);
+});
+
 test("the CLI can use the native VM global without changing imported contexts or hiding stub swaps", () => {
   const vm = require("node:vm");
   const ordinary = Tracks._vmContext;

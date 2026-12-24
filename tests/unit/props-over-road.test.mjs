@@ -182,7 +182,7 @@ function grid(xs, zs, items) {
  *  worst few lap fractions, and the offending triangle's identity — colour and
  *  lateral offset, which is how the spec told an edge object from a stand. */
 function auditProps(t) {
-  const caps = { road: t.roadGeo, props: t.propsGeo, glass: t.glassGeo };
+  const caps = { road: t.roadGeo, props: t.propsGeo, glass: t.glassGeo, bays: t.baysGeo };
   if (!caps.road || !caps.road.pos || caps.road.pos.length / 3 <= 1000) return { err: "no road mesh" };
 
   // nodeAt() rounds every coordinate to three decimals; reproduce it, so the
@@ -217,7 +217,7 @@ function auditProps(t) {
 
   const merged = {};
   let max = 0, worst = null;
-  for (const name of ["props", "glass"]) {
+  for (const name of ["props", "glass", "bays"]) {
     const cap = caps[name];
     if (!cap || !cap.pos || !cap.idx || cap.pos.length / 3 < 30) continue;
     const pos = cap.pos, idx = cap.idx;
@@ -356,7 +356,7 @@ test("the audit still measures: a planted slab and a planted forest crown are fo
     }
     idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
-  const res = auditProps({ ...t, propsGeo: { pos, idx, col }, glassGeo: null });
+  const res = auditProps({ ...t, propsGeo: { pos, idx, col }, glassGeo: null, baysGeo: null });
   assert.ok(res.max >= 0.95 && res.max <= 1.05, `the planted slab should read ~1.0 m; got ${JSON.stringify(res)}`);
   assert.deepEqual(res.worst.color, [1, 0, 1], `the worst offender should be the slab; got ${JSON.stringify(res.worst)}`);
 
@@ -370,7 +370,7 @@ test("the audit still measures: a planted slab and a planted forest crown are fo
   for (const [baseY, radius] of [[1, 2.5], [2, 2]])
     ctx.TrackGeom.addCone(crown, [r3(t.px[k]), roadY + baseY, r3(t.pz[k])], radius, 2, crownColor, 9);
   assert.equal(crown.pos.length / 3, 54, "the positive control uses two real crown tiers");
-  const canopy = auditProps({ ...t, propsGeo: crown, glassGeo: null });
+  const canopy = auditProps({ ...t, propsGeo: crown, glassGeo: null, baysGeo: null });
   ctx.trim(0);
   assert.ok(canopy.max >= 3.90 && canopy.max <= 4.10,
     `the planted crown should read ~4.0 m; got ${JSON.stringify(canopy)}`);
