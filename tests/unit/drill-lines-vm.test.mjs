@@ -128,7 +128,7 @@ test("a fresh launch: the right answer after three cones lifts the stage to silv
   assert.deepEqual(saved(), { best: 1, medal: "bronze", n: 3 });
   assert.equal(LD.answer("late"), true);
   assert.deepEqual(saved(), { best: 2, medal: "silver", n: 3 }, "#14492 R7: silver is stored by the answer, with no further run");
-  assert.equal(host.lastResult().medal, "silver");
+  assert.deepEqual([host.lastResult().medal, host.lastResult().value], ["silver", 2], "StewardDaily reads this value (#14556)");
   assert.equal(doc.getElementById("drill-card-medal").textContent, "SILVER · 2 / 3 · NEW BEST", "the open card shows it");
   assert.equal(doc.getElementById("drill-card-verdict").textContent.split(".")[0], "Right: LATE");
   run.retry();
