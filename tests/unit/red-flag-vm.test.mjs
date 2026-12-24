@@ -245,6 +245,41 @@ for (const flag of ["before", "none", "after"]) {
   });
 }
 
+for (const chat of ["off", "normal"]) {
+  test(`a last lap run again after a red flag is called again, radio ${chat} (#14778)`, async () => {
+    const m = await createGame({ track: "monza", carMeshes: false, search: "?seed=1" });
+    try {
+      const { G, apex: A } = m;
+      await m.race("monza", "day", "dry", { laps: 3 });
+      m.step(60);
+      G.raceRadio.setChat(chat);
+      const player = G.player, L = G.track.total;   // the field stays a lap down: retirement cards would hold the banner
+      const text = m.sandbox.document.getElementById("announce-text");
+      // The plain card, or the engineer's line that stands in for it.
+      const calls = () => chat === "off" ? +(text.textContent === "FINAL LAP") : G.raceRadio.debug().log.filter((l) => l.id === "last").length;
+      const until = (done) => { for (let i = 0; i < 900 && !done(); i++) m.step(1); };
+      // Real frames: only frame() ages the banner, and the second card queues behind the first and the red-flag one.
+      let now = 1000;
+      const untilFrame = (done) => { for (let i = 0; i < 400 && !done(); i++) { now += 50; m.pumpFrame(now); } };
+      A.jump((L - 2) / L, 70, 0);
+      player.lap = 2; player.prog = 2 * L - 2;
+      until(() => calls() === 1);
+      assert.equal(player.lap, 3, "precondition: the leader is on its last lap");
+      assert.equal(calls(), 1, "precondition: the last lap is called the first time");
+      text.textContent = "";
+      assert.equal(G.redFlagRestart(), true);
+      assert.equal(player.lap, 2, "the restart puts the leader back before the last lap");
+      A.go();
+      A.setInput({ throttle: true, steer: 0 });
+      const want = chat === "off" ? 1 : 2;
+      untilFrame(() => player.lap === 3 && calls() === want);
+      A.clearInput();
+      assert.equal(player.lap, 3, "the leader starts the last lap again");
+      assert.equal(calls(), want, "and hears it called again");
+    } finally { m.close(); }
+  });
+}
+
 for (const action of ["automatic restart", "manual restart", "cleared before restart"]) {
   test(`red-flag order snapshot when using ${action} (#5783 H1)`, async () => {
     // Simulate two cars swapping places while braking for the red.
