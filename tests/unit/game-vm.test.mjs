@@ -11,6 +11,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import vmModule from "node:vm";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
 import { calibrate, scaledCap, describeBudget } from "../helpers/load-scaled-budget.mjs";
 
@@ -47,6 +48,42 @@ test("failed automatic race boot releases harness resources", async () => {
     return true;
   });
   assert.equal(process.listenerCount("unhandledRejection"), before);
+});
+
+test("overlapping VMs each record only their own unhandled rejections (#14656)", async () => {
+  const b = await createGame({ carMeshes: false });
+  const turn = () => new Promise((r) => setImmediate(r));
+  const tail = (vm, n) => vm.record.rejections.splice(n);
+  const g0 = g.record.rejections.length, b0 = b.record.rejections.length;
+  const run = (vm, code) => vmModule.runInContext(code, vm.ctx);
+  const both = () => [tail(g, g0), tail(b, b0)];
+  // node:test fails the running test on any unhandled rejection: set its listener aside, keep the two VMs'.
+  const runner = process.listeners("unhandledRejection").filter((l) => l.name !== "onRej");
+  for (const l of runner) process.off("unhandledRejection", l);
+  try {
+    assert.equal(process.listenerCount("unhandledRejection"), 2, "one listener per open VM");
+    run(g, 'void Promise.reject(new Error("from g"))');
+    await turn();
+    assert.deepEqual(both(), [["from g"], []], "an error belongs to the VM it came from");
+    run(b, 'void Promise.reject(new TypeError("from b"))');
+    await turn();
+    assert.deepEqual(both(), [[], ["from b"]]);
+    // A plain value carries no realm, but the VM's own promise does; so does a host error awaited in the VM.
+    run(g, 'void Promise.reject("plain g"); void (async () => { await fetch("x"); })()');
+    await turn();
+    assert.deepEqual(both(), [["plain g", "Failed to fetch (game-vm: no network) x"], []]);
+    // A VM's error crossing a host promise still names its VM.
+    void Promise.reject(run(b, 'new Error("b via host")'));
+    await turn();
+    assert.deepEqual(both(), [[], ["b via host"]]);
+    // No VM on either side: every open VM records it, so it is never lost.
+    void Promise.reject("host plain");
+    await turn();
+    assert.deepEqual(both(), [["host plain"], ["host plain"]]);
+  } finally {
+    b.close();
+    for (const l of runner) process.on("unhandledRejection", l);
+  }
 });
 
 test("nodeAt wraps fractions behind the start line and setPhysics rejects poisoned patches atomically", () => {
