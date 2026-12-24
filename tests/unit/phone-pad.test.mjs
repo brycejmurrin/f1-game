@@ -4480,3 +4480,97 @@ test("a superseded session's heartbeat leaves the health text unchanged (#11562 
     assert.equal(dom.health.textContent, "SENTINEL", "the superseded session's onHealth is ignored");
   } finally { globalThis.setInterval = realSet; if (ctl) ctl.cancel(); }
 });
+
+/* #14661: the pad with real touch lists. A Touch keeps the target it LANDED on; pointer ids are not touch ids. */
+async function touchPad(run) {
+  const previous = { document: globalThis.document, window: globalThis.window };
+  const listeners = {}, glass = new Map();
+  const dom = { gas: fakeEl(), brake: fakeEl(), lookBack: fakeEl(), steer: fakeEl(), stick: fakeEl(), buttons: { navDown: fakeEl() } };
+  for (const el of [dom.gas, dom.brake, dom.lookBack, dom.steer, dom.stick, dom.buttons.navDown]) el.contains = (n) => n === el;
+  const box = (left) => () => ({ left, right: left + 90, top: 0, bottom: 200, width: 90, height: 200 });
+  dom.brake.getBoundingClientRect = box(0); dom.gas.getBoundingClientRect = box(100);
+  globalThis.document = { hidden: false, addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+    elementFromPoint: (x) => (x < 91 ? dom.brake : dom.gas) };
+  globalThis.window = { addEventListener() {} };
+  const fire = (type, ev) => { for (const fn of listeners[type] || []) fn({ type, ...ev }); };
+  const touches = (...skip) => [...glass].filter(([pid]) => !skip.includes(pid)).map(([, target]) => ({ target }));
+  let receive, closed, ctl;
+  const transport = { status: "open", onMessage(f) { receive = f; }, onOpen() {}, onClose(f) { closed = f; }, send() { return true; }, pump() {},
+    close() { this.status = "closed"; if (closed) closed("local"); } };
+  const timers = fakeTimers();
+  const h = { dom, timers, state: () => ctl.state(),
+    pointerdown(pid, el, x = 0) { glass.set(pid, el); el.dispatch("pointerdown", { pointerId: pid, button: 0, clientX: x, clientY: 100 }); },
+    down(pid, el, x) { h.pointerdown(pid, el, x); fire("touchstart", { touches: touches(), changedTouches: [{ target: el }] }); },
+    // The lift reaches the page only as a TouchEvent: its pointerup is lost.
+    lostLift(pid, type = "touchend", ...uncounted) {
+      const target = glass.get(pid); glass.delete(pid);
+      fire(type, { touches: touches(...uncounted), changedTouches: [{ target }] });
+    } };
+  try {
+    ctl = PhonePad.pad(dom, { timers, deps: { rtc: () => transport, prefetchIce: async () => null, normalise: (c) => c, valid: () => true,
+      privateRelay: () => false, swap: async () => ({ ok: true }) } });
+    await ctl.connect("ABC234");
+    receive("event", PhonePadCodec.encodeHello("host", false, true));
+    assert.equal(ctl.setSteeringMode("touch"), true);
+    await run(h);
+  } finally {
+    if (ctl) { ctl.cancel(); ctl.dispose?.(); }
+    for (const [key, old] of Object.entries(previous)) {
+      if (old === undefined) delete globalThis[key]; else globalThis[key] = old;
+    }
+  }
+}
+
+test("#14661: a lost lift releases that control alone while another finger stays down", async () => {
+  for (const type of ["touchend", "touchcancel"]) await touchPad((h) => {
+    h.down(1, h.dom.gas, 120); h.down(2, h.dom.brake, 20); h.down(3, h.dom.lookBack); h.down(4, h.dom.buttons.navDown);
+    assert.deepEqual([h.state().thr, h.state().brk, h.state().held, h.timers.pending()], [1, 1, 1, 1], "precondition: all held");
+    h.lostLift(2, type);
+    assert.deepEqual([h.state().thr, h.state().brk, h.state().held], [1, 0, 1], type + " frees BRAKE only");
+    h.lostLift(3, type);
+    assert.deepEqual([h.state().thr, h.state().held, h.timers.pending()], [1, 0, 1], type + " frees LOOK BACK only");
+    h.lostLift(4, type);
+    assert.deepEqual([h.state().thr, h.timers.pending()], [1, 0], type + " stops the arrow's repeat");
+    h.lostLift(1, type);
+    assert.equal(h.state().thr, 0, "the last finger releases GAS");
+  });
+});
+
+test("#14661: a lost lift centres touch steering and the wheel takes the next press", async () => {
+  await touchPad((h) => {
+    h.down(1, h.dom.gas, 120); h.down(2, h.dom.steer, 10);
+    h.dom.steer.dispatch("pointermove", { pointerId: 2, clientX: 90 });
+    assert.equal(h.state().steer, 1);
+    h.lostLift(2);
+    assert.deepEqual([h.state().steer, h.state().thr], [0, 1]);
+    h.down(3, h.dom.steer, 90);
+    h.dom.steer.dispatch("pointermove", { pointerId: 3, clientX: 10 });
+    assert.equal(h.state().steer, -1, "a new finger owns the wheel");
+  });
+});
+
+test("#14661: a thumb slid from GAS onto BRAKE is matched by the pedal it landed on", async () => {
+  PedalTravel.setButtonProfile("brake", { slide: "ease" });
+  try {
+    await touchPad((h) => {
+      h.down(1, h.dom.gas, 120);
+      h.dom.gas.dispatch("pointermove", { pointerId: 1, clientX: 60, clientY: 100 });
+      assert.equal(h.state().thr, 0); assert.ok(h.state().brk > 0, "precondition: BRAKE took the thumb");
+      h.down(2, h.dom.lookBack); h.lostLift(2);
+      assert.ok(h.state().brk > 0, "the live touch still lists GAS, so BRAKE stays on");
+      h.down(3, h.dom.lookBack); h.lostLift(1);
+      assert.deepEqual([h.state().brk, h.state().held], [0, 1], "the slid thumb's own lost lift frees BRAKE");
+    });
+  } finally { PedalTravel.resetButtonProfile("brake"); }
+});
+
+test("#14661: two fingers on one pedal hold it until both lift, and a new finger is not a lost one", async () => {
+  await touchPad((h) => {
+    h.down(1, h.dom.gas, 120); h.down(2, h.dom.gas, 130); h.down(3, h.dom.lookBack);
+    h.lostLift(1);
+    assert.equal(h.state().thr, 1, "a finger is still on GAS");
+    h.pointerdown(4, h.dom.brake, 20);
+    h.lostLift(2, "touchend", 4);   // a list built before finger 4's touchstart
+    assert.deepEqual([h.state().thr, h.state().brk, h.state().held], [0, 1, 1]);
+  });
+});

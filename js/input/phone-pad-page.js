@@ -372,10 +372,17 @@ const PhonePadPage = (function () {
         try { if (typeof window !== "undefined") window.removeEventListener("deviceorientation", onOrient); } catch (_) { /* advisory */ }
       }
     }
-    const releases = [], pointerReleases = [], touchPointers = new Set();
-    const rememberPointer = e => {
-      if (e.pointerType === "touch") touchPointers.add(e.pointerId);
+    const releases = [], pointerReleases = [];
+    // Touch contacts by the control they LANDED on (js/input/hold-buttons.js `landed`): pointer ids are
+    // not touch ids, but a Touch keeps its landing target for life. `seen`: its touchstart arrived.
+    const touchPointers = new Map();   // pointerId -> { el, seen }
+    const rememberPointer = (e, el) => {
+      if (e.pointerType === "touch") touchPointers.set(e.pointerId, { el, seen: false });
       else touchPointers.delete(e.pointerId);
+    };
+    const touchOn = (list, el) => Array.from(list || []).some(t => el.contains(t.target));
+    const touchSeen = e => {
+      for (const c of touchPointers.values()) c.seen ||= touchOn(e.changedTouches, c.el);
     };
     const releasePointer = e => {
       touchPointers.delete(e.pointerId);
@@ -388,7 +395,7 @@ const PhonePadPage = (function () {
     const releaseAll = (touchOnly) => {
       // No fingers on the glass says nothing about mouse, pen, keyboard or motion input.
       if (touchOnly === true) {
-        for (const pointerId of touchPointers) releasePointer({ pointerId });
+        for (const pointerId of touchPointers.keys()) releasePointer({ pointerId });
         return;
       }
       const clearRoll = roll !== null;
@@ -425,7 +432,6 @@ const PhonePadPage = (function () {
         });
       }
       const start = (e, transfer) => {
-        rememberPointer(e);
         ids.add(e.pointerId);
         el.classList.add("on");
         if (!travel) { on(1); return; }
@@ -448,7 +454,7 @@ const PhonePadPage = (function () {
       const down = (e) => {
         if (e.pointerType === "mouse" && e.button !== 0) return;
         try { el.setPointerCapture(e.pointerId); } catch (err) { /* not a pointer target */ }
-        start(e, false); e.preventDefault();
+        rememberPointer(e, el); start(e, false); e.preventDefault();
       };
       function slide(e) {
         const c = anchors.get(e.pointerId);
@@ -459,7 +465,7 @@ const PhonePadPage = (function () {
             typeof document !== "undefined" && document.elementFromPoint) {
           const hit = document.elementFromPoint(e.clientX, e.clientY);
           if (peer && (hit === peer || peer.contains?.(hit))) {
-            up(e); pedalTargets.get(peer).start(e, true); return;
+            up(e); pedalTargets.get(peer).start(e, true); return;   // touchPointers keeps the landing pedal
           }
         }
         const dx = e.clientX - c.x || 0, dy = e.clientY - c.y || 0;
@@ -524,7 +530,14 @@ const PhonePadPage = (function () {
     if (typeof document !== "undefined") {
       // The last finger up clears pointer holds, including a lost lift.
       // Backgrounding or a window blur clears keyboard holds as well.
-      const allUp = (e) => { if (!e.touches || !e.touches.length) releaseAll(true); };
+      // With a finger still down, a contact whose landing control no live touch belongs to
+      // lost its lift (#14661). One still waiting for its touchstart is new, not lost.
+      const allUp = (e) => {
+        if (!e.touches || !e.touches.length) { releaseAll(true); return; }
+        for (const [pointerId, c] of touchPointers) {
+          if (c.seen && !touchOn(e.touches, c.el)) releasePointer({ pointerId });
+        }
+      };
       const onHide = () => { if (document.hidden) releaseAll(); };
       track(document, "pointerup", releasePointer, true);
       track(document, "pointercancel", releasePointer, true);
@@ -533,8 +546,9 @@ const PhonePadPage = (function () {
         track(window, "pointercancel", releasePointer, true);
         track(window, "blur", releaseAll);
       }
-      // Passive: these only READ touches.length and never preventDefault, so the
+      // Passive: these only READ the touch lists and never preventDefault, so the
       // compositor need not wait on them for every lift (same net as input.js).
+      track(document, "touchstart", touchSeen, { capture: true, passive: true });
       track(document, "touchend", allUp, { capture: true, passive: true });
       track(document, "touchcancel", allUp, { capture: true, passive: true });
       track(document, "visibilitychange", onHide);
@@ -577,7 +591,7 @@ const PhonePadPage = (function () {
       };
       const release = (e) => { if (e && (steeringPointer === null || e.pointerId !== steeringPointer)) return; steeringPointer = null; if (!e) steeringKeys.clear(); keySteer(); };
       releases.push(() => release()); pointerReleases.push(release);
-      dom.steer.addEventListener("pointerdown", (e) => { if ((e.pointerType === "mouse" && e.button !== 0) || steeringMode !== "touch" || steeringPointer !== null) return; rememberPointer(e); steeringPointer = e.pointerId; anchorX = e.clientX; stripW = Math.max(40, dom.steer.getBoundingClientRect().width * 0.4); steer = 0; try { dom.steer.setPointerCapture(e.pointerId); } catch (_) { /* document release fanout still centers steering when capture is refused */ } e.preventDefault(); push(); });
+      dom.steer.addEventListener("pointerdown", (e) => { if ((e.pointerType === "mouse" && e.button !== 0) || steeringMode !== "touch" || steeringPointer !== null) return; rememberPointer(e, dom.steer); steeringPointer = e.pointerId; anchorX = e.clientX; stripW = Math.max(40, dom.steer.getBoundingClientRect().width * 0.4); steer = 0; try { dom.steer.setPointerCapture(e.pointerId); } catch (_) { /* document release fanout still centers steering when capture is refused */ } e.preventDefault(); push(); });
       dom.steer.addEventListener("pointermove", (e) => { if (steeringPointer !== e.pointerId) return; steer = PhonePadCodec.num((e.clientX - anchorX) / stripW, -1, 1); push(false); });
       dom.steer.addEventListener("pointerup", release); dom.steer.addEventListener("pointercancel", release);
       dom.steer.addEventListener("keydown", (e) => { if (steeringMode !== "touch" || !["ArrowLeft", "ArrowRight"].includes(e.key)) return; e.preventDefault(); if (steeringKeys.has(e.key)) return; steeringKeys.add(e.key); steer = e.key === "ArrowLeft" ? -1 : 1; push(); });
@@ -707,7 +721,7 @@ const PhonePadPage = (function () {
         // Track every contact: a second finger's up/leave used to clear `on` and
         // stop the repeater while the first thumb was still down (multi-touch).
         const first = !held.size;
-        rememberPointer(e);
+        rememberPointer(e, el);
         held.add(e.pointerId);
         try { el.setPointerCapture(e.pointerId); } catch (err) { /* document release fanout still stops the repeat */ }
         el.classList.add("on");
@@ -771,7 +785,7 @@ const PhonePadPage = (function () {
       strip.addEventListener("pointerdown", e => {
         if (contact || !available() || (e.pointerType === "mouse" && e.button !== 0)) return;
         e.preventDefault();
-        rememberPointer(e);
+        rememberPointer(e, strip);
         contact = { id: e.pointerId, x: e.clientX, y: e.clientY, shifted: false };
         strip.classList.add("on");
         try { strip.setPointerCapture(e.pointerId); } catch (_) { /* document release still clears the strip */ }
@@ -847,7 +861,7 @@ const PhonePadPage = (function () {
         if (e.button !== 0 || utilityPointer !== null) return;
         e.preventDefault();
         if (!panel.hidden) { hideUtilities(); return; }
-        rememberPointer(e);
+        rememberPointer(e, trigger);
         utilityPointer = e.pointerId; downX = e.clientX; downY = e.clientY; dragged = false;
         open();
         try { trigger.setPointerCapture(e.pointerId); } catch (_) { /* document release still finishes this gesture */ }
@@ -923,7 +937,7 @@ const PhonePadPage = (function () {
       };
       base.addEventListener("pointerdown", (e) => {
         if ((e.pointerType === "mouse" && e.button !== 0) || id !== null) return;
-        rememberPointer(e);
+        rememberPointer(e, base);
         if (keyDir) { keyDir = null; aim(null); }   // a thumb takes over from a held key
         id = e.pointerId;
         try { base.setPointerCapture(e.pointerId); } catch (err) { /* not a pointer target */ }
@@ -1017,7 +1031,7 @@ const PhonePadPage = (function () {
         if (pointer !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
         bounds = base.getBoundingClientRect();
         if (!bounds.width || !bounds.height) return;
-        pointer = e.pointerId; rememberPointer(e);
+        pointer = e.pointerId; rememberPointer(e, base);
         try { base.setPointerCapture(pointer); } catch (_) { /* document release also handles the lift */ }
         aim(e, true);
         e.preventDefault();
