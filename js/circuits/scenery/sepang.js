@@ -336,7 +336,7 @@
         }, emitT1Stand, { required: true });
       }
 
-      // F Grandstand at Turns 7 & 8 — positive rake.
+      // F Grandstand at Turns 7-8 — positive rake.
       // https://www.sepangcircuit.com/f-grandstand
       const emitT7Stand = (stage) => {
         const SHELL = [0.80, 0.81, 0.82];

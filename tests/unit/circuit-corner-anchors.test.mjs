@@ -197,13 +197,13 @@ test("Kyalami runs anticlockwise with the SRO turns, line and infield pits", () 
 });
 
 test("Sepang T5-T6 bank is turn-anchored and the K1 stand is a T1 approach kit", () => {
-  // #5652: bankZones frac 0.330 sat 183 m before T5 with no turn claim; the K1
+  // #5652: bankZones frac 0.330 sat 183 m before the right that is T6, with no turn claim; the K1
   // stand stays at racing 0.058 (moving it floats) and names Turn 1 & 2
   // approach so APPROACH_M covers the 72 m run-up.
   const CF = require("../../tools/track/corner-frames.cjs");
   const { def } = circuit("sepang");
-  assert.ok(def.bankZones.some((b) => b.turn === 5),
-    "T5-T6 sweep bank must use { turn: 5 }, not a bare frac");
+  assert.ok(def.bankZones.some((b) => b.turn === 6),
+    "T5-T6 sweep bank must use { turn: 6 }, not a bare frac");
   const bad = CF.audit(["sepang"]).filter((r) => r.bad).map((r) => `${r.key} ${r.offsetM}m`);
   assert.deepEqual(bad, [], "sepang must have no corner-frame offenders");
 });
