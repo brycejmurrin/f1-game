@@ -101,19 +101,12 @@ const SunsetProgress = (function () {
 
   /** Solo-only gating: the arc runs only when the setting is on, the session
    * starts at dusk, and it is a solo race (no VS FRIEND room, no time trial,
-   * no replay: a replay re-renders at whatever lighting the frame holds, so it
-   * passes replay and never drives the arc). Every fixed time of day is untouched. */
+   * no replay or qualifying: a replay re-renders at whatever lighting the frame
+   * holds; qualifying stays at plain dusk while the stored pick is kept —
+   * #14560). Every fixed time of day is untouched. */
   function applies(o) {
     const s = o || {};
-    return !!s.enabled && s.tod === "dusk" && !s.netRoom && !s.timeTrial && !s.replay;
-  }
-
-  /** Qualifying holds the stored SUNSET → NIGHT pick at plain dusk for the whole
-   * session; the race after still runs the arc (#14560). Friend quali sets
-   * session "quali" on DRIVE the same as solo (openQuali clears garageBuild.friend
-   * so applies() takes the solo arc path). */
-  function qualiArcHold(G) {
-    return G.session === "quali";
+    return !!s.enabled && s.tod === "dusk" && !s.netRoom && !s.timeTrial && !s.replay && !s.qualifying;
   }
 
   /* The race driver (Atmosphere hands it its body and _ltBaseInto). apply() resolves the
@@ -134,9 +127,7 @@ const SunsetProgress = (function () {
     };
     const arcT = () => {   // 0 outside a race: a menu or flyby never reads the last race's distance
       const p = G.player, tr = G.track;
-      if (!(racing() && p && tr && tr.total > 0)) return 0;
-      if (qualiArcHold(G)) return 0;
-      return progress(Math.max(0, +p.prog || 0) / tr.total, G.lapsTarget);
+      return racing() && p && tr && tr.total > 0 ? progress(Math.max(0, +p.prog || 0) / tr.total, G.lapsTarget) : 0;
     };
     function write(t) {
       const b = blend(st.dusk, st.night, t), f = G.frame, s = G.frameSky;
@@ -153,7 +144,7 @@ const SunsetProgress = (function () {
     }
     function apply() {
       const np = G.netPlay, rr = G.realRace;
-      if (!applies({ enabled: true, tod: G.raceTimeOfDay, netRoom: !!deps.room?.friend || !!(np && np.active()), timeTrial: !!G.timeTrial, replay: !!(rr && rr.isActive()) })) return false;
+      if (!applies({ enabled: true, tod: G.raceTimeOfDay, netRoom: !!deps.room?.friend || !!(np && np.active()), timeTrial: !!G.timeTrial, replay: !!(rr && rr.isActive()), qualifying: G.session === "quali" })) return false;
       const key = G.track.def.id + "|" + G.raceWeather;
       if (!nightCache || nightCache.key !== key || !racing()) {
         const tod = (v) => { G.raceTimeOfDay = v; };   // the night pass runs the body as a night session
@@ -171,6 +162,6 @@ const SunsetProgress = (function () {
 
   return Object.freeze({
     TIME_ID, LABEL, STORE_KEY, NIGHT_AT, DUSK_SUN_Y, NIGHT_SUN_Y, SWITCH_ON_SUN_Y, SWITCH_OFF_SUN_Y, FIELDS,
-    progress, sunY, switchOnT, floodsOn, floodsAt, shadowLen, blend, applies, qualiArcHold, drive,
+    progress, sunY, switchOnT, floodsOn, floodsAt, shadowLen, blend, applies, drive,
   });
 })();
