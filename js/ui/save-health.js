@@ -172,8 +172,8 @@ const SaveHealth = (function () {
           confirmation.appendChild(node(doc, "p", "Replace this slot's current progress (" + (token.currentDamaged ? "damaged; it cannot be kept as a restore point" : token.current ? token.current.year + ", round " + (token.current.round + 1) : "empty") + ") with " + token.point.year + ", round " + (token.point.round + 1) + "?"));
           const accept = node(doc, "button", "RESTORE THIS POINT"), cancel = node(doc, "button", "CANCEL"); accept.type = cancel.type = "button"; accept.className = cancel.className = "sel-chip";
           accept.onclick = async () => {
-            if (revision !== historyRevision || accept.disabled) return;
-            accept.disabled = cancel.disabled = choice.disabled = show.disabled = true;
+            if (revision !== historyRevision || isBusy(accept)) return;
+            setBusy(accept, true); cancel.disabled = choice.disabled = show.disabled = true;
             let r;
             try { r = await (opts.restore ? opts.restore(accept, () => api.restore(token)) : api.restore(token)); }
             catch (_) { r = { ok: false, durable: false, reason: "restore unavailable" }; }

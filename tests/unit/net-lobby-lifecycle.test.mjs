@@ -4514,3 +4514,25 @@ test("a room that fills up keeps focus on INVITE ANOTHER, which then opens nothi
     assert.equal(h.elements.get("vs-room").hidden, false, "the room stays up");
   } finally { h.lobby.cancel(); }
 });
+
+test("a refused START press asks for no tilt permission, an accepted one asks once (#14856)", async () => {
+  const { h, made } = await connectedHost({ prepare: focusableRoom });
+  const start = h.elements.get("vs-start");
+  let tilts = 0;
+  h.G.getSteerMode = () => "tilt";
+  h.G.enableTilt = () => { tilts++; };
+  h.G.startRace = () => new Promise(() => {});
+  h.G.netPlay = { start: () => ({ ok: true }), hostStart() {} };
+  try {
+    made[0].deliver("hello", { team: "beta", driver: 0 });
+    h.elements.get("vsfriend").hidden = false;
+    assert.equal(start.onclick(), false, "nobody is ready");
+    assert.equal(tilts, 0, "a refused press asks for no tilt");
+    made[0].deliver("ready", { ready: true, revision: made[0].sent.filter((m) => m.t === "settings").at(-1)?.d.revision ?? 0 });
+    h.lobby.setReady(true);
+    assert.equal(start.onclick(), true);
+    assert.equal(tilts, 1, "the press that starts the race asks");
+    assert.equal(start.onclick(), false, "already starting");
+    assert.equal(tilts, 1, "a press while starting asks for no tilt");
+  } finally { h.lobby.cancel(); }
+});

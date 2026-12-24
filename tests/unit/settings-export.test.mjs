@@ -2199,7 +2199,8 @@ function protectionUI(storage) {
   const b = boot({ globals: { document: dom.document, navigator: { storage } } });
   b.SettingsExport.create(b.G);
   const row = b.SettingsExport.careerRow();
-  return { button: row.children[2], status: row.children[3] };
+  dom.body.append(row);
+  return { button: row.children[2], status: row.children[3], dom };
 }
 
 test("save protection only requests persistence on a click and reports the actual grant", async () => {
@@ -2214,9 +2215,32 @@ test("save protection only requests persistence on a click and reports the actua
   assert.equal(button.disabled, false, "a denied request must not claim protection");
   assert.match(status.textContent, /not enabled/);
   button.click(); await new Promise(setImmediate);
-  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute("aria-disabled"), "true");
   assert.match(status.textContent, /protection is enabled/);
   assert.match(status.textContent, /Clearing site data still removes saves/);
+});
+
+test("PROTECT LOCAL SAVES: the pressed button keeps focus while asking and once granted, and ignores more presses (#14856)", async () => {
+  let answer, requests = 0;
+  const { button, dom } = protectionUI({ persisted: async () => false,
+    persist: () => { requests++; return new Promise(resolve => { answer = resolve; }); } });
+  await new Promise(setImmediate);
+  const focused = () => { assert.ok(!button.disabled, "native disabled drops keyboard focus"); assert.equal(dom.document.activeElement, button); };
+  button.focus(); button.click();
+  focused();
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  button.click();
+  assert.equal(requests, 1, "a second press while busy asks nothing");
+  answer(false); await new Promise(setImmediate);
+  focused();
+  assert.equal(button.getAttribute("aria-disabled"), null, "a refusal can be retried");
+  button.click(); answer(true); await new Promise(setImmediate);
+  focused();
+  assert.equal(button.textContent, "LOCAL SAVES PROTECTED");
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  assert.equal(button.style.cursor, "default", "granted is final, not in progress");
+  button.click();
+  assert.equal(requests, 2, "nothing left to ask once protected");
 });
 
 test("unsupported and rejected persistence APIs retain an actionable backup reminder", async () => {
@@ -2226,7 +2250,9 @@ test("unsupported and rejected persistence APIs retain an actionable backup remi
   const broken = protectionUI({ persisted() { throw Error("blocked"); }, persist() { throw Error("blocked"); } });
   await Promise.resolve();
   assert.equal(broken.button.disabled, false);
+  assert.equal(broken.button.getAttribute("aria-disabled"), null, "a failed check leaves the button usable");
   broken.button.click(); await Promise.resolve();
+  assert.equal(broken.button.getAttribute("aria-disabled"), null);
   assert.match(broken.status.textContent, /could not be confirmed/);
   assert.match(broken.status.textContent, /separate backup/);
 });
