@@ -627,10 +627,14 @@ const DataHub = (function () {
   function footer(id, st) {
     const split = st.node?.classList?.contains?.("dh-split") ? st.node : null;
     const host = split || contentEl;
+    const shown = st.status !== "loading" && st.status !== "unavailable";
+    // Still dated: change the words alone, so a focused source link keeps its focus.
+    const old = split && shown && Array.from(split.children).find((n) => n.classList?.contains?.("dh-footnote"));
+    if (old) { old.textContent = footnote(st.dataAt || st.at, st.offlineCopy).textContent; return; }
     if (split) Array.from(split.children).forEach(function (n) {   // a revisit's old footer
       if (n.classList?.contains?.("dh-footnote") || n.dataset?.feed) split.removeChild(n);
     });
-    if (st.status === "loading" || st.status === "unavailable") return;
+    if (!shown) return;
     host.appendChild(footnote(st.dataAt || st.at, st.offlineCopy));
     host.appendChild(sourceLine(id));
   }

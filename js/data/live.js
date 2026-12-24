@@ -180,7 +180,7 @@ const DataLive = (function () {
         // Session lists still loading have no batch yet: wait for the one they lead to.
         let latest = null, listsDone = () => {};
         const settleOn = (work) => { latest = Promise.resolve(work); listsDone(); listsDone = () => {}; };
-        const render = (meta) => { settleOn(renderLiveBody(meta, leftPane, rightPane, report)); };
+        const render = (meta) => { settleOn(renderLiveBody(meta, leftPane, rightPane, report, wrap)); };
         // The session list is loading or failed: neither says the session has no live timing (#14533).
         let waiting = null;
         const showLoading = () => {
@@ -226,7 +226,7 @@ const DataLive = (function () {
       return rightPane;
     }
 
-    function renderLiveBody(meta, leftPane, rightPane, report) {
+    function renderLiveBody(meta, leftPane, rightPane, report, wrap) {
       clearLiveBody(leftPane, rightPane);
       if (!meta || meta.sessionKey == null) { rightPane.appendChild(emptyMsg(NO_LIVE_MSG)); report("empty"); return; }
 
@@ -333,7 +333,8 @@ const DataLive = (function () {
             if (hadData && dataEl.firstChild) dataEl.insertBefore(failure, dataEl.firstChild);
             else dataEl.appendChild(failure);
             dataEl.setAttribute("data-state", hadData ? "stale" : "failed");
-            if (!hadData) report("unavailable");   // else the last update stays up, under its own date
+            if (hadData) { if (onOutcome) onOutcome(wrap); }   // the last update stays up: only its age moves on
+            else report("unavailable");
             if (gate) {
               liveOpts.auto = false;
               autoBtn.classList.remove("active");

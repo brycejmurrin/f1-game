@@ -1477,9 +1477,14 @@ test("LIVE: a refresh dates the footnote by the data on screen and never detache
   };
   await refresh();
   assert.equal(footText(h), "updated just now", "a fresh batch is new data");
-  Object.assign(h.api, { livePositions: fail, liveIntervals: fail });
+  const link = split.children.at(-1);
+  Object.assign(h.api, { livePositions: fail, liveIntervals: fail, liveWeather: fail, sessionDrivers: fail });
   await refresh();
-  assert.equal(footText(h), "updated 2m ago", "weather alone does not make the classification new");
+  assert.equal(footText(h), "updated 2m ago", "a refresh that failed outright ages the data on screen");
+  assert.equal(split.children.at(-1), link, "the source links are not rebuilt under the player's focus");
+  Object.assign(h.api, { liveWeather, sessionDrivers });
+  await refresh();
+  assert.equal(footText(h), "updated 4m ago", "weather alone does not make the classification new");
   Object.assign(h.api, { liveWeather: fail, sessionDrivers: fail });
   await refresh();
   assert.doesNotMatch(footText(h), /just now/, "a failed refresh keeps the last update's date");
