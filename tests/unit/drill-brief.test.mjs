@@ -89,6 +89,7 @@ function loadHost() {
   reg.define({ id: "brief-probe", lesson: "aero", title: "Probe", begin: () => true,
     variants: [{ id: "a", label: "A" }, { id: "b", label: "B" }],
     brief: { title: "Probe", goal: "Do it.", steps: ["One."], scoring: "Points.", tiers: { bronze: "1", silver: "2", gold: "3" }, variants: { b: "Run B." } },
+    classes: { F3: { medals: { bronze: 7, silver: 8, gold: 9 }, tiers: { bronze: "F3 seven", silver: "F3 eight", gold: "F3 nine" } } },
     setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" } });
   const log = [];
   let goal = "none";
@@ -133,6 +134,29 @@ test("a LEARN door launch: brief() stays pending until START, one shared promise
   assert.equal(card.isConnected, false);
   assert.equal(host.state().brief, null);
   assert.equal(await a.brief(), true, "read once: a RESTART starts at once");
+});
+
+test("the card shows the picked class's tier lines, at the start and from the HOW TO chip; F1 keeps the drill's own (#14699)", async () => {
+  for (const [cls, own] of [["F3", true], ["GT", false], [undefined, false]]) {
+    const { reg, host, dom, G } = loadHost(), make = dom.document.createElement;
+    let words = "";   // mini-dom keeps no text nodes: record the strings each card appends
+    dom.document.createElement = (tag) => {
+      const e = make(tag), append = e.append;
+      e.append = (...kids) => { words += kids.filter((k) => typeof k === "string").join(" "); append(...kids); };
+      return e;
+    };
+    G.player = { tyreBaseMods: cls ? { drive: { id: cls } } : {} };
+    reg.armBrief(true); host.launch("brief-probe"); reg.armBrief(false);
+    const go = host.active().brief();
+    assert.equal(words.includes("F3 nine"), own, "start, " + cls);
+    words = "";
+    dom.document.getElementById("drill-brief-start").click();
+    await go;
+    host.begin();
+    dom.document.getElementById("drill-brief-chip").click();
+    assert.equal(host.state().brief, "howto");
+    assert.equal(words.includes("F3 nine"), own, "how to, " + cls);
+  }
 });
 
 test("BACK resolves false; end() while the card is up resolves the start false", async () => {

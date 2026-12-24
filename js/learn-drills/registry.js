@@ -14,7 +14,8 @@
    the lesson with {type:"apex-learn-result"} posted into it (#6559 step 2, #7039). `variants` ([{id, label, cta?,
    dirtyAir?}], the first is the default) are runs of one drill scored and saved apart: the card's NEXT button is
    rerun(next id), which applies the variant's dirtyAir and retries in place (#6559 step 5, A6). `medals` is a tier
-   object or a pure (r, history) function, history this launch's earlier results (#6559 §1a). `vary(G, variant)`
+   object or a pure (r, history) function, history this launch's earlier results (#6559 §1a). `classes` (optional) is
+   forCar()'s row per car class: its own medals and tier lines (#14699). `vary(G, variant)`
    (optional) sets the drill-scoped knob a variant names (the Dive Test's pitch scale) at launch and on every rerun();
    stage()'s undo puts it back.
    `reps: {n, next?(G, port), pick?}` (optional, n ≥ 2) makes one run n goal events: each rep is scored on its own
@@ -56,10 +57,11 @@ const DrillRegistry = (function () {
   }
 
   /** The drill as the picked car runs it: `classes` ({F3: {medals, tiers}}) swaps the medal cutoffs and the brief's
-   *  tier lines where F1's are out of that class's reach (#14699). F1, and a class with no row, keep the drill's own. */
+   *  tier lines where F1's are out of that class's reach (#14699). F1, and a class with no row, keep the drill's own.
+   *  carClass keys that class's own saved best: its scores do not compare with F1's. */
   function forCar(G, d) {
-    const c = d.classes?.[G.player?.tyreBaseMods?.drive?.id];
-    return c ? { ...d, medals: c.medals, brief: { ...d.brief, tiers: c.tiers } } : d;
+    const carClass = G.player?.tyreBaseMods?.drive?.id, c = d.classes?.[carClass];
+    return c ? { ...d, carClass, medals: c.medals, brief: { ...d.brief, tiers: c.tiers } } : d;
   }
 
   function define(desc) {
@@ -398,7 +400,7 @@ const DrillRegistry = (function () {
       const r = { id: d.id, variant: a.variant, title: d.title || d.id, attempt: ++a.attempt, ...scored };
       r.medal = typeof d.medals === "function" ? d.medals(r, a.history.slice()) : DrillCard.medalOf(r, d.medals);
       a.history.push(r);
-      const saved = DrillCard.record(G.store, d.id + "|" + r.variant, r);
+      const saved = DrillCard.record(G.store, d.id + "|" + r.variant + (d.carClass ? "@" + d.carClass : ""), r);
       r.best = saved.row ? saved.row.best : undefined;
       r.improved = saved.improved;
       a.result = lastResult = r;

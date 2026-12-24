@@ -1223,9 +1223,9 @@ function careerFitted(teamId) {
 // builds in the existing parts namespace, including garage export and reset.
 // classOn() (below) keeps Time Trial, championships, daily and netplay on the F1 set. friend: startRace({friend}) to the next start or quit (netPlay is active only after the build, #14495).
 const garageBuild = { model: "", grid: null, friend: false, prepare() {
-  this.grid?.release();
-  this.grid = player?.tyreBaseMods?.drive && !duelOn() && ["aero", "wake", undefined].includes(drills?.active()?.id) ?
-    raceModel()?.series?.start(cars, player, isChampionship() || !!drills?.active(), isTimeTrial()) : null;
+  const d = drills?.active(); this.grid?.release();
+  this.grid = player?.tyreBaseMods?.drive && !duelOn() && (!d || /aero|wake/.test(d.id)) ?
+    raceModel()?.series?.start(cars, player, isChampionship() || !!d, isTimeTrial()) : null;
 } };
 function partsOwner(teamId) {
   return (garageBuild.model && Teams.LIST[teamIdx]?.id === teamId && classOn() ? garageBuild.model + "_" : "") + teamId;
