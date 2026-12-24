@@ -1001,6 +1001,7 @@ const RaceControl = (function () {
     return {
       update, apply, reset, snapshot, load, setEnabled, otEnabled, otDetectOpen, lowGrip, stepGrip, info, hold,
       get level() { return st.caution.level; },
+      get sector() { return st.caution.sector; },
       get restartQueued() { return st.restartWanted; },
       takeRestart, clearHold, rewound,
       get enabled() { return enabled; },
@@ -1106,7 +1107,7 @@ const RaceControl = (function () {
   // of a car on track, by level. `cap` is the speed cap as a fraction of vTop
   // (0 = none); `queue` caps through scQueueFrac's SC train instead; `hold` keeps
   // an AI in its place behind the car ahead (holdCap). game.js updateCar reads it.
-  // Per level GREEN, YELLOW (local, no cap), VSC (a flat 0.6·vTop() cap, no delta: docs/PHYSICS.md), SC (the queue), RED (walking pace: every fade stays finite).
+  // Per level GREEN, YELLOW (local, no cap; its hold is per sector, so game.js asks aiYellowHold), VSC (a flat 0.6·vTop() cap, no delta: docs/PHYSICS.md), SC (the queue), RED (walking pace: every fade stays finite).
   const rule = (cap, queue, hold) => Object.freeze({ cap, queue, hold });
   const CAR_RULE = Object.freeze([rule(0, false, false), rule(0, false, false), rule(0.6, false, true), rule(0, true, true), rule(0.02, false, false)]);
   function carRule(level) { return CAR_RULE[level] || CAR_RULE[LEVEL.GREEN]; }
@@ -1178,7 +1179,10 @@ const RaceControl = (function () {
   // pass (`fair`: finished, retired, pitting, stricken) is looked past to the
   // next one. Infinity = no car to hold behind.
   const HOLD_M = 12;
-  function holdCap(c, ranked, fair) {
+  // `dec` (a local yellow, which has no delta cap to bound the closing speed): beyond HOLD_M, the speed
+  // full braking brings down to the car ahead's where it is now. At equal pace the corner asks for that
+  // much anyway, so it binds only behind a slow car. 0 = no approach limit.
+  function holdCap(c, ranked, fair, dec) {
     // Unlapping (#13593): a car a lap down may pass the queue; lead-lap cars
     // look past those lapped cars so the train stays closed.
     const leader = ranked && ranked[0];
@@ -1188,9 +1192,9 @@ const RaceControl = (function () {
     for (let j = i - 1; j >= 0; j--) {
       const o = ranked[j];
       if (isOut(o) || (fair && fair(o)) || (scLive.unlap && lappedOf(o, leader))) continue;
-      const gap = snapProg(o) - c.prog;
-      if (!(gap < HOLD_M)) return Infinity;
-      return Math.max(0, (snapSpeed(o) || 0) * (gap < HOLD_M / 2 ? 0.9 : 1));
+      const gap = snapProg(o) - c.prog, v = snapSpeed(o) || 0;
+      return gap < HOLD_M ? Math.max(0, v * (gap < HOLD_M / 2 ? 0.9 : 1))
+        : dec ? Math.sqrt(v * v + 2 * dec * gap) : Infinity;
     }
     return Infinity;
   }

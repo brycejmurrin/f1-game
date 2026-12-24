@@ -707,13 +707,11 @@ const postLim = { r: 0, l: 0, minOut: 0, side: 0 };   // Tracks.postLimits' reus
 const stricken = (o) => incidentSim.owns(o) || (o.rescueT || 0) > 0.25 || (!!o.offroad && (o.offT || 0) > 0.5)
   || (!(o.pitState && o.pitState !== "none") && (o.speed || 0) < vTop() * 0.05);
 const cautionFair = (o) => SportingRegs.exempt(o) || stricken(o);   // a car it is legal to pass under a caution
-// LOCAL YELLOW, AI side (#10300 A5): no pass, attack or Overtake in the yellow sector but on a cautionFair car;
-// info() allocates, so one read per raceT; a sector < 0 holds everywhere.
-const _ylw = { t: NaN, sec: -1 };
-function yellowSector() { if (_ylw.t !== raceT) { _ylw.t = raceT; _ylw.sec = raceCtl.info().sector; } return _ylw.sec; }
+// LOCAL YELLOW (#10300 A5; with o null it also tells the player's yellowWatch it is in the sector): no AI pass, attack or Overtake in the yellow sector but on a cautionFair car;
+// a sector < 0 holds everywhere.
 function aiYellowHold(c, o) {
   if (raceCtl.level !== FLAG.YELLOW || (o && cautionFair(o))) return false;
-  const sec = yellowSector();
+  const sec = raceCtl.sector;
   return sec < 0 || sectorAt(c.s) === sec;
 }
 // Local yellow (#10588 C2): warn, then +5 s if the place is not given back.
@@ -767,8 +765,7 @@ function syncRedOrder() {
 function updateCaution(dt) {
   raceCtl.update(dt); syncRedOrder();
   if (state !== "race" || !player || player.retired || isPractice() || isQuali() || realRace.owns(player)) return;
-  const sec = raceCtl.level === FLAG.YELLOW ? yellowSector() : -2;
-  yellowPassCall(yellowWatch.tick(player, ranked, sec === -1 || (sec >= 0 && sectorAt(player.s) === sec), dt));
+  yellowPassCall(yellowWatch.tick(player, ranked, aiYellowHold(player, null), dt));
 }
 function applyCaution(d) { const applied = raceCtl.apply(d); if (applied) syncRedOrder(); return applied; }
 function cautionInfo() { const i = raceCtl.info(), w = scWatch.info(), y = yellowWatch.info(), u = w.owed > 0 ? w : y; i.owed = u.owed; i.owedT = u.t; i.owedCode = u.code; return i; }   // + the give-back window (hud.js flag chip; a local yellow uses the same chip)
@@ -5091,9 +5088,10 @@ function updateCar(c, dt, ranked) {
       ? RaceControl.scQueueFrac(c, cars, track.total, ranked[0], vTop(), pits.outsideQueue) : rule.cap));
     // …and an AI car holds its place behind the car ahead (RaceControl.holdCap):
     // the cap alone let cars on different lines drive past each other.
-    if (rule.hold && !c.human && !(c.pitState && c.pitState !== "none")) {
-      const h = RaceControl.holdCap(c, ranked, cautionFair);
-      if (h < cautionV) cautionV = vmax = h;
+    const road = (c.pitState || "none") === "none";   // a LOCAL YELLOW holds too, in its own sector and with no cap of its own (#14645)
+    if (rule.hold && !c.human && road || !c.human && road && aiYellowHold(c, null)) {
+      const h = RaceControl.holdCap(c, ranked, cautionFair, rule.hold ? 0 : BRAKE);
+      if (h < (cautionV < 0 ? c.speed : cautionV)) vmax = Math.min(vmax, cautionV = h);
     }
   }
 
@@ -5323,7 +5321,7 @@ function updateCar(c, dt, ranked) {
   // function. Driving the car to measure it does not work — full lock at 78 m/s
   // puts it 30 m into a field, which closes the flaps and measures nothing.
   c._vmaxNow = vmax;
-  if (state === "race" && cautionLevel() < FLAG.VSC && !pits.inLane(c)) AiDrive.paceSample(paceRef(), Math.floor(c.s / track.total * track.n) % track.n, c, vmax, !blocker || blockerGap > 30, dt);
+  if (state === "race" && cautionV < 0 && !pits.inLane(c)) AiDrive.paceSample(paceRef(), Math.floor(c.s / track.total * track.n) % track.n, c, vmax, !blocker || blockerGap > 30, dt);
 
   // --- gearbox (player) ---
   // accelCeil: the speed a car ABOVE it is bled toward (never a teleport) and
@@ -5762,7 +5760,7 @@ function updateCarLongitudinal(c, dt, S) {
   // job (PitLane only latches `box` once the car is genuinely slow there), so
   // this holds rather than decelerates.
   if (c.pitState === "box") c.speed = 0;
-  if (cautionV >= 0 && c.speed > cautionV) c.speed = Math.max(cautionV, c.speed - BRAKE * CAUTION_BRAKE * dt);
+  if (cautionV >= 0 && c.speed > cautionV) c.speed = Math.max(cautionV, c.speed - BRAKE * (raceCtl.level > FLAG.YELLOW ? CAUTION_BRAKE : 1) * dt);
   // Flat / climb: bleed leftover overspeed toward the 6 % margin. Skip on a
   // real descent so gravity-kept ERS/X speed survives the hill.
   if (state === "race" && c.speed > vmax * 1.06 && slopeSin >= -0.03) {
