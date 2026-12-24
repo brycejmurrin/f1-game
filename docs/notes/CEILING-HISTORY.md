@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-24 — PR (cursor/pitwall-same-stop-announce-14622): 14622 wet replan same-stop announcement regression
+
+`(tree) assertPins` 8925 → **8926** (+1). Booked: one regression loop in `tests/unit/ai-pitwall.test.mjs` for silent 8→8 wet replan.
+`(tree) assertPinsAll` 11599 → **11600** (+1). Same test block.
+Fragment: `ratchets.d/cursor--pitwall-same-stop-announce-14622.json`.
+
 ## 2026-12-24 — PR (cursor/driving-line-wet-grip-14523): driving line wet grip (#14523): WET_GRIP on the existing grip field
 
 `js/game.js codeLines` 5675 → **5677** (+2). Within the 20-line absorb: `drivingLineApi` reads stepped wetness and `TyreModel.weatherGrip`.
