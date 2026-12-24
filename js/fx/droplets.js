@@ -41,16 +41,23 @@ const Droplets = (function () {
   let _waterWords = null;
   let _waterOn = false, _waterStrength = 0, _waterAcc = 1, _lightRevision = -1;
   let _light = null;
-  // APEX lensWaterHi (#7919 m5b): 1 once a desktop TLX boot says the key is on. 0 is not cached, so a
-  // renderer that is not installed yet cannot pin the field off for the rest of the session.
-  let _lensHi = 0;
+  // APEX lensWaterHi (#7919 m5b): memoise the desktop TLX answer while the store rev is stable. Until the
+  // renderer is installed (apexTier), nothing is cached so a late boot cannot pin OFF for the session (#14662).
+  let _lensHi = null, _lensHiRev = -1, _lensHiRawRev = -1;
   function _lensOn() {
-    if (_lensHi) return 1;
+    let st = null;
+    try { st = GameStore.store; } catch (_) { /* no store */ }
+    if (_lensHi !== null && st && st.rev === _lensHiRev && st.rawRev === _lensHiRawRev) return _lensHi;
+    _lensHi = null;
     try {
       const g = GLX;
-      if (g.apexTier === true && !g.isMobile && GfxQuality.feature("lensWaterHi")) _lensHi = 1;
-    } catch (_) { /* off: no store, no renderer, or the key is absent */ }
-    return _lensHi;
+      if (g.apexTier !== true || g.isMobile) return 0;
+      const on = GfxQuality.feature("lensWaterHi") ? 1 : 0;
+      _lensHi = on;
+      _lensHiRev = st ? st.rev : 0;
+      _lensHiRawRev = st ? st.rawRev : 0;
+      return on;
+    } catch (_) { return 0; }
   }
   function _waterLevel(helmet) {
     // Only the Three final resolves consume this field; other backends keep the lit surface overlay.
