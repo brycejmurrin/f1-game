@@ -394,7 +394,7 @@ test("game.js wiring source pins: gesture events, hidden-tab start pause, comfor
   for (const [e, want, why] of cases) assert.equal(isActivation(e), want, why);
   assert.match(g, /for \(const t of GESTURE_EVTS\) document\.addEventListener\(t, onFirstGesture, true\);/);
   const body = g.slice(g.indexOf("async function startRaceBody()"), g.indexOf("const sessionEntry = SessionEntry.create();"));
-  assert.match(body, /if \(document\.hidden && !garageBuild\.friend && !netPlay\.active\(\)\) setPaused\(true, "hidden-tab"\);\n\}\s*$/, "the hidden check is the LAST thing, after the audio starts it stops; a friend race runs on (#14809)");
+  assert.match(body, /if \(document\.hidden\) garageBuild\.starting\(\) \|\| netPlay\.active\(\) \? platformSession\.syncNetPump\(\) : setPaused\(true, "hidden-tab"\);\n\}\s*$/, "the hidden check is the LAST thing, after the audio starts it stops; a friend race runs on (#14809)");
   // setPaused's stop/restart of engine, music and rain is driven for real in the game VM below (#13998 m3).
   assert.match(g, /go\.addEventListener\("animationend", qGoShakeEnd, \{ once: true \}\)/, "one named handler, not a closure per rejected press");
   assert.match(g, /function tiltSay\(msg\) \{ els\.audiostate\.textContent = msg; if \(msg\) announce\(/, "tilt fallbacks reach the banner, not only the title line");

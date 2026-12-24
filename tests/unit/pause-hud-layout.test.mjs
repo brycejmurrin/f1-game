@@ -418,6 +418,87 @@ test("a friend race that starts while the app is hidden is not paused; a solo on
   } finally { g.close(); }
 });
 
+test("a friend race that starts in a hidden tab is ticked until the app returns or leaves (#14834)", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const G = g.G, sb = g.sandbox, doc = sb.document;
+    // Read the net timers alone: every other interval keeps the sandbox's own queue.
+    const live = new Map(), realSet = sb.setInterval, realClear = sb.clearInterval;
+    sb.setInterval = (fn, ms, ...a) => { const id = realSet(fn, ms, ...a); live.set(id, fn); return id; };
+    sb.clearInterval = (id) => { live.delete(id); realClear(id); };
+    let ticks = 0, active = false;
+    G.netPlay.active = () => active; G.netPlay.tick = () => { if (active) ticks++; };
+    const fire = () => { ticks = 0; for (const fn of [...live.values()]) fn(); return ticks; };
+    const start = async () => {
+      active = false; doc.hidden = true;                      // hidden during the build: no visibilitychange follows
+      await G.startRace({ friend: true, live: () => true });
+      assert.equal(G.paused, false);
+      active = true;                                          // js/net/lobby.js finishStart: NetPlay.start()
+    };
+    await start();
+    assert.equal(fire(), 1, "one pump ticks NetPlay while the tab stays hidden");
+    assert.equal(fire(), 1, "and keeps ticking it");
+    doc.dispatchEvent({ type: "visibilitychange" });
+    assert.equal(fire(), 1, "a second hidden event replaces the timer, it does not add one");
+    doc.hidden = false; doc.dispatchEvent({ type: "visibilitychange" });
+    assert.equal(fire(), 0, "back on screen: requestAnimationFrame ticks it again");
+    active = false; G.quitToMenu();
+    await start();
+    assert.equal(fire(), 1);
+    sb.dispatchEvent({ type: "pagehide" });
+    assert.equal(fire(), 0, "pagehide stops it");
+  } finally { g.close(); }
+});
+
+test("a friend build whose room emptied is a solo race: hiding the app pauses its countdown (#14834)", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const G = g.G, doc = g.sandbox.document;
+    let guests = 1;
+    const room = { friend: true, live: () => guests > 0 };    // js/net/lobby.js passes sessions.size > 0
+    await G.startRace(room);
+    doc.hidden = true; doc.dispatchEvent({ type: "visibilitychange" });
+    assert.equal(G.paused, false, "the rival is still in the room");
+    doc.hidden = false; doc.dispatchEvent({ type: "visibilitychange" });
+    guests = 0;
+    doc.hidden = true; doc.dispatchEvent({ type: "visibilitychange" });
+    assert.equal(G.state, "count");
+    assert.equal(G.paused, true, "everyone left: hiding pauses it");
+    G.quitToMenu();
+    await G.startRace(room);
+    assert.equal(G.paused, true, "emptied and hidden before the build ended: paused at the grid");
+  } finally { g.close(); }
+});
+
+test("an online race that ends under the pause closes GARAGE ENTER & LEAVE and the Spotify player (#14834)", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  for (const which of ["garrival", "garrival preview", "spotifypanel"]) {
+    const g = await createGame({ track: "monza", carMeshes: false });
+    try {
+      const G = g.G, sb = g.sandbox, $ = (id) => sb.document.getElementById(id);
+      await g.race("monza", "day", "dry", { laps: 3 });
+      g.step(30);
+      $("pausebtn").onclick();
+      const id = which.split(" ")[0];
+      if (id === "garrival") {
+        await $("pm-garrival").onclick();
+        for (let i = 0; i < 20 && $("garrival").hidden; i++) await new Promise((r) => setImmediate(r));
+        if (which !== id) { $("ga-preview-out").onclick(); assert.equal($("ga-preview-stop").hidden, false, "precondition: a preview is running"); }
+      } else vm.runInContext("SpotifyMusic", sb).openPanel(true);
+      assert.equal($(id).hidden, false, `precondition: ${which} is open over the pause`);
+      G.netPlay.active = () => true;                          // the race ran on, and the host's RESULT ends it
+      G.endRace();
+      assert.equal(G.state, "results");
+      assert.equal($(id).hidden, true, `${which}: closed at the results`);
+      assert.equal($("pmsettings").hidden, true, `${which}: settings stay closed behind it`);
+      assert.equal($("pausemenu").hidden, true);
+      assert.equal(sb.document.body.classList.contains("lt-open"), false);
+    } finally { g.close(); }
+  }
+});
+
 test("m2: GameAudio.onInterrupted (iOS call, Siri) pauses a solo race with reason audio-interrupted, once", () => {
   for (const state of ["race", "count"]) {
     const h = boot({ state });

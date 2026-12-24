@@ -4260,8 +4260,14 @@ for (const custom of [false, true]) test(`#7711 row 1: a host that leaves during
 
 test("the last guest leaving mid-load leaves the host in its race, not back in the pick (#14496 A)", async () => {
   const { h, made, closers } = closableHarness();
-  let built = 0;
-  h.G.startRace = async () => { built++; closers.at(-1)("remote"); assert.equal(h.status.textContent, "Connection closed."); return { ok: true }; };
+  let built = 0; const live = [];
+  h.G.startRace = async (room) => {
+    built++;
+    live.push(room.live());
+    closers.at(-1)("remote"); assert.equal(h.status.textContent, "Connection closed.");
+    live.push(room.live());
+    return { ok: true };
+  };
   h.G.netPlay = { active: () => false, start() { assert.fail("no networking without a peer"); }, setOnStop() {} };
   try {
     h.lobby.open(); h.lobby.wire();
@@ -4274,6 +4280,7 @@ test("the last guest leaving mid-load leaves the host in its race, not back in t
     assert.equal(h.lobby.startFromRoom(), true);
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
     assert.equal(built, 1);
+    assert.deepEqual(live, [true, false], "the emptied room says so, and the solo countdown can pause (#14834)");
     assert.equal(h.elements.get("vsfriend").hidden, true, "the lobby closes behind the solo race");
     assert.equal(h.lobby.status().guests, 0);
   } finally { h.lobby.cancel(); }
