@@ -100,17 +100,20 @@ test("contactT is armed while welded and clears once the cars are apart", async 
 // #14113: a car stopped towards the road edge, a rival closing at 35 m/s already 1.05 m to its OUTSIDE.
 // The rival committed to that side though the road edge left it under a car's width there. Measured
 // before the fix: contact at ~3.2 s in three of these four (monza -5 passed).
-async function closeOnStopped(track, px, dx) {
+// `hold` pins the player at 0 m/s; otherwise the held brake reverses it at up to 5 m/s, as in play.
+async function closeOnStopped(track, px, dx, { back = 55, v = 35, hold = false, launchOn = false } = {}) {
   const A = g.apex;
   await g.race(track);
   A.seed(1);
   A.headless(true);
-  A.reset(0.3, 35, px);
-  const idx = A.rival(-55, dx).rival;
+  A.reset(0.3, v, px);
+  const idx = A.rival(-back, dx).rival;
   A.jump(0.3, 0, px);
+  g.G.cars.find((c) => c.human).launchOn = launchOn;
   let contactAt = null, ahead = -Infinity;
   for (let i = 0; i < 8 * 60; i++) {
-    A.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1);
+    if (hold) A.jump(0.3, 0, px);
+    A.act({ steer: 0, throttle: false, brake: !hold }, 1 / 60, 1);
     const cars = A.cars(), p = cars.find((c) => c.p), ai = cars[idx];
     if (contactAt == null && (ai.ct > 0 || p.ct > 0)) contactAt = i / 60;
     ahead = ai.prog - p.prog;
@@ -126,6 +129,40 @@ for (const track of ["monza", "spa"]) for (const side of [1, -1]) {
     assert.ok(r.ahead > 20, `only ${r.ahead.toFixed(1)} m ahead after 8 s`);
   });
 }
+
+// #14341: the passing AI lost the hazard half way (the player reversed over 3.6 m/s, or it was 2.2 m aside,
+// outside the blocker box) and turned back into the player. Before the fix: contact at 1.6-3.2 s in 11 of these 20.
+for (const hold of [false, true]) {
+  test(`#14341: an AI passes a player ${hold ? "held at 0 m/s" : "reversing on the brake"} without a touch`, async () => {
+    for (const [track, px, dxs] of [["spa", 0, [1.05, -1.05, 0.95, -0.95]], ["monza", 0, [1.05, -1.05]],
+      ["monza", 3.5, [1.05, -1.05]], ["monza", 4.5, [1.05, -1.05]]]) for (const dx of dxs) {
+      const r = await closeOnStopped(track, px, dx, { hold }), at = `${track} px ${px} dx ${dx}`;
+      assert.equal(r.contactAt, null, `${at}: contact at ${r.contactAt} s`);
+      assert.ok(r.ahead > 20, `${at}: only ${r.ahead.toFixed(1)} m ahead after 8 s`);
+    }
+  });
+}
+
+test("#14341: a reversing friend is a hazard too, though a re-roled grid slot keeps launchOn", async () => {
+  // netplay's setCarRole makes an AI slot human after gridUp set launchOn, and nothing clears it on a remote car.
+  const r = await closeOnStopped("monza", 3.5, 1.05, { launchOn: true });
+  assert.equal(r.contactAt, null, `contact at ${r.contactAt} s`);
+});
+
+test("#14341: the side is judged on the road at the stopped car, not only at the AI", async () => {
+  // Monza narrows here: from 74-88 m back the +x side fits by the AI's own half-width, not by the player's.
+  for (const v of [40, 55]) for (const back of [74, 81, 88]) {
+    const r = await closeOnStopped("monza", 4, 1.05, { back, v });
+    assert.equal(r.contactAt, null, `${back} m back at ${v} m/s: contact at ${r.contactAt} s`);
+  }
+});
+
+test("#14341: an AI already close on the tight side squeezes by instead of crossing the stopped car", async () => {
+  for (const [back, v] of [[16, 12], [20, 12], [20, 25], [25, 40], [35, 47], [41, 55]]) for (const side of [1, -1]) {
+    const r = await closeOnStopped("spa", 5 * side, 1.05 * side, { back, v });
+    assert.equal(r.contactAt, null, `side ${side}, ${back} m back at ${v} m/s: contact at ${r.contactAt} s`);
+  }
+});
 
 test("a correction of numerical dust does not count as contact", async () => {
   // `corr > 0` reads like "did this frame separate them" and is not: at the

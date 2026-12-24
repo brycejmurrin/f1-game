@@ -9,7 +9,7 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
-import { makeStorage } from "../helpers/storage-faults.mjs";
+import { makeStorage, makeStorageFaults } from "../helpers/storage-faults.mjs";
 
 const apiSource = (await Promise.all(["api-transport", "api"].map((name) =>
   readFile(new URL(`../../js/data/${name}.js`, import.meta.url), "utf8")))).join("\n")
@@ -1196,6 +1196,25 @@ test("#2185 an OpenF1 404 'No results found.' resolves [] and is cached; any oth
   await h.api.sessionResult(11392, 60e3);
   assert.equal(h.calls.length, before, "the empty answer is cached under the normal TTL");
   await assert.rejects(h.api.weather(7, 60e3), (e) => e.status === 404);
+});
+
+test("RESULTS retains the classification offline when both disk writes hit quota", async () => {
+  const routes = { "/session_result": { status: 200, body: [{ position: 1, driver_number: 4 }] } };
+  const h = routeHarness(routes);
+  const disk = makeStorageFaults({ quotaBytes: 0 });
+  h.context.localStorage = disk.storage;
+  const written = h.now();
+  assert.equal((await h.api.sessionResult(11392, 60000))[0].num, 4);
+  assert.equal(disk.events.filter(e => e.fault === "QuotaExceededError").length, 2);
+  routes["/session_result"] = "offline";
+  h.tick(1000);
+  assert.equal((await h.api.sessionResult(11392, 60000))[0].num, 4);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.api.staleSince(0), null);
+  h.tick(60000);
+  assert.equal((await h.api.sessionResult(11392, 60000))[0].num, 4);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.api.staleSince(0), written);
 });
 
 // #2190 (1): a refetch that fails and serves the localStorage copy reports

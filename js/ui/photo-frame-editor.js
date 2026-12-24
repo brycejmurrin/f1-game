@@ -173,7 +173,13 @@ const PhotoFrameEditor = (function () {
     // The native close request (Escape on a dialog, the pad's B): CANCEL, never a bare close.
     dlg.addEventListener("cancel", (e) => { e.preventDefault(); close("cancel"); });
     let tall = window.innerHeight > window.innerWidth;
-    const onResize = () => { const t = window.innerHeight > window.innerWidth; if (t !== tall) { tall = t; follow(); } else paint(s.frame()); };
+    const onResize = () => {
+      const t = window.innerHeight > window.innerWidth;
+      if (t === tall) return paint(s.frame());
+      pts.clear(); // Old coordinates belong to the previous orientation, possibly a different photo.
+      tall = t;
+      follow();
+    };
     window.addEventListener("resize", onResize);
     // The photo changed under the editor (a new image or a clear): its frame no longer applies.
     const onPhoto = (e) => { if (!(e.detail && e.detail.frame)) close("cancel"); };

@@ -93,11 +93,17 @@ async function installFixture(t) {
   const d=dom(), {document}=d, previous={};
   for (const k of GLOBALS) previous[k]=globalThis[k];
   t.after(()=>{ for (const k of GLOBALS) { if (previous[k]===undefined) delete globalThis[k]; else globalThis[k]=previous[k]; } });
-  const row=()=>{ const el=document.createElement('div'); return {row:el,group:document.createElement('div'),paint(){}}; };
+  const tiles={};
+  const row=(id,_label,values)=>{
+    const group=document.createElement('div');
+    for (const [value] of values || []) { const b=document.createElement('button'); b.dataset.value=value; group.appendChild(b); }
+    return tiles[id]={row:document.createElement('div'),group,paint(v){ this.value=v; }};
+  };
+  const watch=new Map();
   const frames=[];
   Object.assign(globalThis,{document,GameStore:{store:memory(),seasonDriverId:()=>'d'},
     SettingRow:{tiles:row,build:row,paint(){},wire(){}},
-    MutationObserver:class{observe(){}},
+    MutationObserver:class{constructor(f){this.f=f;} observe(el){ watch.set(el,this.f); }},
     Option:class{constructor(text,value){this.text=text;this.value=value;}},
     requestAnimationFrame:f=>frames.push(f),cancelAnimationFrame(){},
     CustomLiveries:{create:()=>({resolveLivery:()=>({c1:[1,0,0],c2:[0,0,1]})})},
@@ -109,19 +115,19 @@ async function installFixture(t) {
   document.getElementById('race-settings').appendChild(document.getElementById('rs-laps'));
   const options=document.getElementById('cs-options');
   const team={id:'ferrari',name:'Ferrari',color:[1,0,0],color2:[1,1,1]};
-  const calls={paint:[],openPaint:0,released:0};
+  const calls={paint:[],openPaint:0,released:0,on:true};
   // A stand-in for js/garage/setup-sheet.js: setModelPaint keeps the pane, and the PARTS
   // tab's build mounts it into the one tabpanel, #cs-options.
   const sheet={pane:null,open(){ options.replaceChildren(); sheet.pane.build(options); },
     leave(){ options.replaceChildren(); sheet.pane.leave(); }};
   const setup={game:{},team:()=>team,garageSeat:()=>({num:16}),previewKey:()=>'k',getTeamParts:()=>({}),
-    draft:()=>null,fixed:()=>false,
+    draft:()=>null,fixed:()=>false,classOn:()=>calls.on,
     setModelPaint(paint,id,pane){ calls.paint.push([id,pane]); sheet.pane=pane; return true; },
     openPaint(){ calls.openPaint++; }};
   const raceModel=id=>({id,key:id,drive:{description:id+' car'},release(){ calls.released++; }});
   const {install}=await import('../../car-studio/garage.mjs');
   install(bay,v=>v,setup,raceModel);
-  return {d,document,bay,options,sheet,setup,calls,frames};
+  return {d,document,bay,options,sheet,setup,calls,frames,tiles,reopen:()=>watch.get(bay)()};
 }
 
 test('an F2/GT pick hands the sheet a PARTS pane and creates no dialog (#12952)',async t=>{
@@ -166,4 +172,25 @@ test('an F2/GT pick hands the sheet a PARTS pane and creates no dialog (#12952)'
   tiles.onchange();
   assert.deepEqual(calls.paint.at(-1),['',null]);
   assert.equal(parts.hidden,true);
+});
+
+test('a garage where the F1 set races names the F1 car, and the pick returns in free play (#14592)',async t=>{
+  const {document,bay,calls,tiles,reopen}=await installFixture(t);
+  const picker=document.getElementById('cs-model'), aero=document.getElementById('cs-aero');
+  const stats=document.getElementById('cs-stats-inner'), bar=tiles['cs-model-tiles'];
+  const parts=bay.querySelectorAll('button').find(b=>b.textContent==='PARTS');
+  const state=()=>({tile:bar.value,caption:stats.getAttribute('data-summary') || null,parts:!parts.hidden,aero:!aero.hidden,
+    live:bar.group.children.filter(b=>!b.disabled).map(b=>b.dataset.value)});
+  const all=['','F2','F3','GT'], f1={tile:'',caption:null,parts:false,aero:true,live:['']};
+  picker.value='F2'; picker.onchange();
+  const free=state();
+  assert.deepEqual(free,{tile:'F2',caption:'F2 · Turbo V6 / Ratings for team & setup only',parts:true,aero:false,live:all});
+  calls.on=false; reopen();
+  assert.deepEqual(state(),f1,'Time Trial, season, career or friend room');
+  assert.equal(picker.value,'F2','the pick is kept');
+  // Race settings can still change the pick while the F1 set is in force.
+  picker.value='GT'; picker.onchange();
+  assert.deepEqual(state(),f1,'a new pick does not leak into the F1 garage');
+  calls.on=true; reopen();
+  assert.deepEqual(state(),{tile:'GT',caption:'GT · Brake early / Ratings for team & setup only',parts:true,aero:false,live:all});
 });

@@ -430,7 +430,7 @@ const DataHub = (function () {
       clear(contentEl);
       if (st.lockout) contentEl.appendChild(lockoutBlock());
       contentEl.appendChild(st.node);
-      if (st.status !== "loading" && st.status !== "unavailable") footer(id, st);
+      footer(id, st);
       contentEl.scrollTop = 0;
       return;
     }
@@ -513,7 +513,7 @@ const DataHub = (function () {
       // refresh failed rather than pretending there is nothing to show.
       const st = state[id];
       state[id] = st && st.node
-        ? { node: st.node, at: st.at, dataAt: st.dataAt, offlineCopy: st.offlineCopy, status: "failed", error: err }
+        ? { node: st.node, at: st.at, dataAt: st.dataAt, offlineCopy: st.offlineCopy, hasData: st.hasData, status: "failed", error: err }
         : { node: null, at: 0, status: "failed", error: err };
       if (openFlag && active === id) {
         const restoreFocus = keepRetry && document.activeElement === retry;
@@ -619,7 +619,7 @@ const DataHub = (function () {
     line.appendChild(el("span", null, " · unofficial, non-commercial"));
     return line;
   }
-  /** The freshness footnote, then the source line: the footer of a tab showing data.
+  /** The freshness footnote, then the source line: the footer of a tab showing data; none while its pick loads or failed.
    *  #14167 f3: a split tab (Live, Telemetry) keeps them INSIDE its .dh-split, the
    *  node itself, so compact landscape's grid sets them under the right pane rather
    *  than below the whole split, where they cost the rail 78 px. The panes repaint
@@ -627,9 +627,14 @@ const DataHub = (function () {
   function footer(id, st) {
     const split = st.node?.classList?.contains?.("dh-split") ? st.node : null;
     const host = split || contentEl;
+    const shown = st.status !== "loading" && st.status !== "unavailable";
+    // Still dated: change the words alone, so a focused source link keeps its focus.
+    const old = split && shown && Array.from(split.children).find((n) => n.classList?.contains?.("dh-footnote"));
+    if (old) { old.textContent = footnote(st.dataAt || st.at, st.offlineCopy).textContent; return; }
     if (split) Array.from(split.children).forEach(function (n) {   // a revisit's old footer
       if (n.classList?.contains?.("dh-footnote") || n.dataset?.feed) split.removeChild(n);
     });
+    if (!shown) return;
     host.appendChild(footnote(st.dataAt || st.at, st.offlineCopy));
     host.appendChild(sourceLine(id));
   }
@@ -664,8 +669,13 @@ const DataHub = (function () {
   function repaintOutcome(id, node) {
     const st = state[id];
     if (!st || st.node !== node) return;   // detached/closed/replaced picker
+    const failed = st.status === "failed";   // the hub's own error block is up: only a full repaint clears it
+    if (failed && node.tabOutcome.at === st.at) return;   // the same outcome again: nothing recovered, so the error stays
     Object.assign(st, node.tabOutcome);
     if (!openFlag || active !== id) return;
+    // A split tab holds its own footer: swap that alone. Detaching the node on every LIVE
+    // refresh would reset its panes' scroll, and showTab retires a lap load (#14590).
+    if (!failed && node.parentNode === contentEl && node.classList?.contains?.("dh-split")) { footer(id, st); return; }
     // Every pick publishes loading, then ready: the repaint detaches the node, which
     // blurs the picker control and resets the panel scroll. Keep both (#11834 B3).
     const focused = document.activeElement, keep = node.contains && node.contains(focused) ? focused : null;
@@ -687,7 +697,8 @@ const DataHub = (function () {
 
   const { loadLive, stopLiveAuto, disarmLiveAuto } = DataLive.create({
     el, clear, emptyMsg, spinner, ensureSession, sel, buildPicker,
-    invalidateOther, fmtDateTime, findTeam, cssColor, textColorOn, NO_LIVE_MSG
+    invalidateOther, fmtDateTime, findTeam, cssColor, textColorOn, NO_LIVE_MSG,
+    onOutcome: (node) => repaintOutcome("live", node)
   });
 
   // Implementation: js/data/telemetry.js.
@@ -695,6 +706,7 @@ const DataHub = (function () {
     el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker,
     invalidateOther, COMPOUND, findTeam, cssColor, textColorOn, NO_TELEM_MSG,
     loadCircuit: (index) => loadCircuit(index), isOpen,
+    onOutcome: (node) => repaintOutcome("telemetry", node),
     gatherStartLines: (...args) => gatherStartLines(...args)   // DataExport is created below
   });
   // Implementation: js/data/real-race-tab.js — the WATCH & DRIVE tab: one real Grand

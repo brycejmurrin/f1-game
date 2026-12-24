@@ -2,7 +2,7 @@
  * until ~10 m. The queue/brake block was gated by qWin = max(16, followR + 6 + bonus), with no
  * closing-speed term. AiDrive.queueReach widens it to the braking distance of the closing rate;
  * the unit tests pin that it equals the old window when nothing is being caught (traffic is
- * unchanged), the VM test parks the player on monza and releases one AI far behind.
+ * unchanged), the VM test crawls the player round monza and releases one AI behind.
  * Run: node --test tests/unit/ai-queue-reach-vm.test.mjs */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -52,26 +52,45 @@ let g = null;
 before(async () => { g = await createGame({ track: "monza" }); });
 after(() => { if (g) g.close(); });
 
-test("an AI closing on a parked player brakes from its stopping distance, with no contact", async () => {
+// One AI `back` metres behind the player, 14 s. `crawl` holds the player at that forward speed; without it the
+// held brake stops and then reverses it. Returns the speed reached, where braking began and the closest pass.
+async function closeIn(back, crawl) {
   const P = g.apex;
   await g.race("monza");
   P.jump(0.1, 40, 0);
   P.headless(true);
   P.reset(0.3, 0, 0);
-  const idx = P.rival(-300, 0).rival;
-  let v0 = 0, onset = null, contactV = null;
+  const idx = P.rival(-back, 0).rival, me = g.G.cars.find((c) => c.human);
+  let v0 = 0, onset = null, touched = null, clear = Infinity, ahead = 0;
   for (let i = 0; i < 60 * 14; i++) {
-    P.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1);
+    if (crawl) me.speed = crawl;
+    P.act({ steer: 0, throttle: false, brake: !crawl }, 1 / 60, 1);
     const cars = P.cars(), p = cars.find((c) => c.p), c = cars[idx];
-    const gap = p.prog - c.prog - LCAR;
+    ahead = c.prog - p.prog;
+    const gap = -ahead - LCAR;
     if (gap > 0 && c.speed > v0) v0 = c.speed;
     if (onset == null && v0 > 30 && gap > 0 && c.speed < v0 - 1.5) onset = { gap, v: v0 };
-    if (contactV == null && gap <= 0.2 && Math.abs(c.x - p.x) < 2) contactV = c.speed;   // first touch
+    if (Math.abs(ahead) < LCAR) clear = Math.min(clear, Math.abs(c.x - p.x));
+    if (touched == null && (c.ct > 0 || p.ct > 0)) touched = c.speed;
   }
   P.headless(false);
-  assert.ok(v0 > 30, `the AI reached race speed (${v0.toFixed(1)} m/s)`);
-  assert.ok(onset, "the AI braked at all");
-  assert.ok(onset.gap >= onset.v * onset.v / (2 * BRAKE), `braking began at ${onset.gap.toFixed(1)} m, ` +
-    `stopping from ${onset.v.toFixed(1)} m/s needs ${(onset.v * onset.v / (2 * BRAKE)).toFixed(1)} m`);
-  assert.ok(contactV == null || contactV < 5, `no hard contact: first touch at ${contactV} m/s`);
+  return { v0, onset, touched, clear, ahead };
+}
+
+test("an AI closing on a car crawling in its lane brakes from its stopping distance, with no contact", async () => {
+  // A crawling car, not a parked one: since #14341 a parked car is driven round without braking (next test).
+  const v = 5, r = await closeIn(150, v);
+  assert.ok(r.v0 > 30, `the AI reached race speed (${r.v0.toFixed(1)} m/s)`);
+  assert.ok(r.onset, "the AI braked at all");
+  const need = (r.onset.v - v) ** 2 / (2 * BRAKE);   // without queueReach: 14.6 m, needs 23.3
+  assert.ok(r.onset.gap >= need, `braking began at ${r.onset.gap.toFixed(1)} m, closing from ${r.onset.v.toFixed(1)} m/s needs ${need.toFixed(1)} m`);
+  assert.equal(r.touched, null, `contact at ${r.touched} m/s`);
+});
+
+test("#14341: an AI closing on a stopped, then reversing player drives round it a lane clear", async () => {
+  const r = await closeIn(300);   // before: it braked from 68 m, stopped on the player and touched it
+  assert.ok(r.v0 > 30, `the AI reached race speed (${r.v0.toFixed(1)} m/s)`);
+  assert.equal(r.touched, null, `contact at ${r.touched} m/s`);
+  assert.ok(r.ahead > 20, `only ${r.ahead.toFixed(1)} m ahead after 14 s`);
+  assert.ok(r.clear > 2.5, `passed ${r.clear.toFixed(2)} m to the side`);
 });

@@ -73,6 +73,11 @@ const ALLOWED = [
 
   // ── sign tests: direction, not magnitude ──
   {
+    file: "js/physics/ai-drive.js", expr: "o.speed < 0",
+    code: "if (!live || !slowHazard(o, vTop) || !(o.speed < 0 || stoppedHazard(o, vTop))) return 0;",
+    why: "sign test — a reversing car is a hazard to the AI at any reverse speed (#14341); the magnitudes beside it are PACE-scaled fractions",
+  },
+  {
     file: "js/race/coach-tips.js", expr: "c.speed <= 0",
     code: 'if (!c || c.finished || c.retired || (c.pitState && c.pitState !== "none") || c.speed <= 0) return "";',
     why: "sign test — driving advice applies only while moving forwards; zero and reverse are excluded at every pace",

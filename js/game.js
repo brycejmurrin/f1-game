@@ -3535,7 +3535,7 @@ const _atmo = Atmosphere.create(G, garageBuild), applyRaceSettings = _atmo.apply
 // and setModelPaint reads false (refused): only the open sheet's own model panes call it, so nothing is dropped.
 // Deferred arrows: Menus and CustomTeam are created below (#9199 moved these off G).
 const setupSheet = ((ui = null) => () => ui || (!lazyBundles.garageSetupReady() ? null : (ui = SetupUI.create(G, customLiv, {
-  modelChanged(id) { garageBuild.model = id; setupCam.spMeshBust(); },
+  classOn, modelChanged(id) { garageBuild.model = id; setupCam.spMeshBust(); },
   teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open, dirty) => setTeamPicker(open, dirty),
   openCustomize: () => customTeam.openCustomize() }))))();
 const buildSetup = (...a) => setupSheet()?.buildSetup(...a), openSetup = (...a) => setupSheet()?.openSetup(...a);
@@ -3549,7 +3549,7 @@ const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setT
 // resolveLivery lives in CustomLiveries; partsVisualKey / drawAeroFlaps / damp
 // stay here (the garage and the setup preview share them via deps).
 // F2/F3/GT race only in solo free play: Time Trial (records, ghosts), championships, daily and netplay (room, qualifying, race) stay F1 (#12672 pick A, #14495).
-const classOn = () => !realRace.isWatch() && !garageBuild.friend && !netPlay.active() && !qualiNet?.hasArmed() && !raceSettings?.netRoom && !daily.isActive() && !isTimeTrial() && !isChampionship();
+const classOn = () => !(realRace.isWatch() || garageBuild.friend || netPlay.active() || qualiNet?.hasArmed() || raceSettings?.netRoom || daily.isActive() || isTimeTrial() || isChampionship());
 function raceModel() { return classOn() ? setupCam.raceModel?.() : null; }
 const carDraw = CarDraw.create(G, { raceModel, photoState, resolveLivery, factoryLivery, partsVisualKey, drawAeroFlaps, damp, isTimeTrial, isQuali });
 const { teamMesh, teamBodyMesh, playerBodyMesh, teamDecalState, carDecalNum,
@@ -3561,7 +3561,7 @@ _pitCrewDrawn = pitCrewDrawn;   // __apex.pit() reads G.pitCrewDrawn to prove th
 // (js/garage/setup-camera.js). Constructed HERE rather than with the other
 // panels further down: CustomTeam.create() takes spMeshBust as a value, so
 // the module has to exist by then.
-const setupCam = SetupCamera.create(G, { factoryLivery, resolveLivery, partsVisualKey, drawAeroFlaps, setModelPaint, openPaint,
+const setupCam = SetupCamera.create(G, { classOn, factoryLivery, resolveLivery, partsVisualKey, drawAeroFlaps, setModelPaint, openPaint,
   prepareExterior: async (id) => {
     const idx = Tracks.LIST.findIndex((t) => t.id === id); if (idx < 0) return null;
     const ok = await Promise.all([ensureGarageExterior(), ensureScenery(idx), ensureLightPresets()]);
@@ -4734,12 +4734,12 @@ function update(dt) {
   // walk: a lapped car is a lap away in ranked[] and beside you on the road.
   if (track && ranked.length) Collide.fillArcBuckets(ranked, track.total, TRAFFIC_BUCKET_M, _snapProgOf);
   RaceControl.beginLineStep(cars, raceCtl.level !== RaceControl.RED); pits.stepBegin();
-  let nParked = 0, nSlow = 0, nStill = 0;   // _stopped: crawling (AiDrive.slowHazard, #5330); stillCars: stopped 1.5 s, a hazard wherever the line goes (clean-room 39); both lists refill each step.
+  let nParked = 0, nSlow = 0, nStill = 0;   // _stopped: crawling (AiDrive.slowHazard, #5330); stillCars: stopped or reversing (AiDrive.hazardStep, #14341), a hazard wherever the line goes (clean-room 39); both lists refill each step.
   for (let i = 0; i < cars.length; i++) {
     const o = cars[i];
     if (o.retired) { if (o.parkedOnRoad) parked[nParked++] = o; continue; }
     if (AiDrive.slowHazard(o, vTop())) _stopped[nSlow++] = o;
-    if ((o.stillT = AiDrive.stallStep(o.stillT, o.speed, dt, state === "race" && !o.finished && !SportingRegs.inPit(o) && !o.inPitLane)) >= 1.5) stillCars[nStill++] = o;
+    if ((o.stillT = AiDrive.hazardStep(o.stillT, o, vTop(), dt, state === "race" && !o.finished)) > 0 && AiDrive.hazardFor(o, o.launchOn && !o.human)) stillCars[nStill++] = o;
   }
   parked.length = nParked; _stopped.length = nSlow; stillCars.length = nStill;
   _windStep.st = null;   // updateCar's Wind.sync, once per step (#3109 row 9)
@@ -6085,10 +6085,10 @@ function updateCarLateral(c, dt, S) {
       desiredX = clamp(targetX + c.holdOff, -(hw - 0.5), hw - 0.5);
     } else c.holdOff = null;
     const pk = (parked.length ? Collide.parkedAhead(c, parked, track.total, 30 + 1.5 * c.speed) : null)   // a car parked on the road (#2162): pass it a lane clear
-      || (stillCars.length ? Collide.parkedAhead(c, stillCars, track.total, AiDrive.hazardReach(c.speed)) : null);
+      || (stillCars.length ? AiDrive.hazardFor(Collide.parkedAhead(c, stillCars, track.total, AiDrive.hazardReach(c.speed)), c.launchOn) : null);
     const hz = pk || (blocker && blockerGap < AiDrive.hazardReach(c.speed) && AiDrive.stoppedHazard(blocker, vT) ? blocker : null);   // a STOPPED car ahead is a hazard too (AiDrive.stoppedHazard)
     const hzClear = AiDrive.hazardClear(CLEAR);   // wider than a moving neighbour's gap: a static body does not give (#5539)
-    if (hz !== c._hzOf) { c._hzOf = hz; c._hzSide = hz ? AiDrive.hazardSide(c.x, hz.x, hzClear, hw) : 0; }
+    if (hz !== c._hzOf) { c._hzOf = hz; c._hzSide = hz ? AiDrive.hazardSide(c.x, hz.x, hzClear, Math.min(hw, track.hw[Math.floor(wrapS(hz.s) / track.total * track.n) % track.n]), wrapS(hz.s - c.s + 10) - 10, c.speed) : 0; }
     if (hz && (c._hzSide < 0 ? desiredX > hz.x - hzClear : desiredX < hz.x + hzClear)) desiredX = clamp(hz.x + c._hzSide * hzClear, -(hw - 0.5), hw - 0.5);
     // SIDE RUB AS A CONSTRAINT: a proportional `sep` under the 0.3 m deadzone let pairs settle at
     // |dx| 1.5-1.8 and rub every frame; the yielder (AiDrive.sideYieldsA) is held a full lane off.
@@ -9313,7 +9313,7 @@ function showGarage(from) {
   // until the new frame is captured (seconds on software GL): that path skips vt.
   const enterGarage = () => {
     openSetup(); setupCam.startHome(from);   // AFTER THE RACE (never from a pit stop): its first frame is this one
-    try { if (gfx.invalidateSoftPresent) gfx.invalidateSoftPresent(); } catch (_) { /* pre-boot */ }
+    try { gfx.invalidateSoftPresent?.(); } catch (_) { /* pre-boot */ }
     try { if (renderSetupPreview(0)) { _menuGate.garageCold = false; curtain.shown("garage", "entry"); } else if (_menuGate.garageCold) curtain.hold("garage", setupCam.refusal?.() || "entry"); } catch (_) { /* mesh/warm may still be settling */ }
   };
   const presentIsSlow = () => { try { const s = gfx.backendState && gfx.backendState(); return !!(s && (s.softwareGL || s.softAdapter)); } catch (_) { return false; } };
@@ -9321,7 +9321,7 @@ function showGarage(from) {
   else if (presentIsSlow()) enterGarage();
   else vt(enterGarage);
 }
-$("mb-garage").onclick = () => openGarage("menu");
+$("mb-garage").onclick = () => { if (isChampionship()) setFlow("gp"); session = "race"; openGarage("menu"); };   // free play: a mode backed out of left classOn() on F1 (#14592); a flow write frees the prebuilt car (Career.engage), so only a championship pays it
 // ── WORK ON CAR, from inside a pit stop ────────────────────────────────────
 // The GARAGE is the same screen the menu opens; what differs is the way back
 // and the price. `paused` freezes physics and the clock (the loop's own gate)

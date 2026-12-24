@@ -4,7 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { absSrc } from '../helpers/abs-src.mjs';
+import { GAME_REL, gameSource } from '../helpers/game-source.mjs';
+const { createGame } = createRequire(import.meta.url)('../../tools/lib/game-vm.cjs');
 const REL = 'js/garage/setup-camera.js';
 const src = readFileSync(new URL('../../' + REL, import.meta.url), 'utf8');
 const slice = (start, end) => {
@@ -62,7 +65,7 @@ test('the garage opened from a friend room draws the F1 car, and the picked clas
   const f2 = { key: 'F2', build() {} };
   const G = { netRoom: false };
   const ctx = vm.createContext({
-    G, $: () => carsetup, home: { active: false }, preview: null, arriving: null,
+    G, deps: { classOn: () => !G.netRoom }, $: () => carsetup, home: { active: false }, preview: null, arriving: null,
     GarageScene: { previewMesh: key => ({ mesh: key + ' mesh' }) }, getSetupPreviewMesh: () => 'F1 mesh',
     pickCar(update) { picks.push(update); return f2; },
   });
@@ -80,7 +83,7 @@ test('the garage opened from a friend room draws the F1 car, and the picked clas
 test('opening a friend room re-reads the fitted parts for the bay car key (#14516)', () => {
   const team = { id: 'mclaren' }, G = { netRoom: false, teamIdx: 0, getLiveryId: () => 'default' };
   const ctx = vm.createContext({
-    G, Teams: { LIST: [team] }, Parts: {}, Career: { inCareer: () => false }, garageSeat: () => null, seatTag: () => '',
+    G, deps: { classOn: () => !G.netRoom }, Teams: { LIST: [team] }, Parts: {}, Career: { inCareer: () => false }, garageSeat: () => null, seatTag: () => '',
     _pk: { now: [], was: [], val: null },
     partsVisualKey: () => G.netRoom ? 'F1 parts' : 'F2 parts',   // game.js partsOwner follows classOn()
   });
@@ -90,4 +93,67 @@ test('opening a friend room re-reads the fitted parts for the bay car key (#1451
   assert.equal(ctx.previewKey(), 'mclaren:F1 parts:', 'no store write happened, yet the key follows the room');
   G.netRoom = false;
   assert.equal(ctx.previewKey(), 'mclaren:F2 parts:', 'and follows it back out');
+});
+
+// js/game.js's own predicate, over the live state each garage opens in.
+function gameClassOn() {
+  const game = gameSource();
+  const line = game.match(/^const classOn = .*$/m)[0];
+  const at = { watch: false, tt: false, championship: false, daily: false, net: false, quali: false };
+  const garageBuild = { friend: false }, raceSettings = { netRoom: false };
+  const classOn = vm.runInNewContext(line + ' classOn', {
+    garageBuild, raceSettings, realRace: { isWatch: () => at.watch }, netPlay: { active: () => at.net },
+    qualiNet: { hasArmed: () => at.quali }, daily: { isActive: () => at.daily },
+    isTimeTrial: () => at.tt, isChampionship: () => at.championship,
+  }, { filename: absSrc(GAME_REL) });
+  return { at, garageBuild, raceSettings, classOn, game };
+}
+
+test('every garage where the F1 set races draws the F1 car and re-keys it (#14592)', () => {
+  const { at, garageBuild, raceSettings, classOn } = gameClassOn();
+  const team = { id: 'mclaren' }, G = { teamIdx: 0, getLiveryId: () => 'default' };
+  const ctx = vm.createContext({
+    G, deps: { classOn }, $: () => ({ hidden: false }), home: { active: false }, preview: null, arriving: null,
+    GarageScene: { previewMesh: key => ({ mesh: key + ' mesh' }) }, getSetupPreviewMesh: () => 'F1 mesh',
+    pickCar: () => ({ key: 'GT', build() {} }),
+    Teams: { LIST: [team] }, Parts: {}, Career: { inCareer: () => false }, garageSeat: () => null, seatTag: () => '',
+    _pk: { now: [], was: [], val: null }, partsVisualKey: () => (classOn() ? 'GT parts' : 'F1 parts'),
+  });
+  vm.runInContext(`let _spMeshKey = "", driveOut = null; ${slice('function previewKey()', 'function getSetupPreviewMesh()')}
+    globalThis.drawn = () => { ${slice('const model = (driveOut ||', 'context.reflectionHull =')} return carMesh; };`, ctx, { filename: absSrc(REL) });
+  const solo = why => {
+    assert.equal(ctx.drawn(), 'GT mesh', why);
+    assert.equal(ctx.previewKey(), 'mclaren:GT parts:', why);
+  };
+  solo('free play: the picked class');
+  for (const [name, state, key] of [['Time Trial', at, 'tt'], ['season or career', at, 'championship'],
+    ['pit garage after the rival left', garageBuild, 'friend'], ['friend room', raceSettings, 'netRoom']]) {
+    state[key] = true;
+    assert.equal(ctx.drawn(), 'F1 mesh', name);
+    assert.equal(ctx.previewKey(), 'mclaren:F1 parts:', name + ' key');
+    state[key] = false;
+    solo('after ' + name);
+  }
+});
+
+test('the title GARAGE door is free play, whatever mode was backed out of (#14592)', async () => {
+  // The whole game in the VM: Career.engage tells custom-team.js the identity moved, which frees every
+  // preview car, so a mode write at the door that changes nothing threw away the idle title's prebuild (#14613).
+  const g = await createGame({ track: 'monza' });
+  try {
+    const { G } = g, door = G.$('mb-garage'), scene = vm.runInContext('GarageScene', g.ctx), drop = scene.dropPreviewMeshes;
+    let drops = 0;
+    scene.dropPreviewMeshes = () => { drops++; return drop(); };
+    G.quitToMenu(); g.flushTimers(true);
+    assert.equal(G.state, 'menu');
+    const tap = (flow, session) => {
+      G.flow = flow; G.session = session; drops = 0;   // from here the idle title's car is built
+      door.onclick();
+      assert.deepEqual([G.flow, G.session], ['gp', 'race'], `${flow}/${session}: the garage opens in free play`);
+      return drops;
+    };
+    assert.equal(tap('gp', 'race'), 0, 'free play: the prebuilt car is kept');
+    assert.equal(tap('gp', 'tt'), 0, 'a Time Trial backed out of: same car, kept');
+    tap('season', 'race');   // the season's own next circuit keyed the room, so this one may rebuild
+  } finally { g.close(); }
 });

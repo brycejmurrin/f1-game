@@ -212,11 +212,11 @@ test("previewKey resolves the setup once across unchanged frames; a store write 
   const G = { teamIdx: 0, driverIdx: 0, livDraftOverride: null, getLiveryId: () => "default" };
   const Parts = { legalityKey: () => "" };
   const partsVisualKey = (id) => { resolves++; return Object.values(parts).join("|") + "|L:" + G.getLiveryId(id); };
-  const make = new Function("Teams", "G", "garageSeat", "seatTag", "partsVisualKey", "Parts", "GameStore", "Career", "getTeamParts", "GarageScene", "performance",
+  const make = new Function("Teams", "G", "garageSeat", "seatTag", "partsVisualKey", "Parts", "GameStore", "Career", "getTeamParts", "GarageScene", "performance", "deps",
     "let _spMeshKey = '', _flapBustAt = 0, departureWheels = null; const _pk = { now: [], was: [], val: null };\n"
     + fnSource(source, "function previewKey()") + "\n" + fnSource(source, "function spMeshBust()") + "\nreturn { previewKey, spMeshBust };");
   const cam = make({ LIST: [team] }, G, () => team.drivers[0], (t, seat) => String(seat && seat.num), partsVisualKey, Parts,
-    { store }, { inCareer: () => false, data: () => null }, () => parts, { dropPreviewMeshes() {} }, { now: () => 0 });
+    { store }, { inCareer: () => false, data: () => null }, () => parts, { dropPreviewMeshes() {} }, { now: () => 0 }, { classOn: () => true });
   let key = "";
   for (let i = 0; i < 60; i++) key = cam.previewKey();
   assert.ok(resolves <= 1, `60 frames resolved the setup ${resolves} times`);
@@ -226,7 +226,7 @@ test("previewKey resolves the setup once across unchanged frames; a store write 
   assert.equal(resolves, 2, "a store write recomputes");
   let reads = 0;
   const counted = make({ LIST: [team] }, G, () => team.drivers[0], (t, seat) => String(seat && seat.num), partsVisualKey, Parts,
-    { store }, { inCareer: () => false, data: () => null }, () => { reads++; return parts; }, { dropPreviewMeshes() {} }, { now: () => 0 });
+    { store }, { inCareer: () => false, data: () => null }, () => { reads++; return parts; }, { dropPreviewMeshes() {} }, { now: () => 0 }, { classOn: () => true });
   for (let i = 0; i < 60; i++) counted.previewKey();
   assert.equal(reads, 0, "held frames never re-read the team parts (getTeamParts returns a fresh spread)");
   parts = { ...parts, aero: "high" };

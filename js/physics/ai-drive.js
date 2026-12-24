@@ -940,11 +940,14 @@ const AiDrive = (function () {
   // clamped aim) on the committed `side` (hazardSide; absent: the centre side). An aim beyond the
   // line (pit lane, rub yield) is left alone. hazardSide: once per hazard (clean-room 40), the
   // car's own side, else the roomier one; -1 = pass on its -x side. A side the road
-  // edge leaves too narrow gives way to the other if that fits (#14113).
-  const HAZARD_COMMIT_M = 1;
-  function hazardSide(x, hzX, clear, hw) {
+  // edge leaves too narrow gives way to the other if that fits (#14113), unless the `gap` left is too
+  // short to cross in (measured: 21 m at 12 m/s, 31 at 40, 42 at 55) and a car still fits its own side (#14341).
+  // `hw` is the narrower of the road here and at the hazard.
+  const HAZARD_COMMIT_M = 1, HAZARD_SQUEEZE_M = 2.2, HAZARD_CROSS_M = 20, HAZARD_CROSS_V2 = 137;
+  function hazardSide(x, hzX, clear, hw, gap, speed) {
     const side = (Math.abs(x - hzX) < HAZARD_COMMIT_M ? hzX > 0 : x < hzX) ? -1 : 1;
     const room = hw - 0.5 - clear;   // NaN with two arguments: side stands
+    if (gap < HAZARD_CROSS_M + (speed || 0) * (speed || 0) / HAZARD_CROSS_V2 && side * hzX <= hw - 0.5 - HAZARD_SQUEEZE_M) return side;
     return side * hzX > room && -side * hzX <= room ? -side : side;
   }
   function hazardHead(want, x, hz, clear, desiredX, v, yawMax, side) {
@@ -967,6 +970,16 @@ const AiDrive = (function () {
   function stallStep(t, speed, dt, live) {
     return live && Math.abs(speed || 0) < STALL_V ? (t || 0) + dt : 0;
   }
+  // STOPPED OR REVERSING IS A HAZARD AT ONCE, however wide (#14341): the blocker path let go of a player reversing
+  // over stoppedHazard's floor, and at 2.2 m aside, short of the 2.8 m pass, so the passing car turned back into
+  // it. Returns stillT, the seconds stood still (held in reverse); > 0 = a hazard. Driving off ends it.
+  function hazardStep(t, o, vTop, dt, live) {
+    if (!live || !slowHazard(o, vTop) || !(o.speed < 0 || stoppedHazard(o, vTop))) return 0;
+    return stallStep(t, o.speed, dt, true) || t || dt;
+  }
+  // The grid is full of stopped cars: a car still launching is one, and heeds one, only after HAZARD_GRID_S.
+  const HAZARD_GRID_S = 1.5;
+  function hazardFor(o, launching) { return o && (!launching || o.stillT >= HAZARD_GRID_S) ? o : null; }
   // One sweep per frame over the LOCAL cars (game.js checkRetirements): `green` is the race-wide
   // live state; a car in the pits is never stalled. Calls onRetire(c) once, at STALL_RETIRE_S.
   function stallSweep(cars, dt, green, onRetire) {
@@ -1658,14 +1671,14 @@ const AiDrive = (function () {
     defendPull, mirrorReach, lapperBehind, isBoxed, minLatGap, beginLook, pushLook, endLook, lookWindow, bankGrip, aiRescueDelay,
     letPassCase, letPassDelay, letPassPull, letPassSide, letPassEase, queueFloor, laneFollow, unstuckLatFloor,
     digOutEscalated, digOutHeld,
-    edgeHead, stoppedHazard, hazardReach, hazardClear, hazardHead, hazardSide, stallStep, stallSweep, otWant, repassLock, attemptRoll, runExtra, latchLate, cornerK, sbsArgs, SBS_COMMIT_MIN, passSideBonus, queueTime, passTarget, passSideClosed, passHold, passCooldown, sideYieldsA, humanYieldGrace, humanYieldBand, humanYieldT, humanYieldTakes, aimIntrudes, paceSample,
+    edgeHead, stoppedHazard, hazardReach, hazardClear, hazardHead, hazardSide, hazardStep, hazardFor, stallSweep, otWant, repassLock, attemptRoll, runExtra, latchLate, cornerK, sbsArgs, SBS_COMMIT_MIN, passSideBonus, queueTime, passTarget, passSideClosed, passHold, passCooldown, sideYieldsA, humanYieldGrace, humanYieldBand, humanYieldT, humanYieldTakes, aimIntrudes, paceSample,
     pacePhase, scriptPaceOf, trailStep, trailYieldStep, trailYieldEase, trailYieldCorner, squeezeEase, squeezeBrake,
     holdLineGap, defendOnce, lineFollow, attackOK, sideLevel,
     mistakeChance, mistakeTotal, mistakePhase, mistakeBrakeMul, mistakeGatherMul,
     lodLab,
     // Internals pinned only by the unit tests (ai-drive, ai-pass-complete) — no js/ reader outside this file
     // (audit4 P4/F8, #11719). Not API; ai-drive.test pins that every public key above has a js/ reader.
-    _t: Object.freeze({ isMate, ordersMul, rivalMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience, AERO_GRIP_K, AI_ERS_SPAN, SLOW_V_FRAC, STALL_RETIRE_S, PULL_REACH, PULL_EDGE,
+    _t: Object.freeze({ stallStep, isMate, ordersMul, rivalMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience, AERO_GRIP_K, AI_ERS_SPAN, SLOW_V_FRAC, STALL_RETIRE_S, PULL_REACH, PULL_EDGE,
       PACE_GAIN, PACE_REF, passHunger, coverConcede, softPairEdgeN, pullReachM, lapperReach, otSide, passReach,
       yawScale, otFireRate, PASS_EDGE, digOutBudget, queuePress }),
   };
