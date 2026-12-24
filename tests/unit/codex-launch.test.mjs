@@ -190,7 +190,7 @@ test("an unknown outcome keeps the claim and the label: exit 1, no URL, a failed
       assert.equal(r.run(["--issue", "5", "--env", "env_1"], run), 3);
       assert.deepEqual([execs, r.calls(), r.comments()], [1, [...READS, ...CLAIM], [`claims #5 — ${PEND}`]], JSON.stringify(res));
       assert.equal(r.out().split("\n").pop(), unknownLine(5, PEND));
-      assert.equal(r.out().includes(`codex task for #5: ${URL}`), res.stdout === failed, "a returned task URL is printed");
+      assert.equal(r.out().split("\n").filter((l) => l === `codex task for #5: ${URL}`).length, res.stdout === failed ? 1 : 0, "a returned task URL is printed");
       // The next tick refuses instead of starting a second worker.
       assert.equal(r.run(["--issue", "5", "--env", "env_1"], run, OTHER), 1);
       assert.equal(execs, 1);
@@ -219,13 +219,14 @@ test("neverStarted: a missing binary and the gateway's own pre-SSH refusals only
   assert.equal(spawnRun("/nonexistent/codex", []).started, false);
   assert.equal(spawnRun(process.execPath, ["-e", "process.exit(1)"]).started, true);
   const src = fs.readFileSync(new globalThis.URL("../../tools/env/codex-cloud-gateway.py", import.meta.url), "utf8");
-  for (const m of GATEWAY_PRESTART) {
-    assert.ok(src.includes(`GatewayError("${m}")`), `the gateway still raises: ${m}`);
-    const res = { status: 1, stdout: "", stderr: `codex-cloud-gateway: ${m}\n` };
+  const raised = new Set([...src.matchAll(/GatewayError\("([^"]+)"\)/g)].map((x) => x[1]));
+  assert.deepEqual(GATEWAY_PRESTART.filter((text) => !raised.has(text)), [], "the gateway still raises each message");
+  for (const text of GATEWAY_PRESTART) {
+    const res = { status: 1, stdout: "", stderr: `codex-cloud-gateway: ${text}\n` };
     assert.deepEqual([neverStarted(res, true), neverStarted(res, false)], [true, false]);
   }
-  for (const m of ["gateway transport failed", "gateway Codex operation failed", "gateway SSH returned no structured receipt", "no thread acknowledgment from the gateway; check list before retrying"])
-    assert.equal(neverStarted({ status: 1, stdout: "", stderr: `codex-cloud-gateway: ${m}\n` }, true), false, m);
+  for (const text of ["gateway transport failed", "gateway Codex operation failed", "gateway SSH returned no structured receipt", "no thread acknowledgment from the gateway; check list before retrying"])
+    assert.equal(neverStarted({ status: 1, stdout: "", stderr: `codex-cloud-gateway: ${text}\n` }, true), false, text);
 });
 
 test("a failed receipt write still prints the task URL and keeps the pending claim", () => {
