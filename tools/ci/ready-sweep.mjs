@@ -49,7 +49,7 @@ import { getAll, labelsOf, batchMembers, linkedIssues } from "./lib/gh-rows.mjs"
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { measure as measureQueue } from "./queue-depth.mjs";
-import { claimState, refsIssue } from "./open-pr.mjs";
+import { claimState, refsIssue, pendingLaunch } from "./open-pr.mjs";
 import { leaseOwnerKey } from "./lib/lease.mjs";
 import { normalizeSessionBucket } from "./lib/roles.mjs";
 
@@ -300,7 +300,8 @@ export function render(result) {
 }
 
 /** Stale claims: `issues` are the open `claimed` ones, each with its `comments`; `prs` the open PRs. A live claim
- *  older than `hours` on an issue no open PR names is stale; a `claimed` label with no live claim is label-only. Pure. */
+ *  older than `hours` on an issue no open PR names is stale; a `claimed` label with no live claim is label-only.
+ *  A Codex launch claim still carrying its launch UUID is `unresolved-launch`, never stale: its worker may be running (#14153). Pure. */
 export function staleClaims({ issues, prs, now, hours = 2 }) {
   const named = (n) => prs.some((p) => refsIssue(p.body, n));
   const rows = [];
@@ -310,17 +311,20 @@ export function staleClaims({ issues, prs, now, hours = 2 }) {
     if (named(i.number)) continue;
     for (const c of st.live) {
       const age = (now - Date.parse(c.at || "")) / 36e5;
-      if (Number.isFinite(age) && age > hours) rows.push({ kind: "stale", number: i.number, title: i.title, owner: c.owner, members: c.members, ageH: Math.round(age * 10) / 10, url: c.url, live: st.live.length });
+      if (Number.isFinite(age) && age > hours) rows.push({ kind: pendingLaunch(c.owner) ? "unresolved-launch" : "stale", number: i.number, title: i.title, owner: c.owner, members: c.members, ageH: Math.round(age * 10) / 10, url: c.url, live: st.live.length });
     }
   }
-  return { rows, claimed: issues.length, stale: rows.filter((r) => r.kind === "stale").length, labelOnly: rows.filter((r) => r.kind === "label-only").length, hours };
+  return { rows, claimed: issues.length, stale: rows.filter((r) => r.kind === "stale").length, labelOnly: rows.filter((r) => r.kind === "label-only").length,
+    unresolved: rows.filter((r) => r.kind === "unresolved-launch").length, hours };
 }
 
 export function renderClaims(r) {
-  const out = r.rows.map((x) => x.kind === "stale"
+  const out = r.rows.map((x) => x.kind === "unresolved-launch"
+    ? `UNRESOLVED-LAUNCH #${x.number} ${x.owner} ${x.ageH} h, no receipt: never stale, find its Codex task before any release — ${String(x.title).slice(0, 70)}`
+    : x.kind === "stale"
     ? `STALE-CLAIM #${x.number}${x.members.length ? ` m${x.members.join(",m")}` : ""} ${x.owner} ${x.ageH} h, no open PR names it — ${String(x.title).slice(0, 70)}`
     : `LABEL-ONLY #${x.number} carries \`claimed\` with no live claim comment — ${String(x.title).slice(0, 70)}`);
-  out.push(`= ready-sweep --claims: ${r.claimed} claimed, ${r.stale} stale (> ${r.hours} h, no PR), ${r.labelOnly} label-only`);
+  out.push(`= ready-sweep --claims: ${r.claimed} claimed, ${r.stale} stale (> ${r.hours} h, no PR), ${r.labelOnly} label-only${r.unresolved ? `, ${r.unresolved} unresolved launch` : ""}`);
   return out;
 }
 
@@ -355,6 +359,7 @@ const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now
   --days <n>   the landing window for the cap row (default 7): PRs merged into the deploy branch in the last
                <n> x 24 h, train/* PRs left out
   --claims     open \`claimed\` issues: STALE-CLAIM per live claim older than --hours (default 2) that no open PR names,
+               UNRESOLVED-LAUNCH instead for a Codex launch claim with no receipt yet (never stale),
                LABEL-ONLY per \`claimed\` label with no live claim; releases nothing
   Before the sweep it reads the runner queue (queue-depth.mjs): above ${QUEUE_HOLD_LINUX} queued Linux jobs it prints
                "= ready-sweep: hold …" first and launches nothing (--json: hold: true); the sweep still prints. Unreadable: a note.
