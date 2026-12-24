@@ -130,8 +130,10 @@ const DataRealRace = (function () {
       // A picker change abandons the old session's download: drop its queued
       // OpenF1 requests, or the new session's bodies wait behind them (#7315).
       abandon({ keepTraces: true });
-      const myGen = bodyGen;
+      let myGen = bodyGen;
       const current = () => myGen === bodyGen;
+      // A finished REFRESH retires the old downloads, not this view: Back stays live (#14590).
+      const keepView = () => { myGen = bodyGen; };
       const stale = DataTabUtils.staleTracker();
       clear(body);
       if (!meta || meta.sessionKey == null) { body.appendChild(emptyMsg(NO_RACE_MSG)); report("empty"); return; }
@@ -176,7 +178,7 @@ const DataRealRace = (function () {
         if (!race) { choicesAt = stale.since(); showChoices(data.filter(isRace)); return; }
         clear(slot);
         if (!data.laps || !data.drivers.length) { slot.appendChild(emptyMsg(noTiming)); report("empty", stale.since()); return; }
-        paint(data, slot);
+        paint(data, slot, keepView);
         report("ready", stale.since());
       }).then(null, (e) => {
         if (!current()) return;
@@ -518,7 +520,7 @@ const DataRealRace = (function () {
       return "";
     }
 
-    function paint(script, slot) {
+    function paint(script, slot, keepView) {
       const head = el("div");
       const session = raceName(script.session);
       head.appendChild(el("div", "dh-lr-name", (script.year ? script.year + " " : "") + script.name + " · " + session));
@@ -579,7 +581,7 @@ const DataRealRace = (function () {
         const b = el("button", "dh-pill" + (f === distance ? " active" : ""), f === 1 ? n + " LAPS (FULL)" : n + " LAPS");
         b.type = "button";
         b.setAttribute("aria-pressed", f === distance ? "true" : "false");
-        b.addEventListener("click", () => { if (f !== distance) { distance = f; clear(slot); paint(script, slot); } });
+        b.addEventListener("click", () => { if (f !== distance) { distance = f; clear(slot); paint(script, slot, keepView); } });
         pills.appendChild(b);
       });
       driveCard.appendChild(pills);
@@ -650,7 +652,8 @@ const DataRealRace = (function () {
           if (!current()) return;
           const dataAt = stale.since();
           abandon({ keepTraces: false });   // the new script replaces the old recording too
-          slot.textContent = ""; paint(next, slot);
+          if (keepView) keepView();
+          slot.textContent = ""; paint(next, slot, keepView);
           report("ready", dataAt);
         }, () => {
           if (!current()) return;

@@ -117,7 +117,7 @@ const DataLive = (function () {
 
   function create({
     el, clear, emptyMsg, spinner, ensureSession, sel, buildPicker,
-    invalidateOther, fmtDateTime, findTeam, cssColor, textColorOn, NO_LIVE_MSG
+    invalidateOther, fmtDateTime, findTeam, cssColor, textColorOn, NO_LIVE_MSG, onOutcome
   }) {
     const LIVE_REFRESH = 30 * 1000;
     const PICK_FAIL_MSG = "Couldn't load live timing. Check your connection and retry.";
@@ -170,12 +170,17 @@ const DataLive = (function () {
         const wrap = el("div", "dh-tabbody dh-split");
         const leftPane = el("div", "dh-split-L");
         const rightPane = el("div", "dh-split-R");
+        // What the panes show, for the hub's footnote (#14590). dataAt: the date of data older than this answer.
+        const report = (status, dataAt = null, offlineCopy = false) => {
+          wrap.tabOutcome = { status, error: null, at: Date.now(), dataAt, offlineCopy, hasData: status === "ready" };
+          if (onOutcome) onOutcome(wrap);
+        };
         // #13999: the hub holds #dh-panel aria-busy until a batch paints; a pick
         // before then supersedes the first batch, so wait on the latest one.
         // Session lists still loading have no batch yet: wait for the one they lead to.
         let latest = null, listsDone = () => {};
         const settleOn = (work) => { latest = Promise.resolve(work); listsDone(); listsDone = () => {}; };
-        const render = (meta) => { settleOn(renderLiveBody(meta, leftPane, rightPane)); };
+        const render = (meta) => { settleOn(renderLiveBody(meta, leftPane, rightPane, report, wrap)); };
         // The session list is loading or failed: neither says the session has no live timing (#14533).
         let waiting = null;
         const showLoading = () => {
@@ -183,6 +188,7 @@ const DataLive = (function () {
           let done;
           settleOn(new Promise((resolve) => { done = resolve; }));
           listsDone = done;
+          report("loading");
         };
         const waitLatest = () => { const p = latest, next = () => (p === latest ? undefined : waitLatest()); return p.then(next, next); };
         leftPane.appendChild(buildPicker(function (meta) {
@@ -192,6 +198,7 @@ const DataLive = (function () {
           () => {
             clearLiveBody(leftPane, rightPane).appendChild(emptyMsg(PICK_FAIL_MSG));
             settleOn();
+            report("unavailable");
           },
           (changed) => {
             if (changed) invalidateOther("live");
@@ -219,9 +226,9 @@ const DataLive = (function () {
       return rightPane;
     }
 
-    function renderLiveBody(meta, leftPane, rightPane) {
+    function renderLiveBody(meta, leftPane, rightPane, report, wrap) {
       clearLiveBody(leftPane, rightPane);
-      if (!meta || meta.sessionKey == null) { rightPane.appendChild(emptyMsg(NO_LIVE_MSG)); return; }
+      if (!meta || meta.sessionKey == null) { rightPane.appendChild(emptyMsg(NO_LIVE_MSG)); report("empty"); return; }
 
       const info = el("div", "dh-livecard");
       const infoTitle = el("div", "dh-live-title");
@@ -279,7 +286,7 @@ const DataLive = (function () {
         const myGen = ++liveRefreshGen;
         const priorState = dataEl.getAttribute("data-state");
         const hadData = priorState === "ready" || priorState === "empty" || priorState === "partial" || priorState === "stale";
-        if (!hadData) { clear(dataEl); dataEl.appendChild(spinner()); }
+        if (!hadData) { clear(dataEl); dataEl.appendChild(spinner()); report("loading"); }
         dataEl.setAttribute("aria-busy", "true");
         const settle = (promise) => promise.then(
           (value) => ({ ok: true, value }),
@@ -326,6 +333,8 @@ const DataLive = (function () {
             if (hadData && dataEl.firstChild) dataEl.insertBefore(failure, dataEl.firstChild);
             else dataEl.appendChild(failure);
             dataEl.setAttribute("data-state", hadData ? "stale" : "failed");
+            if (hadData) { if (onOutcome) onOutcome(wrap); }   // the last update stays up: only its age moves on
+            else report("unavailable");
             if (gate) {
               liveOpts.auto = false;
               autoBtn.classList.remove("active");
@@ -365,11 +374,15 @@ const DataLive = (function () {
             : (positions && positions.length ? "ready" : "empty"));
           // A lockout discards the whole batch, even its successful requests.
           // Weather or drivers alone must keep the last accepted timing stamp.
-          if ((batch[1].ok || batch[3].ok) && staleAt == null) liveState.okAt = Date.now();
+          const timed = batch[1].ok || batch[3].ok;
+          if (timed && staleAt == null) liveState.okAt = Date.now();
           if (liveState.okAt) {
             stamp.textContent = "updated " + new Date(liveState.okAt)
               .toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
           }
+          const shown = positions.length || liveState.weather;
+          report(shown ? "ready" : failed.length ? "unavailable" : "empty",
+            staleAt != null ? staleAt : timed ? null : liveState.okAt || null, staleAt != null);
         }).catch((err) => {
           // A throw while painting (a malformed row after clear(dataEl)) left a blank panel and an unhandled rejection (#9045 C4).
           Log.warn("data", "live refresh failed: " + (err && err.message || err));
@@ -384,6 +397,7 @@ const DataLive = (function () {
           if (dataEl.firstChild) dataEl.insertBefore(failure, dataEl.firstChild);
           else dataEl.appendChild(failure);
           dataEl.setAttribute("data-state", "failed");
+          report("unavailable");
         }).finally(() => {
           dataEl.setAttribute("aria-busy", "false");
           refreshPromise = null;

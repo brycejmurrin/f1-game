@@ -117,7 +117,7 @@ const DataTelemetry = (function () {
 
   function create(ctx) {
     const { el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker,
-            invalidateOther, cssColor, textColorOn, NO_TELEM_MSG, loadCircuit } = ctx;
+            invalidateOther, cssColor, textColorOn, NO_TELEM_MSG, loadCircuit, onOutcome } = ctx;
 
     const { driverColor, laneColors } = DataTelemetryModel.create(ctx);
     const { dcode, sessionShort, laneRole } = DataTelemetryModel;
@@ -133,21 +133,27 @@ const DataTelemetry = (function () {
         const wrap = el("div", "dh-tabbody dh-split");
         const leftPane = el("div", "dh-split-L");
         const rightPane = el("div", "dh-split-R");
+        // What the panes show, for the hub's footnote (#14590). dataAt: the date of an offline copy.
+        const report = (status, dataAt = null) => {
+          wrap.tabOutcome = { status, error: null, at: Date.now(), dataAt, offlineCopy: dataAt != null, hasData: status === "ready" };
+          if (onOutcome) onOutcome(wrap);
+        };
         // The session list is loading or failed: neither says the session has no telemetry (#14533).
         let waiting = null;
-        const showPickerState = (node) => {
+        const showPickerState = (status, node) => {
           tray = [];
           clearTelemetryBody(leftPane, rightPane);
           rightPane.appendChild(node);
+          report(status);
         };
         leftPane.appendChild(buildPicker(function (meta) {
-          renderTelemetryBody(meta, leftPane, rightPane);
+          renderTelemetryBody(meta, leftPane, rightPane, report);
           invalidateOther("telemetry");
         }, abortStaleLanes,
-          () => showPickerState(emptyMsg(PICK_FAIL_MSG)),
+          () => showPickerState("unavailable", emptyMsg(PICK_FAIL_MSG)),
           (changed) => {
             if (changed) invalidateOther("telemetry");
-            if (sel.sessionKey === null) showPickerState(waiting = spinner());
+            if (sel.sessionKey === null) showPickerState("loading", waiting = spinner());
           }));
         wrap.appendChild(leftPane);
         wrap.appendChild(rightPane);
@@ -156,7 +162,7 @@ const DataTelemetry = (function () {
         // box: a node still on its first spinner then is stale, so the hub rebuilds it on return.
         Object.defineProperty(wrap, "nextFlipAt", { get: () => waiting && rightPane.firstChild === waiting
           && (sel.sessionKey !== null || leftPane.textContent.includes("no data")) ? 0 : undefined });
-        if (sel.sessionKey === null) showPickerState(waiting = spinner()); else renderTelemetryBody(sel.meta, leftPane, rightPane);
+        if (sel.sessionKey === null) showPickerState("loading", waiting = spinner()); else renderTelemetryBody(sel.meta, leftPane, rightPane, report);
         return wrap;
       });
     }
@@ -190,12 +196,14 @@ const DataTelemetry = (function () {
       while (leftPane.children.length > 1) leftPane.removeChild(leftPane.lastChild);
       clear(rightPane);
     }
-    function renderTelemetryBody(meta, leftPane, rightPane) {
+    function renderTelemetryBody(meta, leftPane, rightPane, report) {
       clearTelemetryBody(leftPane, rightPane);
       const myDriverGen = driverGen;
       if (meta) pruneTrayToMeeting(meta);   // drop lanes from a different circuit
-      if (!meta || meta.sessionKey == null) { tray = []; rightPane.appendChild(emptyMsg(NO_TELEM_MSG)); return; }
+      if (!meta || meta.sessionKey == null) { tray = []; rightPane.appendChild(emptyMsg(NO_TELEM_MSG)); report("empty"); return; }
+      const stale = DataTabUtils.staleTracker();
       rightPane.appendChild(spinner());
+      report("loading");
 
       F1API.sessionDrivers(meta.sessionKey).then(function (drivers) {
         if (myDriverGen !== driverGen) return;
@@ -218,7 +226,7 @@ const DataTelemetry = (function () {
         clear(rightPane);
 
         drivers = (drivers || []).filter(function (d) { return d && d.num != null; });
-        if (!drivers.length) { rightPane.appendChild(emptyMsg(NO_TELEM_MSG)); return; }
+        if (!drivers.length) { rightPane.appendChild(emptyMsg(NO_TELEM_MSG)); report("empty", stale.since()); return; }
 
         const chipByNum = {};
         const pick = el("div", "dh-driverpick");
@@ -344,6 +352,7 @@ const DataTelemetry = (function () {
         leftPane.appendChild(notice);
         leftPane.appendChild(pick);
         rightPane.appendChild(detail);
+        report("ready", stale.since());
       }, function () {
         if (myDriverGen !== driverGen) return;
         clear(rightPane);
@@ -353,9 +362,10 @@ const DataTelemetry = (function () {
         failure.appendChild(el("div", "dh-error-msg", "Couldn't load telemetry drivers. Try again."));
         const retry = el("button", "dh-retry", "RETRY");
         retry.type = "button";
-        retry.addEventListener("click", function () { renderTelemetryBody(meta, leftPane, rightPane); });
+        retry.addEventListener("click", function () { renderTelemetryBody(meta, leftPane, rightPane, report); });
         failure.appendChild(retry);
         rightPane.appendChild(failure);
+        report("unavailable");
       });
     }
 
