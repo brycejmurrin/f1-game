@@ -337,7 +337,10 @@
     box-shadow: var(--edge);
   }
 }
-#sel-tracks .track-row[data-done] { opacity: 0.45; }
+/* Raced: only the flag fades and the round gains a tick. Fading the whole row
+   took its text to 1.9:1 in light (#14657). */
+#sel-tracks .track-row[data-done] .track-row-meta > svg { opacity: 0.45; }
+#sel-tracks .track-row[data-done] .sur-rnd::after { content: " ✓"; }
 #sel-tracks .sur-rnd { min-width: 0; }
 /* Keep a name under repeated flags so the circuit can be picked from the strip. */
 #sel-inner[data-density="compact"] #sel-tracks .track-row:not(.shares-flag) .track-row-name {

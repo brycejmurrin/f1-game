@@ -85,8 +85,8 @@ function resolve(value, get) {
   let m;
   if (v.startsWith("#")) return hex(v);
   if ((m = v.match(/^var\((--[\w-]+)\)$/))) return resolve(get(m[1]), get);
-  if ((m = v.match(/^color-mix\(\s*in oklab\s*,\s*(.+)\)$/i))) {
-    const ops = splitTop(m[1]).map((s) => {
+  if ((m = v.match(/^color-mix\(\s*in (?:oklab|(srgb))\s*,\s*(.+)\)$/i))) {
+    const ops = splitTop(m[2]).map((s) => {
       const p = s.match(/^(.*?)\s+([\d.]+)%$/);
       return p ? { c: resolve(p[1], get), p: +p[2] / 100 } : { c: resolve(s, get), p: null };
     });
@@ -94,6 +94,7 @@ function resolve(value, get) {
     const pA = ops[0].p != null ? ops[0].p : 1 - ops[1].p;
     const pB = ops[1].p != null ? ops[1].p : 1 - pA;
     assert.ok(Math.abs(pA + pB - 1) < 1e-9, `an alpha-scaling mix is not opaque: ${v}`);
+    if (m[1]) return ops[0].c.map((x, i) => x * pA + ops[1].c[i] * pB);
     const A = toOklab(ops[0].c), B = toOklab(ops[1].c);
     return fromOklab(A.map((x, i) => x * pA + B[i] * pB));
   }
@@ -172,4 +173,38 @@ test("the light block leaves the canonical 2-row #carsetup grid alone (#11853)",
   for (const r of csRules.filter((x) => /data-ui-theme/.test(x.selector))) {
     assert.ok(!r.decls.has("grid-template-rows"), `${r.selector} must not touch the grid`);
   }
+});
+
+/* #14657 — text whose rule (or whose row) carried an opacity fade: the ink that reaches the eye is the
+ * token composited at the PRODUCT of the opacities, over the surface it sits on. */
+const darkGet = (name) => {
+  assert.ok(ROOT_DECLS.has(name), `css/tokens.css :root must declare ${name}`);
+  return ROOT_DECLS.get(name);
+};
+const selRules = cssRules(read("css/select.css"));
+const opacityOf = (rules, selector) => rules.filter((r) => r.selector === selector && r.decls.has("opacity"))
+  .reduce((a, r) => a * Number(r.decls.get("opacity")), 1);
+function faded(ink, alpha) {
+  const out = [];
+  for (const [theme, g] of [["light", get], ["dark", darkGet]]) {
+    const bg = resolve(g("--bg"), g), carbon = resolve(g("--carbon"), g);
+    for (const [name, s] of [["--bg", bg], ["--carbon", carbon], ["--plate on --bg", over(paint(g("--plate"), g), bg)]]) {
+      const r = ratio(over({ c: resolve(g(ink), g), a: alpha }, s), s);
+      if (r < 4.5) out.push(`${theme} ${ink} on ${name}: ${r.toFixed(2)}:1`);
+    }
+  }
+  return out;
+}
+
+test("livery editor zone headings clear 4.5:1 in both themes (#14657)", () => {
+  const head = block(csRules, ".cs-liv-ed-sec");
+  assert.deepEqual(faded(head.get("color").slice(4, -1), opacityOf(csRules, ".cs-liv-ed-sec")), []);
+});
+
+test("raced season rounds clear 4.5:1 in both themes and are marked by a tick, not colour (#14657)", () => {
+  const done = "#sel-tracks .track-row[data-done]";
+  const row = opacityOf(selRules, done);
+  const name = row * opacityOf(selRules, `${done} .track-row-name`), rnd = row * opacityOf(selRules, `${done} .sur-rnd`);
+  assert.deepEqual([...faded("--dim", name), ...faded("--bronze", name), ...faded("--red-ink", rnd)], []);
+  assert.equal(block(selRules, `${done} .sur-rnd::after`).get("content"), '" ✓"');
 });
