@@ -343,7 +343,15 @@ var AudioPanel = (() => {
 
     // Every track failed to load (an installed app offline streams nothing: sw.js leaves music Range requests to
     // the network): no track is playing, so the card must not name one (#5584). One reading for the card and PLAY.
-    function musicStalled() { return !!(G.musicEnabled && G.soundOn && GameAudio.musicStalled && GameAudio.musicStalled()); }
+    function musicStalledFlag() { return !!(G.musicEnabled && G.soundOn && GameAudio.musicStalled && GameAudio.musicStalled()); }
+    // A whole playlist dead vs the phone paused the stream: both set musicStalled on the engine,
+    // but only the former drops the track id (#14649).
+    function musicListStalled() {
+      return musicStalledFlag() && !(GameAudio.currentTrackId && GameAudio.currentTrackId());
+    }
+    function musicStreamPaused() {
+      return musicStalledFlag() && !!(GameAudio.currentTrackId && GameAudio.currentTrackId());
+    }
 
     // Keep the pause menu in charge of its own shortcuts and focus order.
     let pauseShortcut = null;
@@ -387,12 +395,12 @@ var AudioPanel = (() => {
     }
     function syncNowPlaying(pauseOnly = false) {
       const source = srcOn();
-      const stalled = source !== "spotify" && musicStalled();
+      const stalled = source !== "spotify" && musicListStalled();
       const empty = G.musicEnabled && G.soundOn && source === "user" && GameAudio.sourceCounts?.()?.user === 0;
       const musicLive = G.musicEnabled && G.soundOn && !stalled && !empty;
       // Spotify can pause on the phone while the game's music switch stays on.
       const playerState = source === "spotify" ? spotify()?.status?.() : null;
-      const playing = musicLive && !playerState?.paused;
+      const playing = musicLive && !playerState?.paused && !musicStreamPaused();
       const blocked = playerState?.restrictions || {};
       // The master gate is what silences music when SOUND is off, and the MUSIC
       // switch still reads ON then — so the readout names the gate that is
@@ -1009,13 +1017,15 @@ var AudioPanel = (() => {
       const skip = $(p + "-skip"), prev = $(p + "-prev"), play = $(p + "-play");
       if (skip) skip.onclick = () => audioTransport(() => GameAudio.skipTrack());
       if (prev) prev.onclick = () => audioTransport(() => GameAudio.prevTrack());
-      // A stalled card reads "not playing", so PLAY retries (setMusicEnabled(true) clears the stall and restarts
-      // the playlist) instead of switching music OFF (#11550 X1-2).
+      // A stalled or stream-paused card reads "not playing", so PLAY retries instead of switching music OFF
+      // (#11550 X1-2, #14649). The label is read at click time: engine-ctx's pointerdown may already have
+      // replayed the stream before this handler runs, so live playback state would wrongly toggle music off.
       if (play) play.onclick = () => {
         const sp = spotify();
         const enabled = G.musicEnabled && G.soundOn;
+        const playIntent = play.getAttribute("aria-label") !== "Pause music";
         if (enabled && sp?.sourceActive?.() && sp.togglePlayback) sp.togglePlayback();
-        else setMusic(musicStalled() || !enabled);
+        else setMusic(playIntent || !enabled);
         if (G.soundOn) GameAudio.uiTick();
       };
     }
