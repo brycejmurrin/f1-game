@@ -5,8 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { main, fold, canMove, parseRequest, ledgerRepo, transact, STATES, LEDGER_BRANCH, LEDGER_FILE } from "../../tools/ci/codex-admission.mjs";
@@ -17,7 +18,7 @@ const A = U("a"), B = U("b"), C = U("c");
 const TA = "task_e_aaa", TB = "task_e_bbb";
 const BY = ["--by", "codex:orch-1"];
 const ev = (n) => `https://github.com/${REPO}/issues/${n}#issuecomment-42`;
-const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const git = (cwd, ...a) => gitIn(cwd)(...a);
 
 /** A bare remote and a `clone()` that makes a fresh repository knowing only that remote. */
 function world({ init = true } = {}) {
@@ -26,9 +27,8 @@ function world({ init = true } = {}) {
   let k = 0;
   const clone = () => {
     const c = path.join(dir, `clone-${k++}`);
-    git(dir, "init", "-q", c);
-    git(c, "config", "user.name", "t"); git(c, "config", "user.email", "t@example.invalid");
-    git(c, "remote", "add", "origin", bare);
+    fs.mkdirSync(c);
+    initRepo(c)("remote", "add", "origin", bare);
     return c;
   };
   const run = (cwd, ...argv) => {
@@ -228,7 +228,7 @@ test("a missing ledger is refused, init creates it once, and a damaged one is an
 
 test("a write touches no branch, tag, index, file or FETCH_HEAD of the checkout", () => {
   const w = world(), c = w.clone();
-  fs.writeFileSync(path.join(c, "f"), "x"); git(c, "add", "f"); git(c, "commit", "-qm", "f");
+  fs.writeFileSync(path.join(c, "f"), "x"); commitAll(c, "f");
   const snap = () => [git(c, "for-each-ref", "refs/heads", "refs/tags"), git(c, "status", "--porcelain"), git(c, "rev-parse", "HEAD"), fs.readdirSync(c).join(), fs.existsSync(path.join(c, ".git/FETCH_HEAD"))];
   const before = snap();
   assert.equal(w.run(c, "reserve", ...BY, "--issue", "1", "--admit", "1").code, 0);
@@ -262,10 +262,11 @@ test("arguments: each state's proof is required, UUIDs are lower-case, a flag of
     [mv("reserved"), "--to must be one of claimed, creating, parked, bound, delivered, done, frozen, retired"],
     [["move", ...BY, "--issue", "1", "--launch", A.toUpperCase(), "--to", "claimed"], "--launch must be a lower-case UUID"],
     [["reserve", ...BY, "--issue", "1"], "--admit is required"],
-    [["reserve", ...BY, "--issue", "1", "--admit", "-1"], "--admit -1 is not a number"],
+    [["reserve", ...BY, "--issue", "1", "--admit", "-1"], "--admit needs a value"],
     [["reserve", "--issue", "1", "--admit", "1"], "--by must be <host>:<id>"],
-    [["init", ...BY, "--admit", "1"], "init does not take --admit"],
-    [["status", "--remote", "-x"], "bad --remote"],
+    [["init", ...BY, "--admit", "1"], "init: unknown flag --admit"],
+    [["status", "--remote", "-x"], "--remote needs a value"],
+    [["status", "14153"], "unexpected argument 14153"],
     [["prune"], "unknown command prune"],
   ]) says(w.do(...argv), 1, `codex-admission: ${why}`, argv.join(" "));
 });

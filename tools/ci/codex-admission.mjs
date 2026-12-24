@@ -3,7 +3,6 @@
 // reservation, so two launchers cannot both take the last slot and an unknown outcome keeps its slot.
 // @doc Codex admission ledger: reserve a launch slot, move or retire it, on a fast-forward-only git branch.
 // @section runner
-// @skill dispatcher
 //
 //   node tools/ci/codex-admission.mjs status  [--issue <n>] [--txn <id>] [--json]
 //   node tools/ci/codex-admission.mjs init    --by <owner>
@@ -43,6 +42,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { gitRun, ROOT } from "../lib/git-run.mjs";
+import { CliArgError, makeFlags } from "../lib/cli-args.mjs";
 import { REPO } from "./github-api.mjs";
 
 export const LEDGER_BRANCH = "codex-admission-ledger";
@@ -147,16 +147,19 @@ const FLAGS = {
 export function parseRequest(argv) {
   const cmd = argv[0], error = (m) => ({ error: `codex-admission: ${m}` });
   if (!Object.hasOwn(FLAGS, cmd ?? "")) return error(cmd ? `unknown command ${cmd}` : "no command");
-  const v = {}, req = { cmd, remote: "origin" };
-  for (let i = 1; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--json" && cmd === "status") { req.json = true; continue; }
-    if (a !== "--remote" && !FLAGS[cmd].includes(a)) return error(`${cmd} does not take ${a}`);
-    const val = argv[++i];
-    if (!val || val.startsWith("--")) return error(`${a} needs a value`);
-    v[a.slice(2)] = val;
+  const v = {}, req = { cmd, remote: "origin" }, args = argv.slice(1), names = ["--remote", ...FLAGS[cmd]];
+  const known = cmd === "status" ? [...names, "--json"] : names;
+  let f;
+  try { f = makeFlags(args, known); } catch (e) { if (!(e instanceof CliArgError)) throw e; return error(`${cmd}: ${e.message}`); }
+  const stray = args.find((a, i) => !a.startsWith("--") && !names.includes(args[i - 1]));
+  if (stray !== undefined) return error(`unexpected argument ${stray}`);
+  for (const k of names) {
+    if (!f.has(k)) continue;
+    v[k.slice(2)] = f.flag(k, null);
+    if (v[k.slice(2)] == null) return error(`${k} needs a value`);
   }
-  if (v.remote) { if (v.remote.startsWith("-")) return error("bad --remote"); req.remote = v.remote; }
+  if (cmd === "status" && f.has("--json")) req.json = true;
+  if (v.remote) req.remote = v.remote;
   for (const k of ["issue", "admit", "pr", "rev"]) {
     if (v[k] == null) continue;
     if (!/^\d{1,7}$/.test(v[k])) return error(`--${k} ${v[k]} is not a number`);
