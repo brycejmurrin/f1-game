@@ -15,9 +15,9 @@ import { settle, failForkLoad } from "./stint-drill-vm.mjs";
 
 export { REFS };
 
-export async function vscDrill({ failLoadOnce = false } = {}) {
+export async function vscDrill({ failLoadOnce = false, cls } = {}) {
   let before, stopFailing = null;
-  const { g, G } = await bootDrill("vsc", { game: { carMeshes: false }, maxSteps: 900, headless: false,
+  const { g, G } = await bootDrill("vsc", { cls, game: { carMeshes: false }, maxSteps: 900, headless: false,
     prep: (g) => { before = { tyreWear: g.G.raceTyreWear }; if (failLoadOnce) stopFailing = failForkLoad(g); } });
   const V = vm.runInContext("VscDrill", g.ctx), S = vm.runInContext("SimDrill", g.ctx);
   S.sync(true);

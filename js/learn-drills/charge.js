@@ -32,6 +32,11 @@ const ChargeDrill = (function () {
   // its "rule" field). allClean: a lap that ends with less store than it started earns no medal however quick
   // (DrillCard.medalOf, the one tier rule, #8338 m3).
   const MEDALS = Object.freeze({ bronze: 202.2, silver: 202.5, gold: 202.9, goldClean: true, allClean: true });
+  // F2, F3 and GT cannot make F1's numbers: these are F1's cutoffs scaled by what the same reference driver does in each
+  // class (tests/data/learn-drill-refs.json "classes", tests/helpers/drill-class-vm.mjs; #14699).
+  const row = (bronze, silver, gold) => Object.freeze({ medals: Object.freeze({ ...MEDALS, bronze, silver, gold }),
+    tiers: Object.freeze({ bronze: bronze + " km/h, clean", silver: silver + " km/h, clean", gold: gold + " km/h, clean" }) });
+  const BY_CLASS = Object.freeze({ F2: row(191.9, 192.2, 192.6), F3: row(178.9, 179.2, 179.6), GT: row(166.5, 166.8, 167.1) });
   const ES = () => PhysicsConsts.ES_MJ || 4;
   const mj = (v, sign) => (sign && v >= 0 ? "+" : "") + (v * ES()).toFixed(2);
 
@@ -230,7 +235,7 @@ const ChargeDrill = (function () {
       },
       setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       stage, begin, guide, goal: "charge", sample, score,
-      medals: MEDALS,
+      medals: MEDALS, classes: BY_CLASS,
     });
   }
   define();

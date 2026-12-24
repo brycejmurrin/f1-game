@@ -22,12 +22,13 @@ export function deriveWakeTiers(runs) {
   return { bronze: floor1(at(0)), silver: floor1((at(0) + at(2)) / 2), gold: floor1(at(2)), goldClean: true, allClean: true };
 }
 
-export async function wakeDrill() {
+export async function wakeDrill({ cls } = {}) {
   let before;
-  const { g, G } = await bootDrill("wake", { game: { carMeshes: false },
+  const { g, G } = await bootDrill("wake", { cls, game: { carMeshes: false },
     prep: ({ G }) => { before = { dirtyAir: G.raceDirtyAir, goal: G.coach.practiceGoal() }; } });
-  /** One run: P on the lateral error, D on its rate, curvature feed-forward. Returns the host's result (null: none). */
-  function drive(offset, maxS = 30) {
+  /** One run: P on the lateral error, D on its rate, curvature feed-forward. hold (m): lift inside this
+   *  gap (0: flat out). Returns the host's result (null: none). */
+  function drive(offset, maxS = 30, hold = 0) {
     const before = G.drills().lastResult();
     const repOf = () => G.drills().state()?.rep?.i ?? 1, n = G.drills().state()?.rep?.n ?? 1;   // maxS bounds each rep
     let px = null, rep = repOf();
@@ -38,7 +39,7 @@ export async function wakeDrill() {
       px = p.x;
       const k = g.apex.scan(Math.max(20, p.speed * 0.5)).k;
       const steer = Math.max(-1, Math.min(1, -60 * k + 0.3 * (r.x + offset - p.x) - 0.6 * vx));
-      g.apex.act({ throttle: true, brake: false, steer }, 1 / 60, 1);
+      g.apex.act({ throttle: !hold || r.prog - p.prog > hold, brake: false, steer }, 1 / 60, 1);
       const res = G.drills().lastResult();
       if (res && res !== before) return res;
     }

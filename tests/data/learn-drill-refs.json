@@ -1126,5 +1126,231 @@
       "silver": 2,
       "gold": 3
     }
+  },
+  "classes": {
+    "how": "node tests/helpers/drill-class-vm.mjs --write: Charge and Tyre heat in F2, F3 and GT cars with the reference drivers of tests/helpers/drill-pursuit.mjs",
+    "rule": "charge: F1 cutoff x class lap mean / F1 lap mean, the line driver at one push; tyre-heat: F1 cutoff x best clean share / F1's gold; floored to 0.1",
+    "charge": {
+      "F1": {
+        "run": {
+          "driver": "line",
+          "at": 1.7,
+          "value": 209.9,
+          "clean": true,
+          "reason": ""
+        }
+      },
+      "F2": {
+        "run": {
+          "driver": "line",
+          "at": 1.7,
+          "value": 199.3,
+          "clean": true,
+          "reason": ""
+        },
+        "tiers": {
+          "bronze": 191.9,
+          "silver": 192.2,
+          "gold": 192.6
+        }
+      },
+      "F3": {
+        "run": {
+          "driver": "line",
+          "at": 1.7,
+          "value": 185.8,
+          "clean": true,
+          "reason": ""
+        },
+        "tiers": {
+          "bronze": 178.9,
+          "silver": 179.2,
+          "gold": 179.6
+        }
+      },
+      "GT": {
+        "run": {
+          "driver": "line",
+          "at": 1.7,
+          "value": 172.9,
+          "clean": true,
+          "reason": ""
+        },
+        "tiers": {
+          "bronze": 166.5,
+          "silver": 166.8,
+          "gold": 167.1
+        }
+      }
+    },
+    "tyre-heat": {
+      "F2": {
+        "runs": [
+          {
+            "driver": "centre",
+            "at": 1.13,
+            "value": 0,
+            "clean": false,
+            "reason": "left the track"
+          },
+          {
+            "driver": "centre",
+            "at": 1.12,
+            "value": 88.8,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "centre",
+            "at": 1.11,
+            "value": 88.5,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "line",
+            "at": 1.7,
+            "value": 76.9,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "line",
+            "at": 1.75,
+            "value": 78.1,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "line",
+            "at": 1.8,
+            "value": 78.5,
+            "clean": true,
+            "reason": ""
+          }
+        ],
+        "tiers": {
+          "bronze": 55.1,
+          "silver": 83.9,
+          "gold": 88.8
+        }
+      },
+      "F3": {
+        "runs": [
+          {
+            "driver": "centre",
+            "at": 0.98,
+            "value": 0,
+            "clean": false,
+            "reason": "left the track"
+          },
+          {
+            "driver": "centre",
+            "at": 0.97,
+            "value": 62,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "centre",
+            "at": 0.96,
+            "value": 59.6,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "line",
+            "at": 1.7,
+            "value": 55.1,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "line",
+            "at": 1.75,
+            "value": 58.8,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "line",
+            "at": 1.8,
+            "value": 61,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "line",
+            "at": 1.85,
+            "value": 0,
+            "clean": false,
+            "reason": "left the track"
+          }
+        ],
+        "tiers": {
+          "bronze": 38.5,
+          "silver": 58.6,
+          "gold": 62
+        }
+      },
+      "GT": {
+        "runs": [
+          {
+            "driver": "centre",
+            "at": 0.7,
+            "value": 0,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "line",
+            "at": 1.6,
+            "value": 25,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "line",
+            "at": 1.65,
+            "value": 26.3,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "line",
+            "at": 1.7,
+            "value": 28.2,
+            "clean": true,
+            "reason": ""
+          },
+          {
+            "driver": "line",
+            "at": 1.75,
+            "value": 0,
+            "clean": false,
+            "reason": "left the track"
+          },
+          {
+            "driver": "line",
+            "at": 1.8,
+            "value": 0,
+            "clean": false,
+            "reason": "left the track"
+          },
+          {
+            "driver": "line",
+            "at": 1.85,
+            "value": 0,
+            "clean": false,
+            "reason": "left the track"
+          }
+        ],
+        "tiers": {
+          "bronze": 17.5,
+          "silver": 26.6,
+          "gold": 28.2
+        }
+      }
+    }
   }
 }

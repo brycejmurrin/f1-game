@@ -14,7 +14,8 @@
    the lesson with {type:"apex-learn-result"} posted into it (#6559 step 2, #7039). `variants` ([{id, label, cta?,
    dirtyAir?}], the first is the default) are runs of one drill scored and saved apart: the card's NEXT button is
    rerun(next id), which applies the variant's dirtyAir and retries in place (#6559 step 5, A6). `medals` is a tier
-   object or a pure (r, history) function, history this launch's earlier results (#6559 §1a). `vary(G, variant)`
+   object or a pure (r, history) function, history this launch's earlier results (#6559 §1a). `classes` (optional) is
+   forCar()'s row per car class: its own medals and tier lines (#14699). `vary(G, variant)`
    (optional) sets the drill-scoped knob a variant names (the Dive Test's pitch scale) at launch and on every rerun();
    stage()'s undo puts it back.
    `reps: {n, next?(G, port), pick?}` (optional, n ≥ 2) makes one run n goal events: each rep is scored on its own
@@ -55,6 +56,14 @@ const DrillRegistry = (function () {
     return "";
   }
 
+  /** The drill as the picked car runs it: `classes` ({F3: {medals, tiers}}) swaps the medal cutoffs and the brief's
+   *  tier lines where F1's are out of that class's reach (#14699). F1, and a class with no row, keep the drill's own.
+   *  carClass keys that class's own saved best: its scores do not compare with F1's. */
+  function forCar(G, d) {
+    const carClass = G.player?.tyreBaseMods?.drive?.id, c = d.classes?.[carClass];
+    return c ? { ...d, carClass, medals: c.medals, brief: { ...d.brief, tiers: c.tiers } } : d;
+  }
+
   function define(desc) {
     if (!desc || typeof desc.id !== "string" || !desc.id || typeof desc.begin !== "function" || !desc.setup ||
         SETUP.some(k => !(k in desc.setup)) ||
@@ -64,6 +73,8 @@ const DrillRegistry = (function () {
       throw new Error("DrillRegistry.define: bad descriptor " + (desc && desc.id));
     const bad = briefError(desc.brief, desc);
     if (bad) throw new Error("DrillRegistry.define: bad brief (" + bad + ") " + desc.id);
+    for (const [k, c] of Object.entries(desc.classes || {}))
+      if (!c.medals || briefError({ ...desc.brief, tiers: c.tiers }, desc)) throw new Error("DrillRegistry.define: bad class " + k + " " + desc.id);
     if (defs.has(desc.id)) return defs.get(desc.id);   // idempotent: the lazy definer runs on every LEARN open
     const d = Object.freeze({ ...desc, setup: Object.freeze({ ...desc.setup }), ...(desc.brief ? { brief: Object.freeze({ ...desc.brief }) } : {}) });
     defs.set(d.id, d);
@@ -160,7 +171,7 @@ const DrillRegistry = (function () {
       if (!a || !a.d.brief || !ui) return false;
       if (!briefFroze && !G.frozen && G.agentCtl) { G.agentCtl.freeze(true); briefFroze = true; }
       briefMode = mode;
-      ui.show(a.d, a.variant, { mode, paused: () => !!G.paused,
+      ui.show(forCar(G, a.d), a.variant, { mode, paused: () => !!G.paused,
         start: () => { if (current === a) thaw(); },
         back: () => { if (current === a) { thaw(); G.quitToMenu(); } } });
       return true;
@@ -236,7 +247,7 @@ const DrillRegistry = (function () {
           const done = go => { const r = a.briefRes; a.briefRes = null; a.briefP = null; briefMode = null; if (go) a.briefDone = true; if (r) r(go); };
           this.briefP = new Promise(res => { a.briefRes = res; });
           briefMode = "start";
-          ui.show(d, this.variant, { mode: "start", paused: () => !!G.paused, start: () => done(true), back: () => done(false) });
+          ui.show(forCar(G, d), this.variant, { mode: "start", paused: () => !!G.paused, start: () => done(true), back: () => done(false) });
           return this.briefP;
         },
         begin() {
@@ -385,11 +396,11 @@ const DrillRegistry = (function () {
     function settle(scored, action) {
       const a = current;
       if (!a || !scored) return null;
-      const d = a.d;
+      const d = forCar(G, a.d);
       const r = { id: d.id, variant: a.variant, title: d.title || d.id, attempt: ++a.attempt, ...scored };
       r.medal = typeof d.medals === "function" ? d.medals(r, a.history.slice()) : DrillCard.medalOf(r, d.medals);
       a.history.push(r);
-      const saved = DrillCard.record(G.store, d.id + "|" + r.variant, r);
+      const saved = DrillCard.record(G.store, d.id + "|" + r.variant + (d.carClass ? "@" + d.carClass : ""), r);
       r.best = saved.row ? saved.row.best : undefined;
       r.improved = saved.improved;
       a.result = lastResult = r;
@@ -511,6 +522,6 @@ const DrillRegistry = (function () {
     return { rep: { i: Math.min((a.reps ? a.reps.events : 0) + 1, set.n), n: set.n, best: top ? top.value : null } };
   }
 
-  return { define, briefError, armBrief, get, ids, forLesson, create, physOf, hold, thumbHostBusy, registryHostBusy, ensureDefined, lastFailure: () => lastFailure, cardUp: () => cardUp() };
+  return { define, briefError, forCar, armBrief, get, ids, forLesson, create, physOf, hold, thumbHostBusy, registryHostBusy, ensureDefined, lastFailure: () => lastFailure, cardUp: () => cardUp() };
 })();
 Object.freeze(DrillRegistry);
