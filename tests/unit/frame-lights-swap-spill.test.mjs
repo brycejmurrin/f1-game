@@ -208,7 +208,7 @@ test("glowLights is cleared when the frame leaves the flood path (#12850)", asyn
   vm.runInContext(`
     function isFloodActiveSession() { return flood; }
     function setFrameLights() { frame.lights = lit; }
-    function appendCarTailLights() { frame.glowLights = frame.lights.concat([2]); frame.tailCount = 1; }
+    function appendCarTailLights() { frame.glowLights = frame.lights && frame.lights.concat([2]); frame.tailCount = 1; }
     function lampRegion() {\n${fn.slice(a, b)}\n}`, ctx, { filename: absSrc(GAME_REL) });
   const run = (isFlood, always) => { ctx.flood = isFlood; ctx.track.hasAlwaysLamps = always; vm.runInContext("lampRegion()", ctx); };
   run(true, false);
