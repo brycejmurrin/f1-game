@@ -250,9 +250,10 @@ test("a spotter caption is spoken once through LiveRegion, and the strip itself 
   C.onSpotter("Car left", "car left");
   assert.deepEqual(said, [["SPOTTER: Car left", "spotter"]]);
   assert.equal(C.__strip.hidden, false, "the strip still shows");
-  const tag = fs.readFileSync(path.join(ROOT, "index.html"), "utf8").match(/<div id="captions"[^>]*>/)[0];
-  assert.match(tag, /\saria-hidden="true"/, "the shell keeps the strip out of the accessibility tree");
-  assert.doesNotMatch(tag, /\s(?:role|aria-live|aria-atomic)=/, "the strip is not a live region");
+  const [, shell] = /<div id="captions"([^>]*)>/.exec(fs.readFileSync(path.join(ROOT, "index.html"), "utf8"));
+  const attrs = Object.fromEntries([...shell.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, k, v]) => [k, v ?? ""]));
+  assert.deepEqual(attrs, { class: "cap-strip", "aria-hidden": "true", hidden: "" },
+    "the shell keeps the strip out of the accessibility tree, with no live role");
   C.clear();
   assert.equal(said.length, 1, "hiding the strip says nothing");
   C.setMode("off");
