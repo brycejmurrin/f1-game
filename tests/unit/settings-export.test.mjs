@@ -1863,12 +1863,29 @@ test("customLogo accepts only data:image/(png|jpeg|webp);base64 with a length ca
   assert.equal(JSON.parse(b.disk.get("apex26.customLogo")), "data:image/webp;base64,AAAA");
 });
 
+test("an unknown Active Aero mode cannot displace AUTO on settings import", () => {
+  const target = boot({ realStore: true, disk: { "apex26.aeroMode": '"auto"' } });
+  const load = driving => target.loadSettings({ format: "apex26-settings-v1", settings: { driving } });
+  const result = load({ aeroMode: "automatic", manual: true });
+  assert.deepEqual([result.applied, result.skipped], [1, 1]);
+  assert.equal(target.disk.get("apex26.manual"), "true");
+  assert.equal(target.disk.get("apex26.aeroMode"), '"auto"');
+  for (const aeroMode of ["manual", "auto"]) {
+    assert.equal(load({ aeroMode }).applied, 1);
+    assert.equal(target.disk.get("apex26.aeroMode"), JSON.stringify(aeroMode));
+  }
+  assert.equal(target.SettingsExport.resetSettings("driving").ok, true);
+  const restarted = boot({ realStore: true, disk: Object.fromEntries(target.disk) });
+  assert.equal(restarted.disk.get("apex26.aeroMode"), undefined);
+});
+
 test("steerMode / hudProfile / drivingLine rows carry oneOf allowlists", () => {
   const { SettingsExport } = boot();
   const byK = Object.fromEntries(SettingsExport.SPEC.map((r) => [r.k, r]));
   assert.deepEqual(Array.from(byK.steerMode.oneOf), ["tilt", "buttons", "touch"]);
   assert.deepEqual(Array.from(byK.hudProfile.oneOf), ["minimal", "standard", "broadcast"]);
   assert.deepEqual(Array.from(byK.drivingLine.oneOf), ["off", "corner", "full"]);
+  assert.deepEqual(Array.from(byK.aeroMode.oneOf), ["manual", "auto"]);
 });
 
 // SAVES & DATA dropped TEXT SIZE, HIGH CONTRAST and SPEED UNITS (and the
