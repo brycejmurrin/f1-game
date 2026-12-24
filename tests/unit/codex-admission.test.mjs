@@ -61,7 +61,7 @@ const walk = (w, n, launch, task, upTo) => {
 /** One command's outcome: its exit code AND the exact line the caller reads. */
 const says = (r, code, line, what) => assert.deepEqual([r.code, r.out.trim().split("\n")[0]], [code, line], what);
 const refused = (r, why, what) => says(r, 1, `codex-admission refused: ${why}`, what);
-const NOBRANCH = "no codex-admission-ledger branch on the remote; a missing ledger is not an empty one";
+const NOBRANCH = "no claude/codex-admission-ledger branch on the remote; a missing ledger is not an empty one";
 /** The CLI's main in its own process, on its own clone. */
 const child = (cwd, argv) => {
   const src = `import { main } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "tools/ci/codex-admission.mjs")).href)}; process.exitCode = main(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)} });`;
@@ -219,7 +219,7 @@ test("a missing ledger is refused, init creates it once, and a damaged one is an
   refused(w.reserve(1, A), NOBRANCH);
   refused(w.do("status"), NOBRANCH);
   w.ok("init", ...BY);
-  refused(w.do("init", ...BY), "codex-admission-ledger already exists");
+  refused(w.do("init", ...BY), "claude/codex-admission-ledger already exists");
   assert.equal(w.commits(), 1);
   const real = ledgerRepo({ cwd: w.home }), tip = real.tip();
   real.push(real.commit(tip, `${real.text(tip)}not json\n`, "damage"));

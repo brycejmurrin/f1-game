@@ -119,9 +119,9 @@ export function archiveRefs(prune, reasons, shaOf) {
 
 export const DEPLOY = DEPLOY_BRANCH;
 // gh-pages, the claims board branch (retired 2026-10-27, kept as history) and phone-shots (the orphan branch
-// of issue screenshots the retired phone-shots.yml filled, #5246, #6536) and codex-admission-ledger (the launch
+// of issue screenshots the retired phone-shots.yml filled, #5246, #6536) and claude/codex-admission-ledger (the launch
 // reservations, codex-admission.mjs, #14153): state that is never merged and must never be audited away.
-export const ALWAYS_KEEP = [/^gh-pages$/, /^claude\/claims-board$/, /^phone-shots$/, /^codex-admission-ledger$/];
+export const ALWAYS_KEEP = [/^gh-pages$/, /^claude\/claims-board$/, /^phone-shots$/, /^claude\/codex-admission-ledger$/];
 export const CLAIMS = /^claude\/claims\//;
 /** Named flag sets (--preset). Each value is a default an explicit flag overrides. */
 export const PRESETS = {

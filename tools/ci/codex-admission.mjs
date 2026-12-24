@@ -13,14 +13,16 @@
 //
 // NOTHING CALLS THIS YET: the launcher adopts it in the next step of #14153. Do not run `init` on GitHub before then.
 //
-// THE LEDGER is `ledger.jsonl` on the orphan branch `codex-admission-ledger`: one event per line, one commit per event,
+// THE LEDGER is `ledger.jsonl` on the orphan branch `claude/codex-admission-ledger`: one event per line, one commit per event,
 // state = the fold of the lines. A write is a plain `git push` of a child of the tip that was read. Git refuses a push
 // that is not a fast-forward, so of two writers from one tip one wins; the other reads the new tip and decides again.
 // It uses objects only: the checkout, its index, branches, tags and FETCH_HEAD are never touched. (After a push to a
-// named remote git itself moves refs/remotes/<remote>/codex-admission-ledger.)
+// named remote git itself moves refs/remotes/<remote>/claude/codex-admission-ledger.)
 //   * OPEN, before anything calls this: .githooks/pre-push reads that ref's reflog, and refuses a checkout's next push for
 //     12 h once a writer with another git email has written to the ledger. It fails closed (exit 3, nothing written); the
 //     hook needs an exemption for this branch. Never route around it here.
+//   * The `claude/` prefix is deliberate: agent containers may push claude/* only. gpu-census.yml, the one workflow on
+//     claude/** pushes, filters on a file the ledger never holds.
 //   * A missing branch is refused, never read as "no reservations"; only `init` creates it. An unreadable one is an error.
 //   * After a push that failed, the branch is read again and searched for this run's transaction id. Found: it landed.
 //     Absent on a moved tip: it never can land (its parent is not the tip), so the run decides again. Neither: UNKNOWN,
@@ -45,7 +47,7 @@ import { gitRun, ROOT } from "../lib/git-run.mjs";
 import { CliArgError, makeFlags } from "../lib/cli-args.mjs";
 import { REPO } from "./github-api.mjs";
 
-export const LEDGER_BRANCH = "codex-admission-ledger";
+export const LEDGER_BRANCH = "claude/codex-admission-ledger";
 export const LEDGER_FILE = "ledger.jsonl";
 const REF = `refs/heads/${LEDGER_BRANCH}`;
 const STEPS = ["reserved", "claimed", "creating", "parked", "bound", "delivered", "done"];
