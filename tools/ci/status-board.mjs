@@ -717,7 +717,7 @@ export function collect(dir, { gh: rawGh = ghGet, batch = rawGh === ghGet ? batc
   };
   const state = readJson(path.join(dir, "state.json"), {}) || {};
   const boardJson = readJson(path.join(dir, "pr-board.json"), null);
-  const boardRead = Array.isArray(boardJson?.rows) && boardJson.ok !== false; // a failed pr-board.mjs writes {ok: false, rows: []}
+  const boardRead = Array.isArray(boardJson?.rows) && boardJson.ok !== false; // ok: false is a failed board read, never an empty pipe
   const board = boardRead ? boardJson.rows : [];
   const sessions = rowsOf(readJson(path.join(dir, "sessions.json"), []));
   const costs = rowsOf(readJson(path.join(dir, "costs.json"), []));

@@ -97,6 +97,8 @@ export const taskUrlOf = (stdout) => {
 export const receiptFailed = (stdout) => String(stdout || "").split(/\r?\n/).some((l) => {
   try { return JSON.parse(l)?.status === "failed"; } catch { return false; }
 });
+/** What to do about a claim POST that failed and may still land. Pure. */
+export const lateLine = (n, owner) => `If that claim shows up on #${n}, post \`releases #${n} — ${owner}\``;
 /** What to do about a launch that may have started a worker. Pure. */
 export const unknownLine = (n, owner) => `#${n} keeps its claim: a worker may be running. Do not relaunch. Find the task (--status), then post \`releases #${n} — ${owner}\` only with evidence`;
 /** The `admit N` count in status-board.mjs output, else NaN. Pure. */
@@ -256,7 +258,7 @@ export function main(argv, { env = process.env, run = spawnRun, log = console.lo
   }
 
   const owner = pendingOwner(uuid);
-  let claimed = false, labelled = false, launching = false;
+  let claimed = false, sent = false, labelled = false, launching = false;
   // Only before the exec, or after one that provably never started. The label goes first: once the release is
   // posted another launcher may claim, and its label must survive.
   const release = (why) => {
@@ -277,6 +279,7 @@ export function main(argv, { env = process.env, run = spawnRun, log = console.lo
     if (why) { log(why); return 1; }
 
     let posted = null;
+    sent = true;
     try { posted = gh(calls.post(n, claimBody(n, uuid)), `claim on #${n}`); }
     catch (e) { if (!(e instanceof StepError)) throw e; log(`codex-launch: ${e.message}; looking for ${owner} on #${n}`); }
     claimed = !!posted?.id;
@@ -285,13 +288,16 @@ export function main(argv, { env = process.env, run = spawnRun, log = console.lo
     const mine = state.live.find((c) => c.owner === owner);
     if (!mine) {
       if (claimed) release("The claim was not readable after posting; nothing was launched.");
-      else log(`codex-launch: no claim by ${owner} on #${n}; nothing was launched. Check #${n} for a late one before you try again`);
+      else log(`codex-launch: no claim by ${owner} on #${n}; nothing was launched. ${lateLine(n, owner)}`);
       return 3;
     }
     claimed = true;
-    if (state.blocking !== mine) {
-      log(`codex-launch: stood down on #${n}: ${state.blocking.owner} claimed first${state.blocking.url ? ` (${state.blocking.url})` : ""}`);
-      release(`Stood down: ${state.blocking.owner} claimed first. Nothing was launched.`);
+    // A real claim beats this pending one even when it is newer: a rival that was first has receipted, and its older
+    // pending claim is already released.
+    const rival = state.blocking !== mine ? state.blocking : state.live.find((c) => c !== mine && !c.scoped && !pendingLaunch(c.owner));
+    if (rival) {
+      log(`codex-launch: stood down on #${n}: ${rival.owner} holds it${rival.url ? ` (${rival.url})` : ""}`);
+      release(`Stood down: ${rival.owner} holds the issue. Nothing was launched.`);
       return 1;
     }
     log(`claimed #${n}: ${mine.url || "(no url)"} as ${owner}`);
@@ -326,7 +332,7 @@ export function main(argv, { env = process.env, run = spawnRun, log = console.lo
     else if (claimed) {
       try { release(`Nothing was launched: ${e.message}`); }
       catch (e2) { if (!(e2 instanceof StepError)) throw e2; log(`codex-launch: ${e2.message} — nothing was launched; release ${owner} on #${n} by hand`); }
-    }
+    } else if (sent) log(`codex-launch: nothing was launched. ${lateLine(n, owner)}`);
     return 3;
   }
 }

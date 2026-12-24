@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import path from "node:path";
-import { main, launchRefusal, pendingOwner, failedWhy, receiptedWhy, unknownLine, neverStarted, GATEWAY_PRESTART, taskIdOf, taskUrlOf, admitFromBoard, branchFor, parseJson, claimBody, receiptBody, releaseBody, defaultBrief, calls as CALLS, shellLine, spawnRun } from "../../tools/ci/codex-launch.mjs";
+import { main, launchRefusal, pendingOwner, failedWhy, receiptedWhy, unknownLine, lateLine, neverStarted, GATEWAY_PRESTART, taskIdOf, taskUrlOf, admitFromBoard, branchFor, parseJson, claimBody, receiptBody, releaseBody, defaultBrief, calls as CALLS, shellLine, spawnRun } from "../../tools/ci/codex-launch.mjs";
 
 const URL = "https://chatgpt.com/codex/tasks/task_e_abc123";
 const UID = "0b9f5a3e-6c1d-4f7a-9e55-0123456789ab", OTHER = "ffffffff-6c1d-4f7a-9e55-0123456789ab";
@@ -19,7 +19,11 @@ const m = a.includes("-X") ? a[a.indexOf("-X") + 1] : "GET";
 const p = a.find((x) => x.startsWith("repos/"));
 const out = (j) => process.stdout.write(JSON.stringify(j) + "\\n");
 if (m === "GET" && /\\/issues\\/\\d+$/.test(p)) out(fx.issue);
-else if (m === "GET" && /\\/comments/.test(p)) for (const c of fx.comments) out(c);
+else if (m === "GET" && /\\/comments/.test(p)) {
+  const mine = fx.comments.some((c) => c.body.includes("0b9f5a3e"));
+  if (mine && fx.rereadFails) { process.stderr.write("HTTP 502\\n"); process.exit(1); }
+  for (const c of [...fx.comments, ...(mine && fx.late || [])]) out(c);
+}
 else if (m === "GET" && /\\/pulls/.test(p)) for (const x of fx.prs) out(x);
 else if (m === "POST" && /\\/comments$/.test(p)) {
   const body = a[a.indexOf("-f") + 1].slice("body=".length), is = (k) => fx[k] && body.startsWith(fx[k]);
@@ -126,7 +130,7 @@ test("a claim POST that answers empty and is not on the issue stops before codex
   try {
     assert.equal(r.run(["--issue", "5", "--env", "env_1"]), 3);
     assert.deepEqual(r.calls(), [...READS, ...CLAIM.slice(0, 2)], "one POST, one re-read, no second POST");
-    assert.equal(r.out(), `codex-launch: no claim by ${PEND} on #5; nothing was launched. Check #5 for a late one before you try again`);
+    assert.equal(r.out(), `codex-launch: no claim by ${PEND} on #5; nothing was launched. ${lateLine(5, PEND)}`);
   } finally { r.cleanup(); }
 });
 
@@ -146,12 +150,33 @@ test("two launchers on one issue: the later claim releases only itself, starts n
   const r = rig({ racer: { body: other, html_url: "https://github.com/x#c9" } }); // lands after the first read, before our claim
   try {
     assert.equal(r.run(["--issue", "5", "--env", "env_1"]), 1);
-    assert.deepEqual(r.calls(), [...READS, ...CLAIM.slice(0, 2), POST(releaseBody(5, UID, `Stood down: ${pendingOwner(OTHER)} claimed first. Nothing was launched.`))]);
-    assert.equal(r.out().split("\n")[0], `codex-launch: stood down on #5: ${pendingOwner(OTHER)} claimed first (https://github.com/x#c9)`);
+    assert.deepEqual(r.calls(), [...READS, ...CLAIM.slice(0, 2), POST(releaseBody(5, UID, `Stood down: ${pendingOwner(OTHER)} holds the issue. Nothing was launched.`))]);
+    assert.equal(r.out().split("\n")[0], `codex-launch: stood down on #5: ${pendingOwner(OTHER)} holds it (https://github.com/x#c9)`);
     // The winner's claim still blocks a third launcher.
     assert.equal(r.run(["--issue", "5", "--env", "env_1"], spawnRun, "aaaaaaaa-6c1d-4f7a-9e55-0123456789ab"), 1);
     assert.equal(r.out().split("\n").pop(), `codex-launch refused: #5 has a live claim by ${pendingOwner(OTHER)} (https://github.com/x#c9)`);
   } finally { r.cleanup(); }
+});
+
+test("a rival that was first and has already receipted still wins over our older-looking pending claim", () => {
+  const first = `codex:pending-${OTHER}`;
+  const r = rig({ racer: { body: `claims #5 — ${first}` }, late: [{ body: "claims #5 — codex:task_A" }, { body: `releases #5 — ${first}` }] });
+  try {
+    assert.equal(r.run(["--issue", "5", "--env", "env_1"]), 1);
+    assert.deepEqual(r.calls(), [...READS, ...CLAIM.slice(0, 2), POST(releaseBody(5, UID, "Stood down: codex:task_A holds the issue. Nothing was launched."))]);
+  } finally { r.cleanup(); }
+});
+
+test("a failed re-read launches nothing: a known claim is released, a claim that only may exist names its release line", () => {
+  for (const hidden of [false, true]) {
+    const r = rig({ rereadFails: true, ...(hidden ? { postHidden: "claims" } : {}) });
+    try {
+      assert.equal(r.run(["--issue", "5", "--env", "env_1"]), 3);
+      assert.equal(r.calls().filter((c) => c[0] === "codex").length, 0);
+      assert.deepEqual(r.comments(), [`claims #5 — ${PEND}`, ...(hidden ? [] : [`releases #5 — ${PEND}`])]);
+      assert.equal(r.out().split("\n").pop(), hidden ? `codex-launch: nothing was launched. ${lateLine(5, PEND)}` : `released #5 (${PEND})`);
+    } finally { r.cleanup(); }
+  }
 });
 
 test("an unknown outcome keeps the claim and the label: exit 1, no URL, a failed status with a URL", () => {
