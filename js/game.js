@@ -9313,7 +9313,7 @@ function showGarage(from) {
   // until the new frame is captured (seconds on software GL): that path skips vt.
   const enterGarage = () => {
     openSetup(); setupCam.startHome(from);   // AFTER THE RACE (never from a pit stop): its first frame is this one
-    try { if (gfx.invalidateSoftPresent) gfx.invalidateSoftPresent(); } catch (_) { /* pre-boot */ }
+    try { gfx.invalidateSoftPresent?.(); } catch (_) { /* pre-boot */ }
     try { if (renderSetupPreview(0)) { _menuGate.garageCold = false; curtain.shown("garage", "entry"); } else if (_menuGate.garageCold) curtain.hold("garage", setupCam.refusal?.() || "entry"); } catch (_) { /* mesh/warm may still be settling */ }
   };
   const presentIsSlow = () => { try { const s = gfx.backendState && gfx.backendState(); return !!(s && (s.softwareGL || s.softAdapter)); } catch (_) { return false; } };
@@ -9321,7 +9321,7 @@ function showGarage(from) {
   else if (presentIsSlow()) enterGarage();
   else vt(enterGarage);
 }
-$("mb-garage").onclick = () => { GameModes.enter(G, "race"); openGarage("menu"); };   // free play: a Time Trial or season backed out of left its mode set, which locks classOn() to F1 (#14592)
+$("mb-garage").onclick = () => { if (isChampionship()) setFlow("gp"); session = "race"; openGarage("menu"); };   // free play: a mode backed out of left classOn() on F1 (#14592); a flow write frees the prebuilt car (Career.engage), so only a championship pays it
 // ── WORK ON CAR, from inside a pit stop ────────────────────────────────────
 // The GARAGE is the same screen the menu opens; what differs is the way back
 // and the price. `paused` freezes physics and the clock (the loop's own gate)

@@ -4,8 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { absSrc } from '../helpers/abs-src.mjs';
 import { GAME_REL, gameSource } from '../helpers/game-source.mjs';
+const { createGame } = createRequire(import.meta.url)('../../tools/lib/game-vm.cjs');
 const REL = 'js/garage/setup-camera.js';
 const src = readFileSync(new URL('../../' + REL, import.meta.url), 'utf8');
 const slice = (start, end) => {
@@ -134,10 +136,24 @@ test('every garage where the F1 set races draws the F1 car and re-keys it (#1459
   }
 });
 
-test('the title GARAGE door is free play, whatever mode was backed out of (#14592)', () => {
-  const { game } = gameClassOn(), calls = [], button = {};
-  const line = game.match(/^\$\("mb-garage"\)\.onclick = .*$/m)[0];
-  vm.runInNewContext(line, { $: () => button, G: {}, GameModes: { enter: (_G, id) => calls.push(id) }, openGarage: from => calls.push(from) }, { filename: absSrc(GAME_REL) });
-  button.onclick();
-  assert.deepEqual(calls, ['race', 'menu']);
+test('the title GARAGE door is free play, whatever mode was backed out of (#14592)', async () => {
+  // The whole game in the VM: Career.engage tells custom-team.js the identity moved, which frees every
+  // preview car, so a mode write at the door that changes nothing threw away the idle title's prebuild (#14613).
+  const g = await createGame({ track: 'monza' });
+  try {
+    const { G } = g, door = G.$('mb-garage'), scene = vm.runInContext('GarageScene', g.ctx), drop = scene.dropPreviewMeshes;
+    let drops = 0;
+    scene.dropPreviewMeshes = () => { drops++; return drop(); };
+    G.quitToMenu(); g.flushTimers(true);
+    assert.equal(G.state, 'menu');
+    const tap = (flow, session) => {
+      G.flow = flow; G.session = session; drops = 0;   // from here the idle title's car is built
+      door.onclick();
+      assert.deepEqual([G.flow, G.session], ['gp', 'race'], `${flow}/${session}: the garage opens in free play`);
+      return drops;
+    };
+    assert.equal(tap('gp', 'race'), 0, 'free play: the prebuilt car is kept');
+    assert.equal(tap('gp', 'tt'), 0, 'a Time Trial backed out of: same car, kept');
+    tap('season', 'race');   // the season's own next circuit keyed the room, so this one may rebuild
+  } finally { g.close(); }
 });
