@@ -608,6 +608,8 @@ test("FirstLap #14500: a load longer than the bail window keeps the FIRST LAP ca
     h.doc.getElementById("fl-quick").click();
     for (let i = 0; i < 60; i++) h.tick();
     assert.equal(h.ticking(), true, "still loading: the watcher waits");
+    loads.at(-1).resolve();
+    await new Promise((r) => setImmediate(r));
     flRun(h, 84.5);
     assert.equal(h.api.state(), "result");
     assert.deepEqual(flCard(h).lines, ["LAP 1:24.500", "BRONZE MEDAL"]);
@@ -616,12 +618,59 @@ test("FirstLap #14500: a load longer than the bail window keeps the FIRST LAP ca
     for (let i = 0; i < 60; i++) b.tick();
     loads.at(-1)[end](new Error("load failed"));
     await new Promise((r) => setImmediate(r));
-    for (let i = 0; i < 50; i++) b.tick();
-    assert.equal(b.ticking(), true, end + ": the whole window after the start settled");
-    b.tick();
-    assert.equal(b.ticking(), false, end + ": then the watcher gives up");
+    if (end === "resolve") {   // no outcome to read: the bail window decides
+      for (let i = 0; i < 50; i++) b.tick();
+      assert.equal(b.ticking(), true, "the whole window after the start settled");
+      b.tick();
+    }
+    assert.equal(b.ticking(), false, end + ": then the watcher gives up");   // a failed start: at once (#14548)
     assert.equal(b.api.state(), "off");
   }
+});
+
+/** startRace as js/race/session-entry.js returns it: a promise whose `outcome` says whether this start committed. */
+function flLoads() {
+  const loads = [];
+  return { loads, startRace() {
+    this.started++;
+    let settle;
+    const outcome = new Promise((r) => { settle = r; });
+    loads.push({ settle: async (kind) => { settle({ kind }); await new Promise((r) => setImmediate(r)); } });
+    return Object.assign(outcome.then(() => undefined), { outcome });
+  } };
+}
+
+test("FirstLap #14548: a cancelled first load never takes a later race for the first lap", async () => {
+  // Another race starts before the cancelled load settles.
+  const { loads, startRace } = flLoads();
+  const h = flHarness({}, null, { startRace });
+  h.doc.getElementById("fl-quick").click();
+  h.tick();
+  flRun(h, 84.5);
+  assert.equal(h.G.quit, 0, "the later race is not quit");
+  assert.equal(h.doc.getElementById("first-lap"), null, "no card over it");
+  await loads[0].settle("canceled");
+  assert.equal(h.ticking(), false, "the cancelled load ends the watch");
+  assert.equal(h.api.state(), "off");
+  // The load settles first, or fails, or the player quits in the countdown: a race inside the bail window is not ours.
+  for (const kind of ["canceled", "failed", "committed"]) {
+    const l = flLoads(), b = flHarness({}, null, { startRace: l.startRace });
+    b.doc.getElementById("fl-quick").click();
+    await l.loads[0].settle(kind);
+    b.tick();   // on the menu
+    assert.equal(b.ticking(), false, kind);
+    flRun(b, 84.5);
+    assert.equal(b.G.quit, 0, kind);
+  }
+  // The start that committed still gets its card.
+  const l = flLoads(), ok = flHarness({}, null, { startRace: l.startRace });
+  ok.doc.getElementById("fl-quick").click();
+  ok.G.state = "count";
+  await l.loads[0].settle("committed");
+  ok.tick();
+  flRun(ok, 84.5);
+  assert.equal(ok.api.state(), "result");
+  assert.equal(ok.G.quit, 1);
 });
 
 test("FirstLap #14500: a button's sub line stacks under its label", () => {
