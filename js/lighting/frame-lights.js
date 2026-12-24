@@ -743,8 +743,8 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   // arms the warm-up ramp when it lifts. Only the always-on fixtures stay lit (#14647).
   if (frame.floodHold) {
     scale?.fill?.(0);
-    srcSet ||= track._alwaysLights;
-    if (!srcSet?.length) srcSet = track._alwaysLights = track.hasAlwaysLamps ? TrackLights.buildTrackLights(track, true) : [];
+    srcSet ||= track._alwaysLights ||= [];
+    if (track.hasAlwaysLamps && !srcSet.length) srcSet = track._alwaysLights = TrackLights.buildTrackLights(track, true);
   }
   // srcSet overrides the session light set (the always-on subset);
   // absent, the baked full set is used exactly as before.
