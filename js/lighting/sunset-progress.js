@@ -110,13 +110,15 @@ const SunsetProgress = (function () {
   }
 
   /* The race driver (Atmosphere hands it its body and _ltBaseInto). apply() resolves the
-   * circuit's NIGHT look (once per circuit|weather in a race, afresh before one), then its
+   * circuit's NIGHT look (once per circuit|weather in a race, afresh before one, and again when a
+   * light setting changed since: the edit lands on the DUSK profile, so it is carried over), then its
    * DUSK look, and writes the blend for the player's distance; false = the arc does not
-   * apply (Atmosphere then runs the plain body). tick() re-blends every ARC_STEP. The
+   * apply (Atmosphere then runs the plain body). tick() re-blends every ARC_STEP (true =
+   * it wrote; a weather fade re-aims at that write, and forces one as it ends). The
    * floods stay dark (frame.floodHold, FrameLights) until the switch-on, then warm up.
    * A paused race (the photo studio) never ticks, so the arc holds where it stopped. */
   const ARC_STEP = 0.004;   // ~250 writes a race: smooth, never a re-blend every frame
-  let nightCache = null;    // { key, snap }: module-level, so a new driver reuses it
+  const nights = new Map();   // circuit|weather -> { base, sig, snap }: module-level, so a new driver reuses it
   function drive(G, deps) {
     let st = null;   // { dusk, night, dir, t, floods }
     const racing = () => G.state === "race" || G.state === "count";
@@ -147,17 +149,32 @@ const SunsetProgress = (function () {
       const np = G.netPlay, rr = G.realRace;
       if (!applies({ enabled: true, tod: G.raceTimeOfDay, netRoom: !!deps.room?.friend || !!(np && np.active()), timeTrial: !!G.timeTrial, replay: !!(rr && rr.isActive()), qualifying: G.session === "quali" })) return false;
       const key = G.track.def.id + "|" + G.raceWeather;
-      if (!nightCache || nightCache.key !== key || !racing()) {
+      if (!racing()) nights.clear();
+      deps.tune();
+      const LT = LightTune.LT, now = {}, edits = {};   // now: the dusk knobs as they resolve now; edits = moved since this race first lit this weather
+      for (const d of LightTune.TUNE_DEFS) now[d.id] = LT[d.id];
+      let n = nights.get(key);
+      // A knob back at its shipped value (RESET) is no edit: the night keeps its own.
+      if (n) for (const id in now) if (now[id] !== n.base[id] && now[id] !== LightStore.shipped(id)) edits[id] = now[id];
+      const sig = JSON.stringify(edits);
+      if (!n || n.sig !== sig) {
         const tod = (v) => { G.raceTimeOfDay = v; };   // the night pass runs the body as a night session
+        // It holds the lamp set (never a rebuild on a slider tick) and lays the edits over the night profile.
+        const tune = () => { deps.tune({ holdRebuild: true }); Object.assign(LT, edits); };
         tod("night");
-        try { deps.body(); nightCache = { key, snap: snap() }; } finally { tod("dusk"); }
+        try { deps.body(tune); nights.set(key, n = { base: n ? n.base : now, sig, snap: snap() }); } finally { tod("dusk"); }
       }
       deps.body();
-      st = { dusk: snap(), night: nightCache.snap, dir: G.frame.sunDir.slice(), t: st && st.t, floods: !!(st && st.floods) };
+      st = { dusk: snap(), night: n.snap, dir: G.frame.sunDir.slice(), t: st && st.t, floods: !!(st && st.floods) };
       write(arcT());
       return true;
     }
-    function tick() { if (st) { const t = arcT(); if (Math.abs(t - st.t) >= ARC_STEP || (t >= 1) !== (st.t >= 1)) write(t); } }
+    function tick(force) {
+      if (!st) return false;
+      const t = arcT(), due = !!force || Math.abs(t - st.t) >= ARC_STEP || (t >= 1) !== (st.t >= 1);
+      if (due) write(t);
+      return due;
+    }
     return { apply, tick, state: () => st && { t: st.t, sunY: G.frame.sunDir[1], floods: st.floods } };
   }
 

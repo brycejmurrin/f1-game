@@ -8,6 +8,7 @@ import * as espree from "espree";
 import { aggregate, diff, verdict, formatDiff, formatTable, median, intervalStats } from "../../tools/perf/lib.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 import { quantile, median as statsMedian } from "../../tools/lib/stats.mjs";
 
 const run = (p50, p95 = p50 * 2) => ({ spans: { physics: { p50, p95, p99: p95, max: p95, n: 100 } } });
@@ -278,6 +279,33 @@ test("CPU summaries preserve full source and column identity, including pipe cha
   assert.equal(rows.find(r => r.loc.endsWith("/scenery/monza.js:11:21")).selfPct, 25);
   assert.equal(summariseCpu(profile, { file: "scenery" }).bySelf.length, 2);
   assert.equal(summariseCpu({ nodes: [] }).samples, 0, "empty profile has no observed samples");
+});
+
+test("query keeps the script ID of same-location functions through ranking and display (#14642)", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+  const parent = join(root, "scratch"); mkdirSync(parent, { recursive: true });
+  const dir = mkdtempSync(join(parent, "profile-script-id-"));
+  const file = join(dir, "cpu.cpuprofile");
+  const frame = (scriptId) => ({ functionName: "tick", url: "eval.js", lineNumber: 0, columnNumber: 0, scriptId });
+  const query = (...args) => {
+    const p = nodeRun("tools/perf/query.mjs", [file, ...args]);
+    assert.equal(p.status, 0, p.stderr);
+    return p.stdout;
+  };
+  const save = (a, b) => writeFileSync(file, JSON.stringify({
+    nodes: [{ id: 1, callFrame: frame(a), children: [2] }, { id: 2, callFrame: frame(b) }], samples: [1, 2, 2, 2],
+  }));
+  const textRows = () => query().trimEnd().split("\n").slice(2).map((line) => line.trim().replace(/\s+/g, " "));
+  try {
+    save("7", "8");
+    const { bySelf, byTotal } = JSON.parse(query("--json", "--top=1", "--file=eval.js:1:1$"));
+    assert.deepEqual(bySelf, [{ fn: "tick", loc: "eval.js:1:1", scriptId: "8", selfPct: 75, totalPct: 75 }]);
+    assert.deepEqual(byTotal, [{ fn: "tick", loc: "eval.js:1:1", scriptId: "7", selfPct: 25, totalPct: 100 }]);
+    assert.deepEqual(textRows(), ["75 75 tick eval.js:1:1 [script 8]", "25 100 tick eval.js:1:1 [script 7]"]);
+    save(undefined, undefined);
+    assert.deepEqual(JSON.parse(query("--json")).bySelf, [{ fn: "tick", loc: "eval.js:1:1", selfPct: 100, totalPct: 100 }]);
+    assert.deepEqual(textRows(), ["100 100 tick eval.js:1:1"], "a profile without IDs prints no suffix");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("CPU summaries reject cyclic and ambiguous saved trees instead of hanging or misattributing samples", () => {

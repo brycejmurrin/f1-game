@@ -148,7 +148,7 @@ async function bootAtmo(opts = {}) {
   vm.createContext(sandbox);
   for (const f of ["js/core/log.js", "js/core/mat4.js", "js/lighting/knobs.js", "js/lighting/presets.js", "js/lighting/sunset-progress.js", "js/lighting/atmosphere.js"])
     vm.runInContext(readFileSync(absSrc(f), "utf8"), sandbox, { filename: absSrc(f) });
-  vm.runInContext("LightTune = { LT: LightKnobs.LT, TUNE_DEFS: LightKnobs.TUNE_DEFS, buildTrackLights: () => [] };", sandbox);
+  vm.runInContext("LightTune = { LT: LightKnobs.LT, TUNE_DEFS: LightKnobs.TUNE_DEFS, buildTrackLights: () => [{}] };", sandbox);
   vm.runInContext(readFileSync(absSrc("js/lighting/profiles.js"), "utf8"), sandbox, { filename: absSrc("js/lighting/profiles.js") });
   const stored = { sunsetArc: opts.arc !== false }, net = { on: !!opts.room, friend: !!opts.friend };
   const player = { prog: -20 };
@@ -158,7 +158,7 @@ async function bootAtmo(opts = {}) {
     store: { get: (k, d) => (k in stored ? stored[k] : d), set(k, v) { stored[k] = v; } },
     satAdjust: (c) => c, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
     isFloodActiveSession: () => true, _nightAmbientBand() {},
-    applyLightTune: (f, o) => ltStore.apply(f, o),
+    applyLightTune: (f, o) => ltStore.apply(f, o), applyRaceSettings: (s) => atmo.applyRaceSettings(s),
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
     gfx: null, state: opts.state || "race", flow: opts.flow || "gp", raceTimeOfDay: opts.tod || "dusk", raceWeather: "dry",
@@ -168,7 +168,8 @@ async function bootAtmo(opts = {}) {
     track: { total: 5000, def: { id: "spa", night: false } },
   });
   const ltStore = vm.runInContext("LightStore", sandbox).create(G);
-  return { G, atmo: vm.runInContext("Atmosphere", sandbox).create(G, net), net, stored, player, held: () => G.frame.floodHold };
+  const atmo = vm.runInContext("Atmosphere", sandbox).create(G, net);
+  return { G, ltStore, LT: vm.runInContext("LightKnobs.LT", sandbox), atmo, net, stored, player, held: () => G.frame.floodHold };
 }
 const lapTo = (b, laps) => { b.player.prog = laps * b.G.track.total; b.atmo.tick(1 / 60); };
 
@@ -307,6 +308,93 @@ test("Atmosphere: weather cross-fade mid-arc keeps the arc sun on shared frame f
   b.atmo.tick(1 / 60);
   assert.ok(Math.abs(b.G.frame.sunDir[1] - sunArc) < 1e-6, "tick after wx write still follows arc, not the fade snapshot");
   assert.equal(b.atmo.arcState().t, tArc, "arc distance unchanged across the wx fade tick");
+});
+
+// Every number the arc and the weather fade write, flat: [name, value].
+const lit = ({ G }) => {
+  const { frame: f, frameSky: s } = G, out = {};
+  const put = (k, v) => { if (Array.isArray(v)) v.forEach((x, i) => { out[`${k}.${i}`] = x; }); else out[k] = v ?? 0; };
+  for (const k of ["sunColor", "ambientSky", "ambientGround", "fogColor", "fogDensity", "exposure", "groundMist"]) put(`frame.${k}`, f[k]);
+  for (const k of ["zenith", "horizon", "sunColor", "stars", "moon", "cloud"]) put(`sky.${k}`, s[k]);
+  put("sky.cityGlow", s.cityGlow || [0, 0, 0]);
+  return out;
+};
+
+for (const [from, to] of [["dry", "rain"], ["rain", "dry"], ["dry", "fog"]]) {
+  test(`Atmosphere: a 25 s weather fade (${from} to ${to}) crossing the arc's end lands on the night look, no frame jumps (#14694)`, async () => {
+    const nb = await bootAtmo({ tod: "night" });
+    nb.G.raceWeather = to; nb.atmo.applyRaceSettings();
+    const night = lit(nb);
+    const b = await bootAtmo();
+    b.G.raceWeather = from;
+    b.atmo.applyRaceSettings();
+    const LAP_S = 80, DT = 1 / 60, end = 30 * SP.NIGHT_AT;
+    let lap = end - 15 / LAP_S;   // night falls 15 s into the fade
+    lapTo(b, lap);
+    let prev = lit(b);
+    const start = prev;
+    b.G.raceWeather = to;
+    b.atmo.applyRaceSettings(25);
+    const worst = { k: "", r: 0 };
+    const step = (at) => {
+      const now = lit(b);
+      for (const k of Object.keys(now)) {
+        const span = Math.max(Math.abs(night[k]), Math.abs(start[k]), 1e-3), r = Math.abs(now[k] - prev[k]) / span;
+        if (r > worst.r) Object.assign(worst, { k, r, at });
+      }
+      prev = now;
+    };
+    step("start");
+    for (let t = 0; t < 26; t += DT) { lap += DT / LAP_S; lapTo(b, lap); step(t.toFixed(2)); }
+    assert.equal(b.atmo.wxBlend(), null, "the fade is over");
+    assert.equal(b.atmo.arcState().t, 1);
+    assert.deepEqual(lit(b), night);
+    assert.ok(worst.r < 0.02, `largest one-frame step: ${JSON.stringify(worst)}`);
+  });
+}
+
+test("Atmosphere: CLOUD COVER moved in a paused race shows at the end of the arc, in that weather only (#14694)", async () => {
+  const b = await bootAtmo();
+  b.atmo.applyRaceSettings();
+  lapTo(b, 10);
+  const dark = lit(b), move = (v) => b.ltStore.set("cloudCover", v);
+  const ref = await bootAtmo({ tod: "night" });
+  ref.atmo.applyRaceSettings();
+  const night = lit(ref), was = b.LT.cloudCover;
+  move(was + 0.3);   // paused: no tick
+  assert.ok(lit(b)["sky.cloud"] > dark["sky.cloud"], "the paused frame follows the slider");
+  lapTo(b, 20);
+  ref.ltStore.set("cloudCover", was + 0.3);
+  assert.notEqual(lit(ref)["sky.cloud"], night["sky.cloud"]);
+  assert.deepEqual(lit(b), lit(ref), "a night session with the same CLOUD COVER");
+  move(was);   // back where the race began: the plain night look again
+  assert.deepEqual(lit(b), night);
+});
+
+test("Atmosphere: RESET mid-race of a stored dusk CLOUD COVER leaves the night look its own (#14694)", async () => {
+  const b = await bootAtmo();
+  const ref = await bootAtmo({ tod: "night" });
+  ref.atmo.applyRaceSettings();
+  b.atmo.applyRaceSettings();
+  b.G.state = "menu";
+  b.ltStore.set("cloudCover", b.LT.cloudCover + 0.3);   // tuned before the race
+  b.atmo.applyRaceSettings();
+  b.G.state = "race";
+  lapTo(b, 20);
+  assert.deepEqual(lit(b), lit(ref), "a dusk tuning from before the race stays a dusk tuning");
+  b.ltStore.reset();
+  b.atmo.applyRaceSettings();
+  assert.deepEqual(lit(b), lit(ref));
+});
+
+test("Atmosphere: a light setting moved mid-race never drops the lamp set (#14694)", async () => {
+  const b = await bootAtmo();
+  b.atmo.applyRaceSettings();
+  lapTo(b, 10);
+  const lamps = b.G.track._lights;
+  assert.ok(lamps);
+  b.ltStore.set("cloudCover", b.LT.cloudCover + 0.3);
+  assert.equal(b.G.track._lights, lamps, "the night pass holds the lamp knobs: no rebuild on a slider tick");
 });
 
 test("a plain DUSK draft restore ignores stale sunsetArc (rsTime after stageDraft clear)", () => {
