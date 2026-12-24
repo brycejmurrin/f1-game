@@ -87,6 +87,24 @@ test("hunt #7490 row 22: trackGeometry names the global keep flag and whether th
   } finally { g.close(); }
 });
 
+test("#14568: trackGeometry reports the pit rooms, and props + bays are the props total of an unsplit build", async () => {
+  const g = await createGame({ track: "okayama", carMeshes: false });
+  try {
+    const S = g.sandbox, T = S.Tracks, def = g.G.track.def;
+    const prior = T.keepGeometry();
+    const read = () => S.ApexTrack.hooks({ track: T.build(def, {}) }, {}).trackGeometry(true);
+    try {
+      T.setKeepGeometry(true);
+      const { props, bays } = read();
+      assert.ok(bays && bays.idx.length > 0, "the rooms are reported");
+      T.setCompactProps(false);   // one props buffer, as before the split
+      const old = read();
+      assert.equal(old.bays, null, "an unsplit build has no rooms buffer");
+      assert.equal(props.idx.length + bays.idx.length, old.props.idx.length);
+    } finally { T.setCompactProps(true); T.setKeepGeometry(prior); }
+  } finally { g.close(); }
+});
+
 test("hunt #7490 rows 20-22: DEBUG-HOOKS.md documents what the hooks now do", () => {
   const doc = readFileSync(new URL("../../docs/DEBUG-HOOKS.md", import.meta.url), "utf8");
   // the play-hooks table's noTrackBuild column is pinned by generated-docs + hooks-documented (the generator)

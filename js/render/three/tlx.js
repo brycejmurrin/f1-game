@@ -6174,6 +6174,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
               const ck = drawList[chunkSlots[k]].chunked;
               if (!ck || !ck.chunks || !ck.chunks.length) continue;
               const cells = ck.lampCells || ck.chunks;
+              if (!cells.length) continue;   // the pit rooms (joinLampCells): no cells, so showing them re-grids nothing (#14568)
               if (_lgGroups[nrec] !== cells || _lgGroupSizes[nrec] !== cells.length) groupsChanged = true;
               nrec++; total += cells.length;
               const c = ck.cellSize > 0 ? ck.cellSize : 72;
@@ -6220,6 +6221,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
                       const ck = drawList[chunkSlots[k]].chunked;
                       if (!ck || !ck.chunks || !ck.chunks.length) continue;
                       const cells = ck.lampCells || ck.chunks;   // lamp cells, not merged draws
+                      if (!cells.length) continue;
                       _lgGroups.push(cells); _lgGroupSizes.push(cells.length);
                       for (let j = 0; j < cells.length; j++) fresh.push(cells[j]);
                     }
