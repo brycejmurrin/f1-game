@@ -6,6 +6,7 @@
     }
   },
   "tree": {
-    "eagerCodeBytes": 106
+    "eagerCodeBytes": -3,
+    "gWrites": -2
   }
 }
