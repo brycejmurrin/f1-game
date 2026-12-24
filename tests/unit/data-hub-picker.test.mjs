@@ -52,6 +52,7 @@ function harness({ motion, latest = undefined, realTelemetry = false, realRace =
     removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parentNode = null; return c; }
     setAttribute(k, v) { this.attrs[k] = String(v); }
     getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+    removeAttribute(k) { delete this.attrs[k]; }
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
     removeEventListener() {}
     dispatch(t) { (this.listeners[t] || []).forEach((f) => f({ target: this })); }
@@ -1304,6 +1305,7 @@ test("picking EXPORT from the open ⋯ menu shuts it and keeps focus on ⋯", as
 
 // #14533: a pick whose lists are loading or failed is not a session without data.
 const PICK_COPY = {
+  results: { failed: "Couldn't load results", nothing: "No sessions available" },
   live: { failed: "Couldn't load live timing", nothing: "No live data" },
   telemetry: { failed: "Couldn't load telemetry", nothing: "No telemetry available" },
   race: { failed: "Couldn't load race timing", nothing: "No race timing published" },
@@ -1326,7 +1328,7 @@ async function retryPick(h) {
   h.content().find((n) => n.classList.contains("dh-picker-retry")).dispatch("click");
   await h.flush();
 }
-for (const id of ["live", "telemetry"]) {
+for (const id of ["results", "live", "telemetry"]) {
   test(`${id.toUpperCase()}: only a selection that answered empty shows the "nothing here" message (#14533)`, async () => {
     const h = harness({ realTelemetry: true, emptyMeeting: 40 });
     h.DataHub.open(id);
@@ -1574,5 +1576,102 @@ test("WATCH & DRIVE: the RACE choices keep their offline-copy date after Back an
   await press(oldBack); await h.drain();
   assert.equal(button("Open Race"), null, "the retired Back does not bring the choices back");
   assert.ok(button("REFRESH THIS SESSION"), "the picked Race is still up");
+  h.DataHub.close();
+});
+
+// #14659: latestSession() moving the shared selection on must reach the tabs already painted for the old one.
+const MOVED = { sessionKey: 510, meetingKey: 51, year: FIXTURE_YEAR, name: "Qualifying", type: "Qualifying", circuit: "Newtown", dateStart: "2026-10-11T12:00:00Z" };
+/** From now on OpenF1's latest session is MOVED. */
+function moveOn(h) {
+  h.api.latestSession = () => new Promise((res, reject) => h.pending.push({ name: "latestSession", res: () => res(MOVED), reject }));
+}
+/** Record the session each driver-list request asks for: every session tab's body makes one. */
+function trackDrivers(h) {
+  const keys = [], real = h.api.sessionDrivers;
+  h.api.sessionDrivers = (key) => { keys.push(key); return real(key); };
+  return keys;
+}
+for (const id of ["results", "telemetry"]) {
+  test(`${id.toUpperCase()}: LIVE moving to a new session rebuilds the cached tab on return (#14659)`, async () => {
+    const h = harness({ realTelemetry: true }), keys = trackDrivers(h);
+    h.DataHub.open(id); await h.drain();
+    assert.deepEqual(keys, [500]);
+    moveOn(h);
+    h.tab("live"); await h.drain();
+    assert.equal(h.content().querySelector(".dh-live-sub").textContent, "Newtown", "LIVE shows the new session");
+    keys.length = 0;
+    h.tab(id); await h.drain();
+    assert.deepEqual(keys, [510], "the cached tab was rebuilt for LIVE's session");
+    assert.equal(panelBusy(h), "false");
+    h.DataHub.close();
+  });
+
+  test(`${id.toUpperCase()}: LIVE left before its answer does not move the session under the tab on screen (#14659)`, async () => {
+    const h = harness({ realTelemetry: true }), keys = trackDrivers(h);
+    h.DataHub.open(id); await h.drain();
+    moveOn(h);
+    h.tab("live"); await h.flush();
+    h.tab(id); await h.flush();
+    await h.drain();
+    assert.equal(h.content().querySelector(".dh-spinner"), null);
+    assert.ok(dated(h), "the tab on screen keeps its footnote");
+    h.tab("live"); await h.drain();
+    assert.equal(h.content().querySelector(".dh-live-sub").textContent, "Newtown", "LIVE asks again on return and moves on");
+    keys.length = 0;
+    h.tab(id); await h.drain();
+    assert.deepEqual(keys, [510], "and the other tab follows");
+    h.DataHub.close();
+  });
+
+  test(`${id.toUpperCase()}: a load in flight while LIVE moves the session on still lands (#14659)`, async () => {
+    const clock = { now: Date.parse("2026-10-11T13:00:00Z"), setTimeout, clearTimeout };
+    const h = harness({ realTelemetry: true, clock }), keys = trackDrivers(h);
+    h.DataHub.open("live"); await h.drain();
+    clock.now += 6 * 60000;   // LIVE's node (5 min) and the selection (2 min) are both past reuse
+    moveOn(h);
+    h.tab("schedule"); await h.flush();
+    h.tab("live"); await h.flush();
+    h.tab(id); await h.flush();
+    assert.equal(h.pending.filter((p) => p.name === "latestSession").length, 2, "both tabs wait on the latest session");
+    keys.length = 0;
+    await h.drain();
+    assert.deepEqual([...new Set(keys)], [510], "nothing asks for the old session");
+    assert.equal(h.content().querySelector(".dh-spinner"), null, "the loading tab was not reset");
+    assert.equal(panelBusy(h), "false");
+    assert.ok(dated(h));
+    h.DataHub.close();
+  });
+}
+
+test("LIVE: a RETRY discarded because the player left loads again on return, with no old error card (#14659)", async () => {
+  const h = harness();
+  h.DataHub.open("results"); await h.drain();
+  moveOn(h);
+  h.tab("live"); await h.flush();
+  await failNext(h, "latestSession");
+  h.content().querySelector(".dh-retry").dispatch("click"); await h.flush();
+  h.tab("results"); await h.drain();
+  h.tab("live"); await h.drain();
+  assert.equal(h.content().querySelector(".dh-retry"), null);
+  assert.equal(h.content().querySelector(".dh-live-sub")?.textContent, "Newtown");
+  h.DataHub.close();
+});
+
+test("WATCH & DRIVE: Back dates the RACE choices by when they arrived, not by the redraw (#14659)", async () => {
+  const clock = { now: Date.parse("2026-10-04T15:00:00Z"), setTimeout, clearTimeout };
+  const practice = { sessionKey: 501, meetingKey: 50, year: FIXTURE_YEAR, name: "Practice 1", type: "Practice", dateStart: "2026-10-02T09:00:00Z" };
+  const race = { ...practice, sessionKey: 500, name: "Race", type: "Race", dateStart: "2026-10-04T12:00:00Z" };
+  const h = harness({ realRace: true, latest: practice, sessions: [practice, race], clock });
+  h.api.request = () => new Promise((res, reject) => h.pending.push({ name: "timing", res: () => res([]), reject }));
+  const button = (text) => h.content().find((n) => n.tagName === "BUTTON" && n.textContent === text);
+  h.DataHub.open("race"); await h.drain();
+  assert.equal(footText(h), "updated just now");
+  for (const [minutes, age] of [[25, "25m"], [50, "1h 15m"]]) {   // the second is past the tab's own 60 min reuse
+    button("Open Race").dispatch("click"); await h.drain();
+    clock.now += minutes * 60000;
+    button("Back to Practice 1").dispatch("click"); await h.flush();
+    assert.ok(button("Open Race"), "Back repaints the choices without a reload");
+    assert.equal(footText(h), `updated ${age} ago`, "fresh data that aged is not an offline copy either");
+  }
   h.DataHub.close();
 });

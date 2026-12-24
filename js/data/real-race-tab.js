@@ -24,8 +24,8 @@ const DataRealRace = (function () {
   function create(deps) {
     const { el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker, invalidateOther, teamChip, fmtDateTime, findTeam, close, isOpen, backToSchedule, onOutcome } = deps;
     let bodyGen = 0, treeGen = 0;
-    let report = (_status, _dataAt = null) => {};   // the painted tree's state, told to the hub
-    let choicesAt = null;   // when the painted RACE / SPRINT choices were an offline copy: its date
+    let report = (_status, _dataAt = null, _offlineCopy = false) => {};   // the painted tree's state, told to the hub
+    let choicesFrom = [null, false];   // the RACE / SPRINT choices' [date, offline copy]: Back redraws them later
     let distance = 1;   // the fraction of the real distance the player races (DISTANCES)
     let startLap = 1;   // the REAL lap the player drops into (1 = the grid)
     let lapSession = null;   // the race startLap belongs to
@@ -99,8 +99,8 @@ const DataRealRace = (function () {
         // The hub reads tabOutcome (footnote, aria-busy); later changes reach it through onOutcome (#14533).
         let painted;
         wrap.firstPaint = new Promise((resolve) => { painted = resolve; });
-        report = (status, dataAt = null) => {
-          wrap.tabOutcome = { status, error: null, at: Date.now(), dataAt, offlineCopy: dataAt != null, hasData: status === "ready" };
+        report = (status, dataAt = null, offlineCopy = dataAt != null) => {
+          wrap.tabOutcome = { status, error: null, at: Date.now(), dataAt, offlineCopy, hasData: status === "ready" };
           if (status !== "loading") { wrap.firstPaintDone = true; painted(); }
           if (onOutcome) onOutcome(wrap);
         };
@@ -165,7 +165,7 @@ const DataRealRace = (function () {
           row.appendChild(open);
           if (session.sessionKey === returnToKey) open.focus?.({ preventScroll: true });
         });
-        report("ready", choicesAt);
+        report("ready", ...choicesFrom);
       };
       if (!race && choices) { showChoices(choices); return; }
       slot.appendChild(spinner());
@@ -175,7 +175,7 @@ const DataRealRace = (function () {
       const work = race ? scriptFor(race.sessionKey, false, current) : mk != null ? F1API.sessionsForMeeting(mk) : Promise.resolve([]);
       work.then((data) => {
         if (!current()) return;
-        if (!race) { choicesAt = stale.since(); showChoices(data.filter(isRace)); return; }
+        if (!race) { const at = stale.since(); choicesFrom = [at || Date.now(), at != null]; showChoices(data.filter(isRace)); return; }
         clear(slot);
         if (!data.laps || !data.drivers.length) { slot.appendChild(emptyMsg(noTiming)); report("empty", stale.since()); return; }
         paint(data, slot, keepView);
