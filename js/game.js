@@ -1224,8 +1224,8 @@ function careerFitted(teamId) {
 // classOn() (below) keeps Time Trial, championships, daily and netplay on the F1 set. friend: startRace({friend}) to the next start or quit (netPlay is active only after the build, #14495).
 const garageBuild = { model: "", grid: null, friend: false, prepare() {
   this.grid?.release();
-  this.grid = player?.tyreBaseMods?.drive && !duelOn() && !drills?.active() ?
-    raceModel()?.series?.start(cars, player, isChampionship(), isTimeTrial()) : null;
+  this.grid = player?.tyreBaseMods?.drive && !duelOn() && (drills?.active()?.id ?? "aero") === "aero" ?
+    raceModel()?.series?.start(cars, player, isChampionship() || !!drills?.active(), isTimeTrial()) : null;
 } };
 function partsOwner(teamId) {
   return (garageBuild.model && Teams.LIST[teamIdx]?.id === teamId && classOn() ? garageBuild.model + "_" : "") + teamId;
