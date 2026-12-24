@@ -9,7 +9,8 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { standingsUrl, standingsList, summarize, formatSummary, pageExpr, parseArgs, main, JOLPICA,
   OPENF1, OPENF1_COUNTS, openf1Url, inLiveWindow, summarizeOpenf1, formatOpenf1,
-  SHAPE_FIXTURE, SHAPE_BODIES, keyDiff, summarizeShape, formatShape } from "../../tools/net/jolpica-probe.mjs";
+  SHAPE_FIXTURE, SHAPE_BODIES, keyDiff, summarizeShape, formatShape,
+  OPENF1_GAP_MS, OPENF1_RETRIES, retryWaitMs } from "../../tools/net/jolpica-probe.mjs";
 
 const body = (season, rows) => ({ MRData: { xmlns: "", series: "f1", limit: "100", offset: "0", total: String(rows.length),
   StandingsTable: { season, round: "21", StandingsLists: season == null ? [] : [{ season, round: "21", DriverStandings: rows }] } } });
@@ -87,6 +88,7 @@ const SESSION = { session_key: 11436, session_type: "Race", session_name: "Race"
   country_key: 21, country_code: "UAE", country_name: "United Arab Emirates", location: "Yas Marina", gmt_offset: "04:00:00",
   year: 2026, is_cancelled: false };
 const AFTER = Date.parse("2026-12-14T12:00:00Z");
+const noWait = async () => {};
 const res = (status, body) => ({ status, json: async () => body });
 /** A stub OpenF1: `/sessions` answers SESSION, each counted endpoint answers `per[what]` (a row count, or a Response). */
 function openf1Stub(per, sessions = res(200, [SESSION])) {
@@ -126,19 +128,19 @@ test("--openf1 main on a stubbed fetch: URLs, the 404 empty body, refusals, exit
   assert.throws(() => parseArgs(["--openf1", "--page-expr"]), /--openf1/);
   const ok = openf1Stub({ drivers: 22, session_result: 22, laps: 1157 });
   const out = [];
-  assert.equal(await main(["--openf1", "--json"], { fetchImpl: ok.fetchImpl, log: (s) => out.push(s), error: () => {}, now: () => AFTER }), 0);
+  assert.equal(await main(["--openf1", "--json"], { fetchImpl: ok.fetchImpl, log: (s) => out.push(s), error: () => {}, now: () => AFTER, wait: noWait }), 0);
   assert.deepEqual(JSON.parse(out[0]).counts, { drivers: 22, session_result: 22, laps: 1157 });
   assert.deepEqual(ok.urls, [OPENF1 + "/sessions?session_key=latest", ...OPENF1_COUNTS.map((w) => openf1Url(w, 11436))]);
   assert.equal(openf1Url("laps", 11436), "https://api.openf1.org/v1/laps?session_key=11436");
   const empty = openf1Stub({ drivers: 22, session_result: 0, laps: 0 }), eOut = [];
-  assert.equal(await main(["--openf1", "--json"], { fetchImpl: empty.fetchImpl, log: (s) => eOut.push(s), error: () => {}, now: () => AFTER }), 1);
+  assert.equal(await main(["--openf1", "--json"], { fetchImpl: empty.fetchImpl, log: (s) => eOut.push(s), error: () => {}, now: () => AFTER, wait: noWait }), 1);
   assert.equal(JSON.parse(eOut[0]).verdict, "empty");
   const locked = openf1Stub({}, res(401, { detail: "live" })), lOut = [];
-  assert.equal(await main(["--openf1", "--json"], { fetchImpl: locked.fetchImpl, log: (s) => lOut.push(s), error: () => {}, now: () => AFTER }), 1);
+  assert.equal(await main(["--openf1", "--json"], { fetchImpl: locked.fetchImpl, log: (s) => lOut.push(s), error: () => {}, now: () => AFTER, wait: noWait }), 1);
   assert.equal(JSON.parse(lOut[0]).verdict, "lockout");
   assert.equal(locked.urls.length, 1, "a refused /sessions stops there");
   const broken = openf1Stub({ drivers: res(500, null) });
-  assert.equal(await main(["--openf1"], { fetchImpl: broken.fetchImpl, log: () => {}, error: () => {}, now: () => AFTER }), 3);
+  assert.equal(await main(["--openf1"], { fetchImpl: broken.fetchImpl, log: () => {}, error: () => {}, now: () => AFTER, wait: noWait }), 3);
 });
 
 /* --shape (#13167): the weekly drift check. A canned live body is the committed recording itself, one key renamed the
@@ -174,10 +176,59 @@ test("--shape main on a stubbed fetch: the recorded session's URLs, exit 1 on dr
   const urls = [];
   const fetchImpl = async (u) => { urls.push(u); const ep = new URL(u).pathname.split("/").pop(); return res(200, byEndpoint[ep]); };
   const out = [];
-  assert.equal(await main(["--openf1", "--shape", "--json"], { fetchImpl, log: (s) => out.push(s), error: () => {}, fixture: BAKU }), 1);
+  assert.equal(await main(["--openf1", "--shape", "--json"], { fetchImpl, log: (s) => out.push(s), error: () => {}, fixture: BAKU, wait: noWait }), 1);
   const s = JSON.parse(out[0]);
   assert.equal(s.verdict, "drift");
   assert.deepEqual(s.bodies.pits.missing, ["lane_duration"]);
   assert.equal(urls.length, SHAPE_BODIES.length);
   assert.ok(urls.every((u) => u.includes("session_key=11377")), "the recorded session, not latest");
+});
+
+/* A 429 (#14734): the first scheduled run died on the 7th of 11 back-to-back reads. `wait` records instead of sleeping. */
+const limited = (retryAfter) => ({ ...res(429, { detail: "Rate limit exceeded" }), headers: new Headers(retryAfter ? { "Retry-After": retryAfter } : {}) });
+/** Runs main on a stub OpenF1 whose fetch number n (1-based) answers 429 while `is429(n)`. */
+async function runLimited(argv, is429, retryAfter) {
+  const rows = liveFrom(BAKU), waits = [], out = [], errors = [];
+  const byEndpoint = Object.fromEntries(SHAPE_BODIES.map(({ body, endpoint }) => [endpoint, rows[body]]));
+  let fetches = 0;
+  const fetchImpl = async (u) => (is429(++fetches) ? limited(retryAfter) : res(200, byEndpoint[new URL(u).pathname.split("/").pop()]));
+  const code = await main(argv, { fetchImpl, log: (s) => out.push(s), error: (s) => errors.push(s), fixture: BAKU,
+    now: () => AFTER, wait: async (ms) => { waits.push(ms); } });
+  return { code, fetches, waits, out, errors };
+}
+
+test("one 429 then 200: both --openf1 modes wait Retry-After and give the normal verdict; the reads are paced", async () => {
+  const gaps = (n) => Array(n).fill(OPENF1_GAP_MS);
+  const shape = await runLimited(["--openf1", "--shape", "--json"], (n) => n === 7, "7");
+  assert.equal(shape.code, 0, shape.errors.join());
+  assert.equal(JSON.parse(shape.out[0]).verdict, "ok");
+  assert.equal(shape.fetches, SHAPE_BODIES.length + 1);
+  assert.deepEqual(shape.waits, [...gaps(6), 7000, ...gaps(SHAPE_BODIES.length - 7)], "one gap between reads, one retry wait");
+  const latest = await runLimited(["--openf1", "--json"], (n) => n === 1, "7");
+  assert.equal(latest.code, 0, latest.errors.join());
+  assert.equal(JSON.parse(latest.out[0]).verdict, "ok");
+  assert.deepEqual(latest.waits, [7000, ...gaps(OPENF1_COUNTS.length)]);
+});
+
+test("only 429s: exit 3 with the error after the bounded retries, never a verdict", async () => {
+  for (const [argv, key] of [[["--openf1", "--shape"], 11377], [["--openf1"], "latest"]]) {
+    const r = await runLimited(argv, () => true);
+    assert.equal(r.code, 3);
+    assert.equal(r.fetches, 1 + OPENF1_RETRIES);
+    assert.deepEqual(r.waits, [20000, 40000, 80000]);
+    assert.deepEqual(r.out, []);
+    assert.deepEqual(r.errors, [`fetch failed: HTTP 429 from ${openf1Url("sessions", key)}`]);
+  }
+  const spread = await runLimited(["--openf1", "--shape"], (n) => n % 2 === 1);
+  assert.equal(spread.code, 3, "the retries are the run's, not each read's");
+  assert.equal(spread.waits.filter((ms) => ms !== OPENF1_GAP_MS).length, OPENF1_RETRIES);
+});
+
+test("retryWaitMs: seconds, an HTTP date, the cap, and the backoff when the header is absent or junk", () => {
+  assert.equal(retryWaitMs("60", 0, AFTER), 60000);
+  assert.equal(retryWaitMs(new Date(AFTER + 30000).toUTCString(), 0, AFTER), 30000);
+  assert.equal(retryWaitMs("3600", 0, AFTER), 90000, "capped");
+  assert.equal(retryWaitMs("0", 0, AFTER), OPENF1_GAP_MS, "never an immediate retry");
+  assert.equal(retryWaitMs(null, 1, AFTER), 40000);
+  assert.equal(retryWaitMs("soon", 0, AFTER), 20000);
 });
