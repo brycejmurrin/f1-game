@@ -2827,10 +2827,11 @@ const _customTrackStarts = new WeakSet();
 // LAZY_AUDIO only from the RACE tap: #1135 keeps its eval off the title, which the menu prep also serves.
 function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio(),
   lazyBundles.ensureGarageSetup().then((ok) => ok && SetupTrials.mountPause(G))]) p?.catch?.(() => 0); }   // the pause comparison box mounted at boot before #13894
+function endTrial(why) { setupTrialSession?.cancel(); if (typeof SetupTrials !== "undefined") SetupTrials.endSession(why); }   // the trial setup leaves the car with its session (#14808)
 function startRace() {
   const room = arguments[0]?.friend === true ? { grid: arguments[0].grid?.slice(), held: arguments[0].held } : null;
   pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
-  if (setupTrialSession && !setupTrialSession.pending()) { setupTrialSession.cancel(); if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session restarted"); }   // cold RACE! tap: no sheet, no trial (#13894)
+  if (setupTrialSession && !setupTrialSession.pending()) endTrial("Session restarted");   // cold RACE! tap: no sheet, no trial (#13894)
   // TopModal mirrors hidden→close via MutationObserver (next task). Sync-close
   // so #loading is not trapped under :modal for the rest of this long task.
   const rs = $("race-settings");
@@ -4271,7 +4272,7 @@ Scopes.register("race", { id: "race-cams", on: ["start", "quit"], exit: (c) => {
   if (c.why === "quit") realRace.stop();
 } });
 Scopes.register("race", { id: "pass-watch", on: ["start", "restart-red"], phase: "grid", touches: ["passes"],
-  exit: () => { scWatch.reset(); blueWatch.reset(); yellowWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
+  exit: (c) => { scWatch.reset(); blueWatch.reset(); yellowWatch.reset(); if (c.why === "start") Droplets.clear(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });   // a start also wipes the last race's drops, here where frame.rain is seeded (#14808)
 Scopes.register("race", { id: "sim-state", on: ["episode"], exit: () => { if (typeof SimState !== "undefined") SimState.clear(G); } });   // LAZY_RACE_SESSION: unloaded = no race ran
 // Car-to-car contact (js/physics/collide.js). collideFx stays here (shake /
 // hit-stop are camera state) and rides in as the second argument, not a G member.
@@ -4458,8 +4459,7 @@ function quitToMenu() {
   if (announcer.stop) announcer.stop();   // results commentary must not outlive the race
   feel.shake = 0; feel.hitStop = 0;
   PerfGov.sentinelArm(false); netPlay.stop("local"); hideCamPicker();   // inactive: forgets a stale disconnect reason
-  if (setupTrialSession) setupTrialSession.cancel();
-  if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session ended before attempt completed");
+  endTrial("Session ended before attempt completed");
     // Pit quit uses DONE's close while garageReturn is still "pit" (no menu plate). Price and return stay here: a leftover "pit" DONE would start the engine.
     if (garageReturn === "pit") { leaveGarage(); pitWorkSpec = null; garageReturn = "select"; }
   // A mid-quali quit: the 1-car trim is not the menu's field. A takeover is keyed by the TRIM's index, so it is
@@ -4712,7 +4712,7 @@ function update(dt) {
     scPassCall(scWatch.tick(player, ranked, raceCtl.level, 0));
     // Race only (TT/quali already gated): blue-flag compliance for the player.
     if (session === "race" && track) {
-      _blueCtx.total = track.total; _blueCtx.vRef = vTop(); _blueCtx.caution = raceCtl.level; _blueCtx.owed = scWatch.owedN();   // the HUD's blue gate reads both (#6630)
+      _blueCtx.total = track.total; _blueCtx.vRef = vTop(); _blueCtx.caution = raceCtl.level; _blueCtx.owed = scWatch.owedN() + yellowWatch.owedN();   // the HUD's blue gate reads all three (#6630, #14808)
       blueFlagCall(blueWatch.tick(player, ranked, _blueCtx, dt));
     }
   }
