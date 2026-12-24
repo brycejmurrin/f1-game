@@ -11,6 +11,10 @@ const SaveFileUI = (function () {
 
 const LABEL = "CHOOSE BACKUP FILE";
 
+// Busy, not native disabled: that blurs the pressed button (#14762, #14823). Handlers check isBusy() or their own guard.
+const setBusy = (b, on) => { if (on) b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled"); };
+const isBusy = (b) => b.getAttribute("aria-disabled") === "true";
+
 // CareerBackup is lazy (LAZY_CAREER_UI, #4748): the CAREER FILE buttons and LOAD FILE's career section await
 // it so futureCareerSlot / poisonedCareerMoney never run without their gate.
 function careerReady() {
@@ -25,10 +29,10 @@ function restoreRunner(reloading, invalidatePick) {
     if (applying || reloading()) return;
     applying = true;
     invalidatePick();
-    button.disabled = true;
+    setBusy(button, true);
     const finish = (result) => {
       applying = false;
-      button.disabled = false;
+      setBusy(button, false);
       done(result);
     };
     const fail = (error) => {
@@ -78,7 +82,7 @@ function button(ui, cancel) {
     if (!r.applied) { flash(b, label, "NO CHANGES", 2200); return; }
     if (!reloadNeeded) { flash(b, label, `${r.applied} APPLIED`, 3200); return; }
     b.textContent = "RELOADING SAVED CHANGES…";
-    ui.reloading = true; b.disabled = true;
+    ui.reloading = true; setBusy(b, true);
     setTimeout(() => { try { location.reload(); } catch (_) { /* file:// */ } }, 600);
   };
   const review = (rd, pv, filename) => {
@@ -157,14 +161,14 @@ function saveButton(ui) {
   });
   const { flash } = ui;
   b.onclick = async () => {
-    if (b.getAttribute("aria-disabled") === "true" || ui.applying || ui.reloading) return;
+    if (isBusy(b) || ui.applying || ui.reloading) return;
     ui.disarm(); ui.unflash(b);
     const only = ticks.filter((t) => t.checked).map((t) => t.name);
     if (!only.length) { flash(b, label, "NOTHING SELECTED", 2200); return; }
     // #8218: no career section until the mirror snapshot is known, as SAVE CAREER FILE (never a partial backup).
     const st = only.includes("career") ? ui.careerMirror() : null;
     if (st && !(st.known && !st.pending)) { flash(b, label, st.pending ? "CAREER BACKUP PREPARING — TRY AGAIN" : "CAREER NOT READY — UNTICK IT", 3200); return; }
-    b.setAttribute("aria-disabled", "true");   // not native disabled: that blurs the pressed button (#14762)
+    setBusy(b, true);
     b.textContent = `${label} — SAVING…`;
     try {
       ui.tick();
@@ -183,11 +187,11 @@ function saveButton(ui) {
       flash(b, label, ui.saveFail(e));
       Log.warn("ui", "file save failed", e && e.message);
     } finally {
-      b.removeAttribute("aria-disabled");
+      setBusy(b, false);
     }
   };
   return [box, b];
 }
 
-return Object.freeze({ button, saveButton, careerReady, restoreRunner, LABEL, SAVE_LABEL });
+return Object.freeze({ button, saveButton, careerReady, restoreRunner, setBusy, isBusy, LABEL, SAVE_LABEL });
 })();
