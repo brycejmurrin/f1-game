@@ -237,16 +237,16 @@ var PitStrategy = (function () {
     function cautionNow() { return stepRead(1, "caution", cautionLevel); }
     const treadLive = () => TyreModel.treadFor(G.raceWeather, _sm.wetLast = G.trackWetness && G.trackWetness());
     function treadNow() { return stepRead(2, "tread", treadLive); }
-    /** The same weather recommendation for the pit wall, auto fit and HUD: the road's, priced ahead by AiPitWall. */
-    function recommendedTread(c) {
-      const want = treadNow(), arc = G.weatherArc;
+    /** The same weather recommendation for the pit wall, auto fit and HUD: the road's, priced ahead by AiPitWall; with `stated` (RaceEngineer.statedArc), at the first stop after that onset. */
+    function recommendedTread(c, stated) {
+      const want = stated ? 1 : treadNow(), arc = stated ? stated.arc : G.weatherArc, now = stated ? stated.now : arc && arc.t;
       if (!AiPitWall.looksAhead(c, arc, want) || !z()) return want;
-      const lapS = c.lastLap > 0 ? c.lastLap : referenceLapS();
-      const trackM = G.track.total;
+      const lapS = c.lastLap > 0 ? c.lastLap : referenceLapS(), trackM = G.track.total;
       const progress = c.lap >= 1 ? clamp(c.s / trackM, 0, 1) : 0;
-      const finish = arc.t + Math.max(0, lapsToFlag(c) - progress) * lapS;
+      const finish = now + Math.max(0, lapsToFlag(c) - progress) * lapS;
       const entryPaid = c.pitState === "lane" || c.pitState === "box";
-      const entry = arc.t + (entryPaid && !arc.cell ? 0 : toEntry(c)) / trackM * lapS;
+      let entry = now + (entryPaid && !arc.cell ? 0 : toEntry(c)) / trackM * lapS;
+      if (stated && entry < stated.onset) entry += Math.ceil((stated.onset - entry) / lapS) * lapS;
       return AiPitWall.treadAhead(arc, c.tyre.tread || 0, want, entry, finish, lossS(), entryPaid);
     }
     const aiWorld = { persona: "ai", laps: 0, flagOut: false, flyingOwns: false, caution: 0, wantTread: 0, wetness: 0,
