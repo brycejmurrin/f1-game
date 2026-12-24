@@ -1408,3 +1408,127 @@ test("WATCH & DRIVE reports loading and unavailable to the hub: no footnote unde
   assert.equal(dated(h), false, "and keeps it away when the pick fails");
   h.DataHub.close();
 });
+
+// The hub's own line is a DIV; a painted race also has a DETAILS.dh-footnote (its data source).
+const footText = (h) => { const n = h.content().find((c) => c.tagName === "DIV" && c.classList.contains("dh-footnote")); return n && n.textContent; };
+for (const id of ["live", "telemetry"]) {
+  test(`${id.toUpperCase()}: no footnote under a loading or failed pick, one dated line under an answer (#14590)`, async () => {
+    const h = harness({ realTelemetry: true, latest: null, drivers: [{ num: 44, name: "Lewis Hamilton", code: "HAM" }] });
+    h.DataHub.open(id);
+    await h.settle("latestSession");
+    assert.equal(shows(h, id), "loading");
+    assert.equal(dated(h), false, "the first lists are loading");
+    await failNext(h, "meetings");
+    assert.equal(shows(h, id), "failed");
+    assert.equal(dated(h), false, "the first lists failed");
+    await retryPick(h);
+    await h.settle("meetings"); await h.settle("sessions(40)");
+    assert.equal(shows(h, id), "loading");
+    assert.equal(dated(h), false, "the session's own data is loading");
+    await h.drain();
+    assert.equal(footText(h), "updated just now", "an answer is dated");
+
+    const split = h.content().find((n) => n.classList.contains("dh-split"));
+    const gp = h.content().selects()[0];
+    gp.value = "50"; gp.dispatch("change"); await h.flush();
+    assert.equal(dated(h), false, "a later pick takes the footnote away while it loads");
+    await failNext(h, "sessions(50)");
+    assert.equal(dated(h), false, "and keeps it away when the pick fails");
+    h.tab("schedule"); await h.drain(); h.tab(id); await h.flush();
+    assert.equal(shows(h, id), "failed");
+    assert.equal(dated(h), false, "a return to the failed pick adds none");
+    await retryPick(h);
+    await h.settle("sessions(50)");
+    for (const p of h.pending.splice(0)) p.reject(new Error("offline"));
+    await h.flush(); await h.flush();
+    assert.equal(dated(h), false, "the session's own data failed");
+    h.content().find((n) => n.tagName === "BUTTON" && /RETRY|REFRESH/.test(n.textContent)).dispatch("click");
+    await h.flush();
+    assert.equal(dated(h), false, "its retry is loading");
+    await h.drain();
+    assert.equal(footText(h), "updated just now");
+    assert.equal(split.children.filter((n) => n.classList.contains("dh-footnote")).length, 1, "one footer, never two");
+    assert.equal(split.parentNode, h.content(), "the same split stayed up throughout");
+    h.DataHub.close();
+  });
+}
+
+test("LIVE: a refresh dates the footnote by the data on screen and never detaches the panes (#14590)", async () => {
+  const clock = { now: Date.parse("2026-10-04T15:00:00Z"), setTimeout() { return 1; }, clearTimeout() {} };
+  const h = harness({ clock });
+  let staleSeq = 0, staleT = null;
+  h.api.staleMark = () => staleSeq;
+  h.api.staleSince = (mark) => (staleSeq > mark ? staleT : null);
+  const ok = async () => ({ values: [{ num: 1, pos: 4 }], cursor: null });
+  const fail = () => Promise.reject(Object.assign(new Error("HTTP 500"), { status: 500 }));
+  const { liveIntervals, liveWeather, sessionDrivers } = h.api;
+  h.api.livePositions = ok;
+  h.DataHub.open("live"); await h.drain();
+  const split = h.content().find((n) => n.classList.contains("dh-split"));
+  const panel = h.content(), removeChild = panel.removeChild;
+  let detached = 0;
+  panel.removeChild = function (c) { if (c === split) detached++; return removeChild.call(this, c); };
+  const refresh = async () => {
+    clock.now += 2 * 60000;
+    panel.find((n) => n.tagName === "BUTTON" && n.textContent === "↻ REFRESH").dispatch("click");
+    await h.flush();
+    assert.equal(dated(h), true, "data on screen keeps its footnote while it refreshes");
+    await h.drain();
+  };
+  await refresh();
+  assert.equal(footText(h), "updated just now", "a fresh batch is new data");
+  Object.assign(h.api, { livePositions: fail, liveIntervals: fail });
+  await refresh();
+  assert.equal(footText(h), "updated 2m ago", "weather alone does not make the classification new");
+  Object.assign(h.api, { liveWeather: fail, sessionDrivers: fail });
+  await refresh();
+  assert.doesNotMatch(footText(h), /just now/, "a failed refresh keeps the last update's date");
+  Object.assign(h.api, { liveIntervals, liveWeather, sessionDrivers });
+  h.api.livePositions = () => { staleSeq++; staleT = clock.now - 3 * 3600000; return ok(); };
+  await refresh();
+  assert.equal(footText(h), "updated 3h 0m ago · offline copy");
+  assert.equal(detached, 0, "the panes keep their scroll: the split was never detached");
+  h.DataHub.close();
+});
+
+test("WATCH & DRIVE: the RACE choices keep their offline-copy date after Back and after REFRESH (#14590)", async () => {
+  const raw = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
+  const bodies = { sessions: [raw.session], drivers: raw.drivers, laps: raw.laps, stints: raw.stints, pit: raw.pits,
+    overtakes: raw.overtakes, race_control: raw.raceControl, weather: raw.weather,
+    session_result: raw.result, position: raw.positions, team_radio: raw.teamRadio };
+  const practice = { sessionKey: 501, meetingKey: 50, year: FIXTURE_YEAR, name: "Practice 1", type: "Practice", dateStart: "2026-10-02T09:00:00Z" };
+  const race = { ...practice, sessionKey: raw.session.session_key, name: "Race", type: "Race", dateStart: "2026-10-04T12:00:00Z" };
+  const h = harness({ realRace: true, latest: practice, sessions: [practice, race], globals: { Tracks: { LIST: [{ id: "baku", name: "BAKU", country: "Azerbaijan" }] } } });
+  let staleSeq = 0, staleT = null;
+  h.api.staleMark = () => staleSeq;
+  h.api.staleSince = (mark) => (staleSeq > mark ? staleT : null);
+  const serveStale = (hours) => { staleSeq++; staleT = Date.now() - hours * 3600000; };
+  const button = (text) => h.content().find((n) => n.tagName === "BUTTON" && n.textContent === text);
+  const press = async (b) => { if (b.onclick) b.onclick(); else b.dispatch("click"); await h.flush(); };
+  let raceAge = 1;
+  h.api.OPENF1 = "https://api.openf1.org/v1";
+  h.api.request = (url) => new Promise((res, reject) => h.pending.push({ name: "timing", reject,
+    res: () => { if (raceAge) serveStale(raceAge); res(bodies[new URL(url).pathname.split("/").at(-1)] || []); } }));
+  const lists = h.api.sessionsForMeeting;
+  h.api.sessionsForMeeting = (mk) => { const p = lists(mk), it = h.pending.at(-1), res = it.res; it.res = () => { serveStale(2); res(); }; return p; };
+
+  h.DataHub.open("race"); await h.drain();
+  assert.equal(footText(h), "updated 2h 0m ago · offline copy", "the choices came from a stored copy");
+  await press(button("Open Race"));
+  assert.equal(dated(h), false, "the race's timing is loading");
+  await h.drain();
+  assert.equal(footText(h), "updated 1h 0m ago · offline copy", "the race is dated by its own answer");
+  await press(button("Back to Practice 1"));
+  assert.equal(footText(h), "updated 2h 0m ago · offline copy", "Back shows the choices, so their date");
+
+  await press(button("Open Race")); await h.drain();
+  raceAge = 3;
+  await press(button("REFRESH THIS SESSION")); await h.drain();
+  assert.equal(footText(h), "updated 3h 0m ago · offline copy", "a REFRESH that fell back to a stored copy says so");
+  raceAge = 0;
+  await press(button("REFRESH THIS SESSION")); await h.drain();
+  assert.equal(footText(h), "updated just now", "a fresh REFRESH drops the offline date");
+  await press(button("Back to Practice 1"));
+  assert.equal(footText(h), "updated 2h 0m ago · offline copy", "the REFRESH did not re-date the choices");
+  h.DataHub.close();
+});
