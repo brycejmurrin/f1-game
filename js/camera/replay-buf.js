@@ -365,12 +365,12 @@ const ReplayBuf = (function () {
       if (showControls) { showDock(); paintDock(); }
       return true;
     }
-    function snapCamera() {
+    function snapCamera(paint) {
       // Photo/tools and results/director shots own dbgCam; a scrub must not
       // reseed their camera or clear their look state. The live rig uses the
       // same complete reset as WATCH seeks (including its outer anchor).
       snapped = !photoState.mode && !G.dbgCam && !!G.snapGameCam;
-      if (snapped) G.snapGameCam();
+      if (snapped) G.snapGameCam(paint);
     }
     const _applySnap = { t: 0, k: 0, cars: [] };   // private rows also back the active audio and pit lookup
     let snapped = false;   // last apply() ran snapGameCam, which already resets the follows (no second reset)
@@ -404,7 +404,7 @@ const ReplayBuf = (function () {
     // Pick recorded timestamps, not +/-1/HZ: a slow frame may skip samples. Chronological
     // ring order (frameIndexAt), so a binary search: paintDock asks twice per scrub frame (#5694 I5).
     function adjacentFrame(t, direction) {
-      if (!count || (direction !== -1 && direction !== 1)) return null;
+      if (direction !== -1 && direction !== 1) return null;   // an empty ring falls through to null
       let lo = 0, hi = count - 1, k = -1;
       while (lo <= hi) {
         const mid = (lo + hi) >> 1, time = times[(head + mid) % cap];
@@ -440,7 +440,7 @@ const ReplayBuf = (function () {
         scrubbing = false; liveSnap = null; scrubPlaying = true;
         hideDock();
       } else reset();
-      snapCamera();   // restore the live timeline before the next rendered frame
+      snapCamera(!!G.paused);   // restore the live timeline before the next rendered frame; a paused game draws none, so paint it (#14771)
       return true;
     }
     function isScrubbing() { return scrubbing; }
@@ -454,7 +454,7 @@ const ReplayBuf = (function () {
       return scrubbing && scrubPlaying;
     }
     function lastTag() {
-      return tags.length ? tags[tags.length - 1] : null;
+      return tags[tags.length - 1] || null;
     }
     function tagsOf() {
       return tags.map((g) => ({ kind: g.kind, t: g.t, car: g.car }));

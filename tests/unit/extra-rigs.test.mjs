@@ -124,10 +124,10 @@ test("ExtraRigs.pickRival: RIVAL LOCK picks the same rival at OVERALL SPEED 0.46
 
 test("RIVAL in an instant replay takes the order from the footage, not the paused race (#14770)", () => {
   const L = 1000, track = { total: L, pit: { side: 1 }, def: {} };
-  const shot = (playerS, rivalS, { playerProg, rivalProg, status = 0, live = {} }) => {
+  const shot = (playerS, rivalS, { playerProg, rivalProg, status = 0, box = -1, live = {} }) => {
     const { ExtraRigs, ctx } = loadExtraRigs();
     const player = { s: playerS, prog: playerProg, x: 0, speed: 50 }, rival = { s: rivalS, prog: rivalProg, x: 0, speed: 50, ...live };
-    const rows = new Map([[player, { status: 0 }], [rival, { status }]]);
+    const rows = new Map([[player, { status: 0, box: -1 }], [rival, { status, box }]]);
     ctx.ReplayBuf = { audioPose: (c) => rows.get(c) };
     const picked = ExtraRigs.pickRival([player, rival], player, L), eye = [0, 0, 0], tgt = [0, 0, 0];
     if (picked) ExtraRigs.solve("rival", track, playerS, 0, 50, 0, { rival: picked, playerProg, att: player, replayL: L }, eye, tgt);
@@ -144,6 +144,9 @@ test("RIVAL in an instant replay takes the order from the footage, not the pause
   // Retired since the footage: still racing in it. Retired in the footage: out.
   assert.equal(shot(480, 500, { playerProg: 2700, rivalProg: 2680, live: { retired: true } }).hit, true);
   assert.equal(shot(480, 500, { playerProg: 2700, rivalProg: 2680, status: 1 }).hit, false);
+  // Paused on the pit entry road since: on track in the footage, so picked. Stopped in its box in the footage: out (#14771).
+  assert.equal(shot(480, 500, { playerProg: 2700, rivalProg: 2680, live: { pitState: "entry" } }).hit, true);
+  assert.equal(shot(480, 500, { playerProg: 2700, rivalProg: 2680, box: 0.5 }).hit, false);
 });
 
 test("ExtraRigs.solve returns finite eye/tgt/fov for rival, pitwall, drone", () => {
@@ -424,6 +427,30 @@ test("pit-entry shot: reduced motion, an uncalled stop, a paused race and the PI
   optIn.G.store = { get: (k, d) => (k === "pitCamAuto" ? true : d), set() {} };
   optIn.G.player.s = 110; optIn.ExtraRigs.tickPitAuto(optIn.G);
   assert.ok(!optIn.ExtraRigs.pitEntryShot(), "PIT WALL auto-cut owns the lane");
+});
+
+test("pit-entry shot: a pause on the entry road does not play it again; the next entry does (#14771)", () => {
+  const r = pitEntryRig(), tick = (s, paused = false) => { r.G.player.s = s; r.G.paused = paused; r.ExtraRigs.tickPitAuto(r.G); };
+  const shots = () => r.calls.filter((o) => !o.release).length;
+  tick(110); assert.equal(shots(), 1, "the entry's shot");
+  tick(110, true); assert.ok(!r.ExtraRigs.pitEntryShot(), "a pause ends it");
+  tick(900, true);   // INSTANT REPLAY poses the paused car elsewhere on the lap
+  tick(110, true); tick(110); tick(150);
+  assert.equal(shots(), 1, "resumed on the same entry: no second shot");
+  tick(310); tick(50); tick(110);
+  assert.equal(shots(), 2, "a new pit entry plays it");
+  r.G.player.pitArmed = false; tick(120); r.G.player.pitArmed = true; tick(130);
+  assert.equal(shots(), 2, "a stop cancelled and called again on the same entry does not");
+});
+
+test("pit-entry shot: it does not start during the resume countdown (#14771)", () => {
+  const r = pitEntryRig();
+  let holding = true;
+  r.ctx.UiExperience = { resumeHolding(dt) { assert.equal(dt, 0, "a read, never spends the countdown"); return holding; } };
+  r.G.player.s = 110; r.ExtraRigs.tickPitAuto(r.G);
+  assert.equal(r.mode(), 0, "held through 3-2-1");
+  holding = false; r.ExtraRigs.tickPitAuto(r.G);
+  assert.equal(r.mode(), PITWALL, "then plays");
 });
 
 // #7350 R1: switching the PIT WALL auto opt-in ON during the shot ends it, or _pe froze PIT WALL's eye all session.
