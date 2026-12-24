@@ -4,7 +4,7 @@
  *   d.offers();                            // what each card of the window offers, no round run: [{ lap, box, copy }]
  *   d.box(7);                              // one played call: { lap, medal, best, margins, stops, rivalStops, shown }
  *   d.sweep();                             // every BOX on offer, played (30 to 60 s of CPU per lap)
- *   medalTests("pit-duel");                // the two medal cases of tests/unit/drill-pit-duel-medals-*-vm.test.mjs
+ *   medalCases("pit-duel");                // { gold, otherTeam }: the test bodies of tests/unit/drill-pit-duel-medals-*-vm.test.mjs
  *
  * Live circuits by default, unlike the other drill helpers: the medals have to be there on the Monza the player gets
  * (drill-pit-duel-vm.test.mjs runs the frozen one).
@@ -14,7 +14,6 @@
  * CLI: `node tests/helpers/undercut-drill-vm.mjs <id> ['{"gap":1}' …]` prints the sweep; each JSON argument is laid over
  * the scenario in turn and the round is staged again (the way to look for a gap, wear or tyre that a real call wins). */
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import vm from "node:vm";
 import { Worker, parentPort, workerData } from "node:worker_threads";
 import { bootDrill } from "./drill-boot.mjs";
@@ -74,13 +73,14 @@ const play = (id, lap, storage) => new Promise((resolve, reject) => {
 
 /** The medal contract of one scenario (#14721): the best offered call must earn gold, and a worse one less: a medal no
  *  call can win teaches nothing. One scenario per test file and its three rounds side by side: the merge train gives each
- *  changed unit file 180 s, and a round is 30 to 60 s of simulation. */
-export function medalTests(id) {
+ *  changed unit file 180 s, and a round is 30 to 60 s of simulation. The file calls test() itself: the runner books a
+ *  case to the file that declares it, and file-verdict-reporter.mjs fails a test file with none. */
+export function medalCases(id) {
   // Laps 5 and 7 only. The lap 5 round runs lap 6 too and ranks them; the lap 7 round is the worse call.
   const plays = [play(id, 5), play(id, 7), play(id, 5, { team: 9, difficulty: "easy" })];
   for (const p of plays) p.catch(() => {});   // reported by the case that awaits it
 
-  test(`${id}: the best offered call wins gold, a worse one does not`, async () => {
+  async function gold() {
     const [{ call: first }, { offers, call: last }] = await Promise.all(plays.slice(0, 2));
     assert.deepEqual(offers.map((o) => o.box && o.lap), [5, 6, 7], "BOX is offered on every lap of the window");
     // Each round is scored two laps after its own stop, so margins compare within a round, not between rounds: the best
@@ -95,17 +95,18 @@ export function medalTests(id) {
       assert.ok(shown.includes("Lap " + run + " (not one of your calls): "), "the card marks the lap " + run + " run: " + shown);
     // The medal is measured only against stops the card offers: laps 5 to 7, never a run that has not stopped.
     for (const c of [first, last, top]) assert.ok(c.stops[c.best] >= 5 && c.stops[c.best] <= 7, "the best call is one on offer: " + table);
-  });
+  }
 
   // The cars used to be the player's own team's: the call that won gold in one team's car won bronze in another's. Aston
   // Martin is a slow team with its pit box past the line; the drill stages the same cars and difficulty for every player.
-  test(`${id}: the winning call wins gold for another team and difficulty`, async () => {
+  async function otherTeam() {
     const { call, team, difficulty } = await plays[2];
     assert.equal(team, "astonmartin", "the player's team is seated");
     assert.equal(call.medal, 3, JSON.stringify(call));
     assert.equal(call.stops.chosen, 5, "the stop is the lap you called, not the lap the box is on");
     assert.equal(difficulty, "easy", "the player's difficulty comes back when the drill ends");
-  });
+  }
+  return { gold, otherTeam };
 }
 
 if (workerData?.pitDuelPlay) {
