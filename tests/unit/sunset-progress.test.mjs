@@ -149,7 +149,7 @@ async function bootAtmo(opts = {}) {
     vm.runInContext(readFileSync(absSrc(f), "utf8"), sandbox, { filename: absSrc(f) });
   vm.runInContext("LightTune = { LT: LightKnobs.LT, TUNE_DEFS: LightKnobs.TUNE_DEFS, buildTrackLights: () => [] };", sandbox);
   vm.runInContext(readFileSync(absSrc("js/lighting/profiles.js"), "utf8"), sandbox, { filename: absSrc("js/lighting/profiles.js") });
-  const stored = { sunsetArc: opts.arc !== false }, net = { on: !!opts.room };
+  const stored = { sunsetArc: opts.arc !== false }, net = { on: !!opts.room, friend: !!opts.friend };
   const player = { prog: -20 };
   const G = fakeG({
     _cloudBase: undefined, _lastFloodEmit: undefined, _ltBase: undefined, _ltFlash: undefined, _ltNextT: undefined,
@@ -166,7 +166,7 @@ async function bootAtmo(opts = {}) {
     track: { total: 5000, def: { id: "spa", night: false } },
   });
   const ltStore = vm.runInContext("LightStore", sandbox).create(G);
-  return { G, atmo: vm.runInContext("Atmosphere", sandbox).create(G), player, held: () => G.frame.floodHold };
+  return { G, atmo: vm.runInContext("Atmosphere", sandbox).create(G, net), net, stored, player, held: () => G.frame.floodHold };
 }
 const lapTo = (b, laps) => { b.player.prog = laps * b.G.track.total; b.atmo.tick(1 / 60); };
 
@@ -192,6 +192,21 @@ test("Atmosphere: SUNSET → NIGHT runs dusk to night, floods switch on partway,
   assert.ok(b.G.frameSky.stars > stars0, "stars come out");
   assert.notEqual(b.G.frame.exposure, exp0);
   assert.equal(b.G.raceTimeOfDay, "dusk");
+});
+
+test("Atmosphere: a VS FRIEND start never runs a stored solo pick, though netPlay is not active yet (#14476)", async () => {
+  const b = await bootAtmo({ friend: true });
+  assert.equal(b.G.netPlay.active(), false, "the lobby starts netPlay only after the build");
+  b.atmo.applyRaceSettings();
+  assert.equal(b.atmo.arcState(), null, "the room races at plain dusk");
+  assert.equal(b.held(), false);
+  const sun = b.G.frame.sunDir.slice();
+  lapTo(b, 25);
+  assert.deepEqual(host(b.G.frame.sunDir), host(sun), "the sun never moves");
+  assert.equal(b.stored.sunsetArc, true, "the solo pick survives");
+  b.net.friend = false; b.player.prog = 0;   // back to a solo start
+  b.atmo.applyRaceSettings();
+  assert.ok(b.atmo.arcState(), "the next solo dusk GP runs the arc again");
 });
 
 test("Atmosphere: a paused re-apply (photo studio) holds the arc; a rewind recomputes the floods", async () => {
