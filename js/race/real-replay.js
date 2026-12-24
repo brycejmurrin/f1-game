@@ -12,6 +12,7 @@ const RealReplay = (function () {
   const CAPTION_S = 3;    // a caption stays this long; an event further back than this on a seek is not re-announced
   const SPOKEN_RATE_MAX = 2;   // replay RATE (1x, 2x...), not m/s: above it the commentator cannot keep up, captions do
   const ENDED_S = 3;      // a trace with no sample this long is a stopped car
+  const PARK_STEP_M = 5;   // the search along the lap for a place to park a stopped car: a car length
   const FINISH_S = 6;     // the results come this long after the winner's last sample
   // 1:21.163, 0:45.100, "—"; +t keeps "58.4" → 0:58.400 (pin: replay-fmtlap-pin.test.mjs)
   const fmtLap = (t) => Dom.fmtLap(+t, "—", 3, true);
@@ -468,7 +469,7 @@ const RealReplay = (function () {
       for (const c of G.cars) {
         const d = o.seats.get(c);
         const tr = d ? built.byNum.get(d.num) : null;
-        cars.set(c, { num: d ? d.num : null, d, tr: tr && tr.n ? tr : null, posed: false, parked: false, sampleIndex: 0, cameraSpeed: 0 });
+        cars.set(c, { num: d ? d.num : null, d, tr: tr && tr.n ? tr : null, posed: false, parked: false, offRoad: false, sampleIndex: 0, cameraSpeed: 0 });
       }
       if (![...cars.values()].some((f) => f.tr)) return false;
       const traces = [...cars.values()].filter((f) => f.tr).map((f) => f.tr);
@@ -784,22 +785,53 @@ const RealReplay = (function () {
       c.speed = 0;
       if (typeof PhysicsConsts !== "undefined" && PhysicsConsts.IDLE_RPM > 0) c.rpm = PhysicsConsts.IDLE_RPM;
     }
-    // A car with no positions leaves its grid slot, or the field drives through it every lap: off the road beside
-    // it, away from the pit lane where that side has room, else on the verge between the road and the lane
-    // (a few street slots there have under a car's width to spare to the lane).
-    function parkOffRoad(c) {
-      const track = G.track;
-      if (!track.barR) return;   // a test stub track has no walls to park against
-      Tracks.sample(track, c.s, smp);
-      const lane = Tracks.pitLaneAt(track, c.s), laneSide = lane ? Math.sign(lane.centre) : 0;
-      const verge = smp.hw + ContactGeometry.HALF_WIDE + 0.1, room = (sd) => Tracks.wallAt(track, c.s, sd) - 0.6;
-      let side = laneSide ? -laneSide : c.x >= 0 ? 1 : -1;
-      if (room(side) < verge && room(-side) > room(side)) side = -side;
-      const x = side * clamp(side === laneSide ? verge : Math.max(verge, room(side) - 1), 0, Math.max(0, room(side)));
+    /** Stand car c at its own s, x across the road, with no glide from where it was. */
+    function stand(c, x) {
+      Tracks.sample(G.track, c.s, smp);
       const rl = Math.hypot(smp.r[0], smp.r[2]) || 1;
       c.x = c.xVis = c.rPrevX = x; c.rPrevS = c.s;
       c.px = c.rPrevPx = smp.p[0] + smp.r[0] / rl * x; c.pz = c.rPrevPz = smp.p[2] + smp.r[2] / rl * x;
       c.head = c.rPrevHead = Math.atan2(smp.t[0], smp.t[2]);
+    }
+    /** Where car c can park across the road at s: off the surface, inside the barrier, clear of the pit lane's
+     *  traffic and of the cars already parked; null with no such place. A car that stopped in the pit lane
+     *  (inPit) goes to the boxes; any other goes to the side away from the lane, else to the verge beside it. */
+    function parkSpot(c, s, inPit) {
+      const track = G.track, body = 2 * ContactGeometry.HALF_WIDE;
+      Tracks.sample(track, s, smp);
+      const lane = Tracks.pitLaneAt(track, s), laneSide = lane ? Math.sign(lane.centre) : 0;
+      const verge = smp.hw + ContactGeometry.HALF_WIDE + 0.1, room = (sd) => Tracks.wallAt(track, s, sd) - 0.6;
+      const clear = (x) => {
+        if (Math.abs(x) > room(Math.sign(x)) || (lane && Math.abs(x - lane.centre) <= body + 0.05)) return false;
+        for (const [o, f] of run.cars) {
+          if (o === c || !f.offRoad) continue;
+          const ds = o.s - s;
+          if (Math.abs(ds - track.total * Math.round(ds / track.total)) < CAR_L && Math.abs(o.x - x) < CAR_W) return false;
+        }
+        return true;
+      };
+      if (inPit) return lane && clear(lane.workCentre) ? lane.workCentre : null;
+      const first = laneSide ? -laneSide : c.x >= 0 ? 1 : -1;
+      for (const side of [first, -first]) {
+        const x = side * (side === laneSide ? verge : Math.max(verge, room(side) - 1));
+        if (clear(x)) return x;
+      }
+      return null;
+    }
+    // A car that is not racing (no positions, or its recording ended) leaves the road, or the field drives through
+    // it every lap: beside where it stands, else at the nearest place along the lap with room (a street circuit's
+    // barriers can leave none for kilometres: Baku has room at about one place in twelve).
+    function parkOffRoad(c, inPit = false) {
+      const track = G.track, from = c.s;
+      if (!track.barR) { if (c.x != null) stand(c, c.x); return; }   // a test stub track has no walls to park against
+      for (let k = 0, n = Math.ceil(track.total / PARK_STEP_M); k < n; k++) {
+        const off = (k & 1 ? 1 : -1) * ((k + 1) >> 1) * PARK_STEP_M;
+        const s = (((from + off) % track.total) + track.total) % track.total, x = parkSpot(c, s, inPit);
+        if (x == null) continue;
+        c.s = s; stand(c, x); run.cars.get(c).offRoad = true;
+        return;
+      }
+      stand(c, c.x);
     }
     /** Pose every car at the clock. */
     function pose(discontinuous) {
@@ -812,10 +844,9 @@ const RealReplay = (function () {
         f.traceKph = at.speedKnown ? at.speed * 3.6 : undefined;
         f.cameraReady = !at.before && !at.ended && !at.gap;
         if (at.before && !discontinuous) { f.prev = NaN; f.sep = NaN; if (f.posed) { idle(c); } continue; }   // a seek before the trace reposes its first sample
-        if (at.ended && !discontinuous) { f.prev = NaN; f.sep = NaN; if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c); } continue; }
-        // A parked car still sits on the road: it is posed (and kept clear of) with the rest.
+        if (at.ended && !discontinuous && f.parked) continue;
         if (discontinuous || !f.posed) { f.prev = NaN; f.sep = NaN; } else f.prev = f.x;
-        f.posed = true; f.parked = false;
+        f.posed = true; f.parked = f.offRoad = false;
         const lap = Math.floor(at.prog / total) + 1;
         const s = at.prog - (lap - 1) * total;
         Tracks.sample(track, s, smp);
@@ -825,11 +856,15 @@ const RealReplay = (function () {
         // (rpmFor caps redline), and transport pause silences it without changing the sampled camera pace.
         c.speed = at.speed; c.replayRate = run.speed;
         c.finished = false;
-        if (at.ended) { f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c); }
-        else CarFields.unretire(c);
         const v = at.speed / (G.vTop ? G.vTop() : PaceMath.V_FALLBACK);   // a fraction of the top speed: the tacho reads the real car's pace, whatever PACE the sim runs at
         c.gear = v > 0.7 ? 8 : v > 0.45 ? 6 : v > 0.2 ? 4 : 2;
         c.braking = false;
+        if (at.ended) {
+          f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c);
+          // Off the road while others still run (#14534). One that stopped with the last of them is in nobody's
+          // way: it is posed (and kept clear of) with the rest, so the closing shot does not jump.
+          if (f.tr.end + ENDED_S < run.duration) { c.x = f.x; parkOffRoad(c, f.pit); continue; }
+        } else CarFields.unretire(c);
         f.car = c; posed[n++] = f;
       }
       posed.length = n;
