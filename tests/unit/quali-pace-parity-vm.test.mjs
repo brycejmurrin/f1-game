@@ -21,6 +21,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { flyingLap, METHOD } from "../../tools/check/quali-calibrate.mjs";
+import { handling } from "../../car-studio/handling.mjs";
 import vm from "node:vm";
 
 const require = createRequire(import.meta.url);
@@ -77,22 +78,41 @@ test("QUALI_TRIM pins AI pole scale vs player medal pole", { timeout: 120000 }, 
   } finally { g.close(); }
 });
 
-// #14433: CALIB is fitted on F1 laps with the battery in them. A racing class has none, and its simulated lap and
-// medal pole must not move with that fit. The garage's ERS part must not buy a human seat a simulated grid place either.
-test("a class car reads no battery and keeps its pace; a human seat's own ERS build does not move its lap", { timeout: 120000 }, async () => {
+// #14433: a racing class (F2 / F3 / GT) has no battery: game.js never deploys for one. Its simulated lap is the same
+// rolling lap without the push. Carried over by an F1 car's battery gain instead, Bahrain read 3.9 % quick at PACE 1
+// and 4.7 % at 1.34; before #14433 it read 2.7 % quick at the shipped PACE. With top speed as a hard cap it read 4 %
+// slow at 0.44, where a car keeps the speed it had when X-mode closes.
+test("bahrain: a class car's modelled lap tracks its driven lap at every PACE, with no battery in it", { timeout: 120000 }, async () => {
+  const g = await createGame({ track: "bahrain", carMeshes: false }), step = g.step;
+  try {
+    const G = g.G, drive = handling.F2;
+    g.apex.headless(true);
+    await g.race("bahrain", "day", "dry", { laps: 3 });
+    const q = g.sandbox.Quali.create(G, { classDrive: () => drive });
+    const c = G.cars.find((x) => !x.isPlayer), grip = G.gripMult(c), lap = (o, raw) => q.carLap({ ...c, ...o }, G.track, grip, raw);
+    assert.equal(lap({ ersDeploy: 0, ersRegen: 0 }), lap({ ersDeploy: 1, ersRegen: 1 }), "a class car has no battery");
+    // flyingLap() stages an F1 car: give it the class drive before its first step, as tyreBaseModsFor() does.
+    g.step = (n, dt) => { const m = G.player.tyreBaseMods; if (!m.drive) drive.fit(m); return step.call(g, n, dt); };
+    for (const pace of [METHOD.pace, ...PACES]) {
+      g.apex.setPhysics({ pace });
+      const model = lap(), ratio = model / (await flyingLap(g, "bahrain", c) / METHOD.hz);
+      assert.equal(G.PACE, pace, "the pace slider held");
+      assert.equal(G.player.tyreBaseMods.drive, drive, "the driven car was the class car");
+      assert.ok(Math.abs(ratio - 1) < 0.02, "F2 @" + pace + ": model/driven " + ratio.toFixed(3));
+    }
+  } finally { g.step = step; g.close(); }
+});
+
+// The garage's ERS part must not buy a human seat a simulated grid place.
+test("an AI car's ERS build is worth lap time; a human seat's own build does not move its simulated lap", { timeout: 120000 }, async () => {
   const g = await createGame({ track: "monza", carMeshes: false });
   try {
-    const G = g.G, sb = g.sandbox, drive = { speed: 0.9, accel: 0.9, cornering: 0.9, braking: 0.9 };
+    const G = g.G;
     await g.race("monza", "day", "dry", { laps: 3 });
-    const f1 = sb.Quali.create(G), gt = sb.Quali.create(G, { classDrive: () => drive });
-    const c = G.cars.find((x) => !x.isPlayer), grip = G.gripMult(c), lap = (q, car, raw) => q.carLap(car, G.track, grip, raw);
-    // 0.9980 x its raw lap is what the class lap was before the battery model (Monza's factor then).
-    assert.ok(Math.abs(lap(gt, c) / (0.998 * lap(gt, c, true)) - 1) < 0.01, "the class lap holds: " + lap(gt, c) + " vs raw " + lap(gt, c, true));
-    const weak = { ersDeploy: 0, ersRegen: 0 }, strong = { ersDeploy: 1, ersRegen: 1 };
-    assert.equal(lap(gt, { ...c, ...weak }, true), lap(gt, { ...c, ...strong }, true), "a class car has no battery");
-    assert.ok(lap(f1, { ...c, ...strong }) < lap(f1, { ...c, ...weak }), "an AI car's ERS build is worth time");
-    const human = { ...c, human: true };
-    assert.equal(lap(f1, { ...human, ...weak }), lap(f1, { ...human, ...strong }), "a human seat reads the AI's build");
+    const q = g.sandbox.Quali.create(G), c = G.cars.find((x) => !x.isPlayer), grip = G.gripMult(c);
+    const lap = (o) => q.carLap({ ...c, ...o }, G.track, grip), weak = { ersDeploy: 0, ersRegen: 0 }, strong = { ersDeploy: 1, ersRegen: 1 };
+    assert.ok(lap(strong) < lap(weak), "an AI car's ERS build is worth time");
+    assert.equal(lap({ ...weak, human: true }), lap({ ...strong, human: true }), "a human seat reads the AI's build");
   } finally { g.close(); }
 });
 

@@ -87,8 +87,9 @@ const Quali = (function () {
   const CALIB_DEFAULT = 1.0059;
   // @gen-quali-calib end
   const ERS_LOOK_M = 60;        // m ahead: where game.js samples the curvature AiDrive.wantBoost gates on
-  const ERS_OVERSPEED = 14;     // m/s at PACE 1 past vmax: game.js accelCeil
+  const OVERSPEED = 14;         // m/s at PACE 1 past vmax: game.js accelCeil
   const LOOK_MAX_M = 160;       // m: the AI's braking look-ahead cap in game.js
+  const NO_ERS = { drain: 0, regen: 0, wants: null };   // a racing class: the same rolling lap, no battery
   const RUN_UP_S = 5.5;         // s at vTop(): FlyingStart's HANDOVER_S + MARGIN_S
   const EXEC_SPREAD = 0.012;
   const QUALI_BIAS = 0.003;
@@ -273,7 +274,7 @@ const Quali = (function () {
       // The driven AI's speed-keyed envelope (AiDrive.cornerSpeed: LAT_MAX·(1 + DOWNFORCE·(v/vTop)²), #7922):
       // a flat sqrt(latMax/k) left the model ~12 % slow once the wings grew, past the CALIB sanity band.
       const aero = typeof AiDrive !== "undefined" && AiDrive.cornerSpeed, pace = paceNow(), VMAX = PhysicsConsts.VMAX;
-      const over = ers ? ERS_OVERSPEED * pace : 0;   // the electric push carries a car past its engine's top speed
+      const over = ers ? OVERSPEED * pace : 0;   // no hard cap at vmax: a push, or X-mode closing, leaves any car above it
       for (let i = 0; i < m; i++) {
         const k = kc[i];
         const cap = vCap * xMul[i] + over;
@@ -306,7 +307,7 @@ const Quali = (function () {
       return t;
     }
 
-    // The lap of a car with a BATTERY, marched in time order from FlyingStart's drop-in, because the charge is a
+    // The FLYING lap, marched in time order from FlyingStart's drop-in, because the charge is a
     // budget: a straight spends what the lap has harvested so far (#14433). `caps` is the speed limit per sample.
     // Three things here a lap-periodic model missed, and each grows with PACE:
     //   the push itself (DEPLOY_A scales with PACE, drain and harvest run in real seconds);
@@ -326,7 +327,7 @@ const Quali = (function () {
       for (let n = -run; n < m; n++) {
         const i = (n + m) % m, j = (i + 1) % m, vMax = vFree * xMul[i], vs = u / pace;
         const engine = u < vMax ? accel * Math.max(0.02, 1 - u / vMax) : 0;
-        const push = ers.wants(charge, kc[2 * m + i], u) ? PC.DEPLOY_A * pace * PaceMath.taperAt(vs, false) : 0;
+        const push = ers.wants && ers.wants(charge, kc[2 * m + i], u) ? PC.DEPLOY_A * pace * PaceMath.taperAt(vs, false) : 0;
         const slope = kc[m + i] > 0 && u >= vMax * 1.06 ? 0 : kc[m + i];   // a descent feeds a car to 6 % past vmax, no further
         const reach = Math.sqrt(Math.max(1, u * u + 2 * (engine + push + slope) * ds));
         const slowest = Math.sqrt(Math.max(0, u * u - scrub(i)));
@@ -361,10 +362,11 @@ const Quali = (function () {
     }
 
     // THE BATTERY as the driven AI spends it alone on the road: AiDrive.wantBoost decides, drain and harvest are the
-    // seat's. A human seat reads the AI's own build (as seatWing). None for a racing class: its cars have no ERS.
+    // seat's. A human seat reads the AI's own build (as seatWing). A racing class has none: NO_ERS.
     function seatSetup(t) { return t && typeof Parts !== "undefined" ? Career.inCareer() && Career.aiSetup && Career.aiSetup(t) || Parts.getFactorySetup(t) : null; }
-    function ersFor(c) {
+    function ersFor(c, drive) {
       if (!G.drainFor) return null;
+      if (drive) return NO_ERS;
       const s = c.human ? seatSetup(c.team) : null, own = s ? Parts.ersProfile(s, c.team) : null;
       const seat = own ? { ersDeploy: AiDrive.aiErs(own.deploy), ersRegen: AiDrive.aiErs(own.regen) } : { ersDeploy: c.ersDeploy, ersRegen: c.ersRegen };
       const ctx = { ...seat, traits: { ...AiDrive.traits(c) }, team: c.team, seat: c.seat, stats: c.houseStats, energy: 0, kAhead60: 0, speed: 0, vTop: G.vTop() };
@@ -383,14 +385,8 @@ const Quali = (function () {
       // the career on the device): the sheet is the same whichever seat is human (#5786), as wingFor() does for the grip.
       const wing = typeof G.xVmaxGain === "function" ? G.xVmaxGain(c.human ? { human: false } : c) : 0;
       const corner = PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c);
-      const lap = (drive, ers) => {
-        const free = G.vTop() * (drive?.speed ?? 1) * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
-        return lapTime(track, free, grip, { drive, pace: paceNow(), free, xGain: drive?.fixedWing ? 0 : wing, ers, corner });
-      };
-      const ers = drive || (raw && c.tier == null) ? null : ersFor(c), t = lap(drive, ers);
-      // CALIB is measured on F1 laps with the battery. A class lap has none, so it is carried over by what the
-      // battery model is worth to the same car in F1 trim on this circuit; else it reads ~3 % slow.
-      if (drive && !raw) { const f1 = ersFor(c); if (f1) return calibFor(track) * t * lap(null, f1) / lap(null, null); }
+      const free = G.vTop() * (drive?.speed ?? 1) * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
+      const t = lapTime(track, free, grip, { drive, pace: paceNow(), free, xGain: drive?.fixedWing ? 0 : wing, ers: raw && c.tier == null ? null : ersFor(c, drive), corner });
       return raw ? t : calibFor(track) * t;
     }
 
