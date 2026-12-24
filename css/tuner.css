@@ -1394,6 +1394,12 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
 #camtune-inner [id^="ct-preset-"] {
   min-width: var(--tap-paint);
 }
+/* With a mouse --tap-floor44 is 0, so a zero basis beside the long row label squeezed
+   the presets under their words (#14740). Word-sized, the row wraps. Touch keeps its
+   44 px chips, and the compact rail its own packing. */
+body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn {
+  flex: 1 0 auto;
+}
 #camtune-inner #ct-copy-all-btn {
   min-height: var(--tap-paint);
 }
