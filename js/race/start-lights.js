@@ -137,6 +137,8 @@ var StartLights = (function () {
     // the gantry. The owned object is cleared only if nobody replaced it.
     let _countCam = null;
     function countdownCamera() {
+      // Paused, a photo or flyby camera keeps the frame: Photo Studio's capture draws without publishing it again (#14772).
+      if (G.paused && G.dbgCam && G.dbgCam !== _countCam) return;
       const lit = G.lightsLit | 0;
       if (G.state === "count" && lit >= 1 && lit <= 3 && G.track &&
           typeof FlybySeq !== "undefined" && FlybySeq.solve && FlybySeq.countdownCue) {

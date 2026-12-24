@@ -417,7 +417,7 @@ const Quali = (function () {
     function simLap(c, track, grip, round, seed) {
       // A FLYING lap, like the player's (js/race/flying-start.js): no standing start to charge.
       const base = carLap(c, track, grip);
-      const r = DriverRatings.get(c.code, c.tier, Career.devFor(c.team && c.team.id, c.seat));
+      const r = (c.team && c.team.legends && Legends.ratings(c.code)) || DriverRatings.get(c.code, c.tier, Career.devFor(c.team && c.team.id, c.seat));
       const spread = EXEC_SPREAD * (1 - r.consistency / 100);
       const draw = Career.hash(seed, round, "quali", c.driverId || c.code) - 0.5;
       // Quali bias (#1566, style axis): ±QUALI_BIAS of a SIMULATED lap, keyed by driver code like the

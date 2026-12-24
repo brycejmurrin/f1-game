@@ -19,7 +19,8 @@ const XrHud = (function () {
   let _hudCv = null, _hudCtx = null, _hudTex = null, _hudMeshWheel = null, _hudMeshDash = null;
   let _vigCv = null, _vigCtx = null, _vigTex = null, _vigMesh = null;
   let _hudKey = "", _vigKey = "";
-  let _prevSpeed = null;
+  let _prevSpeed = null, _prevAt = 0;
+  const HISTORY_MS = 250;    // no cockpit frame for this long (VR left, another camera): the last speed is stale
   const _dashM = M4.ident();
   const _vigM = M4.ident();
   const VIG_Z = 0.16;        // metres ahead of the eye (view space looks down -Z)
@@ -267,8 +268,12 @@ const XrHud = (function () {
    * wheel NONE): then only the dash plate shows. Works without the Layers API.
    */
   function drawCockpit(gfx, c, dashMat, wheelMat, dt, G) {
-    if (!presenting()) { _prevSpeed = null; return false; }
+    if (!presenting()) return false;
     if (!ensureGpu(gfx)) return false;
+    // Callers stop calling when VR ends, so an exit is seen as a gap here, never as a flat frame (#14809).
+    const at = performance.now();
+    if (at - _prevAt > HISTORY_MS) reset();
+    _prevAt = at;
     const snap = snapshotFromCar(c, dt || 0, G);
     const data = mapHud(snap);
     const key = data.gear + "|" + data.speed + "|" + data.unit + "|" + data.pos + "|" + data.delta + "|" + data.ersPct;

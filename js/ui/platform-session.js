@@ -12,7 +12,7 @@ let leaveAllowedUntil = 0;
 function allowLeave() { leaveAllowedUntil = Date.now() + 3000; }
 function create(G, deps) {
 const { $, els, store } = G;
-const { canvas, raceWakeLock, disarmProbeOnLeave, cancelMirrorPrep, setPaused, postFinishWait, skipToResults, ensureNet, settingsBack, closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage } = deps;
+const { canvas, raceWakeLock, disarmProbeOnLeave, cancelMirrorPrep, setPaused, netStarting, postFinishWait, skipToResults, ensureNet, settingsBack, closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage } = deps;
 function paintBuild() {
 // BUILD NUMBER in the pause menu. index.html is the one file with no ?v= of its
 // own, so a stale shell (or a service worker serving a cached generation) can run
@@ -337,7 +337,8 @@ document.addEventListener("visibilitychange", () => {
   // A FINISHED solo player waiting on the field (up to POST_FINISH_CAP of race time): settle and save the result now,
   // as SKIP TO RESULTS does. Paused, iOS may kill the page in the background and the round goes unscored (#10315 M1).
   if (document.hidden && G.state === "race" && postFinishWait()) skipToResults();
-  if (document.hidden && !G.paused && (G.state === "race" || G.state === "count")) setPaused(true, "hidden-tab");
+  // Never a friend race (as blur below): the card would brake this car while the rival races on (#14809).
+  if (document.hidden && !G.paused && !G.netPlay.active() && !netStarting() && (G.state === "race" || G.state === "count")) setPaused(true, "hidden-tab");
   // Sentinel: a hidden tab that never comes back was killed in the BACKGROUND —
   // normal iOS housekeeping, not our crash. Disarm while hidden, re-arm on
   // return to a live session.
@@ -364,14 +365,14 @@ window.addEventListener("beforeunload", (e) => {
 // LOSING FOCUS WHILE VISIBLE pauses too (visibilitychange misses an Alt-Tab): settled 250 ms, not in a friend race or automation.
 window.addEventListener("blur", () => {
   setTimeout(() => {
-    if (document.hidden || document.hasFocus() || navigator.webdriver || G.netPlay.active() || G.paused) return;
+    if (document.hidden || document.hasFocus() || navigator.webdriver || G.netPlay.active() || netStarting() || G.paused) return;
     if (G.state === "race" || G.state === "count") setPaused(true, "blur");
   }, 250);
 });
 // …and the platform taking the AUDIO (an iOS call answered from the compact
 // banner keeps the page visible and focused): the race stops with the sound.
 if (GameAudio.onInterrupted) GameAudio.onInterrupted(() => {
-  if ((G.state === "race" || G.state === "count") && !G.netPlay.active() && !G.paused) setPaused(true, "audio-interrupted");
+  if ((G.state === "race" || G.state === "count") && !G.netPlay.active() && !netStarting() && !G.paused) setPaused(true, "audio-interrupted");
 });
 
 }

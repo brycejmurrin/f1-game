@@ -177,3 +177,29 @@ test("monaco: the field passes a row of cars parked on the start straight withou
     assert.ok(minDx >= 2.0, `closest pass ${minDx.toFixed(2)} m centre to centre (bodies overlap under 2.0)`);
   } finally { m.close(); }
 });
+
+// #14775: a retirement 45 m BEYOND a stopped player won the hazard pick outright, so the AI steered for
+// the far car and drove into the near one. Several approaches, because a single one can miss by luck.
+for (const at of [45, -30]) test(`#14775: monaco, an AI misses a stopped player and a retired car parked ${Math.abs(at)} m ${at > 0 ? "beyond" : "short of"} them`, { timeout: 120000 }, async () => {
+  const m = await createGame({ track: "monaco", carMeshes: false });
+  try {
+    const { apex: A, G } = m, hits = [];
+    let wrecks = 0;
+    for (const px of [-2, 0, 2]) for (const dx of [-1, 1]) {
+      await m.race("monaco");
+      A.seed(1); A.headless(true); A.reset(0.3, 35, px);
+      const [ai, wreck] = A.rivals([{ dProg: Math.min(at, 0) - 90, dx, speed: 35 }, { dProg: at, dx: 4 - px, speed: 0 }]);
+      A.retire(wreck);
+      if (G.cars[wreck].parkedOnRoad) wrecks++;
+      let hit = false;
+      for (let i = 0; i < 8 * 60 && !hit; i++) {
+        A.jump(0.3, 0, px);
+        A.act({ steer: 0, throttle: false, brake: false }, DT, 1);
+        hit = G.player.contactT > 0 || G.cars[ai].contactT > 0;
+      }
+      if (hit) hits.push(`px ${px} dx ${dx}`);
+    }
+    assert.equal(wrecks, 6, "control: every wreck is parked on the road");
+    assert.deepEqual(hits, [], "the AI hit a standing car");
+  } finally { m.close(); }
+});

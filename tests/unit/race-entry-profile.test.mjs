@@ -379,7 +379,7 @@ test("hiding or leaving the page cancels preparation when animation frames stop"
     G: { state: "count", netPlay: { active: () => false } },
     disarmProbeOnLeave() {},
     cancelMirrorPrep: () => calls.push("cancel"),
-    setPaused: () => calls.push("pause"),
+    setPaused: () => calls.push("pause"), netStarting: () => false,
     PerfGov: { sentinelArm() {}, sentinelResume() {} },
     raceWakeLock: { wanted: () => false, hold() {} },
     clearInterval() {}, setInterval() { return 1; },
