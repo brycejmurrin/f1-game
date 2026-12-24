@@ -57,7 +57,7 @@ function paintFullscreenRow() {
 }
 function syncFullscreen() {
   if (fsElement()) {
-    Input.lockEscape(); if (G.state === "race" || G.state === "count") Input.lockLandscape();
+    Input.lockEscape(); if (live()) Input.lockLandscape();
   } else {
     Input.unlockEscape(); Input.unlockLandscape();
   }
@@ -310,6 +310,18 @@ function wirePhone() {
   $("mb-steerphone").onclick = () => { openSettingsPage("controls"); if (!active()) button.onclick(); };
 }
 
+const live = () => G.state === "race" || G.state === "count";
+const inNet = () => G.netPlay.active() || netStarting();
+// A hide, a blur or a call pauses. Never a friend race: the card would brake this car while the rival races on (#14809).
+function interrupted(why) { if (!G.paused && !inNet() && live()) setPaused(true, why); }
+// The one hidden-tab net timer. visibilitychange calls it, and so does a friend race whose build ends in a tab hidden
+// before it (#14834): NetPlay starts just after, with no event of its own. tick() is a no-op until then.
+let _netHiddenPump = 0;
+function syncNetPump() {
+  clearInterval(_netHiddenPump); _netHiddenPump = 0;
+  if (document.hidden && inNet()) _netHiddenPump = setInterval(() => G.netPlay.tick(performance.now()), 500);
+}
+
 function wireLifecycle() {
 // UPDATE READY: re-read version.json when the app comes back (≤ 1 per 10 min)
 // and when a newer worker takes control; the chip shows in the menus and on results (D3 A, #7918) and
@@ -332,56 +344,58 @@ if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("controlle
 UpdateCheck.listen(updates, window, document);   // visibilitychange, pageshow (bfcache), focus (#6633 L2)
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) disarmProbeOnLeave();
-  if (document.hidden && cancelMirrorPrep) cancelMirrorPrep();   // rAF stops; optional warm must not hold entry
+  if (document.hidden) cancelMirrorPrep?.();   // rAF stops; optional warm must not hold entry
   // ALREADY PAUSED: a second pause re-showed the card over the lighting tuner and ended a replay scrub (#5017).
   // A FINISHED solo player waiting on the field (up to POST_FINISH_CAP of race time): settle and save the result now,
   // as SKIP TO RESULTS does. Paused, iOS may kill the page in the background and the round goes unscored (#10315 M1).
   if (document.hidden && G.state === "race" && postFinishWait()) skipToResults();
-  // Never a friend race (as blur below): the card would brake this car while the rival races on (#14809).
-  if (document.hidden && !G.paused && !G.netPlay.active() && !netStarting() && (G.state === "race" || G.state === "count")) setPaused(true, "hidden-tab");
+  if (document.hidden) interrupted("hidden-tab");
   // Sentinel: a hidden tab that never comes back was killed in the BACKGROUND —
   // normal iOS housekeeping, not our crash. Disarm while hidden, re-arm on
   // return to a live session.
   if (document.hidden) PerfGov.sentinelArm(false);
-  else if (G.state === "race" || G.state === "count") PerfGov.sentinelResume();
+  else if (live()) PerfGov.sentinelResume();
   // The platform drops a wake lock on every hide: re-request it here.
   if (!document.hidden && raceWakeLock.wanted()) raceWakeLock.hold();
   // VS FRIEND: rAF stops when hidden (the rival timed out at 6 s); hidden timers still fire ~1 Hz, so ping from one.
   // https://developer.chrome.com/blog/timer-throttling-in-chrome-88
-  clearInterval(_netHiddenPump); _netHiddenPump = 0;
-  if (document.hidden && G.netPlay.active()) _netHiddenPump = setInterval(() => G.netPlay.tick(performance.now()), 500);
+  syncNetPump();
 });
-let _netHiddenPump = 0;
 window.addEventListener("pagehide", () => {
   // A bfcache hide can leave the VS FRIEND hidden-tab pump armed; clear it with the rest.
   clearInterval(_netHiddenPump); _netHiddenPump = 0;
-  PerfGov.sentinelArm(false); disarmProbeOnLeave(); if (cancelMirrorPrep) cancelMirrorPrep();
+  PerfGov.sentinelArm(false); disarmProbeOnLeave(); cancelMirrorPrep?.();
 });
 // LEAVE THE RACE? (#5945): a reload loses the race. Not in TT, menus or automation (a reload would hang).
 window.addEventListener("beforeunload", (e) => {
-  if (Date.now() < leaveAllowedUntil || navigator.webdriver || G.timeTrial || !(G.state === "race" || G.state === "count")) return;
+  if (Date.now() < leaveAllowedUntil || navigator.webdriver || G.timeTrial || !live()) return;
   e.preventDefault(); e.returnValue = "";
 });
 // LOSING FOCUS WHILE VISIBLE pauses too (visibilitychange misses an Alt-Tab): settled 250 ms, not in a friend race or automation.
 window.addEventListener("blur", () => {
   setTimeout(() => {
-    if (document.hidden || document.hasFocus() || navigator.webdriver || G.netPlay.active() || netStarting() || G.paused) return;
-    if (G.state === "race" || G.state === "count") setPaused(true, "blur");
+    if (document.hidden || document.hasFocus() || navigator.webdriver) return;
+    interrupted("blur");
   }, 250);
 });
 // …and the platform taking the AUDIO (an iOS call answered from the compact
 // banner keeps the page visible and focused): the race stops with the sound.
-if (GameAudio.onInterrupted) GameAudio.onInterrupted(() => {
-  if ((G.state === "race" || G.state === "count") && !G.netPlay.active() && !netStarting() && !G.paused) setPaused(true, "audio-interrupted");
-});
+if (GameAudio.onInterrupted) GameAudio.onInterrupted(() => interrupted("audio-interrupted"));
 
+}
+
+/** Press the Escape door of a tool opened from pause; false when none is on top. endRace calls it too (#14834). */
+function closeTool(top = UiLayers.top()) {
+  const door = ["garrival", "photo-studio", "spotifypanel"].includes(top?.id) && document.getElementById(top.dataset.escClose);
+  if (door) door.click();
+  return !!door;
 }
 
 function initInput({ steerMode, throttleLatchOpt }) {
 // `state` is closure-local, and js/ui/layers.js is what decides whether
 // Escape means PAUSE or BACK — hand it the answer rather than have it guess one
 // from the DOM. Same pair setPaused() gates on.
-UiLayers.setRaceGetter(() => G.state === "race" || G.state === "count");
+UiLayers.setRaceGetter(live);
 // Pause key: when the settings sub-menu is open it presses the same BACK
 // path (pop a page, then close); otherwise it toggles pause as usual.
 Input.init(canvas, { onPause: () => {
@@ -389,7 +403,7 @@ Input.init(canvas, { onPause: () => {
   // a UiLayers entry (anyOpen() also keeps Escape from pausing). KeyP / pad
   // Start still land here and must not open pause over the card — that left a
   // stuck #pausemenu after the plate cleared.
-  const top = typeof UiLayers !== "undefined" ? UiLayers.top() : null;
+  const top = UiLayers.top();
   if (top?.id === "loading") return;
   // P / gamepad Start cancels an arrangement before touching race state.
   if (top?.id === "screen-arranger" || top?.id === "dock-edit-bar" || top?.id === "hud-arrange-bar") {
@@ -411,10 +425,7 @@ Input.init(canvas, { onPause: () => {
   // Escape does (js/ui/modal.js), so the tool closes back to the pause menu.
   // ONLY those three: the lighting and camera tuners, the flyby and photo mode
   // are closed by setPaused(false) itself, so there the key resumes as before.
-  if (G.paused && top && (top.id === "garrival" || top.id === "photo-studio" || top.id === "spotifypanel")) {
-    const door = top.dataset && top.dataset.escClose ? document.getElementById(top.dataset.escClose) : null;
-    if (door) { door.click(); return; }
-  }
+  if (G.paused && closeTool(top)) return;
   if (G.paused && els.pmsettings && !els.pmsettings.hidden) {
     if (settingsBack()) closeSettings();
     return;
@@ -446,7 +457,7 @@ function syncControlDevice() {
   const previous = focused && layer?.contains(focused) ? nav.items(layer) : [];
   const position = previous.indexOf(focused);
   const cooldown = G.state === "results" && RaceCeremony.get()?.playerDrives();
-  if (G.state === "race" || G.state === "count" || cooldown) showTouchControls(true, !!cooldown);
+  if (live() || cooldown) showTouchControls(true, !!cooldown);
   paintSteer();
   paintTiltCalibration();
   refreshGearsBtn();
@@ -510,7 +521,7 @@ for (const t of GESTURE_EVTS) document.addEventListener(t, onFirstGesture, true)
 
 }
 
-return { wireFirstGesture, paintBuild, wireInstall, wirePhone, paintTiltCalibration, wireLifecycle, initInput };
+return { wireFirstGesture, syncNetPump, closeTool, paintBuild, wireInstall, wirePhone, paintTiltCalibration, wireLifecycle, initInput };
 }
   return { create, isActivation, allowLeave };
 })();

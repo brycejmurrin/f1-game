@@ -191,7 +191,7 @@ test("lockLandscape swallows a rejection (not fullscreen, iPhone, unsupported) a
 
 test("game.js locks landscape after race fullscreen succeeds and unlocks on exit and quit", () => {
   const g = read("js/ui/platform-session.js") + gameSource();
-  assert.match(g, /if \(fsElement\(\)\) \{\s*Input\.lockEscape\(\); if \(G.state === "race" \|\| G.state === "count"\) Input\.lockLandscape\(\);/);
+  assert.match(g, /if \(fsElement\(\)\) \{\s*Input\.lockEscape\(\); if \(live\(\)\) Input\.lockLandscape\(\);/);
   assert.match(g, /"fullscreenchange", syncFullscreen/);
   assert.match(g, /"webkitfullscreenchange", syncFullscreen/);
   const quit = symbolSource("function quitToMenu()");
@@ -217,7 +217,7 @@ for (const prefixed of [false, true]) test(`fullscreen tracks entry, exit and ex
     return prefixed ? undefined : Promise.resolve();
   };
   const sb = {
-    document: doc, G: { state: "race" }, $: () => ({}),
+    document: doc, G: { state: "race" }, live: () => true, $: () => ({}),
     SettingRow: { labels: (v) => v, wire: (_id, config) => { controls = config; }, paint: (_row, v) => painted.push(v) },
     Input: {
       lockEscape: () => { locks.escape = true; }, unlockEscape: () => { locks.escape = false; },

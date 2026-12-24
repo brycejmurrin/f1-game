@@ -1222,7 +1222,7 @@ function careerFitted(teamId) {
 // Career fits stay with the owned car. Free-play models have independent
 // builds in the existing parts namespace, including garage export and reset.
 // classOn() (below) keeps Time Trial, championships, daily and netplay on the F1 set. friend: startRace({friend}) to the next start or quit (netPlay is active only after the build, #14495).
-const garageBuild = { model: "", grid: null, friend: false, prepare() {
+const garageBuild = { model: "", grid: null, friend: false, live: /** @type {any} */ (null), starting: () => garageBuild.friend && state === "count" && garageBuild.live?.() !== false, prepare() {
   const d = drills?.active(); this.grid?.release();
   this.grid = player?.tyreBaseMods?.drive && !duelOn() && (!d || /aero|wake/.test(d.id)) ?
     raceModel()?.series?.start(cars, player, isChampionship() || !!d, isTimeTrial()) : null;
@@ -2803,8 +2803,8 @@ async function startRaceBody() {
     quitToMenu(); announce("COULD NOT START THE AERO DRILL", 3, "info"); return false;
   }
 
-  // A flyby timer can land this in a BACKGROUND tab, after the hide handler ran in "menu" state. Not a friend race (NetPlay starts after this returns).
-  if (document.hidden && !garageBuild.friend && !netPlay.active()) setPaused(true, "hidden-tab");
+  // A flyby timer can land this in a BACKGROUND tab, after the hide handler ran in "menu" state. Not a friend race (NetPlay starts after this returns, so arm its hidden pump), unless its room emptied during the build (#14834).
+  if (document.hidden) garageBuild.starting() || netPlay.active() ? platformSession.syncNetPump() : setPaused(true, "hidden-tab");
 }
 const sessionEntry = SessionEntry.create();
 const _seasonEntryIds = new WeakMap();
@@ -2838,7 +2838,7 @@ function startRace() {
     rs.hidden = true;
     try { if (rs.open && typeof rs.close === "function") rs.close(); } catch (_) { /* already closed */ }
   }
-  garageBuild.friend = !!room; practiceMode = !!drills?.active();   // before loadingInfo() reads it
+  garageBuild.friend = !!room; garageBuild.live = arguments[0]?.live; practiceMode = !!drills?.active();   // before loadingInfo() reads it
   if (!loadingScreen.phase()) { loadingScreen.building(loadingInfo()) || loadingScreen.busy("Starting race"); }
   photoStudio?.close(false); uiExperience?.stopHome();
   // Software GL defers pack retry until after grid (#3584); hardware keeps idle prefetch here.
@@ -2975,7 +2975,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush();
   if (replayBuf.isScrubbing()) return; // scrub: no career settle / results
   GfxEscalation.resetReloadBudget();   // off-race: write a pending lap-record ghost now (js/car/ghost.js)
-  PerfGov.cleanRace(); if (paused) { photoStudio?.close(false); closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode(); closeSettings(); }   // clean finish: disarm + pay a crash strike down; a (net) flag under the pause gets RESUME's tool teardown, before the weather is judged
+  PerfGov.cleanRace(); if (paused) { photoStudio?.close(false); closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode(); platformSession.closeTool() && platformSession.closeTool(); closeSettings(); }   // twice: the garage tuner's first DONE only stops a running preview (#14834). Clean finish: disarm + pay a crash strike down; a (net) flag under the pause gets RESUME's tool teardown, before the weather is judged
   // raceCtl.update's own not-in-race reset is unreachable (update() only calls
   // it in state "race"), so without this a flying flag survives into results
   // for anything reading raceCtl.info()/level between races.
@@ -8865,7 +8865,7 @@ function tiltSay(msg) { els.audiostate.textContent = msg; if (msg) announce(msg.
 const platformSession = PlatformSession.create(G, {
   canvas, raceWakeLock, disarmProbeOnLeave: () => _disarmProbeOnLeave(),
   cancelMirrorPrep: () => mirrorPass.cancelPreparation(),
-  setPaused, netStarting: () => garageBuild.friend && state === "count", postFinishWait, skipToResults, ensureNet, settingsBack: () => settingsNav.back(), closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage: (id) => { openSettings(); settingsNav.showDirect(id, true); },
+  setPaused, netStarting: garageBuild.starting, postFinishWait, skipToResults, ensureNet, settingsBack: () => settingsNav.back(), closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage: (id) => { openSettings(); settingsNav.showDirect(id, true); },
 });
 platformSession.wireFirstGesture();
 

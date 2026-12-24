@@ -1416,7 +1416,7 @@ const NetLobby = (function () {
         GameModes.enter(G, "race");
         // startRace is ASYNC: without the await netPlay.start() ran before makeCars()/gridUp(), on no cars
         // or on the OLD car objects makeCars() then replaced (owns() never matched).
-        const outcome = await G.startRace({ friend: true, grid: held || friendGrid, held: !!held });
+        const outcome = await G.startRace({ friend: true, grid: held || friendGrid, held: !!held, live: () => sessions.size > 0 });
         starting = false; if (buildGen === gen) buildGen = 0;
         if (!current()) return; // cancel/re-entry owns a different room, including failure cleanup
         // Every failed exit ends the lobby's hold on qualifying: left true,

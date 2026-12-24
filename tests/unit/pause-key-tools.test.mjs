@@ -42,7 +42,7 @@ function rig({ paused = true, top = null } = {}) {
     settingsBack: () => true, closeSettings: () => clicks.push("closeSettings"),
   };
   vm.createContext(ctx);
-  const fn = vm.runInContext("(function onPause() {" + onPauseBody() + "\n})", ctx);
+  const fn = vm.runInContext(SRC.slice(SRC.indexOf("function closeTool("), SRC.indexOf("function initInput(")) + "\n(function onPause() {" + onPauseBody() + "\n})", ctx);
   return { fn, clicks, toggles, els };
 }
 
