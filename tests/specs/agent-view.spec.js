@@ -219,6 +219,32 @@ test.describe("world() rivals", () => {
   });
 });
 
+test.describe("go() after quit", () => {
+  test.use({ viewport: LANDSCAPE });
+
+  test("go() refuses on the menu after quitToMenu — stale player and cars are not a live session (#14805)", async ({ page }) => {
+    await load(page);
+    await page.evaluate(() => document.getElementById("pausebtn").click());
+    await page.waitForFunction(() => {
+      const pm = document.getElementById("pausemenu");
+      return pm && !pm.hidden;
+    });
+    await page.evaluate(() => {
+      const q = document.getElementById("pm-quit");
+      q.click(); q.click();
+    });
+    await page.waitForFunction(() => window.__apex.info().state === "menu", null, { polling: 100, timeout: 60000 });
+    const r = await page.evaluate(() => ({
+      go: window.__apex.go(),
+      state: window.__apex.info().state,
+      cars: window.__apex.field().of,
+    }));
+    expect(r.go).toBe(false);
+    expect(r.state).toBe("menu");
+    expect(r.cars).toBeGreaterThan(0);
+  });
+});
+
 // ── field() ──────────────────────────────────────────────────────────────────
 // The allocentric standings mirror. The load-bearing property: it is COMPACT —
 // team is an id STRING, never the team object that world().rivals used to spread.

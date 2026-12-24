@@ -447,9 +447,11 @@ spec that drives after `go()` first waits for `liveTicks >= t + 3 && !warming`
 ### `go() → state`
 Skip the countdown but leave the grid intact, so the whole field races and packs
 up normally. For observing pack/AI behaviour rather than a static shot.
-Returns `false` and changes nothing when no player or grid exists (call it
-after `race()`/`tt()` returned a truthy result): a fresh page would otherwise
-sit in `state: "race"` with zero cars (#2532).
+Returns `false` and changes nothing when there is no live session to green-light:
+no player or grid (call `race()`/`tt()` first — a fresh page can sit in
+`state: "race"` with zero cars, #2532), or the state machine is already `menu`
+or `results` (`quitToMenu()` resets to `menu` but leaves the last race's
+`player` and `cars` until the next start, #14805).
 
 ### `finishRace(opts?) → {state} | false`
 Mark all cars finished, call `endRace()`, and show the results screen. Returns

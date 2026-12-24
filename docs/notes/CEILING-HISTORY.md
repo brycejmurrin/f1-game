@@ -1,5 +1,15 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-24 — PR (cursor/overlay-sectors-order-go-14805): #14805 standingsOrder, go guard, overlay sectors
+
+`js/agent/agentview.js lines` 2369 → **2388** (+19). Deliberate raise past the absorb: `standingsOrder()` for post-flag `field()` / `world()` classification parity.
+`js/agent/apex.js codeLines` 1659 → **1661** (+2). Deliberate raise past the absorb: `standingsOrder` wiring and `go()` menu guard (#14805).
+`js/agent/apex.js lines` 2384 → **2386** (+2). Deliberate raise past the absorb: same.
+`(tree) eagerCodeBytes` 4074979 → **4075014** (+35). Deliberate raise past the absorb: agentview + apex lobby/publisher edits.
+`(tree) typeofGuards` 2375 → **2376** (+1). Deliberate raise past the absorb: `RaceControl` guard in `standingsOrder`.
+`(tree) waitNoPolling` 22 → **23** (+1). Deliberate raise past the absorb: agent-view spec twin for post-quit `go()` guard.
+Fragment: `ratchets.d/cursor--overlay-sectors-order-go-14805.json`.
+
 ## 2026-12-24 — PR (cursor/career-backup-null-slots-14609-3a33): #14609 save-file-read null-slot regression pins
 
 `(tree) assertPins` 8925 → **8926** (+1). Deliberate raise past the absorb: regression tests for EXPORT ALL null career rows (#14609).
