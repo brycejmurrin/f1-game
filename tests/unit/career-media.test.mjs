@@ -7,6 +7,8 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { populatedCareerBody } from "../helpers/populated-career-fixture.mjs";
 
 const mediaSrc = fs.readFileSync(path.join(ROOT, "js/career/career-media.js"), "utf8");
@@ -122,4 +124,86 @@ test("SaveMigrate v4 gains mediaRound through the v5 rung", () => {
   const migrated = SM.migrateCareer(populatedCareerBody({ v: 4, splitGrant: true, talks: null }));
   assert.equal(migrated.v, 5);
   assert.equal(migrated.mediaRound, null);
+});
+
+// #14812: the real Career adopts a calendar that lost circuits. `mediaRound` is an
+// index into the old calendar, so it moves (or clears) with season.round.
+function adopted({ calIds, round, mediaRound }) {
+  const stored = new Map();
+  const SEASON = ["a", "b", "c", "d"].map((id) => ({ id, name: id }));
+  const ctx = vm.createContext({
+    Math, JSON, Object, Array, String, Number, Date, Set, Map, isNaN, isFinite, console,
+    GameStore: {
+      CAREER_V: 5,
+      store: {
+        get: (k, d) => (stored.has(k) ? JSON.parse(JSON.stringify(stored.get(k))) : d),
+        set: (k, v) => { stored.set(k, v == null ? v : JSON.parse(JSON.stringify(v))); return true; },
+      },
+      seasonDriverId: (teamId, i) => teamId + ":" + i,
+      migrateCareer: (c) => c,
+    },
+    Teams: {
+      POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
+      isReal: (t) => !!t && !t.custom && !t.legends,
+      LIST: [{ id: "haas", tier: 4, color: 0xffffff,
+        drivers: [{ name: "A", code: "AAA", num: 1 }, { name: "B", code: "BBB", num: 2 }] }],
+    },
+    Parts: { getFactorySetup: () => ({}), getCost: () => 1000, CATALOG: [], setLegality() {} },
+    Tracks: { LIST: SEASON.slice(), SEASON, seasonIndex: (r) => r },
+  });
+  seedLog(ctx);
+  seedHash32(ctx);
+  seedSaveMigrate(ctx);
+  for (const f of ["js/core/mat4.js", "js/data/driver-ratings.js", "js/career/career-market.js",
+    "js/career/career-planning.js", "js/career/career.js", "js/career/career-objectives.js", "js/career/career-media.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  const Career = vm.runInContext("Career", ctx), M = vm.runInContext("CareerMedia", ctx);
+  Career.start({ flavour: "driver", teamId: "haas", seed: 5, seat: 0, slot: 0 });
+  Career.engage(true);
+  Object.assign(Career.data().season, { calIds, round });
+  Career.data().mediaRound = mediaRound;
+  Career.save();
+  Career.load();
+  assert.equal(Career.planning().adopt(), true, "the changed calendar is adopted");
+  Career.engage(true);   // refused while the missing circuits protect the save
+  return { Career, M };
+}
+// Win the next race through the real settlement, then ask whether the card is owed.
+function winNext({ Career, M }) {
+  const me = { team: { id: "haas" }, driverIdx: 0, retired: false, cuts: 0, penalty: 0, gridPos: 1 };
+  Career.data().season.round++;   // as SeasonCal.award does before the settlement
+  const settled = Career.settleRound([me], me);
+  assert.equal(settled && settled.pos, 1, "the race settles as a win");
+  return M.shouldOffer(Career.data(), settled, me);
+}
+
+test("adopting a shorter calendar still offers the next race's card (#14812)", () => {
+  // a, gone, b raced; b's card shown at index 2. Without "gone", c is index 2.
+  const g = adopted({ calIds: ["a", "gone", "b", "c", "d"], round: 3, mediaRound: 2 });
+  assert.equal(g.Career.data().season.round, 2);
+  assert.equal(winNext(g), true, "c's card is offered");
+  assert.equal(g.Career.data().mediaRound, 1, "the mark follows b to its new index");
+});
+
+test("adoption clears the mark of a card whose race left the calendar (#14812)", () => {
+  const g = adopted({ calIds: ["a", "gone", "b", "c"], round: 2, mediaRound: 1 });
+  assert.equal(g.Career.data().season.round, 1);
+  assert.equal(winNext(g), true, "the next race's card is offered");
+  assert.equal(g.Career.data().mediaRound, null);
+});
+
+test("adoption that restarts the season clears the mark (#14812)", () => {
+  for (const calIds of [["gone", "lost"], ["a", "a"]]) {
+    const g = adopted({ calIds, round: 1, mediaRound: 0 });
+    assert.equal(g.Career.data().season.round, 0);
+    assert.equal(winNext(g), true, "the first race's card is offered");
+    assert.equal(g.Career.data().mediaRound, null);
+  }
+});
+
+test("a shown round that keeps its place on the adopted calendar is not shown twice (#14812)", () => {
+  const { Career, M } = adopted({ calIds: ["a", "b", "c", "gone"], round: 2, mediaRound: 1 });
+  assert.equal(Career.data().season.round, 2);
+  assert.equal(Career.data().mediaRound, 1);
+  assert.equal(M.shouldOffer(Career.data(), settlement(1), player()), false);
 });
