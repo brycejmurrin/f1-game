@@ -58,9 +58,12 @@ function buildTrack(Tracks, id) {
 }
 
 function compareGeo(name, a, b) {
+  // baysGeo is null on a circuit with no rooms (and on the audit harness's unsplit build).
+  a = a || {};
+  b = b || {};
   const problems = [];
-  const la = a && a.pos ? a.pos.length : 0;
-  const lb = b && b.pos ? b.pos.length : 0;
+  const la = a.pos ? a.pos.length : 0;
+  const lb = b.pos ? b.pos.length : 0;
   const baselineVertices = la / 3;
   const currentVertices = lb / 3;
   const changes = [];
@@ -213,7 +216,7 @@ function main({ args = process.argv.slice(2), baseRef = process.env.BASE || "HEA
       const problems = [];
       const buffers = [];
       let maxPos = 0;
-      for (const buf of ["propsGeo", "glassGeo", "waterGeo", "roadGeo", "terrainGeo"]) {
+      for (const buf of ["propsGeo", "baysGeo", "glassGeo", "waterGeo", "roadGeo", "terrainGeo"]) {
         const r = compareGeo(buf, base[buf], head[buf]);
         problems.push(...r.problems);
         if (json) buffers.push(r.metrics);
