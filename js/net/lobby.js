@@ -2339,6 +2339,10 @@ const NetLobby = (function () {
       const e = els();
       if (code === urlInvite && e.screen && !e.screen.hidden) return false;
       const racing = typeof UiLayers !== "undefined" && UiLayers && UiLayers.inRace && UiLayers.inRace();
+      // Guest code-wait: a newer #vs= invite cancels relay poll + pending pc (#14660).
+      if (role === "guest" && codeWait && !session && !transports.size) {
+        invalidateOperations(); stopCodeWait(); dropPending();
+      }
       // A HOST with an offer out (or a room code posted) is "in a room" too: a
       // link tapped into the running app (Android link capture, or the host
       // checking their own copied link) must not join() through it:

@@ -110,6 +110,11 @@ const NetSession = (function () {
     // onto the held timeline in one frame. Replay the newest once offset
     // exists; ping/pong still never reach the game.
     let heldState = null;
+    const shouldReplaceHeld = (prev, snap) => {
+      if (!prev) return true;
+      const o = prev.snapshot.tick >>> 0, n = snap.tick >>> 0;
+      return (o > n && o - n > 60000) || n > o;
+    };
 
     const MAX_PLAUSIBLE_RTT_MS = 4000;
     let stepRun = [];                  // fresh samples that disagree with `best`
@@ -217,7 +222,7 @@ const NetSession = (function () {
         // truncated or unknown-type frame used to overwrite heldState and then
         // flush into the game on the first PONG (one garbage pose, or the loss
         // of a good snapshot that arrived earlier in the same pre-sync window).
-        if (valid) heldState = { now: now, snapshot };
+        if (valid && shouldReplaceHeld(heldState, snapshot)) heldState = { now: now, snapshot };
         return valid;
       }
       deliverState(now, snapshot);
