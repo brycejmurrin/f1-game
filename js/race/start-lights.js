@@ -154,7 +154,7 @@ var StartLights = (function () {
     function update() {
       if (typeof FlybySeq !== "undefined" && FlybySeq.setHeroCars) {
         const flying = G.state === "menu" && G.loadingScreen && G.loadingScreen.active && G.loadingScreen.active();
-        FlybySeq.setHeroCars(flying ? G.cars : null);
+        FlybySeq.setHeroCars(flying ? G.cars : null, G);
       }
       countdownCamera();
       if (!P || !P.flare || G.state !== "count") return;

@@ -493,17 +493,48 @@ const FlybySeq = (function () {
 
   /* ONE CAR THROUGH EACH CORNER SHOT. The menu field is scenery: the player's
      menu model drives the baked racing line while a turn is on air, then goes
-     back to its grid box. The apex is the midpoint; speedAt gives the travel
-     window and displayed speed. Broadcast-only: never the player's physics, never
+     back to its grid box. The apex is the midpoint; the class's own line speed
+     (readyLine) gives the travel window and displayed speed. Broadcast-only: never the player's physics, never
      after the countdown. The player's model, because the field renderer culls rivals more than
      550 m from the grid-seated player, while it always keeps that model. */
-  let _heroCars = null, _hero = null, _heroHome = null;
+  let _heroCars = null, _hero = null, _heroHome = null, _heroG = null;
   function restoreHero() {
     if (_hero && _heroHome) Object.assign(_hero, _heroHome);
   }
-  function setHeroCars(cars) {
+  /* THE HERO'S OWN LINE SPEED. DrivingLine's cache holds the last RACE's line, which can be another class's or
+     another circuit's, so the hero never reads it: its line is built here from the class of the car on screen
+     (F2 / F3 / GT grip, wing and brakes, as game.js drivingLineApi; dry), in a timer slice between frames like
+     warm()'s plans, and the car waits on its grid box until it is in. The shared cache is put back as it was.
+     Dropped with the cars: nothing stale, no built world pinned. */
+  const _line = { track: null, v: null, n: 0, step: 1 };
+  function buildLine(track, G, drive) {
+    const PC = PhysicsConsts, shared = DrivingLine._cache(), kept = Object.assign({}, shared);
+    try {
+      const b = DrivingLine.build({ id: "flyby-hero", total: track.total, sample: (s, out) => Tracks.sample(track, s, out),
+        curvature: (s) => Tracks.curvature(track, s), lineAt: () => null,   // speeds only: the ribbon's shape is not used
+        latMax: PC.LAT_MAX * (drive?.cornering ?? 1), downforce: PC.DOWNFORCE * (drive?.aero ?? 1),
+        brake: PC.BRAKE * (drive?.braking ?? 1), accel: G.aTop(), vTop: G.vTop() });
+      _line.v = b.v; _line.n = b.n; _line.step = b.step;
+    } finally { Object.assign(shared, kept); }
+  }
+  function readyLine(track) {
+    if (_line.track === track) return !!_line.v;
+    if (!_heroG || !track) return false;
+    _line.track = track; _line.v = null;
+    const G = _heroG, hero = _hero;
+    setTimeout(() => { if (_line.track === track && _hero === hero) buildLine(track, G, hero.tyreBaseMods?.drive); }, 0);
+    return false;
+  }
+  function lineSpeed(s) {
+    const n = _line.n, f = ((s / _line.step) % n + n) % n, i = Math.floor(f), t = f - i;
+    return _line.v[i] * (1 - t) + _line.v[(i + 1) % n] * t;
+  }
+  /** `G`: the façade the hero's line takes its top speed from (StartLights.update); without it the car stays put. */
+  function setHeroCars(cars, G) {
     if (cars === _heroCars) return;
     restoreHero();
+    _heroG = cars && G || null;
+    _line.track = _line.v = null;
     _heroCars = Array.isArray(cars) ? cars : null;
     _hero = _heroCars && (_heroCars.find((c) => c && c.isPlayer) || _heroCars[0]) || null;
     _heroHome = _hero ? {
@@ -515,13 +546,12 @@ const FlybySeq = (function () {
   const _heroLane = {};  // Tracks.pitLaneAt scratch: rollHero() runs per frame
   function driveHero(track, apexS, t, seconds, cars) {
     if (cars !== undefined) setHeroCars(cars);
-    if (!_hero || !track || typeof DrivingLine === "undefined" || !DrivingLine.speedAt ||
-        typeof TrackLine === "undefined" || !TrackLine.at) return null;
-    const apexV = DrivingLine.speedAt(apexS);
+    if (!_hero || !track || typeof TrackLine === "undefined" || !TrackLine.at || !readyLine(track)) return null;
+    const apexV = lineSpeed(apexS);
     if (!(apexV > 0)) return null;
     let s = apexS + (clamp(t, 0, 1) - 0.5) * apexV * Math.max(0, seconds || 0);
     s %= track.total; if (s < 0) s += track.total;
-    const line = TrackLine.at(track, s), v = DrivingLine.speedAt(s);
+    const line = TrackLine.at(track, s), v = lineSpeed(s);
     return placeHero(track, s, line && isFinite(line.x) ? line.x : 0, v > 0 ? v : apexV);
   }
   function placeHero(track, s, x, speed) {
@@ -674,7 +704,8 @@ const FlybySeq = (function () {
     const k = shotCorner(shot);
     _out.corner = _airCorner = typeof k === "number" && k > 0 ? k : 0;
     const reduced = reducedMotion();
-    if (_out.corner) driveHero(track, cornerS(track, _out.corner), t, dur / total * _flyS);
+    if (_hero) readyLine(track);   // asked for on the first frame, so it is in before the first corner shot
+    if (_out.corner) { if (!driveHero(track, cornerS(track, _out.corner), t, dur / total * _flyS)) restoreHero(); }   // no line yet: its grid box, not the last shot's pose
     else if (shot.roll === "pitexit" && track.pit && !reduced) rollHero(track, t);   // reduced motion: the car waits on its box
     else restoreHero();
     const sway = swayAt(shot, t, reduced);

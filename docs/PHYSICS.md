@@ -1436,6 +1436,7 @@ with the AI field alive, parked half a lap away so that window cannot touch the 
 | `js/physics/aero-zones.js` | `build` (plus the `def.turns` turn-pair spans) | **surface** | fixed FIA-style activation zones computed once per circuit; gates the driver-INITIATED X-mode button identically for all cars; no steer torque |
 | `js/physics/debris-world.js` | `registerFurniture` (cones at the `def.turns` apexes) | **broadcast-only** | apex-kerb cones in the one-way cosmetic Rapier side-world |
 | `js/camera/vantage.js` | `vantage` | **broadcast-only** | heli/side/cinematic plus ExtraRigs drone (side sway); trackside uses corner poses (no curvature); cam-avoid uses prop boxes only; 0 in every driven mode |
+| `js/camera/flyby-seq.js` | `buildLine` (`Tracks.curvature`), `driveHero` (`TrackLine.at`) | **broadcast-only** | the Flyby hero car, below: a speed profile for the POSED menu car, held apart from the `DrivingLine` cache and dropped when the loading screen hands the cars back; no driving happens in that state |
 | `js/camera/extra-rigs.js` | `droneFollow` | **broadcast-only** | optional `Tracks.curvature` read for drone side sway only; never reaches the car |
 | `js/race/quali-model.js` | `lapTime` | **AI-only** | offline lap-time model for the simulated field, its corner speeds from the AI's own `AiDrive.cornerSpeed`; a player-driven lap always overrides it. Its corner samples read the road opened by half of the AI's `TrackLine.pathK` gain through linked fast esses (#8470), the same AI-only channel |
 | `js/physics/brake-cue.js` | `tick` | **assist-gated** | behind the BRAKE CUE slider (notch 1 = OFF); audio/haptic pulse only, no force path. Ships OFF: the store fallback is notch 1 (`store.get("brakeCue", 1)` in `js/input/steer-tuning.js` `applySteerTuning`, matched by the STANDARD preset); only picking a preset that writes a higher notch (ROOKIE 9, RELAX 8, PRO 4) or moving the slider turns it on. Its condition-aware estimate (`conditionCues`, default ON since #2177) scales the cue's grip by weather/tread and solves the corner speed with the car's aero load; still no force path (docs/notes/BRAKE-CUE-CALIBRATION-2026-10-27.md) |
@@ -1467,7 +1468,6 @@ the row or bullet that classifies the new hit. The player-force path — `js/phy
 into a copy of `player-forces.js` and require red). Files with hits that are not table rows:
 
 - `js/agent/agentview-corners.js` — **broadcast-only** — the corner report calls `Tracks.bankAngle` and names its corners from `def.turns` for the agent help table; nothing writes the driving model. The other hit is the word in that help string.
-- `js/camera/flyby-seq.js` — **broadcast-only** — the Flyby hero car exception (`TrackLine.at`), below.
 - `js/car/car-wheels.js` — **broadcast-only** — the visible steer `steerFrac` (front-wheel angle and cockpit wheel roll, the race drawer `createRaceWheels`) from `c.kCur`, only for an AI or a WATCH & DRIVE replay puppet (`arcSteered`; the `js/game.js` `kCur` row).
 - `js/input/adaptive-assists.js` — **assist-gated** — reads `c.kCur` only to hold a pending DRIVING HELP step until the car is out of the corner; it writes the existing `drivingHelp` setting and never a force.
 - `js/physics/ai-drive.js` — **AI-only** — racecraft rules (`otWant`'s `attackQ`, `sideYieldsA` / `otSide` / `passSideBonus` / cover on `kTurn` and `ctx.toTurnIn`) and the AI corner-speed model `cornerSpeed` it defines and exports. Callers pass the numbers; this file reads no track table.
@@ -1547,9 +1547,10 @@ behind `GripSteer.setLevel` (notch 1 = OFF). `tests/unit/grip-steer.test.mjs`
 asserts the source has no `Tracks` / `curvature` / `kCur` and that notch 1 is
 identity.
 
-**The Flyby hero car** (`js/camera/flyby-seq.js` `driveHero`, ~:932) is a classified exception in the
-**broadcast-only** channel, not a table row, because it reads the racing line (`TrackLine.at`,
-`DrivingLine.speedAt`) and no curvature (the no-ghosts check would reject the row): during the pre-race
+**The Flyby hero car** (`js/camera/flyby-seq.js` `driveHero`) sits in the **broadcast-only** channel (its
+table row above). It reads the racing line (`TrackLine.at`) and its own speed profile, built from the curvature LUT
+for the class of the car on screen (`buildLine`; never the last race's `DrivingLine` cache, which it puts back as it
+was, #14550): during the pre-race
 Flyby, while the loading screen is up in the menu state (`js/race/start-lights.js` hands it `G.cars` only
 then, via `setHeroCars`), it POSES the hero car on the line at the filmed corner (`placeHero` writes its
 drawn position and speed) and `restoreHero()` puts the saved state back when the cars are handed back. No
