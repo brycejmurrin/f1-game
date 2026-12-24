@@ -446,6 +446,28 @@ test("opening standings explain when points appear and keep the live round visib
   assert.equal(body.children[1].textContent.split(" — ")[0], "IN PROGRESS: ROUND 1");
 });
 
+test("title-screen STANDINGS names the next round from the saved season's calendar, not the setup one (#14744)", () => {
+  const { cars } = tiedSeason();
+  // The 2026 REAL ids, in order: the only calendar that renames Sepang's round.
+  const real = ["albert_park", "shanghai", "suzuka", "miami", "montreal", "monaco", "catalunya", "redbull", "silverstone", "spa", "hungaroring",
+    "zandvoort", "monza", "madrid", "baku", "sepang", "singapore", "cota", "mexico", "interlagos", "vegas", "qatar", "abudhabi"];
+  const full = ["bahrain", "jeddah", ...real.filter((id) => id !== "madrid")];
+  assert.equal(full.length, 24);
+  const def = (id) => ({ id, name: id.toUpperCase(), gp: id + " GP", classic: false });
+  const LIST = [...full, "madrid"].map(def);
+  const nextLine = (setup, saved, round) => {
+    const season = { round, pts: { a: 25, b: 18 }, teamPts: { red: 25, blue: 18 }, config: { trackIds: saved } };
+    const h = bootResults({ season, cars, globals: { Tracks: { LIST, SEASON: LIST.slice(0, 24) } } });
+    h.SeasonCal.setConfig({ trackIds: setup });
+    h.SeasonCal.engage("gp");   // the title screen: outside the season flow
+    h.api.buildStandings();
+    return h.dom.byId("standings-body").children.at(-1).textContent;
+  };
+  assert.equal(nextLine(full, real, 15), "NEXT: ROUND 16 — SEPANG (Bahrain GP)");
+  assert.equal(nextLine(real, full, 3), "NEXT: ROUND 4 — SHANGHAI (shanghai GP)");
+  assert.equal(nextLine(real, full, 23), "NEXT: ROUND 24 — ABUDHABI (abudhabi GP)", "one round left: the 23-round setup calendar has no round 24");
+});
+
 test("STANDINGS title says which half of a sprint weekend it stands on, and the pause menu's NEXT line is the race in progress", () => {
   const { season, cars } = tiedSeason();
   // Sprint format on, and the sprint of round 3 has scored: season-cal leaves

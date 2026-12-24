@@ -234,8 +234,8 @@ const CarFields = (function () {
       ["rPrevHead", 0, CALLER, 0, NO]]],
     // flatSpot: last race's tyre (car-draw wobble) — a red flag keeps it (same tyres); brakeStab null is brakeBeta's
     // cold seed. A red flag's disc temperatures go back to ambient in WheelState.resetThermal (#6877 P6), inline.
-    ["kerb, tow and brake state; a rescue drops the tow (#6877 P4)", "stint", [
-      ["kerbGripSm", 1, NO, 1, NO], ["kerbCueT", 0, NO, 0, NO], ["towing", 0, 0, 0, U], ["wake", 0, NO, 0, U],
+    ["kerb, tow and brake state; a rescue clears kerb grip and the tow (#6877 P4, #14644)", "stint", [
+      ["kerbGripSm", 1, 1, 1, NO], ["kerbCueT", 0, NO, 0, NO], ["towing", 0, 0, 0, U], ["wake", 0, NO, 0, U],
       ["flatSpot", 0, NO, NO, U], ["brakeStab", null, NO, null, U], ["axEstSm", 0, NO, 0, 0]]],
     // gridUp leaves these to makeCars' spawn values.
     ["a rescue alone clears the skid cue (#6877 P4); rescue, red flag and episode the lock cue and boost/deploy", "incident", [
@@ -258,12 +258,12 @@ const CarFields = (function () {
       ["atkOn", false, NO, false, NO], ["runT", 0, NO, 0, NO], ["_alPrev", null, NO, null, U], ["paceF", 0, NO, 0, NO]]],
     // A standing start in 2nd+ has gearLo > 0, so manual drive is zero until a downshift. An episode also settles
     // the shift timer and the smoothed inputs: left alone, every later reset inherits the last run's gear and
-    // steering (~1 m of divergence over a 4 s rollout at one seed). vertLoad is a CarFields key: undefined, never delete.
+    // steering (~1 m of divergence over a 4 s rollout at one seed). vertLoad: undefined, never delete; rescue and red flag clear it (#14644).
     // A rescue's gear is the CALLER's: in a manual gearbox rescuePlayer sets naturalGear of its 16 m/s (#7732).
     ["drivetrain and smoothed-input state a standing start and an episode begin from", "episode", [
       ["gear", NO, CALLER, 1, 1], ["rpm", NO, NO, IDLE_RPM, IDLE_RPM], ["shiftT", NO, NO, NO, 0], ["steerSm", NO, NO, NO, 0],
       ["brakeHeat", NO, NO, NO, 0], ["slipDeg", NO, NO, NO, 0], ["wasOnThrottle", NO, NO, NO, false],
-      ["vertLoad", NO, NO, NO, U]]],
+      ["vertLoad", NO, U, U, U]]],
     // The old EPISODE_TRANSIENTS list: fields a running episode CREATES, so a cold car reads undefined. Measured, not
     // guessed: every key that differed between consecutive post-reset snapshots at one seed (tools/check/episode-diff.mjs
     // names a leak; tests/unit/episode-transients.test.mjs and agent-determinism guard it). Several are read CROSS-CAR

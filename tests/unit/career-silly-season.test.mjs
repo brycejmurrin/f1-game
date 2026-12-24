@@ -153,6 +153,15 @@ test("stay loyal is stored on career.talks and pays +2 reputation at rollover", 
   assert.equal(career.rep, before + 5 + 2, "goal met (+5) and loyal (+2)");
 });
 
+test("rollover clears mediaRound, so the new season owes every PRESS card (#14745)", () => {
+  const { Career } = loadCareer({ rounds: 24 });
+  const career = startDriver(Career);
+  career.season.round = 24;
+  career.mediaRound = 23;
+  assert.ok(Career.rollover());
+  assert.equal(career.mediaRound, null);
+});
+
 test("open talks locks that team onto the winter offer list", () => {
   const { Career } = loadCareer({ rounds: 24 });
   const career = startDriver(Career);
