@@ -75,7 +75,8 @@ var JumpStartPenalty = (function () {
     // caller can clear it off the screen at lights-out instead of holding LIGHTS OUT!
     // behind the card's 3 s floor.
     const GRID_CUE = "LIFT — WAIT FOR LIGHTS";
-    // THROTTLE = LATCH holds the gas with the thumb already up, so "lift" fixes nothing: only a second tap does (#14483).
+    // THROTTLE = LATCH (touch) and TOGGLE (keyboard, pad) hold the gas with nothing pressed, so "lift" fixes nothing:
+    // only a second tap does (#14483, #14564).
     const LATCH_CUE = "TAP GAS OFF — WAIT FOR LIGHTS";
     const gridCue = (c) => (!inputOf(c) && Input.throttleLatched?.() ? LATCH_CUE : GRID_CUE);
     // Both latches hold the CAR, not a flag (#11846 R2): this instance outlives a race, and a quit or restart

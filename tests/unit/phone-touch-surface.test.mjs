@@ -732,7 +732,8 @@ test("physical pad loss pauses only when the last driving pad disconnects", () =
     } else if (scenario === "touch coast") {
       press(driver, 7, false);
       h.Input.setSteerMode("touch");
-      const event = { changedTouches: [{ identifier: 1, clientX: 50, clientY: 50 }], preventDefault() {}, isTrusted: true };
+      const finger = { identifier: 1, clientX: 50, clientY: 50 };
+      const event = { changedTouches: [finger], touches: [finger], preventDefault() {}, isTrusted: true };
       h.fire("touchstart", event);
       h.fire("touchend", { ...event, touches: [] });
       assert.equal(h.Input.activeInputSource(), "touch");

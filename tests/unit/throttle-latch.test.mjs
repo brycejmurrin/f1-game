@@ -1198,3 +1198,73 @@ test("GAS TOGGLE: a mapped pedal first seen down after a missing snapshot must r
   pad.axes[2] = 1; poll();
   assert.equal(Input.throttleLevel(), 1, "a witnessed push still toggles gas");
 });
+
+// ── #14564 ───────────────────────────────────────────────────────────────────
+const bootGrid = (h) => {
+  const notes = [];
+  h.sb.GameAudio = { penalty() {} };
+  for (const f of ["js/race/sporting-regs.js", "js/race/jump-start-penalty.js"]) vm.runInContext(read(f), h.sb, { filename: absSrc(f) });
+  const G = { session: "race", practice: false, track: {}, raceT: 0, resultT: 1, vTop: () => 90,
+    announce: (m) => { notes.push(m); return true; } };
+  const jsp = vm.runInContext("JumpStartPenalty", h.sb).create(G, {
+    autoThrottle: () => false, inputOf: () => null, launchT0: () => 0, soundOn: () => false,
+    isQuali: () => false, isTimeTrial: () => false,
+  });
+  const newCar = () => ({ human: true, isPlayer: true, code: "PLY", penalty: 0, speed: 0 });
+  return { jsp, notes, newCar };
+};
+
+test("#14564: a toggled keyboard or gamepad throttle on the grid is told to tap GAS off; HOLD still says lift; both are fined", () => {
+  const LIFT = "LIFT — WAIT FOR LIGHTS", TAP = "TAP GAS OFF — WAIT FOR LIGHTS";
+  for (const device of ["keyboard", "gamepad"]) {
+    for (const mode of ["toggle", "hold"]) {
+      const h = bootPad(), { Input } = h, { jsp, notes, newCar } = bootGrid(h), label = device + " " + mode;
+      Input.setHoldMode({ throttle: mode });
+      const press = (down) => {
+        if (device === "gamepad") h.button(7, down);
+        else (h.listeners[down ? "keydown" : "keyup"] || []).forEach((f) => f({ code: "ArrowUp", key: "ArrowUp", repeat: false,
+          isTrusted: true, target: null, preventDefault() {}, stopPropagation() {} }));
+        h.poll();
+      };
+      const car = newCar();
+      press(true);
+      assert.equal(Input.throttleLevel(), 1, label + ": gas on");
+      jsp.tickGrid(car);
+      assert.deepEqual(notes, [mode === "toggle" ? TAP : LIFT], label);
+      jsp.tickAtGreen(car);
+      assert.equal(car.penalty, 5, label + ": the fine is unchanged");
+      press(false);
+      assert.equal(Input.throttleLevel(), mode === "toggle" ? 1 : 0, label + ": lifting works in HOLD only");
+      if (mode === "toggle") { press(true); press(false); }
+      assert.equal(Input.throttleLevel(), 0, label + ": the action the cue names turns the gas off");
+      const clean = newCar();
+      jsp.tickGrid(clean); jsp.tickAtGreen(clean);
+      assert.deepEqual([notes.length, clean.penalty], [2, 0], label + ": gas off, no new cue and no fine");
+    }
+  }
+});
+
+test("#14564: a drag whose lift is lost lets go while a pedal is held; a live drag is not cut", () => {
+  for (const type of ["touchmove", "touchstart", "touchend", "touchcancel"]) {
+    const { Input, canvas, pedal, listeners, clock } = boot();
+    pedal.contains = (n) => n === pedal;
+    Input.setSteerMode("touch");
+    const win = (t, touches, changedTouches = []) => (listeners[t] || []).forEach((f) => f({ type: t, touches, changedTouches }));
+    const steer = () => { for (let i = 0; i < 120; i++) { clock.t += 16; Input.steer(0.016); } return Input.steer(0.016); };
+    const drag = { identifier: 0, clientX: 200, clientY: 40, target: canvas }, gas = { identifier: 1, clientX: 5, clientY: 5, target: pedal };
+    canvas.fire("touchstart", { changedTouches: [drag] });
+    canvas.fire("touchmove", { changedTouches: [{ ...drag, clientX: 700 }] });
+    pedal.fire("pointerdown", { pointerId: 9, pointerType: "touch" });
+    win("touchstart", [drag, gas], [gas]);
+    const held = steer();
+    assert.ok(held > 0.5, type + ": the drag steers");
+    win(type, [drag, gas]);
+    assert.equal(steer(), held, type + ": a drag still on the glass keeps steering");
+    // The lift is lost, and a new finger on another element may take the freed identifier.
+    const reused = { identifier: 0, clientX: 5, clientY: 5, target: {} };
+    win(type, type === "touchstart" ? [gas, reused] : [gas], type === "touchstart" ? [reused] : []);
+    assert.equal(steer(), 0, type + ": the lost drag lets go");
+    assert.equal(Input.debugState().canvasTouches, 0);
+    assert.equal(Input.throttle(), true, type + ": the held pedal stays on");
+  }
+});

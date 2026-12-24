@@ -1,0 +1,1 @@
+Fixed: Drag steering no longer stays turned when the phone loses the steering finger's lift while your other thumb holds a pedal, and a keyboard or gamepad throttle in TOGGLE mode now says TAP GAS OFF on the grid instead of LIFT (#14564).
