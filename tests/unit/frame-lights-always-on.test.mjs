@@ -13,15 +13,16 @@ const lamp = (x) => [x, 8, 0, 2, 1.8, 1.4, 24, 0, -1, 0, -1, 0, 0, 0, 1];
 const ALWAYS = [...lamp(10), ...lamp(20)];
 const FULL = [...lamp(0), ...ALWAYS, ...lamp(30)];
 
-function load(TrackLights, clock = { ms: 1000 }, lt = {}) {
+function load(TrackLights, clock = { ms: 1000 }, lt = {}, both = false) {
   const ctx = vm.createContext({
     performance: { now: () => clock.ms },
     LightKnobs: { LT: { lampWarmup: 0, lampFlicker: 0, lampLevel: 1, alwaysLampFloor: 0, ...lt } },
     PerfGov: { tier: () => 0 }, TrackLights,
   });
-  for (const [f, n] of [["js/render/shared/light-budget.js", "LightBudget"], ["js/lighting/frame-lights.js", "FrameLights"]])
+  for (const [f, n] of [["js/render/shared/light-budget.js", "LightBudget"], ["js/render/shared/frustum.js", "Frustum"],
+    ["js/render/shared/lamp-chunks.js", "LampChunks"], ["js/lighting/frame-lights.js", "FrameLights"]])
     vm.runInContext(readFileSync(absSrc(f), "utf8") + `\n;globalThis.${n} = ${n};`, ctx, { filename: absSrc(f) });
-  return ctx.FrameLights;
+  return both ? ctx : ctx.FrameLights;
 }
 
 function draw({ hold, always = ALWAYS, perChunk = 0 }) {
@@ -158,4 +159,74 @@ test("after the release the masts match a session that was never held, and every
     return out;
   };
   assert.deepEqual(run(true), run(false));
+});
+
+// #14720 row 1: the full set reaches the renderer on the first held frame, so the switch-on bakes no table.
+function chunkRig(hasAlwaysLamps) {
+  const clock = { ms: 1000 };
+  const { FrameLights: FL, LampChunks: LC } = load({ buildTrackLights: () => (hasAlwaysLamps ? ALWAYS.slice() : []) }, clock, WARM, true);
+  // Five chunk arrays, as GLX binds them (props, glass, terrain, road, ...): more than the content cache holds.
+  const sets = [0, 1, 2, 3, 4].map((k) => [{ min: [-5, k, -5], max: [35, k + 1, 5], gx: 0, gz: 0 }]);
+  const frame = { floodHold: true, lampPrime: true, perChunkLights: 0.3 }, track = { _lights: FULL.slice(), hasAlwaysLamps };
+  const draw = () => {
+    frame.allLights = null;   // game.js clears it every frame
+    FL.setFrameLights(frame, track, [], [0, 1.2, 0], SCALE.slice(), [0, 0, 1], 0);
+    clock.ms += 1000 / 60;
+    return frame.allLights ? sets.map((c) => LC.resolve(frame.allLights, c, 1)) : null;   // a bake mints a new table object
+  };
+  return { frame, track, draw };
+}
+
+for (const always of [true, false]) test(`the switch-on frame bakes no per-chunk table (${always ? "with" : "no"} always-on lamps, #14720)`, () => {
+  const { frame, draw } = chunkRig(always);
+  const first = draw();
+  assert.deepEqual(first.map((t) => t.lists[0].length), [4, 4, 4, 4, 4], "the first held frame bakes the full set's tables");
+  assert.equal(frame.lampPrime, false, "once per settings apply");
+  const lit = byX(frame.allLights);
+  for (const x of [0, 30]) assert.deepEqual(lit.get(x), [0, 0, 0], "no mast shows in the hold");
+  for (const x of [10, 20]) near(lit.get(x), always ? [2, 1.8, 1.4].map((c, k) => c * SCALE[k]) : [0, 0, 0], `lamp ${x}`);
+  for (let i = 0; i < 90; i++) draw();
+  if (always) assert.deepEqual(xs(frame.allLights), [10, 20]); else assert.equal(frame.allLights, null);
+  frame.floodHold = false;
+  const on = draw();
+  assert.deepEqual(on.map((t, k) => t === first[k]), [true, true, true, true, true], "the switch-on finds every table cached");
+  assert.ok(byX(frame.allLights).get(0)[0] > 0, "and the masts are lit");
+});
+
+test("priming waits for a frame that reads per-chunk lamps", () => {
+  const { frame, draw } = chunkRig(false);
+  frame.perChunkLights = 0; draw();
+  assert.equal(frame.lampPrime, true);
+  frame.perChunkLights = 0.3;
+  assert.equal(draw()[0].lists[0].length, 4);
+});
+
+// #14720 row 2: no hold here. game.js passes the always-on subset by day, then the whole set at the flip.
+test("a live day-to-night change: the tunnel lamps already lit skip the warm-up, the masts do not", () => {
+  const clock = { ms: 1000 }, FL = load({ buildTrackLights: () => ALWAYS.slice() }, clock, WARM);
+  const frame = { time: 0, perChunkLights: 0.3 }, track = { _lights: FULL.slice(), _alwaysLights: ALWAYS.slice(), hasAlwaysLamps: true };
+  const draw = (sub) => { FL.setFrameLights(frame, track, [], [0, 1.2, 0], SCALE.slice(), [0, 0, 1], 0, sub); clock.ms += 1000 / 60; frame.time += 1 / 60; };
+  for (let i = 0; i < 300; i++) draw(track._alwaysLights);
+  const day = byX(frame.lights);
+  for (let i = 0; i < 60; i++) {
+    draw();
+    for (const set of [frame.lights, frame.allLights]) {
+      const now = byX(set);
+      for (const x of [10, 20]) near(now.get(x), day.get(x), `frame ${i} lamp ${x}`);
+      if (i === 0) for (const x of [0, 30]) near(now.get(x), [2, 1.8, 1.4].map((c, k) => c * SCALE[k] * COLD[k]), `mast ${x}`);
+    }
+  }
+});
+
+test("a settings apply back in the hold during the warm-up: the mirror still ranks its lamps (#14720)", () => {
+  const always = []; for (let i = 0; i < 60; i++) always.push(...lamp(10 + i));
+  const clock = { ms: 1000 }, FL = load({ buildTrackLights: () => always.slice() }, clock, WARM);
+  const frame = { floodHold: true, perChunkLights: 0.3 }, track = { _lights: [...always, ...lamp(200)], hasAlwaysLamps: true };
+  const both = () => { step(FL, frame, track); clock.ms += 1000 / 60; return FL.viewLights(frame, [0, 1.2, 0], [0, 0, 1]); };
+  for (let i = 0; i < 90; i++) both();
+  frame.floodHold = false; both();
+  frame.floodHold = true; frame.lampPrime = true;
+  const view = both();
+  assert.equal(frame.lampPrime, false);
+  assert.ok(view.lights.length > 0 && view.lights.every(Number.isFinite));
 });

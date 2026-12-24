@@ -236,6 +236,7 @@ function _applyRaceBody() {
   // same set by day: the render loop gates on exactly (floodActive || floodDay).
   const floodLit = isFloodActiveSession() || LT.floodDay > 0;
   if (floodLit && G.track && (!G.track._lights || !G.track._lights.length)) G.track._lights = buildTrackLights(G.track);
+  G.frame.lampPrime = floodLit;   // a flood hold's next frame builds the per-chunk table for that set (FrameLights, #14720)
   // ...and bake its ground pools now, not on the first lit frame (a hitch there).
   // Pre-race this bakes SYNC under the loading screen (a same-circuit restart with
   // new weather keeps the track but rebuilds _lights: the debounced path would
