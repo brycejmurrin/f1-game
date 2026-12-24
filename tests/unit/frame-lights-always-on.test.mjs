@@ -7,7 +7,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { fakeG } from "../helpers/fake-g.mjs";
+
+const { loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 const lamp = (x) => [x, 8, 0, 2, 1.8, 1.4, 24, 0, -1, 0, -1, 0, 0, 0, 1];
 const ALWAYS = [...lamp(10), ...lamp(20)];
@@ -218,10 +222,11 @@ test("a live day-to-night change: the tunnel lamps already lit skip the warm-up,
   }
 });
 
-test("a settings apply back in the hold during the warm-up: the mirror still ranks its lamps (#14720)", () => {
+test("a settings apply back in the hold during the warm-up: the mirror keeps every burned lamp at its level (#14720, #14730)", () => {
   const always = []; for (let i = 0; i < 60; i++) always.push(...lamp(10 + i));
   const clock = { ms: 1000 }, FL = load({ buildTrackLights: () => always.slice() }, clock, WARM);
-  const frame = { floodHold: true, perChunkLights: 0.3 }, track = { _lights: [...always, ...lamp(200)], hasAlwaysLamps: true };
+  const frame = { floodHold: true, perChunkLights: 0.3 }, track = { _lights: [...lamp(200), ...always],   // a mast first: lamp i of one set is not lamp i of the other
+     hasAlwaysLamps: true };
   const both = () => { step(FL, frame, track); clock.ms += 1000 / 60; return FL.viewLights(frame, [0, 1.2, 0], [0, 0, 1]); };
   for (let i = 0; i < 90; i++) both();
   frame.floodHold = false; both();
@@ -229,4 +234,73 @@ test("a settings apply back in the hold during the warm-up: the mirror still ran
   const view = both();
   assert.equal(frame.lampPrime, false);
   assert.ok(view.lights.length > 0 && view.lights.every(Number.isFinite));
+  const fwd = byX(frame.lights);   // same eye, aim and cap: the mirror shows the forward set's levels
+  for (const [x, c] of byX(view.lights)) near(c, fwd.get(x), `mirror lamp ${x}`);
+});
+
+// #14730 row 1: the real apply path (LightStore, Atmosphere, SunsetProgress, buildTrackLights) in the hold.
+function heldRace() {
+  const clock = { ms: 1000 }, saved = new Map([["sunsetArc", true]]);
+  const ctx = vm.createContext({ console, performance: { now: () => clock.ms }, PerfGov: { tier: () => 0 }, Assets: { env: () => null },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, window: {}, document: { getElementById: () => null } });
+  const run = (f, n) => loadJs(ctx, f, { tail: `\n;globalThis.${n} = ${n};` });
+  for (const [f, n] of [["js/core/log.js", "Log"], ["js/core/mat4.js", "M4"], ["js/lighting/knobs.js", "LightKnobs"], ["js/lighting/track-lights.js", "TrackLights"]]) run(f, n);
+  vm.runInContext("LightTune = { LT: LightKnobs.LT, TUNE_DEFS: LightKnobs.TUNE_DEFS, buildTrackLights: TrackLights.buildTrackLights };", ctx);
+  for (const [f, n] of [["js/lighting/presets.js", "window"], ["js/lighting/atmosphere.js", "Atmosphere"], ["js/lighting/sunset-progress.js", "SunsetProgress"],
+    ["js/lighting/profiles.js", "LightStore"], ["js/render/shared/light-budget.js", "LightBudget"], ["js/render/shared/frustum.js", "Frustum"], ["js/lighting/frame-lights.js", "FrameLights"]]) run(f, n);
+  const n = 400, col = (f) => Float32Array.from({ length: n }, (_, k) => f(k / n * 2 * Math.PI));
+  const lampPosts = Array.from({ length: 40 }, (_, i) => {   // a mast first, then a tunnel lamp every fourth post
+    const k = i * 10, a = k / n * 2 * Math.PI, always = i % 4 === 1;
+    return { k, side: 1, kind: always ? "fluor" : "halide", x: 310 * Math.cos(a), y: 9, z: 310 * Math.sin(a), ...(always && { always, custom: true }) };
+  });
+  const track = { n, total: 1885, hasAlwaysLamps: true, lampPosts, px: col((a) => 300 * Math.cos(a)), py: new Float32Array(n), pz: col((a) => 300 * Math.sin(a)),
+    rx: col(Math.cos), rz: col(Math.sin), hw: new Float32Array(n).fill(6),
+    def: { id: "monaco", night: false, theme: "street", palette: { sunDir: [0.4, 0.7, 0.3], sunColor: [1, 0.95, 0.9], sun: [1, 0.95, 0.9],
+      ambientSky: [0.26, 0.33, 0.5], ambientGround: [0.24, 0.19, 0.12], zenith: [0.1, 0.3, 0.8], horizon: [0.7, 0.8, 0.9], fog: [0.66, 0.74, 0.88], fogDensity: 0.0012, cloud: 0.4 } } };
+  const G = fakeG({
+    _cloudBase: undefined, _lastFloodEmit: undefined, _ltBase: undefined, _ltFlash: undefined, _ltNextT: undefined,
+    clamp: (v, a, b) => Math.min(b, Math.max(a, v)), satAdjust: (c) => c, _nightAmbientBand() {}, isFloodActiveSession: () => true,
+    store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set() {} }, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle() {} },
+    applyLightTune: (f, o) => store.apply(f, o), applyRaceSettings: (b) => atmo.applyRaceSettings(b),
+    frame: { time: 0, ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
+    frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
+    gfx: null, flow: "gp", state: "race", session: "race", raceTimeOfDay: "dusk", raceWeather: "dry", lapsTarget: 30, player: { prog: 0 }, track,
+  });
+  const store = vm.runInContext("LightStore", ctx).create(G), atmo = vm.runInContext("Atmosphere", ctx).create(G), LT = ctx.LightKnobs.LT;
+  const draw = () => {   // game.js's flood branch
+    const f = G.frame;
+    f.allLights = null; f.perChunkLights = LT.perChunkLights;
+    if (!track._lights?.length) track._lights = ctx.TrackLights.buildTrackLights(track);
+    ctx.FrameLights.setFrameLights(f, track, [], [300, 1.2, 0], [LT.lampLevel, LT.lampLevel, LT.lampLevel], [0, 0, 1], 0);
+    atmo.tick(1 / 60); clock.ms += 1000 / 60; f.time += 1 / 60;
+    return { near: byX(f.lights), all: byX(f.allLights) };
+  };
+  return { G, LT, store, atmo, draw };
+}
+
+test("a settings apply and a weather change in the hold: no tunnel lamp blinks, on any frame (#14730)", () => {
+  const { G, LT, store, atmo, draw } = heldRace();
+  atmo.applyRaceSettings();
+  assert.equal(G.frame.floodHold, true);
+  assert.ok(LT.perChunkLights > 0 && LT.lampFlicker > 0, "the shipped dusk look: per-chunk lamps, with flicker");
+  const check = (why) => {
+    const primed = G.frame.lampPrime, { near: lit, all } = draw();
+    assert.equal(lit.size, 10, why);
+    for (const [x, c] of lit) {
+      assert.ok(Math.min(...c) > 0, `${why}: lamp ${x} is lit`);
+      // the flicker hash is a double on first use, a float32 after: 1e-6 of the level
+      if (primed) all.get(x).forEach((v, k) => assert.ok(Math.abs(v / c[k] - 1) < 1e-6, `${why}: lamp ${x}, primed ${all.get(x)} vs ${c}`)); else assert.ok(Math.min(...all.get(x)) > 0, `${why}: lamp ${x} per chunk`);
+    }
+    for (const [x, c] of all) if (!lit.has(x)) assert.deepEqual(c, [0, 0, 0], `${why}: mast ${x} is dark`);
+    if (primed) assert.ok(all.size > lit.size, `${why}: the full set was primed`);
+  };
+  const frames = (n, why) => { for (let i = 0; i < n; i++) check(`${why}, frame ${i}`); };
+  frames(30, "race start");
+  store.set("poolEnergy", 0.8); atmo.applyRaceSettings();   // a rebuild knob: both lamp sets are new arrays
+  assert.equal(G.frame.lampPrime, true);
+  frames(30, "settings apply");
+  G.raceWeather = "rain"; atmo.applyRaceSettings(true);     // the live change: a blend, the rebuild knobs at its end
+  assert.equal(G.frame.lampPrime, true);
+  frames(1600, "weather change");
+  assert.equal(atmo.wxBlend(), null, "the blend ran out");
 });
