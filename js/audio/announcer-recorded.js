@@ -2,7 +2,7 @@
 /* A recorded read owns its pending load as well as its playing clips. Unknown
  * event copy stays on the card; never change speakers halfway through it. */
 var RecordedAnnouncer = (() => {
-  function create(G) {
+  function create(G, duck = (_on) => {}) {
     let generation = 0, live = false, timer = null, deadline = null;
     const pack = () => G.radio && G.radio.pack;
     function planLine(p, id, text) {
@@ -22,9 +22,10 @@ var RecordedAnnouncer = (() => {
     // The loading card's caption ends with the read, however it ends (#10912 G189).
     const cap = () => (typeof Captions !== "undefined" ? Captions : {});
     const captionDone = () => { if (cap().announcerDone) cap().announcerDone(); };
+    // duck(on) is Announcer's hold: from the first clip to the end of the read, never while the pack loads (#14757).
     function stop() {
       if (live) captionDone();
-      generation++; live = false;
+      generation++; live = false; duck(false);
       clearTimeout(timer); clearTimeout(deadline); timer = deadline = null;
       if (pack()) pack().stop("intro");
     }
@@ -54,7 +55,7 @@ var RecordedAnnouncer = (() => {
         let i = 0;
         const next = () => {
           if (!valid()) return;
-          if (i >= queue.length) { live = false; clearTimeout(deadline); deadline = null; captionDone(); return; }
+          if (i >= queue.length) { live = false; duck(false); clearTimeout(deadline); deadline = null; captionDone(); return; }
           const row = queue[i++], left = (end - Date.now()) / 1000;
           if (row.plan.secs > left) { next(); return; }
           const closing = queue[queue.length - 1];
@@ -76,7 +77,7 @@ var RecordedAnnouncer = (() => {
                 if (cap().onAnnouncerLine) cap().onAnnouncerLine(row.text, true);
               },
               onEnd: () => { if (valid()) timer = setTimeout(next, 250); } });
-            if (!ok) next();
+            if (!ok) next(); else if (gen === generation && live) duck(true);
           }, wait);
         };
         next();
