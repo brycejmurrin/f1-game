@@ -118,6 +118,88 @@ test("a run launched before midnight and finished after it banks on the launch d
   assert.deepEqual(said, ["STEWARD · ★★★ · 2 LEFT FOR 2026-12-22"]);
 });
 
+/** A launcher on `day`: `score(medal, value)` settles a new run (a new result object), `set` edits the last in place. */
+function drive(day, st = memStore()) {
+  const said = [];
+  let result = null, tick = null, launched = "", live = true, now = day;
+  const drills = { lastResult: () => result, active: () => (live ? { id: launched } : null), failure: () => "",
+    launch: (id) => { launched = id; result = null; live = true; return true; } };
+  const ctx = vm.createContext({ DailyChallenge: { dayKey: () => now }, setTimeout, setInterval: (f) => { tick = f; return 1; }, clearInterval() { tick = null; },
+    DrillRegistry: { ensureDefined() {} } });
+  seedHash32(ctx);
+  vm.runInContext(SRC.replace(/^const StewardDaily\b/m, "var StewardDaily"), ctx, { filename: absSrc("js/race/steward-daily.js") });
+  const S = ctx.StewardDaily, api = S.create({ store: st, drills: () => drills, announce: (m) => said.push(m) });
+  return { S, st, said, launch: api.launch, id: S.plan(day).id,
+    score(medal, value) { result = { id: launched, medal, value }; tick(); },
+    set(medal, value) { Object.assign(result, { medal, value }); tick(); },
+    midnight(next) { now = next; },
+    quit() { live = false; result = null; tick(); },
+    day() { const t = S.today(st, day); return [t.attempts, t.best, ...t.runs]; } };
+}
+
+test("a Racing Lines launch is one attempt and banks its best medal (#14556)", async () => {
+  const g = drive("2027-01-11");
+  assert.equal(g.id, "lines");
+  await g.launch();
+  g.quit();
+  assert.deepEqual(g.day(), [0, 0], "a launch quit before a scored run costs nothing");
+  await g.launch();
+  g.score(null, 0);
+  assert.deepEqual(g.day(), [1, 0, 0], "the first scored run spends the attempt");
+  g.score(null, 0);
+  g.score("bronze", 1);
+  assert.deepEqual(g.day(), [1, 1, 1]);
+  g.set("silver", 2);
+  assert.deepEqual(g.day(), [1, 2, 2], "the right answer raises the same result in place");
+  g.score(null, 2);
+  assert.deepEqual(g.day(), [1, 2, 2], "an uncounted run changes nothing");
+  g.score("bronze", 1);
+  assert.deepEqual(g.day(), [1, 2, 2], "a stage that falls (a new winning apex) never lowers it");
+  g.score("gold", 3);
+  assert.deepEqual(g.day(), [1, 3, 3]);
+  g.quit();
+  assert.deepEqual(g.day(), [1, 3, 3], "the best survives the quit");
+  assert.deepEqual(g.said, ["☆☆☆", "★☆☆", "★★☆", "★★★"].map(s => "STEWARD · " + s + " · 2 LEFT TODAY"), "only a rise is announced");
+  await g.launch(); g.score(null, 0); g.score("bronze", 1); g.quit();
+  assert.deepEqual(g.day(), [2, 3, 3, 1], "a second launch is its own attempt");
+  await g.launch(); g.score(null, 0); g.quit();
+  assert.equal(await g.launch(), false, "a fourth launch is refused");
+});
+
+test("the right answer after an uncounted fourth run still banks silver (#14556)", async () => {
+  const g = drive("2027-01-11");
+  await g.launch();
+  g.score(null, 0); g.score(null, 0); g.score("bronze", 1); g.score(null, 1);
+  g.set(null, 2);   // lines.js settleAnswer: the stage rises, the uncounted run itself earns no medal
+  assert.deepEqual(g.day(), [1, 2, 2]);
+});
+
+test("a Racing Lines launch raised past midnight banks on its launch day (#14556)", async () => {
+  const g = drive("2027-01-11");
+  await g.launch();
+  g.score("bronze", 1);
+  g.midnight("2027-01-12");
+  g.set("silver", 2);
+  assert.deepEqual(g.day(), [1, 2, 2]);
+  assert.equal(g.S.today(g.st).attempts, 0, "the new day keeps its three attempts");
+});
+
+test("a Racing Lines day stored one run per attempt still reads back (#14556)", async () => {
+  const g = drive("2027-01-11");
+  g.st.set(g.S.KEY, { day: "2027-01-11", id: "lines", runs: [0, 0, 1] });
+  assert.deepEqual(g.day(), [3, 1, 0, 0, 1]);
+  assert.equal(await g.launch(), false);
+});
+
+test("every other scenario still spends an attempt per scored run (#14556)", async () => {
+  const g = drive("2026-12-24");
+  assert.equal(g.id, "torque");
+  await g.launch();
+  g.score("bronze", 90); g.set("gold", 99); g.score("silver", 95); g.score(null, 0); g.score("gold", 99);
+  assert.deepEqual(g.day(), [3, 2, 1, 2, 0]);
+  assert.equal(g.said.at(-1), "STEWARD · NO ATTEMPTS LEFT TODAY — PRACTICE ONLY");
+});
+
 test("share line: APEX STEWARD #NN · SCENARIO · stars, no times", () => {
   const S = load(), st = memStore(), day = "2026-12-24";
   S.bank(st, 2, day);
