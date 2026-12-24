@@ -25,8 +25,11 @@
 //     claude/** pushes, filters on a file the ledger never holds.
 //   * A missing branch is refused, never read as "no reservations"; only `init` creates it. An unreadable one is an error.
 //   * After a push that failed, the branch is read again and searched for this run's transaction id. Found: it landed.
-//     Absent on a moved tip: it never can land (its parent is not the tip), so the run decides again. Neither: UNKNOWN,
-//     exit 3, and `status --txn <id>` answers later.
+//     Absent on a moved tip: it never can land (its parent is not the tip), so the run decides again. Neither, or the
+//     branch is gone: UNKNOWN, exit 3, and `status --txn <id>` answers later.
+//   * A plain push also CREATES a missing ref, so a branch deleted between the read and the push comes back without the
+//     events written in between. The run that recreates it reports UNKNOWN; nothing here can prevent it. OPEN, before
+//     anything calls this: a server-side rule that refuses deletion and history rewrites of this one ref.
 //
 // STATES: reserved → claimed → creating → parked → bound → delivered → done. Any of them but done may become frozen;
 // only frozen → retired leaves that. A launch holds its slot until it is done (its PR is open) or retired; there is no timer.
@@ -216,7 +219,8 @@ export function ledgerRepo({ cwd = ROOT, remote = "origin" } = {}) {
     /** A plain push: never forced, and the pre-push hook runs. */
     push(sha) {
       const r = git(["push", "--porcelain", remote, `${sha}:${REF}`]);
-      return { ok: r.code === 0, why: errLine(`${r.err}\n${r.out}`) };
+      // Porcelain marks a ref the push created with "*" (git-push, OUTPUT).
+      return { ok: r.code === 0, created: /^\*\t/m.test(r.out), why: errLine(`${r.err}\n${r.out}`) };
     },
   };
 }
@@ -238,6 +242,7 @@ export function transact(repo, req, { txn = randomUUID(), now = () => new Date()
         throw e;
       }
     }
+    if (sent && parent && !tip) return { status: "unknown", why: `the ${LEDGER_BRANCH} branch is gone after a push (${why})` };
     const ledger = text == null ? null : fold(text);
     const mine = ledger?.txns.get(txn);
     if (mine) return mine.type === "note" ? { status: "refused", why: mine.reason, noted: true, ledger, tip } : { status: "written", event: mine, ledger, tip };
@@ -259,6 +264,7 @@ export function transact(repo, req, { txn = randomUUID(), now = () => new Date()
     const sha = repo.commit(tip, next, subjectOf(event));
     sent = true; parent = tip;
     const r = repo.push(sha);
+    if (r.ok && parent && r.created) return { status: "unknown", why: `the ${LEDGER_BRANCH} branch had been deleted and this push recreated it from ${parent.slice(0, 9)}; later events may be lost, so compare the ledger with the issues` };
     if (r.ok) return event.type === "note" ? { status: "refused", why: event.reason, noted: true, ledger: after, tip: sha } : { status: "written", event, ledger: after, tip: sha };
     why = r.why;
     sleep(50 + Math.floor(Math.random() * 100 * (i + 1)));

@@ -167,6 +167,22 @@ test("a push refused for good, or a remote lost after the push, is UNKNOWN: exit
   assert.equal(w.do("status", "--txn", U("e")).code, 1);
 });
 
+test("a ledger branch deleted under a push is UNKNOWN, never a refusal or a success", () => {
+  const drop = (w) => git(w.bare, "update-ref", "-d", `refs/heads/${LEDGER_BRANCH}`);
+  const run = (push) => {
+    const w = world(), real = ledgerRepo({ cwd: w.home });
+    assert.equal(w.reserve(1, A).code, 0);
+    return { w, r: transact({ ...real, push: (sha) => push(w, real, sha) }, parseRequest(["reserve", ...BY, "--issue", "2", "--admit", "9", "--launch", B]), { sleep: () => {} }) };
+  };
+  // It landed, the answer was lost, and then the branch went: a missing branch proves nothing about the push.
+  const lost = run((w, real, sha) => { assert.equal(real.push(sha).ok, true); drop(w); return { ok: false, why: "hung up" }; });
+  assert.deepEqual([lost.r.status, lost.r.why], ["unknown", `the ${LEDGER_BRANCH} branch is gone after a push (hung up)`]);
+  // C landed after B read the tip, then the branch went: git recreates it from B's commit, without C.
+  const reborn = run((w, real, sha) => { assert.equal(w.reserve(3, C).code, 0); drop(w); return real.push(sha); });
+  assert.equal(reborn.r.status, "unknown");
+  assert.deepEqual(reborn.w.read().launches.map((l) => l.launch), [A, B], "C is lost: only the server can prevent this");
+});
+
 test("the stale-receipt race: a retired launch's late messages change nothing about its successor", () => {
   const w = world();
   assert.equal(w.reserve(5, A, 1).code, 0);
