@@ -131,6 +131,24 @@ test("retry of the higher run asks again and a new guess is captured", () => {
   assert.notEqual(again.r.run.guess, "less");
 });
 
+test("pause RESTART of the higher run asks again; the old answer does not count (#14654)", async () => {
+  assert.equal(host.active().variant, "high");
+  assert.equal(D.predict("same"), "same");
+  assert.ok(host.restart(), "restart");
+  g.apex.headless(false);
+  G.startRace();   // pm-restart's order; this host is not game.js's own, so begin() is called here as in before()
+  assert.ok(await g.settle(() => G.state === "count", 6000), "countdown");
+  if (!G.practice) assert.ok(G.coach.armPractice(), "practice");
+  assert.ok(host.begin(), "begin() placed the car again");
+  g.apex.headless(true);
+  assert.equal(BA.pitchScale(), D.HIGH_SCALE, "still the higher run");
+  const run = drive();
+  assert.ok(run && run.r.run, "the restarted stop finished");
+  assert.equal(run.r.run.guess, null, "no answer was given for this run");
+  assert.ok(run.r.run.clean, run.r.reason);
+  assert.equal(run.r.medal, "bronze", "the earlier lower run still counts, the old answer does not");
+});
+
 test("end() puts the shipped dive back and reopens the suspension lesson with the last run", () => {
   assert.equal(BA.pitchScale(), D.HIGH_SCALE);
   assert.ok(host.end("quit"));

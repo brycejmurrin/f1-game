@@ -78,35 +78,44 @@ const StewardDaily = (function () {
    *  Racing Lines banks one attempt on the launch's first scored run, then raises it as the launch earns more. */
   function create(host) {
     let watch = null;
+    /** @type {null | ((r: any) => string)} */
+    let take = null;   // what observe() makes of the live launch's result: banks or raises it, gives the line to say
     function stopWatch() { if (watch) clearInterval(watch); watch = null; }
     function observe({ id, day }, seen) {
       stopWatch();
       const when = () => (day === dayKey() ? "TODAY" : "FOR " + day);   // a run can finish past midnight
       let last = seen, slot = -1;   // slot: the attempt this Racing Lines launch banked
-      const say = b => host.announce(b ? "STEWARD · " + starLine(b.stars) + " · " + (MAX_ATTEMPTS - b.attempts) + " LEFT " + when() : "STEWARD · NO ATTEMPTS LEFT " + when() + " — PRACTICE ONLY", 3);
-      watch = setInterval(() => {
-        const d = host.drills(), r = d.lastResult(), live = d.active();
+      const line = b => (b ? "STEWARD · " + starLine(b.stars) + " · " + (MAX_ATTEMPTS - b.attempts) + " LEFT " + when() : "STEWARD · NO ATTEMPTS LEFT " + when() + " — PRACTICE ONLY");
+      take = r => {
+        if (!r || r.id !== id) return "";
         if (slot >= 0) {
           // `value` is the launch's own stage, 0-3. The medal is the last run's: none when that run did not count, even
-          // as the right answer earns silver. The answer writes the same object, so every tick reads it, not a new one.
-          const b = r && r.id === id ? raise(host.store, slot, Math.min(3, r.value), day) : null;
-          if (b) say(b);
-        } else if (r && r !== last && r.id === id) {
-          last = r;
-          const b = bank(host.store, starsOf(r.medal), day);   // a RETRY on the card is a new attempt: only 3 runs a day count
-          if (b && id === PER_LAUNCH) slot = b.attempts - 1;
-          say(b);
+          // as the right answer earns silver. The answer writes the same object, so every read takes it, not a new one.
+          const b = raise(host.store, slot, Math.min(3, r.value), day);
+          return b ? line(b) : "";
         }
+        if (r === last) return "";
+        last = r;
+        const b = bank(host.store, starsOf(r.medal), day);   // a RETRY on the card is a new attempt: only 3 runs a day count
+        if (b && id === PER_LAUNCH) slot = b.attempts - 1;
+        return line(b);
+      };
+      watch = setInterval(() => {
+        const d = host.drills(), live = d.active(), said = take(d.lastResult());
+        if (said) host.announce(said, 3);
         if (!live || live.id !== id) stopWatch();
-      }, 200);   // under the card's quit: end() drops lastResult
+      }, 200);   // end() drops lastResult: a result settled since the last tick is taken in backToPicker (#14654)
     }
     /** The drill's end (DrillRegistry opts.reopen, #14056): back to the Time Trial picker with the Daily staged, where
      *  the Steward chip repaints today's stars, not to a LEARN lesson the player never opened. Waits for the title. */
     function backToPicker(lesson, result, notice) {
+      const said = take && result ? take(result.result) : "";   // before the chip repaints
+      stopWatch();
+      take = null;
       if (!host.openTimeTrialPicker) return false;
       let tries = 0;
       const go = () => {   // notice: why the drill could not start (#12914), said on the picker
-        if (UiLayers.top()?.id === "overlay") { host.openTimeTrialPicker({ kind: "daily" }); if (notice) host.announce(notice, 4, "warning"); return; }
+        if (UiLayers.top()?.id === "overlay") { host.openTimeTrialPicker({ kind: "daily" }); if (notice) host.announce(notice, 4, "warning"); else if (said) host.announce(said, 3); return; }
         if (++tries < 30) setTimeout(go, 100);
       };
       setTimeout(go, 0);
