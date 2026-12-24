@@ -650,3 +650,26 @@ test("#14019 N7: the career seat chip says YOU with its own lock reason, and the
   assert.equal(/^FITTED [\d,]+ \/ [\d,]+ cr$/.test(spans[1].textContent), true, spans[1].textContent);
   for (const s of spans) assert.equal(s.style.whiteSpace, "nowrap");
 });
+
+test("the sheet shows the picked class's PARTS tab and liveries only where that class races (#14592)", () => {
+  let on = true, left = 0;
+  const h = harness({ tab: "model", menus: { teamSwatch: () => makeDom().document.createElement("span"), setTeamPicker() {}, openCustomize() {},
+    modelChanged() {}, classOn: () => on } });
+  const f2 = { getLiveryId: () => "f2_paint", getCustomLiveries: () => [], getLiveries: () => [] };
+  const pane = { label: "PARTS", sub: () => "F2", custom: () => false, build() {}, leave() { left++; } };
+  const tab = (id) => h.dom.byId("cs-tabs").querySelectorAll('[role="tab"]').find((t) => t.dataset.csCat === id);
+  const livery = () => tab("livery").querySelector(".cs-tab-cur").textContent;
+  h.dom.byId("carsetup").hidden = false;
+  h.ui.setModelPaint(f2, "F2", pane);
+  assert.ok(tab("model"), "free play: the F2 PARTS tab");
+  assert.equal(livery(), "CUSTOM", "free play: the F2 paint");
+  on = false; h.ui.buildSetup();
+  assert.equal(tab("model"), undefined, "F1 session: no F2 PARTS tab");
+  assert.equal(livery(), "DEFAULT", "F1 session: the F1 paint");
+  assert.equal(left, 1, "the open F2 pane was left once");
+  h.ui.setModelPaint(f2, "F2", pane);
+  assert.equal(tab("model"), undefined, "a pick made there waits for free play");
+  on = true; h.ui.buildSetup();
+  assert.ok(tab("model"), "free play again: the F2 PARTS tab is back");
+  assert.equal(livery(), "CUSTOM");
+});

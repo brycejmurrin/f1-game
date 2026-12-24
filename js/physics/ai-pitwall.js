@@ -101,7 +101,8 @@ var AiPitWall = (function () {
     plan.stints = at.slice(1).map((v, i) => Math.max(0, v - at[i]));
     plan.stops = done + rel.stops;
     if (ai) { c.pitReplans = (c.pitReplans || 0) + 1; c._recutLap = c.lap || 0; return true; }
-    if (world.announce) world.announce(planBLine(oldNext, newNext));
+    // A tread change can replace the plan without moving the next stop.
+    if (world.announce && (newNext == null || newNext !== oldNext)) world.announce(planBLine(oldNext, newNext));
     return true;
   }
 

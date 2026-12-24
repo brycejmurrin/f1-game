@@ -317,6 +317,7 @@ const F1Transport = (function () {
         noteDiskWrite(key, payload);
       } catch (e2) {
         effects.warn("apex26: api cache write still failing after purge", e2);
+        writeMemory(url, data, exp);
       }
     }
 

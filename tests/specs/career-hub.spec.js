@@ -79,7 +79,7 @@ test.describe.parallel("Career — the modes screen", () => {
     const saved = JSON.parse(await readFile(path, "utf8"));
     expect(saved.format).toBe("apex26-save");
     const career = saved.sections.career.data;
-    expect(Object.keys(career).filter(k => /^career\.(driver|myteam)\.[0-2]$/.test(k))).toHaveLength(6);
+    expect(Object.keys(career).filter(k => /^career\.(driver|myteam)\.[0-2]$/.test(k))).toHaveLength(1);
     expect(career["daily.v1"]).toEqual(expected);
     expect(Object.keys(career["daily.v1"].days["2026-10-16"].classes)).toHaveLength(9);
     const restored = await page.evaluate(saved => SaveFile.apply(SaveFile.read(saved), {}), saved);

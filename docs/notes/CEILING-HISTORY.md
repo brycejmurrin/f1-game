@@ -6,6 +6,16 @@
 `(tree) assertPins` 8925 → **8926** (+1). Deliberate raise past the absorb: one lobby lifecycle assertion on the invite-priority path.
 `(tree) assertPinsAll` 11599 → **11600** (+1). Deliberate raise past the absorb: same lobby lifecycle tests.
 Fragment: `ratchets.d/cursor--net-invite-sync-14660.json`.
+## 2026-12-24 — PR (cursor/career-backup-null-slots-14609-3a33): #14609 save-file-read null-slot regression pins
+
+`(tree) assertPins` 8925 → **8926** (+1). Deliberate raise past the absorb: regression tests for EXPORT ALL null career rows (#14609).
+`(tree) assertPinsAll` 11599 → **11600** (+1). Deliberate raise past the absorb: same new test file asserts.
+Fragment: `ratchets.d/cursor--career-backup-null-slots-14609-3a33.json`.
+## 2026-12-24 — PR (cursor/pitwall-same-stop-announce-14622): 14622 wet replan same-stop announcement regression
+
+`(tree) assertPins` 8925 → **8926** (+1). Booked: one regression loop in `tests/unit/ai-pitwall.test.mjs` for silent 8→8 wet replan.
+`(tree) assertPinsAll` 11599 → **11600** (+1). Same test block.
+Fragment: `ratchets.d/cursor--pitwall-same-stop-announce-14622.json`.
 
 ## 2026-12-24 — PR (cursor/driving-line-wet-grip-14523): driving line wet grip (#14523): WET_GRIP on the existing grip field
 
