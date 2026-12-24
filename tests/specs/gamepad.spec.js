@@ -512,6 +512,22 @@ test.describe("Gamepad menu navigation", () => {
     expect(keys).toContain("PageUp");
   });
 
+  test("RT pages the open lesson's own document (#14759)", async ({ page }) => {
+    await page.setViewportSize({ width: 852, height: 393 });
+    await page.locator("#mb-learn").click();
+    await page.locator("#learn-open-aero").click();
+    const top = () => page.evaluate(() => {
+      const d = /** @type {HTMLIFrameElement} */ (document.getElementById("learn-lab")).contentDocument;
+      // The frame starts as a complete about:blank: wait for the lesson itself, laid out taller than its window.
+      const s = d && d.location.pathname.includes("/learn/aero/") && d.readyState === "complete" ? d.scrollingElement : null;
+      return s && s.scrollHeight > s.clientHeight ? s.scrollTop : -1;
+    });
+    await expect.poll(top, { timeout: BOOT_MS }).toBe(0);
+    await poll(page, { buttons: { 7: 1 } }, () => true);
+    await poll(page, { buttons: {} }, () => true);
+    await expect.poll(top).toBeGreaterThan(0);
+  });
+
   test("gamepad drives the car normally with no menu open (regression guard)", async ({ page }) => {
     await page.evaluate(() => window.__apex.race("monza"));
     await page.waitForFunction(() => {

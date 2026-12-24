@@ -70,7 +70,8 @@
     // sectors/turns: sector splits + turn apexes as RACING-LAP
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
-    sectors: [0.28, 0.68],
+    sectors: [0.3042, 0.7078],   // FIA 2026 event-map lines on the built lap (#14782)
+    otDetectFrac: 0.9863,   // OVERTAKE detection line, FIA 2026 map: entry T19; SCENERY frame = racing 0.944 (#14782)
     // turns: FIA 2026 event-map numbering — "2026 Belgian Grand Prix -
     // Competition Notes - Circuit Map, Pit Lane Drawing, Emergency Exits Map
     // and Red Zone" (FIA decision document, v4 issued 16.07.26), p.2, 19

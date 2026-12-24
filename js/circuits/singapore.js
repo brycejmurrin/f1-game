@@ -152,6 +152,7 @@
     // had to move by hand or all 19 apexes would sit on the wrong corners. The
     // physical apex positions are unchanged — only which corner you meet first.
     sectors: [0.331, 0.68],   // timing lines snapped onto straights, |k| < 0.0035 (was [0.34, 0.68])
+    otDetectFrac: 0.6689,   // OVERTAKE detection line, FIA 2026 map: entry T17; SCENERY frame = racing 0.861 (#14782)
     turns: [0.0628, 0.0815, 0.0913, 0.1206, 0.1817, 0.2706, 0.3407, 0.3839, 0.4254, 0.5175, 0.5412, 0.5575, 0.6007, 0.7107, 0.7604, 0.8582, 0.8712, 0.9299, 0.9495],
     // Street edge (#7912 m1, monaco/baku precedent): concrete blocks in long
     // one-colour sponsor wraps (Marina Bay blue, flag red, white), every third

@@ -23,8 +23,8 @@ const {
   SCREENS,
   urlWithLang,
 } = await import("../../tools/ui/menu-capture.mjs");
-const { armCircuitDelete, backupFileText, dropPreset, foldFramed, getScreen, importFramed, isolateFold, keepMenuPhoto, prepareCareerOffers,
-  restoreMenuPhotoOnClose, tunerRowFramed } = await import("../../tools/ui/menu-screens.mjs");
+const { armCircuitDelete, askSameCircuit, backupFileText, dropPreset, foldFramed, getScreen, importFramed, isolateFold, keepMenuPhoto, keepMetrics, metricsShown, prepareCareerOffers,
+  restoreMenuPhotoOnClose, restoreMetrics, tunerRowFramed } = await import("../../tools/ui/menu-screens.mjs");
 const { saveFileModule } = await import("../../tools/lib/bryce-phone.mjs");
 
 test("cellFileBase and cellPaths agree", () => {
@@ -100,17 +100,18 @@ const RACE_HUD_IDS = ["racehud-yellow", "racehud-vsc", "racehud-sc", "racehud-re
 const FINISH_ROOTS = { "racehud-retired": "#retired-card", "ceremony-cooldown": "#ceremony-cooldown", "ceremony-parc": "#ceremony-parc",
   "ceremony-podium": "#ceremony-podium" };
 const FINISH_IDS = Object.keys(FINISH_ROOTS);
+const TT_IDS = ["racehud-pit-box", "pause-tt"];   // each builds its own Time Trial (#14742)
 
 test("race screens sort after every menu screen, and the race-starters carry the flag (#11493 m3)", () => {
   const ordered = orderScreens(SCREENS);
   const firstRace = ordered.findIndex((s) => s.race);
   assert.ok(firstRace > 0);
   assert.ok(ordered.slice(firstRace).every((s) => s.race), "no menu screen after a race screen");
-  for (const id of ["pause", "standings", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
-    "hudtouch", "hudbuttons", "hudmanual", "settingspractice", "settingsstrategy", "settingsreview", "racehud-campicker"]) {
+  for (const id of ["pause", "pause-replay", "standings", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
+    "hudtouch", "hudbuttons", "hudmanual", "settingspractice", "settingsstrategy", "settingsreview", "racehud-campicker", "metrics-gov", "metrics-car", "metrics-phys", "metrics-log"]) {
     assert.equal(SCREENS.find((s) => s.id === id)?.race, "live", id);
   }
-  for (const id of [...RACE_HUD_IDS, ...FINISH_IDS, "results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
+  for (const id of [...RACE_HUD_IDS, ...TT_IDS, ...FINISH_IDS, "watch-broadcast", "results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
   // A screen that builds a race goes through enterMonza and carries `live` or `tail`; none calls __apex.race itself.
   for (const s of SCREENS) {
     assert.ok(!String(s.open).includes("__apex.race("), `${s.id} calls __apex.race directly: use enterMonza`);
@@ -147,12 +148,12 @@ test("orderScreens groups the live race cells and runs the results tail last (#1
   assert.ok(kinds.slice(0, firstLive).every((k) => k === "survey"), kinds.join(","));
   assert.ok(kinds.slice(firstLive, firstTail).every((k) => k === "live"), kinds.join(","));
   assert.ok(kinds.slice(firstTail).every((k) => k === "tail"), kinds.join(","));
-  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, ...FINISH_IDS, "results", "resultsseason"]);
+  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, "racehud-pit-box", ...FINISH_IDS, "watch-broadcast", "results", "pause-tt", "resultsseason"]);
 });
 
 // A stub page that answers every call the race cells make and counts Monza builds.
 function stubRacePage() {
-  const st = { live: false, builds: 0, titleResets: 0, layerCloses: 0 };
+  const st = { live: false, builds: 0, ttBuilds: 0, titleResets: 0, layerCloses: 0 };
   const page = {
     st,
     async evaluate(fn, arg) {
@@ -162,6 +163,9 @@ function stubRacePage() {
       if (fn.name === "resetOverlays") { st.live = false; st.titleResets++; return { ok: true, closed: [], stuck: [], fallbackIds: [] }; }
       if (fn.name === "titleUsable") return true;
       if (src.includes("__apex.race(")) { st.builds++; st.live = true; return undefined; }
+      if (src.includes("__apex.tt(")) { st.ttBuilds++; st.live = true; return undefined; }
+      if (fn.name === "pressControl") return true;
+      if (fn.name === "driveIntoBox") return "box";
       if (src.includes("finishRace")) { st.live = false; return undefined; }
       if (src.includes("matchMedia")) return false;
       return undefined;
@@ -186,6 +190,7 @@ test("a sweep builds Monza once for the live group, then once per results tail c
   }
   // Before #13769: 11 builds (every live cell, results and resultsseason).
   assert.equal(page.st.builds, 3 + RACE_HUD_IDS.length + FINISH_IDS.length, "one shared live build, plus a fresh race for each racehud-* and ceremony-* tail cell, results and resultsseason");
+  assert.equal(page.st.ttBuilds, TT_IDS.length, "one Time Trial per TT cell");
   const live = orderScreens(SCREENS).filter((s) => s.race === "live").map((s) => s.id);
   assert.deepEqual(reused, live.slice(1), "every live cell after the first reuses the race; no tail cell does");
 });
@@ -319,6 +324,28 @@ test("closeRaceLayers shuts an open CAM picker, or refuses the reuse (#14311)", 
   } finally { Object.assign(globalThis, had); }
 });
 
+test("closeRaceLayers leaves the instant replay by its own exit, or refuses the reuse (#14742)", async () => {
+  const had = { window: globalThis.window, document: globalThis.document };
+  try {
+    for (const works of [true, false]) {
+      const dock = { hidden: false }, els = { "pm-replay-dock": dock };
+      if (works) els["pm-replay-exit"] = { click() { dock.hidden = true; } };
+      globalThis.window = {};
+      globalThis.document = { getElementById: (id) => els[id] || null, body: { classList: { contains: () => false } } };
+      const r = await closeRaceLayers();
+      assert.equal(r.ok, works);
+      if (works) assert.deepEqual(r.closed, ["pm-replay-dock:pm-replay-exit"]);
+      else assert.equal(r.stuck, "pm-replay-dock");
+    }
+  } finally { Object.assign(globalThis, had); }
+});
+
+test("racehud-pit-box throws when the car never stops in its box (#14742)", async () => {
+  const page = stubRacePage(), evaluate = page.evaluate.bind(page);
+  page.evaluate = async (fn, arg) => (fn.name === "driveIntoBox" ? "lane" : evaluate(fn, arg));
+  await assert.rejects(getScreen("racehud-pit-box").open(page), /never stopped in its box \(pit state lane\)/);
+});
+
 const SAVE_IDS = ["settingsfiles-load", "careerhub-hire", "career-slots-filled", "career-import", "career-ended",
   "careerhistory-filled", "careeroffers-preview"];
 
@@ -409,6 +436,90 @@ test("the designer's DELETE is armed once and the saved circuit leaves the store
     if (fails) await assert.rejects(cell.open(page), /timeout/); else await cell.open(page);
     assert.deepEqual(removed, ["custom-a"]);
   }
+});
+
+test("the SAME CIRCUIT prompt leaves no saved circuit, whichever answer closes it (#14743)", async () => {
+  const had = Object.fromEntries(["document", "TrackDesigner", "CustomTracks"].map((k) => [k, globalThis[k]]));
+  const node = () => ({ on: {}, addEventListener(type, fn) { this.on[type] = fn; } });
+  try {
+    for (const answer of [["td-label-keep", "click"], ["td-label-theirs", "click"], ["td-label-ask", "cancel"]]) {
+      const els = Object.fromEntries(["td-label-ask", "td-label-keep", "td-label-theirs"].map((id) => [id, node()])), store = new Set();
+      let opened = null;
+      globalThis.document = { getElementById: (id) => els[id] };
+      globalThis.CustomTracks = { sanitize: (d) => ({ ...d }), remove: (id) => store.delete(id) };
+      globalThis.TrackDesigner = { state: () => ({ design: { name: "MINE" } }), open(o) { opened = o; }, preview() {},
+        save() { if (opened) return { ok: false, reason: "ask" }; store.add("custom-a"); return { ok: true, id: "custom-a" }; } };
+      assert.deepEqual(askSameCircuit(), { id: "custom-a", ok: true, reason: "" });
+      assert.equal(opened.shared, true);
+      assert.notEqual(opened.design.name, "MINE");
+      store.add("custom-a");   // the answer's own save
+      els[answer[0]].on[answer[1]]();
+      assert.equal(store.size, 0, answer.join(" "));
+    }
+  } finally { Object.assign(globalThis, had); }
+  // A prompt that never came is an error, and the circuit still leaves the store.
+  for (const ok of [true, false]) {
+    const page = stubRacePage(), removed = [];
+    page.locator = () => ({ count: async () => 0 });
+    page.evaluate = async (fn, arg) => {
+      if (fn === askSameCircuit) return { id: "custom-a", ok, reason: ok ? "" : "not asked" };
+      if (String(fn).includes("CustomTracks.remove")) removed.push(arg);
+      return true;
+    };
+    const opened = getScreen("trackdesigner-label").open(page);
+    if (ok) await opened; else await assert.rejects(opened, /trackdesigner-label: not asked/);
+    assert.deepEqual(removed, ["custom-a"]);
+  }
+});
+
+test("the metrics cells keep the saved overlay picks and put them back once (#14743)", async () => {
+  const had = Object.fromEntries(["sessionStorage", "GameMetrics", "document"].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  const put = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  try {
+    const box = new Map(), m = { on: false, page: "car" };
+    put("sessionStorage", { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v), removeItem: (k) => box.delete(k) });
+    put("GameMetrics", { on: () => m.on, page: () => m.page, set(v) { m.on = v; }, setPage(v) { m.page = v; } });
+    restoreMetrics();
+    assert.deepEqual(m, { on: false, page: "car" }, "nothing noted, nothing touched");
+    for (const page of ["gov", "log"]) { keepMetrics(); m.on = true; m.page = page; }
+    restoreMetrics();
+    assert.deepEqual(m, { on: false, page: "car" });
+    m.on = true;
+    restoreMetrics();
+    assert.equal(m.on, true, "a later pick is not undone");
+    // A shot needs its own page's tab and rows.
+    const el = { hidden: false, getClientRects: () => [1], querySelector: (sel) => ({ getAttribute: () => String(sel.includes('"phys"')) }) };
+    put("document", { getElementById: (id) => (id === "game-metrics" ? el : { textContent: "slip 0.0" }) });
+    assert.equal(metricsShown(["phys", "slip"]), true);
+    assert.equal(metricsShown(["phys", "work"]), false);
+    assert.equal(metricsShown(["gov", "slip"]), false);
+    el.hidden = true;
+    assert.equal(metricsShown(["phys", "slip"]), false);
+  } finally { for (const [k, d] of Object.entries(had)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } }
+  // Every cell start puts them back, on the reuse path and on the title reset.
+  for (const raceUp of [true, false]) {
+    const page = stubRacePage(), evaluate = page.evaluate.bind(page);
+    let restored = 0;
+    page.st.live = raceUp;
+    page.evaluate = async (fn, arg) => { if (fn === restoreMetrics) restored++; return evaluate(fn, arg); };
+    assert.equal(await prepareCell(page, getScreen("pause"), { raceUp, base: "http://stub/" }), raceUp);
+    assert.equal(restored, 1);
+  }
+});
+
+test("watch-broadcast is launched from a race written in the catalog, one trace per car (#14743)", async () => {
+  const had = Object.fromEntries(["RealRace"].map((k) => [k, globalThis[k]]));
+  const page = stubRacePage(), evaluate = page.evaluate.bind(page);
+  let call = null;
+  try {
+    globalThis.RealRace = { launch(script, o) { call = { script, o }; } };
+    page.evaluate = async (fn, arg) => (String(fn).includes("RealRace.launch") ? fn(arg) : evaluate(fn, arg));
+    await getScreen("watch-broadcast").open(page);
+  } finally { Object.assign(globalThis, had); }
+  assert.equal(call.o.watch, true);
+  assert.deepEqual(Object.keys(call.o.traces.cars).map(Number).sort((a, b) => a - b), call.script.drivers.map((d) => d.num).sort((a, b) => a - b));
+  assert.ok(call.script.drivers.some((d) => d.num === call.script.fastest.num && d.code === call.o.seat));
+  assert.equal(page.st.builds, 0);
 });
 
 test("the arranger cell opens by Appearance's own Screen layouts tab and Arrange button (#13736 S7)", async () => {

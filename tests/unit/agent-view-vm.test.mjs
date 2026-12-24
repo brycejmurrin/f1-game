@@ -375,6 +375,18 @@ test("lateralM is relative to the player, not the centreline", async () => {
   lt(Math.abs(r.got - r.expected), 0.15);
 });
 
+test("go() refuses on the menu after quitToMenu — stale player and cars are not a live session (#14805)", async () => {
+  fresh();
+  await g.race("monza");
+  g.G.quitToMenu();
+  assert.equal(g.G.state, "menu");
+  assert.ok(g.G.player && g.G.cars.length > 0);
+  assert.equal(g.apex.go(), false);
+  assert.equal(g.G.state, "menu");
+  await g.race("monza");
+  assert.equal(g.apex.go(), "race");
+});
+
 // ── field() ──────────────────────────────────────────────────────────────────
 
 test("lists every car by position with second gaps, compactly", async () => {

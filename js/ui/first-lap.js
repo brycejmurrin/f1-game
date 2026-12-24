@@ -13,8 +13,11 @@ const FIRST_LAP = 16;                    // Onboard.FIRST_LAP
 const QUICK_TRACKS = ["monza", "spielberg", "red_bull_ring", "austria"];
 // Rows that only a player who has played before can have: any one makes this a returning visit.
 // The registry's progress and career rows (js/core/save-schema-registry.js EXACT_SECTIONS) plus the last session.
+// Legacy apex26.career is still a row; live saves are career.<flavour>.<0-2> (save-schema-registry.js).
 const RETURNING_KEYS = ["onboarded", "onboardRaces", "pitTaught", "circuitMastery", "learnMedals.v1", "ttMedals.v1", "seasonCfg",
   "customTracks", "career", "season", "badges", "daily.v1", "records", "lastSession"];
+const CAREER_SLOT_FLAVOURS = ["driver", "myteam"];
+const CAREER_SLOTS = 3;
 const MEDAL_LABEL = { platinum: "PLATINUM", gold: "GOLD", silver: "SILVER", bronze: "BRONZE", finisher: "FINISHER" };
 const TICK_MS = 200;
 const BAIL_TICKS = 50;                   // ~10 s on the title after the start settled, no race seen: it bailed or was quit
@@ -36,11 +39,23 @@ function isChallengeLink(loc) {
   const hash = (loc && loc.hash) || "", search = (loc && loc.search) || "";
   return /(?:^#|&)(?:ghost|share)=/.test(hash) || /[?&]go=/.test(search);
 }
+function rowPresent(v) {
+  return v != null && v !== 0 && v !== "" && !(typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length);
+}
 function isReturning(store) {
   for (const k of RETURNING_KEYS) {
     let v = null;
     try { v = store && store.get ? store.get(k, null) : null; } catch (_) { v = null; }
-    if (v != null && v !== 0 && v !== "" && !(typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length)) return true;
+    if (rowPresent(v)) return true;
+  }
+  if (store && store.get) {
+    try {
+      for (const f of CAREER_SLOT_FLAVOURS) {
+        for (let i = 0; i < CAREER_SLOTS; i++) {
+          if (rowPresent(store.get(`career.${f}.${i}`, null))) return true;
+        }
+      }
+    } catch (_) { /* storage refused */ }
   }
   return false;
 }

@@ -3465,6 +3465,23 @@ test("SAVE FILE: an unticked section is never written; the file loads back throu
   load.click();
   assert.equal(c.disk.get("apex26.volMusic"), "0.25");
 });
+test("SAVE FILE: the pressed button keeps focus while saving and ignores a second press (#14762)", async () => {
+  const urls = [];
+  const b = bootImportUI({ globals: { Blob, URL: { createObjectURL: (blob) => { urls.push(blob); return "blob:test"; }, revokeObjectURL() {} },
+    NativeDownload: { viable: () => false, isCancelled: () => false, saveBlob() {} } } });
+  const button = b.dom.byId("pm-file-save");
+  b.dom.byId("pm-file-save-career").checked = false;
+  button.focus();
+  const pending = button.onclick();
+  assert.equal(button.textContent, "DOWNLOAD BACKUP — SAVING…");
+  assert.ok(!button.disabled, "native disabled drops keyboard focus");
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  await button.onclick();
+  await pending;
+  assert.equal(urls.length, 1, "the second press saved nothing");
+  assert.equal(button.getAttribute("aria-disabled"), null);
+  assert.equal(b.dom.document.activeElement, button);
+});
 test("SAVE FILE: a ticked career section waits for the mirror snapshot, as SAVE CAREER FILE does (#8218)", async () => {
   const urls = [];
   const b = bootImportUI({ globals: { Blob, URL: { createObjectURL: (blob) => { urls.push(blob); return "blob:test"; }, revokeObjectURL() {} },
@@ -3568,4 +3585,31 @@ test("changing Saves & Data tabs dismisses the pending all-preferences reset", (
   b.dom.byId("pm-files-show-restore").click();
   assert.equal(Boolean(prompt()), false);
   assert.equal(b.reloads(), 0);
+});
+
+test("#14806: a garage file merges; keys the file omits stay on disk", () => {
+  const b = boot({
+    disk: {
+      "apex26.parts.mercedes": JSON.stringify({ wing: 1 }),
+      "apex26.parts.ferrari": JSON.stringify({ wing: 2 }),
+    },
+  });
+  const r = b.loadGarage({
+    format: "apex26-garage-v1",
+    garage: { "parts.mercedes": { wing: 9 } },
+  });
+  assert.equal(r.ok, true);
+  assert.deepEqual(JSON.parse(b.disk.get("apex26.parts.mercedes")), { wing: 9 });
+  assert.deepEqual(
+    JSON.parse(b.disk.get("apex26.parts.ferrari")),
+    { wing: 2 },
+    "a team the file omits is not cleared",
+  );
+});
+
+test("#14806: Saves and Data LOAD GARAGE FILE title does not say replace", () => {
+  const b = bootImportUI();
+  const title = b.dom.byId("pm-garage-load").title;
+  assert.doesNotMatch(title, /Replace/i);
+  assert.match(title, /Only keys in the file are written/);
 });

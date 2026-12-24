@@ -624,6 +624,12 @@
       "line": "assert.ok(gain(0.05) < 1.075 && gain(0.004) > 1.25, \"slow corners barely move, fast ones carry the wings\");",
       "to": 1.075,
       "reason": "Bryce's pick 1a, PR #14294 comment 7961256818: the 18.25 / 1.88 grip pair (#14132) gives +7.36 %"
+    },
+    {
+      "file": "tests/unit/physics-rows-vm.test.mjs",
+      "line": "const det = 0.828;   // monza's otDetectFrac (entry T11; no scenery shift)",
+      "to": 0.828,
+      "reason": "#14782: a lap position, not a tolerance: Monza's detection line moved from the 0.9 default to the FIA map's; overtake-mode.test.mjs pins it within 0.005"
     }
   ]
 }

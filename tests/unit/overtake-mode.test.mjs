@@ -100,6 +100,30 @@ test("authored detection fraction survives circuit normalization and keeps its f
   }
 });
 
+// #14782: the FIA 2026 event maps' Detection Lines as RACING-lap fractions. The
+// defs author them in the scenery frame, so this checks the built position.
+test("detection lines sit where the FIA event maps put them", () => {
+  const tracks = buildContext();
+  const ctx = tracks._vmContext;
+  const file = "js/race/overtake-mode.js";
+  const mode = vm.runInContext(src(file) + "\n;OvertakeMode", ctx, { filename: absSrc(file) });
+  const at = (id) => {
+    const built = tracks.buildCenterline(tracks.LIST.find((def) => def.id === id), { line: false });
+    return mode.detectS(built) / built.total;
+  };
+  const FIA = {
+    baku: 0.678, interlagos: 0.746, monza: 0.828, catalunya: 0.858, singapore: 0.861,
+    monaco: 0.847, hungaroring: 0.870, shanghai: 0.881, spa: 0.944, suzuka: 0.943,
+  };
+  const bad = [];
+  for (const [id, f] of Object.entries(FIA)) {
+    const got = at(id);
+    if (!(Math.abs(got - f) <= 0.005)) bad.push(`${id}: ${got.toFixed(4)}, FIA ${f}`);
+  }
+  assert.deepEqual(bad, []);
+  assert.equal(at("silverstone"), 0.9, "a circuit with no override keeps the default");
+});
+
 test("the traffic search and the allowance share one detection-line lookup", () => {
   let lookups = 0;
   class CountedWeakMap extends WeakMap {

@@ -578,3 +578,38 @@ test("an armed slot's aria-label says it is waiting; Esc restores the binding la
   assert.equal(again.attrs["aria-label"], before, "render() rebuilt the chip with the binding label");
   assert.equal(again.attrs["aria-pressed"], undefined);
 });
+
+test("RESET hands its focus to the table it disables itself beside; a failed reset keeps it (#14761)", () => {
+  const { Input, $, sb, fire } = bootUi(true);
+  fakePad(sb, fire);
+  const press = (id) => { $(id).focus(); $(id).onclick(); return sb.document.activeElement; };
+  for (const [dev, set, list] of [
+    ["pm-keys", () => Input.setKeyBinding("boost", 0, "KeyG"), Input.keyBindings],
+    ["pm-pad", () => Input.setPadBinding("boost", 0, 11), Input.padBindings],
+  ]) {
+    set();
+    const at = press(`${dev}-reset`);
+    assert.equal($(`${dev}-reset`).disabled, true, `${dev}: RESET disabled itself`);
+    assert.ok(at === slotOf($(dev), list().at(-1).id, 0), `${dev}: focus is on the last row's live chip`);
+    assert.equal(at.disabled, false);
+  }
+  // A tap that never focused RESET (iOS Safari) moves no focus.
+  const elsewhere = $("elsewhere");
+  Input.setKeyBinding("boost", 0, "KeyG");
+  elsewhere.focus();
+  $("pm-keys-reset").onclick();
+  assert.ok(sb.document.activeElement === elsewhere);
+
+  const disk = {};
+  const r = bootSavedController(disk);
+  fakePad(r.sb, r.fire, "Wheel");
+  r.Input.poll();
+  r.Input.setPadBinding("camera", 0, 19);
+  fakePad(r.sb, r.fire, "Pad");   // swapped, not polled yet: the reset is refused
+  const before = plain(disk);
+  r.$("pm-pad-reset").focus();
+  r.$("pm-pad-reset").onclick();
+  assert.deepEqual(disk, before, "the reset was refused: nothing changed");
+  assert.equal(r.$("pm-pad-reset").disabled, false);
+  assert.ok(r.sb.document.activeElement === r.$("pm-pad-reset"), "a failed reset leaves focus on RESET");
+});

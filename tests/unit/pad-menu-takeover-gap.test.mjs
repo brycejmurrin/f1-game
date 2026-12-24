@@ -283,3 +283,24 @@ test("#10296 m1 with no UiLayers global a held direction seeds once and waits fo
   now += 450; menu.poll(pad);
   assert.equal(downs(), 2, "past the delay the held direction repeats");
 });
+
+test("#14759 LT/RT page the open lesson, and the parent page with no lesson", () => {
+  const { h, inner, controls, frame, press } = frameRig();
+  const rect = (top) => () => ({ top: top - inner.scrollingElement.scrollTop, bottom: top + 20 - inner.scrollingElement.scrollTop });
+  let y = 0;
+  inner.scrollingElement = { clientHeight: 200, scrollHeight: 475, get scrollTop() { return y; }, set scrollTop(v) { y = Math.max(0, Math.min(275, v)); } };
+  controls.forEach((c, i) => { c.getBoundingClientRect = rect(i * 100); });
+  controls[0].focus();
+  const outer = h.dispatched.length;
+  press(7);
+  assert.equal(y, 180, "RT is just under a screenful");
+  assert.equal(inner.activeElement, controls[2], "focus travels onto the page in view");
+  press(7); press(7);
+  assert.equal(y, 275, "the end of the text is reachable");
+  press(6); press(6);
+  assert.equal(y, 0);
+  assert.equal(h.dispatched.length, outer, "the page behind the lesson never pages");
+  frame.contentDocument = null;
+  press(7);
+  assert.equal(h.dispatched.at(-1).key, "PageDown");
+});

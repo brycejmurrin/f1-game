@@ -326,6 +326,30 @@ test("the real derived local-shower preview counts from lap 1 without arming rac
   assert.equal(grid.events[0].lap, 1, "an explicit grid lap retains the live lap offset");
 });
 
+test("#14764: a local shower with no tyre event is still forecast as rain while it lasts", () => {
+  // Every cell RainCells draws, from a dry and a wet start, through the arc WeatherArc arms (its own wetIn).
+  const G = { raceWeather: "dry", raceLaps: 10, lapsTarget: 10, track: { total: 5793 }, simSeed: () => 1, raceRound: 0, netPlay: { active: () => false } };
+  const wa = weatherArc(G);
+  wa.changeable = true;
+  let bare = 0;
+  for (const from of ["dry", "wet"]) for (const to of ["wet", "rain", "storm"]) for (let dur = 120; dur < 420; dur += 7) {
+    if (from === to) continue;
+    G.raceWeather = from; wa.arc = null; wa.endChangeable(true); G.raceWeather = from; wa.plan = { to, dur };
+    const a = wa.startChangeable(0);
+    if (!a.cell) continue;
+    for (const t of [0, 10, dur / 2, a.cell.life - 1]) {
+      const f = F.compute({ arc: { ...a, t }, lapS: 90 }), at = `${from}->${to} ${dur} s at ${t}`;
+      assert.doesNotMatch(f.text, /No rain expected|no change expected/, at);
+      if (f.events.length) continue;
+      bare++;
+      assert.equal(f.text, `Local shower — ${from === "wet" ? "heavier rain" : "rain"} on part of the lap`, at);
+    }
+    // Once it has passed it is not forecast any more.
+    assert.doesNotMatch(F.compute({ arc: { ...a, t: a.cell.life + 1 }, lapS: 90 }).text, /shower/);
+  }
+  assert.ok(bare > 50, "the sweep met showers with no tyre event: " + bare);
+});
+
 test("#11262 B3: a re-targeted local arc (w0s, no cell) times its events off the LAP MEAN WeatherArc walks", () => {
   // startArc's w0 IS the lap mean of w0s, and the ramp is affine in w0 — so the scalar mirror is exact while every
   // segment moves one way. A "wet" target splits them: soaked segments dry (τ_dry) while damp ones wet (τ_wet).

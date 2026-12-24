@@ -1209,7 +1209,7 @@ function create(G) {
     restoreOptionsTitle.textContent = "Restore individual sections";
     restoreOptions.append(restoreOptionsTitle, settingsLoad,
       groupHead("GARAGE FILE"),
-      loadBtn("pm-garage-load", "LOAD GARAGE FILE", "Replace garage data only. Settings and career saves are kept.",
+      loadBtn("pm-garage-load", "LOAD GARAGE FILE", "Read an apex26-garage file back in. Only keys in the file are written; other garage builds stay. Settings and career saves are kept.",
         (obj) => SaveFile.applyDoor("garage", obj), "THE GARAGE"),
       groupHead("CAREER FILE"),
       loadBtn("pm-career-load", "LOAD CAREER FILE", "Replace career slots only, with protection against changes made after confirmation.",

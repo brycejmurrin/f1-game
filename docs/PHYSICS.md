@@ -350,12 +350,13 @@ so it inherits DRS's safety restrictions; active aero inherits none of them.
 B7.2.3(c); `js/race/overtake-mode.js`). One DETECTION LINE per circuit — 90 % of
 the lap from the timing line unless the circuit def sets `otDetectFrac` (authored
 like every frac-keyed table, so it goes through `TrackSpace.sceneryFrac` and
-honours `def._sceneryShift`). A car under 1 s behind the car ahead ON THE ROAD
-when it crosses that line is EARNED (`c.otEarned`); at the next timing line (the
-lap counter ticking) it is GRANTED an allowance for that one
-lap (`c.otE`), which lapses unspent at the next line. Granting on the timing line
-is the GAME'S SIMPLIFICATION: the regulation's Activation Line is set per circuit
-(B7.2.1(b)(ix); the event notes put it at e.g. Monza T11, Spa 130 m after T19).
+honours `def._sceneryShift`; ten circuits set it from the FIA 2026 event maps).
+A car under 1 s behind the car ahead ON THE ROAD when it crosses that line is
+EARNED (`c.otEarned`); at the next timing line (the lap counter ticking) it is
+GRANTED an allowance for that one lap (`c.otE`), which lapses unspent at the
+next line. Granting on the timing line is the GAME'S SIMPLIFICATION: the
+regulation's Activation Line is set per circuit (B7.2.1(b)(ix); the event notes
+put it at e.g. Monza T11, Spa 130 m after T19).
 Energy: `c.energy` is the
 battery as 0..1 of the Energy Store's 4 MJ window (`ES_MJ`), so the 0.5 MJ
 (`OT_MJ`) allowance is 0.125 of the same unit — held SEPARATELY (it is an extra
@@ -1090,16 +1091,25 @@ restart.
 Sporting B5.13.4(c) sends "LAPPED CARS MAY NOW OVERTAKE" so cars the leader
 has lapped can pass the field and rejoin at the back of the queue. After the
 Safety Car has been out long enough for the train to form, `RaceControl`
-opens that window: a car a lap down is released from `holdCap`, runs
+opens that window: a car a lap down (at least one track length behind the
+leader by progress; the lap counter alone differs for the whole field each time
+the leader crosses the line) is released from `holdCap`, runs
 `UNLAP_PACE` through `scQueueFrac`, and lead-lap cars look past lapped cars
-so the queue stays closed. Classification stays a lap down; the unlap only
-puts the lapped cars at the back. The procedure is seed-reproducible and
+so the queue stays closed. Once it has passed the leader it is a queueing car
+again: it runs the catch-up cap round to the back of the train. The message
+goes out only when a running car is lapped. Classification stays a lap down;
+the unlap only puts the lapped cars at the back. The procedure is seed-reproducible and
 runs only with CAUTIONS on (`RACE SETTINGS › CAUTIONS`).
 
 **The restart is a skill.** After "SAFETY CAR IN THIS LAP", a leading player
 sets pace inside a band until the control line (`scQueueFrac` raises the
 leader cap to the top of that band). An AI leader draws the punch-it point
-from the race seed, as a fraction of the ~15 s cue at SC pace. Tyres cool at SC pace through the existing
+from the race seed, as a fraction of the ~15 s cue at SC pace. **The field may
+follow the leader once it goes:** until then a follower keeps the queue cap;
+after it, a follower's cap is at least the leader's pace (an AI leader's
+cap, or a leading player's actual speed, inside `SC_PACE`..`RESTART_HI`), so
+the gap does not open for free. `holdCap` still stops an AI car passing before
+the flag drops. Tyres cool at SC pace through the existing
 `js/physics/tyre-model.js` thermal step; weaving adds modest heat for the
 player and the AI, and the engineer calls "TYRES COOLING, WEAVE".
 Networked races follow the host: the CAUTION snapshot carries `endCued` and

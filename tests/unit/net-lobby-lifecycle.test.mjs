@@ -8,6 +8,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 
 const SOURCE = await readFile(new URL("../../js/net/lobby.js", import.meta.url), "utf8");
 const LOBBY_CODES = await readFile(new URL("../../js/net/lobby-codes.js", import.meta.url), "utf8");
@@ -994,7 +995,7 @@ test("modsFromProfile falls back to the factory setup when the declared parts ex
 // ── the camera never outlives the step that opened it ───────────────────────
 // X on a sub-step while in a room kept the room (right) but never called
 // stopScan() (wrong); INVITE ANOTHER had the same hole.
-async function connectedHost(extra = {}) {
+async function connectedHost({ prepare, ...extra } = {}) {
   const made = [];
   const scanners = [];
   const h = harness(Object.assign({
@@ -1010,6 +1011,7 @@ async function connectedHost(extra = {}) {
     };
     return t;
   });
+  if (prepare) prepare(h);
   h.lobby.wire();
   await h.lobby.host();
   h.lobby.watchForOpen();
@@ -4381,5 +4383,74 @@ test("#10474 row 2: a startRace that throws with the lobby still up leaves START
     assert.equal(h.status.textContent, "Could not start the race: build exploded");
     assert.equal(quits, 0, "the visible room stays up");
     assert.equal(start.disabled, false, "START is pressable again for a retry");
+  } finally { h.lobby.cancel(); }
+});
+
+// #14762: renderRoom() replaces every roster row, so a focused CODES MATCH / Remove
+// button was destroyed. mini-dom nodes stand in for the parts focus depends on.
+function focusableRoom(h) {
+  const dom = makeDom(), doc = h.context.document, isFrag = new WeakSet();
+  const make = (tag) => {
+    const el = dom.makeElement(tag), append = el.appendChild;
+    el.appendChild = (c) => { if (isFrag.has(c)) c.children.splice(0).forEach(append); else append(c); return c; };
+    return el;
+  };
+  doc.createElement = make;
+  doc.createDocumentFragment = () => { const f = make("frag"); isFrag.add(f); return f; };
+  // As a browser: a removed node is not the active element.
+  Object.defineProperty(doc, "activeElement", { get: () => (dom.document.activeElement?.isConnected ? dom.document.activeElement : dom.body) });
+  for (const id of ["vs-roster", "vs-ready", "vs-edit-car", "vs-race-summary"]) {
+    const el = make(id === "vs-roster" ? "ul" : "button");
+    el.id = id; dom.body.appendChild(el); h.elements.set(id, el);
+  }
+}
+
+test("a roster repaint keeps focus on the same player's button, else on READY (#14762)", async () => {
+  const { h, made } = await connectedHost({ prepare: focusableRoom,
+    rendezvous: { usingPrivateRelay: () => false, verifyFor: async () => "1234" } });
+  const doc = h.context.document, roster = h.elements.get("vs-roster"), ready = h.elements.get("vs-ready");
+  const buttons = (kind) => roster.querySelectorAll("button").filter((b) => b.dataset[kind] != null);
+  try {
+    await h.lobby.inviteAnother();
+    await h.lobby.host();
+    h.lobby.watchForOpen();
+    for (let i = 0; i < 40 && made.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(made.length, 2);
+    made[0].deliver("hello", { team: "beta", driver: 0 });
+    made[1].deliver("hello", { team: "beta", driver: 1 });
+    assert.equal(buttons("rosterRemove").length, 2);
+    assert.equal(buttons("verifyConfirm").length, 2);
+
+    const [first, second] = buttons("rosterRemove");
+    const [confirm1] = buttons("verifyConfirm");
+    second.focus();
+    made[0].deliver("ready", { ready: true, revision: 0 });      // another player's change repaints the room
+    assert.equal(second.isConnected, false, "the row really was rebuilt");
+    assert.equal(doc.activeElement.dataset.rosterRemove, second.dataset.rosterRemove);
+
+    // The first player's CODES MATCH goes, so every later button moves up one place: still the same player.
+    confirm1.dispatchEvent({ type: "click" });
+    assert.equal(buttons("verifyConfirm").length, 1);
+    assert.equal(doc.activeElement.dataset.rosterRemove, second.dataset.rosterRemove);
+
+    // A CODES MATCH that survives another player's change keeps focus too.
+    buttons("verifyConfirm")[0].focus();
+    made[0].deliver("ready", { ready: false, revision: 0 });
+    assert.equal(doc.activeElement.dataset.verifyConfirm, second.dataset.rosterRemove);
+
+    // The player's own press removes the pressed button: READY, never a Remove button.
+    const confirm2 = buttons("verifyConfirm")[0];
+    confirm2.focus(); confirm2.dispatchEvent({ type: "click" });
+    assert.equal(doc.activeElement, ready);
+
+    // Remove goes disabled while the guest is being evicted: not a usable home for focus.
+    const remove = buttons("rosterRemove").find((b) => b.dataset.rosterRemove === first.dataset.rosterRemove);
+    remove.focus(); remove.dispatchEvent({ type: "click" });
+    assert.equal(doc.activeElement, ready);
+
+    // Focus outside the roster is left alone.
+    const car = h.elements.get("vs-edit-car");
+    car.focus(); h.lobby.roomChanged("car");
+    assert.equal(doc.activeElement, car);
   } finally { h.lobby.cancel(); }
 });

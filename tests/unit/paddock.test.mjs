@@ -140,6 +140,19 @@ test("a platform close with no CLOSE press also strips the invite", async () => 
   assert.equal(h.ctx.location.hash, "");
 });
 
+test("gamepad B's cancel event closes the sheet and strips the invite, as CLOSE does (#14760)", async () => {
+  const h = sheet();
+  h.setHash("#paddock=" + h.Paddock.encodeLink("abc12", "Club").code);
+  await h.consume();
+  const dlg = h.byId("paddock-sheet");
+  let closed = 0, prevented = 0;
+  dlg.close = () => { closed++; };
+  assert.equal(dlg.hidden, false);
+  dlg.dispatchEvent({ type: "cancel", preventDefault: () => { prevented++; } });
+  assert.deepEqual([dlg.hidden, closed, prevented], [true, 1, 1]);
+  assert.equal(h.ctx.location.hash, "");
+});
+
 test("joining strips the invite and stores the full name; a failed JOIN keeps it", async () => {
   const h = sheet();
   const hash = "#paddock=" + encodeURIComponent(h.Paddock.encodeLink("abc12", LONG).code);
@@ -321,9 +334,69 @@ test("a good import says so on the repainted dialog, under the button; a bad one
   before.value = "nope"; button(h, "IMPORT RESULT CODE").click();
   assert.equal(line().textContent, "That code is incomplete or invalid.");
   assert.equal(area(), before);
+  line().textContent = "";
+  before.value = c.link; button(h, "IMPORT RESULT CODE").click();
+  assert.equal(line().textContent, "That code is incomplete or invalid.", "an invite is not a result code");
   before.value = h.Paddock.encodeResult({ day: "1970-01-01", leagueId, memberId: "00rs", memberName: "Yan", time: 75, medal: "gold", ghostHash: "aa" }).code;
   button(h, "IMPORT RESULT CODE").click();
   assert.notEqual(area(), before, "the dialog was repainted");
   assert.ok(painted(h).includes("Table updated."));
   assert.equal(line().textContent, "Table updated.");
+});
+
+test("CREATE, JOIN and IMPORT leave focus on a control of the repainted dialog (#14760)", () => {
+  const focused = (h) => {
+    const el = h.ctx.document.activeElement;
+    assert.ok(el && h.byId("paddock-sheet").contains(el), "focus is inside the dialog");
+    return el.textContent;
+  };
+  const press = (h, label) => { const b = button(h, label); b.focus(); b.click(); assert.notEqual(h.ctx.document.activeElement, b); };
+
+  /** Ids scrolled into view, on elements made from now on. */
+  const scrolls = (h) => {
+    const ids = [], make = h.ctx.document.createElement;
+    h.ctx.document.createElement = (tag) => { const el = make(tag); el.scrollIntoView = () => { ids.push(el.id); }; return el; };
+    return ids;
+  };
+
+  const c = created();
+  assert.equal(focused(c.h), "COPY INVITE LINK");
+
+  const joined = sheet(), joinScrolls = scrolls(joined);
+  joined.Paddock.Ui.open({ store: joined.store }, { stageInvite: joined.Paddock.decode(joined.Paddock.encodeLink("abc12", "Zed Club").code) });
+  joined.byId("paddock-display-name").value = "Zoe";
+  press(joined, "JOIN FROM LINK");
+  assert.equal(focused(joined), "COPY INVITE LINK");
+  assert.equal(statusText(joined), "Joined Zed Club.");
+  assert.deepEqual(joinScrolls, ["paddock-status"], "the status line above the focused button is in view");
+
+  const h = c.h, importScrolls = scrolls(h), leagueId = h.Paddock.decode(c.link).leagueId;
+  h.byId("paddock-sheet").children.find((el) => el.tagName === "TEXTAREA").value =
+    h.Paddock.encodeResult({ day: "1970-01-01", leagueId, memberId: "00rs", memberName: "Yan", time: 75, medal: "gold", ghostHash: "aa" }).code;
+  press(h, "IMPORT RESULT CODE");
+  assert.equal(focused(h), "IMPORT RESULT CODE");
+  assert.equal(h.byId("paddock-import-status").textContent, "Table updated.");
+  assert.deepEqual(importScrolls, []);
+});
+
+test("each kind of refused link shows its message, and its hash is still removed (#14810)", async () => {
+  const stranger = harness().Paddock.encodeResult({ day: "2026-12-18", leagueId: "zzzz9", memberId: "00rs", memberName: "Yan", time: 75, medal: "gold", ghostHash: "aa" }).code;
+  const bad = "That code is incomplete or invalid.";
+  for (const [hash, want] of [
+    ["APXP1.r.2026121", bad],              // a result cut short
+    ["APXP0.l.", bad],                     // an invite cut short
+    ["%E0%A4%A", bad],                     // broken URL encoding
+    [encodeURIComponent(stranger), "Join that league first: open its invite link."],
+  ]) {
+    const h = sheet(), said = [];
+    h.setHash("#paddock=" + hash);
+    await h.Paddock.Ui.consumeLink({ store: h.store, announce: (...a) => said.push(a) }, () => true);
+    assert.deepEqual(said, [[want, 4, "warning"]], hash);
+    assert.equal(h.ctx.location.hash, "", hash);
+  }
+  const h = sheet(), said = [];
+  h.setHash("#paddock=" + h.Paddock.encodeLink("abc12", "Club").code);
+  await h.Paddock.Ui.consumeLink({ store: h.store, announce: (...a) => said.push(a) }, () => true);
+  assert.deepEqual(said, [], "an invite opens the sheet and announces nothing");
+  assert.equal(h.byId("paddock-sheet").hidden, false);
 });

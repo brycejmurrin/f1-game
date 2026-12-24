@@ -163,6 +163,8 @@ async function awaitGarageThenCard(page) {
         goText: go ? go.textContent : null,
         visibilityState: document.visibilityState,
         hasFocus: document.hasFocus(),
+        // This file's own page is not the fixture's, so apex-logs never attaches: carry the game's release reason here.
+        released: Log.records({ limit: 400 }).filter((r) => /^intro released/.test(r.msg)).slice(-2).map((r) => `${Math.round(r.t)}ms ${r.msg}`),
       };
     });
     throw new Error((e && e.message) + " snapshot=" + JSON.stringify({
@@ -385,6 +387,10 @@ test.describe("garage-out before race/session card", () => {
       try { Object.defineProperty(document, "hidden", { configurable: true, get: () => false }); } catch (_) { /* sealed */ }
     });
     await page.waitForFunction(() => window.__apex && window.__apex.info().state === "menu", null, { polling: 100, timeout: 60_000 });
+    // #14597: on CI's software raster quitToMenu (afterEach) defers its tail by a frame and a task, and that tail's
+    // setFlow("gp") + season reload changes entrySettings(). This launch has no menu taps before it, so it could beat the
+    // tail: the intro then went stale and released to the menu. No player can (a GPU runs the tail inside the quit).
+    await page.waitForFunction(() => typeof MenuTeardown === "undefined" || !MenuTeardown.quitRenderHold(), null, { polling: 50, timeout: 30_000 });
     await armTimeline(page);
     // The hub's jumpIn() passes exactly these options; a fixture script stands in for the network fetch.
     await page.evaluate(() => {

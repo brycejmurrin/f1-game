@@ -17,6 +17,17 @@ const PostFxOpts = (function () {
     } catch (_) { return fallback; }
   }
   const state = { ssao: read("ssao", defaultSsao()), godrays: read("godrays", true) };
+  const FOREIGN_KEYS = new Set(["gfxSsao", "gfxGodrays", "debris"]);
+  function reloadFromStore() {
+    state.ssao = read("ssao", defaultSsao());
+    state.godrays = read("godrays", true);
+  }
+  if (store.subscribe) {
+    store.subscribe((change) => {
+      if (!change || !change.foreign) return;
+      if (change.clear || (change.key && FOREIGN_KEYS.has(change.key))) reloadFromStore();
+    });
+  }
 
   function set(which, want) {
     if (!(which in KEYS)) return false;

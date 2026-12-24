@@ -217,7 +217,8 @@ const ApexLobby = (function () {
   }
 
   function hooks(G, deps) {
-    const { raceOrder } = deps;
+    const { raceOrder, standingsOrder } = deps;
+    const sortStandings = (cars) => (standingsOrder ? standingsOrder(cars) : raceOrder(cars));
 
     return {
 // fieldLaps() — every car's lap log: [{id, code, name, team, lap, best, last,
@@ -239,12 +240,9 @@ fieldLaps() {
 // order: flagged cars by laps then clock, runners by progress, retirements.
 classification() {
     if (!G.track || !G.cars.length) return null;
-    const cars = G.cars, final = G.state === "results" && cars.every((c) => c.finPos > 0);
-    const byProg = (a, b) => (b.prog || 0) - (a.prog || 0);
-    const order = final ? cars.slice().sort((a, b) => a.finPos - b.finPos)
-      : cars.filter((c) => c.finished && !c.retired && !c.dsq).sort(RaceControl.finishOrder)
-        .concat(cars.filter((c) => !c.finished && !c.retired && !c.dsq).sort(byProg),
-                cars.filter((c) => c.retired && !c.dsq).sort(byProg), cars.filter((c) => c.dsq));
+    const cars = G.cars;
+    const order = sortStandings(cars);
+    const final = G.state === "results" && cars.every((c) => c.finPos > 0);
     const done = (c) => Math.max(0, (c.lap || 0) - 1);
     const clock = (c) => (c.finished && Number.isFinite(c.finishT) ? RaceControl.classifiedT(c) : null);
     const lead = order[0];
@@ -295,7 +293,7 @@ lapHistory() {
   },
 timing() {
     if (!G.player || !G.track) return null;
-    const sorted = raceOrder(G.cars);
+    const sorted = sortStandings(G.cars);
     const pi = sorted.findIndex((c) => c.isPlayer);
     const ahead  = pi > 0               ? sorted[pi - 1] : null;
     const behind = pi < sorted.length - 1 ? sorted[pi + 1] : null;
@@ -318,7 +316,7 @@ timing() {
   },
 fieldState() {
     if (!G.track || !G.cars.length) return null;
-    const sorted = raceOrder(G.cars);
+    const sorted = sortStandings(G.cars);
     const leader = sorted[0];
     return sorted.map((c, pos) => ({
       pos:      pos + 1,

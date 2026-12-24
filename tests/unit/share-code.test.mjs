@@ -342,7 +342,7 @@ test("continueHint never offers yesterday's daily", () => {
 // liveries lost 33–40 for good and the shared one (appended last) was cut too, while the
 // pick pointed at it and the toast said "Livery loaded". At the cap it now refuses whole.
 test("a livery code never trims the player's customs; at the cap it refuses honestly", async () => {
-  const { ShareCode, store, location } = harness();
+  const { ShareCode, store, location, writes } = harness();
   const mine = Array.from({ length: 40 }, (_, i) => ({ id: "c" + i, c1: [1, 0, 0], c2: [0, 0, 1] }));
   store.set("livery.custom.ferrari", mine);
   store.set("livery.ferrari", "c3");
@@ -363,6 +363,8 @@ test("a livery code never trims the player's customs; at the cap it refuses hone
   assert.equal(notices[0].ok, false);
   assert.doesNotMatch(notices[0].msg, /Livery loaded/);
   assert.match(notices[0].msg, /not added .*32-livery limit/);
+  assert.equal(writes.length, 0, "#14806: refused apply keeps #share= for retry");
+  assert.match(location.hash, /^#share=/);
 
   // Under the cap: the shared livery is stored AND selected; re-sharing it replaces in place.
   store.set("livery.custom.ferrari", mine.slice(0, 10));

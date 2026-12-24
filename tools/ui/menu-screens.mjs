@@ -50,6 +50,7 @@ export async function enterMonza(p, timeout = 40000, laps = null) {
   if (!live) await p.evaluate(async (n) => { await window.__apex.race("monza", null, null, { grid: window.__mmGrid || "tier", laps: n }); }, laps);
   await p.waitForFunction(() => window.__apex.info().track === "monza", null, { polling: 100, timeout });
   await p.evaluate(restoreCamera);
+  await p.evaluate(restoreMetrics);
   return !live;
 }
 
@@ -61,6 +62,17 @@ async function enterRunningMonza(p, laps = null) {
   if (await p.evaluate(rotateGateUp)) throw new Error("the rotate-to-landscape gate holds the race paused in this viewport");
 }
 
+// TIME TRIAL at Monza, its own build every time: the player alone, dropped in on a flying lap. The drop-in snapshot
+// (#pm-retry-lap reads it) is taken as the clock starts, so `state === "race"` is the wait.
+async function enterTimeTrial(p, timeout = 40000) {
+  await p.evaluate(async () => { await window.__apex.tt("monza", "day"); });
+  if (await p.evaluate(rotateGateUp)) throw new Error("the rotate-to-landscape gate holds the time trial paused in this viewport");
+  await p.waitForFunction(() => { const i = window.__apex.info(); return i.track === "monza" && i.state === "race"; },
+    null, { polling: 100, timeout });
+  await p.evaluate(restoreCamera);
+  await p.evaluate(restoreMetrics);
+}
+
 // A CAMERA TUNER tab is a real camera pick, saved and kept across races. keepCamera() notes the camera before the first
 // tab cell changes it; enterMonza puts it back for every later race cell. sessionStorage: a reset may reload the page.
 function keepCamera() {
@@ -69,6 +81,19 @@ function keepCamera() {
 function restoreCamera() {
   const was = sessionStorage.getItem("mmCamera");
   if (was && window.__apex.camera().mode !== was) window.__apex.camera(was);
+}
+
+// The metrics overlay's ON and PAGE are saved picks too (#14743 M2): keepMetrics() notes them before the first cell
+// changes them, restoreMetrics() puts them back for every later race cell and at every prepareCell.
+export function keepMetrics() {
+  if (!sessionStorage.getItem("mmMetrics")) sessionStorage.setItem("mmMetrics", JSON.stringify([GameMetrics.on(), GameMetrics.page()]));
+}
+export function restoreMetrics() {
+  const was = sessionStorage.getItem("mmMetrics");
+  if (!was) return;
+  const [on, page] = JSON.parse(was);
+  GameMetrics.set(on); GameMetrics.setPage(page);
+  sessionStorage.removeItem("mmMetrics");
 }
 
 // THE PLAYER'S PAUSE DOOR (#13925 m1): the HUD's own pause button (#pausebtn,
@@ -647,6 +672,32 @@ async function openCircuitDelete(p) {
   } finally { await p.evaluate((id) => { CustomTracks.remove(id); }, saved.id); }
 }
 
+/** In-page: save the open design, reopen it as a friend's copy under another name and save that: SAME CIRCUIT asks.
+ *  Both answers and Escape save again when the reset closes the prompt, so each is followed by its own removal. */
+export function askSameCircuit() {
+  const D = TrackDesigner, mine = D.save(false);
+  if (!mine || !mine.ok) return { ok: false, reason: "the design was not saved: " + ((mine && mine.reason) || "no answer") };
+  const out = { id: mine.id, ok: false, reason: "" };
+  D.open({ design: Object.assign(CustomTracks.sanitize(D.state().design), { name: "HARBOUR RING", country: "Italy" }), shared: true });
+  D.preview();
+  const again = D.save(false), dlg = document.getElementById("td-label-ask");
+  if (!dlg || again.reason !== "ask") return { ...out, reason: "the shared copy was not asked about: " + (again.reason || "saved") };
+  const drop = () => { CustomTracks.remove(mine.id); };
+  for (const id of ["td-label-keep", "td-label-theirs"]) document.getElementById(id).addEventListener("click", drop);
+  dlg.addEventListener("cancel", drop);
+  return { ...out, ok: true };
+}
+
+async function openSameCircuit(p) {
+  await openDesigner(p, "design");
+  const asked = await p.evaluate(askSameCircuit);
+  try {
+    if (!asked.ok) throw new Error("trackdesigner-label: " + asked.reason);
+    await p.waitForSelector("#td-label-ask[open]", { timeout: 15000 });
+    await settle(p);
+  } finally { if (asked.id) await p.evaluate((id) => { CustomTracks.remove(id); }, asked.id); }
+}
+
 // PLACE YOUR CAR's rows, on screen: #14390 folds the group into a closed <details>; before that it is a plain section.
 async function openStudioCarGroup(p) {
   const shut = await p.evaluate(() => { const d = document.getElementById("ps-group-car"); return !!d && d.tagName === "DETAILS" && !d.open; });
@@ -698,6 +749,69 @@ const RACE_HUD = [
     { then: () => { window.__apex.setTimeOfDay("night"); }, scene: 5, canvas: true }],
 ];
 
+// Stopped in the player's own box in Time Trial, where WORK ON CAR and END SESSION both show (#14742 M1). Dropped at the
+// box's approach and steered in, as tests/specs/garage-close-one-click.spec.js drives it.
+const inPitBox = () => ["hud-work", "hud-end-session"].every((id) => {
+  const b = document.getElementById(id);
+  return !b.hidden && b.getClientRects().length > 0;
+}) && window.__apex.pit().state === "box";
+function driveIntoBox() {
+  const A = window.__apex, total = A.info().total;
+  A.go(); A.tyres({ level: "real" });
+  const pit = A.pit();
+  const f = ((A.physState().s + pit.boxM - pit.atM - 18) / total + 1) % 1;
+  A.jump(f, 2.5, 0);
+  const lane = A.pit().laneX;
+  A.jump(f, 2.5, lane); A.pit({ arm: true });
+  for (let i = 0; i < 60 * 12 && A.pit().state !== "box"; i++) {
+    const at = A.pit(), car = A.physState(), near = at.atM >= at.boxM - 3;
+    A.aim(0);
+    A.setInput({ steer: Math.max(-1, Math.min(1, (lane - car.x) * 0.5)), throttle: !near && car.speed < 5, brake: near && car.speed > 0.2 });
+    A.step(1 / 60, 1);
+  }
+  A.clearInput(); A.snapCam();
+  return A.pit().state;
+}
+async function openPitBox(p) {
+  await enterTimeTrial(p);
+  await p.evaluate(restoreControls);
+  await hudFitted(p);
+  const state = await p.evaluate(driveIntoBox);
+  if (state !== "box") throw new Error(`the car never stopped in its box (pit state ${state})`);
+  await p.waitForFunction(inPitBox, null, { polling: 50, timeout: 15000 });
+  // The stop runs about 2 s of race time, less than the HUD fit takes for the two new buttons: hold the race at once. A
+  // held race ticks no HUD, but picking a camera refreshes it, so picking the current one again and again runs the fit.
+  await p.evaluate(() => { window.__apex.freeze(true); });
+  await p.waitForFunction(() => {
+    const A = window.__apex, s = A.hudFitSettled();
+    if (s.ok === false || s.settled) return true;
+    if (!s.settleTimer) A.camera(A.camera().mode);
+    return false;
+  }, null, { polling: 100, timeout: 30000 });
+  await settle(p);
+}
+
+// INSTANT REPLAY is offered after 3 s of recorded frames. The recorder samples the live loop at 30 Hz, one row a frame at
+// most, and __apex.step does not feed it: wait for enough drawn frames AND enough race time, whichever is slower.
+async function openPauseReplay(p) {
+  await enterRunningMonza(p);
+  await p.evaluate(() => {
+    const A = window.__apex;
+    A.go(); A.jump(0.5, 0, 0); A.snapCam();
+    const i = A.info();
+    window.__mmReplay = { ticks: i.liveTicks + 100, t: A.timing().raceT + 3.5 };
+  });
+  await p.waitForFunction(() => { const i = window.__apex.info(), w = window.__mmReplay; return i.liveTicks >= w.ticks && window.__apex.timing().raceT >= w.t; },
+    null, { polling: 100, timeout: 60000 });
+  await openPause(p);
+  await p.waitForFunction(() => !document.getElementById("pm-replay").hidden, null, { polling: 100, timeout: 5000 });
+  await tapInPage(p, "pm-replay");
+  await p.waitForFunction(() => { const d = document.getElementById("pm-replay-dock"); return !!d && !d.hidden && d.getClientRects().length > 0; },
+    null, { polling: 100, timeout: 15000 });
+  await tapInPage(p, "pm-replay-play");   // hold the clip: a playing one moves its slider and clock under the shot
+  await settle(p);
+}
+
 // The player's retirement and the three post-flag beats (#14311): each is its own root over a finished or running race.
 // A beat advances on wall time (parc 8 s, podium 6.5 s): `shown` is asked again before the shot, so a late one throws.
 const rootUp = (sel) => {
@@ -713,6 +827,55 @@ const FINISH = [
   beatRow("parc", "parc fermé", "parcFerme"),
   beatRow("podium", "podium", "podium"),
 ];
+
+// WATCH (#14743 M1): the TV tower, the viewer card and the fastest-lap card exist only in a replay. A four-car race written
+// here, as tests/specs/real-race.spec.js does, so nothing is fetched. Every car has a trace and runs at 50 m/s.
+const WATCH_CARS = [[63, "RUS", "George RUSSELL", "Mercedes", "mercedes", "MEDIUM"], [16, "LEC", "Charles LECLERC", "Ferrari", "ferrari", "SOFT"],
+  [3, "VER", "Max VERSTAPPEN", "Red Bull Racing", "redbull", "HARD"], [18, "STR", "Lance STROLL", "Aston Martin", "astonmartin", "SOFT"]];
+const WATCH_SCRIPT = {
+  v: 1, source: "archive", sessionKey: 1, meetingKey: 1, year: 2026, name: "Azerbaijan Grand Prix", session: "Race",
+  circuit: "Baku", country: "Azerbaijan", trackId: "baku", dateStart: "2026-09-26T11:00:00+00:00", tod: "day", weather: "dry", laps: 6,
+  drivers: WATCH_CARS.map(([num, code, name, team, teamId, c], i) => ({ num, code, name, team, teamId, grid: i + 1, pos: i + 1, lapsDone: 6,
+    dnf: false, laps: [112, 109, 108.9, 108.8, 108.7, 108.6].map((t) => t + i / 2), stints: [{ c, from: 1, to: 6 }], pits: [] })),
+  cautions: [], fastest: { num: 16, t: -5 },
+};
+const watchUp = () => ["bc-tower", "bc-viewer", "tvg-fastest"].every((id) => {
+  const el = document.getElementById(id);
+  return !!el && !el.hidden && el.getClientRects().length > 0 && el.textContent.trim() !== "";
+});
+async function openWatch(p) {
+  await p.evaluate(restoreMetrics);
+  await p.evaluate((script) => {
+    const t = Array.from({ length: 1211 }, (_, i) => i / 2 - 5);
+    const cars = Object.fromEntries(script.drivers.map((d, i) => [d.num,
+      { t, prog: t.map((s) => -14 - 8 * i + 50 * Math.max(0, s)), x: t.map(() => i % 2) }]));
+    RealRace.launch(script, { seat: "LEC", watch: true, camera: "heli", traces: { frame: "track", cars } });
+  }, WATCH_SCRIPT);
+  await p.waitForFunction(() => { const i = window.__apex.info(); return i.track === "baku" && i.state !== "menu"; }, null, { polling: 100, timeout: 60000 });
+  await p.evaluate(() => { window.__apex.go(); });
+  await p.waitForFunction(watchUp, null, { polling: 50, timeout: 30000 });
+  await settle(p);
+}
+
+// One page of the live metrics overlay: [page, label, a row only that page prints].
+const METRICS_PAGES = [["gov", "performance", "work"], ["car", "timing", "ERS"], ["phys", "grip and forces", "slip"], ["log", "event log", "level"]];
+/** In-page: the overlay is on screen, with this page's tab pressed and this page's rows under it. */
+export function metricsShown([page, word]) {
+  const el = document.getElementById("game-metrics");
+  return !!el && !el.hidden && el.getClientRects().length > 0
+    && el.querySelector(`button[data-page="${page}"]`)?.getAttribute("aria-pressed") === "true"
+    && document.getElementById("game-metrics-body").textContent.includes(word);
+}
+async function openMetrics(p, page, word) {
+  await enterRunningMonza(p);
+  await p.evaluate(keepMetrics);
+  await p.evaluate((name) => {
+    window.__apex.go(); window.__apex.jump(0.2, 45); window.__apex.snapCam();
+    GameMetrics.setPage(name); GameMetrics.set(true);
+  }, page);
+  await p.waitForFunction(metricsShown, [page, word], { polling: 100, timeout: 30000 });
+  await settle(p);
+}
 
 // The live cells hudtouch, hudbuttons and hudmanual pick steering and gears in SETTINGS, and the choice outlives their race.
 // keepControls() notes the page's own picks before the first change; restoreControls() puts them back for a race HUD cell.
@@ -944,8 +1107,10 @@ export const SCREENS = [
   // Before the results cells, so a flag, a wet track or a night sky that outlived its race would show there.
   ...RACE_HUD.map(([id, name, setup, shown, extra]) => ({ id, race: "tail", canvas: !!extra.canvas, name: "In-race HUD — " + name,
     root: "#hud", shown, shownArg: extra.want ?? null, open: async (p) => { await openRaceHud(p, setup, shown, extra); } })),
+  { id: "racehud-pit-box", race: "tail", name: "In-race HUD — stopped in the pit box", root: "#hud", shown: inPitBox, open: openPitBox },
   ...FINISH.map(([id, name, setup, shown, extra]) => ({ id, race: "tail", name: "End of the race — " + name,
     root: extra.want, shown, shownArg: extra.want, open: async (p) => { await openRaceHud(p, setup, shown, extra); } })),
+  { id: "watch-broadcast", race: "tail", name: "Watch — race broadcast", root: "#hud", shown: watchUp, open: openWatch },
   { id: "results", race: "tail", name: "Results", root: "#results", open: async (p) => {
       await enterMonza(p);
       await p.evaluate(() => { window.__apex.go(); window.__apex.setLap(3); window.__apex.finishRace(); });
@@ -954,6 +1119,13 @@ export const SCREENS = [
       await enterMonza(p);
       await p.evaluate(() => { window.__apex.go(); window.__apex.jump(0.2, 40); });
       await openPause(p);
+      await settle(p); } },
+  { id: "pause-replay", race: "live", name: "Pause — instant replay dock", root: "#pm-replay-dock", open: openPauseReplay },
+  { id: "pause-tt", race: "tail", name: "Pause menu — Time Trial", root: "#pausemenu", open: async (p) => {
+      await enterTimeTrial(p);
+      await openPause(p);
+      await p.waitForFunction(() => { const b = document.getElementById("pm-retry-lap"); return !!b && !b.hidden && !b.disabled && b.getClientRects().length > 0; },
+        null, { polling: 100, timeout: 15000 });
       await settle(p); } },
   // APEX_SURVEY_HUD fixture — no race / scenery warm (Wave 3 UI Survey).
   { id: "hud", race: true, name: "Survey HUD (no race)", root: "#hud", open: async (p) => {
@@ -1290,6 +1462,9 @@ export const SCREENS = [
         .some((b) => b.getClientRects().length > 0), null, { polling: 100, timeout: 15000 });
       await settle(p); } },
 
+  ...METRICS_PAGES.map(([page, label, word]) => ({ id: "metrics-" + page, race: "live", name: "Metrics overlay — " + label,
+    root: "#game-metrics", shown: metricsShown, shownArg: [page, word], open: (p) => openMetrics(p, page, word) })),
+
   ...LIGHTING_GROUPS.map((slug) => ({ id: "lightingtuner-" + slug, race: "live", view: "#lt-tab-" + slug,
     name: "Lighting tuner — " + slug.replace(/-/g, " "), root: "#lighting", open: (p) => openLightingTuner(p, slug) })),
 
@@ -1314,6 +1489,7 @@ export const SCREENS = [
     name: "Track designer — " + label, root: "#trackdesigner", open: (p) => openDesigner(p, pane) })),
   { id: "trackdesigner-scenery", view: "#td-scenery-panel-themes", name: "Track designer — scenery", root: "#trackdesigner", open: openDesignerScenery },
   { id: "trackdesigner-delete", view: "#td-pane-library", name: "Track designer — delete a circuit", root: "#trackdesigner", open: openCircuitDelete },
+  { id: "trackdesigner-label", name: "Track designer — same circuit", root: "#td-label-ask", open: openSameCircuit },
   { id: "settingsappearance-arrange", name: "Screen arranger — pause menu", root: "#screen-arranger", open: openArranger },
   // canvas: the photo is a picture the DOM hash cannot see.
   { id: "photostudio-review", canvas: true, view: "#ps-group-photo", name: "Photo Studio — your photo", root: "#photo-studio", open: openPhotoReview },

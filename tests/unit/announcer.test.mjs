@@ -115,6 +115,20 @@ test("\"Bahrain GP\" is SPOKEN as a Grand Prix, not as two letters", () => {
   assert.ok(!/\bGP\b/.test(RV.speakable(line)), RV.speakable(line));
 });
 
+test("a classic circuit on the current calendar is not called an archive one (#14755)", () => {
+  // Zandvoort carries `classic` (off the 24-round list) yet is a round of the default 2026 calendar.
+  const { A: An, G, context } = load();
+  const an = An.create(G);
+  const read = (id) => an.scriptFor(info({ track: { id, name: id, lengthKm: 4.5, classic: true } }), 0).join(" ");
+  const archive = /A circuit from the archive/;
+  assert.match(read("zandvoort"), archive, "no SeasonCal loaded: the flag decides");
+  context.SeasonCal = { list: () => ["monza", "zandvoort", "catalunya", "sepang"].map((id) => ({ id })) };
+  for (const id of ["zandvoort", "catalunya", "sepang"]) assert.doesNotMatch(read(id), archive, id);
+  assert.match(read("imola"), archive, "a classic off the calendar keeps the line");
+  context.SeasonCal = { list() { throw new Error("not ready"); } };
+  assert.match(read("zandvoort"), archive, "a throwing calendar leaves the flag to decide");
+});
+
 test("an ALL-CAPS circuit name is title-cased for the printed script, multi-word ones included", () => {
   // Cosmetic only — speakable() lowercases it either way — but the flyby
   // editor PRINTS this, and "This is MONZA" reads as a placeholder there.
@@ -1977,4 +1991,89 @@ test("a recorded real Sprint read says the sprint and composes in every shipped 
     const clips = JSON.parse(read("assets/voice/" + id + ".json")).clips;
     assert.ok(vp.compose(spoken, (k) => Object.hasOwn(clips, k)), id + " composes the sprint closing");
   }
+});
+
+// #14757 m1: the announcer holds its own duck for as long as a read is live, whichever voice reads it.
+function duckLog(ctx) {
+  const log = [];
+  ctx.GameAudio = { setRadioDuck: (on, src) => { if (src === "announcer") log.push(on); } };
+  return log;
+}
+
+test("#14757 a synthesised read ducks from its first line to its end, on error and on stop()", () => {
+  const { A: Ann, G, synth, context } = load();
+  const log = duckLog(context), a = Ann.create(G);
+  a.preview(info());
+  assert.deepEqual(log, [true], "ducked as the read starts");
+  const lines = a.scriptFor(info()).length;
+  assert.ok(lines > 1);
+  for (let i = 0; i < lines - 1; i++) finishLine(synth);
+  assert.deepEqual(log, [true], "held between lines, with no pump");
+  finishLine(synth);
+  assert.equal(a.speaking(), false);
+  assert.deepEqual(log, [true, false], "released at the natural end");
+
+  a.preview(info());
+  synth.calls.filter((c) => c.m === "speak").at(-1).u.onerror({ error: "interrupted" });
+  assert.deepEqual(log.slice(2), [true, false], "released when the engine cuts the read");
+
+  a.preview(info());
+  a.stop(); a.stop();
+  assert.deepEqual(log.slice(4), [true, false], "released once by stop()");
+
+  synth.speak = () => { throw new Error("refused"); };
+  assert.equal(a.preview(info()), false);
+  assert.deepEqual(log.slice(6), [true, false], "a throwing speak() leaves nothing ducked");
+});
+
+test("#14757 a recorded read ducks from its first clip to its end, on error and on stop()", async () => {
+  const clock = fakeClock(), spoken = [];
+  let accept = true, load = () => Promise.resolve(true);
+  const G = { soundOn: true, paused: false, radio: { recordedVoice: () => "bella", volume: () => 0.8, pack: {
+    load: () => load(), stop() {}, plan: () => ({ secs: 1 }),
+    speak: (_id, text, options) => { if (!accept) return false; spoken.push({ text, options }); return true; },
+  } } };
+  const sb = vm.createContext({ RadioVoice: GATE, Promise, Date: clock.Date, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, document: { hidden: false } });
+  const log = [];
+  vm.runInContext(read("js/audio/announcer-recorded.js"), sb, { filename: absSrc("js/audio/announcer-recorded.js") });
+  let on = false;   // Announcer's own hold: it forwards changes only
+  const a = sb.RecordedAnnouncer.create(G, (v) => { if (v !== on) log.push(on = v); });
+  const start = async () => { a.play(["Welcome", "Let's go racing"], 0, false); for (let i = 0; i < 4; i++) await Promise.resolve(); clock.tick(0); };
+
+  a.play(["Welcome", "Let's go racing"], 0, false);
+  assert.deepEqual(log, [], "a pack still loading ducks nothing");
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+  clock.tick(0);
+  assert.deepEqual(log, [true], "ducked with the first clip");
+  spoken.at(-1).options.onEnd(); clock.tick(250);
+  assert.equal(spoken.length, 2);
+  assert.deepEqual(log, [true], "held between clips");
+  spoken.at(-1).options.onEnd(); clock.tick(250);
+  assert.equal(a.speaking(), false);
+  assert.deepEqual(log, [true, false], "released at the natural end");
+
+  await start(); a.stop(); a.stop();
+  assert.deepEqual(log.slice(2), [true, false], "released once by stop()");
+
+  await start(); accept = false;
+  spoken.at(-1).options.onEnd(); clock.tick(250);
+  assert.equal(a.speaking(), false);
+  assert.deepEqual(log.slice(4), [true, false], "released when the next clip is refused");
+
+  load = () => Promise.reject(new Error("offline"));
+  await start();
+  assert.equal(a.speaking(), false);
+  assert.deepEqual(log.slice(6), [], "a failed load never ducked");
+});
+
+test("#14757 Announcer hands the recorded voice the same GameAudio hold", async () => {
+  const b = recordedCaptions(), log = duckLog(b.context);
+  const ann = b.A.create(b.G);
+  assert.equal(ann.sample(), true);
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+  b.clock.tick(0);
+  assert.equal(b.spoken.length, 1);
+  assert.deepEqual(log, [true]);
+  ann.stop();
+  assert.deepEqual(log, [true, false]);
 });

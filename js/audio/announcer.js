@@ -98,7 +98,10 @@ var Announcer = (function () {
     // The audible gate is RadioVoice.audioOn(G) (#7934 member 7): stored setting AND mixer.
     const synth = typeof window !== "undefined" && window.speechSynthesis;
     const Utter = typeof window !== "undefined" && window.SpeechSynthesisUtterance;
-    const recorded = typeof RecordedAnnouncer !== "undefined" ? RecordedAnnouncer.create(G) : null;
+    // Music and effects dip while either voice reads: the announcer's own hold, beside the radio's (#14757).
+    let ducked = false;
+    const duck = (on) => { if (ducked !== on) GameAudio.setRadioDuck(ducked = on, CHANNEL); };
+    const recorded = typeof RecordedAnnouncer !== "undefined" ? RecordedAnnouncer.create(G, duck) : null;
     const recordedOn = () => G.radio && (G.radio.recordedOn ? G.radio.recordedOn("announcer")
       : G.radio.announcerPackOn ? G.radio.announcerPackOn() : G.radio.packOn && G.radio.packOn());
     if (!(synth && typeof Utter === "function") && !(recorded && G.radio && G.radio.pack)) {
@@ -106,6 +109,8 @@ var Announcer = (function () {
       return inert();
     }
     let speaking = null;
+    // The one writer of `speaking`, so the duck cannot outlive the read (#14757).
+    function setSpeaking(u) { speaking = u; duck(!!u); }
     /* THE CHAIN'S IDENTITY. The script is spoken one LINE per utterance (see
      * speak), so a cancelled read has a queued onend that would otherwise wake
      * up and carry on talking over whatever replaced it. Bumped by stop(), and
@@ -132,7 +137,7 @@ var Announcer = (function () {
       if (recorded) recorded.stop();
       wrapGen++;               // a wrap-up still waiting for the radio is retired too
       generation++;            // before cancel(): a queued onend must already see itself as stale
-      const owned = !!speaking; speaking = null;
+      const owned = !!speaking; setSpeaking(null);
       if (owned) try { synth.cancel(); } catch (e) { /* already ended */ }
       captionDone();
     }
@@ -178,7 +183,10 @@ var Announcer = (function () {
           if (Number.isFinite(lo) && Number.isFinite(hi)) relief = hi - lo;
         }
       } catch (_) { relief = 0; }
-      const out = Object.assign({}, info, { turns, relief, recorded: !!(recorded && recordedOn()) });
+      // A `classic` def can be a round of the current calendar (Zandvoort, #14755): the picker's rule.
+      let onCalendar = false;
+      try { onCalendar = typeof SeasonCal !== "undefined" && SeasonCal.list().some((c) => c.id === t.id); } catch (_) { /* the flag decides */ }
+      const out = Object.assign({}, info, { turns, relief, onCalendar, recorded: !!(recorded && recordedOn()) });
       try { Object.assign(out, storyFor(out)); } catch (e) { Log.info("audio", "Announcer story skipped"); }
       return out;
     }
@@ -380,7 +388,7 @@ var Announcer = (function () {
       let i = 0, held = false;
       const next = () => {
         if (gen !== generation || held) return false;      // a newer read, or stop(), owns the synth now
-        if (i >= parts.length) { speaking = null; clearTimeout(budget); budget = null; captionDone(); return false; }   // #10912 G189: a finished read clears its caption
+        if (i >= parts.length) { setSpeaking(null); clearTimeout(budget); budget = null; captionDone(); return false; }   // #10912 G189: a finished read clears its caption
         const wait = i === parts.length - 1 && landAt ? landAt - Date.now() : 0;
         // `held` also swallows a second onend/onerror for the line before —
         // one hold, one cue, however noisy the engine's events are.
@@ -412,7 +420,7 @@ var Announcer = (function () {
           settled = true;
           const why = e && e.error;
           if (why === "interrupted" || why === "canceled") {
-            speaking = null; generation++;
+            setSpeaking(null); generation++;
             captionDone();   // as stop() does
             return;
           }
@@ -420,10 +428,10 @@ var Announcer = (function () {
           caption(false);
           next();
         };
-        speaking = u;
+        setSpeaking(u);
         try { synth.speak(u); } catch (e) {
           Log.info("audio", "Announcer speak failed");
-          if (!settled && gen === generation) { settled = true; speaking = null; captionDone(); caption(false); }
+          if (!settled && gen === generation) { settled = true; setSpeaking(null); captionDone(); caption(false); }
           return false;
         }
         if (!settled && gen === generation) caption(true);

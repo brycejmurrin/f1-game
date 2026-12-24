@@ -20,6 +20,7 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
@@ -283,4 +284,57 @@ test("recorded announcer clips stop on the pause card too", async () => {
   await flush();
   assert.equal(ann.speaking(), false, "pause card stops the recorded pack");
   assert.ok(packStops.includes("intro"), "intro channel is stopped");
+});
+
+// #14757 m2: a VS FRIEND race steps on under the pause card. setPaused stops the engine and the rain;
+// the car's own one-shots must stay silent with them, and come back on RESUME.
+test("a VS FRIEND race under the pause card makes no shift, contact, brake-cue or pit-gun sound", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", storage: { lineBrakeCue: "on" } });
+  try {
+    const G = g.G, A = g.apex;
+    await g.race("monza");
+    A.headless(true); A.go();
+    G.netPlay.active = () => true;
+    G.soundOn = true;
+    const GA = vm.runInContext("GameAudio", g.ctx), heard = {};
+    for (const k of ["shift", "collision", "brakeCue", "pitGun", "startRain"]) {
+      const f = GA[k]; heard[k] = 0;
+      GA[k] = function (...a) { if (k !== "brakeCue" || a[0] > 0) heard[k]++;   // urgency 0 is "no cue"
+        return f && f.apply(this, a); };
+    }
+    const clear = () => { for (const k in heard) heard[k] = 0; };
+    const P = () => G.player;
+    const step = (n = 1) => A.act({ steer: 0, throttle: false, brake: true }, 1 / 60, n);
+    const provoke = () => {
+      A.reset(0, 70, 0); step(); P().gear = 2; step(3);                         // the automatic box catches up
+      A.rivals([{ dProg: 0.3, dx: 1.2, speed: 70 }]); P().collideT = 0; step(3);   // a rival leans on the car
+      A.rivals([]);
+      pit("box"); step(); pit("out"); step(); pit(null); step();
+    };
+    // Hold pitState against PitLane, which clears it on a car away from its box; null hands it back.
+    function pit(v) {
+      Object.defineProperty(P(), "pitState", v ? { get: () => v, set() {}, configurable: true, enumerable: true }
+        : { value: "none", writable: true, configurable: true, enumerable: true });
+    }
+    vm.runInContext("DrivingLine", g.ctx).cue = () => 0.8;   // the ribbon's profile needs a drawn frame; the urgency is not under test
+    G.cmd.pause(false, "test"); clear();
+    provoke();
+    const live = { ...heard };
+    for (const k of ["shift", "collision", "brakeCue", "pitGun"]) assert.ok(live[k] > 0, `live, ${k} sounds: ${JSON.stringify(live)}`);
+
+    G.cmd.pause(true, "test");
+    assert.equal(G.paused, true);
+    clear(); provoke();
+    assert.deepEqual(heard, { shift: 0, collision: 0, brakeCue: 0, pitGun: 0, startRain: 0 }, "paused: silent");
+
+    pit("box"); step();
+    G.raceWeather = "rain";
+    G.cmd.pause(false, "test");
+    assert.equal(heard.startRain, 1, "rain that began under the card is heard on RESUME");
+    clear(); step(2);
+    assert.equal(heard.pitGun, 0, "a stop begun under the card fires no late guns");
+    pit(null); step(); clear(); provoke();
+    assert.ok(heard.shift > 0 && heard.collision > 0 && heard.pitGun > 0, `heard again after RESUME: ${JSON.stringify(heard)}`);
+  } finally { g.close(); }
 });

@@ -1,5 +1,38 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-24 — PR (cursor/overlay-sectors-order-go-14805): #14805 standingsOrder, go guard, overlay sectors
+
+`js/agent/agentview.js lines` 2369 → **2388** (+19). Deliberate raise past the absorb: `standingsOrder()` for post-flag `field()` / `world()` classification parity.
+`js/agent/apex.js codeLines` 1659 → **1661** (+2). Deliberate raise past the absorb: `standingsOrder` wiring and `go()` menu guard (#14805).
+`js/agent/apex.js lines` 2384 → **2386** (+2). Deliberate raise past the absorb: same.
+`(tree) eagerCodeBytes` 4074979 → **4075014** (+35). Deliberate raise past the absorb: agentview + apex lobby/publisher edits.
+`(tree) typeofGuards` 2375 → **2376** (+1). Deliberate raise past the absorb: `RaceControl` guard in `standingsOrder`.
+Fragment: `ratchets.d/cursor--overlay-sectors-order-go-14805.json`.
+## 2026-12-24 — PR #<n> (cursor/share-firstlap-garage-wording-14806-d932): #14806 hash-retention and garage merge tests
+
+`(tree) assertPins` 8929 → **8931** (+2). Deliberate raise past the absorb: refused #share= retention and garage merge/title pins (#14806).
+`(tree) assertPinsAll` 11616 → **11619** (+3). Deliberate raise past the absorb: same three tests plus slotted-career returning case.
+`(tree) eagerCodeBytes` 4074996 → **4075063** (+67). Deliberate raise past the absorb: first-lap career slot scan for returning detection.
+Fragment: `ratchets.d/cursor--share-firstlap-garage-wording-14806-d932.json`.
+## 2026-12-24 — PR (cursor/recover-redflag-leftover-load-14644): #14644 vertLoad/kerbGripSm RESETS rows and VM pins
+
+`(tree) eagerCodeBytes` 4074996 → **4075016** (+20). Deliberate raise past the absorb: RESETS row edits and #14644 VM regression tests in `car-fields-lifetimes-vm.test.mjs`.
+Fragment: `ratchets.d/cursor--recover-redflag-leftover-load-14644.json`.
+
+## 2026-12-24 — PR #<n> (cursor/cross-tab-settings-sync-14807): store-cross-tab #14807 foreign-write UI harness
+
+`(tree) eagerCodeBytes` 4074979 → **4077393** (+2414). Deliberate raise past the absorb: five VM-backed foreign-write regression cases in `tests/unit/store-cross-tab.test.mjs` for appearance, a11y, pause, captions and post-fx opts (#14807).
+`(tree) typeofGuards` 2375 → **2376** (+1). Deliberate raise past the absorb: the same harness loads five UI modules in isolated contexts.
+`(tree) vmSrcLoads` 593 → **594** (+1). Deliberate raise past the absorb: one additional attributed module load in the new tests.
+Fragment: `ratchets.d/cursor--cross-tab-settings-sync-14807.json`.
+
+## 2026-12-24 — PR #<n> (cursor/cross-tab-settings-sync-14807): store-cross-tab #14807 foreign-write UI harness
+
+`(tree) eagerCodeBytes` 4074979 → **4077393** (+2414). Deliberate raise past the absorb: five VM-backed foreign-write regression cases in `tests/unit/store-cross-tab.test.mjs` for appearance, a11y, pause, captions and post-fx opts (#14807).
+`(tree) typeofGuards` 2375 → **2376** (+1). Deliberate raise past the absorb: the same harness loads five UI modules in isolated contexts.
+`(tree) vmSrcLoads` 593 → **594** (+1). Deliberate raise past the absorb: one additional attributed module load in the new tests.
+Fragment: `ratchets.d/cursor--cross-tab-settings-sync-14807.json`.
+
 ## 2026-12-24 — PR (cursor/career-backup-null-slots-14609-3a33): #14609 save-file-read null-slot regression pins
 
 `(tree) assertPins` 8925 → **8926** (+1). Deliberate raise past the absorb: regression tests for EXPORT ALL null career rows (#14609).

@@ -35,6 +35,7 @@ import {
   seedOwnerProfile,
   settle,
   monzaLive,
+  restoreMetrics,
 } from "./menu-screens.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -99,6 +100,9 @@ export const ARCHIVE_NAMES = Object.freeze({
   "cameratuner-comfort": "camera-tuner-comfort", "trackdesigner-scenery": "track-designer-scenery",
   "trackdesigner-delete": "track-designer-delete", "career-ended": "career-ended",
   "career-import": "career-import",
+  "racehud-pit-box": "race-hud-pit-box", "pause-replay": "pause-replay", "pause-tt": "pause-time-trial",
+  "watch-broadcast": "watch-broadcast", "metrics-gov": "metrics-gov", "metrics-car": "metrics-car", "metrics-phys": "metrics-phys",
+  "metrics-log": "metrics-log", "trackdesigner-label": "track-designer-label",
 });
 // Archive shots no SCREENS entry opens yet: listed in the plan so the gap is visible, never silently dropped.
 export const ARCHIVE_UNMAPPED = Object.freeze(["pause-quit-confirm"]);
@@ -344,6 +348,10 @@ export async function closeRaceLayers() {
     return pred();
   };
   const closed = [];
+  // The instant-replay dock is outside the layer stack too: its own BACK TO PAUSE, then the pause card below.
+  const dock = document.getElementById("pm-replay-dock");
+  if (dock && !dock.hidden && press("pm-replay-exit") && await until(() => dock.hidden, 5000)) closed.push("pm-replay-dock:pm-replay-exit");
+  if (dock && !dock.hidden) return { ok: false, stuck: "pm-replay-dock", closed };
   for (let i = 0; i < 12; i++) {
     const layer = top();
     if (!layer || layer.id === "overlay" || layer.id === "hud") break;
@@ -373,6 +381,7 @@ export async function closeRaceLayers() {
  * a layer would not close, the full reset to the title. Returns true on a reuse.
  */
 export async function prepareCell(page, screen, { raceUp = false, base, hideGame = true, lang = null } = {}) {
+  await page.evaluate(restoreMetrics).catch(() => {});   // the overlay is no layer: neither path below closes it
   // Only a `live` cell reuses: a `tail` cell finishes the race, and one finished after
   // ten cells of running paints a different classification (lap times, HIGHLIGHTS)
   // than the fresh race its baseline was captured on — so it builds its own.

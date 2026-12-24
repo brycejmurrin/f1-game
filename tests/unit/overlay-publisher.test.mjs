@@ -93,6 +93,17 @@ test("the tower clears outside a session: menus get no rows, race and results ke
   assert.equal(rows("race"), 4); assert.equal(rows("count"), 4); assert.equal(rows("results"), 4);
 });
 
+test("sector times clear outside a session: menus get empty cells, race shows them again (#14805)", () => {
+  const { Pub, Feed } = load();
+  const sectors = { last: [25.104, 28.471, 23.992], bests: [25.1, 28.2, 23.7], fieldBest: [25.0, 28.2, 23.7] };
+  const frame = (state) => Feed.frame(Pub.input({ field: FIELD, info: { state }, teams: TEAMS, sectors }));
+  const menuCells = frame("menu").sectors.last;
+  assert.equal(menuCells.length, 3);
+  for (const cell of menuCells) assert.equal(cell.value, null);
+  assert.equal(frame("menu").sectors.idx, -1);
+  assert.deepEqual(j(frame("race").sectors.last.map((s) => s.value)), [25.104, 28.471, 23.992]);
+});
+
 test("no battle scan outside a session: the menus' leftover cars give battle null (#10642 O4)", () => {
   const { Pub, Feed } = load();
   assert.ok(FIELD.positions.length > 0);

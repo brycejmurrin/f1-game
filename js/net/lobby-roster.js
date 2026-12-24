@@ -67,6 +67,20 @@ const LobbyRoster = (function () {
     if (node) el.appendChild(node);
   }
 
+  // A repaint destroys the focused CODES MATCH / Remove button (#14762). Call before it;
+  // the returned restore() focuses the SAME PLAYER's same button, else the first usable
+  // fallback. By player, never by index: that could land on another player's Remove.
+  function holdFocus(list) {
+    const a = document.activeElement;
+    if (!a || !list.contains || !list.contains(a)) return () => {};
+    const kind = a.dataset.rosterRemove != null ? "rosterRemove" : "verifyConfirm", id = a.dataset[kind];
+    return (fallbacks) => {
+      const same = [...list.querySelectorAll("button")].filter((b) => id != null && b.dataset[kind] === id);
+      const t = same.concat(fallbacks).find(Dom.focusUsable);
+      if (t) Dom.focusQuiet(t);
+    };
+  }
+
   function summaryRow(label, value) {
     const row = document.createElement("div");
     const dt = document.createElement("dt");
@@ -265,7 +279,7 @@ const LobbyRoster = (function () {
     return { move: firstFreeSeat(teams, isReal, onCustom ? null : mine.team, blocked) };
   }
 
-  return { TEAM_OF, span, replace, summaryRow, rosterSeatRow,
+  return { TEAM_OF, span, replace, holdFocus, summaryRow, rosterSeatRow,
     cleanHello, cleanCodeProfile, heldSeat, peerSeats, firstFreeSeat, seatMove, withLivery, paintField, verifyButton,
     _test: Object.freeze({ packLivery, peerPaint }) };
 })();

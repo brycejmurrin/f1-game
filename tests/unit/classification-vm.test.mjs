@@ -385,3 +385,45 @@ test("after the flag a finished car's rank follows the classification, not its c
     assert.ok(early.finishT < late.finishT && early.rank < late.rank, "the earlier finisher holds the better rank");
   } finally { game.close(); }
 });
+
+test("after the flag field() and player hooks match classification(), not coast progress (#14805)", async () => {
+  const game = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const a = game.apex, G = game.G;
+    a.headless(true);
+    await game.race("monza", "day", "dry", { laps: 3 });
+    const p = G.player, L = G.track.total;
+    const [early, late] = G.cars.filter((c) => !c.human);
+    for (const c of G.cars) if (c !== p && c !== early && c !== late) a.retire(G.cars.indexOf(c));
+    game.step(2);
+    const place = (c, s, lap, v, x) => Object.assign(c, { lap, s, _prevS: s, prog: lap * L - (L - s), speed: v, x });
+    place(early, L - 20, 3, 40, -4);
+    place(late, L - 60, 3, 85, 4);
+    a.jump((L - 900) / L, 60, 0); p.lap = 3; p._prevS = p.s; p.prog = 3 * L - 900;
+    a.setInput({ throttle: true, steer: 0 });
+    const byClassPos = () => {
+      const cls = a.classification();
+      return new Map(cls.rows.map((r) => [r.id, r.pos]));
+    };
+    const assertStandings = () => {
+      const want = byClassPos();
+      const field = a.field();
+      assert.notEqual(field.ok, false);
+      for (const row of field.positions) {
+        assert.equal(row.pos, want.get(row.id), `field id=${row.id}`);
+      }
+      const ppos = want.get(G.cars.indexOf(p));
+      assert.equal(a.timing().pos, ppos);
+      assert.equal(a.world().ego.pos, ppos);
+      assert.equal(a.obs().posInField, ppos);
+    };
+    let checks = 0;
+    for (let i = 0; i < 60 * 8 && G.state === "race" && !p.finished; i++) {
+      game.step(1);
+      if (!(early.finished && late.finished)) continue;
+      assertStandings();
+      checks++;
+    }
+    assert.ok(checks > 30, `post-flag field/classification parity (${checks} steps)`);
+  } finally { game.close(); }
+});

@@ -369,6 +369,8 @@ const Paddock = (function () {
     dialog.setAttribute("data-esc-close", "paddock-close");
     // A platform close (Android back) skips the CLOSE button; a late event from an earlier close finds it open again.
     dialog.addEventListener("close", () => { if (!dialog.open) settleInvite(); });
+    // Gamepad B sends a synthetic `cancel`, which no browser acts on: press CLOSE for it.
+    dialog.addEventListener("cancel", (e) => { e.preventDefault(); document.getElementById("paddock-close")?.click(); });
     document.body.appendChild(dialog);
     return dialog;
   }
@@ -379,8 +381,24 @@ const Paddock = (function () {
     return wrap;
   }
 
+  /** Why a code was refused, or that a good one changed nothing. "" when it was added, or is an invite to stage. */
+  function resultNotice(res) {
+    if (res.ok) return res.skipped ? I18n.t("paddock.timeKept", null, "Existing time kept: that lap is not faster.") : "";
+    if (res.reason === "needs-display-name") return "";
+    return res.reason === "not-joined" ? I18n.t("paddock.notJoined", null, "Join that league first: open its invite link.") : I18n.t("paddock.codeBad", null, "That code is incomplete or invalid.");
+  }
+
   function standingRow(e, i) {
     return row(I18n.n(i + 1), I18n.t("paddock.standing", { name: e.name, points: I18n.n(e.points) }, "{name} · {points} pts"));
+  }
+
+  /** Paint again after a button press. That removes the pressed button, so focus moves to one in the new view. */
+  function repaint(G, paddock, imported) {
+    paint(G, paddock);
+    const next = imported ? document.getElementById("paddock-import") : document.getElementById("paddock-copy");
+    (next || document.getElementById("paddock-close")).focus();
+    // Focus can scroll the league view past the status line above it.
+    if (!imported) document.getElementById("paddock-status").scrollIntoView?.({ block: "nearest" });
   }
 
   function paint(G, paddock) {
@@ -422,7 +440,7 @@ const Paddock = (function () {
         const made = paddock.createLeague(createName.value, displayName.value);
         if (!made.ok) { status.textContent = I18n.t("paddock.needNames", null, "Enter a league name and display name."); return; }
         const link = made.link.url || made.link.code, copied = ApexClipboard.write(link);
-        paint(G, paddock);
+        repaint(G, paddock);
         const shown = document.getElementById("paddock-status");   // the repaint replaced `status`
         copied.catch(() => false).then((ok) => {
           if (dialog.open && shown.isConnected) shown.textContent = ok ? I18n.t("paddock.inviteCopied", null, "Invite link copied — share it with friends.") : link;
@@ -435,7 +453,7 @@ const Paddock = (function () {
         if (!decoded.ok || decoded.kind !== "link") { status.textContent = I18n.t("paddock.inviteBad", null, "That invite is incomplete or invalid."); return; }
         if (!displayName.value.trim()) { status.textContent = I18n.t("paddock.needDisplayName", null, "Enter your display name to join."); return; }
         const joined = paddock.joinLeague(decoded, displayName.value);
-        if (joined.ok) { settleInvite(); paint(G, paddock); }
+        if (joined.ok) { settleInvite(); repaint(G, paddock); }
         document.getElementById("paddock-status").textContent = joined.ok ? I18n.t("paddock.joined", { league: joined.league.name }, "Joined {league}.") : I18n.t("paddock.joinFailed", null, "Could not join.");
       };
       dlg.append(btnCreate, btnJoin);
@@ -451,6 +469,7 @@ const Paddock = (function () {
       if (link.ok) {
         const copyBtn = Dom.el("button", "sel-chip", I18n.t("paddock.copyInvite", null, "COPY INVITE LINK"));
         copyBtn.type = "button";
+        copyBtn.id = "paddock-copy";
         copyBtn.onclick = () => {
           const text = link.url || link.code;
           ApexClipboard.write(text).catch(() => false).then((ok) => {
@@ -466,18 +485,19 @@ const Paddock = (function () {
       importIn.placeholder = I18n.t("paddock.importPlaceholder", null, "Paste a friend's daily result code");
       const importBtn = Dom.el("button", "sel-chip", I18n.t("paddock.import", null, "IMPORT RESULT CODE"));
       importBtn.type = "button";
+      importBtn.id = "paddock-import";
       const importStatus = Dom.el("p", "adv-help");
       importStatus.id = "paddock-import-status";
       importStatus.setAttribute("role", "status");
       importBtn.onclick = () => {
         const res = paddock.importCode(importIn.value);
-        if (res.ok) {
-          paint(G, paddock);
+        if (res.ok && !res.skipped) {
+          repaint(G, paddock, true);
           // The repaint replaced importStatus. Its new copy, not #paddock-status: that one is scrolled away on a phone.
           document.getElementById("paddock-import-status").textContent = I18n.t("paddock.updated", null, "Table updated.");
           return;
         }
-        importStatus.textContent = res.reason === "not-joined" ? I18n.t("paddock.notJoined", null, "Join that league first: open its invite link.") : I18n.t("paddock.codeBad", null, "That code is incomplete or invalid.");
+        importStatus.textContent = resultNotice(res) || I18n.t("paddock.codeBad", null, "That code is incomplete or invalid.");   // "" is an invite: not a result code
       };
       dlg.append(importIn, importBtn, importStatus);
       dlg.appendChild(Dom.el("div", "sel-label", I18n.t("paddock.thisWeek", null, "THIS WEEK")));
@@ -528,7 +548,9 @@ const Paddock = (function () {
         return { ok: false, reason: "needs-display-name", link };
       },
       notify: (result) => {
-        if (result && result.ok && result.kind === "result") G.announce(I18n.t("paddock.linkUpdated", null, "Paddock updated — open PADDOCK for standings."), 3, "info");
+        const notice = resultNotice(result);
+        if (notice) G.announce(notice, 4, result.ok ? "info" : "warning");
+        else if (result.ok) G.announce(I18n.t("paddock.linkUpdated", null, "Paddock updated — open PADDOCK for standings."), 3, "info");
       },
     });
   }

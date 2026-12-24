@@ -604,7 +604,7 @@ function restartTTRecorders() {
   if (typeof InputGhost !== "undefined" && records.inputMeta) InputGhost.startLap(records.inputMeta());
 }
 
-// FINAL LAP is the leader's, once per race (#10303 L1): no recall on a recross; never a 1-lap session's start.
+// FINAL LAP is the leader's, once per race (#10303 L1), again if a red flag re-runs it (#14778): no recall on a recross; never a 1-lap session's start.
 function finalLap(c) {
   if (lapRec.finalLap || c.lap !== lapsTarget || lapsTarget < 2) return;
   lapRec.finalLap = 1; raceRadio.callsLastLap() || announce("FINAL LAP", 1.6, "race");   // the radio's call counts
@@ -1495,7 +1495,7 @@ function recomputePlayerMods() {
 // own for exactly this reason.
 function driverSkill(team, d, di) {
   const roll = simRnd();
-  const r = DriverRatings.get(d.code, team.tier, Career.devFor(team.id, di));
+  const r = (team.legends && Legends.ratings(d.code)) || DriverRatings.get(d.code, team.tier, Career.devFor(team.id, di));   // by TEAM: a player-made driver may carry a legend's code
   // The pace-skill scalar PLUS the racecraft axes (0..1) the driving loop reads
   // for attack/defence/OT/ERS/lane (see updateCar + js/physics/ai-drive.js). Still
   // exactly ONE simRnd() draw — the stream-position contract reliability.js and
@@ -1707,9 +1707,8 @@ function redFlagRestart() {
   // car 150 m behind a leader that had just crossed (one lap number lower, not
   // lapped) a full lap down after the restart. The leader re-runs its lap; every
   // other car keeps the laps it was actually down at the flag, by distance.
-  const lead = order[0];
-  const leadAtFlag = redOrder.get(lead) || lead;
-  const leadProg = leadAtFlag ? leadAtFlag.prog : 0, leadLap = leadAtFlag ? Math.max(0, leadAtFlag.lap - 1) : 0;
+  const lead = redOrder.get(order[0]) || order[0];
+  const leadProg = lead?.prog || 0, leadLap = Math.max(0, (lead?.lap || 0) - 1);
   order.forEach((c, i) => {
     const slot = TrackMesh.gridSlot(track, i);
     c.s = wrapS(slot.s); c.x = slot.x; c.xVis = c.x;
@@ -1726,9 +1725,8 @@ function redFlagRestart() {
     // lap was classified finished 14 m after the lights. Same lap/prog
     // relation as gridUp (lap 0 ↔ prog just under 0).
     const progWas = c.prog, lapWas = c.lap;
-    const atFlag = redOrder.get(c) || c;
-    const down = Math.max(0, Math.floor((leadProg - atFlag.prog) / L));
-    const lapNew = c === lead ? leadLap : Math.min(atFlag.lap, Math.max(0, leadLap - down));
+    const atFlag = redOrder.get(c) || c, down = Math.max(0, Math.floor((leadProg - atFlag.prog) / L));
+    const lapNew = Math.min(atFlag.lap, Math.max(0, leadLap - down));   // the leader is 0 down: leadLap
     if (lapNew < lapWas) {
       // Fuel follows laps actually driven, not the scoring lap we replay from
       // the grid. A restart cannot put burned fuel back in the tank.
@@ -1768,6 +1766,7 @@ function redFlagRestart() {
   });
   redOrder.clear();
   seedPlayerPose();
+  if (leadLap < lapsTarget) lapRec.finalLap = 0;   // the last lap is called again (#14778)
   raceCtl.rewound();   // the leader re-runs its lap: a pending Overtake hold follows it (#2166)
   yellowPassCall(yellowWatch.settle());   // a yellow place still owed is charged, not wiped by the pass-watch exit (#10840)
   feel.restartPending = true; replayBuf.breakTimeline();   // same clock, every car teleported: a scrub must not blend track position into the grid box
@@ -1917,7 +1916,7 @@ const _bankScratchCam = { dy: 0, roll: 0 };
 // Pooled camVantage extras + damp anchors — vantage() reads synchronously, keeps no reference.
 const _vantCarPos = [0, 0];
 const _vantExtra = { bankDy: 0, deploy: false, slipLat: 0, att: null, carPos: null, carHead: 0, reduceMotion: false,
-  rival: null, playerProg: 0, snap: false, frameSubject: false };
+  rival: null, playerProg: 0, replayL: 0, snap: false, frameSubject: false };
 const _camAP = [0, 0, 0], _camAN = [0, 0, 0];
 // TV with the director's dbgCam: applyFreeCam overwrites the rig, so hold the drawn pose, no discarded solve (#7678).
 const _tvHold = { eye: [0, 0, 0], tgt: [0, 0, 0], fov: 0, fovBoost: 0, cut: false }, _povExtra = { att: null, noLook: true, reduceMotion: true, dt: 0, bankDy: 0, carPos: null, carHead: 0 }, _povCarPos = [0, 0];
@@ -2444,13 +2443,14 @@ function snapGameCam(paint) {
   if (typeof Scopes !== "undefined") Scopes.exit("camera-mode", { why: "cut", mode, snap: true, track });   // a snap is a CUT: no hang, speed-FOV kick, glance or latched look-back carries over
   const watch = realRace.isWatch();
   const cameraSpeed = (watch ? realRace.replay?.cameraSpeed(player) : undefined) ?? (player.speed || 0);
+  const replayL = replayBuf.isScrubbing() ? track.total : 0;
   const v = camVantage(mode, cp.s, cp.x, cameraSpeed, 0, {
     bankDy: bankCam ? bankCam.dy : 0, deploy: player.deploying, slipLat: player.vLat || 0, att: player,
     // Same car pose the live rig uses. Without it snapCam() silently fell back to
     // the road-frame framing, so the snapped view disagreed with the live one —
     // which the comment above says they must not do.
     carPos: cp.carPos && cp.carPos.slice(), carHead: cp.carHead,
-    rival: (typeof ExtraRigs !== "undefined") ? ExtraRigs.pickRival(cars, player) : null,
+    rival: (typeof ExtraRigs !== "undefined") ? ExtraRigs.pickRival(cars, player, replayL) : null, replayL,
     playerProg: player.prog || 0,
     snap: true, reduceMotion: camComfort(), frameSubject: watch,
   });
@@ -2778,9 +2778,9 @@ async function startRaceBody() {
   // mashed on the title (navOpen() false) would fire at lights-out.
   Input.clearEdges();
   if (Input.dropLatch) Input.dropLatch();
-  if (soundOn) { GameAudio.setVoice(player && player.team && player.team.engine); GameAudio.setVenue(track.def); GameAudio.startEngine(); GameAudio.startMusic(trackIdx); }
+  if (soundOn) { GameAudio.setVoice(player?.team?.engine); GameAudio.setVenue(track.def); GameAudio.startEngine(); GameAudio.startMusic(trackIdx); }
   // Rain patter follows precipitation; a cleared cloud leaves a wet road.
-  if (soundOn) { if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); else GameAudio.stopRain(); }
+  if (soundOn) GameAudio[wxArc.viewRainfall() > 0.01 ? "startRain" : "stopRain"]();
   holdRaceWake(); syncRotateBlocker(true);   // AFTER the audio: on a portrait phone this pauses (stops engine/rain, drops the wake), and setPaused(false) on rotate restarts them
   if (!vmNoFramePump) await yieldMain(); if (stale()) return false;
   if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }
@@ -2803,8 +2803,8 @@ async function startRaceBody() {
     quitToMenu(); announce("COULD NOT START THE AERO DRILL", 3, "info"); return false;
   }
 
-  // A flyby timer can land this in a BACKGROUND tab, after the hide handler ran in "menu" state.
-  if (document.hidden) setPaused(true, "hidden-tab");
+  // A flyby timer can land this in a BACKGROUND tab, after the hide handler ran in "menu" state. Not a friend race (NetPlay starts after this returns).
+  if (document.hidden && !garageBuild.friend && !netPlay.active()) setPaused(true, "hidden-tab");
 }
 const sessionEntry = SessionEntry.create();
 const _seasonEntryIds = new WeakMap();
@@ -2826,10 +2826,11 @@ const _customTrackStarts = new WeakSet();
 // LAZY_AUDIO only from the RACE tap: #1135 keeps its eval off the title, which the menu prep also serves.
 function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio(),
   lazyBundles.ensureGarageSetup().then((ok) => ok && SetupTrials.mountPause(G))]) p?.catch?.(() => 0); }   // the pause comparison box mounted at boot before #13894
+function endTrial(why) { setupTrialSession?.cancel(); if (typeof SetupTrials !== "undefined") SetupTrials.endSession(why); }   // the trial setup leaves the car with its session (#14808)
 function startRace() {
   const room = arguments[0]?.friend === true ? { grid: arguments[0].grid?.slice(), held: arguments[0].held } : null;
   pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
-  if (setupTrialSession && !setupTrialSession.pending()) { setupTrialSession.cancel(); if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session restarted"); }   // cold RACE! tap: no sheet, no trial (#13894)
+  if (setupTrialSession && !setupTrialSession.pending()) endTrial("Session restarted");   // cold RACE! tap: no sheet, no trial (#13894)
   // TopModal mirrors hidden→close via MutationObserver (next task). Sync-close
   // so #loading is not trapped under :modal for the rest of this long task.
   const rs = $("race-settings");
@@ -2839,7 +2840,7 @@ function startRace() {
   }
   garageBuild.friend = !!room; practiceMode = !!drills?.active();   // before loadingInfo() reads it
   if (!loadingScreen.phase()) { loadingScreen.building(loadingInfo()) || loadingScreen.busy("Starting race"); }
-  if (photoStudio) photoStudio.close(false); if (uiExperience) uiExperience.stopHome();
+  photoStudio?.close(false); uiExperience?.stopHome();
   // Software GL defers pack retry until after grid (#3584); hardware keeps idle prefetch here.
   if (typeof Assets !== "undefined" && Assets.retry && !PerfGov.softwareRaster()) Assets.retry();
   // Launches that bypass RACE! (Data Hub, Daily) never ran its gesture work: the gyro was never attached, and
@@ -2974,7 +2975,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush();
   if (replayBuf.isScrubbing()) return; // scrub: no career settle / results
   GfxEscalation.resetReloadBudget();   // off-race: write a pending lap-record ghost now (js/car/ghost.js)
-  PerfGov.cleanRace(); if (paused) { closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode(); closeSettings(); }   // clean finish: disarm + pay a crash strike down; a (net) flag under the pause gets RESUME's tool teardown, before the weather is judged
+  PerfGov.cleanRace(); if (paused) { photoStudio?.close(false); closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode(); closeSettings(); }   // clean finish: disarm + pay a crash strike down; a (net) flag under the pause gets RESUME's tool teardown, before the weather is judged
   // raceCtl.update's own not-in-race reset is unreachable (update() only calls
   // it in state "race"), so without this a flying flag survives into results
   // for anything reading raceCtl.info()/level between races.
@@ -3415,7 +3416,7 @@ const G = {
   // Debug teleports can run while a headless/SwiftShader frame is starved.
   // Let apex.js synchronise its observable HUD state without waiting for rAF.
   refreshHud: (...a) => updateHud(...a),   // const initialised below — defer
-  resetRaceDraft: () => raceSettings.resetDraft(),
+  resetRaceDraft: (stage) => raceSettings.resetDraft(stage && restoreFreePlaySelection),
   // The lobby's buttons ask for TILT permission inside their own click: a
   // friend race starts from the network, with no gesture to ask in.
   enableTilt: () => enableTilt(),
@@ -4270,7 +4271,7 @@ Scopes.register("race", { id: "race-cams", on: ["start", "quit"], exit: (c) => {
   if (c.why === "quit") realRace.stop();
 } });
 Scopes.register("race", { id: "pass-watch", on: ["start", "restart-red"], phase: "grid", touches: ["passes"],
-  exit: () => { scWatch.reset(); blueWatch.reset(); yellowWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
+  exit: (c) => { scWatch.reset(); blueWatch.reset(); yellowWatch.reset(); if (c.why === "start") Droplets.clear(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });   // a start also wipes the last race's drops, here where frame.rain is seeded (#14808)
 Scopes.register("race", { id: "sim-state", on: ["episode"], exit: () => { if (typeof SimState !== "undefined") SimState.clear(G); } });   // LAZY_RACE_SESSION: unloaded = no race ran
 // Car-to-car contact (js/physics/collide.js). collideFx stays here (shake /
 // hit-stop are camera state) and rides in as the second argument, not a G member.
@@ -4368,7 +4369,7 @@ function syncRotateBlocker(moveFocus) {
   if (body) body.classList.add("rotate-measure");
   const active = getComputedStyle(box).display !== "none";
   if (body) body.classList.remove("rotate-measure");
-  box.setAttribute("aria-hidden", active ? "false" : "true");
+  box.setAttribute("aria-hidden", String(!active));
   // The HUD, touch docks and race buttons sit UNDER the blocker: inert drops them from tab order and AT (#13926).
   // Lift only the inert this set (_rotInert): compat recovery and survey-hud own #hud.inert too.
   for (const el of [...["hud", "pausebtn", "btn-cam", "hud-restore"].map($), ...(body?.ownerDocument?.querySelectorAll?.(".dock-grp") ?? [])]) {
@@ -4386,8 +4387,8 @@ function syncRotateBlocker(moveFocus) {
   // game-vm harness) reads every display as shown, and would pause every race.
   if (active && rotateBlockMql.matches && !paused && (state === "race" || state === "count") && !netPlay.active()) setPaused(true, "rotate-block");
   if (paused && !(garageReturn === "pit" && !$("carsetup").hidden)) {
-    // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation.
-    const hide = active || photoState.mode || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
+    // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation. lt-open: a docked tool is up (#14772).
+    const hide = active || photoState.mode || body?.classList.contains("lt-open") || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
     Screens.go("pausemenu", hide); if (!hide) rotatePauseOnly = false;   // the card was seen: it is the player's pause now
@@ -4451,14 +4452,13 @@ function quitToMenu() {
   resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release();
   if (raceMessageHistory) raceMessageHistory.clear();
   if (typeof InputGhost !== "undefined") InputGhost.flush();
-  if (photoStudio) photoStudio.close(false); if (uiExperience) uiExperience.stopHome();
+  photoStudio?.close(false); uiExperience?.stopHome();
   sessionEntry.cancel();
   qualiSheet.close();
   if (announcer.stop) announcer.stop();   // results commentary must not outlive the race
   feel.shake = 0; feel.hitStop = 0;
   PerfGov.sentinelArm(false); netPlay.stop("local"); hideCamPicker();   // inactive: forgets a stale disconnect reason
-  if (setupTrialSession) setupTrialSession.cancel();
-  if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session ended before attempt completed");
+  endTrial("Session ended before attempt completed");
     // Pit quit uses DONE's close while garageReturn is still "pit" (no menu plate). Price and return stay here: a leftover "pit" DONE would start the engine.
     if (garageReturn === "pit") { leaveGarage(); pitWorkSpec = null; garageReturn = "select"; }
   // A mid-quali quit: the 1-car trim is not the menu's field. A takeover is keyed by the TRIM's index, so it is
@@ -4669,7 +4669,7 @@ function update(dt) {
     _gridIdleOpts.soundOn = soundOn; _gridIdleOpts.wet = isWetAt(); _gridIdleOpts.step = _audioParamStep;
     GameAudio.setGridIdle(player, _gridIdleOpts); return;
   }
-  if (state === "results") return RaceCeremony.get()?.stepResultsField(cars, dt, updateCar);
+  if (state === "results") return RaceCeremony.get()?.stepResultsField(cars, dt, updateCar, driveAudio);
   if (state !== "race") return;
   if (!realRace.owns(player)) raceT += dt;   // WATCH's transport owns its clock, including paused seeks
   if (netGreen && !netPlay.active()) netGreen = null;   // the rival left: a solo pause must not add its wall time on resume
@@ -4711,7 +4711,7 @@ function update(dt) {
     scPassCall(scWatch.tick(player, ranked, raceCtl.level, 0));
     // Race only (TT/quali already gated): blue-flag compliance for the player.
     if (session === "race" && track) {
-      _blueCtx.total = track.total; _blueCtx.vRef = vTop(); _blueCtx.caution = raceCtl.level; _blueCtx.owed = scWatch.owedN();   // the HUD's blue gate reads both (#6630)
+      _blueCtx.total = track.total; _blueCtx.vRef = vTop(); _blueCtx.caution = raceCtl.level; _blueCtx.owed = scWatch.owedN() + yellowWatch.owedN();   // the HUD's blue gate reads all three (#6630, #14808)
       blueFlagCall(blueWatch.tick(player, ranked, _blueCtx, dt));
     }
   }
@@ -4824,22 +4824,23 @@ function update(dt) {
   // before the requestAnimationFrame re-schedule, so the render loop dies for
   // the rest of the session. Measured: __apex.race() + go() left the canvas at
   // ZERO draws a frame, permanently. docs/PERF-FINDINGS.md 2i.
+  driveAudio();
+}
+function driveAudio() {   // the player's car and the field around it: the race step, and the driven cooldown lap's (#14756)
   // Continuous audio parameters (engine, skid, brake cue, rivals) are set on the
   // LAST physics step of a frame only: each call is a setTargetAtTime insertion
   // on the audio thread, and a 2-5 step frame on a slow device paid them 2-5x
   // for values only the last step's survive. carSfx keeps every step (edges).
-  PerfSpans.begin("audio"); if (soundOn && player && _audioParamStep) {
+  PerfSpans.begin("audio"); if (sfxOn() && player && _audioParamStep) {
     const revFrac = clamp((player.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM), 0, 1);
     _engArg.slip = player.slipFactor ?? 1; _engArg.ax = player.axEstSm ?? 0; _engArg.axStd = aStd(_engArg.ax);   // braking stays absolute; the pull rides driveTune.PACE
     _engArg.onKerb = !!player.onKerb; _engArg.wet = isWetAt(player); _engArg.tow = player.towing || 0;
     // ERS state for the deploy whine: continuous, charge-scaled, part-flavoured.
-    _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1;
-    _engArg.ersDeploy = player.ersDeploy ?? 0.5;
+    _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1; _engArg.ersDeploy = player.ersDeploy ?? 0.5;
     _engArg.throttle = player.throttleDemand ?? 0; _engArg.brake = player.brakeDemand ?? 0;
     _engArg.powertrain = player.tyreBaseMods?.drive; _engArg.spool = player.turboSpool || 0;
     _engArg.regen = player.ersRegen ?? 0.5; _engArg.manual = gearsManual();
-    GameAudio.setEngine(revFrac, player.deploying ? 1 : 0, player.offroad,
-      clamp(player.speed / vTop(), 0, 1), player.gear, _engArg);
+    GameAudio.setEngine(revFrac, _engArg.deploy, player.offroad, clamp(player.speed / vTop(), 0, 1), player.gear, _engArg);
     // Squeal from the CAR's slip, via the same skidIntensity the marks and smoke
     // use, never the road's curvature (|k| * speed): that squeals every corner
     // whether or not the car is sliding and leaves a genuine slide down a
@@ -4851,13 +4852,13 @@ function update(dt) {
     // supplies the urgency from the same over = speed/lineSpeed the shaders
     // colour with, so the beep and the red arrive together.
     // ONE producer: the slider cue (BrakeCue.tick) owns the pulse while it is on.
-    if (DrivingLineOpts.brakeCue() && !BrakeCue.on()) GameAudio.brakeCue(track ? DrivingLine.cue(Math.abs(player.speed), player.s) || 0 : 0);
+    if (state === "race" && DrivingLineOpts.brakeCue() && !BrakeCue.on()) GameAudio.brakeCue(DrivingLine.cue(Math.abs(player.speed), player.s) || 0);
     // The field around you: panned, distance-rolled and Doppler-shifted. Before
     // this there was no opponent audio at all, so a car alongside was silent.
     GameAudio.setRivals(rivalAudio.collect(player));
-    if (rivalAudio.emitFieldSfx) rivalAudio.emitFieldSfx(player);   // Radio r9: AI lock-up / slide squeal
+    rivalAudio.emitFieldSfx?.(player);   // Radio r9: AI lock-up / slide squeal
   } PerfSpans.end("audio");
-  if (soundOn && player) carSfx.update(player);
+  if (sfxOn() && player) carSfx.update(player);
 }
 
 // CarFields.warmDoubles: the named fields are born Double (a 0 default is a Smi; the first fraction re-mapped the object mid-race and deopted every optimized reader, PERF-HUNT-5).
@@ -4897,12 +4898,13 @@ function _snapProgOf(c) { return c._snapProg; }
 function _otSkipLane(o) { return pits.inLane(o); }
 const _floodRGB = [0, 0, 0];   // reused floodScale vector (was a fresh [r,g,b] each frame)
 const _alRGB = [0, 0, 0];   // always-on lights: the per-frame colour triple
+const sfxOn = () => soundOn && !paused;   // the car's own sounds: a VS FRIEND race steps on under the pause card (#14757)
 // Collision feedback when the player is involved, scaled by impact (0..1).
 function collideFx(a, b, impact) {
   Damage.contact(a, b, impact, track.total);   // every pair, before the player-only gate: DISPLAY ONLY (js/race/damage.js)
   if (!a.isPlayer && !b.isPlayer) {
     // Radio r9: rival–rival positional contact SFX. Player path below is untouched.
-    if (soundOn && state === "race" && !paused && GameAudio.fieldContact) {
+    if (sfxOn() && state === "race" && GameAudio.fieldContact) {
       const wx = (a.px != null && b.px != null) ? (a.px + b.px) * 0.5 : (a.px != null ? a.px : b.px);
       const wz = (a.pz != null && b.pz != null) ? (a.pz + b.pz) * 0.5 : (a.pz != null ? a.pz : b.pz);
       const ia = cars.indexOf(a), ib = cars.indexOf(b), key = ia >= 0 && ib >= 0 ? (ia < ib ? ia * 64 + ib : ib * 64 + ia) : (ia >= 0 ? ia : ib);
@@ -4913,7 +4915,7 @@ function collideFx(a, b, impact) {
   const pc = a.isPlayer ? a : b;
   if (pc.collideT > 0) return;
   impact = clamp(impact, 0.12, 1);
-  if (soundOn) {
+  if (sfxOn()) {
     const other = a.isPlayer ? b : a;
     const lat = (other.x != null ? other.x : 0) - (pc.x != null ? pc.x : 0);
     const side = Math.abs(lat) > 0.08 ? Math.max(-1, Math.min(1, lat / 3.5)) : 0;
@@ -4964,13 +4966,14 @@ function updateCar(c, dt, ranked) {
   }
   // A retirement is out of the race: no driving model, no coast, no lap timing.
   // It stays exactly where retireCar() parked it until the flag.
-  if (c.retired) { c._prevS = c.s; c.skidIntensity = c.wheelLock = c.brakeDemand = c.throttleDemand = c.towing = c.wake = 0; c.deploying = false; c.collideT = Math.max(0, c.collideT - dt); return; }   // the cues below are about driving: zero them, or squeal / smoke / marks / the ERS whine freeze at the last value until the flag
+  if (c.retired || (c.finished && !netPlay.owns(c))) { c.skidIntensity = c.wheelLock = c.brakeDemand = c.throttleDemand = c.towing = c.wake = 0; c.deploying = false; c.collideT = Math.max(0, c.collideT - dt); }   // cues about driving: zero them, or squeal / smoke / marks / the ERS whine freeze at the last value until the flag
+  if (c.retired) { c._prevS = c.s; return; }
   // A net-owned rival takes no local motion, finished or not: coasting it here
   // fought poseRemote every tick (jitter, prog drift). See js/net/netplay.js.
   // The revs follow the coast DOWN in the gear it crossed in (a lift, not a downshift ladder):
   // returning before `c.rpm = rpmFor(...)` below held the crossing's revs — flat out on the
   // limiter — while coast() bled the car to a crawl (setEngine / RivalAudio read c.rpm).
-  if (c.finished && !netPlay.owns(c)) { pits.update(c, dt); if (c === player && state === "results" && RaceCeremony.get()?.playerDrives()) cooldownDrive(c, dt); else coast(c, dt); c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; c.skidIntensity = c.wheelLock = c.brakeDemand = c.throttleDemand = c.towing = c.wake = 0; c.deploying = false; c.collideT = Math.max(0, c.collideT - dt); return; }
+  if (c.finished && !netPlay.owns(c)) { pits.update(c, dt); if (c === player && RaceCeremony.get()?.playerDrives()) cooldownDrive(c, dt); else coast(c, dt); c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
   // Incident-sim takeover (R2/R3/C1): while Rapier owns this car's 6-DoF body,
   // the bespoke integration + wall clamp + collision writeback are SKIPPED —
   // postStep drives px/pz/head/(s,x) from the dynamic body instead. Bounded and
@@ -5340,10 +5343,10 @@ function updateCar(c, dt, ranked) {
     if (gearsManual()) {
       if (up && c.gear < gears && c.shiftT <= 0) {
         c.gear++; c.shiftT = drive?.shift ?? 0.1;
-        if (soundOn && c.local) GameAudio.shift(true);
+        if (sfxOn() && c.local) GameAudio.shift(true);
         if (c.local && typeof VisualShiftCues !== "undefined" && VisualShiftCues.upshift) VisualShiftCues.upshift();
       }
-      if (down && c.gear > 1 && c.shiftT <= 0) { c.gear--; c.shiftT = drive?.shift ?? 0.1; if (soundOn && c.local) GameAudio.shift(false); }
+      if (down && c.gear > 1 && c.shiftT <= 0) { c.gear--; c.shiftT = drive?.shift ?? 0.1; if (sfxOn() && c.local) GameAudio.shift(false); }
       const hi = drive ? drive.high(c.gear, vT) : gearHi(c.gear), lo = drive ? drive.high(c.gear - 1, vT) : gearLo(c.gear);
       const frac = (c.speed - lo) / Math.max(hi - lo, 1);
       if (c.speed >= hi && c.gear < gears) {   // upshift to go faster; 8th allows X-mode / ERS overspeed
@@ -5386,7 +5389,7 @@ function updateCar(c, dt, ranked) {
   // WallClamp (js/physics/wall-clamp.js): barrier / pit / gantry hard clamp +
   // human slide-along scrub + conditional road→world writeback when xPinned.
   // Collide keeps the post-contact soft clamp; peers editing walls own this file.
-  _wallCtx.track = track; _wallCtx.dt = dt; _wallCtx.steer = steer; _wallCtx.soundOn = soundOn;
+  _wallCtx.track = track; _wallCtx.dt = dt; _wallCtx.steer = steer; _wallCtx.soundOn = sfxOn();
   WallClamp.apply(c, _wallCtx);
   Damage.observe(c, dt, vT);   // damage record (js/race/damage.js); read by the HUD and opt-in DamageHandling
   c.brakeDemand = braking ? brakeLvl : 0; c.throttleDemand = onThrottle && !braking ? throttleLvl : 0; c.steerCommand = steer;
@@ -5772,7 +5775,7 @@ function updateCarLongitudinal(c, dt, S) {
   if (!c.human || !gearsManual()) {
     const ng = S.classDrive ? S.classDrive.autoGear(c, vTop()) : naturalGear(gearSpeed);
     if (S.classDrive && ng > c.gear) c.shiftT = S.classDrive.shift;
-    if (c.local && c.human && ng !== c.gear && state === "race" && soundOn) GameAudio.shift(ng > c.gear);   // your gearbox, not a VS FRIEND rival's
+    if (c.local && c.human && ng !== c.gear && state === "race" && sfxOn()) GameAudio.shift(ng > c.gear);   // your gearbox, not a VS FRIEND rival's
     if (c.local && c.human && ng > c.gear && typeof VisualShiftCues !== "undefined" && VisualShiftCues.upshift) VisualShiftCues.upshift();
     c.gear = ng;
   }
@@ -5917,7 +5920,8 @@ function updateCarLateral(c, dt, S) {
     // Slice 4: easy/normal visibility lift lives in AiDrive.mistakeChance (DIFF.err frozen).
     // seconds with a car within 0.6 s behind; the roll is once per braking
     // point, from a hash (never simRnd), and never while alongside a car.
-    c.pressT = clamp((c.pressT || 0) + (chaser && chaserGap < 0.6 * Math.max(c.speed, 10) ? dt : -dt * 0.5), 0, 6);
+    _aiDefend.lapped = !!chaser && chaser._snapProg - c.prog < -track.total / 2;   // a chaser a lap down: no pressure (#14775), no cover
+    c.pressT = clamp((c.pressT || 0) + (!_aiDefend.lapped && chaserGap < 0.6 * Math.max(c.speed, 10) ? dt : -dt * 0.5), 0, 6);
     c.errT = Math.max(0, (c.errT || 0) - dt);
     if (_atk.toTurnIn < Math.max(c.speed, 10) * 1.2) {
       const zk = Math.round(wrapS(c.s + _atk.toTurnIn));
@@ -6037,7 +6041,7 @@ function updateCarLateral(c, dt, S) {
     if (chaser && !caution && (!blocker || chaserGap < blockerGap) && !letPass && !c.passOf) {   // mid-train too, when the attack behind is nearer than the car ahead
       _aiDefend.street = !!track.street; _aiDefend.traits = aiT; _aiDefend.speed = c.speed;
       _aiDefend.team = c.team; _aiDefend.seat = c.seat; _aiDefend.stats = c.houseStats;
-      _aiDefend.chaser = true; _aiDefend.chaserGap = chaserGap; _aiDefend.chaserSpeed = chaser._snapSpeed; _aiDefend.lapped = chaser._snapProg - c.prog < -track.total * 0.5;
+      _aiDefend.chaser = true; _aiDefend.chaserGap = chaserGap; _aiDefend.chaserSpeed = chaser._snapSpeed;
       _aiDefend.kA = kA; _aiDefend.roomL = roomL; _aiDefend.roomR = roomR; _aiDefend.other = chaser; _aiDefend.x = c.x; _aiDefend.vTop = vT;
       _aiDefend.blocker = blocker; _aiDefend.blockerGap = blockerGap; _aiDefend.kTurn = c.kTurn; _aiDefend.toTurnIn = _atk.toTurnIn; _aiDefend.roadL = roadL; _aiDefend.roadR = roadR;
       // Cover concede (permanent, AI-AI): chaser pace edge → defender yields cover.
@@ -6082,9 +6086,9 @@ function updateCarLateral(c, dt, S) {
       if (c.holdOff == null) c.holdOff = desiredX - targetX;
       desiredX = clamp(targetX + c.holdOff, -(hw - 0.5), hw - 0.5);
     } else c.holdOff = null;
-    const pk = (parked.length ? Collide.parkedAhead(c, parked, track.total, 30 + 1.5 * c.speed) : null)   // a car parked on the road (#2162): pass it a lane clear
-      || (stillCars.length ? AiDrive.hazardFor(Collide.parkedAhead(c, stillCars, track.total, AiDrive.hazardReach(c.speed)), c.launchOn) : null);
-    const hz = pk || (blocker && blockerGap < AiDrive.hazardReach(c.speed) && AiDrive.stoppedHazard(blocker, vT) ? blocker : null);   // a STOPPED car ahead is a hazard too (AiDrive.stoppedHazard)
+    const hr = AiDrive.hazardReach(c.speed), st = AiDrive.hazardFor(Collide.parkedAhead(c, stillCars, track.total, hr), c.launchOn);
+    const pk = Collide.parkedAhead(c, parked, track.total, Math.min(30 + 1.5 * c.speed, st ? wrapS(st.s - c.s + 10) - 10 : hr)) || st;   // a car parked on the road (#2162), only if nearer than a stopped one (#14775): pass it a lane clear
+    const hz = pk || (blockerGap < hr && AiDrive.stoppedHazard(blocker, vT) ? blocker : null);   // a STOPPED car ahead is a hazard too (AiDrive.stoppedHazard)
     const hzClear = AiDrive.hazardClear(CLEAR);   // wider than a moving neighbour's gap: a static body does not give (#5539)
     if (hz !== c._hzOf) { c._hzOf = hz; c._hzSide = hz ? AiDrive.hazardSide(c.x, hz.x, hzClear, Math.min(hw, track.hw[Math.floor(wrapS(hz.s) / track.total * track.n) % track.n]), wrapS(hz.s - c.s + 10) - 10, c.speed) : 0; }
     if (hz && (c._hzSide < 0 ? desiredX > hz.x - hzClear : desiredX < hz.x + hzClear)) desiredX = clamp(hz.x + c._hzSide * hzClear, -(hw - 0.5), hw - 0.5);
@@ -6789,12 +6793,11 @@ function onTTLap(lapTime) {
 function cooldownDrive(c, dt) {
   const inp = inputOf(c), drive = inp || Input.sample(dt), vMax = vTop() * 0.55, pk = vTop() / VMAX;   // pk = PACE: std-scale accels and the 20 m/s steer ref ride it
   let thr = !!drive.throttle, brk = !!drive.brake, steer = drive.steer; if (inp) steer = clamp(+inp.steer || 0, -1, 1); else brk = drive.brakeLevel > 0;
-  c.speed = clamp(c.speed + (brk ? -40 : thr ? 18 : -6) * pk * dt, 0, vMax); c._coastHeld = false;
+  c.speed = clamp(c.speed + (brk ? -40 : thr ? 18 : -6) * pk * dt, 0, vMax); c._coastHeld = false; c.brakeDemand = +brk; c.throttleDemand = +(thr && !brk); c.gear = naturalGear(c.speed);   // heard by driveAudio
   c.s = wrapS(c.s + c.speed * dt); c.prog += c.speed * dt;
   Tracks.sample(track, c.s, smp);
   c.x = clamp(c.x + steer * Math.min(vStd(c.speed), 20) * pk * 0.25 * dt, -smp.hw * 0.9, smp.hw * 0.9);
-  const w = worldFromTrack(c.s, c.x, smp);
-  c.px = w.x; c.pz = w.z; c.head = Math.atan2(smp.t[0], smp.t[2]);
+  const w = worldFromTrack(c.s, c.x, smp); c.px = w.x; c.pz = w.z; c.head = Math.atan2(smp.t[0], smp.t[2]);
 }
 function coast(c, dt) {
   // Same shape as the grass-drag floor (see updateCar): a bare Math.max(24, …)
@@ -7553,7 +7556,7 @@ function render(dt) {
         clamp(cameraSpeed / vTop(), 0, 1));
     }
     if (typeof ExtraRigs !== "undefined") {
-      _vantExtra.rival = (mode === "rival") ? ExtraRigs.pickRival(cars, player) : null;
+      _vantExtra.replayL = replayBuf.isScrubbing() ? track.total : 0; _vantExtra.rival = (mode === "rival") ? ExtraRigs.pickRival(cars, player, _vantExtra.replayL) : null;
       _vantExtra.playerProg = player.prog || 0;
       _vantExtra.snap = false;
     }
@@ -8071,7 +8074,7 @@ function render(dt) {
     const _ba = bodyAttitude.update(c, tmpP[1], dt, (c.speed || 0) * smp2.t[1], aeroDfMult(c) * _vF * _vF, _vF);
     const _baPitch = _ba.pitch, _baRoll = _ba.roll, _baHeave = _ba.heave;
     if (!FieldLod.on) shadowPass.pushCaster(_groundMat, c.team, c);   // blob now; sun / lamp caster next frame
-    carFx.marks(c, _groundMat, fxDt, state);   // AI lock-up marks persist: laid BEFORE the frustum cull (#4669)
+    if (!replayBuf.isScrubbing()) carFx.marks(c, _groundMat, fxDt, state);   // AI lock-up marks persist: laid BEFORE the frustum cull (#4669)
     const _lodD2 = FieldLod.d2(tmpP, camEye, c.isPlayer), _lod = FieldLod.tier(_lodD2, fovY, c);   // rival LOD by projected size: camera distance x lens, with hysteresis (js/car/field-lod.js)
     if (c === hazeAnchor) poseBody(_baPitch, _baRoll, _baHeave, c);
     if (c === hazeAnchor) haze.mark(c, tmpMat);   // world state: an off-screen anchor still refreshes the plume (#4751)
@@ -8099,7 +8102,7 @@ function render(dt) {
     // anchor and the particle emitters below. After the body draw, in cockpit view
     // (CAM_MODES[3], the shipped default) the player laid no mark and emitted no
     // smoke/sparks/kickup/spray. Camera-independent: none of these is a draw.
-    if (c.isPlayer && state === "race") {
+    if (c.isPlayer && state === "race" && !replayBuf.isScrubbing()) {   // a replay lays no rubber (#14770)
       const skid = c.skidIntensity || 0;
       skids.stamp(_groundMat, (skid > 0.25 || c.offroad) && c.speed > 10, fxDt);
     }
@@ -8862,7 +8865,7 @@ function tiltSay(msg) { els.audiostate.textContent = msg; if (msg) announce(msg.
 const platformSession = PlatformSession.create(G, {
   canvas, raceWakeLock, disarmProbeOnLeave: () => _disarmProbeOnLeave(),
   cancelMirrorPrep: () => mirrorPass.cancelPreparation(),
-  setPaused, postFinishWait, skipToResults, ensureNet, settingsBack: () => settingsNav.back(), closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage: (id) => { openSettings(); settingsNav.showDirect(id, true); },
+  setPaused, netStarting: () => garageBuild.friend && state === "count", postFinishWait, skipToResults, ensureNet, settingsBack: () => settingsNav.back(), closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage: (id) => { openSettings(); settingsNav.showDirect(id, true); },
 });
 platformSession.wireFirstGesture();
 
@@ -9353,7 +9356,7 @@ function closePitWork() {
   paused = false;
   if (!netPlay.active()) holdRaceWake();   // a hidden tab under the garage may have released the screen lock; RETURN TO RACE holds it again
   lastFrame = performance.now();       // or the frozen minutes arrive as one dt
-  if (soundOn) { GameAudio.setVoice(player && player.team && player.team.engine); GameAudio.startEngine(); if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); }
+  if (soundOn) { GameAudio.setVoice(player?.team?.engine); GameAudio.startEngine(); if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); }
   // #4964: THE RACE DOES NOT CARRY THE GARAGE. Free the bay once the visit is down (next tick: release refuses while it shows).
   setTimeout(() => { if ($("carsetup").hidden && !setupPreviewOn) garagePre.release(); }, 0);
 }
@@ -9518,8 +9521,8 @@ function setPaused(p, why) {
   if (p) { GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt(); $("pm-restart").disabled = !!(netPlay.active() || qualiNet.hasArmed()); }   // rotate-block / photo hide the card in this task, so the #pausemenu observer never sees it (#988's garage was the same miss)
   // Music + rain too, as startRaceBody does: SOUND turned ON under the pause card defers
   // all of it here (js/audio/panel.js). Rain is SFX (same bus as the engine) and
-  // must not hiss over a frozen race; both starts are no-ops when already playing.
-  else if (soundOn) { if (!raceRestarting) { GameAudio.setVoice(player && player.team && player.team.engine); GameAudio.startEngine(); GameAudio.startMusic(trackIdx); if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); } }   // #11166: RESTART's startRaceBody owns audio
+  // must not hiss over a frozen race; both starts are no-ops when already playing. A fresh CarSfx: a pit stop under the card fires no late guns (#14757).
+  else if (soundOn && !raceRestarting) { adoptAudio(carSfx, CarSfx.create(G)); GameAudio.setVoice(player?.team?.engine); GameAudio.startEngine(); GameAudio.startMusic(trackIdx); if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); }   // #11166: RESTART's startRaceBody owns audio
   lastFrame = performance.now(); syncRotateBlocker(false);   // the pause card yields to an active rotate blocker on EVERY entry
 }
 els.pausebtn.onclick = () => setPaused(true);

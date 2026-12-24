@@ -349,6 +349,28 @@ const AppearanceOpts = (function () {
     syncCustomRows();
   }
 
+  const FOREIGN_KEYS = new Set([K_THEME, K_MENU, K_HUD, K_MENU_HEX, K_HUD_HEX, K_TEXT, K_CONTRAST, K_CVD, K_ICON, K_UNITS, K_HELP]);
+  function reloadFromStore() {
+    theme = Dom.oneOf(store.get(K_THEME, "dark"), THEMES, "dark");
+    menuAccent = Dom.oneOf(store.get(K_MENU, "ember"), ACCENTS, "ember");
+    hudAccent = Dom.oneOf(store.get(K_HUD, "team"), ACCENTS, "team");
+    menuHex = normHex(store.get(K_MENU_HEX, PRESET_HEX.brand), PRESET_HEX.brand);
+    hudHex = normHex(store.get(K_HUD_HEX, PRESET_HEX.brand), PRESET_HEX.brand);
+    textSize = Dom.oneOf(store.get(K_TEXT, "normal"), TEXT_SIZES, "normal");
+    contrast = Dom.oneOf(store.get(K_CONTRAST, "off"), CONTRASTS, "off");
+    cvdMode = Dom.oneOf(store.get(K_CVD, "off"), CVD_MODES, "off");
+    appIcon = Dom.oneOf(store.get(K_ICON, "default"), ICON_SETS, "default");
+    units = Dom.oneOf(store.get(K_UNITS, "kmh"), UNITS, "kmh");
+    help = Dom.oneOf(store.get(K_HELP, "on"), HELPS, "on");
+    applyAll();
+  }
+  if (store.subscribe) {
+    store.subscribe((change) => {
+      if (!change || !change.foreign) return;
+      if (change.clear || (change.key && FOREIGN_KEYS.has(change.key))) reloadFromStore();
+    });
+  }
+
   function paintRow(id, value) {
     if (typeof SettingRow !== "undefined" && SettingRow && typeof SettingRow.paint === "function") {
       SettingRow.paint(id, value);

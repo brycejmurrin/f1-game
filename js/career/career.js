@@ -1907,7 +1907,7 @@ function rolloverApply() {
   // the hub goes straight to NEXT RACE (the empty-list path MY TEAM always took).
   // The year turns first: an offer is for the season it starts, and its goal and dice read career.year (#11564 S4.4-1).
   career.year++;
-  career.offers = career.deal && career.deal.left > 0 ? [] : makeOffers(mv);
+  career.offers = career.deal?.left > 0 ? [] : makeOffers(mv);
   lockTalksOffer();
 
   // A NEW YEAR CAN BE A NEW RULESET. Pushed here rather than left to the next
@@ -1940,8 +1940,8 @@ function rolloverApply() {
   for (const k of ["lastFl", "stage", "sprintOrder", "qualiOrder", "qualiTrack", "qualiMode", "qualiSeat", "startedRound"]) delete s[k];
   stampCalendar(s, career.calSet);
   career.results = [];
-  career.obj = null;
-  career.objPick = null;
+  // mediaRound is a round index: kept, it skipped the same round's PRESS card next year (#14745).
+  career.obj = career.objPick = career.mediaRound = null;
   career.paidSponsors = [];
   if (rivalHeat()) RivalHeat.rollover(career);   // #13592
   if (tally.seasons >= CAREER_SEASONS && !capSpared(career)) {
@@ -1997,6 +1997,12 @@ function capRound(c) {
   if (len && Number.isInteger(s.round) && s.round > len) s.round = len;
   return c;
 }
+function restartSeason(c) {
+  const s = c.season;
+  if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0);
+  s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {};
+  c.results = []; c.paidSponsors = []; c.mediaRound = null;
+}
 // Missing stamped circuits stay read-only until explicit adoption.
 function adoptCalendar(c, explicit) {
   const s = c && c.season;
@@ -2009,20 +2015,22 @@ function adoptCalendar(c, explicit) {
   }
   if (!Array.isArray(ids) || !ids.length || ids.length > CAL_MAX ||
       ids.some((id) => typeof id !== "string") || new Set(ids).size !== ids.length) {
-    if (explicit) { if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0); s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {}; c.results = []; c.paidSponsors = []; }
+    if (explicit) restartSeason(c);
     stampCalendar(s, c.calSet);
     return capRound(c);
   }
   const known = new Set((Tracks.LIST || []).map((t) => t && t.id));
   if (!known.size || ids.every((id) => known.has(id))) return capRound(c);
   const keep = ids.filter((id) => known.has(id));
-  if (!keep.length) { if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0); s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {}; c.results = []; c.paidSponsors = []; stampCalendar(s, c.calSet); return c; }
+  if (!keep.length) { restartSeason(c); stampCalendar(s, c.calSet); return c; }
   const done = Number.isInteger(s.round) ? Math.min(Math.max(s.round, 0), ids.length) : 0;
   const to = [];                       // old round -> new round, or -1 (dropped)
   let n = 0;
   ids.forEach((id, i) => { to[i] = known.has(id) ? n++ : -1; });
   s.round = ids.slice(0, done).filter((id) => known.has(id)).length;
   s.calIds = keep;
+  // The shown PRESS card follows its race; left alone, it hid the next race's card (#14812).
+  c.mediaRound = to[c.mediaRound] >= 0 ? to[c.mediaRound] : null;
   if (s.roundPts && typeof s.roundPts === "object") {
     for (const id of Object.keys(s.roundPts)) {
       const row = [];

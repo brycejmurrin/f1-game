@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 function load(files, extra = {}) {
@@ -282,4 +283,27 @@ test("every legend livery spineHeight is a registered Car3D id (not \"low\")", (
 test("Schumacher's teams cover his whole 1991-2012 career", () => {
   const msc = Legends.LIST.find((l) => l.id === "schumacher");
   for (const t of ["Jordan", "Benetton", "Ferrari", "Mercedes"]) assert.ok(msc.teams.includes(t), `missing ${t}`);
+});
+
+test("a legend's skill and simulated qualifying lap use his record's ratings, not a tier guess (#14809)", async () => {
+  const g = await createRequire(import.meta.url)("../../tools/lib/game-vm.cjs").createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, sandbox: sb } = g, R = sb.DriverRatings;
+    const field = {};
+    for (const id of ["fangio", "schumacher"]) {
+      const ti = sb.Teams.LIST.findIndex((t) => t.legends);
+      G.teamIdx = ti; G.driverIdx = sb.Legends.seatOf(id);
+      await g.race("monza", "day", "dry", { laps: 3 });
+      const c = G.player, want = sb.Legends.ratings(id);
+      assert.equal(c.code, sb.Legends.byId(id).code, "precondition: the legend is seated");
+      for (const k of ["craft", "awareness", "experience", "consistency"]) assert.equal(c[k], want[k] / 100, `${id}: ${k}`);
+      assert.ok(c.skill >= R.skill(want, 0) && c.skill <= R.skill(want, 1), `${id}: skill ${c.skill} is a roll of pace ${want.pace}`);
+      for (const k of ["aggression", "optimism", "composure", "tyreCare", "ersBias"]) assert.equal(c[k], 0, `${id}: neutral ${k}`);
+      // The simulated lap looks its ratings up again: its spread is his consistency and it carries no quali bias.
+      const t = G.qualiSim(0).find((r) => r.driverId === c.driverId).t;
+      const base = sb.Quali.create(G).carLap(c, G.track, sb.TyreModel.weatherGrip(sb.TyreModel.treadFor(G.raceWeather, G.trackWetness()), G.trackWetness()));
+      field[id] = { off: Math.abs(t / base - 1), max: 0.012 * (1 - want.consistency / 100) };
+      assert.ok(field[id].off <= field[id].max + 1e-9, `${id}: lap is ${field[id].off} off his pace, consistency ${want.consistency} allows ${field[id].max}`);
+    }
+  } finally { g.close(); }
 });

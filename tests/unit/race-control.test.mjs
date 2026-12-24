@@ -1609,6 +1609,23 @@ test("#5557: a red-flag restart drops the stopped-car dwell the pile-up accrued"
   assert.equal(rc.level, 1, "after the restart a car that moves and stops is a hazard again");
 });
 
+test("#14778: a wreck already retired at the red-flag restart is not flagged again; a new race flags it", () => {
+  const wreck = { num: 7, s: 1500, x: 1.2, speed: 0, finished: false, retired: true };
+  const live = { num: 16, s: 900, x: 0, speed: 60, finished: false, retired: false };
+  const { rc } = stopRace([runner(1, 100), wreck, live]);
+  assert.equal(maxLevel(rc, 70), 2, "the first stop flew its yellow and VSC");
+  assert.equal(rc.level, 0, "past STOP_RECOVER: green");
+  rc.clearHold();   // game.js consumes takeRestart(), then re-grids the running cars
+  live.s = 2980; live.speed = 0;
+  assert.equal(maxLevel(rc, 20), 0, "the marshals have had this wreck: green running after the restart");
+  live.s = 40; run(rc, 4);
+  assert.equal(rc.level, 1, "a car still running keeps the full reset: its next stop is a hazard");
+  rc.reset();
+  live.speed = 60;
+  run(rc, 4);
+  assert.equal(rc.level, 1, "a new race forgets the exemption");
+});
+
 test("W34: every race frame hands the RETIRED card a view of the player, and leaving the race tells it so", () => {
   const seen = [];
   const G = makeCtx({ player: { retired: true, finished: false }, session: "race" });

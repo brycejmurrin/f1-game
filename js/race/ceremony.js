@@ -187,12 +187,14 @@ var RaceCeremony = (function () {
       if (camera?.enabled?.() === false) camera.reset();
     };
     const playerDrives = () => phase === "cooldown" && cool?.driveAllowed();
-    function stepResultsField(cars, dt, updateCar) {
+    function stepResultsField(cars, dt, updateCar, feedAudio) {
       if (!playerDrives()) return;
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
         if (car.finished || car.retired) updateCar(car, dt, cars);
+        else car.speed = car.rpm = car.throttleDemand = car.brakeDemand = car.skidIntensity = 0;   // it stands where the flag froze it: no racing note (#14756)
       }
+      feedAudio?.();
     }
     function status() {
       const elig = phase === "idle" ? eligible(G, liveMeta()) : sessionEligible;
@@ -217,8 +219,20 @@ var RaceCeremony = (function () {
       (document.body || document.documentElement).appendChild(h);
       return h;
     }
+    // The engine under the driven cooldown lap: endRace stopped it, js/game.js driveAudio feeds it (#14756).
+    let engineOn = false;
+    function cooldownEngine(on) {
+      if (on === engineOn || (on && !G.soundOn)) return;
+      engineOn = on;
+      if (!on) { GameAudio.stopEngine(); GameAudio.setSkid(0); return; }
+      // Nothing updates these after the flag: the slide or grass the car crossed the line on would sound all lap.
+      const p = G.player;
+      p.axEstSm = p.frontUtil = 0; p.slipFactor = 1; p.onKerb = p.offroad = false;
+      GameAudio.startEngine();
+    }
     function endBeats() {
       if (phase === "cooldown" && deps?.cooldownControls) deps.cooldownControls(false);
+      cooldownEngine(false);
       if (cool) cool.reset();
       const h = typeof document !== "undefined" ? document.getElementById("ceremony-cooldown") : null;
       if (h) Screens.go("ceremony-cooldown", true);
@@ -244,6 +258,7 @@ var RaceCeremony = (function () {
         if (cool.start({ force: true }) && h) {
           Screens.go("ceremony-cooldown");
           if (cool.driveAllowed() && deps?.cooldownControls) deps.cooldownControls(true);
+          if (cool.driveAllowed()) cooldownEngine(true);
           if (cool.driveAllowed() && typeof HudReadouts !== "undefined" && G.dashKph) {
             speedEl = document.createElement("span");
             speedEl.id = "ceremony-speed";
@@ -263,6 +278,7 @@ var RaceCeremony = (function () {
         const cleared = endWeather(G);   // the race's weather ends with the ceremony (#14474)
         const off = camera?.enabled?.() === false;
         if (camera && !camera.live()) camera.onFlag();
+        else if (camera && !off) camera.ensureHighlightsButton();   // the podium shot carries on; onFlag would have offered HIGHLIGHTS (#14773)
         // Rain or a wet sky in that last frame would stay behind the sheet: draw one clean frame, then freeze.
         if (cleared && (off || !camera?.live())) lastFrame = true;
         else if (off) camera.reset();

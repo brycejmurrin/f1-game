@@ -1,0 +1,15 @@
+{
+  "files": {
+    "js/agent/agentview.js": {
+      "lines": 19
+    },
+    "js/agent/apex.js": {
+      "codeLines": 3,
+      "lines": 4
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 35,
+    "typeofGuards": 1
+  }
+}

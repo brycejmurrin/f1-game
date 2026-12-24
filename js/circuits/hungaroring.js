@@ -52,6 +52,7 @@
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
     sectors: [0.32, 0.68],
+    otDetectFrac: 0.9671,   // OVERTAKE detection line, FIA 2026 map: entry T14; SCENERY frame = racing 0.870 (#14782)
     // turns: one apex per numbered corner T1-T14 of the FIA 2026 event map (Hungarian
     // GP Doc 5 "Circuit Map, Pit Lane Drawing, Emergency Exits Map and Red Zone",
     // 23 July 2026), checked against the built racing centreline. The map also labels
