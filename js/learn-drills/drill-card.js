@@ -59,6 +59,7 @@ const DrillCard = (function () {
   }
 
   let card = null;
+  let voided = false;   // the open card is a NOT SCORED one
   let onKey = null;
 
   function hide() {
@@ -70,6 +71,7 @@ const DrillCard = (function () {
 
   /** The medal line: "SILVER · 2 / 3 · NEW BEST". A count ("of 3", "/ 3") prints whole, a measure to 0.1. */
   function paintMedal(el, r) {
+    if (r.voided) { el.dataset.medal = "none"; el.textContent = "NOT SCORED"; return; }   // registry.js voidRun()
     // r.display {unit, k}: the value and best are in r.unit (the medal tiers' unit), printed as value x k in display.unit.
     const k = r.display ? r.display.k : 1, unit = r.display ? r.display.unit : r.unit;
     const dp = /^(of|\/) \d+$/.test(unit) ? 0 : 1, text = v => (v * k).toFixed(dp) + " " + unit;
@@ -77,16 +79,18 @@ const DrillCard = (function () {
     el.textContent = (r.medal ? LABEL[r.medal] : "NO MEDAL") + " · " + (Number.isFinite(r.value) ? text(r.value) : "—")
       + (r.improved ? " · NEW BEST" : Number.isFinite(r.best) ? " · best " + text(r.best) : "");
   }
-  /** Repaint the open card's medal and verdict after a re-score (Racing Lines' answer). No card: nothing to do. */
+  /** Repaint the open card's medal and verdict after a re-score (Racing Lines' answer). No card, or a NOT SCORED one (r is an earlier run's): nothing to do. */
   function refresh(r) {
-    if (!card) return;
+    if (!card || voided) return;
     paintMedal(document.getElementById("drill-card-medal"), r);
     document.getElementById("drill-card-verdict").textContent = r.verdict || "";
   }
 
-  /** r: {title, value, unit, display?: {unit, k}, clean, reason, medal, metrics: [[label, value, unit]], verdict, improved, best}. */
+  /** r: {title, value, unit, display?: {unit, k}, clean, reason, medal, metrics: [[label, value, unit]], verdict, improved, best},
+   *  or {title, voided: true, verdict}: a run that is not scored. */
   function show(r, actions) {
     hide();
+    voided = !!r.voided;
     card = document.createElement("div");
     card.id = "drill-card";
     card.setAttribute("role", "dialog");
@@ -133,7 +137,7 @@ const DrillCard = (function () {
       buttons.append(next);
     }
     buttons.append(back);
-    card.append(title, medal, rows, verdict, buttons);
+    card.append(title, medal, ...(r.voided ? [] : [rows]), verdict, buttons);
     document.body.append(card);
     // Desktop keys (#6559 §1e rule 5): R retries, Esc goes back to the lesson. Capture phase, before the race's
     // Escape-to-pause, only while the card is up.

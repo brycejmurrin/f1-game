@@ -64,3 +64,35 @@ test("Vegas Thumb Drill: start from LEARN, cue, lap summary, RETRY LAP, and the 
   const after = await page.evaluate(() => ({ session: window.__apex.info().session, flow: window.__apex.info().flow }));
   expect(after).toEqual(before);
 });
+
+// #14513: the Telemetry and Rain drills' live RETRY on Bryce's phone (852x393, touch): it takes the tap, at 44 px or
+// more, and neither it nor its card sits on a driving control.
+test.describe("LEARN drill live RETRY on a phone", () => {
+  test.use({ viewport: { width: 852, height: 393 }, hasTouch: true });
+
+  for (const id of ["telemetry", "rain"]) test(`${id}: RETRY takes a tap and covers no touch control`, async ({ page }) => {
+    test.setTimeout(BOOT_MS + 120000);
+    await boot(page);
+    const launched = await page.evaluate((drill) => window.__apex.drillLaunch(drill), id);
+    expect(launched.ok, JSON.stringify(launched)).toBe(true);
+    await page.waitForFunction(() => { const d = window.__apex.drillState(); return d.state === "race" && !d.staging; }, null, { polling: 100, timeout: BOOT_MS });
+    const retry = page.locator(`#learn-${id}-retry`);
+    await expect(retry).toBeVisible({ timeout: 30000 });
+    const seen = await page.evaluate((drill) => {
+      const button = document.getElementById(`learn-${drill}-retry`), r = button.getBoundingClientRect();
+      const card = document.getElementById(`learn-${drill}-guide`).getBoundingClientRect();
+      const controls = [...document.querySelectorAll(".touchbtn, #pausebtn")].filter((b) => b.checkVisibility({ visibilityProperty: true }));
+      const over = controls.filter((b) => { const c = b.getBoundingClientRect();
+        return c.width > 0 && c.height > 0 && c.left < card.right && c.right > card.left && c.top < card.bottom && c.bottom > card.top; });
+      button.addEventListener("click", () => { button.dataset.tapped = "1"; });
+      return { hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button, height: r.height,
+        controls: controls.length, over: over.map((b) => b.id || b.className) };
+    }, id);
+    expect(seen.height).toBeGreaterThanOrEqual(44);
+    expect(seen.hit).toBe(true);
+    expect(seen.controls, "the touch controls are on screen").toBeGreaterThan(2);
+    expect(seen.over).toEqual([]);
+    await retry.tap();
+    await expect(retry).toHaveAttribute("data-tapped", "1");
+  });
+});
