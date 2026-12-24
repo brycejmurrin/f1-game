@@ -311,6 +311,31 @@ test("a lapped finisher stays on the final lap board as '+N LAP'; a retirement s
   assert.equal(S.fmtLap(112.263), "1:52.263");
 });
 
+test("a built script's padded laps: a lapped finisher reads +1 LAP; an untimed lap on the lead lap stays an approximate gap", () => {
+  const { S, findTeam, ctx } = load();
+  ensureM4(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
+  vm.runInContext("globalThis.RealRacePace = RealRacePace;", ctx);
+  const board = (edit) => {
+    const raw = rawBaku();
+    const per = raw.drivers.find((d) => d.name_acronym === "PER").driver_number;
+    edit(raw, per);
+    const script = S.build(raw, findTeam, TRACKS);
+    assert.equal(script.drivers.find((d) => d.num === per).laps.length, 51, "padded to the race distance");
+    return host(S.lapBoard(script, 51, ctx.RealRacePace.cumTable(script))).find((r) => r.num === per);
+  };
+  const finish = (raw, num, laps) => Object.assign(raw.result.find((r) => r.driver_number === num), { number_of_laps: laps, dnf: false, dns: false, dsq: false });
+  const lapped = board((raw, num) => { finish(raw, num, 50); raw.laps = raw.laps.filter((l) => l.driver_number !== num || l.lap_number <= 50); });
+  assert.equal(lapped.out, false);
+  assert.equal(lapped.down, 1);
+  assert.equal(lapped.gap, null);
+  for (const untimed of [20, 51]) {
+    const row = board((raw, num) => { finish(raw, num, 51); for (const l of raw.laps) if (l.driver_number === num && l.lap_number === untimed) l.lap_duration = null; });
+    assert.equal(row.down, 0, "lap " + untimed + " untimed, but the car finished on the lead lap");
+    assert.ok(row.gap > 0 && row.gapApproximate, JSON.stringify(row));
+  }
+});
+
 test("rain by lap aligns the weather samples to the leader's lap windows; an unfinished race is not complete", () => {
   const { D, S, F, findTeam } = load();
   const laps = [

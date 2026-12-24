@@ -230,7 +230,7 @@ const RealRaceBody = (function () {
       const ai = cars.filter((c) => !c.human);
       const base = ai.length ? ai.reduce((s, c) => s + c.tierV * c.skill, 0) / ai.length : 1;
       const tierV = ai.length ? ai.reduce((s, c) => s + c.tierV, 0) / ai.length : 1;
-      const cum = cumTable(script);
+      const cum = cumTable(script, true);
       // ONE reference car for the whole race: the AI seat whose real data runs
       // longest (a finisher, best classified first). Its crossings pin K; every
       // gap is measured against it, so a lap-by-lap change of leader cannot
@@ -369,6 +369,7 @@ const RealRaceBody = (function () {
       const K0 = pole > 0 && tables.pace.best > 0 ? pole / tables.pace.best : K_FALLBACK;
       K = K0;
       const Ls = simLapFor(at.lap, simLaps, realLaps);
+      for (const w of tables.wins) if (w.realTo < at.lap) w.done = true;   // over before the join, though it may share this sim lap
       const refRow = tables.cum[tables.refNum] || [];
       for (let n = 1; n < Ls; n++) { const rl = realLapFor(n, simLaps, realLaps); if (refRow[rl] != null) simRef[n] = K0 * refRow[rl]; }
       G.raceT = K0 * at.t0; raceT0 = G.raceT;

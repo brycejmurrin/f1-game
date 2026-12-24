@@ -168,8 +168,8 @@ test("the real strategy becomes the pit plan the pit lane executes, at full and 
   const str = script.drivers.find((d) => d.num === 18);
   assert.ok(Math.abs(R.dnfAtFor(str, 51) - 7.5 / 51) < 1e-9);
   assert.equal(R.dnfAtFor(rus, 51), null, "a finisher never retires");
-  assert.deepEqual(host(R.cautionsFor(script, 51)), [{ level: 3, from: 31, to: 35, cause: "SAFETY CAR", done: false }, { level: 3, from: 36, to: 38, cause: "SAFETY CAR", done: false }]);
-  assert.deepEqual(host(R.cautionsFor(script, 10)), [{ level: 3, from: 6, to: 7, cause: "SAFETY CAR", done: false }, { level: 3, from: 7, to: 7, cause: "SAFETY CAR", done: false }]);
+  assert.deepEqual(host(R.cautionsFor(script, 51)), [{ level: 3, from: 31, to: 35, realTo: 35, cause: "SAFETY CAR", done: false }, { level: 3, from: 36, to: 38, realTo: 38, cause: "SAFETY CAR", done: false }]);
+  assert.deepEqual(host(R.cautionsFor(script, 10)), [{ level: 3, from: 6, to: 7, realTo: 35, cause: "SAFETY CAR", done: false }, { level: 3, from: 7, to: 7, realTo: 38, cause: "SAFETY CAR", done: false }]);
 });
 
 test("every 2026 driver takes a roster seat by code; a stranger takes a free seat of their team", () => {
@@ -409,6 +409,36 @@ test("safety-car windows fly on the leader's lap and hand back at the window's e
   G.state = "count"; rr.update(1 / 60); G.state = "race"; calls.length = 0;
   leader.lap = 3; rr.update(1 / 60); rr.update(1 / 60);
   assert.deepEqual(host(calls.filter((c) => c[0] === "apply")), [["apply", 4]]);
+});
+
+test("a JUMP IN never flies a caution that ended before the joining lap, and flies the one it lands in, at every distance", () => {
+  const { R, script, Teams } = load();
+  const red = { ...script, cautions: [{ level: 4, from: 34, to: 34, cause: "RED FLAG" }] };
+  const flags = (src, startLap, laps) => {
+    const { G, calls } = makeG(Teams, makeCars(Teams, "ferrari:0"));
+    const rr = R.create(G);
+    rr.stage(src, { seat: "LEC", startLap, laps });
+    G.state = "count"; rr.update(1 / 60); G.state = "race"; rr.update(1 / 60); rr.update(1 / 60);
+    return host(calls.filter((c) => c[0] === "hold" || c[0] === "apply").map((c) => [c[0], c[1]]));
+  };
+  for (const laps of [5, 10, 25, 51]) {
+    assert.deepEqual(flags(script, 40, laps), [], "the safety car came in on lap 38: joining lap 40 over " + laps);
+    assert.deepEqual(flags(red, 36, laps), [], "the red flag was on lap 34: joining lap 36 over " + laps);
+    for (const lap of [31, 35, 38]) assert.deepEqual(flags(script, lap, laps), [["hold", 3]], "joining lap " + lap + " over " + laps);
+    assert.deepEqual(flags(red, 34, laps), [["apply", 4]], "joining on the red-flag lap over " + laps);
+  }
+});
+
+test("a lapped finisher's row ends at its own last lap for the board, and runs on for the sim", () => {
+  const { R, script } = load();
+  const s = host(script), per = s.drivers.find((d) => d.code === "PER");
+  per.dnf = per.dsq = per.dns = false; per.lapsDone = 48; for (let i = 48; i < 51; i++) per.laps[i] = null;
+  assert.equal(R.cumTable(s)[per.num].length, 49);
+  assert.equal(R.cumTable(s, true)[per.num].length, 52);
+  assert.equal(R.fieldAt(s, 51).by[per.num].retired, false);
+  const read = R.situation(s, 51, "PER");
+  assert.equal(read.you.running, true, "three laps down is still running on the last lap");
+  assert.ok(!read.out.some((d) => d.code === "PER"), "and is not listed as out");
 });
 
 test("fieldAt(): the race as it stood at the start of a lap — who was where, on what, and who was already out", () => {
