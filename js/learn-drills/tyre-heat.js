@@ -28,6 +28,11 @@ const TyreHeatDrill = (function () {
   // Medal tiers in % of the run with the surface in its window: the VM-derived tiers
   // (tests/data/learn-drill-refs.json "tyre-heat"; regenerate with node tests/helpers/tyre-heat-drill-vm.mjs --write).
   const MEDALS = Object.freeze({ bronze: 56.1, silver: 85.4, gold: 90.3, goldClean: true, allClean: true });   // an unclean run earns none, whatever its value (#11792)
+  // F2, F3 and GT cannot make F1's numbers: these are F1's cutoffs scaled by what the same reference driver does in each
+  // class (tests/data/learn-drill-refs.json "classes", tests/helpers/drill-class-vm.mjs; #14699).
+  const row = (bronze, silver, gold) => Object.freeze({ medals: Object.freeze({ ...MEDALS, bronze, silver, gold }),
+    tiers: Object.freeze({ bronze: bronze + " % in the window, clean", silver: silver + " % in the window, clean", gold: gold + " % in the window, clean" }) });
+  const BY_CLASS = Object.freeze({ F2: row(55.1, 83.9, 88.8), F3: row(38.5, 58.6, 62), GT: row(17.5, 26.6, 28.2) });
 
   /** The window for this set: {opt, lo, hi, blister} in °C (TyreModel's own optTemp, T_WINDOW and BLIST_OVER). */
   function windowOf(c) {
@@ -188,7 +193,7 @@ const TyreHeatDrill = (function () {
         tiers: { bronze: "56.1 % in the window, clean", silver: "85.4 % in the window, clean", gold: "90.3 % in the window, clean" },
       },
       setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
-      stage, begin, guide, goal: "thermal", sample, score, medals: MEDALS,
+      stage, begin, guide, goal: "thermal", sample, score, medals: MEDALS, classes: BY_CLASS,
     });
   }
   define();

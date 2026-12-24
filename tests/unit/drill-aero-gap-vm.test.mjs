@@ -1,7 +1,8 @@
 /* drill-aero-gap-vm.test.mjs — gold on the tow alone in every class (#14639): the Aero drill's rival drives the picked
  * class, so a flat-out player closes to gold inside the first 4 s, long before either car brakes for Turn 1. With an
  * F1 rival the F3 and GT gap bottomed out at 14.3 m and 15.8 m and then grew. The stored RACE FIELD choice (F1 RIVALS,
- * MULTICLASS) does not reach the drill, and every other drill builds no class field, as before.
+ * MULTICLASS) does not reach the drill. The Wake drill builds the same class field (#14699, drill-class-medals-vm.test.mjs);
+ * every other drill builds none: its rival is out of reach or its cars are all AI.
  *
  * Run: node --test tests/unit/drill-aero-gap-vm.test.mjs
  */
@@ -10,34 +11,14 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 
 import { handling } from "../../car-studio/handling.mjs";
-import { createSeries } from "../../car-studio/series.mjs";
-import { drillGame } from "../helpers/drill-boot.mjs";
+import { drillGame, pickClass } from "../helpers/drill-boot.mjs";
 
 const TOW_S = 4;   // Turn 1 braking starts ~7 s in: a gap closed later is the rival braking, not the tow
 
-/** Boot with class `id` picked and RACE FIELD set to `choice`, on the garage's own series (car-studio/series.mjs).
- *  Its settings row and car models need a page, so those are inert. grids: one entry per class field game.js built. */
+/** Boot with class `id` picked and RACE FIELD set to `choice` (drill-boot.mjs pickClass). */
 async function boot(id, choice) {
-  const g = await drillGame({ carMeshes: false }), G = g.G, grids = [];
-  let row = null, model = null;
-  if (handling[id]) {
-    const keep = { SettingRow: globalThis.SettingRow, document: globalThis.document };
-    globalThis.SettingRow = { build: () => ({ row: { append() {} } }), wire: (_, c) => { row = c; }, paint() {} };
-    globalThis.document = { createElement: () => ({}), querySelector: () => null };
-    try {
-      const series = createSeries({ after() {} }, { game: {}, fixed: () => false });
-      model = { id, drive: handling[id] };
-      series.fit(model, {});
-      row.write(choice);
-      model.series = { ...series, start(...args) {
-        const grid = { ...series.start(...args), model: () => null };
-        grids.push(grid);
-        return grid;
-      } };
-    } finally { Object.assign(globalThis, keep); }
-  }
-  G.setupCam.raceModel = () => model;
-  return { g, G, grids, choice: () => row?.read() };
+  const g = await drillGame({ carMeshes: false });
+  return { g, G: g.G, ...pickClass(g.G, id, choice) };
 }
 
 async function launch(g, drill) {
@@ -69,14 +50,14 @@ for (const [id, choice] of RUNS) {
   });
 }
 
-test("every other drill builds no class field in a GT car: its rivals stay F1 cars", async () => {
+test("only the Aero and Wake drills build a class field in a GT car: every other drill's rivals stay F1 cars", async () => {
   const { g, G, grids } = await boot("GT", "same");
   try {
     await launch(g, "aero");
     g.apex.drillEnd();
     assert.equal(grids.length, 1, "the Aero drill builds one");
-    const ids = [...vm.runInContext("DrillRegistry.ids().filter(id => id !== 'aero' && DrillRegistry.get(id).setup?.session === 'race')", g.ctx)];
-    assert.ok(ids.includes("wake") && ids.length >= 4, ids.join());
+    const ids = [...vm.runInContext("DrillRegistry.ids().filter(id => !['aero', 'wake'].includes(id) && DrillRegistry.get(id).setup?.session === 'race')", g.ctx)];
+    assert.ok(ids.includes("charge") && ids.length >= 4, ids.join());
     for (const id of ids) {
       await g.settle(() => G.state === "menu", 600);
       await launch(g, id);

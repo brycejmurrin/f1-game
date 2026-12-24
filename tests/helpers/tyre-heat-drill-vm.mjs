@@ -32,7 +32,7 @@ export async function thermalDrill(opts = {}) {
   let wearBefore;
   // The production path: __apex.drillLaunch loads LAZY_LEARN and launches through game.js's own host (G.drills()),
   // so the field is trimmed and begin() runs where game.js runs it.
-  const { g, G } = await bootDrill("tyre-heat", { game: { carMeshes: false, storage: { tyreWear: "light", ...(opts.storage || {}) } },
+  const { g, G } = await bootDrill("tyre-heat", { cls: opts.cls, game: { carMeshes: false, storage: { tyreWear: "light", ...(opts.storage || {}) } },
     prep: ({ G }) => { wearBefore = G.raceTyreWear; } });
   const host = G.drills(), Tracks = vm.runInContext("Tracks", g.ctx);
   const reopened = [];
