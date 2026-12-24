@@ -551,6 +551,31 @@ test("a replacement lamp-cell group of the same size invalidates the TLX grid", 
   } finally { delete globalThis.__n; }
 });
 
+test("#14568: the pit rooms, which hold no lamp cells, toggle without a TLX lamp grid rebuild", () => {
+  const { run, n } = tlxLampGrid();
+  const lamps = lampSet([[0, 0, 0, 50]]);
+  const cell = (gx) => ({ min: [gx * 72, 0, 0], max: [gx * 72 + 1, 1, 1], gx, gz: 0 });
+  const props = { chunked: { chunks: [cell(0), cell(1)], cellSize: 72 } };
+  const road = { chunked: { chunks: [cell(2)], cellSize: 72 } };
+  const rooms = { chunked: { chunks: [cell(1)], lampCells: Object.freeze([]), cellSize: 72 } };
+  try {
+    const first = run([props, road], lamps, 1);
+    assert.equal(first.on, true);
+    assert.equal(first.recs, 2);
+    // Shown between, after and before the lit records, and hidden again each time.
+    for (const list of [[props, rooms, road], [props, road], [props, road, rooms], [props, road], [rooms, props, road]])
+      assert.equal(run(list, lamps, 1), first, "the grid state is untouched");
+    assert.deepEqual(n, { bakes: 1, grids: 1, tints: 0 });
+    // A rebuild while the rooms are drawn (a changed record) must record the same groups the scan compares.
+    road.chunked.chunks = [cell(3)];
+    const moved = run([props, rooms, road], lamps, 1);
+    assert.equal(moved.recs, 2);
+    assert.equal(run([props, road], lamps, 1), moved);
+    assert.equal(run([props, rooms, road], lamps, 1), moved);
+    assert.deepEqual(n, { bakes: 2, grids: 2, tints: 0 });
+  } finally { delete globalThis.__n; }
+});
+
 test("TLX refreshes lamp geometry across in-place source refills and only tints on colour changes", () => {
   const { run, n } = tlxLampGrid();
   const lamps = lampSet([[0, 0, 0, 10]]);
