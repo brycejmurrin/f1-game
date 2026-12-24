@@ -37,6 +37,9 @@ const CareerMediaUi = (function () {
 
     const feedback = document.createElement("span");
     feedback.hidden = true;
+    // 0, not -1: MenuNav steps only from a FOCUSABLE item, so from a -1 line the
+    // next arrow would restart at the screen's default control.
+    feedback.tabIndex = 0;
     feedback.style.flexBasis = "100%";
     feedback.style.textAlign = "right";
     feedback.style.fontWeight = "600";
@@ -46,14 +49,16 @@ const CareerMediaUi = (function () {
 
     const finish = (key) => {
       const result = CareerMedia.resolve(career, offer, key, persist);
+      const held = val.contains(document.activeElement);   // read before disabling drops it
       for (const b of val.querySelectorAll("button")) b.disabled = true;
-      if (result && !result.duplicate) {
+      if (result) {   // a duplicate too: the spent row needs a line to hold focus
         const line = effectLine(result.delta || {}, tr);
         feedback.hidden = false;
         feedback.textContent = key === "skip"
           ? tr("results.mediaSkipped", null, "Skipped — no comment.")
           : line || tr("results.mediaDone", null, "Noted.");
       }
+      if (held) feedback.focus();
     };
 
     const addBtn = (key, text) => {

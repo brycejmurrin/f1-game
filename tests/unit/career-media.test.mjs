@@ -7,6 +7,7 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 import { populatedCareerBody } from "../helpers/populated-career-fixture.mjs";
 
 const mediaSrc = fs.readFileSync(path.join(ROOT, "js/career/career-media.js"), "utf8");
@@ -110,4 +111,35 @@ test("SaveMigrate v4 gains mediaRound through the v5 rung", () => {
   const migrated = SM.migrateCareer(populatedCareerBody({ v: 4, splitGrant: true, talks: null }));
   assert.equal(migrated.v, 5);
   assert.equal(migrated.mediaRound, null);
+});
+test("answering the PRESS question keeps focus on the sheet (#14761)", () => {
+  const press = (key, { focus = true, already = false } = {}) => {
+    const dom = makeDom(), career = mkCareer({ mediaRound: null });
+    const ctx = vm.createContext({ document: dom.document, CareerMedia: loadMedia(),
+      Career: { data: () => career, rnd: () => 0, save() {} } });
+    vm.runInContext(fs.readFileSync(path.join(ROOT, "js/career/career-media-ui.js"), "utf8") + "\n;globalThis.CareerMediaUi = CareerMediaUi;",
+      ctx, { filename: absSrc("js/career/career-media-ui.js") });
+    const box = dom.byId("results-table");
+    const G = { $: (id) => dom.byId(id), careerSettlement: settlement(1), player: player() };
+    const row = ctx.CareerMediaUi.append(G, box, (_k, _v, en) => en);
+    assert.ok(row, "the win offers a question");
+    const buttons = row.querySelectorAll("button"), feedback = row.children[1].children.at(-1);
+    const btn = buttons[key];
+    if (focus) btn.focus();
+    if (already) career.mediaRound = career.season.round - 1;   // the raced round
+    btn.onclick();
+    assert.ok(buttons.every((b) => b.disabled), "every answer is spent");
+    return { active: dom.document.activeElement, feedback };
+  };
+  for (const key of [0, 1, 2, 3]) {
+    const { active, feedback } = press(key);
+    assert.ok(active === feedback, "focus is on the feedback line");
+    assert.equal(feedback.hidden, false);
+    assert.ok(feedback.textContent);
+    assert.equal(feedback.tabIndex, 0, "a line MenuNav can step from, not -1");
+  }
+  const dup = press(0, { already: true });
+  assert.ok(dup.active === dup.feedback && !dup.feedback.hidden, "a round already answered still shows a line to hold focus");
+  const tap = press(0, { focus: false });
+  assert.ok(tap.active !== tap.feedback, "a tap that focused nothing moves no focus");
 });
