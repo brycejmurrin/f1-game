@@ -1496,6 +1496,30 @@ test("LIVE: a refresh dates the footnote by the data on screen and never detache
   h.DataHub.close();
 });
 
+test("LIVE: a failed refresh under a failed reload keeps the hub's error and starts no reload (#14590)", async () => {
+  const clock = { now: Date.parse("2026-10-04T15:00:00Z"), setTimeout() { return 1; }, clearTimeout() {} };
+  const h = harness({ clock });
+  const ok = async () => ({ values: [{ num: 1, pos: 4 }], cursor: null });
+  const fail = () => Promise.reject(Object.assign(new Error("HTTP 500"), { status: 500 }));
+  h.api.livePositions = ok;
+  h.DataHub.open("live"); await h.drain();
+  h.tab("schedule"); await h.drain();
+  clock.now += 6 * 60000;   // past LIVE's 5 minutes: the return reloads
+  h.tab("live"); await h.flush();
+  await failNext(h, "latestSession");
+  assert.ok(reasonCard(h, "upstream-cached"), "the reload failed over the kept data");
+  Object.assign(h.api, { livePositions: fail, liveIntervals: fail, liveWeather: fail, sessionDrivers: fail });
+  const refresh = h.content().find((n) => n.tagName === "BUTTON" && n.textContent === "↻ REFRESH");
+  refresh.dispatch("click"); await h.flush(); await h.flush();
+  assert.ok(reasonCard(h, "upstream-cached"), "nothing recovered, so the error stays");
+  assert.equal(h.pending.length, 0, "and no reload was started");
+  h.api.livePositions = ok;
+  refresh.dispatch("click"); await h.drain();
+  assert.equal(reasonCard(h, "upstream-cached"), null, "a refresh that worked clears it");
+  assert.equal(footText(h), "updated just now");
+  h.DataHub.close();
+});
+
 test("WATCH & DRIVE: the RACE choices keep their offline-copy date after Back and after REFRESH (#14590)", async () => {
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
   const bodies = { sessions: [raw.session], drivers: raw.drivers, laps: raw.laps, stints: raw.stints, pit: raw.pits,

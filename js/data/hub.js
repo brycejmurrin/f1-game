@@ -670,6 +670,7 @@ const DataHub = (function () {
     const st = state[id];
     if (!st || st.node !== node) return;   // detached/closed/replaced picker
     const failed = st.status === "failed";   // the hub's own error block is up: only a full repaint clears it
+    if (failed && node.tabOutcome.at === st.at) return;   // the same outcome again: nothing recovered, so the error stays
     Object.assign(st, node.tabOutcome);
     if (!openFlag || active !== id) return;
     // A split tab holds its own footer: swap that alone. Detaching the node on every LIVE
