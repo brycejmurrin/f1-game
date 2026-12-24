@@ -1530,5 +1530,20 @@ test("WATCH & DRIVE: the RACE choices keep their offline-copy date after Back an
   assert.equal(footText(h), "updated just now", "a fresh REFRESH drops the offline date");
   await press(button("Back to Practice 1"));
   assert.equal(footText(h), "updated 2h 0m ago · offline copy", "the REFRESH did not re-date the choices");
+
+  // Back stays retired once its view is gone: a later pick is not painted over by it.
+  await press(button("Open Race")); await h.drain();
+  await press(h.content().find((n) => n.tagName === "BUTTON" && / LAPS$/.test(n.textContent)));   // a distance pick repaints the race
+  await press(button("REFRESH THIS SESSION")); await h.drain();
+  await press(button("Back to Practice 1"));
+  assert.ok(button("Open Race"), "Back works after a distance pick and a REFRESH");
+  await press(button("Open Race")); await h.drain();
+  await press(button("REFRESH THIS SESSION")); await h.drain();
+  const oldBack = button("Back to Practice 1"), ses = h.content().selects()[1];
+  ses.value = String(race.sessionKey); ses.dispatch("change"); await h.drain();
+  assert.equal(button("Back to Practice 1"), null, "the picked Race is not a preview");
+  await press(oldBack); await h.drain();
+  assert.equal(button("Open Race"), null, "the retired Back does not bring the choices back");
+  assert.ok(button("REFRESH THIS SESSION"), "the picked Race is still up");
   h.DataHub.close();
 });
