@@ -15,12 +15,12 @@
 const LiveRegion = (function () {
   "use strict";
 
-  // flag > penalty > save warning > radio > spoken HUD. Unknown kinds are radio.
-  const PRIO = Object.freeze({ flag: 5, penalty: 4, save: 3, radio: 2, hud: 1 });
+  // flag > penalty > save warning > radio > spotter > spoken HUD. Unknown kinds are radio.
+  const PRIO = Object.freeze({ flag: 6, penalty: 5, save: 4, radio: 3, spotter: 2, hud: 1 });
   const BEAT_MS = 60;     // clear, then write: the beat every writer already used
   const HOLD_MS = 1200;   // how long a written line owns the region before the next
   const MAX_Q = 4;        // a burst past this drops its least urgent, oldest lines
-  const STALE_MS = { hud: 4000, radio: 10000 };   // queued longer than this: not worth reading late
+  const STALE_MS = { spotter: 4000, hud: 4000, radio: 10000 };   // queued longer than this: not worth reading late
 
   let el = null, phase = "idle", current = null, timer = 0, seq = 0;
   const queue = [];
@@ -64,11 +64,11 @@ const LiveRegion = (function () {
   function kindOf(k) { return PRIO[k] ? k : /^penalty/.test(String(k || "")) ? "penalty" : "radio"; }
 
   function enqueue(item) {
-    // A newer FLAG or HUD line supersedes a queued one of its kind (it is state,
+    // A newer FLAG, SPOTTER or HUD line supersedes a queued one of its kind (it is state,
     // not news); the same text twice is one line. NEWER, by seq: a line pushed
     // BACK by a preempting flag is the older reading, and it used to delete the
     // newer one queued behind it — the reader then heard the stale position.
-    const superseding = item.kind === "flag" || item.kind === "hud";
+    const superseding = item.kind === "flag" || item.kind === "spotter" || item.kind === "hud";
     if (superseding && queue.some((q) => q.kind === item.kind && q.seq > item.seq)) return;
     for (let i = queue.length - 1; i >= 0; i--) {
       const q = queue[i];
@@ -110,7 +110,7 @@ const LiveRegion = (function () {
     }
   }
 
-  /** Speak `text` on the polite region. `kind`: flag | penalty | save | radio | hud
+  /** Speak `text` on the polite region. `kind`: flag | penalty | save | radio | spotter | hud
    *  (a radio-card kind such as "penalty-hit" maps onto these). Returns true when
    *  the line starts now, false when it waits its turn. */
   function say(text, kind) {
