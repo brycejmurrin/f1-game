@@ -605,7 +605,7 @@ test("WATCH cuts and held frames use subject framing and clear it when normal dr
   const ctx = vm.createContext({
     player: car, cars: [car], track: {}, camMode: 0, CAM_MODES: [{ id: "side" }],
     Tracks: { banking: () => ({ dy: 2, roll: 0 }) }, _bankScratch: {},
-    realRace: { isWatch: () => watching }, camComfort: () => false, cameraBankScale: () => 0,
+    replayBuf: { isScrubbing: () => false }, realRace: { isWatch: () => watching }, camComfort: () => false, cameraBankScale: () => 0,
     GameCams: { resetSmoothing() {} },
     camVantage: (_mode, _s, _x, _speed, _now, e) => { extra = { ...e }; return { eye: [0, 5, 0], tgt: [10, 2, 1000], fov: 50 }; },
     camEye: [0, 0, 0], camTgt: [0, 0, 0], gfx: null,
