@@ -822,3 +822,30 @@ test("Mugello descends from Poggio Secco to Arrabbiata 1", () => {
   // The operator's technical map gives 285.50 m and 247.96 m at T3 and T8.
   assert.ok(Math.abs((atTurn(3) - atTurn(8)) - 37.54) < 2);
 });
+
+test("Jacarepagua and Anderstorp number each built corner once", () => {
+  // Metres from the line, one row per arc: arc i holds turn i + 1 and no other (#14784).
+  const corners = {
+    jacarepagua: [[256, 560], [652, 776], [892, 1088], [1344, 1396], [1516, 1640], [1660, 1872],
+      [2773, 3125], [3177, 3277], [3425, 3529], [3657, 3809], [4097, 4185], [4429, 4613]],
+    anderstorp: [[128, 356], [608, 824], [1248, 1364], [1452, 1828], [1860, 1952], [2176, 2384],
+      [3400, 3452], [3628, 3716]],
+  };
+  const tracks = buildContext();
+  const bad = [];
+  for (const [id, arcs] of Object.entries(corners)) {
+    const def = tracks.LIST.find((circuit) => circuit.id === id);
+    const total = tracks.buildCenterline(def, { line: false }).total;
+    if (def.turns.length !== arcs.length) bad.push(`${id}: ${def.turns.length} turns for ${arcs.length} arcs`);
+    arcs.forEach(([from, to], i) => {
+      const held = def.turns.flatMap((f, t) => f * total >= from && f * total <= to ? [t + 1] : []);
+      if (held.join() !== String(i + 1)) bad.push(`${id} ${from}-${to} m: want T${i + 1}, holds [${held}]`);
+    });
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("Jacarepagua's bank rows stay on the lefts at 705 m and 1700 m", () => {
+  const def = buildContext().LIST.find((circuit) => circuit.id === "jacarepagua");
+  assert.deepEqual(Array.from(def.bankZones, (z) => def.turns[z.turn - 1]), [0.1435, 0.3460]);
+});

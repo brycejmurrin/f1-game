@@ -498,8 +498,7 @@
       });
 
       // First-corner sand trap: the long built RIGHT-hander at 0.055-0.113
-      // (tightest at 0.062 / 0.107; absent from def.turns, whose first entry is
-      // the left at 0.1435). Its outside is side -1 (left), where the T1-area
+      // (def.turns T1; tightest at 0.062 / 0.107). Its outside is side -1 (left), where the T1-area
       // terrace stands at 36 m, so the sand stops at 6 + 26 m. The old kit sat
       // on side +1, the inside (corner-frames audit 2026-11-10).
       groundPatch(K(0.075), -1, 6, [26, 0.18, 46], SAND,
@@ -517,7 +516,7 @@
       marshalPost(K(0.200), -1, 9);
 
       groundPatch(K(0.622), 1, 5, [26, 0.18, 34], SAND,
-        { id: "jacarepagua-t9-sand", samples: 6 });
+        { id: "jacarepagua-t7-sand", samples: 6 });
       tyreWall(0.608, 0.638, 1, 4, [0.20, 0.40, 0.85]);
       terrace(0.615, 0.630, -1, 38, {
         rows: 5, rise: 1.4, depth: 2.5, step: 9, density: 0.34,
@@ -526,11 +525,11 @@
       });
       marshalPost(K(0.616), -1, 9);
 
-      // The final corner (right, def.turns T9-T11 = one 150 deg complex
-      // 0.904-0.934): sand + yellow tyre wall on its OUTSIDE (side -1), keyed
-      // off the curated apexes. The old kit ran 0.866-0.900, 50-220 m early
+      // The final corner (right, def.turns T12 = one 157 deg complex
+      // 0.901-0.939, second apex 0.0185 of a lap after the first): sand + yellow tyre wall on its OUTSIDE (side -1), keyed
+      // off the curated apex. The old kit ran 0.866-0.900, 50-220 m early
       // and on the inside (corner-frames audit 2026-11-10).
-      const FIN0 = api.def.turns[8], FIN1 = api.def.turns[10];
+      const FIN0 = api.def.turns[11], FIN1 = FIN0 + 0.0185;
       groundPatch(K((FIN0 + FIN1) / 2), -1, 5, [28, 0.18, 36], SAND,
         { id: "jacarepagua-final-sand", samples: 6 });
       tyreWall(FIN0 - 0.006, FIN1 + 0.004, -1, 34, [0.85, 0.78, 0.20]);
@@ -538,7 +537,7 @@
 
       // Wave 6: removed the two spectatorHill banks that shared planes with
       // the city pack and with their own risers (flatCoplanar). Concrete
-      // terraces at T1 / T9 remain for near-track crowd.
+      // terraces at T1 / T7 remain for near-track crowd.
 
       for (const [s0, s1] of [[0.11, 0.34], [0.52, 0.60], [0.65, 0.85]]) {
         guardrail(s0, s1, -1, 8, [0.80, 0.81, 0.83]);
@@ -561,7 +560,7 @@
       // Back-half dressing (JAC-M3 keeps it furniture, not planting): the
       // 0.11–0.34 and 0.65–0.85 legs were guardrail and restinga only.
       // Green-and-gold braking boards into T3 and the final corner, the high
-      // cameras over T9 and the final corner, and a period tube-and-plank
+      // cameras over T7 and the final corner, and a period tube-and-plank
       // stand on the outside of T3's approach.
       const VERDE = [[0.10, 0.44, 0.24], [0.94, 0.86, 0.20], [0.10, 0.22, 0.52], [0.92, 0.90, 0.88]];
       sponsorHoarding(0.178, 0.198, -1, 8, { h: 1.3, step: 10, palette: VERDE });

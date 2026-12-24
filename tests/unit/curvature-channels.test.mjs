@@ -140,7 +140,7 @@ const TOKENS = {
   "js/camera/vantage.js": 3, "js/car/car-wheels.js": 1,
   "js/circuits/scenery/abudhabi.js": 4, "js/circuits/scenery/bahrain.js": 4, "js/circuits/scenery/baku.js": 1,
   "js/circuits/scenery/catalunya.js": 1, "js/circuits/scenery/hungaroring.js": 1, "js/circuits/scenery/indianapolis.js": 3,
-  "js/circuits/scenery/jacarepagua.js": 2, "js/circuits/scenery/jeddah.js": 3, "js/circuits/scenery/jerez.js": 2,
+  "js/circuits/scenery/jacarepagua.js": 1, "js/circuits/scenery/jeddah.js": 3, "js/circuits/scenery/jerez.js": 2,
   "js/circuits/scenery/kyalami.js": 1, "js/circuits/scenery/qatar.js": 1, "js/circuits/scenery/singapore.js": 1,
   "js/circuits/scenery/suzuka.js": 1, "js/circuits/scenery/vegas.js": 1, "js/data/telemetry-view.js": 1,
   "js/editor/designer.js": 2, "js/editor/followup-tools.js": 1, "js/editor/insight.js": 8, "js/editor/randomise.js": 2,
