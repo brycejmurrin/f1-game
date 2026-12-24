@@ -104,13 +104,15 @@ const SimDrill = (function () {
   }
 
   // ── the decision card ──────────────────────────────────────────────────────
-  let el = null, keyFn = null, shownText = "";
+  let el = null, keyFn = null, shownText = "", walk = false;
+  const LEAVE = /^(QUIT|BACK TO LESSON)$/;   // the button a pad's B presses; a panel without one ignores B
   const BTN = "position:fixed;bottom:calc(12px + env(safe-area-inset-bottom));min-width:132px;min-height:64px;padding:0 18px;" +
     "font:700 18px/1 system-ui,sans-serif;letter-spacing:.06em;border:2px solid #fff;border-radius:12px;color:#fff;pointer-events:auto;";
   function hide() {
     if (el) el.remove();
     el = null;
-    if (keyFn && typeof removeEventListener === "function") removeEventListener("keydown", keyFn, true);
+    walk = false;
+    if (keyFn) removeEventListener("keydown", keyFn, true);
     keyFn = null;
   }
   /** spec: {title, lines: [string], mount?: (box) => void, buttons: [{label, key, side: "left"|"right", run}]} — replaces the card. */
@@ -137,6 +139,7 @@ const SimDrill = (function () {
       btn.type = "button";
       btn.textContent = b.label;
       btn.dataset.simKey = b.key;
+      if (LEAVE.test(b.label)) { btn.id = "sim-drill-leave"; el.setAttribute("data-esc-close", btn.id); }
       btn.style.cssText = BTN + (b.side === "left" ? "left:calc(16px + env(safe-area-inset-left));background:#b3261e;"
         : "right:calc(16px + env(safe-area-inset-right));background:#1d4f91;");
       btn.addEventListener("click", () => b.run());
@@ -145,13 +148,16 @@ const SimDrill = (function () {
     }
     document.body.appendChild(el);
     if (spec.mount) spec.mount(box);
+    walk = (spec.buttons || []).length > 0 || (el.querySelectorAll?.("button, input") || []).length > 0;
     if (Object.keys(keys).length && typeof addEventListener === "function") {
       keyFn = (e) => {
         const f = keys[(e.key || "").toLowerCase()];
         const t = e.target;
+        // The pad seeds focus on a button: an Enter or Space held from the last panel must not click this one.
+        if (e.repeat && t && t.dataset && t.dataset.simKey && (e.key === "Enter" || e.key === " ")) e.preventDefault();
         if (!f || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
           (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")))) return;
-        const layer = typeof UiLayers !== "undefined" && UiLayers.top();
+        const layer = window.UiLayers?.top();
         if (layer && layer !== el) return;
         e.preventDefault();
         e.stopPropagation();
@@ -161,6 +167,10 @@ const SimDrill = (function () {
     }
     return el;
   }
+
+  /** The panel a gamepad or a paired phone walks (DrillCard.padCard), or null: a panel with nothing to press
+   *  ("DRIVE THE OUT-LAP") never takes the pad from the car (#14838). */
+  const padNode = () => (walk ? el : null);
 
   /** Set G.raceTyreWear (its setter persists), then put the SAVED tyreWear option back, so a tab closed mid-drill
    *  cannot leave the player's setting at "real" (LobbySettings.roomOnly's pattern). */
@@ -208,5 +218,5 @@ const SimDrill = (function () {
     }
   }
 
-  return Object.freeze({ create, place, panel, hide, reload, teardown, PARK, stageRealWear, shown: () => (el ? shownText : null), sync: (on) => { syncMode = !!on; return syncMode; } });
+  return Object.freeze({ create, place, panel, hide, padNode, reload, teardown, PARK, stageRealWear, shown: () => (el ? shownText : null), sync: (on) => { syncMode = !!on; return syncMode; } });
 })();

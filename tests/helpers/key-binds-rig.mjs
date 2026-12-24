@@ -215,3 +215,33 @@ export function withProfileStore(sb) {
   sb.GameStore = { store: { get: (k, d) => data.has(k) ? data.get(k) : d,
     set(k, v) { data.set(k, plain(v)); return true; } } };
 }
+
+/** #14838: one gamepad on the FULL game VM (tools/lib/game-vm.cjs), through the real Input.poll. The VM's elements have
+ *  no selector engine and focus() moves nothing, so the shared element prototype gets the three calls the pad route
+ *  makes. arm() waits out a new card's arming delay; close() puts the VM back. */
+export function vmPad(g) {
+  const doc = g.ctx.document, proto = Object.getPrototypeOf(doc.body), Input = vm.runInContext("Input", g.ctx);
+  const kids = (el) => el.children.flatMap((c) => [c, ...kids(c)]);
+  const had = { all: proto.querySelectorAll, contains: proto.contains, focus: proto.focus, perf: g.ctx.performance, pads: g.ctx.navigator.getGamepads };
+  proto.querySelectorAll = function (sel) {
+    return sel === "button, input" ? kids(this).filter((c) => c.tagName === "BUTTON" || c.tagName === "INPUT") : had.all.call(this, sel);
+  };
+  proto.contains = function (n) { return n === this || kids(this).includes(n); };
+  proto.focus = function () { doc.activeElement = this; };
+  let now = had.perf.now();
+  g.ctx.performance = { now: () => now };
+  const loading = doc.getElementById("loading"), loadHidden = loading.hidden;
+  loading.hidden = true;   // the VM leaves the loading plate up as the top layer, and it would own the pad
+  const pad = rawPad();
+  g.ctx.navigator.getGamepads = () => [pad];
+  g.ctx.dispatchEvent({ type: "gamepadconnected", gamepad: pad });
+  const tick = (ms = 16) => { now += ms; Input.poll(); };
+  const press = (i) => { setBtn(pad, i, true); tick(); setBtn(pad, i, false); tick(); };
+  tick();
+  return { Input, pad, tick, press, arm() { tick(); tick(450); }, label: () => doc.activeElement?.textContent,
+    close() {
+      proto.querySelectorAll = had.all; proto.contains = had.contains; proto.focus = had.focus;
+      g.ctx.performance = had.perf; g.ctx.navigator.getGamepads = had.pads; loading.hidden = loadHidden;
+      g.ctx.dispatchEvent({ type: "gamepaddisconnected", gamepad: pad });
+    } };
+}

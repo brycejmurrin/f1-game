@@ -18,6 +18,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { stintDrill, REFS } from "../helpers/stint-drill-vm.mjs";
+import { vmPad } from "../helpers/key-binds-rig.mjs";
 
 const refs = JSON.parse(readFileSync(REFS, "utf8")).stint;
 const ADD_TOL = 0.08;   // s/lap: measured |real − (wear + fuel)| ≤ 0.045 on all three compounds (2026-12-04)
@@ -85,6 +86,37 @@ test("Enter on another lap button chooses that lap and does not submit the first
   enter(lap7);
   assert.equal(d.V.state().phase, "running", "a second press reveals");
   assert.equal(d.V.state().picks[0].crossing, 7);
+  assert.ok(d.retry(), "back to round 1");
+});
+
+test("#14838 a pad alone sets both estimates, picks a lap, reveals and goes to the next round", () => {
+  const { V, g } = d, p = vmPad(g);
+  try {
+    assert.ok(d.retry(), "round 1, with a new form");
+    const doc = g.ctx.document, at = () => doc.activeElement.getAttribute("aria-label") || p.label();
+    p.arm();
+    assert.equal(at(), "Fuel effect");
+    p.press(0);
+    assert.equal(at(), "Fuel effect", "A on a slider does nothing");
+    p.press(14); p.press(13); p.press(15); p.press(15); p.press(13);
+    assert.equal(at(), "Lap 1");
+    p.press(14);
+    assert.equal(at(), "Lap 1", "left never slides from the laps onto a slider");
+    p.press(15); p.press(0);
+    for (let i = 0; i < 12; i++) p.press(13);
+    assert.equal(at(), "REVEAL");
+    // A submit button's click submits its form; the VM's stub click does not.
+    const reveal = doc.activeElement, form = children(panel()).find((el) => el.tagName === "FORM");
+    reveal.addEventListener("click", () => form.dispatchEvent(inputEvent({ type: "submit" })));
+    p.press(0);
+    assert.equal(V.state().phase, "running");
+    const pick = V.state().picks[0];
+    assert.equal(pick.crossing, 2);
+    assert.ok(pick.fuel < 0 && pick.wear > 0 && pick.wear > -pick.fuel, "each slider took its own presses: " + JSON.stringify(pick));
+    V.drain();
+    p.arm(); p.press(0);
+    assert.deepEqual([V.state().phase, V.state().round], ["decide", 1], "A pressed NEXT ROUND");
+  } finally { p.close(); }
   assert.ok(d.retry(), "back to round 1");
 });
 

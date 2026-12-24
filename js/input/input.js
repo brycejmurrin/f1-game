@@ -63,7 +63,7 @@ const Input = (function () {
   const CAM_MENU_HOLD_MS = 340;
   let padCamDownAt = -1, padCamIndex = -1;
   const camPickerOpen = () => typeof CamPicker !== "undefined" && CamPicker.visible();
-  // Menus that are no UiLayers layer: the camera picker, and a LEARN drill's briefing or result card (#14759).
+  // Menus that are no UiLayers layer: the camera picker, and a LEARN drill's briefing, result card (#14759) or decision panel (#14838).
   const popupOpen = () => camPickerOpen() || !!padMenu.card();
   let keyLookBack = false;      // HELD or TOGGLE (apex26.holdMode): look-back mirror
   let padLookBack = false;

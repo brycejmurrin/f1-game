@@ -215,7 +215,8 @@ function cardRig() {
   h.sb.UiLayers = { anyOpen: () => !!layer.on, navOpen: () => !!layer.on, top: () => layer.on, inRace: () => true };
   h.sb.MenuNav = { activeLayer: () => layer.on, FOCUSABLE: "button" };
   vm.runInContext(read("js/learn-drills/drill-card.js"), h.sb, { filename: absSrc("js/learn-drills/drill-card.js") });
-  const card = vm.runInContext("DrillCard", h.sb), log = [];
+  vm.runInContext(read("js/learn-drills/sim-drill.js"), h.sb, { filename: absSrc("js/learn-drills/sim-drill.js") });
+  const card = vm.runInContext("DrillCard", h.sb), sim = vm.runInContext("SimDrill", h.sb), log = [];
   const pad = rawPad();
   h.sb.navigator.getGamepads = () => [pad];
   h.fire("gamepadconnected", { gamepad: pad });
@@ -226,7 +227,10 @@ function cardRig() {
     null, { mode: "start", start: () => log.push("start"), back: () => log.push("back") }); h.tick(); h.tick(450); };
   const result = (wait = 450) => { card.show({ title: "Probe", value: 1, unit: "m", medal: "gold" },
     { retry: () => log.push("retry"), back: () => log.push("back"), next: { label: "NEXT", run: () => log.push("next") } }); h.tick(); if (wait) h.tick(wait); };
-  return { h, dom, layer, card, log, pad, press, focus, brief, result };
+  // A strategy drill's decision panel (#14838), one log entry per label.
+  const panel = (labels, wait = 450) => { sim.panel({ title: "Probe", lines: [], buttons: labels.map((label) => ({ label, key: label[0].toLowerCase(), side: "left", run: () => log.push(label) })) });
+    h.tick(); if (wait) h.tick(wait); };
+  return { h, dom, layer, card, sim, log, pad, press, focus, brief, result, panel };
 }
 
 test("#14759 the briefing card: D-pad moves, A presses the focused button, B is BACK", () => {
@@ -337,4 +341,74 @@ test("#14759 a wheel with no standard mapping still plays a WATCH replay and cha
   r.h.Input.setReplayPad((b) => !!seen.push(b));
   for (const b of [0, 4, 5, 14]) r.press(b);
   assert.deepEqual(seen, ["ok", 4, 5, -1]);
+});
+
+test("#14838 a decision panel: D-pad moves in screen order, A presses, B only presses a leave button", () => {
+  const r = cardRig(), label = () => r.dom.document.activeElement?.textContent;
+  r.panel(["BOX", "STAY", "COPY"]);   // undercut.js draws COPY between the other two
+  const at = { BOX: 16, STAY: 700, COPY: 360 };
+  for (const b of r.sim.padNode().querySelectorAll("button")) b._rect = { left: at[b.textContent] };
+  assert.equal(label(), "BOX");
+  r.press(15); assert.equal(label(), "COPY");
+  r.press(15); assert.equal(label(), "STAY");
+  r.press(1); assert.deepEqual(r.log, [], "no leave button: B does nothing");
+  r.press(0); assert.deepEqual(r.log, ["STAY"]);
+  r.panel(["RETRY", "QUIT"]); r.press(1);
+  r.panel(["RETRY OUT-LAP", "BACK TO LESSON"]); r.press(1);
+  assert.deepEqual(r.log, ["STAY", "QUIT", "BACK TO LESSON"]);
+  r.panel(["BOX"]); r.h.Input.remoteEvent("navSelect");
+  assert.equal(r.log.at(-1), "BOX", "a paired phone too");
+});
+
+test("#14838 a press or direction from driving does not answer a panel as it appears", () => {
+  const r = cardRig(), label = () => r.dom.document.activeElement?.textContent;
+  setBtn(r.pad, 0, true); setBtn(r.pad, 15, true); r.h.tick();
+  r.panel(["BOX", "STAY"], 0); r.h.tick(); r.h.tick(600);
+  assert.deepEqual([r.log.length, label()], [0, "BOX"], "both still held");
+  setBtn(r.pad, 0, false); setBtn(r.pad, 15, false); r.h.tick();
+  r.panel(["BOX", "STAY"], 0); r.press(0); r.press(15);
+  assert.deepEqual([r.log.length, label()], [0, "BOX"], "fresh, inside the arming delay");
+  r.h.tick(450); r.press(0);
+  assert.deepEqual(r.log, ["BOX"]);
+});
+
+test("#14838 a panel with no buttons leaves the pad to the car, and the pause menu owns it over one with", () => {
+  const r = cardRig();
+  r.panel([]);
+  assert.equal(r.sim.padNode(), null);
+  setBtn(r.pad, 7, true); r.h.tick();
+  assert.equal(r.h.Input.throttle(), true);
+  setBtn(r.pad, 7, false); r.h.tick();
+  r.panel(["BOX"]);
+  const resume = r.dom.document.createElement("button"); let resumed = 0;
+  resume.addEventListener("click", () => resumed++);
+  r.dom.document.body.append(resume);
+  r.layer.on = { id: "pausemenu", contains: () => true, querySelector: () => null };
+  resume.focus(); r.h.tick(); r.press(0);
+  assert.deepEqual([resumed, r.log.length], [1, 0]);
+  r.layer.on = null; r.h.tick(); r.h.tick(450); r.press(0);
+  assert.deepEqual(r.log, ["BOX"]);
+  r.sim.hide();
+  assert.equal(r.card.padCard(), null);
+});
+
+test("#14838 the briefing card names the gamepad for a decision drill, not for a driving one", () => {
+  const r = cardRig();
+  const rows = (kind) => {
+    const el = r.card.brief.show({ id: "probe", kind, brief: { title: "P", goal: "g", steps: ["s"], scoring: "p", tiers: { bronze: "1", silver: "2", gold: "3" } } }, null, { mode: "start", start() {}, back() {} });
+    return el.querySelector("#drill-brief-controls").querySelectorAll("b").map((b) => b.textContent);
+  };
+  assert.deepEqual([rows("sim"), rows("lap")], [["Touch ", "Keys ", "Gamepad "], ["Touch ", "Keys "]]);
+});
+
+test("#14838 an Enter still held from the last panel does not click the next one's focused button", () => {
+  const r = cardRig(), keys = [];
+  r.h.sb.addEventListener = (t, fn) => { if (t === "keydown") keys.push(fn); };
+  r.panel(["BOX"]);
+  const cancelled = (repeat) => {
+    let hit = false;
+    keys.at(-1)({ key: "Enter", repeat, target: r.dom.document.activeElement, preventDefault() { hit = true; }, stopPropagation() {} });
+    return hit;
+  };
+  assert.deepEqual([cancelled(true), cancelled(false)], [true, false]);
 });

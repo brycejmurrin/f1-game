@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import { bootDrill } from "../helpers/drill-boot.mjs";
+import { setBtn, vmPad } from "../helpers/key-binds-rig.mjs";
 
 const seeds = JSON.parse(readFileSync(new URL("../data/drill-seeds.json", import.meta.url))).pitDuel;
 const names = ["earlier", "chosen", "later", "after"];
@@ -74,6 +75,43 @@ function verifyDrivenOutLap({ G, g, drill, sim }, parked, car) {
   assert.deepEqual([G.player === parked, G.frozen, drill.state().driveResult, car.retired], [true, true, null, false],
     "a failed attempt restores the strategy world without reporting a time");
   clicked("r");
+  padAnswersOutLap({ G, g, drill }, parked, car);
+}
+
+// #14838: "DRIVE THE OUT-LAP" has no buttons and never takes the pad; the card after it does.
+function padAnswersOutLap({ G, g, drill }, parked, car) {
+  const p = vmPad(g);
+  try {
+    assert.deepEqual([drill.state().phase, G.player === car], ["out-lap", true]);
+    p.arm();
+    setBtn(p.pad, 7, true); p.tick();
+    assert.equal(p.Input.throttle(), true, "RT is gas under the buttonless panel");
+    vm.runInContext("CarFields.retire", g.ctx)(car, "mechanical");
+    g.pumpFrame(0);
+    assert.deepEqual([drill.state().phase, G.player === parked], ["out-lap-result", true]);
+    p.tick();
+    assert.equal(p.Input.throttle(), false, "the card holds the car");
+    setBtn(p.pad, 7, false); p.arm();
+    assert.equal(p.label(), "RETRY OUT-LAP");
+    p.press(0);
+    assert.deepEqual([drill.state().phase, G.player === car], ["out-lap", true], "A pressed RETRY OUT-LAP");
+  } finally { p.close(); }
+}
+
+/** The decision and its result answered with a pad alone: the first button is BOX, then RESULT. */
+function padAnswersDuel({ g, drill }) {
+  const p = vmPad(g);
+  try {
+    p.arm();
+    assert.equal(p.label(), "BOX");
+    p.press(0);
+    assert.equal(drill.state().phase, "running", "A pressed BOX");
+    assert.equal(drill.drain().phase, "result");
+    p.arm();
+    assert.equal(p.label(), "RESULT");
+    p.press(0);
+    assert.equal(drill.state().phase, "done", "A pressed RESULT");
+  } finally { p.close(); }
 }
 
 for (const entry of seeds) test(`pit duel ${entry.track} seed ${entry.seed}`, async () => {
@@ -132,6 +170,12 @@ for (const entry of seeds) test(`pit duel ${entry.track} seed ${entry.seed}`, as
       assert.equal(again.phase, "decide", label + ": retry reopened the same decision");
       const replay = resultOf(drill, "box", label + " replay");
       assert.equal(JSON.stringify(replay), JSON.stringify(result), "the same seeded branches replay byte-for-byte");
+      assert.equal(g.apex.drillRetry().ok, true);
+      assert.equal(drill.drain().phase, "decide");
+      padAnswersDuel({ g, drill });
+      assert.equal(g.apex.drillRetry().ok, true);
+      drill.drain();
+      resultOf(drill, "box", label + " after the pad");
     }
     const parked = G.player, selected = G.cars[decision.me];
     assert.equal(drill.next(), true, "the host received the scored result");
