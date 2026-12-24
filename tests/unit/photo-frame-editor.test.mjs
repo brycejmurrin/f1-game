@@ -253,6 +253,48 @@ test("rotating during a pinch cannot carry landscape contacts into the portrait 
   assert.equal(P.frame("portrait").zoom, 1, "only a new gesture may edit portrait");
 });
 
+test("after orientation clears a pinch, a fresh pinch on the restored slot still works", async () => {
+  const { E, P, dom, resize } = boot({ storage: [[KEY.landscape, IMG_L], [KEY.portrait, IMG_P]] });
+  E.open({});
+  await tick();
+  const stage = dom.byId("pfe-stage");
+  const touch = (type, pointerId, clientX) => dom.dispatch(stage, { type, pointerType: "touch", pointerId, clientX, clientY: 100, button: 0 });
+  touch("pointerdown", 1, 100);
+  touch("pointerdown", 2, 200);
+  touch("pointermove", 2, 250);
+  resize(393, 852);
+  touch("pointerup", 1, 100);
+  touch("pointerup", 2, 250);
+  resize(852, 393);
+  touch("pointerdown", 3, 100);
+  touch("pointerdown", 4, 200);
+  touch("pointermove", 4, 300);
+  touch("pointerup", 3, 100);
+  touch("pointerup", 4, 300);
+  dom.byId("pfe-done").click();
+  assert.equal(P.frame("landscape").zoom, 3, "a new landscape pinch stacks on the saved 1.5× frame");
+  assert.equal(P.frame("portrait").zoom, 1);
+});
+
+test("same-orientation resize during a pinch keeps the active pointer gesture", async () => {
+  const { E, dom, resize } = boot({ storage: [[KEY.landscape, IMG_L]] });
+  E.open({});
+  await tick();
+  const stage = dom.byId("pfe-stage");
+  const zoom = dom.byId("pfe-zoom");
+  const pinch = (type, pointerId, clientX) => dom.dispatch(stage, { type, pointerId, clientX, clientY: 100, button: 0 });
+  pinch("pointerdown", 1, 100);
+  pinch("pointerdown", 2, 200);
+  pinch("pointermove", 2, 250);
+  assert.equal(+zoom.value, 150, "pinch is live");
+  resize(800, 393);
+  pinch("pointermove", 2, 300);
+  assert.ok(+zoom.value > 150, "the pinch continues after a width-only resize");
+  pinch("pointerup", 1, 100);
+  pinch("pointerup", 2, 300);
+  assert.equal(E.isOpen(), true);
+});
+
 test("losing one captured finger ends a pinch and lets the remaining finger pan", async () => {
   const { E, P, dom } = boot({ storage: [[KEY.landscape, IMG_L]] });
   E.open({});
