@@ -758,6 +758,37 @@ test("the solo qualifying sheet grades a garage slick on the weather's tread, a 
   }
 });
 
+// #14512: with TYRE WEAR on, gridUp gives the MY TEAM mate a pit plan and startRecord() fits the weather's set (a dry
+// one on a dry road), so the sheet may not grade the mate on the garage's treaded set. Wear off, and the player, keep it.
+test("the qualifying sheet grades a treaded MY TEAM mate on the set they race with wear on (#14512)", async () => {
+  const G = g.G, quali = g.sandbox.Quali.create(G), wear = G.raceTyreWear;
+  try {
+    for (const wx of ["dry", "storm"]) {
+      await g.race("monza", "day", wx);
+      const me = G.cars.find((c) => c.isPlayer), mate = G.cars.find((c) => !c.isPlayer && c.team.id === me.team.id);
+      for (const c of [me, mate]) Object.assign(c, { tyre: null, wxFollow: false });   // as makeCars() leaves them at the sheet: nothing fitted yet
+      const time = (c, tread) => {
+        const was = c.tread;
+        c.tread = tread;
+        try { return quali.preview(0).find((r) => r.driverId === c.driverId).t; } finally { c.tread = was; }
+      };
+      for (const level of ["off", "light", "real"]) {
+        G.raceTyreWear = level;
+        const at = `${wx}, wear ${level}: `;
+        if (level === "off") assert.ok(time(mate, 1) > time(mate, null), at + "the mate keeps the garage inters");
+        else assert.equal(time(mate, 1), time(mate, null), at + "the mate is graded on the set the race fits");
+        assert.ok(time(me, 1) > time(me, null), at + "the player keeps the garage inters");
+        const human = me.human;
+        me.human = false;   // the flying-start handover: the AI has the wheel, the car is still the player's
+        try { assert.ok(time(me, 1) > time(me, null), at + "…through the flying-start handover too"); } finally { me.human = human; }
+      }
+    }
+  } finally {
+    G.raceTyreWear = wear;
+    await g.race("monza", "day", "dry");
+  }
+});
+
 // Audit item 73, Bryce's decision C (2026-11-20): the time-trial and daily MEDAL target is the field's own calibrated
 // model (calibFor x the integrated lap), so gold sits 1.4-1.8 % under the AI's simulated pole on every
 // circuit; on referencePole's fixed 0.92 it was 0.930 (Imola) to 0.974 (Silverstone) of that pole. Pit loss and the
