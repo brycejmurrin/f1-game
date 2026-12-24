@@ -4734,12 +4734,12 @@ function update(dt) {
   // walk: a lapped car is a lap away in ranked[] and beside you on the road.
   if (track && ranked.length) Collide.fillArcBuckets(ranked, track.total, TRAFFIC_BUCKET_M, _snapProgOf);
   RaceControl.beginLineStep(cars, raceCtl.level !== RaceControl.RED); pits.stepBegin();
-  let nParked = 0, nSlow = 0, nStill = 0;   // _stopped: crawling (AiDrive.slowHazard, #5330); stillCars: stopped 1.5 s, a hazard wherever the line goes (clean-room 39); both lists refill each step.
+  let nParked = 0, nSlow = 0, nStill = 0;   // _stopped: crawling (AiDrive.slowHazard, #5330); stillCars: stopped or reversing (AiDrive.hazardStep, #14341), a hazard wherever the line goes (clean-room 39); both lists refill each step.
   for (let i = 0; i < cars.length; i++) {
     const o = cars[i];
     if (o.retired) { if (o.parkedOnRoad) parked[nParked++] = o; continue; }
     if (AiDrive.slowHazard(o, vTop())) _stopped[nSlow++] = o;
-    if ((o.stillT = AiDrive.stallStep(o.stillT, o.speed, dt, state === "race" && !o.finished && !SportingRegs.inPit(o) && !o.inPitLane)) >= 1.5) stillCars[nStill++] = o;
+    if ((o.stillT = AiDrive.hazardStep(o.stillT, o, vTop(), dt, state === "race" && !o.finished)) > 0 && AiDrive.hazardFor(o, o.launchOn && !o.human)) stillCars[nStill++] = o;
   }
   parked.length = nParked; _stopped.length = nSlow; stillCars.length = nStill;
   _windStep.st = null;   // updateCar's Wind.sync, once per step (#3109 row 9)
@@ -6085,10 +6085,10 @@ function updateCarLateral(c, dt, S) {
       desiredX = clamp(targetX + c.holdOff, -(hw - 0.5), hw - 0.5);
     } else c.holdOff = null;
     const pk = (parked.length ? Collide.parkedAhead(c, parked, track.total, 30 + 1.5 * c.speed) : null)   // a car parked on the road (#2162): pass it a lane clear
-      || (stillCars.length ? Collide.parkedAhead(c, stillCars, track.total, AiDrive.hazardReach(c.speed)) : null);
+      || (stillCars.length ? AiDrive.hazardFor(Collide.parkedAhead(c, stillCars, track.total, AiDrive.hazardReach(c.speed)), c.launchOn) : null);
     const hz = pk || (blocker && blockerGap < AiDrive.hazardReach(c.speed) && AiDrive.stoppedHazard(blocker, vT) ? blocker : null);   // a STOPPED car ahead is a hazard too (AiDrive.stoppedHazard)
     const hzClear = AiDrive.hazardClear(CLEAR);   // wider than a moving neighbour's gap: a static body does not give (#5539)
-    if (hz !== c._hzOf) { c._hzOf = hz; c._hzSide = hz ? AiDrive.hazardSide(c.x, hz.x, hzClear, hw) : 0; }
+    if (hz !== c._hzOf) { c._hzOf = hz; c._hzSide = hz ? AiDrive.hazardSide(c.x, hz.x, hzClear, Math.min(hw, track.hw[Math.floor(wrapS(hz.s) / track.total * track.n) % track.n]), wrapS(hz.s - c.s + 10) - 10, c.speed) : 0; }
     if (hz && (c._hzSide < 0 ? desiredX > hz.x - hzClear : desiredX < hz.x + hzClear)) desiredX = clamp(hz.x + c._hzSide * hzClear, -(hw - 0.5), hw - 0.5);
     // SIDE RUB AS A CONSTRAINT: a proportional `sep` under the 0.3 m deadzone let pairs settle at
     // |dx| 1.5-1.8 and rub every frame; the yielder (AiDrive.sideYieldsA) is held a full lane off.
