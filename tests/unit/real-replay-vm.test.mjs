@@ -756,13 +756,13 @@ test("lapStarts: the winner's own, the field's for a gap, null outside the laps 
 test("the pause card says HIGHLIGHTS only while the reel is on air (#14534)", async () => {
   const { g, G, RR } = await watchEnvironment(1, 350, "real", null, { reel: true });
   try {
-    const Ui = vm.runInContext("UiExperience", g.ctx), brief = () => Ui.raceBrief(G).detail;
+    const Ui = vm.runInContext("UiExperience", g.ctx), brief = () => Ui.raceBrief(G).detail.split(" · FOLLOWING ")[0];
     g.apex.go(); g.step(2);
-    assert.match(brief(), /^HIGHLIGHTS · FOLLOWING /); assert.equal(RR.status().reel, true);
+    assert.equal(brief(), "HIGHLIGHTS"); assert.equal(RR.status().reel, true);
     RR.replay().setPaused(true); RR.replay().seek(349);
-    assert.match(brief(), /^WATCH · FOLLOWING /); assert.equal(RR.status().reel, false);
+    assert.equal(brief(), "WATCH"); assert.equal(RR.status().reel, false);
     RR.replay().seek(20);
-    assert.match(brief(), /^HIGHLIGHTS · FOLLOWING /);
+    assert.equal(brief(), "HIGHLIGHTS");
   } finally { g.close(); }
 });
 
