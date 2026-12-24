@@ -2752,6 +2752,7 @@
         "tests/unit/start-tape-vm.test.mjs",
         "tests/unit/storm-vm.test.mjs",
         "tests/unit/throttle-travel-vm.test.mjs",
+        "tests/unit/thumb-drill-retry-vm.test.mjs",
         "tests/unit/track-from-projection-vm.test.mjs",
         "tests/unit/track-wetness-vm.test.mjs",
         "tests/unit/tt-garage-door-flow-vm.test.mjs",
@@ -2943,6 +2944,7 @@
         "tests/unit/start-tape-vm.test.mjs",
         "tests/unit/storm-vm.test.mjs",
         "tests/unit/throttle-travel-vm.test.mjs",
+        "tests/unit/thumb-drill-retry-vm.test.mjs",
         "tests/unit/track-from-projection-vm.test.mjs",
         "tests/unit/track-wetness-vm.test.mjs",
         "tests/unit/tt-garage-door-flow-vm.test.mjs",
@@ -3146,6 +3148,7 @@
         "tests/unit/sim-drill-park.test.mjs",
         "tests/unit/sim-state-vm.test.mjs",
         "tests/unit/stall-banner-lapped-dnf-vm.test.mjs",
+        "tests/unit/thumb-drill-retry-vm.test.mjs",
         "tests/unit/tt-garage-door-flow-vm.test.mjs",
         "tests/unit/tt-pit-lane-vm.test.mjs",
         "tests/unit/wind-vm.test.mjs"
