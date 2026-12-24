@@ -22,8 +22,10 @@ const DataRealRace = (function () {
   const DISTANCES = [1, 0.5, 0.2, 0.1];   // FULL, half, a fifth, a tenth of the real distance
 
   function create(deps) {
-    const { el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker, invalidateOther, teamChip, fmtDateTime, findTeam, close, isOpen, backToSchedule } = deps;
+    const { el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker, invalidateOther, teamChip, fmtDateTime, findTeam, close, isOpen, backToSchedule, onOutcome } = deps;
     let bodyGen = 0, treeGen = 0;
+    let report = (_status, _dataAt = null) => {};   // the painted tree's state, told to the hub
+    let choicesAt = null;   // when the painted RACE / SPRINT choices were an offline copy: its date
     let distance = 1;   // the fraction of the real distance the player races (DISTANCES)
     let startLap = 1;   // the REAL lap the player drops into (1 = the grid)
     let lapSession = null;   // the race startLap belongs to
@@ -94,23 +96,32 @@ const DataRealRace = (function () {
       return ensureSession(false).then(() => {
         const wrap = el("div");
         if (generation !== bodyGen) return wrap;
+        // The hub reads tabOutcome (footnote, aria-busy); later changes reach it through onOutcome (#14533).
+        let painted;
+        wrap.firstPaint = new Promise((resolve) => { painted = resolve; });
+        report = (status, dataAt = null) => {
+          wrap.tabOutcome = { status, error: null, at: Date.now(), dataAt, offlineCopy: dataAt != null, hasData: status === "ready" };
+          if (status !== "loading") { wrap.firstPaintDone = true; painted(); }
+          if (onOutcome) onOutcome(wrap);
+        };
         // The picker's session list is loading or failed: neither says the weekend has no race (#14473).
-        const showPickerState = (node) => {
+        const showPickerState = (status, node) => {
           if (tree !== treeGen) return;   // a tab already left: its late failure must not abandon the new one
           abandon({ keepTraces: true });
           clear(body);
           body.appendChild(node);
+          report(status);
         };
         wrap.appendChild(buildPicker((meta) => { renderBody(meta, body); if (invalidateOther) invalidateOther("race"); }, null,
-          () => showPickerState(emptyMsg(PICK_FAIL_MSG)),
+          () => showPickerState("unavailable", emptyMsg(PICK_FAIL_MSG)),
           (changed) => {
             if (changed && invalidateOther) invalidateOther("race");
-            if (sel.sessionKey === null) showPickerState(spinner());
+            if (sel.sessionKey === null) showPickerState("loading", spinner());
           }));
         const body = el("div");
         wrap.appendChild(body);
         // No session yet: the picker is still loading its first lists, and answers through onPick or onFail.
-        if (sel.sessionKey === null) body.appendChild(spinner()); else renderBody(sel.meta, body);
+        if (sel.sessionKey === null) showPickerState("loading", spinner()); else renderBody(sel.meta, body);
         return wrap;
       });
     }
@@ -121,8 +132,9 @@ const DataRealRace = (function () {
       abandon({ keepTraces: true });
       const myGen = bodyGen;
       const current = () => myGen === bodyGen;
+      const stale = DataTabUtils.staleTracker();
       clear(body);
-      if (!meta || meta.sessionKey == null) { body.appendChild(emptyMsg(NO_RACE_MSG)); return; }
+      if (!meta || meta.sessionKey == null) { body.appendChild(emptyMsg(NO_RACE_MSG)); report("empty"); return; }
       const race = preview || (isRace(meta) ? meta : null);
       const pickedName = meta.name || meta.type || "selected session";
       if (preview) {
@@ -140,7 +152,7 @@ const DataRealRace = (function () {
       const noTiming = race && raceName(race.name) === "Sprint" ? "No Sprint timing published for this weekend yet." : NO_RACE_MSG;
       const showChoices = (sessions) => {
         clear(slot);
-        if (!sessions.length) { slot.appendChild(emptyMsg(NO_RACE_MSG)); return; }
+        if (!sessions.length) { slot.appendChild(emptyMsg(NO_RACE_MSG)); report("empty", stale.since()); return; }
         slot.appendChild(el("p", "dh-lr-meta", "Selected session: " + pickedName + ". Watch & Drive is available for Race and Sprint sessions."));
         const row = el("div", "dh-rounds");
         slot.appendChild(row);
@@ -151,23 +163,26 @@ const DataRealRace = (function () {
           row.appendChild(open);
           if (session.sessionKey === returnToKey) open.focus?.({ preventScroll: true });
         });
+        report("ready", choicesAt);
       };
       if (!race && choices) { showChoices(choices); return; }
       slot.appendChild(spinner());
+      report("loading");
       const doneFetch = beginBodyFetch(myGen);
       const mk = meta.meetingKey != null ? meta.meetingKey : sel.meetingKey;
       const work = race ? scriptFor(race.sessionKey, false, current) : mk != null ? F1API.sessionsForMeeting(mk) : Promise.resolve([]);
       work.then((data) => {
         if (!current()) return;
-        if (!race) { showChoices(data.filter(isRace)); return; }
+        if (!race) { choicesAt = stale.since(); showChoices(data.filter(isRace)); return; }
         clear(slot);
-        if (!data.laps || !data.drivers.length) { slot.appendChild(emptyMsg(noTiming)); return; }
+        if (!data.laps || !data.drivers.length) { slot.appendChild(emptyMsg(noTiming)); report("empty", stale.since()); return; }
         paint(data, slot);
+        report("ready", stale.since());
       }).then(null, (e) => {
         if (!current()) return;
         clear(slot);
         // No timing yet is an answer, not a failure: no RETRY to spend ~11 requests on (#5063).
-        if (e && e.message === NO_RACE_MSG) { slot.appendChild(emptyMsg(noTiming)); return; }
+        if (e && e.message === NO_RACE_MSG) { slot.appendChild(emptyMsg(noTiming)); report("empty", stale.since()); return; }
         Log.warn("data", "real race script failed: " + (e && e.message ? e.message : e));
         const failure = emptyMsg(FETCH_FAIL_MSG);
         failure.setAttribute("role", "status");
@@ -179,6 +194,7 @@ const DataRealRace = (function () {
           schedule.addEventListener("click", backToSchedule);
           slot.appendChild(schedule);
         }
+        report("unavailable");
       }).then(doneFetch, doneFetch);
     }
 
@@ -629,10 +645,13 @@ const DataRealRace = (function () {
         const token = refreshing = { show: showRefresh };
         const current = () => refreshing === token && slot.isConnected !== false && (!isOpen || isOpen());
         token.show(true);
+        const stale = DataTabUtils.staleTracker();
         scriptFor(script.sessionKey, true, current).then((next) => {
           if (!current()) return;
+          const dataAt = stale.since();
           abandon({ keepTraces: false });   // the new script replaces the old recording too
           slot.textContent = ""; paint(next, slot);
+          report("ready", dataAt);
         }, () => {
           if (!current()) return;
           refreshing = null;

@@ -415,8 +415,9 @@ test("a loading or failed picker change never claims the weekend has no race (#1
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/session-select.js"), "utf8")
     + ";globalThis.DataSessionSelect = DataSessionSelect;", ctx, { filename: path.join(ROOT, "js/data/session-select.js") });
   let tab;
+  const state = {}, gen = {};
   const picker = ctx.DataSessionSelect.create({
-    state: {}, gen: {}, isOpen: () => true, activeTab: () => "race", cancelRealRace: () => tab.cancel(),
+    state, gen, isOpen: () => true, activeTab: () => "race", cancelRealRace: () => tab.cancel(),
   });
   // A picked practice session: its weekend's sessions name the Race to open, so the body is not empty.
   const practice = { sessionKey: 101, meetingKey: 1, type: "Practice", name: "Practice 1" };
@@ -443,9 +444,14 @@ test("a loading or failed picker change never claims the weekend has no race (#1
   await settle();
   waiting.length = 0;
 
+  for (const id of ["live", "telemetry", "results"]) { state[id] = { node: id }; gen[id] = 1; }
   gp.value = "2";
   gp.fire("change");
   isLoading("a pending GP change");
+  for (const id of ["live", "telemetry", "results"]) {
+    assert.equal(state[id], null, id + " drops the old session while the pick is still pending (#14533)");
+    assert.equal(gen[id], 2, id + ": a load in flight for the old session is retired");
+  }
   await answer("reject", new Error("offline"));
   isFailed("a failed GP change");
   // Leaving and coming back with nothing picked: the new picker loads its lists again.
