@@ -597,6 +597,20 @@ test("Yas Marina crests at the opening Turn 3 sweep", () => {
   assert.ok(relief > 10 && relief < 12, `Yas Marina relief ${relief} m`);
 });
 
+test("Yas Marina numbers each corner as the FIA 2026 event map does", () => {
+  // Corner arcs of the built centreline in metres from the line, T1 to T16.
+  const arcs = [[228, 324], [472, 568], [604, 824], [924, 1004], [1260, 1392], [2505, 2565], [2573, 2633],
+    [2693, 2873], [3489, 3773], [3953, 4001], [4081, 4145], [4209, 4293], [4313, 4401], [4425, 4545],
+    [4705, 4813], [4913, 5021]];
+  const tracks = buildContext();
+  const def = tracks.LIST.find(entry => entry.id === "abudhabi");
+  const total = tracks.buildCenterline(def, { line: false }).total;
+  const metres = Array.from(def.turns, f => f * total);
+  const held = arcs.map(([from, to]) => metres.flatMap((m, t) => m >= from && m <= to ? [t + 1] : []));
+  assert.deepEqual(held, arcs.map((_, i) => [i + 1]));
+  assert.equal(def.turns.length, arcs.length);
+});
+
 test("Silverstone follows the Stowe to Vale descent and measured lap relief", () => {
   const tracks = buildContext();
   const def = tracks.LIST.find(entry => entry.id === "silverstone");

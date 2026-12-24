@@ -98,7 +98,7 @@ const AERO_ZONE_TURNS = {
   interlagos: [[3, 4], [14, 1]],                                  // FIA 2026 BRA: after T14 (through the T15 kink), T3
   vegas: [[5, 6], [13, 14], [16, 17]],                            // FIA 2026 LAS: after FIA T4, T12, T16, mapped to built turns
   qatar: [[3, 4], [10, 12], [15, 16], [16, 1]],                   // FIA 2026 QAT: after T16, T3, T10 (through the T11 kink), T15
-  abudhabi: [[2, 3], [4, 5], [6, 7], [16, 1]],                    // FIA 2026 ABU: after T16, before T4, after T5, T8, mapped to built turns
+  abudhabi: [[2, 5], [5, 6], [7, 9], [16, 1]],                    // FIA 2026 ABU: after T16, before T4 (opens at T2 exit), after T5, T8 (opens at T7 exit)
 };
 
 // FIA 2026 event notes mark these authored zones "normal grip only".
@@ -110,7 +110,7 @@ const NORMAL_GRIP_ONLY = {
   silverstone: [7],
   singapore: [5],
   qatar: [10],
-  abudhabi: [2],   // built T2 = the FIA zone that opens 75 m before T4
+  abudhabi: [2],   // T2-T5 = the FIA zone that opens 75 m before T4
 };
 
 // Every straight run lying between apex `fromT` and apex `toT`, merged.

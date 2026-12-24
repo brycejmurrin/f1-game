@@ -483,29 +483,29 @@
     "after T16",
     "75 m before T4, from built T2 (normal grip only)",
     "after T5",
-    "after T8"
+    "70 m after T8 entry"
    ],
    "doc": "https://www.fia.com/system/files/decision-document/2026_abu_dhabi_grand_prix_-_competition_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_and_red_zone.pdf",
    "status": "fia-2026",
    "pairs": [
     [
      2,
-     3
-    ],
-    [
-     4,
      5
     ],
     [
-     6,
-     7
+     5,
+     6
+    ],
+    [
+     7,
+     9
     ],
     [
      16,
      1
     ]
    ],
-   "note": "Doc 8 (3 Dec 2026), version 3, PDF page 2. The built turns are geometry-derived, not FIA-numbered: the run to the FIA T5 hairpin (through the T4 kink) is built T2-T3, the back straight after FIA T5 is built T4-T5, and the straight after FIA T8 is built T6-T7. Zone A2 has no low-grip activation."
+   "note": "Doc 8 (3 Dec 2026), version 3, PDF page 2. The built turns carry the FIA numbers. Two game spans open earlier than the FIA lines: the run to the T5 hairpin opens at the exit of T2 (FIA: 75 m before T4), and the run to T9 opens at the exit of T7 (FIA: 70 m after T8 entry). Zone A2 has no low-grip activation."
   }
  }
 }
