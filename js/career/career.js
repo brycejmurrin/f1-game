@@ -1907,7 +1907,7 @@ function rolloverApply() {
   // the hub goes straight to NEXT RACE (the empty-list path MY TEAM always took).
   // The year turns first: an offer is for the season it starts, and its goal and dice read career.year (#11564 S4.4-1).
   career.year++;
-  career.offers = career.deal && career.deal.left > 0 ? [] : makeOffers(mv);
+  career.offers = career.deal?.left > 0 ? [] : makeOffers(mv);
   lockTalksOffer();
 
   // A NEW YEAR CAN BE A NEW RULESET. Pushed here rather than left to the next
@@ -1940,8 +1940,8 @@ function rolloverApply() {
   for (const k of ["lastFl", "stage", "sprintOrder", "qualiOrder", "qualiTrack", "qualiMode", "qualiSeat", "startedRound"]) delete s[k];
   stampCalendar(s, career.calSet);
   career.results = [];
-  career.obj = null;
-  career.objPick = null;
+  // mediaRound is a round index: kept, it skipped the same round's PRESS card next year (#14745).
+  career.obj = career.objPick = career.mediaRound = null;
   career.paidSponsors = [];
   if (rivalHeat()) RivalHeat.rollover(career);   // #13592
   if (tally.seasons >= CAREER_SEASONS && !capSpared(career)) {

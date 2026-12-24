@@ -59,6 +59,18 @@ test("shouldOffer is false after mediaRound matches the raced round", () => {
   assert.equal(M.shouldOffer(c, settlement(1), player()), false);
 });
 
+test("a new career offers the first race's card, once (#14745)", () => {
+  const M = loadMedia();
+  const c = mkCareer({ season: { round: 1 }, mediaRound: null });
+  assert.equal(M.shouldOffer(c, settlement(2), player()), true);
+  const offer = M.packageOffer(c, settlement(2), player(), () => 0);
+  const res = M.resolve(c, offer, "measured", () => {});
+  assert.equal(res.duplicate, undefined);
+  assert.equal(c.rep, 51);
+  assert.equal(c.mediaRound, 0);
+  assert.equal(M.shouldOffer(c, settlement(2), player()), false);
+});
+
 test("seeded question selection is stable for the same round seed draw", () => {
   const M = loadMedia();
   const rnd = (r, a, b) => 0.33;
