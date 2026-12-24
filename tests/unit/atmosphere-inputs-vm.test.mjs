@@ -14,7 +14,7 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const WEATHERS = ["dry", "wet", "rain", "storm", "fog", "overcast"];
 const TODS = ["day", "default", "night"];
 
-function boot() {
+function boot(flood = false) {
   const sandbox = {
     console,
     Assets: { env: () => null },
@@ -33,7 +33,7 @@ function boot() {
     clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     store: { get: (_k, d) => d, set() {} },
     satAdjust: (c) => c, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
-    isFloodActiveSession: () => false, _nightAmbientBand() {},
+    isFloodActiveSession: () => flood, _nightAmbientBand() {},
     applyLightTune: (f, o) => ltStore.apply(f, o),
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
@@ -818,4 +818,12 @@ test("VM apply + tick snapshot per weather is unchanged", () => {
     }
   }
   assert.deepEqual(got, PIN);
+});
+
+test("a settings apply asks for one frame that builds the switch-on's lamp table, on a flood-lit session only (#14720)", () => {
+  for (const flood of [true, false]) {
+    const { G, atmo } = boot(flood);
+    atmo.applyRaceSettings();
+    assert.equal(G.frame.lampPrime, flood);
+  }
 });

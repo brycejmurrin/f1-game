@@ -1,0 +1,1 @@
+Fixed: in a SUNSET → NIGHT race, work that made one frame slow when the floodlights came on is now done at the race start. Monaco's tunnel lamps also no longer go through the floodlights' warm-up when the time of day changes to night (#14720).
