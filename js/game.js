@@ -2975,7 +2975,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush();
   if (replayBuf.isScrubbing()) return; // scrub: no career settle / results
   GfxEscalation.resetReloadBudget();   // off-race: write a pending lap-record ghost now (js/car/ghost.js)
-  PerfGov.cleanRace(); if (paused) { photoStudio?.close(false); closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode(); for (let n = 2; n-- && !$("garrival").hidden;) $("ga-close").click(); $("sp-close").click(); closeSettings(); }   // ga-close twice: the first only stops a running preview; sp-close ignores a hidden player (#14834). Clean finish: disarm + pay a crash strike down; a (net) flag under the pause gets RESUME's tool teardown, before the weather is judged
+  PerfGov.cleanRace(); if (paused) { photoStudio?.close(false); closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode(); platformSession.closeTool() && platformSession.closeTool(); closeSettings(); }   // twice: the garage tuner's first DONE only stops a running preview (#14834). Clean finish: disarm + pay a crash strike down; a (net) flag under the pause gets RESUME's tool teardown, before the weather is judged
   // raceCtl.update's own not-in-race reset is unreachable (update() only calls
   // it in state "race"), so without this a flying flag survives into results
   // for anything reading raceCtl.info()/level between races.

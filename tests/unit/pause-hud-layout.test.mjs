@@ -474,6 +474,7 @@ test("a friend build whose room emptied is a solo race: hiding the app pauses it
 
 test("an online race that ends under the pause closes GARAGE ENTER & LEAVE and the Spotify player (#14834)", async () => {
   const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   for (const which of ["garrival", "garrival preview", "spotifypanel"]) {
     const g = await createGame({ track: "monza", carMeshes: false });
     try {
@@ -482,6 +483,9 @@ test("an online race that ends under the pause closes GARAGE ENTER & LEAVE and t
       g.step(30);
       $("pausebtn").onclick();
       const id = which.split(" ")[0];
+      // The sandbox has no markup: nothing starts hidden, and the panel lacks the close door index.html declares.
+      for (const other of vm.runInContext("UiLayers", sb).LAYER_IDS) if (!["pausemenu", "pmsettings"].includes(other)) $(other).hidden = true;
+      $(id).dataset.escClose = html.match(new RegExp(`id="${id}"[^>]*data-esc-close="([^"]+)"`))[1];
       if (id === "garrival") {
         await $("pm-garrival").onclick();
         for (let i = 0; i < 20 && $("garrival").hidden; i++) await new Promise((r) => setImmediate(r));

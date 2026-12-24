@@ -384,6 +384,13 @@ if (GameAudio.onInterrupted) GameAudio.onInterrupted(() => interrupted("audio-in
 
 }
 
+/** Press the Escape door of a tool opened from pause; false when none is on top. endRace calls it too (#14834). */
+function closeTool(top = UiLayers.top()) {
+  const door = ["garrival", "photo-studio", "spotifypanel"].includes(top?.id) && document.getElementById(top.dataset.escClose);
+  if (door) door.click();
+  return !!door;
+}
+
 function initInput({ steerMode, throttleLatchOpt }) {
 // `state` is closure-local, and js/ui/layers.js is what decides whether
 // Escape means PAUSE or BACK — hand it the answer rather than have it guess one
@@ -396,7 +403,7 @@ Input.init(canvas, { onPause: () => {
   // a UiLayers entry (anyOpen() also keeps Escape from pausing). KeyP / pad
   // Start still land here and must not open pause over the card — that left a
   // stuck #pausemenu after the plate cleared.
-  const top = typeof UiLayers !== "undefined" ? UiLayers.top() : null;
+  const top = UiLayers.top();
   if (top?.id === "loading") return;
   // P / gamepad Start cancels an arrangement before touching race state.
   if (top?.id === "screen-arranger" || top?.id === "dock-edit-bar" || top?.id === "hud-arrange-bar") {
@@ -418,10 +425,7 @@ Input.init(canvas, { onPause: () => {
   // Escape does (js/ui/modal.js), so the tool closes back to the pause menu.
   // ONLY those three: the lighting and camera tuners, the flyby and photo mode
   // are closed by setPaused(false) itself, so there the key resumes as before.
-  if (G.paused && top && (top.id === "garrival" || top.id === "photo-studio" || top.id === "spotifypanel")) {
-    const door = top.dataset && top.dataset.escClose ? document.getElementById(top.dataset.escClose) : null;
-    if (door) { door.click(); return; }
-  }
+  if (G.paused && closeTool(top)) return;
   if (G.paused && els.pmsettings && !els.pmsettings.hidden) {
     if (settingsBack()) closeSettings();
     return;
@@ -517,7 +521,7 @@ for (const t of GESTURE_EVTS) document.addEventListener(t, onFirstGesture, true)
 
 }
 
-return { wireFirstGesture, syncNetPump, paintBuild, wireInstall, wirePhone, paintTiltCalibration, wireLifecycle, initInput };
+return { wireFirstGesture, syncNetPump, closeTool, paintBuild, wireInstall, wirePhone, paintTiltCalibration, wireLifecycle, initInput };
 }
   return { create, isActivation, allowLeave };
 })();
