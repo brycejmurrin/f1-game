@@ -684,6 +684,52 @@ test("droplets: frame.rain eased to the 'wet' target (0.5) is damp, not falling 
   assert.equal(el.hidden, true, "the overlay stays down");
 });
 
+// #14662: GfxQuality.feature("lensWaterHi") touches the raw gfxx lane; once TLX is up and the answer is OFF,
+// droplets must not re-read storage every rain frame, and must pick up a mid-session toggle at once.
+test("#14662: lensWaterHi off does not re-read storage every rain frame after TLX is installed", () => {
+  let reads = 0;
+  const data = { gfxPreset: "extreme", gfxApex: true };
+  const raw = { "apex26.gfxx.lensWaterHi": "0" };
+  let rev = 0, rawRev = 0;
+  const store = {
+    get: (k, d) => (k in data ? data[k] : d), set(k, v) { data[k] = v; rev++; return true; },
+    raw(k) { reads++; return Object.hasOwn(raw, k) ? raw[k] : null; },
+    rawSet(k, v) { raw[k] = v; rawRev++; },
+    get rev() { return rev; }, get rawRev() { return rawRev; },
+  };
+  const ctx = vm.createContext({
+    Math: Object.assign(Object.create(Math), { random: () => 0.42 }), Float32Array, Object,
+    GameStore: { store },
+    document: {
+      documentElement: { clientWidth: 844, clientHeight: 390 },
+      body: { hasAttribute: () => false, getAttribute: () => null },
+      addEventListener() {}, removeEventListener() {},
+      getElementById: (id) => (id === "fx-droplets" ? { id: "fx-droplets", hidden: true, width: 0, height: 0, getContext: () => ctx2d({ clear: 0, draw: 0 }), setAttribute() {} } : id === "game" ? { parentNode: null } : null),
+      createElement: () => ({ width: 0, height: 0, hidden: false, setAttribute() {}, getContext: () => ctx2d({ clear: 0, draw: 0 }) }),
+    },
+    window: { innerWidth: 844, innerHeight: 390, devicePixelRatio: 1 },
+    Log: { info() {}, warn() {}, error() {}, debug() {} },
+    CockpitOpts: { visor: () => "clear", visorRain: () => "normal", visorRunoff: () => "normal", visorDropSize: () => 1, visorRefraction: () => "off", visorQuality: () => "auto", visorReflections: () => "light" },
+    VisorOptics: { tick() {}, clear() {}, lightField: () => null }, RendererPicker: { liveBackend: () => "three" },
+    GLX: { isMobile: false, apexTier: true }, setTimeout() {},
+  });
+  seedLog(ctx);
+  vm.runInContext(read("js/perf/quality-preset.js"), ctx, { filename: absSrc("js/perf/quality-preset.js") });
+  vm.runInContext(read("js/render/shared/canvas-css-size.js"), ctx, { filename: absSrc("js/render/shared/canvas-css-size.js") });
+  const D = vm.runInContext(read("js/fx/droplets.js") + ";Droplets", ctx, { filename: absSrc("js/fx/droplets.js") });
+  const tick = () => D.tick(1 / 60, true, 1, false, 55, false, "cockpit");
+  tick();
+  const afterWarm = reads;
+  for (let i = 0; i < 60; i++) tick();
+  assert.equal(reads, afterWarm, `${reads - afterWarm} GfxQuality storage reads across 60 rain frames with Lens water off`);
+  store.rawSet("apex26.gfxx.lensWaterHi", "1");
+  tick();
+  assert.ok(D.waterLens(), "turning Lens water on mid-session applies on the next frame");
+  const afterOn = reads;
+  for (let i = 0; i < 60; i++) tick();
+  assert.equal(reads, afterOn, `${reads - afterOn} reads across 60 rain frames with Lens water on`);
+});
+
 test("droplets: a dry race after a wet one starts with frame.rain 0 on its first frame (#11164 m2)", async () => {
   const { createRequire } = await import("node:module");
   const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
