@@ -721,7 +721,7 @@ const RealReplay = (function () {
       reposition(clamp(h.t - LEAD_S, run.startT, run.duration), h);
     }
     function skip() {
-      if (!run || !run.reel) return;
+      if (!run || !run.reel || run.reelDone) return;   // scrubbed past the last item it is ordinary WATCH: nothing to skip to
       transport?.cancelScrub();
       run.reelIdx++;
       if (run.reelIdx < run.reel.length) cutTo(run.reel[run.reelIdx]); else finish();
@@ -762,7 +762,7 @@ const RealReplay = (function () {
       }
       else if (e.code === KEY_SPEED_UP) stepSpeed(+1);
       else if (e.code === KEY_SPEED_DOWN) stepSpeed(-1);
-      else if (e.code === KEY_SKIP && run.reel) skip();
+      else if (e.code === KEY_SKIP && run.reel && !run.reelDone) skip();
       else if (e.code === "Space") setPaused(!run.paused);
       else used = false;
       if (used) { e.preventDefault(); e.stopPropagation(); if (G.announce && e.code !== KEY_SKIP) G.announce(followCode() + " · " + run.speed + "×", 1.2, "info"); }

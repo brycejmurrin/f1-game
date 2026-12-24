@@ -646,6 +646,9 @@ test("a HIGHLIGHTS seek past the last item plays the recording on to its end ins
   replay.seek(40); replay.tick(0.1); replay.tick(0.1);
   assert.equal(replay.status().finished, false, "a scrub never ends the replay");
   assert.ok(Math.abs(replay.status().T - 40.2) < 0.01, "it plays on from where the viewer let go");
+  replay.skip(); replay.tick(0.1);
+  assert.equal(replay.status().finished, false, "N past the last highlight does not end it (#14534)");
+  assert.ok(Math.abs(replay.status().T - 40.3) < 0.01, "nor move the clock");
   const shot = replay.status().broadcast.cuts;
   replay.tick(15); replay.tick(0.1);
   assert.ok(replay.status().broadcast.cuts > shot, "the TV director cuts the rest: no reel item is left to");
