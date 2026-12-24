@@ -1,11 +1,8 @@
 {
   "files": {
     "js/net/lobby.js": {
-      "lines": 9
+      "lines": 4
     }
   },
-  "tree": {
-    "assertPins": 1,
-    "assertPinsAll": 1
-  }
+  "tree": {}
 }

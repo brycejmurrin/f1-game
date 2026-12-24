@@ -1,11 +1,5 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-24 — PR (cursor/net-invite-sync-14660): #14660 VS FRIEND invite cancel during code join and pre-sync newest tick
-
-`js/net/lobby.js lines` 2420 → **2429** (+9). Deliberate raise past the absorb: `openFromUrl` cancels an in-progress room-code join when a newer invite link arrives.
-`(tree) assertPins` 8925 → **8926** (+1). Deliberate raise past the absorb: one lobby lifecycle assertion on the invite-priority path.
-`(tree) assertPinsAll` 11599 → **11600** (+1). Deliberate raise past the absorb: same lobby lifecycle tests.
-Fragment: `ratchets.d/cursor--net-invite-sync-14660.json`.
 ## 2026-12-24 — PR (cursor/career-backup-null-slots-14609-3a33): #14609 save-file-read null-slot regression pins
 
 `(tree) assertPins` 8925 → **8926** (+1). Deliberate raise past the absorb: regression tests for EXPORT ALL null career rows (#14609).

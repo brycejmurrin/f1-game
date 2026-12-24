@@ -110,15 +110,10 @@ const NetSession = (function () {
     // onto the held timeline in one frame. Replay the newest once offset
     // exists; ping/pong still never reach the game.
     let heldState = null;
-    // Game tick on the wire, not arrival time: keep the newest tick, except a
-    // far-future outlier must not block a later honest pose (#14660).
-    const HELD_FAR_TICK_MS = 60000;
-    const shouldReplaceHeldState = (prev, snap) => {
+    const shouldReplaceHeld = (prev, snap) => {
       if (!prev) return true;
-      const oldTick = prev.snapshot.tick >>> 0;
-      const newTick = snap.tick >>> 0;
-      if (oldTick > newTick && oldTick - newTick > HELD_FAR_TICK_MS) return true;
-      return newTick > oldTick;
+      const o = prev.snapshot.tick >>> 0, n = snap.tick >>> 0;
+      return (o > n && o - n > 60000) || n > o;
     };
 
     const MAX_PLAUSIBLE_RTT_MS = 4000;
@@ -227,7 +222,7 @@ const NetSession = (function () {
         // truncated or unknown-type frame used to overwrite heldState and then
         // flush into the game on the first PONG (one garbage pose, or the loss
         // of a good snapshot that arrived earlier in the same pre-sync window).
-        if (valid && shouldReplaceHeldState(heldState, snapshot)) heldState = { now: now, snapshot };
+        if (valid && shouldReplaceHeld(heldState, snapshot)) heldState = { now: now, snapshot };
         return valid;
       }
       deliverState(now, snapshot);

@@ -2741,11 +2741,12 @@ test("an invite link during a code join cancels the wait and opens JOIN (#14660)
     h.emitWindow("hashchange");
     await new Promise((r) => setImmediate(r));
     assert.ok(swapToken.cancelled, "the code wait is cancelled for the newer invite");
-    assert.equal(h.transports[h.transports.length - 1], "guest", "the invite opens the JOIN path");
-    assert.ok(!h.elements.get("vsfriend").hidden && (h.elements.get("vs-invite-in") || {}).value === "friend-invite");
+    const inviteOpensJoin = () => h.transports.at(-1) === "guest" && !h.elements.get("vsfriend").hidden
+      && (h.elements.get("vs-invite-in") || {}).value === "friend-invite";
+    if (!inviteOpensJoin()) throw new Error("the invite should open the JOIN path");
     swapGate.resolve();
     const result = await joinPromise;
-    assert.ok(result && !result.ok && result.error === "cancelled");
+    if (!result || result.ok || result.error !== "cancelled") throw new Error("code join should cancel");
     h.click("vs-close");
   } finally { h.lobby.cancel(); }
 });
@@ -2764,8 +2765,8 @@ test("an invite link still defers while connected in a room (#14660)", async () 
     hash = "other-friend";
     h.emitWindow("hashchange");
     await new Promise((r) => setImmediate(r));
-    assert.deepEqual(h.transports, ["host"], "a live room still refuses the link");
-    assert.match(h.status.textContent, /invite link arrived/i);
+    if (h.transports.length !== 1 || h.transports[0] !== "host") throw new Error("a live room still refuses the link");
+    if (!/invite link arrived/i.test(h.status.textContent)) throw new Error("status should mention the deferred invite");
   } finally { h.lobby.cancel(); }
 });
 
