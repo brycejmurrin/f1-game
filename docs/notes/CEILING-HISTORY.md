@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-24 — PR (cursor/career-backup-null-slots-14609-3a33): #14609 save-file-read null-slot regression pins
+
+`(tree) assertPins` 8925 → **8926** (+1). Deliberate raise past the absorb: regression tests for EXPORT ALL null career rows (#14609).
+`(tree) assertPinsAll` 11599 → **11600** (+1). Deliberate raise past the absorb: same new test file asserts.
+Fragment: `ratchets.d/cursor--career-backup-null-slots-14609-3a33.json`.
+
 ## 2026-12-24 — PR (cursor/driving-line-wet-grip-14523): driving line wet grip (#14523): WET_GRIP on the existing grip field
 
 `js/game.js codeLines` 5675 → **5677** (+2). Within the 20-line absorb: `drivingLineApi` reads stepped wetness and `TyreModel.weatherGrip`.
