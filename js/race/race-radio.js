@@ -477,11 +477,11 @@ var RaceRadio = (function () {
       const s = G.cautionInfo ? G.cautionInfo().sector : -1;
       return s >= 0 ? s + 1 : null;
     }
-    const isYellow = (c) => c.key === "eng.yellow" || c.key === "eng.yellowAny";
+    const isYellow = (call) => call.key === "eng.yellow" || call.key === "eng.yellowAny";
     /** The yellow call for the sector flagged NOW: race control moves the sector without a new caution event. */
-    function refreshYellow(c, f) {
+    function refreshYellow(call, f) {
       const sector = yellowSector();
-      c.key = sector ? "eng.yellow" : "eng.yellowAny"; c.vars = { sector, pos: f.rawPos || f.pos };
+      call.key = sector ? "eng.yellow" : "eng.yellowAny"; call.vars = { sector, pos: f.rawPos || f.pos };
     }
 
     /** How many places the race being run pays. The finish is spoken before SeasonCal.award(), so
