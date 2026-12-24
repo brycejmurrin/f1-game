@@ -54,7 +54,7 @@ test("pit-lane.js and pit-strategy.js only get shorter", () => {
   const n = (f) => readFileSync(join(ROOT, f), "utf8").split("\n").length;
   // #9280 carve: the tyre own/pick half (110 lines) moved pit-lane.js → pit-strategy.js; shrink-only from here.
   assert.equal(n("js/race/pit-lane.js"), 1287);   // #14136 arm/disarm edges (-2) + #14137 estimate floor (-1), was 1290
-  assert.equal(n("js/race/pit-strategy.js"), 412);   // #10867: final-lap compound re-arm (was 404, #9771)
+  assert.equal(n("js/race/pit-strategy.js"), 410);   // #14766: tread look-ahead lives in ai-pitwall.js (was 412, #10867)
 });
 
 test("think from a hand-written world record boxes on the plan's lap", () => {
@@ -321,8 +321,8 @@ test("replan reads an unstamped (refit or restored) log entry as logged", () => 
 });
 
 // #13060 B1: think() is the only door to rivalsOf and wetLapsToStop.
-test("the export is replan, think and alignPlan", () => {
-  assert.deepEqual(Object.keys(W).filter((k) => k !== "_t"), ["replan", "think", "alignPlan"]);
+test("the export is the plan calls and the tread look-ahead", () => {
+  assert.deepEqual(Object.keys(W).filter((k) => k !== "_t"), ["replan", "think", "alignPlan", "looksAhead", "treadAhead", "pickStands"]);
 });
 
 test("a wet replan announces a change of box lap only when the lap moves", () => {

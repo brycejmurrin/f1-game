@@ -289,7 +289,58 @@ var AiPitWall = (function () {
     return AiStrategy.pitNow(q) || "";
   }
 
-  return Object.freeze({ replan, think, alignPlan,
+  // ── THE TREAD, PRICED ON THE ROAD AHEAD ──
+  // A RISING LAP-WIDE ARC (#14766). `gain[k]` is the seconds full wets beat inters by (negative while the road is only
+  // damp) from the arc's start to k steps in; `heavyAt` the second the road wants full wets, null if it never does.
+  // One table per arc, built at the first wet read of it, so each car's price is two lookups.
+  const RAMP_STEP = 2, rampMemo = new WeakMap();
+  function rampOf(arc) {
+    let r = rampMemo.get(arc);
+    if (r && r.to === arc.to && r.dur === arc.dur && r.w0 === arc.w0) return r;
+    const end = arc.dur + 8 * WeatherArc.TAU_WET, n = Math.ceil(end / RAMP_STEP), gain = new Float64Array(n + 1);
+    let heavyAt = null, rate = 0;
+    if (arc.w0 < TyreModel.RAIN && TyreModel.treadFor(null, WeatherArc.wetAt(arc, end)) === 2) {
+      for (let k = 1; k <= n; k++) {
+        const w = WeatherArc.wetAt(arc, (k - 0.5) * RAMP_STEP);
+        rate = 1 / Math.sqrt(TyreModel.weatherGrip(1, w)) - 1 / Math.sqrt(TyreModel.weatherGrip(2, w));
+        gain[k] = gain[k - 1] + rate * RAMP_STEP;
+        if (heavyAt === null && TyreModel.treadFor(null, w) === 2) heavyAt = (k - 0.5) * RAMP_STEP;
+      }
+    }
+    r = { to: arc.to, dur: arc.dur, w0: arc.w0, gain, heavyAt, rate };   // past the table the road is settled: `rate` holds
+    rampMemo.set(arc, r);
+    return r;
+  }
+  /** Full wets fitted at `entry` beat inters to `finish`, and beat inters plus a second stop when the road floods. */
+  function wetsNowPay(arc, entry, finish, loss) {
+    const r = rampOf(arc);
+    if (r.heavyAt === null) return false;
+    const at = (t) => { const k = Math.max(0, Math.round(t / RAMP_STEP)), n = r.gain.length - 1; return k <= n ? r.gain[k] : r.gain[n] + (k - n) * RAMP_STEP * r.rate; };
+    return at(finish) > at(entry) && at(Math.min(entry, r.heavyAt)) - at(r.heavyAt) < loss;
+  }
+  /** Can the arc change the road's own verdict `want`? A local shower is priced only off slicks. Lap-wide, a car
+   *  already on inters keeps them until the road floods; one on wets must not swap back on the way up.
+   *  MAX_ARC_S bounds rampOf's table: the arc length comes from outside (a host's plan, a dev hook). */
+  const MAX_ARC_S = 36000;
+  function looksAhead(c, arc, want) {
+    if (want === 0 || !c || !c.tyre || !arc || typeof WeatherArc === "undefined") return false;
+    const tread = c.tyre.tread || 0;
+    if (arc.cell) return tread === 0 && !(arc.w0 >= 0.25) && !!WeatherArc.showerStopPays;
+    return want === 1 && tread !== 1 && !arc.w0s && Number.isFinite(arc.w0) && arc.dur > 0 && arc.dur <= MAX_ARC_S && !!WeatherArc.wetAt;
+  }
+  /** The tread to fit once looksAhead() says the arc matters; times on the arc's clock, `loss` one stop in seconds. */
+  function treadAhead(arc, want, entry, finish, loss, entryPaid) {
+    if (arc.cell) return WeatherArc.showerStopPays(arc, want, entry, finish, loss, entryPaid) ? want : 0;
+    return wetsNowPay(arc, entry, finish, loss) ? 2 : want;
+  }
+  /** Does a set picked by hand stand against the automatic one? On its tread, or inters on a road that still wants
+   *  inters where treadAhead would already fit wets. */
+  function pickStands(selected, automatic, weather, wetness) {
+    const s = selected.tread || 0, a = automatic.tread || 0;
+    return s === a || (s === 1 && a === 2 && TyreModel.treadFor(weather, wetness) === 1);
+  }
+
+  return Object.freeze({ replan, think, alignPlan, looksAhead, treadAhead, pickStands,
     // test-only pin, not API
     _t: Object.freeze({ pitCtx: _pitCtx }) });
 })();
