@@ -219,6 +219,21 @@ test("instant replay cuts the drone tether on entry, explicit seeks, LAST and ex
   assert.equal(cuts, 4);
 });
 
+test("leaving the replay while paused asks for one paint of the restored view (#14771)", () => {
+  for (const paused of [true, false]) {
+    const R = boot(), field = cars(1), snaps = [];
+    const G = { cars: field, paused, snapGameCam(paint) { snaps.push({ paint: !!paint, s: field[0].s }); } };
+    const api = R.create(G);
+    api.sample(0, field); field[0].s += 10; api.sample(1, field);
+    const live = field[0].s;
+    assert.equal(api.beginScrub(false), true); api.apply(0);
+    assert.ok(snaps.every((c) => !c.paint), "a scrub draws its own frames");
+    snaps.length = 0;
+    api.endScrub(); api.endScrub();
+    assert.deepEqual(snaps, [{ paint: paused, s: live }], paused ? "one paint, of the live pose" : "a running game draws by itself");
+  }
+});
+
 test("replay seeks preserve photo and debug-camera ownership", () => {
   for (const owner of [{ photoState: { mode: true } }, { dbgCam: { _resultsCam: true } }, { dbgCam: { director: true } }]) {
     const R = boot(), field = cars(1);
@@ -732,6 +747,32 @@ test("paused off the road, a replay lays no marks and throws up no dirt; a recor
     assert.ok(smoke > 0, "the recorded slide smokes");
     assert.equal(skids.count, laid, "a recorded slide is not laid again");
     rb.endScrub();
+  } finally { g.close(); }
+});
+
+test("the RIVAL camera is told the lap length while a replay poses the field, on a cut and on a drawn frame (#14771)", async () => {
+  const asked = [];
+  const { g, G, rb, t0, frameBase } = await bootSoloRaceForScrubAudio((sb) => {
+    let er;
+    Object.defineProperty(sb, "ExtraRigs", { configurable: true, enumerable: true, get: () => er,
+      set: (v) => { er = Object.assign({}, v, { pickRival: (c, p, L) => { asked.push(L); return v.pickRival(c, p, L); } }); } });
+  });
+  try {
+    const heard = (what) => { assert.ok(asked.length, what + ": the camera asked for a rival"); const all = new Set(asked); asked.length = 0; return [...all]; };
+    let frame = frameBase;
+    const pump = (n) => { for (let i = 0; i < n; i++) g.pumpFrame(t0 + ++frame * 1000 / 60); };
+    g.apex.headless(false);
+    G.setCamMode(vm.runInContext("CamModes", g.ctx).CAM_MODES.findIndex((m) => m.id === "rival"));
+    asked.length = 0; pump(4);
+    assert.deepEqual(heard("live frame"), [0]);
+    G.els.pausebtn.onclick();
+    assert.equal(rb.beginScrub(false), true);
+    asked.length = 0; rb.apply(rb.window().t0);
+    assert.deepEqual(heard("seek cut"), [G.track.total]);
+    pump(4);
+    assert.deepEqual(heard("replay frame"), [G.track.total]);
+    rb.endScrub();
+    assert.deepEqual(heard("exit"), [0]);
   } finally { g.close(); }
 });
 

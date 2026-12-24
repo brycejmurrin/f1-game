@@ -63,7 +63,7 @@ const ExtraRigs = (function () {
       if (!c) continue;
       const row = replayL ? ReplayBuf.audioPose(c) : null;
       if (row ? row.status & 3 : c.retired || c.finished) continue;   // status bits: retired 1, finished 2
-      if (c.pitState && c.pitState !== "none") continue;
+      if (row ? row.box >= 0 : inPit(c)) continue;   // the ring records only the box; a live "entry" is the pause's, not the footage's (#14771)
       let r = _rvRows[n];
       if (!r) { r = { key: null, prog: 0, speed: 0, pos: 0 }; _rvRows[n] = r; }
       r.key = i; r.prog = replayL ? replayLead(c, player, replayL) : c.prog || 0; r.speed = c.speed || 0; r.pos = c.rank || 0;
@@ -174,7 +174,7 @@ const ExtraRigs = (function () {
     const hw = _smpA.hw || 7;
     let lat = side * (hw + PIT_EYE_OUT);
     // In the pit complex, stand on the garage side of the working lane.
-    const rib = (typeof Tracks !== "undefined" && Tracks.pitLaneAt) ? Tracks.pitLaneAt(track, s, _pitRib) : null;
+    const rib = Tracks.pitLaneAt ? Tracks.pitLaneAt(track, s, _pitRib) : null;
     if (rib) {
       const outer = rib.outer != null ? rib.outer : rib.centre + side * 4;
       lat = outer + side * 2.5;
@@ -353,9 +353,12 @@ const ExtraRigs = (function () {
   }
   function tickPitEntry(G, store) {
     const c = G.player, track = G.track, p = track && track.pit;
-    const onEntry = !!(p && !p.painted && c.pitArmed && G.state === "race" && !G.paused && typeof PitGeom !== "undefined" &&
-      PitGeom.inSpan(p.sA, p.sIn, c.s, track.total));
-    if (!onEntry) { peEnd(G); _peDone = false; return; }
+    // A pause ends the shot but is not a new entry, and a replay under it moves c.s: _peDone stands (#14771).
+    if (G.paused) return peEnd(G);
+    const onRoad = p && !p.painted && G.state === "race" && typeof PitGeom !== "undefined" &&
+      PitGeom.inSpan(p.sA, p.sIn, c.s, track.total);
+    if (!onRoad) _peDone = false;
+    if (!onRoad || !c.pitArmed) return peEnd(G);
     if (_pe) {
       const now = performance.now();
       if (now - _pe.at > PE_S * 1000 || _peTap || G.camMode !== _pitIdx || (c.brakeDemand || 0) > 0.85 ||
@@ -363,6 +366,7 @@ const ExtraRigs = (function () {
       return;
     }
     if (_peDone || _pitIdx < 0 || typeof G.setCamMode !== "function" || peQuiet(store)) return;
+    if (typeof UiExperience !== "undefined" && UiExperience.resumeHolding(0)) return;   // 3-2-1 after a pause; dt 0 only reads it
     _peDone = true;
     if (CamModes.CAM_MODES[G.camMode]?.id === "helmet") return;
     if (!_peHooked && typeof addEventListener === "function") {
