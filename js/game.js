@@ -4575,14 +4575,14 @@ function update(dt) {
      Race only: there is nothing to recover from during the countdown, and the
      same call mid-count would hand the player a free re-place on the grid. */
   if (state === "race" && Input.consumeRecover() && player && !player.retired && !realRace.owns(player)) {
-    // A saved practice checkpoint makes RECOVER the driver's TRY AGAIN; coach.retry() is false everywhere else.
+    // A saved practice checkpoint makes RECOVER the driver's TRY AGAIN; coach.retry() is false everywhere else. In a LEARN drill with a pinned start it is that start (#14513).
     // No banner: rescuePlayer() is the one place a recovery is reported, so one
     // keypress never gets the same word from two speakers (COACH and RADIO).
     // Pit lane / box: x = 0 would strand the car on the racing surface, still pitState lane/box (as the auto-rescue refuses).
     // Log only a recovery that happened: a refused press logs why, so "recover did nothing" triage reads true (#12688 R4).
-    if (coach.retry()) Log.info("game", "manual recover refused: coach retry");
-    else if (playerForces.recoverBlocked(player, pits.inLane(player))) Log.info("game", `manual recover refused: ${player.pitState === "box" ? "box" : "pit"}`);
-    else { rescuePlayer(player); Log.info("game", "manual recover"); }
+    const no = coach.retry({ drill: !!drills?.active() }) ? "coach retry" : playerForces.recoverBlocked(player, pits.inLane(player)) && (player.pitState === "box" ? "box" : "pit");
+    if (!no) rescuePlayer(player);
+    Log.info("game", "manual recover" + (no ? " refused: " + no : ""));
   }
   if (state === "count") {
     if (feel.countHold || drills?.active()?.staging) return; // entry warms / rolling start

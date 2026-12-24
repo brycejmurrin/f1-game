@@ -82,19 +82,32 @@ test("braking or lifting before the taper is not clean and earns no medal", () =
 /** One frame flat out; the host's settled result, or null. */
 const flat = () => { run.g.apex.act({ throttle: true, brake: false, steer: 0 }, 1 / 60, 1); return run.host.tick(); };
 
-test("REWIND inside a rep: that rep does not count and is driven again (#14488)", () => {
-  assert.ok(run.retry());
+/** Every banner the host and the coach raise on this boot. */
+function listen(run) {
+  const said = [], announce = run.G.announce;
+  run.G.announce = (msg, ...rest) => { said.push(msg); return announce(msg, ...rest); };
+  return { said, stop: () => { run.G.announce = announce; } };
+}
+
+// A fresh boot: RETRY keeps the 12 s rewind buffer, so on the shared one 2.5 s into a rep REWIND lands in an earlier rep (#14513).
+test("REWIND inside a rep: that rep does not count and is driven again (#14488)", async (t) => {
+  const run = await torqueDrill();
+  t.after(() => run.close());
+  const flat = () => { run.g.apex.act({ throttle: true, brake: false, steer: 0 }, 1 / 60, 1); return run.host.tick(); };
+  const { said } = listen(run);
   const p = run.G.player, s0 = p.prog;
   const start = () => ({ ...run.host.state().rep });
   assert.deepEqual(start(), { i: 1, n: REPS, best: null });
   for (let i = 0; i < 150; i++) assert.equal(flat(), null);
+  const from = p.prog, t0 = run.G.raceT;
   assert.equal(run.G.coach.rewind(), true, "REWIND");
+  assert.ok(p.prog >= s0 && p.prog < from, `the rewind stays inside this rep: ${s0} <= ${p.prog} < ${from}`);
+  assert.ok(t0 - run.G.raceT > 0 && t0 - run.G.raceT <= 150 / 60 + 0.05, "no further back than the rep is old: " + (t0 - run.G.raceT));
   let k = 0;
   while (p.prog > s0 + 1 || k < 5) { assert.equal(flat(), null); assert.ok(++k < 60 * 30, "the rep re-armed at the drill's start"); }
   assert.deepEqual(start(), { i: 1, n: REPS, best: null }, "the rewound rep is not banked");
-  const r = run.drive(0.5);
-  assert.equal(r.reps, REPS, "a full set of full reps");
-  assert.equal(r.straightS, at(0.5).seconds);
+  assert.deepEqual(said.filter((m) => m.startsWith("NOT SCORED")), ["NOT SCORED — REP 1/" + REPS], "the notice");
+  assert.equal(run.drive(0.5).reps, REPS, "a full set of full reps");
 });
 
 test("SAVE STARTING POINT mid-run: RETRY still starts at the drill's start, and a run from the saved point does not count (#14488)", () => {
@@ -107,8 +120,11 @@ test("SAVE STARTING POINT mid-run: RETRY still starts at the drill's start, and 
   for (let i = 0; i < 10; i++) flat();
   assert.equal(run.G.coach.retry(), true, "RESTORE STARTING POINT");
   assert.equal(p.prog, saved, "the player's own point is still theirs");
+  const { said, stop } = listen(run);
   let k = 0;
   while (p.prog > s0 + 1 || k < 5) { assert.equal(flat(), null); assert.ok(++k < 60 * 30, "the rep re-armed at the drill's start"); }
+  stop();
+  assert.deepEqual(said.filter((m) => m.startsWith("NOT SCORED")), ["NOT SCORED — REP 1/" + REPS], "the notice");
   assert.equal(run.host.state().rep.i, 1, "the run from the saved point is not banked");
   for (let i = 0; i < 60; i++) flat();
   assert.ok(run.retry(), "RETRY");

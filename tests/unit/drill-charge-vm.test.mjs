@@ -41,7 +41,8 @@ function rewoundLap(r) {
   assert.ok(p.prog < from - 100, "the car went back");
   assert.ok(driveUntil(r, () => p.prog > L - 25, 60), "past the drill's gate");
   assert.equal(r.host.state().attempt, attempt, "no result");
-  assert.equal(r.host.state().result, null, "no medal card");
+  assert.deepEqual([r.host.state().result, r.host.state().voided], [null, true], "voided, no medal");
+  assert.equal(r.g.sandbox.document.getElementById("drill-card-medal").textContent, "NOT SCORED", "the card says so (#14513)");
   assert.deepEqual(savedRow(r), saved, "nothing is saved");
 }
 
@@ -105,7 +106,8 @@ test("the ledger adds up: deploy + brake + coast + part per sector sum to the me
 test("REWIND mid-lap: the rest of the lap earns no medal and saves nothing; a full lap after RETRY scores as before (#14488)", () => {
   assert.ok(run.retry());
   rewoundLap(run);
-  assert.ok(run.retry(), "RETRY");
+  run.g.sandbox.document.getElementById("drill-card-retry").click();
+  assert.deepEqual([!!run.host.state().voided, vm.runInContext("DrillCard", run.g.ctx).open()], [false, false], "RETRY takes the card down");
   const plan = ["manual", "deploy", "manual"], r = run.drive(plan);
   assert.deepEqual([r.value, r.lapS, r.medal, r.clean], [at(plan).kmh, at(plan).lapS, "gold", true]);
 });
@@ -206,12 +208,13 @@ test("sample() and score() are read-only on the car (#6559 §1e rule 1)", () => 
   assert.deepEqual(["deploy", "brake", "coast", "part"].map(k => C.classOf(car(k === "deploy" ? { deploying: true } : k === "brake" ? { brakeDemand: 1 } : k === "coast" ? { throttleDemand: 0 } : {}))), ["deploy", "brake", "coast", "part"]);
 });
 
-test("a rewound lap that reaches the flag with no medal card ends on the results sheet, and MENU leaves it (#14488)", async () => {
+test("a rewound lap that runs on past the flag keeps its NOT SCORED card, no results sheet; BACK TO LESSON leaves it (#14513)", async () => {
   const r = await chargeDrill();
   try {
     rewoundLap(r);
-    assert.ok(driveUntil(r, () => r.G.state === "results", 30), "the results sheet opens");
-    r.G.quitToMenu();
+    assert.ok(driveUntil(r, () => r.G.player.finished, 20), "the car took the flag");
+    assert.equal(driveUntil(r, () => r.G.state !== "race", 10), false, "10 s later: no results sheet");
+    r.g.sandbox.document.getElementById("drill-card-back").click();
     assert.equal(r.G.state, "menu");
     assert.equal(r.host.active(), null);
   } finally { r.close(); }

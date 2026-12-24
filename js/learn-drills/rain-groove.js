@@ -84,10 +84,11 @@ const RainDrill = (function () {
   }
 
   /** The live task line (#learn-rain-guide; the shared chrome's role=status task, #12622): the groove's side and
-   *  distance, and the grip under you. Text only, no RETRY. */
-  function guide(G) {
-    const { root, scope, task } = DrillCard.liveCard("rain", null);
+   *  distance, and the grip under you, and RETRY. */
+  function guide(G, port) {
+    const { root, scope, task, retry, copy } = DrillCard.liveCard("rain", port);
     scope.remove();
+    copy.append(retry);
     let last = "";
     return {
       draw() {

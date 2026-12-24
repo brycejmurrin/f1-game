@@ -100,5 +100,38 @@ if (isMain(import.meta.url) && process.argv.includes("--write")) {
     assert.equal(refs.runs.late.cause, "throttle", "a late throttle names LATE THROTTLE");
     assert.equal(refs.runs.late.medal, null, "a run that loses more time elsewhere is no FIX IT gold");
   });
+
+  test("SAVE STARTING POINT: R and both RETRY buttons go to the drill's start; a run from the saved point is NOT SCORED (#14513)", async () => {
+    const run = await drillDrive("telemetry");
+    try {
+      const { G, host } = run, p = G.player, $ = (id) => run.g.sandbox.document.getElementById(id);
+      const s0 = host.active().start.world ? G.wrapS(G.track.def.sectors[0] * G.track.total + 40) : NaN;
+      const roll = (n) => { for (let i = 0; i < n; i++) run.g.apex.act({ throttle: true, brake: false, steer: 0 }, 1 / 60, 1); };
+      const atStart = (what) => assert.ok(Math.abs(p.prog - s0) < 5, `${what}: ${p.prog} vs the start ${s0}`);
+      roll(60);
+      assert.equal(G.coach.mark(), true, "SAVE STARTING POINT");
+      const saved = p.prog;
+      assert.ok(saved > s0 + 40);
+      roll(30);
+      run.ev("Input").requestRecover();   // the R key's edge, and RECOVER CAR's
+      roll(1);
+      atStart("R");
+      assert.equal(host.active().start.own, true, "a run from R counts");
+      roll(60);
+      $("learn-telemetry-retry").click();
+      atStart("the live card's RETRY");
+      roll(60);
+      assert.equal(G.coach.retry(), true, "the pause menu's RESTORE STARTING POINT");
+      assert.equal(p.prog, saved, "still the player's own point");
+      assert.equal(run.drive(soak(null), { maxS: 60 }), null, "no result");
+      assert.deepEqual([host.state().voided, host.state().attempt, host.lastResult()], [true, 0, null]);
+      assert.equal($("drill-card-medal").textContent, "NOT SCORED");
+      assert.equal(run.g.sandbox.localStorage.getItem("apex26.learnMedals.v1"), null, "nothing is saved");
+      $("drill-card-retry").click();
+      atStart("the card's RETRY");
+      const r = run.drive(soak(null), { maxS: 90 });
+      assert.deepEqual([r.clean, r.attempt], [true, 1], "a full run is scored");
+    } finally { run.close(); }
+  });
 }
 after(() => {});
