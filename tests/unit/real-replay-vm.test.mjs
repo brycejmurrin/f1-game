@@ -246,6 +246,25 @@ test("WATCH: cars that retire together leave the road for two places, by seek as
   } finally { g.close(); }
 });
 
+// Monaco: no verge at all opposite the pit lane, and the lane's entry taper crosses the verge beside two grid slots.
+test("WATCH on Monaco parks every untraced and retired car off the road (#14534)", async () => {
+  const g = await createGame({ track: "monaco", carMeshes: false });
+  try {
+    const { G } = g, RR = vm.runInContext("RealRace", g.ctx), { script } = scriptIn(g), before = G.cars;
+    script.trackId = "monaco";   // the launch follows the script, not the menu's circuit
+    const traces = { frame: "track", cars: { 63: line(-14, 50, 0, -5, 200), 16: line(-22, 48, 1, -5, 200), 18: line(-30, 45, -1, -5, 30) } };
+    RR.launch(script, { seat: "RUS", watch: true, camera: "heli", traces });
+    await g.settle(() => G.cars !== before && G.state === "count", 8000);
+    g.step(2);
+    assert.equal(G.track.def.id, "monaco");
+    const parked = G.cars.filter((c) => !["RUS", "LEC", "STR"].includes(c.code));
+    offTheRoad(g, parked);
+    for (const a of parked) for (const b of parked) if (a !== b) assert.ok(Math.abs(a.s - b.s) >= 4.8 || Math.abs(a.x - b.x) >= 2.05, a.code + " is parked in " + b.code);
+    g.apex.go(); RR.replay().setPaused(true); RR.replay().seek(40);
+    offTheRoad(g, G.cars.filter((c) => c.code === "STR"), 1);
+  } finally { g.close(); }
+});
+
 test("WATCH ends on the final animation-frame step, preserves official results, and can replay again", async () => {
   const g = await createGame({ track: "baku", storage: { tyreWear: "real" } });
   try {
