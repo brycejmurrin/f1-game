@@ -52,11 +52,11 @@ var RaceCeremony = (function () {
   // THE CEREMONY RUNS IN THE RACE'S WEATHER (#14474). endRace classifies and paints the sheet on the chip's pick
   // (holdWeather), then puts the flag's sky, road and rain back in the same task (showWeather); the sheet, or
   // whatever cuts the ceremony short, ends them (endWeather). No frame is drawn between hold and show.
-  let _held = null, _shown = false;
+  let _held = null, _shown = false, _hushed = false;
   /** @returns {boolean} held: an armed, eligible ceremony follows. False: endRace clears the weather itself. */
   function holdWeather(G, meta) {
     if (!_want || !_api || !eligible(G, meta)) return false;
-    _held = G.wxArc.swapLive(); _shown = false;
+    _held = G.wxArc.swapLive(); _shown = _hushed = false;
     G.wxArc.plan = null;   // the plan ends at the flag: one set later is the next race's
     return true;
   }
@@ -64,12 +64,21 @@ var RaceCeremony = (function () {
     if (_held && !_shown) { G.wxArc.swapLive(_held); _shown = true; }
     if (!_api || !_api.live()) endWeather(G);
   }
+  /** A STILL parc fermé frame draws no rain and plays none: its streaks would hang in the air for the whole beat
+   *  (#14529). The next moving beat brings both back if it still rains. */
+  function hushRain(G, still) {
+    if (!_held || still === _hushed) return;
+    _hushed = still;
+    const on = !still && G.wxArc.viewRainfall() > 0.01;
+    Particles.rainShow(on);
+    if (!on) GameAudio.stopRain(); else if (G.soundOn) GameAudio.startRain();
+  }
   /** @returns {boolean} the picture changed: the rain left it, or the starting weather came back. */
   function endWeather(G) {
     if (!_held) return false;
     const wx = G.wxArc, frame = G.frame;
     if (!_shown) wx.swapLive(_held);
-    _held = null;
+    _held = null; _hushed = false;
     const was = G.raceWeather, rain = wx.viewRainfall() > 0.01;
     wx.endSession(true);
     const back = G.raceWeather !== was;
@@ -243,6 +252,7 @@ var RaceCeremony = (function () {
         }
       } else if (p === "parcFerme" && parc) parc.start({ onSkip: () => skip() });
       else if (p === "podium" && podium) podium.start(order, meta, () => { if (phase === "podium") enter("results"); });
+      if (p !== "results") hushRain(G, p === "parcFerme" && !!parc?.staticView());
       if (p === "results") {
         // The podium camera runs on phones; the orbit behind the sheet does not. Left live it redrew the world
         // every frame until the player left (#14453): release it and the last podium frame stays up.

@@ -139,6 +139,7 @@ test("MIXED turned wet: the ceremony keeps the rain, the results sheet puts the 
   const { g, rain, wet } = await bootFlagWeather();
   try {
     await wet();
+    g.G.frame.rain = 1;   // what the render path eased to by the flag (no frame is pumped here)
     g.apex.finishRace({ ceremony: true });
     assert.equal(g.apex.ceremony().phase, "cooldown");
     assert.equal(g.G.raceWeather, "rain", "the cooldown lap runs in the race's weather");
@@ -150,6 +151,7 @@ test("MIXED turned wet: the ceremony keeps the rain, the results sheet puts the 
     g.apex.ceremony("results");
     assert.equal(g.G.raceWeather, "dry", "the sheet: the starting weather");
     assert.equal(g.G.trackWetness(), 0);
+    assert.equal(g.G.frame.rain, 0, "the sheet may freeze the next frame: its rain cuts with the sky (#14529)");
     assert.equal(rain.on, false, "no rain behind the sheet"); assert.equal(rain.audio, false);
   } finally { g.close(); }
 });
@@ -196,5 +198,82 @@ test("QUIT and RACE AGAIN from the middle of the ceremony start on the picked we
     assert.equal(g.G.raceWeather, "dry", "on the picked weather, not the arc's");
     assert.equal(g.G.weatherArc, null);
     assert.equal(sb.RaceCeremony.get().live(), false);
+  } finally { g.close(); }
+});
+
+// The stored plan: with MIXED on, the G.wxArcPlan getter derives a new one when none is stored (js/game.js).
+function storedPlan(g) {
+  const { wxArc } = g.G, on = wxArc.changeable;
+  wxArc.changeable = false;
+  try { return g.G.wxArcPlan; } finally { wxArc.changeable = on; }
+}
+
+test("the host's weather plan ends at the flag, and stays gone after QUIT and RACE AGAIN (#14529)", async () => {
+  const { g, wet } = await bootFlagWeather();
+  const finish = async () => {
+    await wet();
+    g.G.wxArcPlan = { to: "storm", dur: 42 };
+    assert.equal(storedPlan(g)?.dur, 42, "a plan is stored at the flag");
+    g.apex.finishRace({ ceremony: true });
+    // Read here: QUIT and RACE AGAIN clear the plan themselves, so only the ceremony pins holdWeather's clear.
+    assert.equal(g.apex.ceremony().phase, "cooldown");
+    assert.equal(storedPlan(g), null, "cleared at the flag");
+  };
+  try {
+    await finish();
+    g.G.quitToMenu();
+    assert.equal(storedPlan(g), null, "after QUIT");
+    await finish();
+    g.apex.ceremony("results");
+    assert.equal(storedPlan(g), null, "on the sheet");
+    g.G.els.resNext.onclick();
+    await settle(() => g.G.state === "count" || g.G.state === "race", 4000);
+    assert.notEqual(g.G.state, "results", "RACE AGAIN started a race");
+    assert.notEqual(storedPlan(g)?.dur, 42, "after RACE AGAIN");
+  } finally { g.close(); }
+});
+
+test("a phone's still parc ferme shows and plays no rain; the podium brings both back (#14529)", async () => {
+  const { g, rain, wet } = await bootFlagWeather();
+  try {
+    g.G.gfx.isMobile = true;
+    await wet();
+    g.apex.finishRace({ ceremony: true });
+    assert.equal(rain.on, true, "the cooldown lap keeps its rain"); assert.equal(rain.audio, true);
+    g.apex.ceremony("parcFerme");
+    assert.equal(rain.on, false, "no streaks hang in the still"); assert.equal(rain.audio, false, "no shower over a dry still");
+    assert.equal(g.G.raceWeather, "rain", "the sky and the road stay wet");
+    g.apex.ceremony("podium");
+    assert.equal(g.apex.ceremony().phase, "podium");
+    assert.equal(rain.on, true, "still raining on the podium"); assert.equal(rain.audio, true);
+    g.apex.ceremony("results");
+    assert.equal(rain.on, false); assert.equal(rain.audio, false);
+    // A retired player skips the cooldown: parc ferme is entered before the flag's weather is put back.
+    await wet();
+    g.G.player.retired = true;
+    g.apex.finishRace({ ceremony: true });
+    assert.equal(g.apex.ceremony().phase, "parcFerme");
+    assert.equal(rain.on, false); assert.equal(rain.audio, false);
+    g.apex.ceremony("podium");
+    assert.equal(rain.on, true); assert.equal(rain.audio, true);
+  } finally { g.close(); }
+});
+
+test("a dry phone race stays dry on the podium, and a desktop's moving parc ferme keeps its rain (#14529)", async () => {
+  const { g, rain, wet } = await bootFlagWeather();
+  try {
+    g.G.gfx.isMobile = true;
+    await g.race("monza", "day", "dry", { laps: 1 });
+    g.G.soundOn = true;
+    g.apex.finishRace({ ceremony: true });
+    for (const beat of ["parcFerme", "podium"]) {
+      g.apex.ceremony(beat);
+      assert.equal(rain.on, false, beat); assert.notEqual(rain.audio, true, beat);
+    }
+    g.G.gfx.isMobile = false;
+    await wet();
+    g.apex.finishRace({ ceremony: true });
+    g.apex.ceremony("parcFerme");
+    assert.equal(rain.on, true, "the park orbit moves, so the rain falls"); assert.equal(rain.audio, true);
   } finally { g.close(); }
 });

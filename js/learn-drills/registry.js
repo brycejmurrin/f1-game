@@ -10,7 +10,7 @@
    read-only accumulator, run by tick() while the run is live; summary is the tick's RaceInsights summary), `score(G, last, acc)` and `medals` (DrillCard.medalOf
    tiers); `stage(G)` (optional) sets a drill-scoped knob `setup` does not name and returns its undo, run by end().
    tick() turns each finished run into a result, persists it (DrillCard.record, apex26.learnMedals.v1) and
-   shows the card: RETRY is retry() (the coach's checkpoint), BACK TO LESSON quits the race, and end() then reopens
+   shows the card: RETRY is retry() (the drill's pinned start, never the player's saved point), BACK TO LESSON quits the race, and end() then reopens
    the lesson with {type:"apex-learn-result"} posted into it (#6559 step 2, #7039). `variants` ([{id, label, cta?,
    dirtyAir?}], the first is the default) are runs of one drill scored and saved apart: the card's NEXT button is
    rerun(next id), which applies the variant's dirtyAir and retries in place (#6559 step 5, A6). `medals` is a tier
@@ -18,7 +18,7 @@
    (optional) sets the drill-scoped knob a variant names (the Dive Test's pitch scale) at launch and on every rerun();
    stage()'s undo puts it back.
    `reps: {n, next?(G, port), pick?}` (optional, n ≥ 2) makes one run n goal events: each rep is scored on its own
-   fresh accumulator, next() (default hooks.retry, the coach's checkpoint) arms the following one, and only the
+   fresh accumulator, next() (default toStart(), the drill's pinned start) arms the following one, and only the
    picked rep ("best" by its `better`, default, or "median"; clean reps first) settles, so medal tiers stay
    single-event numbers. A bare `reps: <number>` is inert. state().rep is {i, n, best} while a set is live.
    A kind "sim" drill (vsc.js, on sim-drill.js) has no goal: it hands its own score to port.result(scored), and its
@@ -214,7 +214,7 @@ const DrillRegistry = (function () {
         start: null,     // the coach's pin on begin()'s checkpoint {own}: own false = the live run started elsewhere
         run: null,       // {acc, prog}: the live run's accumulator, made on its first tick
         reps: null,      // a multi-rep set in progress {list: scored reps, events: goal finishes}, null between sets
-        result: null,    // the last finished run's result, while its card is up
+        result: null,    // the last finished run's result, while its card is up ({voided: true} under the NOT SCORED card)
         attempt: 0,
         failed: false,
         variant: variantOf(d, variant).id,
@@ -404,10 +404,20 @@ const DrillRegistry = (function () {
       return r;
     }
 
+    /** A finished run that did not start at the drill's start (a REWIND, a saved point): no score, no medal, no save,
+     *  and lastResult stays the last scored run's. The card holds the race as a medal card does (#14513). */
+    function voidRun(a) {
+      a.run = null;
+      a.result = { voided: true };
+      DrillCard.show({ title: a.d.title || a.d.id, voided: true,
+        verdict: "This run did not go all the way from the drill's start. RETRY for a full run." },
+      { retry, back: () => G.quitToMenu(), paused: () => !!G.paused });
+    }
+
     /** Called where the coach updates (game.js). Samples the live run read-only; a finished run becomes a result.
      *  A run is the goal's RaceInsights drill, finished once after this host saw it live: RETRY, the RECOVER key and
      *  REWIND restart it, and a backward jump in progress starts a new accumulator. Only a run from begin()'s checkpoint
-     *  is scored: one from a REWIND or a saved starting point is dropped, and a rep of a set is driven again (#14488). */
+     *  is scored: one from a REWIND or a saved starting point ends on the NOT SCORED card, and a rep of a set is driven again (#14488). */
     function tick() {
       try { return drillTickBody(); } catch (e) {
         if (!current || !current.tickWarned) Log.warn("ui", "drill tick failed: " + (e && e.message || e));
@@ -433,11 +443,7 @@ const DrillRegistry = (function () {
       }
       if (!a.run || !s.lastDrill) return null;
       const set = repsOf(a.d), partial = !!a.start && a.start.own === false;
-      if (partial && !set) {
-        a.run = null;
-        port.announce("NOT SCORED — RETRY FOR A FULL RUN", 3, "practice");
-        return null;
-      }
+      if (partial && !set) { voidRun(a); return null; }
       if (!set) return finish(s.lastDrill);
       // One rep of a multi-rep run: score it on its own accumulator, bank it, re-arm until n are banked.
       // history: settled results only, never this set's earlier reps.
@@ -472,7 +478,7 @@ const DrillRegistry = (function () {
       laps: () => (current ? current.d.setup.laps || 1 : 0),   // the live drill's race length (pit duel 11), 0 with none (#11401 D3)
       guide: () => (current ? current.guide : null),
       state: () => (current ? { id: current.id, variant: current.variant, staging: current.staging, attempt: current.attempt, live: !!current.run, brief: briefMode,
-        result: current.result ? { value: current.result.value, medal: current.result.medal } : null, ...repState(current) } : null),
+        ...(current.result?.voided ? { voided: true } : {}), result: current.result && !current.result.voided ? { value: current.result.value, medal: current.result.medal } : null, ...repState(current) } : null),
     };
   }
 

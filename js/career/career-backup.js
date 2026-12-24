@@ -484,7 +484,9 @@ const CareerBackup = (function () {
     return out;
   }
   function cleanQualifying(raw, out) {
-    if (raw.qualiOrder == null) return;
+    // A one-off's grid only rides on the season object, and SeasonCal drops it on
+    // load: leave it out, so its class seat cannot refuse the season (#14610).
+    if (raw.qualiOrder == null || raw.qualiMode === "gp") return;
     // A grid is one classification: never truncate/filter a bad row into a
     // different field. Match the season's bounded driver map (120 entries),
     // retaining legacy ID-only rows that Quali.restoreFromSeason still accepts.

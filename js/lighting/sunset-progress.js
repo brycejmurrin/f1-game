@@ -101,11 +101,12 @@ const SunsetProgress = (function () {
 
   /** Solo-only gating: the arc runs only when the setting is on, the session
    * starts at dusk, and it is a solo race (no VS FRIEND room, no time trial,
-   * no replay: a replay re-renders at whatever lighting the frame holds, so it
-   * passes replay and never drives the arc). Every fixed time of day is untouched. */
+   * no replay or qualifying: a replay re-renders at whatever lighting the frame
+   * holds; qualifying stays at plain dusk while the stored pick is kept —
+   * #14560). Every fixed time of day is untouched. */
   function applies(o) {
     const s = o || {};
-    return !!s.enabled && s.tod === "dusk" && !s.netRoom && !s.timeTrial && !s.replay;
+    return !!s.enabled && s.tod === "dusk" && !s.netRoom && !s.timeTrial && !s.replay && !s.qualifying;
   }
 
   /* The race driver (Atmosphere hands it its body and _ltBaseInto). apply() resolves the
@@ -143,7 +144,7 @@ const SunsetProgress = (function () {
     }
     function apply() {
       const np = G.netPlay, rr = G.realRace;
-      if (!applies({ enabled: true, tod: G.raceTimeOfDay, netRoom: !!deps.room?.friend || !!(np && np.active()), timeTrial: !!G.timeTrial, replay: !!(rr && rr.isActive()) })) return false;
+      if (!applies({ enabled: true, tod: G.raceTimeOfDay, netRoom: !!deps.room?.friend || !!(np && np.active()), timeTrial: !!G.timeTrial, replay: !!(rr && rr.isActive()), qualifying: G.session === "quali" })) return false;
       const key = G.track.def.id + "|" + G.raceWeather;
       if (!nightCache || nightCache.key !== key || !racing()) {
         const tod = (v) => { G.raceTimeOfDay = v; };   // the night pass runs the body as a night session

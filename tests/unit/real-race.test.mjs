@@ -1448,6 +1448,30 @@ test("a driven 19-lap real Sprint on one dry compound is not disqualified (#1447
   } finally { g.close(); }
 });
 
+for (const [name, sprint] of [["Sprint", true], ["Race", false]]) {
+  test(`after the flag a driven real ${name} is ${sprint ? "a Sprint" : "a Grand Prix"} to the sheet, ceremony, garage and wrap-up (#14511)`, async () => {
+    const { g, G } = await drivenRace({ seat: "LEC", laps: 19 }, (script) => { script.session = name; });
+    try {
+      g.step(2); g.apex.go(); g.step(30);
+      finishPlayer(G, seatOf(G), ["M", "H"]);
+      const seen = {};
+      const Ceremony = vm.runInContext("RaceCeremony", g.ctx), api = Ceremony.get(), start = api.start;
+      api.start = (order, meta) => { seen.ceremony = meta.sprint; return false; };
+      G.announcer.wrapUp = (order, meta) => { seen.wrapUp = meta.sprint; return true; };
+      const note = G.setupCam.noteResult;
+      G.setupCam.noteResult = (order, meta) => { seen.garage = meta.sprint; return note(order, meta); };
+      Ceremony.want(true);
+      try { G.endRace(); } finally { api.start = start; G.setupCam.noteResult = note; }
+      assert.deepEqual(seen, { ceremony: sprint, garage: sprint, wrapUp: sprint });
+      const track = G.track.def.name;
+      assert.equal(G.els.resultsTitle.textContent, sprint ? `SPRINT — ${track}` : `${track} RESULT`);
+      const texts = [];
+      (function walk(n) { if (n.className === "res-pts") texts.push(n.textContent); for (const c of n.children || []) walk(c); })(G.els.resultsTable);
+      assert.equal(parseInt(texts[0], 10), sprint ? 8 : 25, "the winner's points on the sheet");
+    } finally { g.close(); }
+  });
+}
+
 test("TYRE WEAR off: the staged race runs REAL live, the stored option never changes (#14471)", async () => {
   const g = await createGame({ track: "baku", carMeshes: false, storage: { tyreWear: "off" } });
   const { G } = g;

@@ -3046,8 +3046,8 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   const order = netPlay.netOrder(forcedOrder || RaceControl.classify(cars, fin, run, out).concat(dsq));   // DSQ: last, no points
   order.forEach((c, i) => { c.finPos = i + 1; });
   Log.info("game", "Race finished track=" + (track && track.def.id) + " session=" + session + " laps=" + lapsTarget + " pos=" + (player ? player.finPos : "-") + " time=" + (player && player.finished ? (+player.finishT).toFixed(3) : "-") + " pen=" + ((player && player.penalty) || 0) + "s" + (player && player.dsq ? " dsq=" + player.dsq : "") + " retired=" + out.length + " dsqs=" + dsq.length + (suspended ? " suspended" : ""));
-  // Read BEFORE award() advances the stage, or the sprint is wrapped up as the Grand Prix.
-  const wasSprint = isChampionship() && SeasonCal.stage(season) === "sprint";
+  // Read BEFORE award() advances the stage, or the sprint is wrapped up as the Grand Prix. Counts a real (Data Hub) Sprint too.
+  const wasSprint = SessionKind.read(G).sprint;
   if (isChampionship()) {
     // A standalone season may sprint before the Grand Prix. A career scores
     // through its save owner, which checks the active slot revision before the
@@ -4575,14 +4575,14 @@ function update(dt) {
      Race only: there is nothing to recover from during the countdown, and the
      same call mid-count would hand the player a free re-place on the grid. */
   if (state === "race" && Input.consumeRecover() && player && !player.retired && !realRace.owns(player)) {
-    // A saved practice checkpoint makes RECOVER the driver's TRY AGAIN; coach.retry() is false everywhere else.
+    // A saved practice checkpoint makes RECOVER the driver's TRY AGAIN; coach.retry() is false everywhere else. In a LEARN drill with a pinned start it is that start (#14513).
     // No banner: rescuePlayer() is the one place a recovery is reported, so one
     // keypress never gets the same word from two speakers (COACH and RADIO).
     // Pit lane / box: x = 0 would strand the car on the racing surface, still pitState lane/box (as the auto-rescue refuses).
     // Log only a recovery that happened: a refused press logs why, so "recover did nothing" triage reads true (#12688 R4).
-    if (coach.retry()) Log.info("game", "manual recover refused: coach retry");
-    else if (playerForces.recoverBlocked(player, pits.inLane(player))) Log.info("game", `manual recover refused: ${player.pitState === "box" ? "box" : "pit"}`);
-    else { rescuePlayer(player); Log.info("game", "manual recover"); }
+    const no = coach.retry({ drill: !!drills?.active() }) ? "coach retry" : playerForces.recoverBlocked(player, pits.inLane(player)) && (player.pitState === "box" ? "box" : "pit");
+    if (!no) rescuePlayer(player);
+    Log.info("game", "manual recover" + (no ? " refused: " + no : ""));
   }
   if (state === "count") {
     if (feel.countHold || drills?.active()?.staging) return; // entry warms / rolling start
@@ -9165,10 +9165,10 @@ async function openQualiBody(fresh, netDone, stale, paced) {
   loadTrack(trackIdx);
   makeCars(); garageBuild.prepare();
   if (fresh) quali.simulate(0); else quali.begin();
-  $("quali").classList.remove("q-done");
-  $("q-back").textContent = "BACK"; delete $("q-back").dataset.armed; $("quali").toggleAttribute("data-net", !!netDone);   // friend quali: BACK stays on the foot after the session, as MENU
-  loadingScreen.stop();
-  qualiSheet.open(quali.rows());
+  const box = $("quali"), back = $("q-back"), rows = quali.rows(), start = !netDone && rows?.some((r) => r.isPlayer && r.human) ? qualifyingStartPosition() : null;   // not null: the player's driven lap was restored (a reload), the session is run (#14610)
+  box.classList.remove("q-done"); if (start !== null) box.classList.add("q-done"); box.toggleAttribute("data-net", !!netDone);
+  back.textContent = start === null ? "BACK" : "MENU"; delete back.dataset.armed;   // friend quali: BACK stays on the foot after the session, as MENU
+  loadingScreen.stop(); qualiSheet.open(rows, start);
   qualiNet.refreshQualiGate();   // the gate's state is only knowable once netDone is armed
 }
 function closeQualiToGrid() {
