@@ -5090,8 +5090,8 @@ function updateCar(c, dt, ranked) {
     // the cap alone let cars on different lines drive past each other.
     const road = (c.pitState || "none") === "none";   // a LOCAL YELLOW holds too, in its own sector and with no cap of its own (#14645)
     if (rule.hold && !c.human && road || !c.human && road && aiYellowHold(c, null)) {
-      const h = RaceControl.holdCap(c, ranked, cautionFair, rule.hold ? 0 : BRAKE * CAUTION_BRAKE);
-      if (h < (cautionV < 0 ? Math.max(vmax, c.speed) : cautionV)) vmax = Math.min(vmax, cautionV = h);
+      const h = RaceControl.holdCap(c, ranked, cautionFair, rule.hold ? 0 : BRAKE);
+      if (h < (cautionV < 0 ? c.speed : cautionV)) vmax = Math.min(vmax, cautionV = h);
     }
   }
 
@@ -5321,7 +5321,7 @@ function updateCar(c, dt, ranked) {
   // function. Driving the car to measure it does not work — full lock at 78 m/s
   // puts it 30 m into a field, which closes the flaps and measures nothing.
   c._vmaxNow = vmax;
-  if (state === "race" && cautionLevel() < FLAG.VSC && !pits.inLane(c)) AiDrive.paceSample(paceRef(), Math.floor(c.s / track.total * track.n) % track.n, c, vmax, !blocker || blockerGap > 30, dt);
+  if (state === "race" && cautionV < 0 && !pits.inLane(c)) AiDrive.paceSample(paceRef(), Math.floor(c.s / track.total * track.n) % track.n, c, vmax, !blocker || blockerGap > 30, dt);
 
   // --- gearbox (player) ---
   // accelCeil: the speed a car ABOVE it is bled toward (never a teleport) and
@@ -5760,7 +5760,7 @@ function updateCarLongitudinal(c, dt, S) {
   // job (PitLane only latches `box` once the car is genuinely slow there), so
   // this holds rather than decelerates.
   if (c.pitState === "box") c.speed = 0;
-  if (cautionV >= 0 && c.speed > cautionV) c.speed = Math.max(cautionV, c.speed - BRAKE * CAUTION_BRAKE * dt);
+  if (cautionV >= 0 && c.speed > cautionV) c.speed = Math.max(cautionV, c.speed - BRAKE * (raceCtl.level > FLAG.YELLOW ? CAUTION_BRAKE : 1) * dt);
   // Flat / climb: bleed leftover overspeed toward the 6 % margin. Skip on a
   // real descent so gravity-kept ERS/X speed survives the hill.
   if (state === "race" && c.speed > vmax * 1.06 && slopeSin >= -0.03) {

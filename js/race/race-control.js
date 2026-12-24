@@ -1179,8 +1179,9 @@ const RaceControl = (function () {
   // pass (`fair`: finished, retired, pitting, stricken) is looked past to the
   // next one. Infinity = no car to hold behind.
   const HOLD_M = 12;
-  // `dec` (a local yellow, which has no delta cap to bound the closing speed): beyond HOLD_M, the
-  // speed that decelerating at `dec` brings down to the car ahead's by HOLD_M; 0 = no approach limit.
+  // `dec` (a local yellow, which has no delta cap to bound the closing speed): beyond HOLD_M, the speed
+  // full braking brings down to the car ahead's where it is now. At equal pace the corner asks for that
+  // much anyway, so it binds only behind a slow car. 0 = no approach limit.
   function holdCap(c, ranked, fair, dec) {
     // Unlapping (#13593): a car a lap down may pass the queue; lead-lap cars
     // look past those lapped cars so the train stays closed.
@@ -1193,7 +1194,7 @@ const RaceControl = (function () {
       if (isOut(o) || (fair && fair(o)) || (scLive.unlap && lappedOf(o, leader))) continue;
       const gap = snapProg(o) - c.prog, v = snapSpeed(o) || 0;
       return gap < HOLD_M ? Math.max(0, v * (gap < HOLD_M / 2 ? 0.9 : 1))
-        : dec ? Math.sqrt(v * v + 2 * dec * (gap - HOLD_M)) : Infinity;
+        : dec ? Math.sqrt(v * v + 2 * dec * gap) : Infinity;
     }
     return Infinity;
   }

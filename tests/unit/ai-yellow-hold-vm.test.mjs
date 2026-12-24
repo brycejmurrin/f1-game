@@ -113,3 +113,25 @@ test("a fast car closing on a slow healthy one brakes in time; a flag with no se
   assert.equal(await overtakes(slow(10), { back: 100, vS: 70 }), false, "70 m/s ran past a healthy car at 10 m/s");
   assert.equal(await overtakes(slow(30), { sector: -1 }), false, "sector -1 must hold everywhere");
 });
+
+test("no speed cap: a follower at the leader's pace is as quick under the yellow as on green, corners included", async () => {
+  const A = g.apex;
+  for (const [frac, back, v0, lead] of [[0.05, 100, 60, 60], [0.05, 60, 60, 60], [0.3, 40, 30, 45]]) {
+    const dist = [];
+    for (const flag of [false, true]) {
+      await g.race("monza", "day", "dry");
+      A.jump(0.6, 40, 0);
+      A.headless(true);
+      A.reset(0.6, 0, 0);
+      A.caution(true);
+      const d = (frac - 0.6) * g.G.track.total;
+      A.rivals([{ dProg: d - back, dx: 0, speed: v0 }, { dProg: d, dx: 3, speed: lead }]);
+      const [S] = g.G.cars.filter((c) => !c.isPlayer), p0 = S.prog;
+      if (flag) g.G.applyCaution({ level: 1, sector: -1, replay: true });
+      for (let i = 0; i < 300; i++) A.act({ steer: 0, throttle: false, brake: true }, DT, 1);
+      dist.push(S.prog - p0);
+      A.headless(false);
+    }
+    assert.ok(dist[1] > dist[0] * 0.99, `${back} m back at ${frac}: ${dist[1].toFixed(1)} m in 5 s under yellow, ${dist[0].toFixed(1)} m on green`);
+  }
+});
