@@ -24,6 +24,7 @@ var StoppedCars = (function () {
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
       if (!c || c.finished || !(Math.abs(c.speed || 0) < STOP_V) || !Number.isFinite(c.s)) continue;
+      if (c.retired && c.dnf === "eliminated" && !c.parkedOnRoad) continue;   // LAST OUT took it out and parked it clear: no flag (#14786)
       const x = c.x || 0, ax = Math.abs(x);
       // The pit-lane skip needs no sample: test it first (#11264 A4).
       if (SportingRegs.inPit(c) || c.inPitLane || (Tracks.inPitLane && Tracks.inPitLane(track, c.s, x))) continue;

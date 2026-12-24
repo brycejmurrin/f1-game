@@ -3,7 +3,8 @@
  * A format, not a new race loop, like DUEL (js/race/duel.js): the ordinary race
  * runs and this file only decides WHO LEAVES IT. Every ELIM_S seconds of green
  * running, the last-placed car still running is retired through the one retire
- * path (G.retireCar: parked off the racing line, announced, the same as a DNF).
+ * path (G.retireCar: parked and announced like a DNF, but never on the road and
+ * never a reason for a flag, #14786).
  * The clock stands still while race control neutralises the race (VSC, SC, red:
  * RaceControl.isNeutral), so a caution never costs a car a place it could not
  * fight for. One car left is the winner: the race ends there.
@@ -15,6 +16,13 @@
 var LastOut = (function () {
   "use strict";
   const ELIM_S = 40, FIELD = 10;
+  // Where retireCar parks an eliminated car whose body would reach the road (a street circuit): over the barrier, so
+  // it is no hazard and no flag stops the clock (#14786). Tracks.wallAt is the limit of a car's CENTRE, about 1.1 m
+  // short of the barrier face; 3 m past it puts the car's near side (half-width 1 m) behind the barrier.
+  const PAST_WALL = 3;
+  function lift(c, hw, wall) {
+    if (Math.abs(c.x) - Collide.WCAR / 2 < hw) c.x = (c.x < 0 ? -1 : 1) * (Math.max(hw, wall) + PAST_WALL);
+  }
 
   const running = (c) => !!c && !c.retired && !c.finished;
   // Race order by distance run, the same `prog` the ranked field sorts on.
@@ -136,6 +144,6 @@ var LastOut = (function () {
     next: (G, n) => n.again(),
   });
 
-  return { ELIM_S, FIELD, core, create, order, rank, lastPlaced, on, trim, start, tick, get run() { return current; } };
+  return { ELIM_S, FIELD, lift, core, create, order, rank, lastPlaced, on, trim, start, tick, get run() { return current; } };
 })();
 Object.freeze(LastOut);

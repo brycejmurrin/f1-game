@@ -235,3 +235,75 @@ test("VM: a player eliminated last is P2 and enters the ceremony at parc fermé"
     assert.equal(A.ceremony().phase, "parcFerme");
   } finally { g.G.lastOut = false; }
 });
+
+// #14786: on a street circuit there is no verge, so the knocked-out car stayed on the road, brought
+// out a yellow then a VSC, and the VSC stopped the elimination clock (85 s between two cars at Monaco).
+async function monaco() {
+  const A = g.apex, G = g.G;
+  A.seed(42);
+  await g.race("monaco");
+  A.headless(true); A.go(); A.caution(true);
+  return { A, G, run: g.sandbox.LastOut.run };
+}
+test("VM: LAST OUT at Monaco, CAUTIONS on: two eliminations 40 s apart, no flag, the car off the road (#14786)", async () => {
+  g.G.lastOut = true;
+  try {
+    const { A, G, run } = await monaco(), T = g.sandbox.Tracks, smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+    const at = []; let worst = 0;
+    for (let i = 0; i < 60 * 130 && at.length < 2; i++) {
+      A.step(1 / 60, 1);
+      if (run.eliminated().length > at.length) at.push(G.raceT);
+      if (at.length) worst = Math.max(worst, G.cautionLevel());
+    }
+    assert.equal(at.length, 2, "two cars out");
+    assert.equal(worst, 0, "no yellow and no VSC between the eliminations");
+    assert.ok(Math.abs(at[1] - at[0] - 40) < 0.1, `40 s apart, was ${(at[1] - at[0]).toFixed(1)}`);
+    for (const c of run.eliminated()) {
+      T.sample(G.track, c.s, smp);
+      assert.equal(c.parkedOnRoad, false, `${c.code} is not an obstacle`);
+      assert.ok(Math.abs(c.x) - g.sandbox.Collide.WCAR / 2 >= smp.hw, `${c.code} is clear of the road (x ${c.x}, hw ${smp.hw})`);
+    }
+    // Where the wall leaves no verge, on either side: behind the barrier, and off the road in world metres too.
+    const left = G.cars.filter((c) => !c.human && !c.retired);
+    for (const [i, side] of [-1, 1].entries()) {
+      const c = left[i];
+      c.s = 0.4 * G.track.total; c.x = side;
+      G.retireCar(c, "eliminated");
+      const wall = T.wallAt(G.track, c.s, side), w = G.worldFromTrack(c.s, c.x, smp);
+      assert.ok(wall < smp.hw + 1, "the premise: no room for a car inside the barrier here");
+      assert.equal(c.parkedOnRoad, false);
+      assert.ok(side * c.x - g.sandbox.Collide.WCAR / 2 > Math.max(smp.hw, wall) + 1.1, `behind the barrier face (x ${c.x}, wall ${wall})`);
+      assert.ok(Math.hypot(c.px - w.x, c.pz - w.z) < 1e-6, "the drawn pose is the parked one");
+      assert.equal(T.inPitLane(G.track, c.s, c.x), false);
+    }
+  } finally { g.G.lastOut = false; }
+});
+test("VM: wherever it goes out, an eliminated car's body is clear of the road (#14786)", async () => {
+  const G = g.G, T = g.sandbox.Tracks, half = g.sandbox.Collide.WCAR / 2, smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+  for (const id of ["jeddah", "madrid"]) {   // walls just past the edge: a near side 0.1-0.3 m over it is not parkedOnRoad
+    await g.race(id);
+    const c = G.cars.find((k) => !k.human);
+    for (let s = 0; s < G.track.total; s += 20) for (const side of [-1, 1]) {
+      c.s = s; c.x = side;
+      G.retireCar(c, "eliminated");
+      T.sample(G.track, s, smp);
+      if (Math.abs(c.x) - half < smp.hw || c.parkedOnRoad) assert.fail(`${id} s=${s} side ${side}: x ${c.x}, hw ${smp.hw}`);
+    }
+  }
+});
+test("VM: a crashed car in the same LAST OUT race still brings out the VSC and stops the clock (#14786)", async () => {
+  g.G.lastOut = true;
+  try {
+    const { A, G, run } = await monaco();
+    for (let i = 0; i < 60 * 10; i++) A.step(1 / 60, 1);
+    const c = G.cars.find((k) => !k.human && !k.retired);
+    G.retireCar(c, "crash");
+    assert.equal(c.parkedOnRoad, true, "an ordinary retirement stays on the road at Monaco");
+    for (let i = 0; i < 60 * 20 && G.cautionLevel() < 2; i++) A.step(1 / 60, 1);
+    assert.equal(G.cautionLevel(), 2, "the VSC comes out");
+    const left = run.timeLeft();
+    for (let i = 0; i < 60 * 3; i++) A.step(1 / 60, 1);
+    assert.equal(G.cautionLevel(), 2);
+    assert.equal(run.timeLeft(), left, "the elimination clock waits");
+  } finally { g.G.lastOut = false; }
+});

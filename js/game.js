@@ -6742,7 +6742,7 @@ function retireCar(c, reason) {
   // the car stays ON the road there and is a static body (#2162): collide
   // treats it as immovable, the AI steers round it (Collide.parkedAhead).
   const halfW = Collide.WCAR / 2;
-  c.x = side * clamp(Math.max(smp.hw + halfW + 0.1, wall - 1.6), 0, Math.max(0, wall - 0.6));
+  c.x = side * clamp(Math.max(smp.hw + halfW + 0.1, wall - 1.6), 0, Math.max(0, wall - 0.6)); if (c.dnf === "eliminated") LastOut.lift(c, smp.hw, wall);   // no verge: over the barrier (#14786)
   c.parkedOnRoad = Math.abs(c.x) - halfW < smp.hw - 0.3;
   c.xVis = c.x; collide.forgetMotion(c);   // the park pose is a teleport: no sweep rollback (#7635)
   const w = worldFromTrack(c.s, c.x, smp);

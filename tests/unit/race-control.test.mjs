@@ -1558,6 +1558,16 @@ test("#5784: a car stalled off the road, or a retirement past the barrier, raise
   assert.equal(maxLevel(rc, 30), 0);
 });
 
+test("#14786: a LAST OUT elimination parked clear of the road raises nothing; a failure beside it still does", () => {
+  const out = { num: 2, s: 400, x: 7, speed: 0, finished: false, retired: true, dnf: "eliminated", parkedOnRoad: false };
+  const { rc } = stopRace([out, runner(6, 2000)]);
+  assert.equal(maxLevel(rc, 30), 0);
+  out.dnf = "engine";
+  assert.equal(maxLevel(rc, 5), 1, "the same car retired by a failure: a local yellow");
+  out.dnf = "eliminated"; out.parkedOnRoad = true;
+  assert.equal(maxLevel(rc, 20), 2, "one still on the road is a hazard whatever took it out");
+});
+
 test("a stopped car in the pit lane or finished raises nothing", () => {
   const { rc } = stopRace([
     { num: 4, s: 900, x: 9, speed: 0, finished: false, retired: false },     // in the pit lane
