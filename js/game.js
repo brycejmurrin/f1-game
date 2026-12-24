@@ -4214,14 +4214,16 @@ DrivingLine.setMode(store.get("drivingLine", "full"));
 const _dlApi = { id: null, total: 0, track: null, sample: null, curvature: null, latMax: 0, downforce: 0, brake: 0, accel: 0, vTop: 0, grip: 1, drive: null };
 function drivingLineApi(trk) {
   const drive = player?.tyreBaseMods?.drive || null;   // F2 / F3 / GT: their own grip, wing and brakes, as in the force model
-  if (_dlApi.track !== trk || _dlApi.vTop !== vTop() || _dlApi.drive !== drive) {
+  const wet = Math.round(trackWetness() * 20) / 20;   // 0.05 steps: rebuild on a step or tread, never every frame
+  const grip = TyreModel.weatherGrip(TyreModel.treadOf(player, raceWeather, wet), wet);
+  if (_dlApi.track !== trk || _dlApi.vTop !== vTop() || _dlApi.drive !== drive || _dlApi.grip !== grip) {
     _dlApi.id = trk.def.id; _dlApi.total = trk.total; _dlApi.track = trk;
     _dlApi.sample = (s, out) => Tracks.sample(trk, s, out);
     _dlApi.curvature = (s) => Tracks.curvature(trk, s);   // wraps s itself
     _dlApi.lineAt = trk.line ? (s) => TrackLine.at(trk, s) : null;   // the baked racing line the AI drives
     _dlApi.drive = drive; _dlApi.latMax = LAT_MAX * (drive?.cornering ?? 1); _dlApi.downforce = DOWNFORCE * (drive?.aero ?? 1); _dlApi.brake = BRAKE * (drive?.braking ?? 1);
     _dlApi.accel = aTop();   // moves with vTop (both driveTune.PACE)
-    _dlApi.vTop = vTop(); _dlApi.grip = 1; DrivingLine.reset();
+    _dlApi.vTop = vTop(); _dlApi.grip = grip; DrivingLine.reset();
   }
   return _dlApi;
 }

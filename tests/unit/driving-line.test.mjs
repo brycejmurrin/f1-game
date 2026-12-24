@@ -487,3 +487,116 @@ test("the suggested speed is at most 15 % under what the car can hold, in a slow
     assert.equal(laps[4], laps[0], "and is F1's again after the switch back");
   } finally { cam.raceModel = prev; g.close(); }
 });
+
+// #14523: the line ignored the wet (`grip = 1`). Full rain on slicks then asked for more than the car holds
+// (reference car, Monza VM: R 35 1.17, R 55 1.25). Feed WET_GRIP for the live wetness and fitted tread.
+function pinTread(P, fit) {
+  P.wxFollow = false; P.wxMix = 1; P.wxPrev = null;
+  const tread = fit === "wet" ? 2 : 0;
+  P.tread = tread; if (P.tyre) P.tyre.tread = tread;
+}
+
+async function rainGame() {
+  let api = null, resets = 0;
+  const g = await createGame({ track: "monza", carMeshes: false, onSandbox(S) {
+    let real;
+    Object.defineProperty(S, "DrivingLine", { configurable: true, get: () => real,
+      set: (v) => { real = { ...v,
+        draw: (gfx, a, sp) => { api = { ...a }; return v.draw(gfx, a, sp); },
+        reset: () => { resets++; return v.reset(); } }; } });
+  } });
+  return { g, api: () => api, resets: () => resets };
+}
+
+test("in full rain the line and brake cue stay at or under what the car holds, on slicks and on full wets (#14523)", async () => {
+  const { g, api } = await rainGame();
+  try {
+    await g.race("monza", "default", "rain");
+    const G = g.G, P = G.player, V = G.vTop(), DL = load();
+    for (const c of G.cars) if (c !== P) { c.retired = true; c.x = 80; }
+    P.mods.cornering = 1;
+    assert.equal(G.trackWetness(), 1, "full rain is wetness 1");
+    for (const fit of ["medium", "wet"]) {
+      g.apex.tyres({ fit });
+      pinTread(P, fit);
+      g.pumpFrame();
+      const live = api();
+      assert.ok(live, `${fit}: render() handed the line its api`);
+      const want = g.sandbox.TyreModel.weatherGrip(fit === "wet" ? 2 : 0, 1);
+      assert.ok(Math.abs(live.grip - want) < 1e-9, `${fit}: api.grip ${live.grip} is WET_GRIP ${want}, not 1`);
+      assert.notEqual(live.grip, 1, `${fit}: today's grip: 1 is the bug`);
+      const capacity = (v) => {
+        g.apex.jump(0, v, 0); P.mods.cornering = 1; P.axEstSm = 0;
+        pinTread(P, fit);
+        g.apex.setInput({ steer: 0, throttle: false });
+        for (let i = 0; i < 5; i++) { P.speed = v; P.axEstSm = 0; g.step(1, 1 / 60); }
+        return P.gripFront + P.gripRear;
+      };
+      const holds = (k) => { let lo = 5, hi = V; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (k * m * m <= capacity(m)) lo = m; else hi = m; } return lo; };
+      const rows = [];
+      for (const [name, R] of [["medium", 35], ["fast", 55]]) {
+        const st = stadium({ R });
+        DL.reset();
+        DL.build({ ...st, latMax: live.latMax, downforce: live.downforce, brake: live.brake, accel: live.accel, vTop: live.vTop, grip: live.grip });
+        const line = DL.speedAt(st.straight + st.arc / 2), car = holds(1 / R);
+        const cueAtHold = DL.cue(car, st.straight + st.arc / 2);
+        rows.push({ name, R, line, car, ratio: line / car, cueAtHold });
+        DL.reset();
+        DL.build({ ...st, latMax: live.latMax, downforce: live.downforce, brake: live.brake, accel: live.accel, vTop: live.vTop, grip: 1 });
+        const dryLine = DL.speedAt(st.straight + st.arc / 2);
+        if (fit === "medium") assert.ok(dryLine / car > 1, `${fit} ${name}: grip: 1 still asks too much (${(dryLine / car).toFixed(3)})`);
+      }
+      const say = `${fit}: ` + rows.map((r) => `${r.name} R${r.R}: line ${r.line.toFixed(1)}, car ${r.car.toFixed(1)}, ratio ${r.ratio.toFixed(3)}, cue@hold ${r.cueAtHold}`).join(" | ");
+      for (const r of rows) {
+        assert.ok(r.ratio <= 1, say);
+        assert.ok(r.line <= r.car, say);
+        assert.ok(r.cueAtHold >= 0, say);   // cue is defined; start speed is the line's own pace
+      }
+    }
+  } finally { g.close(); }
+});
+
+test("the line does not rebuild while wetness changes inside one 0.05 step (#14523)", async () => {
+  const { g, api, resets } = await rainGame();
+  try {
+    await g.race("monza");
+    const G = g.G, P = G.player;
+    for (const c of G.cars) if (c !== P) { c.retired = true; c.x = 80; }
+    g.apex.tyres({ fit: "medium" });
+    pinTread(P, "medium");
+    g.apex.weather("dry");
+    g.pumpFrame();
+    const DL = g.sandbox.DrivingLine;
+    const verts0 = DL._cache().verts, grip0 = api().grip, n0 = resets();
+    assert.ok(verts0, "the dry line is built");
+    g.apex.weatherArc("dry", "rain", 80);
+    let wet = G.trackWetness();
+    for (let i = 0; i < 240 && !(wet > 0.004 && wet < 0.02); i++) {
+      pinTread(P, "medium");
+      g.step(1, 1 / 60); g.pumpFrame();
+      wet = G.trackWetness();
+    }
+    assert.ok(wet > 0.004 && wet < 0.02, `wetness moved inside the first step: ${wet}`);
+    assert.equal(Math.round(wet * 20), 0, "still the dry 0.05 step");
+    assert.equal(resets(), n0, "no rebuild inside the step");
+    assert.equal(DL._cache().verts, verts0, "the cached strip is the same object");
+    assert.equal(api().grip, grip0, "grip stays the step's grip");
+    for (let i = 0; i < 600 && Math.round(G.trackWetness() * 20) === 0; i++) {
+      pinTread(P, "medium");
+      g.step(1, 1 / 60); g.pumpFrame();
+    }
+    assert.ok(Math.round(G.trackWetness() * 20) >= 1, `crossed into the next step: ${G.trackWetness()}`);
+    assert.ok(resets() > n0, "a new wetness step rebuilds the line");
+    g.apex.weather("rain");
+    pinTread(P, "medium");
+    g.pumpFrame();
+    const slickGrip = api().grip;
+    let slickSum = 0; for (let s = 0; s < G.track.total; s += 5) slickSum += DL.speedAt(s);
+    g.apex.tyres({ fit: "wet" });
+    pinTread(P, "wet");
+    g.pumpFrame();
+    let wetSum = 0; for (let s = 0; s < G.track.total; s += 5) wetSum += DL.speedAt(s);
+    assert.ok(api().grip > slickGrip, `a tyre change rebuilds: slick ${slickGrip} → wet ${api().grip}`);
+    assert.ok(wetSum > slickSum, `full wets lift the rain line: ${slickSum.toFixed(0)} → ${wetSum.toFixed(0)}`);
+  } finally { g.close(); }
+});

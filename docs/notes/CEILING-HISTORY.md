@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-24 — PR (cursor/driving-line-wet-grip-14523): driving line wet grip (#14523): WET_GRIP on the existing grip field
+
+`js/game.js codeLines` 5675 → **5677** (+2). Within the 20-line absorb: `drivingLineApi` reads stepped wetness and `TyreModel.weatherGrip`.
+`js/game.js lines` 9816 → **9818** (+2). Same two lines.
+`(tree) eagerCodeBytes` 4069764 → **4069912** (+148). Within the 5000 absorb: the wet-grip lookup in `drivingLineApi`.
+Fragment: `ratchets.d/cursor--driving-line-wet-grip-14523.json`.
+
 ## 2026-12-18 — PR #13763 (cursor/paddock-mini-league-13585): Paddock off the boot wall
 
 `js/social/paddock.js` moved to LAZY_RESULTS_SHEET (the title door and `#paddock=` links await `GameResults.ensureLoaded()`; `G.paddock` is a getter). The two entries below are superseded: fragment now `eagerCodeBytes` +1104 (inside the 5000 absorb), `eagerScripts` +0, `typeofGuards` +6 (inside the 10 absorb), `js/game.js` +1 line / +1 gMember.
