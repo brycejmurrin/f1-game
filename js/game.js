@@ -4739,7 +4739,7 @@ function update(dt) {
     const o = cars[i];
     if (o.retired) { if (o.parkedOnRoad) parked[nParked++] = o; continue; }
     if (AiDrive.slowHazard(o, vTop())) _stopped[nSlow++] = o;
-    if ((o.stillT = AiDrive.hazardStep(o.stillT, o, vTop(), dt, state === "race" && !o.finished)) > 0 && AiDrive.hazardFor(o, o.launchOn)) stillCars[nStill++] = o;
+    if ((o.stillT = AiDrive.hazardStep(o.stillT, o, vTop(), dt, state === "race" && !o.finished)) > 0 && AiDrive.hazardFor(o, o.launchOn && !o.human)) stillCars[nStill++] = o;
   }
   parked.length = nParked; _stopped.length = nSlow; stillCars.length = nStill;
   _windStep.st = null;   // updateCar's Wind.sync, once per step (#3109 row 9)

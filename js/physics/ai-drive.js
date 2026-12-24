@@ -941,7 +941,7 @@ const AiDrive = (function () {
   // line (pit lane, rub yield) is left alone. hazardSide: once per hazard (clean-room 40), the
   // car's own side, else the roomier one; -1 = pass on its -x side. A side the road
   // edge leaves too narrow gives way to the other if that fits (#14113), unless the `gap` left is too
-  // short to cross in (measured: 21 m at 12 m/s, 31 at 40, 42 at 55) and a car still fits its own side (#14341).
+  // short to cross in (measured: 21 m at 12 m/s, 31 at 40, about 40 at 55) and a car still fits its own side (#14341).
   // `hw` is the narrower of the road here and at the hazard.
   const HAZARD_COMMIT_M = 1, HAZARD_SQUEEZE_M = 2.2, HAZARD_CROSS_M = 20, HAZARD_CROSS_V2 = 150;
   function hazardSide(x, hzX, clear, hw, gap, speed) {
@@ -975,7 +975,7 @@ const AiDrive = (function () {
   // it. Returns stillT, the seconds stood still (held in reverse); > 0 = a hazard. Driving off ends it.
   function hazardStep(t, o, vTop, dt, live) {
     if (!live || !slowHazard(o, vTop) || !(o.speed < 0 || stoppedHazard(o, vTop))) return 0;
-    return Math.abs(o.speed) < STALL_V ? (t || 0) + dt : t || dt;
+    return stallStep(t, o.speed, dt, true) || t || dt;
   }
   // The grid is full of stopped cars: a car still launching is one, and heeds one, only after HAZARD_GRID_S.
   const HAZARD_GRID_S = 1.5;

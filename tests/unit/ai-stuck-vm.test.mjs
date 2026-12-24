@@ -101,7 +101,7 @@ test("contactT is armed while welded and clears once the cars are apart", async 
 // The rival committed to that side though the road edge left it under a car's width there. Measured
 // before the fix: contact at ~3.2 s in three of these four (monza -5 passed).
 // `hold` pins the player at 0 m/s; otherwise the held brake reverses it at up to 5 m/s, as in play.
-async function closeOnStopped(track, px, dx, { back = 55, v = 35, hold = false } = {}) {
+async function closeOnStopped(track, px, dx, { back = 55, v = 35, hold = false, launchOn = false } = {}) {
   const A = g.apex;
   await g.race(track);
   A.seed(1);
@@ -109,6 +109,7 @@ async function closeOnStopped(track, px, dx, { back = 55, v = 35, hold = false }
   A.reset(0.3, v, px);
   const idx = A.rival(-back, dx).rival;
   A.jump(0.3, 0, px);
+  g.G.cars.find((c) => c.human).launchOn = launchOn;
   let contactAt = null, ahead = -Infinity;
   for (let i = 0; i < 8 * 60; i++) {
     if (hold) A.jump(0.3, 0, px);
@@ -141,6 +142,12 @@ for (const hold of [false, true]) {
     }
   });
 }
+
+test("#14341: a reversing friend is a hazard too, though a re-roled grid slot keeps launchOn", async () => {
+  // netplay's setCarRole makes an AI slot human after gridUp set launchOn, and nothing clears it on a remote car.
+  const r = await closeOnStopped("monza", 3.5, 1.05, { launchOn: true });
+  assert.equal(r.contactAt, null, `contact at ${r.contactAt} s`);
+});
 
 test("#14341: the side is judged on the road at the stopped car, not only at the AI", async () => {
   // Monza narrows here: from 74-88 m back the +x side fits by the AI's own half-width, not by the player's.
