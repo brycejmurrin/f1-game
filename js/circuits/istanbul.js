@@ -65,17 +65,18 @@
       // The real Turn 8 is one four-apex left. The built def marks its two
       // main peaks at T7 and T8. One bank covers both and the road between them.
       { frac: 0.457, angleDeg: 7.0, widthM: 300 },  // T7-T8 continuous bank
-      { turn: 11, angleDeg: 3.5, widthM: 130 },   // Turn 12 (turns[10] = 0.8819, left)
+      { turn: 12, angleDeg: 3.5, widthM: 130 },   // Turn 12 (turns[11] = 0.8819, left)
     ],
 
     // ── Per-circuit data (this def is its single home; the engine reads it off the built def) ──
     // sectors/turns: sector splits + turn apexes as RACING-LAP
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
-    // turns: the N strongest curvature peaks of THIS centreline in lap order, N = the
-    // researched real turn count. No researched sectors — consumers fall back to thirds.
+    // turns: one apex per real corner of THIS centreline in lap order, at the tightest
+    // point of its arc. Turn 8 is one number for all four apexes (#14783).
+    // No researched sectors — consumers fall back to thirds.
     sectors: [0.333, 0.667],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
-    turns: [0.0569, 0.2229, 0.2504, 0.2684, 0.3594, 0.3659, 0.4384, 0.4764, 0.6234, 0.6364, 0.8819, 0.8884, 0.9014, 0.9224],
+    turns: [0.0569, 0.0813, 0.1866, 0.2229, 0.2504, 0.2684, 0.3594, 0.4764, 0.6234, 0.6364, 0.7342, 0.8819, 0.9014, 0.9224],
     furniture: { tree: "stonePine",   fol: [0.13, 0.30, 0.16], lamp: "post",  lc: [1.0, 0.90, 0.66], sparse: true },  // sparse Thracian hillside pine
     kit: { marshal: "kiosk",     rail: "armco",       fence: "panelled",  tyre: "stack",   board: "monopole",  gantry: "portal",     camera: "monopole",  hoarding: "panel" },
     standSet: ["sandstone", "crimson", "darkSteel"],  // pale Thracian stone, Turkish red, modern steel
