@@ -196,7 +196,8 @@ const DrillCard = (function () {
   const brief = (function () {
     const MEDALS = ["bronze", "silver", "gold"];
     const DRIVE = Object.freeze({ touch: "GAS and BRAKE pedals; steer as you set it in CONTROLS", keys: "↑ gas · ↓ brake · ← → steer · R retry" });
-    const DECIDE = Object.freeze({ touch: "Tap the big buttons at the bottom corners", keys: "The letter shown on each button · Enter for NEXT" });
+    const DECIDE = Object.freeze({ touch: "Tap the big buttons at the bottom corners", keys: "The letter shown on each button · Enter for NEXT",
+      pad: "D-pad to move or adjust · A to press" });
     /** The controls a brief shows: its own, else the decision default for a kind "sim" drill, else the driving one. */
     const controlsOf = d => d.brief.controls || (d.kind === "sim" ? DECIDE : DRIVE);
 
@@ -237,7 +238,8 @@ const DrillCard = (function () {
           el("section", { "aria-labelledby": "drill-brief-h-do" }, el("h3", { id: "drill-brief-h-do", text: "WHAT TO DO" }), steps),
           el("section", { "aria-labelledby": "drill-brief-h-score" }, el("h3", { id: "drill-brief-h-score", text: "SCORING" }),
             el("p", { id: "drill-brief-scoring", text: b.scoring }), tiers,
-            el("h3", { text: "CONTROLS" }), el("p", { id: "drill-brief-controls" }, el("b", { text: "Touch " }), c.touch, el("br"), el("b", { text: "Keys " }), c.keys))),
+            el("h3", { text: "CONTROLS" }), el("p", { id: "drill-brief-controls" }, el("b", { text: "Touch " }), c.touch, el("br"), el("b", { text: "Keys " }), c.keys,
+              ...(c.pad ? [el("br"), el("b", { text: "Gamepad " }), c.pad] : [])))),
         el("div", { id: "drill-brief-actions" }, start, back));
       start.addEventListener("click", () => { hide(); opts.start(); });
       back.addEventListener("click", () => { hide(); opts.back(); });
@@ -271,18 +273,30 @@ const DrillCard = (function () {
     return Object.freeze({ show, hide, chip, controlsOf, open: () => !!card, node: () => card, DRIVE, DECIDE });
   })();
 
-  /** The card a gamepad or a paired phone walks (js/input/pad-menu.js), or null: neither card is a UiLayers layer (#14759). */
-  const padCard = () => brief.node() || card;
-  /** One pad act on that card: a direction moves between its buttons, "seed" focuses the first when none is, "press"
-   *  clicks the focused one (or seeds; false when guard(el) refuses it), "back" clicks its data-esc-close button. */
-  function pad(act, guard) {
+  /** The card a gamepad or a paired phone walks (js/input/pad-menu.js), or null: the briefing, the result card or a
+   *  strategy drill's panel with controls (SimDrill.padNode, #14838). None is a UiLayers layer (#14759). */
+  const padCard = () => brief.node() || card || (typeof SimDrill === "undefined" ? null : SimDrill.padNode());
+  /** The card's enabled controls in walking order. A panel's thumb buttons sit at the screen's corners, and COPY,
+   *  added last, between them: left to right as they are drawn. */
+  function controls(up) {
+    const list = Array.from(up.querySelectorAll("button, input")).filter(b => !b.disabled);
+    return list.every(b => b.dataset.simKey) ? list.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left) : list;
+  }
+  /** One pad act on that card: a direction moves between its controls, "seed" focuses the first when none is, "press"
+   *  clicks the focused one (or seeds; false when guard(el) refuses it), "back" clicks its data-esc-close button.
+   *  With a direction, `by` is pad-menu.js padStepValue(el, dir): a slider's left and right are its value, so they
+   *  never move the focus onto one. With "press" it is the guard. */
+  function pad(act, by) {
     const up = padCard();
     if (!up) return;
-    const list = Array.from(up.querySelectorAll("button")).filter(b => !b.disabled), i = list.indexOf(document.activeElement);
-    if (act === "back") list.find(b => b.id === up.getAttribute("data-esc-close"))?.click();
+    const list = controls(up), i = list.indexOf(document.activeElement);
+    if (act === "back") list.find(b => b.id && b.id === up.getAttribute("data-esc-close"))?.click();
     else if (i < 0) list[0]?.focus();
-    else if (act === "press") { if (guard && guard(list[i])) return false; list[i].click(); }
-    else if (act !== "seed") list[Math.max(0, Math.min(list.length - 1, i + (act === "up" || act === "left" ? -1 : 1)))].focus();
+    else if (act === "press") { if (by && by(list[i])) return false; if (list[i].tagName !== "INPUT") list[i].click(); }
+    else if (act !== "seed" && !(by && by(list[i], act))) {
+      const to = list[Math.max(0, Math.min(list.length - 1, i + (act === "up" || act === "left" ? -1 : 1)))];
+      if (to.tagName !== "INPUT" || act === "up" || act === "down") to.focus();
+    }
   }
 
   return { KEY, medalOf, read, record, bestMedal, show, refresh, hide, liveCard, brief, open: () => !!card, padCard, pad };

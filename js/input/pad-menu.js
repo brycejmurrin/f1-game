@@ -160,7 +160,7 @@ const InputPadMenu = (function () {
       const scope = padFrameScope();
       if (physical) showGamepadFocus(scope);
       if (scope) { padFrameNav(scope, dir); return; }
-      if (padCard()) { DrillCard.pad(dir); return; }
+      if (padCard()) { DrillCard.pad(dir, padStepValue); return; }
       const el = window.MenuNav ? padFocusableInLayer() : document.activeElement;
       const key = PAD_NAV_KEYS[dir];
       const horizontal = dir === "left" || dir === "right";
@@ -292,8 +292,8 @@ const InputPadMenu = (function () {
     }
 
     // A LEARN DRILL CARD IS NO SCREEN EITHER (#14759): the briefing and the result card own their keys and no UiLayers
-    // entry covers them. With no layer on top (the pause menu opens over them) the pad and the phone act on the card
-    // through DrillCard.pad (js/learn-drills/drill-card.js).
+    // entry covers them, nor a strategy drill's decision panel (#14838). With no layer on top (the pause menu opens
+    // over them) the pad and the phone act on the card through DrillCard.pad (js/learn-drills/drill-card.js).
     function padCard() {
       const card = typeof DrillCard === "undefined" ? null : DrillCard.padCard();   // first: top() can rescan the DOM
       return card && !window.UiLayers?.top() ? card : null;
@@ -440,8 +440,7 @@ const InputPadMenu = (function () {
     }
 
     function remoteNav(dir) {
-      if (padCard()) { DrillCard.pad(dir); return; }
-      if (!(window.MenuNav && window.MenuNav.activeLayer())) { if (popupItem()) padNavKey(dir); return; }   // no screen on top: only a popup menu moves
+      if (!(window.MenuNav && window.MenuNav.activeLayer())) { if (padCard() || popupItem()) padNavKey(dir); return; }   // no screen on top: only a drill card or a popup menu moves
       if (!padFocusableInLayer() && !padFrameScope()) { padSeedFocus(); return; }
       padNavKey(dir);
     }
