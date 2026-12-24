@@ -3805,7 +3805,7 @@ function studioOpen(n, info) {
     // openAt is never reset: absolute hang ceiling = prep + 3× drive from studioOpen.
     _studio = { at, openAt: at, ms: Math.max(1, ms), n, info, cardUp: true };
     setupPreviewOn = true;
-    if (typeof PerfGov !== "undefined" && PerfGov.softwareGaragePreviewBegin) PerfGov.softwareGaragePreviewBegin(gfx);
+    PerfGov.softwareGaragePreviewBegin?.(gfx);
   }
   if (_studio && gfx.softPresent && gfx.softPresent() && gfx.awaitSoftPresent) {
     const studio = _studio; studio.softReady = false;
@@ -6910,7 +6910,7 @@ function clearRaceEntrySoften() {
   _raceEntryEnvProbeSession = false;
   // Scale stays where PerfGov.chooseSoftwareRaceScale put it. A restore here
   // is a second canvas setSize (tens of seconds on SwiftShader).
-  if (typeof PerfGov !== "undefined" && PerfGov.softwareGaragePreviewEnd) PerfGov.softwareGaragePreviewEnd(gfx);
+  PerfGov.softwareGaragePreviewEnd?.(gfx);
 }
 function installRaceEntrySoften() {
   if (typeof GfxEscalation === "undefined" || !GfxEscalation.registerRaceEntrySoften) return;
@@ -7174,8 +7174,8 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   // arc coordinate, so a road that branches and rejoins cannot be built here
   // (js/race/pit-lane.js says what that cost). null until the tyre setting
   // arms a lane, and the shaders test the zero LENGTH, so nothing paints.
-  frame.pitLane = pits.laneUniform();
-  frame.pitBox = pits.boxUniform();   // where YOUR box is, for roadMarkings to draw
+  frame.pitLane = pits.laneUniform(); frame.pitBox = pits.boxUniform();   // pitBox: where YOUR box is, for roadMarkings to draw
+  if (typeof RubberLevel !== "undefined") frame.rubberLevel = RubberLevel.forCars(cars, lapsTarget);   // lazy with the race session; unset = the bake
   // frame.wetness: WeatherArc.syncWetness (wxArc.tick stands in only when
   // headless, so it ramps once). LT.wetness ≥ 0 is the live tuner pin only — never a preset.
   if (wxArc) wxArc.syncWetness(dt);
@@ -7425,7 +7425,7 @@ function render(dt) {
     if (setupPreviewOn && !(_studio && _studio.cardUp)) { curtain.hold("garage", "warming"); garagePre.holdCover(); }
     return;
   }
-  try { if (!setupPreviewOn && state !== "results" && typeof MenuTeardown !== "undefined" && MenuTeardown.quitRenderHold && MenuTeardown.quitRenderHold() && typeof PerfGov !== "undefined" && PerfGov.softwareRaster && PerfGov.softwareRaster()) return; } catch (_) { /* harness */ }
+  try { if (!setupPreviewOn && state !== "results" && typeof MenuTeardown !== "undefined" && MenuTeardown.quitRenderHold && MenuTeardown.quitRenderHold() && PerfGov.softwareRaster && PerfGov.softwareRaster()) return; } catch (_) { /* harness */ }
   if (uiExperience && uiExperience.renderHome(dt)) { if (loadingScreen.phase() === "busy" && els.overlay && els.overlay.dataset.homeReady) loadingScreen.stop(); return; }
   if (loadingScreen.phase() === "busy" && !setupPreviewOn && els.overlay && !els.overlay.hidden) loadingScreen.stop();
   // The live Home garage returned above. Other menus hide undrawn canvases
