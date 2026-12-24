@@ -17,7 +17,7 @@ import { fakeG } from "../helpers/fake-g.mjs";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
-function boot() {
+function boot({ paused = false } = {}) {
   const rng = makeRng(0x7a1e);
   const ctx = vm.createContext({ Math: Object.assign(Object.create(Math), { random: () => rng.unit() }),
     Float32Array, Uint8Array, Array, Object, Number, JSON, WeakMap, Error });
@@ -35,7 +35,7 @@ function boot() {
   let wa = null;
   const wetness = () => wa.wetness ? wa.wetness() : TM.wetness(G.raceWeather, wa && wa.arc);   // game.js trackWetness (guarded below); the fallback is the pre-2026-10-14 lerp
   const G = fakeG({
-    raceWeather: "dry", soundOn: true, track: null, announce() {}, applyRaceSettings() {},
+    raceWeather: "dry", soundOn: true, paused, track: null, announce() {}, applyRaceSettings() {},
     simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3,
     // slots the cases seat as they go: declared on GameCtx, so the closed fake takes them
     frame: undefined, netPlay: undefined, player: undefined, raceT: undefined, state: undefined,
@@ -633,4 +633,19 @@ test("a bare arc from a weather other than the static one restarts nothing on it
   assert.equal(shows.length, n, "tick 1 does not call Particles.rainShow again");
   assert.equal(audio.starts, starts, "nor GameAudio.startRain");
   assert.equal(audio.on, true);
+});
+
+// #14757 m2: a VS FRIEND race runs on under the pause card, where setPaused has stopped the rain loop.
+test("a dry-to-wet change under the pause card never starts the rain loop; unpaused it does", () => {
+  for (const paused of [true, false]) {
+    const { G, wa, audio, frame } = boot({ paused });
+    wa.setWeatherLive("dry");
+    wa.startArc("dry", "rain", 20);
+    for (let i = 0; i < 400; i++) frame(0.1);
+    assert.equal(G.raceWeather, "rain", "precondition: the change happened");
+    assert.ok(wa.viewRainfall() > 0.01, "precondition: it rains, so RESUME's own check starts the loop");
+    wa.setWeatherLive("storm");   // the direct set takes the same gate
+    if (paused) assert.equal(audio.starts || 0, 0, "paused: silent");
+    else assert.ok(audio.starts > 0 && audio.on, "live: heard");
+  }
 });

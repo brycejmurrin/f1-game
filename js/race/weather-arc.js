@@ -143,6 +143,9 @@ const WeatherArc = (function () {
     let plan = null;     // { to, dur } from the host, else derived at start
     let base = null;     // the chip's weather, restored when the arc's race ends
 
+    // A VS FRIEND race runs on under the pause card: silent there, and RESUME starts the loop (game.js setPaused, #14757).
+    const rainLoop = (wet) => { if (G.soundOn) GameAudio[wet && !G.paused ? "startRain" : "stopRain"](); };
+
     // ── Live weather switch (shared path) ───────────────────────────────────
     // The single way weather changes mid-session: sets raceWeather, re-seeds the
     // rain overlay, flips the rain audio and re-applies the frame lighting. Used
@@ -157,7 +160,7 @@ const WeatherArc = (function () {
       const v = viewRain();
       if (v.wet) reseedRain(v.w);   // rain = storm, wet = drizzle tier (see applyRaceSettings)
       Particles.rainShow(v.wet);
-      if (G.soundOn) GameAudio[v.wet ? "startRain" : "stopRain"]();
+      rainLoop(v.wet);
       // Re-apply the frame lighting NOW: without this a live weather change only
       // moved the wetness ramp / rain overlay — the cloud cover, muted sun,
       // ambient lift, fog density and exposure branches in applyRaceSettings
@@ -609,7 +612,7 @@ const WeatherArc = (function () {
       if (wet !== arc.wet) {
         if (wet) reseedRain(vw);
         Particles.rainShow(wet);
-        if (G.soundOn) GameAudio[wet ? "startRain" : "stopRain"]();
+        rainLoop(wet);
       }
       arc.wet = wet; arc.raining = raining;
       if (arc.cell) {
