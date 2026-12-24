@@ -542,7 +542,8 @@ const WeatherArc = (function () {
       const w0 = wetOf(a.from), w1 = w1Of(a);
       if (w0 === 0 && w1 === 0 && !(a.w0 > 0)) return a.seq[Math.min(a.seq.length - 1, Math.floor(f * a.seq.length))];
       const tread = treadOf(w);
-      if (tread >= 2) return intAt(a, f) >= STORM_AT ? "storm" : "rain";
+      // A local storm that has passed leaves a soaked road, not rain: never announce RAIN as the drops stop (#14764).
+      if (tread >= 2 && !(a.cell && a.to === "storm" && a.t >= a.cell.life)) return intAt(a, f) >= STORM_AT ? "storm" : "rain";
       if (tread >= 1) return "wet";
       return w1 === 0 ? a.to : w0 === 0 ? a.from : "dry";
     }
