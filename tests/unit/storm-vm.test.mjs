@@ -131,6 +131,35 @@ test("MIXED: the sheet's FORECAST line shows the plan the green arms, and STABLE
   assert.ok(doc.getElementById("rs-forecast").hidden, "STABLE has no forecast");
 });
 
+test("a local storm ends as WET then DRY: no WEATHER: RAIN as its rain stops (#14764)", async () => {
+  const { RainCells } = g.sandbox || g.ctx, was = g.G.announce;
+  const said = [];
+  try {
+    await g.apex.race("monza", "day", "dry", { laps: 3 });
+    g.G.endWeatherSession();
+    let dur = 120;
+    while (!RainCells.forPlan("dry", "storm", dur, g.G.track.total, (w) => (w === "dry" ? 0 : 1))) dur++;
+    g.G.raceChangeable = true; g.G.wxArcPlan = { to: "storm", dur };
+    await g.G.startRace();
+    g.apex.go();
+    g.apex.headless(true);
+    const arc = g.G.weatherArc;
+    assert.ok(arc && arc.cell && arc.to === "storm", "a local storm is armed");
+    g.G.announce = (msg, ...rest) => { if (/^WEATHER: /.test(msg)) said.push({ msg, t: arc.t }); return was(msg, ...rest); };
+    // The road is closed-form on arc.t, so a written clock (which re-bases t0) skips the driving between samples.
+    for (let t = 1; g.G.weatherArc === arc && t < 2000; t += 1) {
+      arc.t = t;
+      g.apex.step(1 / 60, 1);
+    }
+    const { life } = arc.cell, after = said.filter((x) => x.t >= life).map((x) => x.msg);
+    assert.ok(said.some((x) => x.msg === "WEATHER: STORM" && x.t < life), JSON.stringify(said));
+    assert.deepEqual(after, ["WEATHER: WET", "WEATHER: DRY"], JSON.stringify(said) + " life " + life);
+  } finally {
+    g.G.announce = was;
+    g.G.endWeatherSession(); g.G.raceChangeable = false; g.G.wxArcPlan = null;
+  }
+});
+
 test("Forecast: stated event times never run out of timeline order, over seeds (#10851 B13b)", () => {
   const Forecast = (g.sandbox || g.ctx).Forecast;
   let pairs = 0;

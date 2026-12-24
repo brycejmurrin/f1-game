@@ -115,8 +115,10 @@ const Forecast = (function () {
     if (s < 90) return "~" + Math.max(10, Math.round(s / 10) * 10) + " s";
     return "~" + (s < 300 ? Math.round(s / 30) / 2 : Math.round(s / 60)) + " min";   // half-minutes while it is close
   }
-  function textOf(ev, a, now) {
+  function textOf(ev, a, now, elapsed) {
     if (!ev.length) {
+      // No tyre call is not no rain: a small shower never turns the lap mean, a wet start is already past it (#14764).
+      if (a.cell && elapsed < a.cell.life) return "Local shower — " + (wetOf(a.from) > 0 ? "heavier rain" : "rain") + " on part of the lap";
       const tr = treadOf(now);
       return tr >= 2 ? "Heavy rain — no change expected" : tr >= 1 ? "Wet track — no change expected" : "No rain expected";
     }
@@ -179,7 +181,7 @@ const Forecast = (function () {
     const wetNow = (a.cell || a.w0s) && Number.isFinite(o.wetNow) ? o.wetNow : roadWet(a, elapsed);
     // o.where: the sectors a local shower is over now (the engineer reads G.rainSectors) — "rain at sector 2".
     const where = Array.isArray(o.where) && o.where.length ? o.where.slice() : null;
-    const text = textOf(events, a, wetNow) + (where ? " · rain at sector " + where.join(" & ") : "");
+    const text = textOf(events, a, wetNow, elapsed) + (where ? " · rain at sector " + where.join(" & ") : "");
     return { events, text, wetNow, treadNow: treadOf(wetNow), to: a.to, from: a.from, where };
   }
 
