@@ -70,14 +70,14 @@ export function summariseCpu(profile, { top = 20, fn = null, file = null } = {})
   const fnRe = fn && new RegExp(fn), fileRe = file && new RegExp(file);
   const rows = [];
   for (const [key, inclusive] of tot) {
-    const { fn: name, loc } = locations.get(key);
+    const { fn: name, loc, scriptId } = locations.get(key);
     if ((fnRe && !fnRe.test(name)) || (fileRe && !fileRe.test(loc))) continue;
-    rows.push({ fn: name, loc, direct: self.get(key) || 0, inclusive });
+    rows.push({ fn: name, loc, scriptId, direct: self.get(key) || 0, inclusive });
   }
   // Distinct sample counts can round to the same percentage at the cutoff.
   const pct = (count) => +((count / total) * 100).toFixed(2);
   const ranked = (field) => [...rows].sort((a, b) => b[field] - a[field]).slice(0, top)
-    .map(({ fn, loc, direct, inclusive }) => ({ fn, loc, selfPct: pct(direct), totalPct: pct(inclusive) }));
+    .map(({ fn, loc, scriptId, direct, inclusive }) => ({ fn, loc, scriptId, selfPct: pct(direct), totalPct: pct(inclusive) }));
   return { samples: total, bySelf: ranked("direct"), byTotal: ranked("inclusive") };
 }
 
@@ -113,7 +113,7 @@ if (isMain(import.meta.url)) {
         if (asJson) console.log(JSON.stringify(s));
         else {
           console.log(`${files[0]} — ${s.samples} samples\n self%   total%  function`);
-          for (const r of s.bySelf) console.log(`${String(r.selfPct).padStart(6)} ${String(r.totalPct).padStart(8)}  ${r.fn}  ${r.loc}`);
+          for (const r of s.bySelf) console.log(`${String(r.selfPct).padStart(6)} ${String(r.totalPct).padStart(8)}  ${r.fn}  ${r.loc}${r.scriptId == null ? "" : ` [script ${r.scriptId}]`}`);
         }
       } else console.log(asJson ? JSON.stringify(doc.head || doc) : formatTable(doc.head || doc.spans || {}));
     } else { console.error("usage: query.mjs <file> | <base> <head>"); process.exitCode = 1; }
