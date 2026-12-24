@@ -57,7 +57,9 @@ function load(over = {}) {
         trackIds: over.trackIds || ["a", "b"], quali: true, sprint: true, laps: 57,
         points: "modern", flPoint: false, drop: 0, sprintIds: [],
       }),
-      PRESETS: [{ id: "full", label: "FULL" }], presetIds: () => ["a"], shuffled: (x) => x,
+      PRESETS: [{ id: "full", label: "FULL" }], presetIds: () => ["a"],
+      // A fixed rotation, so SHUFFLE's result is known; season-cal's own tests cover the random one.
+      shuffled: (ids) => [...ids.slice(1), ids[0]],
       LAP_OPTS: [3, 5, 10, 25, 57], SPRINT_POINTS: [8, 7, 6, 5, 4, 3, 2, 1], DROP_OPTS: [0, 2, 3],
       canRace: () => true, matchesConfig: () => false, hasProgress: () => false,
       rounds: () => 2, trackIndex: () => 0,
@@ -134,6 +136,45 @@ test("season setup: stepping a row writes the typed value, not the select's stri
   assert.equal(G.season.config.sprint, "rounds");
   assert.equal(G.season.config.laps, 3);
   assert.equal(typeof G.season.config.laps, "number");
+});
+
+// The config APPLY stores after `act`, as plain data (the screen builds it in another realm).
+function applied(act = () => {}, over) {
+  const { ui, $, G } = load(over);
+  ui.open();
+  act($);
+  $("ss-apply").onclick();
+  return JSON.parse(JSON.stringify(G.season.config));
+}
+
+test("season setup: POINTS, FASTEST LAP POINT and DROPPED SCORES each write only their own setting", () => {
+  const base = applied();
+  for (const [row, key, want] of [
+    ["ss-points", "points", "classic"], ["ss-fl", "flPoint", true], ["ss-drop", "drop", 2],
+  ]) {
+    assert.notEqual(base[key], want, `${row} starts elsewhere`);
+    assert.deepEqual(applied(($) => $(row + "-sel").click()), { ...base, [key]: want }, row);
+  }
+});
+
+test("season setup: SHUFFLE and REVERSE re-order the calendar, on screen and in the applied season", () => {
+  const ids = ["a", "b", "c", "d"];
+  const over = () => ({ trackIds: ids.slice(), list: ids.map((id) => ({ id, name: id.toUpperCase() })) });
+  const press = (label) => {
+    let shown;
+    const config = applied(($) => {
+      const chip = $("ss-presets").querySelectorAll(".sel-chip").find((b) => b.textContent === label);
+      assert.ok(chip, label);
+      chip.onclick();
+      shown = $("ss-cal").querySelectorAll(".sur-name").map((n) => n.textContent.toLowerCase());
+    }, over());
+    assert.deepEqual(shown, config.trackIds, `${label}: the list shows the applied order`);
+    return config.trackIds;
+  };
+  assert.deepEqual(press("REVERSE"), ["d", "c", "b", "a"]);
+  const mixed = press("SHUFFLE");
+  assert.notDeepEqual(mixed, ids, "SHUFFLE changes the order");
+  assert.deepEqual(mixed.slice().sort(), ids, "SHUFFLE keeps the same circuits");
 });
 
 test("season calendar: a move press keeps the other rows' nodes and re-orders in place", () => {
