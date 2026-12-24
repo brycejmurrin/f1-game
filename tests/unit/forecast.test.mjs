@@ -372,3 +372,17 @@ test("#11262 B3: a re-targeted local arc (w0s, no cell) times its events off the
   a.t = 60;
   assert.ok(Math.abs(F.compute({ arc: a, lapS: 90 }).wetNow - meanAt(60)) < 1e-9);
 });
+
+test("#14849: statedArc reads the STATED onsets, never the true ramp length", () => {
+  const rain = { in: 100 }, heavy = { in: 160 };
+  const read = (dur, h = heavy) => plain(E.statedArc({ from: "dry", to: "rain", dur, t: 30, w0: 0 }, rain, h));
+  const s = read(200);
+  assert.deepEqual(read(900), s, "the true dur changes nothing");
+  assert.deepEqual(Object.keys(s.arc).sort(), ["dur", "from", "to", "w0"]);
+  const [r, h] = F.timeline(s.arc);
+  assert.ok(Math.abs(h.T - r.T - 60) < 0.5, `crossings ${h.T - r.T} s apart, stated 60`);
+  assert.ok(Math.abs(r.T - s.now - 100) < 1e-6, "the onset is the stated lead away");
+  assert.ok(read(200, { in: 400 }).arc.dur > s.arc.dur, "a later flood is a longer ramp");
+  assert.equal(E.statedArc({ from: "dry", to: "wet", dur: 200, w0: 0 }, rain, undefined), null, "no heavy rain stated");
+  assert.equal(E.statedArc({ from: "dry", to: "rain", dur: 200, w0: 0, cell: {} }, rain, heavy), null, "a local shower");
+});
