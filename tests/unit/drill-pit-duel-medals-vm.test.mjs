@@ -19,11 +19,9 @@ for (const id of ["pit-duel", "pit-duel-high", "pit-duel-low"]) test(`${id}: the
     assert.ok(top.margins.chosen > 0 && top.stops.chosen != null && top.rivalStops.chosen != null, "gold is a pass with both stops made: " + table);
     assert.ok(calls.some((c) => c.medal < 3), "a worse call earns less: " + table);
     // Laps 4 and 8 are run and shown, but were never calls: the card has to say so.
-    if (id === "pit-duel") for (const [picks, lap] of [[["box"], 4], [["stay", "stay", "box"], 8]]) {
-      d.card();
-      for (const p of picks) d.drill.choose(p);
-      d.drill.drain();
-      assert.ok(d.sim.shown().includes("Lap " + lap + " (not one of your calls): "), "the card marks the lap " + lap + " run: " + d.sim.shown());
+    for (const [lap, run] of [[5, 4], [7, 8]]) {
+      const { shown } = calls.find((c) => c.lap === lap);
+      assert.ok(shown.includes("Lap " + run + " (not one of your calls): "), "the card marks the lap " + run + " run: " + shown);
     }
     // The medal is measured only against stops the card offers: laps 5 to 7, never a run that has not stopped.
     for (const c of calls) assert.ok(c.stops[c.best] >= 5 && c.stops[c.best] <= 7, "the best call is one on offer: " + table);

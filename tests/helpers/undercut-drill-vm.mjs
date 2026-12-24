@@ -1,7 +1,7 @@
 /* undercut-drill-vm.mjs — the LEARN pit duel (js/learn-drills/undercut.js) in the real game VM, every offered call played (#14721).
  *
  *   const d = await pitDuel("pit-duel");   // boot, launch, first decision card
- *   const calls = d.sweep();               // each call the card offers: [{ stays, pick, lap, medal, best, margins }]
+ *   const calls = d.sweep();               // each call the card offers: [{ stays, pick, lap, medal, best, margins, stops, rivalStops, shown }]
  *
  * Live circuits by default, unlike the other drill helpers: the medals have to be there on the Monza the player gets
  * (drill-pit-duel-vm.test.mjs runs the frozen one).
@@ -46,7 +46,7 @@ export async function pitDuel(id, { live = true } = {}) {
         if (s.phase !== "result") throw new Error("undercut-drill-vm: " + id + " " + pick + " did not finish: " + (s.why || s.phase));
         const { lap, medal, best, outcomes } = s.result;
         const of = (f) => Object.fromEntries(Object.entries(outcomes).map(([k, o]) => [k, o[f]]));
-        const call = { stays, pick, lap, medal, best, margins: of("margin"), stops: of("stop"), rivalStops: of("rivalStop") };
+        const call = { stays, pick, lap, medal, best, margins: of("margin"), stops: of("stop"), rivalStops: of("rivalStop"), shown: sim.shown() };
         byLap.set(lap, call);
         calls.push(call);
       }
