@@ -26,6 +26,8 @@ var AiPitWall = (function () {
   function replan(c, world) {
     const plan = c && c.pitPlan;
     if (!plan || !world || !world.tyres || !c.tyre) return false;
+    // A scripted plan is the record, the player's seat included: a re-cut would drop its stops (#14651).
+    if (plan.scripted) return false;
     const ai = world.persona === "ai";
     const wantTread = world.wantTread;
     const tyres = world.tyres;
@@ -128,8 +130,18 @@ var AiPitWall = (function () {
     const slot = plan.lapsAt[i], planned = TyreModel.AI_CLASS[plan.seq[i + 1]], lap = c.lap || 0;
     // A scripted AI can box early only for weather. Keep every future recorded
     // stop even when it calls for the same tread. realFrom stays the jump-in history.
-    if (slot != null && lap >= slot) return false;
-    if (plan.scripted ? slot == null || c.human : planned && (planned.tread || 0) === (t.tread || 0)) return false;
+    // A human's early stop on the slot's tread is that slot (#14651), unless it only undoes an off-plan weather stop:
+    // plan.recTread is the tread the recording is on while the car is off it, else null.
+    const own = plan.scripted && c.human, tread = t.tread || 0, want = planned ? planned.tread || 0 : null;
+    if (slot != null && lap >= slot) { if (own) plan.recTread = want === tread ? null : want; return false; }
+    if (plan.scripted && !c.human ? slot == null : planned && want === tread && !(own && plan.recTread === tread)) {
+      if (own) plan.recTread = null;
+      return false;
+    }
+    if (own) {
+      const was = TyreModel.AI_CLASS[plan.seq[i]], rec = plan.recTread != null ? plan.recTread : was ? was.tread || 0 : 0;
+      plan.recTread = rec === tread ? null : rec;
+    }
     const cls = (t.tread || 0) > 0 ? TyreModel.classForTread(t.tread) : classOfCode(t.code);
     plan.lapsAt = plan.lapsAt.slice(0, i).concat([lap], plan.lapsAt.slice(i));
     plan.seq = plan.seq.slice(0, i + 1).concat([cls || plan.seq[i]], plan.seq.slice(i + 1));

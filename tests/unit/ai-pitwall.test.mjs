@@ -127,6 +127,63 @@ test("an extra weather stop does not consume a later recorded Real Race stop", (
   assert.equal(W.think(c, rain), "plan");
 });
 
+// #14651: the player's seat in a Real Race. The box latch counts the stop, then alignPlan runs after the fit.
+function seat(plan = {}) {
+  return car({ human: true, local: true, pitPlan: { scripted: true, stops: 2, lapsAt: [8, 14],
+    seq: ["medium", "hard", "soft"], realFrom: [9, 15], pitLossLaps: 0.2, ...plan } });
+}
+function box(c, lap, tread, code) {
+  c.lap = lap; c.pitStops++; c.tyre = { tread, code };
+  return W.alignPlan(c, 20);
+}
+const nextStop = (c) => c.pitPlan.lapsAt[c.pitStops];
+
+test("a player's early weather stop keeps the next recorded stop", () => {
+  const c = seat();
+  assert.equal(box(c, 3, 2, "W"), true);
+  assert.equal(nextStop(c), 8, "the recorded lap 8 stop is still next");
+  assert.deepEqual([...c.pitPlan.lapsAt], [3, 8, 14]);
+  assert.deepEqual([...c.pitPlan.seq], ["medium", "wet", "hard", "soft"]);
+  assert.deepEqual([...c.pitPlan.stints], [3, 5, 6, 6]);
+  assert.equal(c.pitPlan.stops, 3);
+  assert.equal(box(c, 5, 0, "M"), true, "back to slicks early is a weather stop too");
+  assert.equal(nextStop(c), 8);
+  assert.equal(box(c, 7, 0, "H"), false, "then a dry-for-dry early stop is the lap 8 stop");
+  assert.equal(nextStop(c), 14);
+});
+
+test("the lap-by-lap re-cut leaves a player's recorded stops alone", () => {
+  const c = seat();
+  box(c, 3, 2, "W");
+  c.lap = 4; c.tyre.life = 30;
+  const said = [], rain = world({ persona: "player", wantTread: 2, announce: (line) => said.push(line) });
+  assert.equal(W.replan(c, rain), false);
+  assert.equal(nextStop(c), 8);
+  assert.deepEqual(said, []);
+  c.pitPlan.scripted = false;
+  assert.equal(W.replan(c, rain), true, "an ordinary race's plan is still re-cut");
+});
+
+test("a player's early stop on the recorded tread uses up its recorded stop", () => {
+  const dry = seat();
+  assert.equal(box(dry, 6, 0, "H"), false);
+  assert.equal(nextStop(dry), 14);
+  assert.deepEqual([...dry.pitPlan.lapsAt], [8, 14]);
+  const rain = seat({ seq: ["medium", "wet", "hard"] });
+  assert.equal(box(rain, 7, 2, "W"), false, "the recorded change to wets, a lap early");
+  assert.equal(nextStop(rain), 14);
+  assert.equal(box(rain, 12, 0, "H"), false, "the recorded change back, two laps early");
+  assert.equal(nextStop(rain), undefined);
+});
+
+test("a player's weather stop on the recorded lap is that stop, and the early return to slicks is extra", () => {
+  const c = seat();
+  assert.equal(box(c, 8, 2, "W"), false);
+  assert.equal(nextStop(c), 14);
+  assert.equal(box(c, 11, 0, "M"), true);
+  assert.equal(nextStop(c), 14, "the recorded lap 14 stop is still next");
+});
+
 test("scripted stops and a spent rival call skip the field scan without losing caution checks", () => {
   const c = car({ lap: 7, experience: 1, awareness: 1 });
   const boxed = car({ prog: 75, pitState: "box" });
