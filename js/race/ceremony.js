@@ -278,6 +278,7 @@ var RaceCeremony = (function () {
         const cleared = endWeather(G);   // the race's weather ends with the ceremony (#14474)
         const off = camera?.enabled?.() === false;
         if (camera && !camera.live()) camera.onFlag();
+        else if (camera && !off) camera.ensureHighlightsButton();   // the podium shot carries on; onFlag would have offered HIGHLIGHTS (#14773)
         // Rain or a wet sky in that last frame would stay behind the sheet: draw one clean frame, then freeze.
         if (cleared && (off || !camera?.live())) lastFrame = true;
         else if (off) camera.reset();

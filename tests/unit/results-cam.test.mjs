@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
@@ -30,7 +32,7 @@ function boot(globals = {}, perfTier = 0) {
   vm.runInContext(src("js/race/car-fields.js"), ctx, { filename: absSrc("js/race/car-fields.js") });   // ReplayBuf's pose schema (#7931 m5)
   vm.runInContext(src("js/camera/replay-buf.js"), ctx, { filename: absSrc("js/camera/replay-buf.js") });
   const R = vm.runInContext("ResultsCam", ctx);
-  return { ...R, ReplayBuf: vm.runInContext("ReplayBuf", ctx), M4: vm.runInContext("M4", ctx) };
+  return { ...R, ctx, ReplayBuf: vm.runInContext("ReplayBuf", ctx), M4: vm.runInContext("M4", ctx) };
 }
 
 test("orbitPose(..., out) writes into out and reuses its arrays (#12575)", () => {
@@ -256,6 +258,60 @@ test("HIGHLIGHTS button stays hidden when ReplayBuf has no scrubbable footage", 
   assert.equal(btn.disabled, true);
   assert.match(btn.title, /No recorded footage/i);
   assert.equal(camera.startHighlights(), false);
+});
+
+// Real ResultsCam, ReplayBuf, RaceCeremony and RacePodium: start the ceremony, stand on the podium, leave for the sheet.
+function throughPodium({ frames = 4, isMobile = false, tier = 0, leave = "skip" } = {}) {
+  const { document } = makeDom();
+  // mini-dom's getElementById makes a shell for any id; the page returns null for a button nobody built.
+  const byId = (id) => document.querySelector("#" + id);
+  document.getElementById = byId;
+  const sheet = document.createElement("dialog"), menu = document.createElement("button");
+  sheet.id = "results"; menu.id = "res-menu"; sheet.hidden = true;
+  sheet.appendChild(menu); document.body.appendChild(sheet);
+  const R = boot({ document, Screens: screensStub(byId) }, tier);
+  for (const rel of ["js/ui/dom.js", "js/ui/results-story.js", "js/ui/podium-beat.js", "js/race/podium-beat.js", "js/race/ceremony.js"]) {
+    vm.runInContext(src(rel), R.ctx, { filename: absSrc(rel) });
+  }
+  const cars = [1, 2, 3].map((n) => ({ driverId: "d" + n, code: "C" + n, name: "Driver " + n, team: { name: "T" + n, color: [1, 0, 0] },
+    isPlayer: n === 1, finPos: n, classified: true, s: n, x: 0, px: n, py: 1, pz: 2, head: 0, speed: 20, steer: 0, yawVis: 0 }));
+  const G = { session: "race", practice: false, player: cars[0], cars, raceT: 0, dbgCam: null, els: { results: sheet },
+    netPlay: { active: () => false }, gfx: { isMobile }, cssCol: () => "#f00",
+    camVantage: () => ({ eye: [0, 4, -10], target: [0, 1, 0], fov: 58 }) };
+  const replay = R.ReplayBuf.create(G, undefined, { mode: false, cam: { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 } });
+  for (let i = 0; i < frames; i++) { G.raceT = i; replay.sample(i, cars); }
+  const camera = R.create(G); camera.attachReplay(replay);
+  const ceremony = vm.runInContext("RaceCeremony", R.ctx).create(G, { resultsCam: () => camera });
+  assert.equal(ceremony.start(cars, {}), true);
+  ceremony.skip(); ceremony.skip();
+  assert.equal(ceremony.status().phase, "podium");
+  assert.equal(camera.status().phase, "podium", "the podium already owns the camera");
+  if (leave === "skip") ceremony.skip();
+  else for (let i = 0; i < 60 && ceremony.status().phase === "podium"; i++) ceremony.tick(0.5);
+  assert.equal(ceremony.status().phase, "results");
+  assert.equal(sheet.hidden, false);
+  return { button: byId("res-highlights"), camera, replay };
+}
+
+test("results opened from the podium offer HIGHLIGHTS when there is footage (#14773)", () => {
+  for (const leave of ["skip", "timer"]) {
+    const { button, camera, replay } = throughPodium({ leave });
+    assert.ok(button, leave + ": the control is on the sheet");
+    assert.equal(button.hidden, false);
+    assert.equal(button.disabled, false);
+    button.onclick();
+    assert.equal(camera.status().phase, "highlights", "and it plays the montage");
+    button.onclick();
+    assert.equal(camera.status().phase, "orbit");
+    assert.equal(replay.isScrubbing(), false);
+  }
+});
+
+test("results opened from the podium offer no HIGHLIGHTS without footage or with the camera off (#14773)", () => {
+  for (const o of [{ frames: 0 }, { isMobile: true }, { tier: 2 }]) {
+    const { button } = throughPodium(o);
+    assert.ok(!button || button.hidden, JSON.stringify(o));
+  }
 });
 
 test("highlights frame the tagged car after posing, including a retirement, then return to the winner", () => {
