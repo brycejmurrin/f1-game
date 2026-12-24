@@ -97,10 +97,13 @@ export function duplicateFor(prs, n, branch) {
 export const refsIssue = (body, n) => new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\\b:?\\s+#${n}\\b`, "i").test(String(body || ""));
 /** A claim comment (skill steward §Lane 1). */
 export const claimRe = (n) => new RegExp(`^claims #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
-/** A release comment: `releases #n` voids every earlier claim; `releases #n — <owner>` voids only that owner's (#8252).
+/** A release comment: `releases #n` voids every earlier claim but a pendingLaunch one; `releases #n — <owner>` voids only that owner's (#8252).
  *  The owner is `<host>:<id>` (the claim shape); any other text after the dash is a reason, so the release is bare:
  *  `releases #8343 — claim hygiene` once read as owner `claim` and voided nothing (#8591 was refused, #8584). */
 export const releaseRe = (n) => new RegExp(`^releases #${n}\\b(?:\\s+—\\s+([a-z][a-z-]*:[^\\s,;)]+))?`, "m");
+/** The launch UUID of an unreceipted Codex launch claim (`codex:pending-<uuid>`, codex-launch.mjs), else null. Its worker may
+ *  be running unseen, so only a release naming exactly that owner voids it and it never reads stale (#14153). Pure. */
+export const pendingLaunch = (owner) => /^codex:pending-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![\w-])/i.exec(String(owner || ""))?.[1] || null;
 /** An id a scoped claim names: `8`, `#8`, `m5`, `R7`, `member 3`, `pick 2` (#8471 widened the prefixes). */
 const ID = String.raw`(?:(?:picks?|members?|m|r)\s*)?#?\d+`;
 /** The joiners between ids: `,` `and` `&` `+` `/` `then` (#8471). */
@@ -188,7 +191,7 @@ export const claimState = (comments, n, { merged, mergedTags, member = null, own
     const body = c.body || "";
     const rel = releaseRe(n).exec(body);
     if (rel) {
-      for (let i = live.length - 1; i >= 0; i--) if (!rel[1] || sameOwner(live[i].owner, rel[1])) released.push(...live.splice(i, 1));
+      for (let i = live.length - 1; i >= 0; i--) if (rel[1] ? sameOwner(live[i].owner, rel[1]) : !pendingLaunch(live[i].owner)) released.push(...live.splice(i, 1));
       continue;
     }
     const m = claimRe(n).exec(body);

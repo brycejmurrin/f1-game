@@ -46,7 +46,8 @@ A Codex thread may orchestrate in parallel with Claude or as the fallback when C
   submission works. On denial report the gap before claiming. Continue already assigned local work.
 - **Launch a worker that owns a PR** with `node tools/ci/codex-launch.mjs --issue <n> [--env <id>]
   [--base <b>] [--dry-run]`. It checks the `admit N` allowance, claims the issue, launches the worker,
-  and records the returned URL on the claim. A failed launch releases the claim. In `f1-game-dev`, the
+  and records the returned URL in the real claim. Only a launch that provably never started releases its claim; an
+  unknown outcome keeps it (`UNRESOLVED-LAUNCH`): never relaunch, find the task first. In `f1-game-dev`, the
   default environment ID comes from `APEX_CODEX_CLOUD_ENV_ID` and the pinned Lightsail gateway runs
   `codex exec --cloud`. The gateway brief names the target base branch. Modern Cloud exec has no
   `--branch` or `--attempts` flag. `--transport cli` or an explicit `CODEX_BIN` selects the legacy transport

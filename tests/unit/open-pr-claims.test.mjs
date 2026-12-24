@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { main as openPr, TEMPLATE, TEMPLATE_HEADINGS, fillBody, headings, initBody, claimState, claimPrs, launchingHost, claimTags, isScoped, releaseRe, scopedMembers, titleTag } from "../../tools/ci/open-pr.mjs";
+import { main as openPr, TEMPLATE, TEMPLATE_HEADINGS, fillBody, headings, initBody, claimState, claimPrs, launchingHost, pendingLaunch, claimTags, isScoped, releaseRe, scopedMembers, titleTag } from "../../tools/ci/open-pr.mjs";
 
 const c = (body, url = "") => ({ body, html_url: url });
 const owners = (s) => [s.blocking?.owner ?? null, s.scoped.map((x) => x.owner), s.released.map((x) => x.owner)];
@@ -393,4 +393,18 @@ test("open-pr: a launcher's hop claim yields to a worker on the named host only 
   const [rc2, out2] = run({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_A" });
   assert.equal(rc2, 1, out2.join("\n"));
   assert.equal(calls.filter(([m]) => m === "POST").length, 0);
+});
+
+// #14153: an unreceipted Codex launch may have a worker running, so a bare release must not free its issue.
+test("a codex:pending-<uuid> claim survives a bare release and another owner's; only its exact owner releases it", () => {
+  const A = "codex:pending-0b9f5a3e-6c1d-4f7a-9e55-0123456789ab", B = "codex:pending-ffffffff-6c1d-4f7a-9e55-0123456789ab";
+  assert.equal(pendingLaunch(A), "0b9f5a3e-6c1d-4f7a-9e55-0123456789ab");
+  for (const o of ["codex:pending", "codex:0b9f5a3e-6c1d-4f7a-9e55-0123456789ab", "cloud:session_A", "codex:pending-12", `${A}0`, "", null]) assert.equal(pendingLaunch(o), null, String(o));
+  const live = (...bodies) => claimState(bodies.map((b) => c(b)), 5).live.map((x) => x.owner);
+  assert.deepEqual(live(`claims #5 — ${A}`, "claims #5 — cloud:session_A", "releases #5"), [A], "a bare release voids the ordinary claim only");
+  assert.deepEqual(live(`claims #5 — ${A}`, "releases #5 — claim hygiene"), [A]);
+  assert.deepEqual(live(`claims #5 — ${A}`, `claims #5 — ${B}`, `releases #5 — ${B}`), [A]);
+  assert.deepEqual(live(`claims #5 — ${A}`, "releases #5 — codex:pending"), [A]);
+  assert.deepEqual(live(`claims #5 — ${A}`, `releases #5 — ${A}`), []);
+  assert.deepEqual(live("claims #5 — codex:pending", "releases #5"), [], "a pending claim with no UUID releases as before");
 });
