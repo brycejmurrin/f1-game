@@ -303,9 +303,9 @@ function cardRig() {
   const press = (i) => { setBtn(pad, i, true); h.tick(); setBtn(pad, i, false); h.tick(); };
   const focus = () => dom.document.activeElement?.id;
   const brief = () => { card.brief.show({ id: "probe", brief: { title: "Probe", goal: "g", steps: ["s"], scoring: "p", tiers: { bronze: "1", silver: "2", gold: "3" } } },
-    null, { mode: "start", start: () => log.push("start"), back: () => log.push("back") }); h.tick(); };
-  const result = () => { card.show({ title: "Probe", value: 1, unit: "m", medal: "gold" },
-    { retry: () => log.push("retry"), back: () => log.push("back"), next: { label: "NEXT", run: () => log.push("next") } }); h.tick(); };
+    null, { mode: "start", start: () => log.push("start"), back: () => log.push("back") }); h.tick(); h.tick(450); };
+  const result = (wait = 450) => { card.show({ title: "Probe", value: 1, unit: "m", medal: "gold" },
+    { retry: () => log.push("retry"), back: () => log.push("back"), next: { label: "NEXT", run: () => log.push("next") } }); h.tick(); if (wait) h.tick(wait); };
   return { h, dom, layer, card, log, pad, press, focus, brief, result };
 }
 
@@ -354,6 +354,14 @@ test("#14759 a direction still held from the corner does not move the result car
   assert.equal(r.focus(), "drill-card-next");
 });
 
+test("#14759 a late brake or gas tap as the result card appears does not press it", () => {
+  const r = cardRig();
+  r.result(0); r.press(1); r.press(0);
+  assert.deepEqual(r.log, []);
+  r.h.tick(450); r.press(1);
+  assert.deepEqual(r.log, ["back"]);
+});
+
 test("#14759 the pause menu over a card owns the pad; the card takes it back on resume", () => {
   const r = cardRig();
   r.brief(); r.h.tick();
@@ -364,7 +372,7 @@ test("#14759 the pause menu over a card owns the pad; the card takes it back on 
   resume.focus(); r.h.tick(); r.press(0);
   assert.equal(resumed, 1);
   assert.deepEqual(r.log, [], "the card under the menu is not pressed");
-  r.layer.on = null; r.h.tick();
+  r.layer.on = null; r.h.tick(); r.h.tick(450);
   assert.equal(r.focus(), "drill-brief-start", "focus returns to the card");
   r.press(0);
   assert.deepEqual(r.log, ["start"]);
@@ -401,6 +409,14 @@ test("#14759 a WATCH replay takes the pad's play, event, speed and driver presse
   assert.equal(seen.length, 7, "A rebound to CAMERA stays the camera's");
   r.brief(); r.press(5);
   assert.equal(seen.length, 7, "a menu owns the pad");
+});
+
+test("#14759 a wheel with no standard mapping still plays a WATCH replay and changes driver", () => {
+  const r = cardRig(), seen = [];
+  r.pad.mapping = ""; r.h.tick();
+  r.h.sb.dispatchEvent = (e) => { if (e.type !== "apexreplaypad") return true; seen.push(e.button); return false; };
+  for (const b of [0, 4, 5, 14]) r.press(b);
+  assert.deepEqual(seen, ["ok", 4, 5, -1]);
 });
 
 test("#14759 LT/RT page the open lesson, and the parent page with no lesson", () => {

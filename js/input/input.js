@@ -2200,13 +2200,13 @@ const Input = (function () {
   }
 
   // A WATCH replay takes its presses first (js/race/real-replay.js onPad, #14759): true when it did, so the button
-  // fires no driving edge. CAMERA, LOOK BACK and PAUSE keep their buttons; a wheel offers its bound shift paddles.
+  // fires no driving edge. CAMERA, LOOK BACK and PAUSE keep their buttons; a wheel offers OK and its bound shift paddles.
   function replayPadPoll(pad) {
     if (!window.dispatchEvent) return false;
-    const std = padStd(pad), confirm = padBrand(pad) === "nintendo" ? 1 : 0;
     for (let b = 0; b < pad.buttons?.length; b++) {
       if (!btnEdge(pad, b) || menuHeld.get(padPrevKey)?.has(b) || ["camera", "lookBack", "pause"].some((id) => padButtons(id).includes(b))) continue;
-      const at = std ? (b === confirm ? "ok" : b) : padButtons("shiftDown").includes(b) ? 4 : padButtons("shiftUp").includes(b) ? 5 : -1;
+      const std = padStd(pad), paddle = std ? -1 : padButtons("shiftDown").includes(b) ? 4 : padButtons("shiftUp").includes(b) ? 5 : -1;
+      const at = paddle < 0 && b === (padBrand(pad) === "nintendo" ? 1 : 0) ? "ok" : std ? b : paddle;
       if (!window.dispatchEvent(Object.assign(new Event("apexreplaypad", { cancelable: true }), { button: at }))) return true;
     }
     return false;

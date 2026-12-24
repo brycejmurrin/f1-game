@@ -11,6 +11,8 @@ const InputPadMenu = (function () {
     const padAxScratch = [];
     let padNavSeedLayer = null;    // UiLayers.top() (or the drill card) we last seeded for (a change re-arms)
     let padNavHeld = false;        // a direction held as a drill card came up is still steering: ignored until released
+    const CARD_ARM_MS = 400;
+    let cardArmT = 0;   // a drill card takes A and B from this time on
     const PAD_NAV_DELAY_MS = 450;   // delay before the first repeat
     const PAD_NAV_REPEAT_MS = 130;  // interval between repeats while held
     const PAD_NAV_KEYS = { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" };
@@ -293,7 +295,8 @@ const InputPadMenu = (function () {
     // entry covers them. With no layer on top (the pause menu opens over them) the pad and the phone act on the card
     // through DrillCard.pad (js/learn-drills/drill-card.js).
     function padCard() {
-      return typeof DrillCard === "undefined" || window.UiLayers?.top() ? null : DrillCard.padCard();
+      const card = typeof DrillCard === "undefined" ? null : DrillCard.padCard();   // first: top() can rescan the DOM
+      return card && !window.UiLayers?.top() ? card : null;
     }
 
     // One ArrowDown into MenuNav — the empty path padActivate takes.
@@ -393,6 +396,7 @@ const InputPadMenu = (function () {
         padNavDir = null;
         padNavNextT = 0;
         padNavHeld = !!card;
+        cardArmT = card ? nowMs() + CARD_ARM_MS : 0;
       }
       let dir = padNavDirOf(pad, dpadOnly);
       if (!dir) padNavHeld = false;
@@ -428,8 +432,10 @@ const InputPadMenu = (function () {
         if (btnEdge(pad, 4)) { if (card || window.MenuNav?.activeLayer()) consumeButton(4); padNavKey("left", true); }
         if (btnEdge(pad, 5)) { if (card || window.MenuNav?.activeLayer()) consumeButton(5); padNavKey("right", true); }
       }
-      if (btnEdge(pad, okBtn)) { consumeButton(okBtn); showGamepadFocus(); padActivate(); }
-      if (btnEdge(pad, backBtn)) { consumeButton(backBtn); showGamepadFocus(); padEscape(); }
+      // A and B are GAS and BRAKE too: a tap meant for the car as the card came up must not leave the drill.
+      const armed = nowMs() >= cardArmT;
+      if (btnEdge(pad, okBtn)) { consumeButton(okBtn); showGamepadFocus(); if (armed) padActivate(); }
+      if (btnEdge(pad, backBtn)) { consumeButton(backBtn); showGamepadFocus(); if (armed) padEscape(); }
     }
 
     function remoteNav(dir) {
