@@ -13,10 +13,10 @@ const lamp = (x) => [x, 8, 0, 2, 1.8, 1.4, 24, 0, -1, 0, -1, 0, 0, 0, 1];
 const ALWAYS = [...lamp(10), ...lamp(20)];
 const FULL = [...lamp(0), ...ALWAYS, ...lamp(30)];
 
-function load(TrackLights) {
+function load(TrackLights, clock = { ms: 1000 }, lt = {}) {
   const ctx = vm.createContext({
-    performance: { now: () => 1000 },
-    LightKnobs: { LT: { lampWarmup: 0, lampFlicker: 0, lampLevel: 1, alwaysLampFloor: 0 } },
+    performance: { now: () => clock.ms },
+    LightKnobs: { LT: { lampWarmup: 0, lampFlicker: 0, lampLevel: 1, alwaysLampFloor: 0, ...lt } },
     PerfGov: { tier: () => 0 }, TrackLights,
   });
   for (const [f, n] of [["js/render/shared/light-budget.js", "LightBudget"], ["js/lighting/frame-lights.js", "FrameLights"]])
@@ -64,4 +64,42 @@ test("flood hold with no always-on lamp, or an empty subset, stays fully dark", 
     assert.equal(frame.lights, null);
     assert.deepEqual(rgb, [0, 0, 0]);
   }
+});
+
+// Monaco's own switch-on values: SWITCH_ON_SUN_Y 0.04, twilight ramp 6, LAMP LEVEL 0.26, shipped warm-up and flicker 0.
+const RAMP = 1 - 0.04 * 6, LVL = (0.05 + 0.95 * RAMP) * 0.26;
+const SCALE = [LVL * (1 + (1 - RAMP) * 0.14), LVL, LVL * (1 - (1 - RAMP) * 0.22)];
+const WARM = { lampWarmup: 1, lampWarmupDim: 0.3, lampWarmupWarm: 1 };
+
+function step(FL, frame, track) {
+  const rgb = SCALE.slice();
+  FL.setFrameLights(frame, track, [], [0, 1.2, 0], rgb, [0, 0, 1], 0);
+  return rgb;   // game.js hands this array on as frame.lampBakeScale
+}
+
+test("the switch-on: the road's baked pool takes over at the level the tunnel lamps had, with no step", () => {
+  const clock = { ms: 1000 }, FL = load({ buildTrackLights: () => ALWAYS.slice() }, clock, WARM);
+  const frame = { floodHold: true, perChunkLights: 0.3 }, track = { _lights: FULL.slice(), hasAlwaysLamps: true };
+  for (let i = 0; i < 300; i++, clock.ms += 1000 / 60) step(FL, frame, track);
+  const before = Array.from(frame.lights.slice(3, 6));   // live, no bake: what the road shows
+  frame.floodHold = false;
+  const bake = step(FL, frame, track);                   // baked: base colour x lampBakeScale
+  assert.deepEqual([2, 1.8, 1.4].map((c, k) => c * bake[k]), before);
+  assert.ok(Math.min(...bake) > 0.18, `the pools do not return near 0 (${bake})`);
+});
+
+test("after the release the frame matches a session that was never held", () => {
+  const run = (held) => {
+    const clock = { ms: 1000 }, FL = load({ buildTrackLights: () => ALWAYS.slice() }, clock, WARM);
+    const frame = { floodHold: true, perChunkLights: 0.3 }, track = { _lights: FULL.slice(), hasAlwaysLamps: true };
+    for (let i = 0; i < 300; i++, clock.ms += 1000 / 60) if (held) step(FL, frame, track);
+    frame.floodHold = false;
+    const out = [];
+    for (let i = 0; i < 600; i++, clock.ms += 1000 / 60) {
+      const bake = step(FL, frame, track);
+      if (i % 60 === 0) out.push({ bake, lights: Array.from(frame.lights), all: Array.from(frame.allLights), lum: Array.from(frame.lampLum) });
+    }
+    return out;
+  };
+  assert.deepEqual(run(true), run(false));
 });

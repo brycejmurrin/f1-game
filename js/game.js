@@ -7301,8 +7301,8 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     // BAKED LAMP POOLS (js/lighting/lamp-bake.js): the whole track set's ground
     // pools at base colour, scaled per frame by the same _floodRGB the live set gets.
     // Paint-mode tails only: emitting tails ride the live loop, whose diffuse
-    // (lampSh - bakeW) would erase their unbaked pool on the road.
-    if (LT.lampBake > 0 && gfx.hasLampBake && !(LT.tailLightEmit > 0)) {
+    // (lampSh - bakeW) would erase their unbaked pool on the road (nor held always-on lamps: that pool is scaled to 0, #14647).
+    if (LT.lampBake > 0 && gfx.hasLampBake && !(LT.tailLightEmit > 0 || frame.floodHold && frame.lights)) {
       frame.lampBake = LampBake.forTrack(track, track._lights, LT.lampNearClamp, undefined, false, LampBake.budget(gfx));
       frame.lampBakeScale = _floodRGB;
     }

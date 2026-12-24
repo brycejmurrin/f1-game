@@ -743,14 +743,14 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   // arms the warm-up ramp when it lifts. Only the always-on fixtures stay lit (#14647).
   if (frame.floodHold) {
     scale?.fill?.(0);
-    if (!srcSet) srcSet = track._alwaysLights;
+    srcSet ||= track._alwaysLights;
     if (!srcSet?.length) srcSet = track._alwaysLights = track.hasAlwaysLamps ? TrackLights.buildTrackLights(track, true) : [];
   }
   // srcSet overrides the session light set (the always-on subset);
   // absent, the baked full set is used exactly as before.
   const src = srcSet || track._lights;
   // Empty set / not a lit session (caller usually gates, but count===0 is free).
-  if (!src || !src.length) { frame.lights = frame.lampLum = null; release(); return; }
+  if (!src?.length) { frame.lights = frame.lampLum = null; release(); return; }
   const prevTrack = _lampTrackRef && _lampTrackRef.deref();
   if (track !== prevTrack) release();   // a new world: no cache keyed on the old one's lamps (before the set key below)
   _held = true;
