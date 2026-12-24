@@ -474,3 +474,39 @@ test("a failed core post link frees the batched mirror, glass and SGSR programs 
   assert.deepEqual(log.deleted.map((p) => p.fs).sort(), ["MIRROR_FS", "MIRROR_GLASS_FS", "SGSR_FS"]);
   assert.equal(post.spatialOk(), false);
 });
+
+function incompleteSsaoTarget(index) {
+  const h = bootGlx({ extensions: ["EXT_color_buffer_float"] });
+  const healthy = h.answers.checkFramebufferStatus;
+  let bound, failed, texture, targets = 0, draws = 0;
+  h.answers.bindFramebuffer = (_target, fbo) => { bound = fbo; };
+  // The two half-size R8 targets are raw AO and its horizontal blur, in order.
+  h.answers.texImage2D = (_target, _level, format, w, height) => {
+    if (format === h.gl.R8 && w === 160 && height === 120 && targets++ === index) failed = bound;
+  };
+  h.answers.framebufferTexture2D = (_target, _attachment, _type, tex) => {
+    if (failed && bound === failed) texture = tex;
+  };
+  h.answers.checkFramebufferStatus = () => failed && bound === failed ? 0 : healthy();
+  h.answers.drawArrays = () => { if (bound === failed) draws++; };
+  h.GLX.setRenderSizeOverride({ width: 320, height: 240 });
+  h.GLX.resize();
+  assert.ok(failed && texture);
+  h.GLX.begin(h.frame());
+  h.GLX.present({ ssao: 0.5 });
+  assert.equal(draws, 0);
+  assert.equal(h.GLX.hdrMode(), false);
+  assert.ok(h.calls.some(([name, args]) => name === "deleteTexture" && args[0] === texture));
+  h.answers.checkFramebufferStatus = healthy;
+  h.GLX.setRenderSizeOverride({ width: 256, height: 192 });
+  h.GLX.resize();
+  assert.equal(h.GLX.hdrMode(), true);
+}
+
+test("an incomplete raw SSAO target falls back before drawing and retries on resize", () => {
+  incompleteSsaoTarget(0);
+});
+
+test("an incomplete blur SSAO target falls back before drawing and retries on resize", () => {
+  incompleteSsaoTarget(1);
+});
