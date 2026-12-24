@@ -1459,6 +1459,32 @@ test("a NO STOP plan is re-cut when the set is wearing faster than planned", () 
   assert.notEqual(c.pitPlan.seq[1], "medium", "…and onto a second dry compound, which a 10-lap Race owes");
 });
 
+// #14706: the player drives a Real Race past a recorded stop. One update a lap out on the road, as the game does.
+test("a skipped recorded stop leaves the HUD, green or under a safety car", () => {
+  for (const level of [0, 3]) {
+    const { pits, car, G } = strategySession(25);
+    const c = Object.assign(car(0), { human: true, local: true, prog: 50000, speed: 40, s: 2500, pitStops: 0, pitArmed: false,
+      tyre: { code: "M", life: 0.74, tread: 0 }, tyreLog: [{ code: "M", lap0: 0, lap1: null }],
+      pitPlan: { scripted: true, stops: 2, seq: ["medium", "soft", "medium"], stints: [6, 12, 7], lapsAt: [6, 18], pitLossLaps: 0.2 } });
+    G.cars = [c, { prog: 10000, speed: 40 }];   // a stop's worth of road behind: a caution stop is cheap
+    G.cautionLevel = () => level;
+    const on = (lap) => { c.lap = lap; pits.update(c, 0.1); return pits.planInfo(c); };
+    const due = level ? "cheap" : "now";
+    assert.equal(on(6).state, due, `caution ${level}: due on its lap`);
+    assert.equal(on(7).state, due, "still offered a lap late");
+    c.pitArmed = true;
+    assert.equal(on(8).next, 6, "a stop already called holds its slot");
+    c.pitArmed = false;   // aborted, or the entry was missed: read again on the same lap
+    const i = on(8);
+    assert.equal(i.state, "", `caution ${level}: missed, so the call is gone: ${i.text}`);
+    assert.equal(i.next, 18, "the next recorded stop, on its own lap");
+    assert.equal(on(18).state, due);
+    const end = on(20);
+    assert.equal(end.next, null, "none is due after the last one is skipped");
+    assert.equal(end.state, "");
+  }
+});
+
 test("the re-cut counts the compounds the car RAN, not the ones the plan named", () => {
   // Stopped once already from S onto S: the rule is still owed, whatever the
   // plan thought it had done. The old re-cut passed the plan's history and

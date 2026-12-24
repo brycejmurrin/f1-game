@@ -19,6 +19,35 @@ var AiPitWall = (function () {
                              : "PLAN B — TYRES HOLDING UP, EXTEND TO LAP " + newNext;
   }
 
+  function restint(plan, laps) {
+    const at = [0].concat(plan.lapsAt, [laps || 0]);
+    plan.stints = at.slice(1).map((v, i) => Math.max(0, v - at[i]));
+  }
+
+  /**
+   * A RECORDED STOP THE PLAYER DROVE PAST (#14706). A stop one lap late is still that slot (alignPlan), so a slot
+   * goes two laps on, or as soon as the slot after it is due: one stop must never leave a second one overdue. A stop
+   * already called holds it. The later slots keep their laps and sets. Returns true when a slot went.
+   */
+  const MISSED_LAPS = 2;
+  function dropMissed(c, laps) {
+    const plan = c.pitPlan, i = c.pitStops || 0, lap = c.lap || 0;
+    if (c.pitArmed) return false;
+    let gone = 0;
+    while (plan.lapsAt[i] != null && (lap >= plan.lapsAt[i] + MISSED_LAPS || lap >= plan.lapsAt[i + 1])) {
+      const cls = TyreModel.AI_CLASS[plan.seq[i + 1]], tread = cls ? cls.tread || 0 : 0;
+      // The recording changed sets here and the car did not: alignPlan's recTread.
+      plan.recTread = tread === ((c.tyre && c.tyre.tread) || 0) ? null : tread;
+      plan.lapsAt = plan.lapsAt.slice(0, i).concat(plan.lapsAt.slice(i + 1));
+      plan.seq = plan.seq.slice(0, i + 1).concat(plan.seq.slice(i + 2));
+      gone++;
+    }
+    if (!gone) return false;
+    plan.stops = Math.max(0, (plan.stops || 0) - gone);
+    restint(plan, laps);
+    return true;
+  }
+
   /**
    * Re-cut one car's plan. `world`: { persona, wantTread, laps, tyres, nextTyre(car), compoundRule(laps), announce(line) }.
    * Returns true when the plan moves. The caller has already required a zone and a tyre model.
@@ -27,7 +56,8 @@ var AiPitWall = (function () {
     const plan = c && c.pitPlan;
     if (!plan || !world || !world.tyres || !c.tyre) return false;
     // A scripted plan is the record, the player's seat included: a re-cut would drop its stops (#14651).
-    if (plan.scripted) return false;
+    // Only a stop the player has missed leaves it.
+    if (plan.scripted) return world.persona !== "ai" && dropMissed(c, world.laps);
     const ai = world.persona === "ai";
     const wantTread = world.wantTread;
     const tyres = world.tyres;
@@ -99,8 +129,7 @@ var AiPitWall = (function () {
     plan.seq = plan.seq.slice(0, done).concat(cls ? [cls] : plan.seq.slice(done, done + 1)).concat(rel.seq.slice(1));
     const made = log.length === done + 1 ? log.slice(1).map(boxLap) : plan.lapsAt.slice(0, done);
     plan.lapsAt = made.concat(rel.lapsAt.map((k) => lap - 1 + k));
-    const at = [0].concat(plan.lapsAt, [world.laps]);
-    plan.stints = at.slice(1).map((v, i) => Math.max(0, v - at[i]));
+    restint(plan, world.laps);
     plan.stops = done + rel.stops;
     if (ai) { c.pitReplans = (c.pitReplans || 0) + 1; c._recutLap = c.lap || 0; return true; }
     // A tread change can replace the plan without moving the next stop.
@@ -146,8 +175,7 @@ var AiPitWall = (function () {
     plan.lapsAt = plan.lapsAt.slice(0, i).concat([lap], plan.lapsAt.slice(i));
     plan.seq = plan.seq.slice(0, i + 1).concat([cls || plan.seq[i]], plan.seq.slice(i + 1));
     plan.stops = (plan.stops || 0) + 1;
-    const at = [0].concat(plan.lapsAt, [laps || 0]);
-    plan.stints = at.slice(1).map((v, k) => Math.max(0, v - at[k]));
+    restint(plan, laps);
     return true;
   }
 
