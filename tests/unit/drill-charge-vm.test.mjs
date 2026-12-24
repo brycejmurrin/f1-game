@@ -160,6 +160,31 @@ test("driving on past the flag with the medal card up: no results sheet, no FINI
   pastFlag();   // left past the flag for BACK TO LESSON below
 });
 
+/** Player home with the field still on track in a time-penalty window (RaceControl.finishPending). */
+function armFinishPending(r) {
+  const G = r.G, RC = vm.runInContext("RaceControl", r.g.ctx);
+  const rival = G.cars.find((c) => c !== G.player);
+  assert.ok(G.player.finished, "past the flag");
+  assert.ok(r.host.state().result, "the medal card is up");
+  rival.finished = false;
+  rival.retired = false;
+  G.player.penalty = (G.player.penalty || 0) + 10;
+  G.player.finishT = G.raceT - 0.5;
+  assert.ok(RC.finishPending(G.cars, G.raceT, G.lapsTarget, G.realRace.raceT0()), "the finish is still pending");
+}
+
+test("BACK TO LESSON past the flag with the medal up while finish is pending quits to the menu and ends the drill (#14524)", () => {
+  const $ = (id) => run.g.sandbox.document.getElementById(id), plan = ["manual", "deploy", "manual"];
+  assert.ok(run.retry());
+  assert.ok(run.drive(plan));
+  assert.ok(driveUntil(run, () => run.G.player.finished, 20), "the car took the flag");
+  assert.equal(driveUntil(run, () => run.G.state !== "race", 10), false, "the race keeps running under the card");
+  armFinishPending(run);
+  $("drill-card-back").click();
+  assert.ok(driveUntil(run, () => run.G.state === "menu", 30), "the deferred quit reaches the menu");
+  assert.equal(run.host.active(), null, "the drill ended");
+});
+
 test("BACK TO LESSON: end() restores the player's own plan and session", () => {
   run.g.sandbox.document.getElementById("drill-card-back").click();
   assert.equal(run.G.state, "menu");
