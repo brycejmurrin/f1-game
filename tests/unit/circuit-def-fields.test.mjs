@@ -773,6 +773,29 @@ test("scenery api destructure bindings are all used in the same file", () => {
     "remove unused names from the scenery `const { … } = api` destructure (or park the file in SCENERY_API_HYGIENE_SKIP with a reason)");
 });
 
+test("Istanbul, Sepang and Sochi number each real corner once", () => {
+  // [first turn, arcs in metres from the line]: arc i holds turn first + i and no other.
+  // Sepang's 3731-4003 right is two real turns (T13, T14), so it is split between them.
+  const corners = {
+    istanbul: [1, [[260, 328], [400, 564], [940, 1100], [1136, 1204], [1268, 1352], [1392, 1444], [1860, 2032],
+      [2283, 2723], [3251, 3311], [3327, 3367], [3831, 3939], [4607, 4699], [4703, 4763], [4807, 4883]]],
+    sepang: [1, [[368, 504], [516, 604], [628, 936], [1324, 1388], [1604, 1848], [1872, 2019], [2307, 2363],
+      [2423, 2471], [2895, 2971], [3007, 3147], [3155, 3315], [3575, 3651], [3731, 3917], [3918, 4003], [4847, 4943]]],
+    sochi: [3, [[1208, 1668]]],
+  };
+  const tracks = buildContext();
+  const bad = [];
+  for (const [id, [first, arcs]] of Object.entries(corners)) {
+    const def = tracks.LIST.find((circuit) => circuit.id === id);
+    const total = tracks.buildCenterline(def, { line: false }).total;
+    arcs.forEach(([from, to], i) => {
+      const held = def.turns.flatMap((f, t) => f * total >= from && f * total <= to ? [t + 1] : []);
+      if (held.join() !== String(first + i)) bad.push(`${id} ${from}-${to} m: want T${first + i}, holds [${held}]`);
+    });
+  }
+  assert.deepEqual(bad, []);
+});
+
 test("Sepang rises 22 m from the physical Turn 3 basin to Turn 11", () => {
   const Tracks = buildContext();
   const def = Tracks.LIST.find((circuit) => circuit.id === "sepang");

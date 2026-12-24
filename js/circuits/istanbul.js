@@ -62,9 +62,9 @@
     // Turn 8 is the famous one: a long, banked, quadruple-apex left taken flat.
     bankZones: [
       { frac: 0.050, angleDeg: -4.0, widthM: 130 },  // T1 tilts outward (METU §1.3); magnitude estimated
-      // The real Turn 8 is one four-apex left. The built def marks its two
-      // main peaks at T7 and T8. One bank covers both and the road between them.
-      { frac: 0.457, angleDeg: 7.0, widthM: 300 },  // T7-T8 continuous bank
+      // The real Turn 8 is one four-apex left. Its two main
+      // peaks sit at 0.4386 and 0.4764. One bank covers both and the road between them.
+      { frac: 0.457, angleDeg: 7.0, widthM: 300 },  // T8 continuous bank 0.4386-0.4764
       { turn: 12, angleDeg: 3.5, widthM: 130 },   // Turn 12 (turns[11] = 0.8819, left)
     ],
 

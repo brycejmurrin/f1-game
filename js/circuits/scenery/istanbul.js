@@ -237,11 +237,11 @@
       broadcastCompound(K(0.915), 1, 72, { vans: 3, dishes: 2, mastH: 9 });
       for (const s of [0.975, 0.01, 0.03]) billboard(K(s), -1, 8, 12, 4.5, [0.86, 0.16, 0.14]);
 
-      // Silver 3 — uncovered stand on the right after Turn 6, before the T8
+      // Silver 3 — uncovered stand on the right after Turn 7, before the T8
       // amphitheatre (grandprixgrandtours Turkey circuit guide; Biletix 2021
       // seating map: Silver 3 at Turn 6 / 6–7, open-top numbered seats).
-      // (Was s=0.290, 113 m short of def T4 and 399 m before T6: re-seated after T6.)
-      grandstandEx(0.372, 1, 24, 48, null, null,
+      // (Was s=0.290, 364 m before the T7 apex: re-seated on its exit.)
+      grandstandEx(0.3705, 1, 24, 48, null, null,
         { livery: "sandstone", roof: "none", endWalls: true });
 
       groundPatch(K(0.055), -1, 8, [34, 0.18, 48], GRAVEL,
