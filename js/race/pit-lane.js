@@ -1083,7 +1083,7 @@ var PitLane = (function () {
       const automatic = c && (c.local || c.pitNext) ? pickFor(c) : null;
       const selected = c && c.pitNext;
       if (!selected || !automatic) return selected || automatic;
-      return (selected.tread || 0) === (automatic.tread || 0) ? selected : automatic;
+      return AiPitWall.pickStands(selected, automatic, G.raceWeather, G.trackWetness && G.trackWetness()) ? selected : automatic;
     }
 
     // What a stop actually does. One place, so a player stop, an AI stop and a
