@@ -1487,7 +1487,7 @@ test("LIVE: a refresh dates the footnote by the data on screen and never detache
   assert.equal(footText(h), "updated 4m ago", "weather alone does not make the classification new");
   Object.assign(h.api, { liveWeather: fail, sessionDrivers: fail });
   await refresh();
-  assert.doesNotMatch(footText(h), /just now/, "a failed refresh keeps the last update's date");
+  assert.equal(footText(h), "updated 6m ago", "a failed refresh keeps the last update's date");
   Object.assign(h.api, { liveIntervals, liveWeather, sessionDrivers });
   h.api.livePositions = () => { staleSeq++; staleT = clock.now - 3 * 3600000; return ok(); };
   await refresh();
