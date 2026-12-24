@@ -207,7 +207,7 @@ const TrackDesigner = (function () {
   // ── state transitions ─────────────────────────────────────────────────────
   function snapshot() { return JSON.stringify(design); }
   function pushUndo(snap) { undo.push(snap); if (undo.length > UNDO_CAP) undo.shift(); redo.length = 0; }
-  const REMAP = /^(insert|delete|stamp:)/;
+  const REMAP = /^(insert|delete|stamp:)/, MOVE = /^(move|nudge)(-span)?$/;
   /** Replace the design (geometry edits go through here so UNDO sees them). A
    *  run of arrow nudges on one point (or one span) inside NUDGE_MS is ONE entry. */
   function commit(next, kind) {
@@ -220,6 +220,7 @@ const TrackDesigner = (function () {
     nudge = nudgeKind ? { sel, span, kind, t: now } : null;
     next.pts = lattice(next.pts);
     if (REMAP.test(kind || "") && design && design.pts) next = TrackZones.remapZones(next, design.pts, next.pts);
+    else if (MOVE.test(kind || "") && design && design.pts) next = TrackZones.moveZones(next, design.pts, next.pts);
     ensureHeights(next);
     design = next;
     afterChange(kind);
@@ -2039,7 +2040,7 @@ const TrackDesigner = (function () {
   // SPAN WIDTH writes an hwZone and BANK a bankZone — the shapes sanitize and
   // the share code already carry. Neither zone kind is a REMAP edit: the
   // control points do not move, and a later insert / delete / stamp carries
-  // the zone along through remapZones (zoneMap.range / pt).
+  // the zone along through remapZones, a move or nudge through moveZones.
   const ZONE_EPS = 1e-9;
   /** 2 CORNERS: SPIRAL m before the direction chips (the curved kinds only);
    *  4 DETAILS: SPAN WIDTH m under HALF-WIDTH; TURNS: a SELECTED TURN block. */
