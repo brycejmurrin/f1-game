@@ -2216,11 +2216,11 @@ test("row 5: stallSweep counts only a LOCAL, running car on the road while live,
 
 test("row 5: stallStep counts stationary live seconds and resets on motion or a non-live race", () => {
   let t = 0;
-  for (let i = 0; i < 60 * 61; i++) t = A.stallStep(t, 0, 1 / 60, true);
+  for (let i = 0; i < 60 * 61; i++) t = A._t.stallStep(t, 0, 1 / 60, true);
   assert.ok(t >= A._t.STALL_RETIRE_S, "61 s parked under green crosses the 60 s retirement");
   assert.equal(A._t.STALL_RETIRE_S, 60);
-  assert.equal(A.stallStep(t, 15, 1 / 60, true), 0, "moving resets it");
-  assert.equal(A.stallStep(30, 0, 1 / 60, false), 0, "a red flag, the pits or a finished race resets it");
+  assert.equal(A._t.stallStep(t, 15, 1 / 60, true), 0, "moving resets it");
+  assert.equal(A._t.stallStep(30, 0, 1 / 60, false), 0, "a red flag, the pits or a finished race resets it");
 });
 
 test("lateralScales / sbsLimits are bit-identical to the single-purpose functions (#4668)", () => {
@@ -2354,6 +2354,35 @@ test("#14113: hazardSide leaves a side with no room for the gap when the other s
   // Both fit: nothing changes.
   for (const [x, hzX] of [[4, 0.5], [-3, 0.5], [0.6, 2], [-1.5, -2], [4.5, 3], [-4.5, -3]])
     assert.equal(A.hazardSide(x, hzX, clear, hw), A.hazardSide(x, hzX), `both fit: x ${x}, hazard ${hzX}`);
+});
+
+test("#14341: hazardSide keeps a tight side a car still fits when the gap is too short to cross in", () => {
+  const clear = 2.8, hw = 8;   // the full gap fits while side * hzX <= 4.7, a squeezed car while <= 5.3
+  for (const m of [1, -1]) {
+    assert.equal(A.hazardSide(6.05 * m, 5 * m, clear, hw, 16, 12), m, "16 m at 12 m/s: no room to cross, squeeze by");
+    assert.equal(A.hazardSide(6.05 * m, 5 * m, clear, hw, 24, 12), -m, "24 m at 12 m/s: cross");
+    assert.equal(A.hazardSide(6.05 * m, 5 * m, clear, hw, 35, 55), m, "35 m at 55 m/s is still too short");
+    assert.equal(A.hazardSide(6.05 * m, 5 * m, clear, hw, 45, 55), -m, "45 m at 55 m/s: cross");
+    assert.equal(A.hazardSide(6.05 * m, 5 * m, clear, 7, 16, 12), -m, "no car fits the tight side: cross even from close");
+  }
+});
+
+test("#14341: hazardStep makes a stopped or reversing car a hazard at once; the grid waits 1.5 s", () => {
+  const vT = 60, step = (t, speed, o, live = true) => A.hazardStep(t, { speed, ...o }, vT, 0.5, live);
+  assert.equal(step(undefined, 10), 0, "a slow car that never stopped (a hairpin) is not one");
+  assert.equal(step(0, 3), 0.5, "under 6 % of the top speed: at once");
+  assert.equal(step(0.5, 0), 1, "standing still, it counts");
+  assert.equal(step(0.5, -5), 0.5, "reversing at 5 m/s: held, not counted");
+  assert.equal(step(0, -5), 0.5, "reversing, and never seen standing: still one");
+  assert.equal(step(4, 5), 0, "driving off forwards: released");
+  assert.equal(step(4, 0, { retired: true }), 0, "a retired car is parkedAhead's");
+  assert.equal(step(4, 0, { pitState: "box" }), 0, "the box is not the road");
+  assert.equal(step(4, 0, {}, false), 0, "no live race");
+  const fresh = { stillT: 0.5 }, stood = { stillT: 1.5 };
+  assert.equal(A.hazardFor(fresh, false), fresh, "running: heeded at once");
+  assert.equal(A.hazardFor(fresh, true), null, "launching: the grid is full of stopped cars");
+  assert.equal(A.hazardFor(stood, true), stood, "launching: a car that stalled on the grid");
+  assert.equal(A.hazardFor(null, false), null);
 });
 
 // ── #10300: AI racecraft around lappers and local yellows, in the game VM ──
