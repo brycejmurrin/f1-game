@@ -205,14 +205,29 @@ const RealRacePace = (function () {
     }
     const done = L - 1;   // laps the leader has completed when you take over
     const cum = cumTable(script, true);
+    const raw = cumTable(script);   // unfilled: a lapped finisher's row ends at the last lap they ran
     const rowOf = (d) => cum[d.num] || [0];
-    const orderAt = (k) => drivers.filter((d) => rowOf(d).length > k).sort((a, b) => rowOf(a)[k] - rowOf(b)[k]);
-    const board = orderAt(done);
-    const lead = board[0] || null;
-    const t0 = lead ? rowOf(lead)[done] : 0;
-    const lapT = lead && done >= 1 ? rowOf(lead)[done] - rowOf(lead)[done - 1] : 0;
-    // A gap in seconds, or laps down once it is more than one of the leader's laps.
-    const gapOf = (d) => { const g = rowOf(d)[done] - t0; return lapT > 0 && g >= lapT ? { s: +g.toFixed(1), lapsDown: Math.floor(g / lapT) } : { s: +g.toFixed(1), lapsDown: 0 }; };
+    const rawDoneAt = (d, k) => Math.min(k, Math.max(0, (raw[d.num] || [0]).length - 1));
+    const orderAt = (k) => {
+      const leadLap = [], lapped = [];
+      for (const d of drivers) {
+        if (rowOf(d).length <= k) continue;
+        (rawDoneAt(d, k) < k ? lapped : leadLap).push(d);
+      }
+      leadLap.sort((a, b) => rowOf(a)[k] - rowOf(b)[k]);
+      lapped.sort((a, b) => rawDoneAt(b, k) - rawDoneAt(a, k) || (raw[a.num] || [0])[rawDoneAt(a, k)] - (raw[b.num] || [0])[rawDoneAt(b, k)]);
+      return leadLap.concat(lapped);
+    };
+      const board = orderAt(done);
+      const lead = board[0] || null;
+      const t0 = lead ? rowOf(lead)[done] : 0;
+      const lapT = lead && done >= 1 ? rowOf(lead)[done] - rowOf(lead)[done - 1] : 0;
+      // A gap in seconds, or whole laps down at the join once the unfilled row is short of the leader.
+      const gapOf = (d) => {
+        const g = rowOf(d)[Math.min(done, rowOf(d).length - 1)] - t0;
+        if (!d.dnf && !d.dns && rawDoneAt(d, done) < done) return { s: +g.toFixed(1), lapsDown: done - rawDoneAt(d, done) };
+        return lapT > 0 && g >= lapT ? { s: +g.toFixed(1), lapsDown: Math.floor(g / lapT) } : { s: +g.toFixed(1), lapsDown: 0 };
+      };
     out.leader = lead ? who(lead) : null;
     out.top = board.slice(0, 3).map((d, i) => Object.assign(who(d), { pos: i + 1, gap: gapOf(d) }));
     out.running = board.length;

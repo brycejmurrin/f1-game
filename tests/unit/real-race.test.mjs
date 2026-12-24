@@ -429,6 +429,15 @@ test("a JUMP IN never flies a caution that ended before the joining lap, and fli
   }
 });
 
+test("joining the last lap, a finisher two laps down shows the whole laps down at the join", () => {
+  const { R, script } = load();
+  const s = host(script), per = s.drivers.find((d) => d.code === "PER");
+  per.dnf = per.dsq = per.dns = false; per.lapsDone = 48; for (let i = 48; i < 51; i++) per.laps[i] = null;
+  const read = R.situation(s, 51, "PER");
+  assert.equal(read.you.running, true, "two laps down is still running on the last lap");
+  assert.equal(read.you.gap.lapsDown, 2, "leader has completed 50, the car 48: two whole laps down at the join");
+});
+
 test("a lapped finisher's row ends at its own last lap for the board, and runs on for the sim", () => {
   const { R, script } = load();
   const s = host(script), per = s.drivers.find((d) => d.code === "PER");
