@@ -709,6 +709,8 @@ for (const endpoint of ["/meetings", "/location"]) {
     assert.equal(requests.length, count, requests.join(", "));
     const status = find(wrap, "dh-export-status").textContent;
     assert.equal(status.split("\n").at(-1), "Cancelled — press Gather to start again.", status);
+    assert.equal(status.includes("Ready to download."), false, status);
+    if (endpoint === "/location") assert.equal(status.includes("✓"), false, "late location must not be recorded");
     assert.equal(download.disabled, true);
     assert.equal(cancel.disabled, true);
   });
