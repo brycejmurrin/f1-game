@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { commitAll, initRepo } from "../helpers/git-fixture-env.mjs";
-import { selectionReceipt, validateSelectionArgs } from "../../tools/ci/pick-tests.mjs";
+import { DEPLOY_BRANCH, selectionReceipt, validateSelectionArgs } from "../../tools/ci/pick-tests.mjs";
 import { cli, fixture, ROOT } from "../helpers/validation-cli.mjs";
 
 test("selection receipts retain uncovered config in a mixed change and route skill-only changes", () => {
@@ -98,4 +98,36 @@ test("revision-only selectors reject filenames and preserve real refs, ranges an
   const staged = cli("tools/ci/verify-change.mjs", ["--staged", "--plan"], env);
   assert.equal(staged.status, 0, staged.stderr);
   assert.deepEqual(JSON.parse(staged.stdout).files, ["AGENTS.md"]);
+});
+
+test("verify-change and pick-tests pick the same groups for a comment-only edit (#14656)", (t) => {
+  const dir = fixture(t);
+  const git = initRepo(dir);
+  const file = "js/render/glx/glx.js", probe = path.join(dir, file);
+  fs.mkdirSync(path.dirname(probe), { recursive: true });
+  fs.writeFileSync(probe, "// before\nconst a = 1;\n");
+  commitAll(dir, "base");
+  git("branch", "-f", DEPLOY_BRANCH);
+  const env = { GIT_DIR: path.join(dir, ".git"), GIT_WORK_TREE: dir };
+  const read = (tool, args) => {
+    const r = cli(`tools/ci/${tool}.mjs`, args, env);
+    assert.equal(r.status, 0, `${tool} ${args.join(" ")}: ${r.stderr}`);
+    return JSON.parse(r.stdout);
+  };
+  const same = (args, commentOnly) => {
+    const picked = read("pick-tests", [...args, "--json"]);
+    const plan = read("verify-change", [...args, "--plan", "--json"]);
+    const label = args.join(" ") || "default";
+    assert.deepEqual(plan.files, [file], label);
+    assert.deepEqual(plan.receipts, picked.receipts, label);
+    // tooling-fast is verify-change's inline phase, never a batch.
+    assert.deepEqual(plan.batches.flat().sort(), picked.groups.map((x) => x.group).filter((x) => x !== "tooling-fast").sort(), label);
+    assert.equal(plan.batches.length === 0, commentOnly, `${label}: ${JSON.stringify(plan.batches)}`);
+  };
+  fs.writeFileSync(probe, "// after\nconst a = 1;\n");
+  git("add", file);
+  for (const args of [[], ["--staged"], ["--since", "HEAD"]]) same(args, true);
+  fs.writeFileSync(probe, "// after\nconst a = 2;\n");
+  git("add", file);
+  for (const args of [[], ["--staged"], ["--since", "HEAD"]]) same(args, false);
 });
