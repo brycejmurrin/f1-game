@@ -408,6 +408,8 @@
     "tests/unit/cockpit-side-occlusion.test.mjs",
     "tests/unit/cockpit-wheel-finish.test.mjs",
     "tests/unit/cockpit-wheels.test.mjs",
+    "// #14153: tools/ci/codex-admission.mjs, the launch ledger against a real local bare remote: races, kills, lost acks, stale receipts (~6 s).",
+    "tests/unit/codex-admission.test.mjs",
     "tests/unit/codex-cloud-gateway.test.mjs",
     "// Codex Cloud history export: offline pagination, descendant scope, resume and credential redaction (the MCP adapter left 2026-11-03).",
     "tests/unit/codex-cloud-history.test.mjs",
