@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-24 — PR (cursor/net-invite-sync-14660): #14660 VS FRIEND invite cancel during code join and pre-sync newest tick
+
+`js/net/lobby.js lines` 2420 → **2429** (+9). Deliberate raise past the absorb: `openFromUrl` cancels an in-progress room-code join when a newer invite link arrives.
+`(tree) assertPins` 8925 → **8926** (+1). Deliberate raise past the absorb: one lobby lifecycle assertion on the invite-priority path.
+`(tree) assertPinsAll` 11599 → **11600** (+1). Deliberate raise past the absorb: same lobby lifecycle tests.
+Fragment: `ratchets.d/cursor--net-invite-sync-14660.json`.
+
 ## 2026-12-24 — PR (cursor/driving-line-wet-grip-14523): driving line wet grip (#14523): WET_GRIP on the existing grip field
 
 `js/game.js codeLines` 5675 → **5677** (+2). Within the 20-line absorb: `drivingLineApi` reads stepped wetness and `TyreModel.weatherGrip`.

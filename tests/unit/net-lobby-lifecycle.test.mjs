@@ -2705,6 +2705,70 @@ test("once guest connected, status never regresses and no expiry error", async (
 // A relay replayed an offer the host had already used; the guest answered it
 // and the host dropped the answer (wrong_offer). With reanswer the exchange
 // hands the guest the host's NEWER offer: it needs a fresh pc to answer it.
+test("an invite link during a code join cancels the wait and opens JOIN (#14660)", async () => {
+  let hash = null;
+  let swapToken = null;
+  const handshake = {
+    inviteFromUrl: () => hash,
+    consumeInviteUrl: () => { if (!hash) return false; hash = null; return true; },
+  };
+  const swapGate = deferred();
+  const h = harness({
+    handshake,
+    scanFactory: () => ({ stop() {}, start() {} }),
+    teams: TWO_TEAMS,
+    netSession: fakeNetSession([]),
+    rendezvous: {
+      usingPrivateRelay: () => false,
+      normalise: (c) => String(c || "").toUpperCase(),
+      valid: () => true,
+      swap: async (o) => {
+        swapToken = o.token;
+        await swapGate.promise;
+        return { ok: false, error: "cancelled", message: "cancelled" };
+      },
+    },
+  });
+  try {
+    h.lobby.wire();
+    const inviteIn = { paste: [] };
+    inviteIn.addEventListener = (ev, fn) => { if (ev === "paste") inviteIn.paste.push(fn); };
+    h.elements.set("vs-invite-in", inviteIn);
+    const joinPromise = h.lobby.codeJoin("ABC234");
+    await new Promise((r) => setImmediate(r));
+    assert.ok(swapToken && !swapToken.cancelled, "code join should be polling");
+    hash = "friend-invite";
+    h.emitWindow("hashchange");
+    await new Promise((r) => setImmediate(r));
+    assert.ok(swapToken.cancelled, "the code wait is cancelled for the newer invite");
+    assert.equal(h.transports[h.transports.length - 1], "guest", "the invite opens the JOIN path");
+    assert.ok(!h.elements.get("vsfriend").hidden && (h.elements.get("vs-invite-in") || {}).value === "friend-invite");
+    swapGate.resolve();
+    const result = await joinPromise;
+    assert.ok(result && !result.ok && result.error === "cancelled");
+    h.click("vs-close");
+  } finally { h.lobby.cancel(); }
+});
+
+test("an invite link still defers while connected in a room (#14660)", async () => {
+  let hash = null;
+  const handshake = {
+    inviteFromUrl: () => hash,
+    consumeInviteUrl: () => { if (!hash) return false; hash = null; return true; },
+  };
+  const h = harness({ handshake, scanFactory: () => ({ stop() {}, start() {} }) });
+  try {
+    h.lobby.wire();
+    assert.ok(h.lobby.open() && (await h.lobby.host()).ok);
+    assert.deepEqual(h.transports, ["host"], "precondition: host is in a live room");
+    hash = "other-friend";
+    h.emitWindow("hashchange");
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(h.transports, ["host"], "a live room still refuses the link");
+    assert.match(h.status.textContent, /invite link arrived/i);
+  } finally { h.lobby.cancel(); }
+});
+
 test("a code join answers a newer offer on a FRESH transport, and stops listening once connected", async () => {
   const made = [], ts = [], accepted = [];
   let token = null, reanswerAsked = null, second = null;
