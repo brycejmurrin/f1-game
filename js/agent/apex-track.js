@@ -92,12 +92,13 @@ geometryDiagnostics() {
 // `keep` sets the GLOBAL Tracks keep-geometry flag for builds that start afterwards; the result names it
 // (`keep`, still set until trackGeometry(false)) and whether THIS build kept its full geometry (`kept`),
 // so a caller can tell stripped buffers from kept ones and restore the flag (#7490 row 22).
+// `bays` is the pit garages' rooms, split out of `props` (#14456); null when there are none or they were freed.
 trackGeometry(keep) {
     if (typeof keep === "boolean") Tracks.setKeepGeometry(keep);
     if (!G.track || !G.track.roadGeo || !G.track.terrainGeo) return null;
     return {
       road: G.track.roadGeo, terrain: G.track.terrainGeo,
-      props: G.track.propsGeo, glass: G.track.glassGeo, water: G.track.waterGeo,
+      props: G.track.propsGeo, bays: G.track.baysGeo || null, glass: G.track.glassGeo, water: G.track.waterGeo,
       keep: typeof Tracks.keepGeometry === "function" && !!Tracks.keepGeometry(), kept: !!G.track.roadGeo._keepFullGeometry,
     };
   },
