@@ -3641,6 +3641,7 @@
         "tests/unit/career-silly-season.test.mjs",
         "tests/unit/career-sponsor-seed.test.mjs",
         "tests/unit/career-ui-lazy.test.mjs",
+        "tests/unit/career-ui-taps.test.mjs",
         "tests/unit/career-used-count.test.mjs",
         "tests/unit/daily-challenge-history-weeks.test.mjs",
         "tests/unit/daily-challenge.test.mjs",
