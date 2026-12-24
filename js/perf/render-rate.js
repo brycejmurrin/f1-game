@@ -13,7 +13,8 @@
    skips, "half" forces it on any device (the test and A/B handle), unset/"auto" = phones.
    "45" / "30" are the opt-in render-rate TIER (#2652): while racing, draw 3-of-4 or every 2nd
    frame by earning rate/second credits against the wall clock, so a 120 Hz display lands on
-   the same rate; the first WARM_FRAMES race frames always draw (handoff card, first presents).
+   the same rate; a race's first WARM_FRAMES frames always draw (handoff card, first presents),
+   counted in every mode: a tier entered mid-race (ThermalDrift's cap) skips at once (#14632).
    The cadence is read off the rAF interval, which skipping does not change, so a 30 Hz
    Low Power Mode device or a 60 Hz display never trips it. Enter: the interval EMA stays
    under ENTER_MS for ENTER_FRAMES in a row; leave: it climbs over LEAVE_MS.
@@ -35,7 +36,7 @@ const RenderRate = (function () {
   let mode = "auto";         // one of MODES
   let drift = false;         // `mode` is ThermalDrift's cap (§gov-34), which it may lift; the player's never
   let desktopTarget = "display", targetBudgetMs = 0;
-  let credit = 0, live = 0;  // tier: banked draw credit, consecutive racing frames seen
+  let credit = 0, live = 0;  // tier: banked draw credit; this race's frames so far, in any mode
   let mobile = false;
   let ema = 16.7;
   // The menus' vsync interval (GOVERNOR-RATIONALE §gov-43).
@@ -83,7 +84,7 @@ const RenderRate = (function () {
   function setMode(v, src) {
     if (MODES.indexOf(v) < 0) return false;
     drift = src === "drift";
-    mode = v; targetBudgetMs = 0; credit = 0; live = 0; phase = 0; accDt = 0; accMs = 0;
+    mode = v; targetBudgetMs = 0; credit = 0; phase = 0; accDt = 0; accMs = 0;
     return true;
   }
 
@@ -138,6 +139,7 @@ const RenderRate = (function () {
     // already-clamped step (game.js caps it at 1/4 s, then render clamps again:
     // 100 ms in the garage, 50 ms on the world). Sane frames fall through.
     const desktop = !presenting && racing ? desktopRate() : 0;
+    if (!racing) live = credit = 0;
     if (!racing && !presenting && ms > 0 && ms <= MAX_SANE_MS && Math.abs(ms - ema) < ema * 0.2)   // a steady cadence, not a catch-up burst
       { const c = Math.max(VSYNC_MIN_MS, ms, ema); vsyncMs = c < vsyncMs ? c : vsyncMs + (c - vsyncMs) * VSYNC_CREEP; }
     targetBudgetMs = desktop ? 1000 / desktop : 0;
@@ -154,14 +156,12 @@ const RenderRate = (function () {
       return draw(step, 16.7);
     }
     const rate = tierRate();
-    if (rate && !presenting) {
-      if (!racing) { live = 0; credit = 0; } else {
-        accDt += dt; accMs += ms;
-        let draw = live++ < (desktop ? 1 : WARM_FRAMES);
-        if (!draw) { credit = Math.min(2, credit + dt * rate); draw = credit >= 1 - 1e-6; if (draw) credit -= 1; }
-        if (draw) { outDt = Math.min(accDt, MAX_GAP_S); outMs = accMs; accDt = 0; accMs = 0; drawn++; return true; }
-        skipped++; return false;
-      }
+    let due = racing && live++ < (desktop ? 1 : WARM_FRAMES);
+    if (rate && racing && !presenting) {
+      accDt += dt; accMs += ms;
+      if (!due) { credit = Math.min(2, credit + dt * rate); due = credit >= 1 - 1e-6; if (due) credit -= 1; }
+      if (due) { outDt = Math.min(accDt, MAX_GAP_S); outMs = accMs; accDt = 0; accMs = 0; drawn++; return true; }
+      skipped++; return false;
     }
     if (presenting || !active() || rate) {
       return draw(dt, ms);
