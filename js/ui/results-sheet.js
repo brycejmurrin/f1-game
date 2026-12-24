@@ -986,7 +986,7 @@ function buildStandings() {
   // Until the first scoring session there are no rankings to share.
   if (round === 0 && !midWeekend && !Object.keys(season.pts).length && !Object.keys(season.teamPts || {}).length) {
     emptyStandings(tr("results.awaitingStandings", null, "Standings will appear after the first sprint or Grand Prix."));
-    appendRoundInfo(body, round, rounds, midWeekend);
+    appendRoundInfo(body, season, rounds, midWeekend);
     return;
   }
   G.$("standings-title").textContent = round >= rounds
@@ -1017,19 +1017,23 @@ function buildStandings() {
     () => ShareCardData.fromSeason(cardRows, { round, rounds }), "standings-round-" + round);
 
   appendConstructorStandings(G, body, season);
-  appendRoundInfo(body, round, rounds, midWeekend);
+  appendRoundInfo(body, season, rounds, midWeekend);
 }
 
-function appendRoundInfo(body, round, rounds, midWeekend) {
-  // Next round info
-  if (round < rounds) {
-    const nextTrack = SeasonCal.track(round);
+function appendRoundInfo(body, season, rounds, midWeekend) {
+  // Next round info. As SeasonCal.rounds(season): a season's own calendar wins, because on
+  // the title screen SeasonCal.track() reads the setup draft (#14744). A career has no config.
+  const round = season.round;
+  const ids = G.flow !== "career" && season.config && season.config.trackIds;
+  const own = Array.isArray(ids) && ids.length ? ids : undefined;
+  const nextTrack = round >= rounds ? null : own ? Tracks.LIST.find((t) => t.id === own[round]) : SeasonCal.track(round);
+  if (nextTrack) {
     const info = document.createElement("div");
     info.style.cssText = "margin-top:12px;font-size:var(--fs-micro);color:#9a9aa5;text-align:center";   // TEXT SIZE reaches it (gap 23)
     // From the pause menu this round is the one being driven, not the next.
     const live = G.state === "race" || G.state === "count";
     const lead = live ? tr("results.roundInProgress", { round: trN(round + 1) }, "IN PROGRESS: ROUND {round}") : midWeekend ? tr("results.nextGrandPrixRound", { round: trN(round + 1) }, "NEXT: GRAND PRIX, ROUND {round}") : tr("results.nextRoundN", { round: trN(round + 1) }, "NEXT: ROUND {round}");
-    info.textContent = tr("results.nextRoundDetails", { round: lead, track: nextTrack.name, grandPrix: SeasonCal.gpName ? SeasonCal.gpName(nextTrack) : nextTrack.gp }, "{round} — {track} ({grandPrix})");
+    info.textContent = tr("results.nextRoundDetails", { round: lead, track: nextTrack.name, grandPrix: SeasonCal.gpName ? SeasonCal.gpName(nextTrack, own) : nextTrack.gp }, "{round} — {track} ({grandPrix})");
     body.appendChild(info);
   }
 }
