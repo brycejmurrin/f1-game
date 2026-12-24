@@ -440,3 +440,21 @@ drawn a second time, and submits before it sheds a target. Default off
 
 Upstream: no issue or PR for batching submits found on `dev` as of 2026-11-18. Canary:
 `gfx-backend-canary.test.mjs` "submit() parks a command buffer on device.apexSubmitHold".
+
+## 22. Per-attachment MRT blend reads the material `mrtNode` when that attachment sets a mode
+
+`WebGPUPipelineUtils` (pipeline colour targets) and `WebGLBackend.setMRTBlending` take every
+attachment's blend from the **scene pass** MRT (`renderer.setMRT` / `context.mrt`). A material
+`mrtNode.setBlendMode("ssrTag", …)` is merged into the fragment outputs, but the draw still
+uses the scene node's `NoBlending` for every name other than `output`. TLX FX (`tsl-fx.js`)
+and lit keep-nodes (`tsl-lit.js` `mrtKeep`) therefore replace dest `ssrTag`, and on EXTREME
+the FX billboards also replace dest `velocity`.
+
+The patch prefers `material.mrtNode.blendModes[name]` when that attachment set a mode, else
+the scene MRT's `getBlendMode`. `WebGPUBackend.getRenderCacheKey` and `needsRenderUpdate`
+include those material modes: without the key a later keep reused a pipeline built for
+`NoBlending`.
+
+Unchanged on 0.188.0 as of 2026-12-24. Canary: `gfx-backend-canary.test.mjs` pins the three
+surviving shapes. Contract: `tlx-r187-contracts.test.mjs` `#14504` records the indexed blend
+that reaches each attachment.
