@@ -4872,10 +4872,3 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `js/agent/apex.js lines` 2378 → **2383** (+5). Same hook seam for #14037 member 3.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
-
-## 2026-12-24 — PR (cursor/pit-plan-last-lap-14776): #14776 planInfo last-lap HUD BOX
-
-`(tree) assertPins` 8929 → **8931** (+2). Booked: hunt-sim-pit-plan-box regression cases.
-`(tree) assertPinsAll` 11616 → **11620** (+4). Same tests.
-`(tree) typeofGuards` 2375 → **2376** (+1). planInfo final-lap guard.
-Fragment: `ratchets.d/cursor--pit-plan-last-lap-14776.json`.

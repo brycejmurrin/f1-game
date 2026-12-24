@@ -153,8 +153,8 @@ var PitStrategy = (function () {
       const label = stops ? stops + "-STOP" : "NO STOP";
       if (next == null) return { text: "PLAN " + label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
       const lapsToStop = next - lap;
-      const fin = G.lapsTarget > 0 && lap >= G.lapsTarget, owe = typeof SportingRegs !== "undefined" && SportingRegs.compoundShort(c.tyreLog) && twoCompoundApplies();
-      if ((fin && !owe) || (!fin && lapsToStop <= 0 && flagNow() && !owesCompound(c)))
+      const fin = G.lapsTarget > 0 && lap >= G.lapsTarget;
+      if ((fin && !owesCompound(c)) || (!fin && lapsToStop <= 0 && flagNow() && !owesCompound(c)))
         return { text: "PLAN " + label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
       let est = null;
       const lvl = cautionLevel(); // #11847 P1: no per-tick cautionInfo alloc; green (0) is never a window

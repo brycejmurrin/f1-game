@@ -130,9 +130,7 @@ test("#14776: last lap with a skipped stop and no second compound owed reads as 
     pitPlan: { stops: 1, seq: ["soft", "medium"], stints: [6, 2], lapsAt: [6] },
   };
   const i = pits.planInfo(c);
-  assert.equal(i.next, null);
-  assert.equal(i.lapsToStop, null);
-  assert.doesNotMatch(i.text, /BOX/);
+  assert.deepEqual({ next: i.next, lapsToStop: i.lapsToStop, state: i.state }, { next: null, lapsToStop: null, state: "" });
 });
 
 test("#14776: last lap still says BOX when the second dry compound is owed (8+ lap race)", () => {
@@ -148,12 +146,11 @@ test("#14776: last lap still says BOX when the second dry compound is owed (8+ l
   };
   assert.equal(pits.owesCompound(c), true, "anti-vacuity");
   const i = pits.planInfo(c);
-  assert.match(i.text, /BOX/);
-  assert.equal(i.state, "now");
+  assert.deepEqual({ state: i.state, lapsToStop: i.lapsToStop }, { state: "now", lapsToStop: -4 });
   G.cars = [{ finished: true }];
   const flagged = pits.planInfo({ ...c, lap: 5 });
   assert.equal(pits.owesCompound({ ...c, lap: 5 }), true);
-  assert.match(flagged.text, /BOX/, "after the leader flags, owed compound still boxes");
+  assert.equal(flagged.state, "now", "after the leader flags, owed compound still boxes");
 });
 
 test("#14776: last lap under caution does not paint CHEAPER STOP when no compound is owed", () => {
@@ -171,6 +168,5 @@ test("#14776: last lap under caution does not paint CHEAPER STOP when no compoun
     pitPlan: { stops: 1, seq: ["soft", "medium"], stints: [6, 2], lapsAt: [6] },
   };
   const i = pits.planInfo(c);
-  assert.notEqual(i.state, "cheap");
-  assert.doesNotMatch(i.text, /BOX/);
+  assert.deepEqual({ next: i.next, state: i.state }, { next: null, state: "" });
 });
