@@ -1109,7 +1109,7 @@ test("launch unification: every session the player starts reaches raceIntro; the
   const game = gameSource(), rs = read("js/race/race-settings.js"), real = read("js/race/real-race.js");
   // Menu starts (one-off race, TIME TRIAL, DAILY, season / career round 1, practice) all end at RACE SETTINGS' GO, which hands raceIntro the sheet.
   assert.match(rs, /else if \(raceIntro\) \{[\s\S]{0,200}?try \{ raceIntro\(startRace, sheet, \$\("rs-go"\)\);/, "GO plays the pre-race screen");
-  assert.match(rs, /\(!isChampionship\(\) && gridFromQuali\(\) && !qualiResults\(\)\)\) \{ dismissSheet\(\); openQuali\(\); \}/, "…except a qualifying grid, whose sheet leads to startRaceFromSheet");
+  assert.match(rs, /const goQualifies = \(\) => !isTimeTrial\(\) && \(isChampionship\(\) \? SeasonCal\.quali\(G\.season\) : gridFromQuali\(\)\) &&\s*!qualiResults\(\) && !storedQuali\(\);[\s\S]*if \(goQualifies\(\)\) \{ dismissSheet\(\); openQuali\(\); \}\s*else if \(raceIntro\)/, "…except a qualifying grid, whose sheet leads to startRaceFromSheet");
   assert.match(game, /const gridFromQuali = \(\) => \(isChampionship\(\) \? SeasonCal\.quali\(\) : \(qualiGrid\(\) && !isTimeTrial\(\)/, "a time trial never detours through the qualifying sheet");
   // The DAILY button only SELECTS today's plan and opens the circuit picker (so its GO is the same sheet); it starts nothing itself.
   assert.doesNotMatch(read("js/ui/title-flow.js").match(/function openTimeTrial[\s\S]*?\n\}/)[0], /startRace|raceIntro/, "the title's TT / DAILY open the picker, they never start");
