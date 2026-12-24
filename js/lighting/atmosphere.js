@@ -180,9 +180,13 @@ function tick(dt) {
   if (!_wx) { if (_arc) _arc.tick(); return; }
   _wx.t += dt > 0 ? dt : 0;
   const f = Math.min(1, _wx.t / _wx.dur);
+  // The arc moves the fade's TARGET, then the fade writes over it: the frame never shows the arc unfaded (#14694).
+  if (_arc && _arc.tick()) _wx.to = _snapWx();
   _writeWx(f * f * (3 - 2 * f));
-  if (f >= 1) { _wx = null; if (typeof applyLightTune === "function") applyLightTune(true, { heldOnly: true }); }
-  if (_arc) _arc.tick();   // wx fade runs first; the arc re-blends on top so distance never snaps off the arc
+  if (f < 1) return;
+  _wx = null;
+  _tune({ heldOnly: true });
+  if (_arc) _arc.tick(true);   // land on the arc's own values at this distance
 }
 
 // SUNSET → NIGHT (#13589): the lazy SunsetProgress driver blends a night and a dusk apply by race
@@ -190,7 +194,7 @@ function tick(dt) {
 let _arc = null;
 function _applyArcAware() {
   if (G.flow === "gp" && G.store.get("sunsetArc", false) === true && typeof SunsetProgress !== "undefined"
-    && (_arc = _arc || SunsetProgress.drive(G, { body: _applyRaceBody, ltBaseInto: _ltBaseInto, room })).apply()) return;
+    && (_arc = _arc || SunsetProgress.drive(G, { body: _applyRaceBody, tune: _tune, ltBaseInto: _ltBaseInto, room })).apply()) return;
   _arc = null; G.frame.floodHold = false; _applyRaceBody();
 }
 function wxBlend() { return _wx ? { t: _wx.t, dur: _wx.dur } : null; }
@@ -201,13 +205,15 @@ function applyRaceSettings(blendS) {
   _hold = !!from;
   try { _applyArcAware(); } finally { _hold = false; }
   if (from) { const to = _snapWx(); _wx = { from, to, t: 0, dur: blendS, lt: _ltMoving(from, to) }; } else _wx = null;
-  if (_wx) { _writeWx(0); if (_arc) _arc.tick(); }   // start the fade, then restore the arc look on shared frame fields
+  if (_wx) _writeWx(0);   // the first frame still shows the look the fade starts from
 }
 
-function _applyRaceBody() {
+function _tune(opts) { if (typeof applyLightTune === "function") applyLightTune(true, opts || (_hold ? { holdRebuild: true } : undefined)); }
+// tune: how the knobs resolve; the arc's night pass brings its own (SunsetProgress).
+function _applyRaceBody(tune = _tune) {
   const wx = inputs(G);
   Log.info("game", "Atmosphere.applyRaceSettings tod=" + G.raceTimeOfDay + " wx=" + wx.w);
-  if (typeof applyLightTune === "function") applyLightTune(true, _hold ? { holdRebuild: true } : undefined);
+  tune();
   // The storm's heavier rain, for whichever caller reseeds the streaks next (startRace, a knob reinit).
   if (typeof Particles !== "undefined" && Particles.rainIntensity && typeof Storm !== "undefined") Particles.rainIntensity(Storm.rainK(wx.w));
   const isNightSession = M4.isNight(G.raceTimeOfDay, G.track && G.track.def);
@@ -878,7 +884,7 @@ function _trackAtmoBias(def) {
 // Returns step(ms) (true when done) or null when the session bakes nothing.
 function prebakeLamps() {
   if (!G.track || !G.gfx || !G.gfx.hasLampBake) return null;
-  if (typeof applyLightTune === "function") applyLightTune(true);
+  _tune();
   if (!(isFloodActiveSession() || LT.floodDay > 0) || !(LT.lampBake > 0) || LT.tailLightEmit > 0) return null;
   if (!G.track._lights || !G.track._lights.length) G.track._lights = buildTrackLights(G.track);
   return LampBake.prebake(G.track, G.track._lights, LT.lampNearClamp, LampBake.budget(G.gfx));
