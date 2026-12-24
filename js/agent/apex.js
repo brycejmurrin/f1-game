@@ -776,7 +776,9 @@ const api = {
   go() {
     if (G.flyingStart) G.flyingStart.stop();   // a rolling start's run-up (js/race/flying-start.js): the wheel is the caller's now
     if (!G.player || !G.cars.length) return false;   // no race() built a grid: "race" with zero cars is a dead tick loop (#2532)
-    if (G.state === "menu" || G.state === "results") return false;   // quitToMenu leaves player+cars until the next start (#14805)
+    if (G.state === "results") return false;
+    // quitToMenu leaves player+cars on the title; garage drive-out keeps state menu with setupPreviewOn (#14805)
+    if (G.state === "menu" && !G.setupPreviewOn) return false;
     G.cmd.setState("race", "agent-go"); G.raceT = Math.max(G.raceT, 0.5);
     if (G.loadingScreen && G.loadingScreen.lowerWaitPlate) G.loadingScreen.lowerWaitPlate();
     resetStartLights(true);

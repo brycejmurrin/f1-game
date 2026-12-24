@@ -451,7 +451,8 @@ Returns `false` and changes nothing when there is no live session to green-light
 no player or grid (call `race()`/`tt()` first — a fresh page can sit in
 `state: "race"` with zero cars, #2532), or the state machine is already `menu`
 or `results` (`quitToMenu()` resets to `menu` but leaves the last race's
-`player` and `cars` until the next start, #14805).
+`player` and `cars` until the next start; the garage drive-out is the
+exception — `state` stays `menu` while `setupPreviewOn` is true, #14805).
 
 ### `finishRace(opts?) → {state} | false`
 Mark all cars finished, call `endRace()`, and show the results screen. Returns
