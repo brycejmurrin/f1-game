@@ -268,9 +268,23 @@ const DrillCard = (function () {
       return chipEl;
     }
 
-    return Object.freeze({ show, hide, chip, controlsOf, open: () => !!card, DRIVE, DECIDE });
+    return Object.freeze({ show, hide, chip, controlsOf, open: () => !!card, node: () => card, DRIVE, DECIDE });
   })();
 
-  return { KEY, medalOf, read, record, bestMedal, show, refresh, hide, liveCard, brief, open: () => !!card };
+  /** The card a gamepad or a paired phone walks (js/input/pad-menu.js), or null: neither card is a UiLayers layer (#14759). */
+  const padCard = () => brief.node() || card;
+  /** One pad act on that card: a direction moves between its buttons, "seed" focuses the first when none is, "press"
+   *  clicks the focused one (or seeds; false when guard(el) refuses it), "back" clicks its data-esc-close button. */
+  function pad(act, guard) {
+    const up = padCard();
+    if (!up) return;
+    const list = Array.from(up.querySelectorAll("button")).filter(b => !b.disabled), i = list.indexOf(document.activeElement);
+    if (act === "back") list.find(b => b.id === up.getAttribute("data-esc-close"))?.click();
+    else if (i < 0) list[0]?.focus();
+    else if (act === "press") { if (guard && guard(list[i])) return false; list[i].click(); }
+    else if (act !== "seed") list[Math.max(0, Math.min(list.length - 1, i + (act === "up" || act === "left" ? -1 : 1)))].focus();
+  }
+
+  return { KEY, medalOf, read, record, bestMedal, show, refresh, hide, liveCard, brief, open: () => !!card, padCard, pad };
 })();
 Object.freeze(DrillCard);

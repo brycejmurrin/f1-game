@@ -37,25 +37,36 @@ const ExtraRigs = (function () {
 
   const _rvRows = [], _rvOut = [], _fights = [];
 
+  /** Metres `c` is ahead of `player` in replayed footage. `prog` still holds the paused race there, so the gap comes
+   *  from the replayed `s`; the whole laps between the two (a backmarker) come from the live gap. */
+  function replayLead(c, player, L) {
+    const ds = c.s - player.s;
+    return ds + Math.round(((c.prog || 0) - (player.prog || 0) - ds) / L) * L;
+  }
+
   /** Closest battle partner for the player, reusing Broadcast.battles when present. The 20 m/s crawl
    *  floor rides _vScale (vTop()/VMAX, latched by tickPitAuto(G) each frame before game.js calls this)
    *  for the sim's PACE-scaled speeds; WATCH's puppets (c.replayRate set by RealReplay.pose) carry the
-   *  trace's real m/s, so they keep the bare floor. */
-  function pickRival(cars, player) {
+   *  trace's real m/s, so they keep the bare floor.
+   *  `replayL`: the lap length while INSTANT REPLAY poses the field, else 0. */
+  function pickRival(cars, player, replayL) {
     if (!cars || !player || cars.length < 2) return null;
     // Pooled rows + array (Broadcast.battles pools its fights the same way):
     // Use field indices so the rows and fights cannot keep a grid alive after a switch to solo.
     const running = _rvOut;
     let n = 0;
     let vScale = _vScale;
+    const ref = replayL ? 0 : player.prog || 0;
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
       if (c && c.replayRate != null) vScale = 1;
-      if (!c || c.retired || c.finished) continue;
+      if (!c) continue;
+      const row = replayL ? ReplayBuf.audioPose(c) : null;
+      if (row ? row.status & 3 : c.retired || c.finished) continue;   // status bits: retired 1, finished 2
       if (c.pitState && c.pitState !== "none") continue;
       let r = _rvRows[n];
       if (!r) { r = { key: null, prog: 0, speed: 0, pos: 0 }; _rvRows[n] = r; }
-      r.key = i; r.prog = c.prog || 0; r.speed = c.speed || 0; r.pos = c.rank || 0;
+      r.key = i; r.prog = replayL ? replayLead(c, player, replayL) : c.prog || 0; r.speed = c.speed || 0; r.pos = c.rank || 0;
       running[n++] = r;
     }
     running.length = n;
@@ -74,7 +85,7 @@ const ExtraRigs = (function () {
       const o = cars[running[i].key];
       if (o === player) continue;
       const v = Math.max(player.speed || 0, o.speed || 0, 20 * vScale);
-      const g = Math.abs((o.prog || 0) - (player.prog || 0)) / v;
+      const g = Math.abs(running[i].prog - ref) / v;
       if (g < bestG) { bestG = g; best = o; }
     }
     return best;
@@ -132,7 +143,9 @@ const ExtraRigs = (function () {
     const midX = (px + rx) * 0.5, midZ = (pz + rz) * 0.5;
     const midY = (p[1] + rv.p[1]) * 0.5 + bankDy + 0.7;
     // Along-track back from the trailing car, raised, slight outside offset.
-    const trailS = ((rival.prog || 0) < (extra.playerProg || 0)) ? (rival.s || s) : s;
+    const rivalTrails = extra.replayL ? replayLead(rival, extra.att, extra.replayL) < 0
+      : (rival.prog || 0) < (extra.playerProg || 0);
+    const trailS = rivalTrails ? (rival.s || s) : s;
     Tracks.sample(track, wrapS(track, trailS - 10), _smpB);
     const side = 6.5;
     eye[0] = _smpB.p[0] + _smpB.r[0] * side;

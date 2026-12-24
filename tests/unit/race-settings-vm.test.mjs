@@ -205,6 +205,28 @@ function sheet(o = {}, stepperCapabilities = null, reuse = null) {
   return { G, rs, dom, ctx, disk, at, start, starts: () => starts, qualis: () => qualis };
 }
 
+test("#14741: in the live game, resetRaceDraft(true) stages a plain time trial in the stored seat and leaves no stale draft", () => {
+  const G = g.G, was = ["team", "driver", "trackId"].map((k) => [k, G.store.get(k, null)]);
+  try {
+    G.store.set("team", 3); G.store.set("driver", 1); G.store.set("trackId", "spa");
+    G.timeTrial = false; G.seasonMode = false;
+    open("spa", false);
+    Object.assign(G, { raceLaps: 20, raceWeather: "rain", raceTimeOfDay: "night", raceChangeable: true, teamIdx: 0, driverIdx: 0 });
+    G.timeTrial = true;
+    G.resetRaceDraft(true);
+    assert.deepEqual([G.raceLaps, G.raceWeather, G.raceTimeOfDay, G.raceChangeable, G.wxArcPlan], [4, "dry", "default", false, null]);
+    assert.deepEqual([G.teamIdx, G.driverIdx, G.trackIdx], [3, 1, idx("spa")]);
+    G.raceWeather = "rain";   // the drive's own change
+    G.openRaceSettings("select");
+    assert.equal(G.raceWeather, "dry", "the next sheet on this circuit stages itself");
+    G.timeTrial = false;
+    assert.equal(open("spa", false), 3, "a GP's own distance, not the test drive's 4");
+  } finally {
+    G.timeTrial = false;
+    for (const [k, v] of was) if (v === null) G.store.rawDel(k); else G.store.set(k, v);
+  }
+});
+
 test("a second RaceSettings.create on a fresh DOM builds its own ERS SECTOR rows (#11383 P3)", () => {
   // The rows were a module-level array, so the second create()'s ensureErsRows returned early and painted the
   // FIRST sheet's rows, detached from the second DOM. mini-dom does not parse innerHTML: the row's constant

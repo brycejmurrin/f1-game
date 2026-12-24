@@ -18,7 +18,10 @@ const RealReplay = (function () {
   const fmtLap = (t) => Dom.fmtLap(+t, "—", 3, true);
   const REEL_KINDS = { pass: 1, out: 1, sc: 1, ending: 1, green: 1, fastest: 1, pit: 1 };
   const REEL_PIT_TOP = 8;   // a stop makes the reel only for the top classified drivers
-  const KEY_SPEED_UP = "Equal", KEY_SPEED_DOWN = "Minus", KEY_NEXT = "Period", KEY_PREV = "Comma", KEY_SKIP = "KeyN";
+  const KEY_SKIP = "KeyN", KEY_CONTROLS = Object.freeze({ Equal: "faster", Minus: "slower", Period: "ahead", Comma: "behind", Space: "play" });
+
+  // The same controls on a standard gamepad: A, the D-pad and LB / RB (js/input/input.js replayPadPoll sends the button).
+  const PAD_CONTROLS = Object.freeze({ ok: "play", 12: "faster", 13: "slower", 14: "prev", 15: "next", 4: "behind", 5: "ahead" });
 
   // ── Frame fit (pure): OpenF1's x/y onto the circuit's centreline ─────────
   // The feed's frame is track-local metres with an unknown origin, rotation and
@@ -514,7 +517,7 @@ const RealReplay = (function () {
         paused: () => !!(run && run.paused),
       });
       run.onKey = (e) => onKey(e);
-      try { window.addEventListener("keydown", run.onKey, true); } catch (e) { /* no window: a VM */ }
+      try { window.addEventListener("keydown", run.onKey, true); Input.setReplayPad(onPad); } catch (e) { /* no window: a VM */ }
       pose();
       if (transport) transport.start();
       Log.info("game", "RealReplay.start T=" + T.toFixed(1) + " cars=" + [...cars.values()].filter((f) => f.tr).length + " reel=" + (reel ? reel.length : 0) + " follow=" + (follow ? follow.code : "-"));
@@ -525,7 +528,7 @@ const RealReplay = (function () {
       if (!run) return;
       captionGeneration++;
       if (transport) transport.stop();
-      try { if (run.onKey) window.removeEventListener("keydown", run.onKey, true); } catch (e) { /* no window */ }
+      try { if (run.onKey) window.removeEventListener("keydown", run.onKey, true); Input.setReplayPad(null); } catch (e) { /* no window */ }
       if (bc) bc.stop();
       if (G.raceRadio && G.raceRadio.setWatching) G.raceRadio.setWatching(null);
       if (G.setCamMode && run.savedCamera != null) G.setCamMode(run.savedCamera, { persist: false, owner: run.cameraOwner, release: true });
@@ -759,16 +762,27 @@ const RealReplay = (function () {
         (tag === "BUTTON" || tag === "SUMMARY" || (tag === "INPUT" && t.type === "range"));
       if (ctl ? (e.code === "Space" || e.code === "Enter" || e.code === "NumpadEnter")
           : (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON")) return;
-      let used = true;
-      if (e.code === KEY_NEXT || e.code === KEY_PREV) {
-        if (follow(e.code === KEY_NEXT ? -1 : 1) !== null && bc) bc.manual();
-      }
-      else if (e.code === KEY_SPEED_UP) stepSpeed(+1);
-      else if (e.code === KEY_SPEED_DOWN) stepSpeed(-1);
-      else if (e.code === KEY_SKIP && onReel()) skip();
-      else if (e.code === "Space") setPaused(!run.paused);
-      else used = false;
-      if (used) { e.preventDefault(); e.stopPropagation(); if (G.announce && e.code !== KEY_SKIP) G.announce(followCode() + " · " + run.speed + "×", 1.2, "info"); }
+      if (e.code === KEY_SKIP && onReel()) skip();
+      else if (!Object.hasOwn(KEY_CONTROLS, e.code)) return;
+      else control(KEY_CONTROLS[e.code]);
+      e.preventDefault(); e.stopPropagation();
+    }
+    /** One replay control, from a key or a gamepad: driver, speed or play/pause, and the card that says the new state. */
+    function control(id) {
+      if (id === "ahead" || id === "behind") { if (follow(id === "ahead" ? -1 : 1) !== null && bc) bc.manual(); }
+      else if (id === "faster" || id === "slower") stepSpeed(id === "faster" ? 1 : -1);
+      else setPaused(!run.paused);
+      if (G.announce) G.announce(followCode() + " · " + run.speed + "×", 1.2, "info");
+    }
+    /** A gamepad press during the replay (#14759), true when it was one of PAD_CONTROLS and is taken. NEXT in
+     *  HIGHLIGHTS skips as the N key does; elsewhere PREV / NEXT step the race events as the bar's buttons do. */
+    function onPad(button) {
+      if (!run || run.finished || G.state !== "race" || G.paused || photoState.mode || !Object.hasOwn(PAD_CONTROLS, button)) return false;
+      const id = PAD_CONTROLS[button];
+      if (id === "next" && onReel()) skip();
+      else if (id === "next" || id === "prev") eventStep(id === "next" ? 1 : -1);
+      else control(id);
+      return true;
     }
 
     // The code the viewer knows the followed car by: a seat car can wear another driver

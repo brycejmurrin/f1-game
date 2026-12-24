@@ -80,6 +80,7 @@
     // Racing-arc fractions: turns[3/7] - offset / built total 5773.466172 m (#14130 Lesmo 2 R65);
     // use the built lap, not path.len or control-index width-zone fractions.
     sectors: [0.26534296, 0.58046067],
+    otDetectFrac: 0.828,   // OVERTAKE detection line, FIA 2026 map: entry T11 (#14782)
     // T3 is on the Curva Grande sweep, past the Rettifilo exit kink at 0.1288.
     // T7 is Lesmo 2 (the R65 fillet apex at 0.4321, #14130); it read 0.3827, the second
     // apex of Lesmo 1, until 2026-10-04 — board 7 stood on Lesmo 1's exit.

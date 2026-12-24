@@ -88,7 +88,7 @@
     // sectors/turns: sector splits + turn apexes as RACING-LAP
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
-    sectors: [0.2899,  0.6219],   // timing lines snapped onto straights, |k| < 0.0035 (was [0.3, 0.62])
+    sectors: [0.2733, 0.5512],   // FIA 2026 event-map lines on the built lap (#14782)
     // Seated on the built centreline's curvature peaks (tools/track/corner-frames.cjs, #6922): T1 0.0525 -> 0.0496;
     // T3-T5 the right-hand peaks 0.0876 / 0.0960 / 0.1166 (were 0.0918 / 0.0968 / 0.1123); T7 0.2964, T8 0.3344,
     // T10 0.3666, T11 0.4439, T12 0.4961. T2 stays at its OpenF1 position 0.0696: it is the exit of T1's one long

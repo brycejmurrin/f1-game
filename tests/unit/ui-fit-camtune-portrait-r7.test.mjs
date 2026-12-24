@@ -59,6 +59,13 @@ test("camera preset chips and copy-all keep the --tap-paint floor", () => {
   assert.equal(decl(rules, "#camtune-inner #ct-copy-all-btn", "min-height"), "var(--tap-paint)");
 });
 
+test("desktop camera presets are sized from their words, so the row wraps (#14740)", () => {
+  const sel = "body.desktop #camtune-inner:not([data-rail=\"on\"]) #ct-presets > .opt-btn";
+  assert.equal(decl(rules, sel, "flex"), "1 0 auto",
+    "a zero basis or a shrink squeezes the words out of the buttons beside the long label");
+  assert.equal(decl(rules, ".lt-preview-row .opt-btn", "flex"), "1 1 0", "the lighting tuner row keeps its even chips");
+});
+
 test("r7 preview placement stays camera-only (no lighting-inner retarget in the block)", () => {
   const m = css.match(/UI Fit r7: camera tuner rail-off portrait[\s\S]*?(?=\/\* -{6,} UI Fit r6)/);
   assert.ok(m, "r7 block present before the r6 lighting block");

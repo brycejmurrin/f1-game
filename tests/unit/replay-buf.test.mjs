@@ -569,7 +569,7 @@ test("one car's teleport (RECOVER / rescue) snaps without clearing; fast or stal
   assert.ok(Math.abs(api.at(t2 - 0.5).cars[0].px - (x0 + 45)) < 1e-3, "a stalled sample gap at speed blends");
 });
 
-async function bootSoloRaceForScrubAudio() {
+async function bootSoloRaceForScrubAudio(trapMore) {
   let fa = null, rb = null, photoState = null;
   // The game's ring is a closure handle, never a G member (1a-F3): catch the instance ReplayBuf.create hands game.js.
   const trapCreate = (sb) => {
@@ -580,7 +580,7 @@ async function bootSoloRaceForScrubAudio() {
     Object.defineProperty(sb, "Photomode", { configurable: true, enumerable: true, get: () => pm,
       set: (v) => { pm = Object.assign({}, v, { createState: (...a) => (photoState = v.createState(...a)) }); } });
   };
-  const g = await createGame({ carMeshes: false, storage: { sound: true }, onSandbox: (sb) => { fa = installFakeAudio(sb); trapCreate(sb); } });   // sound ships off (#5977)
+  const g = await createGame({ carMeshes: false, storage: { sound: true }, onSandbox: (sb) => { fa = installFakeAudio(sb); trapCreate(sb); trapMore?.(sb); } });   // sound ships off (#5977)
   const sb = g.sandbox;
   sb.dispatchEvent({ type: "pointerdown", pointerType: "mouse" });
   await vmSettle(() => !sb.GameAudio._stub && !sb.AudioPanel._stub, 4000);
@@ -685,6 +685,53 @@ test("solo pause replay scrub feeds engine and rivals; rpm tracks speed; radio s
     assert.equal(G.paused, false);
     g.step(3);
     assert.equal(sb.GameAudio.debug().engineOn, true, "resume restores live race engine");
+  } finally { g.close(); }
+});
+
+test("paused off the road, a replay lays no marks and throws up no dirt; a recorded slide smokes (#14770)", async () => {
+  let skids = null, smoke = 0, kick = 0;
+  const trap = (sb) => {
+    let sm, pt;
+    Object.defineProperty(sb, "SkidMarks", { configurable: true, enumerable: true, get: () => sm,
+      set: (v) => { sm = Object.assign({}, v, { create: (...a) => (skids = v.create(...a)) }); } });
+    Object.defineProperty(sb, "Particles", { configurable: true, enumerable: true, get: () => pt,
+      set: (v) => { pt = Object.assign({}, v, { tyreSmoke: () => { smoke++; }, kickup: () => { kick++; } }); } });
+  };
+  const { g, G, rb, t0, frameBase } = await bootSoloRaceForScrubAudio(trap);
+  try {
+    let frame = frameBase;
+    const pump = (n) => { for (let i = 0; i < n; i++) g.pumpFrame(t0 + ++frame * 1000 / 60); };
+    g.apex.headless(false);
+    const p = G.player, rival = G.cars.find((c) => c !== p);
+    G.els.pausebtn.onclick();
+    assert.equal(G.paused, true);
+    // The moment of the pause: the player sliding on the grass, a rival with a locked front. The footage has neither.
+    Object.assign(p, { offroad: true, skidIntensity: 0.9 }); rival.wheelLock = 1;
+    const before = skids.count;
+    assert.equal(rb.beginScrub(false), true);
+    rb.apply(rb.window().t1 - 1);
+    assert.ok(p.speed > 10, `anti-vacuity: fast enough to mark (${p.speed})`);
+    smoke = kick = 0;
+    pump(30);
+    assert.equal(p.offroad, false, "the footage is on the road");
+    assert.equal(skids.count, before, "no rubber laid by the replay");
+    assert.equal(kick, 0, "no dirt from the paused car's grass");
+    // Footage that does slide: smoke, still no rubber.
+    const real = rb.window().t1;
+    rb.endScrub();
+    assert.equal(p.offroad, true); assert.equal(p.skidIntensity, 0.9); assert.equal(rival.wheelLock, 1);
+    p.offroad = false; rival.wheelLock = 1;
+    for (let i = 1; i <= 60; i++) rb.sample(real + i / 30, G.cars);
+    G.raceT = real + 2;
+    p.skidIntensity = 0;
+    const laid = skids.count;
+    assert.equal(rb.beginScrub(false), true);
+    rb.apply(real + 0.2); smoke = 0;
+    assert.ok(rival.speed > 10 && !rival.offroad && rival.wheelLock > 0.9, `anti-vacuity: the rival would mark (${rival.speed})`);
+    pump(30);
+    assert.ok(smoke > 0, "the recorded slide smokes");
+    assert.equal(skids.count, laid, "a recorded slide is not laid again");
+    rb.endScrub();
   } finally { g.close(); }
 });
 
@@ -964,7 +1011,7 @@ test("frame controls use adjacent recorded samples across gaps, discontinuities 
   assert.deepEqual(field[0], before, "live pose and absent interpolation fields are restored exactly");
 });
 
-test("a scrub exposes the recorded surface and slide without writing them on the live car (#14648)", () => {
+test("a scrub exposes the recorded surface and slide, and the live car gets its own back (#14648)", () => {
   const R = boot(), field = cars(2);
   const G = { cars: field, player: field[0], raceTime: 0, paused: true };
   const api = R.create(G);
@@ -982,10 +1029,41 @@ test("a scrub exposes the recorded surface and slide without writing them on the
   api.apply(40 / R.HZ);
   assert.equal(R.audioPose(field[0]).offroad, 0);
   assert.equal(R.audioPose(field[0]).skidIntensity, 1);
-  assert.equal(field[0].skidIntensity, 0, "the live car keeps its own slide");
-  assert.equal(field[0].offroad, false);
   api.endScrub();
+  assert.equal(field[0].skidIntensity, 0, "the live car has its own slide back");
+  assert.equal(field[0].offroad, false);
   assert.equal(R.audioPose(field[0]), undefined, "released on exit");
+});
+
+test("a scrub gives the effects and cameras the recorded slide, lock, slip, acceleration and boost (#14770)", () => {
+  const R = boot(), field = cars(2), api = R.create({ cars: field, player: field[0], netPlay: { active: () => false } });
+  const early = { offroad: false, skidIntensity: 0.8, wheelLock: 0.6, vLat: -6, axEstSm: 5, deploying: true };
+  const late = { offroad: false, skidIntensity: 0, wheelLock: 0, vLat: 0, axEstSm: 0, deploying: false };
+  for (let i = 0; i < 60; i++) { Object.assign(field[0], i < 30 ? early : late); api.sample(i / R.HZ, field); }
+  // Paused off the road, sliding the other way, boost on. Car 1 never had the fields.
+  Object.assign(field[0], { offroad: true, skidIntensity: 0.5, wheelLock: 0.9, vLat: 12.345, axEstSm: -33.3, deploying: true });
+  const paused = { ...field[0] }, rival = { ...field[1] };
+  assert.equal(api.beginScrub(false), true);
+  api.apply(10 / R.HZ);
+  assert.equal(field[0].offroad, false);
+  assert.equal(field[0].deploying, true, "boost on in the first half");
+  for (const [k, tol] of [["skidIntensity", 0.005], ["wheelLock", 0.005], ["vLat", 0.15], ["axEstSm", 0.2]])
+    assert.ok(Math.abs(field[0][k] - early[k]) < tol, `${k} ${field[0][k]} recorded ${early[k]}`);
+  api.apply(50 / R.HZ);
+  for (const k of Object.keys(late)) assert.equal(field[0][k], late[k], `${k} is exactly at rest in the second half`);
+  const mid = api.at(29.5 / R.HZ).cars[0];
+  assert.ok(mid.vLat < -2 && mid.vLat > -4, `slip blends between samples (${mid.vLat})`);
+  api.endScrub();
+  assert.deepEqual(field[0], paused, "the paused values come back bit-exactly");
+  assert.deepEqual(field[1], rival);
+});
+
+test("signed cues clamp at their range, keep their sign and read 0 for a missing or bad value (#14770)", () => {
+  const R = boot(), field = cars(1), api = R.create({ cars: field });
+  const at = (vLat, axEstSm, i) => { Object.assign(field[0], { vLat, axEstSm }); api.sample(i / R.HZ, field); return api.at(i / R.HZ).cars[0]; };
+  let row = at(500, -500, 0); assert.equal(row.vLat, 40); assert.equal(row.axEstSm, -60);
+  row = at(-40, 60, 1); assert.equal(row.vLat, -40); assert.equal(row.axEstSm, 60);
+  row = at(undefined, NaN, 2); assert.equal(row.vLat, 0); assert.equal(row.axEstSm, 0);
 });
 
 test("ring byte accounting includes Float64 timestamps and separates fixed typed-array state", () => {
@@ -995,7 +1073,7 @@ test("ring byte accounting includes Float64 timestamps and separates fixed typed
   allocations.length = 0;   // mat4.js allocates pooled buffers at eval — not part of the ring
   const G = { cars: cars(24), raceTime: 0 };
   const r = R.create(G); r.reset(G.cars);
-  assert.equal(R.frameBytes(24), 8 + 24 * (10 * 4 + 7 + 1) + 1, "timestamp + 10 floats + 6 cue bytes + the stop byte + status per car + break");
+  assert.equal(R.frameBytes(24), 8 + 24 * (10 * 4 + 9 + 1) + 1, "timestamp + 10 floats + 8 cue bytes + the stop byte + status per car + break");
   assert.ok(R.capacityFor(24) === R.MAX_FRAMES, "the cue lane must not shorten the 24-car window (#5030)");
   const info = r.window();
   const capacity = R.capacityFor(24);

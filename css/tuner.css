@@ -1391,13 +1391,13 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
 #camtune-inner[data-rail="off"] #ct-rows {
   min-width: 0;
 }
-#camtune-inner [id^="ct-preset-"] {
-  min-width: var(--tap-paint);
-}
+#camtune-inner [id^="ct-preset-"] { min-width: var(--tap-paint); }
+/* Mouse only (touch chips floor at 44 px): word-sized so the row wraps; a zero basis
+   beside the long label squeezed the presets under their words (#14740). */
+body.desktop #camtune-inner:not([data-rail="on"]) #ct-presets > .opt-btn { flex: 1 0 auto; }
 #camtune-inner #ct-copy-all-btn {
   min-height: var(--tap-paint);
 }
-
 
 /* ---------- UI Fit r6: lighting tuner compact tap floor (#lighting only) ----------
    Foot tap-paint floors folded into the shared :is(#lighting-inner, #camtune-inner)

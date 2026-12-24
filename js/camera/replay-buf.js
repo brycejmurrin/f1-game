@@ -1,6 +1,6 @@
 /* Solo instant replay keeps 20 s of field poses at 30 Hz in a bounded RAM ring.
  * Breaks and teleports snap to a recorded sample and cut the playback camera.
- * Auxiliary bytes carry aero, pedals, brake heat, pit-stop progress, surface and slide.
+ * Auxiliary bytes carry aero, pedals, brake heat, slide, wheel lock, slip, acceleration and pit-stop progress.
  * Scrubbing leaves network authority, classification and saved ghosts alone. */
 "use strict";
 const ReplayBuf = (function () {
@@ -9,13 +9,13 @@ const ReplayBuf = (function () {
   const scrubPoseByCar = new WeakMap();
   function audioRetired(car) {
     const row = audioPose(car);
-    return row ? !!(row.status & 1) : !!car.retired;
+    return row ? !!(row.status & RETIRED) : !!car.retired;
   }
   /** The replayed stop's progress (PitLane.stopAnim's u, 0..1) for a car a scrub shows in its box; -1 otherwise. */
   function boxU(car) {
     return audioPose(car)?.box ?? -1;
   }
-  /** The replayed pose row behind a car a scrub shows (audio reads `offroad` and `skidIntensity`); undefined otherwise. */
+  /** The replayed pose row behind a car a scrub shows; undefined otherwise (a row means "this car is replayed"). */
   function audioPose(car) {
     const entry = scrubPoseByCar.get(car);
     if (!entry || entry.owner.valid(car, entry.slot)) return entry;
@@ -25,9 +25,20 @@ const ReplayBuf = (function () {
   const WINDOW_S = 20;
   const MAX_FRAMES = HZ * WINDOW_S;           // 600
   const FLOATS = 10;                          // s, x, yaw, speed, px, py, pz, steer, yawVis, steerVis
-  const AUX = ["aeroX", "brakeHeat", "throttleDemand", "brakeDemand",   // 0..1 render cues, one byte each
-    "offroad", "skidIntensity"];              // audio only: read through audioPose, never put on the live car
-  const BOX = AUX.length, AUXN = BOX + 1;   // + one byte: 0 not in its pit box, else 1 + stopAnim u * 254
+  // 0..1 render, effect and audio cues, one byte each.
+  const AUX = ["aeroX", "brakeHeat", "throttleDemand", "brakeDemand", "skidIntensity", "wheelLock"];
+  // Signed cues, one byte each: square-root coded, so 0 is exact and the steps are finest around it.
+  const SIGNED = ["vLat", "axEstSm"], SIGNED_MAX = [40, 60];   // m/s (the sim's own slip clamp), m/s²
+  const BOX = AUX.length + SIGNED.length, AUXN = BOX + 1;   // + one byte: 0 not in its pit box, else 1 + stopAnim u * 254
+  const RETIRED = 1, FINISHED = 2, DEPLOYING = 4, OFFROAD = 8;   // status bits: a flag costs no byte
+  function signedByte(v, max) {
+    if (!Number.isFinite(v)) return 128;
+    return 128 + Math.sign(v) * Math.round(Math.sqrt(Math.min(1, Math.abs(v) / max)) * 127);
+  }
+  function signedValue(b, max) {
+    const q = (b - 128) / 127;
+    return q * Math.abs(q) * max;
+  }
   const MAX_CARS = 24;                         // MY TEAM / LEGENDS grids run 23-24 cars
   const MAX_BYTES = 720 * 1024;               // ring typed-array cap; fixed scratch/status reported separately
   const TAG_CAP = 64;
@@ -173,9 +184,10 @@ const ReplayBuf = (function () {
       data[o + 9] = poseValue(c.steerVis, po, 9);
       const q = slot * AUXN;
       for (let k = 0; k < AUX.length; k++) aux[q + k] = Math.round(clamp(+c[AUX[k]] || 0, 0, 1) * 255);
+      for (let k = 0; k < SIGNED.length; k++) aux[q + AUX.length + k] = signedByte(c[SIGNED[k]], SIGNED_MAX[k]);
       const stop = c.pitState === "box" ? (G.pits && G.pits.stopAnim ? G.pits.stopAnim(c).u : 0) : -1;
       aux[q + BOX] = stop >= 0 ? 1 + Math.round(clamp(stop, 0, 1) * 254) : 0;
-      status[slot] = (c.retired ? 1 : 0) | (c.finished ? 2 : 0);
+      status[slot] = (c.retired ? RETIRED : 0) | (c.finished ? FINISHED : 0) | (c.deploying ? DEPLOYING : 0) | (c.offroad ? OFFROAD : 0);
     }
     function readCar(out, frame, i) {
       const o = (frame * nCars + i) * FLOATS;
@@ -204,8 +216,8 @@ const ReplayBuf = (function () {
         const st = status[first + i];
         const prev = prevStatus[i];
         // Independent: a retire and a finish in one slot (0→3) tag both.
-        if ((st & 1) && !(prev & 1)) pushTag("retirement", raceT, i);
-        if ((st & 2) && !(prev & 2)) pushTag("chequered", raceT, i);
+        if ((st & RETIRED) && !(prev & RETIRED)) pushTag("retirement", raceT, i);
+        if ((st & FINISHED) && !(prev & FINISHED)) pushTag("chequered", raceT, i);
         prevStatus[i] = st;
       }
       if (count < cap) count++;
@@ -278,8 +290,13 @@ const ReplayBuf = (function () {
         row.px = _o[4]; row.py = _o[5]; row.pz = _o[6]; row.steer = _o[7]; row.yawVis = _o[8];
         row.steerVis = _o[9];
         row.status = st;
+        row.deploying = !!(st & DEPLOYING); row.offroad = st & OFFROAD ? 1 : 0;
         const qa = (i0 * nCars + c) * AUXN, qb = (i1 * nCars + c) * AUXN, ua = snap ? snapU : u;
         for (let k = 0; k < AUX.length; k++) row[AUX[k]] = (aux[qa + k] + (aux[qb + k] - aux[qa + k]) * ua) / 255;
+        for (let k = 0; k < SIGNED.length; k++) {
+          const m = SIGNED_MAX[k], va = signedValue(aux[qa + AUX.length + k], m), vb = signedValue(aux[qb + AUX.length + k], m);
+          row[SIGNED[k]] = va + (vb - va) * ua;
+        }
         // The stop blends only between two in-box samples: across its first or last frame it takes the
         // shown sample's, as status does, so the jacks never flash through a blend with "not in the box".
         const ba = aux[qa + BOX], bb = aux[qb + BOX];
@@ -318,7 +335,10 @@ const ReplayBuf = (function () {
         c.yawVis = p.yawVis;
         c.rPrevS = p.s; c.rPrevX = p.x; c.rPrevPx = p.px; c.rPrevPz = p.pz;
         c.rPrevHead = p.head; c.rPrevYawVis = p.yawVis;
-        for (let k = 0; k < 4; k++) c[AUX[k]] = p[AUX[k]];
+        // What the effects and cameras read: the paused moment's slide, lock or boost must not play over the footage.
+        for (let k = 0; k < AUX.length; k++) c[AUX[k]] = p[AUX[k]];
+        for (let k = 0; k < SIGNED.length; k++) c[SIGNED[k]] = p[SIGNED[k]];
+        c.deploying = p.deploying; c.offroad = !!p.offroad;
         // The recorded stop, not the live one: a car paused in its box replays its lap on its wheels.
         const inBox = p.box >= 0;
         if (inBox) c.pitState = "box"; else if (c.pitState === "box") c.pitState = "none";

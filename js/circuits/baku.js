@@ -62,10 +62,11 @@
     // "2026 Azerbaijan Grand Prix - Competition Notes - Circuit Map, Pit Lane Drawing,
     // Emergency Exits Map and Red Zone"; apexes at built curvature peaks (T9 = the
     // short right kink between the T8 and T10 lefts; T14 = the flat left kink).
-    // sectors: approximate splits, not FIA-sourced. Both are RACING-LAP fractions
+    // sectors and turns are RACING-LAP fractions
     // (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
-    sectors: [0.3, 0.62],
+    sectors: [0.3184, 0.6537],   // FIA 2026 event-map lines on the built lap (#14782)
+    otDetectFrac: 0.678,   // OVERTAKE detection line, FIA 2026 map: 90 m after T16 (#14782)
     turns: [0.0315, 0.0880, 0.2340, 0.2705, 0.3260, 0.3355, 0.4005, 0.4340, 0.4380, 0.4430, 0.4495, 0.4605, 0.5290, 0.5645, 0.6030, 0.6630, 0.6900, 0.7375, 0.7600, 0.8240],
     // Street edge (#7704, research gallery 2026-11-30): grey concrete blocks
     // in long one-colour sponsor wraps (navy, red, maroon), a 3.5 m mesh

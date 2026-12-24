@@ -124,6 +124,7 @@
     // 3.337 km), placed from the official turns below (2026-11-25, #5316
     // CIRC3-05; was [0.32, 0.68], S2 before Tabac).
     sectors: [0.3251, 0.7421],
+    otDetectFrac: 0.3426,   // OVERTAKE detection line, FIA 2026 map: 80 m after T16; SCENERY frame = racing 0.847 (#14782)
     // turns = the OFFICIAL F1 numbering (FIA 2026 Monaco GP circuit map; F1
     // live-timing corner markers, api.multiviewer.app circuits/22/2026,
     // similarity-fitted onto this centreline, rms 5.6 m), each seated on the
