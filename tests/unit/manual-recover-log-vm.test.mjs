@@ -46,6 +46,19 @@ test("RECOVER in the pit lane logs the refusal, not a recovery", () => {
   assert.ok(rows.includes("manual recover refused: pit"), `the refused row, got ${JSON.stringify(rows)}`);
 });
 
+test("free practice: RECOVER after SAVE STARTING POINT still goes to the saved point (#14513 moves it in LEARN drills only)", () => {
+  const p = g.G.player;
+  g.G.practice = true;
+  assert.equal(g.G.coach.mark(), true);
+  const saved = p.prog;
+  g.step(60);
+  assert.ok(p.prog > saved + 10);
+  assert.deepEqual([...pressRecover()], ["manual recover refused: coach retry"]);
+  assert.ok(Math.abs(p.prog - saved) < 5, `${p.prog} vs ${saved}`);
+  g.G.practice = false;
+  g.G.coach.releasePracticeWorlds();
+});
+
 test("RECOVER on track logs the recovery", () => {
   const p = g.G.player;
   assert.ok(p.pitState !== "lane" && p.pitState !== "box", `the player is on track, pitState ${p.pitState}`);

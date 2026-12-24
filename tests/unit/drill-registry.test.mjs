@@ -605,13 +605,13 @@ test("harvest, taper, tyre-heat and wake live cards: the one liveCard chrome und
 const REP_SETUP = { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "real" };
 
 /** One drill on a stub G; `drive(progs, clean)` runs one goal event (live ticks at each prog, then the done tick). */
-function repRig(reps, { id = "rep" } = {}) {
+function repRig(reps, { id = "rep", coach = {} } = {}) {
   const { ctx } = loadCard();
   const log = [], accs = [];
   let summary = { drill: null };
   const player = { prog: 100 };
   const G = { state: "menu", netPlay: { active: () => false }, store: memStore(), player, cars: [player],
-    coach: { practiceGoal: () => "none", setPracticeGoal() {}, retry: () => (log.push("coach.retry"), true) },
+    coach: { practiceGoal: () => "none", setPracticeGoal() {}, retry: () => (log.push("coach.retry"), true), ...coach },
     startRace() {}, quitToMenu() {}, announce: (m) => log.push(["announce", m]) };
   ctx.DrillRegistry.define({ id, lesson: "l", title: "T", goal: "slipstream", setup: REP_SETUP, begin: () => true,
     ...(reps === undefined ? {} : { reps }),
@@ -621,6 +621,7 @@ function repRig(reps, { id = "rep" } = {}) {
   const drills = ctx.DrillRegistry.create(G, { retry: () => (log.push("hooks.retry"), true), setDirtyAir() {},
     insights: () => ({ summary: () => summary }), reopenLesson() {} });
   drills.launch(id);
+  if (coach.mark) drills.begin();   // pins the drill's start
   G.state = "race";
   const drive = (progs, clean = true) => {
     summary = { drill: { mode: "slipstream", done: false } };
@@ -698,6 +699,35 @@ test("reps: default next is the host's retry hook; RETRY mid-set starts a fresh 
   assert.equal(drills.state().rep.i, 2);
   drills.retry();
   assert.deepEqual({ ...drills.state().rep }, { i: 1, n: 3, best: null }, "RETRY drops the banked reps");
+});
+
+test("reps: default next in a drill with a pinned start is that start, not the player's checkpoint (#14513)", () => {
+  const asked = [];
+  const { drive, log } = repRig({ n: 3 }, { coach: { mark: () => ({ own: true }), retry: (o) => (asked.push({ ...o }), true) } });
+  drive([100, 104]);
+  assert.deepEqual(asked, [{ drill: true }]);
+  assert.deepEqual(log, [["announce", "REP 2/3"]], "never hooks.retry, the player's own point");
+});
+
+test("a voided run without reps ends on a NOT SCORED card: no score, no save, RETRY and BACK only (#14513)", () => {
+  const start = { own: true };
+  const { ctx, G, drills, drive, log } = repRig(undefined, { coach: { mark: () => start, retry: () => (start.own = true) } });
+  const $ = (id) => ctx.document.getElementById(id);
+  start.own = false;   // a REWIND, or a saved starting point
+  assert.equal(drive([100, 130]), null);
+  assert.deepEqual([drills.state().voided, drills.state().result, drills.state().attempt, drills.lastResult()], [true, null, 0, null]);
+  assert.ok(drills.active().result, "the race is held as under a medal card (game.js reads active().result)");
+  assert.equal($("drill-card-medal").textContent, "NOT SCORED");
+  ctx.DrillCard.refresh({ value: 9, unit: "m", medal: "gold", verdict: "an earlier run" });   // Racing Lines' answer, after a void
+  assert.equal($("drill-card-medal").textContent, "NOT SCORED", "a re-scored earlier run does not repaint this card");
+  assert.deepEqual([...$("drill-card-actions").children].map(b => b.id), ["drill-card-retry", "drill-card-back"]);
+  assert.equal(G.store.get("learnMedals.v1"), undefined);
+  assert.deepEqual(log, [], "no banner: the card says it");
+  assert.equal(drills.tick(), null, "a voided finish is handled once");
+  $("drill-card-retry").click();
+  assert.equal(ctx.DrillCard.open(), false);
+  assert.equal(!!drills.state().voided, false);
+  assert.equal(drive([100, 130]).medal, "gold", "the full run after RETRY is scored");
 });
 
 test("reps: a next() that cannot re-arm settles the reps banked so far", () => {

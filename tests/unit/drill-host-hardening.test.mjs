@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { cssRules } from "../helpers/css-rules.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 
 const src = rel => readFileSync(absSrc(rel), "utf8");
@@ -672,10 +673,11 @@ test("#12622: the torque, grip, telemetry and rain live cards are DrillCard.live
   const { ctx } = load(files, { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} },
     PhysicsConsts: {}, AppearanceOpts: { speed: (k) => Math.round(k), units: () => "kmh" } });
   ctx.document.createElement = dom;
+  const css = cssRules(src("css/overlays.css"));
   const roots = [];
   ctx.document.body.append = (r) => roots.push(r);
   const kids = (n) => n.children.flatMap((c) => [c, ...kids(c)]);
-  for (const [id, name, retries] of [["torque", "torque", true], ["grip", "grip", true], ["telemetry", "telemetry", false], ["rain", "rain", false]]) {
+  for (const [id, name] of [["torque", "torque"], ["grip", "grip"], ["telemetry", "telemetry"], ["rain", "rain"]]) {
     let retried = 0;
     const port = { retry: () => retried++, rerun() {}, variant: () => null, physState: () => null };
     const d = ctx.DrillRegistry.get(id);
@@ -693,8 +695,14 @@ test("#12622: the torque, grip, telemetry and rain live cards are DrillCard.live
       assert.equal(task.id, "learn-grip-task");
     } else assert.equal(canvas, undefined, id + ": a text-only card drops the chrome's canvas");
     const retry = all.find((n) => n.id === "learn-" + name + "-retry");
-    assert.equal(!!retry, retries, id + ": RETRY " + (retries ? "placed" : "not placed"));
-    if (retry) { assert.equal(retry.textContent, "RETRY"); retry.click(); assert.equal(retried, 1, id + ": RETRY calls port.retry"); }
+    assert.equal(retry?.textContent, "RETRY", id + ": RETRY placed (#14513: telemetry and rain too)");
+    retry.click();
+    assert.equal(retried, 1, id + ": RETRY calls port.retry");
+    // The card leaves input to the HUD (pointer-events: none), so its buttons need the rule that takes the tap back (#14513).
+    const styled = (sel, prop) => css.find((r) => !r.context.some((c) => c.startsWith("@media")) && r.selector.split(/,\s*/).includes(sel) && r.decls.has(prop))?.decls.get(prop);
+    const button = id === "grip" ? "#learn-grip-guide button" : "#learn-" + name + "-retry";
+    assert.deepEqual([styled(button, "pointer-events"), styled(button, "min-height")], ["auto", "var(--tap)"], id + ": RETRY is tappable");
+    assert.deepEqual([styled("#" + root.id, "position"), styled("#" + root.id, "pointer-events")], ["fixed", "none"], id + ": the shared card layout");
     g.remove();
     assert.equal(root.removed, true, id + ": remove() takes the card off the body");
   }
