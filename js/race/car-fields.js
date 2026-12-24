@@ -336,11 +336,12 @@ const CarFields = (function () {
     // (js/race/flying-start.js, human=false for ~3 s) would otherwise hand the wheel to the AI for the session.
     KEEP_FORWARD: Object.freeze(["penalty", "cuts", "cutWarn", "hits", "wallHits", "hitSev", "human", "local", "isPlayer"]),
     // THE REPLAY POSE (#7397 D3 A): the fields a pause scrub (js/camera/replay-buf.js) overwrites on a live car and
-    // puts back on resume — placement, its render-interpolation anchors, the pit-box flag and the 0..1 render cues
-    // the ring stores as bytes. One schema: replay-buf's snapLive/restoreLive read this list, nothing else.
+    // puts back on resume — placement, its render-interpolation anchors, the pit-box flag and the render, effect
+    // and camera cues the ring stores as bytes or status bits. One schema: replay-buf's snapLive/restoreLive read this list, nothing else.
     POSE: Object.freeze(["pitState", "s", "x", "head", "speed", "px", "py", "pz", "steer", "yawVis", "steerVis", "_whlVis",
       "rPrevS", "rPrevX", "rPrevPx", "rPrevPz", "rPrevHead", "rPrevYawVis",
-      "aeroX", "brakeHeat", "throttleDemand", "brakeDemand"]),
+      "aeroX", "brakeHeat", "throttleDemand", "brakeDemand",
+      "skidIntensity", "wheelLock", "vLat", "axEstSm", "deploying", "offroad"]),
   });
 
   /** Give car `c` every late-added field as `undefined` (a no-op for one it already has). Returns `c`.

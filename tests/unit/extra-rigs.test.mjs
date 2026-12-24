@@ -122,6 +122,30 @@ test("ExtraRigs.pickRival: RIVAL LOCK picks the same rival at OVERALL SPEED 0.46
   }
 });
 
+test("RIVAL in an instant replay takes the order from the footage, not the paused race (#14770)", () => {
+  const L = 1000, track = { total: L, pit: { side: 1 }, def: {} };
+  const shot = (playerS, rivalS, { playerProg, rivalProg, status = 0, live = {} }) => {
+    const { ExtraRigs, ctx } = loadExtraRigs();
+    const player = { s: playerS, prog: playerProg, x: 0, speed: 50 }, rival = { s: rivalS, prog: rivalProg, x: 0, speed: 50, ...live };
+    const rows = new Map([[player, { status: 0 }], [rival, { status }]]);
+    ctx.ReplayBuf = { audioPose: (c) => rows.get(c) };
+    const picked = ExtraRigs.pickRival([player, rival], player, L), eye = [0, 0, 0], tgt = [0, 0, 0];
+    if (picked) ExtraRigs.solve("rival", track, playerS, 0, 50, 0, { rival: picked, playerProg, att: player, replayL: L }, eye, tgt);
+    return { hit: picked === rival, eyeX: eye[0] };
+  };
+  // Live: the player has passed (prog ahead). In the footage the player still trails, 20 m back.
+  assert.deepEqual(shot(480, 500, { playerProg: 2700, rivalProg: 2680 }), { hit: true, eyeX: 470 });
+  assert.deepEqual(shot(500, 480, { playerProg: 2680, rivalProg: 2700 }), { hit: true, eyeX: 470 });
+  // Across the start line, both ways round.
+  assert.deepEqual(shot(990, 10, { playerProg: 3020, rivalProg: 3000 }), { hit: true, eyeX: 980 });
+  assert.deepEqual(shot(10, 990, { playerProg: 3000, rivalProg: 3020 }), { hit: true, eyeX: 980 });
+  // A backmarker a lap down is alongside on the road, never the rival.
+  assert.equal(shot(480, 500, { playerProg: 3700, rivalProg: 2690 }).hit, false);
+  // Retired since the footage: still racing in it. Retired in the footage: out.
+  assert.equal(shot(480, 500, { playerProg: 2700, rivalProg: 2680, live: { retired: true } }).hit, true);
+  assert.equal(shot(480, 500, { playerProg: 2700, rivalProg: 2680, status: 1 }).hit, false);
+});
+
 test("ExtraRigs.solve returns finite eye/tgt/fov for rival, pitwall, drone", () => {
   const { ExtraRigs } = loadExtraRigs();
   const track = { total: 1000, pit: { side: 1 }, def: {} };

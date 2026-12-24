@@ -1917,7 +1917,7 @@ const _bankScratchCam = { dy: 0, roll: 0 };
 // Pooled camVantage extras + damp anchors — vantage() reads synchronously, keeps no reference.
 const _vantCarPos = [0, 0];
 const _vantExtra = { bankDy: 0, deploy: false, slipLat: 0, att: null, carPos: null, carHead: 0, reduceMotion: false,
-  rival: null, playerProg: 0, snap: false, frameSubject: false };
+  rival: null, playerProg: 0, replayL: 0, snap: false, frameSubject: false };
 const _camAP = [0, 0, 0], _camAN = [0, 0, 0];
 // TV with the director's dbgCam: applyFreeCam overwrites the rig, so hold the drawn pose, no discarded solve (#7678).
 const _tvHold = { eye: [0, 0, 0], tgt: [0, 0, 0], fov: 0, fovBoost: 0, cut: false }, _povExtra = { att: null, noLook: true, reduceMotion: true, dt: 0, bankDy: 0, carPos: null, carHead: 0 }, _povCarPos = [0, 0];
@@ -2444,13 +2444,14 @@ function snapGameCam(paint) {
   if (typeof Scopes !== "undefined") Scopes.exit("camera-mode", { why: "cut", mode, snap: true, track });   // a snap is a CUT: no hang, speed-FOV kick, glance or latched look-back carries over
   const watch = realRace.isWatch();
   const cameraSpeed = (watch ? realRace.replay?.cameraSpeed(player) : undefined) ?? (player.speed || 0);
+  const replayL = replayBuf.isScrubbing() ? track.total : 0;
   const v = camVantage(mode, cp.s, cp.x, cameraSpeed, 0, {
     bankDy: bankCam ? bankCam.dy : 0, deploy: player.deploying, slipLat: player.vLat || 0, att: player,
     // Same car pose the live rig uses. Without it snapCam() silently fell back to
     // the road-frame framing, so the snapped view disagreed with the live one —
     // which the comment above says they must not do.
     carPos: cp.carPos && cp.carPos.slice(), carHead: cp.carHead,
-    rival: (typeof ExtraRigs !== "undefined") ? ExtraRigs.pickRival(cars, player) : null,
+    rival: (typeof ExtraRigs !== "undefined") ? ExtraRigs.pickRival(cars, player, replayL) : null, replayL,
     playerProg: player.prog || 0,
     snap: true, reduceMotion: camComfort(), frameSubject: watch,
   });
@@ -7555,7 +7556,7 @@ function render(dt) {
         clamp(cameraSpeed / vTop(), 0, 1));
     }
     if (typeof ExtraRigs !== "undefined") {
-      _vantExtra.rival = (mode === "rival") ? ExtraRigs.pickRival(cars, player) : null;
+      _vantExtra.replayL = replayBuf.isScrubbing() ? track.total : 0; _vantExtra.rival = (mode === "rival") ? ExtraRigs.pickRival(cars, player, _vantExtra.replayL) : null;
       _vantExtra.playerProg = player.prog || 0;
       _vantExtra.snap = false;
     }
@@ -8073,7 +8074,7 @@ function render(dt) {
     const _ba = bodyAttitude.update(c, tmpP[1], dt, (c.speed || 0) * smp2.t[1], aeroDfMult(c) * _vF * _vF, _vF);
     const _baPitch = _ba.pitch, _baRoll = _ba.roll, _baHeave = _ba.heave;
     if (!FieldLod.on) shadowPass.pushCaster(_groundMat, c.team, c);   // blob now; sun / lamp caster next frame
-    carFx.marks(c, _groundMat, fxDt, state);   // AI lock-up marks persist: laid BEFORE the frustum cull (#4669)
+    if (!replayBuf.isScrubbing()) carFx.marks(c, _groundMat, fxDt, state);   // AI lock-up marks persist: laid BEFORE the frustum cull (#4669)
     const _lodD2 = FieldLod.d2(tmpP, camEye, c.isPlayer), _lod = FieldLod.tier(_lodD2, fovY, c);   // rival LOD by projected size: camera distance x lens, with hysteresis (js/car/field-lod.js)
     if (c === hazeAnchor) poseBody(_baPitch, _baRoll, _baHeave, c);
     if (c === hazeAnchor) haze.mark(c, tmpMat);   // world state: an off-screen anchor still refreshes the plume (#4751)
@@ -8101,7 +8102,7 @@ function render(dt) {
     // anchor and the particle emitters below. After the body draw, in cockpit view
     // (CAM_MODES[3], the shipped default) the player laid no mark and emitted no
     // smoke/sparks/kickup/spray. Camera-independent: none of these is a draw.
-    if (c.isPlayer && state === "race") {
+    if (c.isPlayer && state === "race" && !replayBuf.isScrubbing()) {   // a replay lays no rubber (#14770)
       const skid = c.skidIntensity || 0;
       skids.stamp(_groundMat, (skid > 0.25 || c.offroad) && c.speed > 10, fxDt);
     }

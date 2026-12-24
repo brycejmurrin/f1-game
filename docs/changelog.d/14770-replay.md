@@ -1,0 +1,1 @@
+Fixed: INSTANT REPLAY no longer lays new tyre marks on the track or smokes from the moment you paused; slides, lock-ups and boost zoom now follow the footage, and the RIVAL camera frames the right car (#14770).
