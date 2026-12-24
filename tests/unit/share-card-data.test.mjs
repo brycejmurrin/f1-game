@@ -13,6 +13,7 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 function boot() {
   const ctx = vm.createContext({ Object, Array, String, Number, JSON, Math, isFinite });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/share-code.js"), "utf8"), ctx, { filename: absSrc("js/ui/share-code.js") });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/results-story.js"), "utf8"), ctx, { filename: absSrc("js/ui/results-story.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/share/share-card-data.js"), "utf8"), ctx, { filename: absSrc("js/share/share-card-data.js") });
   return ctx;
 }
@@ -147,6 +148,18 @@ test("a late retirement keeps its classified podium place and points on the expo
     [1, "WIN", "+25 PTS"], [2, "TWO", "DNF · +18 PTS"], [3, "YOU", "DNF"],
   ]);
   assert.equal(data.fromRace(order).rows[1].value, "DNF");
+});
+
+test("a LAST OUT elimination exports as the place it earned, a real retirement still reads DNF (#14562)", () => {
+  const data = load();
+  const order = [car("WIN"), car("YOU", { isPlayer: true, retired: true, dnf: "eliminated", classified: true }),
+    car("CCC", { retired: true, dnf: "engine", classified: true })];
+  // The sheet passes its own dnfOf; without one the card reads the car.
+  for (const dnfOf of [undefined, (c) => c.retired ? c.dnf : null]) {
+    assert.deepEqual(plain(data.fromRace(order, { dnfOf, points: POINTS, fastestLap: "you" }).rows.map((r) => [r.pos, r.code, r.value])),
+      [[1, "WIN", "+25 PTS"], [2, "YOU", "+18 PTS"], [3, "CCC", "DNF · +15 PTS"]]);
+    assert.deepEqual(plain(data.fromRace(order, { dnfOf }).rows.map((r) => r.value)), ["", "", "DNF"]);
+  }
 });
 
 test("fromRace drops a DNF/DSQ car from the podium and labels an out player row", () => {

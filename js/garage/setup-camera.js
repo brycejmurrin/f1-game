@@ -549,11 +549,10 @@ function noteResult(order, meta) {
   let fast = null;
   for (const c of order) if (c && !c.retired && !c.dsq && Number.isFinite(c.best) && c.best > 0 && (!fast || c.best < fast.best)) fast = c;
   const t = typeof Tracks !== "undefined" && Tracks.LIST ? Tracks.LIST[G.trackIdx] : null, night = GarageExperience.isNight(G.raceTimeOfDay, t);
-  pendingHome = { result: GarageArrival.resultKind(pos, !!(pl.retired || pl.dsq), !!(meta && meta.sprint)), pos, at: performance.now(),
-    driver: String(pl.name || pl.code || ""), fastest: fast === pl, wet: /rain|wet|storm/.test(String(G.raceWeather || "")), night,
-    grid: Number.isFinite(pl.gridPos) ? pl.gridPos : null, sprint: !!(meta && meta.sprint),
+  return pendingHome = { result: GarageArrival.resultKind(pos, pl.dsq || pl.retired && !ResultsStory.placeLabel(pl, pl.dnf, 0), meta?.sprint), pos, at: performance.now(),
+    driver: String(pl.name || pl.code || ""), fastest: fast === pl, wet: /rain|wet|storm/.test(G.raceWeather), night,
+    grid: Number.isFinite(pl.gridPos) ? pl.gridPos : null, sprint: !!meta?.sprint,
     scene: { track: t, weather: G.raceWeather || "dry", tod: G.raceTimeOfDay || "default" } };
-  return pendingHome;
 }
 function startHome(from) {
   const p = pendingHome;

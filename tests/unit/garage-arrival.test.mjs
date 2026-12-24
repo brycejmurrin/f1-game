@@ -1685,6 +1685,7 @@ test('endRace notes the result; the next non-pit garage visit plays it once (gat
   const started = [], player = { retired: false };
   const c = vm.createContext({ GarageArrival: Arrival, GarageExperience: Experience, G: { player, store: { get: () => saved } }, endHome() {}, performance: { now: () => now },
     RaceCeremony: { eligible: (_, m) => !m.duel }, LoadingScreen: { isAutomation: () => automation }, arrival: { start: (o) => started.push(o.home) } });
+  vm.runInContext(readFileSync(new URL('../../js/ui/results-story.js', import.meta.url), 'utf8'), c, { filename: absSrc('js/ui/results-story.js') });
   vm.runInContext(src, c, { filename: absSrc('js/garage/setup-camera.js') });
   const note = vm.runInContext('noteResult', c), home = vm.runInContext('startHome', c);
   const order = [{}, player, {}];
@@ -2126,6 +2127,18 @@ test('noteResult carries the race to the way home: driver, fastest lap, wet, nig
   assert.deepEqual([d.fastest, d.wet, d.night], [false, false, false]);
   // #6885 1B (Bryce's pick, 2026-11-28): dusk and dawn light the way home as night, like exteriorPick.
   for (const tod of ['dusk', 'dawn']) { G.raceTimeOfDay = tod; assert.equal(note([rival, player], {}).night, true, `${tod} is night in the garage`); }
+});
+test('noteResult: a LAST OUT elimination comes home with its place, a real retirement as a DNF (#14562)', () => {
+  const cam = readFileSync(new URL('../../js/garage/setup-camera.js', import.meta.url), 'utf8');
+  const src = cam.slice(cam.indexOf('// AFTER THE RACE: endRace notes'), cam.indexOf('const arrivalCar'));
+  const player = { retired: true, dnf: 'eliminated', classified: true };
+  const c = vm.createContext({ GarageArrival: Arrival, GarageExperience: Experience, G: { player }, performance: { now: () => 1 }, RaceCeremony: { eligible: () => true } });
+  vm.runInContext(readFileSync(new URL('../../js/ui/results-story.js', import.meta.url), 'utf8'), c, { filename: absSrc('js/ui/results-story.js') });
+  vm.runInContext(src, c, { filename: absSrc('js/garage/setup-camera.js') });
+  const note = vm.runInContext('noteResult', c), kind = () => note([{}, player, {}], {}).result;
+  assert.equal(kind(), 'podium');
+  player.dnf = 'engine'; assert.equal(kind(), 'dnf', 'a classified mechanical DNF');
+  player.dnf = 'eliminated'; player.dsq = 'x'; assert.equal(kind(), 'dnf', 'a disqualification');
 });
 test('PIT OUT: start({out,rate}) plays the drive-out quicker, ends inactive, skip finishes it, caption says RACE', () => {
   const { $, arrival } = harness();

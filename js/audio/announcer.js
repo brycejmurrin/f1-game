@@ -258,6 +258,8 @@ var Announcer = (function () {
       const t = (info && info.track) || {};
       const w = order[0], s2 = order[1];
       const you = order.find((c) => c.isPlayer);
+      // LAST OUT: an eliminated car holds the place it earned, as the results sheet says (#14562).
+      const youOut = !!you && !!you.retired && !you.dsq && !ResultsStory.placeLabel(you, you.dnf, 0);
       let fast = null;
       // Among the cars still in the race — finished OR running at the flag —
       // as endRace and the badges award it: a retired car's quick lap is not
@@ -271,7 +273,7 @@ var Announcer = (function () {
         // is part of the margin, not seven seconds of daylight.
         margin: s2 && !s2.retired && !s2.dsq && s2.finishT > 0 && w.finishT > 0 && (s2.lap | 0) >= (w.lap | 0)
           ? RaceControl.classifiedT(s2) - RaceControl.classifiedT(w) : 0,
-        you: you ? { pos: you.retired || you.dsq ? 0 : (you.finPos || order.indexOf(you) + 1), grid: you.gridPos || 0, dnf: !!you.retired, dsq: !!you.dsq } : null,
+        you: you ? { pos: youOut || you.dsq ? 0 : (you.finPos || order.indexOf(you) + 1), grid: you.gridPos || 0, dnf: youOut, dsq: !!you.dsq } : null,
         fastest: fast ? { name: fast.name || "", time: fast.best, you: !!fast.isPlayer } : null,
       };
       const lines = wrapRows(sum, recorded && recordedOn());
