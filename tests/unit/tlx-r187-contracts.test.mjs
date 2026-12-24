@@ -431,3 +431,91 @@ test("#14446: tlx.js's instance step writes positionPrevious under a velocity MR
   assert.match(await vertexOf(true, true), /\biP0\b/, "a run with last frame's matrices reads them");
   assert.doesNotMatch(await vertexOf(false), /positionPrevious/, "no velocity output: the program is unchanged");
 });
+
+// ── #14504: FX keep of ssrTag / velocity is the blend that reaches each attachment ─────────────────────────────
+// three r187 takes per-attachment MRT blending from the SCENE pass MRT (renderer.setMRT), never from the
+// material's mrtNode. A test on velocityMrt.merge(fx.mrtNode).getBlendMode would pass while the draw still
+// wrote NoBlending. This records OES_draw_buffers_indexed.blendFuncSeparateiOES on the real tsl-fx materials.
+test("#14504: glow and both particle materials keep dest ssrTag and velocity on the attachment blend", async (t) => {
+  const { TSL } = THREE;
+  for (const f of ["js/render/three/tsl-chunks.js", "js/render/three/tsl-fx.js", "js/render/three/tsl-aa.js"]) {
+    if (f.endsWith("tsl-fx.js") && globalThis.TLXShaders && globalThis.TLXShaders.fx) continue;
+    if (f.endsWith("tsl-aa.js") && globalThis.TLXAA && globalThis.TLXAA.velocityMrt) continue;
+    if (f.endsWith("tsl-chunks.js") && globalThis.TLXShaders && globalThis.TLXShaders.chunks) continue;
+    vm.runInThisContext(read(f), { filename: absSrc(f) });
+  }
+  const fx = globalThis.TLXShaders.fx(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL) });
+  fx.setSsrMrt(true);
+  const sceneMrt = globalThis.TLXAA.velocityMrt(THREE, TSL, new THREE.Matrix4());
+  assert.ok(sceneMrt, "velocityMrt builds on this bundle");
+  assert.equal(sceneMrt.getBlendMode("velocity").blending, THREE.NoBlending, "opaque scene MRT still writes velocity with NoBlending");
+  assert.equal(sceneMrt.getBlendMode("ssrTag").blending, THREE.NoBlending, "opaque scene MRT still writes ssrTag with NoBlending");
+
+  const fg = makeFakeGL(32, 32);
+  const indexed = [];
+  const origGet = fg.gl.getExtension.bind(fg.gl);
+  fg.gl.getExtension = (n) => {
+    const ext = origGet(n);
+    if (!ext || n !== "OES_draw_buffers_indexed") return ext;
+    return new Proxy(ext, {
+      get(target, prop) {
+        const v = target[prop];
+        if (prop === "blendFuncSeparateiOES") {
+          return (i, src, dst, srcA, dstA) => { indexed[i] = [src, dst, srcA, dstA]; return v.call(target, i, src, dst, srcA, dstA); };
+        }
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+  };
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+  await renderer.init();
+  t.after(() => renderer.dispose());
+  const gl = fg.gl;
+  const keep = [gl.ZERO, gl.ONE, gl.ZERO, gl.ONE];
+  const replace = [gl.ONE, gl.ZERO, gl.ONE, gl.ZERO];
+
+  const rt = new THREE.RenderTarget(8, 8, { count: 3 });
+  rt.textures[0].name = "output";
+  rt.textures[1].name = "ssrTag";
+  rt.textures[2].name = "velocity";
+  renderer.setMRT(sceneMrt);
+  renderer.setRenderTarget(rt);
+  const cam = new THREE.PerspectiveCamera();
+  cam.position.z = 2;
+
+  const quad = (attrs) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+    geo.setAttribute("fxCorner", new THREE.BufferAttribute(new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), 2));
+    for (const [name, size, fill] of attrs) geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(6 * size).fill(fill), size));
+    return geo;
+  };
+  const draw = (mat, geo) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    const scene = new THREE.Scene();
+    scene.add(mesh);
+    indexed.length = 0;
+    renderer.render(scene, cam);
+    return indexed.slice();
+  };
+
+  const glowGeo = quad([["fxCenter", 3, 0], ["fxColor", 3, 1], ["fxRadius", 1, 0.25]]);
+  const partGeo = quad([["fxColor", 3, 1], ["fxSize", 1, 0.2], ["fxAlpha", 1, 1]]);
+  for (const [label, mat, geo] of [
+    ["glow", fx.glowMat, glowGeo],
+    ["particle alpha", fx.particleMats[0], partGeo],
+    ["particle additive", fx.particleMats[1], partGeo],
+  ]) {
+    const blends = draw(mat, geo);
+    assert.deepEqual(blends[1], keep, `${label}: ssrTag attachment keeps dest (Zero/One), not NoBlending`);
+    assert.deepEqual(blends[2], keep, `${label}: velocity attachment keeps dest (Zero/One), not NoBlending`);
+  }
+
+  const opaque = new THREE.MeshBasicNodeMaterial();
+  const opaqueGeo = new THREE.BufferGeometry();
+  opaqueGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 0, 1, 0]), 3));
+  const opaqueBlends = draw(opaque, opaqueGeo);
+  assert.deepEqual(opaqueBlends[2], replace, "opaque scene draw still writes velocity with NoBlending");
+  assert.deepEqual(opaqueBlends[1], replace, "opaque scene draw still writes ssrTag with NoBlending");
+});
