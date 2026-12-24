@@ -35,7 +35,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pick, DEPLOY_BRANCH, validateSelectionArgs, selectionReceipt } from "./pick-tests.mjs";
+import { pick, DEPLOY_BRANCH, jsDiffs, validateSelectionArgs, selectionReceipt } from "./pick-tests.mjs";
 import { estimateToolingFast, loadTimings, selectToolingFastChanged, TOOLING_FAST_FILES } from "./tooling-fast.mjs";
 import { liveCiRuns } from "./live-run-check.mjs";
 import { gitOut } from "../lib/git-run.mjs";
@@ -117,8 +117,9 @@ async function changedFiles() {
   if (explicit.length) return explicit;
   // Rename SOURCES too (ledger M36; tools/lib/changed-files.mjs): `--name-only`
   // lists only a moved file's destination, so its old directory's rules never fired.
-  if (flag("--staged")) return changedPaths(["--cached"], { cwd: ROOT });
-  if (opt("--since")) return changedPaths([opt("--since"), "--"], { cwd: ROOT });
+  // diffArgs: the revisions jsDiffs reads each file's diff from, as pick-tests sets them (none for explicit paths).
+  if (flag("--staged")) { changedFiles.diffArgs = ["--cached"]; return changedPaths(["--cached"], { cwd: ROOT }); }
+  if (opt("--since")) { changedFiles.diffArgs = [opt("--since")]; return changedPaths([opt("--since"), "--"], { cwd: ROOT }); }
   if (!deployBase) {
     // A refusal, not a guess: exit 2 is the "not a verdict" code (usage / unmatched).
     const error = noDeployBaseMessage(DEPLOY_BRANCH, "verify-change");
@@ -126,6 +127,7 @@ async function changedFiles() {
     else await exitAfterOutput(2, error, process.stderr);
   }
   changedFiles.base = `${deployBase.ref}@${deployBase.sha}`;
+  changedFiles.diffArgs = [deployBase.sha];
   const out = new Set(changedPaths(["HEAD"], { cwd: ROOT }));
   for (const f of changedPaths([deployBase.sha], { cwd: ROOT })) out.add(f);
   for (const f of untrackedPaths({ cwd: ROOT })) out.add(f);
@@ -135,7 +137,9 @@ async function changedFiles() {
 // ── plan ─────────────────────────────────────────────────────────────────────
 const files = await changedFiles();
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-const groupSel = pick(files);
+// A comment-only JS edit plans the docs tier alone, as pick-tests picks it (#14656).
+const diffs = jsDiffs(files, changedFiles.diffArgs);
+const groupSel = pick(files, { diffs });
 const groups = [...groupSel.keys()].filter((g) => pkg.scripts[`test:${g}`]).sort();
 // THE THREE-WAY CONTRACT THIS FILE USED TO THROW AWAY. pick-tests.mjs --json
 // computes exactly this — its `named` is derived identically to `groups` above —
@@ -144,7 +148,7 @@ const groups = [...groupSel.keys()].filter((g) => pkg.scripts[`test:${g}`]).sort
 // fall back to a full run. Calling the raw pick() Map API drops it, and then
 // `!batches.length` cannot tell "nothing needs testing" from "I do not know
 // what to test". docs/PERF-FINDINGS.md 2j.
-const receipt = selectionReceipt(files, pkg.scripts);
+const receipt = selectionReceipt(files, pkg.scripts, diffs);
 const selReason = receipt.reason;
 const isBrowser = (g) => /run-playwright/.test(pkg.scripts[`test:${g}`]);
 const browserGroups = groups.filter(isBrowser);

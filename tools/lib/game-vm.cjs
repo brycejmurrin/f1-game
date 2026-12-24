@@ -874,6 +874,20 @@ async function settle(pred, maxTurns) {
   return pred();
 }
 
+// Unhandled rejections are process-wide, so every open VM hears them all (#14656).
+// Each VM's own Object.prototype names it: the reason's realm decides, then the
+// promise's (a plain value has no realm, and a host stub's error awaited by the
+// game rejects a VM promise). null = neither side came from a VM.
+const REALM_RECORDS = new WeakMap();
+function rejectionOwner(reason, promise) {
+  for (const v of [reason, promise]) {
+    if (v === null || (typeof v !== "object" && typeof v !== "function")) continue;
+    for (let p = Object.getPrototypeOf(v); p; p = Object.getPrototypeOf(p))
+      if (REALM_RECORDS.has(p)) return REALM_RECORDS.get(p);
+  }
+  return null;
+}
+
 /**
  * createGame({ track, tod, wx, verbose }) → Promise<handle>
  *   track   circuit id ("monza") — when given, race()+go() before returning
@@ -916,6 +930,7 @@ async function createGame(opts) {
     },
   }));
   const { ctx, sandbox, record, timers } = world;
+  REALM_RECORDS.set(vm.runInContext("Object.prototype", ctx), record);
   // Pre-seed persisted settings (keys with or without the apex26. prefix; values
   // JSON-encoded the way GameStore reads them). The circuit to race goes in as
   // apex26.trackId so boot's raceAssets() fetches ITS scenery and the first
@@ -960,7 +975,11 @@ async function createGame(opts) {
   // script that writes localStorage WINS over the default seed — the same order
   // the browser fixture relies on. No existing caller passes it.
   if (typeof opts.onSandbox === "function") opts.onSandbox(sandbox, ctx);
-  const onRej = (reason) => { record.rejections.push(String(reason && reason.message || reason)); };
+  // A rejection no VM owns goes on every open VM's record: never lost, never guessed.
+  const onRej = (reason, promise) => {
+    const owner = rejectionOwner(reason, promise);
+    if (!owner || owner === record) record.rejections.push(String(reason && reason.message || reason));
+  };
   process.on("unhandledRejection", onRej);
   let closed = false;
   const resourceSnapshot = () => ({ closed, timers: timers.pending(), rafFrames: world.rafQueue.length,

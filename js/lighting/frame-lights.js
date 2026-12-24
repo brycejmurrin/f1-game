@@ -223,6 +223,15 @@ let _lampHid = false;
 let _lampLastRT = -1e9, _lampTrackRef = null;
 if (typeof document !== "undefined" && document.addEventListener)
   document.addEventListener("visibilitychange", () => { if (document.hidden) _lampHid = true; });
+// FLOOD HOLD RELEASE (#14698): the always-on lamps burned through the hold, so only the masts warm
+// up. _burnSet = the subset that burned (null = none); _burnMap[lamp of _burnSrc] = 1 for its lamps.
+let _holdSet = null, _burnSet = null, _burnSrc = null, _burnMap = null;
+function _mapBurning(src) {
+  const key = (L, i) => L[i] + "," + L[i+1] + "," + L[i+2], at = new Set();
+  for (let i = 0; i < _burnSet.length; i += 15) at.add(key(_burnSet, i));
+  _burnSrc = src; _burnMap = new Uint8Array(src.length / 15);
+  for (let i = 0; i < src.length; i += 15) _burnMap[i / 15] = +at.has(key(src, i));
+}
 // Per-lamp hash cache, keyed by the stable source offset (the sin-hash was
 // ~40 % of setFrameLights with flicker on). -1 = not yet computed.
 let _hshC = new Float32Array(0);
@@ -276,7 +285,7 @@ function _flLive(o) {
   const hsh = _hshOf(o);
   let f = _flicker(hsh);
   const warmDur = (4 + hsh * 4) * warmK;
-  const wu = warmDur > 0 ? Math.min(1, Math.max(0, (tNow - _lampWarmT0) / warmDur)) : 1;
+  const wu = _burnSet && _burnMap[o / 15] ? 1 : warmDur > 0 ? Math.min(1, Math.max(0, (tNow - _lampWarmT0) / warmDur)) : 1;
   const dip = LT.lampWarmupDim != null ? LT.lampWarmupDim : 0.30;
   const w = (1 - dip) + dip * wu;
   f *= w;
@@ -695,6 +704,7 @@ function release() {
   _last.src = null; _last.fl = null; _last.ranked = false;
   _lsSrc = null; _lsLen = -1;
   _alSrc = null; _alLen = -1; _alFl = null;
+  _holdSet = _burnSet = _burnSrc = _burnMap = null;
   for (const S of [_S_MAIN, _S_VIEW]) {
     S.rankSrc = null; S.entrySrc = null; S.entryDense = null; S.heap.length = 0; S.buf.length = 0;
     S.entryLvl = new Float32Array(0); S.entryStamp = new Uint32Array(0);
@@ -798,11 +808,15 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   if (!srcSet) {
     if (tNow - _lampLastT > 1.0) {
       const lit = rt === null || track !== prevTrack || !(rt - _lampLastRT <= 1.0);   // a new world, or render ran dark
-      if (!_lampHid && lit) _lampWarmT0 = tNow;
+      if (!_lampHid && lit) {
+        _lampWarmT0 = tNow; _burnSet = _holdSet; _burnSrc = null;
+        _S_MAIN.entryT = _S_VIEW.entryT = -1e9;   // the held set kept these fresh: no fade-in from dark on top of the warm-up
+      }
       _S_MAIN.rankSrc = null;
     }
     _lampLastT = tNow; _lampLastRT = rt === null ? -1e9 : rt;
   }
+  _holdSet = frame.floodHold ? src : null;
   _lampHid = false;
   if (track !== prevTrack) _lampTrackRef = track ? new WeakRef(track) : null;   // a new weak cell only when the track changed (hunt 2 F10)
   // Skip sin/hash work when intensity would be unchanged: flicker knob at 0 and
@@ -811,6 +825,8 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   const warmK = LT.lampWarmup != null ? LT.lampWarmup : 1;
   const warmDone = !(warmK > 0) || (tNow - _lampWarmT0) >= 8 * warmK;
   const skipFl = !(flick > 0) && warmDone;
+  if (warmDone) _burnSet = _burnSrc = _burnMap = null;
+  else if (_burnSet && _burnSrc !== src) _mapBurning(src);
   _flFlick = flick; _flWarmK = warmK; _flTNow = tNow;
   if (warmDone && !skipFl) {
     // Every lamp now has wu=1. Resolve the shared warm-up dim once per frame,

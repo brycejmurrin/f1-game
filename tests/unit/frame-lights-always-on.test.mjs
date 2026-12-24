@@ -88,7 +88,58 @@ test("the switch-on: the road's baked pool takes over at the level the tunnel la
   assert.ok(Math.min(...bake) > 0.18, `the pools do not return near 0 (${bake})`);
 });
 
-test("after the release the frame matches a session that was never held", () => {
+// The held frames, then the release frame, then `more` frames after it.
+function release({ always = ALWAYS, full = FULL, lt = {}, cars = [], more = 0, onFrame, onDraw }) {
+  const clock = { ms: 1000 }, FL = load({ buildTrackLights: () => always.slice() }, clock, { ...WARM, ...lt });
+  const frame = { floodHold: true, perChunkLights: 0.3 }, track = { _lights: full.slice(), hasAlwaysLamps: true };
+  const draw = () => { FL.setFrameLights(frame, track, cars, [0, 1.2, 0], SCALE.slice(), [0, 0, 1], 0); onDraw?.(FL, frame); };
+  for (let i = 0; i < 300; i++, clock.ms += 1000 / 60) draw();
+  const held = { lights: byX(frame.lights), all: byX(frame.allLights) };
+  frame.floodHold = false;
+  for (let i = 0; i <= more; i++, clock.ms += 1000 / 60) { draw(); onFrame?.(i, frame, track, held); }
+  return held;
+}
+const byX = (L) => { const m = new Map(); for (let i = 0; i < L.length; i += 15) m.set(L[i], Array.from(L.slice(i + 3, i + 6))); return m; };
+const near = (a, b, why) => a.forEach((v, k) => assert.ok(Math.abs(v - b[k]) < 1e-9, `${why}: ${a} vs ${b}`));
+const COLD = [0.7 * 1.22, 0.7 * 0.9, 0.7 * 0.62];   // lampWarmupDim 0.3, lampWarmupWarm 1
+
+test("the switch-on: a lamp that burned keeps its level, every mast starts at the warm-up level (#14698)", () => {
+  release({ more: 60, onFrame(i, frame, track, held) {
+    for (const set of ["lights", "all"]) {
+      const now = byX(set === "all" ? frame.allLights : frame.lights);
+      for (const x of [10, 20]) near(now.get(x), held[set].get(x), `frame ${i} ${set} lamp ${x}`);
+      if (i === 0) for (const x of [0, 30]) near(now.get(x), [2, 1.8, 1.4].map((c, k) => c * SCALE[k] * COLD[k]), `${set} mast ${x}`);
+    }
+  } });
+});
+
+test("the switch-on: a lamp-set rebuild during the warm-up keeps the burned lamps warm", () => {
+  release({ more: 2, onFrame(i, frame, track, held) {
+    if (i === 0) { track._lights = [...lamp(-5), ...FULL]; track._alwaysLights = null; return; }
+    const now = byX(frame.lights);
+    for (const x of [10, 20]) near(now.get(x), held.lights.get(x), `lamp ${x}`);
+    assert.ok(now.get(0)[1] < held.lights.get(10)[1] * 0.7, "the masts still warm up");
+  } });
+});
+
+test("the switch-on on a grid over the lamp budget: no lamp fades in from dark, forward or mirror", () => {
+  const masts = []; for (let i = 0; i < 120; i++) masts.push(...lamp(100 + i));
+  const near60 = []; for (let i = 0; i < 60; i++) near60.push(...lamp(41 + i * 0.5));
+  for (const more of [[], near60]) {   // the held set fits the budget (dense), and it does not (ranked)
+    const always = [...ALWAYS, ...more], view = [];
+    release({ always, full: [...lamp(1), ...masts, ...always], lt: { lampCullFade: 0.01 }, onDraw(FL, frame) {
+      const v = FL.viewLights(frame, [0, 1.2, 0], [0, 0, 1]);
+      view.push(byX(v ? v.lights : frame.lights));
+    }, onFrame(i, frame, track, held) {
+      for (const [set, was] of [[byX(frame.lights), held.lights], [view.at(-1), view.at(-2)]]) {
+        for (const x of [10, 20]) near(set.get(x), was.get(x), `lamp ${x} of ${always.length / 15}`);
+        near(set.get(1), [2, 1.8, 1.4].map((c, k) => c * SCALE[k] * COLD[k]), "the near mast");
+      }
+    } });
+  }
+});
+
+test("after the release the masts match a session that was never held, and every lamp does once warm", () => {
   const run = (held) => {
     const clock = { ms: 1000 }, FL = load({ buildTrackLights: () => ALWAYS.slice() }, clock, WARM);
     const frame = { floodHold: true, perChunkLights: 0.3 }, track = { _lights: FULL.slice(), hasAlwaysLamps: true };
@@ -97,7 +148,12 @@ test("after the release the frame matches a session that was never held", () => 
     const out = [];
     for (let i = 0; i < 600; i++, clock.ms += 1000 / 60) {
       const bake = step(FL, frame, track);
-      if (i % 60 === 0) out.push({ bake, lights: Array.from(frame.lights), all: Array.from(frame.allLights), lum: Array.from(frame.lampLum) });
+      const s = { bake, lights: Array.from(frame.lights), all: Array.from(frame.allLights), lum: Array.from(frame.lampLum) };
+      if (i < 490) for (const x of [10, 20]) {   // up to 8 s: the lamps that burned skip the warm-up (#14698)
+        const k = s.lights.indexOf(x);
+        s.lights.fill(0, k + 3, k + 6); s.lum[k / 15] = 0; s.all.fill(0, s.all.indexOf(x) + 3, s.all.indexOf(x) + 6);
+      }
+      if (i % 60 === 0) out.push(s);
     }
     return out;
   };

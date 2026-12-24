@@ -9,6 +9,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { GAME_REL, gameSource } from "../helpers/game-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 
 const source = fs.readFileSync(new URL("../../js/ui/settings-tabs.js", import.meta.url), "utf8").replace(/^const SettingsNav/m, "var SettingsNav");
@@ -702,4 +703,38 @@ test("the home page keeps task hints alongside live settings", () => {
   const hints = ["controls", "driving", "display"].map(id =>
     dom.byId("pm-open-" + id).querySelector("small").textContent);
   assert.deepEqual(hints, ["Pedals, bindings · Steering: CUSTOM", "Gears, assists · Coach: CUSTOM", "Map, views · HUD: CUSTOM"]);
+});
+
+// #14658: HUD ELEMENTS › VIEW REQUIREMENT cannot open Race Settings mid-race. The refused jump must leave
+// the page history alone: BACK goes to the Settings home (false), it does not close Settings (true).
+test("VIEW REQUIREMENT: a refused jump keeps the page, so BACK reaches the Settings home; an arrival resets it", () => {
+  const game = gameSource();
+  const from = game.indexOf("HudElements.configure({"), to = game.indexOf("photoStudio = PhotoStudio.create", from);
+  assert.ok(from > 0 && to > from, "game.js still wires HudElements.configure");
+  const { nav, dom, ctx, said } = boot({ stub: false });
+  let io = null, inMenu = false;
+  const seen = [], row = { id: "tyre-wear", unavailableReason: "Chosen before the race." };
+  Object.assign(ctx, {
+    $: (id) => dom.byId(id), settingsNav: nav,
+    HudElements: { configure: (o) => { io = o; } },
+    SettingsSearch: { find: () => [row], reveal: () => true },
+    revealHudRequirement: (target) => seen.push([target, nav.current()]),
+    raceSettings: { openSettingSearch: (_back, arrived) => { if (!inMenu) return false; arrived(); return true; } },
+  });
+  vm.runInContext(game.slice(from, to), ctx, { filename: absSrc(GAME_REL) });
+
+  const host = dom.byId("pm-panel-display");
+  host.prepend = (el) => host.appendChild(el);   // the mini DOM has no prepend
+  nav.show("display", false);
+  io.navigate("race-settings", "rs-tyres-sel");
+  assert.equal(nav.current(), "display", "the refused jump stays on the page");
+  assert.deepEqual(said, [[row.unavailableReason, "hud"]], "and says why");
+  assert.deepEqual(seen, []);
+  assert.equal(nav.back(), false, "BACK does not close Settings");
+  assert.equal(nav.current(), "home");
+
+  inMenu = true;
+  nav.show("display", false);
+  io.navigate("race-settings", "rs-tyres-sel");
+  assert.deepEqual(seen, [["rs-tyres-sel", "home"]], "an arrived jump resets the history before the reveal");
 });
