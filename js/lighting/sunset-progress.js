@@ -108,6 +108,14 @@ const SunsetProgress = (function () {
     return !!s.enabled && s.tod === "dusk" && !s.netRoom && !s.timeTrial && !s.replay;
   }
 
+  /** Qualifying holds the stored SUNSET → NIGHT pick at plain dusk for the whole
+   * session; the race after still runs the arc (#14560). Friend quali sets
+   * session "quali" on DRIVE the same as solo (openQuali clears garageBuild.friend
+   * so applies() takes the solo arc path). */
+  function qualiArcHold(G) {
+    return G.session === "quali";
+  }
+
   /* The race driver (Atmosphere hands it its body and _ltBaseInto). apply() resolves the
    * circuit's NIGHT look (once per circuit|weather in a race, afresh before one), then its
    * DUSK look, and writes the blend for the player's distance; false = the arc does not
@@ -126,7 +134,9 @@ const SunsetProgress = (function () {
     };
     const arcT = () => {   // 0 outside a race: a menu or flyby never reads the last race's distance
       const p = G.player, tr = G.track;
-      return racing() && p && tr && tr.total > 0 ? progress(Math.max(0, +p.prog || 0) / tr.total, G.lapsTarget) : 0;
+      if (!(racing() && p && tr && tr.total > 0)) return 0;
+      if (qualiArcHold(G)) return 0;
+      return progress(Math.max(0, +p.prog || 0) / tr.total, G.lapsTarget);
     };
     function write(t) {
       const b = blend(st.dusk, st.night, t), f = G.frame, s = G.frameSky;
@@ -161,6 +171,6 @@ const SunsetProgress = (function () {
 
   return Object.freeze({
     TIME_ID, LABEL, STORE_KEY, NIGHT_AT, DUSK_SUN_Y, NIGHT_SUN_Y, SWITCH_ON_SUN_Y, SWITCH_OFF_SUN_Y, FIELDS,
-    progress, sunY, switchOnT, floodsOn, floodsAt, shadowLen, blend, applies, drive,
+    progress, sunY, switchOnT, floodsOn, floodsAt, shadowLen, blend, applies, qualiArcHold, drive,
   });
 })();

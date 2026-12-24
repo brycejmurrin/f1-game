@@ -75,6 +75,11 @@ test("floods switch on once, partway through the arc, with hysteresis", () => {
   assert.equal(flips, 1); assert.equal(on, true);
 });
 
+test("qualiArcHold: qualifying session only", () => {
+  assert.equal(SP.qualiArcHold({ session: "quali" }), true);
+  assert.equal(SP.qualiArcHold({ session: "race" }), false);
+});
+
 test("solo-only gating: dusk start, setting on, no room, no time trial, no replay", () => {
   assert.equal(SP.applies({ enabled: true, tod: "dusk" }), true);
   assert.equal(SP.applies({ enabled: false, tod: "dusk" }), false);
@@ -161,7 +166,8 @@ async function bootAtmo(opts = {}) {
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
     gfx: null, state: opts.state || "race", flow: opts.flow || "gp", raceTimeOfDay: opts.tod || "dusk", raceWeather: "dry",
-    player, lapsTarget: 30, timeTrial: !!opts.tt,
+    player, lapsTarget: opts.lapsTarget ?? 30, timeTrial: !!opts.tt,
+    session: opts.session ?? "race",
     netPlay: { active: () => net.on }, realRace: { isActive: () => false, isWatch: () => false, status: () => ({ active: false }), owns: () => false },
     track: { total: 5000, def: { id: "spa", night: false } },
   });
@@ -192,6 +198,41 @@ test("Atmosphere: SUNSET → NIGHT runs dusk to night, floods switch on partway,
   assert.ok(b.G.frameSky.stars > stars0, "stars come out");
   assert.notEqual(b.G.frame.exposure, exp0);
   assert.equal(b.G.raceTimeOfDay, "dusk");
+});
+
+test("Atmosphere: qualifying holds plain dusk with the pick kept; the race after runs the arc (#14560)", async () => {
+  const b = await bootAtmo({ session: "quali", lapsTarget: 1 });
+  b.atmo.applyRaceSettings();
+  assert.ok(b.atmo.arcState(), "solo quali with the pick still runs the arc driver at dusk");
+  const sun0 = b.G.frame.sunDir.slice();
+  for (let lap = 0.1; lap <= 0.75; lap += 0.1) {
+    lapTo(b, lap);
+    const s = b.atmo.arcState();
+    assert.equal(s.t, 0, `held at dusk through lap ${lap}`);
+    assert.ok(Math.abs(s.sunY - SP.DUSK_SUN_Y) < 1e-9);
+    assert.equal(s.floods, false);
+    assert.equal(b.held(), true);
+  }
+  assert.equal(b.stored.sunsetArc, true);
+  b.G.session = "race";
+  b.G.lapsTarget = 30;
+  b.player.prog = 0;
+  b.atmo.applyRaceSettings();
+  lapTo(b, SP.NIGHT_AT * 30 * 0.5);
+  assert.ok(b.atmo.arcState().t > 0.2, "the following race advances the arc");
+  assert.notDeepEqual(host(b.G.frame.sunDir), host(sun0));
+});
+
+test("Atmosphere: friend quali arm holds dusk though the room flag is cleared (#14560)", async () => {
+  const b = await bootAtmo({ session: "quali", lapsTarget: 1, friend: false });
+  assert.equal(b.G.netPlay.active(), false);
+  b.atmo.applyRaceSettings();
+  assert.ok(b.atmo.arcState(), "friend quali takes the solo arc path once friend is cleared");
+  lapTo(b, 2 / 3);
+  const s = b.atmo.arcState();
+  assert.equal(s.t, 0, "one lap at lapsTarget 1 would hit night at 2/3 without the hold");
+  assert.equal(s.sunY, SP.DUSK_SUN_Y);
+  assert.equal(b.stored.sunsetArc, true);
 });
 
 test("Atmosphere: a VS FRIEND start never runs a stored solo pick, though netPlay is not active yet (#14476)", async () => {
