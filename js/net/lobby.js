@@ -20,11 +20,13 @@ const NetLobby = (function () {
     let _answersSeen = null;   // {code, set}: answers already taken for this room code (see codeHost)
     let codeReopenTimer = null;        // the pending 250 ms reopen — owned, cancellable
     let codeRoomCode = null;           // the code codeRoom (or a pending reopen) advertises
-    // The code INVITE ANOTHER stopped, or a FULL room's: CLOSE (#2197), a link guest settling, or a
-    // freed seat (#14497) reopens it, since the host was last told it is "still open".
+    // The code INVITE ANOTHER or friend qualifying stopped, or a FULL room's: CLOSE (#2197), a link guest
+    // settling, a freed seat (#14497) or BACK from the sheet reopens it, since the host was last told it is "still open".
     let codeParked = null;
     let codeOpening = null;            // {code, gen}: a quiet codeHost not advertising yet (codeRoom still null)
     const openingCode = () => (codeOpening && operationCurrent(codeOpening.gen) ? codeOpening.code : null);
+    // The code the host still counts as open: advertised, reopening, held for a joiner mid-ICE, or parked.
+    const liveCode = () => ((codeRoom || codeReopenTimer) ? codeRoomCode : openingCode() || codeReopen || codeParked);
     let codeRotateDue = false;         // a remove landed mid-handshake: the next reopen mints a NEW code (#6622)
     const mintGuestId = () => "g" + (++nextGuestId);
     let pendingId = null;
@@ -305,6 +307,8 @@ const NetLobby = (function () {
         if (tearingDown) return;
         Log.info("net", "peer leave " + id + (why ? " " + why : ""));
         session = [...sessions.values()][0] || null;
+        // A remove whose close lands during friend qualifying: the code parked for its BACK must rotate (#14538).
+        if (wasHostEvict && role === "host" && friendQualifying && codeParked) codeRotateDue = true;
         // OCCUPANCY IS TRANSPORTS, NOT LOBBY SESSIONS: finishStart() hands the sessions map to NetPlay and
         // clears it, so gating on it made every mid-race drop look like an empty room.
         if (!transports.size) {
@@ -329,7 +333,7 @@ const NetLobby = (function () {
             if (rs().setNetRoom) rs().setNetRoom(true);
             // Only a CODE room rotates: a link/QR room never advertised one, and
             // minting it here left a public code up to expire later (H3-7).
-            const hadCode = !!(codeRoom || codeReopenTimer || openingCode() || codeReopen || codeParked);
+            const hadCode = !!liveCode();
             stopCodeWait();
             dropPending();
             codeReopen = null; clearTimeout(codeReopenTimer); codeReopenTimer = null;
@@ -346,7 +350,8 @@ const NetLobby = (function () {
             if (rs().setNetRoom) rs().setNetRoom(false);
             // …and stop ADVERTISING it: the code onConnected reopened (and its
             // pending transport) would answer the old code and pull us back in.
-            sealRoom(); stopScan();   // a camera INVITE ANOTHER opened must not outlive the room (#2200)
+            // A codeHost()/host() still in flight must not go live behind the pick (#14538); no build owns the generation here.
+            invalidateOperations(); sealRoom(); stopScan();   // a camera INVITE ANOTHER opened must not outlive the room (#2200)
             show("pick");
             // inviteAnother() hid these; the pick is a fresh start, as open().
             if ($("vs-join")) $("vs-join").hidden = false;
@@ -1359,7 +1364,9 @@ const NetLobby = (function () {
         friendQualifying = true;
         say("Qualifying…");
         let opened;
+        const live = liveCode(), rotateDue = codeRotateDue;
         sealRoom();
+        if (role === "host") { codeParked = live; codeRotateDue = rotateDue; }   // BACK from the sheet reopens it (#14538); finishStart seals it
         if (rs().setNetRoom) rs().setNetRoom(false);
         try {
           GameModes.setFlow(G, "gp");
@@ -1511,11 +1518,10 @@ const NetLobby = (function () {
       }
       // Stop the reopened code room (as host() does) rather than orphan it: a stale generation
       // reposts its offer but drops every answer. CLOSE brings the same code back.
-      const live = (codeRoom || codeReopenTimer) ? codeRoomCode : openingCode() || codeReopen;   // codeReopen: a joiner was mid-ICE
+      codeParked = liveCode();
       codeReopen = null; invalidateOperations();
       stopCodeWait(); dropPending();
       clearTimeout(codeReopenTimer); codeReopenTimer = null;
-      if (live) codeParked = live;
       resetSteps();        // the consumed invite/QR/answer, and a camera left running from the last sub-step
       show("pick");
       if ($("vs-join")) $("vs-join").hidden = true;
@@ -2148,6 +2154,7 @@ const NetLobby = (function () {
       if (e.screen) e.screen.hidden = false;
       show("room");
       renderRoom();
+      if (role === "host" && codeParked) reopenRoom(transports.size < MAX_GUESTS);
       say("Qualifying cancelled.");
     }
     function abortQuali() {
@@ -2246,8 +2253,9 @@ const NetLobby = (function () {
       // In a room, a sub-step steps back to the room: abandon the half-built
       // invite, keep the guests. A camera never outlives the step that opened it.
       const backToRoom = () => {
+        codeParked = liveCode(); codeReopen = null;   // incl. a NEW CODE nobody has answered yet (#14538)
         invalidateOperations(); stopScan(); dropPending(); stopCodeWait();
-        if (codeParked || codeReopen) reopenRoom(transports.size < MAX_GUESTS);
+        if (codeParked) reopenRoom(transports.size < MAX_GUESTS);
         show("room"); renderRoom(); say("");
       };
       const leaveRoom = () => {
