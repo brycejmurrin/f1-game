@@ -25,9 +25,9 @@ The built road spans 2.82 m vertically. The circuit listing gives 152–157 m fo
 | 0.045 | -1 | 22 | **Turn 1.** Pale grey sand run-off, tyre wall, marshal hut, camera tower. |
 | 0.095 | +1 | 28 | Infield paddock — corrugated shed ranks on grey hardstanding (working site). |
 | 0.150 | -1 | 5 | Pine right up to the armco. |
-| 0.185 | +1 | 26 | **Turns 2–3.** Mown infield, low public-side sheds / billboards. |
+| 0.185 | +1 | 26 | **Turn 2.** Mown infield, low public-side sheds / billboards. |
 | 0.245 | -1 | 9 | Back into the trees: flag/timing hut. |
-| 0.330 | -1 | 20 | **Turn 4, Opel Kurvan.** Sponsor hoarding, tyre wall, grey sand, camera tower. |
+| 0.330 | -1 | 20 | **Turn 3, Opel Kurvan.** Sponsor hoarding, tyre wall, grey sand, camera tower. |
 | 0.400 | +1 | 32 | Infield scrub between the loops — sightlines open toward the hangars. |
 | 0.480 | -1 | 18 | **Turn 5.** Kink after the Karusellen sweep. |
 | 0.556 | +1 | 30 | **Turn 6 — Södra Kurvan, onto the runway.** Corridor opens; aged concrete apron; runway edge / threshold / touchdown paint (seated, not sunk). |
