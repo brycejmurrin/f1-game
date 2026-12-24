@@ -253,7 +253,7 @@ export function codexActions(results) {
 }
 
 /** Lines a routine acts on (the verbs routines.md names), plus `= ` tallies. Pure. */
-const ACT = /\b(RED|LAND-STALL|TRAIN-IDLE|LAND-QUEUE|STALE-GATE|CONFIG-VOID|NEEDS-ORCH|OWNER-GONE|OWNER-UNKNOWN|UNOWNED-DEAD|RETRIGGER|REFUSED|ARM-RACE|FOREIGN-LAPSED|tip-crossed|conflict|carry (routine|protected)|re-read|admit \d+|failure|in_progress|pending|BUS-PENDING|LAUNCHABLE|NEEDS)\b/;
+const ACT = /\b(RED|LAND-STALL|TRAIN-IDLE|LAND-QUEUE|STALE-GATE|CONFIG-VOID|NEEDS-ORCH|OWNER-GONE|OWNER-UNKNOWN|UNOWNED-DEAD|RETRIGGER|REFUSED|ARM-RACE|FOREIGN-LAPSED|tip-crossed|conflict|carry (routine|protected)|re-read|admit \d+|failure|in_progress|pending|BUS-PENDING|LAUNCHABLE|NEEDS)\b|\badmit \?/;
 export function actLines(name, text, max = 20, err = "") {
   if (name === "gates") return gateLines(text, { max });
   if (name === "train") return String(text).split("\n").filter((l) => /^(train #|why:|cars \(|probes \[|CI on head:|gate:|no train|= train)/.test(l));

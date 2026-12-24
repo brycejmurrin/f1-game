@@ -26,7 +26,7 @@ launchable. Evidence and reproducible counts: `docs/notes/AGENT-WORK-TRACKING-20
 
 ## Claims
 
-An older claim comment wins: stand down, unless a later `releases #<n>` voids it (bare: every earlier claim; `releases
-#<n> — <owner>`: that owner's) or it scopes itself to named picks (`pick R7 then R10 only`, `(PR A: R2, R4)`, `(scope:
-…)` on the claim line: blocks no other member), or every `PR #<m>` it names has merged (`open-pr.mjs` reads all
+An older claim comment wins: stand down, unless a later `releases #<n>` voids it (bare: every earlier claim but a
+`codex:pending-<uuid>` launch, which only its exact owner's release voids; `releases #<n> — <owner>`: that owner's)
+or it scopes itself to named picks (`pick R7 then R10 only`, `(PR A: R2, R4)`, `(scope: …)` on the claim line: blocks no other member), or every `PR #<m>` it names has merged (`open-pr.mjs` reads all
 three).
