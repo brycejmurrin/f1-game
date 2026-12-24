@@ -609,3 +609,38 @@ test("the prime and the whole field's wheels fit one coalesced run per stripe", 
   assert.equal(Math.max(...field.values()), G.cars.length * 4, "one stripe carries the field");
   for (const [mesh] of field) assert.ok(count.get(mesh) <= cap, count.get(mesh) + " instances in a run of " + cap);
 });
+
+const wheelLayer = (m) => m && (m.kind === "wheel" || m.kind === "wheelFixed" || m.far);
+
+// #14593: TLX keys coalesced wheel runs on determinant sign; a zero-matrix prime built the run no rival wheel used.
+test("a coalescing backend primes each field and far wheel layer with the handedness the rivals draw at", () => {
+  const cap = 128;
+  const { G, carDraw, primed } = primedRace(true, true);
+  const mirroredWheels = primed.filter((p) => wheelLayer(p.mesh) && mirrored(p.m));
+  assert.ok(mirroredWheels.length >= 4, "F, R, FFixed, RFixed at a mirrored matrix");
+  const seen = new Set(mirroredWheels.map((p) => p.mesh));
+  assert.ok(mirroredWheels.some((p) => p.mesh.far), "the shared far wheel pair");
+  const count = new Map();
+  const add = (mesh) => count.set(mesh, (count.get(mesh) || 0) + 1);
+  for (const p of mirroredWheels) add(p.mesh);
+  const car = Float32Array.from(BASE);
+  car[0] = -1;
+  G.gfx.draw = (mesh, m) => {
+    if (!wheelLayer(mesh)) return;
+    add(mesh);
+    assert.ok(mirrored(m) && seen.has(mesh), "the run this wheel draws from was primed mirrored");
+  };
+  const wo = { roughness: 0.55, metalness: 0.30, specular: 0.45, emissive: 0, doubleSided: true };
+  for (const c of G.cars) {
+    if (c.isPlayer) continue;   // field layers only; the player's wheels are not in the race prime
+    carDraw.drawPlayerWheels(c, car, 1 / 60, wo);
+  }
+  for (const n of count.values()) assert.ok(n <= cap, n + " instances in a run of " + cap);
+});
+
+test("with coalesce off, field wheel primes stay at the zero matrix", () => {
+  const { primed } = primedRace(true, false);
+  const wheels = primed.filter((p) => wheelLayer(p.mesh));
+  assert.ok(wheels.length > 0);
+  assert.ok(wheels.every((p) => p.m.every((x) => x === 0)), "unchanged zero-matrix prime");
+});
