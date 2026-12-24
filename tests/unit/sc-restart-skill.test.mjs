@@ -260,7 +260,7 @@ test("a lapped car that has passed the leader heads round for the back of the qu
 });
 
 test("followers run up to the leader's pace once it has gone at the restart (#14774)", () => {
-  const setup = (human) => {
+  const setup = (human, guest) => {
     const leader = car({ human, lap: 3, prog: 1000 }), p2 = car({ lap: 3, prog: 980 }), p3 = car({ lap: 3, prog: 972 });
     const cars = [leader, p2, p3];
     const ctx = makeCtx({ cars, ranked: cars, player: leader, field: { leader, cars, ranked: cars } });
@@ -268,7 +268,7 @@ test("followers run up to the leader's pace once it has gone at the restart (#14
     flySc(rc);
     cueRestart(rc);
     const frac = (c) => RC.scQueueFrac(c, cars, 5000, leader, 90);
-    frac(leader);
+    if (!guest) frac(leader);
     return { leader, p2, p3, rc, frac, ranked: cars };
   };
   const ai = setup(false);
@@ -279,6 +279,13 @@ test("followers run up to the leader's pace once it has gone at the restart (#14
   assert.equal(ai.frac(ai.p3), ai.frac(ai.p2), "and so may the car behind, wherever it sits in cars[]");
   assert.equal(RC.holdCap(ai.p3, ai.ranked, null), 40, "holdCap still stops an AI pass");
   ai.rc.reset();
+
+  // A networked guest never asks for the host-driven leader: its own car must mark the cue.
+  const net = setup(false, true);
+  assert.equal(net.frac(net.p2), SK.SC_PACE);
+  for (const c of net.ranked) c.prog += 90 * SK.SC_PACE * 15;
+  assert.equal(net.frac(net.p2), SK.RESTART_HI, "a guest follows the host's AI leader too");
+  net.rc.reset();
 
   const me = setup(true);
   me.leader.speed = 90 * 0.40;

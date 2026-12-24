@@ -1085,7 +1085,7 @@ const RaceControl = (function () {
   // leading player is really doing. SC_PACE until the leader goes; never past the top of the band.
   function restartFollowPace(leader, vTop) {
     if (!scLive.restart || !leader) return SC_PACE;
-    if (!leader.human) return scLive.cueSet ? aiRestartPace(leader, vTop) : SC_PACE;
+    if (!leader.human) return aiRestartPace(leader, vTop);
     return Math.max(SC_PACE, clampLeaderPace((snapSpeed(leader) || 0) / Math.max(1, vTop)));
   }
   // Other cars' pose from the per-tick traffic snapshot game.js stamps on every car
@@ -1147,9 +1147,10 @@ const RaceControl = (function () {
         } else o._scWeave = AI_WEAVE;
       }
     }
+    // Any caller marks the cue: a guest never asks for a leader the host drives, and cars[] order must not matter.
+    if (scLive.restart && !scLive.cueSet && leader) { scLive.cueProg = snapProg(leader) || 0; scLive.cueSet = true; }
     if (c === leader) {
       if (scLive.restart) {
-        if (!scLive.cueSet) { scLive.cueProg = snapProg(leader) || 0; scLive.cueSet = true; }
         if (c.human) return RESTART_HI;
         scLive.aiPace = aiRestartPace(leader, vTop);
         return scLive.aiPace;
