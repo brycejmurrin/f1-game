@@ -4827,12 +4827,11 @@ function update(dt) {
   driveAudio();
 }
 function driveAudio() {   // the player's car and the field around it: the race step, and the driven cooldown lap's (#14756)
-  if (!soundOn || !player) return;
   // Continuous audio parameters (engine, skid, brake cue, rivals) are set on the
   // LAST physics step of a frame only: each call is a setTargetAtTime insertion
   // on the audio thread, and a 2-5 step frame on a slow device paid them 2-5x
   // for values only the last step's survive. carSfx keeps every step (edges).
-  PerfSpans.begin("audio"); if (_audioParamStep) {
+  PerfSpans.begin("audio"); if (soundOn && player && _audioParamStep) {
     const revFrac = clamp((player.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM), 0, 1);
     _engArg.slip = player.slipFactor ?? 1; _engArg.ax = player.axEstSm ?? 0; _engArg.axStd = aStd(_engArg.ax);   // braking stays absolute; the pull rides driveTune.PACE
     _engArg.onKerb = !!player.onKerb; _engArg.wet = isWetAt(player); _engArg.tow = player.towing || 0;
@@ -4853,12 +4852,13 @@ function driveAudio() {   // the player's car and the field around it: the race 
     // supplies the urgency from the same over = speed/lineSpeed the shaders
     // colour with, so the beep and the red arrive together.
     // ONE producer: the slider cue (BrakeCue.tick) owns the pulse while it is on.
-    if (state === "race" && DrivingLineOpts.brakeCue() && !BrakeCue.on()) GameAudio.brakeCue(track ? DrivingLine.cue(Math.abs(player.speed), player.s) || 0 : 0);
+    if (state === "race" && DrivingLineOpts.brakeCue() && !BrakeCue.on()) GameAudio.brakeCue(DrivingLine.cue(Math.abs(player.speed), player.s) || 0);
     // The field around you: panned, distance-rolled and Doppler-shifted. Before
     // this there was no opponent audio at all, so a car alongside was silent.
     GameAudio.setRivals(rivalAudio.collect(player));
     rivalAudio.emitFieldSfx?.(player);   // Radio r9: AI lock-up / slide squeal
-  } PerfSpans.end("audio"); carSfx.update(player);
+  } PerfSpans.end("audio");
+  if (soundOn && player) carSfx.update(player);
 }
 
 // CarFields.warmDoubles: the named fields are born Double (a 0 default is a Smi; the first fraction re-mapped the object mid-race and deopted every optimized reader, PERF-HUNT-5).
