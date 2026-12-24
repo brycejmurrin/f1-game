@@ -27,3 +27,19 @@ for (const id of ["pit-duel", "pit-duel-high", "pit-duel-low"]) test(`${id}: the
     for (const c of calls) assert.ok(c.stops[c.best] >= 5 && c.stops[c.best] <= 7, "the best call is one on offer: " + table);
   } finally { d.close(); }
 });
+
+// The cars used to be the player's own team's: the call that won gold in one team's car won bronze in another's. Aston
+// Martin is a slow team with its pit box past the line; the drill stages the same cars and difficulty for every player.
+for (const id of ["pit-duel", "pit-duel-high", "pit-duel-low"]) test(`${id}: the winning call wins gold for another team and difficulty`, async () => {
+  const d = await pitDuel(id, { storage: { team: 9, difficulty: "easy" } });
+  try {
+    assert.equal(d.G.cars[0].team.id, "astonmartin", "the player's team is seated");
+    d.card();
+    d.drill.choose("box");
+    const { result } = d.drill.drain();
+    assert.equal(result.medal, 3, JSON.stringify(result));
+    assert.equal(result.outcomes.chosen.stop, 5, "the stop is the lap you called, not the lap the box is on");
+    d.G.quitToMenu();
+    assert.equal(d.G.difficulty, "easy", "the player's difficulty comes back when the drill ends");
+  } finally { d.close(); }
+});
