@@ -391,6 +391,14 @@ const PauseOpts = (function () {
     }
   }
 
+  const FOREIGN_KEYS = new Set([KEY_LAYOUT, KEY_SIDE, KEY_DIM, KEY_CONFIRM]);
+  if (store.subscribe) {
+    store.subscribe((change) => {
+      if (!change || !change.foreign) return;
+      if (change.clear || (change.key && FOREIGN_KEYS.has(change.key))) apply();
+    });
+  }
+
   apply();
 
   // Deferred scripts run while readyState is "interactive"; only a document

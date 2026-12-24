@@ -29,6 +29,7 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/core/store.js"), "utf8");
 
@@ -59,8 +60,25 @@ function load(writeError = null) {
   seedSaveMigrate(ctx);
   vm.runInContext(SRC, ctx, { filename: absSrc("js/core/store.js") });
   const GameStore = vm.runInContext("GameStore", ctx);
-  return { store: GameStore.store, GameStore, disk, sandbox, fail: (name) => { failWith = name; },
+  return { store: GameStore.store, GameStore, disk, sandbox, ctx, fail: (name) => { failWith = name; },
     onStorage: listeners.get("storage") || null };
+}
+
+function writeCounter(store) {
+  let n = 0;
+  for (const m of ["set", "write", "rawSet", "rawDel"]) {
+    if (typeof store[m] !== "function") continue;
+    const orig = store[m].bind(store);
+    store[m] = (...args) => { n++; return orig(...args); };
+  }
+  return { reset() { n = 0; }, get count() { return n; } };
+}
+
+function runUiModule(h, file, globalName, prime) {
+  prime(h.sandbox);
+  const src = readFileSync(join(ROOT, file), "utf8").replace(/^const\b/gm, "var");
+  vm.runInContext(src, h.ctx, { filename: absSrc(file) });
+  return vm.runInContext(globalName, h.ctx);
 }
 
 test("durable-only refusal preserves prior pending session ownership for retry", () => {
@@ -1269,4 +1287,176 @@ test("a durable mirrored write queues its own JSON as the disk baseline, with no
   await store.mirrorFlush();
   assert.equal(idb.rows.get(KEY), disk.get(KEY), "the mirror row matches the disk bytes");
   assert.equal(idb.lsOk.get(KEY), true);
+});
+
+
+/* ── UI opts cross-tab (#14807) ──────────────────────────────────────────────
+ * Each module caches settings at eval; a foreign write must re-read and repaint
+ * without writing back (no echo loop between tabs). */
+function appearancePrime(ctx) {
+  const dataset = {};
+  const style = new Map();
+  const documentElement = {
+    dataset,
+    style: {
+      setProperty: (k, v) => style.set(k, v),
+      removeProperty: (k) => style.delete(k),
+      getPropertyValue: (k) => style.get(k) || "",
+    },
+    getAttribute(k) { return k.startsWith("data-") ? dataset[k.slice(5)] : null; },
+    setAttribute(k, v) { if (k.startsWith("data-")) dataset[k.slice(5)] = v; },
+    removeAttribute(k) { if (k.startsWith("data-")) delete dataset[k.slice(5)]; },
+  };
+  Object.assign(ctx, {
+    document: {
+      readyState: "complete",
+      documentElement,
+      getElementById: () => null,
+      createElement: () => ({ appendChild() {}, style: {}, dataset: {} }),
+      addEventListener() {},
+      querySelectorAll: () => [],
+    },
+    Teams: { LIST: [] },
+    CvdPalette: { set() {}, srgbToLinear: (c) => c },
+    SettingRow: undefined,
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+  });
+  ctx.window = ctx;
+  ctx.window.matchMedia = () => ({ matches: false, addEventListener() {}, addListener() {} });
+  seedDom(ctx);
+}
+
+test("AppearanceOpts matches the store and html dataset after a foreign write (#14807)", () => {
+  const h = load();
+  h.disk.set("apex26.uiTheme", JSON.stringify("dark"));
+  const writes = writeCounter(h.store);
+  const M = runUiModule(h, "js/ui/appearance-opts.js", "AppearanceOpts", appearancePrime);
+  assert.equal(M.theme(), "dark");
+  assert.equal(h.sandbox.document.documentElement.dataset.uiTheme, "dark");
+  h.disk.set("apex26.uiTheme", JSON.stringify("light"));
+  writes.reset();
+  h.onStorage(evt("apex26.uiTheme", JSON.stringify("light")));
+  assert.equal(h.store.get("uiTheme"), "light");
+  assert.equal(M.theme(), "light");
+  assert.equal(h.sandbox.document.documentElement.dataset.uiTheme, "light");
+  assert.equal(writes.count, 0);
+});
+
+test("A11yOpts matches the store and html dataset after a foreign write (#14807)", () => {
+  const h = load();
+  h.disk.set("apex26.focusRing", JSON.stringify("standard"));
+  const writes = writeCounter(h.store);
+  const M = runUiModule(h, "js/ui/a11y-opts.js", "A11yOpts", (ctx) => {
+    const dataset = {};
+    Object.assign(ctx, {
+      document: { readyState: "complete", documentElement: { dataset }, getElementById: () => null, addEventListener() {} },
+      InputBindings: { parseHoldMode: (v) => v || { throttle: "hold", lookBack: "hold" } },
+      Input: { setHoldMode() {} },
+      SettingRow: undefined,
+    });
+    ctx.window = ctx;
+    seedDom(ctx);
+  });
+  assert.equal(M._test.focusRing(), "standard");
+  assert.equal(h.sandbox.document.documentElement.dataset.focus, undefined);
+  h.disk.set("apex26.focusRing", JSON.stringify("high"));
+  writes.reset();
+  h.onStorage(evt("apex26.focusRing", JSON.stringify("high")));
+  assert.equal(h.store.get("focusRing"), "high");
+  assert.equal(M._test.focusRing(), "high");
+  assert.equal(h.sandbox.document.documentElement.dataset.focus, "high");
+  assert.equal(writes.count, 0);
+});
+
+test("PauseOpts matches the store and html dataset after a foreign write (#14807)", () => {
+  const h = load();
+  h.disk.set("apex26.pauseLayout", JSON.stringify("grid"));
+  const writes = writeCounter(h.store);
+  const M = runUiModule(h, "js/ui/pause-opts.js", "PauseOpts", (ctx) => {
+    const dataset = {};
+    Object.assign(ctx, {
+      document: {
+        readyState: "complete",
+        documentElement: { dataset },
+        getElementById: () => null,
+        createElement: (tag) => ({ tagName: String(tag).toUpperCase(), appendChild() {}, children: [], attrs: {} }),
+        addEventListener() {},
+      },
+      SettingRow: undefined,
+      ScreenLooks: undefined,
+      performance: { now: () => 0 },
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+    });
+    ctx.window = ctx;
+    seedDom(ctx);
+  });
+  assert.equal(M.layoutMode(), "grid");
+  assert.equal(h.sandbox.document.documentElement.dataset.pauseLayout, undefined);
+  h.disk.set("apex26.pauseLayout", JSON.stringify("list"));
+  writes.reset();
+  h.onStorage(evt("apex26.pauseLayout", JSON.stringify("list")));
+  assert.equal(h.store.get("pauseLayout"), "list");
+  assert.equal(M.layoutMode(), "list");
+  assert.equal(h.sandbox.document.documentElement.dataset.pauseLayout, "list");
+  assert.equal(writes.count, 0);
+});
+
+test("Captions matches the store and html dataset after a foreign write (#14807)", () => {
+  const h = load();
+  h.disk.set("apex26.captions", JSON.stringify("on"));
+  const writes = writeCounter(h.store);
+  const M = runUiModule(h, "js/ui/captions.js", "Captions", (ctx) => {
+    const dataset = {};
+    Object.assign(ctx, {
+      document: {
+        readyState: "complete",
+        documentElement: { style: { setProperty() {}, removeProperty() {} }, dataset, removeAttribute() {} },
+        getElementById: (id) => (id === "captions" ? {
+          hidden: true,
+          querySelector: () => ({ textContent: "", hidden: true }),
+          attrs: {},
+          setAttribute() {},
+        } : null),
+        addEventListener() {},
+      },
+      SettingRow: undefined,
+      LiveRegion: { say() {} },
+    });
+    ctx.window = ctx;
+    seedDom(ctx);
+  });
+  assert.equal(h.sandbox.document.documentElement.dataset.captions, "on");
+  h.disk.set("apex26.captions", JSON.stringify("off"));
+  writes.reset();
+  h.onStorage(evt("apex26.captions", JSON.stringify("off")));
+  assert.equal(h.store.get("captions"), "off");
+  assert.equal(h.sandbox.document.documentElement.dataset.captions, "off");
+  assert.equal(writes.count, 0);
+});
+
+test("PostFxOpts matches the store after a foreign write (#14807)", () => {
+  const h = load();
+  h.disk.set("apex26.gfxSsao", "1");
+  h.disk.set("apex26.gfxGodrays", "1");
+  const writes = writeCounter(h.store);
+  const M = runUiModule(h, "js/ui/post-fx-opts.js", "PostFxOpts", (ctx) => {
+    Object.assign(ctx, {
+      document: { readyState: "complete", addEventListener() {} },
+      GfxQuality: { isIPhone: () => false },
+      SettingRow: undefined,
+    });
+    ctx.window = ctx;
+  });
+  assert.equal(M.ssaoOn(), true);
+  assert.equal(M.godraysOn(), true);
+  h.disk.set("apex26.gfxSsao", "0");
+  h.disk.set("apex26.gfxGodrays", "0");
+  writes.reset();
+  h.onStorage(evt("apex26.gfxSsao", "0"));
+  h.onStorage(evt("apex26.gfxGodrays", "0"));
+  assert.equal(h.store.raw("apex26.gfxSsao"), "0");
+  assert.equal(h.store.raw("apex26.gfxGodrays"), "0");
+  assert.equal(M.ssaoOn(), false);
+  assert.equal(M.godraysOn(), false);
+  assert.equal(writes.count, 0);
 });
