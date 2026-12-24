@@ -94,6 +94,7 @@ const RESCUE_SENTINELS = {
   vLat: 0.37, yawRateCur: 0.21, yawVis: 0.11, steerVis: 0.13, skidIntensity: 0.4, wheelLock: 0.3, towing: 0.6,
   boostOn: true, deploying: true, xOn: true, aeroX: 0.6, xArmed: true,
   wrongT: 1.5, wrongWay: true, offT: 2.25, offCut: true, wallT: 0.75, wasOnWall: true, rescueT: 3.5,
+  kerbGripSm: 0.70076, vertLoad: -0.0804,
 };
 
 async function bootRace() {
@@ -431,4 +432,32 @@ test("a manual-gearbox rescue sets the gear of its speed, and the car drives awa
     g.apex.step(1 / 60, 30);
     assert.ok(p.speed > v0 + 1, `thrust after the rescue: ${v0.toFixed(2)} → ${p.speed.toFixed(2)} m/s`);
   } finally { g.apex.clearInput(); g.close(); }
+});
+
+// ── #14644: vertLoad and kerb grip must not survive rescue or a red-flag restart ───────────────────────────────────
+test("#14644 vertLoad is undefined after rescuePlayer and after redFlagRestart", async () => {
+  const g = await bootRace();
+  try {
+    const G = g.G, p = G.player, a = g.apex;
+    p.vertLoad = -0.0804;
+    p.x = 9;
+    G.rescuePlayer(p);
+    assert.equal(p.vertLoad, undefined, "rescue clears vertLoad for a fresh road sample");
+    g.step(120);   // clear the grid; a long lap can retire the player and skip the re-grid loop
+    assert.equal(p.retired, false, "player still racing for red-flag contract");
+    p.vertLoad = -0.0804;
+    assert.equal(a.redFlag().state, "count");
+    assert.equal(p.vertLoad, undefined, "red flag clears vertLoad for a fresh road sample");
+  } finally { g.close(); }
+});
+
+test("#14644 kerbGripSm is 1 on the recover frame after rescuePlayer", async () => {
+  const g = await bootRace();
+  try {
+    const G = g.G, p = G.player;
+    p.kerbGripSm = 0.70076;
+    p.x = 9;
+    G.rescuePlayer(p);
+    assert.equal(p.kerbGripSm, 1, "rescue clears smoothed kerb grip before tarmac");
+  } finally { g.close(); }
 });

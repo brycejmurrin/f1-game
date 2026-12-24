@@ -178,7 +178,10 @@ var Announcer = (function () {
           if (Number.isFinite(lo) && Number.isFinite(hi)) relief = hi - lo;
         }
       } catch (_) { relief = 0; }
-      const out = Object.assign({}, info, { turns, relief, recorded: !!(recorded && recordedOn()) });
+      // A `classic` def can be a round of the current calendar (Zandvoort, #14755): the picker's rule.
+      let onCalendar = false;
+      try { onCalendar = typeof SeasonCal !== "undefined" && SeasonCal.list().some((c) => c.id === t.id); } catch (_) { /* the flag decides */ }
+      const out = Object.assign({}, info, { turns, relief, onCalendar, recorded: !!(recorded && recordedOn()) });
       try { Object.assign(out, storyFor(out)); } catch (e) { Log.info("audio", "Announcer story skipped"); }
       return out;
     }

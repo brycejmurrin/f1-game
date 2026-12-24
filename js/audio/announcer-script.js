@@ -173,7 +173,7 @@ var AnnouncerScript = (function () {
     // give way to it: +2 from the grid, +3 mid-race or watched back.
     const g = info.real ? (info.real.startLap > 1 || info.real.watch ? 3 : 2) : 0;
     add(lore.line, 1 + g);
-    add(t.classic ? "A circuit from the archive, back on the calendar for this one." : "", 4 + g);
+    add(t.classic && !info.onCalendar ? "A circuit from the archive, back on the calendar for this one." : "", 4 + g);
 
     const facts = [];
     if (km > 0) facts.push(km.toFixed(3) + " kilometres");
