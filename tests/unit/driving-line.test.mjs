@@ -550,7 +550,8 @@ test("in full rain the line and brake cue stay at or under what the car holds, o
       for (const r of rows) {
         assert.ok(r.ratio <= 1, say);
         assert.ok(r.line <= r.car, say);
-        assert.ok(r.cueAtHold >= 0, say);   // cue is defined; start speed is the line's own pace
+        assert.ok(r.cueAtHold != null, say);
+        if (r.line < r.car) assert.ok(r.cueAtHold > 0, `${say} — cue must already be sounding at the hold speed`);
       }
     }
   } finally { g.close(); }
