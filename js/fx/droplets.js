@@ -44,11 +44,9 @@ const Droplets = (function () {
   // APEX lensWaterHi (#7919 m5b): memoise the desktop TLX answer while the store rev is stable. Until the
   // renderer is installed (apexTier), nothing is cached so a late boot cannot pin OFF for the session (#14662).
   let _lensHi = null, _lensHiRev = -1, _lensHiRawRev = -1;
-  function _lensStore() {
-    try { return typeof GameStore !== "undefined" && GameStore.store; } catch (_) { return null; }
-  }
   function _lensOn() {
-    const st = _lensStore();
+    let st = null;
+    try { st = GameStore.store; } catch (_) { /* no store */ }
     if (_lensHi !== null && st && st.rev === _lensHiRev && st.rawRev === _lensHiRawRev) return _lensHi;
     _lensHi = null;
     try {

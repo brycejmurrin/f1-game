@@ -1,11 +1,5 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-24 — PR (cursor/rain-droplets-storage-14662): droplets lensWaterHi storage memo (#14662)
-
-`(tree) eagerCodeBytes` 4069998 → **4070323** (+325). Deliberate raise past the absorb: memoise desktop TLX lensWaterHi with store rev invalidation in `js/fx/droplets.js`.
-`(tree) typeofGuards` 2378 → **2379** (+1). Deliberate raise past the absorb: `_lensStore` typeof guard in the same module.
-Fragment: `ratchets.d/cursor--rain-droplets-storage-14662.json`.
-
 ## 2026-12-24 — PR (cursor/driving-line-wet-grip-14523): driving line wet grip (#14523): WET_GRIP on the existing grip field
 
 `js/game.js codeLines` 5675 → **5677** (+2). Within the 20-line absorb: `drivingLineApi` reads stepped wetness and `TyreModel.weatherGrip`.
