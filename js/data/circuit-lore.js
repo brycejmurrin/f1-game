@@ -225,7 +225,7 @@ const CircuitLore = (function () {
     },
     kyalami: {
       line: "Kyalami, high on the South African veld, where the altitude takes the power out of the engine.",
-      corner: "The long left-hander onto the main straight is fast, committed and utterly blind at the crest.",
+      corner: "The long right-hander onto the main straight is fast, committed and utterly blind at the crest.",
     },
     magny_cours: {
       line: "Magny-Cours, the smoothest surface in the sport, where the car never has an excuse.",

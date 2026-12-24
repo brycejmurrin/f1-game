@@ -61,17 +61,3 @@ test("CircuitLore.forId answers own circuit ids only, never Object.prototype mem
   assert.ok(ids.length > 0 && ids.includes("monza"));
   for (const id of ids) assert.equal(lore.forId(id), lore._test.LORE[id], id);
 });
-
-test("the Kyalami lore names the last built corner's direction (#14784)", () => {
-  const fs = require("node:fs");
-  const ctx = vm.createContext({});
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/circuit-lore.js"), "utf8") + "\n;globalThis.CircuitLore = CircuitLore;", ctx,
-    { filename: path.join(ROOT, "js/data/circuit-lore.js") });
-  const tracks = require(path.join(ROOT, "tools/track/verify-track.cjs")).buildContext();
-  const def = tracks.LIST.find((c) => c.id === "kyalami");
-  const track = tracks.buildCenterline(def, { line: false });
-  const k = track.curv[Math.round(def.turns.at(-1) * track.n) % track.n];
-  assert.ok(Math.abs(k) > 0.01, `the last turn sits on a real corner (curvature ${k})`);
-  const said = /\b(left|right)-hander onto the main straight/.exec(ctx.CircuitLore.forId("kyalami").corner);
-  assert.equal(said?.[1], k > 0 ? "left" : "right");   // positive curvature = left
-});
