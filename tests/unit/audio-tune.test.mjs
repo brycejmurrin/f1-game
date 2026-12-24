@@ -2555,6 +2555,31 @@ test("feedReplayScrub: replay scrub drives engine + rivals from replayed speed, 
   assert.equal(A.debug().engineOn, true, "resetReplayScrub (setPaused) drops the pending exit");
 });
 
+test("feedReplayScrub feeds the recorded pedals, surface and slide, not the paused frame's (#14648)", () => {
+  const { vctx, ctxTime, GameAudio: A } = boot();
+  A.init();
+  const player = { speed: 60, rpm: 5000, energy: 1, offroad: true, skidIntensity: 1, throttleDemand: 0, brakeDemand: 0 };
+  let row = { offroad: 0, skidIntensity: 0 };
+  vctx.ReplayBuf = { audioPose: (c) => (c === player ? row : null) };
+  const feed = () => { ctxTime(1); A.feedReplayScrub(player, true, [player], () => 6, () => 9000, null, () => false, () => 90); };
+  feed();
+  assert.equal(A.carSfx().surface, 0, "paused on the grass, replaying tarmac: no rumble");
+  assert.equal(A.probe.skidLevel(), 0, "nor the paused frame's slide");
+  const tarmac = A.probe.engineLevel();
+  row = { offroad: 1, skidIntensity: 0.5 }; player.offroad = false; feed();
+  assert.ok(A.carSfx().surface > 0.5, "the replayed car is on the grass");
+  assert.ok(A.probe.engineLevel() > tarmac, "setEngine got the replayed surface");
+  assert.ok(A.probe.skidLevel() > 0, "a recorded slide squeals");
+  row = { offroad: 0, skidIntensity: 0 }; feed();
+  assert.equal(A.probe.skidLevel(), 0, "and stops when the slide ends");
+  assert.ok(A.probe.harvestCoastLevel() > 0, "off both pedals the car coasts and harvests");
+  player.throttleDemand = 1; feed();
+  assert.equal(A.probe.harvestCoastLevel(), 0, "the recorded throttle is not a coast");
+  player.throttleDemand = 0; player.brakeDemand = 1; feed();
+  assert.equal(A.probe.harvestCoastLevel(), 0, "the recorded brake is not a coast");
+  assert.ok(A.probe.harvestBrakeLevel() > 0, "it harvests under braking");
+});
+
 test("stopping the engine stops EVERY source it started, the skid LFO included", async () => {
   // Disconnecting an oscillator is not stopping it: a started, never-stopped
   // source stays in the context's active-source set, one more per pause/resume,

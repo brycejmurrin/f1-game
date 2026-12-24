@@ -1,6 +1,6 @@
 /* Solo instant replay keeps 20 s of field poses at 30 Hz in a bounded RAM ring.
  * Breaks and teleports snap to a recorded sample and cut the playback camera.
- * Auxiliary bytes carry aero, pedals, brake heat and pit-stop progress.
+ * Auxiliary bytes carry aero, pedals, brake heat, pit-stop progress, surface and slide.
  * Scrubbing leaves network authority, classification and saved ghosts alone. */
 "use strict";
 const ReplayBuf = (function () {
@@ -8,21 +8,26 @@ const ReplayBuf = (function () {
   // Audio and pit presentation only: live retirement/classification remains authoritative.
   const scrubPoseByCar = new WeakMap();
   function audioRetired(car) {
-    let entry = scrubPoseByCar.get(car);
-    if (entry && !entry.owner.valid(car, entry.slot)) { entry.owner.release(); entry = scrubPoseByCar.get(car); }
-    return entry ? !!(entry.status & 1) : !!car.retired;
+    const row = audioPose(car);
+    return row ? !!(row.status & 1) : !!car.retired;
   }
   /** The replayed stop's progress (PitLane.stopAnim's u, 0..1) for a car a scrub shows in its box; -1 otherwise. */
   function boxU(car) {
+    return audioPose(car)?.box ?? -1;
+  }
+  /** The replayed pose row behind a car a scrub shows (audio reads `offroad` and `skidIntensity`); undefined otherwise. */
+  function audioPose(car) {
     const entry = scrubPoseByCar.get(car);
-    return entry && entry.owner.valid(car, entry.slot) ? entry.box : -1;
+    if (!entry || entry.owner.valid(car, entry.slot)) return entry;
+    entry.owner.release();   // a stale mapping goes at the first read
   }
   const HZ = 30;
   const WINDOW_S = 20;
   const MAX_FRAMES = HZ * WINDOW_S;           // 600
   const FLOATS = 10;                          // s, x, yaw, speed, px, py, pz, steer, yawVis, steerVis
-  const AUX = ["aeroX", "brakeHeat", "throttleDemand", "brakeDemand"];   // 0..1 render cues, one byte each
-  const BOX = AUX.length, AUXN = AUX.length + 1;   // + one byte: 0 not in its pit box, else 1 + stopAnim u * 254
+  const AUX = ["aeroX", "brakeHeat", "throttleDemand", "brakeDemand",   // 0..1 render cues, one byte each
+    "offroad", "skidIntensity"];              // audio only: read through audioPose, never put on the live car
+  const BOX = AUX.length, AUXN = BOX + 1;   // + one byte: 0 not in its pit box, else 1 + stopAnim u * 254
   const MAX_CARS = 24;                         // MY TEAM / LEGENDS grids run 23-24 cars
   const MAX_BYTES = 720 * 1024;               // ring typed-array cap; fixed scratch/status reported separately
   const TAG_CAP = 64;
@@ -313,7 +318,7 @@ const ReplayBuf = (function () {
         c.yawVis = p.yawVis;
         c.rPrevS = p.s; c.rPrevX = p.x; c.rPrevPx = p.px; c.rPrevPz = p.pz;
         c.rPrevHead = p.head; c.rPrevYawVis = p.yawVis;
-        for (let k = 0; k < AUX.length; k++) c[AUX[k]] = p[AUX[k]];
+        for (let k = 0; k < 4; k++) c[AUX[k]] = p[AUX[k]];
         // The recorded stop, not the live one: a car paused in its box replays its lap on its wheels.
         const inBox = p.box >= 0;
         if (inBox) c.pitState = "box"; else if (c.pitState === "box") c.pitState = "none";
@@ -704,7 +709,7 @@ const ReplayBuf = (function () {
   }
 
   return {
-    create, audioRetired, boxU, HZ, WINDOW_S, FLOATS, MAX_CARS, MAX_FRAMES, MAX_BYTES,
+    create, audioRetired, audioPose, boxU, HZ, WINDOW_S, FLOATS, MAX_CARS, MAX_FRAMES, MAX_BYTES,
     frameBytes, budgetOk, capacityFor, lerpCar,
   };
 })();
