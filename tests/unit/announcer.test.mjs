@@ -115,6 +115,20 @@ test("\"Bahrain GP\" is SPOKEN as a Grand Prix, not as two letters", () => {
   assert.ok(!/\bGP\b/.test(RV.speakable(line)), RV.speakable(line));
 });
 
+test("a classic circuit on the current calendar is not called an archive one (#14755)", () => {
+  // Zandvoort carries `classic` (off the 24-round list) yet is a round of the default 2026 calendar.
+  const { A: An, G, context } = load();
+  const an = An.create(G);
+  const read = (id) => an.scriptFor(info({ track: { id, name: id, lengthKm: 4.5, classic: true } }), 0).join(" ");
+  const archive = /A circuit from the archive/;
+  assert.match(read("zandvoort"), archive, "no SeasonCal loaded: the flag decides");
+  context.SeasonCal = { list: () => ["monza", "zandvoort", "catalunya", "sepang"].map((id) => ({ id })) };
+  for (const id of ["zandvoort", "catalunya", "sepang"]) assert.doesNotMatch(read(id), archive, id);
+  assert.match(read("imola"), archive, "a classic off the calendar keeps the line");
+  context.SeasonCal = { list() { throw new Error("not ready"); } };
+  assert.match(read("zandvoort"), archive, "a throwing calendar leaves the flag to decide");
+});
+
 test("an ALL-CAPS circuit name is title-cased for the printed script, multi-word ones included", () => {
   // Cosmetic only — speakable() lowercases it either way — but the flyby
   // editor PRINTS this, and "This is MONZA" reads as a placeholder there.
