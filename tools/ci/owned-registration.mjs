@@ -15,7 +15,9 @@
 //     docs/agent-output/catalog.json   generated  (gen-output-surface, built on demand)
 //   a test file (tests/unit/*.test.{mjs,cjs}, tests/specs/*.spec.js, tests/*.test.*):
 //     tests/groups.json                hand       (a group row; prepush-gate-coverage, test-coverage-audit)
-//     package.json                     generated  (gen-test-groups' test:* lines)
+//     docs/agent-index.json            generated  (gen-agent-index's group file lists; tests/unit/agent-indexes.test.mjs)
+//                                                 unit tests and specs alike; a file only in `toolingFast` leaves it be
+//     NOT package.json (#14777 probes): its test:* lines are wrappers that name a group, so only a new GROUP moves it
 //   a skill (#13333; #13328 blocked twice on these):
 //     .agents/skills/<name>            generated  (mirror-skills.sh output only; agent-surface.test.mjs locksteps it)
 //     tests/unit/agent-surface.test.mjs hand      (USER_ONLY_SKILLS line only), when the new SKILL.md sets
@@ -68,7 +70,7 @@ export function userOnlySkill(text) {
 }
 
 const TOOL_REGS = ["tools/README.md", "docs/agent-output/policies.json", "docs/agent-output/catalog.json"];
-const TEST_REGS = ["tests/groups.json", "package.json"];
+const TEST_REGS = ["tests/groups.json", "docs/agent-index.json"];
 
 /** The registry rules: which new files imply which registration paths. Pure data. */
 export const RULES = Object.freeze([
