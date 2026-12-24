@@ -133,19 +133,37 @@ const DataTelemetry = (function () {
         const wrap = el("div", "dh-tabbody dh-split");
         const leftPane = el("div", "dh-split-L");
         const rightPane = el("div", "dh-split-R");
+        // The session list is loading or failed: neither says the session has no telemetry (#14533).
+        let waiting = null;
+        const showPickerState = (node) => {
+          tray = [];
+          clearTelemetryBody(leftPane, rightPane);
+          rightPane.appendChild(node);
+        };
         leftPane.appendChild(buildPicker(function (meta) {
           renderTelemetryBody(meta, leftPane, rightPane);
           invalidateOther("telemetry");
-        }, abortStaleLanes));
+        }, abortStaleLanes,
+          () => showPickerState(emptyMsg(PICK_FAIL_MSG)),
+          (changed) => {
+            if (changed) invalidateOther("telemetry");
+            if (sel.sessionKey === null) showPickerState(waiting = spinner());
+          }));
         wrap.appendChild(leftPane);
         wrap.appendChild(rightPane);
-        renderTelemetryBody(sel.meta, leftPane, rightPane);
+        // No session yet: the picker is still loading its first lists, and answers through onPick or onFail.
+        // The lists can answer after the player left this tab, and the picker paints only an attached
+        // box: a node still on its first spinner then is stale, so the hub rebuilds it on return.
+        Object.defineProperty(wrap, "nextFlipAt", { get: () => waiting && rightPane.firstChild === waiting
+          && (sel.sessionKey !== null || leftPane.textContent.includes("no data")) ? 0 : undefined });
+        if (sel.sessionKey === null) showPickerState(waiting = spinner()); else renderTelemetryBody(sel.meta, leftPane, rightPane);
         return wrap;
       });
     }
 
     let driverGen = 0;
     const MAX_LANES = 6;
+    const PICK_FAIL_MSG = "Couldn't load telemetry. Check your connection and retry.";
     let tray = [];
     function trayHas(num, sk) { return tray.some(function (e) { return e.d.num === num && e.sessionKey === sk; }); }
     function trayToggle(d, meta) {
@@ -164,14 +182,18 @@ const DataTelemetry = (function () {
       if (!meta || meta.meetingKey == null) return;
       tray = tray.filter(function (e) { return e.meetingKey == null || e.meetingKey === meta.meetingKey; });
     }
-    function renderTelemetryBody(meta, leftPane, rightPane) {
-      const myDriverGen = ++driverGen;
+    function clearTelemetryBody(leftPane, rightPane) {
+      ++driverGen;
       ++telGen;
-      abortStaleLanes();   // a SESSION pick mid-COMPARE: sessionDrivers must not queue behind the old lanes
-      if (meta) pruneTrayToMeeting(meta);   // drop lanes from a different circuit
+      abortStaleLanes();   // a pick mid-COMPARE: the next request must not queue behind the old lanes
       // Keep the picker (first child of leftPane); remove everything appended after it
       while (leftPane.children.length > 1) leftPane.removeChild(leftPane.lastChild);
       clear(rightPane);
+    }
+    function renderTelemetryBody(meta, leftPane, rightPane) {
+      clearTelemetryBody(leftPane, rightPane);
+      const myDriverGen = driverGen;
+      if (meta) pruneTrayToMeeting(meta);   // drop lanes from a different circuit
       if (!meta || meta.sessionKey == null) { tray = []; rightPane.appendChild(emptyMsg(NO_TELEM_MSG)); return; }
       rightPane.appendChild(spinner());
 

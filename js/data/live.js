@@ -120,6 +120,7 @@ const DataLive = (function () {
     invalidateOther, fmtDateTime, findTeam, cssColor, textColorOn, NO_LIVE_MSG
   }) {
     const LIVE_REFRESH = 30 * 1000;
+    const PICK_FAIL_MSG = "Couldn't load live timing. Check your connection and retry.";
     let liveTimer = null;
     let liveRefreshGen = 0;
     const liveOpts = { auto: false, sort: "pos" };
@@ -171,27 +172,56 @@ const DataLive = (function () {
         const rightPane = el("div", "dh-split-R");
         // #13999: the hub holds #dh-panel aria-busy until a batch paints; a pick
         // before then supersedes the first batch, so wait on the latest one.
-        let latest = null;
-        const render = (meta) => { latest = Promise.resolve(renderLiveBody(meta, leftPane, rightPane)); };
+        // Session lists still loading have no batch yet: wait for the one they lead to.
+        let latest = null, listsDone = () => {};
+        const settleOn = (work) => { latest = Promise.resolve(work); listsDone(); listsDone = () => {}; };
+        const render = (meta) => { settleOn(renderLiveBody(meta, leftPane, rightPane)); };
+        // The session list is loading or failed: neither says the session has no live timing (#14533).
+        let waiting = null;
+        const showLoading = () => {
+          waiting = clearLiveBody(leftPane, rightPane).appendChild(spinner());
+          let done;
+          settleOn(new Promise((resolve) => { done = resolve; }));
+          listsDone = done;
+        };
         const waitLatest = () => { const p = latest, next = () => (p === latest ? undefined : waitLatest()); return p.then(next, next); };
         leftPane.appendChild(buildPicker(function (meta) {
           render(meta);
           invalidateOther("live");
-        }));
+        }, null,
+          () => {
+            clearLiveBody(leftPane, rightPane).appendChild(emptyMsg(PICK_FAIL_MSG));
+            settleOn();
+          },
+          (changed) => {
+            if (changed) invalidateOther("live");
+            if (sel.sessionKey === null) showLoading();
+          }));
         wrap.appendChild(leftPane);
         wrap.appendChild(rightPane);
-        render(sel.meta);
+        // No session yet: the picker is still loading its first lists, and answers through onPick or onFail.
+        if (sel.sessionKey === null) showLoading(); else render(sel.meta);
+        // The lists can answer after the player left this tab, and the picker paints only an attached
+        // box: a node still on its first spinner then is stale, so the hub rebuilds it on return.
+        Object.defineProperty(wrap, "nextFlipAt", { get: () => waiting && rightPane.firstChild === waiting
+          && (sel.sessionKey !== null || leftPane.textContent.includes("no data")) ? 0 : undefined });
         wrap.firstPaint = waitLatest().then(() => { wrap.firstPaintDone = true; });
         return wrap;
       });
     }
 
-    function renderLiveBody(meta, leftPane, rightPane) {
-      stopLiveAuto();
+    // Retire the painted session: its timer, its batch in flight and both panes (the picker stays).
+    function clearLiveBody(leftPane, rightPane) {
+      disarmLiveAuto();
       ++liveRefreshGen;
       while (leftPane.children.length > 1) leftPane.removeChild(leftPane.lastChild);
       clear(rightPane);
-      if (!meta || meta.sessionKey == null) { armAuto = null; rightPane.appendChild(emptyMsg(NO_LIVE_MSG)); return; }
+      return rightPane;
+    }
+
+    function renderLiveBody(meta, leftPane, rightPane) {
+      clearLiveBody(leftPane, rightPane);
+      if (!meta || meta.sessionKey == null) { rightPane.appendChild(emptyMsg(NO_LIVE_MSG)); return; }
 
       const info = el("div", "dh-livecard");
       const infoTitle = el("div", "dh-live-title");
