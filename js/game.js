@@ -1495,7 +1495,7 @@ function recomputePlayerMods() {
 // own for exactly this reason.
 function driverSkill(team, d, di) {
   const roll = simRnd();
-  const r = DriverRatings.get(d.code, team.tier, Career.devFor(team.id, di));
+  const r = (team.legends && Legends.ratings(d.code)) || DriverRatings.get(d.code, team.tier, Career.devFor(team.id, di));   // by TEAM: a player-made driver may carry a legend's code
   // The pace-skill scalar PLUS the racecraft axes (0..1) the driving loop reads
   // for attack/defence/OT/ERS/lane (see updateCar + js/physics/ai-drive.js). Still
   // exactly ONE simRnd() draw — the stream-position contract reliability.js and
@@ -2803,8 +2803,8 @@ async function startRaceBody() {
     quitToMenu(); announce("COULD NOT START THE AERO DRILL", 3, "info"); return false;
   }
 
-  // A flyby timer can land this in a BACKGROUND tab, after the hide handler ran in "menu" state.
-  if (document.hidden) setPaused(true, "hidden-tab");
+  // A flyby timer can land this in a BACKGROUND tab, after the hide handler ran in "menu" state. Not a friend race (NetPlay starts after this returns).
+  if (document.hidden && !garageBuild.friend && !netPlay.active()) setPaused(true, "hidden-tab");
 }
 const sessionEntry = SessionEntry.create();
 const _seasonEntryIds = new WeakMap();
@@ -8862,7 +8862,7 @@ function tiltSay(msg) { els.audiostate.textContent = msg; if (msg) announce(msg.
 const platformSession = PlatformSession.create(G, {
   canvas, raceWakeLock, disarmProbeOnLeave: () => _disarmProbeOnLeave(),
   cancelMirrorPrep: () => mirrorPass.cancelPreparation(),
-  setPaused, postFinishWait, skipToResults, ensureNet, settingsBack: () => settingsNav.back(), closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage: (id) => { openSettings(); settingsNav.showDirect(id, true); },
+  setPaused, netStarting: () => garageBuild.friend && state === "count", postFinishWait, skipToResults, ensureNet, settingsBack: () => settingsNav.back(), closeSettings, showTouchControls, refreshGearsBtn, paintSteer, openSettingsPage: (id) => { openSettings(); settingsNav.showDirect(id, true); },
 });
 platformSession.wireFirstGesture();
 
