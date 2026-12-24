@@ -3805,7 +3805,7 @@ function studioOpen(n, info) {
     // openAt is never reset: absolute hang ceiling = prep + 3× drive from studioOpen.
     _studio = { at, openAt: at, ms: Math.max(1, ms), n, info, cardUp: true };
     setupPreviewOn = true;
-    PerfGov.softwareGaragePreviewBegin?.(gfx);
+    if (typeof PerfGov !== "undefined") PerfGov.softwareGaragePreviewBegin?.(gfx);
   }
   if (_studio && gfx.softPresent && gfx.softPresent() && gfx.awaitSoftPresent) {
     const studio = _studio; studio.softReady = false;
