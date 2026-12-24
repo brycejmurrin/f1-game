@@ -1,8 +1,9 @@
 /* Apex 26 — THUMB DRILL, LEARN's on-track sequel to the Vegas Thumb Trainer (#6927). You drive a Las Vegas Time Trial
    on the real car, with your own touch dock and profile; each corner shows the trainer's script cues on a card and is
    scored live, brake, arrow and gas timing, by the trainer's own score() (ThumbTrainer.script/score: one copy of the
-   SHAPES and the maths). A lap card sums the 17 corners. RETRY and REWIND are the coach's (pause menu, or RETRY LAP on
-   the card): the drill sees the clock jump back and drops what the jump undid.
+   SHAPES and the maths). A lap card sums the 17 corners. R and RETRY LAP go to the drill's own start, pinned in the
+   coach apart from the player's saved point (#14627); RESTORE STARTING POINT and REWIND are the coach's (pause menu). The
+   drill sees the clock jump back and drops what the jump undid.
    THE ARC NEVER REACHES THE DRIVER: this file reads the player's inputs (Input), the car's arc position and speed, and
    the circuit's turn list. It reads no curvature or racing line and writes nothing to a car
    (tests/unit/thumb-drill.test.mjs forbids both). LAZY_LEARN; started from LEARN or the trainer's TRY IT ON TRACK.
@@ -172,6 +173,7 @@ const ThumbDrill = (function () {
     const best = Object.assign({}, TT.readBest().track);
     const keys = { left: false, right: false };
     let scorer = null, marks = null, total = 0, raf = 0, left = false, raced = false, marked = false, armedLap = false;
+    let start = null;   // the coach's pin on the drill's start {saved}: saved = the player has saved a point of their own since
     let driven = null, heldT = null;   // the car this race belongs to; the old race's stopped clock while a RESTART stages
     let flash = null, cardUntil = 0, cueText = "", subText = "";
     const session = [];   // this launch's lap scores, oldest first
@@ -200,7 +202,7 @@ const ThumbDrill = (function () {
     bar.append(retry, onward);
     card.append(head, grid, bar);
     document.body.append(root, card);
-    retry.onclick = () => { card.hidden = true; G.coach.retry(); };
+    retry.onclick = () => { card.hidden = true; G.coach.retry({ drill: true }); };
     onward.onclick = () => { card.hidden = true; };
 
     // Desktop fallback for the arrows (← →), read beside the game's own handler, never instead of it.
@@ -242,10 +244,17 @@ const ThumbDrill = (function () {
       card.hidden = false;
       Log.info("ui", "ThumbDrill lap " + pct(lap.all));
     }
+    /** Checkpoint here and pin it as the drill's start: a SAVE STARTING POINT later moves the player's point, not the pin. */
+    function markStart() {
+      if (!G.coach.mark()) return false;
+      start = G.coach.mark({ drill: true, recover: true }) || null;
+      return true;
+    }
     /** RESTART built a new race: nothing scored or armed in the old one carries over (#14486 R4, R5). */
     function newRace() {
       scorer?.reset();
       marked = armedLap = false;
+      start = null;
       flash = null; card.hidden = true;
       heldT = G.raceT;
     }
@@ -275,14 +284,15 @@ const ThumbDrill = (function () {
       }
       if (!marked && G.coach.canPractice && G.coach.canPractice()) {
         G.coach.setPracticeGoal("lap");
-        marked = G.coach.mark();
+        marked = markStart();
       }
       const x = sample(c), r = scorer.step(x);
       if (r.jumped) { flash = null; card.hidden = true; }
       if (!card.hidden && x.t > cardUntil) card.hidden = true;
       for (const s of r.scored) flash = { s, until: x.t + 1.6 };
       // RETRY LAP returns to the start of a lap: move the checkpoint from the run-up to the first line crossed, once.
-      if (r.crossed && !armedLap && G.coach.mark()) armedLap = true;
+      // Not over a point the player saved on the run-up, which mark() would replace: the drill's start then stays on the run-up (#14627).
+      if (r.crossed && !armedLap && !start?.saved && markStart()) armedLap = true;
       if (r.lap) {
         const prevBest = best.lap || 0;
         saveBests(r.lap);

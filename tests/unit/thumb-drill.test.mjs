@@ -411,7 +411,7 @@ function drivenDrill({ s = 5669, total = 6209 } = {}) {
   const { TD, G, sb } = thumbDrillKeysHarness();
   const frames = [], coach = { active: false, world: null, marks: [], canPractice: () => G.state === "race",
     practiceGoal: () => null, setPracticeGoal() {},
-    mark() { coach.active = true; coach.world = { t: G.raceT, s: G.player.s }; coach.marks.push(G.player.s); return true; },
+    mark(o) { if (o?.drill) return { own: true }; coach.active = true; coach.world = { t: G.raceT, s: G.player.s }; coach.marks.push(G.player.s); return true; },
     retry() { if (!coach.world) return false; G.raceT = coach.world.t; G.player.s = coach.world.s; return true; } };
   const store = new Map();
   sb.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };

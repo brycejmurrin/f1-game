@@ -357,19 +357,19 @@ const DrivingCoachBody = (function () {
     // A CHECKPOINT IS A WORLD TOO. Same reasoning as rewind: saving a starting
     // point in a race and restoring only your own car would put you back among
     // rivals who never went back, one possibly where you just materialised. In a solo session this is
-    // a one-car world. A LEARN drill pins its own start with mark({drill}), apart from the player's; `own` is live: false once a run starts elsewhere (#14488).
+    // a one-car world. A LEARN drill pins its own start with mark({drill}), apart from the player's; `own` is live: false once a run starts elsewhere (#14488). `recover`: it answers R too, though game.js passes drill: false (the Thumb Drill, #14627); `saved`: the player saved a point since.
     function mark(o) {
-      if (o && o.drill) { base = checkpoint && { ...checkpoint, own: true }; return base; }
+      if (o && o.drill) { base = checkpoint && { ...checkpoint, own: true, recover: !!o.recover }; return base; }
       if (!canPractice()) return false;
       spoilTrial("Checkpoint changed during attempt");
       if (!insights.startDrill(drillMode)) return false;
       checkpoint = { world: captureWorld(), mode: drillMode }; elapsed = 0;   // a run starts at the same point in the 0.1 s cycle
-      if (base) base.own = false; practice = true; G.records.invalidate();
+      if (base) { base.own = false; base.saved = true; } practice = true; G.records.invalidate();
       G.announce("PRACTICE: " + goal() + " — LAPS NOT SAVED", 3, "practice");
       return true;
     }
     function retry(o) {
-      const from = (o && o.drill && base) || checkpoint; if (!from || !canPractice()) return false;
+      const from = (o && base && (o.drill || base.recover) && base) || checkpoint; if (!from || !canPractice()) return false;
       spoilTrial("Checkpoint retry invalidates a measured attempt");
       restoreWorld(from.world);
       drillMode = from.mode; if (base) base.own = from.world === base.world;

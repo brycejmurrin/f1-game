@@ -195,7 +195,7 @@ test("glowLights is cleared when the frame leaves the flood path (#12850)", asyn
   assert.ok(a > 0 && b > a, "lamp-branch region found in renderLightingPrep");
   const lamp = [0, 8, 0, 1, 1, 1, 40, 0, -1, 0, -1, 0, 0, 0, 1];
   const ctx = vm.createContext({
-    Math, flood: true,
+    Math, flood: true, lit: [1],
     frame: { sunColor: [0.1, 0.1, 0.1], sunDir: [0, -1, 0] },
     LT: { floodDay: 0, lampLevel: 1, lampTemp: 0, perChunkLights: 0, lampBake: 1, tailLightEmit: 0 },
     gfx: { hasLampBake: true }, GfxQuality: { feature: () => false }, PerfGov: { autoTier: () => 0, autoShed: () => 0 },
@@ -207,8 +207,8 @@ test("glowLights is cleared when the frame leaves the flood path (#12850)", asyn
   });
   vm.runInContext(`
     function isFloodActiveSession() { return flood; }
-    function setFrameLights() { frame.lights = [1]; }
-    function appendCarTailLights() { frame.glowLights = frame.lights.concat([2]); frame.tailCount = 1; }
+    function setFrameLights() { frame.lights = lit; }
+    function appendCarTailLights() { frame.glowLights = frame.lights && frame.lights.concat([2]); frame.tailCount = 1; }
     function lampRegion() {\n${fn.slice(a, b)}\n}`, ctx, { filename: absSrc(GAME_REL) });
   const run = (isFlood, always) => { ctx.flood = isFlood; ctx.track.hasAlwaysLamps = always; vm.runInContext("lampRegion()", ctx); };
   run(true, false);
@@ -223,4 +223,14 @@ test("glowLights is cleared when the frame leaves the flood path (#12850)", asyn
   assert.equal(ctx.frame.glowLights, null, "plain-else branch: no stale night glow set");
   assert.equal(ctx.frame.lampBake, null, "plain-else branch: no stale lamp bake");
   assert.equal(ctx.frame.lights, null);
+  // SUNSET → NIGHT hold (#14647): the bake carves baked lamps' road light, so it stays off while the always-on set burns.
+  ctx.frame.floodHold = true;
+  run(true, true);
+  assert.equal(ctx.frame.lampBake, null, "held, always-on lamps lit: no bake");
+  ctx.lit = null;
+  run(true, false);
+  assert.ok(ctx.frame.lampBake, "held with nothing lit: the bake stays bound (scaled to 0)");
+  ctx.frame.floodHold = false; ctx.lit = [1];
+  run(true, true);
+  assert.ok(ctx.frame.lampBake, "released: the bake is back");
 });
