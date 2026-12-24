@@ -13,11 +13,11 @@
       "title": "garage-out before race/session card \u203a Data Hub JUMP IN: garage-out before the race card",
       "signature": "^page\\.waitForFunction: Timeout 180000ms exceeded\\.",
       "owner": "brycejmurrin",
-      "since": "2026-12-19",
-      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/50493919541/job/155802660740",
-      "expires": "2026-12-26",
-      "review": "Opened 2026-12-19 (deploy-red 50493919541). Exit: three cold CI passes without retry, then remove. The 9 tip-sweep runs back to 2026-12-18T19:36Z were green; first sighting.",
-      "why": "tip-sweep run 50493919541 job 'sweep car' (155802660740): attempt 1 hit page.waitForFunction Timeout 180000ms in awaitGarageThenCard (goDisabled:false, goText 'START DAILY STANDARD', state stayed 'menu', no garage sample in 12554 timeline ticks); retry 1 passed. APEX_FAIL_ON_FLAKY=1 made the job red."
+      "since": "2026-12-22",
+      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/51047804743/job/157612537458",
+      "expires": "2027-01-05",
+      "review": "Renewed 2026-12-24 (#14599): second timeout-on-retry sighting while row was expiring; #14597 stays open for cause or three cold passes after fix. Prior evidence 50493919541 job 155802660740 (2026-12-19).",
+      "why": "tip-sweep run 51047804743 job 'sweep car' (157612537458): attempt 1 ~181 s waitForFunction timeout 180000 ms (same signature as 2026-12-19); retry 1 passed ~58 s. Cold passes on tip/deploy do not clear without a third cold pass since removal was blocked."
     }
   ]
 }

@@ -116,11 +116,12 @@ function stops(gradient, get) {
 const ACCENTS = { brand: "#e10600", ember: "#ff4d1a", amber: "#ffb000", cyan: "#00a3e0", violet: "#7a5cff", lime: "#b7e11b" };
 const WHITE_INK = ["brand", "violet"];
 const DARK_INK = ["ember", "amber", "cyan", "lime"];
-const HERO_WHITE = ':root[data-ui-theme="light"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :is(#mb-career, #mb-continue)';
-const HERO_DARK = ':root[data-ui-theme="light"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(#mb-career, #mb-continue)';
+const HERO_TARGETS = "#mb-career, #mb-continue, #fl-quick";
+const HERO_WHITE = `:root[data-ui-theme="light"]:is([data-menu-accent="brand"], [data-menu-accent="violet"]) :is(${HERO_TARGETS})`;
+const HERO_DARK = `:root[data-ui-theme="light"]:is([data-menu-accent="ember"], [data-menu-accent="amber"], [data-menu-accent="cyan"], [data-menu-accent="lime"]) :is(${HERO_TARGETS})`;
 
-// The ramps are declared once, on the two hero doors (CAREER and CONTINUE, #14283); the theme rules pick one.
-const RAMPS = new Map(menuRules.filter((x) => x.selector === ":is(#mb-career, #mb-continue)" && conds(x) === "").flatMap((x) => [...x.decls]));
+// The ramps are declared once on each hero fill (#mb-career, #mb-continue, #fl-quick #14591); the theme rules pick one.
+const RAMPS = new Map(menuRules.filter((x) => x.selector === `:is(${HERO_TARGETS})` && conds(x) === "").flatMap((x) => [...x.decls]));
 
 /** Custom-property lookup: theme override, the #mb-career ramps, the light block (with the accent's --red), :root. */
 const lookup = (hero, accent) => (name) => {
@@ -132,7 +133,7 @@ const lookup = (hero, accent) => (name) => {
   return ROOT_DECLS.get(name);
 };
 
-test("light theme: #mb-career's ink clears 4.5:1 at both stops of its resting and hot gradients, every named accent", () => {
+test("light theme: hero fills (#mb-career, #mb-continue, #fl-quick) ink clears 4.5:1 at both gradient stops, every accent", () => {
   assert.deepEqual([...WHITE_INK, ...DARK_INK].sort(), Object.keys(ACCENTS).sort(), "every accent is in one ink group");
   const bad = [];
   for (const [sel, group] of [[HERO_WHITE, WHITE_INK], [HERO_DARK, DARK_INK]]) {
