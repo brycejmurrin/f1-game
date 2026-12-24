@@ -120,11 +120,19 @@ const PhotoFrameEditor = (function () {
     // Until the image decodes, gestures assume the screen's own aspect; the paint waits for the real one.
     const aspect = () => P.imageAspect(src, repaint) || dims()[0] / dims()[1];
     function paint(f) {
+      const resetHeld = document.activeElement === reset;
       const [cw, ch] = dims(), css = P.frameCss(f, cw, ch, P.imageAspect(src, repaint));
       dlg.style.setProperty("--pfe-size", css.size); dlg.style.setProperty("--pfe-pos", css.pos);
       slider.value = String(Math.round(f.zoom * 100));
       slider.setAttribute("aria-valuetext", f.zoom.toFixed(2) + " times");
       reset.disabled = Math.abs(f.zoom - 1) < 5e-5 && Math.abs(f.x - 0.5) < 5e-5 && Math.abs(f.y - 0.5) < 5e-5;
+      // Native disabled blurs the control (#14821). Only redirect when RESET held focus going in.
+      if (resetHeld && reset.disabled) {
+        const stageTab = stage.tabIndex >= 0 ? stage.tabIndex
+          : (stage.getAttribute?.("tabindex") != null ? +stage.getAttribute("tabindex") : -1);
+        if (stageTab >= 0 && typeof stage.focus === "function") stage.focus();
+        else if (typeof done.focus === "function") done.focus();
+      }
     }
     function follow() {
       const slot = s.follow();

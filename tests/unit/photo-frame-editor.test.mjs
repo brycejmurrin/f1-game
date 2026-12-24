@@ -314,6 +314,42 @@ test("losing one captured finger ends a pinch and lets the remaining finger pan"
   assert.equal(P.frame("landscape").zoom, 2, "the released finger cannot change the saved zoom");
 });
 
+test("RESET moves focus to the stage when it disables itself while focused (#14821)", () => {
+  const { E, dom } = boot({ storage: [[KEY.landscape, IMG_L]] });
+  E.open({});
+  const stage = dom.byId("pfe-stage"), reset = dom.byId("pfe-reset"), done = dom.byId("pfe-done");
+  const slider = dom.byId("pfe-zoom");
+  slider.value = "150";
+  dom.dispatch(slider, { type: "input" });
+  assert.equal(reset.disabled, false);
+  reset.focus();
+  assert.equal(dom.document.activeElement, reset);
+  reset.click();
+  assert.equal(reset.disabled, true, "RESET centres the frame and disables itself");
+  assert.equal(dom.document.activeElement, stage, "keyboard focus stays inside the dialog on the stage");
+  reset.focus();
+  reset.click();
+  assert.equal(dom.document.activeElement, stage, "stage still takes focus when stage.focus exists");
+  stage.setAttribute("tabindex", "-1");
+  stage.tabIndex = -1;
+  reset.focus();
+  reset.click();
+  assert.equal(dom.document.activeElement, done, "DONE is the fallback when the stage cannot take focus");
+});
+
+test("RESET does not move focus when it was not focused (#14821)", () => {
+  const { E, dom } = boot({ storage: [[KEY.landscape, IMG_L]] });
+  E.open({});
+  const stage = dom.byId("pfe-stage"), reset = dom.byId("pfe-reset");
+  const slider = dom.byId("pfe-zoom");
+  slider.value = "150";
+  dom.dispatch(slider, { type: "input" });
+  assert.equal(dom.document.activeElement, stage, "open leaves focus on the stage");
+  reset.click();
+  assert.equal(reset.disabled, true);
+  assert.equal(dom.document.activeElement, stage, "a RESET click without RESET focused leaves focus put");
+});
+
 test("the editor: keys and the slider edit, RESET centres, DONE saves", () => {
   const { E, P, dom } = boot({ storage: [[KEY.landscape, IMG_L]] });
   E.open({});
