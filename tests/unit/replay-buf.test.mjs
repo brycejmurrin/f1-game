@@ -964,6 +964,30 @@ test("frame controls use adjacent recorded samples across gaps, discontinuities 
   assert.deepEqual(field[0], before, "live pose and absent interpolation fields are restored exactly");
 });
 
+test("a scrub exposes the recorded surface and slide without writing them on the live car (#14648)", () => {
+  const R = boot(), field = cars(2);
+  const G = { cars: field, player: field[0], raceTime: 0, paused: true };
+  const api = R.create(G);
+  api.reset(field);
+  for (let i = 0; i <= 60; i++) {
+    field[0].offroad = i < 30; field[0].skidIntensity = i < 30 ? 0.5 : i < 45 ? 1 : 0;
+    api.sample(i / R.HZ, field);
+  }
+  assert.equal(R.audioPose(field[0]), undefined, "no scrub: no row");
+  assert.equal(api.beginScrub(false), true);
+  api.apply(10 / R.HZ);
+  assert.equal(R.audioPose(field[0]).offroad, 1);
+  assert.ok(Math.abs(R.audioPose(field[0]).skidIntensity - 0.5) < 0.01);
+  assert.equal(R.audioPose(field[1]).offroad, 0, "per car");
+  api.apply(40 / R.HZ);
+  assert.equal(R.audioPose(field[0]).offroad, 0);
+  assert.equal(R.audioPose(field[0]).skidIntensity, 1);
+  assert.equal(field[0].skidIntensity, 0, "the live car keeps its own slide");
+  assert.equal(field[0].offroad, false);
+  api.endScrub();
+  assert.equal(R.audioPose(field[0]), undefined, "released on exit");
+});
+
 test("ring byte accounting includes Float64 timestamps and separates fixed typed-array state", () => {
   const allocations = [];
   const tracked = Type => class extends Type { constructor(...args) { super(...args); allocations.push(this); } };
@@ -971,7 +995,7 @@ test("ring byte accounting includes Float64 timestamps and separates fixed typed
   allocations.length = 0;   // mat4.js allocates pooled buffers at eval — not part of the ring
   const G = { cars: cars(24), raceTime: 0 };
   const r = R.create(G); r.reset(G.cars);
-  assert.equal(R.frameBytes(24), 8 + 24 * (10 * 4 + 5 + 1) + 1, "timestamp + 10 floats + 4 cue bytes + the stop byte + status per car + break");
+  assert.equal(R.frameBytes(24), 8 + 24 * (10 * 4 + 7 + 1) + 1, "timestamp + 10 floats + 6 cue bytes + the stop byte + status per car + break");
   assert.ok(R.capacityFor(24) === R.MAX_FRAMES, "the cue lane must not shorten the 24-car window (#5030)");
   const info = r.window();
   const capacity = R.capacityFor(24);
