@@ -164,8 +164,23 @@ test("tick auto-advances parcFerme after DUR", () => {
   const api = R.create(G);
   api.start(G.cars, {});
   api.seek("parcFerme");
-  api.tick(R.DUR.parcFerme + 0.1);
+  let t = 0;
+  while (api.status().phase === "parcFerme" && t < 60) { api.tick(0.25); t += 0.25; }
   assert.equal(api.status().phase, "podium");
+  assert.ok(Math.abs(t - R.DUR.parcFerme) <= 0.25, `parc fermé played ${t} s of ${R.DUR.parcFerme} s at 4 fps: no stall`);
+});
+
+test("#14652: a 10 s gap (hidden tab) skips no beat; each still plays its length less one second", () => {
+  const { R, results } = boot();
+  const G = Gbase({ els: { results } });
+  const api = R.create(G);
+  api.start(G.cars, {});
+  for (const beat of ["cooldown", "parcFerme", "podium"]) {
+    api.seek(beat);
+    api.tick(10);
+    assert.equal(api.status().phase, beat, beat + " survives the gap");
+    assert.equal(api.status().age, 1, beat + ": the gap counts as one second");
+  }
 });
 
 test("finishThrough: default stays instant, {ceremony:true} arms; apexCall is idle-safe", () => {
