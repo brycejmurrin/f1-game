@@ -135,3 +135,32 @@ test("no speed cap: a follower at the leader's pace is as quick under the yellow
     assert.ok(dist[1] > dist[0] * 0.99, `${back} m back at ${frac}: ${dist[1].toFixed(1)} m in 5 s under yellow, ${dist[0].toFixed(1)} m on green`);
   }
 });
+
+// #14774: a storm start runs behind the safety car with the whole field still short of the line. When unlapping
+// opened (8 s), the leader's new lap made every car behind count as lapped, so holdCap let the AI drive past.
+test("no lead-lap car passes another behind the safety car at a storm start (#14774)", async () => {
+  const A = g.apex;
+  A.caution(true);
+  await g.race("monza", "day", "storm");
+  A.headless(true);
+  A.seed(17);
+  const cars = g.G.cars;
+  A.carRole(cars.findIndex((c) => c.isPlayer), { human: false });
+  A.go();
+  const passes = [];
+  let order = cars.slice().sort((a, b) => b.prog - a.prog), scT = 0, split = false;
+  for (let i = 0; i < Math.round(40 / DT); i++) {
+    A.step(DT, 1);
+    if (A.caution().level === 3) scT += DT;
+    const now = cars.slice().sort((a, b) => b.prog - a.prog);
+    if (scT > 8 && now[0].lap > now.at(-1).lap) split = true;
+    if (scT > 8) now.forEach((c, k) => {
+      if (order.indexOf(c) > k && healthy(order[k])) passes.push(`${(i * DT).toFixed(1)}s ${c.code}>${order[k].code}`);
+    });
+    order = now;
+  }
+  A.headless(false);
+  assert.ok(scT > 30, `the safety car led the start (${scT.toFixed(1)} s)`);
+  assert.ok(split, "the leader started a lap ahead of the tail after unlapping opened: the case under test");
+  assert.deepEqual(passes, [], "lead-lap cars overtook behind the safety car");
+});
