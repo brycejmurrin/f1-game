@@ -20,11 +20,17 @@ function memStore(init = {}) {
   };
 }
 
+// The strip's attributes as the shell ships them: captions.js sets none of its own.
+const [, SHELL] = /<div id="captions"([^>]*)>/.exec(fs.readFileSync(path.join(ROOT, "index.html"), "utf8"));
+const shellAttrs = () => Object.fromEntries([...SHELL.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, k, v]) => [k, v ?? ""]));
+
 function loadCaptions(store, extra = {}) {
   const strip = {
     hidden: true,
     parts: { ".cap-who": { textContent: "" }, ".cap-text": { textContent: "" }, ".cap-side": { textContent: "", hidden: true } },
     querySelector(sel) { return this.parts[sel] || null; },
+    attrs: shellAttrs(),
+    setAttribute(k, v) { this.attrs[k] = v; },
   };
   const doc = {
     documentElement: { style: { setProperty() {}, removeProperty() {} }, dataset: {}, removeAttribute() {} },
@@ -250,10 +256,9 @@ test("a spotter caption is spoken once through LiveRegion, and the strip itself 
   C.onSpotter("Car left", "car left");
   assert.deepEqual(said, [["SPOTTER: Car left", "spotter"]]);
   assert.equal(C.__strip.hidden, false, "the strip still shows");
-  const [, shell] = /<div id="captions"([^>]*)>/.exec(fs.readFileSync(path.join(ROOT, "index.html"), "utf8"));
-  const attrs = Object.fromEntries([...shell.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, k, v]) => [k, v ?? ""]));
-  assert.deepEqual(attrs, { class: "cap-strip", "aria-hidden": "true", hidden: "" },
-    "the shell keeps the strip out of the accessibility tree, with no live role");
+  assert.equal(C.__strip.attrs["aria-hidden"], "true", "a visible strip stays out of the accessibility tree");
+  assert.equal(C.__strip.attrs["aria-live"], "off");
+  assert.equal("role" in C.__strip.attrs, false, "no implicit live role");
   C.clear();
   assert.equal(said.length, 1, "hiding the strip says nothing");
   C.setMode("off");

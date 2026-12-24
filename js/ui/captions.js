@@ -95,7 +95,7 @@ const Captions = (function () {
       if (el) el.hidden = true;
       return;
     }
-    // Pixels only (index.html: aria-hidden, no live role): onSpotter speaks through
+    // Pixels only (index.html: aria-hidden, live off): onSpotter speaks through
     // LiveRegion, so the strip is never read twice.
     const w = el.querySelector(".cap-who");
     const t = el.querySelector(".cap-text");
