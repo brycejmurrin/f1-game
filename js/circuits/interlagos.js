@@ -67,7 +67,8 @@
     // kink on the main straight. The mild right kink at 0.5985 between T9 and T10 is
     // unnumbered. Never fmap'd — tools/track/rotate-markings.cjs re-seats turns when
     // the start line moves.
-    sectors: [0.3, 0.65],
+    sectors: [0.2740, 0.7216],   // FIA 2026 event-map lines on the built lap (#14782)
+    otDetectFrac: 0.746,   // OVERTAKE detection line, FIA 2026 map: 20 m after T12 (#14782)
     turns: [0.0654, 0.0896, 0.1167, 0.3137, 0.3557, 0.4547, 0.4865, 0.5285, 0.5528, 0.6275, 0.6639, 0.7414, 0.7722, 0.8375, 0.9113],
     // FIA 2026 pit-lane drawing + circuit map: the pit lane and garages sit on
     // the INSIDE of the anticlockwise lap, the driver's LEFT on the main straight

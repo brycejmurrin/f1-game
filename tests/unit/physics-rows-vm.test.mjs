@@ -186,12 +186,15 @@ test("touch steering has no pedal to release, so auto gas rescues a wedged car â
 test("overtake is earned on the car ahead on the road at the detection line: a backmarker 0.55 s ahead earns it, a finished car ahead in classification does not", async () => {
   await startRace();
   const a = g.apex, p = g.G.player, L = g.G.track.total;
-  const det = 0.9;   // OvertakeMode.DETECT_FRAC (monza sets no otDetectFrac)
+  const det = 0.828;   // monza's otDetectFrac (entry T11; no scenery shift)
   const before = (m) => det - m / L;
   a.jump(before(40), 55, 0); a.setInput({ steer: 0, throttle: true });
   for (let i = 0; i < 5; i++) a.step(1 / 60, 1);
   const [ri] = a.rivals([{ dProg: 30, dx: 0, speed: 55 }]);
   const r = g.G.cars[ri];
+  // rivals() queues the whole live field just up the road: only r may decide the earn.
+  const rest = g.G.cars.filter((c) => c !== p && c !== r);
+  for (const c of rest) c.retired = true;
   // The player LEADS on lap 3; the rival is a lap down, 30 m ahead on the road.
   p.lap = 3; p.prog = 3 * L + p.s;
   r.lap = 2; r.prog = p.prog + 30 - L;
@@ -209,14 +212,17 @@ test("overtake is earned on the car ahead on the road at the detection line: a b
   assert.equal(p.otEarned, false, "the earn is spent by the grant");
 
   // Same rival, now the car directly ahead in classification AND on the road â€”
-  // but finished and coasting. Nothing to attack, so nothing is earned.
+  // but finished and stopped. Nothing to attack, so nothing is earned. Parked
+  // 60 m on: the run-up is 42 m, so it is still ~0.3 s ahead at the line (at
+  // 30 m the player had to shunt it over the line to keep it ahead).
   a.jump(before(40), 55, 0);
   p.lap = 4; p.prog = 4 * L + p.s;
-  r.prog = p.prog + 30; r.lap = 4; r.finished = true; r.speed = 0;
+  r.prog = p.prog + 60; r.lap = 4; r.finished = true; r.speed = 0;
   for (let i = 0; i < 120 && !(p.s > det * L + 2); i++) a.step(1 / 60, 1);
   assert.ok(p.s > det * L, "crossed the detection line again");
   assert.equal(r.rank, 1, "the finished car is one place up");
   assert.equal(p.otEarned, false, "a finished car ahead does not earn OVERTAKE");
+  for (const c of rest) c.retired = false;
   a.clearInput();
 });
 

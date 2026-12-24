@@ -350,12 +350,13 @@ so it inherits DRS's safety restrictions; active aero inherits none of them.
 B7.2.3(c); `js/race/overtake-mode.js`). One DETECTION LINE per circuit — 90 % of
 the lap from the timing line unless the circuit def sets `otDetectFrac` (authored
 like every frac-keyed table, so it goes through `TrackSpace.sceneryFrac` and
-honours `def._sceneryShift`). A car under 1 s behind the car ahead ON THE ROAD
-when it crosses that line is EARNED (`c.otEarned`); at the next timing line (the
-lap counter ticking) it is GRANTED an allowance for that one
-lap (`c.otE`), which lapses unspent at the next line. Granting on the timing line
-is the GAME'S SIMPLIFICATION: the regulation's Activation Line is set per circuit
-(B7.2.1(b)(ix); the event notes put it at e.g. Monza T11, Spa 130 m after T19).
+honours `def._sceneryShift`; ten circuits set it from the FIA 2026 event maps).
+A car under 1 s behind the car ahead ON THE ROAD when it crosses that line is
+EARNED (`c.otEarned`); at the next timing line (the lap counter ticking) it is
+GRANTED an allowance for that one lap (`c.otE`), which lapses unspent at the
+next line. Granting on the timing line is the GAME'S SIMPLIFICATION: the
+regulation's Activation Line is set per circuit (B7.2.1(b)(ix); the event notes
+put it at e.g. Monza T11, Spa 130 m after T19).
 Energy: `c.energy` is the
 battery as 0..1 of the Energy Store's 4 MJ window (`ES_MJ`), so the 0.5 MJ
 (`OT_MJ`) allowance is 0.125 of the same unit — held SEPARATELY (it is an extra

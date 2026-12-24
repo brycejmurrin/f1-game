@@ -54,7 +54,8 @@
     // Circuit Map, Pit Lane Drawing, Emergency Exits Map ..." (circuit map, p.2).
     // RACING-LAP fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
-    sectors: [0.32, 0.68],
+    sectors: [0.2049, 0.4924],   // FIA 2026 event-map lines on the built lap (#14782)
+    otDetectFrac: 0.7915,   // OVERTAKE detection line, FIA 2026 map: entry T16; SCENERY frame = racing 0.881 (#14782)
     turns: [0.0377, 0.0879, 0.1019, 0.1285, 0.1883, 0.2326, 0.3028, 0.3634, 0.4099, 0.4291, 0.5192, 0.5332, 0.5643, 0.8227, 0.8331, 0.8907],
     barrier: { a: [0.90, 0.12, 0.14], b: [0.95, 0.95, 0.96], c: [0.97, 0.80, 0.12], night: [0.22, 0.10, 0.13], tyre: [0.90, 0.12, 0.14] },  // China red/white + gold
     furniture: { tree: "broad", fol: [0.24, 0.42, 0.22], lamp: "none",  lc: [0.90, 0.96, 1.0] },

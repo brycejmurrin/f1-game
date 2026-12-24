@@ -77,7 +77,8 @@
     // turns[0] = FIA T1, each at the curvature peak of that corner on THIS centreline: T1 Elf R, T2 L,
     // T3 long R, T4 Repsol R, T5 Seat L, T6 L, T7 L, T8 R, T9 Campsa R, T10 La Caixa L, T11 L, T12 R,
     // T13 R, T14 final R. FIA straight-mode zones start after T14, T3 exit, T5 and T9.
-    sectors: [0.322, 0.666],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
+    sectors: [0.3341, 0.7073],   // FIA 2026 event-map lines on the built lap (#14782)
+    otDetectFrac: 0.858,   // OVERTAKE detection line, FIA 2026 map: apex T13 (#14782)
     turns: [0.1582, 0.1823, 0.2261, 0.3448, 0.4325, 0.4841, 0.5254, 0.5451, 0.6088, 0.7266, 0.7549, 0.8057, 0.8581, 0.9226],
     // kerbs (#7915): per-corner kerb style; the apex keeps its flat kerb (TrackMesh.kerbTurnSpans).
     // Catalunya: sausage kerbs behind the exits of T10 (La Caixa) and T14.

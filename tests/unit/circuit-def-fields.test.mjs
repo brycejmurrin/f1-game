@@ -466,6 +466,31 @@ test("no sector timing line sits inside a corner", () => {
   assert.deepEqual(bad, [], "snap the split to the nearest stretch with |k| < 0.0035");
 });
 
+// #14782: twelve circuits shipped near-default thirds. Racing-lap fractions,
+// each worked out from the FIA 2026 event map's "N m before/after Tn" on the
+// built lap (Qatar: the 2025 map). Madrid S1 is null: the FIA line (.3116) sits inside an R 18 corner
+// here, so its def keeps the straight before it.
+const FIA_SECTORS = {
+  shanghai: [0.2049, 0.4924], mexico: [0.4216, 0.7701], suzuka: [0.3740, 0.8082],
+  abudhabi: [0.2052, 0.6506], vegas: [0.2733, 0.5512], interlagos: [0.2740, 0.7216],
+  qatar: [0.3517, 0.6462], albert_park: [0.3424, 0.6055], baku: [0.3184, 0.6537],
+  spa: [0.3042, 0.7078], catalunya: [0.3341, 0.7073], madrid: [null, 0.6930],
+};
+test("sector lines sit within 25 m of the FIA event-map position", () => {
+  const Tracks = buildContext();
+  const bad = [];
+  for (const [id, fia] of Object.entries(FIA_SECTORS)) {
+    const def = Tracks.LIST.find((d) => d.id === id);
+    const { total } = Tracks.buildCenterline(def, { line: false });
+    fia.forEach((f, i) => {
+      if (f === null) return;
+      const off = (def.sectors[i] - f) * total;
+      if (!(Math.abs(off) <= 25)) bad.push(`${id} S${i + 1}: ${off.toFixed(0)} m`);
+    });
+  }
+  assert.deepEqual(bad, []);
+});
+
 test("Watkins Glen final turn reproduces the bank across its central eight metres", () => {
   const tracks = buildContext();
   const def = tracks.LIST.find(circuit => circuit.id === "watkins_glen");
