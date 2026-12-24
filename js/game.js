@@ -9016,9 +9016,8 @@ SettingsSearch.registerRaceSettings(settingsNav, raceSettings);
 const revealHudRequirement = (target) => SettingsSearch.reveal(target === "rs-tyres-sel" ? $("rs-tyres-sel") : target === "pm-hudprofile-sel" ? $("pm-hudprofile-sel") : null);
 HudElements.configure({ context: () => ({ state, hasPlayer: !!player, profile: hudPrefs.hudProfile,
   timeTrial: isTimeTrial(), practice: isPractice(), session, tyreWear: !!(tyres && tyres.on()), carCount: cars.length }),
-  navigate: (page, target) => { if (page === "race-settings") { const row = SettingsSearch.find("tyre wear").find((r) => r.id === "tyre-wear"), opener = document.activeElement;
-      settingsNav.invalidate();
-      if (row && raceSettings.openSettingSearch(() => { settingsNav.show("display", false); SettingsSearch.reveal(opener); }, () => revealHudRequirement(target)) === false) {
+  navigate: (page, target) => { if (page === "race-settings") { const row = SettingsSearch.find("tyre wear").find(r => r.id === "tyre-wear"), opener = document.activeElement;
+      if (row && raceSettings.openSettingSearch(() => { settingsNav.show("display", false); SettingsSearch.reveal(opener); }, () => { settingsNav.invalidate(); revealHudRequirement(target); }) === false) {
         const host = $("pm-panel-display"); let note = host.querySelector("[data-hud-nav-status]");
         if (!note) { note = document.createElement("p"); note.dataset.hudNavStatus = ""; note.className = "adv-help"; note.setAttribute("role", "status"); host.prepend(note); }
         note.textContent = row.unavailableReason; LiveRegion.say(row.unavailableReason, "hud"); } }
