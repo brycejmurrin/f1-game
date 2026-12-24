@@ -28,7 +28,7 @@ const SunsetProgress = (function () {
   /** Frame fields blended between the two snapshots (scalars or RGB arrays). */
   const FIELDS = Object.freeze([
     "zenith", "horizon", "sunColor", "skySunColor", "ambientSky", "ambientGround",
-    "fogColor", "fogDensity", "exposure", "stars", "moon", "cloudBase",
+    "fogColor", "fogDensity", "exposure", "stars", "moon", "cloud", "cityGlow", "groundMist",
   ]);
 
   const { clamp01, lerp } = M4, smooth = M4.smoothstep;
@@ -123,7 +123,8 @@ const SunsetProgress = (function () {
     const snap = () => {
       const f = G.frame, s = G.frameSky, c = (v) => (Array.isArray(v) ? v.slice() : v);
       return { zenith: c(s.zenith), horizon: c(s.horizon), sunColor: c(f.sunColor), skySunColor: c(s.sunColor), ambientSky: c(f.ambientSky),
-        ambientGround: c(f.ambientGround), fogColor: c(f.fogColor), fogDensity: f.fogDensity, exposure: f.exposure, stars: s.stars, moon: s.moon };
+        ambientGround: c(f.ambientGround), fogColor: c(f.fogColor), fogDensity: f.fogDensity, exposure: f.exposure, stars: s.stars, moon: s.moon,
+        cloud: s.cloud, groundMist: f.groundMist, cityGlow: c(s.cityGlow) || [0, 0, 0] };   // no dome at dusk: black, so it fades in, not pops (#14646)
     };
     const arcT = () => {   // 0 outside a race: a menu or flyby never reads the last race's distance
       const p = G.player, tr = G.track;
@@ -131,8 +132,8 @@ const SunsetProgress = (function () {
     };
     function write(t) {
       const b = blend(st.dusk, st.night, t), f = G.frame, s = G.frameSky;
-      for (const k of ["sunColor", "ambientSky", "ambientGround", "fogColor", "fogDensity", "exposure"]) if (b[k] !== undefined) f[k] = b[k];
-      for (const k of ["zenith", "horizon", "stars", "moon"]) if (b[k] !== undefined) s[k] = b[k];
+      for (const k of ["sunColor", "ambientSky", "ambientGround", "fogColor", "fogDensity", "exposure", "groundMist"]) if (b[k] !== undefined) f[k] = b[k];
+      for (const k of ["zenith", "horizon", "stars", "moon", "cloud", "cityGlow"]) if (b[k] !== undefined) s[k] = b[k];
       if (b.skySunColor) s.sunColor = b.skySunColor;
       f.skyZenith = s.zenith; f.skyHorizon = s.horizon;
       const d = st.dir, y = b.sunY, h = Math.sqrt(1 - y * y), l = Math.hypot(d[0], d[2]) || 1;   // the dusk azimuth at the arc's height

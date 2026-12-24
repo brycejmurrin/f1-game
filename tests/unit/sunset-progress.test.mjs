@@ -196,6 +196,35 @@ test("Atmosphere: SUNSET → NIGHT runs dusk to night, floods switch on partway,
   assert.equal(b.G.raceTimeOfDay, "dusk");
 });
 
+for (const [weather, id] of [["dry", "spa"], ["fog", "spa"], ["dry", "singapore"]]) {
+  test(`Atmosphere: the arc ends at a night session's clouds, city glow and ground mist (${id}, ${weather}) (#14646)`, async () => {
+    const boot = async (o) => {
+      const b = await bootAtmo(o);
+      b.G.raceWeather = weather;
+      b.G.track.def = { id, night: false, theme: id === "singapore" ? "street_night" : undefined };
+      b.atmo.applyRaceSettings();
+      return b;
+    };
+    const look = ({ G }) => host({ cloud: G.frameSky.cloud, cityGlow: G.frameSky.cityGlow, groundMist: G.frame.groundMist });
+    const night = look(await boot({ tod: "night" })), dusk = look(await boot({ arc: false }));
+    assert.equal(dusk.cityGlow, null, "a dusk session has no dome");
+    assert.ok(night.cityGlow[0] > 0);
+    assert.notEqual(dusk.cloud, night.cloud); assert.notEqual(dusk.groundMist, night.groundMist);
+    const b = await boot();
+    assert.deepEqual(look(b), { ...dusk, cityGlow: [0, 0, 0] }, "starts at the dusk look, the dome black");
+    let prev = 0, step = 0;
+    for (let lap = 0; lap <= 20; lap += 0.1) {
+      lapTo(b, lap);
+      const g = b.G.frameSky.cityGlow[0];
+      assert.ok(g >= prev, `the dome only rises (lap ${lap})`);
+      step = Math.max(step, g - prev); prev = g;
+    }
+    assert.ok(step < night.cityGlow[0] * 0.05, `the dome fades in, no pop (largest step ${step})`);
+    lapTo(b, 20);
+    assert.deepEqual(look(b), night);
+  });
+}
+
 test("Atmosphere: qualifying holds plain dusk with the pick kept; the race after runs the arc (#14560)", async () => {
   const b = await bootAtmo({ session: "quali", lapsTarget: 1 });
   b.atmo.applyRaceSettings();
