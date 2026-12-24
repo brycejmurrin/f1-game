@@ -517,7 +517,7 @@ const RealReplay = (function () {
         paused: () => !!(run && run.paused),
       });
       run.onKey = (e) => onKey(e);
-      try { window.addEventListener("keydown", run.onKey, true); window.addEventListener("apexreplaypad", onPad); } catch (e) { /* no window: a VM */ }
+      try { window.addEventListener("keydown", run.onKey, true); Input.setReplayPad(onPad); } catch (e) { /* no window: a VM */ }
       pose();
       if (transport) transport.start();
       Log.info("game", "RealReplay.start T=" + T.toFixed(1) + " cars=" + [...cars.values()].filter((f) => f.tr).length + " reel=" + (reel ? reel.length : 0) + " follow=" + (follow ? follow.code : "-"));
@@ -528,7 +528,7 @@ const RealReplay = (function () {
       if (!run) return;
       captionGeneration++;
       if (transport) transport.stop();
-      try { if (run.onKey) window.removeEventListener("keydown", run.onKey, true); window.removeEventListener("apexreplaypad", onPad); } catch (e) { /* no window */ }
+      try { if (run.onKey) window.removeEventListener("keydown", run.onKey, true); Input.setReplayPad(null); } catch (e) { /* no window */ }
       if (bc) bc.stop();
       if (G.raceRadio && G.raceRadio.setWatching) G.raceRadio.setWatching(null);
       if (G.setCamMode && run.savedCamera != null) G.setCamMode(run.savedCamera, { persist: false, owner: run.cameraOwner, release: true });
@@ -774,15 +774,15 @@ const RealReplay = (function () {
       else setPaused(!run.paused);
       if (G.announce) G.announce(followCode() + " · " + run.speed + "×", 1.2, "info");
     }
-    /** A gamepad press during the replay (#14759), taken with preventDefault() when it is one of PAD_CONTROLS. NEXT in
+    /** A gamepad press during the replay (#14759), true when it was one of PAD_CONTROLS and is taken. NEXT in
      *  HIGHLIGHTS skips as the N key does; elsewhere PREV / NEXT step the race events as the bar's buttons do. */
-    function onPad(e) {
-      if (!run || run.finished || G.state !== "race" || G.paused || photoState.mode || !Object.hasOwn(PAD_CONTROLS, e.button)) return;
-      const id = PAD_CONTROLS[e.button];
+    function onPad(button) {
+      if (!run || run.finished || G.state !== "race" || G.paused || photoState.mode || !Object.hasOwn(PAD_CONTROLS, button)) return false;
+      const id = PAD_CONTROLS[button];
       if (id === "next" && onReel()) skip();
       else if (id === "next" || id === "prev") eventStep(id === "next" ? 1 : -1);
       else control(id);
-      e.preventDefault();
+      return true;
     }
 
     // The code the viewer knows the followed car by: a seat car can wear another driver

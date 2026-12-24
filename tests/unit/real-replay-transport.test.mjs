@@ -1152,16 +1152,15 @@ test("WATCH changing driver while paused keeps the battle partner's onboard came
   replay.stop();
 });
 
-// A window whose "apexreplaypad" listener is pressed as Input does; pad(button) is true when the replay took it.
+// The handler a running replay gives Input.setReplayPad, pressed as Input does; pad(button) is true when the replay took it.
 function padReplay(edit = () => {}, reel = false) {
   const on = {};
-  const { replay, options, G } = transportReplay({ window: {
-    addEventListener(type, fn) { on[type] = fn; }, removeEventListener(type, fn) { if (on[type] === fn) delete on[type]; },
-  } }, { completeSubject: true });
+  const { replay, options, G } = transportReplay({ window: { addEventListener() {}, removeEventListener() {} },
+    Input: { setReplayPad(fn) { on.pad = fn; } } }, { completeSubject: true });
   replay.stop();
   edit(options);
   replay.start({ ...options, reel });
-  const pad = (button) => { let took = false; on.apexreplaypad({ button, preventDefault() { took = true; } }); return took; };
+  const pad = (button) => on.pad(button);
   return { replay, G, on, pad, s: () => replay.status() };
 }
 
@@ -1183,7 +1182,7 @@ test("#14759 WATCH: a gamepad plays, pauses, changes speed and driver, and steps
   assert.equal(pad("ok"), false, "the pause menu owns the pad"); assert.equal(s().paused, false);
   G.paused = false;
   replay.stop();
-  assert.equal(on.apexreplaypad, undefined);
+  assert.equal(on.pad, null, "a stopped replay hands the pad back");
 });
 
 test("#14759 the pad's NEXT skips a HIGHLIGHTS item", () => {
