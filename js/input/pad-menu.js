@@ -9,7 +9,8 @@ const InputPadMenu = (function () {
     let padNavNextT = 0;            // nowMs() of the next synthesized repeat
     let padNavSeeded = false;       // one ArrowDown seed per open-menu session
     const padAxScratch = [];
-    let padNavSeedLayer = null;    // UiLayers.top() we last seeded for (layer change re-arms)
+    let padNavSeedLayer = null;    // UiLayers.top() (or the drill card) we last seeded for (a change re-arms)
+    let padNavHeld = false;        // a direction held as a drill card came up is still steering: ignored until released
     const PAD_NAV_DELAY_MS = 450;   // delay before the first repeat
     const PAD_NAV_REPEAT_MS = 130;  // interval between repeats while held
     const PAD_NAV_KEYS = { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" };
@@ -19,7 +20,7 @@ const InputPadMenu = (function () {
     // Synthetic arrows move DOM focus, but Safari can keep touch modality
     // and suppress :focus-visible. Arm the existing pad ring on actual input.
     function showGamepadFocus(scope) {
-      if (!document.documentElement || !window.MenuNav?.activeLayer()) return;
+      if (!document.documentElement || !(window.MenuNav?.activeLayer() || padCard())) return;
       if (!focusRoot) {
         focusRoot = document.documentElement;
         focusRoot.dataset.gamepadNav = "on";
@@ -64,15 +65,39 @@ const InputPadMenu = (function () {
        document order; B still goes to the layer, whose Back leaves the lesson. */
     // The frame's controls: the one focusable selector (Dom.FOCUSABLE, #7899), then the same
     // drop of disabled, boxless (a hidden input has no box), inert and aria-hidden controls.
-    function padFrameScope() {
+    function padFrame() {
       const layer = window.MenuNav?.activeLayer();
       const frame = layer?.querySelector?.("iframe[data-pad-scope]:not([hidden])");
       if (!frame) return null;
       let doc = null;
       try { doc = frame.contentDocument; } catch (_) { /* cross-origin: not ours to walk */ }
+      return doc?.body ? { frame, doc } : null;
+    }
+    function padFrameScope() {
+      const open = padFrame();
       // A frame still loading (or with nothing to walk) leaves the parent in charge.
-      const list = doc?.body ? frameControls(doc) : [];
-      return list.length ? { frame, doc, list } : null;
+      const list = open ? frameControls(open.doc) : [];
+      return list.length ? { frame: open.frame, doc: open.doc, list } : null;
+    }
+    // LT/RT PAGE THE OPEN LESSON (#14759): the pane its focused control scrolls in, else its document. Directions only
+    // hop between controls, so text past the last one was unreachable. True while a lesson is open: the page behind stays put.
+    const PAGE_FRAC = 0.9;          // MenuNav's page step: just under a screenful
+    function padPageFrame(sign) {
+      const open = padFrame();
+      if (!open) return false;
+      const { doc } = open, active = doc.activeElement, root = doc.scrollingElement || doc.documentElement;
+      const room = (el) => (sign > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop > 1 : el.scrollTop > 1);
+      let pane = root;
+      for (let el = active?.parentElement; el && el !== root && el !== doc.body; el = el.parentElement) {
+        if (/auto|scroll/.test(doc.defaultView.getComputedStyle(el).overflowY) && room(el)) { pane = el; break; }
+      }
+      if (!pane || !room(pane)) return true;
+      pane.scrollTop += sign * pane.clientHeight * PAGE_FRAC;
+      // Focus travels with the page: left behind, the next direction would scroll straight back to it.
+      const seen = (el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < root.clientHeight; };
+      const list = frameControls(doc);
+      if (list.includes(active) && !seen(active)) list.find(seen)?.focus({ preventScroll: true });
+      return true;
     }
     function frameControls(doc) {
       return Array.from(doc.querySelectorAll(Dom.FOCUSABLE)).filter((el) => !el.disabled &&
@@ -133,6 +158,7 @@ const InputPadMenu = (function () {
       const scope = padFrameScope();
       if (physical) showGamepadFocus(scope);
       if (scope) { padFrameNav(scope, dir); return; }
+      if (padCard()) { DrillCard.pad(dir); return; }
       const el = window.MenuNav ? padFocusableInLayer() : document.activeElement;
       const key = PAD_NAV_KEYS[dir];
       const horizontal = dir === "left" || dir === "right";
@@ -263,10 +289,18 @@ const InputPadMenu = (function () {
       return active?.closest?.('[role="menu"]') && !active.disabled ? active : null;
     }
 
+    // A LEARN DRILL CARD IS NO SCREEN EITHER (#14759): the briefing and the result card own their keys and no UiLayers
+    // entry covers them. With no layer on top (the pause menu opens over them) the pad and the phone act on the card
+    // through DrillCard.pad (js/learn-drills/drill-card.js).
+    function padCard() {
+      return typeof DrillCard === "undefined" || window.UiLayers?.top() ? null : DrillCard.padCard();
+    }
+
     // One ArrowDown into MenuNav — the empty path padActivate takes.
     // MenuNav has no seed helper of its own (it exports activeLayer / FOCUSABLE
     // only), so this is the one mover; never .focus() a node from here.
     function padSeedFocus() {
+      if (padCard()) { DrillCard.pad("seed"); return; }
       if (!window.MenuNav || !window.MenuNav.activeLayer()) return;
       if (padFocusableInLayer()) return;
       if (padFrameScope()) return;   // a lesson is open: the first press enters it
@@ -294,6 +328,7 @@ const InputPadMenu = (function () {
         el.click();
         return;
       }
+      if (padCard()) return DrillCard.pad("press", guard);
       const focused = padFocusableInLayer() || (!window.MenuNav?.activeLayer() ? popupItem() : null);
       if (focused) {
         if (typeof guard === "function" && guard(focused)) return false;
@@ -327,6 +362,7 @@ const InputPadMenu = (function () {
     // Escape would.
     function padEscape() {
       const layer = window.UiLayers && window.UiLayers.top();
+      if (padCard()) { DrillCard.pad("back"); return; }
       if (!layer) { if (popupItem()) padDispatchKey("Escape"); return; }
       // A NESTED modal (the Data Hub's telemetry popup: a showModal() dialog
       // inside #datahub, not a UiLayers entry) owns BACK, as it owns keyboard
@@ -345,8 +381,9 @@ const InputPadMenu = (function () {
     // `opts` is a boolean dpadOnly (the per-frame caller, no literal) or the older
     // `{ dpadOnly }` object, still read for the specs and tests that pass one.
     function padNavPoll(pad, opts) {
-      const dpadOnly = typeof opts === "boolean" ? opts : !!(opts && opts.dpadOnly);
-      const top = window.UiLayers?.top() || null;
+      const dpadOnly = opts === true || !!opts?.dpadOnly;
+      const card = padCard();
+      const top = window.UiLayers?.top() || card;
       if (top !== padNavSeedLayer) {
         padNavSeedLayer = top;
         padNavSeeded = false;
@@ -355,8 +392,11 @@ const InputPadMenu = (function () {
         // arrow instead of inheriting the old layer's repeat deadline.
         padNavDir = null;
         padNavNextT = 0;
+        padNavHeld = !!card;
       }
-      const dir = padNavDirOf(pad, dpadOnly);
+      let dir = padNavDirOf(pad, dpadOnly);
+      if (!dir) padNavHeld = false;
+      else if (padNavHeld) dir = null;
       // Nintendo's confirm is the physical A, which the standard mapping numbers 1.
       const nin = padBrand(pad) === "nintendo";
       const okBtn = nin ? 1 : 0, backBtn = nin ? 0 : 1;
@@ -381,15 +421,19 @@ const InputPadMenu = (function () {
         // A paging or shoulder press under a menu layer is consumed like OK/BACK
         // (a held trigger, or a rebound LB/RB, is not drive after close);
         // a bare popup (the in-race camera picker) pages nothing, so a held trigger keeps driving there.
-        for (let b = 6; b < 8; b++) if (!dpadOnly && btnEdge(pad, b)) { if (window.MenuNav?.activeLayer()) consumeButton(b); padDispatchKey(b < 7 ? "PageUp" : "PageDown", true); }
-        if (btnEdge(pad, 4)) { if (window.MenuNav?.activeLayer()) consumeButton(4); padNavKey("left", true); }
-        if (btnEdge(pad, 5)) { if (window.MenuNav?.activeLayer()) consumeButton(5); padNavKey("right", true); }
+        for (let b = 6; b < 8; b++) if (!dpadOnly && btnEdge(pad, b)) {
+          if (card || window.MenuNav?.activeLayer()) consumeButton(b);
+          if (!card && !padPageFrame(b < 7 ? -1 : 1)) padDispatchKey(b < 7 ? "PageUp" : "PageDown", true);
+        }
+        if (btnEdge(pad, 4)) { if (card || window.MenuNav?.activeLayer()) consumeButton(4); padNavKey("left", true); }
+        if (btnEdge(pad, 5)) { if (card || window.MenuNav?.activeLayer()) consumeButton(5); padNavKey("right", true); }
       }
       if (btnEdge(pad, okBtn)) { consumeButton(okBtn); showGamepadFocus(); padActivate(); }
       if (btnEdge(pad, backBtn)) { consumeButton(backBtn); showGamepadFocus(); padEscape(); }
     }
 
     function remoteNav(dir) {
+      if (padCard()) { DrillCard.pad(dir); return; }
       if (!(window.MenuNav && window.MenuNav.activeLayer())) { if (popupItem()) padNavKey(dir); return; }   // no screen on top: only a popup menu moves
       if (!padFocusableInLayer() && !padFrameScope()) { padSeedFocus(); return; }
       padNavKey(dir);
@@ -398,7 +442,7 @@ const InputPadMenu = (function () {
       padNavDir = null; padNavSeeded = false; padNavSeedLayer = null;
       clearGamepadFocus();
     }
-    return { poll: padNavPoll, activate: padActivate, escape: padEscape, remoteNav,
+    return { poll: padNavPoll, activate: padActivate, escape: padEscape, remoteNav, card: padCard,
       releaseDirection() { padNavDir = null; }, reset };
   }
 

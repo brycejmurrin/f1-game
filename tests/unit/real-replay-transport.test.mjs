@@ -1151,3 +1151,45 @@ test("WATCH changing driver while paused keeps the battle partner's onboard came
   assert.equal(replay.status().broadcast.pip.label, "ONBOARD · AAA");
   replay.stop();
 });
+
+// A window whose "apexreplaypad" listener is pressed as Input does; pad(button) is true when the replay took it.
+function padReplay(edit = () => {}, reel = false) {
+  const on = {};
+  const { replay, options, G } = transportReplay({ window: {
+    addEventListener(type, fn) { on[type] = fn; }, removeEventListener(type, fn) { if (on[type] === fn) delete on[type]; },
+  } }, { completeSubject: true });
+  replay.stop();
+  edit(options);
+  replay.start({ ...options, reel });
+  const pad = (button) => { let took = false; on.apexreplaypad({ button, preventDefault() { took = true; } }); return took; };
+  return { replay, G, on, pad, s: () => replay.status() };
+}
+
+test("#14759 WATCH: a gamepad plays, pauses, changes speed and driver, and steps events", () => {
+  const { replay, G, on, pad, s } = padReplay((o) => { o.script.passes = [{ t: 20, lap: 2, by: 2, over: 1, pos: 1 }]; });
+  assert.equal(pad("ok"), true); assert.equal(s().paused, true);
+  pad("ok"); assert.equal(s().paused, false);
+  pad(12); assert.equal(s().speed, 2);
+  pad(13); pad(13); assert.equal(s().speed, 0.5);
+  const was = s().follow;
+  pad(4); assert.notEqual(s().follow, was);
+  pad(5); assert.equal(s().follow, was);
+  const T = s().T;
+  pad(15); assert.ok(s().T > T, "next event");
+  const later = s().T;
+  replay.seek(25); pad(14); assert.equal(s().T, later, "previous event");
+  assert.equal(pad(2), false, "another button is not the replay's");
+  G.paused = true;
+  assert.equal(pad("ok"), false, "the pause menu owns the pad"); assert.equal(s().paused, false);
+  G.paused = false;
+  replay.stop();
+  assert.equal(on.apexreplaypad, undefined);
+});
+
+test("#14759 the pad's NEXT skips a HIGHLIGHTS item", () => {
+  const { replay, pad, s } = padReplay((o) => { o.script.passes.push({ t: 28, lap: 2, by: 1, over: 2, pos: 1 }); }, true);
+  const i = s().reelIdx;
+  pad(15);
+  assert.equal(s().reelIdx, i + 1);
+  replay.stop();
+});

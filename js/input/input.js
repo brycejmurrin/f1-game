@@ -63,6 +63,8 @@ const Input = (function () {
   const CAM_MENU_HOLD_MS = 340;
   let padCamDownAt = -1, padCamIndex = -1;
   const camPickerOpen = () => typeof CamPicker !== "undefined" && CamPicker.visible();
+  // Menus that are no UiLayers layer: the camera picker, and a LEARN drill's briefing or result card (#14759).
+  const popupOpen = () => camPickerOpen() || !!padMenu.card();
   let keyLookBack = false;      // HELD or TOGGLE (apex26.holdMode): look-back mirror
   let padLookBack = false;
   let holdMode = InputBindings.holdModeDefaults();
@@ -411,7 +413,7 @@ const Input = (function () {
   // settings and capture tools own the controls. Menu edges remain available.
   function remoteDrivingBlocked() {
     // An open camera picker is a menu for the pad and the phone: they steer its focus, not the car.
-    return axisCaptureHeld() || !!padCaptureCb || !!(window.UiLayers && window.UiLayers.navOpen()) || camPickerOpen();
+    return axisCaptureHeld() || !!padCaptureCb || !!(window.UiLayers && window.UiLayers.navOpen()) || popupOpen();
   }
   function photoLayerOpen() {
     const id = window.UiLayers?.top()?.id;
@@ -437,8 +439,8 @@ const Input = (function () {
     // command, not a lean: it used to be dressed up as a roll (steerToTilt) and
     // ride the phone's One-Euro filter, tilt dead zone and 8/s slew, and lamp 1's
     // calibrate() captured whatever deflection was held as the race's zero.
-    remStick = typeof s.steer === "number" && isFinite(s.steer);
-    remRoll = !remStick && typeof s.roll === "number" && isFinite(s.roll);
+    remStick = Number.isFinite(s.steer);
+    remRoll = !remStick && Number.isFinite(s.roll);
     // FENCED: a drive sample the phone sent before it saw the drive surface
     // return (PhonePad.link's Resume fence). The link stays live; nothing it
     // carries drives, and the tilt filter starts fresh from the next sample.
@@ -510,7 +512,7 @@ const Input = (function () {
   };
   function remoteGuard(el) {
     if (!InputPadMenu.isDestructive(el)) return false;
-    if (typeof Log !== "undefined") Log.info("input", "phone SELECT refused on a destructive control: tap it on this screen");
+    Log.info("input", "phone SELECT refused on a destructive control: tap it on this screen");
     return true;
   }
   function remoteEvent(kind, o) {
@@ -2024,7 +2026,7 @@ const Input = (function () {
     // Like buttons, a mapped pedal must show a fresh edge after a gap.
     if (padSnapshotLost) padThrottleAxisHigh = true;
     const navMenu = window.UiLayers?.navOpen();
-    let menuOpen = navMenu || camPickerOpen(), paused;
+    let menuOpen = navMenu || popupOpen(), paused;
     setPhysicalPadAvailable(true);
     // Reuse the per-device button history from notePadUse. A different
     // controller can take over on a fresh press (#6255), but a missing
@@ -2160,7 +2162,7 @@ const Input = (function () {
     } else {
       // Start opens the menu after menuOpen was read: re-read it; a menu it opened makes
       // poll() latch _navLatch again (#7708).
-      if (padActEdge(pad, "pause")) { clearDriveToggles(); if (onPauseCb) { onPauseCb(); paused = menuOpen = window.UiLayers?.navOpen() || camPickerOpen(); } }
+      if (padActEdge(pad, "pause")) { clearDriveToggles(); if (onPauseCb) { onPauseCb(); paused = menuOpen = window.UiLayers?.navOpen() || popupOpen(); } }
       // A MENU OPEN MEANS THE PAD DRIVES THE MENU, NOT THE CAR — mirroring
       // menuOverlayOpen() gating the keyboard's own driving keys elsewhere in
       // this file. Only ONE of the two branches below ever fires per poll, so a
@@ -2178,7 +2180,7 @@ const Input = (function () {
         else padMenu.reset();
       } else {
         padMenu.reset();   // fresh hold-timer the next time a menu opens
-        for (let i = 0; i < PAD_EDGE_IDS.length; i++) {
+        if (!replayPadPoll(pad)) for (let i = 0; i < PAD_EDGE_IDS.length; i++) {
           const id = PAD_EDGE_IDS[i];
           if (padActEdge(pad, id)) id === "boost" ? pushBoostToggle() : fireEdge(id);
         }
@@ -2195,6 +2197,19 @@ const Input = (function () {
       }
     }
     return paused;
+  }
+
+  // A WATCH replay takes its presses first (js/race/real-replay.js onPad, #14759): true when it did, so the button
+  // fires no driving edge. CAMERA, LOOK BACK and PAUSE keep their buttons; a wheel offers its bound shift paddles.
+  function replayPadPoll(pad) {
+    if (!window.dispatchEvent) return false;
+    const std = padStd(pad), confirm = padBrand(pad) === "nintendo" ? 1 : 0;
+    for (let b = 0; b < pad.buttons?.length; b++) {
+      if (!btnEdge(pad, b) || menuHeld.get(padPrevKey)?.has(b) || ["camera", "lookBack", "pause"].some((id) => padButtons(id).includes(b))) continue;
+      const at = std ? (b === confirm ? "ok" : b) : padButtons("shiftDown").includes(b) ? 4 : padButtons("shiftUp").includes(b) ? 5 : -1;
+      if (!window.dispatchEvent(Object.assign(new Event("apexreplaypad", { cancelable: true }), { button: at }))) return true;
+    }
+    return false;
   }
 
   function consumeButton(b) {

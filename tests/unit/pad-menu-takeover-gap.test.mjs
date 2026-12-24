@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { menuRig, rawPad, setBtn, read } from "../helpers/key-binds-rig.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 
 function ringRig() {
   const h = menuRig();
@@ -282,4 +283,143 @@ test("#10296 m1 with no UiLayers global a held direction seeds once and waits fo
   assert.equal(downs(), 1, "160 ms of held polls stay on the first-repeat clock: the seed did not re-fire");
   now += 450; menu.poll(pad);
   assert.equal(downs(), 2, "past the delay the held direction repeats");
+});
+
+// #14759 — screens the pad could not reach: LEARN's drill cards, a WATCH replay and a lesson's own page.
+// The real DrillCard over mini-dom, in a race with no layer open.
+function cardRig() {
+  const { h } = ringRig();
+  const layer = { on: null }, dom = makeDom();
+  h.sb.document = dom.document;
+  h.sb.document.hidden = false;
+  h.sb.UiLayers = { anyOpen: () => !!layer.on, navOpen: () => !!layer.on, top: () => layer.on, inRace: () => true };
+  h.sb.MenuNav = { activeLayer: () => layer.on, FOCUSABLE: "button" };
+  vm.runInContext(read("js/learn-drills/drill-card.js"), h.sb, { filename: absSrc("js/learn-drills/drill-card.js") });
+  const card = vm.runInContext("DrillCard", h.sb), log = [];
+  const pad = rawPad();
+  h.sb.navigator.getGamepads = () => [pad];
+  h.fire("gamepadconnected", { gamepad: pad });
+  h.tick();
+  const press = (i) => { setBtn(pad, i, true); h.tick(); setBtn(pad, i, false); h.tick(); };
+  const focus = () => dom.document.activeElement?.id;
+  const brief = () => { card.brief.show({ id: "probe", brief: { title: "Probe", goal: "g", steps: ["s"], scoring: "p", tiers: { bronze: "1", silver: "2", gold: "3" } } },
+    null, { mode: "start", start: () => log.push("start"), back: () => log.push("back") }); h.tick(); };
+  const result = () => { card.show({ title: "Probe", value: 1, unit: "m", medal: "gold" },
+    { retry: () => log.push("retry"), back: () => log.push("back"), next: { label: "NEXT", run: () => log.push("next") } }); h.tick(); };
+  return { h, dom, layer, card, log, pad, press, focus, brief, result };
+}
+
+test("#14759 the briefing card: D-pad moves, A presses the focused button, B is BACK", () => {
+  const r = cardRig();
+  r.brief(); r.press(15);
+  assert.equal(r.focus(), "drill-brief-back");
+  r.press(14);
+  assert.equal(r.focus(), "drill-brief-start");
+  r.press(0);
+  assert.deepEqual(r.log, ["start"]);
+  r.brief(); r.press(15); r.press(0);
+  r.brief(); r.press(1);
+  assert.deepEqual(r.log, ["start", "back", "back"]);
+});
+
+test("#14759 the result card: every button is reachable, and B goes back to the lesson", () => {
+  const r = cardRig();
+  r.result(); r.press(0);
+  r.result(); r.press(13); r.press(0);
+  r.result(); r.press(13); r.press(13); r.press(13); r.press(0);
+  r.result(); r.press(1);
+  assert.deepEqual(r.log, ["retry", "next", "back", "back"]);
+});
+
+test("#14759 pedals drive with no card up, stop under one, and the press that starts the drill is not gas", () => {
+  const r = cardRig();
+  setBtn(r.pad, 7, true); r.h.tick();
+  assert.equal(r.h.Input.throttle(), true, "no card: RT is gas");
+  r.brief(); r.h.tick();
+  assert.equal(r.h.Input.throttle(), false, "the card holds the car");
+  setBtn(r.pad, 7, false); r.h.tick();
+  setBtn(r.pad, 0, true); r.h.tick(); r.h.tick();
+  assert.deepEqual(r.log, ["start"]);
+  assert.equal(r.h.Input.throttle(), false, "A is still down from START");
+  setBtn(r.pad, 0, false); r.h.tick(); setBtn(r.pad, 0, true); r.h.tick();
+  assert.equal(r.h.Input.throttle(), true, "a fresh A press is gas again");
+});
+
+test("#14759 a direction still held from the corner does not move the result card's focus", () => {
+  const r = cardRig();
+  setBtn(r.pad, 15, true); r.h.tick();
+  r.result(); r.h.tick(); r.h.tick(600);
+  assert.equal(r.focus(), "drill-card-retry");
+  setBtn(r.pad, 15, false); r.h.tick(); r.press(15);
+  assert.equal(r.focus(), "drill-card-next");
+});
+
+test("#14759 the pause menu over a card owns the pad; the card takes it back on resume", () => {
+  const r = cardRig();
+  r.brief(); r.h.tick();
+  const resume = r.dom.document.createElement("button"); let resumed = 0;
+  resume.addEventListener("click", () => resumed++);
+  r.dom.document.body.append(resume);
+  r.layer.on = { id: "pausemenu", contains: () => true, querySelector: () => null };
+  resume.focus(); r.h.tick(); r.press(0);
+  assert.equal(resumed, 1);
+  assert.deepEqual(r.log, [], "the card under the menu is not pressed");
+  r.layer.on = null; r.h.tick();
+  assert.equal(r.focus(), "drill-brief-start", "focus returns to the card");
+  r.press(0);
+  assert.deepEqual(r.log, ["start"]);
+});
+
+test("#14759 a paired phone walks and presses the cards too", () => {
+  const r = cardRig();
+  r.brief();
+  r.h.Input.remoteEvent("navRight");
+  assert.equal(r.focus(), "drill-brief-back");
+  r.h.Input.remoteEvent("navSelect");
+  r.result(); r.h.Input.remoteEvent("navBack");
+  assert.deepEqual(r.log, ["back", "back"]);
+  r.brief();
+  assert.equal(r.h.Input.remoteEvent("shiftUp"), false, "no drive edge under a card");
+});
+
+test("#14759 a WATCH replay takes the pad's play, event, speed and driver presses, not CAMERA or Start", () => {
+  const r = cardRig(), seen = [];
+  let live = true;
+  // The real event path: a taken press is a cancelled one (dispatchEvent returns false).
+  r.h.sb.dispatchEvent = (e) => { if (e.type !== "apexreplaypad" || !live || !["ok", 14, 15, 12, 13, 4, 5].includes(e.button)) return true; seen.push(e.button); return false; };
+  for (const b of [0, 14, 15, 12, 13, 4, 5]) r.press(b);
+  assert.deepEqual(seen, ["ok", 14, 15, 12, 13, 4, 5]);
+  assert.equal(r.h.Input.consumeShiftUp(), false, "a taken press is no gear shift");
+  r.press(8);
+  assert.equal(r.h.Input.consumeCameraCycle(), true, "the camera button still cycles");
+  r.press(9);
+  assert.equal(seen.length, 7);
+  live = false; r.press(5);
+  assert.equal(r.h.Input.consumeShiftUp(), true, "a refused press stays the car's");
+  live = true;
+  r.h.Input.setPadBinding("camera", 0, 0); r.press(0);
+  assert.equal(seen.length, 7, "A rebound to CAMERA stays the camera's");
+  r.brief(); r.press(5);
+  assert.equal(seen.length, 7, "a menu owns the pad");
+});
+
+test("#14759 LT/RT page the open lesson, and the parent page with no lesson", () => {
+  const { h, inner, controls, frame, press } = frameRig();
+  const rect = (top) => () => ({ top: top - inner.scrollingElement.scrollTop, bottom: top + 20 - inner.scrollingElement.scrollTop });
+  let y = 0;
+  inner.scrollingElement = { clientHeight: 200, scrollHeight: 475, get scrollTop() { return y; }, set scrollTop(v) { y = Math.max(0, Math.min(275, v)); } };
+  controls.forEach((c, i) => { c.getBoundingClientRect = rect(i * 100); });
+  controls[0].focus();
+  const outer = h.dispatched.length;
+  press(7);
+  assert.equal(y, 180, "RT is just under a screenful");
+  assert.equal(inner.activeElement, controls[2], "focus travels onto the page in view");
+  press(7); press(7);
+  assert.equal(y, 275, "the end of the text is reachable");
+  press(6); press(6);
+  assert.equal(y, 0);
+  assert.equal(h.dispatched.length, outer, "the page behind the lesson never pages");
+  frame.contentDocument = null;
+  press(7);
+  assert.equal(h.dispatched.at(-1).key, "PageDown");
 });
