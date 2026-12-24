@@ -353,12 +353,30 @@ test("main: a --dir without pr-board.json warns before the first GET; with it, n
     return events;
   };
   const noState = `status-board: warning: no ${path.join(dir, "state.json")} (the orchestrator's state file; node tools/ci/orch-restore.mjs writes it): Needs, lineage and quota are blank`;
-  const noBoard = `status-board: warning: no ${path.join(dir, "pr-board.json")} (node tools/ci/orch-restore.mjs, or node tools/ci/pr-board.mjs --json > it, writes it): no open PRs, and admit counts 0 landing and 0 active drafts`;
+  const noBoard = `status-board: warning: no ${path.join(dir, "pr-board.json")} (node tools/ci/orch-restore.mjs, or node tools/ci/pr-board.mjs --json > it, writes it): no open PRs, and admit reads ?`;
   assert.deepEqual(run().slice(0, 3), [noState, noBoard, "GET repos"]);
   // The real shapes orch-restore.mjs writes: state.json an object, pr-board.json `pr-board.mjs --json` ({rows}).
   fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ orchestrator: "session_o" }));
   fs.writeFileSync(path.join(dir, "pr-board.json"), JSON.stringify({ rows: [{ number: 1, title: "pr 1", draft: true, ci: "running" }] }));
   assert.deepEqual(run().filter((l) => l.startsWith("status-board: warning: no ")), []);
+});
+
+test("missing or unreadable pr-board.json prints `admit ?` and proposes no worker; a real empty board still admits 1 (#14153)", async () => {
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const dir = mkTmpDir("sb-unread-"), file = path.join(dir, "pr-board.json"), out = path.join(dir, "board.html");
+  const run = (argv = []) => { const l = []; assert.equal(main(["--dir", dir, "--out", out, ...argv], { gh: () => ({ error: "offline" }), now: NOW, log: (x) => l.push(x), warn: () => {} }), 0); return l.filter((x) => /^admit /.test(x)); };
+  const unread = [`admit ? (${file} is missing or unreadable: landing and active drafts unknown)`];
+  assert.deepEqual(run(), unread);
+  for (const text of ["", "{\"rows\": [", "null", "{}", JSON.stringify({ ok: false, error: "HTTP 502", rows: [] })]) {
+    fs.writeFileSync(file, text);
+    assert.deepEqual(run(), unread, text);
+  }
+  assert.deepEqual(run(["--since", path.join(dir, "snap.json")]), unread);
+  assert.equal(typeof renderBoard(collect(dir, { gh: () => ({ error: "offline" }), now: NOW })), "string");
+  fs.writeFileSync(file, JSON.stringify({ rows: [] }));
+  assert.deepEqual(run(), ["admit 1 (0 merges/h over 6 h, 0 landing, 0 active drafts)"]);
+  const v = launchVerdict({ tipState: "success", boardRead: false, batches: many(3), merged: merges(18), now: NOW });
+  assert.deepEqual([v.some(([k, t]) => k === "go" && /batch worker/.test(t)), v.some(([k, t]) => k === "wait" && /admit \?/.test(t))], [false, true]);
 });
 
 test("--since <file> prints only rows whose state changed, plus admit; the plain call is unchanged (#9551 m3)", async () => {

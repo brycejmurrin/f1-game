@@ -230,6 +230,49 @@ test("RenderRate tier: setMode switches at run time and refuses an unknown mode"
   assert.equal(R.state().drift, false, "a plain setMode is the player's word, even over a drift-set 45");
 });
 
+const secondOf = (R, hz, n = hz) => { let d = 0; for (let i = 0; i < n; i++) { R.observe(1000 / hz); if (R.gate(1 / hz, 1000 / hz, false, true)) d++; } return d; };
+
+test("#14632: the thermal 45 cap skips from its first frame mid-race, at 60 and 120 Hz, and again after a lift", () => {
+  for (const hz of [60, 120]) {
+    const R = tier("auto"), d = ThermalDrift.drift(R);
+    secondOf(R, hz, 240);
+    assert.equal(secondOf(R, hz), 60, hz + " Hz before the cap");
+    assert.equal(d.cap(), true);
+    assert.equal(secondOf(R, hz), 45, hz + " Hz: the first capped second");
+    d.reset();   // lifts the drift-set 45
+    assert.equal(R.state().mode, "auto");
+    secondOf(R, hz);
+    d.cap();
+    assert.equal(secondOf(R, hz), 45, hz + " Hz: a second cap in the same race");
+  }
+});
+
+test("#14632: a cap inside the race-entry window draws only what is left of the 90 frames", () => {
+  const R = tier("auto");
+  secondOf(R, 60, 30);
+  ThermalDrift.drift(R).cap();
+  assert.equal(secondOf(R, 60, 60), 60, "frames 31-90 still draw");
+  assert.equal(secondOf(R, 60), 45, "then the tier");
+});
+
+test("#14632: warm-up is per race: one frame off the race re-arms it, in any mode", () => {
+  for (const away of ["auto", "45", "off", "half"]) for (const [presenting, ms] of [[false, 1000 / 60], [true, 1000 / 60], [false, 5000]]) {
+    const R = tier("45");
+    secondOf(R, 60, 300);
+    R.setMode(away);
+    R.gate(1 / 60, ms, presenting, false);
+    R.setMode("45");
+    assert.equal(secondOf(R, 60, 90), 90, `next race after ${away}, XR ${presenting}, ${ms.toFixed(0)} ms`);
+    assert.equal(secondOf(R, 60), 45);
+  }
+});
+
+test("#14632: race frames shown in XR count, so leaving the headset mid-race does not restart warm-up", () => {
+  const R = tier("45");
+  for (let i = 0; i < 120; i++) assert.equal(R.gate(1 / 60, 1000 / 60, true, true), true, "XR is never gated");
+  assert.equal(secondOf(R, 60), 45);
+});
+
 // ---- governor integration --------------------------------------------------
 function makeGov(driftOn) {
   globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };

@@ -19,10 +19,10 @@ import { ROOT, FIXTURE, host, scriptIn, line, transportReplay, watchEnvironment 
 import { absSrc } from "../helpers/abs-src.mjs";
 
 /** #14477 W7: each car's whole body is clear of the racing surface, inside the barrier and out of the pit lane. */
-function offTheRoad(g, cars) {
+function offTheRoad(g, cars, atLeast = 16) {
   const Tracks = vm.runInContext("Tracks", g.ctx), { track } = g.G, half = vm.runInContext("ContactGeometry", g.ctx).HALF_WIDE;
   const p = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 0 };
-  assert.ok(cars.length > 15, "untraced cars: " + cars.length);
+  assert.ok(cars.length >= atLeast, "parked cars: " + cars.length);
   for (const c of cars) {
     Tracks.sample(track, c.s, p);
     const where = `${c.code} s=${c.s.toFixed(0)} x=${c.x.toFixed(2)} hw=${p.hw.toFixed(2)}`;
@@ -194,13 +194,14 @@ test("WATCH: the field becomes puppets on the countdown frame, the camera on the
     g.step(60);
     st = RR.status();
     assert.ok(Math.abs(st.replay.T - 5) < 0.1, "four seconds more at 4x: " + st.replay.T);
-    // Stroll's data ends at 60 s: at 8x, 60 frames = 8 s a second — past 63 s he is parked where he stopped.
+    // Stroll's data ends at 60 s: at 8x, 60 frames = 8 s a second — past 63 s he is parked off the road (Baku has no room there).
     RR.replay().setSpeed(8);
     g.step(60 * 8);
     st = RR.status();
     assert.ok(st.replay.T > 63, "T=" + st.replay.T);
     assert.equal(by("STR").retired, true);
-    assert.ok(Math.abs(by("STR").prog - (-30 + 45 * 60)) < 1, "parked where the data ended: " + by("STR").prog);
+    assert.ok(Math.abs(by("STR").prog - (-30 + 45 * 60)) < 1, "classified where the data ended: " + by("STR").prog);
+    offTheRoad(g, [by("STR")], 1);
     assert.equal(by("RUS").retired, false);
     // The flag: the winner's data ends at 200 s; a few seconds later the results take the order.
     // Nobody DROVE it: the followed car (G.player) gets no YOUR RACE card — the
@@ -217,6 +218,75 @@ test("WATCH: the field becomes puppets on the countdown frame, the camera on the
     assert.equal(RR.status().armed, false);
     assert.equal(G.camMode, drivingCamera, "leaving WATCH restores the driving camera");
   } finally { g.close(); }
+});
+
+test("WATCH: cars that retire together leave the road for two places, by seek as by playback, and come back on a rewind (#14534)", async () => {
+  const { g, G, replay, script, RR, traces } = await watchEnvironment();
+  try {
+    const nums = [18, 1, 44].filter((n) => script.drivers.some((d) => d.num === n));
+    assert.ok(nums.length >= 2, "fixture drivers");
+    for (const [i, n] of nums.entries()) traces.cars[n] = line(-30 - i, 45, i, 0, 60);   // nose to tail, all stopped at 60 s
+    const before = G.cars[0];
+    G.quitToMenu();
+    RR.launch(script, { seat: "RUS", watch: true, camera: "heli", traces });
+    await g.settle(() => G.cars[0] !== before && G.state === "count", 8000);
+    g.step(2); g.apex.go();
+    const out = () => G.cars.filter((c) => nums.includes(script.drivers.find((d) => d.code === c.code)?.num));
+    const apart = () => {
+      offTheRoad(g, out(), nums.length);
+      for (const a of out()) for (const b of G.cars) if (a !== b && b.retired) assert.ok(Math.abs(a.s - b.s) >= 4.8 || Math.abs(a.x - b.x) >= 2.05, a.code + " is parked in " + b.code);
+    };
+    replay.setSpeed(8); replay.seek(59); g.step(60);
+    assert.ok(out().every((c) => c.retired)); apart();
+    const held = out().map((c) => [c.s, c.x]);
+    g.step(30); assert.deepEqual(out().map((c) => [c.s, c.x]), held, "parked cars stand still");
+    replay.setPaused(true); replay.seek(100); apart();
+    replay.seek(30);
+    for (const c of out()) { assert.equal(c.retired, false); assert.ok(Math.abs(c.x) < 6, "back on the road: " + c.x); }
+  } finally { g.close(); }
+});
+
+// Monaco: no verge at all opposite the pit lane, and the lane's entry taper crosses the verge beside two grid slots.
+test("WATCH on Monaco parks every untraced and retired car off the road (#14534)", async () => {
+  const g = await createGame({ track: "monaco", carMeshes: false });
+  try {
+    const { G } = g, RR = vm.runInContext("RealRace", g.ctx), { script } = scriptIn(g), before = G.cars;
+    script.trackId = "monaco";   // the launch follows the script, not the menu's circuit
+    const traces = { frame: "track", cars: { 63: line(-14, 50, 0, -5, 200), 16: line(-22, 48, 1, -5, 200), 18: line(-30, 45, -1, -5, 30) } };
+    RR.launch(script, { seat: "RUS", watch: true, camera: "heli", traces });
+    await g.settle(() => G.cars !== before && G.state === "count", 8000);
+    g.step(2);
+    assert.equal(G.track.def.id, "monaco");
+    const parked = G.cars.filter((c) => !["RUS", "LEC", "STR"].includes(c.code));
+    offTheRoad(g, parked);
+    for (const a of parked) for (const b of parked) if (a !== b) assert.ok(Math.abs(a.s - b.s) >= 4.8 || Math.abs(a.x - b.x) >= 2.05, a.code + " is parked in " + b.code);
+    g.apex.go(); RR.replay().setPaused(true); RR.replay().seek(40);
+    offTheRoad(g, G.cars.filter((c) => c.code === "STR"), 1);
+  } finally { g.close(); }
+});
+
+// Jerez has a pit lane with no bays, so no boxes to park in.
+test("WATCH: a car whose recording ends in the pit lane leaves the lane, with boxes or without (#14534)", async () => {
+  for (const id of ["baku", "jerez"]) {
+    const g = await createGame({ track: id, carMeshes: false });
+    try {
+      const { G } = g, RR = vm.runInContext("RealRace", g.ctx), Tracks = vm.runInContext("Tracks", g.ctx), { script } = scriptIn(g), before = G.cars;
+      script.trackId = id;
+      const end = 50, lane = Tracks.pitLaneAt(G.track, end);
+      assert.ok(lane, id + " has a pit lane past the line");
+      const stopped = line(end - 30 * 45, 45, Math.sign(lane.centre) * 25, 0, 30);
+      // Slow leaders, so the field's spread beside the lane is known.
+      const traces = { frame: "track", cars: { 63: line(-14, 4, 0, -5, 200), 16: line(-22, 4, 1, -5, 200), 18: stopped } };
+      RR.launch(script, { seat: "RUS", watch: true, camera: "heli", traces });
+      await g.settle(() => G.cars !== before && G.state === "count", 8000);
+      g.step(2); g.apex.go();
+      const str = G.cars.find((c) => c.code === "STR");
+      RR.replay().setPaused(true); RR.replay().seek(31);
+      assert.ok(Math.abs(str.x - Tracks.pitLaneAt(G.track, str.s).centre) < 0.01, id + ": it came to rest in the pit lane");
+      RR.replay().seek(40);
+      offTheRoad(g, [str], 1);
+    } finally { g.close(); }
+  }
 });
 
 test("WATCH ends on the final animation-frame step, preserves official results, and can replay again", async () => {
@@ -500,6 +570,25 @@ test("WATCH entry and paused seeks take weather from the recording, independent 
   }
 });
 
+// The winner's lap-N start missing: the scan stayed on lap N-1 until the winner's next recorded start.
+test("WATCH from lap N has lap N's weather and cautions when the winner's start of it is missing (#14534)", async () => {
+  const { g, G, replay } = await watchEnvironment(10, 350, "real", (script) => {
+    for (const d of script.drivers) d.lapStart[9] = d.pos === 1 ? null : 91;
+    script.rain = Array.from({ length: 52 }, (_, lap) => lap >= 10);
+    script.cautions = [{ from: 10, to: 12, level: 3 }];   // laps only: the feed gave it no times
+  });
+  try {
+    const now = () => [G.raceWeather, g.apex.caution().level];
+    assert.ok(Math.abs(replay.status().T - 91) < 0.05, "entry on the field's first start of lap 10");
+    assert.deepEqual(now(), ["rain", 3], "entry: lap 10");
+    g.apex.go(); replay.setPaused(true);
+    replay.seek(90); assert.deepEqual(now(), ["dry", 0], "lap 9 until then");
+    replay.seek(95); assert.deepEqual(now(), ["rain", 3], "inside lap 10");
+    replay.seek(100); assert.deepEqual(now(), ["rain", 3], "lap 11, from the winner's own start");
+    replay.seek(121); assert.deepEqual(now(), ["rain", 0], "lap 13: the caution is over");
+  } finally { g.close(); }
+});
+
 test("WATCH takes its recorded flag ownership through the normal starting countdown", async () => {
   const { g, G, RR, script, traces, replay } = await watchEnvironment(3);
   try {
@@ -607,6 +696,17 @@ test("follow(-1) from a retired car skips cars ahead of it that retired since (#
   } finally { g.close(); }
 });
 
+test("the camera cuts with a followed car that parks during playback (#14534)", () => {
+  const { replay, G, snaps } = transportReplay();   // BBB's data ends at 10 s, AAA's at 30 s
+  replay.setCamera("chase"); replay.follow("BBB");
+  replay.seek(12); replay.tick(0.5);
+  const cuts = snaps.length;
+  replay.tick(1); assert.equal(G.player.retired, true);
+  assert.equal(snaps.length, cuts + 1, "one cut, on the frame it parks");
+  replay.tick(1); assert.equal(snaps.length, cuts + 1);
+  replay.stop();
+});
+
 test("follow() answers with the driver a remapped seat wears, as status().follow does (#11573 H4)", () => {
   const { replay, cars, options } = transportReplay();
   replay.stop();
@@ -627,6 +727,9 @@ test("a HIGHLIGHTS seek past the last item plays the recording on to its end ins
   replay.seek(40); replay.tick(0.1); replay.tick(0.1);
   assert.equal(replay.status().finished, false, "a scrub never ends the replay");
   assert.ok(Math.abs(replay.status().T - 40.2) < 0.01, "it plays on from where the viewer let go");
+  replay.skip(); replay.tick(0.1);
+  assert.equal(replay.status().finished, false, "N past the last highlight does not end it (#14534)");
+  assert.ok(Math.abs(replay.status().T - 40.3) < 0.01, "nor move the clock");
   const shot = replay.status().broadcast.cuts;
   replay.tick(15); replay.tick(0.1);
   assert.ok(replay.status().broadcast.cuts > shot, "the TV director cuts the rest: no reel item is left to");
@@ -638,6 +741,29 @@ test("a HIGHLIGHTS seek past the last item plays the recording on to its end ins
   replay.seek(59); replay.tick(20);
   assert.equal(replay.status().finished, true, "playback reaching the end of the recording finishes");
   replay.stop();
+});
+
+test("lapStarts: the winner's own, the field's for a gap, null outside the laps the feed has (#14534)", () => {
+  const { replay, ctx } = transportReplay(), R = vm.runInContext("RealReplay", ctx);
+  const L = (laps, ...rows) => host(R.lapStarts({ laps, drivers: rows.map((lapStart, i) => ({ pos: i + 1, lapStart })) }));
+  assert.deepEqual(L(3, [0, 10, 20], [1, 11, 21]), [0, 10, 20]);
+  assert.deepEqual(L(4, [0, null, null, 30], [1, 11, null, 31]), [0, 11, 20.5, 30], "a rival's start, then between the neighbours");
+  assert.deepEqual(L(5, [null, 10, 20, null, null], [null, 11]), [null, 10, 20], "no invented first or last lap");
+  assert.deepEqual(L(5, [], [null]), []); assert.deepEqual(L(5), []);
+  replay.stop();
+});
+
+test("the pause card says HIGHLIGHTS only while the reel is on air (#14534)", async () => {
+  const { g, G, RR } = await watchEnvironment(1, 350, "real", null, { reel: true });
+  try {
+    const Ui = vm.runInContext("UiExperience", g.ctx), brief = () => Ui.raceBrief(G).detail.split(" · FOLLOWING ")[0];
+    g.apex.go(); g.step(2);
+    assert.equal(brief(), "HIGHLIGHTS"); assert.equal(RR.status().reel, true);
+    RR.replay().setPaused(true); RR.replay().seek(349);
+    assert.equal(brief(), "WATCH"); assert.equal(RR.status().reel, false);
+    RR.replay().seek(20);
+    assert.equal(brief(), "HIGHLIGHTS");
+  } finally { g.close(); }
 });
 
 test("WATCH from lap N starts there when the winner's lap start is missing (#14477 W9)", () => {

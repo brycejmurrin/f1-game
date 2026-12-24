@@ -154,6 +154,28 @@ test("--claims: a live claim past --hours that no open PR names is STALE-CLAIM; 
   assert.equal(main(["--claims", "--hours", "0"], { api, log: () => {} }), 1);
 });
 
+// #14153: a launch claim still on its UUID may have a worker running: reported, never stale.
+test("--claims: a codex:pending-<uuid> claim is UNRESOLVED-LAUNCH past --hours, alone and beside a stale claim", async () => {
+  const { freeStaleClaims } = await import("../../tools/ci/status-board.mjs");
+  const now = Date.parse("2026-12-04T06:00:00Z"), min = (m) => new Date(now - m * 6e4).toISOString();
+  const P = "codex:pending-0b9f5a3e-6c1d-4f7a-9e55-0123456789ab";
+  const c = (number, owner, m) => ({ body: `claims #${number} — ${owner}`, created_at: min(m), html_url: "u" });
+  const issues = [
+    { number: 1, title: "at 120", comments: [c(1, P, 120)] },
+    { number: 2, title: "at 125", comments: [c(2, P, 125)] },
+    { number: 3, title: "beside", comments: [c(3, "cloud:A", 300), c(3, P, 125)] },
+    { number: 4, title: "ordinary", comments: [c(4, "cloud:B", 125)] },
+    { number: 5, title: "no uuid", comments: [c(5, "codex:pending", 125)] },
+  ];
+  const r = staleClaims({ issues, prs: [], now });
+  assert.deepEqual(r.rows.map((x) => [x.kind, x.number, x.owner]), [["unresolved-launch", 2, P], ["stale", 3, "cloud:A"], ["unresolved-launch", 3, P], ["stale", 4, "cloud:B"], ["stale", 5, "codex:pending"]]);
+  const out = renderClaims(r);
+  assert.equal(out[0], `UNRESOLVED-LAUNCH #2 ${P} 2.1 h, no receipt: never stale, find its Codex task before any release — at 125`);
+  assert.equal(out.at(-1), "= ready-sweep --claims: 5 claimed, 3 stale (> 2 h, no PR), 0 label-only, 2 unresolved launch");
+  const freed = freeStaleClaims([1, 2, 3, 4, 5].map((n) => ({ n, title: "b", claimed: true })), r.rows);
+  assert.deepEqual(freed.map((b) => [b.n, b.claimed]), [[1, true], [2, true], [3, true], [4, false], [5, false]], "a batch with an unresolved launch stays claimed");
+});
+
 // #10649 1: open-pr writes `Refs #n` for a batch member; that PR takes the member (and its batch) like `Closes`.
 test("launchableReady: a Refs-linked PR takes its issue and the batch that lists it", async () => {
   const { linkedIssues, closingIssues } = await import("../../tools/ci/lib/gh-rows.mjs");

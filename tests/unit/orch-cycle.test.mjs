@@ -45,6 +45,12 @@ test("actLines keeps the lines a routine acts on and the tallies", () => {
   assert.deepEqual(actLines("prboard", text), ["NEEDS-ORCH #12065 38m STALE (PR)", "LAND-STALL #12002 unmoved 3h", "= pr-board: 80 open"]);
 });
 
+test("actLines keeps the admit line, read or not: `admit ?` tells the routine to launch nothing (#14153)", () => {
+  const unread = "admit ? (scratch/orch/pr-board.json is missing or unreadable: landing and active drafts unknown)";
+  assert.deepEqual(actLines("status", `board.html: 0 PRs\n${unread}\n`), [unread]);
+  assert.deepEqual(actLines("status", "board.html: 0 PRs\nadmit 2 (1 merges/h)\n"), ["admit 2 (1 merges/h)"]);
+});
+
 test("actLines: every tip line counts; long output is capped", () => {
   assert.deepEqual(actLines("tip", "land-gate (#1) in_progress null\n"), ["land-gate (#1) in_progress null"]);
   const many = Array.from({ length: 30 }, (_, i) => `LAND-STALL #${i}`).join("\n");

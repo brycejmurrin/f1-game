@@ -243,9 +243,8 @@ const RealRaceBody = (function () {
         const pos = f.d.pos != null ? f.d.pos : Infinity;
         if (row.length > refLen || (row.length === refLen && pos < refPos)) { refLen = row.length; refPos = pos; refNum = f.d.num; }
       }
-      const winner = script.drivers.find((d) => d.pos === 1) || script.drivers[0];
       tables = { pace: paceTable(script), cum, refNum, wins: cautionsFor(script, simLaps), at: fieldAt(script, active.startLap),
-        watchStarts: winner && winner.lapStart || [], watchCautions: script.cautions || [] };
+        watchStarts: active.watch ? RealReplay.lapStarts(script) : [], watchCautions: script.cautions || [] };
       const wearOn = G.tyres && G.tyres.on && G.tyres.on();
       wrapEndRace();
       for (const c of cars) {
@@ -667,9 +666,10 @@ const RealRaceBody = (function () {
       if (field) for (const [c, f] of field) cars.push({ code: c.code, num: f.d ? f.d.num : null, human: !!c.human, grid: c.gridPos, lap: c.lap, retired: !!c.retired,
         s: c.s != null ? +c.s.toFixed(1) : null, speed: c.speed != null ? +c.speed.toFixed(1) : null, mul: +f.mul.toFixed(4), err: +f.err.toFixed(2), dnfAt: c.dnfAt, stops: c.pitPlan ? c.pitPlan.lapsAt : null,
         start: c.pitPlan ? c.pitPlan.start : null, tyre: c.tyre ? c.tyre.cls || c.tyre.code || null : null, wear: c.tyreWear != null ? +c.tyreWear.toFixed(3) : null, pitStops: c.pitStops | 0 });
+      const rs = replay ? replay.status() : null;
       return { active: true, armed, placed, name: active.script.name, trackId: active.script.trackId, laps: active.laps, realLaps: active.script.laps,
                startLap: active.startLap, seat: active.seatCode, K: +K.toFixed(4), caution: heldLevel, weather: rainWant, cars,
-               watch: !!(active.watch || classifyPublished), classify: active.watch || classifyPublished ? classify : undefined, reel: !!active.reel, watchScans, replay: replay ? replay.status() : null, handover: handover ? +handover.t.toFixed(2) : 0 };
+               watch: !!(active.watch || classifyPublished), classify: active.watch || classifyPublished ? classify : undefined, reel: rs ? rs.reel > 0 : !!active.reel, watchScans, replay: rs, handover: handover ? +handover.t.toFixed(2) : 0 };
     }
 
     return { stage, launch, stop, update, status, intro, raceT0: () => raceT0, isActive: () => !!active, isWatch: () => !!active && !!active.watch, current: () => active && active.script,
