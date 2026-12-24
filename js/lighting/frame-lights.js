@@ -735,15 +735,22 @@ function viewLights(frame, eye, fwd) {
   return _viewOut;
 }
 function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet) {
-  // srcSet overrides the session light set (the daylight always-on subset);
+  // scale may be a scalar (uniform dim) or a [r,g,b] vector (time-of-day brightness
+  // + warmth: dim & warm at twilight, full & neutral at deep night).
+  let sr = scale?.[0] ?? scale ?? 1, sg = scale?.[1] ?? sr, sb = scale?.[2] ?? sr;
+  // SUNSET → NIGHT (#13589, Atmosphere sets frame.floodHold): the floods are off before the
+  // switch-on, the baked pools too (scale is their per-frame _floodRGB, zeroed here); the gap
+  // arms the warm-up ramp when it lifts. Only the always-on fixtures stay lit (#14647).
+  if (frame.floodHold) {
+    scale?.fill?.(0);
+    if (!srcSet) srcSet = track._alwaysLights;
+    if (!srcSet?.length) srcSet = track._alwaysLights = track.hasAlwaysLamps ? TrackLights.buildTrackLights(track, true) : [];
+  }
+  // srcSet overrides the session light set (the always-on subset);
   // absent, the baked full set is used exactly as before.
   const src = srcSet || track._lights;
   // Empty set / not a lit session (caller usually gates, but count===0 is free).
   if (!src || !src.length) { frame.lights = frame.lampLum = null; release(); return; }
-  // SUNSET → NIGHT (#13589, Atmosphere sets frame.floodHold): the floods are off before
-  // the switch-on, the baked pools too (scale is their per-frame _floodRGB); the gap arms
-  // the warm-up ramp below when it lifts. The always-on subset (srcSet) stays lit.
-  if (frame.floodHold && !srcSet) { if (Array.isArray(scale)) scale[0] = scale[1] = scale[2] = 0; frame.lights = frame.lampLum = null; release(); return; }
   const prevTrack = _lampTrackRef && _lampTrackRef.deref();
   if (track !== prevTrack) release();   // a new world: no cache keyed on the old one's lamps (before the set key below)
   _held = true;
@@ -759,11 +766,6 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   if (frame.brakeSpillEnabled > 0) _spillRes = true;
   const CAP = lampCap(cars.length, mobileTier, _spillRes);
   frame.chunkLampCap = _hb() ? GfxHi.chunkCap(_lim) : 0;   // lightsHi cell cap; 0 = tsl-lit keeps its own
-  // scale may be a scalar (uniform dim) or a [r,g,b] vector (time-of-day brightness
-  // + warmth: dim & warm at twilight, full & neutral at deep night).
-  let sr = Array.isArray(scale) ? scale[0] : (scale == null ? 1 : scale);
-  let sg = Array.isArray(scale) ? scale[1] : sr;
-  let sb = Array.isArray(scale) ? scale[2] : sr;
   // Always-on subset (Monaco tunnel): game.js passes srcSet with lampLevel
   // already applied; day stamps keep lampLevel at 0 so masts stay off while
   // these fixtures still need a floor (alwaysLampFloor from *|day|* stamps).
