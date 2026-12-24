@@ -75,7 +75,7 @@ const WakeDrill = (function () {
   function begin(G) {
     const track = G.track, player = G.player, rival = rivalOf(G);
     if (!player || !rival || !track || !track.def.turns || track.def.turns.length <= TURN || G.state !== "count") return false;
-    const start = G.wrapS(apexS(G) - LEAD_M), speed = G.vTop();
+    const start = G.wrapS(apexS(G) - LEAD_M), speed = G.vTop() * (player.tyreBaseMods?.drive?.speed ?? 1);   // the picked class's own top speed (F1: vTop()), as the Aero drill
     const place = (c, s, v) => {
       c.s = c._prevS = c.prog = c.rPrevS = s;
       c.lap = 1;

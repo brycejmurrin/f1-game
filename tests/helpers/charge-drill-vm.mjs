@@ -30,17 +30,17 @@ export function deriveChargeTiers(runs) {
 }
 
 export async function chargeDrill(opts = {}) {
-  const { g, G } = await bootDrill("charge", { game: { carMeshes: false, ...(opts.storage ? { storage: opts.storage } : {}) },
+  const { g, G } = await bootDrill("charge", { cls: opts.cls, game: { carMeshes: false, ...(opts.storage ? { storage: opts.storage } : {}) },
     // the player's own plan, restored by end()
     prep: (g) => { if (opts.planBefore) vm.runInContext("EnergyPlan", g.ctx).setPlan(opts.planBefore); } });
   const host = G.drills(), Tracks = vm.runInContext("Tracks", g.ctx), EnergyPlan = vm.runInContext("EnergyPlan", g.ctx);
   const input = createPursuitInput(G, Tracks);
   /** One lap on a plan (null keeps the current one). Returns the host's result, or null. */
-  function drive(plan = null, maxS = 200) {
+  function drive(plan = null, maxS = 200, pace = PACE_K) {
     if (plan && !EnergyPlan.setPlan(plan)) throw new Error("bad plan " + plan);
     const attempt = host.state().attempt;
     for (let i = 0; i < 60 * maxS; i++) {
-      g.apex.act(input(PACE_K), 1 / 60, 1);
+      g.apex.act(input(pace), 1 / 60, 1);
       if (host.state() && host.state().attempt > attempt) return host.lastResult();   // game.js's tick() scored the run
     }
     return null;

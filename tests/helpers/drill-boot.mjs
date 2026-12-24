@@ -17,6 +17,8 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { ROOT } from "./root.mjs";
 import { absSrc } from "./abs-src.mjs";
+import { handling } from "../../car-studio/handling.mjs";
+import { createSeries } from "../../car-studio/series.mjs";
 
 const require = createRequire(import.meta.url);
 export const REFS = path.join(ROOT, "tests", "data", "learn-drill-refs.json");
@@ -35,11 +37,38 @@ export function drillGameOpts({ live = false, ...opts } = {}) {
 /** Boot the game VM for a drill suite: createGame on the frozen Monza unless `live: true`. */
 export const drillGame = (opts) => createGame(drillGameOpts(opts));
 
-/** Boot (drillGame: frozen Monza unless game.live), run `prep(g)` (state the drill must see at launch), launch `id` through __apex.drillLaunch, step until the
+/** Pick class `id` ("F1", "F2", "F3", "GT") in a booted game, on the garage's own series (car-studio/series.mjs), with
+ *  RACE FIELD set to `choice`. Its settings row and car models need a page, so those are inert. Returns { grids, choice }:
+ *  one grid per class field game.js built, and the stored RACE FIELD choice now. */
+export function pickClass(G, id, choice = "same") {
+  const grids = [];
+  let row = null, model = null;
+  if (handling[id]) {
+    const keep = { SettingRow: globalThis.SettingRow, document: globalThis.document };
+    globalThis.SettingRow = { build: () => ({ row: { append() {} } }), wire: (_, c) => { row = c; }, paint() {} };
+    globalThis.document = { createElement: () => ({}), querySelector: () => null };
+    try {
+      const series = createSeries({ after() {} }, { game: {}, fixed: () => false });
+      model = { id, drive: handling[id] };
+      series.fit(model, {});
+      row.write(choice);
+      model.series = { ...series, start(...args) {
+        const grid = { ...series.start(...args), model: () => null };
+        grids.push(grid);
+        return grid;
+      } };
+    } finally { Object.assign(globalThis, keep); }
+  }
+  G.setupCam.raceModel = () => model;
+  return { grids, choice: () => row?.read() };
+}
+
+/** Boot (drillGame: frozen Monza unless game.live), run `prep(g)` (state the drill must see at launch), launch `id` through __apex.drillLaunch, with class `cls` picked (pickClass) if given, step until the
  *  drill race is past staging (at most `maxSteps`), then headless unless `headless: false`. Throws with `<id>-drill-vm:`. */
-export async function bootDrill(id, { game = {}, prep, maxSteps = 600, headless = true } = {}) {
+export async function bootDrill(id, { game = {}, prep, maxSteps = 600, headless = true, cls } = {}) {
   const g = await drillGame(game);
   const G = g.G;
+  if (cls) pickClass(G, cls);
   if (prep) prep(g);
   const launched = await g.apex.drillLaunch(id);
   if (!launched || !launched.ok) throw new Error(`${id}-drill-vm: launch refused ` + JSON.stringify(launched));
