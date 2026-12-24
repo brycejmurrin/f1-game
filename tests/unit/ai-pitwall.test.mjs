@@ -194,3 +194,19 @@ test("replan reads an unstamped (refit or restored) log entry as logged", () => 
 test("the export is replan, think and alignPlan", () => {
   assert.deepEqual(Object.keys(W).filter((k) => k !== "_t"), ["replan", "think", "alignPlan"]);
 });
+
+test("a wet replan announces a change of box lap only when the lap moves", () => {
+  for (const oldLap of [8, 7, 9]) {
+    const c = car({ lap: 5, tyre: { tread: 2, code: "W", life: 1.1 },
+      pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [oldLap] } });
+    const calls = [];
+    const rain = world({ persona: "player", laps: 14, wantTread: 2, announce: (line) => calls.push(line) });
+    rain.tyres.lapsLeft = () => 4;
+    rain.tyres.planLaps = () => 12;
+    assert.equal(W.replan(c, rain), true);
+    assert.deepEqual([...c.pitPlan.seq], ["wet", "wet"]);
+    assert.deepEqual([...c.pitPlan.lapsAt], [8]);
+    if (oldLap === 8) assert.deepEqual(calls, []);
+    else assert.match(calls[0], oldLap < 8 ? /EXTEND TO LAP 8/ : /BOX LAP 8/);
+  }
+});
