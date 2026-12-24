@@ -952,10 +952,10 @@ var PitLane = (function () {
           ((G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow()) && !owesCompound(c)) clearArm(c);
       const zz = z(), L = zoneFor.total;   // zoneFor IS G.track here: enabled() above saw z() non-null (one façade read, PERF-HUNT-2 S7)
       if (st === "out" && c.pitOutT > 0) c.pitOutT = Math.max(0, c.pitOutT - dt);   // the GO chip's clock
-      // Every plan is re-cut once per lap (replan): the player's reference, and
-      // an AI's own — not a real race's scripted stops, which are the record. The player's waits for
-      // its stop to end (#8345 F3).
-      if (c.pitPlan && c.lap !== c._planLap && (c.human ? c.local && st === "none" : !c.pitPlan.scripted)) { c._planLap = c.lap; if ((c.lap || 0) > 1) replan(c); }
+      // Every plan is re-cut once per lap (replan), the player's reference and an AI's own. A real race's
+      // scripted stops are the record: an AI's are left alone, and the player's lose only a stop it has
+      // missed (#14706), read once no stop is called. The player's waits for its stop to end (#8345 F3).
+      if (c.pitPlan && c.lap !== c._planLap && (c.human ? c.local && st === "none" && !(c.pitArmed && c.pitPlan.scripted) : !c.pitPlan.scripted)) { c._planLap = c.lap; if ((c.lap || 0) > 1) replan(c); }
       if (!inWindowOf(c)) {
         // A serviced car keeps "out" down the EXIT ROAD past the exit line, so
         // laneX guides it off the lane where the ribbon blends back (the
