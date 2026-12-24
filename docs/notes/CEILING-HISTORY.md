@@ -6,6 +6,10 @@
 `(tree) assertPinsAll` 11616 → **11619** (+3). Deliberate raise past the absorb: same three tests plus slotted-career returning case.
 `(tree) eagerCodeBytes` 4074996 → **4075063** (+67). Deliberate raise past the absorb: first-lap career slot scan for returning detection.
 Fragment: `ratchets.d/cursor--share-firstlap-garage-wording-14806-d932.json`.
+## 2026-12-24 — PR (cursor/recover-redflag-leftover-load-14644): #14644 vertLoad/kerbGripSm RESETS rows and VM pins
+
+`(tree) eagerCodeBytes` 4074996 → **4075016** (+20). Deliberate raise past the absorb: RESETS row edits and #14644 VM regression tests in `car-fields-lifetimes-vm.test.mjs`.
+Fragment: `ratchets.d/cursor--recover-redflag-leftover-load-14644.json`.
 
 ## 2026-12-24 — PR (cursor/career-backup-null-slots-14609-3a33): #14609 save-file-read null-slot regression pins
 
