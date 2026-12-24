@@ -1528,6 +1528,7 @@ const CarDraw = (function () {
         // The crew draws through the car's mirrored basis (three keys a pipeline on the sign), and a first stop can come after the idle prune: pinned.
         for (const m of new Set(cars.map(crewOf))) d(pin(m), _primeWheelOpts, _primeMirror);
         const fw = FieldLod.on ? getFarWheels() : null;
+        const primedWm = run ? new Set() : null;
         for (let i = 0; i < cars.length; i++) {
           const c = cars[i];
           if (!c) continue;
@@ -1554,9 +1555,17 @@ const CarDraw = (function () {
           const aSt = teamDecalState(pt, false, c.visualSetup, c.visStamp);
           for (const b of [0, 1, 0.5]) { deps.drawAeroFlaps(pt, aSt.val, b, Z, paint, aSt.aero, null, b !== 0.5); n++; }
           const wm = getFieldWheelMeshes(c.team, c);
-          if (wm) for (let k = 0; k < 2; k++) { d(wm.F, wo); d(wm.R, wo); d(wm.FFixed, wo); d(wm.RFixed, wo); }
-          if (fw) for (let k = 0; k < 2; k++) { d(fw.F, wo); d(fw.R, wo); }
+          if (wm) {
+            if (run) {
+              if (!primedWm.has(wm)) {
+                primedWm.add(wm);
+                d(wm.F, wo, _primeMirror); d(wm.R, wo, _primeMirror); d(wm.FFixed, wo, _primeMirror); d(wm.RFixed, wo, _primeMirror);
+              }
+            } else for (let k = 0; k < 2; k++) { d(wm.F, wo); d(wm.R, wo); d(wm.FFixed, wo); d(wm.RFixed, wo); }
+          }
+          if (fw && !run) for (let k = 0; k < 2; k++) { d(fw.F, wo); d(fw.R, wo); }
         }
+        if (run && fw) { d(fw.F, wo, _primeMirror); d(fw.R, wo, _primeMirror); }
       }
       return n;
     }

@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-23 — PR (cursor/tlx-prime-wheels-mirror-14593): #14593 primeRace mirror wheel meshes when coalescing (+car-draw.js)
+
+`(tree) eagerCodeBytes` 4069703 → **4069975** (+272). Deliberate raise past the absorb: TLX coalesced wheel prime uses `_primeMirror` and dedupes field wheel meshes when `gfx.coalesce` is on.
+Fragment: `ratchets.d/cursor--tlx-prime-wheels-mirror-14593.json`.
+
 ## 2026-12-18 — PR #13763 (cursor/paddock-mini-league-13585): Paddock off the boot wall
 
 `js/social/paddock.js` moved to LAZY_RESULTS_SHEET (the title door and `#paddock=` links await `GameResults.ensureLoaded()`; `G.paddock` is a getter). The two entries below are superseded: fragment now `eagerCodeBytes` +1104 (inside the 5000 absorb), `eagerScripts` +0, `typeofGuards` +6 (inside the 10 absorb), `js/game.js` +1 line / +1 gMember.
