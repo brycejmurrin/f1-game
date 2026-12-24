@@ -1916,19 +1916,20 @@ var GameAudio = (function () {
   const RAIN_STOP_TAU = 0.2;   // stopRain's fade: 6 tau inside its 1.2 s teardown
   let rainPending = null;   // gain a start asked for while stopRain's teardown was running
   let rainWanted = false;   // wanted even when nodes are torn down (rebuildCtx / tab hide)
-  let rainLastGain = 0.065; // last requested level, survives teardown/restore
+  let rainLastGain = 0.065, rainK = 1; // last requested level, and the falling rain's share of it; both survive teardown/restore
 
   const weatherLevel = () => layers.weather ? tune.weather : 0;
-  function applyRainLevel() {
-    if (rainGain) rainGain.gain.setTargetAtTime(rainLastGain * weatherLevel(), now(), 0.08);
-  }
+  // Through aimGain: a per-frame level must not cut short a start's slower ramp-in to the same target.
+  const applyRainLevel = (tau = 0.08) => aimGain(rainGain, rainLastGain * rainK * weatherLevel(), now(), tau);
+  /** Rain at the view, each frame (1 = full; #14765). Starts and stops nothing. sqrt: 1 % rain sits 20 dB down. */
+  function setRainLevel(k) { rainK = Math.sqrt(clamp01(k)); applyRainLevel(0.8); }
 
   function startRain(gain) {
     // Remember the last requested level: the tab-return and ctx-rebuild paths pass no
     // argument, and the bare 0.065 default reset heavy rain to drizzle until the next flip.
     const g = gain == null ? rainLastGain : (rainLastGain = gain);
     rainWanted = true;
-    if (rainSrc) { if (rainGain) rainGain.gain.setTargetAtTime(g * weatherLevel(), now(), 0.8); return; }
+    if (rainSrc) { applyRainLevel(0.8); return; }
     if (!sfxOk()) return;
     // A start landing inside stopRain's 1.2 s teardown must not be dropped: the
     // callers only fire on discrete weather FLIPS (race start, setWeatherLive),
@@ -1949,7 +1950,7 @@ var GameAudio = (function () {
     rainGain.gain.value = 0;
     rainSrc.connect(rainHp).connect(rainLp).connect(rainGain).connect(sfxBus);
     rainSrc.start();
-    rainGain.gain.setTargetAtTime(g * weatherLevel(), now(), 1.2);
+    applyRainLevel(1.2);
   }
 
   function stopRain(keepWant) {
@@ -2638,8 +2639,7 @@ var GameAudio = (function () {
     setUiEnabled,
     uiEnabled() { return uiEnabled; },
     penalty,
-    startRain,
-    stopRain,
+    startRain, stopRain, setRainLevel,
     startMusic(i) { if (lostSnap) lostSnap.wasMusic = true; soundtrack.startMusic(i); },
     stopMusic() { if (lostSnap) lostSnap.wasMusic = false; soundtrack.stopMusic(); },
     musicPlaybackGeneration: soundtrack.musicPlaybackGeneration,

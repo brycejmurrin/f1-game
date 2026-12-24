@@ -143,8 +143,15 @@ const WeatherArc = (function () {
     let plan = null;     // { to, dur } from the host, else derived at start
     let base = null;     // the chip's weather, restored when the arc's race ends
 
-    // A VS FRIEND race runs on under the pause card: silent there, and RESUME starts the loop (game.js setPaused, #14757).
-    const rainLoop = (wet) => { if (G.soundOn) GameAudio[wet && !G.paused ? "startRain" : "stopRain"](); };
+    /** Drops and loop for the view's rain `v` (viewRain). A VS FRIEND race runs on under the pause card: silent
+     *  there, and RESUME starts the loop (game.js setPaused, #14757). */
+    function showRain(v) {
+      if (v.wet) reseedRain(v.w);   // rain = storm, wet = drizzle tier (see applyRaceSettings)
+      Particles.rainShow(v.wet);
+      if (!G.soundOn) return;
+      GameAudio.setRainLevel(v.w);   // before a start, so the loop opens at it; syncWetness tells it every frame (#14765)
+      GameAudio[v.wet && !G.paused ? "startRain" : "stopRain"]();
+    }
 
     // ── Live weather switch (shared path) ───────────────────────────────────
     // The single way weather changes mid-session: sets raceWeather, re-seeds the
@@ -157,10 +164,7 @@ const WeatherArc = (function () {
       // Storm rain is heavier: set the streak scale BEFORE the reseed below.
       if (typeof Particles !== "undefined" && Particles.rainIntensity && typeof Storm !== "undefined") Particles.rainIntensity(Storm.rainK(G.raceWeather));
       // The VIEW's road (viewWetness): under a local shower the rain falls where the camera is, not lap-wide.
-      const v = viewRain();
-      if (v.wet) reseedRain(v.w);   // rain = storm, wet = drizzle tier (see applyRaceSettings)
-      Particles.rainShow(v.wet);
-      rainLoop(v.wet);
+      showRain(viewRain());
       // Re-apply the frame lighting NOW: without this a live weather change only
       // moved the wetness ramp / rain overlay — the cloud cover, muted sun,
       // ambient lift, fog density and exposure branches in applyRaceSettings
@@ -603,19 +607,15 @@ const WeatherArc = (function () {
       const want = stageFor(arc, w, f);
       if (G.raceWeather !== want) { setWeatherLive(want, true); G.announce("WEATHER: " + want.toUpperCase(), 2, "info"); }
       // Drops and audio follow the cloud; the wet road and spray persist.
-      const vr = viewRain(), vw = vr.w, wet = vr.wet, raining = vr.raining;
+      const vr = viewRain();
       // A local shower's sector picture, published ON THE ARC (G.weatherArc.sectors / .where) for the engineer
       // and the forecast — refreshed every 0.5 s of arc time, not per step.
       if (loc && !(Math.abs(arc.t - (arc._secT ?? -1)) < 0.5)) {
         arc._secT = arc.t; arc.sectors = rainSectors();
         arc.where = arc.sectors ? arc.sectors.filter((o) => o.raining).map((o) => o.sector) : null;
       }
-      if (wet !== arc.wet) {
-        if (wet) reseedRain(vw);
-        Particles.rainShow(wet);
-        rainLoop(wet);
-      }
-      arc.wet = wet; arc.raining = raining;
+      if (vr.wet !== arc.wet) showRain(vr);
+      arc.wet = vr.wet; arc.raining = vr.raining;
       if (arc.cell) {
         // A shower ENDS: past its life every segment dries back to the start
         // weather, and once the wettest is there the arc lets go of the road.
@@ -635,6 +635,7 @@ const WeatherArc = (function () {
     function syncWetness(dt, snap) {
       const frame = G.frame;
       if (!frame) return;
+      GameAudio.setRainLevel(viewRainfall());
       const pin = syncSegs(frame, dt, snap);   // the tuner pin, read once (syncSegs)
       if (pin != null) {
         frame.wetness = pin;

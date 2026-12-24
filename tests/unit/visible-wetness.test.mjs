@@ -29,7 +29,7 @@ function bootArc({ weather = "dry", wet = 0 } = {}) {
   const ctx = vm.createContext({ Math, JSON, Object, Array, Number, Error, Float64Array });
   seedLog(ctx);
   ctx.Particles = { rainShow() {} };
-  ctx.GameAudio = { startRain() {}, stopRain() {} };
+  ctx.GameAudio = { startRain() {}, stopRain() {}, setRainLevel() {} };
   vm.runInContext(read("js/race/weather-arc.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/race/weather-arc.js") });
   const G = fakeG({
     raceWeather: weather, soundOn: false, track: {}, headlessMode: false, frame: { wetness: wet, rain: 0 },

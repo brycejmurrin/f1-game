@@ -2966,6 +2966,42 @@ test("stopRain fades the bed to under 1e-3 before its teardown disconnects it (#
   assert.equal(g.unplugs, 1, "the teardown disconnected the gain");
 });
 
+test("the rain loop's level follows the rain up and down on one source (#14765)", () => {
+  const { GameAudio: A, flushTimers } = boot();
+  A.init(); A.startEngine();
+  const loops = () => [...live].filter((n) => n.kind === "src" && n.loop && n.buffer && n.buffer.length === SR * 4 && n.stopAt == null);
+  const bed = () => loops()[0].connections[0].connections[0].connections[0].gain;
+  A.startRain();
+  const full = bed().value, src = loops()[0];   // no rain level told yet: the level every race had before
+  assert.ok(full > 0, "precondition: the bed is up");
+  const at = (k) => { A.setRainLevel(k); return bed().value; };
+  const first = at(0.01);
+  assert.ok(first > 0 && first <= full * 0.2, `first drops ${first} against full rain ${full}`);
+  const up = [0.1, 0.3, 0.6, 1].map(at), down = [0.6, 0.3, 0.1, 0.01].map(at);
+  assert.ok(up.every((v, i) => v > (i ? up[i - 1] : first)), `rises with the rain: ${up}`);
+  assert.ok(down.every((v, i) => v < (i ? down[i - 1] : full)), `falls with it: ${down}`);
+  assert.ok(Math.abs(up[3] - full) < 1e-9, "full rain is as loud as before");
+  assert.ok(Math.abs(at(1.5) - full) < 1e-9, "a storm is no louder than full rain");
+  assert.equal(bed().lastMethod, "target", "a glide, not a step");
+  const sets = bed().sets;
+  for (let i = 0; i < 60; i++) A.setRainLevel(1.5);
+  assert.equal(bed().sets, sets, "steady rain schedules nothing");
+  assert.equal(loops().length, 1);
+  assert.equal(loops()[0], src, "the loop never restarted");
+  // The player's WEATHER volume stays on top.
+  const vol = A.tune().weather;
+  A.setTune({ weather: vol / 2 });
+  assert.ok(Math.abs(bed().value - full / 2) < 1e-9, "half the volume, half the level");
+  assert.ok(at(0.01) <= full * 0.1, "and it scales light rain too");
+  A.setTune({ weather: vol });
+  // Told while stopped: remembered, and it starts nothing.
+  A.stopRain(); flushTimers();
+  A.setRainLevel(0.01);
+  assert.equal(loops().length, 0, "a level is not a start");
+  A.startRain();
+  assert.ok(Math.abs(bed().value - first) < 1e-9, "the next start opens at the rain's level");
+});
+
 test("a thrown rain fade stops the captured loop so the next start does not stack a second bed", () => {
   const { GameAudio: A } = boot();
   A.init(); A.startEngine();
