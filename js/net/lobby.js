@@ -1227,6 +1227,7 @@ const NetLobby = (function () {
       const ids = [...peerIds()];
       const seated = 1 + ids.length;
       if (e.playerCount) e.playerCount.textContent = seated + "/" + ROOM_SEATS;
+      const refocus = e.roster ? LobbyRoster.holdFocus(e.roster) : null;
       if (e.roster) {
         const rows = document.createDocumentFragment();
         rows.appendChild(rosterSeatRow(localProfile(), selfReady, null));
@@ -1256,6 +1257,7 @@ const NetLobby = (function () {
         e.start.disabled = starting || !(selfReady && peersReady());
         e.start.title = "";
       }
+      if (refocus) refocus([e.ready, e.editCar]);   // last: the fallbacks are painted
     }
 
     function hostRemoveRow(el, id) {
