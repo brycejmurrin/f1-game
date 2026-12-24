@@ -392,7 +392,7 @@ test("shell: every .hud-top box has an id the hide rules key on; no nth-child le
 // ── #announce-live has ONE writer (js/ui/live-region.js) ─────────────────────
 // Three voices each did "clear, then write 60 ms later" on their own timer, so
 // two in one tick landed ~1 ms apart and the first was replaced before any
-// reader saw it. One timer and a priority queue: flag > penalty > save > radio > HUD.
+// reader saw it. One timer and a priority queue: flag > penalty > save > radio > spotter > HUD.
 function loadRegion() {
   const timers = [];
   let t = 0;
@@ -458,6 +458,25 @@ test("LiveRegion: a delayed write drops expired lines and starts fresh news imme
   L.say("Safety car", "flag");
   advance(11000);
   assert.equal(step(), "Safety car", "urgent calls have no expiry");
+});
+
+// #14714: a spotter call shared the "hud" kind, so a position readout removed a queued "car left".
+test("LiveRegion: only a newer spotter call replaces a queued one, and it still goes stale", () => {
+  const { L, live, step, advance } = loadRegion();
+  L.say("YELLOW FLAG", "flag");
+  step();                                            // written: everything below queues
+  L.say("SPOTTER: Car left", "spotter");
+  L.say("Position 3 of 20", "hud");
+  assert.deepEqual([...L.state().queued], ["spotter:SPOTTER: Car left", "hud:Position 3 of 20"], "the readout waits behind the call");
+  L.say("SPOTTER: Clear", "spotter");
+  assert.deepEqual([...L.state().queued], ["spotter:SPOTTER: Clear", "hud:Position 3 of 20"], "a newer call replaces the older one only");
+  step();
+  assert.equal(step(), "SPOTTER: Clear");
+  L.say("SPOTTER: Car right", "spotter");
+  advance(4000);
+  step();
+  assert.equal(L.state().phase, "idle", "a call queued past its shelf life is dropped, not read late");
+  assert.equal(live.textContent, "SPOTTER: Clear");
 });
 
 // UI-05 (hunt2): a flag preempting a HUD line mid-beat re-queues that older

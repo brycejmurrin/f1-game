@@ -95,10 +95,8 @@ const Captions = (function () {
       if (el) el.hidden = true;
       return;
     }
-    // Pixels only: a live region filled while hidden is not announced, so onSpotter
-    // speaks through LiveRegion and the strip stays out of the tree (never read twice).
-    el.setAttribute("aria-hidden", "true");
-    el.setAttribute("aria-live", "off");
+    // Pixels only (index.html: aria-hidden, no live role): onSpotter speaks through
+    // LiveRegion, so the strip is never read twice.
     const w = el.querySelector(".cap-who");
     const t = el.querySelector(".cap-text");
     const chev = el.querySelector(".cap-side");
@@ -169,8 +167,8 @@ const Captions = (function () {
     const who = WHO.spotter;
     push({ who, text, kind: "spotter" });
     paintStrip(who, text, spotterSide(key));
-    // "hud": a call is state, so a newer one replaces it and a late one is dropped.
-    LiveRegion.say(who + ": " + text, "hud");
+    // A call is state: only a newer call replaces it, and a late one is dropped.
+    LiveRegion.say(who + ": " + text, "spotter");
   }
 
   function onAnnouncerLine(text, heard) {

@@ -25,8 +25,6 @@ function loadCaptions(store, extra = {}) {
     hidden: true,
     parts: { ".cap-who": { textContent: "" }, ".cap-text": { textContent: "" }, ".cap-side": { textContent: "", hidden: true } },
     querySelector(sel) { return this.parts[sel] || null; },
-    attrs: { "aria-live": "polite" },
-    setAttribute(k, v) { this.attrs[k] = v; },
   };
   const doc = {
     documentElement: { style: { setProperty() {}, removeProperty() {} }, dataset: {}, removeAttribute() {} },
@@ -250,10 +248,11 @@ test("a spotter caption is spoken once through LiveRegion, and the strip itself 
   const store = memStore({ captions: "on" });
   const C = loadCaptions(store, { LiveRegion: { say: (text, kind) => said.push([text, kind]) } });
   C.onSpotter("Car left", "car left");
-  assert.deepEqual(said, [["SPOTTER: Car left", "hud"]]);
+  assert.deepEqual(said, [["SPOTTER: Car left", "spotter"]]);
   assert.equal(C.__strip.hidden, false, "the strip still shows");
-  assert.equal(C.__strip.attrs["aria-hidden"], "true", "a visible strip stays out of the accessibility tree");
-  assert.equal(C.__strip.attrs["aria-live"], "off");
+  const tag = fs.readFileSync(path.join(ROOT, "index.html"), "utf8").match(/<div id="captions"[^>]*>/)[0];
+  assert.match(tag, /\saria-hidden="true"/, "the shell keeps the strip out of the accessibility tree");
+  assert.doesNotMatch(tag, /\s(?:role|aria-live|aria-atomic)=/, "the strip is not a live region");
   C.clear();
   assert.equal(said.length, 1, "hiding the strip says nothing");
   C.setMode("off");
