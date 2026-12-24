@@ -342,13 +342,20 @@ function create(G) {
       });
     }
     if (resetBtn) resetBtn.onclick = () => {
+      const held = document.activeElement === resetBtn;
       disarm(true);
       if (dev.resetAll() === false) {
         render();
         setNote(controllerChanged);
         return;
       }
-      save(); tick(); render(); setNote(dev.resetNote);
+      save(); tick();
+      // render() disables RESET, which drops its focus to the page: hand it to
+      // the table's last row, the one beside the button.
+      const last = held && dev.isDefault() ? dev.list().at(-1) : null;
+      render(last ? { id: last.id, slot: 0 } : null);
+      if (last) document.activeElement?.scrollIntoView?.({ block: "nearest" });
+      setNote(dev.resetNote);
     };
     const api = { render, renderHelp, arm, disarm, hidden: () => !!(wrap && wrap.hidden) };
     sections.push(api);
