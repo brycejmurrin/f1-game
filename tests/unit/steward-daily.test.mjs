@@ -121,18 +121,28 @@ test("a run launched before midnight and finished after it banks on the launch d
 /** A launcher on `day`: `score(medal, value)` settles a new run (a new result object), `set` edits the last in place. */
 function drive(day, st = memStore()) {
   const said = [];
-  let result = null, tick = null, launched = "", live = true, now = day;
+  let result = null, tick = null, launched = "", live = true, now = day, reopen = null;
   const drills = { lastResult: () => result, active: () => (live ? { id: launched } : null), failure: () => "",
-    launch: (id) => { launched = id; result = null; live = true; return true; } };
+    launch: (id, v, opts) => { launched = id; result = null; live = true; reopen = opts.reopen; return true; } };
   const ctx = vm.createContext({ DailyChallenge: { dayKey: () => now }, setTimeout, setInterval: (f) => { tick = f; return 1; }, clearInterval() { tick = null; },
-    DrillRegistry: { ensureDefined() {} } });
+    DrillRegistry: { ensureDefined() {} }, UiLayers: { top: () => ({ id: "overlay" }) } });
   seedHash32(ctx);
   vm.runInContext(SRC.replace(/^const StewardDaily\b/m, "var StewardDaily"), ctx, { filename: absSrc("js/race/steward-daily.js") });
-  const S = ctx.StewardDaily, api = S.create({ store: st, drills: () => drills, announce: (m) => said.push(m) });
+  const S = ctx.StewardDaily, api = S.create({ store: st, drills: () => drills, announce: (m) => said.push(m), openTimeTrialPicker: () => said.push("PICKER") });
   return { S, st, said, launch: api.launch, id: S.plan(day).id,
     score(medal, value) { result = { id: launched, medal, value }; tick(); },
     set(medal, value) { Object.assign(result, { medal, value }); tick(); },
     midnight(next) { now = next; },
+    /** The registry's end() between two ticks: `scored` settled (or edited in place) since the last one, then lastResult
+     *  drops and the launch's reopen gets it. The interval sees only what is left. */
+    async leave(scored) {
+      if (scored) result = Object.assign(result || { id: launched }, scored);
+      const r = result;
+      live = false; result = null;
+      reopen("grip", r ? { id: launched, result: r } : null, "");
+      tick?.();
+      await new Promise(done => setTimeout(done, 5));   // the picker opens on the next task
+    },
     quit() { live = false; result = null; tick(); },
     day() { const t = S.today(st, day); return [t.attempts, t.best, ...t.runs]; } };
 }
@@ -198,6 +208,32 @@ test("every other scenario still spends an attempt per scored run (#14556)", asy
   g.score("bronze", 90); g.set("gold", 99); g.score("silver", 95); g.score(null, 0); g.score("gold", 99);
   assert.deepEqual(g.day(), [3, 2, 1, 2, 0]);
   assert.equal(g.said.at(-1), "STEWARD · NO ATTEMPTS LEFT TODAY — PRACTICE ONLY");
+});
+
+test("leaving before the next poll still banks the scored run, once (#14654)", async () => {
+  const g = drive("2026-12-24");
+  await g.launch();
+  await g.leave({ medal: "gold", value: 99 });
+  assert.deepEqual(g.day(), [1, 3, 3], "BACK at once keeps the run");
+  assert.deepEqual(g.said, ["PICKER", "STEWARD · ★★★ · 2 LEFT TODAY"], "said on the picker");
+  await g.launch();
+  g.score("bronze", 90);
+  await g.leave();
+  assert.deepEqual(g.day(), [2, 3, 3, 1], "a run the poll already banked is not banked again");
+  await g.launch();
+  await g.leave();
+  assert.deepEqual(g.day(), [2, 3, 3, 1], "a launch left without a scored run costs nothing");
+});
+
+test("leaving Racing Lines before the next poll banks or raises its one attempt (#14654)", async () => {
+  const g = drive("2027-01-11");
+  await g.launch();
+  g.score("bronze", 1);
+  await g.leave({ medal: "silver", value: 2 });
+  assert.deepEqual(g.day(), [1, 2, 2], "the right answer just before BACK still raises it");
+  await g.launch();
+  await g.leave({ medal: "bronze", value: 1 });
+  assert.deepEqual(g.day(), [2, 2, 2, 1]);
 });
 
 test("share line: APEX STEWARD #NN · SCENARIO · stars, no times", () => {

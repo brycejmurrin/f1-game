@@ -119,6 +119,8 @@ const DiveDrill = (function () {
   }
 
   function begin(G) {
+    prediction = null;   // pause RESTART comes back here without vary(): the new run asks again (#14654)
+    braked = false;
     const track = G.track, player = G.player;
     if (!player || !track || G.state !== "count") return false;
     const s = G.wrapS(START_M);
