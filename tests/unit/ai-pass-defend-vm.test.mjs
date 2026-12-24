@@ -93,3 +93,33 @@ test("and right when the lapper is on its left", async () => {
   const r = await yieldBias(-2.5);
   assert.ok(r.bias > 0, `bias ${r.bias}: stepped toward the lapper`);
 });
+
+// ── #14775: a car a lap DOWN close behind is no pressure ─────────────────────
+async function pressure(lapsDown) {
+  const A = g.apex;
+  await g.race("monza");
+  A.jump(0.1, 40, 0);
+  A.headless(true);
+  A.reset(0.3, 0, 0);
+  const sp = 60;
+  const [li, ci] = A.rivals([{ dProg: -400, dx: 0, speed: sp }, { dProg: -415, dx: 0, speed: sp }]);
+  const L = g.G.cars[li], C = g.G.cars[ci], T = g.G.track.total;
+  C.prog -= lapsDown * T;
+  let near = 0;
+  for (let i = 0; i < 180; i++) {
+    A.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1);
+    if (Math.abs(L.prog - lapsDown * T - C.prog - 15) < 2) near++;
+    L.speed = sp; C.speed = sp; C.x = L.x;
+    C.prog = L.prog - 15 - lapsDown * T; C.s = ((L.s - 15) % T + T) % T;
+  }
+  A.headless(false);
+  return { pressT: L.pressT, near };
+}
+
+test("#14775: a car a lap down held 15 m behind builds no pressure; one on the lead lap does", async () => {
+  const lead = await pressure(0), lapped = await pressure(1);
+  assert.equal(lead.near, 180, "control: the chaser was held 15 m behind");
+  assert.equal(lapped.near, 180, "the lapped car was held 15 m behind");
+  assert.ok(lead.pressT > 2.5, `lead-lap chaser: pressT ${lead.pressT}`);
+  assert.equal(lapped.pressT, 0, `lapped chaser: pressT ${lapped.pressT}`);
+});
