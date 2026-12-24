@@ -74,18 +74,22 @@ const Quali = (function () {
   // TRACK DESIGNER layout) takes CALIB_DEFAULT, the calendar median.
   // @gen-quali-calib start
   const CALIB = {
-    abudhabi: 0.9764, albert_park: 0.9636, anderstorp: 1.0019, bahrain: 0.9651, baku: 0.9882, brands_hatch: 0.9858,
-    buddh: 1.0032, buenos_aires: 0.9821, catalunya: 0.9644, cota: 0.9558, dijon: 0.9614, donington: 0.9899,
-    estoril: 0.9717, fuji: 0.9524, hockenheim: 0.9774, hungaroring: 0.9657, imola: 0.9853, indianapolis: 0.9753,
-    interlagos: 0.9694, istanbul: 0.9612, jacarepagua: 0.9736, jeddah: 0.9986, jerez: 0.9793, korea: 0.9553,
-    kyalami: 0.9769, madrid: 0.9620, magny_cours: 0.9849, mexico: 0.9596, miami: 0.9706, monaco: 0.9712,
-    mont_tremblant: 0.9847, montreal: 0.9817, monza: 0.9980, mosport: 0.9690, mugello: 1.0100, nurburgring: 0.9709,
-    okayama: 0.9834, paul_ricard: 0.9579, portimao: 0.9965, qatar: 1.0045, redbull: 0.9682, sepang: 0.9805,
-    shanghai: 0.9682, silverstone: 0.9746, singapore: 0.9750, sochi: 0.9787, spa: 0.9966, suzuka: 0.9803,
-    vegas: 0.9768, watkins_glen: 0.9966, zandvoort: 0.9853, zolder: 0.9667,
+    abudhabi: 1.0032, albert_park: 1.0008, anderstorp: 1.0189, bahrain: 1.0048, baku: 1.0157, brands_hatch: 1.0052,
+    buddh: 1.0284, buenos_aires: 1.0186, catalunya: 0.9801, cota: 0.9977, dijon: 0.9929, donington: 1.0148,
+    estoril: 1.0024, fuji: 0.9971, hockenheim: 1.0080, hungaroring: 0.9931, imola: 1.0293, indianapolis: 0.9937,
+    interlagos: 0.9909, istanbul: 0.9983, jacarepagua: 0.9972, jeddah: 1.0145, jerez: 1.0067, korea: 0.9893,
+    kyalami: 1.0012, madrid: 0.9957, magny_cours: 1.0140, mexico: 1.0093, miami: 0.9949, monaco: 1.0041,
+    mont_tremblant: 1.0132, montreal: 1.0210, monza: 1.0142, mosport: 0.9999, mugello: 1.0314, nurburgring: 0.9973,
+    okayama: 1.0158, paul_ricard: 0.9922, portimao: 1.0220, qatar: 1.0217, redbull: 1.0100, sepang: 1.0136,
+    shanghai: 0.9963, silverstone: 0.9952, singapore: 1.0116, sochi: 1.0069, spa: 1.0174, suzuka: 1.0142,
+    vegas: 1.0040, watkins_glen: 1.0203, zandvoort: 1.0094, zolder: 0.9978,
   };
-  const CALIB_DEFAULT = 0.9766;
+  const CALIB_DEFAULT = 1.0059;
   // @gen-quali-calib end
+  const ERS_LOOK_M = 60;        // m ahead: where game.js samples the curvature AiDrive.wantBoost gates on
+  const ERS_OVERSPEED = 14;     // m/s at PACE 1 past vmax: game.js accelCeil
+  const LOOK_MAX_M = 160;       // m: the AI's braking look-ahead cap in game.js
+  const RUN_UP_S = 5.5;         // s at vTop(): FlyingStart's HANDOVER_S + MARGIN_S
   const EXEC_SPREAD = 0.012;
   const QUALI_BIAS = 0.003;
 
@@ -247,8 +251,8 @@ const Quali = (function () {
       const ent = anon ? _kAnon.get(track) : null;
       let kc = anon ? (ent && ent.lk === lk && ent.total === total ? ent.kc : null)
         : (_kCacheTrack === _kId && _kCacheLk === lk && _kCacheTotal === total ? _kCache : null);
-      if (!kc || kc.length !== 2 * m) {
-        kc = new Float64Array(2 * m);
+      if (!kc || kc.length !== 3 * m) {
+        kc = new Float64Array(3 * m);
         const gMax = PhysicsConsts.ACCEL * 0.5;
         for (let i = 0; i < m; i++) {
           // The road, opened where the AI's on-line brake curvature opens it PAST the line's usual 0.85 floor: the
@@ -258,21 +262,24 @@ const Quali = (function () {
           // 0.967 driven-only, no credit monaco 0.993 against base 0.984 — each 3 % off its slider ends.
           const sK = (i / m) * total, kR = Math.abs(Tracks.curvature(track, sK));
           kc[i] = lk ? Math.sqrt(kR * Math.min(kR, Math.abs(TrackLine.pathK(track, sK)) / TrackLine.PATH_FLOOR)) : kR;
-          Tracks.sample(track, (i / m) * total, _gSmp);
+          kc[2 * m + i] = Math.abs(Tracks.curvature(track, (sK + ERS_LOOK_M) % total));   // what the driven AI's ERS gate reads there
+          Tracks.sample(track, sK, _gSmp);
           kc[m + i] = Math.max(-gMax, Math.min(gMax, -PhysicsConsts.GRAVITY_SLOPE * _gSmp.t[1]));
         }
         if (anon) _kAnon.set(track, { kc, lk, total });
         else { _kCacheTrack = _kId; _kCacheLk = lk; _kCacheTotal = total; _kCache = kc; }
       }
-      const v = new Float64Array(m);
+      const v = new Float64Array(m), ers = shape && shape.ers;
       // The driven AI's speed-keyed envelope (AiDrive.cornerSpeed: LAT_MAX·(1 + DOWNFORCE·(v/vTop)²), #7922):
       // a flat sqrt(latMax/k) left the model ~12 % slow once the wings grew, past the CALIB sanity band.
       const aero = typeof AiDrive !== "undefined" && AiDrive.cornerSpeed, pace = paceNow(), VMAX = PhysicsConsts.VMAX;
+      const over = ers ? ERS_OVERSPEED * pace : 0;   // the electric push carries a car past its engine's top speed
       for (let i = 0; i < m; i++) {
         const k = kc[i];
-        const cap = vCap * xMul[i];
+        const cap = vCap * xMul[i] + over;
         v[i] = k > 1e-5 ? Math.min(cap, (aero ? AiDrive.cornerSpeed(k, latMax, pace, VMAX) : Math.sqrt(latMax / k)) * cornerK) : cap;
       }
+      if (ers) return rollingLap(v, { kc, xMul, ds, accel, brake, vFree, ers, pace });
 
       for (let pass = 0; pass < 2; pass++)
         for (let i = 0; i < m; i++) {
@@ -299,6 +306,42 @@ const Quali = (function () {
       return t;
     }
 
+    // The lap of a car with a BATTERY, marched in time order from FlyingStart's drop-in, because the charge is a
+    // budget: a straight spends what the lap has harvested so far (#14433). `caps` is the speed limit per sample.
+    // Three things here a lap-periodic model missed, and each grows with PACE:
+    //   the push itself (DEPLOY_A scales with PACE, drain and harvest run in real seconds);
+    //   the start: the car crosses the line off a run-up at vTop() on a full charge (Monza at PACE 1.34: 1.06 of
+    //     top speed, where the lap ends at 0.92);
+    //   the AI's look-ahead: it plans braking LOOK_MAX_M out, so a very fast car arrives late and overshoots.
+    function rollingLap(caps, { kc, xMul, ds, accel, brake, vFree, ers, pace }) {
+      const PC = PhysicsConsts, m = caps.length, plan = new Float64Array(m), seen = Math.floor(LOOK_MAX_M / ds);
+      const scrub = (i) => 2 * Math.max(0.1 * brake, brake - kc[m + i]) * ds;   // v² shed by full braking over one sample
+      for (let i = 0; i < m; i++) {
+        let sq = Infinity;
+        for (let d = seen; d >= 0; d--) { const j = (i + d) % m; sq = Math.min(caps[j] * caps[j], sq + scrub(j)); }
+        plan[i] = Math.sqrt(sq);
+      }
+      const run = Math.round(Math.min(m * 0.3, Math.max(150, RUN_UP_S * G.vTop()) / ds));
+      let u = Math.min(plan[m - run], G.vTop()), charge = 1, t = 0;
+      for (let n = -run; n < m; n++) {
+        const i = (n + m) % m, j = (i + 1) % m, vMax = vFree * xMul[i], vs = u / pace;
+        const engine = u < vMax ? accel * Math.max(0.02, 1 - u / vMax) : 0;
+        const push = ers.wants(charge, kc[2 * m + i], u) ? PC.DEPLOY_A * pace * PaceMath.taperAt(vs, false) : 0;
+        const slope = kc[m + i] > 0 && u >= vMax * 1.06 ? 0 : kc[m + i];   // a descent feeds a car to 6 % past vmax, no further
+        const reach = Math.sqrt(Math.max(1, u * u + 2 * (engine + push + slope) * ds));
+        const slowest = Math.sqrt(Math.max(0, u * u - scrub(i)));
+        const next = Math.min(Math.max(plan[j], slowest), reach), dt = (2 * ds) / Math.max(u + next, 1);
+        const harvest = ers.regen * PaceMath.regenSpeedAt(vs) * dt;
+        if (plan[j] < reach && plan[j] < u) charge += harvest * PC.REGEN_BRAKE_MUL;
+        else if (push) charge -= ers.drain * dt;
+        else if (u < vMax * 0.5) charge += harvest;
+        charge = Math.max(0, Math.min(1, charge));
+        u = next;
+        if (n >= 0) t += dt;
+      }
+      return t;
+    }
+
     // max(PACE, 0.05) as vTop()/VMAX, through G.pace (#7129) like every pace read.
     // A stub without G.pace (unit VMs) reads as PACE 1: today's model.
     function paceNow() { return G.pace ? G.pace.vScale : 1; }
@@ -310,24 +353,44 @@ const Quali = (function () {
     // ...and its wing: AiDrive scales lateral grip by aeroGrip(aeroLoad), so corner speed goes with its root. A HUMAN
     // reads the SEAT's wing (the AI's there; a human pays for wing in top speed, #5791): no setup slider buys grid
     // places and the sheet ignores which seat is the player (career.spec); not the neutral wing (#5786).
-    function seatWing(t) { const s = t && typeof Parts !== "undefined" && (Career.inCareer() && Career.aiSetup && Career.aiSetup(t) || Parts.getFactorySetup(t)); return s ? Parts.aeroLoad(s, t) : 0.5; }
+    function seatWing(t) { const s = seatSetup(t); return s ? Parts.aeroLoad(s, t) : 0.5; }
     function wingFor(c) { return typeof AiDrive !== "undefined" && AiDrive.aeroGrip ? Math.sqrt(AiDrive.aeroGrip(c.human ? seatWing(c.team) : c.aeroLoad)) : 1; }
     function calibFor(track) {
       const id = track && track.def && track.def.id;
       return id != null && Object.prototype.hasOwnProperty.call(CALIB, id) ? CALIB[id] : CALIB_DEFAULT;
     }
 
+    // THE BATTERY as the driven AI spends it alone on the road: AiDrive.wantBoost decides, drain and harvest are the
+    // seat's. A human seat reads the AI's own build (as seatWing). None for a racing class: its cars have no ERS.
+    function seatSetup(t) { return t && typeof Parts !== "undefined" ? Career.inCareer() && Career.aiSetup && Career.aiSetup(t) || Parts.getFactorySetup(t) : null; }
+    function ersFor(c) {
+      if (!G.drainFor) return null;
+      const s = c.human ? seatSetup(c.team) : null, own = s ? Parts.ersProfile(s, c.team) : null;
+      const seat = own ? { ersDeploy: AiDrive.aiErs(own.deploy), ersRegen: AiDrive.aiErs(own.regen) } : { ersDeploy: c.ersDeploy, ersRegen: c.ersRegen };
+      const ctx = { ...seat, traits: { ...AiDrive.traits(c) }, team: c.team, seat: c.seat, stats: c.houseStats, energy: 0, kAhead60: 0, speed: 0, vTop: G.vTop() };
+      const wants = (energy, k, speed) => { ctx.energy = energy; ctx.kAhead60 = k; ctx.speed = speed; return AiDrive.wantBoost(ctx); };
+      return { drain: G.drainFor(seat), regen: G.regenFor(seat), wants };
+    }
+
     // `raw`: the integrated lap alone (what tools/check/quali-calibrate.mjs measures the factor against).
     // AiDrive.paceTrim (vmax, corners) as game.js drives the AI (#5330); a human reads its seat's; tier-less (referencePole's synthetic car), 1.
+    // Its raw lap also has no battery and no run-up: pit loss and the replay scale are fitted on that number, so it stays.
     function carLap(c, track, grip, raw) {
       const k = c.tier != null && typeof AiDrive != "undefined" && AiDrive.paceTrim ? AiDrive.paceTrim(Teams.TIER_V[c.tier] * c.skill) : 1;
       // The synthetic reference car inherits the player's class, even in a mixed grid.
       const drive = deps.classDrive?.(c.tier == null && G.player ? G.player : c);
-      const free = G.vTop() * (drive?.speed ?? 1) * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
       // A human seat reads the neutral AI wing here, not its live setup (aeroLoad follows the player's slider and
       // the career on the device): the sheet is the same whichever seat is human (#5786), as wingFor() does for the grip.
-      const xGain = !drive?.fixedWing && typeof G.xVmaxGain === "function" ? G.xVmaxGain(c.human ? { human: false } : c) : 0;
-      const t = lapTime(track, free, grip, { drive, pace: paceNow(), free, xGain, corner: PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c) });
+      const wing = typeof G.xVmaxGain === "function" ? G.xVmaxGain(c.human ? { human: false } : c) : 0;
+      const corner = PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c);
+      const lap = (drive, ers) => {
+        const free = G.vTop() * (drive?.speed ?? 1) * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
+        return lapTime(track, free, grip, { drive, pace: paceNow(), free, xGain: drive?.fixedWing ? 0 : wing, ers, corner });
+      };
+      const ers = drive || (raw && c.tier == null) ? null : ersFor(c), t = lap(drive, ers);
+      // CALIB is measured on F1 laps with the battery. A class lap has none, so it is carried over by what the
+      // battery model is worth to the same car in F1 trim on this circuit; else it reads ~3 % slow.
+      if (drive && !raw) { const f1 = ersFor(c); if (f1) return calibFor(track) * t * lap(null, f1) / lap(null, null); }
       return raw ? t : calibFor(track) * t;
     }
 
