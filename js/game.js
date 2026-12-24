@@ -5921,7 +5921,8 @@ function updateCarLateral(c, dt, S) {
     // Slice 4: easy/normal visibility lift lives in AiDrive.mistakeChance (DIFF.err frozen).
     // seconds with a car within 0.6 s behind; the roll is once per braking
     // point, from a hash (never simRnd), and never while alongside a car.
-    c.pressT = clamp((c.pressT || 0) + (chaser && chaserGap < 0.6 * Math.max(c.speed, 10) ? dt : -dt * 0.5), 0, 6);
+    _aiDefend.lapped = !!chaser && chaser._snapProg - c.prog < -track.total / 2;   // a chaser a lap down: no pressure (#14775), no cover
+    c.pressT = clamp((c.pressT || 0) + (!_aiDefend.lapped && chaserGap < 0.6 * Math.max(c.speed, 10) ? dt : -dt * 0.5), 0, 6);
     c.errT = Math.max(0, (c.errT || 0) - dt);
     if (_atk.toTurnIn < Math.max(c.speed, 10) * 1.2) {
       const zk = Math.round(wrapS(c.s + _atk.toTurnIn));
@@ -6041,7 +6042,7 @@ function updateCarLateral(c, dt, S) {
     if (chaser && !caution && (!blocker || chaserGap < blockerGap) && !letPass && !c.passOf) {   // mid-train too, when the attack behind is nearer than the car ahead
       _aiDefend.street = !!track.street; _aiDefend.traits = aiT; _aiDefend.speed = c.speed;
       _aiDefend.team = c.team; _aiDefend.seat = c.seat; _aiDefend.stats = c.houseStats;
-      _aiDefend.chaser = true; _aiDefend.chaserGap = chaserGap; _aiDefend.chaserSpeed = chaser._snapSpeed; _aiDefend.lapped = chaser._snapProg - c.prog < -track.total * 0.5;
+      _aiDefend.chaser = true; _aiDefend.chaserGap = chaserGap; _aiDefend.chaserSpeed = chaser._snapSpeed;
       _aiDefend.kA = kA; _aiDefend.roomL = roomL; _aiDefend.roomR = roomR; _aiDefend.other = chaser; _aiDefend.x = c.x; _aiDefend.vTop = vT;
       _aiDefend.blocker = blocker; _aiDefend.blockerGap = blockerGap; _aiDefend.kTurn = c.kTurn; _aiDefend.toTurnIn = _atk.toTurnIn; _aiDefend.roadL = roadL; _aiDefend.roadR = roadR;
       // Cover concede (permanent, AI-AI): chaser pace edge → defender yields cover.
@@ -6086,9 +6087,9 @@ function updateCarLateral(c, dt, S) {
       if (c.holdOff == null) c.holdOff = desiredX - targetX;
       desiredX = clamp(targetX + c.holdOff, -(hw - 0.5), hw - 0.5);
     } else c.holdOff = null;
-    const pk = (parked.length ? Collide.parkedAhead(c, parked, track.total, 30 + 1.5 * c.speed) : null)   // a car parked on the road (#2162): pass it a lane clear
-      || (stillCars.length ? AiDrive.hazardFor(Collide.parkedAhead(c, stillCars, track.total, AiDrive.hazardReach(c.speed)), c.launchOn) : null);
-    const hz = pk || (blocker && blockerGap < AiDrive.hazardReach(c.speed) && AiDrive.stoppedHazard(blocker, vT) ? blocker : null);   // a STOPPED car ahead is a hazard too (AiDrive.stoppedHazard)
+    const hr = AiDrive.hazardReach(c.speed), st = AiDrive.hazardFor(Collide.parkedAhead(c, stillCars, track.total, hr), c.launchOn);
+    const pk = Collide.parkedAhead(c, parked, track.total, Math.min(30 + 1.5 * c.speed, st ? wrapS(st.s - c.s + 10) - 10 : hr)) || st;   // a car parked on the road (#2162), only if nearer than a stopped one (#14775): pass it a lane clear
+    const hz = pk || (blockerGap < hr && AiDrive.stoppedHazard(blocker, vT) ? blocker : null);   // a STOPPED car ahead is a hazard too (AiDrive.stoppedHazard)
     const hzClear = AiDrive.hazardClear(CLEAR);   // wider than a moving neighbour's gap: a static body does not give (#5539)
     if (hz !== c._hzOf) { c._hzOf = hz; c._hzSide = hz ? AiDrive.hazardSide(c.x, hz.x, hzClear, Math.min(hw, track.hw[Math.floor(wrapS(hz.s) / track.total * track.n) % track.n]), wrapS(hz.s - c.s + 10) - 10, c.speed) : 0; }
     if (hz && (c._hzSide < 0 ? desiredX > hz.x - hzClear : desiredX < hz.x + hzClear)) desiredX = clamp(hz.x + c._hzSide * hzClear, -(hw - 0.5), hw - 0.5);
