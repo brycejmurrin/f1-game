@@ -1088,7 +1088,7 @@ function create(G) {
           const ti = Teams.LIST.findIndex((t) => t.id === teamId);
           if (ti >= 0) G.teamIdx = ti;
         },
-        openGarage: (from) => { if (G.openGarage) { if (G.closeSettings) G.closeSettings(); G.openGarage(from || "share"); } },
+        openGarage: (from) => { if (G.closeSettings) G.closeSettings(); if (G.state === "menu" && (G.flow === "season" || G.session === "tt")) GameModes.enter(G, "race"); G.openGarage(from || "share"); },   // from the title, as title-flow.js's share door (#14618); a paused race or its results keep their mode
         today: G.daily && G.daily.dayKey(),
         openDaily: (_decoded, staged) => openPicker(staged),
         openTrack: openPicker,

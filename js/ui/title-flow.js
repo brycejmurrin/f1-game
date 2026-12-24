@@ -53,7 +53,7 @@ if ($("mb-vs")) $("mb-vs").onclick = () => {
   // the title untouched and say so.
   const navigation = titleTransitionSerial;
   const request = ++lobbyRequest;
-  Promise.resolve(ensureNet()).then((ok) => ok, () => false).then((ok) => {
+  Promise.resolve(ensureNet()).catch(() => false).then((ok) => {
     if (request !== lobbyRequest || navigation !== titleTransitionSerial || !titleIsLive()) return;
     if (!ok) { G.announce("COULD NOT LOAD — CHECK YOUR CONNECTION OR RELOAD", 4, "warning"); return; }
     GameModes.enter(G, "race");
@@ -114,10 +114,10 @@ async function consumeGhostHash() {
   };
   if (!titleLive()) return null;
   const shared = await GhostShare.consumeHash({ valid: titleLive,
-    notify: (message, result) => G.announce(message, result && result.ok ? 3 : 4, result && result.ok ? "info" : "warning"),
+    notify: (message, result) => G.announce(message, result?.ok ? 3 : 4, result?.ok ? "info" : "warning"),
   });
   // TT challenge: circuit + conditions + ghost + target, staged by DeepLink (#6884 A3).
-  if (shared && shared.ok) DeepLink.stageChallenge(G, shared, { today: DailyChallenge.dayKey(), restoreFreePlay: restoreFreePlaySelection,
+  if (shared?.ok) DeepLink.stageChallenge(G, shared, { today: DailyChallenge.dayKey(), restoreFreePlay: restoreFreePlaySelection,
     open: () => {
       G.buildSelect({ stagedTrackId: Tracks.LIST[G.trackIdx]?.id ?? null });
       vt(() => { Screens.go("select", { hide: ["overlay"] }); });
@@ -135,7 +135,12 @@ async function consumeGhostHash() {
           const ti = Teams.LIST.findIndex((t) => t.id === teamId);
           if (ti >= 0) G.teamIdx = ti;
         },
-        openGarage: (from) => { if (G.openGarage) G.openGarage(from || "share"); },
+        openGarage: (from) => {
+          // Free play: a Time Trial or season backed out of still holds classOn() on F1 (#14618). Written only when
+          // stale, since a flow write frees the prebuilt car.
+          if (G.flow === "season" || G.session === "tt") GameModes.enter(G, "race");
+          G.openGarage(from);
+        },
         openDaily: (_decoded, staged) => {
           GameModes.enter(G, "tt");
           const plan = G.daily.select(staged.day, staged.mode);
@@ -150,7 +155,7 @@ async function consumeGhostHash() {
       }),
       notify: (message, result) => {
         if (started.n) Log.warn("game", "share apply tried startRace — ignored");
-        G.announce(message, result && result.ok ? 3 : 4, result && result.ok ? "info" : "warning");
+        G.announce(message, result?.ok ? 3 : 4, result?.ok ? "info" : "warning");
       },
     });
   }
