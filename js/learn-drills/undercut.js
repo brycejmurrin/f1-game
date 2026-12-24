@@ -9,9 +9,9 @@ const UndercutDrill = (function () {
   const PIT_LEAD_M = 330, WARMUP_SPEED = 34;
   const OPTIONS = ["earlier", "chosen", "later", "after"];
   const SCENARIOS = Object.freeze([
-    { id: "pit-duel", track: "hungaroring", seed: 117, label: "Hungaroring · Soft versus medium", yours: "soft", theirs: "medium", wear: 0.69, rivalWear: 0.77, gap: 1.2 },
-    { id: "pit-duel-high", track: "redbull", seed: 271, label: "Austria · High degradation", yours: "medium", theirs: "medium", wear: 0.85, rivalWear: 0.9, gap: 2.3 },
-    { id: "pit-duel-low", track: "monza", seed: 619, label: "Monza · Low degradation", yours: "hard", theirs: "soft", wear: 0.28, rivalWear: 0.78, gap: 1.1, rivalLap: FIRST },
+    { id: "pit-duel", track: "hungaroring", seed: 117, label: "Hungaroring · Soft versus medium", yours: "soft", theirs: "medium", wear: 0.69, rivalWear: 0.77, gap: 1.2, rivalLap: 6 },
+    { id: "pit-duel-high", track: "redbull", seed: 271, label: "Austria · High degradation", yours: "medium", theirs: "medium", wear: 0.55, rivalWear: 0.65, gap: 1.2, rivalLap: 6 },
+    { id: "pit-duel-low", track: "monza", seed: 619, label: "Monza · Low degradation", yours: "soft", theirs: "soft", wear: 0.05, rivalWear: 0.78, gap: -1.5, rivalLap: FIRST },
   ]);
   let run = null;
 
@@ -298,6 +298,14 @@ const UndercutDrill = (function () {
     return lost <= 1 ? 1 : 0;
   }
 
+  /** The best call you could make: a stop on a lap the card offers. The runs on laps 4 and 8 are shown but never offered,
+   *  and a run with no stop by the settle line has not paid the pit loss: neither is a result to beat (#14721). */
+  const offered = (row) => row.stop != null && row.stop >= OPEN && row.stop <= LAST;
+  function bestOf(outcomes) {
+    return OPTIONS.filter((k) => k === "chosen" || offered(outcomes[k]))
+      .reduce((k, x) => outcomes[x].margin > outcomes[k].margin ? x : k);
+  }
+
   function addGapChart(panel, called, best, lastLap) {
     const card = panel?.firstChild;
     if (!card || !document.createElementNS) return;
@@ -313,7 +321,7 @@ const UndercutDrill = (function () {
       points: gaps.map((gap, i) => (6 + i * 268 / (gaps.length - 1)) + "," + y(gap)).join(" ") });
     const chart = node("svg", { viewBox: "0 0 280 44", width: "280", height: "44", role: "img",
       "aria-label": "Gap in seconds, laps " + FIRST + " through " + lastLap + ". Your call: " + called.join(", ") +
-        ". Best call: " + best.join(", ") + ". Positive is ahead." });
+        ". Best call on offer: " + best.join(", ") + ". Positive is ahead." });
     chart.style.maxWidth = "100%";
     chart.append(node("line", { x1: 6, x2: 274, y1: y(0), y2: y(0), stroke: "#a0a7b5", "stroke-dasharray": "4 3" }),
       plot(best, "#fff"), plot(called, "#74c2ff"));
@@ -324,7 +332,7 @@ const UndercutDrill = (function () {
     if (run !== r) return;
     const outcomes = Object.fromEntries(OPTIONS.map((key) => [key, readBranch(r, jobs[key], samples[key], settle)]));
     if (OPTIONS.some((key) => !outcomes[key])) return failed(r, "One of the pit calls did not reach lap " + settle + ".");
-    const best = OPTIONS.reduce((k, x) => outcomes[x].margin > outcomes[k].margin ? x : k);
+    const best = bestOf(outcomes);
     const chosen = outcomes.chosen.margin;
     const result = { id: r.scenario.id, pick, lap, best, rival: r.G.cars[r.rival].code, outcomes,
       medal: medal(chosen, outcomes[best].margin) };
@@ -334,10 +342,12 @@ const UndercutDrill = (function () {
     const names = { earlier: "Lap " + (lap - 1), chosen: "Your call · Lap " + lap, later: "Lap " + (lap + 1), after: "Wait for rival" };
     const lines = OPTIONS.map((k) => {
       const row = outcomes[k];
-      return names[k] + ": " + marginText(row.margin) + " · Out-lap " + (row.outLap == null ? "—" : sec(row.outLap)) +
+      const name = names[k] + (k === "chosen" || offered(row) ? ": " : " (not one of your calls): ");
+      if (row.stop == null) return name + "no stop by lap " + settle;
+      return name + marginText(row.margin) + " · Out-lap " + (row.outLap == null ? "—" : sec(row.outLap)) +
         " · Rival " + (row.rivalStop == null ? "stayed out" : "boxed L" + row.rivalStop);
     });
-    lines.push("Gap by lap · Blue: your call · White: best call");
+    lines.push("Gap by lap · Blue: your call · White: best call on offer");
     const panel = SimDrill.panel({ title: marginText(chosen).toUpperCase(), lines,
       buttons: [{ label: "RESULT", key: "enter", side: "right", run: next }] });
     addGapChart(panel, outcomes.chosen.trace, outcomes[best].trace, settle);
@@ -349,7 +359,7 @@ const UndercutDrill = (function () {
     r.phase = "done";
     SimDrill.hide();
     const { best, medal: value, outcomes } = r.result;
-    const metrics = [["Your call", marginText(outcomes.chosen.margin), ""], ["Best call", marginText(outcomes[best].margin), ""],
+    const metrics = [["Your call", marginText(outcomes.chosen.margin), ""], ["Best call on offer", marginText(outcomes[best].margin), ""],
       ["Time lost to the best call", sec(outcomes[best].margin - outcomes.chosen.margin), ""]];
     const unlocked = value >= 1 || DrillCard.bestMedal(r.port.store, [r.scenario.id]);
     const canDrive = unlocked && r.exit?.ai > 0;
@@ -463,8 +473,8 @@ const UndercutDrill = (function () {
           "Each lap, call BOX (b), STAY (s) or COPY (c).",
           "Then DRIVE OUT-LAP: take the wheel from pit exit.",
         ],
-        scoring: "Your call against your rival, and against the best call.",
-        tiers: { bronze: "Lose 1 s or less to the best call", silver: "Beat your rival", gold: "Beat your rival with the best call" },
+        scoring: "Your call against your rival, and against the best call on offer.",
+        tiers: { bronze: "Lose 1 s or less to the best call on offer", silver: "Beat your rival", gold: "Beat your rival with the best call on offer" },
       },
       setup: { laps: LAPS, field: 4, flow: "gp", session: "race", track: scenario.track, weather: "dry",
         changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
