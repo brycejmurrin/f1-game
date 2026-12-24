@@ -16,6 +16,7 @@ const DataSessionSelect = (function () {
     let selectionPending = null;
     let selectionGen = 0;           // explicit picker intent, shared across tab instances
     const SESSION_STALE_MS = 120 * 1000;
+    const SESSION_TABS = ["live", "telemetry", "results", "race"];
     let lockoutAt = 0;              // when latestSession() last met OpenF1's live window
 
     // latestSession(0) bypasses the cache, and the transport never serves a
@@ -34,8 +35,15 @@ const DataSessionSelect = (function () {
       });
     }
 
-    function ensureSession(force) {
-      if (selectionPending) return selectionPending.then(() => selectionPending ? ensureSession(force) : sel.meta);
+    // Drop the tabs still painted for the session `sel` just left. No generation bump (unlike
+    // invalidateOther): a load in flight reads `sel` when it builds, so it must be let land.
+    function dropMoved(except) {
+      SESSION_TABS.forEach(function (id) { if (id !== except) state[id] = null; });
+    }
+
+    // `tab` is the tab this load belongs to: the hub shows a tab before it loads it.
+    function ensureSession(force, tab = activeTab()) {
+      if (selectionPending) return selectionPending.then(() => selectionPending ? ensureSession(force, tab) : sel.meta);
       const have = sel.sessionKey !== null;
       const fresh = have && sel.selAt && (Date.now() - sel.selAt) < SESSION_STALE_MS;
       // A pin is an explicit user pick (buildPicker) — it outranks force, which
@@ -51,6 +59,17 @@ const DataSessionSelect = (function () {
         // pinned a session yet. An older latest response cannot replace it.
         if (mySelection !== selectionGen || sel.pinned) return sel.meta;
         if (ses && ses.sessionKey != null) {
+          const moved = ses.sessionKey !== sel.sessionKey;
+          // The player left `tab` for another session tab, already painted for `sel`. Moving `sel`
+          // now would leave its picker and body on the old session, so discard this load instead:
+          // `tab` asks again on return.
+          const shown = activeTab();
+          if (moved && have && shown !== tab && SESSION_TABS.includes(shown) && state[shown] && state[shown].node) {
+            gen[tab] = (gen[tab] || 0) + 1;
+            if (state[tab] && state[tab].status === "failed") state[tab] = null;   // a discarded RETRY: no old error card on return
+            return sel.meta;
+          }
+          if (moved) dropMoved(tab);
           sel.meta = ses;
           sel.sessionKey = ses.sessionKey;
           sel.meetingKey = ses.meetingKey;
