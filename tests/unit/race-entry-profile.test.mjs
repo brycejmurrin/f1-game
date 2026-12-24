@@ -384,7 +384,8 @@ test("hiding or leaving the page cancels preparation when animation frames stop"
     raceWakeLock: { wanted: () => false, hold() {} },
     clearInterval() {}, setInterval() { return 1; },
   };
-  vm.runInNewContext(source.slice(start, end), ctx);
+  const helpers = source.slice(source.indexOf("const live = () =>"), source.indexOf("function wireLifecycle() {"));
+  vm.runInNewContext(helpers + source.slice(start, end), ctx);
   handlers.visibilitychange();
   assert.deepEqual(calls, []);
   ctx.document.hidden = true;

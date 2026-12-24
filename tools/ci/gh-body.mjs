@@ -806,7 +806,8 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     ownPush = { from: existing[1], count: own.count };
     log(`gh-body: #${n} head ${existing[1].slice(0, 7)} → ${sha.slice(0, 7)}: ${own.count} commit(s), each with ${owner}'s Claude-Session trailer: re-pinning`);
   }
-  if (chk.mine && !existing) {
+  // #14860: an opener has no marker, so its own release (the newest owner act) must reach the fresh adoption below.
+  if (chk.mine && !existing && !freshAfterOwnRelease) {
     if (otherOwnerEvent) return log(`gh-body: #${n} saved lease conflicts with ownership history; adoption unresolved.`), 3;
     return log(owned), 0;
   }
@@ -814,7 +815,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   // A matching comment is durable even after a later push or lease renewal.
   const receiptLine = (pin, id) => `adopts PR #${n} — ${owner} head ${pin.slice(0, 7)} (receipt ${id})`;
   const hasReceipt = (rows, line) => rows.some((row) => row?.body?.split(/\r?\n/, 1)[0] === line);
-  if (chk.mine && !ownPush && hasReceipt(c.json, receiptLine(existing[1], existing[3]))) {
+  if (chk.mine && existing && !ownPush && hasReceipt(c.json, receiptLine(existing[1], existing[3]))) {
     if (otherOwnerEvent) return log(`gh-body: #${n} ownership changed since the adoption receipt.`), 3;
     if (!freshAfterOwnRelease) return log(owned), 0;
   }
@@ -852,7 +853,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
       id = randomUUID();
       expected = adoptionState(res.body, c.json, n);
       const marker = `<!-- adoption: ${sha} ${expected} ${id}${red ? ` red:${encodeURIComponent(red)}` : ""} -->`;
-      prepared = res.body.replace(ADOPTION, marker);
+      prepared = existing ? res.body.replace(ADOPTION, marker) : `${res.body}\n\n${marker}`;
       const w = patch("pulls", n, prepared, dd.dropped, read);
       if (w.bodyConflict) return log(`gh-body: PATCH #${n} refused: ${w.error} (the body moved since the read: re-read and re-check the lease)`), 3;
       wrote = { from: read, to: storedBody(w, prepared) }; // an unknown PATCH outcome too: the rollback is checked against `prepared`

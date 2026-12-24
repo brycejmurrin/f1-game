@@ -3090,7 +3090,7 @@ test("latches come down BEFORE early returns — the shape that bricked the GLX 
   // A tab RETURN is not a race start: it must re-arm the sentinel without
   // resetting the derived frame budget (sentinelArm(true) does both).
   const game = read("js/game.js");
-  assert.match(game, /else if \(G.state === "race" \|\| G.state === "count"\) PerfGov\.sentinelResume\(\);/,
+  assert.match(game, /else if \(live\(\)\) PerfGov\.sentinelResume\(\);/,
     "the visibilitychange handler re-arms with sentinelResume(), not sentinelArm(true)");
   assert.match(read("js/perf/governor.js"), /function sentinelResume\(\)/);
   // The env-probe latch has the same player-reachable reset as the chunk latch.

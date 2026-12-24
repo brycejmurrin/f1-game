@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { main, adoptCheck, dedupeCursor, sameBody, storedBody, closedRedAtHead, redLandingReason, trainLeftOut, trainProbeRed } from "../../tools/ci/gh-body.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
-import { handoffLease, leaseWord, FOREIGN_GREEN_REASON } from "../../tools/ci/lib/lease.mjs";
+import { handoffLease, leaseWord, ownerEvents, FOREIGN_GREEN_REASON } from "../../tools/ci/lib/lease.mjs";
+import { leaseRefusal, adoptReceiptRefusal } from "../../tools/ci/ship-pr.mjs";
 import { FOOTER } from "../../tools/ci/lib/write-guard.mjs";
 
 const NOW = Date.parse("2026-12-09T02:00:00Z");
@@ -355,6 +356,47 @@ test("adopt → release → adopt by the same owner renews the receipt; another 
   const refreshed = /receipt ([a-f0-9-]{36})/.exec(g.writes.at(-1)[2])?.[1];
   assert.notEqual(refreshed, staleMarker);
 
+});
+
+test("#14860: an opener (no marker) that released its own PR takes it back with one adopt comment ship-pr accepts", () => {
+  // Straight after the release, and after a plain lease renewal over it (the body reads live, the history released).
+  for (const renew of [false, true]) {
+    const f = fixture(`${ME} until 2026-12-09T05:00:00Z`);
+    assert.equal(main(["--release", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+    if (renew) assert.equal(main(["--pr", "7", "--lease", "4h", "--head", "--owner", ME], f.deps), 0, f.out.join("\n"));
+    const before = f.writes.length;
+    assert.equal(main(ADOPT7, f.deps), 0, f.out.join("\n"));
+    assert.deepEqual(f.writes.slice(before).map((w) => w[0]), ["PATCH", "POST"], f.out.join("\n"));
+    const saved = f.writes[before][2];
+    assert.equal(handoffLease(saved).owner, ME);
+    assert.ok(Date.parse(handoffLease(saved).until) > NOW, "a live lease");
+    assert.equal(saved.match(/<!-- adoption: /g)?.length, 1, "one marker");
+    assert.equal(f.comments.filter((c) => ADOPT_RE.test(c.body)).length, 1, "one adopts comment");
+    // ship-pr --apply's lease check: newest owner act is no release, the lease agrees, the marker has its receipt.
+    assert.equal(ownerEvents(f.comments, 7).at(-1).kind, "adopt");
+    assert.deepEqual(leaseRefusal(7, saved, f.comments), []);
+    assert.deepEqual(adoptReceiptRefusal(7, saved, f.comments), []);
+  }
+});
+
+test("#14860: an opener that released is still refused once another session adopted after it", () => {
+  const OTHER = "cloud:session_other", mine = `${ME} until 2026-12-09T05:00:00Z`;
+  const f = fixture(mine);
+  assert.equal(main(["--release", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  assert.equal(main([...ADOPT7, "--owner", OTHER], f.deps), 0, f.out.join("\n"));
+  const before = f.writes.length;
+  assert.equal(main(ADOPT7, f.deps), 1, "the other session's live lease");
+  f.setBody(body(mine));
+  assert.equal(main(ADOPT7, f.deps), 3, "a stale body naming the opener does not outrank the history");
+  assert.equal(f.out.at(-1), "gh-body: #7 saved lease conflicts with ownership history; adoption unresolved.");
+  assert.equal(f.writes.length, before, "nothing written");
+});
+
+test("#14860: an opener that never released is already the owner: exit 0, nothing written", () => {
+  const f = fixture(`${ME} until 2026-12-09T05:00:00Z`);
+  assert.equal(main(ADOPT7, f.deps), 0);
+  assert.equal(f.out.at(-1), "gh-body: PR #7 is already yours (live); renew with --pr 7 --lease 4h --head");
+  assert.deepEqual(f.writes, []);
 });
 
 test("another owner's release refuses a prior adopter when the body still shows their live lease", () => {

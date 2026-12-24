@@ -54,7 +54,7 @@ test("pit-lane.js and pit-strategy.js only get shorter", () => {
   const n = (f) => readFileSync(join(ROOT, f), "utf8").split("\n").length;
   // #9280 carve: the tyre own/pick half (110 lines) moved pit-lane.js → pit-strategy.js; shrink-only from here.
   assert.equal(n("js/race/pit-lane.js"), 1287);   // #14136 arm/disarm edges (-2) + #14137 estimate floor (-1), was 1290
-  assert.equal(n("js/race/pit-strategy.js"), 410);   // #14766: tread look-ahead lives in ai-pitwall.js (was 412, #10867)
+  assert.equal(n("js/race/pit-strategy.js"), 407);   // #14766 tread carve + #14776 final-lap no-BOX (was 412, #10867)
 });
 
 test("think from a hand-written world record boxes on the plan's lap", () => {
