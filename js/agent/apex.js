@@ -16,6 +16,7 @@ function create(G, restoreFreePlaySelection) {
 // RACE ORDER and the SLIP BUDGET live in agentview.js (loaded first, LAZY_AGENT)
 // so obs()/physState() and world() cannot drift apart (#2172).
 const raceOrder = (cars) => AgentView.raceOrder(cars);
+const standingsOrder = (cars) => AgentView.standingsOrder(cars, G);
 const trackIndex = (ref) => typeof ref === "number" ? ref : Tracks.LIST.findIndex(t => t.id === ref);
 const finiteOrNil = (v) => v === undefined || v === null || (typeof v === "number" && isFinite(v));
 // update(NaN) wrote NaN into every car, and an infinite n never returned.
@@ -775,6 +776,9 @@ const api = {
   go() {
     if (G.flyingStart) G.flyingStart.stop();   // a rolling start's run-up (js/race/flying-start.js): the wheel is the caller's now
     if (!G.player || !G.cars.length) return false;   // no race() built a grid: "race" with zero cars is a dead tick loop (#2532)
+    if (G.state === "results") return false;
+    // quitToMenu leaves player+cars on the title; garage drive-out keeps state menu with setupPreviewOn (#14805)
+    if (G.state === "menu" && !G.setupPreviewOn) return false;
     G.cmd.setState("race", "agent-go"); G.raceT = Math.max(G.raceT, 0.5);
     if (G.loadingScreen && G.loadingScreen.lowerWaitPlate) G.loadingScreen.lowerWaitPlate();
     resetStartLights(true);
@@ -1635,7 +1639,7 @@ const api = {
     Tracks.sample(G.track, G.player.s, smp);
 
     // nearest rivals by progress (leader-first order)
-    const sorted = raceOrder(G.cars);
+    const sorted = standingsOrder(G.cars);
     const pi = sorted.findIndex((c) => c.isPlayer);
     const rivalAhead  = pi > 0 ? sorted[pi - 1] : null;
     const rivalBehind = pi < sorted.length - 1 ? sorted[pi + 1] : null;
@@ -1738,7 +1742,7 @@ const api = {
 
     ...ApexCam.hooks(G, { smp, smp2, camVantage, setCamMode, snapGameCam, stepArgs }), // peeled: G.camRoll G.cameraDampingState
   ...ApexTrack.hooks(G, { smp, wrapS }),
-  ...ApexLobby.hooks(G, { raceOrder }), // peeled: G.ttLaps
+  ...ApexLobby.hooks(G, { raceOrder, standingsOrder }), // peeled: G.ttLaps
   ...(typeof ApexPlay !== "undefined" ? ApexPlay.hooks(G) : {}), // ApexPlay: hand-loading tests may omit it; def() registry (js/agent/apex-play.js); empty until a U4.x unit defs a hook
   ...ApexNet.hooks(G, { resetStartLights }),
 

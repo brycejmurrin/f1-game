@@ -94,6 +94,25 @@ const AgentView = (function () {
       .concat(cars.filter((c) => c.retired).sort(byProg));
   }
 
+  // Standings for field()/world()/timing(): progress order until the first finish,
+  // then classification piles (finishOrder, runners by prog, retirements, DSQ).
+  function standingsOrder(cars, G) {
+    const list = Array.isArray(cars) ? cars : [];
+    if (!list.length || !G) return raceOrder(list);
+    const byProg = (a, b) => (b.prog || 0) - (a.prog || 0);
+    const final = G.state === "results" && list.every((c) => c.finPos > 0);
+    if (final) return list.slice().sort((a, b) => a.finPos - b.finPos);
+    const flagged = list.some((c) => c.finished && !c.retired && !c.dsq);
+    if (!flagged) return raceOrder(list);
+    const finishOrder = typeof RaceControl !== "undefined" && RaceControl.finishOrder
+      ? RaceControl.finishOrder
+      : (a, b) => (a.rank || 0) - (b.rank || 0);
+    return list.filter((c) => c.finished && !c.retired && !c.dsq).sort(finishOrder)
+      .concat(list.filter((c) => !c.finished && !c.retired && !c.dsq).sort(byProg))
+      .concat(list.filter((c) => c.retired && !c.dsq).sort(byProg))
+      .concat(list.filter((c) => c.dsq));
+  }
+
   // THE SLIP BUDGET for world(), obs() and physState() alike (#2172): the axFrac
   // player-forces.js STORES (per-axle, mods.braking-scaled) — the weather-scaled
   // axEstSm estimate only before the first tick — and the whole-car circle
@@ -389,7 +408,7 @@ const AgentView = (function () {
                     'call field({detail:"full"})');
       }
       const total = G.track.total;
-      const sorted = raceOrder(G.cars);
+      const sorted = standingsOrder(G.cars, G);
       const leader = sorted[0];
       const rows = sorted.map((c, i) => {
         const ahead = sorted[i - 1];
@@ -605,7 +624,7 @@ const AgentView = (function () {
       const headErr = angDiff(Math.atan2(scr.t[0], scr.t[2]), p.head);
 
       // A retired player is classified behind the field, not "P0".
-      const pos = raceOrder(G.cars).findIndex((c) => c.isPlayer) + 1;
+      const pos = standingsOrder(G.cars, G).findIndex((c) => c.isPlayer) + 1;
       const { axFrac, slipFactor } = slipBudget(p, LONG_GRIP || 34, gripMult ? gripMult() : 1);
 
       const ego = {
@@ -2363,6 +2382,6 @@ const AgentView = (function () {
              API_VERSION, PHYSICS_VERSION };
   }
 
-  return { create, syncRenderAnchors, raceOrder, slipBudget };
+  return { create, syncRenderAnchors, raceOrder, standingsOrder, slipBudget };
 })();
 Object.freeze(AgentView);

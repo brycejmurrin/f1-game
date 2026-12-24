@@ -1,5 +1,13 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-24 — PR (cursor/overlay-sectors-order-go-14805): #14805 standingsOrder, go guard, overlay sectors
+
+`js/agent/agentview.js lines` 2369 → **2388** (+19). Deliberate raise past the absorb: `standingsOrder()` for post-flag `field()` / `world()` classification parity.
+`js/agent/apex.js codeLines` 1659 → **1661** (+2). Deliberate raise past the absorb: `standingsOrder` wiring and `go()` menu guard (#14805).
+`js/agent/apex.js lines` 2384 → **2386** (+2). Deliberate raise past the absorb: same.
+`(tree) eagerCodeBytes` 4074979 → **4075014** (+35). Deliberate raise past the absorb: agentview + apex lobby/publisher edits.
+`(tree) typeofGuards` 2375 → **2376** (+1). Deliberate raise past the absorb: `RaceControl` guard in `standingsOrder`.
+Fragment: `ratchets.d/cursor--overlay-sectors-order-go-14805.json`.
 ## 2026-12-24 — PR (cursor/recover-redflag-leftover-load-14644): #14644 vertLoad/kerbGripSm RESETS rows and VM pins
 
 `(tree) eagerCodeBytes` 4074996 → **4075016** (+20). Deliberate raise past the absorb: RESETS row edits and #14644 VM regression tests in `car-fields-lifetimes-vm.test.mjs`.
