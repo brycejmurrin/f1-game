@@ -738,6 +738,40 @@ test("a driver who has finished hears nothing more but their result — not a sa
   assert.ok(!eng.some((m) => /SAFETY CAR/.test(m)), eng.join(" | "));
 });
 
+test("the engineer says points only for a place the table being raced for pays (#14754)", () => {
+  // The real tables: SPRINT_POINTS and CLASSIC_POINTS out of season-cal.js, Teams.POINTS out of teams.js.
+  const row = (file, name) => JSON.parse(readFileSync(join(ROOT, file), "utf8").match(new RegExp(`const ${name} = (\\[[^\\]]*\\])`))[1]);
+  const SPRINT = row("js/career/season-cal.js", "SPRINT_POINTS"), CLASSIC = row("js/career/season-cal.js", "CLASSIC_POINTS"),
+    NORMAL = row("js/data/teams.js", "POINTS");
+  const own = load(), pool = own.RL.POOLS;
+  vm.runInContext(readFileSync(join(ROOT, "js/race/session-kind.js"), "utf8"), own.ctx, { filename: absSrc("js/race/session-kind.js") });
+  // The engineer's result line for a car that starts and finishes at `pos` of 12.
+  function result(pos, { season = true, stage = "race", table = NORMAL, real = null } = {}) {
+    own.ctx.SeasonCal = { SPRINT_POINTS: SPRINT, stage: () => stage, pointsTable: () => table };
+    const cars = Array.from({ length: 12 }, (_, i) => car("C" + i, 2000 - i * 100, 60, i === pos - 1 ? { isPlayer: true, local: true, gridPos: pos } : { gridPos: i + 1 }));
+    const said = [], G = Object.assign(race({ cars }).G, { session: "race", seasonMode: season, season: {}, realRace: { current: () => real },
+      announce: (msg, dur, kind) => { said.push({ msg, kind }); return true; } });
+    const radio = own.RR.create(G, { seed: 3 });
+    const run = (n) => { for (let i = 0; i < n; i++) { G.raceT += 0.05; for (const c of cars) if (!c.finished) c.prog += c.speed * 0.05; radio.update(0.05); } };
+    run(40);
+    for (const c of cars) { c.finished = true; c.finishT = G.raceT + cars.indexOf(c) * 0.01; }
+    run(200);
+    const keys = ["eng.points", "eng.finish"].filter((k) => said.some((x) => x.kind !== "comm" && pool[k].some((tpl) => own.RL.fill(tpl, { pos }) === x.msg)));
+    return keys.join("+");
+  }
+  const got = {
+    "sprint P8": result(8, { stage: "sprint" }), "sprint P9": result(9, { stage: "sprint" }),
+    "real sprint P9": result(9, { season: false, real: { session: "Sprint" } }),
+    "10-6-4 P6": result(6, { table: CLASSIC }), "10-6-4 P7": result(7, { table: CLASSIC }),
+    "P10": result(10), "P11": result(11), "one-off P10": result(10, { season: false, table: CLASSIC }),
+  };
+  assert.deepEqual(got, {
+    "sprint P8": "eng.points", "sprint P9": "eng.finish", "real sprint P9": "eng.finish",
+    "10-6-4 P6": "eng.points", "10-6-4 P7": "eng.finish",
+    "P10": "eng.points", "P11": "eng.finish", "one-off P10": "eng.points",
+  });
+});
+
 test("paused (a VS FRIEND race keeps running under the menu), the radio holds its lines", () => {
   const A = simCar("AAA", 1010, 60), P = simCar("PLY", 1000, 60, { isPlayer: true });
   const r = sim([A, P], 30);

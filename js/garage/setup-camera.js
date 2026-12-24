@@ -549,7 +549,9 @@ function noteResult(order, meta) {
   let fast = null;
   for (const c of order) if (c && !c.retired && !c.dsq && Number.isFinite(c.best) && c.best > 0 && (!fast || c.best < fast.best)) fast = c;
   const t = typeof Tracks !== "undefined" && Tracks.LIST ? Tracks.LIST[G.trackIdx] : null, night = GarageExperience.isNight(G.raceTimeOfDay, t);
-  return pendingHome = { result: GarageArrival.resultKind(pos, pl.dsq || pl.retired && !ResultsStory.placeLabel(pl, pl.dnf, 0), meta?.sprint), pos, at: performance.now(),
+  // A season may pay a shorter table (10-6-4: six places); a sprint and a one-off race keep resultKind's default.
+  const paid = G.seasonMode && !meta?.sprint && typeof SeasonCal !== "undefined" ? SeasonCal.pointsTable().length : undefined;
+  return pendingHome = { result: GarageArrival.resultKind(pos, pl.dsq || pl.retired && !ResultsStory.placeLabel(pl, pl.dnf, 0), meta?.sprint, paid), pos, at: performance.now(),
     driver: String(pl.name || pl.code || ""), fastest: fast === pl, wet: /rain|wet|storm/.test(G.raceWeather), night,
     grid: Number.isFinite(pl.gridPos) ? pl.gridPos : null, sprint: !!meta?.sprint,
     scene: { track: t, weather: G.raceWeather || "dry", tod: G.raceTimeOfDay || "default" } };

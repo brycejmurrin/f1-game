@@ -2140,6 +2140,22 @@ test('noteResult: a LAST OUT elimination comes home with its place, a real retir
   player.dnf = 'engine'; assert.equal(kind(), 'dnf', 'a classified mechanical DNF');
   player.dnf = 'eliminated'; player.dsq = 'x'; assert.equal(kind(), 'dnf', 'a disqualification');
 });
+test('noteResult: only a place the season\'s table pays comes home as a points finish (#14754)', () => {
+  const cam = readFileSync(new URL('../../js/garage/setup-camera.js', import.meta.url), 'utf8');
+  const src = cam.slice(cam.indexOf('// AFTER THE RACE: endRace notes'), cam.indexOf('const arrivalCar'));
+  const player = {}, G = { player, seasonMode: true };
+  let table = [10, 6, 4, 3, 2, 1];
+  const c = vm.createContext({ GarageArrival: Arrival, GarageExperience: Experience, G, performance: { now: () => 1 }, RaceCeremony: { eligible: () => true },
+    SeasonCal: { pointsTable: () => table } });
+  vm.runInContext(src, c, { filename: absSrc('js/garage/setup-camera.js') });
+  const note = vm.runInContext('noteResult', c);
+  const kind = (pos, meta = {}) => note(Array.from({ length: 12 }, (_, i) => i === pos - 1 ? player : {}), meta).result;
+  assert.deepEqual([kind(6), kind(7), kind(10)], ['points', 'finish', 'finish'], '10-6-4 pays six');
+  assert.deepEqual([kind(8, { sprint: true }), kind(9, { sprint: true })], ['points', 'finish'], 'a sprint pays eight on either table');
+  G.seasonMode = false; assert.equal(kind(10), 'points', 'a one-off race keeps the top ten');
+  G.seasonMode = true; table = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
+  assert.deepEqual([kind(10), kind(11)], ['points', 'finish']);
+});
 test('PIT OUT: start({out,rate}) plays the drive-out quicker, ends inactive, skip finishes it, caption says RACE', () => {
   const { $, arrival } = harness();
   arrival.start({ out: true, rate: 1.6 });
