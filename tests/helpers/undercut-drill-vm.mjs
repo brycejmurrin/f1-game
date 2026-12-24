@@ -6,7 +6,7 @@
  * Live circuits by default, unlike the other drill helpers: the medals have to be there on the Monza the player gets
  * (drill-pit-duel-vm.test.mjs runs the frozen one).
  *
- * The seat is the shipped default; `storage` ({ team, difficulty }) picks another, and must not change a medal.
+ * The seat is the shipped default; `storage` ({ team, difficulty }) picks another, and must not change which call wins gold.
  *
  * CLI: `node tests/helpers/undercut-drill-vm.mjs <id> ['{"gap":1}' …]` prints the sweep; each JSON argument is laid over
  * the scenario in turn and the round is staged again (the way to look for a gap, wear or tyre that a real call wins). */

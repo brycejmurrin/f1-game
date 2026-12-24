@@ -14,7 +14,8 @@ const UndercutDrill = (function () {
     { id: "pit-duel-low", track: "monza", seed: 619, label: "Monza · Low degradation", yours: "soft", theirs: "soft", wear: 0.05, rivalWear: 0.78, gap: -1.5, rivalLap: FIRST },
   ]);
   // Every AI car is this one, whatever team and difficulty the player has: the car, its driver's ratings and the race's
-  // own dice (game.js makeCars, DriverRatings, gridUp). The scenarios are tuned on it, so a call's medal is the same for everybody.
+  // own dice (game.js makeCars, DriverRatings, gridUp). The scenarios are tuned on it so that the winning call wins for every
+  // team. The other calls can still score differently: each team's pit box is its own, and that changes who the cars meet.
   const CAR = Object.freeze({ tier: 1, tierV: 0.9674, aeroLoad: 0.8148, ersDeploy: 0.5848, ersRegen: 0.5214, skill: 0.9694, craft: 0.74,
     awareness: 0.71, experience: 0.62, consistency: 0.9, aggression: -0.3333, optimism: -0.2667, composure: 0.5333, tyreCare: 0.5333,
     ersBias: -0.1333, phaseRoll: 0.7965, raceHash: 3420420324, lane: 0.101, lanePref: 0.101, seat: 0,
