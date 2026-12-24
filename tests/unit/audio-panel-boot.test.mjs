@@ -14,6 +14,7 @@ import { seedDom } from "../helpers/seed-dom.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
@@ -311,6 +312,8 @@ test("PLAY on a stalled music card retries instead of disabling music", () => {
   for (const p of ["as", "pm"]) {
     const { G, GameAudio, calls, dom } = boot({ soundOn: true, musicEnabled: true });
     GameAudio.musicStalled = () => true;
+    GameAudio.currentTrackId = () => null;
+    dom.byId("pm-audio").click();
     calls.length = 0;
     dom.byId(p + "-play").onclick();
     assert.equal(G.musicEnabled, true, p + ": a tap on a card that reads not-playing turned music off");
@@ -318,6 +321,8 @@ test("PLAY on a stalled music card retries instead of disabling music", () => {
   }
   const { G, GameAudio, calls, dom } = boot({ soundOn: true, musicEnabled: true });
   GameAudio.musicStalled = () => false;
+  GameAudio.currentTrackId = () => "builtin:menu";
+  dom.byId("pm-audio").click();
   calls.length = 0;
   dom.byId("pm-play").onclick();
   assert.equal(G.musicEnabled, false, "a live card's PLAY still toggles music off");
@@ -522,4 +527,105 @@ test("disconnecting Spotify while the pause shortcut holds focus keeps focus ins
     assert.ok(menu.contains(active), "focus stays inside #pausemenu");
     assert.equal(active.id, withRow ? "pm-resume" : "pm-howto");
   }
+});
+
+// #14649: platform pause arms stream unlock; PLAY must resume, not disable MUSIC (pointerdown before click).
+const AUDIO_ENGINE_SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js",
+  "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine-ctx.js", "js/audio/engine.js"]
+  .map((file) => read(file)).join("\n").replace(/^const\b/gm, "var");
+
+function bootPanelWithStreamMusic() {
+  const listeners = {};
+  const held = [];
+  const dom = makeDom();
+  class Audio {
+    constructor() { this.src = ""; this.currentTime = 0; this.duration = NaN; this.paused = true; this.plays = 0; this.released = 0; }
+    play() { this.paused = false; this.plays++; return Promise.resolve(); }
+    pause() { this.paused = true; }
+    removeAttribute(n) { if (n === "src") { this.src = ""; this.released++; } }
+    load() {}
+  }
+  const mediaEls = [];
+  const origAudio = Audio;
+  const AudioCtor = function () { const el = new origAudio(); mediaEls.push(el); return el; };
+  const ctx0 = {
+    currentTime: 0, state: "running", sampleRate: 8000, destination: { connect: (t) => t },
+    createGain: () => ({ connect: (t) => t, disconnect() {}, gain: { value: 1, setTargetAtTime() {}, setValueAtTime() {} } }),
+    createBiquadFilter: () => ({ connect: (t) => t, frequency: { value: 440 }, gain: { value: 1 } }),
+    createOscillator: () => ({
+      connect: (t) => t, start() {}, stop() {},
+      frequency: { value: 440, cancelScheduledValues() {}, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+    }),
+    createBufferSource: () => ({ connect: (t) => t, start() {}, stop() {}, buffer: null, onended: null, loop: false }),
+    createAnalyser: () => ({ connect: (t) => t, fftSize: 0, frequencyBinCount: 0, getFloatFrequencyData() {} }),
+    createDynamicsCompressor: () => ({ connect: (t) => t, threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 }, attack: { value: 0 }, release: { value: 0 } }),
+    createBuffer: (ch, len, sr) => ({ sampleRate: sr, length: len, duration: len / sr, numberOfChannels: ch, getChannelData: () => new Float32Array(len) }),
+    decodeAudioData: (_ab, res) => res({ sampleRate: 8000, length: 8, duration: 1, numberOfChannels: 1, getChannelData: () => new Float32Array(8) }),
+    createMediaElementSource: (el) => ({ connect: (t) => t, mediaElement: el }),
+    resume: () => Promise.resolve(), close() {},
+  };
+  const wired = new Map();
+  const SettingRow = { wire(id, o) { wired.set(id, o); return null; }, paint() {}, optionDisabled() {}, disable() {}, labels: (l) => l.map((v) => [v, v]) };
+  const store = { get: (k, d) => ({ volMusic: 0.7, volSfx: 0.4, volRadio: 0.8, music: true, sfx: true }[k] ?? d), set() {}, subscribe: () => () => {} };
+  const $ = (id) => { const e = dom.byId(id); e.closest = () => e; return e; };
+  const G = { $, els: { soundbtn: dom.byId("soundbtn") }, store, soundOn: true, musicEnabled: true, state: "menu" };
+  const sb = {
+    Math, JSON, Object, Array, String, Number, console, parseFloat, parseInt, isFinite, Float32Array, Promise, Date, Error, Map, Set, WeakMap,
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    document: { ...dom.document, hidden: false, addEventListener() {} },
+    addEventListener(t, fn, cap) { if (cap) listeners[t] = fn; },
+    removeEventListener() {},
+    setTimeout: () => 0, clearTimeout() {},
+    navigator: { userActivation: { isActive: true }, mediaDevices: { addEventListener() {}, removeEventListener() {} } },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    AudioContext: function () { return ctx0; },
+    Audio: AudioCtor,
+    fetch: () => new Promise((res) => held.push(() => res({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }))),
+    GLX: { isMobile: true },
+    GameStore: { store: { raw: () => null } },
+    ScrollFade: { refresh() {} },
+    PlatformSession: { isActivation: (e) => e && e.type === "pointerdown" && e.pointerType === "mouse" },
+    window: null,
+  };
+  sb.window = sb;
+  const vctx = withM4(vm.createContext(sb));
+  seedLog(vctx); seedDom(vctx);
+  vm.runInContext(AUDIO_ENGINE_SRC, vctx, { filename: absSrc("js/audio/engine.js") });
+  const GameAudio = vm.runInContext("GameAudio", vctx);
+  sb.GameAudio = GameAudio;
+  sb.SettingRow = SettingRow;
+  vm.runInContext(read("js/ui/setting-row.js").replace(/^const\b/gm, "var"), vctx, { filename: absSrc("js/ui/setting-row.js") });
+  vm.runInContext(read("js/audio/panel-tone.js"), vctx, { filename: absSrc("js/audio/panel-tone.js") });
+  vm.runInContext(read("js/audio/panel.js").replace(/^const\b/gm, "var") + "; globalThis.__audioPanel = AudioPanel;", vctx, { filename: absSrc("js/audio/panel.js") });
+  const panel = vctx.__audioPanel.create(G);
+  const releaseFetch = async () => { for (const r of held.splice(0)) r(); for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
+  return { dom, G, GameAudio, panel, listeners, mediaEls, releaseFetch };
+}
+
+test("#14649: PLAY after a platform stream pause resumes with MUSIC on (pointerdown then click)", async () => {
+  const { dom, G, GameAudio, panel, listeners, mediaEls, releaseFetch } = bootPanelWithStreamMusic();
+  GameAudio.uiTick = () => {};
+  GameAudio.init();
+  await releaseFetch();
+  GameAudio.playTrackId("builtin:song2");
+  await releaseFetch();
+  const el = mediaEls[0];
+  el.duration = 180;
+  el.onplaying();
+  assert.equal(GameAudio.musicStalled(), false);
+  el.paused = true;
+  el.onpause();
+  assert.equal(GameAudio.musicStalled(), true, "precondition: foreign pause arms retry");
+  assert.equal(GameAudio.currentTrackId(), "builtin:song2");
+  dom.byId("pm-audio").click();
+  for (const prefix of ["as", "pm"]) {
+    assert.equal(dom.byId(prefix + "-play").textContent, "\u25b6", prefix + ": card reads paused");
+    assert.equal(dom.byId(prefix + "-play").getAttribute("aria-label"), "Play music");
+  }
+  const plays = el.plays;
+  assert.equal(typeof listeners.pointerdown, "function", "engine-ctx registers pointerdown resume");
+  listeners.pointerdown({ type: "pointerdown", pointerType: "mouse", isTrusted: true });
+  dom.byId("as-play").onclick();
+  assert.equal(G.musicEnabled, true, "PLAY must not switch music off");
+  assert.ok(el.plays > plays, "gesture + PLAY retries the stream");
 });

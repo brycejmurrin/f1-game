@@ -368,7 +368,14 @@ const RealRaceBody = (function () {
       const K0 = pole > 0 && tables.pace.best > 0 ? pole / tables.pace.best : K_FALLBACK;
       K = K0;
       const Ls = simLapFor(at.lap, simLaps, realLaps);
-      for (const w of tables.wins) if (w.realTo < at.lap) w.done = true;   // over before the join, though it may share this sim lap
+      for (const w of tables.wins) {
+        if (w.realTo < at.lap) { w.done = true; continue; }   // over before the join, though it may share this sim lap
+        // A later caution that rounds onto this sim lap waits for the next one; on the last sim lap it never flies.
+        if (w.realFrom > at.lap && w.from === Ls) {
+          if (Ls >= simLaps) w.done = true;
+          else { const span = w.to - w.from; w.from = Ls + 1; w.to = Math.min(simLaps, w.from + span); }
+        }
+      }
       const refRow = tables.cum[tables.refNum] || [];
       for (let n = 1; n < Ls; n++) { const rl = realLapFor(n, simLaps, realLaps); if (refRow[rl] != null) simRef[n] = K0 * refRow[rl]; }
       G.raceT = K0 * at.t0; raceT0 = G.raceT;
@@ -630,7 +637,10 @@ const RealRaceBody = (function () {
     function tickWeather(lap) {
       const script = active.script;
       if (!Array.isArray(script.rain) || !script.rain.some(Boolean) || lap < 1) return;
-      const want = weatherAt(script, realLapFor(lap, active.laps, script.laps | 0));
+      const realLaps = script.laps | 0, joinLap = active.startLap | 0;
+      // Until the sim lap advances, a JUMP IN reads the real join lap: condensed, realLapFor(sim) can be a lap ahead.
+      const real = joinLap > 1 && lap === simLapFor(joinLap, active.laps, realLaps) ? joinLap : realLapFor(lap, active.laps, realLaps);
+      const want = weatherAt(script, real);
       if (want === rainWant) return;
       rainWant = want;
       // Compare with where the sky is GOING, not the stage it shows: early in a

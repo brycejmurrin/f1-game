@@ -738,7 +738,10 @@ var GameAudioSoundtrack = (function () {
       startMusic, stopMusic, setMusicEnabled, skipTrack, prevTrack, trackName, tracks, addTracks, removeTrack, playTrackId, currentTrackId, setMusicBackend, musicBackend, setMusicSource, musicSource, sourceCounts, setMusicVolume, setRadioDuck,
       suspendMusic, resumeMusic, resetContext, releaseEngineDuck, duckForEngine, retryStreamUnlock,
       // streaming stays create-local (musicStreaming); no soundtrack.streaming reader.
-      isPlaying: () => musicOn, musicStalled: () => listFailed, lastTrack: () => lastTrackIdx, volume: () => musicVol,
+      isPlaying: () => musicOn,
+      // listFailed: nothing could play. streamUnlockPending: music is on but the element waits on a gesture (#14649).
+      musicStalled: () => listFailed || !!streamUnlockPending,
+      lastTrack: () => lastTrackIdx, volume: () => musicVol,
     };
   }
   return { create };
