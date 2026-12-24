@@ -71,10 +71,7 @@ test("overlapping VMs each record only their own unhandled rejections (#14656)",
     // A plain value carries no realm, but the VM's own promise does; so does a host error awaited in the VM.
     run(g, 'void Promise.reject("plain g"); void (async () => { await fetch("x"); })()');
     await turn();
-    const [mine, other] = both();
-    assert.equal(mine[0], "plain g");
-    assert.match(mine[1], /Failed to fetch/);
-    assert.deepEqual([mine.length, other], [2, []]);
+    assert.deepEqual(both(), [["plain g", "Failed to fetch (game-vm: no network) x"], []]);
     // A VM's error crossing a host promise still names its VM.
     void Promise.reject(run(b, 'new Error("b via host")'));
     await turn();
