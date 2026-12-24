@@ -103,6 +103,7 @@ const SaveFile = (function () {
     for (const k of Object.keys(bag)) {
       if (k === "__proto__") continue;
       if (CAREER_ROW_RE.test(k)) {
+        if (bag[k] == null) continue;
         const issue = careerRowIssue(bag[k]);
         if (issue) { skipped.push({ section: "career", key: k, reason: issue }); continue; }
       }

@@ -19,6 +19,8 @@ import { seedSaveFile } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 import { loadJs } from "../../tools/lib/game-vm.cjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
+import { careerSlots } from "../helpers/career-slots.mjs";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const fixture = (name) => JSON.parse(read("tests/data/save-fixtures/" + name));
@@ -37,6 +39,37 @@ function boot() {
   vm.runInContext("var GameStore = (function () { const store = null; " + store.slice(a, b)
     + " return { ttParseBoard, ttPackBoard }; })();", ctx, { filename: absSrc("js/core/store.js") });
   return { SF: vm.runInContext("SaveFile", ctx), SM: vm.runInContext("SaveMigrate", ctx), ST: vm.runInContext("SteerTuning", ctx), GS: vm.runInContext("GameStore", ctx) };
+}
+
+const SAVES_LOAD = ["js/core/mat4.js", "js/data/teams.js", "js/career/save-migrate.js", "js/core/store.js",
+  "js/career/career-backup-merge.js", "js/career/career-backup.js", "js/ui/settings-export.js", "js/career/save-file.js",
+  "js/ui/settings-export-body.js"];
+
+async function bootCareerExport(seed = {}) {
+  const disk = makeStorage(Object.fromEntries(Object.entries(seed).map(([k, v]) => ["apex26." + k, JSON.stringify(v)])));
+  const sb = {
+    Career: careerSlots, Math, Object, Array, Number, JSON, Map, Set, Date, String, Blob, Promise,
+    isNaN, isFinite, parseInt, parseFloat, RegExp, Error, TypeError, RangeError, Symbol, WeakMap, queueMicrotask,
+    setTimeout: () => 0, clearTimeout() {}, Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    navigator: { userAgent: "node", maxTouchPoints: 0, locks: { request(n, o, cb) { return Promise.resolve(cb({ name: n })); } } },
+    localStorage: disk, Tracks: { LIST: [] }, NativeDownload: { viable: () => true, saveBlob: async () => ({ ok: true }) },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  for (const f of SAVES_LOAD) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  vm.runInContext("GameStore.migrateCareer = SaveMigrate.migrateCareer; GameStore.CAREER_V = SaveMigrate.CAREER_V;", ctx);
+  await vm.runInContext("GameStore.store.careerWriter.ready", ctx);
+  return { SF: vm.runInContext("SaveFile", ctx), CB: vm.runInContext("CareerBackup", ctx), store: vm.runInContext("GameStore.store", ctx) };
+}
+
+function careerBagWithNullEmpties(slotSave, SM) {
+  const data = {};
+  for (const f of ["driver", "myteam"]) {
+    for (let i = 0; i < 3; i++) data["career." + f + "." + i] = (f === "driver" && i === 0) ? slotSave : null;
+  }
+  data.careerSlot = "driver:0";
+  return { format: "apex26-save", v: 1, kind: "backup", exportedAt: "2026-12-24T00:00:00Z", build: "test",
+    sections: { career: { v: SM.CAREER_V, data } } };
 }
 
 // ── migrate ────────────────────────────────────────────────────────────────
@@ -246,4 +279,32 @@ test("read: a __proto__ key in a section's data is dropped, the bag keeps a plai
   }
   assert.deepEqual(Object.keys(r.sections.career.data), ["careerSlot"]);
   assert.deepEqual(Object.keys(r.sections.garage.data), ["parts.haas"]);
+});
+
+// #14609: EXPORT ALL writes six rows with data:null for empty slots; careerRows must drop those before preview/apply.
+test("#14609: apex26-save null career rows are not counted as slots on read", () => {
+  const { SF, SM } = boot();
+  const slotSave = fixture("career-v1.json").careers["career.driver.0"];
+  const rd = plain(SF.read(JSON.stringify(careerBagWithNullEmpties(slotSave, SM))));
+  assert.equal(rd.ok, true);
+  const careerPv = SF.preview(rd).sections.find((s) => s.name === "career");
+  assert.equal(careerPv.count, 1);
+  assert.match(careerPv.text, /^1 career slot/);
+  assert.equal(Object.keys(rd.sections.career.data).filter((k) => /^career\.(driver|myteam)\.[0-2]$/.test(k)).length, 1);
+});
+
+test("#14609: EXPORT ALL round-trip — one slot previews/applies as 1 applied, 0 skipped; null rows do not touch locals", async () => {
+  const slotSave = fixture("career-v1.json").careers["career.driver.0"];
+  const h = await bootCareerExport({ "career.driver.0": slotSave, careerSlot: "driver:0" });
+  const exported = await h.CB.exportAll();
+  assert.equal(exported.ok, true);
+  const rd = plain(h.SF.read(JSON.stringify(exported.file)));
+  const careerPv = h.SF.preview(rd).sections.find((s) => s.name === "career");
+  assert.equal(careerPv.count, 1);
+  const dst = await bootCareerExport({ "career.driver.1": Object.assign({}, slotSave, { money: 200 }) });
+  const applied = plain(await dst.SF.apply(rd, { only: ["career"] }));
+  assert.equal(applied.ok, true);
+  assert.deepEqual({ applied: applied.sections.career.applied, skipped: applied.sections.career.skipped },
+    { applied: 1, skipped: 0 });
+  assert.equal(dst.store.get("career.driver.1").money, 200, "an empty export row leaves that local slot alone");
 });
