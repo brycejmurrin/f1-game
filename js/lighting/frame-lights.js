@@ -227,11 +227,12 @@ if (typeof document !== "undefined" && document.addEventListener)
 // time-of-day change) keep their level: only the masts warm up. _litSet = the subset the last frame lit (null
 // = none), _burnSet = the one lit before the switch-on; _burnMap[lamp of _burnSrc] = 1 for its lamps.
 let _litSet = null, _burnSet = null, _burnSrc = null, _burnMap = null;
+const _lampKey = (L, i) => L[i] + "," + L[i+1] + "," + L[i+2];
 function _mapBurning(src) {
-  const key = (L, i) => L[i] + "," + L[i+1] + "," + L[i+2], at = new Set();
-  for (let i = 0; i < _burnSet.length; i += 15) at.add(key(_burnSet, i));
+  const at = new Set();
+  for (let i = 0; i < _burnSet.length; i += 15) at.add(_lampKey(_burnSet, i));
   _burnSrc = src; _burnMap = new Uint8Array(src.length / 15);
-  for (let i = 0; i < src.length; i += 15) _burnMap[i / 15] = +at.has(key(src, i));
+  for (let i = 0; i < src.length; i += 15) _burnMap[i / 15] = +at.has(_lampKey(src, i));
 }
 // TABLE BEFORE THE SWITCH-ON (#14720): LampChunks bakes its lamp-to-chunk table the first time it sees a
 // set, 9-29 ms on the frame the floods came on, mid-race. The first held frame after a settings apply
@@ -239,12 +240,11 @@ function _mapBurning(src) {
 // `lit` as they burn, so that bake lands at race start and the switch-on finds it cached.
 const _DARK = [0, 0, 0, 0, 0, 0];
 function _primeFull(frame, full, lit, sr, sg, sb, fl, tNow) {
-  const keep = _burnSet, keepSrc = _burnSrc, keepMap = _burnMap;
-  _burnSet = lit; _mapBurning(full);
-  const map = _burnMap;
-  _burnSet = keep && lit;   // fl skips the warm-up only for a set that already burned
-  _fillAllLights(frame, full, sr, sg, sb, (o) => (map[o / 15] ? fl(o) : _DARK), tNow);
-  _burnSet = keep; _burnSrc = keepSrc; _burnMap = keepMap;   // viewLights still reads them this frame
+  // fl is asked for the lamp's OWN record in `lit`, never its index in `full`: flicker and warm-up are keyed by
+  // that index, so the wrong one stepped a tunnel lamp's level by 12% for this one frame (#14730).
+  const at = new Map();
+  for (let i = 0; i < lit.length; i += 15) at.set(_lampKey(lit, i), i);
+  _fillAllLights(frame, full, sr, sg, sb, (o) => { const l = at.get(_lampKey(full, o)); return l === undefined ? _DARK : fl(l); }, tNow);
   frame.lampPrime = false; _held = true;
 }
 // Per-lamp hash cache, keyed by the stable source offset (the sin-hash was
