@@ -3569,3 +3569,30 @@ test("changing Saves & Data tabs dismisses the pending all-preferences reset", (
   assert.equal(Boolean(prompt()), false);
   assert.equal(b.reloads(), 0);
 });
+
+test("#14806: a garage file merges; keys the file omits stay on disk", () => {
+  const b = boot({
+    disk: {
+      "apex26.parts.mercedes": JSON.stringify({ wing: 1 }),
+      "apex26.parts.ferrari": JSON.stringify({ wing: 2 }),
+    },
+  });
+  const r = b.loadGarage({
+    format: "apex26-garage-v1",
+    garage: { "parts.mercedes": { wing: 9 } },
+  });
+  assert.equal(r.ok, true);
+  assert.deepEqual(JSON.parse(b.disk.get("apex26.parts.mercedes")), { wing: 9 });
+  assert.deepEqual(
+    JSON.parse(b.disk.get("apex26.parts.ferrari")),
+    { wing: 2 },
+    "a team the file omits is not cleared",
+  );
+});
+
+test("#14806: Saves and Data LOAD GARAGE FILE title does not say replace", () => {
+  const b = bootImportUI();
+  const title = b.dom.byId("pm-garage-load").title;
+  assert.doesNotMatch(title, /Replace/i);
+  assert.match(title, /Only keys in the file are written/);
+});

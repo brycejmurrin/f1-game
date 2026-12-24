@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-24 — PR #<n> (cursor/share-firstlap-garage-wording-14806-d932): #14806 hash-retention and garage merge tests
+
+`(tree) assertPins` 8929 → **8931** (+2). Deliberate raise past the absorb: refused #share= retention and garage merge/title pins (#14806).
+`(tree) assertPinsAll` 11616 → **11619** (+3). Deliberate raise past the absorb: same three tests plus slotted-career returning case.
+`(tree) eagerCodeBytes` 4074996 → **4075063** (+67). Deliberate raise past the absorb: first-lap career slot scan for returning detection.
+Fragment: `ratchets.d/cursor--share-firstlap-garage-wording-14806-d932.json`.
+
 ## 2026-12-24 — PR (cursor/career-backup-null-slots-14609-3a33): #14609 save-file-read null-slot regression pins
 
 `(tree) assertPins` 8925 → **8926** (+1). Deliberate raise past the absorb: regression tests for EXPORT ALL null career rows (#14609).

@@ -477,7 +477,7 @@ test("FirstLap #13579: first-visit detection: an empty store with no link is off
 });
 
 test("FirstLap #13579: returning-player bypass: any progress row or the settled bit shows the normal title", () => {
-  for (const init of [{ onboarded: 3 }, { onboardRaces: 1 }, { pitTaught: 1 }, { "learnMedals.v1": { a: { medal: "gold" } } }, { career: { team: "x" } }, { records: { a: 1 } }, { "ttMedals.v1": { monza: { k: "gold" } } }]) {
+  for (const init of [{ onboarded: 3 }, { onboardRaces: 1 }, { pitTaught: 1 }, { "learnMedals.v1": { a: { medal: "gold" } } }, { career: { team: "x" } }, { "career.driver.0": { flavour: "driver", team: "x" } }, { "career.myteam.2": { flavour: "myteam", team: "y" } }, { records: { a: 1 } }, { "ttMedals.v1": { monza: { k: "gold" } } }]) {
     const h = flHarness(init);
     assert.equal(h.api.verdict, "returning", JSON.stringify(init));
     assert.equal(h.doc.getElementById("first-lap"), null);
@@ -489,6 +489,15 @@ test("FirstLap #13579: returning-player bypass: any progress row or the settled 
   assert.equal(s.doc.getElementById("first-lap"), null);
   // An empty object is no progress.
   assert.equal(flLoad().FirstLap.isReturning(flStore({ records: {} })), false);
+});
+
+test("FirstLap #14806: slotted career saves count as returning (careerSlot is not required)", () => {
+  const ctx = flLoad();
+  const withSlot = { "career.driver.1": { flavour: "driver", team: "haas", money: 1 }, careerSlot: "driver:0" };
+  assert.equal(ctx.FirstLap.isReturning(flStore(withSlot)), true);
+  assert.equal(ctx.FirstLap.decide(flStore(withSlot), { hash: "", search: "" }), "returning");
+  assert.equal(ctx.FirstLap.isReturning(flStore({ careerSlot: "driver:0" })), false, "careerSlot alone is not progress");
+  assert.equal(ctx.FirstLap.decide(flStore({ careerSlot: "myteam:1" }), { hash: "", search: "" }), "offer");
 });
 
 test("FirstLap #13579: challenge-link skip: #ghost= / #share= / ?go= never see START DRIVING", () => {

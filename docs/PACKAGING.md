@@ -32,8 +32,8 @@ music). Single source: `desktop/lib/identity.cjs`. Before changing wrappers,
 export career slots through **CAREER BACKUP** on the slot cards
 (an `apex26-save` v1 file with a career section; old `apex26-career-backup-v1`
 files still import). In **SAVES & DATA**, **SAVE GARAGE FILE** exports
-parts, setups, liveries and your team. **LOAD GARAGE FILE** replaces garage data
-and preserves settings and career saves. Local music has no equivalent export.
+parts, setups, liveries and your team. **LOAD GARAGE FILE** merges garage data from the file; other garage keys stay.
+Settings and career saves are preserved. Local music has no equivalent export.
 
 ### Version
 
@@ -137,8 +137,7 @@ Changing `appId` or `androidScheme` after a player has saves **orphans**
 localStorage and IndexedDB. Tests pin the committed config to the identity
 file. `server.url` must never ship (live-reload). Restore career slots from a
 **CAREER BACKUP** file. Use **SAVES & DATA** → **GARAGE FILE** for parts, setups,
-liveries and team. The garage restore replaces garage data and preserves
-settings and career saves. Local music has no equivalent export.
+liveries and team. The garage restore merges keys from the file; garage data the file omits stays. Settings and career saves are preserved. Local music has no equivalent export.
 
 ### Dev loop
 
