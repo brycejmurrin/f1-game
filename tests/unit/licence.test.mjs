@@ -137,6 +137,22 @@ test("cabinet lists earned badges, medals, and held tier trophies", () => {
   assert.ok(list.snap.rating >= 0 && list.snap.rating <= 99);
 });
 
+test("a drill medalled in several car classes counts once, at its best medal", () => {
+  const { L } = load();
+  const drills = (learnMedals) => host(L.collect(fakeStore(), { learnMedals }).drills);
+  const row = (medal) => ({ medal, best: 1, n: 1 });
+  const f1 = drills({ "charge|classic": row("gold") });
+  assert.deepEqual(f1, { gold: 1, silver: 0, bronze: 0, n: 1, mastered: 0, points: 3 });
+  assert.deepEqual(drills({
+    "charge|classic@F2": row("bronze"), "charge|classic": row("silver"),
+    "charge|classic@F3": row("gold"), "charge|classic@GT": row(null),
+  }), f1, "class rows fold into the best medal, whatever their order");
+  assert.deepEqual(drills({ "tyre|soft@F2": row("silver"), "tyre|soft@F3": row("bronze") }),
+    { gold: 0, silver: 1, bronze: 0, n: 1, mastered: 0, points: 2 }, "no F1 row needed");
+  assert.deepEqual(drills({ "charge|classic": row("gold"), "charge|sprint": row("silver"), "tyre|classic": row("bronze") }),
+    { gold: 1, silver: 1, bronze: 1, n: 3, mastered: 0, points: 6 }, "variants and drills stay separate");
+});
+
 test("SaveMigrate.migrateLicence fills a missing or corrupt blob and keeps valid stamps", () => {
   const { L, SM, store } = load();
   assert.deepEqual(host(SM.migrateLicence(null)), { v: 1, stamped: {} });
