@@ -701,6 +701,11 @@
       "presentation": "native",
       "preserve": "Library: OWNER_ONLY_LABELS, bodyRefusal / labelRefusal, withFooter, parseArgs, sessionOwner for the PR write CLIs; no CLI output"
     },
+    "tools/ci/codex-admission.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the written launch's row, the refusal line verbatim, the UNKNOWN line with its --txn command, status rows and notes then = codex-admission status: N open at <tip>, --json whole; exit 0, 1 refused, 3 git error or unknown outcome"
+    },
     "tools/ci/codex-launch.mjs": {
       "action": "keep-native",
       "presentation": "native",

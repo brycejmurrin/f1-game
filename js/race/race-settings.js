@@ -204,6 +204,23 @@ const RaceSettings = (function () {
     if (typeof DamageHandling !== "undefined") DamageHandling.fromStore(store);   // #1578: the stored DAMAGE choice, default DISPLAY
     const isTimeTrial = () => G.session === "tt";
     const isChampionship = () => G.flow === "season" || G.flow === "career";
+    // The driven order a reload left on the championship's save, by quali-model.js restoreFromSeason()'s stamps.
+    // qualiResults() cannot read it from a fresh boot: it matches the order to G.cars, empty until a session builds
+    // them (#14640). startRace() builds them, grids from that order, and opens qualifying itself if it is refused.
+    const storedQuali = () => {
+      const s = G.season, order = s && s.qualiOrder;
+      if (!isChampionship() || !Array.isArray(order) || !order.some((r) => r && r.t > 0)) return false;
+      const team = Teams.LIST[G.teamIdx], track = Tracks.LIST[G.trackIdx];
+      if (!team || !track) return false;
+      const slot = G.flow === "career" ? Career.slot() : null;
+      const mode = slot ? "career:" + slot.flavour + ":" + slot.i : "season";
+      const seat = GameStore.seasonDriverId(team.id, team.legends ? 0 : G.driverIdx) + "|" + team.id;
+      return (!s.qualiTrack || s.qualiTrack === track.id) && (!s.qualiMode || s.qualiMode === mode) &&
+        (!s.qualiSeat || s.qualiSeat === seat);
+    };
+    // Whether GO opens qualifying: its label and its press read this one answer.
+    const goQualifies = () => !isTimeTrial() && (isChampionship() ? SeasonCal.quali(G.season) : gridFromQuali()) &&
+      !qualiResults() && !storedQuali();
     const sessionLaps = (n) => (SeasonCal.lapsFor ? SeasonCal.lapsFor(n, G.season) : n);   // what the green runs: a sprint divides (#6341)
     // gridFromQuali is game.js's own predicate (deps), the one startRace() reads: a copy here dropped the
     // real-race check, so GO on a Data Hub JUMP IN opened #quali when startRace() would not (#6545 D1).
@@ -257,8 +274,7 @@ const RaceSettings = (function () {
           "DISPLAY shows damage on the HUD only. HANDLING: a broken wing or floor costs your car grip in fast corners, until a pit stop repairs it.",
           "damage mode");
       }
-      const qualifies = !isTimeTrial() && !qualiResults() &&
-        (isChampionship() ? SeasonCal.quali(G.season) : gridFromQuali());
+      const qualifies = goQualifies();
       const qName = isChampionship() && SeasonCal.qualiLabel ? SeasonCal.qualiLabel(G.season) : "QUALIFYING";
       const practice = typeof UiExperience !== "undefined" && UiExperience.isPracticePick && UiExperience.isPracticePick();
       wireRaceSettings();
@@ -875,8 +891,7 @@ const RaceSettings = (function () {
         // cinematic between two menus is a wait, not an arrival. Only the route
         // that ends on a grid earns the loading screen — and it is the route that
         // pays ~1.1 s of synchronous track build, which the screen covers.
-        if ((isChampionship() && SeasonCal.quali(G.season) && !qualiResults()) ||
-            (!isChampionship() && gridFromQuali() && !qualiResults())) { dismissSheet(); openQuali(); }
+        if (goQualifies()) { dismissSheet(); openQuali(); }
         else if (raceIntro) {
           // As every other raceIntro caller does: it hides the title first, so a throw here left no screen at all.
           try { raceIntro(startRace, sheet, $("rs-go")); } catch (e) { Log.warn("game", "pre-race screen failed — starting straight away", e); dismissSheet(); startRace(); }

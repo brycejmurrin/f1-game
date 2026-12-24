@@ -14,6 +14,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { selectPrunable, applyPreset, PRESETS, parseRefs, parseHeads, archiveRefs, migrateTagRefs, landedRefs, archiveFallback, DEPLOY } from "../../tools/ci/prune-branches.mjs";
+import { LEDGER_BRANCH } from "../../tools/ci/codex-admission.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -33,6 +34,13 @@ test("only merged, quiet branches with no open PR are pruned; everything else sa
     "m-new": "recent", "m-pr": "open PR", unmerged: "not merged", [DEPLOY]: "deploy branch", main: "default branch",
     "gh-pages": "protected name", "keep-me": "--keep",
   });
+});
+
+test("the Codex admission ledger stays, also under an opt-in no-history prune", () => {
+  const { prune, kept } = selectPrunable([b(LEDGER_BRANCH, 90), b("orphan", 90)], { minAgeDays: 1, now: NOW, isMerged: () => false,
+    verdicts: new Map([[LEDGER_BRANCH, "no-history"], ["orphan", "no-history"]]), allow: new Set(["absorbed", "no-history"]) });
+  assert.deepEqual(prune, ["orphan"]);
+  assert.deepEqual(kept, [{ name: LEDGER_BRANCH, why: "protected name" }]);
 });
 
 test("a squash-merged branch goes only while its tip IS the merged PR's head", () => {

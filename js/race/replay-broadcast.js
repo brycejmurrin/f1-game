@@ -34,7 +34,7 @@ const ReplayBroadcast = (function () {
     let r = _rows[i];
     if (!r) {
       r = { pos: 0, num: 0, code: null, lap: 0, gap: null, interval: null, down: 0,
-            tyre: null, pit: false, out: false, missingFootage: false, fastest: false, grid: null };
+            tyre: null, pit: false, out: false, missingFootage: false, fastest: false, finished: false, grid: null };
       _rows[i] = r;
     }
     return r;
@@ -55,6 +55,26 @@ const ReplayBroadcast = (function () {
     for (let j = 1; j <= n; j++) { const c = crossAt(d, j); if (c == null || c > T) break; k = j; at = c; }
     slot.k = k; slot.at = at;
     return slot;
+  }
+  /** The chequered flag: the first full-distance crossing by any car, or Infinity while the timing has none. */
+  function flagAt(script) {
+    let t = Infinity;
+    for (const d of script.drivers || []) { const c = script.laps > 0 && !d.dns ? crossAt(d, script.laps) : null; if (c != null && c < t) t = c; }
+    return t;
+  }
+  /** Driver d has taken the flag by T: the line at the end of its last classified lap, once the flag is out. */
+  function flagged(d, T, flag) {
+    if (T < flag || !(d.lapsDone > 0)) return false;
+    const c = crossAt(d, d.lapsDone);
+    return c != null && T >= c;
+  }
+  /** Neighbours past the flag trade places into the published result (a penalty, a photo finish), a disqualified
+   *  car below them. A car still racing holds its slot and nobody trades across it, so none jumps it early. */
+  function resultOrder(list) {
+    const rank = (s) => !s.d.dsq && s.d.pos > 0 ? s.d.pos : Infinity;
+    for (let i = 0; i < list.length; i++) if (list[i].done) {
+      for (let j = i + 1; j < list.length && list[j].done; j++) if (rank(list[j]) < rank(list[i])) { const s = list[i]; list[i] = list[j]; list[j] = s; }
+    }
   }
   function compoundAt(d, lap) {
     let c = null;
@@ -79,11 +99,12 @@ const ReplayBroadcast = (function () {
     return d && d.code ? String(d.code) : null;
   }
   /** The tower rows at race time T. Footage availability is a display cue.
-   *  Timing orders the running field by laps and crossings, with published retirements last.
+   *  Timing orders the running field by laps and crossings, with published retirements last;
+   *  cars past the chequered flag stand in the published result's order.
    *  Returns a module-owned pooled array (mutated on the next differing sample). */
   function towerAt(script, T, missingFootage) {
     let nLead = 0, nStop = 0, h = 2166136261 >>> 0;
-    const drivers = script.drivers || [];
+    const drivers = script.drivers || [], flag = flagAt(script);
     for (let i = 0; i < drivers.length; i++) {
       const d = drivers[i];
       if (d.dns) continue;
@@ -94,6 +115,7 @@ const ReplayBroadcast = (function () {
       s.d = d;
       s.missingFootage = !gone && !!missingFootage?.(d.num);
       doneByInto(d, T, s);
+      s.done = !gone && flagged(d, T, flag);
       const pit = inPit(d, T);
       const tyre = compoundAt(d, Math.max(1, s.k + 1));
       s._pit = pit; s._tyre = tyre; // carry into row fill (avoids a second inPit/compoundAt)
@@ -101,7 +123,7 @@ const ReplayBroadcast = (function () {
       h = _mix(h, s.k);
       h = _mix(h, s.at == null ? -1 : (s.at * 1000) | 0);
       h = _mix(h, gone ? 1 : s.missingFootage ? 2 : 0);
-      h = _mix(h, pit ? 1 : 0);
+      h = _mix(h, (pit ? 1 : 0) | (s.done ? 2 : 0));
       h = _mix(h, tyre ? tyre.charCodeAt(0) : 0);
     }
     const fast = fastestAt(script, T);
@@ -114,6 +136,7 @@ const ReplayBroadcast = (function () {
     }
     // Before the first crossing the grid is the order.
     _lead.sort((a, b) => (b.k - a.k) || (a.k ? a.at - b.at : (a.d.grid || 99) - (b.d.grid || 99)));
+    resultOrder(_lead);
     _stopped.sort((a, b) => (b.k - a.k) || ((b.at || 0) - (a.at || 0)));
     const L = _lead[0];
     let n = 0;
@@ -132,6 +155,7 @@ const ReplayBroadcast = (function () {
       row.gap = gap; row.interval = interval; row.down = down;
       row.tyre = r._tyre; row.pit = !!r._pit; row.out = false; row.fastest = fast === r.d.num;
       row.missingFootage = r.missingFootage;
+      row.finished = r.done && !r.d.dsq && r.d.pos > 0;
       row.grid = r.d.grid || null;
     }
     for (let i = 0; i < nStop; i++) {
@@ -140,7 +164,7 @@ const ReplayBroadcast = (function () {
       row.pos = nLead + i + 1; row.num = r.d.num; row.code = r.d.code; row.lap = r.k;
       row.gap = null; row.interval = null; row.down = 0;
       row.tyre = null; row.pit = false; row.out = true; row.fastest = fast === r.d.num;
-      row.missingFootage = false;
+      row.missingFootage = false; row.finished = false;
       row.grid = r.d.grid || null;
     }
     _rows.length = n;
@@ -149,8 +173,8 @@ const ReplayBroadcast = (function () {
   }
   function fmtGap(r, mode, profile) {
     if (r.out) return "OUT";
+    if (r.finished) return "FIN";   // before NO FEED: a finisher's positions may end soon after the line
     if (r.missingFootage) return "NO FEED";
-    if (r.finished) return "FIN";
     if (r.pit) return "PIT";
     if (r.pos === 1) return mode === "interval" ? "INTERVAL" : "LEADER";
     if (r.down) return "+" + r.down + " LAP" + (r.down > 1 ? "S" : "");

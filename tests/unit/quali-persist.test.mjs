@@ -690,25 +690,33 @@ test("reopening QUALIFYING after quit-to-menu and a reload shows the driven grid
   } finally { g.close(); }
 });
 
-// #14610: the real reload is a second boot on the same storage. `cars` is empty there, so RACE SETTINGS still
-// offers qualifying; the sheet must then open as done, with TO THE GRID, and the race grid from the driven order.
+// #14610: the real reload is a second boot on the same storage, where `cars` is empty. A route that opens the sheet
+// there (NEXT ROUND, RACE AGAIN) must open it as done, with TO THE GRID, and the race grids from the driven order.
+// RACE SETTINGS' GO goes straight to that race: race-settings-go-restored-quali.test.mjs (#14640).
 for (const mode of ["season", "career"]) test(`a driven ${mode} qualifying reaches the grid after a real reload`, async () => {
   const { createGame, settle } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
   const boot = async (storage) => {
-    let model = null;
+    let model = null, rsDeps = null;
     // Raw strings, after the harness's own pins: the second boot reads exactly what the first one stored.
     const onSandbox = (sandbox) => { for (const [k, v] of storage) sandbox.localStorage.setItem(k, v); };
     const g = await createGame({ carMeshes: false, onSandbox, onEval(f, ctx) {
+      if (f === "js/race/race-settings.js") {
+        const rs = ctx.RaceSettings;
+        ctx.RaceSettings = Object.freeze(Object.assign({}, rs, { create(G, deps) { rsDeps = deps; return rs.create(G, deps); } }));
+      }
       if (f !== "js/race/quali-model.js") return;
       const mod = ctx.Quali;
       ctx.Quali = Object.freeze(Object.assign({}, mod, { create() { return (model = mod.create.apply(this, arguments)); } }));
     } });
-    return { g, G: g.G, $: (id) => g.sandbox.document.getElementById(id), model: () => model };
+    return { g, G: g.G, $: (id) => g.sandbox.document.getElementById(id), model: () => model, openQuali: () => rsDeps.openQuali() };
   };
-  const toSheet = async ({ G, $ }) => {
-    G.openRaceSettings("select");
-    assert.notEqual($("rs-go").textContent, "START RACE", "GO opens qualifying");
-    $("rs-go").onclick();
+  const toSheet = async ({ G, $, openQuali }, open) => {
+    if (open) openQuali();
+    else {
+      G.openRaceSettings("select");
+      assert.notEqual($("rs-go").textContent, "START RACE", "GO opens qualifying");
+      $("rs-go").onclick();
+    }
     assert.ok(await settle(() => G.session === "quali" && !$("quali").hidden, 8000), "the sheet opened");
   };
   let saved, driven;
@@ -750,7 +758,7 @@ for (const mode of ["season", "career"]) test(`a driven ${mode} qualifying reach
       G.flow = "season"; G.session = "race"; G.season = S.load(); G.trackIdx = S.trackIndex(0);
     }
     G.raceLaps = 3;
-    await toSheet(b);
+    await toSheet(b, true);
     assert.ok($("quali").classList.contains("q-done"), "the session is already run");
     assert.equal($("q-back").textContent, "MENU");
     assert.equal($("q-go").dataset.startPosition, "1", "TO THE GRID names the driven slot");

@@ -233,6 +233,36 @@ test("a pre-sync snapshot is held and delivered once the clock lands", () => {
   assert.deepEqual(got[0].cars, []);
 });
 
+test("pre-sync held state keeps the newest tick, not the last packet (#14660)", () => {
+  const p = pair({ latency: 20 });
+  const got = [];
+  p.b.onSnapshot((pkt) => got.push(pkt));
+  const snap = (tick) => NetSnapshot.encodeSnapshot(tick, []);
+  p.a.sendState(snap(5000));
+  p.a.sendState(snap(1000));
+  p.advance(30);
+  assert.equal(p.b.synced(), false);
+  p.advance(1000);
+  assert.ok(p.b.synced());
+  assert.equal(got[0].tick, 5000, "the held replay is the newest tick, not the last packet");
+});
+
+test("a far-future pre-sync tick does not block a later plausible snapshot (#14660)", () => {
+  const p = pair({ latency: 20 });
+  const got = [];
+  p.b.onSnapshot((pkt) => got.push(pkt));
+  const snap = (tick) => NetSnapshot.encodeSnapshot(tick, []);
+  const far = 80000;
+  const good = 1200;
+  p.a.sendState(snap(far));
+  p.a.sendState(snap(good));
+  p.advance(30);
+  assert.equal(p.b.synced(), false);
+  p.advance(1000);
+  assert.ok(p.b.synced());
+  assert.equal(got[0].tick, good, "a later tick displaces a far-future held snapshot");
+});
+
 test("a truncated pre-sync frame does not replace a held snapshot", () => {
   // Before the fix, any STATE bytes (including a 4-byte stub decode fails on)
   // overwrote heldState; the first PONG then flushed garbage and lost the good pose.
