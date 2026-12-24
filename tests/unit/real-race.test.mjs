@@ -168,8 +168,8 @@ test("the real strategy becomes the pit plan the pit lane executes, at full and 
   const str = script.drivers.find((d) => d.num === 18);
   assert.ok(Math.abs(R.dnfAtFor(str, 51) - 7.5 / 51) < 1e-9);
   assert.equal(R.dnfAtFor(rus, 51), null, "a finisher never retires");
-  assert.deepEqual(host(R.cautionsFor(script, 51)), [{ level: 3, from: 31, to: 35, realTo: 35, cause: "SAFETY CAR", done: false }, { level: 3, from: 36, to: 38, realTo: 38, cause: "SAFETY CAR", done: false }]);
-  assert.deepEqual(host(R.cautionsFor(script, 10)), [{ level: 3, from: 6, to: 7, realTo: 35, cause: "SAFETY CAR", done: false }, { level: 3, from: 7, to: 7, realTo: 38, cause: "SAFETY CAR", done: false }]);
+  assert.deepEqual(host(R.cautionsFor(script, 51)), [{ level: 3, from: 31, to: 35, realFrom: 31, realTo: 35, cause: "SAFETY CAR", done: false }, { level: 3, from: 36, to: 38, realFrom: 36, realTo: 38, cause: "SAFETY CAR", done: false }]);
+  assert.deepEqual(host(R.cautionsFor(script, 10)), [{ level: 3, from: 6, to: 7, realFrom: 31, realTo: 35, cause: "SAFETY CAR", done: false }, { level: 3, from: 7, to: 7, realFrom: 36, realTo: 38, cause: "SAFETY CAR", done: false }]);
 });
 
 test("every 2026 driver takes a roster seat by code; a stranger takes a free seat of their team", () => {
@@ -429,6 +429,34 @@ test("a JUMP IN never flies a caution that ended before the joining lap, and fli
   }
 });
 
+test("a JUMP IN holds a later caution that shares the join sim lap until the next sim lap", () => {
+  const { R, script, Teams, ctx } = load();
+  vm.runInContext("var RealReplay = { create: () => null, fmtLap: (t) => String(t) };", ctx);   // tickFeed reads RealReplay.fmtLap when the leader reaches the fastest-lap window
+  const red = { ...script, cautions: [{ level: 4, from: 42, to: 42, cause: "RED FLAG" }] };
+  const flags = (src, startLap, laps) => {
+    const cars = makeCars(Teams, "ferrari:0");
+    const { G, calls } = makeG(Teams, cars);
+    const rr = R.create(G);
+    rr.stage(src, { seat: "LEC", startLap, laps });
+    G.state = "count"; rr.update(1 / 60); G.state = "race"; rr.update(1 / 60); rr.update(1 / 60);
+    return { G, rr, cars, calls, atJoin: host(calls.filter((c) => c[0] === "hold" || c[0] === "apply").map((c) => [c[0], c[1]])) };
+  };
+  const held = flags(red, 40, 5);
+  assert.deepEqual(held.atJoin, [], "join lap 40 of 51 over 5 laps: the red flag on lap 42 does not fly at the join");
+  for (const c of held.cars) if (!c.retired) c.lap = 5;
+  held.rr.update(1 / 60);
+  assert.deepEqual(host(held.calls.filter((c) => c[0] === "hold" || c[0] === "apply").map((c) => [c[0], c[1]])), [["apply", 4]], "the delayed red flag flies on the next sim lap");
+  const running = { ...script, cautions: [{ level: 4, from: 40, to: 42, cause: "RED FLAG" }] };
+  assert.deepEqual(flags(running, 40, 5).atJoin, [["apply", 4]], "a red already running at the join still applies at once");
+  const last = { ...script, cautions: [{ level: 4, from: 48, to: 48, cause: "RED FLAG" }] };
+  const onLast = flags(last, 46, 5);
+  assert.deepEqual(onLast.atJoin, [], "joining the last sim lap: a later red on that sim lap does not fly");
+  onLast.rr.update(1 / 60);
+  assert.deepEqual(host(onLast.calls.filter((c) => c[0] === "hold" || c[0] === "apply").map((c) => [c[0], c[1]])), [], "on the last sim lap the delayed caution never flies");
+  assert.deepEqual(flags(red, 40, 51).atJoin, [], "at 51 laps, join 40 with a red on 42 still flies no caution at the join");
+  assert.deepEqual(flags(red, 42, 51).atJoin, [["apply", 4]], "at 51 laps, joining on the red-flag lap still flies it");
+});
+
 test("joining the last lap, a finisher two laps down shows the whole laps down at the join", () => {
   const { R, script } = load();
   const s = host(script), per = s.drivers.find((d) => d.code === "PER");
@@ -436,6 +464,7 @@ test("joining the last lap, a finisher two laps down shows the whole laps down a
   const read = R.situation(s, 51, "PER");
   assert.equal(read.you.running, true, "two laps down is still running on the last lap");
   assert.equal(read.you.gap.lapsDown, 2, "leader has completed 50, the car 48: two whole laps down at the join");
+  assert.ok(read.you.pos > 1, "two laps down is not the leader");
 });
 
 test("a lapped finisher's row ends at its own last lap for the board, and runs on for the sim", () => {
@@ -635,6 +664,32 @@ test("rain that stops before the arc has turned the sky re-targets the arc back 
   G.weatherArc = { from: "dry", to: "rain", t: 5, dur: 60 };   // the arc is live, the sky still "dry"
   leader.lap = 21; rr.update(1 / 60);
   assert.deepEqual(arcs(), [["dry", "rain"], ["dry", "dry"]], "the switch back reaches WeatherArc as a re-target");
+});
+
+test("a JUMP IN keeps the join lap's weather until the sim lap advances", () => {
+  const { R, script, Teams, ctx } = load();
+  vm.runInContext("var RealReplay = { create: () => null, fmtLap: (t) => String(t) };", ctx);   // tickFeed reads RealReplay.fmtLap when the leader reaches the fastest-lap window
+  const join = (src, startLap, laps) => {
+    const cars = makeCars(Teams);
+    const { G, calls } = makeG(Teams, cars);
+    const rr = R.create(G);
+    rr.stage(src, { seat: "RUS", startLap, laps });
+    G.state = "count"; rr.update(1 / 60); G.state = "race"; rr.update(1 / 60); rr.update(1 / 60);
+    return { G, rr, cars, calls, arcs: () => calls.filter((c) => c[0] === "arc").map((c) => c.slice(1, 3)) };
+  };
+  const rainFrom41 = { ...script, rain: new Array(52).fill(false) };
+  for (let n = 41; n <= 51; n++) rainFrom41.rain[n] = true;
+  const dryJoin = join(rainFrom41, 40, 5);
+  assert.equal(dryJoin.G.raceWeather, "dry", "join lap 40 is still dry");
+  assert.deepEqual(dryJoin.arcs(), [], "5 laps, join 40, rain from 41: dry at the join");
+  for (const c of dryJoin.cars) if (!c.retired) c.lap = 5;
+  dryJoin.rr.update(1 / 60);
+  assert.deepEqual(dryJoin.arcs(), [["dry", "rain"]], "once the sim lap advances, the rain that started after the join turns the sky");
+  const rainUntil43 = { ...script, rain: new Array(52).fill(false) };
+  for (let n = 1; n <= 43; n++) rainUntil43.rain[n] = true;
+  const afterRain = join(rainUntil43, 44, 5);
+  assert.equal(afterRain.G.raceWeather, "dry", "join lap 44 is dry after the rain ended on 43");
+  assert.deepEqual(afterRain.arcs(), [], "join 44, rain over on 43: stays dry");
 });
 
 test("the review's fixes: a filled cum row, a DSQ that saw the flag, the kept stops, the fuel lap, a done window, one stint log", () => {

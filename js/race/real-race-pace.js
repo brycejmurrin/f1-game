@@ -145,16 +145,17 @@ const RealRacePace = (function () {
   }
 
   /** Safety-car / VSC / red windows on the sim's lap axis (leader's lap, inclusive).
-   *  `realTo` keeps the real end lap: condensed, several real laps share one sim lap. */
+   *  `realFrom` / `realTo` keep the real start and end laps: condensed, several real laps share one sim lap. */
   function cautionsFor(script, simLaps) {
     const realLaps = script.laps | 0;
     const out = [];
     for (const w of script.cautions || []) {
       if (!w || !(w.level >= 2)) continue;
-      const from = simLapFor(w.from, simLaps, realLaps);
+      const realFrom = w.from;
+      const from = simLapFor(realFrom, simLaps, realLaps);
       const realTo = w.to != null ? w.to : w.from;
       const to = Math.max(from, simLapFor(realTo, simLaps, realLaps));
-      out.push({ level: Math.min(4, w.level | 0), from, to, realTo, cause: w.cause || (w.level >= 4 ? "RED FLAG" : w.level === 3 ? "SAFETY CAR" : "VSC"), done: false });
+      out.push({ level: Math.min(4, w.level | 0), from, to, realFrom, realTo, cause: w.cause || (w.level >= 4 ? "RED FLAG" : w.level === 3 ? "SAFETY CAR" : "VSC"), done: false });
     }
     return out;
   }
@@ -218,16 +219,16 @@ const RealRacePace = (function () {
       lapped.sort((a, b) => rawDoneAt(b, k) - rawDoneAt(a, k) || (raw[a.num] || [0])[rawDoneAt(a, k)] - (raw[b.num] || [0])[rawDoneAt(b, k)]);
       return leadLap.concat(lapped);
     };
-      const board = orderAt(done);
-      const lead = board[0] || null;
-      const t0 = lead ? rowOf(lead)[done] : 0;
-      const lapT = lead && done >= 1 ? rowOf(lead)[done] - rowOf(lead)[done - 1] : 0;
-      // A gap in seconds, or whole laps down at the join once the unfilled row is short of the leader.
-      const gapOf = (d) => {
-        const g = rowOf(d)[Math.min(done, rowOf(d).length - 1)] - t0;
-        if (!d.dnf && !d.dns && rawDoneAt(d, done) < done) return { s: +g.toFixed(1), lapsDown: done - rawDoneAt(d, done) };
-        return lapT > 0 && g >= lapT ? { s: +g.toFixed(1), lapsDown: Math.floor(g / lapT) } : { s: +g.toFixed(1), lapsDown: 0 };
-      };
+    const board = orderAt(done);
+    const lead = board[0] || null;
+    const t0 = lead ? rowOf(lead)[done] : 0;
+    const lapT = lead && done >= 1 ? rowOf(lead)[done] - rowOf(lead)[done - 1] : 0;
+    // A gap in seconds, or whole laps down at the join once the unfilled row is short of the leader.
+    const gapOf = (d) => {
+      const g = rowOf(d)[Math.min(done, rowOf(d).length - 1)] - t0;
+      if (!d.dnf && !d.dns && rawDoneAt(d, done) < done) return { s: +g.toFixed(1), lapsDown: done - rawDoneAt(d, done) };
+      return lapT > 0 && g >= lapT ? { s: +g.toFixed(1), lapsDown: Math.floor(g / lapT) } : { s: +g.toFixed(1), lapsDown: 0 };
+    };
     out.leader = lead ? who(lead) : null;
     out.top = board.slice(0, 3).map((d, i) => Object.assign(who(d), { pos: i + 1, gap: gapOf(d) }));
     out.running = board.length;
