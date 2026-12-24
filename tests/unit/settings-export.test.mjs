@@ -2238,6 +2238,7 @@ test("PROTECT LOCAL SAVES: the pressed button keeps focus while asking and once 
   focused();
   assert.equal(button.textContent, "LOCAL SAVES PROTECTED");
   assert.equal(button.getAttribute("aria-disabled"), "true");
+  assert.equal(button.style.cursor, "default", "granted is final, not in progress");
   button.click();
   assert.equal(requests, 2, "nothing left to ask once protected");
 });
@@ -2249,7 +2250,9 @@ test("unsupported and rejected persistence APIs retain an actionable backup remi
   const broken = protectionUI({ persisted() { throw Error("blocked"); }, persist() { throw Error("blocked"); } });
   await Promise.resolve();
   assert.equal(broken.button.disabled, false);
+  assert.equal(broken.button.getAttribute("aria-disabled"), null, "a failed check leaves the button usable");
   broken.button.click(); await Promise.resolve();
+  assert.equal(broken.button.getAttribute("aria-disabled"), null);
   assert.match(broken.status.textContent, /could not be confirmed/);
   assert.match(broken.status.textContent, /separate backup/);
 });

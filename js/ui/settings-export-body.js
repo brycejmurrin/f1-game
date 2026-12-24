@@ -1318,6 +1318,7 @@ function create(G) {
         const protectedSaves = await (request ? storage.persist() : storage.persisted());
         if (current !== revision) return;
         SaveFileUI.setBusy(protection, protectedSaves);   // a grant leaves nothing to press, but native disabled drops focus (#14856)
+        protection.style.cursor = protectedSaves ? "default" : "";   // granted is final, not in progress
         protection.textContent = protectedSaves ? "LOCAL SAVES PROTECTED" : "PROTECT LOCAL SAVES";
         status.textContent = protectedSaves
           ? "Browser storage protection is enabled. Clearing site data still removes saves. Save a career file for a separate backup."
