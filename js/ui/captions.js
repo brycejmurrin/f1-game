@@ -68,7 +68,7 @@ const Captions = (function () {
   }
 
   function stripVisible() {
-    return mode === "on" || mode === "spoken";
+    return mode !== "off";
   }
   // SPOKEN ONLY (#5946): only a line the source voiced (`heard`), never with SOUND off or VOICE VOLUME 0.
   function captioned(heard) {
@@ -95,6 +95,10 @@ const Captions = (function () {
       if (el) el.hidden = true;
       return;
     }
+    // Pixels only: a live region filled while hidden is not announced, so onSpotter
+    // speaks through LiveRegion and the strip stays out of the tree (never read twice).
+    el.setAttribute("aria-hidden", "true");
+    el.setAttribute("aria-live", "off");
     const w = el.querySelector(".cap-who");
     const t = el.querySelector(".cap-text");
     const chev = el.querySelector(".cap-side");
@@ -105,7 +109,6 @@ const Captions = (function () {
       chev.hidden = !side;
     }
     el.hidden = !(text && String(text).trim());
-    el.setAttribute("aria-hidden", el.hidden ? "true" : "false");
     if (!el.hidden && typeof setTimeout === "function") {
       stripTimer = setTimeout(() => { stripTimer = 0; paintStrip("", ""); }, STRIP_HOLD_MS);
     }
@@ -120,7 +123,7 @@ const Captions = (function () {
   function paintLoading(who, text) {
     const el = byId("ld-caption");
     if (!el) return;
-    if (!stripVisible() || mode === "off" || !text) {
+    if (!stripVisible() || !text) {
       el.hidden = true;
       return;
     }
@@ -140,7 +143,7 @@ const Captions = (function () {
   /** The caption is the loading card's tallest late arrival: the card re-fits
    *  the window around it (LoadingScreen.fitCard, UI scaling contract gap 22). */
   function refitCard() {
-    if (typeof LoadingScreen !== "undefined" && LoadingScreen && typeof LoadingScreen.fitCard === "function") LoadingScreen.fitCard(byId);
+    if (typeof LoadingScreen !== "undefined") LoadingScreen.fitCard(byId);
   }
 
   function applyDom() {
@@ -166,6 +169,8 @@ const Captions = (function () {
     const who = WHO.spotter;
     push({ who, text, kind: "spotter" });
     paintStrip(who, text, spotterSide(key));
+    // "hud": a call is state, so a newer one replaces it and a late one is dropped.
+    LiveRegion.say(who + ": " + text, "hud");
   }
 
   function onAnnouncerLine(text, heard) {
