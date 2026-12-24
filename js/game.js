@@ -3415,7 +3415,7 @@ const G = {
   // Debug teleports can run while a headless/SwiftShader frame is starved.
   // Let apex.js synchronise its observable HUD state without waiting for rAF.
   refreshHud: (...a) => updateHud(...a),   // const initialised below — defer
-  resetRaceDraft: () => raceSettings.resetDraft(),
+  resetRaceDraft: (stage) => raceSettings.resetDraft(stage && restoreFreePlaySelection),
   // The lobby's buttons ask for TILT permission inside their own click: a
   // friend race starts from the network, with no gesture to ask in.
   enableTilt: () => enableTilt(),

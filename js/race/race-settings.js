@@ -774,7 +774,11 @@ const RaceSettings = (function () {
 
     // Another writer staged laps/weather/time of day (a room's host, the Daily):
     // the next open re-stages rather than keep them as this track's draft.
-    function resetDraft() { draftKey = ""; }
+    // TEST HERE (#14741) skips the picker, so `restoreSeat` also seats and stages it here; the next sheet still re-stages.
+    function resetDraft(restoreSeat) {
+      draftKey = "";
+      if (restoreSeat) { restoreSeat(); stageDraft(); draftKey = ""; }
+    }
     function setNetRoom(on) {
       if (netRoom !== !!on) resetDraft();
       netRoom = !!on;

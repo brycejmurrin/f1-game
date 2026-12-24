@@ -788,8 +788,10 @@ interface GameCtx {
   readonly refreshHud: (force?: boolean) => void;
 
   // ── The waiting room reuses the real menus (raceSettings / qualiNet reach NetLobby.create directly, #6496) ─
-  /** Forget RACE SETTINGS' per-track draft: another writer (the Daily) staged laps/weather/time of day. */
-  readonly resetRaceDraft: () => void;
+  /** Forget RACE SETTINGS' per-track draft: another writer (the Daily) staged laps/weather/time of day.
+   *  `stage` (the designer's TEST HERE, no picker on the way) also restores the stored free-play team, driver
+   *  and trackIdx, and stages the current flow/session's own laps and conditions. */
+  readonly resetRaceDraft: (stage?: boolean) => void;
   /** Ask for motion permission (iOS) and attach tilt, inside a click. */
   readonly enableTilt: () => void;
   readonly getSteerMode: () => string;
