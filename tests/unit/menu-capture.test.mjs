@@ -100,17 +100,18 @@ const RACE_HUD_IDS = ["racehud-yellow", "racehud-vsc", "racehud-sc", "racehud-re
 const FINISH_ROOTS = { "racehud-retired": "#retired-card", "ceremony-cooldown": "#ceremony-cooldown", "ceremony-parc": "#ceremony-parc",
   "ceremony-podium": "#ceremony-podium" };
 const FINISH_IDS = Object.keys(FINISH_ROOTS);
+const TT_IDS = ["racehud-pit-box", "pause-tt"];   // each builds its own Time Trial (#14742)
 
 test("race screens sort after every menu screen, and the race-starters carry the flag (#11493 m3)", () => {
   const ordered = orderScreens(SCREENS);
   const firstRace = ordered.findIndex((s) => s.race);
   assert.ok(firstRace > 0);
   assert.ok(ordered.slice(firstRace).every((s) => s.race), "no menu screen after a race screen");
-  for (const id of ["pause", "standings", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
+  for (const id of ["pause", "pause-replay", "standings", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
     "hudtouch", "hudbuttons", "hudmanual", "settingspractice", "settingsstrategy", "settingsreview", "racehud-campicker"]) {
     assert.equal(SCREENS.find((s) => s.id === id)?.race, "live", id);
   }
-  for (const id of [...RACE_HUD_IDS, ...FINISH_IDS, "results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
+  for (const id of [...RACE_HUD_IDS, ...TT_IDS, ...FINISH_IDS, "results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
   // A screen that builds a race goes through enterMonza and carries `live` or `tail`; none calls __apex.race itself.
   for (const s of SCREENS) {
     assert.ok(!String(s.open).includes("__apex.race("), `${s.id} calls __apex.race directly: use enterMonza`);
@@ -147,12 +148,12 @@ test("orderScreens groups the live race cells and runs the results tail last (#1
   assert.ok(kinds.slice(0, firstLive).every((k) => k === "survey"), kinds.join(","));
   assert.ok(kinds.slice(firstLive, firstTail).every((k) => k === "live"), kinds.join(","));
   assert.ok(kinds.slice(firstTail).every((k) => k === "tail"), kinds.join(","));
-  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, ...FINISH_IDS, "results", "resultsseason"]);
+  assert.deepEqual(ordered.slice(firstTail).map((s) => s.id), [...RACE_HUD_IDS, "racehud-pit-box", ...FINISH_IDS, "results", "pause-tt", "resultsseason"]);
 });
 
 // A stub page that answers every call the race cells make and counts Monza builds.
 function stubRacePage() {
-  const st = { live: false, builds: 0, titleResets: 0, layerCloses: 0 };
+  const st = { live: false, builds: 0, ttBuilds: 0, titleResets: 0, layerCloses: 0 };
   const page = {
     st,
     async evaluate(fn, arg) {
@@ -162,6 +163,9 @@ function stubRacePage() {
       if (fn.name === "resetOverlays") { st.live = false; st.titleResets++; return { ok: true, closed: [], stuck: [], fallbackIds: [] }; }
       if (fn.name === "titleUsable") return true;
       if (src.includes("__apex.race(")) { st.builds++; st.live = true; return undefined; }
+      if (src.includes("__apex.tt(")) { st.ttBuilds++; st.live = true; return undefined; }
+      if (fn.name === "pressControl") return true;
+      if (fn.name === "driveIntoBox") return "box";
       if (src.includes("finishRace")) { st.live = false; return undefined; }
       if (src.includes("matchMedia")) return false;
       return undefined;
@@ -186,6 +190,7 @@ test("a sweep builds Monza once for the live group, then once per results tail c
   }
   // Before #13769: 11 builds (every live cell, results and resultsseason).
   assert.equal(page.st.builds, 3 + RACE_HUD_IDS.length + FINISH_IDS.length, "one shared live build, plus a fresh race for each racehud-* and ceremony-* tail cell, results and resultsseason");
+  assert.equal(page.st.ttBuilds, TT_IDS.length, "one Time Trial per TT cell");
   const live = orderScreens(SCREENS).filter((s) => s.race === "live").map((s) => s.id);
   assert.deepEqual(reused, live.slice(1), "every live cell after the first reuses the race; no tail cell does");
 });
@@ -317,6 +322,28 @@ test("closeRaceLayers shuts an open CAM picker, or refuses the reuse (#14311)", 
       else assert.equal(r.stuck, "campicker");
     }
   } finally { Object.assign(globalThis, had); }
+});
+
+test("closeRaceLayers leaves the instant replay by its own exit, or refuses the reuse (#14742)", async () => {
+  const had = { window: globalThis.window, document: globalThis.document };
+  try {
+    for (const works of [true, false]) {
+      const dock = { hidden: false }, els = { "pm-replay-dock": dock };
+      if (works) els["pm-replay-exit"] = { click() { dock.hidden = true; } };
+      globalThis.window = {};
+      globalThis.document = { getElementById: (id) => els[id] || null, body: { classList: { contains: () => false } } };
+      const r = await closeRaceLayers();
+      assert.equal(r.ok, works);
+      if (works) assert.deepEqual(r.closed, ["pm-replay-dock:pm-replay-exit"]);
+      else assert.equal(r.stuck, "pm-replay-dock");
+    }
+  } finally { Object.assign(globalThis, had); }
+});
+
+test("racehud-pit-box throws when the car never stops in its box (#14742)", async () => {
+  const page = stubRacePage(), evaluate = page.evaluate.bind(page);
+  page.evaluate = async (fn, arg) => (fn.name === "driveIntoBox" ? "lane" : evaluate(fn, arg));
+  await assert.rejects(getScreen("racehud-pit-box").open(page), /never stopped in its box \(pit state lane\)/);
 });
 
 const SAVE_IDS = ["settingsfiles-load", "careerhub-hire", "career-slots-filled", "career-import", "career-ended",
