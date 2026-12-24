@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { fnSource } from "../helpers/fn-source.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -29,7 +30,7 @@ function bootHud(lsSeed, opts) {
   const ls = makeStorage(lsSeed || {});
   const withCanvas = !!(opts && opts.canvas);
   const ctx = vm.createContext({
-    console, Math, Float32Array,
+    console, Math, Float32Array, performance: { now: () => 1000 },
     localStorage: ls,
     document: withCanvas ? { createElement: () => fakeCanvas() } : undefined,
   });
@@ -136,17 +137,35 @@ test("no wheel matrix (car-studio model, wheel NONE): dash plate only; no head p
   assert.equal(draws[0].z, 0, "the dash mesh, not the wheel (-0.036) or vignette quad");
 });
 
-test("leaving XR drops the speed history so re-entry cannot flash a braking vignette", () => {
+// The game's own gate: drawCockpitRigHud (js/car/car-draw.js) calls drawCockpit only while XrBoot.comfort(), so
+// nothing inside drawCockpit runs on a flat frame. Exercise that function, not a direct flat-frame call (#14809).
+test("leaving XR at speed and returning slower draws no vignette on the first frame back", () => {
   const { ctx } = bootHud({}, { canvas: true });
-  ctx.XrHud.drawCockpit(null, { speed: 80 }, null, null, 0.016, {});
-  let presenting = true;
-  ctx.XrBoot = { comfort: () => presenting, headView: () => null };
-  const snap = ctx.XrHud._test.snapshotFromCar;
-  snap({ speed: 80 }, 0.016, {});
+  let presenting = true, now = 1000;
+  const draws = [];
+  ctx.performance = { now: () => now };
+  ctx.XrBoot = { comfort: () => presenting, headView: () => ctx.M4.ident() };
+  ctx.XROpts._test.setComfortVignette(true);
+  ctx.V = { gfx: { createTexMesh: (m) => ({ nz: m.nrm[2] }), createTexture: () => ({}), drawDecal: (mesh) => draws.push(mesh) } };
+  ctx.G = { cars: [{}, {}] };
+  vm.runInContext("var _rigWhl = false, _rigB = null; function drawCockpitRig() {}\n" + fnSource(read("js/car/car-draw.js"), "function drawCockpitRigHud("), ctx, { filename: absSrc("js/car/car-draw.js") });
+  const DT = 1 / 72;
+  const frame = (speed, ms = 1000 * DT) => {
+    now += ms; draws.length = 0;
+    ctx.drawCockpitRigHud({ gear: 4, speed, yawRateCur: 0 }, ctx.M4.ident(), DT, null);
+    return draws.some((m) => m.nz === 1);
+  };
+  frame(80);
+  assert.equal(frame(79.7), true, "braking in VR draws the vignette");
+  frame(80);
   presenting = false;
-  ctx.XrHud.drawCockpit({}, { speed: 80 }, null, null, 0.016, {});
+  for (let v = 80; v > 10; v -= 1) frame(v);   // flat frames while the car slows
   presenting = true;
-  assert.equal(snap({ speed: 10 }, 0.016, {}).decel, 0, "first sample after re-entry has no decel");
+  assert.equal(frame(10), false, "first frame back: the speed from before the exit is not a braking force");
+  assert.equal(frame(9.7), true, "the next braking frame counts again");
+  // Leaving from a camera with no cockpit rig: no flat frame reaches the HUD at all.
+  frame(80);
+  assert.equal(frame(10, 5000), false, "a gap with no rig frames drops the history too");
 });
 
 test("vignette intensity curve grows with deceleration and yaw, zero when off", () => {
