@@ -317,7 +317,7 @@ function framePreset(name) {
 // SETUP is never parked (its sliders change the part panes' tune mods in place), nor
 // the paint editor (it owns surface controls and a live preview).
 const csPanes = new Map();   // cat id -> { key, grid, nodes }
-let csPaneKeep = false, csBuilt = null, csViewGen = 0, modelPane = null;
+let csPaneKeep = false, csBuilt = null, csViewGen = 0, modelPane, modelPick = [];
 // A resize (rotation, DPR, zoom) re-fits the livery swatches. Counted, not read:
 // innerWidth after the park forced a layout (47 ms over 6 clicks at 852x393).
 if (typeof addEventListener === "function") addEventListener("resize", () => csViewGen++);
@@ -685,6 +685,7 @@ function syncGarageExitChrome() {
 }
 
 function buildSetup() {
+  syncModel();
   clearSurfaceControls();
   if (typeof GarageSurfaceInspection !== "undefined") GarageSurfaceInspection.end();
   syncGarageExitChrome();
@@ -1957,16 +1958,24 @@ window.addEventListener("keydown", (e) => {
 }
 // lookRowSpecs: Photo Studio's garage visit offers the same rows (js/ui/photo-studio.js deps.garage.looks).
 // livDraft: [editor open, unsaved edits, draft team] for the garage-followups test.
+// The picked class's liveries and PARTS tab show only where that class races (js/game.js classOn);
+// anywhere else the sheet is the F1 car's, and the pick waits for free play (#14592).
+function syncModel() {
+  const [paint = originalPaint, pane] = menus.classOn?.() === false ? [] : modelPick;
+  if (pane === modelPane && paint === customLiv) return;
+  discardLivDraft();   // a draft belongs to the catalogue it was opened from
+  modelPane?.leave();
+  modelPane = pane; customLiv = paint;
+  csPanes.clear(); resetLivSearch();
+}
 // The same editor, draft and save flow serve every car. Never move a draft
 // between catalogues or resurrect a parked pane from the previous model.
 // `pane` is car-studio's PARTS tab ({label, sub, custom, build, leave}; #12952), beside LIVERY.
 function setModelPaint(paint, id = "", pane = null) {
   if (csLivCreating) return false;
   menus.modelChanged(id);
-  if (modelPane !== pane) modelPane?.leave();
-  modelPane = id ? pane : null;
-  customLiv = paint || originalPaint;
-  csPanes.clear(); csBuilt = null; resetLivSearch();
+  modelPick = id ? [paint, pane] : [];
+  syncModel();
   if (!$("carsetup").hidden) buildSetup();
   return true;
 }
