@@ -372,7 +372,8 @@ interface PitSession {
   /** Added stop time when a player changes parts or setup during pit work. */
   readonly workS: number;
   canWork(c: CarState): boolean;
-  recommendedTread(c: CarState): number;
+  /** `stated`: the arc the forecast's stated onsets describe (RaceEngineer.statedArc), priced in place of the true one. */
+  recommendedTread(c: CarState, stated?: { arc: { from: string; to: string; w0: number; dur: number }; onset: number; now: number }): number;
   choices(c: CarState): Array<{ id: string; code: string }>;
   selectNext(c: CarState, id: string): boolean;
   serviceCar(c: CarState): void;
