@@ -56,18 +56,19 @@
       { s0: 0.860, s1: 0.905, hw: 6.4, ease: 0.012 },
     ],
     bankZones: [
-      { turn: 1, angleDeg: 3.5, widthM: 120 },   // first end of the opening double apex
-      { turn: 5, angleDeg: 4.5, widthM: 200 },   // long lagoon-side sweep; apex frac 0.3460 (peak 0.345 is 4.9 m away; 0.47 was the old centre, 609 m off)
+      { turn: 2, angleDeg: 3.5, widthM: 120 },   // left after the long first right
+      { turn: 6, angleDeg: 4.5, widthM: 200 },   // long lagoon-side sweep; apex frac 0.3460 (peak 0.345 is 4.9 m away; 0.47 was the old centre, 609 m off)
     ],
 
     // ── Per-circuit data (this def is its single home; the engine reads it off the built def) ──
     // sectors/turns: sector splits + turn apexes as RACING-LAP
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
-    // turns: the N strongest curvature peaks of THIS centreline in lap order, N = the
-    // researched real turn count. No researched sectors — consumers fall back to thirds.
+    // turns: one apex per built corner of THIS centreline in lap order (12 arcs, #14784).
+    // Published counts (11 or 13) name no corner of this demolished layout.
+    // No researched sectors — consumers fall back to thirds.
     sectors: [0.394, 0.679],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
-    turns: [0.1435, 0.1500, 0.2775, 0.3200, 0.3460, 0.7535, 0.7660, 0.8420, 0.9105, 0.9170, 0.9290],
+    turns: [0.0611, 0.1435, 0.1906, 0.2775, 0.3200, 0.3460, 0.5757, 0.6588, 0.7109, 0.7660, 0.8420, 0.9105],
     furniture: { tree: "palm",  fol: [0.18, 0.44, 0.20], lamp: "post",  lc: [1.0, 0.88, 0.62] },  // Rio coconut palm over restinga
     kit: { marshal: "cabin",     rail: "cable",       fence: "mesh",      tyre: "stack",   board: "panel",     gantry: "box",        camera: "lattice",   hoarding: "banner" },
     standSet: ["concrete", "alu", "sandstone"],  // sun-bleached coastal concrete

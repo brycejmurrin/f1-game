@@ -11,9 +11,9 @@
      4  Turn 1: grey sand, tyres, camera tower                 (§4 0.045 -1)
      5  infield paddock: corrugated rank + sheds (motorhomes removed) (§4 0.095 +1)
      6  pine right up to the armco                             (§4 0.150 -1)
-     7  Turns 2-3:             mown infield, low hill         (§4 0.185 +1)
+     7  Turn 2:               mown infield, low hill         (§4 0.185 +1)
      8  back into the trees: flag/timing hut                   (§4 0.245 -1)
-     9  Turn 4 Opel Kurvan: hoarding, tyres, low hill          (§4 0.330 -1)
+     9  Turn 3 Opel Kurvan: hoarding, tyres, low hill          (§4 0.330 -1)
     10  infield scrub between the loops                        (§4 0.400 +1)
     11  Turn 5: long constant radius                           (§4 0.480 -1)
     12  Turn 6 — Sodra, onto the runway, the corridor opens           (§4 0.556 +1, §6)
@@ -546,7 +546,7 @@
       bush(K(0.166), -1, 9, BUSH);
 
       // ---------------------------------------------------------------- 7.
-      // 0.185 +1 — TURNS 2-3. The loop opens out: mown
+      // 0.185 +1 — TURN 2. The loop opens out: mown
       // grass infield and a low bank (a metre or two — this site is FLAT).
       // The public side of the circuit: a commentary hut, a refreshment
       // shed, campers parked on the grass behind the bank.
@@ -610,7 +610,7 @@
       }
 
       // ---------------------------------------------------------------- 9.
-      // 0.330 -1 — TURN 4, OPEL KURVAN. Named for the sponsor: a hoarding run
+      // 0.330 -1 — TURN 3, OPEL KURVAN. Named for the sponsor: a hoarding run
       // on the outside, tyres in front of it, grey sand, then forest. A low
       // bank outside the barrier with a camera tower behind it, a scoreboard
       // shed and a marshal post on the bank.
