@@ -141,7 +141,8 @@ var RaceRadio = (function () {
         energyCallLap: -1,        // last lap an energy-chess engineer call went out (#13574)
         toldPos: null,            // the position the driver was last told
         wasPit: false,            // the player was in the pit lane last tick
-        lastLapOwed: false,       // the leader started the last lap: its TV line is still to come (#14778)
+        lastLapAsked: false,      // game.js has asked for the last-lap call this race (#14778)
+        lastLapOwed: false,       // …and again, after a red flag: the leader's TV line is still to come
         pitLap: -9,               // the lap the player was last in the pit lane (in-lap / out-lap are not pace)
         cautionLap: -9,           // …and last ran under a caution: a lap that ends green was mostly neutralised
         bestPos: 99,
@@ -177,7 +178,8 @@ var RaceRadio = (function () {
     // flag re-ran it, so both last-lap lines may be said again (#14778). RaceFacts' leaderLap is a
     // high-water mark, silent on a re-run: update() raises it for the lap owed here.
     function callsLastLap() {
-      m.once.delete("last"); m.once.delete("tvLast"); m.lastLapOwed = true;
+      if (m.lastLapAsked) { m.once.delete("last"); m.once.delete("tvLast"); m.lastLapOwed = true; }
+      m.lastLapAsked = true;
       return live && lvl() >= 1;
     }
 
@@ -341,7 +343,8 @@ var RaceRadio = (function () {
               onSaid: () => { m.toldPos = pos; } });
           }
           if (f.toGo === 1 && f.laps > 1) {
-            offer({ id: "last", ch: "eng", tier: 5, chat: 1, once: "last", ttl: 10, still: () => !last || last.toGo === 1 });
+            const lap = e.lap;   // a red flag's rewind takes the lap back: the queued line is no longer true (#14778)
+            offer({ id: "last", ch: "eng", tier: 5, chat: 1, once: "last", ttl: 10, still: () => (G.player?.lap || 0) >= lap });
           } else if (f.toGo != null && [10, 5, 3, 2].indexOf(f.toGo) >= 0 && f.toGo < f.laps) {
             offer({ id: "toGo", ch: "eng", tier: 3, chat: f.toGo === 10 ? 3 : 2, once: "toGo" + f.toGo,
               key: "eng.toGo", vars: { left: f.toGo, pos }, ttl: 15, still: samePos(pos) });

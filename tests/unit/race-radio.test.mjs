@@ -658,8 +658,9 @@ test("#14778: a retired player hears the leader's last lap again when a red flag
   const P = simCar("PLY", SIM_L + 500, 0, { isPlayer: true, retired: true });
   const r = sim([A, B, P], 3);
   const last = () => r.radio.debug().log.filter((l) => l.ch === "tv" && l.id === "arc").length;
+  r.step(3);
   r.radio.callsLastLap();   // game.js finalLap() asks as the leader starts the last lap
-  r.step(15);
+  r.step(12);
   assert.equal(A.lap, 3); assert.equal(last(), 1, "called the first time");
   for (const c of [A, B]) { c.lap = 2; c.prog = 2 * SIM_L - (c === A ? 600 : 620); }   // game.js redFlagRestart's rewind
   r.step(8);
@@ -667,6 +668,18 @@ test("#14778: a retired player hears the leader's last lap again when a red flag
   r.radio.callsLastLap();
   r.step(20);
   assert.equal(A.lap, 3); assert.equal(last(), 2, "called once more, and only once");
+});
+
+test("#14778: the first ask of a race never repeats a last-lap line already said", () => {
+  // VS FRIEND: a remote leader never reaches game.js finalLap(); a local car asks later, after the TV line.
+  const A = simCar("AAA", SIM_L + 2800, 60), P = simCar("PLY", SIM_L + 500, 0, { isPlayer: true, retired: true });
+  const r = sim([A, simCar("BBB", SIM_L + 2700, 60), P], 3);
+  const last = () => r.radio.debug().log.filter((l) => l.ch === "tv" && l.id === "arc").length;
+  r.step(15);
+  assert.equal(last(), 1, "precondition: said for the remote leader");
+  r.radio.callsLastLap();
+  r.step(20);
+  assert.equal(last(), 1);
 });
 
 test("#14778: a last-lap line still queued when the red flag falls is dropped", () => {
