@@ -901,7 +901,7 @@ test("the radio THREAT and the STRATEGY panel's COVER row are one predicate (#14
 // The real pit wall (PitLane, AiPitWall), weather model and forecast, one local car lapping at 90 s with a stop planned
 // late. Returns the advance lines ("RAIN BEFORE THE STOP") and the first live box call for the weather.
 const treadIn = (m) => / FOR (WETS|INTERS)\b/.exec(m ?? "")?.[1];
-function rainRace({ to, dur, seed = 3, laps = 25, t0 = 0 }) {
+function rainScene({ to, dur, seed = 3, laps = 25, t0 = 0 }) {
   const { ctx } = load({ extra: ["js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js",
                    "js/physics/ai-pitwall.js", "js/race/pit-geom.js", "js/race/session-kind.js", "js/race/pit-strategy.js",
                    "js/race/pit-lane.js", "js/race/rain-cells.js", "js/race/weather-arc.js", "js/race/forecast.js"] });
@@ -919,7 +919,10 @@ function rainRace({ to, dur, seed = 3, laps = 25, t0 = 0 }) {
   G.cars.push(c);
   G.tyres.fit(c, TM.classRecord("medium"));
   c.tyreLap0 = 0;
-  const eng = RE.create(G);
+  return { G, c, arc, said, TM, F, LAP_S, LEN, eng: RE.create(G) };
+}
+function rainRace(opts) {
+  const { G, c, arc, said, TM, LAP_S, LEN, eng } = rainScene(opts);
   let box = null;
   while (box === null && c.lap < 20) {
     arc.t += 1; G.raceT += 1; c.prog += LEN / LAP_S;
@@ -944,5 +947,44 @@ test("#14849: rain that stays light, or turns heavy far too late to wait for, st
     const r = rainRace({ to, dur, t0, laps: 60 }), at = `${to} ${dur} s: ${r.said.join(" | ")}`;
     assert.equal(r.box, "INTERS", at);
     assert.deepEqual([...new Set(r.advance)], ["INTERS"], at);
+  }
+});
+
+// ── #14876: what the advance price reads ────────────────────────────────────
+// A stated ramp of `dur` seconds whose rain is `lead` seconds away, in the shape RaceEngineer.statedArc returns.
+function statedIn(F, dur, lead) {
+  const arc = { from: "dry", to: "rain", w0: 0, dur }, onset = F.timeline(arc)[0].T;
+  return { arc, onset, now: onset - lead };
+}
+
+test("#14876: the advance tread is priced on the stated arc, never the true one", () => {
+  for (const [dur, trueDur, tread] of [[200, 9000, 2], [9000, 200, 1]]) {
+    const { G, c, F } = rainScene({ to: "rain", dur: trueDur, laps: 60 });
+    assert.equal(G.pits.recommendedTread(c, statedIn(F, dur, 120)), tread, `stated ${dur} s, true ${trueDur} s`);
+  }
+  // …and the engineer hands the pit wall that arc, not the one the weather runs on.
+  const { G, c, F, eng } = rainScene({ to: "rain", dur: 600 }), seen = [], real = G.pits.recommendedTread;
+  G.pits = { ...G.pits, recommendedTread: (car, stated) => { if (stated) seen.push(stated); return real(car, stated); } };
+  const s = eng.senseOf(c);
+  assert.equal(seen.length, 1);
+  assert.notEqual(seen[0].arc, G.weatherArc);
+  const [rain, heavy] = F.timeline(seen[0].arc);
+  assert.ok(Math.abs(seen[0].onset - seen[0].now - s.fc.rain.in) < 1e-6, "the onset is the stated lead away");
+  assert.ok(Math.abs(heavy.T - rain.T - (s.fc.heavy.in - s.fc.rain.in)) < 3.5, "its crossings lie the stated gap apart");
+});
+
+test("#14876: each forecast read prices the advance tread again", () => {
+  const { G, c, eng } = rainScene({ to: "rain", dur: 600 });
+  c.pitPlan.lapsAt = [6];
+  assert.equal(eng.senseOf(c).rainTread, 2, "25 laps: the flood is worth wets");
+  G.lapsTarget = 7;   // the race now ends before the wets pay
+  assert.equal(eng.senseOf(c).rainTread, 1, "the first read's tread must not stick");
+});
+
+test("#14876: the advance tread is for the first pit entry after the rain starts", () => {
+  // The next entry is laps before the rain: wets fitted there would lose more on the dry road than a second stop costs.
+  for (const [dur, lead] of [[1200, 400], [1800, 200]]) {
+    const { G, c, F } = rainScene({ to: "rain", dur, laps: 60 });
+    assert.equal(G.pits.recommendedTread(c, statedIn(F, dur, lead)), 2, `${dur} s ramp, rain in ${lead} s`);
   }
 });
