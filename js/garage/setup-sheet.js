@@ -961,6 +961,12 @@ function buildSetup() {
 
     row.onclick = () => {
       if (active) return;
+      // Every rebuild below destroys the focused row; without this a pad/keyboard
+      // player's next arrow landed on the category TAB (first .active).
+      const refocus = () => {
+        const again = $("cs-options") && $("cs-options").querySelector('[data-cs-opt="' + opt.id + '"]');
+        if (again) { try { again.focus({ preventScroll: true }); } catch (_) { again.focus(); } }
+      };
       // ONE CLICK, ONE SOUND. Researching a locked part then fitting it is two
       // steps of one action, and uiSelect on both is an audible double blip on
       // every locked row. Deleting the first is
@@ -979,6 +985,7 @@ function buildSetup() {
       if (!unlimited && (Parts.getCost(p, team) - cc + (opt.cost || 0)) > cap) {
         if (locked) {
           buildSetup();
+          refocus();
           const notice = document.createElement("p"); notice.className = "adv-help";
           notice.setAttribute("role", "status");
           notice.textContent = "Unlocked, not fitted — " + (Parts.getCost(p, team) - cc + (opt.cost || 0) - cap).toLocaleString() + " cr over the fitted cap.";
@@ -990,7 +997,7 @@ function buildSetup() {
       }
       p[activeCat.id] = opt.id;
       if (saveTeamParts(team.id, p) === false) {
-        if (locked) buildSetup();   // research charged: redraw as FIT (#6864)
+        if (locked) { buildSetup(); refocus(); }   // research charged: redraw as FIT (#6864)
         reject((locked ? "Unlocked, not fitted" : "Not fitted") + " — the career save could not be updated.");
         return;
       }   // a conflicted career save refuses the fit: no blip, nothing shown as fitted (#5044)
@@ -998,10 +1005,7 @@ function buildSetup() {
       buildSetup();
       if (CAT_VIEW[activeCat.id]) framePreset(CAT_VIEW[activeCat.id]);   // show the part
       if (window.GarageScene && GarageScene.pulse) GarageScene.pulse();    // and the bay acknowledges it
-      // The rebuild destroyed the focused row; without this a pad/keyboard
-      // player's next arrow landed on the category TAB (first .active).
-      const again = $("cs-options") && $("cs-options").querySelector('[data-cs-opt="' + opt.id + '"]');
-      if (again) { try { again.focus({ preventScroll: true }); } catch (_) { again.focus(); } }
+      refocus();
     };
     optsEl.appendChild(row);
   }
