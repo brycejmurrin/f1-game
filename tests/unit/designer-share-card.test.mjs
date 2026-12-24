@@ -190,7 +190,12 @@ const PIN_STATE = {
       "bankZones": [],
       "elevations": [],
       "bridges": [],
-      "turns": [],
+      "turns": [
+        0.0019474196689386325,
+        0.49951314508276523,
+        0.9980525803310614
+      ],
+      "lengthM": 4107,
       "heights": [
         0,
         0,

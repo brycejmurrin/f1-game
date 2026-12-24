@@ -316,7 +316,7 @@ const SPEC = [
       return clean.devices.length === raw.devices.length ? clean : undefined;
     }, scope: ["input"] },
   { k: "conditionCues", lane: "json", group: "driving", def: true, src: "js/ui/condition-cue-controls.js", scope: ["aids"] },
-  { k: "padRest", lane: "json", group: "driving", def: 0, src: "js/ui/key-binds.js CALIBRATE STICK (steer-axis rest offset per pad: {[padId]: v}, |v| <= 0.5; a legacy scalar is adopted by the first pad that drives; 0 = uncalibrated)",
+  { k: "padRest", lane: "json", group: "driving", def: 0, src: "js/ui/key-binds.js CALIBRATE STICK (steer-axis rest offset: {[padId]: v}, |v| <= 0.5, 0 uncalibrated. First pad to drive adopts a legacy scalar)",
     // A legacy scalar OR the per-pad map (Input.setPadRest's rule); typeOk(map, 0) skipped every calibrated
     // pad on LOAD SETTINGS, so the stick drifted on the new device (B·H11 hunt). `freeShape`: normalize owns it.
     freeShape: true,
@@ -328,7 +328,7 @@ const SPEC = [
       for (const id of Object.keys(v).slice(0, 16)) if (ok(v[id])) out[id.slice(0, 120)] = v[id];
       return Object.keys(out).length ? out : undefined;
     }, scope: ["input"] },
-  { k: "aeroMode", lane: "json", group: "driving", def: "manual", src: "js/game.js", scope: ["aids"], search: ["aero", "Active aero", "driving", "wing manual automatic drs"] },
+  { k: "aeroMode", lane: "json", group: "driving", def: "manual", oneOf: ["manual", "auto"], src: "js/game.js", scope: ["aids"], search: ["aero", "Active aero", "driving", "wing manual automatic drs"] },
   { k: "drivingLine", lane: "json", group: "driving", def: "full", oneOf: ["off", "corner", "full"], src: "js/game.js" },
   // DRIVING LINE prefs (js/ui/driving-line-opts.js) — separate from the mode
   // above. NOT `brakeCue` — that row is the steering panel's 1-10 slider below.

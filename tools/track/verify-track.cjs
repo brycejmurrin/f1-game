@@ -273,7 +273,9 @@ function verifyDef(Tracks, def, opts) {
 
   const road    = track.meshes.road    ? track.meshes.road.verts    : 0;
   const terrain = track.meshes.terrain ? track.meshes.terrain.verts : 0;
-  const props   = track.meshes.props   ? track.meshes.props.verts   : 0;
+  const propMesh = track.meshes.props  ? track.meshes.props.verts   : 0;
+  const bayMesh  = track.meshes.bays   ? track.meshes.bays.verts    : 0;
+  const props   = propMesh + bayMesh;
   let inst = 0;
   if (track.meshes.propBatches) {
     for (let i = 0; i < track.meshes.propBatches.length; i++) {
@@ -284,7 +286,7 @@ function verifyDef(Tracks, def, opts) {
 
   // Belt and braces: every circuit dresses itself, so zero props means the
   // scenery pass produced nothing even if validation passed.
-  if (props === 0) throw new Error("props mesh is EMPTY — the circuit has no scenery");
+  if (propMesh === 0) throw new Error("props mesh is EMPTY — the circuit has no scenery");
 
   // Fleet prop-vert budget. iOS starts jetting the page near ~100 MB of
   // interleaved GPU buffer (~44 B/vert at the real interleave, so ~2.2 M

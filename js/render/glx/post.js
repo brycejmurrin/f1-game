@@ -578,11 +578,13 @@ const GLXPost = (function () {
         ssaoTex = mk(asW, asH, "r8");
         gl.bindFramebuffer(gl.FRAMEBUFFER, ssaoFBO);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ssaoTex, 0);
+        if (_fboIncomplete()) return;
         gl.bindFramebuffer(gl.FRAMEBUFFER, ssaoBlurFBO);
         if (ssaoBlurTex) gl.deleteTexture(ssaoBlurTex);
         ssaoBlurTex = mk(asW, asH, "r8");
         gl.bindFramebuffer(gl.FRAMEBUFFER, ssaoBlurFBO);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ssaoBlurTex, 0);
+        if (_fboIncomplete()) return;
       }
       // God-ray targets (half res): raw shafts + a blurred copy to soften the march.
       if (godrayProg) {

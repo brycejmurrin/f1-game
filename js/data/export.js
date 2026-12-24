@@ -164,6 +164,7 @@ const DataExport = (function () {
                   return sleepCk(3000).then(function () {
                     return F1API.locationData(s.sessionKey, d.num, fl.dateStart, endISO);
                   }).then(function (loc) {
+                    ck();
                     if (!loc || loc.length < 20) return false;
                     const startMs = Date.parse(fl.dateStart), endMs = startMs + fl.lapDuration * 1000;
                     loc = loc.filter(function (p) { return +p.date >= startMs && +p.date <= endMs; });
@@ -236,6 +237,7 @@ const DataExport = (function () {
       }
 
       return again(function () { return F1API.meetings(year); }, "meetings list").then(function (ms) {
+        ck();
         log("meetings: " + ms.length + " — gathering (~10 min, paced to avoid rate limits)…");
         return pass(ms).then(function (missed) {
           if (!missed.length) return;
@@ -243,6 +245,7 @@ const DataExport = (function () {
           return sleepCk(120000).then(function () { return pass(missed); });
         });
       }).then(function () {
+        ck();
         log("done — " + Object.keys(out.circuits).length + " circuits captured");
         return out;
       });

@@ -20,6 +20,12 @@ const pick = (r, k) => (k === "instanced" ? r.tris.instanced : r[k]);
 let cached = null;
 const now = () => (cached ||= new Map(roster().map((id) => [id, measure(id, 0)])));
 
+test("detail-0 measure reports the pit garage rooms (#14598)", () => {
+  const row = measure("monza", 0);
+  assert.ok(Number.isFinite(row.tris.bays), "bays is a census channel");
+  assert.ok(row.tris.bays > 0, `monza rooms tris ${row.tris.bays}`);
+});
+
 test("the census covers the scoped roster at every detail level and tier", () => {
   const missing = [];
   for (const id of roster()) {

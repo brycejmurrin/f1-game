@@ -186,6 +186,6 @@ test("vendor three: MRT keeps material blend only for the \"output\" name", () =
   // MRTNode constructor: blendModes = { output: <MaterialBlending mode> }; getBlendMode(name) falls back to NoBlending.
   assert.match(tsl, /this\.blendModes=\{output:(\w+)\}/, "default blend map keys \"output\" only");
   assert.match(tsl, /getBlendMode\(e\)\{return this\.blendModes\[e\]\|\|\w+\}/, "lookup by attachment name with a fallback");
-  // WebGPU pipeline: the per-attachment blend comes from mrt.getBlendMode(texture.name).
-  assert.match(gpu, /getBlendMode\(n\.name\)/, "pipeline keys blend by the attachment texture's name");
+  // WebGPU pipeline: scene MRT remains the fallback, keyed by the attachment texture's name (patch 22 prefers material.mrtNode first).
+  assert.match(gpu, /getBlendMode\(\w+\.name\)/, "pipeline keys blend by the attachment texture's name");
 });

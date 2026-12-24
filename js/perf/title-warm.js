@@ -53,7 +53,11 @@ const TitleWarm = (function () {
     const store = () => d.store || (typeof GameStore !== "undefined" ? GameStore.store : null);
     function titleShowing() {
       const ov = d.$("overlay"), sel = d.$("select"), rs = d.$("race-settings");
-      return !!(ov && !ov.hidden && !ov.inert && (!sel || sel.hidden) && (!rs || rs.hidden));
+      if ((sel && !sel.hidden) || (rs && !rs.hidden)) return false;
+      if (ov && !ov.hidden && !ov.inert) return true;
+      // A sheet can cancel prepare() and close before the next poll.
+      if (wanted) { wanted = false; noisy(); }
+      return false;
     }
     function env() {
       const ov = d.$("overlay"), nav = typeof navigator !== "undefined" ? navigator : null;
@@ -80,10 +84,8 @@ const TitleWarm = (function () {
       if (wanted) {
         // The prep runs while the title stays up, and on through the picker / RACE SETTINGS if the player taps RACE
         // (their own current() keeps it). Anywhere else (a race, the garage, career) it was abandoned: re-arm.
-        const sel = d.$("select"), rs = d.$("race-settings");
-        const menus = titleShowing() || !!(sel && !sel.hidden) || !!(rs && !rs.hidden);
-        if (!menus) { wanted = false; noisy(); }
-        else if (d.prepReady()) {
+        titleShowing();
+        if (wanted && d.prepReady()) {
           const e = env();
           wanted = false;
           if (e.build && doneBuild !== e.build) { doneBuild = e.build; const s = store(); if (s) s.rawSet("titleWarm", e.build); }

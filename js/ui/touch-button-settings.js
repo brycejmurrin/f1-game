@@ -37,7 +37,7 @@ const TouchButtonSettings = (() => {
     });
     const save = button("Save as new", () => write());
     const update = button("Update selected", () => write(selected));
-    let review;
+    let review, cancelReviewBtn;
     const remove = button("Delete", () => {
       const bank = mode.id, id = selected;
       const read = () => presets.list(bank).find(p => p.id === id);
@@ -46,7 +46,7 @@ const TouchButtonSettings = (() => {
       const question = "Delete “" + profile.name + "” from " + mode.name + "?";
       say(question);
       const row = review = element("div", "", "balanced-row");
-      const cancel = button("Cancel", () => { say(""); remove.focus(); });
+      const cancel = cancelReviewBtn = button("Cancel", () => { say(""); remove.focus(); });
       const confirm = button("Confirm delete", () => {
         if (review !== row || mode.id !== bank || selected !== id) return;
         // The same id can be reused after an import or deletion.
@@ -80,7 +80,7 @@ const TouchButtonSettings = (() => {
     host.insertBefore(fold, host.querySelector("#pm-phonepad") || host.firstChild);
 
     function say(text) {
-      review?.remove(); review = null;
+      review?.remove(); review = cancelReviewBtn = null;
       note.textContent = text;
     }
     function refresh() {
@@ -114,6 +114,11 @@ const TouchButtonSettings = (() => {
       say(""); refresh();
     };
     if (modes.some(item => item.id === "pad")) {
+      // Pad Back dispatches cancel on Settings, bypassing the row's Escape keydown.
+      window.addEventListener("cancel", e => {
+        if (e.defaultPrevented || e.target !== host.closest("dialog") || !review?.contains(document.activeElement)) return;
+        e.preventDefault(); e.stopPropagation(); cancelReviewBtn.click();
+      }, true);
       for (const event of ["gamepadconnected", "gamepaddisconnected"]) {
         window.addEventListener(event, () => { say(""); setTimeout(refresh, 0); });
       }

@@ -4046,6 +4046,33 @@ test("opening another track link cancels the previous circuit's label choice and
   assert.deepEqual(plain(b.C.list()).map((it) => it.name), ["ALPHA", "FRIEND BETA"]);
 });
 
+test("EXPORT turn markers match the preview after REVERSE, START HERE, insert, delete, or stamp without SAVE (#14655)", async () => {
+  const b = bootHooked();
+  openGreen(b);
+  assert.equal(b.D.save().ok, true, "SAVE bakes turn fractions onto the design");
+  const expectExportTurns = async (label) => {
+    const v = b.D.preview();
+    assert.ok(v.ok, label + ": checks pass");
+    const env = await b.D.exportEnvelope();
+    assert.ok(env?.design, label + ": export envelope");
+    assert.deepEqual(plain(env.design.turns), plain(v.turns), label + ": exported turns match preview");
+  };
+  assert.equal(b.D.reverse(), true);
+  await expectExportTurns("REVERSE");
+  assert.equal(b.D.setStart(5), true);
+  await expectExportTurns("START HERE");
+  b.D.setTool("corner");
+  assert.equal(b.D.applyStamp(3, 3), true);
+  await expectExportTurns("stamp");
+  const i = Math.floor(b.D.state().design.pts.length / 2);
+  assert.equal(b.D.deletePoint(i), true);
+  await expectExportTurns("delete");
+  const P = b.D.state().design.pts;
+  const ins = P.slice(0, 2).concat([[(P[1][0] + P[2][0]) / 2, (P[1][1] + P[2][1]) / 2]], P.slice(2));
+  b.hooks.onChange(ins, "insert");
+  await expectExportTurns("insert");
+});
+
 // #11028 G431: the KEEP MINE / USE THEIRS sheet is fixed to body; close() must drop it, and a second SAVE adds none.
 test("a second SAVE reuses the open label dialog; close() removes it (#11028 G431)", () => {
   const b = bootScreen();

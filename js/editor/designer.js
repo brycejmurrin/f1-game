@@ -244,6 +244,12 @@ const TrackDesigner = (function () {
     // A design the registry refuses outright (a loop under 1 km, a point out
     // of range) builds nothing and may name no red: never show "All checks pass".
     if (!verdict.ok && !verdict.red) verdict = Object.assign({}, verdict, { red: 1, issues: verdict.issues.concat([{ code: "bounds", level: "red", msg: "This loop cannot be built — make it bigger (2.5–7 km) and keep its points in range" }]) });
+    // Preview is the source of truth for corner markers until SAVE copies them;
+    // keep design.turns aligned so EXPORT / IMPORT prefer the current loop (#14655).
+    if (verdict.ok && verdict.tr) {
+      design.turns = verdict.turns.slice();
+      design.lengthM = Math.round(verdict.tr.total);
+    }
     if (cv) cv.batch(() => { cv.setBuilt(verdict.tr); cv.setIssues(verdict.issues); refreshMapView(); });
     renderIssues(); renderStats(); announceChecks();
     if (workspace) workspace.review(verdict);

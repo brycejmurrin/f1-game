@@ -684,3 +684,34 @@ test("a gather without a resume argument keeps its pause after a circuit it alre
   const plain = await gather(null), resumed = await gather(null, {});
   assert.equal(plain.ms - resumed.ms, 5000);
 });
+
+for (const endpoint of ["/meetings", "/location"]) {
+  test(`Cancel while awaiting ${endpoint} stops before another request or a successful export`, async () => {
+    let release;
+    const requests = [];
+    const h = boot(async (url) => {
+      const path = new URL(url).pathname;
+      requests.push(path);
+      if (path.endsWith(endpoint)) await new Promise((resolve) => { release = resolve; });
+      const rows = openF1Fixture(url);
+      return jsonResponse(path.endsWith("/meetings") ? rows.slice(0, 1) : rows);
+    });
+    const wrap = await h.context.DataExport.create({
+      el: (tag, cls, text) => new El(tag, cls, text), clear() {}, isOpen: () => true,
+    }).loadExport();
+    const [gather, download, cancel] = find(wrap, "dh-export-row").children;
+    gather.click();
+    await h.pump(() => !!release);
+    const count = requests.length;
+    cancel.click();
+    release();
+    await h.pump(() => gather.textContent === "Gather");
+    assert.equal(requests.length, count, requests.join(", "));
+    const status = find(wrap, "dh-export-status").textContent;
+    assert.equal(status.split("\n").at(-1), "Cancelled — press Gather to start again.", status);
+    assert.equal(status.includes("Ready to download."), false, status);
+    if (endpoint === "/location") assert.equal(status.includes("✓"), false, "late location must not be recorded");
+    assert.equal(download.disabled, true);
+    assert.equal(cancel.disabled, true);
+  });
+}
