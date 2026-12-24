@@ -43,7 +43,7 @@ function bootScreen(stored = {}) {
   ctx.addEventListener = (type, fn) => { (listeners.get(type) || listeners.set(type, []).get(type)).push(fn); };
   const fire = (type, ev = { type }) => { for (const fn of listeners.get(type) || []) fn(ev); };
   for (const f of SCREEN_FILES) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
-  const G = { soundOn: false, trackIdx: 0 };
+  const G = { soundOn: false, trackIdx: 0, resetRaceDraft() {} };   // the real one: wireStaging below
   const clicks = [];
   for (const id of ["mb-race", "mb-tt"]) dom.byId(id).addEventListener("click", () => clicks.push(id));
   dom.byId("mb-race").click = () => clicks.push("mb-race");
@@ -2310,6 +2310,50 @@ test("TEST HERE: saves, arms the return, starts a TIME TRIAL on the circuit, dro
   assert.equal(await b.D.testHere(), false);
   assert.equal(calls.length, 0);
   assert.match(msgText(b), /Fix the red issues before racing/);
+});
+
+/** The real RaceSettings behind G.resetRaceDraft. game.js's free-play restore is stood in here (the stored circuit
+ *  and seat); race-settings-vm.test.mjs drives the shipped one in the live game. */
+function wireStaging(b) {
+  const { G, ctx } = b, store = ctx.GameStore.store;
+  Object.assign(G, { $: () => null, store, GAME_LAPS: 3, TT_LAPS: 4, scheduleFlybyTrack() {}, buildSelect() {}, els: {} });
+  vm.runInContext(read("js/race/race-settings.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/race/race-settings.js") });
+  const rs = ctx.RaceSettings.create(G, { Tracks: b.Tracks, SeasonCal: { formatLaps: (n) => n } });
+  const restore = () => { G.trackIdx = store.get("track", 0); G.teamIdx = store.get("team", 2); G.driverIdx = store.get("driver", 0); };
+  G.resetRaceDraft = (stage) => rs.resetDraft(stage && restore);
+}
+
+test("TEST HERE drives a plain TIME TRIAL, not the last session's weather, hour, laps, Daily or career seat (#14741)", async () => {
+  const b = bootScreen({ team: 3, driver: 1, trackId: "monza" });
+  openGreen(b);
+  wireStaging(b);
+  let live = true, stops = 0, drove = null;
+  Object.defineProperties(b.G, {   // game.js's façade: both booleans are views of flow / session
+    seasonMode: { get: () => b.G.flow === "season", set: (v) => { b.G.flow = v ? "season" : "gp"; } },
+    timeTrial: { get: () => b.G.session === "tt", set: (v) => { b.G.session = v ? "tt" : "race"; } },
+  });
+  const pick = (o, ...ks) => Object.fromEntries(ks.map((k) => [k, o[k]]));
+  Object.assign(b.G, {
+    state: "menu", player: null, track: null, flow: "career", session: "race", headlessMode: true,
+    raceWeather: "rain", raceTimeOfDay: "night", raceLaps: 20, raceChangeable: true, wxArcPlan: { to: "dry", dur: 60 }, teamIdx: 0, driverIdx: 0,
+    daily: { isActive: () => live, current: () => (live ? { day: "d", laps: 2, weather: "fog", tod: "dusk" } : null), stop() { live = false; stops++; b.G.raceLaps = 20; } },   // stop() restores the laps from before the Daily
+    startRace: async () => { drove = pick(b.G, "raceWeather", "raceTimeOfDay", "raceLaps", "raceChangeable", "wxArcPlan", "teamIdx", "driverIdx", "timeTrial", "seasonMode", "trackIdx"); b.G.state = "race"; },
+    quitToMenu() {},
+  });
+  b.ctx.ApexRoster = { LAZY_EDITOR: ["js/editor/designer.js"], LAZY_EDITOR_EDGES: [] };
+  b.C.create(b.G, { load: async () => true });
+  assert.equal(b.D.setLook("time", "night"), true, "a night look picked in the designer");
+  assert.equal(await b.D.testHere(9), true);
+  const id = b.D.state().library[0];
+  assert.deepEqual(plain(drove), { raceWeather: "dry", raceTimeOfDay: "default", raceLaps: 4, raceChangeable: false, wxArcPlan: null,
+    teamIdx: 3, driverIdx: 1, timeTrial: true, seasonMode: false, trackIdx: b.Tracks.LIST.findIndex((t) => t.id === id) });
+  assert.equal(stops, 1, "a Daily left selected must not record this drive");
+  // "default" leaves the hour to the circuit's own def, so the look decides it.
+  assert.equal(b.Tracks.LIST[drove.trackIdx].night, true, "the night look still drives at night");
+  b.G.state = "menu";
+  b.ctx.UiLayers = { inRace: () => false };
+  assert.equal(await b.C.consumeTrackHash(), true);
+  assert.deepEqual([b.D.isOpen(), b.D.state().sel], [true, 9], "back on the same point");
 });
 
 test("consumeTrackHash: an armed return reopens with sel/span (only for the same design), defers mid-race keeping it, and is taken once", async () => {

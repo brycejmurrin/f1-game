@@ -2576,7 +2576,10 @@ const TrackDesigner = (function () {
     sel = at;
     const s = builtS(at), back = { id: r.id, sel: at, span, s };
     if (custom.armReturn) custom.armReturn(back);
-    G.trackIdx = idx; G.seasonMode = false; G.timeTrial = true;   // openTimeTrial's flow + session
+    G.seasonMode = false; G.timeTrial = true;   // openTimeTrial's flow + session
+    if (G.daily && G.daily.isActive()) G.daily.stop();   // a Daily left selected must not record this drive
+    G.resetRaceDraft(true);                     // …and its seat, laps and conditions, not the last session's (#14741)
+    G.trackIdx = idx;                           // after the staging, which re-reads the stored circuit
     close(true);
     Log.info("track", "designer test drive on " + r.id + " from point " + (at + 1) + " (s " + Math.round(s) + " m)");
     try { await startViaIntro(); } catch (e) { Log.warn("track", "test drive start failed: " + (e && e.message || e)); }

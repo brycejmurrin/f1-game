@@ -774,7 +774,11 @@ const RaceSettings = (function () {
 
     // Another writer staged laps/weather/time of day (a room's host, the Daily):
     // the next open re-stages rather than keep them as this track's draft.
-    function resetDraft() { draftKey = ""; }
+    // TEST HERE (#14741) skips the picker, so `restoreSeat` also seats and stages it here; the next sheet still re-stages.
+    function resetDraft(restoreSeat) {
+      draftKey = "";
+      if (restoreSeat) { restoreSeat(); stageDraft(); draftKey = ""; }
+    }
     function setNetRoom(on) {
       if (netRoom !== !!on) resetDraft();
       netRoom = !!on;
@@ -788,28 +792,22 @@ const RaceSettings = (function () {
     }
 
     function stageDraft() {
-      if (!netRoom) {
-        const daily = isTimeTrial() && G.daily ? G.daily.current() : null;
-        const key = [G.flow, G.session, G.trackIdx, daily && (daily.weekly ? daily.day + "w" : daily.evening ? daily.day + "e" : daily.day),
-          G.season && G.season.round].join(":");
-        if (key !== draftKey) {
-          draftKey = key;
-          G.raceLaps = isTimeTrial() ? (daily && daily.laps) || TT_LAPS : SeasonCal.formatLaps(GAME_LAPS);   // an Evening Run is shorter (#8619)
-          // A TT challenge link's guest carries its lap's conditions (#6884 A3, js/ui/deep-link.js).
-          const t = isTimeTrial() && typeof GhostShare !== "undefined" && Tracks.LIST[G.trackIdx], c = daily || t && GhostShare.takeCond(t.id);
-          G.raceWeather = c ? c.weather : "dry";
-          const d = soloGp() ? draftFor(store.get("raceDraft", DEFAULT_DRAFT), fullLaps()) : null;
-          G.raceTimeOfDay = (d && d.tod) || (c ? c.tod : "default");   // one write: the solo-GP draft's pick wins
-          if (store.get("sunsetArc", false) === true) store.set("sunsetArc", false);   // draft/challenge: drop a stale arc opt-in without minting the key
-          // MIXED resets with the weather (#7319 R4, Bryce: "reset per round"): a one-off GP's
-          // changeable pick never carries into a season round; only the solo-GP draft restores it.
-          G.raceChangeable = !!(d && d.mixed); G.wxArcPlan = null;
-          if (d) {
-            if (d.laps != null) G.raceLaps = d.laps;
-            if (d.weather) G.raceWeather = d.weather;
-          }
-        }
-      }
+      if (netRoom) return;
+      const tt = isTimeTrial(), daily = tt && G.daily ? G.daily.current() : null;
+      const key = [G.flow, G.session, G.trackIdx, daily && daily.day + (daily.weekly ? "w" : daily.evening ? "e" : ""), G.season?.round].join(":");
+      if (key === draftKey) return;
+      draftKey = key;
+      // A TT challenge link's guest carries its lap's conditions (#6884 A3, js/ui/deep-link.js).
+      const t = tt && typeof GhostShare !== "undefined" && Tracks.LIST[G.trackIdx], c = daily || t && GhostShare.takeCond(t.id);
+      // One write each: the solo-GP draft's pick wins, then the Daily's or the link's, then the default.
+      const d = soloGp() ? draftFor(store.get("raceDraft", DEFAULT_DRAFT), fullLaps()) : null;
+      G.raceLaps = d?.laps ?? (tt ? daily?.laps || TT_LAPS : SeasonCal.formatLaps(GAME_LAPS));   // an Evening Run is shorter (#8619)
+      G.raceWeather = d?.weather || (c ? c.weather : "dry");
+      G.raceTimeOfDay = d?.tod || (c ? c.tod : "default");
+      if (store.get("sunsetArc", false) === true) store.set("sunsetArc", false);   // draft/challenge: drop a stale arc opt-in without minting the key
+      // MIXED resets with the weather (#7319 R4, Bryce: "reset per round"): a one-off GP's
+      // changeable pick never carries into a season round; only the solo-GP draft restores it.
+      G.raceChangeable = !!d?.mixed; G.wxArcPlan = null;
     }
 
     function preparePickerTrack() {
