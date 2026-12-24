@@ -99,6 +99,7 @@ export const ARCHIVE_NAMES = Object.freeze({
   "cameratuner-comfort": "camera-tuner-comfort", "trackdesigner-scenery": "track-designer-scenery",
   "trackdesigner-delete": "track-designer-delete", "career-ended": "career-ended",
   "career-import": "career-import",
+  "racehud-pit-box": "race-hud-pit-box", "pause-replay": "pause-replay", "pause-tt": "pause-time-trial",
 });
 // Archive shots no SCREENS entry opens yet: listed in the plan so the gap is visible, never silently dropped.
 export const ARCHIVE_UNMAPPED = Object.freeze(["pause-quit-confirm"]);
@@ -344,6 +345,10 @@ export async function closeRaceLayers() {
     return pred();
   };
   const closed = [];
+  // The instant-replay dock is outside the layer stack too: its own BACK TO PAUSE, then the pause card below.
+  const dock = document.getElementById("pm-replay-dock");
+  if (dock && !dock.hidden && press("pm-replay-exit") && await until(() => dock.hidden, 5000)) closed.push("pm-replay-dock:pm-replay-exit");
+  if (dock && !dock.hidden) return { ok: false, stuck: "pm-replay-dock", closed };
   for (let i = 0; i < 12; i++) {
     const layer = top();
     if (!layer || layer.id === "overlay" || layer.id === "hud") break;

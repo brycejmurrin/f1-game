@@ -82,6 +82,9 @@ const SaveHealth = (function () {
   }
   const size = (n) => (n / 1024).toFixed(1) + " KiB";
   function node(doc, tag, text) { const el = doc.createElement(tag); if (text !== undefined) el.textContent = text; return el; }
+  // Busy, not native disabled: that blurs the pressed button (#14762). Handlers check isBusy().
+  const setBusy = (b, on) => { if (on) b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled"); };
+  const isBusy = (b) => b.getAttribute("aria-disabled") === "true";
   function mount(host, opts) {
     if (!host) return null;
     if (mounted.has(host)) { const h = mounted.get(host); if (h.root.parentNode === host && host.lastElementChild !== h.root) host.appendChild(h.root); return h; }
@@ -95,7 +98,7 @@ const SaveHealth = (function () {
     for (const b of [refresh, clear]) { b.type = "button"; b.className = "sel-chip"; }
     let reportRevision = 0;
     async function update() {
-      const revision = ++reportRevision; status.textContent = "Measuring storage…"; refresh.disabled = true;
+      const revision = ++reportRevision; status.textContent = "Measuring storage…"; setBusy(refresh, true);
       try {
         const report = await inspect(opts);
         if (revision !== reportRevision) return;
@@ -118,18 +121,19 @@ const SaveHealth = (function () {
       } catch (_) {
         if (revision === reportRevision) status.textContent = "Storage report is unavailable. Try refreshing again.";
       } finally {
-        if (revision === reportRevision) refresh.disabled = false;
+        if (revision === reportRevision) setBusy(refresh, false);
       }
     }
     root.addEventListener("toggle", () => { if (root.open) update(); });
-    refresh.onclick = update;
+    refresh.onclick = () => (isBusy(refresh) ? undefined : update());
     clear.onclick = async () => {
-      clear.disabled = true;
+      if (isBusy(clear)) return;
+      setBusy(clear, true);
       try {
         const result = cleanup(opts); await update();
         status.textContent = result.ok ? "Removed " + result.removed + (result.removed === 1 ? " downloaded cache entry (" : " downloaded cache entries (") + size(result.bytes) + " estimated). Save failures stay recorded until SAVE RETRY succeeds." : "Some caches could not be removed. Saves were kept.";
       } catch (_) { status.textContent = "Caches could not be removed. Saves were kept."; }
-      finally { clear.disabled = false; }
+      finally { setBusy(clear, false); }
     };
     const history = node(doc, "div"); history.className = "save-health-history";
     history.appendChild(node(doc, "p", "Restore points are local history, captured at round completion and import. Clearing site data removes them too. Keep exported files as a separate backup."));
@@ -139,15 +143,14 @@ const SaveHealth = (function () {
     const list = node(doc, "div"); let historyRevision = 0;
     // Mount before the first read. Keep the point buttons and confirmations outside the live region.
     const feedback = node(doc, "div"); feedback.setAttribute("aria-live", "polite");
-    const enable = () => show.removeAttribute("aria-disabled");
+    const enable = () => setBusy(show, false);
     choice.onchange = () => { historyRevision++; enable(); list.replaceChildren(); feedback.replaceChildren(); };
     show.onclick = async () => {
-      if (show.getAttribute("aria-disabled") === "true") return;
+      if (isBusy(show)) return;
       const api = opts.restorePoints || (typeof CareerRestorePoints !== "undefined" && CareerRestorePoints);
       if (!api) { status.textContent = "Restore history is unavailable."; return; }
       const revision = ++historyRevision, parts = choice.value.split("."), f = parts[0], i = +parts[1];
-      // Native disabled blurs the keyboard trigger. Keep focus through this read.
-      show.setAttribute("aria-disabled", "true");
+      setBusy(show, true);
       feedback.replaceChildren();
       let result;
       try { result = await api.list(f, i); }

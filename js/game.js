@@ -2778,9 +2778,9 @@ async function startRaceBody() {
   // mashed on the title (navOpen() false) would fire at lights-out.
   Input.clearEdges();
   if (Input.dropLatch) Input.dropLatch();
-  if (soundOn) { GameAudio.setVoice(player && player.team && player.team.engine); GameAudio.setVenue(track.def); GameAudio.startEngine(); GameAudio.startMusic(trackIdx); }
+  if (soundOn) { GameAudio.setVoice(player?.team?.engine); GameAudio.setVenue(track.def); GameAudio.startEngine(); GameAudio.startMusic(trackIdx); }
   // Rain patter follows precipitation; a cleared cloud leaves a wet road.
-  if (soundOn) { if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); else GameAudio.stopRain(); }
+  if (soundOn) GameAudio[wxArc.viewRainfall() > 0.01 ? "startRain" : "stopRain"]();
   holdRaceWake(); syncRotateBlocker(true);   // AFTER the audio: on a portrait phone this pauses (stops engine/rain, drops the wake), and setPaused(false) on rotate restarts them
   if (!vmNoFramePump) await yieldMain(); if (stale()) return false;
   if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }
@@ -4828,7 +4828,7 @@ function update(dt) {
   // LAST physics step of a frame only: each call is a setTargetAtTime insertion
   // on the audio thread, and a 2-5 step frame on a slow device paid them 2-5x
   // for values only the last step's survive. carSfx keeps every step (edges).
-  PerfSpans.begin("audio"); if (soundOn && player && _audioParamStep) {
+  PerfSpans.begin("audio"); if (sfxOn() && player && _audioParamStep) {
     const revFrac = clamp((player.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM), 0, 1);
     _engArg.slip = player.slipFactor ?? 1; _engArg.ax = player.axEstSm ?? 0; _engArg.axStd = aStd(_engArg.ax);   // braking stays absolute; the pull rides driveTune.PACE
     _engArg.onKerb = !!player.onKerb; _engArg.wet = isWetAt(player); _engArg.tow = player.towing || 0;
@@ -4857,7 +4857,7 @@ function update(dt) {
     GameAudio.setRivals(rivalAudio.collect(player));
     if (rivalAudio.emitFieldSfx) rivalAudio.emitFieldSfx(player);   // Radio r9: AI lock-up / slide squeal
   } PerfSpans.end("audio");
-  if (soundOn && player) carSfx.update(player);
+  if (sfxOn() && player) carSfx.update(player);
 }
 
 // CarFields.warmDoubles: the named fields are born Double (a 0 default is a Smi; the first fraction re-mapped the object mid-race and deopted every optimized reader, PERF-HUNT-5).
@@ -4897,12 +4897,13 @@ function _snapProgOf(c) { return c._snapProg; }
 function _otSkipLane(o) { return pits.inLane(o); }
 const _floodRGB = [0, 0, 0];   // reused floodScale vector (was a fresh [r,g,b] each frame)
 const _alRGB = [0, 0, 0];   // always-on lights: the per-frame colour triple
+const sfxOn = () => soundOn && !paused;   // the car's own sounds: a VS FRIEND race steps on under the pause card (#14757)
 // Collision feedback when the player is involved, scaled by impact (0..1).
 function collideFx(a, b, impact) {
   Damage.contact(a, b, impact, track.total);   // every pair, before the player-only gate: DISPLAY ONLY (js/race/damage.js)
   if (!a.isPlayer && !b.isPlayer) {
     // Radio r9: rival–rival positional contact SFX. Player path below is untouched.
-    if (soundOn && state === "race" && !paused && GameAudio.fieldContact) {
+    if (sfxOn() && state === "race" && GameAudio.fieldContact) {
       const wx = (a.px != null && b.px != null) ? (a.px + b.px) * 0.5 : (a.px != null ? a.px : b.px);
       const wz = (a.pz != null && b.pz != null) ? (a.pz + b.pz) * 0.5 : (a.pz != null ? a.pz : b.pz);
       const ia = cars.indexOf(a), ib = cars.indexOf(b), key = ia >= 0 && ib >= 0 ? (ia < ib ? ia * 64 + ib : ib * 64 + ia) : (ia >= 0 ? ia : ib);
@@ -4913,7 +4914,7 @@ function collideFx(a, b, impact) {
   const pc = a.isPlayer ? a : b;
   if (pc.collideT > 0) return;
   impact = clamp(impact, 0.12, 1);
-  if (soundOn) {
+  if (sfxOn()) {
     const other = a.isPlayer ? b : a;
     const lat = (other.x != null ? other.x : 0) - (pc.x != null ? pc.x : 0);
     const side = Math.abs(lat) > 0.08 ? Math.max(-1, Math.min(1, lat / 3.5)) : 0;
@@ -5340,10 +5341,10 @@ function updateCar(c, dt, ranked) {
     if (gearsManual()) {
       if (up && c.gear < gears && c.shiftT <= 0) {
         c.gear++; c.shiftT = drive?.shift ?? 0.1;
-        if (soundOn && c.local) GameAudio.shift(true);
+        if (sfxOn() && c.local) GameAudio.shift(true);
         if (c.local && typeof VisualShiftCues !== "undefined" && VisualShiftCues.upshift) VisualShiftCues.upshift();
       }
-      if (down && c.gear > 1 && c.shiftT <= 0) { c.gear--; c.shiftT = drive?.shift ?? 0.1; if (soundOn && c.local) GameAudio.shift(false); }
+      if (down && c.gear > 1 && c.shiftT <= 0) { c.gear--; c.shiftT = drive?.shift ?? 0.1; if (sfxOn() && c.local) GameAudio.shift(false); }
       const hi = drive ? drive.high(c.gear, vT) : gearHi(c.gear), lo = drive ? drive.high(c.gear - 1, vT) : gearLo(c.gear);
       const frac = (c.speed - lo) / Math.max(hi - lo, 1);
       if (c.speed >= hi && c.gear < gears) {   // upshift to go faster; 8th allows X-mode / ERS overspeed
@@ -5386,7 +5387,7 @@ function updateCar(c, dt, ranked) {
   // WallClamp (js/physics/wall-clamp.js): barrier / pit / gantry hard clamp +
   // human slide-along scrub + conditional road→world writeback when xPinned.
   // Collide keeps the post-contact soft clamp; peers editing walls own this file.
-  _wallCtx.track = track; _wallCtx.dt = dt; _wallCtx.steer = steer; _wallCtx.soundOn = soundOn;
+  _wallCtx.track = track; _wallCtx.dt = dt; _wallCtx.steer = steer; _wallCtx.soundOn = sfxOn();
   WallClamp.apply(c, _wallCtx);
   Damage.observe(c, dt, vT);   // damage record (js/race/damage.js); read by the HUD and opt-in DamageHandling
   c.brakeDemand = braking ? brakeLvl : 0; c.throttleDemand = onThrottle && !braking ? throttleLvl : 0; c.steerCommand = steer;
@@ -5772,7 +5773,7 @@ function updateCarLongitudinal(c, dt, S) {
   if (!c.human || !gearsManual()) {
     const ng = S.classDrive ? S.classDrive.autoGear(c, vTop()) : naturalGear(gearSpeed);
     if (S.classDrive && ng > c.gear) c.shiftT = S.classDrive.shift;
-    if (c.local && c.human && ng !== c.gear && state === "race" && soundOn) GameAudio.shift(ng > c.gear);   // your gearbox, not a VS FRIEND rival's
+    if (c.local && c.human && ng !== c.gear && state === "race" && sfxOn()) GameAudio.shift(ng > c.gear);   // your gearbox, not a VS FRIEND rival's
     if (c.local && c.human && ng > c.gear && typeof VisualShiftCues !== "undefined" && VisualShiftCues.upshift) VisualShiftCues.upshift();
     c.gear = ng;
   }
@@ -9353,7 +9354,7 @@ function closePitWork() {
   paused = false;
   if (!netPlay.active()) holdRaceWake();   // a hidden tab under the garage may have released the screen lock; RETURN TO RACE holds it again
   lastFrame = performance.now();       // or the frozen minutes arrive as one dt
-  if (soundOn) { GameAudio.setVoice(player && player.team && player.team.engine); GameAudio.startEngine(); if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); }
+  if (soundOn) { GameAudio.setVoice(player?.team?.engine); GameAudio.startEngine(); if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); }
   // #4964: THE RACE DOES NOT CARRY THE GARAGE. Free the bay once the visit is down (next tick: release refuses while it shows).
   setTimeout(() => { if ($("carsetup").hidden && !setupPreviewOn) garagePre.release(); }, 0);
 }
@@ -9518,8 +9519,8 @@ function setPaused(p, why) {
   if (p) { GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt(); $("pm-restart").disabled = !!(netPlay.active() || qualiNet.hasArmed()); }   // rotate-block / photo hide the card in this task, so the #pausemenu observer never sees it (#988's garage was the same miss)
   // Music + rain too, as startRaceBody does: SOUND turned ON under the pause card defers
   // all of it here (js/audio/panel.js). Rain is SFX (same bus as the engine) and
-  // must not hiss over a frozen race; both starts are no-ops when already playing.
-  else if (soundOn) { if (!raceRestarting) { GameAudio.setVoice(player && player.team && player.team.engine); GameAudio.startEngine(); GameAudio.startMusic(trackIdx); if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); } }   // #11166: RESTART's startRaceBody owns audio
+  // must not hiss over a frozen race; both starts are no-ops when already playing. A fresh CarSfx: a pit stop under the card fires no late guns (#14757).
+  else if (soundOn && !raceRestarting) { adoptAudio(carSfx, CarSfx.create(G)); GameAudio.setVoice(player?.team?.engine); GameAudio.startEngine(); GameAudio.startMusic(trackIdx); if (wxArc.viewRainfall() > 0.01) GameAudio.startRain(); }   // #11166: RESTART's startRaceBody owns audio
   lastFrame = performance.now(); syncRotateBlocker(false);   // the pause card yields to an active rotate blocker on EVERY entry
 }
 els.pausebtn.onclick = () => setPaused(true);

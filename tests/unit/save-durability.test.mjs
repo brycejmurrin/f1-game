@@ -504,6 +504,26 @@ test("restore history keeps its keyboard trigger focusable and announces empty o
   assert.equal(list.getAttribute("aria-live"), null);
   assert.equal(feedback.getAttribute("aria-live"), "polite");
 });
+test("storage report and clear-cache keep focus while working and ignore a second press (#14762)", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const dom = makeDom(); h.c.document = dom.document;
+  const waiting = [];
+  h.c.navigator = { storage: { estimate: () => new Promise(resolve => waiting.push(() => resolve({ usage: 1, quota: 2 }))) } };
+  vm.runInContext(src("js/ui/save-health.js") + ";globalThis.Health=SaveHealth", h.c, { filename: absSrc("js/ui/save-health.js") });
+  const panel = h.c.Health.mount(dom.byId("health-focus"), { store: h.store }).root.children[1];
+  for (const b of [panel.children[2], panel.children[3]]) {
+    waiting.length = 0;
+    b.focus();
+    const pending = b.onclick();
+    assert.ok(!b.disabled, "native disabled drops keyboard focus: " + b.textContent);
+    assert.equal(b.getAttribute("aria-disabled"), "true");
+    await b.onclick();
+    assert.equal(waiting.length, 1, "a second press starts nothing: " + b.textContent);
+    waiting[0](); await pending;
+    assert.equal(b.getAttribute("aria-disabled"), null);
+    assert.equal(dom.document.activeElement, b);
+  }
+});
 test("changing restore slots permits a new read while the previous slot is pending", async () => {
   const h = boot(); await h.store.mirror.ready;
   const dom = makeDom(); h.c.document = dom.document;

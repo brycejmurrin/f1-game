@@ -143,6 +143,9 @@ const WeatherArc = (function () {
     let plan = null;     // { to, dur } from the host, else derived at start
     let base = null;     // the chip's weather, restored when the arc's race ends
 
+    // A VS FRIEND race runs on under the pause card: silent there, and RESUME starts the loop (game.js setPaused, #14757).
+    const rainLoop = (wet) => { if (G.soundOn) GameAudio[wet && !G.paused ? "startRain" : "stopRain"](); };
+
     // ── Live weather switch (shared path) ───────────────────────────────────
     // The single way weather changes mid-session: sets raceWeather, re-seeds the
     // rain overlay, flips the rain audio and re-applies the frame lighting. Used
@@ -157,7 +160,7 @@ const WeatherArc = (function () {
       const v = viewRain();
       if (v.wet) reseedRain(v.w);   // rain = storm, wet = drizzle tier (see applyRaceSettings)
       Particles.rainShow(v.wet);
-      if (G.soundOn) GameAudio[v.wet ? "startRain" : "stopRain"]();
+      rainLoop(v.wet);
       // Re-apply the frame lighting NOW: without this a live weather change only
       // moved the wetness ramp / rain overlay — the cloud cover, muted sun,
       // ambient lift, fog density and exposure branches in applyRaceSettings
@@ -539,7 +542,8 @@ const WeatherArc = (function () {
       const w0 = wetOf(a.from), w1 = w1Of(a);
       if (w0 === 0 && w1 === 0 && !(a.w0 > 0)) return a.seq[Math.min(a.seq.length - 1, Math.floor(f * a.seq.length))];
       const tread = treadOf(w);
-      if (tread >= 2) return intAt(a, f) >= STORM_AT ? "storm" : "rain";
+      // A local storm that has passed leaves a soaked road, not rain: never announce RAIN as the drops stop (#14764).
+      if (tread >= 2 && !(a.cell && a.to === "storm" && a.t >= a.cell.life)) return intAt(a, f) >= STORM_AT ? "storm" : "rain";
       if (tread >= 1) return "wet";
       return w1 === 0 ? a.to : w0 === 0 ? a.from : "dry";
     }
@@ -609,7 +613,7 @@ const WeatherArc = (function () {
       if (wet !== arc.wet) {
         if (wet) reseedRain(vw);
         Particles.rainShow(wet);
-        if (G.soundOn) GameAudio[wet ? "startRain" : "stopRain"]();
+        rainLoop(wet);
       }
       arc.wet = wet; arc.raining = raining;
       if (arc.cell) {

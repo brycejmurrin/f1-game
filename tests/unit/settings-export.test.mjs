@@ -3465,6 +3465,23 @@ test("SAVE FILE: an unticked section is never written; the file loads back throu
   load.click();
   assert.equal(c.disk.get("apex26.volMusic"), "0.25");
 });
+test("SAVE FILE: the pressed button keeps focus while saving and ignores a second press (#14762)", async () => {
+  const urls = [];
+  const b = bootImportUI({ globals: { Blob, URL: { createObjectURL: (blob) => { urls.push(blob); return "blob:test"; }, revokeObjectURL() {} },
+    NativeDownload: { viable: () => false, isCancelled: () => false, saveBlob() {} } } });
+  const button = b.dom.byId("pm-file-save");
+  b.dom.byId("pm-file-save-career").checked = false;
+  button.focus();
+  const pending = button.onclick();
+  assert.equal(button.textContent, "DOWNLOAD BACKUP — SAVING…");
+  assert.ok(!button.disabled, "native disabled drops keyboard focus");
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  await button.onclick();
+  await pending;
+  assert.equal(urls.length, 1, "the second press saved nothing");
+  assert.equal(button.getAttribute("aria-disabled"), null);
+  assert.equal(b.dom.document.activeElement, button);
+});
 test("SAVE FILE: a ticked career section waits for the mirror snapshot, as SAVE CAREER FILE does (#8218)", async () => {
   const urls = [];
   const b = bootImportUI({ globals: { Blob, URL: { createObjectURL: (blob) => { urls.push(blob); return "blob:test"; }, revokeObjectURL() {} },
