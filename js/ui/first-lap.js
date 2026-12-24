@@ -89,7 +89,7 @@ function create(G, deps) {
   const verdict = decide(store, loc);
   const api = { verdict, quickLap, showAll, state: () => phase, result: () => result };
   let phase = verdict === "offer" ? "offered" : "off", panel = null, timer = 0, result = null;
-  let lap0 = null, last0 = null, seenRace = false, throttleS = null, menuTicks = 0, starting = null;
+  let lap0 = null, last0 = null, seenRace = false, throttleS = null, menuTicks = 0, starting = null, committed = false;
   Log.info("ui", "FirstLap " + verdict);
   if (verdict === "challenge" || verdict === "returning") settle(store);
   if (verdict !== "offer") return api;
@@ -157,7 +157,7 @@ function create(G, deps) {
     settle(store);   // one offer: a reload mid-lap lands on the normal title
     phase = "driving";
     // RETRY QUICK LAP comes back through here: each run is judged on its own lap.
-    lap0 = last0 = throttleS = result = null; seenRace = false; menuTicks = 0; starting = null;
+    lap0 = last0 = throttleS = result = null; seenRace = false; menuTicks = 0; starting = null; committed = false;
     // The real TIME TRIAL entry (title-flow openTimeTrial: mode, free-play selection, circuit), then GO at once.
     d.openTimeTrial(false, { track: preset.trackId });
     startAfterSwap(SWAP_TRIES);
@@ -170,12 +170,24 @@ function create(G, deps) {
     const menu = menuEl();   // the swap hides the title around it
     if (menu && menu.closest && !menu.closest("[hidden]") && tries > 0) { later(() => startAfterSwap(tries - 1), SWAP_MS); return; }
     // The state stays "menu" for the whole load, so a slow one must not use up the bail window (#14500).
-    const load = starting = G.startRace(), done = () => { if (starting === load) starting = null; };
-    if (load && load.then) load.then(done, done); else starting = null;   // startRace reports its own failure
+    const load = starting = G.startRace();   // startRace reports its own failure
+    if (!load || !load.then) { starting = null; return; }
+    // `outcome` (js/race/session-entry.js) says whether THIS start committed. One that was cancelled or failed has no lap
+    // to watch: stop at once, or the bail window would take the next race for it (#14548).
+    const onSettled = (r) => {
+      if (starting !== load) return;
+      starting = null;
+      committed = !!r && r.kind === "committed";
+      if (r && r.kind && !committed) giveUp();
+    };
+    (load.outcome || load).then(onSettled, () => onSettled({ kind: "failed" }));
   }
+  function giveUp() { stop(); phase = "off"; }
   function stop() { if (timer) unevery(timer); timer = 0; }
   function tick() {
     const p = G.player, st = G.state;
+    // Our start has not settled, so a race that is running may be a later one, after a quit (#14548): wait for the outcome.
+    if (starting && st === "race") return;
     // The WELCOME waits: a first visit is here to drive, so the pre-race read is cut (one tap skips it anyway).
     if (!seenRace && G.announcer && G.announcer.speaking && G.announcer.speaking() && G.announcer.stop) G.announcer.stop();
     if (st === "race" && p) {
@@ -189,8 +201,8 @@ function create(G, deps) {
       if (timed || p.lap >= lap0 + 2) finish(timed ? p.lastLap : null);
       return;
     }
-    // Quit before the lap, or startRace bailed (a failed load quits to the menu before "race"): stop watching.
-    if (st === "menu" && (seenRace || (!starting && ++menuTicks > BAIL_TICKS))) { stop(); phase = "off"; }
+    // Quit before the lap (in the race or, once the start committed, in its countdown), or no race ever came: stop watching.
+    if (st === "menu" && (seenRace || committed || (!starting && ++menuTicks > BAIL_TICKS))) giveUp();
   }
   function finish(lapS) {
     stop();

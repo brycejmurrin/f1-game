@@ -87,6 +87,9 @@
 /* On the red hero the 72% mix measured under 4.5:1 against the gradient's
    light end; full ink passes. The dark plates keep the dim sub line. */
 #overlay :is(#mb-career, #mb-continue) .mb-sub { color: var(--text); }
+/* QUICK LAP (#fl-quick, #14548) is that same red fill: the dim mix measured 3.0:1 under its sub line. Inherit the
+   label's ink, so every accent (--menu-accent-ink, css/experience.css) keeps the pair the same colour. */
+#first-lap .bigbtn:not(.alt) > .mb-sub { color: inherit; }
 /* The 2x2 modes stack label over sub. No span for the label itself: a bare
    text node is already an anonymous flex item, so only the stack needs a box. */
 #menu-retention .bigbtn > span,
