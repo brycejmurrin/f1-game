@@ -871,6 +871,44 @@ test("BROADCAST towerAt: a mid-lap pass never yields a negative interval or a '+
   assert.equal(B.fmtGap({ pos: 2, interval: -0.43 }, "interval"), "", "fmtGap never prints '+-'");
 });
 
+test("BROADCAST towerAt: past the flag the tower shows the published result and FIN, on the Baku timing (#14653)", async () => {
+  const g = await createGame({ track: "baku" });
+  try {
+    const { script } = scriptIn(g);
+    const B = vm.runInContext("ReplayBroadcast", g.ctx);
+    const by = (code) => script.drivers.find((d) => d.code === code);
+    const end = (d) => d.lapStart[d.lapsDone - 1] + d.laps[d.lapsDone - 1];
+    assert.ok(end(by("VER")) < end(by("RUS")), "the fixture times VER's last crossing first, against the result");
+    const before = host(B.towerAt(script, end(by("VER")) - 1));
+    assert.ok(before.every((r) => !r.finished), "nobody has finished before the flag");
+    const rows = host(B.towerAt(script, end(by("RUS")) + 1));
+    assert.deepEqual(rows.slice(0, 2).map((r) => [r.code, r.pos, B.fmtGap(r, "gap")]), [["RUS", 1, "FIN"], ["VER", 2, "FIN"]]);
+    assert.ok(rows.slice(2).every((r) => !r.finished), "a car still on its last lap is not finished");
+    assert.equal(B.fmtGap(rows[2], "gap"), "+" + (rows[2].gap).toFixed(1), "P3 still carries its gap");
+    const all = host(B.towerAt(script, script.drivers.reduce((t, d) => d.dnf ? t : Math.max(t, end(d)), 0) + 1));
+    const result = script.drivers.filter((d) => !d.dnf).sort((a, b) => a.pos - b.pos).map((d) => d.code);
+    assert.deepEqual(all.filter((r) => r.finished).map((r) => r.code), host(result), "post-race penalties included");
+    assert.ok(all.filter((r) => r.out).every((r) => !r.finished && B.fmtGap(r, "gap") === "OUT"), "retired cars stay OUT");
+    assert.ok(host(B.towerAt(script, end(by("VER")) - 1)).every((r) => !r.finished), "a seek back clears FIN");
+  } finally { g.close(); }
+});
+
+test("BROADCAST towerAt: a lapped car takes the flag without jumping a car still racing; a DSQ car drops below and never shows FIN (#14653)", () => {
+  const B = loadReplayBroadcast(vm.createContext({}));
+  const script = { laps: 3, drivers: [
+    { code: "DSQ", num: 9, grid: 1, pos: null, dnf: true, dsq: true, lapsDone: 3, lapStart: [0, 90, 180], laps: [90, 90, 90] },
+    { code: "WIN", num: 1, grid: 2, pos: 1, lapsDone: 3, lapStart: [0, 91, 182], laps: [91, 91, 91] },
+    { code: "SEC", num: 2, grid: 3, pos: 2, lapsDone: 3, lapStart: [0, 95, 190], laps: [95, 95, 95] },
+    { code: "LAP", num: 3, grid: 4, pos: 3, lapsDone: 2, lapStart: [0, 139, null], laps: [139, 139, null] },
+    { code: "RET", num: 4, grid: 5, pos: null, dnf: true, lapsDone: 1, outT: 100, lapStart: [0, 100, null], laps: [100, null, null] },
+  ] };
+  const at = (T, footage) => host(B.towerAt(script, T, footage)).map((r) => r.code + " " + B.fmtGap(r, "gap"));
+  assert.deepEqual(at(269), ["DSQ LEADER", "WIN +2.00", "SEC +10.0", "LAP +49.0", "RET OUT"]);
+  assert.deepEqual(at(274), ["WIN FIN", "DSQ ", "SEC +8.00", "LAP +48.0", "RET OUT"]);
+  assert.deepEqual(at(280), ["WIN FIN", "DSQ ", "SEC +8.00", "LAP FIN", "RET OUT"], "SEC is still racing, and still ahead of LAP");
+  assert.deepEqual(at(286, () => true), ["WIN FIN", "SEC FIN", "LAP FIN", "DSQ NO FEED", "RET OUT"], "FIN outlives the footage");
+});
+
 test("BROADCAST live tower: a place-change arrow expires after DELTA_S of live ticks (G331)", () => {
   const { document } = makeDom();
   const ctx = vm.createContext({ document, Dom: domFor(), M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) },
