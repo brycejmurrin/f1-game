@@ -35,6 +35,7 @@ import {
   seedOwnerProfile,
   settle,
   monzaLive,
+  restoreMetrics,
 } from "./menu-screens.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -100,6 +101,8 @@ export const ARCHIVE_NAMES = Object.freeze({
   "trackdesigner-delete": "track-designer-delete", "career-ended": "career-ended",
   "career-import": "career-import",
   "racehud-pit-box": "race-hud-pit-box", "pause-replay": "pause-replay", "pause-tt": "pause-time-trial",
+  "watch-broadcast": "watch-broadcast", "metrics-gov": "metrics-gov", "metrics-car": "metrics-car", "metrics-phys": "metrics-phys",
+  "metrics-log": "metrics-log", "trackdesigner-label": "track-designer-label",
 });
 // Archive shots no SCREENS entry opens yet: listed in the plan so the gap is visible, never silently dropped.
 export const ARCHIVE_UNMAPPED = Object.freeze(["pause-quit-confirm"]);
@@ -378,6 +381,7 @@ export async function closeRaceLayers() {
  * a layer would not close, the full reset to the title. Returns true on a reuse.
  */
 export async function prepareCell(page, screen, { raceUp = false, base, hideGame = true, lang = null } = {}) {
+  await page.evaluate(restoreMetrics).catch(() => {});   // the overlay is no layer: neither path below closes it
   // Only a `live` cell reuses: a `tail` cell finishes the race, and one finished after
   // ten cells of running paints a different classification (lap times, HIGHLIGHTS)
   // than the fresh race its baseline was captured on — so it builds its own.
