@@ -2840,7 +2840,7 @@ function startRace() {
   }
   garageBuild.friend = !!room; practiceMode = !!drills?.active();   // before loadingInfo() reads it
   if (!loadingScreen.phase()) { loadingScreen.building(loadingInfo()) || loadingScreen.busy("Starting race"); }
-  if (photoStudio) photoStudio.close(false); if (uiExperience) uiExperience.stopHome();
+  photoStudio?.close(false); uiExperience?.stopHome();
   // Software GL defers pack retry until after grid (#3584); hardware keeps idle prefetch here.
   if (typeof Assets !== "undefined" && Assets.retry && !PerfGov.softwareRaster()) Assets.retry();
   // Launches that bypass RACE! (Data Hub, Daily) never ran its gesture work: the gyro was never attached, and
@@ -2975,7 +2975,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush();
   if (replayBuf.isScrubbing()) return; // scrub: no career settle / results
   GfxEscalation.resetReloadBudget();   // off-race: write a pending lap-record ghost now (js/car/ghost.js)
-  PerfGov.cleanRace(); if (paused) { closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode(); closeSettings(); }   // clean finish: disarm + pay a crash strike down; a (net) flag under the pause gets RESUME's tool teardown, before the weather is judged
+  PerfGov.cleanRace(); if (paused) { photoStudio?.close(false); closeLightTuner(false); closeCamTuner(false); flybyPanel.closeFlyby(false); exitPhotoMode(); closeSettings(); }   // clean finish: disarm + pay a crash strike down; a (net) flag under the pause gets RESUME's tool teardown, before the weather is judged
   // raceCtl.update's own not-in-race reset is unreachable (update() only calls
   // it in state "race"), so without this a flying flag survives into results
   // for anything reading raceCtl.info()/level between races.
@@ -4369,7 +4369,7 @@ function syncRotateBlocker(moveFocus) {
   if (body) body.classList.add("rotate-measure");
   const active = getComputedStyle(box).display !== "none";
   if (body) body.classList.remove("rotate-measure");
-  box.setAttribute("aria-hidden", active ? "false" : "true");
+  box.setAttribute("aria-hidden", String(!active));
   // The HUD, touch docks and race buttons sit UNDER the blocker: inert drops them from tab order and AT (#13926).
   // Lift only the inert this set (_rotInert): compat recovery and survey-hud own #hud.inert too.
   for (const el of [...["hud", "pausebtn", "btn-cam", "hud-restore"].map($), ...(body?.ownerDocument?.querySelectorAll?.(".dock-grp") ?? [])]) {
@@ -4387,8 +4387,8 @@ function syncRotateBlocker(moveFocus) {
   // game-vm harness) reads every display as shown, and would pause every race.
   if (active && rotateBlockMql.matches && !paused && (state === "race" || state === "count") && !netPlay.active()) setPaused(true, "rotate-block");
   if (paused && !(garageReturn === "pit" && !$("carsetup").hidden)) {
-    // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation.
-    const hide = active || photoState.mode || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
+    // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation. lt-open: a docked tool is up (#14772).
+    const hide = active || photoState.mode || body?.classList.contains("lt-open") || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
     Screens.go("pausemenu", hide); if (!hide) rotatePauseOnly = false;   // the card was seen: it is the player's pause now
@@ -4452,7 +4452,7 @@ function quitToMenu() {
   resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release();
   if (raceMessageHistory) raceMessageHistory.clear();
   if (typeof InputGhost !== "undefined") InputGhost.flush();
-  if (photoStudio) photoStudio.close(false); if (uiExperience) uiExperience.stopHome();
+  photoStudio?.close(false); uiExperience?.stopHome();
   sessionEntry.cancel();
   qualiSheet.close();
   if (announcer.stop) announcer.stop();   // results commentary must not outlive the race

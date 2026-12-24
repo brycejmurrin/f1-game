@@ -311,3 +311,30 @@ test("tape.arm() announces each start as \"apex:race-start\" for UI outside #lig
   assert.equal(fired.length, 1, "only arming the start announces it");
   assert.doesNotThrow(() => load().tape.arm(), "no event target (node): arming stays silent");
 });
+
+// #14772: the countdown camera was published on every draw, so a photo framed while the lights were
+// paused was lost before CAPTURE read the frame (capture draws without publishing the photo camera again).
+test("#14772: a paused countdown leaves another owner's camera alone; unpaused it still films the grid", () => {
+  const solve = () => ({ eye: [1, 2, 3], tgt: [4, 5, 6], fov: 40 });
+  const sandbox = { Math, FlybySeq: { solve, countdownCue: () => ({ u: 0, shots: [] }), FAR: 6000, FOG: 0.15 } };
+  vm.createContext(sandbox);
+  const SL = vm.runInContext(SRC + ";StartLights", sandbox, { filename: absSrc("js/race/start-lights.js") });
+  const photo = { eye: [9, 9, 9], target: [0, 0, 0], fov: 30 };
+  const G = { state: "count", lightsLit: 2, track: track([{ k: 1 }]), dbgCam: null, paused: false };
+  const lights = SL.create(G, { Particles: stub() });
+  lights.update();
+  const countdown = G.dbgCam;
+  assert.equal(countdown?.startLights, true, "running: the countdown camera is up");
+  G.paused = true;
+  lights.update();
+  assert.equal(G.dbgCam, countdown, "paused with no other owner: the countdown shot holds");
+  G.dbgCam = photo;   // PHOTO STUDIO / FREE CAMERA publishes its own
+  lights.update();
+  assert.equal(G.dbgCam, photo, "paused: the photo camera is still set after the draw");
+  G.dbgCam = null;   // photo mode exits
+  lights.update();
+  assert.equal(G.dbgCam, countdown, "the countdown shot returns once the photo camera is gone");
+  G.dbgCam = photo; G.paused = false;
+  lights.update();
+  assert.equal(G.dbgCam, countdown, "unpaused: the countdown camera still runs");
+});

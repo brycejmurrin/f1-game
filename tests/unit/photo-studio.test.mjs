@@ -11,6 +11,7 @@ import { withM4 } from "../helpers/mat4-vm.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 const source = fs.readFileSync(new URL("../../js/ui/photo-studio.js", import.meta.url), "utf8").replace(/^const PhotoStudio/m, "var PhotoStudio");
 const bodySource = fs.readFileSync(new URL("../../js/ui/photo-studio-ui.js", import.meta.url), "utf8").replace(/^const PhotoStudioBody/m, "var PhotoStudioBody");
 // PhotoLibrary (#7923 m6) evaluates first: the body destructures it at eval.
@@ -2849,4 +2850,32 @@ test("#14106: a failed editor load leaves a reopened Studio's message alone", as
   await turn(); await turn();
   assert.equal(f.message(), before);
   assert.doesNotMatch(f.message(), /could not load/);
+});
+
+test("#14772: an online race that ends under the pause closes an open Photo Studio", async () => {
+  let studio = null;   // game.js's own instance, taken from the factory it calls
+  const g = await createGame({ track: "monza", carMeshes: false, onEval(rel, ctx) {
+    if (rel !== "js/ui/photo-studio.js") return;
+    const mod = ctx.PhotoStudio;
+    ctx.PhotoStudio = Object.freeze({ ...mod, create: (...args) => (studio = mod.create(...args)) });
+  } });
+  try {
+    const G = g.G, doc = g.sandbox.document, $ = (id) => doc.getElementById(id);
+    await g.race("monza", "day", "dry", { laps: 3 });
+    g.step(30);
+    $("pausebtn").onclick();
+    await studio.ensureLoaded();
+    await $("pm-photo").onclick({ currentTarget: $("pm-photo") });
+    assert.equal(studio.state().open, true, "precondition: the studio is open over the pause");
+    G.netPlay.active = () => true;   // VS FRIEND: the race ran on, and the rival's flag or the host's RESULT ends it
+    const calls = [], close = studio.close;
+    studio.close = (...args) => { calls.push(args); return close(...args); };
+    G.endRace();
+    assert.equal(G.state, "results");
+    assert.deepEqual(calls, [[false]], "endRace closes the studio without going back to the pause card");
+    assert.equal(studio.state().open, false);
+    assert.equal(doc.body.classList.contains("photo-studio-open"), false);
+    assert.equal(g.made.Photomode.photoState.mode, false);
+    assert.equal($("pausemenu").hidden, true);
+  } finally { g.close(); }
 });
