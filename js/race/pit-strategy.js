@@ -247,10 +247,10 @@ var PitStrategy = (function () {
       const finish = arc.t + Math.max(0, lapsToFlag(c) - progress) * lapS;
       const entryPaid = c.pitState === "lane" || c.pitState === "box";
       const entry = arc.t + (entryPaid && !arc.cell ? 0 : toEntry(c)) / trackM * lapS;
-      return AiPitWall.treadAhead(arc, want, entry, finish, lossS(), entryPaid);
+      return AiPitWall.treadAhead(arc, c.tyre.tread || 0, want, entry, finish, lossS(), entryPaid);
     }
     const aiWorld = { persona: "ai", laps: 0, flagOut: false, flyingOwns: false, caution: 0, wantTread: 0, wetness: 0,
-      track: null, cars: null, isOut: (o) => RaceControl.isOut(o), tyres: null, treadLapsLeft: null };
+      track: null, cars: null, isOut: (o) => RaceControl.isOut(o), tyres: null, treadLapsLeft: null, arc: null, refLapS: referenceLapS };
     function think(c) {
       const plan = c && c.pitPlan;
       if (c && c.pitNext && !c.human && !c.local) refreshAiNext(c);   // armed, before the early return below
@@ -270,7 +270,7 @@ var PitStrategy = (function () {
       const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== wantTread;
       const w = aiWorld;   // one scratch record refilled per call: think() only reads it, nothing keeps it (#9440)
       w.laps = G.lapsTarget; w.caution = cautionNow(); w.wantTread = wantTread; w.wetness = _sm.wetLast;
-      w.track = G.track; w.cars = G.cars; w.tyres = G.tyres;
+      w.track = G.track; w.cars = G.cars; w.tyres = G.tyres; w.arc = G.weatherArc;
       const trackM = w.track && w.track.total;
       w.treadLapsLeft = wrongTread && trackM > 0
         ? Math.max(0, lapsToFlag(c) - (clamp(c.s, 0, trackM) + (toService ? toService(c) : 0)) / trackM) : null;

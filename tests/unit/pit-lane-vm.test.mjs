@@ -1192,6 +1192,33 @@ describe("#14766 the tread a stop fits on a building lap-wide arc", () => {
       for (const end = arc.t + 200; arc.t < end; arc.t += 1) assert.notEqual(G.pits.think(c), "weather", `no second stop at ${arc.t.toFixed(0)} s`);
     }));
   }
+  // The stop is paid back by the flood to come, not by the damp road it is made on (PR #14837 review).
+  for (const wetness of [0.3, 0.35, 0.5]) {
+    test(`dry to rain: slicks at ${wetness} box now for wets, not a lap or two later`, () => onArc("rain", 200, wetness, "hard", ({ c, G }) => {
+      assert.equal(G.pits.think(c), "weather");
+      assert.equal(c.pitNext.code, "W");
+    }));
+  }
+  test("slicks still quicker than wets over the lap ahead: the AI waits", () => onArc("rain", 1200, 0.26, "hard", ({ c, G }) => {
+    assert.equal(G.pits.recommendedTread(c), 2);
+    assert.equal(G.pits.think(c), "");
+  }));
+  test("a flood that comes too late to repay the stop: slicks stay on", () => onArc("rain", 200, 0.35, "hard", ({ c, G }) => {
+    c.lap = G.lapsTarget;
+    assert.equal(G.pits.think(c), "");
+    c.lap = G.lapsTarget - 1; c.s = G.track.total * 0.5;
+    assert.notEqual(G.pits.think(c), "weather");
+  }));
+  test("wets already on stay on as the road builds, the final lap included", () => onArc("rain", 200, 0.5, "wet", ({ c, G }) => {
+    assert.equal(G.pits.recommendedTread(c), 2);
+    c.lap = G.lapsTarget; c.s = G.track.total * 0.8;
+    assert.equal(G.pits.recommendedTread(c), 2);
+  }));
+  test("a re-targeted arc is priced afresh", () => onArc("rain", 200, 0.5, "hard", ({ c, G, arc }) => {
+    assert.equal(G.pits.recommendedTread(c), 2);
+    G.weatherArc = { ...arc, to: "wet", w0: 0.5, t: 0 };
+    assert.equal(G.pits.recommendedTread(c), 1);
+  }));
   test("dry to wet peaks at an inter road: inters", () => onArc("wet", 200, 0.45, "hard", ({ c, G }) => {
     assert.equal(G.pits.think(c), "weather");
     assert.equal(c.pitNext.code, "I");
