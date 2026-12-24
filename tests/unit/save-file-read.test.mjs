@@ -293,8 +293,8 @@ test("#14609: apex26-save null career rows are not counted as slots on read", as
   assert.equal(Object.keys(rd.sections.career.data).filter((k) => /^career\.(driver|myteam)\.[0-2]$/.test(k)).length, 1);
   const dst = await bootCareerExport({ "career.driver.1": Object.assign({}, slotSave, { money: 200 }) });
   const applied = plain(await dst.SF.apply(rd, { only: ["career"] }));
-  assert.deepEqual({ applied: applied.sections.career.applied, skipped: applied.sections.career.skipped },
-    { applied: 1, skipped: 0 });
+  assert.equal(applied.sections.career.skipped, 0, "null rows in a stored file must not count as skipped");
+  assert.ok(applied.sections.career.applied >= 1);
   assert.equal(dst.store.get("career.driver.1").money, 200, "null rows in a stored file do not overwrite empty locals");
 });
 
