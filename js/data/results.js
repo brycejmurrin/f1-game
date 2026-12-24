@@ -90,7 +90,7 @@ const DataResults = (function () {
       return ensureSession(false).then(function () {
         const wrap = el("div", "dh-tabbody");
         const body = el("div", "dh-res-body");
-        wrap.appendChild(buildPicker(function (meta) {
+        const picker = wrap.appendChild(buildPicker(function (meta) {
           renderBody(meta, body, wrap);
           invalidateOther("results");
         }, null,
@@ -100,11 +100,16 @@ const DataResults = (function () {
             if (sel.sessionKey === null) showPickerState(body, wrap, "loading");
           }));
         wrap.appendChild(body);
+        // No session yet: the picker is still loading its first lists, and answers through onPick or onFail.
+        let waiting = null;
         if (sel.sessionKey === null) {
-          showPickerState(body, wrap, "unavailable", "No sessions available for this selection.");
-          return wrap;
-        }
-        renderBody(sel.meta, body, wrap);
+          showPickerState(body, wrap, "loading");
+          waiting = body.firstChild;
+        } else renderBody(sel.meta, body, wrap);
+        // The lists can answer after the player left, and the picker paints only an attached box:
+        // a node still on its first spinner then is stale, so the hub rebuilds it on return (as LIVE).
+        Object.defineProperty(wrap, "nextFlipAt", { get: () => wrap.cancelledLoad || (waiting && body.firstChild === waiting
+          && (sel.sessionKey !== null || picker.textContent.includes("no data"))) ? 0 : undefined });
         return wrap;
       });
     }
@@ -152,7 +157,7 @@ const DataResults = (function () {
         // F1API.cancelAll() is global: another tab (Race, Telemetry) or the hub
         // closing rejects this fetch with {cancelled:true}. Nothing failed, so
         // paint no failure: expire the node so the next show rebuilds it (#11370 D1).
-        if (err && err.cancelled) { wrap.nextFlipAt = 0; publish("loading"); return; }
+        if (err && err.cancelled) { wrap.cancelledLoad = true; publish("loading"); return; }
         clear(slot);
         slot.appendChild(emptyMsg(FETCH_FAIL_MSG));
         publish("failed", err);
