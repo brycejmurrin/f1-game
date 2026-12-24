@@ -12,6 +12,7 @@ const RealReplay = (function () {
   const CAPTION_S = 3;    // a caption stays this long; an event further back than this on a seek is not re-announced
   const SPOKEN_RATE_MAX = 2;   // replay RATE (1x, 2x...), not m/s: above it the commentator cannot keep up, captions do
   const ENDED_S = 3;      // a trace with no sample this long is a stopped car
+  const PARK_STEP_M = 5;   // the search along the lap for a place to park a stopped car: a car length
   const FINISH_S = 6;     // the results come this long after the winner's last sample
   // 1:21.163, 0:45.100, "—"; +t keeps "58.4" → 0:58.400 (pin: replay-fmtlap-pin.test.mjs)
   const fmtLap = (t) => Dom.fmtLap(+t, "—", 3, true);
@@ -418,6 +419,16 @@ const RealReplay = (function () {
     if (a === Infinity) return b === Infinity ? null : b;
     return b === Infinity || hi === lo ? a : a + (b - a) * (n - lo) / (hi - lo);
   }
+  /** Every lap's start (lap n at n - 1) on lapStartAt's clock, so what follows the lap agrees with where WATCH enters it.
+   *  Null outside the laps the feed has: lapStartAt holds its last known time there, which would start them all at once. */
+  function lapStarts(script) {
+    const rows = (script.drivers || []).map((d) => Array.isArray(d.lapStart) ? d.lapStart : []);
+    const n = Math.max(0, ...rows.map((r) => r.length)), known = (i) => rows.some((r) => r[i] != null);
+    let lo = 0, hi = n - 1;
+    while (lo < n && !known(lo)) lo++;
+    while (hi > lo && !known(hi)) hi--;
+    return lo === n ? [] : Array.from({ length: hi + 1 }, (_, i) => i < lo ? null : lapStartAt(script, i + 1));
+  }
 
   // ── The engine ────────────────────────────────────────────────────────────
   function create(G, deps) {
@@ -432,7 +443,7 @@ const RealReplay = (function () {
     // What it reads each frame — one object for the run, the lists computed only when asked.
     const bcState = {
       get script() { return run.script; }, get T() { return run.T; }, get speed() { return run.speed; },
-      get list() { return run.list; }, get reel() { return !!run.reel && !run.reelDone; }, get follow() { return run.follow; },
+      get list() { return run.list; }, get reel() { return onReel(); }, get follow() { return run.follow; },
       get followNum() { const f = run.follow && run.cars.get(run.follow); return f ? f.num : null; },
       nameOf: (car) => run.cars.get(car)?.d?.name,
       kphOf: (car) => run.cars.get(car)?.traceKph,
@@ -458,7 +469,7 @@ const RealReplay = (function () {
       for (const c of G.cars) {
         const d = o.seats.get(c);
         const tr = d ? built.byNum.get(d.num) : null;
-        cars.set(c, { num: d ? d.num : null, d, tr: tr && tr.n ? tr : null, posed: false, parked: false, sampleIndex: 0, cameraSpeed: 0 });
+        cars.set(c, { num: d ? d.num : null, d, tr: tr && tr.n ? tr : null, posed: false, parked: false, offRoad: false, sampleIndex: 0, cameraSpeed: 0 });
       }
       if (![...cars.values()].some((f) => f.tr)) return false;
       const traces = [...cars.values()].filter((f) => f.tr).map((f) => f.tr);
@@ -522,6 +533,8 @@ const RealReplay = (function () {
       Log.info("game", "RealReplay.stop");
     }
 
+    /** HIGHLIGHTS is on air: a reel, not yet scrubbed past its last item (after that it is ordinary WATCH). */
+    function onReel() { return !!run.reel && !run.reelDone; }
     function owns(c) { return !!run && run.cars.has(c); }
     // The lens and look-ahead stay at the sampled pace while the audio sees a stopped car.
     function cameraSpeed(c) { return (run && !run.finished ? run.cars.get(c)?.cameraSpeed : undefined) ?? (c?.speed || 0); }
@@ -711,7 +724,7 @@ const RealReplay = (function () {
       reposition(clamp(h.t - LEAD_S, run.startT, run.duration), h);
     }
     function skip() {
-      if (!run || !run.reel) return;
+      if (!run || !onReel()) return;   // scrubbed past the last item it is ordinary WATCH: nothing to skip to
       transport?.cancelScrub();
       run.reelIdx++;
       if (run.reelIdx < run.reel.length) cutTo(run.reel[run.reelIdx]); else finish();
@@ -752,7 +765,7 @@ const RealReplay = (function () {
       }
       else if (e.code === KEY_SPEED_UP) stepSpeed(+1);
       else if (e.code === KEY_SPEED_DOWN) stepSpeed(-1);
-      else if (e.code === KEY_SKIP && run.reel) skip();
+      else if (e.code === KEY_SKIP && onReel()) skip();
       else if (e.code === "Space") setPaused(!run.paused);
       else used = false;
       if (used) { e.preventDefault(); e.stopPropagation(); if (G.announce && e.code !== KEY_SKIP) G.announce(followCode() + " · " + run.speed + "×", 1.2, "info"); }
@@ -772,27 +785,59 @@ const RealReplay = (function () {
       c.speed = 0;
       if (typeof PhysicsConsts !== "undefined" && PhysicsConsts.IDLE_RPM > 0) c.rpm = PhysicsConsts.IDLE_RPM;
     }
-    // A car with no positions leaves its grid slot, or the field drives through it every lap: off the road beside
-    // it, away from the pit lane where that side has room, else on the verge between the road and the lane
-    // (a few street slots there have under a car's width to spare to the lane).
-    function parkOffRoad(c) {
-      const track = G.track;
-      if (!track.barR) return;   // a test stub track has no walls to park against
-      Tracks.sample(track, c.s, smp);
-      const lane = Tracks.pitLaneAt(track, c.s), laneSide = lane ? Math.sign(lane.centre) : 0;
-      const verge = smp.hw + ContactGeometry.HALF_WIDE + 0.1, room = (sd) => Tracks.wallAt(track, c.s, sd) - 0.6;
-      let side = laneSide ? -laneSide : c.x >= 0 ? 1 : -1;
-      if (room(side) < verge && room(-side) > room(side)) side = -side;
-      const x = side * clamp(side === laneSide ? verge : Math.max(verge, room(side) - 1), 0, Math.max(0, room(side)));
+    /** Stand car c at its own s, x across the road, with no glide from where it was. */
+    function stand(c, x) {
+      Tracks.sample(G.track, c.s, smp);
       const rl = Math.hypot(smp.r[0], smp.r[2]) || 1;
       c.x = c.xVis = c.rPrevX = x; c.rPrevS = c.s;
       c.px = c.rPrevPx = smp.p[0] + smp.r[0] / rl * x; c.pz = c.rPrevPz = smp.p[2] + smp.r[2] / rl * x;
       c.head = c.rPrevHead = Math.atan2(smp.t[0], smp.t[2]);
     }
+    /** Where car c can park across the road at s: off the surface, inside the barrier, clear of the pit lane's
+     *  traffic and of the cars already parked; null with no such place. A car that stopped in the pit lane
+     *  (inPit) goes to the boxes; any other goes to the side away from the lane, else to the verge beside it. */
+    function parkSpot(c, s, inPit) {
+      const track = G.track, body = 2 * ContactGeometry.HALF_WIDE;
+      Tracks.sample(track, s, smp);
+      const lane = Tracks.pitLaneAt(track, s), laneSide = lane ? Math.sign(lane.centre) : 0;
+      const verge = smp.hw + ContactGeometry.HALF_WIDE + 0.1, room = (sd) => Tracks.wallAt(track, s, sd) - 0.6;
+      const clear = (x) => {
+        if (Math.abs(x) > room(Math.sign(x)) || (lane && Math.abs(x - lane.centre) <= body + 0.05)) return false;
+        for (const [o, f] of run.cars) {
+          if (o === c || !f.offRoad) continue;
+          const ds = o.s - s;
+          if (Math.abs(ds - track.total * Math.round(ds / track.total)) < CAR_L && Math.abs(o.x - x) < CAR_W) return false;
+        }
+        return true;
+      };
+      if (inPit) return lane && clear(lane.workCentre) ? lane.workCentre : null;
+      const first = laneSide ? -laneSide : c.x >= 0 ? 1 : -1;
+      for (const side of [first, -first]) {
+        const x = side * (side === laneSide ? verge : Math.max(verge, room(side) - 1));
+        if (clear(x)) return x;
+      }
+      return null;
+    }
+    // A car that is not racing (no positions, or its recording ended) leaves the road, or the field drives through
+    // it every lap: beside where it stands, else at the nearest place along the lap with room (a street circuit's
+    // barriers can leave none for kilometres: Baku has room at about one place in twelve).
+    function parkOffRoad(c, inPit = false) {
+      const track = G.track, from = c.s;
+      if (!track.barR) { if (c.x != null) stand(c, c.x); return; }   // a test stub track has no walls to park against
+      // A circuit with no bays beside its pit lane has no boxes to go to: the verge, then.
+      for (const boxes of inPit ? [true, false] : [false]) for (let k = 0, n = Math.ceil(track.total / PARK_STEP_M); k < n; k++) {
+        const off = (k & 1 ? 1 : -1) * ((k + 1) >> 1) * PARK_STEP_M;
+        const s = (((from + off) % track.total) + track.total) % track.total, x = parkSpot(c, s, boxes);
+        if (x == null) continue;
+        c.s = s; stand(c, x); run.cars.get(c).offRoad = true;
+        return;
+      }
+      stand(c, c.x);
+    }
     /** Pose every car at the clock. */
     function pose(discontinuous) {
       const track = G.track, total = track.total, posed = run.posed;
-      let n = 0;
+      let n = 0, followMoved = false;
       for (const [c, f] of run.cars) {
         if (!f.tr) { if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dns ? "dns" : f.d && f.d.dnf ? "dnf" : null); idle(c); parkOffRoad(c); } continue; }
         sampleAt(f.tr, run.T, at, f);
@@ -800,10 +845,9 @@ const RealReplay = (function () {
         f.traceKph = at.speedKnown ? at.speed * 3.6 : undefined;
         f.cameraReady = !at.before && !at.ended && !at.gap;
         if (at.before && !discontinuous) { f.prev = NaN; f.sep = NaN; if (f.posed) { idle(c); } continue; }   // a seek before the trace reposes its first sample
-        if (at.ended && !discontinuous) { f.prev = NaN; f.sep = NaN; if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c); } continue; }
-        // A parked car still sits on the road: it is posed (and kept clear of) with the rest.
+        if (at.ended && !discontinuous && f.parked) continue;
         if (discontinuous || !f.posed) { f.prev = NaN; f.sep = NaN; } else f.prev = f.x;
-        f.posed = true; f.parked = false;
+        f.posed = true; f.parked = f.offRoad = false;
         const lap = Math.floor(at.prog / total) + 1;
         const s = at.prog - (lap - 1) * total;
         Tracks.sample(track, s, smp);
@@ -813,11 +857,15 @@ const RealReplay = (function () {
         // (rpmFor caps redline), and transport pause silences it without changing the sampled camera pace.
         c.speed = at.speed; c.replayRate = run.speed;
         c.finished = false;
-        if (at.ended) { f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c); }
-        else CarFields.unretire(c);
         const v = at.speed / (G.vTop ? G.vTop() : PaceMath.V_FALLBACK);   // a fraction of the top speed: the tacho reads the real car's pace, whatever PACE the sim runs at
         c.gear = v > 0.7 ? 8 : v > 0.45 ? 6 : v > 0.2 ? 4 : 2;
         c.braking = false;
+        if (at.ended) {
+          f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c);
+          // Off the road while others still run (#14534). One that stopped with the last of them is in nobody's
+          // way: it is posed (and kept clear of) with the rest, so the closing shot does not jump.
+          if (f.tr.end + ENDED_S < run.duration) { c.x = f.x; parkOffRoad(c, f.pit); if (c === run.follow) followMoved = !discontinuous; continue; }
+        } else CarFields.unretire(c);
         f.car = c; posed[n++] = f;
       }
       posed.length = n;
@@ -832,6 +880,7 @@ const RealReplay = (function () {
         c.head = Math.atan2(smp.t[0], smp.t[2]);
         if (discontinuous || c.rPrevPx === undefined) { c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head; }
       }
+      if (followMoved && G.snapGameCam) G.snapGameCam();   // a cut to where it parked, not a sweep across the circuit
     }
 
     function fire() {
@@ -915,7 +964,7 @@ const RealReplay = (function () {
       fire();
       recoverSubject(true);
       if (bc) bc.tick(dt, bcState);
-      if (run.reel && !run.reelDone) {
+      if (onReel()) {
         const h = run.reel[run.reelIdx];
         if (!h || run.T > Math.min(run.duration, h.t + HOLD_S)) advanceReel();
         return;
@@ -928,7 +977,7 @@ const RealReplay = (function () {
     function status() {
       if (!run) return null;
       const followed = run.follow && run.cars.get(run.follow);
-      return { T: +run.T.toFixed(2), duration: run.duration, paused: run.paused, speed: run.speed, follow: followed && followed.d ? followed.d.code : null, reel: run.reel ? run.reel.length : 0, reelIdx: run.reelIdx,
+      return { T: +run.T.toFixed(2), duration: run.duration, paused: run.paused, speed: run.speed, follow: followed && followed.d ? followed.d.code : null, reel: onReel() ? run.reel.length : 0, reelIdx: run.reelIdx,
                highlights: run.list.length, fit: run.fit ? { rms: +run.fit.rms.toFixed(2), refl: run.fit.refl } : null, finished: run.finished,
                cars: [...run.cars.values()].filter((f) => f.tr).length, broadcast: bc ? bc.status() : null,
                // The last team radio message as text plus its source link (caption-only, D-032).
@@ -948,7 +997,7 @@ const RealReplay = (function () {
   }
 
   return { create, fitFrame, trackTrace, buildTraces, sampleAt, widthMap, fitLateral, separate, highlightsFor, reelFor,
-    fmtLap,
+    lapStarts, fmtLap,
     LEAD_S, HOLD_S, ENDED_S };
 })();
 Object.freeze(RealReplay);

@@ -806,9 +806,11 @@ test("arm marks a DSQ finisher with c.dsq; the wrapped endRace call reads publis
   assert.equal(during.watch, false, "after stop the wrap is gone: endRace no longer forces the watch path");
 });
 
+const winnerStarts = (script) => script.drivers.find((d) => d.pos === 1).lapStart;   // RealReplay.lapStarts with no gaps to fill
+
 test("a replay that does not start exits a staged highlights reel to the menu", () => {
   const { R, script, Teams, ctx } = load();
-  ctx.RealReplay = { create: () => ({ start: () => false, stop() {}, tick() {}, status: () => null, owns: () => false }) };
+  ctx.RealReplay = { lapStarts: winnerStarts, create: () => ({ start: () => false, stop() {}, tick() {}, status: () => null, owns: () => false }) };
   const { G, calls } = makeG(Teams, makeCars(Teams, "ferrari:0"));
   const rr = R.create(G);
   G.quitToMenu = (then) => { G.state = "menu"; rr.stop(); then(); };
@@ -1499,7 +1501,7 @@ test("TYRE WEAR off: the staged race runs REAL live, the stored option never cha
 test("WATCH timeline: 60 frames at 1/60 s inside one span scan the field once; a seek out rescans", () => {
   const { R, script, Teams, ctx } = load();
   let onTimeline = null;
-  ctx.RealReplay = { create: () => ({ start: (o) => { onTimeline = o.onTimeline; return true; }, stop() {}, tick() {}, status: () => null, owns: () => false }) };
+  ctx.RealReplay = { lapStarts: winnerStarts, create: () => ({ start: (o) => { onTimeline = o.onTimeline; return true; }, stop() {}, tick() {}, status: () => null, owns: () => false }) };
   const { G, calls } = makeG(Teams, makeCars(Teams, "ferrari:0"));
   const rr = R.create(G);
   assert.ok(rr.stage(script, { seat: "LEC", watch: true, traces: {} }), "staged as a WATCH");
