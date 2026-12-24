@@ -69,7 +69,7 @@
     // sweep; the unnumbered S-bend in the A4 run carries no number), as RACING-LAP
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
-    sectors: [0.3, 0.62],
+    sectors: [0.3424, 0.6055],   // FIA 2026 event-map lines on the built lap (#14782)
     turns: [0.0762, 0.1021, 0.2146, 0.2413, 0.2831, 0.3652, 0.3787, 0.4205, 0.6321, 0.6588, 0.7880, 0.8352, 0.8861, 0.9150],
     furniture: { tree: "broad", fol: [0.28, 0.46, 0.22], lamp: "none", treeCrown: "vase" },  // tidy Melbourne parkland
     kit: { marshal: "container", rail: "jersey",      fence: "chainlink", tyre: "tecpro",  board: "panel",     gantry: "box",        camera: "scaffold",  hoarding: "panel" },

@@ -79,7 +79,8 @@
     // T16/T17 Casio chicane, T18 final curve), each on its curvature peak, as RACING-LAP
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
-    sectors: [0.32, 0.703],   // timing lines snapped onto straights, |k| < 0.0035 (was [0.32, 0.68])
+    sectors: [0.3740, 0.8082],   // FIA 2026 event-map lines on the built lap (#14782)
+    otDetectFrac: 0.943,   // OVERTAKE detection line, FIA 2026 map: exit T17 (#14782)
     turns: [0.1198, 0.1392, 0.1890, 0.2104, 0.2339, 0.2754, 0.2968, 0.3930, 0.4213, 0.4753, 0.4988, 0.5472, 0.6537, 0.6820, 0.8549, 0.9275, 0.9364, 0.9511],
     furniture: { tree: "broad", fol: [0.24, 0.46, 0.24], lamp: "none" },  // mixed Japanese hill forest
     kit: { marshal: "kiosk",     rail: "wArmco",      fence: "panelled",  tyre: "tecpro",  board: "banner",    gantry: "truss",      camera: "lattice",   hoarding: "banner" },

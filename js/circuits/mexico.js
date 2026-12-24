@@ -85,7 +85,7 @@
     // sectors/turns: sector splits + turn apexes as RACING-LAP
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
-    sectors: [0.3, 0.62],
+    sectors: [0.4216, 0.7701],   // FIA 2026 event-map lines on the built lap (#14782)
     // FIA 2026 numbering (live-timing corner markers, circuits/65/2026, + FIA
     // 2026 MEX circuit map, 17 turns): Foro Sol = T12-T16 (T15 the left flick
     // at the 0.8909 peak, R~106 m), Peraltada = T17 (one apex, peak 0.9356;
