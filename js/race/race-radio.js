@@ -141,7 +141,7 @@ var RaceRadio = (function () {
         energyCallLap: -1,        // last lap an energy-chess engineer call went out (#13574)
         toldPos: null,            // the position the driver was last told
         wasPit: false,            // the player was in the pit lane last tick
-        lastLapOwed: false,       // a red flag re-runs the last lap: its leaderLap is still to come (#14778)
+        lastLapOwed: false,       // the leader started the last lap: its TV line is still to come (#14778)
         pitLap: -9,               // the lap the player was last in the pit lane (in-lap / out-lap are not pace)
         cautionLap: -9,           // …and last ran under a caution: a lap that ends green was mostly neutralised
         bestPos: 99,
@@ -173,14 +173,12 @@ var RaceRadio = (function () {
       last = facts.observe(G, 0).f;
     }
 
-    // A red-flag restart put the leader back before the last lap (game.js redFlagRestart): both
-    // last-lap lines may be said again, and one still queued from before the flag is dropped (#14778).
-    // RaceFacts' leaderLap is a high-water mark, silent on a re-run: update() raises it for the lap owed here.
-    function rearmLastLap() {
-      m.lastLapOwed = true;
-      m.once.delete("last"); m.once.delete("tvLast");
-      queue.eng.delete("last");
-      if (queue.tv.get("arc")?.once === "tvLast") queue.tv.delete("arc");
+    // game.js finalLap() asks this once each time the leader starts the last lap: a second ask means a red
+    // flag re-ran it, so both last-lap lines may be said again (#14778). RaceFacts' leaderLap is a
+    // high-water mark, silent on a re-run: update() raises it for the lap owed here.
+    function callsLastLap() {
+      m.once.delete("last"); m.once.delete("tvLast"); m.lastLapOwed = true;
+      return live && lvl() >= 1;
     }
 
     const gapT = RadioLines.gapText, timeT = RadioLines.timeText;
@@ -343,7 +341,7 @@ var RaceRadio = (function () {
               onSaid: () => { m.toldPos = pos; } });
           }
           if (f.toGo === 1 && f.laps > 1) {
-            offer({ id: "last", ch: "eng", tier: 5, chat: 1, once: "last", ttl: 10 });
+            offer({ id: "last", ch: "eng", tier: 5, chat: 1, once: "last", ttl: 10, still: () => !last || last.toGo === 1 });
           } else if (f.toGo != null && [10, 5, 3, 2].indexOf(f.toGo) >= 0 && f.toGo < f.laps) {
             offer({ id: "toGo", ch: "eng", tier: 3, chat: f.toGo === 10 ? 3 : 2, once: "toGo" + f.toGo,
               key: "eng.toGo", vars: { left: f.toGo, pos }, ttl: 15, still: samePos(pos) });
@@ -845,14 +843,14 @@ var RaceRadio = (function () {
     }
 
     return {
-      update, request, reset, resetTimeline, rearmLastLap, setChat, setComm, replayEvent, setWatching,
+      update, request, reset, resetTimeline, setChat, setComm, replayEvent, setWatching,
       battleEarcon, setBattleEarcon, stopBattleEarcon,
       /** Commentary will speak in a WATCH (not OFF): the replay's captions stand down for it. */
       commentates: () => comm !== "off",
       chat: () => chat, comm: () => comm,
       /** The engineer will call the player's last lap (any chat level but OFF,
        *  in a race): game.js's plain FINAL LAP card stands down for it. */
-      callsLastLap: () => live && lvl() >= 1,
+      callsLastLap,
       /** …and the player's result at the flag (the same gate): the plain FINISH!
        *  card stands down too. Queued behind it, the call reached the front just
        *  as the results screen took over (2.2 s after the flag) and radio-voice,

@@ -1766,7 +1766,7 @@ function redFlagRestart() {
   });
   redOrder.clear();
   seedPlayerPose();
-  if (leadLap < lapsTarget) { lapRec.finalLap = 0; raceRadio.rearmLastLap?.(); }   // the last lap is called again (#14778)
+  if (leadLap < lapsTarget) lapRec.finalLap = 0;   // the last lap is called again (#14778)
   raceCtl.rewound();   // the leader re-runs its lap: a pending Overtake hold follows it (#2166)
   yellowPassCall(yellowWatch.settle());   // a yellow place still owed is charged, not wiped by the pass-watch exit (#10840)
   feel.restartPending = true; replayBuf.breakTimeline();   // same clock, every car teleported: a scrub must not blend track position into the grid box
