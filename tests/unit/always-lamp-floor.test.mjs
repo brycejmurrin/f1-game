@@ -61,12 +61,13 @@ test("night always-on keeps lampLevel when above floor", () => {
 test("day frames with always-on lamps still let the day-to-night switch-on warm up (#11164 m3)", () => {
   const clock = { ms: 1000 };
   const FL = load({ lampLevel: 1, alwaysLampFloor: 0.13, lampWarmup: 1, lampWarmupDim: 0.3 }, clock);
-  const always = oneLamp.slice();
-  const track = { _lights: oneLamp.slice(), _alwaysLights: always };
+  const always = oneLamp.slice(), mast = [40, ...oneLamp.slice(1)];   // the tunnel lamp itself stays warm (#14720)
+  const track = { _lights: [...mast, ...always], _alwaysLights: always };
   const frame = {};
   for (let i = 0; i < 600; i++, clock.ms += 1000 / 60)   // 10 s of day: only the tunnel set
     FL.setFrameLights(frame, track, [], [0, 1.2, 0], 1, [0, 0, 1], 0, always);
   FL.setFrameLights(frame, track, [], [0, 1.2, 0], 1, [0, 0, 1], 0);   // night: the floods switch on
+  assert.equal(frame.lights[0], 40, "record 0 is the mast");
   const first = frame.lights[3];
   for (let i = 0; i < 900; i++) {   // 15 s on: past the 8 s ramp
     clock.ms += 1000 / 60;
