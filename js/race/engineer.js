@@ -73,6 +73,23 @@ var RaceEngineer = (function () {
   // live in HudStrategy.behindThreat, shared with the STRATEGY panel (#14135).
   const PUSH_SPARE = 3, PUSH_GAP_S = 1.5;
 
+  /** The rising arc the forecast's STATED "rain" and "heavy" events describe, for pricing the tread ahead of the rain
+   *  without reading the true ramp: { arc, onset, now }, seconds on that arc's clock. Its length is the one whose two
+   *  crossings lie the stated gap apart. Null when no heavy rain is stated, or the road is per-segment. */
+  const _stated = new WeakMap();
+  function statedArc(a, rain, heavy) {
+    if (!a || !rain || !heavy || a.cell || a.w0s || !Number.isFinite(a.w0)) return null;
+    const gap = Math.round((heavy.in - rain.in) / 5) * 5;   // 5 s steps: a re-read rarely needs a new ramp
+    let hit = _stated.get(a);
+    if (!hit || hit.gap !== gap || hit.arc.to !== a.to || hit.arc.w0 !== a.w0) {
+      const at = (dur) => { const arc = { from: a.from, to: a.to, w0: a.w0, dur }, tl = Forecast.timeline(arc); return { gap, arc, onset: tl[0].T, apart: tl[1].T - tl[0].T }; };
+      let lo = 1, hi = 7200;
+      for (let i = 0; i < 16; i++) { const m = Math.sqrt(lo * hi); if (at(m).apart < gap) lo = m; else hi = m; }
+      _stated.set(a, hit = at(hi));
+    }
+    return { arc: hit.arc, onset: hit.onset, now: hit.onset - rain.in };
+  }
+
   function create(G) {
     Log.info("race", "RaceEngineer.create");
 
@@ -181,10 +198,11 @@ var RaceEngineer = (function () {
       }
       if (s.rainInLaps != null) {
         if (s.lapsToStop != null && s.rainInLaps <= s.lapsToStop) {
-          // The box lap is the forecast's own (the lap the stated onset falls on — a grid start is lap 0), and
-          // the tread is the one treadFor wants at the onset (0.25: inters), not "wets" by default.
+          // The box lap is the forecast's own (the lap the stated onset falls on — a grid start is lap 0). The tread
+          // is the one the box call will name there (rainTread: recommendedTread priced on the STATED times), else
+          // the onset's own (inters); "wets" only with no forecast.
           if (take("RAIN BEFORE THE STOP — BOX LAP " + (s.fc && s.fc.rain && s.fc.rain.lap != null ? Math.max(s.fc.rain.lap, (s.lap || 0) + 1) : (s.lap || 0) + s.rainInLaps) + " FOR "
-            + (s.fc && s.fc.rain ? TREAD_WORD[s.fc.rain.tread] : "WETS") + fcTail(s, "rain"), "rainplan")) return;
+            + (s.fc && s.fc.rain ? TREAD_WORD[s.rainTread ?? s.fc.rain.tread] : "WETS") + fcTail(s, "rain"), "rainplan")) return;
         } else if (take("RAIN IN " + s.rainInLaps + (s.rainInLaps === 1 ? " LAP" : " LAPS") + fcTail(s, "rain") + " — BE READY", "rain")) return;
       }
       // The NEXT tread change, said to a car on the tread it will make wrong: heavy rain to a car on inters,
@@ -437,6 +455,13 @@ var RaceEngineer = (function () {
       const tread = c.tyre.tread || 0;
       out.rainInLaps = !noStop && arc && !arc.cell && WET.indexOf(arc.to) >= 0 && left > 0
         ? (byKind.rain ? latchLaps(b, "rain", byKind.rain, lapF) : lapS > 0 ? Math.max(1, Math.round(left / lapS)) : null) : null;
+      // Priced only when the "rain before the stop" rung will read it, once per forecast read (b.fcTread).
+      const priced = out.rainInLaps != null && lapsToStop != null && out.rainInLaps <= lapsToStop && byKind.rain && pits && pits.recommendedTread;
+      if (priced && b.fcTread === undefined) {
+        const stated = statedArc(arc, byKind.rain, byKind.heavy);
+        b.fcTread = stated ? pits.recommendedTread(c, stated) : null;
+      }
+      out.rainTread = priced ? b.fcTread : null;
       out.heavyInLaps = !noStop && tread === 1 && !byKind.rain && byKind.heavy ? latchLaps(b, "heavy", byKind.heavy, lapF) : null;
       out.easeInLaps = !noStop && tread >= 2 && byKind.easing ? latchLaps(b, "easing", byKind.easing, lapF) : null;
       out.dryInLaps = !noStop && tread >= 1 && !byKind.easing && byKind.drying ? latchLaps(b, "drying", byKind.drying, lapF) : null;
@@ -469,6 +494,7 @@ var RaceEngineer = (function () {
       b.fc = Forecast.compute({ arc, raceT: G.raceT, lapS: lapF, lap: c.lap || 0, lapPos, seed, rainAt: rainT, where, wetNow: G.trackWetness ? G.trackWetness() : undefined });
       b.fcT = FC_S; b.fcFor = arc;
       const k = b.fcKinds = {};
+      b.fcTread = undefined;
       if (b.fc) for (let i = 0; i < b.fc.events.length; i++) k[b.fc.events[i].kind] = b.fc.events[i];
       if (c.local) Forecast.publish(b.fc);
       return b.fc;
@@ -579,6 +605,6 @@ var RaceEngineer = (function () {
     return !!(line && G && G.announce && G.announce(line, 2.2, "box"));
   }
 
-  return { create, confirmLine, confirm, WEAR_STEPS, AXLE_SPLIT, COLD_CALL, QUIET_S, DIRECTIONAL, BOX_CALLS };
+  return { create, confirmLine, confirm, statedArc, WEAR_STEPS, AXLE_SPLIT, COLD_CALL, QUIET_S, DIRECTIONAL, BOX_CALLS };
 })();
 Object.freeze(RaceEngineer);

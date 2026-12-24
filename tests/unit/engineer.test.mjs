@@ -28,7 +28,7 @@ import { seedDom } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 
-function load({ appearance = false } = {}) {
+function load({ appearance = false, extra = [] } = {}) {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
   seedLog(ctx);
   ctx.window = ctx;
@@ -40,7 +40,7 @@ function load({ appearance = false } = {}) {
   }
   for (const f of ["js/core/mat4.js", ...(appearance ? ["js/ui/appearance-opts.js"] : []), "js/physics/consts.js", "js/data/teams.js",
                    "js/car/parts.js", "js/physics/tyre-model.js", "js/race/race-control.js",
-                   "js/ui/hud-strategy.js", "js/race/engineer.js"]) {   // HudStrategy: the shared threat predicate (#14135 P6)
+                   "js/ui/hud-strategy.js", "js/race/engineer.js", ...extra]) {   // HudStrategy: the shared threat predicate (#14135 P6)
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   return { E: vm.runInContext("RaceEngineer", ctx), T: vm.runInContext("TyreModel", ctx), HS: vm.runInContext("HudStrategy", ctx), ctx };
@@ -652,8 +652,9 @@ test("senseOf stays a fresh snapshot; update's scratch sense is the same state",
   assert.notEqual(a, b, "a fresh object per call");
   assert.deepEqual(a, b);
   // 28 + the forecast's six (fc, wantTread, heavyInLaps, easeInLaps, dryInLaps, hereAt — js/race/forecast.js)
-  // + rainWhere (a local shower's sectors — js/race/rain-cells.js) and the wind's two (gust, gustKmh — js/race/wind.js).
-  assert.equal(Object.keys(a).length, 37, "every field the literal had");
+  // + rainWhere (a local shower's sectors — js/race/rain-cells.js) and the wind's two (gust, gustKmh — js/race/wind.js),
+  // + rainTread (the advance rain line's priced tread, #14849).
+  assert.equal(Object.keys(a).length, 38, "every field the literal had");
   c.local = true;
   assert.equal(eng.update(c, 1 / 60), eng.callFor(a)[0], "update says what callFor reads off the snapshot");
 });
@@ -894,4 +895,54 @@ test("the radio THREAT and the STRATEGY panel's COVER row are one predicate (#14
   behind.tyreWear = c.tyreWear;   // as worn as ours
   agree("the rival is not on fresher rubber: neither");
   assert.equal(hud(), false);
+});
+
+// ── #14849: the advance rain line and the box call name one tread ───────────
+// The real pit wall (PitLane, AiPitWall), weather model and forecast, one local car lapping at 90 s with a stop planned
+// late. Returns the advance lines ("RAIN BEFORE THE STOP") and the first live box call for the weather.
+const treadIn = (m) => / FOR (WETS|INTERS)\b/.exec(m ?? "")?.[1];
+function rainRace({ to, dur, seed = 3, laps = 25, t0 = 0 }) {
+  const { ctx } = load({ extra: ["js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js",
+                   "js/physics/ai-pitwall.js", "js/race/pit-geom.js", "js/race/session-kind.js", "js/race/pit-strategy.js",
+                   "js/race/pit-lane.js", "js/race/rain-cells.js", "js/race/weather-arc.js", "js/race/forecast.js"] });
+  const [PL, WA, F, TM, RE] = vm.runInContext("[PitLane, WeatherArc, Forecast, TyreModel, RaceEngineer]", ctx);
+  const arc = { from: "dry", to, dur, t: t0, w0: 0, seq: WA.arcSeq("dry", to) };
+  arc.wetIn = F.timeline(arc)[0].T;
+  const said = [], LAP_S = 90, LEN = 5386;
+  const G = { raceWeather: "dry", weatherArc: arc, lapsTarget: laps, track: { total: LEN, n: 1346, def: {} }, cars: [], ranked: [],
+    vTop: () => 60, aTop: () => 7, cautionLevel: () => 0, simSeed: () => seed, raceT: 0,
+    trackWetness: () => WA.wetAt(arc, arc.t), announce: (m) => { said.push(m); return true; } };
+  G.tyres = TM.create({ ...G, LAT_REF: 22 }); G.tyres.setLevel("real");
+  G.pits = PL.create(G);
+  const c = { human: true, local: true, speed: LEN / LAP_S, lap: 3, s: 0, prog: 0, lastLap: LAP_S, pitState: "none", pitStops: 0,
+    pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [20], pitLossLaps: 0.2 } };
+  G.cars.push(c);
+  G.tyres.fit(c, TM.classRecord("medium"));
+  c.tyreLap0 = 0;
+  const eng = RE.create(G);
+  let box = null;
+  while (box === null && c.lap < 20) {
+    arc.t += 1; G.raceT += 1; c.prog += LEN / LAP_S;
+    c.lap = 3 + Math.floor(c.prog / LEN); c.s = c.prog % LEN;
+    c.tyreWear = c.tyreWearF = c.tyreWearR = 0; c.tyreTs = c.tyreTb = TM.optTemp(0.88);
+    eng.update(c, 1);
+    box = said.find((m) => /^RAIN.* — BOX FOR /.test(m)) ?? null;
+  }
+  return { advance: said.filter((m) => /^RAIN BEFORE THE STOP/.test(m)).map(treadIn), box: treadIn(box), said };
+}
+
+test("#14849: a ramp to a flood says WETS before the rain and WETS at the box call", () => {
+  for (const [to, dur] of [["rain", 200], ["storm", 200], ["rain", 300]]) for (const seed of [1, 2, 3, 4]) {
+    const r = rainRace({ to, dur, seed }), at = `${to} ${dur} s seed ${seed}: ${r.said.join(" | ")}`;
+    assert.equal(r.box, "WETS", at);
+    assert.deepEqual([...new Set(r.advance)], ["WETS"], at);
+  }
+});
+
+test("#14849: rain that stays light, or turns heavy far too late to wait for, still says INTERS both times", () => {
+  for (const [to, dur, t0] of [["wet", 300, 0], ["wet", 900, 0], ["rain", 9000, 2000]]) {
+    const r = rainRace({ to, dur, t0, laps: 60 }), at = `${to} ${dur} s: ${r.said.join(" | ")}`;
+    assert.equal(r.box, "INTERS", at);
+    assert.deepEqual([...new Set(r.advance)], ["INTERS"], at);
+  }
 });
