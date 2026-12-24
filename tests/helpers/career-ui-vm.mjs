@@ -64,6 +64,8 @@ export function careerStub(opts = {}) {
                  myteam: [{ used: false }, { used: false }, { used: false }] };
   let ptr = { flavour: "driver", i: 0 };
   let career = opts.career || null;
+  let objPick = opts.objPick || 0;
+  let talks = null;
   const C = {
     SLOTS: 3, FLAVOURS: ["driver", "myteam"], OBJ_BONUS: 150, OBJ_REP: 2, GRANT: 5000,
     FACILITY_MAX: 8, FACILITY_DISCOUNT: 0.05, FACILITY_DISCOUNT_MAX: 0.4, HISTORY_MAX: 12, RESEARCH_MULT: 3,
@@ -100,9 +102,25 @@ export function careerStub(opts = {}) {
     objectiveChoices: () => [{ type: "mate", label: "Beat your team-mate" },
                              { type: "points", label: "Score championship points" },
                              { type: "clean", label: "Clean race" }],
-    objectivePick: () => opts.objPick || 0,
+    objectivePick: () => objPick,
     objectiveLocked: () => !!opts.objLocked,
-    chooseObjective: () => true,
+    chooseObjective: (i) => { C.calls.push(["chooseObjective", i]); objPick = i; return true; },
+    // The silly-season block, drawn only when a test passes `opts.paddock`. Mirrors
+    // js/career/career-market.js: a choice is made once, and only with an interested team.
+    paddock: () => (opts.paddock ? { rumours: [], moves: [], interested: [], canChoose: !talks, talks, ...opts.paddock } : null),
+    chooseTalks: (choice, teamId) => {
+      C.calls.push(["chooseTalks", choice, teamId ?? null]);
+      const p = C.paddock();
+      if (!p || talks || (choice !== "loyal" && !p.interested.some((t) => t.teamId === teamId))) return false;
+      talks = { year: career.year, choice, teamId: teamId ?? null };
+      return true;
+    },
+    // The real one seals the save: from then on state().ended is set.
+    retire: () => {
+      C.calls.push(["retire"]);
+      opts.state = { ...opts.state, ended: { reason: "retired", year: career.year } };
+      return true;
+    },
     budget: () => (opts.budget != null ? opts.budget : 1170),
     freeMoney: () => false,
     marketValue: () => 40, driverStandings: () => [], offerBar: (t) => 92 - t * 18,
