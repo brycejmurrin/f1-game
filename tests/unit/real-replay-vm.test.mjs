@@ -265,6 +265,30 @@ test("WATCH on Monaco parks every untraced and retired car off the road (#14534)
   } finally { g.close(); }
 });
 
+// Jerez has a pit lane with no bays, so no boxes to park in.
+test("WATCH: a car whose recording ends in the pit lane leaves the lane, with boxes or without (#14534)", async () => {
+  for (const id of ["baku", "jerez"]) {
+    const g = await createGame({ track: id, carMeshes: false });
+    try {
+      const { G } = g, RR = vm.runInContext("RealRace", g.ctx), Tracks = vm.runInContext("Tracks", g.ctx), { script } = scriptIn(g), before = G.cars;
+      script.trackId = id;
+      const end = 50, lane = Tracks.pitLaneAt(G.track, end);
+      assert.ok(lane, id + " has a pit lane past the line");
+      const stopped = line(end - 30 * 45, 45, Math.sign(lane.centre) * 25, 0, 30);
+      // Slow leaders, so the field's spread beside the lane is known.
+      const traces = { frame: "track", cars: { 63: line(-14, 4, 0, -5, 200), 16: line(-22, 4, 1, -5, 200), 18: stopped } };
+      RR.launch(script, { seat: "RUS", watch: true, camera: "heli", traces });
+      await g.settle(() => G.cars !== before && G.state === "count", 8000);
+      g.step(2); g.apex.go();
+      const str = G.cars.find((c) => c.code === "STR");
+      RR.replay().setPaused(true); RR.replay().seek(31);
+      assert.ok(Math.abs(str.x - Tracks.pitLaneAt(G.track, str.s).centre) < 0.01, id + ": it came to rest in the pit lane");
+      RR.replay().seek(40);
+      offTheRoad(g, [str], 1);
+    } finally { g.close(); }
+  }
+});
+
 test("WATCH ends on the final animation-frame step, preserves official results, and can replay again", async () => {
   const g = await createGame({ track: "baku", storage: { tyreWear: "real" } });
   try {
@@ -670,6 +694,17 @@ test("follow(-1) from a retired car skips cars ahead of it that retired since (#
     assert.equal(by("STR").retired, true); assert.equal(by("RUS").retired, true); assert.equal(by("LEC").retired, false);
     assert.equal(RR.replay().follow(-1), "LEC", "the car ahead at retirement that still runs, not the car at its old rank");
   } finally { g.close(); }
+});
+
+test("the camera cuts with a followed car that parks during playback (#14534)", () => {
+  const { replay, G, snaps } = transportReplay();   // BBB's data ends at 10 s, AAA's at 30 s
+  replay.setCamera("chase"); replay.follow("BBB");
+  replay.seek(12); replay.tick(0.5);
+  const cuts = snaps.length;
+  replay.tick(1); assert.equal(G.player.retired, true);
+  assert.equal(snaps.length, cuts + 1, "one cut, on the frame it parks");
+  replay.tick(1); assert.equal(snaps.length, cuts + 1);
+  replay.stop();
 });
 
 test("follow() answers with the driver a remapped seat wears, as status().follow does (#11573 H4)", () => {

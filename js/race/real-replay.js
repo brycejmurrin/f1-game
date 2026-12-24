@@ -824,9 +824,10 @@ const RealReplay = (function () {
     function parkOffRoad(c, inPit = false) {
       const track = G.track, from = c.s;
       if (!track.barR) { if (c.x != null) stand(c, c.x); return; }   // a test stub track has no walls to park against
-      for (let k = 0, n = Math.ceil(track.total / PARK_STEP_M); k < n; k++) {
+      // A circuit with no bays beside its pit lane has no boxes to go to: the verge, then.
+      for (const boxes of inPit ? [true, false] : [false]) for (let k = 0, n = Math.ceil(track.total / PARK_STEP_M); k < n; k++) {
         const off = (k & 1 ? 1 : -1) * ((k + 1) >> 1) * PARK_STEP_M;
-        const s = (((from + off) % track.total) + track.total) % track.total, x = parkSpot(c, s, inPit);
+        const s = (((from + off) % track.total) + track.total) % track.total, x = parkSpot(c, s, boxes);
         if (x == null) continue;
         c.s = s; stand(c, x); run.cars.get(c).offRoad = true;
         return;
@@ -836,7 +837,7 @@ const RealReplay = (function () {
     /** Pose every car at the clock. */
     function pose(discontinuous) {
       const track = G.track, total = track.total, posed = run.posed;
-      let n = 0;
+      let n = 0, followMoved = false;
       for (const [c, f] of run.cars) {
         if (!f.tr) { if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dns ? "dns" : f.d && f.d.dnf ? "dnf" : null); idle(c); parkOffRoad(c); } continue; }
         sampleAt(f.tr, run.T, at, f);
@@ -863,7 +864,7 @@ const RealReplay = (function () {
           f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c);
           // Off the road while others still run (#14534). One that stopped with the last of them is in nobody's
           // way: it is posed (and kept clear of) with the rest, so the closing shot does not jump.
-          if (f.tr.end + ENDED_S < run.duration) { c.x = f.x; parkOffRoad(c, f.pit); continue; }
+          if (f.tr.end + ENDED_S < run.duration) { c.x = f.x; parkOffRoad(c, f.pit); if (c === run.follow) followMoved = !discontinuous; continue; }
         } else CarFields.unretire(c);
         f.car = c; posed[n++] = f;
       }
@@ -879,6 +880,7 @@ const RealReplay = (function () {
         c.head = Math.atan2(smp.t[0], smp.t[2]);
         if (discontinuous || c.rPrevPx === undefined) { c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head; }
       }
+      if (followMoved && G.snapGameCam) G.snapGameCam();   // a cut to where it parked, not a sweep across the circuit
     }
 
     function fire() {
