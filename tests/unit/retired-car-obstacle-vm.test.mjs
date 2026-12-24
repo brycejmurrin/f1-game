@@ -180,7 +180,7 @@ test("monaco: the field passes a row of cars parked on the start straight withou
 
 // #14775: a retirement 45 m BEYOND a stopped player won the hazard pick outright, so the AI steered for
 // the far car and drove into the near one. Several approaches, because a single one can miss by luck.
-test("#14775: monaco, an AI misses a stopped player with a retired car parked 45 m beyond", { timeout: 120000 }, async () => {
+for (const at of [45, -30]) test(`#14775: monaco, an AI misses a stopped player and a retired car parked ${Math.abs(at)} m ${at > 0 ? "beyond" : "short of"} them`, { timeout: 120000 }, async () => {
   const m = await createGame({ track: "monaco", carMeshes: false });
   try {
     const { apex: A, G } = m, hits = [];
@@ -188,7 +188,7 @@ test("#14775: monaco, an AI misses a stopped player with a retired car parked 45
     for (const px of [-2, 0, 2]) for (const dx of [-1, 1]) {
       await m.race("monaco");
       A.seed(1); A.headless(true); A.reset(0.3, 35, px);
-      const [ai, wreck] = A.rivals([{ dProg: -90, dx, speed: 35 }, { dProg: 45, dx: 4 - px, speed: 0 }]);
+      const [ai, wreck] = A.rivals([{ dProg: Math.min(at, 0) - 90, dx, speed: 35 }, { dProg: at, dx: 4 - px, speed: 0 }]);
       A.retire(wreck);
       if (G.cars[wreck].parkedOnRoad) wrecks++;
       let hit = false;
@@ -200,6 +200,6 @@ test("#14775: monaco, an AI misses a stopped player with a retired car parked 45
       if (hit) hits.push(`px ${px} dx ${dx}`);
     }
     assert.equal(wrecks, 6, "control: every wreck is parked on the road");
-    assert.deepEqual(hits, [], "the AI hit the stopped player");
+    assert.deepEqual(hits, [], "the AI hit a standing car");
   } finally { m.close(); }
 });
