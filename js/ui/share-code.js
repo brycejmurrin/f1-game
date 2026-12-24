@@ -441,7 +441,9 @@ const ShareCode = (function () {
         (opts && typeof opts.valid === "function" && !opts.valid())) return null;
     let applied = null;
     if (result.ok && opts && typeof opts.apply === "function") applied = opts.apply(result);
-    try {
+    // A refused apply keeps #share= so a reload can retry after freeing storage or a slot.
+    const keepShareHash = applied && applied.ok === false;
+    if (!keepShareHash) try {
       const next = withoutShare(location.href);
       if (next && typeof history !== "undefined" && history.replaceState) {
         history.replaceState(history.state, "", next);
