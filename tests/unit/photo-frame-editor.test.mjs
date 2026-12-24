@@ -235,6 +235,24 @@ test("the editor dialog: labelled, Escape door is CANCEL, cancel restores the sa
   assert.equal(E.isOpen(), false);
 });
 
+test("rotating during a pinch cannot carry landscape contacts into the portrait crop", async () => {
+  const { E, P, dom, resize } = boot({ storage: [[KEY.landscape, IMG_L], [KEY.portrait, IMG_P]] });
+  E.open({});
+  await tick();
+  const stage = dom.byId("pfe-stage");
+  const touch = (type, pointerId, clientX) => dom.dispatch(stage, { type, pointerType: "touch", pointerId, clientX, clientY: 100, button: 0 });
+  touch("pointerdown", 1, 100);
+  touch("pointerdown", 2, 200);
+  touch("pointermove", 2, 250);
+  resize(393, 852);
+  touch("pointermove", 2, 325);
+  touch("pointercancel", 1, 100);
+  touch("pointerup", 2, 325);
+  dom.byId("pfe-done").click();
+  assert.equal(P.frame("landscape").zoom, 1.5);
+  assert.equal(P.frame("portrait").zoom, 1, "only a new gesture may edit portrait");
+});
+
 test("losing one captured finger ends a pinch and lets the remaining finger pan", async () => {
   const { E, P, dom } = boot({ storage: [[KEY.landscape, IMG_L]] });
   E.open({});
