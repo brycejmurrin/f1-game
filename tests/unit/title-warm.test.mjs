@@ -137,6 +137,23 @@ test("leaving the menus mid-prep re-arms it; tapping RACE keeps it running throu
   assert.equal(g.calls.schedule, 2, "back on an idle title: it starts again");
 });
 
+test("a sheet can cancel title prep and close between two polls", () => {
+  const h = rig({ phone: true });
+  h.idle();
+  h.clock.t += 400; // scheduleFlybyTrack(true)'s prepare timer, before the next 1 Hz poll
+  h.els.overlay.inert = true;
+  assert.equal(h.W.wants(), false, "current() rejects the covered title and prepare exits");
+  h.els.overlay.inert = false;
+  h.tick(600);
+  assert.equal(h.calls.schedule, 1, "respect the quiet delay after cancellation");
+  h.tick(1000);
+  assert.equal(h.calls.schedule, 2, "the abandoned prep must be scheduled again");
+  assert.equal(h.disk.has("titleWarm"), false);
+  h.setReady(true);
+  h.tick(1000);
+  assert.equal(h.disk.get("titleWarm"), "1700");
+});
+
 test("racing abandons pending title work without polling the menu until it returns", () => {
   const h = rig();
   h.idle();
