@@ -66,9 +66,14 @@ const DriverLicence = (function () {
 
   function drillFacts(learn, mastery) {
     const medals = isObj(learn) ? learn : {};
+    // One drill counts once: its per-class bests ("<drill>|<variant>@<class>") fold into the best medal.
+    const best = new Map();
+    for (const [key, row] of Object.entries(medals)) {
+      const m = row && row.medal, id = key.replace(/@[^@|]*$/, "");
+      if ((MEDAL_RANK[m] || 0) > (MEDAL_RANK[best.get(id)] || 0)) best.set(id, m);
+    }
     let gold = 0, silver = 0, bronze = 0, n = 0;
-    for (const row of Object.values(medals)) {
-      const m = row && row.medal;
+    for (const m of best.values()) {
       if (m === "gold") gold++;
       else if (m === "silver") silver++;
       else if (m === "bronze") bronze++;

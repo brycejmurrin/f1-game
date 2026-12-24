@@ -213,12 +213,20 @@ const LampChunks = (function () {
     const fullCap = capFor(1, capMax), cap = capFor(knob, capMax);
     let e = _cache.get(chunks);
     if (!e || e.src !== lights || e.fullCap !== fullCap || (tok == null || e.tok !== tok) && _moved(e.snap, lights)) {
-      const snap = _snap(lights), box = _boxes(chunks), hit = _byContent(box, snap, fullCap);
-      // Bake at the FULL cap once; every narrower cap is a prefix of it.
-      const full = hit ? hit.full : buildTable(lights, chunks, 1, fullCap);
-      e = { src: lights, snap, box, full, fullCap, cap: fullCap, table: full };
+      const old = e, back = old && old.alt;
+      // The set this chunks array had before the last one: a flood hold swaps the full set for the always-on
+      // subset and back at the switch-on (#14720), which must not bake, however many other bakes came between.
+      if (back && back.fullCap === fullCap && !_moved(back.snap, lights)) {
+        e = back; e.src = lights; old.alt = null;
+      } else {
+        const snap = _snap(lights), box = _boxes(chunks), hit = _byContent(box, snap, fullCap);
+        // Bake at the FULL cap once; every narrower cap is a prefix of it.
+        const full = hit ? hit.full : buildTable(lights, chunks, 1, fullCap);
+        e = { src: lights, snap, box, full, fullCap, cap: fullCap, table: full };
+        if (!hit) { _content.push(e); if (_content.length > CONTENT_MAX) _content.shift(); }
+      }
+      if (old) { old.alt = null; e.alt = old; }
       _cache.set(chunks, e);
-      if (!hit) { _content.push(e); if (_content.length > CONTENT_MAX) _content.shift(); }
     }
     e.tok = tok;
     if (e.cap !== cap) { e.table = cap === fullCap ? e.full : _reCap(e.full, cap); e.cap = cap; }

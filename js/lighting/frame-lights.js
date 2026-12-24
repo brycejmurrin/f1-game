@@ -223,14 +223,29 @@ let _lampHid = false;
 let _lampLastRT = -1e9, _lampTrackRef = null;
 if (typeof document !== "undefined" && document.addEventListener)
   document.addEventListener("visibilitychange", () => { if (document.hidden) _lampHid = true; });
-// FLOOD HOLD RELEASE (#14698): the always-on lamps burned through the hold, so only the masts warm
-// up. _burnSet = the subset that burned (null = none); _burnMap[lamp of _burnSrc] = 1 for its lamps.
-let _holdSet = null, _burnSet = null, _burnSrc = null, _burnMap = null;
+// SWITCH-ON (#14698, #14720): always-on lamps already lit (in a flood hold, or a day session before a live
+// time-of-day change) keep their level: only the masts warm up. _litSet = the subset the last frame lit (null
+// = none), _burnSet = the one lit before the switch-on; _burnMap[lamp of _burnSrc] = 1 for its lamps.
+let _litSet = null, _burnSet = null, _burnSrc = null, _burnMap = null;
 function _mapBurning(src) {
   const key = (L, i) => L[i] + "," + L[i+1] + "," + L[i+2], at = new Set();
   for (let i = 0; i < _burnSet.length; i += 15) at.add(key(_burnSet, i));
   _burnSrc = src; _burnMap = new Uint8Array(src.length / 15);
   for (let i = 0; i < src.length; i += 15) _burnMap[i / 15] = +at.has(key(src, i));
+}
+// TABLE BEFORE THE SWITCH-ON (#14720): LampChunks bakes its lamp-to-chunk table the first time it sees a
+// set, 9-29 ms on the frame the floods came on, mid-race. The first held frame after a settings apply
+// (frame.lampPrime, Atmosphere) hands the renderer the FULL set instead, its masts black and the lamps of
+// `lit` as they burn, so that bake lands at race start and the switch-on finds it cached.
+const _DARK = [0, 0, 0, 0, 0, 0];
+function _primeFull(frame, full, lit, sr, sg, sb, fl, tNow) {
+  const keep = _burnSet, keepSrc = _burnSrc, keepMap = _burnMap;
+  _burnSet = lit; _mapBurning(full);
+  const map = _burnMap;
+  _burnSet = keep && lit;   // fl skips the warm-up only for a set that already burned
+  _fillAllLights(frame, full, sr, sg, sb, (o) => (map[o / 15] ? fl(o) : _DARK), tNow);
+  _burnSet = keep; _burnSrc = keepSrc; _burnMap = keepMap;   // viewLights still reads them this frame
+  frame.lampPrime = false; _held = true;
 }
 // Per-lamp hash cache, keyed by the stable source offset (the sin-hash was
 // ~40 % of setFrameLights with flicker on). -1 = not yet computed.
@@ -704,7 +719,7 @@ function release() {
   _last.src = null; _last.fl = null; _last.ranked = false;
   _lsSrc = null; _lsLen = -1;
   _alSrc = null; _alLen = -1; _alFl = null;
-  _holdSet = _burnSet = _burnSrc = _burnMap = null;
+  _litSet = _burnSet = _burnSrc = _burnMap = null;
   for (const S of [_S_MAIN, _S_VIEW]) {
     S.rankSrc = null; S.entrySrc = null; S.entryDense = null; S.heap.length = 0; S.buf.length = 0;
     S.entryLvl = new Float32Array(0); S.entryStamp = new Uint32Array(0);
@@ -756,11 +771,16 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
     srcSet ||= track._alwaysLights ||= [];
     if (track.hasAlwaysLamps && !srcSet.length) srcSet = track._alwaysLights = TrackLights.buildTrackLights(track, true);
   }
+  const prime = frame.floodHold && frame.lampPrime && frame.perChunkLights > 0 && track._lights?.length ? track._lights : null;
   // srcSet overrides the session light set (the always-on subset);
   // absent, the baked full set is used exactly as before.
   const src = srcSet || track._lights;
   // Empty set / not a lit session (caller usually gates, but count===0 is free).
-  if (!src?.length) { frame.lights = frame.lampLum = null; release(); return; }
+  if (!src?.length) {
+    frame.lights = frame.lampLum = null; release();
+    if (prime) _primeFull(frame, prime, [], 0, 0, 0, _flSteadyFn, performance.now() * 0.001);
+    return;
+  }
   const prevTrack = _lampTrackRef && _lampTrackRef.deref();
   if (track !== prevTrack) release();   // a new world: no cache keyed on the old one's lamps (before the set key below)
   _held = true;
@@ -809,14 +829,14 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
     if (tNow - _lampLastT > 1.0) {
       const lit = rt === null || track !== prevTrack || !(rt - _lampLastRT <= 1.0);   // a new world, or render ran dark
       if (!_lampHid && lit) {
-        _lampWarmT0 = tNow; _burnSet = _holdSet; _burnSrc = null;
+        _lampWarmT0 = tNow; _burnSet = _litSet; _burnSrc = null;
         _S_MAIN.entryT = _S_VIEW.entryT = -1e9;   // the held set kept these fresh: no fade-in from dark on top of the warm-up
       }
       _S_MAIN.rankSrc = null;
     }
     _lampLastT = tNow; _lampLastRT = rt === null ? -1e9 : rt;
   }
-  _holdSet = frame.floodHold ? src : null;
+  _litSet = srcSet ? src : null;
   _lampHid = false;
   if (track !== prevTrack) _lampTrackRef = track ? new WeakRef(track) : null;   // a new weak cell only when the track changed (hunt 2 F10)
   // Skip sin/hash work when intensity would be unchanged: flicker knob at 0 and
@@ -865,13 +885,15 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
     out.length = j;
     lum.length = j / 15;
     frame.lights = out;
-    if (frame.perChunkLights > 0) _fillAllLights(frame, src, sr, sg, sb, fl, tNow);
+    if (prime) _primeFull(frame, prime, src, sr, sg, sb, fl, tNow);
+    else if (frame.perChunkLights > 0) _fillAllLights(frame, src, sr, sg, sb, fl, tNow);
     return;
   }
   _rankSet(_S_MAIN, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out, 0);
   _last.src = src; _last.cap = CAP; _last.sr = sr; _last.sg = sg; _last.sb = sb; _last.fl = fl; _last.tNow = tNow; _last.ranked = true;
   frame.lights = out;
-  if (frame.perChunkLights > 0) _fillAllLights(frame, src, sr, sg, sb, fl, tNow);
+  if (prime) _primeFull(frame, prime, src, sr, sg, sb, fl, tNow);
+  else if (frame.perChunkLights > 0) _fillAllLights(frame, src, sr, sg, sb, fl, tNow);
 }
 
   return { setFrameLights, appendCarTailLights, glowFade, viewLights, rankStats, resetRankStats, release };
