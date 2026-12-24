@@ -95,11 +95,11 @@ const GarageArrival = (function () {
     return v && v !== "asset" && v !== "auto" ? v : null;
   }
   /** The player's race, as a RESULTS key: retired or disqualified, P1, P2-3, a
-   *  points place (top 10; a sprint's top 8), else finished. */
-  function resultKind(pos, out, sprint) {
+   *  points place (`paid` places: top 10, a sprint's top 8, unless the caller says), else finished. */
+  function resultKind(pos, out, sprint, paid = sprint ? 8 : 10) {
     if (out) return "dnf";
     const p = Number(pos) | 0;
-    return p === 1 ? "win" : p > 1 && p <= 3 ? "podium" : p > 3 && p <= (sprint ? 8 : 10) ? "points" : "finish";
+    return p === 1 ? "win" : p > 1 && p <= 3 ? "podium" : p > 3 && p <= paid ? "points" : "finish";
   }
   /** The held AFTER THE RACE title: "P3 · NORRIS · PODIUM FINISH · FASTEST LAP".
    *  The place and name only when start({ home }) knew them (never retired). */

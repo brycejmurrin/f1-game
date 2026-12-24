@@ -443,11 +443,19 @@ var RaceRadio = (function () {
           const fp = e.pos || pos, grid = f.gridPos || fp;
           const podium = (G.cars ? G.cars.length : 0) > 3;   // P2 of a two-car duel is not a podium
           const key = fp === 1 ? "eng.win" : fp <= 3 && podium ? "eng.podium" : grid - fp >= 5 ? "eng.recover"
-            : fp <= 10 && podium ? "eng.points" : "eng.finish";   // "good points" means nothing in a duel
+            : fp <= paidPlaces() && podium ? "eng.points" : "eng.finish";   // "good points" means nothing in a duel
           offer({ id: "result", ch: "eng", tier: 5, chat: 1, once: "result", key, vars: { pos: fp, grid }, ttl: 12 });
           break;
         }
       }
+    }
+
+    /** How many places the race being run pays. The finish is spoken before SeasonCal.award(), so
+     *  never lastLeg(). Read at call time: a unit VM has neither global. */
+    function paidPlaces() {
+      if (typeof SeasonCal === "undefined") return 10;
+      if (typeof SessionKind !== "undefined" && SessionKind.read(G).sprint) return SeasonCal.SPRINT_POINTS.length;
+      return G.seasonMode ? SeasonCal.pointsTable().length : 10;
     }
 
     // ── ENGINEER: situations, re-checked twice a second ─────────────────────
