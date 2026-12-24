@@ -935,13 +935,28 @@ function buildSetup() {
       }
     }
 
-    const reject = () => {
-      row.classList.add("budget-reject");
-      row.addEventListener("animationend", () => row.classList.remove("budget-reject"), { once: true });
+    const reject = (why) => {
+      // The reason sits under the refused row: the list scrolls, so an end-of-list line is off screen.
+      const list = $("cs-options"), old = list.querySelector("[data-cs-refused]");
+      if (old) old.remove();
+      const at = list.querySelector('[data-cs-opt="' + opt.id + '"]') || row;   // a rebuild may have replaced `row`
+      at.classList.add("budget-reject");
+      at.addEventListener("animationend", () => at.classList.remove("budget-reject"), { once: true });
+      const note = document.createElement("p"); note.className = "adv-help";
+      note.setAttribute("data-cs-refused", "");
+      note.setAttribute("role", "status");
+      list.insertBefore(note, at.nextSibling);
+      note.textContent = why;
+      note.scrollIntoView({ block: "nearest" });
       // uiReject, not uiTick: with the blip a successful fit plays, only the
       // shake distinguishes a refused purchase, and only if you are looking
       // at that row.
       if (G.soundOn) GameAudio.uiReject();
+    };
+    const researchRefusal = () => {
+      const short = Career.freeMoney() ? 0 : Career.researchCost(opt) - Career.data().money;
+      return short > 0 ? "Not researched — " + short.toLocaleString() + " cr short."
+        : "Not researched — the career save could not be updated. Nothing was charged.";
     };
 
     row.onclick = () => {
@@ -953,7 +968,7 @@ function buildSetup() {
       // which returns early, and that blip is the only feedback that path has.
       let _blipped = false;
       if (locked) {
-        if (!Career.research(opt)) { reject(); return; }
+        if (!Career.research(opt)) { reject(researchRefusal()); return; }
         if (G.soundOn) { GameAudio.uiSelect(); _blipped = true; }
       }
       const p = getTeamParts(team.id);
@@ -970,13 +985,13 @@ function buildSetup() {
           $("cs-options").appendChild(notice);
           return;
         }
-        reject();
+        reject("Not fitted — " + (Parts.getCost(p, team) - cc + (opt.cost || 0) - cap).toLocaleString() + " cr over the fitted cap.");
         return;
       }
       p[activeCat.id] = opt.id;
       if (saveTeamParts(team.id, p) === false) {
         if (locked) buildSetup();   // research charged: redraw as FIT (#6864)
-        reject();
+        reject((locked ? "Unlocked, not fitted" : "Not fitted") + " — the career save could not be updated.");
         return;
       }   // a conflicted career save refuses the fit: no blip, nothing shown as fitted (#5044)
       if (G.soundOn && !_blipped) GameAudio.uiSelect();
