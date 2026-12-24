@@ -8,6 +8,12 @@
 `(tree) eagerCodeBytes` 4074979 → **4075014** (+35). Deliberate raise past the absorb: agentview + apex lobby/publisher edits.
 `(tree) typeofGuards` 2375 → **2376** (+1). Deliberate raise past the absorb: `RaceControl` guard in `standingsOrder`.
 Fragment: `ratchets.d/cursor--overlay-sectors-order-go-14805.json`.
+## 2026-12-24 — PR #<n> (cursor/share-firstlap-garage-wording-14806-d932): #14806 hash-retention and garage merge tests
+
+`(tree) assertPins` 8929 → **8931** (+2). Deliberate raise past the absorb: refused #share= retention and garage merge/title pins (#14806).
+`(tree) assertPinsAll` 11616 → **11619** (+3). Deliberate raise past the absorb: same three tests plus slotted-career returning case.
+`(tree) eagerCodeBytes` 4074996 → **4075063** (+67). Deliberate raise past the absorb: first-lap career slot scan for returning detection.
+Fragment: `ratchets.d/cursor--share-firstlap-garage-wording-14806-d932.json`.
 ## 2026-12-24 — PR (cursor/recover-redflag-leftover-load-14644): #14644 vertLoad/kerbGripSm RESETS rows and VM pins
 
 `(tree) eagerCodeBytes` 4074996 → **4075016** (+20). Deliberate raise past the absorb: RESETS row edits and #14644 VM regression tests in `car-fields-lifetimes-vm.test.mjs`.
