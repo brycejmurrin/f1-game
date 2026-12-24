@@ -69,15 +69,29 @@ const SetupTrials = (() => {
   function cancel() {
     const r = run;
     if (!r) return false;
+    const owned = owns(r);
     // Cancel the owned session (lease still current; it refuses a newer one) before restoring.
-    if (r.cancelRuntime) r.cancelRuntime();
+    if (r.cancelRuntime) r.cancelRuntime();   // its quit may already have parked the sheet (endSession)
     run = null;
-    const owned = owns(r), restored = !owned || restore(r.store, r.teamId, r.before);
+    const restored = !owns(r) || restore(r.store, r.teamId, r.before);
     if (restored) {
       if (sameScope(r) && r.store.get(RK, null)?.token === r.token) forget(r.store);
       if (owned && r.refresh) r.refresh();
     }
     notify(); return restored;
+  }
+  // The session is over but the comparison is not: hand the player's sheet back, keep the receipts (#14808).
+  function park(r) {
+    if (!owns(r) || !restore(r.store, r.teamId, r.before)) return false;
+    r.owned = r.revision = null;   // the next attempt takes the sheet again
+    if (r.store.get(RK, null)?.token === r.token) forget(r.store);
+    return true;
+  }
+  function endSession(reason) {
+    invalidate(reason);
+    const parked = !!run && park(run);
+    if (parked) notify();
+    return parked;
   }
   async function attempt(arm) {
     const r = run;
@@ -85,10 +99,11 @@ const SetupTrials = (() => {
     if (!sameScope(r) || (r.owned && !owns(r))) { r.reason = "Mechanical setup changed outside this comparison. Cancel and start again."; notify(); return false; }
     const admissionIssue = r.admissionIssue?.();
     if (admissionIssue) { r.reason = admissionIssue; notify(); return false; }
+    if (!r.owned) r.before = SetupTune.get(r.teamId);   // an edit made between attempts is the player's setup now
     const tune = arm === "candidate" ? r.candidate : r.baseline, key = r.key;
     const journal = { teamId: r.teamId, key, before: r.before, token: r.token };
     const existing = r.store.get(RK, null);
-    if ((existing ? existing.token !== r.token : !durable(r.store, RK, journal)) ||
+    if ((existing && existing.token !== r.token) || (!r.owned && !durable(r.store, RK, journal)) ||
         !durable(r.store, key, { ...SetupTune.stamp(r.teamId, tune), setupTrial: r.token })) {
       r.reason = "Could not save the setup comparison. Free storage and retry.";
       notify(); return false;
@@ -100,7 +115,7 @@ const SetupTrials = (() => {
     catch (_) { result = { ok: false, reason: "Could not start the launch drill." }; }
     if (run !== r) return false;
     r.busy = false;
-    if (!result || !result.ok) { r.reason = result && result.reason || "Could not start the launch drill."; notify(); return false; }
+    if (!result || !result.ok) { r.reason = result && result.reason || "Could not start the launch drill."; park(r); notify(); return false; }
     // Normal restart recomputes from this sheet without taking ownership from a later edit.
     if (!owns(r)) { r.reason = "Restart changed the proposed mechanical setup."; notify(); return false; }
     const context = result.context;
@@ -193,5 +208,5 @@ const SetupTrials = (() => {
     return { dispose() { listeners.delete(paint); box.remove(); } };
   }
   if (typeof GameStore === "object" && typeof setTimeout === "function") setTimeout(() => recover(GameStore.store));
-  return Object.freeze({ create, cancel, attempt, observe, record, invalidate, summary, contextIssues, mount, mountPause, recover, active: () => !!run });
+  return Object.freeze({ create, cancel, attempt, observe, record, invalidate, endSession, summary, contextIssues, mount, mountPause, recover, active: () => !!run });
 })();

@@ -918,7 +918,7 @@ const RaceControl = (function () {
     // capHoldLevel 4 masked every lower level too, and — the countdown never
     // ticking update() — all 45 s of it landed on the green running after the
     // restart, where a lap-1 pile-up got no yellow, VSC or SC.
-    function clearHold() { st.capHoldT = 0; st.capHoldLevel = 0; port.stoppedReset?.(); st.stopQueryT = 0; st.stopPic = null; st.stopOwned = false; }   // the restart re-grids: stale dwell must not flag it (#5557)
+    function clearHold() { st.capHoldT = 0; st.capHoldLevel = 0; port.stopped?.(-1); st.stopQueryT = 0; st.stopPic = null; st.stopOwned = false; }   // the restart re-grids: stale dwell must not flag it (#5557), nor a wreck already dealt with (#14778)
     // game.js redFlagRestart rewound the leader's lap: a pending hold follows it.
     function rewound() { if (st.otHoldLap != null) st.otHoldLap -= 1; }
 

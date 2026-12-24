@@ -303,7 +303,7 @@ function fakeClock() {
 }
 
 /** Boot PlatformSession.create(G, deps).wireLifecycle() as a player: navigator.webdriver false. */
-function boot({ state = "race", paused = false, net = false, hidden = false, focus = false, sw = true } = {}) {
+function boot({ state = "race", paused = false, net = false, hidden = false, focus = false, sw = true, netStarting = false } = {}) {
   const clock = fakeClock();
   const pauses = [];
   const calls = { apply: 0, newerActive: 0, listen: [] };
@@ -324,6 +324,7 @@ function boot({ state = "race", paused = false, net = false, hidden = false, foc
   const deps = {
     setPaused(on, why) { pauses.push([on, why]); G.paused = on; },
     disarmProbeOnLeave() {}, cancelMirrorPrep() {}, postFinishWait: () => false, skipToResults() {},
+    netStarting: () => netStarting,
     raceWakeLock: { wanted: () => false, hold() {} },
   };
   const ctx = vm.createContext({
@@ -344,6 +345,7 @@ function boot({ state = "race", paused = false, net = false, hidden = false, foc
   vm.runInContext("PlatformSession.create(G, deps).wireLifecycle()", ctx);
   return {
     G, doc, win, chip, serviceWorker, clock, pauses, calls,
+    hide() { doc.hidden = true; doc.dispatchEvent(new Event("visibilitychange")); },
     blur() { win.dispatchEvent(new Event("blur")); },
     interrupt() { assert.equal(typeof interrupted, "function", "wireLifecycle hands GameAudio an onInterrupted callback"); interrupted(); },
   };
@@ -378,6 +380,42 @@ test("m1: blur never pauses a friend race, a hidden tab, a refocused window, a p
     assert.equal(h.clock.pending(), 0, `${why}: the settle timer ran`);
     assert.deepEqual(h.pauses, [], `${why}: no pause`);
   }
+});
+
+test("hiding the app pauses a solo race, never a friend race or one still starting (#14809)", () => {
+  for (const state of ["race", "count"]) {
+    const solo = boot({ state });
+    solo.hide();
+    assert.deepEqual(solo.pauses, [[true, "hidden-tab"]], `solo ${state}: paused`);
+    const net = boot({ state, net: true });
+    net.hide();
+    assert.deepEqual(net.pauses, [], `friend ${state}: the rival races on, so no pause card and no braking`);
+  }
+  // The lobby starts NetPlay only after startRace() resolves: the grid is up ("count") with netPlay still inactive.
+  const starting = boot({ state: "count", netStarting: true });
+  starting.hide(); starting.interrupt();
+  starting.doc.hidden = false; starting.blur(); starting.clock.advance(1000);
+  assert.deepEqual(starting.pauses, [], "a friend race whose NetPlay has not started yet: no pause from a hide, a call or a blur");
+});
+
+test("a friend race that starts while the app is hidden is not paused; a solo one is (#14809)", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const G = g.G, doc = g.sandbox.document;
+    doc.hidden = true; doc.visibilityState = "hidden";
+    // The lobby's own call (js/net/lobby.js beginRace): NetPlay is not active until this resolves.
+    await G.startRace({ friend: true });
+    assert.equal(G.netPlay.active(), false, "precondition: NetPlay starts after startRace()");
+    assert.equal(G.state, "count", "precondition: the grid is up");
+    assert.equal(G.paused, false, "friend race started hidden: unpaused");
+    doc.dispatchEvent({ type: "visibilitychange" });
+    assert.equal(G.paused, false, "a hide before NetPlay starts does not pause it either");
+    G.quitToMenu();
+    await G.startRace();
+    assert.equal(G.state, "count");
+    assert.equal(G.paused, true, "solo race started hidden: still paused");
+  } finally { g.close(); }
 });
 
 test("m2: GameAudio.onInterrupted (iOS call, Siri) pauses a solo race with reason audio-interrupted, once", () => {

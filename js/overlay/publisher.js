@@ -72,7 +72,9 @@ const OverlayPublisher = (function () {
       laps: (field && field.lapsTarget) || info.lapsTarget || 0,
       ranked,
       battle: field && inSession ? battleOf(field.positions) : null,
-      sectorLast: sec && sec.last, sectorBests: sec && sec.bests, fieldSectorBests: sec && sec.fieldBest,
+      sectorLast: inSession && sec && sec.last,
+      sectorBests: inSession && sec && sec.bests,
+      fieldSectorBests: inSession && sec && sec.fieldBest,
       caption: src.caption || null,
     };
   }

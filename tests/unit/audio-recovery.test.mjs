@@ -394,7 +394,7 @@ test("game.js wiring source pins: gesture events, hidden-tab start pause, comfor
   for (const [e, want, why] of cases) assert.equal(isActivation(e), want, why);
   assert.match(g, /for \(const t of GESTURE_EVTS\) document\.addEventListener\(t, onFirstGesture, true\);/);
   const body = g.slice(g.indexOf("async function startRaceBody()"), g.indexOf("const sessionEntry = SessionEntry.create();"));
-  assert.match(body, /if \(document\.hidden\) setPaused\(true, "hidden-tab"\);\n\}\s*$/, "the hidden check is the LAST thing, after the audio starts it stops");
+  assert.match(body, /if \(document\.hidden && !garageBuild\.friend && !netPlay\.active\(\)\) setPaused\(true, "hidden-tab"\);\n\}\s*$/, "the hidden check is the LAST thing, after the audio starts it stops; a friend race runs on (#14809)");
   // setPaused's stop/restart of engine, music and rain is driven for real in the game VM below (#13998 m3).
   assert.match(g, /go\.addEventListener\("animationend", qGoShakeEnd, \{ once: true \}\)/, "one named handler, not a closure per rejected press");
   assert.match(g, /function tiltSay\(msg\) \{ els\.audiostate\.textContent = msg; if \(msg\) announce\(/, "tilt fallbacks reach the banner, not only the title line");
@@ -788,6 +788,23 @@ test("a hidden tab suspends the context; back visible resumes it, and RESUME res
     assert.ok(h.take().includes("startRain"));
     assert.equal(h.fake.made.length, 1, "a tab switch never rebuilds the context");
   } finally { h.g.close(); }
+});
+
+test("a friend race stays unpaused in a hidden tab, silent until it is back (#14809)", async () => {
+  const h = await bootWetRace();
+  const active = h.g.G.netPlay.active;
+  try {
+    const doc = h.sb.document;
+    const show = async (on) => { doc.hidden = !on; doc.visibilityState = on ? "visible" : "hidden"; doc.dispatchEvent({ type: "visibilitychange" }); await h.turn(); };
+    h.g.G.netPlay.active = () => true;
+    await show(false);
+    assert.equal(h.g.G.paused, false, "the friend races on: no pause");
+    assert.equal(h.ctx().state, "suspended", "hidden: the render thread stops");
+    assert.equal(h.sb.GameAudio.debug().engineOn, false, "hidden: the engine is off");
+    await show(true);
+    assert.equal(h.ctx().state, "running");
+    assert.equal(h.sb.GameAudio.debug().engineOn, true, "back: the engine returns with no RESUME press");
+  } finally { h.g.G.netPlay.active = active; h.g.close(); }
 });
 
 // ── round-2 audio fixes (F2, F3, F8-adjacent plumbing, F10, F13, F14) ──────────

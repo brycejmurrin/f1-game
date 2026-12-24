@@ -49,11 +49,19 @@ var StoppedCars = (function () {
   // be pushed clear (a street circuit's walls) must not neutralise the race forever.
   // A car counts only once it has left where the last reset found it (MOVED_M of
   // arc) or retired: a standing grid, first start or red-flag restart, is not a hazard (#5557).
+  // A negative step is that restart, not a time step: every timer is dropped and a car
+  // ALREADY retired starts past STOP_RECOVER, so the marshals are not called to it twice (#14778).
   const STOP_DWELL = 3, STOP_VSC = 15, STOP_RECOVER = 60, MOVED_M = 2;
   function create() {
     // seen is reused per query (4 Hz from RaceControl): no Set or key array per call (#11264 A4).
     const stopT = new Map(), rows = [], from = new Map(), moved = new Set(), seen = new Set();
+    function reset() { stopT.clear(); from.clear(); moved.clear(); seen.clear(); rows.length = 0; }
     function picture(cars, track, step) {
+      if (step < 0) {
+        reset();
+        for (const c of cars || []) if (c && c.retired) stopT.set(c.driverId ?? c, STOP_RECOVER);
+        return null;
+      }
       scan(cars, track, rows);
       for (let i = 0; cars && i < cars.length; i++) {
         const c = cars[i];
@@ -83,7 +91,7 @@ var StoppedCars = (function () {
       return vsc ? { level: 2, sector: -1, frac: 0, cause: "VSC", n }
         : { level: 1, sector: yellow.sector, frac: yellow.frac, cause: "YELLOW", n };
     }
-    return { picture, reset: () => { stopT.clear(); from.clear(); moved.clear(); seen.clear(); rows.length = 0; } };
+    return { picture, reset };
   }
   return { create, STOP_RECOVER };
 })();
