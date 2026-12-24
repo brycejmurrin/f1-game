@@ -12,7 +12,7 @@ const InputPadMenu = (function () {
     let padNavSeedLayer = null;    // UiLayers.top() (or the drill card) we last seeded for (a change re-arms)
     let padNavHeld = false;        // a direction held as a drill card came up is still steering: ignored until released
     const CARD_ARM_MS = 400;
-    let cardArmT = 0;   // a drill card takes A and B from this time on
+    let cardArmT = 0;   // a drill card takes the pad from this time on
     const PAD_NAV_DELAY_MS = 450;   // delay before the first repeat
     const PAD_NAV_REPEAT_MS = 130;  // interval between repeats while held
     const PAD_NAV_KEYS = { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" };
@@ -398,7 +398,10 @@ const InputPadMenu = (function () {
         padNavHeld = !!card;
         cardArmT = card ? nowMs() + CARD_ARM_MS : 0;
       }
+      // A, B, the paddles and the stick are the car's too: a press meant for it as a card came up must not act on the card.
+      const armed = nowMs() >= cardArmT;
       let dir = padNavDirOf(pad, dpadOnly);
+      if (!armed) padNavHeld = true;
       if (!dir) padNavHeld = false;
       else if (padNavHeld) dir = null;
       // Nintendo's confirm is the physical A, which the standard mapping numbers 1.
@@ -429,11 +432,9 @@ const InputPadMenu = (function () {
           if (card || window.MenuNav?.activeLayer()) consumeButton(b);
           if (!card && !padPageFrame(b < 7 ? -1 : 1)) padDispatchKey(b < 7 ? "PageUp" : "PageDown", true);
         }
-        if (btnEdge(pad, 4)) { if (card || window.MenuNav?.activeLayer()) consumeButton(4); padNavKey("left", true); }
-        if (btnEdge(pad, 5)) { if (card || window.MenuNav?.activeLayer()) consumeButton(5); padNavKey("right", true); }
+        if (btnEdge(pad, 4)) { if (card || window.MenuNav?.activeLayer()) consumeButton(4); if (armed) padNavKey("left", true); }
+        if (btnEdge(pad, 5)) { if (card || window.MenuNav?.activeLayer()) consumeButton(5); if (armed) padNavKey("right", true); }
       }
-      // A and B are GAS and BRAKE too: a tap meant for the car as the card came up must not leave the drill.
-      const armed = nowMs() >= cardArmT;
       if (btnEdge(pad, okBtn)) { consumeButton(okBtn); showGamepadFocus(); if (armed) padActivate(); }
       if (btnEdge(pad, backBtn)) { consumeButton(backBtn); showGamepadFocus(); if (armed) padEscape(); }
     }

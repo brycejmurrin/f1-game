@@ -274,10 +274,11 @@ test("#14759 a direction still held from the corner does not move the result car
   assert.equal(r.focus(), "drill-card-next");
 });
 
-test("#14759 a late brake or gas tap as the result card appears does not press it", () => {
+test("#14759 a late brake, gas, shift or steer as the result card appears does not act on it", () => {
   const r = cardRig();
-  r.result(0); r.press(1); r.press(0);
+  r.result(0); r.press(1); r.press(0); r.press(5); r.press(15);
   assert.deepEqual(r.log, []);
+  assert.equal(r.focus(), "drill-card-retry");
   r.h.tick(450); r.press(1);
   assert.deepEqual(r.log, ["back"]);
 });

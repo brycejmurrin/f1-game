@@ -518,7 +518,9 @@ test.describe("Gamepad menu navigation", () => {
     await page.locator("#learn-open-aero").click();
     const top = () => page.evaluate(() => {
       const d = /** @type {HTMLIFrameElement} */ (document.getElementById("learn-lab")).contentDocument;
-      return d && d.readyState === "complete" && d.scrollingElement ? d.scrollingElement.scrollTop : -1;
+      // The frame starts as a complete about:blank: wait for the lesson itself, laid out taller than its window.
+      const s = d && d.location.pathname.includes("/learn/aero/") && d.readyState === "complete" ? d.scrollingElement : null;
+      return s && s.scrollHeight > s.clientHeight ? s.scrollTop : -1;
     });
     await expect.poll(top, { timeout: BOOT_MS }).toBe(0);
     await poll(page, { buttons: { 7: 1 } }, () => true);
