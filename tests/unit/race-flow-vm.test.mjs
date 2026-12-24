@@ -153,3 +153,27 @@ test("career simulation forgets the prior driven round's unclassified DNF", asyn
     assert.ok(row.pts > 0, "a previous unclassified DNF cannot erase the new finish's points");
   } finally { simGame.close(); }
 });
+
+// #14650: nothing wrote frame.rubberLevel, so tsl-lit.js fell back to 1 and the racing line was fully rubbered in
+// from lap 1. Real rendered frames, so the lazy module and the frame write are both covered.
+test("#14650 the racing line starts green (0.4) and rubbers in as the field completes laps; a solo session keeps the bake", async () => {
+  const r = await createGame({ track: ID });
+  try {
+    const cars = r.G.cars, laps = r.G.lapsTarget;
+    const drawn = () => { r.pumpFrame(); return r.G.frame.rubberLevel; };
+    const onLap = (lap) => { for (const c of cars) c.lap = lap; return drawn(); };   // lap 1 = the first racing lap
+    assert.ok(cars.length > 1 && laps >= 2, `a field (${cars.length}) over several laps (${laps})`);
+    assert.equal(drawn(), 0.4, "on the grid, with the lazy module already loaded");
+    let prev = onLap(1);
+    assert.equal(prev, 0.4, "lap 1: nobody has completed a lap");
+    for (let lap = 2; lap <= laps + 1; lap++) {
+      for (let i = 0; i < cars.length >> 1; i++) cars[i].lap = lap;
+      const half = drawn(), all = onLap(lap);
+      assert.ok(half > prev && all > half, `lap ${lap}: ${prev} < half the field ${half} < all of it ${all}`);
+      prev = all;
+    }
+    assert.equal(prev, 1, "the whole field has taken the flag");
+    cars.splice(0, cars.length, r.G.player); r.G.player.lap = 0;
+    assert.equal(drawn(), 1, "one car lays no field's rubber");
+  } finally { r.close(); }
+});

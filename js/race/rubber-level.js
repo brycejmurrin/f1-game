@@ -43,5 +43,20 @@ const RubberLevel = (function () {
     return fromProgress(raceTime / (refLapS * totalLaps));
   }
 
-  return Object.freeze({ START, STEPS, fromProgress, fieldLaps, level, fromClock });
+  /** frame.rubberLevel for the live field. c.lap is the lap being DRIVEN (0 on the grid, 1 from the first line
+   *  crossing), so the completed laps are c.lap - 1. A lone car (qualifying, time trial) has no field to lay rubber:
+   *  it keeps the bake, 1, so the road never changes under a timed lap. Every rendered frame: no allocation. */
+  function forCars(cars, totalLaps) {
+    const n = cars ? cars.length : 0;
+    if (n === 1) return 1;
+    if (!n || !(totalLaps > 0)) return START;
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const l = cars[i].lap - 1;
+      if (l > 0) sum += l < totalLaps ? l : totalLaps;
+    }
+    return fromProgress(sum / (n * totalLaps));
+  }
+
+  return Object.freeze({ START, STEPS, fromProgress, fieldLaps, level, fromClock, forCars });
 })();
