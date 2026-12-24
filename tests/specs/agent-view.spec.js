@@ -228,12 +228,12 @@ test.describe("go() after quit", () => {
     await page.waitForFunction(() => {
       const pm = document.getElementById("pausemenu");
       return pm && !pm.hidden;
-    });
+    }, null, { polling: 100 });
     await page.evaluate(() => {
       const q = document.getElementById("pm-quit");
       q.click(); q.click();
     });
-    await page.waitForFunction(() => window.__apex.info().state === "menu", null, { polling: 100, timeout: 60000 });
+    await expect.poll(async () => page.evaluate(() => window.__apex.info().state), { timeout: 60000 }).toBe("menu");
     const r = await page.evaluate(() => ({
       go: window.__apex.go(),
       state: window.__apex.info().state,

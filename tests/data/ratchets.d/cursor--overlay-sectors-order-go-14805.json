@@ -10,7 +10,6 @@
   },
   "tree": {
     "eagerCodeBytes": 35,
-    "typeofGuards": 1,
-    "waitNoPolling": 1
+    "typeofGuards": 1
   }
 }
