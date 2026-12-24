@@ -554,7 +554,7 @@ test("prepared night lamps make the actual synchronous flyby bake a cache hit", 
     Log: { info() {}, warn() {} }, performance: { now: () => ++now },
     G: { track, gfx: { hasLampBake: true, mobileTier: true } },
     LT: { lampBake: 1, tailLightEmit: 0, lampNearClamp: 4, floodDay: 0 },
-    applyLightTune() {}, isFloodActiveSession: () => true, buildTrackLights: () => lights,
+    _tune() {}, isFloodActiveSession: () => true, buildTrackLights: () => lights,
   });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/lighting/lamp-bake.js"), "utf8"), context, { filename: absSrc("js/lighting/lamp-bake.js") });
   const atmo = fs.readFileSync(path.join(ROOT, "js/lighting/atmosphere.js"), "utf8");
