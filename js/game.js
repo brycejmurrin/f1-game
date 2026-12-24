@@ -3046,8 +3046,8 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   const order = netPlay.netOrder(forcedOrder || RaceControl.classify(cars, fin, run, out).concat(dsq));   // DSQ: last, no points
   order.forEach((c, i) => { c.finPos = i + 1; });
   Log.info("game", "Race finished track=" + (track && track.def.id) + " session=" + session + " laps=" + lapsTarget + " pos=" + (player ? player.finPos : "-") + " time=" + (player && player.finished ? (+player.finishT).toFixed(3) : "-") + " pen=" + ((player && player.penalty) || 0) + "s" + (player && player.dsq ? " dsq=" + player.dsq : "") + " retired=" + out.length + " dsqs=" + dsq.length + (suspended ? " suspended" : ""));
-  // Read BEFORE award() advances the stage, or the sprint is wrapped up as the Grand Prix.
-  const wasSprint = isChampionship() && SeasonCal.stage(season) === "sprint";
+  // Read BEFORE award() advances the stage, or the sprint is wrapped up as the Grand Prix. Counts a real (Data Hub) Sprint too.
+  const wasSprint = SessionKind.read(G).sprint;
   if (isChampionship()) {
     // A standalone season may sprint before the Grand Prix. A career scores
     // through its save owner, which checks the active slot revision before the

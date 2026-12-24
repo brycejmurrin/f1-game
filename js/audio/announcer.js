@@ -199,6 +199,9 @@ var Announcer = (function () {
         const mate = cars.find((c) => c !== p && c.team === p.team);
         if (mate) st.mate = mate.name || "";
       }
+      // A real Sprint: the staged script names it (SessionKind is lazy and may not be loaded at the flyby).
+      const script = info.real && G.realRace && G.realRace.current ? G.realRace.current() : null;
+      if (script && /^sprint$/i.test(script.session || "")) extra.sprint = true;
       const season = G.seasonMode && G.season;
       if (season && race && typeof SeasonCal !== "undefined") {
         // THE SPRINT, and its real distance.

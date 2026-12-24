@@ -1951,3 +1951,30 @@ test("#11027 G423: volume 0 or a throwing speak() returns false and arms no budg
   assert.equal(An.create(G).play(info(), 5000), true, "a read that speaks still returns true");
   assert.equal(armed.filter((ms) => ms === 5000).length, 1, "and arms its budget");
 });
+
+test("a recorded real Sprint read says the sprint and composes in every shipped pack; a real Race, a join and a replay do not (#14511)", () => {
+  const f = load();
+  f.G.radio = { packOn: () => true, recordedVoice: () => "bella", pack: { ensure() {}, ready: () => true, stop() {}, plan: () => null } };
+  const a = f.A.create(f.G);
+  let session = "Sprint";
+  f.G.realRace = { current: () => ({ session }) };
+  const read1 = (over = {}) => a.scriptFor({ ...bakuJoin({ title: "2026 Azerbaijan Grand Prix" + (session === "Sprint" ? " Sprint" : ""), startLap: 1, story: null, ...over }), laps: 19 });
+  const closing = read1().at(-1);
+  assert.equal(closing, "The sprint. 19 laps, flat out from the start. Let's go racing.");
+  assert.ok(read1().some((l) => /^This is Baku/.test(l) && !/Sprint/.test(l)), "the recorded read is the one in use: its venue line drops the suffix");
+  assert.equal(read1({ startLap: 10 }).at(-1), "A rolling start. The car is yours in a few seconds.", "a mid-race join keeps its rolling start");
+  assert.equal(read1({ watch: true }).at(-1), "Sit back and watch it, exactly as it ran.", "WATCH keeps its own line");
+  for (session of ["Race", "Sprint Qualifying", undefined]) {
+    assert.equal(read1().at(-1), "19 laps. Let's go racing.", String(session));
+  }
+  session = "Sprint";
+  assert.equal(a.scriptFor(info()).at(-1), "12 laps. Let's go racing.", "a staged script does not leak into an ordinary race");
+  const ctx = vm.createContext({});
+  vm.runInContext(read("js/audio/voice-pack.js"), ctx, { filename: absSrc("js/audio/voice-pack.js") });
+  const vp = ctx.VoicePack, spoken = "the sprint, flat out from the start. let's go racing.";   // announcer-recorded.js drops the lap count
+  for (const voice of Object.keys(vp.VOICES)) {
+    const id = vp.packFor(voice, "announcer");
+    const clips = JSON.parse(read("assets/voice/" + id + ".json")).clips;
+    assert.ok(vp.compose(spoken, (k) => Object.hasOwn(clips, k)), id + " composes the sprint closing");
+  }
+});
