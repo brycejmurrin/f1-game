@@ -1838,6 +1838,12 @@ var GameAudio = (function () {
     }
   }
 
+  function revOf(player) {   // 0..1 of the rev range
+    const idle = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.IDLE_RPM) || 5000;
+    const max = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.MAX_RPM) || 15000;
+    return clamp01(((player.rpm || idle) - idle) / Math.max(1, max - idle));
+  }
+
   // THE GRID IDLES. startRaceBody starts the engine with engGain at 0 and only
   // setEngine opens it; update()'s countdown branch returns before the race
   // block, so without this the car was silent through the lamps and slammed in
@@ -1847,10 +1853,7 @@ var GameAudio = (function () {
     { const p = ev(); if (p) p.setFieldArmed(false); }   // countdown: field contact stays silent
     const o = opts || {};
     if (!player || o.soundOn === false || o.step === false) return;
-    const idle = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.IDLE_RPM) || 5000;
-    const max = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.MAX_RPM) || 15000;
-    const rev = clamp01(((player.rpm || idle) - idle) / Math.max(1, max - idle));
-    const a = _gridArg;   // one record rewritten in place (the _scrubArg pattern): this runs every countdown step
+    const rev = revOf(player), a = _gridArg;   // one record rewritten in place (the _scrubArg pattern): this runs every countdown step
     a.wet = !!o.wet; a.energy = player.energy ?? 1; a.ersDeploy = player.ersDeploy ?? 0.5;
     setEngine(rev, 0, false, 0, player.gear, a);
   }
@@ -1869,6 +1872,7 @@ var GameAudio = (function () {
     boost: false, otOn: false, boostTune: 1, partBias: 1, harvestTune: 1 };
   const _skidQ = { gain: 0, hz: 0, lfo: 0 }, _kerbArg = { t: 0, onKerb: false, speed01: 0, vTopMps: 85, sfxOn: true, level: 1, pitch: 1 };
   const _scrubArg = { slip: 1, ax: 0, onKerb: false, wet: false, tow: 0, deploy: 0, energy: 1, ersDeploy: 0, throttle: 0, brake: 0, regen: 0.5 };
+  const _scrubSfx = { surface: 0, wet: false };
   // Every car's rpm from its replayed speed in its natural gear (no ring field
   // for revs). replay-buf's applyPose calls this so a seek re-revs at once.
   function syncReplayRpms(cars) {
@@ -1893,14 +1897,18 @@ var GameAudio = (function () {
     if (typeof gearOf === "function" && typeof rpmFor === "function") { _scrubGear = gearOf; _scrubRpm = rpmFor; }
     syncReplayRpms(cars);
     if (!engineOn) startEngine();
-    const idle = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.IDLE_RPM) || 5000;
-    const max = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.MAX_RPM) || 15000;
-    const revFrac = clamp01((player.rpm - idle) / Math.max(1, max - idle));
     const gear = _scrubGear ? _scrubGear(Math.max(0, player.speed || 0)) : (player.gear || 1);
-    _scrubArg.wet = typeof isWet === "function" ? !!isWet() : !!isWet;
+    _scrubArg.wet = _scrubSfx.wet = isWet();
     _scrubArg.energy = player.energy ?? 1; _scrubArg.regen = player.ersRegen ?? 0.5;
-    const top = typeof vTop === "function" ? vTop() : vTop;
-    setEngine(revFrac, 0, player.offroad, clamp01(player.speed / Math.max(1e-6, top || 0)), gear, _scrubArg);
+    _scrubArg.throttle = player.throttleDemand ?? 0; _scrubArg.brake = player.brakeDemand ?? 0;   // applyPose put the recorded pedals on the car
+    // Surface and slide come from the recorded row: the live car keeps the paused frame's.
+    const row = typeof ReplayBuf !== "undefined" ? ReplayBuf.audioPose(player) : null;
+    const off = row ? row.offroad > 0.5 : !!player.offroad;
+    const v01 = clamp01(player.speed / vTop());
+    setEngine(revOf(player), 0, off, v01, gear, _scrubArg);
+    _scrubSfx.surface = off ? (0.25 + 0.75 * v01) * clamp01((v01 - 0.04) / 0.10) : 0;   // CarSfx.levels' surface curve
+    setCarSfx(_scrubSfx);   // the other levels go to 0; before setSkid, which reads the lock level: the paused frame's must not tint the squeal
+    setSkid(row ? row.skidIntensity : 0, _scrubArg.wet);
     if (rivalAudio && rivalAudio.collect) setRivals(rivalAudio.collect(player));
   }
 

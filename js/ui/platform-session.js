@@ -426,8 +426,10 @@ Input.init(canvas, { onPause: () => {
    meant watching the car coast into a wall with nothing to press. Pausing is
    the convention for the same reason console certification tests it.
    Only while actually racing: a pad unplugged at the title screen is not an
-   interruption, and pausing there would open the pause menu over the menus. */
+   interruption, and pausing there would open the pause menu over the menus.
+   The cooldown lap says so on its own plate and runs on (#14652). */
 onPadLost: () => {
+  if (RaceCeremony.get()?.padLost()) return;
   if (!UiLayers.inRace() || G.paused) return;
   setPaused(true, "pad-lost");
   G.announce("CONTROLLER DISCONNECTED — RECONNECT OR PRESS RESUME", 4, "coach");

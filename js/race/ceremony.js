@@ -12,6 +12,10 @@ var RaceCeremony = (function () {
   // #7321; one number per beat, #11263 D3). The podium clock is only a backstop
   // PODIUM_GUARD_S past its own exit. BARE: the beat's module is not loaded.
   const PODIUM_GUARD_S = 0.5, PODIUM_BARE_S = 6, COOLDOWN_BARE_S = 45, PARC_BARE_S = 8;
+  // Most wall time one frame may hand a beat, as StartLights' CATCHUP_S: a tab hidden for 10 s must not skip parc
+  // fermé or the podium (#14652). A frame under 1 s still counts in full.
+  const CATCHUP_S = 1;
+  const NOTE_S = 6;   // how long the speed plate shows the lost-controller note
   // An unloaded beat is a ReferenceError here, read as BARE.
   const own = (mod, bare) => { let s = NaN; try { s = Number(mod()); } catch (_) { /* not loaded */ } return s > 0 ? s : bare; };
   const DUR = Object.freeze({
@@ -149,7 +153,7 @@ var RaceCeremony = (function () {
     let skipped = false;
     let order = null;
     let meta = null;
-    let sessionEligible = false, parkPainted = false, speedEl = null;
+    let sessionEligible = false, parkPainted = false, speedEl = null, noteUntil = 0;
     let lastFrame = false;   // one more world frame before the sheet freezes it
 
     function liveMeta() {
@@ -219,7 +223,7 @@ var RaceCeremony = (function () {
       const h = typeof document !== "undefined" ? document.getElementById("ceremony-cooldown") : null;
       if (h) Screens.go("ceremony-cooldown", true);
       speedEl?.remove();
-      speedEl = null;
+      speedEl = null; noteUntil = 0;
       if (parc) parc.reset();
       if (podium) podium.reset();
     }
@@ -267,10 +271,22 @@ var RaceCeremony = (function () {
       return p;
     }
     function paintSpeed() {
-      if (!speedEl || !G.player) return;
+      if (!speedEl || !G.player || age < noteUntil) return;
       const plate = HudReadouts.spdPlate(Math.max(0, G.dashKph(G.player.speed)));
       const value = "COOLDOWN · " + plate.n + " " + plate.unit;
       if (speedEl.textContent !== value) speedEl.textContent = value;
+    }
+    /** The driving pad went on the cooldown lap (#14652). There is no pause to open, so the speed plate says it for
+     *  NOTE_S: css/hud.css hides the #announce card on this beat. Touch or keys drive on (syncControlDevice).
+     *  @returns {boolean} handled: the player is on the cooldown lap. */
+    function padLost() {
+      if (!playerDrives()) return false;
+      const text = "CONTROLLER LOST · DRIVE ON WITH TOUCH OR KEYS";
+      noteUntil = age + NOTE_S;
+      if (speedEl) speedEl.textContent = text;
+      LiveRegion.say(text, "save");   // "save": ahead of the flag's queued radio lines
+      Log.info("input", "cooldown: driving controller lost");
+      return true;
     }
     function nextAfter(p) {
       if (p === "classified") return "cooldown";
@@ -310,9 +326,10 @@ var RaceCeremony = (function () {
       enter(nextAfter(phase));
       return true;
     }
-    function tick(dt) {
+    function tick(wallS) {
       if (phase === "idle" || phase === "results" || phase === "classified") return;
-      age += dt > 0 ? dt : 0;
+      const dt = Math.min(CATCHUP_S, wallS > 0 ? wallS : 0);
+      age += dt;
       if (phase === "cooldown") paintSpeed();
       if (phase === "cooldown" && cool && cool.live() && cool.tick(dt)) { skip(); return; }
       if (phase === "parcFerme" && parc) parc.tick(dt);
@@ -335,7 +352,7 @@ var RaceCeremony = (function () {
     }
     function live() { return phase !== "idle" && phase !== "results"; }
 
-    _api = { start, status, cameraPhase, needsWorldFrame, worldPresented, playerDrives, stepResultsField, seek, skip, tick, reset, live, eligible: () => eligible(G, liveMeta()) };
+    _api = { start, status, cameraPhase, needsWorldFrame, worldPresented, playerDrives, padLost, stepResultsField, seek, skip, tick, reset, live, eligible: () => eligible(G, liveMeta()) };
     return _api;
   }
 
