@@ -148,6 +148,6 @@ test('named preset context survives garage backups while malformed metadata cann
 });
 
 test('import UI retains its existing durable-success reload path', () => {
-  assert.match(bodySource, /if \(!r\.applied\)[\s\S]*?reloading = true; b\.disabled = true;[\s\S]*?location\.reload\(\)/);
+  assert.match(bodySource, /if \(!r\.applied\)[\s\S]*?reloading = true; SaveFileUI\.setBusy\(b, true\);[\s\S]*?location\.reload\(\)/);
   assert.doesNotMatch(source + bodySource, /\bInput\.(?:set\w*Profiles?|setPadAxisMap|setPadMap)\(/, 'no extra live reapply added to a reload-based importer');
 });

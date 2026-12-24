@@ -5,7 +5,13 @@
 .save-health-panel p { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-2); line-height: 1.5; }
 .save-health-panel button, .save-health-panel select { max-width: 100%; white-space: normal; min-height: var(--tap); }
 .save-health-history, .save-health-history > div { display: grid; gap: var(--gap); min-width: 0; }
-.save-health-history > button[aria-disabled="true"] { cursor: progress; opacity: 0.7; }
+/* A busy button keeps focus through aria-disabled, so it needs the native :disabled look (tokens.css, overlays.css #vs-start). */
+:is(#pm-panel-files, .save-health-panel, #cs-garage-file, #cr-career-file) button[aria-disabled="true"] { cursor: progress; opacity: 0.55; }
+#vsfriend :is(#vs-start, #vs-invite-more)[aria-disabled="true"] { cursor: default; opacity: 0.4; filter: saturate(0.3); }
+@media (forced-colors: active) {
+  :is(#pm-panel-files, .save-health-panel, #cs-garage-file, #cr-career-file) button[aria-disabled="true"],
+  #vsfriend :is(#vs-start, #vs-invite-more)[aria-disabled="true"] { color: GrayText; opacity: 1; }
+}
 .save-health-history select { color: inherit; background: var(--surf-1); padding: var(--gap); border: 1px solid currentColor; }
 
 #pm-file-save-parts, #pm-file-preview:not([hidden]) {

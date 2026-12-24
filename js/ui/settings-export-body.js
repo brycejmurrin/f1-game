@@ -914,9 +914,9 @@ function create(G) {
     const b = document.createElement("button");
     b.id = id; b.type = "button"; b.textContent = label; b.title = title;
     b.onclick = async () => {
-      if (b.disabled || transfer.applying || reloading) return;
+      if (b.disabled || SaveFileUI.isBusy(b) || transfer.applying || reloading) return;
       disarm(); unflash(b);
-      b.disabled = true;
+      SaveFileUI.setBusy(b, true);
       b.textContent = `${label} — SAVING…`;
       try {
         tick();
@@ -930,7 +930,7 @@ function create(G) {
         flash(b, label, saveFail(e));
         Log.warn("ui", "file save failed", e && e.message);
       } finally {
-        b.disabled = false;
+        SaveFileUI.setBusy(b, false);
       }
     };
     return b;
@@ -995,7 +995,7 @@ function create(G) {
         // paint), so re-reading them without one would leave the page showing
         // a mix of old and new.
         b.textContent = `${label} — ${r.applied} APPLIED${r.skipped ? `, ${r.skipped} SKIPPED` : ""}${r.droppedLiveries ? `, ${r.droppedLiveries} LIVERIES SKIPPED` : ""}, RELOADING…`;
-        reloading = true; b.disabled = true;
+        reloading = true; SaveFileUI.setBusy(b, true);
         setTimeout(() => { try { location.reload(); } catch (_) { /* file:// */ } }, 600);
       };
       pick((obj, why) => {
@@ -1265,17 +1265,17 @@ function create(G) {
         return;
       }
       disarm();
-      reloading = true; resetBtn.disabled = true;
+      reloading = true; SaveFileUI.setBusy(resetBtn, true);
       let r;
       try { r = await resetGarage(); }
       catch (_) { r = { ok: false, reason: "garage storage is unavailable" }; }
-      reloading = false; resetBtn.disabled = false;
+      reloading = false; SaveFileUI.setBusy(resetBtn, false);
       if (!r.ok) { flash(resetBtn, resetLabel, String((r && r.reason) || "REFUSED").toUpperCase(), 2600); return; }
       Log.info("ui", "garage reset to shipped defaults", { applied: r.applied, skipped: r.skipped, failed: r.failed });
       if (r.failed) { flash(resetBtn, resetLabel, `STORAGE FULL — ${r.failed} NOT SAVED`, 3200); return; }
       if (!r.applied) { flash(resetBtn, resetLabel, "NOTHING TO RESET", 2200); return; }
       resetBtn.textContent = `${resetLabel} — ${r.applied} APPLIED, RELOADING…`;
-      reloading = true; resetBtn.disabled = true;
+      reloading = true; SaveFileUI.setBusy(resetBtn, true);
       setTimeout(() => { try { location.reload(); } catch (_) { /* file:// */ } }, 600);
       tick();
     };

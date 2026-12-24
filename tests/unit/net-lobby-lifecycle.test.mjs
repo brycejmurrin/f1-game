@@ -3143,13 +3143,13 @@ test("#10158 m1: a double START tap sends one GO and disables the button while t
   let release;
   h.G.startRace = () => new Promise((r) => { release = r; });
   h.G.netPlay = { start: () => ({ ok: true }), hostStart() {} };
-  h.elements.set("vs-start", { id: "vs-start", hidden: false, disabled: false });
+  h.elements.set("vs-start", { id: "vs-start", hidden: false, setAttribute(k, v) { this[k] = v; } });
   try {
     h.elements.get("vsfriend").hidden = false;
     assert.equal(h.lobby.startFromRoom(), true);
     assert.equal(h.lobby.startFromRoom(), false, "the second tap is swallowed");
     assert.equal(h.fixtureSession.sent.filter((m) => m.t === "go").length, 1, "one GO on the wire");
-    assert.equal(h.elements.get("vs-start").disabled, true, "START is disabled while starting");
+    assert.equal(h.elements.get("vs-start")["aria-disabled"], "true", "START is disabled while starting");
     release({ ok: true });
     await settle(h);
   } finally { h.lobby.cancel(); }
@@ -4362,7 +4362,7 @@ test("#10474 row 2: a startRace that throws with the lobby still up leaves START
   const made = [];
   const h = harness({ scanFactory: () => ({ stop() {}, start() {} }), teams: TWO_TEAMS,
     netSession: fakeNetSession(made), transportStatus: "open" });
-  const start = { id: "vs-start", hidden: true, disabled: false, textContent: "", title: "" };
+  const start = { id: "vs-start", hidden: true, textContent: "", title: "", setAttribute(k, v) { this[k] = v; } };
   h.elements.set("vs-start", start);
   let quits = 0;
   h.G.quitToMenu = () => { quits++; };
@@ -4378,11 +4378,11 @@ test("#10474 row 2: a startRace that throws with the lobby still up leaves START
     h.lobby.setReady(true);
     h.elements.get("vsfriend").hidden = false;          // the room is on screen when the build throws
     assert.equal(h.lobby.startFromRoom(), true, "host starts the race");
-    assert.equal(start.disabled, true, "START greys while the build runs");
+    assert.equal(start["aria-disabled"], "true", "START greys while the build runs");
     for (let i = 0; i < 40 && !/Could not start/.test(h.status.textContent); i++) await new Promise((r) => setTimeout(r, 25));
     assert.equal(h.status.textContent, "Could not start the race: build exploded");
     assert.equal(quits, 0, "the visible room stays up");
-    assert.equal(start.disabled, false, "START is pressable again for a retry");
+    assert.equal(start["aria-disabled"], "false", "START is pressable again for a retry");
   } finally { h.lobby.cancel(); }
 });
 
@@ -4399,7 +4399,7 @@ function focusableRoom(h) {
   doc.createDocumentFragment = () => { const f = make("frag"); isFrag.add(f); return f; };
   // As a browser: a removed node is not the active element.
   Object.defineProperty(doc, "activeElement", { get: () => (dom.document.activeElement?.isConnected ? dom.document.activeElement : dom.body) });
-  for (const id of ["vs-roster", "vs-ready", "vs-edit-car", "vs-race-summary"]) {
+  for (const id of ["vs-roster", "vs-ready", "vs-edit-car", "vs-race-summary", "vs-start", "vs-invite-more"]) {
     const el = make(id === "vs-roster" ? "ul" : "button");
     el.id = id; dom.body.appendChild(el); h.elements.set(id, el);
   }
@@ -4452,5 +4452,58 @@ test("a roster repaint keeps focus on the same player's button, else on READY (#
     const car = h.elements.get("vs-edit-car");
     car.focus(); h.lobby.roomChanged("car");
     assert.equal(doc.activeElement, car);
+  } finally { h.lobby.cancel(); }
+});
+
+test("START and INVITE ANOTHER stay focusable while unavailable, and a press then does nothing (#14823)", async () => {
+  const { h, made } = await connectedHost({ prepare: focusableRoom });
+  const doc = h.context.document, start = h.elements.get("vs-start"), invite = h.elements.get("vs-invite-more");
+  const gos = () => made.flatMap((s) => s.sent).filter((m) => m.t === "go").length;
+  const off = (b) => { assert.ok(!b.disabled, "native disabled drops focus: " + b.id); return b.getAttribute("aria-disabled") === "true"; };
+  let release;
+  h.G.startRace = () => new Promise((_, reject) => { release = reject; });
+  h.G.netPlay = { start: () => ({ ok: true }), hostStart() {} };
+  try {
+    const guestReady = (ready) => made[0].deliver("ready", { ready, revision: made[0].sent.filter((m) => m.t === "settings").at(-1)?.d.revision ?? 0 });
+    made[0].deliver("hello", { team: "beta", driver: 0 });
+    guestReady(true); h.lobby.setReady(true);
+    assert.equal(off(start), false);
+    start.focus();
+    guestReady(false);                               // a guest's change takes START away under the host's focus
+    assert.equal(off(start), true);
+    assert.equal(h.lobby.startFromRoom(), false);
+    assert.equal(gos(), 0, "a press while not ready sends no GO");
+    guestReady(true);
+    h.elements.get("vsfriend").hidden = false;
+    assert.equal(h.lobby.startFromRoom(), true);
+    assert.equal(off(start), true);
+    assert.equal(h.lobby.startFromRoom(), false);
+    assert.equal(gos(), 1, "a second press sends no second GO");
+    release(new Error("build failed"));
+    for (let i = 0; i < 40 && off(start); i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(off(start), false);
+    assert.equal(doc.activeElement, start);
+    assert.equal(off(invite), false);
+  } finally { h.lobby.cancel(); }
+});
+
+test("a room that fills up keeps focus on INVITE ANOTHER, which then opens nothing (#14823)", async () => {
+  const { h, made } = await connectedHost({ prepare: focusableRoom });
+  const doc = h.context.document, invite = h.elements.get("vs-invite-more");
+  try {
+    for (let n = 2; n <= 3; n++) {
+      await h.lobby.inviteAnother();
+      await h.lobby.host();
+      h.lobby.watchForOpen();
+      if (n === 3) invite.focus();
+      for (let i = 0; i < 40 && made.length < n; i++) await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(made.length, 3);
+    assert.equal(invite.textContent, "ROOM FULL (4 PLAYERS)");
+    assert.ok(!invite.disabled, "native disabled drops focus");
+    assert.equal(invite.getAttribute("aria-disabled"), "true");
+    assert.equal(doc.activeElement, invite);
+    assert.equal((await h.lobby.inviteAnother()).ok, false);
+    assert.equal(h.elements.get("vs-room").hidden, false, "the room stays up");
   } finally { h.lobby.cancel(); }
 });

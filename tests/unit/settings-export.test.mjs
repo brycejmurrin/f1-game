@@ -602,7 +602,7 @@ for (const outcome of ["success", "failure", "cancelled"]) test(`native backup w
   const button = b.dom.byId("pm-settings-all");
   const pending = button.onclick();
   assert.equal(calls, 1);
-  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute("aria-disabled"), "true");
   assert.match(button.textContent, /SAVING/);
   assert.doesNotMatch(button.textContent, /SAVED/);
   await button.onclick();
@@ -614,7 +614,7 @@ for (const outcome of ["success", "failure", "cancelled"]) test(`native backup w
   assert.match(saved.name, /\.json$/);
   finish();
   await pending;
-  assert.equal(button.disabled, false);
+  assert.equal(button.getAttribute("aria-disabled"), null);
   assert.match(button.textContent, outcome === "success" ? /SAVED/ : outcome === "cancelled" ? /CANCELLED/ : /FAILED/);
   assert.equal(calls, 1);
 });
@@ -632,7 +632,7 @@ test("browser backup retains its download anchor and re-enables the button", asy
   assert.equal(savedFile.format, "apex26-save");
   assert.ok(savedFile.sections.settings, "the settings file's section rides the envelope");
   assert.match(b.dom.byId("pm-settings-all").textContent, /SAVED/);
-  assert.equal(b.dom.byId("pm-settings-all").disabled, false);
+  assert.equal(b.dom.byId("pm-settings-all").getAttribute("aria-disabled"), null);
 });
 
 const volumeFile = (v) => JSON.stringify({ format: "apex26-settings-v1", settings: { audio: { volMusic: v } } });
@@ -667,7 +667,7 @@ test("a completed import locks new file choices until it reloads", async () => {
   const b = bootImportUI();
   b.choose(Promise.resolve(volumeFile(0.2)));
   await Promise.resolve();
-  assert.equal(b.button.disabled, true);
+  assert.equal(b.button.getAttribute("aria-disabled"), "true");
   assert.equal(b.choose(Promise.resolve("not JSON")), false, "no replacement chooser can cancel an already applied import");
   assert.equal(b.disk.get("apex26.volMusic"), "0.2");
   b.flushReloads();
@@ -2477,7 +2477,7 @@ test("garage reset stays on screen when deleting an extra key is not durable", a
   await reset.onclick(); await reset.onclick();
   assert.equal(reset.textContent, "RESET GARAGE TO DEFAULTS — STORAGE REFUSED — 1 NOT SAVED");
   assert.doesNotMatch(reset.textContent, /RELOADING/);
-  assert.equal(reset.disabled, false, "a failed reset leaves the retry control usable");
+  assert.equal(reset.getAttribute("aria-disabled"), null, "a failed reset leaves the retry control usable");
   b.flushReloads(); assert.equal(b.reloads(), 0);
 });
 
@@ -3482,6 +3482,41 @@ test("SAVE FILE: the pressed button keeps focus while saving and ignores a secon
   assert.equal(button.getAttribute("aria-disabled"), null);
   assert.equal(b.dom.document.activeElement, button);
 });
+test("SAVE SETTINGS: the pressed button keeps focus while saving and ignores a second press (#14823)", async () => {
+  let finish, calls = 0;
+  const b = bootImportUI({ globals: { Blob, NativeDownload: { viable: () => true, isCancelled: () => false,
+    saveBlob: () => { calls++; return new Promise(resolve => { finish = resolve; }); } } } });
+  const button = b.dom.byId("pm-settings-all");
+  button.focus();
+  const pending = button.onclick();
+  assert.ok(!button.disabled, "native disabled drops keyboard focus");
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  await button.onclick();
+  assert.equal(calls, 1, "the second press saved nothing");
+  finish(); await pending;
+  assert.ok(!button.disabled);
+  assert.equal(button.getAttribute("aria-disabled"), null);
+  assert.equal(b.dom.document.activeElement, button);
+});
+test("a slow restore keeps focus on the pressed button and a second press starts nothing (#14823)", async () => {
+  let finish, applies = 0;
+  const CareerBackup = { revisionOf: () => 0, validate: () => ({ ok: true }),
+    applyWithUndo: () => { applies++; return new Promise(resolve => { finish = resolve; }); } };
+  const b = bootImportUI({ teams: true, globals: { Career: careerSlots, CareerBackup } });
+  const button = await loadFileReview(b, { format: "apex26-save", v: 1, sections: { career: { v: 2, data: { "career.driver.0": CAREER_SAVE } } } });
+  button.focus(); button.click();
+  await new Promise(setImmediate);
+  assert.ok(!button.disabled, "native disabled drops keyboard focus");
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+  button.click();
+  await new Promise(setImmediate);
+  assert.equal(applies, 1, "the second press restored nothing");
+  finish({ ok: false, reason: "conflict", slot: "driver:0" });
+  await new Promise(setImmediate);
+  assert.ok(!button.disabled);
+  assert.equal(button.getAttribute("aria-disabled"), null);
+  assert.equal(b.dom.document.activeElement, button);
+});
 test("SAVE FILE: a ticked career section waits for the mirror snapshot, as SAVE CAREER FILE does (#8218)", async () => {
   const urls = [];
   const b = bootImportUI({ globals: { Blob, URL: { createObjectURL: (blob) => { urls.push(blob); return "blob:test"; }, revokeObjectURL() {} },
@@ -3515,7 +3550,7 @@ test("mixed restore keeps a career conflict distinct from a storage refusal and 
   assert.equal(button.textContent, "APPLY FILE");
   button.click();
   await new Promise(setImmediate);
-  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute("aria-disabled"), "true");
   assert.equal(b.choose(Promise.resolve(volumeFile(0.8))), false, "an in-flight restore owns all file loaders");
   finish({ ok: false, reason: "conflict", slot: "driver:0" });
   await new Promise(setImmediate);
@@ -3525,7 +3560,7 @@ test("mixed restore keeps a career conflict distinct from a storage refusal and 
   assert.match(result, /destination changed/);
   assert.equal(b.disk.get("apex26.volMusic"), "0.3");
   assert.equal(b.dom.byId("pm-restore-reload").hidden, false);
-  assert.equal(button.disabled, false);
+  assert.equal(button.getAttribute("aria-disabled"), null);
   b.flushReloads();
   assert.equal(b.reloads(), 0, "a partial restore does not reload itself");
 });
