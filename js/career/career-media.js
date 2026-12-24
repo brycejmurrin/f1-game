@@ -45,7 +45,8 @@ const CareerMedia = (function () {
   }
 
   function alreadyDone(career, round) {
-    return career && (career.mediaRound | 0) === (round | 0);
+    // Strict: null = no card answered yet, and `| 0` read it as round 0, the first race (#14745).
+    return career && career.mediaRound === round;
   }
 
   function shouldOffer(career, settlement, player) {
