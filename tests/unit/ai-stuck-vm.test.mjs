@@ -158,7 +158,7 @@ test("#14341: the side is judged on the road at the stopped car, not only at the
 });
 
 test("#14341: an AI already close on the tight side squeezes by instead of crossing the stopped car", async () => {
-  for (const [back, v] of [[16, 12], [20, 12], [20, 25], [25, 40]]) for (const side of [1, -1]) {
+  for (const [back, v] of [[16, 12], [20, 12], [20, 25], [25, 40], [35, 47], [41, 55]]) for (const side of [1, -1]) {
     const r = await closeOnStopped("spa", 5 * side, 1.05 * side, { back, v });
     assert.equal(r.contactAt, null, `side ${side}, ${back} m back at ${v} m/s: contact at ${r.contactAt} s`);
   }

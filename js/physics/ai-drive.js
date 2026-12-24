@@ -941,9 +941,9 @@ const AiDrive = (function () {
   // line (pit lane, rub yield) is left alone. hazardSide: once per hazard (clean-room 40), the
   // car's own side, else the roomier one; -1 = pass on its -x side. A side the road
   // edge leaves too narrow gives way to the other if that fits (#14113), unless the `gap` left is too
-  // short to cross in (measured: 21 m at 12 m/s, 31 at 40, about 40 at 55) and a car still fits its own side (#14341).
+  // short to cross in (measured: 21 m at 12 m/s, 31 at 40, 42 at 55) and a car still fits its own side (#14341).
   // `hw` is the narrower of the road here and at the hazard.
-  const HAZARD_COMMIT_M = 1, HAZARD_SQUEEZE_M = 2.2, HAZARD_CROSS_M = 20, HAZARD_CROSS_V2 = 150;
+  const HAZARD_COMMIT_M = 1, HAZARD_SQUEEZE_M = 2.2, HAZARD_CROSS_M = 20, HAZARD_CROSS_V2 = 137;
   function hazardSide(x, hzX, clear, hw, gap, speed) {
     const side = (Math.abs(x - hzX) < HAZARD_COMMIT_M ? hzX > 0 : x < hzX) ? -1 : 1;
     const room = hw - 0.5 - clear;   // NaN with two arguments: side stands
