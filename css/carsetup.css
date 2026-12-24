@@ -694,6 +694,7 @@
    pressed on a finished session (the old silent-dead-key), same "no" gesture
    as an over-budget part. */
 .budget-reject { animation: cs-shake 0.32s ease; }
+#cs-options > [data-cs-refused] { opacity: 1; color: var(--text); scroll-margin-block: calc(var(--gap) * 3); }   /* .adv-help fades to .6; clear the list's edge fade */
 @keyframes cs-shake {
   0%,100% { transform: translateX(0); }
   25%      { transform: translateX(-5px); }
@@ -956,7 +957,7 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
    grid so a heading never shares a line with a row. */
 .cs-liv-ed-sec {
   grid-column: 1 / -1; font-size: var(--fs-micro); font-weight: 800;
-  letter-spacing: var(--ls-4); color: var(--dim); opacity: 0.75;
+  letter-spacing: var(--ls-4); color: var(--dim);
   padding-top: calc(var(--gap) * 0.6); border-bottom: 1px solid var(--plate-line);
 }
 .cs-liv-ed-sec:first-child { padding-top: 0; }

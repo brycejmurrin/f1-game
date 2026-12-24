@@ -444,7 +444,7 @@ test('research-only purchase keeps fitted part and explains the exact cap shortf
   let money = 100, unlocked = false, fitted = 'old', allowResearch = true;
   const c = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), row, main, opt: { id: 'new', cost: 80 }, active: false, locked: true,
     team: { id: 'haas' }, activeCat: { id: 'aero' }, unlimited: false, cap: 100,
-    G: { soundOn: false }, $: id => dom.byId(id), reject() {},
+    G: { soundOn: false }, $: id => dom.byId(id), reject() {}, researchRefusal: () => '',
     fitCostNow: () => 50, getTeamParts: () => ({ aero: fitted }), resolveOpt: () => ({ cost: 20 }), Parts: { getCost: () => 70 },
     Career: { research: () => { if (!allowResearch) return false; unlocked = true; money -= 30; return true; } },
     buildSetup: () => dom.byId('cs-options').replaceChildren(), saveTeamParts: (_id, p) => { fitted = p.aero; },
@@ -473,6 +473,41 @@ test('a refused fit after a charged research redraws the row (#6864 H3)', () => 
   assert.equal(rejects, 1);
   c.locked = false; row.onclick();
   assert.equal(rebuilds, 1, 'an unlocked row has nothing stale to redraw');
+});
+test('every refused Garage purchase says why under its row (#14657)', () => {
+  const setup = (over) => {
+    const dom = makeDom(), list = dom.byId('cs-options');
+    const addRow = () => { const r = dom.document.createElement('button'); r.setAttribute('data-cs-opt', 'new');
+      Object.defineProperty(r, 'nextSibling', { get: () => list.children[list.children.indexOf(r) + 1] || null });
+      list.appendChild(r); return r; };
+    const row = addRow(); list.appendChild(dom.document.createElement('button'));
+    const create = dom.document.createElement;
+    dom.document.createElement = tag => Object.assign(create(tag), { scrollIntoView() {} });
+    const c = vm.createContext({ document: dom.document, $: id => dom.byId(id), row, opt: { id: 'new', cost: 80 }, active: false, locked: true,
+      team: { id: 'haas' }, activeCat: { id: 'aero' }, unlimited: false, cap: 100, G: { soundOn: false },
+      getTeamParts: () => ({ aero: 'old' }), resolveOpt: () => ({ cost: 20 }), Parts: { getCost: () => 30 },
+      Career: { research: () => true, freeMoney: () => false, researchCost: () => 90, data: () => ({ money: 60 }) },
+      buildSetup: () => { list.replaceChildren(); addRow(); }, saveTeamParts: () => false, ...over });
+    const from = sheet.indexOf('    const reject = (why)');
+    vm.runInContext(sheet.slice(from, sheet.indexOf('\n    optsEl.appendChild(row);', from)), c, { filename: absSrc('js/garage/setup-sheet.js') });
+    const click = () => {
+      row.onclick();
+      const notes = list.children.filter(e => e.getAttribute('role') === 'status');
+      assert.equal(notes.length, 1, 'one reason line');
+      assert.equal(list.children.indexOf(notes[0]), 1, 'directly under the refused row');
+      assert.ok(list.children[0].classList.contains('budget-reject'), 'the row on screen shakes');
+      return notes[0].textContent;
+    };
+    return { c, click };
+  };
+  const poor = setup({}); poor.c.Career.research = () => false;
+  assert.equal(poor.click(), 'Not researched — 30 cr short.');
+  assert.equal(poor.click(), 'Not researched — 30 cr short.', 'a second refusal replaces the first line');
+  poor.c.Career.freeMoney = () => true;
+  assert.equal(poor.click(), 'Not researched — the career save could not be updated. Nothing was charged.');
+  assert.equal(setup({ locked: false, Parts: { getCost: () => 70 } }).click(), 'Not fitted — 30 cr over the fitted cap.');
+  assert.equal(setup({ locked: false }).click(), 'Not fitted — the career save could not be updated.');
+  assert.equal(setup({}).click(), 'Unlocked, not fitted — the career save could not be updated.');
 });
 test('leaving the SETUP tab flushes a pending tune so its refresh cannot hit the old build (#6864 H5)', () => {
   const f = tuneFixture(); f.build();
