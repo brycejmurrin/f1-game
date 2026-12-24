@@ -9165,10 +9165,10 @@ async function openQualiBody(fresh, netDone, stale, paced) {
   loadTrack(trackIdx);
   makeCars(); garageBuild.prepare();
   if (fresh) quali.simulate(0); else quali.begin();
-  $("quali").classList.remove("q-done");
-  $("q-back").textContent = "BACK"; delete $("q-back").dataset.armed; $("quali").toggleAttribute("data-net", !!netDone);   // friend quali: BACK stays on the foot after the session, as MENU
-  loadingScreen.stop();
-  qualiSheet.open(quali.rows());
+  const box = $("quali"), back = $("q-back"), rows = quali.rows(), start = !netDone && rows?.some((r) => r.isPlayer && r.human) ? qualifyingStartPosition() : null;   // not null: the player's driven lap was restored (a reload), the session is run (#14610)
+  box.classList.remove("q-done"); if (start !== null) box.classList.add("q-done"); box.toggleAttribute("data-net", !!netDone);
+  back.textContent = start === null ? "BACK" : "MENU"; delete back.dataset.armed;   // friend quali: BACK stays on the foot after the session, as MENU
+  loadingScreen.stop(); qualiSheet.open(rows, start);
   qualiNet.refreshQualiGate();   // the gate's state is only knowable once netDone is armed
 }
 function closeQualiToGrid() {

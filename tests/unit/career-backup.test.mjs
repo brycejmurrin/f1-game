@@ -771,6 +771,24 @@ test("incoming qualifying and later progress replace local qualifying", () => {
   }
 });
 
+test("a stored class one-off grid is left out of a backup; the season and its points stay (#14610)", () => {
+  const seat = "mclaren:0|mclaren|F3/mixed";
+  const h = loadHarness();
+  h.store.set("season", { ...qualifyingWeekend(), round: 1, pts: { "haas:0": 25 }, qualiMode: "gp", qualiSeat: seat });
+  const file = JSON.parse(h.CareerBackup.serialize(h.CareerBackup.build()));
+  assert.equal(file.season?.pts["haas:0"], 25, "the points are in the file");
+  assert.equal(h.CareerBackup.validate(file).ok, true);
+  const b = loadHarness();
+  const result = b.CareerBackup.apply(file);
+  assert.equal(result.ok, true, result.reason);
+  const got = b.store.get("season");
+  assert.equal(got.pts["haas:0"], 25);
+  assert.equal(got.round, 1);
+  for (const key of ["qualiOrder", "qualiTrack", "qualiMode", "qualiSeat"]) assert.equal(got[key], undefined, key);
+  // A season's own grid never has a class seat: still refused.
+  assert.equal(h.CareerBackup.validate({ ...file, season: { ...qualifyingWeekend(), qualiSeat: seat } }).ok, false);
+});
+
 test("malformed qualifying classifications refuse the whole backup before slot or season writes", () => {
   const valid = { round: 0, pts: {}, qualiOrder: [{ id: "haas:0", t: 71.2, human: true }],
     qualiTrack: "t0", qualiMode: "season", qualiSeat: "haas:0|haas" };

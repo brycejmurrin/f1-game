@@ -690,6 +690,80 @@ test("reopening QUALIFYING after quit-to-menu and a reload shows the driven grid
   } finally { g.close(); }
 });
 
+// #14610: the real reload is a second boot on the same storage. `cars` is empty there, so RACE SETTINGS still
+// offers qualifying; the sheet must then open as done, with TO THE GRID, and the race grid from the driven order.
+for (const mode of ["season", "career"]) test(`a driven ${mode} qualifying reaches the grid after a real reload`, async () => {
+  const { createGame, settle } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const boot = async (storage) => {
+    let model = null;
+    // Raw strings, after the harness's own pins: the second boot reads exactly what the first one stored.
+    const onSandbox = (sandbox) => { for (const [k, v] of storage) sandbox.localStorage.setItem(k, v); };
+    const g = await createGame({ carMeshes: false, onSandbox, onEval(f, ctx) {
+      if (f !== "js/race/quali-model.js") return;
+      const mod = ctx.Quali;
+      ctx.Quali = Object.freeze(Object.assign({}, mod, { create() { return (model = mod.create.apply(this, arguments)); } }));
+    } });
+    return { g, G: g.G, $: (id) => g.sandbox.document.getElementById(id), model: () => model };
+  };
+  const toSheet = async ({ G, $ }) => {
+    G.openRaceSettings("select");
+    assert.notEqual($("rs-go").textContent, "START RACE", "GO opens qualifying");
+    $("rs-go").onclick();
+    assert.ok(await settle(() => G.session === "quali" && !$("quali").hidden, 8000), "the sheet opened");
+  };
+  let saved, driven;
+  const a = await boot([]);
+  try {
+    const { g, G, $ } = a;
+    g.apex.headless(true);
+    if (mode === "career") g.apex.career({ teamId: "haas", seed: 42 });
+    else {
+      const S = vm.runInContext("SeasonCal", g.ctx);
+      G.flow = "season"; G.session = "race";
+      G.season = S.applyConfig(Object.assign(S.fresh(), { quali: true, trackIds: ["monza", "spa"] })).season;
+      G.trackIdx = S.trackIndex(0);
+    }
+    G.raceLaps = 3;
+    await toSheet(a);
+    assert.ok(!$("quali").classList.contains("q-done"), "nothing driven yet: DRIVE or SIMULATE");
+    assert.equal($("q-back").textContent, "BACK");
+    const pole = Math.min(...a.model().rows().filter((r) => r.t > 0).map((r) => r.t));
+    $("q-drive").onclick();
+    assert.ok(await settle(() => G.state === "count" || G.state === "race", 8000), "the qualifying session started");
+    G.player.lastLap = G.player.best = +(pole - 1.234).toFixed(3);
+    G.endRace();
+    assert.ok(await settle(() => !$("quali").hidden, 4000));
+    driven = Array.from(G.season.qualiOrder, (r) => r.id);
+    assert.equal(G.season.qualiOrder[0].human, true, "the driven pole persisted");
+    const ls = g.sandbox.localStorage;
+    saved = Array.from({ length: ls.length }, (_, i) => ls.key(i)).map((k) => [k, ls.getItem(k)]);
+  } finally { a.g.close(); }
+
+  const b = await boot(saved);
+  try {
+    const { g, G, $ } = b;
+    g.apex.headless(true);
+    assert.equal(G.cars.length, 0, "a fresh boot has no field yet");
+    if (mode === "career") G.openCareer();   // the title's CONTINUE: seats the player and stages the round
+    else {
+      const S = vm.runInContext("SeasonCal", g.ctx);
+      G.flow = "season"; G.session = "race"; G.season = S.load(); G.trackIdx = S.trackIndex(0);
+    }
+    G.raceLaps = 3;
+    await toSheet(b);
+    assert.ok($("quali").classList.contains("q-done"), "the session is already run");
+    assert.equal($("q-back").textContent, "MENU");
+    assert.equal($("q-go").dataset.startPosition, "1", "TO THE GRID names the driven slot");
+    assert.ok($("q-title").textContent.endsWith("DRIVEN · P1"), $("q-title").textContent);
+    const before = G.cars;
+    $("q-go").onclick();
+    assert.ok(await settle(() => G.cars !== before && (G.state === "count" || G.state === "race"), 8000), "the race started");
+    assert.equal(G.session, "race");
+    const grid = Array.from(G.cars).sort((x, y) => y.prog - x.prog).map((c) => c.driverId);
+    assert.deepEqual(grid, driven, "the grid is the driven order");
+  } finally { b.g.close(); }
+});
+
 // #14174 m1: a one-off GP's driven order is persisted stamped "gp" (RACE AGAIN grids from it), and only
 // quit-to-menu forgot it. A reload after the race read it back, so the next one-off GP at the same circuit and
 // seat skipped qualifying (RACE SETTINGS' GO saw qualiResults() truthy) and gridded off the old lap times.
