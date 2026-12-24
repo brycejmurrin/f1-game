@@ -1083,6 +1083,8 @@ var PitLane = (function () {
       const automatic = c && (c.local || c.pitNext) ? pickFor(c) : null;
       const selected = c && c.pitNext;
       if (!selected || !automatic) return selected || automatic;
+      // Inters picked by hand on an inter road stand, even where the look-ahead would fit wets (#14766).
+      if (selected.tread === 1 && automatic.tread === 2 && TyreModel.treadFor(G.raceWeather, G.trackWetness && G.trackWetness()) === 1) return selected;
       return (selected.tread || 0) === (automatic.tread || 0) ? selected : automatic;
     }
 

@@ -11,6 +11,35 @@ var PitStrategy = (function () {
   const { STRAIGHT_V } = PitGeom;
   const _memoOf = new WeakMap();   // G → its newest PitStrategy's step memo: SimState "pitStep" reads stepMemo(G) (#10752)
 
+  // A RISING LAP-WIDE ARC (#14766). `gain[k]` is the seconds full wets beat inters by (negative while the road is only
+  // damp) from the arc's start to k steps in; `heavyAt` the second the road wants full wets, null if it never does.
+  // One table per arc, built at the first wet read of it, so each car's price is two lookups.
+  const RAMP_STEP = 2, rampMemo = new WeakMap();
+  function rampOf(arc) {
+    let r = rampMemo.get(arc);
+    if (r && r.to === arc.to && r.dur === arc.dur && r.w0 === arc.w0) return r;
+    const end = arc.dur + 8 * WeatherArc.TAU_WET, n = Math.ceil(end / RAMP_STEP), gain = new Float64Array(n + 1);
+    let heavyAt = null, rate = 0;
+    if (arc.w0 < TyreModel.RAIN && TyreModel.treadFor(null, WeatherArc.wetAt(arc, end)) === 2) {
+      for (let k = 1; k <= n; k++) {
+        const w = WeatherArc.wetAt(arc, (k - 0.5) * RAMP_STEP);
+        rate = 1 / Math.sqrt(TyreModel.weatherGrip(1, w)) - 1 / Math.sqrt(TyreModel.weatherGrip(2, w));
+        gain[k] = gain[k - 1] + rate * RAMP_STEP;
+        if (heavyAt === null && TyreModel.treadFor(null, w) === 2) heavyAt = (k - 0.5) * RAMP_STEP;
+      }
+    }
+    r = { to: arc.to, dur: arc.dur, w0: arc.w0, gain, heavyAt, rate };   // past the table the road is settled: `rate` holds
+    rampMemo.set(arc, r);
+    return r;
+  }
+  /** Full wets fitted at `entry` beat inters to `finish`, and beat inters plus a second stop when the road floods. */
+  function wetsNowPay(arc, entry, finish, loss) {
+    const r = rampOf(arc);
+    if (r.heavyAt === null) return false;
+    const at = (t) => { const k = Math.max(0, Math.round(t / RAMP_STEP)), n = r.gain.length - 1; return k <= n ? r.gain[k] : r.gain[n] + (k - n) * RAMP_STEP * r.rate; };
+    return at(finish) > at(entry) && at(Math.min(entry, r.heavyAt)) - at(r.heavyAt) < loss;
+  }
+
   /** `lane`: the PitLane instance's own reads and writes this half calls (all hoisted declarations there). */
   function create(G, lane) {
     const { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, arm, toEntry, toService, cautionLevel } = lane;
@@ -237,18 +266,26 @@ var PitStrategy = (function () {
     function cautionNow() { return stepRead(1, "caution", cautionLevel); }
     const treadLive = () => TyreModel.treadFor(G.raceWeather, _sm.wetLast = G.trackWetness && G.trackWetness());
     function treadNow() { return stepRead(2, "tread", treadLive); }
-    /** The same weather recommendation for the pit wall, auto fit and HUD. */
+    /** The same weather recommendation for the pit wall, auto fit and HUD. The road's own verdict, except where the
+     *  arc makes it a wasted stop: a local shower that will not pay, or inters on a road about to want full wets. */
     function recommendedTread(c) {
       const want = treadNow();
-      if (want === 0 || !c || !c.tyre || c.tyre.tread > 0) return want;
+      if (want === 0 || !c || !c.tyre) return want;
       const arc = G.weatherArc;
-      if (!arc || !arc.cell || arc.w0 >= 0.25 || typeof WeatherArc === "undefined" || !WeatherArc.showerStopPays || !z()) return want;
+      if (!arc || typeof WeatherArc === "undefined") return want;
+      const tread = c.tyre.tread || 0, shower = !!arc.cell;
+      // A shower is priced only off slicks. A car already on inters keeps them until the road floods; one on wets
+      // must not swap back to inters on the way up.
+      if (shower ? tread > 0 || arc.w0 >= 0.25 || !WeatherArc.showerStopPays
+        : want !== 1 || tread === 1 || arc.w0s || !Number.isFinite(arc.w0) || !(arc.dur > 0) || !WeatherArc.wetAt) return want;
+      if (!z()) return want;
       const lapS = c.lastLap > 0 ? c.lastLap : referenceLapS();
       const trackM = G.track.total;
       const progress = c.lap >= 1 ? clamp(c.s / trackM, 0, 1) : 0;
       const finish = arc.t + Math.max(0, lapsToFlag(c) - progress) * lapS;
-      const entry = arc.t + toEntry(c) / trackM * lapS;
       const entryPaid = c.pitState === "lane" || c.pitState === "box";
+      const entry = arc.t + (entryPaid && !shower ? 0 : toEntry(c)) / trackM * lapS;
+      if (!shower) return wetsNowPay(arc, entry, finish, lossS()) ? 2 : want;
       return WeatherArc.showerStopPays(arc, want, entry, finish, lossS(), entryPaid) ? want : 0;
     }
     const aiWorld = { persona: "ai", laps: 0, flagOut: false, flyingOwns: false, caution: 0, wantTread: 0, wetness: 0,

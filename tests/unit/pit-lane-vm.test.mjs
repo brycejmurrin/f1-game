@@ -1161,6 +1161,63 @@ test("a scripted wet stop that dries before service fits legal slicks and avoids
   }
 });
 
+// #14766 — a lap-wide arc still building: the set a stop fits is priced on the road ahead, not only the road now.
+describe("#14766 the tread a stop fits on a building lap-wide arc", () => {
+  /** A fresh race with `from` -> `to` over `dur` s, its clock at the first moment the road reaches `wetness`. */
+  async function onArc(to, dur, wetness, cls, fn) {
+    const c = await freshRace9139(10), { G } = g, arc0 = G.weatherArc, wx0 = G.raceWeather, wet0 = G.trackWetness;
+    const WA = g.ctx.WeatherArc;
+    const arc = { from: "dry", to, dur, t: 0, w0: 0, seq: WA.arcSeq("dry", to) };
+    while (WA.wetAt(arc, arc.t) < wetness) arc.t += 0.05;
+    try {
+      G.weatherArc = arc;
+      G.trackWetness = () => WA.wetAt(arc, arc.t);
+      c.tyreLog = []; G.tyres.fit(c, G.tyres.classRecord(cls));
+      c.lap = 2; c.lastLap = 0; c.pitStops = 0; c.pitArmed = false; c.pitNext = null; c.pitState = "none";
+      Object.assign(c.pitPlan, { scripted: false, stops: 0, lapsAt: [], seq: ["hard"] });
+      await fn({ c, G, arc });
+    } finally {
+      G.weatherArc = arc0; G.raceWeather = wx0; G.trackWetness = wet0;
+      c.pitStops = 0; c.pitArmed = false; c.pitNext = null; c.pitState = "none";
+    }
+  }
+  const box = (G, c) => { c.pitState = "box"; c.pitFitted = false; c.pitStops++; c.pitArmed = false; G.pits.serviceCar(c); c.pitState = "none"; c.pitFitted = true; };
+
+  for (const [to, wetness] of [["rain", 0.65], ["rain", 0.68], ["rain", 0.71], ["storm", 0.69]]) {
+    test(`dry to ${to}: slicks stopping at ${wetness} fit full wets and never stop again for the weather`, () => onArc(to, 200, wetness, "hard", ({ c, G, arc }) => {
+      assert.equal(G.pits.think(c), "weather");
+      assert.equal(c.pitNext.code, "W");
+      box(G, c);
+      assert.equal(c.tyre.tread, 2, "the crew fits what was called");
+      for (const end = arc.t + 200; arc.t < end; arc.t += 1) assert.notEqual(G.pits.think(c), "weather", `no second stop at ${arc.t.toFixed(0)} s`);
+    }));
+  }
+  test("dry to wet peaks at an inter road: inters", () => onArc("wet", 200, 0.45, "hard", ({ c, G }) => {
+    assert.equal(G.pits.think(c), "weather");
+    assert.equal(c.pitNext.code, "I");
+  }));
+  test("a flood hours away is not worth the wait on wets: inters", () => onArc("rain", 9000, 0.5, "hard", ({ c, G }) => {
+    assert.equal(G.pits.recommendedTread(c), 1);
+  }));
+  test("a car already on inters keeps them until the road wants wets", () => onArc("rain", 200, 0.65, "inter", ({ c, G, arc }) => {
+    assert.equal(G.pits.recommendedTread(c), 1);
+    while (G.trackWetness() < 0.72) arc.t += 0.5;
+    assert.equal(G.pits.recommendedTread(c), 2);
+  }));
+  test("the player's AUTO agrees, and inters picked by hand stand until the road floods", () => onArc("rain", 200, 0.65, "hard", ({ G, arc }) => {
+    const p = G.player, was = { tyre: p.tyre, pitNext: p.pitNext, lap: p.lap };
+    try {
+      p.lap = 2; p.pitNext = null; p.tyre = G.tyres.classRecord("hard");
+      assert.equal(G.pits.recommendedTread(p), 2);
+      assert.equal(G.pits.nextFor(p).tread, 2);
+      p.pitNext = G.tyres.classRecord("inter");
+      assert.equal(G.pits.nextFor(p).tread, 1);
+      while (G.trackWetness() < 0.72) arc.t += 0.5;
+      assert.equal(G.pits.nextFor(p).tread, 2);
+    } finally { Object.assign(p, was); }
+  }));
+});
+
 // #14136 — the player's arm/disarm edges and the served flag, driven through update() directly.
 describe("#14136 pit-lane arm/disarm edges", () => {
   const farS = (G) => (G.track.pit.sB + G.track.total * 0.5) % G.track.total;   // well outside the window
