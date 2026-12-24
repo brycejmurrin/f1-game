@@ -22,8 +22,8 @@ body:not(.desktop) { --tap-floor44: calc(44.2px / var(--ui-scale)); }
 }
 /* text-align:center is the ten cards' rest alignment. The Tyre Thermal Lab copy set none (left only while shown), so this id is not in the row. */
 #learn-aero-guide, #learn-wake-guide, #learn-grip-guide, #learn-taper-guide, #learn-torque-guide, #learn-telemetry-guide, #learn-rain-guide, #learn-charge-guide, #learn-harvest-guide, #learn-dive-guide { text-align: center; }
-#learn-aero-guide:not([hidden]), #learn-grip-guide:not([hidden]), #learn-taper-guide:not([hidden]), #learn-torque-guide:not([hidden]), #learn-telemetry-guide:not([hidden]), #learn-rain-guide:not([hidden]), #learn-charge-guide:not([hidden]) { display: flex; align-items: center; gap: .65rem; text-align: left; }
-#learn-harvest-guide:not([hidden]), #learn-dive-guide:not([hidden]), #learn-tyre-heat-guide:not([hidden]), #learn-wake-guide:not([hidden]) { display: flex; align-items: center; gap: .65rem; text-align: left; }
+#learn-aero-guide:not([hidden]), #learn-grip-guide:not([hidden]), #learn-taper-guide:not([hidden]), #learn-torque-guide:not([hidden]), #learn-telemetry-guide:not([hidden]), #learn-charge-guide:not([hidden]) { display: flex; align-items: center; gap: .65rem; text-align: left; }
+#learn-harvest-guide:not([hidden]), #learn-rain-guide:not([hidden]), #learn-dive-guide:not([hidden]), #learn-tyre-heat-guide:not([hidden]), #learn-wake-guide:not([hidden]) { display: flex; align-items: center; gap: .65rem; text-align: left; }
 #learn-aero-guide canvas, #learn-wake-guide canvas, #learn-grip-guide canvas, #learn-tyre-heat-guide canvas {
   width: clamp(5.5rem, 10vw, 8.75rem); height: auto; flex: none;
   background: var(--hud-ink-dark); border-radius: var(--r-md);
