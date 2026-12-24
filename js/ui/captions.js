@@ -257,6 +257,18 @@ const Captions = (function () {
     }
   }
 
+  const FOREIGN_KEYS = new Set([K_MODE, K_SIZE, K_POS, K_BG, K_SPEAKER_INK]);
+  const s0 = store();
+  if (s0 && s0.subscribe) {
+    s0.subscribe((change) => {
+      if (!change || !change.foreign) return;
+      if (change.clear || (change.key && FOREIGN_KEYS.has(change.key))) {
+        readStore();
+        applyDom();
+      }
+    });
+  }
+
   applyDom();
   if (typeof document !== "undefined") {
     // #4798 gate

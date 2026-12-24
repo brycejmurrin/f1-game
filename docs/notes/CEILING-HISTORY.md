@@ -1,5 +1,20 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+
+## 2026-12-24 — PR #<n> (cursor/cross-tab-settings-sync-14807): store-cross-tab #14807 foreign-write UI harness
+
+`(tree) eagerCodeBytes` 4074979 → **4077393** (+2414). Deliberate raise past the absorb: five VM-backed foreign-write regression cases in `tests/unit/store-cross-tab.test.mjs` for appearance, a11y, pause, captions and post-fx opts (#14807).
+`(tree) typeofGuards` 2375 → **2376** (+1). Deliberate raise past the absorb: the same harness loads five UI modules in isolated contexts.
+`(tree) vmSrcLoads` 593 → **594** (+1). Deliberate raise past the absorb: one additional attributed module load in the new tests.
+Fragment: `ratchets.d/cursor--cross-tab-settings-sync-14807.json`.
+
+## 2026-12-24 — PR #<n> (cursor/cross-tab-settings-sync-14807): store-cross-tab #14807 foreign-write UI harness
+
+`(tree) eagerCodeBytes` 4074979 → **4077393** (+2414). Deliberate raise past the absorb: five VM-backed foreign-write regression cases in `tests/unit/store-cross-tab.test.mjs` for appearance, a11y, pause, captions and post-fx opts (#14807).
+`(tree) typeofGuards` 2375 → **2376** (+1). Deliberate raise past the absorb: the same harness loads five UI modules in isolated contexts.
+`(tree) vmSrcLoads` 593 → **594** (+1). Deliberate raise past the absorb: one additional attributed module load in the new tests.
+Fragment: `ratchets.d/cursor--cross-tab-settings-sync-14807.json`.
+
 ## 2026-12-24 — PR (cursor/career-backup-null-slots-14609-3a33): #14609 save-file-read null-slot regression pins
 
 `(tree) assertPins` 8925 → **8926** (+1). Deliberate raise past the absorb: regression tests for EXPORT ALL null career rows (#14609).

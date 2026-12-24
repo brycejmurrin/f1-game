@@ -55,6 +55,22 @@ const A11yOpts = (function () {
   }
   function apply() { applyFocus(); applyCb(); applyHoldMode(); }
 
+  const FOREIGN_KEYS = new Set([K_FOCUS, K_CB, K_HOLD, K_CVD, "motion"]);
+  function reloadFromStore() {
+    focusRing = Dom.oneOf(store.get(K_FOCUS, "high"), FOCUS, "high");
+    cbCues = Dom.oneOf(store.get(K_CB, "auto"), CB, "auto");
+    holdMode = (typeof InputBindings !== "undefined" && InputBindings.parseHoldMode)
+      ? InputBindings.parseHoldMode(store.get(K_HOLD, null))
+      : { throttle: "hold", lookBack: "hold" };
+    apply();
+  }
+  if (store.subscribe) {
+    store.subscribe((change) => {
+      if (!change || !change.foreign) return;
+      if (change.clear || (change.key && FOREIGN_KEYS.has(change.key))) reloadFromStore();
+    });
+  }
+
   function setHoldAction(id, v) {
     const mode = Dom.oneOf(v, HOLD, "hold");
     if (id !== "throttle" && id !== "lookBack") return holdMode;
