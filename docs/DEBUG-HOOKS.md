@@ -2324,7 +2324,8 @@ caps every car at 0.6 × vTop; SAFETY CAR (level 3) uses
 (1 s) of the car ahead, runs `SC_PACE` (0.45 × vTop), rising linearly to
 `SC_CATCH` (0.6 × vTop) for a car 2 s or more back, so the field queues up; a
 red flag (level 4) holds 0.02 × vTop. Under VSC/SC an AI car is further capped
-by `RaceControl.holdCap` so it cannot pass the car ahead.
+by `RaceControl.holdCap` so it cannot pass the car ahead; under a
+local yellow the same hold applies in the yellow sector only.
 
 | `level` | `label` |
 |---|---|
