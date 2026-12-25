@@ -5038,6 +5038,11 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
 
+## 2026-12-25 — PR #<n> (cursor/ers-parts-14968-5848): #14968 ERS regen axes, garage battery chips, unit tests
+
+`(tree) assertPinsAll` 11645 → **11647** (+2). Deliberate raise past the absorb: #14968 R4/R5/R6 unit pins in parts-copy and factory-parts-parity.
+`(tree) eagerCodeBytes` 4096558 → **4096980** (+422). Deliberate raise past the absorb: explicit ERS regen axes in parts.js and BOOST/OT/RECOVERY chips in setup-sheet.js (#14968).
+Fragment: `ratchets.d/cursor--ers-parts-14968-5848.json`.
 
 ## 2026-12-25 — PR #15135 (cursor/desktop-hover-data-chips-garage-14953-c950): #14953 desktop hover fills
 
