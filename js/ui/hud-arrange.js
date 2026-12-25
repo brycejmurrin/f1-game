@@ -1701,8 +1701,12 @@ const HudArrange = (() => {
       if (!draftOpen) return;
       draftOpen = false;
       HudLayout.colors?.finish(accept);
-      HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide],
+      const kept = HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide],
         accept && changedOnAnotherSide(), bankMirrors[editSide], editSide === "off" ? "" : editSide);
+      if (accept && kept === false) {
+        after(HudLayout.keptLayoutNotice());
+        if (typeof LiveRegion !== "undefined") try { LiveRegion.say(HudLayout.keptLayoutNotice(), "save"); } catch (_) { /* announcing never blocks the keep */ }
+      }
       if (accept) for (const [id, value] of Object.entries(visibilityDraft)) {
         if (id.startsWith("mode:")) HudElements.setShowIn(id.slice(5), value); else HudLayout.setVisibility(id, value);
       }

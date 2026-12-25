@@ -84,17 +84,35 @@ const TitleLayout = (function () {
   // A write by anyone else (Undo, a profile) since the draft began wins over it.
   let draft = null, draftBase = null;
   const both = (w, t) => ({ wide: normalize(w, "wide"), tall: normalize(t, "tall") });
+  // A NEWER blob (v > 2, a rollback) reads as shipped and is never overwritten.
+  const isFuture = (raw) => Number(raw?.v) > 2;
+  let warned = false;
+  const KEPT = "The title layout was saved by a newer version and is kept.";
+  function paintKept() {
+    const n = doc && doc.getElementById("pm-tl-kept");
+    if (n) n.textContent = isFuture(store.get(KEY, null)) ? KEPT : "";
+  }
+  function warnBlob(raw) {
+    if (!warned && typeof Log !== "undefined") Log.warn("ui", "Title layout: stored version " + JSON.stringify(raw?.v) + " is newer than v2; kept, edits are not saved");
+    warned = true;
+    paintKept();
+    if (typeof LiveRegion !== "undefined") try { LiveRegion.say(KEPT, "save"); } catch (_) { /* announcing never blocks the keep */ }
+  }
   function all() {
     const raw = store.get(KEY, null);
     if (draft && raw !== draftBase) draft = null;
     if (draft) return both(draft.wide, draft.tall);
+    if (isFuture(raw)) { warnBlob(raw); return both(null, null); }
     if (raw && typeof raw === "object" && raw.v === 2) return both(raw.wide, raw.tall);
     return both(raw, raw);
   }
   function save(a) {
+    const cur = store.get(KEY, null);
+    if (isFuture(cur)) { warnBlob(cur); return false; }
     const out = { v: 2 };
     for (const s of SHAPES) if (!isShipped(a[s], s)) out[s] = normalize(a[s]);   // a missing shape is shipped
     store.set(KEY, out.wide || out.tall ? out : null);
+    return true;
   }
   function current(sh) { return all()[isShape(sh) ? sh : shape()]; }
   /** Write one layout (default: the current shape's) onto the page. */
@@ -316,8 +334,9 @@ const TitleLayout = (function () {
     if (!draft) return false;
     const a = draft;
     draft = null;
-    save(a);
-    return true;
+    const ok = save(a);
+    if (ok === false) apply();
+    return ok !== false;
   }
   // Leaving or backgrounding the page mid-gesture keeps what is on screen.
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("pagehide", () => { if (!ed.on) commit(); });
@@ -368,7 +387,11 @@ const TitleLayout = (function () {
   }
   function resetShape(sh) { return set(null, sh); }
   /** RESET ALL: both shapes back to shipped. */
-  function reset() { draft = null; store.set(KEY, null); apply(); return current(); }
+  function reset() {
+    const raw = store.get(KEY, null);
+    if (isFuture(raw)) { draft = null; warnBlob(raw); apply(); return current(); }
+    draft = null; store.set(KEY, null); apply(); return current();
+  }
   /** COPY TO `to`: the OTHER shape's layout becomes `to`'s too. */
   function copyTo(to) {
     const s = to === "tall" ? "tall" : "wide";
@@ -437,6 +460,9 @@ const TitleLayout = (function () {
       "100% SIZE is the factory size for that piece in the current orientation. Hold a slider to see the title screen through this page." }));
     const shapeLine = el("p", { id: "pm-tl-shape", className: "adv-help", attrs: { "aria-live": "polite", "data-help": "keep" } });
     body.appendChild(shapeLine);
+    const keptLine = el("p", { id: "pm-tl-kept", className: "adv-help", attrs: { role: "status" } });
+    body.appendChild(keptLine);
+    paintKept();
 
     const sliders = [];
     function slider(part, k) {
@@ -525,6 +551,7 @@ const TitleLayout = (function () {
       for (const p of sliders) p();
       for (const [row, key] of rows) SettingRow.paint(row, current()[key]);
       paintSum();
+      paintKept();
       const sh = shape();
       shapeLine.textContent = "EDITING: " + SHAPE_NAMES[sh];
       copy.textContent = "COPY TO " + SHAPE_NAMES[sh === "tall" ? "wide" : "tall"];

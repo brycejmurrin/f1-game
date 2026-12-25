@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/layout-future-version-14985): Keep newer-build title, screen, and HUD layouts and tell the player when an edit cannot overwrite them (#14985).
+
+`(tree) eagerCodeBytes` 4096947 → **4098152** (+1205). Deliberate raise past the absorb: future-version guards and player notices in title-layout, screen-placement, hud-layout, hud-arrange, and hud-layout-editor (#14985).
+`(tree) typeofGuards` 2386 → **2391** (+5). Deliberate raise past the absorb: `typeof Log` / `typeof LiveRegion` guards on those same notices (#14985).
+Fragment: `ratchets.d/cursor--layout-future-version-14985.json`.
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.

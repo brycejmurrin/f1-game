@@ -26,7 +26,7 @@ const SHELL = read("index.html");
 const CSS = read("css/responsive.css");
 const plain = (o) => JSON.parse(JSON.stringify(o));
 
-function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = false, viewport = {}, exposeEditor = false } = {}) {
+function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = false, viewport = {}, exposeEditor = false, log = null } = {}) {
   const dom = makeDom();
   const panel = dom.byId("pm-panel-appearance");
   // The shell's TITLE SCREEN fold: summary + body, REPLAY INTRO last in the body.
@@ -64,7 +64,7 @@ function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = fa
     observe(target, opts) { this.target = target; this.opts = opts; }
   }
   const sb = {
-    document: dom.document, GameStore: { store }, Log: { info() {}, warn() {} }, MutationObserver,
+    document: dom.document, GameStore: { store }, Log: { info() {}, warn(...a) { if (log) log.push(a.join(" ")); } }, MutationObserver,
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
     innerWidth: 1000, innerHeight: 500, addEventListener: (n, fn) => (winOn[n] ||= []).push(fn),
   };
@@ -1156,4 +1156,59 @@ test("normalize(v, shape) fills missing keys from this device's ship layout, not
   assert.equal(M.normalize({ btns: { x: 3 } }).btns.size, 100, "no shape still reads DEFAULT");
   const tablet = boot({}, { viewport: { ...viewport, innerWidth: 1024, innerHeight: 768 } });
   assert.equal(tablet.M.normalize({ btns: { x: 3 } }, "wide").btns.size, 100);
+});
+
+test("#14985 m1: a newer title layout is shown as shipped, kept on edit/reset, and reported", () => {
+  const future = { v: 3, wide: { btns: { x: 10 } }, tall: { btns: { y: -5 } } };
+  const log = [];
+  const { M, data, dom } = boot({ titleLayout: future }, { log });
+  M.build();
+  assert.equal(M.current("wide").btns.x, 0, "a newer blob reads as shipped");
+  M.set({ btns: { x: 9 } });
+  assert.deepEqual(plain(data.titleLayout), future, "edit does not overwrite a blob from a newer build");
+  M.set({ btns: { x: 8 } }, "wide", true);
+  assert.equal(M.commit(), false, "commit reports the newer-layout refusal");
+  assert.deepEqual(plain(data.titleLayout), future, "a live commit keeps the newer blob");
+  M.reset();
+  assert.deepEqual(plain(data.titleLayout), future, "RESET ALL keeps the newer blob");
+  M.resetShape("wide");
+  assert.deepEqual(plain(data.titleLayout), future, "RESET THIS SHAPE keeps the newer blob");
+  assert.equal(log.length, 1, "the refusal is logged once");
+  assert.equal(log[0], "ui Title layout: stored version 3 is newer than v2; kept, edits are not saved");
+  const notice = dom.byId("pm-tl-kept");
+  assert.equal(notice.textContent, "The title layout was saved by a newer version and is kept.");
+});
+
+function bootPlacement(stored) {
+  const log = [];
+  const store = {
+    value: stored,
+    get: () => store.value,
+    set: (_key, value) => { store.value = value; store.notify({ key: "screenPlacement" }); return true; },
+    subscribe: (fn) => { store.notify = fn; },
+  };
+  const media = { matches: false, addEventListener: (_, fn) => { media.change = fn; } };
+  const sb = {
+    GameStore: { store }, matchMedia: () => media, Log: { warn: (...a) => log.push(a.join(" ")) },
+    ScreenRegions: { garage: { root: "#carsetup", regions: { panel: { selector: ".panel" } } } },
+    document: {
+      head: { appendChild() {} }, getElementById: () => null,
+      querySelector: () => ({ currentCSSZoom: 1 }), querySelectorAll: () => [],
+      createElement: () => ({ dataset: {}, remove() {} }),
+      body: { getAttribute: () => "wide" },
+    },
+  };
+  sb.window = sb;
+  loadUiShape(sb);
+  vm.runInNewContext(read("js/ui/screen-placement.js"), sb, { filename: absSrc("js/ui/screen-placement.js") });
+  return { model: sb.ScreenPlacement, store, log };
+}
+
+test("#14985 m2: a newer screen-placement blob is kept on save and reported", () => {
+  const future = { v: 2, screens: { garage: { landscape: { panel: { width: 50 } } }, "old-garage": { portrait: { panel: { x: 3 } } } } };
+  const { model, store, log } = bootPlacement(future);
+  assert.equal(model.save("garage", "landscape", { panel: { width: 60 } }), false, "save refuses a newer blob");
+  assert.deepEqual(plain(store.value), future, "the stored v2 blob is unchanged");
+  assert.equal(log.length, 1, "the refusal is reported once");
+  assert.equal(log[0], "ui Screen placement: stored version 2 is newer than v1; kept, edits are not saved");
 });
