@@ -321,7 +321,7 @@ test("every flyby run opens on a CUT: FlybySeq.reset() before the run and before
 
 test("the world key includes the grid size, and a failed build does not keep the old id", () => {
   const game = gameSource();
-  assert.match(game, /const menuKey = \(idx\) => \[idx, raceTimeOfDay, raceWeather, fieldSize\(\)\]\.join\("\|"\);/);
+  assert.match(game, /const menuKey = \(idx\) => \[idx, raceTimeOfDay, raceWeather, fieldSize\(\), customTeamWorldRev\(\)\]\.join\("\|"\);/);
   assert.equal((game.match(/\[(trackIdx|want|idx), (raceTimeOfDay|tod), (raceWeather|weather)\]\.join\("\|"\)/g) || []).length, 0, "every menu key goes through menuKey()");
   assert.match(game, /track = null; builtTrackId = null;/, "a build that throws must force the next loadTrack to rebuild");
   assert.match(game, /const menuBlank = \(state === "menu" && !setupPreviewOn && !homeTrack && \(!track \|\| !loadingScreen\.active\(\) \|\| !menuWorld\(\) \|\| \(typeof MenuTeardown !== "undefined" && MenuTeardown\.cover && MenuTeardown\.cover\(\)\)\)\)\s*\|\| \(\(loadingScreen\.phase\(\) === "build" \|\| loadingScreen\.phase\(\) === "busy"\) && !setupPreviewOn\);/, "the no-world card shows no stale circuit, nor a build/busy card over the results");
@@ -849,6 +849,7 @@ test("warmPrograms dedupes on the build key: weather asks no second warm, darkne
   const c = {
     trackIdx: 0, raceTimeOfDay: "default", raceWeather: "dry", Tracks: { LIST: [{ id: "t0" }] }, sessionDarkFor: () => dark,
     fieldSize: () => 20, PerfGov: { tier: () => tier }, gfx: { warm: () => { warms++; } }, carDraw: { warmCockpitTelemetry() {} },
+    customTeamWorldRev: () => "",
     menuKey: (idx) => [idx, c.raceTimeOfDay, c.raceWeather, 20].join("|"),
   };
   vm.createContext(c);

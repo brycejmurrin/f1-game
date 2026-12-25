@@ -61,6 +61,9 @@ const CustomTeam = (function () {
     function loadCustomTeam() {
       return Teams.sanitizeCustom(identityGet("customTeam", store.get("customTeam", DEFAULT_CUSTOM)));
     }
+    function repaintPitSigns() {
+      try { if (PitSigns && PitSigns.repaintLive) PitSigns.repaintLive(); } catch (_) { /* race bundle later */ }
+    }
     function customTeamIndex() { return Teams.LIST.findIndex((t) => t.id === "custom"); }
 
     function syncCustomTeam() {
@@ -376,8 +379,8 @@ const CustomTeam = (function () {
         }
         getEls().customize.hidden = true;
         czClearPreview();
-        buildSelect();
-        if (isCarsetupVisible()) buildSetup();
+        try { buildSelect(); } catch (_) { /* select sheet may be unmounted in a stub DOM */ }
+        try { if (isCarsetupVisible()) buildSetup(); } catch (_) { /* garage sheet later */ }
         if (getSoundOn()) GameAudio.uiSelect();
       };
       // UPLOAD is a real button: a <label for> cannot take focus, so keyboard
@@ -397,6 +400,7 @@ const CustomTeam = (function () {
           refreshCustomLogoUi(dataUrl);
           invalidateDecalTextures("custom");
           spMeshBust();
+          repaintPitSigns();
           if (getSoundOn()) GameAudio.uiSelect();
         }, current);
         e.target.value = "";
@@ -408,6 +412,7 @@ const CustomTeam = (function () {
         refreshCustomLogoUi(null);
         invalidateDecalTextures("custom");
         spMeshBust();
+        repaintPitSigns();
         if (getSoundOn()) GameAudio.uiTick();
       };
     }
@@ -432,6 +437,7 @@ const CustomTeam = (function () {
           applyCustomLogo(url);
           try { invalidateDecalTextures("custom"); } catch (_) { /* decal cache later */ }
           try { spMeshBust(); } catch (_) { /* garage scene may not be up yet */ }
+          try { repaintPitSigns(); } catch (_) { /* pit signs later */ }
           try { refreshCustomLogoUi(url); } catch (_) { /* customize DOM later */ }
         }
       });

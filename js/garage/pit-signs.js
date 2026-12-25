@@ -143,6 +143,22 @@ const PitSigns = (function () {
   // ── Runtime: the mesh, the texture and the draw (game.js calls these) ──
   let _drawn = 0, _calls = 0;           // frames drawn / frames asked (agent probe)
   const _opts = { glow: 0 };
+  let _live = null;                     // last upload: logo / SPEED UNITS repaint the atlas in place
+  let _unitsHooked = false;
+  function hookUnits() {
+    if (_unitsHooked) return;
+    const store = GameStore && GameStore.store;
+    if (!store || !store.subscribe) return;
+    _unitsHooked = true;
+    store.subscribe((change) => {
+      if (!change) return;
+      if (change.clear || change.key === "speedUnits" ||
+          (change.keys && change.keys.indexOf("speedUnits") >= 0)) repaintLive();
+    });
+  }
+  function atlasCanvas(G, track) {
+    return paintAtlas(track.pit.row.boxes, { mobile: !!G.isMobile, side: track.pit.side, limitKph: track.pit.limitKph });
+  }
 
   /** Build the track's sign mesh and texture through the render façade. Runs
    *  in Tracks.build, where `G` is; skipped where either half is missing. */
@@ -150,8 +166,9 @@ const PitSigns = (function () {
     const q = track && track.pitSigns;
     if (!q || !q.idx || !q.idx.length || !G || typeof G.createTexMesh !== "function" ||
         typeof G.createTexture !== "function" || !supported()) return false;
+    hookUnits();
     try {
-      const canvas = paintAtlas(track.pit.row.boxes, { mobile: !!G.isMobile, side: track.pit.side, limitKph: track.pit.limitKph });
+      const canvas = atlasCanvas(G, track);
       track.meshes.pitSignTex = G.createTexture(canvas);
       track.meshes.pitSigns = G.createTexMesh({ pos: q.pos, nrm: q.nrm, uv: q.uv, idx: q.idx });
       // The entrance lamps' GREEN call-in aspects: a second mesh on the same
@@ -159,6 +176,7 @@ const PitSigns = (function () {
       const r = track.pitSignal;
       track.meshes.pitSignal = r && r.idx && r.idx.length
         ? G.createTexMesh({ pos: r.pos, nrm: r.nrm, uv: r.uv, idx: r.idx }) : null;
+      _live = { G, track };
       return true;
     } catch (e) {
       free(G, track);   // the texture or the first mesh may already be on the GPU
@@ -174,6 +192,27 @@ const PitSigns = (function () {
     if (m.pitSignal && gfx.freeMesh) gfx.freeMesh(m.pitSignal);
     if (m.pitSignTex && gfx.freeTexture) gfx.freeTexture(m.pitSignTex);
     m.pitSigns = m.pitSignTex = m.pitSignal = null;
+    if (_live && _live.track === track) _live = null;
+  }
+
+  /** Repaint the live atlas (logo or SPEED UNITS) without rebuilding the world. */
+  function repaint(G, track) {
+    const m = track && track.meshes;
+    if (!m || !m.pitSigns || !G || typeof G.createTexture !== "function" || !supported()) return false;
+    try {
+      const canvas = atlasCanvas(G, track);
+      if (m.pitSignTex && G.freeTexture) G.freeTexture(m.pitSignTex);
+      m.pitSignTex = G.createTexture(canvas);
+      _live = { G, track };
+      return true;
+    } catch (e) {
+      Log.warn("track", `${track.def && track.def.id}: pit sign repaint skipped: ${e && e.message}`);
+      return false;
+    }
+  }
+  function repaintLive() {
+    if (!_live) return false;
+    return repaint(_live.G, _live.track);
   }
 
   /** One decal draw, after the sky (opaque → sky → decal: the decal shader
@@ -205,6 +244,6 @@ const PitSigns = (function () {
   const stats = () => ({ drawn: _drawn, calls: _calls });
 
   // supported is exported for the bare-VM pit-signs tests.
-  return { supported, upload, free, draw, stats };
+  return { supported, upload, free, draw, stats, repaint, repaintLive };
 })();
 Object.freeze(PitSigns);
