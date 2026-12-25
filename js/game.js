@@ -7186,9 +7186,10 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   {
     const rainfall = wxArc ? wxArc.viewRainfall() : 0;
     const rainTarget = Math.min(1, rainfall);   // cloud intensity, independent of surface water
-    const cur = frame.rain || 0, _rn = cur + (rainTarget - cur) * Math.min(1, dt * 0.8);
+    const cur = frame.rain || 0;
+    frame.rain = cur + (rainTarget - cur) * Math.min(1, dt * 0.8);
     const _sn = typeof Snow < "u" ? Snow.frame(dt, raceWeather, isWetRoad()) : null;   // SNOW visuals (js/fx/snow.js, lazy; #15114)
-    frame.rain = _sn ? Snow.rain(_rn) : _rn;
+    if (_sn) frame.rain = Snow.rain(frame.rain);   // no falling water while it snows
     frame.snow = _sn ? _sn.fall : 0; frame.snowCover = _sn ? _sn.cover : 0;
   }
   // Moon: use the value set by applyRaceSettings; pass through for default

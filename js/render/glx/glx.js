@@ -682,11 +682,11 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       try { leaveOk(); location.reload(); } catch (e) { Log.warn("gfx", "GLX: context restored but reload failed:", e && e.message); }
     });
 
-    // FRAGMENT UNIFORM BUDGET. LIT_FS's default block is 292 vec4 rows (a row
+    // FRAGMENT UNIFORM BUDGET. LIT_FS's default block is 293 vec4 rows (a row
     // per scalar; glx-light-fit.test.mjs recounts it), above the GLES 3.0 floor
     // of 224: Apple and desktop report 1024+, many Androids under 261. The light
     // loop shrinks to fit (4 rows a light, 31 at 224) instead of failing (#5990).
-    const LIT_FS_ROWS = 292;
+    const LIT_FS_ROWS = 293;
     try {
       const rows = gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) | 0;
       litSlots = LightBudget.fitSlots(rows, LIT_FS_ROWS, 4);
