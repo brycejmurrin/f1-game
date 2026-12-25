@@ -64,6 +64,14 @@ for (const { viewport, touch } of [{ viewport: LANDSCAPE, touch: true }, { viewp
     test.use({ viewport, hasTouch: touch, isMobile: touch });
     test("CONTINUE's computed fill, ink and border match CAREER's in the default and flat styles", async ({ page }) => {
       await bootTitle(page);
+      await page.evaluate(() => { document.getElementById("mb-continue").hidden = false; });
+      const withContinue = await measure(page);
+      const rows = {};
+      for (const d of withContinue.m.doors) (rows[Math.round(d.t)] ||= []).push(d.id);
+      expect(Object.values(rows).slice(0, 2), "Career and Continue share the top row on desktop (#14955)").toEqual([["mb-career", "mb-continue"], ["mb-daily", "mb-evening", "mb-weekly"]]);
+      const edges = await page.evaluate(() => ["mb-career", "mb-continue", "menu-retention"].map((id) => { const e = document.getElementById(id); return [e.offsetLeft, e.offsetLeft + e.offsetWidth]; }));
+      expect(Math.abs(edges[0][0] - edges[2][0]), "Career starts at the retention row's left edge").toBeLessThanOrEqual(1);
+      expect(Math.abs(edges[1][1] - edges[2][1]), "Continue ends at the retention row's right edge").toBeLessThanOrEqual(1);
       for (const style of ["default", "flat"]) {
         const got = await page.evaluate(async (s) => {
           if (s === "default") delete document.documentElement.dataset.titleButtonStyle;

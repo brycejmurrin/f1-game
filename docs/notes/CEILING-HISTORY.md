@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+
+## 2026-12-25 — PR #<n> (cursor/issue-14955-desktop-ui-4abc): #14955 desktop title UI fixes
+
+`(tree) assertPins` 8944 → **8945** (+1). Deliberate raise past the absorb: whole-percent `sizeRow` behaviour pin in phone-touch-surface.test.mjs (#14955 R15).
+`(tree) assertPinsAll` 11641 → **11642** (+1). Deliberate raise past the absorb: same pin.
+`(tree) eagerCodeBytes` 4096558 → **4096552** (−6). Slack tightened on measured tree shrink (no new eager script bytes in this PR).
+Fragment: `ratchets.d/cursor--issue-14955-desktop-ui-4abc.json`.
 ## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
 
 `(tree) eagerCodeBytes` 4082668 → **4082789** (+121). Deliberate raise past the absorb: `tyresOn` on the RaceControl port and the safety-car weave cue guard in `race-control.js` (#14992).
