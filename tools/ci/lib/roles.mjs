@@ -390,7 +390,7 @@ export const isArchived = (s) => !!s && (s.archived === true || [s.status, s.ses
  *  fresh-session triggers (no persistent_session_id). With no block, only the archived rule applies.
  *  `triggers`: list_triggers rows; `sessions`: list_sessions rows (or get_session results). Pure.
  *  @returns {{ trigger: string, session: string, why: string, line: string }[]} */
-export function reapActs({ blocks = [], triggers = [], sessions = [] }) {
+export function reapActs({ blocks = [], triggers = [], sessions = [], self = "" }) {
   const newest = newestBlock(blocks);
   const byId = new Map((sessions || []).map((s) => [s.id, s]));
   const anchors = anchorIds(blocks);
@@ -399,12 +399,23 @@ export function reapActs({ blocks = [], triggers = [], sessions = [] }) {
     if (!t || t.enabled === false || !t.persistent_session_id) continue;
     const sid = t.persistent_session_id;
     if (anchors.has(sid)) continue; // D-081: an anchor is never reaped, whatever its trigger or state.
+    if (self && sid === self) continue; // #15019 R5: the caller never disables its own triggers (reapStop says why).
     let why = "";
     if (isArchived(byId.get(sid))) why = `bound to archived session ${sid}`;
     else if (newest && t.cron_expression && sid !== newest.session) why = `recurring, bound to ${sid}, not the newest orchestrator block's ${newest.session}`;
     if (why) acts.push({ trigger: t.id, session: sid, why, line: `disable ${t.id} (${t.name || "unnamed"}) — ${why}` });
   }
   return acts;
+}
+
+/** #15019 R5: why the calling session `self` must not reap, or null. It stops when a block of its own is not the
+ *  newest, or when the rules above would disable a trigger bound to it (a hand-started seat with no block yet):
+ *  either way another seat's block is newest and its own routines would read as stale. Pure. */
+export function reapStop({ blocks = [], triggers = [], sessions = [], self = "" }) {
+  const newest = newestBlock(blocks);
+  if (!self || !newest || newest.session === self) return null;
+  const own = (blocks || []).some((b) => b?.session === self) || reapActs({ blocks, triggers, sessions }).some((a) => a.session === self);
+  return own ? `your block is not the newest (${newest.session}, ${newest.at || "?"}): disable nothing from this session; post your own block first (board-log.mjs) if this seat is taking over, else leave the reap to ${newest.session}` : null;
 }
 
 /** A session row's parent id (list_sessions `parent_session_id`; get_session may nest it). Pure. */

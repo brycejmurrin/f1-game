@@ -17,7 +17,7 @@
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>] [--account <key>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
 //   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, D-081)
-//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json] [--verbose]   (resolve at send time;
+//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--priority now|next|later] [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json] [--verbose]   (resolve at send time;
 //     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names; none: the env picks it and an `account:` line after the message names it, #13549)
 //   node tools/ci/brief.mjs handover [--poll-only <n,n>] [--out <file>, default scratch/sentinel/handover.txt]   (a rotating
 //     sentinel's subscription list: the newest #1780 ```sentinel block minus the poll-only PRs, #13081 A-R9 / #13080 B-R6)
@@ -157,12 +157,14 @@ import { api as ghApi, urlFor } from "./github-api.mjs";
 import { batchGet, loadStore, saveStore } from "../lib/pr-snapshot.mjs";
 import { gitRun } from "../lib/git-run.mjs";
 import { argReader } from "../lib/cli-args.mjs";
-import { boardHold, BOARD } from "./prepush-live-run.mjs";
+import { boardHoldRead, BOARD } from "./prepush-live-run.mjs";
+import { sessionRows } from "./orch-launch.mjs";
+import { sessionOwner } from "./lib/write-guard.mjs";
 import { closingIssues, getAll } from "./lib/gh-rows.mjs";
 import { claimState } from "./open-pr.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel } from "./pr-line.mjs";
-import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, pickAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed } from "./lib/roles.mjs";
+import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, pickAccount, accountKeys, parseOrchestratorBlocks, reapActs, reapStop, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -172,7 +174,7 @@ import { dependsOnIn } from "./ready-sweep.mjs";
 import { handoffLease } from "./lib/lease.mjs";
 import { trainManifest } from "./merge-train.mjs";
 import { zeroTurn } from "./child-health.mjs";
-import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
+import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP, intakeStamp, OPEN_BATCH_SEARCH } from "./lib/brief-from-issue.mjs";
 
 const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--no-state] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] [--verbose] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
@@ -1288,7 +1290,7 @@ export function fetchMerged(number, { api = ghApi } = {}) {
     pulls.push(...(r.json || []));
     if ((r.json || []).length < 100) break;
   }
-  return { createdAt: issue.json?.created_at || "", labels: (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)), pulls };
+  return { createdAt: issue.json?.created_at || "", pullRequest: !!issue.json?.pull_request, labels: (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)), pulls };
 }
 /** The batch member a rendered ISSUE spec is for (`m2 of batch #n …`, specFromIssue), else null. Pure. */
 export const specMember = (s) => /^(m\d+) of batch #\d+/.exec(String(s?.task || ""))?.[1] ?? null;
@@ -1304,14 +1306,15 @@ export function claimRefusal({ number, labels = [], comments = [], merged = new 
   return null;
 }
 
-/** A saved list_sessions result: an array, or { data | sessions: [...] }. */
+/** A saved list_sessions result, in any shape orch-launch `sessionRows` reads (a bare array, `{data}` / `{sessions}`,
+ *  the raw `{ccr:{data}}` page, a content-block array or its envelope); an unknown shape throws, which every caller
+ *  prints as cannot-judge, exit 3 (#15019 R10: a raw page read as zero sessions let a live duplicate pass). */
 export function readSessions(file) {
   return readSessionsText(fs.readFileSync(file, "utf8"));
 }
 /** The same from its text. Pure. */
 export function readSessionsText(text) {
-  const j = JSON.parse(text);
-  return Array.isArray(j) ? j : j.data || j.sessions || [];
+  return sessionRows(text);
 }
 
 const BOARD_PAGE_SIZE = 100;
@@ -1492,6 +1495,8 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   if (kind === "ISSUE") {
     const m = fetchMerged(number, { api });
     if (m.error) { log(`= brief cannot-judge — merged pulls: ${m.error}`); return 3; }
+    // #15019 R42: issues/<n> answers for a pull request too; an ISSUE address on one is a usage error, never clear.
+    if (m.pullRequest) { log(`= brief not-an-issue — #${number} is a pull request: \`dup --pr ${number}\` checks a CONTINUE PR launch`); return 2; }
     let comments;
     try { comments = getAll(api, `issues/${number}/comments`); } catch (e) { log(`= brief cannot-judge — claims on #${number}: ${e.message}`); return 3; }
     const claimed = claimRefusal({ number, labels: m.labels, comments, member, merged: new Set(m.pulls.filter((p) => p?.merged_at).map((p) => p.number)) });
@@ -1504,6 +1509,8 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   return 0;
 }
 
+/** `send --priority` values: send_message's own queue hints (now interrupts the running turn). */
+export const SEND_PRIORITIES = ["now", "next", "later"];
 const BUS_ISSUE = 8679;
 /** How to reach a Codex orchestrator (D-083): GitHub only, never send_message. Pure. */
 export const codexReach = (id) => `${id} is a Codex orchestrator (D-083): no send_message; post on GitHub (an \`orchestrator:\` comment on your PR, or a \`TO: codex\` block on bus #${BUS_ISSUE})`;
@@ -1574,7 +1581,7 @@ export function lintBlockText(text, roles = null) {
   return [...problems, ...blocks.flatMap((b, i) => blockLint(b, fences[i]).map((x) => `block ${i}: ${x}`))];
 }
 
-export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }), postComment = (n, body) => ghComment(n, body), prefetch = undefined } = {}) {
+export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => { const r = boardHoldRead({ get: api }); if (r.unread) throw new Error(r.unread); return r.hold; }, readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }), postComment = (n, body) => ghComment(n, body), prefetch = undefined } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -1689,6 +1696,10 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (!sf) log("warning: no --sessions file: archived sessions NOT detected (save list_sessions and pass it)");
     else if (sf === REAP_SESSIONS && !flag(rest, "--sessions")) log(`note: sessions from ${REAP_SESSIONS} (archived rows are dropped there: pass a fresh list_sessions page for the archived rule)`);
     if (!blocks.length) log("warning: no ```orchestrator block found: only the archived rule applies");
+    // #15019 R5: a seat whose block is not the newest would be told to disable its own routines; it reaps nothing.
+    const self = String(sessionOwner(env) || "").replace(/^cloud:/, "");
+    const stopped = reapStop({ blocks, triggers, sessions, self });
+    if (stopped) { log(`= brief reap-stopped — ${stopped}`); return 1; }
     const { acts, kept } = fleetKept(reapActs({ blocks, triggers, sessions }), blocks, sessions);
     // #12833 T4: the sentinel's / shepherd's backstop routine is bound to that fleet session, not the orchestrator.
     kept.forEach((a) => log(a.via === "block" ? `keep ${a.trigger} — bound to the newest block's ${a.fleet}: ${a.session}`
@@ -1705,11 +1716,15 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
   }
   if (cmd === "send") {
     const bf = flag(rest, "--blocks"), account = flag(rest, "--account") || "";
-    const valued = ["--blocks", "--account"];
+    const valued = ["--blocks", "--account", "--priority"];
     const words = rest.filter((a, i) => a !== "--json" && a !== "--backup" && a !== "--verbose" && !valued.includes(a) && !valued.includes(rest[i - 1]));
     const [to, ...msg] = words;
     const message = msg.join(" ").trim();
     if (!to || !message) { log(USAGE); return 2; }
+    // #15019 R7: a STOP, cap or hold steer is sent with priority "now" (other-hosts.md §Claude); the flag carries it to the call.
+    const priority = rest.includes("--priority") ? flag(rest, "--priority") || "" : null;
+    if (priority != null && !SEND_PRIORITIES.includes(priority)) { log(`send: --priority takes ${SEND_PRIORITIES.join(" | ")}\n${USAGE}`); return 2; }
+    const prio = priority ? `, priority: "${priority}"` : "";
     const board = boardFor(bf, { read, api, prefetch });
     if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
     const scope = scopeFor(account, env);
@@ -1719,14 +1734,14 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     let res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
     if (res.code === "no-orchestrator") res = fallbackOrchestrator(board.texts, board.authors, scope) || res;
     if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(false); return res.code === "usage" ? 2 : 1; }
-    if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
+    if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message, ...(priority ? { priority } : {}) })); return 0; }
     log(res.session);
-    log(`= brief send ${res.session} — ${res.why} [source: ${res.source || "board"}]; call send_message {session_id: "${res.session}"} with the message below`);
+    log(`= brief send ${res.session} — ${res.why} [source: ${res.source || "board"}]; call send_message {session_id: "${res.session}"${prio}} with the message below`);
     log(message);
     if (accountNote(scope)) log(accountNote(scope));
     notes();
     // Retro #11889 T1: callers pipe this to `tail -3`; the notes above used to bury the id, so the id closes the output.
-    log(`NEXT: send_message {session_id: "${res.session}"}`);
+    log(`NEXT: send_message {session_id: "${res.session}"${prio}}`);
     return 0;
   }
   if (cmd === "orchestrator" || cmd === "lineage") {
@@ -2053,6 +2068,8 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     }
     const noAdmit = admitRefusal(spec, admit, { openBatches });
     if (noAdmit) { log(noAdmit); return 2; }
+    // #15019 R6: the count the gate just read goes into the brief, with its time and the re-read command.
+    if (isIntakeTask(spec) && Number.isInteger(openBatches)) spec = { ...spec, task: `${String(spec.task || "").trim().replace(/([^.!?])$/, "$1.")} ${intakeStamp(openBatches, now(), { reread: !String(spec.task || "").includes(OPEN_BATCH_SEARCH) })}` };
     if (admit === 0 && spec.admitOverride && WORKER_KINDS.includes(spec.kind)) log(`warning: status-board reads admit 0; launching on Bryce's override (${spec.admitOverride.at})`);
     [...specWarnings(spec), domainSkillWarning(spec)].filter(Boolean).forEach((x) => log(`warning: ${x}`));
     if (!rest.includes("--no-dup")) {
@@ -2068,7 +2085,8 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     let boardRead = false;
     if (!rest.includes("--no-hold")) {
       let hold = null;
-      try { hold = readHold(); boardRead = true; } catch { /* unreadable: the spec's tip stands */ }
+      // #15019 R11: an unread Board is said out loud; the spec's tip stands, and the caller reads the Board before sending.
+      try { hold = readHold(); boardRead = true; } catch (e) { log(`warning: the Board #${BOARD} HOLD ALL read FAILED (${e?.message || "unread"}): a hold may stand and this brief does not say so; read the Board before sending, or re-run`); }
       if (hold && spec.tip?.state !== "paused") log(`warning: HOLD ALL stands on Board #${BOARD}: TIP printed as paused`);
       spec = withHold(spec, hold);
     }

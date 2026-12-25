@@ -30,6 +30,9 @@ The host-neutral verbs of skills `dispatcher` and `fleet`, as Claude Code tools 
   id `brief.mjs send <role>` prints. It is also the wake for an IDLE worker (retro R10 B10): a session that ended its turn
   runs again only on a message (or its own `send_later`), so a steer, an answered `needs-decision` or a cleared
   blocker goes to it as one `send_message`; a PR comment alone does not wake it.
+  A STOP, cap or hold steer is priority `now`: `brief.mjs send <role> --priority now` prints the call with it (any
+  other message takes the default, delivered when the turn ends; the measured wait:
+  [`orchestrator-brief.md`](orchestrator-brief.md) §While workers run).
 - **Ask or notify Bryce** = `AskUserQuestion` / `PushNotification`, the orchestrator only (D-076); a worker or fleet
   session calls neither.
 
