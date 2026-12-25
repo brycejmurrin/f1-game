@@ -1,5 +1,22 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
+
+`(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
+Fragment: `ratchets.d/cursor--photo-studio-storage-14979-0c8c.json`.
+## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
+
+`(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
+Fragment: `ratchets.d/cursor--myteam-season-goal-14946-9530.json`.
+## 2026-12-25 — PR #15110 (cursor/xr-backend-pin-stash-444a): #14987 damaged VR renderer stash and ENTER VR rollback
+
+`(tree) eagerCodeBytes` 4096558 → **4096874** (+316). Deliberate raise past the absorb: the damaged-stash check, the shared `readPins()` and the rollback of a half-written pin in `xr-boot.js` (#14987).
+Fragment: `ratchets.d/cursor--xr-backend-pin-stash-444a.json`.
+## 2026-12-25 — PR #<n> (cursor/pause-haptics-physics-5c9d): VS FRIEND pause gates wall/lock-up/rear-slide haptics (#15033)
+
+`(tree) eagerCodeBytes` 4094861 → **4095033** (+172). Deliberate raise past the absorb: `_wallCtx.paused` wiring plus pause haptic gates in `player-forces.js` / `wall-clamp.js` (#15033).
+Fragment: `ratchets.d/cursor--pause-haptics-physics-5c9d.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
 
 `(tree) eagerCodeBytes` 4082668 → **4082789** (+121). Deliberate raise past the absorb: `tyresOn` on the RaceControl port and the safety-car weave cue guard in `race-control.js` (#14992).
@@ -4958,3 +4975,10 @@ Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
 `(tree) assertPinsAll` 11645 → **11647** (+2). Deliberate raise past the absorb: #14968 R4/R5/R6 unit pins in parts-copy and factory-parts-parity.
 `(tree) eagerCodeBytes` 4096558 → **4096980** (+422). Deliberate raise past the absorb: explicit ERS regen axes in parts.js and BOOST/OT/RECOVERY chips in setup-sheet.js (#14968).
 Fragment: `ratchets.d/cursor--ers-parts-14968-5848.json`.
+
+## 2026-12-25 — PR #15135 (cursor/desktop-hover-data-chips-garage-14953-c950): #14953 desktop hover fills
+
+`css/carsetup.css lines` +7 (fragment). Fine-pointer hover for garage tabs, options, and livery editor controls (#14953).
+`css/data.css lines` +7 (fragment). Data Hub chip/transport/tab hover scoped above `background:none` (#14953).
+Four cascade tests in `hud-feel.test.mjs` cover hover rules; no `jsSourcePins` / `pureScanFiles` growth after dropping the comment-only test.
+Fragment: `ratchets.d/cursor--desktop-hover-data-chips-garage-14953-c950.json`.

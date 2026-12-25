@@ -160,7 +160,7 @@ interface StoreApi {
   set(k: string, v: unknown): boolean;
   /** The raw string lane: bare "1"/"0" flags and ids, read live (no cache), key with or without the prefix. */
   raw(k: string): string | null;
-  rawSet(k: string, v: string): boolean;
+  rawSet(k: string, v: string, quiet?: boolean): boolean;
   rawDel(k: string): boolean;
   /** Bumped on every set() so memo caches can self-invalidate. */
   rev: number;
