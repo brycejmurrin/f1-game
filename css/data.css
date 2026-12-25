@@ -1040,17 +1040,11 @@ body[data-width="narrow"] .dh-laneboard > small { grid-column: 1 / -1; }
 /* 44 PAINTED px WIDE on touch, after the shared chip rule above (#6434 row 6): a four-digit year pill is 55 own px, 38 painted at UI SIZE 70. The
    arm is 0 with a mouse and under the text width at UI SIZE 85 % and up, so only a small touch UI SIZE moves. */
 .dh-pill { min-width: max(var(--tap-min), var(--tap-floor44)); }
-/* Desktop hover/press on overlays-layer plates (#14953): tokens.css button:hover
-   sits in base and loses to these resting backgrounds. */
+/* #14953: overlays-layer plates beat tokens.css button:hover on desktop. */
 @media (hover: hover) and (pointer: fine) {
-  :is(.dh-dchip, .dh-tbtn, .dh-ratebtn, .dh-livebtn, .dh-sortbtn, .dh-pill):hover:not(:disabled, .active, .dh-tplaying) {
-    background: var(--plate-hover);
-  }
+  :is(.dh-dchip, .dh-tbtn, .dh-ratebtn, .dh-livebtn, .dh-sortbtn, .dh-pill):hover:not(:disabled, .active, .dh-tplaying) { background: var(--plate-hover); }
   .sheet-head > .dh-developer-tools > summary:hover { background: var(--plate-hover); color: var(--text); }
-  .sheet-head > .dh-tabs .dh-tab:hover:not(.active) {
-    background: var(--plate-hover);
-    color: var(--text);
-  }
+  .sheet-head > .dh-tabs .dh-tab:hover:not(.active) { background: var(--plate-hover); color: var(--text); }
 }
 :is(.dh-tbtn, .dh-ratebtn, .dh-livebtn, .dh-sortbtn):active:not(:disabled) {
   background: color-mix(in oklab, var(--red) 24%, var(--plate-strong));

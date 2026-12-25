@@ -1053,10 +1053,7 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
   .cs-opt:hover:not(:disabled, .active) { background: var(--plate-hover); }
   .cs-liv-ed-none:hover:not(:disabled, .active) { background: var(--plate-hover); color: var(--text); }
   .cs-liv-ed-cancel:hover:not(:disabled) { background: var(--plate-hover); color: var(--text); }
-  .cs-liv-ed-save:hover:not(:disabled) {
-    background: var(--grad-primary-hot);
-    border-color: var(--red);
-  }
+  .cs-liv-ed-save:hover:not(:disabled) { background: var(--grad-primary-hot); border-color: var(--red); }
 }
 
 /* ---------- foot ---------- */

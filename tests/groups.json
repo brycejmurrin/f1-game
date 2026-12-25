@@ -577,8 +577,6 @@
     "tests/unit/designer-props.test.mjs",
     "tests/unit/designer-selection-range-end.test.mjs",
     "tests/unit/designer-share-card.test.mjs",
-    "// #14953 (#14931 R7–R9): overlays/components plates beat base button:hover; each target gets a later fine-pointer fill.",
-    "tests/unit/desktop-hover-cascade-14953.test.mjs",
     "tests/unit/destructure-usage.test.mjs",
     "// #2963: first-divergent-step finder over game-vm stepTrace (player/field/rng/timers).",
     "tests/unit/determinism-bisect.test.mjs",
