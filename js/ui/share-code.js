@@ -507,14 +507,14 @@ const ShareCode = (function () {
           : typeof Teams !== "undefined" ? Teams.LIST.find((t) => t.id === c.team)?.name : null;
         const round = c.season.round + 1;
         const hire = Career.hirePending?.();
-        const step = hire ? "SIGN A TEAMMATE"
+        const step = c.ended ? "CAREER COMPLETE" : hire ? "SIGN A TEAMMATE"
           : c.offers?.length ? "REVIEW CONTRACT OFFERS"
           : !next ? "REVIEW " + c.year + " SEASON" : "R" + round + " · " + next.name;
         return {
           kind: "career",
           title: myTeam ? "CONTINUE MY TEAM" : "CONTINUE CAREER",
           sub: (step + (team ? " · " + team : "")).toUpperCase(),
-          detail: (team ? team + ", " : "") + (next && !c.offers?.length && !hire
+          detail: (team ? team + ", " : "") + (!c.ended && next && !c.offers?.length && !hire
             ? "round " + round + " of " + cal.length + ", " + next.name : step.toLowerCase()),
         };
       }
