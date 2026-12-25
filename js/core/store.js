@@ -1009,7 +1009,11 @@ const GameStore = (function () {
       return o;
     }) };
   }
-  function ttWrite(trackId, laps) { return store.write("ttlb." + trackId, ttPackBoard(laps)); }
+  // #14984: never write over a newer build's board that reads as empty here ({v>2}, no `laps`).
+  function ttWrite(trackId, laps) {
+    const k = "ttlb." + trackId, b = store.get(k, null);
+    return b && b.v > 2 && !Array.isArray(b.laps) ? { ok: false, durable: false, reason: "newer-board" } : store.write(k, ttPackBoard(laps));
+  }
   const ttCtx = (e) => e.context || null;
   function ttBoard(trackId, context, refresh = false) {
     const key = "ttlb." + trackId;
