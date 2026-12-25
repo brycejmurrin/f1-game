@@ -34,6 +34,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
@@ -935,6 +936,61 @@ test("#11676 T2: an offline pick starts ONE circuit load across preview refits, 
   await settle();
   assert.ok(warns.some((m) => /boom/.test(m) && !/could not load circuit/.test(m)), "fn's throw logs as itself: " + warns.join(" | "));
   assert.ok(!warns.some((m) => /could not load circuit/.test(m)), "the load did not fail");
+});
+
+test("#14883: the Steward chip repaints on the first tap after midnight and launches on the second", async () => {
+  let time = new Date(2026, 11, 24, 12, 0, 0).getTime();
+  class ClockDate extends Date { constructor(...args) { super(...(args.length ? args : [time])); } }
+  const dayKey = () => {
+    const d = new ClockDate();
+    const p = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  };
+  const dom = makeDom();
+  const stStore = new Map();
+  const store = { get: (k, d) => (stStore.has(k) ? JSON.parse(stStore.get(k)) : d), set: (k, v) => { stStore.set(k, JSON.stringify(v)); } };
+  let launchCalls = 0;
+  const ctx = vm.createContext({ document: dom.document, DailyChallenge: { dayKey }, Date: ClockDate,
+    setTimeout, setInterval, clearInterval,
+    Dom: { paintPressed() {} }, ScriptLoader: { create: () => ({ load: async () => true }) },
+    UiLayers: { top: () => ({ id: "select" }) }, DrillRegistry: { ensureDefined() {} },
+    navigator: {}, ApexClipboard: { write: async () => false }, GameResults: { ensureLoaded: async () => false } });
+  seedHash32(ctx);
+  const run = (file) => loadJs(ctx, file, { constToVar: true });
+  run("js/race/steward-daily.js");
+  run("js/ui/select-daily.js");
+  const S = ctx.StewardDaily;
+  for (const stars of [1, 2, 3]) S.bank(store, stars);
+  const bar = dom.document.createElement("div");
+  const make = dom.document.createElement;
+  dom.document.createElement = (tag) => {
+    const n = make(tag);
+    n.after = (x) => bar.insertBefore(x, bar.children[bar.children.indexOf(n) + 1] || null);
+    return n;
+  };
+  const game = {
+    store,
+    drills: () => ({ launch: () => { launchCalls++; return true; }, lastResult: () => null, active: () => null, failure: () => "" }),
+    daily: { isActive: () => false, stop() {} },
+    announce() {},
+  };
+  const plan = { trackName: "Monza", weather: "dry", tod: "day", day: dayKey() };
+  ctx.SelectDaily.mount(bar, { current: () => null, plan: () => plan, today: () => null, game: () => game }, String, () => {});
+  const chip = bar.querySelector("#sel-steward");
+  const yDay = dayKey(), yLabel = S.plan(yDay).label;
+  time = new Date(2026, 11, 25, 0, 5, 0).getTime();
+  const tap = () => chip.onclick({ stopPropagation() {} });
+  const sLeft = (btn) => {
+    const m = /(\d)\/3 LEFT/.exec(btn.textContent);
+    return m ? +m[1] : 0;
+  };
+  const state = () => ({ launchCalls, stewardDay: chip.dataset.stewardDay, label: S.plan(chip.dataset.stewardDay || yDay).label, left: sLeft(chip) });
+  await tap();
+  const nDay = dayKey(), nLabel = S.plan(nDay).label;
+  assert.notEqual(nLabel, yLabel);
+  assert.deepEqual(state(), { launchCalls: 0, stewardDay: nDay, label: nLabel, left: 3 }, "first tap after midnight only repaints");
+  await tap();
+  assert.deepEqual(state(), { launchCalls: 1, stewardDay: nDay, label: nLabel, left: 3 }, "second tap launches today's drill");
 });
 
 test("#11676 T4: buildSelect reads the daily plan once under DAILY OPEN", () => {

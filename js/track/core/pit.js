@@ -85,10 +85,10 @@ const TrackPit = (function () {
   // track over the last WALL_GROW metres of the entry road, and shrinks over
   // the first WALL_GROW of the exit road, so the lane is reachable from the
   // track exactly where it should be and nowhere else.
-  // 260 + 110 = a 370 m lane at most (was 400 + 130 = 530): at 80 km/h that is
-  // ~12 s of pit loss instead of ~16.5 (PitLane.estimate), a stop that still
-  // decides a strategy but no longer takes a quarter of a lap under the
-  // limiter. The row (12 x 11 m) needs 201 m, and the shortest windows
+  // 260 + 110 = a 370 m lane at most (was 400 + 130 = 530). With its roads, box
+  // and speed changes a full-length lane costs 31.8 s at Monza (PitLane.lossS;
+  // tests/unit/pit-lane-vm.test.mjs "#14895 R1" drives the stops it is checked
+  // against). The row (12 x 11 m) needs 201 m, and the shortest windows
   // (Jeddah's 190) were already at the floor, so nothing below moves.
   const ENTRY_MAX = 260, ENTRY_MIN = 150, EXIT_M = 110, EXIT_MIN = 40;
   const PIT_K = 0.0035, STEP = 8;         // "not actively cornering" — see docs/PHYSICS.md

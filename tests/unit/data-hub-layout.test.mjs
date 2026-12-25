@@ -22,15 +22,36 @@ test("portrait schedule venue (.dh-race-sub) wraps on tall narrow", () => {
 test("wide desktop hub card widens so seven tabs fit one row", () => {
   const desk = ruleFor(rules, /body\[data-width="wide"\]\[data-density="normal"\]\s+\.dh-card/);
   assert.ok(desk, "desktop hub card rule");
-  assert.equal(desk.decls.get("width"), "min(920px, 100%)", "desktop card cap");
+  assert.equal(desk.decls.get("--dh-card-w"), "920px", "desktop card base");
+  assert.equal(decl(rules, ".dh-card", "--dh-card-w"), "760px", "phone card base");
+  assert.equal(decl(rules, ".dh-card", "width"), "min(var(--dh-card-w), 100%)", "the card reads its tier base");
 });
 
-test("ultrawide default width yields to the saved Data Hub width", () => {
-  const wide = rules.filter(r => r.selector.includes(".dh-card") && r.context.some(c => /min-width:\s*1600px/.test(c)) && r.decls.has("width"));
-  assert.deepEqual(wide.map(r => [r.selector.trim(), r.decls.get("width")]), [
-    [':root:not([data-look-datahub-w]) [data-width="wide"][data-density="normal"] #datahub .dh-card', "min(1080px, 100%)"],
-  ]);
-  assert.equal(decl(rules, ":root[data-look-datahub-w] #datahub .dh-card", "width"), "min(calc(760px * var(--look-datahub-w, 1)), 100%)");
+// #14954: 760 at every tier made each saved WIDTH narrower than 100% on a wide desktop (105% = 798 against 1080).
+test("the saved Data Hub width multiplies the tier's own base, so 105% is wider than 100% at 1728", () => {
+  const wide = rules.filter(r => r.selector.includes(".dh-card") && r.context.some(c => /min-width:\s*1600px/.test(c)));
+  assert.deepEqual(wide.map(r => [r.selector.trim(), [...r.decls]]), [
+    ['[data-width="wide"][data-density="normal"] #datahub .dh-card', [["--dh-card-w", "1080px"]]],
+  ], "the 1600px tier sets only the base, with or without a saved width");
+  assert.equal(decl(rules, ":root[data-look-datahub-w] #datahub .dh-card", "width"), "min(calc(var(--dh-card-w) * var(--look-datahub-w, 1)), 100%)");
+});
+
+test("PAUSE CARD WIDTH multiplies the tier's own base, monotonic from 100 to 200 at 1728", () => {
+  const pr = cssRules(fs.readFileSync(path.join(ROOT, "css/dialogs.css"), "utf8"));
+  const tokens = fs.readFileSync(path.join(ROOT, "css/tokens.css"), "utf8");
+  const caps = pr.filter(r => r.selector.trim() === "#pausemenu" && r.decls.has("--pause-cap"))
+    .map(r => [r.context.some(c => /min-width:\s*1680px/.test(c)), r.decls.get("--pause-cap"), r.decls.get("--sheet-w")]);
+  assert.deepEqual(caps, [
+    [false, "420px", "var(--pause-cap)"],
+    [true, "min(var(--menu-fit-pause), calc(100vw - 48px))", undefined],
+  ], "the 1680px tier raises the base, not --sheet-w");
+  const mult = decl(pr, ":root[data-look-pause-w] #pausemenu", "--sheet-w");
+  assert.equal(mult, "calc(var(--pause-cap) * var(--look-pause-w))");
+  // The arithmetic at 1728px, resolved from the rules above: WIDTH 100 % carries no attribute, so it is the tier cap.
+  const shipped = Math.min(parseFloat(/--menu-fit-pause:\s*(\d+)px/.exec(tokens)[1]), 1728 - 48);
+  const base = mult.startsWith("calc(var(--pause-cap)") ? shipped : parseFloat(mult.slice(5));
+  let prev = shipped;
+  for (let p = 105; p <= 200; p += 5) { const w = base * p / 100; assert.ok(w > prev, `${p}% (${w}) is wider than ${prev}`); prev = w; }
 });
 
 test(".dh-content hides native scrollbar; ScrollFade owns the thumb", () => {
