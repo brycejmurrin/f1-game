@@ -626,6 +626,7 @@ const Particles = (function () {
     if (!on) _rainEyeOk = false;
   }
   function rainActive() { return _rainN > 0; }
+  const rainSnow = () => _rainSnow && _rainOn;         // the field is showing flakes (js/fx/snow.js re-arms when not)
   // The storm scale the NEXT rainSeed uses ({count, speed, len, alpha}; null or
   // all-1 = RAIN). Set by the weather path before it reseeds.
   let _rainK = null;
@@ -918,7 +919,7 @@ const Particles = (function () {
   }
 
   return { init, clear, count, capacity, update, draw, armPrime, tyreSmoke, sparks, scrape, kickup, gravel, spray, sprayStr, sprayRate, sprayAdmit, sprayCars,
-           flare, flareCount, rainCurtain, rainShow, rainSeed, rainUpdate, rainActive, rainIntensity, stats, resetStats,
+           flare, flareCount, rainCurtain, rainShow, rainSeed, rainUpdate, rainActive, rainSnow, rainIntensity, stats, resetStats,
            confetti, champagne, firework, celebratePlan };
 })();
 Object.freeze(Particles);

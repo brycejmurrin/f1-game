@@ -194,6 +194,10 @@ test("while fall > 0 the field emits flakes, never a rain streak; a parked flake
   assert.ok(mean(sq) < mean(rq) && mean(sq) < 0.15, `a parked flake is a small dot, shorter than a parked rain streak (${mean(sq).toFixed(3)} vs ${mean(rq).toFixed(3)} m)`);
   const fast = quads(snow.step(80));
   assert.ok(mean(fast) > 3 * mean(sq), "at 80 m/s the flakes streak past");
+  // Someone else reseeds or hides the field mid-snow (a race start, a live weather change): the next frame re-arms the flakes.
+  snow.P.rainShow(false); snow.P.rainIntensity(null); snow.P.rainSeed(true); snow.P.rainShow(true);
+  const again = quads(snow.step(0));
+  assert.ok(again.length > 50 && !again.some(isRain) && again.every((q) => q[5] > 0.9), "flakes again, no rain streak");
   // Leaving snow hands the field back: dry → hidden, nothing drawn.
   for (let i = 0; i < 60 * 30; i++) snow.S.frame(1 / 60, "clear", false);
   assert.equal(snow.S.fall(), 0);

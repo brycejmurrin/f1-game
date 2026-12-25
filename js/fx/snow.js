@@ -65,7 +65,9 @@ const Snow = (function () {
     const s = tick(dt, weather);
     const want = s.fall > 0;
     const P = typeof Particles !== "undefined" ? Particles : null;
-    if (P && want !== _flakes) {
+    // Re-arm whenever the field is not showing flakes, not only on the edge: a race start or a live
+    // weather change reseeds and hides the rain field behind our back.
+    if (P && (want ? !P.rainSnow() : _flakes)) {
       _flakes = want;
       if (want) { P.rainIntensity(K.FLAKES); P.rainSeed(false); P.rainShow(true); }
       else {
