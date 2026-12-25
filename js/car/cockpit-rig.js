@@ -614,11 +614,13 @@ function _rigGauge(out, cx, cy, cz, r, max, label, face, bezel) {
   _rigRing(out, cx, cy, cz, r, 20, r * 0.16, 0.008, bezel);
   _rigMark(out,start,23);
   _rigDisc(out, cx, cy, cz + 0.002, r * 0.94, 20, face);
-  for (let i=0;i<=10;i++) {
-    const t = Math.PI*(1.25-1.5*i/10), c = Math.cos(t), s = Math.sin(t);
-    _rigBar(out,cx+c*r*0.70,cy+s*r*0.70,cx+c*r*0.86,cy+s*r*0.86,cz-0.001,r*0.035,0.001,[0.11,0.12,0.13]);
+  // A mark at each numbered quarter and a shorter one halfway between. Marks sit
+  // out by the bezel: from r*.70 the quarter marks run through "100" and "300".
+  for (let i=0;i<=8;i++) {
+    const t = Math.PI*(1.25-1.5*i/8), c = Math.cos(t), s = Math.sin(t), numbered = i%2===0, r0 = r*(numbered?.80:.84);
+    _rigBar(out,cx+c*r0,cy+s*r0,cx+c*r*.92,cy+s*r*.92,cz-0.001,r*(numbered?.045:.035),0.001,[0.11,0.12,0.13]);
+    if(numbered) _rigLabel(out,String(max*i/8),cx+c*r*.58,cy+s*r*.58,cz-.002,r*.032,[.13,.14,.15]);
   }
-  for(let i=0;i<=4;i++) {const a=Math.PI*(1.25-1.5*i/4);_rigLabel(out,String(max*i/4),cx+Math.cos(a)*r*.61,cy+Math.sin(a)*r*.61,cz-.002,r*.032,[.13,.14,.15]);}
   _rigLabel(out,label,cx,cy-r*.35,cz-.002,r*.040,[.13,.14,.15]);
 }
 // Lofted panels with outward normals and closed ends, rather than box walls.

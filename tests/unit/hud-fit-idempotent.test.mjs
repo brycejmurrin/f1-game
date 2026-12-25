@@ -899,6 +899,64 @@ test("fitHud: a steady same-key full fit writes no root custom property (#2797)"
   assert.deepEqual(writes, [], "a re-fit of an unchanged layout must not touch <html>'s style");
 });
 
+// #15027 m3: body.className was in the fit key whole, so a fit that lit or dropped hud-radio-top (radioTopSlot runs
+// inside the pass) stored a key that no longer matched the body, and the next tick ran the full fit again.
+test("fitHud: a fit that flips hud-radio-top does not re-fit on the next tick (#15027)", () => {
+  const h = bootFlipHarness({ scale: 1, W: 1280, H: 720 });
+  h.paintAt(h.pub());
+  h.invalidate();
+  h.tick();
+  const cl = h.sb.document.body.classList, lit = cl.contains("hud-radio-top");
+  let fits = 0;
+  const was = h.sb.HudLayout;
+  h.sb.HudLayout = { ...was, fit(...a) { fits++; return was && was.fit ? was.fit(...a) : undefined; } };
+  cl.toggle("hud-radio-top", !lit);   // what a pass that changed the slot leaves behind
+  h.tick(); h.tick();
+  assert.equal(fits, 0, "the class the fit owns is not a re-fit trigger");
+  cl.toggle("hud-hidden", true); h.tick(); cl.toggle("hud-hidden", false); h.tick();
+  assert.equal(fits, 1, "a class that does move the HUD still re-fits");
+});
+
+// #15027 m1/m3 on the shipped phone HUD: the helmet seed moves the flag and the mirror (HudLayout.apply marks a
+// seeded piece data-hl + data-hl-user + data-hl-v4 + data-hl-seed),
+// so both were in hlKey by `hidden`, and both sit under the ResizeObserver, which owed their show / hide a fit at
+// the 3 s backstop. A piece the PLAYER placed keeps the key.
+test("fitHud: a seeded flag or mirror showing and going is not in the fit key nor owed a backstop fit (#15027)", () => {
+  const observers = [], clock = { t: 5000 };
+  class MockRO { constructor(cb) { this.cb = cb; this.els = []; observers.push(this); } observe(el) { this.els.push(el); } disconnect() {} }
+  const h = bootFlipHarness({ ResizeObserver: MockRO, performance: { now: () => clock.t } });
+  const doc = h.sb.document, flag = h.$("hud-flag");
+  const mir = h.$("hud-mirror") || doc.body.appendChild(Object.assign(doc.createElement("div"), { id: "hud-mirror" }));
+  for (const el of [flag, mir]) { for (const a of ["data-hl", "data-hl-user", "data-hl-v4", "data-hl-seed"]) el.setAttribute(a, ""); el.hidden = true; }
+  const sec = h.$("hud-sectors");
+  sec.hidden = false; sec._rect = h.R(h.W / 2 + 150, 130, 140, 72);   // right of a short chip, under a long one
+  let fits = 0;
+  h.sb.HudLayout = { fit() { fits++; } };
+  h.invalidate(); h.tick();
+  for (let i = 0; i < 40; i++) h.tick();
+  const ro = observers[0], size = (el, w, hh) => ro.cb([{ target: el, contentRect: { width: w, height: hh } }]);
+  size(flag, 0, 0); size(mir, 0, 0);
+  clock.t += 1000;   // past the settle window: a resize entry marks the fit dirty at once
+  const quiet = fits, cl = doc.body.classList;
+  flag.hidden = false; flag._rect = h.R(h.W / 2 - 80, 92, 160, 26); size(flag, 160, 26); h.tick();
+  // A shown chip that WIDENS (YELLOW -> VIRTUAL SAFETY CAR) re-derives what hangs off it at the next tick.
+  flag._rect = h.R(h.W / 2 - 200, 92, 400, 26); size(flag, 400, 26);
+  assert.equal("flagLow" in h.root.dataset, false, "precondition: the short chip left the plate's columns free");
+  h.tick();
+  assert.equal(h.root.dataset.flagLow, "1", "the wider chip reaches the sector plate: data-flag-low within one tick");
+  cl.toggle("hud-mirror-side", true); h.tick(); cl.toggle("hud-mirror-side", false); h.tick();
+  mir.hidden = false; cl.toggle("hud-mirror-on", true); size(mir, 200, 50); h.tick();
+  for (let i = 0; i < 35; i++) h.tick();
+  mir.hidden = true; cl.toggle("hud-mirror-on", false); size(mir, 0, 0); h.tick();
+  flag.hidden = true; size(flag, 0, 0);
+  for (let i = 0; i < 35; i++) h.tick();
+  assert.equal(fits, quiet, "seeded flag and mirror, on and off, across two backstops: no full fit");
+  flag.removeAttribute("data-hl-seed"); h.invalidate(); h.tick();
+  const placed = fits;
+  flag.hidden = false; h.tick();
+  assert.equal(fits, placed + 1, "a flag the player placed is still in the key");
+});
+
 // #7239 member 1: a clash phoneFitStampSync cannot clear re-ran up to 8 probe passes (rect reads, offsetHeight,
 // getComputedStyle) on every 10 Hz tick, because a voided stamp never matched the skip key. fitHud bounds the same
 // case with FIT_CLASH_TRIES; the stamp probe now does too, and probes again on a changed key or the 3 s backstop.

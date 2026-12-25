@@ -66,7 +66,7 @@ function raceTrackSteppedHarness(results, { lost = () => false, stale = () => fa
   const fn = symbolSource("async function raceTrackStepped(");
   const calls = { builds: 0, ctxQuits: 0 };
   const ctx = vm.createContext({
-    calls,
+    calls, _wr: { p: null },
     loadTrackStepped: async (_idx, live) => { calls.builds++; calls.liveAtCall = live(); return results.shift(); },
     gfxContextLost: lost,
     quitToMenuAfterCtxLost: () => { calls.ctxQuits++; },
@@ -108,4 +108,94 @@ test("raceTrackStepped: superseded twice fails the start (onFail), not a graphic
   await assert.rejects(h.run(), /superseded twice/);
   assert.equal(h.calls.ctxQuits, 0);
   assert.equal(h.calls.builds, 2);
+});
+
+// #14963: a RESTART confirmed while a deferred day<->dark world rebuild is still building must commit its world.
+// The real loadTrackStepped, raceTrackStepped, rebuildWorldDeferred and TrackBuildRun over a stubbed world and a
+// custom circuit def (the build worker refuses def.custom, so the paced build is the only path). Before the fix the
+// two loops superseded each other through the one build generation and the restart ran out of tries first.
+const RUN_PATH = "js/track/core/build-run.js";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function harness({ steps = 40, stepMs = 5 } = {}) {
+  const game = gameSource();
+  const wr = game.match(/^const _wr = .*$/m);
+  assert.ok(wr, "the deferred rebuild's latch (_wr) is still declared on one line");
+  const src = [
+    read(RUN_PATH),
+    symbolSource("function raceArmedSentinel("),
+    symbolSource("async function loadTrackStepped("),
+    symbolSource("async function raceTrackStepped("),
+    wr[0],
+    symbolSource("function rebuildWorldDeferred("),
+    // The stubbed world: `dark` is the session's time of day, a built world remembers the one it was built for.
+    `let state = "race", track = { id: "custom-1", dark: false }, builtTrackId = null, trackIdx = 0, dark = false;
+     const def = { id: "custom-1", custom: true };
+     const run = TrackBuildRun.create({
+       buildSteps: function* (d, opts) {
+         const t = { id: d.id, dark: opts.dark, _gfx: {} };
+         for (let i = 0; i < ${steps}; i++) { const t0 = Date.now(); while (Date.now() - t0 < ${stepMs}) { /* a slice of work */ } yield t; }
+         calls.built++; return t;
+       },
+       free: () => { calls.freed++; },
+     });
+     const Tracks = { LIST: [def], buildPaced: run.buildPaced };
+     const sessionDarkFor = () => dark, fieldSize = () => 22, gfxContextLost = () => false;
+     const builtWorldFits = () => !!track && track.dark === dark;
+     const trackBuildOpts = (d) => ({ dark: d, gfx: {} });
+     const ensureCircuit = async () => true, ensureTrackBuild = async () => true;
+     const dropTrackWorld = () => { track = null; }, freeTrackMeshes = () => { calls.freed++; };
+     const loadTrack = () => { calls.sync++; track = { id: def.id, dark }; };
+     const _loadTrackBody = (_i, _d, built) => { track = built; builtTrackId = built.id; };
+     const applyRaceSettings = () => { calls.settings++; };
+     const quitToMenuAfterCtxLost = () => { calls.ctxQuits++; };
+     const loadingScreen = { phase: () => null }, PerfGov = { sentinelArm() {} }, gfx = null;
+     this.h = {
+       setDark: (v) => { dark = v; }, setState: (v) => { state = v; }, world: () => track, pending: () => _wr.p,
+       rebuild: rebuildWorldDeferred, restart: () => raceTrackStepped(trackIdx, () => false),
+     };`,
+  ].join("\n");
+  const calls = { built: 0, freed: 0, sync: 0, settings: 0, ctxQuits: 0 };
+  const ctx = vm.createContext({ calls, setTimeout, Date, Promise, Log: { info() {}, warn() {} } });
+  vm.runInContext(src, ctx, { filename: absSrc(GAME_PATH) });
+  return { ...ctx.h, calls };
+}
+
+for (const at of [0, 30, 120]) {
+  test(`RESTART ${at} ms into a deferred TIME rebuild commits its world (#14963)`, async () => {
+    const h = harness();
+    h.setDark(true);                       // PHOTO's TIME crossed day -> dark; closing it defers one rebuild
+    const p = h.rebuild();
+    assert.ok(p, "the rebuild is in flight");
+    await sleep(at);
+    assert.equal(await h.restart(), true, "the restart's build commits instead of throwing 'superseded twice'");
+    assert.equal(h.world()?.dark, true, "on the world for the current time of day");
+    await p;
+    assert.equal(h.pending(), null);
+    assert.equal(h.calls.built, 1, "one paced build: the restart joined the rebuild, neither superseded the other");
+    assert.equal(h.calls.ctxQuits, 0);
+  });
+}
+
+test("a RESTART after the rebuild landed still builds nothing more", async () => {
+  const h = harness({ steps: 4, stepMs: 1 });
+  h.setDark(true);
+  await h.rebuild();
+  assert.equal(await h.restart(), true);
+  assert.equal(h.calls.built, 1, "no second paced build");
+  assert.equal(h.calls.sync, 1, "the fitting world loads straight through");
+});
+
+test("quit and a new race while the deferred rebuild is in flight commits its world (#14963)", async () => {
+  const h = harness();
+  h.setDark(true);
+  const p = h.rebuild();
+  await sleep(30);
+  h.setState("menu");                      // QUIT: the rebuild's live() drops; the new start builds under the menu state
+  assert.equal(await h.restart(), true);
+  assert.equal(h.world()?.dark, true);
+  await p;
+  assert.equal(h.pending(), null);
+  assert.equal(h.calls.built, 1, "the abandoned rebuild built nothing; the new race built once");
+  assert.equal(h.calls.sync, 0, "no sync fallback over the new race's world");
 });

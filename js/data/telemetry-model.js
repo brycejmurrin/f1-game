@@ -97,23 +97,28 @@ const DataTelemetryModel = (function () {
       if (car.length < 2 || !isFinite(cum.d[0]) || cum.d[0] > from || cum.d[cum.d.length - 1] < to) return unavailable("Both lanes must cover the whole interval.");
       const start = timeAtDist(cum, from), end = timeAtDist(cum, to);
       if (!isFinite(start) || !isFinite(end)) return unavailable("Both lanes must cover the whole interval.");
+      // The pedal grid can skip a brief low or borrow the nearest sample
+      // outside the zone. Seek to the first actual in-zone minimum instead.
+      let minSpeed = null;
       for (let i = 0; i < car.length; i++) {
         const c = car[i];
         const overlaps = i > 0 && car[i - 1].t < end && c.t > start;
         if (overlaps && (!(c.t > car[i - 1].t) || !(cum.d[i] > cum.d[i - 1]))) return unavailable("Distance must increase through both lanes.");
-        if (c.t >= start && c.t <= end && missing(c)) return unavailable("Unavailable: missing telemetry channels.");
+        if (c.t >= start && c.t <= end) {
+          if (missing(c)) return unavailable("Unavailable: missing telemetry channels.");
+          if (!minSpeed || c.speed < minSpeed.value) minSpeed = { distance: cum.d[i], t: c.t, value: c.speed };
+        }
         if (overlaps && c.t - car[i - 1].t > 1.5) return unavailable("Unavailable: telemetry gap inside the interval.");
       }
       let brakeArmed = false, throttleArmed = false, brakeHits = 0, throttleHits = 0, previousSample = null;
       let brakeCandidate = null, throttleCandidate = null;
-      let brake = null, throttle = null, minSpeed = null;
+      let brake = null, throttle = null;
       for (let i = 0; i <= 128; i++) {
         const distance = from + (to - from) * i / 128, t = timeAtDist(cum, distance), c = sampleAt(car, t);
-        // Repeated grid points cannot change a marker or beat the first minimum.
+        // Repeated grid points cannot confirm a pedal transition.
         if (c === previousSample) continue;
         previousSample = c;
         if (missing(c)) return unavailable("Unavailable: missing telemetry channels.");
-        if (!minSpeed || c.speed < minSpeed.value) minSpeed = { distance, t, value: c.speed };
         if (c.brake <= 10) brakeArmed = true;
         brakeHits = brakeArmed && c.brake >= 20 ? brakeHits + 1 : 0;
         if (brakeHits === 1) brakeCandidate = { distance, t };
