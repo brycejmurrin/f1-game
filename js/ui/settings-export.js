@@ -204,6 +204,8 @@ const SPEC = [
   { k: "hudMetricsLayout", lane: "json", group: "hud", def: "full", src: "js/ui/hud.js", search: ["hud-layout", "HUD readout layout", "display", "timing driver compact"] },
   { k: "hudMapVis", lane: "json", group: "hud", def: "on", src: "js/ui/hud.js", search: ["map", "Track map", "display", "minimap"] },
   { k: "hudGapsVis", lane: "json", group: "hud", def: "on", src: "js/ui/hud.js", search: ["gaps", "Gap readouts", "display", "timing intervals"] },
+  { k: "hudVisPicked", lane: "json", group: "hud", def: [], src: "js/ui/hud.js MAP / GAPS rows set to ON by hand (they beat MINIMAL)",
+    normalize: (v) => (Array.isArray(v) ? ["hudMapVis", "hudGapsVis"].filter((k) => v.includes(k)) : undefined) },
   { k: "hudElements", lane: "json", group: "hud", def: () => dep.HudElements ? dep.HudElements.defaults() : {}, src: "js/ui/hud-elements.js visibility and panel layouts", perDevice: true, whole: true },
   { k: "hudLayout", lane: "json", group: "hud", def: null, deviceBound: true, src: "js/ui/hud-layout.js MOVE & SIZE (null = shipped; else {v:4, standard?, minimal?, broadcast?}, each {cockpit, helmet, other} of {id: {x, y, s}} with optional width/minHeight in viewport shares and textSize in percent on text panels; offsets are finite and size positive finite, without visual bounds. Missing elements in saved layouts use automatic placement)" },
   { k: "hudIslandLayout", lane: "json", group: "hud", def: "off", deviceBound: true, oneOf: ["off", "safe", "iphone15", "iphone15-shared", "island-left", "island-right"], src: "js/ui/dock-layout.js phone edge layout preset", search: ["hud-phone-layout", "In-race cutout mode", "display", "phone edge layout notch cutout dynamic island safe area"] },

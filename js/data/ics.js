@@ -22,8 +22,9 @@ const DataIcs = (function () {
     fp1: "Practice 1", fp2: "Practice 2", fp3: "Practice 3",
     sq: "Sprint Qualifying", s: "Sprint", q: "Qualifying", r: "Race"
   });
-  const CREDIT = "Times from Jolpica F1 schedule data (CC BY-NC-SA 4.0); unofficial, verify with F1.com. " +
-    "End times are estimates.";
+  // The credit names the feed the row came from (D-032): Jolpica, or OpenF1 before Jolpica has the year.
+  const credit = (r) => "Times from " + (r.source === "openf1" ? "OpenF1" : "Jolpica F1") +
+    " schedule data (CC BY-NC-SA 4.0); unofficial, verify with F1.com. End times are estimates.";
   const ALARMS = Object.freeze([0, 15, 30, 60, 1440]);
 
   function octets(cp) { return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4; }
@@ -106,7 +107,7 @@ const DataIcs = (function () {
         "SUMMARY:" + text((r.name || "Grand Prix") + " · " + NAMES[s.key])
       ];
       if (loc) lines.push("LOCATION:" + text(loc));
-      lines.push("DESCRIPTION:" + text(CREDIT), "TRANSP:TRANSPARENT");
+      lines.push("DESCRIPTION:" + text(credit(r)), "TRANSP:TRANSPARENT");
       if (opt.alarmMin > 0) {
         lines.push("BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:" + trigger(opt.alarmMin),
           "DESCRIPTION:" + text((r.name || "Grand Prix") + " " + NAMES[s.key]), "END:VALARM");
@@ -127,7 +128,7 @@ const DataIcs = (function () {
         "SUMMARY:" + text((r.name || "Grand Prix") + " · Race (time TBC)")
       ];
       if (loc) lines.push("LOCATION:" + text(loc));
-      lines.push("DESCRIPTION:" + text(CREDIT), "TRANSP:TRANSPARENT", "END:VEVENT");
+      lines.push("DESCRIPTION:" + text(credit(r)), "TRANSP:TRANSPARENT", "END:VEVENT");
       ev.push(lines);
     }
     return ev;

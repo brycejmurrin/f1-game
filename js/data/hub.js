@@ -606,11 +606,11 @@ const DataHub = (function () {
     openf1: { name: "OpenF1", href: "https://openf1.org" },
   };
   const TAB_FEED = { schedule: "jolpica", standings: "jolpica", results: "openf1", live: "openf1", telemetry: "openf1", race: "openf1", export: "openf1" };
-  function sourceLine(id) {
-    const feed = FEEDS[TAB_FEED[id]];
+  function sourceLine(id, used) {   // `used`: the feed a node says it was built from (Schedule before Jolpica has the year)
+    const key = used || TAB_FEED[id], feed = FEEDS[key];
     const line = el("div", null);   // styled as `.dh-footnote + [data-feed]` (css/data.css)
     if (!feed) return line;
-    line.dataset.feed = TAB_FEED[id];
+    line.dataset.feed = key;
     const link = (text, href) => { const a = el("a", null, text); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; };
     line.appendChild(el("span", null, "Data: "));
     line.appendChild(link(feed.name, feed.href));
@@ -636,7 +636,7 @@ const DataHub = (function () {
     });
     if (!shown) return;
     host.appendChild(footnote(st.dataAt || st.at, st.offlineCopy));
-    host.appendChild(sourceLine(id));
+    host.appendChild(sourceLine(id, st.node && st.node.feed));
   }
 
   let lastEmpty = "";
