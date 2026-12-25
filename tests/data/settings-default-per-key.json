@@ -89,6 +89,7 @@
     "hudMetricsLayout": "full",
     "hudMapVis": "on",
     "hudGapsVis": "on",
+    "hudVisPicked": [],
     "hudElements": "(device)",
     "hudLayout": null,
     "hudIslandLayout": "off",

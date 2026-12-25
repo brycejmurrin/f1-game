@@ -1247,14 +1247,22 @@ return {
 const VIS = ["auto", "on", "off"], HUD_CHOICE = {   // key: [choices, shipped default, saver — one literal store key per write site]
   hudProfile: [["minimal", "standard", "broadcast"], "standard", (s, v) => s.set("hudProfile", v)], hudMapVis: [VIS, "on", (s, v) => s.set("hudMapVis", v)],
   hudMetricsLayout: [["auto", "full", "timing", "driver", "compact"], "full", (s, v) => s.set("hudMetricsLayout", v)], hudGapsVis: [VIS, "on", (s, v) => s.set("hudGapsVis", v)] };
+// MAP and GAPS ship ON, and every boot stores that "on" by itself (game.js applyVisuals), so a stored "on" is no choice:
+// hudVisPicked names the rows the player set to ON by hand. Under MINIMAL any other "on" reads as AUTO, which hides both;
+// nothing is rewritten, so leaving MINIMAL brings back what the player had.
+const visPicked = (store) => { const p = store.get("hudVisPicked", null); return Array.isArray(p) ? p : []; };
+const visShown = (k, v, profile, picked) => (v === "on" && profile === "minimal" && HUD_CHOICE[k]?.[0] === VIS && picked.indexOf(k) < 0 ? "auto" : v);
 function createPrefs(store, onChange) {
-  const val = {}, prefs = { choices: (k) => HUD_CHOICE[k][0] }, coerce = (k, v) => (HUD_CHOICE[k][0].indexOf(v) < 0 ? HUD_CHOICE[k][1] : v);
+  let picked = visPicked(store); const val = {}, prefs = { choices: (k) => HUD_CHOICE[k][0],
+    // A setting row's own write: ON picked by hand beats MINIMAL from here on.
+    pick: (k, v) => { if (v === "on" && picked.indexOf(k) < 0) store.set("hudVisPicked", picked = picked.concat(k)); prefs[k] = v; } }, coerce = (k, v) => (HUD_CHOICE[k][0].indexOf(v) < 0 ? HUD_CHOICE[k][1] : v);
   for (const k in HUD_CHOICE) { val[k] = coerce(k, store.get(k, HUD_CHOICE[k][1]));
-    Object.defineProperty(prefs, k, { enumerable: true, get: () => val[k], set: (v) => { HUD_CHOICE[k][2](store, val[k] = coerce(k, v)); onChange(k); } }); }
+    Object.defineProperty(prefs, k, { enumerable: true, get: () => visShown(k, val[k], val.hudProfile, picked), set: (v) => { HUD_CHOICE[k][2](store, val[k] = coerce(k, v)); onChange(k); } }); }
   return Object.freeze(prefs);
 }
 return {
-  create, createPrefs, secFlash: () => (_secFlashRead ? _secFlashRead() : null),   // __apex.hudSecFlash
+  create, createPrefs, visOf: (store, k, v) => visShown(k, v, store.get("hudProfile", "standard"), visPicked(store)),   // a stored value as its row shows it
+  secFlash: () => (_secFlashRead ? _secFlashRead() : null),   // __apex.hudSecFlash
   shiftLeds,   // the RPM -> LED mapping (pure; tests/unit/hud-shift-leds.test.mjs)
   invalidateFit: () => { if (_invalidateFit) _invalidateFit(); },
   syncPhoneFit: () => (_syncPhoneFit ? _syncPhoneFit() : false),
