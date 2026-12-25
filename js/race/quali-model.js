@@ -416,7 +416,7 @@ const Quali = (function () {
       return TyreModel.weatherGrip(TyreModel.treadFor(G.raceWeather, w), w);
     }
     function topLap(raw) { const t = G.track; return t && t.n ? carLap({ tierV: Teams.TIER_V[0], skill: 1 }, t, referenceGrip(), raw) : 0; }
-    // Neutral wing. "medal" (TT, daily, records) is calibrated: gold 1.4-1.8 % under the AI pole everywhere, not
+    // Neutral wing. "medal" (TT, daily, records) is calibrated: gold 1.4-1.8 % under the AI pole everywhere (the pole less its qualifying Overtake pot, #14967: a Time Trial has none), not
     // 3-7 % (decision C, audit 73); x0.9915 keeps that gap now the AI takes paceTrim (#5686, Bryce 2026-11-20 (b)).
     // Pit loss and the replay scale keep QUALI_TRIM.
     function referencePole(kind) { return kind === "medal" ? 0.9915 * topLap(false) : QUALI_TRIM * topLap(true); }

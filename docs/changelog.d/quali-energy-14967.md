@@ -1,1 +1,1 @@
-Fixed: Qualifying and Time Trial now hand you the car with the battery it was dropped in with (the run-up used to spend about half of it), and simulated qualifying rivals now use the same Overtake allowance you get. Time Trial medal times are a little quicker to match (#14967).
+Fixed: Qualifying and Time Trial now hand you the car with the battery it was dropped in with (the run-up used to spend about half of it), and simulated qualifying rivals now use the same Overtake allowance you get. Time Trial medal times move slightly with it, by circuit (#14967).
