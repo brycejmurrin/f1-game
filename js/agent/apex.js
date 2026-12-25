@@ -1095,6 +1095,13 @@ const api = {
     const { targets, biggest, ...c } = gfx.texCensus();   // no targets/biggest: the bridge reply stays small
     return { ...c, scope: gfx.memScope() };
   },
+  // Snow visuals A/B (#15114): 0..1 pins flakes + ground cover and repaints the snow sky; null returns to the weather.
+  snowFx(k) {
+    if (typeof Snow === "undefined") return { ok: false, error: "snow visuals load with the race session: start a race first" };
+    const s = k === undefined ? Snow.state() : Snow.force(k);
+    if (k !== undefined) applyRaceSettings();
+    return { ok: true, ...s };
+  },
   matTex(v) {
     if (v !== undefined) {
       setLightTune("matTexMix", Math.max(0, Math.min(1, +v || 0)));
