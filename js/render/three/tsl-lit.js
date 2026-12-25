@@ -3008,7 +3008,7 @@
         off.assign(nL.mul(flutter).add(sway));
       });
       // PLAIN CROWD BOXES (stands.js CROWD_BOX: FABRIC + 0.4), instanced program only: they hop while frame.crowdExcite
-      // is up, still at 0. Phase = the seat's own tint (one value per box, so it never shears) + a slow ripple.
+      // is up, still at 0. Phase = the seat's own tint + a ripple slow enough that a box shears under 2 cm.
       if (crowdBox) If(mid.equal(7.0).and(mfr.greaterThan(0.37)), () => {
         const ph = dot(attribute("instanceTint", "vec3"), vec3(37.0, 59.0, 83.0)).add(p.x.mul(0.08)).add(p.z.mul(0.06));
         off.y.assign(abs(sin(U.time.mul(7.0).add(ph))).mul(0.35).mul(crowdUniforms().excite));

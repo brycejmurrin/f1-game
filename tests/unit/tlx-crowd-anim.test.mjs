@@ -22,13 +22,14 @@ for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js
 // The lit factory's TSL with each Fn's direct attribute reads and If gates recorded (an If body is built after its
 // declaration, so it carries the Fn it was declared in). Pass-through: the generated programs are unchanged.
 function spyTSL() {
-  const T = THREE.TSL, X = Object.assign({}, T), fns = [];
+  const T = THREE.TSL, X = Object.assign({}, T), fns = [], uniforms = [];
   let cur = null;
   const within = (body, scope) => (...a) => { const prev = cur; cur = scope; try { return body(...a); } finally { cur = prev; } };
   X.Fn = (body, ...rest) => { const f = { attrs: new Set(), gates: [] }; fns.push(f); return T.Fn(within(body, f), ...rest); };
   X.If = (cond, body) => { if (cur) cur.gates.push(cond); return T.If(cond, within(body, cur)); };
   X.attribute = (name, ...rest) => { if (cur) cur.attrs.add(name); return T.attribute(name, ...rest); };
-  return { TSL: X, fns };
+  X.uniform = (...a) => { const u = T.uniform(...a); uniforms.push(u); return u; };
+  return { TSL: X, fns, uniforms };
 }
 // A numeric reading of a gate node (the few node types the crowd gate uses); `mat` is the vertex's material id.
 const OPS = { "+": (a, b) => a + b, "-": (a, b) => a - b, "*": (a, b) => a * b, "/": (a, b) => a / b,
@@ -67,7 +68,7 @@ async function harness() {
     g.dispose();
     return out;
   };
-  return { lit, shaders, fns: spy.fns, dispose: () => renderer.dispose() };
+  return { lit, shaders, fns: spy.fns, uniforms: spy.uniforms, dispose: () => renderer.dispose() };
 }
 
 const OFF = [["plain", {}], ["instanced", { instanced: true }], ["chunked", { chunked: true }]];
@@ -124,7 +125,7 @@ test("plain crowd boxes: only the instanced program hops them, on their own code
   const h = await harness();
   const n0 = h.fns.length;
   const plain = h.lit.makeMaterial({}); h.shaders(plain);
-  const n1 = h.fns.length;
+  const n1 = h.fns.length, u1 = h.uniforms.length;
   const inst = h.lit.makeMaterial({ instanced: true }), s = h.shaders(inst);
   assert.notEqual(inst.positionNode, plain.positionNode);
   assert.equal(h.lit.makeMaterial({ instanced: true, finishX: true }).positionNode, inst.positionNode, "one instanced vertex node");
@@ -138,7 +139,9 @@ test("plain crowd boxes: only the instanced program hops them, on their own code
   for (const v of [7, 7.08, 7.34, 6.4, 8.4, 15.4]) assert.equal(gateAt(box[0], v), 0, `id ${v} stays put`);
   assert.ok(h.fns.slice(n1).some((f) => f.attrs.has("instanceTint") && f.gates.includes(box[0])), "one phase per box: its instance tint");
   assert.equal(s.key, "tlx-lit-instanced");
+  assert.equal(h.uniforms.length, u1 + 1, "the instanced material declares the excite uniform");
   h.lit.updateFrame({ time: 1, crowdExcite: 0.7 });
+  assert.equal(h.uniforms[u1].value, 0.7, "frame.crowdExcite drives the hop");
   h.dispose();
 });
 

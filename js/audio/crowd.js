@@ -515,7 +515,7 @@ var CrowdAudio = (function () {
     },
     after: {
       start() { try { ensureAttached(); } catch (e) { /* bed must not break the engine */ } },
-      stop() { try { silence(); standTrack = null; standN = 0; } catch (e) { /* */ } },   // the stands cache held the race's whole track into the menu
+      stop() { try { silence(); forget(heard); standTrack = null; standN = 0; } catch (e) { /* */ } },   // the stands cache held the race's whole track into the menu
       setEngine() { try { update(); } catch (e) { /* bed must not break the engine */ } },
       gridIdle() { try { silence(); forget(heard); } catch (e) { /* */ } },
       sfxEnabled(b) { if (!b) try { silence(); } catch (e) { /* */ } },

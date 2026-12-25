@@ -426,6 +426,19 @@ test("the AudioHost record's lowTier picks the cheer pool (#7407 item 1)", () =>
   assert.equal(CrowdAudio._cheerPool(), 4, "a desktop host gets the desktop pool");
 });
 
+test("a place taken while the engine is stopped (the pause card) is not cheered on resume", () => {
+  const { CrowdAudio, GameAudio, G, ctx } = boot({ player: { s: 100, rank: 9, finished: false } });
+  ctx.currentTime = 500;
+  CrowdAudio.update();
+  GameAudio.stopEngine();
+  G.player.rank = 2;
+  CrowdAudio.update();
+  assert.equal(CrowdAudio.inspect().swell, 0);
+  G.player.rank = 1;
+  CrowdAudio.update();
+  assert.ok(CrowdAudio.inspect().swell > 0, "the next place is");
+});
+
 test("setGridIdle and stopEngine silence the bed", () => {
   const { CrowdAudio, GameAudio, ctx } = boot();
   CrowdAudio.update();
