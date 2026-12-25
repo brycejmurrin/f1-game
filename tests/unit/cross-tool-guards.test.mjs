@@ -12,6 +12,7 @@ import { spawnSync, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -340,10 +341,9 @@ test("pre-push refuses a push over another author's fresh commits; own, old, fir
 test("pre-push lets several authors write the Codex admission ledger, still without rewrites or deletion", () => {
   const dir = mkTmpDir("prepush-ledger-");
   try {
-    const git = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", env: gitEnv() }).trim();
-    const commit = (msg, email = "me@t") => { execFileSync("git", ["commit", "-q", "--allow-empty", "-m", msg],
-      { cwd: dir, env: gitEnv({ GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_EMAIL: email }) }); return git("rev-parse", "HEAD"); };
-    git("init", "-q"); git("config", "core.logAllRefUpdates", "always"); git("config", "user.email", "me@t");
+    const git = initRepo(dir);
+    const commit = (msg, email = "t@t") => { git("commit", "-q", "--allow-empty", `--author=a <${email}>`, "-m", msg); return git("rev-parse", "HEAD"); };
+    git("config", "core.logAllRefUpdates", "always");
     const base = commit("mine"), theirs = commit("theirs", "other@t"), next = commit("mine again");
     git("checkout", "-q", "-b", "side", base); const rewrite = commit("rewrite");
     const push = (branch, lsha) => {
