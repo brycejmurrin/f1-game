@@ -91,6 +91,7 @@ test("post: a preview answer timeout settles false and keeps the worker (the no-
   await settle();
   const m = p.workers[0].posts.at(-1);
   assert.equal(m.type, "build");
+  assert.equal(m.festive, 2, "the FESTIVE LIGHTS ask crosses with the build (#15115)");
   p.workers[0].onmessage({ data: { type: "built", seq: m.seq, id: "monza", models: [] } });
   assert.equal((await built).type, "built");
 });

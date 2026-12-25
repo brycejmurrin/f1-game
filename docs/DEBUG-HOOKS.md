@@ -1115,7 +1115,7 @@ following `gfx.isMobile`; `false` unloads the arrays and frees the GPU memory.
 ### `festiveLights(mode?) → {mode, on, built}`
 Get/set **FESTIVE LIGHTS** (`"auto"` | `"on"` | `"off"`; the `festive` lighting knob, 0/1/2). `on` is what the
 NEXT track build will do: AUTO is on from 1 December to 6 January by the device's date and always off under
-automation (`navigator.webdriver`, a VM), so a test asks for `"on"`. `built` is what the current
+automation (`navigator.webdriver`, `__TEST_MODE`, a VM), so a test asks for `"on"`. `built` is what the current
 track carries (`{strings, bulbs, budget}`, or null). Module: `js/track/scenery/festive-lights.js`.
 ```js
 __apex.festiveLights("on");    // then load a track

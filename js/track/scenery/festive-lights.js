@@ -27,10 +27,10 @@ const SceneryFestive = (function () {
     const m = d.getMonth(), day = d.getDate();
     return m === 11 || (m === 0 && day <= 6);
   }
-  // A driven browser, a worker or a VM: AUTO stays dark there so no baseline moves in December.
+  // A driven browser, a worker, a VM or the test shell (__TEST_MODE): AUTO stays dark there so no baseline moves in December.
   function automated() {
     const nav = globalThis.navigator;
-    return !nav || !!nav.webdriver || !globalThis.window;
+    return !nav || !!nav.webdriver || !globalThis.window || !!globalThis.__TEST_MODE;
   }
   /** The setting: force() first, then the FESTIVE LIGHTS knob (0 AUTO, 1 ON, 2 OFF); "off" where there is no knob. */
   function mode() {
