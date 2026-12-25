@@ -39,6 +39,7 @@ const PhonePad = load("js/input/phone-pad.js", "PhonePad");
 // The real js/input/input.js in a VM — host() hands the linked phone to it (phone-pad.test.mjs's bootInput).
 function bootInput() {
   const listeners = {};
+  const clock = { t: 1000 };
   class FakeEvent { constructor(type, init) { this.type = type; Object.assign(this, init || {}); } }
   const el = () => ({
     addEventListener() {}, removeEventListener() {}, style: {}, dataset: {},
@@ -49,7 +50,7 @@ function bootInput() {
   });
   const sb = {
     Math, Object, Array, Number, isFinite, JSON, Map, Set, Date,
-    performance: { now: () => 0 },
+    performance: { now: () => clock.t },
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
     addEventListener: (t, f) => { (listeners[t] ||= []).push(f); },
     dispatchEvent: (e) => { for (const f of listeners[e.type] || []) f(e); return true; },
@@ -72,7 +73,7 @@ function bootInput() {
   const Input = vm.runInContext("Input", ctx);
   Input.init(el(), { onPause() {}, onPadLost() {} });
   Input.reset();
-  return Input;
+  return { Input, sb, clock };
 }
 
 const settle = async (n = 8) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
@@ -80,38 +81,81 @@ const settle = async (n = 8) => { for (let i = 0; i < n; i++) await new Promise(
 // host() is called by the pairing UI with NO deps, so its defaults read these globals. The wire is real
 // (NetTransport.loopback, NetHandshake.awaitOpen); the SDP codes and the room relay are not reachable offline.
 function standIns() {
-  const [padEnd, hostEnd] = RealTransport.loopback({ latencyMs: 1, rnd: RealTransport.seededRnd(13) });
-  padEnd.pump(0); hostEnd.pump(0);
+  const pairs = [];
+  const mint = () => {
+    const p = RealTransport.loopback({ latencyMs: 1, rnd: RealTransport.seededRnd(13 + pairs.length) });
+    p[0].pump(0); p[1].pump(0);
+    pairs.push(p);
+    return p;
+  };
+  mint();
   const room = { stopped: 0, onJoiner: null };
-  globalThis.NetTransport = { ...RealTransport, rtc: () => hostEnd, prefetchIce: async () => null };
+  globalThis.NetTransport = { ...RealTransport, rtc: () => (pairs.at(-1)[1].status === "closed" ? mint()[1] : pairs.at(-1)[1]), prefetchIce: async () => null };
   globalThis.NetHandshake = { ...RealHandshake,
     createInvite: async () => ({ ok: true, code: "OFFER" }), acceptAnswer: async () => ({ ok: true }) };
   globalThis.NetRendezvous = { usingPrivateRelay: () => false, makeCode: () => "ABC234", baseUrl: () => "https://relay.test/base",
-    hostRoom: async (o) => { room.onJoiner = o.onJoiner; return { ok: true, stop() { room.stopped++; } }; } };
-  return { padEnd, hostEnd, room };
+    hostRoom: async (o) => { room.onJoiner = o.onJoiner; room.stopped = 0; return { ok: true, stop() { room.stopped++; } }; } };
+  return {
+    get padEnd() { return pairs.at(-1)[0]; },
+    get hostEnd() { return pairs.at(-1)[1]; },
+    pairs, room,
+    drop(why = "failed") {
+      const [padEnd, hostEnd] = pairs.at(-1);
+      padEnd.status = hostEnd.status = "closed";
+      hostEnd._emit("close", why); padEnd._emit("close", why);
+    },
+  };
 }
 
 function desktop() {
+  const boot = bootInput();
+  globalThis.Input = boot.Input;
+  const ceremony = { drives: false, skips: 0, playerDrives() { return this.drives; }, skip() { this.skips++; return true; } };
+  boot.sb.UiLayers = { inRace: () => false, navOpen: () => false, top: () => null };
+  boot.sb.RaceCeremony = { get: () => ceremony };
+  const clock = boot.clock;
   const dom = makeDom();
   const CAMS = [{ id: "chase" }, { id: "cockpit" }, { id: "helmet" }];
   const cams = [], said = [];
   let saved = 0;
   const G = { state: "menu", paused: false, player: null, camMode: 0, $: (id) => dom.byId(id),
     announce: (text, _s, kind) => said.push({ text, kind }),
+    recordControls: () => ({ gearsManual: true, autoThrottle: false }),
+    aeroZones: [1], dashKph: (v) => v, cars: [], cautionLevel: () => 0, lapsTarget: 5,
+    raceAeroMode: "manual", timeTrial: false, session: "race", practice: false,
     setCamMode(i, o = {}) {
       cams.push({ i, owner: o.owner || null, release: !!o.release, persist: o.persist });
       G.camMode = o.release ? saved : i;
       if (!o.owner && o.persist !== false) saved = i;
     } };
-  const ctx = vm.createContext({ G, PhonePad, document: dom.document, URL, PhysicsConsts: { MAX_RPM: 12000, IDLE_RPM: 4000 },
+  const ctx = vm.createContext({ G, PhonePad, Input: boot.Input, RaceCeremony: boot.sb.RaceCeremony,
+    document: dom.document, URL, PhysicsConsts: { MAX_RPM: 12000, IDLE_RPM: 4000 },
     CamModes: { CAM_MODES: CAMS }, LobbyCodes: { paintQr() {} } });
   const UI = vm.runInContext(read("js/net/phone-pairing-ui.js") + ";PhonePairingUI", ctx, { filename: absSrc("js/net/phone-pairing-ui.js") });
   const ui = UI.create(G, () => {}, () => false);
-  return { G, ui, dom, cams, said, helmet: CAMS.findIndex((c) => c.id === "helmet") };
+  return { G, ui, UI, dom, cams, said, ceremony, Input: boot.Input, clock, helmet: CAMS.findIndex((c) => c.id === "helmet") };
+}
+
+function recoveryBits(dom) {
+  const box = dom.byId("pm-phonepad-box");
+  const note = box.children.find((c) => c.getAttribute("role") === "status");
+  const neu = box.children.find((c) => c.textContent === "MAKE NEW CODE");
+  return { note, neu };
+}
+
+async function linkPhone(d, wire, peerId) {
+  d.ui.start();
+  await settle();
+  const session = PhonePad.padSession(wire.padEnd, { roll: () => 0, thr: () => 0, brk: () => 0, held: () => 0 },
+    { heartbeat: false, peerId });
+  await wire.room.onJoiner(null, "ANSWER");
+  await settle();
+  session.pump(); wire.hostEnd.pump(1e6); wire.padEnd.pump(1e6);
+  await settle();
+  return session;
 }
 
 test("PhonePairingUI on the real PhonePad.host: a linked phone is announced and borrows the helmet cam; a dropped one gives it back", async () => {
-  globalThis.Input = bootInput();
   const wire = standIns();
   const d = desktop();
   const btn = d.dom.byId("pm-phonepad");
@@ -155,4 +199,68 @@ test("PhonePairingUI on the real PhonePad.host: a linked phone is announced and 
     "the helmet cam is released by the owner that borrowed it");
   assert.equal(d.ui.active(), false);
   assert.equal(globalThis.Input.remoteActive(), false, "the desktop no longer reads the phone");
+});
+
+const cooldownPlayer = { gear: 3, speed: 40, rpm: 6000, lap: 1, rank: 1, energy: 0.5, team: null, lastLap: 0,
+  aeroX: 0, boostOn: false, otT: 0, otArmed: false, otOn: false, retired: false };
+
+test("#14885 A: results with playerDrives() keeps the phone on drive; GAS reaches the car; PAUSE skips", async () => {
+  const wire = standIns();
+  const d = desktop();
+  const src = { roll: () => 0, thr: () => 0, brk: () => 0, held: () => 0 };
+  d.ui.start();
+  await settle();
+  const session = PhonePad.padSession(wire.padEnd, src, { heartbeat: false });
+  await wire.room.onJoiner(null, "ANSWER");
+  await settle();
+  const pump = () => { d.clock.t += 20; session.pump(); wire.hostEnd.pump(d.clock.t); wire.padEnd.pump(d.clock.t); };
+  pump(); await settle();
+
+  d.G.player = cooldownPlayer;
+  d.G.state = "results";
+  d.ceremony.drives = true;
+  assert.equal(d.Input.remoteControlContext(), "drive", "cooldown: Input reports drive");
+  assert.equal(d.UI.dash(d.G).surface, "drive", "cooldown: dash reports drive");
+  for (let i = 0; i < 6; i++) pump();
+  await new Promise((r) => setTimeout(r, 80));   // host() pumps on a 50 ms timer when rAF is absent
+  src.thr = () => 1;
+  session.sample(true);
+  pump();
+  await new Promise((r) => setTimeout(r, 80));
+  pump();
+  assert.equal(d.Input.throttle(), true, "cooldown: a phone GAS sample reaches the car");
+  d.Input.remoteEvent("pause");
+  assert.equal(d.ceremony.skips, 1, "cooldown: PAUSE on the drive wheel skips");
+
+  src.thr = () => 0;
+  session.sample(true);
+  pump();
+  d.ceremony.drives = false;
+  assert.equal(d.Input.remoteControlContext(), "menu", "results without drive: menu");
+  assert.equal(d.UI.dash(d.G).surface, "menu", "results without drive: dash is menu");
+  session.close();
+});
+
+test("#14885 B: after the first link and a re-link the pairing note is empty and MAKE NEW CODE is hidden", async () => {
+  const wire = standIns();
+  const d = desktop();
+  const peerId = PhonePadCodec.makePeerId();
+  const session = await linkPhone(d, wire, peerId);
+  const { note, neu } = recoveryBits(d.dom);
+  assert.ok(note && neu, "the pairing panel mounted the recovery note and MAKE NEW CODE");
+  assert.equal(note.textContent, "", "first link: the recovery note is empty");
+  assert.equal(neu.hidden, true, "first link: MAKE NEW CODE is hidden");
+
+  wire.drop("failed");
+  await settle();
+  assert.equal(d.ui.active(), true, "a wire drop re-hosts the same code");
+  const again = PhonePad.padSession(wire.padEnd, { roll: () => 0, thr: () => 0, brk: () => 0, held: () => 0 },
+    { heartbeat: false, peerId });
+  await wire.room.onJoiner(null, "ANSWER-2");
+  await settle();
+  again.pump(); wire.hostEnd.pump(1e6); wire.padEnd.pump(1e6);
+  await settle();
+  assert.equal(note.textContent, "", "re-link: the recovery note is empty");
+  assert.equal(neu.hidden, true, "re-link: MAKE NEW CODE is hidden");
+  again.close();
 });

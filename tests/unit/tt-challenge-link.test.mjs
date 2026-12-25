@@ -37,10 +37,10 @@ function profile(opts = {}) {
   vm.runInContext(read("js/car/ghost-share.js"), ctx, { filename: absSrc("js/car/ghost-share.js") });
   ensureGameModes(ctx);
   vm.runInContext(read("js/ui/deep-link.js").replace(/^const DeepLink\b/m, "var DeepLink"), ctx, { filename: absSrc("js/ui/deep-link.js") });
-  const calls = { stop: 0, select: [], restore: 0, open: 0, reset: 0 };
+  const calls = { stop: 0, select: [], mode: [], restore: 0, open: 0, reset: 0 };
   const G = {
     flow: "title", session: "none", trackIdx: 0, raceWeather: "dry", raceTimeOfDay: "default",
-    daily: { stop() { calls.stop++; }, select(day) { calls.select.push(day); } },
+    daily: { stop() { calls.stop++; }, select(day, mode) { calls.select.push(day); calls.mode.push(mode); } },
     resetRaceDraft() { calls.reset++; },
   };
   const hooks = { today: "2026-11-26", restoreFreePlay() { calls.restore++; }, open() { calls.open++; } };
@@ -88,6 +88,59 @@ test("a challenge from today's Daily stays on the Daily's own plan", async () =>
   assert.equal(p.G.raceWeather, "dry", "the Daily pins its own weather");
 });
 
+test("a Daily ghost link restages the class its lap was set in; a link without one opens the standard Daily (#14888)", async () => {
+  const day = "2026-11-26";
+  for (const [cls, want] of [["open", "open"], ["standard", "standard"], [undefined, undefined], ["lava", undefined], [{ a: 1 }, undefined]]) {
+    const shared = await profile({ plain: true }).GhostShare.encode(lap, { track: "monza", day, class: cls, cond: COND });
+    assert.equal(shared.ok, true);
+    const p = profile({ plain: true });
+    const res = await p.DeepLink.openChallenge(shared.url, p.G, p.hooks);
+    assert.equal(res.ok, true, String(cls)); assert.equal(res.daily, true);
+    assert.deepEqual([p.calls.select, p.calls.mode], [[day], [want]], String(cls));
+  }
+  // An older build's envelope has no class field at all, and the class stays outside `h`: both still verify.
+  const shared = await profile({ plain: true }).GhostShare.encode(lap, { track: "monza", day, class: "open" });
+  const env = JSON.parse(Buffer.from(shared.code.split(".")[2], "base64url").toString());
+  delete env.class;
+  const p = profile({ plain: true });
+  const res = await p.DeepLink.openChallenge(JSON.stringify(env), p.G, p.hooks);
+  assert.equal(res.ok, true);
+  assert.deepEqual(p.calls.mode, [undefined], "DailyChallenge.select defaults to standard");
+});
+
+// The real RaceSettings on a profile's page: stage() is what opening RACE SETTINGS does to the draft.
+function raceSettings(p, over) {
+  vm.runInContext(read("js/race/race-settings.js").replace(/^const RaceSettings\b/m, "var RaceSettings"), p.ctx, { filename: absSrc("js/race/race-settings.js") });
+  const G = { flow: "gp", session: "tt", trackIdx: 1, season: null, daily: null, netLobby: { roomChanged() {} },
+    raceLaps: 4, raceWeather: "rain", raceTimeOfDay: "night", raceChangeable: false, store: { get: (_k, d) => d, set() { return true; } },
+    $: () => null, GAME_LAPS: 3, TT_LAPS: 4, scheduleFlybyTrack() {}, buildSelect() {}, els: {}, ...over };
+  const rs = p.ctx.RaceSettings.create(G, { Tracks: { LIST: [{ id: "spa", gpLaps: 44 }, { id: "monza", gpLaps: 53 }] },
+    SettingRow: { paint() {}, disable() {}, wire() {} }, SeasonCal: { formatLaps: (n) => n } });
+  const stage = () => { rs.resetDraft(); try { rs.openRaceSettings("select"); } catch (_) { /* inert sheet: stageDraft ran first */ } };
+  return { G, stage };
+}
+
+test("a Daily link's conditions never reach a later free time trial on that circuit (#14888)", async () => {
+  const day = "2026-11-26";
+  const shared = await profile().GhostShare.encode(lap, { track: "monza", day, cond: COND });
+  const plan = { day, weather: "wet", tod: "dawn", class: "standard" };
+  for (const via of ["link, settings opened", "link, left from the picker", "guest already in, settings opened"]) {
+    const p = profile();
+    if (via.startsWith("link")) assert.equal((await p.DeepLink.openChallenge(shared.url, p.G, p.hooks)).daily, true);
+    else assert.equal(p.GhostShare.installGuest(await p.GhostShare.decode(shared.code)), true);
+    let active = plan;
+    const { G, stage } = raceSettings(p, { daily: { current: () => active } });
+    if (via.endsWith("settings opened")) {
+      stage();
+      assert.deepEqual([G.raceWeather, G.raceTimeOfDay], ["wet", "dawn"], via + ": the Daily's own plan wins");
+    }
+    active = null;   // back to the title: the Daily is stopped
+    stage();
+    assert.deepEqual([G.raceWeather, G.raceTimeOfDay], ["dry", "default"], via);
+    assert.equal(p.GhostShare.hasGuest("monza"), true, via + ": the rival stays");
+  }
+});
+
 test("RACE SETTINGS stages a TT draft in the link's conditions once, else the defaults", async () => {
   const shared = await profile().GhostShare.encode(lap, { track: "monza", cond: COND });
   for (const [guestTrack, want] of [["monza", ["fog", "dusk"]], [null, ["dry", "default"]], ["spa", ["dry", "default"]]]) {
@@ -96,13 +149,7 @@ test("RACE SETTINGS stages a TT draft in the link's conditions once, else the de
       const d = await p.GhostShare.decode(shared.code);
       assert.equal(p.GhostShare.installGuest({ ...d, track: guestTrack }), true);
     }
-    vm.runInContext(read("js/race/race-settings.js").replace(/^const RaceSettings\b/m, "var RaceSettings"), p.ctx, { filename: absSrc("js/race/race-settings.js") });
-    const G = { flow: "gp", session: "tt", trackIdx: 1, season: null, daily: null, netLobby: { roomChanged() {} },
-      raceLaps: 4, raceWeather: "rain", raceTimeOfDay: "night", raceChangeable: false, store: { get: (_k, d) => d, set() { return true; } },
-      $: () => null, GAME_LAPS: 3, TT_LAPS: 4, scheduleFlybyTrack() {}, buildSelect() {}, els: {} };
-    const rs = p.ctx.RaceSettings.create(G, { Tracks: { LIST: [{ id: "spa", gpLaps: 44 }, { id: "monza", gpLaps: 53 }] },
-      SettingRow: { paint() {}, disable() {}, wire() {} }, SeasonCal: { formatLaps: (n) => n } });
-    const stage = () => { rs.resetDraft(); try { rs.openRaceSettings("select"); } catch (_) { /* inert sheet: stageDraft ran first */ } };
+    const { G, stage } = raceSettings(p);
     stage();
     assert.deepEqual([G.raceWeather, G.raceTimeOfDay], want, String(guestTrack));
     // The guest stays the rival, but a later draft on that circuit is the player's own again (review F1).

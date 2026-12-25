@@ -110,7 +110,8 @@ const LookAvail = (function () {
      look must keep loading — but the fold marks them unavailable with a
      reason. EVERY CHECK LIVES HERE, pure over (look, env), so one unit test
      pins them. FIT mirrors the shipped CSS numbers each check reads:
-       cap        the sheet's --sheet-w (card width at WIDTH 100 %)
+       cap        the sheet's --sheet-w (card width at WIDTH 100 %) on a phone;
+                  capOf(id, env) answers for the window's own tier
        compactAt  the sheet's --compact-at (js/ui/sheet-shape.js density)
        pairAt     CAREER's --pair-at (two columns once the sheet is that wide)
        twoColAt   RACE SETTINGS' @container sheet (min-width: 500px) */
@@ -122,6 +123,27 @@ const LookAvail = (function () {
     garage: Object.freeze({ compactAt: 480 }),                              // css/carsetup.css #cs-inner
     popups: Object.freeze({ cap: 760, compactAt: 380 }),                    // css/dialogs.css #standings; @property default
   });
+  /* The desktop tiers of `cap` (#14954): [min raw viewport width, cap, the rule's own gutter].
+     select: css/select.css #sel-inner; popups: css/dialogs.css #results/#standings;
+     the caps are --menu-fit-sheet / --menu-fit-sheet-wide (css/tokens.css). */
+  const TIERS = Object.freeze({
+    select: Object.freeze([[2400, 1360, 80], [1680, 1180, 64]]),
+    popups: Object.freeze([[2400, 1360, 96], [1680, 1180, 80]]),
+  });
+  /** The card width at WIDTH 100 % in THIS window: the phone `cap`, or the tier the CSS picks. */
+  function capOf(id, e) {
+    const f = FIT[id];
+    if (!f || !f.cap) return 0;
+    if (!e || !(e.vw > 0)) return f.cap;
+    if (id === "datahub") {
+      // css/data.css --dh-card-w: body wide (--wide-at 620) + normal density (--compact-at 600), own px.
+      if (e.vw / e.z < 620 || e.vh / e.z < 600) return f.cap;
+      if (e.vw >= 1600) return 1080;
+      return e.fine || e.vh >= 600 ? 920 : f.cap;
+    }
+    for (const [at, cap, gut] of TIERS[id] || []) if (e.vw >= at) return Math.min(cap, e.vw - gut);
+    return f.cap;
+  }
   const GUT = 24;   // the screen's own gutters, both edges together (CSS px)
   /** The viewport in sheet units: w / h divided by UI SIZE, less the gutters;
       shortLandscape is css/dialogs.css's raw `(orientation: landscape) and (max-height: 500px)`;
@@ -131,7 +153,7 @@ const LookAvail = (function () {
       css/overlays.css and css/career.css). */
   function env(vw, vh, scale, finePointer = false) {
     const z = scale > 0 ? scale : 1;
-    return { w: (vw - GUT) / z, h: (vh - GUT) / z, shortLandscape: vw > vh && vh <= 500, phone: !finePointer && Math.min(vw, vh) < 600 };
+    return { vw, vh, z, fine: !!finePointer, w: (vw - GUT) / z, h: (vh - GUT) / z, shortLandscape: vw > vh && vh <= 500, phone: !finePointer && Math.min(vw, vh) < 600 };
   }
   const PHONE_KEEPS = "A phone-sized window keeps the compact layout.";
   /* #5580 / #5632: a short touch landscape window holds the CAREER hub (css/overlays.css) and RACE SETTINGS
@@ -145,7 +167,7 @@ const LookAvail = (function () {
     if (look.density === "tight") return true;
     return e.h < f.compactAt;
   }
-  const cardW = (id, look, e) => Math.min(e.w, FIT[id].cap * ((look.w || 100) / 100));
+  const cardW = (id, look, e) => Math.min(e.w, capOf(id, e) * ((look.w || 100) / 100));
   function careerAutoPairs(look, e) {
     return !compactNow("career", look, e) && cardW("career", look, e) >= FIT.career.pairAt;
   }
@@ -184,7 +206,7 @@ const LookAvail = (function () {
   function whyKnob(id, k, look, e) {
     if (id === "career" && (k === "split" || k === "side") && !careerPairs(look, e))
       return { off: true, text: "Applies to the SPLIT layout only (COLUMNS)." };
-    if (k === "w" && FIT[id] && FIT[id].cap && FIT[id].cap >= e.w)
+    if (k === "w" && capOf(id, e) > 0 && capOf(id, e) >= e.w)
       return { off: false, text: id === "popups"
         // POPUPS spans caps from 620 (duel picker) to 1100 (circuit details): only most of them fill.
         ? "Above 100% changes little here: most pop-ups already fill the screen width."
@@ -277,6 +299,6 @@ const LookAvail = (function () {
     ScreenLooks.refreshAvail(true);
   }
 
-  return Object.freeze({ FIT, env, why, whyKnob, liveEnv, paintWhy, STAND_INS, wire });
+  return Object.freeze({ FIT, capOf, env, why, whyKnob, liveEnv, paintWhy, STAND_INS, wire });
 })();
 LookAvail.wire();

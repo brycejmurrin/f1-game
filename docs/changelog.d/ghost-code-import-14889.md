@@ -1,0 +1,1 @@
+Fixed: SETTINGS › FILES now imports a pasted APXG1 ghost code, ghost link or downloaded ghost file, stages the time trial with that rival, and refuses the paste during a race so you can import it from the title (#14889).

@@ -27,6 +27,8 @@ import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { createRequire } from "node:module";
+const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 // `const X = (function…` lands in the VM's lexical scope; as `var` it lands on the sandbox.
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 const run = (sb, p) => vm.runInNewContext(src(p), sb, { filename: absSrc(p) });
@@ -69,7 +71,7 @@ const hubCareer = () => ({
 const hubState = (over = {}) => ({
   money: 5000, rep: 40, round: 2, rounds: 24, sponsor: null,
   facility: 0, facilityCost: 1200, facilityDiscount: 0,
-  budgetCost: 900, budgetLvl: 0, budget: 1170, dnfs: 0, hire: null, offers: 0, ...over,
+  budgetCost: 900, budgetLvl: 0, budget: 1170, budgetNext: 1346, dnfs: 0, hire: null, offers: 0, ...over,
 });
 
 function careerStub(career, state) {
@@ -89,6 +91,7 @@ function careerStub(career, state) {
     objective: () => ({ type: "mate" }), objectiveLabel: () => "Beat your team-mate",
     objectiveChoices: () => [{ type: "mate", label: "Beat your team-mate" }], objectivePick: () => 0,
     objectiveLocked: () => false, chooseObjective: () => true,
+    partsCount: () => ({ owned: 27, total: 224 }),
     budget: () => 1170, marketValue: () => 40, driverStandings: () => [], offerBar: (t) => 92 - t * 18,
     goalLabel: (g) => (g ? `Take the team to P${g.value} or better in the constructors'` : ""),
     goalNow: () => "P7", goalOnTrack: () => false,
@@ -149,7 +152,7 @@ test("#5065 career hub: each priced upgrade shows its cost on the line the compa
   assert.equal($("cr-facility").querySelector(".cr-record-cta").textContent,
     "COST 1,200 cr  ·  LEVEL 0 → 1  ·  −5% RESEARCH");
   assert.equal($("cr-budget").querySelector(".cr-record-cta").textContent,
-    "COST 900 cr  ·  LEVEL 0 → 1  ·  CAP 1,170 cr");
+    "COST 900 cr  ·  LEVEL 0 → 1  ·  CAP 1,170 → 1,346 cr");
 });
 
 test("#5065 career hub: the cost still leads when the card is greyed out with a shortfall", () => {
@@ -158,7 +161,46 @@ test("#5065 career hub: the cost still leads when the card is greyed out with a 
   assert.equal($("cr-facility").querySelector(".cr-record-cta").textContent,
     "COST 1,200 cr  ·  LEVEL 0 → 1  ·  −5% RESEARCH  ·  SHORT 400 cr");
   assert.equal($("cr-budget").querySelector(".cr-record-cta").textContent,
-    "COST 900 cr  ·  LEVEL 0 → 1  ·  CAP 1,170 cr  ·  SHORT 100 cr");
+    "COST 900 cr  ·  LEVEL 0 → 1  ·  CAP 1,170 → 1,346 cr  ·  SHORT 100 cr");
+});
+
+test("#14941 career hub: with EXTRA FUNDS UNLIMITED on, the upgrade cards quote FREE, not a price", () => {
+  const { ui, $ } = loadCareerUi(hubState({ money: 0 }), { career: { free: true } });
+  ui.openHub();
+  for (const id of ["cr-facility", "cr-budget"]) {
+    const card = $(id), text = card.querySelector(".cr-record-line").textContent + " | " + card.querySelector(".cr-record-cta").textContent;
+    assert.equal(text.split("  ·  LEVEL")[0].split(" · ").slice(1).join(" · "), "FREE | COST FREE", id + " still quotes a price");
+    assert.equal(text.includes("SHORT"), false, id);
+    assert.equal(card.disabled, false, id);
+  }
+});
+
+test("#14941 career hub: Parts owned counts what this team can fit over what it can get", () => {
+  const { ui, $ } = loadCareerUi();
+  ui.openHub();
+  const rows = $("cr-left").querySelectorAll(".cr-row").filter((r) => r.querySelector(".cr-row-k").textContent === "Parts owned");
+  assert.equal(rows[rows.length - 1].querySelector(".cr-row-v").textContent, "27 of 224");
+});
+
+test("#14941 Career: a new career's owned list has no duplicates, and the parts count survives a reload", async () => {
+  const g = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { Career, Parts, Teams } = vm.runInContext("({ Career, Parts, Teams })", g.ctx);
+    g.apex.career({ flavour: "myteam", seed: 42 });
+    const c = Career.data(), before = JSON.stringify(Career.partsCount());
+    assert.equal(new Set(c.owned).size, c.owned.length, "ownedOf kept duplicates: " + c.owned.join(","));
+    const st = Career.state();
+    assert.ok(st.budgetNext > st.budget, "state() quotes the cap the next rung buys");
+    const team = Teams.byId(c.team);
+    let free = 0, total = 0;
+    for (const cat of Parts.CATALOG) for (const o of cat.options) if (Parts.isOptionAvailable(o, team)) { total++; if (!o.cost) free++; }
+    const n = Career.partsCount();
+    assert.equal(n.total, total, "the total is what this team can get, not the whole catalog");
+    assert.ok(n.owned >= free && n.owned > c.owned.length && n.owned <= n.total, "free parts count as owned: " + before);
+    Career.load();
+    assert.equal(JSON.stringify(Career.partsCount()), before, "the count changed across Career.load()");
+    assert.equal(Career.data().owned.length, c.owned.length, "load dropped entries the start had stored");
+  } finally { g.close(); }
 });
 
 for (const id of ["cr-grant", "cr-freemoney"]) {

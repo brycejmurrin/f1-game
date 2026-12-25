@@ -50,21 +50,27 @@ const SelectDaily = Object.freeze((function () {
       return;
     }
     bar.querySelector("#sel-steward")?.remove();
-    const s = StewardDaily.create(daily.game()), p = s.plan(), t = s.today(), left = s.left();
+    const s = StewardDaily.create(daily.game());
     const b = document.createElement("button");
     b.type = "button";
     b.className = "sel-chip";
     b.id = "sel-steward";
-    const stars = StewardDaily.starLine(t.best);
-    const name = "BEAT THE STEWARD · " + p.label + " · " + stars + " · ";
-    b.textContent = name + (left > 0 ? left + "/" + StewardDaily.MAX_ATTEMPTS + " LEFT" : "DONE");
-    const spoken = "Beat the Steward, today's scenario #" + p.n + " · " + p.label + " · best " + t.best
-      + " of 3 stars · " + left + " of " + StewardDaily.MAX_ATTEMPTS + " attempts left";
-    b.setAttribute("aria-label", spoken);
-    b.title = p.goal + " — scored in stars against the drill's fixed targets, " + StewardDaily.MAX_ATTEMPTS + " attempts a day (" + p.day + ", local date)";
+    const paintStewardChip = (btn) => {
+      const p = s.plan(), t = s.today(), left = s.left(), stars = StewardDaily.starLine(t.best);
+      const name = "BEAT THE STEWARD · " + p.label + " · " + stars + " · ";
+      btn.textContent = name + (left > 0 ? left + "/" + StewardDaily.MAX_ATTEMPTS + " LEFT" : "DONE");
+      const spoken = "Beat the Steward, today's scenario #" + p.n + " · " + p.label + " · best " + t.best
+        + " of 3 stars · " + left + " of " + StewardDaily.MAX_ATTEMPTS + " attempts left";
+      btn.setAttribute("aria-label", spoken);
+      btn.title = p.goal + " — scored in stars against the drill's fixed targets, " + StewardDaily.MAX_ATTEMPTS + " attempts a day (" + p.day + ", local date)";
+      btn.dataset.stewardDay = p.day;
+      return { name, spoken };
+    };
+    let chip = paintStewardChip(b);
     b.onclick = async (e) => {
       e.stopPropagation();
-      if (s.left() <= 0) return shareResult(b, s.shareText(), name, spoken);   // done (read now, not at mount): the chip shares the result line
+      if (b.dataset.stewardDay !== s.plan().day) { chip = paintStewardChip(b); return; }   // midnight while the picker stays open (#14883)
+      if (s.left() <= 0) return shareResult(b, s.shareText(), chip.name, chip.spoken);   // done (read now, not at mount): the chip shares the result line
       b.disabled = true;
       try { await s.launch(); } finally { b.disabled = false; }
     };

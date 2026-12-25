@@ -17,7 +17,8 @@
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>] [--account <key>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
 //   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, D-081)
-//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json] [--verbose]   (resolve at send time;
+//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--sessions <list_sessions page>] [--json] [--verbose]   (resolve at send time;
+//     a block 24 h old or a Board `DEAD <session>` line warns; --sessions refuses an archived target; an unknown --flag is usage, #15015;
 //     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names; none: the env picks it and an `account:` line after the message names it, #13549)
 //   node tools/ci/brief.mjs handover [--poll-only <n,n>] [--out <file>, default scratch/sentinel/handover.txt]   (a rotating
 //     sentinel's subscription list: the newest #1780 ```sentinel block minus the poll-only PRs, #13081 A-R9 / #13080 B-R6)
@@ -162,7 +163,7 @@ import { closingIssues, getAll } from "./lib/gh-rows.mjs";
 import { claimState } from "./open-pr.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel } from "./pr-line.mjs";
-import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, pickAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed } from "./lib/roles.mjs";
+import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, pickAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed, isArchived, STALE_BLOCK_HOURS, blockAgeHours } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -172,9 +173,9 @@ import { dependsOnIn } from "./ready-sweep.mjs";
 import { handoffLease } from "./lib/lease.mjs";
 import { trainManifest } from "./merge-train.mjs";
 import { zeroTurn } from "./child-health.mjs";
-import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
+import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP, openBatchCount as countOpenBatches } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--no-state] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] [--verbose] | handover [--poll-only <n,n>] [--out <file>]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--no-state] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--sessions <file>] [--json] [--verbose] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -1545,6 +1546,24 @@ export function resolveRecipient(to, blocks, { backup = false } = {}) {
   return { session: to, why: to === newest?.session ? `the newest orchestrator (${where})` : "not an orchestrator in the block chain: sent as given" };
 }
 
+/** #15015 m2: why a resolved `send` target may be a dead seat, one line each: the block that names it is
+ *  STALE_BLOCK_HOURS old or more (newestBlock compares `at:` only), or a Board comment carries a `DEAD <session>` line
+ *  (child-health's) for it. Empty when neither. Pure. */
+export function sendWarnings(session, blocks, texts, now = Date.now()) {
+  const out = [];
+  const key = (id) => String(id || "").replace(/^(?:session|cse)_/, "");
+  const block = newestBlock((blocks || []).filter((b) => [b.session, b.sentinel, b.shepherd, b.anchor, b.anchorBackup].some((x) => x && key(x) === key(session))));
+  const age = block ? blockAgeHours(block, now) : null;
+  if (age != null && age >= STALE_BLOCK_HOURS) out.push(`warning: the block naming ${session} is ${age} h old (at ${block.at}; ${STALE_BLOCK_HOURS} h or more reads as a seat that left no successor): check it with get_session, or pass --sessions <list_sessions page>, before trusting the send`);
+  const dead = (texts || []).some((t) => String(t || "").split("\n").some((l) => { const m = /^\s*(?:[-*]\s+)?`?DEAD\s+((?:session|cse)_[A-Za-z0-9]+)/.exec(l); return m && key(m[1]) === key(session); }));
+  if (dead) out.push(`warning: #${ORCH_ISSUE} holds a \`DEAD ${session}\` line: that seat was reported dead; check it with get_session before trusting the send`);
+  return out;
+}
+/** The flags `send` takes; any other `--word` token is usage, not message text (#15015 m2: `--sessions f.json` was
+ *  appended to the message body). */
+const SEND_VALUED = Object.freeze(["--blocks", "--account", "--sessions"]);
+const SEND_BOOLS = Object.freeze(["--json", "--backup", "--verbose"]);
+
 /** Retro R10 A4 (#13426): 6 of 6 workers at 18–19Z on 2026-12-17 got `no-orchestrator` ("not a complete orchestrator
  *  record") from `send orchestrator` and improvised a raw send_message. The one fallback: the newest Claude block of this
  *  scope that names a session and a timestamp, complete or not (by a Board login). null when none does. Pure. */
@@ -1704,9 +1723,11 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     return 0;
   }
   if (cmd === "send") {
-    const bf = flag(rest, "--blocks"), account = flag(rest, "--account") || "";
-    const valued = ["--blocks", "--account"];
-    const words = rest.filter((a, i) => a !== "--json" && a !== "--backup" && a !== "--verbose" && !valued.includes(a) && !valued.includes(rest[i - 1]));
+    const bf = flag(rest, "--blocks"), account = flag(rest, "--account") || "", sf = flag(rest, "--sessions");
+    const words = rest.filter((a, i) => !SEND_BOOLS.includes(a) && !SEND_VALUED.includes(a) && !SEND_VALUED.includes(rest[i - 1]));
+    const unknown = words.find((a) => /^--[a-z][\w-]*$/i.test(a));
+    if (unknown) { log(`= brief usage — send: unknown flag ${unknown} (takes ${[...SEND_VALUED.map((f) => `${f} <v>`), ...SEND_BOOLS].join(", ")}); nothing resolved\n${USAGE}`); return 2; }
+    if (rest.at(-1) === "--sessions" || (sf && SEND_BOOLS.concat(SEND_VALUED).includes(sf))) { log(`= brief usage — send: --sessions needs a saved list_sessions page\n${USAGE}`); return 2; }
     const [to, ...msg] = words;
     const message = msg.join(" ").trim();
     if (!to || !message) { log(USAGE); return 2; }
@@ -1719,11 +1740,25 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     let res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
     if (res.code === "no-orchestrator") res = fallbackOrchestrator(board.texts, board.authors, scope) || res;
     if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(false); return res.code === "usage" ? 2 : 1; }
-    if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
+    // #15015 m2: a target the saved pages read archived refuses messages; an old block or a DEAD line only warns.
+    if (sf) {
+      let sessions;
+      try { sessions = readSessionsText(read(sf)); } catch (e) { log(`= brief cannot-judge — ${sf}: ${e.message}`); return 3; }
+      const key = (id) => String(id || "").replace(/^(?:session|cse)_/, "");
+      const row = sessions.find((x) => x?.id && key(x.id) === key(res.session));
+      if (isArchived(row)) {
+        log(`= brief archived-target — ${res.session} (${res.why}) is archived on ${sf}: it refuses messages, nothing to send; the seat has no live successor on #${ORCH_ISSUE} (a worker: note it on your PR and carry on; an orchestrator: post your block first)`);
+        notes(false);
+        return 1;
+      }
+    }
+    const warns = sendWarnings(res.session, blocks, board.texts, now());
+    if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); warns.forEach((w) => log(w)); return 0; }
     log(res.session);
     log(`= brief send ${res.session} — ${res.why} [source: ${res.source || "board"}]; call send_message {session_id: "${res.session}"} with the message below`);
     log(message);
     if (accountNote(scope)) log(accountNote(scope));
+    warns.forEach((w) => log(w));
     notes();
     // Retro #11889 T1: callers pipe this to `tail -3`; the notes above used to bury the id, so the id closes the output.
     log(`NEXT: send_message {session_id: "${res.session}"}`);
@@ -1928,17 +1963,9 @@ export function handoverList(sentinel, pollOnly = []) {
   return { entries, skipped, text: entries.map(([n, sha]) => `#${n} ${sha}`).join("\n") + (entries.length ? "\n" : "") };
 }
 
-/** #10219 m1: the live count of open `batch` issues (pull requests left out), the D-059 intake input; null when unread. */
-export function openBatchCount({ api = ghApi, maxPages = 5 } = {}) {
-  let count = 0;
-  for (let page = 1; page <= maxPages; page++) {
-    const r = api(`issues?labels=batch&state=open&per_page=100&page=${page}`);
-    if (r?.error || !Array.isArray(r?.json)) return null;
-    count += r.json.filter((i) => !i.pull_request).length;
-    if (r.json.length < 100) return count;
-  }
-  return null;
-}
+/** #10219 m1: the live count of open `batch` issues, read with this tool's API by default; the reader itself lives in
+ *  lib/brief-from-issue.mjs so gh-post.mjs gates a filing on the same count (#15015 m1). null when unread. */
+export const openBatchCount = ({ api = ghApi, maxPages = 5 } = {}) => countOpenBatches({ api, maxPages });
 
 /** #13312 m3 (D-#13312): a planner spec's intake cap honours the count Bryce's admitOverride names: at most `count`
  *  batches across the wave (floored per planner), never over the cap the spec already holds. The task text and the
