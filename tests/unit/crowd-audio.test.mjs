@@ -110,7 +110,7 @@ function boot(opts) {
     state: o.state || "race",
     paused: !!o.paused,
     track: { total: 5000, props: o.props || [] },
-    player: o.player || { s: 50, pos: 5, finished: false },
+    player: o.player || { s: 50, rank: 5, finished: false },
   };
   const GameAudio = installLayerBus({
     _stub: false,
@@ -159,7 +159,7 @@ function boot(opts) {
 }
 
 test("bed is audible during a live race near the pit straight", () => {
-  const { CrowdAudio, G, ctx } = boot({ player: { s: 40, pos: 8, finished: false } });
+  const { CrowdAudio, G, ctx } = boot({ player: { s: 40, rank: 8, finished: false } });
   CrowdAudio.update();
   const bed = CrowdAudio.inspect().bed;
   assert.ok(bed > 0.01, `race bed should be up, got ${bed}`);
@@ -179,7 +179,7 @@ test("bed is audible during a live race near the pit straight", () => {
 test("track.props.list grandstands lift the bed only near the camera, away from the pit straight", () => {
   const listener = { valid: true, x: 12, z: 40, fwdX: 0, fwdZ: 1, rightX: 1, rightZ: 0 };
   const props = { list: [{ kind: "grandstand", x: 12, z: 40 }], spans: [] };
-  const { CrowdAudio } = boot({ listener, props, player: { s: 2300, pos: 5 } });
+  const { CrowdAudio } = boot({ listener, props, player: { s: 2300, rank: 5 } });
   CrowdAudio.update();
   const near = CrowdAudio.inspect();
   assert.equal(near.stands, 1);
@@ -201,7 +201,7 @@ test("standPan tracks grandstand lateral offset against listener heading", () =>
 test("the crowd bed routes through a StereoPanner aimed at the nearest grandstand", () => {
   const listener = { valid: true, x: 0, z: 0, fwdX: 0, fwdZ: 1, rightX: 1, rightZ: 0 };
   const props = { list: [{ kind: "grandstand", x: 30, z: 10 }], spans: [] };
-  const { CrowdAudio, nodes, bus } = boot({ listener, props, player: { s: 2300, pos: 5 } });
+  const { CrowdAudio, nodes, bus } = boot({ listener, props, player: { s: 2300, rank: 5 } });
   const panNode = nodes.find((n) => n.kind === "panner");
   assert.ok(panNode, "bed graph includes a StereoPanner");
   const trim = panNode.output;
@@ -213,9 +213,9 @@ test("the crowd bed routes through a StereoPanner aimed at the nearest grandstan
 });
 
 test("a midfield overtake swell is smaller than a podium climb and respects cooldown", () => {
-  const { CrowdAudio, G, ctx } = boot({ player: { s: 100, pos: 9, finished: false } });
+  const { CrowdAudio, G, ctx } = boot({ player: { s: 100, rank: 9, finished: false } });
   CrowdAudio._setPos(5);
-  G.player.pos = 3;
+  G.player.rank = 3;
   ctx.currentTime += 0.05;
   CrowdAudio.update();
   const podSwell = CrowdAudio.inspect().swell;
@@ -223,7 +223,7 @@ test("a midfield overtake swell is smaller than a podium climb and respects cool
 
   CrowdAudio.silence();
   CrowdAudio._setPos(9);
-  G.player.pos = 8;
+  G.player.rank = 8;
   ctx.currentTime += 0.05;
   CrowdAudio.update();
   const midSwell = CrowdAudio.inspect().swell;
@@ -233,50 +233,50 @@ test("a midfield overtake swell is smaller than a podium climb and respects cool
   CrowdAudio.silence();
   ctx.currentTime += 0.5;
   CrowdAudio._setPos(8);
-  G.player.pos = 7;
+  G.player.rank = 7;
   CrowdAudio.update();
   assert.equal(CrowdAudio.inspect().swell, 0, "second midfield pass inside cooldown is ignored");
 
   ctx.currentTime += 3;
   CrowdAudio._setPos(8);
-  G.player.pos = 7;
+  G.player.rank = 7;
   CrowdAudio.update();
   assert.ok(CrowdAudio.inspect().swell > 0, "after cooldown another midfield pass swells");
 });
 
 test("podium overtakes are not gated by the midfield overtake cooldown", () => {
-  const { CrowdAudio, G, ctx } = boot({ player: { s: 100, pos: 9, finished: false } });
+  const { CrowdAudio, G, ctx } = boot({ player: { s: 100, rank: 9, finished: false } });
   CrowdAudio._setPos(9);
-  G.player.pos = 8;
+  G.player.rank = 8;
   ctx.currentTime += 0.05;
   CrowdAudio.update();
   assert.ok(CrowdAudio.inspect().swell > 0, "first midfield pass sets cooldown clock");
   CrowdAudio.silence();
   ctx.currentTime += 0.5;
   CrowdAudio._setPos(4);
-  G.player.pos = 3;
+  G.player.rank = 3;
   CrowdAudio.update();
   assert.ok(CrowdAudio.inspect().swell > 0, "P4→P3 still swells inside midfield cooldown window");
 });
 
 test("detach forgets lastOvertakeSwellT on a fresh audio context", () => {
-  const { CrowdAudio, G, ctx, bus } = boot({ player: { s: 100, pos: 9, finished: false } });
+  const { CrowdAudio, G, ctx, bus } = boot({ player: { s: 100, rank: 9, finished: false } });
   ctx.currentTime = 500;
   CrowdAudio._setPos(9);
-  G.player.pos = 8;
+  G.player.rank = 8;
   CrowdAudio.update();
   CrowdAudio.detach();
   ctx.currentTime = 0;
   CrowdAudio.attach(ctx, bus);
   CrowdAudio._setPos(8);
-  G.player.pos = 7;
+  G.player.rank = 7;
   CrowdAudio.update();
   assert.ok(CrowdAudio.inspect().swell > 0, "midfield swell not suppressed by the old overtake clock");
 });
 
 test("crowd level trims the bed and sounding cheers together across idle and wake", () => {
   let level = 0.5;
-  const { CrowdAudio, nodes, bus } = boot({ crowdLevel: () => level, player: { s: 2300, pos: 5 } });
+  const { CrowdAudio, nodes, bus } = boot({ crowdLevel: () => level, player: { s: 2300, rank: 5 } });
   CrowdAudio.update();
   assert.ok(CrowdAudio.fireCheer(0.05, 1));
   const bed = CrowdAudio.inspect().bedGain;
@@ -299,7 +299,7 @@ test("crowd level trims the bed and sounding cheers together across idle and wak
 });
 
 test("the crowd bed samples results visibility once per engine update", () => {
-  const { GameAudio, CrowdAudio, ctx, results } = boot({ mobile: true, player: { s: 2000, pos: 8 } });
+  const { GameAudio, CrowdAudio, ctx, results } = boot({ mobile: true, player: { s: 2000, rank: 8 } });
   let reads = 0, hidden = true;
   Object.defineProperty(results, "hidden", { get() { reads++; return hidden; } });
   for (let i = 0; i < 120; i++) {
@@ -355,7 +355,7 @@ test("silent on countdown, pause, results, and SFX off", () => {
 });
 
 test("CrowdAudio.swell cheers through a results/podium state while the bed stays silent", () => {
-  const { CrowdAudio, G, ctx, nodes } = boot({ player: { s: 50, pos: 1, finished: true } });
+  const { CrowdAudio, G, ctx, nodes } = boot({ player: { s: 50, rank: 1, finished: true } });
   G.state = "results";
   ctx.currentTime += 0.05;
   CrowdAudio.update();
@@ -367,9 +367,9 @@ test("CrowdAudio.swell cheers through a results/podium state while the bed stays
 });
 
 test("P3 overtake and chequered-flag swells are capped", () => {
-  const { CrowdAudio, G, ctx, GameAudio, nodes } = boot({ player: { s: 100, pos: 5, finished: false } });
+  const { CrowdAudio, G, ctx, GameAudio, nodes } = boot({ player: { s: 100, rank: 5, finished: false } });
   CrowdAudio._setPos(5);
-  G.player.pos = 3;
+  G.player.rank = 3;
   ctx.currentTime += 0.05;
   CrowdAudio.update();
   const afterPass = CrowdAudio.inspect();
@@ -424,6 +424,19 @@ test("the AudioHost record's lowTier picks the cheer pool (#7407 item 1)", () =>
   CrowdAudio.detach();
   CrowdAudio.attach(ctx, bus);
   assert.equal(CrowdAudio._cheerPool(), 4, "a desktop host gets the desktop pool");
+});
+
+test("a place taken while the engine is stopped (the pause card) is not cheered on resume", () => {
+  const { CrowdAudio, GameAudio, G, ctx } = boot({ player: { s: 100, rank: 9, finished: false } });
+  ctx.currentTime = 500;
+  CrowdAudio.update();
+  GameAudio.stopEngine();
+  G.player.rank = 2;
+  CrowdAudio.update();
+  assert.equal(CrowdAudio.inspect().swell, 0);
+  G.player.rank = 1;
+  CrowdAudio.update();
+  assert.ok(CrowdAudio.inspect().swell > 0, "the next place is");
 });
 
 test("setGridIdle and stopEngine silence the bed", () => {
@@ -489,7 +502,7 @@ test("crowd reattaches after an AudioContext rebuild (startEngineGraph bypass)",
   const results = { hidden: true };
   const photoState = { mode: false, cam: {} };
   const G = { state: "race", paused: false, track: { total: 5000, props: [] },
-    player: { s: 50, pos: 5, finished: false } };
+    player: { s: 50, rank: 5, finished: false } };
   const GameAudio = installLayerBus({
     _stub: false, enabled: () => true,
     context: () => liveCtx, sfxBus: () => liveBus,
@@ -529,7 +542,7 @@ test("crowd reattaches after an AudioContext rebuild (startEngineGraph bypass)",
 // clock, so the gap always refused it; with a cheer in the 0.84 s before the line
 // the flag got NO cheer at all. Ramps to CHEER_PEAK (0.07) mark a cheer that fired.
 test("the chequered flag always fires its own cheer, even right after another cheer", () => {
-  const { CrowdAudio, G, ctx, nodes } = boot({ player: { s: 100, pos: 5, finished: false } });
+  const { CrowdAudio, G, ctx, nodes } = boot({ player: { s: 100, rank: 5, finished: false } });
   const ramps = [];
   for (const n of nodes) if (n.gain) { const p = n.gain, lin = p.linearRampToValueAtTime; p.linearRampToValueAtTime = (x, at) => { ramps.push(x); return lin(x, at); }; }
   CrowdAudio.update();                       // by the pit straight: an ambient grandstand cheer fires
@@ -545,7 +558,7 @@ test("the chequered flag always fires its own cheer, even right after another ch
 });
 
 test("a clean chequered flag layers the swell's cheer and the flag's own", () => {
-  const { CrowdAudio, G, ctx, nodes } = boot({ player: { s: 100, pos: 5, finished: false } });
+  const { CrowdAudio, G, ctx, nodes } = boot({ player: { s: 100, rank: 5, finished: false } });
   const ramps = [];
   for (const n of nodes) if (n.gain) { const p = n.gain, lin = p.linearRampToValueAtTime; p.linearRampToValueAtTime = (x, at) => { ramps.push(x); return lin(x, at); }; }
   CrowdAudio.update();                       // (an ambient cheer may fire here: not the flag's)
@@ -557,10 +570,10 @@ test("a clean chequered flag layers the swell's cheer and the flag's own", () =>
 });
 
 test("detach forgets the old clock: cheers and swells work on a fresh context (#6886 row 4)", () => {
-  const { CrowdAudio, G, ctx, bus } = boot({ player: { s: 100, pos: 5, finished: false } });
+  const { CrowdAudio, G, ctx, bus } = boot({ player: { s: 100, rank: 5, finished: false } });
   ctx.currentTime = 500;
   CrowdAudio._setPos(5);
-  G.player.pos = 3;
+  G.player.rank = 3;
   CrowdAudio.update();
   assert.ok(CrowdAudio.inspect().swell > 0, "precondition: swell stamped at t=500");
   CrowdAudio.detach();
@@ -571,22 +584,22 @@ test("detach forgets the old clock: cheers and swells work on a fresh context (#
 });
 
 test("a rewind into a better place is not a pass: no swell (#6886 row 8)", () => {
-  const { CrowdAudio, G, ctx } = boot({ player: { s: 100, pos: 5, finished: false } });
+  const { CrowdAudio, G, ctx } = boot({ player: { s: 100, rank: 5, finished: false } });
   G.raceT = 100;
   ctx.currentTime += 0.05;
   CrowdAudio.update();                 // seeds lastPos=5, lastRaceT=100
-  G.raceT = 90; G.player.pos = 2;      // flashback to a moment the player was P2
+  G.raceT = 90; G.player.rank = 2;      // flashback to a moment the player was P2
   ctx.currentTime += 0.05;
   CrowdAudio.update();
   assert.equal(CrowdAudio.inspect().swell, 0, "the rewind is not an overtake");
-  G.raceT = 91; G.player.pos = 1;      // a real pass afterwards still roars
+  G.raceT = 91; G.player.rank = 1;      // a real pass afterwards still roars
   ctx.currentTime += 0.05;
   CrowdAudio.update();
   assert.ok(CrowdAudio.inspect().swell > 0, "a genuine climb after the rewind swells");
 });
 
 test("finish() adds no second flag cheer: the flag's cheer comes from checkEvents (#6886 row 11)", () => {
-  const { CrowdAudio, GameAudio, G, ctx, nodes } = boot({ player: { s: 100, pos: 5, finished: false } });
+  const { CrowdAudio, GameAudio, G, ctx, nodes } = boot({ player: { s: 100, rank: 5, finished: false } });
   CrowdAudio.update();
   G.player.finished = true;
   ctx.currentTime += 0.1;
@@ -646,7 +659,7 @@ test("crowd aim allocates no opts object per call", () => {
 });
 
 test("cheer voices are unplugged between cheers and fireCheer plugs one back (#13713)", () => {
-  const { CrowdAudio, ctx, nodes } = boot({ player: { s: 2300, pos: 5 } });   // mid-lap: no ambient cheer
+  const { CrowdAudio, ctx, nodes } = boot({ player: { s: 2300, rank: 5 } });   // mid-lap: no ambient cheer
   const voices = nodes.filter((n) => n.kind === "gain" && n.gain.value === 1e-4);
   assert.equal(voices.length, CrowdAudio._cheerPool(), "precondition: one gain per cheer voice");
   const trim = CrowdAudio.inspect().bedGain.output.output || CrowdAudio.inspect().bedGain.output;
@@ -671,4 +684,79 @@ test("cheer voices are unplugged between cheers and fireCheer plugs one back (#1
   assert.equal(plugged().length, 0, "…and the next frame re-unplugs the quiet ones");
   assert.equal(CrowdAudio.fireCheer(0.05, 0.5, true), true);
   assert.equal(plugged().length, 1, "a later cheer plugs a voice again");
+});
+
+// THE STANDS RISE (#15055): CrowdAudio.excite is frame.crowdExcite, read once a drawn frame by game.js.
+// No host, no context, no GameAudio call: a race with the sound off.
+function stands(player) {
+  const G = { state: "race", session: "race", raceT: 10, player: Object.assign({ rank: 5, finished: false }, player) };
+  const sb = { Math, Object, Array, Number, isFinite, Float32Array, Symbol };
+  sb.window = sb;
+  const c = vm.createContext(sb);
+  vm.runInContext(SIGNAL, c, { filename: absSrc("js/audio/signal.js") });
+  vm.runInContext(SRC, c, { filename: absSrc("js/audio/crowd.js") });
+  const CrowdAudio = vm.runInContext("CrowdAudio", c);
+  CrowdAudio.bind(G, null);
+  const run = (s, reduced) => { let v = 0; for (let i = 0, n = Math.round(s * 60); i < n; i++) { G.raceT += 1 / 60; v = CrowdAudio.excite(1 / 60, reduced); } return v; };
+  run(0.1);
+  return { G, CrowdAudio, run };
+}
+
+test("the stands rise fast on a place gained and settle over about 3 s, with no audio at all", () => {
+  const { G, CrowdAudio, run } = stands();
+  assert.equal(CrowdAudio.inspect().attached, false, "no audio graph");
+  assert.equal(run(1), 0, "nothing happened yet");
+  G.player.rank = 4;
+  const top = run(0.2);
+  assert.ok(top > 0.6 && top <= 0.7, `up within 0.2 s (${top})`);
+  const mid = run(1);
+  assert.ok(mid > 0.2 && mid < top, `falling (${mid})`);
+  assert.equal(run(2), 0, "settled");
+  G.player.rank = 6;
+  assert.equal(run(0.2), 0, "a place lost is no cheer");
+});
+
+test("the lead and the flag lift the stands fully, and the flag counts once", () => {
+  const { G, run } = stands({ rank: 2 });
+  G.player.rank = 1;
+  assert.ok(run(0.2) > 0.95);
+  assert.equal(run(4), 0);
+  G.player.finished = true;
+  assert.ok(run(0.2) > 0.95, "the finish");
+  G.state = "results";
+  const v = run(1);
+  assert.ok(v > 0.5 && v < 0.8, `still settling on the results screen (${v})`);
+  assert.equal(run(4), 0, "one flag, one jump");
+});
+
+test("a rewind, a trade of places, reduced motion and qualifying do not lift the stands", () => {
+  const a = stands();
+  a.G.player.rank = 4; a.run(0.2);
+  a.G.raceT -= 5; a.G.player.rank = 2;
+  assert.equal(a.run(0.2), 0, "a rewind to a better place, and it drops the jump under way");
+  a.G.player.rank = 1;
+  assert.ok(a.run(0.2) > 0.9, "a real pass afterwards still counts");
+  const b = stands();
+  b.G.player.rank = 4; b.run(0.2);
+  const before = b.run(0.5);
+  b.G.player.rank = 5; b.run(0.05); b.G.player.rank = 4;
+  assert.ok(b.run(0.2) < before, "the same place taken straight back");
+  const c = stands();
+  c.G.player.rank = 1;
+  assert.equal(c.run(0.2, true), 0, "reduced motion");
+  const d = stands();
+  d.G.session = "quali"; d.G.player.rank = 1;
+  assert.equal(d.run(0.2), 0, "qualifying ranks are distance, not places");
+});
+
+test("a place taken while muted, and a finished car newly followed, are not cheered late", () => {
+  const { CrowdAudio, G, ctx, sfx } = boot({ player: { s: 2300, rank: 5, finished: false } });
+  const tick = () => { ctx.currentTime += 0.05; CrowdAudio.update(); return CrowdAudio.inspect().swell; };
+  tick();
+  sfx.on = false; tick();
+  G.player.rank = 2; tick();
+  sfx.on = true;
+  assert.equal(tick(), 0, "gained while muted");
+  G.player = { s: 2300, rank: 1, finished: true };
+  assert.equal(tick(), 0, "another car to follow, already home");
 });

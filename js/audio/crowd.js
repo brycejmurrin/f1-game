@@ -13,7 +13,7 @@
  * Hookup (OWNED surfaces only): GameAudioSignal.create stashes the host;
  * lazy-bundles bind(G) after ensureAudio; this file registers with
  * GameAudio.registerLayer (start, stop, setEngine, grid, sfx). It does not
- * replace GameAudio.startEngine or stopEngine.
+ * replace GameAudio.startEngine or stopEngine. game.js reads excite() once a drawn frame (frame.crowdExcite).
  */
 var CrowdAudio = (function () {
   const BED = 0.022;
@@ -50,7 +50,7 @@ var CrowdAudio = (function () {
   let cheerPool = 0;
   let lastCheerT = -1e9;
   let swellUntil = 0, swellAmt = 0;
-  let lastPos = 0, sawFinish = false, lastRaceT = NaN, lastOvertakeSwellT = -1e9;
+  let lastOvertakeSwellT = -1e9;
   let sfxOn = true;
   let standX = null, standZ = null, standN = 0;   // fixed arrays, filled on track change
   let standTrack = null;
@@ -392,15 +392,37 @@ var CrowdAudio = (function () {
     fireCheer(a * 0.9, Math.min(1.2, s * 0.7), false, true);
   }
 
+  // THE MOMENTS both the cheer and the 3D stands react to. mem: { car, place, raceT, fin, gainT, gainTo }, one per
+  // reader: update() runs only with a live audio graph, excite() on every drawn frame, sound on or off. Returns
+  // GAIN | FINISH bits. A car's place is `rank` (game.js ranked[]); cars never had a `pos`, so no pass ever cheered.
+  const GAIN = 1, FINISH = 2, REGAIN_S = 3;
+  const eventMem = () => ({ car: null, place: 0, raceT: NaN, fin: false, gainT: NaN, gainTo: 0 });
+  function forget(m) { m.car = null; m.place = 0; m.raceT = NaN; m.fin = false; m.gainT = NaN; m.gainTo = 0; }
+  function moments(m, player) {
+    const place = player.rank | 0, rt = G ? G.raceT : NaN, ses = G ? G.session : undefined;
+    // A rewind / flashback restores an older raceT and, with it, a better place: re-seed the place
+    // so the jump is not a pass (#6886 row 8; the same edge CarSfx.update uses). A car first seen (the start,
+    // another car to follow, back from a mute) only seeds: what it did before is not news.
+    if (Number.isFinite(rt) && rt + 0.02 < m.raceT) { m.place = 0; m.gainT = NaN; }
+    if (player !== m.car) { forget(m); m.car = player; m.fin = !!player.finished; }
+    if (Number.isFinite(rt)) m.raceT = rt;
+    let ev = 0;
+    // Outside a race the ranks follow distance covered, not a result.
+    if (m.place > 0 && place > 0 && place < m.place && (ses === undefined || ses === "race")) {
+      // Two cars side by side trade the place every few steps: taking the same one back is not news for REGAIN_S.
+      if (!(rt - m.gainT < REGAIN_S && place >= m.gainTo)) { ev = GAIN; m.gainT = rt; m.gainTo = place; }
+    }
+    if (place > 0) m.place = place;
+    if (player.finished && !m.fin) ev |= FINISH;
+    m.fin = !!player.finished;
+    return ev;
+  }
+
+  const heard = eventMem(), seen = eventMem();   // the cheer's record and the stands'
   function checkEvents(player) {
     if (!player) return;
-    const pos = player.pos | 0;
-    // A rewind / flashback restores an older raceT and, with it, a better place: re-seed lastPos
-    // so the jump is not a pass (#6886 row 8; the same edge CarSfx.update uses).
-    const rt = G ? G.raceT : NaN;
-    if (Number.isFinite(rt) && Number.isFinite(lastRaceT) && rt + 0.02 < lastRaceT) lastPos = 0;
-    if (Number.isFinite(rt)) lastRaceT = rt;
-    if (lastPos > 0 && pos > 0 && pos < lastPos) {
+    const ev = moments(heard, player), pos = heard.place;
+    if (ev & GAIN) {
       if (pos <= 3) {
         swell(0.055 + 0.015 * (4 - pos), 1.1);
       } else {
@@ -412,8 +434,7 @@ var CrowdAudio = (function () {
         }
       }
     }
-    if (player.finished && !sawFinish) {
-      sawFinish = true;
+    if (ev & FINISH) {
       swell(0.09, 2.2);
       // THE FLAG'S OWN CHEER, past the spacing gap (`once`). The swell's cheer
       // just set lastCheerT, so the gap always refused this one; and when a
@@ -422,8 +443,23 @@ var CrowdAudio = (function () {
       // Now it layers on the swell's cheer, or stands alone when that was spaced out.
       fireCheer(CHEER_PEAK, 0.9, true);
     }
-    if (!player.finished) sawFinish = false;
-    if (pos > 0) lastPos = pos;
+  }
+
+  // THE STANDS RISE (frame.crowdExcite, 0..1): the same moments, for the eye. Render only, no audio node or clock:
+  // up in RISE_S, back down over FALL_S. `reduced` (reduced motion) holds it at 0.
+  const RISE_S = 0.15, FALL_S = 3;
+  let excited = 0, exciteTo = 0;
+  function excite(dt, reduced) {
+    const st = G ? G.state : "", player = G ? G.player : null;
+    if (!player || reduced || (st !== "race" && st !== "results")) { forget(seen); return excited = exciteTo = 0; }
+    if (G.raceT + 0.02 < seen.raceT) excited = exciteTo = 0;   // a rewind takes the jump back too
+    const ev = moments(seen, player);
+    if (ev & FINISH) exciteTo = 1;
+    else if (ev & GAIN && st === "race") exciteTo = Math.max(exciteTo, seen.place <= 3 ? 1 : 0.7);
+    const step = dt > 0 ? dt : 0;
+    if (excited < exciteTo) { excited = Math.min(exciteTo, excited + step / RISE_S); if (excited >= exciteTo) exciteTo = 0; }
+    else { exciteTo = 0; excited = Math.max(0, excited - step / FALL_S); }
+    return excited;
   }
 
   function update() {
@@ -455,7 +491,7 @@ var CrowdAudio = (function () {
       if (t - lastCheerT > CHEER_MIN_GAP && prox > 0.35 && (t * 10) % 17 < 1) {
         fireCheer(0.035 + 0.03 * prox, 0.45);
       }
-    }
+    } else forget(heard);   // muted or paused: places taken meanwhile are not cheered late
     aim(bedGain.gain, target, t, live ? 0.22 : 0.08);
   }
 
@@ -479,9 +515,9 @@ var CrowdAudio = (function () {
     },
     after: {
       start() { try { ensureAttached(); } catch (e) { /* bed must not break the engine */ } },
-      stop() { try { silence(); standTrack = null; standN = 0; } catch (e) { /* */ } },   // the stands cache held the race's whole track into the menu
+      stop() { try { silence(); forget(heard); standTrack = null; standN = 0; } catch (e) { /* */ } },   // the stands cache held the race's whole track into the menu
       setEngine() { try { update(); } catch (e) { /* bed must not break the engine */ } },
-      gridIdle() { try { silence(); lastPos = 0; sawFinish = false; lastRaceT = NaN; } catch (e) { /* */ } },
+      gridIdle() { try { silence(); forget(heard); } catch (e) { /* */ } },
       sfxEnabled(b) { if (!b) try { silence(); } catch (e) { /* */ } },
     },
   };
@@ -517,12 +553,12 @@ var CrowdAudio = (function () {
   }
 
   const api = {
-    bindHost, bind, attach, detach, silence, update, fireCheer, swell,
+    bindHost, bind, attach, detach, silence, update, fireCheer, swell, excite,
     inspect, liveOk, idle,
     // test hooks (inspect().bedGain already exposes the GainNode)
-    _resetEvents() { lastPos = 0; lastRaceT = NaN; sawFinish = false; swellUntil = 0; swellAmt = 0; lastCheerT = -1e9; lastOvertakeSwellT = -1e9; },
+    _resetEvents() { forget(heard); swellUntil = 0; swellAmt = 0; lastCheerT = -1e9; lastOvertakeSwellT = -1e9; },
     _standPan(b, sx, sz) { return standPan(b, sx, sz); },
-    _setPos(p) { lastPos = p | 0; },
+    _setPos(p) { heard.car = G.player; heard.place = p | 0; heard.gainT = NaN; },
     _cheerPool() { return cheers ? cheers.length : 0; },
   };
   if (AUDIO_LAYER_KEY) Object.defineProperty(api, AUDIO_LAYER_KEY, { value: crowdHooks });
