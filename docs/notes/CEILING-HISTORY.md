@@ -20,6 +20,12 @@ Fragment: `ratchets.d/cursor--career-planning-14948.json`.
 
 `(tree) eagerCodeBytes` 4096914 → **4097010** (+96). Deliberate raise past the absorb: exported `excludesFutureInventory()` so the factory hub note uses the same gate as `factory()` on a capped last season (#14948).
 Fragment: `ratchets.d/cursor--career-planning-14948.json`.
+## 2026-12-25 — PR #<n> (cursor/energy-aero-madrid-14973-ea6e): comment/docs sync and Madrid AERO_ZONE_TURNS (#14973)
+
+`js/agent/agentview.js lines` 2388 → **2401** (+13). Deliberate raise past the absorb: `ersTradeoffText()` builds objective ERS copy from `PhysicsConsts` (#14973 R19).
+`js/game.js lines` 9818 → **9819** (+1). Deliberate raise past the absorb: active-aero comment correction only (#14973 R18).
+`(tree) eagerCodeBytes` 4096947 → **4096970** (+23). Deliberate raise past the absorb: the agentview helper and comment edits on eager scripts (#14973).
+Fragment: `ratchets.d/cursor--energy-aero-madrid-14973-ea6e.json`.
 
 ## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
 
