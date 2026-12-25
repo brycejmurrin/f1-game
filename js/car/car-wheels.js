@@ -396,12 +396,12 @@ const CarWheels = (function () {
         }
       }
       // The band is always the compound colour (it is how a tyre reads at a glance, the
-      // player's and the AI teammate's alike); livery sidewallInk paints the lettering rings below.
+      // player's and the AI teammate's alike); livery sidewallInk paints the raised letters and rings below.
       const BAND = bandColor || [0.85, 0.10, 0.08];
       const bandWidth = tyreStyle && tyreStyle.bandWidth != null ? tyreStyle.bandWidth : 0.09;
       // bandArcs (B·D6): 0 full ring; 2 / 4 split the band into
       // arcs with a gap between each, a modern split-band sidewall. letters: 1
-      // white glyph blocks in each gap, 2 a big lettering ring inboard of the
+      // glyph blocks (white unless inked) in each gap, 2 a big lettering ring inboard of the
       // band all the way round (the 1970s raised-letter wall).
       const bandArcs = tyreStyle && (tyreStyle.bandArcs === 2 || tyreStyle.bandArcs === 4) ? tyreStyle.bandArcs : 0;
       const letters = Math.max(0, Math.min(2, Math.round((tyreStyle && tyreStyle.letters) || 0)));
@@ -413,7 +413,7 @@ const CarWheels = (function () {
         return d < gapHalf || d > step - gapHalf;
       };
       const outerB = 0.96 * edgeRm, innerB = Math.max(0.76 * edgeRm, outerB - bandWidth);
-      const GLYPH = [0.95, 0.95, 0.96];
+      const GLYPH = inkColor || [0.95, 0.95, 0.96];
       // D6 decals are CLOSED slabs (fit pass): a single-faced sheet 4 mm off the wall is an
       // open, floating piece. Front quad f → back quad b; every face winds away from the
       // slab's centroid; skipAD / skipBC drop the side shared with a welded neighbour.
