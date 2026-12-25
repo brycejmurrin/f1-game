@@ -5,6 +5,18 @@
 `(tree) eagerCodeBytes` 4096558 → **4096871** (+313). Deliberate raise past the absorb: `saveLiveryId` session write path, `getCustomLiveries` read sanitiser, and setup-trial recover key guard (#14983).
 `(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `SettingsExport._core.cleanLivery` typeof guard on the custom-liveries read path (#14983).
 Fragment: `ratchets.d/cursor--garage-storage-14983-5e97.json`.
+## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
+
+`(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
+Fragment: `ratchets.d/cursor--myteam-season-goal-14946-9530.json`.
+## 2026-12-25 — PR #15110 (cursor/xr-backend-pin-stash-444a): #14987 damaged VR renderer stash and ENTER VR rollback
+
+`(tree) eagerCodeBytes` 4096558 → **4096874** (+316). Deliberate raise past the absorb: the damaged-stash check, the shared `readPins()` and the rollback of a half-written pin in `xr-boot.js` (#14987).
+Fragment: `ratchets.d/cursor--xr-backend-pin-stash-444a.json`.
+## 2026-12-25 — PR #<n> (cursor/pause-haptics-physics-5c9d): VS FRIEND pause gates wall/lock-up/rear-slide haptics (#15033)
+
+`(tree) eagerCodeBytes` 4094861 → **4095033** (+172). Deliberate raise past the absorb: `_wallCtx.paused` wiring plus pause haptic gates in `player-forces.js` / `wall-clamp.js` (#15033).
+Fragment: `ratchets.d/cursor--pause-haptics-physics-5c9d.json`.
 
 ## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
 

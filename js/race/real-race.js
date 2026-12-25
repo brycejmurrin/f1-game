@@ -49,10 +49,12 @@ const RealRaceBody = (function () {
     // markers arm() set (same path as WATCH) for the AI cars; classify() still runs the rule on the human
     // car, which drove its own tyres (#10268). SportingRegs is frozen — cannot wrap it.
     let endRaceWrap = null, classifyPublished = false;
+    let weekend = null;   // THIS WEEKEND's event (js/race/real-weekend.js), made on its first launch: that file evaluates after this one
     const replay = typeof RealReplay !== "undefined" ? RealReplay.create(G, deps) : null;   // WATCH / HIGHLIGHTS: the field posed from real positions
     const smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };   // a reusable Tracks.sample slot
 
     function stage(script, opts = {}) {
+      if (weekend) weekend.stop();
       if (!script || !Array.isArray(script.drivers) || !script.drivers.length) return null;
       const idx = Tracks.LIST.findIndex((t) => t.id === script.trackId);
       if (idx < 0) { Log.warn("game", "RealRace.stage: no circuit for " + script.trackId); return null; }
@@ -123,13 +125,21 @@ const RealRaceBody = (function () {
      * screen runs startRace itself. Opt-in, so a page probe or a spec calling
      * launch() still gets the synchronous start it was written against. */
     function launch(script, opts) {
+      if (opts && opts.weekend) {
+        stop();
+        if (!weekend) weekend = RealWeekend.createEvent(G);
+        return weekend.launch(opts.weekend, () => begin(opts));
+      }
       const p = stage(script, opts);
-      if (!p) return null;
+      if (p) begin(opts);
+      return p;
+    }
+
+    function begin(opts) {
       if (opts && opts.intro && G.raceIntro) {
         try { G.raceIntro(G.startRace); }
         catch (e) { Log.warn("game", "RealRace: the pre-race screen failed — starting straight away", e); G.startRace(); }
       } else G.startRace();
-      return p;
     }
 
     /** What the pre-race screen says about this launch (js/game.js loadingInfo):
@@ -144,6 +154,7 @@ const RealRaceBody = (function () {
     }
 
     function stop() {
+      if (weekend) weekend.stop();
       if (!active) return;
       const s = active.saved;
       G.teamIdx = s.teamIdx; G.driverIdx = s.driverIdx; G.raceLaps = s.raceLaps;
@@ -652,6 +663,7 @@ const RealRaceBody = (function () {
     }
 
     function update(dt) {
+      if (weekend) weekend.update();
       if (!active) return;
       const st = G.state;
       if (st === "menu" || st === "results") { if (armed) disarm(); return; }

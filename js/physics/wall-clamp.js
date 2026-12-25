@@ -56,7 +56,8 @@ const WallClamp = (function () {
   // ctx (all required unless noted):
   //   track, dt, steer, postLim, smp,
   //   wrapS(s), worldFromTrack(s, x, smp),
-  //   soundOn (bool), incidentSim ({ notifyWall }),
+  //   soundOn (bool), paused (bool) — gate pad haptics only (#15033); not soundOn,
+  //   incidentSim ({ notifyWall }),
   //   vStd — optional (absent: PACE 1),
   //   addShake(delta) — optional; street incidence FX (game.js owns shake)
   function apply(c, ctx) {
@@ -68,6 +69,7 @@ const WallClamp = (function () {
     const wrapS = ctx.wrapS;
     const worldFromTrack = ctx.worldFromTrack;
     const soundOn = ctx.soundOn;
+    const hapPaused = !!ctx.paused;
     const incidentSim = ctx.incidentSim;
     const addShake = ctx.addShake;
     const kStd = ctx.vStd ? ctx.vStd(1) : 1;   // vStd is linear in v
@@ -188,8 +190,10 @@ const WallClamp = (function () {
             if (firstStrike && track.street) {
               if (addShake) addShake(0.1 + incidence * 0.3);
               if (typeof CamFx !== "undefined") CamFx.impact(incidence);   // render-only hold + flash (#7095)
-              Input.vibrate(15 + incidence * 35);
-              Input.rumble(0.35 + incidence * 0.5, 100, "handles");
+              if (!hapPaused) {
+                Input.vibrate(15 + incidence * 35);
+                Input.rumble(0.35 + incidence * 0.5, 100, "handles");
+              }
             }
           }
         } else if (!c.isPlayer && soundOn && typeof GameAudio !== "undefined" && GameAudio.fieldContact) {
