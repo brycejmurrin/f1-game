@@ -72,8 +72,9 @@ test("a malformed stored value reads as empty, does not throw, and the next meda
     const { S, store } = records(memStore({ "ttMedals.v1": bad }));
     assert.equal(S.bestMedal(store, "monza"), null, JSON.stringify(bad));
     assert.equal(S.bestMedal(store, "monza", ["A", "constructor", "__proto__"]), null);
-    assert.equal(S.recordMedal(store, "monza", "A", "silver"), true);
-    assert.equal(S.bestMedal(store, "monza", ["A"]), "silver");
+    // Class B: a non-string is malformed and replaced. An unknown STRING tier (A above) is a newer build's, kept (#14984).
+    assert.equal(S.recordMedal(store, "monza", "B", "silver"), true);
+    assert.equal(S.bestMedal(store, "monza", ["B"]), "silver");
   }
   const throwing = { get() { throw new Error("blocked disk"); }, set() {} };
   const { S } = records();
@@ -320,4 +321,50 @@ test("#10895: a daily lap at 0.98 x pole shows gold everywhere, and a stored pla
   assert.equal(tt.rec.finish(lap, [], pole), true);
   assert.equal(tt.ghostMedal(), "platinum", "a time-trial lap at 0.98 x pole still records platinum");
   assert.equal(tt.rec.classMedal(), "platinum");
+});
+
+test("#14984: a medal tier this build does not know is kept when a lower known one is earned", () => {
+  const store = memStore({ "ttMedals.v1": { monza: { A: "diamond", B: "", C: "gold" } } });
+  const { S } = records(store);
+  assert.equal(S.recordMedal(store, "monza", "A", "bronze"), false, "the newer build's tier is not overwritten");
+  assert.equal(S.recordMedal(store, "monza", "A", "platinum"), false);
+  assert.equal(store.get("ttMedals.v1").monza.A, "diamond");
+  assert.equal(S.recordMedal(store, "monza", "B", "bronze"), true, "an empty tier is still replaced");
+  assert.equal(S.recordMedal(store, "monza", "C", "platinum"), true, "a known tier still upgrades");
+});
+
+test("#14984: with the board lost, a lap slower than the surviving ghost is not a NEW RECORD", () => {
+  const h = records(), said = [];
+  h.G.announce = (m) => said.push(m);
+  h.seedGhost(80, null);                       // the 80 s ghost survived; the board (stub: empty) did not
+  h.rec.begin();
+  assert.equal(h.G.ttRecord, 80, "the record to beat is the ghost's lap");
+  assert.equal(h.rec.finish(85, [], 70), true);
+  assert.equal(h.G.ttNewRecord, false);
+  assert.equal(h.G.ttRecord, 80);
+  assert.equal(said.some((m) => /NEW RECORD/.test(m)), false);
+  assert.equal(h.rec.finish(79, [], 70), true);
+  assert.equal(h.G.ttNewRecord, true, "a lap faster than the ghost still is one");
+  assert.equal(h.G.ttRecord, 79);
+});
+
+test("#14984: a ghost that appears after begin() still stops a slower lap being a NEW RECORD", () => {
+  const h = records();
+  h.seedGhost(80, null);                       // e.g. another tab saved it after this session began
+  assert.equal(h.G.ttRecord, Infinity);
+  assert.equal(h.rec.finish(85, [], 70), true);
+  assert.equal(h.G.ttNewRecord, false);
+  assert.equal(h.G.ttRecord, 80);
+});
+
+test("#14984: past the class cap an unknown tier is not the one evicted", () => {
+  const row = { NEWER: "diamond" };
+  for (let i = 0; i < 47; i++) row["c" + i] = "bronze";
+  const store = memStore({ "ttMedals.v1": { monza: row } });
+  const { S } = records(store);
+  assert.equal(S.recordMedal(store, "monza", "c47", "bronze"), true);
+  const next = store.get("ttMedals.v1").monza;
+  assert.equal(Object.keys(next).length, 48);
+  assert.equal(next.NEWER, "diamond");
+  assert.equal(next.c47, "bronze");
 });
