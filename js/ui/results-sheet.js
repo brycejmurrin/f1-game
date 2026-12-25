@@ -907,7 +907,7 @@ function buildTTResults() {
     };
     const ghostChips = dep.ShareCardChips; if (ghostChips) ghostChips.append(els.resultsTable, "res-ghost-card", () => {
       const shareLap = dep.ShareCode; const lap = shareLap ? shareLap.encode("lap", { track: trackId, day: shareOpts.day, time: shareGhost.time,
-        ...(shareOpts.class === "open" ? { class: "open" } : {}) }) : {};
+        ...(shareOpts.day && shareOpts.class === "open" ? { class: "open" } : {}) }) : {};
       return ShareCardData.fromGhost(shareGhost, cardRival, { trackId,
         trackName, day: shareOpts.day, link: lap.ok ? lap.url : null, rivalName: cardRival ? tr("results.rival", null, "RIVAL") : "" });
     }, "lap-" + trackId);

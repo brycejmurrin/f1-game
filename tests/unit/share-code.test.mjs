@@ -820,6 +820,7 @@ test("open-setup Daily lap share-card links call openDaily with mode open; other
     assert.equal(ShareCode.decode(bad).ok, false, bad);
   }
   assert.equal(ShareCode.encode("lap", { track: "spa", day, time: 81.25, class: "nope" }).ok, false);
+  assert.equal(ShareCode.encode("lap", { track: "monza", time: 90.012, class: "open" }).code, freePlay.code, "class without a day stays three-field");
   const long = ShareCode.encode("lap", { track: "mont_tremblant", day, time: 3599.999, class: "open" });
   assert.equal(long.ok, true);
   assert.equal(long.code, "APXC1.l.mont_tremblant~20261027~3599999~open");

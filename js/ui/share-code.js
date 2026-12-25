@@ -115,14 +115,14 @@ const ShareCode = (function () {
       if (typeof payload.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.day)) body.day = payload.day;
       if (typeof payload.time === "number" && isFinite(payload.time) && payload.time > 0 && payload.time < 3600) body.time = Math.round(payload.time * 1000) / 1000;
       if (payload.class != null && payload.class !== "open" && payload.class !== "standard") return null;
-      if (payload.class === "open") body.class = "open";
+      if (payload.class === "open" && body.day) body.class = "open";
       return body;
     }
     return null;
   }
   function lapCode(body) {
     return [body.track, body.day ? body.day.replace(/-/g, "") : "-", body.time ? Math.round(body.time * 1000) : "-",
-      ...(body.class === "open" ? ["open"] : [])].join("~");
+      ...(body.day && body.class === "open" ? ["open"] : [])].join("~");
   }
   function lapBody(text) {
     const m = /^([a-z0-9_-]{1,40})~(\d{8}|-)~(\d{1,7}|-)(?:~(open))?$/.exec(text);
@@ -134,7 +134,10 @@ const ShareCode = (function () {
       if (ms <= 0 || ms >= 3600000) return null;   // envelope("lap") keeps 0 < time < 3600 s (#10715)
       body.time = ms / 1000;
     }
-    if (m[4] === "open") body.class = "open";
+    if (m[4] === "open") {
+      if (!body.day) return null;
+      body.class = "open";
+    }
     return body;
   }
 
