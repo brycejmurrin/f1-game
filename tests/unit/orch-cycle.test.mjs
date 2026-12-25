@@ -342,3 +342,77 @@ test("actLines keeps the train status lines", () => {
   assert.equal(trainCard([{ name: "train", text: "train #5 [red]\n" + text }])[2], "train #5 [red] · " + text);
   assert.deepEqual(actLines("train", "train #5 [open] x\nnoise\ncars (1): #1@a\nCI on head: 1\ngate: success"), ["train #5 [open] x", "cars (1): #1@a", "CI on head: 1", "gate: success"]);
 });
+
+// #15021 (hunt #15012 R25, R28, R29, R27, R30, R31): the cycle's reads said green, zero or "re-home" from a read that failed.
+import { saveBoard, runAll } from "../../tools/ci/orch-cycle.mjs";
+test("R25: a tip step that timed out or failed with no output is unread, never green", () => {
+  const dead = { name: "tip", code: null, secs: 900, timedOut: true, text: "", err: "", log: "d/tip.log" };
+  assert.equal(summarize(dead), "### tip exit=TIMEOUT 900s → d/tip.log\n(tip unread: timed out with no output)");
+  assert.equal(summarize({ ...dead, code: 1, timedOut: false }), "### tip exit=1 900s → d/tip.log\n(tip unread: exit 1 with no output)");
+  assert.equal(summarize({ ...dead, code: 0, timedOut: false }).split("\n")[1], "(tip green)");
+  const card = (tip) => trainCard([tip, { name: "train", text: "no train/ PR found" }, { name: "stall", text: "" }, { name: "status", text: "NEXT a" }])[1];
+  assert.equal(card(dead), "tip unread (exit TIMEOUT)");
+  assert.equal(card({ ...dead, code: 1, timedOut: false, err: "gh: HTTP 502" }), "tip unread (exit 1)");
+  assert.equal(card({ ...dead, code: 0, timedOut: false }), "tip green");
+  assert.equal(trainCard([{ name: "train", text: "" }])[1], "tip unread");
+});
+
+test("actLines: the = tallies survive the cap", () => {
+  const rows = Array.from({ length: 30 }, (_, i) => `UNCOVERED #${i} (no owner) → re-home`);
+  const out = actLines("prboard", [...rows, "#9 draft ci=success → WAIT", "= pr-board: 80 open", "= coverage 80 open: owner 40, sentinel 9, shepherd 1, foreign 0; uncovered 30: #0 #1"].join("\n"));
+  assert.equal(out.length, 23);
+  assert.deepEqual(out.slice(19), ["UNCOVERED #19 (no owner) → re-home", "… 10 more in the log", "= pr-board: 80 open", "= coverage 80 open: owner 40, sentinel 9, shepherd 1, foreign 0; uncovered 30: #0 #1"]);
+  assert.deepEqual(actLines("prboard", "UNCOVERED #5 (owner gone)\n#9 draft → WAIT\n"), ["UNCOVERED #5 (owner gone)"]);
+});
+
+test("R29: --save-sessions refuses an error object (exit 3, nothing saved) and carries has_more", () => {
+  const dir = mkTmpDir("orch-cycle-r29-");
+  const err = console.error; const said = []; console.error = (l) => said.push(l);
+  try {
+    const good = path.join(dir, "p1.json"), bad = path.join(dir, "p2.json"), out = path.join(dir, "out");
+    fs.writeFileSync(good, JSON.stringify({ data: [{ id: "session_a", status_bucket: "working" }], has_more: true }));
+    fs.writeFileSync(bad, JSON.stringify({ error: "rate limited" }));
+    assert.deepEqual(mergeSessionPages([{ error: "x" }, null, { data: [] }]).bad, [0, 1]);
+    assert.equal(saveSessions([good, bad], { outDir: out, log: () => {} }), 3);
+    assert.equal(fs.existsSync(out), false, "nothing saved");
+    assert.deepEqual(said, [`orch-cycle: --save-sessions: ${bad}: not a list_sessions page (no data[] or sessions[]; error: rate limited); nothing saved`]);
+    const lines = [];
+    assert.equal(saveSessions([good], { now: new Date("2026-12-25T02:00:00Z"), outDir: out, log: (l) => lines.push(l) }), 0);
+    assert.equal(lines[1], "= sessions 1 from 1 page(s), 0 duplicate(s) dropped: working 1; has_more: older page(s) NOT saved (a session past them reads as gone)");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(out, "sessions-2026-12-25T02-00-00-000Z.json"), "utf8")).has_more, true);
+    // A last page (has_more false) among them: the set is whole.
+    assert.equal(mergeSessionPages([{ data: [], has_more: true }, { data: [], has_more: false }]).more, false);
+    assert.equal(mergeSessionPages([[{ id: "a" }]]).more, false);
+  } finally { console.error = err; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("R27: the cycle saves its gates board before status reads it; a cut or timed-out document is not saved", async () => {
+  const dir = mkTmpDir("orch-cycle-r27-");
+  try {
+    const file = path.join(dir, "orch", "pr-board.json"), doc = JSON.stringify({ rows: [{ number: 1, land: true }] });
+    const order = [];
+    const runStep = async (s) => { order.push(`start ${s.name}${s.name === "status" ? ` board=${fs.existsSync(file)}` : ""}`); if (s.name === "gates") await new Promise((r) => setTimeout(r, 20)); return { name: s.name, code: 0, text: s.name === "gates" ? doc : "" }; };
+    const res = await runAll([{ name: "tip" }, { name: "gates" }, { name: "status" }], dir, 5, { runStep, boardFile: file });
+    assert.deepEqual(res.map((r) => r.name), ["tip", "gates", "status"]);
+    assert.deepEqual(order, ["start tip", "start gates", "start status board=true"]);
+    assert.equal(fs.readFileSync(file, "utf8"), doc);
+    assert.equal(saveBoard({ text: "{\"rows\": [", code: 0 }, file), false);
+    assert.equal(saveBoard({ text: doc, code: null, timedOut: true }, file), false);
+    assert.equal(saveBoard({ text: "{}", code: 0 }, file), false);
+    assert.equal(fs.readFileSync(file, "utf8"), doc, "a bad read leaves the last good board");
+    // No gates step (--routine, --train): status runs beside the rest.
+    order.length = 0;
+    await runAll([{ name: "tip" }, { name: "status" }], dir, 5, { runStep, boardFile: path.join(dir, "none.json") });
+    assert.deepEqual(order, ["start tip", "start status board=true"]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("R30/R31: routines.md confirms an uncovered PR before re-homing, and reads the tip and the label GET fail-closed", () => {
+  const page = fs.readFileSync(new URL("../../.claude/skills/dispatcher/references/routines.md", import.meta.url), "utf8");
+  const step = (n, from) => { const body = page.slice(page.indexOf(from)); const m = new RegExp(`^${n}\\. [\\s\\S]*?(?=^\\d+\\. |^## )`, "m").exec(body); return m ? m[0] : ""; };
+  const tip = step(4, "## Both cycles start"), cover = step(6, "## Both cycles start"), req = step(2, "## REQUESTS");
+  const has = (text, phrase) => text.replace(/\s+/g, " ").split(phrase).length - 1;
+  assert.deepEqual({ tipRead: has(tip, "`node tools/ci/orch-cycle.mjs --tip-read`"), bareGreen: has(tip, "(no line = green"),
+    confirm: has(cover, "only after `node tools/ci/pr-line.mjs <n>` confirms it"), failedGet: has(req, "or the GET failed"), onlyWhen: has(req, "only when it lists any") },
+  { tipRead: 1, bareGreen: 0, confirm: 1, failedGet: 1, onlyWhen: 0 });
+});
