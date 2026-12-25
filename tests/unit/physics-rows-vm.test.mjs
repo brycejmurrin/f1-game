@@ -744,7 +744,7 @@ test("an AI lapped car yields to the lapper under green, never under a VSC or sa
 
 // #14320: the caution cap binds the PLAYER. The cut vmax alone is only an acceleration ceiling (a car
 // above it coasts down to 1.06 × the cap), so the car has to be braked to the cap itself.
-test("the player at full throttle is held to the VSC and safety-car speed", async () => {
+test("the player at full throttle is held to the VSC, safety-car and red-flag speed", async () => {
   await startRace();
   const a = g.apex, G = g.G, p = G.player, L = G.track.total, T = g.sandbox.Tracks, RC = g.sandbox.RaceControl;
   const DT = 1 / 60;
@@ -759,8 +759,11 @@ test("the player at full throttle is held to the VSC and safety-car speed", asyn
     return G.vTop() * (rule.queue ? RC.scQueueFrac(p, G.cars, L, G.ranked[0], G.vTop(), G.pits.outsideQueue) : rule.cap);
   };
   // Every second the car goes back to the straight with the speed it carried, so it never meets a corner.
+  // The hook forces 0-3 only, so red is applied as race control does. Its procedure ends 14 s in
+  // (RED_STOP 8 + RED_HOLD 6); the 12 s here read the speed before that, and the level check proves it.
   const run = (force) => {
-    a.caution({ force });
+    a.caution({ force: force === 4 ? 0 : force });
+    if (force === 4) assert.ok(G.applyCaution({ level: 4, cause: "test" }), "the red flag is applied");
     let v = G.vTop() * 0.9; const trace = [];
     for (let i = 0; i < 12; i++) {
       a.jump(sFlat / L, v, 0);
@@ -772,18 +775,43 @@ test("the player at full throttle is held to the VSC and safety-car speed", asyn
     if (force) assert.ok(Math.abs(v - trace[trace.length - 2]) < 0.05, `level ${force}: settled (${trace.map((x) => x.toFixed(2)).join(" ")})`);
     return v;
   };
-  const margin = G.aTop() * DT;   // one step of full acceleration
   a.setInput({ throttle: true, steer: 0 });
   try {
     const green = run(0);
-    for (const level of [2, 3]) {
+    for (const level of [2, 3, 4]) {
       const v = run(level), limit = limitOf(level);
-      assert.ok(limit > 0 && margin < limit * 0.06, `level ${level}: the margin ${margin.toFixed(3)} is finer than the 6 % coast band of ${limit.toFixed(2)}`);
+      assert.ok(limit > 0, `level ${level} has a limit`);
+      // One step of full acceleration, and always finer than the 6 % coast band (red's limit is ~1.2 m/s).
+      const margin = Math.min(G.aTop() * DT, limit * 0.03);
       assert.ok(green > limit + margin, `anti-vacuity: under green the player runs ${green.toFixed(2)} m/s, over ${limit.toFixed(2)}`);
       assert.ok(v <= limit + margin, `level ${level}: ${v.toFixed(2)} m/s is over the ${limit.toFixed(2)} m/s limit`);
       assert.ok(v > limit * 0.9, `level ${level}: the player still drives at the cap, not parked (${v.toFixed(2)} of ${limit.toFixed(2)} m/s)`);
     }
-  } finally { a.caution({ force: 0 }); a.clearInput(); }
+  } finally { G.applyCaution({ level: 0 }); a.caution({ force: 0 }); a.clearInput(); }
+});
+
+// #14893: the VSC limit is pinned in race-control.test.mjs; this pins that the AI cars are driven to it.
+test("every AI car on the road slows to the VSC speed", async () => {
+  await startRace();
+  const a = g.apex, G = g.G, DT = 1 / 60;
+  const limit = G.vTop() * 0.6, margin = G.aTop() * DT;   // one step of full acceleration
+  const onRoad = () => G.cars.filter((c) => !c.human && !c.retired && !c.finished && (c.pitState || "none") === "none");
+  const fastest = () => onRoad().reduce((m, c) => (c.speed > m.speed ? c : m));
+  a.caution({ force: 0 });
+  try {
+    g.step(20 * 60, DT);   // off the grid and up to racing speed
+    assert.equal(a.caution().level, 0, "green");
+    assert.ok(fastest().speed > limit + margin, `anti-vacuity: under green an AI car runs ${fastest().speed.toFixed(2)} m/s, over ${limit.toFixed(2)}`);
+    a.caution({ force: 2 });
+    g.step(5 * 60, DT);   // time to slow down
+    for (let i = 0; i < 10; i++) {
+      g.step(60, DT);
+      assert.equal(a.caution().level, 2, "the VSC is out");
+      assert.ok(onRoad().length >= 10, `anti-vacuity: ${onRoad().length} AI cars are on the road`);
+      const c = fastest();
+      assert.ok(c.speed <= limit + margin, `${c.code}: ${c.speed.toFixed(2)} m/s is over the ${limit.toFixed(2)} m/s VSC limit`);
+    }
+  } finally { a.caution({ force: 0 }); }
 });
 
 test("a lapper in the pit lane never blue-flags a car on the road (#10914 G202)", () => {
