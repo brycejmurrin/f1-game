@@ -30,10 +30,11 @@ const src = (p) => read(p).replace(/^const\b/gm, "var");
 
 // The fingerprints of the guide (un-carved at deploy tip e6554b99; #11282 H2 dropped "all six slots";
 // #11821 H3 dropped GOOD TO KNOW's second copy of the RELIABILITY rule; #12467 D2 reads the grid and the cap,
-// so MY TEAM's grid is 24 and, with no career, no cap count is stated).
+// so MY TEAM's grid is 24 and, with no career, no cap count is stated;
+// #14945 matched MY TEAM's sponsor and wage copy to the rules).
 const EXPECTED = {
   driver: "c033389f64ea6b721db2fe4c35d5bd1c3702a20c84f223c729fec4b4499e5255",
-  myteam: "35c00a120727b7910cefc87b617227ac6345d1726f68b89e8571011ceeaeb630",
+  myteam: "a11c0dc9ca296b21e8eb979305c0f8ffdf906011dcc511261a8c7da5725a2c46",
   cards: "c69f28a5d4ad9cd28d6bfc751a56db2bc53cfdc1dae33b50a3565de0abb0d53e",
 };
 
@@ -150,6 +151,18 @@ test("the guide reads the slot count from Career, never a literal", () => {
     assert.deepEqual(lines.filter((l) => /\bsix\b/i.test(l)), [], `${flavour} guide hard-codes "six"`);
     assert.ok(lines.some((l) => l.endsWith('"4 for this mode, 8 in all"')), `${flavour} guide states the stubbed count`);
   }
+});
+
+// #14945: the ranges come from the catalogue and the market, so the copy limits them to full-length
+// deals and new signings; one P5 can meet the points ask, so the guide must not rule that out.
+test("#14945: the MY TEAM guide scopes the sponsor and wage ranges to what the rules pay", () => {
+  const { dom, ui } = loadScreen();
+  ui.openGuide("myteam");
+  const text = serialise(dom.byId("cg-body")).join("\n");
+  assert.match(text, /A full-length deal pays/);
+  assert.match(text, /A deal cut short, .* pays its share\. It may ask for less too/);
+  assert.match(text, /A new signing's wage, per round/);
+  assert.doesNotMatch(text, /Each deal pays|Your driver's wage, per round|cannot pay a sponsor/);
 });
 
 /* ── #12467: one copy per guide door, figures read from the grid, money through I18n.n ─────────── */

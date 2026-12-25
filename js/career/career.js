@@ -1151,8 +1151,8 @@ function upgradeBudget() {
 }
 
 const SPONSOR_KINDS = [
-  // Every one is measured over a WINDOW of consecutive rounds, so a single lucky
-  // weekend cannot pay it and a single bad one does not sink it.
+  // Every one is measured over a WINDOW of consecutive rounds, not one race. One
+  // big result can still meet `points` (P5 is 10, a tier-2 ask), and one unclean round fails `clean`.
   { type: "points", window: 5, value: (t) => Math.max(2, 14 - t.tier * 2), pay: 600 },
   { type: "finishes", window: 4, value: () => 3, pay: 450 },
   { type: "double", window: 6, value: () => 2, pay: 800 },
