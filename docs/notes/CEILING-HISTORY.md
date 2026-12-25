@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-24 — PR #<n> (cursor/governor-maxrenderscale-3f6e): #15057 governor maxRenderScale typeof guard
+
+`(tree) eagerCodeBytes` 4082668 → **4082718** (+50). Deliberate raise past the absorb: `_climbTop` typeof guard in `governor.js` and GLX restore-climb unit test (#15057).
+Fragment: `ratchets.d/cursor--governor-maxrenderscale-3f6e.json`.
+
 ## 2026-12-24 — PR #<n> (cursor/daily-grid-share-14884): #14884 daily result grid sector guard and share-code future-day copy
 
 `(tree) eagerCodeBytes` 4081941 → **4082520** (+579). Deliberate raise past the absorb: `bestLapSectors()` PB match gate in daily-challenge and future-daily share toast in share-code (#14884).
