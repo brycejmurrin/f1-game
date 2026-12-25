@@ -19,9 +19,10 @@
  * the first apex after the line for Turn 1 to mean Turn 1. Re-sorting is what
  * fixes albert_park and silverstone sorting their FINAL turn before T1.
  *
- * Sectors are left ALONE — see the comment at the sector branch below. They are
- * idealised thirds rather than timing-loop positions, so they are already
- * line-relative and rotating them breaks this file's own contract.
+ * Sectors are never rotated here — see the comment at the sector branch below.
+ * Idealised thirds are already line-relative. The circuits in
+ * TIMING_LINE_SECTORS carry real timing lines: the tool names them in a WARNING,
+ * because their sectors must be re-seated by hand when the line moves.
  *
  *   node tools/track/rotate-markings.cjs --check    # report, write nothing
  *   node tools/track/rotate-markings.cjs --write
@@ -54,12 +55,18 @@ const { buildContext } = require("./verify-track.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 const circuitFile = (id) => path.join(ROOT, "js/circuits", `${id}.js`);
+// Circuits whose `sectors` are published timing lines (FIA event maps; Kyalami: SRO),
+// not thirds of a lap (#14782, #14785).
+const TIMING_LINE_SECTORS = new Set([
+  "abudhabi", "albert_park", "baku", "catalunya", "interlagos", "madrid", "mexico", "qatar", "shanghai", "spa", "suzuka", "vegas",
+  "imola", "kyalami", "miami", "monaco", "montreal", "monza", "mugello",
+]);
 const wrap01 = (v) => ((v % 1) + 1) % 1;
 const r4 = (v) => Number(wrap01(v).toFixed(4));
 
 function main(write, only) {
   const Tracks = buildContext();
-  let changed = 0, skipped = [];
+  let changed = 0, skipped = [], stale = [];
 
   for (const def of Tracks.LIST) {
     // SCOPE, and the reason this exists: the header says "only run --write once
@@ -89,22 +96,24 @@ function main(write, only) {
     const turns = M.turns.map((f) => r4(f + shift)).sort((a, b) => a - b);
     const body = src.replace(line,
       (_, ind) => `${ind}turns: [${turns.map((v) => v.toFixed(4)).join(", ")}],`);
-    // SECTORS ARE DELIBERATELY NOT ROTATED. They are not timing-loop positions:
-    // the whole grid carries the same handful of idealised thirds ([0.30, 0.62],
-    // [0.32, 0.68], [0.28, 0.62]), i.e. "about a third of a lap from the line"
-    // — which makes them LINE-RELATIVE by construction, and already correct
-    // against a corrected line. Rotating them produced [0.7160, 0.0360] at COTA
-    // and [0.9953, 0.3453] at Qatar, breaking this file's own
-    // `0 < s1 < s2 < 1` contract, which is the shape of an answer that was
-    // never physical to begin with. Turns are the opposite case: they were
-    // regenerated from the N strongest curvature PEAKS, so they name places on
-    // the tarmac and have to move with the origin.
+    // SECTORS ARE NOT ROTATED HERE. On most circuits they are idealised thirds,
+    // "about a third of a lap from the line", so they are LINE-RELATIVE and
+    // already correct against a corrected line: rotating them produced
+    // [0.7160, 0.0360] at COTA and [0.9953, 0.3453] at Qatar, breaking this
+    // file's own `0 < s1 < s2 < 1` contract. The circuits in TIMING_LINE_SECTORS
+    // are the exception: theirs are real places on the tarmac, like the turns, so
+    // they must move with the line. That needs the event map, not a shift, so the
+    // tool only warns.
+    const real = TIMING_LINE_SECTORS.has(def.id);
+    if (real) stale.push(def.id);
     if (body !== src) { changed++; if (write) fs.writeFileSync(file, body); }
     console.log(`${def.id.padEnd(13)} shift ${(shift * 100).toFixed(2)}% of lap` +
-      (M.turns ? `  ${M.turns.length} turns` : "") + (M.sectors ? "  (sectors left alone)" : ""));
+      (M.turns ? `  ${M.turns.length} turns` : "") + (!M.sectors ? "" : real ? "  (sectors NOT moved: real timing lines)" : "  (sectors left alone)"));
   }
 
   for (const s of skipped) console.log(`  SKIP ${s}`);
+  if (stale.length) console.log(`\nWARNING: sectors are real timing lines, not thirds, on: ${stale.join(", ")}. ` +
+    "This tool does not move them: re-seat them by hand if the start line moved.");
   if (write) console.log(`\n${changed} circuit file(s) rewritten`);
   else console.log(`\n${changed} circuit file(s) would change (--write to apply)`);
 }

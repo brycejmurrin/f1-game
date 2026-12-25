@@ -35,10 +35,10 @@
     // bankZones fracs are in the SCENERY frame (+0.1015 lap to racing, sceneryStartFrac above);
     // racing frac / corner in brackets, from the measured corner table (survey 2026-10-15).
     bankZones: [
-      // (removed 2026-11-18, #5652: frac 0.0425 = racing 0.144 sat 246 m past T2 on an
-      //  unnumbered right bend (smoothed k -0.0095) with no curated apex and no measured bank.)
-      { frac: 0.1509, angleDeg: 3.0, widthM: 120 },   // [racing 0.252] T3-T4 north hairpin (left)
-      { frac: 0.5777, angleDeg: 5.0, widthM: 240 },   // [racing 0.679] T7-T9 banked long left (4 deg measured)
+      // (removed 2026-11-18, #5652: frac 0.0425 = racing 0.144 sat on T3,
+      //  the opening right sweep, which has no measured bank.)
+      { frac: 0.1509, angleDeg: 3.0, widthM: 120 },   // [racing 0.252] T5 north hairpin (left)
+      { frac: 0.5777, angleDeg: 5.0, widthM: 240 },   // [racing 0.679] T9 banked long left (4 deg measured)
       { frac: 0.7453, angleDeg: 3.0, widthM: 110 },   // [racing 0.847] T14 left
       { frac: 0.8446, angleDeg: 3.0, widthM: 100 },   // [racing 0.946] T16 right (reads -2.1 deg: right-hander)
       { frac: 0.9500, angleDeg: 2.5, widthM: 90 },    // [racing 1.052 = 0.052] T1 left (2.4 deg measured)
@@ -58,7 +58,9 @@
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
     sectors: [0.2052, 0.6506],   // FIA 2026 event-map lines on the built lap (#14782)
-    turns: [0.0515, 0.0975, 0.2440, 0.2510, 0.4800, 0.4920, 0.6695, 0.6795, 0.7080, 0.7530, 0.7780, 0.8040, 0.8250, 0.8470, 0.9035, 0.9460],
+    // turns: FIA 2026 event-map numbers (Doc 8), one apex per corner. T4 and T8 are the
+    // map's flat left kinks; T5 is the north hairpin and T9 the long marina left (#14785).
+    turns: [0.0515, 0.0975, 0.1448, 0.1835, 0.2510, 0.4800, 0.4920, 0.5224, 0.6795, 0.7530, 0.7780, 0.8040, 0.8250, 0.8470, 0.9035, 0.9460],
     // Yas Marina: teal / magenta / amber accents on pale rails
     barrier: { a: [0.90, 0.92, 0.94], b: [0.00, 0.72, 0.68], c: [0.92, 0.18, 0.55], night: [0.10, 0.18, 0.22], tyre: [1.00, 0.62, 0.18] },
     furniture: { tree: "palm",  fol: [0.26, 0.42, 0.20], lamp: "arm",   lc: [1.0, 0.82, 0.50] },

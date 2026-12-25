@@ -487,13 +487,17 @@ be the first apex after the line for Turn 1 to mean Turn 1. That is what fixes
 albert_park and silverstone sorting their FINAL turn before T1 — both now have
 `turns[0]` within 2 m of the measured first apex.
 
-**Sectors are deliberately NOT rotated.** They are not timing-loop positions: the
-whole grid carries the same handful of idealised thirds (`[0.30, 0.62]`,
-`[0.32, 0.68]`, `[0.28, 0.62]`), i.e. "about a third of a lap from the line",
-which makes them line-relative by construction and already correct against a
-corrected line. Rotating them produced `[0.7160, 0.0360]` at COTA and
-`[0.9953, 0.3453]` at Qatar, breaking the sectors' own `0 < s1 < s2 < 1`
-contract — the shape of an answer that was never physical to begin with.
+**The tool never rotates sectors.** Most circuits carry idealised thirds, i.e.
+"about a third of a lap from the line", which are line-relative by construction
+and already correct against a corrected line. Rotating them produced
+`[0.7160, 0.0360]` at COTA and `[0.9953, 0.3453]` at Qatar (thirds at the time),
+breaking the sectors' own `0 < s1 < s2 < 1` contract.
+
+**Published timing lines are the exception.** The circuits in the tool's
+`TIMING_LINE_SECTORS` list (the twelve FIA-line circuits of #14782, plus Imola,
+Kyalami, Miami, Monaco, Montreal, Monza and Mugello) name places on the tarmac.
+If one of those start lines moves, its sector lines must move with it: re-seat
+them by hand from the event map. The tool prints a `WARNING` naming each one.
 
 ---
 

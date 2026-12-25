@@ -33,7 +33,7 @@ Formula 1’s longitudinal chart puts T3 at 27.7 m and T11 at 49.7 m. The built 
 | 0.34 | L | mid | Teal mid-lap stand at the T5–T6 sweep |
 | 0.445 | L | mid | **F Grandstand** at T7–T8 (`sepang-t7-grandstand`): positive-rake covered stand |
 | 0.30–0.40 | infield | far | Wide open infield — no planting; the width of this place is the point |
-| 0.58 | R | near | T9 hairpin gravel + blue tyre wall, steel stand outside |
+| 0.58 | R | near | T10–T11 gravel + blue tyre wall, steel stand outside |
 | 0.62–0.72 | L | mid | Earth spectator bank; second drainage channel on R |
 | 0.885 | L | near | **T15 final hairpin**: gravel apron + yellow tyre wall, big covered stand outside. *No* T15 umbrella canopy — that claim is search-synthesis only and was not verified against photos/satellite. |
 | — | ring | far | Plantation horizon of ordered palm ranks; faint Selangor limestone hills behind; **KLIA control tower** and terminal roofline on the far skyline (`sepang-klia-skyline`) |
@@ -41,7 +41,7 @@ Formula 1’s longitudinal chart puts T3 at 27.7 m and T11 at 49.7 m. The built 
 ## 5. Track features
 - Famously **wide** — 8 m base half-width. The operator publishes a 16 m minimum; the unsupported 13.6 m T3–T4 and 13.8 m T9 zones have been removed. The 13.2 m T15 zone remains a temporary geometry constraint: removing it exposes two centreline nodes tighter than the road half-width. It is not a sourced local width. Exact local widening remains unsurveyed.
 - Two long straights joined by the T15 hairpin; vast tarmac run-off almost everywhere, so gravel is limited. 5.543 km, 15 turns, 16–22 m wide (Wikipedia / operator).
-- Game banking settings are 3.5° at T1, 4° at T5 and 3° at fraction 0.660. The game leaves T15 flat. The 2016 redesign raised the inside kerb by one metre and gave the final left-hander adverse camber. The published kerb displacement does not establish the finished crossfall angle. [Dromo redesign briefing](https://www.motorsport.com/f1/news/analysis-why-revamped-sepang-means-step-into-unknown-for-f1-teams-830812/830812/)
+- Game banking settings are 3.5° at T1, 4° at T6 and 3° at T12 (fraction 0.660). The game leaves T15 flat. The 2016 redesign raised the inside kerb by one metre and gave the final left-hander adverse camber. The published kerb displacement does not establish the finished crossfall angle. [Dromo redesign briefing](https://www.motorsport.com/f1/news/analysis-why-revamped-sepang-means-step-into-unknown-for-f1-teams-830812/830812/)
 - Tropical downpours define its races — the open drains beside the run-off should always be visible.
 - No Petronas sponsor lettering on structures (uncertain / brand-policy).
 

@@ -47,13 +47,13 @@
       // (sceneryStartFrac 0.075 -> def._sceneryShift +0.1015 lap, ~536 m), so a
       // bare K(0.0) lands at racing 0.1015, not on the start line. Anything the
       // brief places at a real position — the pit complex at the line, the north
-      // hairpin (T3-T4, racing 0.248), the pit-exit tunnel — is keyed through
+      // hairpin (T5, racing 0.248), the pit-exit tunnel — is keyed through
       // sl()/R(): sl(f) is the scenery key whose racing frac is f (the brands_hatch
       // idiom). The marina, Ferrari World, hotel and arena keep their authored
       // keys: they were tuned in this frame and sit where the brief wants them.
       const sl = (f) => (f + CircuitKit.startFrac(api.def)) % 1;
       const R = (f) => K(sl(f));
-      const HP = 0.248;   // north hairpin apex (T3-T4), racing frac
+      const HP = 0.248;   // north hairpin apex (T5), racing frac
 
       if (circuitKit) {
         // Control tower closes the pit complex at the final-corner end.
@@ -72,7 +72,7 @@
           id: "kit:abudhabi:marina-hospitality", frac: 0.735, side: 1, gap: 58,
           size: [18, 10, 42], modules: 6, required: true,
         });
-        // A compact TV/service compound sits behind T9, away from sightlines.
+        // A compact TV/service compound sits between T7 and T8, away from sightlines.
         circuitKit.serviceCompound({
           id: "kit:abudhabi:event-service", frac: 0.405, side: 1, gap: 74,
           size: [24, 6, 34], vehicles: 8, required: true,
@@ -278,7 +278,7 @@
         { livery: "darkSteel", tiers: 1, roof: "truss", endWalls: true });
       ledFascia(0.42, -1, 9, 80, 1);
       groundPatch(K(0.42), -1, 2, [42, 0.35, 34], PAVED,
-        { id: "turn-9-runoff", samples: 7 });
+        { id: "turn-8-runoff", samples: 7 });
       if (typeof sailCanopy === "function") {
         for (let i = 0; i < 4; i++) {
           const sa = anchor(K(0.404 + i * 0.011), -1, 26);
@@ -796,7 +796,7 @@
       // Pit-wall (solid concrete) along the start/finish straight, pit side
       wall(sl(0.985), sl(0.07), 1, 3.0, 1.1, [0.80, 0.82, 0.86], 0.6);
       // Yas Marina's run-off is asphalt painted in red / white bands. Per-corner
-      // aprons at T1 (L), T5 (L), T9 (L) and T12 (R); the outside is +1 for a left,
+      // aprons at T1 (L), T6 (L), T9 exit (L) and T12 (R); the outside is +1 for a left,
       // -1 for a right. Each band is its own draped patch laid end to end with 1 m
       // overlap (the COTA recipe). Paint only: the driving limit is the barrier.
       // Bounded visual estimates: widths and lengths are not surveyed.
@@ -804,10 +804,10 @@
         const dsA = api.ds, nA = api.n;
         const bands = [[0.72, 0.14, 0.14], [0.90, 0.90, 0.92]];
         const bl = Math.max(1, Math.round(10 / dsA)) * dsA;
-        // [turn, side, depth m, bands]; T9 is 2.8 m deep: the recorded barrier and
+        // [turn, side, depth m, bands, lap offset from the apex]; T9 is 2.8 m deep: the recorded barrier and
         // fence stand at 4.5 m there (recordBarrier 0.50-0.86, side +1).
-        for (const [t, side, depth, nb] of [[1, 1, 12, 8], [5, 1, 10, 8], [9, 1, 2.8, 6], [12, -1, 10, 6]]) {
-          const c = sl(api.def.turns[t - 1]);
+        for (const [t, side, depth, nb, off] of [[1, 1, 12, 8, 0], [6, 1, 10, 8, 0], [9, 1, 2.8, 6, 0.0285], [12, -1, 10, 6, 0]]) {
+          const c = sl(api.def.turns[t - 1] + off);
           for (let i = 0; i < nb; i++)
             groundPatch(K(c + (-bl * nb / 2 + bl * (i + 0.5)) / (dsA * nA)), side, 1.5, [depth, 0.16, bl + 1],
               bands[i % 2], { id: `abudhabi-t${t}-runoff-${i}`, samples: 4 });
@@ -819,12 +819,12 @@
       guardrail(0.90, 0.99, -1, 6, [0.75, 0.77, 0.80]);
       // Tyre-wall stacks at the tight corner exits, keyed off def.turns[] (racing frame, via sl()).
       // +k is a LEFT turn, whose outside is the right (+1).
-      const TW_T34 = (api.def.turns[2] + api.def.turns[3]) / 2;   // north hairpin T3-T4 (left)
+      const TW_T5 = api.def.turns[4] - 0.0035;                    // north hairpin T5 (left), wall centred 18 m before the apex
       const TW_T16 = api.def.turns[15];                           // final corner T16 (right)
-      tyreWall(sl(TW_T34 - 0.02), sl(TW_T34 + 0.02), 1, 5, LED_TEAL);   // T3-T4 is a left: the outside is +1
+      tyreWall(sl(TW_T5 - 0.02), sl(TW_T5 + 0.02), 1, 5, LED_TEAL);   // T5 is a left: the outside is +1
       // inside of the curve: caps overlap at R_in ~34 m, so only the straights either side
-      tyreWall(sl(TW_T34 - 0.028), sl(TW_T34 - 0.015), -1, 5, LED_AMBER);
-      tyreWall(sl(TW_T34 + 0.015), sl(TW_T34 + 0.028), -1, 5, LED_AMBER);
+      tyreWall(sl(TW_T5 - 0.028), sl(TW_T5 - 0.015), -1, 5, LED_AMBER);
+      tyreWall(sl(TW_T5 + 0.015), sl(TW_T5 + 0.028), -1, 5, LED_AMBER);
       tyreWall(sl(TW_T16 - 0.011), sl(TW_T16 + 0.022), -1, 5, LED_MAG);   // T16 is a right: the outside is -1
       tyreWall(sl(0.05), sl(0.085), -1, 5, LED_TEAL);
       // Marshal posts (orange roof + flag pole) spaced around the lap.

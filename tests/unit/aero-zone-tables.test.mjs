@@ -133,7 +133,7 @@ test("all eight FIA normal-grip-only zones carry the restriction at their author
   let restricted = 0;
   for (const [id, row] of Object.entries(FIA)) {
     const denied = new Set((row.fia || []).map((label) =>
-      // "after T<n>", or "built T<n>" where the FIA corner maps to another built turn (abudhabi).
+      // "after T<n>", or "built T<n>" where the game zone opens after an earlier turn than the FIA line (abudhabi).
       Number(label.match(/(?:^after |built )T(\d+) \(normal grip only\)$/)?.[1])).filter(Boolean));
     if (!denied.size) continue;
     const track = centreline(Tracks.LIST.find((t) => t.id === id));
