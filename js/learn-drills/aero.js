@@ -125,7 +125,7 @@ const AeroDrill = (function () {
       demo.aeroX = G.aeroZoneAt(demo.s) ? smooth((time - 1.57) / 0.33) * (1 - shut) : 0;
       const phase = demo.braking ? "brakes for Turn 1" : merge < 0.98 ? "tucks into the wake"
         : close > 0.90 ? "eases off for space" : demo.aeroX > 0.15 ? "uses Straight Mode" : "holds the gap";
-      const label = "Guide car · " + phase;
+      const label = "Demo · best clean " + AERO_MEDALS.gold + " m · " + phase;
       if (demoLabel.textContent !== label) demoLabel.textContent = label;
     }
 
@@ -210,7 +210,8 @@ const AeroDrill = (function () {
       if (player.s >= turnAt - 24) instruction = "Turn in for the chicane";
       else if (toBrake <= 14) instruction = player.brakeDemand > 0.05 ? "Keep braking for Turn 1" : "Brake for Turn 1";
       else if (gap < 0) instruction = "Let the rival back ahead";
-      else if (gap <= 10) instruction = "Ease off to leave space";
+      else if (gap <= 8) instruction = "Ease off to leave space";
+      else if (gap <= 10 && inWake) instruction = "Hold full throttle in the cyan wake";
       else if (gap > 34) instruction = "Close on the rival ahead";
       else if (!inWake) instruction = "Tuck into the cyan wake";
       else if (player.xArmed && player.aeroX <= 0.15 && G.raceAeroMode !== "auto") instruction = Onboard.prompt("aero");

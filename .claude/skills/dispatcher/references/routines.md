@@ -65,8 +65,10 @@ step's stderr is its own `<step>.err.log`.
 5. **The request scan, never skipped** (§REQUESTS steps 1–2), however short the cycle.
 6. **Coverage** (#12309: five open PRs sat outside every list after hand-offs dropped them): the `--sessions` run of
    `pr-board.mjs` (orch-cycle's `prboard` step, or `node tools/ci/pr-board.mjs --coverage --sessions <each page>`
-   **(bg)** alone) ends with ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k: #x …`
-   line. Re-home each uncovered PR this cycle (its `UNCOVERED #n (<why>)` line is in the step log), but only after
+   **(bg)** alone) ends with ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d, unlisted e; uncovered k: #x …`
+   line. An `OWNER-UNLISTED #n (other account or later page; lease <state>)` row is unknown, not uncovered: its owner
+   session is on no saved page; pass the missing page, and re-home it only once its lease reads lapsed. Re-home each
+   uncovered PR this cycle (its `UNCOVERED #n (<why>)` line is in the step log), but only after
    `node tools/ci/pr-line.mjs <n>` confirms it: a PR whose Hand-off names a live owner on the current head with an
    unlapsed lease is covered work the session pages missed (a page not saved, `has_more`), so send nothing (§LIGHT
    step 3 `OWNER-UNKNOWN`: owner, head and lease first). Confirmed uncovered: a ready PR →

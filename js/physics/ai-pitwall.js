@@ -83,7 +83,7 @@ var AiPitWall = (function () {
     const fuelMul = 1 + AiStrategy.STRAT.FUEL_WEAR * midFuel;
     if (onSet >= 1 && spent > 0) plan.loadK = clamp(nominal * spent / (onSet * fuelMul), 0.6, 2.5);
     const loadK = plan.loadK || 1;
-    const lifeLaps = (cls) => tyres.planLaps(TyreModel.AI_CLASS[cls].life, world.laps) / loadK;
+    const lifeLaps = (cls) => tyres.planLaps((!ai && world.lifeOf && world.lifeOf(cls)) || TyreModel.AI_CLASS[cls].life, world.laps) / loadK;   // the player: the catalogue, as planFor cut it
     const wetCls = c.tyre.tread > 0 ? TyreModel.classForTread(c.tyre.tread) : null;
     let wetRel = null;
     if (!ai && wetCls) {

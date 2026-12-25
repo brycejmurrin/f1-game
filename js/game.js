@@ -4912,11 +4912,10 @@ function collideFx(a, b, impact) {
     }
     return;
   }
-  const pc = a.isPlayer ? a : b;
+  const pc = a.isPlayer ? a : b, other = a.isPlayer ? b : a;
   if (pc.collideT > 0) return;
   impact = clamp(impact, 0.12, 1);
   if (sfxOn()) {
-    const other = a.isPlayer ? b : a;
     const lat = (other.x != null ? other.x : 0) - (pc.x != null ? pc.x : 0);
     const side = Math.abs(lat) > 0.08 ? Math.max(-1, Math.min(1, lat / 3.5)) : 0;
     GameAudio.collision(impact, false, side);
@@ -4930,13 +4929,13 @@ function collideFx(a, b, impact) {
   pc.hits = (pc.hits | 0) + 1;
   pc.hitSev = Math.max(pc.hitSev || 0, impact);
   if (Career.mediaNoteContact) {
-    const other = a.isPlayer ? b : a;
     if (other && other.driverId) Career.mediaNoteContact(other.driverId);
   }
   // Visual-only spark cue: render() consumes this flag and fires a Particles
   // burst at the car's world position (collideFx has no world coords here).
   // Never read by physics — headless runs are unaffected.
   pc.fxSparkI = Math.max(pc.fxSparkI || 0, impact);
+  if (paused) return;   // no buzz under the VS FRIEND pause card (#14910); not sfxOn(): sound off still feels the hit
   Input.vibrate(18 + impact * 50);
   Input.rumble(0.4 + impact * 0.6, 120, "handles");
 }
@@ -5847,7 +5846,7 @@ function updateCarLongitudinal(c, dt, S) {
     feel.shake = Math.max(feel.shake, KERB_SHAKE);     // continuous light rumble via shake
     c.kerbSndT = (c.kerbSndT || 0) - dt;
     if (sfxOn() && c.kerbSndT <= 0) { GameAudio.rumble(); c.kerbSndT = 0.07; }
-    if ((c.kerbHapT = (c.kerbHapT || 0) - dt) <= 0) { Input.vibrate(15); Input.rumble(0.25, 90, "kerb"); c.kerbHapT = 0.12; }
+    if ((c.kerbHapT = (c.kerbHapT || 0) - dt) <= 0 && !paused) { Input.vibrate(15); Input.rumble(0.25, 90, "kerb"); c.kerbHapT = 0.12; }
   }
 
   // Signed observed acceleration, including braking/grass, for AI lane

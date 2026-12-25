@@ -386,14 +386,12 @@ const TrackDesigner = (function () {
   function setStart(i) {
     const pts = design.pts, N = pts.length;
     if (!(i > 0 && i < N)) { message("Select a point that is not already the start", true); return false; }
-    let L = 0, upto = 0;
-    for (let k = 0; k < N; k++) { const a = pts[k], b = pts[(k + 1) % N]; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (k < i) upto += d; L += d; }
-    const f = L ? upto / L : 0;
     const hs = Array.isArray(design.heights) ? design.heights.slice() : flatHeights(pts);
-    const next = TrackZones.withZones(design, {
+    const turned = {
       pts: S.rotate(pts, i),
       heights: hs.length === pts.length ? hs.slice(i).concat(hs.slice(0, i)) : flatHeights(pts),
-    }, (v) => v - f, false);
+    };
+    const next = TrackZones.onStart(pts, i, (at) => TrackZones.withZones(design, turned, at, false)) || Object.assign({}, design, turned);
     sel = 0; span = -1;
     commit(next, "start");
     message("Start line moved");

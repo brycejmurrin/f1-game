@@ -1040,16 +1040,15 @@ function create(G) {
     shareNote.id = "pm-share-code-help";
     shareNote.className = "adv-help";
     shareNote.setAttribute("data-help", "keep");
-    shareNote.textContent = "Paste a shared setup, livery or daily challenge code or link. Your previous setup or livery is kept after an import: paste UNDO here to restore it. Ghost recording codes and links are imported separately.";
-    // textarea — not <input>: settings-export tests pick the LOAD file input via
-    // querySelector("input"), and a text field here would steal that match.
+    shareNote.textContent = "Paste a shared setup, livery, daily challenge or ghost code, link, or downloaded ghost file. Your previous setup or livery is kept after an import: paste UNDO here to restore it. Ghost codes stage a time trial from the title.";
+    // textarea — not <input>: settings-export tests pick the LOAD file input via querySelector("input"), and a text field here would steal that match.
     const shareIn = document.createElement("textarea");
     shareIn.id = "pm-share-code-in";
     shareIn.className = "sel-chip";
     shareIn.rows = 2;
     shareIn.spellcheck = false;
     shareIn.autocomplete = "off";
-    shareIn.placeholder = "Paste a shared setup, livery or challenge";
+    shareIn.placeholder = "Paste a shared setup, livery, challenge or ghost";
     shareIn.setAttribute("aria-label", "Share code");
     shareIn.setAttribute("aria-describedby", "pm-share-code-help pm-share-code-status");
     const shareStatus = document.createElement("p");
@@ -1065,6 +1064,7 @@ function create(G) {
     shareBtn.className = "sel-chip";
     shareBtn.textContent = "IMPORT SHARE CODE";
     shareBtn.onclick = () => {
+      const raw = String(shareIn.value || "").trim(); if (/^APXG1\./.test(raw.replace(/\s+/g, "")) || /(?:^|[#&])ghost=/.test(raw) || (raw[0] === "{" && /"kind"\s*:\s*"ghost"/.test(raw))) { if (G.paused || UiLayers.inRace()) { shareStatus.textContent = "Return to the title screen and paste the ghost code there."; return; } const hooks = TitleFlow.challengeHooks(); if (!hooks) { shareStatus.textContent = "Ghost codes are unavailable. Reload the page and try again."; return; } DeepLink.openChallenge(raw, G, hooks).then((r) => { shareStatus.textContent = r && r.ok ? "Rival ghost loaded — " + String(r.track).toUpperCase() + "." : r && r.reason === "unknown-track" ? "That ghost uses a circuit this version does not know." : "That ghost code is incomplete or corrupt."; if (r && r.ok && G.closeSettings) G.closeSettings(); }, () => { shareStatus.textContent = "That ghost code is incomplete or corrupt."; }); return; }
       const sc = dep.ShareCode; if (!sc) { shareStatus.textContent = "Share codes are unavailable. Reload the page and try again."; return; }
       const started = { n: 0 };
       const decoded = sc.decode(shareIn.value);
