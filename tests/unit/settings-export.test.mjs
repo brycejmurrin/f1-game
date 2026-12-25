@@ -1317,6 +1317,20 @@ test("gesture deadlines and the digital return rate survive backup and reset", (
   assert.equal(b.pedals.buttonProfile("boost").holdMs, undefined);
 });
 
+test("SLIDE PAD arrows survive a backup file, replacing the receiver's own arrows", () => {
+  const phone = () => boot({ touch: true, mobile: true });
+  const pad = { v: 1, buttons: { left: { sliderEdge: "left" }, right: { sliderEdge: "right" } } };
+  for (const mode of ["changes", "all"]) {
+    const a = phone(), b = phone();
+    for (const id of ["left", "right"]) {
+      a.pedals.setButtonProfile(id, { sliderEdge: id });
+      b.pedals.setButtonProfile(id, { start: 100, end: 100, adaptive: 1 });
+    }
+    assert.equal(b.loadSettings(JSON.parse(JSON.stringify(a.collect(mode)))).failed, 0);
+    assert.deepEqual(b.GameStore.store.get("touchButtonProfiles"), pad, mode);
+  }
+});
+
 const dockedTabletUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15";
 function bootDockableResponses(docked, tablet = true) {
   const b = boot({ touch: true, mobile: tablet, globals: {

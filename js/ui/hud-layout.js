@@ -321,6 +321,7 @@ const HudLayout = (function () {
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("pagehide", () => { if (!arrangePreview) commit(); });
   const camSet = (modeId) => LAYOUT_SET(modeId);
   const has = (c) => !!doc?.body?.classList?.contains(c);
+  const gameHud = () => (typeof GameHud !== "undefined" ? GameHud : null);
   /** Is the race HUD up? (#hud carries `hidden` outside a race — js/game.js.) */
   function hudLive() {
     const h = doc && doc.getElementById ? doc.getElementById("hud") : null;
@@ -477,7 +478,7 @@ const HudLayout = (function () {
     if (!paintOnly) fit();
     // A move changes what fitHud measured: let it re-lay the bands out now
     // (js/ui/hud.js; optional — absent at eval and in node harnesses).
-    if (typeof GameHud !== "undefined" && GameHud && typeof GameHud.invalidateFit === "function") GameHud.invalidateFit();
+    gameHud()?.invalidateFit?.();
     // REL ships ON in BROADCAST only (js/ui/hud-elements.js). Re-apply the hide
     // list when the painted style changes so data-hud-hide~=rel tracks it.
     // Defer until after this IIFE returns: a sync call during init reads
@@ -1192,7 +1193,7 @@ const HudLayout = (function () {
   function visibility(id) {
     const row = VIS_ROWS[id];
     if (row) {
-      const value = store ? store.get(row[1], row[2]) : row[2];
+      const saved = store ? store.get(row[1], row[2]) : row[2], value = store && gameHud()?.visOf?.(store, row[1], saved) || saved;   // MINIMAL: an unpicked ON is AUTO
       return { value: VIS_AUTO.some(([v]) => v === value) ? value : row[2], choices: VIS_AUTO };
     }
     const ids = visibilityIds(id);

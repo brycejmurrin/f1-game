@@ -1,0 +1,1 @@
+Fixed: the MINIMAL HUD style now hides the map and the gaps, and any other style brings them back. To keep one under MINIMAL, set MAP or GAPS to ON; if you did that in an older version, set it once more.

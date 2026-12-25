@@ -38,6 +38,9 @@ const DataSchedule = (function () {
     return r.date >= new Date(now).toISOString().slice(0, 10);
   }
 
+  // The rows came from OpenF1 (F1API.schedule: Jolpica had none for the year).
+  const fromOpenF1 = (items) => !!(items && items[0] && items[0].source === "openf1");
+
   function nextRace(items, now) {
     for (const r of items || []) if (isUpcoming(r, now)) return r;
     return null;
@@ -288,15 +291,15 @@ const DataSchedule = (function () {
       bar.appendChild(button("ADD RACE WEEKEND", "weekend", next ? [next] : [], false));
       bar.appendChild(button("ADD WHOLE SEASON", "season", items, true));
       bar.appendChild(pick);
-      const note = el("div", null, "Times: Jolpica F1 (CC BY-NC-SA 4.0), unofficial. Reminders depend on your calendar app.");
+      const feed = fromOpenF1(items) ? "OpenF1" : "Jolpica F1";   // D-032: credit the feed that gave the times
+      const note = el("div", null, `Times: ${feed} (CC BY-NC-SA 4.0), unofficial. Reminders depend on your calendar app.`);
       note.setAttribute("data-ics", "note");
       bar.appendChild(note);
       return bar;
     }
 
-    // Next year's calendar is often unpublished on 1 January (Jolpica answers
-    // /2027.json with total "0"): show LAST season, labelled as such, rather
-    // than an empty tab. A finished season has no next race and nothing worth
+    // F1API.schedule() asks Jolpica, then OpenF1. When neither has this year's
+    // calendar: show LAST season, labelled as such, rather than an empty tab. A finished season has no next race and nothing worth
     // adding to a calendar, so it gets no NEXT tile and no ADD buttons.
     function seasonItems() {
       const year = new Date().getFullYear();
@@ -313,6 +316,7 @@ const DataSchedule = (function () {
     function loadSchedule() {
       return seasonItems().then(({ items, year, lastSeason, wanted }) => {
         const wrap = el("div", "dh-tabbody");
+        if (fromOpenF1(items)) wrap.feed = "openf1";   // hub.js names this feed under the tab
         if (!items || !items.length) {
           wrap.appendChild(emptyMsg("No calendar data available yet."));
           return wrap;
@@ -320,7 +324,7 @@ const DataSchedule = (function () {
         const now = Date.now();
         if (lastSeason) {
           wrap.setAttribute("data-season", "last");
-          const note = el("p", null, `The ${wanted} calendar isn't published yet. Showing the ${year} season.`);
+          const note = el("p", null, `The ${wanted} calendar isn't available yet. Showing the ${year} season.`);
           note.setAttribute("data-role", "last-season");
           wrap.appendChild(note);
           wrap.appendChild(el("h3", "dh-section", `LAST SEASON · ${year} CALENDAR`));

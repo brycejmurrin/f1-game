@@ -831,6 +831,19 @@ test("a refused copy keeps each daily button's label and shows the text in one l
   }
 });
 
+test("COPY DAILY / EVENING / WEEKLY RESULT ends the copied text with that run's link", async () => {
+  for (const kind of ["", "evening", "weekly"]) {
+    const copied = [];
+    const extra = { ApexClipboard: { write: async (text) => { copied.push(text); return true; }, copySelection() {} },
+      ShareCode: { encode: () => ({ ok: true, code: "APXS1.daily" }) }, DailyGrid: { mount() {}, playLine: (p) => "\nlink:" + (p.weekly ? "weekly" : p.evening ? "evening" : "daily") }, realCard: true };
+    const plan = { day: "2026-12-04", trackId: "monza", ...(kind && { [kind]: true }) };
+    const h = resultsHarness({ extra, daily: { isActive: () => true, current: () => plan, shareText: () => "RESULT", shareResult: () => ({}) } });
+    h.dom.byId("res-daily-share").onclick();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(copied, ["RESULT\nlink:" + (kind || "daily")]);
+  }
+});
+
 test("the refused-copy line can be selected and wraps (#14412)", () => {
   const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/overlays.css"), "utf8"));
   const want = { "overflow-wrap": "anywhere", "-webkit-user-select": "text", "user-select": "text", "white-space": "pre-line" };

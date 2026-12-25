@@ -29,19 +29,17 @@ const CareerMedia = (function () {
     const round = (career.season.round | 0) - 1;
     if (round < 0) return null;
     const pos = settlement.pos | 0;
-    const matePos = settlement.matePos | 0;
     const rivalId = rivalDriverId(career);
     const rivalContact = !!(rivalId && sessionContacts().has(rivalId));
     const retired = !!player.retired || !!settlement.dnf;
-    const ordersRefused = matePos > 0 && pos > 0 && pos < matePos && (career.seat | 0) > 0;
     return {
-      round, pos, win: pos === 1, podium: pos >= 1 && pos <= 3, retired, rivalId, rivalContact, ordersRefused,
+      round, pos, win: pos === 1, podium: pos >= 1 && pos <= 3, retired, rivalId, rivalContact,
     };
   }
 
   function notable(facts) {
     if (!facts) return false;
-    return facts.win || facts.podium || facts.retired || facts.rivalContact || facts.ordersRefused;
+    return facts.win || facts.podium || facts.retired || facts.rivalContact;
   }
 
   function alreadyDone(career, round) {
@@ -88,14 +86,6 @@ const CareerMedia = (function () {
       measured: { rep: 1, rivalHeat: -1 },
       bold: { rep: 1, rivalHeat: 1 },
       deflect: { rep: -1 },
-    },
-    {
-      id: "team-orders",
-      match: (f) => f.ordersRefused,
-      question: "Your team-mate says you ignored team orders. What is your line?",
-      measured: { rep: 1, mateRel: -1 },
-      bold: { rep: 1, rivalHeat: 1 },
-      deflect: { rep: -1, mateRel: 1 },
     },
   ];
 
