@@ -88,7 +88,6 @@ function boot(options = {}) {
     GameStore: { store: { get: (k, d) => (k === "homeScene" ? scene.value : d), set: (k, v) => { if (k === "homeScene") scene.value = v; },
       // js/core/store.js rawSet/rawDel: false (never a throw) when the write fails.
       rawSet: (k, v) => { options.onRawSet?.(k); try { ctx.localStorage.setItem(k, v); return true; } catch (_) { return false; } },
-      rawSetBestEffort: (k, v) => { try { ctx.localStorage.setItem(k, v); return true; } catch (_) { return false; } },
       rawDel: (k) => { try { ctx.localStorage.removeItem(k); return true; } catch (_) { return false; } } } },
     createImageBitmap: options.bitmap || (async () => ({ width: 1024, height: 768, close: () => {} })) });
   vm.runInContext(fs.readFileSync(new URL("../../js/ui/setting-row.js", import.meta.url), "utf8"), ctx);

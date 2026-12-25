@@ -2,7 +2,7 @@
 
 ## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
 
-`(tree) eagerCodeBytes` 4094861 → **4095329** (+468). Photo library open deadline, store rawSetBestEffort, and MusicLib reconcile after a dropped IndexedDB connection (#14979).
+`(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
 Fragment: `ratchets.d/cursor--photo-studio-storage-14979-0c8c.json`.
 ## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
 

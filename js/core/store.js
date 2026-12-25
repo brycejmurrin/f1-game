@@ -271,7 +271,7 @@ const GameStore = (function () {
         return def();
       }
     },
-    rawSet(k, v) {
+    rawSet(k, v, quiet) {
       if (!careerWriteStatus(k).ok) return false;
       schemaNoteWrite(k, "raw");
       const key = fullKey(k);
@@ -280,7 +280,11 @@ const GameStore = (function () {
       v = String(v);
       this._keyRev.set(key, (this._keyRev.get(key) || 0) + 1);
       try { setRoomy(key, v); _writeFails.delete(key); _rawOverrides.delete(key); _rawReadFail.delete(key); return true; }
-      catch (e) { noteBroken(e, "write " + k); _rawOverrides.set(key, v); _writeFails.set(key, { name: errName(e), k, lane: "raw", op: "set", v }); this._notifyRawFail(k, e); return false; }
+      catch (e) {
+        noteBroken(e, "write " + k);
+        if (quiet) return false;   // cosmetic write: no override, failed key, or NOT SAVING (#14979)
+        _rawOverrides.set(key, v); _writeFails.set(key, { name: errName(e), k, lane: "raw", op: "set", v }); this._notifyRawFail(k, e); return false;
+      }
     },
     rawDel(k) {
       if (!careerWriteStatus(k).ok) return false;
@@ -290,17 +294,6 @@ const GameStore = (function () {
       this._keyRev.set(key, (this._keyRev.get(key) || 0) + 1);
       try { localStorage.removeItem(key); _writeFails.delete(key); _rawOverrides.delete(key); _rawReadFail.delete(key); return true; }
       catch (e) { noteBroken(e, "remove " + k); _rawOverrides.set(key, null); _writeFails.set(key, { name: errName(e), k, lane: "raw", op: "delete" }); this._notifyRawFail(k, e); return false; }
-    },
-    rawSetBestEffort(k, v) {
-      if (!careerWriteStatus(k).ok) return false;
-      schemaNoteWrite(k, "raw");
-      const key = fullKey(k);
-      this._cache.delete(key);
-      this.rawRev++;
-      v = String(v);
-      this._keyRev.set(key, (this._keyRev.get(key) || 0) + 1);
-      try { setRoomy(key, v); _writeFails.delete(key); _rawOverrides.delete(key); _rawReadFail.delete(key); return true; }
-      catch (e) { noteBroken(e, "write " + k); return false; }
     },
     subscribe(fn) {
       if (typeof fn !== "function") return () => {};
