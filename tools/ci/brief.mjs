@@ -6,6 +6,7 @@
 //   node tools/ci/brief.mjs render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report "<a> | <b>"] [--prompt-out <file>] [--attended] [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>] [--oversize <why>] [--no-wait]
 //   node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask "<Bryce's words>" [--ask-at <time>|now]] [--state "<text>"] [--out <spec.json>]
 //   node tools/ci/brief.mjs launch --issue <n> [--batch-member mK] [--ask …] --admit <N> [--sessions <file>] [render's flags] [--account <key>]
+//   node tools/ci/brief.mjs launch --spec <spec.json> --admit <N> [--sessions <file>] [render's flags] [--account <key>]   (#15018: a hand-written TASK, CONTINUE PR or DEPLOY-RED spec; the same CREATE_SESSION line)
 //   node tools/ci/brief.mjs spec --planner --issue <n> [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <list_sessions.json>] [--no-dup]
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
@@ -175,7 +176,7 @@ import { trainManifest } from "./merge-train.mjs";
 import { zeroTurn } from "./child-health.mjs";
 import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP, openBatchCount as countOpenBatches } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--no-state] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--sessions <file>] [--json] [--verbose] | handover [--poll-only <n,n>] [--out <file>]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | launch --spec <spec.json> --admit <n> [render's flags] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--no-state] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--sessions <file>] [--json] [--verbose] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -1825,6 +1826,24 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const fleet = rows.filter((r) => r.role === "fleet").length;
     log(`= brief lineage — ${rows.length} live session(s) under the block chain, ${orphans} under a predecessor (message them as the newest block's ${newest.session})${fleet ? `, ${fleet} fleet` : ""}${anchors.length ? `, ${anchors.length} anchor(s)${anchors.some((a) => a.state !== "live") ? " — one is gone: name a new anchor in the block and tell Bryce" : ""}` : ""}`);
     notes();
+    return 0;
+  }
+  if (cmd === "launch" && rest.includes("--spec")) {
+    // #15018 R8: a hand-written spec (a TASK, CONTINUE PR or DEPLOY-RED) launches by render's checks and launchArgs,
+    // as an issue does; --admit is required here, so leaving it out never turns the admit-0 gate off.
+    const specFile = flag(rest, "--spec");
+    if (!specFile || specFile.startsWith("--") || rest.includes("--issue") || rest.includes("--attended") || rest.includes("--comment")) { log(USAGE); return 2; }
+    if (admitArg(rest, env) == null) { log(`launch --spec needs --admit <n> (status-board's admit line): without it the admit-0 gate is off\n${USAGE}`); return 2; }
+    let spec;
+    try { spec = JSON.parse(read(specFile)); } catch (e) { log(`= brief cannot-judge — ${specFile}: ${e.message}`); return 3; }
+    let rendered = "";
+    const code = renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit: (t) => { rendered = t; } });
+    if (code) return code;
+    log(rendered);
+    log("");
+    const unit = `${spec.kind} ${specId(spec)}`;
+    log(`CREATE_SESSION: ${JSON.stringify(launchArgs(spec, `${unit}: ${String(spec.task || "").replace(/\s+/g, " ").trim()}`.slice(0, 120), rendered, { account: flag(rest, "--account") }))}`);
+    log(`= brief launch ${unit} — pass CREATE_SESSION to create_session as is (prompt = the text above the LAUNCH: block)`);
     return 0;
   }
   if (cmd === "spec" || cmd === "launch") {
