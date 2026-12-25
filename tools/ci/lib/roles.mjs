@@ -326,6 +326,16 @@ export function newestBlock(blocks, { host = "claude" } = {}) {
   return best;
 }
 
+/** #15015 m2: `newestBlock` compares `at:` only, so a seat that died without a successor stays "the newest" for days
+ *  (a block dated 2026-12-19 resolved on 2026-12-25 to a session that refused messages). A block this old is named
+ *  by its routers: an orchestrator re-posts its block at every rotation and FULL routine, well inside a day. */
+export const STALE_BLOCK_HOURS = 24;
+/** Whole hours since the block's `at:` (never negative); null when `at` is no timestamp. Pure. */
+export function blockAgeHours(block, now = Date.now()) {
+  const t = Date.parse(block?.at);
+  return Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 3600e3)) : null;
+}
+
 /** The depth an anchor that names no `depth <n>` is taken to have: Bryce's anchor is depth 1 (D-081). */
 export const ANCHOR_DEPTH = 1;
 /** Does the block name an anchor whose successor would stay under FRESH_ROOT_AT? Then rotation never needs a fresh
