@@ -297,6 +297,24 @@ test("followers run up to the leader's pace once it has gone at the restart (#14
   me.rc.reset();
 });
 
+test("TYRES COOLING, WEAVE only when tyre wear is on (#14992)", () => {
+  const savedOff = new Map([["caution", true], ["tyreWear", "off"]]);
+  const ctxOff = makeCtx({ store: { get: (k, d) => (savedOff.has(k) ? savedOff.get(k) : d), set: (k, v) => savedOff.set(k, v) } });
+  const rcOff = RC.create(ctxOff);
+  flySc(rcOff);
+  for (let i = 0; i < 12; i++) rcOff.update(1);
+  assert.equal(ctxOff.notes.some((m) => m === "TYRES COOLING, WEAVE"), false, "wear off: no tyre cue");
+  rcOff.reset();
+
+  const savedOn = new Map([["caution", true], ["tyreWear", "real"]]);
+  const ctxOn = makeCtx({ store: { get: (k, d) => (savedOn.has(k) ? savedOn.get(k) : d), set: (k, v) => savedOn.set(k, v) } });
+  const rcOn = RC.create(ctxOn);
+  flySc(rcOn);
+  for (let i = 0; i < 3; i++) rcOn.update(1);
+  assert.ok(ctxOn.notes.some((m) => m === "TYRES COOLING, WEAVE"), "wear on: tyre cue is sent");
+  rcOn.reset();
+});
+
 test("cautions opt-in: CAUTIONS off raises no restart, unlap, weave or call", () => {
   const ctx = makeCtx({}, false);
   const rc = RC.create(ctx);
