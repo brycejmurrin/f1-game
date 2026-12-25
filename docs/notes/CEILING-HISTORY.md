@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/agent-cards-15017-b488): #15017 agent-card recipe regression test in agent-config.test.mjs
+
+`(tree) assertPins` 8945 → **8951** (+6). Deliberate raise past the absorb: #15017 card-body recipe pins for pr-reviewer jq, session-reader page order, and deploy-research jobs paging.
+`(tree) assertPinsAll` 11648 → **11655** (+7). Deliberate raise past the absorb: same #15017 regression test.
+`(tree) shellNodes` 2365 → **2364** (−1). Slack tightened on measured tree shrink.
+Fragment: `ratchets.d/cursor--agent-cards-15017-b488.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/give-back-red-retire-14990): RED give-back freeze, no new debt at red, and retired yellow-watch tick (#14990)
 
 `(tree) eagerCodeBytes` 4096947 → **4097164** (+217). Deliberate raise past the absorb: pass-watch RED freeze, no new debt at level 4, and the yellow-watch caution-level argument (#14990).

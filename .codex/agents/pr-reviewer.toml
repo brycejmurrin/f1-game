@@ -42,7 +42,7 @@ inline 72 s and 2/2 planted bugs; self-fetched 152 s and 1/2).
 2. **Route the tests**: `node tools/ci/pick-tests.mjs --json <path> <path> …`
    (groups) and `node tools/ci/select-specs.mjs --files <a,b,…> --json` (the
    browser specs CI would select), on the PR's changed paths. The `--json` is ~400+ lines: redirect it
-   (`> scratch/pr-<n>-specs.json`), then `jq '{selected, overflow}' scratch/pr-<n>-specs.json`. Read the routed
+   (`> scratch/pr-<n>-specs.json`), then `jq '{selected, overflow, oversize, spill, overBudgetRun}' scratch/pr-<n>-specs.json`. Read the routed
    specs' assertions that name a symbol, id or string the diff changes.
 3. **Read around each hunk** on the current tree (Read with an offset). Run every command from the repo root. The
    PR's head file: `git fetch origin <head branch>` then `git show origin/<head branch>:<file>`, or `gh api

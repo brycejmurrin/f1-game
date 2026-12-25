@@ -1066,3 +1066,17 @@ test("worker card: the SHARED list matches protect-files.py and names owned-regi
   const want = [...shared.map((p) => `\`${p}\``), "(`tests/groups.json` included) is yours to edit", "node tools/ci/owned-registration.mjs"];
   assert.deepEqual(want.filter((w) => !card.includes(w)), [], "worker card misses these (#13793)");
 });
+
+// #15017: three hunt-verified agent-card recipes returned partial or wrong data as written.
+test("#15017: pr-reviewer, session-reader and deploy-research card recipes match CI and retro-stats", () => {
+  const jqFive = /jq '\{selected, overflow, oversize, spill, overBudgetRun\}'/;
+  assert.match(read(".claude/agents/pr-reviewer.md"), jqFive);
+  assert.match(read(".cursor/agents/pr-reviewer.md"), jqFive);
+  const sr = read(".claude/agents/session-reader.md");
+  assert.doesNotMatch(sr, /store add[^]*oldest first/i);
+  assert.match(sr, /newest first \(the order[\s\S]*`before_id` returns them\)/);
+  const deploy = read(".claude/agents/deploy-research.md");
+  assert.match(deploy, /\/runs\/<id>\/jobs\?per_page=100/);
+  assert.match(deploy, /page=2/);
+  assert.match(deploy, /Empty output means no job started/);
+});
