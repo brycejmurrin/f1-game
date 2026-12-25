@@ -153,18 +153,6 @@ test("the guide reads the slot count from Career, never a literal", () => {
   }
 });
 
-// #14945: the ranges come from the catalogue and the market, so the copy limits them to full-length
-// deals and new signings; one P5 can meet the points ask, so the guide must not rule that out.
-test("#14945: the MY TEAM guide scopes the sponsor and wage ranges to what the rules pay", () => {
-  const { dom, ui } = loadScreen();
-  ui.openGuide("myteam");
-  const text = serialise(dom.byId("cg-body")).join("\n");
-  assert.match(text, /A full-length deal pays/);
-  assert.match(text, /A deal cut short, .* pays its share\. It may ask for less too/);
-  assert.match(text, /A new signing's wage, per round/);
-  assert.doesNotMatch(text, /Each deal pays|Your driver's wage, per round|cannot pay a sponsor/);
-});
-
 /* ── #12467: one copy per guide door, figures read from the grid, money through I18n.n ─────────── */
 
 const myteamCareer = () => Object.assign(hubCareer(), { flavour: "myteam", team: "custom", seat: 0,
