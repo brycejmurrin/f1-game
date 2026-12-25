@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-24 — PR #<n> (cursor/governor-maxrenderscale-3f6e): #15057 governor maxRenderScale typeof guard
+## 2026-12-24 — PR #15072 (cursor/governor-maxrenderscale-3f6e): #15057 governor maxRenderScale typeof guard
 
 `(tree) eagerCodeBytes` 4082668 → **4082718** (+50). Deliberate raise past the absorb: `_climbTop` typeof guard in `governor.js` and GLX restore-climb unit test (#15057).
 Fragment: `ratchets.d/cursor--governor-maxrenderscale-3f6e.json`.
