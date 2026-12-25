@@ -4,8 +4,13 @@
 // @section runner
 // @skill dispatcher
 //
-//   node tools/ci/board-log.mjs --launch <n|slug> --model <m> --session <session_…> [--why "<text>"] [--dry-run]
-//   node tools/ci/board-log.mjs --fleet sentinel|shepherd <session_…> [--dry-run]   (or --session <session_…>)
+//   node tools/ci/board-log.mjs --launch <n|slug> --model <m> --session <session_…> [--why "<text>"] [--account <key>] [--dry-run]
+//   node tools/ci/board-log.mjs --fleet sentinel|shepherd <session_…> [--account <key>] [--dry-run]   (or --session <session_…>)
+//
+// `--account <key>` (#15020 R21): the fleet-roles account whose live block is written (default: APEX_ACCOUNT, else
+// APEX_ORCH_ENV, else the file's default). An account that does not resolve is refused: with no scope the newest block
+// of ANY account would be the live one, and the row would land on the other orchestrator's block.
+// `--launch` and `--why` take no `;`, `(`, `)`, backtick or newline: they separate rows on the `models:` line (R9).
 //
 // `--fleet` (retro R10 B1, #13426): rewrite the live block's `sentinel:` or `shepherd:` line to name the live fleet
 // session (a block without the line gets one, before `predecessor:`, else `at:`; a shepherd's legacy `reviewer:` line
@@ -26,8 +31,10 @@ import { api as githubApi } from "./github-api.mjs";
 import { BOARD } from "./prepush-live-run.mjs";
 import { parseOrchestratorBlocks, newestBlock, blockScope, scopeBlocks } from "./lib/roles.mjs";
 
-const USAGE = `usage: node tools/ci/board-log.mjs --launch <n|slug> --model <m> --session <session_…> [--why "<text>"] [--dry-run]
-       node tools/ci/board-log.mjs --fleet sentinel|shepherd <session_…> [--dry-run]
+const USAGE = `usage: node tools/ci/board-log.mjs --launch <n|slug> --model <m> --session <session_…> [--why "<text>"] [--account <key>] [--dry-run]
+       node tools/ci/board-log.mjs --fleet sentinel|shepherd <session_…> [--account <key>] [--dry-run]
+  --launch and --why take no ; ( ) \` or newline (they separate rows on the models: line; write [ ] for brackets).
+  --account names the fleet-roles account whose block is written (default: APEX_ACCOUNT, APEX_ORCH_ENV, the default).
   --fleet rewrites the newest block's sentinel: or shepherd: line to that session (one PATCH; the same id: nothing written).
   Appends "#<n> <model> — <why> (<session>)" to the models: line of the newest \`\`\`orchestrator block on #${BOARD}
   and PATCHes that comment. The same launch and session already there: nothing is written.`;
@@ -40,11 +47,11 @@ const FENCE_RE = /^[ \t]*```orchestrator[ \t]*\r?\n([\s\S]*?)^[ \t]*```[ \t]*\r?
 const SESSION_RE = /^session_[A-Za-z0-9]+$/;
 const MODEL_RE = /^[a-z][a-z0-9.-]*$/i;
 
-/** Parse argv (space or `=` form). Returns { launch, model, session, why, dryRun } or { error }. Pure. */
+/** Parse argv (space or `=` form). Returns { launch, model, session, why, account, dryRun } or { error }. Pure. */
 export const FLEET_ROLES = Object.freeze(["sentinel", "shepherd"]);
 export function parseArgs(argv) {
   const o = { dryRun: false };
-  const keys = { "--launch": "launch", "--model": "model", "--session": "session", "--why": "why", "--fleet": "fleet" };
+  const keys = { "--launch": "launch", "--model": "model", "--session": "session", "--why": "why", "--fleet": "fleet", "--account": "account" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--dry-run") { o.dryRun = true; continue; }
@@ -230,8 +237,11 @@ export function readbackHasRow(body, args, scope = null) {
 export function main(argv, { api = githubApi, log = console.log, env = process.env } = {}) {
   const args = parseArgs(argv);
   if (args.help) { log(USAGE); return 0; }
-  if (args.error) { log(`board-log: ${args.error}\n${USAGE}`); return 1; }
-  const scope = blockScope({ env });
+  // R9: the refusal alone; the USAGE after it buried the one line that says what to change (--help prints it).
+  if (args.error) { log(`board-log: ${args.error} (--help prints the usage)`); return 1; }
+  const scope = blockScope({ env, account: args.account || "" });
+  // R21: an account that does not resolve gives no scope, and no scope reads every account's blocks.
+  if (scope.error) { log(`board-log: ${scope.error}; nothing written (pass --account <key> or fix APEX_ACCOUNT)`); return 1; }
   const board = fetchBoard({ api, scope });
   if (board.error) { log(`board-log: ${board.error}`); return 3; }
   const p = plan(board.comments, args, scope);

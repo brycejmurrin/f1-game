@@ -99,7 +99,7 @@ To the session `node tools/ci/brief.mjs send orchestrator` resolves; nothing on 
 | ownerless with a blocker, red or conflict; shipped with no sentinel (§HOW 4) | `SHEPHERD-BLOCK #<n> <sha7>: <one line>` |
 | a label it may not add | `NEEDS config-ok\|ratchet-raise #<n> <sha7>` |
 | a classifier or hook denial | the denial, verbatim (never re-word and retry) |
-| STOP AT (`start+100k`, [rotation.md](../../dispatcher/references/rotation.md)) | `SHEPHERD rotate` and the path of `scratch/reviewer/state.json` (no PR list: the successor reads the board) |
+| STOP AT (`start+160k`, [rotation.md](../../dispatcher/references/rotation.md)) | `SHEPHERD rotate` and the path of `scratch/reviewer/state.json` (no PR list: the successor reads the board) |
 
 ## HOW
 

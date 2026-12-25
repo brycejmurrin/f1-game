@@ -87,7 +87,7 @@ step's stderr is its own `<step>.err.log`.
    `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
    `SENTINEL-CTX` / `SHEPHERD-CTX <id> (<used>/<max> …)` (at its rotation mark): treat it as that session's `rotate` and
    launch the successor now (its page §Rotation). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
-   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and record it on the Board (no message to Bryce, rotation.md). Read each live worker; archive a
+   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and record it on the Board, then tell Bryce AFTER with one PushNotification, never an ask ([rotation.md](rotation.md) §Orchestrator rotation step 3, the one home). Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
 3. ONE subagent (`run_in_background`) surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
@@ -105,7 +105,8 @@ step's stderr is its own `<step>.err.log`.
    update the task list. Log each launch with
    `node tools/ci/board-log.mjs --launch <n> --model <m> --session <id> [--why "<text>"]`, the only Board append
    route: it adds the row to the live block's `models:` line in one PATCH, and a repeat writes nothing (never a
-   hand edit of the block or a `gh api` comment PATCH).
+   hand edit of the block or a `gh api` comment PATCH). `--why` takes no `;`, `(`, `)` or backtick (row separators:
+   write `[ ]`); `--account <key>` names another account's block, and an unresolvable account is refused.
 5. Context: compact in place; rotate only on a lineage need ([rotation.md](rotation.md) §Threshold).
 6. Rebuild the status page (orchestrator-brief §Status page) and PATCH the playbook mirror.
 

@@ -107,6 +107,39 @@ test("refusals: missing or malformed arguments, no block", () => {
   const s = stub(["plain comment"]);
   assert.equal(run(s, ARGS).code, 1);
   assert.equal(s.patches().length, 0);
+  // #15020 R9: a refused --why prints the refusal alone (the USAGE after it buried it), and the usage names the limit.
+  const paren = run(stub([block("session_01B", "2026-12-10T18:00:00Z")]), [...ARGS.slice(0, 6), "--why", "retry (2nd)"]);
+  assert.equal(paren.code, 1);
+  assert.deepEqual(paren.out, ["board-log: --why may not hold ; ( ) ` or a newline (row separators) (--help prints the usage)"]);
+  const help = run(stub([]), ["--help"]).out.join("\n").split("\n");
+  assert.equal(help[0], 'usage: node tools/ci/board-log.mjs --launch <n|slug> --model <m> --session <session_…> [--why "<text>"] [--account <key>] [--dry-run]');
+  assert.equal(help[2], "  --launch and --why take no ; ( ) ` or newline (they separate rows on the models: line; write [ ] for brackets).");
+});
+
+// #15020 R21: an APEX_ACCOUNT that is no fleet-roles key gave a null scope, and a null scope reads EVERY account's
+// blocks, so the row landed on whichever account's block was newest. Now an unresolvable account writes nothing, and
+// --account names the account outright.
+test("--account scopes the write; an unresolvable account (flag or APEX_ACCOUNT) is refused before any read", async () => {
+  const j = JSON.parse((await import("node:fs")).readFileSync(new URL("../data/fleet-roles.json", import.meta.url), "utf8"));
+  const other = Object.keys(j.accounts).find((k) => k !== j.default);
+  const blk = (session, account, at) => `\`\`\`orchestrator\nsession: ${session}\naccount: ${account}\nenv-role: orchestrator\ntriggers: none\nat: ${at}\n\`\`\``;
+  const bodies = () => [blk("session_mine", other, "2026-12-12T01:00:00Z"), blk("session_theirs", j.default, "2026-12-12T02:00:00Z")];
+  const go = (s, argv, env = {}) => { const out = []; const code = main(argv, { api: s.api, log: (l) => out.push(l), env }); return { code, out }; };
+  assert.equal(parseArgs([...ARGS, "--account", other]).account, other);
+  const bad = stub(bodies());
+  const r = go(bad, ARGS, { APEX_ACCOUNT: "no-such-account" });
+  assert.equal(r.code, 1, r.out.join("\n"));
+  assert.equal(bad.calls.length, 0, "refused before the Board is read");
+  assert.deepEqual(r.out, [`board-log: account "no-such-account" (APEX_ACCOUNT) is not in tests/data/fleet-roles.json (${Object.keys(j.accounts).join(" | ")}); nothing written (pass --account <key> or fix APEX_ACCOUNT)`]);
+  const flag = stub(bodies());
+  assert.equal(go(flag, [...ARGS, "--account=nope"]).code, 1);
+  assert.equal(flag.calls.length, 0);
+  const mine = stub(bodies());
+  assert.equal(go(mine, [...ARGS, "--account", other]).code, 0);
+  assert.deepEqual(mine.patches(), [["PATCH", "issues/comments/100"]], "the named account's block, though the other is newer");
+  const dflt = stub(bodies());
+  assert.equal(go(dflt, ARGS).code, 0);
+  assert.deepEqual(dflt.patches(), [["PATCH", "issues/comments/101"]]);
 });
 
 test("parallel orchestrators: the live block is this account's newest, never another account's (2026-12-12)", async () => {
