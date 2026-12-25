@@ -153,6 +153,7 @@ uniform float uCarFinish;   // 1 on car-paint draws: the finish 60-85 anti-alias
 uniform float uSparkle;     // 0..1 metallic-flake glitter strength (1 in-race; low in the setup turntable to kill the "twinkle")
 uniform float uWetness;     // 0..1 rain wetness (wet-road material + reflections)
 uniform float uRain;
+uniform float uSnowCover;   // 0..1 snow on the ground (frame.snowCover) — js/render/shared/snow-cover.js
 uniform float uSpecKnee;       // SUN GLINT RANGE knob: the sun specular's soft-clip asymptote (1 = the old hard cap at 1.0)        // 0..1 rain FALLING (frame.rain): drives the puddle ripples
 // ── Baked PBR material maps (js/render/shared/assets.js) ────────────────────────────
 // TEXTURE_2D_ARRAY whose LAYER INDEX IS THE MAT ID (js/track/core/geom.js MAT). No
@@ -1483,6 +1484,23 @@ void main() {
     // Only where a film can actually form.
     f0 = mix(f0, vec3(0.04), wetSheen * 0.6);
   }
+  // SNOW GROUND COVER (2026-12-25) — js/render/shared/snow-cover.js is the reference
+  // (constants K, mask()); TLX tsl-lit.js mirrors it constant for constant
+  // (tests/unit/snow-fx.test.mjs). World-keyed like the puddles, so never on a car.
+  // Up faces whiten as cover builds (patchy first); the road keeps a darker driven
+  // band down the middle of the lane (|lat| only: no curvature, no racing line).
+  if (uSnowCover > 0.001 && !classifiedCar) {
+    float sUp = smoothstep(0.35, 0.75, N.y);
+    float sn = vnoise(vWorldPos.xz * 0.21 + 7.3) * 0.60 + vnoise(vWorldPos.xz * 0.57 + 3.1) * 0.40;
+    float keep = 1.0;
+    if (vTrk.z > 0.5) keep = mix(0.25, 1.0, smoothstep(0.30, 0.85, abs(clamp(vTrk.y / vTrk.z, -1.0, 1.0))));
+    float slo = 0.95 - 1.25 * uSnowCover;
+    float snow = smoothstep(slo, slo + 0.25, sn) * sUp * keep * clamp(uSnowCover * 4.0, 0.0, 1.0);
+    albedo = mix(albedo, vec3(0.90, 0.93, 0.97), snow);
+    rough = mix(rough, 0.85, snow);
+    a = rough * rough;
+  }
+  // END SNOW GROUND COVER
   // CAR WET LOOK (2026-10-03): uniform over the body, nothing world-keyed, so it
   // rides with the car. The lacquered/metal/glass surfaces are already wet-glossed
   // by the PAINT_WET_* roughness (js/game.js); the DULL ones — carbon, tyre tread

@@ -4150,6 +4150,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/fx/snow.js",
+      "global": "Snow",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/fx/visor-grime.js",
       "global": "VisorGrime",
       "roster": "LAZY_RACE_SESSION"
@@ -5448,6 +5453,11 @@
       "path": "js/render/shared/shadow-pass.js",
       "global": "ShadowPass",
       "roster": "tag"
+    },
+    {
+      "path": "js/render/shared/snow-cover.js",
+      "global": "SnowCover",
+      "roster": "LAZY_AGENT"
     },
     {
       "path": "js/render/shared/soft-waiters.js",

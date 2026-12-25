@@ -750,6 +750,7 @@ function _applyRaceBody(tune = _tune) {
   // stars/moon/ambient above land synchronously, and a read between a night→day
   // rebuild and the first day frame used to pair the day sky with the night's
   // floodEmit (qatar-foundation.spec, 2026-10-05: day 0.0858 == night 0.0858).
+  if (typeof Snow < "u") Snow.sky(G, isNightSession);   // the snow deck, over the finished pass (js/fx/snow.js, lazy)
   G._lastFloodEmit = floodEmit(G.frame && G.frame.sunDir ? G.frame.sunDir[1] : null);
 }
 

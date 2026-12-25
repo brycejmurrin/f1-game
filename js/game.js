@@ -7186,8 +7186,10 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   {
     const rainfall = wxArc ? wxArc.viewRainfall() : 0;
     const rainTarget = Math.min(1, rainfall);   // cloud intensity, independent of surface water
-    const cur = frame.rain || 0;
-    frame.rain = cur + (rainTarget - cur) * Math.min(1, dt * 0.8);
+    const cur = frame.rain || 0, _rn = cur + (rainTarget - cur) * Math.min(1, dt * 0.8);
+    const _sn = typeof Snow < "u" ? Snow.frame(dt, raceWeather, isWetRoad()) : null;   // SNOW visuals (js/fx/snow.js, lazy; #15114)
+    frame.rain = _sn ? Snow.rain(_rn) : _rn;
+    frame.snow = _sn ? _sn.fall : 0; frame.snowCover = _sn ? _sn.cover : 0;
   }
   // Moon: use the value set by applyRaceSettings; pass through for default
   // night tracks that didn't go through the explicit raceTimeOfDay branch.
@@ -8397,7 +8399,7 @@ function render(dt) {
   // Only falling water is blocked by the tunnel. Wet tyres still throw spray
   // and the droplets already on this lens continue to run off under cover.
   const rainField = Particles.rainActive();
-  const rainfall = rainField ? wxArc.viewRainfall() : 0;
+  const rainfall = rainField ? frame.snow || wxArc.viewRainfall() : 0;   // snow: the flake field's density
   const underCover = (rainfall > 0 || frame.rain > 0) && wxArc.sheltered(camEye);
   if (wxArc.arc && wxArc.arc.cell && GfxQuality.feature("rainCurtains")) Particles.rainCurtain(track, wxArc, camEye, frame.fogColor);
   // fxDt like Particles.update: a held pause (tuner, photo, settings) freezes the streaks and skips the re-upload;

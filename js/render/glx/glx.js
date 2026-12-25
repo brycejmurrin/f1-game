@@ -829,7 +829,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     _envUnitSet = false;   // uEnvCube's sampler unit is program state: re-point it once after this link
     litU = locs(litProg, ["uModel", "uInstanced", "uViewProj", "uEye", "uSunDir", "uSunColor",
       "uAmbGround", "uAmbSky", "uFogColor", "uFogDensity", "uEmissive", "uAlpha",
-      "uRoughness", "uMetalness", "uSpecular", "uDetail", "uClearcoat", "uCarPaint", "uCarFinish", "uSparkle", "uWetness", "uRain", "uSpecKnee", "uEnvCube", "uEnvStr",
+      "uRoughness", "uMetalness", "uSpecular", "uDetail", "uClearcoat", "uCarPaint", "uCarFinish", "uSparkle", "uWetness", "uRain", "uSnowCover", "uSpecKnee", "uEnvCube", "uEnvStr",
       "uShadowMap", "uLightVP", "uShadowBias", "uShadowStr", "uShadowTexel", "uShadowRange", "uShadowCtr",
       "uCarShadowMap", "uCarLightVP", "uCarShadowOn", "uCarBiasScale",
       "uLampShadowMap", "uLampShadowVP", "uLampShadowOn", "uLampShadowIdx",
@@ -1764,6 +1764,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     uf1(litU.uLampWallSpill,  _litUf, "lampWallSpill",  PostCommon.knob(T, "lampWallSpill"));
     uf1(litU.uWetness, _litUf, "wetness", frame.wetness != null ? frame.wetness : 0.0);
     uf1(litU.uRain,    _litUf, "rain",    frame.rain != null ? frame.rain : 0.0);     // puddle ripples (falling rain only)
+    uf1(litU.uSnowCover, _litUf, "snowCover", frame.snowCover > 0 ? frame.snowCover : 0.0);   // snow ground cover (js/fx/snow.js)
     uf1(litU.uSpecKnee, _litUf, "specKnee", PostCommon.knob(T, "specKnee"));   // SUN GLINT RANGE (TUNE_DEFS def 4.0)
     // Env probe: dedicated unit 6 (0 shadow / 5 decal / 7 blocker). A COMPLETE
     // cube must ALWAYS be bound here with uEnvCube pointed at it — even with no
