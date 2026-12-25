@@ -847,6 +847,10 @@
 #so-close > .sel-chip { flex: 0 1 auto; min-width: 0; text-wrap: balance; }
 #sel-inner[data-shape="tall"] #so-close { overflow-x: auto; overscroll-behavior-x: contain; touch-action: manipulation; padding-block: calc(var(--gap) * 0.35); scroll-padding-inline: var(--gap); }
 #sel-inner[data-shape="tall"] #so-close > .sel-chip { flex: none; }
+/* The short room (Safari's 852x283 tab, css/select.css sel-room) holds one row of taps, and CIRCUIT DETAIL has it. */
+@container sel-room (max-height: 120px) {
+  #sel-inner[data-density="compact"]:not([data-shape="tall"]) #so-close { display: none; }
+}
 /* ---------- THE TOUCH TYPE FLOOR ----------------------------------------
    css/tokens.css says --label is "the smallest type this UI has" and sets it
    to 13px on touch. These are the menu classes that sat under it on a phone —
