@@ -2,6 +2,8 @@
    Existing G flow/session slots stay authoritative; selectCareer preserves entry selection semantics. */
 const TitleFlow = (function () {
 "use strict";
+/** @type {null | (() => { today: string, restoreFreePlay: () => void, open: () => void })} */
+let h = null;
 function create(G, deps) {
 const { $, els } = G;
 const { restoreFreePlaySelection, careerUi, refreshTitle, ensureNet } = deps;
@@ -12,8 +14,8 @@ const bootLink = typeof location !== "undefined" ? { hash: location.hash || "", 
 // Settings/Help and other title doors live outside this module and may leave
 // the title visible. Capture their activation before their handlers run: BACK
 // must not revive a pending lobby request. The downloaded bundle stays cached.
-els.overlay.addEventListener?.("click", (event) => {
-  const door = event.target.closest?.("button, a");
+els.overlay.addEventListener?.("click", (e) => {
+  const door = e.target.closest?.("button, a");
   if (door && (door.id.startsWith("mb-") || door.tagName === "A")) lobbyRequest++;
 }, true);
 function vt(fn) {
@@ -27,11 +29,14 @@ function vt(fn) {
       try { fn(); }
       finally { if (titleTransition === mine) titleTransition = 0; }
     });
-  } catch (error) {
+  } catch (err) {
     if (titleTransition === mine) titleTransition = 0;
-    throw error;
+    throw err;
   }
 }
+const showSelect = () => vt(() => { Screens.go("select", { hide: ["overlay"] }); });
+const uiSelect = () => { if (G.soundOn) GameAudio.uiSelect(); };
+const warmPick = () => G.scheduleFlybyTrack(true);
 function titleIsLive(top = UiLayers.top()) {
   return !titleTransition && !UiLayers.inRace() && !els.overlay.hidden && (!top || top.id === "overlay");
 }
@@ -41,9 +46,9 @@ $("mb-race").onclick = () => {
   G.buildSelect();
   // Root VT: old title snapshot fades out before the select sheet fades in
   // (css/tokens.css ::view-transition-old/new(root)); do not overlap them.
-  vt(() => { Screens.go("select", { hide: ["overlay"] }); });
-  if (G.soundOn) GameAudio.uiSelect();
-  G.scheduleFlybyTrack(true);   // pre-build the saved pick while the picker is read
+  showSelect();
+  uiSelect();
+  warmPick();   // pre-build the saved pick while the picker is read
 };
 // Optional markup must not turn one missing screen into a whole-app boot failure.
 if ($("mb-vs")) $("mb-vs").onclick = () => {
@@ -60,7 +65,7 @@ if ($("mb-vs")) $("mb-vs").onclick = () => {
     restoreFreePlaySelection();
     G.netLobby.open();
   });
-  if (G.soundOn) GameAudio.uiSelect();
+  uiSelect();
 };
 function openTimeTrial(selectDaily, staged) {
   GameModes.enter(G, "tt");
@@ -80,13 +85,13 @@ function openTimeTrial(selectDaily, staged) {
     }
   }
   G.buildSelect({ stagedTrackId });
-  vt(() => { Screens.go("select", { hide: ["overlay"] }); });
-  if (G.soundOn) GameAudio.uiSelect();
+  showSelect();
+  uiSelect();
   // Warm the selected circuit under the picker. Daily already pinned
   // track/weather/tod via select(); skipping the warm left START on a cold
   // Shanghai FOG compile that can burn the sheet's 30 s shader-prep wait on CI
   // (garage-out-before-card DAILY, tip 7ba546, 2026-10-11).
-  G.scheduleFlybyTrack(true);
+  warmPick();
 }
 $("mb-tt").onclick = () => openTimeTrial(false);
 // EVENING RUN (#8619): the day's Daily plan at dusk or night, shorter, with its own best.
@@ -94,15 +99,22 @@ if ($("mb-evening")) $("mb-evening").onclick = () => openTimeTrial(true, { varia
 // WEEKLY CUP (#8619): this ISO week's seeded time trial, its own best, beside Daily and Evening Run.
 if ($("mb-weekly")) $("mb-weekly").onclick = () => openTimeTrial(true, { variant: "weekly" });
 async function consumeGhostHash() {
+  const challengeHooks = () => ({ today: DailyChallenge.dayKey(), restoreFreePlay: restoreFreePlaySelection,
+    open: () => {
+      G.buildSelect({ stagedTrackId: Tracks.LIST[G.trackIdx]?.id ?? null });
+      vt(() => { Screens.go("select", { hide: ["overlay"] }); });
+      G.scheduleFlybyTrack(true);
+    } });
+  consumeGhostHash.challengeHooks = challengeHooks;
   // Re-check the complete title state after decoding too: Settings leaves the
   // title visible underneath it. A rejected async completion must also re-arm
   // BACK's retry, otherwise its preserved fragment waits forever for a reload.
   const titleLive = () => {
     // MID-RACE links wait for quitToMenu, which re-reads the intact fragment.
-    if (UiLayers.inRace()) { Log.info("game", "ghost link deferred: racing"); return false; }
+    if (UiLayers.inRace()) { Log.info("game", "ghost deferred: race"); return false; }
     const top = els.overlay.hidden ? null : UiLayers.top();
     if (titleIsLive(top)) return true;
-    Log.info("game", "ghost link deferred: title not live");
+    Log.info("game", "ghost deferred: title");
     // One-shot; a re-defer re-arms it on whatever layer is then on top.
     if (typeof MutationObserver === "function" && /(?:^#|&)(?:ghost|share|paddock)=/.test(location.hash) && !els.overlay._apexLinkWatch) {
       const watch = els.overlay._apexLinkWatch = new MutationObserver(() => {
@@ -117,12 +129,7 @@ async function consumeGhostHash() {
     notify: (message, result) => G.announce(message, result?.ok ? 3 : 4, result?.ok ? "info" : "warning"),
   });
   // TT challenge: circuit + conditions + ghost + target, staged by DeepLink (#6884 A3).
-  if (shared?.ok) DeepLink.stageChallenge(G, shared, { today: DailyChallenge.dayKey(), restoreFreePlay: restoreFreePlaySelection,
-    open: () => {
-      G.buildSelect({ stagedTrackId: Tracks.LIST[G.trackIdx]?.id ?? null });
-      vt(() => { Screens.go("select", { hide: ["overlay"] }); });
-      G.scheduleFlybyTrack(true);
-    } });
+  if (shared?.ok) DeepLink.stageChallenge(G, shared, challengeHooks());
   // Setup / livery / daily envelopes on #share= — stage only, never startRace.
   if (typeof ShareCode !== "undefined" && titleLive()) {
     const started = { n: 0 };
@@ -172,7 +179,7 @@ async function consumeGhostHash() {
 consumeGhostHash();
 const door = $("mb-paddock");
 if (door) door.onclick = () => {
-  if (G.soundOn) GameAudio.uiSelect();
+  uiSelect();
   GameResults.ensureLoaded().then((ok) => {
     if (ok && typeof Paddock !== "undefined") Paddock.Ui.open(G);
     else G.announce(I18n.t("title.paddock.failTap", null, "PADDOCK FAILED TO LOAD — TAP AGAIN"), 3, "warning");
@@ -210,9 +217,9 @@ $("mb-season").onclick = () => {
   }
   G.trackIdx = ti;
   G.buildSelect();
-  vt(() => { Screens.go("select", { hide: ["overlay"] }); });
-  if (G.soundOn) GameAudio.uiSelect();
-  G.scheduleFlybyTrack(true);   // pre-build the saved pick while the picker is read
+  showSelect();
+  uiSelect();
+  warmPick();   // pre-build the saved pick while the picker is read
 };
 // Career's calendar is fixed, so its hub replaces the circuit picker.
 function openCareer() {
@@ -220,8 +227,8 @@ function openCareer() {
   deps.selectCareer();
   // vt: the same staggered root fade RACE / SEASON / GARAGE take off the title.
   vt(() => { careerUi.openHub(); Screens.go("overlay", true); });
-  if (G.soundOn) GameAudio.uiSelect();
-  G.scheduleFlybyTrack(true);   // the hub's next round, pre-built behind it
+  uiSelect();
+  warmPick();   // the hub's next round, pre-built behind it
 }
 // The same entry, stopping at the slot picker. Deliberately does NOT engage the
 // career flow: nothing has been chosen yet, so a save's rules must not be live —
@@ -229,7 +236,7 @@ function openCareer() {
 // Pass "title" so Esc/BACK returns here, never to the CAREER hub (U01).
 function openCareerSlots() {
   vt(() => { careerUi.openSlots("title"); Screens.go("overlay", true); });
-  if (G.soundOn) GameAudio.uiSelect();
+  uiSelect();
 }
 function refreshCareerButton() {
   refreshTitle();
@@ -242,12 +249,13 @@ function refreshCareerButton() {
 const firstLapBit = 16;   // Onboard.FIRST_LAP (= FirstLap.FIRST_LAP, pinned in tests/unit/onboard.test.mjs); a literal: no eval-time read
 if (typeof ScriptLoader !== "undefined" && !LazyBundles.live()?.wantAgentSurface() && G.store && G.store.get && !((G.store.get("onboarded", 0) | 0) & firstLapBit)) {
   ScriptLoader.create().load(["js/ui/first-lap.js"], [], { strict: true, ready: () => typeof FirstLap !== "undefined" })
-    .then((ok) => { if (ok && titleIsLive()) FirstLap.create(G, { openTimeTrial, loc: bootLink, menu: () => document.getElementById("menu-buttons") }); else if (ok) Log.info("ui", "first-lap: title not live"); })
+    .then((ok) => { if (ok && titleIsLive()) FirstLap.create(G, { openTimeTrial, loc: bootLink, menu: () => $("menu-buttons") }); else if (ok) Log.info("ui", "first-lap: title not live"); })
     .catch((e) => Log.warn("ui", "first-lap did not load", e));
 }
 
-return { openTimeTrial, consumeGhostHash, openCareer, openCareerSlots, refreshCareerButton };
+h = consumeGhostHash.challengeHooks;
+return { openTimeTrial, consumeGhostHash, openCareer, openCareerSlots, refreshCareerButton, challengeHooks: h };
 }
-  return { create };
+  return { create, challengeHooks: () => h && h() };
 })();
 Object.freeze(TitleFlow);

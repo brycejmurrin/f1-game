@@ -1853,7 +1853,7 @@ test("gh-post --new-issue with `ready` runs brief.mjs spec's refusal check: no F
   assert.equal(out.at(-1), `gh-post ${readyBodyRefusal("t", "## Symptom\nno fence here\n")}`);
   assert.equal(readyBodyRefusal("t", "x"), "refused: a `ready` issue must pass brief.mjs spec, which reads: no `Files (OWNED):` (or `OWNED:`) line in the issue body: the planner shape is missing; write the spec by hand (brief.mjs render --spec). Add a `Files (OWNED):` line naming each backticked path, or file it without `ready`.");
   assert.equal(post("Files (OWNED): prose with no path\n", ["ready"]), 1, "an OWNED line naming no backticked path is refused too");
-  assert.equal(post("## Symptom\nno fence here\n", ["batch"]), 0, "without `ready` the check does not run");
+  assert.equal(post("## Symptom\nno fence here\n", ["bug"]), 0, "without `ready` the check does not run (a `batch` label reads the open count first, #15015 m1)");
   calls.length = 0;
   assert.equal(post("Files (OWNED): `tools/ci/brief.mjs`\n", ["ready"]), 0);
   assert.equal(calls.length, 2, "created, then labelled in one POST");
@@ -2406,6 +2406,41 @@ test("#14039 m3: render prints the live lease in STATE; --no-state keeps the spe
   const state = (t) => t.split("\n").find((l) => l.startsWith("STATE: "));
   assert.equal(state(run([])).startsWith("STATE: live lease: released cloud:session_01X; "), true);
   assert.equal(state(run(["--no-state"])).includes("live lease"), false);
+});
+
+// #15015 m2: a block dated 2026-12-19 resolved on 2026-12-25, exit 0, to a session that refused messages.
+test("send orchestrator: an old block warns, an archived session is refused, an unknown flag is usage", () => {
+  const dead = "session_dead111", at = "2026-12-19T06:00:00Z", now = () => Date.parse("2026-12-25T07:00:00Z");
+  const files = { b: block(dead, at), live: JSON.stringify([{ id: dead, session_status: "SESSION_STATUS_RUNNING" }]), gone: JSON.stringify({ data: [{ id: "cse_dead111", session_status: "SESSION_STATUS_ARCHIVED" }] }),
+    deadline: `${block(dead, "2026-12-25T06:30:00Z")}\nDEAD ${dead} quota — orchestrator seat\n` };
+  const run = (args, o = {}) => { const out = []; const rc = main(["send", ...args], { log: (l) => out.push(l), read: (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; }, api: () => { throw new Error("no network"); }, now, ...o }); return [rc, out]; };
+  const [rc, out] = run(["orchestrator", "DONE #1", "--blocks", "b"]);
+  assert.equal(rc, 0, "an old block still resolves: the warning is the signal");
+  assert.equal(out[0], dead);
+  assert.equal(out[2], "DONE #1");
+  assert.equal(out.filter((l) => l.startsWith("warning: ")).length, 1, out.join("\n"));
+  assert.ok(out.find((l) => l.startsWith("warning: ")).startsWith("warning: the block naming session_dead111 is 145 h old (at 2026-12-19T06:00:00Z; 24 h or more"), out.join("\n"));
+  assert.equal(out.at(-1), `NEXT: send_message {session_id: "${dead}"}`);
+  const [, json] = run(["orchestrator", "DONE #1", "--blocks", "b", "--json"]);
+  assert.deepEqual(JSON.parse(json[0]), { session_id: dead, message: "DONE #1" }, "line 1 stays the JSON");
+  assert.ok(json[1].startsWith("warning: the block naming"), json[1]);
+  const fresh = run(["orchestrator", "DONE #1", "--blocks", "b"], { now: () => Date.parse(at) + 23 * 3600e3 })[1];
+  assert.equal(fresh.filter((l) => l.startsWith("warning: ")).length, 0, "a block under a day old does not warn");
+  const [, deadOut] = run(["orchestrator", "DONE #1", "--blocks", "deadline"]);
+  assert.deepEqual(deadOut.filter((l) => l.startsWith("warning: ")), [`warning: #${ORCH_ISSUE} holds a \`DEAD ${dead}\` line: that seat was reported dead; check it with get_session before trusting the send`]);
+  const [rcLive, liveOut] = run(["orchestrator", "DONE #1", "--blocks", "b", "--sessions", "live"]);
+  assert.equal(rcLive, 0);
+  assert.equal(liveOut[2], "DONE #1", "--sessions <page> is a flag, not message text");
+  const [rcGone, goneOut] = run(["orchestrator", "DONE #1", "--blocks", "b", "--sessions", "gone"]);
+  assert.equal(rcGone, 1);
+  assert.ok(goneOut[0].startsWith("= brief archived-target — session_dead111 ") && goneOut[0].includes(" is archived on gone: it refuses messages, nothing to send"), goneOut[0]);
+  assert.ok(!goneOut.some((l) => l.startsWith("NEXT: ")), "no send line for an archived target");
+  assert.equal(run(["orchestrator", "DONE #1", "--blocks", "b", "--sessions", "nope"])[0], 3, "an unreadable page is cannot-judge");
+  const [rcFlag, flagOut] = run(["orchestrator", "DONE #1", "--blocks", "b", "--session", "f.json"]);
+  assert.equal(rcFlag, 2);
+  assert.ok(flagOut[0].startsWith("= brief usage — send: unknown flag --session "), flagOut[0]);
+  assert.equal(run(["orchestrator", "DONE #1 --flag-like words -- kept", "--blocks", "b"])[1][2], "DONE #1 --flag-like words -- kept", "a quoted message keeps its dashes");
+  assert.equal(run(["orchestrator", "DONE #1", "--blocks", "b", "--sessions"])[0], 2, "--sessions needs its page");
 });
 
 // #15018 (hunt #15012 R8): a TASK, CONTINUE PR or DEPLOY-RED launch goes through the same route as an issue's.

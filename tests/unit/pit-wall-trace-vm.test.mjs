@@ -80,7 +80,11 @@ const GOLDEN = {
   // #12433 (PR #12675): an AI car in a wake loses grip off its wings only (PlayerForces.wakeAeroGrip), not off its whole grip; clear air is bit-identical (DirtyAir.mul returns 1, the old expression runs), so the field moves only through cars inside a wake (PIT_TRACE_PRINT=1): all four move; passing traffic changes who is where at the 120-480 s checkpoints.
   // #13751 (PR #13752): curated-turn kerbs on 21 circuits move the AI line through the new kerb quads (PIT_TRACE_PRINT=1): dry and wet move; safety car and red flag held.
   // #14132 AI retune (PIT_TRACE_PRINT=1): the on-line rule for a car that crossed the line, AI_WING_GRIP 0.08 and EASY 0.959 / 0.95.
-  dry: "9ec941218f631947",
+  // #14895 R1 (PR #14908): the pit loss is priced as driven, 21.2 -> 24.8 s here, so three one-stop plans swap order: LEC and
+  // PIA SM -> MS, HAM MS -> SM. Dry 9ec941218f631947 (at 480 s RUS, NOR, VER, HAD, GAS, SAI and ALO also differ in pit state or
+  // lap; 4 cars have stopped, before and after), safety car a402c0d1eee4ec28, red flag 79b28b4f860ebed4 before; wet held. With
+  // the old loss put back all four old digests return, so the player-only lives of R3 do not reach an AI plan.
+  dry: "b6df23a2942a5947",
   // #10588 TR7: intermediates leave the blanket at 60 C, so the wet stint
   // moves. The 480 s row is still all inters; three cars have stopped once.
   // #11720 T1 (digest-only): the AI inter/wet class records lost their dead `mods`, and snap() hashes
@@ -88,8 +92,8 @@ const GOLDEN = {
   wet: "d37d6207350075a7",
   // #13593 SC restart skill (PIT_TRACE_PRINT=1): 2a7f8d6c13fa8a03 → 09139de5becf868b.
   // At 240 s ALO is on lap 3 instead of 2 (unlap / restart pace); compounds, stops and plans hold.
-  "safety car": "a402c0d1eee4ec28",
-  "red flag": "79b28b4f860ebed4",
+  "safety car": "0892aa447f554513",
+  "red flag": "7c5f7add7461dc50",
 };
 
 for (const [name, sc] of Object.entries(SCENARIOS)) {

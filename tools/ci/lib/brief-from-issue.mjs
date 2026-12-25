@@ -220,6 +220,19 @@ export const PLANNER_RANK = "bugs > perf > dead code";
 /** The OWNED rule every batch a planner or hunter files carries (#10219 m3; 4 of 9 workers stopped on it, 07:51Z wave). */
 export const TEST_READERS_RULE = "a batch's `Files (OWNED):` line includes every `tests/` file that reads a name the batch changes or removes (`grep -rlw <name> tests/`), and every `tools/` file that reads a name kept public (e.g. `tools/check/physics-oracle.mjs` reads InputGhost, #10150)";
 
+/** #10219 m1: the live count of open `batch` issues (pull requests left out), the D-059 intake input; null when unread.
+ *  `api` is the caller's github-api `api` (brief.mjs at launch, gh-post.mjs at filing: #15015 m1); nothing here imports one. */
+export function openBatchCount({ api, maxPages = 5 } = {}) {
+  let count = 0;
+  for (let page = 1; page <= maxPages; page++) {
+    const r = api(`issues?labels=batch&state=open&per_page=100&page=${page}`);
+    if (r?.error || !Array.isArray(r?.json)) return null;
+    count += r.json.filter((i) => !i.pull_request).length;
+    if (r.json.length < 100) return count;
+  }
+  return null;
+}
+
 /** The open-`batch` count as ONE search call, `is:issue` kept: search/issues answers 422 without `is:issue` or
  *  `is:pr` (#11896 P1: 6 of 13 hand-rolled searches failed on it). */
 export const OPEN_BATCH_SEARCH = "gh api -X GET search/issues -f q='repo:brycejmurrin/f1-game is:issue is:open label:batch' --jq .total_count";

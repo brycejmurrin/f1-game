@@ -1802,6 +1802,17 @@ test("the pit loss counts the WHOLE complex, not just the lane", () => {
   delete G.track.pit;
 });
 
+test("#14895 R1: the climb back to speed is priced only as far as the next corner", () => {
+  const at = (cornerM) => {   // a corner `cornerM` past the painted lane's exit line, on a fresh track object
+    const { pits, G, ctx } = commitSession(), out = pits.zoneOf().sOut, L = G.track.total, vTop = G.vTop();
+    ctx.Tracks.curvature = (t, s) => { const d = ((s - out) % L + L) % L; return d >= cornerM && d < cornerM + 100 ? 0.02 : 0; };
+    ctx.AiDrive = { cornerSpeed: (k) => (k > 0 ? 25 : 1e3) }; ctx.PhysicsConsts = { VMAX: vTop }; G.LAT_MAX = 30; G.pace = { k: 1 };
+    return pits.lossS();
+  };
+  const whole = at(Infinity), none = at(0), some = at(160);
+  assert.ok(none < some && some < whole, `0 m ${none.toFixed(2)} < 160 m ${some.toFixed(2)} < open road ${whole.toFixed(2)}`);
+});
+
 test("a caution makes the same stop cheaper, by the same formula", () => {
   const { pits, car, G } = commitSession();
   const green = pits.lossS();
