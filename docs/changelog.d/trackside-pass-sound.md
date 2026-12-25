@@ -1,0 +1,1 @@
+New: From a fixed camera (TRACKSIDE, fixed TV and replay shots) your own engine now swells, drops in pitch and moves across as you sweep past. Cars behind you sound muffled, so you can tell them from cars ahead (#15053).
