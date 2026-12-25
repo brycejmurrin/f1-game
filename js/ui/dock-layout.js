@@ -8,13 +8,16 @@ const DockLayout = (function () {
   // Stored deltas are fractions of the usable viewport. Actual limits depend
   // on the painted control sizes, home positions, safe insets and handedness.
   const MAX = 1;
-  const CONTROL_IDS = ["btn-steer-left", "btn-steer-right", "btn-throttle", "btn-brake", "btn-boost", "btn-ot", "btn-aero", "shift-up", "shift-down"];
+  const CONTROL_IDS = ["btn-steer-left", "btn-steer-right", "btn-throttle", "btn-brake", "btn-boost", "btn-ot", "btn-aero", "shift-up", "shift-down", "tear-off-btn"];
+  // The visor TEAR-OFF button (js/fx/visor-grime.js) lives on <body>, outside both docks: side "T".
+  const TEAR = "tear-off-btn";
   const DRIVE_LAYOUTS = Object.freeze([
     ["", "Layout: Auto"], ["pedal-row", "Pedals side by side"], ["gas-left", "Gas left of Brake"],
     ["gas-above", "Gas above Brake"], ["tap-row", "Actions side by side"],
     ["action-grid", "Compact action grid"], ["stack", "Two rows"],
   ]);
   const ZERO = Object.freeze({ x: 0, y: 0 });
+  const TEAR_GAP = 6;   // CSS px kept from whatever the default TEAR spot steps around
 
   function clampNum(n, lo, hi) {
     const v = +n;
@@ -95,9 +98,9 @@ const DockLayout = (function () {
     if (!store || !store.set) return;
     store.set(KEY, normalize(bag));
   }
-  function isIdentity(scheme) {
+  function isIdentity(scheme, docksOnly = false) {
     if (!scheme) return true;
-    if (scheme.gap != null || scheme.layout || Object.keys(scheme.controls || {}).length) return false;
+    if (scheme.gap != null || scheme.layout || Object.keys(scheme.controls || {}).some(id => !docksOnly || id !== TEAR)) return false;
     for (const side of SIDES) {
       const p = scheme[side] || ZERO;
       if (Math.abs(p.x) > 1e-6 || Math.abs(p.y) > 1e-6) return false;
@@ -209,6 +212,7 @@ const DockLayout = (function () {
   // +x = toward centre from each dock's home edge. MIRROR CONTROLS reverses
   // #hud-dock (row-reverse), so #dock-left then sits on the RIGHT edge.
   function inboard(side) {
+    if (side === "T") return 1;   // no dock, no mirroring: +x is always right
     const b = typeof document !== "undefined" && document.body;
     const m = !!(b && b.classList && b.classList.contains("mirror-controls"));
     return (side === "L") !== m ? 1 : -1;
@@ -261,8 +265,53 @@ const DockLayout = (function () {
       }
       intersect(g.drag, g.base);
     }
+    const tear = measureTear(pad);
+    if (tear) pad.T = tear;
     pad.map = map;
     return pad;
+  }
+  const tearButton = () => typeof document !== "undefined" && document.getElementById?.("tear-off-btn") || null;
+  function measureTear(pad) {
+    const el = tearButton(), r = el && viewRect(el);
+    if (!(r?.width > 0 && r.height > 0)) return null;
+    const z = zoomOf(el), pos = translations.get(el) || ZERO, dx = pos.x * z, dy = pos.y * z;
+    const home = shifted(r, -dx, -dy), range = limits(pad, r, dx, dy, pad.island?.right ?? pad.vw), cutout = pad.island?.cutout;
+    if (cutout === "left" || cutout === "both") range.left = Math.max(range.left, ISLAND_EDGE.left - home.left);
+    if (cutout === "right" || cutout === "both") range.right = Math.min(range.right, ISLAND_EDGE.right - home.right);
+    return { z, anchor: ZERO, controls: { [TEAR]: { el, z, range, home } } };
+  }
+  // A saved spot is the player's. Without one the button keeps its CSS home, moved the
+  // shortest way off the track map and the dock buttons when either reaches it.
+  function paintTear(scheme, pad) {
+    const b = pad.T?.controls[TEAR], saved = scheme.controls?.[TEAR];
+    if (!b) return;
+    if (saved?.x || saved?.y) {
+      const p = withinRange(saved, "T", pad, b.range, ZERO);
+      translate(b.el, p.x * pad.w / b.z, -p.y * pad.h / b.z, true);
+      return;
+    }
+    const taken = Array.from(document.querySelectorAll?.(".dock-grp .touchbtn") || [], el => viewRect(el)).concat(mapRect() || [])
+      .filter(r => r.width > 0 && r.height > 0);
+    const free = ([x, y]) => !taken.some(r => hit(shifted(b.home, x, y), r));
+    let to = [0, 0];
+    if (!free(to)) {
+      const xs = [0], ys = [0], R = b.range, h = b.home;
+      for (const r of taken) {
+        xs.push(r.right + TEAR_GAP - h.left, r.left - TEAR_GAP - h.right);
+        ys.push(r.bottom + TEAR_GAP - h.top, r.top - TEAR_GAP - h.bottom);
+      }
+      to = xs.flatMap(x => ys.map(y => [x, y]))
+        .filter(([x, y]) => x >= R.left && x <= R.right && y >= R.top && y <= R.bottom && free([x, y]))
+        .sort((p, q) => Math.hypot(...p) - Math.hypot(...q))[0] || to;
+    }
+    translate(b.el, to[0] / b.z, to[1] / b.z, true);
+  }
+  /** VisorGrime calls this when its button appears: the layout was painted before the button existed. */
+  function placeTear() {
+    const el = tearButton();
+    if (!el) return;
+    applyControl(el, painted.controls?.[TEAR]);
+    paintTear(painted, measurePad(null, null));
   }
   // #minimap is an obstacle: a control under it cannot be pressed (#13929).
   function mapRect() {
@@ -375,12 +424,13 @@ const DockLayout = (function () {
   // A gesture passes geometry measured at touchdown. Repaint without further
   // layout reads; normal paints re-evaluate bounds after a rotation or refit.
   // The scheme a paint was ASKED for (stored fractions, no zoom or clamp): GameHud's portrait dock fit keys on it.
-  let requested = "";
+  let requested = "", painted = emptyScheme();
   function apply(schemeName, bag, docks, opts, presetSide) {
     const scheme = bag?.byIsland?.[presetSide]?.[schemeName] || bag?.[schemeName] || emptyScheme();
     requested = JSON.stringify(scheme);
+    painted = scheme;
     if (!opts?.pad) applyControls(scheme, docks);
-    const identity = !opts?.pad && isIdentity(scheme);
+    const identity = !opts?.pad && isIdentity(scheme, true);
     const pad = opts?.pad || (!identity ? measurePad(docks) : null);
     for (const side of SIDES) {
       const el = docks?.[side];
@@ -418,6 +468,8 @@ const DockLayout = (function () {
     }
     const map = identity && mapRect(), fresh = map && measurePad(docks, map);   // the shipped layout too
     for (const side of fresh ? SIDES : []) if (fresh[side]) clearMap(docks[side], fresh[side], map, fresh.island?.cutout);
+    // After the docks: the default TEAR spot steps around where their buttons landed.
+    if (tearButton()) paintTear(scheme, opts?.pad || measurePad(null, null));
     // The fit (dock cap, --dock-r-w, the radio lane) budgets from the docks'
     // rects; without this it kept the pre-drag boxes for up to 3 s.
     if (opts && opts.fit === false) return;
@@ -766,19 +818,28 @@ const DockLayout = (function () {
   }
 
   // Read preferences on a layout change. The drag path only updates translations.
+  function attr(el, key, value) {
+    if (!el?.getAttribute || el.getAttribute(key) === value) return;
+    if (value === null) el.removeAttribute(key);
+    else el.setAttribute(key, value);
+  }
+  function prop(el, key, value) {
+    if (!el?.style?.getPropertyValue || el.style.getPropertyValue(key) === value) return;
+    if (value) el.style.setProperty(key, value);
+    else el.style.removeProperty(key);
+  }
+  function applyControl(el, control) {
+    prop(el, "--control-scale", control?.size ? String(control.size / 100) : "");
+    for (const axis of ["width", "height"]) {
+      prop(el, "--control-" + axis, control?.[axis] ? String(control[axis] / 100) : "");
+    }
+    attr(el, "data-control-dimensions", control?.width || control?.height ? "" : null);
+    attr(el, "data-control-size", control?.size ? "" : null);
+    attr(el, "data-control-shape", control?.shape || null);
+  }
   function applyControls(scheme, docks) {
     if (typeof document === "undefined" || !document.querySelectorAll) return;
-    function attr(el, key, value) {
-      if (!el?.getAttribute || el.getAttribute(key) === value) return;
-      if (value === null) el.removeAttribute(key);
-      else el.setAttribute(key, value);
-    }
-    function prop(el, key, value) {
-      if (!el?.style?.getPropertyValue || el.style.getPropertyValue(key) === value) return;
-      if (value) el.style.setProperty(key, value);
-      else el.style.removeProperty(key);
-    }
-    const custom = !isIdentity(scheme) || document.body?.hasAttribute?.("data-dock-edit");
+    const custom = !isIdentity(scheme, true) || document.body?.hasAttribute?.("data-dock-edit");
     for (const dock of Object.values(docks || {})) {
       attr(dock, "data-drive-layout", scheme.layout || null);
       attr(dock, "data-dock-custom", custom ? "" : null);
@@ -786,16 +847,8 @@ const DockLayout = (function () {
     const steer = document.getElementById("grp-steer");
     attr(steer, "data-steer-gap", scheme.gap == null ? null : "");
     prop(steer, "--steer-gap", scheme.gap == null ? "" : scheme.gap + "px");
-    for (const el of document.querySelectorAll(".dock-grp .touchbtn")) {
-      const control = scheme.controls?.[el.id];
-      prop(el, "--control-scale", control?.size ? String(control.size / 100) : "");
-      for (const axis of ["width", "height"]) {
-        prop(el, "--control-" + axis, control?.[axis] ? String(control[axis] / 100) : "");
-      }
-      attr(el, "data-control-dimensions", control?.width || control?.height ? "" : null);
-      attr(el, "data-control-size", control?.size ? "" : null);
-      attr(el, "data-control-shape", control?.shape || null);
-    }
+    for (const el of document.querySelectorAll(".dock-grp .touchbtn")) applyControl(el, scheme.controls?.[el.id]);
+    applyControl(tearButton(), scheme.controls?.[TEAR]);
   }
 
   /** ARRANGE HUD's pause-card door (create() opens it). js/ui/hud-arrange.js is LAZY_UI_PRESETS: the first
@@ -925,7 +978,7 @@ const DockLayout = (function () {
 
   return Object.freeze({
     KEY, SCHEMES, SIDES, MAX, SHAPE_KEY, SHAPES, DRIVE_LAYOUTS, arrangeDoor,
-    requested: () => requested, clampXY, normalize, load, save, apply, isIdentity, emptyScheme, usablePad, create, shapeOf, applyShape, sizeStep,
+    requested: () => requested, placeTear, clampXY, normalize, load, save, apply, isIdentity, emptyScheme, usablePad, create, shapeOf, applyShape, sizeStep,
     islandSide, islandBounds, islandHudBand, islandWidget, cutoutGuide, raceStartOffer,
     openArrange: (mode, opener) => arrangeController?.open(mode, opener),
     cancelArrange: () => arrangeController?.close(false),

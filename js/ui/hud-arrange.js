@@ -943,7 +943,7 @@ const HudArrange = (() => {
         if (!visible(el)) continue;
         out.push(readBox(id, el));
       }
-      const ctl = document.querySelectorAll("#hud-dock .touchbtn:not([hidden]), #pausebtn, #btn-cam, #hud-pit, #hud-pit-actions > button");
+      const ctl = document.querySelectorAll("#hud-dock .touchbtn:not([hidden]), #tear-off-btn:not([hidden]), #pausebtn, #btn-cam, #hud-pit, #hud-pit-actions > button");
       for (let i = 0; i < ctl.length; i++) {
         const el = ctl[i];
         if (!visible(el)) continue;

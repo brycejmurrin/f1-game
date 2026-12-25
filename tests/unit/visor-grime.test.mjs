@@ -23,7 +23,7 @@ function load(extra = {}) {
     beginPath() {}, ellipse() {}, fill() {}, save() {}, restore() {}, translate() {}, rotate() {},
   };
   const canvas = () => ({ width: 0, height: 0, hidden: true, getContext: () => g2d, setAttribute() {}, addEventListener() {} });
-  const body = { appended: [], appendChild(n) { this.appended.push(n); }, hasAttribute: () => true };
+  const body = { appended: [], appendChild(n) { this.appended.push(n); }, hasAttribute: (k) => k === "data-helmet-cam" };
   const store = {}, grime = canvas();
   const sandbox = {
     Math, Date, Object, setTimeout, clearTimeout,
@@ -237,4 +237,32 @@ test("AUTO persists under apex26.tearOffAuto", () => {
   V.setAuto(true);
   assert.equal(store["apex26.tearOffAuto"], "1");
   assert.equal(load({ GameStore: { store: { raw: () => "1", rawSet() {} } } }).V.stats().auto, true);
+});
+
+test("the layout editors spend no film and toggle no AUTO; play still taps and holds (#14937)", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const attrs = new Set(["data-helmet-cam"]), on = {}, placed = [];
+  const body = { appended: [], appendChild(n) { this.appended.push(n); }, hasAttribute: (k) => attrs.has(k) };
+  // The editor opened before the first helmet frame: its stand-in is adopted, not doubled.
+  const standIn = { id: "tear-off-btn", hidden: false, setAttribute() {}, addEventListener: (k, f) => { on[k] = f; } };
+  const document = { body, documentElement: { clientWidth: 852, clientHeight: 393 }, addEventListener() {},
+    createElement: () => assert.fail("built a second button"), getElementById: (id) => (id === "tear-off-btn" ? standIn : null) };
+  const { V } = load({ document, setTimeout, clearTimeout, Date, DockLayout: { placeTear: () => placed.push(1) } });
+  const p = { lap: 1, speed: 0, _dirtyAirMul: 1 }, tick = () => V.tick(0.016, true, 0, 0, false, { player: p });
+  const press = (ms) => { const e = { stopPropagation() {} }; on.pointerdown(e); t.mock.timers.tick(ms); on.pointerup(e); };
+  const sprite = document.createElement; document.createElement = () => ({ getContext: () => null });
+  tick(); document.createElement = sprite;
+  assert.equal(body.appended.length, 0, "adopted");
+  assert.equal(placed.length, 1, "the saved layout is applied to it");
+  for (const editor of ["data-dock-edit", "data-hud-arrange"]) {
+    attrs.add(editor);
+    press(50); press(700);
+    assert.equal(V.tearOff(), false);
+    assert.deepEqual([V.stats().layers, V.stats().auto], [3, false], editor);
+    attrs.delete(editor);
+  }
+  press(50);
+  assert.equal(V.stats().layers, 2, "a tap tears");
+  press(600);
+  assert.deepEqual([V.stats().layers, V.stats().auto], [2, true], "a 600 ms hold toggles AUTO and tears nothing");
 });

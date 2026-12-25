@@ -188,6 +188,11 @@ body:not(.hud-prof-broadcast) #hud-best { color: var(--hud-glance); }
 @media (orientation: landscape) {
   body:not(.desktop) .hud-bottom { background: var(--hud-strip-bg); border-radius: var(--r-xs);
     padding: calc(var(--gap) / 3) calc(var(--gap) * 5 / 6); box-shadow: inset 0 2px 0 var(--accent); }
+  /* Helmet view: ARRANGE HUD moves SPEED, GEAR and ENERGY out of the strip, which then painted its bare padding as a
+     small black box (#14937). The plate goes when nothing in it can show. */
+  body[data-hl-set="helmet"]:not(.desktop) .hud-bottom:not(:has(> :is(#hud-gearbox, #hud-speed, #hud-energy, #hud-tyre, #hud-pit, [data-hl-user]):not([hidden]), > #hud-pit-actions > button:not([hidden]))) {
+    background: none; box-shadow: none;
+  }
 }
 /* WHO is ahead/behind: a 3px bar in that car's team colour, written by hud.js
    as an element-local --gap-team (child selector: this file spells the chip
@@ -2707,11 +2712,24 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
 /* Visor grime + tear-off (#13573): js/fx/visor-grime.js builds both; the canvas sits over #fx-droplets. */
 #fx-grime { position: fixed; inset: 0; width: 100%; height: var(--vp-fill-h, 100%); pointer-events: none; z-index: 2; }
 #tear-off-btn {
-  position: fixed; z-index: 20; left: calc(10px + var(--sal, 0px)); top: 34svh;
-  min-width: 44px; min-height: 44px; padding-inline: 1em; border-radius: 8px;
+  /* Sizes from the touch layout editor. Not zoom: that would scale left/top too. */
+  --tear-z: var(--control-scale, 1);
+  position: fixed; z-index: 20; left: calc(10px + var(--sal, 0px)); top: 34svh; box-sizing: border-box;
+  width: max(24px, calc(62px * var(--tear-z) * var(--control-width, 1)));
+  height: max(24px, calc(44px * var(--tear-z) * var(--control-height, 1)));
+  padding: 0; border-radius: 8px; overflow: hidden;
   border: 1px solid var(--hairline); background: var(--panel); color: var(--text);
-  font: 600 11px/1 var(--font-ui, system-ui); letter-spacing: .06em; touch-action: manipulation;
+  font: 600 calc(11px * var(--tear-z))/1.2 var(--font-ui, system-ui); letter-spacing: .06em; touch-action: manipulation;
 }
+/* Landscape phone: the free strip right of the map (#14937); DockLayout steps it aside if the map or a button reaches it. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #tear-off-btn { left: calc(146px + var(--sal, 0px)); top: 88px; }
+}
+#tear-off-btn[data-control-shape="round"] { border-radius: 50%; } #tear-off-btn[data-control-shape="squircle"] { border-radius: 28%; }
+#tear-off-btn[data-control-shape="square"] { border-radius: 12%; } #tear-off-btn[data-control-shape="arch"] { border-radius: 50% 50% 12% 12%; }
+#tear-off-btn[data-control-shape="shield"] { border-radius: 12% 12% 50% 50%; } #tear-off-btn[data-control-shape="paddle-left"] { border-radius: 50% 12% 12% 50%; }
+#tear-off-btn[data-control-shape="paddle-right"] { border-radius: 12% 50% 50% 12%; } #tear-off-btn[data-control-shape="leaf"] { border-radius: 50% 12% 50% 12%; }
+body[data-dock-edit] #tear-off-btn { touch-action: none; cursor: grab; }
 #tear-off-btn:disabled { opacity: .35; }
-body:not([data-helmet-cam]) #tear-off-btn { display: none; }
+body:not([data-helmet-cam], [data-dock-edit]) #tear-off-btn { display: none; }
 } /* @layer layout */
