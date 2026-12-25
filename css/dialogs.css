@@ -407,11 +407,6 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   }
   #pausemenu #pm-resume:is(:hover, :focus-visible) {
     background: var(--grad-primary-hot);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.38),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.32),
-      0 3px 6px rgba(0, 0, 0, 0.45),
-      0 10px 32px color-mix(in oklab, var(--red) 62%, transparent);
   }
 }
 #pausemenu .sheet-body.stack > button:not(#pm-resume):not(#pm-quit):not(.armed):active,
@@ -421,10 +416,6 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
 }
 #pausemenu #pm-resume:active {
   background: var(--grad-primary-hot);
-  box-shadow:
-    inset 0 2px 5px rgba(0, 0, 0, 0.45),
-    0 1px 2px rgba(0,0,0,0.4),
-    0 2px 12px color-mix(in oklab, var(--red) 42%, transparent);
 }
 /* CONFIRM QUIT: the first press ARMS the button (js/ui/pause-opts.js) — the
    same armed fill as every other two-press guard. The extra :not(#pm-resume)
