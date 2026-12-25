@@ -1670,7 +1670,7 @@ test("a moved (data-hl) piece whose words change width re-fits on the next tick,
   h.tick();   // the words land after the tick's fit: the next tick sees them
   assert.equal(fits, 1, "leaving the zone states re-fits once");
   const rule = ruleFor(cssRules(read("css/hud.css")), '#hud-aero:is([data-zone="near"], [data-zone="in"])', "min-width");
-  assert.equal(rule.decls.get("min-width"), "calc(4.9em + 23px)", "the reserve hlKey relies on: AERO 888m is 4.894em + padding + stripe");
+  assert.equal(rule.decls.get("min-width"), "calc(4.9em + 27px)", "the reserve hlKey relies on: AERO 888m is 4.894em + the widest padding + stripe");
 });
 
 test("a moved tower's POS / LAP / TIME / BEST / DELTA words are not in the fit key: their widths are held in CSS (#15027)", () => {
@@ -1710,6 +1710,7 @@ test("a flag chip showing or going re-picks the radio slot and data-flag-low wit
   const h = fitHarness();
   let fits = 0;
   h.sb.HudLayout = { fit() { fits++; }, clearReadouts() {} };
+  h.els.flag.setAttribute("data-hl", ""); h.els.flag.setAttribute("data-hl-seed", "");   // the phone helmet seed moves the chip
   h.refit(); h.tick(); fits = 0;
   const stamp = () => h.root.style.getPropertyValue("--hud-fit-stamp");
   // The sector plate reaches the chip's columns only while the chip is drawn this wide.

@@ -917,6 +917,37 @@ test("fitHud: a fit that flips hud-radio-top does not re-fit on the next tick (#
   assert.equal(fits, 1, "a class that does move the HUD still re-fits");
 });
 
+// #15027 m1/m3 on the shipped phone HUD: the helmet seed moves the flag and the mirror (data-hl, not data-hl-user),
+// so both were in hlKey by `hidden`, and both sit under the ResizeObserver, which owed their show / hide a fit at
+// the 3 s backstop. A piece the PLAYER placed keeps the key.
+test("fitHud: a seeded flag or mirror showing and going is not in the fit key nor owed a backstop fit (#15027)", () => {
+  const observers = [], clock = { t: 5000 };
+  class MockRO { constructor(cb) { this.cb = cb; this.els = []; observers.push(this); } observe(el) { this.els.push(el); } disconnect() {} }
+  const h = bootFlipHarness({ ResizeObserver: MockRO, performance: { now: () => clock.t } });
+  const doc = h.sb.document, flag = h.$("hud-flag");
+  const mir = h.$("hud-mirror") || doc.body.appendChild(Object.assign(doc.createElement("div"), { id: "hud-mirror" }));
+  for (const el of [flag, mir]) { el.setAttribute("data-hl", ""); el.setAttribute("data-hl-seed", ""); el.hidden = true; }
+  let fits = 0;
+  h.sb.HudLayout = { fit() { fits++; } };
+  h.invalidate(); h.tick();
+  for (let i = 0; i < 40; i++) h.tick();
+  const ro = observers[0], size = (el, w, hh) => ro.cb([{ target: el, contentRect: { width: w, height: hh } }]);
+  size(flag, 0, 0); size(mir, 0, 0);
+  clock.t += 1000;   // past the settle window: a resize entry marks the fit dirty at once
+  const quiet = fits, cl = doc.body.classList;
+  flag.hidden = false; size(flag, 160, 26); h.tick();
+  mir.hidden = false; cl.toggle("hud-mirror-on", true); size(mir, 200, 50); h.tick();
+  for (let i = 0; i < 35; i++) h.tick();
+  mir.hidden = true; cl.toggle("hud-mirror-on", false); size(mir, 0, 0); h.tick();
+  flag.hidden = true; size(flag, 0, 0);
+  for (let i = 0; i < 35; i++) h.tick();
+  assert.equal(fits, quiet, "seeded flag and mirror, on and off, across two backstops: no full fit");
+  flag.setAttribute("data-hl-user", ""); h.invalidate(); h.tick();
+  const placed = fits;
+  flag.hidden = false; h.tick();
+  assert.equal(fits, placed + 1, "a flag the player placed is still in the key");
+});
+
 // #7239 member 1: a clash phoneFitStampSync cannot clear re-ran up to 8 probe passes (rect reads, offsetHeight,
 // getComputedStyle) on every 10 Hz tick, because a voided stamp never matched the skip key. fitHud bounds the same
 // case with FIT_CLASH_TRIES; the stamp probe now does too, and probes again on a changed key or the 3 s backstop.

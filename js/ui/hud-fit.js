@@ -894,18 +894,30 @@ function flagLow(root, portraitPhone) {
 // A FLAG CHIP SHOWING OR GOING MOVES NO CLUSTER IN LANDSCAPE (#15027 m1): re-derive what hangs off the chip
 // (data-flag-low, the radio slot, the readout clearances) and re-probe the stamp, with no fitPass. False = the
 // caller owes the full invalidate: portrait and the BROADCAST phone stack size their caps from the chip's box,
-// a MOVED chip is in the fit key, and an unfitted or already-pending HUD has nothing to keep.
-function flagFlip() {
-  const root = document.documentElement, body = document.body;
+// a chip the PLAYER placed is in the fit key, and an unfitted or already-pending HUD has nothing to keep.
+// The mirror coming or going (LOOK BACK) is the same case and takes the same path from fitHud (m3).
+// fitFree: the two pieces this covers. The factory phone seed moves both (data-hl without data-hl-user), so hlKey
+// and the ResizeObserver leave their show / hide out as well; a placed one keeps the key and the full fit.
+const fitFree = (el) => !!el && (el === els.flag || el.id === "hud-mirror") && !manualHud(el);
+function fitFreeNow() {
+  const body = document.body;
   if (!fitLets._hudTop || !fitLets._fitKey || fitLets._fitPending || body.classList.contains("hud-hidden")) return false;
-  const bcast = body.classList.contains("hud-prof-broadcast");
-  if (bcast || els.flag.hasAttribute?.("data-hl") || (!Dom.isDesktop() && window.matchMedia?.("(orientation: portrait)").matches)) return false;
+  return !body.classList.contains("hud-prof-broadcast") && !(!Dom.isDesktop() && window.matchMedia?.("(orientation: portrait)").matches);
+}
+function rederive() {
+  const root = document.documentElement;
   flagLow(root, false);
   dropLaneRects();
-  radioTopSlot(root, bcast);
+  radioTopSlot(root, false);
   radioPaintedCollapse(root);
+  mirrorClear(root);
   dep.HudLayout?.clearReadouts?.();
-  _fitStamped = false; _stampKey = "";   // this tick's phoneFitStampSync probes with the chip in place
+  // this tick's phoneFitStampSync probes with the piece in place, as after a full fit
+  _fitStamped = false; _stampKey = ""; _stampWait = 0; _stampClashKey = ""; _stampClashRun = 0;
+}
+function flagFlip() {
+  if (!fitFree(els.flag) || !fitFreeNow()) return false;
+  rederive();
   return true;
 }
 // THE 3 s BACKSTOP RE-FITS ONLY WHAT RESIZED, seen by a ResizeObserver (no layout read); why and the settle window: docs/notes/LIVE-INPUT-H11-2026-10-20.md.
@@ -943,7 +955,8 @@ function fitWatch() {
     const settling = _fitNow() - _fitAt < FIT_SETTLE_MS;
     for (const e of entries) {
       const b = e.borderBoxSize && e.borderBoxSize[0], s = b ? b.inlineSize + "x" + b.blockSize : e.contentRect.width + "x" + e.contentRect.height;
-      if (_fitSize.has(e.target) && _fitSize.get(e.target) !== s) {
+      if (fitFree(e.target)) _fitBase.set(e.target, s);   // its show / hide is re-derived at the flip, not owed a fit (#15027)
+      else if (_fitSize.has(e.target) && _fitSize.get(e.target) !== s) {
         if (settling) armFitSettle(); else { _fitObsDirty = true; if (fitDrifted(e.target, s)) _fitDrift = true; }   // a change inside the settle window is re-checked one window later
       }
       _fitSize.set(e.target, s);
@@ -983,7 +996,8 @@ function hlKey() {
   let k = "";
   for (let i = 0; i < _hlEls.length; i++) {
     const el = _hlEls[i];
-    if (el.hidden || (strip && _HL_CSS_HID.has(el.id) && !el.hasAttribute?.("data-hl-user"))) k += "h";
+    if (fitFree(el)) k += "f,";
+    else if (el.hidden || (strip && _HL_CSS_HID.has(el.id) && !el.hasAttribute?.("data-hl-user"))) k += "h";
     // #hud-speed-n reserves three tabular digits for the whole 0–999 range. Only the unit can resize the plate.
     else if (el.id === "hud-speed" && el.lastElementChild) k += "s" + el.lastElementChild.textContent + ",";
     // REL's rows sit in fixed columns: its row count re-keys, the ResizeObserver catches a box that still grows.
@@ -1178,8 +1192,8 @@ function fitHud() {
   const head = vpW() + "x" + vpH() + "@" + scale + "+" + btnScale + "|" + gapLen + "." + secRows + "." + dockSig + (_rx.delta && !_rx.delta.hidden ? "d" : "") + "|";
   const tail = "|" + bodyKey();
   const sameKey = head + hlKey() + tail === fitLets._fitKey;
-  // The mirror came or went and nothing else moved: its painted bottom and the stamp's clash probe, no fitPass.
-  if (_cnMir !== _mirWas) { _mirWas = _cnMir; if (sameKey) { mirrorClear(root); _stampKey = ""; } }
+  // The mirror came or went and nothing else moved: what hangs off it and the stamp's clash probe, no fitPass.
+  if (_cnMir !== _mirWas) { _mirWas = _cnMir; if (sameKey && fitFreeNow()) rederive(); else if (sameKey) { fitLets._fitKey = ""; return fitHud(); } }
   // Backstop due, nothing resized: wait another 3 s, but probe once. A move with no resize (a wrap-reverse
   // BOOST crawl, a dock reflow) marks no box dirty, and the settled return alone held it ~30 s (#11675 F3).
   let probeDue = false;
