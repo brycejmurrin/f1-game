@@ -1196,16 +1196,8 @@ function sponsorAt(round) {
   let { start, idx, kind } = sponsorSlot(round);
   if (!kind) return null;
   const cut = sponsorCut(career, start, idx, kind);
-  const { selected, window } = cut;
+  const { window, pay, need, value } = CareerMarket.quote(calendarOf(career).length, kind, start, cut.kind, team, cut.selected !== 1);
   kind = cut.kind;
-  const part = window / kind.window;
-  const full = kind.value(team);
-  const scaled = part < 1 && kind.type !== "clean" ? Math.max(1, Math.ceil(full * part)) : full;
-  const pay = part < 1 ? Math.round(kind.pay * part) : kind.pay;
-  // Clean asks for every round of its window. On the primary offer the stored
-  // value stays the catalog figure, including when the finale cuts the window.
-  const need = kind.type === "clean" ? window : scaled;
-  const value = kind.type === "clean" && selected !== 1 ? full : need;
   const rows = (career.results || []).filter((r) => r.r >= start && r.r < start + window);
   let done = 0;
   for (const r of rows) {

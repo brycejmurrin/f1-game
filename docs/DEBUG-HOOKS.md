@@ -404,7 +404,7 @@ circuit **id** (`"monza"`) or its index in `Tracks.LIST`. `timeOfDay` is stored
 raw (an unknown string only becomes `"default"` when `setTimeOfDay()` later
 coerces it), and accepts any of
 `"dawn" | "day" | "dusk" | "night" | "default"` (default uses the circuit's own
-setting); `weather` is `"dry" | "wet" | "rain" | "overcast" | "fog" | "storm"` (`"wet"` =
+setting); `weather` is a `WeatherArc.IDS` id, `"dry" | "wet" | "rain" | "storm" | "overcast" | "fog" | "snow"` (`"wet"` =
 damp road no rain; `"rain"` = wet road + falling rain). `opts.laps` (integer > 0)
 sets the race distance for this session instead of the game default — the
 AI draws its tyre compound from the distance at grid-up, so a strategy
