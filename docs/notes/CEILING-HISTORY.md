@@ -4998,3 +4998,9 @@ Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
 
 `(tree) eagerCodeBytes` 4096558 → **4097058** (+500). Deliberate raise past the absorb: setupWheelZoomMul helper and showCtx zoom/offset math in eager js/.
 Fragment: `ratchets.d/cursor--garage-wheel-designer-menu-14956-1822.json`.
+## 2026-12-25 — PR #15135 (cursor/desktop-hover-data-chips-garage-14953-c950): #14953 desktop hover fills
+
+`css/carsetup.css lines` +7 (fragment). Fine-pointer hover for garage tabs, options, and livery editor controls (#14953).
+`css/data.css lines` +7 (fragment). Data Hub chip/transport/tab hover scoped above `background:none` (#14953).
+Four cascade tests in `hud-feel.test.mjs` cover hover rules; no `jsSourcePins` / `pureScanFiles` growth after dropping the comment-only test.
+Fragment: `ratchets.d/cursor--desktop-hover-data-chips-garage-14953-c950.json`.
