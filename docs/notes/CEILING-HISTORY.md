@@ -27,6 +27,16 @@ Fragment: `ratchets.d/cursor--issue-14986-fav-input-ghost-253f.json`.
 `(tree) eagerCodeBytes` 4096558 → **4096871** (+313). Deliberate raise past the absorb: `saveLiveryId` session write path, `getCustomLiveries` read sanitiser, and setup-trial recover key guard (#14983).
 `(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `SettingsExport._core.cleanLivery` typeof guard on the custom-liveries read path (#14983).
 Fragment: `ratchets.d/cursor--garage-storage-14983-5e97.json`.
+## 2026-12-25 — PR #<n> (cursor/daily-share-class-15121): #15121 evening/weekly guard on APXC1 ~open
+
+`(tree) eagerCodeBytes` 4097196 → **4097246** (+50). Deliberate raise past the absorb: refuse `~open` without a day in `lapBody` and only encode class when `shareOpts.day` is set (#15121).
+Fragment: `ratchets.d/cursor--daily-share-class-15121.json` (combined +299 on branch).
+
+## 2026-12-25 — PR #<n> (cursor/daily-share-class-15121): #15121 APXC1 lap link ~open for open-setup Daily share card
+
+`(tree) eagerCodeBytes` 4096947 → **4097196** (+249). Deliberate raise past the absorb: optional fourth `~open` field on APXC1 lap codes and openDaily mode in `share-code.js` / results-sheet encode (#15121).
+Fragment: `ratchets.d/cursor--daily-share-class-15121.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
@@ -1130,6 +1140,16 @@ fixtures — reverted, the import changes their browser run); `BROWSER_ONLY` in
 this can reach zero. All three `slack: 0`: lower them, never bank headroom.
 
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
+
+## 2026-12-25 — PR #<n> (cursor/daily-share-class-15121): #15121 evening/weekly guard on APXC1 ~open
+
+`(tree) eagerCodeBytes` 4097196 → **4097246** (+50). Deliberate raise past the absorb: refuse `~open` without a day in `lapBody` and only encode class when `shareOpts.day` is set (#15121).
+Fragment: `ratchets.d/cursor--daily-share-class-15121.json` (combined +299 on branch).
+
+## 2026-12-25 — PR #<n> (cursor/daily-share-class-15121): #15121 APXC1 lap link ~open for open-setup Daily share card
+
+`(tree) eagerCodeBytes` 4096947 → **4097196** (+249). Deliberate raise past the absorb: optional fourth `~open` field on APXC1 lap codes and openDaily mode in `share-code.js` / results-sheet encode (#15121).
+Fragment: `ratchets.d/cursor--daily-share-class-15121.json`.
 
 The line-count ratchet on the big modules lived in the `module-size` unit test
 from 2026-08 until 2026-09-03, when it became `tests/data/ratchets.json` +
