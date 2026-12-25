@@ -264,7 +264,7 @@ function hudLayoutNote() {
   return base + (m ? " Here AUTO is " + m[1].toUpperCase() + "." : "");
 }
 function paintHudDetailsSummary() {
-  const { hudProfile, hudMetricsLayout, hudMapVis, hudGapsVis } = hudPrefs;
+  const { hudProfile, hudMetricsLayout, hudMapVis, hudGapsVis } = hudPrefs, gone = (v) => v === "off" || (v === "auto" && hudProfile === "minimal");   // MINIMAL hides AUTO
   // One refresh for the whole HUD fold: the closed summary (a READOUT, so it
   // keeps its gold/red words) and the setting rows inside it (js/ui/setting-row.js).
   const on = !document.body.classList.contains("hud-hidden");
@@ -283,8 +283,8 @@ function paintHudDetailsSummary() {
   if (!sum) return;
   const bits = [["k", "HUD"], [on ? "on" : "off", on ? "ON" : "OFF"],
     ["val", hudProfile.toUpperCase()], ["val", hudMetricsLayout.toUpperCase()],
-    [hudMapVis === "off" ? "off" : "on", hudMapVis === "off" ? "NO MAP" : "MAP"],
-    [hudGapsVis === "off" ? "off" : "on", hudGapsVis === "off" ? "NO GAPS" : "GAPS"],
+    [gone(hudMapVis) ? "off" : "on", gone(hudMapVis) ? "NO MAP" : "MAP"],
+    [gone(hudGapsVis) ? "off" : "on", gone(hudGapsVis) ? "NO GAPS" : "GAPS"],
     [hudMirror === "off" ? "off" : "on", hudMirror === "off" ? "NO MIRROR" : "MIRROR " + hudMirror.toUpperCase()]];
   sum.innerHTML = bits.map((p, i) => (i ? '<span data-fold="sep"> · </span>' : "") +
     '<span data-fold="' + p[0] + '">' + p[1] + "</span>").join("");
@@ -9657,7 +9657,7 @@ SettingRow.wire("pm-gears", { values: SettingRow.labels(["auto", "manual"]), rea
 // paintHudDetailsSummary, so the summary and the chips can never disagree.
 // The chips write through the hudPrefs owner: one path for chip, agent (G.hudPrefs) and settings import.
 for (const [id, key] of [["pm-hudprofile", "hudProfile"], ["pm-hudmetrics", "hudMetricsLayout"], ["pm-hudmap", "hudMapVis"], ["pm-hudgaps", "hudGapsVis"]]) {
-  SettingRow.wire(id, { values: SettingRow.labels(hudPrefs.choices(key)), read: () => hudPrefs[key], write: (v) => { hudPrefs[key] = v; } });
+  SettingRow.wire(id, { values: SettingRow.labels(hudPrefs.choices(key)), read: () => hudPrefs[key], write: (v) => { hudPrefs.pick(key, v); } });
 }
 SettingRow.wire("pm-rivalenergy", { values: SettingRow.labels(["off", "coarse", "exact"]), read: () => rivalEnergyIntel, write: (v) => {
   rivalEnergyIntel = typeof HudRelEnergy !== "undefined" ? HudRelEnergy.cleanMode(v) : (v === "off" || v === "exact" ? v : "coarse");

@@ -195,6 +195,12 @@ const TouchButtonSettings = (() => {
     const sliderHelp = node("p"); sliderHelp.className = "adv-help"; sliderHelp.id = host.id + "-slider-help";
     slider.setAttribute("aria-describedby", sliderHelp.id); section.appendChild(sliderHelp);
     const sliderEntry = choice("sliderEntry", "SLIDE ONTO PEDAL", [["stay", "STAY ON ORIGINAL PEDAL"], ["enter", "USE SLIDER POSITION"]]);
+    // RESPONSE preset (#6794): a one-tap view of existing fields on the steer arrows; no stored key of its own.
+    // Outside `relative`: SLIDE PAD sets INPUT MAPPING, which hides that group.
+    const preset = choice("preset", "RESPONSE", [["ease", "SLIDE TO EASE"], ["full", "FULL ONLY"], ["pad", "SLIDE PAD"], ["custom", "CUSTOM"]]);
+    preset.children[3].disabled = true;
+    const presetHelp = node("p"); presetHelp.className = "adv-help"; presetHelp.id = host.id + "-preset-help";
+    preset.setAttribute("aria-describedby", presetHelp.id); section.appendChild(presetHelp);
     const percentages = Array.from({ length: 101 }, (_, i) => [String(i), i + "%"]);
     const curves = [["linear", "LINEAR"], ["fine", "FINE START"], ["quick", "QUICK START"], ["smooth", "S-CURVE"]];
     const absolute = node("div"); response.appendChild(absolute); section = absolute;
@@ -202,11 +208,6 @@ const TouchButtonSettings = (() => {
     const sliderEnd = choice("sliderEnd", "END EDGE INPUT", percentages);
     const sliderCurve = choice("sliderCurve", "EDGE-TO-EDGE RESPONSE", curves);
     const relative = node("div"); response.appendChild(relative); section = relative;
-    // RESPONSE preset (#6794): a one-tap view of five existing fields on the steer arrows; no stored key of its own.
-    const preset = choice("preset", "RESPONSE", [["ease", "SLIDE TO EASE"], ["full", "FULL ONLY"], ["custom", "CUSTOM"]]);
-    preset.children[2].disabled = true;
-    const presetHelp = node("p"); presetHelp.className = "adv-help"; presetHelp.id = host.id + "-preset-help";
-    preset.setAttribute("aria-describedby", presetHelp.id); section.appendChild(presetHelp);
     const press = choice("press", "FIRST TOUCH", [["instant", "INSTANT"], ["progressive", "PROGRESSIVE"]]);
     const help = node("p"); help.className = "adv-help"; help.id = host.id + "-help";
     press.setAttribute("aria-describedby", help.id); section.appendChild(help);
@@ -270,10 +271,13 @@ const TouchButtonSettings = (() => {
       gestureAmount.textContent = label;
       gestureTime.setAttribute("aria-valuetext", label);
     }
-    const FULL_ONLY = { start: 100, end: 100, press: "instant", buildMs: 0, adaptive: 1, fullEdge: "fixed" };
-    const EASE = { start: null, end: null, press: "instant", buildMs: 0, adaptive: "inherit", fullEdge: "fixed" };
+    const FULL_ONLY = { start: 100, end: 100, press: "instant", buildMs: 0, adaptive: 1, fullEdge: "fixed", sliderEdge: "relative" };
+    const EASE = { start: null, end: null, press: "instant", buildMs: 0, adaptive: "inherit", fullEdge: "fixed", sliderEdge: "relative" };
+    // Each arrow is hardest at its own outer edge. The relative fields do nothing meanwhile and stay stored.
+    const slidePad = id => ({ sliderEdge: id, sliderStart: null, sliderEnd: null, sliderCurve: null, adaptive: "inherit" });
     function presetOf(id) {
       const o = PedalTravel.buttonOverrides(id);
+      if (o.sliderEdge) return o.sliderEdge === id && !o.sliderStart && (o.sliderEnd ?? 100) === 100 && !o.sliderCurve && o.adaptive == null ? "pad" : "custom";
       if (o.fullEdge) return "custom";   // a touch-position start overrides STARTING INPUT
       if (o.start == null && o.end == null && !o.press && !o.buildMs && o.adaptive == null) return "ease";
       return o.start === 100 && o.end === 100 && !o.press && !o.buildMs && o.adaptive === 1 ? "full" : "custom";
@@ -281,6 +285,7 @@ const TouchButtonSettings = (() => {
     function arrowsDiffer() {
       if (!ids.includes("left") || !ids.includes("right")) return false;
       const l = PedalTravel.buttonProfile("left"), r = PedalTravel.buttonProfile("right");
+      if (l.sliderEdge || r.sliderEdge) return false;   // slide distance means nothing there
       return presetOf("left") !== presetOf("right") || l.travel !== r.travel || (l.slideCurve || "linear") !== (r.slideCurve || "linear");
     }
     function distance(px) {
@@ -327,7 +332,7 @@ const TouchButtonSettings = (() => {
       if (arrow) {
         preset.value = presetOf(id);
         const split = ids.includes("left") && ids.includes("right") && presetOf("left") !== presetOf("right");
-        presetHelp.textContent = "Slide to Ease eases steering as you slide toward the other arrow. Full Only gives full input for the whole press: it sets Starting Input and Slide End Input to 100, First Touch to Instant, Hold Build Time off and Adaptive Buttons to 1. Editing any of those, or Start From Touch Position, shows Custom. Slide to Ease is the default: those fields are unchanged." +
+        presetHelp.textContent = "Slide to Ease eases steering as you slide toward the other arrow. Full Only gives full input for the whole press: it sets Starting Input and Slide End Input to 100, First Touch to Instant, Hold Build Time off and Adaptive Buttons to 1. Editing any of those, or Start From Touch Position, shows Custom. Slide to Ease is the default: those fields are unchanged. Slide Pad steers by thumb position: the left arrow turns harder toward its left edge, the right arrow toward its right edge." +
           (split ? " The left and right arrows use different responses, so this applies to " + id.toUpperCase() + " only." : "") +
           (arrowsDiffer() && !(presetOf("left") === "full" && presetOf("right") === "full") ? " Left and right arrows differ: slide distance is " + PedalTravel.buttonProfile("left").travel + " px left and " +
             PedalTravel.buttonProfile("right").travel + " px right." : "");
@@ -389,9 +394,9 @@ const TouchButtonSettings = (() => {
     sliderEntry.onchange = () => change({ sliderEntry: sliderEntry.value });
     preset.onchange = () => {
       if (preset.value === "custom") return;
-      const patch = preset.value === "full" ? FULL_ONLY : EASE, id = button.value;
+      const value = preset.value, id = button.value;
       const both = (id === "left" || id === "right") && ids.includes("left") && ids.includes("right") && presetOf("left") === presetOf("right");
-      for (const target of both ? ["left", "right"] : [id]) PedalTravel.setButtonProfile(target, patch);
+      for (const target of both ? ["left", "right"] : [id]) PedalTravel.setButtonProfile(target, value === "pad" ? slidePad(target) : value === "full" ? FULL_ONLY : EASE);
       note.textContent = ""; refresh();
     };
     press.onchange = () => change({ press: press.value });

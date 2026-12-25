@@ -1748,9 +1748,10 @@ test("schedule pages past 30 races and carries season + circuitId", async () => 
 test("an empty calendar answer is not kept in the cache", async () => {
   const s = jolpicaServer(() => ({ rows: [], wrap: (page) => ({ RaceTable: { season: "2027", Races: page } }) }), 100);
   assert.equal((await s.api.schedule(2027)).length, 0);
-  assert.equal([...s.store.keys()].filter((k) => k.includes("2027.json")).length, 0, "no stored empty calendar");
+  assert.equal([...s.store.keys()].filter((k) => k.includes("2027")).length, 0, "no stored empty calendar, from either feed");
   await s.api.schedule(2027);
-  assert.equal(s.calls.length, 2, "the next load asks again");
+  const once = ["/ergast/f1/2027.json?limit=100", "/v1/meetings?year=2027", "/v1/sessions?year=2027"];
+  assert.deepEqual(s.calls, [...once, ...once], "the next load asks Jolpica, then OpenF1, again");
 });
 
 test("an empty meetings(year) answer is not kept in the cache (#9044 C5)", async () => {
@@ -1840,8 +1841,10 @@ for (const bad of [NaN, undefined, "", "abc", 0, 1949, Infinity]) {
     await api.schedule(bad);
     await api.driverStandings(bad);
     await api.constructorStandings(bad);
-    assert.equal(urls.length, 3, urls.join("\n"));
-    assert.deepEqual(urls.map(seasonInUrl), [YEAR, YEAR, YEAR], "current season, never /0: " + urls.join(" "));
+    const jol = urls.filter((u) => u.includes("jolpi.ca")), o1 = urls.filter((u) => !u.includes("jolpi.ca"));
+    assert.deepEqual(jol.map(seasonInUrl), [YEAR, YEAR, YEAR], "current season, never /0: " + urls.join(" "));
+    // The empty calendar is then asked of OpenF1 (meetings, sessions), for the same year.
+    assert.deepEqual(o1.map((u) => u.split("year=")[1]), [YEAR, YEAR], urls.join(" "));
   });
 }
 
@@ -1849,7 +1852,7 @@ test("D3: a real year (number or string) still names that season", async () => {
   const { api, urls } = bootApi();
   await api.schedule(2024);
   await api.driverStandings("2023");
-  assert.deepEqual(urls.map(seasonInUrl), ["2024", "2023"], urls.join(" "));
+  assert.deepEqual(urls.filter((u) => u.includes("jolpi.ca")).map(seasonInUrl), ["2024", "2023"], urls.join(" "));
 });
 
 test("D2: two cached() hits on the front key write the LRU index 0 times", () => {

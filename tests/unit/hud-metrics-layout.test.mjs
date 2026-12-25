@@ -33,9 +33,9 @@ test("HUD metrics layout AUTO keeps every cluster and lets fitHud adapt", () => 
   assert.match(game, /SettingRow\.paint\(\$\("pm-hudmap"\), hudMapVis\)/);
   assert.match(game, /SettingRow\.paint\(\$\("pm-hudgaps"\), hudGapsVis\)/);
   assert.match(game, /\["pm-hudmetrics", "hudMetricsLayout"\]/);
-  assert.match(game, /hudMapVis === "off" \? "off" : "on"/,
+  assert.match(game, /gone\(hudMapVis\) \? "off" : "on"/,
     "HUD fold paints MAP gold when the map is on, red NO MAP when off");
-  assert.match(game, /hudGapsVis === "off" \? "off" : "on"/,
+  assert.match(game, /gone\(hudGapsVis\) \? "off" : "on"/,
     "HUD fold paints GAPS the same gold/red pair");
   assert.match(game, /\["val", hudMetricsLayout\.toUpperCase\(\)\]/,
     "LAYOUT AUTO is a named cycle — fold chip stays text, not agency green");
@@ -255,7 +255,7 @@ test("an unknown HUD layout falls back to the shipped FULL, and the studio jumps
   const exp = fs.readFileSync(path.join(root, "js/ui/settings-export.js"), "utf8");
   // Boot read, G.hudPrefs and chip share one coercion, the hud-prefs owner (#7147 row 4, #9198 row 4): the default is "full".
   assert.match(game, /const hudPrefs = GameHud\.createPrefs\(store, /);
-  assert.match(game, /read: \(\) => hudPrefs\[key\], write: \(v\) => \{ hudPrefs\[key\] = v; \}/);
+  assert.match(game, /read: \(\) => hudPrefs\[key\], write: \(v\) => \{ hudPrefs\.pick\(key, v\); \}/);
   assert.match(exp, /k: "hudMetricsLayout", lane: "json", group: "hud", def: "full"/);
   // One home (#2846): the studio jumps to the HUD & CAMERA LAYOUT row, which offers AUTO.
   assert.match(studio, /"HUD LAYOUT is in HUD & CAMERA", "display", "pm-hudmetrics-sel"/,
@@ -596,9 +596,9 @@ test("HUD prefs pin: summary text, compact overlay, coercion and storage for eve
       "k:HUD|on:ON|val:BROADCAST|val:FULL|on:MAP|on:GAPS|on:MIRROR AUTO",
       "k:HUD|on:ON|val:BROADCAST|val:COMPACT|on:MAP|on:GAPS|on:MIRROR AUTO",
       "k:HUD|on:ON|val:BROADCAST|val:TIMING|on:MAP|on:GAPS|on:MIRROR AUTO",
-      "k:HUD|on:ON|val:MINIMAL|val:TIMING|on:MAP|on:GAPS|on:MIRROR AUTO",
-      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR AUTO",
-      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|off:NO GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|off:NO GAPS|on:MIRROR AUTO",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|off:NO GAPS|on:MIRROR AUTO",
       "k:HUD|on:ON|val:STANDARD|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR AUTO",
       "k:HUD|on:ON|val:STANDARD|val:FULL|off:NO MAP|on:GAPS|on:MIRROR AUTO",
       "k:HUD|on:ON|val:STANDARD|val:FULL|on:MAP|on:GAPS|on:MIRROR AUTO",
@@ -608,5 +608,78 @@ test("HUD prefs pin: summary text, compact overlay, coercion and storage for eve
       S.MirrorPass.instance().setMode(mode);
       assert.ok(sum().endsWith(label + "</span>"), "mirror policy " + mode);
     }
+  } finally { g.close(); }
+});
+
+// MINIMAL has to clear the map and the gaps although both ship ON (and a boot stores that "on" by itself).
+test("MINIMAL hides MAP and GAPS unless the player set them to ON by hand", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  // An older build's store: every row present, nothing marked as picked.
+  const g = await createGame({ track: "monza", carMeshes: false,
+    storage: { hudProfile: "minimal", hudMetricsLayout: "full", hudMapVis: "on", hudGapsVis: "on" } });
+  try {
+    const S = g.sandbox, P = g.G.hudPrefs, store = S.GameStore.store, body = S.document.body;
+    // The settings row's own write (pinned above: write -> hudPrefs.pick); the VM has no static rows to click.
+    const row = (key, v) => P.pick(key, v);
+    const hidden = (prefs = P) => {
+      if (prefs === P) S.__apex.camera("chase");
+      return ["hud-hide-map", "hud-hide-gaps"].map((c) => body.classList.contains(c));
+    };
+    const saved = () => ["hudMapVis", "hudGapsVis"].map((k) => store.get(k, null));
+    const reload = () => { const p = S.GameHud.createPrefs(store, () => {}); return [p.hudMapVis, p.hudGapsVis]; };
+
+    assert.deepEqual(hidden(), [true, true], "an existing store with ON and no marker: MINIMAL clears both");
+    assert.deepEqual([P.hudMapVis, P.hudGapsVis], ["auto", "auto"], "and the rows say AUTO");
+    assert.deepEqual(saved(), ["on", "on"], "nothing is rewritten");
+    assert.equal(S.HudLayout.visibility("map").value, "auto", "the layout editor agrees with the row");
+    row("hudProfile", "standard");
+    assert.deepEqual(hidden(), [false, false], "leaving MINIMAL shows both again");
+    assert.deepEqual([P.hudMapVis, P.hudGapsVis, S.HudLayout.visibility("map").value], ["on", "on", "on"]);
+    row("hudProfile", "minimal");
+    assert.deepEqual(hidden(), [true, true], "picking MINIMAL in the row hides both");
+
+    row("hudMapVis", "on");
+    assert.deepEqual(hidden(), [false, true], "MAP set to ON by hand beats MINIMAL; GAPS stays hidden");
+    assert.deepEqual(reload(), ["on", "auto"], "after a reload too");
+    row("hudGapsVis", "off"); row("hudProfile", "standard");
+    assert.deepEqual(hidden(), [false, true], "GAPS OFF is kept in every style");
+    row("hudGapsVis", "on");
+
+    // A settings file carries the choice; the same file on a store that never chose brings it along.
+    row("hudProfile", "minimal");
+    for (const mode of ["changes", "all"]) {
+      const file = JSON.parse(JSON.stringify(S.SettingsExport.collect(mode, g.G)));
+      for (const k of ["hudProfile", "hudMapVis", "hudGapsVis", "hudVisPicked"]) store.set(k, undefined);
+      assert.deepEqual(reload(), ["on", "on"], "an empty store is STANDARD");
+      assert.equal(S.SettingsExport.applySettings(file, g.G).ok, true);
+      assert.equal(store.get("hudProfile", null), "minimal");
+      assert.deepEqual(reload(), ["on", "on"], mode + ": both hand-picked rows survive the file");
+    }
+  } finally { g.close(); }
+});
+
+test("FOCUS, then MINIMAL, still hides MAP and GAPS, and Bryce's settings change only when he picks MINIMAL", async () => {
+  const { createGame, loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const file = JSON.parse(fs.readFileSync(path.join(root, "tests/data/settings-live-export-2026-11-26.json"), "utf8"));
+  const g = await createGame({ carMeshes: false });
+  try {
+    const S = g.sandbox, P = g.G.hudPrefs, store = S.GameStore.store;
+    const read = () => { const p = S.GameHud.createPrefs(store, () => {}); return [p.hudProfile, p.hudMapVis, p.hudGapsVis]; };
+    assert.equal(S.SettingsExport.applySettings(file, g.G).ok, true);
+    assert.deepEqual(read(), ["standard", "on", "on"], "his file: STANDARD with both shown, as before");
+    store.set("hudProfile", "minimal");
+    assert.deepEqual(read(), ["minimal", "auto", "auto"], "if he picks MINIMAL, both go");
+    store.set("hudProfile", "standard");
+    assert.deepEqual(read(), ["standard", "on", "on"], "and come back");
+
+    loadJs(g.ctx, "js/ui/appearance-studio-ui.js");
+    assert.equal(S.AppearanceStudio.loaded(), true);
+    P.hudProfile = "standard"; P.pick("hudMapVis", "off"); P.pick("hudMapVis", "on");
+    S.AppearanceStudio.applyPreset("focus", "global");
+    assert.deepEqual([P.hudProfile, P.hudMapVis, P.hudGapsVis], ["minimal", "auto", "auto"], "FOCUS sets all three, over a picked ON");
+    P.hudProfile = "minimal";
+    assert.deepEqual([P.hudMapVis, P.hudGapsVis], ["auto", "auto"], "MINIMAL after FOCUS changes nothing");
+    S.AppearanceStudio.undo();
+    assert.deepEqual([P.hudProfile, P.hudMapVis, P.hudGapsVis], ["standard", "on", "on"], "Undo restores the style and both rows");
   } finally { g.close(); }
 });

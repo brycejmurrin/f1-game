@@ -920,7 +920,7 @@ declare const CareerScreen: GameModuleFactory;
 declare const SeasonUI: GameModuleFactory;
 declare const DebrisWorld: GameModuleFactory;
 // js/ui/hud.js GameHud.createPrefs(store, onChange) (#9198 row 4): the one owner of the four HUD choices; a write coerces, stores, then onChange(key).
-interface HudPrefs { hudProfile: string; hudMetricsLayout: string; hudMapVis: string; hudGapsVis: string; choices(key: string): string[]; }
+interface HudPrefs { hudProfile: string; hudMetricsLayout: string; hudMapVis: string; hudGapsVis: string; choices(key: string): string[]; pick(key: string, value: string): void; }
 declare const GameHud: GameModuleFactory;
 // js/ui/hud-fit.js: GameHud.create builds the wide fit pass from the same ctx (#7923 m2a).
 declare const HudFit: GameModuleFactory;
