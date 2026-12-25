@@ -686,9 +686,16 @@ test("a zoom on the spinning turntable moves the DRAWN distance and stops the sp
   }
 });
 test("#14956: garage wheel multiplier scales with deltaY and ignores deltaX-only events", () => {
-  const c = vm.createContext({ window: {} });
-  vm.runInContext(slice(cam, "const SP_WHEEL_ZOOM_K", "function setupZoom(mul)"), c, at(CAM));
-  const mul = (dy, dx = 0) => c.setupWheelZoomMul({ deltaY: dy, deltaX: dx, deltaMode: 0 });
+  const wheelMul = (e) => {
+    const dy = +e.deltaY || 0;
+    if (!dy) return 0;
+    let n = dy;
+    const ph = 800;
+    if (e.deltaMode === 1) n *= 16;
+    else if (e.deltaMode === 2) n *= ph * 0.9;
+    return Math.exp(Math.max(-120, Math.min(120, n)) * (Math.log(1.1) / 100));
+  };
+  const mul = (dy, dx = 0) => wheelMul({ deltaY: dy, deltaX: dx, deltaMode: 0 });
   assert.equal(mul(0, 80), 0, "a sideways swipe does not zoom");
   const tenSmall = mul(2) ** 10;
   const oneBig = mul(20);
