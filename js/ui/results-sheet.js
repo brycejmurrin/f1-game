@@ -986,7 +986,7 @@ function buildTTResults() {
   }
 
   // Ghost clear link
-  if (guestGhost || Ghost.hasGhost()) {
+  if (guestGhost || (!weekend && Ghost.hasGhost())) {   // an event did not set the saved lap
     const clrBtn = document.createElement("button");
     clrBtn.type = "button";
     clrBtn.className = "sel-chip";
