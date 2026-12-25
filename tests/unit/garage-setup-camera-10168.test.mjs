@@ -1,6 +1,6 @@
 // #10168 G5/G6: the setup preview's held-control stepper survives a NaN dt,
 // and one Escape with a preview show AND the camera panel up closes one layer.
-import test from 'node:test';
+import test, { describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
@@ -156,4 +156,86 @@ test('the title GARAGE door is free play, whatever mode was backed out of (#1459
     assert.equal(tap('gp', 'tt'), 0, 'a Time Trial backed out of: same car, kept');
     tap('season', 'race');   // the season's own next circuit keyed the room, so this one may rebuild
   } finally { g.close(); }
+});
+
+// The career contract's seat is handed back on every way out of a career, so the title GARAGE and the DAILY picker's
+// OPEN chip read the stored free-play seat (#14960). The real game, in the VM.
+describe('leaving a career hands the free-play seat back (#14960)', () => {
+  const FREE = [2, 1];   // the stored team / driver
+  let g = null, haas = -1;
+  before(async () => {
+    g = await createGame({ track: "monza" });
+    haas = g.sandbox.Teams.LIST.findIndex((t) => t.id === "haas");
+    assert.ok(haas >= 0 && haas !== FREE[0], "the career team differs from the stored one");
+  });
+  after(() => { if (g) g.close(); });
+
+  const settle = async () => { for (let i = 0; i < 5; i++) { g.flushTimers(true); await new Promise((r) => setImmediate(r)); } };
+  const seat = () => [g.G.teamIdx, g.G.driverIdx];
+  const stored = () => [g.G.store.get("team", -1), g.G.store.get("driver", -1)];
+
+  async function inCareer() {
+    const { G } = g;
+    G.quitToMenu(); await settle();
+    G.store.set("team", FREE[0]); G.store.set("driver", FREE[1]);
+    g.apex.career({ flavour: "driver", team: "haas", seat: 0, seed: 42 });
+    await settle();
+    assert.equal(G.flow, "career");
+    assert.deepEqual(seat(), [haas, 0], "the career seats its own contract");
+  }
+
+  test("MAIN MENU from the career hub: the title GARAGE opens on the stored seat", async () => {
+    await inCareer();
+    g.G.$("cr-back").onclick(); await settle();
+    assert.equal(g.G.flow, "gp");
+    assert.deepEqual(seat(), FREE);
+    g.G.$("mb-garage").onclick();
+    assert.deepEqual(seat(), FREE);
+    assert.deepEqual(stored(), FREE);
+  });
+
+  test("quitting a career session: the title GARAGE opens on the stored seat", async () => {
+    await inCareer();
+    g.G.quitToMenu(); await settle();
+    assert.deepEqual(seat(), FREE);
+    g.G.$("mb-garage").onclick();
+    assert.deepEqual(seat(), FREE);
+  });
+
+  test("NEXT after a career race: the hub opened behind the quit keeps the contract's seat", async () => {
+    await inCareer();
+    g.G.quitToMenu(() => g.G.openCareer()); await settle();
+    assert.equal(g.G.flow, "career");
+    assert.deepEqual(seat(), [haas, 0]);
+  });
+
+  test("a pre-season test (free-play flow, career seat): a repaint mid-session keeps the car, the quit hands it back", async () => {
+    await inCareer();
+    const { G } = g;
+    G.flow = "gp"; G.session = "tt";   // GameModes.enter(G, "tt"), as setup-trial-session.js seats it
+    G.cmd.setState("race");
+    G.refreshCareerButton();
+    assert.deepEqual(seat(), [haas, 0], "mid-session");
+    G.quitToMenu(); await settle();
+    assert.deepEqual(seat(), FREE);
+  });
+
+  test("the Daily after a career: OPEN, and leaving the Daily, run in the stored seat", async () => {
+    await inCareer();
+    const { G } = g;
+    G.$("cr-back").onclick(); await settle();
+    assert.equal(G.daily.select().class, "standard");
+    assert.equal(G.daily.select(undefined, "open").class, "open");
+    assert.deepEqual(seat(), FREE, "the OPEN chip");
+    G.daily.select(); G.daily.stop();
+    assert.deepEqual(seat(), FREE, "after the Daily");
+  });
+
+  test("a free-play seat that was never stored survives a title repaint and a quit", async () => {
+    const { G } = g;
+    G.quitToMenu(); await settle();
+    G.teamIdx = haas; G.driverIdx = 1;
+    G.refreshCareerButton(); G.quitToMenu(); await settle();
+    assert.deepEqual(seat(), [haas, 1], "only a career's seat is handed back");
+  });
 });

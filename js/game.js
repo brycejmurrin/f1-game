@@ -150,7 +150,7 @@ const { store, ttBoard, hexToRgb, rgbToHex, seasonDriverId } = GameStore;
 
 const { DEFAULT_CUSTOM, TIER_V } = Teams;   // the custom-team seed + the tier pace ladder (js/data/teams.js)
 const FLAG = RaceControl.LEVEL;   // flag levels by name (#7930 m5); RaceControl is a HARD_EDGES pair ahead of game.js
-let teamIdx = store.get("team", 2);          // default McLaren
+let teamIdx = store.get("team", 2), careerSeat = false;   // default McLaren; careerSeat: the seat is the career contract (selectCareer), not the stored pick
 let driverIdx = store.get("driver", 0);
 function storedTrackIndex() {
   const id = store.get("trackId", null);
@@ -190,7 +190,7 @@ function clampDriverIdx() {
 function restoreFreePlaySelection() {
   trackIdx = idxOr(storedTrackIndex(), Tracks.LIST.length, 0);
   teamIdx = idxOr(store.get("team", 2), Teams.LIST.length, 2);
-  driverIdx = store.get("driver", 0);
+  driverIdx = store.get("driver", 0); careerSeat = false;
   clampDriverIdx();
 }
 // The fallback below decides nothing: store.get's _def() answers a key listed
@@ -8896,22 +8896,22 @@ platformSession.wireFirstGesture();
 
 const { openTimeTrial, consumeGhostHash, openCareer, openCareerSlots, refreshCareerButton } = TitleFlow.create(G, {
   vt, restoreFreePlaySelection, careerUi, ensureNet,
-  refreshTitle: () => { seasonUi.refreshTitle(); titleMenu.refresh(); },
+  refreshTitle: () => {
+    // Every way out of a career (#cr-back, the quit tail) repaints here: the stored seat returns before GARAGE or the DAILY reads it (#14960). Not mid-session: a pre-season test runs in "gp".
+    if (careerSeat && flow !== "career" && state === "menu") { const at = trackIdx; restoreFreePlaySelection(); trackIdx = at; }
+    seasonUi.refreshTitle(); titleMenu.refresh();
+  },
   selectCareer: () => {
-  const c = Career.data() || Career.load();
-  if (c) {
-    season = c.season;               // the SAME object — see endRace()
-    trackIdx = Career.trackIndex();
-    // Point the shared car UI at the contract without overwriting GP preferences.
-    const ti = Teams.LIST.findIndex((t) => t.id === c.team);
-    if (ti >= 0) teamIdx = ti;
-    driverIdx = c.seat; clampDriverIdx();   // a hand-edited or imported save can carry any seat
+    const c = Career.data() || Career.load();
+    if (!c) return;
+    season = c.season; trackIdx = Career.trackIndex();   // season: the SAME object — see endRace()
+    const ti = Teams.LIST.findIndex((t) => t.id === c.team); if (ti >= 0) teamIdx = ti;   // the shared car UI shows the contract; GP preferences stay stored
+    driverIdx = c.seat; careerSeat = true; clampDriverIdx();   // a hand-edited or imported save can carry any seat
     recomputePlayerMods();
-  }
   },
 });
 if (typeof MenuQuitTail !== "undefined" && MenuQuitTail.wire) {
-  MenuQuitTail.wire({ mirrorPass, stormFx, flybyPanel, quali, qualiNet, netLobby, Particles, Droplets, GameAudio, SeasonCal, CustomTracks, IncidentSim, DebrisWorld, closeLightTuner, closeCamTuner, exitPhotoMode, consumeGhostHash, ensureNet, refreshCareerButton, setFlow, tyres, $, get soundOn() { return soundOn; }, set session(v) { session = v; }, get session() { return session; }, practiceMode, get raceTyreWear() { return raceTyreWear; }, get season() { return season; }, set season(v) { season = v; } });
+  MenuQuitTail.wire({ mirrorPass, stormFx, netLobby, SeasonCal, CustomTracks, IncidentSim, DebrisWorld, ensureNet, refreshCareerButton, setFlow, tyres, set session(v) { session = v; }, get raceTyreWear() { return raceTyreWear; }, set season(v) { season = v; } });
 }
 $("mb-standings").onclick = () => { buildStandings(); $("standings").hidden = false; if (soundOn) GameAudio.uiSelect(); };
 $("standings-close").onclick = () => { $("standings").hidden = true; };
