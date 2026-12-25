@@ -213,3 +213,18 @@ test("a Settings route change invalidates a pending Arrange request even if the 
   btn.onclick();
   assert.equal(opened, 1);
 });
+
+test("closing Arrange places TEAR again, after the HUD editor has put the map down (#14937)", async () => {
+  const h = harness(() => Promise.resolve(true));
+  h.define();
+  const steps = [], nav = node("pm-settings-index"), lookup = h.G.$;
+  h.G.$ = id => id === h.btn.id ? null : id === nav.id ? nav : lookup(id);
+  h.ctx.document.getElementById = id => { if (id === "tear-off-btn") steps.push("TEAR"); return null; };
+  const controller = h.ctx.DockLayout.arrangeDoor(h.G, () => ({ isEditing: () => false, setEditing: on => steps.push(on ? "open" : "closed") }),
+    { ready: async () => true, setEditing() {}, finishDraft() {} });
+  controller.open("hud", Object.assign(node("opener"), { focus() {} }));
+  await h.settle();
+  steps.length = 0;
+  controller.close(true);
+  assert.deepEqual(steps, ["closed", "TEAR"]);
+});
