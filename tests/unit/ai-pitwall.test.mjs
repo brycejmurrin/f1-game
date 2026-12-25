@@ -325,6 +325,20 @@ test("the export is the plan calls and the tread look-ahead", () => {
   assert.deepEqual(Object.keys(W).filter((k) => k !== "_t"), ["replan", "think", "alignPlan", "looksAhead", "treadAhead", "pickStands"]);
 });
 
+// #14895 R3: the player's re-cut stays on the catalogue lives planFor used; an AI's stays on AI_CLASS even when offered them.
+test("a player's re-cut prices a medium on the catalogue life, an AI's on its class life", () => {
+  const catalogue = { soft: 0.67, medium: 0.88, hard: 1.06 };
+  const asked = (persona) => {
+    const lives = new Set(), w = world({ persona, lifeOf: (cls) => catalogue[cls] });
+    w.tyres.planLaps = (life) => { lives.add(life); return life * 20; };
+    W.replan(car({ lap: 5, tyre: { tread: 0, code: "H", life: 1.06 } }), w);
+    return lives;
+  };
+  const player = asked("player"), ai = asked("ai");
+  assert.ok(player.has(0.88) && !player.has(0.74), "player: " + [...player]);
+  assert.ok(ai.has(0.74) && !ai.has(0.88), "AI: " + [...ai]);
+});
+
 test("a wet replan announces a change of box lap only when the lap moves", () => {
   for (const oldLap of [8, 7, 9]) {
     const c = car({ lap: 5, tyre: { tread: 2, code: "W", life: 1.1 },

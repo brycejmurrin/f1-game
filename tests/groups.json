@@ -730,6 +730,8 @@
     "// a picture. Hand-built worlds, no game VM, ~0.1 s.",
     "tests/unit/frame-math.test.mjs",
     "tests/unit/free-cam.test.mjs",
+    "// #14894: friend-race STEWARDS — BY DRIVER card (two humans, host fields). ~instant.",
+    "tests/unit/friend-stewards-card.test.mjs",
     "// Every freezable module surface stays frozen (pure file read; < 1 s).",
     "tests/unit/frozen-globals.test.mjs",
     "tests/unit/frustum-buckets.test.mjs",
