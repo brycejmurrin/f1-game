@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/garage-storage-14983-5e97): #14983 garage storage: session livery pick, setup-trial recover guard, custom livery read sanitiser
+
+`(tree) eagerCodeBytes` 4096558 → **4096871** (+313). Deliberate raise past the absorb: `saveLiveryId` session write path, `getCustomLiveries` read sanitiser, and setup-trial recover key guard (#14983).
+`(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `SettingsExport._core.cleanLivery` typeof guard on the custom-liveries read path (#14983).
+Fragment: `ratchets.d/cursor--garage-storage-14983-5e97.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
 
 `(tree) eagerCodeBytes` 4082668 → **4082789** (+121). Deliberate raise past the absorb: `tyresOn` on the RaceControl port and the safety-car weave cue guard in `race-control.js` (#14992).
