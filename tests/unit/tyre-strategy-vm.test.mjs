@@ -74,8 +74,9 @@ test("a 5-lap race at Austria is a no-stop race: the minimum life holds after se
 
 test("the grid runs several strategies: the roll is the driver's, not the grid slot's", async () => {
   // Keyed by slot + skill, tier-adjacent cars drew alike and a 25-lap Bahrain
-  // split into two plans (HM / MS, 11 and 10 cars).
-  await g.race("bahrain", "day", "dry", { laps: 25 });
+  // split into two plans (HM / MS, 11 and 10 cars). Suzuka since #14895 R1: at Bahrain's real pit loss (29.5 s,
+  // was priced 23.0) no 25-lap two-stop pays, so every roll there lands on hard-medium or medium-hard.
+  await g.race("suzuka", "day", "dry", { laps: 25 });
   const seqs = new Set(g.G.cars.filter((c) => !c.human && c.pitPlan).map((c) => c.pitPlan.seq.join("-")));
   assert.ok(seqs.size >= 3, "strategies on the grid: " + [...seqs].join(" | "));
 });
@@ -99,6 +100,20 @@ test("an AI re-cuts its own plan from the wear it measures, quietly", async () =
     assert.equal(c.pitPlan.stints.reduce((a, v) => a + v, 0), 25, "the strip still covers the race");
     assert.ok(!said.some((m) => /PLAN B/.test(m)), "an AI's re-cut is not the player's radio: " + said.join(" | "));
   } finally { G.announce = ann; }
+});
+
+// #14895 R3: planFor and the once-a-lap re-cut price a compound alike, each side on its own lives.
+test("a re-cut keeps the player on the catalogue lives and an AI on its class lives", async () => {
+  await g.race("bahrain", "day", "dry", { laps: 25 });
+  const { G } = g, own = G.tyres.planLaps;
+  for (const [c, want, not] of [[G.player, 0.88, 0.74], [G.cars.find((o) => !o.human && o.pitPlan), 0.74, 0.88]]) {
+    const asked = new Set(), who = c.human ? "player" : "AI";
+    c.lap = 5; c.tyreLap0 = 1; c.fuelLap = 5; c.tyreWear = 0.8; c.tyreWearF = 0.8; c.tyreWearR = 0.8;
+    c.prog = 4 * G.track.total + c.s; c.pitArmed = false; c.pitState = "none"; c._planLap = 4;
+    G.tyres.planLaps = (life, n) => { asked.add(life); return own(life, n); };
+    try { G.pits.update(c, 1 / 60); } finally { G.tyres.planLaps = own; }
+    assert.ok(asked.has(want) && !asked.has(not), `${who} re-cut asked ${[...asked]}`);
+  }
 });
 
 test("an AI set wearing at the planned, fuel-adjusted rate is not re-cut", async () => {

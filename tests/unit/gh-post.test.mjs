@@ -185,6 +185,66 @@ test("--batch stops at the first failure and lists the rows not filed; refusals 
   assert.equal(rig().run(["--batch", "rows.json", "--body-file", "a.md"]), 1, "--batch takes no --body-file");
 });
 
+// #15015 m1: the D-059 pause was read only at launch, so 15 hunters launched under 30 filed 41 batches freely.
+const batchRig = ({ open = [0], files = {} } = {}) => {
+  const calls = [], out = [];
+  let reads = 0, k = 0;
+  const api = (p, o = {}) => {
+    calls.push([o.method || "GET", p]);
+    if (p.startsWith("issues?labels=batch")) {
+      const n = open[Math.min(reads++, open.length - 1)];
+      return n == null ? { error: "HTTP 502" } : { json: Array.from({ length: n }, () => ({})) };
+    }
+    return p === "issues" ? { json: { number: 200 + ++k, html_url: `u/${200 + k}` } } : { json: {} };
+  };
+  const readFile = (f) => { const b = path.basename(f); if (!(b in files)) throw new Error("ENOENT"); return files[b]; };
+  const wrote = [];
+  return { calls, out, wrote, creates: () => calls.filter((c) => c[0] === "POST" && c[1] === "issues").length, reads: () => reads,
+    run: (argv) => main(argv, { api, readFile, writeFile: (f, t) => wrote.push([path.basename(f), t]), log: (l) => out.push(l), root: "/repo" }) };
+};
+const ROWS3 = JSON.stringify([{ title: "One", bodyFile: "a.md", labels: ["batch", "bug"] }, { title: "Two", bodyFile: "a.md", labels: ["Batch"] }, { title: "Three", bodyFile: "a.md", labels: ["batch"] }]);
+
+test("a `batch`-labelled create reads the live count: 30+ open refuses, unread fails closed, other labels read nothing", () => {
+  const one = ["--new-issue", "--title", "T", "--body-file", "a.md", "--label", "batch"];
+  const under = batchRig({ open: [29], files: { "a.md": "A" } });
+  assert.equal(under.run(one), 0, under.out.join("\n"));
+  assert.deepEqual(under.calls.map((c) => c[1]), ["issues?labels=batch&state=open&per_page=100&page=1", "issues", "issues/201/labels"], "the count is read before the create");
+  const full = batchRig({ open: [30], files: { "a.md": "A" } });
+  assert.equal(full.run(one), 1);
+  assert.equal(full.creates(), 0);
+  assert.ok(full.out.at(-1).startsWith("gh-post refused: 30 open `batch` issues (D-059 pauses intake at 30): park the rows in the staging issue"), full.out.at(-1));
+  const unread = batchRig({ open: [null], files: { "a.md": "A" } });
+  assert.equal(unread.run(one), 3);
+  assert.equal(unread.creates(), 0, "an unread count files nothing");
+  assert.ok(unread.out.at(-1).includes("could not be read: the D-059 intake gate fails closed"), unread.out.at(-1));
+  const plain = batchRig({ open: [null], files: { "a.md": "A" } });
+  assert.equal(plain.run(["--new-issue", "--title", "T", "--body-file", "a.md", "--label", "bug"]), 0);
+  assert.equal(plain.reads(), 0, "a non-batch issue reads no count");
+  const dry = batchRig({ open: [45], files: { "a.md": "A" } });
+  assert.equal(dry.run([...one, "--dry-run"]), 0);
+  assert.equal(dry.calls.length, 0, "--dry-run reads nothing");
+});
+
+test("--batch re-reads the count before each batch row and stops at the pause; --batch-override is counted", () => {
+  const files = { "a.md": "A", "rows.json": ROWS3 };
+  const r = batchRig({ open: [28, 29, 30], files });
+  assert.equal(r.run(["--batch", "rows.json"]), 1);
+  assert.equal(r.reads(), 3, "one read per batch row");
+  assert.equal(r.creates(), 2);
+  assert.deepEqual([r.out.at(-3), r.out.at(-1)], ['gh-post --batch: stopped; not filed: "Three"', "gh-post --batch: filed #201 #202"]);
+  assert.deepEqual(r.wrote.map((w) => [w[0], JSON.parse(w[1])]), [["rows.left.json", JSON.parse(ROWS3).slice(2)]], "#15023 R41: the row the pause refused is the left file");
+  const u = batchRig({ open: [28, null], files });
+  assert.equal(u.run(["--batch", "rows.json"]), 3);
+  assert.equal(u.creates(), 1, "an unread count mid-run stops there");
+  const o = batchRig({ open: [40], files });
+  assert.equal(o.run(["--batch", "rows.json", "--batch-override", "2"]), 1);
+  assert.equal(o.reads(), 3, "the override still reads the count");
+  assert.equal(o.creates(), 2, "two filed on Bryce's count, the third refused");
+  assert.ok(o.out.at(-4).includes("--batch-override 2 is spent"), o.out.at(-4));
+  for (const bad of ["0", "x", "-1"]) assert.equal(batchRig({ files }).run(["--batch", "rows.json", "--batch-override", bad]), 1, bad);
+  assert.equal(batchRig({ files }).run(["--issue", "5", "--body-file", "a.md", "--batch-override", "2"]), 1, "the override goes with a create");
+});
+
 // ── #15023 (hunt #15012 R41, R43, R45; R44 is the page rule). Exact lines, no string pins but R44's page read. ──
 const THREE = [{ title: "One", bodyFile: "a.md" }, { title: "Two", bodyFile: "a.md", labels: ["bug", "area:ui"] }, { title: "Three", bodyFile: "a.md" }];
 const NEWEST = "gh api 'repos/brycejmurrin/f1-game/issues?state=all&sort=created&per_page=5' --jq '.[]|[.number,.title]|@tsv'";

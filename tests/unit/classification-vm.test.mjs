@@ -427,3 +427,38 @@ test("after the flag field() and player hooks match classification(), not coast 
     assert.ok(checks > 30, `post-flag field/classification parity (${checks} steps)`);
   } finally { game.close(); }
 });
+
+async function runningPenaltyOrder(gapM, penalisedAhead) {
+  const game = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const a = game.apex, G = game.G;
+    a.headless(true);
+    await game.race("monza", "day", "dry", { laps: 5 });
+    a.go(); game.step(60);
+    const L = G.track.total, P = G.player;
+    const ai = G.cars.filter((c) => !c.human);
+    const [leader, rival] = ai;
+    for (const c of G.cars) if (c !== leader && c !== rival) a.retire(G.cars.indexOf(c));
+    a.retire(G.cars.indexOf(P));
+    const running = (c, s, lap, v, progOff) => {
+      c.lap = lap; c.s = s; c.prog = lap * L - (L - s) + (progOff || 0);
+      c.speed = v; c.finished = false; c.retired = false; c.dnfAt = null; c.dsq = null;
+    };
+    leader.penalty = 5; leader.penaltyWhy = "track limits";
+    rival.penalty = 0; rival.penaltyWhy = null;
+    running(leader, L - 100, 5, 70);
+    running(rival, L - 100, 5, 70, -gapM);
+    const leadProg = Math.max(leader.prog, rival.prog);
+    G.raceT = leadProg / 60;
+    G.endRace();
+    assert.equal(G.state, "results");
+    const penalPos = leader.finPos, cleanPos = rival.finPos;
+    if (penalisedAhead) assert.ok(penalPos < cleanPos, `gap ${gapM}m: penalised car P${penalPos} ahead of P${cleanPos}`);
+    else assert.ok(cleanPos < penalPos, `gap ${gapM}m: clean car P${cleanPos} ahead of penalised P${penalPos}`);
+  } finally { game.close(); }
+}
+
+test("endRace orders two still-running cars with a 5s penalty by the race's average speed (#14894)", async () => {
+  await runningPenaltyOrder(50, false);
+  await runningPenaltyOrder(400, true);
+});

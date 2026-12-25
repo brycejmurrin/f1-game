@@ -1,0 +1,1 @@
+Fixed: leaving the Time Trial picker while Beat the Steward is loading no longer stops an armed Daily or starts the drill anyway, and the Steward chip repaints on the first tap after local midnight instead of launching under yesterday's label (#14883).

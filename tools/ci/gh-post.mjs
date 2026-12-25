@@ -11,6 +11,7 @@
 //   node tools/ci/gh-post.mjs --each <dir> [--dry-run]
 //   node tools/ci/gh-post.mjs --edit-body --issue <n> --body-file <abs path> [--dry-run]
 //   node tools/ci/gh-post.mjs --batch <rows.json> [--dry-run]   N new issues: [{title, bodyFile, labels}], #13553 I2
+//   --new-issue and --batch take --batch-override <N>: Bryce's counted "up to N batches" past the intake pause
 //   any mode takes --footer <claude|cursor|codex|grok>: the host named in the footer (default claude, #10801)
 //
 // Replaces the two-call post (a body-file Write, then `gh api … -F body=@file`). It writes through github-api.mjs,
@@ -29,14 +30,19 @@
 // --new-issue refusals before the first write, then one create (plus one label POST) per row in order; it stops at the
 // first failure, prints each `created #<n>`, lists the rows not filed and writes them to `<rows>.left.json`, the file
 // a re-run takes (#15023 R41; a create with no clear refusal is "may exist", R45) (Retro I2: a hunter looped
-// --new-issue 31 times). Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
+// --new-issue 31 times). A new issue labelled `batch` (--new-issue or a --batch row) reads the live open-`batch` count before EACH
+// create (#15015 m1: the D-059 pause was checked only at launch, so 15 hunters launched under 30 took the count from 8
+// to 49): 30 or more open refuses that row and the rest (exit 1, park them in the staging issue), an unread count
+// files nothing more (exit 3). --batch-override <N> is Bryce's counted word: this call may file N `batch` issues at or
+// past the pause; the count is still read. A groomer's split of an oversize batch takes the same gate, no exemption.
+// --dry-run reads nothing. Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO, api as githubApi } from "./github-api.mjs";
 import { FOOTER_HOSTS, OWNER_ONLY_LABELS, bodyRefusal, footerFor, parseArgs, withFooter } from "./lib/write-guard.mjs";
 import { ORCH_ADD_LABELS } from "./issue-labels.mjs";
-import { specFromIssue } from "./lib/brief-from-issue.mjs";
+import { INTAKE_PAUSE_AT, openBatchCount, specFromIssue } from "./lib/brief-from-issue.mjs";
 import { ADOPT_RE } from "./lib/gh-rows.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -44,12 +50,14 @@ const USAGE = `usage: node tools/ci/gh-post.mjs (--issue <n> | --pr <n>) [--body
        node tools/ci/gh-post.mjs --new-issue --title "<t>" --body-file <file> [--label <name>]... [--dry-run]
        node tools/ci/gh-post.mjs --each <dir> [--dry-run]
        node tools/ci/gh-post.mjs --edit-body --issue <n> --body-file <file> [--dry-run]
-       node tools/ci/gh-post.mjs --batch <rows.json> [--dry-run]
+       node tools/ci/gh-post.mjs --batch <rows.json> [--batch-override <N>] [--dry-run]
   Posts one comment (body from --body-file, else stdin), appends the standard footer once, prints the comment URL.
   --new-issue creates an issue (footer once), adds its labels in one POST, prints "created #<n> <url>".
   --each posts <dir>/<n>.md as a comment on issue n, ascending n, one call per file; stops at the first failure.
   --batch files one issue per row of [{"title","bodyFile","labels":[…]}], all refusals checked first; stops at the first failure
     and writes the rows left to <rows>.left.json (re-run that file, never the first one).
+  A new issue labelled batch reads the open batch count before each create: ${INTAKE_PAUSE_AT}+ open refuses (exit 1: park the rows
+  in the staging issue), unread fails closed (exit 3). --batch-override <N>: Bryce's "up to N batches", N filed past the pause.
   --edit-body replaces issue n's body (footer once) in ONE PATCH to /issues/<n>; prints the issue URL.
   --footer <claude|cursor|codex|grok> names that host in the footer (default claude); a body with any host's footer gets none.`;
 
@@ -104,6 +112,27 @@ function prepareIssue({ title, file, labels }, { readFile, host }) {
   return { title, body: withFooter(raw, host), labels };
 }
 
+const isBatch = (labels) => (labels || []).some((l) => String(l).trim().toLowerCase() === "batch");
+
+/** #15015 m1: the D-059 intake gate at filing. `check(labels)` answers null when the issue may be created, else
+ *  { error, code }: a `batch`-labelled create reads the live count first (every time: other sessions file too);
+ *  unread → code 3; INTAKE_PAUSE_AT or more open → code 1 unless `override` (Bryce's counted "up to N batches") still
+ *  has room, and each create at or past the pause spends one. Other labels read nothing. */
+export function batchGate(api, override = 0) {
+  let spent = 0;
+  return (labels) => {
+    if (!isBatch(labels)) return null;
+    const open = openBatchCount({ api });
+    if (open == null) return { error: "the open `batch` count could not be read: the D-059 intake gate fails closed; retry when GitHub answers", code: 3 };
+    if (open < INTAKE_PAUSE_AT) return null;
+    if (spent < override) { spent++; return null; }
+    return { error: `refused: ${open} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT})${override ? `; --batch-override ${override} is spent` : ""}: park the rows in the staging issue (one comment: each draft's title, labels and body)`, code: 1 };
+  };
+}
+
+/** --batch-override's count: 0 when absent, null when it is not a whole number from 1 up. */
+const overrideArg = (a) => { const v = a.values["--batch-override"]; return v === undefined ? 0 : /^[1-9]\d{0,3}$/.test(v) ? Number(v) : null; };
+
 /** The newest issues, to see whether a create that got no clear answer landed (#15023 R45). */
 const NEWEST = `gh api 'repos/${REPO}/issues?state=all&sort=created&per_page=5' --jq '.[]|[.number,.title]|@tsv'`;
 
@@ -133,6 +162,8 @@ function newIssue(a, { api, readFile, log, root }) {
     log(`gh-post --dry-run: would create issue "${p.title}"${labels.length ? ` then POST labels [${labels.join(", ")}] in one call` : ""}:\n${p.body}`);
     return 0;
   }
+  const no = batchGate(api, a.override)(p.labels);
+  if (no) { log(`gh-post ${no.error} (nothing filed)`); return no.code; }
   const r = createIssue(p, api);
   if (r.error) { log(`gh-post: ${r.error}`); return 3; }
   log(`created #${r.n} ${r.url}`.trim());
@@ -178,8 +209,10 @@ function batch(a, { api, readFile, writeFile, log, root }) {
     return 0;
   }
   const made = [];
+  const gate = batchGate(api, a.override);
   for (const [i, p] of prepared.entries()) {
-    const r = createIssue(p, api);
+    const no = gate(p.labels);
+    const r = no ? { error: no.error } : createIssue(p, api);
     if (r.n) { made.push(r.n); log(`created #${r.n} ${r.url}`.trim()); }
     if (r.error) {
       log(`gh-post --batch: row ${i + 1} "${p.title}": ${r.error}`);
@@ -193,7 +226,7 @@ function batch(a, { api, readFile, writeFile, log, root }) {
         catch (e) { log(`gh-post --batch: could not write ${out}: ${e.message}; re-run only rows ${from + 1}-${json.length}`); }
       }
       if (made.length) log(`gh-post --batch: filed ${made.map((x) => `#${x}`).join(" ")}`);
-      return 3;
+      return no ? no.code : 3;
     }
   }
   log(`gh-post --batch: filed ${made.map((x) => `#${x}`).join(" ")}`);
@@ -254,10 +287,12 @@ function each(a, { api, readFile, readDir, log, root }) {
 export function main(argv, { api = githubApi, post = (n, body) => api(`issues/${n}/comments`, { method: "POST", body: { body } }),
   stdin = readStdin, readFile = (f) => fs.readFileSync(f, "utf8"), writeFile = (f, text) => fs.writeFileSync(f, text), readDir = (d) => fs.readdirSync(d), log = console.log, root = ROOT } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
-  const a = parseArgs(argv, { values: ["--issue", "--pr", "--body-file", "--title", "--label", "--each", "--batch", "--footer"], bools: ["--dry-run", "--new-issue", "--edit-body"], multi: ["--label"] });
+  const a = parseArgs(argv, { values: ["--issue", "--pr", "--body-file", "--title", "--label", "--each", "--batch", "--footer", "--batch-override"], bools: ["--dry-run", "--new-issue", "--edit-body"], multi: ["--label"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   a.host = String(a.values["--footer"] ?? "claude").trim().toLowerCase();
   if (!footerFor(a.host)) { log(`--footer takes one of ${Object.keys(FOOTER_HOSTS).join(", ")}\n${USAGE}`); return 1; }
+  a.override = overrideArg(a);
+  if (a.override == null || (a.override && !a.flags.has("--new-issue") && !("--batch" in a.values))) { log(`--batch-override takes a count from 1 up and goes with --new-issue or --batch\n${USAGE}`); return 1; }
   const modes = ["--issue", "--pr", "--each", "--batch"].filter((m) => m in a.values).length + (a.flags.has("--new-issue") ? 1 : 0);
   if (modes !== 1) { log(USAGE); return 1; }
   if (a.flags.has("--new-issue")) {
