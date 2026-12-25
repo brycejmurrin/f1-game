@@ -1,12 +1,13 @@
 {
   "why": "Monaco scenery bytes (merged props + glass + every instanced batch, tests/unit/facade-surface.test.mjs hashAll) recorded on the pre-facade-surface tree 0364f3b5 (#7875 m4): phone tier (GLX.mobileTier) and detail 0 must never move with the facade surface. Re-pin only for an unrelated, reasoned Monaco scenery change.",
   "monaco": {
-    "phone": "d0aea20409d4802d",
-    "d0": "55f0bd040dbead58"
+    "phone": "43299be8ea08bf43",
+    "d0": "f086f02c8dff7367"
   },
   "repins": [
     "2026-12-10 #10152 m1 (city.js neonTowerBody claims its footprint only once a section stands): a Monaco tower whose first section the road guard refuses no longer leaves a ghost mass claim at (184.3, 48.2), so one lamp mast it pushed to its wall-clearance fallback stands at its preferred spot; nothing else moves (m2, m3 byte-identical).",
     "2026-12-15 #12421 C1 (city.js: a tower's medium-glass window pane restores the tower's own METAL material instead of resetting the register to 0): the boxes after a pane keep METAL, so the mat stream moves on phone and d0; reverting C1 alone restores both old hashes (spire footprint and C2 move nothing here).",
-    "2026-12-17 #12815 (PR #12936): city.js PL_SINK 0.05 -> 0.08, nature.js hedge fold skip (a segment advancing < half a spacing is not drawn) and MIN_SEP hedge height lattice, pits.js shell/end caps one MIN_SEP under the roof (flat-coplanar audit at near 0.09): Monaco phone 22758f739bafcb89 -> d0aea20409d4802d, d0 1e43b5a97c30e047 -> 55f0bd040dbead58; reverting those three hunks alone restores both old hashes."
+    "2026-12-17 #12815 (PR #12936): city.js PL_SINK 0.05 -> 0.08, nature.js hedge fold skip (a segment advancing < half a spacing is not drawn) and MIN_SEP hedge height lattice, pits.js shell/end caps one MIN_SEP under the roof (flat-coplanar audit at near 0.09): Monaco phone 22758f739bafcb89 -> d0aea20409d4802d, d0 1e43b5a97c30e047 -> 55f0bd040dbead58; reverting those three hunks alone restores both old hashes.",
+    "2026-12-25 #15055 (PR #15091): stands.js CROWD_BOX = FABRIC + 0.4 marks the plain crowd boxes for TLX's hop, so only the mat stream moves (every backend rounds the id): Monaco phone d0aea20409d4802d -> 43299be8ea08bf43, d0 55f0bd040dbead58 -> f086f02c8dff7367; putting CROWD_BOX back to MAT.FABRIC alone restores both old hashes."
   ]
 }
