@@ -9,6 +9,11 @@ Fragment: `ratchets.d/cursor--results-lap-suffix-14995.json`.
 
 `(tree) eagerCodeBytes` 4082668 → **4082718** (+50). Deliberate raise past the absorb: `_climbTop` typeof guard in `governor.js` and GLX restore-climb unit test (#15057).
 Fragment: `ratchets.d/cursor--governor-maxrenderscale-3f6e.json`.
+## 2026-12-25 — PR #<n> (cursor/garage-desktop-panel-14959-92c7): 14959 garage desktop CSS unit checks (camera cap, panel gate, appearance sheet-w)
+
+`(tree) assertPins` 8933 → **8934** (+1). Deliberate raise past the absorb: #14959 desktop garage layout pins (camera cap ≥ five rows, 1728 panel gate, appearance sheet-w wide tier).
+`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: same.
+Fragment: `ratchets.d/cursor--garage-desktop-panel-14959-92c7.json`.
 
 ## 2026-12-24 — PR (claude/career-parts-count-14941): #14941 career parts count, next cap, FREE labels
 
