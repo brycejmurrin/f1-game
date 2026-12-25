@@ -1,0 +1,1 @@
+New: SLIDE PAD, a new RESPONSE choice for the on-screen steering arrows. Slide your thumb toward an arrow's outer edge to steer harder, and back toward the middle to straighten up. The default and your current choice stay as they are.

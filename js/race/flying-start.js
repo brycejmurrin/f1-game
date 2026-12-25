@@ -166,7 +166,8 @@ var FlyingStart = (function () {
       c.launch = null; c.launchOn = false;
       if (typeof Input !== "undefined" && Input.calibrate) Input.calibrate();   // the gantry's first lamp did this; there is no gantry now
       count("GO"); goHold = GO_HOLD_S;
-      if (G.announce) G.announce("YOU HAVE CONTROL", 1.5, "race");
+      const gas = Onboard.holdGas();   // a first-timer coasts otherwise
+      if (G.announce) G.announce("YOU HAVE CONTROL" + (gas && " — " + gas), 1.5, "race");
       handover = null;
     }
 

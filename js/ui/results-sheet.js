@@ -831,7 +831,7 @@ function buildTTResults() {
       : daily?.evening ? tr("results.copyEveningResult", null, "COPY EVENING RESULT") : tr("results.copyDailyResult", null, "COPY DAILY RESULT");
     const label = btn.textContent;
     btn.onclick = () => {
-      const text = G.daily.shareText();   // today's medal, from today's best (daily-challenge.js)
+      const text = G.daily.shareText() + (dep.DailyGrid ? dep.DailyGrid.playLine(daily) : "");   // today's medal, from today's best (daily-challenge.js)
       const settle = (ok) => GhostChallengeCard.copyResult(btn, ok, text, label, tr("results.copied", null, "COPIED"));
       ApexClipboard.write(text).then(settle, () => settle(false));
     };

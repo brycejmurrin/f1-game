@@ -5,6 +5,10 @@
 `(tree) eagerCodeBytes` 4094861 → **4095270** (+409). Deliberate raise past the absorb: corrupt-stash rollback and ENTER VR quota catch in `xr-boot.js` (#14987).
 `(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `typeof Log` guard on the corrupt-stash warning.
 Fragment: `ratchets.d/cursor--xr-backend-pin-stash-444a.json`.
+## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
+
+`(tree) eagerCodeBytes` 4082668 → **4082789** (+121). Deliberate raise past the absorb: `tyresOn` on the RaceControl port and the safety-car weave cue guard in `race-control.js` (#14992).
+Fragment: `ratchets.d/cursor--suppress-sc-tyre-cue-14992-1e14.json`.
 ## 2026-12-25 — PR #15035 (cursor/race-hud-desktop-hover-14951): #14951 race HUD desktop hover and key-bound titles
 
 `css/hud.css codeLines` 2422 → **2434** (+12). Deliberate raise past the absorb: fine-pointer hover/active and mirror outline rules (#14931 R1–R3).

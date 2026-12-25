@@ -41,4 +41,6 @@ interface RaceControlPort {
   /** Cars stopped on the road (js/race/stopped-cars.js): null, or the flag they ask for. Optional: harnesses omit it. */
   readonly stopped?: (step: number) => { level: number; sector: number; frac: number; cause: string; n: number } | null;
   readonly stoppedReset?: () => void;
+  /** Tyre wear/thermal model active (TyreModel.on); false when RACE SETTINGS › TYRES is off. */
+  readonly tyresOn: () => boolean;
 }
