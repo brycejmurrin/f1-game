@@ -288,7 +288,7 @@ const DataRealRace = (function () {
         });
       }
       u.state.textContent = busy ? "LOADING REAL POSITIONS · " + loading.done + " / " + loading.total + " CARS"
-        : traceError || (tr ? failed.length ? "PARTIAL POSITIONS · RETRY " + failed.map((n) => (u.script.drivers.find((d) => d.num === n) || {}).code || n).join(", ") : "REAL POSITIONS READY · " + Object.keys(tr.cars).length + " CARS"
+        : traceError || (tr ? failed.length ? "PARTIAL POSITIONS · RETRY " + failed.map((n) => (u.script.drivers.find((d) => d.num === n) || {}).code || n).join(", ") : "REAL POSITIONS READY · " + (tr.unsaved ? "NOT SAVED ON THIS DEVICE · " : "") + Object.keys(tr.cars).length + " CARS"
           : "REAL POSITIONS · ABOUT 60 MB ON FIRST LOAD · SAVED ON THIS DEVICE");
       u.progress.hidden = !busy; if (busy) u.progress.value = loading.done;
       const gaps = tr && traceDetails(u.script, tr).some((d) => d.gaps.length);

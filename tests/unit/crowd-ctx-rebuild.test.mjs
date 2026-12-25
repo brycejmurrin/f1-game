@@ -75,7 +75,7 @@ function bootCrowd() {
   const G = {
     state: "race", paused: false,
     track: { total: 5000, props: [] },
-    player: { s: 50, pos: 5, finished: false },
+    player: { s: 50, rank: 5, finished: false },
   };
   const reg = [];
   function fire(phase, event) {

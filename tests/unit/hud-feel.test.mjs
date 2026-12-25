@@ -2034,3 +2034,177 @@ test("a blue flag that drops and is raised again for the same car is spoken twic
   flagged = rival; step();
   assert.equal(said, 2, "blue car → none → the same car: two calls");
 });
+
+/* #14951 (#14931 R1–R2): overlays/hud/layout race chrome rests on custom fills in
+ * later layers, so tokens.css button:hover never reaches it. Each target needs a
+ * fine-pointer :hover and an ungated :active that come AFTER its resting fill
+ * and paint through filter or border-color / outline-color, not background. */
+const FINE_HOVER_MQ = (r) => r.context.some((c) => /hover\s*:\s*hover/.test(c) && /pointer\s*:\s*fine/.test(c));
+const selParts = (sel) => sel.split(",").map((s) => s.trim());
+const targetsSelector = (sel, part) => sel.includes(part) && !sel.includes(`${part}-`);
+const restingFillAt = (rules, part) => {
+  let last = -1;
+  rules.forEach((r, at) => {
+    if (!targetsSelector(r.selector, part)) return;
+    if (r.selector.includes(":hover") || r.selector.includes(":active")) return;
+    if (r.decls.has("background")) last = at;
+  });
+  return last;
+};
+const cueDecl = (r) => r.decls.has("filter") || r.decls.has("border-color") || r.decls.has("outline-color");
+const hoverCueAt = (rules, part) => rules.findIndex((r) => FINE_HOVER_MQ(r) && r.selector.includes(":hover")
+  && targetsSelector(r.selector, part) && cueDecl(r));
+const activeCueAt = (rules, part) => rules.findIndex((r) => !r.context.some((c) => /hover\s*:\s*hover/.test(c))
+  && r.selector.includes(":active") && targetsSelector(r.selector, part) && cueDecl(r));
+
+test("#14951: race HUD chrome gets fine-pointer hover and ungated :active above its resting fill (#14931 R1)", () => {
+  const tc = cssRules(readCssSource("css/touch-controls.css"));
+  const hud = cssRules(readCssSource("css/hud.css"));
+  for (const [part, rules, file] of [
+    ["#pausebtn", tc, "touch-controls.css"],
+    ["#btn-cam", tc, "touch-controls.css"],
+    ["#hud-strat > [data-k=\"reply\"] > button", hud, "hud.css"],
+    ["#tear-off-btn", hud, "hud.css"],
+    ["#retired-card button", tc, "touch-controls.css"],
+  ]) {
+    const rest = restingFillAt(rules, part);
+    const hover = hoverCueAt(rules, part);
+    const active = activeCueAt(rules, part);
+    assert.ok(rest >= 0, `${part}: resting background in ${file}`);
+    assert.ok(hover > rest, `${part}: fine-pointer :hover outranks resting fill (${hover} > ${rest})`);
+    assert.ok(active > rest, `${part}: :active outranks resting fill (${active} > ${rest})`);
+    const hoverRule = rules[hover];
+    assert.equal(hoverRule.decls.has("background"), false, `${part}: hover must not restate background`);
+  }
+});
+
+test("#14951: the camera grid rests on --plate and picks up a fine-pointer cell hover (#14931 R2)", () => {
+  const tc = cssRules(readCssSource("css/touch-controls.css"));
+  assert.equal(decl(tc, "#campicker button", "background"), "var(--plate)", "cells rest on the plate token, not --plate-hover");
+  const rest = restingFillAt(tc, "#campicker button");
+  const hover = hoverCueAt(tc, "#campicker button");
+  const active = activeCueAt(tc, "#campicker button");
+  assert.ok(hover > rest && active > rest, "camera cells get hover and press cues after the resting fill");
+});
+
+test("#14951: the mirror frame gets a fine-pointer hover outline in hud layer (#14931 R3 css)", () => {
+  const hud = cssRules(readCssSource("css/hud.css"));
+  const hover = hoverCueAt(hud, "#hud-mirror");
+  const active = activeCueAt(hud, "#hud-mirror");
+  assert.ok(hover >= 0, "#hud-mirror has a gated :hover");
+  assert.ok(active >= 0, "#hud-mirror has an ungated :active cue");
+  assert.equal(decl(hud, "#hud-mirror", "cursor"), "pointer");
+});
+
+test("#14951: PAUSE and CAM titles follow the live key bind (#14931 R3)", () => {
+  const dom = makeDom();
+  const pause = dom.document.createElement("button");
+  pause.id = "pausebtn";
+  const cam = dom.document.createElement("button");
+  cam.id = "btn-cam";
+  dom.document.body.append(pause, cam);
+  let map = { pause: ["KeyP", null], camera: ["KeyC", null] };
+  const sb = {
+    Math, Object, Array, Number, String, JSON, console,
+    Log: { info() {}, warn() {}, debug() {}, error() {} },
+    document: dom.document,
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout() {},
+    CamTunerPanel: { refresh() {} },
+    CockpitOpts: { wheelHasScreen: () => false, onWheel() {} },
+    GameAudio: { setCameraMix() {} },
+    Input: {
+      keyBindings: () => [{ id: "pause", codes: map.pause }, { id: "camera", codes: map.camera }],
+      keyLabel: (c) => ({ KeyP: "P", KeyC: "C", Escape: "ESC" })[c] || c,
+      refreshPauseBtnTitle() {
+        const p = dom.byId("pausebtn");
+        if (!p) return;
+        const row = this.keyBindings().find((a) => a.id === "pause");
+        const code = row && row.codes ? row.codes.find((c) => c != null) : null;
+        const k = code ? this.keyLabel(code) : "";
+        p.title = k ? `Pause (${k})` : "Pause";
+      },
+    },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(src("js/camera/cam-picker.js"), ctx, { filename: absSrc("js/camera/cam-picker.js") });
+  vm.runInContext(src("js/camera/mode-switch.js"), ctx, { filename: absSrc("js/camera/mode-switch.js") });
+  const subs = [];
+  const G = {
+    $: (id) => dom.byId(id),
+    state: "race",
+    camMode: 0,
+    camCutT: 0,
+    store: {
+      get: () => null,
+      set() {},
+      subscribe: (fn) => { subs.push(fn); return () => {}; },
+    },
+  };
+  ctx.CamModes.create(G);
+  assert.equal(pause.title, "Pause (P)");
+  assert.match(cam.title, /^C: cycle camera · hold or right-click for view grid$/);
+  map = { pause: ["Escape", null], camera: ["KeyC", null] };
+  ctx.CamModes.refreshHudChromeTitles();
+  assert.equal(pause.title, "Pause (ESC)");
+  subs[0]({ key: "keys" });
+  assert.equal(pause.title, "Pause (ESC)", "a keys save rewrites the pause title");
+});
+
+test("#14951: setKeyMap after CamModes.create rewrites titles without a store notify (#14931 boot order)", () => {
+  const dom = makeDom();
+  const pause = dom.document.createElement("button");
+  pause.id = "pausebtn";
+  const cam = dom.document.createElement("button");
+  cam.id = "btn-cam";
+  dom.document.body.append(pause, cam);
+  let map = { pause: ["KeyP", null], camera: ["KeyC", null] };
+  const refreshHudChromeTitlesFromKeys = () => {
+    sb.Input.refreshPauseBtnTitle();
+    ctx.CamModes.refreshHudChromeTitles();
+  };
+  const sb = {
+    Math, Object, Array, Number, String, JSON, console,
+    Log: { info() {}, warn() {}, debug() {}, error() {} },
+    document: dom.document,
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout() {},
+    CamTunerPanel: { refresh() {} },
+    CockpitOpts: { wheelHasScreen: () => false, onWheel() {} },
+    GameAudio: { setCameraMix() {} },
+    Input: {
+      keyBindings: () => [{ id: "pause", codes: map.pause }, { id: "camera", codes: map.camera }],
+      keyLabel: (c) => ({ KeyP: "P", KeyC: "C", Escape: "ESC" })[c] || c,
+      setKeyMap(saved) {
+        map = { pause: saved.pause, camera: saved.camera };
+        refreshHudChromeTitlesFromKeys();
+        return map;
+      },
+      refreshPauseBtnTitle() {
+        const p = dom.byId("pausebtn");
+        if (!p) return;
+        const row = this.keyBindings().find((a) => a.id === "pause");
+        const code = row && row.codes ? row.codes.find((c) => c != null) : null;
+        const k = code ? this.keyLabel(code) : "";
+        p.title = k ? `Pause (${k})` : "Pause";
+      },
+    },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(src("js/camera/cam-picker.js"), ctx, { filename: absSrc("js/camera/cam-picker.js") });
+  vm.runInContext(src("js/camera/mode-switch.js"), ctx, { filename: absSrc("js/camera/mode-switch.js") });
+  const G = {
+    $: (id) => dom.byId(id),
+    state: "race",
+    camMode: 0,
+    camCutT: 0,
+    store: { get: () => null, set() {}, subscribe: () => () => {} },
+  };
+  ctx.CamModes.create(G);
+  assert.equal(pause.title, "Pause (P)");
+  sb.Input.setKeyMap({ pause: ["Escape", null], camera: ["KeyC", null] });
+  assert.equal(pause.title, "Pause (ESC)", "KeyBinds.load must refresh pause without store.subscribe");
+  assert.match(cam.title, /^C: cycle camera · hold or right-click for view grid$/);
+});

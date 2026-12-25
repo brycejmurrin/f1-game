@@ -79,6 +79,16 @@ test("the MIRROR key turns off what shows, and on what does not, and persists it
   assert.equal(h.mp.state().shown, true);
 });
 
+test("#14951: the mirror frame title names the bound MIRROR key (#14931 R3)", () => {
+  const h = boot({ mode: "on", cam: "cockpit" });
+  h.ctx.CamModes = { CAM_MODES: h.ctx.CamModes.CAM_MODES, keyTip: (id) => (id === "mirror" ? "Q" : "") };
+  h.render();
+  assert.equal(h.frameEl.title, "Hide mirror (Q)");
+  h.ctx.CamModes.keyTip = () => "M";
+  h.ctx.MirrorPass.refreshMirrorTitle();
+  assert.equal(h.frameEl.title, "Hide mirror (M)");
+});
+
 test("the pass order, the rect, and the frame handed back untouched", () => {
   const h = boot({ mode: "on" });
   h.render();

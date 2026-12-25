@@ -1,0 +1,1 @@
+Fixed: Data Hub downloads (DOWNLOAD ALL CIRCUITS, LOAD POSITIONS) save again after iPhone drops storage behind a suspended page, without a reload; positions that could not be saved now say NOT SAVED ON THIS DEVICE (#14978).
