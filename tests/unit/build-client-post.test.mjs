@@ -28,7 +28,7 @@ function page({ throwOn = null, clock = { t: 0 } } = {}) {
   }
   const def = { id: "monza", path: { pts: [[0, 0], [1, 0], [1, 1]] } };
   const ctx = vm.createContext({
-    console, URL, Promise,
+    console, URL, Promise, LightTune: { LT: { festive: 2 } },
     Worker: FakeWorker,
     localStorage: makeStorage(store),
     location: { href: "https://example.test/index.html" },

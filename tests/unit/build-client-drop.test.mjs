@@ -28,7 +28,7 @@ function page(globals = {}) {
     terminate() { this.terminated = true; }
   }
   const ctx = vm.createContext({
-    console, URL, Promise,
+    console, URL, Promise, LightTune: { LT: { festive: 2 } },
     Worker: FakeWorker,
     localStorage: makeStorage(store),
     location: { href: "https://example.test/index.html" },
@@ -128,7 +128,7 @@ const SRC = readFileSync(path.join(ROOT, "js/track/build-client.js"), "utf8");
 function client({ answer = "never", lazyV = null } = {}) {
   const mem = new Map([["apex26.buildWorker", "1"]]);
   const made = [], idles = [];
-  const ctx = vm.createContext({ Promise, Map, Set, URL, setTimeout, clearTimeout,
+  const ctx = vm.createContext({ Promise, Map, Set, URL, setTimeout, clearTimeout, LightTune: { LT: { festive: 2 } },
     Log: { info() {}, warn() {}, debug() {} }, window: { __APEX_BUILD: 7 }, location: { href: "http://x/index.html" },
     document: { querySelectorAll: () => [], readyState: "loading", addEventListener() {},
       getElementById: (id) => (id === "apex-lazy-v" && lazyV ? { textContent: JSON.stringify(lazyV) } : null) },
@@ -273,7 +273,7 @@ function readyPage({ adopt = () => true } = {}) {
   const def = { id: "monza", path: { pts: [[0, 0], [1, 0], [1, 1]] } };
   const adopted = [];
   const ctx = vm.createContext({
-    console, URL, Promise,
+    console, URL, Promise, LightTune: { LT: { festive: 2 } },
     Worker: FakeWorker,
     localStorage: makeStorage(store),
     location: { href: "https://example.test/index.html" },
@@ -532,7 +532,7 @@ function freshPage({ controller = null, blocked = false } = {}) {
     prepareLazyLoad: () => { calls.push("prepare"); return new Promise((r) => { reads.push(r); }); },
   };
   const ctx = vm.createContext({
-    console, URL, Promise,
+    console, URL, Promise, LightTune: { LT: { festive: 2 } },
     Worker: FakeWorker,
     UpdateCheck,
     navigator: { hardwareConcurrency: 4, serviceWorker: { controller } },
