@@ -806,6 +806,32 @@ test("pedal indicators and speed-unit legends follow live state, with a bounded 
   assert.equal(made.length, count, "new analog values allocate no new meshes");
 });
 
+test("classic dials: a mark on the live needle at every number, clear of the digits", () => {
+  const { CarMesh, draws } = loadMesh();
+  const { pos } = CarMesh.getCockpitCabin("classic", LIV).d;
+  const identity = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+  // Driver-facing planes: marks at z .4415, printed digits at z .441.
+  const plane = (z) => { const o = []; for (let i = 0; i < pos.length; i += 3) if (Math.abs(pos[i + 2] - z) < 1e-6) o.push([pos[i], pos[i + 1]]); return o; };
+  const marks = plane(.4415), digits = plane(.441);
+  for (const f of [0, .25, .5, .75, 1]) {
+    draws.length = 0;
+    CarMesh.drawClassicTelemetry(identity, { rpm: 16000 * f, energy: f }, 400 * f, {});
+    assert.equal(draws.length, 3);
+    for (const { mat } of draws) {
+      // [along the needle, across it] in dial radii.
+      const s2 = mat[0] ** 2 + mat[1] ** 2;
+      const onNeedle = (list) => list.map(([px, py]) => {
+        const x = px - mat[12], y = py - mat[13];
+        return [(x * mat[0] + y * mat[1]) / s2, (y * mat[0] - x * mat[1]) / s2];
+      }).filter(([along, across]) => along > 0 && along < 1 && Math.abs(across) < .03);
+      const mark = onNeedle(marks), where = `dial x=${mat[12].toFixed(2)} at ${f * 100}%`;
+      assert.ok(mark.some(([, c]) => c < 0) && mark.some(([, c]) => c > 0), `${where}: a mark straddles the needle`);
+      const inner = Math.min(...mark.map(([along]) => along)), half = Math.max(...mark.map(([, c]) => Math.abs(c)));
+      assert.ok(!onNeedle(digits).some(([along, c]) => along > inner && Math.abs(c) < half), `${where}: the mark does not cross the digits`);
+    }
+  }
+});
+
 test("classic instrument needles follow RPM, KPH and energy with one bounded shared mesh",()=>{
   const {CarMesh,draws,made}=loadMesh({AppearanceOpts:{units:()=>"mph"}});
   const mat=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
