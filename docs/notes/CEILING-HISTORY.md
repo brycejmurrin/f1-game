@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-24 — PR #<n> (cursor/give-back-per-place-timer-14991-97a0): per-place give-back timers #14991
+
+`(tree) eagerCodeBytes` 4082668 → **4082973** (+305). Deliberate raise past the absorb: per-place `owedT` timers in `sporting-regs.js` and #14991 regression test.
+Fragment: `ratchets.d/cursor--give-back-per-place-timer-14991-97a0.json`.
+
+
 ## 2026-12-24 — PR #<n> (cursor/daily-grid-share-14884): #14884 daily result grid sector guard and share-code future-day copy
 
 `(tree) eagerCodeBytes` 4081941 → **4082520** (+579). Deliberate raise past the absorb: `bestLapSectors()` PB match gate in daily-challenge and future-daily share toast in share-code (#14884).
