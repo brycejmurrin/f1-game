@@ -7,7 +7,6 @@ const CareerMediaUi = (function () {
     const bits = [];
     if (delta.rep) bits.push((delta.rep > 0 ? "+" : "\u2212") + Math.abs(delta.rep) + " REP");
     if (delta.rivalHeat) bits.push((delta.rivalHeat > 0 ? "+" : "\u2212") + Math.abs(delta.rivalHeat) + " rival");
-    if (delta.mateRel) bits.push((delta.mateRel > 0 ? "+" : "\u2212") + Math.abs(delta.mateRel) + " team-mate");
     if (!bits.length) return "";
     return bits.join(" · ");
   }

@@ -1,0 +1,1 @@
+Fixed: A rival's RELATIVE energy pip no longer treats a spent Overtake as a low battery, and "recent deployment" fades after the charge comes back; the player's ERS bar no longer says "deploying" during an Overtake push (#14971).

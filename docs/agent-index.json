@@ -961,6 +961,7 @@
         "tests/unit/sim-drill-park.test.mjs",
         "tests/unit/sim-state-vm.test.mjs",
         "tests/unit/snap-cam-interp-vm.test.mjs",
+        "tests/unit/snow-weather.test.mjs",
         "tests/unit/speed-cap-vm.test.mjs",
         "tests/unit/spoken-lang-offer-vm.test.mjs",
         "tests/unit/stall-banner-lapped-dnf-vm.test.mjs",
@@ -1160,6 +1161,7 @@
         "tests/unit/sim-drill-park.test.mjs",
         "tests/unit/sim-state-vm.test.mjs",
         "tests/unit/snap-cam-interp-vm.test.mjs",
+        "tests/unit/snow-weather.test.mjs",
         "tests/unit/speed-cap-vm.test.mjs",
         "tests/unit/spoken-lang-offer-vm.test.mjs",
         "tests/unit/stall-banner-lapped-dnf-vm.test.mjs",
@@ -1315,6 +1317,7 @@
         "tests/unit/rescue-occupancy-vm.test.mjs",
         "tests/unit/session-entry-vm.test.mjs",
         "tests/unit/settings-reload-vm.test.mjs",
+        "tests/unit/snow-weather.test.mjs",
         "tests/unit/speed-cap-vm.test.mjs",
         "tests/unit/spoken-lang-offer-vm.test.mjs",
         "tests/unit/storm-vm.test.mjs",
@@ -4150,6 +4153,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/fx/snow.js",
+      "global": "Snow",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/fx/visor-grime.js",
       "global": "VisorGrime",
       "roster": "LAZY_RACE_SESSION"
@@ -5448,6 +5456,11 @@
       "path": "js/render/shared/shadow-pass.js",
       "global": "ShadowPass",
       "roster": "tag"
+    },
+    {
+      "path": "js/render/shared/snow-cover.js",
+      "global": "SnowCover",
+      "roster": "LAZY_AGENT"
     },
     {
       "path": "js/render/shared/soft-waiters.js",
