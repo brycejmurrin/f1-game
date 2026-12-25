@@ -8,6 +8,10 @@ Fragment: `ratchets.d/cursor--myteam-season-goal-14946-9530.json`.
 
 `(tree) eagerCodeBytes` 4096558 → **4096874** (+316). Deliberate raise past the absorb: the damaged-stash check, the shared `readPins()` and the rollback of a half-written pin in `xr-boot.js` (#14987).
 Fragment: `ratchets.d/cursor--xr-backend-pin-stash-444a.json`.
+## 2026-12-25 — PR #<n> (cursor/pause-haptics-physics-5c9d): VS FRIEND pause gates wall/lock-up/rear-slide haptics (#15033)
+
+`(tree) eagerCodeBytes` 4094861 → **4095033** (+172). Deliberate raise past the absorb: `_wallCtx.paused` wiring plus pause haptic gates in `player-forces.js` / `wall-clamp.js` (#15033).
+Fragment: `ratchets.d/cursor--pause-haptics-physics-5c9d.json`.
 
 ## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
 
