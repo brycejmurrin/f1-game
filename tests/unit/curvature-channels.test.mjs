@@ -138,7 +138,7 @@ const TOKENS = {
   "js/agent/agentview-corners.js": 4, "js/agent/agentview.js": 6, "js/agent/apex.js": 12,
   "js/audio/driving-cues.js": 3, "js/camera/extra-rigs.js": 3, "js/camera/flyby-seq.js": 4,
   "js/camera/vantage.js": 3, "js/car/car-wheels.js": 1,
-  "js/circuits/scenery/abudhabi.js": 4, "js/circuits/scenery/bahrain.js": 4, "js/circuits/scenery/baku.js": 1,
+  "js/circuits/scenery/abudhabi.js": 3, "js/circuits/scenery/bahrain.js": 4, "js/circuits/scenery/baku.js": 1,
   "js/circuits/scenery/catalunya.js": 1, "js/circuits/scenery/hungaroring.js": 1, "js/circuits/scenery/indianapolis.js": 3,
   "js/circuits/scenery/jacarepagua.js": 1, "js/circuits/scenery/jeddah.js": 3, "js/circuits/scenery/jerez.js": 2,
   "js/circuits/scenery/kyalami.js": 1, "js/circuits/scenery/qatar.js": 1, "js/circuits/scenery/singapore.js": 1,

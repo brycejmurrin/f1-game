@@ -475,7 +475,9 @@ test("a friend build whose room emptied is a solo race: hiding the app pauses it
 test("an online race that ends under the pause closes GARAGE ENTER & LEAVE and the Spotify player (#14834)", async () => {
   const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
   const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-  for (const which of ["garrival", "garrival preview", "spotifypanel"]) {
+  // "upright": the phone is turned, so #rotate-device covers the race and is the top layer (#14869).
+  // "from settings": the player's CLOSE puts #pmsettings back, so endRace must close the tool before the settings.
+  for (const which of ["garrival", "garrival preview", "garrival upright", "garrival preview upright", "spotifypanel", "spotifypanel from settings"]) {
     const g = await createGame({ track: "monza", carMeshes: false });
     try {
       const G = g.G, sb = g.sandbox, $ = (id) => sb.document.getElementById(id);
@@ -489,9 +491,16 @@ test("an online race that ends under the pause closes GARAGE ENTER & LEAVE and t
       if (id === "garrival") {
         await $("pm-garrival").onclick();
         for (let i = 0; i < 20 && $("garrival").hidden; i++) await new Promise((r) => setImmediate(r));
-        if (which !== id) { $("ga-preview-out").onclick(); assert.equal($("ga-preview-stop").hidden, false, "precondition: a preview is running"); }
-      } else vm.runInContext("SpotifyMusic", sb).openPanel(true);
+        if (which.includes("preview")) { $("ga-preview-out").onclick(); assert.equal($("ga-preview-stop").hidden, false, "precondition: a preview is running"); }
+      } else vm.runInContext("SpotifyMusic", sb).openPanel(which === id);   // true is the pause shortcut, false the SETTINGS button
       assert.equal($(id).hidden, false, `precondition: ${which} is open over the pause`);
+      if (which.includes("upright")) {
+        const css = sb.getComputedStyle, rotate = $("rotate-device");
+        rotate.hidden = false;
+        rotate.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 393, bottom: 852, width: 393, height: 852 });
+        sb.getComputedStyle = (el, ...a) => (el === rotate ? { ...css(el, ...a), visibility: "visible", zIndex: "9999" } : css(el, ...a));
+        assert.equal(vm.runInContext("UiLayers", sb).top(), rotate, "precondition: the rotate screen is the top layer");
+      }
       G.netPlay.active = () => true;                          // the race ran on, and the host's RESULT ends it
       G.endRace();
       assert.equal(G.state, "results");

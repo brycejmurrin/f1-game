@@ -384,8 +384,9 @@ if (GameAudio.onInterrupted) GameAudio.onInterrupted(() => interrupted("audio-in
 
 }
 
-/** Press the Escape door of a tool opened from pause; false when none is on top. endRace calls it too (#14834). */
-function closeTool(top = UiLayers.top()) {
+/** Press the Escape door of a tool opened from pause; false when none is on top, the rotate screen aside (#14869). endRace calls it too (#14834). */
+function closeTool() {
+  const top = UiLayers.topUnderRotate();
   const door = ["garrival", "photo-studio", "spotifypanel"].includes(top?.id) && document.getElementById(top.dataset.escClose);
   if (door) door.click();
   return !!door;
@@ -425,7 +426,7 @@ Input.init(canvas, { onPause: () => {
   // Escape does (js/ui/modal.js), so the tool closes back to the pause menu.
   // ONLY those three: the lighting and camera tuners, the flyby and photo mode
   // are closed by setPaused(false) itself, so there the key resumes as before.
-  if (G.paused && closeTool(top)) return;
+  if (G.paused && closeTool()) return;
   if (G.paused && els.pmsettings && !els.pmsettings.hidden) {
     if (settingsBack()) closeSettings();
     return;

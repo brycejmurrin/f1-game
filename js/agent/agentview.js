@@ -651,7 +651,7 @@ const AgentView = (function () {
           overtakeArmed: !!p.otArmed,
           boostRemainingS: r1(p.otT || 0),
           overtakeEarned: !!p.otEarned, overtakeMJ: typeof OvertakeMode !== "undefined" ? +OvertakeMode.mj(p).toFixed(2) : 0,
-          note: "overtake: under 1 s behind at the detection line (~90% of the lap) earns 0.5 MJ for the next lap; the button toggles it; off under SC and in low grip",
+          note: "overtake: under 1 s behind at this circuit's detection line earns 0.5 MJ for the next lap; the button toggles it; off under SC and in low grip",
         },
         aero: {
           mode: (p.aeroX || 0) > 0.05 ? "X" : "Z",
@@ -1909,7 +1909,7 @@ const AgentView = (function () {
           "ERS: charge drains ~0.20/s deploying and regenerates ~0.115/s, so "
           + "deployment costs roughly 2 s of recharge per 1 s spent. Spend it "
           + "where speed converts to distance — long straights, not corners.",
-          "OVERTAKE BOOST: under 1 s behind at the detection line (~90% lap) earns 0.5 MJ next lap (~3–5 s push); no cooldown.",
+          "OVERTAKE BOOST: under 1 s behind at this circuit's detection line earns 0.5 MJ next lap (~3–5 s push); no cooldown.",
           "PARTS: a 780-credit budget across 12 categories. Every credit in "
           + "engine/aero is a credit not in brakes/tyres — see carView().",
         ],

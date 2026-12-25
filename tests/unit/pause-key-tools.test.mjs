@@ -26,7 +26,7 @@ function onPauseBody() {
   return SRC.slice(i + open.length, end) + "\n  setPaused(!G.paused, \"key\");";
 }
 
-function rig({ paused = true, top = null } = {}) {
+function rig({ paused = true, top = null, upright = false } = {}) {
   const clicks = [], toggles = [];
   const el = (id, extra = {}) => ({ id, hidden: true, dataset: {}, ...extra });
   const els = { howtoplay: el("howtoplay"), pmsettings: el("pmsettings"), pausemenu: el("pausemenu", { hidden: false }) };
@@ -34,9 +34,10 @@ function rig({ paused = true, top = null } = {}) {
   doors["screen-arranger-cancel"] = { click: () => clicks.push("screen-arranger-cancel") };
   doors["dock-edit-cancel"] = { click: () => clicks.push("dock-edit-cancel") };
   doors["hud-arrange-cancel"] = { click: () => clicks.push("hud-arrange-cancel") };
+  const layer = () => (top === "pausemenu" ? els.pausemenu : top === "pmsettings" ? els.pmsettings : top);
   const ctx = {
     G: { paused }, els,
-    UiLayers: { top: () => (top === "pausemenu" ? els.pausemenu : top === "pmsettings" ? els.pmsettings : top) },
+    UiLayers: { top: () => (upright ? { id: "rotate-device", dataset: {} } : layer()), topUnderRotate: () => layer() },
     document: { getElementById: (id) => doors[id] || null },
     setPaused: (p, why) => toggles.push([p, why]),
     settingsBack: () => true, closeSettings: () => clicks.push("closeSettings"),
@@ -54,6 +55,13 @@ for (const [layer, door] of [["garrival", "ga-close"], ["photo-studio", "ps-clos
     assert.deepEqual(r.toggles, [], "no unpause under an open tool");
   });
 }
+
+test("paused with a tool under the rotate screen: the pause key still closes the tool, the race stays paused (#14869)", () => {
+  const r = rig({ upright: true, top: { id: "garrival", dataset: { escClose: "ga-close" } } });
+  r.fn();
+  assert.deepEqual(r.clicks, ["ga-close"]);
+  assert.deepEqual(r.toggles, []);
+});
 
 for (const [id, door] of [
   ["screen-arranger", "screen-arranger-cancel"],
