@@ -4,7 +4,7 @@
  * promises the epic's B2 row names are pinned here:
  *   1. a branch re-run is BYTE-IDENTICAL at +3 laps (the card's numbers are reproducible, not one roll of the dice);
  *   2. a CULLED field differs from the full field by less than twice the spread of 6 draws (the base stream and 5
- *      neighbouring seeds; Bryce's `decision: A`, #7169 comment 7210172460): the phone-speed shortcut changes nothing
+ *      neighbouring seeds, floored at 3 ticks; Bryce's `decision: A`, #7169 comment 7210172460, and #15060): the phone-speed shortcut changes nothing
  *      the drill can measure beyond the race's own randomness;
  *   3. the LIVE world is restored after a branch: every primitive of all 22 cars, the clock and the seeded stream
  *      position, so the race that continues is the one that would have continued with no branch at all.
@@ -167,6 +167,13 @@ test("a culled field differs from the full field by less than noise()", () => {
   // therefore the spread of the base stream plus 5 neighbouring seeds (the same seeds noise() steps through), doubled
   // for the difference of two draws. After #6575 (the AI chaser lane) one seed moves the player by ~0.15-0.2 s on
   // redbull, which a 3-seed range alone underestimates (culled 0.200 s vs noise 0.150 s on e8d7088b).
+  // Floored at 3 ticks by Bryce's decision "use the 3-tick floor for #15060"
+  // (https://github.com/brycejmurrin/f1-game/pull/15060#issuecomment-8061505961): #14966 holds the AI traffic cap through
+  // X-mode, which shrank the seed spread to 2 ticks, so the bound fell onto the culled run's own 4 ticks. The bound is now
+  // at least 0.100 s; a spread wider than 3 ticks gives the same bound as before. Player lap, seconds:
+  //            | 6 seed draws                                   | culled | d     | bound (no floor)
+  //   before   | 74.933, 75.200, 74.933, 75.217, 75.217, 74.933 | 75.233 | 0.300 | 0.567 pass
+  //   #14966   | 74.933, 74.933, 74.967, 74.933, 74.950, 74.933 | 75.000 | 0.067 | 0.067 fail (strict <)
   const draws = [full.result.player.timeS];
   for (let j = 1; j <= 5; j++) {
     const nb = DF.run(DF.branch(F, [], until, Object.assign({}, opts(null), { seed: ((F.seed + j * 7919) >>> 0) || 1 })));
@@ -175,7 +182,8 @@ test("a culled field differs from the full field by less than noise()", () => {
   }
   const spread = Math.max(...draws) - Math.min(...draws);
   const d = Math.abs(culled.result.player.timeS - full.result.player.timeS);
-  assert.ok(d < 2 * Math.max(n, spread), `culled vs full: ${d.toFixed(3)} s, 2 x spread of 6 draws ${(2 * Math.max(n, spread)).toFixed(3)} s`);
+  const bound = 2 * Math.max(n, spread, 3 / 60);
+  assert.ok(d < bound, `culled vs full: ${d.toFixed(3)} s, 2 x spread of 6 draws (floored at 3 ticks) ${bound.toFixed(3)} s`);
 });
 
 test("a branch that throws, at its start or mid-run, and a cancelled one, all hand the live world back", () => {

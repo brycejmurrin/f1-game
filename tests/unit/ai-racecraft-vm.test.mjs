@@ -632,3 +632,32 @@ test("aiLod lab: far cars plan about half the steps, near cars and the player ev
   const dLap = on.meanLap / off.meanLap - 1;
   assert.ok(Math.abs(dLap) < 0.02, `field mean lap on ${on.meanLap.toFixed(3)} s vs off ${off.meanLap.toFixed(3)} s (${(dLap * 100).toFixed(2)} %)`);
 });
+
+// #14966: a traffic cap is a limit, not pace. X-mode multiplies vmax AFTER updateCarBrakePlan set the queue cap
+// (vmax = min(vmax, max(q, crawl))), so an AI follower with its flap open inside an activation zone was handed up to
+// +10.5 % over the cap that exists so it does not ram the car ahead. The cap is rebuilt from the same AiDrive calls
+// the brake plan makes for that car: followGap opens the car's queue block, queueFloor is the crawl, queueBrake
+// carries (blockerSpeed, gap, follow) and the car's own speed (which ties the cap to that car), and paceSample runs
+// right after c._vmaxNow is stamped. Only the queue cap is rebuilt here; commit-or-yield and squeeze ride the goldens.
+test("an AI car's queue cap bounds _vmaxNow with the flap open inside a zone (#14966)", { timeout: 240_000 }, async () => {
+  let cap = null, capV = 0, floor = 0, live = false, k = 1; const seen = [], over = [];
+  const onEval = (f, ctx) => {
+    if (f !== "js/physics/ai-drive.js") return;
+    const A = ctx.AiDrive, wrap = (name, fn) => { const orig = A[name]; assert.equal(typeof orig, "function", name); A[name] = function () { const r = orig.apply(this, arguments); if (live) fn(arguments, r); return r; }; };
+    wrap("followGap", () => { cap = null; floor = 0; });
+    wrap("queueFloor", (a, r) => { floor = r * k; });   // crawl = min(queueFloor * pace.k, vmax) <= this; never called on the pit lane (crawl 0)
+    wrap("queueBrake", (a) => { capV = a[0]; cap = Math.max(a[1] + Math.min(8, Math.max(-6, a[3] - a[4])), floor); });
+    wrap("paceSample", (a) => {
+      const c = a[2];
+      if (cap == null || c.speed !== capV || c.human || !(c.aeroX >= 0.999) || !g2.G.aeroZoneAt(c.s)) { cap = null; return; }
+      seen.push(c._vmaxNow - cap); if (c._vmaxNow > cap + 1e-9) over.push(c._vmaxNow - cap); cap = null;
+    });
+  };
+  const g2 = await createGame({ pinCircuits: ["monza"], track: "monza", carMeshes: false, onEval, storage: { difficulty: "hard", raceGrid: null } });
+  try {
+    g2.apex.seed(1); await g2.race("monza", null, null, { laps: 3 }); g2.aiOnly();
+    k = g2.G.pace.k; live = true; g2.step(2400, 1 / 60); live = false;
+  } finally { g2.close(); }
+  assert.ok(seen.length > 500, `queue-capped flap-open AI ticks inside a zone in 40 s of Monza: ${seen.length} (a scenario with none proves nothing)`);
+  assert.equal(over.length, 0, `${over.length} of ${seen.length} capped flap-open ticks had _vmaxNow above max(q, crawl), worst +${Math.max(0, ...over).toFixed(2)} m/s`);
+});
