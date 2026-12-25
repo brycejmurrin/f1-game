@@ -31,7 +31,7 @@ const BUFFER = /Unable to create buffer|present failed|out of memory/i;
 
 export function newState(opts = {}) {
   return { year: opts.year || 2026, utcOffset: opts.utcOffset ?? -7, open: new Map(), dumps: [], limits: [], appLimits: [],
-    terms: [], kills: [], sigkillExits: [], buffers: [], lines: 0, first: null, last: null };
+    terms: [], kills: [], sigkillExits: [], buffers: [], lines: 0, seq: 0, first: null, last: null };
 }
 
 function stamp(st, m) {
@@ -54,17 +54,17 @@ export function feed(st, line) {
     const d = st.open.get(x[1]);
     if (d) {
       d[x[2]] = +x[3];
-      if (x[2] === "resident_size_mb") { st.dumps.push(d); st.open.delete(x[1]); }
+      if (x[2] === "resident_size_mb") { d.seq = ++st.seq; st.dumps.push(d); st.open.delete(x[1]); }
     }
   } else if ((x = LIMIT.exec(text))) {
-    st.limits.push({ t, proc: x[1], pid: +x[2], activeMb: +x[3], inactiveMb: +x[4], kind: null });
+    st.limits.push({ t, seq: ++st.seq, proc: x[1], pid: +x[2], activeMb: +x[3], inactiveMb: +x[4], kind: null });
   } else if ((x = LIMIT_KIND.exec(text))) {
     const l = [...st.limits].reverse().find((e) => e.pid === +x[2] && e.proc === x[1]);
     if (l) l.kind = x[3].toLowerCase();
   } else if ((x = APP_LIMIT.exec(text))) {
     st.appLimits.push({ t, pid: +x[1], activeMb: +x[2], inactiveMb: +x[3] });
   } else if ((x = TERM.exec(text))) {
-    st.terms.push({ t, proc: x[1], pid: +x[2], status: [+x[3], +x[4], +x[5]] });
+    st.terms.push({ t, seq: ++st.seq, proc: x[1], pid: +x[2], status: [+x[3], +x[4], +x[5]] });
   } else if ((x = SIGKILL_EXIT.exec(text))) {
     st.sigkillExits.push({ t, pid: +x[1] });
   } else if (KILL.test(text) && !/Ignoring jetsam|Set jetsam priority|SuspendableJetsam|idle_demotion/.test(text)) {
@@ -74,21 +74,35 @@ export function feed(st, line) {
   }
 }
 
+function terminatedBefore(st, proc, pid, at, atSeq) {
+  return st.terms.some((e) => e.proc === proc && e.pid === pid && (e.t < at || (e.t === at && e.seq <= atSeq)));
+}
+
+function limitForPidAt(st, proc, pid, at, atSeq) {
+  if (terminatedBefore(st, proc, pid, at, atSeq)) return null;
+  const l = [...st.limits].reverse().find((e) => e.proc === proc && e.pid === pid && e.activeMb > 0
+    && (e.t < at || (e.t === at && e.seq <= atSeq)));
+  return l ? { activeMb: l.activeMb, inactiveMb: l.inactiveMb, kind: l.kind } : null;
+}
+
+function latestProcLimit(st, proc) {
+  const l = [...st.limits].reverse().find((e) => e.proc === proc && e.activeMb > 0);
+  return l ? { activeMb: l.activeMb, inactiveMb: l.inactiveMb, kind: l.kind } : null;
+}
+
 export function summarise(st) {
-  const web = (p) => st.limits.filter((l) => l.proc === p);
-  const limitOf = (p) => { const l = web(p)[0]; return l ? { activeMb: l.activeMb, inactiveMb: l.inactiveMb, kind: l.kind } : null; };
-  const wc = limitOf("WebContent");
   // Game pages: a WebContent process whose footprint ever passed 100 MB (a blank or about: load stays near 11 MB).
   const big = new Set(st.dumps.filter((d) => d.phys_footprint_mb >= 100).map((d) => d.pid));
   const game = st.dumps.filter((d) => big.has(d.pid));
   const peak = game.reduce((a, d) => (d.phys_footprint_mb > (a ? a.phys_footprint_mb : -1) ? d : a), null);
+  const peakLimit = peak ? limitForPidAt(st, "WebContent", peak.pid, peak.t, peak.seq) : null;
   const abnormal = st.terms.filter((e) => e.status.some((v) => v !== 0));
   return {
     window: [st.first, st.last], lines: st.lines,
-    limits: { webContent: wc, gpu: limitOf("GPU"), networking: limitOf("Networking"), safariApp: st.appLimits[0] || null },
+    limits: { webContent: latestProcLimit(st, "WebContent"), gpu: latestProcLimit(st, "GPU"), networking: latestProcLimit(st, "Networking"), safariApp: st.appLimits[0] || null },
     dumps: game.length, peakDump: peak,
-    peakPctOfWebContentLimit: peak && wc ? +(100 * peak.phys_footprint_mb / wc.activeMb).toFixed(1) : null,
-    headroomMb: peak && wc ? wc.activeMb - peak.phys_footprint_mb : null,
+    peakPctOfWebContentLimit: peak && peakLimit ? +(100 * peak.phys_footprint_mb / peakLimit.activeMb).toFixed(1) : null,
+    headroomMb: peak && peakLimit ? peakLimit.activeMb - peak.phys_footprint_mb : null,
     abnormalTerminations: abnormal, sigkillExits: st.sigkillExits, kills: st.kills, bufferFailures: st.buffers,
   };
 }
@@ -115,7 +129,12 @@ export function table(st) {
     out.push([d.t.padEnd(20), String(d.pid).padStart(5), d.at.padEnd(24), String(d.phys_footprint_mb).padStart(9), String(d.internal_mb).padStart(9),
       String(d.compressed_mb).padStart(11), String(d.resident_size_mb).padStart(9), String(d.javascript_gc_heap_capacity_mb).padStart(7), String(d.document_count).padStart(5)].join("  "));
   }
-  out.push("", s.peakDump ? `peak sampled footprint ${s.peakDump.phys_footprint_mb} MB at ${s.peakDump.t} (${s.peakDump.at}) = ${s.peakPctOfWebContentLimit}% of the WebContent limit, headroom ${s.headroomMb} MB` : "no game-page dump");
+  const peakLine = s.peakDump
+    ? (s.peakPctOfWebContentLimit != null
+      ? `peak sampled footprint ${s.peakDump.phys_footprint_mb} MB at ${s.peakDump.t} (${s.peakDump.at}) = ${s.peakPctOfWebContentLimit}% of the WebContent limit, headroom ${s.headroomMb} MB`
+      : `peak sampled footprint ${s.peakDump.phys_footprint_mb} MB at ${s.peakDump.t} (${s.peakDump.at}) = unknown% of the WebContent limit, headroom unknown`)
+    : "no game-page dump";
+  out.push("", peakLine);
   out.push(`non-zero WebContent/GPU exits ${s.abnormalTerminations.length}, Safari SIGKILL exits ${s.sigkillExits.length} (${s.sigkillExits.map((e) => e.t.slice(11)).join(" ") || "-"}), memory-kill lines ${s.kills.length}, buffer/present failures ${s.bufferFailures.length}`);
   return out.join("\n");
 }

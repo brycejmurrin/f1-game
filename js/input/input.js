@@ -1460,7 +1460,9 @@ const Input = (function () {
       // TV: BRAKE (D-pad down) lets go of the latched GAS, so the remote can stop and go again on UP.
       if (down && act === "brake" && TV.on) keyThrottleToggle = false;
       if (down) {
-        heldKeys.add(e.code); e.preventDefault();
+        // Only a fresh press latches: a repeat must not revive a hold a menu refused or a blur cleared (#14904).
+        if (!e.repeat) heldKeys.add(e.code);
+        e.preventDefault();
       } else heldKeys.delete(e.code);
       syncHeldKeys();
       return;
