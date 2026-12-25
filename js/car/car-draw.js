@@ -1468,8 +1468,10 @@ const CarDraw = (function () {
       return { live: _glassLive, fallback: _glassFb, screen };
     }
     const _rmq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
-    const motionReduced = () => !!(_rmq && _rmq.matches)   // the OS flag OR MOTION: REDUCED (html[data-motion]), as game.js
-      || (typeof document !== "undefined" && !!document.documentElement && document.documentElement.dataset.motion === "reduce");
+    function motionReduced() {
+      return typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function" ? TitleFx.mode() === "reduce" : !!(_rmq && _rmq.matches)
+        || (typeof document !== "undefined" && !!document.documentElement && document.documentElement.dataset.motion === "reduce");
+    }
     // Windscreen / aeroscreen glass: a faint tint that still shows the road.
     const _glassOpts = { alpha: 0.16, roughness: 0.05, specular: 0.9, doubleSided: true, noAlphaWrite: true };
     // DEPLOY-ONLY DRAWS ARE PINNED (#3677): TLX prunes idle pool wrappers (PRUNE_IDLE_MS), and the ERS bar pulse,

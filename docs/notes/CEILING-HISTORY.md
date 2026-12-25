@@ -11,6 +11,11 @@ Fragment: `ratchets.d/cursor--ers-audio-14969-c0c9.json`.
 `js/game.js lines` 9818 → **9819** (+1). Deliberate raise past the absorb: active-aero comment correction only (#14973 R18).
 `(tree) eagerCodeBytes` 4096947 → **4096970** (+23). Deliberate raise past the absorb: the agentview helper and comment edits on eager scripts (#14973).
 Fragment: `ratchets.d/cursor--energy-aero-madrid-14973-ea6e.json`.
+## 2026-12-25 — PR #<n> (cursor/fix-15029-private-copies-442e): TitleFx.mode() owner checks and Dom.fmtLap folds for #15029
+
+`(tree) eagerCodeBytes` 4096947 → **4097348** (+401). TitleFx.mode() owner checks at the REDUCE MOTION copies, plus Dom.fmtLap folds (#15029).
+`(tree) typeofGuards` 2386 → **2393** (+7). Same owner checks (`typeof TitleFx`) and Dom presence guards (#15029).
+Fragment: `ratchets.d/cursor--fix-15029-private-copies-442e.json`.
 ## 2026-12-25 — PR #<n> (cursor/give-back-red-retire-14990): RED give-back freeze, no new debt at red, and retired yellow-watch tick (#14990)
 
 `(tree) eagerCodeBytes` 4096947 → **4097164** (+217). Deliberate raise past the absorb: pass-watch RED freeze, no new debt at level 4, and the yellow-watch caution-level argument (#14990).
