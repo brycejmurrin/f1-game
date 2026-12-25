@@ -168,3 +168,19 @@ test("a refused CHALLENGE BACK copy keeps the label and shows the whole link in 
     assert.equal(strip.children.at(-1), btn, "a share that works clears the line too");
   }
 });
+
+test("disarm clears armed so a pasted code after a link does not show the result strip", async () => {
+  const { GhostShare, Card } = harness({
+    document: makeDom().document,
+    MutationObserver: class { observe() {} disconnect() {} },
+    Ghost: { snapshot: () => null, context: () => null },
+  });
+  const decoded = await GhostShare.decode((await GhostShare.encode(trace(40, 81.345), { track: "monza" })).code);
+  assert.equal(GhostShare.installGuest(decoded).ok ?? true, true);
+  const G = { timeTrial: true, player: { best: 79.876 }, track: { def: { id: "monza" } },
+    els: { select: { hidden: false, appendChild() {} }, selGo: { hidden: false, disabled: false, focus() {} } } };
+  assert.ok(Card.show(G, decoded), "the link arms the strip");
+  assert.ok(Card.strip(G), "an opened link shows the strip");
+  Card.disarm();
+  assert.equal(Card.strip(G), null, "a pasted code resets armed");
+});

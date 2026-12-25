@@ -7,7 +7,7 @@ const RETRY_MS = 250, MAX_TRIES = 40;   // boot / loading plate / first-run laye
 function parse(search) {
   let go = null;
   try { go = new URLSearchParams(search || "").get("go"); } catch (_) { return null; }
-  return go && Object.prototype.hasOwnProperty.call(DOORS, go) ? go : null;
+  return go && Object.hasOwn(DOORS, go) ? go : null;
 }
 /* BACK IS ESCAPE. The Android back button / iOS edge swipe left the game from
    any screen, mid-race too (UI hunt 2026-10-29 #2). One sentinel entry, same
@@ -58,7 +58,7 @@ function onSectionLink(e) {
   if (typeof AriaState !== "undefined" && AriaState.sync) AriaState.sync();
 }
 function guardBack($) {
-  if (typeof window === "undefined" || typeof history === "undefined" || typeof history.pushState !== "function") return;
+  if (typeof history === "undefined" || typeof history.pushState !== "function") return;
   pushSentinel();
   window.addEventListener("popstate", () => onBack($));
   window.addEventListener("pointerdown", pushSentinel, true);
@@ -93,7 +93,7 @@ const showCard = (G, d) => Promise.resolve().then(() => { try { return GhostChal
 async function openChallenge(value, G, h) {
   const d = await GhostShare.decode(value);
   if (!d.ok) return d;
-  try { if (GhostShare.installGuest(d)) { const staged = stageChallenge(G, d, Object.assign({}, h, { pasted: true })); if (staged) return staged; } } catch (_) { /* a broken hook: refuse, below */ }
+  try { if (GhostShare.installGuest(d)) { try { GhostChallengeCard.disarm(); } catch (_) { /* card bundle absent */ } const staged = stageChallenge(G, d, Object.assign({}, h, { pasted: true })); if (staged) return staged; } } catch (_) { /* a broken hook: refuse, below */ }
   GhostShare.clearGuest();
   return { ok: false, reason: Tracks.LIST.some((e) => e && e.id === d.track) ? "corrupt" : "unknown-track" };
 }

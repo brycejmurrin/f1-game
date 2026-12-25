@@ -104,6 +104,7 @@ function el(tag, cls, text) {
 }
 let cardEl = null, armed = false;   // the held card node (built here, never in the shell); armed = a link opened it
 function close() { if (cardEl) cardEl.remove(); cardEl = null; }
+function disarm() { armed = false; }
 // The card sits inside the staged picker (G.els.select), so it needs no layer of its own: BACK leaves the picker as
 // before, and an observer drops the card the moment the picker hides, so a later visit never shows it stale. START
 // taps RACE SETUP (G.els.selGo), then RaceSettings.startStaged taps START RACE, so the staged draft, conditions and
@@ -211,6 +212,6 @@ function strip(G) {
   }
   return box;
 }
-return { cardData, stripData, challengeBack, contextNotice, fmt, show, close, strip, copyResult, CARD_ID, STRIP_ID };
+return { cardData, stripData, challengeBack, contextNotice, fmt, show, close, disarm, strip, copyResult, CARD_ID, STRIP_ID };
 })();
 Object.freeze(GhostChallengeCard);
