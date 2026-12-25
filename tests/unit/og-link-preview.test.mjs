@@ -4,13 +4,13 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
 import { ROOT } from "../helpers/root.mjs";
 
 const SITE = "https://brycejmurrin.github.io/f1-game/";
-const OG_IMAGE = "assets/og/apex-link-preview.png";
+const OG_IMAGE = "assets/og/apex-link-preview.jpg";
 const html = readFileSync(join(ROOT, "index.html"), "utf8");
 
 function metaProperty(prop) {
@@ -45,7 +45,7 @@ test("index.html exposes Twitter large-image card tags", () => {
 test("committed og:image asset exists at 1200×630", async () => {
   const rel = OG_IMAGE;
   const abs = join(ROOT, rel);
-  assert.ok(existsSync(abs), rel);
+  assert.ok(statSync(abs).size < 300e3, "WhatsApp wants a preview under 600 KB: keep it well below");
   const { width, height } = await sharp(abs).metadata();
   assert.equal(width, 1200);
   assert.equal(height, 630);
