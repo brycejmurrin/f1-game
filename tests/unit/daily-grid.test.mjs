@@ -18,8 +18,9 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 const host = (v) => JSON.parse(JSON.stringify(v));
 const MEDALS = [["platinum", 0.99], ["gold", 1.0], ["silver", 1.03], ["bronze", 1.07]];   // Quali.MEDALS
 const GRID_SRC = readFileSync(join(ROOT, "js/race/daily-grid.js"), "utf8");
+const BASE = "https://preview.test/f1-game/", LINK = "\nPlay today's Daily: " + BASE + "?go=daily";
 function loadGrid(extra = {}) {
-  const ctx = vm.createContext({ ...extra });
+  const ctx = vm.createContext({ Native: { shareBase: () => BASE }, ...extra });
   vm.runInContext(GRID_SRC + "\nthis.DailyGrid = DailyGrid;", ctx, { filename: absSrc("js/race/daily-grid.js") });
   if (!("Quali" in extra)) ctx.DailyGrid.useMedals(MEDALS);
   return ctx.DailyGrid;
@@ -81,6 +82,14 @@ test("SHOW TIME adds the exact lap time", () => {
   assert.equal(D.showTime(true), true);
 });
 
+test("the copied grid ends in a link: the Daily's own door, the plain game for the Evening Run and Weekly Cup", () => {
+  const D = loadGrid();
+  const last = (p) => D.gridText({ daily: { current: () => p, shareResult: () => ({ day: "2026-01-10", trackName: "Monza" }) } }).split("\n").at(-1);
+  assert.equal(last({}), LINK.trim());
+  assert.equal(last({ evening: true }), "Play Apex 26: " + BASE);
+  assert.equal(last({ weekly: true }), "Play Apex 26: " + BASE);
+});
+
 test("missing sector data or pole falls back to dark squares, never throws", () => {
   const D = loadGrid();
   assert.equal(D.text({ ...base, sectors: null }).split("\n")[1], "⬛ ⬛ ⬛");
@@ -99,7 +108,7 @@ test("gridText reads the live Daily: share result, session sector bests and the 
     referencePole: (k) => (k === "medal" ? 90 : 0), track: { def: { name: "Monza", sectors: null } },
     fmtTime: (t) => String(t),
   };
-  assert.equal(D.gridText(G, { showTime: false }), "APEX DAILY #10 · MONZA ☀️\n🟪 🟨 ⬜\nGOLD · 🔥2");
+  assert.equal(D.gridText(G, { showTime: false }), "APEX DAILY #10 · MONZA ☀️\n🟪 🟨 ⬜\nGOLD · 🔥2" + LINK);
   assert.equal(D.gridText(G, { showTime: true }).split("\n")[1], "🟪 🟨 ⬜ · 91");
   const bare = { daily: { current: () => null, shareResult: () => ({}) }, track: { def: { name: "Spa" } } };
   assert.doesNotThrow(() => D.gridText(bare));
@@ -113,7 +122,7 @@ test("gridText shows dark squares when the stored PB is not this session's faste
       bestLapSectors: () => null },
     referencePole: () => 90, track: { def: { name: "Monza", sectors: null } }, fmtTime: (t) => String(t),
   };
-  assert.equal(D.gridText(G), "APEX DAILY #10 · MONZA ☀️\n⬛ ⬛ ⬛\nGOLD");
+  assert.equal(D.gridText(G), "APEX DAILY #10 · MONZA ☀️\n⬛ ⬛ ⬛\nGOLD" + LINK);
   assert.equal(D.gridText(G, { showTime: true }).split("\n")[1], "⬛ ⬛ ⬛ · 79");
 });
 
@@ -148,7 +157,7 @@ test("mount: COPY RESULT GRID copies the grid on desktop; SHOW TIME toggles the 
   assert.equal(button.textContent, "COPY RESULT GRID");
   assert.equal(toggle.attrs["aria-pressed"], "false");
   button.onclick(); await flush();
-  assert.equal(copied[0], "APEX DAILY #10 · MONZA ☀️\n🟪 🟨 ⬜\nGOLD");
+  assert.equal(copied[0], "APEX DAILY #10 · MONZA ☀️\n🟪 🟨 ⬜\nGOLD" + LINK);
   assert.equal(button.textContent, "COPIED");
   toggle.onclick();
   assert.equal(toggle.attrs["aria-pressed"], "true");
@@ -164,7 +173,7 @@ test("a refused COPY RESULT GRID keeps the label and shows the whole grid in a s
     const dom = makeDom(), table = dom.document.createElement("div"), nav = {};
     let write = refuse, coarse = false;
     const cardSrc = readFileSync(join(ROOT, "js/ui/ghost-challenge-card.js"), "utf8");
-    const ctx = vm.createContext({ document: dom.document, navigator: nav, matchMedia: () => ({ matches: coarse }) });
+    const ctx = vm.createContext({ Native: { shareBase: () => BASE }, document: dom.document, navigator: nav, matchMedia: () => ({ matches: coarse }) });
     vm.runInContext(cardSrc, ctx, { filename: absSrc("js/ui/ghost-challenge-card.js") });
     vm.runInContext(GRID_SRC + "\nthis.DailyGrid = DailyGrid;", ctx, { filename: absSrc("js/race/daily-grid.js") });
     const G = { daily: { current: () => null, shareResult: () => ({ day: "2026-01-10", trackName: "Monza", weather: "dry", best: 91, medal: "gold", streak: 0 }), bestLapSectors: () => [29, 31, 40] },
@@ -177,7 +186,7 @@ test("a refused COPY RESULT GRID keeps the label and shows the whole grid in a s
     assert.equal(button.textContent, "COPY RESULT GRID");
     assert.equal(lines().length, 1, "one line, reused by the second tap");
     assert.equal(table.children[1], lines()[0], "right after its button");
-    assert.equal(lines()[0].textContent, "APEX DAILY #10 · MONZA ☀️\n🟪 🟨 ⬜\nGOLD");
+    assert.equal(lines()[0].textContent, "APEX DAILY #10 · MONZA ☀️\n🟪 🟨 ⬜\nGOLD" + LINK);
     toggle.onclick();
     assert.equal(lines().length, 0, "SHOW TIME drops the grid it made stale");
     await tap();

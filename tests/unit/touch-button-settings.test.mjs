@@ -837,13 +837,12 @@ const PROFILES_2026_11_25 = { v: 1, buttons: { left: { travel: 51 },
   gas: { idleColor: "white", pressedColor: "green", travel: 80, direction: "up", indicator: "bar" },
   brake: { idleColor: "white", pressedColor: "red", travel: 78, direction: "up" }, camera: { activation: "double" } } };
 
-function mountWithProfiles(profiles) {
-  const storage = new Map([["touchButtonProfiles", profiles]]);
+function mountWithProfiles(profiles, storage = new Map([["touchButtonProfiles", profiles]])) {
   const store = { get: (k, f) => storage.has(k) ? storage.get(k) : f, getStored: k => storage.get(k), subscribe: () => () => {},
     set(k, v) { storage.set(k, v); return true; } };
-  const { host, dom, editor } = boot({ GameStore: { store } });
+  const { host, dom, editor, model } = boot({ GameStore: { store } });
   editor.mount(host);
-  return { storage, dom };
+  return { storage, dom, model };
 }
 
 test("RESPONSE preset reads Bryce's 2026-11-25 profiles unchanged (#6794)", () => {
@@ -860,6 +859,100 @@ test("RESPONSE preset mounts Bryce's newest live export without rewriting it (#6
   const { storage } = mountWithProfiles(profiles);
   assert.deepEqual(storage.get("touchButtonProfiles"), before);
 });
+
+const presetPicker = dom => {
+  const field = key => dom.byId("touch-test-" + key);
+  return { field, choose: (key, value) => { field(key).value = value; field(key).onchange(); } };
+};
+const plainJson = value => JSON.parse(JSON.stringify(value));
+const BOX = { left: 0, top: 0, width: 100, height: 100 };
+
+test("RESPONSE · SLIDE PAD: each arrow is hardest at its own outer edge, and it survives a reload", () => {
+  const storage = new Map();
+  const { dom } = mountWithProfiles(null, storage);
+  const { field, choose } = presetPicker(dom);
+  assert.deepEqual(field("preset").children.map(o => o.value), ["ease", "full", "pad", "custom"]);
+  assert.deepEqual(field("preset").children.map(o => !!o.disabled), [false, false, false, true], "CUSTOM is a reading, not a pick");
+  const matched = field("preset-help").textContent;
+  choose("preset", "pad");
+  assert.deepEqual(plainJson(storage.get("touchButtonProfiles")), { v: 1, buttons: { left: { sliderEdge: "left" }, right: { sliderEdge: "right" } } },
+    "one pick sets both arrows and no pedal");
+
+  const after = mountWithProfiles(null, storage), again = presetPicker(after.dom);
+  const levels = id => {
+    const contact = after.model.contactProfile(id, undefined, null, { getBoundingClientRect: () => BOX });
+    return [0, 25, 100].map(clientX => after.model.sliderLevel(contact, { clientX }));
+  };
+  assert.deepEqual(levels("left"), [1, 0.75, 0]);
+  assert.deepEqual(levels("right"), [0, 0.25, 1]);
+  for (const id of ["left", "right"]) {
+    again.choose("button", id);
+    assert.equal(again.field("preset").value, "pad", id);
+    let hidden = false;
+    for (let el = again.field("preset"); el; el = el.parentElement) hidden ||= !!el.hidden;
+    assert.equal(hidden, false, "the row stays on screen while INPUT MAPPING is positional");
+    assert.equal(again.field("preset-help").textContent, matched, "no left/right mismatch note");
+  }
+});
+
+test("RESPONSE · leaving SLIDE PAD leaves no slider field behind, and INPUT MAPPING brings the old slide back", () => {
+  const { host, dom, editor, model } = boot();
+  editor.mount(host);
+  const { field, choose } = presetPicker(dom);
+  const arrows = () => ["left", "right"].map(id => plainJson(model.buttonOverrides(id)));
+  const full = { start: 100, end: 100, adaptive: 1 };
+  choose("preset", "pad"); choose("preset", "full");
+  assert.deepEqual(arrows(), [full, full]);
+  assert.equal(field("preset").value, "full");
+  choose("preset", "pad");
+  assert.equal(field("preset").value, "pad", "a stored relative slide does not turn it CUSTOM");
+  choose("preset", "ease");
+  assert.deepEqual(arrows(), [{}, {}]);
+  assert.equal(field("preset").value, "ease");
+  // Bryce's arrows (100 / 100, following the global ADAPTIVE BUTTONS) read CUSTOM; the pad must not lose them.
+  for (const id of ["left", "right"]) model.setButtonProfile(id, { start: 100, end: 100 });
+  choose("preset", "pad");
+  for (const id of ["left", "right"]) { choose("button", id); choose("sliderEdge", "relative"); }
+  assert.deepEqual(arrows(), [{ start: 100, end: 100 }, { start: 100, end: 100 }]);
+});
+
+test("RESPONSE · a hand-made edge-to-edge arrow reads CUSTOM unless it is exactly SLIDE PAD", () => {
+  const { host, dom, editor, model } = boot();
+  editor.mount(host);
+  const { field, choose } = presetPicker(dom);
+  for (const [patch, expected] of [
+    [{ sliderEdge: "left" }, "pad"], [{ sliderEdge: "left", sliderStart: 0, sliderEnd: 100 }, "pad"],
+    [{ sliderEdge: "right" }, "custom"], [{ sliderEdge: "top" }, "custom"],
+    [{ sliderEdge: "left", sliderStart: 12 }, "custom"], [{ sliderEdge: "left", sliderEnd: 80 }, "custom"],
+    [{ sliderEdge: "left", sliderCurve: "fine" }, "custom"], [{ sliderEdge: "left", adaptive: 1 }, "custom"],
+  ]) {
+    model.resetButtonProfile("left"); model.setButtonProfile("left", patch);
+    choose("button", "left");
+    assert.equal(field("preset").value, expected, JSON.stringify(patch));
+  }
+  choose("preset", "pad");
+  assert.deepEqual(plainJson(model.buttonOverrides("left")), { sliderEdge: "left" }, "picking it clears the hand-made range and curve");
+  choose("button", "brake"); choose("sliderEdge", "left");
+  let hidden = false;
+  for (let el = field("preset"); el; el = el.parentElement) hidden ||= !!el.hidden;
+  assert.equal(hidden, true, "the row is for the arrows only");
+});
+
+for (const name of ["nov26", "live"]) {
+  test(`Bryce's saved arrows (${name}) still give full input for the whole press and read as they did`, () => {
+    const profiles = readProfile(name).settings.driving.touchButtonProfiles, before = structuredClone(profiles);
+    const { storage, dom, model } = mountWithProfiles(profiles);
+    const { field, choose } = presetPicker(dom);
+    for (const id of ["left", "right"]) {
+      choose("button", id);
+      assert.equal(field("sliderEdge").value, "relative");
+      assert.equal(field("preset").value, "custom", "100 / 100 with ADAPTIVE BUTTONS on FOLLOW GLOBAL");
+      const p = model.contactProfile(id, undefined, null, { getBoundingClientRect: () => BOX });
+      for (const advance of [0, 20, 60, 400]) for (const hold of [0, 0.5, 1]) assert.equal(model.level(p, advance, hold), 1);
+    }
+    assert.deepEqual(storage.get("touchButtonProfiles"), before, "looking at the rows writes nothing");
+  });
+}
 
 test("SLIDE DEAD ZONE ignores the first pixels of an explicit slide and is OFF until chosen", () => {
   const { host, dom, editor, model } = boot();
