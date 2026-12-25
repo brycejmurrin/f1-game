@@ -449,7 +449,7 @@ const UiScale = (() => {
     return { top: a[0], bot: a[1], dock: a[2], steer: a[3], keep: a[4], floor: a[5] };
   }
   // Keep the range on the storage grid so keyboard steps and legacy endpoints stay exact.
-  const relativePercent = (physical, base) => Math.round(physical * 10000 / base) / 100 + "%";
+  const relativePercent = (physical, base) => Math.round(physical * 100 / base) + "%";
   /** One size slider's row on THIS window: { min, max, value, label }; the range and value are what paints.
    *  `caps` = parseCaps() in a race, `sheetCap` = the settings sheet's zoom (0 = hidden), `phone` = UI SIZE min 50 (`UI_PHONE_MIN`). */
   function sizeRow(key, wish, lim, caps, sheetCap, phone, base = 100) {

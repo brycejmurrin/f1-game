@@ -68,6 +68,11 @@ const CareerPlanning = (function () {
       return { local: clone(c()), stored, rawStored: raw, rawLocal: ctx.protection() ? ctx.protection().raw : JSON.stringify(c()),
         localSummary: summary(c()), storedSummary: summary(stored), revision: ctx.revision(), armedRevision: ctx.armed() };
     }
+    // Same gate factory() uses: a capped last season counts next-era parts, so
+    // the hub must not say they are excluded. capExempt still reports 5.
+    function excludesFutureInventory() {
+      return typeof Regulations !== "undefined" && api().seasonsLeft?.() !== 1;
+    }
     function factory() {
       if (!c()) return null;
       const level = api().facility();
@@ -75,12 +80,11 @@ const CareerPlanning = (function () {
       // Open-era Parts.isOptionAvailable is null, so the next era's banned ids
       // would still count unless we exclude them here — the hub copy says
       // "Future regulation inventory excluded."
-      const nextBan = (() => {
-        if (typeof Regulations === "undefined") return null;
+      let nextBan = null;
+      if (excludesFutureInventory()) {
         const elapsed = api().seasonsElapsed();
-        const next = Regulations.eraFor(elapsed + Regulations.seasonsLeft(elapsed));
-        return Regulations.bannedIds(next.id);
-      })();
+        nextBan = Regulations.bannedIds(Regulations.eraFor(elapsed + Regulations.seasonsLeft(elapsed)).id);
+      }
       let savings = 0, count = 0;
       for (const cat of Parts.CATALOG || []) for (const opt of cat.options) {
         if (!opt.cost || (c().owned || []).includes(Parts.ownId?.(opt) ?? opt.id)) continue;
@@ -106,7 +110,7 @@ const CareerPlanning = (function () {
         high: Math.max(0, afterPurchase + bestPrize - wages), unlimited };
     }
     function transition() {
-      if (!c() || typeof Regulations === "undefined") return null;
+      if (!c() || typeof Regulations === "undefined" || api().seasonsLeft?.() === 1) return null;
       const elapsed = api().seasonsElapsed();
       const next = Regulations.eraFor(elapsed + Regulations.seasonsLeft(elapsed));
       const banned = Regulations.bannedIds(next.id);
@@ -138,13 +142,10 @@ const CareerPlanning = (function () {
       // finale, then each card runs min(slot, its own window). sp.window is the picked
       // kind's cut, so it misquotes the other card (#11603 H4).
       const rounds = api().roundsTotal ? api().roundsTotal() : 0;
-      const slot = rounds > 0 ? Math.max(1, Math.min(kind.window, rounds - sp.start)) : kind.window;
       return [kind, kinds[(kinds.indexOf(kind) + 1) % kinds.length]].map((k, i) => {
-        const window = Math.min(slot, k.window), part = window / k.window, full = k.value(team);
-        const need = k.type === "clean" ? window : part < 1 ? Math.max(1, Math.ceil(full * part)) : full;
-        const value = k.type === "clean" && i === 0 ? full : need;
-        return { i, chosen: i === chosen, type: k.type, value, window,
-          pay: part < 1 ? Math.round(k.pay * part) : k.pay, label: api().sponsorLabel({ type: k.type, value, window: k.type === "clean" ? need : window }) };
+        const t = CareerMarket.quote(rounds, kind, sp.start, k, team, i === 0);
+        return { i, chosen: i === chosen, type: k.type, value: t.value, window: t.window, pay: t.pay,
+          label: api().sponsorLabel({ type: k.type, value: t.value, window: k.type === "clean" ? t.need : t.window }) };
       });
     }
     function chooseSponsor(i) {
@@ -154,11 +155,11 @@ const CareerPlanning = (function () {
     }
     function lastSponsor() {
       if (!c() || !c().season.round) return null;
-      const sp = api().sponsorAt(c().season.round - 1);
-      return sp && sp.end === c().season.round - 1 && (c().paidSponsors || []).includes(sp.idx) ? sp : null;
+      const r = c().season.round - 1, sp = api().sponsorAt(r);
+      return CareerMarket.end(sp, r) && (c().paidSponsors || []).includes(sp.idx) ? sp : null;
     }
     return { protection: ctx.protection, adopt: ctx.adopt, comparison, factory, cash, transition,
-      stake, stakeShort, chooseStake, escrow, refund, sponsorOffers, chooseSponsor, lastSponsor };
+      excludesFutureInventory, stake, stakeShort, chooseStake, escrow, refund, sponsorOffers, chooseSponsor, lastSponsor };
   }
   // STAKE stays module-local (remapWeekend / create stake helpers).
   return { create, protect, missing, remapWeekend, STAKE };

@@ -199,7 +199,7 @@ test("roomy desktop menus follow the viewport until UI SIZE is set and resume on
   api.setScale("uiScale", "--ui-scale", 120);
   desktop.matches = true;
   onChange();
-  assert.equal(label(), "104.35%");
+  assert.equal(label(), "104%");
   assert.equal(rootStyle.get("--ui-scale"), "1.2");
   el("pm-uiscale-r").onclick({ preventDefault() {}, stopPropagation() {} });
   assert.equal(stored.uiScale, undefined);
@@ -234,13 +234,13 @@ test("device-relative labels preserve physical values, keyboard increments, and 
     input.oninput(next);
     if (input.onchange) input.onchange(next);
     assert.equal(phone.stored[key], baseline + 0.25);
-    assert.equal(input.ariaValueText, Math.round((baseline + 0.25) * 10000 / baseline) / 100 + "%");
+    assert.equal(input.ariaValueText, Math.round((baseline + 0.25) * 100 / baseline) + "%");
     phone.el(id + "-r").onclick({ preventDefault() {}, stopPropagation() {} });
     assert.equal(input.ariaValueText, "100%");
   }
   const old = bootScale({ uiScale: 50, hudBtnScale: 125 }, viewport);
-  assert.equal(old.el("pm-uiscale").ariaValueText, "71.43%");
-  assert.equal(old.el("pm-btnscale").ariaValueText, "87.26%");
+  assert.equal(old.el("pm-uiscale").ariaValueText, "71%");
+  assert.equal(old.el("pm-btnscale").ariaValueText, "87%");
   assert.equal(old.rootStyle.get("--hud-btn-scale"), "1.25");
   const tablet = bootScale({}, { ...viewport, innerWidth: 1024, innerHeight: 768 });
   assert.equal(tablet.el("pm-btnscale").value, "125");

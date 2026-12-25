@@ -65,7 +65,7 @@ test("an open card from before the team-orders question was dropped still resolv
   const offer = { facts: { round: 2, ordersRefused: true }, question: { id: "team-orders",
     answers: { deflect: { label: "Deflect", effects: { rep: -1, mateRel: 1 } } } } };
   assert.equal(M.resolve(c, offer, "deflect", () => {}).skipped, false);
-  assert.deepEqual([c.rep, c.mateRel, c.mediaRound], [49, 1, 2]);
+  assert.deepEqual([c.rep, c.mateRel, c.mediaRound], [49, 0, 2]);
 });
 
 test("shouldOffer is false after mediaRound matches the raced round", () => {
@@ -104,7 +104,7 @@ test("answer effects stay within +-1 per channel and skip applies none", () => {
       const eff = card[key];
       if (eff.rep != null) assert.ok(Math.abs(eff.rep) <= 1, `${card.id}.${key} rep`);
       if (eff.rivalHeat != null) assert.ok(Math.abs(eff.rivalHeat) <= 1, `${card.id}.${key} rivalHeat`);
-      if (eff.mateRel != null) assert.ok(Math.abs(eff.mateRel) <= 1, `${card.id}.${key} mateRel`);
+      assert.equal(eff.mateRel, undefined, `${card.id}.${key} does not write mateRel`);
     }
   }
   const offer = { facts: { round: 2 }, question: { answers: { measured: { effects: { rep: 1 } } } } };
@@ -115,17 +115,19 @@ test("answer effects stay within +-1 per channel and skip applies none", () => {
   assert.equal(c.rep, 50);
 });
 
-test("optional rivalHeat and mateRel apply only when present on the save", () => {
+test("optional rivalHeat applies only when present on the save; mateRel is not written", () => {
   const M = loadMedia();
   const bare = mkCareer();
   M.applyEffects(bare, { rep: 1, rivalHeat: 1, mateRel: -1 });
   assert.equal(bare.rep, 51);
   assert.equal(bare.rivalHeat, undefined);
+  assert.equal(bare.mateRel, undefined);
   const rich = mkCareer({ rivalHeat: 5, mateRel: 3 });
-  M.applyEffects(rich, { rep: -1, rivalHeat: 1, mateRel: -1 });
+  const delta = M.applyEffects(rich, { rep: -1, rivalHeat: 1, mateRel: -1 });
   assert.equal(rich.rep, 49);
   assert.equal(rich.rivalHeat, 6);
-  assert.equal(rich.mateRel, 2);
+  assert.equal(rich.mateRel, 3, "the save field stays readable and unchanged");
+  assert.equal(delta.mateRel, 0);
 });
 
 test("SaveMigrate v4 gains mediaRound through the v5 rung", () => {
