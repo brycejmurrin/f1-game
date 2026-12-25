@@ -1966,6 +1966,34 @@ const BUILT = (() => {
   return { Tracks, pitOnly, build: (id) => memo[id] || (memo[id] = Tracks.build(def(id))) };
 })();
 
+test("#14932: a VSC estimate on the corner-model walk is not priced at green-flag road speed", () => {
+  // walkRoad must slow the virtual road (VSC roadFrac 0.6) AND use
+  // AiDrive.cornerSpeed over Tracks.curvature — not a flat vTop price.
+  const track = BUILT.build("monza");
+  const s = commitSession({ real: { Tracks: BUILT.Tracks, track }, vTop: 72 });
+  const { ctx, G, pits, car } = s;
+  Object.assign(ctx.TyreModel, realTyreNums());
+  vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8") + "\n;globalThis.AiStrategy = AiStrategy;", ctx, { filename: absSrc("js/physics/ai-strategy.js") });
+  for (const f of ["js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js"]) {
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  G.LAT_MAX = 22;
+  G.pace = { k: 0.84 };
+  G.BRAKE = 35;
+  G.aTop = () => 12;
+  const green = pits.lossS();
+  assert.ok(green > 25, `Monza green loss uses the built complex (${green.toFixed(2)} s)`);
+  G.cautionInfo = () => ({ level: 0 });
+  const estGreen = pits.estimate(car(0)).lossS;
+  assert.ok(Math.abs(estGreen - green) < 1e-6, "green estimate matches lossS before any caution");
+  G.cautionInfo = () => ({ level: 2 });
+  const vsc = pits.estimate(car(0)).lossS;
+  assert.ok(vsc < green - 1, `VSC walkRoad must not price at green-flag road speed (${vsc.toFixed(2)} vs ${green.toFixed(2)})`);
+  G.cautionInfo = () => ({ level: 3 });
+  const sc = pits.estimate(car(0)).lossS;
+  assert.ok(sc < vsc, `safety-car fraction is slower still (${sc.toFixed(2)} vs ${vsc.toFixed(2)})`);
+});
+
 /** A human at the box of the last row (MY TEAM's bay) of circuit `id`, stationary at lateral `x`. */
 function stoppedAtBox(id, x) {
   const track = BUILT.build(id);

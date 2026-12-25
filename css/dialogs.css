@@ -400,6 +400,24 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   color: var(--text);
   border-color: color-mix(in oklab, var(--steel) 42%, transparent);
 }
+@media (hover: hover) and (pointer: fine) {
+  #pausemenu .sheet-body.stack > button:not(#pm-resume):not(#pm-quit):not(.armed):is(:hover, :focus-visible),
+  #pausemenu .bigbtn.alt:is(:hover, :focus-visible) {
+    background: var(--plate-hover);
+    border-color: var(--plate-line);
+  }
+  #pausemenu #pm-resume:is(:hover, :focus-visible) {
+    background: var(--grad-primary-hot);
+  }
+}
+#pausemenu .sheet-body.stack > button:not(#pm-resume):not(#pm-quit):not(.armed):active,
+#pausemenu .bigbtn.alt:active {
+  background: var(--plate-press);
+  border-color: var(--plate-line);
+}
+#pausemenu #pm-resume:active {
+  background: var(--grad-primary-hot);
+}
 /* CONFIRM QUIT: the first press ARMS the button (js/ui/pause-opts.js) — the
    same armed fill as every other two-press guard. The extra :not(#pm-resume)
    is specificity, not logic: it has to outrank the three-id secondary-door
@@ -480,6 +498,16 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   box-shadow: none;
 }
 :root[data-look-pause-style="outline"] #pausemenu #pm-resume { background: transparent; border-color: var(--red); box-shadow: none; color: var(--text); }
+@media (hover: hover) and (pointer: fine) {
+  :root[data-look-pause-style="outline"] #pausemenu .sheet-body.stack > button:is(#pm-restart, #pm-settings, #pm-howto, #pm-standings, #pm-quit):not(#pm-resume):not(.armed):is(:hover, :focus-visible) {
+    background: var(--plate-hover);
+    border-color: var(--plate-line);
+  }
+  :root[data-look-pause-style="outline"] #pausemenu #pm-resume:is(:hover, :focus-visible) {
+    background: var(--plate-hover);
+    border-color: var(--red);
+  }
+}
 /* TEXT ALIGN: LEFT reads like a list — labels and the PAUSED heading on the
    start edge. */
 :root[data-look-pause-align="left"] #pausemenu .sheet-body.stack > button { justify-content: flex-start; text-align: start; }
