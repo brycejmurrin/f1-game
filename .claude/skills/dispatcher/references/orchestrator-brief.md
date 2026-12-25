@@ -22,8 +22,8 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
 
 ## Before launching
 
-- **Post your block before the first launch** (#15018): a seat started from chat, with no successor prompt, posts its
-  ```orchestrator block first ([`commands.md`](commands.md) `/seat` step 2, [`rotation.md`](rotation.md) §Orchestrator
+- **Post your block before the first launch** (#15018): a seat started from chat, with no successor prompt, posts
+  its ```orchestrator block first ([`commands.md`](commands.md) `/seat` step 2, [`rotation.md`](rotation.md) §Orchestrator
   rotation). `orch-launch.mjs prep` exits 3 `seat-refused` while the Board's newest block names another session.
 - Count first: `node tools/ci/pr-board.mjs --brief` and `node tools/ci/queue-depth.mjs`; launch only what the runner
   pool can serve (25 sessions in 29 minutes once gave 45 open PRs and no merge for 111 minutes).
