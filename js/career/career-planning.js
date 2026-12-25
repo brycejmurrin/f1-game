@@ -68,6 +68,11 @@ const CareerPlanning = (function () {
       return { local: clone(c()), stored, rawStored: raw, rawLocal: ctx.protection() ? ctx.protection().raw : JSON.stringify(c()),
         localSummary: summary(c()), storedSummary: summary(stored), revision: ctx.revision(), armedRevision: ctx.armed() };
     }
+    // Same gate factory() uses: a capped last season counts next-era parts, so
+    // the hub must not say they are excluded. capExempt still reports 5.
+    function excludesFutureInventory() {
+      return typeof Regulations !== "undefined" && api().seasonsLeft?.() !== 1;
+    }
     function factory() {
       if (!c()) return null;
       const level = api().facility();
@@ -76,7 +81,7 @@ const CareerPlanning = (function () {
       // would still count unless we exclude them here — the hub copy says
       // "Future regulation inventory excluded."
       let nextBan = null;
-      if (typeof Regulations !== "undefined" && api().seasonsLeft?.() !== 1) {
+      if (excludesFutureInventory()) {
         const elapsed = api().seasonsElapsed();
         nextBan = Regulations.bannedIds(Regulations.eraFor(elapsed + Regulations.seasonsLeft(elapsed)).id);
       }
@@ -154,7 +159,7 @@ const CareerPlanning = (function () {
       return CareerMarket.end(sp, r) && (c().paidSponsors || []).includes(sp.idx) ? sp : null;
     }
     return { protection: ctx.protection, adopt: ctx.adopt, comparison, factory, cash, transition,
-      stake, stakeShort, chooseStake, escrow, refund, sponsorOffers, chooseSponsor, lastSponsor };
+      excludesFutureInventory, stake, stakeShort, chooseStake, escrow, refund, sponsorOffers, chooseSponsor, lastSponsor };
   }
   // STAKE stays module-local (remapWeekend / create stake helpers).
   return { create, protect, missing, remapWeekend, STAKE };

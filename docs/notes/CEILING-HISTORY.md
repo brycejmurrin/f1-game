@@ -5,6 +5,11 @@
 `(tree) eagerCodeBytes` 4096947 → **4096914** (−33). Lowered after sharing sponsor quote/end helpers and dropping the dead PRESS mateRel write (#14948).
 Fragment: `ratchets.d/cursor--career-planning-14948.json`.
 
+## 2026-12-25 — PR #15145 (cursor/career-planning-14948): #14948 factory note predicate for capped last season
+
+`(tree) eagerCodeBytes` 4096914 → **4097010** (+96). Deliberate raise past the absorb: exported `excludesFutureInventory()` so the factory hub note uses the same gate as `factory()` on a capped last season (#14948).
+Fragment: `ratchets.d/cursor--career-planning-14948.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.

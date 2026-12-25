@@ -51,6 +51,7 @@ function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = 
     seasonDone: () => false,
     saveStatus: () => ({ ok: true }),
     sponsor: () => null,
+    sponsorAt: () => null,
     SPONSOR_KINDS: [],
     rnd: () => 0,
     sponsorLabel: () => "",
@@ -68,6 +69,7 @@ function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = 
     adopt: () => false,
   });
   return {
+    ctx,
     planning,
     career,
     Parts: vm.runInContext("Parts", ctx),
@@ -76,6 +78,19 @@ function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = 
     CareerPlanning: vm.runInContext("CareerPlanning", ctx),
     prizeFor: api.prizeFor,
   };
+}
+
+function factoryNote(env) {
+  env.Parts.setLegality(null, "open");
+  env.ctx.Career = { planning: () => env.planning, conflicted: () => false, sponsor: () => null, facilityCost: () => 3000 };
+  env.ctx.I18n = { n: String };
+  env.ctx.Dom = { paintPressed() {} };
+  vm.runInContext(read("js/career/career-planning-ui.js"), env.ctx, { filename: absSrc("js/career/career-planning-ui.js") });
+  const el = (tag, cls, text) => ({ tag, text, children: [], appendChild(x) { this.children.push(x); return x; } });
+  const factory = el("div");
+  vm.runInContext("CareerPlanningUI", env.ctx).append({ left: el("div"), factory, el, row: () => el("div"), rebuild() {} });
+  const quote = env.planning.factory();
+  return { text: factory.children[0].text, quote, exclude: env.planning.excludesFutureInventory() };
 }
 
 test("MY TEAM cash().high is P1+P2, not prizeFor(1)*2", () => {
@@ -149,6 +164,25 @@ test("#14948: a capped last season hides the unreachable era and counts every le
   }
   assert.ok(sparedNaive > sparedExpected, "capExempt naive count still includes next-era bans");
   assert.equal(spared.planning.factory().count, sparedExpected, "capExempt factory still excludes next-era bans");
+});
+
+test("#14948: a capped last season drops the future-inventory factory note", () => {
+  const last = factoryNote(bootPlanning({ flavour: "driver", seasonsElapsed: 4, seasonsLeft: 1, teamId: "haas" }));
+  assert.equal(last.exclude, false);
+  assert.ok(last.quote.count > 0, "the last season still quotes unowned parts");
+  assert.equal(last.text, `${last.quote.savings} cr estimated savings across ${last.quote.count} legal unowned catalog parts.`);
+});
+
+test("#14948: every other factory note, including capExempt, keeps the future-inventory sentence", () => {
+  const open = factoryNote(bootPlanning({ flavour: "driver", seasonsElapsed: 0, seasonsLeft: 5, teamId: "haas" }));
+  assert.equal(open.exclude, true);
+  assert.ok(open.quote.count > 0);
+  assert.equal(open.text, `${open.quote.savings} cr estimated savings across ${open.quote.count} legal unowned catalog parts. Future regulation inventory excluded.`);
+
+  const spared = factoryNote(bootPlanning({ flavour: "driver", seasonsElapsed: 4, seasonsLeft: 5, teamId: "haas" }));
+  assert.equal(spared.exclude, true);
+  assert.ok(spared.quote.count > 0);
+  assert.equal(spared.text, `${spared.quote.savings} cr estimated savings across ${spared.quote.count} legal unowned catalog parts. Future regulation inventory excluded.`);
 });
 
 test("#10290 C7: a string or junk proposedWages gives a finite cash projection", () => {

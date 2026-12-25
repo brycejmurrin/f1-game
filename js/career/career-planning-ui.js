@@ -91,7 +91,7 @@ const CareerPlanningUI = (function () {
     }
     const f = p.factory();
     if (factory && f) {
-      note(factory, `${I18n.n(f.savings)} cr estimated savings across ${f.count} legal unowned catalog parts. ${f.count ? "Future regulation inventory excluded." : "No remaining catalog savings."}`);
+      note(factory, `${I18n.n(f.savings)} cr estimated savings across ${f.count} legal unowned catalog parts.${f.count ? (p.excludesFutureInventory?.() !== false ? " Future regulation inventory excluded." : "") : " No remaining catalog savings."}`);
       appendCash(factory, Career.facilityCost());
     }
     function appendCash(n, price, proposedWages) {
