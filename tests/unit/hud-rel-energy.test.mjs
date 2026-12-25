@@ -50,6 +50,26 @@ test("classify maps energy and recent deployment to FULL / OK / LOW", () => {
   assert.equal(E.classify(c), "low", "heavy recent deploy reads LOW");
 });
 
+test("R12: a 0.2 drop then 60 s at energy 1 reads full (#14971)", () => {
+  const E = load();
+  const c = { energy: 1, human: false, lap: 2, deploying: true, otT: 0 };
+  E.track(c);
+  c.energy = 0.8;
+  E.track(c);
+  c.deploying = false;
+  c.energy = 1;
+  for (let i = 0; i < 600; i++) E.track(c);   // 10 Hz × 60 s
+  assert.equal(E.classify(c), "full");
+});
+
+test("R13: Overtake at energy 0.47 stays ok (#14971)", () => {
+  const E = load();
+  const c = { energy: 0.47, human: false, lap: 2, deploying: true, otT: 1 };
+  E.track(c);
+  for (let i = 0; i < 10; i++) E.track(c);
+  assert.equal(E.classify(c), "ok");
+});
+
 test("roadNeighbours picks the closest ahead and behind on the road", () => {
   const E = load();
   const p = { s: 1000, prog: 0 };

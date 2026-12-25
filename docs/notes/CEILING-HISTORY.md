@@ -7,6 +7,35 @@
 `(tree) eagerCodeBytes` 4099029 → **4099275** (+246). Deliberate raise past the absorb: game.js helper/pool and rain-cells index-write cut list (#15031).
 `(tree) rawGameReads` 293 → **294** (+1). Deliberate raise past the absorb: cam-context-alloc loads the pooled bind snippet with `absSrc("js/game.js")` (#15031).
 Fragment: `ratchets.d/cursor--hot-path-alloc-15031-c60a.json`.
+## 2026-12-25 — PR #<n> (cursor/ers-audio-14969-c0c9): ERS audio Overtake on empty pack and harvest headroom (#14969)
+
+`js/audio/engine.js lines` 2670 → **2671** (+1). Deliberate raise past the absorb: full-pack `decelTarget` clip and replay `otOn` (#14969).
+`(tree) eagerCodeBytes` 4096947 → **4096973** (+26). Deliberate raise past the absorb: `ErsLayer` Overtake deploy liveness and harvest headroom (#14969).
+Fragment: `ratchets.d/cursor--ers-audio-14969-c0c9.json`.
+## 2026-12-25 — PR #<n> (cursor/energy-aero-madrid-14973-ea6e): comment/docs sync and Madrid AERO_ZONE_TURNS (#14973)
+
+`js/agent/agentview.js lines` 2388 → **2401** (+13). Deliberate raise past the absorb: `ersTradeoffText()` builds objective ERS copy from `PhysicsConsts` (#14973 R19).
+`js/game.js lines` 9818 → **9819** (+1). Deliberate raise past the absorb: active-aero comment correction only (#14973 R18).
+`(tree) eagerCodeBytes` 4096947 → **4096970** (+23). Deliberate raise past the absorb: the agentview helper and comment edits on eager scripts (#14973).
+Fragment: `ratchets.d/cursor--energy-aero-madrid-14973-ea6e.json`.
+## 2026-12-25 — PR #<n> (cursor/fix-15029-private-copies-442e): TitleFx.mode() owner checks and Dom.fmtLap folds for #15029
+
+`(tree) eagerCodeBytes` 4096947 → **4097348** (+401). TitleFx.mode() owner checks at the REDUCE MOTION copies, plus Dom.fmtLap folds (#15029).
+`(tree) typeofGuards` 2386 → **2393** (+7). Same owner checks (`typeof TitleFx`) and Dom presence guards (#15029).
+Fragment: `ratchets.d/cursor--fix-15029-private-copies-442e.json`.
+## 2026-12-25 — PR #<n> (cursor/desktop-settings-14957-738b): #14957 desktop settings rows (keyboard LATCH, UPSCALE MAX, HUD sample)
+
+`(tree) eagerCodeBytes` 4096947 → **4097613** (+666). Deliberate raise past the absorb: `setThrottleLatch` maps desktop drivers to keyboard gas TOGGLE holdMode (#14957).
+Fragment: `ratchets.d/cursor--desktop-settings-14957-738b.json`.
+## 2026-12-25 — PR #<n> (cursor/season-lossy-save-notice-0c05): lossy season UPDATE REQUIRED / SESSION ONLY notices, SAVE RETRY read-only refusals, unknown stored season rules (#14981)
+
+`js/game.js codeLines` 5677 → **5686** (+9). Deliberate raise past the absorb: endRace names a refused lossy season save on the results sheet (#14981).
+`js/game.js lines` 9818 → **9829** (+11). Deliberate raise past the absorb: same session-only results notice (#14981).
+`js/ui/select-screen.js lines` 1473 → **1480** (+7). Deliberate raise past the absorb: season-entry UPDATE REQUIRED and SAVE RETRY skips ended/lossy refusals (#14981).
+`(tree) assertPins` 8944 → **8946** (+2). Deliberate raise past the absorb: two new season-cal cases for unknown rules and the visible notice (#14981).
+`(tree) assertPinsAll` 11645 → **11647** (+2). Deliberate raise past the absorb: same two season-cal asserts (#14981).
+`(tree) eagerCodeBytes` 4098730 → **4099724** (+994). Deliberate raise past the absorb: lossy-rule detection, retry skip, the season notices, and an optional lastLoadLossy call for picker stubs (#14981).
+Fragment: `ratchets.d/cursor--season-lossy-save-notice-0c05.json`.
 ## 2026-12-25 — PR #<n> (cursor/give-back-red-retire-14990): RED give-back freeze, no new debt at red, and retired yellow-watch tick (#14990)
 
 `(tree) eagerCodeBytes` 4096947 → **4097164** (+217). Deliberate raise past the absorb: pass-watch RED freeze, no new debt at level 4, and the yellow-watch caution-level argument (#14990).
@@ -28,6 +57,10 @@ Fragment: `ratchets.d/cursor--career-planning-14948.json`.
 `(tree) eagerCodeBytes` 4096914 → **4097010** (+96). Deliberate raise past the absorb: exported `excludesFutureInventory()` so the factory hub note uses the same gate as `factory()` on a capped last season (#14948).
 Fragment: `ratchets.d/cursor--career-planning-14948.json`.
 
+## 2026-12-25 — PR #<n> (cursor/energy-readouts-14971): Fix rival battery pip and ERS bar during Overtake (#14971)
+
+`(tree) eagerCodeBytes` 4096984 → **4096983** (−1). Rival recent-deploy decay and Overtake-gated ERS bars, paid for by dropping the unused `lap0` field in `hud-rel-energy.js` (#14971).
+Fragment: `ratchets.d/cursor--energy-readouts-14971.json`.
 ## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
 
 `(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
@@ -5041,6 +5074,11 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
 
+## 2026-12-25 — PR #<n> (cursor/ers-parts-14968-5848): #14968 ERS regen axes, garage battery chips, unit tests
+
+`(tree) assertPinsAll` 11645 → **11647** (+2). Deliberate raise past the absorb: #14968 R4/R5/R6 unit pins in parts-copy and factory-parts-parity.
+`(tree) eagerCodeBytes` 4096558 → **4096980** (+422). Deliberate raise past the absorb: explicit ERS regen axes in parts.js and BOOST/OT/RECOVERY chips in setup-sheet.js (#14968).
+Fragment: `ratchets.d/cursor--ers-parts-14968-5848.json`.
 
 ## 2026-12-25 — PR #15135 (cursor/desktop-hover-data-chips-garage-14953-c950): #14953 desktop hover fills
 

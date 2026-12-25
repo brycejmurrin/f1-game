@@ -380,7 +380,10 @@ recharge into the single store; this pot is the game's model of that allowance
 53 m/s about 191 km/h, floored at `TAPER_FLOOR` 0.35 (`js/physics/consts.js`,
 `PaceMath.taperAt`). That band is where deploy is meant to matter in the game.
 It is not the 2026 electrical curve, which stays flat to about 290 km/h and
-then falls to zero at about 345 km/h.
+then falls to zero at about 345 km/h. Harvest uses the same `c.energy` MJ
+label, not a power model (`js/race/overtake-mode.js`): the real per-lap harvest
+cap is not simulated — a Monaco lap can harvest about 10 MJ in-game against the
+real 8.5 MJ cap (Monza about 4 MJ against about 4 MJ real).
 
 **Qualifying may use Overtake; Time Trial may not.** Qualifying is a lap-time
 session (sporting B7.2.3(b)): `otEnabled()` is on from the start of the session,
@@ -418,8 +421,9 @@ and "switched off" are different messages; `OT · NEXT LAP` is earned-not-grante
 **LOW GRIP** (B7.1.2(b), B7.2.2(d)): when `TyreModel.treadFor(raceWeather,
 trackWetness())` asks for treaded tyres, `aeroWetK()` halves `xVmaxGain`,
 `xDfLoss` and `xCoastCut` (partial active aero: half the top-speed gain for half
-the downforce and drag change in eligible zones). The six zones marked
-normal-grip-only in the FIA circuit notes are unavailable in low grip.
+the downforce and drag change in eligible zones). The eight zones marked
+normal-grip-only in the FIA circuit notes (`NORMAL_GRIP_ONLY` in
+`js/physics/aero-zones.js`, on seven circuits) are unavailable in low grip.
 Overtake is off, and race control shows `LOW GRIP — OVERTAKE OFF` once a race.
 When conditions call for slicks, the factor is exactly 1.
 No spec drives a wet race: `tests/specs/aero-zones.spec.js` pins the

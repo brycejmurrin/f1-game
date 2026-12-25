@@ -1,0 +1,22 @@
+{
+  "files": {
+    "js/agent/apex.js": {
+      "codeLines": 6,
+      "lines": 7
+    },
+    "js/game.js": {
+      "codeLines": 1,
+      "lines": 1
+    },
+    "js/render/glx/glx.js": {
+      "lines": 1
+    },
+    "js/render/three/tsl-lit.js": {
+      "lines": 17
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 488,
+    "typeofGuards": 3
+  }
+}

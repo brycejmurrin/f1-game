@@ -946,7 +946,7 @@ function updateHud(force, dtMs) {
   if (eOn) hStyle(els.energy, "--fill", clamp(player.energy, 0, 1).toFixed(2));
   if (_ro) {
     if (eOn) {
-      const st = _ro.ersState(!!player.deploying, player.energy, _ePrev);
+      const st = _ro.ersState(player.deploying && !(player.otT > 0), player.energy, _ePrev);
       const en = _ro.energy(player.energy, st);
       hText(_rx.energyN, en.text);
       hData(_rx.energyBox, "ers", st === "idle" ? null : st);

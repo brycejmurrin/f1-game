@@ -206,13 +206,22 @@ test("REDUCE MOTION exposes its current choice on a button and repaints with Tit
 });
 
 test("game-world, minimap and input-trace motion follow the resolved accessibility choice live", () => {
-  for (const [file, name] of [[GAME_REL, "motionReduced"], ["js/ui/hud.js", "motionReduced"], ["js/ui/hud-inputs.js", "reduced"]]) {
+  for (const [file, name] of [
+    [GAME_REL, "motionReduced"], ["js/ui/hud.js", "motionReduced"], ["js/ui/hud-inputs.js", "reduced"],
+    ["js/camera/flyby-seq.js", "reducedMotion"], ["js/car/cockpit-rig.js", "_retroMotionReduced"],
+    ["js/car/car-draw.js", "motionReduced"], ["js/ui/visual-shift-cues.js", "motionReduced"],
+    ["js/ui/appearance-studio-ui.js", "motionReduced"], ["js/ui/appearance-studio.js", "motionReduced"],
+    ["js/data/schedule.js", "motionReduced"],
+  ]) {
     const source = fs.readFileSync(path.join(ROOT, file), "utf8");
     const helper = fnSource(source, "function " + name + "()");
     for (const osReduce of [false, true]) {
       const { T, stored, html, document } = load({ osReduce });
       const mq = { matches: osReduce };
-      const ctx = vm.createContext({ TitleFx: T, document, doc: document, _mq: mq, _rmq: mq });
+      const ctx = vm.createContext({
+        TitleFx: T, document, doc: document, _mq: mq, _rmq: mq, _reduceMq: mq, _retroRmq: mq,
+        matchMedia: () => mq, window: { matchMedia: () => mq, document },
+      });
       vm.runInContext(helper, ctx, { filename: absSrc(file) });
       for (const choice of ["auto", "reduce", "off", "auto"]) {
         stored.motion = choice;

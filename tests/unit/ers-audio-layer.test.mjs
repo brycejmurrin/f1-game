@@ -89,18 +89,20 @@ test("deploy whine gain and pitch rise monotonically with deploy power", () => {
 
 test("muted ERS preserves pitch through its fade, sleeps while inputs move, and resumes without rebuilding", () => {
   const { ErsLayer: E, ctx, dest, live, created } = layer();
-  const frame = (deploy, brake, extra = {}) => E.update({ t: ctx.currentTime, deploy, brake, energy: 1, boostTune: 0, ...extra });
-  frame(0.4, 0.5);
+  const frame = (deploy, brake, extra = {}) => E.update({
+    t: ctx.currentTime, deploy, brake, energy: 1, boostTune: 0, ...extra,
+  });
+  frame(0.4, 0.5, { energy: 0.65 });
   const freqs = [...live].filter((n) => n.kind === "osc" || (n.kind === "biquad" && n.type === "bandpass")).map((n) => n.frequency);
-  frame(0.5, 0.6, { layerOn: false });
+  frame(0.5, 0.6, { layerOn: false, energy: 0.65 });
   const initial = freqs.map((p) => p.sets);
-  ctx.currentTime += 0.2; frame(0.6, 0.7, { layerOn: false });
+  ctx.currentTime += 0.2; frame(0.6, 0.7, { layerOn: false, energy: 0.65 });
   assert.equal(freqs.filter((p, i) => p.sets > initial[i]).length, 3, "deploy and both harvest params track the audible tail");
   ctx.currentTime += 1.2;
   const settled = freqs.map((p) => p.sets), nodes = created();
   for (let i = 0; i < 120; i++) {
     ctx.currentTime += 1 / 60;
-    frame(i / 119, 1 - i / 119, { layerOn: false });
+    frame(i / 119, 1 - i / 119, { layerOn: false, energy: 0.65 });
   }
   assert.deepEqual(freqs.map((p) => p.sets), settled, "moving muted ERS inputs schedule no frequency events");
   const order = [];
@@ -112,7 +114,7 @@ test("muted ERS preserves pitch through its fade, sleeps while inputs move, and 
   assert.equal(E.inspect().deployHz, E._test.deployHz(0.8, 1));
   // #5052: deploying at 0.8 harvests nothing, so the harvest pitch is not re-aimed for a silent layer…
   assert.ok(order.indexOf("frequency") < order.lastIndexOf("gain"), "new pitch arrives before continuous gain opens");
-  frame(0, 0.3);
+  frame(0, 0.3, { energy: 0.7 });
   // …and it is aimed again the first frame the harvest is audible (before its gain, same frame).
   assert.equal(E.inspect().harvestHz, E._test.harvestHz(0.3));
   assert.equal(created(), nodes, "no oscillator restart or graph allocation");
@@ -148,8 +150,8 @@ test("layer is silent at an empty battery or with ERS off", () => {
   ErsLayer.update(loud);
   assert.ok(ErsLayer.deployLevel() > 0, "precondition: deploy audible");
   ctx.currentTime += 0.02;
-  ErsLayer.update({ ...loud, t: ctx.currentTime, energy: 0 });
-  assert.equal(ErsLayer.deployLevel(), 0, "empty pack silences deploy");
+  ErsLayer.update({ ...loud, t: ctx.currentTime, energy: 0, otOn: false, boost: true });
+  assert.equal(ErsLayer.deployLevel(), 0, "empty pack silences BOOST deploy");
   assert.equal(ErsLayer.inspect().harvest, 0, "empty pack silences harvest");
   assert.equal(ErsLayer.inspect().sustain, 0, "empty pack silences boost sustain");
   ctx.currentTime += 0.02;
@@ -160,6 +162,27 @@ test("layer is silent at an empty battery or with ERS off", () => {
   assert.equal(ErsLayer.deployLevel(), 0, "ERS off silences deploy");
   assert.ok(!ErsLayer._test.isLive(0, true, true), "isLive rejects an empty pack");
   assert.ok(!ErsLayer._test.isLive(1, false, true), "isLive rejects a muted layer");
+});
+
+test("Overtake deploy stays audible on an empty pack; BOOST deploy does not", () => {
+  const { ErsLayer, ctx } = layer();
+  const ot = { t: ctx.currentTime, deploy: 1, energy: 0, brake: 0, layerOn: true, ersOn: true, otOn: true, speed: 0.7 };
+  ErsLayer.update(ot);
+  assert.ok(ErsLayer.deployLevel() > 0, "Overtake whine on empty pack");
+  assert.ok(ErsLayer._test.deployGain(1, 0, ot) > 0, "deployGain allows otOn at energy 0");
+  ctx.currentTime += 0.02;
+  ErsLayer.update({ ...ot, t: ctx.currentTime, otOn: false, boost: true });
+  assert.equal(ErsLayer.deployLevel(), 0, "BOOST without otOn stays silent at energy 0");
+});
+
+test("harvest gain fades out at a full pack", () => {
+  const { ErsLayer } = layer();
+  const opts = { layerOn: true, ersOn: true };
+  const mid = ErsLayer._test.harvestGain(1, 0.5, 0, opts);
+  const full = ErsLayer._test.harvestGain(1, 1, 0, opts);
+  assert.ok(mid > 0, "mid-pack braking harvest is audible");
+  assert.equal(full, 0, "full pack recovers nothing: harvest gain is zero");
+  assert.ok(full < mid, "full pack harvest is below mid-pack");
 });
 
 test("boost cue fires once per activation", () => {
@@ -267,6 +290,8 @@ test("GameAudio.setEngine drives the layer through the init/update hook", async 
   assert.ok(GameAudio.probe.ersAudio() && GameAudio.probe.ersAudio().deploy > 0, "ersAudio() exposes the layer");
   GameAudio.setEngine(0.75, 0, false, 0.75, 6, { deploy: 0, energy: 0 });
   assert.equal(GameAudio.probe.ersLevel(), 0, "empty battery through setEngine is silent");
+  GameAudio.setEngine(0.75, 1, false, 0.75, 6, { deploy: 1, energy: 0, otOn: true });
+  assert.ok(GameAudio.probe.ersLevel() > 0, "setEngine otOn passes Overtake deploy on empty pack");
 });
 
 
@@ -339,15 +364,18 @@ test("silent harvest, sustain and cue gains leave the bus and rejoin before thei
     g.disconnect = () => { g.wired = false; return dis(); };
     g.gain.setTargetAtTime = (x, ...rest) => { if (x > 0 && !g.wired) lateAims.push(g); return set(x, ...rest); };
   }
-  const frame = (dt, st) => { ctx.currentTime += dt; E.update({ t: ctx.currentTime, energy: 1, ...st }); };
+  const frame = (dt, st) => {
+    ctx.currentTime += dt;
+    E.update({ t: ctx.currentTime, energy: 0.75, ...st });
+  };
   assert.equal(deployG.wired, true, "deploy stays wired: it tracks the throttle");
   assert.deepEqual([harvestG.wired, sustainG.wired, cueG.wired], [false, false, false], "attach leaves the silent gains off the bus");
   frame(0.02, { deploy: 0, brake: 0 });
   assert.deepEqual([harvestG.wired, sustainG.wired, cueG.wired], [false, false, false], "a coasting frame keeps them off");
-  frame(0.02, { deploy: 0, brake: 0.8 });
+  frame(0.02, { deploy: 0, brake: 0.8, energy: 0.55 });
   assert.equal(harvestG.wired, true, "braking plugs harvest");
   assert.ok(E.inspect().harvest > 0);
-  frame(0.5, { deploy: 1, brake: 0 });
+  frame(0.5, { deploy: 1, brake: 0, energy: 1 });
   assert.equal(E.inspect().cueFired, 1);
   assert.deepEqual([sustainG.wired, cueG.wired], [true, true], "the boost onset plugs sustain and cue");
   frame(0.35, { deploy: 1, brake: 0 });
