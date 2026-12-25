@@ -219,7 +219,8 @@ test("the wet lists know snow: a wet road with no rainfall", async () => {
   g.apex.setTimeOfDay("day");
   const a = g.apex.atmosphere();
   assert.equal(a.wetRoad, true);
-  assert.ok(a.brief.includes(", snow, road wet,") && !a.brief.includes("raining"), a.brief);
+  // "<time>, <brightness>, snow, road wet, …": where a rain race says "raining, road wet and reflective".
+  assert.equal(a.brief.split(", ").slice(2, 4).join(", "), "snow, road wet", a.brief);
   // The engineer's WET list is "which arc stage brings rain" (the RAIN IN n LAPS call): snow has no rainfall, so it
   // stays out. In a snow race the engineer wants full wets and has no rain to announce.
   const level = g.G.raceTyreWear;
