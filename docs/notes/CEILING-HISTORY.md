@@ -1,5 +1,14 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/season-lossy-save-notice-0c05): lossy season UPDATE REQUIRED / SESSION ONLY notices, SAVE RETRY read-only refusals, unknown stored season rules (#14981)
+
+`js/game.js codeLines` 5677 → **5686** (+9). Deliberate raise past the absorb: endRace names a refused lossy season save on the results sheet (#14981).
+`js/game.js lines` 9818 → **9829** (+11). Deliberate raise past the absorb: same session-only results notice (#14981).
+`js/ui/select-screen.js lines` 1473 → **1480** (+7). Deliberate raise past the absorb: season-entry UPDATE REQUIRED and SAVE RETRY skips ended/lossy refusals (#14981).
+`(tree) assertPins` 8944 → **8946** (+2). Deliberate raise past the absorb: two new season-cal cases for unknown rules and the visible notice (#14981).
+`(tree) assertPinsAll` 11645 → **11647** (+2). Deliberate raise past the absorb: same two season-cal asserts (#14981).
+`(tree) eagerCodeBytes` 4098730 → **4099724** (+994). Deliberate raise past the absorb: lossy-rule detection, retry skip, the season notices, and an optional lastLoadLossy call for picker stubs (#14981).
+Fragment: `ratchets.d/cursor--season-lossy-save-notice-0c05.json`.
 ## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
 
 `(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).

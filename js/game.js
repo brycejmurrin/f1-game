@@ -3076,6 +3076,17 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // quali's qualiTrack + qualiMode stamps refuse it on another circuit or mode.
   dbgCam = null;
   buildResults(order, { sprint: wasSprint, duel: duelOn() });   // endRace's own read: lastLeg() is stale after a season save conflict
+  // Lossy standalone seasons refuse SeasonCal.save before store.write, so the
+  // NOT SAVING banner never fires. Name the session-only result on the sheet.
+  if (isChampionship() && !isCareer() && SeasonCal.saveStatus().reason === "unknown circuit") {
+    announce("SESSION ONLY — THIS RESULT HAS NOT BEEN SAVED", 4, "info");
+    if (els.resultsTable) {
+      const unsaved = document.createElement("div");
+      unsaved.id = "res-settle-unsaved";
+      unsaved.textContent = "SESSION ONLY — this result has not been saved to this device.";
+      els.resultsTable.appendChild(unsaved);
+    }
+  }
   if (!quitting && !isPractice()) garageBuild.grid?.finish(order, track.def);
   if (!quitting && !RaceCeremony.afterClassify(G, order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() })) resultsCam.onFlag();
   setupCam.noteResult(order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() });   // AFTER THE RACE: the next garage visit brings the car home
