@@ -22,7 +22,7 @@ const ShareCode = (function () {
     lap: { magic: "APXC1", kind: "lap" },
   });
   const MAGIC_OF = Object.freeze(Object.fromEntries(
-    Object.values(KINDS).map((k) => [k.magic, k.kind]),
+    Object.values(KINDS).map(k => [k.magic, k.kind]),
   ));
 
   const enc = () => new TextEncoder();
@@ -48,17 +48,15 @@ const ShareCode = (function () {
     return out;
   }
 
-  function knownTeam(id) {
-    return typeof id === "string" && typeof Teams !== "undefined" && Array.isArray(Teams.LIST) &&
-      Teams.LIST.some((t) => t && t.id === id);
+  function knownId(mod, id) {
+    return typeof id === "string" && !!mod && Array.isArray(mod.LIST) &&
+      mod.LIST.some(t => t && t.id === id);
   }
-  function knownTrack(id) {
-    return typeof id === "string" && typeof Tracks !== "undefined" && Array.isArray(Tracks.LIST) &&
-      Tracks.LIST.some((t) => t && t.id === id);
-  }
+  function knownTeam(id) { return knownId(typeof Teams !== "undefined" ? Teams : 0, id); }
+  function knownTrack(id) { return knownId(typeof Tracks !== "undefined" ? Tracks : 0, id); }
 
   function trackLabel(id) {
-    const t = typeof Tracks !== "undefined" && Array.isArray(Tracks.LIST) ? Tracks.LIST.find((x) => x && x.id === id) : null;
+    const t = typeof Tracks !== "undefined" && Array.isArray(Tracks.LIST) ? Tracks.LIST.find(x => x && x.id === id) : null;
     return String((t && t.name) || id).toUpperCase();
   }
   function clock(sec) {
@@ -267,12 +265,12 @@ const ShareCode = (function () {
         const catalogCollision = incoming.repaired > 0;
         let replaceId = catalogCollision ? null : decoded.livery.id;
         if (catalogCollision) {
-          const keys = Object.keys(decoded.livery).filter((k) => k !== "id").sort();
-          const same = arr.find((liv) => liv && keys.length === Object.keys(liv).filter((k) => k !== "id").length
-            && keys.every((k) => JSON.stringify(liv[k]) === JSON.stringify(decoded.livery[k])));
+          const keys = Object.keys(decoded.livery).filter(k => k !== "id").sort();
+          const same = arr.find(liv => liv && keys.length === Object.keys(liv).filter(k => k !== "id").length
+            && keys.every(k => JSON.stringify(liv[k]) === JSON.stringify(decoded.livery[k])));
           if (same) { replaceId = same.id; selectedId = same.id; }
         }
-        const kept = replaceId == null ? arr.slice() : arr.filter((l) => !l || l.id !== replaceId);
+        const kept = replaceId == null ? arr.slice() : arr.filter(l => !l || l.id !== replaceId);
         // A re-share replaces in place; a NEW livery at the cap is refused, never trimming the list.
         if (kept.length === arr.length && arr.length >= LIVERY_CAP) {
           return { ok: false, kind: "livery", reason: "livery-full", team: decoded.team };
@@ -354,9 +352,9 @@ const ShareCode = (function () {
     const current = {};
     for (const k of keys) current[k] = storedOf(store, k);
     // #5896: a no-op link keeps the undo record; a key still at the last link's value keeps its original.
-    if (keys.every((k) => same(current[k], values[k]))) return null;
+    if (keys.every(k => same(current[k], values[k]))) return null;
     const oldUndo = store.get(UNDO_KEY, undefined);
-    const failed = (reason) => ({ ok: false, kind: decoded.kind, team: decoded.team, reason });
+    const failed = reason => ({ ok: false, kind: decoded.kind, team: decoded.team, reason });
     if (oldUndo && oldUndo.pending === true) return failed("recovery-pending");
     const prev = {}, next = {}, recKeys = [];
     const old = oldUndo && Array.isArray(oldUndo.keys) && oldUndo.prev && oldUndo.next
@@ -429,7 +427,7 @@ const ShareCode = (function () {
     try {
       const url = new URL(String(href));
       const kept = String(url.hash || "").replace(/^#/, "").split("&")
-        .filter((part) => part && !/^share=/.test(part));
+        .filter(part => part && !/^share=/.test(part));
       url.hash = kept.join("&");
       return url.href;
     } catch (_) { return null; }
@@ -504,12 +502,10 @@ const ShareCode = (function () {
         const next = cal[c.season.round];
         const myTeam = c.flavour === "myteam";
         const team = myTeam ? c.myTeamIdentity?.customTeam?.name
-          : typeof Teams !== "undefined" ? Teams.LIST.find((t) => t.id === c.team)?.name : null;
+          : typeof Teams !== "undefined" ? Teams.LIST.find(t => t.id === c.team)?.name : null;
         const round = c.season.round + 1;
         const hire = Career.hirePending?.();
-        const step = c.ended ? "CAREER COMPLETE" : hire ? "SIGN A TEAMMATE"
-          : c.offers?.length ? "REVIEW CONTRACT OFFERS"
-          : !next ? "REVIEW " + c.year + " SEASON" : "R" + round + " · " + next.name;
+        const step = c.ended ? "CAREER COMPLETE" : hire ? "SIGN A TEAMMATE" : c.offers?.length ? "REVIEW CONTRACT OFFERS" : !next ? "REVIEW " + c.year + " SEASON" : "R" + round + " · " + next.name;
         return {
           kind: "career",
           title: myTeam ? "CONTINUE MY TEAM" : "CONTINUE CAREER",
