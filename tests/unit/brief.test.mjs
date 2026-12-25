@@ -729,6 +729,13 @@ test("parallel orchestrators: each Claude account routes, reaps and restores wit
   assert.deepEqual(parsed.map((b) => blockAccount(b, j)), [other, j.default], "an unknown tag is the default account's");
   assert.equal(blockScope({ env: { APEX_ACCOUNT: other } }).key, other);
   assert.equal(blockScope({ env: {}, file: "/nonexistent.json" }).key, null, "no roles file: no filter");
+  // #15020 R21: an account that does not resolve says so, so a writer (board-log) can refuse instead of reading all.
+  assert.equal(blockScope({ env: { APEX_ACCOUNT: other } }).error, undefined);
+  const lost = blockScope({ env: { APEX_ACCOUNT: "no-such-account" } });
+  assert.equal(lost.key, null);
+  const keyList = Object.keys(j.accounts).join(" | ");
+  assert.equal(lost.error, `account "no-such-account" (APEX_ACCOUNT) is not in tests/data/fleet-roles.json (${keyList})`);
+  assert.equal(blockScope({ env: {}, account: "nope" }).error, `account "nope" (--account) is not in tests/data/fleet-roles.json (${keyList})`);
   assert.deepEqual(scopeBlocks(parsed, null).length, 2);
   assert.deepEqual(scopeBlocks(parsed, { key: other, json: j }).map((b) => b.session), ["session_mine"]);
   const run = (argv, env) => { const out = []; const code = main(argv, { log: (l) => out.push(l), env, read: (f) => (f === "b" ? JSON.stringify(texts.map((body) => ({ body }))) : f === "t" ? JSON.stringify(triggers) : "[]") }); return { code, out }; };
@@ -2279,15 +2286,28 @@ test("R10: a groomer needs a #<n> drift scope; a retro STOP AT fits to start+100
 // 2 of the 4 routines hid two lapsed ones. `lint --block` refuses both before the block is posted.
 test("lint --block: refuses no anchor: and a partial triggers: list; `none` and a Codex block pass", () => {
   const four = "trig_f, trig_l, trig_r1, trig_r2";
-  const anchored = (t) => block("session_new", "2026-12-18T01:00:00Z", t).replace("at: ", "anchor: session_anc (depth 1); backup session_bak\nat: ");
+  const KEY = JSON.parse(read("tests/data/fleet-roles.json")).default;
+  const keyed = (t) => t.replace("account: acct", `account: ${KEY}`);
+  const anchored = (t) => keyed(block("session_new", "2026-12-18T01:00:00Z", t)).replace("at: ", "anchor: session_anc (depth 1); backup session_bak\nat: ");
+  // #15020 R20: an `account:` that is no fleet-roles key, and an `at:` past the clock (it would pin routing).
+  const keys = Object.keys(JSON.parse(read("tests/data/fleet-roles.json")).accounts);
+  assert.deepEqual(lintBlockText(anchored(four).replace(`account: ${KEY}`, "account: brycejmurrin")),
+    [`block 0: account "brycejmurrin" is not a tests/data/fleet-roles.json account key (${keys.join(" | ")}; \`brief.mjs role orchestrator\` prints yours)`]);
+  const now = Date.parse("2026-12-18T01:00:00Z");
+  const b0 = { account: KEY, anchor: "session_anc", triggers: [], at: "2026-12-18T01:04:00Z" };
+  assert.deepEqual(blockLint(b0, "triggers: none", { now }), [], "inside the clock-skew allowance");
+  assert.deepEqual(blockLint({ ...b0, at: "2026-12-19T01:00:00Z" }, "triggers: none", { now }),
+    ['at "2026-12-19T01:00:00Z" is in the future (a later `at:` pins routing to this block; write the UTC time now)']);
+  assert.deepEqual(blockLint({ ...b0, account: "typo" }, "triggers: none", { now, accounts: null }), [], "a flat or unreadable roles file: no account check");
+  assert.equal(lintBlockText(anchored(four).replace("2026-12-18T01:00:00Z", "2999-01-01T00:00:00Z")).length, 1, "lint --block reads the real clock");
   assert.deepEqual(lintBlockText(anchored(four)), []);
   assert.deepEqual(lintBlockText(anchored("none")), [], "a successor's first block writes triggers: none");
-  assert.deepEqual(lintBlockText(block("session_new", "2026-12-18T01:00:00Z", four)), ["block 0: no `anchor:` line (D-081: name the anchor session and its backup; carry it forward unchanged)"]);
+  assert.deepEqual(lintBlockText(keyed(block("session_new", "2026-12-18T01:00:00Z", four))), ["block 0: no `anchor:` line (D-081: name the anchor session and its backup; carry it forward unchanged)"]);
   assert.deepEqual(lintBlockText(anchored("trig_f, trig_l")), ["block 0: `triggers:` lists 2 id(s), not 4 (FULL, LIGHT, two REQUESTS; write `triggers: none` before they exist)"]);
   assert.deepEqual(lintBlockText("no fence here"), ["no ```orchestrator block in the file"]);
   assert.deepEqual(blockLint({ host: "codex", triggers: [] }, ""), [], "a Codex block (D-083) has no routines and no anchor");
   const out = [];
-  assert.equal(main(["lint", "--block", "f"], { log: (l) => out.push(l), read: () => block("session_new", "2026-12-18T01:00:00Z", "trig_x") }), 1);
+  assert.equal(main(["lint", "--block", "f"], { log: (l) => out.push(l), read: () => keyed(block("session_new", "2026-12-18T01:00:00Z", "trig_x")) }), 1);
   assert.equal(out.at(-1), "= brief lint-refused — 2 block problem(s)");
   assert.equal(main(["lint", "--block", "f"], { log: () => {}, read: () => anchored(four) }), 0);
   assert.equal(main(["lint", "--block"], { log: () => {} }), 2);
@@ -2305,6 +2325,34 @@ test("routinesArmed: k of ROUTINE_TRIGGERS from the enabled page; reap prints it
   const ex = parseOrchestratorBlocks([docs]).blocks.at(-1);
   assert.equal(ex.triggers.length, ROUTINE_TRIGGERS, "rotation.md's example block lists every routine");
   assert.deepEqual(lintBlockText(docs), [], "the docs' example block passes the block lint");
+});
+
+// #15020 R20, R22, R23, R24: the rotation pages agree with each other and with fleet-roles.json.
+test("rotation pages: the example block's account is a key, ANCHOR-GONE has one instruction, SPAWNED has a deadline, the shepherd cap is the file's", () => {
+  const j = JSON.parse(read("tests/data/fleet-roles.json"));
+  const rotation = read(".claude/skills/dispatcher/references/rotation.md");
+  const routines = read(".claude/skills/dispatcher/references/routines.md");
+  const shepherd = read(".claude/skills/fleet/references/shepherd.md");
+  const ex = parseOrchestratorBlocks([rotation]).blocks.at(-1);
+  assert.ok(Object.hasOwn(j.accounts, ex.account), `rotation.md's example block says account: ${ex.account}, not a fleet-roles key`);
+  // R22: one instruction on ANCHOR-GONE. rotation.md step 3 is its home (one PushNotification after, never an ask);
+  // routines.md says the same and links there, where it said "no message to Bryce".
+  const count = (text, needle) => text.split(needle).length - 1;
+  const step3 = rotation.slice(rotation.indexOf("3. **Depth.**"), rotation.indexOf("4. **Successor.**"));
+  const home = step3.slice(step3.indexOf("On `ANCHOR-GONE`"), step3.indexOf("Only when the anchor AND its backup"));
+  const gone = routines.slice(routines.indexOf("`ANCHOR-GONE <id>`")).split("\n").slice(0, 3).join(" ").split(" Read each live worker")[0];
+  assert.deepEqual([home, gone].map((t) => [count(t, "one PushNotification"), count(t, "no message to Bryce")]), [[1, 0], [1, 0]]);
+  assert.equal(count(gone, "[rotation.md](rotation.md)"), 1, "routines.md links the home");
+  // R23: the wait for SPAWNED, its one retry through the backup, and the successor's block each carry a deadline.
+  const step4 = rotation.slice(rotation.indexOf("4. **Successor.**"), rotation.indexOf("5. **No message to Bryce**"));
+  const waits = step4.slice(step4.indexOf("Wait for `SPAWNED <title>`"), step4.indexOf("Without an anchor line"));
+  assert.deepEqual([...waits.matchAll(/(at most|wait|due within) (\d+) min/g)].map((m) => `${m[1]} ${m[2]}`), ["at most 10", "wait 10", "due within 15"]);
+  assert.equal(count(waits, "`--backup`"), 1);
+  assert.equal(count(waits, "`ANCHOR-GONE`"), 1, "no SPAWNED after both sends has a branch");
+  // R24: every start+<N>k the shepherd page states is the fleet-roles cap.
+  const caps = [...shepherd.matchAll(/start\+\d+k/g)].map((m) => m[0]);
+  assert.ok(caps.length >= 2);
+  assert.deepEqual([...new Set(caps)], [j.context.caps.shepherd]);
 });
 
 test("#13685 1: the Board pages come in one prefetch round; send orchestrator routes the same with a block on an older page", () => {
