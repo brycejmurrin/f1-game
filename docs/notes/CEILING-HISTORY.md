@@ -11,6 +11,16 @@ Fragment: `ratchets.d/cursor--give-back-red-retire-14990.json`.
 `(tree) assertPinsAll` 11641 → **11642** (+1). Deliberate raise past the absorb: same pin.
 `(tree) eagerCodeBytes` 4096558 → **4096552** (−6). Slack tightened on measured tree shrink (no new eager script bytes in this PR).
 Fragment: `ratchets.d/cursor--issue-14955-desktop-ui-4abc.json`.
+## 2026-12-25 — PR #<n> (cursor/career-planning-14948): #14948 career planning cap, PRESS mateRel, shared sponsor maths
+
+`(tree) eagerCodeBytes` 4096947 → **4096914** (−33). Lowered after sharing sponsor quote/end helpers and dropping the dead PRESS mateRel write (#14948).
+Fragment: `ratchets.d/cursor--career-planning-14948.json`.
+
+## 2026-12-25 — PR #15145 (cursor/career-planning-14948): #14948 factory note predicate for capped last season
+
+`(tree) eagerCodeBytes` 4096914 → **4097010** (+96). Deliberate raise past the absorb: exported `excludesFutureInventory()` so the factory hub note uses the same gate as `factory()` on a capped last season (#14948).
+Fragment: `ratchets.d/cursor--career-planning-14948.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
 
 `(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
