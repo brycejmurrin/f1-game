@@ -106,7 +106,7 @@ var GameAudio = (function () {
     overhead: "tv", heli: "tv", side: "tv", cinematic: "tv", low: "tv", trackside: "tv",
     rival: "tv", pitwall: "tv", drone: "tv", tv: "tv",
   });
-  let camMix = CAM_MIX.chase, camKind = "chase";
+  let camMix = CAM_MIX.chase, camKind = "chase", camFixed = false, passCents = 0;   // passCents: your car's Doppler past a fixed camera (RivalAudio, #15053)
 
   const { ENGINE_VOICES, TUNE_DEF, TUNE_RANGE, LAYER_DEF, SOUND_PROFILES } = GameAudioToneModel;
   let voice = ENGINE_VOICES["default"];
@@ -459,7 +459,8 @@ var GameAudio = (function () {
       engineOn: () => engineOn, sfxOk, now, lowPower, impactLevel: () => tune.impact,
       usingSamples: () => usingSamples, engBuf: () => engBuf, engLoop: () => engLoop,
       tune: () => tune, layers: () => layers, camMix: () => camMix, engineVoices: () => ENGINE_VOICES,
-      aimGain, aimGainRel, env, clamp01, baseRate, synthHz,
+      aimGain, aimGainRel, env, clamp01, baseRate, synthHz, snapParam, fixedCam: () => camFixed, coreCents: sampleDetuneCents, setPassCents: (c) => { passCents = c; },
+      coreOuts: (f, a) => { f(engGain, a); f(subOctGain, a); f(whineGain, a); f(harvGain, a); }, coreTones: (f) => { f(engA); f(engB); f(engC); f(subOctOsc); f(whineOsc); }, coreSample: () => engSrcIdle,
       setSpray: (n) => { sprayAhead = n; },
     };
     return _poolHost;
@@ -1855,7 +1856,7 @@ var GameAudio = (function () {
     if (!player || o.soundOn === false || o.step === false) return;
     const rev = revOf(player), a = _gridArg;   // one record rewritten in place (the _scrubArg pattern): this runs every countdown step
     a.wet = !!o.wet; a.energy = player.energy ?? 1; a.ersDeploy = player.ersDeploy ?? 0.5;
-    setEngine(rev, 0, false, 0, player.gear, a);
+    setEngine(rev, 0, false, 0, player.gear, a); { const p = ev(); if (p && p.gridPass) p.gridPass(player); }
   }
   const _gridArg = { slip: 1, ax: 0, onKerb: false, wet: false, tow: 0, deploy: 0, energy: 1, ersDeploy: 0.5 };
 
@@ -2089,7 +2090,7 @@ var GameAudio = (function () {
   // Unknown ids read as chase — the neutral mix.
   function setCameraMix(id) {
     camKind = CAM_KIND[id] || "chase";
-    camMix = CAM_MIX[camKind];
+    camMix = CAM_MIX[camKind]; camFixed = id === "trackside" || id === "pitwall";   // settles a PARKED car only: RivalAudio measures the rest
     applyVenue();
     return camKind;
   }
@@ -2188,7 +2189,7 @@ var GameAudio = (function () {
   function applyTuneNodes() {
     if (!ctx) return;
     const t = now();
-    if (engSrcIdle && engSrcIdle.detune) engSrcIdle.detune.setTargetAtTime(sampleDetuneCents(), t, 0.05);
+    if (engSrcIdle && engSrcIdle.detune) engSrcIdle.detune.setTargetAtTime(sampleDetuneCents() + passCents, t, 0.05);
 
     const subGain = engC && engC._apexSubGain;
     if (subGain) subGain.gain.setTargetAtTime(voice.subLvl * tune.sub, t, 0.05);

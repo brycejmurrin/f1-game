@@ -250,3 +250,296 @@ test("detach stops each voice now and cuts its chain: no fade or late stop that 
     assert.equal(v.gain.gain.targets, targetsBefore[i], "no gain ramp scheduled on a chain about to be cut");
   });
 });
+
+test("a car behind is duller than one ahead, and the cutoff is continuous as it draws level", () => {
+  const me = car({ s: 500 });
+  const rival = car({ s: 520, x: 3 });
+  const { collect, voices, RivalAudio } = boot([me, rival]);
+  const cutAt = (arc) => { rival.s = 500 + arc; collect(me); return voices()[0].filt.frequency.value; };
+  assert.ok(cutAt(-20) < cutAt(20) * 0.6, "muffled 20 m behind");
+  const { rearCutoff } = RivalAudio._test;
+  let prev = rearCutoff(2.5, -30);
+  for (let arc = -30; arc <= 30; arc += 0.1) {
+    const k = rearCutoff(2.5, arc);
+    assert.ok(k >= prev - 1e-9 && k - prev < 0.03, `step at ${arc}: ${prev} -> ${k}`);
+    prev = k;
+  }
+  assert.equal(rearCutoff(2.5, 0), 1, "level with you: nothing taken");
+  assert.equal(rearCutoff(0, 40), 1, "ahead: today's cutoff");
+  assert.equal(rearCutoff(0, -40), 0.5, "dead astern");
+});
+
+test("front and back follow an external camera, not the player's car", () => {
+  const basis = { external: true, x: 0, z: 0, fwdX: 1, fwdZ: 0, rightX: 0, rightZ: 1 };
+  const me = car({ s: 500 });
+  const rival = car({ s: 480, px: 20, pz: 0 });   // behind the car, in front of the lens
+  const { collect, voices } = boot([me, rival], basis);
+  const cut = () => { collect(me); return voices()[0].filt.frequency.value; };
+  const front = cut();
+  basis.fwdX = -1; basis.rightZ = -1;
+  assert.ok(cut() < front * 0.6);
+});
+
+// ── YOUR engine past a FIXED camera (#15053): the real engine.js and rivals.js over a recording AudioContext ──
+const FILES = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js",
+  "js/audio/kerb-rumble.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine-ctx.js",
+  "js/physics/consts.js", "js/audio/engine.js", "js/audio/rivals.js"];
+
+function recParam(v) {
+  return {
+    value: v, sets: 0, last: null,
+    setTargetAtTime(x) { this.value = x; this.sets++; this.last = "aim"; },
+    setValueAtTime(x) { this.value = x; this.sets++; this.last = "snap"; },
+    linearRampToValueAtTime(x) { this.value = x; }, exponentialRampToValueAtTime(x) { this.value = x; },
+    cancelScheduledValues() {},
+  };
+}
+
+function bootPlayer() {
+  const nodes = [], held = [];
+  const node = (kind) => {
+    const n = {
+      kind, to: new Set(), connect(t) { n.to.add(t); return t; }, disconnect(t) { if (t) n.to.delete(t); else n.to.clear(); },
+      start() {}, stop() {}, type: "", loop: false, buffer: null, curve: null, getFloatFrequencyData() {},
+      gain: recParam(1), frequency: recParam(440), detune: recParam(0), Q: recParam(1), playbackRate: recParam(1), pan: recParam(0),
+      threshold: recParam(0), knee: recParam(0), ratio: recParam(0), attack: recParam(0), release: recParam(0), offset: recParam(0),
+    };
+    nodes.push(n);
+    return n;
+  };
+  const ctx = { currentTime: 0, state: "running", sampleRate: 44100, destination: node("dest"), resume: () => Promise.resolve(), close() {},
+    createBuffer: (ch, len, sr) => ({ sampleRate: sr, length: len, duration: len / sr, numberOfChannels: ch, getChannelData: () => new Float32Array(len) }),
+    decodeAudioData(_ab, ok) {
+      const d = Float32Array.from({ length: 44100 * 4 }, (_, i) => Math.sin(i * 0.05));
+      ok({ sampleRate: 44100, length: d.length, duration: 4, numberOfChannels: 1, getChannelData: () => d });
+    } };
+  for (const k of ["Gain", "BiquadFilter", "Oscillator", "BufferSource", "StereoPanner", "DynamicsCompressor", "Analyser", "WaveShaper", "Convolver", "ConstantSource"]) {
+    ctx["create" + k] = () => node(k);
+  }
+  let yaw = 1e-6;
+  const basis = { external: false, valid: true, x: 0, z: 0, fwdX: 1, fwdZ: 0, rightX: 0, rightZ: 1 };
+  const sb = {
+    console, Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    document: { addEventListener() {}, hidden: false }, addEventListener() {}, removeEventListener() {}, navigator: {},
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, setTimeout: () => 1, clearTimeout() {},
+    AudioContext: function () { return ctx; }, fetch: () => new Promise((res) => { held.push(() => res({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) })); }),
+    GameCams: { getListenerBasis: () => basis },
+  };
+  sb.window = sb;
+  const v = vm.createContext(sb);
+  for (const f of FILES) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), v, { filename: absSrc(f) });
+  const { GameAudio: A, RivalAudio } = sb;
+  A.init();
+  A.startEngine();
+  const me = { s: 500, x: 0, px: 0, pz: 0, speed: 80, rpm: 12000 };
+  const field = RivalAudio.create({ track: { total: 5000 }, cars: [me] });
+  const built = nodes.length;
+  return {
+    A, basis, me, RivalAudio, nodes, ctx,
+    made: () => nodes.length - built,
+    pass: () => RivalAudio._test.playerPass(),
+    // The one panner added after the engine started, and the gain feeding it.
+    chain() {
+      const pan = nodes.slice(built).find((n) => n.kind === "StereoPanner");
+      return { pan, gain: pan && nodes.find((n) => n.to.has(pan)) };
+    },
+    tone: () => nodes.find((n) => n.kind === "Oscillator" && n.type === "square" && n.frequency.value > 40),
+    async landSamples() { for (const r of held.splice(0)) r(); for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); },
+    /** One frame: the car at (x, z), then what driveAudio() does. `yaw` stands in for a drawn frame's lens movement. */
+    frame(x, z = 0, drawn = true) {
+      if (drawn) basis.fwdZ = (yaw = -yaw);
+      me.px = x; me.pz = z; ctx.currentTime += 1 / 60;
+      A.setEngine(0.7, 0, false, 0.8, 6, {});
+      A.setRivals(field.collect(me));
+    },
+  };
+}
+const STEP = 80 / 60;
+const eye = (b, x, z) => Object.assign(b, { external: true, x, z });
+
+test("a fixed camera: pitch above 1 approaching, below 1 leaving, loudest abeam", () => {
+  const r = bootPlayer();
+  r.A.setCameraMix("trackside");
+  eye(r.basis, 0, 12);
+  const rows = [];
+  for (let x = -120; x <= 120; x += STEP) { r.frame(x); rows.push({ x, cents: r.tone().detune.value, ...r.pass() }); }
+  const live = rows.slice(1);
+  assert.ok(live.every((p) => p.on), "on from the second frame");
+  for (const p of live) {
+    if (p.x < -5) assert.ok(p.rate > 1 && p.cents > 0, `approaching at ${p.x}: ${p.rate}, ${p.cents}`);
+    if (p.x > 5) assert.ok(p.rate < 1 && p.cents < 0, `leaving at ${p.x}: ${p.rate}, ${p.cents}`);
+  }
+  const peak = live.reduce((a, b) => (b.gain > a.gain ? b : a));
+  assert.ok(Math.abs(peak.x) < 3, `loudest at ${peak.x}`);
+  assert.ok(peak.gain > live[0].gain * 3, "it swells");
+  assert.ok(peak.gain * r.A.cameraMix().engine < 1, "never above the chase level");
+  for (let i = 1; i < live.length; i++) assert.ok(Math.abs(live[i].rate - live[i - 1].rate) < 0.05, "no pitch step inside a pass");
+  assert.equal(r.chain().gain.gain.last, "aim", "ramped, not stepped, inside a pass");
+});
+
+test("the car crosses from one side of the picture to the other", () => {
+  const r = bootPlayer();
+  eye(r.basis, -20, 0);               // looking along +x; right is +z
+  for (let z = -40; z <= -30; z += STEP) r.frame(0, z);
+  assert.ok(r.chain().pan.pan.value < -0.4, "left");
+  for (let z = -30; z <= 40; z += STEP) r.frame(0, z);
+  assert.ok(r.chain().pan.pan.value > 0.4, "right");
+});
+
+test("a cut to another fixed camera holds one frame, then snaps gain, pan and pitch", () => {
+  const r = bootPlayer();
+  eye(r.basis, 0, 12);
+  let x = -30;
+  for (; x < 40; x += STEP) r.frame(x);
+  const { gain, pan } = r.chain(), was = gain.gain.value;
+  assert.ok(r.tone().detune.value < 0, "leaving the first camera");
+  eye(r.basis, 160, 12);
+  r.frame(x += STEP);
+  assert.equal(gain.gain.value, was, "held across the cut");
+  r.frame(x += STEP);
+  for (const p of [gain.gain, pan.pan, r.tone().detune]) assert.equal(p.last, "snap");
+  assert.equal(gain.gain.value, r.pass().gain);
+  assert.ok(r.tone().detune.value > 0, "approaching the second one");
+  const cuts = r.pass().cut;
+  for (let i = 0; i < 20; i++) r.frame(x += STEP);
+  assert.equal(r.pass().cut, cuts, "one snap per cut");
+  assert.equal(gain.gain.last, "aim", "then it glides again");
+});
+
+test("a replay seek snaps and never reads the jump as speed", () => {
+  const r = bootPlayer();
+  eye(r.basis, 0, 12);
+  for (let x = -60; x < -40; x += STEP) r.frame(x);
+  const held = r.pass().rate;
+  r.frame(100);
+  assert.equal(r.pass().rate, held);
+  r.frame(100 + STEP);
+  assert.ok(r.pass().rate < 1);
+  assert.equal(r.chain().gain.gain.last, "snap");
+});
+
+test("chase, cockpit and helmet: no node, no detune, the engine straight to its bus", () => {
+  for (const cam of ["chase", "cockpit", "helmet"]) {
+    const r = bootPlayer();
+    r.A.setCameraMix(cam);
+    for (let x = 0; x < 60; x += STEP) { r.basis.x = x - 6; r.frame(x); }
+    assert.equal(r.made(), 0, cam);
+    assert.equal(r.pass().on, false);
+    assert.equal(r.tone().detune.sets, 0, cam);
+  }
+});
+
+test("back to chase from a fixed camera restores the route, the pitch and the level", () => {
+  const r = bootPlayer();
+  const edges = () => r.nodes.map((n) => [...n.to].map((t) => r.nodes.indexOf(t)).sort((a, b) => a - b).join());
+  r.frame(0);
+  const before = edges();
+  eye(r.basis, 30, 12);
+  for (let x = 0; x < 20; x += STEP) r.frame(x);
+  assert.notDeepEqual(edges().slice(0, before.length), before, "precondition: rerouted");
+  r.basis.external = false;
+  r.frame(22);
+  assert.deepEqual(edges().slice(0, before.length), before);
+  assert.equal(r.tone().detune.value, 0);
+  assert.equal(r.tone().detune.last, "snap");
+});
+
+test("a following camera is not a fixed one, whatever its id", () => {
+  const r = bootPlayer();
+  r.A.setCameraMix("heli");
+  for (let x = 0; x < 60; x += STEP) { eye(r.basis, x - 20, 15); r.frame(x); }
+  assert.equal(r.pass().on, false);
+  assert.equal(r.made(), 0);
+  // TV: a fixed shot, then a following one under the same id.
+  for (let x = 60; x < 90; x += STEP) r.frame(x);
+  assert.equal(r.pass().on, true);
+  for (let x = 90; x < 100; x += STEP) { eye(r.basis, x - 20, 15); r.frame(x); }
+  assert.equal(r.pass().on, false);
+});
+
+test("a parked car: TRACKSIDE hears it from the post, a following camera is left alone", () => {
+  const r = bootPlayer();
+  eye(r.basis, 40, 12);
+  r.A.setCameraMix("heli");
+  for (let i = 0; i < 5; i++) r.A.setGridIdle(r.me, {});
+  assert.equal(r.pass().on, false, "heli on the grid");
+  r.A.setCameraMix("trackside");
+  for (let i = 0; i < 3; i++) r.A.setGridIdle(r.me, {});
+  assert.equal(r.pass().on, true);
+  assert.equal(r.pass().rate, 1, "standing still has no Doppler");
+  assert.ok(r.pass().gain < 1);
+});
+
+test("a following camera drawn on every 2nd or 6th call never reads as fixed", () => {
+  for (const every of [2, 6]) for (const skip of [false, true]) {
+    const r = bootPlayer();
+    for (let i = 0; i < 120; i++) {
+      const drawn = (i % every === 0) !== skip;
+      if (drawn) eye(r.basis, i * STEP - 20, 15);
+      r.frame(i * STEP, 0, drawn);
+    }
+    assert.equal(r.pass().cut, 0, `every ${every}, skip ${skip}`);
+    assert.equal(r.made(), 0);
+  }
+});
+
+test("a fixed camera at a capped draw rate still sweeps, and a pinned lens that never turns is found", () => {
+  const r = bootPlayer();
+  eye(r.basis, 0, 12);
+  for (let i = 0; i < 90; i++) r.frame(-60 + i * STEP, 0, i % 2 === 0);
+  assert.equal(r.pass().on, true);
+  assert.equal(r.pass().cut, 1);
+  const pinned = bootPlayer();
+  eye(pinned.basis, 0, 12);
+  for (let i = 0; i < 30; i++) pinned.frame(-60 + i * STEP, 0, false);
+  assert.equal(pinned.pass().on, true);
+});
+
+test("parked, TRACKSIDE to a following camera drops the pass", () => {
+  const r = bootPlayer();
+  r.A.setCameraMix("trackside");
+  eye(r.basis, 40, 12);
+  for (let i = 0; i < 4; i++) r.frame(0);
+  assert.equal(r.pass().on, true);
+  r.A.setCameraMix("heli");
+  eye(r.basis, -20, 15);
+  for (let i = 0; i < 4; i++) r.frame(0);
+  assert.equal(r.pass().on, false);
+});
+
+test("samples landing mid-pass: the new core joins the pass, and a tune change keeps its Doppler", async () => {
+  const r = bootPlayer();
+  eye(r.basis, 0, 12);
+  let x = -60;
+  for (let i = 0; i < 10; i++) r.frame(x += STEP);
+  assert.equal(r.A.debug().usingSamples, false, "precondition: synth");
+  await r.landSamples();
+  for (let i = 0; i < 4; i++) r.frame(x += STEP);
+  assert.equal(r.A.debug().usingSamples, true);
+  const pan = r.nodes.filter((n) => n.kind === "StereoPanner").pop();
+  const gain = r.nodes.find((n) => n.to.has(pan));
+  assert.equal(gain.gain.value > 0.3 && gain.gain.value < 1.6, true);
+  assert.equal(r.nodes.filter((n) => n.to.has(gain)).length, 4, "core, sub-octave, whine, harvest");
+  const cents = 1200 * Math.log2(r.pass().rate);
+  const base = r.A.probe.detuneCents() - cents;
+  assert.ok(cents > 50 && Math.abs(base) < 100, `cents ${cents}, base ${base}`);
+  r.A.setTune({ curve: 1.1 });
+  assert.ok(Math.abs(r.A.probe.detuneCents() - base - cents) < 3, "the slider did not wipe the Doppler");
+});
+
+test("two nodes for the whole race, one of them a panner, and none after an engine restart in chase", () => {
+  const r = bootPlayer();
+  for (let lap = 0; lap < 3; lap++) {
+    eye(r.basis, 0, 12);
+    for (let x = -40; x < 40; x += STEP) r.frame(x);
+    r.basis.external = false;
+    for (let x = 40; x < 60; x += STEP) r.frame(x);
+  }
+  assert.equal(r.made(), 2);
+  assert.equal(r.nodes.slice(-2).filter((n) => n.kind === "StereoPanner").length, 1);
+  r.A.stopEngine();
+  r.A.startEngine();
+  const after = r.nodes.length;
+  r.frame(62); r.frame(64);
+  assert.equal(r.nodes.length, after);
+});
