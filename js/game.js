@@ -5710,8 +5710,8 @@ function updateCarLongitudinal(c, dt, S) {
     if (c.launchOn && AiStart.launchDone(raceT - launchT0, c.launch)) { c.launchOn = false; c.calmUntil = launchT0 + AiStart.startCalmS(); }
     const engine = ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : launch) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult;
     let deployDt = dt;
-    if ((S.revLimited || accelCeil === S.trafCap) && deploy > 0) {
-      // The gearbox (or an AI car's traffic cap) clips powered speed before grade and surface drag. Fill the headroom
+    if (S.revLimited && deploy > 0) {
+      // The gearbox clips powered speed before grade and surface drag. Fill the headroom
       // with the engine first, then bill and deliver only the electric thrust that fits.
       const thrustStep = deploy * surfaceMu * dt;
       const share = state === "race" && thrustStep > 0 ? clamp((accelCeil - (c.speed + engine * surfaceMu * dt)) / thrustStep, 0, 1) : 0;
