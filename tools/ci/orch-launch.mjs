@@ -3,7 +3,8 @@
 // @doc Launch/archive/notifications: `prep` writes args, `archive` lists session ids, `digest` one line each.
 // @skill dispatcher
 //
-//   node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <list_sessions.json> [--ask "<Bryce's words>"] [--dir <d>]
+//   node tools/ci/orch-launch.mjs prep [--issue <n>]… [--spec <spec.json>]… --admit <N> --sessions <list_sessions.json> [--sessions <page>…]
+//                                      [--ask "<Bryce's words>"] [--account <key>] [--dir <d>]
 //   node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…] [--handbacks <ledger>] [--github <facts.json>]
 //                                         [--blocks <comments>] [--keep <session_…>]…
 //   node tools/ci/orch-launch.mjs digest <saved result>… [--kind launch|archive|notif]
@@ -34,7 +35,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { fleetRole, isArchived, normalizeSessionBucket, anchorIds, blockTexts, routableBlocks } from "./lib/roles.mjs";
+import { fleetRole, isArchived, normalizeSessionBucket, anchorIds, blockTexts, routableBlocks, newestBlock, blockScope, scopeBlocks } from "./lib/roles.mjs";
+import { ownerKey, sameOwner } from "./lib/write-guard.mjs";
 import { fetchBoardTexts } from "./brief.mjs";
 import { extractPage } from "./session-transcript.mjs";
 import { api, fetchPr } from "./ci-watch.mjs";
@@ -148,11 +150,15 @@ export function pathsFromOwnedLine(text) {
 
 const BRIEF = path.join(path.dirname(fileURLToPath(import.meta.url)), "brief.mjs");
 const WIDTH = 110;
-const USAGE = "usage: node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <file> [--ask \"<words>\"] [--dir <d>]\n" +
+const USAGE = "usage: node tools/ci/orch-launch.mjs prep [--issue <n>]… [--spec <spec.json>]… --admit <N> --sessions <file> [--sessions <page>…] [--ask \"<words>\"] [--account <key>] [--dir <d>]\n" +
   "       node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…] [--handbacks <ledger>] [--github <facts.json>]\n" +
   "                                             [--blocks <comments>] [--keep <session_…>]…\n" +
   "       node tools/ci/orch-launch.mjs digest <saved result>… [--kind launch|archive|notif]\n" +
-  "  prep     brief.mjs launch per issue; writes <dir>/issue-<n>.json (create_session args, as is); one PREP or REFUSED line each;\n" +
+  "  prep     brief.mjs launch per issue or hand-written spec (a TASK, CONTINUE PR or DEPLOY-RED); writes <dir>/issue-<n>.json or\n" +
+  "           <dir>/<tag>.json (task-<slug>, pr-<n>, deploy-red-<run>): create_session args, as is; one PREP or REFUSED line each,\n" +
+  "           brief.mjs's note:/warning: lines as NOTE / WARN; args with no environment_id are REFUSED, never written;\n" +
+  "           several --sessions pages are merged into <dir>/sessions.json for the dup check; --account names the launching\n" +
+  "           account; refuses (seat-refused) when the Board's newest ```orchestrator block names another session;\n" +
   "           OWNED widened by the registration files a NEW tool/test needs (+REG, REG-MISSING, REG-PROTECTED; owned-registration.mjs)\n" +
   "  archive  one ARCHIVE line of finished session ids from the saved list_sessions pages (the orchestrator hands that\n" +
   "           list to the subagent; it never calls archive_session itself). Finished: the tag's PR merged, closed, or ready +\n" +
@@ -162,7 +168,7 @@ const USAGE = "usage: node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n
   "           never an orchestrator anchor or its backup (D-081: the Board's blocks, or --blocks <saved #1780\n" +
   "           comments>) nor a --keep id\n" +
   "  digest   a saved create_session / archive_session / ReadNotifications result → one line each (kind from --kind, else the\n" +
-  "           file name: issue-<n>.result.* is a launch, archive-*.* an archive, notif-*.* notifications; else sniffed)\n" +
+  "           file name: issue-<n> / task-<slug> / pr-<n> / deploy-red-<run> .result.* is a launch, archive-*.* an archive, notif-*.* notifications; else sniffed)\n" +
   `  --dir    default ${DEFAULT_DIR} (prep writes there; archive names it in the next line)\n` +
   "exit: 0 ok, 2 usage, 3 a refused issue or an unreadable result";
 
@@ -174,22 +180,49 @@ export function clip(s, w = WIDTH) {
   return t.length > w ? `${t.slice(0, w - 1)}…` : t;
 }
 
-/** The `CREATE_SESSION: {…}` args from `brief.mjs launch` output, or { error } with its `= brief` verdict line. Pure. */
+/** The `CREATE_SESSION: {…}` args from `brief.mjs launch` output, or { error } with its `= brief` verdict line; either
+ *  way `notes`, the `note:` / `warning:` lines brief.mjs printed outside the brief (#15018 R12: prep dropped them). Pure. */
 export function parseLaunch(stdout) {
   const lines = String(stdout || "").split("\n");
-  const cs = lines.find((l) => l.startsWith("CREATE_SESSION: "));
-  if (cs) {
-    try { return { args: JSON.parse(cs.slice("CREATE_SESSION: ".length)) }; } catch (e) { return { error: `CREATE_SESSION unparsable: ${e.message}` }; }
+  const ci = lines.findIndex((l) => l.startsWith("CREATE_SESSION: "));
+  // The rendered brief (from its header line to CREATE_SESSION) is sent text, never a tool note.
+  const bi = ci < 0 ? -1 : lines.findIndex((l) => l.startsWith("This message is your launch brief"));
+  const notes = [];
+  lines.forEach((l, i) => {
+    if (bi >= 0 && i >= bi && i < ci) return;
+    const m = /^(note|warning): (.+)$/.exec(l);
+    if (m) notes.push({ kind: m[1] === "note" ? "NOTE" : "WARN", text: clip(m[2], 200) });
+  });
+  if (ci >= 0) {
+    try { return { args: JSON.parse(lines[ci].slice("CREATE_SESSION: ".length)), notes }; } catch (e) { return { error: `CREATE_SESSION unparsable: ${e.message}`, notes }; }
   }
   const verdict = [...lines].reverse().find((l) => l.startsWith("= brief")) || lines.filter(Boolean).pop() || "no output";
-  return { error: clip(verdict, 160) };
+  return { error: clip(verdict, 160), notes };
 }
 
-/** The PREP line for written args. Pure. */
+/** The PREP line for written args. `n` is an issue number (printed `#n`) or a spec's unit name (`task-<slug>`). Pure. */
 export function prepLine(n, file, args) {
   const model = args.model || "inherited";
   const env = args.environment_id ? args.environment_id.slice(0, 14) : "env?";
-  return `PREP #${n} ${file} ${env} model=${model} prompt=${String(args.prompt || "").length}c — ${clip(args.title, 70)}`;
+  return `PREP ${/^\d+$/.test(String(n)) ? `#${n}` : n} ${file} ${env} model=${model} prompt=${String(args.prompt || "").length}c — ${clip(args.title, 70)}`;
+}
+
+/** The result-file stem of a launch that is not an issue's: its session tag without `apex:` (`task-<slug>`, `pr-<n>`,
+ *  `deploy-red-<run>`), else `spec-<the spec file's base name>`. Pure. */
+export function unitName(args, specFile) {
+  const tag = String(args?.tags?.[0] || "").replace(/^apex:/, "");
+  if (/^[A-Za-z0-9][\w.-]{0,80}$/.test(tag)) return tag;
+  return `spec-${path.basename(String(specFile || "spec"), ".json").replace(/[^\w.-]+/g, "-")}`;
+}
+
+/** #15018 R4: the refusal for a `prep` run by a session that does not hold the seat, else null. `self` is this
+ *  session's id (empty off a cloud session: nothing to compare); the seat is the newest Claude ```orchestrator block of
+ *  the scope's account. A Board with no block refuses nothing. Pure. */
+export function seatRefusal(self, texts, authors = null, scope = null) {
+  if (!self) return null;
+  const newest = newestBlock(scopeBlocks(routableBlocks(texts, { authors }).blocks, scope));
+  if (!newest?.session || sameOwner(newest.session, self)) return null;
+  return `= orch-launch prep seat-refused — the newest \`\`\`orchestrator block names ${newest.session}, not this session (${ownerKey(self)}): post your block (dispatcher rotation.md §Orchestrator rotation; Bryce's /seat) before the first launch, or message that session`;
 }
 
 /** Walk parsed JSON for the first value under any of `keys` (depth-first, objects then arrays). Pure. */
@@ -222,7 +255,8 @@ export function sessionFields(text) {
 export function sessionLine(kind, text, issue) {
   const f = sessionFields(text);
   if (!f.session) return { line: `${kind === "archive" ? "ARCHIVE" : "LAUNCH"}-UNREAD ${issue ? `#${issue} ` : ""}— ${clip(text, 80) || "empty result"}`, ok: false };
-  const head = kind === "archive" ? "ARCHIVED" : `LAUNCHED${issue ? ` #${issue}` : ""}`;
+  const ref = issue ? (/^\d+$/.test(String(issue)) ? `#${issue}` : issue) : "";
+  const head = kind === "archive" ? "ARCHIVED" : `LAUNCHED${ref ? ` ${ref}` : ""}`;
   return { line: `${head} ${f.session} ${f.status}${f.title ? ` — ${clip(f.title, 70)}` : ""}`, ok: true };
 }
 
@@ -285,11 +319,15 @@ export function notifLines(text) {
   return { lines: out, noise, remaining: rem == null ? null : Number(rem) };
 }
 
+/** A saved create_session result, named for its unit (#15018 R14: only issue-<n> was known, so a TASK's result was
+ *  sniffed, and a record holding `"archived": false` read as an archive). Group 1 is the unit. */
+const LAUNCH_RESULT = /^(issue-\d+|task-[\w.-]+|pr-\d+|deploy-red-[\w.-]+|spec-[\w.-]+)\.result\b/;
+
 /** The digest kind for a file: --kind, else its name, else sniffed from the text. Pure. */
 export function kindOf(file, text, forced) {
   if (forced) return forced;
   const base = path.basename(file);
-  if (/^issue-\d+\.result/.test(base) || /^launch-/.test(base)) return "launch";
+  if (LAUNCH_RESULT.test(base) || /^launch-/.test(base)) return "launch";
   if (/^archive-/.test(base)) return "archive";
   if (/^notif/.test(base)) return "notif";
   if (/remain|notification/i.test(text) && !SESSION_RE.test(String(text).slice(0, 200))) return "notif";
@@ -525,33 +563,66 @@ export function widenOwned(n, prompt, reg = registrationPaths) {
   return { prompt: text.slice(0, m.index) + line + text.slice(m.index + m[0].length), lines };
 }
 
-function prep(argv, { log, run, write, mkdir, registration = registrationPaths }) {
-  const issues = [], rest = [];
-  let dir = DEFAULT_DIR, admit = null, sessions = null, ask = null;
+function prep(argv, { log, run, read, write, mkdir, board, self = () => "", scope = () => null, registration = registrationPaths }) {
+  const issues = [], specs = [], sessions = [], rest = [];
+  let dir = DEFAULT_DIR, admit = null, ask = null, account = null;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = argv[i + 1];
     if (a === "--issue") { String(v || "").split(",").forEach((x) => { const n = x.trim().replace(/^#/, ""); if (n) issues.push(n); }); i++; }
+    else if (a === "--spec") { specs.push(v); i++; }
     else if (a === "--dir") { dir = v; i++; }
     else if (a === "--admit") { admit = v; i++; }
-    else if (a === "--sessions") { sessions = v; i++; }
+    else if (a === "--sessions") { sessions.push(v); i++; }
     else if (a === "--ask") { ask = v; i++; }
+    else if (a === "--account") { account = v; i++; }
     else rest.push(a);
   }
-  if (!issues.length || issues.some((n) => !/^[1-9]\d*$/.test(n)) || admit == null || !sessions || !dir || rest.length) { log(USAGE); return 2; }
+  const bare = (v) => !v || String(v).startsWith("--");
+  if ((!issues.length && !specs.length) || issues.some((n) => !/^[1-9]\d*$/.test(n)) || specs.some(bare) || admit == null || !sessions.length || sessions.some(bare) ||
+    (account != null && bare(account)) || !dir || rest.length) { log(USAGE); return 2; }
+  // R4: only the session the Board's newest block names launches; a chat-started orchestrator posts its block first.
+  const me = self();
+  if (me) {
+    let b = null;
+    try { b = board(); } catch (e) { b = { error: e.message }; }
+    if (!b || b.error) log(`WARN seat unread (${clip(b?.error || "no Board read", 80)}): the newest-block check was skipped; read \`node tools/ci/brief.mjs orchestrator\` before launching`);
+    else {
+      const no = seatRefusal(me, b.texts, b.authors, scope(account || ""));
+      if (no) { log(no); return 3; }
+    }
+  }
   mkdir(dir);
+  // R13: every saved list_sessions page reaches brief.mjs's dup check (its --sessions reads one file).
+  let sessionsFile = sessions[0];
+  if (sessions.length > 1) {
+    const rows = [];
+    let unread = 0;
+    for (const f of sessions) {
+      try { rows.push(...sessionRows(read(f))); } catch (e) { unread++; log(`UNREAD ${f} — ${clip(e.message, 80)}`); }
+    }
+    if (unread) { log(`= orch-launch prep 0 ready — ${unread} of ${sessions.length} sessions page(s) unread: the dup check needs every page; nothing was rendered`); return 3; }
+    sessionsFile = path.join(dir, "sessions.json");
+    write(sessionsFile, `${JSON.stringify(rows)}\n`);
+  }
+  const units = [...issues.map((n) => ({ ref: `#${n}`, n, from: ["--issue", n] })), ...specs.map((f) => ({ ref: f, from: ["--spec", f] }))];
   let refused = 0;
-  for (const n of issues) {
-    const args = ["launch", "--issue", n, "--admit", String(admit), "--sessions", sessions, ...(ask ? ["--ask", ask] : [])];
+  for (const u of units) {
+    const args = ["launch", ...u.from, "--admit", String(admit), "--sessions", sessionsFile, ...(ask ? ["--ask", ask] : []), ...(account ? ["--account", account] : [])];
     const r = parseLaunch(run(args));
-    if (r.error) { refused++; log(`REFUSED #${n} ${r.error}`); continue; }
-    const w = widenOwned(n, r.args.prompt, registration);
+    const unit = u.n || (r.args ? unitName(r.args, u.from[1]) : null), ref = u.n ? u.ref : unit || u.ref;
+    r.notes.forEach((x) => log(`${x.kind} ${ref} ${x.text}`));
+    if (r.error) { refused++; log(`REFUSED ${ref} ${r.error}`); continue; }
+    // R12: create_session without environment_id inherits the caller's environment: the orchestrator's, never the role's.
+    if (!r.args.environment_id) { refused++; log(`REFUSED ${ref} no environment_id in the CREATE_SESSION args (the fleet role's environment did not resolve${account ? ` for --account ${account}` : ": name the account with --account <key>"}); nothing written`); continue; }
+    const w = widenOwned(unit, r.args.prompt, registration);
     w.lines.forEach((l) => log(l));
     if (r.args.prompt != null) r.args.prompt = w.prompt;
-    const file = path.join(dir, `issue-${n}.json`);
+    const file = path.join(dir, `${u.n ? `issue-${u.n}` : unit}.json`);
     write(file, `${JSON.stringify(r.args, null, 2)}\n`);
-    log(prepLine(n, file, r.args));
+    log(prepLine(unit, file, r.args));
   }
-  log(`= orch-launch prep ${issues.length - refused} ready, ${refused} refused — next: ONE subagent passes each ${dir}/issue-<n>.json to create_session as is, saves each result to ${dir}/issue-<n>.result.txt, returns \`node tools/ci/orch-launch.mjs digest ${dir}/issue-*.result.txt\` only`);
+  const stem = specs.length ? "<unit>" : "issue-<n>", glob = specs.length ? "*" : "issue-*";
+  log(`= orch-launch prep ${units.length - refused} ready, ${refused} refused — next: ONE subagent passes each ${dir}/${stem}.json to create_session as is, saves each result to ${dir}/${stem}.result.txt, returns \`node tools/ci/orch-launch.mjs digest ${dir}/${glob}.result.txt\` only`);
   return refused ? 3 : 0;
 }
 
@@ -576,8 +647,9 @@ function digest(argv, { log, read }) {
       tally.notif += r.lines.length; tally.noise += r.noise;
       if (r.remaining != null) remaining = r.remaining;
     } else {
-      const issue = (path.basename(f).match(/^issue-(\d+)\./) || [])[1];
-      const r = sessionLine(kind, text, issue);
+      const base = path.basename(f);
+      const issue = (base.match(/^issue-(\d+)\./) || [])[1];
+      const r = sessionLine(kind, text, issue || (kind === "launch" ? (base.match(LAUNCH_RESULT) || [])[1] : undefined));
       log(r.line);
       if (r.ok) tally[kind]++; else tally.unread++;
     }
@@ -595,6 +667,8 @@ export function main(argv, deps = {}) {
     write: (f, t) => fs.writeFileSync(f, t),
     mkdir: (dir) => fs.mkdirSync(dir, { recursive: true }),
     board: () => fetchBoardTexts(),
+    self: () => process.env.CLAUDE_CODE_REMOTE_SESSION_ID || "",
+    scope: (account) => blockScope({ account }),
     run: (args) => { const r = spawnSync(process.execPath, [BRIEF, ...args], { encoding: "utf8", maxBuffer: 16 << 20 }); return `${r.stdout || ""}\n${r.stderr || ""}`; },
     ...deps,
   };

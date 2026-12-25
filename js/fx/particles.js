@@ -300,7 +300,7 @@ const Particles = (function () {
   // rain streaks, and on the mobile tier everything is shorter-lived and
   // smaller — the one alpha effect big enough to cost real overdraw.
   function spray(x, y, z, bvx, bvz, strength, count) {
-    const m = mul(); if (m <= 0) return;
+    const m = mul(); if (m <= 0 || rainSnow()) return;   // no water plume in snow
     const lifeK = _mobile ? 0.7 : 1, sizeK = _mobile ? 0.8 : 1, s1 = Math.min(strength, 1.35), s0 = Math.min(strength, 1);
     _spawnSpr = 1;
     for (let n = nOf((count === undefined ? 1 : count) * Math.min(m, 2) / shedDiv()); n > 0 && _n < MAX * 0.75; n--) {
@@ -426,7 +426,7 @@ const Particles = (function () {
   // Soft world-space quads share the existing depth-tested alpha draw with local rain.
   function rainCurtain(track, weather, eye, fog) {
     const { cell, t } = weather.arc;
-    if (!track || !cell || t >= cell.life || !eye || !fog || !MAX) return;
+    if (!track || !cell || t >= cell.life || !eye || !fog || !MAX || rainSnow()) return;   // no distant RAIN while it snows
     const centre = cell.c0 * cell.total + cell.v * t;
     const span = 2 * cell.h * track.total / CURTAIN_SAMPLES;
     const halfWidth = Math.min(260, Math.max(75, span * 0.9));
@@ -601,6 +601,8 @@ const Particles = (function () {
   const RAIN_H = RAIN_DOWN + RAIN_UP;
   const RAIN_EXPO = 0.022;                             // s — the "shutter" that turns apparent velocity into streak length
   const RAIN_COL = [0.69, 0.78, 0.91];                 // the overlay's #afc8e8
+  const SNOW_COL = [0.95, 0.97, 1];                    // flakes (js/fx/snow.js K.FLAKES arms _rainSnow)
+  let _rainSnow = false;
   let _rainOn = false, _rainN = 0, _rainLastShown = 0;
   let _rainFed = false;                                // rainUpdate ran since the last draw()
   let _rox = null, _roy = null, _roz = null;          // offset from the eye (m)
@@ -624,6 +626,7 @@ const Particles = (function () {
     if (!on) _rainEyeOk = false;
   }
   function rainActive() { return _rainN > 0; }
+  const rainSnow = () => _rainSnow && _rainOn;         // the field is showing flakes (js/fx/snow.js re-arms when not)
   // The storm scale the NEXT rainSeed uses ({count, speed, len, alpha}; null or
   // all-1 = RAIN). Set by the weather path before it reseeds.
   let _rainK = null;
@@ -697,6 +700,7 @@ const Particles = (function () {
     }
     _rainN = count;
     _rainAmount = 1;
+    _rainSnow = !!(hk && hk.snow);
     _rainDrizzle = !!drizzle; _rainSpeedScale = drizzle ? dzSpeed : 1; _rainLenScale = drizzle ? dzLen : 1;
     for (let i = 0; i < count; i++) {
       _rainScatter(i);
@@ -781,6 +785,7 @@ const Particles = (function () {
     for (let i = 0; i < shown; i++) {
       const s = _rspd[i] * _rainSpeedScale * dt;
       let x = _rox[i] + s * _windX - mx, y = _roy[i] - s - my, z = _roz[i] + s * _windZ - mz;
+      if (_rainSnow) { x += Math.sin(y * 1.7 + i) * 0.5 * dt; z += Math.cos(y * 1.3 + i * 1.7) * 0.5 * dt; }   // flakes swirl
       if (y < -RAIN_DOWN) { x = rnd(RAIN_R); z = rnd(RAIN_R); }
       y = ((y + RAIN_DOWN) % RAIN_H + RAIN_H) % RAIN_H - RAIN_DOWN;
       x = ((x + RAIN_R) % (2 * RAIN_R) + 2 * RAIN_R) % (2 * RAIN_R) - RAIN_R;
@@ -812,7 +817,7 @@ const Particles = (function () {
     const cvx = _camVel[0] * shearW, cvy = _camVel[1] * shearW, cvz = _camVel[2] * shearW;
     const camSpeed = len3(_camVel[0], _camVel[1], _camVel[2]) * shearL;
     const ex = _rainEye[0], ey = _rainEye[1], ez = _rainEye[2];
-    const cr = RAIN_COL[0], cg = RAIN_COL[1], cb = RAIN_COL[2];
+    const col = _rainSnow ? SNOW_COL : RAIN_COL, cr = col[0], cg = col[1], cb = col[2];
     const shown = _rainLastShown;
     for (let i = 0; i < shown; i++) {
       const s = _rspd[i] * _rainSpeedScale;
@@ -831,6 +836,7 @@ const Particles = (function () {
       const halfLen = Math.min(3.0, 0.5 * RAIN_EXPO * hiK * _rlen[i] * _rainLenScale * (s + camSpeed));
       const halfW = (0.014 + dist * 0.0022) * hiW;               // ~1 px floor at distance (62° fov, 1080p: 1 px ≈ 0.0011 m per m)
       const a = _ralpha[i] * alphaMul * _clamp01((dist - 0.4) / 1.6);   // fade the drops right at the lens
+      const hw = _rainSnow ? halfW * 1.3 : halfW, hl = _rainSnow ? Math.max(halfLen, hw) : halfLen;   // a parked flake is round
       if (a <= 0.004) continue;
       // TypedArray OOB stores are silent no-ops — refuse rather than corrupt.
       if (p + FLOATS_PER > out.length) break;
@@ -838,9 +844,9 @@ const Particles = (function () {
       for (let v = 0; v < 12; v += 2) {
         const kx = _CORNERS[v], ky = _CORNERS[v + 1];
         out[p++] = kx; out[p++] = ky;
-        out[p++] = cx + dx * halfLen * ky + rx * halfW * kx;
-        out[p++] = cy + dy * halfLen * ky + ry * halfW * kx;
-        out[p++] = cz + dz * halfLen * ky + rz * halfW * kx;
+        out[p++] = cx + dx * hl * ky + rx * hw * kx;
+        out[p++] = cy + dy * hl * ky + ry * hw * kx;
+        out[p++] = cz + dz * hl * ky + rz * hw * kx;
         out[p++] = cr; out[p++] = cg; out[p++] = cb;
         out[p++] = 0; out[p++] = a;                            // size 0: the shader adds nothing to the expanded corner
       }
@@ -913,7 +919,7 @@ const Particles = (function () {
   }
 
   return { init, clear, count, capacity, update, draw, armPrime, tyreSmoke, sparks, scrape, kickup, gravel, spray, sprayStr, sprayRate, sprayAdmit, sprayCars,
-           flare, flareCount, rainCurtain, rainShow, rainSeed, rainUpdate, rainActive, rainIntensity, stats, resetStats,
+           flare, flareCount, rainCurtain, rainShow, rainSeed, rainUpdate, rainActive, rainSnow, rainIntensity, stats, resetStats,
            confetti, champagne, firework, celebratePlan };
 })();
 Object.freeze(Particles);

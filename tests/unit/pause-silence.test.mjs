@@ -25,8 +25,35 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
+
+/** wall-clamp.test.mjs-style load for #15033 street-strike haptics (constant ±5 m walls). */
+let _pauseWallClamp = null;
+function pauseWallClamp() {
+  if (_pauseWallClamp) return _pauseWallClamp;
+  const ctx = vm.createContext({ PhysicsConsts, Math, JSON, Object, Array, Number, isNaN, isFinite, console });
+  ctx.window = ctx;
+  seedLog(ctx);
+  ctx.DebrisWorld = { active: () => false, wallImpact: () => {}, promoteBarrier: () => {} };
+  ctx.TrackPit = { EXIT_WALL_W: 0.35 };
+  ctx.GameAudio = { collision: () => {}, fieldContact: () => {} };
+  ctx.Teams = { LIST: [{ id: "mercedes" }, { id: "ferrari" }, { id: "mclaren" }, { id: "haas" }] };
+  ctx.Input = { vibrate: () => {}, rumble: () => {} };
+  ctx.Tracks = {
+    wallAt() { return 5; },
+    sample(_track, _s, smp) { smp.t[0] = 0; smp.t[1] = 0; smp.t[2] = 1; smp.r[0] = 1; smp.r[1] = 0; smp.r[2] = 0; },
+    postLimits() {},
+  };
+  for (const f of ["js/core/mat4.js", "js/physics/contact-geometry.js", "js/physics/wall-end-face.js", "js/physics/wall-clamp.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  _pauseWallClamp = { ctx, WallClamp: vm.runInContext("WallClamp", ctx) };
+  return _pauseWallClamp;
+}
 const unrefTimeout = (fn, ms, ...a) => { const t = setTimeout(fn, ms, ...a); t.unref?.(); return t; };
 const flush = async () => {
   await new Promise((r) => setImmediate(r));
@@ -433,6 +460,92 @@ test("a VS FRIEND race under the pause card makes no kerb or contact haptics; so
       assert.equal(G.paused, true);
       assert.deepEqual(kerb(), { vibrate: 0, kerb: 0, handles: 0 }, `paused, sound ${on}: no kerb haptics`);
       assert.deepEqual(contact(), { vibrate: 0, kerb: 0, handles: 0 }, `paused, sound ${on}: no contact haptics`);
+      G.cmd.pause(false, "test"); feels(`after RESUME, sound ${on}`);
+    }
+  } finally { g.close(); }
+});
+
+// #15033: wall-clamp handles, lock-up brake rumble, and rear-slide throttle haptics.
+test("a VS FRIEND race under the pause card makes no wall, lock-up or rear-slide haptics; sound off still does", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monaco", storage: {} });
+  try {
+    const G = g.G, A = g.apex, I = g.sandbox.Input, P = () => G.player;
+    await g.race("monaco");
+    A.headless(true); A.go(); A.rivals([]);
+    G.netPlay.active = () => true;
+    const felt = { vibrate: 0, brake: 0, throttle: 0, handles: 0 };
+    I.vibrate = () => { felt.vibrate++; };
+    I.rumble = (_mag, _ms, ch) => { if (ch in felt) felt[ch]++; };
+    const clear = () => { for (const k in felt) felt[k] = 0; };
+    const three = () => ({ brake: felt.brake, throttle: felt.throttle, handles: felt.handles });
+    const step = (n = 1, inp = { steer: 0.75, throttle: true, brake: false }) => A.act(inp, 1 / 60, n);
+    const lockup = () => {
+      clear(); A.jump(0, 55, 0); P().brakeBias = 0.6; P().lockHapT = 0;
+      for (let i = 0; i < 120 && (P().wheelLock || 0) <= 0.25; i++) step(1, { steer: 0, throttle: false, brake: true });
+      for (let i = 0; i < 25; i++) step(1, { steer: 0, throttle: false, brake: true });
+      return { ...three(), vibrate: felt.vibrate, wheelLock: P().wheelLock || 0 };
+    };
+  // Rear throttle-channel cue: player-forces.test.mjs rear row, through the live G façade (#15033).
+    const rearSlide = () => {
+      clear();
+      const PF = g.sandbox.PlayerForces, TM = g.sandbox.TyreModel, PC = g.sandbox.PhysicsConsts;
+      const DT = 1 / 60, TUNE = { PLAYER_GRIP: 1.15, FRONT_GRIP: 0.94, DRIFT: 0, YAW_INERTIA: 0.58, YAW_DAMP: 1, STEER_EXPO: 2.4 };
+      const tyres = TM.create({ raceTyreWear: "off", store: { get: () => "off", set() {} } });
+      const car = {
+        human: true, isPlayer: true, speed: 40, axEstSm: 0, aeroX: 0, wake: 0, vLat: 9.8, yawRateCur: 0, head: 0,
+        brakeStab: 1, rearUtil: 0, brakeBias: 0.56, rollBalance: 0.5, lateralAccel: 0, offroad: false, tread: 0, flatSpot: 0,
+      };
+      PF.create(G).step(car, {
+        dt: DT, driverDelta: 0.16, assistDelta: 0, lineDelta: 0, onThrottle: false, throttleLvl: 0, gearMult: 1, deploy: 0,
+        braking: false, surfaceMu: 1, kerbGrip: 1, bankMu: 1, modsCornering: 1, loadF: PC.FRONT_WEIGHT,
+        loadR: 1 - PC.FRONT_WEIGHT, vertLoad: 0, af: 3.2 * (1 - PC.FRONT_WEIGHT), ar: 3.2 * PC.FRONT_WEIGHT, sp: 1, steer: 0.5,
+        weatherGrip: 1, aeroDf: 0.65 / PC.DOWNFORCE, dirtyMul: 1, coastCut: 0, vTopNow: 72, tyres, tune: TUNE,
+      });
+      return { ...three(), vibrate: felt.vibrate };
+    };
+    const wallStreet = () => {
+      clear();
+      const { ctx, WallClamp } = pauseWallClamp();
+      ctx.Input.vibrate = () => { felt.vibrate++; };
+      ctx.Input.rumble = (_mag, _ms, ch) => { if (ch in felt) felt[ch]++; };
+      const car = {
+        s: 10, x: 8, human: true, isPlayer: true, speed: 40, vLat: 0, head: -0.4,
+        wasOnWall: false, wallT: 0, wallHits: 0, collideT: 0, px: 0, pz: 0,
+      };
+      const smp = { t: [0, 0, 1], r: [1, 0, 0] };
+      WallClamp.apply(car, {
+        track: { total: 1000, n: 100, hw: new Float64Array(100).fill(5), pit: null, posts: null, street: true },
+        dt: 1 / 60, steer: 0, postLim: { r: 99, l: 99, minOut: 0, side: 0 }, smp,
+        wrapS: (s) => ((s % 1000) + 1000) % 1000,
+        worldFromTrack: (s, x) => ({ x: s * 0.01 + x, z: s }),
+        soundOn: G.soundOn, paused: G.paused, incidentSim: { notifyWall: () => {} }, addShake: () => {},
+      });
+      assert.ok(car.wasOnWall, "precondition: street barrier strike");
+      return { ...three(), vibrate: felt.vibrate };
+    };
+    const wallRace = () => {
+      clear(); A.jump(0, 45, 0); P().collideT = 0; P().wasOnWall = false;
+      for (let i = 0; i < 30; i++) step(1, { steer: 1, throttle: true, brake: false });
+      assert.ok(P().wasOnWall, "precondition: race-step wall strike");
+      return { ...three(), vibrate: felt.vibrate };
+    };
+    const feels = (when) => {
+      const l = lockup(); assert.ok(l.brake > 0, `${when}, lock-up is felt: ${JSON.stringify(l)}`);
+      const r = rearSlide(); assert.ok(r.throttle > 0 && r.vibrate > 0, `${when}, rear slide is felt: ${JSON.stringify(r)}`);
+      const wRace = wallRace(); assert.ok(wRace.handles > 0 && wRace.vibrate > 0, `${when}, race wall strike is felt: ${JSON.stringify(wRace)}`);
+      const wSt = wallStreet(); assert.ok(wSt.handles > 0 && wSt.vibrate > 0, `${when}, street wall strike is felt: ${JSON.stringify(wSt)}`);
+    };
+    G.cmd.pause(false, "test");
+    G.soundOn = true; feels("live");
+    G.soundOn = false; feels("sound off");
+    for (const on of [true, false]) {
+      G.soundOn = on;
+      G.cmd.pause(true, "test");
+      assert.equal(G.paused, true);
+      assert.ok(lockup().brake === 0, `paused, sound ${on}: no lock-up haptics`);
+      assert.deepEqual(rearSlide(), { brake: 0, throttle: 0, handles: 0, vibrate: 0 }, `paused, sound ${on}: no rear-slide haptics`);
+      assert.deepEqual(wallStreet(), { brake: 0, throttle: 0, handles: 0, vibrate: 0 }, `paused, sound ${on}: no wall haptics`);
       G.cmd.pause(false, "test"); feels(`after RESUME, sound ${on}`);
     }
   } finally { g.close(); }

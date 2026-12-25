@@ -1,0 +1,1 @@
+Fixed: on desktop, nudging a title layout piece no longer drops the shipped wide title columns and title size; CONTINUE fills the row beside Career without an empty third cell; UI SIZE shows whole percents in Settings.

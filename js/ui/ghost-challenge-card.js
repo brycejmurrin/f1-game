@@ -207,6 +207,7 @@ function strip(G) {
     const daily = G.daily?.current?.();
     const opts = { track: G.track.def.id, context: Ghost.context(),
       day: daily && !daily.evening && !daily.weekly ? daily.day : null,   // results-sheet.js shareOpts' rule (#8664)
+      class: daily?.class,   // open or standard, as shareOpts sends it (#14994)
       cond: { weather: G.weatherArc ? G.weatherArc.from : G.raceWeather, tod: G.raceTimeOfDay },
       name: G.player && G.player.name };
     btn.onclick = () => {

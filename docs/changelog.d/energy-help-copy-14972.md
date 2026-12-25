@@ -1,0 +1,1 @@
+Fixed: HOW TO PLAY and the driving coach now describe BOOST taper, harvest (including part-load recharge below half speed), and spending the main pack with BOOST only — Overtake’s separate 0.5 MJ allowance is no longer mixed into that tip (#14972).

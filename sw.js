@@ -115,6 +115,7 @@ const STAMPED_LAZY = [
   "js/core/sim-state.js",
   "js/data/",
   "js/editor/",
+  "js/fx/snow.js",
   "js/fx/visor-grime.js",
   "js/fx/visor-optics-light.js",
   "js/fx/visor-optics-port.js",
@@ -926,6 +927,7 @@ async function precacheAssetLists() {
     "js/fx/visor-optics-port.js",
     "js/fx/visor-optics.js",
     "js/fx/visor-grime.js",
+    "js/fx/snow.js",
     "js/input/touch-button-actions.js",
     "js/input/adaptive-assists.js",
     "js/data/garage-departure-motion.js",
@@ -1430,7 +1432,7 @@ async function precacheAssetLists() {
   // suspenders if a tag is re-added. Do NOT add them to optional: that is
   // still an install-time put. Fetch-miss still cache.put on first use.
   // @gen-shell:sw-lazy-agent
-  const LAZY_AGENT = ["js/render/shared/puddles.js","js/render/three/tsl-mat-detail-math.js","js/agent/agent-race.js","js/agent/agentview-raster.js","js/agent/agentview-corners.js","js/agent/agentview.js","js/net/transport-loopback.js","js/agent/apex-net.js","js/agent/apex-cam.js","js/agent/apex-track.js","js/agent/apex-lobby.js","js/agent/apex-play.js","js/agent/apex-drill.js","js/agent/apex-gpu-capture.js","js/agent/apex-lifecycle.js","js/perf/three-inspector.js","js/agent/apex.js","js/agent/bridge-link.js","js/agent/apex-bridge.js","js/ui/survey-hud.js"];
+  const LAZY_AGENT = ["js/render/shared/puddles.js","js/render/shared/snow-cover.js","js/render/three/tsl-mat-detail-math.js","js/agent/agent-race.js","js/agent/agentview-raster.js","js/agent/agentview-corners.js","js/agent/agentview.js","js/net/transport-loopback.js","js/agent/apex-net.js","js/agent/apex-cam.js","js/agent/apex-track.js","js/agent/apex-lobby.js","js/agent/apex-play.js","js/agent/apex-drill.js","js/agent/apex-gpu-capture.js","js/agent/apex-lifecycle.js","js/perf/three-inspector.js","js/agent/apex.js","js/agent/bridge-link.js","js/agent/apex-bridge.js","js/ui/survey-hud.js"];
   // /@gen-shell:sw-lazy-agent
   // A bundled deploy (#11105) tags js/bundle/shell-<n>.js; the eager files the track worker still imports by path
   // are keyed in the lazy map, so seed them like the lazy optionals (a no-op for a path already listed).

@@ -870,7 +870,7 @@ const api = {
   },
   // Load any circuit (by index or id, e.g. "monza") and start a normal race,
   // optionally forcing time of day ("day" | "night" | "default") and weather
-  // ("dry" | "wet" | "rain" | "overcast" | "fog" | "storm"). "wet" = damp road, no rain;
+  // ("dry" | "wet" | "rain" | "overcast" | "fog" | "storm" | "snow"). "wet" = damp road, no rain;
   // "rain" = wet road + falling rain. Skips menus so a harness can render any track.
   // opts.laps: the race distance (default GAME_LAPS) — the tyre-class draw at
   // grid-up reads it, so a long-race bench must set it HERE, not after.
@@ -896,7 +896,7 @@ const api = {
     // End the previous session's weather arc FIRST: startRace's restoreBase() puts a live MIXED
     // race's chip weather back over whatever is set below (every in-game exit does this).
     if (G.endWeatherSession) G.endWeatherSession();
-    G.raceWeather = (weather === "wet" || weather === "rain" || weather === "overcast" || weather === "fog" || weather === "storm") ? weather : "dry";
+    G.raceWeather = (weather === "wet" || weather === "rain" || weather === "overcast" || weather === "fog" || weather === "storm" || weather === "snow") ? weather : "dry";
     G.raceTimeOfDay = timeOfDay || "default";
     // NO SHEET (#6564): the shipped rule is QUALIFYING, so a scripted start with no opts.grid grids
     // THIS start on team tier ("tier when there's no quali", Bryce 2026-11-25) instead of stalling
@@ -1094,6 +1094,13 @@ const api = {
     if (!(gfx && gfx.memScope && gfx.texCensus)) return { supported: false, error: "not the TLX backend" };
     const { targets, biggest, ...c } = gfx.texCensus();   // no targets/biggest: the bridge reply stays small
     return { ...c, scope: gfx.memScope() };
+  },
+  // Snow visuals A/B (#15114): 0..1 pins flakes + ground cover and repaints the snow sky; null returns to the weather.
+  snowFx(k) {
+    if (typeof Snow === "undefined") return { ok: false, error: "snow visuals load with the race session: start a race first" };
+    const s = k === undefined ? Snow.state() : Snow.force(k);
+    if (k !== undefined) applyRaceSettings();
+    return { ok: true, ...s };
   },
   matTex(v) {
     if (v !== undefined) {
