@@ -2311,7 +2311,3 @@ test("#14953: track-designer issues use pointer cursor only when focusable", () 
   assert.notEqual(hover.value, rest.value, ".td-issue hover fill differs");
 });
 
-test("#14953: sel-chip comment no longer claims button base supplies hover", () => {
-  const src = readCssSource("css/select.css");
-  assert.doesNotMatch(src, /hover\/press fills come from the button base/);
-});

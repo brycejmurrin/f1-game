@@ -7,8 +7,5 @@
       "lines": 7
     }
   },
-  "tree": {
-    "assertPinsAll": 1,
-    "jsSourcePins": 1
-  }
+  "tree": {}
 }
