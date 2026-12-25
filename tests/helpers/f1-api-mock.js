@@ -317,6 +317,8 @@ export function openF1Fixture(url) {
   }
   if (u.includes("/sessions") && u.includes("session_key=latest")) return OPENF1_SESSIONS_LATEST;
   if (u.includes("/sessions") && u.includes("meeting_key=")) return OPENF1_SESSIONS_MEETING_1234;
+  // The whole year's sessions: F1API.schedule() reads them when Jolpica has no calendar.
+  if (u.includes("/sessions") && u.includes("year=")) return OPENF1_SESSIONS_MEETING_1234;
   if (u.includes("/meetings")) return OPENF1_MEETINGS_2026;
   if (u.includes("/drivers")) return OPENF1_DRIVERS;
   if (u.includes("/weather")) return OPENF1_WEATHER;
