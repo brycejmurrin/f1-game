@@ -198,8 +198,12 @@ it("garage sheet chrome is opaque, themed, and hides a redundant BACK", () => {
   assert.match(css, /@media \(max-width: 820px\) \{[^]*#cs-aero \{[^}]*flex-direction:\s*column/s,
     "below the 844 phone-landscape golden, ACTIVE AERO stacks above CORNER MODE");
   assert.match(css,
-    /@media \(orientation:\s*landscape\) \{[^]*#cs-cam-panel \{[^}]*width:\s*min\(60vw,\s*420px\)[^}]*max-height:\s*min\(calc\(100vh - var\(--safe-t\) - var\(--safe-b\) - var\(--gap\) \* 3 - var\(--cs-chrome-h\) \* 2 - 6px\),\s*232px\)/s,
+    /@media \(orientation:\s*landscape\) \{[^]*#cs-cam-panel \{[^}]*width:\s*min\(60vw,\s*420px\)[^}]*max-height:\s*min\(calc\(100vh - var\(--safe-t\) - var\(--safe-b\) - var\(--gap\) \* 3 - var\(--cs-chrome-h\) \* 2 - 6px\),\s*240px\)/s,
     "landscape camera drawer has a wider scrollport, bounded by the room above the two-row bar (#5202)");
+  const cap = css.match(/max-height:\s*min\(calc\(100svh[^,]+,\s*(\d+)px\)/);
+  assert.ok(cap, "landscape camera cap");
+  const fiveRow = 5 * 40 + 4 * 5 + 8 + 8 + 2;
+  assert.ok(Number(cap[1]) >= fiveRow, `#14959 cap ${cap[1]}px fits five chip rows (${fiveRow}px)`);
   assert.match(css,
     /:root\[data-look-garage-glass="glass"\] #carsetup #cs-inner > \.sheet-head \{[^}]*background-color:\s*var\(--carbon\)/s,
     "GLASS thins the card body only — head chrome stays carbon");

@@ -246,7 +246,11 @@ function openOutputArtifact(root, artifact) {
   let cursor = base;
   for (const part of path.relative(base, target).split(path.sep)) {
     cursor = path.join(cursor, part);
-    if (fs.lstatSync(cursor).isSymbolicLink()) throw new Error('artifact symlinks are forbidden');
+    try { if (fs.lstatSync(cursor).isSymbolicLink()) throw new Error('artifact symlinks are forbidden'); }
+    catch (e) {
+      if (e?.code === 'ENOENT') throw new Error(`artifact not found: ${ref}; pass artifact.path from a saved tool result`);
+      throw e;
+    }
   }
   if (!contained(base, fs.realpathSync(target))) throw new Error('artifact path escapes agent-output');
   const fd = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);

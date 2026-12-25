@@ -2,19 +2,19 @@
 const CareerPlanning = (function () {
   "use strict";
   const STAKE = 50;
-  const clone = (v) => (v == null ? null : SaveMigrate.cloneJson(v));
+  const clone = v => (v == null ? null : SaveMigrate.cloneJson(v));
   function missing(c, list) {
     const ids = c && c.season && c.season.calIds;
-    const known = new Set(list.map((t) => t.id));
-    return Array.isArray(ids) ? ids.filter((id) => !known.has(id)) : [];
+    const known = new Set(list.map(t => t.id));
+    return Array.isArray(ids) ? ids.filter(id => !known.has(id)) : [];
   }
   function protect(c, list) {
     if (!c) return false;
     if (typeof SaveMigrate !== "undefined" && c.v > SaveMigrate.CAREER_V) return true;
     const ids = c.season && c.season.calIds;
-    if (!Object.prototype.hasOwnProperty.call(c.season || {}, "calIds")) return false; // Genuine older unstamped saves keep the legacy migration.
+    if (!Object.hasOwn(c.season || {}, "calIds")) return false; // Genuine older unstamped saves keep the legacy migration.
     return !Array.isArray(ids) || !ids.length || ids.length > 64 ||
-      ids.some((id) => typeof id !== "string") || new Set(ids).size !== ids.length || missing(c, list).length > 0;
+      ids.some(id => typeof id !== "string") || new Set(ids).size !== ids.length || missing(c, list).length > 0;
   }
   function remapWeekend(c, oldRound, newRound) {
     const s = c.season;
@@ -27,7 +27,7 @@ const CareerPlanning = (function () {
   function create(ctx) {
     const c = () => ctx.data();
     const api = () => ctx.api();
-    const key = (r) => c().year + ":" + r;
+    const key = r => c().year + ":" + r;
     function stake(r) {
       const p = c() && c().briefStake;
       return p && p.year === c().year && p.round === r && p.committed ? STAKE : 0;
@@ -62,8 +62,8 @@ const CareerPlanning = (function () {
       const raw = ctx.raw();
       let stored = null;
       try { stored = JSON.parse(raw); } catch (_) { /* unreadable disk remains exportable */ }
-      const num = (x) => (Number.isFinite(x) ? x : 0);
-      const summary = (v) => v ? { year: v.year, team: v.team, round: num(v.season && v.season.round),
+      const num = x => (Number.isFinite(x) ? x : 0);
+      const summary = v => v ? { year: v.year, team: v.team, round: num(v.season && v.season.round),
         money: num(v.money), rep: num(v.rep), results: (v.results || []).length } : null;
       return { local: clone(c()), stored, rawStored: raw, rawLocal: ctx.protection() ? ctx.protection().raw : JSON.stringify(c()),
         localSummary: summary(c()), storedSummary: summary(stored), revision: ctx.revision(), armedRevision: ctx.armed() };
@@ -71,7 +71,7 @@ const CareerPlanning = (function () {
     function factory() {
       if (!c()) return null;
       const level = api().facility();
-      const team = Teams.LIST.find((t) => t.id === c().team);
+      const team = Teams.LIST.find(t => t.id === c().team);
       // Open-era Parts.isOptionAvailable is null, so the next era's banned ids
       // would still count unless we exclude them here — the hub copy says
       // "Future regulation inventory excluded."
@@ -82,8 +82,8 @@ const CareerPlanning = (function () {
         return Regulations.bannedIds(next.id);
       })();
       let savings = 0, count = 0;
-      for (const cat of (Parts.CATALOG || [])) for (const opt of cat.options) {
-        if (!opt.cost || (c().owned || []).includes(Parts.ownId ? Parts.ownId(opt) : opt.id)) continue;
+      for (const cat of Parts.CATALOG || []) for (const opt of cat.options) {
+        if (!opt.cost || (c().owned || []).includes(Parts.ownId?.(opt) ?? opt.id)) continue;
         if (Parts.isOptionAvailable && !Parts.isOptionAvailable(opt, team)) continue;
         if (nextBan && nextBan.has(Regulations.banKey(cat.id, opt.id))) continue;
         savings += api().researchCost(opt, level) - api().researchCost(opt, level + 1); count++;
@@ -94,7 +94,8 @@ const CareerPlanning = (function () {
       if (!c()) return null;
       const unlimited = api().freeMoney();
       const wages = c().flavour === "myteam" ? (proposedWages == null
-        ? (c().roster || []).reduce((n, d) => n + (Number(d.salary) || 0), 0) : Math.max(0, Number(proposedWages) || 0)) : 0;   // a non-number is 0, never NaN (#10290 C7)
+        ? (c().roster || []).reduce((n, { pending: p, salary: s }) => n + (p?.kind === "left" ? 0 : p?.kind === "renew" ? Math.max(0, +p.ask || 0) : +s || 0), 0)
+        : Math.max(0, Number(proposedWages) || 0)) : 0;   // a non-number is 0, never NaN (#10290 C7)
       const afterPurchase = c().money - (unlimited ? 0 : Math.max(0, Number(price) || 0));
       // MY TEAM runs two cars, but both cannot finish P1. Ceiling is P1+P2
       // (driver careers stay prizeFor(1) alone).
@@ -109,17 +110,17 @@ const CareerPlanning = (function () {
       const elapsed = api().seasonsElapsed();
       const next = Regulations.eraFor(elapsed + Regulations.seasonsLeft(elapsed));
       const banned = Regulations.bannedIds(next.id);
-      const team = Teams.LIST.find((t) => t.id === c().team);
+      const team = Teams.LIST.find(t => t.id === c().team);
       const changes = [];
-      for (const cat of (Parts.CATALOG || [])) {
-        const opt = cat.options.find((o) => o.id === c().fitted[cat.id]);
+      for (const cat of Parts.CATALOG || []) {
+        const opt = cat.options.find(o => o.id === c().fitted[cat.id]);
         if (!opt || !banned.has(Regulations.banKey(cat.id, opt.id))) continue;
         // Same equivalent/default fallback order as Parts._resolve; explicit future filter.
-        const available = (o) => o && !banned.has(Regulations.banKey(cat.id, o.id)) && (!(o.teams || (o.team ? [o.team] : null)) || (o.teams || [o.team]).includes(team && team.id)) &&
+        const available = o => o && !banned.has(Regulations.banKey(cat.id, o.id)) && (!(o.teams || (o.team ? [o.team] : null)) || (o.teams || [o.team]).includes(team && team.id)) &&
           (!(o.suppliers || (o.supplier ? [o.supplier] : null)) || (o.suppliers || [o.supplier]).includes(team && team.engine));
-        const equivalent = cat.options.find((o) => o.id === opt.equivalent);
+        const equivalent = cat.options.find(o => o.id === opt.equivalent);
         const replacement = available(equivalent) ? equivalent
-          : cat.options.find((o) => o.id === Parts.DEFAULTS[cat.id]) || cat.options[0];
+          : cat.options.find(o => o.id === Parts.DEFAULTS[cat.id]) || cat.options[0];
         changes.push({ category: cat.label || cat.id, from: opt.label || opt.id,
           to: replacement.label || replacement.id, replacement: replacement.id, cost: 0 });
       }
@@ -132,7 +133,7 @@ const CareerPlanning = (function () {
       const picks = c().sponsorPicks || {};
       const chosen = picks[key(sp.idx)] === 1 ? 1 : 0;
       const kind = api().sponsorSlot(c().season.round).kind, kinds = api().SPONSOR_KINDS;
-      const team = Teams.LIST.find((t) => t.id === c().team) || { tier: 2 };
+      const team = Teams.LIST.find(t => t.id === c().team) || { tier: 2 };
       // Same cut as Career.sponsorCut: the slot is the PRIMARY kind's window cut at the
       // finale, then each card runs min(slot, its own window). sp.window is the picked
       // kind's cut, so it misquotes the other card (#11603 H4).

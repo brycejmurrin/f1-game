@@ -9,7 +9,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines, roleLiveness, roleLivenessLines, IDLE_MIN, roleContext, anchorHealth, contextOf, CTX_AT, cleanEnd, zeroTurn, strandedDrafts, strandedLines, STRANDED_MIN } from "../../tools/ci/child-health.mjs";
+import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines, roleLiveness, roleLivenessLines, IDLE_MIN, roleContext, anchorHealth, contextOf, CTX_AT, CTX_WINDOW, ctxMarks, capTokens, sessionsPage, pagesTruncated, cleanEnd, zeroTurn, strandedDrafts, strandedLines, STRANDED_MIN } from "../../tools/ci/child-health.mjs";
 import { fleetRole, SHEPHERD_RE } from "../../tools/ci/lib/roles.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
@@ -534,15 +534,15 @@ test("#12654 anchorHealth: an archived anchor gives ANCHOR-GONE; absent and disc
   assert.deepEqual(anchorHealth(lost, JSON.stringify([{ body: anchorBlock }])).map((r) => r.why), ["backup anchor disconnected"]);
 });
 
-test("#12654 roleContext: a sentinel at 180k of 300k gives SENTINEL-CTX; a healthy fleet gives none", () => {
-  assert.deepEqual(contextOf({ context_usage: { used_tokens: 5 } }), { used: 5, max: 300_000 });
+test("#12654 roleContext: a sentinel at 250k of 400k gives SENTINEL-CTX; a healthy fleet gives none", () => {
+  assert.deepEqual(contextOf({ context_usage: { used_tokens: 5 } }), { used: 5, max: CTX_WINDOW });
   assert.equal(contextOf({}), null);
   assert.deepEqual(roleContext(healthyFleet(), { now: now12654 }), []);
-  const hot = healthyFleet().map((r) => (r.id === S23 ? { ...r, context_usage: { used_tokens: 179_577, max_tokens: 300_000 } } : r));
+  const hot = healthyFleet().map((r) => (r.id === S23 ? { ...r, context_usage: { used_tokens: 249_577, max_tokens: 400_000 } } : r));
   const rows = roleContext(hot, { now: now12654 });
-  assert.deepEqual(rows.map((r) => [r.kind, r.id, r.why]), [["SENTINEL-CTX", S23, "180k/300k tokens, mark 150k, 8.0 h old"]]);
-  assert.deepEqual(roleLivenessLines(rows), [`SENTINEL-CTX ${S23} (180k/300k tokens, mark 150k, 8.0 h old) → treat it as its \`SENTINEL rotate\`: launch the successor now (skill fleet references/sentinel.md §Rotation; successor first, its handover releases ${S23})`]);
-  assert.equal(roleContext(hot, { ctxAt: { Sentinel: 200_000 }, now: now12654 }).length, 0, "the mark is a parameter");
+  assert.deepEqual(rows.map((r) => [r.kind, r.id, r.why]), [["SENTINEL-CTX", S23, "250k/400k tokens, mark 245k, 8.0 h old"]]);
+  assert.deepEqual(roleLivenessLines(rows), [`SENTINEL-CTX ${S23} (250k/400k tokens, mark 245k, 8.0 h old) → treat it as its \`SENTINEL rotate\`: launch the successor now (skill fleet references/sentinel.md §Rotation; successor first, its handover releases ${S23})`]);
+  assert.equal(roleContext(hot, { ctxAt: { Sentinel: 260_000 }, now: now12654 }).length, 0, "the mark is a parameter");
   const shep = healthyFleet().map((r) => (r.id === "session_shepAAAA" ? { ...r, external_metadata: { context_usage: { used_tokens: CTX_AT.Shepherd } } } : r));
   assert.deepEqual(roleContext(shep, { now: now12654 }).map((r) => r.kind), ["SHEPHERD-CTX"]);
   const gone = hot.map((r) => (r.id === S23 ? { ...r, status_bucket: "SESSION_STATUS_BUCKET_FAILED" } : r));
@@ -562,7 +562,7 @@ test("#12654 CLI: ANCHOR-GONE and SENTINEL-CTX set exit 1; a healthy fleet with 
   let r = run();
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(r.stdout.split("\n").filter((l) => /^(?:ANCHOR-GONE|\w+-CTX) /.test(l)), []);
-  write(healthyFleet().filter((x) => x.id !== R1).map((x) => (x.id === S23 ? { ...x, context_usage: { used_tokens: 180_000, max_tokens: 300_000 } } : x)));
+  write(healthyFleet().filter((x) => x.id !== R1).map((x) => (x.id === S23 ? { ...x, context_usage: { used_tokens: 250_000, max_tokens: 400_000 } } : x)));
   r = run();
   assert.equal(r.status, 1, r.stdout + r.stderr);
   const lines = r.stdout.split("\n");
@@ -638,7 +638,7 @@ test("R4: an ownerless or red-alone draft prints STRANDED; a live, dead, held or
   const live = classifyChild(row("session_aliveCCCC", "WORKING"), null, null, { now: NOW });
   const ended = classifyChild(row("session_endDDDD", "FAILED", { post_turn_summary: { recent_action: "land requested" } }), null, null, { now: NOW });
   const prs = [draft(1, "none"), draft(2, "cloud:session_aliveCCCC until 2026-12-17T16:00Z"), draft(3, "released cloud:session_x1 at 2026-12-17T10:00Z"),
-    draft(4, "cloud:session_endDDDD until 2026-12-17T16:00Z"), draft(5, "cloud:session_unlistedEEEE until 2026-12-17T16:00Z"),
+    draft(4, "cloud:session_endDDDD until 2026-12-17T16:00Z"), draft(5, "cloud:session_unlistedEEEE until 2026-12-17T10:00Z"),
     draft(6, "cloud:session_unlisted2FFF until 2026-12-17T16:00Z"), draft(7, "none", { labels: [{ name: "hold" }] }),
     draft(8, "none", { updated_at: new Date(NOW - (STRANDED_MIN - 5) * 60e3).toISOString() }), { ...pr(9, "none"), draft: false, updated_at: old }];
   const board = [{ number: 1, ci: "failure" }, { number: 5, ci: "failure" }];
@@ -661,4 +661,77 @@ test("R10: a session with zero assistant rows, or updated_at at created_at, prin
   assert.equal(zeroTurn({ created_at: born, updated_at: "2026-12-17T11:40:00Z" }, { page: resultPage(), now: NOW }), null, "a result-only page proves nothing");
   assert.equal(zeroTurn({ created_at: "2026-12-17T11:55:00Z", updated_at: "2026-12-17T11:55:00Z" }, { now: NOW }), null, "a fresh launch is still booting");
   assert.equal(zeroTurn({ created_at: "2026-12-15T11:00:00Z", updated_at: "2026-12-15T11:00:00Z" }, { now: NOW }), null, "older than a day is history");
+});
+
+// #15012 R32-R36 (orchestration audit): the rotation mark, truncated pages, cross-account anchors, the stranded lease.
+const fleetContext = JSON.parse(fs.readFileSync(path.resolve("tests/data/fleet-roles.json"), "utf8")).context;
+
+test("#15012 R32: the -CTX marks are fleet-roles.json's caps, not a second constant", () => {
+  assert.equal(capTokens({ caps: { sentinel: "245k" } }, "sentinel"), 245_000);
+  assert.equal(capTokens({ caps: { shepherd: "start+160k" }, firstTurnK: { shepherd: 105 } }, "shepherd"), 265_000);
+  assert.equal(capTokens({ caps: { orchestrator: null } }, "orchestrator"), null);
+  assert.equal(capTokens({ caps: { shepherd: "start+160k" } }, "shepherd"), null, "no measured first turn: no mark");
+  assert.deepEqual({ ...ctxMarks({ caps: { sentinel: "200k" } }) }, { Sentinel: 200_000 }, "an unread cap gives no mark, never a stale one");
+  assert.deepEqual({ ...CTX_AT }, { Sentinel: capTokens(fleetContext, "sentinel"), Shepherd: capTokens(fleetContext, "shepherd") });
+  assert.equal(CTX_AT.Sentinel, Number.parseInt(fleetContext.caps.sentinel, 10) * 1000, "the sentinel's absolute cap");
+  assert.equal(CTX_WINDOW, fleetContext.windowK * 1000);
+  const at = (used) => healthyFleet().map((r) => (r.id === S23 ? { ...r, context_usage: { used_tokens: used, max_tokens: CTX_WINDOW } } : r));
+  assert.deepEqual(roleContext(at(CTX_AT.Sentinel - 95_000), { now: now12654 }), [], "95k under the cap asks for no rotation");
+  assert.deepEqual(roleContext(at(CTX_AT.Sentinel), { now: now12654 }).map((r) => r.kind), ["SENTINEL-CTX"]);
+});
+
+test("#15012 R34: a truncated page asks for the next page, never a duplicate sentinel or shepherd", () => {
+  const page = (rows, has_more) => envelope({ data: rows, has_more });
+  const first = sessionsPage(page([row("session_w1AAAA", "WORKING")], true));
+  assert.deepEqual([first.rows.length, first.hasMore], [1, true]);
+  assert.deepEqual(sessionsPage('[{"id":"session_x1y2z3"}]'), { rows: [{ id: "session_x1y2z3" }], hasMore: false });
+  assert.equal(pagesTruncated([first]), true);
+  assert.equal(pagesTruncated([first, sessionsPage(page([], false))]), false, "a page that reads the end closes the list");
+  assert.equal(pagesTruncated([sessionsPage("[]")]), false);
+  const prs = [pr(1, "landing cloud:session_goneZZZZ", ["land"]), { ...pr(2, "none"), draft: true }];
+  const whole = roleLiveness(first.rows, { prs, now: NOW });
+  assert.equal(whole.find((r) => r.kind === "SENTINEL-NONE").next, "launch a PR sentinel (skill fleet references/sentinel.md §Launch), SCOPE #1");
+  const cut = roleLiveness(first.rows, { prs, truncated: true, now: NOW });
+  assert.deepEqual(cut.map((r) => [r.kind, r.why, r.next]), [["SENTINEL-NONE", "1 open land PR, pages truncated", "the saved pages are truncated (has_more): save the next list_sessions page and re-run before any launch (a sentinel on an unsaved page would get a duplicate)"],
+    ["SHEPHERD-NONE", "1 open draft, pages truncated", "the saved pages are truncated (has_more): save the next list_sessions page and re-run before any launch (a shepherd on an unsaved page would get a duplicate)"]]);
+  const dir = path.resolve("artifacts/tmp/child-health-15012");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "s1.txt"), page([row("session_w1AAAA", "WORKING", { updated_at: new Date().toISOString() })], true));
+  fs.writeFileSync(path.join(dir, "s2.txt"), page([], false));
+  fs.writeFileSync(path.join(dir, "p.json"), JSON.stringify([pr(1, "landing cloud:session_goneZZZZ", ["land"])]));
+  const run = (...pages) => nodeRun("tools/ci/child-health.mjs", [...pages.flatMap((f) => ["--sessions", path.join(dir, f)]), "--prs", path.join(dir, "p.json"), "--state", path.join(dir, "none.json")]);
+  const none = (r) => r.stdout.split("\n").filter((l) => l.split(" ")[0] === "SENTINEL-NONE").map((l) => l.split(" → ")[0]);
+  assert.deepEqual(none(run("s1.txt")), ["SENTINEL-NONE (1 open land PR, pages truncated)"]);
+  assert.deepEqual(none(run("s1.txt", "s2.txt")), ["SENTINEL-NONE (1 open land PR)"]);
+});
+
+test("#15012 R35: ANCHOR-GONE reads one account's blocks; the other account's newer block is not this fleet's", () => {
+  const scope = (key) => ({ key, json: { default: "fullaccess-h", accounts: { "fullaccess-h": {}, "w-i": {} } } });
+  const other = "session_01otherAnchorWWWW";
+  const mine = anchorBlock.replace("account: acct", "account: fullaccess-h");
+  const theirs = `\`\`\`orchestrator\nsession: session_orchWI\naccount: w-i\nenv-role: orchestrator\ntriggers: none\nanchor: ${other} (depth 1)\nat: 2026-12-16T08:00:00Z\n\`\`\`\n`;
+  const both = JSON.stringify([{ body: mine }, { body: theirs }]);
+  assert.deepEqual(anchorHealth(healthyFleet(), both).map((r) => r.id), [other], "unscoped: the newest block of any account (the old read)");
+  assert.deepEqual(anchorHealth(healthyFleet(), both, { scope: scope("fullaccess-h") }), [], "this account's anchors are live");
+  assert.deepEqual(anchorHealth(healthyFleet(), both, { scope: scope("w-i") }).map((r) => [r.id, r.why]), [[other, "primary anchor absent from the saved pages"]]);
+  const dir = path.resolve("artifacts/tmp/child-health-15012");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "fleet.json"), JSON.stringify(healthyFleet().map((r) => ({ ...r, updated_at: new Date().toISOString() }))));
+  fs.writeFileSync(path.join(dir, "b.json"), both);
+  fs.writeFileSync(path.join(dir, "none.json.prs"), "[]");
+  const run = (account) => nodeRun("tools/ci/child-health.mjs", ["--sessions", path.join(dir, "fleet.json"), "--blocks", path.join(dir, "b.json"),
+    "--prs", path.join(dir, "none.json.prs"), "--triggers", path.join(dir, "none.json.prs"), "--state", path.join(dir, "none.json"), "--account", account]);
+  const anchors = (r) => r.stdout.split("\n").filter((l) => l.split(" ")[0] === "ANCHOR-GONE").map((l) => l.split(" ")[1]);
+  assert.deepEqual(anchors(run("fullaccess-h")), []);
+  assert.deepEqual(anchors(run("w-i")), [other]);
+  const bad = run("nope");
+  assert.equal(bad.status, 2, bad.stdout + bad.stderr);
+  assert.equal(bad.stderr.split(" is not in ")[0], 'child-health: account "nope" (--account)');
+});
+
+test("#15012 R36: an unlisted owner whose lease is still live does not strand its red draft", () => {
+  const draft = (number, owner) => ({ ...pr(number, owner), draft: true, updated_at: "2026-12-17T09:00:00Z" });
+  const prs = [draft(1, "cloud:session_unlistedEEEE until 2026-12-17T16:00Z"), draft(2, "cloud:session_unlistedFFFF until 2026-12-17T11:00Z"), draft(3, "cloud:session_unlistedGGGG")];
+  const board = [1, 2, 3].map((number) => ({ number, ci: "failure" }));
+  assert.deepEqual(strandedDrafts([], prs, { board, now: NOW }).map((r) => r.pr), [2, 3], "a lapsed or open lease strands; a live one holds the PR");
 });

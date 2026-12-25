@@ -355,9 +355,9 @@ test("garage frames memoise the career sponsor + achievements on (store.rev, res
   assert.equal(h.garageCtx().wins, 2, "and the tally follows the pushed win");
 });
 
-test('#4923: PANEL WIDTH above 100 % never narrows the ≥1800px sheet below its shipped 560px cap', () => {
+test('#4923: PANEL WIDTH above 100 % never narrows the ≥1600px sheet below its shipped 560px cap', () => {
   const css = read('css/carsetup.css');
-  const at = css.indexOf('@media (min-width: 1800px)');
+  const at = css.indexOf('@media (min-width: 1600px)');
   assert.ok(at > 0, 'the ultrawide block moved — re-point this test');
   const block = css.slice(at, css.indexOf('\n}\n', at));
   const rule = block.match(/:root\[data-look-garage-pw\] #carsetup \{\s*--cs-sheet-w:[^;]*calc\((\d+)px \* var\(--look-garage-pw, 1\)\)/);
@@ -487,7 +487,7 @@ test("#13408: HERO and SIDE put the BUDGET board left of the docked sheet, phone
     const cx = dot(xA, v), cy = dot(yA, v), depth = -dot(zA, v), t = 1 / Math.tan(18 * Math.PI / 180);
     return { x: (t / aspect) * cx / depth - shift, y: t * cy / depth, depth };
   };
-  const windows = [[852, 393, 424, 420], [1440, 900, 1008, 420], [1728, 1117, 1233, 483]];
+  const windows = [[852, 393, 424, 420], [1440, 900, 1008, 420], [1728, 1117, 1072, 644]];
   const placed = (q) => windows.flatMap(([w, h, left, pw]) => {
     const f = panelCover(rect(left, 0, pw, h), rect(0, 0, w, h), w, h, noCam).x, edge = 2 * left / w - 1;
     assert.ok(f > 0, `${w}x${h} docks right`);
@@ -502,4 +502,28 @@ test("#13408: HERO and SIDE put the BUDGET board left of the docked sheet, phone
   // The math must see the bug: the pre-#13408 spot (z -5.4..-2.4, y 0.69..1.44) fails HERO everywhere.
   const old = [[-5.37, 0.69, -2.4], [-5.37, 0.69, -5.4], [-5.37, 1.44, -5.4], [-5.37, 1.44, -2.4]];
   assert.ok(placed(old).filter((r) => r.at.startsWith("hero")).every((r) => !r.ok), "the old spot should read as hidden");
+});
+
+test("#14959: 16-inch desktop (1728×1117 CSS px, UI SIZE 115 %) uses the roomy 560px garage cap", () => {
+  const css = read("css/carsetup.css");
+  assert.ok(css.includes("@media (min-width: 1600px)"), "wide garage panel gate includes 1728px windows");
+  const ui = 1.15, w = 1728;
+  const middle = 100 * (w / 100 / ui) - 640 / ui;
+  const own = Math.max(410, Math.min(middle, 560));
+  assert.equal(own, 560);
+  assert.equal(Math.round(own * ui), 644, "painted width for #13408 panel rects");
+});
+
+test("#14959: APPEARANCE open keeps the same --sheet-w as Settings from 1680px up", async () => {
+  const { cssRules, decl } = await import("../helpers/css-rules.mjs");
+  const SEL = '#pmsettings-inner:not([data-shape="tall"]):has(#pm-panel-appearance:not([hidden])[data-appearance-studio])';
+  const settingsWide = decl(cssRules(read("css/settings.css")), "#pmsettings", "--sheet-w", {
+    context: /@media \(min-width: 1680px\)/,
+  });
+  const studioRules = cssRules(read("css/appearance-studio.css"));
+  assert.ok(settingsWide, "Settings wide-tier --sheet-w");
+  assert.equal(decl(studioRules, SEL, "--sheet-w", { context: /@media \(min-width: 1680px\)/ }), null,
+    "Appearance must not narrow the sheet in the wide tier");
+  assert.ok(decl(studioRules, SEL, "--sheet-w", { context: /@media \(max-width: 1679px\)/ }),
+    "below 1680px the studio width override still applies");
 });

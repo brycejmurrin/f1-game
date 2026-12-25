@@ -475,7 +475,7 @@ const { invalidateLaneRects, dropLaneRects, announceLane, announceLaneTick, radi
 // mirror moved aside frees it); css/hud.css folds it into --mir-bot with a
 // max(), so it can only ever push them further down. Nothing the mirror's own
 // box depends on reads it, so it cannot feed back. Run inside the fit: a move
-// re-fits through HudLayout.apply, and hud-mirror-on is in the fit key.
+// re-fits through HudLayout.apply, and a hud-mirror-on flip re-runs this alone (HudFit bodyKey).
 const MIR_COL = 230;   // half-width of the centre column, px: the widest card at 440 plus its air
 /** F-04: the one writer of --dock-r-w (screen-independent px, clamped at 0). */
 function setDockRW(root, v) { hStyle(root, "--dock-r-w", (v > 0 ? v : 0).toFixed(1) + "px"); }
@@ -604,7 +604,7 @@ const live = {
   get _hudBottom() { return _hudBottom; }, set _hudBottom(v) { _hudBottom = v; },
   get _hudTop() { return _hudTop; }, set _hudTop(v) { _hudTop = v; },
 };
-const { fitHud, phoneFitStampSync, voidStamp } = HudFit.create(G, {
+const { fitHud, phoneFitStampSync, flagFlip, voidStamp } = HudFit.create(G, {
   els, dep, live, FIT_AIR, ROW_AIR, _gapW, _noCssZoom, vpW, vpH, _rx, syncComputedRootVars,
   manualHud, _boostOnRightHalf, _hudRectsHit, radioPaintedKey, phonePaintedClash, gapPaintedDrop, gapMirrorDrop, nudgeAero,
   layoutRect, capManual, hStyle, hUnstyle, pickDocks, dockButtons, fitPortraitDocks,
@@ -1138,8 +1138,8 @@ function updateHud(force, dtMs) {
     }
     if (_blue !== !!blueCar) { _blue = !!blueCar; hData(els.flag, "flag", _blue ? "blue" : null); }
     if (_ro && _ro.paintFlag) _ro.paintFlag(els.flag, show ? (caution ? { caution: cn } : blueCar ? { blue: true } : null) : null);
-    // A flag chip appearing or going re-picks the radio slot (radioUnderRight steps right of it).
-    if (_flagShown !== show) { _flagShown = show; els.flag.hidden = !show; if (_invalidateFit) _invalidateFit(); }
+    // A flag chip appearing or going re-picks the radio slot (radioUnderRight steps right of it); flagFlip does it fit-free in landscape.
+    if (_flagShown !== show) { _flagShown = show; els.flag.hidden = !show; if (!flagFlip()) invalidateFit(); }
   }
   // Stamp only after REL, sector rows and announce lane for this tick — fitHud
   // runs at tick start and must not publish early (CI: stamp green, S3×BOOST).
