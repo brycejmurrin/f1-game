@@ -426,3 +426,21 @@ test("stageChallenge shows the start card for an opened link, not for a pasted c
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(shown, ["monza"], "a pasted code stays stage-only");
 });
+
+test("openChallenge resets GhostChallengeCard armed when a pasted code is installed", async () => {
+  let armed = true;
+  const decoded = { ok: true, track: "monza", day: null, cond: { weather: "rain", tod: "dusk" }, ghost: { time: 81.3 } };
+  const ctx = vm.createContext({
+    UiLayers: { inRace: () => false },
+    Log: { info() {}, warn() {} },
+    Tracks: { LIST: [{ id: "monza" }] },
+    GameModes: { enter: (G, mode) => { G.flow = mode; G.session = mode; } },
+    GhostShare: { decode: async () => decoded, installGuest: () => true, clearGuest() {}, hasGuest: () => true },
+    GhostChallengeCard: { disarm() { armed = false; }, show() { armed = true; } },
+  });
+  vm.runInContext(SRC + ";globalThis.DeepLink = DeepLink;", ctx, { filename: absSrc("js/ui/deep-link.js") });
+  const G = { daily: { select() {}, stop() {} }, resetRaceDraft() {} };
+  const pasted = await ctx.DeepLink.openChallenge("APXG1.p.x", G, { today: "2026-12-19", restoreFreePlay() {}, open() {} });
+  assert.equal(pasted.ok, true);
+  assert.equal(armed, false, "a pasted code clears the link-only result strip");
+});

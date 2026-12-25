@@ -16,7 +16,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const B = bootEditor();
 vm.runInContext(read("js/editor/profile.js").replace(/^const\b/gm, "var"), B.ctx, { filename: absSrc("js/editor/profile.js") });
-// fixes.js reads TrackZones.cumArc at call time (zones.js follows it in LAZY_EDITOR).
+// fixes.js reads TrackZones at call time (zones.js follows it in LAZY_EDITOR).
 vm.runInContext(read("js/editor/zones.js").replace(/^const\b/gm, "var"), B.ctx, { filename: absSrc("js/editor/zones.js") });
 vm.runInContext(read("js/editor/fixes.js").replace(/^const\b/gm, "var"), B.ctx, { filename: absSrc("js/editor/fixes.js") });
 const { V, S, TR } = B, F = B.ctx.TrackFixes;
@@ -35,6 +35,12 @@ function at(pts, f) {
   while (i < N - 1 && c[i + 1] < x) i++;
   const a = pts[i], b = pts[(i + 1) % N], t = (x - c[i]) / ((c[i + 1] - c[i]) || 1);
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+/** The world point at fraction f of the lap the ENGINE builds: the frame every zone but hwZones is read in. */
+function builtAt(pts, f) {
+  const tr = V.build(design({ pts })).tr;
+  const x = (((f % 1) + 1) % 1) * tr.n, i = Math.floor(x) % tr.n, j = (i + 1) % tr.n, t = x - Math.floor(x);
+  return [tr.px[i] + (tr.px[j] - tr.px[i]) * t, tr.pz[i] + (tr.pz[j] - tr.pz[i]) * t];
 }
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const onLattice = (pts) => pts.every((p) => Number.isInteger(p[0] * 4) && Number.isInteger(p[1] * 4));
@@ -88,11 +94,13 @@ function eight() {
 }
 const zones = (extra) => Object.assign({ elevations: [{ s: 0.62, halfM: 200, rise: 4 }], hwZones: [{ s0: 0.55, s1: 0.6, hw: 6, ease: 0.025 }], bankZones: [{ frac: 0.66, angleDeg: 8, widthM: 120 }] }, extra);
 /** Zones away from the edit keep their place on the road (within `tol` m). */
-function zonesStay(d0, d1, tol, label) {
-  assert.ok(dist(at(d0.pts, d0.elevations[0].s), at(d1.pts, d1.elevations[0].s)) <= tol, `${label}: the elevation stays put`);
+function zonesStay(d0, d1, tol, label, place = builtAt) {
+  // The engine's nodes are ~4 m apart: 0.5 m is the sampling floor of a built place.
+  const bt = Math.max(tol, 0.5);
+  assert.ok(dist(place(d0.pts, d0.elevations[0].s), place(d1.pts, d1.elevations[0].s)) <= bt, `${label}: the elevation stays put`);
   assert.ok(dist(at(d0.pts, d0.hwZones[0].s0), at(d1.pts, d1.hwZones[0].s0)) <= tol, `${label}: the width zone's start stays put`);
   assert.ok(dist(at(d0.pts, d0.hwZones[0].s1), at(d1.pts, d1.hwZones[0].s1)) <= tol, `${label}: the width zone's end stays put`);
-  assert.ok(dist(at(d0.pts, d0.bankZones[0].frac), at(d1.pts, d1.bankZones[0].frac)) <= tol, `${label}: the banking stays put`);
+  assert.ok(dist(place(d0.pts, d0.bankZones[0].frac), place(d1.pts, d1.bankZones[0].frac)) <= bt, `${label}: the banking stays put`);
 }
 
 test("canFix: every remedied code the validator raises carries a fix tag; nothing else does", () => {
@@ -120,6 +128,20 @@ test("start: moves the line to the longest straight; the zones stay on the same 
   // Already on the longest straight: nothing to do.
   const again = V.check(r.design);
   assert.equal(apply(r.design, { code: "start", level: "amber", fix: "start", s: 0 }, again), null, "a second START is a no-op");
+});
+
+// #14918: banks are fractions of the BUILT lap; uneven spacing pulls it away from the polygon's.
+test("start and smooth fixes leave every bank on its built road when the points are uneven (#14918)", () => {
+  // Thin the straights to their ends (START) / splice a zig-zag into a dense ellipse (RADIUS).
+  const st = stadium(), thin = st.filter((p, i) => i === 0 || Math.abs(p[0]) >= 600 || i % 9 === 0);
+  for (const [code, pts] of [["start", thin], ["radius", zig(60, 8, 2)]]) {
+    const d = design({ pts, bankZones: [0.05, 0.4, 0.55, 0.7, 0.9].map((frac) => ({ frac, angleDeg: 8, widthM: 60 })) });
+    const { r } = fix(d, code, { movesStart: code === "start" });
+    d.bankZones.forEach((z, i) => {
+      const off = dist(builtAt(d.pts, z.frac), builtAt(r.design.pts, r.design.bankZones[i].frac));
+      assert.ok(off <= 1, `${code}: the bank at ${z.frac} slid ${off.toFixed(2)} m`);
+    });
+  }
 });
 
 test("start and spacing repairs preserve full-lap road width through storage and rebuild", () => {
@@ -183,7 +205,8 @@ test("spacing / points: merges points under 8 m, thins to ≤ 180 with RDP, neve
   assert.ok(r && r.design.pts.length <= 180 && r.design.pts.length >= 8, `thinned to ${r && r.design.pts.length}`);
   assert.deepEqual(r.design.pts[0], dense.pts[0]);
   assert.ok(!V.check(r.design).issues.some((i) => i.code === "points" || i.code === "spacing"));
-  zonesStay(dense, r.design, 2, "points");
+  // 240 points is over the registry cap, so the engine builds no lap to measure on; an even ring reads the same on the polygon.
+  zonesStay(dense, r.design, 2, "points", at);
   // Too FEW points: nothing to thin.
   assert.equal(apply(design({ pts: ellipse(6) }), { code: "points", level: "red", fix: "points" }, null), null);
 });
@@ -293,14 +316,14 @@ test("heights and props ride through a remedy: SPACING and START keep every (x, 
   assert.equal(r.design.pts.length, crowded.length - 1);
   assert.equal(r.design.heights.length, r.design.pts.length, "heights stay parallel to pts");
   assert.deepEqual(triples(r.design), triples(d), "spacing: the heights stay on their points");
-  props.forEach((p, i) => assert.ok(dist(at(d.pts, p.s), at(r.design.pts, r.design.props[i].s)) <= 0.5, `spacing: prop ${i} stays put`));
+  props.forEach((p, i) => assert.ok(dist(builtAt(d.pts, p.s), builtAt(r.design.pts, r.design.props[i].s)) <= 0.5, `spacing: prop ${i} stays put`));
   assert.deepEqual(plain(r.design.props.map((p) => [p.kind, p.side, p.gap])), props.map((p) => [p.kind, p.side, p.gap]), "…and keeps its kind, side and gap");
   // START: the line moves to the longest straight, heights rotate with their points, props stay on their road.
   const st = stadium(), ds = design({ pts: st, heights: st.map((_, i) => 1 + (i % 7)), props: [{ kind: "stand", s: 0.1, side: 1, gap: 18 }, { kind: "trees", s: 0.55, side: -1, gap: 24 }] });
   const { r: rs } = fix(ds, "start", { movesStart: true });
   assert.deepEqual(rs.design.heights.slice().sort((a, b) => a - b), ds.heights.slice().sort((a, b) => a - b), "start: the same heights");
   assert.deepEqual(triples(rs.design), triples(ds), "start: each height still sits on its own point");
-  ds.props.forEach((p, i) => assert.ok(dist(at(ds.pts, p.s), at(rs.design.pts, rs.design.props[i].s)) <= 0.5, `start: prop ${i} stays put`));
+  ds.props.forEach((p, i) => assert.ok(dist(builtAt(ds.pts, p.s), builtAt(rs.design.pts, rs.design.props[i].s)) <= 0.5, `start: prop ${i} stays put`));
 });
 
 test("FIX ALL leaves every START FROM template with no RED: Silverstone (start), Korea (fold) (clean-room 64-65), Buddh (spacing + fold, #6342)", () => {

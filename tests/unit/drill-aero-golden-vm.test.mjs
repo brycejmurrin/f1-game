@@ -7,8 +7,10 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 
 import { drillGame as createGame } from "../helpers/drill-boot.mjs";   // frozen Monza (#14200)
+import { aeroDrill } from "../helpers/learn-drill-vm.mjs";
 
 // [tag, state, cars, player s, speed, rival s, speed, towing, wake, aeroX, practice goal]
 // steps 36 → 37 on the #7199/#7181 tip (2026-11-27): the tip's own launch takes one more step to stage; re-captured
@@ -88,6 +90,62 @@ async function trace() {
     return { steps: up.steps, rows, ended };
   } finally { g.close(); }
 }
+
+/** The live guide card's primary instruction line (VM DOM stubs break querySelector). */
+function aeroGuideTask(g) {
+  return vm.runInContext(`(() => {
+    const root = document.getElementById("learn-aero-guide");
+    const copy = root && root.children[1];
+    return copy && copy.children[0] && copy.children[0].textContent || "";
+  })()`, g.ctx);
+}
+
+function drivingLineApi(g, G) {
+  const PC = g.sandbox.PhysicsConsts;
+  return Object.assign(vm.runInContext(`(function (trk) { return {
+    id: trk.def.id, total: trk.total, track: trk,
+    sample: (s, o) => Tracks.sample(trk, s, o), curvature: (s) => Tracks.curvature(trk, s),
+    lineAt: trk.line ? (s) => TrackLine.at(trk, s) : null
+  }; })`, g.ctx)(G.track), {
+    accel: G.aTop(), vTop: G.vTop(), grip: 1, latMax: PC.LAT_MAX, downforce: PC.DOWNFORCE, brake: PC.BRAKE,
+  });
+}
+
+/** Obey the guide's text: lift on "Ease off", brake when asked, otherwise full throttle (#14905). */
+function actOnAeroCue(text) {
+  if (/Turn in/.test(text)) return { throttle: true, brake: false, steer: 0 };
+  if (/Brake/.test(text)) return { throttle: false, brake: true, steer: 0 };
+  if (/Ease off/.test(text)) return { throttle: false, brake: false, steer: 0 };
+  if (/Let the rival/.test(text)) return { throttle: false, brake: false, steer: 0 };
+  return { throttle: true, brake: false, steer: 0 };
+}
+
+// #14905: easing off from 10 m stopped a cue-following driver short of the 8 m clean finish that scores gold.
+test("Monza Aero: a driver who follows the guide cues closes enough on one rep for gold", async () => {
+  const run = await aeroDrill();
+  try {
+    const { g, G, host } = run;
+    const guide = host.guide();
+    const api = drivingLineApi(g, G);
+    const gold = vm.runInContext("DrillRegistry.get('aero').medals.gold", g.ctx);
+    const rep0 = host.state()?.rep?.i ?? 0;
+    let rep = null;
+    for (let i = 0; i < 60 * 45; i++) {
+      guide.draw({}, api, 1, true);
+      g.apex.act(actOnAeroCue(aeroGuideTask(g)), 1 / 60, 1);
+      host.tick();
+      const st = host.state();
+      if (st && st.rep && st.rep.i > rep0) {
+        const list = host.active()?.reps?.list || [];
+        rep = list[list.length - 1];
+        break;
+      }
+    }
+    assert.ok(rep, "the cue-following driver never finished a rep");
+    assert.equal(rep.clean, true, JSON.stringify(rep));
+    assert.ok(rep.value >= gold, `closed ${rep.value} m, gold needs ${gold} m`);
+  } finally { run.close(); }
+});
 
 test("Aero drill launch and quit: the VM trace is bit-identical to the pre-move tip", async () => {
   const t = await trace();

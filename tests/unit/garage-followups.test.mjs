@@ -1127,3 +1127,18 @@ test('boardKey changes with the driver name, code and budget the boards paint (#
   assert.notEqual(boardKey(info({ driver: { code: 'OTH' } })), base, 'a new code kept the stale DRIVER board');
   assert.notEqual(boardKey(info({ budget: 120 })), base, 'a new budget kept the stale BUDGET board');
 });
+
+test('garage: EXTRA FUNDS UNLIMITED quotes RESEARCH · FREE and BALANCE UNLIMITED, not a price (#14941)', () => {
+  const cut = (from, to) => { const i = sheet.indexOf(from); return sheet.slice(i, sheet.indexOf(to, i) + to.length); };
+  const labels = free => {
+    const dom = makeDom(), row = dom.document.createElement('div'), budgetEl = dom.document.createElement('div');
+    budgetEl.append = (...parts) => { budgetEl.said = parts.map(p => p.textContent ?? p).join(''); };
+    const c = vm.createContext({ document: dom.document, row, budgetEl, locked: true, opt: { id: 'new', cost: 80 }, spent: 300, cap: 900, remaining: 600,
+      Career: { freeMoney: () => free, researchCost: () => 105, data: () => ({ money: 1234 }) } });
+    vm.runInContext(cut('    const cost = document.createElement("span");', 'row.appendChild(cost);')
+      + cut('      const part = (text)', 'cap.toLocaleString()} cr`));'), c, { filename: absSrc('js/garage/setup-sheet.js') });
+    return [row.children[0].textContent, budgetEl.said];
+  };
+  assert.deepEqual(labels(false), ['RESEARCH · 105 cr', 'BALANCE 1,234 cr · FITTED 300 / 900 cr']);
+  assert.deepEqual(labels(true), ['RESEARCH · FREE', 'BALANCE UNLIMITED · FITTED 300 / 900 cr']);
+});

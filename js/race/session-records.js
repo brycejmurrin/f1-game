@@ -84,9 +84,14 @@ var SessionRecords = (function () {
     function current() { return Ghost.contextKey(config()); }
     // Only the hidden GP wear preference differed in these historical TT keys.
     // Probe through each module so its normal validation/compatibility still applies.
-    function comparableKeys() {
-      const cfg = config();
-      return G.session === "tt" ? ["off", "light", "real"].map(tyreWear => Ghost.contextKey({ ...cfg, tyreWear })) : [current()];
+    function comparableKeys(cfg = config()) {
+      return G.session === "tt" ? ["off", "light", "real"].map(tyreWear => Ghost.contextKey({ ...cfg, tyreWear })) : [Ghost.contextKey(cfg)];
+    }
+    // CLEAR GHOST (#14888): the class of the ghost on the sheet and its historical wear keys, never the circuit's other
+    // classes. Read from the ghost's own key: a setting changed since the lap began has moved config().
+    function clearGhost() {
+      const id = Ghost.track(), context = Ghost.context();
+      return !!id && !!context && comparableKeys(JSON.parse(context)).every(k => Ghost.clear("v2:" + id + ":" + k));
     }
     function matchesContext(context) { return comparableKeys().includes(context); }
     function selectGhost(module, id, keys) {
@@ -231,7 +236,7 @@ var SessionRecords = (function () {
       return !!(G.daily && G.daily.isActive()) && m === "platinum" ? "gold" : m;
     }
     return { begin, current, config, sample, sampleInput, accept, board, invalidate, finish, prepareDaily, restoreDaily, inputMeta, key: () => key,
-      acceptedBest, acceptedNewRecord, acceptedPriorBest, matchesContext, classMedal };
+      acceptedBest, acceptedNewRecord, acceptedPriorBest, matchesContext, classMedal, clearGhost };
   }
   // PHYS stays on SessionPhys (boot) and is module-local here via SessionPhys.PHYS.
   return { create, MEDALS_KEY, recordMedal, bestMedal };

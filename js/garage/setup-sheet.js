@@ -744,7 +744,7 @@ function buildSetup() {
       // Two nowrap spans so a narrow header wraps between them, never inside "910 / 910 cr" (#14019 N7).
       const part = (text) => { const sp = document.createElement("span"); sp.style.whiteSpace = "nowrap"; sp.textContent = text; return sp; };
       budgetEl.textContent = "";
-      budgetEl.append(part(`BALANCE ${Career.data().money.toLocaleString()} cr`), " · ",
+      budgetEl.append(part(Career.freeMoney?.() ? "BALANCE UNLIMITED" : `BALANCE ${Career.data().money.toLocaleString()} cr`), " · ",
         part(`FITTED ${spent.toLocaleString()} / ${cap.toLocaleString()} cr`));
       budgetEl.className = remaining < 0 ? "over" : remaining < 100 ? "tight" : "";
     } else {
@@ -911,7 +911,7 @@ function buildSetup() {
 
     const cost = document.createElement("span");
     cost.className = "cs-opt-cost" + (locked ? " research" : opt.cost > 0 ? "" : " free");
-    cost.textContent = locked ? "RESEARCH · " + Career.researchCost(opt).toLocaleString() + " cr"
+    cost.textContent = locked ? "RESEARCH · " + (Career.freeMoney?.() ? "FREE" : Career.researchCost(opt).toLocaleString() + " cr")
                      : opt.cost > 0 ? opt.cost + " cr" : "FREE";
     row.appendChild(cost);
     const shortfall = locked && !unlimited ? Math.max(0, fitCostNow() + (opt.cost || 0) - cap) : 0;

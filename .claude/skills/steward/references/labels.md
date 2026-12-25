@@ -116,6 +116,8 @@ another output, and the brief wins. Default, D-059 (2026-11-26); a Cursor hunter
 3. **Close the staging issue** once every row is handed off, not when built; the closing comment is the row ledger (row → PR or issue, or "dropped: reason").
 4. **Intake pause:** while 30 or more `batch` issues are open, no new hunt, survey or plan session starts; a running
    one files its staging issue and parks rows in it rather than opening more batches.
+   `gh-post.mjs` enforces it at filing: a `batch`-labelled create reads the live count first and refuses at 30
+   (exit 1; unread: exit 3), a groomer's split included; Bryce's counted "up to N batches" is `--batch-override <N>`.
 
 Retired 2026-11-03: `run-ci` (every draft push starts the fast tier automatically). The Board is issue
 #1780; the Dispatch issue (Bryce's switches) is #3899.
