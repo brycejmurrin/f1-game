@@ -955,8 +955,10 @@ started with more money and then earned exactly like a driver.
 A sponsor is a **multi-round brief**: the round objective asks how a weekend went, a
 sponsor asks how the *season* is going, which is what a principal is judged on. Built
 from the same parts as the round objective — a type, a value, a pure draw off the
-career seed — rather than as a second system. Windows tile the season, so a single
-lucky weekend cannot pay one and a single bad one does not sink it.
+career seed — rather than as a second system. Windows tile the season. One big
+result can meet a points deal on its own (P5 scores 10, the full ask for a tier-2 team), and one
+retirement, penalty or corner cut fails a clean one. A window shorter than its kind's length
+(cut by the finale, or a pick longer than its slot) pays pro rata; its ask scales too, rounded up, so it may not drop.
 
 Progress is read off `career.results`, the rows the season already records, so there
 is no second ledger to keep in step. `career.paidSponsors` records which windows have
