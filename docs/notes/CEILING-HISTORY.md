@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/issue-14986-fav-input-ghost-253f): #14986 favStored + InputGhost.flush on SAVE RETRY
+
+`js/ui/select-screen.js lines` 1471 → **1473** (+2). Deliberate raise past the absorb: `favStored()` split from display-only `favList()` and `InputGhost.flush()` beside pose Ghost on SAVE RETRY (#14986).
+`(tree) eagerCodeBytes` 4096558 → **4096648** (+90). Deliberate raise past the absorb: same select-screen durability and favourites fix.
+`(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `InputGhost` typeof guard in `retrySave`.
+Fragment: `ratchets.d/cursor--issue-14986-fav-input-ghost-253f.json`.
 ## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
 
 `(tree) eagerCodeBytes` 4082668 → **4082789** (+121). Deliberate raise past the absorb: `tyresOn` on the RaceControl port and the safety-car weave cue guard in `race-control.js` (#14992).
