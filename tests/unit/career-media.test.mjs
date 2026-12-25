@@ -38,22 +38,34 @@ function mkCareer(overrides = {}) {
 const settlement = (pos, extra = {}) => ({ pos, matePos: 0, dnf: null, ...extra });
 const player = (extra = {}) => ({ retired: false, ...extra });
 
-test("notable rounds include win, podium, retirement, rival contact, and team orders refused", () => {
+test("notable rounds include win, podium, retirement and rival contact", () => {
   const M = loadMedia();
   assert.equal(M.notable({ win: true }), true);
   assert.equal(M.notable({ podium: true, win: false }), true);
   assert.equal(M.notable({ retired: true }), true);
   assert.equal(M.notable({ rivalContact: true }), true);
-  assert.equal(M.notable({ ordersRefused: true }), true);
-  assert.equal(M.notable({ win: false, podium: false, retired: false, rivalContact: false, ordersRefused: false }), false);
+  assert.equal(M.notable({ win: false, podium: false, retired: false, rivalContact: false }), false);
 });
 
-test("roundFacts derives orders refused when junior finishes ahead of team-mate", () => {
-  const M = loadMedia();
-  const c = mkCareer({ seat: 1 });
-  const f = M.roundFacts(c, settlement(4, { matePos: 7 }), player());
-  assert.equal(f.ordersRefused, true);
-  assert.equal(M.roundFacts(mkCareer({ seat: 0 }), settlement(4, { matePos: 7 }), player()).ordersRefused, false);
+// The game gives the driver no team order, so no card may say one was ignored.
+test("a second-seat driver who beats the team-mate is not asked about team orders", () => {
+  const M = loadMedia(), c = mkCareer({ seat: 1 });
+  const ahead = settlement(4, { matePos: 7 });
+  assert.equal(M.shouldOffer(c, ahead, player()), false, "P4 ahead of the team-mate is an ordinary round");
+  assert.equal(M.packageOffer(c, ahead, player(), () => 0), null);
+  for (let i = 0; i < 20; i++) {
+    const podium = M.packageOffer(c, settlement(2, { matePos: 7 }), player(), () => i / 20);
+    assert.equal(podium.question.id, "podium", "the podium question still appears, and only that one");
+  }
+  assert.ok(M.POOL.every((q) => !/team orders/i.test(q.question)));
+});
+
+test("an open card from before the team-orders question was dropped still resolves", () => {
+  const M = loadMedia(), c = mkCareer({ mateRel: 0 });
+  const offer = { facts: { round: 2, ordersRefused: true }, question: { id: "team-orders",
+    answers: { deflect: { label: "Deflect", effects: { rep: -1, mateRel: 1 } } } } };
+  assert.equal(M.resolve(c, offer, "deflect", () => {}).skipped, false);
+  assert.deepEqual([c.rep, c.mateRel, c.mediaRound], [49, 1, 2]);
 });
 
 test("shouldOffer is false after mediaRound matches the raced round", () => {
@@ -77,7 +89,7 @@ test("a new career offers the first race's card, once (#14745)", () => {
 test("seeded question selection is stable for the same round seed draw", () => {
   const M = loadMedia();
   const rnd = (r, a, b) => 0.33;
-  const facts = { round: 4, win: true, podium: true, retired: false, rivalContact: false, ordersRefused: false };
+  const facts = { round: 4, win: true, podium: true, retired: false, rivalContact: false };
   const a = M.pickQuestion(facts, rnd);
   const b = M.pickQuestion(facts, rnd);
   assert.equal(a.id, b.id);

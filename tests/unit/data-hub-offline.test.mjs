@@ -38,6 +38,7 @@ function harness(online, { loadTelemetry } = {}) {
       const n = dom.document.createElement('div'); n.className = 'schedule-data'; n.textContent = text;
       if (options.nextFlipInMs != null) n.nextFlipAt = now + options.nextFlipInMs;
       if (options.dispose) n.dispose = options.dispose;
+      if (options.feed) n.feed = options.feed;
       request.resolve(n);
     }
     else request.reject(new Error('service failed'));
@@ -176,6 +177,23 @@ test('a tab showing feed data carries the data-source line with the licence', as
   assert.equal(text, 'Data: Jolpica F1, CC BY-NC-SA 4.0 · unofficial, non-commercial');
   const links = src.querySelectorAll('a');
   assert.deepEqual(links.map((a) => a.href), ['https://github.com/jolpica/jolpica-f1', 'https://creativecommons.org/licenses/by-nc-sa/4.0/']);
+});
+
+test('a Schedule node built from OpenF1 rows is credited to OpenF1, on a revisit too', async () => {
+  const h = harness(true);
+  const find = (n) => (n.dataset && n.dataset.feed ? n : (n.children || []).map(find).find(Boolean) || null);
+  h.hub.open('schedule');
+  await h.answer(true, 'Bahrain', { feed: 'openf1' });
+  for (const visit of ['first', 'cached']) {
+    const src = find(h.panel());
+    assert.equal(src.dataset.feed, 'openf1', visit);
+    assert.equal(src.children.map((n) => n.textContent).join(''), 'Data: OpenF1, CC BY-NC-SA 4.0 · unofficial, non-commercial', visit);
+    assert.equal(src.querySelectorAll('a')[0].href, 'https://openf1.org', visit);
+    h.hub.close(); h.hub.open('schedule'); await h.flush();
+  }
+  h.hub.close(); h.advance(); h.hub.open('schedule');
+  await h.answer(true, 'Jolpica has the year now');
+  assert.equal(find(h.panel()).dataset.feed, 'jolpica', 'the credit follows the feed back');
 });
 
 // #14167 f3: a split tab's credit lives INSIDE its .dh-split (compact landscape's

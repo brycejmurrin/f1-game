@@ -761,6 +761,21 @@ test("an absolute arrow sends its curve and endpoints to steering and the HUD me
   assert.equal(Input.steer(1 / 60), -1, "an inactive hold target leaves global Adaptive Buttons in charge");
 });
 
+test("SLIDE PAD: one thumb steers across both arrows, straight ahead in the gap", () => {
+  const { Input, left, right, model } = bootButtons();
+  Input.setAdaptiveButtons(4 / 9);
+  Input.setSteerExpo(1);
+  left().getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
+  right().getBoundingClientRect = () => ({ left: 120, top: 0, width: 100, height: 100 });
+  for (const id of ["left", "right"]) model.setButtonProfile(id, { sliderEdge: id });
+  for (const [type, clientX, expected] of [["pointerdown", 0, -1], ["pointermove", 75, -0.25], ["pointermove", 110, 0],
+    ["pointermove", 135, 0.15], ["pointermove", 220, 1], ["pointermove", 110, 0], ["pointermove", 90, -0.1], ["pointerup", 90, 0]]) {
+    left().fire(type, { clientX });
+    for (let i = 0; i < 200; i++) Input.steer(1 / 60);
+    assert.ok(Math.abs(Input.steer(1 / 60) - expected) < 1e-9, `${type} at ${clientX}: ${Input.steer(1 / 60)}`);
+  }
+});
+
 /* #9275 m2 (from #7151 Part A #7138): the One-Euro step and the two digital
  * return paths.
  *

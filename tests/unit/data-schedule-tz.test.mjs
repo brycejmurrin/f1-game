@@ -343,7 +343,7 @@ test("an empty year falls back to last season, labelled, with no calendar button
   assert.deepEqual(asked, [undefined, 2026], "this year first, then last season");
   const all = []; (function walk(n) { all.push(n); (n.children || []).forEach(walk); })(wrap);
   assert.equal(all.filter((n) => n.cls === "dh-section")[0].textContent, "LAST SEASON · 2026 CALENDAR");
-  assert.equal(wrap.children[0].textContent, "The 2027 calendar isn't published yet. Showing the 2026 season.");
+  assert.equal(wrap.children[0].textContent, "The 2027 calendar isn't available yet. Showing the 2026 season.");
   assert.equal(all.filter((n) => n.attrs && n.attrs["data-ics"]).length, 0, "no ADD-TO-CALENDAR for a finished season");
   assert.equal(all.filter((n) => n.cls === "dh-empty").length, 0, "not an empty tab");
   assert.equal(wrap.attrs["data-season"], "last");
@@ -522,4 +522,167 @@ test("F1API.meetings caches a finished year for TTL_HISTORIC and the current yea
   await apiCtx.F1API.meetings(year);
   const H = 60 * 60 * 1000;
   assert.deepEqual(ttls, [[String(year - 2), 7 * 24 * H], [String(year), 24 * H]]);
+});
+
+// ── The next season from OpenF1, for as long as Jolpica's list is empty ──────
+// 2026-12-25: Jolpica /2027.json answered total "0" while OpenF1 already had 25 meetings and
+// 124 sessions, so from 1 January the tab would have shown last season. The rows below are
+// OpenF1's own (https://api.openf1.org/v1/sessions?year=2027), cut to four meetings;
+// `is_cancelled` on Saudi Arabia is this test's.
+const ICS_SRC = readFileSync(new URL("../../js/data/ics.js", import.meta.url), "utf8");
+const TRANSPORT_SRC = readFileSync(new URL("../../js/data/api-transport.js", import.meta.url), "utf8");
+const VENUES = {
+  1309: { circuit_key: 63, circuit_short_name: "Sakhir", country_name: "Bahrain", location: "Sakhir" },
+  1310: { circuit_key: 63, circuit_short_name: "Sakhir", country_name: "Bahrain", location: "Bahrain" },
+  1311: { circuit_key: 149, circuit_short_name: "Jeddah", country_name: "Saudi Arabia", location: "Jeddah" },
+  1318: { circuit_key: 147, circuit_short_name: "Algarve International Circuit", country_name: "Portugal", location: "Portimão" },
+  1331: { circuit_key: 152, circuit_short_name: "Las Vegas", country_name: "United States", location: "Las Vegas" }
+};
+const o1 = (meeting_key, session_name, date_start, is_cancelled = false) =>
+  ({ meeting_key, session_name, date_start, is_cancelled, year: 2027, ...VENUES[meeting_key] });
+const O1_MEETINGS = [[1309, "Pre-Season Testing"], [1310, "Bahrain Grand Prix"], [1311, "Saudi Arabian Grand Prix"],
+  [1318, "Portuguese Grand Prix"], [1331, "Las Vegas Grand Prix"]]
+  .map(([meeting_key, meeting_name]) => ({ meeting_key, meeting_name, year: 2027, is_cancelled: false, ...VENUES[meeting_key] }));
+const O1_SESSIONS = [   // Las Vegas first: the feed's order is not the calendar's
+  o1(1331, "Practice 1", "2027-11-19T00:30:00+00:00"), o1(1331, "Qualifying", "2027-11-20T04:00:00+00:00"),
+  o1(1331, "Race", "2027-11-21T04:00:00+00:00"),
+  o1(1309, "Day 1", "2027-02-24T04:00:00+00:00"), o1(1309, "Day 2", "2027-02-25T04:00:00+00:00"),
+  o1(1310, "Practice 1", "2027-03-12T11:30:00+00:00"), o1(1310, "Sprint Qualifying", "2027-03-12T15:30:00+00:00"),
+  o1(1310, "Sprint", "2027-03-13T12:00:00+00:00"), o1(1310, "Qualifying", "2027-03-13T16:00:00+00:00"),
+  o1(1310, "Race", "2027-03-14T18:00:00+03:00"),   // same instant as the feed's 15:00Z, written with an offset
+  o1(1311, "Practice 1", "2027-03-19T13:30:00+00:00"), o1(1311, "Race", "2027-03-21T18:00:00+00:00"),
+  o1(1318, "Practice 1", "2027-06-18T12:30:00+00:00"), o1(1318, "Practice 2", "2027-06-18T16:00:00+00:00", true),
+  o1(1318, "Race", "2027-06-20T14:00:00+00:00")
+];
+const jolpica = (Races) => ({ MRData: { total: String(Races.length), RaceTable: { Races } } });
+const JOLPICA_BAHRAIN = { season: "2027", round: "1", raceName: "Bahrain Grand Prix (Jolpica)", date: "2027-03-14", time: "15:00:00Z",
+  Circuit: { circuitId: "bahrain", circuitName: "Bahrain International Circuit", Location: { locality: "Sakhir", country: "Bahrain" } } };
+const JOLPICA_2026 = { season: "2026", round: "22", raceName: "Abu Dhabi Grand Prix", date: "2026-12-06", time: "13:00:00Z" };
+
+/** The real api.js over a stub transport, and the real Schedule tab, with the clock at `iso`. */
+function seasonHarness(iso, { j2027 = [], meetings = O1_MEETINGS, sessions = O1_SESSIONS, realTransport = false } = {}) {
+  const now = Date.parse(iso), urls = [], forgotten = [], store = new Map();
+  class ClockDate extends Date {
+    constructor(...a) { super(...(a.length ? a : [now])); }
+    static now() { return now; }
+  }
+  const body = (url) => {
+    urls.push(url);
+    if (/jolpi\.ca/.test(url)) return jolpica(/\/2027\.json/.test(url) ? j2027 : [JOLPICA_2026]);
+    if (/\/meetings\?/.test(url)) { if (meetings instanceof Error) throw meetings; return meetings; }
+    return sessions;
+  };
+  function el(tag, cls, text) {
+    return { tag, cls, textContent: text || "", attrs: {}, children: [], isConnected: false, parentElement: null,
+      classList: { add(c) { this.has = c; } }, addEventListener() {}, removeAttribute(k) { delete this.attrs[k]; },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      appendChild(child) { child.parentElement = this; this.children.push(child); return child; } };
+  }
+  const noop = () => {};
+  const context = vm.createContext({ I18n: i18nStub(), Date: ClockDate, Log: { warn: noop, info: noop },
+    MutationObserver: class { observe() {} disconnect() {} }, document: { documentElement: {} },
+    queueMicrotask: noop, setInterval: () => 1, clearInterval: noop, setTimeout, clearTimeout, AbortController,
+    localStorage: { get length() { return store.size; }, key: (i) => [...store.keys()][i] ?? null,
+      getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    fetch: async (url) => { const text = JSON.stringify(body(String(url)));
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => text, json: async () => JSON.parse(text) }; },
+    F1Transport: { create: () => ({ request: async (url) => body(url), forget: (u) => forgotten.push(u),
+      cancelAll: noop, staleMark: noop, staleSince: noop }) } });
+  if (realTransport) vm.runInContext(TRANSPORT_SRC.replace("const F1Transport =", "F1Transport ="), context, { filename: absSrc("js/data/api-transport.js") });
+  vm.runInContext(API_SRC, context, { filename: absSrc("js/data/api.js") });
+  vm.runInContext(SRC, context, { filename: absSrc("js/data/schedule.js") });
+  vm.runInContext(ICS_SRC + ";globalThis.X = { F1API, DataSchedule, DataIcs };", context, { filename: absSrc("js/data/ics.js") });
+  const load = async () => {
+    const wrap = await context.X.DataSchedule.create({ el, emptyMsg: (t) => el("div", "dh-empty", t) }).loadSchedule();
+    const all = []; (function walk(n) { all.push(n); n.children.forEach(walk); })(wrap);
+    return { wrap, all, attr: (k, v) => all.find((n) => n.attrs[k] === v), cls: (c) => all.filter((n) => n.cls === c) };
+  };
+  return { api: context.X.F1API, Ics: context.X.DataIcs, load, urls, forgotten, store };
+}
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+test("1 January 2027, Jolpica empty: OpenF1's calendar gives NEXT, no testing, and its own credit", async () => {
+  const h = seasonHarness("2027-01-01T08:00:00Z");
+  const t = await h.load();
+  assert.equal(t.wrap.attrs["data-season"], undefined, "this is the 2027 season, not last season");
+  assert.equal(t.attr("data-nextgp", "name").textContent, "Bahrain Grand Prix");
+  assert.equal(t.attr("data-nextgp", "place").textContent, "Sakhir · Bahrain", "the town does not repeat the country");
+  assert.deepEqual(t.all.filter((n) => n.attrs["data-nextgp"] === "session-label").map((n) => n.textContent), ["FP1", "SQ", "S", "Q", "R"]);
+  assert.equal(t.cls("dh-section")[0].textContent, "2027 CALENDAR");
+  assert.deepEqual(t.cls("dh-race-round").map((n) => n.textContent), ["R1", "R2", "R3", "R4"]);
+  assert.deepEqual(t.cls("dh-race-name").map((n) => n.children[0].textContent),
+    ["Bahrain Grand Prix", "Saudi Arabian Grand Prix", "Portuguese Grand Prix", "Las Vegas Grand Prix"], "date order, no testing");
+  assert.equal(t.cls("dh-chip-sprint").length, 1, "Bahrain is the one sprint weekend here");
+  assert.equal(t.attr("data-ics", "note").textContent, "Times: OpenF1 (CC BY-NC-SA 4.0), unofficial. Reminders depend on your calendar app.");
+  assert.equal(t.wrap.feed, "openf1", "hub.js credits the tab from this");
+  assert.equal(h.urls.filter((u) => /openf1/.test(u)).length, 2, "two OpenF1 calls");
+});
+
+test("schedule() builds Jolpica-shaped rows from OpenF1", async () => {
+  const rows = plain(await seasonHarness("2027-01-01T08:00:00Z").api.schedule());
+  assert.deepEqual(rows[0], { season: 2027, round: 1, circuitId: "bahrain", name: "Bahrain Grand Prix", circuit: "Sakhir",
+    locality: null, country: "Bahrain", date: "2027-03-14", time: "15:00:00Z", hasSprint: true, sessions: {
+      fp1: { date: "2027-03-12", time: "11:30:00Z" }, sq: { date: "2027-03-12", time: "15:30:00Z" },
+      s: { date: "2027-03-13", time: "12:00:00Z" }, q: { date: "2027-03-13", time: "16:00:00Z" },
+      r: { date: "2027-03-14", time: "15:00:00Z" } }, source: "openf1" });
+  assert.equal(rows[2].circuitId, "portimao");
+  assert.equal(rows[2].locality, "Portimão");
+  assert.deepEqual(Object.keys(rows[2].sessions), ["fp1", "r"], "a cancelled session is dropped, its round stays");
+  assert.equal(rows[2].hasSprint, false);
+});
+
+test("a cancelled OpenF1 round is dropped and the rounds close up", async () => {
+  const byMeeting = seasonHarness("2027-01-01T08:00:00Z", { meetings: O1_MEETINGS.map((m) => ({ ...m, is_cancelled: m.meeting_key === 1311 })) });
+  const byRace = seasonHarness("2027-01-01T08:00:00Z", { sessions: O1_SESSIONS.map((s) => ({ ...s, is_cancelled: s.meeting_key === 1311 })) });
+  for (const h of [byMeeting, byRace]) {
+    assert.deepEqual(plain((await h.api.schedule()).map((r) => [r.round, r.circuitId])), [[1, "bahrain"], [2, "portimao"], [3, "vegas"]]);
+  }
+});
+
+test("Jolpica wins as soon as it has the year, and OpenF1 is not asked", async () => {
+  const h = seasonHarness("2027-01-01T08:00:00Z", { j2027: [JOLPICA_BAHRAIN] });
+  const t = await h.load();
+  assert.equal(t.attr("data-nextgp", "name").textContent, "Bahrain Grand Prix (Jolpica)");
+  assert.equal(t.attr("data-ics", "note").textContent, "Times: Jolpica F1 (CC BY-NC-SA 4.0), unofficial. Reminders depend on your calendar app.");
+  assert.equal(t.wrap.feed, undefined, "the tab keeps its Jolpica credit");
+  assert.equal(h.urls.some((u) => /openf1/.test(u)), false);
+});
+
+test("both feeds empty, testing only, or OpenF1 refusing: last season, and nothing empty is kept", async () => {
+  const refused = Object.assign(new Error("live session"), { status: 401 });
+  const testing = { meetings: O1_MEETINGS.slice(0, 1), sessions: O1_SESSIONS.filter((s) => s.meeting_key === 1309) };
+  for (const opts of [{ meetings: [], sessions: [] }, testing, { meetings: refused }]) {
+    const h = seasonHarness("2027-01-01T08:00:00Z", opts);
+    const t = await h.load();
+    assert.equal(t.wrap.attrs["data-season"], "last");
+    assert.equal(t.cls("dh-section")[0].textContent, "LAST SEASON · 2026 CALENDAR");
+    assert.equal(t.wrap.feed, undefined);
+    if (opts.meetings === refused) continue;
+    for (const path of ["/meetings?year=2027", "/sessions?year=2027"]) {
+      assert.ok(h.forgotten.some((u) => u.endsWith(path)), path + " is asked again next time");
+    }
+  }
+});
+
+test("through the real transport the OpenF1 calendar is cached: a second load asks only Jolpica", async () => {
+  const h = seasonHarness("2027-01-01T08:00:00Z", { realTransport: true });
+  assert.equal((await h.api.schedule()).length, 4);
+  assert.equal((await h.api.schedule()).length, 4);
+  assert.equal(h.urls.filter((u) => /openf1/.test(u)).length, 2);
+  assert.equal(h.urls.filter((u) => /jolpi/.test(u)).length, 2);
+});
+
+test("the .ics export works from OpenF1 rows and keeps the UID Jolpica's row will have", async () => {
+  const h = seasonHarness("2027-01-01T08:00:00Z");
+  const rows = await h.api.schedule();
+  const ics = h.Ics.build(rows, { now: Date.parse("2027-01-01T08:00:00Z"), season: rows }).replace(/\r\n /g, "");
+  const events = ics.split("BEGIN:VEVENT").slice(1).map((e) => e.split("\r\n"));
+  const raceStart = (list) => list.find((e) => e.includes("UID:2027-c-bahrain-r@apex26"))?.find((l) => l.startsWith("DTSTART"));
+  assert.equal(events.length, 12, "every session of the four rounds");
+  assert.equal(raceStart(events), "DTSTART:20270314T150000Z");
+  assert.equal(/Jolpica|Testing/.test(ics), false);
+  const later = await seasonHarness("2027-01-01T08:00:00Z", { j2027: [JOLPICA_BAHRAIN] }).api.schedule();
+  const again = h.Ics.build(later, { season: later }).split("BEGIN:VEVENT").slice(1).map((e) => e.split("\r\n"));
+  assert.equal(raceStart(again), "DTSTART:20270314T150000Z", "the same UID: a re-import updates, it does not duplicate");
+  assert.equal(h.Ics.fileName(rows, true), "apex26-f1-2027.ics");
 });
