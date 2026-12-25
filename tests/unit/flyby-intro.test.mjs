@@ -845,11 +845,11 @@ test("_menuGate declares every field it carries, prep included (#11416)", () => 
 
 test("warmPrograms dedupes on the build key: weather asks no second warm, darkness and tier do (#13704)", () => {
   const game = gameSource(), line = (t) => { const a = game.indexOf(t); assert.ok(a >= 0, t + " moved"); return game.slice(a, game.indexOf("\n", a)); };
-  let warms = 0, dark = false, tier = 4;
+  let warms = 0, dark = false, tier = 4, rev = "";
   const c = {
     trackIdx: 0, raceTimeOfDay: "default", raceWeather: "dry", Tracks: { LIST: [{ id: "t0" }] }, sessionDarkFor: () => dark,
     fieldSize: () => 20, PerfGov: { tier: () => tier }, gfx: { warm: () => { warms++; } }, carDraw: { warmCockpitTelemetry() {} },
-    customTeam: { rowRev: () => "" },
+    customTeam: { rowRev: () => rev },
     menuKey: (idx) => [idx, c.raceTimeOfDay, c.raceWeather, 20].join("|"),
   };
   vm.createContext(c);
@@ -866,4 +866,6 @@ test("warmPrograms dedupes on the build key: weather asks no second warm, darkne
   assert.equal(c.warm("|lit"), true, "a dark world's lit warm keeps its own key"); assert.equal(c.warm("|lit"), false); assert.equal(warms, 3);
   tier = 2;
   assert.equal(c.warm(), true, "a tier crossing below 3 rebuilds the world, so it warms again"); assert.equal(warms, 4);
+  rev = "NOV";
+  assert.equal(c.warm(), true, "a MY TEAM edit is a new build (#14964)"); assert.equal(warms, 5);
 });

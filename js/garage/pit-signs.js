@@ -143,16 +143,18 @@ const PitSigns = (function () {
   // ── Runtime: the mesh, the texture and the draw (game.js calls these) ──
   let _drawn = 0, _calls = 0;           // frames drawn / frames asked (agent probe)
   const _opts = { glow: 0 };
-  let _live = null;                     // { G, track, mark } of the last upload: what a logo or SPEED UNITS change repaints
+  const _live = new Map();              // uploaded track → { gfx, mark }, for a logo or SPEED UNITS repaint
   let _hooked = false;
-  // MY TEAM's emblem as painted. LiveryTex.onMarkChange also fires when a career swap re-applies the same one.
+  // MY TEAM's emblem as painted. onMarkChange also fires when a career swap re-applies it.
   const markSrc = () => { const l = LiveryTex.LOGOS && LiveryTex.LOGOS.custom; return l ? l.src : ""; };
   function hook() {
     if (_hooked) return;
     _hooked = true;
-    if (LiveryTex.onMarkChange) LiveryTex.onMarkChange(() => { if (_live && _live.mark !== markSrc()) repaintLive(); });
+    if (LiveryTex.onMarkChange) LiveryTex.onMarkChange(() => { for (const [t, l] of _live) if (l.mark !== markSrc()) repaint(t, l); });
+    // A microtask later: Appearance Studio stores the unit before AppearanceOpts re-reads it.
     GameStore.store.subscribe((c) => {
-      if (c.clear || c.key === "speedUnits" || (c.keys && c.keys.includes("speedUnits"))) repaintLive();
+      if (c.clear || c.key === "speedUnits" || (c.keys && c.keys.includes("speedUnits")))
+        Promise.resolve().then(() => { for (const [t, l] of _live) repaint(t, l); });
     });
   }
   function atlasCanvas(G, track) {
@@ -175,7 +177,7 @@ const PitSigns = (function () {
       const r = track.pitSignal;
       track.meshes.pitSignal = r && r.idx && r.idx.length
         ? G.createTexMesh({ pos: r.pos, nrm: r.nrm, uv: r.uv, idx: r.idx }) : null;
-      _live = { G, track, mark: markSrc() };
+      _live.set(track, { gfx: G, mark: markSrc() });
       return true;
     } catch (e) {
       free(G, track);   // the texture or the first mesh may already be on the GPU
@@ -185,7 +187,7 @@ const PitSigns = (function () {
   }
 
   function free(gfx, track) {
-    if (_live && _live.track === track) _live = null;
+    _live.delete(track);
     const m = track && track.meshes;
     if (!m) return;
     if (m.pitSigns && gfx.freeMesh) gfx.freeMesh(m.pitSigns);
@@ -194,18 +196,15 @@ const PitSigns = (function () {
     m.pitSigns = m.pitSignTex = m.pitSignal = null;
   }
 
-  /** Repaint the live atlas (a logo or SPEED UNITS change) without rebuilding the world. */
-  function repaintLive() {
-    if (!_live) return false;
-    const { G, track } = _live, m = track.meshes;
+  /** Repaint a live track's atlas without rebuilding its world. */
+  function repaint(track, live) {
+    const gfx = live.gfx, m = track.meshes;
     try {
-      const tex = G.createTexture(atlasCanvas(G, track));   // before the old one goes: a throw keeps the old signs
-      if (m.pitSignTex && G.freeTexture) G.freeTexture(m.pitSignTex);
-      m.pitSignTex = tex; _live.mark = markSrc();
-      return true;
+      const tex = gfx.createTexture(atlasCanvas(gfx, track));   // before the old one goes: a throw keeps the old signs
+      if (m.pitSignTex && gfx.freeTexture) gfx.freeTexture(m.pitSignTex);
+      m.pitSignTex = tex; live.mark = markSrc();
     } catch (e) {
       Log.warn("track", `${track.def && track.def.id}: pit sign repaint skipped: ${e && e.message}`);
-      return false;
     }
   }
 

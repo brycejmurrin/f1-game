@@ -57,8 +57,11 @@ test("race, quit, edit MY TEAM, race the same circuit: the garage shows the new 
   assert.notEqual(g.G.track, first, "the row is baked into the meshes, so the world was rebuilt");
 });
 
-test("no identity edit: the built world is reused", async () => {
+test("no identity edit: the built world is reused, with a logo outline set too", async () => {
+  $("cz-logo3").classList.remove("cz-off");
+  edit({ "cz-logo3": "#00ff00" });
   await race();
+  assert.deepEqual(plain(g.G.track.pit.row.boxes.find((x) => x.team === "custom").logo3), [0, 1, 0]);
   const built = g.G.track;
   g.G.quitToMenu();
   await race();

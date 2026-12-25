@@ -464,9 +464,10 @@ test("the pit-lane limit board follows SPEED UNITS (km/h by default, MPH when ch
   assert.deepEqual(mph, ["PIT LANE " + Math.round(kph / 1.609344) + " MPH"]);
 });
 
-test("a MY TEAM logo or a SPEED UNITS change repaints the live atlas once, on the same meshes (#14964)", () => {
+test("a MY TEAM logo or a SPEED UNITS change repaints the live atlas once, on the same meshes (#14964)", async () => {
+  const texts = [], tick = () => new Promise((done) => setImmediate(done));
   const ctx2d = {
-    clearRect() {}, save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, fillRect() {}, fillText() {},
+    clearRect() {}, save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, fillRect() {}, fillText(s) { texts.push(s); },
     measureText: (s) => ({ width: 10 * s.length }),
     set fillStyle(v) {}, set font(v) {}, set textBaseline(v) {}, set textAlign(v) {}, set globalAlpha(v) {},
   };
@@ -475,7 +476,9 @@ test("a MY TEAM logo or a SPEED UNITS change repaints the live atlas once, on th
   const LOGOS = {};
   const LiveryTex = { paintTeamMark() {}, inkOn: () => [1, 1, 1], LOGOS, onMarkChange: (cb) => { mark = cb; } };
   const GameStore = { store: { subscribe: (cb) => { stored = cb; } } };
-  const P = loadPainter({ document, LiveryTex, GameStore, Log: { warn() {} } });
+  let unit = "KM/H";
+  const AppearanceOpts = { unitLabel: () => unit, speed: (k) => Math.round(k / 1.609344) };
+  const P = loadPainter({ document, LiveryTex, GameStore, AppearanceOpts, Log: { warn() {} } });
   const t = buildOnce(FULL);
   t.meshes = {};
   let n = 0, meshes = 0, fail = false;
@@ -495,19 +498,29 @@ test("a MY TEAM logo or a SPEED UNITS change repaints the live atlas once, on th
   assert.equal(t.meshes.pitSignTex.id, 3, "a cleared logo");
   stored({ key: "sound" });
   assert.equal(n, 3, "another setting repaints nothing");
-  stored({ key: "speedUnits" });
+  texts.length = 0;
+  stored({ key: "speedUnits" }); unit = "MPH";   // Appearance Studio's order: stored first, re-read after
+  await tick();
   assert.equal(t.meshes.pitSignTex.id, 4, "SPEED UNITS");
+  assert.ok(texts.some((s) => /^PIT LANE \d+ MPH$/.test(s)), "the board shows the new unit");
   stored({ key: null, keys: ["speedUnits"], foreign: true });
+  await tick();
   assert.equal(t.meshes.pitSignTex.id, 5, "a restored batch");
   assert.deepEqual(freed, [1, 2, 3, 4], "each old atlas is freed");
   assert.equal(t.meshes.pitSigns, mesh); assert.equal(meshes, made, "no mesh is rebuilt");
 
-  fail = true; stored({ key: "speedUnits" }); fail = false;
+  fail = true; stored({ key: "speedUnits" }); await tick(); fail = false;
   assert.equal(t.meshes.pitSignTex.id, 5, "a failed repaint keeps the old signs");
   assert.equal(freed.length, 4);
 
+  // A superseded build uploads after the adopted track, then is freed.
+  const late = Object.assign({}, t, { meshes: {} });
+  P.upload(G, late); P.free(G, late);
+  stored({ key: "speedUnits" }); await tick();
+  assert.equal(t.meshes.pitSignTex.id, 7, "the adopted track still repaints");
+
   P.free(G, t);
-  stored({ key: "speedUnits" });
+  stored({ key: "speedUnits" }); await tick();
   assert.equal(t.meshes.pitSignTex, null, "a freed world is never repainted");
-  assert.equal(n, 5);
+  assert.equal(n, 7);
 });
