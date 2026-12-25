@@ -14,6 +14,13 @@ const integer = (description, minimum = 1, maximum = 1000000) => ({ type: "integ
 const endpoint = str("Loopback Chrome debugging origin, e.g. http://127.0.0.1:9222");
 const token = str("Current pause.token from debugger_state; invalid after resume, step, reload or detach");
 const expression = str("JavaScript expression", 16000);
+const clipWords = (text, max = 80) => {
+  const s = String(text || "");
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${space > 32 ? cut.slice(0, space) : cut}…`;
+};
 const recoveryKey = { type: "string", minLength: 64, maxLength: 64, pattern: "^[a-f0-9]{64}$",
   description: "Caller secret: 32 random bytes, lowercase hex; reuse it to clear and to recover receipts after a restart" };
 // destructiveHint where the call can lose page state or run page JavaScript: detach (drops owned
@@ -39,13 +46,14 @@ const def = (name, description, properties = {}, required = [], readOnlyHint = f
   annotations: { readOnlyHint, ...(readOnlyHint ? {} : { destructiveHint: DESTRUCTIVE.has(name), idempotentHint: IDEMPOTENT.has(name) }), openWorldHint: true } });
 export const TOOLS = [
   def("debugger_targets", "List targets at a local Chrome (--remote-debugging-port) or Node inspector (node --inspect-brk=PORT, incl. a node --test child) endpoint. Default: pages and node targets; targetType service_worker|worker|node|all. No browser is launched; endpoint defaults to the shared debug-chrome.mjs browser when it runs.", { endpoint, targetType: { type: "string", enum: ["page", "service_worker", "worker", "node", "all"] } }, [], true),
-  def("debugger_attach", "Attach a target by id: a local page, worker, service worker or Node process. One session at a time. A Node --inspect-brk process is released and stops at Break on start (set breakpoints, then resume). Warns when another client already holds the target. endpoint may be omitted (last used, else the shared debug-chrome.mjs browser).", { endpoint, targetId: str("Target id from debugger_targets") }, ["targetId"]),
+  def("debugger_attach", "Attach a target by id: a local page, worker, service worker or Node process. One session at a time. A Node --inspect-brk process is released and stops at Break on start (set breakpoints, then resume). Warns when another client already holds the target. endpoint may be omitted (shared debug-chrome.mjs when it runs, else last used).", { endpoint, targetId: str("Target id from debugger_targets") }, ["targetId"]),
   def("debugger_detach", "Remove owned breakpoints, reset exception pauses, resume, disable and detach. Reports cleanup failures; never closes the browser."),
   def("debugger_state", "Current pause, stack, scopes and operation results (the latest operation's in full; operationId reads another). Reports `detached: target gone` and `pageUnresponsive`. evidenceOnly recovers saved logpoint clear receipts without the target.",
     { operationId: integer("ID of a retained operation from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
       evidenceOnly: { type: "boolean", description: "Up to eight recent oversized logpoint clear receipts; survives detach (recoveryKey: across restarts)" },
       probe: { type: "boolean", description: "Default true; false skips the CDP responsiveness check" },
       includeAsyncStack: { type: "boolean", description: "Bounded async ancestry of the pause" },
+      detail: { type: "boolean", description: "Include full pause scopes and raw breakpoint/logpoint conditions (default false)" },
       recoveryKey }, [], true),
   def("debugger_wait", "Wait for a retained operation until it settles (until:pause also returns on a pause, with its token). Detach or target loss ends the wait; waiting never resumes or cancels.",
     { operationId: integer("A retained operation ID from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
@@ -66,7 +74,8 @@ export const TOOLS = [
     { action: { type: "string", enum: ["pause", "resume", "over", "into", "out", "cancel"] }, pauseToken: token, waitMs: integer("Wait ms for the next pause (default 1500; resume: 0)", 0, 10000) }, ["action"]),
   def("debugger_exceptions", "Configure pause-on-exceptions for this session: none, uncaught or all.", { state: { type: "string", enum: ["none", "uncaught", "all"] } }, ["state"]),
   def("debugger_evaluate", "Evaluate in a paused stack frame. Side effects are rejected by default (V8 also refuses localStorage reads: retry with allowSideEffects:true). Exceptions are tool errors.",
-    { pauseToken: token, frame: integer("Frame index (top 10 retained)", 0, 9), expression, allowSideEffects: { type: "boolean" } }, ["pauseToken", "expression"]),
+    { pauseToken: token, frame: integer("Frame index (top 10 retained)", 0, 9), expression, allowSideEffects: { type: "boolean" },
+      diagnostic: { type: "boolean", description: "Include full CDP exceptionDetails on errors (default false)" } }, ["pauseToken", "expression"]),
   def("debugger_properties", "Read own property descriptors without invoking getters. Object must belong to the current pause. snapshot:true captures bounded descriptors for paging with snapshotId. Resume, detach and evaluation invalidate snapshots.",
     { pauseToken: token, objectId: str("Scope/evaluation/property objectId"), offset: integer("Property offset", 0), limit: integer("Page size", 1, 100),
       snapshot: { type: "boolean", description: "Retain the descriptors if they fit the snapshot limits. Oversized objects return a live page with snapshotUnavailable." },
@@ -127,7 +136,7 @@ export const TOOLS = [
 // any other unknown key is refused with the list of valid names.
 const ALIASES = { frameIndex: "frame", frame_index: "frame", mode: "state", token: "pauseToken", scriptUrl: "url", target_id: "targetId" };
 function branchRequired(args, properties, required) {
-  for (const key of required) if (!Object.hasOwn(args, key)) throw Error(`Missing argument: ${key}${properties[key]?.description ? ` (${properties[key].description.slice(0, 80)})` : ""}`);
+  for (const key of required) if (!Object.hasOwn(args, key)) throw Error(`Missing argument: ${key}${properties[key]?.description ? ` (${clipWords(properties[key].description, 80)})` : ""}`);
 }
 function validate(tool, args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) throw Error("arguments must be an object");
@@ -169,7 +178,7 @@ function check(spec, value, key) {
   }
   if (spec.type === "integer" ? !Number.isInteger(value) : typeof value !== spec.type) throw Error(`Invalid type for ${key}`);
   if (spec.enum && !spec.enum.includes(value)) throw Error(`Invalid ${key}; valid: ${spec.enum.join(", ")}`);
-  if (spec.type === "integer" && (value < spec.minimum || value > spec.maximum)) throw Error(`Out of range: ${key}`);
+  if (spec.type === "integer" && (value < spec.minimum || value > spec.maximum)) throw Error(`Out of range: ${key} (allowed ${spec.minimum}..${spec.maximum})`);
   if (spec.type === "string" && (value.length < (spec.minLength || 0) || value.length > spec.maxLength)) throw Error(`Invalid length: ${key}`);
 }
 export function bindShutdownSignals(cleanup) {
@@ -200,7 +209,12 @@ async function control(session, a) {
     throw e;
   }
   const p = session.pause;
-  if (a.action === "pause" && p && p.token !== before && p.reason === "other" && !p.hitBreakpoints?.length) p.cause = "pause request (this debugger_control call; inferred: a debugger statement reads the same)";
+  if (a.action === "pause" && p && p.token !== before && !p.hitBreakpoints?.length &&
+      (p.reason === "other" || String(p.cause || "").startsWith("unowned:"))) {
+    const cause = "pause request (this debugger_control call; inferred: a debugger statement reads the same)";
+    p.cause = cause;
+    if (st.pause) st.pause.cause = cause;
+  }
   return st;
 }
 // Window-only tools refuse a Node or worker target up front instead of failing inside its JavaScript
@@ -222,8 +236,9 @@ export async function callTool(session, name, args = {}) {
     if (digest && !(a.evidenceOnly || a.clear)) throw Error("recoveryKey requires evidenceOnly:true or clear:true");
     const routes = {
       debugger_targets: () => session.listTargets(a.endpoint, a.targetType), debugger_attach: () => session.attach(a.endpoint, a.targetId),
-      debugger_detach: () => session.detach(), debugger_state: () => a.evidenceOnly ? session.evidenceState(digest)
-        : a.probe === false ? session.state(true, a.operationId, a.includeAsyncStack) : session.stateWithHealth(undefined, a.operationId, a.includeAsyncStack),
+      debugger_detach: () => session.detach(),       debugger_state: () => a.evidenceOnly ? session.evidenceState(digest)
+        : a.probe === false ? session.state(true, a.operationId, a.includeAsyncStack, !!a.detail)
+        : session.stateWithHealth(undefined, a.operationId, a.includeAsyncStack, !!a.detail),
       debugger_wait: () => session.waitForOperation(a),
       debugger_incident: () => session.incident(a), debugger_scripts: () => session.scriptsList(a.filter, { regex: a.regex, includeAnonymous: a.includeAnonymous, limit: a.limit }),
       debugger_logpoint: () => session.setLogpoint(a), debugger_logpoint_read: () => session.readLogpoints({ id: a.id, clear: a.clear, limit: a.limit, recoveryDigest: digest }),
@@ -234,7 +249,8 @@ export async function callTool(session, name, args = {}) {
       debugger_break: () => session.breakAndInspect(a), debugger_collect: () => a.async ? session.startCollection(a) : session.collect(a),
       debugger_collect_status: () => session.collectionStatus(a), debugger_collect_cancel: () => session.cancelCollection(a.collectionId),
       debugger_node_test: () => nodeTest(a),
-      debugger_exceptions: () => session.exceptions(a.state), debugger_evaluate: () => session.evaluate(a.pauseToken, a.frame ?? 0, a.expression, a.allowSideEffects),
+      debugger_exceptions: () => session.exceptions(a.state),
+      debugger_evaluate: () => session.evaluate(a.pauseToken, a.frame ?? 0, a.expression, a.allowSideEffects, { diagnostic: a.diagnostic === true }),
       debugger_properties: () => session.properties(a.pauseToken, a.objectId, a.offset ?? 0, a.limit ?? 30, { snapshot: a.snapshot, snapshotId: a.snapshotId }), debugger_run: () => session.runTool(a.expression, a.awaitPromise, a.timeoutMs),
       debugger_profile: () => (a.action === "hitch" && pageOnly(session, "hitch (requestAnimationFrame)"), session.profileControl(a)),
     };

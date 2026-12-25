@@ -195,7 +195,7 @@ function fitKeyFor(set, desktop = false) {
   const body = { dataset: { hlSet: set }, classList: { contains: (c) => c === "desktop" && desktop } };
   const ctx = vm.createContext({ document: { body }, Set });
   loadDom(ctx);
-  vm.runInContext(ids + "let _hlEls = [];\n" + fnSource(HUD, "function hlKey()") + "\nthis.k = (els) => { _hlEls = els; return hlKey(); };", ctx, { filename: absSrc("js/ui/hud-fit.js") });
+  vm.runInContext(ids + "let _hlEls = [], _hlHeld = []; const fitFree = () => false;\n" + fnSource(HUD, "function hlKey()") + "\nthis.k = (els) => { _hlEls = els; return hlKey(); };", ctx, { filename: absSrc("js/ui/hud-fit.js") });
   return ctx.k;
 }
 

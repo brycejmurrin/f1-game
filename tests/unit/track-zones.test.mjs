@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { bootEditor, design, plain } from "../helpers/editor-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -96,12 +97,13 @@ test("remapZones: an insert mid-segment keeps every point zone on that segment, 
     hwZones: [{ s0: 0.02, s1: 0.2, hw: 6 }],
   };
   const r = Z.remapZones(d, old, neu);
-  // The new point is ON the old segment, so the arc is unchanged: s stays exact.
-  assert.equal(r.bridges.length, 1); assert.ok(Math.abs(r.bridges[0].s - 0.0625) < 1e-12);
-  assert.equal(r.elevations.length, 1); assert.ok(Math.abs(r.elevations[0].s - 0.1) < 1e-12);
+  // Counts here; the place on the built road is the #14918 test's.
+  assert.equal(r.bridges.length, 1);
+  assert.equal(r.elevations.length, 1);
   assert.equal(r.elevations[0].h, 4);
-  assert.equal(r.props.length, 1); assert.ok(Math.abs(r.props[0].s - 0.05) < 1e-12);
-  assert.equal(r.bankZones.length, 1); assert.ok(Math.abs(r.bankZones[0].frac - 0.11) < 1e-12);
+  assert.equal(r.props.length, 1);
+  assert.equal(r.bankZones.length, 1);
+  // Width zones live on the polygon, and the new point is ON the old segment: s stays exact.
   assert.ok(Math.abs(r.hwZones[0].s0 - 0.02) < 1e-12 && Math.abs(r.hwZones[0].s1 - 0.2) < 1e-12);
 });
 
@@ -110,14 +112,15 @@ test("remapZones: an off-line insert splits by the point's foot; the closing seg
   const old = [[0, 0], [400, 0], [400, 400], [0, 400]];
   // (100, 300): foot at t = 0.25 of 0→1. New lap: 316.23 + 360.56 + 400 + 400 + 400.
   const neu = [[0, 0], [100, 300], [400, 0], [400, 400], [0, 400]];
-  const r = Z.remapZones({ bridges: [{ s: 0.03125 }, { s: 0.125 }] }, old, neu);   // t = 0.125 and 0.5
+  const r = Z.remapZones({ hwZones: [{ s0: 0.03125, s1: 0.125, hw: 5 }], bridges: [{ s: 0.03125 }, { s: 0.125 }] }, old, neu);   // t = 0.125 and 0.5
   const a = Math.hypot(100, 300), b = Math.hypot(300, 300), L = a + b + 1200;
-  assert.ok(Math.abs(r.bridges[0].s - (0.5 * a) / L) < 1e-9, String(r.bridges[0].s));
-  assert.ok(Math.abs(r.bridges[1].s - (a + b / 3) / L) < 1e-9, String(r.bridges[1].s));
+  assert.ok(Math.abs(r.hwZones[0].s0 - (0.5 * a) / L) < 1e-9, String(r.hwZones[0].s0));
+  assert.ok(Math.abs(r.hwZones[0].s1 - (a + b / 3) / L) < 1e-9, String(r.hwZones[0].s1));
+  assert.equal(r.bridges.length, 2, "no point zone on the split segment is dropped");
   // Closing segment (0,400)→(0,0): an insert appended at the end of the list.
-  const c = Z.remapZones({ props: [{ s: 0.9, side: 1 }] }, old, old.concat([[0, 200]]));
+  const c = Z.remapZones({ hwZones: [{ s0: 0.8, s1: 0.9, hw: 5 }], props: [{ s: 0.9, side: 1 }] }, old, old.concat([[0, 200]]));
   assert.equal(c.props.length, 1);
-  assert.ok(Math.abs(c.props[0].s - 0.9) < 1e-12);
+  assert.ok(Math.abs(c.hwZones[0].s1 - 0.9) < 1e-12);
   // A delete still drops what sat on the removed stretch.
   const del = Z.remapZones({ bridges: [{ s: 0.3 }] }, old, [[0, 0], [400, 0], [0, 400]]);
   assert.equal(del.bridges.length, 0);
@@ -167,4 +170,44 @@ test("moveZones: a move drops no zone inside the moved segments and keeps the re
   back.bankZones.forEach((z, i) => eq(z.frac, d.bankZones[i].frac, "round trip"));
   Z.moveZones(d, old, old).props.forEach((p, i) => eq(p.s, d.props[i].s, "no move"));
   assert.equal(Z.moveZones(d, old, old.slice(1)), d, "another point count is not a move");
+});
+
+// #14918: banks, elevations, bridges and props are fractions of the BUILT lap, so every edit must
+// leave them on the same point of the road the ENGINE builds, not the same share of the polygon.
+test("insert, delete, stamp and a start move leave every point zone on its built road (#14918)", () => {
+  const { Z, S } = load(), B = bootEditor(), q = (v) => Math.round(v * 4) / 4;
+  const build = (pts) => B.V.build(design({ pts })).tr;
+  const place = (tr, f) => {
+    const x = (((f % 1) + 1) % 1) * tr.n, i = Math.floor(x) % tr.n, j = (i + 1) % tr.n, t = x - Math.floor(x);
+    return [tr.px[i] + (tr.px[j] - tr.px[i]) * t, tr.pz[i] + (tr.pz[j] - tr.pz[i]) * t];
+  };
+  for (const seed of [7, 23]) {
+    const pts = plain(B.TR.generateValid(seed).pts), N = pts.length, i = Math.floor(N / 2), a = pts[i], b = pts[i + 1];
+    const put = (off, t = 0.5) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); return [q(a[0] + t * dx - dz / l * off), q(a[1] + t * dz + dx / l * off)]; };
+    const mid = Z.cumArc(pts)[i] / Z.cumArc(pts)[N], t0 = build(pts);
+    const fs = Array.from({ length: 40 }, (_, k) => k / 40), far = fs.filter((f) => Math.abs(f - mid) * t0.total > 250);
+    // …and zones ON the split segment: the new point's foot decides where they go.
+    const c = Z.cumArc(pts), seg = [0.1, 0.25, 0.4, 0.7].map((t) => (c[i] + t * (c[i + 1] - c[i])) / c[N]);
+    const zones = (l) => ({ bankZones: l.map((frac) => ({ frac, angleDeg: 5, widthM: 40 })), elevations: l.map((s) => ({ s, rise: 2 })), bridges: l.map((s) => ({ s })), props: l.map((s) => ({ s, side: 1 })) });
+    const splice = (at, n, ...add) => { const p = pts.slice(); p.splice(at, n, ...add); return p; };
+    const j = Math.floor(N / 3);
+    // An on-line insert leaves the road where it was, so zones right beside it are held as well.
+    const cases = [
+      ["insert off the line", far, splice(i + 1, 0, put(24))], ["insert on the line", fs, splice(i + 1, 0, put(0))],
+      ["insert on the line, off its middle", seg, splice(i + 1, 0, put(0, 0.25))],
+      ["delete", far, splice(i, 1)], ["stamp", far, splice(i, 2, [q(a[0] + 20), q(a[1] + 20)], [q(b[0] + 15), q(b[1] - 15)])],
+      ["start", fs, S.rotate(pts, j)],
+    ];
+    for (const [what, l, neu] of cases) {
+      const d = zones(l), t1 = build(neu);
+      const r = what === "start" ? Z.onStart(pts, j, (at) => Z.withZones(d, null, at, false)) : Z.remapZones(d, pts, neu);
+      for (const [key, k] of [["bankZones", "frac"], ["elevations", "s"], ["bridges", "s"], ["props", "s"]]) {
+        assert.equal(r[key].length, l.length, `${what}: ${key} kept`);
+        l.forEach((f, n) => {
+          const p = place(t0, f), o = place(t1, r[key][n][k]), off = Math.hypot(p[0] - o[0], p[1] - o[1]);
+          assert.ok(off <= 1, `seed ${seed}, ${what}: ${key} at ${f} slid ${off.toFixed(2)} m`);
+        });
+      }
+    }
+  }
 });

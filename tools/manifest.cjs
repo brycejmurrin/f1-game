@@ -1543,6 +1543,7 @@ const LAZY_UI_PRESETS = [
   "js/ui/screen-regions.js", "js/ui/screen-placement.js", "js/ui/screen-arranger.js",
   "js/ui/circuit-details-panel.js", // Circuit Details also loads independently from either picker door.
   "js/ui/select-daily.js",          // The Time Trial picker loads the Daily chip independently on first use.
+  "js/ui/so-close.js",              // SoClose (#15054): title-menu.js loads it on the first Time Trial picker visit.
   "js/race/steward-daily.js",       // StewardDaily (#13581): select-daily.js loads it beside its chip.
   "js/ui/first-lap.js",             // FirstLap (#13579): title-flow.js loads it alone on a first visit only.
   "js/ui/hud-layout-editor.js",  // HUD settings controls and saved color policy

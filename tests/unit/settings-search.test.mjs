@@ -176,6 +176,21 @@ test("a fresh settings session cancels search-return ownership and clears the qu
   const result = h.result("manual gears"); result.onclick(); h.nav.invalidate(); h.nav.returnToSearch();
   assert.equal(h.search.value, "manual gears", "a result page's return (Race Settings) keeps the query");
 });
+test("Find a setting describes the current results on refocus and hints when nothing matches (#15052)", () => {
+  const h = boot(), said = [];
+  h.ctx.LiveRegion = { say: (t) => said.push(t) };
+  const description = () => h.dom.document.getElementById(h.search.getAttribute("aria-describedby"))?.textContent;
+  const initial = h.index.querySelector('[role="status"]').textContent;
+  assert.equal(description(), initial, "the field references its result note");
+  h.result("nonexistent setting");
+  assert.equal(description(), "No matches. Try fewer words.");
+  const result = h.result("manual gears");
+  result.focus(); h.search.focus();
+  assert.equal(description(), h.ctx.Search.find("manual gears").length + " matching settings");
+  h.ctx.Search.onEscape({ key: "Escape", target: h.search, preventDefault() {}, stopPropagation() {} });
+  assert.equal(description(), initial);
+  assert.deepEqual(said, [], "typing and clearing announce nothing through LiveRegion");
+});
 test("Escape in a non-empty search clears the query and keeps the sheet; an empty field lets Escape through", () => {
   const h = boot();
   h.result("manual gears");

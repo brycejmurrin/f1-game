@@ -25,6 +25,7 @@ const VisorGrime = (function () {
   const GRAVEL_MIN_V = 12;         // m/s of vStd speed (the caller passes vStd, never a raw PACE-scaled speed)
   const AUTO_AT = 0.6;             // AUTO tears past this level
   const PEEL_S = 0.35;
+  const PLACE_FRAMES = 30;         // place again once the helmet view's own HUD layout has settled
   const FLECKS_DESK = 48, FLECKS_PHONE = 30;
   const DPR_MAX_DESK = 1.5, DPR_MAX_PHONE = 1;   // as droplets.js: soft flecks need no 3x canvas
   const AUTO_KEY = "apex26.tearOffAuto";
@@ -85,7 +86,7 @@ const VisorGrime = (function () {
   try { _auto = GameStore.store.raw(AUTO_KEY) === "1"; } catch { /* storage not booted */ }
   const model = createModel({ auto: _auto });
   let _cv = null, _ctx = null, _looked = false, _shown = false, _painted = false, _cssSize = null, _w = 0, _h = 0, _key = NaN, _mobile = null;
-  let _btn = null, _player = null, _lap = 0, _reduced = false, _live = false, _running = false;
+  let _btn = null, _placeIn = 0, _player = null, _lap = 0, _reduced = false, _live = false, _running = false;
   const _fx = [], _fy = [], _fr = [], _fv = [];
   let _sprite = null;
 
@@ -189,8 +190,11 @@ const VisorGrime = (function () {
     if (!on) _showCanvas(false);
     if (on === _shown) return;
     _shown = on;
-    if (_btn) _btn.hidden = !on;
+    if (_btn) _btn.hidden = !on && !sampled();
+    if (on) { _placeIn = PLACE_FRAMES; _place(); }
   }
+  /** The saved layout, or a default spot clear of the map: DockLayout painted before this button existed. */
+  function _place() { if (typeof DockLayout !== "undefined") DockLayout.placeTear?.(); }
 
   function _sound() {
     if (!GameAudio.context) return;
@@ -215,9 +219,13 @@ const VisorGrime = (function () {
     _btn.setAttribute("aria-label", "Tear-off: " + st.layers + " left" + (st.auto ? ", auto on" : "") + ". Hold to toggle auto.");
   }
 
+  /** The layout editors own the button while they are open: no film, no AUTO. */
+  const sampled = () => !!document.body?.hasAttribute?.("data-dock-edit");   // the touch editor also keeps it visible
+  const editing = () => sampled() || !!document.body?.hasAttribute?.("data-hud-arrange");
+
   /** Tear the outer film. Returns false with none left, mid-peel, or off the helmet view. */
   function tearOff() {
-    if (!_live || !_running || !model.tearOff(_reduced)) return false;   // paused (dt 0): no film is spent unseen
+    if (!_live || !_running || editing() || !model.tearOff(_reduced)) return false;   // paused (dt 0): no film is spent unseen
     _sound(); _key = NaN; _label();
     Log.info("race", "VisorGrime: tear-off, " + model.stats().layers + " left");
     return true;
@@ -231,19 +239,25 @@ const VisorGrime = (function () {
   // Touch: a tap tears, a 600 ms hold toggles AUTO. Built on first helmet-view frame (dynamic DOM).
   function _ensureButton() {
     if (_btn || typeof document === "undefined" || !document.createElement || !document.body) return;
-    _btn = document.createElement("button");
-    _btn.id = "tear-off-btn"; _btn.type = "button"; _btn.hidden = !_shown;
+    _btn = document.getElementById?.("tear-off-btn") || null;   // the layout editor's stand-in, when it opened first
+    if (!_btn) {
+      _btn = document.createElement("button");
+      _btn.id = "tear-off-btn"; _btn.type = "button";
+      document.body.appendChild(_btn);
+    }
+    _btn.hidden = !_shown && !sampled();
     let downAt = 0, held = null;
     _btn.addEventListener("pointerdown", (e) => {
-      e.stopPropagation(); downAt = Date.now();
-      held = setTimeout(() => { held = null; setAuto(!model.auto()); }, 600);
+      e.stopPropagation();
+      if (editing()) return;
+      downAt = Date.now();
+      held = setTimeout(() => { held = null; if (!editing()) setAuto(!model.auto()); }, 600);
     });
     _btn.addEventListener("pointerup", (e) => {
       e.stopPropagation();
       if (held) { clearTimeout(held); held = null; if (Date.now() - downAt < 600) tearOff(); }
     });
     _btn.addEventListener("pointercancel", () => { if (held) { clearTimeout(held); held = null; } });
-    document.body.appendChild(_btn);
     _label();
   }
 
@@ -274,6 +288,7 @@ const VisorGrime = (function () {
     if (!_sprite) _sprite = _paintSprite();
     _ensureButton();
     _show(true);
+    if (_placeIn > 0 && --_placeIn === 0) _place();
     const st = model.stats(), key = paintKey(st.grime, _reduced ? -1 : st.peel);
     _showCanvas(key !== 0);
     if (key === 0) return;

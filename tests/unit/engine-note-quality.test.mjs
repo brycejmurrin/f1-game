@@ -252,20 +252,22 @@ test("rival and contact pools: voice count and parameters at a fixed rival set",
 // The row above sits at dist === REF, ahead, with no closing speed, so near,
 // behind and Doppler are all 1 there; this row exercises each of them.
 test("rival pool: a car behind, past REF and closing takes the pass-by roll-off, behind factor and Doppler", () => {
-  const snap = (approach) => {
+  const snap = (approach, arc = -26) => {
     const b = boot();
     vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/rivals.js"), "utf8").replace(/^const\b/gm, "var"), b.vctx, { filename: absSrc("js/audio/rivals.js") });
     vm.runInContext("RivalAudio.attach = function(){}; RivalAudio.setMix = function(){};", b.vctx);
     b.GameAudio.init();
     b.GameAudio.startEngine();
-    b.GameAudio.setRivals([{ lat: 0, arc: -26, rev: 0.5, approach, voice: "default", slot: 0 }]);
+    b.GameAudio.setRivals([{ lat: 0, arc, rev: 0.5, approach, voice: "default", slot: 0 }]);
     return poolSnap(b.GameAudio, b.live).notes[0];
   };
   const still = snap(0), closing = snap(20);
   const near = 6 / (6 + 1.15 * (26 - 6));   // REF 6, ROLLOFF 1.15
   const gain = Math.SQRT2 * 0.055 * near * 0.78 * (0.55 + 0.45 * 0.5);   // BEHIND 0.78
   assert.ok(Math.abs(still.gain - gain) < 1e-4, `gain ${still.gain} vs ${gain}`);
-  assert.equal(still.cut, Math.round(12000 * Math.pow(6 / 26, 0.35)), "cut rolls off from REF");
+  const rolled = 12000 * Math.pow(6 / 26, 0.35);
+  assert.equal(still.cut, Math.round(rolled * 0.5), "cut rolls off from REF, and half of it dead astern (#15053)");
+  assert.equal(snap(0, 26).cut, Math.round(rolled), "the same car ahead keeps the whole cutoff");
   const dop = 343 / (343 - 20);
   assert.ok(Math.abs(closing.hz / still.hz - dop) < 2e-3, `closing at 20 m/s scales pitch by ${dop}, got ${closing.hz / still.hz}`);
 });

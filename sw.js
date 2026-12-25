@@ -207,6 +207,7 @@ const STAMPED_LAZY = [
   "js/ui/screen-regions.js",
   "js/ui/select-daily.js",
   "js/ui/settings-export-body.js",
+  "js/ui/so-close.js",
   "js/ui/thumb-trainer.js",
   "js/ui/touch-button-settings.js",
   "js/ui/watch-transport.js",
@@ -748,12 +749,55 @@ async function sweepStaleCaches() {
     if (retainPrev && k === prevName) return false;
     return true;
   });
-  await Promise.all(stale.map((k) => caches.delete(k)));
-  if (stale.length) invalidateCacheOrder();
-  // Held, not done: a later navigation retries once the windows are gone.
+  // #14977: SETTLED does not prove the optional pool landed (a full disk refuses those puts
+  // and the install still settles), so the last good copies are not deleted with their cache.
+  const rescue = await rescueOptional(name, build, stale.filter((k) => cacheBuild(k) < build), retainPrev ? prevName : null);
+  const doomed = stale.filter((k) => !rescue.has(k));
+  await Promise.all(doomed.map((k) => caches.delete(k)));
+  if (doomed.length) invalidateCacheOrder();
+  // Held, not done: a later navigation retries once the windows are gone (or, for a
+  // rescue, once the deletes above freed the room to copy the files across).
   // Done: nothing older remains that a closed tab would still need.
-  if (retainPrev) _sweepHeld = true;
+  if (retainPrev || rescue.size) _sweepHeld = true;
   else { _sweepHeld = false; _sweepDone = true; }
+}
+// OPTIONAL FILES THE CURRENT GENERATION LACKS ARE COPIED ACROSS BEFORE THEIR CACHE GOES (#14977).
+// Install swallows a refused optional put (reuseFirstGood, cacheOptionalAsset) and settles anyway;
+// the sweep then deleted the only copy of a file that worked offline before the update. Only keys
+// that name their bytes are rescued (`?v=<12 hex>`, path-pinned): an old copy of a bare key is the
+// old deploy's file. Each such key the status record lists but the generation lacks is copied
+// again (the verified reuse install runs). For one that still cannot be written, the newest
+// doomed cache holding it is PRUNED to those keys, which frees the room, and the copy is tried
+// once more; a cache whose keys are still not across is returned, to be kept for a held retry.
+// `held` (the predecessor an open window retains) already answers for a key it holds.
+// A read that throws skips its key: the sweep must still delete on failing storage.
+async function rescueOptional(name, build, older, held) {
+  const keep = new Set(), need = new Map();
+  if (!older.length) return keep;
+  let cache = null, record = null;
+  try { cache = await openCache(name); record = await offlineRecord(cache, build); } catch (_) { /* unreadable: nothing to rescue */ }
+  if (!record) return keep;
+  const copy = async (u) => await reuseHashed(cache, u, name) || await reusePinned(cache, u, name);
+  const byAge = older.slice().sort((a, b) => cacheBuild(b) - cacheBuild(a));
+  await pooled(record.optional.filter((u) => /\?v=[0-9a-f]{12}$/.test(u) || PATH_PINNED.test(u)), 4, async (u) => {
+    try {
+      if (await cache.match(u) || await copy(u) || (held && await caches.match(u, { cacheName: held }))) return;
+      for (const k of byAge) {
+        if (await caches.match(u, { cacheName: k })) { need.set(k, (need.get(k) || []).concat(u)); return; }
+      }
+    } catch (_) { /* this key cannot be read */ }
+  });
+  for (const [k, urls] of need) {
+    try {
+      const old = await openCache(k), wanted = new Set(urls.map((u) => new URL(u, self.location.href).href));
+      await Promise.all((await old.keys()).filter((r) => !wanted.has(r.url)).map((r) => old.delete(r)));
+      let left = 0;
+      for (const u of urls) if (!(await copy(u))) left++;
+      if (left) keep.add(k);
+    } catch (_) { keep.add(k); }
+  }
+  if (keep.size) swLog("warn", "sweep kept " + [...keep].join(", ") + ": optional files could not be copied into " + name);
+  return keep;
 }
 function maybeSweep(event, navigate) {
   if (_sweepDone || _sweepRun || !_cacheNameKnown) return;
@@ -1213,6 +1257,7 @@ async function precacheAssetLists() {
     "js/ui/screen-arranger.js",
     "js/ui/circuit-details-panel.js",
     "js/ui/select-daily.js",
+    "js/ui/so-close.js",
     "js/race/steward-daily.js",
     "js/ui/first-lap.js",
     "js/ui/hud-layout-editor.js",
@@ -2065,7 +2110,12 @@ self.addEventListener("message", (event) => {
       try {
         const status = await offlineStatus();
         // Unknown or core-incomplete: the generation may have been evicted (#6629).
-        if (!status.known || !status.coreReady) event.waitUntil(maybeRepair(!!status.known));
+        // A generation cleared while this worker lives was checked once already: forget
+        // that, or the unforced repair returns early until the browser stops the worker (#14977).
+        // An older generation answering for this worker's own means its own is gone too.
+        const own = !status.known || status.build === ownBuild();
+        if (!status.known || !own) _repairOk = "";
+        if (!own || !status.coreReady) event.waitUntil(maybeRepair(!!status.known && own));
         if (event.data.type === "apex-offline-retry" && status._cache && status.coreReady && status._missing.length) {
           const name = CACHE_PREFIX + status.build;
           if (!offlineRetries.has(name)) {
@@ -2093,16 +2143,23 @@ self.addEventListener("message", (event) => {
   })());
 });
 
+// The generation's own list of what it should hold, or null when absent or malformed.
+async function offlineRecord(cache, build) {
+  const hit = await cache.match(OFFLINE_STATUS_URL);
+  if (!hit) return null;
+  let record = null;
+  try { record = await hit.json(); } catch (_) { /* corrupt: as good as absent */ }
+  if (!record || record.build !== build || !Array.isArray(record.required) || !Array.isArray(record.optional)
+    || record.required.length + record.optional.length > 2000
+    || [...record.required, ...record.optional].some((u) => typeof u !== "string" || u.startsWith("/") || u.includes(":") || u.includes(".."))) return null;
+  return record;
+}
 async function offlineStatus() {
   const build = await servedGeneration();
   const name = CACHE_PREFIX + build;
   if (!build || !(await caches.keys()).includes(name)) return { known: false };
-  const cache = await openCache(name), hit = await cache.match(OFFLINE_STATUS_URL);
-  if (!hit) return { known: false, build };
-  const record = await hit.json();
-  if (record.build !== build || !Array.isArray(record.required) || !Array.isArray(record.optional)
-    || record.required.length + record.optional.length > 2000
-    || [...record.required, ...record.optional].some((u) => typeof u !== "string" || u.startsWith("/") || u.includes(":") || u.includes(".."))) return { known: false, build };
+  const cache = await openCache(name), record = await offlineRecord(cache, build);
+  if (!record) return { known: false, build };
   const requiredHits = await Promise.all(record.required.map((u) => cache.match(u)));
   const optionalHits = await Promise.all(record.optional.map((u) => cache.match(u)));
   const missing = record.optional.filter((_, i) => !optionalHits[i]);

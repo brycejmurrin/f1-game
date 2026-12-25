@@ -940,8 +940,62 @@ test("RW8: lossAt prices the brake-down at the limiter's BRAKE*0.5 rate", async 
     G.BRAKE = G.BRAKE * 2;
     // At the limiter rate the brake-down term is twice the full-BRAKE price: a quarter-BRAKE world must cost more.
     assert.ok(half > before);
-    // Exact pin on Monza (was 22.54 when the down-leg was priced at full BRAKE).
-    assert.equal(+before.toFixed(2), 23.01);
+    // Exact pin on Monza (23.01 before the box brake, launch, climb and road speed were priced, #14895 R1).
+    assert.equal(+before.toFixed(2), 31.81);
+  });
+});
+
+// #14895 R1: lossS() against stops the AI really drives. One car on the circuit (every other retired, so no traffic
+// and no tow), a stop called at the start of its 4th lap; the cost is the lap over the box and the one after it
+// against the same car's own clean laps either side. Prints the figures docs/PHYSICS.md quotes.
+describe("#14895 R1: lossS() is within 2 s of a clean-air AI stop", { concurrency: 1 }, () => {
+  for (const id of ["monza", "suzuka", "bahrain"]) test(`${id}: the priced stop matches the driven one`, async (t) => {
+    const h = await createGame({ track: id, carMeshes: false, storage: { tyreWear: "real" } });
+    try {
+      const costs = [];
+      let loss = 0;
+      for (const i of [1, 7, 13]) {
+        h.apex.seed(1);
+        await h.race(id, "day", "dry", { laps: 20 });
+        h.aiOnly();
+        const G = h.G, c = G.cars[i];
+        G.cars.forEach((o, j) => { if (j !== i && !o.retired) h.apex.retire(j, "bench"); });
+        c.pitPlan = null; c.dnfAt = null;   // the only stop is the one called here
+        loss = G.pits.lossS();
+        const at = [];                      // at[n]: the step this car started lap n
+        let seen = c.lap || 0;
+        for (let f = 0; f < 60 * 1200 && !at[8] && !c.retired; f++) {
+          h.step(1);
+          if ((c.lap || 0) <= seen) continue;
+          seen = c.lap; at[seen] = f;
+          if (seen === 4) G.pits.arm(c, true);
+        }
+        assert.equal(c.pitStops, 1, `${c.code} made its one stop`);
+        const lap = (n) => (at[n + 1] - at[n]) / 60;
+        // The stop called on lap 4 is served across its end, so 4 and 5 are the in-lap and the out-lap (#14891's measure).
+        const clean = [lap(2), lap(3), lap(6), lap(7)].sort((a, b) => a - b);
+        costs.push(lap(4) + lap(5) - (clean[1] + clean[2]));
+      }
+      const median = costs.sort((a, b) => a - b)[1];
+      t.diagnostic(`${id}: lossS ${loss.toFixed(1)} s, driven ${costs.map((s) => s.toFixed(1)).join(" / ")} s`);
+      assert.ok(Math.abs(loss - median) < 2, `${id}: lossS ${loss.toFixed(2)} s against a driven ${median.toFixed(2)} s`);
+    } finally { h.close(); }
+  });
+});
+
+test("#14895 R3: the player's plan prices a medium at the catalogue 0.88, an AI's at its class 0.74", async () => {
+  await withMonza((g) => {
+    const G = g.G;
+    const life = (player) => {
+      const asked = [], own = G.tyres.planLaps;
+      G.tyres.planLaps = (l, n) => { asked.push(l); return own(l, n); };
+      try { G.pits.planFor(0.5, player, 30); } finally { G.tyres.planLaps = own; }
+      return new Set(asked);
+    };
+    const mine = life(true), ai = life(false);
+    assert.ok(mine.has(0.88) && !mine.has(0.74), "player: " + [...mine]);
+    assert.ok(mine.has(0.67) && mine.has(1.06), "soft and hard come from the catalogue too: " + [...mine]);
+    assert.ok(ai.has(0.74) && !ai.has(0.88), "AI: " + [...ai]);
   });
 });
 

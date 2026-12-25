@@ -63,7 +63,8 @@ const digest = (o) => crypto.createHash("sha256").update(JSON.stringify(o)).dige
 // Blessed on the tip. A phase 9/10 PR that changes one names the intended diff in its body.
 const GOLDEN = {
   // #14966 (PIT_TRACE_PRINT=1): the AI traffic cap holds through X-mode, which moves traffic and pit timing, so all four move:
-  // dry 9ec941218f631947, wet d37d6207350075a7, safety car a402c0d1eee4ec28, red flag 79b28b4f860ebed4 before.
+  // dry b6df23a2942a5947, wet d37d6207350075a7, safety car 0892aa447f554513, red flag 7c5f7add7461dc50 before (the tip's
+  // values, #14895 included; recorded on the sync onto bbc36b91). At 480 s: dry 4 cars have stopped once, wet 1, the others 0.
   // #14132 (PR #14294, PIT_TRACE_PRINT=1): the grip split 22/1.3 -> 18.25/1.88 moves lap pace, so all four move: dry
   // 9a15b9a1965da94b, wet 8233ba64eda93cd9, safety car 09139de5becf868b, red flag 87bf8f7337af4aac before. At 480 s: dry 6
   // cars have stopped once, wet 1, safety car 0, red flag 0.
@@ -82,7 +83,11 @@ const GOLDEN = {
   // #12433 (PR #12675): an AI car in a wake loses grip off its wings only (PlayerForces.wakeAeroGrip), not off its whole grip; clear air is bit-identical (DirtyAir.mul returns 1, the old expression runs), so the field moves only through cars inside a wake (PIT_TRACE_PRINT=1): all four move; passing traffic changes who is where at the 120-480 s checkpoints.
   // #13751 (PR #13752): curated-turn kerbs on 21 circuits move the AI line through the new kerb quads (PIT_TRACE_PRINT=1): dry and wet move; safety car and red flag held.
   // #14132 AI retune (PIT_TRACE_PRINT=1): the on-line rule for a car that crossed the line, AI_WING_GRIP 0.08 and EASY 0.959 / 0.95.
-  dry: "3e1fbc5c3f19b45b",
+  // #14895 R1 (PR #14908): the pit loss is priced as driven, 21.2 -> 24.8 s here, so three one-stop plans swap order: LEC and
+  // PIA SM -> MS, HAM MS -> SM. Dry 9ec941218f631947 (at 480 s RUS, NOR, VER, HAD, GAS, SAI and ALO also differ in pit state or
+  // lap; 4 cars have stopped, before and after), safety car a402c0d1eee4ec28, red flag 79b28b4f860ebed4 before; wet held. With
+  // the old loss put back all four old digests return, so the player-only lives of R3 do not reach an AI plan.
+  dry: "6255577dad912032",
   // #10588 TR7: intermediates leave the blanket at 60 C, so the wet stint
   // moves. The 480 s row is still all inters; three cars have stopped once.
   // #11720 T1 (digest-only): the AI inter/wet class records lost their dead `mods`, and snap() hashes
@@ -90,8 +95,8 @@ const GOLDEN = {
   wet: "1f5b94fb867036d4",
   // #13593 SC restart skill (PIT_TRACE_PRINT=1): 2a7f8d6c13fa8a03 → 09139de5becf868b.
   // At 240 s ALO is on lap 3 instead of 2 (unlap / restart pace); compounds, stops and plans hold.
-  "safety car": "acd2426889e50a54",
-  "red flag": "5517335403370c2a",
+  "safety car": "f897bc7d67fc14e6",
+  "red flag": "71acb9f2e7441478",
 };
 
 for (const [name, sc] of Object.entries(SCENARIOS)) {

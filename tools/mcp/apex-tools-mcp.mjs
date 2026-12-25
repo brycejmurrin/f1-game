@@ -42,7 +42,7 @@ import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
 import { HARNESS_INBOX, readHarnessInbox } from "./apex-harness-inbox.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
 import { CURSOR_CONTROL, controlCursor } from "./apex-cursor-control.mjs";
-import { DEBUG_LAUNCH_ID, runningEndpoint } from "./debug-chrome.mjs";
+import { DEBUG_LAUNCH_ID, runningDebugChrome, runningEndpoint } from "./debug-chrome.mjs";
 import { EXTERNAL_BROWSER_ENDPOINTS } from "./apex-job-browser-policy.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
 import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_STATUS_WAIT_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
@@ -1271,9 +1271,10 @@ export function assertRepoRelativeFiles(tool, files) {
 
 /** An OUTPUT path (file or directory) strictly inside artifacts/ or scratch/: the bare root is refused, since a
  *  job given it writes its cells straight into the shared root (#8563 row 2; same rule as underScratchOrArtifacts). */
-export function assertSafeOut(raw) {
+export function assertSafeOut(raw, { role = "output" } = {}) {
   const s = String(raw || "");
-  if (!s) badArgs("empty output path", "Pass a path under artifacts/ or scratch/.");
+  const label = role === "input" ? "path" : "output path";
+  if (!s) badArgs(`empty ${label}`, "Pass a path under artifacts/ or scratch/.");
   const resolved = path.resolve(ROOT, s);
   const ok = [ARTIFACTS_DIR, SCRATCH_DIR].some((base) => {
     const rel = path.relative(base, resolved);
@@ -1283,7 +1284,7 @@ export function assertSafeOut(raw) {
     throw Object.assign(new Error("path_escaped"), {
       refuse: refuse(
         "path_escaped",
-        `output path must stay under artifacts/ or scratch/ (got ${s})`,
+        `${label} must stay under artifacts/ or scratch/ (got ${s})`,
         "Pass a repo-relative path under artifacts/ or scratch/.",
       ),
     });
@@ -1626,7 +1627,13 @@ function validateArgs(tool, args) {
   // Keep cross-field checks here: hosted clients project root anyOf branches as
   // separate argument objects and discard the selectors defined on their parent.
   if (tool.name === "apex_graph_parity" && Boolean(args.id) === (args.all === true)) {
-    badArgs("apex_graph_parity needs exactly one of id or all:true", 'Pass {"base":"HEAD","id":"monza"} or {"base":"HEAD","all":true}.');
+    badArgs("apex_graph_parity needs exactly one of id or all:true", `Pass {"base":"origin/${DEPLOY_BRANCH}","id":"monza"} or {"base":"HEAD~1","all":true}.`);
+  }
+  if (tool.name === "apex_capture" && args.mode === "track_frame" && args.track === undefined) {
+    badArgs("apex_capture mode track_frame needs track", 'Pass {"mode":"track_frame","track":"monza"} (no default circuit).');
+  }
+  if (tool.name === "apex_evidence" && args.operation === "read" && args.artifact === undefined) {
+    badArgs('apex_evidence operation "read" needs artifact', 'Pass {"operation":"read","artifact":"artifacts/agent-output/<file>.json"}.');
   }
   if (tool.name === "apex_shot_survey" && ["track", "tracks", "reports"].filter(key => Object.hasOwn(args, key)).length !== 1) {
     badArgs("apex_shot_survey needs exactly one of track, tracks or reports", 'Pass {"track":"spa"}, {"tracks":["spa","monza"]} or {"reports":["artifacts/track-survey/spa/findings.json"]}.');
@@ -1976,12 +1983,19 @@ function buildArgv(name, args) {
     }
     case "apex_unit_test": {
       const file = String(args.file || "");
-      if (!/^tests\/unit\/[A-Za-z0-9_.-]+\.test\.mjs$/.test(file)) badArgs(`apex_unit_test: file must be tests/unit/<name>.test.mjs (got "${file}")`, "Name one unit file, e.g. tests/unit/hud-layout.test.mjs.");
-      if (!fs.existsSync(path.join(ROOT, file))) badArgs(`apex_unit_test: ${file} does not exist`, "ls tests/unit/ for the file's name.");
+      if (!/^tests\/unit\/[A-Za-z0-9_.-]+\.test\.mjs$/.test(file)) {
+        badArgs(`apex_verify {operation:"unit_test"}: file must be tests/unit/<name>.test.mjs (got "${file}")`,
+          "Name one unit file, e.g. tests/unit/hud-layout.test.mjs.");
+      }
+      if (!fs.existsSync(path.join(ROOT, file))) {
+        badArgs(`apex_verify {operation:"unit_test"}: ${file} does not exist`, "ls tests/unit/ for the file's name.");
+      }
       const argv = [process.execPath, "--test", "--test-reporter=tap"];
       if (args.pattern != null && args.pattern !== "") {
         const pat = String(args.pattern);
-        if (pat.length > 200 || /[\u0000-\u001f]/.test(pat)) badArgs("apex_unit_test: pattern must be a short regex", "Keep --test-name-pattern under 200 printable characters.");
+        if (pat.length > 200 || /[\u0000-\u001f]/.test(pat)) {
+          badArgs('apex_verify {operation:"unit_test"}: pattern must be a short regex', "Keep --test-name-pattern under 200 printable characters.");
+        }
         argv.push("--test-name-pattern", pat);
       }
       argv.push(file);
@@ -2209,9 +2223,13 @@ export function slimBody(name, body, args = {}) {
   if (name === "apex_select_specs" && body.out && Array.isArray(body.out.shards)) {
     return { ...body, out: { ...body.out, shards: body.out.shards.map(({ specs, ...r }) => ({ ...r, specCount: String(specs || "").split(/\s+/).filter(Boolean).length })) } };
   }
+  if (name === "apex_agent" && args.command === "help" && typeof body.stdout === "string" && body.stdout.length > 3500) {
+    return { ...body, stdout: "", out: body.out ?? { helpTruncated: true, bytes: body.stdout.length },
+      hint: "Full help text is in the job log or re-run with outputLevel=full / command other than help." };
+  }
   return body;
 }
-const SLIMMED = new Set(["apex_doctor", "apex_unit_test", "apex_select_specs", "apex_eval"]);
+const SLIMMED = new Set(["apex_doctor", "apex_unit_test", "apex_select_specs", "apex_eval", "apex_agent"]);
 
 /** One child stream clipped to `cap` UTF-8 bytes. `used` is a running byte count of `text` (taking
  *  Buffer.byteLength of the whole accumulated text per chunk made the cap O(n^2) up to 8 MiB, #11505 m2);
@@ -2423,7 +2441,7 @@ export function statusNext(lock, playwright, loadavg, browserJob = null, { chrom
       action: "wait",
       tool: "apex_status",
       reason: "Playwright suite or busy Chromium occupancy",
-      hint: "Finish or stop the suite before apex_shot_survey / apex_track.",
+      hint: "Finish or stop the suite before apex_capture or apex_track.",
     };
   }
   if (load >= 3) {
@@ -2436,9 +2454,9 @@ export function statusNext(lock, playwright, loadavg, browserJob = null, { chrom
   }
   return {
     action: "ready",
-    tool: "apex_shot_survey",
+    tool: "apex_capture",
     reason: "lock free; occupancy clear",
-    hint: "e.g. apex_shot_survey {track, preset:\"quick\"} or multi-track async job via tracks[]. Main session only: "
+    hint: 'e.g. apex_capture {mode:"track_survey", track:"spa", preset:"quick"} or {mode:"track_frame", track:"monza"}. Main session only: '
       + "this server cannot see who calls it, and a subagent never starts a browser (AGENTS.md rule 10).",
     subagentTool: "apex_eval {vm:true}",
   };
@@ -2458,11 +2476,20 @@ function variantSummary(t) {
   }));
 }
 /** apex_help: the uncompacted description + inputSchema that tools/list shortens (see compactTool). */
+function publishedToolNames() {
+  return CATALOG.filter((entry) => !unlistedRoutes.has(entry.name)).map((entry) => entry.name);
+}
 function handleHelp(args = {}) {
   if (args.tool === undefined) {
     if (args.variant !== undefined) return refuse("bad_args", "Choose a tool before requesting a help variant.");
-    const tools = CATALOG.map((entry) => entry.name);
-    return toolResult({ ok: true, tools, preferredTools: tools.filter((name) => !Object.hasOwn(preferredWorkflow, name)), routes: ROUTES });
+    const tools = publishedToolNames();
+    const legacyRoutes = CATALOG.filter((entry) => unlistedRoutes.has(entry.name)).map((entry) => entry.name);
+    return toolResult({
+      ok: true, tools, legacyRoutes,
+      preferredTools: tools.filter((name) => !Object.hasOwn(preferredWorkflow, name)),
+      routes: ROUTES,
+      hint: legacyRoutes.length ? "legacyRoutes stay callable by name for scripts; tools/list and this default list are the 28 published tools." : undefined,
+    });
   }
   const t = CATALOG.find((c) => c.name === args.tool);
   if (t && args.variant !== undefined) {
@@ -2483,7 +2510,11 @@ function handleHelp(args = {}) {
       ...(preferredTool && { preferredTool }),
       ...(outputSchema && outputSchema !== CLI_RESULT_SCHEMA && { outputSchema }) });
   }
-  if (!t) return refuse("unknown_tool", `unknown tool ${args.tool}`, `Pick one of: ${CATALOG.map((c) => c.name).join(", ")}.`);
+  if (!t) {
+    const published = publishedToolNames();
+    const legacy = Object.hasOwn(preferredWorkflow, args.tool) ? ` (legacy route; prefer ${preferredWorkflow[args.tool]})` : "";
+    return refuse("unknown_tool", `unknown tool ${args.tool}${legacy}`, `Pick one of: ${published.join(", ")}.`);
+  }
   const outputSchema = [HARNESS_ISSUE.name, HARNESS_CATALOG[0].name].includes(t.name) ? toolOutputSchema(t) : undefined;
   return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema,
     ...(outputSchema && { outputSchema }) });
@@ -2526,16 +2557,24 @@ async function handleCatalog(args = {}) {
     jobKinds: keep(JOB_KINDS),
     uiScreens: keep(ui.screens), uiViewports: keep(ui.viewports),
   };
-  const offset = args.offset ?? 0, limit = args.limit ?? 25;
-  const end = offset + limit, paged = args.limit !== undefined || args.offset !== undefined;
-  const page = paged ? Object.fromEntries(Object.entries(lists).map(([key, list]) => [key, list.slice(offset, end)])) : lists;
+  const defaultLimit = 12;
+  const offset = args.offset ?? 0, limit = args.limit ?? defaultLimit;
+  const end = offset + limit;
+  const totals = Object.fromEntries(Object.entries(lists).map(([key, list]) => [key, list.length]));
+  const page = Object.fromEntries(Object.entries(lists).map(([key, list]) => [key, list.slice(offset, end)]));
+  const hasMore = Object.values(lists).some((list) => list.length > end);
   return toolResult({
     ok: true,
     ...(needle ? { filter: needle } : {}),
     ...page,
-    ...(paged ? { offset, limit, nextOffset: Object.values(lists).some((list) => list.length > end) ? end : null } : {}),
+    totals,
+    offset, limit,
     ...(ui.error ? { uiError: ui.error } : {}),
-    hint: "Use section:locations with a track for named shot targets and section:missions for guided UI scenarios. apex_ui_fit / apex_ui_shot take uiScreens × uiViewports; apex_hud_shot takes hudDevices.",
+    hint: [
+      hasMore ? `More ids: offset ${end} with the same limit.` : null,
+      "Use section:locations with a track for named shot targets and section:missions for guided UI scenarios.",
+      "apex_ui_fit / apex_ui_shot take uiScreens × uiViewports; apex_hud_shot takes hudDevices.",
+    ].filter(Boolean).join(" "),
   });
 }
 /** When this server process started, and the source files it loaded: every tools/mcp/*.mjs plus each module they reach
@@ -3142,6 +3181,9 @@ export async function garageOpen(args, { spawnChild = spawn, readyTimeoutMs = 18
 }
 async function handleGarage(args = {}) {
   const op = String(args.op || "status");
+  if (op === "status" && !garage && !args.dryRun) {
+    return toolResult({ ok: true, op: "status", open: false, running: false });
+  }
   const gated = gateBrowserArgs(args);
   if (gated) return gated;
   try {
@@ -3168,7 +3210,10 @@ async function handleGarage(args = {}) {
     }
     return toolResult({ ok: true, op, ...(why || { closed: false, reason: "not open" }), ...(why ? { settled } : {}) });
   }
-  if (!garage) return refuse("garage_not_open", "no garage session", 'Call apex_garage with {"op":"open","team":"ferrari"} first.');
+  if (!garage) {
+    if (op === "status") return toolResult({ ok: true, op: "status", open: false, running: false });
+    return refuse("garage_not_open", "no garage session", 'Call apex_garage with {"op":"open","team":"ferrari"} first.');
+  }
   const cmd = garageCommand(op, args);
   try {
     const reply = await garageSend(cmd, 180000);
@@ -3219,7 +3264,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     return refuse(
       "unknown_tool",
       `unknown tool ${name}`,
-      "apex_help lists every apex_* tool; the server instructions map questions to them.",
+      `apex_help {} lists published tools (${publishedToolNames().length}); the server instructions map questions to them.`,
     );
   }
 
@@ -3242,7 +3287,11 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   if (workflow?.error) return refuse("bad_args", workflow.error, "See apex_help for the selected mode's input schema.");
   if (workflow?.name === "output_read") {
     try { return readSavedMcpOutput(workflow.args, ROOT); }
-    catch (error) { return refuse("bad_args", error.message); }
+    catch (error) {
+      let message = String(error.message || error);
+      if (name === "apex_evidence") message = message.replace(/^output_read\b/, 'apex_evidence {operation:"read"}');
+      return refuse("bad_args", message);
+    }
   }
   if (workflow) return dispatch(workflow.name, workflow.args, { signal });
 
@@ -3325,7 +3374,11 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   if (name === HARNESS_INBOX.name || name === "apex_harness_sessions" || name === "apex_harness_issue") {
     if (name === "apex_harness_sessions") {
       const selected = selectHarnessRead(args, harnessReads);
-      if (!selected) return refuse("bad_args", "Choose a supported operation and arguments for this session source.");
+      if (!selected) {
+        const ops = [...harnessReads.scopedOperations, ...Object.values(harnessReads.cliVerbs).flat()];
+        return refuse("bad_args", "Choose a supported harness sessions operation and arguments for this source.",
+          `Valid operations: ${[...new Set(ops)].join(", ")}. For inbox use apex_harness {op:"inbox"} without operation.`);
+      }
       if (selected.name !== name) return dispatch(selected.name, selected.args, { signal });
       args = selected.args;
     }
@@ -3349,8 +3402,6 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   const simTrace = name === "apex_sim_trace";
   const vm = name === "apex_track_model_usage" || (simTrace && args.op === "record") || args.vm === true && (agent || name === "apex_eval");
   const locks = kind === "browser" && !vm;
-  const gated = kind === "tree" ? gateTreeArgs(args) : gateBrowserArgs(args);
-  if (gated) return gated;
 
   let argv, tracePlan;
   try {
@@ -3362,6 +3413,9 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     if (e.refuse) return e.refuse;
     return refuse("bad_args", String(e.message || e), "See the tool inputSchema.");
   }
+
+  const gated = kind === "tree" ? gateTreeArgs(args) : gateBrowserArgs(args);
+  if (gated) return gated;
 
   const pinned = pinOk(name, argv);
   if (pinned) return pinned;
@@ -3382,6 +3436,13 @@ function dispatch(name, args = {}, { signal = null } = {}) {
       const body = JSON.parse(result.content[0].text);
       result = toolResult({ ...body, cellTimeoutMs: resolveHudMcpCellTimeoutMs(name, args) });
     }
+    if (name === "apex_hud_mock" && args.async !== false) {
+      const body = JSON.parse(result.content[0].text);
+      result = toolResult({
+        ...body, async: true, kind: "hud_mock", routed: "apex_job_start hud_mock",
+        note: "dryRun — a real apex_capture {mode:\"hud_mock\"} (or apex_hud_mock) call spawns a background job, holds the browser lock until it exits, and returns a jobId; poll apex_job_status.",
+      });
+    }
     return agent ? agentReceipt(result, vm) : result;
   }
 
@@ -3392,6 +3453,14 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   }
 
   if (launchesBrowser) {
+    const live = runningDebugChrome();
+    if (live) {
+      return toolResult({
+        ok: true, action: args.action, alreadyRunning: true,
+        out: { running: true, endpoint: live.endpoint, launchId: live.launchId },
+        fix: 'Shared debug Chromium is already running. Use apex_debug_chrome {action:"status"} or {action:"stop"}.',
+      });
+    }
     const took = acquireLock(name);
     if (took) return took;
     return runSpawn(argv, { timeoutMs: 120000, env, signal }).finally(releaseLock);

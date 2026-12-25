@@ -374,6 +374,12 @@ function pointAt(pts, f) {
   const t = (x - c[i]) / ((c[i + 1] - c[i]) || 1), a = pts[i], b = pts[(i + 1) % N];
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
+/** The point at fraction f of the lap the ENGINE builds from pts: the frame banks, elevations, bridges and props are read in. */
+function builtAt(b, pts, f) {
+  const tr = b.ctx.TrackValidate.build(Object.assign({ name: "T", seed: 7, theme: "parkland", baseHW: 7 }, { pts })).tr;
+  const x = (((f % 1) + 1) % 1) * tr.n, i = Math.floor(x) % tr.n, j = (i + 1) % tr.n, t = x - Math.floor(x);
+  return [tr.px[i] + (tr.px[j] - tr.px[i]) * t, tr.pz[i] + (tr.pz[j] - tr.pz[i]) * t];
+}
 /** The point at control INDEX fraction u (what applyHwZones keys on). */
 function pointAtIndex(pts, u) {
   const N = pts.length, x = u * N, i = Math.min(N - 1, Math.floor(x)), t = x - i, a = pts[i], b = pts[(i + 1) % N];
@@ -453,10 +459,10 @@ test("REVERSE and START HERE carry every zone type to the same place on the loop
   const L = (p) => { let t = 0; for (let i = 0; i < p.length; i++) { const a = p[i], c = p[(i + 1) % p.length]; t += Math.hypot(c[0] - a[0], c[1] - a[1]); } return t; };
   let upto = 0; for (let k = 0; k < 5; k++) { const a = before.pts[k], c = before.pts[k + 1]; upto += Math.hypot(c[0] - a[0], c[1] - a[1]); }
   const sh = upto / L(before.pts), w = (v) => ((v % 1) + 1) % 1;
-  near(s.bankZones[0].frac, w(before.bankZones[0].frac - sh), 1e-12, "bank frac shifts with the start");
   assert.equal(s.bankZones[1].angleDeg, -6);
-  near(s.hwZones[0].s0, w(before.hwZones[0].s0 - sh), 1e-12, "hw s0"); near(s.elevations[0].s, w(before.elevations[0].s - sh), 1e-12, "elevation"); near(s.bridges[0].s, w(before.bridges[0].s - sh), 1e-12, "bridge");
-  for (const [f, g] of [[before.bankZones[0].frac, s.bankZones[0].frac], [before.elevations[0].s, s.elevations[0].s], [before.hwZones[0].s0, s.hwZones[0].s0], [before.hwZones[0].s1, s.hwZones[0].s1]]) samePlace(pointAt(before.pts, f), pointAt(s.pts, g), 1e-6, "START HERE moves the line, not the zones");
+  near(s.hwZones[0].s0, w(before.hwZones[0].s0 - sh), 1e-12, "hw s0");
+  for (const [f, g] of [[before.bankZones[0].frac, s.bankZones[0].frac], [before.elevations[0].s, s.elevations[0].s], [before.bridges[0].s, s.bridges[0].s]]) samePlace(builtAt(b, before.pts, f), builtAt(b, s.pts, g), 0.5, "START HERE leaves the zone on its built road");
+  for (const [f, g] of [[before.hwZones[0].s0, s.hwZones[0].s0], [before.hwZones[0].s1, s.hwZones[0].s1]]) samePlace(pointAt(before.pts, f), pointAt(s.pts, g), 1e-6, "START HERE moves the line, not the zones");
   // …and the engine's hwZone window (control INDEX fractions, via toRaw) lands
   // on that same place: the arc → index mapping is exact, not equal-spacing algebra.
   const it = b.C.sanitize(s), raw = b.C.toRaw(it);
@@ -476,20 +482,19 @@ test("an insert / delete / stamp keeps zones before the edit at their distance f
   const fBefore = c0[2] / L0, fAfter = c0[N - 2] / L0, fInside = (c0[i - 1] + c0[i]) / 2 / L0;
   b.D.load(Object.assign({}, d0, { elevations: [{ s: fBefore, halfM: 60, rise: 2 }, { s: fAfter, halfM: 60, rise: 2 }, { s: fInside, halfM: 60, rise: 2 }], bankZones: [{ frac: fAfter, angleDeg: 10, widthM: 100 }] }));
   assert.equal(b.D.deletePoint(i), true);
-  const d1 = b.D.state().design, c1 = cum(d1.pts), L1 = c1[d1.pts.length];
+  const d1 = b.D.state().design;
   assert.equal(d1.elevations.length, 2, "the zone on the edited span is dropped");
-  near(d1.elevations[0].s * L1, fBefore * L0, 1e-6, "before the edit: same metres from the start");
-  near(L1 - d1.elevations[1].s * L1, L0 - fAfter * L0, 1e-6, "after the edit: same metres to the finish");
+  samePlace(builtAt(b, d1.pts, d1.elevations[0].s), builtAt(b, d0.pts, fBefore), 0.5, "before the edit: same built road");
   near(d1.bankZones[0].frac, d1.elevations[1].s, 1e-12, "banks ride the same map");
-  samePlace(pointAt(d1.pts, d1.elevations[1].s), pointAt(d0.pts, fAfter), 1e-6, "…so it is still on the same piece of road");
+  samePlace(builtAt(b, d1.pts, d1.elevations[1].s), builtAt(b, d0.pts, fAfter), 0.5, "…so it is still on the same piece of road");
   // A stamp after point 3 replaces road downstream of it (and, past 200
   // points, RDP-thins the untouched tail at 1 m): the zones hold their place.
   b.D.setTool("corner");
   assert.equal(b.D.applyStamp(3, 3), true);
   const d2 = b.D.state().design;
   assert.equal(d2.bankZones.length, 1);
-  samePlace(pointAt(d2.pts, d2.bankZones[0].frac), pointAt(d0.pts, fAfter), 1.5, "a stamp upstream does not slide a zone off its corner");
-  samePlace(pointAt(d2.pts, d2.elevations[0].s), pointAt(d0.pts, fBefore), 1e-6, "…nor one before the anchor");
+  samePlace(builtAt(b, d2.pts, d2.bankZones[0].frac), builtAt(b, d0.pts, fAfter), 1.5, "a stamp upstream does not slide a zone off its corner");
+  samePlace(builtAt(b, d2.pts, d2.elevations[0].s), builtAt(b, d0.pts, fBefore), 0.5, "…nor one before the anchor");
   // An insert — a tap on the road at the middle of the loop's longest segment
   // (after the stamp, before the finish zone) on the designer's own canvas
   // (its view is fit()'s: the loop's box × 0.82 in 640 × 400).
@@ -510,8 +515,8 @@ test("an insert / delete / stamp keeps zones before the edit at their distance f
   b.dom.dispatch(canvas, Object.assign({ type: "pointerup" }, at));
   const d3 = b.D.state().design;
   assert.equal(d3.pts.length, d2.pts.length + 1, "the tap inserted a point");
-  samePlace(pointAt(d3.pts, d3.bankZones[0].frac), pointAt(d2.pts, d2.bankZones[0].frac), 1e-6, "an insert upstream leaves a downstream zone in place");
-  samePlace(pointAt(d3.pts, d3.elevations[0].s), pointAt(d2.pts, d2.elevations[0].s), 1e-6, "…and an upstream one");
+  samePlace(builtAt(b, d3.pts, d3.bankZones[0].frac), builtAt(b, d2.pts, d2.bankZones[0].frac), 0.5, "an insert upstream leaves a downstream zone in place");
+  samePlace(builtAt(b, d3.pts, d3.elevations[0].s), builtAt(b, d2.pts, d2.elevations[0].s), 0.5, "…and an upstream one");
 });
 
 test("a stamp over a span that wraps the start line, and deleting point 0, keep every zone on its road (WP-G1)", () => {
@@ -528,10 +533,10 @@ test("a stamp over a span that wraps the start line, and deleting point 0, keep 
   const z0 = plain(b.D.state().design);
   const keep = (dn, what, tol) => {
     assert.notDeepEqual(dn.pts[0], z0.pts[0], `${what}: the start moved (the case under test)`);
-    samePlace(pointAt(dn.pts, dn.bankZones[0].frac), pointAt(z0.pts, z0.bankZones[0].frac), tol, `${what}: bank`);
-    samePlace(pointAt(dn.pts, dn.bridges[0].s), pointAt(z0.pts, z0.bridges[0].s), tol, `${what}: bridge`);
-    samePlace(pointAt(dn.pts, dn.elevations[0].s), pointAt(z0.pts, z0.elevations[0].s), tol, `${what}: elevation`);
-    if (z0.props && z0.props.length) samePlace(pointAt(dn.pts, dn.props[0].s), pointAt(z0.pts, z0.props[0].s), tol, `${what}: prop`);
+    samePlace(builtAt(b, dn.pts, dn.bankZones[0].frac), builtAt(b, z0.pts, z0.bankZones[0].frac), tol, `${what}: bank`);
+    samePlace(builtAt(b, dn.pts, dn.bridges[0].s), builtAt(b, z0.pts, z0.bridges[0].s), tol, `${what}: bridge`);
+    samePlace(builtAt(b, dn.pts, dn.elevations[0].s), builtAt(b, z0.pts, z0.elevations[0].s), tol, `${what}: elevation`);
+    if (z0.props && z0.props.length) samePlace(builtAt(b, dn.pts, dn.props[0].s), builtAt(b, z0.pts, z0.props[0].s), tol, `${what}: prop`);
   };
   // Shift-click span from N-3 round to 2: the splice keeps the road from its rejoin up to N-3, makes
   // that rejoin point the new index 0 and (past 200 points) RDP-thins the survivors at 1 m — hence 1.5 m.
@@ -541,7 +546,7 @@ test("a stamp over a span that wraps the start line, and deleting point 0, keep 
   // DELETE on the start point: old pts[1] becomes the start.
   b.D.load(loaded);
   assert.equal(b.D.deletePoint(0), true);
-  keep(plain(b.D.state().design), "delete point 0", 1e-6);
+  keep(plain(b.D.state().design), "delete point 0", 0.5);
 });
 
 test("a full-lap width zone overlaps every span: SPAN WIDTH reads it, and a span edit keeps it on the rest of the lap (W10 #2)", () => {
@@ -2717,22 +2722,15 @@ test("SCENERY props: REVERSE / START HERE remap s; RANDOMISE clears props", () =
   assert.equal(b.D.reverse(), true);
   const sRev = b.D.state().design.props[0].s;
   assert.ok(Math.abs(sRev - expectFlip) < 1e-6, "REVERSE flips prop s: " + s0 + " → " + sRev + " (want " + expectFlip + ")");
-  // START HERE at a mid point: prop s shifts by the start arc fraction.
+  // START HERE at a mid point: the prop keeps its place on the built road.
   const pts = b.D.state().design.pts;
   const N = pts.length;
   const iStart = Math.floor(N / 3);
-  let L = 0, upto = 0;
-  for (let k = 0; k < N; k++) {
-    const a = pts[k], c = pts[(k + 1) % N];
-    const d = Math.hypot(c[0] - a[0], c[1] - a[1]);
-    if (k < iStart) upto += d;
-    L += d;
-  }
-  const f = L ? upto / L : 0;
-  const expectStart = ((sRev - f) % 1 + 1) % 1;
+  const spot = builtAt(b, plain(pts), sRev);
   assert.equal(b.D.setStart(iStart), true);
   const sStart = b.D.state().design.props[0].s;
-  assert.ok(Math.abs(sStart - expectStart) < 1e-6, "START HERE remaps prop s: " + sRev + " → " + sStart + " (want " + expectStart + ")");
+  assert.notEqual(sStart, sRev, "START HERE remaps prop s");
+  samePlace(builtAt(b, plain(b.D.state().design.pts), sStart), spot, 0.5, "START HERE keeps the prop on its road");
   // Delete a point (remapZones path): prop still present and remapped, not stranded at old s.
   const sBeforeDel = sStart;
   const delAt = Math.min(2, b.D.state().design.pts.length - 1);

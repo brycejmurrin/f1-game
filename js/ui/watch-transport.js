@@ -251,7 +251,7 @@ const WatchTransport = (function () {
       // and calling that the bound would snap the thumb back and block reverse stepping.
       const at = (t) => s.T === +t.toFixed(2) && (!s.paused || !replay.isPausedAt || replay.isPausedAt(t));
       const atStart = s.T < +start.toFixed(2) || at(start), atEnd = s.T > +s.duration.toFixed(2) || at(s.duration);
-      if (!scrubbing) {
+      if (!scrubbing && pendingSeek == null) {
         const value = atStart ? refs.seek.min
           : atEnd ? refs.seek.max : String(Math.round(s.T * 10) / 10);
         setVal(refs.seek, value);
@@ -260,7 +260,9 @@ const WatchTransport = (function () {
       // sitting on it during playback: a focused range whose valuetext changes
       // every second is read every second. Publish the endpoint once even with focus.
       const focused = typeof document !== "undefined" && document.activeElement === refs.seek;
-      const elapsed = stamp(atEnd ? s.duration : atStart ? start : s.T, s.paused, start, s.duration);
+      // A tick can land before the queued scrub seek: the clock keeps the chosen time until it runs.
+      const shown = pendingSeek ?? (atEnd ? s.duration : atStart ? start : s.T);
+      const elapsed = stamp(shown, s.paused, start, s.duration);
       // A whole-second total stays short; a fractional one must not read less than the paused time.
       const total = stamp(s.duration, s.paused && s.duration % 1 !== 0, start, s.duration);
       if (atEnd || !focused || s.paused || scrubbing) setAttr(refs.seek, "aria-valuetext", elapsed + " of " + total);

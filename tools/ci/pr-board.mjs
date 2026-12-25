@@ -677,6 +677,13 @@ export function ownerGoneLines(gone, { sentinel = null } = {}) {
   return lines;
 }
 
+/** The `OWNER-UNKNOWN` lines alone (#15012 R33). `--json` prints them on STDERR: the sentinel and shepherd pages save
+ *  `--json` stdout to a file and fetch the next list_sessions page "when pr-board prints OWNER-UNKNOWN", and those
+ *  lines were printed only without `--json`, so that rule could never fire. Pure. */
+export const ownerUnknownLines = (gone) => ownerGoneLines((gone || []).filter((g) => g.why === "missing" && !g.atLand));
+/** What a board run prints on stderr beside its stdout: the OWNER-UNKNOWN lines of a `--json --sessions` run. Pure. */
+export const boardStderr = ({ json = false, sessions = null, gone = [] } = {}) => (json && sessions ? ownerUnknownLines(gone) : []);
+
 /** A tagged or recorded sentinel with a non-dead row on the saved pages, or null. Pure. */
 export function liveSentinel(sessions, recorded = new Set()) {
   const rows = sessions || [];
@@ -699,8 +706,9 @@ export function ownerless(row, gone = null) {
   if (row.draft) return null;
   const owner = String(row.owner || "-").trim();
   if (FOREIGN_OWNER.test(owner)) return row.land ? true : null;
-  if (gone?.why === "missing") return null;
+  // #15015 m3: the owner's own words come first, so a `landing` owner the saved pages do not list is still the sentinel's.
   if (owner === "-" || owner === "" || /^(?:landing|released|none)\b/i.test(owner) || /^bot:/i.test(owner)) return true;
+  if (gone?.why === "missing") return null;
   return !!gone;
 }
 
@@ -725,8 +733,9 @@ export function liveShepherd(sessions) {
 /** Who covers each open PR (#12309: five PRs sat outside every list after hand-offs dropped them). One word per row:
  *  `sentinel` (an `ownerless` row while a sentinel lives), `shepherd` (a green draft with no live owner while a
  *  shepherd lives: its candidates, shepherd-state.mjs), `owner` (a Claude owner session listed and not dead),
- *  `foreign` (a cursor:/codex:/grok: row the sentinel does not take: FOREIGN-LAPSED routes it), else UNCOVERED with
- *  the reason. `sentinel`/`shepherd` are session ids or null. Pure. */
+ *  `foreign` (a cursor:/codex:/grok: row the sentinel does not take: FOREIGN-LAPSED routes it), `unlisted` (a Claude
+ *  owner session the saved pages do not hold: another account or a later page, so neither covered nor uncovered; `why`
+ *  carries its lease), else UNCOVERED with the reason. `sentinel`/`shepherd` are session ids or null. Pure. */
 export function coverage(rows, sessions, { sentinel = null, shepherd = null } = {}) {
   const gone = new Map(ownerGone(rows, sessions).map((g) => [g.number, g]));
   const byId = new Map((sessions || []).filter((s) => s && s.id).map((s) => [sessionKey(s.id), s]));
@@ -739,7 +748,10 @@ export function coverage(rows, sessions, { sentinel = null, shepherd = null } = 
     const session = ownerSession(owner);
     const s = session ? byId.get(sessionKey(session)) : null;
     if (s && !sessionDeath(s)) { put("owner"); continue; }
-    const why = !session ? `owner ${owner === "-" ? "none" : owner}` : !s ? "owner unlisted" : `owner ${sessionDeath(s)}`;
+    // #15015 m3: a session the saved pages do not hold (another account, a later page) is unknown, not dead: its own
+    // bucket, tested before the draft branch so a green draft is not handed to the shepherd without a lease check.
+    if (session && !s) { put("unlisted", `other account or later page; lease ${r.lease && r.lease !== "none" ? r.lease : "none"}`); continue; }
+    const why = !session ? `owner ${owner === "-" ? "none" : owner}` : `owner ${sessionDeath(s)}`;
     if (r.draft && r.ci === "success" && !r.hold && !/^train\//.test(String(r.branch || ""))) {
       shepherd ? put("shepherd") : put(null, `green draft, ${why}, no live shepherd`); continue;
     }
@@ -748,13 +760,14 @@ export function coverage(rows, sessions, { sentinel = null, shepherd = null } = 
   return out;
 }
 
-/** `UNCOVERED #n (<why>)` per row, then ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k` (a `= ` line, so orch-cycle's summary keeps it)
+/** `UNCOVERED #n (<why>)` per row, `OWNER-UNLISTED #n (other account or later page; lease <state>)` per unlisted owner, then ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k` (a `= ` line, so orch-cycle's summary keeps it)
  *  line (the orchestrator's FULL and LIGHT routines act on it). Pure. */
 export function coverageLines(cov) {
   const n = (by) => cov.filter((c) => c.by === by).length;
   const bad = cov.filter((c) => !c.by);
   return [...bad.map((c) => `UNCOVERED #${c.number} (${c.why}) → re-home: WATCH to the sentinel (ready) or REVIEW to the shepherd (green draft), else CONTINUE PR`),
-    `= coverage ${cov.length} open: owner ${n("owner")}, sentinel ${n("sentinel")}, shepherd ${n("shepherd")}, foreign ${n("foreign")}; uncovered ${bad.length}${bad.length ? `: ${bad.map((c) => `#${c.number}`).join(" ")}` : ""}`];
+    ...cov.filter((c) => c.by === "unlisted").map((c) => `OWNER-UNLISTED #${c.number} (${c.why})`),
+    `= coverage ${cov.length} open: owner ${n("owner")}, sentinel ${n("sentinel")}, shepherd ${n("shepherd")}, foreign ${n("foreign")}, unlisted ${n("unlisted")}; uncovered ${bad.length}${bad.length ? `: ${bad.map((c) => `#${c.number}`).join(" ")}` : ""}`];
 }
 
 /** A Hand-off owner on another host (cursor:, codex:, grok:), with or without the `landing` word. */
@@ -1002,8 +1015,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
        node tools/ci/pr-board.mjs --coverage --sessions <page> ... [--state scratch/orch/state.json]
 
 --coverage (#12309) prints one \`UNCOVERED #n (<why>) → re-home …\` line per open PR that neither a live owner, the live
-sentinel (an ownerless row), the live shepherd (a green draft with no live owner) nor a foreign host covers, then ONE
-\`= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k: #x …\` line. --brief/table with --sessions print it too.
+sentinel (an ownerless row), the live shepherd (a green draft with no live owner) nor a foreign host covers, one
+\`OWNER-UNLISTED #n (other account or later page; lease <state>)\` line per owner session the pages do not hold (unknown, not uncovered), then ONE
+\`= coverage <n> open: owner a, sentinel b, shepherd c, foreign d, unlisted e; uncovered k: #x …\` line. --brief/table with --sessions print it too.
 
 --pr takes one number or a comma list (--pr 7949,7958 --brief: one line each). --merged-since <ISO | 30m | 3h | 2d> lists the PRs
 merged into the deploy branch at/after T, oldest first (\`#n  <merged_at>  <title>\`), train/ PRs included; json keys: { since, prs: [{ number, title, mergedAt, head, url }] }.
@@ -1012,7 +1026,7 @@ closed or merged number with a stderr note; a single --pr that is not open exits
 
 --sessions (repeatable: every page of list_sessions {mine:true}) adds one \`UNOWNED-DEAD #n <owner> (archived|failed|disconnected) → WATCH #n\`
 line per open PR whose Hand-off owner session child-health's DEAD test reads dead, and one \`OWNER-GONE #n <owner> (none) → WATCH #n\`
-per unowned PR. OWNER-UNKNOWN flags an unlisted owner for reconciliation. --json adds ownerGone. A \`land\` PR whose owner is archived or none
+per unowned PR. OWNER-UNKNOWN flags an unlisted owner for reconciliation (with --json: on stderr). --json adds ownerGone. A \`land\` PR whose owner is archived or none
 folds into ONE \`AT-LAND …\` line naming the live sentinel (tagged on the pages, or --state's \`sentinel\` id): expected, no WATCH. --json always adds \`ownerless\` (true|false; true for a
 train/ PR and a ready \`land\` cursor:/codex:/grok: row; null for a draft, another foreign row, or an unlisted owner): the PR sentinel's reconcile
 test, which counts a dead owner only with --sessions; with --sessions also \`ownerlessDraft\` (archived|failed|disconnected for a draft whose owner session is dead, else null).
@@ -1097,6 +1111,7 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     for (const n of Object.keys(sync)) console.log(`#${n} ${syncLine(n)}`);
     for (const l of foreignLapsedLines(foreign)) console.log(l);
   }
+  for (const l of boardStderr({ json: args.json, sessions: sessionRows, gone })) console.error(l);
   if (sessionRows && !args.json) {
     const recorded = recordedSentinels({ state: readState(args.state) });
     const live = liveSentinel(sessionRows, recorded);

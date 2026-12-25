@@ -230,7 +230,15 @@ if (store.subscribe) store.subscribe((change) => {
     // the per-key notifications above cannot do that because careerSlot is not
     // itself the live save key. Never switch an engaged career underneath play.
     if ((engaged || calendarProtection) && career) {
-      if (keys.indexOf("careerSlot") !== -1 || keys.indexOf(liveSlotKey()) !== -1) careerConflict = true;
+      const mine = keys.indexOf(liveSlotKey()) !== -1;
+      // #14980: the boot restore of this slot is no second tab: with nothing saved since load(), take it in place.
+      const live = String(store.get("careerSlot", "driver:0")).split(":");
+      const fresh = mine && engaged && !calendarProtection && !careerConflict && !touched &&
+        flavourIn(live[0]) === slotFlavour && slotIn(live[1]) === slotIdx && readSlot(slotFlavour, slotIdx);
+      if (fresh) {
+        career = adoptCalendar(fresh); engaged = !calendarProtection;
+        adoptTeamIdentity(); armRevision(); applyRegs(); identityChanged();
+      } else if (mine || keys.indexOf("careerSlot") !== -1) careerConflict = true;
       return;
     }
     load();
@@ -238,7 +246,8 @@ if (store.subscribe) store.subscribe((change) => {
   }
   if (!change.clear && change.key !== liveSlotKey()) return;
   if ((engaged || calendarProtection) && career) {
-    careerConflict = true;
+    // A restored key is judged by its restoredBatch, which always follows.
+    if (!change.restored) careerConflict = true;
     return;
   }
   calendarProtection = null;
@@ -251,6 +260,7 @@ if (store.subscribe) store.subscribe((change) => {
 // restored batch may call load() at any time and storage stays byte-identical.
 // The boot's persistMigrations() is the one place the climbed shapes reach disk.
 let pendingPointer = null;   // the slot load() fell back FROM, for persistMigrations to repoint
+let touched = false;         // a non-migration save since load() (#14980)
 // The first readable slot in FLAVOURS order: where load() lands when the pointed slot is empty.
 function firstSaved() {
   for (const f of FLAVOURS) for (let i = 0; i < SLOTS; i++) { const c = readSlot(f, i); if (c) return [f, i, c]; }
@@ -262,6 +272,7 @@ function load() {
   slotIdx = slotIn(live[1]);
   pointerHeld = false;
   pendingPointer = null;
+  touched = false;
   const wanted = [slotFlavour, slotIdx];
   career = readSlot(slotFlavour, slotIdx);
   const keepPointer = !career && unsupportedSlot(slotFlavour, slotIdx);
@@ -330,7 +341,10 @@ function save(options) {
     if (!options?.migration) lastSave = { ok: false, durable: false, reason: "ended" };
     return career;
   }
+  const auto = options?.migration || options?.leaving;   // not a player's own change
+  if (auto && career && SaveMigrate.foreignIds(store.get(liveSlotKey(), null))) return career;
   const kept = lastSave;
+  if (!auto) touched = true;
   if (career) {
     // A storage event invalidates GameStore's parsed cache, but this module owns a
     // long-lived object reference. Never write that reference over a newer save
@@ -459,7 +473,7 @@ function selectSlot(flavour, i) {
   if (career && (f !== slotFlavour || n !== slotIdx)) {
     // Durable or no switch: a quota miss reads ok:true, durable:false and the slot
     // left behind would reload its pre-race save (#8328 row 1).
-    save({ requireDurable: true });
+    save({ requireDurable: true, leaving: true });
     // A refused departing write must not drop the live career silently (#6478
     // row 6). A read-only career (revision conflict, calendar protection,
     // newer-build slot) holds nothing newer than disk, so it may leave with a
@@ -546,7 +560,7 @@ function start(opts) {
   }
   // Save ordinary departing careers; protected originals must remain untouched.
   if (career && !calendarProtection && (flavour !== slotFlavour || target !== slotIdx)) {
-    save(o.newSlotOnly ? { requireDurable: true } : undefined);
+    save({ requireDurable: !!o.newSlotOnly, leaving: true });
     // An ended save is refused by design, not lost (G244).
     if (o.newSlotOnly && !saveKept() && !careerConflict && !isEnded() && !unsupportedSlot(slotFlavour, slotIdx)) return null;
   }
@@ -1106,7 +1120,16 @@ const charge = (cost) => (freeMoney() ? 0 : cost);
 
 // A fitted {cat: id} build as ownership keys (Parts.ownId, #5043).
 function ownedOf(setup) {
-  return Object.keys(setup).map((cat) => (Parts.ownIdOf ? Parts.ownIdOf(cat, setup[cat]) : setup[cat]));
+  return [...new Set(Object.keys(setup).map((cat) => (Parts.ownIdOf ? Parts.ownIdOf(cat, setup[cat]) : setup[cat])))];
+}
+// "Parts owned": what this team can fit, of what it can get (#14941).
+function partsCount() {
+  let owned = 0, total = 0;
+  for (const cat of Parts.CATALOG) for (const o of cat.options) if (Parts.isOptionAvailable(o, teamOf(career.team))) {
+    total++;
+    if (!o.cost || career.owned.includes(Parts.ownId(o))) owned++;
+  }
+  return { owned, total };
 }
 function research(opt) {
   if (!career || !opt || blocked()) return false;
@@ -1378,13 +1401,13 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
   // two payments"): the hired team-mate's finish was paid to nobody.
   const matePrize = owner && mate && paid(mate) ? Math.round(prizeFor(matePos) * prizeK) : 0;
 
-  // MY TEAM's wage bill comes off the balance, never off the fitted cap, so
-  // hiring well costs upgrades rather than legality. Wages can exceed a round's
-  // income, so the balance floors at zero.
+  // MY TEAM's wage bill comes off the balance, never the fitted cap. Wages can
+  // exceed a round's income, so the balance floors at zero.
   const wages = wageBill();
-  let p, stake = (p = planning()) ? p.escrow(raced) : 0;
-  career.money += prize + matePrize + salary + bonus + (obj.done ? OBJ_BONUS + stake + (stake ? p.refund(raced) : 0) : 0) - wages;
-  career.money = Math.max(0, capMoney(career.money));
+  const p = planning(), stake = p?.escrow(raced) || 0, back = p?.refund(raced) || 0, stakeNet = obj.done ? stake : 0 - back;
+  // stakeNet: the sheet's row, +won or -what escrow took (#14940).
+  // Floored after sponsor pay, below.
+  career.money = capMoney(career.money + prize + matePrize + salary + bonus + (obj.done ? OBJ_BONUS + stake + back : 0) - wages);
   // THREE reputation channels: the result term is relative to the CAR
   // (expectedFinish encodes the tier), the objective term is flat, and race craft
   // is HOW the result was obtained. A team id no longer on Teams.LIST degrades to
@@ -1399,24 +1422,26 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
   const dnf = player.retired ? (player.dnf || "mechanical") : null;
   // The sponsor "double" means both cars banked points — the same gate as matePrize.
   const matePts = mate && paid(mate) ? (table[order.indexOf(mate)] || 0) : 0;
-  const dbl = career.flavour === "myteam" && pts > 0 && matePts > 0;
-  const cleanRun = cleanRace(player);
+  const dbl = owner && pts > 0 && matePts > 0;
   career.results.push({ r: raced, p: pos, pts, obj: obj.done, dnf,
-                        double: dbl, clean: cleanRun,
+                        double: dbl, clean: cleanRace(player),
                         craft: Math.round(craft * 100) / 100 });
   career.obj = null;          // the next round draws its own brief on demand
   // The PRE-SEASON TEST's reference (#13578): this circuit's best lap, per year (era() is set only once Regulations loads).
   const ranAt = calendarOf(career)[raced];
   if (ranAt && era()) Regulations.noteBest(career, ranAt.id, career.year, player.best);
-  const closedSponsor = sponsorAt(raced);
-  const sponsorVerdict = closedSponsor && raced === closedSponsor.end ? { met: closedSponsor.met, label: closedSponsor.label, reason: closedSponsor.met ? "Target met" : "Target missed", pay: closedSponsor.met ? closedSponsor.pay : 0 } : null;
+  const sp = sponsorAt(raced);
+  const sponsorVerdict = sp && raced === sp.end ? { met: sp.met, label: sp.label, reason: sp.met ? "Target met" : "Target missed", pay: sp.met ? sp.pay : 0 } : null;
   const sponsorPay = settleSponsor();
+  // Only wages go under zero; the rest is forgiven (#14940).
+  const short = Math.min(0, career.money);
+  career.money -= short;
   if (rivalHeat()) RivalHeat.settle(career, RivalHeat.factsFrom(career, order, player, mediaSessionContacts()));
   save();
   const persisted = saveStatus();
   if (persisted.ok && persisted.durable && typeof CareerRestorePoints !== "undefined") CareerRestorePoints.capture(slotFlavour, slotIdx, career, { reason: "round" });
   Log.info("game", `Career.settleRound pos=${pos}${dnf ? ` dnf=${dnf}` : ""}`);
-  return { pos, pts, prize, matePos, matePrize, salary, bonus, wages, obj, dnf, sponsorPay, craft,
+  return { pos, pts, prize, matePos, matePrize, salary, bonus, wages, wagesPaid: wages + short, stakeNet, obj, dnf, sponsorPay, craft,
            money: career.money, rep: career.rep, sponsorVerdict, stake, save: persisted,
            unsaved: !persisted.durable };
 }
@@ -1780,6 +1805,8 @@ function rollover() {
 function retire() {
   if (!career || isEnded()) return false;
   const before = snap();
+  // A finished year is closed first; results go, as at the cap (#14939).
+  if (seasonDone() && career.results.length) { archiveSeason(driverStandings(), teamStandings()); career.results = []; }
   career.ended = { reason: "retired", year: career.year };
   career.offers = [];
   sealing = true;
@@ -1799,13 +1826,8 @@ const seasonsLeft = () => {
   return Math.max(0, CAREER_SEASONS - done);
 };
 
-function rolloverApply() {
-  const dStand = driverStandings();
-  const tStand = teamStandings();
-  // Dice and the expected order belong to the year that just ended. year++
-  // and applyRegs() below can ban a step that was legal a line earlier.
-  const devYear = career.year;
-  const devExpect = expectedConstructor();
+// The season's history row and tally share, once: rolloverApply or a post-finale retire().
+function archiveSeason(dStand, tStand) {
   const me = seasonDriverId(career.team, career.seat);
   const myRow = dStand.find((r) => r.id === me);
   const myTeam = tStand.find((r) => r.id === career.team);
@@ -1837,6 +1859,17 @@ function rolloverApply() {
   career.history.push(entry);
   if (career.history.length > HISTORY_MAX)
     career.history.splice(0, career.history.length - HISTORY_MAX);
+  return entry;
+}
+
+function rolloverApply() {
+  const dStand = driverStandings();
+  const tStand = teamStandings();
+  // Dice and the expected order belong to the year that just ended. year++
+  // and applyRegs() below can ban a step that was legal a line earlier.
+  const devYear = career.year;
+  const devExpect = expectedConstructor();
+  const entry = archiveSeason(dStand, tStand), tally = career.tally;
 
   const winterSeats = gridSeats().filter((seat) => seat.team.id === career.team);
   const winterBefore = winterSeats.map((seat) => ({ seat, rating: ratingOf(seat) }));
@@ -2117,6 +2150,7 @@ function state() {
     money: career.money, rep: career.rep,
     budget: budget(), budgetLvl: career.budgetLvl,
     budgetCost: budgetUpgradeCost(), budgetMax: BUDGET_MULT.length - 1,
+    budgetNext: budgetAt(career.budgetLvl + 1),
     facility: facility(), facilityCost: facilityCost(),
     facilityDiscount: facilityDiscount(),
     owned: career.owned.length,
@@ -2156,7 +2190,7 @@ return {
   OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft, cleanRacingTally,
   SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree, usedCount,
   data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
-  GRANT, freeMoney, grant,
+  GRANT, freeMoney, grant, partsCount,
   sponsor, sponsorAt, sponsorSlot, sponsorLabel,
   FACILITY_MAX, FACILITY_DISCOUNT, FACILITY_DISCOUNT_MAX, facility, facilityCost, facilityDiscount,
   upgradeFacility, SPONSOR_KINDS,
