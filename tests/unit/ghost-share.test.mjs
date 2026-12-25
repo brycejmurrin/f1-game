@@ -760,6 +760,26 @@ test("time-trial results offer link, code, and file only for a shareable local g
   assert.equal(shared.dom.byId("res-ghost-download").textContent, "DOWNLOAD");
 });
 
+test("the ghost share buttons name the saved lap when it is not the session best (#14919)", () => {
+  const ids = ["res-ghost-copy-link", "res-ghost-copy-code", "res-ghost-download"];
+  const sheet = (time, best) => {
+    const h = resultsHarness({ ghost: { ...fixture, time }, records: { acceptedBest: () => best } });
+    const kids = h.dom.byId("results-table").children;
+    return { kids, note: kids.find((c) => c.id === "res-ghost-lap"), buttons: ids.map((id) => kids.find((c) => c.id === id)) };
+  };
+  for (const best of [80.25, Infinity]) {
+    const { kids, note, buttons } = sheet(79.5, best);
+    assert.equal(note.textContent, "SENDS YOUR SAVED LAP 79.500");
+    assert.equal(kids.indexOf(note), kids.indexOf(buttons[0]) - 1, "the line sits just before COPY LINK");
+    for (const btn of buttons) assert.equal(btn.getAttribute("aria-describedby"), "res-ghost-lap");
+  }
+  for (const best of [79.5, 79.5001]) {
+    const { note, buttons } = sheet(79.5, best);
+    assert.equal(note, undefined, "no line when both print the same time");
+    for (const btn of buttons) assert.ok(!btn.getAttribute("aria-describedby"));
+  }
+});
+
 test("a refused clipboard reuses ONE select-and-copy box across taps (no duplicate ids)", async () => {
   const ApexClipboard = { write: async () => false, copySelection() {} };
   const h = resultsHarness({ ghost: fixture, extra: { ApexClipboard } });
