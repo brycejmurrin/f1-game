@@ -246,9 +246,14 @@ test("a snowFx force and the cover level do not carry into the next race: Snow.r
   // never paints the new race's sky and a drizzle seed is not overwritten by the hand-back.
   snow.S.force(1); tickGame("clear", false);
   assert.ok(snow.P.rainSnow());
-  start();
+  // Executed in game.js's own order: the flag statement is immediately followed by the settings pass.
+  const ordered = /frame\.snowNew = 1; applyRaceSettings\(\);/.exec(symbolSource("async function startRaceBody()"))?.[0];
+  assert.equal(typeof ordered, "string", "startRaceBody raises the flag right before its settings pass");
   const G = { frame: fr, frameSky: {}, raceWeather: "wet", raceTimeOfDay: "day" };
-  assert.equal(snow.S.sky(G, false), false, "no snow sky from the last race's pin");
+  let skyAtStart = null;
+  g.applyRaceSettings = () => { skyAtStart = snow.S.sky(G, false); };
+  new vm.Script(ordered, at).runInContext(g);
+  assert.equal(skyAtStart, false, "no snow sky from the last race's pin");
   assert.deepEqual({ ...snow.S.state() }, { fall: 0, cover: 0, forced: null });
   assert.ok(!snow.P.rainSnow() && fr.snowNew === 0);
   snow.P.rainSeed(true); snow.P.rainShow(true);   // the game's own drizzle seed
@@ -258,6 +263,14 @@ test("a snowFx force and the cover level do not carry into the next race: Snow.r
   const after = drawn();
   assert.ok(drizzle > 0 && drizzle < rq.length / 2, `the rig's drizzle is sparse (${drizzle} vs ${rq.length})`);
   assert.ok(Math.abs(after.length - drizzle) <= drizzle * 0.2 && after.every(isRain), `drizzle survives the first frame (${after.length} vs ${drizzle})`);
+  // Mid-race: snow comes and goes on a drizzle road; the hand-back asks the game's weather arc, so drizzle returns, not full rain.
+  G.wxArc = { seedDrizzle: () => snow.P.rainSeed(true) };
+  snow.S.sky(G, false);
+  snow.S.force(1); tickGame("wet", true);
+  assert.ok(snow.P.rainSnow(), "flakes over the drizzle");
+  snow.S.force(null); tickGame("wet", true);
+  const back = drawn();
+  assert.ok(!snow.P.rainSnow() && Math.abs(back.length - drizzle) <= drizzle * 0.2 && back.every(isRain), `drizzle returns after the snow (${back.length} vs ${drizzle})`);
 });
 
 // F3: the distant shower curtain is falling WATER.
@@ -275,6 +288,11 @@ test("Particles.rainCurtain draws nothing while it snows", () => {
   rain.frames.length = 0; rain.P.draw(); const rainBase = rain.frames.reduce((n, a) => n + a.length, 0);
   assert.ok(rainFloats > rainBase, `in rain the curtain adds quads (${rainFloats} > ${rainBase})`);
   assert.equal(snowFloats, base, "in snow the curtain adds nothing");
+  // The water spray plume behind a car: emitted in rain, not in snow.
+  const r0 = rain.P.count(), s0 = snow.P.count();
+  rain.P.spray(0, 0.3, 990, 0, 40, 1, 8); snow.P.spray(0, 0.3, 990, 0, 40, 1, 8);
+  assert.ok(rain.P.count() > r0, "in rain the spray spawns particles");
+  assert.equal(snow.P.count(), s0, "in snow the spray spawns nothing");
 });
 
 test("no lens droplets while it snows: frame.rain is 0, so Droplets.rate is 0 and the shaders' rain rings are off", () => {

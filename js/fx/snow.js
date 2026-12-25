@@ -61,12 +61,14 @@ const Snow = (function () {
   /** frame.rain while it snows: no falling WATER, so no puddle rings and no lens droplets. */
   const rain = (r) => (_fall > 0 ? 0 : r);
 
+  let _G = null;   // the game façade, kept from sky(): handBack asks its weather arc to reseed
   const field = () => (typeof Particles !== "undefined" ? Particles : null);
   /** Give the flake field back to the rain. wet: show (and reseed) rain now. */
   function handBack(P, weather, wet) {
     _flakes = false;
     P.rainIntensity(typeof Storm !== "undefined" ? Storm.rainK(weather) : null);
-    if (wet) P.rainSeed(false);
+    const wx = _G && _G.wxArc;
+    if (wet) { if (wx && wx.seedDrizzle) wx.seedDrizzle(); else P.rainSeed(false); }   // the game's own tier: drizzle or rain
     P.rainShow(!!wet);
   }
   /** Race start: game.js startRaceBody raises frame.snowNew ahead of its settings pass, so sky() gets
@@ -106,7 +108,7 @@ const Snow = (function () {
    *  multiply of the base weather), so it never compounds and reads the same
    *  whatever the weather under the override was. Lamps are untouched. */
   function sky(G, night) {
-    if (G) newRace(G.frame, G.raceWeather, false, false);
+    if (G) { _G = G; newRace(G.frame, G.raceWeather, false, false); }
     if (!G || !G.frame || !G.frameSky || !(target(G.raceWeather) > 0)) return false;
     const S = K.SKY, tod = G.raceTimeOfDay;
     const l = night ? S.NIGHT : (tod === "dusk" || tod === "dawn" || tod === "sunset") ? S.DUSK : 1;

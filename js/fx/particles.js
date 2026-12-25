@@ -300,7 +300,7 @@ const Particles = (function () {
   // rain streaks, and on the mobile tier everything is shorter-lived and
   // smaller — the one alpha effect big enough to cost real overdraw.
   function spray(x, y, z, bvx, bvz, strength, count) {
-    const m = mul(); if (m <= 0) return;
+    const m = mul(); if (m <= 0 || rainSnow()) return;   // no water plume in snow
     const lifeK = _mobile ? 0.7 : 1, sizeK = _mobile ? 0.8 : 1, s1 = Math.min(strength, 1.35), s0 = Math.min(strength, 1);
     _spawnSpr = 1;
     for (let n = nOf((count === undefined ? 1 : count) * Math.min(m, 2) / shedDiv()); n > 0 && _n < MAX * 0.75; n--) {
