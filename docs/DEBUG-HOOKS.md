@@ -404,7 +404,7 @@ circuit **id** (`"monza"`) or its index in `Tracks.LIST`. `timeOfDay` is stored
 raw (an unknown string only becomes `"default"` when `setTimeOfDay()` later
 coerces it), and accepts any of
 `"dawn" | "day" | "dusk" | "night" | "default"` (default uses the circuit's own
-setting); `weather` is `"dry" | "wet" | "rain" | "overcast" | "fog" | "storm"` (`"wet"` =
+setting); `weather` is a `WeatherArc.IDS` id, `"dry" | "wet" | "rain" | "storm" | "overcast" | "fog" | "snow"` (`"wet"` =
 damp road no rain; `"rain"` = wet road + falling rain). `opts.laps` (integer > 0)
 sets the race distance for this session instead of the game default — the
 AI draws its tyre compound from the distance at grid-up, so a strategy
@@ -3152,9 +3152,12 @@ serviced**, and `pit().inBoxLat` (the reachable half of the `boxSquare` latch) i
 same stretch, plus the stop. That is the property that made the driveable lane
 attractive and it survives the fallback — measured 23.6 s at Monza on the
 original 530 m window, inside the real 20-25 s band
-(`docs/research/TYRE-STRATEGY-DESIGN.md` §2.6); the 2026-09-16 window is 370 m
-at most (~12 s by `estimate()`). You still have
-to actually STOP in the box; blowing through it at the limit misses the stop.
+(`docs/research/TYRE-STRATEGY-DESIGN.md` §2.6). The 2026-09-16 limiter window
+is 370 m at most, but the priced figure is the whole built complex (entry and
+exit roads, box time, brake-down and the corner-model road walk): **~32 s at
+Monza** by `lossS()` / `estimate()` (31.81 s pinned in
+`tests/unit/pit-lane-vm.test.mjs`). You still have to actually STOP in the box;
+blowing through it at the limit misses the stop.
 
 ```js
 __apex.tyres({ level: "real" });

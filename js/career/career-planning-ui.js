@@ -9,7 +9,8 @@ const CareerPlanningUI = (function () {
     const from = start + short + 1, to = start + long;
     return `Choose before the first weekend. The ${short}-round offer leaves ${from === to ? `round ${from}` : `rounds ${from}–${to}`} without a sponsor.`;
   }
-  function append({ left, objective, factory, rebuild, onReload, el, row }) {
+  function append({ left, objective, factory, rebuild, onReload, el, row, saveRefused }) {
+    const refused = () => { if (typeof saveRefused === "function") saveRefused(); };
     // A swapped save (Reload, Adopt) can change the round: re-enter through openCareer so the game's
     // season/trackIdx aliases follow it; a bare rebuild only repaints the hub (#11282 H1).
     const reenter = typeof onReload === "function" ? onReload : rebuild;
@@ -67,7 +68,7 @@ const CareerPlanningUI = (function () {
       const locked = Career.objectiveLocked() || Career.round() !== sp.start;
       const offers = p.sponsorOffers();
       for (const offer of offers) {
-        const b = button(n, `${offer.chosen ? "SELECTED · " : ""}${offer.label} · ${offer.pay} cr`, () => { if (p.chooseSponsor(offer.i)) rebuild(); }, locked);
+        const b = button(n, `${offer.chosen ? "SELECTED · " : ""}${offer.label} · ${offer.pay} cr`, () => { if (p.chooseSponsor(offer.i)) rebuild(); else refused(); }, locked);
         Dom.paintPressed(b, offer.chosen);
       }
       note(n, locked ? "Sponsor choice is locked for this window." : openNote(offers, sp.start));
@@ -85,13 +86,13 @@ const CareerPlanningUI = (function () {
       // A stake the balance cannot cover is refused by chooseStake(): say so on the button, never a dead tap.
       const short = p.stakeShort();
       for (const [value, label] of [[false, "Standard"], [true, short ? `Committed · need ${stakeAmt} cr` : `Committed · ${stakeAmt} cr stake`]]) {
-        const b = button(objective, label, () => { if (p.chooseStake(value)) rebuild(); }, Career.objectiveLocked() || (value && short));
+        const b = button(objective, label, () => { if (p.chooseStake(value)) rebuild(); else refused(); }, Career.objectiveLocked() || (value && short));
         Dom.paintPressed(b, value === committed);
       }
     }
     const f = p.factory();
     if (factory && f) {
-      note(factory, `${I18n.n(f.savings)} cr estimated savings across ${f.count} legal unowned catalog parts. ${f.count ? "Future regulation inventory excluded." : "No remaining catalog savings."}`);
+      note(factory, `${I18n.n(f.savings)} cr estimated savings across ${f.count} legal unowned catalog parts.${f.count ? (p.excludesFutureInventory?.() !== false ? " Future regulation inventory excluded." : "") : " No remaining catalog savings."}`);
       appendCash(factory, Career.facilityCost());
     }
     function appendCash(n, price, proposedWages) {

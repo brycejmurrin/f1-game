@@ -1,0 +1,1 @@
+Fixed: A capped career's last season no longer advertises a regulation change it cannot reach, the factory card no longer says future inventory is excluded when that last season counts those parts, and the PRESS card no longer shows a team-mate stat that does nothing (#14948).
