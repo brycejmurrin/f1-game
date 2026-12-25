@@ -804,6 +804,7 @@ const GameStore = (function () {
   // — UNLESS the row says the disk REFUSED that write (lsOk false): then the
   // disk holds the older value, and the boot's own re-save of it (Career.load)
   // must neither win here nor overwrite the row when the queue flushes.
+  const unreadable = (raw) => { try { parseStored(raw); return false; } catch (_) { return true; } };
   function mirrorRestore() {
     const epoch = _foreignEpoch, foreignKeys = new Map(_foreignKeys);
     let canRestore = false, absentMirror = false;
@@ -848,6 +849,8 @@ const GameStore = (function () {
         // A tombstone for a key the disk already lacks is a no-op: restoring
         // it re-announced the same deletion on every boot (#7889).
         if (tombstone && present === null) continue;
+        // #14980: unreadable bytes are not a newer save; the first read would drop them and show EMPTY.
+        if (present !== null && !tombstone && present !== row.v && unreadable(present) && !unreadable(row.v)) present = null;
         // A failed write may replace only the primary bytes it
         // originally failed against. A newer primary can outlive its writer
         // before the debounced mirror catches up. Epochs cannot survive reboot.

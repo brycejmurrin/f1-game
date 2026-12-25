@@ -230,7 +230,15 @@ if (store.subscribe) store.subscribe((change) => {
     // the per-key notifications above cannot do that because careerSlot is not
     // itself the live save key. Never switch an engaged career underneath play.
     if ((engaged || calendarProtection) && career) {
-      if (keys.indexOf("careerSlot") !== -1 || keys.indexOf(liveSlotKey()) !== -1) careerConflict = true;
+      const mine = keys.indexOf(liveSlotKey()) !== -1;
+      // #14980: the boot restore of this slot is no second tab: with nothing saved since load(), take it in place.
+      const live = String(store.get("careerSlot", "driver:0")).split(":");
+      const fresh = mine && engaged && !calendarProtection && !careerConflict && !touched &&
+        flavourIn(live[0]) === slotFlavour && slotIn(live[1]) === slotIdx && readSlot(slotFlavour, slotIdx);
+      if (fresh) {
+        career = adoptCalendar(fresh); engaged = !calendarProtection;
+        adoptTeamIdentity(); armRevision(); applyRegs(); identityChanged();
+      } else if (mine || keys.indexOf("careerSlot") !== -1) careerConflict = true;
       return;
     }
     load();
@@ -238,7 +246,8 @@ if (store.subscribe) store.subscribe((change) => {
   }
   if (!change.clear && change.key !== liveSlotKey()) return;
   if ((engaged || calendarProtection) && career) {
-    careerConflict = true;
+    // A restored key is judged by its restoredBatch, which always follows.
+    if (!change.restored) careerConflict = true;
     return;
   }
   calendarProtection = null;
@@ -251,6 +260,7 @@ if (store.subscribe) store.subscribe((change) => {
 // restored batch may call load() at any time and storage stays byte-identical.
 // The boot's persistMigrations() is the one place the climbed shapes reach disk.
 let pendingPointer = null;   // the slot load() fell back FROM, for persistMigrations to repoint
+let touched = false;         // a non-migration save since load() (#14980)
 // The first readable slot in FLAVOURS order: where load() lands when the pointed slot is empty.
 function firstSaved() {
   for (const f of FLAVOURS) for (let i = 0; i < SLOTS; i++) { const c = readSlot(f, i); if (c) return [f, i, c]; }
@@ -262,6 +272,7 @@ function load() {
   slotIdx = slotIn(live[1]);
   pointerHeld = false;
   pendingPointer = null;
+  touched = false;
   const wanted = [slotFlavour, slotIdx];
   career = readSlot(slotFlavour, slotIdx);
   const keepPointer = !career && unsupportedSlot(slotFlavour, slotIdx);
@@ -330,7 +341,10 @@ function save(options) {
     if (!options?.migration) lastSave = { ok: false, durable: false, reason: "ended" };
     return career;
   }
+  const auto = options?.migration || options?.leaving;   // not a player's own change
+  if (auto && career && SaveMigrate.foreignIds(store.get(liveSlotKey(), null))) return career;
   const kept = lastSave;
+  if (!auto) touched = true;
   if (career) {
     // A storage event invalidates GameStore's parsed cache, but this module owns a
     // long-lived object reference. Never write that reference over a newer save
@@ -459,7 +473,7 @@ function selectSlot(flavour, i) {
   if (career && (f !== slotFlavour || n !== slotIdx)) {
     // Durable or no switch: a quota miss reads ok:true, durable:false and the slot
     // left behind would reload its pre-race save (#8328 row 1).
-    save({ requireDurable: true });
+    save({ requireDurable: true, leaving: true });
     // A refused departing write must not drop the live career silently (#6478
     // row 6). A read-only career (revision conflict, calendar protection,
     // newer-build slot) holds nothing newer than disk, so it may leave with a
@@ -546,7 +560,7 @@ function start(opts) {
   }
   // Save ordinary departing careers; protected originals must remain untouched.
   if (career && !calendarProtection && (flavour !== slotFlavour || target !== slotIdx)) {
-    save(o.newSlotOnly ? { requireDurable: true } : undefined);
+    save({ requireDurable: !!o.newSlotOnly, leaving: true });
     // An ended save is refused by design, not lost (G244).
     if (o.newSlotOnly && !saveKept() && !careerConflict && !isEnded() && !unsupportedSlot(slotFlavour, slotIdx)) return null;
   }

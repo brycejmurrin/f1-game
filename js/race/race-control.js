@@ -430,8 +430,8 @@ const RaceControl = (function () {
       // Car is out, re-enabled only once the field has crossed the Line after it
       // comes in — approximated by the LEADER's next crossing. The leader's lap
       // at the hand-back; null = no hold. A red flag's standing restart
-      // (redFlagRestart) rewinds the leader's lap by one and says so (rewound()),
-      // lowering the hold with it, so the first crossing after the resumption
+      // (redFlagRestart) re-grids the leader on its lap at the flag less one and
+      // says so (rewound(lap)), moving the hold to it, so the first crossing after the resumption
       // re-enables it (B7.2.2b). A declined restart (a car has finished) rewinds
       // nothing, so the hold stays at the leader's lap (#2166).
       otHoldLap: null,
@@ -510,9 +510,9 @@ const RaceControl = (function () {
     function flag(prev, next) {
       logFlag(prev, next);
       noteLevel(next);
-      // A step that stays a VSC or a safety car keeps the withdrawal cue. Clearing
-      // it on every flip ate the lead and the cap ran long (#5715).
-      if (prev !== next && (next < LEVEL.VSC || prev < LEVEL.VSC)) {
+      // A step DOWN that stays a VSC or a safety car keeps the withdrawal cue
+      // (#5715). An escalation is a new call, not a restart (#14989).
+      if (prev !== next && (next < LEVEL.VSC || prev < LEVEL.VSC || next > prev)) {
         st.caution.endCued = false; st.caution.endNotBefore = 0;
       }
       if (prev >= LEVEL.SC && next < LEVEL.SC) {
@@ -605,7 +605,9 @@ const RaceControl = (function () {
       if (st.caution.endCued) return;
       if (desired < LEVEL.VSC) {
         const hold = lv === LEVEL.SC ? SC_HOLD : MIN_HOLD;
-        if (st.caution.sinceT >= hold - END_LEAD_S) cueEnd(lv, Math.max(hold, st.caution.sinceT));
+        // Past the hold the lead runs from the call (#14989).
+        if (st.caution.sinceT >= hold) cueEnd(lv, st.caution.sinceT + END_LEAD_S);
+        else if (st.caution.sinceT >= hold - END_LEAD_S) cueEnd(lv, hold);
         else if (capLead) cueEnd(lv, cap);
       } else if (capLead) cueEnd(lv, cap);
     }
@@ -942,8 +944,11 @@ const RaceControl = (function () {
     // ticking update() — all 45 s of it landed on the green running after the
     // restart, where a lap-1 pile-up got no yellow, VSC or SC.
     function clearHold() { st.capHoldT = 0; st.capHoldLevel = 0; port.stopped?.(-1); st.stopQueryT = 0; st.stopPic = null; st.stopOwned = false; }   // the restart re-grids: stale dwell must not flag it (#5557), nor a wreck already dealt with (#14778)
-    // game.js redFlagRestart rewound the leader's lap: a pending hold follows it.
-    function rewound() { if (st.otHoldLap != null) st.otHoldLap -= 1; }
+    // game.js redFlagRestart re-gridded the leader on `lap`: a pending hold follows it (#14989).
+    function rewound(lap) {
+      if (st.otHoldLap == null) return;
+      st.otHoldLap = Number.isFinite(lap) ? (lap | 0) : st.otHoldLap - 1;
+    }
 
     // OVERTAKE (Art. B7.2.2, Issue 09): disabled before the start or resumption
     // of a race and enabled once the leader has crossed the Detection Line for
