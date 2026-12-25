@@ -5252,13 +5252,13 @@ function updateCar(c, dt, ranked) {
                           _aiOtFire.blockerPace = blocker ? scriptPace(blocker) : (ahead ? scriptPace(ahead) : 0),
                           AiDrive.otShouldFire(simRnd(), dt, _aiOtFire)));
   if (S.recordInput) S.recordInput.overtake = !!fire;
-  if (OvertakeMode.prepare(c, fire, otGate, otFast, otTimeFor(c)) && c.isPlayer && soundOn) GameAudio.deployBoost();
+  if (OvertakeMode.prepare(c, fire, otGate, otFast, otTimeFor(c)) && c.isPlayer && sfxOn()) GameAudio.deployBoost();
   otFree = c.otT > 0;
   // Give the electric motor the same lights-out reaction as the AI engine.
   const reactingToLights = !c.human && c.launchOn && AiStart.launchMul(raceT - launchT0, c.launch) === 0;
   // driveTune.PACE-scaled like every other accel term (docs/PHYSICS.md): unscaled it was 2.56x a pace-0.44 car's build-up but 1.54x a 1.34 one's.
   if (!drive && !reactingToLights && (otFree || (wantBoost && c.energy > 0))) deploy = DEPLOY_A * pace.k * deployTaper(c);
-  if (c.isPlayer && c.otArmed && !c.wasArmed && soundOn) GameAudio.overtakeReady();
+  if (c.isPlayer && c.otArmed && !c.wasArmed && sfxOn()) GameAudio.overtakeReady();
   c.wasArmed = c.otArmed;
 
   // --- braking / target speed ---
@@ -5303,9 +5303,9 @@ function updateCar(c, dt, ranked) {
     const want = (c.xOn && c.xArmed) ? 1 : 0;
     // Audible latch for the LOCAL car only: the moment the flap command flips,
     // not the (slower) travel — the click is the switch, the drag is the flap.
-    if (c.human && c.local && soundOn && want !== (c._xSndWant ?? 0)) {
-      GameAudio.xMode(want === 1);
-      c._xSndWant = want;
+    if (c.human && c.local && want !== (c._xSndWant ?? 0)) {
+      if (sfxOn()) GameAudio.xMode(want === 1);
+      c._xSndWant = want;   // latched while silent too, or RESUME plays a late click (#14816)
     }
     const rate = want > (c.aeroX || 0) ? X_OPEN_RATE : X_CLOSE_RATE;
     c.aeroX = clamp((c.aeroX || 0) + Math.sign(want - (c.aeroX || 0)) * rate * dt,
@@ -5846,7 +5846,7 @@ function updateCarLongitudinal(c, dt, S) {
   if (c.isPlayer && (c.kerbCueT = Math.max(0, (c.kerbCueT || 0) - dt)) > 0) {
     feel.shake = Math.max(feel.shake, KERB_SHAKE);     // continuous light rumble via shake
     c.kerbSndT = (c.kerbSndT || 0) - dt;
-    if (soundOn && c.kerbSndT <= 0) { GameAudio.rumble(); c.kerbSndT = 0.07; }
+    if (sfxOn() && c.kerbSndT <= 0) { GameAudio.rumble(); c.kerbSndT = 0.07; }
     if ((c.kerbHapT = (c.kerbHapT || 0) - dt) <= 0) { Input.vibrate(15); Input.rumble(0.25, 90, "kerb"); c.kerbHapT = 0.12; }
   }
 
@@ -6508,7 +6508,7 @@ function updateCarAdvance(c, dt, ranked, S) {
       if (lapValid) c.lastLap = lapDone;
       else if (c.isPlayer && isQuali()) quali.markDeletedLap(c, qualiNet.hasArmed());   // a takeover or practice rewind also deletes the lap
       if (lapValid && lapDone < c.best) c.best = lapDone;
-      if (c.isPlayer && soundOn) GameAudio.lap();
+      if (c.isPlayer && sfxOn()) GameAudio.lap();
     } else if (c.isPlayer && isTimeTrial()) {
       restartTTRecorders();
     }

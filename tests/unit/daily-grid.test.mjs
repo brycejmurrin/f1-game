@@ -105,6 +105,18 @@ test("gridText reads the live Daily: share result, session sector bests and the 
   assert.doesNotThrow(() => D.gridText(bare));
 });
 
+test("gridText shows dark squares when the stored PB is not this session's fastest lap (#14884)", () => {
+  const D = loadGrid();
+  const G = {
+    daily: { current: () => ({ day: "2026-01-10", trackName: "Monza" }),
+      shareResult: () => ({ day: "2026-01-10", trackName: "Monza", weather: "dry", best: 79, medal: "gold", streak: 0 }),
+      bestLapSectors: () => null },
+    referencePole: () => 90, track: { def: { name: "Monza", sectors: null } }, fmtTime: (t) => String(t),
+  };
+  assert.equal(D.gridText(G), "APEX DAILY #10 · MONZA ☀️\n⬛ ⬛ ⬛\nGOLD");
+  assert.equal(D.gridText(G, { showTime: true }).split("\n")[1], "⬛ ⬛ ⬛ · 79");
+});
+
 test("weekly and evening headers keep their own titles", () => {
   const D = loadGrid();
   assert.equal(D.text({ ...base, weekly: true, day: "2026-W02" }).split("\n")[0], "APEX WEEKLY CUP 2026-W02 · MONZA 🌧️");

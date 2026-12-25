@@ -70,8 +70,8 @@ const DailyGrid = (function () {
     return [head, grid + (timeLine ? " · " + timeLine : ""), tail.join(" · ")].join("\n");
   }
 
-  // Today's result from the live session: the Daily's share result (best, medal, streak) and the splits of this
-  // session's fastest Daily lap (one real lap, never per-sector bests stitched across laps).
+  // Today's result from the live session: the Daily's share result (best, medal, streak) and sector splits only when
+  // this session's fastest lap is that stored PB (daily-challenge bestLapSectors); else missing-sector squares.
   function resultOf(G, showTime) {
     const d = G.daily, p = d && d.current ? d.current() : null, res = d && d.shareResult ? d.shareResult() : {};
     const def = G.track && G.track.def;
