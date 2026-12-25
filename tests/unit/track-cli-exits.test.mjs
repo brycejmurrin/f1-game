@@ -38,6 +38,20 @@ test("rotate-markings: an unknown id exits 2 naming it", () => {
   assert.equal(r.stdout, "", "nothing ran");
 });
 
+test("rotate-markings: warns for circuits with real sector lines, not for ones with thirds (#14785)", () => {
+  const warned = (...ids) => {
+    const r = spawnSync(process.execPath, [path.join(ROOT, "tools/track/rotate-markings.cjs"), "--check", ...ids],
+      { cwd: ROOT, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    const line = r.stdout.split("\n").find((l) => l.startsWith("WARNING:"));
+    return line ? line.split("on: ")[1].split(".")[0].split(", ").sort() : [];
+  };
+  assert.deepEqual(warned("abudhabi"), ["abudhabi"]);
+  assert.deepEqual(warned("bahrain"), []);
+  assert.deepEqual(warned("abudhabi", "bahrain", "jeddah", "monaco", "qatar", "shanghai", "spa", "vegas"),
+    ["abudhabi", "monaco", "qatar", "shanghai", "spa", "vegas"]);
+});
+
 test("rotate-markings: requiring the module runs nothing and writes nothing", () => {
   const git = gitIn(ROOT);
   const status = () => git("status", "--porcelain", "--", "js/circuits");

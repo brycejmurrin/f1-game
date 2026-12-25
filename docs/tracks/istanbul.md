@@ -31,17 +31,17 @@ The circuit drops and climbs constantly — this is a valley lap, and the Turn 1
 | 0.005 | L | near | **Gold** main grandstand, 150 m, covered (capacity ~25,000 for the main stand — Wikipedia) |
 | 0.055 | L | near | **Turn 1** gravel apron (34×48) + red tyre wall — at the bottom of the plunge |
 | 0.060 | R | mid | **Silver 1** two-tier stand on the outside of Turn 1 |
-| 0.290 | R | mid | **Silver 3** uncovered stand after Turn 6 / before T8 (GP Grand Tours / Biletix seating maps) |
+| 0.3705 | R | mid | **Silver 3** uncovered stand after Turn 7 / before T8 (GP Grand Tours / Biletix seating maps) |
 | 0.10–0.20 | both | mid | Sparse pine and dry scrub on open hillside; long views in every direction |
-| 0.15 | — | — | Turn 3–4 complex, half-width pinched to 6.4 m |
+| 0.12–0.17 | — | — | Run from Turn 2 to Turn 3, half-width pinched to 6.4 m |
 | 0.34–0.46 | R | near | **TURN 8 AMPHITHEATRE**: eight rows of earth crowd terracing wrapping the outside of the corner |
 | 0.36–0.44 | R | mid | **Silver 4** area: three covered stands above the terracing (gap ~54 m) |
 | 0.418 | R | mid | **Turn 8 hospitality**: low two-tier club/terrace (`istanbul-turn8-hospitality`) — sourced by The Race 2027 revamp; keep modest |
 | 0.40 | R | mid | Enormous Turn 8 gravel run-off (56×140) — the biggest single trap on the lap |
 | 0.34–0.46 | L | far | Turn 8 infield: deliberately EMPTY. The open inside is why the corner reads as enormous |
 | 0.615 | L | near | **Silver 5/6** area: concrete stand opposite T9–10 gravel + blue tyre wall |
-| 0.76 | — | — | Turn 12, gently banked (3.5°) |
-| 0.905 | L | near | Turn 13–14 gravel + yellow tyre wall |
+| 0.88 | — | — | Turn 12, gently banked (3.5°) |
+| 0.905 | L | near | Turn 13 gravel + yellow tyre wall |
 | 0.910 | R | mid | **Silver 8** uncovered stand at the final-corner complex (was a hollow shell at s=0.900) |
 | 0.990 | R | near | Race-control tower (`istanbul-race-control`) |
 | 0.930 | L | mid | Stone portal (`istanbul-stone-portal`) |
@@ -51,7 +51,7 @@ The circuit drops and climbs constantly — this is a valley lap, and the Turn 1
 - **Turn 8**: 7° of banking held over a 300 m width zone — by far the biggest banking on this circuit and the reason it exists. Exaggerate it; the camera has to read the tilt.
 - Anticlockwise: most corners turn left, and the neck loading is part of the circuit's reputation.
 - Turn 1 is a blind downhill multi-apex left — the plunge and the corner arrive together.
-- Three pinch points (T3–T4, T9–T10, T13–T14); heavy modern kerbs; large limestone-dust run-offs.
+- Three pinch points (T2–T3, the approach to T9, T12–T13); heavy modern kerbs; large limestone-dust run-offs.
 
 ## 6. Modelling notes
 - Everything is subordinate to Turn 8. Give it the crowd bank, the stand, the run-off, the hospitality terrace and the camera tower, and give the rest of the lap noticeably less.

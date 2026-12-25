@@ -373,7 +373,7 @@ function bootArc({ headless = false } = {}) {
   seedLog(ctx);
   const rain = [];
   ctx.Particles = { rainShow: (v) => rain.push(v) };
-  ctx.GameAudio = { startRain() {}, stopRain() {} };
+  ctx.GameAudio = { startRain() {}, stopRain() {}, setRainLevel() {} };
   vm.runInContext(read("js/race/weather-arc.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/race/weather-arc.js") });
   const applied = [];
   const G = fakeG({

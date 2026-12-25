@@ -31,7 +31,7 @@ function boot({ paused = false } = {}) {
   let drawn = 0;
   P.init({ drawParticles: (data, floats, additive) => { if (!additive) drawn += floats / 60; } });
   const audio = { on: false };
-  ctx.GameAudio = { startRain() { audio.on = true; audio.starts = (audio.starts || 0) + 1; }, stopRain() { audio.on = false; audio.stops = (audio.stops || 0) + 1; } };
+  ctx.GameAudio = { startRain() { audio.on = true; audio.opened = audio.level; audio.starts = (audio.starts || 0) + 1; }, setRainLevel(k) { audio.level = k; }, stopRain() { audio.on = false; audio.stops = (audio.stops || 0) + 1; } };
   let wa = null;
   const wetness = () => wa.wetness ? wa.wetness() : TM.wetness(G.raceWeather, wa && wa.arc);   // game.js trackWetness (guarded below); the fallback is the pre-2026-10-14 lerp
   const G = fakeG({
@@ -89,6 +89,33 @@ for (const [from, to] of [["rain", "dry"], ["dry", "rain"], ["overcast", "rain"]
     assert.ok(new Set(rows.map((r) => r.want)).size >= 2, "the walk crosses at least one line");
   });
 }
+
+test("the rain loop is told the falling rain, up and down, with no restart (#14765)", () => {
+  const { G, wa, audio } = boot();
+  G.frame = {};
+  const run = (from, to) => {
+    G.raceWeather = from; wa.setWeatherLive(from); audio.level = 1;   // stale: a start must not open at it
+    const starts = audio.starts || 0, seen = [];
+    let onAt = null;   // the level known when the loop was started, not one told later in the frame
+    wa.startArc(from, to, 100);
+    for (let i = 0; i < 1000; i++) {   // game.js: update(), then render()
+      wa.tick(0.1); wa.syncWetness(0.1);
+      if (audio.on && onAt == null) onAt = audio.opened;
+      if (audio.on) { assert.equal(audio.level, wa.viewRainfall()); seen.push(audio.level); }
+    }
+    return { seen, onAt, starts: (audio.starts || 0) - starts };
+  };
+  const up = run("dry", "rain");
+  assert.ok(up.onAt < 0.02, `the loop opens at the first drops' level (${up.onAt})`);
+  assert.ok(up.seen.at(-1) > 0.95 && up.seen.every((v, i) => !i || v >= up.seen[i - 1]), "then rises to full rain");
+  const down = run("rain", "dry");
+  assert.ok(down.seen[0] > 0.95 && down.seen.at(-1) < 0.05 && down.seen.every((v, i) => !i || v <= down.seen[i - 1]), "and falls away");
+  // setWeatherLive's own calls at a stage change re-assert a loop that is already playing.
+  assert.ok(up.starts <= 4, `no start per frame (${up.starts})`);
+  const still = boot();
+  still.wa.setWeatherLive("wet");
+  assert.equal(still.audio.opened, 0.5, "a fixed WET race is light rain: softer than full rain");
+});
 
 test("a field nobody updates is not drawn: the frozen box a drying race left behind", () => {
   const { P } = boot();
@@ -509,7 +536,7 @@ function bootSegs(opts = {}) {
   );
   vm.runInContext(src.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/race/weather-arc.js") });
   ctx.Particles.init({ drawParticles() {} });
-  ctx.GameAudio = { startRain() {}, stopRain() {} };
+  ctx.GameAudio = { startRain() {}, stopRain() {}, setRainLevel() {} };
   const G = fakeG({
     raceWeather: "dry", soundOn: false, track: { total: 5800 }, announce() {}, applyRaceSettings() {},
     simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3, state: "race", raceT: 0,

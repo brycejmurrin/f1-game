@@ -164,8 +164,8 @@ test("hide runs before show, unless hideAfter, and a function focus/onOpen is th
   assert.equal(Screens.go("no-such-screen"), null);
 });
 
-test("UiLayers' return shape is unchanged", () => {
+test("UiLayers' return shape is pinned", () => {
   const { UiLayers } = boot();
   assert.deepEqual(Object.keys(UiLayers).sort(),
-    ["LAYER_IDS", "SELF_FOCUS_IDS", "TRANSIENT_IDS", "anyOpen", "inRace", "navOpen", "setRaceGetter", "shown", "top", "trackDialog"]);
+    ["LAYER_IDS", "SELF_FOCUS_IDS", "TRANSIENT_IDS", "anyOpen", "inRace", "navOpen", "setRaceGetter", "shown", "top", "topUnderRotate", "trackDialog"]);
 });

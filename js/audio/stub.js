@@ -55,7 +55,7 @@ var GameAudio = (function () {
     startMusic: noop, stopMusic: noop, startEngine: noop, stopEngine: noop,
     musicPlaybackGeneration: noop0, stopMusicIfGeneration: () => false,
     enginePlaybackGeneration: noop0, stopEngineIfGeneration: () => false,
-    startRain: noop, stopRain: noop, setEngine: noop, setSkid: noop,
+    startRain: noop, stopRain: noop, setRainLevel: noop, setEngine: noop, setSkid: noop,
     setRivals: noop, setGridIdle: noop, feedReplayScrub: noop, syncReplayRpms: noop, resetReplayScrub: noop, setVoice: noop, setVenue: noop,
     setCameraMix: noop, setCarSfx: noop, brakeCue: noop, shift: noop,
     fieldContact: () => false, fieldContactState: () => ({ armed: false, voices: 0, live: 0, fired: 0, deniedCd: 0, deniedCap: 0, deniedGate: 0, cooldown: 0.25 }),

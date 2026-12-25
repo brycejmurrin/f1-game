@@ -39,7 +39,7 @@ function bootArc(hash) {
   const P = ctx.Particles;
   let drawn = 0;
   P.init({ drawParticles: (d, floats, additive) => { if (!additive) drawn += floats / 60; } });
-  ctx.GameAudio = { startRain() {}, stopRain() {} };
+  ctx.GameAudio = { startRain() {}, stopRain() {}, setRainLevel() {} };
   let wa = null;
   const isRaining = () => wa.wetness() >= 0.72;   // game.js's top-level isRaining(): not a G member
   const G = fakeG({

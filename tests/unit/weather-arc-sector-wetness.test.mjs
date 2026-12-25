@@ -28,7 +28,7 @@ function boot() {
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/fx/particles.js", "js/race/rain-cells.js", "js/race/weather-arc.js"])
     vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   ctx.Particles.init({ drawParticles() {} });
-  ctx.GameAudio = { startRain() {}, stopRain() {} };
+  ctx.GameAudio = { startRain() {}, stopRain() {}, setRainLevel() {} };
   const G = fakeG({
     // slots the module writes later: declared on GameCtx, so the closed fake takes them
     trackWetness: undefined,
