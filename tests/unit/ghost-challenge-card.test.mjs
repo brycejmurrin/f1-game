@@ -141,7 +141,7 @@ test("a refused CHALLENGE BACK copy keeps the label and shows the whole link in 
       Ghost: { snapshot: () => mine, context: () => null },
     });
     const decoded = await GhostShare.decode((await GhostShare.encode(trace(40, 81.345), { track: "monza" })).code);
-    assert.equal(GhostShare.installGuest(decoded).ok ?? true, true);
+    assert.equal(GhostShare.installGuest(decoded), true);
     const G = { timeTrial: true, player: { best: 79.876 }, track: { def: { id: "monza" } }, raceWeather: "dry", raceTimeOfDay: "day",
       els: { select: dom.byId("select"), selGo: dom.byId("sel-go") } };
     assert.ok(Card.show(G, decoded), "the link arms the strip");
@@ -167,6 +167,69 @@ test("a refused CHALLENGE BACK copy keeps the label and shows the whole link in 
     assert.equal(btn.textContent, "SENT");
     assert.equal(strip.children.at(-1), btn, "a share that works clears the line too");
   }
+});
+
+// The strip as results-sheet.js asks for it: a guest installed from a link, the player's session best and stored ghost.
+async function stripFor({ best = 82, stored = 82, context = "ctx-a", matches = true, daily = null } = {}) {
+  const dom = makeDom(), sent = [];
+  const { GhostShare, Card } = harness({
+    document: dom.document, navigator: {},
+    MutationObserver: class { observe() {} disconnect() {} },
+    ApexClipboard: { write: async (text) => { sent.push(text); return true; } },
+    Ghost: { snapshot: () => trace(60, stored), context: () => null },
+  });
+  const decoded = await GhostShare.decode((await GhostShare.encode(trace(40, 81.345), { track: "monza", context })).code);
+  assert.equal(GhostShare.installGuest(decoded), true);
+  const asked = [];
+  const G = { timeTrial: true, player: { best }, track: { def: { id: "monza" } }, raceWeather: "dry", raceTimeOfDay: "day",
+    records: { acceptedBest: () => best, matchesContext: (c) => { asked.push(c); return matches; } },
+    daily: { current: () => daily },
+    els: { select: dom.byId("select"), selGo: dom.byId("sel-go") } };
+  assert.ok(Card.show(G, decoded), "the link arms the strip");
+  const strip = Card.strip(G), btn = strip.children.find((c) => c.id === "gc-back");
+  const link = async () => {
+    btn.onclick();
+    for (let i = 0; i < 200 && btn.disabled; i++) await new Promise((r) => setTimeout(r, 5));
+    return GhostShare.decode(sent.at(-1));
+  };
+  return { strip, btn, link, asked, verdict: strip.children[0].textContent, times: strip.children[1].textContent };
+}
+
+test("CHALLENGE BACK carries the Daily's day, and none for an Evening Run, a Weekly Cup or a plain time trial (#14887)", async () => {
+  const day = "2026-12-24";
+  const dayOf = async (daily) => (await (await stripFor({ daily })).link()).day;
+  assert.equal(await dayOf({ day, class: "open" }), day);
+  assert.equal(await dayOf({ day, evening: true }), null);
+  assert.equal(await dayOf({ day, weekly: true }), null);
+  assert.equal(await dayOf(null), null);
+});
+
+test("the strip names the lap CHALLENGE BACK sends when it is not the YOU lap (#14887)", async () => {
+  const older = await stripFor({ best: 88.5, stored: 83.5 });
+  const sent = (await older.link()).ghost.time;
+  assert.equal(sent, 83.5, "the stored best is still what is sent");
+  const note = older.strip.children.find((c) => c.id === "gc-back-lap");
+  assert.equal(older.times, "YOU 1:28.500 · RIVAL 1:21.345 · +7.155");
+  assert.equal(note.textContent, "SENDS YOUR SAVED LAP 1:23.500");
+  assert.equal(older.btn.getAttribute("aria-describedby"), "gc-back-lap");
+  const same = await stripFor({ best: 82, stored: 82 });
+  assert.equal(same.strip.children.some((c) => c.id === "gc-back-lap"), false, "the same lap needs no note");
+});
+
+test("the strip gives no verdict or gap when the rival's settings differ (#14887)", async () => {
+  for (const best of [80, 83]) {
+    const other = await stripFor({ best, matches: false });
+    assert.deepEqual(other.asked, ["ctx-a"], "asked about the guest's own context");
+    assert.equal(other.verdict, "DIFFERENT SETTINGS");
+    assert.equal(other.times, best === 80 ? "YOU 1:20.000 · RIVAL 1:21.345" : "YOU 1:23.000 · RIVAL 1:21.345");
+    assert.equal(other.strip.dataset.sign, "unmatched", "no win or lose colour");
+  }
+  assert.equal((await stripFor({ context: null, matches: false })).verdict, "SETTINGS NOT COMPARED", "an old link records none");
+  const same = await stripFor({ best: 80 });
+  assert.equal(same.verdict, "YOU BEAT THE GHOST");
+  assert.equal(same.times, "YOU 1:20.000 · RIVAL 1:21.345 · \u22121.345");
+  assert.equal(same.strip.dataset.sign, "faster");
+  assert.equal((await stripFor({ best: 83 })).verdict, "THE GHOST WINS");
 });
 
 test("disarm clears armed so a pasted code after a link does not show the result strip", async () => {

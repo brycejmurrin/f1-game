@@ -188,6 +188,13 @@ function strip(G) {
   const best = G.records && G.records.acceptedBest ? G.records.acceptedBest() : G.player && G.player.best;
   const data = stripData(best, GhostShare.bestTime());
   if (!data) return null;
+  // Laps set under other settings do not compare: both times, no winner and no gap, as the results table does (#14887).
+  const recorded = GhostShare.guest().context;
+  if (G.records?.matchesContext?.(recorded) === false) {
+    data.sign = "unmatched";
+    data.verdict = recorded ? "DIFFERENT SETTINGS" : "SETTINGS NOT COMPARED";
+    data.text = "YOU " + fmt(data.you) + " · RIVAL " + fmt(data.rival);
+  }
   const box = el("div");
   box.dataset.sign = data.sign;
   box.id = STRIP_ID;
@@ -197,7 +204,9 @@ function strip(G) {
   if (snap && G.track && G.track.def) {
     const btn = el("button", "bigbtn", "CHALLENGE BACK");
     btn.type = "button"; btn.id = "gc-back";
+    const daily = G.daily?.current?.();
     const opts = { track: G.track.def.id, context: Ghost.context(),
+      day: daily && !daily.evening && !daily.weekly ? daily.day : null,   // results-sheet.js shareOpts' rule (#8664)
       cond: { weather: G.weatherArc ? G.weatherArc.from : G.raceWeather, tod: G.raceTimeOfDay },
       name: G.player && G.player.name };
     btn.onclick = () => {
@@ -208,6 +217,13 @@ function strip(G) {
         return share(r.url, btn);
       });
     };
+    // YOU is this session's best; the link carries the stored ghost, the only lap with a trace. Name it when they differ.
+    if (fmt(snap.time) !== fmt(best)) {
+      const lap = el("span", null, "SENDS YOUR SAVED LAP " + fmt(snap.time));
+      lap.id = "gc-back-lap";
+      btn.setAttribute("aria-describedby", lap.id);
+      box.appendChild(lap);
+    }
     box.appendChild(btn);
   }
   return box;
