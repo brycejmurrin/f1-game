@@ -1,0 +1,1 @@
+Fixed: Results no longer mark lead-lap cars as a lap down when the race ends with no finisher (#14995).
