@@ -37,8 +37,9 @@ const PhotoStudio = (function () {
     slot = KEYS[slot] ? slot : orient();
     if (value && (!/^data:image\/(jpeg|png);base64,/.test(value) || value.length >= 1.5e6)) return false;
     try {
-      const S = GameStore.store;   // raw lane: setRoomy's quota sweep, failedKeys (#5023); a failed write leaves the other slot untouched
-      if (!(value ? S.rawSet(KEYS[slot], value) : S.rawDel(KEYS[slot]))) return false;
+      const S = GameStore.store;   // raw lane: setRoomy's quota sweep (#5023); a failed write leaves the other slot untouched
+      const put = typeof S.rawSetBestEffort === "function" ? S.rawSetBestEffort.bind(S) : S.rawSet.bind(S);
+      if (!(value ? put(KEYS[slot], value) : S.rawDel(KEYS[slot]))) return false;
       S.rawDel(FRAME_KEYS[slot]);   // the frame belongs to the image it framed: a new image starts centred at zoom 1
       window.dispatchEvent(new CustomEvent("apex26:photo-background", { detail: { available: !!value, slot } }));
       return true;

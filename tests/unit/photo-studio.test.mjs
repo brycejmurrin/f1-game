@@ -11,6 +11,8 @@ import { withM4 } from "../helpers/mat4-vm.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 const source = fs.readFileSync(new URL("../../js/ui/photo-studio.js", import.meta.url), "utf8").replace(/^const PhotoStudio/m, "var PhotoStudio");
 const bodySource = fs.readFileSync(new URL("../../js/ui/photo-studio-ui.js", import.meta.url), "utf8").replace(/^const PhotoStudioBody/m, "var PhotoStudioBody");
@@ -86,6 +88,7 @@ function boot(options = {}) {
     GameStore: { store: { get: (k, d) => (k === "homeScene" ? scene.value : d), set: (k, v) => { if (k === "homeScene") scene.value = v; },
       // js/core/store.js rawSet/rawDel: false (never a throw) when the write fails.
       rawSet: (k, v) => { options.onRawSet?.(k); try { ctx.localStorage.setItem(k, v); return true; } catch (_) { return false; } },
+      rawSetBestEffort: (k, v) => { try { ctx.localStorage.setItem(k, v); return true; } catch (_) { return false; } },
       rawDel: (k) => { try { ctx.localStorage.removeItem(k); return true; } catch (_) { return false; } } } },
     createImageBitmap: options.bitmap || (async () => ({ width: 1024, height: 768, close: () => {} })) });
   vm.runInContext(fs.readFileSync(new URL("../../js/ui/setting-row.js", import.meta.url), "utf8"), ctx);
@@ -1149,6 +1152,47 @@ test("missing IndexedDB uses a visit-only library and localStorage quota failure
   assert.equal(b.PS.setBackground("data:image/jpeg;base64,ZmFrZQ=="), false);
   assert.equal(b.PS.setBackground("javascript:alert(1)"), false);
   assert.equal(b.api.state().busy, false);
+});
+
+test("IndexedDB open that never settles times out so SAVE keeps a visit photo (#14979)", async () => {
+  const timers = [];
+  const hung = { open() { return {}; } };
+  const b = boot({
+    indexedDB: hung,
+    setTimeout: (fn) => { timers.push(fn); return timers.length; },
+    clearTimeout: (id) => { timers[id - 1] = null; },
+  });
+  b.api.open({ source: "garage" }); await b.api.capture();
+  const saving = b.api.savePhoto();
+  assert.equal(b.api.state().busy, true);
+  const flush = () => { for (const fn of timers.splice(0)) if (fn) fn(); };
+  for (let i = 0; i < 8 && b.api.state().busy; i++) { flush(); await turn(); }
+  await saving;
+  assert.equal(b.api.state().busy, false);
+  const listing = b.PS.album();
+  for (let i = 0; i < 8; i++) { flush(); await turn(); }
+  const album = await listing;
+  assert.equal(album.length, 1);
+  assert.equal(b.dom.byId("ps-message").textContent.includes("this visit"), true);
+});
+
+test("a late IndexedDB success after the photo open timeout closes the orphan handle (#14979)", async () => {
+  const timers = [];
+  let request;
+  const ctx = vm.createContext({
+    indexedDB: { open() { request = {}; return request; } },
+    setTimeout(fn) { timers.push(fn); return timers.length; },
+    clearTimeout() {},
+    Blob, setImmediate, queueMicrotask,
+  });
+  vm.runInContext(librarySource, ctx, { filename: absSrc("js/ui/photo-library.js") });
+  const pending = ctx.PhotoLibrary.library("list", null, []);
+  timers.shift()();
+  await assert.rejects(pending, /unavailable/);
+  const db = { closes: 0, close() { this.closes++; } };
+  request.result = db;
+  request.onsuccess();
+  assert.equal(db.closes, 1);
 });
 
 test("the menu background goes through GameStore's raw lane and reads back the same text (#5023)", () => {
@@ -2421,7 +2465,7 @@ test("library list projects rows without the blob; DOWNLOAD fetches the blob on 
 test("library list omits background data URLs; MENU BACKGROUND fetches background on demand (#12105)", async () => {
   const BG = "data:image/jpeg;base64,SE9NRQ==";
   const idb = photoDb([{ id: "pic", at: 5, title: "Pic", thumb: "data:image/jpeg;base64,ZmFrZQ==", background: BG, blob: new Blob(["x"]), aspect: "wide" }]);
-  const libCtx = vm.createContext({ indexedDB: idb, Blob, setImmediate, queueMicrotask });
+  const libCtx = vm.createContext({ indexedDB: idb, Blob, setImmediate, queueMicrotask, setTimeout, clearTimeout });
   vm.runInContext(librarySource, libCtx, { filename: absSrc("js/ui/photo-library.js") });
   const list = await libCtx.PhotoLibrary.library("list", null, []);
   assert.equal(list.length, 1);
@@ -2878,4 +2922,36 @@ test("#14772: an online race that ends under the pause closes an open Photo Stud
     assert.equal(g.made.Photomode.photoState.mode, false);
     assert.equal($("pausemenu").hidden, true);
   } finally { g.close(); }
+});
+
+test("a refused menu background does not raise NOT SAVING or queue a retry (#14979)", () => {
+  const disk = new Map([["apex26.photoBackground", "data:image/jpeg;base64,T0xE"]]);
+  let full = true;
+  const localStorage = makeStorage(disk);
+  const setItem = localStorage.setItem;
+  localStorage.setItem = (k, v) => { if (full) { const e = new Error("quota"); e.name = "QuotaExceededError"; throw e; } setItem(k, v); };
+  const ctx = vm.createContext({
+    console, Log: { warn() {}, info() {}, error() {}, debug() {} },
+    localStorage,
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+  });
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  ctx.dispatchEvent = () => {};
+  seedSaveMigrate(ctx);
+  vm.runInContext(fs.readFileSync(new URL("../../js/core/store.js", import.meta.url), "utf8") + "\n;globalThis.GameStore = GameStore;", ctx,
+    { filename: absSrc("js/core/store.js") });
+  vm.runInContext(source, ctx, { filename: absSrc("js/ui/photo-studio.js") });
+  const store = ctx.GameStore.store, PS = ctx.PhotoStudio;
+  const seen = [];
+  store.subscribe((c) => seen.push(c));
+  const img = "data:image/jpeg;base64,TkVX";
+  assert.equal(PS.setBackground(img, "landscape"), false);
+  assert.equal(store.writeFailed(), null);
+  assert.equal(store.failedKeys().length, 0);
+  assert.equal(seen.filter((c) => c && c.local && c.durable === false).length, 0);
+  assert.equal(disk.get("apex26.photoBackground"), "data:image/jpeg;base64,T0xE");
+  full = false;
+  store.retryFailed();
+  assert.equal(disk.get("apex26.photoBackground"), "data:image/jpeg;base64,T0xE", "SAVE RETRY must not install the refused photo");
 });

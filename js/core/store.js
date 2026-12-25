@@ -291,6 +291,17 @@ const GameStore = (function () {
       try { localStorage.removeItem(key); _writeFails.delete(key); _rawOverrides.delete(key); _rawReadFail.delete(key); return true; }
       catch (e) { noteBroken(e, "remove " + k); _rawOverrides.set(key, null); _writeFails.set(key, { name: errName(e), k, lane: "raw", op: "delete" }); this._notifyRawFail(k, e); return false; }
     },
+    rawSetBestEffort(k, v) {
+      if (!careerWriteStatus(k).ok) return false;
+      schemaNoteWrite(k, "raw");
+      const key = fullKey(k);
+      this._cache.delete(key);
+      this.rawRev++;
+      v = String(v);
+      this._keyRev.set(key, (this._keyRev.get(key) || 0) + 1);
+      try { setRoomy(key, v); _writeFails.delete(key); _rawOverrides.delete(key); _rawReadFail.delete(key); return true; }
+      catch (e) { noteBroken(e, "write " + k); return false; }
+    },
     subscribe(fn) {
       if (typeof fn !== "function") return () => {};
       this._listeners.add(fn);
