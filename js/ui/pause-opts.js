@@ -58,7 +58,6 @@ const PauseOpts = (function () {
   // it no longer than the unarmed labels so it fits every cell they fit; the
   // .armed fill and the aria-label name the action.
   const GUARDED = { "pm-quit": 1, "pm-restart": 1 };
-  const ARMED_LABEL = "TAP AGAIN";
 
   const store = GameStore.store;
   const root = typeof document !== "undefined" ? document.documentElement : null;
@@ -210,7 +209,7 @@ const PauseOpts = (function () {
       : (e && e.isTrusted && Number.isFinite(e.timeStamp) ? e.timeStamp : null);
     const confirmLabel = "Confirm: " + btn.textContent.toLowerCase();
     if (!_slot) _slot = Dom.armSlot({ ms: ARM_MAX_MS, cls: "armed", onExpire: expireArm });
-    _slot.arm(btn, ARMED_LABEL, { aria: confirmLabel, data: { evAt, wallAt: wallNow() } });
+    _slot.arm(btn, Dom.isDesktop() ? "PRESS AGAIN" : "TAP AGAIN", { aria: confirmLabel, data: { evAt, wallAt: wallNow() } });
     // A label swap on the focused button is not reliably re-read (#7497 row 11).
     if (typeof LiveRegion !== "undefined") LiveRegion.say(confirmLabel + ". Press again.", "save");
   }

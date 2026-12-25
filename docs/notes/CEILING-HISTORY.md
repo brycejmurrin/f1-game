@@ -1,5 +1,9 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/desktop-polish-14958-c50e): desktop polish copy, cursors, HUD sizes (#14958)
+
+`(tree) eagerCodeBytes` 4099029 → **4099009** (−20). Fine-pointer wording stayed inside the eager wall after shortening key-bind idle notes (#14958).
+Fragment: `ratchets.d/cursor--desktop-polish-14958-c50e.json`.
 ## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
 
 `(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
