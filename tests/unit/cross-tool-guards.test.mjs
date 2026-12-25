@@ -336,6 +336,37 @@ test("pre-push refuses a push over another author's fresh commits; own, old, fir
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// #14153: every launcher writes the Codex admission ledger, so only the foreign-pusher window skips that exact ref.
+test("pre-push lets several authors write the Codex admission ledger, still without rewrites or deletion", () => {
+  const dir = mkTmpDir("prepush-ledger-");
+  try {
+    const git = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", env: gitEnv() }).trim();
+    const commit = (msg, email = "me@t") => { execFileSync("git", ["commit", "-q", "--allow-empty", "-m", msg],
+      { cwd: dir, env: gitEnv({ GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_EMAIL: email }) }); return git("rev-parse", "HEAD"); };
+    git("init", "-q"); git("config", "core.logAllRefUpdates", "always"); git("config", "user.email", "me@t");
+    const base = commit("mine"), theirs = commit("theirs", "other@t"), next = commit("mine again");
+    git("checkout", "-q", "-b", "side", base); const rewrite = commit("rewrite");
+    const push = (branch, lsha) => {
+      const track = `refs/remotes/origin/${branch}`;
+      git("update-ref", "-m", "update by push", track, base); git("update-ref", "-m", "fetch", track, theirs);
+      const r = spawnSync("bash", [path.join(ROOT, ".githooks/pre-push"), "origin", "file:///nowhere"],
+        { cwd: dir, input: `refs/heads/x ${lsha} refs/heads/${branch} ${theirs}\n`, encoding: "utf8", env: gitEnv({ APEX_FOREIGN_PUSH_OK: "", APEX_FOREIGN_HOURS: "", CLAUDE_CODE_REMOTE_SESSION_ID: "" }) });
+      git("update-ref", "-d", track);
+      return r;
+    };
+    const LEDGER = "claude/codex-admission-ledger";
+    const ok = push(LEDGER, next);
+    assert.equal(ok.status, 0, "the ledger takes an append after another author's: " + ok.stderr);
+    assert.match(push(LEDGER, rewrite).stderr, /rewrite its history/, "a ledger rewrite stays refused");
+    assert.match(push(LEDGER, ZERO).stderr, /BLOCKED — deleting/, "a ledger deletion stays refused");
+    for (const near of ["claude/codex-admission-ledger-x", "codex/codex-admission-ledger", "claude/t-1"]) {
+      const r = push(near, next);
+      assert.equal(r.status, 1, near + " keeps the foreign-pusher window");
+      assert.match(r.stderr, /another author/, near);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("pre-commit only honours the explicit guards-maintenance bypass", () => {
   // Run the real hook in a throwaway repo: against ROOT, a dirty or staged checkout changes the verdict (#6792).
   const dir = mkTmpDir("precommit-bypass-");
