@@ -228,7 +228,7 @@ test("the row carries each team's code for the painter", () => {
 // fascias, the boards, the twelve wall panels).
 function loadPainter(sandbox) {
   const ctx = vm.createContext(Object.assign({ Math, Object, Array, Number, String, JSON, Error, Float32Array,
-    console, Log: { warn() {}, info() {}, error() {}, debug() {} } }, sandbox));
+    console, GameStore: { store: { subscribe() {} } }, Log: { warn() {}, info() {}, error() {}, debug() {} } }, sandbox));
   for (const f of ["js/track/core/pit.js", "js/garage/pit-signs.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   return vm.runInContext("PitSigns", ctx);
 }
@@ -462,4 +462,52 @@ test("the pit-lane limit board follows SPEED UNITS (km/h by default, MPH when ch
   assert.equal(kmh[0], "PIT LANE " + kph + " km/h");
   const mph = paint({ unitLabel: () => "MPH", speed: (k) => Math.round(k / 1.609344) });
   assert.deepEqual(mph, ["PIT LANE " + Math.round(kph / 1.609344) + " MPH"]);
+});
+
+test("a MY TEAM logo or a SPEED UNITS change repaints the live atlas once, on the same meshes (#14964)", () => {
+  const ctx2d = {
+    clearRect() {}, save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, fillRect() {}, fillText() {},
+    measureText: (s) => ({ width: 10 * s.length }),
+    set fillStyle(v) {}, set font(v) {}, set textBaseline(v) {}, set textAlign(v) {}, set globalAlpha(v) {},
+  };
+  const document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }) };
+  let mark = null, stored = null;
+  const LOGOS = {};
+  const LiveryTex = { paintTeamMark() {}, inkOn: () => [1, 1, 1], LOGOS, onMarkChange: (cb) => { mark = cb; } };
+  const GameStore = { store: { subscribe: (cb) => { stored = cb; } } };
+  const P = loadPainter({ document, LiveryTex, GameStore, Log: { warn() {} } });
+  const t = buildOnce(FULL);
+  t.meshes = {};
+  let n = 0, meshes = 0, fail = false;
+  const freed = [];
+  const G = {
+    createTexMesh: () => ({ mesh: ++meshes }), freeMesh() {}, freeTexture: (x) => freed.push(x.id),
+    createTexture: () => { if (fail) throw new Error("lost"); return { id: ++n }; },
+  };
+  assert.equal(P.upload(G, t), true);
+  const mesh = t.meshes.pitSigns, made = meshes;
+
+  mark();
+  assert.equal(n, 1, "the same emblem again repaints nothing");
+  LOGOS.custom = { src: "data:a" }; mark();
+  assert.equal(t.meshes.pitSignTex.id, 2, "an uploaded logo");
+  delete LOGOS.custom; mark();
+  assert.equal(t.meshes.pitSignTex.id, 3, "a cleared logo");
+  stored({ key: "sound" });
+  assert.equal(n, 3, "another setting repaints nothing");
+  stored({ key: "speedUnits" });
+  assert.equal(t.meshes.pitSignTex.id, 4, "SPEED UNITS");
+  stored({ key: null, keys: ["speedUnits"], foreign: true });
+  assert.equal(t.meshes.pitSignTex.id, 5, "a restored batch");
+  assert.deepEqual(freed, [1, 2, 3, 4], "each old atlas is freed");
+  assert.equal(t.meshes.pitSigns, mesh); assert.equal(meshes, made, "no mesh is rebuilt");
+
+  fail = true; stored({ key: "speedUnits" }); fail = false;
+  assert.equal(t.meshes.pitSignTex.id, 5, "a failed repaint keeps the old signs");
+  assert.equal(freed.length, 4);
+
+  P.free(G, t);
+  stored({ key: "speedUnits" });
+  assert.equal(t.meshes.pitSignTex, null, "a freed world is never repainted");
+  assert.equal(n, 5);
 });

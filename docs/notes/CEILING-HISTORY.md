@@ -1,8 +1,8 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-25 — PR #<n> (cursor/pit-garage-team-identity-14964): MY TEAM identity revision in world keys so pit boxes rebuild after a rename (#14964)
+## 2026-12-25 — PR #15084 (cursor/pit-garage-team-identity-14964): the built pit row is compared with MY TEAM (#14964)
 
-`(tree) eagerCodeBytes` 4082668 → **4084164** (+1496). Deliberate raise past the absorb: custom-team identity token on `builtWorldFits`, `menuKey` and `buildKey` so a MY TEAM rename rebuilds the pit row (#14964).
+`(tree) eagerCodeBytes` +1322. Deliberate raise past the absorb: `rowRev()` / `rowStale()` in custom-team.js, read by `builtWorldFits`, `menuKey` and `buildKey`, and the pit-sign atlas repaint on a logo or SPEED UNITS change (#14964).
 Fragment: `ratchets.d/cursor--pit-garage-team-identity-14964.json`.
 
 ## 2026-12-24 — PR (claude/career-parts-count-14941): #14941 career parts count, next cap, FREE labels
