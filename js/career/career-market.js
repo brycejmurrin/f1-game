@@ -14,6 +14,13 @@ function offerBar(tier) { return 92 - tier * 18; }
 
 // Two-thirds of the calendar, rounded up: round 16 of 24, round 2 of 3.
 function sillyFrom(rounds) { return Math.max(1, Math.ceil((rounds | 0) * 2 / 3)); }
+function quote(n, p, s, k, team, lead) {
+  const window = Math.min(n > 0 ? Math.max(1, Math.min(p.window, n - s)) : p.window, k.window);
+  const part = window / k.window, full = k.value(team);
+  const need = k.type === "clean" ? window : part < 1 ? Math.max(1, Math.ceil(full * part)) : full;
+  return { window, need, pay: part < 1 ? Math.round(k.pay * part) : k.pay, value: k.type === "clean" && lead ? full : need };
+}
+const end = (sp, r) => sp && r === sp.end;
 
 /**
  * ctx: { data() → the live save, rnd, gridSeats, isPlayerSeat, ratingOf, driverRec,
@@ -142,7 +149,7 @@ function create(ctx) {
     let last = null;
     for (let r = 0; r < (career.season.round | 0); r++) {
       const sp = ctx.sponsorAt(r);
-      if (sp && r === sp.end) last = { label: sp.label, met: !!sp.met };
+      if (end(sp, r)) last = { label: sp.label, met: !!sp.met };
     }
     return last;
   }
@@ -207,6 +214,6 @@ function create(ctx) {
     settleTalks, lockTalksOffer, settleTalksAccept, sillyOpen, drawRumours };
 }
 
-return { create, offerBar, sillyFrom };
+return { create, offerBar, sillyFrom, quote, end };
 })();
 Object.freeze(CareerMarket);

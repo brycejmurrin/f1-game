@@ -63,7 +63,48 @@ for (const { viewport, touch } of [{ viewport: LANDSCAPE, touch: true }, { viewp
   test.describe(`CONTINUE wears the CAREER hero at ${viewport.width}×${viewport.height}`, () => {
     test.use({ viewport, hasTouch: touch, isMobile: touch });
     test("CONTINUE's computed fill, ink and border match CAREER's in the default and flat styles", async ({ page }) => {
+      test.setTimeout(viewport.width === 1728 ? 180_000 : 150_000);
       await bootTitle(page);
+      if (viewport.width === 1728) {
+        const snapDesk = () => page.evaluate(() => {
+          const ov = document.getElementById("overlay");
+          const cols = getComputedStyle(ov).gridTemplateColumns.split(/\s+/).map(parseFloat).filter((n) => n > 0);
+          const title = document.getElementById("title");
+          return {
+            tracks: cols.map((n) => Math.round(n)),
+            titleFs: Math.round(parseFloat(getComputedStyle(title).fontSize) * 100) / 100,
+            layout: document.documentElement.dataset.titleLayout ?? null,
+          };
+        });
+        const pinDesk = [{ width: 1728, height: 1117, tracks: [605, 812] }, { width: 1440, height: 900, tracks: [504, 677] }];
+        for (const { width, height, tracks } of pinDesk) {
+          await page.setViewportSize({ width, height });
+          await bootTitle(page);
+          const before = await snapDesk();
+          expect(before.layout, `${width}×${height}: no custom layout`).toBeFalsy();
+          expect(Math.abs(before.tracks[0] - tracks[0]), `default col0 at ${width}`).toBeLessThanOrEqual(2);
+          expect(Math.abs(before.tracks[1] - tracks[1]), `default col1 at ${width}`).toBeLessThanOrEqual(2);
+          await page.evaluate(() => {
+            const base = TitleLayout.normalize(null, "wide");
+            TitleLayout.set({ ...base, title: { ...base.title, x: (base.title.x || 0) + 1 } }, "wide");
+          });
+          await page.evaluate(settleInPage, SETTLE_FRAMES);
+          const after = await snapDesk();
+          expect(after.tracks, `${width}×${height} tracks after nudge (#14955 R13)`).toEqual(before.tracks);
+          expect(after.titleFs, `${width}×${height} #title size after nudge`).toEqual(before.titleFs);
+          await page.evaluate(() => TitleLayout.reset());
+        }
+        await page.setViewportSize(viewport);
+        await bootTitle(page);
+      }
+      await page.evaluate(() => { document.getElementById("mb-continue").hidden = false; });
+      const withContinue = await measure(page);
+      const rows = {};
+      for (const d of withContinue.m.doors) (rows[Math.round(d.t)] ||= []).push(d.id);
+      expect(Object.values(rows).slice(0, 2), "Career and Continue share the top row on desktop (#14955)").toEqual([["mb-career", "mb-continue"], ["mb-daily", "mb-evening", "mb-weekly"]]);
+      const edges = await page.evaluate(() => ["mb-career", "mb-continue", "menu-retention"].map((id) => { const e = document.getElementById(id); return [e.offsetLeft, e.offsetLeft + e.offsetWidth]; }));
+      expect(Math.abs(edges[0][0] - edges[2][0]), "Career starts at the retention row's left edge").toBeLessThanOrEqual(1);
+      expect(Math.abs(edges[1][1] - edges[2][1]), "Continue ends at the retention row's right edge").toBeLessThanOrEqual(1);
       for (const style of ["default", "flat"]) {
         const got = await page.evaluate(async (s) => {
           if (s === "default") delete document.documentElement.dataset.titleButtonStyle;

@@ -923,6 +923,8 @@ function create(G) {
     const shortBy = (cost) => (Career.freeMoney() ? 0 : Math.max(0, cost - st.money));
     const price = (cost) => (Career.freeMoney() ? "FREE" : I18n.n(cost) + " cr");
     const shortNote = (n) => (n > 0 ? "  ·  SHORT " + I18n.n(n) + " cr" : "");
+    // Refused (save conflict, storage full): announce, reject, and repaint so SAVE CONFLICT shows (#5575, #14947).
+    const refuseUpgrade = () => { saveRefused(); if (G.soundOn) GameAudio.uiReject(); build(); };
     if (st.facilityCost != null) {
       const fac = el("button", "cr-card cr-record");
       fac.id = "cr-facility";
@@ -935,7 +937,7 @@ function create(G) {
         el("span", "cr-record-cta", "COST " + price(st.facilityCost) + "  ·  LEVEL " + st.facility + " → " + (st.facility + 1)
           + "  ·  −" + Math.round((st.facilityDiscount + Career.FACILITY_DISCOUNT) * 100) + "% RESEARCH" + shortNote(fShort)));
       fac.onclick = () => {
-        if (!Career.upgradeFacility()) { saveRefused(); return; }
+        if (!Career.upgradeFacility()) { refuseUpgrade(); return; }
         if (G.soundOn) GameAudio.uiSelect();
         build();
       };
@@ -953,8 +955,7 @@ function create(G) {
         el("span", "cr-record-cta", "COST " + price(st.budgetCost) + "  ·  LEVEL " + st.budgetLvl + " → " + (st.budgetLvl + 1)
           + "  ·  CAP " + I18n.n(st.budget) + " → " + I18n.n(st.budgetNext) + " cr" + shortNote(bShort)));
       cap.onclick = () => {
-        // Refused (save conflict, storage full): repaint from the save, which shows why (#5575).
-        if (!Career.upgradeBudget()) { saveRefused(); if (G.soundOn) GameAudio.uiReject(); build(); return; }
+        if (!Career.upgradeBudget()) { refuseUpgrade(); return; }
         if (G.soundOn) GameAudio.uiSelect();
         build();
       };
@@ -1132,7 +1133,7 @@ function create(G) {
       : st.offers ? I18n.t("career.go.reviewOffers", null, "REVIEW CONTRACT OFFERS")
       : Career.seasonDone() ? I18n.t("career.go.reviewSeason", null, "REVIEW SEASON") : I18n.t("career.go.race", null, "GO RACING");
     $("cr-go").hidden = false;
-    if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.append({ left, objective: planningObjective, factory: planningFactory, rebuild: build, onReload: () => G.openCareer(), el, row });
+    if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.append({ left, objective: planningObjective, factory: planningFactory, rebuild: build, onReload: () => G.openCareer(), el, row, saveRefused });
     $("cr-go").disabled = Career.conflicted();
     $("cr-garage").hidden = false;
     if (typeof CareerExperience !== "undefined") CareerExperience.mount(G, c, st, team);

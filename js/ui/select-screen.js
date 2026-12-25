@@ -110,6 +110,7 @@ const retrySave = () => {
   // before generic retry can overwrite a second tab's still-unannounced PBs.
   const pending = store.writeFailed?.();
   if (typeof Ghost !== "undefined") Ghost.flush();
+  if (typeof InputGhost !== "undefined") InputGhost.flush();
   // Retry the remaining failures after career, season and ghosts have saved their current state.
   const rest = store.retryFailed();
   if (pending || rest.retried) saves.push(rest);
@@ -541,10 +542,11 @@ const ScrollFadeRefresh = () => { if (window.ScrollFade) window.ScrollFade.refre
 // USED: no chip, no badge and nothing written until a circuit is starred in
 // CIRCUIT DETAIL (or with F on a tile), so the shipped #select pixels hold.
 // Ids, not indices — Tracks.LIST reorders; an id no longer in it is ignored.
-const favList = () => {
+const favStored = () => {
   const v = store.get("favTracks", null);
-  return Array.isArray(v) ? v.filter((id) => Tracks.LIST.some((t) => t.id === id)) : [];
+  return Array.isArray(v) ? v : [];
 };
+const favList = () => favStored().filter((id) => Tracks.LIST.some((t) => t.id === id));
 // MY CIRCUITS: the player's own designs (js/editor/custom-tracks.js, `custom: true`,
 // appended after the 52). Like FAVOURITES the chip exists only once there is one.
 const trackFilters = [["daily-open", "DAILY OPEN · YOUR CAR"], ["all", "ALL"], ["season", "SEASON"], ["classic", "CLASSICS"], ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"]];
@@ -579,7 +581,7 @@ const visibleTrackFilter = () => {
  *  badge and the FAVOURITES chip follow. The last one out deletes the key (and
  *  drops a FAVOURITES filter back to ALL): an empty list is the shipped state. */
 function toggleFav(id) {
-  const list = favList();
+  const list = favStored();
   const on = !list.includes(id);
   const next = on ? list.concat(id) : list.filter((x) => x !== id);
   const cur = Tracks.LIST[G.trackIdx];
