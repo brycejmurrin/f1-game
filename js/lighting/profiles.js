@@ -298,6 +298,7 @@ const LightStore = (() => {
       // has is left behind rather than copied onto every other circuit's profile.
       const from = [];
       for (const d of TUNE_DEFS) {
+        if (d.id === "festive") continue;   // one global choice: never fanned out (every target is the same "*" slot)
         const k = keyFor(d.id, src);
         // "look": settled profile, not blended LT
         const v = mode === "look" ? valueAt(src, d) : profiles[k]?.[d.id];
@@ -376,7 +377,7 @@ const LightStore = (() => {
       const g = profiles["*"];
       if (!k || !g) return;
       for (const d of TUNE_DEFS) {
-        if (typeof g[d.id] !== "number") continue;
+        if (d.id === "festive" || typeof g[d.id] !== "number") continue;   // RESET is per circuit; the festive choice is not
         const kk = keyFor(d.id, k), sv = shipVal(kk, d);
         if (sv !== clamp(g[d.id], d.min, d.max)) (profiles[kk] || (profiles[kk] = {}))[d.id] = sv;
       }

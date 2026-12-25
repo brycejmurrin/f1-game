@@ -467,6 +467,12 @@ test("festive files under the player \"*\" slot: OFF on one circuit reads OFF on
   assert.equal(snap(h)["*"].festive, 2, "writing the stored value again keeps it");
   h.store.set("festive", 0);
   assert.equal(snap(h)["*"], undefined, "AUTO is the default: nothing stored");
+  // COPY ALL and RESET act on circuits; neither may touch the one global choice.
+  h.store.set("festive", 2);
+  for (const mode of ["look", "edits"]) { h.store.copyToTracks(mode); assert.equal(snap(h)["*"].festive, 2, "COPY ALL " + mode); }
+  h.store.reset();
+  assert.equal(snap(h)["*"].festive, 2, "RESET keeps it");
+  assert.equal(h.LT.festive, 2);
   h.store.persist();
   // A new session reads the choice before any profile is applied.
   const again = loadStore({ defs, saved: { "*": { festive: 1 } }, track: "none" });
