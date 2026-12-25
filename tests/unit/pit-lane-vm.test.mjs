@@ -983,6 +983,44 @@ describe("#14895 R1: lossS() is within 2 s of a clean-air AI stop", { concurrenc
   });
 });
 
+// Spa's priced loss is ~2.3 s optimistic vs a clean-air driven stop: the lane
+// bypasses La Source, but the AI still pays rejoin and climb through Les
+// Combes on the out-lap — spacing the closed-form walk does not model (#14932).
+describe("#14932: Spa lossS vs driven stop", { concurrency: 1 }, () => {
+  test("spa: priced within 3 s of a driven stop (rejoin gap documented)", async (t) => {
+    const id = "spa";
+    const h = await createGame({ track: id, carMeshes: false, storage: { tyreWear: "real" } });
+    try {
+      const costs = [];
+      let loss = 0;
+      for (const i of [1, 7, 13]) {
+        h.apex.seed(1);
+        await h.race(id, "day", "dry", { laps: 20 });
+        h.aiOnly();
+        const G = h.G, c = G.cars[i];
+        G.cars.forEach((o, j) => { if (j !== i && !o.retired) h.apex.retire(j, "bench"); });
+        c.pitPlan = null; c.dnfAt = null;
+        loss = G.pits.lossS();
+        const at = [];
+        let seen = c.lap || 0;
+        for (let f = 0; f < 60 * 1200 && !at[8] && !c.retired; f++) {
+          h.step(1);
+          if ((c.lap || 0) <= seen) continue;
+          seen = c.lap; at[seen] = f;
+          if (seen === 4) G.pits.arm(c, true);
+        }
+        assert.equal(c.pitStops, 1, `${c.code} made its one stop`);
+        const lap = (n) => (at[n + 1] - at[n]) / 60;
+        const clean = [lap(2), lap(3), lap(6), lap(7)].sort((a, b) => a - b);
+        costs.push(lap(4) + lap(5) - (clean[1] + clean[2]));
+      }
+      const median = costs.sort((a, b) => a - b)[1];
+      t.diagnostic(`spa: lossS ${loss.toFixed(2)} s, driven median ${median.toFixed(2)} s, gap ${(loss - median).toFixed(2)} s`);
+      assert.ok(Math.abs(loss - median) < 3, `spa: lossS ${loss.toFixed(2)} s against driven ${median.toFixed(2)} s (accepted rejoin gap)`);
+    } finally { h.close(); }
+  });
+});
+
 test("#14895 R3: the player's plan prices a medium at the catalogue 0.88, an AI's at its class 0.74", async () => {
   await withMonza((g) => {
     const G = g.G;
