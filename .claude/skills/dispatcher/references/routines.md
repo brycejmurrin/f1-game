@@ -50,8 +50,9 @@ step's stderr is its own `<step>.err.log`.
    pending requests from the durable ACKs. The cursor records the most recent scanned comment and includes its
    ID to distinguish equal timestamps. [Bus format](other-hosts.md#orchestrator-bus-8679)
 4. Deploy tip: read it from the deploy branch's check-runs, not a PR's (#10484):
-   `gh api 'repos/brycejmurrin/f1-game/commits/claude/f1-game-project-26h3ng/check-runs?per_page=100' --jq '.check_runs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | "\(.name) \(.status) \(.conclusion)"'`
-   (no line = green; `in_progress null` = still running; `node tools/ci/deploy.mjs --train` adds Pages and the
+   `node tools/ci/orch-cycle.mjs --tip-read` (orch-cycle's `tip` step; it pages every check run). Green is exit 0 with
+   no line, never an empty stdout alone: a failed or cut read prints `= tip unknown: …` and exits 1, and a bare
+   `gh api … --jq` prints nothing when the GET fails. `in_progress null` = still running; `node tools/ci/deploy.mjs --train` adds Pages and the
    nightly rota). Red → the tip-red bulletin ([orchestrator-brief.md](orchestrator-brief.md) §While workers run), one
    `DEPLOY-RED` fixer, pause pushes.
    **Every confirmed tip red gets an owner** (#12051 fix 1; train #12026's base red sat unowned at admit 0). A red the
@@ -65,7 +66,10 @@ step's stderr is its own `<step>.err.log`.
 6. **Coverage** (#12309: five open PRs sat outside every list after hand-offs dropped them): the `--sessions` run of
    `pr-board.mjs` (orch-cycle's `prboard` step, or `node tools/ci/pr-board.mjs --coverage --sessions <each page>`
    **(bg)** alone) ends with ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k: #x …`
-   line. Re-home each uncovered PR this cycle (its `UNCOVERED #n (<why>)` line is in the step log): a ready PR →
+   line. Re-home each uncovered PR this cycle (its `UNCOVERED #n (<why>)` line is in the step log), but only after
+   `node tools/ci/pr-line.mjs <n>` confirms it: a PR whose Hand-off names a live owner on the current head with an
+   unlapsed lease is covered work the session pages missed (a page not saved, `has_more`), so send nothing (§LIGHT
+   step 3 `OWNER-UNKNOWN`: owner, head and lease first). Confirmed uncovered: a ready PR →
    `WATCH #n` to the sentinel; a green draft whose owner is gone → `REVIEW #n` to the backup shepherd, the one shepherd-pass executor (skill fleet [shepherd.md](../../fleet/references/shepherd.md); never run shepherd-pass inline); a red or conflicting draft with no live
    owner → one `CONTINUE PR`; `no live sentinel|shepherd` → launch that session first. `uncovered 0` needs nothing.
 
@@ -174,7 +178,8 @@ steps 1–2 too (§Both cycles start step 5); no cycle skips them.
    pending list holds the reply kinds, so read each newer `TO: claude|all` block by its link too. Answer each with
    one bus ACK carrying `ACK-ID: <request comment ID>` on its own line (§Both cycles start step 3).
 2. **PR requests:** `gh api 'repos/brycejmurrin/f1-game/issues?labels=needs-orchestrator&state=open&per_page=100' --jq '.[].number'`
-   (one GET); only when it lists any, `node tools/ci/pr-board.mjs --brief` (a minute or more: background it) and each
+   (one GET); when it lists any, or the GET failed (non-zero exit: an empty list counts only at exit 0),
+   `node tools/ci/pr-board.mjs --brief` (a minute or more: background it) and each
    `NEEDS-ORCH … pending|STALE` line gets its exact `orchestrator-ack: <request-id>` (§Cross-host requests). The
    15-minute deadline is ours; pr-board flags `STALE` at its own `ACK_DEADLINE_MIN`.
    The PR sentinel also forwards each newly labelled PR as `SENTINEL #<n> <sha8>: needs-orchestrator …` on its next
