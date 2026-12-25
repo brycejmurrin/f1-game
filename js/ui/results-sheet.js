@@ -895,7 +895,7 @@ function buildTTResults() {
 
   // Portable PB export. The guest slot is deliberately not exported here:
   // results share the lap this player owns, and installGuest never writes it.
-  const shareGhost = Ghost.snapshot();
+  const shareGhost = weekend ? null : Ghost.snapshot();   // an event's lap is not saved: these would send an older one
   if (shareGhost) {
     const shareOpts = {
       track: trackId,

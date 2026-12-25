@@ -1874,6 +1874,22 @@ test("THIS WEEKEND: a finished pole lap writes no time-trial, medal, ghost, Dail
   } finally { g.close(); }
 });
 
+test("THIS WEEKEND: pole day says the time to beat once per start", async () => {
+  const { g, G } = await weekendGame("pole");
+  try {
+    const said = [], announce = G.announce;
+    G.announce = (m, ...rest) => { said.push(m); return announce(m, ...rest); };
+    const line = "GAME REFERENCE POLE " + G.fmtTime(G.referencePole("medal"));
+    const times = () => said.filter((m) => m === line).length;
+    g.apex.go(); g.step(120);
+    assert.equal(times(), 1, "once, however many frames run");
+    await G.startRace();
+    await g.settle(() => G.state === "count", 20000);
+    g.step(1); g.apex.go(); g.step(120);
+    assert.equal(times(), 2, "and again after a restart");
+  } finally { g.close(); }
+});
+
 test("THIS WEEKEND: a finished sprint writes no Daily, career, badge or time-trial record", async () => {
   const { g, G, Weekend, ch, changed } = await weekendGame("sprint");
   try {
