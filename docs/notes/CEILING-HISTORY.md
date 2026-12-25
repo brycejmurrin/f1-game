@@ -4,10 +4,10 @@
 
 `css/hud.css codeLines` 2422 → **2434** (+12). Deliberate raise past the absorb: fine-pointer hover/active and mirror outline rules (#14931 R1–R3).
 `css/hud.css lines` 2718 → **2730** (+12). Deliberate raise past the absorb: same hud-layer chrome cues.
-`(tree) assertPins` 8933 → **8934** (+1). Deliberate raise past the absorb: #14951 title rebind pin in `hud-feel.test.mjs`.
-`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: same.
-`(tree) eagerCodeBytes` 4082668 → **4084271** (+1603). Deliberate raise past the absorb: CSS hover blocks, cam/mirror title helpers, and `Input.refreshPauseBtnTitle` for pause DOM ownership.
-`(tree) typeofGuards` 2378 → **2381** (+3). Deliberate raise past the absorb: typeof guards on `Input.refreshPauseBtnTitle` and cam title wiring.
+`(tree) assertPins` 8933 → **8938** (+5). Deliberate raise past the absorb: #14951 title and boot-order pins in `hud-feel.test.mjs`.
+`(tree) assertPinsAll` 11625 → **11631** (+6). Deliberate raise past the absorb: same.
+`(tree) eagerCodeBytes` 4082668 → **4085223** (+2555). Deliberate raise past the absorb: HUD hover/title helpers and `refreshHudChromeTitlesFromKeys` on `setKeyMap`.
+`(tree) typeofGuards` 2378 → **2383** (+5). Deliberate raise past the absorb: CamModes/MirrorPass typeof guards in title refresh hooks.
 Fragment: `ratchets.d/cursor--race-hud-desktop-hover-14951.json`.
 
 ## 2026-12-24 — PR (claude/career-parts-count-14941): #14941 career parts count, next cap, FREE labels

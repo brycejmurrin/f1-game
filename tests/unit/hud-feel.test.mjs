@@ -2055,3 +2055,60 @@ test("#14951: PAUSE and CAM titles follow the live key bind (#14931 R3)", () => 
   subs[0]({ key: "keys" });
   assert.equal(pause.title, "Pause (ESC)", "a keys save rewrites the pause title");
 });
+
+test("#14951: setKeyMap after CamModes.create rewrites titles without a store notify (#14931 boot order)", () => {
+  const dom = makeDom();
+  const pause = dom.document.createElement("button");
+  pause.id = "pausebtn";
+  const cam = dom.document.createElement("button");
+  cam.id = "btn-cam";
+  dom.document.body.append(pause, cam);
+  let map = { pause: ["KeyP", null], camera: ["KeyC", null] };
+  const refreshHudChromeTitlesFromKeys = () => {
+    sb.Input.refreshPauseBtnTitle();
+    ctx.CamModes.refreshHudChromeTitles();
+  };
+  const sb = {
+    Math, Object, Array, Number, String, JSON, console,
+    Log: { info() {}, warn() {}, debug() {}, error() {} },
+    document: dom.document,
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout() {},
+    CamTunerPanel: { refresh() {} },
+    CockpitOpts: { wheelHasScreen: () => false, onWheel() {} },
+    GameAudio: { setCameraMix() {} },
+    Input: {
+      keyBindings: () => [{ id: "pause", codes: map.pause }, { id: "camera", codes: map.camera }],
+      keyLabel: (c) => ({ KeyP: "P", KeyC: "C", Escape: "ESC" })[c] || c,
+      setKeyMap(saved) {
+        map = { pause: saved.pause, camera: saved.camera };
+        refreshHudChromeTitlesFromKeys();
+        return map;
+      },
+      refreshPauseBtnTitle() {
+        const p = dom.byId("pausebtn");
+        if (!p) return;
+        const row = this.keyBindings().find((a) => a.id === "pause");
+        const code = row && row.codes ? row.codes.find((c) => c != null) : null;
+        const k = code ? this.keyLabel(code) : "";
+        p.title = k ? `Pause (${k})` : "Pause";
+      },
+    },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(src("js/camera/cam-picker.js"), ctx, { filename: absSrc("js/camera/cam-picker.js") });
+  vm.runInContext(src("js/camera/mode-switch.js"), ctx, { filename: absSrc("js/camera/mode-switch.js") });
+  const G = {
+    $: (id) => dom.byId(id),
+    state: "race",
+    camMode: 0,
+    camCutT: 0,
+    store: { get: () => null, set() {}, subscribe: () => () => {} },
+  };
+  ctx.CamModes.create(G);
+  assert.equal(pause.title, "Pause (P)");
+  sb.Input.setKeyMap({ pause: ["Escape", null], camera: ["KeyC", null] });
+  assert.equal(pause.title, "Pause (ESC)", "KeyBinds.load must refresh pause without store.subscribe");
+  assert.match(cam.title, /^C: cycle camera · hold or right-click for view grid$/);
+});
