@@ -391,6 +391,9 @@ export function createExtras(ctx) {
 
   async function handleTrack(args = {}, { signal = null } = {}) {
     const op = String(args.op || "status");
+    if (op === "status" && !sess && !args.dryRun) {
+      return toolResult({ ok: true, op: "status", open: false, running: false });
+    }
     try {
       if (op === "open") return await trackOpen(args, signal);
       if (op === "survey") return handleShotSurvey(args, { signal });
@@ -418,7 +421,10 @@ export function createExtras(ctx) {
     else return refuse("bad_args", `unknown op ${op}`, "open | shot | eval | track | sheet | diff | status | close");
     // dryRun previews the JSON line without a session; a real op needs one.
     if (args.dryRun) return toolResult({ ok: true, dryRun: true, op, command: cmd });
-    if (!sess) return refuse("track_not_open", "no track session", 'Call apex_track {"op":"open","track":"spa"} first.');
+    if (!sess) {
+      if (op === "status") return toolResult({ ok: true, op: "status", open: false, running: false });
+      return refuse("track_not_open", "no track session", 'Call apex_track {"op":"open","track":"spa"} first.');
+    }
     try {
       const reply = await sessSend(cmd, 240000, signal);
       delete reply.id;
@@ -494,7 +500,7 @@ export function createExtras(ctx) {
       case "capture_set": {
         const config = a[CAPTURE_SET_JOB];
         if (!config) throw Object.assign(new Error("capture set recipe"), {
-          refuse: refuse("bad_args", "Capture sets need a validated recipe.", "Use apex_capture_set with typed cells."),
+          refuse: refuse("bad_args", "Capture sets need a validated recipe.", 'Use apex_capture {mode:"capture_set"} with typed cells.'),
         });
         return { argv: nodeArgv("shot/capture-set.mjs", config.id, JSON.stringify(config.args)), requestInputs: config.args,
           report: captureSetReportPath(config.id) };
@@ -1065,7 +1071,7 @@ export function createExtras(ctx) {
   }
   function captureSetEvidenceIndex(job) {
     if (job.kind !== "capture_set") {
-      return refuse("bad_args", "The evidence index requires a capture-set job.", "Pass the jobId from apex_capture_set.");
+      return refuse("bad_args", "The evidence index requires a capture-set job.", 'Pass the jobId from apex_capture {mode:"capture_set"} or a capture_set background job.');
     }
     const terminal = captureSetTerminalEvidence(job);
     if (!terminal) {
@@ -1099,7 +1105,7 @@ export function createExtras(ctx) {
   }
   function captureSetProgress(job) {
     if (job.kind !== "capture_set") {
-      return refuse("bad_args", "Capture progress requires a capture-set job.", "Pass the jobId from apex_capture_set.");
+      return refuse("bad_args", "Capture progress requires a capture-set job.", 'Pass the jobId from apex_capture {mode:"capture_set"} or a capture_set background job.');
     }
     const checkpoint = captureSetCheckpoint(job);
     if (!checkpoint) return refuse("job_evidence_unavailable", "No consistent capture-set checkpoint.",
@@ -1152,10 +1158,11 @@ export function createExtras(ctx) {
       return { rows, total: f.length };
     } catch { return null; }
   };
-  const capJobOut = (out, logRel) => {
+  const JOB_OUT_MCP_CAP = 4096;
+  const capJobOut = (out, logRel, byteCap = JOB_OUT_CAP) => {
     let bytes = 0;
     try { bytes = JSON.stringify(out).length; } catch { return out; }
-    if (bytes <= JOB_OUT_CAP) return out;
+    if (bytes <= byteCap) return out;
     const o = typeof out === "object" && out ? out : {};
     const small = {};
     for (const [k, val] of Object.entries(o)) {
@@ -1209,7 +1216,8 @@ export function createExtras(ctx) {
         const out = evidenceOut ?? (detail === "diagnosis" || isGraphParityRun(j)
           ? readJobEvidenceOutput(j) : ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out);
         if (out != null) {
-          v.out = capJobOut(out, v.log);
+          const logRel = v.log;
+          v.out = capJobOut(out, logRel, detail === "diagnosis" ? JOB_OUT_CAP : JOB_OUT_MCP_CAP);
           if (v.out !== out && ["done", "failed", "cancelled"].includes(v.state) && evidenceLogPath(j)) {
             v.stdoutRead = { jobId: j.id, evidence: { role: "stdout" } };
           }
@@ -1251,8 +1259,11 @@ export function createExtras(ctx) {
     if (detail === "diagnosis" || v.state !== "done" || v.out == null) {
       const errAbs = confined(v.stderr);
       const stderr = errAbs ? tail(errAbs, 20) : "";
-      v.tail = [logAbs ? tail(logAbs, 30) : "", stderr].filter(Boolean).join("\n--- stderr ---\n");
+      const logLines = detail === "diagnosis" ? 30 : 12;
+      v.tail = [logAbs ? tail(logAbs, logLines) : "", stderr].filter(Boolean).join("\n--- stderr ---\n");
       if (detail === "diagnosis") v.diagnosis = describeJobDiagnosis(v, stderr);
+    } else {
+      delete v.tail;
     }
     const result = toolResult({ ok: v.state !== "failed", ...v }, { isError: v.state === "failed" });
     result.content.push(...links);
@@ -1301,7 +1312,7 @@ export function createExtras(ctx) {
     return evidence;
   }
   function captureSetRetry(job) {
-    if (job.kind !== "capture_set") return refuse("bad_args", "Retry plans require a capture-set job.", "Pass the jobId from apex_capture_set.");
+    if (job.kind !== "capture_set") return refuse("bad_args", "Retry plans require a capture-set job.", 'Pass the jobId from apex_capture {mode:"capture_set"} or a capture_set background job.');
     const { state, cleanupPending: pending = false, cleanupVerified } = jobView(job);
     const cancelled = state === "cancelled" && !pending && !managedCaptureSet(job) ? readCancellation(job.id)?.cleanup : null;
     const candidates = jobCleanupProcesses(cancelled);
@@ -1505,7 +1516,7 @@ export function createExtras(ctx) {
     if (args.requestId !== undefined) {
       if (!validCaptureRequestId(args.requestId)) return invalidRequestId();
       if (kind !== "capture_shot" && kind !== "capture_set") {
-        return refuse("bad_args", "requestId is only supported for capture starts.", "Use requestId with apex_capture_set or a capture_shot job.");
+        return refuse("bad_args", "requestId is only supported for capture starts.", 'Use requestId with apex_capture {mode:"capture_set"|"capture_shot"} or matching background jobs.');
       }
     }
     let plan;
@@ -2051,7 +2062,7 @@ export function createExtras(ctx) {
       if (!row.rootPresent) problems.push({ kind: "missingRoot", n: 1 });
       const { uiFitDprFromRow } = await import("../ui/layout-audit.mjs");
       const dpr = uiFitDprFromRow(row);
-      return rewrap(r, { out: { ...row, problems, clean: problems.length === 0, ...(dpr ? { dpr } : {}) } });
+      return rewrap(r, { stdout: '', out: { ...row, problems, clean: problems.length === 0, ...(dpr ? { dpr } : {}) } });
     } finally { releaseLock(); }
   }
   async function uiShot(args, { signal }) {
