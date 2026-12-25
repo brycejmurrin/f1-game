@@ -1780,6 +1780,8 @@ function rollover() {
 function retire() {
   if (!career || isEnded()) return false;
   const before = snap();
+  // A finished year is closed first; results go, as at the cap (#14939).
+  if (seasonDone() && career.results.length) { archiveSeason(driverStandings(), teamStandings()); career.results = []; }
   career.ended = { reason: "retired", year: career.year };
   career.offers = [];
   sealing = true;
@@ -1799,13 +1801,8 @@ const seasonsLeft = () => {
   return Math.max(0, CAREER_SEASONS - done);
 };
 
-function rolloverApply() {
-  const dStand = driverStandings();
-  const tStand = teamStandings();
-  // Dice and the expected order belong to the year that just ended. year++
-  // and applyRegs() below can ban a step that was legal a line earlier.
-  const devYear = career.year;
-  const devExpect = expectedConstructor();
+// The season's history row and tally share, once: rolloverApply or a post-finale retire().
+function archiveSeason(dStand, tStand) {
   const me = seasonDriverId(career.team, career.seat);
   const myRow = dStand.find((r) => r.id === me);
   const myTeam = tStand.find((r) => r.id === career.team);
@@ -1837,6 +1834,17 @@ function rolloverApply() {
   career.history.push(entry);
   if (career.history.length > HISTORY_MAX)
     career.history.splice(0, career.history.length - HISTORY_MAX);
+  return entry;
+}
+
+function rolloverApply() {
+  const dStand = driverStandings();
+  const tStand = teamStandings();
+  // Dice and the expected order belong to the year that just ended. year++
+  // and applyRegs() below can ban a step that was legal a line earlier.
+  const devYear = career.year;
+  const devExpect = expectedConstructor();
+  const entry = archiveSeason(dStand, tStand), tally = career.tally;
 
   const winterSeats = gridSeats().filter((seat) => seat.team.id === career.team);
   const winterBefore = winterSeats.map((seat) => ({ seat, rating: ratingOf(seat) }));
