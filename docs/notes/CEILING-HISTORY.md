@@ -5,6 +5,10 @@
 `(tree) eagerCodeBytes` 4096947 → **4097348** (+401). TitleFx.mode() owner checks at the REDUCE MOTION copies, plus Dom.fmtLap folds (#15029).
 `(tree) typeofGuards` 2386 → **2393** (+7). Same owner checks (`typeof TitleFx`) and Dom presence guards (#15029).
 Fragment: `ratchets.d/cursor--fix-15029-private-copies-442e.json`.
+## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
+
+`(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
+Fragment: `ratchets.d/cursor--photo-studio-storage-14979-0c8c.json`.
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
@@ -4971,3 +4975,10 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
 
+
+## 2026-12-25 — PR #15135 (cursor/desktop-hover-data-chips-garage-14953-c950): #14953 desktop hover fills
+
+`css/carsetup.css lines` +7 (fragment). Fine-pointer hover for garage tabs, options, and livery editor controls (#14953).
+`css/data.css lines` +7 (fragment). Data Hub chip/transport/tab hover scoped above `background:none` (#14953).
+Four cascade tests in `hud-feel.test.mjs` cover hover rules; no `jsSourcePins` / `pureScanFiles` growth after dropping the comment-only test.
+Fragment: `ratchets.d/cursor--desktop-hover-data-chips-garage-14953-c950.json`.
