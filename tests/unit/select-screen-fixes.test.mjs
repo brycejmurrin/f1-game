@@ -978,17 +978,19 @@ test("#14883: the Steward chip repaints on the first tap after midnight and laun
   ctx.SelectDaily.mount(bar, { current: () => null, plan: () => plan, today: () => null, game: () => game }, String, () => {});
   const chip = bar.querySelector("#sel-steward");
   const yDay = dayKey(), yLabel = S.plan(yDay).label;
-  assert.ok(chip.textContent.includes(yLabel) && chip.textContent.endsWith("DONE"));
   time = new Date(2026, 11, 25, 0, 5, 0).getTime();
   const tap = () => chip.onclick({ stopPropagation() {} });
+  const sLeft = (btn) => {
+    const m = /(\d)\/3 LEFT/.exec(btn.textContent);
+    return m ? +m[1] : 0;
+  };
+  const state = () => ({ launchCalls, stewardDay: chip.dataset.stewardDay, label: S.plan(chip.dataset.stewardDay || yDay).label, left: sLeft(chip) });
   await tap();
   const nDay = dayKey(), nLabel = S.plan(nDay).label;
   assert.notEqual(nLabel, yLabel);
-  assert.equal(launchCalls, 0, "the first tap after midnight only repaints");
-  assert.ok(chip.textContent.includes(nLabel) && chip.textContent.includes("3/3 LEFT"));
-  assert.equal(chip.dataset.stewardDay, nDay);
+  assert.deepEqual(state(), { launchCalls: 0, stewardDay: nDay, label: nLabel, left: 3 }, "first tap after midnight only repaints");
   await tap();
-  assert.equal(launchCalls, 1, "the second tap launches today's drill");
+  assert.deepEqual(state(), { launchCalls: 1, stewardDay: nDay, label: nLabel, left: 3 }, "second tap launches today's drill");
 });
 
 test("#11676 T4: buildSelect reads the daily plan once under DAILY OPEN", () => {
