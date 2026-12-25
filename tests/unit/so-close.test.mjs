@@ -56,7 +56,7 @@ function world({ laps = [], medals = null, timeTrial = true } = {}) {
   };
   box.window = box;
   vm.createContext(box);
-  for (const f of ["js/race/quali-model.js", "js/ui/title-menu.js"]) loadJs(box, f, { constToVar: true });
+  for (const f of ["js/core/mat4.js", "js/race/quali-model.js", "js/ui/title-menu.js"]) loadJs(box, f, { constToVar: true });
   const changed = (el) => observers.filter((o) => o.targets.includes(el)).forEach((o) => o.cb());
   return {
     G, els, calls, loads, warned, box, dom,

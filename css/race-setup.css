@@ -843,9 +843,9 @@
    A tall sheet has no width for three, and stacked they took most of the circuit still, so there the row swipes sideways. The chips keep the picker's own tap floor (css/select.css). */
 #so-close { flex: none; display: flex; align-items: center; gap: calc(var(--gap) * 0.7); margin-block-end: calc(var(--gap) * 0.5); min-width: 0; }
 #so-close[hidden] { display: none; }
-#so-close > .sel-label { margin: 0; flex: none; }
+#so-close > h3 { margin: 0; flex: none; }
 #so-close > .sel-chip { flex: 0 1 auto; min-width: 0; text-wrap: balance; }
-#sel-inner[data-shape="tall"] #so-close { overflow-x: auto; padding-block: calc(var(--gap) * 0.35); scroll-padding-inline: var(--gap); }
+#sel-inner[data-shape="tall"] #so-close { overflow-x: auto; overscroll-behavior-x: contain; touch-action: manipulation; padding-block: calc(var(--gap) * 0.35); scroll-padding-inline: var(--gap); }
 #sel-inner[data-shape="tall"] #so-close > .sel-chip { flex: none; }
 /* ---------- THE TOUCH TYPE FLOOR ----------------------------------------
    css/tokens.css says --label is "the smallest type this UI has" and sets it

@@ -8,7 +8,7 @@ const SoClose = Object.freeze((function () {
   const NEAR = 0.04;
   // A tap starts a fresh Time Trial draft, and that is always dry (race-settings.js stageDraft) in the F1 car (game.js classOn).
   const WEATHER = "dry";
-  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const isObj = M4.isObj;
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
   // An unknown tier is a newer build's (#14984): it ranks above every known one, so it never reads as "not won yet".
