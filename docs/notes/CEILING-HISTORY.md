@@ -4995,3 +4995,7 @@ Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
 `css/data.css lines` +7 (fragment). Data Hub chip/transport/tab hover scoped above `background:none` (#14953).
 Four cascade tests in `hud-feel.test.mjs` cover hover rules; no `jsSourcePins` / `pureScanFiles` growth after dropping the comment-only test.
 Fragment: `ratchets.d/cursor--desktop-hover-data-chips-garage-14953-c950.json`.
+## 2026-12-25 — PR #<n> (cursor/garage-wheel-designer-menu-14956-1822): #14956 menu-nav carsetup wheel guard, proportional garage zoom, designer ctx menu under td-zoom
+
+`(tree) eagerCodeBytes` 4096558 → **4097058** (+500). Deliberate raise past the absorb: setupWheelZoomMul helper and showCtx zoom/offset math in eager js/.
+Fragment: `ratchets.d/cursor--garage-wheel-designer-menu-14956-1822.json`.
