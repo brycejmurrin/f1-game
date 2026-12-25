@@ -902,7 +902,7 @@ function buildSetup() {
       nameRow.appendChild(tg);
     }
     main.appendChild(nameRow);
-    const deltas = statDeltaChips(opt);
+    const deltas = statDeltaChips(opt, activeCat.id, team);
     if (deltas) main.appendChild(deltas);
     // The description shows before the part is FITTED: once fitted is the one
     // moment the player no longer needs it to decide.
@@ -1019,10 +1019,36 @@ const CS_DELTA_DEFS = [
   { key: "cornering", label: "GRIP" },
   { key: "braking",   label: "BRAKE" },
 ];
-function statDeltaChips(opt) {
+// PaceMath reads fitted cars; the garage row only has a catalog option, so the
+// same lerp the race loop uses is duplicated here with PhysicsConsts numbers.
+function ersBatteryChipData(opt, team) {
+  const { deploy, regen } = Parts.ersProfile({ ers: opt.id }, team);
+  const { DRAIN_LO, DRAIN_HI, REGEN_LO, REGEN_HI, OT_TIME_LO, OT_TIME_HI } = PhysicsConsts;
+  const drain = M4.lerp(DRAIN_HI, DRAIN_LO, deploy);
+  return {
+    boostSec: 1 / drain,
+    otSec: M4.lerp(OT_TIME_LO, OT_TIME_HI, deploy),
+    regenRate: M4.lerp(REGEN_LO, REGEN_HI, regen),
+  };
+}
+function statDeltaChips(opt, catId, team) {
   const wrap = document.createElement("div");
   wrap.className = "cs-opt-deltas";
   let any = false;
+  if (catId === "ers" && team) {
+    const { boostSec, otSec, regenRate } = ersBatteryChipData(opt, team);
+    for (const { text, cls } of [
+      { text: "BOOST " + boostSec.toFixed(1) + " s", cls: "" },
+      { text: "OT " + otSec.toFixed(1) + " s", cls: "" },
+      { text: "RECOVERY " + regenRate.toFixed(2) + "/s", cls: "" },
+    ]) {
+      any = true;
+      const chip = document.createElement("span");
+      chip.className = "cs-delta" + (cls ? " " + cls : "");
+      chip.textContent = text;
+      wrap.appendChild(chip);
+    }
+  }
   for (const d of CS_DELTA_DEFS) {
     const v = opt[d.key];
     if (v == null || v === 1) continue;
