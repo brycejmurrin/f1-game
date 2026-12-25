@@ -18,7 +18,7 @@ const ShareCode = (function () {
     setup: { magic: "APXS1", kind: "setup" },
     livery: { magic: "APXL1", kind: "livery" },
     daily: { magic: "APXD1", kind: "daily" },
-    // Share-card QR `APXC1.l.<track>~<yyyymmdd|->~<ms|->`: links stay under 120 chars.
+    // Share-card QR `APXC1.l.<track>~<yyyymmdd|->~<ms|->`: links stay under 120 chars; open Daily adds `~open`.
     lap: { magic: "APXC1", kind: "lap" },
   });
   const MAGIC_OF = Object.freeze(Object.fromEntries(
@@ -114,15 +114,18 @@ const ShareCode = (function () {
       const body = { v: 1, kind: "lap", track: payload.track };
       if (typeof payload.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.day)) body.day = payload.day;
       if (typeof payload.time === "number" && isFinite(payload.time) && payload.time > 0 && payload.time < 3600) body.time = Math.round(payload.time * 1000) / 1000;
+      if (payload.class != null && payload.class !== "open" && payload.class !== "standard") return null;
+      if (payload.class === "open" && body.day) body.class = "open";
       return body;
     }
     return null;
   }
   function lapCode(body) {
-    return [body.track, body.day ? body.day.replace(/-/g, "") : "-", body.time ? Math.round(body.time * 1000) : "-"].join("~");
+    return [body.track, body.day ? body.day.replace(/-/g, "") : "-", body.time ? Math.round(body.time * 1000) : "-",
+      ...(body.day && body.class === "open" ? ["open"] : [])].join("~");
   }
   function lapBody(text) {
-    const m = /^([a-z0-9_-]{1,40})~(\d{8}|-)~(\d{1,7}|-)$/.exec(text);
+    const m = /^([a-z0-9_-]{1,40})~(\d{8}|-)~(\d{1,7}|-)(?:~(open))?$/.exec(text);
     if (!m) return null;
     const body = { v: 1, kind: "lap", track: m[1] };
     if (m[2] !== "-") body.day = m[2].slice(0, 4) + "-" + m[2].slice(4, 6) + "-" + m[2].slice(6);
@@ -130,6 +133,10 @@ const ShareCode = (function () {
       const ms = Number(m[3]);
       if (ms <= 0 || ms >= 3600000) return null;   // envelope("lap") keeps 0 < time < 3600 s (#10715)
       body.time = ms / 1000;
+    }
+    if (m[4] === "open") {
+      if (!body.day) return null;
+      body.class = "open";
     }
     return body;
   }
@@ -303,7 +310,7 @@ const ShareCode = (function () {
     }
     if (decoded.kind === "lap") {
       // Stage only: today's Daily, else free play; never a past day (record() resets the streak).
-      if (decoded.day && decoded.day === h.today) { if (typeof h.openDaily === "function") h.openDaily(decoded, { kind: "daily", day: h.today, mode: "standard" }); }
+      if (decoded.day && decoded.day === h.today) { if (typeof h.openDaily === "function") h.openDaily(decoded, { kind: "daily", day: h.today, mode: decoded.class === "open" ? "open" : "standard" }); }
       else if (typeof h.openTrack === "function") h.openTrack(decoded);
       return { ok: true, kind: "lap", track: decoded.track, day: decoded.day || null, time: decoded.time || null };
     }
