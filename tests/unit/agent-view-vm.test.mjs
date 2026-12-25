@@ -505,6 +505,9 @@ test("wet weather is called out and matches the grip model", async () => {
   assert.equal(r.a.wetRoad, true);
   assert.equal(r.a.brief, "day, overcast-bright, raining, road wet and reflective, sun to your left.");
   lt(r.grip.gripMult, 1);
+  g.apex.weather("storm");
+  pump(2);
+  assert.equal(g.apex.atmosphere().wetRoad, true);
 });
 
 test("visibility is a distance, not a raw fog density", async () => {

@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/fix-15029-private-copies-442e): TitleFx.mode() owner checks and Dom.fmtLap folds for #15029
+
+`(tree) eagerCodeBytes` 4096947 → **4097348** (+401). TitleFx.mode() owner checks at the REDUCE MOTION copies, plus Dom.fmtLap folds (#15029).
+`(tree) typeofGuards` 2386 → **2393** (+7). Same owner checks (`typeof TitleFx`) and Dom presence guards (#15029).
+Fragment: `ratchets.d/cursor--fix-15029-private-copies-442e.json`.
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.

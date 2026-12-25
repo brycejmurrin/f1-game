@@ -889,11 +889,9 @@ const _AX_FX = { emissive: 1.0, roughness: 0.9, specular: 0, noAlphaWrite: true 
 // Compact monochrome telemetry for the 2000s wheel, using cached digits.
 const _RETRO_FX={emissive:1,roughness:.9,specular:0,noAlphaWrite:true,alpha:1};
 const _retroDigits={}, _retroVals=new Int8Array(4), _retroT=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]), _retroM=new Float32Array(16);
-// Same pair as car-draw.js / game.js motionReduced: OS prefers-reduced-motion OR
-// SETTINGS › ACCESSIBILITY MOTION: REDUCED (html[data-motion]=reduce).
 const _retroRmq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 function _retroMotionReduced() {
-  return !!(_retroRmq && _retroRmq.matches)
+  return typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function" ? TitleFx.mode() === "reduce" : !!(_retroRmq && _retroRmq.matches)
     || (typeof document !== "undefined" && !!document.documentElement && document.documentElement.dataset.motion === "reduce");
 }
 function _retroDigit(n) {

@@ -116,14 +116,18 @@ const DataSchedule = (function () {
       });
     }
 
+    function motionReduced() {
+      return typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function" ? TitleFx.mode() === "reduce" : !!(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)
+        || (typeof document !== "undefined" && !!document.documentElement && !!document.documentElement.dataset && document.documentElement.dataset.motion === "reduce");
+    }
+
     function keepCountdownAlive(wrap, clock, targetMs) {
       let timer = null, observer = null, disposed = false, shownMinute = null, labelledMinute = null;
-      const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
       function tick() {
         const left = targetMs - Date.now();
         const minute = left > 0 ? Math.floor(left / 60000) : -1;
-        if (!reduced || minute !== shownMinute) {
+        if (!motionReduced() || minute !== shownMinute) {
           clock.textContent = countdown(left);
           shownMinute = minute;
         }
