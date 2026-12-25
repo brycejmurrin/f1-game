@@ -1,0 +1,18 @@
+{
+  "files": {
+    "js/agent/apex.js": {
+      "codeLines": 6,
+      "lines": 7
+    },
+    "js/track/scenery/build-props.js": {
+      "lines": 1
+    },
+    "js/track/tracks.js": {
+      "lines": 1
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 502,
+    "typeofGuards": 2
+  }
+}

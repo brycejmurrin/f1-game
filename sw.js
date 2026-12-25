@@ -1003,6 +1003,7 @@ async function precacheAssetLists() {
     "js/track/scenery/detail.js",
     "js/track/scenery/cell-grid.js",
     "js/track/scenery/lamps.js",
+    "js/track/scenery/festive-lights.js",
     "js/track/scenery/water.js",
     "js/track/scenery/baked-models.js",
     "js/track/scenery/build-props.js",

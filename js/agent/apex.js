@@ -1104,6 +1104,13 @@ const api = {
     }
     return LT.matTexMix;
   },
+  // festiveLights(mode?) — get/set FESTIVE LIGHTS ("auto" | "on" | "off"); the next track build reads it.
+  festiveLights(mode) {
+    const F = typeof SceneryFestive !== "undefined" ? SceneryFestive : null, i = F ? F.MODES.indexOf(mode) : -1;
+    if (i >= 0) { setLightTune("festive", i); persistLightTune(); if (typeof refreshLightTunePanel === "function") refreshLightTunePanel(); }
+    const f = G.track && G.track.festive;
+    return { mode: F ? F.mode() : "off", on: !!F && F.wanted(), built: f ? { strings: f.strings, bulbs: f.bulbs, budget: f.budget } : null };
+  },
   // envProbe(on?) — clear the apex26.envProbeOff latch (GLX memory-loss); needs a reload when it changes.
   envProbe(on) {
     const read = () => { try { return LoopHealth.gfxLatch.held("envProbeOff"); } catch (e) { return false; } };

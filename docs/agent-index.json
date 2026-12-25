@@ -1736,6 +1736,7 @@
         "tests/unit/cockpit-pale-surfaces.test.mjs",
         "tests/unit/cover-legibility.test.mjs",
         "tests/unit/crest-marks.test.mjs",
+        "tests/unit/festive-lights.test.mjs",
         "tests/unit/flyby-fleet.test.mjs",
         "tests/unit/flyby-frame-report.test.mjs",
         "tests/unit/flyby-planner-report-agree.test.mjs",
@@ -5822,6 +5823,11 @@
     {
       "path": "js/track/scenery/facade.js",
       "global": "SceneryFacade",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
+      "path": "js/track/scenery/festive-lights.js",
+      "global": "SceneryFestive",
       "roster": "LAZY_TRACK_BUILD"
     },
     {

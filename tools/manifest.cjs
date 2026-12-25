@@ -648,6 +648,7 @@ const TRACK_VM = [
   "js/track/scenery/detail.js",
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
+  "js/track/scenery/festive-lights.js", // SceneryFestive: the festive bulb strings build-props hangs after the pit complex (#15115)
   "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
   "js/track/scenery/baked-models.js", // SceneryBakedModels: bakedModel / flushModels build-props creates per build (#9573 m1)
   "js/track/scenery/build-props.js",
@@ -1691,6 +1692,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
+  "js/track/scenery/festive-lights.js", // SceneryFestive: the festive bulb strings build-props hangs after the pit complex (#15115)
   "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
   "js/track/scenery/baked-models.js", // SceneryBakedModels: bakedModel / flushModels build-props creates per build (#9573 m1)
   "js/track/scenery/build-props.js",
