@@ -50,6 +50,8 @@ const LightStore = (() => {
         }
       }
     }
+    // The page asks for the lights before any profile is applied: seed the stored choice (#15115).
+    if (typeof profiles["*"]?.festive === "number") LT.festive = clamp(profiles["*"].festive, 0, 2);
 
     function key() {
       const track = G.track;
@@ -66,7 +68,9 @@ const LightStore = (() => {
     // weather's look is its tint (sunTemp, keyMul, weatherSunMute), which the
     // arc cross-fades (js/lighting/atmosphere.js).
     const TOD_KEYED = new Set(["sunElev", "sunAzim"]);
+    // FESTIVE LIGHTS is one choice for every circuit (#15115): the player "*" slot, whatever is on screen.
     function keyFor(id, k) {
+      if (id === "festive") return "*";
       return k && TOD_KEYED.has(id) ? k.slice(0, k.lastIndexOf("|")) + "|dry" : k;
     }
 
@@ -250,7 +254,9 @@ const LightStore = (() => {
       const k = keyFor(id, key());
       if (k) {
         const prof = profiles[k] || (profiles[k] = {});
-        put(prof, k, d, v);
+        // put() drops a value equal to base(), and a "*" value IS its own base: write that slot directly.
+        if (id !== "festive") put(prof, k, d, v);
+        else { if (v === d.def) delete prof[id]; else prof[id] = v; if (changed && G.track) G.track.festiveStale = true; }
         if (!Object.keys(prof).length) delete profiles[k];
       }
       if (changed) liveEffects(!!d.rebuild, APPLY_RACE_IDS.has(id), !!d.reinitRain, false);

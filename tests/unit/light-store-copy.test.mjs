@@ -452,3 +452,23 @@ test("look mode copies the settled source profile, not a mid weather blend in LT
     assert.equal(resolved(h, t, "dusk", "wet", "keyMul"), 0.6);
   }
 });
+
+// #15115: FESTIVE LIGHTS is one choice for every circuit, not one per lighting profile.
+test("festive files under the player \"*\" slot: OFF on one circuit reads OFF on another, and marks the built world stale", () => {
+  const defs = [...DEFS, { id: "festive", def: 0, min: 0, max: 2 }];
+  const h = loadStore({ defs, track: "monza", tod: "day", weather: "dry" });
+  h.store.set("lampLevel", 0.8);
+  h.store.set("festive", 2);
+  assert.deepEqual(snap(h), { "monza|day|dry": { lampLevel: 0.8 }, "*": { festive: 2 } }, "another knob still files under its own key");
+  assert.equal(h.state.liveTracks.monza.festiveStale, true, "a toggle on the built circuit makes its world stale");
+  assert.equal(resolved(h, "spa", "night", "wet", "festive"), 2, "OFF holds on another circuit");
+  assert.equal(h.state.liveTracks.spa.festiveStale, undefined, "a world built after the toggle is not stale");
+  h.store.set("festive", 2);
+  assert.equal(snap(h)["*"].festive, 2, "writing the stored value again keeps it");
+  h.store.set("festive", 0);
+  assert.equal(snap(h)["*"], undefined, "AUTO is the default: nothing stored");
+  h.store.persist();
+  // A new session reads the choice before any profile is applied.
+  const again = loadStore({ defs, saved: { "*": { festive: 1 } }, track: "none" });
+  assert.equal(again.LT.festive, 1);
+});
