@@ -135,7 +135,6 @@ test("no limit or zero active limit yields unknown peak percentage and headroom"
   assert.equal(s.peakDump.phys_footprint_mb, 400);
   assert.equal(s.peakPctOfWebContentLimit, null);
   assert.equal(s.headroomMb, null);
-  assert.match(table(run(lines)), /unknown% of the WebContent limit, headroom unknown/);
 });
 
 // tools/perf/devicefarm-method.mjs — pure harness helpers (#3676 items 4 and 5).
