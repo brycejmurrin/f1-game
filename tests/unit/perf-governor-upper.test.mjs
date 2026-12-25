@@ -194,6 +194,15 @@ test("CINEMA follows the garage, photo mode and the replay scrub every frame, an
   }
 });
 
+test("GLX without maxRenderScale: restore climb tops at _resCeil with no TypeError probe", () => {
+  const r = rig(null);
+  r.PerfGov.setResCeil(0.85);
+  r.run((i, s) => (i % 20 === 0 ? 10 : 25 * s.scale), 2500);
+  assert.ok(r.scale() < 0.85, "pressure cuts below the configured ceiling");
+  r.run(() => 10, 12000);
+  assert.ok(Math.abs(r.scale() - 0.85) < 1e-9, `headroom restores to _resCeil, got ${r.scale()}`);
+});
+
 test("maxRenderScale() of 1 governs exactly as a backend without the member", () => {
   for (const fn of Object.values(TRACES)) {
     const base = []; rig(null, { tlx: true }).run(fn, 3000, base);

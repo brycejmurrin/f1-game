@@ -204,7 +204,8 @@ const PhonePad = (function () {
       // base would age every edge); a repeat hello on the same clock only lowers the base,
       // so one delayed by a stall cannot inflate it and let stale edges pass (#11700 R9).
       if (ev.at !== undefined && ev.t === "hi") {
-        if (ev.at < peerAt) baseDelay = Infinity;
+        // hidden: re-seed even if the stamp did not run backwards (#14885 C, #11700 R9).
+        if (ev.at < peerAt || ev.hidden) { baseDelay = Infinity; if (ev.hidden) peerAt = ev.at; }
         edgeAge(ev.at);
       }
       if (ev.at !== undefined) peerAt = ev.at < peerAt && ev.t === "hi" ? ev.at : Math.max(peerAt, ev.at);
@@ -562,6 +563,7 @@ const PhonePad = (function () {
               },
               onAdmitted: (p) => {
                 phase = "linked"; relink = false; trusted = p; strikes = 0; reoffers = 0;
+                recoveryChanged();
                 say("Phone connected — tilt to steer. RECALIBRATE TILT levels it.");
                 Log.info("input", "phone pad linked");
                 if (ui.linked) { try { ui.linked(); } catch (e) { /* ui's problem */ } }

@@ -54,7 +54,8 @@
  * `owner: landing …`) with that session as owner: it ended at land (steward §Land 4). The orchestrator, its block chain
  * and the sentinel are never listed. archive_session is still the orchestrator's act, one per row.
  *
- * Exits: 0 written (no state.json or pr-board.json only warns, before any GET: their sections are blank).
+ * Exits: 0 written (no state.json or pr-board.json only warns, before any GET: their sections are blank); 4 written,
+ * but the open batch or merged list read failed: those counts print `?` (#15021 R26).
  */
 import { ghExec } from "../lib/gh-cli.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
@@ -277,17 +278,19 @@ export function mergeRate(merged = [], now = Date.now(), hours = 6) {
  * mergeRate, landQ the ready+land PRs and activeDrafts the drafts whose lease is not `parked` (a park waits on Bryce
  * or another PR, so it holds no merge slot). An empty pipe (landQ + activeDrafts = 0) admits at least 1, so a fleet
  * with no merges in 6 h can restart. `boardRead` false (pr-board.json missing or unreadable) gives admit null, printed
- * `admit ?`: an unread pipe is not an empty one (#14153). Advice only: Bryce's own N wins. Pure.
+ * `admit ?`: an unread pipe is not an empty one (#14153); so do `mergedRead` false (the merged list GET failed or was
+ * cut: no rate) and `boardStale` (pr-board.json older than CARD_STALE_MIN), #15021 R26/R27. Advice only: Bryce's own N wins. Pure.
  */
 /** D-#13312 (#13312): the verdict line for hunters, surveyors and planners, which the queue level never launches. */
 export const ON_REQUEST = "Hunters, surveyors, planners: on request only (Bryce, or an orchestrator citing a signal: a tip red, a quarantined flaky test, phone telemetry; D-#13312)";
 export const LAUNCH = Object.freeze({ admitHours: 2, admitMax: 5, inFlightMax: 10, huntBelow: 20, intakePause: 30 });
-export function admitOf({ board = [], boardRead = true, merged = [], now = Date.now() } = {}) {
+export function admitOf({ board = [], boardRead = true, mergedRead = true, boardStale = false, merged = [], now = Date.now() } = {}) {
   const rate = mergeRate(merged, now);
   const landQ = board.filter((r) => !r.draft && r.land).length;
   const activeDrafts = board.filter((r) => r.draft && r.lease !== "parked").length;
   const raw = Math.round(LAUNCH.admitHours * rate) - landQ - activeDrafts;
-  const admit = !boardRead ? null : Math.max(landQ + activeDrafts === 0 ? 1 : 0, Math.min(LAUNCH.admitMax, raw));
+  // #15021 R26/R27: a failed merged list is no merge rate, and a board past CARD_STALE_MIN is last hour's pipe.
+  const admit = !boardRead || !mergedRead || boardStale ? null : Math.max(landQ + activeDrafts === 0 ? 1 : 0, Math.min(LAUNCH.admitMax, raw));
   return { admit, rate: Math.round(rate * 10) / 10, landQ, activeDrafts };
 }
 
@@ -298,7 +301,7 @@ export function admitOf({ board = [], boardRead = true, merged = [], now = Date.
  * (under 20 open batches and no red); 30+ open batches is the intake pause. Hunters, surveyors and planners are never
  * proposed on queue level: they launch on request only (D-#13312, #13312).
  */
-export function launchVerdict({ tipState, board = [], boardRead = true, batches = [], live = [], merged = [], now = Date.now() }) {
+export function launchVerdict({ tipState, board = [], boardRead = true, mergedRead = true, batchesRead = true, boardStale = false, batches = [], live = [], merged = [], now = Date.now() }) {
   const verdict = [];
   if (tipState !== "success") {
     verdict.push(tipState === "running" ? ["wait", "Hold launches until the deploy tip finishes building"]
@@ -321,16 +324,18 @@ export function launchVerdict({ tipState, board = [], boardRead = true, batches 
   }
   const unclaimed = batches.filter((b) => !b.claimed).length;
   const inFlight = Math.max(drafts.length, live.filter((x) => x.role === "Worker").length);
-  const a = admitOf({ board, boardRead, merged, now });
+  const a = admitOf({ board, boardRead, mergedRead, boardStale, merged, now });
   const nW = Math.max(0, Math.min(a.admit, LAUNCH.inFlightMax - inFlight, unclaimed));
   const admitWhy = `admit ${a.admit} = round(${LAUNCH.admitHours} h × ${a.rate}/h) − ${a.landQ} landing − ${a.activeDrafts} active drafts`;
-  if (a.admit === null) verdict.push(["wait", "No new workers: admit ?, pr-board.json is missing or unreadable (node tools/ci/orch-restore.mjs writes it)"]);
+  if (a.admit === null) verdict.push(["wait", `No new workers: admit ?, ${!boardRead ? "pr-board.json is missing or unreadable (node tools/ci/orch-restore.mjs writes it)" : boardStale ? `pr-board.json is over ${CARD_STALE_MIN} min old (node tools/ci/orch-restore.mjs rewrites it)` : "the merged list read failed (re-run)"}`]);
+  else if (!batchesRead) verdict.push(["wait", "No new workers: the open batch list read failed (re-run)"]);
   else if (a.admit === 0) verdict.push(["wait", `No new workers: ${admitWhy}; only red-fix CONTINUE PRs and read-only TASKs`]);
   else if (nW > 0) verdict.push(["go", `Launch ${nW} batch worker${nW === 1 ? "" : "s"} (${admitWhy}; ${inFlight} in flight, ${unclaimed} unclaimed batches)`]);
   else verdict.push(["wait", unclaimed ? `Workers at the in-flight limit (${inFlight} of ${LAUNCH.inFlightMax})` : "No unclaimed batches for workers"]);
-  if (batches.length >= LAUNCH.intakePause) verdict.push(["stop", `Intake pause: ${LAUNCH.intakePause}+ batches open, no hunters, gardeners or planners`]);
+  if (!batchesRead) verdict.push(["wait", "Open batch count unread: no intake either"]);
+  else if (batches.length >= LAUNCH.intakePause) verdict.push(["stop", `Intake pause: ${LAUNCH.intakePause}+ batches open, no hunters, gardeners or planners`]);
   else verdict.push(["wait", ON_REQUEST]);
-  if (batches.length < LAUNCH.huntBelow && !reds.length) verdict.push(["go", "One gardener survey if none ran tonight"]);
+  if (batchesRead && batches.length < LAUNCH.huntBelow && !reds.length) verdict.push(["go", "One gardener survey if none ran tonight"]);
   return verdict;
 }
 
@@ -373,7 +378,7 @@ export function statusCard({ state = {}, board = [], tipRun = null, inputs = [],
   return { train: trainLine, blocker, next, asks, stale, text };
 }
 
-export function renderBoard({ state = {}, board = [], boardRead = true, sessions = [], costs = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now(), quarantine = [], inputs = [] }) {
+export function renderBoard({ state = {}, board = [], boardRead = true, mergedRead = true, batchesRead = true, boardStale = false, sessions = [], costs = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now(), quarantine = [], inputs = [] }) {
   const tipState = tipStateOf(tipRun);
   const tipOk = tipState === "success";
   const cards = dedupeTries(tries);
@@ -388,8 +393,8 @@ export function renderBoard({ state = {}, board = [], boardRead = true, sessions
   const readyOnly = board.filter((r) => !r.draft && !r.land && !isRed(r));
   const live = sessions.map((x) => ({ ...x, role: roleOf(x), bucket: bucketOf(x) }));
   const ROLES = ["Worker", "PR owner", "Hunter", "Planner", "Gardener", "Architect", "Surveyor", "Sentinel", "Shepherd", "Fixer", "Task"];
-  const verdict = launchVerdict({ tipState, board, boardRead, batches, live, merged, now });
-  const adm = admitOf({ board, boardRead, merged, now });
+  const verdict = launchVerdict({ tipState, board, boardRead, mergedRead, batchesRead, boardStale, batches, live, merged, now });
+  const adm = admitOf({ board, boardRead, mergedRead, boardStale, merged, now });
   const needs = state.needs || [];
   const claimedN = batches.filter((b) => b.claimed).length;
   const card = statusCard({ state, board, tipRun, inputs, now });
@@ -404,8 +409,8 @@ export function renderBoard({ state = {}, board = [], boardRead = true, sessions
     ["Red", reds.length, "PRs with a failing head"],
     ["Drafts", drafts.length, "target 8–14"],
     ["Admit", adm.admit ?? "?", `${adm.rate} merges/h over 6 h`],
-    ["Merged 24 h", merged.length, "since " + pt(since)],
-    ["Open batches", batches.length, `${claimedN} claimed, cap 30`],
+    ["Merged 24 h", mergedRead ? merged.length : "?", mergedRead ? "since " + pt(since) : "list read failed"],
+    ["Open batches", batchesRead ? batches.length : "?", batchesRead ? `${claimedN} claimed, cap 30` : "list read failed"],
     ["Live sessions", live.length, `${live.filter((x) => x.bucket === "working").length} working`],
   ];
 
@@ -744,10 +749,12 @@ export function collect(dir, { gh: rawGh = ghGet, batch = rawGh === ghGet ? batc
     errors.push(`${p.split("?")[0]}: truncated at ${rows.length} rows (${max} pages)`);
     return { rows, complete: false };
   };
-  const merged = pages(mergedPath).rows
+  // #15021 R26: a failed or cut list is `complete: false`; main() prints `?` for it and exits 4, never a 0 count.
+  const mergedList = pages(mergedPath), batchList = pages(batchPath);
+  const merged = mergedList.rows
     .map((i) => ({ n: i.number, title: i.title, at: i.pull_request?.merged_at || i.closed_at }))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  const batchesRaw = pages(batchPath).rows
+  const batchesRaw = batchList.rows
     .map((i) => ({ n: i.number, title: i.title.replace(/^batch:\s*/i, ""), claimed: i.labels.some((l) => l.name === "claimed"), area: (i.labels.find((l) => l.name.startsWith("area:")) || {}).name || "" }));
   const claimedRaw = batchesRaw.filter((b) => b.claimed);
   // The deployed sha: the newest successful run of the 20; past them (or a failed read) its own status=success read.
@@ -829,7 +836,10 @@ export function collect(dir, { gh: rawGh = ghGet, batch = rawGh === ghGet ? batc
   const quarantine = readJson(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "data", "flaky-quarantine.json"), {}).quarantine || [];
   const inputs = [...["state.json", "sessions.json", "pr-board.json"].map((name) => ({ name, at: mtimeOf(path.join(dir, name)) })),
     { name: "GitHub", at: now, error: errors.length ? `${errors.length} GET${errors.length === 1 ? "" : "s"} failed: ${errors.slice(0, 2).join("; ")}${errors.length > 2 ? "; …" : ""}` : "" }];
-  return { state, board, boardRead, sessions, costs, merged, batches, tries, quietMerges, tipRun, deployedSha, since, now, quarantine, inputs };
+  // #15021 R27: admit from a pr-board.json older than CARD_STALE_MIN is last hour's landing and draft count.
+  const boardAt = inputs.find((x) => x.name === "pr-board.json")?.at;
+  const boardStale = boardRead && !!boardAt && now - boardAt > CARD_STALE_MIN * 60000;
+  return { state, board, boardRead, boardStale, mergedRead: mergedList.complete, batchesRead: batchList.complete, sessions, costs, merged, batches, tries, quietMerges, tipRun, deployedSha, since, now, quarantine, inputs };
 }
 
 /* --since <file> (#9551 m3): an orchestrator rotation re-ran the board 3x and re-read every row each time. The
@@ -879,7 +889,13 @@ export function main(argv, { gh, now, log = console.log, warn = console.error } 
   if (qw) warn(`status-board: warning: ${qw}`);
   if ((model.inputs || []).some((x) => x.error || !x.at)) warn(`status-board: warning: ${inputsLine(model.inputs, model.now)}`);
   const adm = admitOf(model);
-  const admitLine = adm.admit === null ? `admit ? (${path.join(dir, "pr-board.json")} is missing or unreadable: landing and active drafts unknown)`
+  // #15021 R26: a failed batch or merged list is `?` on stdout and exit 4, never `0 batches` at exit 0.
+  const listsRead = model.batchesRead && model.mergedRead;
+  if (!listsRead) log(`= status-board: ${[!model.batchesRead && "open batch list", !model.mergedRead && "merged list"].filter(Boolean).join(" and ")} unread (GET failed or cut): counts print ?, exit 4; re-run`);
+  const boardFile = path.join(dir, "pr-board.json");
+  const admitLine = !model.boardRead ? `admit ? (${boardFile} is missing or unreadable: landing and active drafts unknown)`
+    : model.boardStale ? `admit ? (${boardFile} is over ${CARD_STALE_MIN} min old: node tools/ci/orch-restore.mjs rewrites it)`
+    : adm.admit === null ? "admit ? (the merged list read failed: merge rate unknown; re-run)"
     : `admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts)`;
   if (since) {
     const prev = readJson(since, {}) || {};
@@ -894,13 +910,13 @@ export function main(argv, { gh, now, log = console.log, warn = console.error } 
     log(admitLine);
     fs.mkdirSync(path.dirname(path.resolve(since)), { recursive: true });
     fs.writeFileSync(since, JSON.stringify(next, null, 1));
-    return 0;
+    return listsRead ? 0 : 4;
   }
   for (const l of statusCard(model).text) log(l);
-  log(`${out}: ${model.board.length} PRs, ${model.batches.length} batches, ${model.merged.length} merged 24h, tip ${tipStateOf(model.tipRun)}`);
+  log(`${out}: ${model.board.length} PRs, ${model.batchesRead ? model.batches.length : "?"} batches, ${model.mergedRead ? model.merged.length : "?"} merged 24h, tip ${tipStateOf(model.tipRun)}`);
   log(admitLine);
   log(archiveLine(archiveRows(model)));
-  return 0;
+  return listsRead ? 0 : 4;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

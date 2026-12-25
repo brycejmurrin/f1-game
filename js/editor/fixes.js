@@ -9,7 +9,7 @@
    evens out the spacing into the corner, CROSSING adds a bridge, and
    CLEARANCE pushes two close sections apart. fixAll runs them over every RED
    (≤ 3 rounds). Pure; LAZY_EDITOR, after validate.js; needs TrackShape at eval,
-   TrackValidate / CustomTracks / TrackPit / TrackZones (cumArc; zones.js loads
+   TrackValidate / CustomTracks / TrackPit / TrackZones (zones.js loads
    after this file) at call time. */
 const TrackFixes = (function () {
   "use strict";
@@ -66,19 +66,19 @@ const TrackFixes = (function () {
   /** Zones follow the road through an edit: anchors are the control points both
    *  loops share (`pairs` [oldIdx, newIdx], starting [0, 0]); a zone keeps its
    *  share of the stretch between its two anchors, so one on an untouched
-   *  segment stays on the same metre of road. */
+   *  segment stays on the same metre of road (TrackZones.onRoad picks the frame). */
   function remap(d, oldPts, newPts, pairs) {
-    const cO = TrackZones.cumArc(oldPts), cN = TrackZones.cumArc(newPts), LO = cO[oldPts.length], LN = cN[newPts.length];
-    if (!(LO > 0 && LN > 0)) return d;
-    const A = pairs.map(([o, n]) => [cO[o], cN[n]]).concat([[LO, LN]]);
-    const at = (f) => {
-      const x = M4.wrapMod(f, 1) * LO;
-      let k = 0;
-      while (k < A.length - 2 && x >= A[k + 1][0]) k++;
-      const span = A[k + 1][0] - A[k][0];
-      return (A[k][1] + (span > 0 ? (x - A[k][0]) / span : 0) * (A[k + 1][1] - A[k][1])) / LN;
+    const make = (cO, cN, anchors) => {
+      const LO = cO[oldPts.length], LN = cN[newPts.length], A = anchors(pairs.concat([[oldPts.length, newPts.length]]));
+      return (f) => {
+        const x = M4.wrapMod(f, 1) * LO;
+        let k = 0;
+        while (k < A.length - 2 && x >= A[k + 1][0]) k++;
+        const span = A[k + 1][0] - A[k][0];
+        return (A[k][1] + (span > 0 ? (x - A[k][0]) / span : 0) * (A[k + 1][1] - A[k][1])) / LN;
+      };
     };
-    return Object.assign(d, mapZones(d, at));
+    return Object.assign(d, TrackZones.onRoad(oldPts, newPts, make, (at) => mapZones(d, at)));
   }
   /** [old, new] index pairs for points that survived by reference (enforceSpacing / rdp keep references). */
   function survivors(aligned, out) {
@@ -183,9 +183,9 @@ const TrackFixes = (function () {
     return bk * (tr.total / n);
   }
   function rotated(d, pts, j) {
-    const c = TrackZones.cumArc(pts), f = c[j] / c[pts.length], out = clone(d);
+    const out = clone(d);
     out.pts = lattice(S.rotate(pts, j));
-    Object.assign(out, mapZones(out, (v) => v - f));
+    Object.assign(out, TrackZones.onStart(pts, j, (at) => mapZones(out, at)));
     if (Array.isArray(out.heights) && out.heights.length === pts.length) out.heights = out.heights.slice(j).concat(out.heights.slice(0, j));
     return out;
   }

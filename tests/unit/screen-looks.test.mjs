@@ -533,6 +533,35 @@ test("designer: the knob is in the settings export, and the CSS keeps the tap fl
 });
 
 /* ── availability: values that change nothing on this screen size (G4) ──── */
+// #14954: the caps held the phone numbers, so a wide desktop's WIDTH note read the wrong card.
+test("availability: capOf answers the CSS tier of the window (1728x1117 at 115 %, fine pointer)", () => {
+  const { M, A } = boot();
+  const css = (f) => read(`css/${f}.css`);
+  const px = (src, re) => Number(re.exec(src)[1]);
+  const fit = px(css("tokens"), /--menu-fit-sheet:\s*(\d+)px/), fitWide = px(css("tokens"), /--menu-fit-sheet-wide:\s*(\d+)px/);
+  const hubWide = px(css("data"), /min-width: 1600px\) \{\s*\[data-width="wide"\]\[data-density="normal"\] #datahub \.dh-card \{ --dh-card-w: (\d+)px/);
+  const hubDesk = px(css("data"), /body\[data-width="wide"\]\[data-density="normal"\] \.dh-card \{[^}]*--dh-card-w: (\d+)px/);
+  // The 1680px tiers' own gutters, read from the rules capOf mirrors.
+  const selGut = px(css("select"), /min-width: 1680px\) \{\s*#sel-inner \{ --sheet-w: min\(var\(--menu-fit-sheet, 1180px\), calc\(100vw - (\d+)px\)\)/);
+  const popGut = px(css("dialogs"), /min-width: 1680px\) \{\s*#results, #standings \{ --sheet-w: min\(var\(--menu-fit-sheet\), calc\(100vw - (\d+)px\)\)/);
+  assert.deepEqual([A.capOf("select", A.env(1700, 1000, 1, true)), A.capOf("popups", A.env(1700, 1000, 1, true))], [Math.min(fit, 1700 - selGut), Math.min(fit, 1700 - popGut)]);
+  const D = A.env(1728, 1117, 1.15, true);
+  assert.deepEqual(["datahub", "select", "popups", "race", "career", "garage"].map((id) => A.capOf(id, D)), [hubWide, fit, fit, 760, 1020, 0]);
+  assert.deepEqual([hubWide, hubDesk, fit, fitWide], [1080, 920, 1180, 1360]);
+  // Tier edges: raw viewport width for the media tiers, own px for the hub's wide + normal body.
+  assert.deepEqual([A.capOf("datahub", A.env(1599, 1000, 1, true)), A.capOf("datahub", A.env(1600, 1000, 1, true))], [hubDesk, hubWide]);
+  assert.deepEqual([A.capOf("select", A.env(1679, 1000, 1, true)), A.capOf("select", A.env(1680, 1000, 1, true)), A.capOf("select", A.env(2400, 1300, 1, true))], [1020, fit, fitWide]);
+  assert.deepEqual([A.capOf("popups", A.env(1679, 1000, 1, true)), A.capOf("popups", A.env(2400, 1300, 1, true))], [760, fitWide]);
+  // The phone keeps the phone numbers: compact body, so the hub's saved width still scales 760.
+  const P = A.env(844, 390, 1.09);
+  assert.deepEqual(["datahub", "select", "popups"].map((id) => A.capOf(id, P)), [A.FIT.datahub.cap, A.FIT.select.cap, A.FIT.popups.cap]);
+  assert.equal(A.capOf("datahub", A.env(1728, 1117, 2, true)), 760, "200 % leaves 558 own px of height: compact");
+  // The WIDTH note follows the tier: none at this window, and one once UI SIZE leaves less than the tier cap.
+  const look = M.normalize("select", {});
+  assert.equal(A.whyKnob("select", "w", look, D), null);
+  assert.equal(A.whyKnob("select", "w", look, A.env(1728, 1117, 1.5, true)).off, false, "1138 own px is under the 1180 tier: the note shows");
+});
+
 // 844x390 at the touch default UI SIZE (109 %, js/ui/scale.js): the profile
 // the look-diff CLI (UI layout program G4) measured 41 DEAD values on (2026-10-30).
 test("availability: the pure checks answer the measured phone no-ops, and only those", () => {

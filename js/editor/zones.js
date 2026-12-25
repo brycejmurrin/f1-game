@@ -1,21 +1,83 @@
 /* Apex 26 — TrackZones: zone lists follow the control polygon when the loop
-   is edited. hwZones, bankZones, elevations, bridges and props are keyed by
-   arc fraction of the control polygon; heights[] follows control-point
-   identity. Pure aside from an eval bind of TrackShape (rotate) and
+   is edited. hwZones are keyed by arc fraction of the control polygon;
+   bankZones, elevations, bridges and props by that of the built lap;
+   heights[] follows control-point identity. Pure aside from an eval bind of TrackShape (rotate) and
    ElevPresets.sanitize when that module has loaded. LAZY_EDITOR, after
    shape.js and elev-presets.js, before the screen. */
 const TrackZones = (function () {
   "use strict";
-  const S = TrackShape;
+  const S = TrackShape, SUB = 8;                         // built nodes per control point
 
-  // Every zone list is keyed by ARC fraction of the control polygon (toRaw maps
-  // hwZones to the engine's index fractions; the rest are read as arc
-  // fractions of the built lap). bankZones are { frac, angleDeg, widthM },
-  // elevations / bridges { s, … }, hwZones { s0, s1, … } — sanitize's shapes.
+  // Two frames: hwZones are ARC fractions of the control polygon (toRaw maps
+  // them to the engine's index fractions); the rest are read as arc fractions
+  // of the BUILT lap, so onRoad maps each list in its own frame. bankZones are
+  // { frac, angleDeg, widthM }, elevations / bridges { s, … }, hwZones
+  // { s0, s1, … } — sanitize's shapes.
   function cumArc(pts) {
     const c = [0];
     for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; c.push(c[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
     return c;
+  }
+  /** cumArc's twin on the road the engine builds: TrackDef.realPoints' two
+   *  Laplacian passes (L = 0.25), then the Catmull-Rom. A dragged point adds far
+   *  less length there than on the polygon, whose fractions left a bank up to
+   *  13 m off its apex (seeds 7, 11, 23; one 24 m drag). */
+  function builtRoad(pts) {
+    const N = pts.length;
+    let p = pts;
+    for (let it = 0; it < 2; it++) p = p.map((q, i) => {
+      const a = p[(i + N - 1) % N], b = p[(i + 1) % N];
+      return [q[0] + 0.25 * ((a[0] + b[0]) / 2 - q[0]), q[1] + 0.25 * ((a[1] + b[1]) / 2 - q[1])];
+    });
+    const xz = S.catmull(p, SUB), c = cumArc(xz);
+    return { xz, c, ctrl: c.filter((_, i) => i % SUB === 0) };
+  }
+  /** Arc of the point of built road r nearest to p, searched between nodes a and
+   *  b. Unwrapped: below 0 or past the lap when the foot is over the line. */
+  function footOn(r, p, a, b) {
+    const M = r.xz.length, L = r.c[M];
+    let best = Infinity, s = 0;
+    for (let k = a; k < b; k++) {
+      const i = M4.wrapMod(k, M), u = r.xz[i], v = r.xz[(i + 1) % M], ex = v[0] - u[0], ez = v[1] - u[1], l2 = ex * ex + ez * ez;
+      const t = l2 > 0 ? Math.min(1, Math.max(0, ((p[0] - u[0]) * ex + (p[1] - u[1]) * ez) / l2)) : 0;
+      const d = Math.hypot(u[0] + t * ex - p[0], u[1] + t * ez - p[1]);
+      if (d < best) { best = d; s = r.c[i] + t * (r.c[i + 1] - r.c[i]) + Math.floor(k / M) * L; }
+    }
+    return s;
+  }
+  /** map(at) → a design with its zone lists mapped, run in both frames:
+   *  make(cO, cN, anchors, foot) builds at() from the arcs of the old and new
+   *  control points, the built lap's for every list, the polygon's for hwZones.
+   *  anchors(pairs) turns shared control points [oldIdx, newIdx] into
+   *  [old arc, new arc]. On the built road the smoothing slides a point beside
+   *  an edit a few metres along, so an unmoved point anchors on the road under
+   *  its old place, not on its index. foot(k, n) is where new point n meets old
+   *  segment k. Null when a loop has no length. */
+  function onRoad(oldPts, newPts, make, map) {
+    const N = oldPts.length, M = newPts.length;
+    if (!N || !M) return null;
+    const pO = cumArc(oldPts), pN = cumArc(newPts), rO = builtRoad(oldPts), rN = builtRoad(newPts), bO = rO.ctrl, bN = rN.ctrl;
+    if (!(pO[N] > 0 && pN[M] > 0 && bO[N] > 0 && bN[M] > 0)) return null;
+    const anchors = (pairs) => {
+      let last = -Infinity;
+      return pairs.map(([o, n]) => {
+        const a = oldPts[o % N], b = newPts[n % M], w = Math.min(2, M / 2) * SUB;
+        const s = a[0] === b[0] && a[1] === b[1] ? footOn(rN, rO.xz[(o % N) * SUB], n * SUB - w, n * SUB + w) : bN[n];
+        return [bO[o], last = Math.max(last, s)];
+      });
+    };
+    const flat = (k, n) => {
+      const a = oldPts[k], b = oldPts[(k + 1) % N], p = newPts[n], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+      return pO[k] + (l2 > 0 ? Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2)) : 0.5) * (pO[k + 1] - pO[k]);
+    };
+    const next = map(make(bO, bN, anchors, (k, n) => footOn(rO, rN.xz[n * SUB], k * SUB, (k + 1) * SUB)));
+    next.hwZones = map(make(pO, pN, (pairs) => pairs.map(([o, n]) => [pO[o], pN[n]]), flat)).hwZones;
+    return next;
+  }
+  /** Move the start to control point j (START HERE, the START fix): every list
+   *  gives up the arc before j. `map` as in onRoad. */
+  function onStart(pts, j, map) {
+    return onRoad(pts, pts, (c) => { const f = c[j] / c[pts.length]; return (v) => v - f; }, map);
   }
   /** Every zone list through one fraction map at(f, role) → f' | null (drop).
    *  A range asks for each end as a point first; an end that is dropped asks
@@ -82,8 +144,10 @@ const TrackZones = (function () {
     if (!same(oldPts[0], newPts[0])) {
       const r = oldPts.findIndex((p) => same(p, newPts[0]));
       if (r <= 0) return Object.assign({}, d, { heights: remapHeights(d, oldPts, newPts) });
-      const c = cumArc(oldPts), f = c[N] > 0 ? c[r] / c[N] : 0, hs = Array.isArray(d.heights) ? d.heights : [];
-      const rot = withZones(d, hs.length === N ? { heights: hs.slice(r).concat(hs.slice(0, r)) } : null, (v) => v - f, false);
+      const hs = Array.isArray(d.heights) ? d.heights : [];
+      const turned = hs.length === N ? { heights: hs.slice(r).concat(hs.slice(0, r)) } : null;
+      const rot = onStart(oldPts, r, (at) => withZones(d, turned, at, false));
+      if (!rot) return d;
       return remapZones(rot, S.rotate(oldPts, r), newPts, true);
     }
     const head = [[0, 0]];
@@ -106,46 +170,30 @@ const TrackZones = (function () {
       if (k < i) break;                                  // a new point: the edit ends here
       tail.unshift([k, jn]); io = k - 1;
     }
-    const cO = cumArc(oldPts), cP = cumArc(newPts), LO = cO[N], LP = cP[M];
-    if (!(LO > 0 && LP > 0)) return d;
-    const A = head.concat(tail).map(([o, n]) => [cO[o], cP[n]]), gap = head.length - 1, eps = 1e-9 * LO;
+    const pairs = head.concat(tail), gap = head.length - 1;
     // A single INSERT (M = N+1, the old loop intact around one new point) splits
-    // segment a→b at the new point p: a zone on it keeps its place, mapped by its
-    // projection onto a→b (before p's foot → a→p, after it → p→b), never dropped.
+    // segment a→b at the new point p: a zone on it keeps its place, mapped by p's
+    // foot on a→b (before it → a→p, after it → p→b), never dropped.
     const h = head[gap], t0 = tail[0];
     const ins = M === N + 1 && t0[0] === h[0] + 1 && t0[1] === h[1] + 2;
-    let tp = 0.5;
-    if (ins) {
-      const a = oldPts[h[0]], b = oldPts[t0[0] % N], p = newPts[h[1] + 1], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
-      if (l2 > 0) tp = Math.min(1 - 1e-6, Math.max(1e-6, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
-    }
-    const at = (f, role) => {
-      const x = M4.wrapMod(f, 1) * LO;
-      let k = 0;
-      while (k < A.length - 2 && x > A[k + 1][0]) k++;
-      if (ins && k === gap) {
-        const seg = A[k + 1][0] - A[k][0], t = seg > 0 ? Math.min(1, Math.max(0, (x - A[k][0]) / seg)) : 0, sp = cP[h[1] + 1];
-        return (t <= tp ? A[k][1] + (t / tp) * (sp - A[k][1]) : sp + ((t - tp) / (1 - tp)) * (A[k + 1][1] - sp)) / LP;
+    const make = (cO, cP, anchors, foot) => {
+      const LO = cO[N], LP = cP[M], A = anchors(pairs), eps = 1e-9 * LO;
+      if (ins) {
+        const a = A[gap], b = A[gap + 1], tiny = 1e-6 * (b[0] - a[0]);
+        const x = Math.min(b[0] - tiny, Math.max(a[0] + tiny, foot(h[0], h[1] + 1)));
+        A.splice(gap + 1, 0, [x, Math.min(b[1], Math.max(a[1], cP[h[1] + 1]))]);
       }
-      if (k === gap && x > A[k][0] + eps && x < A[k + 1][0] - eps) return role === "s0" ? A[k + 1][1] / LP : role === "s1" ? A[k][1] / LP : null;
-      const span = A[k + 1][0] - A[k][0];
-      return (A[k][1] + (span > 0 ? (x - A[k][0]) / span : 0) * (A[k + 1][1] - A[k][1])) / LP;
+      return (f, role) => {
+        const x = M4.wrapMod(f, 1) * LO;
+        let k = 0;
+        while (k < A.length - 2 && x > A[k + 1][0]) k++;
+        if (!ins && k === gap && x > A[k][0] + eps && x < A[k + 1][0] - eps) return role === "s0" ? A[k + 1][1] / LP : role === "s1" ? A[k][1] / LP : null;
+        const span = A[k + 1][0] - A[k][0];
+        return (A[k][1] + (span > 0 ? (x - A[k][0]) / span : 0) * (A[k + 1][1] - A[k][1])) / LP;
+      };
     };
-    return withZones(d, { heights: remapHeights(d, oldPts, newPts) }, at, false);
-  }
-  /** cumArc's twin on the road the engine builds: TrackDef.realPoints' two
-   *  Laplacian passes (L = 0.25), then the Catmull-Rom. A dragged point adds far
-   *  less length there than on the polygon, whose fractions left a bank up to
-   *  13 m off its apex (seeds 7, 11, 23; one 24 m drag). */
-  function builtArc(pts) {
-    const N = pts.length, SUB = 8;
-    let p = pts;
-    for (let it = 0; it < 2; it++) p = p.map((q, i) => {
-      const a = p[(i + N - 1) % N], b = p[(i + 1) % N];
-      return [q[0] + 0.25 * ((a[0] + b[0]) / 2 - q[0]), q[1] + 0.25 * ((a[1] + b[1]) / 2 - q[1])];
-    });
-    const c = cumArc(S.catmull(p, SUB));
-    return c.filter((_, i) => i % SUB === 0);
+    const heights = remapHeights(d, oldPts, newPts);
+    return onRoad(oldPts, newPts, make, (at) => withZones(d, { heights }, at, false)) || d;
   }
   /** After a move (drag or nudge of a point or a span): the control points keep
    *  their number and order, so each segment maps onto itself and a zone keeps
@@ -162,11 +210,7 @@ const TrackZones = (function () {
       const seg = cO[k + 1] - cO[k];
       return (cN[k] + (seg > 0 ? (x - cO[k]) / seg : 0) * (cN[k + 1] - cN[k])) / cN[N];
     };
-    const pO = cumArc(oldPts), pN = cumArc(newPts), bO = builtArc(oldPts), bN = builtArc(newPts);
-    if (!(pO[N] > 0 && pN[N] > 0 && bO[N] > 0 && bN[N] > 0)) return d;
-    const next = withZones(d, null, through(bO, bN), false);
-    next.hwZones = zoneMap({ hwZones: d.hwZones }, through(pO, pN), false).hwZones;
-    return next;
+    return onRoad(oldPts, newPts, through, (at) => withZones(d, null, at, false)) || d;
   }
   /** Keep per-node heights on shared control points; a new point takes the
    *  arc-weighted blend of the nearest kept heights either side (0 m would carve
@@ -192,6 +236,6 @@ const TrackZones = (function () {
     return typeof ElevPresets !== "undefined" ? ElevPresets.sanitize(newPts, next) : next;
   }
 
-  return Object.freeze({ wrap01: (v) => M4.wrapMod(v, 1), cumArc, withZones, remapZones, moveZones });
+  return Object.freeze({ wrap01: (v) => M4.wrapMod(v, 1), cumArc, onRoad, onStart, withZones, remapZones, moveZones });
 })();
 Object.freeze(TrackZones);

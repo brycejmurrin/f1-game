@@ -14,6 +14,7 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { read } from "../helpers/root.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const src = (p) => read(p).replace(/^const\b/gm, "var");
 const POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
@@ -160,4 +161,72 @@ test("DSQ and DNF rows read ResultsStory's out label, unchanged (#13248)", () =>
   const gpts = []; const gwalk = (el) => { if (el.classList && el.classList.contains("res-pts")) gpts.push(el.textContent); for (const c of el.children || []) gwalk(c); };
   gwalk(g.els.resultsTable);
   assert.deepEqual(outs(gpts), ["DSQ"], "the host's DSQ reason reads DSQ: " + JSON.stringify(gpts));
+});
+
+// #14888: the sheet's CLEAR GHOST on the real Ghost store and the real SessionRecords.
+function clearRig(wear = "off") {
+  const disk = new Map();
+  const n = 12, trace = (time) => ({ time, t: Array.from({ length: n }, (_, i) => (i * time) / (n - 1)),
+    s: Array.from({ length: n }, (_, i) => i * 100), x: Array(n).fill(0) });
+  const GameStore = { store: { rev: 1, get: (k, d) => (disk.has(k) ? JSON.parse(disk.get(k)) : d), set: (k, v) => disk.set(k, JSON.stringify(v)),
+    write: (k, v) => { if (rig.refuse) return { durable: false }; disk.set(k, JSON.stringify(v)); return { durable: true }; }, subscribe: () => () => {} },
+    ttBoard: () => [], ttBoardAdd() {} };
+  const rig = { refuse: false, keys: () => Object.keys(JSON.parse(disk.get("ghost.v1") || "{}")) };
+  const h = boot({ globals: { GameStore, localStorage: { getItem: () => disk.get("ghost.v1") ?? null },
+    Input: { setSteerSpeedRef() {} }, PhysicsConsts: { REVISION: 1, FIXED_DT: 1 / 60 } } });
+  ensureM4(h.ctx);
+  for (const f of ["js/car/ghost.js", "js/race/quali-model.js", "js/race/session-phys.js", "js/race/session-records.js"]) {
+    vm.runInContext(src(f), h.ctx, { filename: absSrc(f) });
+  }
+  Object.assign(h.G, { session: "tt", timeTrial: true, difficulty: "normal", raceTimeOfDay: "day", raceTyreWear: wear, raceWeather: "wet",
+    recordControls: () => "keys", store: GameStore.store, daily: { current: () => null, isActive: () => false },
+    track: { def: { id: "bahrain", name: "BAHRAIN" }, n: 1, total: 1100 },
+    player: { best: 90, team, tierV: 1, code: "NOR", name: "Norris" },
+    armConfirm: (btn, text, action) => { if (!btn._armed) { btn._armed = true; btn.textContent = text; return; } btn._armed = false; action(); } });
+  const records = h.G.records = vm.runInContext("SessionRecords", h.ctx).create(h.G);
+  const Ghost = vm.runInContext("Ghost", h.ctx);
+  rig.key = (weather, tyreWear = "off") => "v2:bahrain:" + Ghost.contextKey({ ...records.config(), weather, tyreWear });
+  rig.seed = (rows) => disk.set("ghost.v1", JSON.stringify(Object.fromEntries(rows.map(([k, time]) => [k, trace(time)]))));
+  rig.clear = () => {
+    h.els.resultsTable.children.length = 0;
+    h.api.buildTTResults();
+    const btn = find(h.els.resultsTable, "res-ghost-clear");
+    assert.ok(btn, "CLEAR GHOST is drawn");
+    btn.onclick(); btn.onclick();
+    return btn;
+  };
+  return Object.assign(rig, { h, records, Ghost });
+}
+
+test("CLEAR GHOST clears the sheet's class with its old tyre-wear keys, and keeps every other class (#14888)", () => {
+  const r = clearRig();
+  const dry = r.key("dry"), wet = ["off", "light", "real"].map((w) => r.key("wet", w));
+  r.seed([[dry, 80], ...wet.map((k, i) => [k, 95 - i])]);
+  r.records.begin();
+  assert.equal(r.Ghost.bestTime(), 93, "the oldest wear key holds the fastest wet ghost");
+  r.clear();
+  assert.deepEqual(r.keys(), [dry], "the dry ghost stays; no older wet ghost takes the cleared one's place");
+  assert.equal(r.Ghost.hasGhost(), false);
+  r.records.begin();
+  assert.equal(r.Ghost.hasGhost(), false, "nor on the next lap");
+});
+
+test("CLEAR GHOST clears the ghost on the sheet when a setting changed after the lap began (#14888)", () => {
+  const r = clearRig();
+  const dry = r.key("dry"), wet = r.key("wet");
+  r.seed([[dry, 80], [wet, 95]]);
+  r.records.begin();
+  r.h.G.raceWeather = "dry";
+  r.clear();
+  assert.deepEqual(r.keys(), [dry]);
+});
+
+test("a refused CLEAR GHOST write keeps the ghost and says so (#14888)", () => {
+  const r = clearRig(), wet = r.key("wet");
+  r.seed([[wet, 95]]);
+  r.records.begin();
+  r.refuse = true;
+  assert.equal(r.clear().textContent, "GHOST KEPT — RETRY CLEAR");
+  assert.deepEqual(r.keys(), [wet]);
+  assert.equal(r.Ghost.bestTime(), 95);
 });

@@ -389,6 +389,21 @@ solo game mode, not an FIA session, and `otEnabled()` stays false there. A race
 is unchanged: off until the leader starts lap 2, off under the Safety Car, off
 in low grip.
 
+**Every qualifying car spends the pot, driven or simulated (#14967).** A rival in a
+live session is a modelled lap (`Quali.carLap`), so the pot is in the model:
+`rollingLap` fires one allowance of `otTimeFor` seconds on the first pull out of
+a corner below `Quali.OT_FIRE_V` (0.9) of `vTop()`, taper bypassed, no battery
+drain. An AI-driven qualifying lap (the calibration laps of
+`tools/check/quali-calibrate.mjs`) fires on the same rule with no gap test, so
+`CALIB` compares like with like. Low grip gets no pot on either side, and the
+tier-less reference car behind the Time Trial medals never has one.
+
+**The flying-start run-up spends none of the lap's battery.** The AI
+drives the run-up for `HANDOVER_S` and deploys as it likes (its speed sizes the
+run-up), but `FlyingStart` refunds what it spent: the wheel passes on the charge
+the car was dropped in with. `rollingLap` charges the simulated field nothing
+for BOOST over the same 3 s of its run-up.
+
 `otEnabled()` (a game.js delegate to `RaceControl`, `js/race/race-control.js`) is the race-wide gate — it reads `ranked[0].lap` (the
 LEADER's, because a field-wide switch is what race control throws, and it is
 O(1) since `ranked` is already sorted), `caution.level` and `lowGrip()`.
@@ -1320,9 +1335,12 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   plus the box. Measured **23.6 s at Monza** on the original 530 m window,
   inside the real 20-25 s band, and it varies by circuit the way real strategy
   does. The window was shortened on 2026-09-16 (`TrackPit` ENTRY_MAX 400→260,
-  EXIT_M 130→110, a 370 m lane at most; the box hold 2.4→2.2 s), which
-  `PitLane.estimate` puts at ~12 s at 80 km/h on a full-length lane — a stop
-  that still decides a strategy without a quarter of a lap under the limiter.
+  EXIT_M 130→110, a 370 m lane at most; the box hold 2.4→2.2 s). `PitLane.lossS()`
+  prices the stop at **31.8 s at Monza**, 29.5 s at Bahrain and 24.8 s at Suzuka:
+  the lane and its roads at the limiter, the brake to it, the box brake and
+  launch, the hold, and the climb back to the speed of the road. A clean-air AI
+  stop costs within 2 s of that at all three (`tests/unit/pit-lane-vm.test.mjs`
+  "#14895 R1" drives the stops and prints both figures).
 - **Temperature is TWO states, and the second one is not decoration.** A real
   tyre fails in two opposite ways a single temperature cannot tell apart:
   **graining** is SURFACE damage from cold or sliding rubber, costs a couple of
@@ -1442,6 +1460,7 @@ with the AI field alive, parked half a lap away so that window cannot touch the 
 | `js/race/real-race-boot.js` | `dropSpeed()` (`AiDrive.cornerSpeed`) at a mid-race JUMP IN (the eager RealRace stub; the body reads it) | **AI-only** | the speed a car is DROPPED IN at without a real trace: the AI's own corner model and entry budget (`AiDrive.cornerSpeed`, `BRAKE`) over the next 220 m, read once at the drop for cars the AI drives — the seat car is handed to the AI (`setCarRole(me, false)`) BEFORE the drop and stays its for the 4 s hand-over, so no player-driven car ever takes the value; with the positions loaded the speed is the real car's instead. `FlyingStart.place()` (`js/race/flying-start.js`) reads the same value under the same rule: the car is the AI's for the run-up hand-over before the wheel passes |
 | `js/race/flying-start.js` | `place()` → `plan()` `Tracks.curvature(track, s)` (time-trial / qualifying flying start, #12269) | **AI-only** | placement only: read once on the first countdown frame to choose the drop distance and the straight where the 3 s hand-over ends (`handover.far`, a distance, not a force). The car is the AI's (`setCarRole` AI) from the drop until `tick()` hands it over; after that nothing reads it, so the arc never steers, brakes or grips the player's car (granted by Bryce, #12283) |
 | `js/game.js` | `coast` | **broadcast-only** | runs only on `c.finished` cars — driving control is already disconnected. Any future reuse of `coast()` on a live car is a BLOCKER |
+| `js/race/pit-strategy.js` | `roadWalk` (the pit-loss estimate, #14895) | **AI-only** | the speed a car staying out carries past the pit complex, and the climb back to it, from the AI's own `AiDrive.cornerSpeed` over the road 1200 m either side; walked once per track, pace and caution level. The seconds go to the AI planner and, as text, to the PIT LOSS line, the strategy HUD and the player's advisory plan (**broadcast-only**: never executed for a human); no car's speed, force or steering reads it |
 | `js/race/pit-geom.js` | `entryRunM` (now the fallback for a track built without the engine's window; `js/track/core/pit.js` `straightRun`, same `PIT_K`, owns it) | **surface** | where the pit lane OPENS, walked back from the start/finish line once per circuit to find where the last corner lets go. The aero-zones row below is the precedent and this is the same shape: a fixed zone computed from the static arc, gating a driver-INITIATED action (calling a stop) identically for every car, no force path, nothing read per frame. Replaced a flat 320 m that landed Monza's entry inside Parabolica — where the commit gesture (hold the pit side) asks a driver to hold a line mid-corner. Threshold 0.0035 (r ~= 285 m) is deliberately looser than a DRS zone's 0.0014: an entry needs "not actively cornering", not a proper straight |
 | `js/physics/aero-zones.js` | `build` (plus the `def.turns` turn-pair spans) | **surface** | fixed FIA-style activation zones computed once per circuit; gates the driver-INITIATED X-mode button identically for all cars; no steer torque |
 | `js/physics/debris-world.js` | `registerFurniture` (cones at the `def.turns` apexes) | **broadcast-only** | apex-kerb cones in the one-way cosmetic Rapier side-world |

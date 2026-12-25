@@ -2016,7 +2016,7 @@ async function loadTrackStepped(idx, live, beforeReplace) {
     // regressing race-entry maxBlock/loadTrack wall while cutting track-switch
     // longtasks (see PR #1175 table). null (off/failed) → stepped build.
     const opts = trackBuildOpts(sessionDark, wantSlots);
-    const switchInSession = (state === "race" || state === "count");
+    const switchInSession = raceArmedSentinel();
     const msg = switchInSession && typeof TrackBuildClient !== "undefined"
       && await TrackBuildClient.build(idx, def, opts, gfx, sceneryResident(def.id) ? SCENERY_DIR + "/" + def.id + ".js" : null, live);
     if (track !== null || !live()) return false;   // a sync loadTrack, or the player backed out, meanwhile
@@ -2039,16 +2039,16 @@ async function loadTrackStepped(idx, live, beforeReplace) {
 // supersedes this one with the context intact (an intro's live() still reads "menu" until clearMenuScreens,
 // #3571), so it builds once more; a second such false fails the start (runSession's onFail), not "graphics reset".
 async function raceTrackStepped(idx, stale) {
-  for (let tries = 0; tries < 2; tries++) {
+  while (_wr.p) await _wr.p.catch(() => 0);   // a TIME rebuild in flight (RESTART keeps the session): let it land, the two loops superseded each other in turn (#14963)
+  for (let pass = 0; pass < 2; pass++) {
     if (await loadTrackStepped(idx, () => !stale() && !gfxContextLost())) return true;
-    if (stale()) return false;
-    if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }
+    if (stale()) return false; if (gfxContextLost()) return quitToMenuAfterCtxLost(), false;
   }
   throw new Error("track build superseded twice");
 }
 // The tuner's TIME chips (#6896): a day<->dark crossing mid-race was a sync Tracks.build per tap and on close. Now one
 // stepped build on the next task, coalesced (a tap back first builds nothing); physics skips the null world (K1).
-const _wr = { p: null }, inSession = () => state === "race" || state === "count";
+const _wr = { p: null }, inSession = raceArmedSentinel;
 function rebuildWorldDeferred() {
   if (!inSession()) { loadTrack(trackIdx); return null; }
   return _wr.p || (_wr.p = (async () => {
@@ -4912,11 +4912,10 @@ function collideFx(a, b, impact) {
     }
     return;
   }
-  const pc = a.isPlayer ? a : b;
+  const pc = a.isPlayer ? a : b, other = a.isPlayer ? b : a;
   if (pc.collideT > 0) return;
   impact = clamp(impact, 0.12, 1);
   if (sfxOn()) {
-    const other = a.isPlayer ? b : a;
     const lat = (other.x != null ? other.x : 0) - (pc.x != null ? pc.x : 0);
     const side = Math.abs(lat) > 0.08 ? Math.max(-1, Math.min(1, lat / 3.5)) : 0;
     GameAudio.collision(impact, false, side);
@@ -4930,13 +4929,13 @@ function collideFx(a, b, impact) {
   pc.hits = (pc.hits | 0) + 1;
   pc.hitSev = Math.max(pc.hitSev || 0, impact);
   if (Career.mediaNoteContact) {
-    const other = a.isPlayer ? b : a;
     if (other && other.driverId) Career.mediaNoteContact(other.driverId);
   }
   // Visual-only spark cue: render() consumes this flag and fires a Particles
   // burst at the car's world position (collideFx has no world coords here).
   // Never read by physics — headless runs are unaffected.
   pc.fxSparkI = Math.max(pc.fxSparkI || 0, impact);
+  if (paused) return;   // no buzz under the VS FRIEND pause card (#14910); not sfxOn(): sound off still feels the hit
   Input.vibrate(18 + impact * 50);
   Input.rumble(0.4 + impact * 0.6, 120, "handles");
 }
@@ -5237,7 +5236,7 @@ function updateCar(c, dt, ranked) {
   const otGate = !drive && otEnabled() && !c.finished && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.arm(c, otGate, otFast);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
-                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && gapAhead < OT_GAP && (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
+                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
                           _aiOtFire.blockerGap = blocker ? blockerGap : gapAhead * (c.speed || 1),
                           _aiOtFire.gapAhead = gapAhead * (c.speed || 1),
                           _aiOtFire.roomL = roomL, _aiOtFire.roomR = roomR, _aiOtFire.speed = c.speed, _aiOtFire.vTop = vT,
@@ -5250,7 +5249,7 @@ function updateCar(c, dt, ranked) {
                           _aiOtFire.blockerVmax = blocker ? paceVmax(blocker) : (ahead ? paceVmax(ahead) : 0),
                           _aiOtFire.ourVmax = S.pvA, _aiOtFire.ourPace = scriptPace(c),
                           _aiOtFire.blockerPace = blocker ? scriptPace(blocker) : (ahead ? scriptPace(ahead) : 0),
-                          AiDrive.otShouldFire(simRnd(), dt, _aiOtFire)));
+                          AiDrive.otShouldFire(simRnd(), dt, _aiOtFire))));   // a qualifying lap (an LTCS, nobody ahead) latches its pot once under OT_FIRE_V·vTop; only a pull is billed, so the push starts on the corner exit, as Quali's rollingLap spends its own (#14967)
   if (S.recordInput) S.recordInput.overtake = !!fire;
   if (OvertakeMode.prepare(c, fire, otGate, otFast, otTimeFor(c)) && c.isPlayer && sfxOn()) GameAudio.deployBoost();
   otFree = c.otT > 0;
@@ -5847,7 +5846,7 @@ function updateCarLongitudinal(c, dt, S) {
     feel.shake = Math.max(feel.shake, KERB_SHAKE);     // continuous light rumble via shake
     c.kerbSndT = (c.kerbSndT || 0) - dt;
     if (sfxOn() && c.kerbSndT <= 0) { GameAudio.rumble(); c.kerbSndT = 0.07; }
-    if ((c.kerbHapT = (c.kerbHapT || 0) - dt) <= 0) { Input.vibrate(15); Input.rumble(0.25, 90, "kerb"); c.kerbHapT = 0.12; }
+    if ((c.kerbHapT = (c.kerbHapT || 0) - dt) <= 0 && !paused) { Input.vibrate(15); Input.rumble(0.25, 90, "kerb"); c.kerbHapT = 0.12; }
   }
 
   // Signed observed acceleration, including braking/grass, for AI lane

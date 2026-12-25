@@ -215,7 +215,13 @@ export function traceMethods() {
       try {
         const proto = await this.cdp.send("Runtime.evaluate", { objectGroup: group, silent: true,
           expression: `(function(){var x=(${expression}\n);return typeof x==="function"?x.prototype:x})()` }, 5000);
-        if (proto.exceptionDetails || !proto.result?.objectId) throw Error(`Expression did not give a constructor/prototype object: ${clip(proto.exceptionDetails?.exception?.description || proto.exceptionDetails?.text)}`);
+        if (proto.exceptionDetails || !proto.result?.objectId) {
+          const primitive = proto.result?.type && proto.result.type !== "object" && proto.result.type !== "function";
+          const detail = primitive
+            ? `got ${proto.result.type}${proto.result.value !== undefined ? ` (${clip(String(proto.result.value), 80)})` : ""}`
+            : clip(proto.exceptionDetails?.exception?.description || proto.exceptionDetails?.text, 300);
+          throw Error(`Expression did not give a constructor/prototype object${detail ? `: ${detail}` : ""}`);
+        }
         const { objects } = await this.cdp.send("Runtime.queryObjects", { prototypeObjectId: proto.result.objectId, objectGroup: group }, 30000);
         const n = await this.cdp.send("Runtime.callFunctionOn", { objectId: objects.objectId, functionDeclaration: "function(){return this.length}", returnByValue: true }, 10000);
         return { expression: clip(expression, 300), count: n.result?.value ?? null,

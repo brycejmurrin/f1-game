@@ -81,6 +81,28 @@ test("set ink: only lettering vertices recolour, all to the ink; the compound ba
   assert.ok(bands > 0, "the tyre has a compound band to keep");
 });
 
+for (const id of ["style_tyres_arcscript", "style_tyres_quadarc", "style_tyres_retroletter"]) {
+  test(`${id}: the raised letter blocks take the ink on both faces and stay near-white without it`, () => {
+    const style = Parts.getVisualTiers({ ...Parts.DEFAULTS, tyres: id }, team)._visual.tyres;
+    assert.ok(style.letters > 0, "the style has raised letters");
+    for (const width of [0.32, 0.38]) {
+      const build = (ink) => Car3D.buildWheelLayers(width, BAND, null, null, false, style, brake, wheel, ink).rotating;
+      // The blocks stand 22 or 24 mm proud of the wall; the band and the lettering ring stay under 7 mm.
+      const raised = (m) => m.mat.flatMap((s, i) => s === Car3D.SURFACES.rubber && Math.abs(m.pos[i * 3]) > width / 2 + 0.020 ? [i] : []);
+      const bands = (m) => m.mat.filter((s, i) => s === Car3D.SURFACES.rubber && same(colAt(m, i).map((x) => +x.toFixed(4)), BAND)).length;
+      const unset = build(null), inked = build(INK);
+      for (const [m, want] of [[unset, [0.95, 0.95, 0.96]], [inked, INK]]) {
+        const verts = raised(m);
+        assert.deepEqual([...new Set(verts.map((i) => Math.sign(m.pos[i * 3])))].sort(), [-1, 1], "letters on both faces");
+        for (const i of verts) assert.deepEqual(colAt(m, i).map((x) => +x.toFixed(4)), want, `raised letter vertex ${i}`);
+      }
+      assert.equal(raised(inked).length, raised(unset).length);
+      assert.ok(bands(unset) > 0);
+      assert.equal(bands(inked), bands(unset), "the compound band keeps its colour");
+    }
+  });
+}
+
 test("a tyre option with no lettering gets one inked ring only when sidewallInk is set; its band is untouched", () => {
   const bare = { ...tyre, sidewall: 0 };
   const build = (liv) => { const t = CarWheels.tints(liv); return Car3D.buildWheelLayers(0.32, BAND, brake && brake.cal, brake && brake.rim, false, bare, brake, wheel, t.ink); };

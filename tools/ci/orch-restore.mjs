@@ -529,7 +529,11 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
     } catch (e) {
       // pr-board exits 4 with every row printed when one PR's read degraded: keep that output.
       if (e.stdout && String(e.stdout).trim().startsWith("{")) { fs.writeFileSync(at("pr-board.json"), e.stdout); wrote.push("pr-board.json (degraded rows)"); }
-      else warn(`orch-restore: warning: pr-board.mjs --json failed: ${String(e.message).split("\n")[0]}`);
+      else {
+        // #15021 R27: the old file stays, so say so on stdout; status-board prints `admit ?` once it is past CARD_STALE_MIN.
+        warn(`orch-restore: warning: pr-board.mjs --json failed: ${String(e.message).split("\n")[0]}`);
+        wrote.push(fs.existsSync(at("pr-board.json")) ? "pr-board.json NOT rewritten (pr-board failed: the old file stays)" : "pr-board.json NOT written (pr-board failed)");
+      }
     }
   }
   r.problems.forEach((p) => warn(`orch-restore: warning: ${p}`));

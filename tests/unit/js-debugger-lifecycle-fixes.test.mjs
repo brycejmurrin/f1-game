@@ -1095,6 +1095,63 @@ test("shutdown signal handlers log a rejecting detach and exit without unhandled
   assert.match(stderr.join(""), /detach cleanup failed/);
 });
 
+test("leaving loopback after attach blocks commands via navigation events (#15056)", async t => {
+  const client = new FakeCdp();
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  client.emit("Page.frameNavigated", { frame: { url: "http://127.0.0.1:3456/index.html?backend=three" } });
+  assert.equal(session.state().blocked, undefined);
+  assert.match(session.target.url, /backend=three/);
+  client.emit("Page.frameNavigated", { frame: { url: "https://brycejmurrin.github.io/f1-game/" } });
+  const blocked = session.state();
+  assert.match(blocked.blocked, /left loopback/);
+  assert.match(blocked.target.url, /github\.io/);
+  const run = await callTool(session, "debugger_run", { expression: "location.href" });
+  assert.equal(run.isError, true);
+  assert.match(run.structuredContent.error, /left loopback/);
+  assert.equal(client.calls.filter(c => c.method === "Runtime.evaluate" && c.params?.expression === "location.href").length, 0);
+});
+
+test("listTargets prefers shared debug chrome over the last Node inspector endpoint (#15056)", async () => {
+  const s = new DebugSession({
+    discover: async ep => ep === "http://127.0.0.1:9222" ? [target] : [],
+    sharedEndpoint: () => "http://127.0.0.1:9222",
+  });
+  s.lastEndpoint = "http://127.0.0.1:9339";
+  const listed = await s.listTargets();
+  assert.equal(listed.endpoint, "http://127.0.0.1:9222");
+  assert.equal(listed.targets[0].id, "t");
+});
+
+test("resume without pauseToken uses the current pause (#15056)", async t => {
+  const client = new FakeCdp();
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  client.emit("Debugger.paused", { reason: "other", callFrames: [frame] });
+  const resumed = await callTool(session, "debugger_control", { action: "resume" });
+  assert.equal(resumed.isError, false);
+  assert.equal(client.calls.some(c => c.method === "Debugger.resume"), true);
+});
+
+test("a cancelled run that never settles eventually frees run capacity (#15056)", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const socket = new MemorySocket(), client = new Cdp(socket);
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => { t.mock.timers.reset(); return session.detach(); });
+  await session.attach(endpoint, "t");
+  socket.hold = req => req.method === "Runtime.evaluate" && req.params?.expression?.includes("hang()");
+  const started = (await callTool(session, "debugger_run", { expression: "(async()=>hang())()", awaitPromise: true })).structuredContent;
+  assert.equal(session.state().runCapacity.inUse, 1);
+  assert.equal((await callTool(session, "debugger_control", { action: "cancel" })).isError, false);
+  assert.equal(session.state().operations.find(op => op.id === started.operationId).cancelRequested, true);
+  t.mock.timers.tick(5000);
+  await turn();
+  assert.equal(session.state().runCapacity.inUse, 0);
+  assert.equal(session.state().operations.find(op => op.id === started.operationId).status, "cancelled");
+});
+
 test("attach does not warn about a registered debugger whose pid is a zombie (#4481)", { skip: !existsSync("/proc/self/stat") && "needs /proc" }, async () => {
   // A python parent forks a child that exits at once and never wait()s: the child stays a zombie, which kill(pid, 0) still reports alive.
   const parent = spawn("python3", ["-I", "-c", "import os,sys,time\npid=os.fork()\nif pid==0: os._exit(0)\nprint(pid,flush=True)\ntime.sleep(30)"], { stdio: ["ignore", "pipe", "ignore"] });

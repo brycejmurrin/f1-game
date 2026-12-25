@@ -533,13 +533,20 @@ function buildResults(order, race) {
     // so its lap count is what separates it from the winner — say so.
     const winnerData = order[0] ? sourceOf(order[0]) : null;
     const carData = sourceOf(c) || {};
-    // Both sides take the same running discount (a car still running is flagged
-    // at its NEXT crossing), as RaceControl.classify's lapsAt does — applied to
-    // the car alone, a winner who never took the flag undercounted by one.
+    // When neither side took the flag, lap counters trail progress on the road
+    // (#14995); once flagged, keep the crossing counters (RaceControl.classify).
     const lapsAt = (d) => (d.lap | 0) + (d.finished ? 0 : 1);
-    const down = !dnf && winnerData && typeof winnerData.lap === "number" &&
-      isFinite(winnerData.lap) && typeof carData.lap === "number" && isFinite(carData.lap)
-      ? Math.max(0, lapsAt(winnerData) - lapsAt(carData)) : 0;
+    let down = 0;
+    if (!dnf && winnerData && typeof winnerData.lap === "number" && isFinite(winnerData.lap) &&
+        typeof carData.lap === "number" && isFinite(carData.lap)) {
+      const L = track && track.total > 0 ? track.total : 0;
+      if (!winnerData.finished && !carData.finished && L > 0 &&
+          Number.isFinite(winnerData.prog) && Number.isFinite(carData.prog)) {
+        down = Math.max(0, Math.floor((winnerData.prog - carData.prog) / L));
+      } else {
+        down = Math.max(0, lapsAt(winnerData) - lapsAt(carData));
+      }
+    }
     const suffix = dnf ? `  (${dnf})` : carData.penalty ? `  (+${carData.penalty}s${carData.penaltyWhy ? " " + carData.penaltyWhy : ""})` : "";
     const downSuffix = down ? "  (" + (down > 1 ? tr("results.lapsDown", { laps: trN(down) }, "+{laps} LAPS") : tr("results.lapDown", { laps: trN(down) }, "+{laps} LAP")) + ")" : "";
     nm.textContent = `${c.code}  ${c.name}${suffix}${downSuffix}`;
@@ -861,6 +868,7 @@ function buildTTResults() {
       context: Ghost.context(),
       // A day tag only restages the plain Daily on the receiving side (#8664).
       day: daily && !daily.evening && !daily.weekly ? daily.day : null,
+      class: daily?.class,   // open or standard: the link restages the same one (#14888)
       cond: { weather: G.weatherArc ? G.weatherArc.from : G.raceWeather, tod: G.raceTimeOfDay },   // the lap's start, restaged by the link (#6884 A3)
     };
     const trackId = track.def.id, trackName = track.def.name;   // strings: the chip must not hold G.track
@@ -945,7 +953,7 @@ function buildTTResults() {
     // Arm-then-confirm (G.armConfirm): one tap deleted the PB ghost AND its medal (#5672).
     clrBtn.onclick = () => G.armConfirm(clrBtn, tr("results.clearGhostConfirm", null, "TAP AGAIN TO CLEAR"), () => {
       if (guestGhost) GhostShare.clearGuest();
-      else if (!Ghost.clear(track.def.id)) {
+      else if (!(G.records.clearGhost && G.records.clearGhost())) {   // this class only (#14888)
         clrBtn.textContent = tr("results.clearGhostFailed", null, "GHOST KEPT — RETRY CLEAR");
         return;
       }

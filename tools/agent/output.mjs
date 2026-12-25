@@ -246,10 +246,9 @@ function openOutputArtifact(root, artifact) {
   let cursor = base;
   for (const part of path.relative(base, target).split(path.sep)) {
     cursor = path.join(cursor, part);
-    try {
-      if (fs.lstatSync(cursor).isSymbolicLink()) throw new Error('artifact symlinks are forbidden');
-    } catch (e) {
-      if (e?.code === 'ENOENT') throw new Error(`output_read: no saved artifact at ${ref} (file missing under artifacts/agent-output/).`);
+    try { if (fs.lstatSync(cursor).isSymbolicLink()) throw new Error('artifact symlinks are forbidden'); }
+    catch (e) {
+      if (e?.code === 'ENOENT') throw new Error(`output_read: artifact not found: ${ref}; pass artifact.path from a saved tool result (file missing under artifacts/agent-output/).`);
       throw e;
     }
   }

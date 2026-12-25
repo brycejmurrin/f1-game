@@ -222,6 +222,22 @@ const RaceControl = (function () {
     return (a, b) => (b.prog - (b.penalty || 0) * vRef) - (a.prog - (a.penalty || 0) * vRef);
   }
 
+  // Lap length from a car with a stamped lap counter (prog is whole race
+  // distance, s is metres on the current lap). Used when nobody took the flag.
+  function trackLenFrom(c) {
+    const lap = c.lap | 0;
+    if (lap < 2 || !Number.isFinite(c.prog) || !Number.isFinite(c.s)) return 0;
+    const L = (c.prog - c.s) / (lap - 1);
+    return L > 0 && isFinite(L) ? L : 0;
+  }
+  function trackLenFromField(list) {
+    let L = 0;
+    for (let i = 0, n = list ? list.length : 0; i < n; i++) {
+      const v = trackLenFrom(list[i]); if (v > L) L = v;
+    }
+    return L;
+  }
+
   // THE CLASSIFICATION ORDER from endRace's three piles: `fin` (flagged, clock
   // order), `run` (running, runOrder), `out` (retired, furthest first).
   // LAPS FIRST (FIA 2026 SR B2.5.5(a)): a car still running when the race ends
@@ -244,13 +260,20 @@ const RaceControl = (function () {
     // never past the flag: the leader takes it.
     const flagLap = fin.length ? Math.max(...fin.map((c) => c.lap || 0)) : Infinity;
     const flagged = flagOut(cars);
-    const lapsAt = (c) => (c.finished ? (c.lap || 0)
-      : c.retired ? Math.min(c.lap || 0, flagLap)
-      : flagged ? (c.lap || 0) + 1 : (c.lap || 0));
+    const ref = fin.length || run.length ? fin.concat(run) : out.filter((c) => !c.dsq);
+    const chequered = flagOut(cars);
+    const trackLen = !chequered ? Math.max(trackLenFromField(cars), trackLenFromField(ref)) : 0;
+    const lapsAt = (c) => {
+      if (c.finished) return (c.lap || 0);
+      if (c.retired) return Math.min(c.lap || 0, flagLap);
+      if (!chequered && trackLen > 0 && Number.isFinite(c.prog)) {
+        return Math.floor(c.prog / trackLen) + 1;
+      }
+      return flagged ? (c.lap || 0) + 1 : (c.lap || 0);
+    };
     const done = (c) => (c.retired ? (c.lap || 0) - 1 : lapsAt(c) - 1);
     // A DSQ can leave only lapped finishers. A runner can win on its pending
     // crossing, so measure the cutoff by the same lapsAt as the order (#10304).
-    const ref = fin.length || run.length ? fin.concat(run) : out.filter((c) => !c.dsq);
     const winDone = ref.length ? Math.max(...ref.map(lapsAt)) - 1 : 0;
     const cut = Math.floor(0.9 * winDone);
     for (const c of cars) c.classified = !c.dsq && (winDone > 0 ? done(c) >= cut : !c.retired);
