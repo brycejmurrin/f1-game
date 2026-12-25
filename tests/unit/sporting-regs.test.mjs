@@ -261,9 +261,12 @@ function field(n) {
   return { p, rivals, all: [p].concat(rivals) };
 }
 const DT = 0.1;
-function run(w, f, level, seconds) {
+function run(w, f, level, seconds, cautionLevel) {
   const evs = [];
-  for (let t = 0; t < seconds - 1e-9; t += DT) { const e = w.tick(f.p, f.all, level, DT); if (e) evs.push(e); }
+  for (let t = 0; t < seconds - 1e-9; t += DT) {
+    const e = cautionLevel == null ? w.tick(f.p, f.all, level, DT) : w.tick(f.p, f.all, level, DT, cautionLevel);
+    if (e) evs.push(e);
+  }
   return evs;
 }
 
@@ -1007,4 +1010,163 @@ test("#10866 G018: the give-back countdown freezes under a red flag and resumes 
   assert.equal(w.info().owed, 1, "the debt is still owed");
   const evs = run(w, f, 3, 3.5);
   assert.equal(evs.filter((e) => e.type === "penalty").length, 1, "the remaining ~3 s run out after the red flag");
+});
+
+// #14990: RED holds the field at 0.02 vTop, under stricken()'s 0.05 line, so a
+// carried debt was dropped as "cleared" and a pass while braking opened a new one.
+const RED_VTOP = 90;
+const redSlow = (o) => !(o.pitState && o.pitState !== "none") && (o.speed || 0) < RED_VTOP * 0.05;
+function slowField(n) {
+  const f = field(n);
+  f.p.speed = RED_VTOP * 0.4;
+  for (const r of f.rivals) r.speed = RED_VTOP * 0.4;
+  return f;
+}
+
+test("#14990: an SC or VSC pass followed by RED still owes, and settle() charges +10 s", () => {
+  for (const level of [2, 3]) {
+    const w = R.createPassWatch(5, redSlow), f = slowField(1);
+    w.tick(f.p, f.all, level, DT);
+    f.p.prog = 115;
+    assert.equal(w.tick(f.p, f.all, level, DT).type, "warn", "level " + level);
+    run(w, f, level, 1);
+    f.p.speed = RED_VTOP * 0.02;
+    f.rivals[0].speed = RED_VTOP * 0.02;
+    const red = run(w, f, 4, 2);
+    assert.ok(!red.some((e) => e.type === "cleared"), "RED must not forgive the carried place: " + JSON.stringify(red));
+    assert.equal(w.info().owed, 1, "the debt carried into RED is still owed");
+    assert.deepEqual({ ...w.settle() }, { type: "penalty", n: 1, sec: 10 }, "restart charges the kept place");
+  }
+});
+
+test("#14990: passing at RED opens no give-back debt", () => {
+  const w = R.createPassWatch(5, redSlow), f = slowField(1);
+  w.tick(f.p, f.all, 4, DT);
+  f.p.prog = 115;
+  const ev = w.tick(f.p, f.all, 4, DT);
+  assert.equal(ev, null, "a pass while the field brakes for the red is undone by the re-grid");
+  assert.equal(w.info().owed, 0);
+});
+
+test("#14990: under RED a retired, finished or pitting car still drops the carried debt", () => {
+  for (const [label, hit] of [["retired", (o) => { o.retired = true; }], ["finished", (o) => { o.finished = true; }], ["pits", (o) => { o.pitState = "enter"; }]]) {
+    const w = R.createPassWatch(5, redSlow), f = slowField(1);
+    w.tick(f.p, f.all, 3, DT);
+    f.p.prog = 115;
+    assert.equal(w.tick(f.p, f.all, 3, DT).type, "warn", label);
+    hit(f.rivals[0]);
+    const evs = run(w, f, 4, 1);
+    assert.ok(evs.some((e) => e.type === "cleared"), label + ": " + JSON.stringify(evs));
+    assert.equal(w.info().owed, 0, label);
+  }
+});
+
+test("#14990: the yellow give-back countdown freezes under a red flag and resumes after it", () => {
+  const w = R.createYellowWatch(5), f = field(2);
+  w.tick(f.p, f.all, true, DT, 1);
+  f.p.prog = 115;
+  assert.equal(w.tick(f.p, f.all, true, DT, 1).type, "warn");
+  run(w, f, true, 2, 1);
+  const before = w.info().t;
+  assert.deepEqual(run(w, f, false, 15, 4), [], "15 s stopped under RED: no penalty, the cars cannot move");
+  assert.equal(w.info().owed, 1, "the debt is still owed");
+  assert.equal(w.info().t, before, "owedT stays frozen for the whole red");
+  const evs = run(w, f, true, 3.5, 1);
+  assert.equal(evs.filter((e) => e.type === "penalty").length, 1, "the remaining ~3 s run out after the red flag");
+});
+
+test("#14990 game.js: SC then RED charges +10 s at the restart, and a pass at RED opens no debt", async () => {
+  const game = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, apex } = game;
+    apex.headless(true);
+    await game.race("monza", "day", "dry", { laps: 5 });
+    apex.caution(true);
+    const ready = await game.stepUntil(() => G.state === "race" && G.raceT > 15, { maxSteps: 60 * 40 });
+    assert.ok(ready.ok, "the race is running");
+    G.holdCaution(3, "SAFETY CAR");
+    assert.ok((await game.stepUntil(() => apex.caution().level === 3, { maxSteps: 120 })).ok, "the held SC flies");
+    game.step(30);
+    const L = G.track.total;
+    const carsAhead = () => G.cars.filter((c) => c !== G.player && !c.retired && !c.finished && c.prog > G.player.prog).sort((a, b) => a.prog - b.prog);
+    const room = await game.stepUntil(() => { const [a, b] = carsAhead(); return !!b && b.prog - a.prog > 8; }, { maxSteps: 60 * 30 });
+    assert.ok(room.ok, "the next two cars ahead are more than 8 m apart");
+    const [t, t2] = carsAhead();
+    const delta = Math.min(10, (t2.prog - t.prog) / 2);
+    apex.jump(((t.s + delta) % L) / L, t.speed, t.x);
+    G.player.lap = t.lap; G.player.prog = t.prog + delta;
+    game.step(1);
+    assert.equal(apex.caution().owed, 1, "the SC pass is owed");
+    G.applyCaution({ level: 4, cause: "test" });
+    assert.ok((await game.stepUntil(() => apex.caution().level === 4, { maxSteps: 120 })).ok, "the red flies");
+    // Keep the stolen place: under RED the rival can still roll past a stopped player,
+    // which is a real give-back and would hide the settle() charge.
+    const holdAhead = () => { G.player.prog = t.prog + delta; G.player.lap = t.lap; };
+    for (let i = 0; i < 120; i++) { holdAhead(); game.step(1); }
+    assert.equal(apex.caution().owed, 1, "RED does not clear the carried SC debt");
+    let restartOk = false;
+    for (let i = 0; i < 60 * 20 && G.state !== "count"; i++) { holdAhead(); game.step(1); }
+    restartOk = G.state === "count";
+    assert.ok(restartOk, "the red-flag restart begins");
+    assert.equal(G.player.penalty, 10, "settle() charges the kept place at the restart");
+  } finally { game.close(); }
+});
+
+test("#14990 game.js: a pass at RED opens no give-back debt", async () => {
+  const game = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, apex } = game;
+    apex.headless(true);
+    await game.race("monza", "day", "dry", { laps: 5 });
+    apex.caution(true);
+    const ready = await game.stepUntil(() => G.state === "race" && G.raceT > 15, { maxSteps: 60 * 40 });
+    assert.ok(ready.ok, "the race is running");
+    G.applyCaution({ level: 4, cause: "test" });
+    assert.ok((await game.stepUntil(() => apex.caution().level === 4, { maxSteps: 120 })).ok, "the red flies");
+    game.step(30);
+    const L = G.track.total;
+    const carsAhead = () => G.cars.filter((c) => c !== G.player && !c.retired && !c.finished && c.prog > G.player.prog).sort((a, b) => a.prog - b.prog);
+    const room = await game.stepUntil(() => { const [a, b] = carsAhead(); return !!b && b.prog - a.prog > 8; }, { maxSteps: 60 * 30 });
+    assert.ok(room.ok, "the next two cars ahead are more than 8 m apart");
+    const [t, t2] = carsAhead();
+    const delta = Math.min(10, (t2.prog - t.prog) / 2);
+    const since = (game.sandbox.Log.records().slice(-1)[0] || { id: 0 }).id;
+    apex.jump(((t.s + delta) % L) / L, t.speed, t.x);
+    G.player.lap = t.lap; G.player.prog = t.prog + delta;
+    game.step(90);
+    const logs = game.sandbox.Log.records({ ns: "game", since }).filter((r) => /Caution pass (warn|cleared)/.test(r.msg));
+    assert.equal(logs.length, 0, "no give-back card for a pass the re-grid reverses: " + JSON.stringify(logs));
+    assert.equal(apex.caution().owed, 0, "passing at RED opens no debt");
+  } finally { game.close(); }
+});
+
+test("#14990 game.js: retiring with a yellow-flag place owed clears the debt and HUD chip", async () => {
+  const game = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, apex } = game;
+    apex.headless(true);
+    await game.race("monza", "day", "dry", { laps: 5 });
+    apex.caution(true);
+    const ready = await game.stepUntil(() => G.state === "race" && G.raceT > 15, { maxSteps: 60 * 40 });
+    assert.ok(ready.ok, "the race is running");
+    const p = G.player, L = G.track.total, [passed, ...rest] = G.cars.filter((c) => c !== p);
+    for (const c of rest) apex.retire(G.cars.indexOf(c));
+    passed.dnfAt = null;
+    let gap = 30;
+    const hold = () => {
+      Object.assign(passed, { prog: p.prog + gap, lap: p.lap, speed: 50 });
+      Object.assign(p, { speed: 50, rescueT: 0, offT: 0, offroad: false });
+    };
+    const step = (n) => { for (let i = 0; i < n; i++) { hold(); game.step(1); } };
+    G.applyCaution({ level: 1, sector: -1, replay: true });
+    step(5);
+    gap = -200;
+    step(5);
+    assert.equal(apex.caution().owed, 1, "the yellow place is owed");
+    apex.retire(null);
+    game.step(5);
+    assert.equal(G.player.retired, true);
+    assert.equal(apex.caution().owed, 0, "retirement clears the yellow debt the HUD chip reads");
+    assert.equal(apex.caution().owedT, 0);
+  } finally { game.close(); }
 });
