@@ -23,6 +23,10 @@ Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json` (same file, values gro
 `(tree) eagerCodeBytes` 4094861 → **4095617** (+756). Deliberate raise past the absorb: bottom-strip occupancy sync and unit harness.
 `js/ui/hud.js codeLines` fragment +1 / `lines` +1: `dep.HudLayout?.syncBottomStrip?.()` only when pit WORK/END hidden state changes (#15082 orchestrator ack).
 Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json`.
+## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
+
+`(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
+Fragment: `ratchets.d/cursor--photo-studio-storage-14979-0c8c.json`.
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
