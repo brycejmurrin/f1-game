@@ -17,7 +17,7 @@ const F1API = (function () {
   // Between Jan 1 and the opener, the standings endpoints return an empty
   // list (js/data/standings.js falls back to last season), and next year's
   // calendar may not be published yet: /2027.json answered `total: "0"` on
-  // 2026-11-10 (js/data/schedule.js falls back to last season too).
+  // 2026-11-10 (schedule() then asks OpenF1; js/data/schedule.js falls back to last season).
   const season = () => String(new Date().getFullYear());
   // A caller's `year` as the URL segment. NaN/undefined/"" used to become "0"
   // through `year | 0` and /0.json was cached as a historic season (#10223 D3):
@@ -106,15 +106,18 @@ const F1API = (function () {
     return out;
   }
 
-  // `year` (optional) asks for another season — the Schedule tab shows last
-  // season while next year's calendar is unpublished. An EMPTY answer is not
+  // `year` (optional) asks for another season — the Schedule tab shows last season
+  // when neither Jolpica nor OpenF1 has this year's calendar. An EMPTY answer is not
   // kept for TTL_SCHEDULE (24 h): it is the one answer that changes the day
   // the calendar is published, so it is dropped from the cache and asked again.
   function schedule(year) {
     const y = seasonOf(year);
     const path = "/" + y + ".json";
     return jolpicaRows(path, y < season() ? TTL_HISTORIC : TTL_SCHEDULE, jRaces).then(function (page) {
-      if (!page.rows.length) forget(JOLPICA + path + "?limit=" + JOLPICA_LIMIT);
+      if (!page.rows.length) {
+        forget(JOLPICA + path + "?limit=" + JOLPICA_LIMIT);
+        return openf1Schedule(y);
+      }
       return page.rows.map(function (r) {
         const c = (r && r.Circuit) || {};
         const loc = c.Location || {};
@@ -132,6 +135,60 @@ const F1API = (function () {
           sessions: scheduleSessions(r)
         };
       });
+    });
+  }
+
+  // OpenF1 lists a season months before Jolpica does (2027: 25 meetings and every session on
+  // 2026-12-25, Jolpica total "0"). circuit_key -> Jolpica circuitId, so a calendar export keeps
+  // the same event UIDs (js/data/ics.js) once Jolpica takes over.
+  const OPENF1_CIRCUIT_ID = Object.freeze({
+    2: "silverstone", 4: "hungaroring", 7: "spa", 9: "americas", 10: "albert_park", 12: "sepang", 14: "interlagos",
+    15: "catalunya", 19: "red_bull_ring", 22: "monaco", 23: "villeneuve", 39: "monza", 46: "suzuka", 49: "shanghai",
+    55: "zandvoort", 59: "istanbul", 61: "marina_bay", 63: "bahrain", 65: "rodriguez", 70: "yas_marina", 144: "baku",
+    147: "portimao", 149: "jeddah", 150: "losail", 151: "miami", 152: "vegas", 153: "madring"
+  });
+  const OPENF1_SESSION = Object.freeze({
+    "practice 1": "fp1", "practice 2": "fp2", "practice 3": "fp3", "sprint qualifying": "sq",
+    "sprint shootout": "sq", "sprint": "s", "qualifying": "q", "race": "r"
+  });
+
+  // schedule()'s rows from OpenF1, for a year Jolpica has not published. A round is a meeting
+  // whose Race still stands: testing has no Race, a cancelled round's is flagged. A failed read
+  // is "no calendar" ([]), so the tab still falls back to last season.
+  function openf1Schedule(y) {
+    const url = OPENF1 + "/sessions?year=" + encodeURIComponent(y);
+    return Promise.all([meetings(y), request(url, y < season() ? TTL_HISTORIC : TTL_SCHEDULE)]).then(function (got) {
+      const names = {}, rounds = {};
+      got[0].forEach(function (m) { names[m.meetingKey] = m.name; });
+      arr(got[1]).forEach(function (s) {
+        const key = s && OPENF1_SESSION[String(s.session_name).toLowerCase()];
+        const ms = Date.parse(s && s.date_start);
+        // meetings() has already dropped the cancelled ones.
+        if (!key || !isFinite(ms) || s.is_cancelled === true || !(s.meeting_key in names)) return;
+        const iso = new Date(ms).toISOString();
+        const r = rounds[s.meeting_key] || (rounds[s.meeting_key] = { row: s, sessions: {} });
+        r.sessions[key] = { date: iso.slice(0, 10), time: iso.slice(11, 19) + "Z" };
+      });
+      const rows = Object.keys(rounds).filter(function (k) { return rounds[k].sessions.r; }).map(function (k) {
+        const s = rounds[k].row, sessions = rounds[k].sessions;
+        const circuit = str(s.circuit_short_name), country = str(s.country_name), town = str(s.location);
+        return {
+          season: num(y), round: null,
+          circuitId: OPENF1_CIRCUIT_ID[s.circuit_key] || null,
+          name: names[k], circuit,
+          // "Montreal · Montréal, Canada": a town that repeats the venue or the country adds nothing.
+          locality: town && [circuit, country].some(function (n) { return n && !town.localeCompare(n, "en", { sensitivity: "base" }); }) ? null : town,
+          country, date: sessions.r.date, time: sessions.r.time,
+          hasSprint: !!(sessions.s || sessions.sq), sessions, source: "openf1"
+        };
+      }).sort(function (a, b) { return Date.parse(a.date + "T" + a.time) - Date.parse(b.date + "T" + b.time); });
+      rows.forEach(function (r, i) { r.round = i + 1; });
+      // As schedule(): an empty calendar changes the day it is published, so neither list is kept.
+      if (!rows.length) { forget(url); forget(OPENF1 + "/meetings?year=" + encodeURIComponent(y)); }
+      return rows;
+    }).catch(function (err) {
+      Log.warn("data", "OpenF1 calendar " + y + " unavailable", err);
+      return [];
     });
   }
 
