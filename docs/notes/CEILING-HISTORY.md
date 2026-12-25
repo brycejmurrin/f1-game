@@ -6,6 +6,11 @@
 `(tree) eagerCodeBytes` 4096558 → **4096648** (+90). Deliberate raise past the absorb: same select-screen durability and favourites fix.
 `(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `InputGhost` typeof guard in `retrySave`.
 Fragment: `ratchets.d/cursor--issue-14986-fav-input-ghost-253f.json`.
+## 2026-12-25 — PR #<n> (cursor/garage-storage-14983-5e97): #14983 garage storage: session livery pick, setup-trial recover guard, custom livery read sanitiser
+
+`(tree) eagerCodeBytes` 4096558 → **4096871** (+313). Deliberate raise past the absorb: `saveLiveryId` session write path, `getCustomLiveries` read sanitiser, and setup-trial recover key guard (#14983).
+`(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `SettingsExport._core.cleanLivery` typeof guard on the custom-liveries read path (#14983).
+Fragment: `ratchets.d/cursor--garage-storage-14983-5e97.json`.
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
