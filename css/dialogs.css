@@ -13,11 +13,11 @@
    --hud-scale the dock takes, so the slider's drag visibly resizes it —
    every real cluster is hidden while this .dim sheet is open (css/hud.css's
    measured overlap rule, deliberately untouched), and from the title there
-   is no HUD at all: the slider had zero feedback. Inside the sheet's own
-   --ui-scale zoom the multiplication is constant during a HUD drag, so the
-   relative change reads true. pointer-events none: it is not a control. */
+   is no HUD at all: the slider had zero feedback. The sheet's own zoom
+   (--sheet-scale / --ui-scale on .sheet) would otherwise stack on top, so
+   divide it out: the preview tracks in-race HUD SIZE, not UI SIZE. */
 #pm-hud-sample {
-  zoom: var(--hud-scale);
+  zoom: calc(var(--hud-scale) / var(--sheet-scale, var(--ui-scale)));
   align-self: start;
   pointer-events: none;
   margin-top: calc(var(--gap) * 0.5);
@@ -55,6 +55,7 @@
   font-size: calc(var(--fs-micro) / var(--hud-scale));
   letter-spacing: var(--ls-4); color: var(--dim);
 }
+body.desktop #pm-hud-sample::after { content: none; }
 #results     { --sheet-w: 760px; --fit-at: 300px; }
 #standings   { --sheet-w: 760px; --fit-at: 300px; }
 @media (min-width: 1680px) {

@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/desktop-settings-14957-738b): #14957 desktop settings rows (keyboard LATCH, UPSCALE MAX, HUD sample)
+
+`(tree) eagerCodeBytes` 4096947 → **4097613** (+666). Deliberate raise past the absorb: `setThrottleLatch` maps desktop drivers to keyboard gas TOGGLE holdMode (#14957).
+Fragment: `ratchets.d/cursor--desktop-settings-14957-738b.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
