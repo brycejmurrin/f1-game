@@ -1422,6 +1422,50 @@ test("career settlement displays final sponsor target, MET/MISSED and reason wit
   assert.deepEqual(build(null), build(undefined), "legacy and absent verdict keep the existing debrief");
 });
 
+// #14940: the money rows must add up to the balance change the player sees.
+test("career settlement prints the brief stake and the wages actually taken (#14940)", () => {
+  const { cars } = tiedSeason();
+  const build = (st) => {
+    const h = bootResults({ season: null, cars, seasonMode: false });
+    h.G.careerSettlement = { pos: 1, pts: 25, money: 500, rep: 50, sponsorPay: 0, ...st };
+    h.api.buildResults(cars.slice());
+    const box = h.els.resultsTable.children.find(e => e.classList.contains("res-settle"));
+    return box.children.map(row => row.children.map(cell => cell.textContent).join(" | "));
+  };
+  assert.ok(build({ obj: { done: true }, stake: 50, stakeNet: 50 }).includes("Stake won | +50 cr"));
+  assert.ok(build({ obj: { done: false }, stake: 50, stakeNet: -50 }).includes("Stake lost | \u221250 cr"));
+  assert.equal(build({ obj: { done: false }, stake: 50, stakeNet: 0 }).some(t => t.startsWith("Stake")), false, "freeMoney took nothing");
+  assert.equal(build({}).some(t => t.startsWith("Stake")), false, "no stake, no row");
+  assert.ok(build({ wages: 33, wagesPaid: 10 }).includes("Driver wages | \u221210 cr"), "the floor forgave the rest");
+  assert.ok(build({ wages: 33 }).includes("Driver wages | \u221233 cr"), "a settlement from before wagesPaid");
+  assert.equal(build({ wages: 33, wagesPaid: 0 }).some(t => t.startsWith("Driver wages")), false);
+});
+
+test("a career round whose save was refused says so, with the reason and the raced round (#14940)", () => {
+  const build = (status, inCareer = true) => {
+    const { season, cars } = tiedSeason();
+    const h = bootResults({ season, cars, globals: {
+      Career: { objectiveLabel: () => "", OBJ_BONUS: 0, inCareer: () => inCareer, saveStatus: () => status } } });
+    const round = season.round;
+    h.api.buildResults(cars.slice());
+    const box = h.els.resultsTable.children.find(e => e.classList.contains("res-settle"));
+    const labels = h.els.resultsTable.children.filter(e => e.classList.contains("sel-label")).map(e => e.textContent);
+    return { box, labels, title: h.els.resultsTitle.textContent, round, text: box ? box.children.map(e => e.textContent).join(" | ") : "" };
+  };
+  const refused = build({ ok: false, durable: false, reason: "conflict" });
+  assert.ok(refused.box, "the notice is shown");
+  assert.ok(refused.text.startsWith("ROUND " + (refused.round + 1) + " NOT SAVED | This career changed in another tab. No points or credits"), refused.text);
+  assert.ok(refused.title.startsWith("ROUND " + (refused.round + 1) + " "), "the rolled-back season still names the raced round: " + refused.title);
+  assert.equal(refused.box.getAttribute("data-say"), "", "spoken with the sheet");
+  assert.ok(build({ ok: false, reason: "newer-version" }).text.includes("This career could not be saved."));
+  assert.ok(build({ ok: false, reason: "writer-elsewhere" }).text.includes("Another tab or window is saving"));
+  assert.ok(refused.labels.includes("DRIVERS — THIS ROUND NOT COUNTED"), "the standings below exclude this race: " + refused.labels);
+  const saved = build({ ok: true, durable: true, reason: null });
+  assert.equal(saved.box, undefined, "no settlement and a healthy save: no notice");
+  assert.ok(saved.title.startsWith("ROUND " + saved.round + " "));
+  assert.equal(build({ ok: false, reason: "conflict" }, false).box, undefined, "a standalone season is never a refused career round");
+});
+
 // UI hunt 3: the earnings card was a role=status region built already filled,
 // which screen readers do not announce. It is spoken once per result instead.
 test("the round's earnings are spoken once per result, as words, and a rebuild stays quiet", () => {
