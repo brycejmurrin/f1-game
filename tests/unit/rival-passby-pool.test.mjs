@@ -507,6 +507,31 @@ test("parked, TRACKSIDE to a following camera drops the pass", () => {
   assert.equal(r.pass().on, false);
 });
 
+test("PIT WALL rides behind the car: no pass while driving, stopping or pulling away", () => {
+  const r = bootPlayer();
+  r.A.setCameraMix("pitwall");
+  for (const step of [STEP, 0, STEP]) for (let i = 0; i < 20; i++) {
+    r.me.speed = step * 60;
+    const x = r.me.px + step;
+    eye(r.basis, x - 8, 9);
+    r.frame(x);
+    assert.equal(r.pass().on, false);
+  }
+  assert.equal(r.made(), 0);
+});
+
+test("a reset and a cut on the same call: the parked car under a following camera is left alone", () => {
+  const r = bootPlayer();
+  r.A.setCameraMix("trackside");
+  eye(r.basis, 0, 12);
+  for (let x = -40; x < 0; x += STEP) r.frame(x);
+  assert.equal(r.pass().on, true);
+  r.A.setCameraMix("heli");
+  eye(r.basis, 480, 15);
+  for (let i = 0; i < 4; i++) r.frame(500);
+  assert.equal(r.pass().on, false);
+});
+
 test("samples landing mid-pass: the new core joins the pass, and a tune change keeps its Doppler", async () => {
   const r = bootPlayer();
   eye(r.basis, 0, 12);

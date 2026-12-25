@@ -514,7 +514,7 @@ var RivalAudio = (() => {
 
   // ── YOUR car past a fixed camera (#15053) ──
   // Distance gain, Doppler and pan of the player's engine for an eye that stands
-  // still in the world (TRACKSIDE, PIT WALL, a fixed TV or replay post);
+  // still in the world (TRACKSIDE, a fixed TV or replay post);
   // applyPlayerPass() plays it. Whether the eye is fixed is MEASURED,
   // not read off the camera id: a TV director or a replay cuts between fixed and
   // following shots under one id. A following eye moves with the car.
@@ -548,7 +548,7 @@ var RivalAudio = (() => {
     if (drawn) { q.ex = basis.x; q.ez = basis.z; q.fx = basis.fwdX; q.fz = basis.fwdZ; q.dx = x; q.dz = z; }
     // One call is held across a cut or a seek: the next one knows the new eye
     // and the car's direction, and snaps to both together.
-    if (first || moved > PASS_JUMP) { q.jump = true; if (first) q.eyeJump = true; return; }
+    if (first || moved > PASS_JUMP) { q.jump = true; if (first || eye >= 1) q.eyeJump = true; return; }
     if (span < PASS_PARKED && eye < 1) {   // parked: only the camera id can say
       const h = H();
       if (!pass.on || q.eyeJump) pass.on = !!(h && h.fixedCam && h.fixedCam());

@@ -2089,7 +2089,7 @@ var GameAudio = (function () {
   // Unknown ids read as chase — the neutral mix.
   function setCameraMix(id) {
     camKind = CAM_KIND[id] || "chase";
-    camMix = CAM_MIX[camKind]; camFixed = id === "trackside" || id === "pitwall";   // settles a PARKED car only: RivalAudio measures the rest
+    camMix = CAM_MIX[camKind]; camFixed = id === "trackside";   // settles a PARKED car only: RivalAudio measures the rest
     applyVenue();
     return camKind;
   }
