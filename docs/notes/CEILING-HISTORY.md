@@ -4905,9 +4905,3 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `js/agent/apex.js lines` 2378 → **2383** (+5). Same hook seam for #14037 member 3.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
-
-## 2026-12-25 — PR (cursor/aero-drill-guide-14905): #14905 Monza Aero cue-following gold VM test
-
-`(tree) assertPins` 8933 → **8934** (+1). Deliberate raise past the absorb: #14905 adds one behaviour pin in `drill-aero-golden-vm.test.mjs` for a cue-following driver that must reach gold.
-`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: same test file.
-Fragment: `ratchets.d/cursor--aero-drill-guide-14905.json`.

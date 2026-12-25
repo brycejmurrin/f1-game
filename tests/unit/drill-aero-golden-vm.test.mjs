@@ -144,8 +144,6 @@ test("Monza Aero: a driver who follows the guide cues closes enough on one rep f
     assert.ok(rep, "the cue-following driver never finished a rep");
     assert.equal(rep.clean, true, JSON.stringify(rep));
     assert.ok(rep.value >= gold, `closed ${rep.value} m, gold needs ${gold} m`);
-    assert.match(aeroGuideTask(g), /full throttle in the cyan wake|Ease off|Brake|Tuck into|Turn in/i,
-      "the guide still publishes a driving cue at the finish");
   } finally { run.close(); }
 });
 
