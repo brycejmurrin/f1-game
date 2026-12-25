@@ -10,6 +10,7 @@
  *      relaxation pass; they take the once-per-pair-per-step firstPairFx gate, as the unoriented path.
  * #9202 row 6 (Gardener #9195) — characterization pins: the gate decisions at PACE 1 and 1.5, a hair
  *      either side of each edge, held through the move of paceSev onto G.pace.k.
+ * #14892 member 3 — the severity an ANGLED hit hands the crash simulation (js/physics/collide.js).
  * Run: node --test tests/unit/contact-side-effects-6743.test.mjs
  */
 import { test } from "node:test";
@@ -25,11 +26,11 @@ import { ROOT } from "../helpers/root.mjs";
 const DT = 1 / 60;
 
 function solver() {
-  const calls = { carImpact: {}, notifyCar: {} };   // per pair key "ab"
+  const calls = { carImpact: {}, notifyCar: {}, closing: [] };   // per pair key "ab"; closing: every notifyCar severity
   const bump = (m, a, b) => { const k = a.id + b.id; m[k] = (m[k] || 0) + 1; };
   const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap,
     Log: { info() {}, enabled: () => false }, Tracks: { wallAt: () => 100 },
-    IncidentSim: { owns: () => false, notifyCar(a, b) { bump(calls.notifyCar, a, b); } },
+    IncidentSim: { owns: () => false, notifyCar(a, b, closing) { bump(calls.notifyCar, a, b); calls.closing.push(closing); } },
     DebrisWorld: { active: () => true, carImpact(a, b) { bump(calls.carImpact, a, b); } } });
   for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
     vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
@@ -91,6 +92,26 @@ test("P8: a pass that only depenetrates does not spend the hooks' slot: a later 
   assert.equal(calls.notifyCar.pq, 1, `incidentSim.notifyCar for p-q: ${JSON.stringify(calls.notifyCar)}`);
   assert.equal(calls.carImpact.pq, 1, `DebrisWorld.carImpact for p-q: ${JSON.stringify(calls.carImpact)}`);
 });
+
+// ── #14892 member 3 ─────────────────────────────────────────────────────────
+for (const [speed, yaw] of [[50, 0.5], [35, 0.5], [50, 0.9]]) {
+  test(`#14892: a hit at ${yaw} rad and ${speed} m/s hands the incident sim its closing speed`, () => {
+    const { s, calls } = solver();
+    const cars = [
+      { id: "p", human: true, isPlayer: true, yawVis: yaw, prog: 100, s: 100, x: 0, speed, vLat: 0, yawRateCur: 0, kTurn: 0 },
+      { id: "q", human: false, yawVis: 0, prog: 103.5, s: 103.5, x: 1.2, speed: 20, vLat: 0, kTurn: 0 },
+    ];
+    s.resolveCollisions([], DT);
+    const ct = s.pairContact(cars[0], cars[1]);
+    assert.ok(ct && ct.oriented, "the contact must take the oriented path");
+    // The relative velocity along the contact normal, from the inputs: neither car is rotating.
+    const closing = Math.abs((speed * Math.cos(yaw) - 20) * ct.nx + speed * Math.sin(yaw) * ct.ny);
+    assert.ok(closing > 5, `the cars must be closing: ${closing}`);
+    s.resolveCollisions(cars, DT);
+    assert.equal(calls.closing.length, 1);
+    assert.ok(Math.abs(calls.closing[0] - closing) < 1e-6, `sent ${calls.closing[0]}, closing at ${closing}`);
+  });
+}
 
 // ── P7 ──────────────────────────────────────────────────────────────────────
 // G mirrors the live façade: PACE and pace.k = max(PACE, 0.05) (js/race/pace-math.js).
