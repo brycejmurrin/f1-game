@@ -1135,6 +1135,18 @@ A VSC or Safety Car that race control is about to withdraw announces that
 message while the flag is still showing (B5.12.4, B5.13.6; the storm path keeps
 its own "STORM EASING — SAFETY CAR IN THIS LAP"). Passing stays on the caution
 watch until the level actually falls, so the message is not the green.
+The lead is `END_LEAD_S` (15 s). A picture that clears inside the last 15 s of
+the minimum hold (6 s VSC, 45 s safety car) is called at once and the flag
+drops when the hold ends; one that clears after the hold is called at once and
+the flag drops 15 s later, so the restart above always runs. The hard cap
+(90 s) is called 15 s ahead and drops on its own clock. A VSC already called
+"ENDING" that steps up to a safety car (debris, a storm, a scripted flag)
+drops the call: the safety car makes its own.
+
+**Overtake after a red flag** returns at the leader's first crossing after the
+standing restart. `redFlagRestart` hands `RaceControl.rewound(lap)` the lap the
+leader is gridded on, so a leader that crossed the line while slowing for the
+red does not wait an extra lap.
 
 ### Car-to-car contact: what a touch costs
 
