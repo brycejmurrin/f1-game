@@ -5,6 +5,12 @@
 `js/audio/engine.js lines` 2670 → **2671** (+1). Deliberate raise past the absorb: full-pack `decelTarget` clip and replay `otOn` (#14969).
 `(tree) eagerCodeBytes` 4096947 → **4096973** (+26). Deliberate raise past the absorb: `ErsLayer` Overtake deploy liveness and harvest headroom (#14969).
 Fragment: `ratchets.d/cursor--ers-audio-14969-c0c9.json`.
+## 2026-12-25 — PR #<n> (cursor/energy-aero-madrid-14973-ea6e): comment/docs sync and Madrid AERO_ZONE_TURNS (#14973)
+
+`js/agent/agentview.js lines` 2388 → **2401** (+13). Deliberate raise past the absorb: `ersTradeoffText()` builds objective ERS copy from `PhysicsConsts` (#14973 R19).
+`js/game.js lines` 9818 → **9819** (+1). Deliberate raise past the absorb: active-aero comment correction only (#14973 R18).
+`(tree) eagerCodeBytes` 4096947 → **4096970** (+23). Deliberate raise past the absorb: the agentview helper and comment edits on eager scripts (#14973).
+Fragment: `ratchets.d/cursor--energy-aero-madrid-14973-ea6e.json`.
 ## 2026-12-25 — PR #<n> (cursor/give-back-red-retire-14990): RED give-back freeze, no new debt at red, and retired yellow-watch tick (#14990)
 
 `(tree) eagerCodeBytes` 4096947 → **4097164** (+217). Deliberate raise past the absorb: pass-watch RED freeze, no new debt at level 4, and the yellow-watch caution-level argument (#14990).

@@ -5,8 +5,9 @@
    discs do all the braking and the harvest is clipped. The widget splits the car's measured deceleration into motor
    and friction (brakeSplit below, display-only, #6550 addition 3a) and counts the distance to the marker.
    SCORE: stop accuracy in % (100 on the marker, 0 at SPAN_M or more off it; higher is better). Harvest is SHOWN
-   (Apex MJ gained, seconds clipped at a full store, the motor's share), never scored: pedal-dependent harvest (#6550
-   3b) is not approved, so the harvest rate is the same whatever the pedal and scoring it would teach nothing.
+   (Apex MJ gained, seconds clipped at a full store, the motor's share), never scored: the live physics harvest
+   scales with brake pedal (#7922 m3), but this drill's score is stop accuracy only — varying harvest by pedal
+   would not teach that.
    Clean = a firm brake to the stop, not past the overrun gate. Medal tiers come from VM rollouts
    (tests/data/learn-drill-refs.json "harvest", tests/unit/drill-harvest-vm.test.mjs).
    THE ARC NEVER REACHES THE DRIVER: sample(), score() and the widget read the player's speed, arc position, energy,
@@ -27,7 +28,7 @@ const HarvestDrill = (function () {
   // BRAKE BLEND, DISPLAY ONLY (#6550 addition 3a): how a deceleration (std m/s²) would split between the MGU-K and the
   // discs. The motor takes the first slice, up to REGEN_DECEL_CAP faded by PaceMath.regenSpeedAt (the physics' own
   // fade), and none once the store is full; the discs take the rest, so motor + friction === decel exactly. No force
-  // reads it: the harvest stays game.js's fixed brake rate (pedal-dependent harvest, #6550 3b, is not approved).
+  // reads it: the widget shows game.js's live harvest (pedal-scaled for the player; display-only here).
   const REGEN_DECEL_CAP = 4;   // std m/s² (~0.4 g): the readout's motor ceiling, a label like ES_MJ, not a power model
   function brakeSplit(decel, vs, energy) {
     const d = Math.max(0, decel || 0);
