@@ -122,7 +122,7 @@ export function careerStub(opts = {}) {
       return true;
     },
     budget: () => (opts.budget != null ? opts.budget : 1170),
-    freeMoney: () => false,
+    freeMoney: () => false, partsCount: () => ({ owned: 27, total: 224 }),
     marketValue: () => 40, driverStandings: () => [], offerBar: (t) => 92 - t * 18,
     // The season-target rungs. Mirrors js/career/career.js AMBITION — the setup
     // form and the offers sheet both build their picker straight off it, so a
@@ -193,5 +193,5 @@ export const hubCareer = () => ({
 export const hubState = (over = {}) => ({
   money: 800, rep: 40, round: 2, rounds: 24, sponsor: null,
   facility: 0, facilityCost: 1200, facilityDiscount: 0,
-  budgetCost: 900, budgetLvl: 0, budget: 1170, dnfs: 0, hire: null, offers: 0, ...over,
+  budgetCost: 900, budgetLvl: 0, budget: 1170, budgetNext: 1346, dnfs: 0, hire: null, offers: 0, ...over,
 });

@@ -4,7 +4,8 @@
 /* Every one of these is `.screen > .sheet`. --sheet-w is the width cap;
    --fit-at (where set) inherits onto the inner .sheet so classifyFit can
    shrink the sheet at 200% UI size. Landscape is a viewport fact. */
-#pausemenu   { --sheet-w: 420px; --fit-at: 260px; }
+/* --pause-cap is the default (grid) layout's tier base; CARD WIDTH multiplies it. */
+#pausemenu   { --pause-cap: 420px; --sheet-w: var(--pause-cap); --fit-at: 260px; }
 /* Cap lives in css/settings.css (1020, zoom-safe). Keep a fallback here for
    the brief window before settings.css applies. */
 #pmsettings  { --sheet-w: 1020px; }
@@ -58,7 +59,7 @@
 #standings   { --sheet-w: 760px; --fit-at: 300px; }
 @media (min-width: 1680px) {
   #results, #standings { --sheet-w: min(var(--menu-fit-sheet), calc(100vw - 80px)); }
-  #pausemenu { --sheet-w: min(var(--menu-fit-pause), calc(100vw - 48px)); }
+  #pausemenu { --pause-cap: min(var(--menu-fit-pause), calc(100vw - 48px)); }
 }
 @media (min-width: 2400px) {
   #results, #standings { --sheet-w: min(var(--menu-fit-sheet-wide), calc(100vw - 96px)); }
@@ -459,9 +460,10 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
    still wins on a short screen. COMPACT layout scales its own chip floor. */
 :root[data-look-pause-btn] #pausemenu .sheet .sheet-body.stack > button { min-height: calc(var(--tap-0) * var(--look-pause-btn)); }
 :root[data-look-pause-btn][data-pause-layout="compact"] #pausemenu .sheet .sheet-body.stack > button { min-height: calc(var(--chip-h) * var(--look-pause-btn)); }
-/* CARD WIDTH scales whichever cap the layout picked (420 shipped, WIDE 1020,
-   SIDEBAR 320); .sheet's min(100%, …) still keeps it inside the safe box. */
-:root[data-look-pause-w] #pausemenu { --sheet-w: calc(420px * var(--look-pause-w)); }
+/* CARD WIDTH scales whichever cap the layout picked (the tier's --pause-cap:
+   420, 480 from 1680px, where 420 made 105% and 110% narrower than 100%, #14954;
+   WIDE 1020, SIDEBAR 320); .sheet's min(100%, …) still keeps it inside the safe box. */
+:root[data-look-pause-w] #pausemenu { --sheet-w: calc(var(--pause-cap) * var(--look-pause-w)); }
 :root[data-look-pause-w][data-pause-layout="wide"] #pausemenu { --sheet-w: calc(1020px * var(--look-pause-w)); }
 :root[data-look-pause-w][data-pause-layout="sidebar"] #pausemenu { --sheet-w: calc(320px * var(--look-pause-w)); }
 /* BUTTON GAP: the shipped 0.6 gap × ratio; outranks the compact-density gap. */

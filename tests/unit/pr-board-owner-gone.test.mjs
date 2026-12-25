@@ -395,29 +395,55 @@ test("liveShepherd finds the tagged, non-dead shepherd", () => {
   assert.equal(liveShepherd([SC("session_017Shep0001", "ARCHIVED", { tags: ["apex:task-pr-shepherd"] })]), null);
 });
 
-test("coverage: sentinel, shepherd, owner and foreign cover; the rest are UNCOVERED with a reason", () => {
+test("coverage: sentinel, shepherd, owner and foreign cover; an unlisted owner is its own bucket; the rest are UNCOVERED with a reason", () => {
   const cov = coverage(COV_ROWS, COV_SESSIONS, { sentinel: SENT.id, shepherd: SHEP.id });
   assert.deepEqual(cov.map((c) => [c.number, c.by || c.why]), [
     [12300, "sentinel"], [12239, "shepherd"], [12276, "sentinel"], [12310, "owner"],
-    [12311, "draft ci=failure, owner archived"], [12312, "ready ci=success, owner unlisted"], [12313, "foreign"],
+    [12311, "draft ci=failure, owner archived"], [12312, "unlisted"], [12313, "foreign"],
   ]);
   assert.deepEqual(coverageLines(cov), [
     "UNCOVERED #12311 (draft ci=failure, owner archived) → re-home: WATCH to the sentinel (ready) or REVIEW to the shepherd (green draft), else CONTINUE PR",
-    "UNCOVERED #12312 (ready ci=success, owner unlisted) → re-home: WATCH to the sentinel (ready) or REVIEW to the shepherd (green draft), else CONTINUE PR",
-    "= coverage 7 open: owner 1, sentinel 2, shepherd 1, foreign 1; uncovered 2: #12311 #12312",
+    "OWNER-UNLISTED #12312 (other account or later page; lease none)",
+    "= coverage 7 open: owner 1, sentinel 2, shepherd 1, foreign 1, unlisted 1; uncovered 1: #12311",
   ]);
 });
 
 test("coverage: with no sentinel or shepherd live, their rows are UNCOVERED", () => {
   const cov = coverage(COV_ROWS.slice(0, 3), COV_SESSIONS, {});
   assert.deepEqual(cov.map((c) => c.why), ["ownerless, no live sentinel", "green draft, owner archived, no live shepherd", "ownerless, no live sentinel"]);
-  assert.equal(coverageLines([]).at(-1), "= coverage 0 open: owner 0, sentinel 0, shepherd 0, foreign 0; uncovered 0");
+  assert.equal(coverageLines([]).at(-1), "= coverage 0 open: owner 0, sentinel 0, shepherd 0, foreign 0, unlisted 0; uncovered 0");
 });
 
 test("evaluate marks a needs-orchestrator PR (the sentinel's FORWARD act)", () => {
   const it = (labels) => ({ pr: { number: 1, title: "t", body: "", draft: true, labels, head: { sha: "a".repeat(40), ref: "b" } }, runs: [], checks: [], jobs: [], statuses: [], comments: [] });
   assert.equal(evaluate([it([{ name: "needs-orchestrator" }])]).rows[0].needsOrch, true);
   assert.equal(evaluate([it([])]).rows[0].needsOrch, false);
+});
+
+// #15015 m3: 12 of 14 open PRs printed UNCOVERED on 2026-12-25 because their owners ran on Bryce's other account.
+test("coverage: an unlisted owner is unlisted, not uncovered", () => {
+  const rows = [{ number: 1, draft: false, owner: "cloud:session_017Never0001", ci: "failure", branch: "claude/a", lease: "live" },
+    { number: 2, draft: true, owner: "cloud:session_017Never0002", ci: "in_progress", branch: "claude/b", lease: "lapsed" }];
+  const cov = coverage(rows, COV_SESSIONS, { sentinel: SENT.id, shepherd: SHEP.id });
+  assert.deepEqual(cov, [{ number: 1, by: "unlisted", why: "other account or later page; lease live" }, { number: 2, by: "unlisted", why: "other account or later page; lease lapsed" }]);
+  assert.deepEqual(coverageLines(cov), ["OWNER-UNLISTED #1 (other account or later page; lease live)", "OWNER-UNLISTED #2 (other account or later page; lease lapsed)",
+    "= coverage 2 open: owner 0, sentinel 0, shepherd 0, foreign 0, unlisted 2; uncovered 0"]);
+});
+
+test("coverage: a green draft with an unlisted owner is not the shepherd's", () => {
+  const row = { number: 3, draft: true, owner: "cloud:session_017Never0003", ci: "success", branch: "claude/c", lease: "live" };
+  assert.deepEqual(coverage([row], COV_SESSIONS, { sentinel: SENT.id, shepherd: SHEP.id }).map((c) => c.by), ["unlisted"]);
+  assert.deepEqual(coverage([row], COV_SESSIONS, {}).map((c) => c.by), ["unlisted"], "nor UNCOVERED for want of a shepherd");
+  assert.deepEqual(coverage([{ ...row, owner: "cloud:session_017Gone0001" }], COV_SESSIONS, { shepherd: SHEP.id }).map((c) => c.by), ["shepherd"], "a listed, archived owner still is");
+});
+
+test("ownerless: a landing owner missing from the pages is still true", () => {
+  const row = { number: 4, draft: false, land: true, owner: "landing cloud:session_017Never0004", ci: "success", branch: "claude/d" };
+  const missing = { number: 4, owner: row.owner, session: "session_017Never0004", why: "missing", atLand: false };
+  assert.equal(ownerless(row, missing), true, "the owner's own word `landing` is read before the pages");
+  for (const owner of ["released cloud:session_017Never0004", "none", "-"]) assert.equal(ownerless({ ...row, owner }, { ...missing, owner }), true, owner);
+  assert.equal(ownerless({ ...row, owner: "cloud:session_017Never0004" }, missing), null, "a plain unlisted owner stays unknown");
+  assert.deepEqual(coverage([row], COV_SESSIONS, { sentinel: SENT.id }).map((c) => c.by), ["sentinel"], "so the sentinel takes it (a SUBSCRIBE act)");
 });
 
 test("#15012 R33: --json keeps OWNER-UNKNOWN reachable (stderr), and the fleet pages say where to read it", () => {

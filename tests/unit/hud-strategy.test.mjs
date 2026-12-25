@@ -480,7 +480,7 @@ test("undercut vs the car ahead: positive when fresh tyres beat the gap, negativ
   const base = { hasRival: true, stopLeft: true, gapS: 1.0, lossS: 21, rivalWear: 0.6, rivalLapsLeft: 2.2 };
   const up = P.undercutDelta(base);
   assert.equal(up.laps, 2);
-  assert.equal(up.s, Math.round((0.6 * W * 2 - 1.0) * 10) / 10);
+  assert.equal(up.s, Math.round((0.6 * W * 2 - 1.0 - P.COLD_OUTLAP_S) * 10) / 10);
   assert.ok(up.s > 0, "worn rival, small gap: the undercut works");
   const down = P.undercutDelta({ ...base, gapS: 8, rivalWear: 0.2, rivalLapsLeft: 1 });
   assert.ok(down.s < 0, "fresh rival, big gap: it does not");
@@ -497,6 +497,35 @@ test("undercut is null outside the fight", () => {
   assert.equal(P.undercutDelta({ ...base, gapS: 22 }), null, "outside one pit loss");
   assert.equal(P.undercutDelta({ ...base, gapS: 0 }), null);
   assert.equal(P.undercutDelta(null), null);
+});
+
+test("COLD_OUTLAP_S sits inside the VM cold out-lap lap cost (#14896)", async () => {
+  const { createGame } = await import("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ storage: { tyreWear: "real" } });
+  try {
+    await g.race("monza", "day", "dry", { laps: 10 });
+    const { G } = g;
+    const T = vm.runInContext("TyreModel", g.ctx);
+    const session = T.create({ lapsTarget: 25, track: { def: G.track.def } });
+    session.setLevel("real");
+    const coldM = session.gripMul({ tyreWear: 0.74, tyreTs: T._t.T_BLANKET, speed: 60, human: false, lap: 0 });
+    const quali = vm.runInContext("Quali", g.ctx).create(G);
+    const top = { tierV: 1, skill: 1 };
+    const baseGrip = T.weatherGrip(0, 0);
+    const deficit = quali.carLap(top, G.track, baseGrip * coldM, true) - quali.carLap(top, G.track, baseGrip, true);
+    assert.ok(deficit >= 0.4, `VM cold out-lap costs ~${deficit.toFixed(2)} s on Monza`);
+    assert.ok(P.COLD_OUTLAP_S >= 0.4 && P.COLD_OUTLAP_S <= deficit,
+      `COLD_OUTLAP_S ${P.COLD_OUTLAP_S} s must sit in the VM band up to ${deficit.toFixed(2)} s`);
+  } finally {
+    g.close();
+  }
+});
+
+test("undercut charges the cold out-lap at the rival's later stop exit (#14896)", () => {
+  const d = P.undercutDelta({ hasRival: true, stopLeft: true, gapS: 2.0, lossS: 21, rivalWear: 0.9, rivalLapsLeft: 1 });
+  assert.equal(d.laps, 1);
+  assert.equal(d.s, Math.round((0.9 * W * 1 - 2.0 - P.COLD_OUTLAP_S) * 10) / 10);
+  assert.ok(d.s < 0, "worn rival and a tight gap still lose once the cold out-lap is charged");
 });
 
 test("overcut vs the car behind: positive holds the place, negative loses it", () => {
@@ -519,7 +548,10 @@ test("fmt: signed, one decimal, a true minus, never -0.0", () => {
   assert.equal(P.fmt(-0.4), "\u22120.4 s");
   assert.equal(P.fmt(0), "+0.0 s");
   assert.equal(P.fmt(NaN), "--");
-  assert.equal(P.undercutDelta({ hasRival: true, stopLeft: true, gapS: 1.5, lossS: 21, rivalWear: 0.6, rivalLapsLeft: 1 }).s, 0);
+  assert.equal(
+    P.undercutDelta({ hasRival: true, stopLeft: true, gapS: 1.5, lossS: 21, rivalWear: 0.6, rivalLapsLeft: 1 }).s,
+    Math.round((0.6 * W * 1 - 1.5 - P.COLD_OUTLAP_S) * 10) / 10,
+  );
 });
 
 test("gate: due once per sector key, again after reset", () => {
