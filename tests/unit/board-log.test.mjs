@@ -2,7 +2,7 @@
 // writes nothing. No network: `api` is a stub client holding the #1780 comments.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { main, parseArgs, launchRow, appendToBlock, liveBlock, readbackHasRow, setFleetLine, fetchBoard } from "../../tools/ci/board-log.mjs";
+import { main, parseArgs, launchRow, appendToBlock, liveBlock, readbackHasRow, setFleetLine, fetchBoard, foreignBlockRefusal, orchestratorSeat } from "../../tools/ci/board-log.mjs";
 import { parseOrchestratorBlocks } from "../../tools/ci/lib/roles.mjs";
 // Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
@@ -32,7 +32,7 @@ const stub = (bodies) => {
 };
 const modelsLine = (body) => body.split("\n").find((l) => l.startsWith("models:"));
 const lineAfter = (body, key) => { const ls = body.split("\n"); return ls[ls.findIndex((l) => l.startsWith(key)) + 1]; };
-const run = (s, argv) => { const out = []; const code = main(argv, { api: s.api, log: (l) => out.push(l) }); return { code, out }; };
+const run = (s, argv, env = {}) => { const out = []; const code = main(argv, { api: s.api, log: (l) => out.push(l), env }); return { code, out }; };
 const ARGS = ["--launch", "10556", "--model", "inherited", "--session", "session_01NEW", "--why", "CI tooling"];
 
 test("appends one row to the newest block's models: line and PATCHes only that comment", () => {
@@ -280,4 +280,31 @@ test("m3: a CRLF Board comment round-trips with only the models: line changed (#
   assert.equal(main(ARGS, { api: s.api, log: (l) => out.push(l) }), 0);
   assert.equal(s.patches().length, 1);
   assert.equal(out.at(-1).split(" — ")[0], "= board-log unchanged");
+});
+
+// #15015 m2: a seat with no block of its own appended its launches to the previous seat's block.
+test("--launch refuses another session's block from an orchestrator seat", () => {
+  const bodies = () => [block("session_01B", "2026-12-19T18:00:00Z", "models: #1 sonnet — old (session_01X)")];
+  const seat = (id, o = {}) => ({ APEX_ROLE: "orchestrator", CLAUDE_CODE_REMOTE_SESSION_ID: id, ...o });
+  const s = stub(bodies());
+  for (const argv of [ARGS, [...ARGS, "--dry-run"]]) {
+    const r = run(s, argv, seat("session_01SEAT"));
+    assert.equal(r.code, 1, r.out.join("\n"));
+    assert.ok(r.out.at(-1).startsWith("board-log: the live block on #1780 is session_01B's, not this orchestrator seat's (session_01SEAT): post your block first"), r.out.at(-1));
+  }
+  assert.deepEqual(s.patches(), [], "nothing written into the previous seat's block");
+  for (const own of ["session_01B", "cse_01B"]) {
+    const mine = stub(bodies());
+    assert.equal(run(mine, ARGS, seat(own)).code, 0, `the seat's own block (${own})`);
+    assert.equal(mine.patches().length, 1);
+  }
+  const worker = stub(bodies());
+  assert.equal(run(worker, ARGS, { CLAUDE_CODE_REMOTE_SESSION_ID: "session_01W" }).code, 0, "a non-orchestrator caller writes as before");
+  const child = stub(bodies());
+  assert.equal(run(child, ARGS, seat("session_01W", { CLAUDE_CODE_CHILD_SESSION: "1" })).code, 0, "a child session with APEX_ROLE inherited is no seat");
+  assert.equal(run(stub(bodies()), ARGS, seat("session_01W", { CLAUDE_CODE_CHILD_SESSION: "1", APEX_ORCH_ENV: "env_01abcdef" })).code, 1, "a child launched as an orchestrator is a seat");
+  const fleet = stub(bodies());
+  assert.equal(run(fleet, ["--fleet", "sentinel", "session_01S"], seat("session_01SEAT")).code, 0, "--fleet is the fleet successor's own line");
+  assert.equal(foreignBlockRefusal("session_01B", seat("")), null, "a seat that cannot name itself is not refused");
+  assert.equal(orchestratorSeat({ APEX_ROLE: "worker" }), false);
 });

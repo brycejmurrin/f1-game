@@ -41,3 +41,14 @@ test("driverSummary uses host classification fields for friend results", () => {
   assert.deepEqual(Array.from(driverSummary(guestLocal, "engine")), ["engine"]);
   assert.equal(driverSummary({}).length, 0);
 });
+
+test("driverSummary includes a DSQ line when car.dsq is set (#14894)", () => {
+  const lines = driverSummary({ cuts: 0, penalty: 0, dsq: "one dry compound" });
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0], "DSQ — one dry compound");
+  const mixed = driverSummary({ cuts: 1, penalty: 5, penaltyWhy: "track limits", dsq: "one dry compound" });
+  assert.equal(mixed.length, 3);
+  assert.equal(mixed[0], "Track limits ×1");
+  assert.equal(mixed[1], "+5s — track limits");
+  assert.equal(mixed[2], "DSQ — one dry compound");
+});

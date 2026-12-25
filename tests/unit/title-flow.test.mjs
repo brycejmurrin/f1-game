@@ -228,6 +228,25 @@ test("DAILY and TIME TRIAL both warm the selected circuit under the picker", () 
   assert.equal(daily.log.flyby, 1, "daily warms the already-selected circuit");
 });
 
+test("challengeHooks from TitleFlow are the same today/restoreFreePlay/open consumeGhostHash stages with", async () => {
+  const h = boot();
+  await tick();
+  assert.equal(typeof h.api.challengeHooks, "function");
+  assert.equal(typeof h.ctx.TitleFlow.challengeHooks, "function");
+  const hooks = h.ctx.TitleFlow.challengeHooks();
+  assert.equal(hooks.today, "2026-10-10");
+  assert.equal(typeof hooks.restoreFreePlay, "function");
+  assert.equal(typeof hooks.open, "function");
+  hooks.restoreFreePlay();
+  assert.equal(h.log.restore, 1);
+  h.G.trackIdx = 0;
+  hooks.open();
+  assert.equal(h.log.builds, 1);
+  assert.equal(h.G.els.select.hidden, false);
+  assert.equal(h.api.challengeHooks, h.ctx.TitleFlow.challengeHooks() && h.api.challengeHooks);
+  assert.equal(h.api.challengeHooks().today, hooks.today);
+});
+
 test("a Daily result link stages its class for today and announces the plan the player receives", async () => {
   const today = "2026-10-10";
   for (const [day, cls, expectedMode] of [[today, "open", "open"], [today, "standard", "standard"],
