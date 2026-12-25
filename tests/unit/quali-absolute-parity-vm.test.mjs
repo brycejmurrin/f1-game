@@ -75,14 +75,19 @@ test("an AI qualifying lap spends its Overtake pot, the model credits one, and l
     await g.race("monza", "day", "dry", { laps: 3 });
     assert.ok(lap() < lap(false) - 0.2, `the dry modelled lap spends the pot: ${lap().toFixed(3)} against ${lap(false).toFixed(3)} without`);
     const ai = car(), step = g.step;
-    let granted = 0, left = Infinity;
+    let granted = 0, left = Infinity, slowed = false, kept = Infinity;
     g.step = (...a) => {
       const r = step.apply(g, a), p = G.player;
-      if (p && p.lap === 1) { granted = Math.max(granted, p.otE); left = Math.min(left, p.otE); }
+      if (p && p.lap === 1) {
+        granted = Math.max(granted, p.otE); left = Math.min(left, p.otE);
+        slowed = slowed || p.speed < g.sandbox.Quali.OT_FIRE_V * G.vTop();
+        if (!slowed) kept = Math.min(kept, p.otE);
+      }
       return r;
     };
     try { await flyingLap(g, "monza", ai); } finally { g.step = step; }
     assert.ok(granted > 0.12, "the flying lap began with the full pot, got " + granted);
+    assert.equal(kept, granted, "none of it goes on the start straight: it waits for the first corner");
     assert.equal(left, 0, "the AI spent all of it before the line");
   } finally { g.close(); }
 });

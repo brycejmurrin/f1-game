@@ -5250,7 +5250,7 @@ function updateCar(c, dt, ranked) {
                           _aiOtFire.blockerVmax = blocker ? paceVmax(blocker) : (ahead ? paceVmax(ahead) : 0),
                           _aiOtFire.ourVmax = S.pvA, _aiOtFire.ourPace = scriptPace(c),
                           _aiOtFire.blockerPace = blocker ? scriptPace(blocker) : (ahead ? scriptPace(ahead) : 0),
-                          AiDrive.otShouldFire(simRnd(), dt, _aiOtFire))));   // a qualifying lap (an LTCS, nobody ahead) fires its pot on the first pull out of a corner: Quali's rollingLap spends the same one (#14967)
+                          AiDrive.otShouldFire(simRnd(), dt, _aiOtFire))));   // a qualifying lap (an LTCS, nobody ahead) latches its pot once under OT_FIRE_V·vTop; only a pull is billed, so the push starts on the corner exit, as Quali's rollingLap spends its own (#14967)
   if (S.recordInput) S.recordInput.overtake = !!fire;
   if (OvertakeMode.prepare(c, fire, otGate, otFast, otTimeFor(c)) && c.isPlayer && sfxOn()) GameAudio.deployBoost();
   otFree = c.otT > 0;
