@@ -918,6 +918,7 @@
         "tests/unit/physics-feel-vm.test.mjs",
         "tests/unit/physics-oracle.test.mjs",
         "tests/unit/physics-rows-vm.test.mjs",
+        "tests/unit/pit-garage-identity-vm.test.mjs",
         "tests/unit/pit-lane-vm.test.mjs",
         "tests/unit/pit-replan-in-stop-vm.test.mjs",
         "tests/unit/pit-short-of-box-vm.test.mjs",
@@ -1116,6 +1117,7 @@
         "tests/unit/physics-feel-vm.test.mjs",
         "tests/unit/physics-oracle.test.mjs",
         "tests/unit/physics-rows-vm.test.mjs",
+        "tests/unit/pit-garage-identity-vm.test.mjs",
         "tests/unit/pit-lane-vm.test.mjs",
         "tests/unit/pit-replan-in-stop-vm.test.mjs",
         "tests/unit/pit-short-of-box-vm.test.mjs",
@@ -1364,6 +1366,7 @@
         "tests/unit/perf-vm-leak-cycles.test.mjs",
         "tests/unit/physics-feel-vm.test.mjs",
         "tests/unit/physics-rows-vm.test.mjs",
+        "tests/unit/pit-garage-identity-vm.test.mjs",
         "tests/unit/pit-lane-vm.test.mjs",
         "tests/unit/pit-short-of-box-vm.test.mjs",
         "tests/unit/pit-wall-trace-vm.test.mjs",
@@ -6355,6 +6358,11 @@
       "path": "js/ui/sheet-shape.js",
       "global": "SheetShape",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/so-close.js",
+      "global": "SoClose",
+      "roster": "LAZY_UI_PRESETS"
     },
     {
       "path": "js/ui/survey-hud.js",

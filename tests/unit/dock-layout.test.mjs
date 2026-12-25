@@ -589,7 +589,7 @@ test("setEditing(true) hides SETTINGS and PAUSED so the docks are reachable, and
   api.setEditing(true);
   assert.equal(settings.hidden, true, "#pmsettings (showModal) would make the dock inert");
   assert.equal(pause.hidden, true);
-  assert.equal(made.length, 1, "a floating DONE is the way out with SETTINGS hidden");
+  assert.deepEqual(made.map(n => n.id), ["dock-edit-bar", "tear-off-btn"], "a floating DONE is the way out with SETTINGS hidden");
   assert.equal(made[0].hidden, false);
   api.setEditing(false);
   assert.equal(settings.hidden, false, "exit re-shows settings");
@@ -1897,4 +1897,109 @@ test("ScreenPlacement.orientation follows body[data-shape] over the orientation 
   observed[0][1]();
   mediaCbs[0]();
   assert.equal(reads, before + 2, "both routes run restoreAll");
+});
+
+// ---- TEAR-OFF button (#14937): on <body>, outside both docks ----
+function tearEl(left, top, width = 62, height = 44) {
+  const attrs = new Map(), props = new Map();
+  const style = { translate: "", setProperty: (k, v) => props.set(k, v), getPropertyValue: k => props.get(k) ?? "",
+    removeProperty(k) { if (k === "translate") this.translate = ""; else props.delete(k); } };
+  const at = () => (style.translate || "0px 0px").split(" ").map(parseFloat);
+  const el = { id: "tear-off-btn", hidden: false, disabled: false, style, props,
+    setAttribute: (k, v) => attrs.set(k, String(v)), getAttribute: k => attrs.get(k) ?? null, removeAttribute: k => attrs.delete(k),
+    contains: n => n === el, closest: sel => (sel.includes("#tear-off-btn") ? el : null),
+    getBoundingClientRect() {
+      const [x, y] = at(), l = left + x, t = top + y;
+      return { left: l, top: t, right: l + width, bottom: t + height, width, height };
+    } };
+  return el;
+}
+function phoneDock() {
+  const D = loadDock(), doc = D.__doc;
+  doc.documentElement.clientWidth = 852; doc.documentElement.clientHeight = 393;
+  const nodes = {};
+  doc.getElementById = id => nodes[id] || null;
+  doc.querySelectorAll = () => [];
+  return { D, nodes };
+}
+
+test("the TEAR button survives a save, and an older save without it loads unchanged (#14937)", () => {
+  const store = memStore(), spot = { size: 130, width: 120, height: 90, shape: "leaf", x: .25, y: -.1 };
+  DL.save(store, { buttons: { controls: { "tear-off-btn": spot } } });
+  const back = DL.load(store);
+  assert.deepEqual({ ...back.buttons.controls["tear-off-btn"] }, spot);
+  assert.equal(back.tilt.controls, undefined, "each steering scheme keeps its own");
+  const live = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/settings-live-export-2026-11-26.json"), "utf8")).settings.driving.dockLayout;
+  assert.deepEqual(JSON.parse(JSON.stringify(DL.normalize(live))), live, "an old save gains no key and loses none");
+  assert.equal(DL.isIdentity(back.buttons), false, "a moved TEAR is a layout worth saving");
+  assert.equal(DL.isIdentity(back.buttons, true), true, "but it does not make the docks custom");
+});
+
+test("a TEAR button built after the layout was applied gets its saved place, size and shape (#14937)", () => {
+  const { D, nodes } = phoneDock();
+  D.apply("buttons", D.normalize({ buttons: { controls: { "tear-off-btn": { size: 150, shape: "round", x: .1, y: -.2 } } } }), {});
+  const el = nodes["tear-off-btn"] = tearEl(205, 88);
+  D.placeTear();
+  const r = el.getBoundingClientRect();
+  assert.ok(Math.abs(r.left - (205 + 85.2)) < .1 && Math.abs(r.top - (88 + 78.6)) < .1, JSON.stringify(r));
+  assert.equal(el.props.get("--control-scale"), "1.5");
+  assert.equal(el.getAttribute("data-control-shape"), "round");
+  D.apply("buttons", D.normalize({}), {});
+  assert.equal(el.style.translate, "", "RESET returns it to the CSS home");
+  assert.equal(el.getAttribute("data-control-shape"), null);
+});
+
+test("an unplaced TEAR steps off the map; a placed one stays where the player put it (#14937)", () => {
+  const { D, nodes } = phoneDock();
+  const box = { left: 59, right: 240, top: 3, bottom: 180, width: 181, height: 177 };
+  nodes.minimap = { hidden: false, getBoundingClientRect: () => box };
+  const el = nodes["tear-off-btn"] = tearEl(205, 88);
+  D.apply("buttons", D.normalize({}), {});
+  assert.equal(el.getBoundingClientRect().left, 246, "the shortest way out, with a 6 px gap");
+  D.apply("buttons", D.normalize({}), {});
+  assert.equal(el.getBoundingClientRect().left, 246, "a repaint is idempotent");
+  D.apply("buttons", D.normalize({ buttons: { controls: { "tear-off-btn": { x: .001 } } } }), {});
+  assert.ok(el.getBoundingClientRect().left < 207);
+});
+
+test("the touch editor drags, undoes and samples TEAR, and hides it again on leaving (#14937)", () => {
+  const el = tearEl(100, 200);
+  el.hidden = true;
+  const { api, docL, made, store, els } = bootCreate({ els: { "tear-off-btn": el } });
+  for (const id of ["dock-left", "dock-right"]) els[id].contains = () => false;
+  api.setEditing(true);
+  assert.equal(el.hidden, false, "shown outside the helmet view while editing");
+  let reached = true;
+  const ev = (x, y) => ({ target: el, pointerId: 1, clientX: x, clientY: y, preventDefault() {}, stopImmediatePropagation() { reached = false; } });
+  for (const [type, x, y] of [["pointerdown", 110, 210], ["pointermove", 150, 210], ["pointerup", 150, 170]]) docL[type](ev(x, y));
+  assert.equal(reached, false, "the press never reaches the button's own handler");
+  const at = () => api.bag().buttons.controls?.["tear-off-btn"];
+  assert.ok(Math.abs(at().x - .1) < 1e-9 && Math.abs(at().y - .05) < 1e-9, JSON.stringify(at()));
+  assert.equal(api.bag().buttons.L.y, .35, "the docks do not move with it");
+  const field = k => made[0].querySelector("[data-k=" + k + "]");
+  assert.equal(field("target").value, "tear-off-btn", "the drag selected it");
+  assert.equal(made[0].getAttribute("data-low"), null, "collapsed tools stay at the top");
+  field("undo").onclick();
+  assert.equal(at(), undefined, "UNDO");
+  field("tools").onclick();
+  assert.equal(made[0].getAttribute("data-low"), "", "open tools move off a TEAR in the top half");
+  field("bigger").onclick();
+  assert.equal(at().size, 110);
+  api.setEditing(false);
+  assert.equal(el.hidden, true, "hidden again on leaving");
+  assert.equal(store.get("dockLayout").buttons.controls["tear-off-btn"].size, 110, "and Apply saved it");
+});
+
+test("dragging a dock button reads no layout for an unplaced TEAR, which steps aside on release (#14937)", () => {
+  const { D, nodes } = phoneDock(), moved = dockWithButton("btn-brake", 400, 88, 62, 44);
+  let reads = 0;
+  D.__doc.querySelectorAll = sel => (reads++, sel === ".dock-grp .touchbtn" ? [moved.el] : []);
+  const el = nodes["tear-off-btn"] = tearEl(205, 88), bag = D.normalize({}), pad = { w: 852, h: 393, vw: 852, vh: 393,
+    T: { controls: { "tear-off-btn": { el, z: 1, range: {}, home: el.getBoundingClientRect() } } } };
+  D.apply("buttons", bag, {}, { pad, fit: false });
+  assert.equal(reads, 0);
+  moved.el.getBoundingClientRect = () => ({ left: 200, right: 262, top: 88, bottom: 132, width: 62, height: 44 });
+  D.placeTear();
+  const r = el.getBoundingClientRect();
+  assert.ok(r.left >= 268 || r.right <= 194 || r.top >= 138 || r.bottom <= 82, JSON.stringify(r));
 });

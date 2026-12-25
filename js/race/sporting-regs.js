@@ -144,10 +144,11 @@ const SportingRegs = (function () {
     // array's store the same way. Field order is kept (a Set's insertion order);
     // a scan over ~21 cars is cheaper than the rehash.
     let ahead = [], now = [], nA = 0, nN = 0, primed = false, finished = false;
-    const owed = [], lostTo = [];
-    let t = 0;
+    const owed = [], owedT = [], lostTo = [];
     const has = (list, n, o) => { for (let i = 0; i < n; i++) if (list[i] === o) return true; return false; };
-    function reset() { ahead.fill(null); now.fill(null); nA = nN = 0; primed = false; finished = false; owed.length = 0; lostTo.length = 0; t = 0; }
+    const dropOwed = (i) => { owed.splice(i, 1); owedT.splice(i, 1); };
+    const minOwedT = () => { let m = owedT[0]; for (let i = 1; i < owedT.length; i++) if (owedT[i] < m) m = owedT[i]; return m; };
+    function reset() { ahead.fill(null); now.fill(null); nA = nN = 0; primed = false; finished = false; owed.length = 0; owedT.length = 0; lostTo.length = 0; }
     function drop(list, o) { const i = list.indexOf(o); if (i >= 0) list.splice(i, 1); }
     function tick(p, field, level, dt) {
       if (!p || p.retired) { reset(); return null; }   // a retired car owes no place and can take no penalty
@@ -175,7 +176,7 @@ const SportingRegs = (function () {
             && Number.isFinite(p.finishT) && o.finishT >= p.finishT && !(typeof troubled === "function" && troubled(o));
           if (has(now, nN, o) || (fair(o) && !justBehind)) continue;
           if (lostTo.indexOf(o) >= 0) { drop(lostTo, o); continue; }   // taking back what was taken
-          if (owed.indexOf(o) < 0) { owed.push(o); gained = true; }
+          if (owed.indexOf(o) < 0) { owed.push(o); owedT.push(WIN); gained = true; }
         }
         // A car that came past US under the caution: re-passing it is not an offence.
         for (let i = 0; i < nN; i++) {
@@ -194,29 +195,32 @@ const SportingRegs = (function () {
           // order. A rival coasting ahead after our flag does not count.
           if (p.finished ? o.finished && o.lap === p.lap
               && Number.isFinite(o.finishT) && Number.isFinite(p.finishT) && o.finishT < p.finishT
-              : has(now, nN, o) || fair(o)) owed.splice(i, 1);
+              : has(now, nN, o) || fair(o)) dropOwed(i);
         }
-        if (gained) {
-          if (!(t > 0)) t = WIN;
-          ev = { type: "warn", n: owed.length };
-        }
-        if (!owed.length) { t = 0; ev = { type: "cleared" }; }
+        if (gained) ev = { type: "warn", n: owed.length };
+        if (!owed.length) ev = { type: "cleared" };
         // FINISHED WITH PLACES OWED: the give-back window can no longer run
         // (the result countdown is shorter than it), and a passed car coasting
         // by the finished player must not clear the debt. Charge it now. It freezes in the pit lane (#8569) and under RED.
-        else if (p.finished || ((!inPit(p) && level < RED_LEVEL) && (t -= dt) <= 0)) {
+        else if (p.finished) {
           const n = owed.length;
-          owed.length = 0; t = 0;
+          owed.length = 0; owedT.length = 0;
           ev = { type: "penalty", n, sec: tariff(n) };
+        } else if (!inPit(p) && level < RED_LEVEL) {
+          let n = 0;
+          for (let i = owedT.length - 1; i >= 0; i--) {
+            if ((owedT[i] -= dt) <= 0) { dropOwed(i); n++; }
+          }
+          if (n) ev = { type: "penalty", n, sec: tariff(n) };
         }
-      } else t = 0;
+      }
       const sw = ahead; ahead = now; now = sw; nA = nN;
       primed = true; finished = !!p.finished;
       return ev;
     }
     /** The open give-back window, for the HUD's flag chip: places owed, the
      *  seconds left, and the code of the first car to let by (null if none). */
-    function info() { return { owed: owed.length, t: +Math.max(0, t).toFixed(2), code: owed.length ? owed[0].code || null : null }; }
+    function info() { return { owed: owed.length, t: +Math.max(0, owed.length ? minOwedT() : 0).toFixed(2), code: owed.length ? owed[0].code || null : null }; }
     /** Places owed, allocation-free (the race step's blue gate, #6630). */
     function owedN() { return owed.length; }
     /** THE WINDOW CANNOT RUN ON (#10711 R4): a red-flag restart grids the field in its order at the

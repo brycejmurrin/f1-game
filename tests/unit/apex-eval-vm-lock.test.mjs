@@ -38,7 +38,7 @@ test("apex_eval {vm:false} keeps the browser gate", () => {
 test("apex_status's ready hint names the subagent's no-browser route", async () => {
   const { statusNext } = await import("../../tools/mcp/apex-tools-mcp.mjs");
   const ready = statusNext({ held: false }, { busy: false }, [0.1, 0.1, 0.1]);
-  assert.equal(ready.tool, "apex_shot_survey");
+  assert.equal(ready.tool, "apex_capture");
   assert.equal(ready.subagentTool, "apex_eval {vm:true}");
   assert.equal(statusNext({ held: true, tool: "apex_shot" }, {}, [0]).subagentTool, undefined);
 });
