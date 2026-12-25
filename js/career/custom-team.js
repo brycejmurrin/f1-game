@@ -79,6 +79,17 @@ const CustomTeam = (function () {
       syncLegendsTeam(keep);      // …and LEGENDS stays the entry after it
     }
 
+    // What TrackPit.row() copies from MY TEAM into the built world. After an edit the
+    // world's own copy differs, and game.js rebuilds it (#14964).
+    function rowRev() {
+      const t = Teams.LIST[customTeamIndex()] || DEFAULT_CUSTOM;
+      return JSON.stringify([t.name, t.short, t.color, t.color2, t.livery?.logo3]);
+    }
+    function rowStale(track) {
+      const b = track?.pit?.row?.boxes.find((x) => x.team === "custom");
+      return !!b && JSON.stringify([b.name, b.short, b.col, b.col2, b.logo3]) !== rowRev();
+    }
+
     function legendsTeamIndex() { return Teams.LIST.findIndex((t) => t.id === "legends"); }
 
     /* THE LEGENDS TEAM — its own entry beside the custom one, so MY TEAM stays
@@ -459,8 +470,8 @@ const CustomTeam = (function () {
       wireLiveryTexMarkChange();
     }
 
-    // The four game.js calls (#7310 R9); every other helper stays internal.
-    return { init, syncCustomTeam, syncLegendsTeam, openCustomize };
+    // The six game.js calls (#7310 R9); every other helper stays internal.
+    return { init, syncCustomTeam, syncLegendsTeam, openCustomize, rowRev, rowStale };
   }
 
   return { create };

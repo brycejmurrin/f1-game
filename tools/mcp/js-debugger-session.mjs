@@ -12,6 +12,30 @@ import { DEBUGGER_EVIDENCE_ROOT, RECENT_EVIDENCE_LIMIT, recoverClearReceipts, st
 import { pidAlive } from "../lib/deploy-status.mjs";   // zombie-aware (the #4458 helper)
 
 const clip = (s, max = 2000) => String(s || "").slice(0, max);
+const clipWords = (text, max = 80) => {
+  const s = String(text || "");
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${space > 32 ? cut.slice(0, space) : cut}…`;
+};
+function validateBreakpointCondition(condition) {
+  if (!condition) return null;
+  try { new Function(`return (${condition});`); return null; }
+  catch (e) { return `Condition may be invalid: ${clip(e.message, 200)}`; }
+}
+export function summarizeExceptionDetails(details) {
+  if (!details) return undefined;
+  const ex = details.exception;
+  return {
+    text: clip(details.text, 300),
+    ...(details.lineNumber !== undefined ? { line: details.lineNumber + 1, column: (details.columnNumber ?? 0) + 1 } : {}),
+    description: clip(ex?.description || (typeof ex?.value === "string" ? ex.value : ""), 600),
+    exceptionId: details.exceptionId,
+  };
+}
+const LOOPBACK_LEFT =
+  "Refusing further commands: the attached page left loopback (local repros only, never the deployed site). Detach, serve the page locally, and attach again.";
 const SCRIPT_URL_LIMIT = 2000;
 const clippedScriptPath = Symbol("clipped script path");
 const sourcePath = url => URL.parse(url)?.pathname ?? url.split(/[?#]/)[0];
@@ -240,6 +264,7 @@ export class DebugSession {
     this.collections = new Map(); this.activeCollection = null;
     this.operationGroups = new Set();
     this.logpoints = new Map(); this.logpointRings = new Set(); this.logpointSequence = 0; this.exceptionLog = null; this.lost = null; this.lastEndpoint = null;
+    this.pageLeftLoopback = null;
     this.recentEvidence = [];
     this.evidenceRoot = evidenceRoot;
     this.profiling = null; this.generation = randomUUID();
@@ -260,8 +285,17 @@ export class DebugSession {
   connected() {
     const client = this.cdp;
     if (!client || client.closed) throw Error("Attach a target first");
+    if (this.pageLeftLoopback) throw Error(this.pageLeftLoopback);
     this.assertAttachment(client, this.attachGeneration);
     return client;
+  }
+  notePageUrl(url) {
+    if (!this.target || this.target.type !== "page" || !url) return;
+    this.target = { ...this.target, url: clip(url, 1000) };
+    const probe = { type: "page", url: url.replace(/^blob:/, "").split(/[?#]/)[0] };
+    if (attachableUrl(probe)) { this.pageLeftLoopback = null; return; }
+    this.pageLeftLoopback = LOOPBACK_LEFT;
+    this.abortOperations(LOOPBACK_LEFT);
   }
   assertAttachment(client, generation) {
     if (!this.ownsAttachment(client, generation)) {
@@ -339,17 +373,32 @@ export class DebugSession {
     return operation;
   }
   // Only one operation carries its result. Other rows retain status and artifact references.
-  state(withResults = false, operationId, includeAsyncStack = false) {
+  presentPause(pause, includeAsyncStack, detail) {
+    if (!pause) return pause;
+    const stack = detail ? pause.frames : pause.frames.map(f => ({
+      index: f.index, functionName: f.functionName, url: f.url, scriptId: f.scriptId, line: f.line, column: f.column,
+      callFrameId: f.callFrameId, stack: `${f.functionName || "(anonymous)"} ${clip(f.url, 120)}:${f.line}:${f.column}`,
+    }));
+  const body = { ...pause, frames: stack };
+    if (includeAsyncStack && this.pauseAsyncStack) body.asyncStack = this.pauseAsyncStack;
+    return body;
+  }
+  state(withResults = false, operationId, includeAsyncStack = false, detail = false) {
     if (operationId !== undefined) this.retainedOperation(operationId);
     const ops = [...this.operations.values()];
     const detailedId = withResults ? operationId ?? ops.at(-1)?.id : undefined;
+    const pause = this.presentPause(this.pause, includeAsyncStack, detail);
     return { connected: !!this.cdp && !this.cdp.closed, target: this.target || null,
+      ...(this.pageLeftLoopback ? { blocked: this.pageLeftLoopback } : {}),
       ...(this.lost && !this.cdp ? { detached: `target gone: ${this.lost}` } : {}),
-      paused: !!this.pause, pause: includeAsyncStack && this.pauseAsyncStack ? { ...this.pause, asyncStack: this.pauseAsyncStack } : this.pause,
+      paused: !!this.pause, pause,
       runCapacity: { inUse: this.operationGroups.size, limit: MAX_RUN_GROUPS },
       profiling: this.profiling ? { kind: this.profiling.kind, startedAt: this.profiling.startedAt,
         ...(this.profiling.cleanupPending ? { cleanupPending: true } : {}) } : null,
-      breakpointCount: this.breakpoints.size, breakpoints: [...this.breakpoints.values()].slice(0, 20).map(b => ({ ...b, url: clip(b.url, 300) })),
+      breakpointCount: this.breakpoints.size, breakpoints: [...this.breakpoints.values()].slice(0, 20).map(b => ({
+        ...b, url: clip(b.url, 300),
+        ...(b.logpoint && !detail ? { condition: `[logpoint ${b.logpoint}]` } : {}),
+      })),
       operations: ops.map(o => o.id === detailedId ? o : { id: o.id, status: o.status,
         ...(o.result?.artifact ? { artifact: o.result.artifact } : {}), ...(o.timedOut ? { timedOut: true } : {}),
         ...(o.cancelRequested ? { cancelRequested: true } : {}) }) };
@@ -389,15 +438,15 @@ export class DebugSession {
     });
   }
   // T11 + T9/T10: report the loss reason, and probe the page when a run has been pending a while.
-  async stateWithHealth(probeMs = 1500, operationId, includeAsyncStack = false) {
-    const st = this.state(true, operationId, includeAsyncStack), now = Date.now(), client = this.cdp, generation = this.attachGeneration;
+  async stateWithHealth(probeMs = 1500, operationId, includeAsyncStack = false, detail = false) {
+    const st = this.state(true, operationId, includeAsyncStack, detail), now = Date.now(), client = this.cdp, generation = this.attachGeneration;
     if (!st.connected || st.paused || this.clientGeneration !== generation) return st;
     const pending = [...this.operations.values()].filter(o => o.status === "pending" && now - o.startedAt > 2000);
     if (!pending.length) return st;
     let probeFailed = false;
     try { await client.send("Runtime.evaluate", { expression: "1", silent: true }, probeMs); }
     catch { probeFailed = true; }
-    const fresh = this.state(true, operationId, includeAsyncStack);
+    const fresh = this.state(true, operationId, includeAsyncStack, detail);
     if (fresh.connected && !fresh.paused && this.cdp === client && this.attachGeneration === generation &&
         pending.some(o => o.status === "pending")) {
       fresh.pageUnresponsive = probeFailed;
@@ -463,9 +512,9 @@ export class DebugSession {
       screenshot: imagePath, report: reportPath, bytes: image.length, ...(replay && { replay }),
       note: "Screenshot and state were collected after the exception; this is not the exact failing frame." };
   }
-  // No endpoint: the last one used, else the shared Chromium from tools/mcp/debug-chrome.mjs.
+  // No endpoint: shared debug Chrome when it runs, else the last inspector that answered.
   resolveEndpoint(endpoint) {
-    const e = endpoint || this.lastEndpoint || this.sharedEndpoint();
+    const e = endpoint || this.sharedEndpoint() || this.lastEndpoint;
     if (!e) throw Error("endpoint is required: pass endpoint (e.g. http://127.0.0.1:9222), or start the shared browser (node tools/mcp/debug-chrome.mjs start / apex_debug_chrome) and it is found automatically");
     return e;
   }
@@ -474,7 +523,7 @@ export class DebugSession {
     const rows = presentTargets(await this.discover(endpoint), kind);
     // Remember the endpoint only once it answered: a rejected or unreachable one must not become the default.
     this.lastEndpoint = endpoint;
-    return { targets: rows.map(({ webSocketDebuggerUrl, ...t }) => t) };
+    return { endpoint, targets: rows.map(({ webSocketDebuggerUrl, ...t }) => t) };
   }
   async attach(endpoint, targetId) {
     endpoint = this.resolveEndpoint(endpoint);
@@ -593,6 +642,15 @@ export class DebugSession {
       current();
       await client.send("Debugger.setAsyncCallStackDepth", { maxDepth: ASYNC_STACK_DEPTH });
       current();
+      if (target.type === "page") {
+        await client.send("Page.enable", {}, 2000).catch(() => {});
+        client.on("Page.frameNavigated", event => {
+          if (this.cdp !== client) return;
+          const frame = event.frame;
+          if (!frame || frame.parentId) return;
+          this.notePageUrl(frame.url || "");
+        });
+      }
       // A Node process started with --inspect-brk waits for this; it then stops at "Break on start",
       // so breakpoints can be set before the first user statement. Harmless when not waiting.
       if (target.type === "node") await client.send("Runtime.runIfWaitingForDebugger", {}, 2000).catch(() => {});
@@ -690,7 +748,7 @@ export class DebugSession {
       // A target-close event can make a new attach possible while old cleanup is
       // still settling. Never let that old detach erase the replacement session.
       if (this.attachGeneration === detachGeneration) {
-        this.cdp = null; this.target = null; this.resetPause(); this.exceptionLog = null; this.profiling = null;
+        this.cdp = null; this.target = null; this.pageLeftLoopback = null; this.resetPause(); this.exceptionLog = null; this.profiling = null;
         this.breakpoints.clear(); this.logpoints.clear(); this.logpointRings.clear(); this.scripts.clear(); this.operationGroups.clear(); this.operations.clear(); this.connecting = false;
       }
       if (task) this.finishCollection(task, "detached", { cleanup: { complete: cleanupErrors.length === 0,
@@ -749,9 +807,13 @@ export class DebugSession {
     this.assertAttachment(client, generation);
     if (this.scripts.get(scriptId) !== script) throw Error("Script changed during debugger_source; list scripts again");
     const lines = (r.scriptSource || "").split("\n");
+    const startIdx = startLine - 1;
+    const pastEnd = startIdx >= lines.length;
+    const excerpt = pastEnd ? [] : lines.slice(startIdx, startIdx + count);
     return { scriptId, url: script.url, ...(script[clippedScriptPath] !== undefined && { urlTruncated: true }),
       startLine, totalLines: lines.length,
-      source: lines.slice(startLine - 1, startLine - 1 + count).map((s, i) => `${startLine + i}: ${clip(s, 1000)}`).join("\n") };
+      ...(pastEnd ? { note: `startLine ${startLine} is past the script end (${lines.length} lines); source is empty.` } : {}),
+      source: excerpt.map((s, i) => `${startLine + i}: ${clip(s, 1000)}`).join("\n") };
   }
   // Remove the CDP breakpoint behind `bp` by id even when it never resolved (T4): an
   // unresolved URL breakpoint is still armed in Chrome with its old condition.
@@ -781,6 +843,7 @@ export class DebugSession {
     this.assertAttachment(client, generation);
     if (this.breakpoints.size >= 100) throw Error("Breakpoint limit 100 reached; remove unused breakpoints");
     const spec = breakpointTarget(url, this.target);
+    const conditionWarning = validateBreakpointCondition(condition);
     // A background collection can be detached before CDP acknowledges the
     // breakpoint. Keep its ring key available to detach cleanup.
     if (installing) {
@@ -795,14 +858,17 @@ export class DebugSession {
     this.breakpoints.set(bp.id, bp);
     if (bp.logpoint) this.logpointRings.add(bp.logpoint);
     for (const p of (r.locations || []).slice(0, 5)) this.resolveBreakpoint(bp.id, p);
+  const warnings = [];
+    if (conditionWarning) warnings.push(conditionWarning);
     if (!bp.locations.length) {
       const base = url.split(/[?#]/)[0].split("/").pop();
       const near = [...this.scripts.values()].filter(s => s.url && base && s.url.split(/[?#]/)[0].endsWith(base)).map(s => s.url);
       const re = spec.urlRegex && new RegExp(spec.urlRegex);
-      bp.warning = near.length && !near.some(u => re ? re.test(u) : u === spec.url)
+      warnings.push(near.length && !near.some(u => re ? re.test(u) : u === spec.url)
         ? `NO LOCATIONS: no parsed script has this exact URL. Use one of these exact URLs: ${[...new Set(near)].slice(0, 5).join(" | ")}`
-        : "NO LOCATIONS: the script is not parsed yet (it resolves on load) or the URL is wrong. Check debugger_scripts {filter} for the exact URL; a line past the script's end also never resolves.";
+        : "NO LOCATIONS: the script is not parsed yet (it resolves on load) or the URL is wrong. Check debugger_scripts {filter} for the exact URL; a line past the script's end also never resolves.");
     }
+    if (warnings.length) bp.warning = warnings.join(" ");
     return bp;
   }
   async removeBreakpoint(id) {
@@ -820,10 +886,19 @@ export class DebugSession {
       // An acknowledgement is not the result of any particular evaluation.
       await client.send("Runtime.terminateExecution");
       this.assertAttachment(client, generation);
-      for (const operation of requested) operation.cancelRequested = true;
+      for (const operation of requested) {
+        operation.cancelRequested = true;
+        setTimeout(() => this.forceCancelOperation(operation, client, generation), 5000);
+      }
       return { ...this.state(), note: "Termination request acknowledged. Read debugger_state for the evaluation outcome." };
     }
-    if (action !== "pause") this.paused(token);
+    if (action === "resume") {
+      if (!token) {
+        if (!this.pause) throw Error("Cannot resume: the target is not paused. Read debugger_state.");
+        token = this.pause.token;
+      }
+      this.paused(token);
+    } else if (action !== "pause") this.paused(token);
     else if (this.pause) return this.state();
     const before = this.pause?.token;
     const step = ["over", "into", "out"].includes(action);
@@ -850,7 +925,7 @@ export class DebugSession {
     return st;
   }
   async exceptions(state) { await this.connected().send("Debugger.setPauseOnExceptions", { state }); return { state }; }
-  async evaluate(token, frame, expression, allowSideEffects = false) {
+  async evaluate(token, frame, expression, allowSideEffects = false, { diagnostic = false } = {}) {
     const pause = this.paused(token), callFrame = pause.frames[frame];
     if (!callFrame) throw Error("Unknown frame index");
     // An evaluation can change state before it throws or times out.
@@ -860,8 +935,33 @@ export class DebugSession {
       generatePreview: true, objectGroup: token, timeout: 1000 }, 2000);
     this.paused(token);
     const refused = !allowSideEffects && result.exceptionDetails && /side.?effect/i.test(JSON.stringify(result.exceptionDetails));
-    return { ...result, result: this.remember(result.result), summary: previewSummary(result.result), ok: !result.exceptionDetails,
-      ...(refused ? { hint: "Refused as a possible side effect (V8 also treats localStorage/sessionStorage and similar reads as side-effecting). If the read is intended, retry with allowSideEffects:true." } : {}) };
+    const hint = refused
+      ? "Refused as a possible side effect (V8 also treats localStorage/sessionStorage and similar reads as side-effecting). If the read is intended, retry with allowSideEffects:true."
+      : undefined;
+    const compact = {
+      result: this.remember(result.result), summary: previewSummary(result.result), ok: !result.exceptionDetails,
+      ...(result.exceptionDetails ? { exception: summarizeExceptionDetails(result.exceptionDetails),
+        ...(diagnostic ? { exceptionDetails: result.exceptionDetails } : {}) } : {}),
+      ...(hint ? { hint } : {}),
+    };
+    return compact;
+  }
+  releaseOperationGroup(client, objectGroup) {
+    if (!objectGroup || !this.operationGroups.has(objectGroup)) return Promise.resolve();
+    return client.send("Runtime.releaseObjectGroup", { objectGroup }, 1000).catch(() => {}).finally(() => {
+      this.operationGroups.delete(objectGroup);
+    });
+  }
+  forceCancelOperation(operation, client, generation) {
+    if (!this.ownsAttachment(client, generation) || !activeOperation(operation) || !operation.cancelRequested) return;
+    if (!operation.objectGroup || !this.operationGroups.has(operation.objectGroup)) return;
+    const objectGroup = operation.objectGroup;
+    this.releaseOperationGroup(client, objectGroup).then(() => {
+      if (this.ownsAttachment(client, generation) && activeOperation(operation)) {
+        Object.assign(operation, { status: "cancelled", error: "Execution was terminated" });
+        this.notifyOperationWaiters();
+      }
+    });
   }
   async properties(token, objectId, offset, limit, { snapshot = false, snapshotId } = {}) {
     if (snapshot && snapshotId) throw Error("Pass snapshot:true to create a snapshot or snapshotId to read it");
@@ -942,7 +1042,7 @@ export class DebugSession {
     const id = ++this.operationSequence, generation = this.generation;
     const objectGroup = `${generation}:run:${id}`;
     this.operationGroups.add(objectGroup);
-    const operation = { id, status: "pending", startedAt: Date.now() }; this.operations.set(id, operation);
+    const operation = { id, status: "pending", startedAt: Date.now(), objectGroup }; this.operations.set(id, operation);
     if (this.operations.size > 10) this.operations.delete(this.operations.keys().next().value);
     if (abandoned.length) this.notifyOperationWaiters();
     // T9: a response past timeoutMs marks the op timedOut/unknown but stays tracked; a late

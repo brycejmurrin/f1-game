@@ -329,6 +329,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `screen-arranger.js` | `ScreenArranger` | LAZY_UI_PRESETS | A transparent native modal owns input while the actual screen renders each draft. |
 | `circuit-details-panel.js` | `CircuitDetailsPanel` | LAZY_UI_PRESETS | Circuit Details dialog, loaded from the circuit picker or Appearance. |
 | `select-daily.js` | `SelectDaily` | LAZY_UI_PRESETS | the Daily Challenge chip in the Time Trial circuit picker. |
+| `so-close.js` | `SoClose` | LAZY_UI_PRESETS | SO CLOSE (#15054): up to three medals the player only just missed, on the plain Time Trial picker, nearest first; one tap starts that time trial. |
 | `first-lap.js` | `FirstLap` | LAZY_UI_PRESETS | FIRST LAP (#13579): the cold-start path. |
 | `hud-layout-editor.js` | `HudLayoutEditor` | LAZY_UI_PRESETS | HUD customization controls and color stylesheet, loaded on demand. |
 | `arrange-number.js` | `ArrangeNumber` | LAZY_UI_PRESETS | ArrangeNumber: the typed value both arrange toolbars share (touch controls, HUD). |
@@ -511,7 +512,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `scenery-preview.js` | `DesignerSceneryPreview` | LAZY_EDITOR | Live overhead illustration for the designer. |
 | `canvas.js` | `DesignerCanvas` | LAZY_EDITOR | DesignerCanvas: the track designer's 2D drawing surface. |
 | `elev-presets.js` | `ElevPresets` | LAZY_EDITOR | ElevPresets: Flat / Rolling / Hilly node-height profiles for the track designer. |
-| `zones.js` | `TrackZones` | LAZY_EDITOR | TrackZones: zone lists follow the control polygon when the loop is edited. hwZones, bankZones, elevations, bridges and props are keyed by arc fraction of the… |
+| `zones.js` | `TrackZones` | LAZY_EDITOR | TrackZones: zone lists follow the control polygon when the loop is edited. hwZones are keyed by arc fraction of the control polygon; bankZones, elevations,… |
 | `profile.js` | `DesignerProfile` | LAZY_EDITOR | DesignerProfile: the track designer's elevation strip under the main canvas. |
 | `selection-panel.js` | `DesignerSelection` | LAZY_EDITOR | shared point/range selection controls for the map and profile. |
 | `followup-tools.js` | `DesignerFollowup` | LAZY_EDITOR | small designer review tools. |

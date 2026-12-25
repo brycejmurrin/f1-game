@@ -75,6 +75,15 @@ var RivalAudio = (() => {
   // engine-note pool (setEngineRivals).
   function passByNear(d) { return REF / (REF + ROLLOFF * Math.max(0, d - REF)); }
   function passByBehind(arc) { return arc < 0 ? BEHIND : 1; }
+  // FRONT TO BACK (#15053). A car behind you is heard round the back of your own
+  // head and car: its top end goes. A factor on the voice's lowpass cutoff — 1
+  // from dead ahead to level with you, easing to REAR_CUT dead astern. Smooth
+  // with zero slope at level, so a car drawing alongside never steps in tone.
+  const REAR_CUT = 0.5;
+  function rearCutoff(lat, arc) {
+    const w = Math.max(0, Math.min(1, -arc / Math.max(3, Math.hypot(lat, arc))));
+    return 1 - (1 - REAR_CUT) * w * w * (3 - 2 * w);
+  }
   function passByGain(dist, arc) {
     const d = +dist || 0;
     if (!(d < RANGE) || d < 0) return 0;
@@ -203,7 +212,7 @@ var RivalAudio = (() => {
       aimParam(v.src.playbackRate, passByDoppler(r.approach), t, 0.08, AIM_RATE);
       aimParam(v.pan.pan, rivalPan(basis, r), t, 0.06, AIM_PAN);
       const cut = Math.max(700, Math.min(2400,
-        2400 * Math.pow(REF / Math.max(dist, REF), 0.35)));
+        2400 * Math.pow(REF / Math.max(dist, REF), 0.35))) * rivalRearCut(basis, r);
       aimParam(v.filt.frequency, cut, t, 0.12, AIM_CUT);
       v.dist = dist;
       v.key = r.key;
@@ -320,6 +329,7 @@ var RivalAudio = (() => {
       out.length = 0;
       const track = G.track, cars = G.cars;
       if (!player || !track || !cars || player.s == null) { applyPassBy(out); return out; }
+      trackPlayer(player, track);
       const lapLen = track.total, half = lapLen * 0.5;
       let n = 0;
       for (let ci = 0; ci < cars.length; ci++) {
@@ -489,11 +499,137 @@ var RivalAudio = (() => {
   // A rival's engine note and passing air must move together across the picture.
   function rivalPan(basis, r) {
     if (!basis || !basis.external || r.wx == null || r.wz == null) return rivalPanPlayerFrame(r.lat, r.arc);
-    const dx = r.wx - basis.x, dz = r.wz - basis.z;
-    const lat = dx * basis.rightX + dz * basis.rightZ;
-    const arc = dx * basis.fwdX + dz * basis.fwdZ;
-    return rivalPanPlayerFrame(lat, arc);
+    return worldPan(basis, r.wx, r.wz);
   }
+  function worldPan(basis, x, z) {
+    const dx = x - basis.x, dz = z - basis.z;
+    return rivalPanPlayerFrame(dx * basis.rightX + dz * basis.rightZ, dx * basis.fwdX + dz * basis.fwdZ);
+  }
+  // Behind the same listener the pan is for: the camera when it is external, else your car.
+  function rivalRearCut(basis, r) {
+    if (!basis || !basis.external || r.wx == null || r.wz == null) return rearCutoff(+r.lat || 0, +r.arc || 0);
+    const dx = r.wx - basis.x, dz = r.wz - basis.z;
+    return rearCutoff(dx * basis.rightX + dz * basis.rightZ, dx * basis.fwdX + dz * basis.fwdZ);
+  }
+
+  // ── YOUR car past a fixed camera (#15053) ──
+  // Distance gain, Doppler and pan of the player's engine for an eye that stands
+  // still in the world (TRACKSIDE, a fixed TV or replay post);
+  // applyPlayerPass() plays it. Whether the eye is fixed is MEASURED,
+  // not read off the camera id: a TV director or a replay cuts between fixed and
+  // following shots under one id. A following eye moves with the car.
+  const PASS_REF = 12;           // metres inside which the pass is at full level
+  const PASS_PEAK = 1.6;         // × the TV mix's 0.55: still under the chase level
+  const PASS_FLOOR = 0.3;        // you are the subject: far down the straight stays audible
+  const PASS_ROLLOFF = 0.5;
+  const PASS_STILL = 0.25;       // eye travel / car travel under this is a fixed eye (operator sway passes)
+  const PASS_PARKED = 0.05;      // metres per call: a car this slow says nothing about the eye
+  const PASS_JUMP = 20;          // metres per call: a reset or a replay seek, not driving
+  const PASS_UNDRAWN = 12;       // calls: the basis moves only when a frame is DRAWN, and a capped rate skips draws
+  /** `cut` counts discontinuities: a consumer that sees it change snaps instead of ramping. */
+  const pass = { on: false, gain: 1, rate: 1, pan: 0, cut: 0 };
+  // jump: the next measured call snaps. eyeJump: the EYE moved, so what was fixed may not be.
+  // cx/cz is the car last call; dx/dz the car when the basis last changed; same = calls since then.
+  const passSeen = { valid: false, jump: false, eyeJump: false, ex: 0, ez: 0, fx: 0, fz: 0, cx: 0, cz: 0, dx: 0, dz: 0, same: 0 };
+  function trackPlayer(player, track) {
+    const basis = listenerBasis();
+    if (!basis || !basis.external) { pass.on = passSeen.valid = false; return; }
+    const w = player.px != null && player.pz != null ? null : worldXZ(track, player.s, player.x);
+    const x = w ? w[0] : player.px, z = w ? w[1] : player.pz;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) { pass.on = passSeen.valid = false; return; }
+    const q = passSeen, first = !q.valid;
+    const mx = x - q.cx, mz = z - q.cz, moved = Math.hypot(mx, mz);
+    const eye = Math.hypot(basis.x - q.ex, basis.z - q.ez);
+    const drawn = first || eye > 0 || basis.fwdX !== q.fx || basis.fwdZ !== q.fz;
+    // The eye against the car over the SAME span: since the basis last changed.
+    const span = Math.hypot(x - q.dx, z - q.dz);
+    q.same = drawn ? 0 : q.same + 1;
+    q.valid = true; q.cx = x; q.cz = z;
+    if (drawn) { q.ex = basis.x; q.ez = basis.z; q.fx = basis.fwdX; q.fz = basis.fwdZ; q.dx = x; q.dz = z; }
+    // One call is held across a cut or a seek: the next one knows the new eye
+    // and the car's direction, and snaps to both together.
+    if (first || moved > PASS_JUMP) { q.jump = true; if (first || eye >= 1) q.eyeJump = true; return; }
+    if (span < PASS_PARKED && eye < 1) {   // parked: only the camera id can say
+      const h = H();
+      if (!pass.on || q.eyeJump) pass.on = !!(h && h.fixedCam && h.fixedCam());
+      q.eyeJump = false;
+      if (!pass.on) { q.jump = false; return; }
+    } else if (!drawn && q.same < PASS_UNDRAWN) {
+      if (!pass.on || q.jump) return;   // no new frame: nothing learned about the eye
+    } else if (eye > PASS_STILL * span) {
+      if (q.eyeJump) pass.on = false;   // moving two frames running: a following camera
+      q.jump = q.eyeJump = true;
+      return;
+    }
+    q.eyeJump = false;
+    const dx = x - basis.x, dz = z - basis.z, dist = Math.hypot(dx, dz);
+    const closing = moved < PASS_PARKED ? 0
+      : -(mx * dx + mz * dz) / (moved * Math.max(dist, 1)) * Math.abs(+player.speed || 0);
+    pass.on = true;
+    pass.gain = Math.max(PASS_FLOOR, PASS_PEAK * PASS_REF / (PASS_REF + PASS_ROLLOFF * Math.max(0, dist - PASS_REF)));
+    pass.rate = passByDoppler(closing);
+    pass.pan = worldPan(basis, x, z);
+    if (q.jump) { q.jump = false; pass.cut++; }
+  }
+  // Two nodes, built the first time a fixed camera is up and in the path only
+  // while one is: chase and onboard keep their direct route to the bus. The core,
+  // its sub-octave, the turbo whine and the harvest whirr leave the car together;
+  // the reverb send is a separate edge and stays.
+  let passGain = null, passPan = null, passOn = false, passCut = 0, passCents = 0, passSnap = false;
+  const PASS_GAIN_AIM = Object.freeze({ key: "_apexAimTgt", rel: 0.03 });   // the EPS_* reasoning above
+  const PASS_PAN_AIM = Object.freeze({ key: "_apexAimTgt", abs: 0.01 });
+  const PASS_CENTS_AIM = Object.freeze({ key: "_apexAimTgt", abs: 2 });
+  function resetPass() {
+    passGain = passPan = null; passOn = false; passCents = 0;
+    const h = H();
+    if (h && h.setPassCents) h.setPassCents(0);
+  }
+  function aimPass(param, target, tau, opts) {
+    if (!param) return;
+    const t = H().now();
+    if (passSnap) H().snapParam(param, target, t); else GameAudioSignal.aim(param, target, t, tau, opts);
+  }
+  function routeOut(node, on) {
+    if (!node) return;
+    const bus = H().focusBus();
+    node.connect(on ? passGain : bus);
+    node.disconnect(on ? bus : passGain);
+  }
+  function detuneTone(osc) { if (osc) aimPass(osc.detune, passCents, 0.05, PASS_CENTS_AIM); }
+  function setPassCents(cents) {
+    const h = H(), src = h.coreSample();
+    passCents = cents;
+    h.setPassCents(cents);   // the tune sliders write the sample's detune too
+    if (src) aimPass(src.detune, h.coreCents() + cents, 0.05, PASS_CENTS_AIM);
+    h.coreTones(detuneTone);
+  }
+  function applyPlayerPass() {
+    const h = H();
+    if (!h.coreOuts || !h.engineOn()) return;
+    if (pass.on && !passGain) {
+      const ctx = h.ctx();
+      passGain = ctx.createGain(); passGain.gain.value = 1;
+      if (ctx.createStereoPanner) {
+        passPan = ctx.createStereoPanner();
+        // A mono input at pan 0 loses 3 dB to the equal-power law; a stereo one does not.
+        passPan.channelCount = 2; passPan.channelCountMode = "explicit";
+        passGain.connect(passPan).connect(h.focusBus());
+      } else passGain.connect(h.focusBus());
+    }
+    if (pass.on !== passOn) {
+      passOn = pass.on;
+      h.coreOuts(routeOut, passOn);
+      if (!passOn) { passSnap = true; setPassCents(0); }
+    }
+    if (!passOn) return;
+    passSnap = passCut !== pass.cut;   // a camera cut lands on the new spot, never glides to it
+    passCut = pass.cut;
+    aimPass(passGain.gain, pass.gain, 0.06, PASS_GAIN_AIM);
+    if (passPan) aimPass(passPan.pan, pass.pan, 0.06, PASS_PAN_AIM);
+    setPassCents(1200 * Math.log2(pass.rate));
+  }
+  // The countdown has no collect(): your car idles at the camera's distance from the first lamp.
+  function gridPass(player) { trackPlayer(player, null); applyPlayerPass(); }
   function rivalSmoothedRev(vi, raw, net, key, dt) {
     let s = _rivalRevSm[vi];
     if (!s) s = _rivalRevSm[vi] = { key: null, a: raw, b: raw };
@@ -507,6 +643,7 @@ var RivalAudio = (() => {
   }
 
   function buildRivals() {
+    resetPass();   // a new graph: the old one's pass nodes went with buryRivals or their context
     const h = H();
     if (!h) return;
     const ctx = h.ctx();
@@ -580,6 +717,8 @@ var RivalAudio = (() => {
   }
   function buryRivals(dead) {
     for (const v of rivalVoices) dead.push(v.filt, v.gain, v.pan);
+    dead.push(passGain, passPan);
+    resetPass();
     rivalVoices = [];
     _rivalRevSm.length = 0;
     _rivalRevSmT = 0;
@@ -637,6 +776,7 @@ var RivalAudio = (() => {
     const h = H();
     if (!h) return;
     h.setSpray(sprayAhead(list));
+    applyPlayerPass();
     if (!h.engineOn() || !rivalVoices.length) return;
     fieldArmedFlag = true;
     const t = h.now();
@@ -690,7 +830,7 @@ var RivalAudio = (() => {
       const rv = (r.voice && ENGINE_VOICES[r.voice]) || ENGINE_VOICES["default"];
       h.aimGainRel(v.gain, PAN_MAKEUP * rivalPeak * tune.rivals * camMix.rivals * near * behind * (0.55 + 0.45 * h.clamp01(r.rev)), t, 0.10, RIVAL_EPS_GAIN);
       const cut = Math.max(700, Math.min(12000,
-        12000 * Math.pow(REF / Math.max(dist, REF), 0.35) * rv.cutTrim));
+        12000 * Math.pow(REF / Math.max(dist, REF), 0.35) * rv.cutTrim)) * rivalRearCut(basis, r);
       if (Math.abs((v.filt.frequency._apexCut ?? -1) - cut) > 60) {
         v.filt.frequency.setTargetAtTime(cut, t, 0.12);
         v.filt.frequency._apexCut = cut;
@@ -836,6 +976,7 @@ var RivalAudio = (() => {
     buryContacts,
     silenceIfMuted,
     setRivals: setEngineRivals,
+    gridPass,
     scheduleContact,
     fieldContact,
     fieldContactState,
@@ -854,7 +995,7 @@ var RivalAudio = (() => {
   const layerHooks = { order: 10, idle(on) { idle(on); } };
   publishAudioLayer("rivals", layerHooks);
   const api = { create, attach, detach, silence, setMix, sprayAhead, idle, engineVoices,
-    _test: Object.freeze({ passByState, passByVoices }) };
+    _test: Object.freeze({ passByState, passByVoices, rearCutoff, trackPlayer, playerPass: () => pass }) };
   if (AUDIO_LAYER_KEY) Object.defineProperty(api, AUDIO_LAYER_KEY, { value: layerHooks });
   return api;
 })();

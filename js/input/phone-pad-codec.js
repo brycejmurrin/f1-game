@@ -177,7 +177,7 @@ const PhonePadCodec = (function () {
   // unloading it), not unpairing. The next close is a wire loss the game re-hosts for.
   function encodeSuspend() { return JSON.stringify({ t: "sus" }); }
   function encodeHaptic(ms) { return JSON.stringify({ t: "hap", ms: Math.max(0, Math.min(1000, ms | 0)) }); }
-  function encodeHello(side, haptics, extended, id, camera, hudOrder, driveFence, at) {
+  function encodeHello(side, haptics, extended, id, camera, hudOrder, driveFence, at, hidden) {
     return JSON.stringify({ t: "hi", side, p: PROTO, haptics: haptics === true, ...(extended ? { steer: true, ack: true } : {}),
       ...(camera ? { camera: CAMERA_SAMPLE } : {}),
       ...(hudOrder ? { hudOrder: true } : {}),
@@ -185,6 +185,7 @@ const PhonePadCodec = (function () {
       ...(extended && side === "pad" ? { grip: true } : {}),
       ...(extended && side === "host" ? { calibratedPedals: true } : {}),
       ...(typeof id === "string" && PEER_ID_RE.test(id) ? { id } : {}),
+      ...(hidden === true ? { hidden: true } : {}),
       ...stamp(at) });
   }
   // A fresh peer id: 128 random bits as lowercase hex (NetBytes binds at call time; both pages load it first).
@@ -204,6 +205,7 @@ const PhonePadCodec = (function () {
       ...(o.grip === true ? { grip: true } : {}),
       ...(o.calibratedPedals === true ? { calibratedPedals: true } : {}),
       ...(typeof o.id === "string" && PEER_ID_RE.test(o.id) ? { id: o.id } : {}),
+      ...(o.hidden === true ? { hidden: true } : {}),
       ...(at !== undefined && { at }) };
     return null;
   }

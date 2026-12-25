@@ -1406,11 +1406,11 @@ body:not(.desktop) #cs-photo {
     left: 0; bottom: calc(100% + var(--gap));
     width: min(60vw, 420px);
     max-width: calc(100vw - var(--safe-l) - var(--safe-r) - var(--gap) * 2);
-    /* Everything above the two-row bar, down to the safe top: the five rows of fixed chips (228 px) show whole
-       at 852x393 and 844x390 instead of three behind a scroll (#5202). It was min(45vh, 220px) = 177 there. */
-    max-height: min(calc(100vh - var(--safe-t) - var(--safe-b) - var(--gap) * 3 - var(--cs-chrome-h) * 2 - 6px), 232px);
+    /* Everything above the two-row bar, down to the safe top: five 40px chip rows, 5px gaps, 8+8 pad and
+       1px borders (238 px) must fit without a scroll on a tall desktop (#14959). It was 232px = 6px short. */
+    max-height: min(calc(100vh - var(--safe-t) - var(--safe-b) - var(--gap) * 3 - var(--cs-chrome-h) * 2 - 6px), 240px);
     /* The small viewport: Safari's toolbar is showing, so the cap fits the visible area (#9479). */
-    max-height: min(calc(100svh - var(--safe-t) - var(--safe-b) - var(--gap) * 3 - var(--cs-chrome-h) * 2 - 6px), 232px);
+    max-height: min(calc(100svh - var(--safe-t) - var(--safe-b) - var(--gap) * 3 - var(--cs-chrome-h) * 2 - 6px), 240px);
     overflow-y: auto;
     overscroll-behavior-y: contain;
   }
@@ -2116,7 +2116,7 @@ body[data-ga-bars]::after { bottom: 0; }
 /* Ultrawide and 1440p: the 420px cap left a thin strip beside a huge car.
    560px still reserves 640 visual px for the car. The look-pw rule (two ids)
    outranks this when the player has set a panel width. */
-@media (min-width: 1800px) {
+@media (min-width: 1600px) {
   #carsetup {
     --cs-sheet-w: min(100%, clamp(410px, calc(100 * var(--vwz) - 640px / var(--ui-scale)), 560px));
   }

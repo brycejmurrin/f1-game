@@ -1,0 +1,1 @@
+Fixed: The career hub's Parts owned row now counts the parts your team can fit out of the parts it can get, and no longer drops after a reload; Raise the fitted cap shows the cap you are buying; with EXTRA FUNDS UNLIMITED on, the hub and garage say FREE / UNLIMITED where they quoted prices (#14941).

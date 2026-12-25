@@ -1,0 +1,1 @@
+Fixed: A MY TEAM winter can reopen the regulation briefing from the hub, an ended career's CONTINUE card says CAREER COMPLETE instead of SIGN A TEAMMATE, and winter cash and THE TEAM card use the pending renewal ask or an empty seat (#14943).

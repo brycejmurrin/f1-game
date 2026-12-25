@@ -170,6 +170,21 @@ test("a daily link from another day says it has ended; today's names its circuit
   }
 });
 
+test("a daily link from tomorrow says it has not started yet; a past day still says ended (#14884)", () => {
+  const { ShareCode, store } = harness();
+  const today = "2026-10-27";
+  for (const [day, msg] of [["2026-10-28", "That daily challenge has not started for you yet — here is today's."],
+    ["2026-10-26", "That daily challenge has ended — here is today's."]]) {
+    const decoded = ShareCode.decode(ShareCode.encode("daily", { day, track: "monza", trackName: "Monza", best: 81.2 }).code);
+    let opened = 0;
+    const result = ShareCode.apply(decoded, { store, today, openDaily: () => opened++ });
+    assert.equal(opened, 1, day);
+    assert.equal(ShareCode.messageFor(result), msg, day);
+    assert.equal(result.future, day > today);
+    assert.equal(result.expired, day < today);
+  }
+});
+
 test("corrupt and unknown-team codes are refused", () => {
   const { ShareCode } = harness();
   assert.equal(ShareCode.decode("APXS1.p.not-valid").ok, false);
@@ -314,6 +329,33 @@ test("career continueHint names a My Team save's pending teammate decision", () 
   assert.equal(hint.title, "CONTINUE MY TEAM");
   assert.equal(hint.sub, "SIGN A TEAMMATE · APEX RACING");
   assert.equal(hint.detail, "Apex Racing, sign a teammate");
+});
+
+// #14943: the last rollover can leave hire.pending on a career the cap (or RETIRE) already sealed.
+test("#14943: an ended career continueHint is CAREER COMPLETE, not SIGN A TEAMMATE", () => {
+  const endedTeam = harness({
+    career: { year: 2031, season: { round: 0 }, flavour: "myteam",
+      ended: { reason: "cap", year: 2031 },
+      myTeamIdentity: { customTeam: { name: "Apex Racing" } } },
+    careerApi: { hirePending: () => ({ kind: "renew" }) },
+  });
+  const hint = endedTeam.ShareCode.continueHint({ store: endedTeam.store, daily: null });
+  assert.equal(hint.kind, "career");
+  assert.equal(hint.title, "CONTINUE MY TEAM");
+  assert.equal(hint.sub, "CAREER COMPLETE · APEX RACING");
+  assert.equal(hint.detail, "Apex Racing, career complete");
+
+  const retired = harness({
+    tracks: ["monza", "spa", "suzuka"],
+    calendar: ["imola", "suzuka"],
+    career: { year: 2026, season: { round: 2 }, team: "mercedes", flavour: "driver",
+      ended: { reason: "retired", year: 2026 } },
+  });
+  const retiredHint = retired.ShareCode.continueHint({ store: retired.store, daily: null });
+  assert.equal(retiredHint.kind, "career");
+  assert.equal(retiredHint.title, "CONTINUE CAREER");
+  assert.equal(retiredHint.sub, "CAREER COMPLETE");
+  assert.equal(retiredHint.detail, "career complete");
 });
 
 // #2155: an unfinished YESTERDAY daily card staged TODAY's daily (title-menu dropped hint.day,

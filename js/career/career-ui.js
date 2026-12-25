@@ -774,6 +774,19 @@ function create(G) {
       left.appendChild(objCard);
     }
 
+    const brief = winterBriefing(c);   // MY TEAM has no offers, so the hub needs this door (#14943)
+    if (brief) {
+      left.appendChild(head("WINTER"));
+      const winterBtn = el("button", "cr-card cr-record");
+      winterBtn.id = "cr-winter-sheet";
+      winterBtn.type = "button";
+      winterBtn.append(
+        el("span", "cr-record-line", "REGULATION CHANGE · " + brief.era.name),
+        el("span", "cr-record-cta", "OPEN BRIEFING"));
+      winterBtn.onclick = () => { if (G.soundOn) GameAudio.uiSelect(); openOffers(); };
+      left.appendChild(winterBtn);
+    }
+
     if (st.sponsor) {
       const sp = st.sponsor;
       left.appendChild(head("SPONSOR"));
@@ -844,7 +857,7 @@ function create(G) {
     const carCard = el("div", "cr-card");
     const fittedCost = Parts.getCost(c.fitted, team);
     carCard.append(
-      row("Parts owned", `${c.owned.length} of ${totalOptions()}`),
+      row("Parts owned", ((n) => `${n.owned} of ${n.total}`)(Career.partsCount())),
       row("Fitted", `${I18n.n(fittedCost)} / ${I18n.n(Career.budget())} cr`),
       row("Development", devLabel(c.tdev[c.team] || 0)),
       // The facility is the one upgrade that never runs out, so it belongs with
@@ -862,8 +875,14 @@ function create(G) {
       const teamCard = el("div", "cr-card");
       teamCard.appendChild(row("Car 1", c.driver.name + " (you)"));
       for (const d of c.roster) {
+        const pending = d.pending;
+        if (pending && pending.kind === "left") {
+          teamCard.appendChild(row("Car 2", "Empty"));
+          continue;
+        }
+        const wage = pending && pending.kind === "renew" ? pending.ask : d.salary;
         teamCard.appendChild(row("Car 2", d.name));
-        teamCard.appendChild(row("Salary", I18n.n(d.salary) + " cr / round"));
+        teamCard.appendChild(row("Salary", I18n.n(wage) + " cr / round"));
         teamCard.appendChild(row("Contract", d.left + (d.left === 1 ? " season" : " seasons")));
       }
       left.appendChild(teamCard);
@@ -902,6 +921,7 @@ function create(G) {
     // shows on touch — so the shortfall rides on the affordance line
     // (.cr-record-cta wraps; it carries no nowrap, so it cannot truncate).
     const shortBy = (cost) => (Career.freeMoney() ? 0 : Math.max(0, cost - st.money));
+    const price = (cost) => (Career.freeMoney() ? "FREE" : I18n.n(cost) + " cr");
     const shortNote = (n) => (n > 0 ? "  ·  SHORT " + I18n.n(n) + " cr" : "");
     if (st.facilityCost != null) {
       const fac = el("button", "cr-card cr-record");
@@ -911,8 +931,8 @@ function create(G) {
       fac.disabled = fShort > 0;
       if (fShort > 0) fac.title = "Needs " + I18n.n(fShort) + " cr more than you have";
       fac.append(
-        el("span", "cr-record-line", "Upgrade the factory · " + I18n.n(st.facilityCost) + " cr"),
-        el("span", "cr-record-cta", "COST " + I18n.n(st.facilityCost) + " cr  ·  LEVEL " + st.facility + " → " + (st.facility + 1)
+        el("span", "cr-record-line", "Upgrade the factory · " + price(st.facilityCost)),
+        el("span", "cr-record-cta", "COST " + price(st.facilityCost) + "  ·  LEVEL " + st.facility + " → " + (st.facility + 1)
           + "  ·  −" + Math.round((st.facilityDiscount + Career.FACILITY_DISCOUNT) * 100) + "% RESEARCH" + shortNote(fShort)));
       fac.onclick = () => {
         if (!Career.upgradeFacility()) { saveRefused(); return; }
@@ -929,9 +949,9 @@ function create(G) {
       cap.disabled = bShort > 0;
       if (bShort > 0) cap.title = "Needs " + I18n.n(bShort) + " cr more than you have";
       cap.append(
-        el("span", "cr-record-line", "Raise the fitted cap · " + I18n.n(st.budgetCost) + " cr"),
-        el("span", "cr-record-cta", "COST " + I18n.n(st.budgetCost) + " cr  ·  LEVEL " + st.budgetLvl + " → " + (st.budgetLvl + 1)
-          + "  ·  CAP " + I18n.n(st.budget) + " cr" + shortNote(bShort)));
+        el("span", "cr-record-line", "Raise the fitted cap · " + price(st.budgetCost)),
+        el("span", "cr-record-cta", "COST " + price(st.budgetCost) + "  ·  LEVEL " + st.budgetLvl + " → " + (st.budgetLvl + 1)
+          + "  ·  CAP " + I18n.n(st.budget) + " → " + I18n.n(st.budgetNext) + " cr" + shortNote(bShort)));
       cap.onclick = () => {
         // Refused (save conflict, storage full): repaint from the save, which shows why (#5575).
         if (!Career.upgradeBudget()) { saveRefused(); if (G.soundOn) GameAudio.uiReject(); build(); return; }
@@ -1399,6 +1419,14 @@ function create(G) {
     ScrollFade.refresh();
   }
 
+  function winterBriefing(c) {
+    const st = Career.state(), era = st && st.era;
+    if (!era) return null;
+    return Regulations.briefing({ career: c, era,
+      seasonsElapsed: Career.seasonsElapsed(),
+      teams: Teams.LIST.filter((t) => Teams.isReal(t) || t.id === c.team) });
+  }
+
   function openOffers() { Log.info("ui", "CareerUI.openOffers"); buildOffers(); Screens.go("career-offers"); }
   // PRE-SEASON TEST (#13578): an unscored time trial at one circuit with the
   // new-era build (SetupTrialSession), compared with last year's best there.
@@ -1452,7 +1480,8 @@ function create(G) {
       startsEstimated,
       wins: tally.wins + live.filter((r) => r.p === 1).length,
       podiums: tally.podiums + live.filter((r) => r.p > 0 && r.p <= 3).length,
-      points: tally.pts + ((c && c.season.pts[me]) || 0),
+      // Retired after the finale: that year is in the tally (#14939).
+      points: tally.pts + (end && !live.length ? 0 : (c && c.season.pts[me]) || 0),
       titles: tally.titles, cTitles: tally.cTitles,
       best: 0, bestYear: 0,
       teams: [],
@@ -1546,9 +1575,6 @@ function create(G) {
     const r = el("div", "cr-row");
     r.append(el("span", "cr-row-k", k), el("span", "cr-row-v", v));
     return r;
-  }
-  function totalOptions() {
-    return Parts.CATALOG.reduce((n, cat) => n + cat.options.length, 0);
   }
   function devLabel(d) {
     if (!d) return "on the baseline";
