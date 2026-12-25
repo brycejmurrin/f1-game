@@ -4970,3 +4970,10 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
 
+
+## 2026-12-25 — PR #15135 (cursor/desktop-hover-data-chips-garage-14953-c950): #14953 desktop hover fills
+
+`css/carsetup.css lines` +7 (fragment). Fine-pointer hover for garage tabs, options, and livery editor controls (#14953).
+`css/data.css lines` +7 (fragment). Data Hub chip/transport/tab hover scoped above `background:none` (#14953).
+Four cascade tests in `hud-feel.test.mjs` cover hover rules; no `jsSourcePins` / `pureScanFiles` growth after dropping the comment-only test.
+Fragment: `ratchets.d/cursor--desktop-hover-data-chips-garage-14953-c950.json`.
