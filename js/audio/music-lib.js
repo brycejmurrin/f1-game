@@ -53,6 +53,7 @@ window.MusicLib = (function () {
   let persistAsked = false;  // navigator.storage.persist() is asked once per page
   let usable = (() => { try { return typeof indexedDB !== "undefined" && !!indexedDB; } catch (e) { return false; } })();
   let cache = [];            // [{id, name, size, added}] — mirrors the store, for sync count()
+  let stale = false;         // connection dropped: re-read before the next add/remove/list (#14979)
   const health = new Map();
   const urls = new Map();    // db id -> object URL. WE own these; remove() revokes.
 
@@ -64,7 +65,8 @@ window.MusicLib = (function () {
   const { openDb, write, readAll } = MusicDb.create({
     onOpen: (ok) => { usable = ok; },
     // The closed DB serves none of the cached tracks: drop them from the playlist, revoke their URLs (#11550 X1-5).
-    onVersionChange: () => { generation++; readyPromise = null; usable = false; forgetAll(); render(); },
+    onVersionChange: () => { generation++; readyPromise = null; usable = false; stale = false; forgetAll(); render(); },
+    onClose: () => { stale = true; },
   });
 
   // The playlist id namespace is a contract with js/audio/engine.js: user uploads
@@ -194,9 +196,46 @@ window.MusicLib = (function () {
     if (entries.length) a.addTracks(entries);
   }
 
+  function sameTrack(a, b) {
+    return a && b && a.id === b.id && a.name === b.name && a.size === b.size && (a.added || 0) === (b.added || 0);
+  }
+
+  function reconcile() {
+    if (!stale) return Promise.resolve();
+    const started = generation;
+    return readAll().then((recs) => {
+      if (started !== generation) return;
+      stale = false;
+      usable = true;
+      recs.sort((a, b) => (a.added || 0) - (b.added || 0));
+      const next = [], keep = new Set(), entries = [];
+      for (const rec of recs) {
+        keep.add(rec.id);
+        const prev = cache.find((m) => m.id === rec.id);
+        if (prev && !sameTrack(prev, rec)) { call("removeTrack", pid(prev.id)); dropUrl(prev.id); }
+        try {
+          if (!prev || !sameTrack(prev, rec) || !urls.has(rec.id)) entries.push(entryFor(rec));
+          next.push({ id: rec.id, name: rec.name, size: rec.size, added: rec.added });
+        } catch (e) {
+          Log.warn("audio", "MusicLib.reconcile skipped record " + (rec && rec.id) + ": " + ((e && e.message) || e));
+        }
+      }
+      for (const m of cache) {
+        if (!keep.has(m.id)) { call("removeTrack", pid(m.id)); dropUrl(m.id); }
+      }
+      cache = next;
+      if (entries.length) call("addTracks", entries);
+      syncPlaylist();
+      render();
+    }).catch((e) => {
+      if (started !== generation) return;
+      Log.warn("audio", "MusicLib.reconcile failed: " + ((e && e.message) || e));
+    });
+  }
+
   function init() {
     if (document.readyState !== "loading") wire();
-    if (readyPromise) return readyPromise.then(() => { syncPlaylist(); });
+    if (readyPromise) return readyPromise.then(() => reconcile()).then(() => { syncPlaylist(); });
     Log.info("audio", "MusicLib.init");
     const started = generation;
     readyPromise = readAll().then((recs) => {
@@ -254,7 +293,7 @@ window.MusicLib = (function () {
   // A failed reconnect leaves init() memoised with the tracks still cached.
   // Give the next edit a fresh connection without rebuilding the playlist.
   function prepareWrite() {
-    return init().then(() => { if (!usable && readyPromise) return openDb(); });
+    return init().then(() => reconcile()).then(() => { if (!usable && readyPromise) return openDb(); });
   }
 
   function add(files) {
