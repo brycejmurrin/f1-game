@@ -105,10 +105,11 @@ test("monza -> flag -> MENU -> spa: the race result sheet does not hold monza", 
 });
 
 test("monza time trial -> MENU -> spa: the lap board sheet does not hold monza", async () => {
-  vm.runInContext("Ghost.hasGhost = () => true", g.ctx);   // paints CLEAR GHOST without driving a full lap
+  const { Ghost, LapRetry } = vm.runInContext("({ Ghost, LapRetry })", g.ctx);
+  Ghost.hasGhost = () => true;   // paints CLEAR GHOST without driving a full lap
   // RETRY LAP's snapshot (js/race/lap-retry.js) also holds the track after MENU, until the next time trial: a
   // separate holder this test does not cover, dropped here so the reading is the sheet's alone.
-  await assertSheetReleases(() => g.apex.tt("monza"), "res-ghost-clear", () => vm.runInContext("LapRetry.invalidate()", g.ctx));
+  await assertSheetReleases(() => g.apex.tt("monza"), "res-ghost-clear", () => LapRetry.invalidate());
 });
 
 // Five circuits raced in a row (race → drive → QUIT TO MENU each time): once the last one is built,
