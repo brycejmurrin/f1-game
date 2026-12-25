@@ -84,6 +84,7 @@ const DailyChallenge = (function () {
   }
 
   function validLap(t) { return Number.isFinite(t) && t > 0; }
+  const lapMs = (t) => Math.round(t * 1000) / 1000;
 
   // Persistence and badges belong to record(); the period's streak and
   // retention rules belong to recordDay and recordWeek.
@@ -306,7 +307,17 @@ const DailyChallenge = (function () {
     // The streak as it STANDS today: a lap today or yesterday keeps it alive (raw data().streak outlives a break).
     function liveStreak() { return shareStreak({ day: dayKey() }); }
 
-    return { plan, eveningPlan, weeklyPlan, dayKey, weekKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, bestLapSectors: () => (active && lapSectors?.p === active && lapSectors.s?.slice()) || null, current, data, today, liveStreak, recapLaps, game: () => G };
+    // Result-grid squares follow this session's fastest lap only when that lap is the stored class PB (#14884).
+    function bestLapSectors() {
+      if (!active || lapSectors?.p !== active || !lapSectors.s) return null;
+      const p = active, context = G.records && G.records.key();
+      const day = data(keyOf(p)).days[p.day];
+      const e = context ? day && day.classes && day.classes[context] : day;
+      const stored = validLap(e?.best) ? e.best : null;
+      if (stored != null && lapMs(lapSectors.t) !== lapMs(stored)) return null;
+      return lapSectors.s.slice();
+    }
+    return { plan, eveningPlan, weeklyPlan, dayKey, weekKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, bestLapSectors, current, data, today, liveStreak, recapLaps, game: () => G };
   }
 
   return { create, plan, eveningPlan, weeklyPlan, dayKey, weekKey, prevDay, EVENING_KEY, WEEKLY_KEY };

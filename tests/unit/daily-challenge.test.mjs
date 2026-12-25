@@ -288,6 +288,23 @@ test("bestLapSectors() keeps the fastest lap's own splits, never stitched per-se
   assert.equal(d.bestLapSectors(), null);
 });
 
+test("bestLapSectors() is null when this session's fastest lap is slower than the stored PB (#14884)", () => {
+  const { d, G } = load();
+  d.open("2026-09-03", "open");
+  G.sectorLast = [30, 31, 32];
+  d.record(79);
+  assert.deepEqual(host(d.bestLapSectors()), [30, 31, 32]);
+  d.stop();
+  d.select("2026-09-03", "open");
+  G.sectorLast = [28, 40, 40];
+  d.record(90);
+  assert.equal(d.data().days["2026-09-03"].best, 79, "the saved PB is untouched");
+  assert.equal(d.bestLapSectors(), null, "slower session laps do not colour the result grid");
+  G.sectorLast = [30, 31, 32];
+  d.record(79);
+  assert.deepEqual(host(d.bestLapSectors()), [30, 31, 32], "a lap tying the PB uses its own splits");
+});
+
 // #5010: in Los Angeles (PST) the UTC day rolls at 4 pm, so a 3 pm lap and a 6 pm lap on the next
 // local day were UTC days N and N+2 and the streak reset to 1; two laps one evening counted two days.
 test("the streak counts the player's local days: LA 3 pm then 6 pm the next day is a streak of 2", () => {
