@@ -142,7 +142,7 @@ test("braking harvest still follows hard deceleration", async () => {
     A.setEngine(0.6, 0, false, Math.max(0.35, 0.92 - i * 0.05), 5, ped);
   }
   brakeHarv = A.probe.harvestBrakeLevel();
-  assert.ok(brakeHarv > 0.32, `mid-pack braking decel harvest (${brakeHarv})`);
+  assert.ok(brakeHarv > 0.35, `mid-pack braking decel harvest (${brakeHarv})`);
   assert.ok(A.probe.harvestLevel() > 0.01, "braking harvest is audible on the bus");
 });
 
