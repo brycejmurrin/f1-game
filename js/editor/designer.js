@@ -1125,10 +1125,21 @@ const TrackDesigner = (function () {
     const x = Math.max(0, +(at && at.x) || 0), y = Math.max(0, +(at && at.y) || 0);
     const r = canvas && canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
     const w = (r && r.width) || 0, h = (r && r.height) || 0;
-    // Open away from the nearer edges so the row never hangs off the canvas.
+    const stage = canvas && canvas.parentElement;
+    const z = (root && window.CssZoom) ? CssZoom.of(root) : 1;
+    const offX = canvas && canvas.offsetLeft || 0, offY = canvas && canvas.offsetTop || 0;
+    const mapW = canvas && canvas.clientWidth || (w && w / z) || 0;
+    const mapH = canvas && canvas.clientHeight || (h && h / z) || 0;
+    const lx = offX + x / z, ly = offY + y / z;
+    // Open away from the nearer edges so the row never hangs off the canvas map.
     const st = ui.ctx.style;
-    if (w && x > w / 2) { st.left = ""; st.right = Math.round(w - x) + "px"; } else { st.right = ""; st.left = Math.round(x) + "px"; }
-    if (h && y > h / 2) { st.top = ""; st.bottom = Math.round(h - y) + "px"; } else { st.bottom = ""; st.top = Math.round(y) + "px"; }
+    if (mapW && x > w / 2) { st.left = ""; st.right = Math.round(mapW - x / z) + "px"; }
+    else { st.right = ""; st.left = Math.round(lx) + "px"; }
+    const stageH = stage && stage.clientHeight || 0;
+    if (h && y > h / 2) {
+      st.top = "";
+      st.bottom = Math.round((stageH || mapH + offY) - ly) + "px";
+    } else { st.bottom = ""; st.top = Math.round(ly) + "px"; }
     ui.ctx.setAttribute("aria-label", "Point " + (i + 1));
     ui.ctxStart.disabled = i === 0;
     ui.ctx.hidden = false;

@@ -4953,3 +4953,8 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
 
+
+## 2026-12-25 — PR #<n> (cursor/garage-wheel-designer-menu-14956-1822): #14956 menu-nav carsetup wheel guard, proportional garage zoom, designer ctx menu under td-zoom
+
+`(tree) eagerCodeBytes` 4096558 → **4097058** (+500). Deliberate raise past the absorb: setupWheelZoomMul helper and showCtx zoom/offset math in eager js/.
+Fragment: `ratchets.d/cursor--garage-wheel-designer-menu-14956-1822.json`.

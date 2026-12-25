@@ -733,6 +733,20 @@ function setSetupAero(on, opts) {
     if (v) v.textContent = setupPreviewXOn ? "STRAIGHT MODE" : "CORNER MODE";
   }
 }
+// One wheel event → distance multiplier: proportional to deltaY (trackpad-safe),
+// deltaX-only is a no-op, and deltaMode is normalised like MenuNav.wheelPx.
+const SP_WHEEL_ZOOM_K = Math.log(1.1) / 100;
+function setupWheelZoomMul(e) {
+  const dy = +e.deltaY || 0;
+  if (!dy) return 0;
+  let norm = dy;
+  const pageH = (typeof document !== "undefined" && document.documentElement
+    && document.documentElement.clientHeight) || window.innerHeight || 800;
+  if (e.deltaMode === 1) norm *= 16;
+  else if (e.deltaMode === 2) norm *= pageH * 0.9;
+  norm = Math.max(-120, Math.min(120, norm));
+  return Math.exp(norm * SP_WHEEL_ZOOM_K);
+}
 function setupZoom(mul) {
   // A zoom takes the distance off the turntable (#5034). While it spins the frame draws
   // max(stored, fit), so a press moved a number the camera did not use: start from the
@@ -1657,8 +1671,10 @@ $("cs-aero").onclick = () => { setSetupAero(!setupPreviewXOn); if (G.soundOn) Ga
     canvas.addEventListener("lostpointercapture", release);
     canvas.addEventListener("wheel", (e) => {
       if (!canPointerOrbit(e)) return;
+      const mul = setupWheelZoomMul(e);
+      if (!mul) return;
       e.preventDefault();
-      setupZoom(e.deltaY > 0 ? 1.1 : 1 / 1.1);
+      setupZoom(mul);
     }, { passive: false });
   }
 }
