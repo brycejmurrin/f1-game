@@ -1134,12 +1134,14 @@ test("classify(): shortened season — no chequered flag, a seven-lap runner is 
   // #14995: with nobody past the flag, laps-at follows progress, not a pending crossing.
   const L = 1000;
   const leadRoad = { id: "L2", lap: 5, s: 60, prog: 4 * L + 60 };
-  const nearRoad = { id: "N", lap: 4, s: L - 75, prog: 4 * L - 15 };
-  const lappedRoad = { id: "D", lap: 3, s: 100, prog: leadRoad.prog - 1.2 * L };
+  const nearRoad = { id: "N", lap: 4, s: L - 75, prog: 4 * L - 75 };
+  const lappedProg = leadRoad.prog - 1.2 * L;
+  const lappedRoad = { id: "D", lap: 3, s: lappedProg - 2 * L, prog: lappedProg };
   const road = [leadRoad, nearRoad, lappedRoad];
   const roadOrder = RC.classify(road, [], [leadRoad, nearRoad, lappedRoad], []);
-  assert.equal(nearRoad.classified, leadRoad.classified, "75 m behind on the road shares the leader's lap bucket");
-  assert.ok(roadOrder.indexOf(lappedRoad) > roadOrder.indexOf(nearRoad), "1.2 laps down sorts behind");
+  assert.equal(nearRoad.classified, true, "75 m behind is not a lap down under the progress rule");
+  assert.equal(lappedRoad.classified, false, "1.2 laps by progress stays below the 90 % floor");
+  assert.deepEqual(roadOrder.map((c) => c.id), ["L2", "N", "D"]);
 });
 
 test("classify(): shortened season — with the flag, an eight-lap runner still qualifies behind the leader", () => {
@@ -1168,9 +1170,10 @@ test("classify(): flag-taker later disqualified still leaves the chequered out f
 test("#10304 L2: a DSQ'd sole flag-taker does not make the 90 % cut a lap lenient", () => {
   const RC = load(null);
   const L = 10;   // laps; the flag-taker is ON lap L + 1
-  const dsq = { id: "D", lap: L + 1, prog: 11000, finished: true, finishT: 40, dsq: "stewards" };
-  const lead = { id: "R1", lap: L, prog: 9900 };             // completes L at its flag
-  const short = { id: "RS", lap: Math.ceil(0.9 * L) - 1, prog: 7900 };   // completes ceil(0.9 L) - 1 = 8
+  const lapLen = 1000;
+  const dsq = { id: "D", lap: L + 1, s: 100, prog: L * lapLen + 100, finished: true, finishT: 40, dsq: "stewards" };
+  const lead = { id: "R1", lap: L, s: 900, prog: (L - 1) * lapLen + 900 };             // completes L at its flag
+  const short = { id: "RS", lap: Math.ceil(0.9 * L) - 1, s: 800, prog: (Math.ceil(0.9 * L) - 2) * lapLen + 800 };   // completes ceil(0.9 L) - 1 = 8
   const cars = [dsq, lead, short];
   assert.ok(RC.flagOut(cars), "the DSQ'd flag-taker still leaves the chequered out");
   RC.classify(cars, [], [lead, short], []);

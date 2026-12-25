@@ -261,12 +261,12 @@ const RaceControl = (function () {
     const flagLap = fin.length ? Math.max(...fin.map((c) => c.lap || 0)) : Infinity;
     const flagged = flagOut(cars);
     const ref = fin.length || run.length ? fin.concat(run) : out.filter((c) => !c.dsq);
-    const noFinisher = !fin.length;
-    const trackLen = noFinisher ? Math.max(trackLenFromField(cars), trackLenFromField(ref)) : 0;
+    const chequered = flagOut(cars);
+    const trackLen = !chequered ? Math.max(trackLenFromField(cars), trackLenFromField(ref)) : 0;
     const lapsAt = (c) => {
       if (c.finished) return (c.lap || 0);
       if (c.retired) return Math.min(c.lap || 0, flagLap);
-      if (noFinisher && trackLen > 0 && Number.isFinite(c.prog)) {
+      if (!chequered && trackLen > 0 && Number.isFinite(c.prog)) {
         return Math.floor(c.prog / trackLen) + 1;
       }
       return flagged ? (c.lap || 0) + 1 : (c.lap || 0);
