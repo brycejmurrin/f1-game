@@ -59,6 +59,58 @@ test("no stash, nothing restored; a corrupt stash is dropped without touching th
   assert.deepEqual(snap(store), { "apex26.gfxBackend": "webgl2" });
 });
 
+test("corrupt stash while the VR renderer pin is live: restore clears both pin keys and warns", () => {
+  const store = new Map([
+    ["apex26.gfxBackend", "three"],
+    ["apex26.tlxForceGL", "1"],
+    ["apex26.xrPrevBackend", "{not json"],
+  ]);
+  const warned = [];
+  const ls = makeStorage(store);
+  const ctx = vm.createContext({
+    localStorage: ls,
+    location: { reload() {} },
+    setTimeout,
+    clearTimeout,
+    JSON,
+    Promise,
+    console: { ...console, warn: (...a) => warned.push(a.join(" ")) },
+  });
+  seedLog(ctx);
+  vm.runInContext(read("js/xr/xr-boot.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-boot.js") });
+  assert.ok(ctx.XrBoot.restorePinnedBackend() && warned.some((m) => /stash|corrupt|VR/i.test(m)));
+  assert.deepEqual(snap(store), {});
+});
+
+test("quota on the third ENTER VR write rolls back the pin instead of leaving gfxBackend on three", () => {
+  const store = new Map([["apex26.gfxBackend", "webgl2"]]);
+  let writes = 0;
+  const ls = makeStorage(store);
+  const wrapped = {
+    get length() { return ls.length; },
+    key: (i) => ls.key(i),
+    getItem: (k) => ls.getItem(k),
+    removeItem: (k) => ls.removeItem(k),
+    setItem(k, v) {
+      writes++;
+      if (writes === 3) {
+        throw Object.assign(new Error("storage quota exceeded"), { name: "QuotaExceededError" });
+      }
+      ls.setItem(k, v);
+    },
+  };
+  const ctx = vm.createContext({ localStorage: wrapped, location: { reload() {} }, setTimeout, clearTimeout, JSON, Promise });
+  seedLog(ctx);
+  vm.runInContext(read("js/xr/xr-boot.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-boot.js") });
+  assert.deepEqual(
+    { gate: { ...ctx.XrBoot.ensureXrBackend() }, after: snap(store) },
+    {
+      gate: { ok: false, message: "VR needs WebGL2 (allow site storage)" },
+      after: { "apex26.gfxBackend": "webgl2" },
+    },
+  );
+});
+
 
 test('armed retained-capability ENTER uses the reversible pin instead of a reload dead end', async () => {
   const store = new Map([['apex26.gfxBackend', 'webgl2'], ['apex26.xr', '1'], ['apex26.xrCaps', '1']]);

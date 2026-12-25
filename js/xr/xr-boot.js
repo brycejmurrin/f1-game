@@ -84,6 +84,7 @@ const XrBoot = (function () {
       localStorage.setItem("apex26.tlxForceGL", "1");
       localStorage.setItem(LS_XR_PENDING, "1");
     } catch (e) {
+      try { restorePinnedBackend(); } catch (_) { /* */ }
       return { ok: false, message: "VR needs WebGL2 (allow site storage)" };
     }
     try { location.reload(); } catch (_) { /* */ }
@@ -96,14 +97,16 @@ const XrBoot = (function () {
       const raw = localStorage.getItem(LS_XR_PREV);
       if (raw === null) return false;
       let prev = null;
-      try { prev = JSON.parse(raw); } catch (_) { /* corrupt stash: drop it */ }
-      if (prev && typeof prev === "object") {
+      let parsed = false;
+      try { prev = JSON.parse(raw); parsed = true; } catch (_) { /* corrupt stash */ }
+      const restorable = parsed && prev !== null && typeof prev === "object" && !Array.isArray(prev);
+      if (restorable) {
         for (const k of PIN_KEYS) {
           const v = prev[k];
           if (typeof v === "string") localStorage.setItem("apex26." + k, v);
           else localStorage.removeItem("apex26." + k);
         }
-      }
+      } else if (localStorage.getItem("apex26.gfxBackend") === "three" && localStorage.getItem("apex26.tlxForceGL") === "1") { localStorage.removeItem("apex26.gfxBackend"); localStorage.removeItem("apex26.tlxForceGL"); if (typeof Log !== "undefined") Log.warn("xr", "discarded corrupt VR renderer stash; cleared renderer pin"); }
       localStorage.removeItem(LS_XR_PREV);
       return true;
     } catch (_) { return false; }
@@ -312,8 +315,7 @@ const XrBoot = (function () {
   }
 
   async function wantXrBundle() {
-    try { if (localStorage.getItem("apex26.xr") === "1") return true; } catch (_) { /* blocked */ }
-    try { if (localStorage.getItem(LS_XR_PENDING) === "1") return true; } catch (_) { /* blocked */ }
+    try { if (localStorage.getItem("apex26.xr") === "1" || localStorage.getItem(LS_XR_PENDING) === "1") return true; } catch (_) { /* blocked */ }
     if (typeof navigator === "undefined" || !navigator.xr) return false;
     if (cachedVr() !== null) return cachedVr();
     // Only a definite "no headset" skips the fetch; an unknown answer keeps the old one.

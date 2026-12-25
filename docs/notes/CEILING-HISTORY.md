@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/xr-backend-pin-stash-444a): #14987 VR stash pin cleanup
+
+`(tree) eagerCodeBytes` 4094861 → **4095270** (+409). Deliberate raise past the absorb: corrupt-stash rollback and ENTER VR quota catch in `xr-boot.js` (#14987).
+`(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `typeof Log` guard on the corrupt-stash warning.
+Fragment: `ratchets.d/cursor--xr-backend-pin-stash-444a.json`.
 ## 2026-12-25 — PR #15035 (cursor/race-hud-desktop-hover-14951): #14951 race HUD desktop hover and key-bound titles
 
 `css/hud.css codeLines` 2422 → **2434** (+12). Deliberate raise past the absorb: fine-pointer hover/active and mirror outline rules (#14931 R1–R3).
