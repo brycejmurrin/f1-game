@@ -74,17 +74,17 @@ const Quali = (function () {
   // TRACK DESIGNER layout) takes CALIB_DEFAULT, the calendar median.
   // @gen-quali-calib start
   const CALIB = {
-    abudhabi: 1.0032, albert_park: 1.0008, anderstorp: 1.0189, bahrain: 1.0048, baku: 1.0157, brands_hatch: 1.0052,
-    buddh: 1.0284, buenos_aires: 1.0186, catalunya: 0.9801, cota: 0.9977, dijon: 0.9929, donington: 1.0148,
-    estoril: 1.0024, fuji: 0.9971, hockenheim: 1.0080, hungaroring: 0.9931, imola: 1.0293, indianapolis: 0.9937,
-    interlagos: 0.9909, istanbul: 0.9983, jacarepagua: 0.9972, jeddah: 1.0145, jerez: 1.0067, korea: 0.9893,
-    kyalami: 1.0012, madrid: 0.9957, magny_cours: 1.0140, mexico: 1.0093, miami: 0.9949, monaco: 1.0041,
-    mont_tremblant: 1.0132, montreal: 1.0210, monza: 1.0142, mosport: 0.9999, mugello: 1.0314, nurburgring: 0.9973,
-    okayama: 1.0158, paul_ricard: 0.9922, portimao: 1.0220, qatar: 1.0217, redbull: 1.0100, sepang: 1.0136,
-    shanghai: 0.9963, silverstone: 0.9952, singapore: 1.0116, sochi: 1.0069, spa: 1.0174, suzuka: 1.0142,
-    vegas: 1.0040, watkins_glen: 1.0203, zandvoort: 1.0094, zolder: 0.9978,
+    abudhabi: 1.0024, albert_park: 1.0021, anderstorp: 1.0204, bahrain: 1.0075, baku: 1.0165, brands_hatch: 1.0080,
+    buddh: 1.0277, buenos_aires: 1.0185, catalunya: 0.9868, cota: 1.0073, dijon: 1.0012, donington: 1.0130,
+    estoril: 1.0033, fuji: 1.0027, hockenheim: 1.0090, hungaroring: 0.9944, imola: 1.0347, indianapolis: 0.9971,
+    interlagos: 0.9945, istanbul: 0.9998, jacarepagua: 0.9984, jeddah: 1.0164, jerez: 1.0068, korea: 0.9924,
+    kyalami: 1.0007, madrid: 0.9970, magny_cours: 1.0147, mexico: 1.0107, miami: 0.9980, monaco: 1.0041,
+    mont_tremblant: 1.0187, montreal: 1.0234, monza: 1.0159, mosport: 1.0187, mugello: 1.0312, nurburgring: 0.9979,
+    okayama: 1.0185, paul_ricard: 0.9964, portimao: 1.0245, qatar: 1.0219, redbull: 1.0121, sepang: 1.0170,
+    shanghai: 1.0018, silverstone: 0.9983, singapore: 1.0123, sochi: 1.0090, spa: 1.0190, suzuka: 1.0148,
+    vegas: 1.0063, watkins_glen: 1.0248, zandvoort: 1.0132, zolder: 0.9990,
   };
-  const CALIB_DEFAULT = 1.0059;
+  const CALIB_DEFAULT = 1.0085;
   // @gen-quali-calib end
   const ERS_LOOK_M = 60;        // m ahead: where game.js samples the curvature AiDrive.wantBoost gates on
   const OVERSPEED = 14;         // m/s at PACE 1 past vmax: game.js accelCeil
