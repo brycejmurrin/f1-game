@@ -4230,7 +4230,13 @@ const carSfx = audioHandle(CarSfx.create(G));           // tyre scrub, lock-up, 
 // Photo mode (js/camera/photo-cam.js) and lighting tuner (js/lighting/tuner-panel.js).
 const photomode = Photomode.create(G, { photoState }), { updatePhotoCam, exitPhotoMode } = photomode, { refreshLightTunePanel, closeLightTuner } = LightingTunerDoor.create(G, { photoState });
 // CAMERA TUNER panel UI (js/camera/tuner-panel.js) — per-camera-mode framing offsets.
-CamTune.bindContext(() => ({ track: G.track?.def?.id, car: ((G.state === "race" || G.state === "count") && G.player?.team?.id) || Teams.LIST[G.teamIdx]?.id }));
+// One pooled { track, car }: CamTune.contextShared copies the fields at once, so a fresh literal per read was garbage (#15031).
+const _camCtx = { track: null, car: null };
+CamTune.bindContext(() => {
+  _camCtx.track = G.track?.def?.id;
+  _camCtx.car = ((G.state === "race" || G.state === "count") && G.player?.team?.id) || Teams.LIST[G.teamIdx]?.id;
+  return _camCtx;
+});
 const { closeCamTuner } = CamTunerPanel.create(G);
 // FLYBY SHOT EDITOR panel UI (js/camera/flyby-panel.js) — authors the pre-race
 // shot list; previews through __apex.flybyCam, touches no render-path state.
@@ -6385,6 +6391,14 @@ function updateCarBicycle(c, dt, S) {
   }
   S.steer = steer;
 }
+// Indexed scan: cars.some's arrow captured `c`, so V8 allocated updateCarAdvance's Context on every substep (#15031).
+function rescueCarNear(c, cars, total) {
+  for (let i = 0; i < cars.length; i++) {
+    const o = cars[i];
+    if (o !== c && !o.finished && Math.hypot(wrapS(o._snapProg - c.prog + total / 2) - total / 2, o._snapX - c.x) < 8) return true;
+  }
+  return false;
+}
 function updateCarAdvance(c, dt, ranked, S) {
   const { vT, inp, roomL, roomR, unstuckActive, queued, aiT, braking } = S;
   let oldS = c._prevS ?? c.s;
@@ -6676,7 +6690,7 @@ function updateCarAdvance(c, dt, ranked, S) {
       } else {
         c.x = Collide.rescueX(c, cars, track.total, smp.hw);   // back onto the track, clear of every car (#6763 K2; the player's rescue does the same)
         // Pace-scaled restore floor (same shape as coast()); never above vTop(); not with a car within 8 m (fired into it).
-        const near = cars.some(o => o !== c && !o.finished && Math.hypot(wrapS(o._snapProg - c.prog + track.total / 2) - track.total / 2, o._snapX - c.x) < 8);
+        const near = rescueCarNear(c, cars, track.total);
         if (!near) c.speed = Math.min(vT, Math.max(c.speed, 14 * pace.k));
       }
       collide.forgetMotion(c);   // a teleport, not motion: the sweep must not roll it back (#7635)

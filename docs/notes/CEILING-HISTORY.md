@@ -1,5 +1,13 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/hot-path-alloc-15031-c60a): hot-path alloc #15031: game.js helper+pooled cam ctx, rain-cells cut list, allocation tests
+
+`js/game.js codeLines` 5677 → **5689** (+12). Deliberate raise past the absorb: indexed `rescueCarNear` helper so `updateCarAdvance` allocates no closure Context, plus pooled camera-tuner `{ track, car }` (#15031).
+`js/game.js lines` 9818 → **9832** (+14). Deliberate raise past the absorb: same helper and pooled camera context (#15031).
+`(tree) eagerCodeBytes` 4099029 → **4099275** (+246). Deliberate raise past the absorb: game.js helper/pool and rain-cells index-write cut list (#15031).
+`(tree) rawGameReads` 293 → **294** (+1). Deliberate raise past the absorb: cam-context-alloc loads the pooled bind snippet with `absSrc("js/game.js")` (#15031).
+Fragment: `ratchets.d/cursor--hot-path-alloc-15031-c60a.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
 
 `(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
