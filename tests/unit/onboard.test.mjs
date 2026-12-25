@@ -33,19 +33,23 @@ function load(opts = {}) {
       keyboardSeen: () => !!opts.keyboardSeen,
       activeInputSource: () => opts.activeSource || (opts.touch ? "touch" : "keyboard"),
       padPresent: () => !!opts.pad,
+      throttle: () => !!opts.gas,
       keyBindings: () => (opts.binds || [
+        { id: "throttle", label: "GAS", codes: ["ArrowUp", "KeyW"] },
         { id: "brake", label: "BRAKE", codes: ["KeyS", null] },
         { id: "overtake", label: "OVERTAKE", codes: ["KeyX", null] },
         { id: "aero", label: "ACTIVE AERO", codes: ["KeyZ", null] },
       ]),
       keyLabel: (c) => String(c || "").replace(/^Key/, ""),
       padBindings: () => [
+        { id: "throttle", label: "GAS", codes: [7, 0] },
         { id: "brake", label: "BRAKE", codes: [6, 1] },
         { id: "overtake", label: "OVERTAKE", codes: [3, null] },
         { id: "aero", label: "ACTIVE AERO", codes: opts.aeroButtons || [12, null] },
       ],
       padLabel: (i) => `BTN${i}`,
     },
+    LazyBundles: { live: () => ({ wantAgentSurface: () => !!opts.harness }) },
     BrakeCue: { debug: () => ({ on: true, urgency: opts.urgency != null ? opts.urgency : 0 }) },
   });
   seedLog(ctx);
@@ -53,12 +57,14 @@ function load(opts = {}) {
   const O = vm.runInContext("Onboard", ctx);
   const G = {
     state: "race",
-    player: { s: 0, otArmed: false, otT: 0, xOn: false, aeroX: 0, xArmed: !!opts.aeroArmed },
+    player: { s: 0, human: true, throttleDemand: 1,   // on the gas: HOLD GAS has its own tests
+       otArmed: false, otT: 0, xOn: false, aeroX: 0, xArmed: !!opts.aeroArmed },
     announceBusy: false,
     raceT: 0,
     raceAeroMode: opts.aeroMode || "manual",
     aeroZoneAhead: () => (opts.aeroAhead != null ? opts.aeroAhead : -1),
-    announce: (m, d) => said.push([m, d]),
+    announce: (m, d, kind, still, quiet) => said.push([m, d, kind, still, quiet]),
+    recordControls: () => ({ autoThrottle: !!opts.auto }),
     store: { get: (k, d) => (stored.has(k) ? stored.get(k) : d), set: (k, v) => stored.set(k, v) },
   };
   return { O, G, said, stored, on: O.create(G) };
@@ -255,7 +261,7 @@ test("harvest clip cue fires once on a full pack at straight-line pace", () => {
   const { on, G, said } = load({ stored: { onboarded: 7 } });
   G.player = {
     energy: 0.99, deploying: false, otT: 0, otArmed: false, xArmed: false, aeroX: 0,
-    speed: 70, throttleDemand: 0.4, brakeDemand: 0,
+    speed: 70, human: true, throttleDemand: 0.4, brakeDemand: 0,
   };
   G.vTop = () => 90;
   on.tick(1 / 60);
@@ -264,6 +270,69 @@ test("harvest clip cue fires once on a full pack at straight-line pace", () => {
   assert.match(said[0][0], /a full battery stops harvesting, so spend some/);
   step(on, 30);
   assert.equal(said.length, 1, "once only");
+});
+
+/* HOLD GAS. Auto-throttle ships off, so a newcomer is handed a coasting car; a full battery with the pedals
+   released fired ENERGY FULL as the first lesson instead. */
+const coasting = { human: true, energy: 0.99, deploying: false, otT: 0, otArmed: false, xArmed: false, aeroX: 0,
+  speed: 70, throttleDemand: 0, brakeDemand: 0 };
+function coaster(opts = {}) {
+  const h = load(opts);
+  h.opts = opts;
+  h.G.player = { ...coasting, ...opts.car };
+  h.G.vTop = () => 90;
+  return h;
+}
+
+test("HOLD GAS holds back ENERGY FULL until the throttle is first used, aloud once, then never again", () => {
+  const h = coaster();
+  step(h.on, 3);
+  assert.deepEqual([...new Set(h.said.map((s) => s[0]))], ["HOLD ArrowUp OR W FOR GAS"], "the energy line waits");
+  assert.equal(h.said[0][2], "coach");
+  assert.equal(h.said[0][4], false, "the first is spoken");
+  assert.deepEqual(h.said.slice(1).map((s) => s[4]), [true, true], "the rest only keep the card up: quiet");
+  assert.equal(h.said[0][3](), true, "still true while the pedal is untouched");
+  assert.equal(h.stored.get("onboarded") || 0, 0, "not learned by being told");
+  h.G.announceBusy = true;               // the press lands under a card on screen, and is short
+  h.opts.gas = true; step(h.on, 1); h.opts.gas = false;
+  h.G.announceBusy = false;
+  assert.equal(h.said[0][3](), false, "a queued copy is dropped");
+  assert.equal(h.stored.get("onboarded"), h.O.GAS, "learned by the press");
+  h.said.length = 0;
+  step(h.on, 1);
+  assert.equal(h.said[0][0].split(" — ")[0], "ENERGY FULL", "now the energy line may come");
+  const next = coaster({ stored: Object.fromEntries(h.stored) });
+  step(next.on, 30);
+  assert.deepEqual(next.said, [], "the next session says neither again");
+});
+
+test("HOLD GAS names the control this player has", () => {
+  assert.equal(load({ touch: true }).O.prompt("gas"), "HOLD GAS");
+  assert.equal(load({ touch: true, activeSource: "phone" }).O.prompt("gas"), "HOLD GAS");
+  assert.equal(load({ activeSource: "controller" }).O.prompt("gas"), "HOLD BTN7 FOR GAS");
+  assert.equal(load({ binds: [] }).O.prompt("gas"), "HOLD GAS", "no key bound: no key named");
+});
+
+test("HOLD GAS is silent with auto-throttle on, for a player who has learned, and while the AI drives", () => {
+  for (const opts of [{ auto: true }, { harness: true }]) {
+    const h = coaster(opts);
+    step(h.on, 1);
+    assert.equal(h.said[0][0].split(" — ")[0], "ENERGY FULL", "nothing to hold: " + JSON.stringify(opts));
+    assert.equal(h.O.holdGas(), "");
+  }
+  for (const stored of [{ onboarded: 15 }, { onboarded: 32 | 8 }, { onboardRaces: 3 }]) {
+    const vet = coaster({ stored });
+    step(vet.on, 30);
+    assert.deepEqual(vet.said, [], JSON.stringify(stored));
+    assert.equal(vet.O.holdGas(), "", JSON.stringify(stored));
+  }
+  const runUp = coaster({ car: { human: false, throttleDemand: 0.4 } });
+  step(runUp.on, 30);
+  assert.deepEqual(runUp.said, [], "the AI's run-up: no HOLD GAS, and no energy line either");
+  assert.equal(runUp.O.holdGas(), "HOLD ArrowUp OR W FOR GAS", "the hand-over itself says it");
+  runUp.G.player.human = true; runUp.G.player.throttleDemand = 0;
+  step(runUp.on, 1);
+  assert.equal(runUp.said[0][4], true, "the hand-over spoke it: this one only keeps it on screen");
 });
 
 test("the module reads reports only — no Tracks, no curvature, no car writes", () => {
@@ -283,8 +352,12 @@ test("ticking every mark's path writes nothing to the car, through any alias", (
     deleteProperty(t, k) { writes.push(String(k)); return Reflect.deleteProperty(t, k); },
   });
   const car = { s: 0, otArmed: false, otT: 0, xOn: false, aeroX: 0, xArmed: false, energy: 0.5, deploying: false,
-    speed: 70, throttleDemand: 0.4, brakeDemand: 0 };
+    speed: 70, human: true, throttleDemand: 0.4, brakeDemand: 0 };
   const said = [];
+  const coast = load();
+  coast.G.player = guard({ ...car, throttleDemand: 0 });
+  step(coast.on, 30);
+  assert.equal(coast.said[0][0], "HOLD ArrowUp OR W FOR GAS");
   for (const opts of [{ urgency: 0.9 }, {}, { aeroArmed: true }, { stored: { onboarded: 7 } }, { touch: true }, { pad: true }]) {
     const h = load(opts);
     h.G.vTop = () => 90;
@@ -559,6 +632,33 @@ test("FirstLap #13579: post-first-lap: time, medal, ONE next step, then the full
   assert.equal(h.G.openedTT, true, "the next step opens today's Daily");
   assert.equal(h.doc.getElementById("menu-buttons").hidden, false, "the full menu is revealed");
   assert.equal(h.doc.getElementById("first-lap"), null);
+});
+
+test("FirstLap: the Daily button says today's circuit and weather, and HELP OFF only to a player who has help", () => {
+  const plan = { trackName: "Las Vegas", weather: "overcast", tod: "night" };
+  const cardNext = (settings, stubs) => {
+    const h = flHarness({}, null, { daily: { stop() {}, select() {}, plan: () => plan }, ROAD_FOLLOW: 0, raceLineAssist: 0, ...settings });
+    Object.assign(h.ctx, stubs);
+    h.doc.getElementById("fl-quick").click();
+    flRun(h, 84.5);
+    const b = h.doc.getElementById("fl-next");
+    assert.equal(b.textContent, "PLAY TODAY'S DAILY", "the same label");
+    assert.equal(b.className, "bigbtn", "still the main button");
+    assert.equal(b.children.length, 1, "one line under the label");
+    assert.equal(b.children[0].className, "mb-sub");
+    return { raw: b.children[0].textContent, sub: b.children[0].textContent.replace(/\u00a0/g, " "), spoken: b.attrs["aria-label"] };
+  };
+  const grip = (n) => ({ GripSteer: { level: () => n }, LoadingCard: { wxWord: () => "CLOUDY" } });
+  const none = cardNext({}, grip(1));
+  assert.equal(none.sub, "LAS VEGAS · CLOUDY", "no help of their own to lose");
+  assert.equal(none.spoken, "PLAY TODAY'S DAILY, LAS VEGAS, cloudy");
+  for (const [settings, stubs] of [[{ ROAD_FOLLOW: 0.31 }, grip(1)], [{ raceLineAssist: 0.2 }, grip(1)], [{}, grip(6)]]) {
+    const c = cardNext(settings, stubs);
+    assert.equal(c.sub, "LAS VEGAS · CLOUDY · HELP OFF");
+    assert.equal(c.spoken, "PLAY TODAY'S DAILY, LAS VEGAS, cloudy, steering help off");
+    assert.deepEqual(c.raw.split(" ").map((w) => w.length), [9, 1, 6, 1, 8], "a long line wraps between parts, never inside one");
+  }
+  assert.equal(cardNext({ raceLineAssist: -0.2 }, grip(1)).sub, "LAS VEGAS · CLOUDY", "a negative STEER ASSIST pushes off the line: no help");
 });
 
 test("FirstLap #13579: next step and medal rules", () => {

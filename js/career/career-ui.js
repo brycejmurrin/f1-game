@@ -774,6 +774,19 @@ function create(G) {
       left.appendChild(objCard);
     }
 
+    const brief = winterBriefing(c);   // MY TEAM has no offers, so the hub needs this door (#14943)
+    if (brief) {
+      left.appendChild(head("WINTER"));
+      const winterBtn = el("button", "cr-card cr-record");
+      winterBtn.id = "cr-winter-sheet";
+      winterBtn.type = "button";
+      winterBtn.append(
+        el("span", "cr-record-line", "REGULATION CHANGE · " + brief.era.name),
+        el("span", "cr-record-cta", "OPEN BRIEFING"));
+      winterBtn.onclick = () => { if (G.soundOn) GameAudio.uiSelect(); openOffers(); };
+      left.appendChild(winterBtn);
+    }
+
     if (st.sponsor) {
       const sp = st.sponsor;
       left.appendChild(head("SPONSOR"));
@@ -862,8 +875,14 @@ function create(G) {
       const teamCard = el("div", "cr-card");
       teamCard.appendChild(row("Car 1", c.driver.name + " (you)"));
       for (const d of c.roster) {
+        const pending = d.pending;
+        if (pending && pending.kind === "left") {
+          teamCard.appendChild(row("Car 2", "Empty"));
+          continue;
+        }
+        const wage = pending && pending.kind === "renew" ? pending.ask : d.salary;
         teamCard.appendChild(row("Car 2", d.name));
-        teamCard.appendChild(row("Salary", I18n.n(d.salary) + " cr / round"));
+        teamCard.appendChild(row("Salary", I18n.n(wage) + " cr / round"));
         teamCard.appendChild(row("Contract", d.left + (d.left === 1 ? " season" : " seasons")));
       }
       left.appendChild(teamCard);
@@ -1398,6 +1417,14 @@ function create(G) {
     }
 
     ScrollFade.refresh();
+  }
+
+  function winterBriefing(c) {
+    const st = Career.state(), era = st && st.era;
+    if (!era) return null;
+    return Regulations.briefing({ career: c, era,
+      seasonsElapsed: Career.seasonsElapsed(),
+      teams: Teams.LIST.filter((t) => Teams.isReal(t) || t.id === c.team) });
   }
 
   function openOffers() { Log.info("ui", "CareerUI.openOffers"); buildOffers(); Screens.go("career-offers"); }

@@ -287,10 +287,13 @@
 }
 /* Landscape / roomy sheets keep the studio's wider card. On a tall phone the
    rest of Settings paints at the shared --sheet-w; a second, wider panel here
-   made Appearance the odd one out (~480 own vs ~278). */
-#pmsettings-inner:not([data-shape="tall"]):has(#pm-panel-appearance:not([hidden])[data-appearance-studio]) {
-  --sheet-w: min(calc(var(--tap) * 25), calc(100 * var(--vwz) - var(--pad)));
-  max-width: min(calc(var(--tap) * 31), calc(100 * var(--vwz) - var(--pad)));
+   made Appearance the odd one out (~480 own vs ~278). At 1680px and wider the
+   main Settings --sheet-w already matches; do not narrow on APPEARANCE entry (#14959). */
+@media (max-width: 1679px) {
+  #pmsettings-inner:not([data-shape="tall"]):has(#pm-panel-appearance:not([hidden])[data-appearance-studio]) {
+    --sheet-w: min(calc(var(--tap) * 25), calc(100 * var(--vwz) - var(--pad)));
+    max-width: min(calc(var(--tap) * 31), calc(100 * var(--vwz) - var(--pad)));
+  }
 }
 #learn-studio,
 #appearance-studio { width: 100%; min-width: 0; }

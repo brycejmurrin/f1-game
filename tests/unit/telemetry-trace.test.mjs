@@ -177,7 +177,7 @@ test("braking duel processes repeated grid hits once per feed sample", () => {
   const duel = M.brakingDuel({ car }, { car }, 0, 30);
   const lane = {
     brake: { distance: 2.578125, t: 0.515625 },
-    minSpeed: { distance: 2.578125, t: 0.515625, value: 18 },
+    minSpeed: { distance: 5, t: 1, value: 18 },
     throttle: { distance: 15, t: 2.5 }, start: 0, end: 4
   };
   assert.deepEqual(structuredClone(duel), {
@@ -185,6 +185,26 @@ test("braking duel processes repeated grid hits once per feed sample", () => {
   });
   // Per lane: interval validation, grid validation and two throttle thresholds.
   assert.ok(reads <= 2 * car.length * 4, `throttle read ${reads} times`);
+});
+
+test("braking duel finds a short minimum between grid points and seeks to its sample", () => {
+  const car = Array.from({ length: 257 }, (_, i) => ({
+    t: i / 4, speed: i === 3 ? 36 : 72, brake: 0, throttle: 100
+  }));
+  const primary = { car }, rival = { car: car.map(c => ({ ...c, speed: 72 })) };
+  const result = M.brakingDuel(primary, rival, 0, 1200);
+  const low = result.lanes[0].minSpeed;
+  assert.deepEqual(structuredClone(low), { distance: 12.5, t: 0.75, value: 36 });
+  assert.equal(M.timeAtDist(M.cumDist(car), low.distance), low.t);
+  assert.equal(result.lanes[1].minSpeed.value, 72);
+  assert.equal(M.brakingDuel(primary, null, 0, 1200).available, false);
+});
+
+test("braking duel cannot borrow a minimum from outside the selected interval", () => {
+  const lane = { car: [36, 72, 72].map((speed, t) => ({ t, speed, brake: 0, throttle: 100 })) };
+  const zone = M.brakingDuel(lane, lane, 2, 25);
+  assert.deepEqual(structuredClone(zone.lanes[0].minSpeed), { distance: 20, t: 1, value: 72 });
+  assert.equal(M.brakingDuel(lane, lane, 2, 8).lanes[0].minSpeed, null);
 });
 
 test("braking duel aligns distance and refuses clamped or missing feed intervals", () => {
@@ -1225,6 +1245,17 @@ test("telemetry uses speed preferences in channels, gauges, axis and summary wit
       chartBase: { getContext: () => drawing }, cw: 400, ch: 200, tMax: 1,
       visible: { speed: true }, a11ySummary: { textContent: "" } };
     const player = vm.runInContext("DataTelemetryPlayer", context).create({ el, cssColor: () => "white" }, { paintFrame() {} });
+    const trace = { ...lane, car: car.map(c => ({ ...c, brake: 0, throttle: 100 })) };
+    const duel = player.buildBrakingDuel({ primary: trace, compare: { ...trace, d: { code: "CMP", num: 2 } } });
+    const end = duel.querySelectorAll("input")[1];
+    end.value = "40";
+    dom.dispatch(end, { type: "change" });
+    assert.equal(duel.querySelector("button").textContent, "0 m · " + value + " " + label);
+    const from = duel.querySelectorAll("input")[0];
+    from.value = "1";
+    dom.dispatch(from, { type: "change" });
+    assert.equal(duel.querySelectorAll("button").length, 0, "a zone with no feed sample offers no marker to seek to");
+    assert.deepEqual([...duel.querySelectorAll("td")].map(cell => cell.textContent), Array(6).fill("—"));
     const gauges = player.buildGauges(view); player.paintFrame(view); player.updateTextSummary(view);
     assert.equal(view.g.speed[0].textContent, value);
     assert.equal(gauges.querySelector(".dh-gspeed").querySelector(".dh-glabel").textContent, "SPEED " + label);

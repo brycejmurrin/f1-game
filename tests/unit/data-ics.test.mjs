@@ -118,9 +118,19 @@ test("the reminder picker feeds VALARM; an unknown offset means none", () => {
 test("Jolpica attribution rides every event; file names are stable", () => {
   const ics = I.build([SPRINT], { now: NOW });
   assert.ok(props(ics, "DESCRIPTION").every((l) => l.includes("Jolpica F1")));
+  assert.equal(props(ics, "DESCRIPTION")[0], "DESCRIPTION:Times from Jolpica F1 schedule data (CC BY-NC-SA 4.0)\\; unofficial\\, verify with F1.com. End times are estimates.");
   assert.equal(I.fileName([SPRINT], false), "apex26-f1-2026-r21.ics");
   assert.equal(I.fileName([CONVENTIONAL, SPRINT], true), "apex26-f1-2026.ics");
   assert.match(I.build([], { now: NOW }), /^BEGIN:VCALENDAR[\s\S]*END:VCALENDAR\r\n$/);
+});
+
+// D-032: rows F1API.schedule() built from OpenF1 credit OpenF1, timed and date-only alike.
+test("OpenF1 rows credit OpenF1 on every event and never Jolpica", () => {
+  const ics = I.build([{ ...SPRINT, source: "openf1" }, { ...DATE_ONLY, source: "openf1" }], { now: NOW });
+  const credits = props(ics, "DESCRIPTION");
+  assert.equal(credits.length, 6, "five sessions and one all-day race");
+  assert.deepEqual(credits.filter((l) => !l.startsWith("DESCRIPTION:Times from OpenF1 schedule data (CC BY-NC-SA 4.0)")), []);
+  assert.equal(/Jolpica/.test(unfold(ics)), false);
 });
 
 // W23 #7: 2026 was renumbered in-season (Bahrain and Saudi Arabia cancelled), so

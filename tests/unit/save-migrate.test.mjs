@@ -737,3 +737,47 @@ test("#13592 rivalHeat/mateRel/rivalHeatId: absent stays absent, junk clamps, no
   const again = SM.migrateCareer(JSON.parse(JSON.stringify(kept)));
   assert.deepEqual([again.rivalHeat, again.mateRel, again.rivalHeatId], [-12, undefined, "ferrari:0"], "idempotent");
 });
+
+// #14980: a stale cached shell opening a save the current build wrote at the SAME version. The version gate
+// passes, migrateCareer filters the unknown team in memory, and the boot's persistMigrations() wrote that
+// filtered shape back: the player was moved to Haas on disk and an updated build could not bring the team back.
+function bootCareer(raw) {
+  const disk = new Map([["apex26.career.driver.0", raw], ["apex26.careerSlot", JSON.stringify("driver:0")]]);
+  const ctx = vm.createContext({
+    Math, JSON, Object, Array, Number, String, Date, Set, Map, Promise, isNaN, isFinite, parseInt, console,
+    setTimeout, clearTimeout, queueMicrotask, window: { addEventListener() {} }, Log: { info() {}, warn() {} },
+    localStorage: { get length() { return disk.size; }, key: (i) => [...disk.keys()][i] ?? null, getItem: (k) => disk.get(k) ?? null,
+      setItem: (k, v) => disk.set(k, String(v)), removeItem: (k) => disk.delete(k) },
+    Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], isReal: () => true,
+      LIST: [{ id: "haas", tier: 4, stats: {}, drivers: [{ name: "A", code: "AAA", num: 1 }, { name: "B", code: "BBB", num: 2 }] }] },
+    Tracks: { LIST: [{ id: "a" }], SEASON: [{ id: "a" }], seasonIndex: () => 0 },
+    Parts: { CATALOG: [{ id: "engine", options: [{ id: "stock" }] }], getFactorySetup: () => ({}), getCost: () => 0 },
+  });
+  seedSaveMigrate(ctx);
+  for (const file of ["js/core/save-schema-registry.js", "js/core/store.js", "js/core/hash32.js", "js/core/mat4.js", "js/data/driver-ratings.js",
+    "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: path.join(ROOT, file) });
+  return { Career: vm.runInContext("Career", ctx), disk, V: vm.runInContext("SaveMigrate.CAREER_V", ctx) };
+}
+test("a current-version save naming an unknown team or part is not rewritten at boot (#14980)", () => {
+  const { V } = bootCareer("null");
+  const body = (extra) => JSON.stringify({ ...populatedCareerBody({ v: V }), team: "haas", owned: [], fitted: {}, ...extra }, null, 1);
+  for (const extra of [{ team: "newteam27" }, { owned: ["stock", "part-from-2027"] }, { fitted: { engine: "part-from-2027" } }]) {
+    const raw = body(extra), h = bootCareer(raw);
+    const c = h.Career.persistMigrations();
+    assert.equal(c.team, "haas", "the session still plays a team this build knows");
+    assert.equal(h.disk.get("apex26.career.driver.0"), raw, "disk bytes unchanged: " + JSON.stringify(extra));
+  }
+  // Leaving the slot untouched (picking another career) is housekeeping, not the player's change.
+  const away = bootCareer(body({ team: "newteam27" })), kept = away.disk.get("apex26.career.driver.0");
+  away.disk.set("apex26.career.driver.1", body({}));
+  away.Career.persistMigrations();
+  away.Career.selectSlot("driver", 1);
+  assert.equal(away.Career.slot().i, 1);
+  assert.equal(away.disk.get("apex26.career.driver.0"), kept, "a slot switch leaves the foreign save's bytes alone");
+  // Control: a save this build fully knows IS normalised on disk by the same boot step.
+  const raw = body({ owned: ["stock"] }), h = bootCareer(raw);
+  h.Career.persistMigrations();
+  assert.notEqual(h.disk.get("apex26.career.driver.0"), raw);
+  assert.equal(JSON.parse(h.disk.get("apex26.career.driver.0")).team, "haas");
+});

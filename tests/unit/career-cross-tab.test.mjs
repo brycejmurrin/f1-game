@@ -1120,6 +1120,40 @@ test("a missing live slot restored from the mirror stays the selected career (#2
   assert.equal(JSON.parse(disk.get("apex26.careerSlot")), "driver:0");
 });
 
+// #14980: last session's save was refused by a full disk, so the mirror row is newer than the disk. Opening the
+// career before IndexedDB answered flagged the restore's own write as a second tab: SAVE CONFLICT until a reload.
+test("opening a career before the boot restore lands takes the restored save, with no conflict (#14980)", async () => {
+  const older = JSON.stringify(save(1, 100));
+  const row = { k: "apex26.career.driver.0", v: JSON.stringify(save(5, 555)), lsOk: false, baseline: older };
+  const disk = () => new Map([["apex26.career.driver.0", older], ["apex26.careerSlot", JSON.stringify("driver:0")]]);
+  const a = load({ disk: disk(), mirrorRows: [row] });
+  assert.equal(a.Career.load().money, 100);
+  a.Career.engage(true);
+  await a.store.mirror.ready;
+  await new Promise((r) => setImmediate(r));
+  assert.equal(a.Career.conflicted(), false, "the restore is not a second tab");
+  assert.equal(a.Career.data().money, 555, "the restored save is live");
+  assert.equal(a.Career.inCareer(), true);
+  a.Career.data().money = 600; a.Career.save();
+  assert.equal(a.Career.saveStatus().ok, true);
+  assert.equal(JSON.parse(a.disk.get("apex26.career.driver.0")).money, 600);
+  // Progress saved before the restore lands is never replaced by it (the disk refuses, so the row still wins there).
+  let full = false;
+  const c = load({ disk: disk(), mirrorRows: [row], setItem: (k, v, d) => { if (full) throw Object.assign(new Error("full"), { name: "QuotaExceededError" }); d.set(k, v); } });
+  c.Career.load(); c.Career.engage(true);
+  full = true; c.Career.data().money = 123; c.Career.save();
+  await c.store.mirror.ready;
+  await new Promise((r) => setImmediate(r));
+  assert.equal(c.Career.data().money, 123, "session progress is not discarded");
+  // A real foreign write to an engaged career is still a conflict.
+  const b = load({ disk: disk(), mirrorRows: [] });
+  b.Career.load(); b.Career.engage(true);
+  await b.store.mirror.ready;
+  b.disk.set("apex26.career.driver.0", JSON.stringify(save(7, 777)));
+  b.foreign("apex26.career.driver.0");
+  assert.equal(b.Career.conflicted(), true);
+});
+
 test("a fallback with nothing to restore persists the fallback pointer once the mirror settles (#2193)", async () => {
   const disk = new Map();
   disk.set("apex26.careerSlot", JSON.stringify("driver:0"));

@@ -246,7 +246,11 @@ function openOutputArtifact(root, artifact) {
   let cursor = base;
   for (const part of path.relative(base, target).split(path.sep)) {
     cursor = path.join(cursor, part);
-    if (fs.lstatSync(cursor).isSymbolicLink()) throw new Error('artifact symlinks are forbidden');
+    try { if (fs.lstatSync(cursor).isSymbolicLink()) throw new Error('artifact symlinks are forbidden'); }
+    catch (e) {
+      if (e?.code === 'ENOENT') throw new Error(`output_read: artifact not found: ${ref}; pass artifact.path from a saved tool result (file missing under artifacts/agent-output/).`);
+      throw e;
+    }
   }
   if (!contained(base, fs.realpathSync(target))) throw new Error('artifact path escapes agent-output');
   const fd = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -285,6 +289,25 @@ export function readOriginalMcpArtifact({ root = process.cwd(), artifact, maxByt
   } finally { fs.closeSync(fd); }
 }
 
+function formatOutputReadArgError(args) {
+  const { artifact, format, pointer, offset, limit, outputLevel, ...extra } = args ?? {};
+  if (Object.keys(extra).length) return `output_read: unknown argument(s) ${Object.keys(extra).join(', ')}`;
+  if (artifact === undefined || artifact === null) return 'output_read needs artifact (a repo-relative artifacts/agent-output/… path from a saved result).';
+  if (typeof artifact !== 'string') return 'output_read artifact must be a string path.';
+  if (format !== undefined && !['page', 'collection', 'original'].includes(format)) {
+    return `output_read format must be page, collection, or original (got ${JSON.stringify(format)}).`;
+  }
+  if (pointer !== undefined) {
+    if (format !== 'collection') return 'output_read pointer requires format:"collection" pointing at an array inside the stored envelope.';
+    if (typeof pointer !== 'string') return 'output_read pointer must be an RFC 6901 JSON pointer string.';
+  }
+  if (offset !== undefined && (!Number.isInteger(offset) || offset < 0)) return 'output_read offset must be a nonnegative integer.';
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 65536)) {
+    return 'output_read limit must be an integer from 1 through 65536 bytes.';
+  }
+  return 'output_read arguments are invalid; see apex_help {tool:"output_read"} or apex_evidence {operation:"read"}.';
+}
+
 /** Read the saved MCP response without invoking or re-presenting the original tool. */
 export function readSavedMcpOutput(args, root) {
   const { artifact, format, pointer, offset, limit, outputLevel, ...extra } = args;
@@ -292,7 +315,7 @@ export function readSavedMcpOutput(args, root) {
       (pointer !== undefined && (typeof pointer !== 'string' || format !== 'collection')) ||
       typeof artifact !== 'string' || (offset !== undefined && (!Number.isInteger(offset) || offset < 0)) ||
       (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 65536))) {
-    throw new Error('Invalid output_read arguments');
+    throw new Error(formatOutputReadArgError(args));
   }
   const level = validateOutputLevel(outputLevel);
   if (format === 'original') {

@@ -2,7 +2,7 @@
 // shapes `pulls/<n>`, `issues/<n>/events`, `actions/runs?head_sha=` and `actions/runs/<id>/jobs` return).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { watchFileNumbers, ciWord, row, main, statusReds, recentStamp, stampPath, boardActs, sentDrafts, reportLine, mergedReports, boardEmpty, boardNoSessions, memoRequest } from "../../tools/ci/sentinel-reconcile.mjs";
+import { watchFileNumbers, ciWord, row, main, statusReds, recentStamp, stampPath, boardActs, sentDrafts, reportLine, mergedReports, boardEmpty, boardNoSessions, memoRequest, actLine } from "../../tools/ci/sentinel-reconcile.mjs";
 import { DEPLOY, REPO } from "../../tools/ci/ci-watch.mjs";
 
 const sha = (p) => p.padEnd(40, "0");
@@ -196,7 +196,7 @@ test("--board: the forward and the subscribe print, reading files only", async (
   const code = await main(["--board", "b.json", "--watch-file", "w.txt", "--drafts", "d.txt"], { log: (l) => out.push(l),
     request: () => { throw new Error("no API"); }, readFile: (f) => { if (!(f in files)) throw Object.assign(new Error("x"), { code: "ENOENT" }); return files[f]; } });
   assert.equal(code, 0);
-  assert.deepEqual(out, ["SENTINEL #7 cccccccc: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)",
+  assert.deepEqual(out, ["FORWARD #7 → send: SENTINEL #7 cccccccc: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)",
     "SUBSCRIBE #7 cccccccc ci=?", "= board 2 act(s) over 1 rows, 0 watched"]);
 });
 
@@ -314,4 +314,20 @@ test("#13685 2: memoRequest falls through to the serial request for a miss, a fa
   none.prefetch(["c"]);
   assert.equal(none("c").json, "serial c");
   assert.equal(memoRequest(request).prefetch(["d"]), 0, "no batch: a no-op");
+});
+
+test("#15012 R37: every --board line leads with its act; UNWATCH names the unsubscribe before its send", async () => {
+  const rows = [{ number: 1, sha: "aaaaaaaa11", ownerless: true, ci: "passed", ownerGone: null }, { number: 2, sha: "bbbbbbbb22", ownerless: false, owner: "cloud:session_x", ownerGone: null },
+    { number: 3, sha: "cccccccc33", ownerless: null, ownerlessDraft: "archived", ci: "failed", needsOrch: true, ownerGone: null }];
+  const acts = boardActs(rows, new Set([2]), new Set());
+  assert.deepEqual(acts.map(actLine), ["SUBSCRIBE #1 aaaaaaaa ci=passed", "UNWATCH #2 → unsubscribe, then send: SENTINEL #2 handed to cloud:session_x",
+    "FORWARD #3 → send: SENTINEL #3 cccccccc: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)",
+    "REPORT-DRAFT #3 → send: SENTINEL #3 cccccccc: ownerless draft (owner archived) ci=failed"]);
+  const files = { "b.json": JSON.stringify({ rows }), "w.txt": "#2 bbbbbbbb\n" };
+  const out = [];
+  const code = await main(["--board", "b.json", "--watch-file", "w.txt"], { log: (l) => out.push(l),
+    request: () => { throw new Error("no API"); }, readFile: (f) => { if (!(f in files)) throw Object.assign(new Error("x"), { code: "ENOENT" }); return files[f]; } });
+  assert.equal(code, 0);
+  assert.deepEqual(out.slice(0, -1), acts.map(actLine));
+  assert.deepEqual(acts.map((a) => a.line)[1], "SENTINEL #2 handed to cloud:session_x", "--json keeps the bare send line");
 });

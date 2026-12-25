@@ -403,3 +403,35 @@ test("WATCH More yields to hidden layers and dismisses on Escape, outside tap or
   ui.stop();
   assert.deepEqual(hooks, {}, "teardown releases the claims and document listeners");
 });
+
+test("a WATCH tick between a scrub input and its frame keeps the chosen time visible and spoken", () => {
+  const t = setup({ raf: true, startT: -1.03, duration: 9.94 });
+  const seek = t.find("seek"), time = t.find("time");
+  t.document.activeElement = seek;
+  for (const [value, target, label, total, paused] of [
+    [seek.min, -1.03, "−0:01.03", "0:09.94", true],
+    [seek.max, 9.94, "0:09.94", "0:09.94", true],
+    ["4", 4, "0:04", "0:09", false],
+  ]) {
+    t.state.paused = paused;
+    const before = t.seeks.length;
+    seek.value = value; seek.dispatch("input");
+    t.ui.tick(0.1);
+    assert.equal(time.textContent, label);
+    assert.equal(seek.getAttribute("aria-valuetext"), label + " of " + total);
+    assert.equal(t.seeks.length, before, "the tick does not seek early");
+    t.flush();
+    assert.deepEqual(t.seeks.slice(before), [target]);
+    t.ui.tick(0.1);
+    assert.equal(time.textContent, label, "the posed clock agrees with the preview");
+    seek.dispatch("change");
+  }
+  seek.value = "6"; seek.dispatch("input");
+  t.document.activeElement = null; seek.dispatch("blur");
+  assert.equal(time.textContent, "0:06", "leaving the slider before the frame keeps the chosen time");
+  assert.equal(seek.value, "6", "the thumb stays with the clock");
+  t.flush();
+  t.state.T = 7; t.ui.tick(0.1);
+  assert.equal(time.textContent, "0:07", "the clock follows playback again after the seek");
+  t.ui.stop();
+});

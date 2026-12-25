@@ -709,12 +709,19 @@ const Input = (function () {
   let /** @type {ReturnType<typeof ControllerProfiles.create> | null} */ deviceProfiles = null;
   let legacyWheel = false;
   function profileChanged() { if (deviceProfiles) deviceProfiles.save(); }
+  let refreshHudChromeTitlesFromKeys = () => {};
   const {
     keyAction, keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, loadLayoutMap,
     padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padReserved,
     setPadLabelMode, padLabelMode: padLabelModeOf, padButtons, padBrand,
   } = InputBindings.create({
-    onKeysChanged() { heldKeys.clear(); keyThrottleToggle = keyLookBackToggle = false; syncHeldKeys(); },
+    onKeysChanged() {
+      heldKeys.clear();
+      keyThrottleToggle = keyLookBackToggle = false;
+      syncHeldKeys();
+      // KeyBinds.create loads saved keys after CamModes.create painted titles (#14951).
+      refreshHudChromeTitlesFromKeys();
+    },
     onPadBindingChanged() {
       padThrottle = padBrake = padLookBack = padThrottleToggle = padLookBackToggle = false;
       padThrottleVal = padBrakeVal = 0;
@@ -722,6 +729,19 @@ const Input = (function () {
     },
     activePad,
   });
+  function refreshPauseBtnTitle() {
+    const pause = document.getElementById("pausebtn");
+    if (!pause) return;
+    const row = keyBindings().find((a) => a.id === "pause");
+    const code = row && row.codes ? row.codes.find((c) => c != null) : null;
+    const k = code ? keyLabel(code) : "";
+    pause.title = k ? `Pause (${k})` : "Pause";
+  }
+  refreshHudChromeTitlesFromKeys = () => {
+    refreshPauseBtnTitle();
+    if (typeof CamModes !== "undefined" && typeof CamModes.refreshHudChromeTitles === "function") CamModes.refreshHudChromeTitles();
+    if (typeof MirrorPass !== "undefined" && typeof MirrorPass.refreshMirrorTitle === "function") MirrorPass.refreshMirrorTitle();
+  };
   let padCaptureCb = null;   // set while a CONTROLS slot waits for a button
   // While a callback is armed the next rising edge on ANY button goes to it
   // and nothing else that frame — no menu walk, no pause, no driving — so the
@@ -3121,7 +3141,7 @@ const Input = (function () {
     reset,
     invalidateRemoteDrive,
     remoteDriveGeneration: () => remoteDriveGen,
-    keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, keyboardSeen, activeInputSource,
+    keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, refreshPauseBtnTitle, keyboardSeen, activeInputSource,
     padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padReserved, padCapture, padPresent,
     debugState,
     poll,

@@ -764,6 +764,26 @@ test("time-trial results offer link, code, and file only for a shareable local g
   assert.equal(shared.dom.byId("res-ghost-download").textContent, "DOWNLOAD");
 });
 
+test("the ghost share buttons name the saved lap when it is not the session best (#14919)", () => {
+  const ids = ["res-ghost-copy-link", "res-ghost-copy-code", "res-ghost-download"];
+  const sheet = (time, best) => {
+    const h = resultsHarness({ ghost: { ...fixture, time }, records: { acceptedBest: () => best } });
+    const kids = h.dom.byId("results-table").children;
+    return { kids, note: kids.find((c) => c.id === "res-ghost-lap"), buttons: ids.map((id) => kids.find((c) => c.id === id)) };
+  };
+  for (const best of [80.25, Infinity]) {
+    const { kids, note, buttons } = sheet(79.5, best);
+    assert.equal(note.textContent, "SENDS YOUR SAVED LAP 79.500");
+    assert.equal(kids[kids.indexOf(buttons[0]) - 1], note, "the line sits just before COPY LINK");
+    for (const btn of buttons) assert.equal(btn.getAttribute("aria-describedby"), "res-ghost-lap");
+  }
+  for (const best of [79.5, 79.5001]) {
+    const { note, buttons } = sheet(79.5, best);
+    assert.equal(note, undefined, "no line when both print the same time");
+    for (const btn of buttons) assert.ok(!btn.getAttribute("aria-describedby"));
+  }
+});
+
 test("a refused clipboard reuses ONE select-and-copy box across taps (no duplicate ids)", async () => {
   const ApexClipboard = { write: async () => false, copySelection() {} };
   const h = resultsHarness({ ghost: fixture, extra: { ApexClipboard } });
@@ -808,6 +828,19 @@ test("a refused copy keeps each daily button's label and shows the text in one l
       assert.equal(btn.textContent, "COPIED", id);
       assert.equal(lines().length, 0, id + ": a copy that works clears the line");
     }
+  }
+});
+
+test("COPY DAILY / EVENING / WEEKLY RESULT ends the copied text with that run's link", async () => {
+  for (const kind of ["", "evening", "weekly"]) {
+    const copied = [];
+    const extra = { ApexClipboard: { write: async (text) => { copied.push(text); return true; }, copySelection() {} },
+      ShareCode: { encode: () => ({ ok: true, code: "APXS1.daily" }) }, DailyGrid: { mount() {}, playLine: (p) => "\nlink:" + (p.weekly ? "weekly" : p.evening ? "evening" : "daily") }, realCard: true };
+    const plan = { day: "2026-12-04", trackId: "monza", ...(kind && { [kind]: true }) };
+    const h = resultsHarness({ extra, daily: { isActive: () => true, current: () => plan, shareText: () => "RESULT", shareResult: () => ({}) } });
+    h.dom.byId("res-daily-share").onclick();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(copied, ["RESULT\nlink:" + (kind || "daily")]);
   }
 });
 

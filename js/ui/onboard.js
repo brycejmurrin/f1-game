@@ -1,6 +1,7 @@
 /* Apex 26 — first-run COACH MARKS: four one-shot prompts (brake, overtake, active aero,
    energy harvest clip) shown through the existing #announce channel the first time each
    situation actually arises, worded for the control the player is really using.
+   Ahead of them: HOLD GAS, until the throttle is first used.
    Onboard.create(G). Read-only — it never touches the car. */
 "use strict";
 
@@ -19,6 +20,9 @@ const Onboard = (function () {
   // #13579 FIRST LAP: bit 16 of the same exported mask says the cold-start START DRIVING choice is settled
   // (js/ui/first-lap.js). It is no coach mark: done() masks it out, and both resets keep it.
   const FIRST_LAP = 16;
+  // HOLD GAS: this player has pressed the throttle once, on any device. Not a one-shot mark: the line stays up
+  // until the press, and done() ignores it (a player who has seen every other mark found the pedal long ago).
+  const GAS = 32;
   const PACK_FULL = 0.97;
   const GAP = 8;                // s between marks — never two at once
   const RETRY = 1;              // s before a mark the banner refused is offered again
@@ -78,18 +82,22 @@ const Onboard = (function () {
   }
   function verb(key) {
     if (key === "harvest") return "ENERGY FULL — DEPLOY ON STRAIGHTS";
-    const action = ACTION_OF[key];
+    const gas = key === "gas", action = gas ? "throttle" : ACTION_OF[key];
     const touch = !!(typeof Input !== "undefined" && Input.touchControlsNeeded && Input.touchControlsNeeded());
     const NOUN = { brake: "BRAKE", ot: "OVERTAKE", aero: "ACTIVE AERO" }[key];
     const source = inputKind();
     if (source === "phone" || source === "touch" || (source !== "keyboard" && source !== "controller" && touch)) {
+      if (gas) return "HOLD GAS";
       return key === "brake" ? "TAP AND HOLD BRAKE" : (key === "ot" ? "TAP OVERTAKE" : "TAP AERO");
     }
     const k = source === "controller" ? padFor(action) : codeFor(action);
+    if (gas) return k ? `HOLD ${k} FOR GAS` : "HOLD GAS";
     return k ? `${NOUN} — ${k}` : NOUN;
   }
 
-  let refresher = null;
+  let refresher = null, gasLine = () => "";
+  /** The hand-over's words (js/race/flying-start.js): "HOLD GAS" for this device, or "" when there is nothing to teach. */
+  function holdGas() { return gasLine(); }
   function resetControlsRefresher() {
     if (!refresher) return false;
     refresher();
@@ -105,6 +113,7 @@ const Onboard = (function () {
     let raceBase = 0;       // races at the last REPEAT CONTROL REMINDERS
     let cool = 0;           // s until the next mark may show
     let lastState = "";
+    let gasSaid = false;    // said aloud this session: from then on the card is only kept up, silently
 
     function load() {
       if (loaded) return;
@@ -137,6 +146,22 @@ const Onboard = (function () {
       return true;
     }
 
+    function gasFound() {
+      if (!(shown & GAS) && Input.throttle()) {
+        shown = store.get(KEY, shown) | GAS;
+        store.set(KEY, shown);
+      }
+      return !!(shown & GAS);
+    }
+    // Not on a harness or dev page, as js/ui/title-flow.js does for the first-lap card: specs race with nobody on the pedals.
+    const needsGas = () => !done() && !gasFound() && !G.recordControls().autoThrottle
+      && !LazyBundles.live()?.wantAgentSurface();
+    gasLine = () => {
+      if (!needsGas()) return "";
+      gasSaid = true;
+      return verb("gas");
+    };
+
     // One call per frame from the game loop, before the pause gate. Everything
     // it reads is a REPORT (brake-cue urgency, the overtake arm flag the HUD
     // draws, the car's active-aero arm state), so nothing here can reach the
@@ -148,15 +173,24 @@ const Onboard = (function () {
         // race clock at zero; a restart resumes the clock the flag stopped.
         if (G.state === "race" && lastState === "count" && !(G.raceT > 1) && !done()) { races++; store.set(RACES_KEY, races); }
         lastState = G.state;
+        gasSaid = false;
       }
       // PAUSED is not racing: a mark fired under the pause card is consumed unseen.
       if (G.state !== "race" || G.paused || done()) return false;
+      const found = gasFound();   // before the gates below: a short press under a race message still counts
       // Spend the gap and keep going in the SAME tick when it runs out — a
       // frame with a 9 s dt (a resumed tab) must not eat the mark as well.
       if (cool > 0) cool = Math.max(0, cool - (dt || 0));
       if (cool > 0) return false;
       const p = G.player;
       if (!p || p.finished || p.retired || G.announceBusy) return false;
+      // HOLD GAS holds every other mark back: none of them helps a car that is only coasting. While the AI drives
+      // the run-up the demand is its own, so nothing is said until the hand-over.
+      if (!found && !(p.human && p.throttleDemand > 0) && needsGas()) {
+        if (!p.human) return false;
+        if (G.announce(verb("gas"), 2.5, "coach", () => !gasFound(), gasSaid) === false) { cool = RETRY; return false; }
+        return (gasSaid = true);
+      }
       if (!(shown & BIT.brake)) {
         const bc = typeof BrakeCue !== "undefined" && BrakeCue.debug ? BrakeCue.debug() : null;
         if (bc && bc.on && bc.urgency > 0.35) return fire("brake");
@@ -205,6 +239,6 @@ const Onboard = (function () {
     return { tick, reset, resetControls, state, MARKS };
   }
 
-  return { create, resetControlsRefresher, harvestClipCue, prompt: verb, MARKS, BIT, ALL, FIRST_LAP };
+  return { create, resetControlsRefresher, holdGas, harvestClipCue, prompt: verb, MARKS, BIT, ALL, FIRST_LAP, GAS };
 })();
 Object.freeze(Onboard);

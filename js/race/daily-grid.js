@@ -58,6 +58,7 @@ const DailyGrid = (function () {
   //   APEX DAILY #NN · MONZA 🌧️
   //   🟪 🟩 🟨
   //   GOLD · 🔥4
+  //   Play today's Daily: <link>   (r.link)
   function text(r) {
     const n = dayNumber(r.day);
     const head = (r.weekly ? "APEX WEEKLY CUP " + r.day : r.evening ? "APEX EVENING RUN" + (n ? " #" + n : "") : "APEX DAILY" + (n ? " #" + n : ""))
@@ -67,8 +68,13 @@ const DailyGrid = (function () {
     const grid = squares(r.sectors, referenceSectorTimes(r.pole, r.splits)).join(" ");
     const tail = [r.medal ? String(r.medal).toUpperCase() : "NO MEDAL"];
     if (Number.isInteger(r.streak) && r.streak > 0) tail.push("🔥" + r.streak);
-    return [head, grid + (timeLine ? " · " + timeLine : ""), tail.join(" · ")].join("\n");
+    return [head, grid + (timeLine ? " · " + timeLine : ""), tail.join(" · ")].join("\n") + (r.link || "");
   }
+
+  // The last line of a copied result. ?go=daily (deep-link.js) opens the READER's day, so it says today's; the Evening
+  // Run and Weekly Cup have no door of their own.
+  const playLine = (p) => p && (p.weekly || p.evening) ? "\nPlay Apex 26: " + Native.shareBase()
+    : "\nPlay today's Daily: " + Native.shareBase() + "?go=daily";
 
   // Today's result from the live session: the Daily's share result (best, medal, streak) and sector splits only when
   // this session's fastest lap is that stored PB (daily-challenge bestLapSectors); else missing-sector squares.
@@ -79,7 +85,8 @@ const DailyGrid = (function () {
     return { day: res.day || (p && p.day), trackName: res.trackName || (p && p.trackName) || (def && def.name),
       weather: res.weather || (p && p.weather), sectors: d && d.bestLapSectors ? d.bestLapSectors() : null,
       pole: G.referencePole ? G.referencePole("medal") : null, splits: def && def.sectors, medal, streak: res.streak,
-      best: res.best, showTime: !!showTime, fmtTime: G.fmtTime, weekly: !!(p && p.weekly), evening: !!(p && p.evening) };
+      best: res.best, showTime: !!showTime, fmtTime: G.fmtTime, weekly: !!(p && p.weekly), evening: !!(p && p.evening),
+      link: playLine(p) };
   }
 
   function showTime(on) { if (on !== undefined) showTimeOn = !!on; return showTimeOn; }
@@ -129,5 +136,5 @@ const DailyGrid = (function () {
     return { button: btn, toggle: tog };
   }
 
-  return Object.freeze({ EPOCH, showTime, useMedals, SQUARE, WX, dayNumber, referenceSectorTimes, sectorColour, squares, text, resultOf, gridText, deliver, mount });
+  return Object.freeze({ EPOCH, showTime, useMedals, SQUARE, WX, dayNumber, referenceSectorTimes, sectorColour, squares, text, resultOf, gridText, playLine, deliver, mount });
 })();

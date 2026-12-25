@@ -264,7 +264,7 @@ function hudLayoutNote() {
   return base + (m ? " Here AUTO is " + m[1].toUpperCase() + "." : "");
 }
 function paintHudDetailsSummary() {
-  const { hudProfile, hudMetricsLayout, hudMapVis, hudGapsVis } = hudPrefs;
+  const { hudProfile, hudMetricsLayout, hudMapVis, hudGapsVis } = hudPrefs, gone = (v) => v === "off" || (v === "auto" && hudProfile === "minimal");   // MINIMAL hides AUTO
   // One refresh for the whole HUD fold: the closed summary (a READOUT, so it
   // keeps its gold/red words) and the setting rows inside it (js/ui/setting-row.js).
   const on = !document.body.classList.contains("hud-hidden");
@@ -283,8 +283,8 @@ function paintHudDetailsSummary() {
   if (!sum) return;
   const bits = [["k", "HUD"], [on ? "on" : "off", on ? "ON" : "OFF"],
     ["val", hudProfile.toUpperCase()], ["val", hudMetricsLayout.toUpperCase()],
-    [hudMapVis === "off" ? "off" : "on", hudMapVis === "off" ? "NO MAP" : "MAP"],
-    [hudGapsVis === "off" ? "off" : "on", hudGapsVis === "off" ? "NO GAPS" : "GAPS"],
+    [gone(hudMapVis) ? "off" : "on", gone(hudMapVis) ? "NO MAP" : "MAP"],
+    [gone(hudGapsVis) ? "off" : "on", gone(hudGapsVis) ? "NO GAPS" : "GAPS"],
     [hudMirror === "off" ? "off" : "on", hudMirror === "off" ? "NO MIRROR" : "MIRROR " + hudMirror.toUpperCase()]];
   sum.innerHTML = bits.map((p, i) => (i ? '<span data-fold="sep"> · </span>' : "") +
     '<span data-fold="' + p[0] + '">' + p[1] + "</span>").join("");
@@ -1767,7 +1767,7 @@ function redFlagRestart() {
   redOrder.clear();
   seedPlayerPose();
   if (leadLap < lapsTarget) lapRec.finalLap = 0;   // the last lap is called again (#14778)
-  raceCtl.rewound();   // the leader re-runs its lap: a pending Overtake hold follows it (#2166)
+  raceCtl.rewound(leadLap);   // the leader re-runs its lap: a pending Overtake hold follows it (#2166)
   yellowPassCall(yellowWatch.settle());   // a yellow place still owed is charged, not wiped by the pass-watch exit (#10840)
   feel.restartPending = true; replayBuf.breakTimeline();   // same clock, every car teleported: a scrub must not blend track position into the grid box
   // takeRestart() returns before the results clock, and state "count" never ticks it, so a countdown already in hand
@@ -1967,7 +1967,7 @@ function currentCarGroundMat(c, out) {
 const sessionDarkFor = (def) => raceTimeOfDay === "night" || raceTimeOfDay === "dusk" ||
   raceTimeOfDay === "dawn" || (raceTimeOfDay === "default" && !!def.night);
 const builtWorldFits = (def) => builtTrackId === def.id && builtTrackNight === sessionDarkFor(def) &&
-  builtGridSlots === fieldSize() && !bareStale();
+  builtGridSlots === fieldSize() && !customTeam.rowStale(track) && !bareStale();
 // chunkTerrain (#14443): TLX chunks the terrain at every tier; at tier >= 3 it still draws as the one fused mesh did.
 const trackBuildOpts = (night, gridSlots) => ({ night, gfx, chunkRibbons: PerfGov.tier() < 3, chunkTerrain: gfx?.chunkedTrackCoords === false, gridSlots, retainGraph: wantAgentSurface() });
 // The world freed: the old one before a stepped rebuild, or one the player picked away from (scheduleFlybyTrack).
@@ -2016,7 +2016,7 @@ async function loadTrackStepped(idx, live, beforeReplace) {
     // regressing race-entry maxBlock/loadTrack wall while cutting track-switch
     // longtasks (see PR #1175 table). null (off/failed) → stepped build.
     const opts = trackBuildOpts(sessionDark, wantSlots);
-    const switchInSession = (state === "race" || state === "count");
+    const switchInSession = raceArmedSentinel();
     const msg = switchInSession && typeof TrackBuildClient !== "undefined"
       && await TrackBuildClient.build(idx, def, opts, gfx, sceneryResident(def.id) ? SCENERY_DIR + "/" + def.id + ".js" : null, live);
     if (track !== null || !live()) return false;   // a sync loadTrack, or the player backed out, meanwhile
@@ -2039,16 +2039,16 @@ async function loadTrackStepped(idx, live, beforeReplace) {
 // supersedes this one with the context intact (an intro's live() still reads "menu" until clearMenuScreens,
 // #3571), so it builds once more; a second such false fails the start (runSession's onFail), not "graphics reset".
 async function raceTrackStepped(idx, stale) {
-  for (let tries = 0; tries < 2; tries++) {
+  while (_wr.p) await _wr.p.catch(() => 0);   // a TIME rebuild in flight (RESTART keeps the session): let it land, the two loops superseded each other in turn (#14963)
+  for (let pass = 0; pass < 2; pass++) {
     if (await loadTrackStepped(idx, () => !stale() && !gfxContextLost())) return true;
-    if (stale()) return false;
-    if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }
+    if (stale()) return false; if (gfxContextLost()) return quitToMenuAfterCtxLost(), false;
   }
   throw new Error("track build superseded twice");
 }
 // The tuner's TIME chips (#6896): a day<->dark crossing mid-race was a sync Tracks.build per tap and on close. Now one
 // stepped build on the next task, coalesced (a tap back first builds nothing); physics skips the null world (K1).
-const _wr = { p: null }, inSession = () => state === "race" || state === "count";
+const _wr = { p: null }, inSession = raceArmedSentinel;
 function rebuildWorldDeferred() {
   if (!inSession()) { loadTrack(trackIdx); return null; }
   return _wr.p || (_wr.p = (async () => {
@@ -2212,10 +2212,10 @@ const _menuGate = { warm: 0, generation: 0, ready: "", track: null, garageWarm: 
 // before the idle build ran left the OLD circuit in `track`.
 // The menu build's identity: circuit, time, weather AND grid size (a team change
 // to or from MY TEAM moves the grid slots, which loadTrack rebuilds for).
-const menuKey = (idx) => [idx, raceTimeOfDay, raceWeather, fieldSize()].join("|");
+const menuKey = (idx) => [idx, raceTimeOfDay, raceWeather, fieldSize(), customTeam.rowRev()].join("|");
 // What the BUILD reads (loadTrackStepped/trackBuildOpts): weather is not an input, time of day
 // only through sessionDarkFor. A menu build in flight for an equal key is kept (hunt 3 K5/X6).
-const buildKey = (idx) => { const d = Tracks.LIST[idx]; return d ? [idx, sessionDarkFor(d), fieldSize(), PerfGov.tier() < 3].join("|") : ""; };
+const buildKey = (idx) => { const d = Tracks.LIST[idx]; return d ? [idx, sessionDarkFor(d), fieldSize(), PerfGov.tier() < 3, customTeam.rowRev()].join("|") : ""; };
 const menuWorld = () => !!track && _menuGate.track === track && _menuGate.ready === menuKey(trackIdx) && !bareStale();
 let flybyBuildTimer = 0;
 const MENU_IDLE_MS = 1200;
@@ -4941,7 +4941,7 @@ function collideFx(a, b, impact) {
 }
 
 // updateCar's per-step scratch: the locals its parts (below it) read and hand back; rewritten before every read.
-const _ucS = CarFields.warmDoubles({ classDrive: null, recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, lapO: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0, axThr: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "brakeLvl", "pvA", "pvB", "axThr"]);
+const _ucS = CarFields.warmDoubles({ classDrive: null, recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, trafCap: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, lapO: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0, axThr: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "trafCap", "brakeLvl", "pvA", "pvB", "axThr"]);
 // The step's Wind.sync() answer: every car of a step synced with the same (seed, weather, track, raceT), so the
 // first car to reach it pays and the rest share its object — the same one sync's own cache returned (#3109 row 9).
 const _windStep = { st: null };
@@ -5236,7 +5236,7 @@ function updateCar(c, dt, ranked) {
   const otGate = !drive && otEnabled() && !c.finished && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.arm(c, otGate, otFast);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
-                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && gapAhead < OT_GAP && (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
+                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
                           _aiOtFire.blockerGap = blocker ? blockerGap : gapAhead * (c.speed || 1),
                           _aiOtFire.gapAhead = gapAhead * (c.speed || 1),
                           _aiOtFire.roomL = roomL, _aiOtFire.roomR = roomR, _aiOtFire.speed = c.speed, _aiOtFire.vTop = vT,
@@ -5249,7 +5249,7 @@ function updateCar(c, dt, ranked) {
                           _aiOtFire.blockerVmax = blocker ? paceVmax(blocker) : (ahead ? paceVmax(ahead) : 0),
                           _aiOtFire.ourVmax = S.pvA, _aiOtFire.ourPace = scriptPace(c),
                           _aiOtFire.blockerPace = blocker ? scriptPace(blocker) : (ahead ? scriptPace(ahead) : 0),
-                          AiDrive.otShouldFire(simRnd(), dt, _aiOtFire)));
+                          AiDrive.otShouldFire(simRnd(), dt, _aiOtFire))));   // a qualifying lap (an LTCS, nobody ahead) latches its pot once under OT_FIRE_V·vTop; only a pull is billed, so the push starts on the corner exit, as Quali's rollingLap spends its own (#14967)
   if (S.recordInput) S.recordInput.overtake = !!fire;
   if (OvertakeMode.prepare(c, fire, otGate, otFast, otTimeFor(c)) && c.isPlayer && sfxOn()) GameAudio.deployBoost();
   otFree = c.otT > 0;
@@ -5316,7 +5316,7 @@ function updateCar(c, dt, ranked) {
   }
   // Low drag is worth top speed. This is the ONLY thrust-side effect — no
   // engine power is added, so X-mode out of a slow corner does nothing at all.
-  vmax *= 1 + xVmaxGain(c) * c.aeroX;
+  vmax *= 1 + xVmaxGain(c) * c.aeroX; if (!c.human) vmax = Math.min(vmax, S.trafCap);   // a traffic cap is a limit, not pace: low drag must not lift it (#14966)
   // Stashed for physState(): the two halves of the active-aero trade are
   // computed deep inside the per-car update and were otherwise unobservable, so
   // "does the wing actually do anything?" could only be answered by reading this
@@ -5451,7 +5451,7 @@ function updateCar(c, dt, ranked) {
 // each a TurboFan unit of its own instead of one 43 KB function that deopted and recompiled whole (PERF-HUNT-2 S1).
 function updateCarBrakePlan(c, dt, ranked, S) {
   const { hw, dd, vT, trMul, gmC, gm0, inp, pitV, roomL, roomR, blocker, blockerGap, unstuckActive, letPass, roadL, roadR, alongO, alongDx, alongDprog, towCar, towGap, aiT } = S;
-  let { vmax, aiFreeSpeed, squeezed, queued } = S;
+  let { vmax, aiFreeSpeed, squeezed, queued } = S, trafCap = Infinity;   // trafCap: the tightest traffic cap, re-applied after X-mode (#14966)
   let braking = false;
   // Pedal travel 0..1 (analog on a pad trigger, 1 on any digital source). The
   // brake force and the longitudinal-accel estimate that feeds the friction
@@ -5619,7 +5619,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
       // vmax race control already granted, so VSC and red flag still win.
       const q = blocker._snapSpeed + clamp(blockerGap - follow, -6, 8);
       const crawl = onLane ? 0 : Math.min(AiDrive.queueFloor(!!track.street) * pace.k, vmax);
-      vmax = Math.min(vmax, Math.max(q, crawl));
+      vmax = Math.min(vmax, trafCap = Math.max(q, crawl));
       const qb = AiDrive.queueBrake(c.speed, blocker._snapSpeed, !!track.street, blockerGap, follow, BRAKE, vT / VMAX);
       if (qb) { braking = true; brakeLvl = qb; }
     }
@@ -5631,18 +5631,18 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // dabbed, until we are clear. The pass latch below reads it too.
     const ao = alongO?._qOf !== c ? alongO : null; if (ao && c.sbsT > AiDrive.SBS_COMMIT_MIN) {   // ao: alongside unless it queues on US (then IT yields; both yielding capped each to the other, 54→18 m/s at Monza #8151). sbsLimits' commitT floor: below it no bag is filled
       const sb = AiDrive.sbsArgs(!!track.street, aiT, vT, ao, S.pvA, scriptPace(c), paceVmax(ao), scriptPace(ao)), sbl = AiDrive.sbsLimits(sb);   // pooled; one concede feeds commitT and ease
-      if (c.sbsT > sbl.commitT && c.passOf !== ao && ao._snapSpeed >= c.speed - 0.5 * vT / VMAX) vmax = Math.min(vmax, ao._snapSpeed * sbl.ease);   // COMMIT OR YIELD: tuck in behind
+      if (c.sbsT > sbl.commitT && c.passOf !== ao && ao._snapSpeed >= c.speed - 0.5 * vT / VMAX) vmax = Math.min(vmax, trafCap = Math.min(trafCap, ao._snapSpeed * sbl.ease));   // COMMIT OR YIELD: tuck in behind
     }
     squeezed = c.contactT > 0 && !!ao && AiDrive.sideYieldsA(-alongDprog, c.x, ao._snapX, c.kTurn) &&
         (alongDx <= 0 ? Math.min(roomR, roadR) : Math.min(roomL, roadL)) < AiDrive.minLatGap(hw, !!track.street);
     if (squeezed) {
-      vmax = Math.min(vmax, ao._snapSpeed * AiDrive.squeezeEase(!!track.street));
+      vmax = Math.min(vmax, trafCap = Math.min(trafCap, ao._snapSpeed * AiDrive.squeezeEase(!!track.street)));
       if (!unstuckActive) { braking = true; brakeLvl = Math.max(brakeLvl, AiDrive.squeezeBrake()); }
     }
     // when wedged in/stopped, power out instead of braking
     if (unstuckActive) { braking = false; brakeLvl = 0; }
   }
-  S.vmax = vmax; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.queued = queued; S.braking = braking; S.brakeLvl = brakeLvl; S.throttleLvl = throttleLvl;
+  S.vmax = vmax; S.trafCap = trafCap; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.queued = queued; S.braking = braking; S.brakeLvl = brakeLvl; S.throttleLvl = throttleLvl;
 }
 function updateCarLongitudinal(c, dt, S) {
   const { hw, slopeSin, slopeNose, mods, gm0, perfMul, throttleLvl, trMul, gmC, inp, vmax, pitV, cautionV, otFree, braking, brakeLvl, accelCeil } = S;
@@ -7176,6 +7176,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   // arms a lane, and the shaders test the zero LENGTH, so nothing paints.
   frame.pitLane = pits.laneUniform(); frame.pitBox = pits.boxUniform();   // pitBox: where YOUR box is, for roadMarkings to draw
   if (typeof RubberLevel !== "undefined") frame.rubberLevel = RubberLevel.forCars(cars, lapsTarget);   // lazy with the race session; unset = the bake
+  frame.crowdExcite = globalThis.CrowdAudio?.excite(dt, motionReduced()) || 0;   // LAZY_AUDIO; the stands rise with the cheer, sound on or off
   // frame.wetness: WeatherArc.syncWetness (wxArc.tick stands in only when
   // headless, so it ramps once). LT.wetness ≥ 0 is the live tuner pin only — never a preset.
   if (wxArc) wxArc.syncWetness(dt);
@@ -9656,7 +9657,7 @@ SettingRow.wire("pm-gears", { values: SettingRow.labels(["auto", "manual"]), rea
 // paintHudDetailsSummary, so the summary and the chips can never disagree.
 // The chips write through the hudPrefs owner: one path for chip, agent (G.hudPrefs) and settings import.
 for (const [id, key] of [["pm-hudprofile", "hudProfile"], ["pm-hudmetrics", "hudMetricsLayout"], ["pm-hudmap", "hudMapVis"], ["pm-hudgaps", "hudGapsVis"]]) {
-  SettingRow.wire(id, { values: SettingRow.labels(hudPrefs.choices(key)), read: () => hudPrefs[key], write: (v) => { hudPrefs[key] = v; } });
+  SettingRow.wire(id, { values: SettingRow.labels(hudPrefs.choices(key)), read: () => hudPrefs[key], write: (v) => { hudPrefs.pick(key, v); } });
 }
 SettingRow.wire("pm-rivalenergy", { values: SettingRow.labels(["off", "coarse", "exact"]), read: () => rivalEnergyIntel, write: (v) => {
   rivalEnergyIntel = typeof HudRelEnergy !== "undefined" ? HudRelEnergy.cleanMode(v) : (v === "off" || v === "exact" ? v : "coarse");

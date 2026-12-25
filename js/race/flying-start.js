@@ -3,7 +3,8 @@
    on the first countdown frame the player's car is dropped in on the road
    BEFORE the line at the speed the AI would carry there (RealRace.dropSpeed),
    driven for the player for HANDOVER_S — counted down big on the lights plate
-   (G.handoverCount) — and handed over with road to spare. The run-up is never
+   (G.handoverCount) — and handed over with road to spare, on the battery it was
+   dropped in with (the AI's BOOST in the run-up is refunded: giveBack, #14967). The run-up is never
    timed: the lap clock, the ghost and the records all start at the line
    crossing (js/game.js line-crossing block), so every timed lap is a flying lap,
    and js/race/quali-model.js no longer charges the simulated field a standing
@@ -126,7 +127,7 @@ var FlyingStart = (function () {
       if (retry) retry.capture();   // the drop-in: after goRolling, count flipped to race in this same frame
     }
     function runUp(c, run, why) {
-      handover = { c, t: HANDOVER_S, said: HANDOVER_S, far }; goHold = 0;
+      handover = { c, t: HANDOVER_S, said: HANDOVER_S, far, e: c.energy }; goHold = 0;
       count(HANDOVER_S);
       if (G.snapGameCam) G.snapGameCam();
       if (G.announce) G.announce(G.session === "quali" ? "QUALIFYING · FLYING LAP" : "TIME TRIAL · FLYING LAP", 2, "info");
@@ -142,6 +143,10 @@ var FlyingStart = (function () {
       return true;
     }
 
+    /** The AI's BOOST drove the run-up (it sizes plan()'s distances); the lap's battery is the player's, so the
+     *  wheel passes on the charge the car was dropped in with (#14967: Monza handed over 0.50 of 0.99). */
+    function giveBack(h) { if (h.e > h.c.energy) h.c.energy = h.e; }
+
     function tick(dt) {
       if (goHold > 0 && (goHold -= dt) <= 0) count(null);
       if (!handover) return;
@@ -156,17 +161,18 @@ var FlyingStart = (function () {
       // count ends is held (the plate stays on 1) until it gets there, for at most HOLD_MAX_S.
       const short = handover.far != null && c.prog < -handover.far && handover.t > -HOLD_MAX_S;
       if ((handover.t > 0 || short) && G.track.total - c.s > reserve) return;
-      G.setCarRole(c, true, true);
+      G.setCarRole(c, true, true); giveBack(handover);
       RealRace.seatOnRoad(G.track, c);   // c.head is still the DROP heading: the AI never advances it
       c.launch = null; c.launchOn = false;
       if (typeof Input !== "undefined" && Input.calibrate) Input.calibrate();   // the gantry's first lamp did this; there is no gantry now
       count("GO"); goHold = GO_HOLD_S;
-      if (G.announce) G.announce("YOU HAVE CONTROL", 1.5, "race");
+      const gas = Onboard.holdGas();   // a first-timer coasts otherwise
+      if (G.announce) G.announce("YOU HAVE CONTROL" + (gas && " — " + gas), 1.5, "race");
       handover = null;
     }
 
     function release() {
-      if (handover && handover.c) { G.setCarRole(handover.c, true, true); RealRace.seatOnRoad(G.track, handover.c); }
+      if (handover && handover.c) { G.setCarRole(handover.c, true, true); giveBack(handover); RealRace.seatOnRoad(G.track, handover.c); }
       if (handover || goHold > 0) count(null);
       handover = null; goHold = 0;
     }

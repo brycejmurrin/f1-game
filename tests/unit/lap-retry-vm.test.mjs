@@ -258,6 +258,9 @@ function driveToHandover(g) {
   assert.fail("the player never took control");
 }
 
+// #14967 R2: the AI drove the run-up on the player's battery (Monza 0.99 -> 0.50 at the hand-over).
+const fullCharge = (g, where) => assert.ok(g.G.player.energy >= 0.99, where + ": the wheel passes on a full battery, got " + g.G.player.energy.toFixed(3));
+
 test("player owns the car before the timing line at supported flying-start pace settings", async (t) => {
   const g = await createGame({ storage: { trackId: "madrid" } });
   t.after(() => g.close());
@@ -270,10 +273,12 @@ test("player owns the car before the timing line at supported flying-start pace 
       await awaitCountdown(g, previousCars);
       g.apex.setPhysics({ pace: 1.06 ** (notch - 14) });
       driveToHandover(g);
+      fullCharge(g, "Time Trial on " + id);
       if (id === "madrid") {
         assert.ok(g.G.flyingStart.retry.retry(), "the real TT retry re-arms the run-up");
         assert.equal(g.G.player.human, false);
         driveToHandover(g);
+        fullCharge(g, "after RETRY LAP");
       }
     });
   }
@@ -289,5 +294,6 @@ test("player owns the car before the timing line at supported flying-start pace 
     assert.equal(G.session, "quali");
     apex.setPhysics({ pace: 1.06 ** (13 - 14) });
     driveToHandover(g);
+    fullCharge(g, "qualifying");
   });
 });

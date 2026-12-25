@@ -37,6 +37,8 @@ test("roleOf maps launch tags and titles to roles", () => {
 const batch = (n, claimed = false) => ({ n, title: `b${n}`, claimed, area: "area:ui" });
 const many = (k, claimed = false) => Array.from({ length: k }, (_, i) => batch(i + 1, claimed));
 const NOW = Date.parse("2026-12-03T20:00:00Z");
+/** #15021 R26: the batch and merged lists read (empty); every other GET is offline. */
+const listsOnly = (p) => p.startsWith("search/issues") ? { total_count: 0, items: [] } : { error: "offline" };
 /** k member merges spread over the last 6 h (newest 1 min ago). */
 const merges = (k) => Array.from({ length: k }, (_, i) => ({ n: 9000 + i, title: `fix ${i}`, at: new Date(NOW - 60e3 - i * (6 * 3600e3 - 120e3) / Math.max(1, k)).toISOString() }));
 
@@ -348,7 +350,7 @@ test("main: a --dir without pr-board.json warns before the first GET; with it, n
   const out = path.join(dir, "board.html");
   const run = () => {
     const events = [];
-    const gh = (p) => { events.push(`GET ${p.split("/")[0]}`); return { error: "offline" }; };
+    const gh = (p) => { events.push(`GET ${p.split("/")[0]}`); return listsOnly(p); };
     assert.equal(main(["--dir", dir, "--out", out], { gh, now: NOW, log: () => {}, warn: (l) => events.push(l) }), 0);
     return events;
   };
@@ -364,7 +366,7 @@ test("main: a --dir without pr-board.json warns before the first GET; with it, n
 test("missing or unreadable pr-board.json prints `admit ?` and proposes no worker; a real empty board still admits 1 (#14153)", async () => {
   const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
   const dir = mkTmpDir("sb-unread-"), file = path.join(dir, "pr-board.json"), out = path.join(dir, "board.html");
-  const run = (argv = []) => { const l = []; assert.equal(main(["--dir", dir, "--out", out, ...argv], { gh: () => ({ error: "offline" }), now: NOW, log: (x) => l.push(x), warn: () => {} }), 0); return l.filter((x) => /^admit /.test(x)); };
+  const run = (argv = []) => { const l = []; assert.equal(main(["--dir", dir, "--out", out, ...argv], { gh: listsOnly, now: NOW, log: (x) => l.push(x), warn: () => {} }), 0); return l.filter((x) => /^admit /.test(x)); };
   const unread = [`admit ? (${file} is missing or unreadable: landing and active drafts unknown)`];
   assert.deepEqual(run(), unread);
   for (const text of ["", "{\"rows\": [", "null", "{}", JSON.stringify({ ok: false, error: "HTTP 502", rows: [] })]) {
@@ -382,7 +384,7 @@ test("missing or unreadable pr-board.json prints `admit ?` and proposes no worke
 test("--since <file> prints only rows whose state changed, plus admit; the plain call is unchanged (#9551 m3)", async () => {
   const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
   const dir = mkTmpDir("sb-since-");
-  const offline = () => ({ error: "offline" });
+  const offline = listsOnly;
   const board = (rows) => fs.writeFileSync(path.join(dir, "pr-board.json"), JSON.stringify({ rows }));
   const pr = (number, extra = {}) => ({ number, title: `pr ${number}`, draft: true, ci: "running", ...extra });
   fs.writeFileSync(path.join(dir, "state.json"), "{}");
@@ -598,4 +600,51 @@ test("renderBoard puts the card at the top and boardSnapshot carries it", () => 
   assert.match(html, /TRAIN no open train/);
   const snap = boardSnapshot({ board: [], card: { text: ["TRAIN a", "BLOCKER b", "NEXT c"] } });
   assert.equal(snap.card, "TRAIN a | BLOCKER b | NEXT c");
+});
+
+// #15021 R26: `pages().rows` of a failed read is [], so a 502 on the batch or merged search printed `0 batches`, an
+// `admit` number and exit 0, the only notice on stderr.
+test("a failed batch or merged list prints ? and exits 4", async () => {
+  const dir = await tmp(), out = path.join(dir, "board.html");
+  fs.writeFileSync(path.join(dir, "state.json"), "{}");
+  fs.writeFileSync(path.join(dir, "pr-board.json"), JSON.stringify({ rows: [] }));
+  const run = (gh, argv = []) => { const l = []; const code = main(["--dir", dir, "--out", out, ...argv], { gh, now: NOW, log: (x) => l.push(x), warn: () => {} }); return { code, l }; };
+  const failing = (word) => (p) => p.startsWith("search/issues") && decodeURIComponent(p).includes(word) ? { error: "HTTP 502" } : listsOnly(p);
+  const ok = run(listsOnly);
+  const head = (r) => r.l.find((x) => x.slice(0, out.length) === out), admit = (r) => r.l.filter((x) => x.slice(0, 6) === "admit ");
+  assert.deepEqual([ok.code, head(ok), admit(ok)], [0, `${out}: 0 PRs, 0 batches, 0 merged 24h, tip unknown`, ["admit 1 (0 merges/h over 6 h, 0 landing, 0 active drafts)"]]);
+  const noBatch = run(failing("label:batch"));
+  assert.equal(noBatch.code, 4);
+  assert.equal(head(noBatch), `${out}: 0 PRs, ? batches, 0 merged 24h, tip unknown`);
+  assert.equal(noBatch.l[0], "= status-board: open batch list unread (GET failed or cut): counts print ?, exit 4; re-run");
+  const noMerged = run(failing("is:merged"));
+  assert.equal(noMerged.code, 4);
+  assert.equal(head(noMerged), `${out}: 0 PRs, 0 batches, ? merged 24h, tip unknown`);
+  assert.deepEqual(admit(noMerged), ["admit ? (the merged list read failed: merge rate unknown; re-run)"]);
+  assert.equal(run(failing("is:merged"), ["--since", path.join(dir, "snap.json")]).code, 4);
+  // The page and the verdict say the same: no count, no worker, no gardener from an unread batch list.
+  const m = collect(dir, { gh: failing("label:batch"), now: NOW });
+  assert.deepEqual([m.batchesRead, m.mergedRead], [false, true]);
+  const v = launchVerdict({ tipState: "success", batchesRead: false, merged: merges(18), now: NOW });
+  assert.deepEqual(v, [["wait", "No new workers: the open batch list read failed (re-run)"], ["wait", "Open batch count unread: no intake either"]]);
+  assert.equal(admitOf({ board: [], mergedRead: false, now: NOW }).admit, null);
+  assert.equal(renderBoard(m).split("list read failed").length - 1, 1);
+});
+
+// #15021 R27: admit was printed unqualified from a pr-board.json of any age.
+test("a pr-board.json older than CARD_STALE_MIN prints admit ?", async () => {
+  const dir = await tmp(), out = path.join(dir, "board.html"), file = path.join(dir, "pr-board.json");
+  fs.writeFileSync(path.join(dir, "state.json"), "{}");
+  fs.writeFileSync(file, JSON.stringify({ rows: [] }));
+  const at = (min) => { const t = new Date(NOW - min * 60000); fs.utimesSync(file, t, t); };
+  const run = (argv = []) => { const l = []; assert.equal(main(["--dir", dir, "--out", out, ...argv], { gh: listsOnly, now: NOW, log: (x) => l.push(x), warn: () => {} }), 0); return l.filter((x) => /^admit /.test(x)); };
+  at(CARD_STALE_MIN - 1);
+  assert.deepEqual(run(), ["admit 1 (0 merges/h over 6 h, 0 landing, 0 active drafts)"]);
+  at(CARD_STALE_MIN + 1);
+  const stale = [`admit ? (${file} is over ${CARD_STALE_MIN} min old: node tools/ci/orch-restore.mjs rewrites it)`];
+  assert.deepEqual(run(), stale);
+  assert.deepEqual(run(["--since", path.join(dir, "snap.json")]), stale);
+  const v = launchVerdict({ tipState: "success", boardStale: true, batches: many(3), merged: merges(18), now: NOW });
+  assert.deepEqual(v[0], ["wait", `No new workers: admit ?, pr-board.json is over ${CARD_STALE_MIN} min old (node tools/ci/orch-restore.mjs rewrites it)`]);
+  assert.deepEqual(v.filter(([k]) => k === "go"), [["go", "One gardener survey if none ran tonight"]]);
 });

@@ -1,4 +1,6 @@
 @layer overlays {
+/* Race HUD chrome hover/press for a fine pointer lives in touch-controls.css
+   and hud.css (#14951): filter and border-color so custom --hud-* fills survive. */
 /* Opt-in driver colors take precedence over the race and controller themes.
    The idle rim leaves status and energy fills visible. */
 [data-custom-idle] { border-color: var(--touch-custom-idle) !important; }

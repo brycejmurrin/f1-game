@@ -23,7 +23,7 @@ const SRC = readFileSync(join(ROOT, "js/race/steward-daily.js"), "utf8");
 function load() {
   // DailyChallenge.dayKey is the only Daily symbol read: the player's LOCAL date.
   const dayKey = (d) => { const t = d || new Date(), p = n => String(n).padStart(2, "0"); return t.getFullYear() + "-" + p(t.getMonth() + 1) + "-" + p(t.getDate()); };
-  const ctx = vm.createContext({ DailyChallenge: { dayKey } });
+  const ctx = vm.createContext({ DailyChallenge: { dayKey }, Native: { shareBase: () => "https://preview.test/" } });
   seedHash32(ctx);
   vm.runInContext(SRC.replace(/^const StewardDaily\b/m, "var StewardDaily"), ctx, { filename: absSrc("js/race/steward-daily.js") });
   return ctx.StewardDaily;
@@ -279,7 +279,7 @@ test("share line: APEX STEWARD #NN · SCENARIO · stars, no times", () => {
   const S = load(), st = memStore(), day = "2026-12-24";
   S.bank(st, 2, day);
   const line = S.shareText(st, day);
-  assert.equal(line, "APEX STEWARD #5 · " + S.plan(day).label + " · ★★☆");
+  assert.equal(line, "APEX STEWARD #5 · " + S.plan(day).label + " · ★★☆\nPlay Apex 26: https://preview.test/");
 });
 
 // #14422: a used-up chip shared the line silently, and a refused clipboard showed nothing at all.
@@ -287,7 +287,7 @@ test("a refused share on the used-up chip shows the whole result line in a selec
   for (const refuse of [async () => false, async () => { throw new Error("denied"); }]) {
     const dom = makeDom(), st = memStore(), nav = { clipboard: { writeText: () => Promise.reject(new Error("denied")) } };
     let write = refuse, loads = 0, bundle = true;
-    const ctx = vm.createContext({ document: dom.document, navigator: nav, DailyChallenge: { dayKey: () => "2026-12-24" },
+    const ctx = vm.createContext({ document: dom.document, navigator: nav, DailyChallenge: { dayKey: () => "2026-12-24" }, Native: { shareBase: () => "https://preview.test/" },
       Dom: { paintPressed() {} }, ApexClipboard: { write: (t) => write(t) },
       GameResults: { ensureLoaded: async () => { loads++; if (bundle && !ctx.GhostChallengeCard) run("js/ui/ghost-challenge-card.js"); return true; } } });   // true even when the card file alone failed
     const run = (file) => loadJs(ctx, file, { constToVar: true });
@@ -320,7 +320,7 @@ test("a refused share on the used-up chip shows the whole result line in a selec
     assert.equal(chip.textContent, name + "DONE", "the chip's label is still a label");
     assert.equal(lines().length, 1, "one line, reused by the second tap");
     assert.equal(bar.children[bar.children.indexOf(chip) + 1], lines()[0], "right after its chip");
-    assert.equal(lines()[0].textContent, "APEX STEWARD #5 · " + label + " · ★★☆");
+    assert.equal(lines()[0].textContent, "APEX STEWARD #5 · " + label + " · ★★☆\nPlay Apex 26: https://preview.test/");
     write = async () => true; await tap();
     assert.deepEqual([chip.textContent, lines().length], [name + "COPIED", 0], "a copy that works says so and clears the line");
     assert.ok(chip.getAttribute("aria-label").endsWith("attempts left · copied"), "and says it to a screen reader");

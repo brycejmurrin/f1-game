@@ -383,3 +383,117 @@ test("widenOwned keeps a carve's annotation after the added paths", () => {
   const reg = (o) => ({ add: [{ path: "tests/groups.json", kind: "hand", rule: "test", for: o[1] }], protected: [], fresh: o });
   assert.equal(widenOwned(1, p, reg).prompt, `OWNED: ${TS_TOOL}, ${TS_TEST}, tests/groups.json (a carve: its ratchet fragment)\n`);
 });
+
+// ── #15018 (hunt #15012 R4, R8, R12-R17): prep's seat check, --spec, warnings, sessions pages, --account ──
+const PAGE_OF = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+const section = (text, head) => { const i = text.indexOf(`\n## ${head}\n`); const j = text.indexOf("\n## ", i + 4); return i < 0 ? "" : text.slice(i, j < 0 ? undefined : j); };
+/** A prep harness that records every `brief.mjs` call. */
+function prepHarness(runOut = LAUNCH_OUT, files = {}) {
+  const h = harness({}, files), calls = [];
+  h.d.run = (args) => { calls.push(args); return typeof runOut === "function" ? runOut(args) : runOut; };
+  h.d.self = () => "";
+  h.d.scope = () => null;
+  return { ...h, calls };
+}
+const TASK_ARGS = { ...ARGS, title: "TASK hunt-x: hunt the orchestration tools", tags: ["apex:task-hunt-x"] };
+const outOf = (args, head = "") => `${head}brief text\n\nCREATE_SESSION: ${JSON.stringify(args)}\n= brief launch — pass CREATE_SESSION to create_session as is`;
+
+test("prep refuses when the newest block names another session", () => {
+  const h = prepHarness();
+  h.d.board = () => ({ texts: [ANCHOR_BLOCK], authors: ["brycejmurrin"] });
+  h.d.self = () => "cse_orchOTHER9";
+  assert.equal(main(["prep", "--issue", "10548", "--admit", "2", "--sessions", "s.json"], h.d), 3);
+  assert.equal(h.calls.length, 0, "no brief is rendered for a session that does not hold the seat");
+  assert.deepEqual(h.written, {});
+  starts(h.out.at(-1), "= orch-launch prep seat-refused — the newest ```orchestrator block names session_orchNEW1, not this session (session_orchOTHER9): post your block");
+  // The seat holder (the runtime spells its own id cse_…) launches; so does a run with no session id (a local shell).
+  for (const self of ["cse_orchNEW1", ""]) {
+    const ok = prepHarness();
+    ok.d.board = () => ({ texts: [ANCHOR_BLOCK], authors: ["brycejmurrin"] });
+    ok.d.self = () => self;
+    assert.equal(main(["prep", "--issue", "10548", "--admit", "2", "--sessions", "s.json"], ok.d), 0, self || "no id");
+  }
+  // An unreadable Board is said, never a silent pass.
+  const unread = prepHarness();
+  unread.d.board = () => ({ error: "HTTP 502" });
+  unread.d.self = () => "cse_orchOTHER9";
+  assert.equal(main(["prep", "--issue", "10548", "--admit", "2", "--sessions", "s.json"], unread.d), 0);
+  starts(unread.out[0], "WARN seat unread (HTTP 502)");
+});
+
+test("prep --spec writes task args", () => {
+  const h = prepHarness(outOf(TASK_ARGS));
+  assert.equal(main(["prep", "--spec", "scratch/orch/hunt-x.json", "--admit", "0", "--sessions", "s.json"], h.d), 0);
+  assert.deepEqual(h.calls, [["launch", "--spec", "scratch/orch/hunt-x.json", "--admit", "0", "--sessions", "s.json"]]);
+  assert.deepEqual(JSON.parse(h.written["artifacts/tmp/orch/launch/task-hunt-x.json"]), TASK_ARGS);
+  assert.equal(h.out[0], "PREP task-hunt-x artifacts/tmp/orch/launch/task-hunt-x.json env_01AbCdEfGh model=inherited prompt=3000c — TASK hunt-x: hunt the orchestration tools");
+  starts(h.out[1], "= orch-launch prep 1 ready, 0 refused — next: ONE subagent passes each artifacts/tmp/orch/launch/<unit>.json to create_session");
+  // An issue and a spec in one wave; a refused spec is named by its file.
+  const mix = prepHarness((args) => (args.includes("--spec") ? "= brief spec-refused — 1 problem(s)" : LAUNCH_OUT));
+  assert.equal(main(["prep", "--issue", "10548", "--spec", "bad.json", "--admit", "1", "--sessions", "s.json"], mix.d), 3);
+  assert.equal(mix.out[1], "REFUSED bad.json = brief spec-refused — 1 problem(s)");
+  assert.equal(main(["prep", "--admit", "1", "--sessions", "s.json"], prepHarness().d), 2, "an issue or a spec is required");
+});
+
+test("prep surfaces launch warnings and refuses args without environment_id", () => {
+  const h = prepHarness(outOf(ARGS, "note: dependsOn #1 from the body\nwarning: live tip unread: TIP printed from the spec\n"));
+  assert.equal(main(["prep", "--issue", "10548", "--admit", "2", "--sessions", "s.json"], h.d), 0);
+  assert.deepEqual(h.out.slice(0, 2), ["NOTE #10548 dependsOn #1 from the body", "WARN #10548 live tip unread: TIP printed from the spec"]);
+  starts(h.out[2], "PREP #10548 ");
+  const { environment_id: _drop, ...noEnv } = ARGS;
+  const bad = prepHarness(outOf(noEnv));
+  assert.equal(main(["prep", "--issue", "10548", "--admit", "2", "--sessions", "s.json"], bad.d), 3);
+  starts(bad.out[0], "REFUSED #10548 no environment_id in the CREATE_SESSION args");
+  assert.deepEqual(bad.written, {}, "args that cannot launch are never written");
+  // A refusal keeps its warnings too.
+  const refused = prepHarness("warning: 31 open batches\n= brief intake-paused — 31 open `batch` issues");
+  assert.equal(main(["prep", "--issue", "7", "--admit", "2", "--sessions", "s.json"], refused.d), 3);
+  assert.deepEqual(refused.out.slice(0, 2), ["WARN #7 31 open batches", "REFUSED #7 = brief intake-paused — 31 open `batch` issues"]);
+});
+
+test("prep: repeated --sessions pages all reach the dup check", () => {
+  const p1 = JSON.stringify({ data: [{ id: "session_pageONE111", title: "ISSUE 1" }] });
+  const p2 = `<other-session>\n${JSON.stringify({ data: [{ id: "session_pageTWO222", title: "ISSUE 10548" }] })}\n</other-session>`;
+  const h = prepHarness(LAUNCH_OUT, { "p1.json": p1, "p2.json": p2 });
+  assert.equal(main(["prep", "--issue", "10548", "--admit", "2", "--sessions", "p1.json", "--sessions", "p2.json"], h.d), 0);
+  const merged = "artifacts/tmp/orch/launch/sessions.json";
+  assert.deepEqual(JSON.parse(h.written[merged]).map((s) => s.id), ["session_pageONE111", "session_pageTWO222"]);
+  assert.deepEqual(h.calls[0].filter((a, i) => a === "--sessions" || h.calls[0][i - 1] === "--sessions"), ["--sessions", merged]);
+  // One page is passed as is; an unreadable page of several refuses the wave (a dup check on half the list is none).
+  const one = prepHarness();
+  assert.equal(main(["prep", "--issue", "10548", "--admit", "2", "--sessions", "s.json"], one.d), 0);
+  assert.equal(one.calls[0][one.calls[0].indexOf("--sessions") + 1], "s.json");
+  const miss = prepHarness(LAUNCH_OUT, { "p1.json": p1 });
+  assert.equal(main(["prep", "--issue", "10548", "--admit", "2", "--sessions", "p1.json", "--sessions", "gone.json"], miss.d), 3);
+  starts(miss.out[0], "UNREAD gone.json");
+  assert.equal(miss.calls.length, 0);
+});
+
+test("kindOf: a task-, pr- or deploy-red- result file is a launch whatever its text holds", () => {
+  const text = "{\"id\": \"session_01AbCdEfGhIjKlMnOp\", \"archived\": false}";
+  for (const f of ["d/task-hunt-x.result.txt", "d/pr-14913.result.json", "d/deploy-red-19876543210.result.txt", "d/issue-3.result.txt"]) assert.equal(kindOf(f, text, null), "launch", f);
+  assert.equal(kindOf("d/other.txt", text, null), "archive", "an unnamed file is still sniffed");
+  const h = harness({}, { "d/task-hunt-x.result.txt": text });
+  assert.equal(main(["digest", "d/task-hunt-x.result.txt"], h.d), 0);
+  starts(h.out[0], "LAUNCHED task-hunt-x session_01AbCdEfGhIjKlMnOp");
+});
+
+test("prep --account reaches brief.mjs launch", () => {
+  const h = prepHarness();
+  assert.equal(main(["prep", "--issue", "10548", "--admit", "2", "--sessions", "s.json", "--account", "fullaccess-h"], h.d), 0);
+  assert.equal(h.calls[0][h.calls[0].indexOf("--account") + 1], "fullaccess-h");
+  const none = prepHarness();
+  main(["prep", "--issue", "10548", "--admit", "2", "--sessions", "s.json"], none.d);
+  assert.equal(none.calls[0].indexOf("--account"), -1, "no flag, no account: brief.mjs picks as before");
+});
+
+test("orchestrator-brief: the hand-written-spec command carries --admit, the seat step and launch: on-ask", () => {
+  const page = PAGE_OF(".claude/skills/dispatcher/references/orchestrator-brief.md");
+  const brief = section(page, "The brief").replace(/\s+/g, " ");
+  assert.ok(brief.indexOf("brief.mjs launch --spec <spec.json> --admit <N> --sessions <list_sessions.json>") > 0, "launch --spec with --admit");
+  assert.equal(brief.indexOf("render --spec <spec.json> --sessions"), -1, "no render --spec command without --admit");
+  const before = section(page, "Before launching").replace(/\s+/g, " ");
+  assert.ok(before.indexOf("Post your block before the first launch") > 0);
+  assert.ok(before.indexOf("seat-refused") > 0);
+  assert.ok(section(page, "Launch precedence").indexOf("`launch: on-ask`") > 0);
+});

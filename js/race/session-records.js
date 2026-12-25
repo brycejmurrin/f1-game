@@ -9,6 +9,8 @@ var SessionRecords = (function () {
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const isObj = (v) => M4.isObj(v);   // read at call time: SessionRecords evaluates before some loaders seed M4
   const medalRank = (m) => (typeof m === "string" && own(Quali.MEDAL_RANK, m) ? Quali.MEDAL_RANK[m] : 0);
+  // #14984: a newer build's tier is kept.
+  const keepRank = (m) => (typeof m === "string" && m && !own(Quali.MEDAL_RANK, m) ? Infinity : medalRank(m));
   function medalsOf(store, circuit) {
     let all = null;
     try { all = store && store.get(MEDALS_KEY, null); } catch (_) { all = null; }
@@ -19,13 +21,13 @@ var SessionRecords = (function () {
   function recordMedal(store, circuit, cls, medal) {
     if (!store || !medalRank(medal) || typeof circuit !== "string" || !circuit || typeof cls !== "string" || !cls) return false;
     const { all, row } = medalsOf(store, circuit);
-    if (own(row, cls) && medalRank(row[cls]) >= medalRank(medal)) return false;
+    if (own(row, cls) && keepRank(row[cls]) >= medalRank(medal)) return false;
     const next = { ...row };
     delete next[cls];
     next[cls] = medal;
     // Bounded per circuit: past the cap the oldest of the lowest medals goes, never the one just won.
     for (let keys = Object.keys(next); keys.length > MEDAL_CLASSES_MAX; keys = Object.keys(next)) {
-      const drop = keys.slice(0, -1).reduce((a, k) => (medalRank(next[k]) < medalRank(next[a]) ? k : a));
+      const drop = keys.slice(0, -1).reduce((a, k) => (keepRank(next[k]) < keepRank(next[a]) ? k : a));
       delete next[drop];
     }
     try { store.set(MEDALS_KEY, { ...all, [circuit]: next }); return true; } catch (_) { return false; }   // never blocks the lap's ghost save
@@ -102,6 +104,8 @@ var SessionRecords = (function () {
       }
       return selected;
     }
+    // #14984: the ghost outlives a lost board.
+    function ghostBest() { const t = Ghost.bestTime(); return Number.isFinite(t) && t > 0 ? t : Infinity; }
     function comparableBoard(id, refresh = false) {
       return comparableKeys().flatMap((context, i) => GameStore.ttBoard(id, context, refresh && i === 0)).sort((a, b) => a.t - b.t);
     }
@@ -127,7 +131,7 @@ var SessionRecords = (function () {
         InputGhost.startLap(inputMeta());
       }
       const b = comparableBoard(G.track.def.id);
-      G.ttRecord = b.length ? b[0].t : Infinity;
+      G.ttRecord = Math.min(b.length ? b[0].t : Infinity, ghostBest());
       const guest = typeof GhostShare !== "undefined" && GhostShare.guest?.();
       if (guest && (guest !== comparedGuest || key !== comparedKey)) {
         if (GhostShare.hasGuest(G.track.def.id)) {
@@ -191,7 +195,7 @@ var SessionRecords = (function () {
       if (!accept()) return false;
       laps.push(lapTime);
       const c = G.player;
-      const priorBest = Math.min(G.ttRecord, comparableBoard(G.track.def.id, true)[0]?.t ?? Infinity);
+      const priorBest = Math.min(G.ttRecord, comparableBoard(G.track.def.id, true)[0]?.t ?? Infinity, ghostBest());
       GameStore.ttBoardAdd(G.track.def.id, { t: lapTime, teamId: c.team.id, code: c.code, name: c.name, ts: Date.now(), context: key });
       // #5588 B: a ghost is only replaced by a FASTER lap, so it keeps the better of the held and the new medal.
       // #10895: platinum is time-trial only (#10754). A daily lap caps at gold; a stored platinum is not rewritten.

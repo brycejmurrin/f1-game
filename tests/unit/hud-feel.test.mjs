@@ -1657,6 +1657,102 @@ test("a moved (data-hl) piece whose words change width re-fits on the next tick,
   assert.equal(fits, 2, "a shorter one re-fits too (the clamp it was given may now be too much)");
   aero.textContent = "AERO 522m"; h.tick();
   assert.equal(fits, 2, "a countdown that keeps its length costs nothing");
+  // #15027 m2: the countdown and AERO ZONE hold one width in CSS, so a digit rolling over moves nothing.
+  let dz = 523;   // the HUD tick owns data-zone and the words from here: drive it through G
+  h.G.aeroZones = [{}]; h.G.raceAeroMode = "manual"; h.G.aeroZoneAhead = () => dz; h.G.player.aeroX = 0;
+  h.tick(); h.refit(); fits = 0;
+  assert.equal(aero.textContent, "AERO 523m");
+  for (dz of [99, 9, 0, 0]) h.tick();
+  assert.equal(aero.textContent, "AERO ZONE");
+  assert.equal(fits, 0, "523m -> 99m -> 9m -> AERO ZONE inside the reserved width: no re-fit");
+  h.G.player.aeroX = 1; h.tick();
+  assert.equal(aero.textContent, "STRAIGHT MODE");
+  h.tick();   // the words land after the tick's fit: the next tick sees them
+  assert.equal(fits, 1, "leaving the zone states re-fits once");
+  const rule = ruleFor(cssRules(read("css/hud.css")), '#hud-aero:is([data-zone="near"], [data-zone="in"])', "min-width");
+  assert.equal(rule.decls.get("min-width"), "calc(4.9em + 27px)", "the reserve hlKey relies on: AERO 888m is 4.894em + the widest padding + stripe");
+});
+
+test("a moved tower's POS / LAP / TIME / BEST / DELTA words are not in the fit key: their widths are held in CSS (#15027)", () => {
+  const h = fitHarness();
+  let fits = 0;
+  h.sb.HudLayout = { fit() { fits++; } };
+  const vals = ["hud-pos", "hud-lap", "hud-time", "hud-best", "hud-delta-n"].map((id) => {
+    let n = h.dom.byId(id);
+    if (!n) { n = h.dom.document.createElement("div"); n.id = id; }
+    if (n.parentNode) n.parentNode.removeChild(n);
+    h.top.appendChild(n); return n;
+  });
+  const label = h.dom.document.createElement("div"); label.textContent = "POS"; h.top.appendChild(label);
+  // mini-dom's textContent is a plain field; a real tower's is its children's words joined.
+  Object.defineProperty(h.top, "textContent", { get: () => h.top.children.map((c) => c.textContent).join(""), configurable: true });
+  h.paint(h.top, { s: 0.8, o: "top center" });   // the phone chase seed moves the whole tower
+  h.refit(); h.tick();
+  const words = () => vals.map((n) => n.textContent.length).join();
+  fits = 0;
+  let lens = new Set();
+  for (let i = 0; i < 10; i++) {
+    h.G.player.rank = i % 2 ? 9 : 10; h.G.player.lap = i % 2 ? 9 : 10;
+    h.tick();
+    vals[3].textContent = i % 2 ? "-" : "1:23.45"; vals[4].textContent = i % 2 ? "\u2014" : "+0.123"; h.tick();
+    lens.add(words());
+  }
+  assert.ok(lens.size > 1, "the held values really changed length: " + [...lens].join(" | "));
+  assert.equal(fits, 0, "ten POS 9<->10 swaps (and LAP, BEST, DELTA spellings) run no full fit");
+  label.textContent = "POSITION"; h.tick();
+  assert.equal(fits, 1, "a word that is NOT width-held still re-fits");
+  const rules = cssRules(read("css/hud.css"));
+  for (const sel of ["#hud-pos, #hud-lap", "#hud-time, #hud-best, [data-timing-trial] > #hud-pos", "#hud-delta-n"])
+    assert.ok(parseFloat(decl(rules, sel, "min-width")) > 2, sel + " holds its widest spelling");
+});
+
+test("a flag chip showing or going re-picks the radio slot and data-flag-low without a full fit in landscape (#15027)", () => {
+  const h = fitHarness();
+  let fits = 0;
+  h.sb.HudLayout = { fit() { fits++; }, clearReadouts() {} };
+  // What HudLayout.apply leaves on the phone helmet seed's chip: placed AND seed (capManual reads the pair).
+  for (const a of ["data-hl", "data-hl-user", "data-hl-v4", "data-hl-seed"]) h.els.flag.setAttribute(a, "");
+  h.refit(); h.tick(); fits = 0;
+  const stamp = () => h.root.style.getPropertyValue("--hud-fit-stamp");
+  // The sector plate reaches the chip's columns only while the chip is drawn this wide.
+  h.els.flag._rect = { left: 330, top: 92, right: 660, bottom: 118, width: 330, height: 26 };
+  h.G.cautionInfo = () => ({ level: 1, sector: 1 }); h.tick();
+  assert.equal(h.els.flag.hidden, false);
+  assert.equal(h.root.dataset.flagLow, "1", "data-flag-low re-derived with the chip in place");
+  assert.notEqual(stamp(), "", "the stamp is republished the same tick");
+  h.tick();
+  h.els.flag._rect = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  h.G.cautionInfo = () => ({ level: 0 }); h.tick(); h.tick();
+  assert.equal(h.els.flag.hidden, true);
+  assert.equal("flagLow" in h.root.dataset, false, "…and dropped when the chip goes");
+  assert.equal(fits, 0, "flag on, flag off: no full fit");
+  // Portrait sizes its caps from the chip (capPortrait), so it keeps the full invalidate.
+  h.sb.matchMedia = h.sb.window.matchMedia = (q) => ({ matches: /portrait\)$/.test(q), addEventListener() {}, removeEventListener() {} });
+  h.refit(); h.tick(); fits = 0;
+  h.G.cautionInfo = () => ({ level: 1, sector: 1 }); h.tick(); h.tick();
+  assert.ok(fits >= 1, "portrait: the flip still re-fits");
+});
+
+test("body classes that move no cluster are not in the fit key: hud-radio-top, hud-tyre-stack, the mirror's pair (#15027)", () => {
+  const h = fitHarness();
+  let fits = 0;
+  h.sb.HudLayout = { fit() { fits++; } };
+  h.refit(); h.tick(); fits = 0;
+  const cl = h.dom.body.classList, paintB = () => h.root.style.getPropertyValue("--mir-paint-b");
+  for (const c of ["hud-radio-top", "hud-tyre-stack"]) { cl.toggle(c); h.tick(); cl.toggle(c); h.tick(); }
+  assert.equal(fits, 0, "a class the fit itself lights does not re-open the fit");
+  // LOOK BACK: the mirror goes and comes back. Its painted bottom is re-read each way, with no fitPass.
+  const mir = h.dom.byId("hud-mirror") || h.dom.body.appendChild(Object.assign(h.dom.document.createElement("div"), { id: "hud-mirror" }));
+  mir.hidden = false; mir._rect = { left: 300, top: 60, right: 500, bottom: 110, width: 200, height: 50 };
+  cl.toggle("hud-mirror-on", true); cl.toggle("hud-mirror-side", true); h.tick();
+  assert.equal(paintB(), "110.0px", "mirror on: the flag and the radio card clear its painted bottom");
+  cl.toggle("hud-mirror-on", false); cl.toggle("hud-mirror-side", false); h.tick();
+  assert.equal(paintB(), "0.0px", "look back held: nothing to clear");
+  cl.toggle("hud-mirror-on", true); h.tick();
+  assert.equal(paintB(), "110.0px", "released: cleared again");
+  assert.equal(fits, 0, "a look-back press and release runs no full fit");
+  cl.toggle("steer-buttons"); h.tick();
+  assert.equal(fits, 1, "a class that re-parents the docks still re-fits");
 });
 
 test("the caution step-aside needs the card's other slot to really apply; TEXT LARGER grows the ERS bar", () => {
@@ -1937,4 +2033,178 @@ test("a blue flag that drops and is raised again for the same car is spoken twic
   flagged = null; step();
   flagged = rival; step();
   assert.equal(said, 2, "blue car → none → the same car: two calls");
+});
+
+/* #14951 (#14931 R1–R2): overlays/hud/layout race chrome rests on custom fills in
+ * later layers, so tokens.css button:hover never reaches it. Each target needs a
+ * fine-pointer :hover and an ungated :active that come AFTER its resting fill
+ * and paint through filter or border-color / outline-color, not background. */
+const FINE_HOVER_MQ = (r) => r.context.some((c) => /hover\s*:\s*hover/.test(c) && /pointer\s*:\s*fine/.test(c));
+const selParts = (sel) => sel.split(",").map((s) => s.trim());
+const targetsSelector = (sel, part) => sel.includes(part) && !sel.includes(`${part}-`);
+const restingFillAt = (rules, part) => {
+  let last = -1;
+  rules.forEach((r, at) => {
+    if (!targetsSelector(r.selector, part)) return;
+    if (r.selector.includes(":hover") || r.selector.includes(":active")) return;
+    if (r.decls.has("background")) last = at;
+  });
+  return last;
+};
+const cueDecl = (r) => r.decls.has("filter") || r.decls.has("border-color") || r.decls.has("outline-color");
+const hoverCueAt = (rules, part) => rules.findIndex((r) => FINE_HOVER_MQ(r) && r.selector.includes(":hover")
+  && targetsSelector(r.selector, part) && cueDecl(r));
+const activeCueAt = (rules, part) => rules.findIndex((r) => !r.context.some((c) => /hover\s*:\s*hover/.test(c))
+  && r.selector.includes(":active") && targetsSelector(r.selector, part) && cueDecl(r));
+
+test("#14951: race HUD chrome gets fine-pointer hover and ungated :active above its resting fill (#14931 R1)", () => {
+  const tc = cssRules(readCssSource("css/touch-controls.css"));
+  const hud = cssRules(readCssSource("css/hud.css"));
+  for (const [part, rules, file] of [
+    ["#pausebtn", tc, "touch-controls.css"],
+    ["#btn-cam", tc, "touch-controls.css"],
+    ["#hud-strat > [data-k=\"reply\"] > button", hud, "hud.css"],
+    ["#tear-off-btn", hud, "hud.css"],
+    ["#retired-card button", tc, "touch-controls.css"],
+  ]) {
+    const rest = restingFillAt(rules, part);
+    const hover = hoverCueAt(rules, part);
+    const active = activeCueAt(rules, part);
+    assert.ok(rest >= 0, `${part}: resting background in ${file}`);
+    assert.ok(hover > rest, `${part}: fine-pointer :hover outranks resting fill (${hover} > ${rest})`);
+    assert.ok(active > rest, `${part}: :active outranks resting fill (${active} > ${rest})`);
+    const hoverRule = rules[hover];
+    assert.equal(hoverRule.decls.has("background"), false, `${part}: hover must not restate background`);
+  }
+});
+
+test("#14951: the camera grid rests on --plate and picks up a fine-pointer cell hover (#14931 R2)", () => {
+  const tc = cssRules(readCssSource("css/touch-controls.css"));
+  assert.equal(decl(tc, "#campicker button", "background"), "var(--plate)", "cells rest on the plate token, not --plate-hover");
+  const rest = restingFillAt(tc, "#campicker button");
+  const hover = hoverCueAt(tc, "#campicker button");
+  const active = activeCueAt(tc, "#campicker button");
+  assert.ok(hover > rest && active > rest, "camera cells get hover and press cues after the resting fill");
+});
+
+test("#14951: the mirror frame gets a fine-pointer hover outline in hud layer (#14931 R3 css)", () => {
+  const hud = cssRules(readCssSource("css/hud.css"));
+  const hover = hoverCueAt(hud, "#hud-mirror");
+  const active = activeCueAt(hud, "#hud-mirror");
+  assert.ok(hover >= 0, "#hud-mirror has a gated :hover");
+  assert.ok(active >= 0, "#hud-mirror has an ungated :active cue");
+  assert.equal(decl(hud, "#hud-mirror", "cursor"), "pointer");
+});
+
+test("#14951: PAUSE and CAM titles follow the live key bind (#14931 R3)", () => {
+  const dom = makeDom();
+  const pause = dom.document.createElement("button");
+  pause.id = "pausebtn";
+  const cam = dom.document.createElement("button");
+  cam.id = "btn-cam";
+  dom.document.body.append(pause, cam);
+  let map = { pause: ["KeyP", null], camera: ["KeyC", null] };
+  const sb = {
+    Math, Object, Array, Number, String, JSON, console,
+    Log: { info() {}, warn() {}, debug() {}, error() {} },
+    document: dom.document,
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout() {},
+    CamTunerPanel: { refresh() {} },
+    CockpitOpts: { wheelHasScreen: () => false, onWheel() {} },
+    GameAudio: { setCameraMix() {} },
+    Input: {
+      keyBindings: () => [{ id: "pause", codes: map.pause }, { id: "camera", codes: map.camera }],
+      keyLabel: (c) => ({ KeyP: "P", KeyC: "C", Escape: "ESC" })[c] || c,
+      refreshPauseBtnTitle() {
+        const p = dom.byId("pausebtn");
+        if (!p) return;
+        const row = this.keyBindings().find((a) => a.id === "pause");
+        const code = row && row.codes ? row.codes.find((c) => c != null) : null;
+        const k = code ? this.keyLabel(code) : "";
+        p.title = k ? `Pause (${k})` : "Pause";
+      },
+    },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(src("js/camera/cam-picker.js"), ctx, { filename: absSrc("js/camera/cam-picker.js") });
+  vm.runInContext(src("js/camera/mode-switch.js"), ctx, { filename: absSrc("js/camera/mode-switch.js") });
+  const subs = [];
+  const G = {
+    $: (id) => dom.byId(id),
+    state: "race",
+    camMode: 0,
+    camCutT: 0,
+    store: {
+      get: () => null,
+      set() {},
+      subscribe: (fn) => { subs.push(fn); return () => {}; },
+    },
+  };
+  ctx.CamModes.create(G);
+  assert.equal(pause.title, "Pause (P)");
+  assert.match(cam.title, /^C: cycle camera · hold or right-click for view grid$/);
+  map = { pause: ["Escape", null], camera: ["KeyC", null] };
+  ctx.CamModes.refreshHudChromeTitles();
+  assert.equal(pause.title, "Pause (ESC)");
+  subs[0]({ key: "keys" });
+  assert.equal(pause.title, "Pause (ESC)", "a keys save rewrites the pause title");
+});
+
+test("#14951: setKeyMap after CamModes.create rewrites titles without a store notify (#14931 boot order)", () => {
+  const dom = makeDom();
+  const pause = dom.document.createElement("button");
+  pause.id = "pausebtn";
+  const cam = dom.document.createElement("button");
+  cam.id = "btn-cam";
+  dom.document.body.append(pause, cam);
+  let map = { pause: ["KeyP", null], camera: ["KeyC", null] };
+  const refreshHudChromeTitlesFromKeys = () => {
+    sb.Input.refreshPauseBtnTitle();
+    ctx.CamModes.refreshHudChromeTitles();
+  };
+  const sb = {
+    Math, Object, Array, Number, String, JSON, console,
+    Log: { info() {}, warn() {}, debug() {}, error() {} },
+    document: dom.document,
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout() {},
+    CamTunerPanel: { refresh() {} },
+    CockpitOpts: { wheelHasScreen: () => false, onWheel() {} },
+    GameAudio: { setCameraMix() {} },
+    Input: {
+      keyBindings: () => [{ id: "pause", codes: map.pause }, { id: "camera", codes: map.camera }],
+      keyLabel: (c) => ({ KeyP: "P", KeyC: "C", Escape: "ESC" })[c] || c,
+      setKeyMap(saved) {
+        map = { pause: saved.pause, camera: saved.camera };
+        refreshHudChromeTitlesFromKeys();
+        return map;
+      },
+      refreshPauseBtnTitle() {
+        const p = dom.byId("pausebtn");
+        if (!p) return;
+        const row = this.keyBindings().find((a) => a.id === "pause");
+        const code = row && row.codes ? row.codes.find((c) => c != null) : null;
+        const k = code ? this.keyLabel(code) : "";
+        p.title = k ? `Pause (${k})` : "Pause";
+      },
+    },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(src("js/camera/cam-picker.js"), ctx, { filename: absSrc("js/camera/cam-picker.js") });
+  vm.runInContext(src("js/camera/mode-switch.js"), ctx, { filename: absSrc("js/camera/mode-switch.js") });
+  const G = {
+    $: (id) => dom.byId(id),
+    state: "race",
+    camMode: 0,
+    camCutT: 0,
+    store: { get: () => null, set() {}, subscribe: () => () => {} },
+  };
+  ctx.CamModes.create(G);
+  assert.equal(pause.title, "Pause (P)");
+  sb.Input.setKeyMap({ pause: ["Escape", null], camera: ["KeyC", null] });
+  assert.equal(pause.title, "Pause (ESC)", "KeyBinds.load must refresh pause without store.subscribe");
+  assert.match(cam.title, /^C: cycle camera · hold or right-click for view grid$/);
 });

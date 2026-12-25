@@ -596,7 +596,7 @@ test("jobs_busy names the running jobs and the limit", async () => {
 
 // apex_catalog: one read for every id the tools accept; it reads the tools' own schemas, so it cannot drift.
 test("apex_catalog lists the ids the other tools accept, from their own schemas and the UI audit catalogs", () => {
-  const r = callCli("apex_catalog", {});
+  const r = callCli("apex_catalog", { limit: 100 });
   assert.equal(r.status, 0, r.stderr);
   const b = JSON.parse(r.stdout);
   assert.equal(b.ok, true);

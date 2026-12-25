@@ -547,6 +547,9 @@ const SceneryStands = (function () {
             addBox, addCyl, rejBox, recordBarrier, groundYAt,
             terrainYAt, hash, upOf, norm, vadd } = ctx;
     const { CROWD_DAY } = TrackSceneryData;
+    // A plain spectator box: FABRIC everywhere (every backend rounds the id); the fraction, clear of
+    // TrackDetail.crowdMat's codes, tells TLX's instanced vertex stage to hop it with frame.crowdExcite.
+    const CROWD_BOX = MAT.FABRIC + 0.4;
     // Desktop EXTREME extras (js/track/scenery/detail.js); every flag is false at detail 0.
     const DF = ctx.detailFeatures || {};
     // LAYERED-BANK SLOT. spectatorHill is called in layered pairs (a tall pale
@@ -624,7 +627,7 @@ const SceneryStands = (function () {
             continue;
           }
           ctx.instance("crowd-body", place,
-            (rec) => { rec.mat(MAT.FABRIC); rec.box([0, 0, 0], [0.55, 1, 0.5], TrackGraph.NODE_COLOR); },
+            (rec) => { rec.mat(CROWD_BOX); rec.box([0, 0, 0], [0.55, 1, 0.5], TrackGraph.NODE_COLOR); },
             { kind: "crowd", k, side }, { unguarded: true });
         }
       }
@@ -1164,7 +1167,7 @@ const SceneryStands = (function () {
             const col = crowdPick(h2, NIGHT, opts.crowd || CROWD_DAY, NIGHT_STANDING);
             ctx.instance("crowd-standing",
               { o: c, r: a.r, u: a.u, t: a.t, s: [1, 0.86 + h1 * 0.2, 1], col },
-              (rec) => { rec.mat(MAT.FABRIC); rec.box([0, 0, 0], [0.5, 1, 0.46], TrackGraph.NODE_COLOR); },
+              (rec) => { rec.mat(CROWD_BOX); rec.box([0, 0, 0], [0.5, 1, 0.46], TrackGraph.NODE_COLOR); },
               { kind: "crowd", k, side }, { unguarded: true });
           }
           out._mat = 0;
