@@ -9,6 +9,27 @@
 `(tree) assertPinsAll` 11645 → **11647** (+2). Deliberate raise past the absorb: same two season-cal asserts (#14981).
 `(tree) eagerCodeBytes` 4098730 → **4099724** (+994). Deliberate raise past the absorb: lossy-rule detection, retry skip, the season notices, and an optional lastLoadLossy call for picker stubs (#14981).
 Fragment: `ratchets.d/cursor--season-lossy-save-notice-0c05.json`.
+## 2026-12-25 — PR #<n> (cursor/give-back-red-retire-14990): RED give-back freeze, no new debt at red, and retired yellow-watch tick (#14990)
+
+`(tree) eagerCodeBytes` 4096947 → **4097164** (+217). Deliberate raise past the absorb: pass-watch RED freeze, no new debt at level 4, and the yellow-watch caution-level argument (#14990).
+Fragment: `ratchets.d/cursor--give-back-red-retire-14990.json`.
+
+## 2026-12-25 — PR #<n> (cursor/issue-14955-desktop-ui-4abc): #14955 desktop title UI fixes
+
+`(tree) assertPins` 8944 → **8945** (+1). Deliberate raise past the absorb: whole-percent `sizeRow` behaviour pin in phone-touch-surface.test.mjs (#14955 R15).
+`(tree) assertPinsAll` 11641 → **11642** (+1). Deliberate raise past the absorb: same pin.
+`(tree) eagerCodeBytes` 4096558 → **4096552** (−6). Slack tightened on measured tree shrink (no new eager script bytes in this PR).
+Fragment: `ratchets.d/cursor--issue-14955-desktop-ui-4abc.json`.
+## 2026-12-25 — PR #<n> (cursor/career-planning-14948): #14948 career planning cap, PRESS mateRel, shared sponsor maths
+
+`(tree) eagerCodeBytes` 4096947 → **4096914** (−33). Lowered after sharing sponsor quote/end helpers and dropping the dead PRESS mateRel write (#14948).
+Fragment: `ratchets.d/cursor--career-planning-14948.json`.
+
+## 2026-12-25 — PR #15145 (cursor/career-planning-14948): #14948 factory note predicate for capped last season
+
+`(tree) eagerCodeBytes` 4096914 → **4097010** (+96). Deliberate raise past the absorb: exported `excludesFutureInventory()` so the factory hub note uses the same gate as `factory()` on a capped last season (#14948).
+Fragment: `ratchets.d/cursor--career-planning-14948.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
 
 `(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
@@ -36,6 +57,16 @@ Fragment: `ratchets.d/cursor--issue-14986-fav-input-ghost-253f.json`.
 `(tree) eagerCodeBytes` 4096558 → **4096871** (+313). Deliberate raise past the absorb: `saveLiveryId` session write path, `getCustomLiveries` read sanitiser, and setup-trial recover key guard (#14983).
 `(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `SettingsExport._core.cleanLivery` typeof guard on the custom-liveries read path (#14983).
 Fragment: `ratchets.d/cursor--garage-storage-14983-5e97.json`.
+## 2026-12-25 — PR #<n> (cursor/daily-share-class-15121): #15121 evening/weekly guard on APXC1 ~open
+
+`(tree) eagerCodeBytes` 4097196 → **4097246** (+50). Deliberate raise past the absorb: refuse `~open` without a day in `lapBody` and only encode class when `shareOpts.day` is set (#15121).
+Fragment: `ratchets.d/cursor--daily-share-class-15121.json` (combined +299 on branch).
+
+## 2026-12-25 — PR #<n> (cursor/daily-share-class-15121): #15121 APXC1 lap link ~open for open-setup Daily share card
+
+`(tree) eagerCodeBytes` 4096947 → **4097196** (+249). Deliberate raise past the absorb: optional fourth `~open` field on APXC1 lap codes and openDaily mode in `share-code.js` / results-sheet encode (#15121).
+Fragment: `ratchets.d/cursor--daily-share-class-15121.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
@@ -1139,6 +1170,16 @@ fixtures — reverted, the import changes their browser run); `BROWSER_ONLY` in
 this can reach zero. All three `slack: 0`: lower them, never bank headroom.
 
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
+
+## 2026-12-25 — PR #<n> (cursor/daily-share-class-15121): #15121 evening/weekly guard on APXC1 ~open
+
+`(tree) eagerCodeBytes` 4097196 → **4097246** (+50). Deliberate raise past the absorb: refuse `~open` without a day in `lapBody` and only encode class when `shareOpts.day` is set (#15121).
+Fragment: `ratchets.d/cursor--daily-share-class-15121.json` (combined +299 on branch).
+
+## 2026-12-25 — PR #<n> (cursor/daily-share-class-15121): #15121 APXC1 lap link ~open for open-setup Daily share card
+
+`(tree) eagerCodeBytes` 4096947 → **4097196** (+249). Deliberate raise past the absorb: optional fourth `~open` field on APXC1 lap codes and openDaily mode in `share-code.js` / results-sheet encode (#15121).
+Fragment: `ratchets.d/cursor--daily-share-class-15121.json`.
 
 The line-count ratchet on the big modules lived in the `module-size` unit test
 from 2026-08 until 2026-09-03, when it became `tests/data/ratchets.json` +

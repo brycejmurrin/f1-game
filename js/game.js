@@ -705,7 +705,7 @@ const postLim = { r: 0, l: 0, minOut: 0, side: 0 };   // Tracks.postLimits' reus
 // …or all but stopped on the track (a first-lap jam: passing a car at walking
 // pace is passing a car with an obvious problem).
 const stricken = (o) => incidentSim.owns(o) || (o.rescueT || 0) > 0.25 || (!!o.offroad && (o.offT || 0) > 0.5)
-  || (!(o.pitState && o.pitState !== "none") && (o.speed || 0) < vTop() * 0.05);
+  || (raceCtl?.level !== FLAG.RED && !(o.pitState && o.pitState !== "none") && (o.speed || 0) < vTop() * 0.05);
 const cautionFair = (o) => SportingRegs.exempt(o) || stricken(o);   // a car it is legal to pass under a caution
 // LOCAL YELLOW (#10300 A5; with o null it also tells the player's yellowWatch it is in the sector): no AI pass, attack or Overtake in the yellow sector but on a cautionFair car;
 // a sector < 0 holds everywhere.
@@ -764,8 +764,8 @@ function syncRedOrder() {
 }
 function updateCaution(dt) {
   raceCtl.update(dt); syncRedOrder();
-  if (state !== "race" || !player || player.retired || isPractice() || isQuali() || realRace.owns(player)) return;
-  yellowPassCall(yellowWatch.tick(player, ranked, aiYellowHold(player, null), dt));
+  if (state !== "race" || !player || isPractice() || isQuali() || realRace.owns(player)) return;
+  yellowPassCall(yellowWatch.tick(player, ranked, player.retired ? false : aiYellowHold(player, null), dt, raceCtl.level));
 }
 function applyCaution(d) { const applied = raceCtl.apply(d); if (applied) syncRedOrder(); return applied; }
 function cautionInfo() { const i = raceCtl.info(), w = scWatch.info(), y = yellowWatch.info(), u = w.owed > 0 ? w : y; i.owed = u.owed; i.owedT = u.t; i.owedCode = u.code; return i; }   // + the give-back window (hud.js flag chip; a local yellow uses the same chip)
@@ -4224,7 +4224,7 @@ const _dlApi = { id: null, total: 0, track: null, sample: null, curvature: null,
 function drivingLineApi(trk) {
   const drive = player?.tyreBaseMods?.drive || null;   // F2 / F3 / GT: their own grip, wing and brakes, as in the force model
   const wet = Math.round(trackWetness() * 20) / 20;   // 0.05 steps: rebuild on a step or tread, never every frame
-  const grip = TyreModel.weatherGrip(TyreModel.treadOf(player, raceWeather, wet), wet);
+  const grip = TyreModel.weatherGrip(TyreModel.treadOf(player, raceWeather, wet), wet, raceWeather);
   if (_dlApi.track !== trk || _dlApi.vTop !== vTop() || _dlApi.drive !== drive || _dlApi.grip !== grip) {
     _dlApi.id = trk.def.id; _dlApi.total = trk.total; _dlApi.track = trk;
     _dlApi.sample = (s, out) => Tracks.sample(trk, s, out);
