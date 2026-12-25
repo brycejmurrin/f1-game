@@ -40,6 +40,30 @@ function gameCalls() {
   return ctx;
 }
 
+function overtakingPassCalls() {
+  const announced = [];
+  const src = [
+    symbolSource("function penLap("),
+    symbolSource("function yellowPassCall("),
+    symbolSource("function scPassCall("),
+  ].join("\n");
+  const ctx = {
+    player: { penalty: 0, penaltyWhy: null, lap: 3, local: false, finished: false },
+    resultT: 9, soundOn: false,
+    Log: { info() {} },
+    announce: (...args) => { announced.push(args); },
+    raceCtl: { level: 3 },
+    yellowWatch: { info: () => ({ owed: 0 }) },
+    scWatch: { info: () => ({ owed: 0 }) },
+    SportingRegs: vm.runInContext("SportingRegs", g.ctx, { filename: "penalty-sources-vm:snippet" }),
+    netPlay: { active: () => false, reportLap: () => {}, penWire: () => ({}) },
+    GameAudio: { penalty() {} },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(src + "\nthis.yellow = yellowPassCall; this.sc = scPassCall;", ctx, { filename: absSrc(GAME_REL) });
+  return { ctx, announced };
+}
+
 /** Each source -> a car carrying exactly that source's penalty, from the real code path. */
 const SOURCES = {
   "track limits": async () => {
@@ -89,6 +113,20 @@ const GOLDEN = {
   "false start":    { seconds: 5,  why: "false start" },
   "suspended race": { seconds: 30, why: "one dry compound (race suspended)" },   // null until #7930 PR B
 };
+
+test("yellowPassCall announces the overtaking-under-yellow penalty on penalty-hit (#14894)", () => {
+  const { ctx, announced } = overtakingPassCalls();
+  ctx.yellow({ type: "penalty", n: 1, sec: 5 });
+  assert.equal(announced.length, 1);
+  assert.deepEqual(announced[0].slice(0, 3), ["+5s PENALTY — OVERTAKING UNDER YELLOW", 3, "penalty-hit"]);
+});
+
+test("scPassCall announces the overtaking-under-caution penalty on penalty-hit (#14894)", () => {
+  const { ctx, announced } = overtakingPassCalls();
+  ctx.sc({ type: "penalty", n: 1, sec: 10 });
+  assert.equal(announced.length, 1);
+  assert.deepEqual(announced[0].slice(0, 3), ["+10s PENALTY — OVERTAKING UNDER CAUTION", 3, "penalty-hit"]);
+});
 
 for (const [name, run] of Object.entries(SOURCES)) {
   test(`penalty source "${name}": seconds, reason and classified clock`, async () => {
