@@ -282,7 +282,7 @@ const DockLayout = (function () {
   }
   // A saved spot is the player's. Without one the button keeps its CSS home, moved the
   // shortest way off the track map and the dock buttons when either reaches it.
-  function paintTear(scheme, pad) {
+  function paintTear(scheme, pad, dragging) {
     const b = pad.T?.controls[TEAR], saved = scheme.controls?.[TEAR];
     if (!b) return;
     if (saved?.x || saved?.y) {
@@ -290,6 +290,7 @@ const DockLayout = (function () {
       translate(b.el, p.x * pad.w / b.z, -p.y * pad.h / b.z, true);
       return;
     }
+    if (dragging) return;   // reads every button rect: the editor calls placeTear() on release instead
     const taken = Array.from(document.querySelectorAll?.(".dock-grp .touchbtn") || [], el => viewRect(el)).concat(mapRect() || [])
       .filter(r => r.width > 0 && r.height > 0);
     const free = ([x, y]) => !taken.some(r => hit(shifted(b.home, x, y), r));
@@ -469,7 +470,7 @@ const DockLayout = (function () {
     const map = identity && mapRect(), fresh = map && measurePad(docks, map);   // the shipped layout too
     for (const side of fresh ? SIDES : []) if (fresh[side]) clearMap(docks[side], fresh[side], map, fresh.island?.cutout);
     // After the docks: the default TEAR spot steps around where their buttons landed.
-    if (tearButton()) paintTear(scheme, opts?.pad || measurePad(null, null));
+    if (tearButton()) paintTear(scheme, opts?.pad || measurePad(null, null), !!opts?.pad);
     // The fit (dock cap, --dock-r-w, the radio lane) budgets from the docks'
     // rects; without this it kept the pre-drag boxes for up to 3 s.
     if (opts && opts.fit === false) return;
@@ -904,6 +905,7 @@ const DockLayout = (function () {
         else editor?.finishDraft(accept);
       };
       if (G.store?.batch) G.store.batch(finish); else finish();
+      placeTear();   // the map may have moved under TEAR's default spot
       if (restore && origin) {
         origin.hidden = false;
         queueMicrotask(() => {

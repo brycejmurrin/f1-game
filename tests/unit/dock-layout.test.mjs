@@ -1989,3 +1989,17 @@ test("the touch editor drags, undoes and samples TEAR, and hides it again on lea
   assert.equal(el.hidden, true, "hidden again on leaving");
   assert.equal(store.get("dockLayout").buttons.controls["tear-off-btn"].size, 110, "and Apply saved it");
 });
+
+test("dragging a dock button reads no layout for an unplaced TEAR, which steps aside on release (#14937)", () => {
+  const { D, nodes } = phoneDock(), moved = dockWithButton("btn-brake", 400, 88, 62, 44);
+  let reads = 0;
+  D.__doc.querySelectorAll = sel => (reads++, sel === ".dock-grp .touchbtn" ? [moved.el] : []);
+  const el = nodes["tear-off-btn"] = tearEl(205, 88), bag = D.normalize({}), pad = { w: 852, h: 393, vw: 852, vh: 393,
+    T: { controls: { "tear-off-btn": { el, z: 1, range: {}, home: el.getBoundingClientRect() } } } };
+  D.apply("buttons", bag, {}, { pad, fit: false });
+  assert.equal(reads, 0);
+  moved.el.getBoundingClientRect = () => ({ left: 200, right: 262, top: 88, bottom: 132, width: 62, height: 44 });
+  D.placeTear();
+  const r = el.getBoundingClientRect();
+  assert.ok(r.left >= 268 || r.right <= 194 || r.top >= 138 || r.bottom <= 82, JSON.stringify(r));
+});

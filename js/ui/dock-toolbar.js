@@ -731,7 +731,7 @@ const DockToolbar = (() => {
       if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) onPointerMove(e);
       const finished = drag;
       drag = null;
-      if (finished.moved) { remember(); paintBar(); }
+      if (finished.moved) { remember(); DockLayout.placeTear(); paintBar(); }
       else pick(finished.hit, true);
       fitNow();
     }
