@@ -204,6 +204,16 @@ test('six recommendations use actual inputs and axle slip without changing car s
   assert.deepEqual(c, { speed: 60, lapTime: 0, brakeDemand: 0, throttleDemand: 1 });
 });
 
+test('coasting tip copy mentions energy saving only, not fuel', () => {
+  const { coach, tick, enable } = fixture();
+  enable();
+  tick(1, { throttleDemand: 0 });
+  tick(0.3);
+  assert.equal(coach.feedback().latest.id, 'coasting');
+  const detail = coach.feedback().latest.detail;
+  assert.ok(/deliberately saving energy/.test(detail) && !/saving fuel/.test(detail));
+});
+
 test('coasting and X-mode tips read the pedals, the flaps and the cornering load, and coasting needs sustained evidence', () => {
   const { coach, c, tick, enable, announcements } = fixture(); enable();
   const advice = fields => coach.advice({ ...c, ...fields });
