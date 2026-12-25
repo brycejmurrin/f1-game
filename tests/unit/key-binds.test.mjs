@@ -541,3 +541,63 @@ test("Alt+Left keeps browser Back available while driving", () => {
   assert.equal(prevented, false);
   assert.equal(Input.debugState().key.left, false);
 });
+
+// ---- key repeat (#14904) ---------------------------------------------------
+// The OS keeps sending keydown{repeat:true} for a key still down, so a repeat
+// is not evidence of a new press: only a fresh keydown may latch a hold.
+const repeatKey = (fire, code) => {
+  let prevented = false;
+  fire("keydown", { key: code, code, repeat: true, target: { tagName: "BODY" }, preventDefault() { prevented = true; } });
+  return prevented;
+};
+
+test("a throttle press refused by a menu does not come back from key repeat", () => {
+  const { Input, key, fire, anyOpen } = boot();
+  anyOpen.on = true;
+  key("KeyW", true);
+  anyOpen.on = false;
+  assert.equal(repeatKey(fire, "KeyW"), true, "a repeat still cancels the browser default");
+  assert.equal(Input.throttleLevel(), 0);
+  key("KeyW", false); key("KeyW", true);
+  assert.equal(Input.throttleLevel(), 1, "a fresh press drives");
+});
+
+test("a hold cleared by blur does not come back from key repeat", () => {
+  const { Input, key, fire } = boot();
+  key("KeyW", true);
+  repeatKey(fire, "KeyW");
+  assert.equal(Input.throttleLevel(), 1, "an accepted hold survives its own repeats");
+  fire("blur");
+  assert.equal(Input.throttleLevel(), 0);
+  repeatKey(fire, "KeyW");
+  assert.equal(Input.throttleLevel(), 0);
+  key("KeyW", false); key("KeyW", true);
+  assert.equal(Input.throttleLevel(), 1, "a fresh press drives");
+});
+
+test("opposite steering keys keep their press order through repeats", () => {
+  const { Input, sb, key, fire } = boot();
+  let now = 1000;
+  sb.performance.now = () => now;
+  const settle = () => { for (let i = 0; i < 40; i++) { now += 16; Input.steer(); } return Input.steer(); };
+  settle();
+  key("KeyA", true);
+  const left = settle();
+  assert.notEqual(left, 0);
+  key("KeyD", true);
+  const right = settle();
+  assert.ok(left * right < 0, "the last key pressed wins");
+  repeatKey(fire, "KeyA");
+  assert.equal(Math.sign(settle()), Math.sign(right), "a repeat of the older key does not take priority");
+  key("KeyD", false);
+  assert.equal(Math.sign(settle()), Math.sign(left), "the older key still held takes over");
+});
+
+test("a key released while a menu is open stays released after it closes", () => {
+  const { Input, key, anyOpen } = boot();
+  key("KeyW", true);
+  anyOpen.on = true;
+  key("KeyW", false);
+  anyOpen.on = false;
+  assert.equal(Input.throttleLevel(), 0);
+});
