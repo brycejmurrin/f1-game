@@ -6357,6 +6357,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/so-close.js",
+      "global": "SoClose",
+      "roster": "LAZY_UI_PRESETS"
+    },
+    {
       "path": "js/ui/survey-hud.js",
       "global": "SurveyHud",
       "roster": "LAZY_AGENT"
