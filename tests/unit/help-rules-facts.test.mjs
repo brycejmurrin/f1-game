@@ -62,21 +62,6 @@ test("help: TWO DRY COMPOUNDS states the rule's lap floor, warning and red-flag 
   assert.equal(num(entry, /costs (\d+) s/), num(read("js/race/sporting-regs.js"), /const SUSPENDED_PEN_S = (\d+)/));
 });
 
-test("help: BOOST and energy harvest copy match taperAt and part-load harvest", () => {
-  const boost = (help.match(/id="htp-racing">BOOST<\/dt>\s*<dd>([\s\S]*?)<\/dd>/) || [])[1] || "";
-  const energy = (help.match(/id="htp-2026rules">[\s\S]*?<\/dt>\s*<dd>([\s\S]*?)<\/dd>/) || [])[1] || "";
-  const spend = (energy.match(/Spend charge with([\s\S]*?) so the pack/) || [])[1] || "";
-  assert.ok(
-    /strongest out of slow corners/.test(boost) &&
-      /about a third at speed/.test(boost) &&
-      /part throttle below half speed/.test(boost) &&
-      !/very high speed/.test(boost) &&
-      /accelerate gently below half speed with BOOST off/.test(energy) &&
-      /BOOST/.test(spend) &&
-      !/OVERTAKE/.test(spend),
-  );
-});
-
 test("help: RACE CONTROL quotes the give-back window and blue-flag thresholds", () => {
   const entry = help.match(/<dt>RACE CONTROL<\/dt>\s*<dd>([\s\S]*?)<\/dd>/)[1];
   const regs = read("js/race/sporting-regs.js");

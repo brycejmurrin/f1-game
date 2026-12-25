@@ -204,16 +204,6 @@ test('six recommendations use actual inputs and axle slip without changing car s
   assert.deepEqual(c, { speed: 60, lapTime: 0, brakeDemand: 0, throttleDemand: 1 });
 });
 
-test('coasting tip copy mentions energy saving only, not fuel', () => {
-  const { coach, tick, enable } = fixture();
-  enable();
-  tick(1, { throttleDemand: 0 });
-  tick(0.3);
-  assert.equal(coach.feedback().latest.id, 'coasting');
-  const detail = coach.feedback().latest.detail;
-  assert.ok(/deliberately saving energy/.test(detail) && !/saving fuel/.test(detail));
-});
-
 test('coasting and X-mode tips read the pedals, the flaps and the cornering load, and coasting needs sustained evidence', () => {
   const { coach, c, tick, enable, announcements } = fixture(); enable();
   const advice = fields => coach.advice({ ...c, ...fields });
@@ -227,6 +217,7 @@ test('coasting and X-mode tips read the pedals, the flaps and the cornering load
   assert.equal(advice({ aeroX: 1, lateralAccel: 8, speed: 30 }), '');
   tick(1, { throttleDemand: 0 }); assert.equal(announcements.length, 0, 'a one-second lift is a corner entry');
   tick(.3); assert.equal(announcements.length, 1); assert.equal(coach.feedback().latest.id, 'coasting');
+  assert.equal(coach.feedback().latest.detail, 'Neither pedal was used at speed on a clear straight. If you are not deliberately saving energy, build speed until your braking point.');
 });
 
 // #5557: in a real-race WATCH G.player is the followed replay puppet (zero pedal demands at trace speed).
