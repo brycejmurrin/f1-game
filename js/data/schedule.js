@@ -109,7 +109,7 @@ const DataSchedule = (function () {
     });
   }
 
-  function create({ el, emptyMsg }) {
+  function create({ el, emptyMsg, close }) {
     function sessionTime(startMs) {
       return I18n.date(new Date(startMs), {
         weekday: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short"
@@ -217,6 +217,40 @@ const DataSchedule = (function () {
         tile.appendChild(list);
       }
       return tile;
+    }
+
+    const weekendModule = () => (typeof RealWeekend === "undefined" ? null : RealWeekend);
+    // THIS WEEKEND (#13594, js/race/real-weekend.js): the day's event at the real circuit, only while a real
+    // race weekend is on. RealWeekend and RealRace's body load with this hub (ensureDataHub).
+    function weekendCard(items, now) {
+      const weekend = weekendModule(), ch = weekend && weekend.challenge(items, now, { tracks: Tracks.LIST });
+      if (!ch) return null;
+      const card = el("section");
+      card.setAttribute("data-weekend", "card");
+      const text = el("div");
+      text.setAttribute("data-weekend", "text");
+      const kicker = el("div", null, "THIS WEEKEND · " + ch.gpName);
+      kicker.setAttribute("data-weekend", "kicker");
+      text.appendChild(kicker);
+      const name = el("h3", null, ch.title);
+      name.setAttribute("data-weekend", "name");
+      text.appendChild(name);
+      const about = weekend.about(ch, Tracks.LIST.find((t) => t.id === ch.trackId).name);
+      const line = el("p", "dh-live-sub", about + (ch.kind === "sprint" ? "" : " Your saved records do not change."));
+      text.appendChild(line);
+      card.appendChild(text);
+      const go = el("button", "dh-pill active", "START");
+      go.type = "button";
+      go.setAttribute("aria-label", I18n.t("hub.weekendStart", { event: ch.title }, "Start {event}"));
+      go.addEventListener("click", function () {
+        let ok = false;
+        try { ok = !!RealRace.launch(null, { weekend: ch, intro: true }); }
+        catch (e) { Log.warn("data", "weekend event launch failed", e); }
+        if (ok) { if (close) close(); }
+        else line.textContent = I18n.t("hub.weekendFailed", null, "Could not start. Please try again.");
+      });
+      card.appendChild(go);
+      return card;
     }
 
     function raceRow(r, isNext) {
@@ -337,6 +371,8 @@ const DataSchedule = (function () {
         }
         const next = nextRace(items, now);
         let nextMarked = false;
+        const weekend = weekendCard(items, now);
+        if (weekend) wrap.appendChild(weekend);
         if (next) wrap.appendChild(nextTile(next, wrap));
         // After the finale nothing is left to add to a calendar (see seasonItems).
         if (next) wrap.appendChild(icsBar(items, next));
@@ -348,7 +384,8 @@ const DataSchedule = (function () {
           grid.appendChild(raceRow(r, isNext));
         }
         wrap.appendChild(grid);
-        wrap.nextFlipAt = nextFlipAt(items, now);   // hub.js rebuilds a reused node after this
+        // hub.js rebuilds a reused node after this: NEXT moves on, or THIS WEEKEND opens, turns a day or closes.
+        wrap.nextFlipAt = Math.min(nextFlipAt(items, now), weekendModule()?.nextChange(items, now) ?? Infinity);
         return wrap;
       });
     }
