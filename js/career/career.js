@@ -1106,7 +1106,16 @@ const charge = (cost) => (freeMoney() ? 0 : cost);
 
 // A fitted {cat: id} build as ownership keys (Parts.ownId, #5043).
 function ownedOf(setup) {
-  return Object.keys(setup).map((cat) => (Parts.ownIdOf ? Parts.ownIdOf(cat, setup[cat]) : setup[cat]));
+  return [...new Set(Object.keys(setup).map((cat) => (Parts.ownIdOf ? Parts.ownIdOf(cat, setup[cat]) : setup[cat])))];
+}
+// "Parts owned": what this team can fit, of what it can get (#14941).
+function partsCount() {
+  let owned = 0, total = 0;
+  for (const cat of Parts.CATALOG) for (const o of cat.options) if (Parts.isOptionAvailable(o, teamOf(career.team))) {
+    total++;
+    if (!o.cost || career.owned.includes(Parts.ownId(o))) owned++;
+  }
+  return { owned, total };
 }
 function research(opt) {
   if (!career || !opt || blocked()) return false;
@@ -1780,6 +1789,8 @@ function rollover() {
 function retire() {
   if (!career || isEnded()) return false;
   const before = snap();
+  // A finished year is closed first; results go, as at the cap (#14939).
+  if (seasonDone() && career.results.length) { archiveSeason(driverStandings(), teamStandings()); career.results = []; }
   career.ended = { reason: "retired", year: career.year };
   career.offers = [];
   sealing = true;
@@ -1799,13 +1810,8 @@ const seasonsLeft = () => {
   return Math.max(0, CAREER_SEASONS - done);
 };
 
-function rolloverApply() {
-  const dStand = driverStandings();
-  const tStand = teamStandings();
-  // Dice and the expected order belong to the year that just ended. year++
-  // and applyRegs() below can ban a step that was legal a line earlier.
-  const devYear = career.year;
-  const devExpect = expectedConstructor();
+// The season's history row and tally share, once: rolloverApply or a post-finale retire().
+function archiveSeason(dStand, tStand) {
   const me = seasonDriverId(career.team, career.seat);
   const myRow = dStand.find((r) => r.id === me);
   const myTeam = tStand.find((r) => r.id === career.team);
@@ -1837,6 +1843,17 @@ function rolloverApply() {
   career.history.push(entry);
   if (career.history.length > HISTORY_MAX)
     career.history.splice(0, career.history.length - HISTORY_MAX);
+  return entry;
+}
+
+function rolloverApply() {
+  const dStand = driverStandings();
+  const tStand = teamStandings();
+  // Dice and the expected order belong to the year that just ended. year++
+  // and applyRegs() below can ban a step that was legal a line earlier.
+  const devYear = career.year;
+  const devExpect = expectedConstructor();
+  const entry = archiveSeason(dStand, tStand), tally = career.tally;
 
   const winterSeats = gridSeats().filter((seat) => seat.team.id === career.team);
   const winterBefore = winterSeats.map((seat) => ({ seat, rating: ratingOf(seat) }));
@@ -2117,6 +2134,7 @@ function state() {
     money: career.money, rep: career.rep,
     budget: budget(), budgetLvl: career.budgetLvl,
     budgetCost: budgetUpgradeCost(), budgetMax: BUDGET_MULT.length - 1,
+    budgetNext: budgetAt(career.budgetLvl + 1),
     facility: facility(), facilityCost: facilityCost(),
     facilityDiscount: facilityDiscount(),
     owned: career.owned.length,
@@ -2156,7 +2174,7 @@ return {
   OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft, cleanRacingTally,
   SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree, usedCount,
   data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
-  GRANT, freeMoney, grant,
+  GRANT, freeMoney, grant, partsCount,
   sponsor, sponsorAt, sponsorSlot, sponsorLabel,
   FACILITY_MAX, FACILITY_DISCOUNT, FACILITY_DISCOUNT_MAX, facility, facilityCost, facilityDiscount,
   upgradeFacility, SPONSOR_KINDS,

@@ -8,8 +8,10 @@ const PhonePairingUI = (function () {
     const p = G.player;
     const D = PhonePad.DASH;
     const context = typeof Input !== "undefined" && Input.remoteControlContext?.();
+    let cooling = false;
+    try { const api = RaceCeremony.get(); cooling = !!(api && api.playerDrives()); } catch (e) { cooling = false; }
     const surface = context === "camera" ? "camera" : context === "menu" || G.paused ||
-      (G.state !== "race" && G.state !== "count") ? "menu" : "drive";
+      (!cooling && G.state !== "race" && G.state !== "count") ? "menu" : "drive";
     // NO PLAYER IS A DASH TOO (menus before a first race): the phone shows its MENU PAD only on a
     // dash packet (!inRace || paused), and a null sends nothing, so it stayed on the wheel.
     if (!p) return { gear: 0, kmh: 0, rpm: 0, lap: 0, laps: 0, pos: 0, cars: 0, ers: 0,

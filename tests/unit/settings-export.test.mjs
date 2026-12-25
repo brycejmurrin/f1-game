@@ -19,6 +19,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { seedSaveMigrate, seedSaveFile } from "../helpers/seed-save-migrate.mjs";
+import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
@@ -459,7 +460,7 @@ test("Files share feedback stays visible and accessible with Undo instructions",
   assert.equal(status.getAttribute("data-help"), "keep");
   assert.equal(input.getAttribute("aria-describedby"), "pm-share-code-help pm-share-code-status");
   assert.match(b.dom.byId("pm-share-code-help").textContent, /paste UNDO here to restore it/);
-  assert.match(b.dom.byId("pm-share-code-help").textContent, /Ghost recording codes and links are imported separately/);
+  assert.match(b.dom.byId("pm-share-code-help").textContent, /ghost code, link, or downloaded ghost file/);
 });
 
 test("FILES imports a Daily result into the correct class and explains an expired code", () => {
@@ -558,6 +559,134 @@ for (const [label, decoded, applied, message] of [
   assert.equal(status.textContent, message, "feedback survives button reset timers");
   assert.equal(button.textContent, "IMPORT SHARE CODE");
   assert.equal(b.dom.document.activeElement, input, "announcing status must not steal focus");
+});
+
+function ghostTrace(n, time) {
+  const t = [], s = [], x = [];
+  for (let i = 0; i < n; i++) { t.push(+(time * i / (n - 1)).toFixed(3)); s.push(i * 50); x.push(Math.sin(i) * 2); }
+  return { time, t, s, x };
+}
+
+async function bootGhostPaste(opts = {}) {
+  const b = bootImportUI({ globals: {
+    TextEncoder, TextDecoder, Uint8Array, Blob, Response, CompressionStream, DecompressionStream, btoa, atob, URL,
+    Tracks: { LIST: [{ id: "monza", name: "Monza" }] },
+    DailyChallenge: { dayKey: () => "2026-12-25" },
+    UiLayers: { inRace: () => !!opts.racing, top: () => null },
+    Screens: { go(id, o) { if (typeof o === "boolean") { b.G.els[id].hidden = o; return; } for (const h of (o && o.hide) || []) b.G.els[h].hidden = true; b.G.els[id].hidden = false; } },
+    GameAudio: { uiSelect() {} },
+    I18n: { t: (_k, _v, fallback) => fallback, onChange() {} },
+    location: { search: "", hash: "", pathname: "/", href: "https://example.test/" },
+    history: { state: {}, replaceState() {}, pushState() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+    Ghost: { snapshot: () => null, context: () => null },
+    addEventListener() {},
+    ...(opts.globals || {}),
+  } });
+  b.sb.window = b.sb;
+  b.sb.addEventListener = () => {};
+  b.sb.location = { origin: "https://example.test", search: "", hash: "", pathname: "/", href: "https://example.test/", reload() {} };
+  b.sb.history = { state: {}, replaceState() {}, pushState() {} };
+  b.sb.setTimeout = setTimeout;
+  b.sb.clearTimeout = clearTimeout;
+  seedHash32(b.sb);
+  vm.runInContext(read("js/ui/share-code.js"), b.sb, { filename: absSrc("js/ui/share-code.js") });
+  vm.runInContext(read("js/car/ghost-share.js") + ";globalThis.GhostShare = GhostShare;", b.sb, { filename: absSrc("js/car/ghost-share.js") });
+  vm.runInContext(read("js/race/session-entry.js"), b.sb, { filename: absSrc("js/race/session-entry.js") });
+  vm.runInContext(read("js/ui/deep-link.js") + ";globalThis.DeepLink = DeepLink;", b.sb, { filename: absSrc("js/ui/deep-link.js") });
+  vm.runInContext(read("js/ui/ghost-challenge-card.js") + ";globalThis.GhostChallengeCard = GhostChallengeCard;", b.sb, { filename: absSrc("js/ui/ghost-challenge-card.js") });
+  vm.runInContext(read("js/ui/title-flow.js").replace(/^const TitleFlow/m, "var TitleFlow"), b.sb, { filename: absSrc("js/ui/title-flow.js") });
+  const btns = {};
+  Object.assign(b.G, {
+    flow: "title", session: "none", trackIdx: 0, paused: !!opts.paused,
+    store: b.GameStore.store, daily: { select() {}, stop() {}, dayKey: () => "2026-12-25" },
+    buildSelect() { b.built = (b.built || 0) + 1; }, scheduleFlybyTrack() {},
+    announce() {}, closeSettings() { b.closed = true; },
+    els: { overlay: { hidden: false, addEventListener() {} }, select: { hidden: true, appendChild() {} }, selGo: { hidden: false, disabled: false } },
+    $: (id) => btns[id] || (btns[id] = { id, addEventListener() {} }),
+  });
+  vm.runInContext("TitleFlow", b.sb).create(b.G, {
+    vt: (f) => f(), restoreFreePlaySelection() {}, careerUi: { openSlots() {} }, refreshTitle() {}, ensureNet: async () => true,
+  });
+  const GhostShare = vm.runInContext("GhostShare", b.sb);
+  const encoded = await GhostShare.encode(ghostTrace(40, 81.345), { track: "monza", cond: { weather: "rain", tod: "dusk" } });
+  assert.equal(encoded.ok, true);
+  return { ...b, GhostShare, encoded };
+}
+
+async function pasteShare(b, text) {
+  const statusEl = b.dom.byId("pm-share-code-status");
+  statusEl.textContent = "";
+  b.dom.byId("pm-share-code-in").value = text;
+  b.dom.byId("pm-share-code-import").click();
+  const start = Date.now();
+  while (Date.now() - start < 2000) {
+    if (statusEl.textContent) return statusEl.textContent;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  return statusEl.textContent;
+}
+
+for (const [label, pick] of [
+  ["ghost code", (e) => e.code],
+  ["ghost link", (e) => e.url],
+  ["downloaded ghost file text", (e) => e.file.text],
+]) test(`FILES paste of a ${label} stages the time trial with the rival loaded`, async () => {
+  const b = await bootGhostPaste();
+  const status = await pasteShare(b, pick(b.encoded));
+  assert.equal(/ghost/i.test(status), true);
+  assert.equal(b.G.session, "tt");
+  assert.equal(b.G.trackIdx, 0);
+  assert.equal(b.GhostShare.hasGuest(), true);
+  assert.equal(b.GhostShare.guest().track, "monza");
+  assert.equal(b.G.els.select.hidden, false);
+  const Card = vm.runInContext("GhostChallengeCard", b.sb);
+  Card.show(b.G, await b.GhostShare.decode(b.encoded.code));
+  await pasteShare(b, pick(b.encoded));
+  assert.equal(Card.strip({ timeTrial: true, player: { best: 80 }, records: { acceptedBest: () => 80 } }), null, "a pasted code resets armed");
+});
+
+test("FILES paste of a corrupt ghost code gives a ghost-specific error", async () => {
+  const b = await bootGhostPaste();
+  const status = await pasteShare(b, "APXG1.p.not-a-real-ghost");
+  assert.equal(/ghost code is incomplete or corrupt/i.test(status), true);
+  assert.equal(b.GhostShare.hasGuest(), false);
+  assert.notEqual(b.G.session, "tt");
+});
+
+test("FILES paste of a ghost code during a race stages nothing", async () => {
+  const b = await bootGhostPaste({ paused: true, racing: true });
+  const before = b.G.session;
+  const status = await pasteShare(b, b.encoded.code);
+  assert.equal(/title/i.test(status), true);
+  assert.equal(b.G.session, before);
+  assert.equal(b.GhostShare.hasGuest(), false);
+  assert.equal(b.closed, undefined);
+});
+
+test("FILES paste still imports setup, livery and Daily codes after ghost support", () => {
+  const applied = [];
+  const b = bootImportUI({ globals: {
+    GhostShare: { decode: async () => ({ ok: false, reason: "corrupt" }) },
+    ShareCode: {
+      decode: (text) => text === "DAILY" ? { ok: true, kind: "daily" } : text === "SETUP" ? { ok: true, kind: "setup" } : text === "LIVERY" ? { ok: true, kind: "livery" } : { ok: false, reason: "corrupt" },
+      apply: (decoded, hooks) => {
+        applied.push(decoded.kind);
+        if (decoded.kind === "daily") hooks.openDaily(decoded, { day: "2026-10-10" });
+        if (decoded.kind === "setup" || decoded.kind === "livery") hooks.openGarage("share");
+        return { ok: true, kind: decoded.kind };
+      },
+      messageFor: () => "status",
+    },
+  } });
+  b.G.closeSettings = () => {};
+  b.G.openGarage = () => {};
+  b.G.openTimeTrialPicker = () => {};
+  for (const code of ["SETUP", "LIVERY", "DAILY"]) {
+    b.dom.byId("pm-share-code-in").value = code;
+    b.dom.byId("pm-share-code-import").click();
+  }
+  assert.deepEqual(applied, ["setup", "livery", "daily"]);
 });
 
 test("ensureMounted remounts after the files panel was emptied", () => {
