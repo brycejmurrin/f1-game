@@ -1710,7 +1710,8 @@ test("a flag chip showing or going re-picks the radio slot and data-flag-low wit
   const h = fitHarness();
   let fits = 0;
   h.sb.HudLayout = { fit() { fits++; }, clearReadouts() {} };
-  h.els.flag.setAttribute("data-hl", ""); h.els.flag.setAttribute("data-hl-seed", "");   // the phone helmet seed moves the chip
+  // What HudLayout.apply leaves on the phone helmet seed's chip: placed AND seed (capManual reads the pair).
+  for (const a of ["data-hl", "data-hl-user", "data-hl-v4", "data-hl-seed"]) h.els.flag.setAttribute(a, "");
   h.refit(); h.tick(); fits = 0;
   const stamp = () => h.root.style.getPropertyValue("--hud-fit-stamp");
   // The sector plate reaches the chip's columns only while the chip is drawn this wide.

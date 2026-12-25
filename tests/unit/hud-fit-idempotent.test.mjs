@@ -917,7 +917,8 @@ test("fitHud: a fit that flips hud-radio-top does not re-fit on the next tick (#
   assert.equal(fits, 1, "a class that does move the HUD still re-fits");
 });
 
-// #15027 m1/m3 on the shipped phone HUD: the helmet seed moves the flag and the mirror (data-hl, not data-hl-user),
+// #15027 m1/m3 on the shipped phone HUD: the helmet seed moves the flag and the mirror (HudLayout.apply marks a
+// seeded piece data-hl + data-hl-user + data-hl-v4 + data-hl-seed),
 // so both were in hlKey by `hidden`, and both sit under the ResizeObserver, which owed their show / hide a fit at
 // the 3 s backstop. A piece the PLAYER placed keeps the key.
 test("fitHud: a seeded flag or mirror showing and going is not in the fit key nor owed a backstop fit (#15027)", () => {
@@ -926,7 +927,9 @@ test("fitHud: a seeded flag or mirror showing and going is not in the fit key no
   const h = bootFlipHarness({ ResizeObserver: MockRO, performance: { now: () => clock.t } });
   const doc = h.sb.document, flag = h.$("hud-flag");
   const mir = h.$("hud-mirror") || doc.body.appendChild(Object.assign(doc.createElement("div"), { id: "hud-mirror" }));
-  for (const el of [flag, mir]) { el.setAttribute("data-hl", ""); el.setAttribute("data-hl-seed", ""); el.hidden = true; }
+  for (const el of [flag, mir]) { for (const a of ["data-hl", "data-hl-user", "data-hl-v4", "data-hl-seed"]) el.setAttribute(a, ""); el.hidden = true; }
+  const sec = h.$("hud-sectors");
+  sec.hidden = false; sec._rect = h.R(h.W / 2 + 150, 130, 140, 72);   // right of a short chip, under a long one
   let fits = 0;
   h.sb.HudLayout = { fit() { fits++; } };
   h.invalidate(); h.tick();
@@ -935,14 +938,20 @@ test("fitHud: a seeded flag or mirror showing and going is not in the fit key no
   size(flag, 0, 0); size(mir, 0, 0);
   clock.t += 1000;   // past the settle window: a resize entry marks the fit dirty at once
   const quiet = fits, cl = doc.body.classList;
-  flag.hidden = false; size(flag, 160, 26); h.tick();
+  flag.hidden = false; flag._rect = h.R(h.W / 2 - 80, 92, 160, 26); size(flag, 160, 26); h.tick();
+  // A shown chip that WIDENS (YELLOW -> VIRTUAL SAFETY CAR) re-derives what hangs off it at the next tick.
+  flag._rect = h.R(h.W / 2 - 200, 92, 400, 26); size(flag, 400, 26);
+  assert.equal("flagLow" in h.root.dataset, false, "precondition: the short chip left the plate's columns free");
+  h.tick();
+  assert.equal(h.root.dataset.flagLow, "1", "the wider chip reaches the sector plate: data-flag-low within one tick");
+  cl.toggle("hud-mirror-side", true); h.tick(); cl.toggle("hud-mirror-side", false); h.tick();
   mir.hidden = false; cl.toggle("hud-mirror-on", true); size(mir, 200, 50); h.tick();
   for (let i = 0; i < 35; i++) h.tick();
   mir.hidden = true; cl.toggle("hud-mirror-on", false); size(mir, 0, 0); h.tick();
   flag.hidden = true; size(flag, 0, 0);
   for (let i = 0; i < 35; i++) h.tick();
   assert.equal(fits, quiet, "seeded flag and mirror, on and off, across two backstops: no full fit");
-  flag.setAttribute("data-hl-user", ""); h.invalidate(); h.tick();
+  flag.removeAttribute("data-hl-seed"); h.invalidate(); h.tick();
   const placed = fits;
   flag.hidden = false; h.tick();
   assert.equal(fits, placed + 1, "a flag the player placed is still in the key");

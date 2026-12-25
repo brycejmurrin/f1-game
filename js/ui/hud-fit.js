@@ -896,9 +896,11 @@ function flagLow(root, portraitPhone) {
 // caller owes the full invalidate: portrait and the BROADCAST phone stack size their caps from the chip's box,
 // a chip the PLAYER placed is in the fit key, and an unfitted or already-pending HUD has nothing to keep.
 // The mirror coming or going (LOOK BACK) is the same case and takes the same path from fitHud (m3).
-// fitFree: the two pieces this covers. The factory phone seed moves both (data-hl without data-hl-user), so hlKey
-// and the ResizeObserver leave their show / hide out as well; a placed one keeps the key and the full fit.
-const fitFree = (el) => !!el && (el === els.flag || el.id === "hud-mirror") && !manualHud(el);
+// fitFree: the two pieces this covers. The factory phone seed moves both (HudLayout.apply marks a seeded piece
+// data-hl-user AND data-hl-seed, which capManual reads as not placed), so hlKey and the ResizeObserver leave their
+// show / hide out as well; one the PLAYER placed keeps the key and the full fit.
+const fitFree = (el) => !!el && (el === els.flag || el.id === "hud-mirror") && !capManual(el);
+let _freeResized = false;   // a shown free piece changed size (the chip's words): fitHud re-derives at the next tick
 function fitFreeNow() {
   const body = document.body;
   if (!fitLets._hudTop || !fitLets._fitKey || fitLets._fitPending || body.classList.contains("hud-hidden")) return false;
@@ -955,7 +957,11 @@ function fitWatch() {
     const settling = _fitNow() - _fitAt < FIT_SETTLE_MS;
     for (const e of entries) {
       const b = e.borderBoxSize && e.borderBoxSize[0], s = b ? b.inlineSize + "x" + b.blockSize : e.contentRect.width + "x" + e.contentRect.height;
-      if (fitFree(e.target)) _fitBase.set(e.target, s);   // its show / hide is re-derived at the flip, not owed a fit (#15027)
+      if (fitFree(e.target)) {   // its show / hide is re-derived at the flip, not owed a fit (#15027)
+        const was = _fitSize.get(e.target), zero = (z) => !z || /^0x|x0$/.test(z);
+        if (was !== s && !zero(was) && !zero(s)) _freeResized = true;
+        _fitBase.set(e.target, s);
+      }
       else if (_fitSize.has(e.target) && _fitSize.get(e.target) !== s) {
         if (settling) armFitSettle(); else { _fitObsDirty = true; if (fitDrifted(e.target, s)) _fitDrift = true; }   // a change inside the settle window is re-checked one window later
       }
@@ -1034,10 +1040,10 @@ function hlHeldRead() {
 // drops and relights them, which cost two full fits. fitHud re-reads the mirror's painted bottom on that change
 // instead (mirrorClear). Cached on the raw string: the regex runs once per class change, not per 10 Hz tick.
 const _CN_FREE = /(?:^|\s)hud-(?:tyre-stack|radio-top|mirror-on|mirror-side)(?=\s|$)/g;
-let _cnRaw = null, _cnKey = "", _cnMir = false, _mirWas = false;
+let _cnRaw = null, _cnKey = "", _cnMir = 0, _mirWas = 0;   // _cnMir: 1 hud-mirror-on, 2 hud-mirror-side
 function bodyKey() {
   const cn = document.body.className || "";
-  if (cn !== _cnRaw) { _cnRaw = cn; _cnKey = cn.replace(_CN_FREE, "").trim(); _cnMir = /(?:^|\s)hud-mirror-on(?=\s|$)/.test(cn); }
+  if (cn !== _cnRaw) { _cnRaw = cn; _cnKey = cn.replace(_CN_FREE, "").trim(); _cnMir = (/(?:^|\s)hud-mirror-on(?=\s|$)/.test(cn) ? 1 : 0) + (/(?:^|\s)hud-mirror-side(?=\s|$)/.test(cn) ? 2 : 0); }
   return _cnKey;
 }
 let _fitClearSeq = 0, _hlEls = [];   // the stamp's sequence; the data-hl list hlKey keys on (re-read per full fit)
@@ -1193,7 +1199,9 @@ function fitHud() {
   const tail = "|" + bodyKey();
   const sameKey = head + hlKey() + tail === fitLets._fitKey;
   // The mirror came or went and nothing else moved: what hangs off it and the stamp's clash probe, no fitPass.
-  if (_cnMir !== _mirWas) { _mirWas = _cnMir; if (sameKey && fitFreeNow()) rederive(); else if (sameKey) { fitLets._fitKey = ""; return fitHud(); } }
+  // A shown flag that changed width (its words) is the same re-derive; where the caps read it, the backstop's.
+  if (_cnMir !== _mirWas) { _mirWas = _cnMir; _freeResized = false; if (sameKey && fitFreeNow()) rederive(); else if (sameKey) { fitLets._fitKey = ""; return fitHud(); } }
+  else if (_freeResized) { _freeResized = false; if (sameKey && fitFreeNow()) rederive(); else _fitObsDirty = true; }
   // Backstop due, nothing resized: wait another 3 s, but probe once. A move with no resize (a wrap-reverse
   // BOOST crawl, a dock reflow) marks no box dirty, and the settled return alone held it ~30 s (#11675 F3).
   let probeDue = false;
