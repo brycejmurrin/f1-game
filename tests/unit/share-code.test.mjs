@@ -780,13 +780,50 @@ test("consuming a lap link stages only: never startRace or gridUp, and a past da
       apply: (decoded) => ShareCode.apply(decoded, {
         store, today: "2026-10-27",
         startRace: () => calls.push("startRace"), gridUp: () => calls.push("gridUp"),
-        openDaily: () => calls.push("daily.select"), openTrack: (d) => calls.push("track:" + d.track),
+        openDaily: (_d, ctx) => calls.push("daily:" + ctx.mode), openTrack: (d) => calls.push("track:" + d.track),
       }),
     });
     assert.equal(result.ok, true);
-    assert.deepEqual(calls, [expectDaily ? "daily.select" : "track:spa"], day);
+    assert.deepEqual(calls, [expectDaily ? "daily:standard" : "track:spa"], day);
     assert.equal(location.hash, "", "the fragment is consumed");
   }
+});
+
+// #15121: open-setup Daily laps carry ~open on the share-card APXC1 link only; legacy 3-field stays standard.
+test("open-setup Daily lap share-card links call openDaily with mode open; other laps stay byte-identical (#15121)", () => {
+  const { ShareCode, location } = harness({ tracks: ["monza", "spa", "mont_tremblant"] });
+  location.origin = "https://brycejmurrin.github.io";
+  location.pathname = "/f1-game/";
+  const day = "2026-10-27";
+  const stdDaily = ShareCode.encode("lap", { track: "spa", day, time: 81.25 });
+  const openDaily = ShareCode.encode("lap", { track: "spa", day, time: 81.25, class: "open" });
+  assert.equal(stdDaily.code, "APXC1.l.spa~20261027~81250");
+  assert.equal(openDaily.code, "APXC1.l.spa~20261027~81250~open");
+  const freePlay = ShareCode.encode("lap", { track: "monza", time: 90.012 });
+  assert.equal(freePlay.code, "APXC1.l.monza~-~90012");
+  assert.equal(ShareCode.encode("lap", { track: "spa", day, time: 81.25, class: "standard" }).code, stdDaily.code);
+  const modes = [];
+  ShareCode.apply(ShareCode.decode(openDaily.code), {
+    store: { get: (_k, d) => d, set() { return true; } },
+    today: day,
+    openDaily: (_d, ctx) => modes.push(ctx.mode),
+  });
+  assert.deepEqual(modes, ["open"]);
+  modes.length = 0;
+  ShareCode.apply(ShareCode.decode(stdDaily.code), {
+    store: { get: (_k, d) => d, set() { return true; } },
+    today: day,
+    openDaily: (_d, ctx) => modes.push(ctx.mode),
+  });
+  assert.deepEqual(modes, ["standard"], "legacy three-field link");
+  for (const bad of ["APXC1.l.spa~20261027~81250~lava", "APXC1.l.spa~20261027~81250~standard"]) {
+    assert.equal(ShareCode.decode(bad).ok, false, bad);
+  }
+  assert.equal(ShareCode.encode("lap", { track: "spa", day, time: 81.25, class: "nope" }).ok, false);
+  const long = ShareCode.encode("lap", { track: "mont_tremblant", day, time: 3599.999, class: "open" });
+  assert.equal(long.ok, true);
+  assert.equal(long.code, "APXC1.l.mont_tremblant~20261027~3599999~open");
+  assert.ok(long.url.length < 120, long.url);
 });
 
 // #5879: a career's sheet lives under careerSetup.<flavour>.<slot>.<team>; the restore filter skipped it, so UNDO
