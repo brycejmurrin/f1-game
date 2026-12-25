@@ -62,6 +62,8 @@ const digest = (o) => crypto.createHash("sha256").update(JSON.stringify(o)).dige
 
 // Blessed on the tip. A phase 9/10 PR that changes one names the intended diff in its body.
 const GOLDEN = {
+  // #15105 (PIT_TRACE_PRINT=1): ERS and overtake no longer carry an AI car over its traffic cap, which moves traffic and pit timing:
+  // dry 6255577dad912032, wet 1f5b94fb867036d4 before; safety car and red flag held.
   // #14966 (PIT_TRACE_PRINT=1): the AI traffic cap holds through X-mode, which moves traffic and pit timing, so all four move:
   // dry b6df23a2942a5947, wet d37d6207350075a7, safety car 0892aa447f554513, red flag 7c5f7add7461dc50 before (the tip's
   // values, #14895 included; recorded on the sync onto bbc36b91). At 480 s: dry 4 cars have stopped once, wet 1, the others 0.
@@ -87,12 +89,12 @@ const GOLDEN = {
   // PIA SM -> MS, HAM MS -> SM. Dry 9ec941218f631947 (at 480 s RUS, NOR, VER, HAD, GAS, SAI and ALO also differ in pit state or
   // lap; 4 cars have stopped, before and after), safety car a402c0d1eee4ec28, red flag 79b28b4f860ebed4 before; wet held. With
   // the old loss put back all four old digests return, so the player-only lives of R3 do not reach an AI plan.
-  dry: "6255577dad912032",
+  dry: "f7131b749f9d377c",
   // #10588 TR7: intermediates leave the blanket at 60 C, so the wet stint
   // moves. The 480 s row is still all inters; three cars have stopped once.
   // #11720 T1 (digest-only): the AI inter/wet class records lost their dead `mods`, and snap() hashes
   // c.pitPlan.seq (class records), so 703d1c310b715947 moved; no js/ code read those mods during the race.
-  wet: "1f5b94fb867036d4",
+  wet: "5f5be1023e5539e5",
   // #13593 SC restart skill (PIT_TRACE_PRINT=1): 2a7f8d6c13fa8a03 → 09139de5becf868b.
   // At 240 s ALO is on lap 3 instead of 2 (unlap / restart pace); compounds, stops and plans hold.
   "safety car": "f897bc7d67fc14e6",

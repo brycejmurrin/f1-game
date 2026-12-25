@@ -160,7 +160,9 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // Again for the #14132 AI retune: the on-line rule for a car that crossed the line, AI_WING_GRIP 0.08 and EASY 0.959 / 0.95.
 // DIGEST_REDFLAG re-recorded for #14966 (APEX_PRINT_DIGEST=1): the AI traffic cap holds through X-mode, so the field the red flag
 // stops differs (6b592957…94b8 before); grid, rescue and episode held.
-const DIGEST_REDFLAG = "0d0dfcf8d62fec547f279dd119a14a8d27fa891c7ce88f86822432cf81b117ea";
+// DIGEST_REDFLAG re-recorded for #15105 (APEX_PRINT_DIGEST=1): ERS and overtake no longer carry an AI car over its traffic cap
+// (0d0dfcf8…17ea before); grid, rescue and episode held.
+const DIGEST_REDFLAG = "4b484924d170bbb9c0364242de9cea34fb5303cc031a83d16a967150c9a8c474";
 // DIGEST_EPISODE re-recorded for #11753 (reset() starts the player on lap 1): setting G.player.lap back to 0 after the
 // final reset reproduces the old value 8b3ac309…7a37 exactly, so player.lap is the only field that moved. Re-recorded
 // again (reset() also sets player._recross and incidentInvalidLap true): setting both back to undefined reproduces 574d428f….

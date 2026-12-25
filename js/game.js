@@ -5316,7 +5316,7 @@ function updateCar(c, dt, ranked) {
   }
   // Low drag is worth top speed. This is the ONLY thrust-side effect — no
   // engine power is added, so X-mode out of a slow corner does nothing at all.
-  vmax *= 1 + xVmaxGain(c) * c.aeroX; if (!c.human) vmax = Math.min(vmax, S.trafCap);   // a traffic cap is a limit, not pace: low drag must not lift it (#14966)
+  vmax = Math.min(vmax * (1 + xVmaxGain(c) * c.aeroX), S.trafCap);   // a traffic cap (AI only: Infinity for a human) is a limit, not pace: low drag must not lift it (#14966)
   // Stashed for physState(): the two halves of the active-aero trade are
   // computed deep inside the per-car update and were otherwise unobservable, so
   // "does the wing actually do anything?" could only be answered by reading this
@@ -5329,7 +5329,7 @@ function updateCar(c, dt, ranked) {
   // accelCeil: the speed a car ABOVE it is bled toward (never a teleport) and
   // the one below it accelerates up to — vmax plus the ERS overspeed margin, a
   // speed, so it rides the pace scale.
-  let gearMult = 1, accelCeil = vmax + 14 * pace.k;
+  let gearMult = 1, accelCeil = Math.min(vmax + 14 * pace.k, unstuckActive ? Infinity : S.trafCap);   // ERS and overtake stop at an AI car's traffic cap too (#15105; Infinity for a human); one digging out beside a stopped car still creeps
   S.revLimited = false;
   if (!c.human && aq.safeV < Infinity) accelCeil = Math.min(accelCeil, aq.safeV * vT / VMAX);   // …past tow and ERS too: it lifts
   if (drive && c.gear > 6) c.gear = 6;
@@ -5710,8 +5710,8 @@ function updateCarLongitudinal(c, dt, S) {
     if (c.launchOn && AiStart.launchDone(raceT - launchT0, c.launch)) { c.launchOn = false; c.calmUntil = launchT0 + AiStart.startCalmS(); }
     const engine = ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : launch) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult;
     let deployDt = dt;
-    if (S.revLimited && deploy > 0) {
-      // The gearbox clips powered speed before grade and surface drag. Fill the headroom
+    if ((S.revLimited || accelCeil === S.trafCap) && deploy > 0) {
+      // The gearbox (or an AI car's traffic cap) clips powered speed before grade and surface drag. Fill the headroom
       // with the engine first, then bill and deliver only the electric thrust that fits.
       const thrustStep = deploy * surfaceMu * dt;
       const share = state === "race" && thrustStep > 0 ? clamp((accelCeil - (c.speed + engine * surfaceMu * dt)) / thrustStep, 0, 1) : 0;
