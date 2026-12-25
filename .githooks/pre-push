@@ -14,6 +14,9 @@ ZERO=0000000000000000000000000000000000000000
 # The one exception: spec-timings.yml force-pushes a rolling proposal to
 # bot/spec-timings from GitHub Actions. Only that exact ref, only in Actions.
 BOT_ROLLING="refs/heads/bot/spec-timings"
+# The Codex admission ledger (tools/ci/codex-admission.mjs, #14153) is written by every launcher, so another author's
+# commit there is normal. Exempt from the foreign-pusher window only: still no force push and no deletion.
+LEDGER="refs/heads/claude/codex-admission-ledger"
 # Foreign-pusher window (ported from the retired .claude/hooks/foreign_push.py,
 # shared safety ban 3, Bryce 2026-10-22): a commit another author (or another
 # Claude session: every one commits as the same email, so the Claude-Session
@@ -73,7 +76,7 @@ while read -r lref lsha rref rsha; do
   if ! git merge-base --is-ancestor "$rsha" "$lsha"; then
     echo "pre-push: BLOCKED — pushing $rref would rewrite its history (a force push). Merge instead of rebasing (node tools/ci/sync-pr.mjs)." >&2; rc=1; continue
   fi
-  if [ "${APEX_FOREIGN_PUSH_OK:-}" != 1 ]; then
+  if [ "$rref" != "$LEDGER" ] && [ "${APEX_FOREIGN_PUSH_OK:-}" != 1 ]; then
     found=$(foreign "${rref#refs/heads/}" "$rsha")
     if [ -n "$found" ]; then
       printf 'pre-push: BLOCKED — %s gained commits from another author in the last %s h since this checkout last pushed it (shared safety ban 3):\n%s\nAnother session or a person is live on your branch: stand down and report.\n' "${rref#refs/heads/}" "$FOREIGN_HOURS" "$found" >&2

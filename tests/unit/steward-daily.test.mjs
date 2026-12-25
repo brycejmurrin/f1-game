@@ -76,6 +76,42 @@ test("at most 3 scored runs a day; best kept; a new local date resets", () => {
   assert.equal(S.today(st, day).attempts, 3, "a tampered record never counts past the cap");
 });
 
+test("leaving the picker during LEARN load starts nothing and leaves an active Daily alone (#14883)", async () => {
+  const st = memStore();
+  let top = "select", launched = false, dailyStopped = false, resolveLoad;
+  const drills = { lastResult: () => null, active: () => null, failure: () => "", launch: () => { launched = true; return true; } };
+  const ctx = vm.createContext({ DailyChallenge: { dayKey: () => "2026-12-21" }, setTimeout, setInterval, clearInterval,
+    UiLayers: { top: () => ({ id: top }) },
+    ScriptLoader: { create: () => ({ load: () => new Promise(ok => { resolveLoad = () => { ctx.DrillRegistry = { ensureDefined() {} }; ok(true); }; }) }) },
+    ApexRoster: { LAZY_LEARN: [] } });
+  seedHash32(ctx);
+  vm.runInContext(SRC.replace(/^const StewardDaily\b/m, "var StewardDaily"), ctx, { filename: absSrc("js/race/steward-daily.js") });
+  const host = { store: st, drills: () => drills, daily: { isActive: () => true, stop: () => { dailyStopped = true; } }, announce: () => {} };
+  const pending = ctx.StewardDaily.create(host).launch();
+  top = "overlay";
+  resolveLoad();
+  assert.equal(await pending, false);
+  assert.equal(launched, false);
+  assert.equal(dailyStopped, false);
+});
+
+test("staying on the picker through the load still launches (#14883)", async () => {
+  const st = memStore();
+  let launched = "", resolveLoad;
+  const drills = { lastResult: () => null, active: () => null, failure: () => "", launch: (id) => { launched = id; return true; } };
+  const ctx = vm.createContext({ DailyChallenge: { dayKey: () => "2026-12-21" }, setTimeout, setInterval, clearInterval,
+    UiLayers: { top: () => ({ id: "select" }) },
+    ScriptLoader: { create: () => ({ load: () => new Promise(ok => { resolveLoad = () => { ctx.DrillRegistry = { ensureDefined() {} }; ok(true); }; }) }) },
+    ApexRoster: { LAZY_LEARN: [] } });
+  seedHash32(ctx);
+  vm.runInContext(SRC.replace(/^const StewardDaily\b/m, "var StewardDaily"), ctx, { filename: absSrc("js/race/steward-daily.js") });
+  const S = ctx.StewardDaily;
+  const pending = S.create({ store: st, drills: () => drills, daily: { isActive: () => false }, announce: () => {} }).launch();
+  resolveLoad();
+  assert.equal(await pending, true);
+  assert.equal(launched, S.plan("2026-12-21").id);
+});
+
 test("the drill's end returns to the Time Trial daily picker, not a LEARN lesson (#14056)", async () => {
   const st = memStore(), calls = [], said = [];
   let top = "race";   // the quit has not reached the title yet
@@ -87,6 +123,7 @@ test("the drill's end returns to the Time Trial daily picker, not a LEARN lesson
   vm.runInContext(SRC.replace(/^const StewardDaily\b/m, "var StewardDaily"), ctx, { filename: absSrc("js/race/steward-daily.js") });
   const host = { store: st, drills: () => drills, daily: { isActive: () => false }, announce: (m) => said.push(m),
     openTimeTrialPicker: (req) => calls.push(req) };
+  top = "select";
   assert.equal(await ctx.StewardDaily.create(host).launch(), true);
   assert.equal(typeof opts?.reopen, "function", "the launch hands the registry its own reopen");
   assert.equal(opts.reopen("grip", null, "COULD NOT START"), true);
@@ -103,7 +140,7 @@ test("a run launched before midnight and finished after it banks on the launch d
   let today = "2026-12-22", result = null, tick = null, launched = "";
   const drills = { lastResult: () => result, active: () => ({ id: launched }), failure: () => "", launch: (id) => { launched = id; return true; } };
   const ctx = vm.createContext({ DailyChallenge: { dayKey: () => today }, setTimeout, setInterval: (f) => { tick = f; return 1; }, clearInterval() {},
-    DrillRegistry: { ensureDefined() {} } });
+    DrillRegistry: { ensureDefined() {} }, UiLayers: { top: () => ({ id: "select" }) } });
   seedHash32(ctx);
   vm.runInContext(SRC.replace(/^const StewardDaily\b/m, "var StewardDaily"), ctx, { filename: absSrc("js/race/steward-daily.js") });
   const S = ctx.StewardDaily, id = S.plan("2026-12-22").id;
@@ -121,11 +158,11 @@ test("a run launched before midnight and finished after it banks on the launch d
 /** A launcher on `day`: `score(medal, value)` settles a new run (a new result object), `set` edits the last in place. */
 function drive(day, st = memStore()) {
   const said = [];
-  let result = null, tick = null, launched = "", live = true, now = day, reopen = null;
+  let result = null, tick = null, launched = "", live = true, now = day, reopen = null, layer = "select";
   const drills = { lastResult: () => result, active: () => (live ? { id: launched } : null), failure: () => "",
     launch: (id, v, opts) => { launched = id; result = null; live = true; reopen = opts.reopen; return true; } };
   const ctx = vm.createContext({ DailyChallenge: { dayKey: () => now }, setTimeout, setInterval: (f) => { tick = f; return 1; }, clearInterval() { tick = null; },
-    DrillRegistry: { ensureDefined() {} }, UiLayers: { top: () => ({ id: "overlay" }) } });
+    DrillRegistry: { ensureDefined() {} }, UiLayers: { top: () => ({ id: layer }) } });
   seedHash32(ctx);
   vm.runInContext(SRC.replace(/^const StewardDaily\b/m, "var StewardDaily"), ctx, { filename: absSrc("js/race/steward-daily.js") });
   const S = ctx.StewardDaily, api = S.create({ store: st, drills: () => drills, announce: (m) => said.push(m), openTimeTrialPicker: () => said.push("PICKER") });
@@ -139,9 +176,11 @@ function drive(day, st = memStore()) {
       if (scored) result = Object.assign(result || { id: launched }, scored);
       const r = result;
       live = false; result = null;
+      layer = "overlay";   // backToPicker waits for the title overlay before reopening the daily picker
       reopen("grip", r ? { id: launched, result: r } : null, "");
       tick?.();
-      await new Promise(done => setTimeout(done, 5));   // the picker opens on the next task
+      await new Promise(done => setTimeout(done, 150));   // the picker opens on the next task
+      layer = "select";
     },
     quit() { live = false; result = null; tick(); },
     day() { const t = S.today(st, day); return [t.attempts, t.best, ...t.runs]; } };

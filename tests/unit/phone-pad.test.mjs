@@ -4188,6 +4188,24 @@ test("#7709: a re-hello with a restarted phone clock re-seeds the base delay; na
   assert.deepEqual(delivered, ["navDown", "navDown"], "an edge after the re-hello is measured against the new clock");
 });
 
+test("#14885 C: a pad clock that loses 5 s, then the page returns, then a press arrives", () => {
+  const delivered = [];
+  let receive;
+  const transport = { status: "open", onMessage(f) { receive = f; }, onOpen() {}, onClose() {}, send: () => true, pump: () => 0, close() {} };
+  const clock = { t: 1000 };
+  const input = { remoteSample() { return true; }, remoteEvent(k) { delivered.push(k); }, remoteLost() {}, setRemoteHaptics() {} };
+  PhonePad.link(transport, { input, pump: false, now: () => clock.t, doc: null });
+  const hello = (at, hidden) => receive(NetTransport.EVENT, PhonePadCodec.encodeHello("pad", false, true, undefined, true, true, undefined, at, hidden));
+  hello(5000);
+  clock.t = 6000;                                 // the phone clock froze for 5 s; host time moved on
+  receive(NetTransport.EVENT, PhonePadCodec.encodeEvent("shiftUp", 5000));
+  assert.deepEqual(delivered, [], "after a 5 s clock stall a press looks stale");
+  hello(5010, true);                              // visibility return: explicit was-hidden mark
+  clock.t = 6010;
+  receive(NetTransport.EVENT, PhonePadCodec.encodeEvent("shiftUp", 5010));
+  assert.deepEqual(delivered, ["shiftUp"], "a press after the hidden hello lands");
+});
+
 test("#11700 R9: a repeat hello delayed by a stall cannot inflate the base delay; a 2 s old edge still expires", () => {
   const delivered = [];
   let receive;
