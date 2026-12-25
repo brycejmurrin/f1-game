@@ -4,6 +4,20 @@
 
 `(tree) eagerCodeBytes` 4082668 → **4082789** (+121). Deliberate raise past the absorb: `tyresOn` on the RaceControl port and the safety-car weave cue guard in `race-control.js` (#14992).
 Fragment: `ratchets.d/cursor--suppress-sc-tyre-cue-14992-1e14.json`.
+## 2026-12-25 — PR #<n> (cursor/results-lap-suffix-14995): #14995 results lap suffix with no finisher
+
+`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: classify progress regression in `race-control.test.mjs` (#14995).
+`(tree) eagerCodeBytes` 4082668 → **4083223** (+555). Deliberate raise past the absorb: progress-based laps-down in results sheet and `RaceControl.classify` (#14995), including `flagOut` guard for DSQ flag-takers.
+Fragment: `ratchets.d/cursor--results-lap-suffix-14995.json`.
+## 2026-12-24 — PR #15072 (cursor/governor-maxrenderscale-3f6e): #15057 governor maxRenderScale typeof guard
+
+`(tree) eagerCodeBytes` 4082668 → **4082718** (+50). Deliberate raise past the absorb: `_climbTop` typeof guard in `governor.js` and GLX restore-climb unit test (#15057).
+Fragment: `ratchets.d/cursor--governor-maxrenderscale-3f6e.json`.
+## 2026-12-25 — PR #<n> (cursor/garage-desktop-panel-14959-92c7): 14959 garage desktop CSS unit checks (camera cap, panel gate, appearance sheet-w)
+
+`(tree) assertPins` 8933 → **8934** (+1). Deliberate raise past the absorb: #14959 desktop garage layout pins (camera cap ≥ five rows, 1728 panel gate, appearance sheet-w wide tier).
+`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: same.
+Fragment: `ratchets.d/cursor--garage-desktop-panel-14959-92c7.json`.
 
 ## 2026-12-24 — PR (claude/career-parts-count-14941): #14941 career parts count, next cap, FREE labels
 

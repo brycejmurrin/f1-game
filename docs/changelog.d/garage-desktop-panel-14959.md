@@ -1,0 +1,1 @@
+Fixed: desktop garage CAMERA presets no longer scroll on tall windows; roomy garage panel width from 1600px CSS width (covers 1728×1117); Settings sheet width stays constant when opening APPEARANCE at 1680px and wider.

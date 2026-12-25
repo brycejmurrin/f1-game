@@ -1,13 +1,13 @@
 // pr-line.mjs — one line per PR in any state (bash-mining 2026-12-08 row 1). Pure over stubbed REST reads.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { prNumbers, positionals, prRow, line, main, watchEntries, sentinelBlock, parseSentinelBlock, newestSentinel, watchState, fetchSentinel } from "../../tools/ci/pr-line.mjs";
+import { prNumbers, positionals, prRow, line, main, watchEntries, sentinelBlock, parseSentinelBlock, newestSentinel, watchState, fetchSentinel, readerAccount } from "../../tools/ci/pr-line.mjs";
 
 const SHA = "659de914".padEnd(40, "0");
 const pull = (o = {}) => ({ number: 9444, state: "open", draft: false, merged_at: null, mergeable_state: "blocked", title: "docs: note",
   head: { sha: SHA, ref: "claude/x" }, labels: [{ name: "land" }, { name: "lane:claude" }], changed_files: 1, ...o });
 const stub = (map) => (p) => (p in map ? { json: map[p] } : { error: "HTTP 404" });
-const run = (argv, map, opts = {}) => { const out = []; const code = main(argv, { log: (l) => out.push(l), request: stub(map), ...opts }); return { code, out }; };
+const run = (argv, map, opts = {}) => { const out = []; const code = main(argv, { log: (l) => out.push(l), request: stub(map), env: {}, ...opts }); return { code, out }; };
 const BLOCK = "```sentinel\nsession: session_01Sent\nat: 2026-12-11T07:00Z\nwatch: #9428@11112222 #9444@659de914\n```";
 const board = (bodies, login = "brycejmurrin") => ({ "issues/1780": { comments: 101 },
   "issues/1780/comments?per_page=100&page=2": [{ id: 9, body: bodies[0], user: { login } }],
@@ -104,12 +104,12 @@ test("pr-line prints watched=sentinel@<sha8> for a watched PR and watched=NONE f
   assert.equal(merged.out.length, 1, "a merged PR reads no Board");
 });
 
-test("--sentinel-block prints the block for the watch file, a missing file as none, and needs a session", () => {
+test("--sentinel-block prints the block for the watch file, an empty file as none, and needs a session", () => {
   const opts = (text) => ({ read: () => { if (text === null) throw Object.assign(new Error("nope"), { code: "ENOENT" }); return text; }, now: () => new Date("2026-12-11T07:00:30Z") });
   const a = run(["--sentinel-block", "w.txt", "--session", "session_01Sent"], {}, opts("#9444 659de914\n"));
   assert.equal(a.code, 0);
   assert.equal(a.out[0], "```sentinel\nsession: session_01Sent\nat: 2026-12-11T07:00Z\nwatch: #9444@659de914\n```");
-  assert.equal(run(["--sentinel-block", "w.txt", "--session", "session_01Sent"], {}, opts(null)).out[0].split("\n")[3], "watch: none");
+  assert.equal(run(["--sentinel-block", "w.txt", "--session", "session_01Sent"], {}, opts("")).out[0].split("\n")[3], "watch: none");
   assert.equal(run(["--sentinel-block", "w.txt"], {}, opts("")).code, 2);
 });
 
@@ -120,4 +120,41 @@ test("a value flag's value is never a PR token: --session without --sentinel-blo
   assert.match(a.out[0], /^--session needs --sentinel-block\n/);
   assert.doesNotMatch(a.out[0], /a PR number is digits/);
   assert.match(run(["9444", "--publish"], {}).out[0], /^--publish needs --sentinel-block/);
+});
+
+test("#15012 R38: a missing watch file is exit 2 with no block, never `watch: none` at exit 0", () => {
+  const read = () => { throw Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" }); };
+  const posted = [];
+  for (const extra of [[], ["--publish"]]) {
+    const r = run(["--sentinel-block", "scratch/sentinel/watch.txt", "--session", "session_01Sent", ...extra], board([BLOCK]),
+      { read, post: (b) => { posted.push(b); return { json: {} }; }, patch: (id, b) => { posted.push(b); return { json: {} }; } });
+    assert.equal(r.code, 2, r.out.join("\n"));
+    assert.deepEqual(r.out.map((l) => l.split(" (")[0]), ["scratch/sentinel/watch.txt: no such watch file, nothing printed or published"], "one line, no block");
+  }
+  assert.deepEqual(posted, [], "nothing reached the Board");
+});
+
+test("#15012 R40: a block naming another account is skipped; one naming none still counts", () => {
+  const blk = (session, account, watch) => sentinelBlock(watchEntries(watch), { session, at: "2026-12-25T07:00Z", account });
+  const mine = blk("session_01Mine", "fullaccess-h", "#9444 659de914"), theirs = blk("session_01Theirs", "w-i", "#7000 aaaaaaaa");
+  assert.equal(mine.split("\n")[2], "account: fullaccess-h");
+  assert.equal(parseSentinelBlock(mine).account, "fullaccess-h");
+  assert.equal(parseSentinelBlock(BLOCK).account, null);
+  const by = (body) => ({ body, user: { login: "brycejmurrin" } });
+  const comments = [by(BLOCK), by(mine), by(theirs)];
+  assert.equal(newestSentinel(comments).session, "session_01Theirs", "unscoped: the newest of any account (the old read)");
+  assert.equal(newestSentinel(comments, { account: "fullaccess-h" }).session, "session_01Mine");
+  assert.equal(newestSentinel(comments, { account: "w-i" }).session, "session_01Theirs");
+  assert.equal(newestSentinel([by(mine), by(BLOCK)], { account: "w-i" }).session, "session_01Sent", "a block with no account: line is any account's");
+  assert.equal(newestSentinel([by(mine)], { account: "w-i" }), null);
+  const map = { ...board([theirs, mine]), "pulls/9444": pull() };
+  const watched = (argv, opts) => JSON.parse(run([...argv, "--json"], map, opts).out[0]).prs[0].watched;
+  assert.equal(watched(["9444"]), "NONE", "no account named: the newest block, as before");
+  assert.equal(watched(["9444", "--account", "fullaccess-h"]), "sentinel@659de914");
+  assert.equal(watched(["9444"], { env: { APEX_ACCOUNT: "fullaccess-h" } }), "sentinel@659de914");
+  assert.equal(run(["9444", "--account", "nope"], map).code, 2);
+  assert.equal(readerAccount("", {}), "", "the file's default is never guessed: a worker names no account");
+  assert.equal(readerAccount("w-i", {}), "w-i");
+  const w = run(["--sentinel-block", "w.txt", "--session", "session_01Sent", "--account", "w-i"], {}, { read: () => "#1 aaaaaaaa\n", now: () => new Date("2026-12-25T07:00:30Z") });
+  assert.equal(w.out[0], "```sentinel\nsession: session_01Sent\naccount: w-i\nat: 2026-12-25T07:00Z\nwatch: #1@aaaaaaaa\n```");
 });

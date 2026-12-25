@@ -865,6 +865,7 @@ body:is(.hud-met-timing, .hud-met-compact):not(.hud-hidden):not([data-hud-hide~=
   font-size: var(--fs-micro); font-weight: 800; font-style: italic;
   padding: 5px 10px; border-radius: var(--r-sm);
 }
+#hud-aero:is([data-zone="near"], [data-zone="in"]) { min-width: calc(4.9em + 27px); }   /* "AERO 888m" 4.894em + the widest (12px) padding + stripe: the countdown holds one width, so hlKey (js/ui/hud-fit.js) leaves it out of the fit key (#15027) */
 #hud-aero { --aero-hue: var(--zone); }   /* CVD palette zone ink */
 #hud-aero.ax-off { color: var(--dim); border-left: 3px solid color-mix(in srgb, var(--aero-hue) 50%, transparent); }
 /* BRAKE BIAS: a set-up fact, not a state — quiet ink, no fill, half a chip. */

@@ -105,7 +105,7 @@ import { api, DEPLOY } from "./github-api.mjs";
 import { extractPage } from "./session-transcript.mjs";
 import { handoffLease, leaseState, leaseWord } from "./lib/lease.mjs";
 import { ownerKey } from "./lib/write-guard.mjs";
-import { normalizeSessionBucket, parseOrchestratorBlocks, lineageSessions, anchorRows, blockTexts, isArchived, fleetRole, fleetRef, fleetIds, newestBlock, sessionFleetRole } from "./lib/roles.mjs";
+import { normalizeSessionBucket, parseOrchestratorBlocks, lineageSessions, anchorRows, blockTexts, isArchived, fleetRole, fleetRef, fleetIds, newestBlock, sessionFleetRole, blockScope, scopeBlocks, loadAccount } from "./lib/roles.mjs";
 import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
 
 /** A usage or rate limit in an error text: the API 429 body, the CLI's banner, the overage wording. */
@@ -131,10 +131,21 @@ export function resetOf(text) {
 
 /** Rows of a saved `list_sessions` page (or a bare `{data:[…]}` / array). Pure. */
 export function sessionsFrom(text) {
-  const t = String(text || "").trim();
-  if (t.startsWith("[")) return JSON.parse(t);
-  return extractPage(t).events;
+  return sessionsPage(text).rows;
 }
+
+/** { rows, hasMore } of a saved `list_sessions` page: `hasMore` is the page's own `has_more` (a bare array carries
+ *  none: false), which sessionsFrom drops (#15012 R34). Pure. */
+export function sessionsPage(text) {
+  const t = String(text || "").trim();
+  if (t.startsWith("[")) return { rows: JSON.parse(t), hasMore: false };
+  const p = extractPage(t);
+  return { rows: p.events, hasMore: p.hasMore };
+}
+
+/** Are the saved pages a truncated list (#15012 R34)? Some page says `has_more` and none reads the end of the list
+ *  (`has_more: false`), so a session absent from them may only sit on a page nobody saved. Pure. */
+export const pagesTruncated = (pages) => (pages || []).some((p) => p?.hasMore) && !(pages || []).some((p) => p && !p.hasMore);
 
 /** The newest `result` body on a saved `list_events` page, else null. Pure. */
 export function lastResult(text) {
@@ -459,7 +470,9 @@ export function strandedDrafts(children, prs, { board = null, now = Date.now() }
     else if (leaseWord(owner) === "released") why = "owner released";
     else if (!sid) why = "owner names no session";
     else if (child?.completed) why = `owner ${sid} ended (${child.completed.mark})`;
-    else if (!child && red) why = `owner ${sid} unlisted`;
+    // #15012 R36: an unlisted owner whose lease `until` is still ahead holds the PR (the page that lists it was not
+    // saved); only an open or lapsed lease strands the draft.
+    else if (!child && red && leaseState({ ...lease, labels }, now) !== "live") why = `owner ${sid} unlisted`;
     if (!why) continue;
     const act = labels.includes("needs-owner") ? "RELAUNCH" : "PARK";
     const verify = sid && !child && leaseWord(owner) !== "released" ? ` (verify ${sid} with get_session first)` : "";
@@ -523,8 +536,9 @@ const pendingFor = (id, triggers, now) => (triggers || []).some((t) => t && t.en
  *  sessionFleetRole (retro R10 B1, the predicate `brief.mjs reap` shares): `recorded`, the newest block's lines (`fleet`:
  *  fleetIds), then its tag or title.: SENTINEL-NONE while a land PR
  *  is open and no sentinel lives, SHEPHERD-NONE while a draft (the shepherd's candidates) is open and no shepherd lives
- *  (#10478). Pure. */
-export function roleLiveness(rows, { prs = [], triggers = null, recorded = new Set(), fleet = new Map(), now = Date.now() } = {}) {
+ *  (#10478). `truncated` (#15012 R34: pagesTruncated): the saved pages stop at a `has_more`, so a role they do not
+ *  list may live on the next page; a -NONE row then asks for that page instead of a launch (a duplicate). Pure. */
+export function roleLiveness(rows, { prs = [], triggers = null, recorded = new Set(), fleet = new Map(), truncated = false, now = Date.now() } = {}) {
   const out = [];
   let sentinels = 0, shepherds = 0;
   for (const row of rows || []) {
@@ -545,20 +559,41 @@ export function roleLiveness(rows, { prs = [], triggers = null, recorded = new S
   }
   const land = (prs || []).filter((p) => !p.draft && p.state !== "closed" && labelNames(p).includes("land")).map((p) => `#${p.number}`);
   const unlisted = unlistedSentinel(rows, recorded);
-  if (!sentinels && land.length) out.push({ kind: "SENTINEL-NONE", id: unlisted, why: `${land.length} open land PR${land.length === 1 ? "" : "s"}`,
-    next: unlisted ? `verify recorded sentinel ${unlisted} with get_session; gone → launch one` : `launch a PR sentinel (${fleetRef("sentinel")} §Launch), SCOPE ${land.join(", ")}` });
+  const more = (role) => `the saved pages are truncated (has_more): save the next list_sessions page and re-run before any launch (a ${role} on an unsaved page would get a duplicate)`;
+  if (!sentinels && land.length) out.push({ kind: "SENTINEL-NONE", id: unlisted, why: `${land.length} open land PR${land.length === 1 ? "" : "s"}${truncated ? ", pages truncated" : ""}`,
+    next: unlisted ? `verify recorded sentinel ${unlisted} with get_session; gone → launch one` : truncated ? more("sentinel") : `launch a PR sentinel (${fleetRef("sentinel")} §Launch), SCOPE ${land.join(", ")}` });
   const drafts = (prs || []).filter((p) => p.draft && p.state !== "closed").length;
-  if (!shepherds && drafts) out.push({ kind: "SHEPHERD-NONE", id: null, why: `${drafts} open draft${drafts === 1 ? "" : "s"}`,
-    next: `launch a PR shepherd (${fleetRef("shepherd")} §Launch)` });
+  if (!shepherds && drafts) out.push({ kind: "SHEPHERD-NONE", id: null, why: `${drafts} open draft${drafts === 1 ? "" : "s"}${truncated ? ", pages truncated" : ""}`,
+    next: truncated ? more("shepherd") : `launch a PR shepherd (${fleetRef("shepherd")} §Launch)` });
   return out;
 }
 
-/** #12654: the used-context mark at which a standing role reads `-CTX`: the fleet STOP AT (dispatcher
- *  references/rotation.md §Threshold: sentinel `start+120k`, shepherd `start+160k`) over a ~30k first turn. The
- *  orchestrator then sends the session its rotate message before autocompact (~224k on the 300k window). */
-export const CTX_AT = Object.freeze({ Sentinel: 150_000, Shepherd: 190_000 });
-/** The window a row that names no max is taken to have (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, rotation.md §Threshold). */
-export const CTX_WINDOW = 300_000;
+/** The used-context mark, in tokens, of one fleet-roles `context.caps` entry: an absolute `<N>k` is itself, a
+ *  `start+<N>k` sits N over the role's measured first turn (`firstTurnK`); null for no cap or an unread form. Pure. */
+export function capTokens(context, role) {
+  const cap = String(context?.caps?.[role] ?? "");
+  const abs = /^(\d+)k$/.exec(cap), rel = /^start\+(\d+)k$/.exec(cap);
+  if (abs) return Number(abs[1]) * 1000;
+  const first = Number(context?.firstTurnK?.[role]);
+  return rel && Number.isFinite(first) ? (first + Number(rel[1])) * 1000 : null;
+}
+
+/** #12654, #15012 R32: the used-context mark at which a standing role reads `-CTX` is its fleet STOP AT, read from
+ *  tests/data/fleet-roles.json `context` (the one home of the caps; dispatcher references/rotation.md §Threshold),
+ *  never a second constant: the old 150k / 190k pair stayed behind when the caps were re-fit to the 400k window and
+ *  asked for a sentinel rotation ~95k early. A role whose cap cannot be read has no mark (no -CTX row). Pure. */
+export function ctxMarks(context) {
+  const out = {};
+  for (const [role, key] of [["Sentinel", "sentinel"], ["Shepherd", "shepherd"]]) { const at = capTokens(context, key); if (at) out[role] = at; }
+  return Object.freeze(out);
+}
+const FLEET_CTX = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL("../../tests/data/fleet-roles.json", import.meta.url), "utf8")).context || {}; } catch { return {}; }
+})();
+export const CTX_AT = ctxMarks(FLEET_CTX);
+/** The window a row that names no max is taken to have: fleet-roles `context.windowK`
+ *  (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, rotation.md §Threshold). */
+export const CTX_WINDOW = (Number(FLEET_CTX.windowK) || 400) * 1000;
 
 /** { used, max } from a list_sessions / get_session row's `context_usage` (top level or under external_metadata),
  *  else null. Pure. */
@@ -601,10 +636,12 @@ export function roleContext(rows, { recorded = new Set(), fleet = new Map(), ctx
 
 /** #12654: ANCHOR-GONE rows: the newest block's anchor or backup (D-081) is archived, failed, disconnected or absent
  *  from the saved pages. Nothing else watches an anchor: it sits idle until a `SPAWN ORCH`. `blockText`: the saved
- *  #1780 comments. Pure. */
-export function anchorHealth(rows, blockText) {
+ *  #1780 comments. `scope` (#15012 R35; lib/roles.mjs blockScope): only that account's blocks are read, since the
+ *  other account's newer block names anchors this account's saved pages never list (a false ANCHOR-GONE); none keeps
+ *  every block. Pure. */
+export function anchorHealth(rows, blockText, { scope = null } = {}) {
   if (!blockText) return [];
-  const { blocks } = parseOrchestratorBlocks(blockTexts(String(blockText)));
+  const blocks = scopeBlocks(parseOrchestratorBlocks(blockTexts(String(blockText))).blocks, scope);
   return anchorRows({ blocks, sessions: rows }).filter((a) => a.state !== "live").map((a) => ({
     kind: "ANCHOR-GONE", id: a.id, slot: a.slot, why: `${a.slot} anchor ${a.state === "absent" ? "absent from the saved pages" : a.state}`,
     next: a.state === "absent" ? `verify ${a.id} with get_session; gone → ` + anchorNext(a.slot) : anchorNext(a.slot),
@@ -672,7 +709,7 @@ export function lineageRows(rows, blockText) {
   return rows.filter((r) => ids.has(r.id));
 }
 
-const USAGE = `usage: node tools/ci/child-health.mjs --sessions <saved list_sessions page> [--blocks <#1780 comments>] [--results <id>=<file> ...] [--prs <saved pulls JSON>] [--board <saved pr-board --json>] [--reports <saved PR comments JSON>] [--watching <#n,#n>] [--state <state.json>] [--triggers <saved list_triggers {enabled:true}>] [--json]
+const USAGE = `usage: node tools/ci/child-health.mjs --sessions <saved list_sessions page> [--blocks <#1780 comments>] [--results <id>=<file> ...] [--prs <saved pulls JSON>] [--board <saved pr-board --json>] [--reports <saved PR comments JSON>] [--watching <#n,#n>] [--state <state.json>] [--triggers <saved list_triggers {enabled:true}>] [--account <fleet-roles account>] [--json]
 Which open PRs name a child session that died as owner, plus LAND-RED: a land PR past its lease's until-time whose gate
 or CI is red (--board, else a live pr-board read), plus UNOWNED-UNWATCHED: a ready land PR with no live owner and no
 watcher (--watching: the sentinel's list; else any live sentinel: tagged, or state.json's \`sentinel\` id, or the block's sentinel: line), plus UNOWNED-DEAD: any ready PR whose owner session is
@@ -681,8 +718,10 @@ failed, disconnected or archived and unwatched. A dead child of unknown cause ta
 disconnected, or quiet over ${IDLE_MIN} min with no pending trigger (--triggers); SENTINEL-NONE: no sentinel while land PRs are open;
 SHEPHERD-NONE: no shepherd while drafts are open. SENTINEL-CTX / SHEPHERD-CTX: a live one whose context_usage is at or
 past its rotation mark (${CTX_AT.Sentinel / 1000}k / ${CTX_AT.Shepherd / 1000}k). ANCHOR-GONE (--blocks): the newest block's anchor or backup is archived,
-failed, disconnected or absent from the saved pages. STRANDED: an open draft quiet ${STRANDED_MIN} min with no live owner
-(none, released, ended clean, or red on --board with an unlisted owner). ZERO-TURN: a launch that never ran a turn
+failed, disconnected or absent from the saved pages; it and the block's sentinel:/shepherd: ids come from the blocks of
+ONE account (--account, else APEX_ACCOUNT, APEX_ORCH_ENV, the default). A -NONE row over pages that stop at has_more
+asks for the next page, not a launch. STRANDED: an open draft quiet ${STRANDED_MIN} min with no live owner
+(none, released, ended clean, or red on --board with an unlisted owner whose lease is not live). ZERO-TURN: a launch that never ran a turn
 (--results page with no assistant event, else updated_at within ${ZERO_TURN_SEC} s of created_at). A child that wrote its
 ledger end or a land act is completed, not DEAD.
 Exit: 0 none, 1 some dead owner, LAND-RED, UNOWNED-UNWATCHED, UNOWNED-DEAD, STRANDED, ZERO-TURN, SENTINEL-*, SHEPHERD-*, or ANCHOR-GONE, 2 bad args, 3 no token / API error.`;
@@ -694,15 +733,19 @@ export function readState(file) {
 
 async function main(argv) {
   exitIfHelp(argv, USAGE);
-  const known = ["--sessions", "--blocks", "--results", "--prs", "--board", "--reports", "--watching", "--state", "--triggers", "--json"];
+  const known = ["--sessions", "--blocks", "--results", "--prs", "--board", "--reports", "--watching", "--state", "--triggers", "--account", "--json"];
   let f;
   try { f = makeFlags(argv, known); } catch (e) { console.error(e.message); return 2; }
   const sessionFiles = argv.flatMap((a, i) => (a === "--sessions" ? [argv[i + 1]] : a.startsWith("--sessions=") ? [a.slice(11)] : [])).filter(Boolean);
   const resultArgs = argv.flatMap((a, i) => (a === "--results" ? [argv[i + 1]] : a.startsWith("--results=") ? [a.slice(10)] : [])).filter(Boolean);
   if (!sessionFiles.length) { console.error("child-health: --sessions <saved list_sessions page> is required"); return 2; }
-  let rows, allRows, results, recorded, triggers = null, blockText = "";
+  let rows, allRows, results, recorded, triggers = null, blockText = "", truncated = false, scope = null;
   try {
-    rows = allRows = sessionFiles.flatMap((p) => sessionsFrom(fs.readFileSync(p, "utf8")));
+    const pages = sessionFiles.map((p) => sessionsPage(fs.readFileSync(p, "utf8")));
+    truncated = pagesTruncated(pages);
+    rows = allRows = pages.flatMap((p) => p.rows);
+    if (f.flag("--account")) loadAccount(undefined, { account: f.flag("--account") }); // an unknown account throws: exit 2, never an unscoped read
+    scope = blockScope({ account: f.flag("--account") || "" });
     blockText = f.flag("--blocks") ? fs.readFileSync(f.flag("--blocks"), "utf8") : "";
     if (blockText) rows = lineageRows(rows, blockText);
     recorded = recordedSentinels({ state: readState(f.flag("--state")), blockText });
@@ -747,8 +790,8 @@ async function main(argv) {
   const unwatched = unwatchedLandPrs(children, prs, { watching, recorded });
   const unownedDead = unownedDeadPrs(children, prs, { watching, recorded });
   const stranded = strandedDrafts(children, prs, { board });
-  const fleet = blockText ? fleetIds(newestBlock(parseOrchestratorBlocks(blockTexts(blockText)).blocks)) : new Map();
-  const roles = [...roleLiveness(allRows, { prs, triggers, recorded, fleet }), ...roleContext(allRows, { recorded, fleet }), ...anchorHealth(allRows, blockText)];
+  const fleet = blockText ? fleetIds(newestBlock(scopeBlocks(parseOrchestratorBlocks(blockTexts(blockText)).blocks, scope))) : new Map();
+  const roles = [...roleLiveness(allRows, { prs, triggers, recorded, fleet, truncated }), ...roleContext(allRows, { recorded, fleet }), ...anchorHealth(allRows, blockText, { scope })];
   if (f.has("--json")) console.log(JSON.stringify({ children, prs: out, landRed, unwatched, unownedDead, stranded, roles }, null, 1));
   else console.log([render(children, out), ...landRedLines(landRed), ...unwatchedLines(unwatched), ...unownedDeadLines(unownedDead), ...strandedLines(stranded), ...roleLivenessLines(roles)].join("\n"));
   const zero = children.some((c) => c.zeroTurn);

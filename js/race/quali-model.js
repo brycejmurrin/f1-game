@@ -74,23 +74,25 @@ const Quali = (function () {
   // TRACK DESIGNER layout) takes CALIB_DEFAULT, the calendar median.
   // @gen-quali-calib start
   const CALIB = {
-    abudhabi: 1.0032, albert_park: 1.0008, anderstorp: 1.0189, bahrain: 1.0048, baku: 1.0157, brands_hatch: 1.0052,
-    buddh: 1.0284, buenos_aires: 1.0186, catalunya: 0.9801, cota: 0.9977, dijon: 0.9929, donington: 1.0148,
-    estoril: 1.0024, fuji: 0.9971, hockenheim: 1.0080, hungaroring: 0.9931, imola: 1.0293, indianapolis: 0.9937,
-    interlagos: 0.9909, istanbul: 0.9983, jacarepagua: 0.9972, jeddah: 1.0145, jerez: 1.0067, korea: 0.9893,
-    kyalami: 1.0012, madrid: 0.9957, magny_cours: 1.0140, mexico: 1.0093, miami: 0.9949, monaco: 1.0041,
-    mont_tremblant: 1.0132, montreal: 1.0210, monza: 1.0142, mosport: 0.9999, mugello: 1.0314, nurburgring: 0.9973,
-    okayama: 1.0158, paul_ricard: 0.9922, portimao: 1.0220, qatar: 1.0217, redbull: 1.0100, sepang: 1.0136,
-    shanghai: 0.9963, silverstone: 0.9952, singapore: 1.0116, sochi: 1.0069, spa: 1.0174, suzuka: 1.0142,
-    vegas: 1.0040, watkins_glen: 1.0203, zandvoort: 1.0094, zolder: 0.9978,
+    abudhabi: 1.0024, albert_park: 1.0021, anderstorp: 1.0204, bahrain: 1.0075, baku: 1.0165, brands_hatch: 1.0080,
+    buddh: 1.0277, buenos_aires: 1.0185, catalunya: 0.9868, cota: 1.0073, dijon: 1.0012, donington: 1.0130,
+    estoril: 1.0033, fuji: 1.0027, hockenheim: 1.0090, hungaroring: 0.9944, imola: 1.0347, indianapolis: 0.9971,
+    interlagos: 0.9945, istanbul: 0.9998, jacarepagua: 0.9984, jeddah: 1.0164, jerez: 1.0068, korea: 0.9924,
+    kyalami: 1.0007, madrid: 0.9970, magny_cours: 1.0147, mexico: 1.0107, miami: 0.9980, monaco: 1.0041,
+    mont_tremblant: 1.0187, montreal: 1.0234, monza: 1.0159, mosport: 1.0187, mugello: 1.0312, nurburgring: 0.9979,
+    okayama: 1.0185, paul_ricard: 0.9964, portimao: 1.0245, qatar: 1.0219, redbull: 1.0121, sepang: 1.0170,
+    shanghai: 1.0018, silverstone: 0.9983, singapore: 1.0123, sochi: 1.0090, spa: 1.0190, suzuka: 1.0148,
+    vegas: 1.0063, watkins_glen: 1.0248, zandvoort: 1.0132, zolder: 0.9990,
   };
-  const CALIB_DEFAULT = 1.0059;
+  const CALIB_DEFAULT = 1.0085;
   // @gen-quali-calib end
   const ERS_LOOK_M = 60;        // m ahead: where game.js samples the curvature AiDrive.wantBoost gates on
   const OVERSPEED = 14;         // m/s at PACE 1 past vmax: game.js accelCeil
   const LOOK_MAX_M = 160;       // m: the AI's braking look-ahead cap in game.js
   const NO_ERS = { drain: 0, regen: 0, wants: null };   // a racing class: the same rolling lap, no battery
   const RUN_UP_S = 5.5;         // s at vTop(): FlyingStart's HANDOVER_S + MARGIN_S
+  const RUN_UP_HELD_S = 3;      // s: FlyingStart's HANDOVER_S, whose BOOST is refunded at the hand-over (the run-up spends none of the lap's charge, #14967)
+  const OT_FIRE_V = 0.9;        // of vTop(): an AI qualifying lap fires its Overtake pot on the first pull below this (game.js fire branch)
   const EXEC_SPREAD = 0.012;
   const QUALI_BIAS = 0.003;
 
@@ -312,7 +314,9 @@ const Quali = (function () {
     // Three things here a lap-periodic model missed, and each grows with PACE:
     //   the push itself (DEPLOY_A scales with PACE, drain and harvest run in real seconds);
     //   the start: the car crosses the line off a run-up at vTop() on a full charge (Monza at PACE 1.34: 1.06 of
-    //     top speed, where the lap ends at 0.92);
+    //     top speed, where the lap ends at 0.92); BOOST is free for the RUN_UP_HELD_S the flying start owns the car (FlyingStart refunds it);
+    //   the Overtake pot (ers.otS seconds of push, 0 = none): fired once on the first pull under OT_FIRE_V·vTop, it
+    //     bypasses the taper and drains nothing, as OvertakeMode's pot does for a driven car (#14967);
     //   the AI's look-ahead: it plans braking LOOK_MAX_M out, so a very fast car arrives late and overshoots.
     function rollingLap(caps, { kc, xMul, ds, accel, brake, vFree, ers, pace }) {
       const PC = PhysicsConsts, m = caps.length, plan = new Float64Array(m), seen = Math.floor(LOOK_MAX_M / ds);
@@ -323,20 +327,25 @@ const Quali = (function () {
         plan[i] = Math.sqrt(sq);
       }
       const run = Math.round(Math.min(m * 0.3, Math.max(150, RUN_UP_S * G.vTop()) / ds));
-      let u = Math.min(plan[m - run], G.vTop()), charge = 1, t = 0;
+      let u = Math.min(plan[m - run], G.vTop()), charge = 1, t = 0, held = RUN_UP_HELD_S, ot = ers.otS || 0, otOn = false, rising = false;
       for (let n = -run; n < m; n++) {
         const i = (n + m) % m, j = (i + 1) % m, vMax = vFree * xMul[i], vs = u / pace;
         const engine = u < vMax ? accel * Math.max(0.02, 1 - u / vMax) : 0;
-        const push = ers.wants && ers.wants(charge, kc[2 * m + i], u) ? PC.DEPLOY_A * pace * PaceMath.taperAt(vs, false) : 0;
+        const live = n >= 0 && ot > 0 && vs > PC.OT_MIN_SPEED;
+        if (live && rising && u < OT_FIRE_V * G.vTop()) otOn = true;
+        const free = live && otOn;
+        const push = free || (ers.wants && ers.wants(charge, kc[2 * m + i], u)) ? PC.DEPLOY_A * pace * PaceMath.taperAt(vs, free) : 0;
         const slope = kc[m + i] > 0 && u >= vMax * 1.06 ? 0 : kc[m + i];   // a descent feeds a car to 6 % past vmax, no further
         const reach = Math.sqrt(Math.max(1, u * u + 2 * (engine + push + slope) * ds));
         const slowest = Math.sqrt(Math.max(0, u * u - scrub(i)));
         const next = Math.min(Math.max(plan[j], slowest), reach), dt = (2 * ds) / Math.max(u + next, 1);
         const harvest = ers.regen * PaceMath.regenSpeedAt(vs) * dt;
         if (plan[j] < reach && plan[j] < u) charge += harvest * PC.REGEN_BRAKE_MUL;
-        else if (push) charge -= ers.drain * dt;
+        else if (free) ot -= dt;
+        else if (push) charge -= held > 0 ? 0 : ers.drain * dt;
         else if (u < vMax * 0.5) charge += harvest;
         charge = Math.max(0, Math.min(1, charge));
+        rising = next > u; held -= dt;
         u = next;
         if (n >= 0) t += dt;
       }
@@ -364,20 +373,23 @@ const Quali = (function () {
     // THE BATTERY as the driven AI spends it alone on the road: AiDrive.wantBoost decides, drain and harvest are the
     // seat's. A human seat reads the AI's own build (as seatWing). A racing class has none: NO_ERS.
     function seatSetup(t) { return t && typeof Parts !== "undefined" ? Career.inCareer() && Career.aiSetup && Career.aiSetup(t) || Parts.getFactorySetup(t) : null; }
-    function ersFor(c, drive) {
+    function ersFor(c, drive, pot) {
       if (!G.drainFor) return null;
       if (drive) return NO_ERS;
       const s = c.human ? seatSetup(c.team) : null, own = s ? Parts.ersProfile(s, c.team) : null;
       const seat = own ? { ersDeploy: AiDrive.aiErs(own.deploy), ersRegen: AiDrive.aiErs(own.regen) } : { ersDeploy: c.ersDeploy, ersRegen: c.ersRegen };
       const ctx = { ...seat, traits: { ...AiDrive.traits(c) }, team: c.team, seat: c.seat, stats: c.houseStats, energy: 0, kAhead60: 0, speed: 0, vTop: G.vTop() };
       const wants = (energy, k, speed) => { ctx.energy = energy; ctx.kAhead60 = k; ctx.speed = speed; return AiDrive.wantBoost(ctx); };
-      return { drain: G.drainFor(seat), regen: G.regenFor(seat), wants };
+      return { drain: G.drainFor(seat), regen: G.regenFor(seat), wants, otS: pot && G.otTimeFor ? G.otTimeFor(seat) : 0 };
     }
 
     // `raw`: the integrated lap alone (what tools/check/quali-calibrate.mjs measures the factor against).
     // AiDrive.paceTrim (vmax, corners) as game.js drives the AI (#5330); a human reads its seat's; tier-less (referencePole's synthetic car), 1.
     // Its raw lap also has no battery and no run-up: pit loss and the replay scale are fitted on that number, so it stays.
-    function carLap(c, track, grip, raw) {
+    // `pot`: the qualifying Overtake allowance. Unset: every FIELD car (it has a tier) gets one when Overtake is open;
+    // the tier-less reference car never does (Time Trial medals: Overtake is shut there).
+    function potOpen() { return !(typeof TyreModel !== "undefined" && G.raceWeather != null && G.trackWetness && TyreModel.treadFor(G.raceWeather, G.trackWetness()) > 0); }   // RaceControl.lowGrip
+    function carLap(c, track, grip, raw, pot = c.tier != null && potOpen()) {
       const k = c.tier != null && typeof AiDrive != "undefined" && AiDrive.paceTrim ? AiDrive.paceTrim(Teams.TIER_V[c.tier] * c.skill) : 1;
       // The synthetic reference car inherits the player's class, even in a mixed grid.
       const drive = deps.classDrive?.(c.tier == null && G.player ? G.player : c);
@@ -386,7 +398,7 @@ const Quali = (function () {
       const wing = typeof G.xVmaxGain === "function" ? G.xVmaxGain(c.human ? { human: false } : c) : 0;
       const corner = PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c);
       const free = G.vTop() * (drive?.speed ?? 1) * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
-      const t = lapTime(track, free, grip, { drive, pace: paceNow(), free, xGain: drive?.fixedWing ? 0 : wing, ers: raw && c.tier == null ? null : ersFor(c, drive), corner });
+      const t = lapTime(track, free, grip, { drive, pace: paceNow(), free, xGain: drive?.fixedWing ? 0 : wing, ers: raw && c.tier == null ? null : ersFor(c, drive, pot), corner });
       return raw ? t : calibFor(track) * t;
     }
 
@@ -404,7 +416,7 @@ const Quali = (function () {
       return TyreModel.weatherGrip(TyreModel.treadFor(G.raceWeather, w), w);
     }
     function topLap(raw) { const t = G.track; return t && t.n ? carLap({ tierV: Teams.TIER_V[0], skill: 1 }, t, referenceGrip(), raw) : 0; }
-    // Neutral wing. "medal" (TT, daily, records) is calibrated: gold 1.4-1.8 % under the AI pole everywhere, not
+    // Neutral wing. "medal" (TT, daily, records) is calibrated: gold 1.4-1.8 % under the AI pole everywhere (the pole less its qualifying Overtake pot, #14967: a Time Trial has none), not
     // 3-7 % (decision C, audit 73); x0.9915 keeps that gap now the AI takes paceTrim (#5686, Bryce 2026-11-20 (b)).
     // Pit loss and the replay scale keep QUALI_TRIM.
     function referencePole(kind) { return kind === "medal" ? 0.9915 * topLap(false) : QUALI_TRIM * topLap(true); }
@@ -679,6 +691,6 @@ const Quali = (function () {
 
   // STEP / QUALI_TRIM / EXEC_SPREAD stay module-local — only create() and the
   // medal helpers are read outside this file.
-  return { create, MEDALS, MEDAL_RANK, medalFor };
+  return { create, MEDALS, MEDAL_RANK, medalFor, OT_FIRE_V };
 })();
 Object.freeze(Quali);
