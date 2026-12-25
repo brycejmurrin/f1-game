@@ -4,6 +4,18 @@
 
 `(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
 Fragment: `ratchets.d/cursor--photo-studio-storage-14979-0c8c.json`.
+## 2026-12-25 — PR #15108 (cursor/hud-bottom-empty-12a3): #15082 pit strip sync on pit-button tick
+
+`js/ui/hud.js` fragment +codeLines/+lines: `dep.HudLayout?.syncBottomStrip?.()` only when pit WORK/END visibility changes (not every HUD tick; orchestrator ack).
+Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json` (same file, values grown).
+## 2026-12-25 — PR #15108 (cursor/hud-bottom-empty-12a3): #15082 helmet empty bottom strip collapse
+
+`css/hud.css codeLines` 2445 → **2447** (+2). Deliberate raise past the absorb: `.hud-bottom[data-empty]` collapse rule (#15082).
+`css/hud.css lines` 2743 → **2746** (+3). Deliberate raise past the absorb: same strip plate fix.
+`js/ui/hud-layout.js lines` 1266 → **1292** (+26). Deliberate raise past the absorb: `bottomStripEmptySync()` after layout apply (#15082).
+`(tree) eagerCodeBytes` 4094861 → **4095617** (+756). Deliberate raise past the absorb: bottom-strip occupancy sync and unit harness.
+`js/ui/hud.js codeLines` fragment +1 / `lines` +1: `dep.HudLayout?.syncBottomStrip?.()` only when pit WORK/END hidden state changes (#15082 orchestrator ack).
+Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json`.
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
