@@ -783,7 +783,9 @@ test("the stands' record never keeps a finished race's car: sound off, no frame 
 
 test("the cheer's record never keeps a finished race's car: no stop, no mute, no update after the race", async () => {
   const { CrowdAudio, G, ctx } = boot();
-  const ref = (() => { G.player = newCar(3); ctx.currentTime += 0.05; CrowdAudio.update(); return new WeakRef(G.player); })();
+  const tick = () => { ctx.currentTime += 0.05; CrowdAudio.update(); };
+  const ref = (() => { G.player = newCar(3); tick(); G.player.rank = 2; tick(); return new WeakRef(G.player); })();
+  assert.ok(CrowdAudio.inspect().swell > 0, "the record took this car: its gain was cheered");
   assert.equal(await collected(ref), false, "the live player stays (the probe can see a held car)");
   G.state = "menu"; G.player = null;
   assert.equal(await collected(ref), true, "the car outlived its race");
