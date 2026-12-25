@@ -1819,7 +1819,7 @@ function info(s, c) { return s.info(c); }
   // Top level: each name has a js/ reader. `_t`: test-only (#10142).
   const KEYS = ["isLevel", "lateralCurve", "CURVE_PEAK_X", "CURVE_PEAK_X_F", "CURVE_FLOOR_R", "CURVE_FALL_W_R", "CURVE_HOLD_R",
     "MIN_LIFE_LAPS", "freeze", "thaw", "optTemp", "brakeBeta", "brakeFront", "arcTemps", "T_WINDOW", "BLIST_OVER", "classRecord",
-    "optionRecord", "startRecord", "AI_CLASS", "treadFor", "treadOf", "carGrip", "classForTread", "wetness", "weatherGrip", "surfaceGrip", "setSurface", "RAIN", "aquaInto",
+    "optionRecord", "startRecord", "AI_CLASS", "treadFor", "treadOf", "carGrip", "classForTread", "wetness", "weatherGrip", "RAIN", "aquaInto",
     "DROP_LIN", "DROP_CLIFF", "LONG_SHARE", "FUEL_LOAD", "create", "_t"];
   const T_KEYS = ["LEVELS", "CURVE_FLOOR", "CURVE_FALL_W", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "frozen",
     "warmRate", "coolFor", "tempInto", "tempGrip", "grainStep", "blisterStep", "axleTilt", "AXLE_LONG", "AXLE_REST", "BB_REF", "T_AMBIENT",

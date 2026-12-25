@@ -9,11 +9,10 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import vm from "node:vm";
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 let g;
-const glob = (name) => vm.runInContext(name, g.ctx, { filename: "snow-weather-probe" });
+const glob = (name) => (g.sandbox || g.ctx)[name];
 before(async () => { g = await createGame({ track: "monza", storage: { raceDraft: { weather: "dry", tod: "default", mixed: false, laps: "3" } } }); });
 after(() => g?.close());
 
@@ -62,9 +61,9 @@ test("grip: snow is below a storm on every tread, and full wet > intermediate > 
   for (let t = 0; t < 3; t++) {
     assert.ok(T.snow[t] < T.rain[t], "table, tread " + t + ": " + T.snow[t] + " < " + T.rain[t]);
     assert.ok(T.snow[t] < Math.min(T.dry[t], T.wet[t]), "tread " + t + " is worst in snow");
-    assert.equal(TM.surfaceGrip("snow", t, 1), T.snow[t], "surfaceGrip reads the row at full cover");
-    assert.equal(TM.surfaceGrip("storm", t, 1), T.rain[t], "a storm is rain's row");
-    assert.equal(TM.surfaceGrip("snow", t, 0), T.dry[t], "a dry patch under a snow sky is a dry road");
+    assert.equal(TM.weatherGrip(t, 1, "snow"), T.snow[t], "weatherGrip reads the row at full cover");
+    assert.equal(TM.weatherGrip(t, 1, "storm"), T.rain[t], "a storm is rain's row");
+    assert.equal(TM.weatherGrip(t, 0, "snow"), T.dry[t], "a dry patch under a snow sky is a dry road");
   }
   assert.ok(T.snow[2] > T.snow[1] && T.snow[1] > T.snow[0], "wet > inter > slick: " + T.snow);
   assert.ok(T.snow[0] < 0.5, "slicks are close to undriveable: " + T.snow[0]);

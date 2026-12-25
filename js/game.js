@@ -900,7 +900,7 @@ if (raceGrid === "revchamp") raceGrid = "tier";   // championship-only, seeded a
 // Friend-race qualifying sync (peer laps, q-go gate) lives in js/race/quali-net.js.
 let /** @type {ReturnType<typeof QualiNet.create> | null} */ qualiNet = null;
 let raceWeather = "dry";       // a WeatherArc.IDS id; its one owner is setRaceWeather (#7883 R9): an unknown id reads "dry"
-function setRaceWeather(v) { raceWeather = WeatherArc.IDS.includes(v) ? v : "dry"; TyreModel.setSurface(raceWeather); dropDerivedPlan(); }
+function setRaceWeather(v) { raceWeather = WeatherArc.IDS.includes(v) ? v : "dry"; dropDerivedPlan(); }
 let raceTimeOfDay = "default"; // "default" | "dawn" | "day" | "dusk" | "night"
 const lapRec = LapRecord.create();
 let frameSky = {}, frame = {};

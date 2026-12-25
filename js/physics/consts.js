@@ -160,7 +160,7 @@ window.PhysicsConsts = {
     dry:  [1.00, 0.92, 0.90],
     wet:  [0.82, 0.94, 0.88],
     rain: [0.72, 0.86, 0.97],
-    // SNOW (#15113): below rain on every tread, at full cover (TyreModel.surfaceGrip).
+    // SNOW (#15113): below rain on every tread, at full cover (TyreModel.weatherGrip).
     snow: [0.42, 0.58, 0.68],
   },
 

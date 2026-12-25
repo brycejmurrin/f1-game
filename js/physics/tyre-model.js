@@ -645,7 +645,7 @@ const TyreModel = (function () {
   // wetness, tread, ambient and track temperature. The tables had no "storm"
   // row, so a fixed STORM race read as DRY: wetness 0, slicks, 30 °C air.
   function asRain(w) { return w === "storm" ? "rain" : w; }
-  // SNOW (#15113): a full-wet road with its own grip and temperature rows, so asRain never folds it into rain.
+  // SNOW (#15113): a full-wet road with its own grip (weatherGrip) and temperature rows, so asRain never folds it into rain.
   function wetValue(w) { return w === "rain" || w === "storm" || w === "snow" ? 1 : w === "wet" ? 0.5 : 0; }
   // The `arc` lerp is not a production path: game.js always hands create() a
   // trackWetness (weather-arc.js's lagged road state) and every other caller
@@ -656,18 +656,14 @@ const TyreModel = (function () {
     const f = clamp(arc.t / Math.max(1, arc.dur), 0, 1);
     return wetValue(arc.from) + (wetValue(arc.to) - wetValue(arc.from)) * f;
   }
-  // Water or snow (#15113): game.js setRaceWeather sets it, so every weatherGrip reader prices snow (docs/PHYSICS.md).
-  let snowRoad = false;
-  function setSurface(weather) { snowRoad = weather === "snow"; }
-  function tableGrip(snow, tread, w) {
+  // `weather` "snow" (#15113) reads the snow row; carGrip and aquaInto pass it, a caller without it prices water.
+  function weatherGrip(tread, w, weather) {
     const table = PhysicsConsts.WET_GRIP, t = Number.isInteger(tread) && tread >= 0 && tread <= 2 ? tread : 0;
     if (w === 0) return table.dry[t];
     w = clamp(fin(w, 0), 0, 1);
     const g = w <= 0.5 ? table.dry[t] + (table.wet[t] - table.dry[t]) * w * 2 : table.wet[t] + (table.rain[t] - table.wet[t]) * (w - 0.5) * 2;
-    return snow ? w === 1 ? table.snow[t] : g * (1 + (table.snow[t] / table.rain[t] - 1) * w) : g;
+    return weather !== "snow" ? g : w === 1 ? table.snow[t] : g * (1 + (table.snow[t] / table.rain[t] - 1) * w);
   }
-  function weatherGrip(tread, w) { return tableGrip(snowRoad, tread, w); }
-  function surfaceGrip(weather, tread, w) { return tableGrip(weather === "snow", tread, w); }
   // THE WET LADDER (one home, #7434): wetness >= WET_ROAD is a wet road (inter
   // tread), >= RAIN is rain / standing water (full wet). game.js reads both.
   const WET_ROAD = 0.25, RAIN = 0.72;
@@ -688,14 +684,14 @@ const TyreModel = (function () {
   }
   /** game.js gripMult(c): `mean` lap-mean wetness, `surface` the road under the car. */
   function carGrip(c, weather, mean, surface) {
-    return blendedTreadGrip(c, treadOf(c, weather, mean), surface);
+    return blendedTreadGrip(c, treadOf(c, weather, mean), surface, null, 1, weather);
   }
-  function blendedTreadGrip(c, tread, surface, speedStd = null, aquaMul = 1) {
-    const g = weatherGrip(tread, surface) * aquaMul;
+  function blendedTreadGrip(c, tread, surface, speedStd = null, aquaMul = 1, weather) {
+    const g = weatherGrip(tread, surface, weather) * aquaMul;
     if (!c || !c.wxFollow || !(c.wxMix < 1) || c.wxPrev == null) return g;
     // An automatic change blends each tread's effective grip at the same speed and surface.
     const oldAqua = speedStd == null ? 1 : aquaplane(speedStd, surface, c.wxPrev);
-    const oldGrip = weatherGrip(c.wxPrev, surface) * oldAqua;
+    const oldGrip = weatherGrip(c.wxPrev, surface, weather) * oldAqua;
     return oldGrip + (g - oldGrip) * clamp(c.wxMix, 0, 1);
   }
 
@@ -753,7 +749,7 @@ const TyreModel = (function () {
     const tread = treadOf(c, weather, mean ?? wetness);
     _aq.mul = aquaplane(speedStd, wetness, tread);
     _aq.safeV = aquaplaneSafeV(wetness, tread);
-    _aq.grip = blendedTreadGrip(c, tread, wetness, speedStd, _aq.mul);
+    _aq.grip = blendedTreadGrip(c, tread, wetness, speedStd, _aq.mul, weather);
     return _aq;
   }
   // The catalog row IS the compound (docs/research/TYRE-STRATEGY-DESIGN.md §6):
@@ -1197,7 +1193,7 @@ const TyreModel = (function () {
   return {
     isLevel, lateralCurve, CURVE_PEAK_X, CURVE_PEAK_X_F, CURVE_FLOOR_R, CURVE_FALL_W_R, CURVE_HOLD_R, MIN_LIFE_LAPS,
     freeze, thaw, optTemp, brakeBeta, brakeFront, arcTemps, T_WINDOW, BLIST_OVER,
-    classRecord, optionRecord, startRecord, AI_CLASS, treadFor, treadOf, carGrip, classForTread, wetness, weatherGrip, surfaceGrip, setSurface, RAIN,
+    classRecord, optionRecord, startRecord, AI_CLASS, treadFor, treadOf, carGrip, classForTread, wetness, weatherGrip, RAIN,
     aquaInto, DROP_LIN, DROP_CLIFF, LONG_SHARE, FUEL_LOAD,
     create,
     _t: Object.freeze({
