@@ -230,3 +230,38 @@ test("a refused CLEAR GHOST write keeps the ghost and says so (#14888)", () => {
   assert.deepEqual(r.keys(), [wet]);
   assert.equal(r.Ghost.bestTime(), 95);
 });
+
+// THIS WEEKEND (#13594): the event's own rows, from the real js/race/real-weekend.js.
+function weekendSheet(kind, { best = 90, cars = [] } = {}) {
+  const wk = vm.createContext({ Log: { info() {}, warn() {} }, GameModes: { enter() {}, restore() {} }, Tracks: { LIST: [{ id: "bahrain" }] } });
+  vm.runInContext(src("js/race/real-weekend.js"), wk, { filename: absSrc("js/race/real-weekend.js") });
+  const onRace = [];
+  const h = boot({ cars, globals: { RealWeekend: wk.RealWeekend, Quali: { MEDALS: [], MEDAL_RANK: {} }, Badges: { setNotifier() {}, labelOf: String, onRace: (r) => { onRace.push(r); return []; } } } });
+  Object.assign(h.G, { fmtTime: (t) => t.toFixed(3), referencePole: () => 91.5, simSeed() {}, resetRaceDraft() {},
+    records: { ...h.G.records, acceptedBest: () => best, acceptedPriorBest: () => Infinity } });
+  if (kind) wk.RealWeekend.createEvent(h.G).launch({ kind, trackId: "bahrain", laps: 1, seed: 1, title: "EVENT" }, () => {});
+  return { h, onRace, rows: () => h.els.resultsTable.children.filter((n) => n.className === "res-row" || n.className === "res-row you").map((n) => n.children.map((c) => c.textContent).join(" | ")) };
+}
+
+test("THIS WEEKEND: the time-trial sheet says how the pole attempt went and claims no personal best", () => {
+  const rows = (kind, best) => { const w = weekendSheet(kind, { best }); w.h.api.buildTTResults(); return w.rows(); };
+  const beaten = rows("pole", 90), missed = rows("pole", 92), none = rows("pole", Infinity), plain = rows(null, 90);
+  assert.deepEqual(beaten.slice(1, 4), ["GAME REFERENCE POLE | 91.500", "EVENT | BEATEN BY 1.500 s", "WEEKEND EVENT | NOT SAVED AS A RECORD"]);
+  assert.equal(missed[2], "EVENT | MISSED BY 0.500 s");
+  assert.deepEqual(none.slice(1, 3), ["GAME REFERENCE POLE | 91.500", "WEEKEND EVENT | NOT SAVED AS A RECORD"], "no valid lap: no verdict");
+  const firstLap = "PERSONAL BEST | FIRST COMPARABLE LAP";
+  assert.deepEqual([beaten.includes(firstLap), plain.includes(firstLap)], [false, true]);
+  assert.equal(plain.some((r) => r.startsWith("WEEKEND EVENT") || r.startsWith("GAME REFERENCE")), false);
+});
+
+test("THIS WEEKEND: the sprint sheet names the player's place, and awards no badge", () => {
+  const mk = (id, extra = {}) => ({ driverId: id, code: id.toUpperCase(), name: id, team, best: 80, finished: true, lap: 3, finishT: 300, penalty: 0, gridPos: 1, ...extra });
+  const run = (kind, extra) => {
+    const cars = [mk("aaa"), mk("ppp", { isPlayer: true, ...extra }), mk("ccc")], w = weekendSheet(kind, { cars });
+    w.h.G.player = cars[1]; w.h.api.buildResults(cars.slice());
+    return { rows: w.rows(), badges: w.onRace.length };
+  };
+  assert.deepEqual([run("sprint").rows[0], run("sprint").badges], ["EVENT | P2 OF 3", 0]);
+  assert.equal(run("sprint", { retired: true, finished: false, dnf: "engine" }).rows[0], "EVENT | NOT CLASSIFIED");
+  assert.equal(run(null).badges, 1, "an ordinary race still counts");
+});

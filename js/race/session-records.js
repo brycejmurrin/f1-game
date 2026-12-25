@@ -37,6 +37,7 @@ var SessionRecords = (function () {
     for (const k of classes || Object.keys(row)) if (own(row, k) && medalRank(row[k]) > medalRank(top)) top = row[k];
     return top;
   }
+  const tape = () => (typeof InputGhost !== "undefined" ? InputGhost : null);   // absent in a build or harness without it
   function create(G) {
     let key = null, revision = -1, spoiled = false, dailyRestore = null, assistRestore = null;
     let comparedGuest = null, comparedKey = null;
@@ -122,7 +123,7 @@ var SessionRecords = (function () {
       key = current(); revision = G.store.rev; spoiled = false;
       const keys = comparableKeys();
       Ghost.setTrack(G.track.def.id, selectGhost(Ghost, G.track.def.id, keys));
-      if (typeof InputGhost !== "undefined") {
+      if (tape()) {
         InputGhost.setTrack(G.track.def.id, selectGhost(InputGhost, G.track.def.id, keys));
         InputGhost.startLap(inputMeta());
       }
@@ -154,7 +155,7 @@ var SessionRecords = (function () {
       syncRevision();
       if (!spoiled && !c.incidentInvalidLap) {
         Ghost.record(c.lapTime, c.s, c.x);
-        if (!inputRecorded && typeof InputGhost !== "undefined" && inp) InputGhost.record(inp);
+        if (!inputRecorded && inp) tape()?.record(inp);
       }
     }
     function accept() {
@@ -168,7 +169,7 @@ var SessionRecords = (function () {
       if (!spoiled && current() === key) return true;
       G.announce("SETTINGS CHANGED — NEXT LAP STARTS A NEW CLASS", 3, "info");
       begin(); Ghost.startLap();
-      if (typeof InputGhost !== "undefined") InputGhost.startLap(inputMeta());
+      tape()?.startLap(inputMeta());
       return false;
     }
     // Keep refresh, comparison and persistence in one cross-tab critical section.
@@ -192,6 +193,13 @@ var SessionRecords = (function () {
       laps.push(lapTime);
       const c = G.player;
       const priorBest = Math.min(G.ttRecord, comparableBoard(G.track.def.id, true)[0]?.t ?? Infinity);
+      // A THIS WEEKEND lap counts on its own sheet only (#13594): no board row, medal, ghost or Daily.
+      if (typeof RealWeekend !== "undefined" && RealWeekend.running()) {
+        if (lapTime < acceptedBest()) classSession.set(key, { best: lapTime, newRecord: false, priorBest });
+        Ghost.startLap();
+        tape()?.startLap(inputMeta());
+        return true;
+      }
       GameStore.ttBoardAdd(G.track.def.id, { t: lapTime, teamId: c.team.id, code: c.code, name: c.name, ts: Date.now(), context: key });
       // #5588 B: a ghost is only replaced by a FASTER lap, so it keeps the better of the held and the new medal.
       // #10895: platinum is time-trial only (#10754). A daily lap caps at gold; a stored platinum is not rewritten.
@@ -205,7 +213,7 @@ var SessionRecords = (function () {
       // prevBest: the PB this lap replaced, so YOUR PB can show the gain (it read +0.000 on every record, #5672).
       const up = Ghost.finishLap(lapTime, { medal, pole: +pole.toFixed(3), context: key,
         pace: G.PACE, difficulty: G.difficulty, weather: G.raceWeather, prevBest: isFinite(prev) ? prev : null });
-      if (typeof InputGhost !== "undefined") {
+      if (tape()) {
         InputGhost.finishLap(lapTime, { medal, pole: +pole.toFixed(3), context: key,
           pace: G.PACE, difficulty: G.difficulty, weather: G.raceWeather });
         InputGhost.startLap(inputMeta());

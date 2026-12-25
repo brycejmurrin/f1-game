@@ -451,6 +451,14 @@ body[data-density="compact"] .dh-footnote {
 body[data-shape="wide"] [data-nextgp="session-time"] { white-space: nowrap; font-variant-numeric: tabular-nums; }
 body[data-width="narrow"] [data-nextgp="tile"] { grid-template-columns: 1fr; }
 body[data-width="narrow"] [data-nextgp="countdown"] { grid-column: 1; grid-row: auto; }
+/* schedule: THIS WEEKEND, the day's event at the real circuit */
+[data-weekend="card"] {
+  display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--gap) / 2) var(--gap);
+  padding: var(--gap); border: 1px solid var(--red); border-radius: var(--r-lg); background: var(--plate);
+}
+[data-weekend="text"] { flex: 1 1 12rem; min-width: 0; }
+[data-weekend="kicker"] { color: var(--red-ink); font-size: var(--fs-1); font-weight: 900; letter-spacing: var(--ls-3); overflow-wrap: anywhere; }
+[data-weekend="name"] { margin: 0; color: var(--text); font-size: var(--fs-5); line-height: 1.1; }
 /* schedule: ADD TO CALENDAR bar (iCalendar file) — touch-sized, wraps on a 390px-tall phone */
 [data-ics="bar"] {
   display: flex; flex-wrap: wrap; align-items: center;
