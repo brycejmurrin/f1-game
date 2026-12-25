@@ -1,5 +1,9 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #15084 (cursor/pit-garage-team-identity-14964): the built pit row is compared with MY TEAM (#14964)
+
+`(tree) eagerCodeBytes` +1342. Deliberate raise past the absorb: `rowRev()` / `rowStale()` in custom-team.js, read by `builtWorldFits`, `menuKey` and `buildKey`, and the pit-sign atlas repaint on a logo or SPEED UNITS change (#14964).
+Fragment: `ratchets.d/cursor--pit-garage-team-identity-14964.json`.
 ## 2026-12-25 — PR #<n> (cursor/results-lap-suffix-14995): #14995 results lap suffix with no finisher
 
 `(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: classify progress regression in `race-control.test.mjs` (#14995).
