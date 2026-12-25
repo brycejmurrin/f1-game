@@ -209,7 +209,12 @@ async function control(session, a) {
     throw e;
   }
   const p = session.pause;
-  if (a.action === "pause" && p && p.token !== before && p.reason === "other" && !p.hitBreakpoints?.length) p.cause = "pause request (this debugger_control call; inferred: a debugger statement reads the same)";
+  if (a.action === "pause" && p && p.token !== before && !p.hitBreakpoints?.length &&
+      (p.reason === "other" || String(p.cause || "").startsWith("unowned:"))) {
+    const cause = "pause request (this debugger_control call; inferred: a debugger statement reads the same)";
+    p.cause = cause;
+    if (st.pause) st.pause.cause = cause;
+  }
   return st;
 }
 // Window-only tools refuse a Node or worker target up front instead of failing inside its JavaScript
