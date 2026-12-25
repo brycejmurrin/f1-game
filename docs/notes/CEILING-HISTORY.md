@@ -4905,3 +4905,9 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `js/agent/apex.js lines` 2378 → **2383** (+5). Same hook seam for #14037 member 3.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
+
+## 2026-12-24 — PR cursor/steward-daily-picker-14883 (#14883): midnight Steward chip VM test
+
+`(tree) assertPins` 8933 → **8935** (+2). Deliberate raise past the absorb: `#14883` select-screen-fixes VM test pins launch scheduling across local midnight.
+`(tree) assertPinsAll` 11625 → **11627** (+2). Deliberate raise past the absorb: same midnight chip repaint test.
+Fragment: `ratchets.d/cursor--steward-daily-picker-14883.json`.
