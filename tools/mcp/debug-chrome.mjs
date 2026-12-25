@@ -143,6 +143,13 @@ export function runningEndpoint({ pids = readPids(), read = cmdline, birthOf = p
   const chrome = chromeProcess(pids);
   return chrome && matchesManifestProcess(pids, chrome, read, birthOf) ? `http://127.0.0.1:${pids.port}` : null;
 }
+/** Live shared debug Chromium, or null when down. */
+export function runningDebugChrome(options) {
+  const pids = readPids();
+  const endpoint = runningEndpoint({ pids, ...options });
+  if (!endpoint) return null;
+  return { endpoint, launchId: typeof pids?.launchId === "string" ? pids.launchId : null, running: true };
+}
 export async function stop({ kill = (pid, sig) => process.kill(pid, sig), read = cmdline, birthOf = processBirth,
   pids = readPids(), wait = ms => new Promise(r => setTimeout(r, ms)), current = () => true } = {}) {
   if (!pids) return { stopped: [], skipped: [], note: "no pid file; nothing to stop" };

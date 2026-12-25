@@ -162,6 +162,8 @@ BIG: tower/map grow in the top band; gaps stay between map and tower (x+7 clears
 
 Each steering scheme in `apex26.dockLayout` keeps its own left and right dock positions. Offsets are signed fractions of the viewport after subtracting safe insets. Zero means the shipped position, positive X moves toward the centre and positive Y moves up. The editor measures the visible controls when it limits travel and compensates for effective CSS zoom. A legacy pair of offsets still loads. Optional fields store arrow spacing, driving layout and individual control overrides by button ID. An omitted field follows the normal layout or global button size and shape. Settings files and combined Appearance profiles can restore those choices. Reset Dock Layout clears overrides for the current steering scheme.
 
+`controls["tear-off-btn"]` is the visor TEAR-OFF button. It sits on `<body>`, outside both docks, so its offset is from its own CSS position, positive X always moves right (LEFT-HANDED does not mirror it), and "All buttons" leaves it alone. With no saved offset, `DockLayout.placeTear` moves it off the track map and the dock buttons. Saves without the id load unchanged.
+
 The landscape phone wheel stores button offsets as viewport percentages in `apex26.padLayout`. Apply commits the wheel draft. Pairing and menu-pad regions use the shared orientation-specific `apex26.screenPlacement` store on the controller device.
 
 ## Menu text and button dimensions

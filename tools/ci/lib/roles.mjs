@@ -158,14 +158,24 @@ export function routinesArmed(block, triggers) {
 
 /** The block lint (retro R10 B6): what `brief.mjs lint --block` refuses in one block beyond the parse problems: a
  *  Claude block with no `anchor:` (D-081: every successor carries it forward), and a partial `triggers:` list (all
- *  ROUTINE_TRIGGERS ids, or `none` before they exist). A Codex block (D-083) is exempt from both. `raw` is the
+ *  ROUTINE_TRIGGERS ids, or `none` before they exist), an `account:` that is no fleet-roles key and an `at:` past the
+ *  clock (#15020 R20). A Codex block (D-083) is exempt from all four. `raw` is the
  *  fence's text. Pure. */
+/** How far past the clock a block's `at:` may sit before the lint refuses it (clock skew between hosts). */
+export const AT_SKEW_MS = 5 * 60 * 1000;
+/** The account keys the block lint checks against; null (no check) when the roles file is unreadable or flat. */
+const lintAccounts = () => { try { const k = accountKeys(); return k.length ? k : null; } catch { return null; } };
 /** Each ```orchestrator fence's inner text in `text`, in order (the `raw` blockLint takes). Pure. */
 export const orchestratorFences = (text) => [...String(text || "").replace(/\r\n?/g, "\n").matchAll(FENCE_RE)].map((m) => m[1]);
 
-export function blockLint(block, raw = "") {
+export function blockLint(block, raw = "", { accounts = lintAccounts(), now = Date.now() } = {}) {
   if (block?.host === "codex") return [];
   const out = [];
+  // #15020 R20: `account:` is the fleet-roles key; any other tag silently counts as the default account's (blockAccount),
+  // so a typo routes the other account's workers here. A future `at:` wins newestBlock until the clock passes it.
+  if (accounts?.length && block?.account && !accounts.includes(block.account)) out.push(`account "${block.account}" is not a tests/data/fleet-roles.json account key (${accounts.join(" | ")}; \`brief.mjs role orchestrator\` prints yours)`);
+  const at = Date.parse(block?.at || "");
+  if (Number.isFinite(at) && Number.isFinite(now) && at > now + AT_SKEW_MS) out.push(`at "${block.at}" is in the future (a later \`at:\` pins routing to this block; write the UTC time now)`);
   if (!block?.anchor) out.push("no `anchor:` line (D-081: name the anchor session and its backup; carry it forward unchanged)");
   const none = /^\s*triggers\s*:\s*none\b/im.test(raw);
   const n = (block?.triggers || []).length;
@@ -299,12 +309,14 @@ export function blockAccount(b, j) {
 }
 
 /** The scope a block reader routes within: the account `pickAccount` resolves (`--account`, APEX_ACCOUNT, APEX_ORCH_ENV,
- *  the default) and the fleet-roles JSON. `{ key: null }` (no filter) when the file is unreadable or flat. */
+ *  the default) and the fleet-roles JSON. `{ key: null }` (no filter) when the file is unreadable or flat. An account
+ *  that does not resolve (an `--account` or APEX_ACCOUNT that is no key) is `{ key: null, json, error }`: still no
+ *  filter for a reader, and a WRITER refuses on `error` (#15020 R21: board-log wrote to the other account's block). */
 export function blockScope({ file = ROLES_FILE, account = "", env = process.env } = {}) {
-  try {
-    const json = JSON.parse(fs.readFileSync(file, "utf8"));
-    return { key: pickAccount(json, { account, env })?.key || null, json };
-  } catch { return { key: null, json: null }; }
+  let json;
+  try { json = JSON.parse(fs.readFileSync(file, "utf8")); } catch { return { key: null, json: null }; }
+  try { return { key: pickAccount(json, { account, env })?.key || null, json }; }
+  catch (e) { return { key: null, json, error: String(e.message).split("\n")[0] }; }
 }
 
 /** The blocks of the scope's account, so one account's orchestrator never routes another account's workers, restores

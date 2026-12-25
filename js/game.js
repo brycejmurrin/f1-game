@@ -1767,7 +1767,7 @@ function redFlagRestart() {
   redOrder.clear();
   seedPlayerPose();
   if (leadLap < lapsTarget) lapRec.finalLap = 0;   // the last lap is called again (#14778)
-  raceCtl.rewound();   // the leader re-runs its lap: a pending Overtake hold follows it (#2166)
+  raceCtl.rewound(leadLap);   // the leader re-runs its lap: a pending Overtake hold follows it (#2166)
   yellowPassCall(yellowWatch.settle());   // a yellow place still owed is charged, not wiped by the pass-watch exit (#10840)
   feel.restartPending = true; replayBuf.breakTimeline();   // same clock, every car teleported: a scrub must not blend track position into the grid box
   // takeRestart() returns before the results clock, and state "count" never ticks it, so a countdown already in hand
@@ -1967,7 +1967,7 @@ function currentCarGroundMat(c, out) {
 const sessionDarkFor = (def) => raceTimeOfDay === "night" || raceTimeOfDay === "dusk" ||
   raceTimeOfDay === "dawn" || (raceTimeOfDay === "default" && !!def.night);
 const builtWorldFits = (def) => builtTrackId === def.id && builtTrackNight === sessionDarkFor(def) &&
-  builtGridSlots === fieldSize() && !bareStale();
+  builtGridSlots === fieldSize() && !customTeam.rowStale(track) && !bareStale();
 // chunkTerrain (#14443): TLX chunks the terrain at every tier; at tier >= 3 it still draws as the one fused mesh did.
 const trackBuildOpts = (night, gridSlots) => ({ night, gfx, chunkRibbons: PerfGov.tier() < 3, chunkTerrain: gfx?.chunkedTrackCoords === false, gridSlots, retainGraph: wantAgentSurface() });
 // The world freed: the old one before a stepped rebuild, or one the player picked away from (scheduleFlybyTrack).
@@ -2016,7 +2016,7 @@ async function loadTrackStepped(idx, live, beforeReplace) {
     // regressing race-entry maxBlock/loadTrack wall while cutting track-switch
     // longtasks (see PR #1175 table). null (off/failed) → stepped build.
     const opts = trackBuildOpts(sessionDark, wantSlots);
-    const switchInSession = (state === "race" || state === "count");
+    const switchInSession = raceArmedSentinel();
     const msg = switchInSession && typeof TrackBuildClient !== "undefined"
       && await TrackBuildClient.build(idx, def, opts, gfx, sceneryResident(def.id) ? SCENERY_DIR + "/" + def.id + ".js" : null, live);
     if (track !== null || !live()) return false;   // a sync loadTrack, or the player backed out, meanwhile
@@ -2039,16 +2039,16 @@ async function loadTrackStepped(idx, live, beforeReplace) {
 // supersedes this one with the context intact (an intro's live() still reads "menu" until clearMenuScreens,
 // #3571), so it builds once more; a second such false fails the start (runSession's onFail), not "graphics reset".
 async function raceTrackStepped(idx, stale) {
-  for (let tries = 0; tries < 2; tries++) {
+  while (_wr.p) await _wr.p.catch(() => 0);   // a TIME rebuild in flight (RESTART keeps the session): let it land, the two loops superseded each other in turn (#14963)
+  for (let pass = 0; pass < 2; pass++) {
     if (await loadTrackStepped(idx, () => !stale() && !gfxContextLost())) return true;
-    if (stale()) return false;
-    if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }
+    if (stale()) return false; if (gfxContextLost()) return quitToMenuAfterCtxLost(), false;
   }
   throw new Error("track build superseded twice");
 }
 // The tuner's TIME chips (#6896): a day<->dark crossing mid-race was a sync Tracks.build per tap and on close. Now one
 // stepped build on the next task, coalesced (a tap back first builds nothing); physics skips the null world (K1).
-const _wr = { p: null }, inSession = () => state === "race" || state === "count";
+const _wr = { p: null }, inSession = raceArmedSentinel;
 function rebuildWorldDeferred() {
   if (!inSession()) { loadTrack(trackIdx); return null; }
   return _wr.p || (_wr.p = (async () => {
@@ -2212,10 +2212,10 @@ const _menuGate = { warm: 0, generation: 0, ready: "", track: null, garageWarm: 
 // before the idle build ran left the OLD circuit in `track`.
 // The menu build's identity: circuit, time, weather AND grid size (a team change
 // to or from MY TEAM moves the grid slots, which loadTrack rebuilds for).
-const menuKey = (idx) => [idx, raceTimeOfDay, raceWeather, fieldSize()].join("|");
+const menuKey = (idx) => [idx, raceTimeOfDay, raceWeather, fieldSize(), customTeam.rowRev()].join("|");
 // What the BUILD reads (loadTrackStepped/trackBuildOpts): weather is not an input, time of day
 // only through sessionDarkFor. A menu build in flight for an equal key is kept (hunt 3 K5/X6).
-const buildKey = (idx) => { const d = Tracks.LIST[idx]; return d ? [idx, sessionDarkFor(d), fieldSize(), PerfGov.tier() < 3].join("|") : ""; };
+const buildKey = (idx) => { const d = Tracks.LIST[idx]; return d ? [idx, sessionDarkFor(d), fieldSize(), PerfGov.tier() < 3, customTeam.rowRev()].join("|") : ""; };
 const menuWorld = () => !!track && _menuGate.track === track && _menuGate.ready === menuKey(trackIdx) && !bareStale();
 let flybyBuildTimer = 0;
 const MENU_IDLE_MS = 1200;
@@ -5236,7 +5236,7 @@ function updateCar(c, dt, ranked) {
   const otGate = !drive && otEnabled() && !c.finished && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.arm(c, otGate, otFast);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
-                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && gapAhead < OT_GAP && (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
+                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
                           _aiOtFire.blockerGap = blocker ? blockerGap : gapAhead * (c.speed || 1),
                           _aiOtFire.gapAhead = gapAhead * (c.speed || 1),
                           _aiOtFire.roomL = roomL, _aiOtFire.roomR = roomR, _aiOtFire.speed = c.speed, _aiOtFire.vTop = vT,
@@ -5249,7 +5249,7 @@ function updateCar(c, dt, ranked) {
                           _aiOtFire.blockerVmax = blocker ? paceVmax(blocker) : (ahead ? paceVmax(ahead) : 0),
                           _aiOtFire.ourVmax = S.pvA, _aiOtFire.ourPace = scriptPace(c),
                           _aiOtFire.blockerPace = blocker ? scriptPace(blocker) : (ahead ? scriptPace(ahead) : 0),
-                          AiDrive.otShouldFire(simRnd(), dt, _aiOtFire)));
+                          AiDrive.otShouldFire(simRnd(), dt, _aiOtFire))));   // a qualifying lap (an LTCS, nobody ahead) latches its pot once under OT_FIRE_V·vTop; only a pull is billed, so the push starts on the corner exit, as Quali's rollingLap spends its own (#14967)
   if (S.recordInput) S.recordInput.overtake = !!fire;
   if (OvertakeMode.prepare(c, fire, otGate, otFast, otTimeFor(c)) && c.isPlayer && sfxOn()) GameAudio.deployBoost();
   otFree = c.otT > 0;
@@ -7176,6 +7176,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   // arms a lane, and the shaders test the zero LENGTH, so nothing paints.
   frame.pitLane = pits.laneUniform(); frame.pitBox = pits.boxUniform();   // pitBox: where YOUR box is, for roadMarkings to draw
   if (typeof RubberLevel !== "undefined") frame.rubberLevel = RubberLevel.forCars(cars, lapsTarget);   // lazy with the race session; unset = the bake
+  frame.crowdExcite = globalThis.CrowdAudio?.excite(dt, motionReduced()) || 0;   // LAZY_AUDIO; the stands rise with the cheer, sound on or off
   // frame.wetness: WeatherArc.syncWetness (wxArc.tick stands in only when
   // headless, so it ramps once). LT.wetness ≥ 0 is the live tuner pin only — never a preset.
   if (wxArc) wxArc.syncWetness(dt);

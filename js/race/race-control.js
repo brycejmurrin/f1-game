@@ -222,6 +222,22 @@ const RaceControl = (function () {
     return (a, b) => (b.prog - (b.penalty || 0) * vRef) - (a.prog - (a.penalty || 0) * vRef);
   }
 
+  // Lap length from a car with a stamped lap counter (prog is whole race
+  // distance, s is metres on the current lap). Used when nobody took the flag.
+  function trackLenFrom(c) {
+    const lap = c.lap | 0;
+    if (lap < 2 || !Number.isFinite(c.prog) || !Number.isFinite(c.s)) return 0;
+    const L = (c.prog - c.s) / (lap - 1);
+    return L > 0 && isFinite(L) ? L : 0;
+  }
+  function trackLenFromField(list) {
+    let L = 0;
+    for (let i = 0, n = list ? list.length : 0; i < n; i++) {
+      const v = trackLenFrom(list[i]); if (v > L) L = v;
+    }
+    return L;
+  }
+
   // THE CLASSIFICATION ORDER from endRace's three piles: `fin` (flagged, clock
   // order), `run` (running, runOrder), `out` (retired, furthest first).
   // LAPS FIRST (FIA 2026 SR B2.5.5(a)): a car still running when the race ends
@@ -244,13 +260,20 @@ const RaceControl = (function () {
     // never past the flag: the leader takes it.
     const flagLap = fin.length ? Math.max(...fin.map((c) => c.lap || 0)) : Infinity;
     const flagged = flagOut(cars);
-    const lapsAt = (c) => (c.finished ? (c.lap || 0)
-      : c.retired ? Math.min(c.lap || 0, flagLap)
-      : flagged ? (c.lap || 0) + 1 : (c.lap || 0));
+    const ref = fin.length || run.length ? fin.concat(run) : out.filter((c) => !c.dsq);
+    const chequered = flagOut(cars);
+    const trackLen = !chequered ? Math.max(trackLenFromField(cars), trackLenFromField(ref)) : 0;
+    const lapsAt = (c) => {
+      if (c.finished) return (c.lap || 0);
+      if (c.retired) return Math.min(c.lap || 0, flagLap);
+      if (!chequered && trackLen > 0 && Number.isFinite(c.prog)) {
+        return Math.floor(c.prog / trackLen) + 1;
+      }
+      return flagged ? (c.lap || 0) + 1 : (c.lap || 0);
+    };
     const done = (c) => (c.retired ? (c.lap || 0) - 1 : lapsAt(c) - 1);
     // A DSQ can leave only lapped finishers. A runner can win on its pending
     // crossing, so measure the cutoff by the same lapsAt as the order (#10304).
-    const ref = fin.length || run.length ? fin.concat(run) : out.filter((c) => !c.dsq);
     const winDone = ref.length ? Math.max(...ref.map(lapsAt)) - 1 : 0;
     const cut = Math.floor(0.9 * winDone);
     for (const c of cars) c.classified = !c.dsq && (winDone > 0 ? done(c) >= cut : !c.retired);
@@ -407,8 +430,8 @@ const RaceControl = (function () {
       // Car is out, re-enabled only once the field has crossed the Line after it
       // comes in — approximated by the LEADER's next crossing. The leader's lap
       // at the hand-back; null = no hold. A red flag's standing restart
-      // (redFlagRestart) rewinds the leader's lap by one and says so (rewound()),
-      // lowering the hold with it, so the first crossing after the resumption
+      // (redFlagRestart) re-grids the leader on its lap at the flag less one and
+      // says so (rewound(lap)), moving the hold to it, so the first crossing after the resumption
       // re-enables it (B7.2.2b). A declined restart (a car has finished) rewinds
       // nothing, so the hold stays at the leader's lap (#2166).
       otHoldLap: null,
@@ -487,9 +510,9 @@ const RaceControl = (function () {
     function flag(prev, next) {
       logFlag(prev, next);
       noteLevel(next);
-      // A step that stays a VSC or a safety car keeps the withdrawal cue. Clearing
-      // it on every flip ate the lead and the cap ran long (#5715).
-      if (prev !== next && (next < LEVEL.VSC || prev < LEVEL.VSC)) {
+      // A step DOWN that stays a VSC or a safety car keeps the withdrawal cue
+      // (#5715). An escalation is a new call, not a restart (#14989).
+      if (prev !== next && (next < LEVEL.VSC || prev < LEVEL.VSC || next > prev)) {
         st.caution.endCued = false; st.caution.endNotBefore = 0;
       }
       if (prev >= LEVEL.SC && next < LEVEL.SC) {
@@ -582,7 +605,9 @@ const RaceControl = (function () {
       if (st.caution.endCued) return;
       if (desired < LEVEL.VSC) {
         const hold = lv === LEVEL.SC ? SC_HOLD : MIN_HOLD;
-        if (st.caution.sinceT >= hold - END_LEAD_S) cueEnd(lv, Math.max(hold, st.caution.sinceT));
+        // Past the hold the lead runs from the call (#14989).
+        if (st.caution.sinceT >= hold) cueEnd(lv, st.caution.sinceT + END_LEAD_S);
+        else if (st.caution.sinceT >= hold - END_LEAD_S) cueEnd(lv, hold);
         else if (capLead) cueEnd(lv, cap);
       } else if (capLead) cueEnd(lv, cap);
     }
@@ -919,8 +944,11 @@ const RaceControl = (function () {
     // ticking update() — all 45 s of it landed on the green running after the
     // restart, where a lap-1 pile-up got no yellow, VSC or SC.
     function clearHold() { st.capHoldT = 0; st.capHoldLevel = 0; port.stopped?.(-1); st.stopQueryT = 0; st.stopPic = null; st.stopOwned = false; }   // the restart re-grids: stale dwell must not flag it (#5557), nor a wreck already dealt with (#14778)
-    // game.js redFlagRestart rewound the leader's lap: a pending hold follows it.
-    function rewound() { if (st.otHoldLap != null) st.otHoldLap -= 1; }
+    // game.js redFlagRestart re-gridded the leader on `lap`: a pending hold follows it (#14989).
+    function rewound(lap) {
+      if (st.otHoldLap == null) return;
+      st.otHoldLap = Number.isFinite(lap) ? (lap | 0) : st.otHoldLap - 1;
+    }
 
     // OVERTAKE (Art. B7.2.2, Issue 09): disabled before the start or resumption
     // of a race and enabled once the leader has crossed the Detection Line for

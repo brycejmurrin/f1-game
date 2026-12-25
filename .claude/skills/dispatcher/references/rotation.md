@@ -88,7 +88,12 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
 4. **Successor.** With an `anchor:` line in the newest block (D-081), do NOT `create_session`: send
    `SPAWN ORCH <hand-off comment url>` to the session `node tools/ci/brief.mjs send anchor "SPAWN ORCH <url>"` prints;
    if that send fails with `inactive session`, re-run it with `--backup` and send the same line once to the backup.
-   Wait for `SPAWNED <title>`. Without an anchor line, launch it with `create_session` into the `orchestrator` role's
+   Wait for `SPAWNED <title>`, at most 10 min: with none, send the same line once to the backup (`--backup`) and
+   wait 10 min more; still none is an `ANCHOR-GONE` (step 3) and you keep the seat, compacting in place. After
+   `SPAWNED`, the successor's block is due within 15 min (`node tools/ci/brief.mjs orchestrator` prints its id, not
+   yours): with none, read the session it named (`get_session`); a dead or idle one gets ONE more `SPAWN ORCH` with the
+   same url, and you keep the seat and your routines until a block lands (never two live seats: archive the first
+   successor before the second is sent for). Without an anchor line, launch it with `create_session` into the `orchestrator` role's
    environment (`node tools/ci/brief.mjs role orchestrator` prints its id; permission_mode `auto`); its prompt links
    the comment. Then step 5.
 
@@ -112,13 +117,14 @@ open-asks ledger forward and re-asks each open item ONCE this seat (one ask per 
 [`orchestrator-brief.md`](orchestrator-brief.md) §Durable state, Open-asks ledger). It transfers the predecessor's
 standing routines and records the new trigger IDs (all four, or `triggers: none` until they exist); a same-account
 Claude rotation posts no `KIND: HANDOFF` on #8679 (the Board is the record, D-089); a hand-over to another host still
-does. Before posting any block, `node tools/ci/brief.mjs lint --block <file>` refuses one with no `anchor:` line or a
-partial `triggers:` list (retro R10 B6; a Codex block is exempt).
+does. Before posting any block, `node tools/ci/brief.mjs lint --block <file>` refuses one with no `anchor:` line, a
+partial `triggers:` list (retro R10 B6), an `account:` that is no fleet-roles key or an `at:` past the clock, which
+would pin routing to it (#15020; a Codex block is exempt).
 Both sessions reconcile affected item ownership before writes. [Routine startup](routines.md#both-cycles-start)
 
 ```orchestrator
 session: session_01ExampleSuccessor
-account: brycejmurrin
+account: fullaccess-h
 env-role: orchestrator
 triggers: trig_01ExampleFull, trig_01ExampleLight, trig_01ExampleReq19, trig_01ExampleReq49
 lineage: 2/8
@@ -134,7 +140,8 @@ at: 2026-11-27T07:00:00Z
 
 `account:` scopes the block: one orchestrator per Claude account may run in parallel (Scoped orchestration;
 Bryce, 2026-12-12: "so we can run in parallel"). Write the `tests/data/fleet-roles.json` account key (`brief.mjs role
-orchestrator` prints it); any other value (`brycejmurrin`, every block before 2026-12-12) counts as the file's `default`.
+orchestrator` prints it; the example's is the file's `default`); in a block already on the Board any other value
+(`brycejmurrin`, every block before 2026-12-12) counts as that `default`, and the block lint refuses it in a new one.
 `brief.mjs orchestrator`/`send`/`reap`, `orch-restore` and `board-log` read only the blocks of the account `pickAccount`
 resolves (APEX_ACCOUNT, else APEX_ORCH_ENV), so each account routes its own workers and reaps only its own routines. A
 worker environment of a non-default account sets `APEX_ACCOUNT` to its key, or its workers route to the default's.

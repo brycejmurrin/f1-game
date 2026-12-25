@@ -149,7 +149,10 @@ export function trainCard(results) {
   const tip = lines("tip"), train = lines("train"), status = lines("status");
   const num = /^train #(\d+)/.exec(train.find((l) => /^train #\d+/.test(l)) || "")?.[1];
   const url = num ? `${REPO_URL}/pull/${num}` : `${REPO_URL}/commits/${DEPLOY}`;
-  const tipLine = tip.length ? `tip RED: ${tip.slice(0, 2).join("; ")}${tip.length > 2 ? ` (+${tip.length - 2})` : ""}` : "tip green";
+  // #15021 R25: green is a tip step that RAN and printed nothing; a timeout or failure with empty stdout is unread.
+  const tipRes = results.find((r) => r.name === "tip");
+  const tipLine = tip.length ? `tip RED: ${tip.slice(0, 2).join("; ")}${tip.length > 2 ? ` (+${tip.length - 2})` : ""}`
+    : !tipRes || failed(tipRes) ? `tip unread${tipRes ? ` (exit ${tipRes.timedOut ? "TIMEOUT" : tipRes.code})` : ""}` : "tip green";
   const head = train.find((l) => /^(train #|no train)/.test(l)) || "train: unread";
   const ci = train.find((l) => /^CI on head:/.test(l));
   const probes = train.find((l) => l.startsWith("probes ["));
@@ -211,22 +214,25 @@ export function routineActs(results, kind = "full") {
 }
 
 /** Merge saved list_sessions pages (`{data:[…]}`, `{sessions:[…]}` or an array), deduped by id (the first copy wins: pages
- *  are newest first). Returns { rows, dup }. Pure. */
+ *  are newest first). Returns { rows, dup, bad, more }: `bad` the indexes of pages that are no list (an error object,
+ *  null), `more` true when every page says `has_more` (no saved page is the last one), #15021 R29. Pure. */
 export function mergeSessionPages(pages) {
-  const seen = new Map();
+  const seen = new Map(), bad = [];
   let dup = 0;
-  for (const p of pages) {
-    const rows = Array.isArray(p) ? p : p?.data || p?.sessions || [];
+  pages.forEach((p, i) => {
+    const rows = Array.isArray(p) ? p : Array.isArray(p?.data) ? p.data : Array.isArray(p?.sessions) ? p.sessions : null;
+    if (!rows) { bad.push(i); return; }
     for (const r of rows) { if (!r?.id) continue; if (seen.has(r.id)) dup++; else seen.set(r.id, r); }
-  }
-  return { rows: [...seen.values()], dup };
+  });
+  const more = pages.length > 0 && pages.every((p) => p && !Array.isArray(p) && p.has_more === true);
+  return { rows: [...seen.values()], dup, bad, more };
 }
 
 /** The counts line for merged sessions: total, each status_bucket, and the fleet roles. Pure. */
-export function sessionCounts(rows, { dup = 0, pages = 1 } = {}) {
+export function sessionCounts(rows, { dup = 0, pages = 1, more = false } = {}) {
   const tally = (f) => { const m = new Map(); for (const r of rows) { const k = f(r); if (k) m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", "); };
   const buckets = tally((r) => r.status_bucket || r.status || "unknown"), roles = tally((r) => fleetRole(r));
-  return `= sessions ${rows.length} from ${pages} page(s), ${dup} duplicate(s) dropped: ${buckets || "none"}${roles ? `; fleet ${roles}` : ""}`;
+  return `= sessions ${rows.length} from ${pages} page(s), ${dup} duplicate(s) dropped: ${buckets || "none"}${roles ? `; fleet ${roles}` : ""}${more ? "; has_more: older page(s) NOT saved (a session past them reads as gone)" : ""}`;
 }
 
 /** The `### codex checkpoint` block: what a Codex orchestrator does with this checkpoint's results, GitHub only
@@ -253,7 +259,7 @@ export function codexActions(results) {
 }
 
 /** Lines a routine acts on (the verbs routines.md names), plus `= ` tallies. Pure. */
-const ACT = /\b(RED|LAND-STALL|TRAIN-IDLE|LAND-QUEUE|STALE-GATE|CONFIG-VOID|NEEDS-ORCH|OWNER-GONE|OWNER-UNKNOWN|UNOWNED-DEAD|RETRIGGER|REFUSED|ARM-RACE|FOREIGN-LAPSED|tip-crossed|conflict|carry (routine|protected)|re-read|admit \d+|failure|in_progress|pending|BUS-PENDING|LAUNCHABLE|NEEDS)\b|\badmit \?/;
+const ACT = /\b(RED|LAND-STALL|TRAIN-IDLE|LAND-QUEUE|STALE-GATE|CONFIG-VOID|NEEDS-ORCH|OWNER-GONE|OWNER-UNKNOWN|UNOWNED-DEAD|UNCOVERED|RETRIGGER|REFUSED|ARM-RACE|FOREIGN-LAPSED|tip-crossed|conflict|carry (routine|protected)|re-read|admit \d+|failure|in_progress|pending|BUS-PENDING|LAUNCHABLE|NEEDS)\b|\badmit \?/;
 export function actLines(name, text, max = 20, err = "") {
   if (name === "gates") return gateLines(text, { max });
   if (name === "train") return String(text).split("\n").filter((l) => /^(train #|why:|cars \(|probes \[|CI on head:|gate:|no train|= train)/.test(l));
@@ -261,7 +267,10 @@ export function actLines(name, text, max = 20, err = "") {
   const lines = String(text).split("\n").filter((l) => l.trim());
   // The tip step prints only non-green checks: every line counts.
   const keep = name === "tip" ? lines : lines.filter((l) => l.startsWith("= ") || ACT.test(l));
-  return keep.length > max ? [...keep.slice(0, max), `… ${keep.length - max} more in the log`] : keep;
+  if (keep.length <= max) return keep;
+  // #15021 R28: the `= ` tallies end a step's output (pr-board's `= coverage` is its last line): the cap never cuts them.
+  const head = keep.slice(0, max), tallies = keep.slice(max).filter((l) => l.startsWith("= "));
+  return [...head, `… ${keep.length - max - tallies.length} more in the log`, ...tallies];
 }
 
 /** The `gates` step: `pr-board --json` → one `GATE #n <state age @tip> [flags]` line per `land` PR (its newest `gate`
@@ -291,7 +300,9 @@ export function summarize(r) {
   const head = `### ${name} exit=${timedOut ? "TIMEOUT" : code} ${secs}s → ${log}`;
   const body = actLines(name, text, 20, err);
   const tail = failed(r) && err.trim() ? [`stderr (${errLog || "err log"}):`, ...err.trim().split("\n").slice(-3).map((l) => `  ${l}`)] : [];
-  return [head, ...(body.length ? body : name === "tip" ? ["(tip green)"] : []), ...tail].join("\n");
+  // #15021 R25: `(tip green)` only for a tip step that ran; a timeout with both streams empty is unread.
+  const tipNote = failed(r) ? `(tip unread: ${timedOut ? "timed out" : `exit ${code}`} with no output)` : "(tip green)";
+  return [head, ...(body.length ? body : name === "tip" ? [tipNote] : []), ...tail].join("\n");
 }
 
 /** Did a step fail? Exit 1 is "lines to act on" only when the step printed its `= ` verdict line; the gh tip read
@@ -331,6 +342,28 @@ export function run(step, dir, timeoutS, { graceS = KILL_GRACE_S } = {}) {
   });
 }
 
+/** The file status-board reads its landing and draft counts from (its default --dir). */
+export const BOARD_FILE = "scratch/orch/pr-board.json";
+/** #15021 R27: save the `gates` step's `pr-board --json` document as status-board's pr-board.json, so each cycle's
+ *  admit is this cycle's board. Only a document with rows[] is written (a timeout's cut JSON is not). Returns true when written. */
+export function saveBoard(gates, file = path.resolve(ROOT, BOARD_FILE)) {
+  if (!gates || gates.timedOut) return false;
+  try { if (!Array.isArray(JSON.parse(String(gates.text)).rows)) return false; } catch { return false; }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, gates.text);
+  return true;
+}
+
+/** Run the steps in parallel; when both `gates` and `status` run, status starts after gates has saved its board
+ *  (#15021 R27). Results keep the steps' order. `runStep` and `boardFile` are injectable for tests. */
+export async function runAll(steps, dir, timeoutS, { runStep = run, boardFile } = {}) {
+  const chained = steps.some((s) => s.name === "gates") && steps.some((s) => s.name === "status");
+  const jobs = new Map();
+  for (const s of steps) if (!(chained && s.name === "status")) jobs.set(s.name, runStep(s, dir, timeoutS));
+  if (chained) jobs.set("status", jobs.get("gates").then((g) => { saveBoard(g, boardFile); return runStep(steps.find((s) => s.name === "status"), dir, timeoutS); }));
+  return Promise.all(steps.map((s) => jobs.get(s.name)));
+}
+
 /** The saved pages one `--sessions` takes at argv[i]: `--sessions=a,b`, or the value after it plus every following
  *  non-flag argument, each split on commas. Returns { pages, next } (next = the last index consumed); a flag with
  *  no value gives pages [""] so the caller's usage check fires. Pure. */
@@ -349,12 +382,14 @@ export function saveSessions(files, { now = new Date(), outDir = path.resolve(RO
   if (files.some((f) => !f)) { console.error("orch-cycle: bad --save-sessions"); return 2; }
   let pages;
   try { pages = files.map((f) => JSON.parse(fs.readFileSync(f, "utf8"))); } catch (e) { console.error(`orch-cycle: --save-sessions: ${e.message}`); return 2; }
-  const { rows, dup } = mergeSessionPages(pages);
+  const { rows, dup, bad, more } = mergeSessionPages(pages);
+  // #15021 R29: an error object saved as a page is a failed read, not zero sessions: write nothing.
+  if (bad.length) { console.error(`orch-cycle: --save-sessions: ${bad.map((i) => files[i]).join(", ")}: not a list_sessions page (no data[] or sessions[]${pages[bad[0]]?.error ? `; error: ${String(typeof pages[bad[0]].error === "string" ? pages[bad[0]].error : JSON.stringify(pages[bad[0]].error)).slice(0, 120)}` : ""}); nothing saved`); return 3; }
   fs.mkdirSync(outDir, { recursive: true });
   const out = path.join(outDir, `sessions-${now.toISOString().replace(/[:.]/g, "-")}.json`);
-  fs.writeFileSync(out, `${JSON.stringify({ data: rows }, null, 1)}\n`);
+  fs.writeFileSync(out, `${JSON.stringify({ data: rows, ...(more ? { has_more: true } : {}) }, null, 1)}\n`);
   log(`saved ${path.relative(ROOT, out)} (pass it as --sessions)`);
-  log(sessionCounts(rows, { dup, pages: files.length }));
+  log(sessionCounts(rows, { dup, pages: files.length, more }));
   return 0;
 }
 
@@ -409,7 +444,7 @@ export async function main(argv) {
   dir = path.resolve(ROOT, dir);
   fs.mkdirSync(dir, { recursive: true });
   const t0 = Date.now();
-  const results = await Promise.all(steps.map((s) => run(s, dir, timeoutS)));
+  const results = await runAll(steps, dir, timeoutS);
   for (const r of results) console.log(summarize(r));
   if (host === "codex") console.log(codexActions(results).join("\n"));
   if (train) console.log(["### train card", ...trainCard(results)].join("\n"));

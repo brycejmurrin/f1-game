@@ -28,14 +28,18 @@ import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
 import { main as ghPostMain } from "./gh-post.mjs";
 import { withFooter } from "./lib/write-guard.mjs";
 import { api as githubApi } from "./github-api.mjs";
+import { loadAccount } from "./lib/roles.mjs";
 
-const KNOWN_FLAGS = ["--files", "--json", "--help", "--sentinel-block", "--session", "--publish", "--dry-run"];
-const USAGE = "usage: node tools/ci/pr-line.mjs <n>[,<n>…] [<n>…] [--files] [--json] | --sentinel-block <watch.txt> --session <session_…>\n" +
+const KNOWN_FLAGS = ["--files", "--json", "--help", "--sentinel-block", "--session", "--publish", "--dry-run", "--account"];
+const USAGE = "usage: node tools/ci/pr-line.mjs <n>[,<n>…] [<n>…] [--files] [--json] [--account <key>] | --sentinel-block <watch.txt> --session <session_…> [--account <key>]\n" +
   "  <n>        PR numbers, space or comma separated (a leading # is fine); any state: draft, ready, merged, closed\n" +
   "  --files    also list each PR's changed files (`+adds -dels path`, first 100)\n" +
   "  --json     json keys: { prs: [{ number, head, sha, ref, state, draft, merged, mergedAt, mergeCommit, mergeable, labels, title, watched?, files? }], sentinel?, errors }\n" +
   "  an open PR's line ends watched=sentinel@<sha8> | watched=NONE | watched=? (the newest ```sentinel block on #1780)\n" +
   "  --sentinel-block  print the ```sentinel block for the sentinel's watch file (`#<n> <sha8>` per line), to post on #1780\n" +
+  "  --account  <fleet-roles account>: with --sentinel-block, write it as the block's `account:` line; on a read, skip a\n" +
+  "             block naming another account (default: APEX_ACCOUNT, else the account APEX_ORCH_ENV is in, else no filter)\n" +
+  "  a missing --sentinel-block watch file is exit 2 with nothing printed or published (an empty list is an empty file)\n" +
   "  --publish  with --sentinel-block: PATCH this --session's own block on #1780 (D-089 C4), or post one through gh-post when it has none; add --dry-run to only print it\n" +
   "exit: 0 ok, 2 usage, 3 a PR could not be read";
 
@@ -93,12 +97,13 @@ export function watchEntries(text) {
 }
 
 /** The ```sentinel block the sentinel posts on #1780 after each (un)subscribe. Pure. */
-export function sentinelBlock(entries, { session, at }) {
+export function sentinelBlock(entries, { session, at, account = "" }) {
   const watch = entries.map(([n, sha]) => `#${n}@${sha}`).join(" ") || "none";
-  return `${FENCE}sentinel\nsession: ${session}\nat: ${at}\nwatch: ${watch}\n${FENCE}`;
+  return `${FENCE}sentinel\nsession: ${session}\n${account ? `account: ${account}\n` : ""}at: ${at}\nwatch: ${watch}\n${FENCE}`;
 }
 
-/** A comment body's ```sentinel block → { session, at, watch: Map<n, sha8> } | null (no block, or no watch: line). Pure. */
+/** A comment body's ```sentinel block → { session, at, account, watch: Map<n, sha8> } | null (no block, or no watch:
+ *  line); `account` is null on a block that names none. Pure. */
 export function parseSentinelBlock(body) {
   const b = String(body || "").match(/```sentinel[^\n]*\n([\s\S]*?)```/);
   if (!b) return null;
@@ -106,24 +111,38 @@ export function parseSentinelBlock(body) {
   const w = field("watch");
   if (w === null) return null;
   const watch = new Map(w === "none" ? [] : watchEntries(w.split(/\s+/).join("\n")));
-  return { session: field("session") || "?", at: field("at") || "?", watch };
+  return { session: field("session") || "?", at: field("at") || "?", account: field("account") || null, watch };
 }
 
-/** The newest trusted block among Board comments (ascending id order, as GitHub returns them). Pure. */
-export function newestSentinel(comments) {
+/** The newest trusted block among Board comments (ascending id order, as GitHub returns them). `account` (#15012
+ *  R40): each Claude account runs its own sentinel, and the other account's newer block lists none of this one's PRs
+ *  (a false `watched=NONE`), so a block that names a different `account:` is skipped; a block that names none (a seat
+ *  launched before the line existed) still counts. Pure. */
+export function newestSentinel(comments, { account = "" } = {}) {
   for (let i = comments.length - 1; i >= 0; i--) {
     const c = comments[i], login = c?.user?.login;
     // Stricter than roles.mjs trustedAuthor (a missing login = the caller's own file): these comments come off the
     // live API, which sends `ghost` for a deleted user, so a null user is a hand-built payload and is skipped (#13120 m2).
     if (!BOARD_LOGINS.includes(login)) continue;
     const s = parseSentinelBlock(c?.body);
+    if (s && account && s.account && s.account !== account) continue;
     if (s) return s;
   }
   return null;
 }
 
+/** The account whose ```sentinel blocks a read takes (#15012 R40): `--account`, else the one the environment NAMES
+ *  (APEX_ACCOUNT, or APEX_ORCH_ENV: an orchestrator's own id). "" (no filter) when only the file's default would
+ *  apply: a worker's environment names no account, and guessing the default would hide the other account's sentinel
+ *  from it. Throws on an account fleet-roles.json does not hold. */
+export function readerAccount(account = "", env = process.env) {
+  let a;
+  try { a = loadAccount(undefined, { account, env }); } catch (e) { if (account || env.APEX_ACCOUNT) throw e; return ""; }
+  return a.why === "default" || a.why === "flat" ? "" : a.key || "";
+}
+
 /** The published watch list: the Board's comment count, then its last page and one page before it. Never throws. */
-export function fetchSentinel(request = api) {
+export function fetchSentinel(request = api, { account = "" } = {}) {
   const issue = request(`issues/${BOARD_ISSUE}`);
   const count = issue?.json?.comments;
   if (issue?.error || !Number.isSafeInteger(count)) return { error: `#${BOARD_ISSUE}: ${issue?.error || "no comment count"}` };
@@ -131,10 +150,10 @@ export function fetchSentinel(request = api) {
   for (const page of [last, last - 1].filter((p) => p >= 1)) {
     const r = request(`issues/${BOARD_ISSUE}/comments?per_page=100&page=${page}`);
     if (r?.error || !Array.isArray(r?.json)) return { error: `#${BOARD_ISSUE} comments page ${page}: ${r?.error || "no list"}` };
-    const s = newestSentinel(r.json);
+    const s = newestSentinel(r.json, { account });
     if (s) return { sentinel: s };
   }
-  return { error: `no \`\`\`sentinel block in the newest 200 comments of #${BOARD_ISSUE}` };
+  return { error: `no \`\`\`sentinel block${account ? ` of account ${account}` : ""} in the newest 200 comments of #${BOARD_ISSUE}` };
 }
 
 /** `sentinel@<sha8>` | `NONE` (a list without the PR) | `?` (no list read). Pure. */
@@ -172,8 +191,15 @@ function blockMain(F, { log, read, now, post, request, patch }) {
   const file = F.flag("--sentinel-block"), session = F.flag("--session");
   if (!file || !/^(?:session|cse)_[A-Za-z0-9]{6,}$/.test(session || "")) { log(`--sentinel-block needs a watch file and --session <session_…>\n${USAGE}`); return 2; }
   let text;
-  try { text = read(file); } catch (e) { text = e.code === "ENOENT" ? "" : null; if (text === null) { log(`${file}: ${e.message}`); return 2; } }
-  const block = sentinelBlock(watchEntries(text), { session, at: now().toISOString().slice(0, 16) + "Z" });
+  // #15012 R38: a missing watch file is not an empty list. HOW 1 creates it (`touch`), so its absence means a wrong
+  // path or a fresh container, and publishing `watch: none` at exit 0 told every reader the seat watches nothing.
+  try { text = read(file); } catch (e) {
+    log(e.code === "ENOENT" ? `${file}: no such watch file, nothing printed or published (an empty list is an EMPTY file: mkdir -p scratch/sentinel && touch scratch/sentinel/watch.txt)` : `${file}: ${e.message}`);
+    return 2;
+  }
+  const account = F.flag("--account") || "";
+  if (account && !/^[a-z0-9][a-z0-9-]*$/i.test(account)) { log(`--account wants a fleet-roles account key (got ${account})\n${USAGE}`); return 2; }
+  const block = sentinelBlock(watchEntries(text), { session, at: now().toISOString().slice(0, 16) + "Z", account });
   if (!F.has("--publish")) { log(block); return 0; }
   // --publish PATCHes this seat's existing block (D-089 C4: 390 sentinel blocks were 82% of #1780 in 48 h, #13344);
   // only a seat with no comment yet posts one.
@@ -193,13 +219,15 @@ function blockMain(F, { log, read, now, post, request, patch }) {
     { stdin: () => block, log, ...(post ? { post } : {}) });
 }
 
-export function main(argv, { log = console.log, request = api, read = (f) => readFileSync(f, "utf8"), now = () => new Date(), post = null, patch = null } = {}) {
+export function main(argv, { log = console.log, request = api, read = (f) => readFileSync(f, "utf8"), now = () => new Date(), post = null, patch = null, env = process.env } = {}) {
   let F;
   try { F = makeFlags(argv, KNOWN_FLAGS); } catch (e) { if (!(e instanceof CliArgError)) throw e; log(`${e.message}\n${USAGE}`); return 2; }
   if (F.has("--help")) { log(USAGE); return 0; }
   if (F.has("--sentinel-block")) return blockMain(F, { log, read, now, post, request, patch });
   for (const f of ["--session", "--publish", "--dry-run"]) if (F.has(f)) { log(`${f} needs --sentinel-block\n${USAGE}`); return 2; }
-  const nums = prNumbers(positionals(argv, ["--session"]));
+  let account;
+  try { account = readerAccount(F.flag("--account") || "", env); } catch (e) { log(`${e.message}\n${USAGE}`); return 2; }
+  const nums = prNumbers(positionals(argv, ["--session", "--account"]));
   if (!nums || !nums.length) { log(`${nums ? "no PR number given" : "a PR number is digits (9444, #9444 or 9444,9428)"}\n${USAGE}`); return 2; }
   const prs = [], errors = [], text = [];
   let board = null; // read once, on the first open PR: a merged or closed PR needs no watch
@@ -208,7 +236,7 @@ export function main(argv, { log = console.log, request = api, read = (f) => rea
     if (r.error) { errors.push(r.error); text.push(`PR #${n} unreadable — ${r.error}`); continue; }
     const row = prRow(r.pr);
     if (row.state === "ready" || row.state === "draft") {
-      board ||= fetchSentinel(request);
+      board ||= fetchSentinel(request, { account });
       row.watched = watchState(n, board.sentinel);
       text.push(withWatch(line(r.pr), row.watched));
     } else text.push(line(r.pr));

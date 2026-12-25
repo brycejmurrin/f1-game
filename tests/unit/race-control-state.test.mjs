@@ -144,7 +144,7 @@ test("a flag that lowers naturally to green ends the episode: age and peak zero"
   assert.equal(rc.info().level, 3, "ten hazards raise the safety car");
   run(50);                                         // past SC_HOLD (45 s), short of SC_MAX (90 s)
   pic = { total: 0, redTotal: 0, sectors: [0, 0, 0], worst: { count: 0, sector: -1, frac: 0 } };
-  run(1);
+  run(16);                                         // the call, then the 15 s end lead (#14989 R1)
   assert.equal(rc.info().level, 0, "the hazard cleared: GREEN");
   assert.deepEqual([rc.snapshot().flagAgeT, rc.snapshot().flagPeak], [0, 0], "the episode's age and peak reset");
   pic = { total: 3, redTotal: 3, sectors: [0, 3, 0], worst: { count: 3, sector: 1, frac: 0.4 } };

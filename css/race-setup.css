@@ -838,6 +838,19 @@
   }
 }
 
+/* SO CLOSE (#15054, js/ui/so-close.js): up to three near-missed medals above the Time Trial picker's circuit still.
+   Always one row, because the phone card's hero section clips instead of scrolling; a long label wraps inside its chip.
+   A tall sheet has no width for three, and stacked they took most of the circuit still, so there the row swipes sideways. The chips keep the picker's own tap floor (css/select.css). */
+#so-close { flex: none; display: flex; align-items: center; gap: calc(var(--gap) * 0.7); margin-block-end: calc(var(--gap) * 0.5); min-width: 0; }
+#so-close[hidden] { display: none; }
+#so-close > h3 { margin: 0; flex: none; }
+#so-close > .sel-chip { flex: 0 1 auto; min-width: 0; text-wrap: balance; }
+#sel-inner[data-shape="tall"] #so-close { overflow-x: auto; overscroll-behavior-x: contain; touch-action: manipulation; padding-block: calc(var(--gap) * 0.35); scroll-padding-inline: var(--gap); }
+#sel-inner[data-shape="tall"] #so-close > .sel-chip { flex: none; }
+/* The short room (Safari's 852x283 tab, css/select.css sel-room) holds one row of taps, and CIRCUIT DETAIL has it. */
+@container sel-room (max-height: 120px) {
+  #sel-inner[data-density="compact"]:not([data-shape="tall"]) #so-close { display: none; }
+}
 /* ---------- THE TOUCH TYPE FLOOR ----------------------------------------
    css/tokens.css says --label is "the smallest type this UI has" and sets it
    to 13px on touch. These are the menu classes that sat under it on a phone —
