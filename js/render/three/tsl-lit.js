@@ -453,7 +453,7 @@
       syncWetSegs(frame);
       U.rain.value = frame.rain != null ? frame.rain : 0;
       U.time.value = frame.time != null ? frame.time : 0;
-      if (_crowd && frame.crowdExcite != null) setCrowdExcite(frame.crowdExcite);   // CROWD LIFE (only once a crowd material exists)
+      if (_crowd && frame.crowdExcite != null) setCrowdExcite(frame.crowdExcite);   // CROWD LIFE (only once an instanced or crowd material exists)
       {
         const wd = k("windDir") * (Math.PI / 180);
         U.wind.value.set(Math.cos(wd), Math.sin(wd), k("windSpeed"));
@@ -2977,7 +2977,7 @@
     // as acdf1fed; the TLX gate passes on a blank readback, so no probe saw it).
     // Same standing rule as the fragment anchors at the top of sharedFragment;
     // tests/unit/tlx-shader-trims.test.mjs pins the order in the built shader.
-    const vertexMotionNode = () => Fn(() => {
+    const vertexMotionNode = (crowdBox) => Fn(() => {
       const p = vec3(positionLocal).toVar();               // anchor
       const nL = vec3(normalLocal).toVar();                // anchor (see above)
       const matA = attribute("mat", "float");
@@ -3007,13 +3007,19 @@
         const flutter = sin(flPh).mul(spd.mul(0.05)).mul(w);          // scalar, along the normal
         off.assign(nL.mul(flutter).add(sway));
       });
+      // PLAIN CROWD BOXES (stands.js CROWD_BOX: FABRIC + 0.4), instanced program only: they hop while frame.crowdExcite
+      // is up, still at 0. Phase = the seat's own tint (one value per box, so it never shears) + a slow ripple.
+      if (crowdBox) If(mid.equal(7.0).and(mfr.greaterThan(0.37)), () => {
+        const ph = dot(attribute("instanceTint", "vec3"), vec3(37.0, 59.0, 83.0)).add(p.x.mul(0.08)).add(p.z.mul(0.06));
+        off.y.assign(abs(sin(U.time.mul(7.0).add(ph))).mul(0.35).mul(crowdUniforms().excite));
+      });
       return p.add(off);
     })();
 
     /* CROWD LIFE (EXTREME crowd3d; js/track/scenery/detail.js crowdFigure): a variant positionNode that only the
      * seated-figure batches draw with (tlx.js drawInstanced, batch.crowd; the attribute-instanced path only). Every
-     * other program, and the whole world below EXTREME, keeps vertexMotionNode above byte for byte: this graph and
-     * its uniform are built on the first crowd material, never before. The figure's FABRIC vertices carry
+     * other program keeps vertexMotionNode above: this graph is built on the first crowd material, never before; its
+     * uniform on the first instanced one (the plain boxes' hop reads it too). The figure's FABRIC vertices carry
      * TrackDetail.crowdMat's code in the id's fraction (0.02 + 0.06 x part, + 0.2 when the figure faces canonical -x):
      * part 0 = legs (seated, still), 1 = torso / head, 2 = arms. The motion is in the figure's canonical space and
      * goes to the world through the instance's own axes (iM0..2, scale included), so it bobs, leans to the track and
@@ -3064,7 +3070,7 @@
       });
       return p.add(off);
     })();
-    let _crowdPos = null;
+    let _crowdPos = null, _instPos = null;
 
     /* material factory
      * makeMaterial(opts) -> THREE.MeshBasicNodeMaterial with the full lit
@@ -3221,7 +3227,8 @@
       m.outputNode = packed.out;
       const crowd = !!o.crowd && !!o.instanced && !o.chunked;   // CROWD LIFE: the seated-figure batches only
       m.positionNode = crowd ? (_crowdPos || (_crowdPos = crowdMotionNode()))
-        : (_sharedPos || (_sharedPos = vertexMotionNode()));
+        : (o.instanced && !o.chunked) ? (_instPos || (_instPos = vertexMotionNode(true)))   // + the plain crowd boxes' hop
+          : (_sharedPos || (_sharedPos = vertexMotionNode(false)));
       pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (CLOUD_HI ? "+cloud" : "") + (SHADOW_UHD ? "+uhd" : "") + (WET_HI ? "+wet" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : ""));
       // Born on the program the pass already wants. setSsrMrt() only walks
       // materials that exist when it runs; one created mid-frame used to

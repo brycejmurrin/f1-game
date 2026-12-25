@@ -8,9 +8,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import * as THREE from "../../vendor/three-0.187.0/three.webgpu.min.js";
+const { buildContext } = createRequire(import.meta.url)("../../tools/lib/track-build-vm.cjs");
 const read = (rel) => fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 installThreeGlobals();
 globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
@@ -99,7 +101,7 @@ test("the crowd program: its own key, the FABRIC branch, the instance axes and a
   // Its vertex stage is the crowd node, not the shared flag / foliage motion every other program takes.
   const off = h.lit.makeMaterial({ instanced: true });
   assert.notEqual(m.positionNode, off.positionNode);
-  assert.equal(h.lit.makeMaterial({}).positionNode, off.positionNode);
+  assert.equal(h.lit.makeMaterial({}).positionNode, h.lit.makeMaterial({ chunked: true }).positionNode);
   // The crowd Fn (the one reading the instance axes) has TWO gates: the FABRIC id with a crowd code in its fraction,
   // then (#7943 m1) the part inside it: seated legs (part 0) never move, so only torso / head and arms run the maths.
   const crowdFns = h.fns.filter((f) => f.attrs.has("iM0"));
@@ -116,6 +118,37 @@ test("the crowd program: its own key, the FABRIC branch, the instance axes and a
   h.lit.setCrowdExcite(3); h.lit.setCrowdExcite(-1); h.lit.setCrowdExcite(0.4);   // no throw; clamps
   h.lit.updateFrame({ time: 1, crowdExcite: 0.7 });
   h.dispose();
+});
+
+test("plain crowd boxes: only the instanced program hops them, on their own code, by frame.crowdExcite", async () => {
+  const h = await harness();
+  const n0 = h.fns.length;
+  const plain = h.lit.makeMaterial({}); h.shaders(plain);
+  const n1 = h.fns.length;
+  const inst = h.lit.makeMaterial({ instanced: true }), s = h.shaders(inst);
+  assert.notEqual(inst.positionNode, plain.positionNode);
+  assert.equal(h.lit.makeMaterial({ instanced: true, finishX: true }).positionNode, inst.positionNode, "one instanced vertex node");
+  // The gate the instanced vertex Fn adds, found by what it opens for: 7.4 (stands.js CROWD_BOX).
+  const opens = (from, to) => h.fns.slice(from, to).flatMap((f) => f.gates).filter((g) => {
+    try { return gateAt(g, 7.4) === 1 && gateAt(g, 7) === 0 && gateAt(g, 0) === 0; } catch { return false; }
+  });
+  assert.equal(new Set(opens(n0, n1).map((g) => g.id)).size, 0, "the plain program has no crowd-box gate");
+  const box = opens(n1);
+  assert.ok(box.length >= 1, "the instanced program has it");
+  for (const v of [7, 7.08, 7.34, 6.4, 8.4, 15.4]) assert.equal(gateAt(box[0], v), 0, `id ${v} stays put`);
+  assert.ok(h.fns.slice(n1).some((f) => f.attrs.has("instanceTint") && f.gates.includes(box[0])), "one phase per box: its instance tint");
+  assert.equal(s.key, "tlx-lit-instanced");
+  h.lit.updateFrame({ time: 1, crowdExcite: 0.7 });
+  h.dispose();
+});
+
+test("a build with the plain crowd ships its instanced boxes on the hop code, FABRIC to every backend", () => {
+  let boxes = 0;
+  const mesh = () => ({ verts: 0, idxCount: 0 });
+  const env = buildContext({ instrument: false, glx: { createMesh: mesh, createChunkedMesh: mesh,
+    createInstancedBatch: (g, m) => { if (Math.abs(g.mat[0] - 7.4) < 1e-6 && Math.floor(g.mat[0] + 0.5) === 7) boxes += m.length / 16; return {}; } } });
+  env.Tracks.build(env.Tracks.LIST.find((d) => d.id === "monza"), { night: false });
+  assert.ok(boxes > 1000, `${boxes} boxes at monza`);
 });
 
 test("crowdMat: the fraction decodes to its part and facing exactly as the vertex stage reads it", () => {
