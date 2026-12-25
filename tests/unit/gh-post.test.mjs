@@ -255,5 +255,6 @@ test("#15023 R44: the parent-alias rule has one home (fleet SKILL.md §Report li
     assert.ok(!page(f).includes("never the parent alias"), `${f} restates the ban without its condition`);
   }
   const core = page("SKILL.md").split("## Report lines")[1].split("\n## ")[0];
-  assert.match(core, /parent\s+alias is the route only when it prints `= brief no-orchestrator`/);
+  const rule = core.replace(/\s+/g, " ").split(/(?<=\.) /).filter((x) => x.toLowerCase().indexOf("parent alias") >= 0);
+  assert.deepEqual(rule, ["The parent alias is the route only when it prints `= brief no-orchestrator` (no block names one); never when it resolves a session, since the launcher may have rotated or been archived."]);
 });
