@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import path from 'node:path';
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 const root = path.resolve(new URL('../..', import.meta.url).pathname);
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const copy = (v) => JSON.parse(JSON.stringify(v));
@@ -139,4 +140,77 @@ test('old saves read the same identity: a held null logo stays none, a save with
   assert.equal(C.identityValue('customTeam', 'GP TEAM'), 'GP TEAM', 'keys with no empty value still fall back on null');
   const legacy = copy(held); delete legacy.myTeamIdentity; store.set('career.myteam.0', legacy); C.load(); C.engage(true);
   assert.equal(C.identityValue('customLogo', null), LOGO, 'a save that never held an identity adopts the GP logo once');
+});
+
+// #14942: a new MY TEAM career freezes a concrete identity, slot cards never
+// borrow another slot's live LIST name, and EDIT MY TEAM reads/writes career.driver.
+test('#14942 a new MY TEAM career stores a concrete identity that a later GP edit cannot mutate', () => {
+  const { C, store, Teams } = careerHarness();
+  C.start({ flavour: 'myteam', slot: 0, seed: 11, name: 'Ada Lovelace', code: 'ADA', num: 44 });
+  const captured = C.data().myTeamIdentity && C.data().myTeamIdentity.customTeam;
+  assert.ok(captured && captured.name, 'start stores a concrete customTeam, not null');
+  assert.equal(captured.name, Teams.DEFAULT_CUSTOM.name);
+  C.engage(true);
+  store.set('customTeam', { id: 'custom', name: 'GP RENAMED', short: 'GPR', color: [1, 0, 0], color2: [0, 0, 1],
+    drivers: [{ name: 'You', code: 'YOU', num: 1 }] });
+  assert.equal(C.identityValue('customTeam', store.get('customTeam')).name, captured.name,
+    'a later global team edit does not rename the career');
+});
+test('#14942 a null-identity MY TEAM slot card never shows another slot\'s live team name', () => {
+  const { C, store, Teams } = careerHarness();
+  C.start({ flavour: 'myteam', slot: 0, seed: 12 });
+  const held = Object.assign(copy(C.data()), {
+    myTeamIdentity: { customTeam: null, customLogo: null, 'livery.custom.custom': null, 'livery.custom': null },
+  });
+  store.set('career.myteam.0', held);
+  C.load();
+  C.start({ flavour: 'myteam', slot: 1, seed: 13 });
+  C.engage(true);
+  C.setIdentityValue('customTeam', { id: 'custom', name: 'SLOT TWO', short: 'TWO', color: [0, 1, 0], color2: [0, 0, 1],
+    drivers: [{ name: 'You', code: 'YOU', num: 7 }] });
+  const live = Teams.LIST.find((t) => t.id === 'custom');
+  live.name = 'SLOT TWO';
+  const cards = C.slots('myteam');
+  const slot0 = cards.find((s) => s.i === 0);
+  const slot1 = cards.find((s) => s.i === 1);
+  assert.equal(slot1.teamName, 'SLOT TWO');
+  assert.notEqual(slot0.teamName, 'SLOT TWO', 'null-identity card does not borrow the live LIST name');
+  assert.equal(slot0.teamName, Teams.DEFAULT_CUSTOM.name);
+});
+test('#14942 EDIT MY TEAM in a career shows career.driver and a save reaches driverOverride', () => {
+  const { C, store, ctx } = careerHarness();
+  store.set('customTeam', { id: 'custom', name: 'My Team', short: 'YOU', color: [0.13, 0.79, 0.85], color2: [0.96, 0.86, 0],
+    drivers: [{ name: 'Your Name', code: 'YOU', num: 99 }] });
+  C.start({ flavour: 'myteam', slot: 0, seed: 14, name: 'Ada Lovelace', code: 'ADA', num: 44 });
+  C.engage(true);
+  assert.equal(C.data().driver.num, 44);
+  assert.equal(C.driverOverride('custom', 0).num, 44);
+
+  const dom = makeDom({ tagFor: (id) => (/^cz-(name|short|color|color2|driver|code|num)$/.test(id) ? 'input' : 'div') });
+  ctx.document = dom.document;
+  ctx.CustomTeam = undefined;
+  vm.runInContext(read('js/career/custom-team.js').replace(/^const\b/gm, 'var'), ctx, { filename: absSrc('js/career/custom-team.js') });
+  const $ = (id) => dom.byId(id);
+  const els = { customize: { hidden: true } };
+  const ct = vm.runInContext('CustomTeam', ctx).create({
+    $, store, Teams: vm.runInContext('Teams', ctx), DEFAULT_CUSTOM: vm.runInContext('Teams.DEFAULT_CUSTOM', ctx),
+    hexToRgb: () => [1, 0, 0], rgbToHex: () => '#ff0000',
+    invalidateDecalTextures() {}, invalidateCustomMeshCaches() {}, spMeshBust() {},
+    getLivDraftOverride: () => null, setLivDraftOverride() {}, getSoundOn: () => false,
+    GameAudio: { uiTick() {}, uiSelect() {} },
+    getEls: () => els, getTeamIdx: () => 0, setTeamIdx() {}, getDriverIdx: () => 0,
+    setDriverIdx() {}, buildSelect() {}, buildSetup() {}, isCarsetupVisible: () => false,
+  });
+  ct.init();
+  ct.openCustomize();
+  assert.equal($('cz-driver').value, 'Ada Lovelace');
+  assert.equal($('cz-code').value, 'ADA');
+  assert.equal(String($('cz-num').value), '44');
+  $('cz-driver').value = 'Grace Hopper';
+  $('cz-code').value = 'GRA';
+  $('cz-num').value = '7';
+  $('cz-save').onclick();
+  assert.equal(C.driverOverride('custom', 0).name, 'Grace Hopper');
+  assert.equal(C.driverOverride('custom', 0).code, 'GRA');
+  assert.equal(C.driverOverride('custom', 0).num, 7);
 });

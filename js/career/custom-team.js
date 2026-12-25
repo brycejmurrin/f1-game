@@ -312,15 +312,21 @@ const CustomTeam = (function () {
       spMeshBust();
     }
 
+    function careerDriver() {
+      if (typeof Career === "undefined" || !Career.inCareer || !Career.inCareer()) return null;
+      const c = Career.data && Career.data();
+      return c && c.flavour === "myteam" && c.driver ? c.driver : null;
+    }
     function openCustomize() {
       const ct = loadCustomTeam();
       $("cz-name").value = ct.name;
       $("cz-short").value = ct.short;
       $("cz-color").value = rgbToHex(ct.color);
       $("cz-color2").value = rgbToHex(ct.color2);
-      $("cz-driver").value = ct.drivers[0].name;
-      $("cz-code").value = ct.drivers[0].code;
-      $("cz-num").value = ct.drivers[0].num;
+      const d0 = careerDriver() || ct.drivers[0];
+      $("cz-driver").value = d0.name;
+      $("cz-code").value = d0.code;
+      $("cz-num").value = d0.num;
       const liv = ct.livery || {};
       CZ_LIV_FIELDS.forEach(([domId, key]) => czSetLivField(domId, liv[key] || null));
       czSetFinish(liv.finish);
@@ -374,6 +380,13 @@ const CustomTeam = (function () {
           }, ...prev.drivers.slice(1)],
         });
         if (!keptIdentity("customTeam", ct)) return;
+        const raced = careerDriver();
+        if (raced && typeof Career.setDriver === "function") {
+          if (Career.setDriver({ name: ct.drivers[0].name, code: ct.drivers[0].code, num: ct.drivers[0].num }) === false) {
+            if (announce) announce("TEAM NOT SAVED", 3, "info");
+            return;
+          }
+        }
         if (!viaCareer) syncCustomTeam();   // the career path synced already (#9463)
         // Inside a career the CONTRACT picks the car: saving the design must
         // not swap a driver career's seat for MY TEAM (the contracted car

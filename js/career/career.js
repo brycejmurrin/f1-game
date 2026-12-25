@@ -407,6 +407,12 @@ function clear() {
   return lastSave;
 }
 
+function slotTeamName(c, f, team) {
+  const ident = c.myTeamIdentity && c.myTeamIdentity.customTeam;
+  if (ident && ident.name) return ident.name;
+  if (f === "myteam") return (Teams.DEFAULT_CUSTOM && Teams.DEFAULT_CUSTOM.name) || "My Team";
+  return team ? team.name : (c.team == null ? "" : String(c.team));
+}
 function slotInfo(c, f, i) {
   const blocked = blockedSlot(f, i);
   if (blocked === "damaged") return { flavour: f, i, used: true, unsupported: true, damaged: true,
@@ -423,7 +429,7 @@ function slotInfo(c, f, i) {
     live: f === slotFlavour && i === slotIdx,
     round: c.season.round, rounds: calendarOf(c).length,
     pendingOffers: !!c.offers?.length,
-    team: c.team, teamName: c.myTeamIdentity && c.myTeamIdentity.customTeam ? c.myTeamIdentity.customTeam.name : team ? team.name : (c.team == null ? "" : String(c.team)),
+    team: c.team, teamName: slotTeamName(c, f, team),
     code: c.driver ? c.driver.code : "", name: c.driver ? c.driver.name : "",
     money: c.money, rep: c.rep,
     ended: c.ended?.reason,
@@ -882,6 +888,14 @@ function seatDriver(teamId, seatIdx, fallback) {
   if (career.flavour === "driver" && teamId === career.team && seatIdx === career.seat)
     return career.driver;
   return career.seats[seasonDriverId(teamId, seatIdx)] || fallback;
+}
+function setDriver(fields) {
+  if (!inCareer() || !career || career.flavour !== "myteam" || blocked() || stale()) return false;
+  const src = fields && typeof fields === "object" ? fields : {};
+  const name = (typeof src.name === "string" && src.name ? src.name : career.driver.name).slice(0, 22);
+  const code = String(src.code || career.driver.code || "YOU").toUpperCase().slice(0, 3);
+  const num = clamp((src.num | 0) || career.driver.num || 99, 1, 99);
+  return commit(() => { career.driver = { name, code, num }; });
 }
 function driverOverride(teamId, seatIdx) {
   if (!inCareer()) return null;
@@ -2150,7 +2164,7 @@ return {
   FACILITY_MAX, FACILITY_DISCOUNT, FACILITY_DISCOUNT_MAX, facility, facilityCost, facilityDiscount,
   upgradeFacility, SPONSOR_KINDS,
   renewHire, hireDriver, hirePending, HIRE_MIN,
-  salaryFor, expectedFinish, tierFinish, driverOverride, devFor,
+  salaryFor, expectedFinish, tierFinish, driverOverride, setDriver, devFor,
   AMBITION, ambition, ambitionOf, setAmbition, goalValueFor,
   GOAL_KINDS, GOAL_ORDER, goalLabel, goalNow, goalOnTrack, goalTypeFor,
   era, eraSeasonsLeft, seasonsElapsed, applyRegs,

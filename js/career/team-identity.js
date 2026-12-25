@@ -26,6 +26,12 @@ const CareerTeamIdentity = (() => {
     for (const key of KEYS) { const v = value(key, raw && raw[key]); if (v !== undefined) out[key] = v; }
     return out;
   }
-  function capture(store) { const raw = {}; for (const key of KEYS) raw[key] = store.get(key, null); return sanitize(raw); }
+  function capture(store) {
+    const raw = {};
+    for (const key of KEYS) raw[key] = store.get(key, null);
+    if (raw.customTeam == null && typeof Teams !== "undefined" && Teams.DEFAULT_CUSTOM)
+      raw.customTeam = Teams.DEFAULT_CUSTOM;
+    return sanitize(raw);
+  }
   return Object.freeze({ value, sanitize, capture });
 })();
