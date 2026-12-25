@@ -457,7 +457,7 @@ test("REMEMBER LAST RACE SETUP: FULL is a rung, so it maps to the new circuit's 
   // Pure halves: a rung at or past a shorter FULL is that FULL; junk is dropped.
   const RS = RaceSettingsPure();
   assert.deepEqual(JSON.parse(JSON.stringify(RS.draftFor({ laps: "25", weather: "rain" }, 20))), { laps: 20, weather: "rain" });
-  assert.equal(RS.draftFor({ laps: "7", weather: "snow", tod: "noon", mixed: "yes" }, 50), null);
+  assert.equal(RS.draftFor({ laps: "7", weather: "sleet", tod: "noon", mixed: "yes" }, 50), null);
   assert.equal(RS.draftFor([1, 2], 50), null);
   assert.equal(RS.draftOf(79, 79, "dry", "day", false).laps, "FULL");
 });
