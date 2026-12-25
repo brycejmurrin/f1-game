@@ -1093,6 +1093,14 @@ test("phone UI SIZE floor via sizeRow is 50 (#5452 / UI_PHONE_MIN)", () => {
   assert.equal(sizeRow("uiScale", 40, lim, null, 0, false).min, 40, "desktop keeps the 40 % lim");
 });
 
+test("roomy-desktop UI SIZE label is a whole percent one step from base 115 (#14955)", () => {
+  const { sizeRow } = loadUiScale();
+  const lim = { min: 40, max: 200, step: 0.25 };
+  const row = sizeRow("uiScale", 115.25, lim, null, 0, false, 115);
+  assert.equal(row.label, "100%", "one 0.25 step above the 115 default reads a whole percent, not 100.22%");
+  assert.match(row.label, /^\d+%$/, "no fractional percent in the label");
+});
+
 function loadLayoutPresets() {
   // Minimal owners so LayoutPresets.PRESETS / apply() resolve against the real registries.
   const dom = makeDom();
