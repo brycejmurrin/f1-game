@@ -246,7 +246,7 @@ function create(G, deps) {
   }
   function runStep(step) {
     if (step.id === "daily" && d.openTimeTrial) { d.openTimeTrial(true); return; }
-    const text = "My first Apex 26 lap: " + fmtLap(result && result.lap) + (result && result.medal ? " (" + MEDAL_LABEL[result.medal] + ")" : "");
+    const text = "My first Apex 26 lap: " + fmtLap(result && result.lap) + (result && result.medal ? " (" + MEDAL_LABEL[result.medal] + ")" : "") + "\nPlay Apex 26: " + Native.shareBase();
     try {
       if (typeof navigator !== "undefined" && navigator.share) navigator.share({ text }).catch(() => {});
       else if (typeof navigator !== "undefined" && navigator.clipboard) navigator.clipboard.writeText(text).then(() => G.announce && G.announce("LAP COPIED", 2, "info"), () => {});

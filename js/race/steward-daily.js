@@ -69,7 +69,7 @@ const StewardDaily = (function () {
   /** "APEX STEWARD #NN · BRAKING AT MONZA · ★★☆" — spoiler-free: no times, the best stars of the day. */
   function shareText(store, day = dayKey()) {
     const p = plan(day), t = today(store, day);
-    return "APEX STEWARD #" + p.n + " · " + p.label + " · " + starLine(t.best);
+    return "APEX STEWARD #" + p.n + " · " + p.label + " · " + starLine(t.best) + "\nPlay Apex 26: " + Native.shareBase();
   }
 
   /** The launcher: host is the G façade (DailyChallenge game(): store, drills(), daily, announce(), openTimeTrialPicker()).
