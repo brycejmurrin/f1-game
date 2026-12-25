@@ -1070,13 +1070,19 @@ test("worker card: the SHARED list matches protect-files.py and names owned-regi
 // #15017: three hunt-verified agent-card recipes returned partial or wrong data as written.
 test("#15017: pr-reviewer, session-reader and deploy-research card recipes match CI and retro-stats", () => {
   const jqFive = /jq '\{selected, overflow, oversize, spill, overBudgetRun\}'/;
-  assert.match(read(".claude/agents/pr-reviewer.md"), jqFive);
-  assert.match(read(".cursor/agents/pr-reviewer.md"), jqFive);
   const sr = read(".claude/agents/session-reader.md");
-  assert.doesNotMatch(sr, /store add[^]*oldest first/i);
-  assert.match(sr, /newest first \(the order[\s\S]*`before_id` returns them\)/);
   const deploy = read(".claude/agents/deploy-research.md");
-  assert.match(deploy, /\/runs\/<id>\/jobs\?per_page=100/);
-  assert.match(deploy, /page=2/);
-  assert.match(deploy, /Empty output means no job started/);
+  const rows = [
+    [".claude/agents/pr-reviewer.md", jqFive],
+    [".cursor/agents/pr-reviewer.md", jqFive],
+    [".claude/agents/session-reader.md", /newest first \(the order[\s\S]*`before_id` returns them\)/, sr],
+    [".claude/agents/deploy-research.md", /\/runs\/<id>\/jobs\?per_page=100/, deploy],
+    [".claude/agents/deploy-research.md", /page=2/, deploy],
+    [".claude/agents/deploy-research.md", /Empty output means no job started/, deploy],
+  ];
+  const misses = rows.filter(([card, re, text]) => !re.test(text ?? read(card)));
+  if (/store add[^]*oldest first/i.test(sr)) {
+    misses.push(".claude/agents/session-reader.md: store add must not say oldest first");
+  }
+  assert.deepEqual(misses, []);
 });
