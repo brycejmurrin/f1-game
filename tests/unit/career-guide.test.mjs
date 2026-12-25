@@ -30,10 +30,11 @@ const src = (p) => read(p).replace(/^const\b/gm, "var");
 
 // The fingerprints of the guide (un-carved at deploy tip e6554b99; #11282 H2 dropped "all six slots";
 // #11821 H3 dropped GOOD TO KNOW's second copy of the RELIABILITY rule; #12467 D2 reads the grid and the cap,
-// so MY TEAM's grid is 24 and, with no career, no cap count is stated).
+// so MY TEAM's grid is 24 and, with no career, no cap count is stated;
+// #14945 matched MY TEAM's sponsor and wage copy to the rules).
 const EXPECTED = {
   driver: "c033389f64ea6b721db2fe4c35d5bd1c3702a20c84f223c729fec4b4499e5255",
-  myteam: "35c00a120727b7910cefc87b617227ac6345d1726f68b89e8571011ceeaeb630",
+  myteam: "a11c0dc9ca296b21e8eb979305c0f8ffdf906011dcc511261a8c7da5725a2c46",
   cards: "c69f28a5d4ad9cd28d6bfc751a56db2bc53cfdc1dae33b50a3565de0abb0d53e",
 };
 

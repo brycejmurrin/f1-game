@@ -49,10 +49,13 @@ const PlayerForces = (function () {
   // Pooled scratch for DebrisWorld.tyreMarble (read-only inside that hook).
   const _marbleArg = { lock: 0, slip: 0, speed: 0 };
 
-  function create(_g) {   // the ctx (unused since #7894: tunables arrive as step ctx.tune)
+  let G = null;
+  function create(g) {
+    G = g;
     Log.info("game", "PlayerForces.create");
     return { step, recoverBlocked, assistYawEase };   // tyreSat stays a module export only (#11251 H13)
   }
+  function hapticsPaused() { return !!(G && G.paused); }
 
   // M42 pit-lane guard: RECOVER and the stuck auto-rescue snap the car to x = 0 (the racing
   // surface), so a car in the lane or serving a stop in its box is never recovered — it would
@@ -328,7 +331,7 @@ const PlayerForces = (function () {
     c.flatSpot = clamp((c.flatSpot || 0) + c.wheelLock * dt * 0.4 - dt / 90, 0, 1);
     // Lock-up rumble reads the same FINAL lock (#10141): before stepPlayer it
     // buzzed on the heuristic and missed real κ locks.
-    if (c.isPlayer && c.wheelLock > 0.25 && (c.lockHapT = (c.lockHapT || 0) - dt) <= 0) {
+    if (c.isPlayer && !hapticsPaused() && c.wheelLock > 0.25 && (c.lockHapT = (c.lockHapT || 0) - dt) <= 0) {
       Input.rumble(0.25 + c.wheelLock * 0.45, 90, "brake");
       c.lockHapT = 0.14;
     }
@@ -399,7 +402,7 @@ const PlayerForces = (function () {
       // lock). Slower and heavier than the front's pulse so a pad or a phone
       // can tell the two ends apart. Feedback only: reads slip, writes nothing.
       const pastR = satR / TyreModel.CURVE_HOLD_R, pastF = sat / TyreModel.CURVE_PEAK_X_F;
-      if (pastR > 1 && pastR > pastF && (c.oslipHapT = (c.oslipHapT || 0) - dt) <= 0) {
+      if (!hapticsPaused() && pastR > 1 && pastR > pastF && (c.oslipHapT = (c.oslipHapT || 0) - dt) <= 0) {
         const bite = clamp(pastR - 1, 0, 1);
         Input.vibrate(18 + (bite * 22) | 0);
         Input.rumble(0.30 + bite * 0.40, 110, "throttle");
