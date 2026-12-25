@@ -1,7 +1,7 @@
 {
   "files": {
     "js/audio/engine.js": {
-      "lines": 3
+      "lines": 1
     },
     "js/game.js": {
       "codeLines": 1,
@@ -9,6 +9,10 @@
     }
   },
   "tree": {
-    "eagerCodeBytes": 27
+    "assertPins": 1,
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 27,
+    "jsSourcePins": 1,
+    "rawGameReads": 1
   }
 }

@@ -1644,8 +1644,9 @@ var GameAudio = (function () {
     let coastTarget = 0;
     if (coastActive) {
       coastTarget = clamp01((s - 0.14) / 0.86) * regenK;
-      if (packFull) { coastTarget *= 0.22; decelTarget *= 0.22; }
+      if (packFull) coastTarget *= 0.22;
     }
+    if (packFull) decelTarget *= 0.22;
     lastEngT = t;
     lastSpeed = s;
     const harvTau = 0.12;
@@ -1899,7 +1900,7 @@ var GameAudio = (function () {
     if (!engineOn) startEngine();
     const gear = _scrubGear ? _scrubGear(Math.max(0, player.speed || 0)) : (player.gear || 1);
     _scrubArg.wet = _scrubSfx.wet = isWet();
-    _scrubArg.energy = player.energy ?? 1; _scrubArg.regen = player.ersRegen ?? 0.5;
+    _scrubArg.energy = player.energy ?? 1; _scrubArg.otOn = player.otT > 0; _scrubArg.regen = player.ersRegen ?? 0.5;
     _scrubArg.throttle = player.throttleDemand ?? 0; _scrubArg.brake = player.brakeDemand ?? 0;   // applyPose put the recorded pedals on the car
     // Surface and slide come from the recorded row: the live car keeps the paused frame's.
     const row = typeof ReplayBuf !== "undefined" ? ReplayBuf.audioPose(player) : null;
