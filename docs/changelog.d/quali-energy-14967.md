@@ -1,0 +1,1 @@
+Fixed: Qualifying and Time Trial now hand you the car with the battery it was dropped in with (the run-up used to spend about half of it), and simulated qualifying rivals now use the same Overtake allowance you get (#14967).

@@ -389,6 +389,21 @@ solo game mode, not an FIA session, and `otEnabled()` stays false there. A race
 is unchanged: off until the leader starts lap 2, off under the Safety Car, off
 in low grip.
 
+**Every qualifying car spends the pot, driven or simulated (#14967).** A rival in a
+live session is a modelled lap (`Quali.carLap`), so the pot is in the model:
+`rollingLap` fires one allowance of `otTimeFor` seconds on the first pull out of
+a corner below `Quali.OT_FIRE_V` (0.9) of `vTop()`, taper bypassed, no battery
+drain. An AI-driven qualifying lap (the calibration laps of
+`tools/check/quali-calibrate.mjs`) fires on the same rule with no gap test, so
+`CALIB` compares like with like. Low grip gets no pot on either side, and the
+tier-less reference car behind the Time Trial medals never has one.
+
+**The flying-start run-up spends none of the lap's battery.** The AI
+drives the run-up for `HANDOVER_S` and deploys as it likes (its speed sizes the
+run-up), but `FlyingStart` refunds what it spent: the wheel passes on the charge
+the car was dropped in with. `rollingLap` charges the simulated field nothing
+for BOOST over the same 3 s of its run-up.
+
 `otEnabled()` (a game.js delegate to `RaceControl`, `js/race/race-control.js`) is the race-wide gate — it reads `ranked[0].lap` (the
 LEADER's, because a field-wide switch is what race control throws, and it is
 O(1) since `ranked` is already sorted), `caution.level` and `lowGrip()`.

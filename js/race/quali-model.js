@@ -91,6 +91,8 @@ const Quali = (function () {
   const LOOK_MAX_M = 160;       // m: the AI's braking look-ahead cap in game.js
   const NO_ERS = { drain: 0, regen: 0, wants: null };   // a racing class: the same rolling lap, no battery
   const RUN_UP_S = 5.5;         // s at vTop(): FlyingStart's HANDOVER_S + MARGIN_S
+  const RUN_UP_HELD_S = 3;      // s: FlyingStart's HANDOVER_S, whose BOOST is refunded at the hand-over (the run-up spends none of the lap's charge, #14967)
+  const OT_FIRE_V = 0.9;        // of vTop(): an AI qualifying lap fires its Overtake pot on the first pull below this (game.js fire branch)
   const EXEC_SPREAD = 0.012;
   const QUALI_BIAS = 0.003;
 
@@ -312,7 +314,9 @@ const Quali = (function () {
     // Three things here a lap-periodic model missed, and each grows with PACE:
     //   the push itself (DEPLOY_A scales with PACE, drain and harvest run in real seconds);
     //   the start: the car crosses the line off a run-up at vTop() on a full charge (Monza at PACE 1.34: 1.06 of
-    //     top speed, where the lap ends at 0.92);
+    //     top speed, where the lap ends at 0.92); BOOST is free for the RUN_UP_HELD_S the flying start owns the car (FlyingStart refunds it);
+    //   the Overtake pot (ers.otS seconds of push, 0 = none): fired once on the first pull under OT_FIRE_V·vTop, it
+    //     bypasses the taper and drains nothing, as OvertakeMode's pot does for a driven car (#14967);
     //   the AI's look-ahead: it plans braking LOOK_MAX_M out, so a very fast car arrives late and overshoots.
     function rollingLap(caps, { kc, xMul, ds, accel, brake, vFree, ers, pace }) {
       const PC = PhysicsConsts, m = caps.length, plan = new Float64Array(m), seen = Math.floor(LOOK_MAX_M / ds);
@@ -323,20 +327,25 @@ const Quali = (function () {
         plan[i] = Math.sqrt(sq);
       }
       const run = Math.round(Math.min(m * 0.3, Math.max(150, RUN_UP_S * G.vTop()) / ds));
-      let u = Math.min(plan[m - run], G.vTop()), charge = 1, t = 0;
+      let u = Math.min(plan[m - run], G.vTop()), charge = 1, t = 0, held = RUN_UP_HELD_S, ot = ers.otS || 0, otOn = false, rising = false;
       for (let n = -run; n < m; n++) {
         const i = (n + m) % m, j = (i + 1) % m, vMax = vFree * xMul[i], vs = u / pace;
         const engine = u < vMax ? accel * Math.max(0.02, 1 - u / vMax) : 0;
-        const push = ers.wants && ers.wants(charge, kc[2 * m + i], u) ? PC.DEPLOY_A * pace * PaceMath.taperAt(vs, false) : 0;
+        const live = n >= 0 && ot > 0 && vs > PC.OT_MIN_SPEED;
+        if (live && rising && u < OT_FIRE_V * G.vTop()) otOn = true;
+        const free = live && otOn;
+        const push = free || (ers.wants && ers.wants(charge, kc[2 * m + i], u)) ? PC.DEPLOY_A * pace * PaceMath.taperAt(vs, free) : 0;
         const slope = kc[m + i] > 0 && u >= vMax * 1.06 ? 0 : kc[m + i];   // a descent feeds a car to 6 % past vmax, no further
         const reach = Math.sqrt(Math.max(1, u * u + 2 * (engine + push + slope) * ds));
         const slowest = Math.sqrt(Math.max(0, u * u - scrub(i)));
         const next = Math.min(Math.max(plan[j], slowest), reach), dt = (2 * ds) / Math.max(u + next, 1);
         const harvest = ers.regen * PaceMath.regenSpeedAt(vs) * dt;
         if (plan[j] < reach && plan[j] < u) charge += harvest * PC.REGEN_BRAKE_MUL;
-        else if (push) charge -= ers.drain * dt;
+        else if (free) ot -= dt;
+        else if (push) charge -= held > 0 ? 0 : ers.drain * dt;
         else if (u < vMax * 0.5) charge += harvest;
         charge = Math.max(0, Math.min(1, charge));
+        rising = next > u; held -= dt;
         u = next;
         if (n >= 0) t += dt;
       }
@@ -364,20 +373,23 @@ const Quali = (function () {
     // THE BATTERY as the driven AI spends it alone on the road: AiDrive.wantBoost decides, drain and harvest are the
     // seat's. A human seat reads the AI's own build (as seatWing). A racing class has none: NO_ERS.
     function seatSetup(t) { return t && typeof Parts !== "undefined" ? Career.inCareer() && Career.aiSetup && Career.aiSetup(t) || Parts.getFactorySetup(t) : null; }
-    function ersFor(c, drive) {
+    function ersFor(c, drive, pot) {
       if (!G.drainFor) return null;
       if (drive) return NO_ERS;
       const s = c.human ? seatSetup(c.team) : null, own = s ? Parts.ersProfile(s, c.team) : null;
       const seat = own ? { ersDeploy: AiDrive.aiErs(own.deploy), ersRegen: AiDrive.aiErs(own.regen) } : { ersDeploy: c.ersDeploy, ersRegen: c.ersRegen };
       const ctx = { ...seat, traits: { ...AiDrive.traits(c) }, team: c.team, seat: c.seat, stats: c.houseStats, energy: 0, kAhead60: 0, speed: 0, vTop: G.vTop() };
       const wants = (energy, k, speed) => { ctx.energy = energy; ctx.kAhead60 = k; ctx.speed = speed; return AiDrive.wantBoost(ctx); };
-      return { drain: G.drainFor(seat), regen: G.regenFor(seat), wants };
+      return { drain: G.drainFor(seat), regen: G.regenFor(seat), wants, otS: pot && G.otTimeFor ? G.otTimeFor(seat) : 0 };
     }
 
     // `raw`: the integrated lap alone (what tools/check/quali-calibrate.mjs measures the factor against).
     // AiDrive.paceTrim (vmax, corners) as game.js drives the AI (#5330); a human reads its seat's; tier-less (referencePole's synthetic car), 1.
     // Its raw lap also has no battery and no run-up: pit loss and the replay scale are fitted on that number, so it stays.
-    function carLap(c, track, grip, raw) {
+    // `pot`: the qualifying Overtake allowance. Unset: every FIELD car (it has a tier) gets one when Overtake is open;
+    // the tier-less reference car never does (Time Trial medals: Overtake is shut there).
+    function potOpen() { return !(typeof TyreModel !== "undefined" && G.raceWeather != null && G.trackWetness && TyreModel.treadFor(G.raceWeather, G.trackWetness()) > 0); }   // RaceControl.lowGrip
+    function carLap(c, track, grip, raw, pot = c.tier != null && potOpen()) {
       const k = c.tier != null && typeof AiDrive != "undefined" && AiDrive.paceTrim ? AiDrive.paceTrim(Teams.TIER_V[c.tier] * c.skill) : 1;
       // The synthetic reference car inherits the player's class, even in a mixed grid.
       const drive = deps.classDrive?.(c.tier == null && G.player ? G.player : c);
@@ -386,7 +398,7 @@ const Quali = (function () {
       const wing = typeof G.xVmaxGain === "function" ? G.xVmaxGain(c.human ? { human: false } : c) : 0;
       const corner = PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c);
       const free = G.vTop() * (drive?.speed ?? 1) * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
-      const t = lapTime(track, free, grip, { drive, pace: paceNow(), free, xGain: drive?.fixedWing ? 0 : wing, ers: raw && c.tier == null ? null : ersFor(c, drive), corner });
+      const t = lapTime(track, free, grip, { drive, pace: paceNow(), free, xGain: drive?.fixedWing ? 0 : wing, ers: raw && c.tier == null ? null : ersFor(c, drive, pot), corner });
       return raw ? t : calibFor(track) * t;
     }
 
@@ -679,6 +691,6 @@ const Quali = (function () {
 
   // STEP / QUALI_TRIM / EXEC_SPREAD stay module-local — only create() and the
   // medal helpers are read outside this file.
-  return { create, MEDALS, MEDAL_RANK, medalFor };
+  return { create, MEDALS, MEDAL_RANK, medalFor, OT_FIRE_V };
 })();
 Object.freeze(Quali);

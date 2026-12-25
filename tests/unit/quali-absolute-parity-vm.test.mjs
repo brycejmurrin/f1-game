@@ -60,3 +60,29 @@ for (const track of ["monza", "monaco", "spa", "bahrain", "suzuka"]) {
     }
   });
 }
+
+// #14967 R3: qualifying grants every car a 0.5 MJ Overtake pot per lap with nobody ahead. The simulated field and
+// the AI laps it is calibrated on never spent one, so the player's button was worth 0.4-1.0 s no rival was credited.
+test("an AI qualifying lap spends its Overtake pot, the model credits one, and low grip gets none", { timeout: 300000 }, async () => {
+  const g = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { apex, G } = g;
+    apex.headless(true);
+    const car = () => G.cars.find((c, i) => !c.isPlayer && KEEP(i));
+    const lap = (pot) => g.sandbox.Quali.create(G).carLap(car(), G.track, 1, true, pot);
+    await g.race("monza", "day", "rain", { laps: 3 });
+    assert.equal(lap(), lap(false), "low grip shuts Overtake: the modelled lap has no pot");
+    await g.race("monza", "day", "dry", { laps: 3 });
+    assert.ok(lap() < lap(false) - 0.2, `the dry modelled lap spends the pot: ${lap().toFixed(3)} against ${lap(false).toFixed(3)} without`);
+    const ai = car(), step = g.step;
+    let granted = 0, left = Infinity;
+    g.step = (...a) => {
+      const r = step.apply(g, a), p = G.player;
+      if (p && p.lap === 1) { granted = Math.max(granted, p.otE); left = Math.min(left, p.otE); }
+      return r;
+    };
+    try { await flyingLap(g, "monza", ai); } finally { g.step = step; }
+    assert.ok(granted > 0.12, "the flying lap began with the full pot, got " + granted);
+    assert.equal(left, 0, "the AI spent all of it before the line");
+  } finally { g.close(); }
+});
