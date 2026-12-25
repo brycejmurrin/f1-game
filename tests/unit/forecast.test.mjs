@@ -33,7 +33,7 @@ function load() {
   ctx.window = ctx;
   seedLog(ctx);
   ctx.Particles = { rainShow() {} };
-  ctx.GameAudio = { startRain() {}, stopRain() {} };
+  ctx.GameAudio = { startRain() {}, stopRain() {}, setRainLevel() {} };
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js",
                    "js/physics/tyre-model.js", "js/race/rain-cells.js", "js/race/weather-arc.js", "js/race/forecast.js", "js/race/race-control.js", "js/ui/hud-strategy.js", "js/race/engineer.js"])
     vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
