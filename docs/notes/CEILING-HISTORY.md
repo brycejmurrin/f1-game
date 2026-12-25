@@ -16,6 +16,12 @@ Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json` (same file, values gro
 `(tree) eagerCodeBytes` 4094861 → **4095617** (+756). Deliberate raise past the absorb: bottom-strip occupancy sync and unit harness.
 `js/ui/hud.js codeLines` fragment +1 / `lines` +1: `dep.HudLayout?.syncBottomStrip?.()` only when pit WORK/END hidden state changes (#15082 orchestrator ack).
 Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json`.
+## 2026-12-25 — PR #<n> (cursor/issue-14986-fav-input-ghost-253f): #14986 favStored + InputGhost.flush on SAVE RETRY
+
+`js/ui/select-screen.js lines` 1471 → **1473** (+2). Deliberate raise past the absorb: `favStored()` split from display-only `favList()` and `InputGhost.flush()` beside pose Ghost on SAVE RETRY (#14986).
+`(tree) eagerCodeBytes` 4096558 → **4096648** (+90). Deliberate raise past the absorb: same select-screen durability and favourites fix.
+`(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `InputGhost` typeof guard in `retrySave`.
+Fragment: `ratchets.d/cursor--issue-14986-fav-input-ghost-253f.json`.
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
