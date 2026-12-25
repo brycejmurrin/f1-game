@@ -393,7 +393,8 @@ var CrowdAudio = (function () {
   }
 
   // THE MOMENTS both the cheer and the 3D stands react to. mem: { car, place, raceT, fin, gainT, gainTo }, one per
-  // reader: update() runs only with a live audio graph, excite() on every drawn frame, sound on or off. Returns
+  // reader: update() runs only with a live audio graph, excite() on every drawn frame, sound on or off. car is a
+  // WeakRef: it reaches the whole track, and with neither reader running nobody forgets it. Returns
   // GAIN | FINISH bits. A car's place is `rank` (game.js ranked[]); cars never had a `pos`, so no pass ever cheered.
   const GAIN = 1, FINISH = 2, REGAIN_S = 3;
   const eventMem = () => ({ car: null, place: 0, raceT: NaN, fin: false, gainT: NaN, gainTo: 0 });
@@ -404,7 +405,7 @@ var CrowdAudio = (function () {
     // so the jump is not a pass (#6886 row 8; the same edge CarSfx.update uses). A car first seen (the start,
     // another car to follow, back from a mute) only seeds: what it did before is not news.
     if (Number.isFinite(rt) && rt + 0.02 < m.raceT) { m.place = 0; m.gainT = NaN; }
-    if (player !== m.car) { forget(m); m.car = player; m.fin = !!player.finished; }
+    if (player !== (m.car && m.car.deref())) { forget(m); m.car = new WeakRef(player); m.fin = !!player.finished; }
     if (Number.isFinite(rt)) m.raceT = rt;
     let ev = 0;
     // Outside a race the ranks follow distance covered, not a result.
@@ -558,7 +559,7 @@ var CrowdAudio = (function () {
     // test hooks (inspect().bedGain already exposes the GainNode)
     _resetEvents() { forget(heard); swellUntil = 0; swellAmt = 0; lastCheerT = -1e9; lastOvertakeSwellT = -1e9; },
     _standPan(b, sx, sz) { return standPan(b, sx, sz); },
-    _setPos(p) { heard.car = G.player; heard.place = p | 0; heard.gainT = NaN; },
+    _setPos(p) { heard.car = new WeakRef(G.player); heard.place = p | 0; heard.gainT = NaN; },
     _cheerPool() { return cheers ? cheers.length : 0; },
   };
   if (AUDIO_LAYER_KEY) Object.defineProperty(api, AUDIO_LAYER_KEY, { value: crowdHooks });

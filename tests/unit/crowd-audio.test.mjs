@@ -11,6 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import v8 from "node:v8";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { allocPerCall, AUDIO_STUB_SRC } from "../helpers/alloc-per-call.mjs";
@@ -759,4 +760,31 @@ test("a place taken while muted, and a finished car newly followed, are not chee
   assert.equal(tick(), 0, "gained while muted");
   G.player = { s: 2300, rank: 1, finished: true };
   assert.equal(tick(), 0, "another car to follow, already home");
+});
+
+// A car reaches its whole track, and neither record gets a teardown call in every path: the sound may be off (no
+// update), or no frame may be drawn (no excite). So ask the garbage collector, with no CrowdAudio call after the race.
+let gc = null;
+async function collected(ref) {
+  if (!gc) { v8.setFlagsFromString("--expose-gc"); gc = vm.runInNewContext("gc"); }
+  for (let i = 0; i < 4; i++) { await new Promise((r) => setImmediate(r)); gc(); }
+  return ref.deref() === undefined;
+}
+const newCar = (rank) => ({ s: 2300, rank, finished: true, track: { total: 5000 } });
+
+test("the stands' record never keeps a finished race's car: sound off, no frame drawn after the race", async () => {
+  const { G, CrowdAudio, run } = stands();
+  const ref = (() => { G.player = newCar(3); run(0.1); return new WeakRef(G.player); })();
+  assert.equal(await collected(ref), false, "the live player stays (the probe can see a held car)");
+  G.state = "menu"; G.player = null;
+  assert.equal(await collected(ref), true, "the car outlived its race");
+  assert.equal(CrowdAudio.excite(1 / 60, false), 0);
+});
+
+test("the cheer's record never keeps a finished race's car: no stop, no mute, no update after the race", async () => {
+  const { CrowdAudio, G, ctx } = boot();
+  const ref = (() => { G.player = newCar(3); ctx.currentTime += 0.05; CrowdAudio.update(); return new WeakRef(G.player); })();
+  assert.equal(await collected(ref), false, "the live player stays (the probe can see a held car)");
+  G.state = "menu"; G.player = null;
+  assert.equal(await collected(ref), true, "the car outlived its race");
 });
