@@ -2661,7 +2661,7 @@ async function startRaceBody() {
     // DIVIDES it, and only on the sprint leg of a sprint weekend.
     lapsTarget = SeasonCal.lapsFor(raceLaps, season);
   }
-  applyRaceSettings(); lapRec.finalLap = 0;   // finalLap(): once per race
+  frame.snowNew = 1; applyRaceSettings(); lapRec.finalLap = 0;   // finalLap(): once per race; snowNew: js/fx/snow.js starts the snow visuals over
   rlap("settings");
   // "rain" = storm; "wet" = the DRIZZLE tier — initRainDrops seeds sparse/short/slow
   // streaks per the drizzle* TUNE_DEFS. Gating this on isRaining() made the whole
@@ -7188,6 +7188,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     const rainTarget = Math.min(1, rainfall);   // cloud intensity, independent of surface water
     const cur = frame.rain || 0;
     frame.rain = cur + (rainTarget - cur) * Math.min(1, dt * 0.8);
+    if (typeof Snow < "u") Snow.frame(dt, raceWeather, isWetRoad(), frame);   // SNOW visuals (js/fx/snow.js, lazy; #15114): writes frame.snow and frame.snowCover, and no falling water (frame.rain 0) while it snows
   }
   // Moon: use the value set by applyRaceSettings; pass through for default
   // night tracks that didn't go through the explicit raceTimeOfDay branch.
@@ -8397,7 +8398,7 @@ function render(dt) {
   // Only falling water is blocked by the tunnel. Wet tyres still throw spray
   // and the droplets already on this lens continue to run off under cover.
   const rainField = Particles.rainActive();
-  const rainfall = rainField ? wxArc.viewRainfall() : 0;
+  const rainfall = rainField ? frame.snow || wxArc.viewRainfall() : 0;   // snow: the flake field's density
   const underCover = (rainfall > 0 || frame.rain > 0) && wxArc.sheltered(camEye);
   if (wxArc.arc && wxArc.arc.cell && GfxQuality.feature("rainCurtains")) Particles.rainCurtain(track, wxArc, camEye, frame.fogColor);
   // fxDt like Particles.update: a held pause (tuner, photo, settings) freezes the streaks and skips the re-upload;

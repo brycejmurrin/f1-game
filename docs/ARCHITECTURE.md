@@ -142,6 +142,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `soft-waiters.js` | `SoftWaiters` | DEFERRED:three | SoftWaiters: the one blit-generation waiter core. |
 | `lamp-streak.js` | `LampStreak` | DEFERRED:three | LampStreak: wet-night lamp streaks (#13587) — the analytic stretched reflection TLX's road shader draws where SSR is shed. |
 | `puddles.js` | `Puddles` | LAZY_AGENT | Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror (GLX glsl-lit.js, TLX tsl-lit.js, WGX wgsl-chunks.js). |
+| `snow-cover.js` | `SnowCover` | LAZY_AGENT | SnowCover: the ONE reference for the snow ground-cover mask the lit shaders hand-mirror (GLX glsl-lit.js, TLX tsl-lit.js). |
 | `mesh-detail-subdivide.js` | `MeshDetailSubdivide` | LAZY_TRACK_BUILD | MeshDetailSubdivide: the Loop and modified-Butterfly body of MeshDetail.subdivide (creases, corners, limit, keepBounds). |
 | `mesh-detail.js` | `MeshDetail` | LAZY_TRACK_BUILD | MeshDetail: the shared geometry-refinement kit for procedural meshes (subdivide, bevel, normals, simplify). |
 | `gfx-hi.js` | `GfxHi` | LAZY_GFX_HI | GfxHi: the desktop EXTREME / CINEMA render and perf extras (GfxQuality.detail() >= 2). |
@@ -706,6 +707,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `visor-optics-port.js` | `VisorPort` | LAZY_RACE_SESSION | VisorPort: the HELMET visor's eye-port geometry (#9278 m2, carved from js/fx/visor-optics.js). |
 | `visor-optics.js` | `VisorOptics` | LAZY_RACE_SESSION | VisorOptics: the HELMET camera's eye-port and the light on the inside of its shield. |
 | `visor-grime.js` | `VisorGrime` | LAZY_RACE_SESSION | VisorGrime: helmet-visor dirt, spray hits and tear-offs (#13573). |
+| `snow.js` | `Snow` | LAZY_RACE_SESSION | Snow: the snow VISUALS' two amounts (fall, cover), their lag, the debug override and the snow sky (#15114). |
 
 **`js/camera/`**
 
