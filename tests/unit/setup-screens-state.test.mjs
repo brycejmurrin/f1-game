@@ -34,6 +34,8 @@ import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { seedStore } from "../helpers/seed-store.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 import { sandbox, empty, texts, rowValue, TEAMS, loadCareerUi, hubCareer, hubState } from "../helpers/career-ui-vm.mjs";
 
 // `const X = (function…` lands in the VM's lexical scope; as `var` it lands on the sandbox.
@@ -986,4 +988,29 @@ test("title SEASON door: refreshTitle writes the round into the label span and t
   ui.refreshTitle();
   assert.equal(text.nodeValue, "SEASON ");
   assert.equal(btn.getAttribute("aria-label"), "Season — A championship, your rules", "no progress: the shell's own name");
+});
+
+test("SetupTrials.recover forgets a corrupt setupTrialRecover record with no key (#14983)", () => {
+  const saved = new Map();
+  const dom = makeDom();
+  const ctx = vm.createContext({
+    document: dom.document,
+    Screens: { active: () => "garage", is: () => false },
+    localStorage: makeStorage(saved),
+    PhysicsConsts: { BB_REF: 0.56 },
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout: () => {},
+    globalThis: null,
+  });
+  ctx.globalThis = ctx;
+  ctx.window = ctx;
+  seedStore(ctx);
+  for (const file of ["js/race/session-phys.js", "js/perf/spans.js", "js/garage/setup-tune.js", "js/garage/setup-presets.js", "js/garage/setup-trials.js"]) {
+    vm.runInContext(read(file), ctx, { filename: absSrc(file) });
+  }
+  const store = vm.runInContext("GameStore.store", ctx);
+  const before = vm.runInContext('SetupTune.get("haas")', ctx);
+  store.set("setupTrialRecover", { teamId: "haas", before, owned: before });
+  assert.doesNotThrow(function () { vm.runInContext("SetupTrials.recover(GameStore.store)", ctx); });
+  assert.equal(store.get("setupTrialRecover", null), null);
 });

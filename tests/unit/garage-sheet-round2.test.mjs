@@ -258,16 +258,18 @@ test("refusing to move selection off a deleted livery preserves the fitted row a
   assert.deepEqual(Array.from(g.getCustomLiveries("mercedes"), row => row.id), [f.old.id]);
 });
 
-test("fitting an existing paint after a storage refusal keeps the current selection until retry", () => {
+test("fitting an existing paint after a storage refusal keeps the session selection until disk accepts (#14983)", () => {
   const f = paintFixture(), other = { ...f.old, id: "custom_other", name: "Alternate" };
   f.storage.setItem(f.rows, JSON.stringify([f.old, other]));
   const { h, pane } = f.open();
   const row = () => pane.querySelectorAll(".cs-liv").find(b => b.dataset.csLivery === other.id);
   f.storage.refuse = key => key === f.fit; row().onclick();
-  assert.equal(h.G.getLiveryId("mercedes"), f.old.id);
-  assert.equal(f.open().h.G.getLiveryId("mercedes"), f.old.id);
-  assert.ok(pane.querySelectorAll('[role="status"]').some(el => /Could not fit/.test(el.textContent)));
-  f.storage.refuse = () => false; row().onclick();
+  assert.equal(h.G.getLiveryId("mercedes"), other.id, "the pick stays fitted for this session");
+  assert.equal(f.open().h.G.getLiveryId("mercedes"), f.old.id, "reload still reads what was on disk");
+  assert.ok(!pane.querySelectorAll('[role="status"]').some(el => /Could not fit/.test(el.textContent)));
+  f.storage.refuse = () => false;
+  const retry = f.open();
+  retry.pane.querySelectorAll(".cs-liv").find((b) => b.dataset.csLivery === other.id).onclick();
   assert.equal(f.open().h.G.getLiveryId("mercedes"), other.id);
 });
 

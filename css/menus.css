@@ -161,6 +161,16 @@
   border-color: color-mix(in oklab, var(--steel) 42%, transparent);
   color: var(--text);
 }
+@media (hover: hover) and (pointer: fine) {
+  #overlay .bigbtn.alt:is(:hover, :focus-visible) {
+    background: var(--plate-hover);
+    border-color: var(--plate-line);
+  }
+}
+#overlay .bigbtn.alt:active {
+  background: var(--plate-press);
+  border-color: var(--plate-line);
+}
 .minibtn .btn-ico { margin-right: 0.35em; }
 #menu-buttons :is(#menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn {
   background:
@@ -237,6 +247,16 @@
   content: ""; display: inline-block; width: 1em; height: 1em;
   margin-right: .4em; vertical-align: -.15em; background: currentColor;
   -webkit-mask: var(--note) center / contain no-repeat; mask: var(--note) center / contain no-repeat;
+}
+@media (hover: hover) and (pointer: fine) {
+  #soundbtn:is(:hover, :focus-visible) {
+    background: var(--plate-hover);
+    border-color: var(--plate-line);
+  }
+}
+#soundbtn:active {
+  background: var(--plate-press);
+  border-color: var(--plate-line);
 }
 /* Brighter than bare --dim: the judges flagged the unofficial-fan-game line
    as below comfortable reading contrast over the bright sky. Token-mix only

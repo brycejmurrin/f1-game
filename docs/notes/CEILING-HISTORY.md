@@ -7,6 +7,33 @@
 `(tree) assertPinsAll` 11641 → **11642** (+1). Deliberate raise past the absorb: same pin.
 `(tree) eagerCodeBytes` 4096558 → **4096552** (−6). Slack tightened on measured tree shrink (no new eager script bytes in this PR).
 Fragment: `ratchets.d/cursor--issue-14955-desktop-ui-4abc.json`.
+## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
+
+`(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
+Fragment: `ratchets.d/cursor--photo-studio-storage-14979-0c8c.json`.
+## 2026-12-25 — PR #15108 (cursor/hud-bottom-empty-12a3): #15082 pit strip sync on pit-button tick
+
+`js/ui/hud.js` fragment +codeLines/+lines: `dep.HudLayout?.syncBottomStrip?.()` only when pit WORK/END visibility changes (not every HUD tick; orchestrator ack).
+Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json` (same file, values grown).
+## 2026-12-25 — PR #15108 (cursor/hud-bottom-empty-12a3): #15082 helmet empty bottom strip collapse
+
+`css/hud.css codeLines` 2445 → **2447** (+2). Deliberate raise past the absorb: `.hud-bottom[data-empty]` collapse rule (#15082).
+`css/hud.css lines` 2743 → **2746** (+3). Deliberate raise past the absorb: same strip plate fix.
+`js/ui/hud-layout.js lines` 1266 → **1292** (+26). Deliberate raise past the absorb: `bottomStripEmptySync()` after layout apply (#15082).
+`(tree) eagerCodeBytes` 4094861 → **4095617** (+756). Deliberate raise past the absorb: bottom-strip occupancy sync and unit harness.
+`js/ui/hud.js codeLines` fragment +1 / `lines` +1: `dep.HudLayout?.syncBottomStrip?.()` only when pit WORK/END hidden state changes (#15082 orchestrator ack).
+Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json`.
+## 2026-12-25 — PR #<n> (cursor/issue-14986-fav-input-ghost-253f): #14986 favStored + InputGhost.flush on SAVE RETRY
+
+`js/ui/select-screen.js lines` 1471 → **1473** (+2). Deliberate raise past the absorb: `favStored()` split from display-only `favList()` and `InputGhost.flush()` beside pose Ghost on SAVE RETRY (#14986).
+`(tree) eagerCodeBytes` 4096558 → **4096648** (+90). Deliberate raise past the absorb: same select-screen durability and favourites fix.
+`(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `InputGhost` typeof guard in `retrySave`.
+Fragment: `ratchets.d/cursor--issue-14986-fav-input-ghost-253f.json`.
+## 2026-12-25 — PR #<n> (cursor/garage-storage-14983-5e97): #14983 garage storage: session livery pick, setup-trial recover guard, custom livery read sanitiser
+
+`(tree) eagerCodeBytes` 4096558 → **4096871** (+313). Deliberate raise past the absorb: `saveLiveryId` session write path, `getCustomLiveries` read sanitiser, and setup-trial recover key guard (#14983).
+`(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `SettingsExport._core.cleanLivery` typeof guard on the custom-liveries read path (#14983).
+Fragment: `ratchets.d/cursor--garage-storage-14983-5e97.json`.
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
@@ -4973,3 +5000,14 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
 
+
+## 2026-12-25 — PR #15135 (cursor/desktop-hover-data-chips-garage-14953-c950): #14953 desktop hover fills
+
+`css/carsetup.css lines` +7 (fragment). Fine-pointer hover for garage tabs, options, and livery editor controls (#14953).
+`css/data.css lines` +7 (fragment). Data Hub chip/transport/tab hover scoped above `background:none` (#14953).
+Four cascade tests in `hud-feel.test.mjs` cover hover rules; no `jsSourcePins` / `pureScanFiles` growth after dropping the comment-only test.
+Fragment: `ratchets.d/cursor--desktop-hover-data-chips-garage-14953-c950.json`.
+## 2026-12-25 — PR #<n> (cursor/garage-wheel-designer-menu-14956-1822): #14956 menu-nav carsetup wheel guard, proportional garage zoom, designer ctx menu under td-zoom
+
+`(tree) eagerCodeBytes` 4096558 → **4097058** (+500). Deliberate raise past the absorb: setupWheelZoomMul helper and showCtx zoom/offset math in eager js/.
+Fragment: `ratchets.d/cursor--garage-wheel-designer-menu-14956-1822.json`.
