@@ -390,6 +390,31 @@ const HudLayout = (function () {
     }
   }
 
+  // Every chip moved off the flex home: collapse the strip plate (#15082), same
+  // occupancy-flip contract as gapsEmptySync in js/ui/hud.js (data-empty, not :has).
+  function bottomStripEmptySync() {
+    const strip = doc && doc.querySelector && doc.querySelector(".hud-bottom");
+    if (!strip || !strip.children) return;
+    const view = doc.defaultView;
+    const styleOf = view && typeof view.getComputedStyle === "function"
+      ? (el) => view.getComputedStyle(el) : () => ({ display: "", visibility: "" });
+    for (const child of strip.children) {
+      if (child.parentNode !== strip) continue;
+      if (child.id === "hud-pit-actions") {
+        for (const btn of child.children) {
+          if (btn.tagName === "BUTTON" && !btn.hidden) { strip.removeAttribute("data-empty"); return; }
+        }
+        continue;
+      }
+      if (child.hidden) continue;
+      const st = styleOf(child);
+      if (st.display === "none" || st.visibility === "hidden") continue;
+      strip.removeAttribute("data-empty");
+      return;
+    }
+    strip.setAttribute("data-empty", "");
+  }
+
   function apply(paintOnly) {
     if (!doc) return;
     const sn = shown(), pn = shownProf(), st = stored(), a = effective(st, sn, pn);
@@ -442,6 +467,7 @@ const HudLayout = (function () {
       if (selected === id && preview) el.setAttribute("data-hl-sel", "");
       else if (el.hasAttribute("data-hl-sel")) el.removeAttribute("data-hl-sel");
     }
+    bottomStripEmptySync();
     // A MOVED radio card leaves auto-placement (js/ui/hud.js radioTopSlot): it stays where it was put.
     if (body && body.toggleAttribute) {
       const radio = st[pn][sn].announce;
@@ -1260,7 +1286,7 @@ const HudLayout = (function () {
     keptLayoutNotice,
     camSet, shown: () => shown(), profile, all, migrate, presetLayout, stagePlacements, applyPreset, presetOf,
     hiddenReason, originOf, packPhoneRects, visibilityIds, visibility, setVisibility, screenBounds,
-    keepClear, maxRect, keepUser, ctrlRects,
+    keepClear, maxRect, keepUser, ctrlRects, syncBottomStrip: bottomStripEmptySync,
   };
 })();
 Object.freeze(HudLayout);
