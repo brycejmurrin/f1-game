@@ -1,0 +1,1 @@
+Fixed: Time Trial no longer announces NEW RECORD for a lap slower than your saved ghost when the lap board was lost, and a lap board or medal saved by a newer version of the game is no longer overwritten (#14984).

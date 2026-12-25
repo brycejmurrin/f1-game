@@ -93,8 +93,7 @@ test("G029 the web build still registers, on the Pages host and on a local serve
   }
 });
 
-function loadStore(match) {
-  const disk = new Map();
+function loadStore(match, disk = new Map()) {
   const sb = {
     Math, JSON, Object, Array, String, Number, Map, Set, isNaN, isFinite, console,
     localStorage: makeStorage(disk),
@@ -177,6 +176,20 @@ test("G028 ttBoardAddResult refuses a null entry instead of throwing", () => {
   const good = GameStore.ttBoardAddResult("monza", { t: 88.2, teamId: "mclaren", code: "NOR", name: "Lando Norris", ts: 1 });
   assert.equal(good.ok, true);
   assert.equal(good.laps.length, 1);
+});
+
+test("#14984 a board in a newer build's shape is not replaced by the next lap", () => {
+  const raw = JSON.stringify({ v: 3, rows: [{ t: 80 }, { t: 81 }] });
+  const disk = new Map([["apex26.ttlb.monza", raw]]);
+  const GameStore = loadStore(() => false, disk);
+  const lap = { t: 88.2, teamId: "mclaren", code: "NOR", name: "Lando Norris", ts: 1 };
+  const add = GameStore.ttBoardAddResult("monza", lap);
+  assert.equal(add.ok, false);
+  assert.equal(add.reason, "newer-board");
+  assert.equal(GameStore.ttBoardSaveResult("monza").ok, false);
+  assert.equal(disk.get("apex26.ttlb.monza"), raw, "the newer build's bytes survive");
+  disk.set("apex26.ttlb.spa", JSON.stringify({ v: 3, laps: [{ t: 80 }] }));
+  assert.equal(GameStore.ttBoardAddResult("spa", lap).ok, true, "a later {v, laps} board still reads and takes the lap");
 });
 
 test("G086 #lighting itself stacks above #flyby when both docks are open", () => {
