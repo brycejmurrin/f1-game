@@ -155,7 +155,7 @@ const RealWeekend = (function () {
   const running = () => event;
 
   // The one-off race settings an event borrows: what launch() writes is exactly what stop() hands back.
-  const BORROWED = ["trackIdx", "raceLaps", "raceWeather", "raceTimeOfDay", "raceChangeable", "duel", "lastOut"];
+  const BORROWED = ["trackIdx", "raceLaps", "raceWeather", "raceTimeOfDay", "raceChangeable", "duel", "lastOut", "raceGrid"];
 
   function createEvent(G) {
     let saved = null, told = false;
@@ -172,9 +172,10 @@ const RealWeekend = (function () {
       }
       event = ch; told = false;
       GameModes.enter(G, ch.kind === "sprint" ? "race" : "tt");
-      G.simSeed(ch.seed);   // everyone's sprint has the same grid draw
+      G.simSeed(ch.seed);   // the same seed for everyone
       put({ trackIdx: idx, raceLaps: ch.laps, raceWeather: ch.weather || "dry", raceTimeOfDay: "default",
-        raceChangeable: false, duel: false, lastOut: false });
+        raceChangeable: false, duel: false, lastOut: false,
+        raceGrid: "tier" });   // pace order: the "quali" and "rev10" rules would open qualifying in place of the sprint
       G.resetRaceDraft();
       Log.info("game", "RealWeekend.launch " + ch.kind + " " + ch.trackId + " laps=" + ch.laps);
       try { start(); }

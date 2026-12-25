@@ -1769,8 +1769,10 @@ test("THIS WEEKEND card: START launches the day's event and closes the hub; a re
 });
 
 /** The real game at the title with the player's own race settings, then one weekend event launched the way the card does. */
-async function weekendGame(kind, { opts, beforeLaunch } = {}) {
-  const g = await createGame({ track: "monza", carMeshes: false });
+async function weekendGame(kind, { opts, beforeLaunch, grid = "quali" } = {}) {
+  // raceGrid: the shipped default. createGame pins "random", which never opens qualifying. The garage drive-out
+  // moves on rendered frames, and a VM has none: its own setting turns it off.
+  const g = await createGame({ track: "monza", carMeshes: false, storage: { raceGrid: grid, garageArrival: { enabled: false } } });
   const { G } = g;
   G.daily.stop(); G.quitToMenu();
   await g.settle(() => G.state === "menu", 2000);
@@ -1779,7 +1781,7 @@ async function weekendGame(kind, { opts, beforeLaunch } = {}) {
   G.raceLaps = 7; G.raceWeather = "rain"; G.raceTimeOfDay = "night"; G.raceChangeable = true; G.duel = true; G.lastOut = true;
   G.simSeed(4321, 987654);
   const mine = () => ({ flow: G.flow, session: G.session, trackIdx: G.trackIdx, raceLaps: G.raceLaps, raceWeather: G.raceWeather, raceTimeOfDay: G.raceTimeOfDay,
-    raceChangeable: G.raceChangeable, duel: G.duel, lastOut: G.lastOut, teamIdx: G.teamIdx, driverIdx: G.driverIdx, seed: G.seed, stream: G.simSeed(undefined, true) });
+    raceChangeable: G.raceChangeable, duel: G.duel, lastOut: G.lastOut, raceGrid: G.raceGrid, teamIdx: G.teamIdx, driverIdx: G.driverIdx, seed: G.seed, stream: G.simSeed(undefined, true) });
   const disk = () => { const s = g.ctx.localStorage, out = {}; for (let i = 0; i < s.length; i++) out[s.key(i)] = s.getItem(s.key(i)); return out; };
   const ghosts = vm.runInContext("[Ghost, InputGhost]", g.ctx);
   const before = { mine: mine(), disk: disk() };
@@ -1789,9 +1791,15 @@ async function weekendGame(kind, { opts, beforeLaunch } = {}) {
   assert.equal(ch.kind, kind);
   beforeLaunch?.(g);
   assert.ok(vm.runInContext("RealRace", g.ctx).launch(null, { weekend: ch, ...opts }), "launched");
-  if (!opts?.intro) await g.settle(() => G.state === "count" && G.track?.def?.id === "monza", 20000);
+  if (!opts?.intro) assert.ok(await g.settle(() => G.state === "count" && G.track?.def?.id === "monza", 20000), "on the grid");
   const changed = () => { for (const t of ghosts) t.flush(); const now = disk(); return [...new Set([...Object.keys(now), ...Object.keys(before.disk)])].filter((k) => now[k] !== before.disk[k]).sort(); };
   return { g, G, Weekend, ch, before, mine, changed };
+}
+/** The VM pumps no frames or timers of its own. This runs them, so the real pre-race screen's own waits go on. */
+function weekendPump() {
+  let on = true;
+  const pump = (fn) => { if (on) setImmediate(fn); return 0; };
+  return { opts: { intro: true }, beforeLaunch: (g) => { g.ctx.requestAnimationFrame = g.ctx.setTimeout = pump; }, stop: () => { on = false; } };
 }
 /** Put the player just before the line with a lap on the clock, and drive over it. */
 function weekendLap(g, seconds) {
@@ -1836,6 +1844,25 @@ test("THIS WEEKEND: a finished sprint writes no Daily, career, badge or time-tri
   } finally { g.close(); }
 });
 
+for (const grid of ["quali", "rev10"]) {
+  test(`THIS WEEKEND: the card's sprint goes to the grid, not to qualifying, with the player's grid rule at ${grid}`, async () => {
+    const pump = weekendPump();
+    const { g, G, Weekend, before, mine, changed } = await weekendGame("sprint", { ...pump, grid });
+    try {
+      const sheet = g.ctx.document.getElementById("quali");
+      let qualified = false;
+      await g.settle(() => (qualified ||= G.session === "quali" || !sheet.hidden) || G.state === "count", 20000);
+      assert.equal(qualified, false, "no qualifying sheet"); assert.equal(G.state, "count"); assert.equal(G.session, "race");
+      assert.equal(G.track.def.id, "monza");
+      G.quitToMenu();
+      await g.settle(() => G.state === "menu", 2000);
+      assert.equal(G.raceGrid, grid); assert.equal(Weekend.running(), null);
+      assert.deepEqual(mine(), before.mine);
+      assert.deepEqual(changed().filter((k) => k !== "apex26.lastSession"), ["apex26.flySkips"], "only the flyby's own skip count, as before any race");
+    } finally { pump.stop(); g.close(); }
+  });
+}
+
 for (const [when, act] of [["mid-lap", (g) => { g.apex.go(); g.step(60); }], ["in the countdown", () => {}]]) {
   test(`THIS WEEKEND: quitting ${when} gives the player's own race settings back`, async () => {
     const { g, G, Weekend, before, mine } = await weekendGame("sprint");
@@ -1851,11 +1878,8 @@ for (const [when, act] of [["mid-lap", (g) => { g.apex.go(); g.step(60); }], ["i
 }
 
 test("THIS WEEKEND: an abandoned pre-race screen ends the event, and the next time-trial lap is saved", async () => {
-  // The VM pumps no frames or timers of its own. Run them, so the real intro's own waits go on.
-  let pumping = true;
-  const pump = (fn) => { if (pumping) setImmediate(fn); return 0; };
-  const beforeLaunch = (vmGame) => { vmGame.ctx.requestAnimationFrame = vmGame.ctx.setTimeout = pump; };
-  const { g, G, Weekend, before, mine, changed } = await weekendGame("pole", { opts: { intro: true }, beforeLaunch });
+  const pump = weekendPump();
+  const { g, G, Weekend, before, mine, changed } = await weekendGame("pole", pump);
   try {
     const overlay = g.ctx.document.getElementById("overlay");
     assert.equal(Weekend.running()?.kind, "pole"); assert.equal(G.state, "menu"); assert.equal(overlay.hidden, true, "the real pre-race screen is up");
@@ -1871,7 +1895,7 @@ test("THIS WEEKEND: an abandoned pre-race screen ends the event, and the next ti
     weekendLap(g, 42);
     assert.equal(G.records.acceptedNewRecord(), true);
     assert.deepEqual(changed(), ["apex26.ghost.v1", "apex26.inputGhost.v1", "apex26.ttMedals.v1", "apex26.ttlb.spa"], "an ordinary lap is a record again");
-  } finally { pumping = false; g.close(); }
+  } finally { pump.stop(); g.close(); }
 });
 
 test("THIS WEEKEND: a launch that throws puts the settings back and reports nothing started", async () => {
