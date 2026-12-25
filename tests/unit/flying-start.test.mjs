@@ -22,11 +22,12 @@ function runUpMetres(vDrop, total) {
 }
 
 // production only calls update() in "count" and "race" (game.js update(); never in the menu), so the rigs do too.
-function rig({ session = "quali", timeTrial = false, practice = false, real = false, total = 5000, dropV = 60, LapRetry, curvature } = {}) {
+function rig({ session = "quali", timeTrial = false, practice = false, real = false, total = 5000, dropV = 60, LapRetry, curvature, holdGas = () => "" } = {}) {
   const plate = [], said = [], seated = [];
   let calibrated = 0;
   const ctx = {
     Math, Object, Log: { info() {} },
+    Onboard: { holdGas },
     Input: { calibrate: () => { calibrated++; } },
     Tracks: { sample: (tr, s, o) => { o.p = [0, 0, s]; o.t = [0, 0, 1]; o.r = [1, 0, 0]; return o; }, ...(curvature ? { curvature } : {}) },
     // seatOnRoad is the real one's contract: re-seed the pose from the road at the car's current s (stubbed tangent = +z)
@@ -81,6 +82,18 @@ test("the hand-over counts down on the plate, then GO gives the wheel back and r
 });
 
 // Mutation hunt 2026-11-20: GO_HOLD_S 0.8→0.05 survived the 1 s clear check.
+test("the hand-over tells a player who has not found the throttle to hold GAS, and nobody else", () => {
+  for (const [line, want] of [["HOLD GAS", "YOU HAVE CONTROL — HOLD GAS"], ["", "YOU HAVE CONTROL"]]) {
+    let asked = 0;
+    const r = rig({ holdGas: () => { asked++; return line; } });
+    r.G.state = "count"; r.fs.update(1 / 60);
+    assert.equal(asked, 0, "not during the AI's run-up");
+    for (let i = 0; i < 60 * HANDOVER_S + 2; i++) r.fs.update(1 / 60);
+    assert.equal(r.said[r.said.length - 1], want);
+    assert.equal(asked, 1);
+  }
+});
+
 test("GO plate holds for 0.8 s after hand-over", () => {
   const r = rig();
   r.G.state = "count"; r.fs.update(1 / 60);
