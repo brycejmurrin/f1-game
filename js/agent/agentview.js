@@ -1397,13 +1397,13 @@ const AgentView = (function () {
                        : skyL > 0.25 ? "overcast-bright"
                        : skyL > 0.08 ? "dim"
                        : "dark";
-      const wet = wx === "wet" || wx === "rain";
+      const wet = wx === "wet" || wx === "rain" || wx === "snow";   // snow: a wet road with no rainfall (#15137)
 
       const bits = [];
       bits.push(tod === "default" ? (dark ? "night" : "day") : tod);
       bits.push(brightness);
       if (wet) bits.push(wx === "rain" ? "raining, road wet and reflective"
-                                       : "road wet and reflective");
+                       : wx === "snow" ? "snow, road wet" : "road wet and reflective");
       else if (wx !== "dry") bits.push(wx);
       if (dark && (flood > 0.01 || nLights > 0)) {
         bits.push("floodlit (" + Math.round(nLights) + " lights active)");

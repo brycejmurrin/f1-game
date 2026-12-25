@@ -413,7 +413,7 @@ const Quali = (function () {
     function referenceGrip() {
       const w = G.trackWetness ? G.trackWetness() : NaN;
       if (typeof TyreModel === "undefined" || !Number.isFinite(w)) return G.gripMult();
-      return TyreModel.weatherGrip(TyreModel.treadFor(G.raceWeather, w), w);
+      return TyreModel.weatherGrip(TyreModel.treadFor(G.raceWeather, w), w, G.raceWeather);   // the id: snow has its own row (#15137)
     }
     function topLap(raw) { const t = G.track; return t && t.n ? carLap({ tierV: Teams.TIER_V[0], skill: 1 }, t, referenceGrip(), raw) : 0; }
     // Neutral wing. "medal" (TT, daily, records) is calibrated: gold 1.4-1.8 % under the AI pole everywhere (the pole less its qualifying Overtake pot, #14967: a Time Trial has none), not
