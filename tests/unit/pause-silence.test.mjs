@@ -338,3 +338,65 @@ test("a VS FRIEND race under the pause card makes no shift, contact, brake-cue o
     assert.ok(heard.shift > 0 && heard.collision > 0 && heard.pitGun > 0, `heard again after RESUME: ${JSON.stringify(heard)}`);
   } finally { g.close(); }
 });
+
+// #14816: the five cues #14757 left on soundOn alone. The penalty cue stays audible: it is news, and rare.
+test("a VS FRIEND race under the pause card makes no kerb, X-mode, overtake, boost or lap sound", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", storage: {} });
+  try {
+    const G = g.G, A = g.apex, I = g.sandbox.Input, OM = g.sandbox.OvertakeMode;
+    await g.race("monza");
+    A.headless(true); A.go(); A.rivals([]);
+    G.netPlay.active = () => true;
+    G.soundOn = true;
+    G.raceAeroMode = "manual";
+    const GA = vm.runInContext("GameAudio", g.ctx), heard = {};
+    const FIVE = ["rumble", "xMode", "overtakeReady", "deployBoost", "lap"];
+    for (const k of [...FIVE, "penalty"]) {
+      const f = GA[k]; heard[k] = 0;
+      GA[k] = function (...a) { heard[k]++; return f && f.apply(this, a); };
+    }
+    const clear = () => { for (const k in heard) heard[k] = 0; };
+    const five = () => Object.fromEntries(FIVE.map((k) => [k, heard[k]]));
+    let fire = false;
+    I.consumeOvertake = () => { const p = fire; fire = false; return p; };
+    const P = () => G.player;
+    const step = (n = 1) => A.act({ steer: 0, throttle: true, brake: false }, 1 / 60, n);
+    const z = A.aeroZones()[0], zone = ((z.start + z.len / 3) / G.track.total) % 1;
+    const onLap = (lap) => { for (const c of G.cars) { c.lap = lap; c._otLap = lap; c._otS = c.s; } };
+    const flap = (on) => { P().xOn = on; step(); };
+    const provoke = () => {
+      A.reset(zone, 70, 0); onLap(2); step();
+      P().kerbCueT = 0.2; P().kerbSndT = 0; step();
+      Object.assign(P(), { otE: OM.energy(), otOn: false, _otHold: false, wasArmed: false }); step();
+      assert.equal(P().otArmed, true, "overtake is ready");
+      fire = true; step(); assert.equal(P().otOn, true, "overtake is deploying");
+      A.reset(1 - 3 / G.track.total, 70, 0); onLap(2); P()._recross = false; step(6);   // reset() marks the first line untimed
+      assert.equal(P().lap, 3, "crossed the line");
+    };
+    const openFlap = () => { A.reset(zone, 70, 0); step(); flap(false); flap(true); assert.equal(P().xArmed, true, "in an activation zone"); };
+    G.cmd.pause(false, "test"); clear();
+    provoke(); openFlap();
+    for (const k of FIVE) assert.ok(heard[k] > 0, `live, ${k} sounds: ${JSON.stringify(heard)}`);
+
+    // Under the card the car holds its brake (PAUSED_NET_INPUT), which shuts the open flap: that is the click.
+    clear(); G.cmd.pause(true, "test"); step();
+    assert.equal(P().xArmed, false, "the held brake shut the flap");
+    provoke();
+    assert.equal(G.paused, true);
+    assert.deepEqual(five(), { rumble: 0, xMode: 0, overtakeReady: 0, deployBoost: 0, lap: 0 }, "paused: silent");
+
+    A.reset(zone, 40, 0); step(); clear();
+    P().cutWarn = 3;   // the next strike is the +5 s one
+    for (let i = 0; i < 10 && !heard.penalty; i++) { P().x = 12; P().offT = 1.3; P().offCut = false; step(); }
+    assert.equal(heard.penalty, 1, "the penalty cue still plays under the card");
+
+    // A flap that shut under the card and stays shut: RESUME must not play its click late.
+    G.cmd.pause(false, "test"); openFlap();
+    G.cmd.pause(true, "test"); step(); P().xOn = false;
+    G.cmd.pause(false, "test"); clear(); step(2);
+    assert.equal(heard.xMode, 0, "no late flap click on RESUME");
+    clear(); provoke(); openFlap();
+    for (const k of FIVE) assert.ok(heard[k] > 0, `after RESUME, ${k} sounds: ${JSON.stringify(heard)}`);
+  } finally { g.close(); }
+});
