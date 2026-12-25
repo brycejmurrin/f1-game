@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/results-lap-suffix-14995): #14995 results lap suffix with no finisher
+
+`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: classify progress regression in `race-control.test.mjs` (#14995).
+`(tree) eagerCodeBytes` 4082668 → **4083223** (+555). Deliberate raise past the absorb: progress-based laps-down in results sheet and `RaceControl.classify` (#14995), including `flagOut` guard for DSQ flag-takers.
+Fragment: `ratchets.d/cursor--results-lap-suffix-14995.json`.
+
 ## 2026-12-24 — PR (claude/career-parts-count-14941): #14941 career parts count, next cap, FREE labels
 
 `(tree) eagerCodeBytes` 4082073 → **4082385** (+312). `Career.partsCount()` (the hub's team-scoped Parts owned row), `state().budgetNext` and the FREE / UNLIMITED branches on four price labels; comments already trimmed and `totalOptions` removed, nothing left to extract. `(tree) assertPinsAll` 11625 → **11626** (+1): the garage label test reads two slices of `setup-sheet.js` and runs them in a VM.
