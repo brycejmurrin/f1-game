@@ -1106,7 +1106,16 @@ const charge = (cost) => (freeMoney() ? 0 : cost);
 
 // A fitted {cat: id} build as ownership keys (Parts.ownId, #5043).
 function ownedOf(setup) {
-  return Object.keys(setup).map((cat) => (Parts.ownIdOf ? Parts.ownIdOf(cat, setup[cat]) : setup[cat]));
+  return [...new Set(Object.keys(setup).map((cat) => (Parts.ownIdOf ? Parts.ownIdOf(cat, setup[cat]) : setup[cat])))];
+}
+// "Parts owned": what this team can fit, of what it can get (#14941).
+function partsCount() {
+  let owned = 0, total = 0;
+  for (const cat of Parts.CATALOG) for (const o of cat.options) if (Parts.isOptionAvailable(o, teamOf(career.team))) {
+    total++;
+    if (!o.cost || career.owned.includes(Parts.ownId(o))) owned++;
+  }
+  return { owned, total };
 }
 function research(opt) {
   if (!career || !opt || blocked()) return false;
@@ -2125,6 +2134,7 @@ function state() {
     money: career.money, rep: career.rep,
     budget: budget(), budgetLvl: career.budgetLvl,
     budgetCost: budgetUpgradeCost(), budgetMax: BUDGET_MULT.length - 1,
+    budgetNext: budgetAt(career.budgetLvl + 1),
     facility: facility(), facilityCost: facilityCost(),
     facilityDiscount: facilityDiscount(),
     owned: career.owned.length,
@@ -2164,7 +2174,7 @@ return {
   OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft, cleanRacingTally,
   SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree, usedCount,
   data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
-  GRANT, freeMoney, grant,
+  GRANT, freeMoney, grant, partsCount,
   sponsor, sponsorAt, sponsorSlot, sponsorLabel,
   FACILITY_MAX, FACILITY_DISCOUNT, FACILITY_DISCOUNT_MAX, facility, facilityCost, facilityDiscount,
   upgradeFacility, SPONSOR_KINDS,

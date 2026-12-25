@@ -45,7 +45,7 @@ function load({ playerPts = 10, free = false } = {}) {
   };
   const state = {
     money: 5000, rep: 40, round: 4, rounds: 24, sponsor: null, facility: 0, facilityCost: 1200, facilityDiscount: 0,
-    budgetCost: 900, budgetLvl: 0, budget: 1170, dnfs: 0, hire: null, offers: 0,
+    budgetCost: 900, budgetLvl: 0, budget: 1170, budgetNext: 1346, dnfs: 0, hire: null, offers: 0,
   };
   const slot = { flavour: "driver", i: 0, used: true, live: true, code: "YOU", teamName: "Haas", year: 2026,
     round: 4, rounds: 24, money: 5000, seasons: 1, wins: 0, titles: 0 };
@@ -56,7 +56,7 @@ function load({ playerPts = 10, free = false } = {}) {
     slots: (fl) => { Career.slotsCalls++; return !fl || fl === "driver" ? [slot] : []; },
     usedCount: (fl) => (!fl || fl === "driver" ? 1 : 0), slot: () => ({ flavour: "driver", i: 0 }),
     firstFree: () => 1, active: () => true, data: () => career, load: () => career, state: () => state,
-    conflicted: () => false, seasonDone: () => false, freeMoney: () => free, grant() {}, slotRevision: () => 1,
+    conflicted: () => false, seasonDone: () => false, freeMoney: () => free, partsCount: () => ({ owned: 27, total: 224 }), grant() {}, slotRevision: () => 1,
     objective: () => ({ type: "mate" }), objectiveLabel: () => "Beat your team-mate",
     objectiveChoices: () => [{ type: "mate", label: "Beat your team-mate" }], objectivePick: () => 0,
     objectiveLocked: () => false, chooseObjective: () => true,
