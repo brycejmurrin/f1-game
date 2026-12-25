@@ -42,7 +42,12 @@ function careerStub(slots = 3) {
     SLOTS: slots, FLAVOURS: ["driver", "myteam"], OBJ_BONUS: 150, RESEARCH_MULT: 3,
     FACILITY_MAX: 8, FACILITY_DISCOUNT_MAX: 0.4,
     PRIZE: [900, 700, 560], START_MONEY: { driver: 1200, myteam: 2000 },
-    SPONSOR_KINDS: [{ pay: 400 }, { pay: 650 }, { pay: 900 }],
+    SPONSOR_KINDS: [
+      { type: "points", window: 5, pay: 600 },
+      { type: "finishes", window: 4, pay: 450 },
+      { type: "double", window: 6, pay: 800 },
+      { type: "clean", window: 4, pay: 400 },
+    ],
     AMBITION: [{ key: "modest", name: "PLAY IT SAFE", delta: 3, rep: 3, mv: 6 },
                { key: "expected", name: "WHAT THEY ASK", delta: 0, rep: 5, mv: 12 },
                { key: "ambitious", name: "PROMISE MORE", delta: -3, rep: 8, mv: 20 }],

@@ -49,5 +49,6 @@ test("#14945: MY TEAM guide sponsor and wage rows match the rules", () => {
   assert.equal(rowOf(lines, "Your driver's wage (new signing), per round"), "18 cr – 38 cr");
   assert.equal(rowOf(lines, "Each deal pays"), "100 cr – 800 cr");
   assert.ok(lines.some((l) => String(l).includes("finale cuts a window short")));
+  assert.ok(lines.some((l) => String(l).includes("needs ten")), "points target for mid-table team");
   assert.equal(lines.some((l) => String(l).includes("One lucky weekend cannot")), false);
 });
