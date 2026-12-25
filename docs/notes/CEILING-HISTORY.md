@@ -4953,3 +4953,12 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
 
+
+## 2026-12-25 — PR #<n> (cursor/desktop-hover-data-chips-garage-14953-c950): #14953 desktop hover fills + cascade test
+
+`css/carsetup.css lines` 2209 → **2219** (+10). Fine-pointer hover block for garage tabs, options, and livery editor controls (#14953).
+`css/data.css lines` 1681 → **1694** (+13). Data Hub chip/transport hover fills and sheet-head tab hover scoped above `background:none` (#14953).
+`(tree) assertPinsAll` 11645 → **11646** (+1). New `desktop-hover-cascade-14953.test.mjs` cascade pins for #14953 selectors.
+`(tree) jsSourcePins` 3126 → **3127** (+1). Same unit test file adds one pinned assertion site.
+`(tree) pureScanFiles` 78 → **79** (+1). New registered unit test under `tests/unit/`.
+Fragment: `ratchets.d/cursor--desktop-hover-data-chips-garage-14953-c950.json`.

@@ -1,0 +1,15 @@
+{
+  "files": {
+    "css/carsetup.css": {
+      "lines": 10
+    },
+    "css/data.css": {
+      "lines": 13
+    }
+  },
+  "tree": {
+    "assertPinsAll": 1,
+    "jsSourcePins": 1,
+    "pureScanFiles": 1
+  }
+}

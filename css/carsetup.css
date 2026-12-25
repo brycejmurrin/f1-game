@@ -1048,6 +1048,16 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
 }
 .cs-liv-del.armed { color: var(--ink-on-accent); border-color: var(--red); background: var(--armed-fill); }
 .cs-liv-ed-save { background: var(--red); color: var(--ink-on-red); border: 1px solid var(--red); }
+@media (hover: hover) and (pointer: fine) {
+  .cs-tab:hover:not(:disabled, .active) { background: var(--plate-hover); }
+  .cs-opt:hover:not(:disabled, .active) { background: var(--plate-hover); }
+  .cs-liv-ed-none:hover:not(:disabled, .active) { background: var(--plate-hover); color: var(--text); }
+  .cs-liv-ed-cancel:hover:not(:disabled) { background: var(--plate-hover); color: var(--text); }
+  .cs-liv-ed-save:hover:not(:disabled) {
+    background: var(--grad-primary-hot);
+    border-color: var(--red);
+  }
+}
 
 /* ---------- foot ---------- */
 /* BACK and DONE, centred in the pinned bar — and the bar is NARROW here, which
