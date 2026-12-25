@@ -64,6 +64,37 @@ for (const { viewport, touch } of [{ viewport: LANDSCAPE, touch: true }, { viewp
     test.use({ viewport, hasTouch: touch, isMobile: touch });
     test("CONTINUE's computed fill, ink and border match CAREER's in the default and flat styles", async ({ page }) => {
       await bootTitle(page);
+      if (viewport.width === 1728) {
+        const snapDesk = () => page.evaluate(() => {
+          const ov = document.getElementById("overlay");
+          const cols = getComputedStyle(ov).gridTemplateColumns.split(/\s+/).map(parseFloat).filter((n) => n > 0);
+          const title = document.getElementById("title");
+          return {
+            tracks: cols.map((n) => Math.round(n)),
+            titleFs: Math.round(parseFloat(getComputedStyle(title).fontSize) * 100) / 100,
+            layout: document.documentElement.dataset.titleLayout ?? null,
+          };
+        });
+        const pinDesk = [{ width: 1728, height: 1117, tracks: [605, 812] }, { width: 1440, height: 900, tracks: [504, 677] }];
+        for (const { width, height, tracks } of pinDesk) {
+          await page.setViewportSize({ width, height });
+          await bootTitle(page);
+          const before = await snapDesk();
+          expect(before.layout, `${width}×${height}: no custom layout`).toBeFalsy();
+          expect(Math.abs(before.tracks[0] - tracks[0]), `default col0 at ${width}`).toBeLessThanOrEqual(2);
+          expect(Math.abs(before.tracks[1] - tracks[1]), `default col1 at ${width}`).toBeLessThanOrEqual(2);
+          await page.evaluate(() => {
+            const base = TitleLayout.normalize(null, "wide");
+            TitleLayout.set({ ...base, title: { ...base.title, x: (base.title.x || 0) + 1 } }, "wide");
+          });
+          await page.evaluate(settleInPage, SETTLE_FRAMES);
+          const after = await snapDesk();
+          expect(after.tracks, `${width}×${height} tracks after nudge (#14955 R13)`).toEqual(before.tracks);
+          expect(after.titleFs, `${width}×${height} #title size after nudge`).toEqual(before.titleFs);
+        }
+        await page.setViewportSize(viewport);
+        await bootTitle(page);
+      }
       await page.evaluate(() => { document.getElementById("mb-continue").hidden = false; });
       const withContinue = await measure(page);
       const rows = {};
