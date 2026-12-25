@@ -597,11 +597,14 @@ window.ScreenArranger = (function () {
       window.removeEventListener("resize", resize);
       window.removeEventListener("blur", abortDrag);
       window.removeEventListener("keydown", keydown, true);
-      let durable = true;
+      let durable = true, kept = false;
       if (resetLegacy && placement.resetLegacy(id, save ? "save" : "restore") === false) durable = false;
       if (save) for (const shape of Object.keys(drafts)) {
         if (JSON.stringify(initial[shape]) === JSON.stringify(drafts[shape])) continue;
-        if (placement.save(id, shape, drafts[shape]) === false) durable = false;
+        if (placement.save(id, shape, drafts[shape]) === false) {
+          durable = false;
+          if (placement.keptLayoutNotice && placement.keptLayoutNotice()) kept = true;
+        }
       }
       placement.apply(id, placement.read(id, orientation()));
       if (marked) marked.classList.remove("arrange-selection");
@@ -609,7 +612,9 @@ window.ScreenArranger = (function () {
       dialog.remove();
       active = null;
       if (!durable) {
-        const message = "Layout applied for this session. Device storage is unavailable.";
+        const message = kept
+          ? placement.keptLayoutNotice()
+          : "Layout applied for this session. Device storage is unavailable.";
         if (typeof LiveRegion !== "undefined") LiveRegion.say(message, "save");
         const notice = node("p", root, message);
         notice.setAttribute("role", "status");

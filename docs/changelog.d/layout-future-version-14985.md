@@ -1,1 +1,1 @@
-Fixed: A title, screen, or HUD layout saved by a newer build is kept, and the player is told when an edit or reset cannot overwrite it (#14985).
+Fixed: A title, screen, or HUD layout saved by a newer build is kept when those editors save or reset, and the player is told. Layout presets and Appearance Studio reset are follow-up #15166 (#14985).

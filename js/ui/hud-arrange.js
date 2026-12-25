@@ -1697,6 +1697,21 @@ const HudArrange = (() => {
       else focus();
     }
 
+    function paintKeptNotice(text) {
+      if (!text || !document.body) return;
+      const editor = document.getElementById?.("pm-hl-kept");
+      if (editor) editor.textContent = text;
+      let notice = document.getElementById?.("hud-arrange-kept");
+      if (!notice && document.createElement) {
+        notice = document.createElement("p");
+        notice.id = "hud-arrange-kept";
+        notice.setAttribute("role", "status");
+        document.body.appendChild(notice);
+      }
+      if (!notice) return;
+      notice.hidden = false;
+      notice.textContent = text;
+    }
     function finishDraft(accept) {
       if (!draftOpen) return;
       draftOpen = false;
@@ -1704,8 +1719,10 @@ const HudArrange = (() => {
       const kept = HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide],
         accept && changedOnAnotherSide(), bankMirrors[editSide], editSide === "off" ? "" : editSide);
       if (accept && kept === false) {
-        after(HudLayout.keptLayoutNotice());
-        if (typeof LiveRegion !== "undefined") try { LiveRegion.say(HudLayout.keptLayoutNotice(), "save"); } catch (_) { /* announcing never blocks the keep */ }
+        const notice = HudLayout.keptLayoutNotice();
+        after(notice);
+        paintKeptNotice(notice);
+        if (typeof LiveRegion !== "undefined") try { LiveRegion.say(notice, "save"); } catch (_) { /* announcing never blocks the keep */ }
       }
       if (accept) for (const [id, value] of Object.entries(visibilityDraft)) {
         if (id.startsWith("mode:")) HudElements.setShowIn(id.slice(5), value); else HudLayout.setVisibility(id, value);
@@ -1735,6 +1752,8 @@ const HudArrange = (() => {
           initial = {}; bankMirrors = {};
           HudLayout.holdArrangePreview(true);
         }
+        const kept = document.getElementById?.("hud-arrange-kept");
+        if (kept) { kept.textContent = ""; kept.hidden = true; }
         hideDialogs();
         reveal();
         for (const [, , sel] of ELEMENTS) { const el = document.querySelector(sel); if (el) el.setAttribute("data-hl-arr", ""); }

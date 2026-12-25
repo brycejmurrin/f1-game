@@ -451,6 +451,8 @@ window.ScreenPlacement = (function () {
       else if (change.key === "uiScale") resized();
     });
   }
+  const keptLayoutNotice = () => isFuture(GameStore.store.get(KEY, null)) ? KEPT : "";
   return Object.freeze({ read, save, apply, restore, restoreAll, normalize, orientation, resetLegacy, fieldValue, formControls, safeShift, dockBox, safeSize, unionRect, stickCap,
+    keptLayoutNotice,
     get garageRevision() { return garageRevision; }, get garagePanelMoved() { return garagePanelMoved; } });
 })();

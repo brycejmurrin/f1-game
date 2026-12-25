@@ -13,6 +13,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-arrange.js"), "utf8");
 const ARRANGE_NUMBER = fs.readFileSync(path.join(ROOT, "js/ui/arrange-number.js"), "utf8").replace(/^const\b/gm, "var");
@@ -1952,4 +1953,43 @@ test("editor: a drag end and leaving ARRANGE each re-fit the HUD through GameHud
   const beforeExit = fits;
   e.api.setEditing(false);
   assert.equal(fits, beforeExit + 1, "leaving ARRANGE re-fits once (setEditing(false))");
+});
+
+test("#14985 m3: the ARRANGE kept-layout notice stays visible after arrange mode closes", () => {
+  const future = { v: 5, standard: { other: { map: { x: 3, y: 0, s: 100 } } } };
+  const stored = { hudLayout: future };
+  const dom = makeDom();
+  const rect = { left: 10, top: 10, right: 50, bottom: 40, width: 40, height: 30 };
+  for (const id of ["minimap", "hud", "pm-hud-arrange"]) {
+    const el = dom.byId(id);
+    el._rect = rect;
+    el.getClientRects = () => [rect];
+  }
+  const ctx = {
+    document: dom.document, window: null, innerWidth: 852, innerHeight: 393,
+    GameStore: { store: { get: (k, d) => (k in stored ? stored[k] : d), set: (k, v) => { stored[k] = v; return true; } } },
+    Log: { info() {}, warn() {}, debug() {}, enabled() { return false; } },
+    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) },
+    requestAnimationFrame: (fn) => { fn(); return 1; }, cancelAnimationFrame() {},
+    MutationObserver: class { observe() {} disconnect() {} },
+    addEventListener() {}, removeEventListener() {},
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  loadDom(ctx);
+  loadUiShape(ctx);
+  vm.runInContext("(function (window) {\n" + ROW + "\n}).call(this, this);", ctx, { filename: absSrc("js/ui/setting-row.js") });
+  vm.runInContext((PACK + "\n" + POLICY).replace(/^const\b/gm, "var") + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
+  vm.runInContext(ARRANGE_NUMBER, ctx, { filename: absSrc("js/ui/arrange-number.js") });
+  vm.runInContext(SRC.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/hud-arrange.js") });
+  const api = ctx.HudArrange.create({ $: (id) => dom.document.getElementById(id) });
+  api.setEditing(true);
+  ctx.HudLayout.set("map", { x: 9 }, "other", "standard", true);
+  api.setEditing(false);
+  const bar = dom.document.getElementById("hud-arrange-bar");
+  const notice = dom.document.getElementById("hud-arrange-kept");
+  assert.equal(bar.hidden, true, "closing arrange hides the toolbar");
+  assert.equal(notice.hidden, false, "the kept-layout notice is not hidden with the bar");
+  assert.equal(notice.textContent, "The HUD layout was saved by a newer version and is kept.");
+  assert.equal(stored.hudLayout, future, "the newer blob stays in the store");
 });
