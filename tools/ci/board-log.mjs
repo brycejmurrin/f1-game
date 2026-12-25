@@ -20,6 +20,10 @@
 // same session: then nothing is written (`= board-log unchanged`), so a retried call changes nothing. Otherwise the
 // comment is re-read just before ONE PATCH of that comment's body (refused if it moved since the read), then read
 // back. Replaces the hand loop of block-file edits and comment PATCHes (fleet transcript review 2026-12-10 finding 9).
+// `--launch` from an orchestrator seat (APEX_ROLE=orchestrator, session-start.sh's predicate) whose own session id
+// differs from the live block's `session:` is refused before any write (#15015 m2: a seat with no block of its own
+// appended its launches to the previous seat's block): post your block first. A seat that cannot name itself, and
+// every non-orchestrator caller, writes as before.
 // Exit: 0 written, unchanged or --dry-run; 1 usage or refused; 3 API error or a failed readback.
 import { pathToFileURL } from "node:url";
 import { api as githubApi } from "./github-api.mjs";
@@ -227,6 +231,18 @@ export function readbackHasRow(body, args, scope = null) {
   return hasRow(entries, args);
 }
 
+/** Is this process an orchestrator seat? The twin of session-start.sh's `orchestrator:` predicate. Pure. */
+export const orchestratorSeat = (env = process.env) => env.APEX_ROLE === "orchestrator"
+  && (env.CLAUDE_CODE_CHILD_SESSION !== "1" || /^env_[A-Za-z0-9]{6,}$/.test(String(env.APEX_ORCH_ENV || "")));
+const sessionKey = (id) => String(id || "").trim().replace(/^(?:session|cse)_/, "");
+/** #15015 m2: why a --launch row may not go on the live block, else null: an orchestrator seat whose own session
+ *  (CLAUDE_CODE_REMOTE_SESSION_ID) is not the block's. Pure. */
+export function foreignBlockRefusal(blockSession, env = process.env) {
+  const own = String(env.CLAUDE_CODE_REMOTE_SESSION_ID || "").trim();
+  if (!orchestratorSeat(env) || !own || !blockSession || sessionKey(own) === sessionKey(blockSession)) return null;
+  return `the live block on #${BOARD} is ${blockSession}'s, not this orchestrator seat's (${own}): post your block first (a \`\`\`orchestrator block naming your session), then log the launch; nothing written`;
+}
+
 export function main(argv, { api = githubApi, log = console.log, env = process.env } = {}) {
   const args = parseArgs(argv);
   if (args.help) { log(USAGE); return 0; }
@@ -236,6 +252,8 @@ export function main(argv, { api = githubApi, log = console.log, env = process.e
   if (board.error) { log(`board-log: ${board.error}`); return 3; }
   const p = plan(board.comments, args, scope);
   if (p.error) { log(`board-log: ${p.error}`); return 1; }
+  const foreign = args.fleet ? null : foreignBlockRefusal(p.session, env);
+  if (foreign) { log(`board-log: ${foreign}`); return 1; }
   const row = args.fleet ? `${args.fleet}: ${args.session}` : launchRow(args);
   const what = args.fleet ? `${args.fleet}: ${args.session}` : `${launchLabel(args.launch)} (${args.session})`;
   if (!p.changed) { log(`= board-log unchanged — ${what} already on the block of ${p.session}`); return 0; }
