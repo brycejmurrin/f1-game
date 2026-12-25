@@ -722,6 +722,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
   const canWork = canService && pit?.canWork?.(player) && !G.netPlay?.active?.();
   hHidden(els.workBtn, !canWork);
   hHidden(els.endSessionBtn, !canWork || !timeTrial);
+  if (typeof HudLayout !== "undefined" && HudLayout.syncBottomStrip) HudLayout.syncBottomStrip();
   const gasFeedback = els.btnThrottle?.dataset?.touchFeedback, brakeFeedback = els.btnBrake?.dataset?.touchFeedback;
   if (_ro && (gasFeedback || brakeFeedback)) {
     const cue = _ro.pedalGrip(player, typeof WheelState !== "undefined" && WheelState.enabled());

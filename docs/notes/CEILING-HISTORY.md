@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #15108 (cursor/hud-bottom-empty-12a3): #15082 pit strip sync on pit-button tick
+
+`js/ui/hud.js` codeLines 845 → **846** (+1). Deliberate raise past the absorb: `HudLayout.syncBottomStrip()` after pit-action visibility (#15082 reviewer blocker).
+`js/ui/hud.js` lines 1274 → **1275** (+1). Deliberate raise past the absorb: same hook.
+`(tree) eagerCodeBytes` 4097314 → **4097441** (+127). Deliberate raise past the absorb: exported sync + hud tick.
+`(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `HudLayout` typeof guard surface.
+Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json` (same file, values grown).
 ## 2026-12-25 — PR #15108 (cursor/hud-bottom-empty-12a3): #15082 helmet empty bottom strip collapse
 
 `css/hud.css codeLines` 2445 → **2447** (+2). Deliberate raise past the absorb: `.hud-bottom[data-empty]` collapse rule (#15082).

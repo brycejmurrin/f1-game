@@ -1286,7 +1286,7 @@ const HudLayout = (function () {
     get, set, commit, resetEl, resetSet, arrangeSnapshot, restoreSnapshot, endArrangeDraft, isShipped, relativeSize, setCam, apply, fit, clearReadouts, build,
     camSet, shown: () => shown(), profile, all, migrate, presetLayout, stagePlacements, applyPreset, presetOf,
     hiddenReason, originOf, packPhoneRects, visibilityIds, visibility, setVisibility, screenBounds,
-    keepClear, maxRect, keepUser, ctrlRects,
+    keepClear, maxRect, keepUser, ctrlRects, syncBottomStrip: bottomStripEmptySync,
   };
 })();
 Object.freeze(HudLayout);

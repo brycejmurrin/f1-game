@@ -6,10 +6,15 @@
     },
     "js/ui/hud-layout.js": {
       "lines": 26
+    },
+    "js/ui/hud.js": {
+      "codeLines": 1,
+      "lines": 1
     }
   },
   "tree": {
-    "eagerCodeBytes": 756,
+    "eagerCodeBytes": 883,
+    "typeofGuards": 1,
     "vmSrcLoads": 1
   }
 }

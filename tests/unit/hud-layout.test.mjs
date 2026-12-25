@@ -3500,6 +3500,6 @@ test("#15082: an empty .hud-bottom collapses; one chip or a pit button keeps the
   const pit = loadBottomStripDom({ phone: true });
   pit.H.setCam("helmet");
   pit.byId("hud-work").hidden = false;
-  pit.H.apply(true);
-  assert.equal(pit.bottom.hasAttribute("data-empty"), false, "visible pit-action keeps the strip");
+  pit.H.syncBottomStrip();
+  assert.equal(pit.bottom.hasAttribute("data-empty"), false, "visible pit-action keeps the strip without a full apply");
 });
