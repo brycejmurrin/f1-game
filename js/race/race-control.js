@@ -398,6 +398,7 @@ const RaceControl = (function () {
       stopped: (step) => (typeof StoppedCars !== "undefined" ? stopSrc || (stopSrc = StoppedCars.create()) : null)?.picture(G.cars, G.track, step) ?? null,
       stoppedReset: () => stopSrc?.reset(),
       playerWait: () => { if (typeof RetiredCard !== "undefined") RetiredCard.tickG(G); },
+      tyresOn: () => (G.tyres && typeof G.tyres.on === "function" ? G.tyres.on() : store.get("tyreWear", "real") !== "off"),
     }));
   }
 
@@ -1019,7 +1020,7 @@ const RaceControl = (function () {
         port.announce("LAPPED CARS MAY NOW OVERTAKE", 3, "info");
         scLive.unlapCued = true;
       }
-      if (!scLive.tyreCued) {
+      if (!scLive.tyreCued && port.tyresOn()) {
         port.announce("TYRES COOLING, WEAVE", 3, "info");
         scLive.tyreCued = true;
       }
