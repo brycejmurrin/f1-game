@@ -568,7 +568,9 @@ test("#9419: tree routes leave tools/list but still resolve by name, through the
     "apex_job_start", "output_read"].filter((n) => all.has(n))) assert.ok(listed.has(name), `${name} stays listed`);
   assert.equal(all.size - listed.size, legacy.length + CAPTURE_ROUTES.length);
   assert.equal(listed.size, 27, "27 here (#12228: five vendor tools behind apex_harness); the output gateway adds output_read for 28");
-  assert.deepEqual(by("help").result.structuredContent.tools.filter((n) => legacy.includes(n)).sort(), [...legacy].sort(), "apex_help still names every route");
+  const helpBody = by("help").result.structuredContent;
+  assert.ok(!helpBody.tools.some((n) => legacy.includes(n)), "apex_help default lists only published tools");
+  assert.deepEqual(helpBody.legacyRoutes.filter((n) => legacy.includes(n)).sort(), [...legacy].sort(), "legacy routes are listed separately");
   for (const name of ["apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_verify_change_fast"]) {
     const body = by(`call:${name}`).result.structuredContent;
     assert.equal(body.ok, true, `${name} resolves by name: ${JSON.stringify(body).slice(0, 200)}`);
@@ -585,7 +587,7 @@ test("#9419: tree routes leave tools/list but still resolve by name, through the
 test("#11184: each unlisted capture route still runs by name and through apex_capture", () => {
   const modes = { apex_shot: "track_frame", apex_shot_survey: "track_survey", apex_capture_set: "capture_set", apex_hud_mock: "hud_mock",
     apex_hud_shot: "hud_frame", apex_hud_survey: "hud_survey", apex_ui_shot: "menu_frame" };
-  const args = { apex_shot_survey: { track: "spa" }, apex_ui_shot: { screen: "title" } };
+  const args = { apex_shot: { track: "monza" }, apex_shot_survey: { track: "spa" }, apex_ui_shot: { screen: "title" } };
   assert.deepEqual(Object.keys(modes).sort(), [...CAPTURE_ROUTES].sort());
   const out = rpc(Object.entries(modes).flatMap(([name, mode]) => [
     { jsonrpc: "2.0", id: `name:${name}`, method: "tools/call", params: { name, arguments: { dryRun: true, ...args[name] } } },

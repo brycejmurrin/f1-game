@@ -22,7 +22,7 @@ function bounded(value, depth = 0) {
 }
 export const UI_INSPECT_SCHEMA = { type: 'object', additionalProperties: false, properties: {
   screen: { type: 'string', enum: listScreenIds(), description: 'Catalog route; default title. This is setup, not proof of player navigation.' },
-  selector: { type: 'string', minLength: 1, maxLength: 512 },
+  selector: { type: 'string', minLength: 1, maxLength: 512, description: 'Optional CSS scope for controls; must match exactly one element when set (not a tag name like "button").' },
   styles: { type: 'string', minLength: 1, maxLength: 512, description: 'Selector whose computed and matched CSS is inspected.' },
   viewports: { type: 'array', minItems: 1, maxItems: 8, items: size },
   roundtrip: { type: 'boolean', description: 'Return through the viewport sequence; requires viewports.' },
@@ -67,7 +67,9 @@ function inspections(report) {
   return rows;
 }
 
-export function summarizeUIInspection(report) {
+export function summarizeUIInspection(report, { compact = true } = {}) {
+  const advisoryCap = compact ? 25 : 100;
+  const feedbackCap = compact ? 5 : 10;
   const records = inspections(report);
   const errors = Array.isArray(report.errors) ? report.errors : null;
   const requests = Array.isArray(report.requests) ? report.requests : null;
@@ -85,11 +87,11 @@ export function summarizeUIInspection(report) {
     for (const c of i.controls) { const s = c.binding?.status || 'unmapped'; counts[s] = (counts[s] || 0) + 1; }
     return { viewport: bounded(r.requestedViewport || i.viewport || null), phase: bounded(r.phase || null),
       settlement: bounded(r.settlement || i.settlement || null), controls: i.controls.length, bindings: counts,
-      advisories: bounded((i.issues || []).slice(0, 100)), advisoryTotal: (i.issues || []).length,
+      advisories: bounded((i.issues || []).slice(0, advisoryCap)), advisoryTotal: (i.issues || []).length,
       feedback: { available: Array.isArray(i.feedback), observed: i.feedback?.length ?? null,
-        coverage: bounded(i.coverage?.feedback || null), samples: bounded(i.feedback?.slice(0, 10) ?? null),
-        truncated: (i.feedback?.length || 0) > 10 || (i.coverage?.feedback?.omitted || 0) > 0 },
-      truncated: (i.issues || []).length > 100 || (i.feedback?.length || 0) > 10 || (i.coverage?.feedback?.omitted || 0) > 0 };
+        coverage: bounded(i.coverage?.feedback || null), samples: bounded(i.feedback?.slice(0, feedbackCap) ?? null),
+        truncated: (i.feedback?.length || 0) > feedbackCap || (i.coverage?.feedback?.omitted || 0) > 0 },
+      truncated: (i.issues || []).length > advisoryCap || (i.feedback?.length || 0) > feedbackCap || (i.coverage?.feedback?.omitted || 0) > 0 };
   }), limitation: 'Probe completion is not a UI pass. Issues are advisories; unavailable and unmapped bindings are unknown. Catalog setup does not establish player navigation.' };
 }
 
@@ -122,8 +124,14 @@ export function createUITools(ctx) {
   const INSPECTION_JSON = 'needs inspection JSON (inspection.json from apex_ui_inspect)';
   const OUT_DIRECTORY = 'out is an output directory inside artifacts/ or scratch/, not a .json file.';
   const read = raw => {
-    const file = assertSafeOut(raw);
-    if (!fs.statSync(file).isFile() || fs.statSync(file).size > 5 * 1024 * 1024) throw new Error('Inspection must be a file of at most 5 MiB');
+    const file = assertSafeOut(raw, { role: 'input' });
+    let st;
+    try { st = fs.statSync(file); } catch (e) {
+      if (e?.code === 'ENOENT') throw new Error(`Missing inspection file: ${raw}`);
+      throw e;
+    }
+    if (st.isDirectory()) throw new Error(`Inspection path is a directory, not a file: ${raw}`);
+    if (!st.isFile() || st.size > 5 * 1024 * 1024) throw new Error('Inspection must be a file of at most 5 MiB');
     let text;
     try { text = fs.readFileSync(file, 'utf8'); } catch { throw new Error(INSPECTION_JSON); }
     try { return JSON.parse(text); } catch { throw new Error(INSPECTION_JSON); }
@@ -150,7 +158,7 @@ export function createUITools(ctx) {
           fs.mkdirSync(planDir);
           fs.writeFileSync(scenario, JSON.stringify(mission, null, 2) + '\n', { flag: 'wx' });
         }
-        return toolResult({ ok: true, browser: false, planOnly: true, ...plan,
+        return toolResult({ ok: true, browser: false, planOnly: true, ...(args.dryRun ? { dryRun: true } : {}), ...plan,
           scenario: path.relative(ROOT, scenario), written: !args.dryRun && !mockMode(), argv,
           limitation: 'The named replay command loads the catalog mission directly and takes the existing explorer browser lock. Its session deadline starts after page boot. This plan has no runtime verdict.' });
       } catch (e) { return bad(e); }
@@ -172,7 +180,16 @@ export function createUITools(ctx) {
         if (!mockMode()) { const occupied = occupancyRefuse(); if (occupied) return occupied; }
         const result = await runSpawn(argv, { timeoutMs: 180000, signal });
         const body = JSON.parse(result.content[0].text);
-        if (!body.ok) return result;
+        if (result.isError || body.ok === false) {
+          const blob = `${body.stderr || ''}\n${body.stdout || ''}`;
+          const badRoot = /Inspector root must identify exactly one element \(matched (\d+)\): ([^\n]+)/.exec(blob);
+          if (badRoot) {
+            return refuse('selector_not_unique',
+              `selector matched ${badRoot[1]} elements, not one (${badRoot[2].trim()})`,
+              'Use a unique id or data-attribute selector that matches exactly one element for the inspection root.');
+          }
+          return result;
+        }
         const file = path.join(out, 'inspection.json');
         return compactResult({ ok: true, browser: true, report: path.relative(ROOT, file), ...summarizeUIInspection(read(file)) });
       } catch (e) { return bad(e); }
@@ -181,9 +198,9 @@ export function createUITools(ctx) {
       try {
         if (args.dryRun) {
           for (const label of ["before", "after"]) {
-            const file = assertSafeOut(args[label]);
-            if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
-              return toolResult({ ok: false, dryRun: true, browser: false, error: "missing_file", message: `Missing inspection file (${label}): ${args[label]}` });
+            try { read(args[label]); }
+            catch (e) {
+              return toolResult({ ok: false, dryRun: true, browser: false, error: "missing_file", message: e.message || `Missing inspection file (${label}): ${args[label]}` });
             }
           }
           return toolResult({ ok: true, dryRun: true, browser: false });
@@ -193,7 +210,7 @@ export function createUITools(ctx) {
         if (before.provenance?.screen !== after.provenance?.screen) return refuse('incompatible_inspections', 'Catalog screens differ.', 'Compare the same screen.');
         const comparable = a.length === b.length && a.every((r, n) => r.phase === b[n].phase && comparableViewports(r, b[n]));
         if (!comparable) return refuse('incompatible_inspections', 'Missing or mismatched measured viewport, record count, requested viewport sequence, or phase.', 'Compare inspections made with the same viewport sequence and roundtrip setting.');
-        return compactResult({ ok: true, browser: false, beforeFile: args.before, afterFile: args.after, comparisons: a.map((r, n) => ({ index: n,
+        const comparisons = a.map((r, n) => ({ index: n,
           viewport: r.requestedViewport || r.inspection.viewport || null,
           ...(() => {
             const d = diffInspections(r.inspection, b[n].inspection);
@@ -201,9 +218,15 @@ export function createUITools(ctx) {
             for (const key of ['added', 'removed', 'layout', 'layoutContexts', 'issues']) {
               if (Array.isArray(d[key])) { totals[key] = d[key].length; if (d[key].length > 100) d.truncated = true; d[key] = d[key].slice(0, 100); }
             }
-            return { ...bounded(d), totals };
-          })() })),
-          before: summarizeUIInspection(before), after: summarizeUIInspection(after),
+            const changedTotal = typeof d.changedTotal === "number" ? d.changedTotal : 0;
+            const changed = changedTotal > 0 || Object.values(totals).some((n) => n > 0);
+            const flags = { viewportChanged: d.viewportChanged, environmentChanged: d.environmentChanged,
+              focusChanged: d.focusChanged, rootsChanged: d.rootsChanged, viewsChanged: d.viewsChanged, feedbackChanged: d.feedbackChanged };
+            return { ...flags, totals, changedTotal, ...(changed ? bounded(d) : { unchanged: true }) };
+          })() }));
+        const allUnchanged = comparisons.every((c) => !c.changedTotal);
+        return compactResult({ ok: true, browser: false, beforeFile: args.before, afterFile: args.after, comparisons,
+          ...(allUnchanged ? {} : { before: summarizeUIInspection(before), after: summarizeUIInspection(after) }),
           limitation: 'Differences are observations, not correctness verdicts. Missing bindings remain unknown; source and state changes can explain differences.' });
       } catch (e) { return bad(e); }
     },

@@ -840,7 +840,9 @@ test("MCP feedback summaries distinguish missing coverage and bound advisory sam
   const feedback = Array.from({ length: 11 }, (_, n) => ({ selector: `#status-${n}`, text: "x".repeat(2048), visibility: "hidden" }));
   const result = summarizeUIInspection({ controls: [], feedback, coverage: { feedback: { total: 12, inspected: 11, omitted: 1 } } });
   const row = result.records[0];
-  assert.equal(row.feedback.observed, 11); assert.equal(row.feedback.samples.length, 10);
+  assert.equal(row.feedback.observed, 11); assert.equal(row.feedback.samples.length, 5);
+  const full = summarizeUIInspection({ controls: [], feedback, coverage: { feedback: { total: 12, inspected: 11, omitted: 1 } } }, { compact: false });
+  assert.equal(full.records[0].feedback.samples.length, 10);
   assert.equal(row.feedback.samples[0].text.includes("truncated"), true); assert.equal(row.feedback.truncated, true); assert.equal(row.truncated, true);
   assert.equal(row.advisoryTotal, 0, "hidden feedback observations do not become automatic defects");
   assert.throws(() => summarizeUIInspection({ controls: [], feedback: [null] }), /feedback/);
