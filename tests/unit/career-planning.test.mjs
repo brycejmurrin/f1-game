@@ -137,6 +137,18 @@ test("#14948: a capped last season hides the unreachable era and counts every le
   const spared = bootPlanning({ flavour: "driver", seasonsElapsed: 4, seasonsLeft: 5, teamId: "haas" });
   spared.Parts.setLegality(null, "open");
   assert.ok(spared.planning.transition(), "capExempt seasonsLeft stays at the career length");
+  const sparedTeam = spared.Teams.LIST.find((t) => t.id === spared.career.team);
+  const sparedNext = spared.Regulations.eraFor(4 + spared.Regulations.seasonsLeft(4));
+  const sparedBanned = spared.Regulations.bannedIds(sparedNext.id);
+  let sparedNaive = 0, sparedExpected = 0;
+  for (const cat of spared.Parts.CATALOG) for (const opt of cat.options) {
+    if (!opt.cost || (spared.career.owned || []).includes(opt.id)) continue;
+    if (spared.Parts.isOptionAvailable && !spared.Parts.isOptionAvailable(opt, sparedTeam)) continue;
+    sparedNaive++;
+    if (!sparedBanned.has(spared.Regulations.banKey(cat.id, opt.id))) sparedExpected++;
+  }
+  assert.ok(sparedNaive > sparedExpected, "capExempt naive count still includes next-era bans");
+  assert.equal(spared.planning.factory().count, sparedExpected, "capExempt factory still excludes next-era bans");
 });
 
 test("#10290 C7: a string or junk proposedWages gives a finite cash projection", () => {
