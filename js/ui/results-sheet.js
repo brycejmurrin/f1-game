@@ -882,6 +882,7 @@ function buildTTResults() {
       context: Ghost.context(),
       // A day tag only restages the plain Daily on the receiving side (#8664).
       day: daily && !daily.evening && !daily.weekly ? daily.day : null,
+      class: daily?.class,   // open or standard: the link restages the same one (#14888)
       cond: { weather: G.weatherArc ? G.weatherArc.from : G.raceWeather, tod: G.raceTimeOfDay },   // the lap's start, restaged by the link (#6884 A3)
     };
     const trackId = track.def.id, trackName = track.def.name;   // strings: the chip must not hold G.track
@@ -966,7 +967,7 @@ function buildTTResults() {
     // Arm-then-confirm (G.armConfirm): one tap deleted the PB ghost AND its medal (#5672).
     clrBtn.onclick = () => G.armConfirm(clrBtn, tr("results.clearGhostConfirm", null, "TAP AGAIN TO CLEAR"), () => {
       if (guestGhost) GhostShare.clearGuest();
-      else if (!Ghost.clear(track.def.id)) {
+      else if (!(G.records.clearGhost && G.records.clearGhost())) {   // this class only (#14888)
         clrBtn.textContent = tr("results.clearGhostFailed", null, "GHOST KEPT — RETRY CLEAR");
         return;
       }

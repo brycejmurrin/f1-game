@@ -64,6 +64,9 @@ const GhostShare = (function () {
     if (!c || typeof c !== "object" || Array.isArray(c) || !WEATHER.includes(c.weather)) return null;
     return { weather: c.weather, tod: TOD.includes(c.tod) ? c.tod : "default" };
   }
+  // DAILY CLASS (#14888): "open" or "standard", the class the Daily lap was set in. Outside `h`, like the name, so
+  // older links verify; undefined (an older link, or no Daily) opens the standard Daily.
+  const cleanClass = (c) => c === "open" || c === "standard" ? c : undefined;
   // SENDER (#13569): <= 16 chars, outside `h` so old links verify. senderOf: DeepLink's default signer.
   /** @type {null | (() => any)} */ let senderOf = null;
   const cleanName = (n) => typeof n === "string" && Array.from(n.replace(/[\0-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
@@ -83,6 +86,7 @@ const GhostShare = (function () {
       track,
       context: typeof o.context === "string" && o.context ? o.context : null,
       day: typeof o.day === "string" && o.day ? o.day : null,
+      class: cleanClass(o.class),
       cond: cleanCond(o.cond),
       name: cleanName(o.name !== undefined ? o.name : senderOf?.()),
       time: ghost.time,
@@ -228,6 +232,7 @@ const GhostShare = (function () {
       track: body.track,
       context: typeof body.context === "string" ? body.context : null,
       day: typeof body.day === "string" ? body.day : null,
+      class: cleanClass(body.class),
       cond: cleanCond(body.cond),
       name: cleanName(body.name),
       target: body.time,   // the lap to beat

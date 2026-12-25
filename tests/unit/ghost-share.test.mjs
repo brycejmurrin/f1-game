@@ -708,7 +708,7 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
     player: { best: 80 },
     ttNewRecord: false,
     ttSessionTs: 0,
-    records: { board: () => [], key: () => sessionContext, ...records },
+    records: { board: () => [], key: () => sessionContext, clearGhost: () => sandbox.Ghost.clear(), ...records },
     referencePole: () => 0,
     teamById: () => null,
     cssCol: () => "#fff",
@@ -746,6 +746,10 @@ test("results identify each challenge and only offer a Daily code for the plain 
   const plain = await run({ day: "2026-12-04", trackId: "monza" });
   assert.equal(plain.dom.byId("res-daily-share-code").textContent, "COPY DAILY CODE");
   assert.equal(plain.encodes[0].day, "2026-12-04");
+  for (const cls of ["open", "standard"]) {
+    const classed = await run({ day: "2026-12-04", trackId: "monza", class: cls });
+    assert.equal(classed.encodes[0].class, cls, "the link carries the Daily's class (#14888)");
+  }
   assert.equal(plain.dom.byId("res-daily-share").textContent, "COPY DAILY RESULT");
 });
 

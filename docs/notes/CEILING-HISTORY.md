@@ -1,5 +1,15 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-24 — PR (claude/career-parts-count-14941): #14941 career parts count, next cap, FREE labels
+
+`(tree) eagerCodeBytes` 4082073 → **4082385** (+312). `Career.partsCount()` (the hub's team-scoped Parts owned row), `state().budgetNext` and the FREE / UNLIMITED branches on four price labels; comments already trimmed and `totalOptions` removed, nothing left to extract. `(tree) assertPinsAll` 11625 → **11626** (+1): the garage label test reads two slices of `setup-sheet.js` and runs them in a VM.
+Fragment: `ratchets.d/claude--career-parts-count-14941.json`.
+## 2026-12-24 — PR #<n> (cursor/daily-grid-share-14884): #14884 daily result grid sector guard and share-code future-day copy
+
+`(tree) eagerCodeBytes` 4081941 → **4082520** (+579). Deliberate raise past the absorb: `bestLapSectors()` PB match gate in daily-challenge and future-daily share toast in share-code (#14884).
+Fragment: `ratchets.d/cursor--daily-grid-share-14884.json`.
+
+
 ## 2026-12-24 — PR (cursor/overlay-sectors-order-go-14805): #14805 standingsOrder, go guard, overlay sectors
 
 `js/agent/agentview.js lines` 2369 → **2388** (+19). Deliberate raise past the absorb: `standingsOrder()` for post-flag `field()` / `world()` classification parity.
@@ -4905,3 +4915,4 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `js/agent/apex.js lines` 2378 → **2383** (+5). Same hook seam for #14037 member 3.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
+

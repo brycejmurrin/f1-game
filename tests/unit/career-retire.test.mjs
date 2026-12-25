@@ -148,6 +148,35 @@ test("an early RETIRE ends the career mid-season and seals the slot", () => {
   assert.equal(slot.seasons, 1, "the season it retired in counts: races were run");
 });
 
+test("RETIRE after the last round archives and tallies that season first, once (#14939)", () => {
+  const { Career, io, disk } = load();
+  const c = startDriver(Career);
+  c.season.round = 24;
+  c.season.pts = { "haas:0": 25, "haas:1": 18 };
+  c.season.teamPts = { haas: 43 };
+  c.results = [{ r: 0, p: 1, pts: 25 }];
+  io.refuse = true;
+  assert.equal(Career.retire(), false, "a refused ending write");
+  assert.equal(c.history.length, 0, "puts the archive back too");
+  assert.equal(c.tally.seasons, 0);
+  assert.equal(c.results.length, 1);
+  io.refuse = false;
+  assert.equal(Career.retire(), true);
+  assert.deepEqual({ ...Career.ended() }, { reason: "retired", year: 2026 });
+  assert.equal(c.tally.titles, 1, "the title won in the final season counts");
+  assert.equal(c.tally.seasons, 1);
+  assert.equal(c.tally.wins, 1);
+  assert.equal(c.history.length, 1);
+  assert.equal(c.history[0].pos, 1);
+  assert.equal(c.tally.pts, 25);
+  assert.equal(c.results.length, 0, "the summary's live-season terms key on this, as at the cap");
+  assert.equal(disk().tally.titles, 1, "the sealed slot carries it");
+  assert.equal(disk().history.length, 1);
+  assert.equal(Career.slots("driver")[0].seasons, 1, "the archived season is not counted twice");
+  assert.equal(Career.rollover(), null);
+  assert.equal(c.tally.seasons, 1);
+});
+
 test("a finished slot is read-only: later writes are refused and disk is unchanged", () => {
   const { Career, io, disk } = load();
   const c = startDriver(Career);

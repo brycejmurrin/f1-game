@@ -413,7 +413,7 @@ const Input = (function () {
   // settings and capture tools own the controls. Menu edges remain available.
   function remoteDrivingBlocked() {
     // An open camera picker is a menu for the pad and the phone: they steer its focus, not the car.
-    return axisCaptureHeld() || !!padCaptureCb || !!(window.UiLayers && window.UiLayers.navOpen()) || popupOpen();
+    return axisCaptureHeld() || !!padCaptureCb || !!window.UiLayers?.navOpen() || popupOpen();
   }
   function photoLayerOpen() {
     const id = window.UiLayers?.top()?.id;
@@ -421,7 +421,8 @@ const Input = (function () {
   }
   function remoteControlContext() {
     if (document.body?.classList?.contains?.("photo-mode") && photoLayerOpen()) return "camera";
-    return !window.UiLayers?.inRace?.() || remoteDrivingBlocked() ? "menu" : "drive";
+    const c = window.RaceCeremony?.get();
+    return remoteDrivingBlocked() || !(window.UiLayers?.inRace?.() || c?.playerDrives()) ? "menu" : "drive";
   }
   function remoteCamera() {
     if (remCamera && (!remoteActive() || remoteControlContext() !== "camera")) remCamera = null;
@@ -496,7 +497,7 @@ const Input = (function () {
     radio: () => fireEdge("radio"),
     mirror: () => fireEdge("mirror"),
     calib: () => { calibrate(); },
-    pause: () => { if (onPauseCb) onPauseCb(); },
+    pause: () => { const c = window.RaceCeremony?.get(); if (c?.playerDrives()) c.skip(); else if (onPauseCb) onPauseCb(); },
     // THE PHONE AS A MENU PAD. Its wheel shows arrows, SELECT and BACK while
     // the game is not racing (or is paused), and each press lands on the SAME
     // seam the gamepad's d-pad, A and B use while a menu is open: padNavKey /
@@ -554,7 +555,7 @@ const Input = (function () {
   function setRemoteHaptics(fn) {
     const had = !!remoteHaptics;
     remoteHaptics = typeof fn === "function" ? fn : null;
-    if (had !== !!remoteHaptics && typeof window.dispatchEvent === "function") window.dispatchEvent(new Event("apexhapticschange"));
+    if (had !== !!remoteHaptics) window.dispatchEvent?.(new Event("apexhapticschange"));
   }
 
   // Drive the FULL tilt pipeline with an explicit timestep instead of wall-clock:
@@ -963,7 +964,7 @@ const Input = (function () {
       snapshot: () => ({ axes: getPadAxisMap(), buttons: getPadMap() }),
       apply: (row) => { setPadAxisMap(row.axes); setPadMap(row.buttons, profilePad); },
       defaults: () => ({ axes: null, buttons: null }),
-      changed: () => { if (typeof window.dispatchEvent === "function") window.dispatchEvent(new Event("apexcontrollerprofilechange")); },
+      changed: () => { window.dispatchEvent?.(new Event("apexcontrollerprofilechange")); },
     });
     // A saved map is judged by its own pad's layout (#11562).
     const activate = deviceProfiles.activate;
@@ -1418,7 +1419,7 @@ const Input = (function () {
          Escape handler in js/ui/modal.js, which runs first (capture) and
          presses that screen's own back control; by the time one is open this
          key normally never even arrives. */
-      if (onPauseCb && window.UiLayers && window.UiLayers.inRace() && !window.UiLayers.anyOpen()) {
+      if (onPauseCb && window.UiLayers?.inRace() && !window.UiLayers.anyOpen()) {
         onPauseCb();
         /* AND THE KEY IS SPENT — without this, Escape could not pause at all.
            #pausemenu is a <dialog> (js/ui/modal.js), so opening it here
@@ -1460,7 +1461,9 @@ const Input = (function () {
       // TV: BRAKE (D-pad down) lets go of the latched GAS, so the remote can stop and go again on UP.
       if (down && act === "brake" && TV.on) keyThrottleToggle = false;
       if (down) {
-        heldKeys.add(e.code); e.preventDefault();
+        // Only a fresh press latches: a repeat must not revive a hold a menu refused or a blur cleared (#14904).
+        if (!e.repeat) heldKeys.add(e.code);
+        e.preventDefault();
       } else heldKeys.delete(e.code);
       syncHeldKeys();
       return;
@@ -2414,7 +2417,7 @@ const Input = (function () {
     if (menu !== _menuWasOpen && activeTouch) { dragFilterClear(); updateDragAnchor(activeTouch); }
     if (menu && !_menuWasOpen) clearDriveToggles();
     _menuWasOpen = menu;
-    const inRace = !!(window.UiLayers && typeof window.UiLayers.inRace === "function" && window.UiLayers.inRace());
+    const inRace = !!window.UiLayers?.inRace?.();
     if (_wasInRace && !inRace) clearDriveToggles();
     _wasInRace = inRace;
     if (pollGamepad()) _navLatch = window.UiLayers?.anyOpen()?1:0;
@@ -3193,7 +3196,7 @@ const Input = (function () {
     setThrottleLatch(on) { throttleLatch = !!on; throttleLatched = false; latchArmPid = null; btnThrottle = false; paintLatch(); },
     setHoldMode(m) {
       holdMode = InputBindings.parseHoldMode(m); clearDriveToggles();
-      if (window.dispatchEvent && typeof Event === "function") window.dispatchEvent(new Event("apexholdmodechange"));   // Help wording
+      window.dispatchEvent?.(new Event("apexholdmodechange"));   // Help wording
     },
     getHoldMode: () => InputBindings.parseHoldMode(holdMode),
     // Every race starts OFF: touch latch + keyboard/pad toggles from the last race.

@@ -63,7 +63,9 @@ function createHarness({ fetchImpl, putImpl, deleteImpl, matchImpl, storageMatch
         },
         async match(request) {
           if (matchImpl) await matchImpl(name, request);
-          return store.get(requestKey(request));
+          // A fresh Response per match, as a real Cache gives: a second read of one entry must not find a spent body.
+          const hit = store.get(requestKey(request));
+          return hit && hit.clone();
         },
         async keys() {
           return Array.from(store.keys(), (k) => new Request(k));
@@ -1439,6 +1441,77 @@ test("a fetch that lands while activate sweeps joins that sweep instead of start
   await nav.responsePromise; await Promise.all(nav.lifetimes);
   assert.equal(arrived, 1, "the fetch joined the in-flight sweep instead of starting its own");
   assert.deepEqual(h.deleted.slice().sort(), ["apex26-319", "apex26-320"], "each stale generation deleted once");
+});
+
+// #14977 row 1: a full disk refuses an optional put, the install settles anyway, and the sweep
+// used to delete the predecessor that held the last good copy.
+test("an optional file the quota refused is not swept away with the old generation (#14977)", async () => {
+  const monza = hash12("body of js/circuits/monza.js"), key = `${ORIGIN}/js/circuits/monza.js?v=${monza}`;
+  let full = true;
+  const net = lazyShellFetch({ "js/circuits/monza.js": monza });
+  const state = { offline: false };
+  const h = createHarness({ clientWindows: 0, workerURL: `${ORIGIN}/sw.js?v=322`, globals: { crypto: webcrypto },
+    fetchImpl: (req, init) => state.offline ? Promise.reject(new TypeError("offline")) : net(req, init),
+    putImpl: (name, request) => {
+      if (full && name === "apex26-322" && requestKey(request) === key) throw new DOMException("full", "QuotaExceededError");
+    } });
+  h.stores.set("apex26-320", new Map([["a", new Response("x")], [`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
+  h.stores.set("apex26-321", new Map([
+    [key, new Response("body of js/circuits/monza.js")],
+    [`${ORIGIN}/__apex_install_settled__`, new Response("settled")],
+  ]));
+  await h.lifecycleEvent("install").done();
+  assert.ok(h.stores.get("apex26-322").has(`${ORIGIN}/__apex_install_settled__`), "the install still settles");
+  assert.ok(!h.stores.get("apex26-322").has(key), "the refused put left a hole");
+  await h.lifecycleEvent("activate").done();
+  assert.deepEqual(h.deleted, ["apex26-320"], "only the generation holding nothing the new one lacks goes");
+  assert.deepEqual([...h.stores.get("apex26-321").keys()], [key], "the kept generation is pruned to the files still owed");
+  state.offline = true;
+  const off = h.fetchEvent(new Request(key));
+  assert.equal(await (await off.responsePromise).text(), "body of js/circuits/monza.js", "the file still answers offline");
+  await Promise.all(off.lifetimes);
+  // Room again: the next navigation copies the file across and the old generation goes.
+  full = false; state.offline = false;
+  const nav = h.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/` });
+  await nav.responsePromise; await Promise.all(nav.lifetimes);
+  assert.deepEqual(h.deleted, ["apex26-320", "apex26-321"]);
+  state.offline = true;
+  const later = h.fetchEvent(new Request(key));
+  assert.equal(await (await later.responsePromise).text(), "body of js/circuits/monza.js");
+  await Promise.all(later.lifetimes);
+});
+
+test("the rescue frees room by pruning, leaves bare keys alone and survives a corrupt record (#14977)", async () => {
+  const monza = hash12("body of js/circuits/monza.js"), key = `${ORIGIN}/js/circuits/monza.js?v=${monza}`;
+  const settled = [`${ORIGIN}/__apex_install_settled__`, new Response("settled")], filler = `${ORIGIN}/assets/filler.bin`;
+  const run = async ({ putImpl, corrupt, clientWindows = 0 }) => {
+    const h = createHarness({ clientWindows, workerURL: `${ORIGIN}/sw.js?v=322`, globals: { crypto: webcrypto },
+      fetchImpl: lazyShellFetch({ "js/circuits/monza.js": monza }), putImpl: (...a) => putImpl && putImpl(h, ...a) });
+    h.stores.set("apex26-320", new Map([[key, new Response("body of js/circuits/monza.js")], settled]));
+    h.stores.set("apex26-321", new Map([[key, new Response("body of js/circuits/monza.js")], [filler, new Response("x")],
+      [`${ORIGIN}/manifest.json`, new Response("old manifest")], settled]));
+    await h.lifecycleEvent("install").done();
+    if (corrupt) h.stores.get("apex26-322").set(`${ORIGIN}/__apex_offline_status__`, new Response("not json"));
+    await h.lifecycleEvent("activate").done();
+    return h;
+  };
+  // The disk has room for the file only once the old generation's other entries are gone.
+  const tight = await run({ putImpl: (h, name, request) => {
+    const k = requestKey(request);
+    if (name === "apex26-322" && (k === key || k.endsWith("/manifest.json")) && h.stores.get("apex26-321")?.has(filler)) throw new DOMException("full", "QuotaExceededError");
+  } });
+  assert.deepEqual(tight.deleted.slice().sort(), ["apex26-320", "apex26-321"], "pruning freed the room, so nothing is kept");
+  assert.ok(tight.stores.get("apex26-322").has(key));
+  assert.ok(!tight.stores.get("apex26-322").has(`${ORIGIN}/manifest.json`), "an old deploy's bare file is never copied forward");
+  const corrupt = await run({ corrupt: true, putImpl: (h, name, request) => {
+    if (name === "apex26-322" && requestKey(request) === key) throw new DOMException("full", "QuotaExceededError");
+  } });
+  assert.deepEqual(corrupt.deleted.slice().sort(), ["apex26-320", "apex26-321"], "an unreadable record does not stop the sweep");
+  // An open window retains N-1, which holds the file: N-2 is not kept beside it.
+  const open = await run({ clientWindows: 1, putImpl: (h, name, request) => {
+    if (name === "apex26-322" && requestKey(request) === key) throw new DOMException("full", "QuotaExceededError");
+  } });
+  assert.deepEqual(open.deleted, ["apex26-320"]);
 });
 
 test("with no window clients, the sweep also deletes the immediate prior generation", async () => {
@@ -3131,6 +3204,25 @@ test("the page's offline-status ask starts the repair of a missing generation (#
   assert.equal((await askOffline(h, "apex-offline-retry")).known, false);
   assert.equal(await untilSettled(h), true, "the required set and SETTLED are written back");
   assert.equal((await askOffline(h)).known, true);
+});
+
+// #14977 row 2: _repairOk was set once per worker, so a cache cleared later was never repaired.
+test("a generation cleared after the worker checked it is repaired on the next offline-status ask (#14977)", async () => {
+  const h = createHarness({ navigator: { onLine: true }, fetchImpl: installFetch() });
+  await h.lifecycleEvent("install").done();
+  const nav = h.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/` });
+  await nav.responsePromise; await Promise.all(nav.lifetimes);   // the worker checks its settled generation once
+  h.stores.delete("apex26-321");   // site caches cleared or evicted; the worker lives on
+  assert.equal((await askOffline(h)).known, false);
+  assert.equal(await untilSettled(h), true, "the repair runs again for the same generation name");
+  const status = await askOffline(h);
+  assert.equal(status.known, true);
+  assert.equal(status.coreReady, true);
+  // An older settled generation survives the clearing and answers the status: still a repair.
+  h.stores.set("apex26-320", new Map([[`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
+  h.stores.delete("apex26-321");
+  await askOffline(h);
+  assert.equal(await untilSettled(h), true, "this worker's own generation is rebuilt");
 });
 
 test("the repair stands down for a healthy, foreign or superseded generation and offline (#6629)", async () => {

@@ -8,16 +8,19 @@
    call (G.pits.arm) and the plan pin (G.pits.setPinnedStops), the same two
    doors SETTINGS › RACE and __apex.pit already use.
 
-   UNDERCUT vs the car AHEAD (undercutDelta): box now on new tyres while the
-   rival stays out on its worn set for up to MAX_LAPS laps (its laps left, at
-   least one). Both cars pay the same pit loss, so it cancels; what is left is
-   the pace a fresh set buys over the rival's — its wear × PACE_PER_WEAR_S a lap
-   — against the gap. Positive: we come out ahead.
+   Both forecasts judge at the LATER stopper's pit exit (same moment on track).
+   Pit loss cancels head-to-head; each side then pays COLD_OUTLAP_S for the cold
+   out-lap on fresh rubber.
+
+   UNDERCUT vs the car AHEAD (undercutDelta): we box now, the rival stays out up
+   to MAX_LAPS laps (its laps left, at least one). We lose COLD_OUTLAP_S on our
+   out-lap; the rival keeps wearing. Positive seconds: fresh-tyre gain
+   (rival wear × PACE_PER_WEAR_S a lap) beats the gap plus our cold out-lap.
 
    OVERCUT vs the car BEHIND (overcutDelta): it boxes, we stay out up to
-   MAX_LAPS laps (our laps left, at least one). It gains our wear × PACE_PER_WEAR_S
-   a lap on new rubber but loses COLD_OUTLAP_S on the cold out-lap. Positive:
-   we keep the place by staying out.
+   MAX_LAPS laps (our laps left, at least one). It pays COLD_OUTLAP_S; we bleed
+   wear × PACE_PER_WEAR_S a lap. Positive: the gap plus its cold out-lap beats
+   our wear cost — we keep the place by staying out.
 
    Both are live only while the rival is within one pit loss (the cues' own
    window) and the plan still has a stop; recomputed at most once per sector
@@ -45,7 +48,7 @@ const PitDelta = (function () {
     if (!(o.gapS > 0) || !(o.lossS > 0) || o.gapS > o.lossS) return null;
     const laps = lapsOf(o.rivalLapsLeft);
     const gain = Math.max(0, fin(o.rivalWear) ? o.rivalWear : 0) * PACE_PER_WEAR_S * laps;
-    return { s: r1(gain - o.gapS), laps };
+    return { s: r1(gain - o.gapS - COLD_OUTLAP_S), laps };
   }
   /** Signed overcut seconds vs the car behind (and the laps to stay out), or null. */
   function overcutDelta(o) {

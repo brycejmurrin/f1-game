@@ -1610,7 +1610,7 @@ function bootTT(priorBest) {
   const armed = new Set(), labels = [];
   Object.assign(h.G, {
     player: { best: 131.0552 }, ttNewRecord: true, ttSessionTs: 10,
-    records: { acceptedBest: () => 131.0552, acceptedNewRecord: () => true, acceptedPriorBest: () => priorBest,
+    records: { clearGhost: () => ghost.clear(), acceptedBest: () => 131.0552, acceptedNewRecord: () => true, acceptedPriorBest: () => priorBest,
       board: () => [{ t: 131.055, code: "AAA", name: "Alpha", teamId: "red", ts: 11 }] }, teamById: () => null,
     // game.js armConfirm's contract: the first press arms (label swap), the second runs the action.
     armConfirm: (btn, text, action) => { if (!armed.has(btn)) { armed.add(btn); labels.push(text); btn.textContent = text; return false; } armed.delete(btn); action(); return true; },
