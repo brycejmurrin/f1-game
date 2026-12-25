@@ -720,8 +720,13 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
   // The touch dock and the pit actions remain operable when HIDE HUD is on.
   const pit = G.pits;
   const canWork = canService && pit?.canWork?.(player) && !G.netPlay?.active?.();
-  hHidden(els.workBtn, !canWork);
-  hHidden(els.endSessionBtn, !canWork || !timeTrial);
+  const workHidden = !canWork;
+  const endHidden = !canWork || !timeTrial;
+  const pitVisChanged = (els.workBtn && els.workBtn.hidden !== workHidden)
+    || (els.endSessionBtn && els.endSessionBtn.hidden !== endHidden);
+  hHidden(els.workBtn, workHidden);
+  hHidden(els.endSessionBtn, endHidden);
+  if (pitVisChanged) dep.HudLayout?.syncBottomStrip?.();
   const gasFeedback = els.btnThrottle?.dataset?.touchFeedback, brakeFeedback = els.btnBrake?.dataset?.touchFeedback;
   if (_ro && (gasFeedback || brakeFeedback)) {
     const cue = _ro.pedalGrip(player, typeof WheelState !== "undefined" && WheelState.enabled());
