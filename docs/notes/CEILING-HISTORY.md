@@ -4,6 +4,15 @@
 
 `(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
 Fragment: `ratchets.d/cursor--photo-studio-storage-14979-0c8c.json`.
+## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
+
+`(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
+Fragment: `ratchets.d/cursor--myteam-season-goal-14946-9530.json`.
+## 2026-12-25 — PR #15110 (cursor/xr-backend-pin-stash-444a): #14987 damaged VR renderer stash and ENTER VR rollback
+
+`(tree) eagerCodeBytes` 4096558 → **4096874** (+316). Deliberate raise past the absorb: the damaged-stash check, the shared `readPins()` and the rollback of a half-written pin in `xr-boot.js` (#14987).
+Fragment: `ratchets.d/cursor--xr-backend-pin-stash-444a.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
 
 `(tree) eagerCodeBytes` 4082668 → **4082789** (+121). Deliberate raise past the absorb: `tyresOn` on the RaceControl port and the safety-car weave cue guard in `race-control.js` (#14992).
