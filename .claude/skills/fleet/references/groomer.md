@@ -47,7 +47,7 @@ this role on 2026-12-16 (#12728). The case for it is in `docs/notes/fleet-groome
   `node tools/ci/gh-post.mjs --issue <n> --body-file <abs>` (`--new-issue` to file one). Never chain
   `cat > … && gh api -F body=@…`, because bash-guard refuses it (#11896 S2).
 - **Report lines:** the brief's last line (`LEDGER_END`). Send at most 3 lines to the orchestrator (`brief.mjs send
-  orchestrator`, never the parent alias: SKILL.md §Report lines): counts by act, any `needs-decision` row (a close you were
+  orchestrator`; the parent alias: SKILL.md §Report lines): counts by act, any `needs-decision` row (a close you were
   unsure about, a label Bryce set), and any planner hand-off. The detail goes in the ledger.
 - **No waits in this role** (retro R9 R2, #13401: 23 poll denials in 22 of 60 sessions): never `sleep`, `until`
   or a poll loop; run long reads in the background and end the turn, and the completion notification wakes you.

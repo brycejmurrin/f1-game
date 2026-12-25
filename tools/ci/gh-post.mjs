@@ -27,12 +27,13 @@
 // which run the checks a hand comment skips (routeRefusal). --batch files N issues from a JSON array of
 // {title, bodyFile, labels} rows (bodyFile relative to the rows file, then as --body-file): every row passes the
 // --new-issue refusals before the first write, then one create (plus one label POST) per row in order; it stops at the
-// first failure, prints each `created #<n>` and lists the rows not filed (Retro I2: a hunter looped --new-issue 31
-// times). Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
+// first failure, prints each `created #<n>`, lists the rows not filed and writes them to `<rows>.left.json`, the file
+// a re-run takes (#15023 R41; a create with no clear refusal is "may exist", R45) (Retro I2: a hunter looped
+// --new-issue 31 times). Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api as githubApi } from "./github-api.mjs";
+import { REPO, api as githubApi } from "./github-api.mjs";
 import { FOOTER_HOSTS, OWNER_ONLY_LABELS, bodyRefusal, footerFor, parseArgs, withFooter } from "./lib/write-guard.mjs";
 import { ORCH_ADD_LABELS } from "./issue-labels.mjs";
 import { specFromIssue } from "./lib/brief-from-issue.mjs";
@@ -47,7 +48,8 @@ const USAGE = `usage: node tools/ci/gh-post.mjs (--issue <n> | --pr <n>) [--body
   Posts one comment (body from --body-file, else stdin), appends the standard footer once, prints the comment URL.
   --new-issue creates an issue (footer once), adds its labels in one POST, prints "created #<n> <url>".
   --each posts <dir>/<n>.md as a comment on issue n, ascending n, one call per file; stops at the first failure.
-  --batch files one issue per row of [{"title","bodyFile","labels":[…]}], all refusals checked first; stops at the first failure.
+  --batch files one issue per row of [{"title","bodyFile","labels":[…]}], all refusals checked first; stops at the first failure
+    and writes the rows left to <rows>.left.json (re-run that file, never the first one).
   --edit-body replaces issue n's body (footer once) in ONE PATCH to /issues/<n>; prints the issue URL.
   --footer <claude|cursor|codex|grok> names that host in the footer (default claude); a body with any host's footer gets none.`;
 
@@ -102,15 +104,22 @@ function prepareIssue({ title, file, labels }, { readFile, host }) {
   return { title, body: withFooter(raw, host), labels };
 }
 
-/** Create one prepared issue, then its labels in one POST: { n, url } or { error, n? }. */
+/** The newest issues, to see whether a create that got no clear answer landed (#15023 R45). */
+const NEWEST = `gh api 'repos/${REPO}/issues?state=all&sort=created&per_page=5' --jq '.[]|[.number,.title]|@tsv'`;
+
+/** Create one prepared issue, then its labels in one POST: { n, url } or { error, n?, unsure? }. Only a 4xx says
+ *  nothing was created: a timeout, a 5xx or a reply without a number is `unsure` (a POST is never re-sent). */
 function createIssue(p, api) {
   const c = api("issues", { method: "POST", body: { title: p.title, body: p.body } });
   const n = c.json?.number;
-  if (c.error || !n) return { error: `creating the issue failed: ${c.error ? errText(c) : "no number in the reply"}` };
+  if (c.error || !n) {
+    const unsure = !(c.status >= 400 && c.status < 500);
+    return { unsure, error: `creating the issue failed: ${c.error ? errText(c) : "no number in the reply"}${unsure ? `; it may exist (no clear refusal): read the newest issues before any re-run: ${NEWEST}` : ""}` };
+  }
   const url = c.json.html_url || "";
   if (p.labels.length) {
     const l = api(`issues/${n}/labels`, { method: "POST", body: { labels: p.labels } });
-    if (l.error) return { n, url, error: `created #${n} ${url} but adding labels [${p.labels.join(", ")}] failed: ${errText(l)}` };
+    if (l.error) return { n, url, error: `created #${n} ${url} but adding labels [${p.labels.join(", ")}] failed: ${errText(l)}; repair: gh api -X POST repos/${REPO}/issues/${n}/labels ${p.labels.map((x) => `-f "labels[]=${x}"`).join(" ")}` };
   }
   return { n, url };
 }
@@ -148,7 +157,11 @@ export function batchRows(json, rowsFile, { root = ROOT, exists = fs.existsSync 
   return { rows };
 }
 
-function batch(a, { api, readFile, log, root }) {
+/** Where a stopped --batch writes the rows it did not create: `<rows>.left.json` beside the rows file (so each
+ *  relative bodyFile still resolves); a left file is rewritten in place. Pure. */
+export const leftFile = (rowsFile) => rowsFile.replace(/(?:\.left)?(?:\.json)?$/, "") + ".left.json";
+
+function batch(a, { api, readFile, writeFile, log, root }) {
   const rowsFile = resolveBodyPath(a.values["--batch"], { root });
   let json;
   try { json = JSON.parse(readFile(rowsFile)); } catch (e) { log(`gh-post --batch: cannot read ${rowsFile}: ${e.message}`); return 1; }
@@ -170,8 +183,15 @@ function batch(a, { api, readFile, log, root }) {
     if (r.n) { made.push(r.n); log(`created #${r.n} ${r.url}`.trim()); }
     if (r.error) {
       log(`gh-post --batch: row ${i + 1} "${p.title}": ${r.error}`);
-      const left = prepared.slice(r.n ? i + 1 : i).map((x) => `"${x.title}"`);
+      const from = r.n ? i + 1 : i;
+      const left = prepared.slice(r.unsure ? from + 1 : from).map((x) => `"${x.title}"`);
       if (left.length) log(`gh-post --batch: stopped; not filed: ${left.join(", ")}`);
+      if (r.unsure) log(`gh-post --batch: row ${i + 1} "${p.title}" may exist: if it does, delete the first row of the left file before the re-run`);
+      if (from < json.length) {
+        const out = leftFile(rowsFile);
+        try { writeFile(out, JSON.stringify(json.slice(from), null, 2) + "\n"); log(`gh-post --batch: wrote the ${json.length - from} row(s) left; re-run: node tools/ci/gh-post.mjs --batch ${out}`); }
+        catch (e) { log(`gh-post --batch: could not write ${out}: ${e.message}; re-run only rows ${from + 1}-${json.length}`); }
+      }
       if (made.length) log(`gh-post --batch: filed ${made.map((x) => `#${x}`).join(" ")}`);
       return 3;
     }
@@ -192,6 +212,11 @@ function editBody(a, { api, readFile, log, root }) {
   const body = withFooter(raw, a.host);
   if (a.flags.has("--dry-run")) { log(`gh-post --dry-run: would PATCH /issues/${n} body (${body.length} chars):\n${body}`); return 0; }
   const r = api(`issues/${n}`, { method: "PATCH", body: { body } });
+  if (r.shrinkRefused) {   // github-api's advice names its own option; gh-post has no such flag (#15023 R43)
+    const what = errText(r).replace(/[;.] pass allowShrink: true[^(]*/i, " ").trim();
+    log(`gh-post refused: ${what.replace(/^refused: /, "")}. gh-post has no shrink override: keep the sections the new body drops, or make the cut line by line with node tools/ci/gh-body.mjs --issue ${n} --drop|--replace … --allow-shrink`);
+    return 1;
+  }
   if (r.error) { log(`gh-post: editing #${n}'s body failed: ${errText(r)}`); return 3; }
   log(r.json?.html_url || `edited #${n}'s body`);
   return 0;
@@ -227,7 +252,7 @@ function each(a, { api, readFile, readDir, log, root }) {
 }
 
 export function main(argv, { api = githubApi, post = (n, body) => api(`issues/${n}/comments`, { method: "POST", body: { body } }),
-  stdin = readStdin, readFile = (f) => fs.readFileSync(f, "utf8"), readDir = (d) => fs.readdirSync(d), log = console.log, root = ROOT } = {}) {
+  stdin = readStdin, readFile = (f) => fs.readFileSync(f, "utf8"), writeFile = (f, text) => fs.writeFileSync(f, text), readDir = (d) => fs.readdirSync(d), log = console.log, root = ROOT } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const a = parseArgs(argv, { values: ["--issue", "--pr", "--body-file", "--title", "--label", "--each", "--batch", "--footer"], bools: ["--dry-run", "--new-issue", "--edit-body"], multi: ["--label"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
@@ -242,7 +267,7 @@ export function main(argv, { api = githubApi, post = (n, body) => api(`issues/${
   if (("--title" in a.values) || a.seq.length) { log(`--title and --label go with --new-issue\n${USAGE}`); return 1; }
   if ("--batch" in a.values) {
     if (a.flags.has("--edit-body") || "--body-file" in a.values) { log(`--batch reads its rows' own files; drop --body-file / --edit-body\n${USAGE}`); return 1; }
-    return batch(a, { api, readFile, log, root });
+    return batch(a, { api, readFile, writeFile, log, root });
   }
   if (a.flags.has("--edit-body")) {
     if (!("--issue" in a.values)) { log(`--edit-body takes --issue <n> (a PR body: tools/ci/gh-body.mjs)\n${USAGE}`); return 1; }
