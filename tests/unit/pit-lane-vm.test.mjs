@@ -949,7 +949,7 @@ test("RW8: lossAt prices the brake-down at the limiter's BRAKE*0.5 rate", async 
 // and no tow), a stop called at the start of its 4th lap; the cost is the lap over the box and the one after it
 // against the same car's own clean laps either side. Prints the figures docs/PHYSICS.md quotes.
 describe("#14895 R1: lossS() is within 2 s of a clean-air AI stop", { concurrency: 1 }, () => {
-  for (const id of ["monza", "suzuka", "bahrain"]) test(id, async (t) => {
+  for (const id of ["monza", "suzuka", "bahrain"]) test(`${id}: the priced stop matches the driven one`, async (t) => {
     const h = await createGame({ track: id, carMeshes: false, storage: { tyreWear: "real" } });
     try {
       const costs = [];
