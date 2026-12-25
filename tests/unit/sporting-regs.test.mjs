@@ -1140,6 +1140,38 @@ test("#14990 game.js: a pass at RED opens no give-back debt", async () => {
   } finally { game.close(); }
 });
 
+test("#14990 game.js: a yellow-flag owedT freezes under RED", async () => {
+  const game = await createGame({ track: "monza", carMeshes: false });
+  try {
+    const { G, apex } = game;
+    apex.headless(true);
+    await game.race("monza", "day", "dry", { laps: 5 });
+    apex.caution(true);
+    const ready = await game.stepUntil(() => G.state === "race" && G.raceT > 15, { maxSteps: 60 * 40 });
+    assert.ok(ready.ok, "the race is running");
+    const p = G.player, [passed, ...rest] = G.cars.filter((c) => c !== p);
+    for (const c of rest) apex.retire(G.cars.indexOf(c));
+    passed.dnfAt = null;
+    let gap = 30;
+    const hold = () => {
+      Object.assign(passed, { prog: p.prog + gap, lap: p.lap, speed: 50 });
+      Object.assign(p, { speed: 50, rescueT: 0, offT: 0, offroad: false });
+    };
+    const step = (n) => { for (let i = 0; i < n; i++) { hold(); game.step(1); } };
+    G.applyCaution({ level: 1, sector: -1, replay: true });
+    step(5);
+    gap = -200;
+    step(5);
+    assert.equal(apex.caution().owed, 1, "the yellow place is owed");
+    G.applyCaution({ level: 4, cause: "test" });
+    assert.ok((await game.stepUntil(() => apex.caution().level === 4, { maxSteps: 120 })).ok, "the red flies");
+    const frozen = apex.caution().owedT;
+    step(60);
+    assert.equal(apex.caution().owed, 1, "RED keeps the yellow debt");
+    assert.equal(apex.caution().owedT, frozen, "game.js passes the real caution level so owedT freezes under RED");
+  } finally { game.close(); }
+});
+
 test("#14990 game.js: retiring with a yellow-flag place owed clears the debt and HUD chip", async () => {
   const game = await createGame({ track: "monza", carMeshes: false });
   try {
