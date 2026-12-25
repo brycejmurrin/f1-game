@@ -220,7 +220,13 @@ const SettingsSearch = (function () {
     const list = mk("ul"); list.className = "settings-find-results"; list.setAttribute("aria-label", "Matching settings");
     // The note is the visible copy; LiveRegion is the one voice (say/speak), so
     // aria-live="off" keeps the status role from reading it a second time (#7497 row 5a).
-    const note = mk("p"); note.className = "adv-help"; note.setAttribute("role", "status"); note.setAttribute("aria-live", "off");
+    const mkNote = () => {
+      const p = mk("p"); p.className = "adv-help"; p.setAttribute("role", "status"); p.setAttribute("aria-live", "off");
+      return p;
+    };
+    const note = mkNote();
+    // Focusing the field reads the note: the match count, or a blocked result's reason (#15052).
+    note.id = "pm-setting-status"; input.setAttribute("aria-describedby", note.id);
     box.append(label, note, list); host.insertBefore(box, host.firstChild);
     // held: the query whose result feedback the note shows; a re-paint (a lazy
     // owner registering after the click) keeps it until the query changes.
@@ -242,8 +248,7 @@ const SettingsSearch = (function () {
         ? SettingsNav.panel(row.page)
         : document.querySelector("#" + (row.page === "advanced" ? "advanced" : row.page === "audio" ? "audioset" : "pm-panel-" + row.page));
       if (panel) {
-        destinationNote = mk("p"); destinationNote.className = "adv-help";
-        destinationNote.setAttribute("role", "status"); destinationNote.setAttribute("aria-live", "off"); destinationNote.textContent = message;
+        destinationNote = mkNote(); destinationNote.textContent = message;
         panel.insertBefore(destinationNote, panel.firstChild);
       }
       const why = row.unavailableReason || message;
@@ -293,7 +298,8 @@ const SettingsSearch = (function () {
     }
     function paint() {
       const matches = find(input.value);
-      caption = input.value.trim() ? matches.length + " matching settings" : "Search names or everyday terms. Your settings stay as they are.";
+      caption = !input.value.trim() ? "Search names or everyday terms. Your settings stay as they are."
+        : matches.length ? matches.length + " matching settings" : "No matches. Try fewer words.";
       if (held !== input.value) { held = null; if (note.textContent !== caption) note.textContent = caption; }
       // Reuse row nodes (no per-keystroke realloc).
       const keep = [];
@@ -305,10 +311,10 @@ const SettingsSearch = (function () {
       const kids = list.children;
       for (let i = 0; i < keep.length; i++) {
         if (kids[i] === keep[i]) continue;
-        if (keep[i].parentNode) keep[i].remove();
+        keep[i].remove();
         list.insertBefore(keep[i], kids[i] || null);
       }
-      while (list.children.length > keep.length) list.children[list.children.length - 1].remove();
+      while (kids.length > keep.length) kids[kids.length - 1].remove();
     }
     let loadingGraphics = false;
     input.oninput = () => {
