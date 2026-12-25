@@ -1644,7 +1644,7 @@ var GameAudio = (function () {
     let coastTarget = 0;
     if (coastActive) {
       coastTarget = clamp01((s - 0.14) / 0.86) * regenK;
-      if (packFull) coastTarget *= 0.22;
+      if (packFull) { coastTarget *= 0.22; decelTarget *= 0.22; }
     }
     lastEngT = t;
     lastSpeed = s;
