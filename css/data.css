@@ -177,9 +177,6 @@ body[data-width="wide"][data-density="normal"] .dh-card {
 @media (prefers-reduced-motion: no-preference) {
   .dh-tab { transition: background var(--dur-1), color var(--dur-1), border-color var(--dur-1), transform 0.08s ease; }
 }
-@media (hover: hover) and (pointer: fine) {
-  .dh-tab:hover { color: var(--text); }
-}
 .dh-tab:active { color: var(--text); }
 .dh-tab.active {
   background: var(--plate-on);
@@ -1043,6 +1040,16 @@ body[data-width="narrow"] .dh-laneboard > small { grid-column: 1 / -1; }
 /* 44 PAINTED px WIDE on touch, after the shared chip rule above (#6434 row 6): a four-digit year pill is 55 own px, 38 painted at UI SIZE 70. The
    arm is 0 with a mouse and under the text width at UI SIZE 85 % and up, so only a small touch UI SIZE moves. */
 .dh-pill { min-width: max(var(--tap-min), var(--tap-floor44)); }
+/* #14953: overlays-layer plates beat tokens.css button:hover on desktop. */
+@media (hover: hover) and (pointer: fine) {
+  :is(.dh-dchip, .dh-tbtn, .dh-ratebtn, .dh-livebtn, .dh-sortbtn, .dh-pill):hover:not(:disabled, .active, .dh-tplaying) { background: var(--plate-hover); }
+  .sheet-head > .dh-developer-tools > summary:hover { background: var(--plate-hover); color: var(--text); }
+  .sheet-head > .dh-tabs .dh-tab:hover:not(.active) { background: var(--plate-hover); color: var(--text); }
+}
+:is(.dh-tbtn, .dh-ratebtn, .dh-livebtn, .dh-sortbtn):active:not(:disabled) {
+  background: color-mix(in oklab, var(--red) 24%, var(--plate-strong));
+  box-shadow: var(--press-lit);
+}
 /* EXPORT tab — browser-side OpenF1 start-line gathering */
 .dh-export { display: flex; flex-direction: column; gap: 10px; }
 .dh-export-note { font-size: var(--fs-2); line-height: 1.5; color: var(--dim); }
