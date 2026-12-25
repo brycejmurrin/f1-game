@@ -3115,12 +3115,21 @@ const Input = (function () {
     };
   }
 
+  function refreshPauseBtnTitle() {
+    const pause = document.getElementById("pausebtn");
+    if (!pause) return;
+    const row = keyBindings().find((a) => a.id === "pause");
+    const code = row && row.codes ? row.codes.find((c) => c != null) : null;
+    const k = code ? keyLabel(code) : "";
+    pause.title = k ? `Pause (${k})` : "Pause";
+  }
+
   return {
     init,
     reset,
     invalidateRemoteDrive,
     remoteDriveGeneration: () => remoteDriveGen,
-    keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, keyboardSeen, activeInputSource,
+    keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, refreshPauseBtnTitle, keyboardSeen, activeInputSource,
     padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padReserved, padCapture, padPresent,
     debugState,
     poll,

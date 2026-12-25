@@ -95,6 +95,8 @@ const MirrorPass = (function () {
   // reported as flashing. The first rung is taken at once (nothing to hold).
   const Q_DWELL = 90;
 
+  let refreshMirrorTitle = () => {};
+
   function create(G, deps) {
     Log.info("game", "MirrorPass.create");
     const { drawWorldMeshes, drawCar, renderPosOf, playerAnchor, yawVisInterp, basisMat, carPaint, onModeChange } = deps;
@@ -258,6 +260,13 @@ const MirrorPass = (function () {
     function pipEl() { return _pipEl || (_pipEl = document.getElementById("bc-pip")); }
     function bcOn() { return document.body.classList.contains("bc-on"); }
     function chip() { return _chip || (_chip = document.getElementById("hud-mirror-chip")); }
+    function paintMirrorTitle() {
+      const e = el();
+      if (!e) return;
+      const k = typeof CamModes !== "undefined" && CamModes.keyTip ? CamModes.keyTip("mirror") : "";
+      e.title = k ? `Hide mirror (${k})` : "Hide mirror";
+    }
+    refreshMirrorTitle = paintMirrorTitle;
     // Tap the mirror: collapse it; tap the chip: bring it back. Wired once, on
     // the first frame the elements exist (index.html owns both).
     function wire() {
@@ -265,6 +274,7 @@ const MirrorPass = (function () {
       const e = el(), c = chip();
       if (!e || !c || !e.addEventListener) return;
       _wired = true;
+      paintMirrorTitle();
       e.addEventListener("click", () => { _collapsed = true; _measureAt = -Infinity; });
       c.addEventListener("click", () => { _collapsed = false; _measureAt = -Infinity; });
       // A rotation or resize moves the frame NOW; the MEASURE_MS clock alone
@@ -277,6 +287,9 @@ const MirrorPass = (function () {
         window.addEventListener("resize", remeasure);
         window.addEventListener("orientationchange", remeasure);
       }
+    }
+    if (G.store && typeof G.store.subscribe === "function") {
+      G.store.subscribe((ch) => { if (!ch || ch.key === "keys" || ch.key === null) paintMirrorTitle(); });
     }
     function canvasEl() { return _canvas || (_canvas = document.getElementById("game")); }
 
@@ -865,7 +878,7 @@ const MirrorPass = (function () {
   // The live instance, for __apex.mirror() (js/agent/apex.js) — game.js creates exactly one.
   // QUALITY stays module-local (create() picks the rung); no probe or test reads it.
   let _instance = null;
-  return { create, MODES, instance: () => _instance };
+  return { create, MODES, instance: () => _instance, refreshMirrorTitle: () => refreshMirrorTitle() };
 })();
 
 if (typeof window !== "undefined") window.MirrorPass = MirrorPass;

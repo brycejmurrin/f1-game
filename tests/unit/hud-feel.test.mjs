@@ -1999,3 +1999,59 @@ test("#14951: the mirror frame gets a fine-pointer hover outline in hud layer (#
   assert.ok(active >= 0, "#hud-mirror has an ungated :active cue");
   assert.equal(decl(hud, "#hud-mirror", "cursor"), "pointer");
 });
+
+test("#14951: PAUSE and CAM titles follow the live key bind (#14931 R3)", () => {
+  const dom = makeDom();
+  const pause = dom.document.createElement("button");
+  pause.id = "pausebtn";
+  const cam = dom.document.createElement("button");
+  cam.id = "btn-cam";
+  dom.document.body.append(pause, cam);
+  let map = { pause: ["KeyP", null], camera: ["KeyC", null] };
+  const sb = {
+    Math, Object, Array, Number, String, JSON, console,
+    Log: { info() {}, warn() {}, debug() {}, error() {} },
+    document: dom.document,
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout() {},
+    CamTunerPanel: { refresh() {} },
+    CockpitOpts: { wheelHasScreen: () => false, onWheel() {} },
+    GameAudio: { setCameraMix() {} },
+    Input: {
+      keyBindings: () => [{ id: "pause", codes: map.pause }, { id: "camera", codes: map.camera }],
+      keyLabel: (c) => ({ KeyP: "P", KeyC: "C", Escape: "ESC" })[c] || c,
+      refreshPauseBtnTitle() {
+        const p = dom.byId("pausebtn");
+        if (!p) return;
+        const row = this.keyBindings().find((a) => a.id === "pause");
+        const code = row && row.codes ? row.codes.find((c) => c != null) : null;
+        const k = code ? this.keyLabel(code) : "";
+        p.title = k ? `Pause (${k})` : "Pause";
+      },
+    },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(src("js/camera/cam-picker.js"), ctx, { filename: absSrc("js/camera/cam-picker.js") });
+  vm.runInContext(src("js/camera/mode-switch.js"), ctx, { filename: absSrc("js/camera/mode-switch.js") });
+  const subs = [];
+  const G = {
+    $: (id) => dom.byId(id),
+    state: "race",
+    camMode: 0,
+    camCutT: 0,
+    store: {
+      get: () => null,
+      set() {},
+      subscribe: (fn) => { subs.push(fn); return () => {}; },
+    },
+  };
+  ctx.CamModes.create(G);
+  assert.equal(pause.title, "Pause (P)");
+  assert.match(cam.title, /^C: cycle camera · hold or right-click for view grid$/);
+  map = { pause: ["Escape", null], camera: ["KeyC", null] };
+  ctx.CamModes.refreshHudChromeTitles();
+  assert.equal(pause.title, "Pause (ESC)");
+  subs[0]({ key: "keys" });
+  assert.equal(pause.title, "Pause (ESC)", "a keys save rewrites the pause title");
+});

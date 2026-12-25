@@ -1,5 +1,15 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #15035 (cursor/race-hud-desktop-hover-14951): #14951 race HUD desktop hover and key-bound titles
+
+`css/hud.css codeLines` 2422 → **2434** (+12). Deliberate raise past the absorb: fine-pointer hover/active and mirror outline rules (#14931 R1–R3).
+`css/hud.css lines` 2718 → **2730** (+12). Deliberate raise past the absorb: same hud-layer chrome cues.
+`(tree) assertPins` 8933 → **8934** (+1). Deliberate raise past the absorb: #14951 title rebind pin in `hud-feel.test.mjs`.
+`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: same.
+`(tree) eagerCodeBytes` 4082668 → **4084271** (+1603). Deliberate raise past the absorb: CSS hover blocks, cam/mirror title helpers, and `Input.refreshPauseBtnTitle` for pause DOM ownership.
+`(tree) typeofGuards` 2378 → **2381** (+3). Deliberate raise past the absorb: typeof guards on `Input.refreshPauseBtnTitle` and cam title wiring.
+Fragment: `ratchets.d/cursor--race-hud-desktop-hover-14951.json`.
+
 ## 2026-12-24 — PR #<n> (cursor/daily-grid-share-14884): #14884 daily result grid sector guard and share-code future-day copy
 
 `(tree) eagerCodeBytes` 4081941 → **4082520** (+579). Deliberate raise past the absorb: `bestLapSectors()` PB match gate in daily-challenge and future-daily share toast in share-code (#14884).
