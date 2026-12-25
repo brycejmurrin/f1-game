@@ -234,7 +234,10 @@ window.UiLayers = (function () {
     topMemoAt = now;
     return best;
   }
-  function topNow() {
+  /* top() with the rotate screen left out: it covers the race, but a tool opened from pause
+     stays open under it (#14869). Asked on a key press or at the flag, so not memoised. */
+  function topUnderRotate() { return topNow("rotate-device"); }
+  function topNow(skipId) {
     let best = null;
     let bestRank = -Infinity;
     let bestModal = false;
@@ -251,6 +254,7 @@ window.UiLayers = (function () {
       if (isModal(uniq[i])) { anyModal = true; break; }
     }
     for (const el of uniq) {
+      if (skipId && el.id === skipId) continue;
       const modal = isModal(el);
       if (anyModal && !modal) continue;
       // :modal is the platform top layer even when Chromium has dropped the
@@ -464,5 +468,5 @@ window.UiLayers = (function () {
   // @ts-expect-error sibling global beside UiLayers; the DOM Window type has no slot for it (#7924)
   window.Screens = { go, row, scrollTop };
 
-  return { LAYER_IDS, TRANSIENT_IDS, SELF_FOCUS_IDS, top, anyOpen, navOpen, shown, inRace, setRaceGetter, trackDialog };
+  return { LAYER_IDS, TRANSIENT_IDS, SELF_FOCUS_IDS, top, topUnderRotate, anyOpen, navOpen, shown, inRace, setRaceGetter, trackDialog };
 })();
