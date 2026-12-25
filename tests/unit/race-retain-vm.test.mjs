@@ -9,6 +9,8 @@
  *      quitToMenu's mid-quali branch swapped the finished race's field for the stale one).
  *   2. monza -> quitToMenu -> spa: once spa is BUILT (before its first step overwrites any scratch), the
  *      monza track object is collectable — not merely after the next race happens to write over it.
+ *   3. The same through the RESULT SHEET (flag -> results -> MENU -> spa): the sheet's DOM outlives its
+ *      race, so a chip or button closure in js/ui/results-sheet.js must not share a scope with the track.
  *
  * Run: node --test tests/unit/race-retain-vm.test.mjs   (npm run test:game-vm)
  */
@@ -73,6 +75,40 @@ test("monza -> QUIT TO MENU -> spa: the monza track object is collected", async 
   await g.race("spa");   // built, not yet stepped: one-generation scratch has not been overwritten by a spa step
   await collect();
   assert.ok(ref.deref() === undefined, "the previous circuit is still reachable after the next one is built");
+});
+
+// The sheet's buttons stay in the DOM until the next result, and V8 gives every closure of one function call ONE
+// shared scope: a row callback in buildResults that read `track.total` (#15080) put the built track in the scope
+// the SHARE CARD chip's handler holds, and tests/specs/race-cycle-memory.spec.js went red.
+async function assertSheetReleases(start, buttonId, dropOthers) {
+  g.G.session = "race";
+  await start();
+  drive(300);
+  const ref = new WeakRef(g.G.track);
+  assert.ok(ref.deref().def.id === "monza");
+  const table = g.G.els.resultsTable;
+  table.querySelector = () => null;   // the VM's stub answers a throwaway div; null puts the chip in the table itself
+  const button = () => table.children.find((c) => c.id === buttonId);
+  g.apex.finishRace();
+  const painted = await settle(() => !!button(), 6000);
+  g.G.quitToMenu();
+  assert.ok(painted, `the result sheet never painted #${buttonId}`);
+  if (dropOthers) dropOthers();
+  await g.race("spa");
+  await collect();
+  assert.ok(button(), `#${buttonId} left the sheet, so this reading does not cover its handler`);
+  assert.ok(ref.deref() === undefined, `the finished circuit is still reachable while #${buttonId} is in the sheet`);
+}
+
+test("monza -> flag -> MENU -> spa: the race result sheet does not hold monza", async () => {
+  await assertSheetReleases(() => g.race("monza"), "res-race-card");
+});
+
+test("monza time trial -> MENU -> spa: the lap board sheet does not hold monza", async () => {
+  vm.runInContext("Ghost.hasGhost = () => true", g.ctx);   // paints CLEAR GHOST without driving a full lap
+  // RETRY LAP's snapshot (js/race/lap-retry.js) also holds the track after MENU, until the next time trial: a
+  // separate holder this test does not cover, dropped here so the reading is the sheet's alone.
+  await assertSheetReleases(() => g.apex.tt("monza"), "res-ghost-clear", () => vm.runInContext("LapRetry.invalidate()", g.ctx));
 });
 
 // Five circuits raced in a row (race → drive → QUIT TO MENU each time): once the last one is built,
