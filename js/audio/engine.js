@@ -460,8 +460,7 @@ var GameAudio = (function () {
       usingSamples: () => usingSamples, engBuf: () => engBuf, engLoop: () => engLoop,
       tune: () => tune, layers: () => layers, camMix: () => camMix, engineVoices: () => ENGINE_VOICES,
       aimGain, aimGainRel, env, clamp01, baseRate, synthHz, snapParam, fixedCam: () => camFixed, coreCents: sampleDetuneCents, setPassCents: (c) => { passCents = c; },
-      coreOuts: (f, a) => { f(engGain, a); f(subOctGain, a); f(whineGain, a); f(harvGain, a); }, coreTones: (f) => { f(engA); f(engB); f(engC); f(subOctOsc); f(whineOsc); }, coreSample: () => engSrcIdle,
-      setSpray: (n) => { sprayAhead = n; },
+      coreOuts: (f, a) => { f(engGain, a); f(subOctGain, a); f(whineGain, a); f(harvGain, a); }, coreTones: (f) => { f(engA); f(engB); f(engC); f(subOctOsc); f(whineOsc); }, coreSample: () => engSrcIdle, setSpray: (n) => { sprayAhead = n; },
     };
     return _poolHost;
   }
