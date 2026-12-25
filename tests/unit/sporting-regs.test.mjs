@@ -335,6 +335,32 @@ test("a place KEPT past the window is +10 s; two places are +20 s", () => {
   assert.equal(two.n, 2);
 });
 
+test("#14991 each owed place keeps its own give-back timer under the caution", () => {
+  for (const [make, level] of [[R.createPassWatch, 3], [R.createYellowWatch, true]]) {
+    const w = make(5), f = field(2);
+    w.tick(f.p, f.all, level, DT);
+    f.p.prog = 115;
+    assert.equal(w.tick(f.p, f.all, level, DT).type, "warn");
+    run(w, f, level, 4.9);
+    f.p.prog = 125;
+    const atPass = w.tick(f.p, f.all, level, DT);
+    if (atPass && atPass.type === "penalty") {
+      assert.equal(atPass.n, 1, "the first 5 s closes on the second-pass tick, not priced with the new place");
+      assert.equal(atPass.sec, make === R.createPassWatch ? 10 : 5);
+    } else {
+      assert.equal(atPass.n, 2, "two places warned when the first window has not expired yet");
+    }
+    assert.equal(w.info().owed, 1, "the late second pass keeps its own window after the first is priced");
+    const early = run(w, f, level, 0.5);
+    assert.ok(!early.some((e) => e.type === "penalty" && e.n > 1), "the second place is not lumped into an immediate multi-place charge");
+    const mid = run(w, f, level, 4.4);
+    assert.ok(!mid.some((e) => e.type === "penalty"), "the second pass is not charged before its 5 s");
+    const last = run(w, f, level, 0.3).find((e) => e.type === "penalty");
+    assert.equal(last && last.n, 1);
+    assert.equal(last && last.sec, make === R.createPassWatch ? 10 : 5);
+  }
+});
+
 test("the window survives the caution ending: a place taken under it is still owed", () => {
   const w = R.createPassWatch(5), f = field(1);
   w.tick(f.p, f.all, 3, DT);
