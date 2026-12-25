@@ -22,6 +22,9 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
 
 ## Before launching
 
+- **Post your block before the first launch** (#15018): a seat started from chat, with no successor prompt, posts its
+  ```orchestrator block first ([`commands.md`](commands.md) `/seat` step 2, [`rotation.md`](rotation.md) §Orchestrator
+  rotation). `orch-launch.mjs prep` exits 3 `seat-refused` while the Board's newest block names another session.
 - Count first: `node tools/ci/pr-board.mjs --brief` and `node tools/ci/queue-depth.mjs`; launch only what the runner
   pool can serve (25 sessions in 29 minutes once gave 45 open PRs and no merge for 111 minutes).
 - One PR per worker, adoptions too (#5847); a fix touching a generated or digest source gets its own PR. Group at
@@ -104,6 +107,10 @@ top-down and stops at the first row the counts refuse; the status page prints th
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
 
+**`launch: on-ask`** in the newest ```orchestrator block ([`commands.md`](commands.md) `/seat`) comes before this list:
+no worker launch without Bryce's ask this seat (rows 1 and 2 still go). No tool reads the line: check it by eye in
+`scratch/orch/` after a restore, and carry it forward until he lifts it.
+
 **No launch approval** (D-089, #13183 C5: five launch AskUserQuestions in 48 h that this list already decided): at
 `admit ≥ 1` launch without asking. AskUserQuestion only for an `admit 0` override (row 3), a model tier above
 inherited, or more than 5 sessions in one wave.
@@ -126,8 +133,10 @@ Generate it from the issue, never hand-write it: `node tools/ci/brief.mjs launch
 row or Done-when, `Files (OWNED):`, `Skill`, `Collides:`; the live tip), runs render's checks and prints the brief and
 a `CREATE_SESSION: {…}` line to pass to `create_session` as is (for a wave, `orch-launch.mjs prep` runs it per
 issue and writes that line's args to a file) (`brief.mjs spec --issue <n> --out <file>` writes the
-spec alone). A body with no OWNED line is refused: write that spec by hand and run
-`node tools/ci/brief.mjs render --spec <spec.json> --sessions <list_sessions.json>`, the one home of the template, its spec fields (the tool's header) and its refusals (a missing STOP AT or tip
+spec alone). A body with no OWNED line is refused, and a TASK, CONTINUE PR or DEPLOY-RED has no issue body: write that
+spec by hand and run `node tools/ci/brief.mjs launch --spec <spec.json> --admit <N> --sessions <list_sessions.json>`
+(`orch-launch.mjs prep --spec <spec.json>` for a wave; `--admit` is required: a `render` without it skips the admit-0
+gate for an ISSUE or CONTINUE PR). It prints the same `CREATE_SESSION:` line through `render`, the one home of the template, its spec fields (the tool's header) and its refusals (a missing STOP AT or tip
 state, a future `askAt`, `allow-protected`, "merged" in a worker's report, a literal `session_…`, a duplicate launch,
 `AGENTS.md` owned without `agentsHeadroom`, a carve adding a js/ file under a bare "No ratchet raise"). It reads the
 tip live (pages.yml) and warns when the spec's `tip` differs; a carve's OWNED gains its ratchet fragment and the tests
