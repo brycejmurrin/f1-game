@@ -1028,6 +1028,10 @@ body:not([data-hud-arrange]) #minimap:not([data-drawn]) { visibility: hidden; }
   pointer-events: auto;
   cursor: pointer;
 }
+@media (hover: hover) and (pointer: fine) {
+  #hud-mirror:hover { outline-color: var(--text); outline-width: 3px; }
+}
+#hud-mirror:active { outline-color: var(--red); filter: brightness(0.92); }
 /* The mirror tapped away: a small chip where it was, which brings it back. A
    tap target, so it stays OUT of the zoom group (HUD SIZE must not shrink it
    under --tap) and converts the mirror's zoomed top into screen pixels. */
@@ -2415,6 +2419,10 @@ body:not([data-hud-arrange]) #hud-rel[data-fit-drop]:not([data-hl-user]) { displ
 #hud-strat > [data-k="reply"] > button { flex: 1 1 0; min-width: calc(44px / var(--hud-z, 1)); min-height: calc(44px / var(--hud-z, 1));
   padding: 0 calc(var(--gap) / 2); font: inherit; font-weight: 800; color: var(--text); background: var(--hud-strip-bg);
   border: 1px solid var(--plate-line); border-radius: var(--r-xs); touch-action: manipulation; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+  #hud-strat > [data-k="reply"] > button:hover { filter: brightness(1.12); border-color: var(--text); }
+}
+#hud-strat > [data-k="reply"] > button:active { filter: brightness(0.88); }
 #hud-strat > [data-k="reply"] > button[data-act="box"] { border-color: var(--faster); }
 #hud-inputs {
   left: calc(10px + var(--sal) / var(--hud-z));
@@ -2725,6 +2733,10 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
 #tear-off-btn[data-control-shape="shield"] { border-radius: 12% 12% 50% 50%; } #tear-off-btn[data-control-shape="paddle-left"] { border-radius: 50% 12% 12% 50%; }
 #tear-off-btn[data-control-shape="paddle-right"] { border-radius: 12% 50% 50% 12%; } #tear-off-btn[data-control-shape="leaf"] { border-radius: 50% 12% 50% 12%; }
 body[data-dock-edit] #tear-off-btn { touch-action: none; cursor: grab; }
+@media (hover: hover) and (pointer: fine) {
+  #tear-off-btn:hover { filter: brightness(1.1); border-color: var(--text); }
+}
+#tear-off-btn:active { filter: brightness(0.9); }
 #tear-off-btn:disabled { opacity: .35; }
 body:not([data-helmet-cam], [data-dock-edit]) #tear-off-btn { display: none; }
 } /* @layer layout */

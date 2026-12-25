@@ -4941,7 +4941,7 @@ function collideFx(a, b, impact) {
 }
 
 // updateCar's per-step scratch: the locals its parts (below it) read and hand back; rewritten before every read.
-const _ucS = CarFields.warmDoubles({ classDrive: null, recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, lapO: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0, axThr: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "brakeLvl", "pvA", "pvB", "axThr"]);
+const _ucS = CarFields.warmDoubles({ classDrive: null, recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, trafCap: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, lapO: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0, axThr: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "trafCap", "brakeLvl", "pvA", "pvB", "axThr"]);
 // The step's Wind.sync() answer: every car of a step synced with the same (seed, weather, track, raceT), so the
 // first car to reach it pays and the rest share its object — the same one sync's own cache returned (#3109 row 9).
 const _windStep = { st: null };
@@ -5316,7 +5316,7 @@ function updateCar(c, dt, ranked) {
   }
   // Low drag is worth top speed. This is the ONLY thrust-side effect — no
   // engine power is added, so X-mode out of a slow corner does nothing at all.
-  vmax *= 1 + xVmaxGain(c) * c.aeroX;
+  vmax *= 1 + xVmaxGain(c) * c.aeroX; if (!c.human) vmax = Math.min(vmax, S.trafCap);   // a traffic cap is a limit, not pace: low drag must not lift it (#14966)
   // Stashed for physState(): the two halves of the active-aero trade are
   // computed deep inside the per-car update and were otherwise unobservable, so
   // "does the wing actually do anything?" could only be answered by reading this
@@ -5451,7 +5451,7 @@ function updateCar(c, dt, ranked) {
 // each a TurboFan unit of its own instead of one 43 KB function that deopted and recompiled whole (PERF-HUNT-2 S1).
 function updateCarBrakePlan(c, dt, ranked, S) {
   const { hw, dd, vT, trMul, gmC, gm0, inp, pitV, roomL, roomR, blocker, blockerGap, unstuckActive, letPass, roadL, roadR, alongO, alongDx, alongDprog, towCar, towGap, aiT } = S;
-  let { vmax, aiFreeSpeed, squeezed, queued } = S;
+  let { vmax, aiFreeSpeed, squeezed, queued } = S, trafCap = Infinity;   // trafCap: the tightest traffic cap, re-applied after X-mode (#14966)
   let braking = false;
   // Pedal travel 0..1 (analog on a pad trigger, 1 on any digital source). The
   // brake force and the longitudinal-accel estimate that feeds the friction
@@ -5619,7 +5619,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
       // vmax race control already granted, so VSC and red flag still win.
       const q = blocker._snapSpeed + clamp(blockerGap - follow, -6, 8);
       const crawl = onLane ? 0 : Math.min(AiDrive.queueFloor(!!track.street) * pace.k, vmax);
-      vmax = Math.min(vmax, Math.max(q, crawl));
+      vmax = Math.min(vmax, trafCap = Math.max(q, crawl));
       const qb = AiDrive.queueBrake(c.speed, blocker._snapSpeed, !!track.street, blockerGap, follow, BRAKE, vT / VMAX);
       if (qb) { braking = true; brakeLvl = qb; }
     }
@@ -5631,18 +5631,18 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // dabbed, until we are clear. The pass latch below reads it too.
     const ao = alongO?._qOf !== c ? alongO : null; if (ao && c.sbsT > AiDrive.SBS_COMMIT_MIN) {   // ao: alongside unless it queues on US (then IT yields; both yielding capped each to the other, 54→18 m/s at Monza #8151). sbsLimits' commitT floor: below it no bag is filled
       const sb = AiDrive.sbsArgs(!!track.street, aiT, vT, ao, S.pvA, scriptPace(c), paceVmax(ao), scriptPace(ao)), sbl = AiDrive.sbsLimits(sb);   // pooled; one concede feeds commitT and ease
-      if (c.sbsT > sbl.commitT && c.passOf !== ao && ao._snapSpeed >= c.speed - 0.5 * vT / VMAX) vmax = Math.min(vmax, ao._snapSpeed * sbl.ease);   // COMMIT OR YIELD: tuck in behind
+      if (c.sbsT > sbl.commitT && c.passOf !== ao && ao._snapSpeed >= c.speed - 0.5 * vT / VMAX) vmax = Math.min(vmax, trafCap = Math.min(trafCap, ao._snapSpeed * sbl.ease));   // COMMIT OR YIELD: tuck in behind
     }
     squeezed = c.contactT > 0 && !!ao && AiDrive.sideYieldsA(-alongDprog, c.x, ao._snapX, c.kTurn) &&
         (alongDx <= 0 ? Math.min(roomR, roadR) : Math.min(roomL, roadL)) < AiDrive.minLatGap(hw, !!track.street);
     if (squeezed) {
-      vmax = Math.min(vmax, ao._snapSpeed * AiDrive.squeezeEase(!!track.street));
+      vmax = Math.min(vmax, trafCap = Math.min(trafCap, ao._snapSpeed * AiDrive.squeezeEase(!!track.street)));
       if (!unstuckActive) { braking = true; brakeLvl = Math.max(brakeLvl, AiDrive.squeezeBrake()); }
     }
     // when wedged in/stopped, power out instead of braking
     if (unstuckActive) { braking = false; brakeLvl = 0; }
   }
-  S.vmax = vmax; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.queued = queued; S.braking = braking; S.brakeLvl = brakeLvl; S.throttleLvl = throttleLvl;
+  S.vmax = vmax; S.trafCap = trafCap; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.queued = queued; S.braking = braking; S.brakeLvl = brakeLvl; S.throttleLvl = throttleLvl;
 }
 function updateCarLongitudinal(c, dt, S) {
   const { hw, slopeSin, slopeNose, mods, gm0, perfMul, throttleLvl, trMul, gmC, inp, vmax, pitV, cautionV, otFree, braking, brakeLvl, accelCeil } = S;
