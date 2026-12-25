@@ -44,7 +44,7 @@ test("one retro cockpit frame: draw-call count and call hash are pinned", () => 
   cockpitFrames(CarMesh);
   assert.equal(draws.length, 26, "draw calls across the three pinned frames");
   assert.equal(made.length, 18, "meshes built for those frames");
-  assert.equal(digest(draws), "d68de92ef9773002", "every call: mesh, matrix, opts");
+  assert.equal(digest(draws), "71819e4045ad10d5", "every call: mesh, matrix, opts");
 });
 
 test("primeRetroDigits draws each digit at four places", () => {

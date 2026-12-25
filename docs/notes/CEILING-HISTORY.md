@@ -1,5 +1,9 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/energy-readouts-14971): Fix rival battery pip and ERS bar during Overtake (#14971)
+
+`(tree) eagerCodeBytes` 4096984 → **4096983** (−1). Rival recent-deploy decay and Overtake-gated ERS bars, paid for by dropping the unused `lap0` field in `hud-rel-energy.js` (#14971).
+Fragment: `ratchets.d/cursor--energy-readouts-14971.json`.
 ## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
 
 `(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
