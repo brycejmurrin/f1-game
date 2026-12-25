@@ -220,8 +220,10 @@ function _floorHold() {
 
 // The restore climb's top: _resCeil, or the backend's supersampling ceiling above 1 (§gov-42).
 function _climbTop() {
-  let m;
-  try { m = +_gfx.maxRenderScale() || 1; } catch (_) { m = 1; }   // no gfx / no method: 1
+  let m = 1;
+  if (typeof _gfx?.maxRenderScale === "function") {
+    try { m = +_gfx.maxRenderScale() || 1; } catch (_) { m = 1; }
+  }
   return m > 1 ? Math.max(_resCeil, Math.min(2, m)) : _resCeil;
 }
 

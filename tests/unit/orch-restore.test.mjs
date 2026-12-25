@@ -446,3 +446,18 @@ test("#13685 3: startBoard returns the child's stdout, or throws with it on a no
   } finally { delete process.env.FAKE_EXIT; }
   assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith(".pr-board.")), [], "no temp files left");
 });
+
+// #15021 R27: a failed pr-board read left the old pr-board.json in place and the `= orch-restore` line silent about it.
+test("R27: a failed pr-board read names pr-board.json NOT rewritten on the result line", async () => {
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const dir = mkTmpDir("orch-restore-r27-");
+  try {
+    const empty = path.join(dir, "empty.json"), out = path.join(dir, "orch");
+    fs.writeFileSync(empty, "[]");
+    const run = (runBoard) => { const logs = []; assert.equal(main(["--dir", out, "--offline", empty, empty, "--bus", empty], { log: (l) => logs.push(l), warn: () => {}, get: () => { throw new Error("offline"); }, runBoard, env: {} }), 0); return logs.find((l) => l.startsWith("= orch-restore:")).split("; ")[0].split(", ").at(-1); };
+    const boom = () => { throw new Error("spawnSync node ETIMEDOUT"); };
+    assert.equal(run(boom), "pr-board.json NOT written (pr-board failed)");
+    assert.equal(run(() => JSON.stringify({ rows: [] })), "pr-board.json");
+    assert.equal(run(boom), "pr-board.json NOT rewritten (pr-board failed: the old file stays)");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

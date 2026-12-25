@@ -812,7 +812,7 @@ test("the qualifying sheet grades a treaded MY TEAM mate on the set they race wi
 });
 
 // Audit item 73, Bryce's decision C (2026-11-20): the time-trial and daily MEDAL target is the field's own calibrated
-// model (calibFor x the integrated lap), so gold sits 1.4-1.8 % under the AI's simulated pole on every
+// model (calibFor x the integrated lap), so gold sits 1.4-1.8 % under the AI's simulated pole (less its qualifying Overtake pot, #14967) on every
 // circuit; on referencePole's fixed 0.92 it was 0.930 (Imola) to 0.974 (Silverstone) of that pole. Pit loss and the
 // real-race replay scale (real-race.test.mjs seeds K off referencePole) keep referencePole, so no race moves.
 test("medals read the calibrated referencePole(\"medal\"); pit loss keeps the QUALI_TRIM pole (decision C, audit 73)", async () => {
@@ -824,7 +824,11 @@ test("medals read the calibrated referencePole(\"medal\"); pit loss keeps the QU
     const grip = T.weatherGrip(T.treadFor(G.raceWeather, w), w);
     const medal = G.referencePole("medal"), cal = 0.9915 * quali.carLap(top, G.track, grip);   // x0.9915: the gap kept once the AI takes paceTrim (#5686, Bryce 2026-11-20 (b))
     assert.ok(Math.abs(medal - cal) < 1e-9, wx + ": the top car's calibrated flying lap on the weather's tyre (" + medal + " vs " + cal + ")");
-    const ai = Math.min(...quali.preview(0).filter((r) => r.t > 0).map((r) => r.t));
+    // The qualifying field spends an Overtake pot in the dry (#14967); a Time Trial has none, so the medal is held
+    // against the field's pole WITHOUT it: the same lap, by the top car's own pot/no-pot ratio.
+    const pot = wx === "dry" ? quali.carLap(top, G.track, grip, false, true) / quali.carLap(top, G.track, grip) : 1;
+    assert.ok(wx === "dry" ? pot < 0.998 : pot === 1, wx + ": the pot is worth lap time only in the dry (" + pot.toFixed(4) + ")");
+    const ai = Math.min(...quali.preview(0).filter((r) => r.t > 0).map((r) => r.t)) / pot;
     const k = medal / ai;
     assert.ok(k > 0.975 && k < 0.99, wx + ": gold " + medal.toFixed(2) + " s is 1-2.5 % under the AI pole " + ai.toFixed(2) + " s (" + k.toFixed(3) + ")");
     assert.equal(sb.Quali.medalFor(ai * 1.005, medal), "silver", wx + ": half a per cent off the AI pole is a medal");

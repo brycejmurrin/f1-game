@@ -16,6 +16,8 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 import { loadJs } from "../../tools/lib/game-vm.cjs";
+import { loadCareerUi, rowValue, hubCareer, hubState } from "../helpers/career-ui-vm.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = [], seasonsElapsed = 0, teamId = "haas" } = {}) {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, Map, Set, String, isFinite });
@@ -271,4 +273,91 @@ test("#14110: seed 1 names rounds 5–6, and the locked copy is unchanged", () =
   assert.equal(sponsorHelper(ctx), "Choose before the first weekend. The 4-round offer leaves rounds 5–6 without a sponsor.");
   Career.data().season.round = 1;
   assert.equal(sponsorHelper(ctx), "Sponsor choice is locked for this window.");
+});
+
+test("#14943: winter cash uses the pending renewal ask, and a departed seat adds no wage", () => {
+  const renew = bootPlanning({ flavour: "myteam", money: 1000 });
+  renew.career.roster = [{ name: "Sam Okonkwo", salary: 33, left: 0, pending: { kind: "renew", ask: 21 } }];
+  assert.equal(renew.planning.cash(0).wages, 21, "renewal ask replaces the expired salary");
+
+  const gone = bootPlanning({ flavour: "myteam", money: 1000 });
+  gone.career.roster = [{ name: "Sam Okonkwo", salary: 33, left: 0, pending: { kind: "left", ask: 0 } }];
+  assert.equal(gone.planning.cash(0).wages, 0, "a departed driver is an empty seat");
+
+  const live = bootPlanning({ flavour: "myteam", money: 1000 });
+  live.career.roster = [{ name: "Sam Okonkwo", salary: 33, left: 2, pending: null }];
+  assert.equal(live.planning.cash(0).wages, 33, "an in-contract salary is unchanged");
+});
+
+function loadRegs() {
+  const ctx = vm.createContext({ console, Math, JSON, Object, Array, String, Number, Boolean,
+    isFinite, isNaN, Map, Set, WeakMap, Date });
+  ctx.globalThis = ctx;
+  ensureM4(ctx);
+  for (const f of ["js/core/log.js", "js/data/teams.js", "js/car/parts.js", "js/career/regulations.js"]) {
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  }
+  return { Regulations: vm.runInContext("Regulations", ctx), Parts: vm.runInContext("Parts", ctx),
+    Teams: vm.runInContext("Teams", ctx) };
+}
+
+const WINTER_TRACKS = {
+  LIST: [{ id: "bahrain", name: "Bahrain" }, { id: "monza", name: "Monza" }],
+  SEASON: [{ id: "bahrain", name: "Bahrain" }, { id: "monza", name: "Monza" }],
+};
+
+function winterMyTeam(pending) {
+  return Object.assign(hubCareer(), {
+    year: 2031, flavour: "myteam", team: "custom", seat: 0,
+    deal: { team: "custom", left: 3, salary: 0, bonusPt: 0, goal: { value: 8 } },
+    winterReport: { eraChanged: true },
+    history: [{ year: 2030, pos: 5, cPos: 6 }],
+    results: [], offers: [],
+    season: { round: 0, pts: {}, driverCodes: {} },
+    roster: [{ name: "Sam Okonkwo", code: "OKO", salary: 33, left: 0, pending }],
+  });
+}
+
+function mountWinterHub(pending, hire) {
+  const { Regulations, Parts, Teams } = loadRegs();
+  const era = Regulations.eraFor(4);
+  const career = winterMyTeam(pending);
+  const env = loadCareerUi(
+    { career, state: hubState({ round: 0, hire, era, offers: 0 }) },
+    { Regulations, Parts, Teams, Tracks: WINTER_TRACKS },
+  );
+  env.Career.seasonsElapsed = () => 4;
+  env.Career.calendar = () => WINTER_TRACKS.SEASON;
+  env.Career.trackIndex = () => 0;
+  return { ...env, Regulations, era, career };
+}
+
+test("#14943: while Regulations.briefing is non-null the hub reopens the winter sheet", () => {
+  const hire = { kind: "renew", ask: 21, salary: 33, name: "Sam Okonkwo", code: "OKO" };
+  const { ui, $, Regulations, era, career } = mountWinterHub({ kind: "renew", ask: 21 }, hire);
+  const brief = Regulations.briefing({
+    career, era, seasonsElapsed: 4,
+    teams: [{ id: "custom", name: "My Team" }],
+  });
+  assert.ok(brief, "the winter into a restricted era still has a briefing");
+  ui.openHub();
+  const door = $("cr-left").querySelector("#cr-winter-sheet");
+  assert.equal(typeof door?.onclick, "function", "the hub has a control that reopens the winter sheet");
+  door.onclick();
+  const heads = [...$("co-body").querySelectorAll(".sel-label")].map((n) => n.textContent);
+  assert.equal(heads.some((t) => t.startsWith("REGULATION CHANGE")), true);
+});
+
+test("#14943: THE TEAM card uses the pending renewal ask, and a departed driver is an empty seat", () => {
+  const renewHire = { kind: "renew", ask: 21, salary: 33, name: "Sam Okonkwo", code: "OKO" };
+  const renew = mountWinterHub({ kind: "renew", ask: 21 }, renewHire);
+  renew.ui.openHub();
+  assert.equal(rowValue(renew.$("cr-left"), "Car 2"), "Sam Okonkwo");
+  assert.equal(rowValue(renew.$("cr-left"), "Salary"), "21 cr / round");
+
+  const goneHire = { kind: "left", ask: 0, salary: 33, name: "Sam Okonkwo", code: "OKO" };
+  const gone = mountWinterHub({ kind: "left", ask: 0 }, goneHire);
+  gone.ui.openHub();
+  assert.equal(rowValue(gone.$("cr-left"), "Car 2"), "Empty");
+  assert.equal(rowValue(gone.$("cr-left"), "Salary"), null);
 });

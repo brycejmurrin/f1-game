@@ -171,7 +171,7 @@ test("dropped gaps and the limits chip ride measured offsets", () => {
   // radioTopSlot re-lit hud-radio-top and cleared data-lane-collapsed.
   // fitPass owns the cap pass and the paint pass (#7923 m2a).
   const fitAt = fitJs.indexOf("function fitPass(");
-  const fitBody = fitJs.slice(fitAt, fitJs.indexOf("\n    return { fitPass };", fitAt));
+  const fitBody = fitJs.slice(fitAt, fitJs.indexOf("\n/** Writes :root[data-flag-low]", fitAt));
   const paintCollapse = fitBody.indexOf("radioPaintedCollapse(root, false)");
   assert.ok(paintCollapse > 0, "fitHud runs the painted announce collapse");
   assert.equal(fitBody.indexOf("radioTopSlot(", paintCollapse), -1,

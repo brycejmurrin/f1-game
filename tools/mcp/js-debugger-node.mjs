@@ -30,6 +30,15 @@ export function repoFile(file) {
 }
 const rel = abs => path.relative(ROOT, abs) || abs;
 const relUrl = url => url?.startsWith("file://") ? rel(fileURLToPath(url)) : url;
+function probeLineWarning(abs, line) {
+  try {
+    const row = readFileSync(abs, "utf8").split("\n")[line - 1] || "";
+    if (/^\s*(?:const|let)\b/.test(row)) {
+      return `Probe line ${line} is a const/let declaration; the probe expression runs before initialization (TDZ). Try line ${line + 1} or later.`;
+    }
+  } catch {}
+  return null;
+}
 
 // Breakpoint condition: count the hit, emit the value through the binding for the first `maxValues`
 // hits (and every 1000th, so a hot loop cannot flood the socket), pause only for the first `pauses`.
@@ -178,6 +187,8 @@ async function instrument(cdp, conn, report, opts, file, state) {
     if (!r) continue;
     byBp.set(r.breakpointId, rp);
     for (const l of r.locations || []) if (!rp.resolved.includes(l.lineNumber + 1)) rp.resolved.push(l.lineNumber + 1);
+    const lineNote = probeLineWarning(repoFile(p.file || file), p.line);
+    if (lineNote) rp.warning = rp.warning ? `${rp.warning} ${lineNote}` : lineNote;
   }
   await cdp.send("Runtime.evaluate", { expression: EXIT_HOOK, silent: true }).catch(() => {});
   await cdp.send("Runtime.runIfWaitingForDebugger");
