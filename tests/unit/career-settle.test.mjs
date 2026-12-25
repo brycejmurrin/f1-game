@@ -2177,3 +2177,70 @@ test("#14174 rollover leaves no quali* key on the new season", () => {
       `withSeasonCal=${withSeasonCal}`);
   }
 });
+
+// #14940: the results sheet prints these fields, so they must sum to the balance change.
+const settleRows = (s) => s.prize + s.matePrize + s.salary + s.bonus + (s.obj.done ? s._objBonus : 0) + s.stakeNet + s.sponsorPay - s.wagesPaid;
+test("a committed brief's stake is a settlement row: the rows sum to the weekend's balance change (#14940)", () => {
+  const run = (met) => {
+    const Career = hub(); const p = Career.planning();
+    assert.equal(p.chooseStake(true), true);
+    const before = Career.data().money;
+    Career.markWeekendStarted();
+    const player = met ? { team: { id: "haas" }, seat: 1, cuts: 0, penalty: 0, gridPos: 1 }
+      : { team: { id: "haas" }, seat: 1, retired: true, cuts: 1, penalty: 5, gridPos: 20 };
+    Career.data().season.round = 1;
+    const s = Career.settleRound([player], player);
+    s._objBonus = Career.OBJ_BONUS;
+    assert.equal(s.obj.done, met);
+    assert.equal(s.stakeNet, met ? 50 : -50, "won: +stake; lost: what escrow took");
+    assert.equal(Career.data().money - before, settleRows(s), `met=${met}: the rows are the whole balance change`);
+  };
+  run(true); run(false);
+});
+
+test("a missed stake that freeMoney never took is not a loss row (#14940)", () => {
+  const Career = hub(); const p = Career.planning();
+  Career.freeMoney(true);
+  assert.equal(p.chooseStake(true), true);
+  Career.markWeekendStarted();
+  const player = { team: { id: "haas" }, seat: 1, retired: true, cuts: 1, penalty: 5, gridPos: 20 };
+  Career.data().season.round = 1;
+  const s = Career.settleRound([player], player);
+  assert.equal(s.obj.done, false);
+  assert.equal(s.stakeNet, 0);
+});
+
+test("sponsor pay lands before the zero floor and wagesPaid is what the floor let wages take (#14940)", () => {
+  const setup = (salary, money) => {
+    const Career = load(24);
+    Career.start({ flavour: "myteam", teamId: "custom", seed: 7 });
+    Career.engage(true);
+    const career = Career.data(), sp = Career.sponsorAt(0);
+    for (let r = sp.start; r < sp.end; r++) career.results.push({ r, pts: 1000, double: true, clean: true, dnf: false });
+    career.season.round = sp.end + 1;
+    if (salary != null) career.roster = [{ code: "X", salary }];
+    if (money != null) career.money = money;
+    const player = { team: { id: "custom" }, retired: false, cuts: 0, penalty: 0, gridPos: 1 };
+    const order = [player, { ...player }, { team: { id: "haas" }, retired: false }];
+    const before = career.money;
+    const s = Career.settleRound(order, player);
+    s._objBonus = Career.OBJ_BONUS;
+    return { s, sp, before, after: career.money };
+  };
+  const probe = setup(0, 10);
+  assert.ok(probe.sp.pay > 23, "the window pays more than the shortfall below");
+  const other = probe.after - probe.before - probe.s.sponsorPay;   // prize, brief: everything but sponsor and wages
+  // Wages 23 over everything but the sponsor: the old floor zeroed the balance first, then paid the sponsor on top.
+  const wages = 10 + other + 23;
+  const t = setup(wages, 10);
+  assert.equal(t.s.sponsorPay, t.sp.pay);
+  assert.equal(t.after, t.sp.pay - 23, "the sponsor's pay covers the wage shortfall");
+  assert.equal(t.s.wagesPaid, wages, "wages were paid in full");
+  assert.equal(t.after - t.before, settleRows(t.s));
+  // Wages nothing can cover: the floor holds, and the row is what was actually taken.
+  const broke = setup(1_000_000, 10);
+  assert.equal(broke.after, 0);
+  assert.equal(broke.s.wages, 1_000_000, "the bill itself is unchanged");
+  assert.equal(broke.s.wagesPaid, 10 + other + broke.s.sponsorPay, "taken: the opening balance and the round's income");
+  assert.equal(broke.after - broke.before, settleRows(broke.s));
+});
