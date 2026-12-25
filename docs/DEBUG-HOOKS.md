@@ -1113,6 +1113,16 @@ Analysis and the plan built on it: `notes/PERF-FINDINGS.md` §2av,
 Force a (re)load. `"low"`/`"high"` pick the pack variant explicitly instead of
 following `gfx.isMobile`; `false` unloads the arrays and frees the GPU memory.
 
+### `festiveLights(mode?) → {mode, on, built}`
+Get/set **FESTIVE LIGHTS** (`"auto"` | `"on"` | `"off"`; the `festive` lighting knob, 0/1/2). `on` is what the
+NEXT track build will do: AUTO is on from 1 December to 6 January by the device's date and always off under
+automation (`navigator.webdriver`, `__TEST_MODE`, a VM), so a test asks for `"on"`. `built` is what the current
+track carries (`{strings, bulbs, budget}`, or null). Module: `js/track/scenery/festive-lights.js`.
+```js
+__apex.festiveLights("on");    // then load a track
+__apex.festiveLights().built;  // { strings: 17, bulbs: 1390, budget: 1400 }
+```
+
 ### `snowFx(k?) → {ok, fall, cover, forced}`
 The A/B switch for the **snow visuals** (#15114; `js/fx/snow.js`, loaded with the race session, so call it in a race).
 `snowFx(k)` with `k` in 0..1 pins the falling flakes and the ground cover at `k` and repaints the snow sky, in any
