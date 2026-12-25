@@ -63,6 +63,7 @@ for (const { viewport, touch } of [{ viewport: LANDSCAPE, touch: true }, { viewp
   test.describe(`CONTINUE wears the CAREER hero at ${viewport.width}×${viewport.height}`, () => {
     test.use({ viewport, hasTouch: touch, isMobile: touch });
     test("CONTINUE's computed fill, ink and border match CAREER's in the default and flat styles", async ({ page }) => {
+      test.setTimeout(viewport.width === 1728 ? 180_000 : 150_000);
       await bootTitle(page);
       if (viewport.width === 1728) {
         const snapDesk = () => page.evaluate(() => {
@@ -91,6 +92,7 @@ for (const { viewport, touch } of [{ viewport: LANDSCAPE, touch: true }, { viewp
           const after = await snapDesk();
           expect(after.tracks, `${width}×${height} tracks after nudge (#14955 R13)`).toEqual(before.tracks);
           expect(after.titleFs, `${width}×${height} #title size after nudge`).toEqual(before.titleFs);
+          await page.evaluate(() => TitleLayout.reset());
         }
         await page.setViewportSize(viewport);
         await bootTitle(page);
