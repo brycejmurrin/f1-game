@@ -52,9 +52,10 @@ body:has(> #datahub:modal) #nogl:not([hidden]) { pointer-events: none; }
 body[data-density="compact"] .dh-overlay { align-items: stretch; }
 
 .dh-card {
-  /* 760px fit phones and the default APPEARANCE width token; wide desktop
-     grows in the body[data-width="wide"] rule below so seven tabs stay one row. */
-  width: min(760px, 100%);
+  /* The tier's own base: 760px fits phones, the desktop tiers below raise it
+     (920, 1080 from 1600px); APPEARANCE ▸ WIDTH multiplies the live one (#14954). */
+  --dh-card-w: 760px;
+  width: min(var(--dh-card-w), 100%);
   /* UI SIZE applies here — the hub used to sit outside every zoomed subtree
      (ARCHITECTURE-REVIEW A13/A14), so SETTINGS ▸ UI SIZE never touched it.
      Same contract as `.sheet`: zoom on the card, not the full-bleed overlay,
@@ -116,7 +117,7 @@ body[data-density="compact"] .dh-overlay { align-items: stretch; }
 body[data-width="wide"][data-density="normal"] .dh-card {
   /* Seven destinations at normal tab padding need ~900px; 760 wrapped WATCH &
      DRIVE + EXPORT onto a second row at 1280×800 (layout-audit 2026-10-06). */
-  width: min(920px, 100%);
+  --dh-card-w: 920px;
   --dh-desk-h: min(880px, calc(100 * var(--svhz) - (var(--safe-t) + var(--safe-b)) / var(--ui-scale)));
   min-height: var(--dh-desk-h);
   max-height: var(--dh-desk-h);
@@ -658,9 +659,10 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
    telemetry popup (a separate dialog appended inside the hub) keeps its own
    sizing: it has no .dh-card, .dh-tabs or standings rows of its own. */
 
-/* WIDTH — a share of the card's own 760px cap, never past the overlay. The
+/* WIDTH — a share of the tier's own base (--dh-card-w), never past the overlay:
+   760 at every tier made each value NARROWER than 100% on a wide desktop. The
    foldable-hinge max-width (css/components.css) still clamps it. */
-:root[data-look-datahub-w] #datahub .dh-card { width: min(calc(760px * var(--look-datahub-w, 1)), 100%); }
+:root[data-look-datahub-w] #datahub .dh-card { width: min(calc(var(--dh-card-w) * var(--look-datahub-w, 1)), 100%); }
 
 /* BUTTON HEIGHT on a compact hub. The shared rule (css/overlays.css) scales
    --tap / --chip-h, but a compact card's ✕ and tabs size off --tap-paint,
@@ -1470,12 +1472,10 @@ body[data-density="compact"] [data-xscroll] :is(th:first-child, .dh-td-pos) {
 }
 
 /* 1440p and ultrawide: the 920px card left the classification in a column
-   with empty scrim on either side. The 920px pin on the unscoped desktop
-   rule stays for the layout test. */
+   with empty scrim on either side. The tier sets the base, so a saved
+   WIDTH scales 1080 here too. */
 @media (min-width: 1600px) {
-  :root:not([data-look-datahub-w]) [data-width="wide"][data-density="normal"] #datahub .dh-card {
-    width: min(1080px, 100%);
-  }
+  [data-width="wide"][data-density="normal"] #datahub .dh-card { --dh-card-w: 1080px; }
 }
 /* Track-focused telemetry reuses the native popup, cursor and playback loop. */
 [data-track-seek] { display: none; }
