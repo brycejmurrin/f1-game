@@ -8,13 +8,11 @@
       "lines": 26
     },
     "js/ui/hud.js": {
-      "codeLines": 1,
-      "lines": 1
+      "codeLines": 5,
+      "lines": 5
     }
   },
   "tree": {
-    "eagerCodeBytes": 883,
-    "typeofGuards": 1,
-    "vmSrcLoads": 1
+    "eagerCodeBytes": 1030
   }
 }

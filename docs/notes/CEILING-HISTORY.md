@@ -2,10 +2,7 @@
 
 ## 2026-12-25 — PR #15108 (cursor/hud-bottom-empty-12a3): #15082 pit strip sync on pit-button tick
 
-`js/ui/hud.js` codeLines 845 → **846** (+1). Deliberate raise past the absorb: `HudLayout.syncBottomStrip()` after pit-action visibility (#15082 reviewer blocker).
-`js/ui/hud.js` lines 1274 → **1275** (+1). Deliberate raise past the absorb: same hook.
-`(tree) eagerCodeBytes` 4097314 → **4097441** (+127). Deliberate raise past the absorb: exported sync + hud tick.
-`(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `HudLayout` typeof guard surface.
+`js/ui/hud.js` fragment +codeLines/+lines: `dep.HudLayout?.syncBottomStrip?.()` only when pit WORK/END visibility changes (not every HUD tick; orchestrator ack).
 Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json` (same file, values grown).
 ## 2026-12-25 — PR #15108 (cursor/hud-bottom-empty-12a3): #15082 helmet empty bottom strip collapse
 
@@ -13,7 +10,7 @@ Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json` (same file, values gro
 `css/hud.css lines` 2743 → **2746** (+3). Deliberate raise past the absorb: same strip plate fix.
 `js/ui/hud-layout.js lines` 1266 → **1292** (+26). Deliberate raise past the absorb: `bottomStripEmptySync()` after layout apply (#15082).
 `(tree) eagerCodeBytes` 4094861 → **4095617** (+756). Deliberate raise past the absorb: bottom-strip occupancy sync and unit harness.
-`(tree) vmSrcLoads` 594 → **595** (+1). Deliberate raise past the absorb: `#15082` mini-dom layout test harness.
+`js/ui/hud.js codeLines` fragment +1 / `lines` +1: `dep.HudLayout?.syncBottomStrip?.()` only when pit WORK/END hidden state changes (#15082 orchestrator ack).
 Fragment: `ratchets.d/cursor--hud-bottom-empty-12a3.json`.
 ## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
 

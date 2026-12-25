@@ -3475,7 +3475,8 @@ function loadBottomStripDom({ phone = false, desktop = false } = {}) {
   vm.createContext(ctx);
   loadDom(ctx);
   loadUiShape(ctx);
-  vm.runInContext(`UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => ${!!phone} }));`, ctx);
+  vm.runInContext(`UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => ${!!phone} }));`, ctx,
+    { filename: "test:ui-shape-phone" });
   vm.runInContext(SRC + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
   return { H: ctx.HudLayout, bottom, hud, document, written, ctx, byId: (id) => document.getElementById(id) };
 }
