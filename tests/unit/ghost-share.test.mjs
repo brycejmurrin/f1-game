@@ -770,7 +770,7 @@ test("the ghost share buttons name the saved lap when it is not the session best
   for (const best of [80.25, Infinity]) {
     const { kids, note, buttons } = sheet(79.5, best);
     assert.equal(note.textContent, "SENDS YOUR SAVED LAP 79.500");
-    assert.equal(kids.indexOf(note), kids.indexOf(buttons[0]) - 1, "the line sits just before COPY LINK");
+    assert.equal(kids[kids.indexOf(buttons[0]) - 1], note, "the line sits just before COPY LINK");
     for (const btn of buttons) assert.equal(btn.getAttribute("aria-describedby"), "res-ghost-lap");
   }
   for (const best of [79.5, 79.5001]) {
