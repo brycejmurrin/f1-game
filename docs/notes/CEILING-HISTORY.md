@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/garage-desktop-panel-14959-92c7): 14959 garage desktop CSS unit checks (camera cap, panel gate, appearance sheet-w)
+
+`(tree) assertPins` 8933 → **8934** (+1). Deliberate raise past the absorb: #14959 desktop garage layout pins (camera cap ≥ five rows, 1728 panel gate, appearance sheet-w wide tier).
+`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: same.
+Fragment: `ratchets.d/cursor--garage-desktop-panel-14959-92c7.json`.
+
 ## 2026-12-24 — PR #<n> (cursor/daily-grid-share-14884): #14884 daily result grid sector guard and share-code future-day copy
 
 `(tree) eagerCodeBytes` 4081941 → **4082520** (+579). Deliberate raise past the absorb: `bestLapSectors()` PB match gate in daily-challenge and future-daily share toast in share-code (#14884).
