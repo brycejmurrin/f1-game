@@ -59,7 +59,7 @@ const KNOWN_UNOWNED = {
   ],
   "js/race/wind.js": ["_gOff", "_gPk", "_mean", "_p", "_pin", "_seedK", "_st", "_t", "_tMean", "_trackK", "level"],
   "js/race/sporting-regs.js": [
-    "ahead", "code", "finished", "hold", "nA", "nN", "now", "pen", "primed", "t", "warned", "who"
+    "ahead", "code", "finished", "hold", "nA", "nN", "now", "pen", "primed", "warned", "who"
   ],
   "js/race/start-lights.js": ["_countCam"],
   "js/race/jump-start-penalty.js": ["cueHold", "cueShown"],
@@ -90,7 +90,7 @@ const KNOWN_UNOWNED = {
   "js/physics/ai-band.js": ["_mode"],
   "js/physics/aero-zones.js": ["zones"],
 };
-const UNOWNED_CEILING = 158;   // lower it when an entry goes; never raise it
+const UNOWNED_CEILING = 157;   // lower it when an entry goes; never raise it
 
 function walkNodes(node, visit, parent) {
   if (!node || typeof node.type !== "string") return;
