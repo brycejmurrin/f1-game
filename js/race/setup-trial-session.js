@@ -11,8 +11,7 @@ const SetupTrialSession = (() => {
     // `preseason`: the career PRE-SEASON TEST (#13578) may start from the career hub.
     const restricted = (preseason) => G.flow !== "gp" && !(preseason && G.flow === "career") || G.session === "quali" || G.duel ||
       G.daily.isActive() || G.netRoom || G.netPlay.active() || (G.realRace && G.realRace.status().active);
-    // Snow never arcs (WeatherArc arms none from it), so MIXED on a snow session is still stable (#15137).
-    const stable = () => (!G.raceChangeable || G.raceWeather === "snow") && !G.weatherArc;
+    const stable = () => (!G.raceChangeable || G.raceWeather === "snow") && !G.weatherArc;   // snow never arcs
     const physics = () => ({ revision: PhysicsConsts.REVISION, tuners: PHYS.map(k => G[k]) });
     function staticContext() {
       const c = G.player, t = G.track, phys = physics();

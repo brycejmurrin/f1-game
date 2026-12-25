@@ -101,9 +101,7 @@ function dailyFacts(G) {
   };
 }
 function fmtLap(s) {
-  if (!(s > 0)) return "—";
-  const m = Math.floor(s / 60), r = s - m * 60;
-  return m + ":" + (r < 10 ? "0" : "") + r.toFixed(3);
+  return Dom.fmtLap(s, "—", 3, true);
 }
 
 function create(G, deps) {

@@ -37,6 +37,21 @@ const AgentView = (function () {
     return r < STRAIGHT_R ? "kink" : "straight";
   }
 
+  /** Static agent copy for objective().tradeoffs — tied to PhysicsConsts defaults (mid axis). */
+  function ersTradeoffText() {
+    const d = PhysicsConsts;
+    const mid = (lo, hi) => (lo + hi) / 2;
+    const drain = mid(d.DRAIN_LO, d.DRAIN_HI);
+    const regen = mid(d.REGEN_LO, d.REGEN_HI);
+    const regenBrake = regen * d.REGEN_BRAKE_MUL;
+    return "ERS: charge drains ~" + drain.toFixed(2) + "/s deploying and regenerates ~"
+      + regen.toFixed(2) + "/s coasting (~" + regenBrake.toFixed(2) + "/s under full braking), so "
+      + "1 s of deploy at default part settings needs about " + (drain / regen).toFixed(1)
+      + " s coasting or " + (drain / regenBrake).toFixed(1)
+      + " s full-brake harvesting to replace. Spend it where speed converts to distance "
+      + "— long straights, not corners.";
+  }
+
   const r1 = (v) => Math.round(v * 10) / 10;
   const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -1397,12 +1412,12 @@ const AgentView = (function () {
                        : skyL > 0.25 ? "overcast-bright"
                        : skyL > 0.08 ? "dim"
                        : "dark";
-      const wet = wx === "wet" || wx === "rain" || wx === "snow";   // snow: a wet road with no rainfall (#15137)
+      const wet = M4.isWet(wx) || wx === "snow";
 
       const bits = [];
       bits.push(tod === "default" ? (dark ? "night" : "day") : tod);
       bits.push(brightness);
-      if (wet) bits.push(wx === "rain" ? "raining, road wet and reflective"
+      if (wet) bits.push(M4.isRain(wx) ? "raining, road wet and reflective"
                        : wx === "snow" ? "snow, road wet" : "road wet and reflective");
       else if (wx !== "dry") bits.push(wx);
       if (dark && (flood > 0.01 || nLights > 0)) {
@@ -1906,9 +1921,7 @@ const AgentView = (function () {
         tradeoffs: [
           "TRACK LIMITS: running wide is faster but cuts 1-3 warn and every cut "
           + "from the 4th adds +5 s. Free speed until it suddenly is not.",
-          "ERS: charge drains ~0.20/s deploying and regenerates ~0.115/s, so "
-          + "deployment costs roughly 2 s of recharge per 1 s spent. Spend it "
-          + "where speed converts to distance — long straights, not corners.",
+          ersTradeoffText(),
           "OVERTAKE BOOST: under 1 s behind at this circuit's detection line earns 0.5 MJ next lap (~3–5 s push); no cooldown.",
           "PARTS: a 780-credit budget across 12 categories. Every credit in "
           + "engine/aero is a credit not in brakes/tyres — see carView().",

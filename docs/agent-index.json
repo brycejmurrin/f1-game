@@ -582,6 +582,7 @@
         "tests/unit/engine-note-quality.test.mjs",
         "tests/unit/engine-revs-replay-vm.test.mjs",
         "tests/unit/ers-audio-layer.test.mjs",
+        "tests/unit/ers-audio-otOn-vm.test.mjs",
         "tests/unit/finish-coast-rev-vm.test.mjs",
         "tests/unit/incident-rpm.test.mjs",
         "tests/unit/kerb-rumble-hold.test.mjs",
@@ -4153,6 +4154,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/fx/snow.js",
+      "global": "Snow",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/fx/visor-grime.js",
       "global": "VisorGrime",
       "roster": "LAZY_RACE_SESSION"
@@ -5451,6 +5457,11 @@
       "path": "js/render/shared/shadow-pass.js",
       "global": "ShadowPass",
       "roster": "tag"
+    },
+    {
+      "path": "js/render/shared/snow-cover.js",
+      "global": "SnowCover",
+      "roster": "LAZY_AGENT"
     },
     {
       "path": "js/render/shared/soft-waiters.js",

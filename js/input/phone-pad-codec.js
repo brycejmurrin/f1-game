@@ -218,6 +218,7 @@ const PhonePadCodec = (function () {
   // mm:ss.mmm for the LAST lap readout; "" for no lap yet.
   function fmtLap(ms) {
     if (!(ms > 0)) return "";
+    if (typeof Dom !== "undefined" && typeof Dom.fmtLap === "function") return Dom.fmtLap(ms / 1000, "", 3, true);
     const m = Math.floor(ms / 60000), s = (ms - m * 60000) / 1000;
     return m + ":" + (s < 10 ? "0" : "") + s.toFixed(3);
   }

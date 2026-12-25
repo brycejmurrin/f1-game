@@ -59,10 +59,13 @@ const AppearanceStudioBody = (function () {
   }
   function homeCamera() { const value = store.get("homeCamera", "side"); return AppearanceStudio.ENUMS.homeCamera.includes(value) ? value : "side"; }
   function setHomeCamera(value) { const next = snapshot(); next.homeCamera = value; return applySnapshot(next); }
+  function motionReduced() {
+    return typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function" ? TitleFx.mode() === "reduce" : !!(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      || (typeof document !== "undefined" && !!document.documentElement && document.documentElement.dataset.motion === "reduce");
+  }
   function effectiveSceneMotion() {
     const s = scene();
-    const os = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    return s.motion === "ambient" && !os && (!dep.TitleFx || dep.TitleFx.mode() !== "reduce") ? "ambient" : "still";
+    return s.motion === "ambient" && !motionReduced() ? "ambient" : "still";
   }
   function sceneChanged(force = false) {
     const value = scene(), key = value.mode + ":" + value.motion + ":" + effectiveSceneMotion() + ":" + homeCamera();

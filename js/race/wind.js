@@ -40,7 +40,7 @@ const Wind = (function () {
   let level = "real";
 
   // Mean wind at car height (m/s) per weather: [calmest, windiest] draw.
-  const MEAN = { dry: [1.5, 5.5], overcast: [2.5, 6.5], fog: [0.2, 1.2], wet: [3, 7], rain: [4, 8.5], storm: [7, 12], snow: [1, 4.5] };   // snow falls in light air: between fog and overcast (#15137)
+  const MEAN = { dry: [1.5, 5.5], overcast: [2.5, 6.5], fog: [0.2, 1.2], wet: [3, 7], rain: [4, 8.5], storm: [7, 12], snow: [1, 4.5] };
   // Gusts: chance a GUST_SLOT window holds one, and peak gust over the mean as a fraction of it.
   const GUST_P = { dry: 0.25, overcast: 0.3, fog: 0.05, wet: 0.4, rain: 0.5, storm: 0.75, snow: 0.2 };
   const GUST_K = { dry: 0.8, overcast: 0.8, fog: 0.4, wet: 0.9, rain: 1.0, storm: 1.1, snow: 0.7 };

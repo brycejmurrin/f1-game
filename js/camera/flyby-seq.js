@@ -720,12 +720,10 @@ const FlybySeq = (function () {
   // Reduce-motion MediaQueryList cached once (perf P6); its .matches stays live.
   let _reduceMq = null;
   function reducedMotion() {
-    if (!_reduceMq) {
-      if (typeof matchMedia === "undefined") return false;
-      _reduceMq = matchMedia("(prefers-reduced-motion: reduce)");
-      if (!_reduceMq) return false;
-    }
-    return !!_reduceMq.matches;
+    if (typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function") return TitleFx.mode() === "reduce";
+    if (!_reduceMq && typeof matchMedia !== "undefined") _reduceMq = matchMedia("(prefers-reduced-motion: reduce)");
+    return !!(_reduceMq && _reduceMq.matches)
+      || (typeof document !== "undefined" && !!document.documentElement && document.documentElement.dataset.motion === "reduce");
   }
   /** The turn number the last solve() filmed, 0 for none (a grid, landmark or
    *  whole-circuit shot). Read by js/ui/loading-screen.js: shotAt() knows the

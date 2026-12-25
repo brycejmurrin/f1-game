@@ -9,6 +9,8 @@ const MINUS = "\u2212";   // a typographic minus, as the issue's "−0.243"
 // m:ss.mmm, the results sheet's lap format; a non-finite time is "-".
 function fmt(t) {
   if (!Number.isFinite(t) || t < 0) return "-";
+  if (t === 0) return "0:00.000";
+  if (typeof Dom !== "undefined" && typeof Dom.fmtLap === "function") return Dom.fmtLap(t, "-", 3, true);
   const ms = Math.round(t * 1000), m = Math.floor(ms / 60000);
   return m + ":" + ((ms % 60000) / 1000).toFixed(3).padStart(6, "0");
 }

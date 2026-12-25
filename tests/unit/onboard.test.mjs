@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -489,6 +490,7 @@ function flLoad(opts = {}) {
     GameModes: { enter: (G, m) => { G.mode = m; } },
   });
   Object.assign(ctx, { PaceMath: {} });
+  seedDom(ctx);   // FirstLap.fmtLap routes through Dom.fmtLap
   vm.runInContext(SRC + "\nthis.Onboard = Onboard;", ctx, { filename: absSrc("js/ui/onboard.js") });
   vm.runInContext(FL_SRC + "\nthis.FirstLap = FirstLap;", ctx, { filename: absSrc("js/ui/first-lap.js") });
   return ctx;
@@ -669,6 +671,8 @@ test("FirstLap #13579: next step and medal rules", () => {
   assert.equal(ctx.FirstLap.medalOf(200, 80), "finisher", "any timed first lap earns a medal");
   assert.equal(ctx.FirstLap.medalOf(null, 80), null);
   assert.equal(ctx.FirstLap.fmtLap(65.25), "1:05.250");
+  assert.equal(ctx.FirstLap.fmtLap(59.9996), "1:00.000");
+  assert.equal(ctx.FirstLap.fmtLap(69.9996), "1:10.000");
 });
 
 test("FirstLap #13579: SHOW ME EVERYTHING settles and reveals the menu; quitting mid-lap reveals it too", () => {
