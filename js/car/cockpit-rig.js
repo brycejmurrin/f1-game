@@ -919,7 +919,7 @@ function drawRetroTelemetry(mat,c,kph,t) {
   const en=Math.max(0,Math.min(1,c.energy||0));
   _retroT[0]=.32;_retroT[5]=.28*en;_retroT[10]=1;
   _retroT[12]=.034;_retroT[13]=.029;_retroT[14]=-.018;
-  if(en>.01){M4.mulTo(_retroM,mat,_retroT);_RETRO_FX.alpha=c.deploying?.75+.25*Math.sin(t*22):1;_gfx.draw(getErsBar(),_retroM,_RETRO_FX);}
+  if(en>.01){M4.mulTo(_retroM,mat,_retroT);_RETRO_FX.alpha=(c.deploying&&!(c.otT>0))?.75+.25*Math.sin(t*22):1;_gfx.draw(getErsBar(),_retroM,_RETRO_FX);}
   _retroT[0]=_retroT[5]=_retroT[10]=.60;
   _retroT[12]=0;_retroT[13]=.023;_retroT[14]=0;
   M4.mulTo(_retroM,mat,_retroT);
