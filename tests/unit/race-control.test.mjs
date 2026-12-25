@@ -1131,6 +1131,15 @@ test("classify(): shortened season — no chequered flag, a seven-lap runner is 
   assert.equal(retired7.classified, false, "seven completed laps miss the 90% floor");
   assert.deepEqual(order.filter((c) => c.classified).map((c) => c.id), ["L"]);
   assert.deepEqual({ ...RC.shortRun(cars, 12) }, { laps: 8, of: 12 });
+  // #14995: with nobody past the flag, laps-at follows progress, not a pending crossing.
+  const L = 1000;
+  const leadRoad = { id: "L2", lap: 5, s: 60, prog: 4 * L + 60 };
+  const nearRoad = { id: "N", lap: 4, s: L - 75, prog: 4 * L - 15 };
+  const lappedRoad = { id: "D", lap: 3, s: 100, prog: leadRoad.prog - 1.2 * L };
+  const road = [leadRoad, nearRoad, lappedRoad];
+  const roadOrder = RC.classify(road, [], [leadRoad, nearRoad, lappedRoad], []);
+  assert.equal(nearRoad.classified, leadRoad.classified, "75 m behind on the road shares the leader's lap bucket");
+  assert.ok(roadOrder.indexOf(lappedRoad) > roadOrder.indexOf(nearRoad), "1.2 laps down sorts behind");
 });
 
 test("classify(): shortened season — with the flag, an eight-lap runner still qualifies behind the leader", () => {

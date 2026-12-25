@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/results-lap-suffix-14995): #14995 results lap suffix with no finisher
+
+`(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: classify progress regression in `race-control.test.mjs` (#14995).
+`(tree) eagerCodeBytes` 4082668 → **4083222** (+554). Deliberate raise past the absorb: progress-based laps-down in results sheet and `RaceControl.classify` (#14995).
+Fragment: `ratchets.d/cursor--results-lap-suffix-14995.json`.
+
 ## 2026-12-24 — PR #<n> (cursor/daily-grid-share-14884): #14884 daily result grid sector guard and share-code future-day copy
 
 `(tree) eagerCodeBytes` 4081941 → **4082520** (+579). Deliberate raise past the absorb: `bestLapSectors()` PB match gate in daily-challenge and future-daily share toast in share-code (#14884).

@@ -123,9 +123,9 @@ function bootResults({ state = "menu", season, cars, netPlay, seasonMode = true,
   const SeasonCal = vm.runInContext("SeasonCal", ctx);
   const els = { results: dom.byId("results"), resultsTable: dom.byId("results-table"), resultsTitle: dom.byId("results-title"), resNext: dom.byId("res-next"), resMenu: dom.byId("res-menu") };
   const G = {
-    $: (id) => dom.byId(id), els, season, cars, state, seasonMode, track: { def: tracks[0] },
+    $: (id) => dom.byId(id), els, season, cars, state, seasonMode,
     cssCol: (c) => "rgb(" + c.join(",") + ")", announce() {}, soundOn: false, careerSettlement: null,
-    netPlay,
+    netPlay, track: { def: tracks[0], total: 5000 },
   };
   const api = vm.runInContext("GameResultsSheet", ctx).create(G);
   return { dom, G, api, SeasonCal, els };
@@ -1072,11 +1072,12 @@ test("a winner who never took the flag discounts BOTH sides alike (bug-hunt 5.4)
   // final lap too, a genuinely lapped runner read one lap short. classify
   // applies lapsAt to both sides; so must the sheet.
   const team = (id, color) => ({ id, name: id.toUpperCase(), color });
+  const L = 5000;
   const cars = [
-    { driverId: "w", code: "WIN", name: "Winner", team: team("red", [1, 0, 0]), lap: 4, finished: false, penalty: 0 },
-    { driverId: "r", code: "RUN", name: "Running", team: team("blue", [0, 0, 1]), lap: 4, finished: false, penalty: 0 },
-    { driverId: "l", code: "LAP", name: "Lapped", team: team("blue", [0, 0, 1]), lap: 3, finished: false, penalty: 0 },
-    { driverId: "t", code: "TWO", name: "Twice", team: team("red", [1, 0, 0]), lap: 2, finished: false, penalty: 0 },
+    { driverId: "w", code: "WIN", name: "Winner", team: team("red", [1, 0, 0]), lap: 4, finished: false, s: 2500, prog: 3 * L + 2500, penalty: 0 },
+    { driverId: "r", code: "RUN", name: "Running", team: team("blue", [0, 0, 1]), lap: 4, finished: false, s: 2450, prog: 3 * L + 2450, penalty: 0 },
+    { driverId: "l", code: "LAP", name: "Lapped", team: team("blue", [0, 0, 1]), lap: 3, finished: false, s: 2500, prog: 2 * L + 2500, penalty: 0 },
+    { driverId: "t", code: "TWO", name: "Twice", team: team("red", [1, 0, 0]), lap: 2, finished: false, s: 2500, prog: 1 * L + 2500, penalty: 0 },
   ];
   const h = bootResults({ season: null, cars, seasonMode: false });
   h.api.buildResults(cars.slice());
@@ -1084,6 +1085,22 @@ test("a winner who never took the flag discounts BOTH sides alike (bug-hunt 5.4)
   assert.equal(names[1], "RUN  Running", "same lap as the unflagged winner: not lapped");
   assert.equal(names[2], "LAP  Lapped  (+1 LAP)", "one crossing behind an unflagged winner is a lap down");
   assert.equal(names[3], "TWO  Twice  (+2 LAPS)");
+});
+
+test("no finisher: cars on the same lap by progress read no \"+1 LAP\" (#14995)", () => {
+  const L = 5000;
+  const team = (id, color) => ({ id, name: id.toUpperCase(), color });
+  const leaderProg = 4 * L + 60;
+  const cars = [
+    { driverId: "w", code: "WIN", name: "Winner", team: team("red", [1, 0, 0]), lap: 5, finished: false, s: 60, prog: leaderProg, penalty: 0 },
+    { driverId: "p", code: "P2", name: "Behind", team: team("blue", [0, 0, 1]), lap: 4, finished: false, s: L - 75, prog: leaderProg - 75, penalty: 0 },
+    { driverId: "l", code: "LAP", name: "Lapped", team: team("blue", [0, 0, 1]), lap: 4, finished: false, s: 100, prog: leaderProg - 1.2 * L, penalty: 0 },
+  ];
+  const h = bootResults({ season: null, cars, seasonMode: false });
+  h.api.buildResults(cars.slice());
+  const names = rowsOf(h.els.resultsTable).map(nameOf);
+  assert.equal(names[1], "P2  Behind", "75 m behind on the same lap: not lapped");
+  assert.equal(names[2], "LAP  Lapped  (+1 LAP)", "1.2 laps by progress still reads a lap down");
 });
 
 test("RESULTS: your row keeps its lime ink and OPAQUE sticky ground on the podium", () => {
