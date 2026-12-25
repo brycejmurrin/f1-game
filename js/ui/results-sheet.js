@@ -764,7 +764,7 @@ function buildTTResults() {
   // always the lap the player can race against.
   const pole = G.referencePole ? G.referencePole("medal") : 0;
   const dailyOn = !!(G.daily && G.daily.isActive && G.daily.isActive());
-  if (pole > 0) {
+  if (pole > 0 && !weekend) {   // an event earns no medal
     const held = medalShown(Ghost.medal(), dailyOn);
     // A daily cannot earn platinum (#10754), so the next target stays on the three-tier ladder.
     const ladder = dailyOn ? Quali.MEDALS.filter(([m]) => m !== "platinum") : Quali.MEDALS;

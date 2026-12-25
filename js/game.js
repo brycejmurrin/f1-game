@@ -3782,7 +3782,7 @@ function afterGarageOut(n, key, go, prepared, live, stage) {
   studioClose(n);
   if (n !== _introRun) return;
   if (!prepared || !live()) {
-    Log.warn("game", "intro released without a garage-out", { stage: stage || "", prepared, state, keyMoved: key !== menuKey(trackIdx), track: !!track }); loadingScreen.stop();   // START comes back silently otherwise (#3591)
+    Log.warn("game", "intro released without a garage-out", { stage, prepared, state, keyMoved: key !== menuKey(trackIdx), track: !!track }); loadingScreen.stop();   // START comes back silently otherwise (#3591)
     if (!prepared && live()) announce("PREPARATION FAILED — please retry", 5, "info");
     titleIfBare(); return;
   }
@@ -4062,7 +4062,7 @@ function startRaceFromSheet() {
   } catch (e) { Log.warn("game", "pre-race screen failed — starting straight away", e); cancelIntro(); loadingScreen.stop(); return startRaceCovered(); }
 }
 // An intro abandoned in the menu (its request went stale) must not leave a bare page: raceIntro hid the title.
-function titleIfBare() { sheetRelease(false); if (state === "menu" && els.overlay.hidden && ![...document.querySelectorAll(".screen")].some((el) => !el.hidden)) Screens.go("overlay"); }
+function titleIfBare() { sheetRelease(false); if (state === "menu" && els.overlay.hidden && document.querySelectorAll(".screen:not([hidden])").length < 1) realRace.stop(), Screens.go("overlay"); }   // stop: no quit follows, so a staged real race or THIS WEEKEND event gives the settings back here
 // START RACE / PRACTICE START FROM RACE SETTINGS (_introSheet). The sheet stays up
 // with PREPARING… while a warm compiles or the first garage frame presents — then
 // studioShown hides it for the drive-out. The race card arrives with the flyby,

@@ -1769,7 +1769,7 @@ test("THIS WEEKEND card: START launches the day's event and closes the hub; a re
 });
 
 /** The real game at the title with the player's own race settings, then one weekend event launched the way the card does. */
-async function weekendGame(kind) {
+async function weekendGame(kind, { opts, beforeLaunch } = {}) {
   const g = await createGame({ track: "monza", carMeshes: false });
   const { G } = g;
   G.daily.stop(); G.quitToMenu();
@@ -1787,8 +1787,9 @@ async function weekendGame(kind) {
   const Weekend = vm.runInContext("RealWeekend", g.ctx);
   const ch = Weekend.challenge([WK_MONZA], wkAt(at), { tracks: Tracks.LIST });
   assert.equal(ch.kind, kind);
-  assert.ok(vm.runInContext("RealRace", g.ctx).launch(null, { weekend: ch }), "launched");
-  await g.settle(() => G.state === "count" && G.track?.def?.id === "monza", 20000);
+  beforeLaunch?.(g);
+  assert.ok(vm.runInContext("RealRace", g.ctx).launch(null, { weekend: ch, ...opts }), "launched");
+  if (!opts?.intro) await g.settle(() => G.state === "count" && G.track?.def?.id === "monza", 20000);
   const changed = () => { for (const t of ghosts) t.flush(); const now = disk(); return [...new Set([...Object.keys(now), ...Object.keys(before.disk)])].filter((k) => now[k] !== before.disk[k]).sort(); };
   return { g, G, Weekend, ch, before, mine, changed };
 }
@@ -1848,6 +1849,30 @@ for (const [when, act] of [["mid-lap", (g) => { g.apex.go(); g.step(60); }], ["i
     } finally { g.close(); }
   });
 }
+
+test("THIS WEEKEND: an abandoned pre-race screen ends the event, and the next time-trial lap is saved", async () => {
+  // The VM pumps no frames or timers of its own. Run them, so the real intro's own waits go on.
+  let pumping = true;
+  const pump = (fn) => { if (pumping) setImmediate(fn); return 0; };
+  const beforeLaunch = (vmGame) => { vmGame.ctx.requestAnimationFrame = vmGame.ctx.setTimeout = pump; };
+  const { g, G, Weekend, before, mine, changed } = await weekendGame("pole", { opts: { intro: true }, beforeLaunch });
+  try {
+    const overlay = g.ctx.document.getElementById("overlay");
+    assert.equal(Weekend.running()?.kind, "pole"); assert.equal(G.state, "menu"); assert.equal(overlay.hidden, true, "the real pre-race screen is up");
+    G.difficulty = G.difficulty === "hard" ? "easy" : "hard";   // a setting moving under the intro makes it stale
+    await g.settle(() => !overlay.hidden, 20000);
+    assert.equal(overlay.hidden, false, "the title is back"); assert.equal(G.state, "menu");
+    assert.equal(Weekend.running(), null);
+    assert.deepEqual(mine(), before.mine);
+    vm.runInContext("GameModes", g.ctx).enter(G, "tt");
+    await G.startRace();
+    await g.settle(() => G.state === "count", 20000);
+    g.apex.go();
+    weekendLap(g, 42);
+    assert.equal(G.records.acceptedNewRecord(), true);
+    assert.deepEqual(changed(), ["apex26.ghost.v1", "apex26.inputGhost.v1", "apex26.ttMedals.v1", "apex26.ttlb.spa"], "an ordinary lap is a record again");
+  } finally { pumping = false; g.close(); }
+});
 
 test("THIS WEEKEND: a launch that throws puts the settings back and reports nothing started", async () => {
   const { g, G, Weekend, ch, before, mine } = await weekendGame("hotlap");

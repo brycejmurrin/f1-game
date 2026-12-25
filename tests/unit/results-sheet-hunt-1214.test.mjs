@@ -236,7 +236,7 @@ function weekendSheet(kind, { best = 90, cars = [] } = {}) {
   const wk = vm.createContext({ Log: { info() {}, warn() {} }, GameModes: { enter() {}, restore() {} }, Tracks: { LIST: [{ id: "bahrain" }] } });
   vm.runInContext(src("js/race/real-weekend.js"), wk, { filename: absSrc("js/race/real-weekend.js") });
   const onRace = [];
-  const h = boot({ cars, globals: { RealWeekend: wk.RealWeekend, Quali: { MEDALS: [], MEDAL_RANK: {} }, Badges: { setNotifier() {}, labelOf: String, onRace: (r) => { onRace.push(r); return []; } } } });
+  const h = boot({ cars, globals: { RealWeekend: wk.RealWeekend, Quali: { MEDALS: [["bronze", 1.07]], MEDAL_RANK: { bronze: 1 } }, Badges: { setNotifier() {}, labelOf: String, onRace: (r) => { onRace.push(r); return []; } } } });
   Object.assign(h.G, { fmtTime: (t) => t.toFixed(3), referencePole: () => 91.5, simSeed() {}, resetRaceDraft() {},
     records: { ...h.G.records, acceptedBest: () => best, acceptedPriorBest: () => Infinity } });
   if (kind) wk.RealWeekend.createEvent(h.G).launch({ kind, trackId: "bahrain", laps: 1, seed: 1, title: "EVENT" }, () => {});
@@ -251,6 +251,8 @@ test("THIS WEEKEND: the time-trial sheet says how the pole attempt went and clai
   assert.deepEqual(none.slice(1, 3), ["GAME REFERENCE POLE | 91.500", "WEEKEND EVENT | NOT SAVED AS A RECORD"], "no valid lap: no verdict");
   const firstLap = "PERSONAL BEST | FIRST COMPARABLE LAP";
   assert.deepEqual([beaten.includes(firstLap), plain.includes(firstLap)], [false, true]);
+  const medal = (list) => list.filter((r) => r.startsWith("REPLAY MEDAL")).length;
+  assert.deepEqual([beaten, missed, none, rows("hotlap", 90), plain].map(medal), [0, 0, 0, 0, 1], "an event earns no medal, so it offers none");
   assert.equal(plain.some((r) => r.startsWith("WEEKEND EVENT") || r.startsWith("GAME REFERENCE")), false);
 });
 
