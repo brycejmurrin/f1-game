@@ -325,7 +325,10 @@ const TitleLayout = (function () {
     const s = isShape(sh) ? sh : shape();
     const a = all();
     a[s] = normalize(v, s);
-    if (live || ed.on) { draft = a; draftBase = store.get(KEY, null); } else { draft = null; save(a); }
+    if (live || ed.on) { draft = a; draftBase = store.get(KEY, null); } else {
+      draft = null;
+      if (save(a) === false) { apply(); return current(s); }
+    }
     if (s === shape()) apply(a[s]);
     return a[s];
   }

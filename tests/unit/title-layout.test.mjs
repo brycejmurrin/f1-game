@@ -1166,6 +1166,8 @@ test("#14985 m1: a newer title layout is shown as shipped, kept on edit/reset, a
   assert.equal(M.current("wide").btns.x, 0, "a newer blob reads as shipped");
   M.set({ btns: { x: 9 } });
   assert.deepEqual(plain(data.titleLayout), future, "edit does not overwrite a blob from a newer build");
+  assert.equal(M.current("wide").btns.x, 0, "a refused edit still shows shipped");
+  assert.equal(dom.documentElement.dataset.titleLayout, undefined, "a refused edit does not paint the requested layout");
   M.set({ btns: { x: 8 } }, "wide", true);
   assert.equal(M.commit(), false, "commit reports the newer-layout refusal");
   assert.deepEqual(plain(data.titleLayout), future, "a live commit keeps the newer blob");
@@ -1180,7 +1182,7 @@ test("#14985 m1: a newer title layout is shown as shipped, kept on edit/reset, a
 });
 
 function bootPlacement(stored) {
-  const log = [];
+  const log = [], said = [];
   const store = {
     value: stored,
     get: () => store.value,
@@ -1190,6 +1192,7 @@ function bootPlacement(stored) {
   const media = { matches: false, addEventListener: (_, fn) => { media.change = fn; } };
   const sb = {
     GameStore: { store }, matchMedia: () => media, Log: { warn: (...a) => log.push(a.join(" ")) },
+    LiveRegion: { say: (msg) => said.push(msg) },
     ScreenRegions: { garage: { root: "#carsetup", regions: { panel: { selector: ".panel" } } } },
     document: {
       head: { appendChild() {} }, getElementById: () => null,
@@ -1201,14 +1204,16 @@ function bootPlacement(stored) {
   sb.window = sb;
   loadUiShape(sb);
   vm.runInNewContext(read("js/ui/screen-placement.js"), sb, { filename: absSrc("js/ui/screen-placement.js") });
-  return { model: sb.ScreenPlacement, store, log };
+  return { model: sb.ScreenPlacement, store, log, said };
 }
 
 test("#14985 m2: a newer screen-placement blob is kept on save and reported", () => {
   const future = { v: 2, screens: { garage: { landscape: { panel: { width: 50 } } }, "old-garage": { portrait: { panel: { x: 3 } } } } };
-  const { model, store, log } = bootPlacement(future);
+  const { model, store, log, said } = bootPlacement(future);
   assert.equal(model.save("garage", "landscape", { panel: { width: 60 } }), false, "save refuses a newer blob");
   assert.deepEqual(plain(store.value), future, "the stored v2 blob is unchanged");
   assert.equal(log.length, 1, "the refusal is reported once");
   assert.equal(log[0], "ui Screen placement: stored version 2 is newer than v1; kept, edits are not saved");
+  assert.equal(said.length, 1, "the player is told the newer layout is kept");
+  assert.equal(said[0], "The screen layout was saved by a newer version and is kept.");
 });
