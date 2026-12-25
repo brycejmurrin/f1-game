@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR (cursor/devicefarm-syslog-14906): #14906 devicefarm-syslog per-pid peak limit binding
+
+`(tree) assertPins` 8933 → **8934** (+1). Auto-raise within absorb: regression tests for WebContent limit binding in `devicefarm-syslog.test.mjs` (#14906).
+`(tree) assertPinsAll` 11625 → **11626** (+1). Auto-raise within absorb: same.
+Fragment: `ratchets.d/cursor--devicefarm-syslog-14906.json`.
+
 ## 2026-12-24 — PR (cursor/overlay-sectors-order-go-14805): #14805 standingsOrder, go guard, overlay sectors
 
 `js/agent/agentview.js lines` 2369 → **2388** (+19). Deliberate raise past the absorb: `standingsOrder()` for post-flag `field()` / `world()` classification parity.

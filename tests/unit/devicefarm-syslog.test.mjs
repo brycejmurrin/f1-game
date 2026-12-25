@@ -94,6 +94,50 @@ test("a stream with no dumps still summarises", () => {
   assert.equal(s.limits.webContent, null);
 });
 
+const WC_LIMIT = (pid, active) =>
+  `Oct 22 20:00:00 G074GP9N3T runningboardd(RunningBoard)[36] <Notice>: [extension<com.apple.WebKit.WebContent[config:6E69CA09]((null):606)>[uuid:A1]:${pid}] Memory Limits: active ${active} inactive ${active}`;
+const GAME_DUMP = (pid, fp, sec = "01") => [
+  `Oct 22 20:00:${sec} G074GP9N3T MobileSafari(WebKit)[606] <Notice>: WebContent[${pid}]: Memory usage info dump at MainFrameLoadStarted:`,
+  `Oct 22 20:00:${sec} G074GP9N3T MobileSafari(WebKit)[606] <Notice>: WebContent[${pid}]:   phys_footprint_mb: ${fp}`,
+  `Oct 22 20:00:${sec} G074GP9N3T MobileSafari(WebKit)[606] <Notice>: WebContent[${pid}]:   resident_size_mb: ${fp + 100}`,
+];
+
+test("peak binds to the same WebContent pid limit, not an earlier process", () => {
+  const lines = [WC_LIMIT(700, 2048), WC_LIMIT(701, 1024), ...GAME_DUMP(701, 768)];
+  const s = summarise(run(lines));
+  assert.equal(s.peakDump.pid, 701);
+  assert.equal(s.peakPctOfWebContentLimit, 75);
+  assert.equal(s.headroomMb, 256);
+});
+
+test("a limit line after the dump in the same second does not retroactively change the peak", () => {
+  const lines = [
+    WC_LIMIT(702, 1024),
+    ...GAME_DUMP(702, 500, "05"),
+    WC_LIMIT(702, 2048).replace("20:00:00", "20:00:05"),
+  ];
+  const s = summarise(run(lines));
+  assert.equal(s.peakPctOfWebContentLimit, 48.8);
+  assert.equal(s.headroomMb, 524);
+});
+
+test("terminated WebContent pid drops its limit before a later dump on another pid", () => {
+  const term = `Oct 22 20:00:02 G074GP9N3T runningboardd(RunningBoard)[36] <Notice>: [extension<com.apple.WebKit.WebContent[config:6E69CA09]((null):606)>[uuid:A1]:703] termination reported by launchd (0, 0, 0)`;
+  const lines = [WC_LIMIT(703, 4096), WC_LIMIT(704, 1024), term, ...GAME_DUMP(704, 600, "03")];
+  const s = summarise(run(lines));
+  assert.equal(s.peakDump.pid, 704);
+  assert.equal(s.peakPctOfWebContentLimit, 58.6);
+});
+
+test("no limit or zero active limit yields unknown peak percentage and headroom", () => {
+  const lines = [...GAME_DUMP(705, 400), WC_LIMIT(705, 0)];
+  const s = summarise(run(lines));
+  assert.equal(s.peakDump.phys_footprint_mb, 400);
+  assert.equal(s.peakPctOfWebContentLimit, null);
+  assert.equal(s.headroomMb, null);
+  assert.match(table(run(lines)), /unknown% of the WebContent limit, headroom unknown/);
+});
+
 // tools/perf/devicefarm-method.mjs — pure harness helpers (#3676 items 4 and 5).
 import { appendUnit, tierMoved } from "../../tools/perf/devicefarm-method.mjs";
 
