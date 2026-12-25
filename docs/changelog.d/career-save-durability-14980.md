@@ -1,0 +1,1 @@
+Fixed: A damaged spare career slot is restored from its backup instead of showing EMPTY, an out-of-date copy of the game no longer rewrites a newer save's team or parts when it starts, and opening a career while its backup is still loading no longer reports SAVE CONFLICT (#14980).

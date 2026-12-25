@@ -1767,7 +1767,7 @@ function redFlagRestart() {
   redOrder.clear();
   seedPlayerPose();
   if (leadLap < lapsTarget) lapRec.finalLap = 0;   // the last lap is called again (#14778)
-  raceCtl.rewound();   // the leader re-runs its lap: a pending Overtake hold follows it (#2166)
+  raceCtl.rewound(leadLap);   // the leader re-runs its lap: a pending Overtake hold follows it (#2166)
   yellowPassCall(yellowWatch.settle());   // a yellow place still owed is charged, not wiped by the pass-watch exit (#10840)
   feel.restartPending = true; replayBuf.breakTimeline();   // same clock, every car teleported: a scrub must not blend track position into the grid box
   // takeRestart() returns before the results clock, and state "count" never ticks it, so a countdown already in hand
@@ -1967,7 +1967,7 @@ function currentCarGroundMat(c, out) {
 const sessionDarkFor = (def) => raceTimeOfDay === "night" || raceTimeOfDay === "dusk" ||
   raceTimeOfDay === "dawn" || (raceTimeOfDay === "default" && !!def.night);
 const builtWorldFits = (def) => builtTrackId === def.id && builtTrackNight === sessionDarkFor(def) &&
-  builtGridSlots === fieldSize() && !bareStale();
+  builtGridSlots === fieldSize() && !customTeam.rowStale(track) && !bareStale();
 // chunkTerrain (#14443): TLX chunks the terrain at every tier; at tier >= 3 it still draws as the one fused mesh did.
 const trackBuildOpts = (night, gridSlots) => ({ night, gfx, chunkRibbons: PerfGov.tier() < 3, chunkTerrain: gfx?.chunkedTrackCoords === false, gridSlots, retainGraph: wantAgentSurface() });
 // The world freed: the old one before a stepped rebuild, or one the player picked away from (scheduleFlybyTrack).
@@ -2212,10 +2212,10 @@ const _menuGate = { warm: 0, generation: 0, ready: "", track: null, garageWarm: 
 // before the idle build ran left the OLD circuit in `track`.
 // The menu build's identity: circuit, time, weather AND grid size (a team change
 // to or from MY TEAM moves the grid slots, which loadTrack rebuilds for).
-const menuKey = (idx) => [idx, raceTimeOfDay, raceWeather, fieldSize()].join("|");
+const menuKey = (idx) => [idx, raceTimeOfDay, raceWeather, fieldSize(), customTeam.rowRev()].join("|");
 // What the BUILD reads (loadTrackStepped/trackBuildOpts): weather is not an input, time of day
 // only through sessionDarkFor. A menu build in flight for an equal key is kept (hunt 3 K5/X6).
-const buildKey = (idx) => { const d = Tracks.LIST[idx]; return d ? [idx, sessionDarkFor(d), fieldSize(), PerfGov.tier() < 3].join("|") : ""; };
+const buildKey = (idx) => { const d = Tracks.LIST[idx]; return d ? [idx, sessionDarkFor(d), fieldSize(), PerfGov.tier() < 3, customTeam.rowRev()].join("|") : ""; };
 const menuWorld = () => !!track && _menuGate.track === track && _menuGate.ready === menuKey(trackIdx) && !bareStale();
 let flybyBuildTimer = 0;
 const MENU_IDLE_MS = 1200;

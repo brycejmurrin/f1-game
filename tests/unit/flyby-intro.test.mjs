@@ -321,7 +321,7 @@ test("every flyby run opens on a CUT: FlybySeq.reset() before the run and before
 
 test("the world key includes the grid size, and a failed build does not keep the old id", () => {
   const game = gameSource();
-  assert.match(game, /const menuKey = \(idx\) => \[idx, raceTimeOfDay, raceWeather, fieldSize\(\)\]\.join\("\|"\);/);
+  assert.match(game, /const menuKey = \(idx\) => \[idx, raceTimeOfDay, raceWeather, fieldSize\(\), customTeam\.rowRev\(\)\]\.join\("\|"\);/);
   assert.equal((game.match(/\[(trackIdx|want|idx), (raceTimeOfDay|tod), (raceWeather|weather)\]\.join\("\|"\)/g) || []).length, 0, "every menu key goes through menuKey()");
   assert.match(game, /track = null; builtTrackId = null;/, "a build that throws must force the next loadTrack to rebuild");
   assert.match(game, /const menuBlank = \(state === "menu" && !setupPreviewOn && !homeTrack && \(!track \|\| !loadingScreen\.active\(\) \|\| !menuWorld\(\) \|\| \(typeof MenuTeardown !== "undefined" && MenuTeardown\.cover && MenuTeardown\.cover\(\)\)\)\)\s*\|\| \(\(loadingScreen\.phase\(\) === "build" \|\| loadingScreen\.phase\(\) === "busy"\) && !setupPreviewOn\);/, "the no-world card shows no stale circuit, nor a build/busy card over the results");
@@ -845,10 +845,11 @@ test("_menuGate declares every field it carries, prep included (#11416)", () => 
 
 test("warmPrograms dedupes on the build key: weather asks no second warm, darkness and tier do (#13704)", () => {
   const game = gameSource(), line = (t) => { const a = game.indexOf(t); assert.ok(a >= 0, t + " moved"); return game.slice(a, game.indexOf("\n", a)); };
-  let warms = 0, dark = false, tier = 4;
+  let warms = 0, dark = false, tier = 4, rev = "";
   const c = {
     trackIdx: 0, raceTimeOfDay: "default", raceWeather: "dry", Tracks: { LIST: [{ id: "t0" }] }, sessionDarkFor: () => dark,
     fieldSize: () => 20, PerfGov: { tier: () => tier }, gfx: { warm: () => { warms++; } }, carDraw: { warmCockpitTelemetry() {} },
+    customTeam: { rowRev: () => rev },
     menuKey: (idx) => [idx, c.raceTimeOfDay, c.raceWeather, 20].join("|"),
   };
   vm.createContext(c);
@@ -865,4 +866,6 @@ test("warmPrograms dedupes on the build key: weather asks no second warm, darkne
   assert.equal(c.warm("|lit"), true, "a dark world's lit warm keeps its own key"); assert.equal(c.warm("|lit"), false); assert.equal(warms, 3);
   tier = 2;
   assert.equal(c.warm(), true, "a tier crossing below 3 rebuilds the world, so it warms again"); assert.equal(warms, 4);
+  rev = "NOV";
+  assert.equal(c.warm(), true, "a MY TEAM edit is a new build (#14964)"); assert.equal(warms, 5);
 });

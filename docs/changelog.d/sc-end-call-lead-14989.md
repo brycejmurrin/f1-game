@@ -1,0 +1,1 @@
+Fixed: With CAUTIONS on, "SAFETY CAR IN THIS LAP" and "VSC ENDING" now always come 15 s before the green, so a late-clearing safety car still gets its restart, and Overtake returns at the first crossing after a red-flag restart instead of a lap late (#14989).

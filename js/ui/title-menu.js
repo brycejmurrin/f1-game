@@ -339,6 +339,23 @@ const TitleMenu = (function () {
     });
   }
 
+  // SO CLOSE (#15054): the first Time Trial picker loads the near-missed medals; from then on the module follows the picker.
+  function watchTimeTrial(G, pickCircuit) {
+    const select = G.els && G.els.select;
+    if (!select || typeof MutationObserver === "undefined") return;
+    let loading = false;
+    const watch = new MutationObserver(() => {
+      if (loading || select.hidden || !G.timeTrial) return;
+      loading = true;
+      ScriptLoader.create().load(["js/ui/so-close.js"], [], { strict: true }).then((ok) => {
+        if (!ok) throw new Error("not loaded");
+        watch.disconnect();
+        SoClose.create(G, pickCircuit);
+      }).catch((e) => { loading = false; Log.warn("ui", "so-close: " + e); });   // optional: the next visit retries
+    });
+    watch.observe(select, { attributes: true, attributeFilter: ["hidden"] });
+  }
+
   function create(G, openDataHub, launchDrill, previewControls) {
     Log.info("game", "TitleMenu.create");
     const { $ } = G;
@@ -456,6 +473,9 @@ const TitleMenu = (function () {
       if (seasonBack) G.refreshCareerButton();
     });
 
+    const pickCircuit = (idx) => { G.trackIdx = idx; };
+    watchTimeTrial(G, pickCircuit);
+
     const careerBtn = $("mb-career");
     if (careerBtn) careerBtn.onclick = () => G.openCareerSlots();
     const continueBtn = $("mb-continue");
@@ -468,7 +488,7 @@ const TitleMenu = (function () {
         if (G.daily && G.daily.stop) G.daily.stop();
         const idx = Tracks.LIST.findIndex((t) => t.id === hint.session.trackId);
         if (idx < 0) return;
-        G.trackIdx = idx;
+        pickCircuit(idx);
         // Free play only: lastSession never carries a season/career flow into this picker (6-F3).
         GameModes.setFlow(G, "gp");
         G.timeTrial = hint.session.session === "tt";

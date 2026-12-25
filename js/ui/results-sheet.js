@@ -406,8 +406,12 @@ function buildResults(order, race) {
   }
   const sprint = race && typeof race.sprint === "boolean" ? race.sprint
     : G.seasonMode && SeasonCal.lastLeg() === "sprint";
+  // A career round whose save was refused (another tab, a lost writer lock) is rolled back by
+  // Career.scoreRound: no settlement, and season.round still names the round just raced (#14940).
+  const unsavedWhy = !G.careerSettlement && G.seasonMode && !sprint && !G.practice && Career.inCareer?.() ? Career.saveStatus() : null;
+  const refused = !!unsavedWhy && unsavedWhy.ok === false;
   els.resultsTitle.textContent = sprint ? tr("results.sprintTitle", { track: track.def.name }, "SPRINT — {track}")
-    : G.seasonMode ? tr("results.roundTitle", { round: trN(season.round), track: track.def.name }, "ROUND {round} — {track}")
+    : G.seasonMode ? tr("results.roundTitle", { round: trN(season.round + (refused ? 1 : 0)), track: track.def.name }, "ROUND {round} — {track}")
     : tr("results.raceTitle", { track: track.def.name }, "{track} RESULT");
   // A WATCHED real race (REAL REPLAY / HIGHLIGHTS, js/race/real-race.js) ends here too, with the
   // followed car as G.player (G.followCar) — nobody drove it: no badge, no YOUR RACE card.
@@ -619,13 +623,14 @@ function buildResults(order, race) {
       line(Career.objectiveLabel(st.obj), st.obj.done ? Career.OBJ_BONUS : 0);
       if (!st.obj.done) addRow("res-settle-row missed", Career.objectiveLabel(st.obj), tr("results.missed", null, "MISSED"));
     }
+    line(st.stakeNet > 0 ? tr("results.stakeWon", null, "Stake won") : tr("results.stakeLost", null, "Stake lost"), st.stakeNet);
     line(tr("results.sponsorBonus", null, "Sponsor bonus"), st.sponsorPay);
     if (st.sponsorVerdict) {
       const v = st.sponsorVerdict;
       addRow("res-settle-row" + (v.met ? "" : " missed"), tr("results.sponsorTarget", { target: v.label }, "Sponsor target — {target}"),
         (v.met ? tr("results.met", null, "MET") : tr("results.missed", null, "MISSED")) + (v.reason ? " · " + v.reason : ""));
     }
-    line(tr("results.driverWages", null, "Driver wages"), -st.wages);
+    line(tr("results.driverWages", null, "Driver wages"), -(st.wagesPaid ?? st.wages));   // what the zero floor let them take
     addRow("res-settle-row total", tr("results.balance", null, "BALANCE"), `${trN(st.money)} cr`);
     addRow("res-settle-row rep", tr("results.reputation", null, "Reputation"), `${trN(Math.round(st.rep))} / ${trN(100)}`);
     // Craft pays reputation, never money, so it sits BELOW the balance line and
@@ -650,13 +655,29 @@ function buildResults(order, race) {
     }
     if (typeof CareerMediaUi !== "undefined" && CareerMediaUi.append) CareerMediaUi.append(G, box, tr);
     els.resultsTable.appendChild(box);
+  } else if (refused) {
+    const box = document.createElement("div");
+    box.className = "res-settle";
+    box.setAttribute("data-say", "");
+    const h = document.createElement("div");
+    h.className = "res-settle-head";
+    h.textContent = tr("results.roundNotSaved", { round: trN(season.round + 1) }, "ROUND {round} NOT SAVED");
+    const why = document.createElement("div");
+    why.id = "res-settle-unsaved";
+    const r = unsavedWhy.reason;
+    why.textContent = (r === "conflict" ? tr("results.notSavedConflict", null, "This career changed in another tab.")
+      : /^writer-/.test(r) ? tr("results.notSavedWriter", null, "Another tab or window is saving this career.")
+      : tr("results.notSavedOther", null, "This career could not be saved."))
+      + " " + tr("results.notSavedEffect", null, "No points or credits were paid; the round is still to race.");
+    box.append(h, why);
+    els.resultsTable.appendChild(box);
   }
 
   if (G.seasonMode) {
     // Driver championship (top 10)
     const head = document.createElement("div");
     head.className = "sel-label";
-    head.textContent = sprint ? tr("results.driversAfterSprint", null, "DRIVERS — AFTER THE SPRINT") : tr("results.driversAfterRound", { round: trN(season.round) }, "DRIVERS — AFTER ROUND {round}");
+    head.textContent = sprint ? tr("results.driversAfterSprint", null, "DRIVERS — AFTER THE SPRINT") : refused ? tr("results.driversUnchanged", null, "DRIVERS — THIS ROUND NOT COUNTED") : tr("results.driversAfterRound", { round: trN(season.round) }, "DRIVERS — AFTER ROUND {round}");
     els.resultsTable.appendChild(head);
     // SeasonCal.rank, not a bare points sort: equal points fall to countback
     // there and the STANDINGS sheet already used it — this list put whoever
