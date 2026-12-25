@@ -24,7 +24,7 @@ const Snow = (function () {
       DUSK: 0.42, NIGHT: 0.085, CLOUD: 0.94, SUN: 0.45, AMB: 1.10, FOG_MUL: 2.4, FOG_MIN: 0.0016, FOG_MAX: 0.0075 }),
   });
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
-  let _fall = 0, _cover = 0, _forced = null, _seen = false, _flakes = false;
+  let _fall = 0, _cover = 0, _forced = null, _seen = false, _flakes = false, _fresh = false;
 
   const target = (weather) => (_forced != null ? _forced : weather === "snow" ? 1 : 0);
   const state = () => ({ fall: _fall, cover: _cover, forced: _forced });
@@ -50,19 +50,28 @@ const Snow = (function () {
   function force(k) {
     const was = _forced;
     _forced = k == null || !Number.isFinite(+k) ? null : clamp01(+k);
+    _fresh = _forced != null;                        // a pin no frame has seen yet: this race's, so a race start keeps it
     if (_forced != null) _fall = _cover = _forced;
     else if (was != null) _fall = _cover = 0;      // back to the weather from a clean slate; tick eases from here
     return state();
   }
-  function reset() { _fall = _cover = 0; _forced = null; _seen = false; _flakes = false; }
+  /** A clean slate: no pin, no cover. _flakes stays, so the next frame() hands a flake field back to the rain. */
+  function reset() { _fall = _cover = 0; _forced = null; _seen = _fresh = false; }
 
   /** frame.rain while it snows: no falling WATER, so no puddle rings and no lens droplets. */
   const rain = (r) => (_fall > 0 ? 0 : r);
 
   /** The frame feed (game.js): tick, then keep the particle field in the right
-   *  mode. wet: the road is wet (what the rain field shows once snow has left). */
-  function frame(dt, weather, wet) {
+   *  mode. wet: the road is wet (what the rain field shows once snow has left).
+   *  fr: game.js's frame; it gets frame.snow, frame.snowCover and a zeroed frame.rain while it snows. */
+  function frame(dt, weather, wet, fr) {
+    // Race start (game.js startRaceBody sets frame.snowNew): no snowFx pin and no cover carry over from the
+    // last race, and one that starts in snow starts covered. The block below hands a flake field back.
+    // A pin set since the last frame (snowFx right after race()) belongs to the new race and stays.
+    if (fr && fr.snowNew) { fr.snowNew = 0; const pin = _fresh ? _forced : null; reset(); if (pin != null) force(pin); }
+    _fresh = false;
     const s = tick(dt, weather);
+    if (fr) { fr.rain = rain(fr.rain || 0); fr.snow = s.fall; fr.snowCover = s.cover; }
     const want = s.fall > 0;
     const P = typeof Particles !== "undefined" ? Particles : null;
     // Re-arm whenever the field is not showing flakes, not only on the edge: a race start or a live

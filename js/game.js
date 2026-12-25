@@ -2758,7 +2758,7 @@ async function startRaceBody() {
     }
   }
   skids.reset();
-  Particles.clear();   // no stale smoke/spray teleporting into the new session
+  Particles.clear(); frame.snowNew = 1;   // no stale smoke/spray teleporting into the new session; Snow.frame starts the snow visuals over
   els.hud.hidden = false; els.lights.hidden = false; els.pausebtn.hidden = false;
   if (els.btnCam) els.btnCam.hidden = false;
   setHudUserHidden(false);   // start every race with the HUD shown (+ resets the toggle label)
@@ -7188,9 +7188,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     const rainTarget = Math.min(1, rainfall);   // cloud intensity, independent of surface water
     const cur = frame.rain || 0;
     frame.rain = cur + (rainTarget - cur) * Math.min(1, dt * 0.8);
-    const _sn = typeof Snow < "u" ? Snow.frame(dt, raceWeather, isWetRoad()) : null;   // SNOW visuals (js/fx/snow.js, lazy; #15114)
-    if (_sn) frame.rain = Snow.rain(frame.rain);   // no falling water while it snows
-    frame.snow = _sn ? _sn.fall : 0; frame.snowCover = _sn ? _sn.cover : 0;
+    if (typeof Snow < "u") Snow.frame(dt, raceWeather, isWetRoad(), frame);   // SNOW visuals (js/fx/snow.js, lazy; #15114): writes frame.snow and frame.snowCover, and no falling water (frame.rain 0) while it snows
   }
   // Moon: use the value set by applyRaceSettings; pass through for default
   // night tracks that didn't go through the explicit raceTimeOfDay branch.

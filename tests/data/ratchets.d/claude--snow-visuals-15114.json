@@ -5,8 +5,8 @@
       "lines": 7
     },
     "js/game.js": {
-      "codeLines": 3,
-      "lines": 3
+      "codeLines": 1,
+      "lines": 1
     },
     "js/render/glx/glx.js": {
       "lines": 1
@@ -16,7 +16,7 @@
     }
   },
   "tree": {
-    "eagerCodeBytes": 554,
+    "eagerCodeBytes": 476,
     "typeofGuards": 3
   }
 }

@@ -8,8 +8,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import path from "node:path";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { read } from "../helpers/root.mjs";
+import { GAME_PATH, symbolSource } from "../helpers/game-source.mjs";
 import { makeRng } from "../helpers/seeded-fuzz.mjs";
 
 function load(file, name, ctx = {}) {
@@ -160,7 +162,7 @@ function field(snow) {
     Float32Array, Uint8Array, Array, Object, Math: Object.assign(Object.create(Math), { random: () => rng.unit() }),
     LightTune: { LT: { rainCount: 200, drizzleCount: 0.3, rainStreak: 1, rainWind: 0.18, windDir: 30, rainSpeed: 1, rainOpacity: 1 } },
     PerfGov: { autoShed: () => 0 }, Log: { info() {}, warn() {}, error() {}, debug() {} },
-    Storm: { rainK: () => null },
+    Storm: { rainK: () => null }, Tracks: { sample(track, s, out) { out.p[0] = (s % track.total + track.total) % track.total; out.p[1] = 5; out.p[2] = 0; } },
   });
   const P = vm.runInContext(read("js/fx/particles.js") + ";Particles", ctx, { filename: absSrc("js/fx/particles.js") });
   const S = vm.runInContext(read("js/fx/snow.js") + ";Snow", ctx, { filename: absSrc("js/fx/snow.js") });
@@ -203,6 +205,60 @@ test("while fall > 0 the field emits flakes, never a rain streak; a parked flake
   assert.equal(snow.S.fall(), 0);
   snow.P.rainUpdate(1 / 60, [0, 5, 0], 0); snow.frames.length = 0; snow.P.draw();
   assert.equal(snow.frames.length, 0, "no stream once the snow has stopped on a dry road");
+});
+
+// F2: startRaceBody raises frame.snowNew; the frame feed hands `frame` to Snow.frame, which starts over on it.
+test("a snowFx force and the cover level do not carry into the next race: Snow.reset runs at race start", () => {
+  // The two real game.js statements, executed: the race-start flag and the frame feed.
+  const flag = /frame\.snowNew = 1;/.exec(symbolSource("async function startRaceBody()"))?.[0];
+  const feed = /if \(typeof Snow < "u"\) Snow\.frame\([^;]*;/.exec(symbolSource("function renderLightingPrep("))?.[0];
+  assert.equal(typeof flag, "string", "startRaceBody raises the flag");
+  assert.equal(typeof feed, "string", "renderLightingPrep feeds Snow.frame");
+  const snow = field(true), fr = { rain: 0 };
+  const g = vm.createContext({ Snow: snow.S, frame: fr, dt: 1 / 60, raceWeather: "clear", wet: false, isWetRoad: () => g.wet });
+  const at = { filename: path.resolve(GAME_PATH) }, flagJs = new vm.Script(flag, at), feedJs = new vm.Script(feed, at);
+  const start = () => { flagJs.runInContext(g); };
+  const tickGame = (weather, wet) => { fr.rain = wet ? 1 : 0; g.raceWeather = weather; g.wet = wet; feedJs.runInContext(g); return { snow: fr.snow, cover: fr.snowCover, rain: fr.rain }; };
+  snow.S.force(1);
+  assert.deepEqual(tickGame("clear", false), { snow: 1, cover: 1, rain: 0 }, "the last race: pinned snow, no falling water");
+  assert.ok(snow.P.rainSnow(), "the last race ended in flakes");
+  start();
+  assert.deepEqual(tickGame("rain", true), { snow: 0, cover: 0, rain: 1 }, "a wet next race has no snow and its rain back");
+  assert.deepEqual({ ...snow.S.state() }, { fall: 0, cover: 0, forced: null });
+  assert.equal(fr.snowNew, 0, "the flag is consumed");
+  assert.ok(!snow.P.rainSnow(), "the flake field is handed back");
+  snow.P.rainUpdate(1 / 60, [0, 5, 0], 1); snow.frames.length = 0; snow.P.draw();
+  const rq = quads(snow.frames.at(-1));
+  assert.ok(rq.length > 50 && rq.every(isRain), "rain streaks, not flakes");
+  // Cover that built up by weather (no pin) does not carry either; a race that starts in snow starts covered, every race.
+  for (let i = 0; i < 600; i++) tickGame("snow", false);
+  assert.ok(fr.snowCover > 0.3);
+  start();
+  assert.deepEqual(tickGame("clear", false), { snow: 0, cover: 0, rain: 0 }, "a dry next race starts bare");
+  start();
+  assert.equal(tickGame("snow", false).cover, 1);
+  // snowFx(1) right after race(), before any frame ran: that pin is the new race's and survives the start.
+  start(); snow.S.force(0.5);
+  assert.deepEqual(tickGame("clear", false), { snow: 0.5, cover: 0.5, rain: 0 });
+  start();
+  assert.deepEqual(tickGame("clear", false), { snow: 0, cover: 0, rain: 0 }, "and is gone at the race after");
+});
+
+// F3: the distant shower curtain is falling WATER.
+test("Particles.rainCurtain draws nothing while it snows", () => {
+  const track = { total: 2000 }, eye = [0, 0, 1000], fog = [1, 1, 1];
+  const weather = { arc: { t: 0, cell: { c0: 0.95, h: 0.15, total: 2000, life: 30, v: 10 } }, rainfallAt: () => 1 };
+  const rain = field(false); rain.step(0);
+  const snow = field(true); snow.step(0);
+  assert.ok(rain.P.rainActive() && !rain.P.rainSnow() && snow.P.rainSnow());
+  rain.frames.length = 0; rain.P.rainCurtain(track, weather, eye, fog); rain.P.draw();
+  const rainFloats = rain.frames.reduce((n, a) => n + a.length, 0);
+  snow.frames.length = 0; snow.P.draw(); const base = snow.frames.reduce((n, a) => n + a.length, 0);
+  snow.frames.length = 0; snow.P.rainCurtain(track, weather, eye, fog); snow.P.draw();
+  const snowFloats = snow.frames.reduce((n, a) => n + a.length, 0);
+  rain.frames.length = 0; rain.P.draw(); const rainBase = rain.frames.reduce((n, a) => n + a.length, 0);
+  assert.ok(rainFloats > rainBase, `in rain the curtain adds quads (${rainFloats} > ${rainBase})`);
+  assert.equal(snowFloats, base, "in snow the curtain adds nothing");
 });
 
 test("no lens droplets while it snows: frame.rain is 0, so Droplets.rate is 0 and the shaders' rain rings are off", () => {

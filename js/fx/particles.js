@@ -426,7 +426,7 @@ const Particles = (function () {
   // Soft world-space quads share the existing depth-tested alpha draw with local rain.
   function rainCurtain(track, weather, eye, fog) {
     const { cell, t } = weather.arc;
-    if (!track || !cell || t >= cell.life || !eye || !fog || !MAX) return;
+    if (!track || !cell || t >= cell.life || !eye || !fog || !MAX || rainSnow()) return;   // no distant RAIN while it snows
     const centre = cell.c0 * cell.total + cell.v * t;
     const span = 2 * cell.h * track.total / CURTAIN_SAMPLES;
     const halfWidth = Math.min(260, Math.max(75, span * 0.9));
