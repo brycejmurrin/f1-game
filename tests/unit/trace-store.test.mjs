@@ -40,12 +40,16 @@ function fakeIdb() {
       objectStoreNames: { contains: () => made },
       createObjectStore() { made = true; },
       transaction() {
-        if (db.closed) throw new Error("InvalidStateError");
-        const tx = {}, failing = idb.txFails;
-        queueMicrotask(() => queueMicrotask(() => (failing ? tx.onabort() : tx.oncomplete())));
+        if (db.closed) throw Object.assign(new Error("the connection is closing"), { name: "InvalidStateError" });
+        const tx = {}, failing = idb.txFails, unknown = db.unknown;
+        // A dropped connection can also abort late: the request's error bubbles first (tx.error still null).
+        queueMicrotask(() => queueMicrotask(() => {
+          if (unknown) { tx.onerror?.(); tx.error = Object.assign(new Error("lost"), { name: "UnknownError" }); tx.onabort(); }
+          else if (failing) tx.onabort(); else tx.oncomplete();
+        }));
         tx.objectStore = () => ({
           getAll() { const rq = {}; queueMicrotask(() => { rq.result = [...data.values()].map((v) => structuredClone(v)); }); return rq; },
-          put(value, key) { if (!failing) data.set(key, structuredClone(value)); return {}; },
+          put(value, key) { if (!failing && !unknown) data.set(key, structuredClone(value)); return {}; },
         });
         return tx;
       },
@@ -138,5 +142,40 @@ test("a failed transaction settles false and [], and a version change drops the 
   idb.dbs[0].onversionchange();
   assert.equal(idb.dbs[0].closed, true);
   assert.equal((await S.list(2026)).length, 1, "the next call reconnects");
+  assert.equal(idb.opens, 2);
+});
+
+// #14978: iOS drops the connection behind a suspended page and fires no close event.
+test("a connection dropped without a close event is reopened once, and the call succeeds", async () => {
+  const idb = fakeIdb(), S = load(idb);
+  assert.equal(await S.put(2026, "Monza", MONZA), true);
+  idb.dbs[0].closed = true;   // no onclose: the throwing transaction() is the only sign
+  assert.equal(await S.put(2026, "Spa", SPA), true, "the save runs again on a fresh connection");
+  assert.equal(idb.opens, 2, "open() ran twice");
+  idb.dbs[1].closed = true;
+  assert.deepEqual(plain(await S.list(2026)).map((r) => r.key), ["Monza", "Spa"], "a read reopens too");
+  assert.equal(idb.opens, 3);
+});
+
+test("a connection that is dead again on the retry settles, and is not kept", async () => {
+  const idb = fakeIdb(), S = load(idb);
+  await S.put(2026, "Monza", MONZA);
+  const connect = idb.connect;
+  idb.dbs[0].closed = true;
+  idb.open = () => { idb.opens++; const r = {}; queueMicrotask(() => { r.result = connect(); r.result.closed = true; r.onsuccess(); }); return r; };
+  assert.equal(await S.put(2026, "Spa", SPA), false, "one retry, then false");
+  assert.equal(idb.opens, 2);
+  assert.deepEqual(plain(await S.list(2026)), []);
+  assert.equal(idb.opens, 4, "the dead handle was forgotten: the next call opens and retries again");
+});
+
+test("an UnknownError abort after a bubbled request error reopens once: one retry, and its answer is the answer", async () => {
+  const idb = fakeIdb(), S = load(idb);
+  await S.put(2026, "Monza", MONZA);
+  idb.dbs[0].unknown = true;
+  assert.equal(await S.put(2026, "Spa", SPA), true);
+  assert.equal(idb.dbs[0].closed, true, "the dead handle is closed");
+  assert.equal(idb.opens, 2, "exactly one retry");
+  assert.deepEqual(plain(await S.list(2026)).map((r) => r.key), ["Monza", "Spa"]);
   assert.equal(idb.opens, 2);
 });
