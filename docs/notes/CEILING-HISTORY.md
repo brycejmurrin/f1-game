@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/energy-aero-madrid-14973-ea6e): comment/docs sync and Madrid AERO_ZONE_TURNS (#14973)
+
+`js/agent/agentview.js lines` 2388 → **2401** (+13). Deliberate raise past the absorb: `ersTradeoffText()` builds objective ERS copy from `PhysicsConsts` (#14973 R19).
+`js/game.js lines` 9818 → **9819** (+1). Deliberate raise past the absorb: active-aero comment correction only (#14973 R18).
+`(tree) eagerCodeBytes` 4096947 → **4096970** (+23). Deliberate raise past the absorb: the agentview helper and comment edits on eager scripts (#14973).
+Fragment: `ratchets.d/cursor--energy-aero-madrid-14973-ea6e.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.

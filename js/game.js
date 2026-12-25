@@ -5269,9 +5269,10 @@ function updateCar(c, dt, ranked) {
   // BEFORE vmax is consumed by the gearbox and the speed integration, so the
   // low-drag top speed applies on the same frame the flap opens.
   //
-  // Note the AI needs no separate "close before the corner" rule: its braking
-  // scan looks 1.7 s ahead and the arming scan looks 3 s ahead, so the mode has
-  // already un-armed by the time the AI decides to brake for a corner.
+  // Note the AI needs no separate "close before the corner" rule: braking shuts
+  // the flaps (`xArmed` requires `!braking`), and arming is in-zone plus speed
+  // only — no look-ahead scan — so X-mode has already un-armed by the time the
+  // AI decides to brake for a corner.
   // `!pitHeld`: no flaps in the lane. X_MIN_SPEED (25 vStd) already blocked
   // most of this by accident, the limit being 22.2 vStd at every pace; what
   // this closes is the bleed past the entry line, where a driver who merely
