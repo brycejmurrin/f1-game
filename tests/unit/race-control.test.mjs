@@ -690,8 +690,8 @@ test("a red flag whose restart is declined (a car has finished) still holds OVER
 test("game.js redFlagRestart lowers the hold only on the path that rewinds the lap", () => {
   const body = symbolSource("function redFlagRestart()");
   assert.match(body, /if \(state !== "race" \|\| !track \|\| cars\.some\(\(c\) => c\.finished\)\) return false;/);
-  assert.match(body, /raceCtl\.rewound\(\);/);
-  assert.ok(body.indexOf("raceCtl.rewound()") > body.indexOf("c.lap = lapNew"), "after the rewind, past the decline");
+  assert.match(body, /raceCtl\.rewound\(leadLap\);/);
+  assert.ok(body.indexOf("raceCtl.rewound(leadLap)") > body.indexOf("c.lap = lapNew"), "after the rewind, past the decline");
 });
 
 test("it is inert when the side-world is down or the race is not running", () => {
@@ -1583,7 +1583,9 @@ test("a car stuck on the road is marshalled after STOP_RECOVER and the race goes
   const { rc } = stopRace([{ num: 9, s: 200, x: 0, speed: 0, finished: false, retired: true }]);
   run(rc, 20);
   assert.equal(rc.level, 2);
-  run(rc, 50);
+  run(rc, 45);
+  assert.equal(rc.level, 2, "recovered at 60 s: VSC ENDING is called and the flag stays up for the lead (#14989 R1)");
+  run(rc, 15);
   assert.equal(rc.level, 0, "no permanent neutralisation from one unrecoverable car");
 });
 
@@ -1623,7 +1625,7 @@ test("#14778: a wreck already retired at the red-flag restart is not flagged aga
   const wreck = { num: 7, s: 1500, x: 1.2, speed: 0, finished: false, retired: true };
   const live = { num: 16, s: 900, x: 0, speed: 60, finished: false, retired: false };
   const { rc } = stopRace([runner(1, 100), wreck, live]);
-  assert.equal(maxLevel(rc, 70), 2, "the first stop flew its yellow and VSC");
+  assert.equal(maxLevel(rc, 80), 2, "the first stop flew its yellow and VSC");   // 60 s to recover + the 15 s end lead (#14989 R1)
   assert.equal(rc.level, 0, "past STOP_RECOVER: green");
   rc.clearHold();   // game.js consumes takeRestart(), then re-grids the running cars
   live.s = 2980; live.speed = 0;
@@ -2267,4 +2269,72 @@ test("#12246: a storm in practice holds a VSC, not an SC, and releases it when t
   const race = stormHazardRace(0);
   race.adv(1);
   assert.equal(race.rc.level, 3, "the same storm in a race is a safety car");
+});
+
+test("#14989 R1: an end call made after the minimum hold still leads the green by END_LEAD_S", () => {
+  for (const [name, total, level, heldS, msg] of [
+    ["safety car", 10, 3, 50, "SAFETY CAR IN THIS LAP"],
+    ["VSC", 6, 2, 20, "VSC ENDING"],
+  ]) {
+    const notes = [];
+    let hz = hazards(total, 2);
+    const rc = load({ active: () => true, hazards: () => hz })
+      .create(makeCtx({ announce: (text) => { notes.push(text); return true; }, ranked: [{ lap: 3 }] }));
+    run(rc, heldS);
+    assert.equal(rc.info().level, level, name);
+    assert.equal(notes.includes(msg), false, `${name}: no call while the hazard is out`);
+    hz = hazards(0, 0);
+    let cueT = -1, greenT = -1;
+    for (let i = 0; i < 30 * 60 && greenT < 0; i++) {
+      rc.update(1 / 60);
+      if (cueT < 0 && notes.includes(msg)) cueT = i / 60;
+      if (rc.info().level < 2) greenT = i / 60;
+      if (cueT >= 0 && i / 60 <= cueT + 1) assert.equal(rc.info().level, level, `${name}: still up 1 s after the call`);
+    }
+    assert.ok(cueT >= 0 && cueT < 1, `${name}: called as soon as the picture clears (${cueT})`);
+    assert.ok(greenT - cueT >= 14.9 && greenT - cueT <= 15.5, `${name}: green ${(greenT - cueT).toFixed(2)} s after the call`);
+    assert.equal(notes.filter((m) => m === msg).length, 1, name);
+  }
+});
+
+test("#14989 R4: a VSC already called ENDING that a storm turns into a safety car is not in restart mode", () => {
+  let hz = hazards(6, 2);
+  const { RaceControl } = loadStormControl({ active: () => true, hazards: () => hz });
+  const saved = new Map([["caution", true]]);
+  const G = {
+    state: "race", ranked: [{ lap: 3 }], raceT: 30, raceWeather: "dry", announce: () => true,
+    netPlay: { active: () => false, ownsRaceControl: () => true, reportCaution() {} },
+    store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) },
+  };
+  const rc = RaceControl.create(G);
+  const adv = (secs) => { for (let i = 0; i < Math.round(secs * 60); i++) { G.raceT += 1 / 60; rc.update(1 / 60); } };
+  adv(76);
+  assert.equal(rc.info().level, 2);
+  assert.equal(rc.snapshot().caution.endCued, true, "the cap lead has called VSC ENDING");
+  G.raceWeather = "storm";
+  adv(1);
+  assert.equal(rc.info().level, 3, "the storm safety car");
+  assert.equal(rc.snapshot().caution.endCued, false, "the VSC's end call does not carry into the safety car");
+  assert.equal(RaceControl.scSkill.live().restart, false, "the queue forms; nobody is restarting");
+  adv(30);
+  assert.equal(rc.info().level, 3);
+  assert.equal(RaceControl.scSkill.live().restart, false);
+});
+
+test("#14989 R10: a leader that crossed the line under the red gets OVERTAKE back at its first crossing after the restart", () => {
+  let hz = hazards(16, 2);
+  const leader = { lap: 5 };
+  const rc = load({ active: () => true, hazards: () => hz }).create(makeCtx({ ranked: [leader] }));
+  run(rc, 1);
+  assert.equal(rc.info().level, 4);
+  leader.lap = 6;   // 25 m short of the line at 55 m/s when the flag came out: it crosses while slowing
+  hz = hazards(0, 0);
+  run(rc, 14);
+  assert.equal(rc.info().level, 0);
+  assert.equal(rc.takeRestart(), true);
+  leader.lap = 4;   // redFlagRestart: the lap at the flag (5) is re-run from the grid, so lap - 1
+  rc.rewound(leader.lap);
+  assert.equal(rc.otEnabled(), false, "held off from the grid");
+  leader.lap = 5;
+  assert.equal(rc.otEnabled(), true, "re-enabled at the first crossing, not a lap later");
 });
