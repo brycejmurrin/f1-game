@@ -119,7 +119,7 @@ const PhonePadPage = (function () {
     const T = NetTransport;
     const now = opts.now || (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
     let seq = 0, lastSent = -1e9, sent = 0, haptics = 0, huds = 0, closed = false;
-    let beat = 0, helloPending = false, peerSteer = false, peerAck = false, peerCamera = false, ackAt = -1, openedAt = now();
+    let beat = 0, helloPending = false, helloHidden = false, peerSteer = false, peerAck = false, peerCamera = false, ackAt = -1, openedAt = now();
     let peerCalibratedPedals = false, peerDriveFence = false;
     let lastHudSeq = -1, protoWarned = false;
     let dirty = false;   // a coalesced move awaiting the 15 ms gap
@@ -129,7 +129,10 @@ const PhonePadPage = (function () {
     const canVibrate = () => typeof opts.vibrate === "function" || InputHaptics.navCanVibrate();
     function flush() {
       if (closed || transport.status !== "open") return;
-      if (helloPending) helloPending = !transport.send(T.EVENT, encodeHello("pad", canVibrate(), true, opts.peerId, true, true, undefined, now()));
+      if (helloPending) {
+        helloPending = !transport.send(T.EVENT, encodeHello("pad", canVibrate(), true, opts.peerId, true, true, undefined, now(), helloHidden));
+        if (!helloPending) helloHidden = false;
+      }
       while (pending.length) {
         const edge = pending[0];
         if (now() - edge.at > (NAV_REPEAT[edge.k] ? NAV_MAX_AGE_MS : EDGE_MAX_AGE_MS)) { pending.shift(); expired++; continue; }
@@ -248,6 +251,7 @@ const PhonePadPage = (function () {
       // The page is going away (pagehide): say so on the reliable channel, so the
       // close that follows reads as a wire loss on the game, which hosts the code again.
       sendSuspend() { if (!closed && transport.status === "open") { try { transport.send(T.EVENT, encodeSuspend()); } catch (e) { /* closing */ } } },
+      rehelloHidden() { if (closed || transport.status !== "open") return; helloHidden = true; helloPending = true; flush(); },
       close() { try { transport.close(); } catch (e) { /* already closed */ } close("local"); },
       stats: () => ({ sent, haptics, huds, seq, queued: pending.length, expired, rejected, health: health(), open: !closed && transport.status === "open" }),
     };
@@ -1125,6 +1129,14 @@ const PhonePadPage = (function () {
     }
     const wakeOnShow = () => { if (document.visibilityState === "visible" && session) keepAwake(); };
     if (typeof document !== "undefined") track(document, "visibilitychange", wakeOnShow);
+    let hidForClock = false;
+    const clockOnShow = () => {
+      if (typeof document === "undefined") return;
+      if (document.hidden || document.visibilityState === "hidden") { hidForClock = true; return; }
+      if (hidForClock && session && typeof session.rehelloHidden === "function") session.rehelloHidden();
+      hidForClock = false;
+    };
+    if (typeof document !== "undefined") track(document, "visibilitychange", clockOnShow);
 
     let connecting = false, attempt = null;
     // RE-DIAL (R3-PHONE-3): a link whose wire died (this phone slept, took a

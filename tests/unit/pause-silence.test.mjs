@@ -400,3 +400,40 @@ test("a VS FRIEND race under the pause card makes no kerb, X-mode, overtake, boo
     for (const k of FIVE) assert.ok(heard[k] > 0, `after RESUME, ${k} sounds: ${JSON.stringify(heard)}`);
   } finally { g.close(); }
 });
+
+// #14910: haptics follow the pause card, not the sound setting.
+test("a VS FRIEND race under the pause card makes no kerb or contact haptics; sound off still does", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "monza", storage: {} });
+  try {
+    const G = g.G, A = g.apex, I = g.sandbox.Input, P = () => G.player;
+    await g.race("monza");
+    A.headless(true); A.go(); A.rivals([]);
+    G.netPlay.active = () => true;
+    const felt = { vibrate: 0, kerb: 0, handles: 0 };
+    I.vibrate = () => { felt.vibrate++; };
+    I.rumble = (_mag, _ms, ch) => { if (ch in felt) felt[ch]++; };
+    const step = (n = 1) => A.act({ steer: 0, throttle: false, brake: true }, 1 / 60, n);
+    const clear = () => { for (const k in felt) felt[k] = 0; };
+    const kerb = () => { clear(); A.reset(0, 70, 0); P().kerbCueT = 0.2; P().kerbHapT = 0; step(); return { ...felt }; };
+    const contact = () => {
+      clear(); A.reset(0, 70, 0); A.rivals([{ dProg: 0.3, dx: 1.2, speed: 70 }]); P().collideT = 0; step(3);
+      assert.ok(P().collideT > 0, "precondition: the cars touched");
+      A.rivals([]); return { ...felt };
+    };
+    const feels = (when) => {
+      const k = kerb(); assert.ok(k.kerb > 0 && k.vibrate > 0, `${when}, the kerb is felt: ${JSON.stringify(k)}`);
+      const c = contact(); assert.ok(c.handles > 0 && c.vibrate > 0, `${when}, the contact is felt: ${JSON.stringify(c)}`);
+    };
+    G.cmd.pause(false, "test");
+    G.soundOn = true; feels("live");
+    G.soundOn = false; feels("sound off");
+    for (const on of [true, false]) {
+      G.soundOn = on; G.cmd.pause(true, "test");
+      assert.equal(G.paused, true);
+      assert.deepEqual(kerb(), { vibrate: 0, kerb: 0, handles: 0 }, `paused, sound ${on}: no kerb haptics`);
+      assert.deepEqual(contact(), { vibrate: 0, kerb: 0, handles: 0 }, `paused, sound ${on}: no contact haptics`);
+      G.cmd.pause(false, "test"); feels(`after RESUME, sound ${on}`);
+    }
+  } finally { g.close(); }
+});

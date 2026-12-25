@@ -12,6 +12,7 @@ import { spawnSync, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -333,6 +334,36 @@ test("pre-push refuses a push over another author's fresh commits; own, old, fir
     gitAs("bryce@t", {}, "merge", "-q", "--no-ff", "-m", "Merge branch 'claude/f1-game-project-26h3ng' into cursor/t-1", "claude/f1-game-project-26h3ng");
     git("update-ref", "-m", "fetch", TRACK, "HEAD");
     assert.equal(push({ APEX_FOREIGN_HOURS: "1" }).status, 0, "a clean auto-sync merge passes");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #14153: every launcher writes the Codex admission ledger, so only the foreign-pusher window skips that exact ref.
+test("pre-push lets several authors write the Codex admission ledger, still without rewrites or deletion", () => {
+  const dir = mkTmpDir("prepush-ledger-");
+  try {
+    const git = initRepo(dir);
+    const commit = (msg, email = "t@t") => { git("commit", "-q", "--allow-empty", `--author=a <${email}>`, "-m", msg); return git("rev-parse", "HEAD"); };
+    git("config", "core.logAllRefUpdates", "always");
+    const base = commit("mine"), theirs = commit("theirs", "other@t"), next = commit("mine again");
+    git("checkout", "-q", "-b", "side", base); const rewrite = commit("rewrite");
+    const push = (branch, lsha) => {
+      const track = `refs/remotes/origin/${branch}`;
+      git("update-ref", "-m", "update by push", track, base); git("update-ref", "-m", "fetch", track, theirs);
+      const r = spawnSync("bash", [path.join(ROOT, ".githooks/pre-push"), "origin", "file:///nowhere"],
+        { cwd: dir, input: `refs/heads/x ${lsha} refs/heads/${branch} ${theirs}\n`, encoding: "utf8", env: gitEnv({ APEX_FOREIGN_PUSH_OK: "", APEX_FOREIGN_HOURS: "", CLAUDE_CODE_REMOTE_SESSION_ID: "" }) });
+      git("update-ref", "-d", track);
+      return r;
+    };
+    const LEDGER = "claude/codex-admission-ledger";
+    const ok = push(LEDGER, next);
+    assert.equal(ok.status, 0, "the ledger takes an append after another author's: " + ok.stderr);
+    assert.match(push(LEDGER, rewrite).stderr, /rewrite its history/, "a ledger rewrite stays refused");
+    assert.match(push(LEDGER, ZERO).stderr, /BLOCKED — deleting/, "a ledger deletion stays refused");
+    for (const near of ["claude/codex-admission-ledger-x", "codex/codex-admission-ledger", "claude/t-1"]) {
+      const r = push(near, next);
+      assert.equal(r.status, 1, near + " keeps the foreign-pusher window");
+      assert.match(r.stderr, /another author/, near);
+    }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
