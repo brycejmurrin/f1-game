@@ -170,6 +170,21 @@ test("a daily link from another day says it has ended; today's names its circuit
   }
 });
 
+test("a daily link from tomorrow says it has not started yet; a past day still says ended (#14884)", () => {
+  const { ShareCode, store } = harness();
+  const today = "2026-10-27";
+  for (const [day, msg] of [["2026-10-28", "That daily challenge has not started for you yet — here is today's."],
+    ["2026-10-26", "That daily challenge has ended — here is today's."]]) {
+    const decoded = ShareCode.decode(ShareCode.encode("daily", { day, track: "monza", trackName: "Monza", best: 81.2 }).code);
+    let opened = 0;
+    const result = ShareCode.apply(decoded, { store, today, openDaily: () => opened++ });
+    assert.equal(opened, 1, day);
+    assert.equal(ShareCode.messageFor(result), msg, day);
+    assert.equal(result.future, day > today);
+    assert.equal(result.expired, day < today);
+  }
+});
+
 test("corrupt and unknown-team codes are refused", () => {
   const { ShareCode } = harness();
   assert.equal(ShareCode.decode("APXS1.p.not-valid").ok, false);

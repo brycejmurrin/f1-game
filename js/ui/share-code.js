@@ -217,6 +217,7 @@ const ShareCode = (function () {
       if (result.kind === "livery" && result.career) return "Livery loaded into your MY TEAM career. Your quick-race livery is unchanged.";
       if (result.kind === "livery") return "Livery loaded — " + result.team.toUpperCase() + "." + undo;
       if (result.kind === "undo") return "Share code undone — your previous setup / livery is back.";
+      if (result.kind === "daily" && result.future) return "That daily challenge has not started for you yet — here is today's.";
       if (result.kind === "daily" && result.expired) return "That daily challenge has ended — here is today's.";
       if (result.kind === "daily") return "Daily challenge — " + (result.trackName || result.track).toUpperCase() + ".";
       if (result.kind === "lap") return "Lap challenge — " + trackLabel(result.track) + (result.time ? " · BEAT " + clock(result.time) : "") + ".";
@@ -309,10 +310,14 @@ const ShareCode = (function () {
       return { ok: true, kind: "lap", track: decoded.track, day: decoded.day || null, time: decoded.time || null };
     }
     if (decoded.kind === "daily") {
-      const expired = !!(h.today && decoded.day !== h.today);
-      const mode = !expired && decoded.class === "open" ? "open" : "standard";
+      let expired = false, future = false;
+      if (h.today && decoded.day) {
+        if (decoded.day < h.today) expired = true;
+        else if (decoded.day > h.today) future = true;
+      }
+      const mode = !expired && !future && decoded.class === "open" ? "open" : "standard";
       if (typeof h.openDaily === "function") h.openDaily(decoded, { kind: "daily", day: h.today || decoded.day, mode });
-      return { ...decoded, expired };
+      return { ...decoded, expired, future };
     }
     return CORRUPT;
   }
