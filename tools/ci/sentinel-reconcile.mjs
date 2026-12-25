@@ -47,7 +47,8 @@ const USAGE = "usage: node tools/ci/sentinel-reconcile.mjs [<n>[,<n>…] …] [-
   "  --watch-file   also every `#<n>` / bare number in that file (the sentinel's scratch/sentinel/watch.txt); stamps\n" +
   "                 last-reconcile beside it; within 20 min of the last stamp prints `skip: last <ISO>`, reads nothing\n" +
   "  --force        with --watch-file: read inside the 20-min floor (a WATCH/UNWATCH message or the safety-net wake)\n" +
-  "  --board        pr-board --json --sessions output: one act per row (SUBSCRIBE, UNWATCH, REPORT-DRAFT, FORWARD) vs --watch-file; reads no API\n" +
+  "  --board        pr-board --json --sessions output: one act per row (SUBSCRIBE, UNWATCH, REPORT-DRAFT, FORWARD) vs --watch-file; reads no API;\n" +
+  "                 each line leads with its act, and the line to send follows `send:` (--json: act and line apart)\n" +
   "  --drafts       with --board: the file of `#<n> <sha8>` draft heads and `#<n> orch` forwards already sent (scratch/sentinel/drafts.txt)\n" +
   "  --merged-since <ISO|30m|3h|2d>  with --watch-file: ONE pr-board closed-PR list read; a `SENTINEL #<n> merged` line per watched PR merged since T\n" +
   "  --json         { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, statusReds, merged, mergedAt, report }], errors }\n" +
@@ -88,6 +89,14 @@ export function boardActs(rows, watched = new Set(), sent = new Set()) {
     else if (r.ownerless === false && watched.has(r.number)) acts.push({ act: "UNWATCH", number: r.number, sha8, line: `SENTINEL #${r.number} handed to ${r.owner || "?"}` });
   }
   return acts;
+}
+
+/** The printed form of one boardActs act (#15012 R37): the act name leads every line, and a line to send follows
+ *  `send:`. Only SUBSCRIBE's line named its act, so an `UNWATCH` printed as its bare `SENTINEL #n handed to …` send
+ *  and the unsubscribe it stands for was never named. Pure. */
+export function actLine(a) {
+  if (a.act === "SUBSCRIBE") return a.line;
+  return `${a.act} #${a.number} → ${a.act === "UNWATCH" ? "unsubscribe, then send" : "send"}: ${a.line}`;
 }
 
 /** `#<n> <sha8>` and `#<n> orch` lines → Set of `<n> <sha8>` / `<n> orch`. Pure. */
@@ -150,7 +159,7 @@ function boardMain(F, { log, readFile }) {
   try { if (df) sent = sentDrafts(readFile(df)); } catch (e) { if (e.code !== "ENOENT") { log(`--drafts ${df}: ${e.code || e.message}`); return 2; } }
   const acts = boardActs(board.rows, watched, sent);
   if (F.has("--json")) log(JSON.stringify({ acts }, null, 1));
-  else { acts.forEach((a) => log(a.line)); log(`= board ${acts.length} act(s) over ${(board.rows || []).length} rows, ${watched.size} watched`); }
+  else { acts.forEach((a) => log(actLine(a))); log(`= board ${acts.length} act(s) over ${(board.rows || []).length} rows, ${watched.size} watched`); }
   return 0;
 }
 

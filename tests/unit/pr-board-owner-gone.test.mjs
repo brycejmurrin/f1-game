@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, unlabelledRequests, REQUEST_SCAN_DAYS, ACK_DEADLINE_MIN, coverage, coverageLines, liveShepherd } from "../../tools/ci/pr-board.mjs";
+import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, unlabelledRequests, REQUEST_SCAN_DAYS, ACK_DEADLINE_MIN, coverage, coverageLines, liveShepherd, ownerUnknownLines, boardStderr } from "../../tools/ci/pr-board.mjs";
 
 const S = (id, status) => ({ id, session_status: `SESSION_STATUS_${status}` });
 const SESSIONS = [S("session_017Live0001", "RUNNING"), S("session_017Gone0001", "ARCHIVED"), { id: "session_017Gone0002", status: "archived" }];
@@ -418,4 +418,29 @@ test("evaluate marks a needs-orchestrator PR (the sentinel's FORWARD act)", () =
   const it = (labels) => ({ pr: { number: 1, title: "t", body: "", draft: true, labels, head: { sha: "a".repeat(40), ref: "b" } }, runs: [], checks: [], jobs: [], statuses: [], comments: [] });
   assert.equal(evaluate([it([{ name: "needs-orchestrator" }])]).rows[0].needsOrch, true);
   assert.equal(evaluate([it([])]).rows[0].needsOrch, false);
+});
+
+test("#15012 R33: --json keeps OWNER-UNKNOWN reachable (stderr), and the fleet pages say where to read it", () => {
+  const gone = [{ number: 5, owner: "cloud:session_unl", session: "session_unl", why: "missing", atLand: false },
+    { number: 6, owner: "cloud:session_dead", session: "session_dead", why: "archived", atLand: false }, { number: 7, owner: "-", session: null, why: "none", atLand: true }];
+  assert.deepEqual(ownerUnknownLines(gone), ["OWNER-UNKNOWN #5 cloud:session_unl (missing from saved sessions) → reconcile owner and head"]);
+  assert.deepEqual(ownerUnknownLines([]), []);
+  assert.deepEqual(boardStderr({ json: true, sessions: [], gone }), ownerUnknownLines(gone), "a --json --sessions run prints them on stderr");
+  assert.deepEqual(boardStderr({ json: false, sessions: [], gone }), [], "the table run prints them on stdout already");
+  assert.deepEqual(boardStderr({ json: true, sessions: null, gone }), [], "no --sessions: no owner is judged");
+  for (const page of ["sentinel", "shepherd"]) {
+    const text = fs.readFileSync(`.claude/skills/fleet/references/${page}.md`, "utf8");
+    const line = text.split("\n").find((l) => l.includes("the next page only when pr-board prints"));
+    assert.equal(line?.split("the next page only when pr-board prints ")[1]?.split(/[,:(]/)[0].trim(), "an `OWNER-UNKNOWN` line on stderr", `${page}.md: the rule reads stderr, where --json prints the line`);
+  }
+});
+
+test("#15012 R39: every report-line kind the sentinel page names is printed by a tool", () => {
+  const page = fs.readFileSync(".claude/skills/fleet/references/sentinel.md", "utf8");
+  const named = (text, kind) => text.split(kind).length > 1;
+  assert.equal(named(page, "TRAIN-STALL"), false, "no tool computes a 45-min train stall: land-stall.mjs's rows are the page's train cues");
+  const tools = ["tools/ci/land-stall.mjs", "tools/ci/sentinel-reconcile.mjs", "tools/ci/child-health.mjs", "tools/ci/pr-board.mjs"].map((f) => fs.readFileSync(f, "utf8")).join("\n");
+  for (const kind of ["CONFLICT-STALL", "RED-FOLD", "LAND-AGE", "UNOWNED-UNWATCHED", "UNOWNED-DEAD", "SENTINEL-NONE", "SENTINEL-IDLE", "OWNER-UNKNOWN", "AT-LAND"]) {
+    assert.deepEqual([named(page, kind), named(tools, kind)], [true, true], `${kind}: named on the page and printed by a tool`);
+  }
 });
