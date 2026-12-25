@@ -4,6 +4,13 @@
 
 `(tree) eagerCodeBytes` 4096947 → **4097164** (+217). Deliberate raise past the absorb: pass-watch RED freeze, no new debt at level 4, and the yellow-watch caution-level argument (#14990).
 Fragment: `ratchets.d/cursor--give-back-red-retire-14990.json`.
+
+## 2026-12-25 — PR #<n> (cursor/issue-14955-desktop-ui-4abc): #14955 desktop title UI fixes
+
+`(tree) assertPins` 8944 → **8945** (+1). Deliberate raise past the absorb: whole-percent `sizeRow` behaviour pin in phone-touch-surface.test.mjs (#14955 R15).
+`(tree) assertPinsAll` 11641 → **11642** (+1). Deliberate raise past the absorb: same pin.
+`(tree) eagerCodeBytes` 4096558 → **4096552** (−6). Slack tightened on measured tree shrink (no new eager script bytes in this PR).
+Fragment: `ratchets.d/cursor--issue-14955-desktop-ui-4abc.json`.
 ## 2026-12-25 — PR #<n> (cursor/photo-studio-storage-14979-0c8c): Photo Studio IndexedDB open timeout, best-effort menu background write, music library reconcile after close (#14979)
 
 `(tree) eagerCodeBytes` 4096558 → **4096595** (+37). Quiet `rawSet` third argument for the menu background write; photo open deadline and MusicLib reconcile stay off the eager wall (#14979).
