@@ -7319,7 +7319,7 @@ test("selector retains a different circuit during compilation, then releases it 
   const buildKey = idx => [idx, false, 22].join("|");
   const sessionDarkFor = () => false, trackBuildOpts = () => ({}), sceneryResident = () => false, bareStale = () => false;
   const builtWorldFits = def => builtTrackId === def.id && builtTrackNight === sessionDarkFor(def) && builtGridSlots === fieldSize() && !bareStale();
-  const PerfGov = { sentinelArm() {} }, Log = { warn() {} };
+  const PerfGov = { sentinelArm() {} }, Log = { warn() {} }, raceArmedSentinel = () => state === "race" || state === "count";
   const freeTrackMeshes = t => { assert.equal(compiling, false, "compileAsync still owns the old geometries"); freed.push(t); };
   const shadowPass = { reset() { assert.equal(compiling, false, "shadow programs also retain ownership until compile settles"); } };
   // path stubs: loadTrackStepped → loadTrack short-circuit needs a payload.
