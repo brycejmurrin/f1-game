@@ -19,7 +19,7 @@ import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { loadCareerUi, rowValue, hubCareer, hubState } from "../helpers/career-ui-vm.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
-function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = [], seasonsElapsed = 0, teamId = "haas" } = {}) {
+function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = [], seasonsElapsed = 0, seasonsLeft = 5, teamId = "haas" } = {}) {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, Map, Set, String, isFinite });
   seedLog(ctx);
   ctx.window = ctx;
@@ -45,6 +45,7 @@ function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = 
     freeMoney: () => false,
     prizeFor: (pos) => (pos < 1 ? 0 : pos <= PRIZE.length ? PRIZE[pos - 1] : 80),
     seasonsElapsed: () => seasonsElapsed,
+    seasonsLeft: () => seasonsLeft,
     blocked: () => false,
     objectiveLocked: () => false,
     seasonDone: () => false,
@@ -114,6 +115,28 @@ test("factory() skips the next era's banned ids while the open era is live", () 
   assert.equal(quote.count, expected, "factory count excludes next-era bans");
   assert.equal(CareerPlanning.STAKE, 50);
   assert.ok(quote.count < naive);
+});
+
+test("#14948: a capped last season hides the unreachable era and counts every legal unowned part", () => {
+  const live = bootPlanning({ flavour: "driver", seasonsElapsed: 0, seasonsLeft: 5, teamId: "haas" });
+  live.Parts.setLegality(null, "open");
+  assert.ok(live.planning.transition(), "an open capped career still previews the next era");
+
+  const last = bootPlanning({ flavour: "driver", seasonsElapsed: 4, seasonsLeft: 1, teamId: "haas" });
+  last.Parts.setLegality(null, "open");
+  assert.equal(last.planning.transition(), null, "seasonsLeft 1 on a capped career has no next era");
+  const team = last.Teams.LIST.find((t) => t.id === last.career.team);
+  let naive = 0;
+  for (const cat of last.Parts.CATALOG) for (const opt of cat.options) {
+    if (!opt.cost || (last.career.owned || []).includes(opt.id)) continue;
+    if (last.Parts.isOptionAvailable && !last.Parts.isOptionAvailable(opt, team)) continue;
+    naive++;
+  }
+  assert.equal(last.planning.factory().count, naive, "factory counts every legal unowned part");
+
+  const spared = bootPlanning({ flavour: "driver", seasonsElapsed: 4, seasonsLeft: 5, teamId: "haas" });
+  spared.Parts.setLegality(null, "open");
+  assert.ok(spared.planning.transition(), "capExempt seasonsLeft stays at the career length");
 });
 
 test("#10290 C7: a string or junk proposedWages gives a finite cash projection", () => {

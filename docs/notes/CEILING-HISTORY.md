@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/career-planning-14948): #14948 career planning cap, PRESS mateRel, shared sponsor maths
+
+`(tree) eagerCodeBytes` 4096947 → **4096914** (−33). Lowered after sharing sponsor quote/end helpers and dropping the dead PRESS mateRel write (#14948).
+Fragment: `ratchets.d/cursor--career-planning-14948.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
 
 `(tree) eagerCodeBytes` 4094861 → **4094762** (−99). Lowered after MY TEAM winter goal redraw, start ambition lock, and identity-tier deal pricing, paid for by sharing `copyOwn` and equivalent shorter copies in `career.js`.
