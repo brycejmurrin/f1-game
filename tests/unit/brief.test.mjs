@@ -2490,3 +2490,30 @@ test("send orchestrator: an old block warns, an archived session is refused, an 
   assert.equal(run(["orchestrator", "DONE #1 --flag-like words -- kept", "--blocks", "b"])[1][2], "DONE #1 --flag-like words -- kept", "a quoted message keeps its dashes");
   assert.equal(run(["orchestrator", "DONE #1", "--blocks", "b", "--sessions"])[0], 2, "--sessions needs its page");
 });
+
+// #15018 (hunt #15012 R8): a TASK, CONTINUE PR or DEPLOY-RED launch goes through the same route as an issue's.
+test("launch --spec emits CREATE_SESSION for a TASK", () => {
+  const files = { "t.json": JSON.stringify(KIND_SPECS.TASK), "i.json": JSON.stringify(KIND_SPECS.ISSUE), "bad.json": "{" };
+  const d = (out) => ({ ...deps(ISSUE(1, ""), out), read: (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; },
+    api: (p) => (p.startsWith("issues?labels=batch") ? { json: [] } : { error: `unexpected ${p}` }) });
+  const out = [];
+  assert.equal(main(["launch", "--spec", "t.json", "--admit", "0", "--no-dup"], d(out)), 0);
+  const text = out.join("\n");
+  const cs = JSON.parse(out.find((l) => l.startsWith("CREATE_SESSION: ")).slice(16));
+  assert.deepEqual(cs.tags, ["apex:task-hunt-orchestration"]);
+  assert.equal(cs.title, `TASK hunt-orchestration: ${KIND_SPECS.TASK.task}`.slice(0, 120));
+  assert.equal(cs.permission_mode, "auto");
+  assert.equal(splitLaunch(text.slice(text.indexOf(BRIEF_HEADER), text.indexOf("\nCREATE_SESSION: "))).brief.trimEnd(), cs.prompt, "the prompt is the sent text");
+  assert.deepEqual(lintBrief(cs.prompt), []);
+  assert.equal(out.at(-1), "= brief launch TASK hunt-orchestration — pass CREATE_SESSION to create_session as is (prompt = the text above the LAUNCH: block)");
+  // The admit gate holds for an ISSUE spec, and --admit is required: a launch never skips the gate by leaving it out.
+  const o2 = [];
+  assert.equal(main(["launch", "--spec", "i.json", "--admit", "0", "--no-dup"], d(o2)), 2);
+  assert.ok(!o2.some((l) => l.startsWith("CREATE_SESSION")));
+  const o3 = [];
+  assert.equal(main(["launch", "--spec", "i.json", "--no-dup"], d(o3)), 2);
+  assert.equal(o3[0].split("\n")[0], "launch --spec needs --admit <n> (status-board's admit line): without it the admit-0 gate is off");
+  assert.equal(main(["launch", "--spec", "i.json", "--issue", "1", "--admit", "1"], d([])), 2, "--spec or --issue, never both");
+  assert.equal(main(["launch", "--spec", "bad.json", "--admit", "1"], d([])), 3);
+  assert.equal(main(["launch", "--spec", "i.json", "--admit", "1", "--attended"], d([])), 2);
+});
