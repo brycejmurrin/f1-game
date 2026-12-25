@@ -634,6 +634,33 @@ test("FirstLap #13579: post-first-lap: time, medal, ONE next step, then the full
   assert.equal(h.doc.getElementById("first-lap"), null);
 });
 
+test("FirstLap: the Daily button says today's circuit and weather, and HELP OFF only to a player who has help", () => {
+  const plan = { trackName: "Las Vegas", weather: "overcast", tod: "night" };
+  const cardNext = (settings, stubs) => {
+    const h = flHarness({}, null, { daily: { stop() {}, select() {}, plan: () => plan }, ROAD_FOLLOW: 0, raceLineAssist: 0, ...settings });
+    Object.assign(h.ctx, stubs);
+    h.doc.getElementById("fl-quick").click();
+    flRun(h, 84.5);
+    const b = h.doc.getElementById("fl-next");
+    assert.equal(b.textContent, "PLAY TODAY'S DAILY", "the same label");
+    assert.equal(b.className, "bigbtn", "still the main button");
+    assert.equal(b.children.length, 1, "one line under the label");
+    assert.equal(b.children[0].className, "mb-sub");
+    return { raw: b.children[0].textContent, sub: b.children[0].textContent.replace(/\u00a0/g, " "), spoken: b.attrs["aria-label"] };
+  };
+  const grip = (n) => ({ GripSteer: { level: () => n }, LoadingCard: { wxWord: () => "CLOUDY" } });
+  const none = cardNext({}, grip(1));
+  assert.equal(none.sub, "LAS VEGAS · CLOUDY", "no help of their own to lose");
+  assert.equal(none.spoken, "PLAY TODAY'S DAILY, LAS VEGAS, cloudy");
+  for (const [settings, stubs] of [[{ ROAD_FOLLOW: 0.31 }, grip(1)], [{ raceLineAssist: 0.2 }, grip(1)], [{}, grip(6)]]) {
+    const c = cardNext(settings, stubs);
+    assert.equal(c.sub, "LAS VEGAS · CLOUDY · HELP OFF");
+    assert.equal(c.spoken, "PLAY TODAY'S DAILY, LAS VEGAS, cloudy, steering help off");
+    assert.deepEqual(c.raw.split(" ").map((w) => w.length), [9, 1, 6, 1, 8], "a long line wraps between parts, never inside one");
+  }
+  assert.equal(cardNext({ raceLineAssist: -0.2 }, grip(1)).sub, "LAS VEGAS · CLOUDY", "a negative STEER ASSIST pushes off the line: no help");
+});
+
 test("FirstLap #13579: next step and medal rules", () => {
   const ctx = flLoad();
   assert.equal(ctx.FirstLap.nextStep({ dailyAvailable: true }).id, "daily");

@@ -86,6 +86,20 @@ function nextStep(opts) {
   if (opts && opts.dailyAvailable) return { id: "daily", label: "PLAY TODAY'S DAILY" };
   return { id: "share", label: "SHARE THIS LAP" };
 }
+/** What the Daily button leads to: its circuit, its weather, and HELP OFF when this player has steering help the
+ *  Daily's fixed rules switch off (SessionRecords prepareDaily). `spoken` follows the label in the button's name. */
+function dailyFacts(G) {
+  const p = G.daily.plan ? G.daily.plan() : null;
+  if (!p) return null;
+  const where = p.trackName.toUpperCase();
+  const wx = LoadingCard.wxWord(p.weather);
+  const helped = G.ROAD_FOLLOW > 0 || G.raceLineAssist > 0 || GripSteer.level() > 1;
+  return {
+    // No-break spaces inside a part: a long line wraps between parts only.
+    sub: [where, wx].concat(helped ? "HELP OFF" : []).map((t) => t.replace(/ /g, "\u00a0")).join(" · "),
+    spoken: ", " + where + ", " + wx.toLowerCase() + (helped ? ", steering help off" : ""),
+  };
+}
 function fmtLap(s) {
   if (!(s > 0)) return "—";
   const m = Math.floor(s / 60), r = s - m * 60;
@@ -239,10 +253,10 @@ function create(G, deps) {
     const step = nextStep({ dailyAvailable: daily });
     const lines = ["LAP " + fmtLap(result.lap)];
     if (result.medal) lines.push(MEDAL_LABEL[result.medal] + " MEDAL");
-    card("FIRST LAP", lines, [
-      button("fl-next", step.label, null, () => { phase = "off"; unmount(true); runStep(step); }, true),
-      toMenu,
-    ]);
+    const facts = step.id === "daily" ? dailyFacts(G) : null;
+    const next = button("fl-next", step.label, facts && facts.sub, () => { phase = "off"; unmount(true); runStep(step); }, true);
+    if (facts) next.setAttribute("aria-label", step.label + facts.spoken);
+    card("FIRST LAP", lines, [next, toMenu]);
   }
   function runStep(step) {
     if (step.id === "daily" && d.openTimeTrial) { d.openTimeTrial(true); return; }
