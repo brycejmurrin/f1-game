@@ -1,0 +1,1 @@
+Fixed: RESTART right after changing the TIME in PHOTO or the lighting tuner no longer fails with "COULD NOT LOAD CIRCUIT" and drops to the title: the restart waits for the world rebuild already under way (#14963).

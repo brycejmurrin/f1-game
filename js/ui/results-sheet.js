@@ -515,6 +515,9 @@ function buildResults(order, race) {
   appendCoachCards(G, els.resultsTable, watched, tr, trN, {
     friend, order, sourceOf, dnfOf,
   });   // STEWARDS + COACH INSIGHT (results-coach.js)
+  // A NUMBER, read out here: a closure that names `track` pins the built circuit for as long as any chip or
+  // button of this sheet lives, since closures share one scope (race-retain-vm.test.mjs).
+  const L = track && track.total > 0 ? track.total : 0;
   const classification = rankingList(els.resultsTable, tr("results.raceClassification", null, "Race classification"), "race");
   order.forEach((c, i) => {
     const dnf = dnfOf(c);
@@ -533,13 +536,19 @@ function buildResults(order, race) {
     // so its lap count is what separates it from the winner — say so.
     const winnerData = order[0] ? sourceOf(order[0]) : null;
     const carData = sourceOf(c) || {};
-    // Both sides take the same running discount (a car still running is flagged
-    // at its NEXT crossing), as RaceControl.classify's lapsAt does — applied to
-    // the car alone, a winner who never took the flag undercounted by one.
+    // When neither side took the flag, lap counters trail progress on the road
+    // (#14995); once flagged, keep the crossing counters (RaceControl.classify).
     const lapsAt = (d) => (d.lap | 0) + (d.finished ? 0 : 1);
-    const down = !dnf && winnerData && typeof winnerData.lap === "number" &&
-      isFinite(winnerData.lap) && typeof carData.lap === "number" && isFinite(carData.lap)
-      ? Math.max(0, lapsAt(winnerData) - lapsAt(carData)) : 0;
+    let down = 0;
+    if (!dnf && winnerData && typeof winnerData.lap === "number" && isFinite(winnerData.lap) &&
+        typeof carData.lap === "number" && isFinite(carData.lap)) {
+      if (!winnerData.finished && !carData.finished && L > 0 &&
+          Number.isFinite(winnerData.prog) && Number.isFinite(carData.prog)) {
+        down = Math.max(0, Math.floor((winnerData.prog - carData.prog) / L));
+      } else {
+        down = Math.max(0, lapsAt(winnerData) - lapsAt(carData));
+      }
+    }
     const suffix = dnf ? `  (${dnf})` : carData.penalty ? `  (+${carData.penalty}s${carData.penaltyWhy ? " " + carData.penaltyWhy : ""})` : "";
     const downSuffix = down ? "  (" + (down > 1 ? tr("results.lapsDown", { laps: trN(down) }, "+{laps} LAPS") : tr("results.lapDown", { laps: trN(down) }, "+{laps} LAP")) + ")" : "";
     nm.textContent = `${c.code}  ${c.name}${suffix}${downSuffix}`;
@@ -781,7 +790,8 @@ function buildTTResults() {
   els.resultsTable.appendChild(lbHead);
 
   const leaderboard = rankingList(els.resultsTable, tr("results.ttLeaderboard", null, "Time trial leaderboard"), "laps");
-  const board = G.records.board(track.def.id);
+  const trackId = track.def.id, trackName = track.def.name;   // strings: no closure on this sheet may hold G.track
+  const board = G.records.board(trackId);
   board.forEach((e, i) => {
     const team = G.teamById(e.teamId);
     const name = `${e.code}  ${e.name}${team ? `  · ${team.short}` : ""}`;
@@ -857,14 +867,13 @@ function buildTTResults() {
   const shareGhost = Ghost.snapshot();
   if (shareGhost) {
     const shareOpts = {
-      track: track.def.id,
+      track: trackId,
       context: Ghost.context(),
       // A day tag only restages the plain Daily on the receiving side (#8664).
       day: daily && !daily.evening && !daily.weekly ? daily.day : null,
       class: daily?.class,   // open or standard: the link restages the same one (#14888)
       cond: { weather: G.weatherArc ? G.weatherArc.from : G.raceWeather, tod: G.raceTimeOfDay },   // the lap's start, restaged by the link (#6884 A3)
     };
-    const trackId = track.def.id, trackName = track.def.name;   // strings: the chip must not hold G.track
     const ghostChips = dep.ShareCardChips; if (ghostChips) ghostChips.append(els.resultsTable, "res-ghost-card", () => {
       const shareLap = dep.ShareCode; const lap = shareLap ? shareLap.encode("lap", { track: trackId, day: shareOpts.day, time: shareGhost.time }) : {};
       return ShareCardData.fromGhost(shareGhost, cardRival, { trackId,
@@ -950,7 +959,7 @@ function buildTTResults() {
         clrBtn.textContent = tr("results.clearGhostFailed", null, "GHOST KEPT — RETRY CLEAR");
         return;
       }
-      const remaining = G.records.board(track.def.id);
+      const remaining = G.records.board(trackId);
       G.ttRecord = remaining.length ? remaining[0].t : Infinity;
       // The rebuild destroys this button: keep focus on its slot (js/ui/modal.js).
       const modal = dep.TopModal; if (modal && modal.keepFocus) modal.keepFocus(els.results, buildTTResults);

@@ -75,6 +75,7 @@ test('byte retrieval is paged, level independent and traversal/symlink safe', (t
   assert.equal(page.nextOffset, 19);
   assert.equal(page.totalBytes, 100000);
   for (const ref of ['/etc/passwd', '../foo', 'artifacts/agent-output/../agent-output/x', 'artifacts/agent-output/../../../package.json']) assert.throws(() => readOutputArtifact({ root, artifact: ref }));
+  assert.throws(() => readOutputArtifact({ root, artifact: 'artifacts/agent-output/missing.json' }), /artifact not found: artifacts\/agent-output\/missing\.json/);
   const link = path.join(root, 'artifacts/agent-output/link');
   fs.symlinkSync(path.join(ROOT, 'package.json'), link);
   assert.throws(() => readOutputArtifact({ root, artifact: 'artifacts/agent-output/link' }), /symlink/);

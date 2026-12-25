@@ -677,6 +677,13 @@ export function ownerGoneLines(gone, { sentinel = null } = {}) {
   return lines;
 }
 
+/** The `OWNER-UNKNOWN` lines alone (#15012 R33). `--json` prints them on STDERR: the sentinel and shepherd pages save
+ *  `--json` stdout to a file and fetch the next list_sessions page "when pr-board prints OWNER-UNKNOWN", and those
+ *  lines were printed only without `--json`, so that rule could never fire. Pure. */
+export const ownerUnknownLines = (gone) => ownerGoneLines((gone || []).filter((g) => g.why === "missing" && !g.atLand));
+/** What a board run prints on stderr beside its stdout: the OWNER-UNKNOWN lines of a `--json --sessions` run. Pure. */
+export const boardStderr = ({ json = false, sessions = null, gone = [] } = {}) => (json && sessions ? ownerUnknownLines(gone) : []);
+
 /** A tagged or recorded sentinel with a non-dead row on the saved pages, or null. Pure. */
 export function liveSentinel(sessions, recorded = new Set()) {
   const rows = sessions || [];
@@ -1019,7 +1026,7 @@ closed or merged number with a stderr note; a single --pr that is not open exits
 
 --sessions (repeatable: every page of list_sessions {mine:true}) adds one \`UNOWNED-DEAD #n <owner> (archived|failed|disconnected) → WATCH #n\`
 line per open PR whose Hand-off owner session child-health's DEAD test reads dead, and one \`OWNER-GONE #n <owner> (none) → WATCH #n\`
-per unowned PR. OWNER-UNKNOWN flags an unlisted owner for reconciliation. --json adds ownerGone. A \`land\` PR whose owner is archived or none
+per unowned PR. OWNER-UNKNOWN flags an unlisted owner for reconciliation (with --json: on stderr). --json adds ownerGone. A \`land\` PR whose owner is archived or none
 folds into ONE \`AT-LAND …\` line naming the live sentinel (tagged on the pages, or --state's \`sentinel\` id): expected, no WATCH. --json always adds \`ownerless\` (true|false; true for a
 train/ PR and a ready \`land\` cursor:/codex:/grok: row; null for a draft, another foreign row, or an unlisted owner): the PR sentinel's reconcile
 test, which counts a dead owner only with --sessions; with --sessions also \`ownerlessDraft\` (archived|failed|disconnected for a draft whose owner session is dead, else null).
@@ -1104,6 +1111,7 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     for (const n of Object.keys(sync)) console.log(`#${n} ${syncLine(n)}`);
     for (const l of foreignLapsedLines(foreign)) console.log(l);
   }
+  for (const l of boardStderr({ json: args.json, sessions: sessionRows, gone })) console.error(l);
   if (sessionRows && !args.json) {
     const recorded = recordedSentinels({ state: readState(args.state) });
     const live = liveSentinel(sessionRows, recorded);

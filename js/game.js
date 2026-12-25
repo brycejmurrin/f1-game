@@ -2016,7 +2016,7 @@ async function loadTrackStepped(idx, live, beforeReplace) {
     // regressing race-entry maxBlock/loadTrack wall while cutting track-switch
     // longtasks (see PR #1175 table). null (off/failed) → stepped build.
     const opts = trackBuildOpts(sessionDark, wantSlots);
-    const switchInSession = (state === "race" || state === "count");
+    const switchInSession = raceArmedSentinel();
     const msg = switchInSession && typeof TrackBuildClient !== "undefined"
       && await TrackBuildClient.build(idx, def, opts, gfx, sceneryResident(def.id) ? SCENERY_DIR + "/" + def.id + ".js" : null, live);
     if (track !== null || !live()) return false;   // a sync loadTrack, or the player backed out, meanwhile
@@ -2039,16 +2039,16 @@ async function loadTrackStepped(idx, live, beforeReplace) {
 // supersedes this one with the context intact (an intro's live() still reads "menu" until clearMenuScreens,
 // #3571), so it builds once more; a second such false fails the start (runSession's onFail), not "graphics reset".
 async function raceTrackStepped(idx, stale) {
-  for (let tries = 0; tries < 2; tries++) {
+  while (_wr.p) await _wr.p.catch(() => 0);   // a TIME rebuild in flight (RESTART keeps the session): let it land, the two loops superseded each other in turn (#14963)
+  for (let pass = 0; pass < 2; pass++) {
     if (await loadTrackStepped(idx, () => !stale() && !gfxContextLost())) return true;
-    if (stale()) return false;
-    if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }
+    if (stale()) return false; if (gfxContextLost()) return quitToMenuAfterCtxLost(), false;
   }
   throw new Error("track build superseded twice");
 }
 // The tuner's TIME chips (#6896): a day<->dark crossing mid-race was a sync Tracks.build per tap and on close. Now one
 // stepped build on the next task, coalesced (a tap back first builds nothing); physics skips the null world (K1).
-const _wr = { p: null }, inSession = () => state === "race" || state === "count";
+const _wr = { p: null }, inSession = raceArmedSentinel;
 function rebuildWorldDeferred() {
   if (!inSession()) { loadTrack(trackIdx); return null; }
   return _wr.p || (_wr.p = (async () => {
@@ -5236,7 +5236,7 @@ function updateCar(c, dt, ranked) {
   const otGate = !drive && otEnabled() && !c.finished && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.arm(c, otGate, otFast);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
-                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && gapAhead < OT_GAP && (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
+                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
                           _aiOtFire.blockerGap = blocker ? blockerGap : gapAhead * (c.speed || 1),
                           _aiOtFire.gapAhead = gapAhead * (c.speed || 1),
                           _aiOtFire.roomL = roomL, _aiOtFire.roomR = roomR, _aiOtFire.speed = c.speed, _aiOtFire.vTop = vT,
@@ -5249,7 +5249,7 @@ function updateCar(c, dt, ranked) {
                           _aiOtFire.blockerVmax = blocker ? paceVmax(blocker) : (ahead ? paceVmax(ahead) : 0),
                           _aiOtFire.ourVmax = S.pvA, _aiOtFire.ourPace = scriptPace(c),
                           _aiOtFire.blockerPace = blocker ? scriptPace(blocker) : (ahead ? scriptPace(ahead) : 0),
-                          AiDrive.otShouldFire(simRnd(), dt, _aiOtFire)));
+                          AiDrive.otShouldFire(simRnd(), dt, _aiOtFire))));   // a qualifying lap (an LTCS, nobody ahead) latches its pot once under OT_FIRE_V·vTop; only a pull is billed, so the push starts on the corner exit, as Quali's rollingLap spends its own (#14967)
   if (S.recordInput) S.recordInput.overtake = !!fire;
   if (OvertakeMode.prepare(c, fire, otGate, otFast, otTimeFor(c)) && c.isPlayer && sfxOn()) GameAudio.deployBoost();
   otFree = c.otT > 0;

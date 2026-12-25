@@ -344,6 +344,19 @@ test("evaluation rejects side effects by default and reports JavaScript exceptio
   assert.equal(r.isError, true); assert.equal(c.calls.at(-1).params.throwOnSideEffect, true);
   await s.evaluate(token, 0, "x++", true); assert.equal(c.calls.at(-1).params.throwOnSideEffect, false);
 });
+test("evaluate errors stay compact unless diagnostic asks for full CDP dumps (#15056)", async () => {
+  const { s, c } = await attached(); paused(c);
+  const bulky = { text: "Uncaught", exception: { description: "ReferenceError: noSuchVar", objectId: "huge-graph" },
+    lineNumber: 4, columnNumber: 2, exceptionId: 99 };
+  c.reply = async () => ({ result: { type: "undefined" }, exceptionDetails: bulky });
+  const compact = await callTool(s, "debugger_evaluate", { pauseToken: s.pause.token, expression: "noSuchVar.x" });
+  assert.equal(compact.isError, true);
+  assert.equal(compact.structuredContent.exception.description, "ReferenceError: noSuchVar");
+  assert.equal(compact.structuredContent.exceptionDetails, undefined);
+  assert.ok(JSON.stringify(compact.structuredContent).length < 800);
+  const diagnostic = await callTool(s, "debugger_evaluate", { pauseToken: s.pause.token, expression: "noSuchVar.x", diagnostic: true });
+  assert.equal(diagnostic.structuredContent.exceptionDetails.exceptionId, 99);
+});
 test("evaluate returns a one-line summary of an object result from V8's preview", async () => {
   const { s, c } = await attached(); paused(c);
   c.reply = async () => ({ result: { type: "object", objectId: "o1", description: "Object", preview: { overflow: false, properties: [{ name: "now", value: "31448" }, { name: "state", value: "menu" }] } } });
