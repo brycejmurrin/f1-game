@@ -14,17 +14,19 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-import { makeStorage } from "../helpers/storage-faults.mjs";
+import { makeStorage, storageError } from "../helpers/storage-faults.mjs";
 
 const read = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
-function page(store) {
-  const ls = makeStorage(store);
+function page(store, failAt = 0) {   // failAt: the 1-based setItem call that hits a full disk
+  const ls = makeStorage(store), write = ls.setItem;
+  let writes = 0;
+  ls.setItem = (k, v) => { if (++writes === failAt) throw storageError("QuotaExceededError"); write(k, v); };
   let reloads = 0;
   const ctx = vm.createContext({ localStorage: ls, location: { reload() { reloads++; } }, setTimeout, clearTimeout, JSON, Promise });
   seedLog(ctx);
   vm.runInContext(read("js/xr/xr-boot.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-boot.js") });
-  return { XrBoot: ctx.XrBoot, reloads: () => reloads };
+  return { XrBoot: ctx.XrBoot, Log: ctx.Log, reloads: () => reloads };
 }
 const snap = (m) => Object.fromEntries([...m].filter(([k]) => k !== "apex26.xrEnterPending").sort());
 
@@ -59,58 +61,34 @@ test("no stash, nothing restored; a corrupt stash is dropped without touching th
   assert.deepEqual(snap(store), { "apex26.gfxBackend": "webgl2" });
 });
 
-test("corrupt stash while the VR renderer pin is live: restore clears both pin keys and warns", () => {
-  const store = new Map([
-    ["apex26.gfxBackend", "three"],
-    ["apex26.tlxForceGL", "1"],
-    ["apex26.xrPrevBackend", "{not json"],
-  ]);
-  const warned = [];
-  const ls = makeStorage(store);
-  const ctx = vm.createContext({
-    localStorage: ls,
-    location: { reload() {} },
-    setTimeout,
-    clearTimeout,
-    JSON,
-    Promise,
-    console: { ...console, warn: (...a) => warned.push(a.join(" ")) },
+for (const [label, stash] of [["an unparseable", "{not json"], ["an empty", "{}"], ["a wrong-shape", '{"gfxBackend":7,"tlxForceGL":null}'], ["an array", "[]"]]) {
+  test(`${label} stash: a live VR pin is cleared, a pick of the player's own is kept, and both are logged (#14987)`, () => {
+    for (const [before, after] of [
+      [{ "apex26.gfxBackend": "three", "apex26.tlxForceGL": "1" }, {}],
+      [{ "apex26.gfxBackend": "webgpu", "apex26.tlxForceGL": "0" }, { "apex26.gfxBackend": "webgpu", "apex26.tlxForceGL": "0" }],
+      [{ "apex26.gfxBackend": "three" }, { "apex26.gfxBackend": "three" }],   // half the pair is no VR pin
+      [{ "apex26.gfxBackend": "webgl2", "apex26.tlxForceGL": "1" }, { "apex26.gfxBackend": "webgl2", "apex26.tlxForceGL": "1" }],
+    ]) {
+      const store = new Map(Object.entries({ ...before, "apex26.xrPrevBackend": stash }));
+      const h = page(store), warned = [];
+      h.Log.warn = (...msg) => warned.push(msg.join(" "));
+      const restored = h.XrBoot.restorePinnedBackend();
+      assert.deepEqual({ restored, warned: warned.length, after: snap(store) }, { restored: true, warned: 1, after });
+    }
   });
-  seedLog(ctx);
-  vm.runInContext(read("js/xr/xr-boot.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-boot.js") });
-  assert.ok(ctx.XrBoot.restorePinnedBackend() && warned.some((m) => /stash|corrupt|VR/i.test(m)));
-  assert.deepEqual(snap(store), {});
-});
+}
 
-test("quota on the third ENTER VR write rolls back the pin instead of leaving gfxBackend on three", () => {
-  const store = new Map([["apex26.gfxBackend", "webgl2"]]);
-  let writes = 0;
-  const ls = makeStorage(store);
-  const wrapped = {
-    get length() { return ls.length; },
-    key: (i) => ls.key(i),
-    getItem: (k) => ls.getItem(k),
-    removeItem: (k) => ls.removeItem(k),
-    setItem(k, v) {
-      writes++;
-      if (writes === 3) {
-        throw Object.assign(new Error("storage quota exceeded"), { name: "QuotaExceededError" });
-      }
-      ls.setItem(k, v);
-    },
-  };
-  const ctx = vm.createContext({ localStorage: wrapped, location: { reload() {} }, setTimeout, clearTimeout, JSON, Promise });
-  seedLog(ctx);
-  vm.runInContext(read("js/xr/xr-boot.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-boot.js") });
-  assert.deepEqual(
-    { gate: { ...ctx.XrBoot.ensureXrBackend() }, after: snap(store) },
-    {
-      gate: { ok: false, message: "VR needs WebGL2 (allow site storage)" },
-      after: { "apex26.gfxBackend": "webgl2" },
-    },
-  );
-});
-
+for (const failAt of [1, 2, 3, 4]) {
+  test(`a full disk on ENTER VR write ${failAt} leaves the 2D pick, no stash and no pending enter (#14987)`, () => {
+    // An older request is still pending: a failed ENTER must not leave it to fire on the next boot.
+    const store = new Map([["apex26.gfxBackend", "webgl2"], ["apex26.xrEnterPending", "1"]]);
+    const h = page(store, failAt);
+    const gate = { ...h.XrBoot.ensureXrBackend() };
+    assert.deepEqual({ gate, reloads: h.reloads(), after: Object.fromEntries(store) }, {
+      gate: { ok: false, message: "VR needs WebGL2 (allow site storage)" }, reloads: 0, after: { "apex26.gfxBackend": "webgl2" },
+    });
+  });
+}
 
 test('armed retained-capability ENTER uses the reversible pin instead of a reload dead end', async () => {
   const store = new Map([['apex26.gfxBackend', 'webgl2'], ['apex26.xr', '1'], ['apex26.xrCaps', '1']]);

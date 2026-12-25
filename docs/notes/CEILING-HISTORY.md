@@ -1,10 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-25 — PR #<n> (cursor/xr-backend-pin-stash-444a): #14987 VR stash pin cleanup
+## 2026-12-25 — PR #15110 (cursor/xr-backend-pin-stash-444a): #14987 damaged VR renderer stash and ENTER VR rollback
 
-`(tree) eagerCodeBytes` 4094861 → **4095270** (+409). Deliberate raise past the absorb: corrupt-stash rollback and ENTER VR quota catch in `xr-boot.js` (#14987).
-`(tree) typeofGuards` 2386 → **2387** (+1). Deliberate raise past the absorb: `typeof Log` guard on the corrupt-stash warning.
+`(tree) eagerCodeBytes` 4096558 → **4096874** (+316). Deliberate raise past the absorb: the damaged-stash check, the shared `readPins()` and the rollback of a half-written pin in `xr-boot.js` (#14987).
 Fragment: `ratchets.d/cursor--xr-backend-pin-stash-444a.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
 
 `(tree) eagerCodeBytes` 4082668 → **4082789** (+121). Deliberate raise past the absorb: `tyresOn` on the RaceControl port and the safety-car weave cue guard in `race-control.js` (#14992).
