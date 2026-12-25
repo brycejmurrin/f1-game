@@ -1,9 +1,5 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-25 — PR #<n> (cursor/fine-pointer-hover-f8d0): #14952 front: pause/title/settings fine-pointer hover fills (R4-R6)
-
-`(tree) rawColor` 238 → **243** (+5). Deliberate raise past the absorb: gated hover/active rules for pause stack doors, title `#overlay .bigbtn.alt` / `#soundbtn`, and LEARN doors (`rgba` shadow literals on `#pm-resume`).
-Fragment: `ratchets.d/cursor--fine-pointer-hover-f8d0.json`.
 ## 2026-12-25 — PR #<n> (cursor/suppress-sc-tyre-cue-14992-1e14): RaceControl tyresOn port + syncScSkill wear gate (#14992)
 
 `(tree) eagerCodeBytes` 4082668 → **4082789** (+121). Deliberate raise past the absorb: `tyresOn` on the RaceControl port and the safety-car weave cue guard in `race-control.js` (#14992).

@@ -497,6 +497,16 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   box-shadow: none;
 }
 :root[data-look-pause-style="outline"] #pausemenu #pm-resume { background: transparent; border-color: var(--red); box-shadow: none; color: var(--text); }
+@media (hover: hover) and (pointer: fine) {
+  :root[data-look-pause-style="outline"] #pausemenu .sheet-body.stack > button:is(#pm-restart, #pm-settings, #pm-howto, #pm-standings, #pm-quit):not(#pm-resume):not(.armed):is(:hover, :focus-visible) {
+    background: var(--plate-hover);
+    border-color: var(--plate-line);
+  }
+  :root[data-look-pause-style="outline"] #pausemenu #pm-resume:is(:hover, :focus-visible) {
+    background: var(--plate-hover);
+    border-color: var(--red);
+  }
+}
 /* TEXT ALIGN: LEFT reads like a list — labels and the PAUSED heading on the
    start edge. */
 :root[data-look-pause-align="left"] #pausemenu .sheet-body.stack > button { justify-content: flex-start; text-align: start; }
