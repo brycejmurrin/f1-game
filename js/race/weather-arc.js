@@ -7,7 +7,7 @@ const WeatherArc = (function () {
   // storm.js) sits above rain: as wet a road, but heavier rain and no visibility.
   const LADDER = ["dry", "wet", "rain", "storm"];
   // Every weather id, in RACE SETTINGS order (#7883 R5).
-  // SNOW (#15113) is opt-in and STABLE: no ladder, TARGETS or INTENSITY row, and no MIXED arc starts from it.
+  // SNOW (#15113) is opt-in and STABLE: no ladder, TARGETS or INTENSITY row; no MIXED arc from it.
   const IDS = Object.freeze(["dry", "wet", "rain", "storm", "overcast", "fog", "snow"]);
   // What a CHANGEABLE race may be walked TO — the ladder plus the lateral pair.
   // The seed draws from the first five (the pre-storm list, so every existing

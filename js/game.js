@@ -4213,7 +4213,7 @@ const _dlApi = { id: null, total: 0, track: null, sample: null, curvature: null,
 function drivingLineApi(trk) {
   const drive = player?.tyreBaseMods?.drive || null;   // F2 / F3 / GT: their own grip, wing and brakes, as in the force model
   const wet = Math.round(trackWetness() * 20) / 20;   // 0.05 steps: rebuild on a step or tread, never every frame
-  const grip = TyreModel.weatherGrip(TyreModel.treadOf(player, raceWeather, wet), wet);
+  const grip = TyreModel.weatherGrip(TyreModel.treadOf(player, raceWeather, wet), wet, raceWeather);
   if (_dlApi.track !== trk || _dlApi.vTop !== vTop() || _dlApi.drive !== drive || _dlApi.grip !== grip) {
     _dlApi.id = trk.def.id; _dlApi.total = trk.total; _dlApi.track = trk;
     _dlApi.sample = (s, out) => Tracks.sample(trk, s, out);

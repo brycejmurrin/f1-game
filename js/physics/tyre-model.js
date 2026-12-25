@@ -656,7 +656,7 @@ const TyreModel = (function () {
     const f = clamp(arc.t / Math.max(1, arc.dur), 0, 1);
     return wetValue(arc.from) + (wetValue(arc.to) - wetValue(arc.from)) * f;
   }
-  // `weather` "snow" (#15113) reads the snow row; carGrip and aquaInto pass it, a caller without it prices water.
+  // `weather` "snow" (#15113) reads the snow row; a caller that passes no id prices water.
   function weatherGrip(tread, w, weather) {
     const table = PhysicsConsts.WET_GRIP, t = Number.isInteger(tread) && tread >= 0 && tread <= 2 ? tread : 0;
     if (w === 0) return table.dry[t];

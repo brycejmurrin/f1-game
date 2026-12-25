@@ -63,6 +63,8 @@ test("grip: snow is below a storm on every tread, and full wet > intermediate > 
     assert.ok(T.snow[t] < Math.min(T.dry[t], T.wet[t]), "tread " + t + " is worst in snow");
     assert.equal(TM.weatherGrip(t, 1, "snow"), T.snow[t], "weatherGrip reads the row at full cover");
     assert.equal(TM.weatherGrip(t, 1, "storm"), T.rain[t], "a storm is rain's row");
+    assert.equal(TM.aquaInto({ tread: t }, 0, "snow", 1, 1).grip, T.snow[t], "aquaInto, every car's physics read, at rest");
+    assert.equal(TM.carGrip({ tread: t }, "snow", 1, 1), T.snow[t], "carGrip");
     assert.equal(TM.weatherGrip(t, 0, "snow"), T.dry[t], "a dry patch under a snow sky is a dry road");
   }
   assert.ok(T.snow[2] > T.snow[1] && T.snow[1] > T.snow[0], "wet > inter > slick: " + T.snow);
