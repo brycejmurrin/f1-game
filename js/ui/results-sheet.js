@@ -902,9 +902,18 @@ function buildTTResults() {
     const action = (id, text) => {
       const btn = document.createElement("button");
       btn.type = "button"; btn.className = "sel-chip"; btn.id = id; btn.textContent = text;
+      if (lapNote) btn.setAttribute("aria-describedby", lapNote.id);
       els.resultsTable.appendChild(btn);
       return btn;
     };
+    // These send the stored lap, not the headline's session best: name it when the two print differently (#14919).
+    const savedLap = fmtLap(shareGhost.time, "-");
+    const lapNote = savedLap !== fmtLap(best, "-") ? document.createElement("p") : null;
+    if (lapNote) {
+      lapNote.className = "res-row"; lapNote.id = "res-ghost-lap";
+      lapNote.textContent = tr("results.sendsSavedLap", { time: savedLap }, "SENDS YOUR SAVED LAP {time}");
+      els.resultsTable.appendChild(lapNote);
+    }
     const link = action("res-ghost-copy-link", tr("results.copyLink", null, "COPY LINK"));
     link.onclick = () => copy(link, "url", tr("results.ghostLink", null, "Ghost link"));
     const code = action("res-ghost-copy-code", tr("results.copyCode", null, "COPY CODE"));

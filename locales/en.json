@@ -974,6 +974,7 @@
   "results.saving": "SAVING…",
   "results.selectCopy": "SELECT & COPY",
   "results.selectCopyLabel": "{label} — select and copy",
+  "results.sendsSavedLap": "SENDS YOUR SAVED LAP {time}",
   "results.sessionBest": "SESSION BEST",
   "results.sessionOnly": "SESSION ONLY — this result has not been saved to this device.",
   "results.sponsorBonus": "Sponsor bonus",
