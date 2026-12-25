@@ -2661,7 +2661,7 @@ async function startRaceBody() {
     // DIVIDES it, and only on the sprint leg of a sprint weekend.
     lapsTarget = SeasonCal.lapsFor(raceLaps, season);
   }
-  applyRaceSettings(); lapRec.finalLap = 0;   // finalLap(): once per race
+  frame.snowNew = 1; applyRaceSettings(); lapRec.finalLap = 0;   // finalLap(): once per race; snowNew: js/fx/snow.js starts the snow visuals over
   rlap("settings");
   // "rain" = storm; "wet" = the DRIZZLE tier — initRainDrops seeds sparse/short/slow
   // streaks per the drizzle* TUNE_DEFS. Gating this on isRaining() made the whole
@@ -2758,7 +2758,7 @@ async function startRaceBody() {
     }
   }
   skids.reset();
-  Particles.clear(); frame.snowNew = 1;   // no stale smoke/spray teleporting into the new session; Snow.frame starts the snow visuals over
+  Particles.clear();   // no stale smoke/spray teleporting into the new session
   els.hud.hidden = false; els.lights.hidden = false; els.pausebtn.hidden = false;
   if (els.btnCam) els.btnCam.hidden = false;
   setHudUserHidden(false);   // start every race with the HUD shown (+ resets the toggle label)

@@ -242,6 +242,22 @@ test("a snowFx force and the cover level do not carry into the next race: Snow.r
   assert.deepEqual(tickGame("clear", false), { snow: 0.5, cover: 0.5, rain: 0 });
   start();
   assert.deepEqual(tickGame("clear", false), { snow: 0, cover: 0, rain: 0 }, "and is gone at the race after");
+  // The real order: the settings pass (Snow.sky) sees the flag before the game seeds its rain, so a stale pin
+  // never paints the new race's sky and a drizzle seed is not overwritten by the hand-back.
+  snow.S.force(1); tickGame("clear", false);
+  assert.ok(snow.P.rainSnow());
+  start();
+  const G = { frame: fr, frameSky: {}, raceWeather: "wet", raceTimeOfDay: "day" };
+  assert.equal(snow.S.sky(G, false), false, "no snow sky from the last race's pin");
+  assert.deepEqual({ ...snow.S.state() }, { fall: 0, cover: 0, forced: null });
+  assert.ok(!snow.P.rainSnow() && fr.snowNew === 0);
+  snow.P.rainSeed(true); snow.P.rainShow(true);   // the game's own drizzle seed
+  const drawn = () => { snow.P.rainUpdate(1 / 60, [0, 5, 0], 1); snow.frames.length = 0; snow.P.draw(); return quads(snow.frames.at(-1)); };
+  const drizzle = drawn().length;
+  tickGame("wet", true);
+  const after = drawn();
+  assert.ok(drizzle > 0 && drizzle < rq.length / 2, `the rig's drizzle is sparse (${drizzle} vs ${rq.length})`);
+  assert.ok(Math.abs(after.length - drizzle) <= drizzle * 0.2 && after.every(isRain), `drizzle survives the first frame (${after.length} vs ${drizzle})`);
 });
 
 // F3: the distant shower curtain is falling WATER.

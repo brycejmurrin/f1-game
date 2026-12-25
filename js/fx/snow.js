@@ -61,29 +61,42 @@ const Snow = (function () {
   /** frame.rain while it snows: no falling WATER, so no puddle rings and no lens droplets. */
   const rain = (r) => (_fall > 0 ? 0 : r);
 
+  const field = () => (typeof Particles !== "undefined" ? Particles : null);
+  /** Give the flake field back to the rain. wet: show (and reseed) rain now. */
+  function handBack(P, weather, wet) {
+    _flakes = false;
+    P.rainIntensity(typeof Storm !== "undefined" ? Storm.rainK(weather) : null);
+    if (wet) P.rainSeed(false);
+    P.rainShow(!!wet);
+  }
+  /** Race start: game.js startRaceBody raises frame.snowNew ahead of its settings pass, so sky() gets
+   *  here first, before the game seeds the new race's rain or drizzle; frame() is the fallback. No
+   *  snowFx pin and no cover carry over, and a race that starts in snow starts covered. A pin no
+   *  frame has seen yet (snowFx just before or after race()) belongs to the new race and stays.
+   *  seeded: the game has already seeded its rain (the frame() path), so show it. */
+  function newRace(fr, weather, seeded, wet) {
+    if (!fr || !fr.snowNew) return;
+    fr.snowNew = 0;
+    const pin = _fresh ? _forced : null, P = field();
+    if (_flakes && P) handBack(P, weather, seeded && wet);
+    reset();
+    if (pin != null) force(pin);
+  }
+
   /** The frame feed (game.js): tick, then keep the particle field in the right
    *  mode. wet: the road is wet (what the rain field shows once snow has left).
    *  fr: game.js's frame; it gets frame.snow, frame.snowCover and a zeroed frame.rain while it snows. */
   function frame(dt, weather, wet, fr) {
-    // Race start (game.js startRaceBody sets frame.snowNew): no snowFx pin and no cover carry over from the
-    // last race, and one that starts in snow starts covered. The block below hands a flake field back.
-    // A pin set since the last frame (snowFx right after race()) belongs to the new race and stays.
-    if (fr && fr.snowNew) { fr.snowNew = 0; const pin = _fresh ? _forced : null; reset(); if (pin != null) force(pin); }
+    newRace(fr, weather, true, wet);
     _fresh = false;
     const s = tick(dt, weather);
     if (fr) { fr.rain = rain(fr.rain || 0); fr.snow = s.fall; fr.snowCover = s.cover; }
-    const want = s.fall > 0;
-    const P = typeof Particles !== "undefined" ? Particles : null;
+    const want = s.fall > 0, P = field();
     // Re-arm whenever the field is not showing flakes, not only on the edge: a race start or a live
     // weather change reseeds and hides the rain field behind our back.
     if (P && (want ? !P.rainSnow() : _flakes)) {
-      _flakes = want;
-      if (want) { P.rainIntensity(K.FLAKES); P.rainSeed(false); P.rainShow(true); }
-      else {
-        P.rainIntensity(typeof Storm !== "undefined" ? Storm.rainK(weather) : null);
-        if (wet) P.rainSeed(false);
-        P.rainShow(!!wet);
-      }
+      if (want) { _flakes = true; P.rainIntensity(K.FLAKES); P.rainSeed(false); P.rainShow(true); }
+      else handBack(P, weather, wet);
     }
     return s;
   }
@@ -93,6 +106,7 @@ const Snow = (function () {
    *  multiply of the base weather), so it never compounds and reads the same
    *  whatever the weather under the override was. Lamps are untouched. */
   function sky(G, night) {
+    if (G) newRace(G.frame, G.raceWeather, false, false);
     if (!G || !G.frame || !G.frameSky || !(target(G.raceWeather) > 0)) return false;
     const S = K.SKY, tod = G.raceTimeOfDay;
     const l = night ? S.NIGHT : (tod === "dusk" || tod === "dawn" || tod === "sunset") ? S.DUSK : 1;
