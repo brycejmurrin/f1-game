@@ -854,14 +854,7 @@ const HudFit = (function () {
   // edge. :root[data-flag-low] (css/hud.css) then takes the plate's bottom;
   // otherwise the flag sits 44px under the tower, where a dropped gap strip
   // ends — the old 74px literal paid for the plate on every phone (2026-10-14).
-  {
-    const sc = els.hudSectors && !els.hudSectors.hidden ? els.hudSectors.getBoundingClientRect() : null;
-    const fl = els.flag ? els.flag.getBoundingClientRect() : null;
-    const flagRight = fl && fl.width ? fl.right : vpW() / 2 + 80;
-    const low = !!(sc && sc.width && (sc.left < flagRight + 8 || portraitPhone));
-    if (low !== ("flagLow" in root.dataset)) { if (low) root.dataset.flagLow = "1"; else delete root.dataset.flagLow; }
-    hStyle(root, "--hud-sec-bottom", (portraitPhone && sc && sc.height ? sc.bottom : 0).toFixed(1) + "px");
-  }
+  hStyle(root, "--hud-sec-bottom", flagLow(root, portraitPhone).toFixed(1) + "px");
   // Fit just rewrote bands/docks — clipper boxes may have moved. Drop the lane
   // rect cache so radioTopSlot / announceLane re-measure once, then warm it.
   dropLaneRects();
@@ -888,6 +881,32 @@ const HudFit = (function () {
     const line = `hudfit top=${pv("--hud-z-top")} dock=${pv("--hud-z-dock")} drw=${pv("--dock-r-w")} sec=${rc(els.hudSectors)} pause=${rc(els.pausebtn)} cam=${rc(els.btnCam)}`;
     if (line !== fitLets._fitTrace) { fitLets._fitTrace = line; Log.debug("ui", line); }
   }
+}
+/** Writes :root[data-flag-low]; returns the portrait plate's bottom for --hud-sec-bottom (0 elsewhere). */
+function flagLow(root, portraitPhone) {
+  const sc = els.hudSectors && !els.hudSectors.hidden ? els.hudSectors.getBoundingClientRect() : null;
+  const fl = els.flag ? els.flag.getBoundingClientRect() : null;
+  const flagRight = fl && fl.width ? fl.right : vpW() / 2 + 80;
+  const low = !!(sc && sc.width && (sc.left < flagRight + 8 || portraitPhone));
+  if (low !== ("flagLow" in root.dataset)) { if (low) root.dataset.flagLow = "1"; else delete root.dataset.flagLow; }
+  return portraitPhone && sc && sc.height ? sc.bottom : 0;
+}
+// A FLAG CHIP SHOWING OR GOING MOVES NO CLUSTER IN LANDSCAPE (#15027 m1): re-derive what hangs off the chip
+// (data-flag-low, the radio slot, the readout clearances) and re-probe the stamp, with no fitPass. False = the
+// caller owes the full invalidate: portrait and the BROADCAST phone stack size their caps from the chip's box,
+// a MOVED chip is in the fit key, and an unfitted or already-pending HUD has nothing to keep.
+function flagFlip() {
+  const root = document.documentElement, body = document.body;
+  if (!fitLets._hudTop || !fitLets._fitKey || fitLets._fitPending || body.classList.contains("hud-hidden")) return false;
+  const bcast = body.classList.contains("hud-prof-broadcast");
+  if (bcast || els.flag.hasAttribute?.("data-hl") || (!Dom.isDesktop() && window.matchMedia?.("(orientation: portrait)").matches)) return false;
+  flagLow(root, false);
+  dropLaneRects();
+  radioTopSlot(root, bcast);
+  radioPaintedCollapse(root);
+  dep.HudLayout?.clearReadouts?.();
+  _fitStamped = false; _stampKey = "";   // this tick's phoneFitStampSync probes with the chip in place
+  return true;
 }
 // THE 3 s BACKSTOP RE-FITS ONLY WHAT RESIZED, seen by a ResizeObserver (no layout read); why and the settle window: docs/notes/LIVE-INPUT-H11-2026-10-20.md.
 const FIT_SETTLE_MS = 400, FIT_SKIP_MAX = 9, _fitSeen = new WeakSet(), _fitSize = new WeakMap();
@@ -969,9 +988,43 @@ function hlKey() {
     else if (el.id === "hud-speed" && el.lastElementChild) k += "s" + el.lastElementChild.textContent + ",";
     // REL's rows sit in fixed columns: its row count re-keys, the ResizeObserver catches a box that still grows.
     else if (_HL_LIST.has(el.id)) k += "c" + el.childElementCount + ",";
-    else k += "v" + (el.textContent || "").length + ",";
+    // The zone countdown and AERO ZONE hold one width (css/hud.css #hud-aero[data-zone]): digits rolling over move nothing.
+    else if (el.id === "hud-aero" && (el.dataset?.zone === "near" || el.dataset?.zone === "in")) k += "z,";
+    else {
+      let n = (el.textContent || "").length;
+      const held = _hlHeld[i];
+      if (held) for (let j = 0; j < held.length; j++) n -= (held[j].textContent || "").length;
+      k += "v" + n + ",";
+    }
   }
   return k;
+}
+// THE TOWER'S VALUES HOLD THEIR WIDEST SPELLING IN CSS ("A STABLE TOWER", css/hud.css), so their words are not in
+// the key (#15027 m2): the phone seed moves the whole tower, and POS 9/22 <-> 10/22, LAP 9 -> 10 and BEST "-" ->
+// a time each re-fitted the HUD for a box that did not change. A spelling past the reserve (LAP 100/100) still
+// grows its box, which the ResizeObserver backstop sees. Per moved piece: the held values inside it, per full fit.
+const _HL_HELD = ["hud-pos", "hud-lap", "hud-time", "hud-best", "hud-delta-n"];
+let _hlHeld = [];
+function hlHeldRead() {
+  const held = [];
+  for (const id of _HL_HELD) { const n = document.getElementById?.(id); if (n) held.push(n); }
+  _hlHeld = [];
+  for (let i = 0; i < _hlEls.length; i++) {
+    const inside = held.filter((h) => { for (let n = h; n; n = n.parentNode) if (n === _hlEls[i]) return true; return false; });
+    _hlHeld.push(inside.length ? inside : null);
+  }
+}
+// THE BODY CLASSES IN THE KEY, less the ones that move no cluster (#15027 m3). The fit itself lights hud-tyre-stack
+// and hud-radio-top, so with them in the key a fit that flipped one stored a stale key and ran again next tick.
+// The mirror's pair only moves the radio card and the flag (css/hud.css body.hud-mirror-on): a LOOK BACK hold
+// drops and relights them, which cost two full fits. fitHud re-reads the mirror's painted bottom on that change
+// instead (mirrorClear). Cached on the raw string: the regex runs once per class change, not per 10 Hz tick.
+const _CN_FREE = /(?:^|\s)hud-(?:tyre-stack|radio-top|mirror-on|mirror-side)(?=\s|$)/g;
+let _cnRaw = null, _cnKey = "", _cnMir = false, _mirWas = false;
+function bodyKey() {
+  const cn = document.body.className || "";
+  if (cn !== _cnRaw) { _cnRaw = cn; _cnKey = cn.replace(_CN_FREE, "").trim(); _cnMir = /(?:^|\s)hud-mirror-on(?=\s|$)/.test(cn); }
+  return _cnKey;
 }
 let _fitClearSeq = 0, _hlEls = [];   // the stamp's sequence; the data-hl list hlKey keys on (re-read per full fit)
 /** Phone-only: after REL/sectors/announce land, re-fit rows and publish stamp. */
@@ -1084,7 +1137,7 @@ function fitHud() {
   // _cssRootKey above for why they could not stay where they were.
   syncComputedRootVars();
   const scale = UiScale.env().hud || fitLets._cssScale;
-  // body.className is part of the key: cycling STEERING MODE re-parents the
+  // body.className (bodyKey: less the classes that move no cluster) is part of the key: cycling STEERING MODE re-parents the
   // dock groups (layoutDocks), so the tallest column's height changes while
   // viewport and scale do not — without it the key holds the stale dock cap for
   // the whole 3 s backoff (measured: the steer-cycling audit cells clipped at
@@ -1123,8 +1176,10 @@ function fitHud() {
   let dockSig = "" + retiredWait();
   for (const b of dockButtons()) dockSig += +b.hidden;   // the list is cached; per tick only `.hidden`
   const head = vpW() + "x" + vpH() + "@" + scale + "+" + btnScale + "|" + gapLen + "." + secRows + "." + dockSig + (_rx.delta && !_rx.delta.hidden ? "d" : "") + "|";
-  const tail = "|" + document.body.className;
+  const tail = "|" + bodyKey();
   const sameKey = head + hlKey() + tail === fitLets._fitKey;
+  // The mirror came or went and nothing else moved: its painted bottom and the stamp's clash probe, no fitPass.
+  if (_cnMir !== _mirWas) { _mirWas = _cnMir; if (sameKey) { mirrorClear(root); _stampKey = ""; } }
   // Backstop due, nothing resized: wait another 3 s, but probe once. A move with no resize (a wrap-reverse
   // BOOST crawl, a dock reflow) marks no box dirty, and the settled return alone held it ~30 s (#11675 F3).
   let probeDue = false;
@@ -1159,6 +1214,7 @@ function fitHud() {
     fitLets._fitWait = 0;
   }
   _hlEls = document.querySelectorAll ? document.querySelectorAll("[data-hl]") : [];
+  hlHeldRead();
   const key = head + hlKey() + tail;
   // A CHANGED key (resize / hud-scale) re-fits at the next tick; the counter
   // only paces the same-key safety re-measure: 30 ticks at the ~10 Hz HUD
@@ -1183,7 +1239,7 @@ let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the 
       const pending = !!fitLets._fitPending || !fitLets._fitKey;
       return { ok: true, settled: _fitAt > 0 && !_fitDrift && !_fitSettleT && !pending, dirty: _fitObsDirty, drift: _fitDrift, settleTimer: !!_fitSettleT, pending, sinceFitMs: _fitAt ? Math.round(_fitNow() - _fitAt) : null };
     };
-    return { fitHud, phoneFitStampSync, voidStamp: () => { _fitStamped = false; } };
+    return { fitHud, phoneFitStampSync, flagFlip, voidStamp: () => { _fitStamped = false; } };
   }
   /** @type {null | (() => object)} */
   let _settledRead = null;

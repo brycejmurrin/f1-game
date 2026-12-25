@@ -899,6 +899,24 @@ test("fitHud: a steady same-key full fit writes no root custom property (#2797)"
   assert.deepEqual(writes, [], "a re-fit of an unchanged layout must not touch <html>'s style");
 });
 
+// #15027 m3: body.className was in the fit key whole, so a fit that lit or dropped hud-radio-top (radioTopSlot runs
+// inside the pass) stored a key that no longer matched the body, and the next tick ran the full fit again.
+test("fitHud: a fit that flips hud-radio-top does not re-fit on the next tick (#15027)", () => {
+  const h = bootFlipHarness({ scale: 1, W: 1280, H: 720 });
+  h.paintAt(h.pub());
+  h.invalidate();
+  h.tick();
+  const cl = h.sb.document.body.classList, lit = cl.contains("hud-radio-top");
+  let fits = 0;
+  const was = h.sb.HudLayout;
+  h.sb.HudLayout = { ...was, fit(...a) { fits++; return was && was.fit ? was.fit(...a) : undefined; } };
+  cl.toggle("hud-radio-top", !lit);   // what a pass that changed the slot leaves behind
+  h.tick(); h.tick();
+  assert.equal(fits, 0, "the class the fit owns is not a re-fit trigger");
+  cl.toggle("hud-hidden", true); h.tick(); cl.toggle("hud-hidden", false); h.tick();
+  assert.equal(fits, 1, "a class that does move the HUD still re-fits");
+});
+
 // #7239 member 1: a clash phoneFitStampSync cannot clear re-ran up to 8 probe passes (rect reads, offsetHeight,
 // getComputedStyle) on every 10 Hz tick, because a voided stamp never matched the skip key. fitHud bounds the same
 // case with FIT_CLASH_TRIES; the stamp probe now does too, and probes again on a changed key or the 3 s backstop.
