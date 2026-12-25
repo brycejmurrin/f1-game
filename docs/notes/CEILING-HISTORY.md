@@ -4911,3 +4911,4 @@ Fragment: `ratchets.d/claude--lamp-streak-13587.json`.
 `js/agent/apex.js lines` 2378 → **2383** (+5). Same hook seam for #14037 member 3.
 `(tree) eagerCodeBytes` 4055466 → **4055790** (+324). Exported `brakeRingOk` / ramp helpers on `CarWheels` and the matching `carEffects` fields; no extraction removes a eager path.
 Fragment: `ratchets.d/cursor--car-effects-14052-da3c.json`.
+

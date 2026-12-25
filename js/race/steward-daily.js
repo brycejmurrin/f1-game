@@ -121,6 +121,7 @@ const StewardDaily = (function () {
       setTimeout(go, 0);
       return true;
     }
+    const pickerOpen = () => UiLayers.top()?.id === "select";
     async function launch() {
       const p = plan();
       if (!canAttempt(host.store, p.day)) { host.announce("STEWARD · NO ATTEMPTS LEFT TODAY", 3); return false; }
@@ -128,6 +129,7 @@ const StewardDaily = (function () {
         const ok = await ScriptLoader.create().load(ApexRoster.LAZY_LEARN, [], { strict: true }).catch(() => false);
         if (!ok) { host.announce("COULD NOT LOAD THE STEWARD DRILL — TRY AGAIN", 3, "warning"); return false; }
       }
+      if (!pickerOpen()) return false;   // BACK or another menu during the load: do not stop the Daily or start the drill (#14883)
       DrillRegistry.ensureDefined?.();
       if (host.daily?.isActive()) host.daily.stop();   // a selected Daily must not ride into the drill race (its record, banner, build)
       const d = host.drills(), seen = d.lastResult();
