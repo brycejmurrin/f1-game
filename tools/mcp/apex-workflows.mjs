@@ -169,6 +169,15 @@ export function resolveWorkflow(name, args) {
     }
   }
   if (name === "apex_evidence" && choice !== "read") delete forwarded.outputLevel;
+  if (name === "apex_harness") {
+    const leaf = leaves[choice];
+    if (leaf === "apex_harness_inbox" || leaf === "apex_harness_issue") delete forwarded.operation;
+    if (leaf === "apex_harness_inbox" || leaf === "apex_harness_issue" || leaf === "apex_harness_auth") {
+      delete forwarded.source;
+      delete forwarded.options;
+    }
+    if (leaf === "apex_harness_control") delete forwarded.op;
+  }
   return { name: leaves[choice], args: forwarded };
 }
 

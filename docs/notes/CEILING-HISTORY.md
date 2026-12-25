@@ -1,5 +1,9 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #15084 (cursor/pit-garage-team-identity-14964): the built pit row is compared with MY TEAM (#14964)
+
+`(tree) eagerCodeBytes` +1342. Deliberate raise past the absorb: `rowRev()` / `rowStale()` in custom-team.js, read by `builtWorldFits`, `menuKey` and `buildKey`, and the pit-sign atlas repaint on a logo or SPEED UNITS change (#14964).
+Fragment: `ratchets.d/cursor--pit-garage-team-identity-14964.json`.
 ## 2026-12-25 — PR #<n> (cursor/results-lap-suffix-14995): #14995 results lap suffix with no finisher
 
 `(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: classify progress regression in `race-control.test.mjs` (#14995).
@@ -14,6 +18,11 @@ Fragment: `ratchets.d/cursor--governor-maxrenderscale-3f6e.json`.
 `(tree) assertPins` 8933 → **8934** (+1). Deliberate raise past the absorb: #14959 desktop garage layout pins (camera cap ≥ five rows, 1728 panel gate, appearance sheet-w wide tier).
 `(tree) assertPinsAll` 11625 → **11626** (+1). Deliberate raise past the absorb: same.
 Fragment: `ratchets.d/cursor--garage-desktop-panel-14959-92c7.json`.
+## 2026-12-24 — PR #<n> (cursor/give-back-per-place-timer-14991-97a0): per-place give-back timers #14991
+
+`(tree) eagerCodeBytes` 4082668 → **4082973** (+305). Deliberate raise past the absorb: per-place `owedT` timers in `sporting-regs.js` and #14991 regression test.
+Fragment: `ratchets.d/cursor--give-back-per-place-timer-14991-97a0.json`.
+
 
 ## 2026-12-24 — PR (claude/career-parts-count-14941): #14941 career parts count, next cap, FREE labels
 

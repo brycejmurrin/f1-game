@@ -125,7 +125,10 @@ test("abort closes a persistent track open and releases its lock", async () => {
     const r = body(await pending);
     assert.equal(r.error, "cancelled");
     assert.equal(f.locks(), 0);
-    assert.equal(body(await x.apex_track({ op: "status" })).error, "track_not_open");
+    const closed = body(await x.apex_track({ op: "status" }));
+    assert.equal(closed.ok, true);
+    assert.equal(closed.open, false);
+    assert.equal(closed.running, false);
   } finally { f.cleanup(); }
 });
 
@@ -141,7 +144,10 @@ test("abort of an active persistent track request closes the session", async () 
     assert.equal(r.error, "cancelled");
     for (let i = 0; i < 20 && f.locks() !== 0; i++) await sleep(25);
     assert.equal(f.locks(), 0);
-    assert.equal(body(await x.apex_track({ op: "status" })).error, "track_not_open");
+    const closed = body(await x.apex_track({ op: "status" }));
+    assert.equal(closed.ok, true);
+    assert.equal(closed.open, false);
+    assert.equal(closed.running, false);
   } finally { f.cleanup(); }
 });
 

@@ -1,0 +1,1 @@
+Fixed: The career results sheet now adds up to your balance: a committed brief shows a "Stake won" or "Stake lost" row, sponsor pay is counted before the zero floor, and "Driver wages" shows what was actually taken. A round whose save was refused now says "ROUND n NOT SAVED" with the reason (#14940).
