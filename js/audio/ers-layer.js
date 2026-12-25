@@ -33,11 +33,18 @@ var ErsLayer = (function () {
     return layerOn !== false && ersOn !== false && clamp01(energy) > EMPTY;
   }
 
+  /** Deploy whine may stay live on an Overtake push after BOOST has drained the pack. */
+  function deployLive(energy, layerOn, ersOn, otOn) {
+    return isLive(energy, layerOn, ersOn)
+      || (layerOn !== false && ersOn !== false && !!otOn);
+  }
+
   /** Deploy whine Hz: rises with deploy power; sagging pack drops ~12%. */
-  function deployHz(deploy, energy) {
+  function deployHz(deploy, energy, otOn) {
     const d = clamp01(deploy);
     const e = clamp01(energy);
-    const low = e < 0.2 ? 0.88 + 0.12 * (e / 0.2) : 1;
+    const flatOt = !!otOn && e <= EMPTY;
+    const low = flatOt ? 1 : (e < 0.2 ? 0.88 + 0.12 * (e / 0.2) : 1);
     return (DEPLOY_HZ0 + DEPLOY_HZ_SPAN * d) * low;
   }
 
@@ -46,15 +53,17 @@ var ErsLayer = (function () {
 
   function deployGain(deploy, energy, opts) {
     const o = opts || {};
-    if (!isLive(energy, o.layerOn, o.ersOn)) return 0;
+    if (!deployLive(energy, o.layerOn, o.ersOn, o.otOn)) return 0;
     const d = clamp01(deploy);
     if (!(d > 0)) return 0;
     const e = clamp01(energy);
-    const low = e < 0.2 ? e / 0.2 : 1;
+    const flatOt = !!o.otOn && e <= EMPTY;
+    const low = flatOt ? 1 : (e < 0.2 ? e / 0.2 : 1);
+    const packK = flatOt ? 1 : (0.35 + 0.65 * e);
     const part = o.partBias != null ? o.partBias : 1;
     const tune = o.boostTune != null ? o.boostTune : 1;
     const s = o.speed != null ? clamp01(o.speed) : 0.75;
-    return (0.005 + 0.010 * d * (0.35 + 0.65 * e)) * (0.4 + 0.6 * low)
+    return (0.005 + 0.010 * d * packK) * (0.4 + 0.6 * low)
       * part * tune * (0.42 + 0.58 * Math.max(s, 0.04));
   }
 
@@ -64,7 +73,10 @@ var ErsLayer = (function () {
     if (clamp01(deploy) >= 0.05) return 0;
     const b = clamp01(brake);
     if (!(b > HARVEST_GATE)) return 0;
-    return (0.008 + 0.022 * b) * socK(energy) * (o.harvestTune ?? 1);
+    const e = clamp01(energy);
+    const headroom = 1 - e;
+    if (!(headroom > EMPTY)) return 0;
+    return (0.008 + 0.022 * b) * socK(energy) * headroom * (o.harvestTune ?? 1);
   }
 
   function sustainGain(on, energy, opts) {
@@ -240,7 +252,8 @@ var ErsLayer = (function () {
     const ax = +s.ax || 0;
     const brake = Math.max(brakeIn, ax < 0 ? clamp01(-ax / 22) : 0);
     const on = isLive(energy, s.layerOn, s.ersOn);
-    const dGain = on ? deployGain(deploy, energy, s) : 0;
+    const depOn = deployLive(energy, s.layerOn, s.ersOn, s.otOn);
+    const dGain = depOn ? deployGain(deploy, energy, s) : 0;
     const hGain = on ? harvestGain(brake, energy, deploy, s) : 0;
     const boostActive = on && s.boostTune !== 0 && !!(s.boost || s.otOn || deploy > DEPLOY_GATE);
     if (reseed) { reseed = false; wasBoost = boostActive; }
@@ -251,7 +264,9 @@ var ErsLayer = (function () {
     gate(harvestG, hGain > 0, t, 0.8);
     gate(sustainG, sGain > 0, t, 0.7);
     gate(cueG, false, t, 0);
-    if (moving(deployG, on, t, 0.10) && deployOsc) aim(deployOsc.frequency, deployHz(deploy, energy), t, 0.06, pitchAim);
+    if (moving(deployG, depOn, t, 0.10) && deployOsc) {
+      aim(deployOsc.frequency, deployHz(deploy, energy, s.otOn), t, 0.06, pitchAim);
+    }
     if (moving(harvestG, on && hGain > 0, t, 0.08)) {   // audible, not just switched on (#5052)
       if (harvestOsc) aim(harvestOsc.frequency, harvestHz(brake), t, 0.08, pitchAim);
       if (harvestBp) aim(harvestBp.frequency, harvestHz(brake), t, 0.08, pitchAim);
@@ -288,7 +303,7 @@ var ErsLayer = (function () {
   const api = {
     attach, detach, silence, update, cueBoost, inspect, idle, deployLevel,
     // Test seams only (tests/unit/ers-audio-layer.test.mjs); no js/ or tools/ reader (#10299 m2).
-    _test: Object.freeze({ builds, deployHz, harvestHz, isLive }),
+    _test: Object.freeze({ builds, deployHz, deployGain, harvestHz, harvestGain, isLive }),
   };
   if (AUDIO_LAYER_KEY) Object.defineProperty(api, AUDIO_LAYER_KEY, { value: layerHooks });
   return api;

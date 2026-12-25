@@ -363,9 +363,17 @@ function load() {
   // not know (a stale cached shell, a renamed circuit) shrank the calendar, and
   // writing that back erased the circuit for good, or blanked a finished season.
   // A bad round alone restarts cleanly. Protect unknown IDs and a repaired
-  // calendar that collapsed duplicates.
-  const lossy = !!raw && rawIds != null && (knownIds(rawIds).length !== rawIds.length
-    || (season === copy && season.config.trackIds.length !== rawIds.length));
+  // calendar that collapsed duplicates. Unknown stored rules (laps, points,
+  // drop) are the same unread save: normalize() rewrites them, and a write
+  // would make that rewrite permanent (#14981).
+  const rawCfg = raw && raw.config && typeof raw.config === "object" ? raw.config : null;
+  const normCfg = rawCfg ? normalize(rawCfg) : null;
+  const rulesLossy = !!(normCfg && (("laps" in rawCfg && rawCfg.laps !== normCfg.laps)
+    || ("points" in rawCfg && rawCfg.points !== normCfg.points)
+    || ("drop" in rawCfg && rawCfg.drop !== normCfg.drop)));
+  const lossy = !!raw && ((rawIds != null && (knownIds(rawIds).length !== rawIds.length
+    || (season === copy && season.config.trackIds.length !== rawIds.length)))
+    || rulesLossy);
   lastLossy = lossy;   // boot's migrate-and-save reads it: never write a lossy read back
   // Nor the race that follows: endRace's SeasonCal.save would persist the shrunk
   // calendar and erase the unknown circuit for good. A build that knows every id
@@ -374,7 +382,7 @@ function load() {
   return season;
 }
 function refuseLossyWrite() {
-  Log.warn("game", "SeasonCal.save refused: the saved calendar names a circuit this build does not know");
+  Log.warn("game", "SeasonCal.save refused: the saved season names a circuit or rule this build does not know");
   return (lastSave = { ok: false, durable: false, reason: "unknown circuit" });
 }
 function save(season, options) {

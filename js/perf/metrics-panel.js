@@ -529,9 +529,9 @@ function paintOverlay() {
         row("slope",  fmt(s.slope, 3) + "   wrongWay " + fmt(s.wrongWay) + "   rescue " + fmt(s.rescueT, 1) + "s"),
         row("vmax",   fmt(s.vmaxNow, 1) + " m/s   head " + fmt(s.head, 2)),
         row("aero",   "grip " + fmt(s.aeroGrip, 3) + "   df " + fmt(s.aeroDf, 2) + "   load " + fmt(s.aeroLoad, 2)),
-        row("DRS",    "on " + fmt(s.xOn) + "   armed " + fmt(s.xArmed) + "   aeroX " + fmt(s.aeroX, 2)),
+        row("AERO",   "on " + fmt(s.xOn) + "   armed " + fmt(s.xArmed) + "   aeroX " + fmt(s.aeroX, 2)),
         // X-MODE'S PRICE, not just its state. xVmaxGain / xDfLoss are what the
-        // open wing actually buys and costs; every F1 game shows DRS as a lit
+        // open wing actually buys and costs; a lit letter alone never shows what
         // letter and never what it is worth. Both already come back from
         // physState().
         row("x cost", "vmax +" + fmt(s.xVmaxGain, 3) + "   df -" + fmt(s.xDfLoss, 3)),

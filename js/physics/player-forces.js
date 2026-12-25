@@ -189,8 +189,9 @@ const PlayerForces = (function () {
     // Aero load (rises with v²) sets the speed dependence, and the surface the
     // car is actually on scales lateral grip — see DOWNFORCE / OFF_GRIP.
     // ACTIVE AERO pays for its straight-line speed HERE, and only here: the
-    // aero-load term is scaled by aeroDfMult (1 in Z-mode, 0.45 with the flaps
-    // fully open). Carrying X-mode into a fast corner is therefore a genuine
+    // aero-load term is scaled by aeroDfMult (1 in Z-mode; 1 - xDfLoss·aeroX,
+    // so about 0.58–0.22 dry at full X by wing size — PaceMath.aeroDfMult).
+    // Carrying X-mode into a fast corner is therefore a genuine
     // loss of grip at exactly the speed where aero load is doing the most work.
     // ...and the same wake penalty the AI pays (dirtyAirMul): following costs
     // downforce for everyone, or the assist is a cheat in one direction.

@@ -12,6 +12,7 @@ import fs from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const SRC = read("js/ui/setting-deps.js").replace(/^const SettingDeps\b/m, "var SettingDeps");
@@ -29,8 +30,11 @@ const parentOf = (rule) => {
 };
 // A when() rule reads module state; each one names how the test turns it off and on.
 const WHEN = {
+  "steer-tilt-desktop": (h, on) => { h.mode.touch = on; },
   "steer-tilt": (h, on) => setParent(h, { id: "pm-steer", want: "tilt", off: "buttons" }, on),
+  "steer-touch-desktop": (h, on) => { h.mode.touch = on; },
   "steer-touch": (h, on) => setParent(h, { id: "pm-steer", want: "touch", off: "buttons" }, on),
+  "steer-touch-speed-desktop": (h, on) => { h.mode.touch = on; },
   "steer-touch-speed": (h, on) => setParent(h, { id: "pm-steer", want: "touch", off: "buttons" }, on),
   "steer-pad": (h, on) => { h.mode.pad = on; },
   "steer-pad-curve": (h, on) => { h.mode.pad = on; },
@@ -517,6 +521,61 @@ test("Spotify connecting clears the old disabled reason when Play becomes availa
   Deps.refresh();
   assert.equal(reason.hidden, true);
   assert.equal(play.hasAttribute("aria-describedby"), false);
+});
+
+test("#14957: UPSCALE greys at every RES_MODES entry with render scale 1.0", () => {
+  const RES_MODES = [
+    { id: "auto" }, { id: "low", v: 0.5 }, { id: "med", v: 0.75 }, { id: "high", v: 1 }, { id: "max", v: 1 },
+  ];
+  const full = RES_MODES.filter((m) => m.v >= 1).map((m) => m.id);
+  const h = boot();
+  buildTarget(h, "pm-upscale");
+  buildTarget(h, "pm-res");
+  for (const m of RES_MODES) {
+    setParent(h, { id: "pm-res", want: m.id, off: "__not-" + m.id }, true);
+    h.Deps.refresh();
+    const sel = h.d.getElementById("pm-upscale-sel");
+    assert.equal(sel.disabled, full.includes(m.id), "pm-upscale at res " + m.id);
+    if (full.includes(m.id)) assert.equal(h.d.getElementById("pm-upscale-dep").textContent, "Needs RESOLUTION below HIGH");
+  }
+});
+
+test("#14957: desktop tilt and touch rows say Phone or tablet only", () => {
+  const h = boot();
+  h.mode.touch = false;
+  const rows = ["pm-tiltsimple", "pm-touchrange"].flatMap((id) => buildTarget(h, id));
+  h.Deps.refresh();
+  for (const input of rows) {
+    assert.equal(input.disabled, true);
+    const reason = h.d.getElementById(input.id + "-dep");
+    assert.equal(reason.textContent, "Phone or tablet only");
+  }
+});
+
+test("#14957: THROTTLE LATCH maps keyboard gas to TOGGLE holdMode", () => {
+  const sb = {
+    document: { addEventListener() {}, getElementById: () => null, body: { classList: { add() {}, remove() {} } }, hidden: false },
+    navigator: {}, screen: {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    performance: { now: () => 0 }, Log: { info() {}, warn() {} }, setTimeout: () => 0,
+    addEventListener() {}, removeEventListener() {},
+    Math, Object, Array, JSON, Map, Set,
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  for (const f of ["js/core/mat4.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/controller-profiles.js", "js/input/input.js"]) {
+    loadJs(ctx, f);
+  }
+  const Input = vm.runInContext("Input", ctx);
+  const canvas = {
+    addEventListener() {}, style: {}, classList: { add() {}, remove() {}, toggle() {} },
+    setAttribute() {}, getAttribute: () => null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }),
+  };
+  Input.init(canvas);
+  assert.equal(Input.touchDrivingControls(), false);
+  Input.setThrottleLatch(true);
+  assert.equal(Input.getHoldMode().throttle, "toggle");
+  Input.setThrottleLatch(false);
+  assert.equal(Input.getHoldMode().throttle, "hold");
 });
 
 test("#14019: a career-locked driver row gets ONE seat reason line, and GEARS names every way to drive MANUAL", () => {

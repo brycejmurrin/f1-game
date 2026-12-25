@@ -1161,11 +1161,11 @@ subsystem has to respect.
 every category has real spread — but ERS's options *describe* battery behaviour
 ("harvests extra energy under braking", "maximum recovery window", "immediate
 deployment") and for a long time did none of it. `Parts.ersProfile(setup, team)`
-returns two 0..1 axes read from the bias the catalog already encodes
-(`deploy` ← the option's `accel`, `regen` ← its `speed`), and they drive
-`drainFor`/`regenFor`/`otTimeFor` in game.js. Deriving rather than
-authoring new fields keeps the SIGNATURE clones consistent for free, since they
-copy those stats. Measured:
+returns two 0..1 axes read from the catalog: an option may set explicit
+`deploy` / `regen` (0..1 battery biases); otherwise `deploy` falls back to the
+option's `accel` span and `regen` to its `speed` span. SIGNATURE rows inherit
+explicit axes from their `equivalent` when unset. They drive
+`drainFor`/`regenFor`/`otTimeFor` in game.js. Measured:
 
 | ERS part | deploy / regen | boost lasts | recharge | OT push (0.5 MJ) / cooldown (until 2026 rules) |
 |---|---|---|---|---|
