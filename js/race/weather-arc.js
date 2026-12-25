@@ -7,7 +7,8 @@ const WeatherArc = (function () {
   // storm.js) sits above rain: as wet a road, but heavier rain and no visibility.
   const LADDER = ["dry", "wet", "rain", "storm"];
   // Every weather id, in RACE SETTINGS order (#7883 R5).
-  const IDS = Object.freeze(["dry", "wet", "rain", "storm", "overcast", "fog"]);
+  // SNOW (#15113) is opt-in and STABLE: no ladder, TARGETS or INTENSITY row, and no MIXED arc starts from it.
+  const IDS = Object.freeze(["dry", "wet", "rain", "storm", "overcast", "fog", "snow"]);
   // What a CHANGEABLE race may be walked TO — the ladder plus the lateral pair.
   // The seed draws from the first five (the pre-storm list, so every existing
   // seed keeps its target); a drawn RAIN then escalates to STORM 1 in 4.
@@ -30,7 +31,7 @@ const WeatherArc = (function () {
   // TyreModel.treadFor's ladder for a VM with no tyre model; rule-numbers-traits.test.mjs pins it equal (#7506 phase 11).
   const treadFallback = (w) => w >= 0.72 ? 2 : w >= 0.25 ? 1 : 0;
   const wetOf = (w) => hasTM() ? TyreModel.wetness(asRain(w), null)
-    : asRain(w) === "rain" ? 1 : w === "wet" ? 0.5 : 0;
+    : asRain(w) === "rain" || w === "snow" ? 1 : w === "wet" ? 0.5 : 0;
   // `to`'s wetness, memoised on the arc (#11574 H7)
   const w1Of = (a) => a._w1to === a.to ? a._w1 : (a._w1 = wetOf(a._w1to = a.to));
 
@@ -272,7 +273,7 @@ const WeatherArc = (function () {
     }
     function startChangeable(origin) {
       syncWetness(0, 1);   // snap, at every race start (changeable or not): the grid shows the road grip already has
-      if (!changeable || isTimeTrial() || isQuali()) return null;
+      if (!changeable || G.raceWeather === "snow" || isTimeTrial() || isQuali()) return null;
       const p = plan || planFor();
       base = G.raceWeather;
       const a = startArc(G.raceWeather, p.to, p.dur);
