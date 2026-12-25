@@ -43,6 +43,20 @@ window.CamModes = (function () {
   /** The player's camera mode as its CAM_MODES record / id (the first mode when G.camMode is out of range). */
   const activeMode = (G) => CAM_MODES[G.camMode] || CAM_MODES[0];
   const activeId = (G) => activeMode(G).id;
+  // The first bound key for a driving action — shared with the mirror frame title.
+  function keyTip(actionId) {
+    if (typeof Input === "undefined" || !Input.keyBindings || !Input.keyLabel) return "";
+    const row = Input.keyBindings().find((a) => a.id === actionId);
+    if (!row) return "";
+    const code = row.codes.find((c) => c != null);
+    return code ? Input.keyLabel(code) : "";
+  }
+  function camBtnTitle() {
+    const k = keyTip("camera");
+    const grid = "hold or right-click for view grid";
+    return k ? `${k}: cycle camera · ${grid}` : `Cycle camera · ${grid}`;
+  }
+  let refreshHudChromeTitles = () => {};
 
   function create(G) {
     Log.info("game", "CamModes.create");
@@ -87,6 +101,8 @@ window.CamModes = (function () {
         b.textContent = "AUTO · " + activeMode(G).label;
         b.setAttribute("aria-label", `AUTO camera, ${activeMode(G).label}`);
       } else if (b) { b.textContent = activeMode(G).label; b.setAttribute("aria-label", `${activeMode(G).label} camera`); }
+      if (b) b.title = camBtnTitle();
+      if (typeof Input !== "undefined" && typeof Input.refreshPauseBtnTitle === "function") Input.refreshPauseBtnTitle();
       // cockpit-cam hides the HUD readouts the wheel's LCD carries — only while
       // the chosen wheel HAS one (js/camera/cockpit-opts.js WHEEL), and only in
       // COCKPIT. HELMET looks at the same wheel but keeps the floating SPEED:
@@ -201,7 +217,11 @@ window.CamModes = (function () {
     }
 
     const camUi = CamPicker.attach({ G, $, CAM_MODES, activeId, HOLD_MS, watchReplay, pickCam, toAuto, cycleCam, chaseMode, PICKER_GROUPS });
+    refreshHudChromeTitles = refreshCamBtn;
     refreshCamBtn();
+    if (G.store && typeof G.store.subscribe === "function") {
+      G.store.subscribe((ch) => { if (!ch || ch.key === "keys" || ch.key === null) refreshCamBtn(); });
+    }
     // A WHEEL change mid-race flips whether the HUD shows gear and speed.
     if (typeof CockpitOpts !== "undefined") CockpitOpts.onWheel(refreshCamBtn);
     // The SAVED camera's mix, at boot: setCamMode is the only other caller,
@@ -215,5 +235,6 @@ window.CamModes = (function () {
     return { refreshCamBtn, setCamMode, cycleCam, hideCamPicker: camUi.hide, showCamPicker: camUi.show };
   }
 
-  return { CAM_MODES, activeMode, activeId, fromSaved, toSaved, DRIVE, CHASE, PICKER_GROUPS, create };
+  return { CAM_MODES, activeMode, activeId, fromSaved, toSaved, DRIVE, CHASE, PICKER_GROUPS, create, keyTip,
+    refreshHudChromeTitles: () => refreshHudChromeTitles() };
 })();
