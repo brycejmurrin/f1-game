@@ -1452,7 +1452,8 @@ function create(G) {
       startsEstimated,
       wins: tally.wins + live.filter((r) => r.p === 1).length,
       podiums: tally.podiums + live.filter((r) => r.p > 0 && r.p <= 3).length,
-      points: tally.pts + ((c && c.season.pts[me]) || 0),
+      // Retired after the finale: that year is in the tally (#14939).
+      points: tally.pts + (end && !live.length ? 0 : (c && c.season.pts[me]) || 0),
       titles: tally.titles, cTitles: tally.cTitles,
       best: 0, bestYear: 0,
       teams: [],
