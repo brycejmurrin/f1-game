@@ -7,8 +7,9 @@ const DockToolbar = (() => {
     const labels = {
       "btn-steer-left": "Left arrow", "btn-steer-right": "Right arrow", "btn-throttle": "Gas", "btn-brake": "Brake",
       "btn-boost": "Boost", "btn-ot": "Overtake", "btn-aero": "Active aero",
-      "shift-up": "Shift up", "shift-down": "Shift down",
+      "shift-up": "Shift up", "shift-down": "Shift down", "tear-off-btn": "Tear-off",
     };
+    const TEAR = "tear-off-btn", BUTTONS = ".touchbtn, #" + TEAR;   // TEAR sits on <body>, outside the docks and "All buttons"
     const pedals = ["btn-throttle", "btn-brake"], actions = ["btn-boost", "btn-ot", "btn-aero"];
     const targets = { steer: ["btn-steer-left", "btn-steer-right"], drive: [...pedals, ...actions], pedals, actions };
     // The controls are static shell nodes. Reparenting a group for a new steering scheme retains them.
@@ -49,6 +50,23 @@ const DockToolbar = (() => {
       G.refreshHud?.(true);
       paintBar();
     }
+    // VisorGrime builds TEAR on the first helmet-view frame and hides it elsewhere: show it, or a stand-in it
+    // adopts later, while the editor is open, then hand its real state back.
+    function sampleTear(on) {
+      if (typeof document === "undefined" || !document.body?.appendChild) return;
+      let el = $("tear-off-btn");
+      if (!el) {
+        if (!on) return;
+        el = document.createElement("button");
+        el.id = TEAR; el.type = "button"; el.textContent = "TEAR 3";
+        document.body.appendChild(el);
+      }
+      byId.set(TEAR, el);
+      const live = typeof VisorGrime !== "undefined" ? VisorGrime.stats() : null;
+      el.hidden = !on && !live?.shown;
+      el.disabled = !on && !!live && live.layers <= 0;   // a spent button must still take the drag
+    }
+    const sideOf = (id, pads) => id === TEAR ? "T" : pads.L?.contains(byId.get(id)) ? "L" : "R";
     const inNotchPreset = () => notch && notch.value !== "off";
     const available = el => el && !el.hidden && !el.parentElement?.hidden;
     function selectPreset(side) {
@@ -125,7 +143,7 @@ const DockToolbar = (() => {
         if (!edge) return;
         const [from, to, axis, gap] = edge, delta = b[to] + gap - a[from];
         if (Math.abs(delta) < alignmentTolerance) return;
-        const d = docks(), side = d.L?.contains(selected) ? "L" : "R", pad = measurePad(d);
+        const d = docks(), side = sideOf(target, d), pad = measurePad(d);
         const previous = boundedControlXY(null, side, pad, target, true);
         const pixelsPerUnit = axis === "x" ? inboard(side) * pad.w : -pad.h;
         const bounded = boundedControlXY({ ...previous, [axis]: previous[axis] + delta / pixelsPerUnit }, side, pad, target);
@@ -263,9 +281,9 @@ const DockToolbar = (() => {
     // Measure one common screen-space delta so a group keeps its spacing at a safe edge.
     function nudgeSelection(dx, dy, step = 2) {
       const pads = docks(), pad = measurePad(pads);
-      const ids = target === "all" ? [...byId.keys()] : targetButtons();
+      const ids = target === "all" ? controls.filter(Boolean).map(el => el.id) : targetButtons();
       const members = ids.filter(id => available(byId.get(id))).map(id => {
-        const side = pads.L?.contains(byId.get(id)) ? "L" : "R";
+        const side = sideOf(id, pads);
         return { id, side, from: boundedControlXY(getScheme().controls?.[id], side, pad, id, true) };
       });
       let x = dx * step / pad.w, y = -dy * step / pad.h;
@@ -288,6 +306,10 @@ const DockToolbar = (() => {
       toolsButton.textContent = expanded ? "Close tools" : "Tools";
       toolsButton.setAttribute("aria-label", toolsButton.textContent + ". Arrow keys move the selected controls");
       toolsPanel.hidden = !expanded || testing;
+      // The open tools cover TEAR's default spot at the top: work from the bottom edge while it is up there.
+      const tear = visible && expanded && !testing && target === TEAR && available(byId.get(TEAR)) && actionRect(byId.get(TEAR));
+      if (tear && tear.top + tear.height / 2 < DockLayout.usablePad(document.documentElement).vh / 2) editBar.setAttribute("data-low", "");
+      else editBar.removeAttribute?.("data-low");
       if (testing) editBar.setAttribute("data-testing", "");
       else editBar.removeAttribute?.("data-testing");
       const field = key => editBar.querySelector("[data-k=" + key + "]");
@@ -364,7 +386,7 @@ const DockToolbar = (() => {
       field("shape").value = useGlobal() ? getShape() : buttonShape || "";
       for (const id of Object.keys(labels)) {
         const el = byId.get(id);
-        if (visible && available(el) && (target === "all" || ids.includes(id))) el.setAttribute("data-dock-selected", "");
+        if (visible && available(el) && (target === "all" ? id !== TEAR : ids.includes(id))) el.setAttribute("data-dock-selected", "");
         else el?.removeAttribute("data-dock-selected");
       }
     }
@@ -659,7 +681,7 @@ const DockToolbar = (() => {
       const t = e.target;
       if (!t || !t.closest) return;
       const left = $("dock-left"), right = $("dock-right");
-      const side = (left && left.contains(t)) ? "L" : (right && right.contains(t)) ? "R" : null;
+      const side = (left && left.contains(t)) ? "L" : (right && right.contains(t)) ? "R" : t.closest("#" + TEAR) ? "T" : null;
       if (!side) return;
       // The press is the drag's, not the button's: preventDefault alone let
       // GAS's own pointerdown run, which flips THROTTLE = LATCH (and fires
@@ -667,7 +689,7 @@ const DockToolbar = (() => {
       // before the target, so stopping here means the button never sees it.
       e.preventDefault();
       if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-      const hit = t.closest(".touchbtn")?.id;
+      const hit = t.closest(BUTTONS)?.id;
       if (testing) {
         if (labels[hit] && (e.pointerType !== "mouse" || e.button === 0)) {
           testContact(hit, e);
@@ -681,7 +703,7 @@ const DockToolbar = (() => {
       drag = {
         side, hit, buttons: buttonDrag(hit, side, pad), before, moved: false,
         layoutBefore: inNotchPreset() ? readLayout() : null,
-        startX: e.clientX, startY: e.clientY, orig: boundedXY(before, side, pad, scheme),
+        startX: e.clientX, startY: e.clientY, orig: side === "T" ? null : boundedXY(before, side, pad, scheme),
         scheme, pid: e.pointerId, pad,
       };
       try { t.setPointerCapture && t.setPointerCapture(e.pointerId); } catch (_) { /* */ }
@@ -709,7 +731,7 @@ const DockToolbar = (() => {
       if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) onPointerMove(e);
       const finished = drag;
       drag = null;
-      if (finished.moved) { remember(); paintBar(); }
+      if (finished.moved) { remember(); DockLayout.placeTear(); paintBar(); }
       else pick(finished.hit, true);
       fitNow();
     }
@@ -739,6 +761,7 @@ const DockToolbar = (() => {
         }
       }
       visible = on;
+      if (!on) sampleTear(false);
       if (on) {
         if (!entry?.resume) {
           opener = entry?.opener || document.activeElement;
@@ -750,6 +773,7 @@ const DockToolbar = (() => {
         const side = entry?.side ?? document.documentElement?.getAttribute?.("data-hud-island");
         selectPreset(side === "left" || side === "right" ? side : "off");
         hideDialogs();
+        sampleTear(true);
         G.refreshHud?.(true);
         current = snapshot();
         if (!entry?.resume) initial = current;
@@ -789,7 +813,7 @@ const DockToolbar = (() => {
       if (!labels[hit]) return null;
       const subset = target === "pedals" || target === "actions";
       const pair = linked && pairOf(hit);
-      if (!pair && !subset && !labels[target]) return null;
+      if (!pair && !subset && !labels[target] && hit !== TEAR) return null;
       const ids = pair || (subset && targets[target].includes(hit) ? targets[target] : [hit]);
       if (ids.length === 1) pick(hit, false);
       const scheme = getScheme(), name = schemeOf();
@@ -823,7 +847,7 @@ const DockToolbar = (() => {
       document.addEventListener("lostpointercapture", cancelDrag, true);
       document.addEventListener("click", e => {
         if (!visible) return;
-        const id = e.target.closest?.(".touchbtn")?.id;
+        const id = e.target.closest?.(BUTTONS)?.id;
         if (!labels[id]) return;
         e.preventDefault(); e.stopImmediatePropagation();
         // Keyboard / assistive activation selects; a pointer's tap or drag was handled on release.
@@ -849,7 +873,7 @@ const DockToolbar = (() => {
           e.preventDefault(); e.stopPropagation(); close(false);
           return;
         }
-        const el = e.target?.closest?.(".touchbtn");
+        const el = e.target?.closest?.(BUTTONS);
         const isHandle = e.target === toolsButton;
         if (!isHandle && !labels[el?.id]) return;
         const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
