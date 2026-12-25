@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/pause-haptics-physics-5c9d): VS FRIEND pause gates wall/lock-up/rear-slide haptics (#15033)
+
+`(tree) eagerCodeBytes` 4094861 → **4095033** (+172). Deliberate raise past the absorb: `_wallCtx.paused` wiring plus pause haptic gates in `player-forces.js` / `wall-clamp.js` (#15033).
+Fragment: `ratchets.d/cursor--pause-haptics-physics-5c9d.json`.
+
 ## 2026-12-25 — PR #15035 (cursor/race-hud-desktop-hover-14951): #14951 race HUD desktop hover and key-bound titles
 
 `css/hud.css codeLines` 2422 → **2434** (+12). Deliberate raise past the absorb: fine-pointer hover/active and mirror outline rules (#14931 R1–R3).
