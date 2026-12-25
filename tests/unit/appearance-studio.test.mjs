@@ -420,6 +420,12 @@ test("Scene events and independent background motion respect OS reduce and unsub
   assert.equal(studio.effectiveSceneMotion(), "still"); assert.equal(changes.length, 1); stop(); studio.setScene("studio", "still"); assert.equal(changes.length, 1);
 });
 
+test("Home scene motion follows TitleFx OFF over an OS reduce preference (#15029)", () => {
+  const { studio } = load({}, true, true, undefined, { TitleFx: { mode: () => "on", apply() {}, wireRows() {} } });
+  studio.setScene("night", "ambient");
+  assert.equal(studio.effectiveSceneMotion(), "ambient");
+});
+
 test("Apply calls the live owner hook with sanitized snapshots", () => {
   const { studio, owners } = load(); const received = []; studio.attach({ applyVisuals: (v) => received.push(plain(v)) }); studio.applyPreset("paddock");
   assert.equal(received.at(-1).menuAccent, "team"); assert.equal(received.at(-1).homeScene, "garage"); assert.ok(owners.length);

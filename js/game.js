@@ -3076,6 +3076,17 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // quali's qualiTrack + qualiMode stamps refuse it on another circuit or mode.
   dbgCam = null;
   buildResults(order, { sprint: wasSprint, duel: duelOn() });   // endRace's own read: lastLeg() is stale after a season save conflict
+  // Lossy standalone seasons refuse SeasonCal.save before store.write, so the
+  // NOT SAVING banner never fires. Name the session-only result on the sheet.
+  if (isChampionship() && !isCareer() && SeasonCal.saveStatus().reason === "unknown circuit") {
+    announce("SESSION ONLY — THIS RESULT HAS NOT BEEN SAVED", 4, "info");
+    if (els.resultsTable) {
+      const unsaved = document.createElement("div");
+      unsaved.id = "res-settle-unsaved";
+      unsaved.textContent = "SESSION ONLY — this result has not been saved to this device.";
+      els.resultsTable.appendChild(unsaved);
+    }
+  }
   if (!quitting && !isPractice()) garageBuild.grid?.finish(order, track.def);
   if (!quitting && !RaceCeremony.afterClassify(G, order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() })) resultsCam.onFlag();
   setupCam.noteResult(order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() });   // AFTER THE RACE: the next garage visit brings the car home
@@ -4836,7 +4847,7 @@ function driveAudio() {   // the player's car and the field around it: the race 
     _engArg.slip = player.slipFactor ?? 1; _engArg.ax = player.axEstSm ?? 0; _engArg.axStd = aStd(_engArg.ax);   // braking stays absolute; the pull rides driveTune.PACE
     _engArg.onKerb = !!player.onKerb; _engArg.wet = isWetAt(player); _engArg.tow = player.towing || 0;
     // ERS state for the deploy whine: continuous, charge-scaled, part-flavoured.
-    _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1; _engArg.ersDeploy = player.ersDeploy ?? 0.5;
+    _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1; _engArg.otOn = player.otT > 0; _engArg.ersDeploy = player.ersDeploy ?? 0.5;
     _engArg.throttle = player.throttleDemand ?? 0; _engArg.brake = player.brakeDemand ?? 0;
     _engArg.powertrain = player.tyreBaseMods?.drive; _engArg.spool = player.turboSpool || 0;
     _engArg.regen = player.ersRegen ?? 0.5; _engArg.manual = gearsManual();
@@ -5269,9 +5280,10 @@ function updateCar(c, dt, ranked) {
   // BEFORE vmax is consumed by the gearbox and the speed integration, so the
   // low-drag top speed applies on the same frame the flap opens.
   //
-  // Note the AI needs no separate "close before the corner" rule: its braking
-  // scan looks 1.7 s ahead and the arming scan looks 3 s ahead, so the mode has
-  // already un-armed by the time the AI decides to brake for a corner.
+  // Note the AI needs no separate "close before the corner" rule: braking shuts
+  // the flaps (`xArmed` requires `!braking`), and arming is in-zone plus speed
+  // only — no look-ahead scan — so X-mode has already un-armed by the time the
+  // AI decides to brake for a corner.
   // `!pitHeld`: no flaps in the lane. X_MIN_SPEED (25 vStd) already blocked
   // most of this by accident, the limit being 22.2 vStd at every pace; what
   // this closes is the bleed past the entry line, where a driver who merely

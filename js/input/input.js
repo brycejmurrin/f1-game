@@ -3213,7 +3213,15 @@ const Input = (function () {
     hapticsSupported,
     setPedalSlide(m) { pedalSlide = m === "ease" ? "ease" : "instant"; return pedalSlide; },
     pedalSlide: () => pedalSlide,
-    setThrottleLatch(on) { throttleLatch = !!on; throttleLatched = false; latchArmPid = null; btnThrottle = false; paintLatch(); },
+    setThrottleLatch(on) {
+      throttleLatch = !!on;
+      // Touch GAS latch is a pedal switch; keyboard/pad use holdMode TOGGLE instead (#14957).
+      if (!touchDrivingControls()) {
+        holdMode = InputBindings.parseHoldMode({ ...holdMode, throttle: on ? "toggle" : "hold" });
+        clearDriveToggles();
+      }
+      throttleLatched = false; latchArmPid = null; btnThrottle = false; paintLatch();
+    },
     setHoldMode(m) {
       holdMode = InputBindings.parseHoldMode(m); clearDriveToggles();
       window.dispatchEvent?.(new Event("apexholdmodechange"));   // Help wording
