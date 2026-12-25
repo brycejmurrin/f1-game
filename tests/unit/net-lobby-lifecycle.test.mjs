@@ -1414,7 +1414,7 @@ test("a guest accepts STORM in settings and in a MIXED plan, and still rejects u
   const { h, s } = await connectedGuest();
   try {
     h.G.raceWeather = "dry";
-    s.deliver("settings", { laps: 5, weather: "snow" });
+    s.deliver("settings", { laps: 5, weather: "sleet" });
     assert.equal(h.G.raceWeather, "dry", "an unknown name still rejects the payload whole");
     s.deliver("settings", initialGuestSettings({ laps: 5, weather: "storm", revision: 1 }));
     assert.equal(h.G.raceWeather, "storm", "storm is accepted");

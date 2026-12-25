@@ -386,7 +386,7 @@ const TyreModel = (function () {
   //
   // Degrees Celsius, because that is the unit the research is in and the unit a
   // HUD can show. Everything is 0/no-op while the setting is off.
-  const T_AMBIENT = { dry: 30, overcast: 22, fog: 18, wet: 16, rain: 13 };
+  const T_AMBIENT = { dry: 30, overcast: 22, fog: 18, wet: 16, rain: 13, snow: -2 };
   const T_BLANKET = 70;      // slick blanket. FIA C10.8.4 specifies the heater, not the set-point
   const T_INTER_BLANKET = 60; // intermediates. A wet (tread 2) is not blanketed: it leaves at ambient
   function blanketTemp(tread, amb) { return tread === 2 ? amb : tread === 1 ? T_INTER_BLANKET : T_BLANKET; }
@@ -428,7 +428,7 @@ const TyreModel = (function () {
   const SINK_TRACK = 0.45;
   // Track surface above air temperature by weather. Dry asphalt under sun is
   // the biggest delta; rain closes the gap.
-  const T_TRACK_DELTA = { dry: 18, overcast: 10, fog: 5, wet: 3, rain: 1 };
+  const T_TRACK_DELTA = { dry: 18, overcast: 10, fog: 5, wet: 3, rain: 1, snow: 0 };
   /** Track/air temperature for the current conditions. While a weather arc
    *  runs it moves WITH the arc, as the road's wetness does (TyreModel
    *  wetness): read off raceWeather alone it jumped 30 -> 13 C on the tick
@@ -645,7 +645,8 @@ const TyreModel = (function () {
   // wetness, tread, ambient and track temperature. The tables had no "storm"
   // row, so a fixed STORM race read as DRY: wetness 0, slicks, 30 °C air.
   function asRain(w) { return w === "storm" ? "rain" : w; }
-  function wetValue(w) { return w === "rain" || w === "storm" ? 1 : w === "wet" ? 0.5 : 0; }
+  // SNOW (#15113): a full-wet road with its own grip (weatherGrip) and temperature rows, so asRain never folds it into rain.
+  function wetValue(w) { return w === "rain" || w === "storm" || w === "snow" ? 1 : w === "wet" ? 0.5 : 0; }
   // The `arc` lerp is not a production path: game.js always hands create() a
   // trackWetness (weather-arc.js's lagged road state) and every other caller
   // passes null. It serves create()'s followWeather fallback for an env with no
@@ -655,18 +656,20 @@ const TyreModel = (function () {
     const f = clamp(arc.t / Math.max(1, arc.dur), 0, 1);
     return wetValue(arc.from) + (wetValue(arc.to) - wetValue(arc.from)) * f;
   }
-  function weatherGrip(tread, w) {
+  // `weather` "snow" (#15113) reads the snow row; a caller that passes no id prices water.
+  function weatherGrip(tread, w, weather) {
     const table = PhysicsConsts.WET_GRIP, t = Number.isInteger(tread) && tread >= 0 && tread <= 2 ? tread : 0;
     if (w === 0) return table.dry[t];
     w = clamp(fin(w, 0), 0, 1);
-    return w <= 0.5 ? table.dry[t] + (table.wet[t] - table.dry[t]) * w * 2 : table.wet[t] + (table.rain[t] - table.wet[t]) * (w - 0.5) * 2;
+    const g = w <= 0.5 ? table.dry[t] + (table.wet[t] - table.dry[t]) * w * 2 : table.wet[t] + (table.rain[t] - table.wet[t]) * (w - 0.5) * 2;
+    return weather !== "snow" ? g : w === 1 ? table.snow[t] : g * (1 + (table.snow[t] / table.rain[t] - 1) * w);
   }
   // THE WET LADDER (one home, #7434): wetness >= WET_ROAD is a wet road (inter
   // tread), >= RAIN is rain / standing water (full wet). game.js reads both.
   const WET_ROAD = 0.25, RAIN = 0.72;
   function treadFor(weather, wetness) {
     if (Number.isFinite(wetness)) return wetness >= RAIN ? 2 : wetness >= WET_ROAD ? 1 : 0;
-    return weather === "rain" || weather === "storm" ? 2 : weather === "wet" ? 1 : 0;
+    return weather === "rain" || weather === "storm" || weather === "snow" ? 2 : weather === "wet" ? 1 : 0;
   }
   function classForTread(tread) { return tread === 2 ? "wet" : tread === 1 ? "inter" : null; }
   function bestTread(w) {
@@ -681,14 +684,14 @@ const TyreModel = (function () {
   }
   /** game.js gripMult(c): `mean` lap-mean wetness, `surface` the road under the car. */
   function carGrip(c, weather, mean, surface) {
-    return blendedTreadGrip(c, treadOf(c, weather, mean), surface);
+    return blendedTreadGrip(c, treadOf(c, weather, mean), surface, null, 1, weather);
   }
-  function blendedTreadGrip(c, tread, surface, speedStd = null, aquaMul = 1) {
-    const g = weatherGrip(tread, surface) * aquaMul;
+  function blendedTreadGrip(c, tread, surface, speedStd = null, aquaMul = 1, weather) {
+    const g = weatherGrip(tread, surface, weather) * aquaMul;
     if (!c || !c.wxFollow || !(c.wxMix < 1) || c.wxPrev == null) return g;
     // An automatic change blends each tread's effective grip at the same speed and surface.
     const oldAqua = speedStd == null ? 1 : aquaplane(speedStd, surface, c.wxPrev);
-    const oldGrip = weatherGrip(c.wxPrev, surface) * oldAqua;
+    const oldGrip = weatherGrip(c.wxPrev, surface, weather) * oldAqua;
     return oldGrip + (g - oldGrip) * clamp(c.wxMix, 0, 1);
   }
 
@@ -746,7 +749,7 @@ const TyreModel = (function () {
     const tread = treadOf(c, weather, mean ?? wetness);
     _aq.mul = aquaplane(speedStd, wetness, tread);
     _aq.safeV = aquaplaneSafeV(wetness, tread);
-    _aq.grip = blendedTreadGrip(c, tread, wetness, speedStd, _aq.mul);
+    _aq.grip = blendedTreadGrip(c, tread, wetness, speedStd, _aq.mul, weather);
     return _aq;
   }
   // The catalog row IS the compound (docs/research/TYRE-STRATEGY-DESIGN.md §6):
