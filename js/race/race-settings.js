@@ -798,7 +798,8 @@ const RaceSettings = (function () {
       if (key === draftKey) return;
       draftKey = key;
       // A TT challenge link's guest carries its lap's conditions (#6884 A3, js/ui/deep-link.js).
-      const t = tt && typeof GhostShare !== "undefined" && Tracks.LIST[G.trackIdx], c = daily || t && GhostShare.takeCond(t.id);
+      const t = tt && typeof GhostShare !== "undefined" && Tracks.LIST[G.trackIdx];
+      const link = t && GhostShare.takeCond(t.id), c = daily || link;   // taken under a Daily too, or it waits for the next draft (#14888)
       // One write each: the solo-GP draft's pick wins, then the Daily's or the link's, then the default.
       const d = soloGp() ? draftFor(store.get("raceDraft", DEFAULT_DRAFT), fullLaps()) : null;
       G.raceLaps = d?.laps ?? (tt ? daily?.laps || TT_LAPS : SeasonCal.formatLaps(GAME_LAPS));   // an Evening Run is shorter (#8619)

@@ -74,7 +74,10 @@ function stageChallenge(G, d, h) {
   const prev = { flow: G.flow, session: G.session, trackIdx: G.trackIdx };   // restored if the door throws
   GameModes.enter(G, "tt");
   const daily = !!d.day && d.day === h.today;
-  if (daily) G.daily.select(d.day);   // today's Daily keeps its own plan
+  if (daily) {   // today's Daily keeps its own plan, in the class the lap was set in; the link's conditions are spent here (#14888)
+    G.daily.select(d.day, d.class);
+    GhostShare.takeCond(d.track);
+  }
   else {
     G.daily.stop(); h.restoreFreePlay();
     G.trackIdx = idx;
