@@ -175,11 +175,6 @@ test("Overtake deploy stays audible on an empty pack; BOOST deploy does not", ()
   assert.equal(ErsLayer.deployLevel(), 0, "BOOST without otOn stays silent at energy 0");
 });
 
-test("driveAudio wires otOn from player.otT", () => {
-  const g = fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8");
-  assert.match(g, /_engArg\.otOn = player\.otT > 0/, "driveAudio passes Overtake timing to engine audio");
-});
-
 test("harvest gain fades out at a full pack", () => {
   const { ErsLayer } = layer();
   const opts = { layerOn: true, ersOn: true };

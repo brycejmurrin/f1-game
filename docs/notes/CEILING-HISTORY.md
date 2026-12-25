@@ -2,15 +2,8 @@
 
 ## 2026-12-25 — PR #<n> (cursor/ers-audio-14969-c0c9): ERS audio Overtake on empty pack and harvest headroom (#14969)
 
-`js/audio/engine.js lines` 2670 → **2673** (+3). Deliberate raise past the absorb: full-pack brake harvest clips like lift-and-coast (`packFull` scales `decelTarget`, #14969 R8).
-`js/game.js codeLines` 5677 → **5678** (+1). Deliberate raise past the absorb: `otOn` on the engine audio arg from `player.otT` (#14969 R7).
-`js/game.js lines` 9818 → **9819** (+1). Deliberate raise past the absorb: same `otOn` wire in `driveAudio`.
-`(tree) eagerCodeBytes` 4096947 → **4096974** (+27). Deliberate raise past the absorb: `ErsLayer` Overtake deploy liveness and harvest headroom in `ers-layer.js`.
-`(tree) assertPins` 8944 → **8945** (+1). Deliberate raise past the absorb: `driveAudio` `otOn` source pin (#14969 R7).
-`(tree) assertPinsAll` 11645 → **11646** (+1). Deliberate raise past the absorb: same pin.
-`(tree) jsSourcePins` 3126 → **3127** (+1). Deliberate raise past the absorb: same pin.
-`(tree) rawGameReads` 293 → **294** (+1). Deliberate raise past the absorb: same pin.
-`js/audio/engine.js lines` 2673 → **2671** (−2). net after moving `packFull` `decelTarget` clip outside `coastActive`.
+`js/audio/engine.js lines` 2670 → **2671** (+1). Deliberate raise past the absorb: full-pack `decelTarget` clip and replay `otOn` (#14969).
+`(tree) eagerCodeBytes` 4096947 → **4096973** (+26). Deliberate raise past the absorb: `ErsLayer` Overtake deploy liveness and harvest headroom (#14969).
 Fragment: `ratchets.d/cursor--ers-audio-14969-c0c9.json`.
 
 ## 2026-12-25 — PR #<n> (cursor/myteam-season-goal-14946-9530): #14946 MY TEAM season goal, promise, and team tier
