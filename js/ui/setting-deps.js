@@ -76,13 +76,23 @@ const SettingDeps = (function () {
     { key: "sound-engine", ids: ["as-engine-details"], parent: ["as-sound", "soundbtn"], reason: "Applies when SOUND is on" },
     // Radio voices play through the master bus (radio-voice.js).
     { key: "sound-radio", ids: ["as-spot", "as-focus", "as-rpack", "as-rpreset"], parent: "soundbtn", reason: "SOUND is muted" },
+    // Desktop hides STEER; grey tilt/touch sliders with a reason that does not name it.
+    { key: "steer-tilt-desktop", ids: ["pm-tiltsimple", "pm-smooth", "pm-tiltcurve"],
+      when: () => (touchDriving() === false ? false : null), reason: "Phone or tablet only" },
     { key: "steer-tilt", ids: ["pm-tiltsimple", "pm-smooth", "pm-tiltcurve"],
-      when: (s) => (typeof Input !== "undefined" && Input.phoneTiltAvailable?.()) || (touchDriving() !== false && s.is("pm-steer", "tilt")),
+      when: (s) => {
+        if (touchDriving() === false) return null;
+        return (typeof Input !== "undefined" && Input.phoneTiltAvailable?.()) || s.is("pm-steer", "tilt");
+      },
       reason: "Requires TILT steering" },
+    { key: "steer-touch-desktop", ids: ["pm-touchrange", "pm-dragsmooth", "pm-touchcurve"],
+      when: () => (touchDriving() === false ? false : null), reason: "Phone or tablet only" },
     { key: "steer-touch", ids: ["pm-touchrange", "pm-dragsmooth", "pm-touchcurve"],
-      when: (s) => touchDriving() !== false && s.is("pm-steer", "touch"), reason: "TOUCH steering only" },
+      when: (s) => (touchDriving() === false ? null : s.is("pm-steer", "touch")), reason: "TOUCH steering only" },
+    { key: "steer-touch-speed-desktop", ids: ["pm-touchdragspeed", "pm-touch-steering-guide"], runtime: true,
+      when: () => (touchDriving() === false ? false : null), reason: "Phone or tablet only" },
     { key: "steer-touch-speed", ids: ["pm-touchdragspeed", "pm-touch-steering-guide"], runtime: true,
-      when: (s) => touchDriving() !== false && s.is("pm-steer", "touch"), reason: "TOUCH steering only" },
+      when: (s) => (touchDriving() === false ? null : s.is("pm-steer", "touch")), reason: "TOUCH steering only" },
     { key: "steer-pad", ids: ["pm-paddz", "pm-padsat"], when: padAvailable, reason: "Connect a controller" },
     { key: "steer-pad-curve", ids: ["pm-padcurve"],
       when: (s) => (s.is("pm-xr-mode", "on") && s.is("pm-xr-input", "controllers")) || padAvailable(),
@@ -100,8 +110,8 @@ const SettingDeps = (function () {
       when: touchDriving, reason: "Touch controls only" },
     { key: "hud-off", ids: ["pm-hudprofile", "pm-hudmetrics", "pm-hudmap", "pm-hudgaps", "pm-hudmirror", "pm-panelopacity"],
       parent: "pm-hidehud", values: ["on"], reason: "HUD is OFF" },
-    // SGSR reconstructs a below-full buffer; at HIGH there is nothing to upscale.
-    { key: "upscale-full", ids: ["pm-upscale"], parent: "pm-res", except: ["high"], reason: "Needs RESOLUTION below HIGH" },
+    // SGSR reconstructs a below-full buffer; at HIGH / MAX (v ≥ 1) there is nothing to upscale.
+    { key: "upscale-full", ids: ["pm-upscale"], parent: "pm-res", except: ["high", "max"], reason: "Needs RESOLUTION below HIGH" },
     { key: "titleart-off", ids: ["pm-tl-art-size", "pm-tl-art-x", "pm-tl-art-y"], runtime: true,
       parent: "pm-titleart", except: ["off"], reason: "TITLE ART is OFF" },
     // HIGH CONTRAST keeps every plate solid (tokens.css --hud-panel-a-eff).

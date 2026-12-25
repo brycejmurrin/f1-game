@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
-import { cssRules } from "../helpers/css-rules.mjs";
+import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 
@@ -87,6 +87,16 @@ test("garage camera stack hides under a dim overlay, not under garage itself", (
   const css = fs.readFileSync(path.join(ROOT, "css/carsetup.css"), "utf8");
   assert.match(css, /body:has\(> \.screen\.dim:not\(\[hidden\]\)\)\s*#cs-stack/);
   assert.match(css, /visibility:\s*hidden/);
+});
+
+test("#14957: HUD SIZE preview zoom divides by the sheet scale, and desktop hides the touch GAS pad", () => {
+  const rules = cssRules(readCssSource("css/dialogs.css"));
+  const zoom = decl(rules, "#pm-hud-sample", "zoom") || "";
+  const desktopHidesPad = rules.some((r) => r.selector === "body.desktop #pm-hud-sample::after" && r.decls.get("content") === "none");
+  assert.ok(
+    zoom === "calc(var(--hud-scale) / var(--sheet-scale, var(--ui-scale)))" && desktopHidesPad,
+    "preview zoom must undo the sheet scale and desktop must drop the touch GAS pseudo-pad",
+  );
 });
 
 test("compact pause stack tightens without changing type tokens", () => {

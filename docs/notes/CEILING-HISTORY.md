@@ -16,6 +16,10 @@ Fragment: `ratchets.d/cursor--energy-aero-madrid-14973-ea6e.json`.
 `(tree) eagerCodeBytes` 4096947 → **4097348** (+401). TitleFx.mode() owner checks at the REDUCE MOTION copies, plus Dom.fmtLap folds (#15029).
 `(tree) typeofGuards` 2386 → **2393** (+7). Same owner checks (`typeof TitleFx`) and Dom presence guards (#15029).
 Fragment: `ratchets.d/cursor--fix-15029-private-copies-442e.json`.
+## 2026-12-25 — PR #<n> (cursor/desktop-settings-14957-738b): #14957 desktop settings rows (keyboard LATCH, UPSCALE MAX, HUD sample)
+
+`(tree) eagerCodeBytes` 4096947 → **4097613** (+666). Deliberate raise past the absorb: `setThrottleLatch` maps desktop drivers to keyboard gas TOGGLE holdMode (#14957).
+Fragment: `ratchets.d/cursor--desktop-settings-14957-738b.json`.
 ## 2026-12-25 — PR #<n> (cursor/give-back-red-retire-14990): RED give-back freeze, no new debt at red, and retired yellow-watch tick (#14990)
 
 `(tree) eagerCodeBytes` 4096947 → **4097164** (+217). Deliberate raise past the absorb: pass-watch RED freeze, no new debt at level 4, and the yellow-watch caution-level argument (#14990).
