@@ -2,8 +2,8 @@
 
 ## 2026-12-25 — PR #15148 (cursor/layout-future-version-14985): Keep newer-build title, screen, and HUD layouts and tell the player when an edit cannot overwrite them (#14985).
 
-`(tree) eagerCodeBytes` 4100112 → **4101359** (+1247). Within the commit hook's absorb of 5000: future-version guards and player notices in title-layout, screen-placement, hud-layout, hud-arrange, and hud-layout-editor, plus restoring the shipped title paint after a refused newer-layout save (#14985).
-`(tree) typeofGuards` 2391 → **2396** (+5). Within the commit hook's absorb of 10: `typeof Log` / `typeof LiveRegion` guards on those same notices (#14985).
+`(tree) eagerCodeBytes` 4102644 → **4103891** (+1247). Within the commit hook's absorb of 5000: future-version guards and player notices in title-layout, screen-placement, hud-layout, hud-arrange, and hud-layout-editor, plus restoring the shipped title paint after a refused newer-layout save (#14985).
+`(tree) typeofGuards` 2398 → **2403** (+5). Within the commit hook's absorb of 10: `typeof Log` / `typeof LiveRegion` guards on those same notices (#14985).
 Fragment: `ratchets.d/cursor--layout-future-version-14985.json`.
 
 ## 2026-12-25 — PR #<n> (cursor/ers-audio-14969-c0c9): ERS audio Overtake on empty pack and harvest headroom (#14969)
