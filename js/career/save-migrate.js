@@ -295,13 +295,10 @@ const SaveMigrate = (function () {
   // were a real option.  Normalize against the live catalog once it is loaded;
   // early schema validation can run before Parts, so leave the arrays alone in
   // that narrow case and let the boot-time Career.load pass do the filtering.
-  function cleanParts(career) {
-    if (typeof Parts === "undefined" || !Array.isArray(Parts.CATALOG) || !Parts.CATALOG.length) return;
+  function catalog() {
+    if (typeof Parts === "undefined" || !Array.isArray(Parts.CATALOG) || !Parts.CATALOG.length) return null;
     const byCategory = new Map();
     const all = new Set();
-    // #5043: a bare legacy "sport" unlocked both Sport rows; it also grants the
-    // new key ONCE, on a save the v2->v3 rung flagged. Ungated, every reload
-    // turned a suspension Sport bought after the split into free brakes (#8421).
     const split = [];
     for (const cat of Parts.CATALOG) {
       if (!cat || typeof cat.id !== "string" || !Array.isArray(cat.options)) continue;
@@ -313,6 +310,15 @@ const SaveMigrate = (function () {
       }
       byCategory.set(cat.id, ids);
     }
+    return { byCategory, all, split };
+  }
+  function cleanParts(career) {
+    const known = catalog();
+    if (!known) return;
+    // #5043: a bare legacy "sport" unlocked both Sport rows; it also grants the
+    // new key ONCE, on a save the v2->v3 rung flagged. Ungated, every reload
+    // turned a suspension Sport bought after the split into free brakes (#8421).
+    const { byCategory, all, split } = known;
     const pending = career.splitGrant === true;
     delete career.splitGrant;
     const grantSplit = (out) => {
@@ -357,6 +363,15 @@ const SaveMigrate = (function () {
       if (obj(bag.shelved)) out[id].shelved = bag.shelved;
     }
     return out;
+  }
+
+  // #14980: a save at THIS version naming a team or part id this build lacks came from a newer build (stale
+  // shell). Career skips its automatic writes of the filtered shape while that holds for the raw slot.
+  function foreignIds(raw) {
+    if (!raw || careerVersion(raw.v) !== CAREER_V) return false;
+    const teams = teamList(), c = catalog();
+    if (teams && raw.team && typeof raw.team === "string" && !teams.some((t) => t && t.id === raw.team)) return true;
+    return !!c && [].concat(raw.owned || [], Object.values(raw.fitted || {})).some((id) => typeof id === "string" && !c.all.has(id));
   }
 
   // Fill in every optional key so the rest of the code never guards for undefined,
@@ -600,7 +615,7 @@ const SaveMigrate = (function () {
   // tallyOf derives a tally from history (cleanTally, and Career.tallyOf's fallback for a career without one, #10224 C17).
   return { migrateCareer, migrateLicence, tallyOf, migrateSeasonPoints, remapPoints, roundMap, finishMap, CAREER_V,
            SPARE_PAST_CAP, CAREER_SEASON_CAP,
-           careerVersion,cloneJson,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
+           careerVersion,cloneJson,foreignIds,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
            validateCareerSave, sameSeasonValue, recoverySeasonAlias,
            LIMITS: Object.freeze({ TDEV_MAX: TDEV_LIMIT, DEV_MAX: DEV_LIMIT, EXP_MAX: EXP_LIMIT, MONEY_MAX, SALARY_MAX, FACILITY_MAX: FACILITY_LIMIT, BONUS_MAX, YEARS_MAX, BUDGET_LVL_MAX, PAID_SPONSORS_MAX, YEAR_MIN, YEAR_MAX }) };
 })();

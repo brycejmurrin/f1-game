@@ -839,6 +839,24 @@ test("refused calendar adoption cannot enter the mirror or remove scored progres
     }
   }
 });
+// #14980: mirrorRestore left any present disk string alone, so truncated bytes in a slot nothing had read yet
+// blocked their own backup; the first read then dropped them and the slot showed EMPTY over a good row.
+test("a truncated save in a non-live slot is restored from its backup row, not left to read as empty (#14980)", async () => {
+  const key = "apex26.career.driver.1", good = save(4);
+  const h = boot(); await h.store.mirror.ready;
+  h.store.write("career.driver.1", good); await h.store.mirrorFlush();
+  const live = ["apex26.career.driver.0", JSON.stringify(save(1))];
+  const fresh = boot({ idb: h.idb, initial: [live, ["apex26.careerSlot", JSON.stringify("driver:0")], [key, JSON.stringify(good).slice(0, 40)]] });
+  const c = career(fresh); c.load();
+  assert.equal(await fresh.store.mirror.ready, 1, "the unreadable slot is restored");
+  assert.deepEqual(JSON.parse(fresh.disk.get(key)), good);
+  assert.equal(fresh.store.get("career.driver.1", null).money, good.money, "the slot reads as the backed-up career");
+  assert.equal(c.data().money, save(1).money, "the live slot is untouched");
+  // A readable present value is still the newer truth.
+  const newer = save(6), kept = boot({ idb: h.idb, initial: [[key, JSON.stringify(newer)]] });
+  assert.equal(await kept.store.mirror.ready, 0);
+  assert.equal(kept.store.get("career.driver.1", null).money, newer.money);
+});
 test("ordinary quota-refused career saves keep session progress, retry and mirror recovery", async () => {
   const h = boot(); await h.store.mirror.ready; const c = career(h);
   h.store.write("career.driver.0", save()); c.load(); h.block(true);
