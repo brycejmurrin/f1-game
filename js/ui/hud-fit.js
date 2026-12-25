@@ -897,9 +897,9 @@ function flagLow(root, portraitPhone) {
 // a chip the PLAYER placed is in the fit key, and an unfitted or already-pending HUD has nothing to keep.
 // The mirror coming or going (LOOK BACK) is the same case and takes the same path from fitHud (m3).
 // fitFree: the two pieces this covers. The factory phone seed moves both (HudLayout.apply marks a seeded piece
-// data-hl-user AND data-hl-seed, which capManual reads as not placed), so hlKey and the ResizeObserver leave their
+// data-hl-user AND data-hl-seed: not placed, as hud.js's cap passes read it), so hlKey and the ResizeObserver leave their
 // show / hide out as well; one the PLAYER placed keeps the key and the full fit.
-const fitFree = (el) => !!el && (el === els.flag || el.id === "hud-mirror") && !capManual(el);
+const fitFree = (el) => !!el && (el === els.flag || el.id === "hud-mirror") && !(manualHud(el) && !el.hasAttribute("data-hl-seed"));
 let _freeResized = false;   // a shown free piece changed size (the chip's words): fitHud re-derives at the next tick
 function fitFreeNow() {
   const body = document.body;
