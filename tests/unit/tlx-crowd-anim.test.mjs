@@ -139,9 +139,8 @@ test("plain crowd boxes: only the instanced program hops them, on their own code
   for (const v of [7, 7.08, 7.34, 6.4, 8.4, 15.4]) assert.equal(gateAt(box[0], v), 0, `id ${v} stays put`);
   assert.ok(h.fns.slice(n1).some((f) => f.attrs.has("instanceTint") && f.gates.includes(box[0])), "one phase per box: its instance tint");
   assert.equal(s.key, "tlx-lit-instanced");
-  assert.equal(h.uniforms.length, u1 + 1, "the instanced material declares the excite uniform");
-  h.lit.updateFrame({ time: 1, crowdExcite: 0.7 });
-  assert.equal(h.uniforms[u1].value, 0.7, "frame.crowdExcite drives the hop");
+  const follows = [0.7, 0.2].map((v) => { h.lit.updateFrame({ time: 1, crowdExcite: v }); return h.uniforms.slice(u1).map((u) => u.value === v); });
+  assert.equal(h.uniforms.slice(u1).filter((_, i) => follows[0][i] && follows[1][i]).length, 1, "frame.crowdExcite drives one uniform of the instanced material");
   h.dispose();
 });
 
