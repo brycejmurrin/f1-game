@@ -1,0 +1,1 @@
+Fixed: HOW MY TEAM WORKS now describes sponsor windows, pro-rata pay, and new-signing wages the way the rules actually work (#14945).

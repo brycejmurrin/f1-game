@@ -215,7 +215,9 @@ const CareerGuide = (function () {
   function myTeamGuide() {
     const asks = Career.freeAgents().map((a) => a.ask);
     const lo = Math.min(...asks), hi = Math.max(...asks);
-    const pays = Career.SPONSOR_KINDS.map((k) => k.pay);
+    const kinds = Career.SPONSOR_KINDS;
+    const payHi = Math.max(...kinds.map((k) => k.pay));
+    const payLo = Math.min(...kinds.map((k) => Math.round(k.pay / k.window)));
     const out = [];
     out.push(guideSection("THE IDEA", [
       `You own the ${customTeamOrdinal()} team, and you drive one of its two cars. The other `
@@ -235,7 +237,7 @@ const CareerGuide = (function () {
       ["Starting balance", cr(Career.START_MONEY.myteam)],
       ["Win a race", cr(Career.PRIZE[0])],
       ["Meet the round's brief", "+" + cr(Career.OBJ_BONUS)],
-      ["Your driver's wage, per round", cr(lo) + " – " + cr(hi)],
+      ["Your driver's wage (new signing), per round", cr(lo) + " – " + cr(hi)],
       "Prize money counts every finish, not just yours — two cars in the points "
       + "is two payments.",
     ]));
@@ -246,9 +248,11 @@ const CareerGuide = (function () {
       + "points across five weekends, get both cars home in the points, keep the "
       + "season clean. The round brief asks how a weekend went; a sponsor asks "
       + "how the season is going, which is what a team principal is judged on.",
-      ["Each deal pays", cr(Math.min(...pays)) + " – " + cr(Math.max(...pays))],
-      "One lucky weekend cannot pay a sponsor and one bad one does not sink it. "
-      + "The hub shows the deal you are on and how far through it you are.",
+      ["Each deal pays", cr(payLo) + " – " + cr(payHi)],
+      "Meet the target across the window — on the usual points deal a mid-table "
+      + "team needs ten. When the finale cuts a window short, the ask and the "
+      + "payout shrink with it. The hub shows the deal you are on and how far "
+      + "through it you are.",
     ]));
     out.push(guideSection("THE DRIVER YOU HIRE", [
       "This is the choice the mode is built on. A quick driver scores "

@@ -33,7 +33,7 @@ const src = (p) => read(p).replace(/^const\b/gm, "var");
 // so MY TEAM's grid is 24 and, with no career, no cap count is stated).
 const EXPECTED = {
   driver: "c033389f64ea6b721db2fe4c35d5bd1c3702a20c84f223c729fec4b4499e5255",
-  myteam: "35c00a120727b7910cefc87b617227ac6345d1726f68b89e8571011ceeaeb630",
+  myteam: "32cb33f41a14e8c304da750e1e549167d6c5b6076d80fb5d813c8a6a16e57ef1",
   cards: "c69f28a5d4ad9cd28d6bfc751a56db2bc53cfdc1dae33b50a3565de0abb0d53e",
 };
 
