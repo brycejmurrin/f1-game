@@ -76,46 +76,28 @@ const DataRealRaceFetch = (function () {
   }
 
   // ── The real positions: one /location pull per car, kept in IndexedDB ──
-  // ONE connection per page, memoised (the js/core/store.js mirrorOpen pattern): a get or put
-  // each opened its own and never closed it, and a version bump would block on every one.
-  let _traceDb = null;
-  function traceDb() {
-    if (_traceDb) return _traceDb;
-    _traceDb = new Promise((res) => {
-      let settled = false, timer = null, r = null;
-      const finish = (db) => {
-        if (settled) { if (db) { try { db.close(); } catch (e) { /* late open after a block or timeout: nothing owns it */ } } return; }
-        settled = true;
-        if (timer !== null) clearTimeout(timer);
-        if (db) db.onversionchange = db.onclose = () => { try { db.close(); } catch (e) { /* already closed */ } _traceDb = null; };
-        res(db || null);
-      };
-      try { if (typeof indexedDB === "undefined" || !indexedDB) { finish(null); return; } r = indexedDB.open(TRACE_DB, 1); }
-      catch (e) { finish(null); return; }
-      r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains(TRACE_STORE)) db.createObjectStore(TRACE_STORE); };
-      r.onsuccess = () => finish(r.result);
-      r.onerror = r.onblocked = () => finish(null);
-      if (typeof setTimeout === "function") timer = setTimeout(() => finish(null), TRACE_OPEN_MS);
-    }).then((db) => { if (!db) _traceDb = null; return db; });   // never memoise a failure
-    return _traceDb;
+  // ONE connection per page, memoised and reopened once when iOS dropped it: DataTraceStore.connection
+  // (trace-store.js, earlier in LAZY_DATA; read at call time). A get or put each opened
+  // its own and never closed it, and a version bump would block on every one.
+  let _traceConn = null;
+  function traceDb(run, miss) {
+    if (!_traceConn) _traceConn = DataTraceStore.connection(TRACE_DB, TRACE_STORE, TRACE_OPEN_MS);
+    return _traceConn.withDb(run, miss);
   }
   // A miss reads in a readonly transaction; only a hit opens a readwrite one, to move
   // the race to the front of the LRU order (#13110 m3).
   function traceGet(sessionKey, script) {
-    return traceDb().then((db) => new Promise((res) => {
-      if (!db) { res(null); return; }
-      try {
-        const key = String(sessionKey), tx = db.transaction(TRACE_STORE, "readonly");
-        let hit = null;
-        const rq = tx.objectStore(TRACE_STORE).get(key);
-        rq.onsuccess = () => {
-          const v = rq.result;
-          if (v && v.v === TRACE_V && v.complete && v.cars && (!script || traceFits(v, script))) hit = v;
-        };
-        tx.oncomplete = () => { if (hit) traceBump(db, key).then(() => res(hit)); else res(null); };
-        tx.onerror = tx.onabort = () => res(null);
-      } catch (e) { res(null); }
-    }));
+    return traceDb((db, res, fail) => {
+      const key = String(sessionKey), tx = db.transaction(TRACE_STORE, "readonly");
+      let hit = null;
+      const rq = tx.objectStore(TRACE_STORE).get(key);
+      rq.onsuccess = () => {
+        const v = rq.result;
+        if (v && v.v === TRACE_V && v.complete && v.cars && (!script || traceFits(v, script))) hit = v;
+      };
+      tx.oncomplete = () => { if (hit) traceBump(db, key).then(() => res(hit)); else res(null); };
+      tx.onabort = () => fail(tx.error);
+    }, null);
   }
   /** Move `key` to the front of the stored LRU order. Advisory: settles true or false, never throws. */
   function traceBump(db, key) {
@@ -136,29 +118,26 @@ const DataRealRaceFetch = (function () {
   /** Store one race's positions and keep only the newest TRACE_MAX races (the photo-studio
    *  LIMIT pattern: the read, the prune and the put share one readwrite transaction). */
   function tracePut(traces) {
-    return traceDb().then((db) => new Promise((res) => {
-      if (!db) { res(false); return; }
-      try {
-        const key = String(traces.sessionKey);
-        const t = db.transaction(TRACE_STORE, "readwrite"), st = t.objectStore(TRACE_STORE);
-        const rq = st.get(TRACE_LRU);
-        rq.onsuccess = () => {
-          try {
-            const prev = Array.isArray(rq.result) ? rq.result.map(String) : [];
-            const order = [key].concat(prev.filter((k) => k !== key)).slice(0, TRACE_MAX);
-            for (const k of prev) if (order.indexOf(k) < 0) st.delete(k);
-            if (typeof st.getAllKeys === "function") {   // races stored before the order existed
-              const all = st.getAllKeys();
-              all.onsuccess = () => { for (const k of all.result || []) if (k !== TRACE_LRU && order.indexOf(String(k)) < 0) st.delete(k); };
-            }
-            st.put(traces, key);
-            st.put(order, TRACE_LRU);
-          } catch (e) { try { t.abort(); } catch (_) { /* already finished */ } }
-        };
-        t.oncomplete = () => res(true);
-        t.onerror = t.onabort = () => res(false);   // quota: the next visit fetches again
-      } catch (e) { res(false); }
-    }));
+    return traceDb((db, res, fail) => {
+      const key = String(traces.sessionKey);
+      const t = db.transaction(TRACE_STORE, "readwrite"), st = t.objectStore(TRACE_STORE);
+      const rq = st.get(TRACE_LRU);
+      rq.onsuccess = () => {
+        try {
+          const prev = Array.isArray(rq.result) ? rq.result.map(String) : [];
+          const order = [key].concat(prev.filter((k) => k !== key)).slice(0, TRACE_MAX);
+          for (const k of prev) if (order.indexOf(k) < 0) st.delete(k);
+          if (typeof st.getAllKeys === "function") {   // races stored before the order existed
+            const all = st.getAllKeys();
+            all.onsuccess = () => { for (const k of all.result || []) if (k !== TRACE_LRU && order.indexOf(String(k)) < 0) st.delete(k); };
+          }
+          st.put(traces, key);
+          st.put(order, TRACE_LRU);
+        } catch (e) { try { t.abort(); } catch (_) { /* already finished */ } }
+      };
+      t.oncomplete = () => res(true);
+      t.onabort = () => fail(t.error);   // quota: the next visit fetches again
+    }, false);
   }
   /** One car's /location rows → Float32Array [t, x, y, …] at TRACE_HZ (t seconds from t0, x/y metres). */
   function packTrace(rows, t0) {
@@ -285,7 +264,9 @@ const DataRealRaceFetch = (function () {
           if (refresh && traces.failed.length) throw new Error("the positions refresh did not load every car");
           traces.complete = script.complete === true && traces.failed.length === 0;
           if (!participating.length || participating.every((d) => traces.failed.includes(d.num))) throw new Error("the positions did not load");
-          return traces.complete ? tracePut(traces).then(() => traces) : traces;
+          if (!traces.complete) return traces;
+          // `unsaved` is set after the put cloned the record, so it is never stored: the tab says so.
+          return tracePut(traces).then((ok) => { if (!ok) traces.unsaved = true; return traces; });
         });
     });
   }

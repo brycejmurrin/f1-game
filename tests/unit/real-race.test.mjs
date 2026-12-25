@@ -1229,6 +1229,12 @@ function traceIdb(seed = []) {
   const idb = { stats, rows, dbs, open() {
     stats.opens++;
     const db = { objectStoreNames: { contains: () => true }, close() { stats.closes++; db.closed = true; }, transaction(_store, mode) {
+      if (db.closed) throw Object.assign(new Error("the connection is closing"), { name: "InvalidStateError" });
+      if (idb.abortWrites && mode === "readwrite") {
+        const t = { error: Object.assign(new Error("full"), { name: "QuotaExceededError" }), objectStore: () => ({ get: () => ({}) }) };
+        later(() => t.onabort && t.onabort());
+        return t;
+      }
       stats.modes.push(mode || "readonly");
       let pending = 0;
       const t = {};
@@ -1264,6 +1270,44 @@ test("race traces share one IndexedDB connection and keep only the newest TRACE_
   assert.equal(idb.stats.closes, 1);
   assert.ok(await Fetch.traceGet(500 + N - 1));
   assert.equal(idb.stats.opens, 2);
+});
+
+// #14978: iOS drops the connection behind a suspended page with no close event; the stored
+// race read as missing, so LOAD POSITIONS downloaded ~60 MB again and could not store it.
+test("a positions connection dropped without a close event is reopened: the stored race reads back and saves", async () => {
+  const { ctx } = load();
+  const idb = traceIdb();
+  ctx.indexedDB = idb;
+  const Fetch = vm.runInContext("DataRealRaceFetch", ctx);
+  const race = (k) => ({ v: Fetch.TRACE_V, sessionKey: k, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from([0, 1, 2]) }, failed: [] });
+  assert.equal(await Fetch.tracePut(race(720)), true);
+  idb.dbs[0].closed = true;   // silently: neither onclose nor onversionchange fires
+  const hit = await Fetch.traceGet(720);
+  assert.ok(hit && hit.sessionKey === 720, "the stored race is served through a second connection");
+  assert.equal(idb.stats.opens, 2);
+  idb.dbs[1].closed = true;
+  assert.equal(await Fetch.tracePut(race(721)), true, "a save reopens too");
+  assert.equal(idb.stats.opens, 3);
+});
+
+test("a complete set whose save failed is handed back marked unsaved; a saved one is not", async () => {
+  const { script, ctx } = load();
+  const idb = traceIdb();
+  ctx.indexedDB = idb;
+  const Fetch = vm.runInContext("DataRealRaceFetch", ctx);
+  const s = { ...script, complete: true, t0: Date.UTC(2026, 8, 20, 11), drivers: script.drivers.slice(0, 3).map((d) => ({ ...d, lapStart: [0], laps: [90] })) };
+  const dense = Array.from({ length: 181 }, (_, i) => ({ date: s.t0 + i * 500, x: i * 10, y: i * 5 }));
+  ctx.F1API = { locationData: () => Promise.resolve(dense) };
+  idb.abortWrites = true;   // storage full: the put's transaction aborts
+  const lost = await Fetch.fetchTraces(s);
+  assert.equal(lost.complete, true);
+  assert.equal(lost.unsaved, true, "the caller is told nothing was stored");
+  assert.equal(idb.rows.size, 0);
+  idb.abortWrites = false;
+  const kept = await Fetch.fetchTraces(s, null, lost);
+  assert.equal(kept.unsaved, undefined);
+  assert.ok(idb.rows.has(String(s.sessionKey)), "the retry stored it");
+  assert.equal(idb.rows.get(String(s.sessionKey)).unsaved, undefined, "the mark is never stored");
 });
 
 // #13110 m3: a miss opened a readwrite transaction (an exclusive lock) only to read nothing.

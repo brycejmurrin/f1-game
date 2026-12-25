@@ -323,3 +323,52 @@ test("the three abandon-download paths leave the same state; only a refresh drop
     assert.equal(st.traces === complete, row.keepsTraces, name + (row.keepsTraces ? ": keeps" : ": drops") + " the complete recording");
   }
 });
+
+// #14978: the row promised SAVED ON THIS DEVICE and ended on READY when the save had failed.
+test("positions that could not be saved are ready, and the status says they were not saved", async () => {
+  const script = gapScript();
+  script.v = 6; script.cautions = [];
+  for (const d of script.drivers) { d.pits = []; delete d.pitT; delete d.pitDur; }
+  const records = new Map();
+  let full = true;
+  const db = idb(records), open = db.open;
+  db.open = () => {   // storage full: every readwrite transaction aborts
+    const rq = open();
+    queueMicrotask(() => {
+      const transaction = rq.result.transaction;
+      rq.result.transaction = (st, mode) => {
+        if (!full || mode !== "readwrite") return transaction(st, mode);
+        const tx = { error: Object.assign(new Error("full"), { name: "QuotaExceededError" }), objectStore: () => ({ get: () => ({}) }) };
+        setImmediate(() => tx.onabort?.());
+        return tx;
+      };
+    });
+    return rq;
+  };
+  const { D, F } = load({
+    indexedDB: db,
+    localStorage: makeStorage(),
+    Tracks: { LIST: [{ id: "monza", name: "MONZA" }] },
+    RealRace: { replay() {} },
+    F1API: { locationData: async () => Array.from({ length: 601 }, (_, t) => ({ date: 1_000_000 + t * 1000, x: 100 + t, y: 200 + t })), cancelAll() {} },
+  });
+  F.remember(script);
+  const ui = dom();
+  const tab = D.create({
+    el: ui.el, clear: ui.clear, emptyMsg: (t) => ui.el("div", null, t), spinner: () => ui.el("div"),
+    sel: { meta: { sessionKey: script.sessionKey, name: "Race", type: "Race" } },
+    ensureSession: () => Promise.resolve(), buildPicker: () => ui.el("div"),
+    teamChip: (c) => ui.el("span", null, c), fmtDateTime: (v) => String(v),
+    isOpen: () => true, close() {},
+  });
+  const tree = await tab.loadRealRace();
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  const nodes = ui.walk(tree);
+  const text = () => nodes.map((n) => String(n.textContent || "")).filter((t) => /^REAL POSITIONS/.test(t));
+  assert.deepEqual(text(), ["REAL POSITIONS · ABOUT 60 MB ON FIRST LOAD · SAVED ON THIS DEVICE"]);
+  nodes.find((n) => n.tag === "button" && n.textContent === "LOAD POSITIONS").fire("click");
+  await tab.positionsSettled();
+  assert.equal(records.size, 0, "nothing reached the device");
+  assert.deepEqual(text(), ["REAL POSITIONS READY · NOT SAVED ON THIS DEVICE · 3 CARS"]);
+  full = false;
+});
