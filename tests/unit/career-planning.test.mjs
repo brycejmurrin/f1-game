@@ -430,3 +430,62 @@ test("#14943: THE TEAM card uses the pending renewal ask, and a departed driver 
   assert.equal(rowValue(gone.$("cr-left"), "Car 2"), "Empty");
   assert.equal(rowValue(gone.$("cr-left"), "Salary"), null);
 });
+
+// #14944: the hub's money cards on the real Career, so the texts are the shipped ones.
+function stakeHub() {
+  const { ctx, Career } = loadCareerUI(24, 1);
+  Career.data().roster = []; Career.data().money = 2000;
+  const cards = () => {
+    const el = (tag, cls, text) => ({ tag, text, children: [], appendChild(x) { this.children.push(x); return x; } });
+    const left = el("div"), objective = el("div"), factory = el("div");
+    vm.runInContext("CareerPlanningUI", ctx).append({ left, objective, factory, el, row: () => el("div"), rebuild() {} });
+    const hire = el("div");
+    ctx.Dom.el = el;
+    vm.runInContext("CareerPlanningUI", ctx).cashNote(hire, 0, 0);
+    const text = (n) => [n.text, ...n.children.map(text)].join("\n");
+    return { left: text(left), objective: text(objective), factory: text(factory), hire: text(hire) };
+  };
+  return { Career, p: Career.planning(), cards };
+}
+
+const pays = (cards) => +/success pays (\d+) cr/.exec(cards().objective)[1];
+const staked = (text) => +(/(\d+) cr brief stake/.exec(text) || [0, 0])[1];
+
+test("#14944: a committed brief quotes what escrow took, whatever UNLIMITED says afterwards", () => {
+  for (const free of [false, true]) {
+    const { Career, p, cards } = stakeHub();
+    const paid = Career.OBJ_BONUS + (free ? 50 : 100), other = Career.OBJ_BONUS + (free ? 100 : 50);
+    Career.freeMoney(free);
+    assert.equal(p.chooseStake(true), true);
+    Career.freeMoney(!free);
+    assert.equal(pays(cards), other, "before escrow the live switch decides");
+    Career.freeMoney(free); Career.markWeekendStarted(); Career.freeMoney(!free);
+    assert.equal(pays(cards), paid, `taken with freeMoney=${free}`);
+    assert.equal(paid, Career.OBJ_BONUS + 50 + p.refund(Career.round()), "the settlement figure");
+  }
+});
+
+test("#14944: cash().low drops by a committed stake before the weekend, and only once", () => {
+  const { Career, p, cards } = stakeHub();
+  const { low, high } = p.cash(0);
+  assert.equal(p.chooseStake(true), true);
+  assert.equal(p.cash(0).low, low - 50);
+  assert.equal(p.cash(0).high, high, "a met brief returns the stake");
+  assert.deepEqual([cards().left, cards().hire].map(staked), [50, 50], "the card and the hire quote both name it");
+  assert.equal(p.cash(1960).low, 40, "escrow drops a stake the balance no longer covers");
+  Career.freeMoney(true); assert.equal(p.cash(0).low, low, "UNLIMITED takes no stake"); Career.freeMoney(false);
+  Career.markWeekendStarted();
+  assert.equal(Career.data().money, 1950);
+  assert.equal(p.cash(0).low, low - 50, "escrowed: already off the balance");
+  assert.equal(staked(cards().left), 0);
+});
+
+test("#14944: an unaffordable facility prints SHORT, never a negative balance", () => {
+  const { Career, cards } = stakeHub();
+  const cost = Career.facilityCost();
+  Career.data().money = cost - 470;
+  const cash = () => cards().factory.trim().split("\n").at(-1);
+  assert.equal(cash(), "SHORT 470 cr · 0 cr upcoming wages. Sponsor income is not guaranteed.");
+  Career.data().money = cost;
+  assert.equal(cash().split(" · ")[0], "0 cr after purchase");
+});
