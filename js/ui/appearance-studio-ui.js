@@ -41,6 +41,19 @@ const AppearanceStudioBody = (function () {
     { id: "drafting", name: "DRAFTING", note: "Blueprint-blue surfaces, ruled borders and cyan controls", paletteOnly: true, values: { uiTheme: "drafting", menuAccent: "cyan" } },
   ]);
   const clone = (v) => JSON.parse(JSON.stringify(v));
+  // Current schema versions; a stored blob above these is from a newer build (#15166).
+  const LAYOUT_VERSION = Object.freeze({ titleLayout: 2, hudLayout: 4, screenPlacement: 1 });
+  const newerLayoutBlob = (key, raw) => {
+    const max = LAYOUT_VERSION[key];
+    return !!(max && raw && typeof raw === "object" && Number(raw.v) > max);
+  };
+  function keptLayoutNote(keys) {
+    if (!keys.length) return "";
+    const labels = { titleLayout: "Title layout", hudLayout: "HUD layout", screenPlacement: "Screen arrangement" };
+    const names = keys.map((k) => labels[k] || k);
+    if (names.length === 1) return " " + names[0] + " saved by a newer version is kept.";
+    return " " + names.slice(0, -1).join(", ") + " and " + names[names.length - 1] + " saved by a newer version are kept.";
+  }
   function snapshot() {
     const defaults = AppearanceStudio.DEFAULTS, out = {};
     for (const k of AppearanceStudio.VISUAL_KEYS) out[k] = store.get(k, defaults[k]);
@@ -108,6 +121,13 @@ const AppearanceStudioBody = (function () {
       else delete screens[id];
       next.screenPlacement = Object.keys(screens).length ? { v: 1, screens } : null;
     }
+    const writeKeys = options.scope === "screen" ? [...new Set([...keys, "screenPlacement"])] : keys;
+    const keptLayouts = [];
+    for (const key of writeKeys) {
+      if (!Object.hasOwn(LAYOUT_VERSION, key)) continue;
+      const raw = store.get(key, null);
+      if (newerLayoutBlob(key, raw)) { next[key] = clone(raw); keptLayouts.push(key); }
+    }
     let durable = true;
     clearTimeout(pending); muted = true;
     // Only keys whose value actually changes are written: an untouched key stays
@@ -117,7 +137,7 @@ const AppearanceStudioBody = (function () {
     try {
       batch(() => {
         if (options.prelude) options.prelude();
-        for (const k of options.scope === "screen" ? [...keys, "screenPlacement"] : keys) {
+        for (const k of writeKeys) {
           if (JSON.stringify(before[k]) === JSON.stringify(next[k])) continue;
           if (store.set(k, AppearanceStudio.storedValue(k, next[k])) === false) durable = false;
         }
@@ -127,7 +147,7 @@ const AppearanceStudioBody = (function () {
     finally { muted = false; }
     if (options.history !== false) remember(before);
     last = snapshot(); if (options.render !== false) render();
-    return { ok: true, durable };
+    return { ok: true, durable, keptLayouts };
   }
   function applyPreset(id, chosenScope = scope) {
     const p = PRESETS.find((v) => v.id === id); if (!p || layoutOnly(chosenScope) || (p.paletteOnly && chosenScope === "screen")) return false;
@@ -143,7 +163,13 @@ const AppearanceStudioBody = (function () {
   }
   function durabilityNote(result) { return result.durable ? "." : " for this session; browser storage is unavailable."; }
   function undo() { const previous = undoStack.pop(); if (!previous) return false; activePreset = ""; const result = applySnapshot(previous, { history: false }); say("Previous visual settings restored" + durabilityNote(result)); return true; }
-  function reset(chosenScope = scope) { const result = applySnapshot(AppearanceStudio.DEFAULTS, { scope: chosenScope, render: false }); activePreset = ""; render(); say((chosenScope === "screen" ? pageLabel() : "All visual settings") + " reset" + durabilityNote(result) + " Undo restores your previous choices."); }
+  function reset(chosenScope = scope) {
+    const result = applySnapshot(AppearanceStudio.DEFAULTS, { scope: chosenScope, render: false });
+    activePreset = "";
+    render();
+    say((chosenScope === "screen" ? pageLabel() : "All visual settings") + " reset" + durabilityNote(result)
+      + (result.keptLayouts?.length ? keptLayoutNote(result.keptLayouts) : "") + " Undo restores your previous choices.");
+  }
   function profiles() { return AppearanceStudio.normalizeProfiles(store.get(PROFILE_KEY, [])); }
   function writeProfiles(rows) {
     const result = store.write ? store.write(PROFILE_KEY, rows) : { ok: true, durable: store.set(PROFILE_KEY, rows) !== false };
