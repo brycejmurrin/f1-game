@@ -260,6 +260,13 @@ test("the OVERTAKE chip spells every state differently and reads the 2026 allowa
   G.cautionInfo = () => ({ level: 3 }); tick();
   assert.equal(els.ot.textContent, "OT · CAUTION", "caution explains the same unavailable control");
   assert.equal(els.btnOT.getAttribute("data-state"), "caution");
+  player.lap = 3; G.timeTrial = true; G.otEnabled = () => false; G.cautionInfo = () => ({ level: 0 }); tick();
+  assert.equal(els.ot.textContent, "OT · OFF IN TT");
+  G.timeTrial = false; G.session = "quali"; G.otEnabled = () => true; player.otE = 0; player.otEarned = false; player.otArmed = false; tick();
+  assert.equal(els.ot.textContent, "OT · NEXT LAP");
+  player.otE = 0.125; player._otHold = true; G.otEnabled = () => true; tick();
+  assert.equal(els.ot.textContent, "OT · NEXT LAP");
+  assert.doesNotMatch(els.ot.textContent, /HELD|MJ/);
 });
 
 test("the pit limiter holds an Overtake grant until the driver leaves the exit road", () => {
@@ -299,6 +306,18 @@ test("a latched BOOST that cannot deploy (box, limiter, caution) is marked held,
   assert.equal(els.btnBoost.dataset.held, undefined, "a local yellow sets no caution cap: BOOST deploys");
   level = 3; player.boostOn = false; tick();
   assert.equal(els.btnBoost.dataset.held, undefined, "off is off, not held");
+});
+
+test("allowance left with otEarned below deploy speed reads OT HELD, not NEXT LAP (#14970 review nit 1)", () => {
+  const { els, player, tick } = boot();
+  player.otEarned = true;
+  player.otE = 0.0775;
+  player.otArmed = false;
+  player.otT = 0;
+  tick();
+  assert.match(els.ot.textContent, /^OT HELD /);
+  assert.notEqual(els.ot.textContent, "OT · NEXT LAP");
+  assert.equal(els.ot.getAttribute("aria-label"), "Overtake allowance held, 0.31 MJ — unavailable at this speed");
 });
 
 // #8334 row 4: lap > 1 with no SC, no low grip and the gate shut is the post-restart hold (otHoldLap).

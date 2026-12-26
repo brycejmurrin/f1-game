@@ -81,7 +81,7 @@ const OvertakeMode = (function () {
   function reset(c) {
     c.otE = c.otT = 0; c.otOn = c.otEarned = c.otArmed = false;
     // _otHold: a grant made while the gate was shut, kept until it reopens.
-    // _otShut: the gate shut as arm() last saw it (null = not yet); _otAct: an
+    // _otShut: the race-wide gate shut as arm() last saw it (null = not yet); _otAct: an
     // Activation this tick. _otS/_otLap are re-seeded from the car next tick.
     c._otHold = false; c._otS = c._otLap = c._otShut = c._otAct = null;
     ltcsLap.delete(c);
@@ -94,7 +94,8 @@ const OvertakeMode = (function () {
   // Once per car per tick, BEFORE arming: the two lines. `gapAhead` is seconds
   // to the car ahead on the road; `open` is RaceControl.otDetectOpen() — no
   // earning under the Safety Car or in low grip.
-  function lines(c, track, gapAhead, open, detected = detectionCrossed(c, track), ltcs = false) {
+  function lines(c, track, gapAhead, open, detected = detectionCrossed(c, track), ltcs = false, raceOpen) {
+    const raceGate = raceOpen !== undefined ? raceOpen : open;
     if (c._otLap == null) c._otLap = c.lap | 0;   // seed; _otS is set below (detection reads false while unseeded)
     // LTCS (qualifying): B7.2.3(b) activates Overtake with no detection gap.
     // One full pot per lap, available as soon as the gate is open.
@@ -127,7 +128,7 @@ const OvertakeMode = (function () {
       c._otLap = c.lap | 0;
       const left = c.otE;
       if (ltcs && open) { c.otE = energy(); ltcsLap.set(c, c._otLap); c.otEarned = c.otOn = false; }
-      else if (c.otEarned) { c.otE = energy(); c._otHold = c._otLap === 1 || c._otShut; }
+      else if (c.otEarned) { c.otE = energy(); c._otHold = c._otLap === 1 || !raceGate; }
       else if (!c._otHold || !(left > 0)) { c.otE = 0; c._otHold = false; }
       else if (!c._otShut) c._otHold = false;   // held, gate open (or never armed): this lap is its lap
       if (c.otEarned) note(c, "granted mj=" + mj(c).toFixed(2));

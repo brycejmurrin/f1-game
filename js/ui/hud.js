@@ -782,7 +782,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
     hData(els.ot, "gate", otReason || null);
     const mjTxt = otMJ.toFixed(2) + " MJ";
     const otText = player.otT > 0 ? "OVERTAKE " + mjTxt
-                  : otOff ? (otReason === "pit-lane" ? "OT · PIT LANE"
+                  : otOff ? (timeTrial ? "OT · OFF IN TT" : otReason === "pit-lane" ? "OT · PIT LANE"
                     : otReason === "caution" ? "OT · CAUTION"
                     : otReason === "low-grip" ? "OT · LOW GRIP"
                     : otReason === "opening-lap" ? "OT · LAP 1"
@@ -790,11 +790,11 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
                     : otReason === "race-control" ? "OT · RESTART"
                     : "NO OVERTAKE")
                   : otReady ? "OT READY " + mjTxt
-                  : otPaused ? "OT PAUSED " + mjTxt : otHeld ? "OT HELD " + mjTxt
-                  : player.otEarned ? "OT · NEXT LAP" : "OT · CLOSE IN";
+                  : otPaused ? "OT PAUSED " + mjTxt : (player._otHold || !otHeld && (player.otEarned || (G.session === "quali" && !(player.otT > 0) && !otReady && !otPaused))) ? "OT · NEXT LAP" : otHeld ? "OT HELD " + mjTxt : "OT · CLOSE IN";
     hText(els.ot, otText);
     hAttr(els.ot, "aria-label", player.otT > 0 ? hT("hud.overtake.active", { time: mjTxt }, "Overtake active, {time} left")
-      : otOff ? (otReason === "pit-lane" ? hT("hud.overtake.pitLane", null, "Overtake unavailable in the pit lane")
+      : otOff ? (timeTrial ? hT("hud.overtake.timeTrial", null, "Overtake is not used in Time Trial")
+        : otReason === "pit-lane" ? hT("hud.overtake.pitLane", null, "Overtake unavailable in the pit lane")
         : otReason === "caution" ? hT("hud.overtake.caution", null, "Overtake unavailable under caution")
         : otReason === "low-grip" ? hT("hud.overtake.lowGrip", null, "Overtake off in low grip conditions")
         : otReason === "opening-lap" ? hT("hud.overtake.openingLap", null, "Overtake unavailable on lap 1")
@@ -803,8 +803,8 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
         : hT("hud.overtake.unavailable", null, "Overtake unavailable"))
       : otReady ? hT("hud.overtake.ready", { time: mjTxt }, "Overtake ready, {time} — press to deploy")
       : otPaused ? hT("hud.overtake.paused", { time: mjTxt }, "Overtake paused, {time} — press to switch off")
+      : (player._otHold || !otHeld && (player.otEarned || (G.session === "quali" && !(player.otT > 0) && !otReady && !otPaused))) ? hT("hud.overtake.earned", null, "Overtake earned — available from the start line")
       : otHeld ? hT("hud.overtake.held", { time: mjTxt }, "Overtake allowance held, {time} — unavailable at this speed")
-      : player.otEarned ? hT("hud.overtake.earned", null, "Overtake earned — available from the start line")
       : hT("hud.overtake.pending", null, "Overtake unavailable — be within one second at the detection line"));
   }
   if (!hudShown("aero")) return;
