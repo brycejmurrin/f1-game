@@ -5,7 +5,13 @@
 
 const CustomTeam = (function () {
 
-  const CZ_LIV_FIELDS = [["cz-stripe", "stripe"], ["cz-nosestripe", "noseStripe"], ["cz-detail", "accent"], ["cz-nose", "nose"], ["cz-pod", "pod"], ["cz-wing", "wing"], ["cz-fin", "fin"], ["cz-finart", "finArt"], ["cz-logo", "logo"], ["cz-logo2", "logo2"], ["cz-logo3", "logo3"], ["cz-halo", "halo"]];
+  const CZ_LIV_FIELDS = [
+    ["cz-stripe", "stripe"], ["cz-nosestripe", "noseStripe"], ["cz-detail", "accent"],
+    ["cz-nose", "nose"], ["cz-pod", "pod"], ["cz-wing", "wing"],
+    ["cz-fin", "fin"], ["cz-finart", "finArt"], ["cz-logo", "logo"],
+    ["cz-logo2", "logo2"], ["cz-logo3", "logo3"],
+    ["cz-halo", "halo"]
+  ];
 
   const CUSTOM_LOGO_KEY = "customLogo";
   const CUSTOM_LOGO_MAX = 384;
@@ -67,7 +73,8 @@ const CustomTeam = (function () {
       const i = customTeamIndex();
       if (i >= 0) Teams.LIST.splice(i, 1);
       Teams.LIST.push(loadCustomTeam());
-      invalidateDecalTextures("custom"); invalidateCustomMeshCaches();
+      invalidateDecalTextures("custom");
+      invalidateCustomMeshCaches();
       syncLegendsTeam(keep);      // …and LEGENDS stays the entry after it
     }
 
@@ -256,13 +263,19 @@ const CustomTeam = (function () {
     }
     function openCustomize() {
       const ct = loadCustomTeam();
-      $("cz-name").value = ct.name; $("cz-short").value = ct.short;
-      $("cz-color").value = rgbToHex(ct.color); $("cz-color2").value = rgbToHex(ct.color2);
+      $("cz-name").value = ct.name;
+      $("cz-short").value = ct.short;
+      $("cz-color").value = rgbToHex(ct.color);
+      $("cz-color2").value = rgbToHex(ct.color2);
       const d0 = careerDriver() || ct.drivers[0];
-      $("cz-driver").value = d0.name; $("cz-code").value = d0.code; $("cz-num").value = d0.num;
+      $("cz-driver").value = d0.name;
+      $("cz-code").value = d0.code;
+      $("cz-num").value = d0.num;
       const liv = ct.livery || {};
       CZ_LIV_FIELDS.forEach(([domId, key]) => czSetLivField(domId, liv[key] || null));
-      czSetFinish(liv.finish); refreshCustomLogoUi(loadCustomLogo()); czPreview(true);
+      czSetFinish(liv.finish);
+      refreshCustomLogoUi(loadCustomLogo());
+      czPreview(true);
       getEls().customize.hidden = false;
     }
 
@@ -353,7 +366,11 @@ const CustomTeam = (function () {
       if (inited) return;
       inited = true;
       careerApi()?.onIdentityChange?.(() => {
-        ++logoGeneration; syncCustomTeam(); applyCustomLogo(loadCustomLogo()); refreshCustomLogoUi(loadCustomLogo()); spMeshBust();
+        ++logoGeneration;
+ syncCustomTeam();
+ applyCustomLogo(loadCustomLogo());
+ refreshCustomLogoUi(loadCustomLogo());
+ spMeshBust();
       });
       wireDialog();
       wireStoreSubscribe();
