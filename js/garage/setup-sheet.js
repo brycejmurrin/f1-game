@@ -584,7 +584,8 @@ function buildTeamOptions(optsEl, team) {
   const row = mk("div", "chip-row");
   row.id = "cs-driver";
   row.setAttribute("role", "group"); row.setAttribute("aria-label", "Driver");
-  team.drivers.forEach((d, i) => {
+  const drivers = careerLocked && Career.gridDrivers?.(team) || team.drivers;
+  drivers.forEach((d, i) => {
     const b = document.createElement("button");
     const taken = (G.peerSeats ? G.peerSeats() : [])
       .some((s) => s.team === team.id && s.driver === i);
@@ -927,8 +928,11 @@ function buildSetup() {
       const cash = planning && typeof planning.cash === "function" ? planning.cash(Career.researchCost(opt)) : null;
       if (cash && !cash.unlimited && [cash.afterPurchase, cash.wages, cash.low].every(Number.isFinite)) {
         const advisory = document.createElement("div"); advisory.className = "cs-opt-desc";
-        advisory.textContent = cash.afterPurchase.toLocaleString() + " cr after research · " + cash.wages.toLocaleString()
-          + " cr upcoming wages · conservative next-round balance " + cash.low.toLocaleString() + " cr before income (floors at zero). "
+        // An unaffordable part is refused on the tap: name the shortfall, never a negative balance (#14944).
+        advisory.textContent = cash.afterPurchase < 0
+          ? "SHORT " + (-cash.afterPurchase).toLocaleString() + " cr · " + cash.wages.toLocaleString() + " cr upcoming wages. Sponsor income is not guaranteed."
+          : cash.afterPurchase.toLocaleString() + " cr after research · " + cash.wages.toLocaleString()
+          + " cr upcoming wages · " + (cash.stake ? cash.stake.toLocaleString() + " cr brief stake · " : "") + "conservative next-round balance " + cash.low.toLocaleString() + " cr before income (floors at zero). "
           + (cash.afterPurchase < cash.wages ? "Upcoming wages exceed the remaining cash. " : "")
           + "Sponsor income is not guaranteed; this estimate does not block research.";
         main.appendChild(advisory);

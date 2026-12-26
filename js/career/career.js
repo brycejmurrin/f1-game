@@ -29,14 +29,10 @@ const TDEV_TO_PACE = 0.0025;
 const MYTEAM_WORKS = 900;
 
 const FREE_AGENTS = [
-  { name: "Matteo Ferrante", code: "FER2", num: 21, tier: 1, ask: 95 },
-  { name: "Kai Lindqvist",   code: "LNQ",  num: 34, tier: 1, ask: 84 },
-  { name: "Diego Salazar",   code: "SLZ",  num: 19, tier: 2, ask: 62 },
-  { name: "Tom Ashcroft",    code: "ASH",  num: 46, tier: 2, ask: 55 },
-  { name: "Yuki Nakamura",   code: "NKM",  num: 52, tier: 3, ask: 38 },
-  { name: "Pierre Duval",    code: "DVL",  num: 28, tier: 3, ask: 33 },
-  { name: "Ravi Chandra",    code: "CHD",  num: 61, tier: 4, ask: 22 },
-  { name: "Sam Okonkwo",     code: "OKO",  num: 73, tier: 4, ask: 18 },
+  { name: "Matteo Ferrante", code: "FER2", num: 21, tier: 1, ask: 95 }, { name: "Kai Lindqvist", code: "LNQ", num: 34, tier: 1, ask: 84 },
+  { name: "Diego Salazar", code: "SLZ", num: 19, tier: 2, ask: 62 }, { name: "Tom Ashcroft", code: "ASH", num: 46, tier: 2, ask: 55 },
+  { name: "Yuki Nakamura", code: "NKM", num: 52, tier: 3, ask: 38 }, { name: "Pierre Duval", code: "DVL", num: 28, tier: 3, ask: 33 },
+  { name: "Ravi Chandra", code: "CHD", num: 61, tier: 4, ask: 22 }, { name: "Sam Okonkwo", code: "OKO", num: 73, tier: 4, ask: 18 },
 ];
 function freeAgents() { return FREE_AGENTS.slice(); }
 
@@ -81,21 +77,13 @@ function inCareer() { return engaged && career != null && !calendarProtection; }
 // Career draws never touch simRnd(): consuming that stream here would make a
 // career's existence change seeded race results. A STATELESS hash has no cursor
 // to persist, so a save/load round-trip cannot desync it.
-function hash(seed, ...parts) {
-  return Hash32.unit(seed, ...parts);
-}
-function rnd(...parts) {
-  return hash(career ? career.seed : 0, ...parts);
-}
+function hash(seed, ...parts) { return Hash32.unit(seed, ...parts); }
+function rnd(...parts) { return hash(career ? career.seed : 0, ...parts); }
 // The seed for draws keyed only by (seed, round, driver) — qualifying luck and
 // reliability. season.round resets at rollover and career.seed never changes,
 // so without the year every season would replay the same retirements at the
 // same rounds. The first season (2026) keeps the bare seed.
-function seasonSeed() {
-  if (!career) return 0;
-  const k = (career.year | 0) - 2026;
-  return (k ? (career.seed ^ Math.imul(k, 0x9E3779B1)) : career.seed) >>> 0;
-}
+function seasonSeed() { if (!career) return 0; const k = (career.year | 0) - 2026; return (k ? (career.seed ^ Math.imul(k, 0x9E3779B1)) : career.seed) >>> 0; }
 
 // SIX SAVES: three DRIVER slots and three MY TEAM slots, `apex26.career.<flavour>.<i>`
 // one key each, `apex26.careerSlot` naming the live one as "flavour:index".
@@ -149,7 +137,7 @@ function identityValue(key, fallback) {
   if (!id || !Object.hasOwn(id, key)) return fallback;
   return id[key] != null || key === "customLogo" ? id[key] : fallback;
 }
-function setIdentityValues(values) {
+function setIdentityValues(values, driver) {
   if (!inCareer() || career.flavour !== "myteam" || blocked() || stale() || typeof CareerTeamIdentity === "undefined") return false;
   const cleaned = {};
   for (const [key, value] of Object.entries(values)) {
@@ -160,10 +148,11 @@ function setIdentityValues(values) {
     if (Array.isArray(value) && Array.isArray(field) && value.length !== field.length) return false;
     cleaned[key] = field;
   }
-  if (!commit(() => { adoptTeamIdentity(); Object.assign(career.myTeamIdentity, cleaned); })) return false;
+  if (driver != null && !career.driver) return false;
+  if (!commit(() => { adoptTeamIdentity(); Object.assign(career.myTeamIdentity, cleaned); if (driver != null) { const d = career.driver; career.driver = { name: String(driver.name || d.name).slice(0, 22), code: String(driver.code || d.code || "YOU").toUpperCase().slice(0, 3), num: clamp((driver.num | 0) || d.num || 99, 1, 99) }; } })) return false;
   identityChanged(); return true;
 }
-function setIdentityValue(key, value) { return setIdentityValues({ [key]: value }); }
+function setIdentityValue(key, value, driver) { return setIdentityValues({ [key]: value }, driver); }
 function data() { return career; }
 function conflicted() { return blocked(); }
 // A career EXISTS (save on disk). For "career rules apply now", use inCareer().
@@ -174,10 +163,7 @@ function migrateSlots() {
   const found = [];
   const legacy = store.get("career", null);
   if (legacy) found.push({ source: "career", value: legacy });
-  for (let i = 0; i < SLOTS; i++) {
-    const c = store.get(`career.${i}`, null);
-    if (c) found.push({ source: `career.${i}`, value: c });
-  }
+  for (let i = 0; i < SLOTS; i++) { const c = store.get(`career.${i}`, null); if (c) found.push({ source: `career.${i}`, value: c }); }
   if (!found.length) return;
   for (const item of found) {
     const c = item.value;
@@ -191,9 +177,7 @@ function migrateSlots() {
     // A migration killed between its two writes left the copy in a slot: clear the
     // source, never relocate it twice (#11281 H5).
     const json = JSON.stringify(c);
-    if (Array.from({ length: SLOTS }, (_, k) => store.get(slotKey(f, k), null)).some((s) => s && JSON.stringify(s) === json)) {
-      store.set(item.source, null, { migration: true }); continue;
-    }
+    if (Array.from({ length: SLOTS }, (_, k) => store.get(slotKey(f, k), null)).some((s) => s && JSON.stringify(s) === json)) { store.set(item.source, null, { migration: true }); continue; }
     // Never overwrite: a set that already holds saves is the current layout, and
     // a stale key left behind by a half-finished migration must not clobber it.
     const i = firstFree(f);
@@ -202,14 +186,7 @@ function migrateSlots() {
   }
 }
 // "newer" | "damaged" (JSON migrateCareer rejects): OCCUPIED, never empty (B1 #4535).
-const blockedSlot = (f, i) => {
-  const raw = store.get(slotKey(f, i), null);
-  if (raw == null) return null;
-  if (typeof raw !== "object" || Array.isArray(raw)) return "damaged";
-  const v = typeof SaveMigrate !== "undefined" && SaveMigrate.careerVersion ? SaveMigrate.careerVersion(raw.v) : Number(raw.v);
-  if (v == null || Number.isNaN(v)) return "damaged";
-  return v > GameStore.CAREER_V ? "newer" : null;
-};
+const blockedSlot = (f, i) => { const raw = store.get(slotKey(f, i), null); if (raw == null) return null; if (typeof raw !== "object" || Array.isArray(raw)) return "damaged"; const v = typeof SaveMigrate !== "undefined" && SaveMigrate.careerVersion ? SaveMigrate.careerVersion(raw.v) : Number(raw.v); if (v == null || Number.isNaN(v)) return "damaged"; return v > GameStore.CAREER_V ? "newer" : null; };
 const unsupportedSlot = (f, i) => blockedSlot(f, i) != null;
 const blockedReason = (f, i) => (blockedSlot(f, i) === "damaged" ? "damaged" : "newer-version");
 // #3559: only trust a string captured raw — null means cache-only (quota write-back failed).
@@ -268,22 +245,14 @@ function firstSaved() {
 }
 function load() {
   const live = String(store.get("careerSlot", "driver:0")).split(":");
-  slotFlavour = flavourIn(live[0]);
-  slotIdx = slotIn(live[1]);
-  pointerHeld = false;
-  pendingPointer = null;
-  touched = false;
+  slotFlavour = flavourIn(live[0]); slotIdx = slotIn(live[1]);
+  pointerHeld = false; pendingPointer = null; touched = false;
   const wanted = [slotFlavour, slotIdx];
   career = readSlot(slotFlavour, slotIdx);
   const keepPointer = !career && unsupportedSlot(slotFlavour, slotIdx);
   const first = !career && firstSaved();
   if (first) { [slotFlavour, slotIdx, career] = first; if (!keepPointer) pendingPointer = wanted; }
-  calendarProtection = null;
-  adoptCalendar(career);
-  adoptTeamIdentity();
-  armRevision();
-  applyRegs();
-  identityChanged();
+  calendarProtection = null; adoptCalendar(career); adoptTeamIdentity(); armRevision(); applyRegs(); identityChanged();
   return career;
 }
 // Boot, once: move legacy keys into slots, load, repoint a fallen-back pointer and
@@ -292,13 +261,10 @@ function load() {
 // v0 save would migrate in memory on every boot and never on disk, and the next
 // build's ladder would start from v0 again.
 function persistMigrations() {
-  migrateSlots();
-  load();
-  const wanted = pendingPointer;
-  pendingPointer = null;
+  migrateSlots(); load();
+  const wanted = pendingPointer; pendingPointer = null;
   if (wanted) holdPointer(wanted) || setLive({ migration: true });
-  booting = true;
-  try { save({ migration: true }); } finally { booting = false; }
+  booting = true; try { save({ migration: true }); } finally { booting = false; }
   return career;
 }
 function setLive(options) { pointerHeld = false; store.set("careerSlot", `${slotFlavour}:${slotIdx}`, options); }
@@ -319,11 +285,7 @@ function holdPointer(wanted) {
 let lastSave = { ok: true, durable: true, reason: null };
 let sealing = false, booting = false;
 const isEnded = () => !!(career && career.ended);
-function writeResult(key, value, options) {
-  if (typeof store.write === "function") return store.write(key, value, options);
-  const durable = store.set(key, value, options) !== false;
-  return { ok: true, durable, reason: durable ? null : (store.broken || "Error") };
-}
+function writeResult(key, value, options) { if (typeof store.write === "function") return store.write(key, value, options); const durable = store.set(key, value, options) !== false; return { ok: true, durable, reason: durable ? null : (store.broken || "Error") }; }
 function save(options) {
   const ownership = writerStatus();
   if (!ownership.ok) { lastSave = ownership; return career; }
@@ -347,13 +309,8 @@ function save(options) {
     // from another tab. There is no meaningful merge for two diverged seasons;
     // refusing the stale write is the only lossless choice.
     const now = currentRevision();
-    if (careerConflict || (careerRevision != null && now !== careerRevision)) {
-      careerConflict = true;
-      lastSave = { ok: false, durable: false, reason: "conflict" };
-    } else {
-      lastSave = writeResult(liveSlotKey(), career, options);
-      armRevision();
-    }
+    if (careerConflict || (careerRevision != null && now !== careerRevision)) { careerConflict = true; lastSave = { ok: false, durable: false, reason: "conflict" }; }
+    else { lastSave = writeResult(liveSlotKey(), career, options); armRevision(); }
   }
   if (endedMig && !careerConflict) lastSave = kept;
   return career;
@@ -363,24 +320,10 @@ const saveKept = () => lastSave.ok !== false && lastSave.durable !== false;
 // A decision is kept durably or restored in place (season alias kept) (#5657).
 const snap = () => SaveMigrate.cloneJson(career);
 function commit(apply) { const before = snap(); apply(); return keep(before); }
-function copyOwn(target, source) {
-  for (const k of Object.keys(target)) if (!Object.hasOwn(source, k)) delete target[k];
-  Object.assign(target, source);
-}
-function keep(before) {
-  save({ requireDurable: true });
-  if (saveKept()) return true;
-  const seasonRef = career.season;
-  copyOwn(career, before);
-  if (seasonRef && career.season) { copyOwn(seasonRef, career.season); career.season = seasonRef; }
-  return false;
-}
+function copyOwn(target, source) { for (const k of Object.keys(target)) if (!Object.hasOwn(source, k)) delete target[k]; Object.assign(target, source); }
+function keep(before) { save({ requireDurable: true }); if (saveKept()) return true; const seasonRef = career.season; copyOwn(career, before); if (seasonRef && career.season) { copyOwn(seasonRef, career.season); career.season = seasonRef; } return false; }
 // A deleted slot's setup sheets go with it.
-function dropSheets(f, n) {
-  if (typeof store.knownKeys !== "function") return;
-  const prefix = `careerSetup.${f}.${n}.`;
-  for (const k of store.knownKeys()) if (k.startsWith(prefix)) store.set(k, undefined);
-}
+function dropSheets(f, n) { if (typeof store.knownKeys !== "function") return; const prefix = `careerSetup.${f}.${n}.`; for (const k of store.knownKeys()) if (k.startsWith(prefix)) store.set(k, undefined); }
 // Wipes the LIVE slot only. The other five are untouched — deleting one career
 // must never be a way to lose the others.
 function clear() {
@@ -391,81 +334,41 @@ function clear() {
   if (!ownership.ok) return (lastSave = ownership);
   if (calendarProtection) return { ok: false, durable: false, reason: "calendar-unavailable" };
   const now = currentRevision();
-  if (careerConflict || (careerRevision != null && now !== careerRevision)) {
-    careerConflict = true;
-    lastSave = { ok: false, durable: false, reason: "conflict" };
-    return lastSave;
-  }
+  if (careerConflict || (careerRevision != null && now !== careerRevision)) { careerConflict = true; lastSave = { ok: false, durable: false, reason: "conflict" }; return lastSave; }
   // Write first: a refused delete leaves the career in memory (still on disk), not a ghost-cleared one.
   lastSave = writeResult(liveSlotKey(), null);
   if (!lastSave.ok) return lastSave;
   if (lastSave.durable) dropSheets(slotFlavour, slotIdx);
-  career = null;
-  armRevision();
-  applyRegs();      // no career, no regulations
-  identityChanged();
+  career = null; armRevision(); applyRegs(); identityChanged();
   return lastSave;
 }
 
 function slotInfo(c, f, i) {
   const blocked = blockedSlot(f, i);
-  if (blocked === "damaged") return { flavour: f, i, used: true, unsupported: true, damaged: true,
-    live: false, teamName: "DAMAGED SAVE", code: "", name: "Unreadable save",
-    year: "Kept on device", round: 0, rounds: 0, money: 0, seasons: 0, wins: 0, titles: 0 };
-  if (blocked) return { flavour: f, i, used: true, unsupported: true,
-    live: false, teamName: "UPDATE REQUIRED", code: "", name: "Newer save",
-    year: "Newer build", round: 0, rounds: 0, money: 0, seasons: 0, wins: 0, titles: 0 };
+  if (blocked) { const damaged = blocked === "damaged"; return { flavour: f, i, used: true, unsupported: true, ...(damaged ? { damaged: true } : {}), live: false, teamName: damaged ? "DAMAGED SAVE" : "UPDATE REQUIRED", code: "", name: damaged ? "Unreadable save" : "Newer save", year: damaged ? "Kept on device" : "Newer build", round: 0, rounds: 0, money: 0, seasons: 0, wins: 0, titles: 0 }; }
   if (!c) return { flavour: f, i, used: false };
   const team = teamOf(c.team);
   const tally = tallyOf(c);
-  return {
-    flavour: f, i, used: true, year: c.year,
-    live: f === slotFlavour && i === slotIdx,
-    round: c.season.round, rounds: calendarOf(c).length,
-    pendingOffers: !!c.offers?.length,
-    team: c.team, teamName: c.myTeamIdentity && c.myTeamIdentity.customTeam ? c.myTeamIdentity.customTeam.name : team ? team.name : (c.team == null ? "" : String(c.team)),
-    code: c.driver ? c.driver.code : "", name: c.driver ? c.driver.name : "",
-    money: c.money, rep: c.rep,
-    ended: c.ended?.reason,
-    seasons: tally.seasons + (c.ended && !c.results?.length ? 0 : 1),
-    titles: tally.titles,
-    wins: tally.wins + (c.results || []).filter((r) => r.p === 1).length,
-  };
+  return { flavour: f, i, used: true, year: c.year, live: f === slotFlavour && i === slotIdx, round: c.season.round, rounds: calendarOf(c).length, pendingOffers: !!c.offers?.length, team: c.team, teamName: c.myTeamIdentity?.customTeam?.name || (f === "myteam" ? Teams.DEFAULT_CUSTOM?.name || "My Team" : team?.name || (c.team == null ? "" : String(c.team))), code: c.driver ? c.driver.code : "", name: c.driver ? c.driver.name : "", money: c.money, rep: c.rep, ended: c.ended?.reason, seasons: tally.seasons + (c.ended && !c.results?.length ? 0 : 1), titles: tally.titles, wins: tally.wins + (c.results || []).filter((r) => r.p === 1).length };
 }
 // One flavour's three, or all six when asked for neither.
 function slots(flavour) {
   const fl = flavour == null ? FLAVOURS : [flavourIn(flavour)];
   const out = [];
-  for (const f of fl)
-    for (let i = 0; i < SLOTS; i++) {
-      const live = f === slotFlavour && i === slotIdx && career;
-      out.push(slotInfo(live ? career : readSlot(f, i), f, i));
-    }
+  for (const f of fl) for (let i = 0; i < SLOTS; i++) { const live = f === slotFlavour && i === slotIdx && career; out.push(slotInfo(live ? career : readSlot(f, i), f, i)); }
   return out;
 }
 // Occupancy only: a damaged or newer slot holds a value, so it stays "used" as in slotInfo.
 const occupied = (f, i) => (f === slotFlavour && i === slotIdx && career) || store.get(slotKey(f, i), null) != null;
-function firstFree(flavour) {
-  const f = flavourIn(flavour);
-  for (let i = 0; i < SLOTS; i++) if (!occupied(f, i)) return i;
-  return -1;
-}
+function firstFree(flavour) { const f = flavourIn(flavour); for (let i = 0; i < SLOTS; i++) if (!occupied(f, i)) return i; return -1; }
 // slots(flavour).filter(used).length without a clone and migrate per slot (#12468 P1):
 // a slot is used exactly when it holds a value (an empty key is the only used:false).
-function usedCount(flavour) {
-  const fl = flavour == null ? FLAVOURS : [flavourIn(flavour)];
-  let n = 0;
-  for (const f of fl) for (let i = 0; i < SLOTS; i++) if (occupied(f, i)) n++;
-  return n;
-}
+function usedCount(flavour) { const fl = flavour == null ? FLAVOURS : [flavourIn(flavour)]; let n = 0; for (const f of fl) for (let i = 0; i < SLOTS; i++) if (occupied(f, i)) n++; return n; }
 
 function selectSlot(flavour, i) {
   const f = flavourIn(flavour);
   const n = slotIn(i);
-  if (unsupportedSlot(f, n)) {
-    lastSave = { ok: false, durable: false, reason: blockedReason(f, n) };
-    return saveStatus();
-  }
+  if (unsupportedSlot(f, n)) { lastSave = { ok: false, durable: false, reason: blockedReason(f, n) }; return saveStatus(); }
   if (career && (f !== slotFlavour || n !== slotIdx)) {
     // Durable or no switch: a quota miss reads ok:true, durable:false and the slot
     // left behind would reload its pre-race save (#8328 row 1).
@@ -476,33 +379,22 @@ function selectSlot(flavour, i) {
     // warning; any other refusal (the writer lock) keeps the switch from happening.
     if (!saveKept() && !careerConflict && !calendarProtection && !isEnded() && !unsupportedSlot(slotFlavour, slotIdx)) return { ...saveStatus(), ok: false };
   }
-  slotFlavour = f;
-  slotIdx = n;
-  setLive();
-  calendarProtection = null;
-  career = adoptCalendar(readSlot(f, n));
-  adoptTeamIdentity();
-  armRevision();
+  slotFlavour = f; slotIdx = n; setLive(); calendarProtection = null;
+  career = adoptCalendar(readSlot(f, n)); adoptTeamIdentity(); armRevision();
   // The slot left behind owns its refusal: a conflict or "ended" status must not
   // read as NOT SAVED on this one (#12465 B3). The migration saves below still win.
   lastSave = { ok: true, durable: true, reason: null };
   if (career && career.flavour === "myteam" && !calendarProtection) save({ migration: true });
-  identityChanged();
-  if (applyRegs()) save({ migration: true });   // a different save can have a lower cap
+  identityChanged(); if (applyRegs()) save({ migration: true });   // a different save can have a lower cap
   return { ok: true, career };
 }
 
-function useSlot(flavour, i) {
-  const result = selectSlot(flavour, i);
-  return result.ok ? result.career : null;
-}
+function useSlot(flavour, i) { const result = selectSlot(flavour, i); return result.ok ? result.career : null; }
 
 function deleteSlot(flavour, i, expectedRevision, options) {
   const ownership = writerStatus();
   if (!ownership.ok) return (lastSave = ownership);
-  const f = flavourIn(flavour);
-  const n = slotIn(i);
-  const key = slotKey(f, n);
+  const f = flavourIn(flavour), n = slotIn(i), key = slotKey(f, n);
   // The slot card can outlive a foreign write. Its observed revision must
   // still be current when the second DELETE tap commits.
   // Another slot's result never touches the live save's status (#10656 K3).
@@ -535,16 +427,12 @@ function slotRevision(flavour, i) { return store.keyRevision?.(slotKey(flavourIn
 // "did someone else write the live slot?" test (CareerBackup.liveConflict).
 function armedRevision() { return careerRevision; }
 
-function rosterEntry(agent, left) {
-  return { name: agent.name, code: agent.code, num: agent.num,
-           tier: agent.tier, salary: agent.ask, left, pending: null };
-}
+function rosterEntry(agent, left) { return { name: agent.name, code: agent.code, num: agent.num, tier: agent.tier, salary: agent.ask, left, pending: null }; }
 
 function start(opts) {
   const ownership = writerStatus();
   if (!ownership.ok) { lastSave = ownership; return null; }
-  const o = opts || {};
-  const flavour = flavourIn(o.flavour);
+  const o = opts || {}, flavour = flavourIn(o.flavour);
   // A new career may not overwrite a protected target, even through the public API.
   const target = o.slot != null ? slotIn(o.slot) : firstFree(flavour);
   if (target < 0 || unsupportedSlot(flavour, target)) return null;
@@ -561,11 +449,7 @@ function start(opts) {
     if (o.newSlotOnly && !saveKept() && !careerConflict && !isEnded() && !unsupportedSlot(slotFlavour, slotIdx)) return null;
   }
   const left = { career, flavour: slotFlavour, idx: slotIdx, protection: calendarProtection, revision: careerRevision, conflict: careerConflict };
-  calendarProtection = null;
-  slotFlavour = flavour;
-  slotIdx = target;
-  setLive();
-  armRevision();
+  calendarProtection = null; slotFlavour = flavour; slotIdx = target; setLive(); armRevision();
   const teamId = o.teamId || (flavour === "myteam" ? "custom" : "haas");
   // LIST's tail is whatever booted last — custom-team.js appends MY TEAM and
   // then LEGENDS, so falling back to the tail would hand an unknown id Legends'
@@ -577,44 +461,11 @@ function start(opts) {
   if (typeof Parts !== "undefined" && Parts.setLegality) Parts.setLegality(null, "");
   const factory = Parts.getFactorySetup(team);
 
-  career = {
-    v: GameStore.CAREER_V,
-    flavour,
-    year: 2026,
-    seed: (o.seed | 0) || (Hash32.fnv1a(`${team.id}:${flavour}:${Date.now()}`) % 1000000),
-    team: team.id,
-    // MY TEAM IS ALWAYS SEAT 0 (driverOverride maps seat 0 to you, seat 1 to the
-    // hire). Forced HERE, not in the draft: freshDraft() starts at seat 1 and the
-    // MY TEAM form never reset it, so every MY TEAM save raced under the hired
-    // driver's name while the AI drove yours; __apex.career() omits seat too.
-    seat: flavour === "myteam" ? 0 : (o.seat | 0),
-    driver: {
-      name: (o.name || "Your Name").slice(0, 22),
-      code: (o.code || "YOU").toUpperCase().slice(0, 3),
-      num: clamp(o.num | 0 || 99, 1, 99),
-    },
-    money: START_MONEY[flavour],
-    rep: START_REP[flavour],
-    budgetLvl: 0,
-    facility: 0,          // the open-ended research facility
-    season: { round: 0, pts: {}, teamPts: {}, driverCodes: {} },
-    results: [],
-    owned: ownedOf(factory),
-    fitted: { ...factory },
-    deal: null,             // filled by contract() below
-    offers: [],
-    dev: {}, tdev: {}, seats: {},
-    moves: [],            // what the winter market did, for the season summary
-    talks: null,          // live silly-season choice: {year, choice, teamId}
-    paidSponsors: [],
-    obj: null,
-    objPick: null,      // {round, i}: which of the round's three briefs was taken
-    mediaRound: null,   // last round that showed post-race media (#13577)
-    rivalHeat: 0, mateRel: 0, rivalHeatId: null,   // #13592
-    history: [],
-    tally: { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 },
-    roster: null,
-  };
+  // MY TEAM IS ALWAYS SEAT 0 (driverOverride maps seat 0 to you, seat 1 to the
+  // hire). Forced HERE, not in the draft: freshDraft() starts at seat 1 and the
+  // MY TEAM form never reset it, so every MY TEAM save raced under the hired
+  // driver's name while the AI drove yours; __apex.career() omits seat too.
+  career = { v: GameStore.CAREER_V, flavour, year: 2026, seed: (o.seed | 0) || (Hash32.fnv1a(`${team.id}:${flavour}:${Date.now()}`) % 1000000), team: team.id, seat: flavour === "myteam" ? 0 : (o.seat | 0), driver: { name: (o.name || "Your Name").slice(0, 22), code: (o.code || "YOU").toUpperCase().slice(0, 3), num: clamp(o.num | 0 || 99, 1, 99) }, money: START_MONEY[flavour], rep: START_REP[flavour], budgetLvl: 0, facility: 0, season: { round: 0, pts: {}, teamPts: {}, driverCodes: {} }, results: [], owned: ownedOf(factory), fitted: { ...factory }, deal: null, offers: [], dev: {}, tdev: {}, seats: {}, moves: [], talks: null, paidSponsors: [], obj: null, objPick: null, mediaRound: null, rivalHeat: 0, mateRel: 0, rivalHeatId: null, history: [], tally: { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 }, roster: null };
   if (flavour === "myteam") {
     adoptTeamIdentity();
     identityChanged();
@@ -638,39 +489,27 @@ function start(opts) {
   if (lastSave.ok !== false) return career;
   const refused = lastSave;
   career = left.career; slotFlavour = left.flavour; slotIdx = left.idx; calendarProtection = left.protection;
-  setLive();
-  careerRevision = left.revision; careerConflict = left.conflict;
-  applyRegs();
-  lastSave = refused;
+  setLive(); careerRevision = left.revision; careerConflict = left.conflict; applyRegs(); lastSave = refused;
   return null;
 }
 
-function salaryFor(team, rep) {
-  return Math.round(20 + rep * 1.2 + team.tier * 15);
-}
+function salaryFor(team, rep) { return Math.round(20 + rep * 1.2 + team.tier * 15); }
 // Ambition: the promise you sign, paid in reputation; index 1 is the legacy contract.
 // Design: docs/CAREER.md §Design notes (ambition).
 const AMBITION = [
-  { key: "modest", name: "PLAY IT SAFE", delta: 3, rep: 3, mv: 6,
-    blurb: "A softer target. The paddock shrugs either way." },
-  { key: "expected", name: "WHAT THEY ASK", delta: 0, rep: 5, mv: 12,
-    blurb: "The finish this team expects from this car." },
-  { key: "ambitious", name: "PROMISE MORE", delta: -3, rep: 8, mv: 20,
-    blurb: "Beat the car. Worth more if you manage it, and costlier if you do not." },
+  { key: "modest", name: "PLAY IT SAFE", delta: 3, rep: 3, mv: 6, blurb: "A softer target. The paddock shrugs either way." },
+  { key: "expected", name: "WHAT THEY ASK", delta: 0, rep: 5, mv: 12, blurb: "The finish this team expects from this car." },
+  { key: "ambitious", name: "PROMISE MORE", delta: -3, rep: 8, mv: 20, blurb: "Beat the car. Worth more if you manage it, and costlier if you do not." },
 ];
 const AMBITION_DEF = 1;
-function ambIdx(i) {
-  return Number.isInteger(i) && i >= 0 && i < AMBITION.length ? i : AMBITION_DEF;
-}
+function ambIdx(i) { return Number.isInteger(i) && i >= 0 && i < AMBITION.length ? i : AMBITION_DEF; }
 function ambitionOf(deal) { return ambIdx(deal && deal.ambition); }
 // The PENDING pick — what the NEXT contract gets signed at. It lives on the
 // career rather than the deal so the choice survives a winter and the picker
 // opens where you left it; the deal stores what was actually signed, because
 // resolving a season against a promise you changed in March is not a promise.
 function ambition() { return career ? ambIdx(career.amb) : AMBITION_DEF; }
-function goalValueFor(team, amb) {
-  return clamp(expectedFinish(team) + AMBITION[ambIdx(amb)].delta, 1, 22);
-}
+function goalValueFor(team, amb) { return clamp(expectedFinish(team) + AMBITION[ambIdx(amb)].delta, 1, 22); }
 
 // THE GOAL IS A KIND, NOT ONE RULE. A single promise — a championship
 // position — gives the ambition rungs above one sentence to scale and makes
@@ -687,19 +526,12 @@ function goalValueFor(team, amb) {
 // carries `type: "champPos"`, and an unknown type resolves as champPos rather
 // than silently passing, so no save changes meaning.
 const GOAL_KINDS = {
-  champPos: {
-    value: (team, amb) => goalValueFor(team, amb),
-    met: (v, r) => r.pos <= v,
-    label: (v) => `Finish P${v} or better in the championship`,
-    now: (c) => { const r = myStandingRow(); return r ? `P${r.pos}` : null; },
-    onTrack: (v) => { const r = myStandingRow(); return r ? r.pos <= v : null; },
-  },
+  champPos: { value: (team, amb) => goalValueFor(team, amb), met: (v, r) => r.pos <= v, label: (v) => `Finish P${v} or better in the championship`, now: (c) => { const r = myStandingRow(); return r ? `P${r.pos}` : null; }, onTrack: (v) => { const r = myStandingRow(); return r ? r.pos <= v : null; } },
   teamPos: {
     // expectedConstructor() ranks every real team by tier; that IS the
     // expectation rolloverTeams develops against, so the goal and the
     // development model agree about what a team was supposed to do.
-    value: (team, amb) => clamp((expectedConstructor().get(team.id) || 11)
-                                + AMBITION[ambIdx(amb)].delta, 1, 11),
+    value: (team, amb) => clamp((expectedConstructor().get(team.id) || 11) + AMBITION[ambIdx(amb)].delta, 1, 11),
     met: (v, r) => r.cPos <= v,
     label: (v) => `Take the team to P${v} or better in the constructors'`,
     now: () => { const r = myTeamStandingRow(); return r ? `P${r.pos}` : null; },
@@ -711,14 +543,8 @@ const GOAL_KINDS = {
     value: () => 0,
     met: (v, r) => ahead(r.pos, r.matePos, /* nil */ true),
     label: () => "Finish the season ahead of your team-mate",
-    now: () => {
-      const me = myStandingRow(), mate = mateStandingRow();
-      return me && mate ? `P${me.pos} to their P${mate.pos}` : null;
-    },
-    onTrack: () => {
-      const me = myStandingRow(), mate = mateStandingRow();
-      return me && mate ? me.pos < mate.pos : null;
-    },
+    now: () => { const me = myStandingRow(), mate = mateStandingRow(); return me && mate ? `P${me.pos} to their P${mate.pos}` : null; },
+    onTrack: () => { const me = myStandingRow(), mate = mateStandingRow(); return me && mate ? me.pos < mate.pos : null; },
   },
   beatRival: {
     // THE RIVAL IS THE VALUE, not a field beside it. Every other site that
@@ -873,23 +699,14 @@ function followBeatRival(dStand) {
   if (now) g.value = now.id;
 }
 function tierFinish(team) { return 2 + team.tier * 4; }
-function expectedFinish(team) {
-  return clamp(tierFinish(team) - Math.round(((career ? career.rep : 30) - 50) / 25), 1, 22);
-}
+function expectedFinish(team) { return clamp(tierFinish(team) - Math.round(((career ? career.rep : 30) - 50) / 25), 1, 22); }
 
-function seatDriver(teamId, seatIdx, fallback) {
-  if (!career) return fallback;
-  if (career.flavour === "driver" && teamId === career.team && seatIdx === career.seat)
-    return career.driver;
-  return career.seats[seasonDriverId(teamId, seatIdx)] || fallback;
-}
+function seatDriver(teamId, seatIdx, fallback) { if (!career) return fallback; if (career.flavour === "driver" && teamId === career.team && seatIdx === career.seat) return career.driver; return career.seats[seasonDriverId(teamId, seatIdx)] || fallback; }
 function driverOverride(teamId, seatIdx) {
   if (!inCareer()) return null;
-  if (career.flavour === "myteam" && teamId === career.team)
-    return seatIdx === 0 ? career.driver : (career.roster && career.roster[0] ? driverRec(career.roster[0]) : null);
+  if (career.flavour === "myteam" && teamId === career.team) return seatIdx === 0 ? career.driver : (career.roster && career.roster[0] ? driverRec(career.roster[0]) : null);
   return seatDriver(teamId, seatIdx, null);
 }
-
 function gridDrivers(team) {
   if (!inCareer() || !team) return team && team.drivers;
   if (career.flavour !== "myteam" || team.id !== career.team) return team.drivers;
@@ -897,14 +714,9 @@ function gridDrivers(team) {
   return hired ? [career.driver, driverRec(hired)] : team.drivers;
 }
 
-function wageBill() {
-  return !inCareer() || career.flavour !== "myteam" || !career.roster ? 0
-    : career.roster.reduce((n, d) => n + (Number(d.salary) || 0), 0);
-}
+function wageBill() { return !inCareer() || career.flavour !== "myteam" || !career.roster ? 0 : career.roster.reduce((n, d) => n + (Number(d.salary) || 0), 0); }
 
-function devFor(teamId, seatIdx) {
-  return inCareer() ? career.dev[seasonDriverId(teamId, seatIdx)] || null : null;
-}
+function devFor(teamId, seatIdx) { return inCareer() ? career.dev[seasonDriverId(teamId, seatIdx)] || null : null; }
 
 // Neutral outside career. `tdev` is an additive delta in stat points; Teams.LIST is
 // NEVER mutated, so a save can't corrupt the shipped grid.
@@ -1244,22 +1056,10 @@ const FACILITY_DISCOUNT = 0.05;     // per level, off research cost
 const FACILITY_DISCOUNT_MAX = 0.40;
 
 function facility() { return career ? clamp(career.facility | 0, 0, FACILITY_MAX) : 0; }
-function facilityCost() {
-  const lvl = facility();
-  return lvl >= FACILITY_MAX ? null
-    : Math.round(FACILITY_BASE * Math.pow(FACILITY_STEP, lvl) / 50) * 50;
-}
+function facilityCost() { const lvl = facility(); return lvl >= FACILITY_MAX ? null : Math.round(FACILITY_BASE * Math.pow(FACILITY_STEP, lvl) / 50) * 50; }
 // What the facility takes off a research bill, 0..FACILITY_DISCOUNT_MAX.
-function facilityDiscount(level = facility()) {
-  return Math.min(FACILITY_DISCOUNT_MAX, level * FACILITY_DISCOUNT);
-}
-function upgradeFacility() {
-  const raw = facilityCost();
-  if (!career || blocked() || raw == null) return false;
-  const cost = charge(raw);
-  if (cost > career.money) return false;
-  return commit(() => { career.money -= cost; career.facility = facility() + 1; });
-}
+function facilityDiscount(level = facility()) { return Math.min(FACILITY_DISCOUNT_MAX, level * FACILITY_DISCOUNT); }
+function upgradeFacility() { const raw = facilityCost(); if (!career || blocked() || raw == null) return false; const cost = charge(raw); if (cost > career.money) return false; return commit(() => { career.money -= cost; career.facility = facility() + 1; }); }
 
 // The round brief is LAZY_CAREER (career-objectives.js, #9277 m2). Every door that reads one awaits that bundle
 // (the career screen mounts after it; startRaceBody refuses a career race without it); before it lands a read
@@ -1906,10 +1706,7 @@ function rolloverApply() {
   // A step fitted under last year's rules can be illegal the moment the era
   // flips. Strip those, then develop against the ruleset that is now in force.
   // The dice stay on devYear so an existing save's winter stream does not jump.
-  if (typeof CareerAiDev !== "undefined") {
-    if (CareerAiDev.scrubFitted) CareerAiDev.scrubFitted(career);
-    if (CareerAiDev.developWinter) CareerAiDev.developWinter(career, tStand, devExpect, rnd, devYear);
-  }
+  if (typeof CareerAiDev !== "undefined") { if (CareerAiDev.scrubFitted) CareerAiDev.scrubFitted(career); if (CareerAiDev.developWinter) CareerAiDev.developWinter(career, tStand, devExpect, rnd, devYear); }
   career.winterReport.carBuildsChanged = buildsBefore !== JSON.stringify(career.aiParts || {});
   career.winterReport.eraChanged = !!(oldEra && era() && oldEra.id !== era().id);
   // MUTATED IN PLACE, never reassigned: game.js aliases this exact object as its
@@ -1980,17 +1777,8 @@ function calendarOf(c) {
 }
 const CAL_MAX = 64;
 // A legacy round is bounded only below; migrate re-raises it past a stray r (#14127 R4).
-function capRound(c) {
-  const len = calendarOf(c).length, s = c.season;
-  if (len && Number.isInteger(s.round) && s.round > len) s.round = len;
-  return c;
-}
-function restartSeason(c) {
-  const s = c.season;
-  if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0);
-  s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {};
-  c.results = []; c.paidSponsors = []; c.mediaRound = null;
-}
+function capRound(c) { const len = calendarOf(c).length, s = c.season; if (len && Number.isInteger(s.round) && s.round > len) s.round = len; return c; }
+function restartSeason(c) { const s = c.season; if (typeof CareerPlanning !== "undefined") CareerPlanning.remapWeekend(c, s.round, 0); s.round = 0; s.pts = {}; s.teamPts = {}; s.roundPts = {}; s.finishes = {}; c.results = []; c.paidSponsors = []; c.mediaRound = null; }
 // Missing stamped circuits stay read-only until explicit adoption.
 function adoptCalendar(c, explicit) {
   const s = c && c.season;
@@ -2001,31 +1789,19 @@ function adoptCalendar(c, explicit) {
     protectedRaw.set(liveSlotKey(), calendarProtection.raw);
     return c;
   }
-  if (!Array.isArray(ids) || !ids.length || ids.length > CAL_MAX ||
-      ids.some((id) => typeof id !== "string") || new Set(ids).size !== ids.length) {
-    if (explicit) restartSeason(c);
-    stampCalendar(s, c.calSet);
-    return capRound(c);
-  }
+  if (!Array.isArray(ids) || !ids.length || ids.length > CAL_MAX || ids.some((id) => typeof id !== "string") || new Set(ids).size !== ids.length) { if (explicit) restartSeason(c); stampCalendar(s, c.calSet); return capRound(c); }
   const known = new Set((Tracks.LIST || []).map((t) => t && t.id));
   if (!known.size || ids.every((id) => known.has(id))) return capRound(c);
   const keep = ids.filter((id) => known.has(id));
   if (!keep.length) { restartSeason(c); stampCalendar(s, c.calSet); return c; }
   const done = Number.isInteger(s.round) ? Math.min(Math.max(s.round, 0), ids.length) : 0;
-  const to = [];                       // old round -> new round, or -1 (dropped)
-  let n = 0;
+  const to = []; let n = 0;                       // old round -> new round, or -1 (dropped)
   ids.forEach((id, i) => { to[i] = known.has(id) ? n++ : -1; });
   s.round = ids.slice(0, done).filter((id) => known.has(id)).length;
   s.calIds = keep;
   // The shown PRESS card follows its race; left alone, it hid the next race's card (#14812).
   c.mediaRound = to[c.mediaRound] >= 0 ? to[c.mediaRound] : null;
-  if (s.roundPts && typeof s.roundPts === "object") {
-    for (const id of Object.keys(s.roundPts)) {
-      const row = [];
-      (Array.isArray(s.roundPts[id]) ? s.roundPts[id] : []).forEach((v, r) => { if (to[r] >= 0) row[to[r]] = v; });
-      s.roundPts[id] = row;
-    }
-  }
+  if (s.roundPts && typeof s.roundPts === "object") { for (const id of Object.keys(s.roundPts)) { const row = []; (Array.isArray(s.roundPts[id]) ? s.roundPts[id] : []).forEach((v, r) => { if (to[r] >= 0) row[to[r]] = v; }); s.roundPts[id] = row; } }
   if (Array.isArray(c.results)) {
     c.results = c.results.filter((r) => r &&
       (!("r" in r) || Number.isInteger(r.r) && r.r >= 0 && r.r < ids.length));
@@ -2085,58 +1861,24 @@ function calendar() { return calendarOf(career); }
 // LIST index of the round about to be raced. Once the calendar is exhausted
 // (`seasonDone`), clamp to the LAST valid round — callers (openCareer / #res-next
 // → scheduleFlybyTrack → loadTrack) must never see -1, which crashes on `def.night`.
-function trackIndex() {
-  const cal = calendarOf(career);
-  const n = cal.length;
-  if (!n) return -1;
-  const r = career ? career.season.round : 0;
-  const i = Math.min(Math.max(0, r), n - 1);
-  return cal === Tracks.SEASON ? Tracks.seasonIndex(i) : Tracks.LIST.indexOf(cal[i]);
-}
+function trackIndex() { const cal = calendarOf(career); const n = cal.length; if (!n) return -1; const r = career ? career.season.round : 0; const i = Math.min(Math.max(0, r), n - 1); return cal === Tracks.SEASON ? Tracks.seasonIndex(i) : Tracks.LIST.indexOf(cal[i]); }
 
 // A compact snapshot for the HUD, the hub header and __apex.careerState().
 function state() {
   if (!career) return null;
   const team = teamOf(career.team);
-  return {
-    flavour: career.flavour, year: career.year,
-    round: career.season.round, rounds: calendarOf(career).length,
-    team: career.team, teamName: team ? team.name : career.team,
-    money: career.money, rep: career.rep,
-    budget: budget(), budgetLvl: career.budgetLvl,
-    budgetCost: budgetUpgradeCost(), budgetMax: BUDGET_MULT.length - 1,
-    budgetNext: budgetAt(career.budgetLvl + 1),
-    facility: facility(), facilityCost: facilityCost(),
-    facilityDiscount: facilityDiscount(),
-    owned: career.owned.length,
-    deal: career.deal, obj: objective(),
+  return { flavour: career.flavour, year: career.year, round: career.season.round, rounds: calendarOf(career).length, team: career.team, teamName: team ? team.name : career.team, money: career.money, rep: career.rep, budget: budget(), budgetLvl: career.budgetLvl, budgetCost: budgetUpgradeCost(), budgetMax: BUDGET_MULT.length - 1, budgetNext: budgetAt(career.budgetLvl + 1), facility: facility(), facilityCost: facilityCost(), facilityDiscount: facilityDiscount(), owned: career.owned.length, deal: career.deal, obj: objective(),
     // A COPY, not the table's own row: ERAS entries are shared and only the
     // Regulations object itself is frozen.
-    era: (() => {
-      const e = era();
-      return e ? { id: e.id, name: e.name, blurb: e.blurb, cats: e.cats.slice(),
-                   left: eraSeasonsLeft(), banned: Regulations.bannedIds(e.id).size } : null;
-    })(),
+    era: (() => { const e = era(); return e ? { id: e.id, name: e.name, blurb: e.blurb, cats: e.cats.slice(), left: eraSeasonsLeft(), banned: Regulations.bannedIds(e.id).size } : null; })(),
     // The PENDING pick (what the next contract signs at). What the CURRENT deal
     // was signed at is deal.ambition, one line up — the two differ for a whole
     // season whenever the player moves the picker mid-term.
-    amb: ambition(),
-    dnfs: career.results.filter((r) => r.dnf).length,
+    amb: ambition(), dnfs: career.results.filter((r) => r.dnf).length,
     // Season race-craft average, or null before the first race. Rounds saved
     // before craft existed have no `craft` key and are skipped rather than
     // counted as zero, which would read as a season of wall-scraping.
-    craft: seasonCraft(),
-    // MY TEAM only; null in a driver career, where you are the wage bill.
-    roster: career.roster, wages: wageBill(), hire: hirePending(),
-    sponsor: sponsor(),
-    offers: career.offers.length, moves: (career.moves || []).length,
-    seasons: tallyOf(career).seasons,
-    ended: ended(), seasonsLeft: seasonsLeft(),
-    // No other-slot count here: it read and migrated every save slot per call
-    // for a field nobody read (#9462). Career.slots(flavour) when one is needed.
-    slot: slotIdx, slotFlavour,
-    slotsTotal: SLOTS,
-  };
+    craft: seasonCraft(), roster: career.roster, wages: wageBill(), hire: hirePending(), sponsor: sponsor(), offers: career.offers.length, moves: (career.moves || []).length, seasons: tallyOf(career).seasons, ended: ended(), seasonsLeft: seasonsLeft(), slot: slotIdx, slotFlavour, slotsTotal: SLOTS };
 }
 
 return {
