@@ -1999,4 +1999,5 @@ test("#14985 m3: the ARRANGE kept-layout notice stays visible after arrange mode
   assert.equal(stored.hudLayout, future, "the newer blob stays in the store");
   hideNotice();
   assert.equal(help.textContent, "Drag panels into place or use Tools to resize, align or preview them. Red outlines mark overlaps.");
+  assert.equal(help.getAttribute("role"), null, "the door help drops role=status after the notice clears");
 });

@@ -1704,6 +1704,7 @@ const HudArrange = (() => {
       if (!help || !keptHelpPrev) return;
       help.textContent = keptHelpPrev;
       keptHelpPrev = "";
+      help.removeAttribute?.("role");
       if (help.dataset) delete help.dataset.help;
       else help.removeAttribute?.("data-help");
     }
