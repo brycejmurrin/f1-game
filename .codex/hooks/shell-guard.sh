@@ -13,8 +13,6 @@ p, r = "deny", ""
 try:
     if raw and rc == 2:
         data = json.loads(raw)
-        if not isinstance(data, dict):
-            raise ValueError("invalid hook output")
         h = data.get("hookSpecificOutput")
         if isinstance(h, dict) and h.get("permissionDecision") == "deny":
             r = h.get("permissionDecisionReason") or ""
