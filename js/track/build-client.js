@@ -22,6 +22,13 @@
 const TrackBuildClient = (function () {
   "use strict";
   const KEY = "apex26.buildWorker";
+  // FESTIVE LIGHTS for the worker (#15115), as a SceneryFestive.MODES index: the worker has no settings and no
+  // page. The knob crosses and the worker applies the date rule; a driven browser crosses AUTO as OFF so that no
+  // baseline moves in December.
+  function festiveAsk() {
+    const knob = LightTune.LT.festive;
+    return knob === 1 ? 1 : knob === 0 && !navigator.webdriver ? 0 : 2;
+  }
   let _w = null, _ready = null, _readyRes = null, _seq = 0;
   let _workerModels = new Set();   // model ids the current worker reported holding (its "built" replies)
   const _pending = new Map();
@@ -347,7 +354,7 @@ const TrackBuildClient = (function () {
         opts: { night: opts.night, gridSlots: opts.gridSlots, chunkRibbons: !!opts.chunkRibbons, chunkTerrain: !!opts.chunkTerrain, retainGraph: false,
           // The graph cannot cross; the CPU geometry only when the dev surface will read it.
           retainGeometry: !!(opts.retainGraph || (typeof Tracks !== "undefined" && Tracks.keepGeometry && Tracks.keepGeometry())) },
-        mobileTier: !!gfx.mobileTier, chunkedTrackCoords: gfx.chunkedTrackCoords,
+        mobileTier: !!gfx.mobileTier, chunkedTrackCoords: gfx.chunkedTrackCoords, festive: festiveAsk(),
         ...det,
         prepare: gfx.trackPrepareConfig ? gfx.trackPrepareConfig() : null,
         scenery: sceneryFile ? url(sceneryFile) : null, circuit: circuitUrl(def),

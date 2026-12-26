@@ -180,3 +180,54 @@ test("an AI field started in snow is on full wets and makes no slick call over a
     assert.ok((dist() - d0) / ai().length > 3000, "the field drove: " + Math.round((dist() - d0) / ai().length) + " m a car");
   } finally { g.apex.tyres({ level: "off" }); g.apex.weather("dry"); }
 });
+
+/* The loose ends (#15137): the places that list or label weathers and did not know snow. */
+test("the loading card and the ghost challenge card label a snow race SNOW, not DRY", () => {
+  const rows = glob("LoadingCard").metaRows({ track: { lengthKm: 5.8 }, weather: "snow", tod: "day", laps: 3 }, 11);
+  assert.equal(rows.find((r) => r[0] === "WEATHER").join(":"), "WEATHER:SNOW");
+  const card = glob("GhostChallengeCard").cardData(
+    { ok: true, ghost: { time: 81.1 }, track: "monza", cond: { weather: "snow", tod: "day" } }, [{ id: "monza", name: "Monza" }]);
+  assert.equal(card.conditions, "SNOW · DAY");
+});
+
+test("the quali reference prices snow's own grip: the reference pole in snow is slower than in rain on the same tread", async () => {
+  const TM = glob("TyreModel");
+  await race("rain");
+  const rainTread = TM.treadFor(g.G.raceWeather, g.G.trackWetness()), rain = g.G.referencePole("medal");
+  await race("snow");
+  const snowTread = TM.treadFor(g.G.raceWeather, g.G.trackWetness()), snow = g.G.referencePole("medal");
+  assert.equal(snowTread, rainTread, "both references run the full wet");
+  assert.ok(TM.weatherGrip(snowTread, 1, "snow") < TM.weatherGrip(rainTread, 1), "snow grips below rain on that tread");
+  assert.ok(snow > rain * 1.005, "a lower reference grip is a slower reference lap: snow " + snow + " vs rain " + rain);
+});
+
+test("a setup trial reads snow as stable weather even with MIXED on: snow never arcs", () => {
+  const fake = (weather) => ({ flow: "gp", session: "tt", state: "menu", duel: false, netRoom: null, realRace: null,
+    daily: { isActive: () => false }, netPlay: { active: () => false }, raceChangeable: true, weatherArc: null, raceWeather: weather });
+  const issue = (weather) => glob("SetupTrialSession").create(fake(weather)).admissionIssue();
+  assert.equal(issue("snow"), null, "stable(\"snow\") is true");
+  assert.equal(issue("rain"), "Setup trials require stable selected weather.", "a MIXED rain race can still walk");
+});
+
+test("the wet lists know snow: a wet road with no rainfall", async () => {
+  // Wind: its own light-air row, not the dry fallback and never rain's.
+  const W = glob("Wind"), p = W.plan(7, "snow", "monza");
+  assert.equal(p.weather, "snow", "the wind plan keeps the snow id");
+  assert.ok(W.meanOf(p, "snow") < W.meanOf(p, "overcast") && W.meanOf(p, "snow") > W.meanOf(p, "fog"), "snow falls in light air: between fog and overcast");
+  // The agent's atmosphere brief: the road is wet, and it is not raining.
+  await race("snow");
+  g.apex.setTimeOfDay("day");
+  const a = g.apex.atmosphere();
+  assert.equal(a.wetRoad, true);
+  // "<time>, <brightness>, snow, road wet, …": where a rain race says "raining, road wet and reflective".
+  assert.equal(a.brief.split(", ").slice(2, 4).join(", "), "snow, road wet", a.brief);
+  // The engineer's WET list is "which arc stage brings rain" (the RAIN IN n LAPS call): snow has no rainfall, so it
+  // stays out. In a snow race the engineer wants full wets and has no rain to announce.
+  const level = g.G.raceTyreWear;
+  g.apex.tyres({ level: "real" });   // the engineer senses nothing with tyre wear off
+  try {
+    const s = glob("RaceEngineer").create(g.G).senseOf(g.G.player);
+    assert.equal(s && s.wantTread, 2, "the engineer wants the full wet in snow");
+    assert.equal(s.rainInLaps, null, "no RAIN IN n LAPS call in snow");
+  } finally { g.apex.tyres({ level }); }
+});

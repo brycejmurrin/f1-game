@@ -5,8 +5,12 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { read } from "../helpers/root.mjs";
+
+const require = createRequire(import.meta.url);
+const { createGame } = require("../../tools/lib/game-vm.cjs");
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -173,6 +177,28 @@ test("cached paint still follows a reduced-motion flip and an enable flip (#1389
   VisualShiftCues.tick(1064);
   assert.equal(root.hidden, false, "re-enable shows it");
   assert.equal(top.dataset.cue, "shift");
+});
+
+test("#14962: endRace clears a latched shift cue so no .vsc-on edge remains in results", async () => {
+  const g = await createGame({ storage: { trackId: "monza", visualShiftCues: true } });
+  try {
+    assert.ok(g.apex.race("monza", "day", "dry", { laps: 2 }), "race starts");
+    assert.ok(await g.settle(() => g.G.state === "race" || g.G.state === "count", 4000), "grid is up");
+    const V = g.sandbox.VisualShiftCues;
+    assert.ok(V && typeof V.setShiftPoint === "function", "VisualShiftCues is on the page");
+    V.setEnabled(true);
+    V.setShiftPoint(true);
+    V.tick(1000);
+    const root = g.sandbox.document.getElementById("visual-shift-cues");
+    assert.ok(root, "overlay mounts");
+    const lit = () => [...(root.children || [])].some((c) => c.classList && c.classList.contains("vsc-on"));
+    assert.equal(lit(), true, "shift cue is latched on");
+    g.apex.finishRace();
+    assert.equal(g.G.state, "results");
+    assert.equal(lit(), false, "no .vsc-on edge remains once the state is results");
+  } finally {
+    g.close();
+  }
 });
 
 test("#13993: clear() drops a latched shift point and live timers so a paused frame shows no stale cue", () => {

@@ -8,6 +8,28 @@
 `(tree) eagerCodeBytes` 4102644 → **4103052** (+408). Deliberate raise past the absorb: hud.js chip ladder, overtake-mode raceGate arm split, game.js arm arg (#14970 R11).
 Fragment: `ratchets.d/cursor--overtake-chip-14970-5882.json`.
 
+## 2026-12-25 — PR #<n> (cursor/layout-newer-guard-947d): Two behaviour tests for #15166 newer layout guards
+
+`(tree) assertPins` 8947 → **8949** (+2). Deliberate raise past the absorb: VM behaviour tests for layout-preset and Appearance Studio newer-layout keeps (#15166).
+`(tree) assertPinsAll` 11652 → **11654** (+2). Deliberate raise past the absorb: same two tests (#15166).
+Fragment: `ratchets.d/cursor--layout-newer-guard-947d.json`.
+## 2026-12-25 — PR #15148 (cursor/layout-future-version-14985): Keep newer-build title, screen, and HUD layouts and tell the player when an edit cannot overwrite them (#14985).
+
+`(tree) eagerCodeBytes` 4102644 → **4103891** (+1247). Within the commit hook's absorb of 5000: future-version guards and player notices in title-layout, screen-placement, hud-layout, hud-arrange, and hud-layout-editor, plus restoring the shipped title paint after a refused newer-layout save (#14985).
+`(tree) typeofGuards` 2398 → **2403** (+5). Within the commit hook's absorb of 10: `typeof Log` / `typeof LiveRegion` guards on those same notices (#14985).
+Fragment: `ratchets.d/cursor--layout-future-version-14985.json`.
+
+## 2026-12-25 — PR #<n> (cursor/hot-path-alloc-15031-c60a): hot-path alloc #15031: game.js helper+pooled cam ctx, rain-cells cut list, allocation tests
+
+`js/game.js codeLines` 5677 → **5689** (+12). Deliberate raise past the absorb: indexed `rescueCarNear` helper so `updateCarAdvance` allocates no closure Context, plus pooled camera-tuner `{ track, car }` (#15031).
+`js/game.js lines` 9818 → **9832** (+14). Deliberate raise past the absorb: same helper and pooled camera context (#15031).
+`(tree) eagerCodeBytes` 4099029 → **4099275** (+246). Deliberate raise past the absorb: game.js helper/pool and rain-cells index-write cut list (#15031).
+Fragment: `ratchets.d/cursor--hot-path-alloc-15031-c60a.json`.
+## 2026-12-26 — PR #<n> (cursor/exit-latches-14962-645c): endRace typeof-guarded VisualShiftCues.clear() beside Droplets.clear() (#14962)
+
+`(tree) eagerCodeBytes` 4102644 → **4102708** (+64). Deliberate raise past the absorb: typeof-guarded `VisualShiftCues.clear()` in `endRace` so a latched shift cue does not survive into results (#14962).
+`(tree) typeofGuards` 2398 → **2399** (+1). Deliberate raise past the absorb: the same `typeof VisualShiftCues` guard in `endRace` (#14962).
+Fragment: `ratchets.d/cursor--exit-latches-14962-645c.json`.
 ## 2026-12-25 — PR #<n> (cursor/ers-audio-14969-c0c9): ERS audio Overtake on empty pack and harvest headroom (#14969)
 
 `js/audio/engine.js lines` 2670 → **2671** (+1). Deliberate raise past the absorb: full-pack `decelTarget` clip and replay `otOn` (#14969).

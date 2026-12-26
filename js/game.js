@@ -150,7 +150,7 @@ const { store, ttBoard, hexToRgb, rgbToHex, seasonDriverId } = GameStore;
 
 const { DEFAULT_CUSTOM, TIER_V } = Teams;   // the custom-team seed + the tier pace ladder (js/data/teams.js)
 const FLAG = RaceControl.LEVEL;   // flag levels by name (#7930 m5); RaceControl is a HARD_EDGES pair ahead of game.js
-let teamIdx = store.get("team", 2);          // default McLaren
+let teamIdx = store.get("team", 2), careerSeat = false;   // default McLaren; careerSeat: the seat is the career contract (selectCareer), not the stored pick
 let driverIdx = store.get("driver", 0);
 function storedTrackIndex() {
   const id = store.get("trackId", null);
@@ -190,7 +190,7 @@ function clampDriverIdx() {
 function restoreFreePlaySelection() {
   trackIdx = idxOr(storedTrackIndex(), Tracks.LIST.length, 0);
   teamIdx = idxOr(store.get("team", 2), Teams.LIST.length, 2);
-  driverIdx = store.get("driver", 0);
+  driverIdx = store.get("driver", 0); careerSeat = false;
   clampDriverIdx();
 }
 // The fallback below decides nothing: store.get's _def() answers a key listed
@@ -1967,7 +1967,7 @@ function currentCarGroundMat(c, out) {
 const sessionDarkFor = (def) => raceTimeOfDay === "night" || raceTimeOfDay === "dusk" ||
   raceTimeOfDay === "dawn" || (raceTimeOfDay === "default" && !!def.night);
 const builtWorldFits = (def) => builtTrackId === def.id && builtTrackNight === sessionDarkFor(def) &&
-  builtGridSlots === fieldSize() && !customTeam.rowStale(track) && !bareStale();
+  builtGridSlots === fieldSize() && !customTeam.rowStale(track) && !bareStale() && !track.festiveStale;
 // chunkTerrain (#14443): TLX chunks the terrain at every tier; at tier >= 3 it still draws as the one fused mesh did.
 const trackBuildOpts = (night, gridSlots) => ({ night, gfx, chunkRibbons: PerfGov.tier() < 3, chunkTerrain: gfx?.chunkedTrackCoords === false, gridSlots, retainGraph: wantAgentSurface() });
 // The world freed: the old one before a stepped rebuild, or one the player picked away from (scheduleFlybyTrack).
@@ -2215,7 +2215,7 @@ const _menuGate = { warm: 0, generation: 0, ready: "", track: null, garageWarm: 
 const menuKey = (idx) => [idx, raceTimeOfDay, raceWeather, fieldSize(), customTeam.rowRev()].join("|");
 // What the BUILD reads (loadTrackStepped/trackBuildOpts): weather is not an input, time of day
 // only through sessionDarkFor. A menu build in flight for an equal key is kept (hunt 3 K5/X6).
-const buildKey = (idx) => { const d = Tracks.LIST[idx]; return d ? [idx, sessionDarkFor(d), fieldSize(), PerfGov.tier() < 3, customTeam.rowRev()].join("|") : ""; };
+const buildKey = (idx) => { const d = Tracks.LIST[idx]; return d ? [idx, sessionDarkFor(d), fieldSize(), PerfGov.tier() < 3, customTeam.rowRev(), LT.festive | 0].join("|") : ""; };
 const menuWorld = () => !!track && _menuGate.track === track && _menuGate.ready === menuKey(trackIdx) && !bareStale();
 let flybyBuildTimer = 0;
 const MENU_IDLE_MS = 1200;
@@ -2996,7 +2996,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // nothing, because resuming is only reachable from state "race".
   paused = false; Screens.go("pausemenu", true);
   if (typeof RetiredCard !== "undefined") RetiredCard.hide();
-  Droplets.clear();   // visor glints never linger over the results/menu (audit4 I1 R1)
+  Droplets.clear(); if (typeof VisualShiftCues !== "undefined") VisualShiftCues.clear();   // visor glints never linger over the results/menu (audit4 I1 R1); a latched shift cue hangs off document.body (#14962)
   setState("results", isQuali() ? "quali-end" : forcedOrder ? "forced-order" : "flag");
   document.body.classList.remove("in-race");
   dropRaceWake();
@@ -4241,7 +4241,13 @@ const carSfx = audioHandle(CarSfx.create(G));           // tyre scrub, lock-up, 
 // Photo mode (js/camera/photo-cam.js) and lighting tuner (js/lighting/tuner-panel.js).
 const photomode = Photomode.create(G, { photoState }), { updatePhotoCam, exitPhotoMode } = photomode, { refreshLightTunePanel, closeLightTuner } = LightingTunerDoor.create(G, { photoState });
 // CAMERA TUNER panel UI (js/camera/tuner-panel.js) — per-camera-mode framing offsets.
-CamTune.bindContext(() => ({ track: G.track?.def?.id, car: ((G.state === "race" || G.state === "count") && G.player?.team?.id) || Teams.LIST[G.teamIdx]?.id }));
+// One pooled { track, car }: CamTune.contextShared copies the fields at once, so a fresh literal per read was garbage (#15031).
+const _camCtx = { track: null, car: null };
+CamTune.bindContext(() => {
+  _camCtx.track = G.track?.def?.id;
+  _camCtx.car = ((G.state === "race" || G.state === "count") && G.player?.team?.id) || Teams.LIST[G.teamIdx]?.id;
+  return _camCtx;
+});
 const { closeCamTuner } = CamTunerPanel.create(G);
 // FLYBY SHOT EDITOR panel UI (js/camera/flyby-panel.js) — authors the pre-race
 // shot list; previews through __apex.flybyCam, touches no render-path state.
@@ -6397,6 +6403,14 @@ function updateCarBicycle(c, dt, S) {
   }
   S.steer = steer;
 }
+// Indexed scan: cars.some's arrow captured `c`, so V8 allocated updateCarAdvance's Context on every substep (#15031).
+function rescueCarNear(c, cars, total) {
+  for (let i = 0; i < cars.length; i++) {
+    const o = cars[i];
+    if (o !== c && !o.finished && Math.hypot(wrapS(o._snapProg - c.prog + total / 2) - total / 2, o._snapX - c.x) < 8) return true;
+  }
+  return false;
+}
 function updateCarAdvance(c, dt, ranked, S) {
   const { vT, inp, roomL, roomR, unstuckActive, queued, aiT, braking } = S;
   let oldS = c._prevS ?? c.s;
@@ -6688,7 +6702,7 @@ function updateCarAdvance(c, dt, ranked, S) {
       } else {
         c.x = Collide.rescueX(c, cars, track.total, smp.hw);   // back onto the track, clear of every car (#6763 K2; the player's rescue does the same)
         // Pace-scaled restore floor (same shape as coast()); never above vTop(); not with a car within 8 m (fired into it).
-        const near = cars.some(o => o !== c && !o.finished && Math.hypot(wrapS(o._snapProg - c.prog + track.total / 2) - track.total / 2, o._snapX - c.x) < 8);
+        const near = rescueCarNear(c, cars, track.total);
         if (!near) c.speed = Math.min(vT, Math.max(c.speed, 14 * pace.k));
       }
       collide.forgetMotion(c);   // a teleport, not motion: the sweep must not roll it back (#7635)
@@ -8896,22 +8910,22 @@ platformSession.wireFirstGesture();
 
 const { openTimeTrial, consumeGhostHash, openCareer, openCareerSlots, refreshCareerButton } = TitleFlow.create(G, {
   vt, restoreFreePlaySelection, careerUi, ensureNet,
-  refreshTitle: () => { seasonUi.refreshTitle(); titleMenu.refresh(); },
+  refreshTitle: () => {
+    // Every way out of a career (#cr-back, the quit tail) repaints here: the stored seat returns before GARAGE or the DAILY reads it (#14960). Not mid-session: a pre-season test runs in "gp".
+    if (careerSeat && flow !== "career" && state === "menu") { const at = trackIdx; restoreFreePlaySelection(); trackIdx = at; }
+    seasonUi.refreshTitle(); titleMenu.refresh();
+  },
   selectCareer: () => {
-  const c = Career.data() || Career.load();
-  if (c) {
-    season = c.season;               // the SAME object — see endRace()
-    trackIdx = Career.trackIndex();
-    // Point the shared car UI at the contract without overwriting GP preferences.
-    const ti = Teams.LIST.findIndex((t) => t.id === c.team);
-    if (ti >= 0) teamIdx = ti;
-    driverIdx = c.seat; clampDriverIdx();   // a hand-edited or imported save can carry any seat
+    const c = Career.data() || Career.load();
+    if (!c) return;
+    season = c.season; trackIdx = Career.trackIndex();   // season: the SAME object — see endRace()
+    const ti = Teams.LIST.findIndex((t) => t.id === c.team); if (ti >= 0) teamIdx = ti;   // the shared car UI shows the contract; GP preferences stay stored
+    driverIdx = c.seat; careerSeat = true; clampDriverIdx();   // a hand-edited or imported save can carry any seat
     recomputePlayerMods();
-  }
   },
 });
 if (typeof MenuQuitTail !== "undefined" && MenuQuitTail.wire) {
-  MenuQuitTail.wire({ mirrorPass, stormFx, flybyPanel, quali, qualiNet, netLobby, Particles, Droplets, GameAudio, SeasonCal, CustomTracks, IncidentSim, DebrisWorld, closeLightTuner, closeCamTuner, exitPhotoMode, consumeGhostHash, ensureNet, refreshCareerButton, setFlow, tyres, $, get soundOn() { return soundOn; }, set session(v) { session = v; }, get session() { return session; }, practiceMode, get raceTyreWear() { return raceTyreWear; }, get season() { return season; }, set season(v) { season = v; } });
+  MenuQuitTail.wire({ mirrorPass, stormFx, netLobby, SeasonCal, CustomTracks, IncidentSim, DebrisWorld, ensureNet, refreshCareerButton, setFlow, tyres, set session(v) { session = v; }, get raceTyreWear() { return raceTyreWear; }, set season(v) { season = v; } });
 }
 $("mb-standings").onclick = () => { buildStandings(); $("standings").hidden = false; if (soundOn) GameAudio.uiSelect(); };
 $("standings-close").onclick = () => { $("standings").hidden = true; };

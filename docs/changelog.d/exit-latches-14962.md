@@ -1,0 +1,1 @@
+Fixed: A visual shift cue lit on the last race frame no longer stays on through the results; time trial RETRY CURRENT LAP after FINAL LAP calls the last lap again; pause → RESTART under a caution no longer shows green marshal panels at the new start (#14962).

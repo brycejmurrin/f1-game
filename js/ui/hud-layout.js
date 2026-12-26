@@ -280,12 +280,13 @@ const HudLayout = (function () {
     const p = isProf(pn) ? pn : shownProf(), st = stored();
     return Object.fromEntries(SETS.map((sn) => [sn, effective(st, sn, p)]));
   }
+  const keptLayoutNotice = () => isFuture(store ? store.get(KEY, null) : null) ? "The HUD layout was saved by a newer version and is kept." : "";
   function persist(out) {
     const cur = store ? store.get(KEY, null) : null;
-    if (isFuture(cur)) return warnBlob(cur);
+    if (isFuture(cur)) { warnBlob(cur); return false; }
     const st = migrate(out);
     const atFactory = !out.byIsland && PROFILES.every(pn => SETS.every(sn => matchesFactory(st[pn][sn], pn, sn)));
-    if (store) SettingRow.saveDelta(store, KEY, out, atFactory);
+    if (store) SettingRow.saveDelta(store, KEY, out, atFactory); return true;
   }
   function save(st, live, sn, pn) {
     const raw = rawLayout(), side = islandSlot(), out = { v: 4, ...raw };
@@ -313,9 +314,8 @@ const HudLayout = (function () {
   function commit() {
     rawLayout();  // Drop a draft superseded by a settings import.
     if (!draft) return false;
-    const out = draft;
-    draft = null; persist(out);
-    return true;
+    const out = draft; draft = null;
+    const ok = persist(out); if (!ok) apply(); return ok;
   }
   // Leaving or backgrounding the page mid-gesture keeps what is on screen.
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("pagehide", () => { if (!arrangePreview) commit(); });
@@ -1117,12 +1117,11 @@ const HudLayout = (function () {
   function endArrangeDraft(accept, setName, pn, original, otherEdits, mirrorBaseline = original?.mirror || DEF, side) {
     const snapshot = arrangeSnapshot(setName, pn, side);
     if (accept && draft && (otherEdits || JSON.stringify(original) !== JSON.stringify(snapshot))) {
-      commit();
+      const ok = commit();
       if (snapshot.mirror && !sameEl(snapshot.mirror, mirrorBaseline)) revealMirror();
-    } else {
-      draft = null;
-      apply();
+      return ok;
     }
+    draft = null; apply(); return true;
   }
 
   /** Preset `pid` laid over style `pn` / set `sn`'s shipped layout — the full layout. Pure. */
@@ -1256,7 +1255,7 @@ const HudLayout = (function () {
     }
     HudLayoutEditor.build({ host, doc, store, ELEMENTS, IDS, PRESETS, TOUCH_UNFIT, profile, get, set, apply, isShipped,
       presetOf, applyPreset, visibility, setVisibility, presetFits, hiddenReason, resetEl, resetSet,
-      relativeSize, factoryEl, camera: () => cam,
+      relativeSize, factoryEl, camera: () => cam, keptLayoutNotice,
       setPreview: (camera, style) => { preview = camera; previewProf = style; },
       select: id => { selected = id; }, mount: fold => { foldEl = fold; },
       subscribeMode: fn => { onModeChange = fn; } });
@@ -1284,6 +1283,7 @@ const HudLayout = (function () {
     PACK_AIR, cardSizing,
     holdArrangePreview: (on) => { arrangePreview = !!on; },
     get, set, commit, resetEl, resetSet, arrangeSnapshot, restoreSnapshot, endArrangeDraft, isShipped, relativeSize, setCam, apply, fit, clearReadouts, build,
+    keptLayoutNotice,
     camSet, shown: () => shown(), profile, all, migrate, presetLayout, stagePlacements, applyPreset, presetOf,
     hiddenReason, originOf, packPhoneRects, visibilityIds, visibility, setVisibility, screenBounds,
     keepClear, maxRect, keepUser, ctrlRects, syncBottomStrip: bottomStripEmptySync,

@@ -540,6 +540,14 @@ test('research cash advisory uses actual research price and active career, witho
   assert.match(main.children[0].textContent, /43 cr after research.*60 cr upcoming wages.*0 cr before income/);
   assert.match(main.children[0].textContent, /Upcoming wages exceed the remaining cash/);
   assert.match(main.children[0].textContent, /does not block research/);
+  const live = Career.planning;
+  Career.planning = () => ({ cash: () => ({ afterPurchase: -470, wages: 60, low: 0, unlimited: false }) });
+  main.replaceChildren(); run();
+  assert.equal(main.children[0].textContent, 'SHORT 470 cr · 60 cr upcoming wages. Sponsor income is not guaranteed.', '#14944: a shortfall is named, no negative figure');
+  Career.planning = () => ({ cash: () => ({ afterPurchase: 500, wages: 60, stake: 50, low: 390, unlimited: false }) });
+  main.replaceChildren(); run();
+  assert.equal(main.children[0].textContent.split(' · ')[2], '50 cr brief stake');
+  Career.planning = live;
   main.replaceChildren(); active = false; run(); assert.equal(main.children.length, 0); assert.equal(planCalls, 1);
   active = true; delete Career.planning; run(); assert.equal(main.children.length, 0, 'legacy missing planning API skipped');
   Career.planning = () => ({ cash: () => null }); run(); assert.equal(main.children.length, 0);

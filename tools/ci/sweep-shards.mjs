@@ -28,6 +28,7 @@ const SWEEP_TIMINGS_SEC = Object.freeze({
   "tests/unit/driving-line.test.mjs": 0.193,
   "tests/unit/elevation-smoothness.test.mjs": 17.356,
   "tests/unit/facade-surface.test.mjs": 10.770,
+  "tests/unit/festive-lights.test.mjs": 240.819,
   "tests/unit/footprint-rejected-baseline.test.mjs": 42.637,
   "tests/unit/grid-boxes.test.mjs": 30.667,
   "tests/unit/ground-fallback-baseline.test.mjs": 41.805,
