@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import { allocPerCall } from "../helpers/alloc-per-call.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -58,4 +59,33 @@ test("AiBand catch-up: factor(ctx) + applyVmax(…, out) on a reused ctx allocat
   assert.ok(site.includes("const bc = _bc;") && site.includes("AiBand.factor(bc)"), "AiPace.pre must pass the reused _bc to AiBand.factor");
   assert.ok(site.includes("P.ceil, _out)"), "AiPace.pre must pass the reused _out to AiBand.applyVmax");
   assert.ok(gameSource().includes("vmax = AiPace.pre(c, vmax, P)"), "game.js updateCar must call AiPace.pre for the band");
+});
+
+// #15031: cars.some's arrow captured `c`, so V8 allocated updateCarAdvance's Context on every car every substep
+// (874 B/substep with 22 cars on monza). The indexed helper keeps the same hypot predicate and allocates no Context.
+test("updateCarAdvance holds no nested arrow; rescueCarNear matches the old some() predicate (#15031)", () => {
+  const src = gameSource();
+  const adv0 = src.indexOf("function updateCarAdvance(");
+  const adv1 = src.indexOf("\nfunction rescuePlayer(", adv0);
+  assert.ok(adv0 >= 0 && adv1 > adv0, "updateCarAdvance body extracted");
+  const body = src.slice(adv0, adv1);
+  if (body.includes("=>")) assert.fail("updateCarAdvance must not nest an arrow (V8 Context at entry)");
+  if (body.includes(".some(")) assert.fail("the rescue near-car scan is no longer Array#some");
+  if (!body.includes("rescueCarNear(c, cars, track.total)")) assert.fail("updateCarAdvance calls the indexed helper");
+  const h0 = src.indexOf("function rescueCarNear(");
+  const h1 = src.indexOf("\nfunction updateCarAdvance(", h0);
+  assert.ok(h0 >= 0 && h1 > h0, "rescueCarNear sits immediately above updateCarAdvance");
+  const helper = src.slice(h0, h1);
+  if (helper.includes("=>")) assert.fail("rescueCarNear is an indexed loop, not a closure");
+  const L = 1000;
+  const wrapS = (s) => ((s % L) + L) % L;
+  const rescueCarNear = vm.runInNewContext(helper + "\nrescueCarNear;", { wrapS, Math }, { filename: "vm-grab" });
+  const c = { prog: 100, x: 0, finished: false };
+  const far = { prog: 400, x: 0, finished: false, _snapProg: 400, _snapX: 0 };
+  const near = { prog: 103, x: 1, finished: false, _snapProg: 103, _snapX: 1 };
+  const done = { prog: 101, x: 0, finished: true, _snapProg: 101, _snapX: 0 };
+  const oldNear = (cars) => cars.some((o) => o !== c && !o.finished && Math.hypot(wrapS(o._snapProg - c.prog + L / 2) - L / 2, o._snapX - c.x) < 8);
+  for (const cars of [[c], [c, far], [c, near], [c, done], [c, far, near], [c, done, far]]) {
+    assert.equal(rescueCarNear(c, cars, L), oldNear(cars), JSON.stringify(cars.map((o) => o.prog)));
+  }
 });

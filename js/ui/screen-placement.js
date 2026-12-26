@@ -74,10 +74,19 @@ window.ScreenPlacement = (function () {
     }
     return out;
   }
+  const isFuture = (raw) => Number(raw?.v) > 1;
+  let warned = false;
+  const KEPT = "The screen layout was saved by a newer version and is kept.";
+  function warnBlob(raw) {
+    if (!warned && typeof Log !== "undefined") Log.warn("ui", "Screen placement: stored version " + JSON.stringify(raw?.v) + " is newer than v1; kept, edits are not saved");
+    warned = true;
+    if (typeof LiveRegion !== "undefined") try { LiveRegion.say(KEPT, "save"); } catch (_) { /* announcing never blocks the keep */ }
+  }
   function save(id, dir, map) {
     const side = shape(dir);
     if (!side || !Object.hasOwn(registry(), id)) return false;
     const stored = GameStore.store.get(KEY, null);
+    if (isFuture(stored)) { warnBlob(stored); return false; }
     const data = normalize(stored);
     (data.screens[id] ||= {})[side] = map;
     const next = normalize(data);
@@ -442,6 +451,8 @@ window.ScreenPlacement = (function () {
       else if (change.key === "uiScale") resized();
     });
   }
+  const keptLayoutNotice = () => isFuture(GameStore.store.get(KEY, null)) ? KEPT : "";
   return Object.freeze({ read, save, apply, restore, restoreAll, normalize, orientation, resetLegacy, fieldValue, formControls, safeShift, dockBox, safeSize, unionRect, stickCap,
+    keptLayoutNotice,
     get garageRevision() { return garageRevision; }, get garagePanelMoved() { return garagePanelMoved; } });
 })();

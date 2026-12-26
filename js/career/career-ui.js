@@ -870,11 +870,12 @@ function create(G) {
     // MY TEAM runs a wage bill on top of the car. Shown as its own card because it
     // is a different budget: salaries come off the BALANCE, never off the fitted
     // cap, so a fast team-mate costs you upgrades rather than legality.
-    if (c.flavour === "myteam" && c.roster && c.roster.length) {
+    if (c.flavour === "myteam") {
       left.appendChild(head("THE TEAM"));
       const teamCard = el("div", "cr-card");
       teamCard.appendChild(row("Car 1", c.driver.name + " (you)"));
-      for (const d of c.roster) {
+      if (!c.roster?.length) teamCard.appendChild(row("Car 2", "Empty"));
+      for (const d of c.roster || []) {
         const pending = d.pending;
         if (pending && pending.kind === "left") {
           teamCard.appendChild(row("Car 2", "Empty"));
@@ -1007,11 +1008,12 @@ function create(G) {
 
     if (st.hire) {
       const h = st.hire;
-      const hireHeading = head(h.kind === "left" ? "YOUR DRIVER HAS GONE" : "YOUR DRIVER IS OUT OF CONTRACT");
+      const hireHeading = head(!h.name ? "YOUR SECOND SEAT IS EMPTY" : h.kind === "left" ? "YOUR DRIVER HAS GONE" : "YOUR DRIVER IS OUT OF CONTRACT");
       hireHeading.id = "cr-hire-heading";
       hireHeading.tabIndex = -1;
       right.appendChild(hireHeading);
-      right.appendChild(el("div", "cr-note", h.kind === "left"
+      right.appendChild(el("div", "cr-note", !h.name ? "Nobody is signed for car 2. The market is below."
+        : h.kind === "left"
         ? h.name + " had a season good enough that somebody else came for them. "
           + "The seat is empty — the market is below."
         : h.name + " will re-sign for " + I18n.n(h.ask) + " cr a round"
@@ -1685,7 +1687,8 @@ function create(G) {
     if (!draft && !picking && Career.active()) {
       const c = Career.data();
       if (c.offers?.length) { if (G.soundOn) GameAudio.uiSelect(); openOffers(); return; }
-      if (Career.seasonDone()) { if (G.soundOn) GameAudio.uiSelect(); reviewSeason(c); return; }
+      // An empty seat can turn up at the finale too (#15173); sign first, as the button says.
+      if (Career.seasonDone() && !Career.hirePending()) { if (G.soundOn) GameAudio.uiSelect(); reviewSeason(c); return; }
     }
     if (writerRefused()) return;
     if (picking) return;

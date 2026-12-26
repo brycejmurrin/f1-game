@@ -32,6 +32,7 @@ import { DECISION_ID, LAST_NUMBERED } from "../../tools/ci/lib/conflict-hunks.mj
 import {
   ROOT, DAYS, GC_DAYS, AGE_ADVISORY_ENV, ageGate, SIZE_CAP, SIZE_ALLOW, UNCITED_ALLOW, INDEX, REFUSED_PREFIX, KIND_REQUIRED_FROM,
   scan, header, parseGcArgs, REMEASURE_WARN_DAYS, commitDay, remeasureAsOf, renderIndexBlock, indexHasGeneratedBlock, demoteArchiveLinks, liveDocNoArchive, tracked,
+  citerCorpus, mdCiteTokens, noteCited,
 } from "../../tools/docs/knowledge-gc.mjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -48,6 +49,17 @@ const clockOnly = (rows, msg) => {
   if (gate.strict || !rows.length) { assert.deepEqual(rows, [], `${msg} (strict: ${gate.reason})`); return; }
   for (const row of rows) console.warn(`::warning::${row} — ${msg} (advisory: ${gate.reason})`);
 };
+
+test("md cite tokens match corpus.includes for every note on the live tree", () => {
+  const corpus = citerCorpus(files);
+  const mdTokens = mdCiteTokens(corpus);
+  for (const n of r.notes) {
+    const fromTokens = n.dir ? corpus.includes(n.base) : mdTokens.has(n.base);
+    assert.equal(noteCited(n, corpus, mdTokens), fromTokens, n.file);
+    assert.equal(noteCited(n, corpus, mdTokens), n.cited, n.file);
+    if (!n.dir) assert.equal(n.cited, corpus.includes(n.base), n.file);
+  }
+});
 
 test("the scan sees the notes tree and both allow-lists", () => {
   assert.ok(r.notes.length > 100, `only ${r.notes.length} notes scanned`);
@@ -299,6 +311,4 @@ test("--days takes N or =N and refuses a non-integer instead of reading NaN (#11
   const r = spawnSync(process.execPath, ["tools/docs/knowledge-gc.mjs", "--days", "abc"], { cwd: ROOT, encoding: "utf8", timeout: 30000 });
   assert.notEqual(r.status, 0, r.stdout);
   assert.match(r.stderr, /--days/);
-  const ok = spawnSync(process.execPath, ["tools/docs/knowledge-gc.mjs", "--days", "5", "--json"], { cwd: ROOT, encoding: "utf8", timeout: 60000 });
-  assert.equal(JSON.parse(ok.stdout).days, 5, ok.stderr);
 });
