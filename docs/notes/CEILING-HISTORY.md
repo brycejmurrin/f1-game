@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-26 — PR #<n> (cursor/restore-career-formatting-15183-p2): Restore remaining career/custom-team newlines after #15168 join (#15183 p2)
+
+`(tree) eagerCodeBytes` 4104867 → **4105099** (+232). Deliberate raise past the absorb: re-expanded joined lines in `js/career/career.js` and `js/career/custom-team.js` with identical acorn token streams to deploy tip (#15183 part 2).
+Fragment: `ratchets.d/cursor--restore-career-formatting-15183-p2.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/restore-career-formatting-15183): Restore career.js and custom-team.js whitespace after PR #15168 line-join ratchet trim (#15183)
 
 `(tree) eagerCodeBytes` 4102388 → **4102505** (+117). Deliberate raise past the absorb: re-expanded pre-join newlines and comments in `js/career/career.js` and `js/career/custom-team.js` with identical acorn token streams (#15183).
