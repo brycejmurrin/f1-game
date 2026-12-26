@@ -2996,7 +2996,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // nothing, because resuming is only reachable from state "race".
   paused = false; Screens.go("pausemenu", true);
   if (typeof RetiredCard !== "undefined") RetiredCard.hide();
-  Droplets.clear();   // visor glints never linger over the results/menu (audit4 I1 R1)
+  Droplets.clear(); if (typeof VisualShiftCues !== "undefined") VisualShiftCues.clear();   // visor glints never linger over the results/menu (audit4 I1 R1); a latched shift cue hangs off document.body (#14962)
   setState("results", isQuali() ? "quali-end" : forcedOrder ? "forced-order" : "flag");
   document.body.classList.remove("in-race");
   dropRaceWake();

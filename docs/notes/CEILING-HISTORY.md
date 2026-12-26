@@ -17,6 +17,11 @@ Fragment: `ratchets.d/cursor--layout-future-version-14985.json`.
 `js/game.js lines` 9818 → **9832** (+14). Deliberate raise past the absorb: same helper and pooled camera context (#15031).
 `(tree) eagerCodeBytes` 4099029 → **4099275** (+246). Deliberate raise past the absorb: game.js helper/pool and rain-cells index-write cut list (#15031).
 Fragment: `ratchets.d/cursor--hot-path-alloc-15031-c60a.json`.
+## 2026-12-26 — PR #<n> (cursor/exit-latches-14962-645c): endRace typeof-guarded VisualShiftCues.clear() beside Droplets.clear() (#14962)
+
+`(tree) eagerCodeBytes` 4102644 → **4102708** (+64). Deliberate raise past the absorb: typeof-guarded `VisualShiftCues.clear()` in `endRace` so a latched shift cue does not survive into results (#14962).
+`(tree) typeofGuards` 2398 → **2399** (+1). Deliberate raise past the absorb: the same `typeof VisualShiftCues` guard in `endRace` (#14962).
+Fragment: `ratchets.d/cursor--exit-latches-14962-645c.json`.
 ## 2026-12-25 — PR #<n> (cursor/ers-audio-14969-c0c9): ERS audio Overtake on empty pack and harvest headroom (#14969)
 
 `js/audio/engine.js lines` 2670 → **2671** (+1). Deliberate raise past the absorb: full-pack `decelTarget` clip and replay `otOn` (#14969).
