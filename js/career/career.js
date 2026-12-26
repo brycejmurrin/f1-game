@@ -704,13 +704,13 @@ function expectedFinish(team) { return clamp(tierFinish(team) - Math.round(((car
 function seatDriver(teamId, seatIdx, fallback) { if (!career) return fallback; if (career.flavour === "driver" && teamId === career.team && seatIdx === career.seat) return career.driver; return career.seats[seasonDriverId(teamId, seatIdx)] || fallback; }
 function driverOverride(teamId, seatIdx) {
   if (!inCareer()) return null;
-  if (career.flavour === "myteam" && teamId === career.team) return seatIdx === 0 ? career.driver : (career.roster && career.roster[0] ? driverRec(career.roster[0]) : null);
+  if (career.flavour === "myteam" && teamId === career.team) return seatIdx === 0 ? career.driver : (career.roster?.[0] ? driverRec(career.roster[0]) : null);
   return seatDriver(teamId, seatIdx, null);
 }
 function gridDrivers(team) {
-  if (!inCareer() || !team) return team && team.drivers;
+  if (!inCareer() || !team) return team?.drivers;
   if (career.flavour !== "myteam" || team.id !== career.team) return team.drivers;
-  const hired = career.roster && career.roster[0];
+  const hired = career.roster?.[0];
   return hired ? [career.driver, driverRec(hired)] : team.drivers;
 }
 
@@ -1363,7 +1363,7 @@ function hireAsk(hire, pos, expected) {
 }
 
 function rolloverHire(dStand) {
-  if (career.flavour !== "myteam" || !career.roster || !career.roster[0]) return;
+  if (career.flavour !== "myteam" || !career.roster?.[0]) return;
   const hire = career.roster[0];
   if (hire.left > 0) hire.left--;
   if (hire.left > 0) { hire.pending = null; return; }
@@ -1386,18 +1386,17 @@ function rolloverHire(dStand) {
 // Take the pending offer: pay the new figure and re-sign for a year.
 function renewHire(years) {
   if (!career || blocked()) return false;
-  const hire = career.roster && career.roster[0];
-  if (!hire || !hire.pending || hire.pending.kind !== "renew") return false;
+  const hire = career.roster?.[0];
+  if (hire?.pending?.kind !== "renew") return false;
   return commit(() => {
-    const h = career.roster[0];
-    h.salary = h.pending.ask;
-    h.left = clamp(years | 0 || 1, 1, 3);
-    h.pending = null;
+    hire.salary = hire.pending.ask;
+    hire.left = clamp(years | 0 || 1, 1, 3);
+    hire.pending = null;
   });
 }
 function hireDriver(code, years) {
   if (!career || blocked() || career.flavour !== "myteam") return false;
-  const hire = career.roster && career.roster[0];
+  const hire = career.roster?.[0];
   // The sitting hire is renewHire()'s: re-signing here paid the base ask instead of
   // the renewal figure and wiped their development.
   if (hire && hire.code === code) return false;
@@ -1410,9 +1409,11 @@ function hireDriver(code, years) {
 }
 // Whether the seat needs a decision before the season can start.
 function hirePending() {
-  const hire = career && career.roster && career.roster[0];
-  return hire && hire.pending ? Object.assign({ code: hire.code, name: hire.name,
-    salary: hire.salary }, hire.pending) : null;
+  const hire = career?.roster?.[0];
+  // A save that lost its hire row (#15173): the seat is as empty as a poached driver's, with nobody to name.
+  if (!hire) return career?.flavour === "myteam" && !isEnded() ? { code: "", name: "", salary: 0, kind: "left", ask: 0 } : null;
+  return hire.pending ? { code: hire.code, name: hire.name,
+    salary: hire.salary, ...hire.pending } : null;
 }
 
 // The driver market lives in js/career/career-market.js (#7879 m2); Career hands it its own helpers.
