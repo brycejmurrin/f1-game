@@ -80,7 +80,7 @@ test("monza -> QUIT TO MENU -> spa: the monza track object is collected", async 
 // The sheet's buttons stay in the DOM until the next result, and V8 gives every closure of one function call ONE
 // shared scope: a row callback in buildResults that read `track.total` (#15080) put the built track in the scope
 // the SHARE CARD chip's handler holds, and tests/specs/race-cycle-memory.spec.js went red.
-async function assertSheetReleases(start, buttonId, dropOthers) {
+async function assertSheetReleases(start, buttonId) {
   g.G.session = "race";
   await start();
   drive(300);
@@ -93,7 +93,6 @@ async function assertSheetReleases(start, buttonId, dropOthers) {
   const painted = await settle(() => !!button(), 6000);
   g.G.quitToMenu();
   assert.ok(painted, `the result sheet never painted #${buttonId}`);
-  if (dropOthers) dropOthers();
   await g.race("spa");
   await collect();
   assert.ok(button(), `#${buttonId} left the sheet, so this reading does not cover its handler`);
@@ -104,12 +103,11 @@ test("monza -> flag -> MENU -> spa: the race result sheet does not hold monza", 
   await assertSheetReleases(() => g.race("monza"), "res-race-card");
 });
 
-test("monza time trial -> MENU -> spa: the lap board sheet does not hold monza", async () => {
-  const { Ghost, LapRetry } = vm.runInContext("({ Ghost, LapRetry })", g.ctx);
+test("monza time trial -> MENU -> spa: neither the lap board sheet nor the RETRY LAP drop-in holds monza", async () => {
+  const Ghost = vm.runInContext("Ghost", g.ctx);
   Ghost.hasGhost = () => true;   // paints CLEAR GHOST without driving a full lap
-  // RETRY LAP's snapshot (js/race/lap-retry.js) also holds the track after MENU, until the next time trial: a
-  // separate holder this test does not cover, dropped here so the reading is the sheet's alone.
-  await assertSheetReleases(() => g.apex.tt("monza"), "res-ghost-clear", () => LapRetry.invalidate());
+  // RETRY LAP's snapshot (js/race/lap-retry.js) holds the track too; quitToMenu drops it (#15098).
+  await assertSheetReleases(() => g.apex.tt("monza"), "res-ghost-clear");
 });
 
 // Five circuits raced in a row (race → drive → QUIT TO MENU each time): once the last one is built,
