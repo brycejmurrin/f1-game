@@ -94,7 +94,8 @@ const OvertakeMode = (function () {
   // Once per car per tick, BEFORE arming: the two lines. `gapAhead` is seconds
   // to the car ahead on the road; `open` is RaceControl.otDetectOpen() — no
   // earning under the Safety Car or in low grip.
-  function lines(c, track, gapAhead, open, detected = detectionCrossed(c, track), ltcs = false) {
+  function lines(c, track, gapAhead, open, detected = detectionCrossed(c, track), ltcs = false, raceOpen) {
+    const raceGate = raceOpen !== undefined ? raceOpen : open;
     if (c._otLap == null) c._otLap = c.lap | 0;   // seed; _otS is set below (detection reads false while unseeded)
     // LTCS (qualifying): B7.2.3(b) activates Overtake with no detection gap.
     // One full pot per lap, available as soon as the gate is open.
@@ -127,7 +128,7 @@ const OvertakeMode = (function () {
       c._otLap = c.lap | 0;
       const left = c.otE;
       if (ltcs && open) { c.otE = energy(); ltcsLap.set(c, c._otLap); c.otEarned = c.otOn = false; }
-      else if (c.otEarned) { c.otE = energy(); c._otHold = c._otLap === 1 || c._otShut; }
+      else if (c.otEarned) { c.otE = energy(); c._otHold = c._otLap === 1 || !raceGate; }
       else if (!c._otHold || !(left > 0)) { c.otE = 0; c._otHold = false; }
       else if (!c._otShut) c._otHold = false;   // held, gate open (or never armed): this lap is its lap
       if (c.otEarned) note(c, "granted mj=" + mj(c).toFixed(2));
@@ -136,13 +137,14 @@ const OvertakeMode = (function () {
     }
   }
 
-  // carGate: full deploy gate; raceGate: otEnabled alone for lines()' hold (#14970
-  // R11 pit lane). Omitted raceGate matches carGate.
-  function arm(c, carGate, speedOK, raceGate) {
-    if (raceGate === undefined) raceGate = carGate;
-    if (!(c._otShut = !raceGate) && c._otAct) c._otHold = false;
-    if (!carGate) { if (c.otOn) note(c, CUT); c.otOn = false; }
-    return c.otArmed = !!carGate && !!speedOK && c.otE > 0 && !c.otOn && !c._otHold;
+  // `gate`: the race-wide switch (otEnabled) and the car's own (not finished,
+  // not held by the pit limiter). `speedOK`: above OT_MIN_SPEED.
+  // It also records the gate for lines()' hold: the crossing that opens it
+  // (the leader's, this very tick) starts a held allowance's usable lap.
+  function arm(c, gate, speedOK) {
+    if (!(c._otShut = !gate) && c._otAct) c._otHold = false;
+    if (!gate) { if (c.otOn) note(c, CUT); c.otOn = false; }
+    return c.otArmed = !!gate && !!speedOK && c.otE > 0 && !c.otOn && !c._otHold;
   }
 
   // After the fire decision. A HUMAN's press toggles (the button is an edge,

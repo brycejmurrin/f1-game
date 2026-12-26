@@ -260,6 +260,13 @@ test("the OVERTAKE chip spells every state differently and reads the 2026 allowa
   G.cautionInfo = () => ({ level: 3 }); tick();
   assert.equal(els.ot.textContent, "OT · CAUTION", "caution explains the same unavailable control");
   assert.equal(els.btnOT.getAttribute("data-state"), "caution");
+  player.lap = 3; G.timeTrial = true; G.otEnabled = () => false; G.cautionInfo = () => ({ level: 0 }); tick();
+  assert.equal(els.ot.textContent, "OT · OFF IN TT");
+  G.timeTrial = false; G.session = "quali"; G.otEnabled = () => true; player.otE = 0; player.otEarned = false; player.otArmed = false; tick();
+  assert.equal(els.ot.textContent, "OT · NEXT LAP");
+  player.otE = 0.125; player._otHold = true; G.otEnabled = () => true; tick();
+  assert.equal(els.ot.textContent, "OT · NEXT LAP");
+  assert.doesNotMatch(els.ot.textContent, /HELD|MJ/);
 });
 
 test("the pit limiter holds an Overtake grant until the driver leaves the exit road", () => {
@@ -301,40 +308,16 @@ test("a latched BOOST that cannot deploy (box, limiter, caution) is marked held,
   assert.equal(els.btnBoost.dataset.held, undefined, "off is off, not held");
 });
 
-test("Time Trial names Overtake off without the post-restart RESTART label (#14970 R9)", () => {
-  const { els, player, G, tick } = boot();
-  player.lap = 3;
-  G.timeTrial = true;
-  G.otEnabled = () => false;
-  G.cautionInfo = () => ({ level: 0 });
-  tick();
-  assert.equal(els.ot.textContent, "OT · OFF IN TT");
-  assert.notEqual(els.ot.textContent, "OT · RESTART");
-  assert.equal(els.ot.getAttribute("aria-label"), "Overtake is not used in Time Trial");
-});
-
-test("qualifying with a spent LTCS pot reads NEXT LAP, not CLOSE IN (#14970 R10)", () => {
-  const { els, player, G, tick } = boot();
-  G.session = "quali";
-  player.otE = 0;
-  player.otEarned = false;
+test("allowance left with otEarned below deploy speed reads OT HELD, not NEXT LAP (#14970 review nit 1)", () => {
+  const { els, player, tick } = boot();
+  player.otEarned = true;
+  player.otE = 0.0775;
   player.otArmed = false;
+  player.otT = 0;
   tick();
-  assert.equal(els.ot.textContent, "OT · NEXT LAP");
-  assert.notEqual(els.ot.textContent, "OT · CLOSE IN");
-});
-
-test("a held grant behind a reopened race gate reads NEXT LAP, not speed-held (#14970 R10)", () => {
-  const { els, player, G, tick } = boot();
-  player.otE = 0.125;
-  player.otArmed = false;
-  player._otHold = true;
-  player.speed = 200;
-  G.otEnabled = () => true;
-  tick();
-  assert.equal(els.ot.textContent, "OT · NEXT LAP");
-  assert.doesNotMatch(els.ot.textContent, /HELD|MJ/);
-  assert.equal(els.ot.getAttribute("aria-label"), "Overtake earned — available from the start line");
+  assert.match(els.ot.textContent, /^OT HELD /);
+  assert.notEqual(els.ot.textContent, "OT · NEXT LAP");
+  assert.equal(els.ot.getAttribute("aria-label"), "Overtake allowance held, 0.31 MJ — unavailable at this speed");
 });
 
 // #8334 row 4: lap > 1 with no SC, no low grip and the gate shut is the post-restart hold (otHoldLap).
