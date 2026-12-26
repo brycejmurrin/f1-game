@@ -535,3 +535,26 @@ test("G472: a mid-lap gate reopen keeps the hold until the next Activation, then
   c.s = 10; c.lap = 7; OM.lines(c, t, 5, true);
   assert.equal(c.otE, 0, "lapses after that one lap");
 });
+
+// #14970 R11: arm() records the race-wide gate separately from the car gate
+// (pit limiter), so a grant at the timing line in the lane is not held until
+// a later lap.
+test("R11: a pit-lane timing grant arms on the out-lap when the race gate stayed open", () => {
+  const { OM } = load();
+  const t = track(), c = car({ s: 4400, lap: 4 });
+  OM.reset(c);
+  c.s = 4450;
+  OM.lines(c, t, 0.5, true, true);
+  assert.equal(c.otEarned, true);
+  c.s = 4480;
+  OM.lines(c, t, 0.5, false);
+  OM.arm(c, false, true, true);
+  c.s = 10;
+  c.lap = 5;
+  OM.lines(c, t, 0.5, true);
+  OM.arm(c, false, true, true);
+  assert.equal(c.otE, 0.125, "granted at the timing line");
+  assert.equal(c._otHold, false, "not held like an SC grant");
+  c.s = 2600;
+  assert.equal(OM.arm(c, true, true, true), true, "armed after pit exit");
+});
