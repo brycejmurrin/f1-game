@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/agent-instructions-15016-3b3e): #15016 Codex shell guard reason passthrough + delegate exit-2 assertion
+
+`(tree) assertPins` 8947 → **8949** (+2). Deliberate raise past the absorb: cross-tool-guards asserts Codex shell adapter reason text (#15016).
+`(tree) assertPinsAll` 11656 → **11659** (+3). Deliberate raise past the absorb: same guard delegation tests (#15016).
+Fragment: `ratchets.d/cursor--agent-instructions-15016-3b3e.json`.
 ## 2026-12-25 — PR #<n> (cursor/ers-audio-14969-c0c9): ERS audio Overtake on empty pack and harvest headroom (#14969)
 
 `js/audio/engine.js lines` 2670 → **2671** (+1). Deliberate raise past the absorb: full-pack `decelTarget` clip and replay `otOn` (#14969).
