@@ -460,3 +460,51 @@ test("race idle cursor hides after 2.5 s and restores on move or pause (#14958)"
   I.showRaceCursor();
   assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), false, "pause restores");
 });
+
+test("race idle cursor starts through the observer on race entry and Escape resume (#14958)", () => {
+  const observers = [];
+  const timers = new Map();
+  let next = 1;
+  const win = {
+    devicePixelRatio: 2, innerWidth: 1728, innerHeight: 1117,
+    matchMedia: () => ({ matches: false }),
+    addEventListener() {},
+    setTimeout(fn, ms) {
+      const id = next++;
+      timers.set(id, { fn: () => { timers.delete(id); fn(); }, ms });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  const fireObservers = () => { for (const o of observers) o.cb(); };
+  const dom = makeDom();
+  load({
+    document: dom.document, window: win,
+    setTimeout: win.setTimeout, clearTimeout: win.clearTimeout,
+    MutationObserver: class {
+      constructor(cb) { this.cb = cb; observers.push(this); }
+      observe() {}
+    },
+  });
+  assert.ok(observers.length >= 1, "hud-inputs watches race and pause mutations");
+  dom.document.body.classList.add("desktop");
+  dom.document.getElementById("pausemenu").hidden = true;
+  assert.equal(timers.size, 0, "no idle timer before the race");
+  dom.document.body.classList.add("in-race");
+  fireObservers();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), false);
+  const entered = [...timers.values()][0];
+  assert.equal(entered.ms, 2500, "race entry starts the idle timer without a pointermove");
+  entered.fn();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), true, "keyboard-only idle hides");
+  dom.document.getElementById("pausemenu").hidden = false;
+  fireObservers();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), false, "pause restores");
+  assert.equal(timers.size, 0);
+  dom.document.getElementById("pausemenu").hidden = true;
+  fireObservers();
+  const resumed = [...timers.values()][0];
+  assert.equal(resumed.ms, 2500, "Escape resume starts the idle timer without a pointermove");
+  resumed.fn();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), true, "idle hides again after resume");
+});

@@ -356,11 +356,15 @@ const HudInputs = (function () {
       && win && typeof win.addEventListener === "function") {
     win.addEventListener("pointermove", bumpRaceCursor);
     if (typeof MutationObserver === "function") {
-      const watch = new MutationObserver(() => { if (!racing() || overlayOpen()) showRaceCursor(); });
+      const watch = new MutationObserver(() => {
+        if (!racing() || overlayOpen()) showRaceCursor();
+        else bumpRaceCursor();
+      });
       watch.observe(doc.body, { attributes: true, attributeFilter: ["class"] });
       const pause = doc.getElementById && doc.getElementById("pausemenu");
       if (pause) watch.observe(pause, { attributes: true, attributeFilter: ["hidden"] });
     }
+    if (racing() && !overlayOpen()) bumpRaceCursor();
   }
 
   // LAZY_RACE_SESSION (#5682 pays the eager budget): game.js's eval-time mountReview runs before this file loads.
