@@ -508,3 +508,48 @@ test("race idle cursor starts through the observer on race entry and Escape resu
   resumed.fn();
   assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), true, "idle hides again after resume");
 });
+
+test("race idle cursor arms when the loading plate lowers after race entry (#14958)", () => {
+  const observers = [];
+  const timers = new Map();
+  let next = 1;
+  const win = {
+    devicePixelRatio: 2, innerWidth: 1728, innerHeight: 1117,
+    matchMedia: () => ({ matches: false }),
+    addEventListener() {},
+    setTimeout(fn, ms) {
+      const id = next++;
+      timers.set(id, { fn: () => { timers.delete(id); fn(); }, ms });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  const fireFor = (node) => {
+    for (const o of observers) if (o.targets.includes(node)) o.cb();
+  };
+  const dom = makeDom();
+  const loading = dom.document.getElementById("loading");
+  loading.hidden = false;
+  load({
+    document: dom.document, window: win,
+    setTimeout: win.setTimeout, clearTimeout: win.clearTimeout,
+    UiLayers: { anyOpen: () => loading.hidden === false },
+    MutationObserver: class {
+      constructor(cb) { this.cb = cb; this.targets = []; observers.push(this); }
+      observe(target) { this.targets.push(target); }
+    },
+  });
+  assert.ok(observers.some((o) => o.targets.includes(loading)), "hud-inputs watches #loading hidden");
+  dom.document.body.classList.add("desktop");
+  dom.document.getElementById("pausemenu").hidden = true;
+  assert.equal(timers.size, 0, "no idle timer before the race");
+  dom.document.body.classList.add("in-race");
+  fireFor(dom.document.body);
+  assert.equal(timers.size, 0, "loading plate keeps the idle timer from starting");
+  loading.hidden = true;
+  fireFor(loading);
+  const entered = [...timers.values()][0];
+  assert.equal(entered.ms, 2500, "lowering the loading plate starts the idle timer without a pointermove");
+  entered.fn();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), true, "keyboard-only idle hides after lights-out");
+});

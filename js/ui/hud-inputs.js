@@ -363,6 +363,11 @@ const HudInputs = (function () {
       watch.observe(doc.body, { attributes: true, attributeFilter: ["class"] });
       const pause = doc.getElementById && doc.getElementById("pausemenu");
       if (pause) watch.observe(pause, { attributes: true, attributeFilter: ["hidden"] });
+      // Race entry adds in-race while #loading is still up (UiLayers gated), then
+      // lowers the plate by hidden alone. Watch that flip so a keyboard-only
+      // driver still arms the idle timer after lights-out (#14958).
+      const loading = doc.getElementById && doc.getElementById("loading");
+      if (loading) watch.observe(loading, { attributes: true, attributeFilter: ["hidden"] });
     }
     if (racing() && !overlayOpen()) bumpRaceCursor();
   }
