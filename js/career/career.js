@@ -29,10 +29,14 @@ const TDEV_TO_PACE = 0.0025;
 const MYTEAM_WORKS = 900;
 
 const FREE_AGENTS = [
-  { name: "Matteo Ferrante", code: "FER2", num: 21, tier: 1, ask: 95 }, { name: "Kai Lindqvist", code: "LNQ", num: 34, tier: 1, ask: 84 },
-  { name: "Diego Salazar", code: "SLZ", num: 19, tier: 2, ask: 62 }, { name: "Tom Ashcroft", code: "ASH", num: 46, tier: 2, ask: 55 },
-  { name: "Yuki Nakamura", code: "NKM", num: 52, tier: 3, ask: 38 }, { name: "Pierre Duval", code: "DVL", num: 28, tier: 3, ask: 33 },
-  { name: "Ravi Chandra", code: "CHD", num: 61, tier: 4, ask: 22 }, { name: "Sam Okonkwo", code: "OKO", num: 73, tier: 4, ask: 18 },
+  { name: "Matteo Ferrante", code: "FER2", num: 21, tier: 1, ask: 95 },
+  { name: "Kai Lindqvist",   code: "LNQ",  num: 34, tier: 1, ask: 84 },
+  { name: "Diego Salazar",   code: "SLZ",  num: 19, tier: 2, ask: 62 },
+  { name: "Tom Ashcroft",    code: "ASH",  num: 46, tier: 2, ask: 55 },
+  { name: "Yuki Nakamura",   code: "NKM",  num: 52, tier: 3, ask: 38 },
+  { name: "Pierre Duval",    code: "DVL",  num: 28, tier: 3, ask: 33 },
+  { name: "Ravi Chandra",    code: "CHD",  num: 61, tier: 4, ask: 22 },
+  { name: "Sam Okonkwo",     code: "OKO",  num: 73, tier: 4, ask: 18 },
 ];
 function freeAgents() { return FREE_AGENTS.slice(); }
 
@@ -77,8 +81,12 @@ function inCareer() { return engaged && career != null && !calendarProtection; }
 // Career draws never touch simRnd(): consuming that stream here would make a
 // career's existence change seeded race results. A STATELESS hash has no cursor
 // to persist, so a save/load round-trip cannot desync it.
-function hash(seed, ...parts) { return Hash32.unit(seed, ...parts); }
-function rnd(...parts) { return hash(career ? career.seed : 0, ...parts); }
+function hash(seed, ...parts) {
+  return Hash32.unit(seed, ...parts);
+}
+function rnd(...parts) {
+  return hash(career ? career.seed : 0, ...parts);
+}
 // The seed for draws keyed only by (seed, round, driver) — qualifying luck and
 // reliability. season.round resets at rollover and career.seed never changes,
 // so without the year every season would replay the same retirements at the
@@ -149,7 +157,18 @@ function setIdentityValues(values, driver) {
     cleaned[key] = field;
   }
   if (driver != null && !career.driver) return false;
-  if (!commit(() => { adoptTeamIdentity(); Object.assign(career.myTeamIdentity, cleaned); if (driver != null) { const d = career.driver; career.driver = { name: String(driver.name || d.name).slice(0, 22), code: String(driver.code || d.code || "YOU").toUpperCase().slice(0, 3), num: clamp((driver.num | 0) || d.num || 99, 1, 99) }; } })) return false;
+  if (!commit(() => {
+    adoptTeamIdentity();
+    Object.assign(career.myTeamIdentity, cleaned);
+    if (driver != null) {
+      const d = career.driver;
+      career.driver = {
+        name: String(driver.name || d.name).slice(0, 22),
+        code: String(driver.code || d.code || "YOU").toUpperCase().slice(0, 3),
+        num: clamp((driver.num | 0) || d.num || 99, 1, 99)
+      };
+    }
+  })) return false;
   identityChanged(); return true;
 }
 function setIdentityValue(key, value, driver) { return setIdentityValues({ [key]: value }, driver); }
@@ -186,7 +205,14 @@ function migrateSlots() {
   }
 }
 // "newer" | "damaged" (JSON migrateCareer rejects): OCCUPIED, never empty (B1 #4535).
-const blockedSlot = (f, i) => { const raw = store.get(slotKey(f, i), null); if (raw == null) return null; if (typeof raw !== "object" || Array.isArray(raw)) return "damaged"; const v = typeof SaveMigrate !== "undefined" && SaveMigrate.careerVersion ? SaveMigrate.careerVersion(raw.v) : Number(raw.v); if (v == null || Number.isNaN(v)) return "damaged"; return v > GameStore.CAREER_V ? "newer" : null; };
+const blockedSlot = (f, i) => {
+  const raw = store.get(slotKey(f, i), null);
+  if (raw == null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) return "damaged";
+  const v = typeof SaveMigrate !== "undefined" && SaveMigrate.careerVersion ? SaveMigrate.careerVersion(raw.v) : Number(raw.v);
+  if (v == null || Number.isNaN(v)) return "damaged";
+  return v > GameStore.CAREER_V ? "newer" : null;
+};
 const unsupportedSlot = (f, i) => blockedSlot(f, i) != null;
 const blockedReason = (f, i) => (blockedSlot(f, i) === "damaged" ? "damaged" : "newer-version");
 // #3559: only trust a string captured raw — null means cache-only (quota write-back failed).
@@ -245,14 +271,22 @@ function firstSaved() {
 }
 function load() {
   const live = String(store.get("careerSlot", "driver:0")).split(":");
-  slotFlavour = flavourIn(live[0]); slotIdx = slotIn(live[1]);
-  pointerHeld = false; pendingPointer = null; touched = false;
+  slotFlavour = flavourIn(live[0]);
+  slotIdx = slotIn(live[1]);
+  pointerHeld = false;
+  pendingPointer = null;
+  touched = false;
   const wanted = [slotFlavour, slotIdx];
   career = readSlot(slotFlavour, slotIdx);
   const keepPointer = !career && unsupportedSlot(slotFlavour, slotIdx);
   const first = !career && firstSaved();
   if (first) { [slotFlavour, slotIdx, career] = first; if (!keepPointer) pendingPointer = wanted; }
-  calendarProtection = null; adoptCalendar(career); adoptTeamIdentity(); armRevision(); applyRegs(); identityChanged();
+  calendarProtection = null;
+  adoptCalendar(career);
+  adoptTeamIdentity();
+  armRevision();
+  applyRegs();
+  identityChanged();
   return career;
 }
 // Boot, once: move legacy keys into slots, load, repoint a fallen-back pointer and
@@ -285,7 +319,11 @@ function holdPointer(wanted) {
 let lastSave = { ok: true, durable: true, reason: null };
 let sealing = false, booting = false;
 const isEnded = () => !!(career && career.ended);
-function writeResult(key, value, options) { if (typeof store.write === "function") return store.write(key, value, options); const durable = store.set(key, value, options) !== false; return { ok: true, durable, reason: durable ? null : (store.broken || "Error") }; }
+function writeResult(key, value, options) {
+  if (typeof store.write === "function") return store.write(key, value, options);
+  const durable = store.set(key, value, options) !== false;
+  return { ok: true, durable, reason: durable ? null : (store.broken || "Error") };
+}
 function save(options) {
   const ownership = writerStatus();
   if (!ownership.ok) { lastSave = ownership; return career; }
@@ -345,17 +383,46 @@ function clear() {
 
 function slotInfo(c, f, i) {
   const blocked = blockedSlot(f, i);
-  if (blocked) { const damaged = blocked === "damaged"; return { flavour: f, i, used: true, unsupported: true, ...(damaged ? { damaged: true } : {}), live: false, teamName: damaged ? "DAMAGED SAVE" : "UPDATE REQUIRED", code: "", name: damaged ? "Unreadable save" : "Newer save", year: damaged ? "Kept on device" : "Newer build", round: 0, rounds: 0, money: 0, seasons: 0, wins: 0, titles: 0 }; }
+  if (blocked) {
+    const damaged = blocked === "damaged";
+    return {
+      flavour: f, i, used: true, unsupported: true,
+      ...(damaged ? { damaged: true } : {}),
+      live: false,
+      teamName: damaged ? "DAMAGED SAVE" : "UPDATE REQUIRED",
+      code: "", name: damaged ? "Unreadable save" : "Newer save",
+      year: damaged ? "Kept on device" : "Newer build",
+      round: 0, rounds: 0, money: 0, seasons: 0, wins: 0, titles: 0
+    };
+  }
   if (!c) return { flavour: f, i, used: false };
   const team = teamOf(c.team);
   const tally = tallyOf(c);
-  return { flavour: f, i, used: true, year: c.year, live: f === slotFlavour && i === slotIdx, round: c.season.round, rounds: calendarOf(c).length, pendingOffers: !!c.offers?.length, team: c.team, teamName: c.myTeamIdentity?.customTeam?.name || (f === "myteam" ? Teams.DEFAULT_CUSTOM?.name || "My Team" : team?.name || (c.team == null ? "" : String(c.team))), code: c.driver ? c.driver.code : "", name: c.driver ? c.driver.name : "", money: c.money, rep: c.rep, ended: c.ended?.reason, seasons: tally.seasons + (c.ended && !c.results?.length ? 0 : 1), titles: tally.titles, wins: tally.wins + (c.results || []).filter((r) => r.p === 1).length };
+  return {
+    flavour: f, i, used: true, year: c.year,
+    live: f === slotFlavour && i === slotIdx,
+    round: c.season.round, rounds: calendarOf(c).length,
+    pendingOffers: !!c.offers?.length,
+    team: c.team,
+    teamName: c.myTeamIdentity?.customTeam?.name
+      || (f === "myteam" ? Teams.DEFAULT_CUSTOM?.name || "My Team" : team?.name || (c.team == null ? "" : String(c.team))),
+    code: c.driver ? c.driver.code : "", name: c.driver ? c.driver.name : "",
+    money: c.money, rep: c.rep,
+    ended: c.ended?.reason,
+    seasons: tally.seasons + (c.ended && !c.results?.length ? 0 : 1),
+    titles: tally.titles,
+    wins: tally.wins + (c.results || []).filter((r) => r.p === 1).length
+  };
 }
 // One flavour's three, or all six when asked for neither.
 function slots(flavour) {
   const fl = flavour == null ? FLAVOURS : [flavourIn(flavour)];
   const out = [];
-  for (const f of fl) for (let i = 0; i < SLOTS; i++) { const live = f === slotFlavour && i === slotIdx && career; out.push(slotInfo(live ? career : readSlot(f, i), f, i)); }
+  for (const f of fl)
+    for (let i = 0; i < SLOTS; i++) {
+      const live = f === slotFlavour && i === slotIdx && career;
+      out.push(slotInfo(live ? career : readSlot(f, i), f, i));
+    }
   return out;
 }
 // Occupancy only: a damaged or newer slot holds a value, so it stays "used" as in slotInfo.
@@ -465,7 +532,40 @@ function start(opts) {
   // hire). Forced HERE, not in the draft: freshDraft() starts at seat 1 and the
   // MY TEAM form never reset it, so every MY TEAM save raced under the hired
   // driver's name while the AI drove yours; __apex.career() omits seat too.
-  career = { v: GameStore.CAREER_V, flavour, year: 2026, seed: (o.seed | 0) || (Hash32.fnv1a(`${team.id}:${flavour}:${Date.now()}`) % 1000000), team: team.id, seat: flavour === "myteam" ? 0 : (o.seat | 0), driver: { name: (o.name || "Your Name").slice(0, 22), code: (o.code || "YOU").toUpperCase().slice(0, 3), num: clamp(o.num | 0 || 99, 1, 99) }, money: START_MONEY[flavour], rep: START_REP[flavour], budgetLvl: 0, facility: 0, season: { round: 0, pts: {}, teamPts: {}, driverCodes: {} }, results: [], owned: ownedOf(factory), fitted: { ...factory }, deal: null, offers: [], dev: {}, tdev: {}, seats: {}, moves: [], talks: null, paidSponsors: [], obj: null, objPick: null, mediaRound: null, rivalHeat: 0, mateRel: 0, rivalHeatId: null, history: [], tally: { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 }, roster: null };
+  career = {
+    v: GameStore.CAREER_V,
+    flavour,
+    year: 2026,
+    seed: (o.seed | 0) || (Hash32.fnv1a(`${team.id}:${flavour}:${Date.now()}`) % 1000000),
+    team: team.id,
+    seat: flavour === "myteam" ? 0 : (o.seat | 0),
+    driver: {
+      name: (o.name || "Your Name").slice(0, 22),
+      code: (o.code || "YOU").toUpperCase().slice(0, 3),
+      num: clamp(o.num | 0 || 99, 1, 99)
+    },
+    money: START_MONEY[flavour],
+    rep: START_REP[flavour],
+    budgetLvl: 0,
+    facility: 0,
+    season: { round: 0, pts: {}, teamPts: {}, driverCodes: {} },
+    results: [],
+    owned: ownedOf(factory),
+    fitted: { ...factory },
+    deal: null,
+    offers: [],
+    dev: {}, tdev: {}, seats: {},
+    moves: [],
+    talks: null,
+    paidSponsors: [],
+    obj: null,
+    objPick: null,
+    mediaRound: null,
+    rivalHeat: 0, mateRel: 0, rivalHeatId: null,
+    history: [],
+    tally: { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 },
+    roster: null
+  };
   if (flavour === "myteam") {
     adoptTeamIdentity();
     identityChanged();
