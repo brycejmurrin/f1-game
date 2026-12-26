@@ -584,7 +584,7 @@ function buildTeamOptions(optsEl, team) {
   const row = mk("div", "chip-row");
   row.id = "cs-driver";
   row.setAttribute("role", "group"); row.setAttribute("aria-label", "Driver");
-  const drivers = careerLocked && Career.gridDrivers ? (Career.gridDrivers(team) || team.drivers) : team.drivers;
+  const drivers = careerLocked && Career.gridDrivers?.(team) || team.drivers;
   drivers.forEach((d, i) => {
     const b = document.createElement("button");
     const taken = (G.peerSeats ? G.peerSeats() : [])
