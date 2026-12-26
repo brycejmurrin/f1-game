@@ -21,6 +21,12 @@ const MANIFEST = require("../../tools/manifest.cjs");
 
 const Tracks = buildContext(null, { quiet: true, instancing: true });
 const main = Tracks._vmContext;
+// FESTIVE LIGHTS (#15115): the client reads the knob for its build ask (festiveAsk) and the worker pins the mode
+// through SceneryFestive. A page context here has no lighting stack, and a worker harness that loads no scripts has
+// no scenery, so each gets the OFF knob or a dark stand-in.
+const LIGHT_TUNE_OFF = { LT: { festive: 2 } };
+const FESTIVE_DARK = { MODES: ["auto", "on", "off"], resolve: () => false, force() {} };
+if (!main.LightTune) main.LightTune = LIGHT_TUNE_OFF;
 // The replay paces itself on requestAnimationFrame, else setTimeout, and times slices: give the sandbox what a page has.
 main.setTimeout = setTimeout; main.performance = performance;
 
@@ -263,7 +269,7 @@ test("BUILD IN BACKGROUND's write flips exactly what enabled() (and loadTrackSte
 test("turning BUILD IN BACKGROUND off terminates the worker; on spawns a fresh one", async () => {
   const mem = new Map([["apex26.buildWorker", "1"]]);
   const made = [];
-  const ctx = vm.createContext({ Promise, Map, URL, setTimeout, console,
+  const ctx = vm.createContext({ Promise, Map, URL, setTimeout, console, LightTune: LIGHT_TUNE_OFF,
     Log: { info() {}, warn() {}, debug() {} }, window: { __APEX_BUILD: 1 }, location: { href: "http://x/index.html" },
     document: { querySelectorAll: () => [], readyState: "loading", addEventListener() {} },
     localStorage: makeStorage(mem),
@@ -329,7 +335,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 function pageWithWorker({ workerPack = true, workerRefuses = () => false, seed = true } = {}) {
   const T = buildContext(null, { quiet: true, instancing: true });
   const page = T._vmContext;
-  Object.assign(page, { setTimeout, clearTimeout, performance, URL, fetch: diskFetch(false),
+  Object.assign(page, { setTimeout, clearTimeout, performance, URL, fetch: diskFetch(false), LightTune: page.LightTune || LIGHT_TUNE_OFF,
     location: { href: "http://x/index.html" }, document: { querySelectorAll: () => [], readyState: "complete" },
     localStorage: { getItem: (k) => (k === "apex26.buildWorker" ? "1" : null), setItem() {} },
     ApexRoster: { TRACK_VM: vmFiles, TRACK_WORKER_EXTRA: MANIFEST.TRACK_WORKER_EXTRA } });
@@ -558,7 +564,7 @@ test("coldBuild is OFF by default, use() keeps the in-session-only rule, and col
 });
 
 function smallClient(extra = {}) {
-  const ctx = vm.createContext({ URL, performance, setTimeout, clearTimeout,
+  const ctx = vm.createContext({ URL, performance, setTimeout, clearTimeout, LightTune: LIGHT_TUNE_OFF,
     location: { href: "https://apex.test/index.html" },
     document: { readyState: "complete", querySelectorAll: () => [] },
     localStorage: { getItem: () => "1" }, ApexRoster: { TRACK_VM: ["missing.js"] },
@@ -625,7 +631,7 @@ test("caught worker import failure settles the build, drops the worker and allow
       workers.push(this);
       const me = this, failImport = workers.length === 1;
       this.ctx = vm.createContext({
-        importScripts() { if (failImport) throw new Error("import unavailable"); },
+        importScripts() { if (failImport) throw new Error("import unavailable"); }, SceneryFestive: FESTIVE_DARK,
         postMessage(data) { queueMicrotask(() => me.onmessage({ data })); },
       });
       this.ctx.self = this.ctx;
@@ -765,7 +771,7 @@ test("opt-in liveness cancels obsolete init/model waits without canceling indepe
       this.ctx = vm.createContext({ performance, importScripts() {},
         // This harness loads no scripts. The worker still types posted channels
         // through TrackGeoBuffers, which a real init gets from TRACK_VM.
-        TrackGeoBuffers: { typedRibbon() {} },
+        TrackGeoBuffers: { typedRibbon() {} }, SceneryFestive: FESTIVE_DARK,
         Tracks: { LIST: ["a", "b", "c"].map(id => ({ id })), circuitPayloadResident: () => true,
           build(def) { built.push(def.id); return {}; } },
         Assets: { modelsReady() { return new Promise(resolve => gates.set(me.currentId, resolve)); } },
