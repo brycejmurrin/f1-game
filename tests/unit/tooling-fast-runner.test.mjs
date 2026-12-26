@@ -1934,3 +1934,20 @@ test("pin-ignore lanes: js/-only diffs drop fleet tests, never a game guard (#14
     assert.ok(saved >= floor, `${diff}: saved ${saved.toFixed(3)} of the --changed floor ms, want >= ${floor}`);
   }
 });
+
+test("#14833: the floor's guards cache write goes through seedGuards, and its lines reach the console and --last", async () => {
+  const dir = tmp();
+  try {
+    const file = path.join(dir, "g.test.mjs");
+    fs.writeFileSync(file, `import test from "node:test";\ntest("ok", () => {});\n`);
+    const rel = path.relative(ROOT, file), logPath = path.join(dir, "floor.log");
+    const trees = [];
+    const r = await runToolingFast([rel], { logPath, quiet: true, verification: true, localTimingsPath: null,
+      guardsSeed: true, guardsSeedRoster: [rel],
+      seedGuards: async (tree) => { trees.push(tree); return { wrote: false, lines: ["guards-seed: OVER   x.js lines: 3 > ceiling 2 (+1)"] }; } });
+    assert.equal(r.ok, true);
+    assert.deepEqual(trees, [verificationIdentity(ROOT).tree], "one write, for the tree the run proved");
+    const last = lastReport(fs.readFileSync(logPath, "utf8")).lines;
+    assert.deepEqual(last.filter((l) => l.startsWith("[tooling-fast] guards-seed: ")), ["[tooling-fast] guards-seed: OVER   x.js lines: 3 > ceiling 2 (+1)"]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

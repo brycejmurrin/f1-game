@@ -74,7 +74,7 @@ import { workTreeId } from "../lib/work-tree-id.mjs";
 import { ensureSubreaper, nodeMajorCheck, readCiNodeMajor } from "../lib/reaper.mjs";
 import { verificationIdentity, beginVerification, finishVerification, guardRuntime, verificationMarker } from "./verification-receipt.mjs";
 import { DEPLOY_BRANCH } from "./pick-tests.mjs";
-import { writeOk, okPath, FRESH_MS } from "./guards-verdict.mjs";
+import { seedGuardsCache } from "./guards-verdict.mjs";
 // The floor's data and the --changed selection live in their own modules (#7935 m6): this file runs the floor.
 // Every name they export is re-exported below, so callers of tooling-fast.mjs are unchanged.
 import { TOOLING_FAST_FILES, TIMINGS_FILE, LOCAL_TIMINGS_FILE, loadTimings, ciShardFiles } from "./lib/node-floor.mjs";
@@ -555,8 +555,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
     roster: [...seedRoster], fullPasses: seedPasses, notStarted }) : null;
   if (seedTree) {
     try {
-      writeOk(okPath(ROOT), seedTree);
-      emit(`guards-seed: ${seedTree.slice(0, 12)} - commit this exact tree (stage every change) within ${FRESH_MS / 60000} min and the hook reuses this run's test:guards`);
+      for (const l of (await (opts.seedGuards || seedGuardsCache)(seedTree)).lines) emit(l);
     } catch (_) { /* a cache; the hook runs the guards itself */ }
   }
   // --quiet drops PASS lines, so a red run names its files and its log here, always, before the verdict.
@@ -762,7 +761,8 @@ export const LONG_RUN_HINT =
  * `--changed` floor rarely ran the whole guards roster, and its receipt route (APEX_FLOOR_GUARD_LOG) is read only
  * when a caller sets that variable, which nothing does. So a local `--changed` floor tops up the roster files it did
  * not select, and a green run on an unchanged tree in which every roster file passed in full writes the cache for
- * its add -A tree: the index tree once every change is staged. */
+ * its add -A tree: the index tree once every change is staged. An OVER per-file ceiling writes nothing (#14833,
+ * guards-verdict.mjs seedGuardsCache). */
 
 /** Guard roster files a local `--changed` selection lacks (none for an empty or docs-only diff). Pure. */
 export function guardsTopUp(files, roster, meta) {
