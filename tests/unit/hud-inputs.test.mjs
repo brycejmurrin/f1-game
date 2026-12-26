@@ -533,13 +533,13 @@ test("race idle cursor arms when the loading plate lowers after race entry (#149
   load({
     document: dom.document, window: win,
     setTimeout: win.setTimeout, clearTimeout: win.clearTimeout,
-    UiLayers: { anyOpen: () => loading.hidden === false },
+    UiLayers: { anyOpen: () => loading.hidden === false, LAYER_IDS: ["loading", "pausemenu"] },
     MutationObserver: class {
       constructor(cb) { this.cb = cb; this.targets = []; observers.push(this); }
       observe(target) { this.targets.push(target); }
     },
   });
-  assert.ok(observers.some((o) => o.targets.includes(loading)), "hud-inputs watches #loading hidden");
+  assert.ok(observers.some((o) => o.targets.includes(loading)), "hud-inputs watches the loading plate hidden through UiLayers.LAYER_IDS");
   dom.document.body.classList.add("desktop");
   dom.document.getElementById("pausemenu").hidden = true;
   assert.equal(timers.size, 0, "no idle timer before the race");
