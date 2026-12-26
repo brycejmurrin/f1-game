@@ -255,6 +255,13 @@ export function intakeCap(openBatches, admitOverride = null, wave = 1) {
   return Math.min(PLANNER_CAP, Math.floor(room / k));
 }
 
+/** The live intake stamp `brief.mjs render` appends to every intake TASK (#15019 R6): the open `batch` count the gate
+ *  read, its UTC minute and, unless the task already carries the command (`reread: false`), the re-read line. Pure. */
+export function intakeStamp(openBatches, atMs, { reread = true } = {}) {
+  const at = `${new Date(atMs).toISOString().slice(0, 16)}Z`;
+  return `INTAKE: ${openBatches} open \`batch\` issue(s) at ${at} (D-059 pauses intake at ${INTAKE_PAUSE_AT}).${reread ? ` BEFORE FILING: re-read the count (\`${OPEN_BATCH_SEARCH}\`); it moves while you work.` : ""}`;
+}
+
 /** The ONE planner task text (the 07:51Z wording). Pure. */
 export function plannerTask({ number, title = "", cap = PLANNER_CAP, openBatches = null, wave = 1, override = false }) {
   return [

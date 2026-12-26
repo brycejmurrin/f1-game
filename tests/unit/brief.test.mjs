@@ -2544,3 +2544,121 @@ test("launch --spec emits CREATE_SESSION for a TASK", () => {
   assert.equal(main(["launch", "--spec", "bad.json", "--admit", "1"], d([])), 3);
   assert.equal(main(["launch", "--spec", "i.json", "--admit", "1", "--attended"], d([])), 2);
 });
+
+// ── #15019 (hunt #15012 R5-R7, R10, R11, R42) ──
+import { reapStop } from "../../tools/ci/lib/roles.mjs";
+import { intakeStamp, OPEN_BATCH_SEARCH, INTAKE_PAUSE_AT as PAUSE_AT } from "../../tools/ci/lib/brief-from-issue.mjs";
+import { readSessionsText as readRows } from "../../tools/ci/brief.mjs";
+
+// R5: a hand-started seat ran `reap --triggers` while another seat's block was newest and was told to disable its own routines.
+test("reap: never disables the calling session's own triggers", () => {
+  const self = "session_01HandStartedSeat00000000";
+  const { blocks } = parseOrchestratorBlocks([block(self, "2026-12-24T01:00:00Z", "trig_mine"), block("session_new", "2026-12-25T01:00:00Z")]);
+  const triggers = [
+    { id: "trig_mine", name: "FULL", enabled: true, cron_expression: "34 * * * *", persistent_session_id: self },
+    { id: "trig_old", name: "LIGHT", enabled: true, cron_expression: "4 * * * *", persistent_session_id: "session_old" },
+  ];
+  assert.deepEqual(reapActs({ blocks, triggers, self }).map((a) => a.trigger), ["trig_old"], "the pure rows skip the caller's session");
+  assert.equal(/^your block is not the newest \(session_new, 2026-12-25T01:00:00Z\)/.test(reapStop({ blocks, triggers, self })), true);
+  assert.equal(reapStop({ blocks, triggers, self: "session_new" }), null, "the newest seat reaps");
+  assert.equal(reapStop({ blocks, triggers, self: "session_worker" }), null, "a session with no block and no reaped trigger is not stopped");
+  assert.equal(reapStop({ blocks, triggers, self: "" }), null);
+  const lone = parseOrchestratorBlocks([block("session_new", "2026-12-25T01:00:00Z")]).blocks;
+  assert.equal(/^your block is not the newest/.test(reapStop({ blocks: lone, triggers, self })), true, "a seat with no block yet whose routine would be reaped is stopped too");
+  const files = { t: JSON.stringify(triggers), b: JSON.stringify(blocks.map((b) => ({ body: block(b.session, b.at, b.session === self ? "trig_mine" : undefined) }))), s: "[]" };
+  const run = (argv, env) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read: (f) => files[f], env }); return [rc, out]; };
+  for (const argv of [["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], ["reap", "--blocks", "b", "--sessions", "s"]]) {
+    const [rc, out] = run(argv, { CLAUDE_CODE_REMOTE_SESSION_ID: self.replace(/^session_/, "cse_") });
+    assert.equal(rc, 1, out.join("\n"));
+    assert.equal(out.some((l) => /^(disable|candidate) /.test(l)), false, "no act line is printed");
+    assert.equal(/^= brief reap-stopped — your block is not the newest \(session_new, /.test(out.at(-1)), true);
+  }
+  const [rc, out] = run(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_new" });
+  assert.equal(rc, 0, out.join("\n"));
+  assert.equal(out.filter((l) => l.startsWith("disable ")).length, 2, "another session still reads the full list");
+});
+
+// R6: render read the open-batch count for its gate and never told the hunter; STATE was hand-written text.
+test("a hunter brief carries the live open-batch count and the re-read command", () => {
+  const at = Date.parse("2026-12-25T07:03:20Z");
+  const stamp = intakeStamp(12, at);
+  assert.equal(stamp, `INTAKE: 12 open \`batch\` issue(s) at 2026-12-25T07:03Z (D-059 pauses intake at ${PAUSE_AT}). BEFORE FILING: re-read the count (\`${OPEN_BATCH_SEARCH}\`); it moves while you work.`);
+  const hunter = { ...KIND_SPECS.TASK, tip: { state: "green", sha: "c1e4f959aaaa" } };
+  const api = (p) => (p.startsWith("issues?labels=batch") ? { json: Array.from({ length: 12 }, (_, i) => ({ number: i })) } : { error: `unexpected ${p}` });
+  const run = (spec) => { const out = []; const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", "--no-tip"], { log: (l) => out.push(l), read: () => JSON.stringify(spec), api, listOpen: () => ({ json: [] }), env: {}, now: () => at }); return [rc, out.join("\n")]; };
+  const [rc, text] = run(hunter);
+  assert.equal(rc, 0, text);
+  const task = lineOf(splitLaunch(text).brief, "TASK:");
+  assert.equal(task.includes(`on the Board. ${stamp} Owner check:`), true, task);
+  const [prc, ptext] = run({ ...hunter, slug: "plan-tooling-15012", role: "planner", task: plannerTask15019() });
+  assert.equal(prc, 0, ptext);
+  const ptask = lineOf(splitLaunch(ptext).brief, "TASK:");
+  assert.equal(ptask.includes("INTAKE: 12 open `batch` issue(s) at 2026-12-25T07:03Z"), true, ptask);
+  assert.equal(ptask.split(OPEN_BATCH_SEARCH).length, 2, "a planner task that already carries the re-read command gets it once");
+  const [wrc, wtext] = run({ ...SPEC, tip: hunter.tip });
+  assert.equal(wrc, 0, wtext);
+  assert.equal(wtext.includes("INTAKE:"), false, "a worker brief carries no intake stamp");
+});
+function plannerTask15019() { return `Plan hunt staging issue #15012 into ready-grade batches. before EACH filing re-read the open count (\`${OPEN_BATCH_SEARCH}\`) and stop filing at ${PAUSE_AT}.`; }
+
+// R7: a stop or cap steer sent with no priority waits for the worker's turn to end (p90 7.5 min); `send` printed none.
+test("send --priority now reaches the --json args and the NEXT line", () => {
+  const files = { b: JSON.stringify([{ body: block("session_new", "2026-12-25T01:00:00Z") }]) };
+  const run = (argv) => { const out = []; const rc = main(["send", "orchestrator", "STOP", "pushing", "--blocks", "b", ...argv], { log: (l) => out.push(l), read: (f) => files[f], env: {} }); return [rc, out]; };
+  let [rc, out] = run(["--priority", "now", "--json"]);
+  assert.equal(rc, 0, out.join("\n"));
+  assert.deepEqual(JSON.parse(out[0]), { session_id: "session_new", message: "STOP pushing", priority: "now" });
+  [rc, out] = run(["--priority", "now"]);
+  assert.equal(rc, 0, out.join("\n"));
+  assert.equal(out.at(-1), 'NEXT: send_message {session_id: "session_new", priority: "now"}');
+  assert.equal(out.indexOf("STOP pushing") > 0, true, "the flag and its value stay out of the message");
+  [rc, out] = run(["--json"]);
+  assert.deepEqual(JSON.parse(out[0]), { session_id: "session_new", message: "STOP pushing" }, "no flag: no priority key");
+  for (const bad of [["--priority", "urgent"], ["--priority"]]) assert.equal(run(bad)[0], 2, bad.join(" "));
+  const page = fs.readFileSync(path.join(ROOT, ".claude/skills/dispatcher/references/other-hosts.md"), "utf8");
+  assert.equal(/`brief\.mjs send <role> --priority now`/.test(page), true, "§Claude names the priority for a stop, cap or hold steer");
+});
+
+// R10: the duplicate-launch check read a raw saved list_sessions page as zero sessions, so a live duplicate passed.
+test("readSessionsText reads ccr and content-block pages; unknown shape is cannot-judge", () => {
+  const rows = [{ id: "session_live1", title: "ISSUE 6400: x", tags: [], status_bucket: "working" }];
+  const ccr = JSON.stringify({ ccr: { data: rows, has_more: false } });
+  for (const [name, text] of [["array", JSON.stringify(rows)], ["data", JSON.stringify({ data: rows })], ["sessions", JSON.stringify({ sessions: rows })],
+    ["ccr", ccr], ["content blocks", JSON.stringify([{ type: "text", text: ccr }])], ["envelope", `<other-session>\n${ccr}\n</other-session>`]]) {
+    assert.deepEqual(readRows(text).map((s) => s.id), ["session_live1"], name);
+  }
+  for (const bad of ['{"rows":[]}', '{"ccr":{"sessions":[]}}', "not json"]) assert.throws(() => readRows(bad), /list_sessions JSON/, bad);
+  const file = path.resolve("artifacts/tmp/brief-15019-sessions.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const dup = (text) => { fs.writeFileSync(file, text); const out = []; const rc = main(["dup", "--issue", "6400", "--sessions", file], { log: (l) => out.push(l), listOpen: () => ({ json: [] }), api: NO_MERGED_API }); return [rc, out.at(-1)]; };
+  assert.equal(/^= brief duplicate — ISSUE 6400: 1 already on it/.test(dup(JSON.stringify([{ type: "text", text: ccr }]))[1]), true);
+  assert.equal(dup(ccr)[0], 1);
+  const [rc, last] = dup('{"rows":[]}');
+  assert.equal(rc, 3);
+  assert.equal(/^= brief cannot-judge — .*list_sessions JSON/.test(last), true);
+});
+
+// R11: boardHold answered null for a failed Board GET, so render sent a brief with no `TIP: paused` and no warning.
+test("render: an unread Board hold is reported, never treated as no hold", () => {
+  const spec = { ...SPEC, tip: { state: "green", sha: "c1e4f959aaaa" } };
+  const run = (api, extra = {}) => { const out = []; const rc = main(["render", "--spec", "s", "--no-dup", "--no-tip"], { log: (l) => out.push(l), read: () => JSON.stringify(spec), api, listOpen: () => ({ json: [] }), env: {}, ...extra }); return [rc, out.join("\n")]; };
+  let [rc, text] = run(() => ({ error: "HTTP 502" }));
+  assert.equal(rc, 0, text);
+  assert.equal(lineOf(text, "warning:"), "warning: the Board #1780 HOLD ALL read FAILED (issue #1780: HTTP 502): a hold may stand and this brief does not say so; read the Board before sending, or re-run");
+  [rc, text] = run(() => ({ error: "unasked" }), { readHold: () => { throw new Error("offline"); } });
+  assert.equal(/HOLD ALL read FAILED \(offline\)/.test(lineOf(text, "warning:")), true);
+  [rc, text] = run((p) => (p === "issues/1780" ? { json: { comments: 1 } } : { json: [{ id: 5, body: "hold-all: stop", html_url: "u" }] }));
+  assert.equal(lineOf(splitLaunch(text).brief, "TIP:").startsWith("TIP: paused"), true, text);
+  [rc, text] = run((p) => (p === "issues/1780" ? { json: { comments: 0 } } : { error: "unasked" }));
+  assert.equal(text.includes("read FAILED"), false, "a Board with no comment is a read, not a failure");
+});
+
+// R42: `dup --issue <n>` on a pull request number printed "brief clear", exit 0.
+test("dup --issue on a pull request number is refused, never clear", () => {
+  const api = (p) => (/^issues\/\d+$/.test(p) ? { json: { created_at: "2026-12-01T00:00:00Z", pull_request: { url: "x" } } } : NO_MERGED_API(p));
+  const out = [];
+  const rc = main(["dup", "--issue", "15002"], { log: (l) => out.push(l), listOpen: () => ({ json: [] }), api });
+  assert.equal(rc, 2, out.join("\n"));
+  assert.equal(out.at(-1), "= brief not-an-issue — #15002 is a pull request: `dup --pr 15002` checks a CONTINUE PR launch");
+  assert.equal(out.some((l) => l.startsWith("= brief clear")), false);
+});
