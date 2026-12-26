@@ -2087,6 +2087,7 @@ const TrackBuildProps = (function () {
       track.pitBuilt = pits;   // kept, not just logged: `wall` false is invisible from the buffers
       Log.info("track", `pits ${track.def.id}: ${pits.bays} bays, wall ${pits.wall}, ${pitLamps.length} lamps`);
     }
+    if (!region && SceneryFestive.wanted()) SceneryFestive.hang({ ctx, night: NIGHT, mobile: !!(G && G.mobileTier), detail: track._detail | 0 });
     // Model groups catch emitter failures; the sticky region cap must still abort publication.
     if (region) { region.check(); track.sceneryRegion = region.stats(); }
     else {

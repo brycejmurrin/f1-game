@@ -1125,6 +1125,25 @@ test("#11314 H4: a newer-version blob is kept and logged; an older one is replac
   assert.match(log3[0], /stored version 3 .*reset to shipped/);
 });
 
+test("#14985 m3: commit() refuses a newer-version blob and the notice hook fires", () => {
+  const future = { v: 5, standard: { other: { map: { x: 3, y: 0, s: 100 } } } };
+  const log = [];
+  const { H, written } = load3({ stored: { hudLayout: future }, log });
+  H.set("map", { x: 9 }, "other", "standard", true);
+  assert.equal(H.commit(), false, "commit reports the newer-layout refusal");
+  assert.equal(written.hudLayout, future, "the newer blob stays in the store");
+  assert.equal(H.keptLayoutNotice(), "The HUD layout was saved by a newer version and is kept.");
+});
+
+test("#14985 m3: the HUD editor shows the newer-layout refusal after a reset", () => {
+  const future = { v: 5, standard: { other: { map: { x: 3, y: 0, s: 100 } } } };
+  const e = visibilityEditor(false, { hudLayout: future });
+  e.H.resetSet("other", "standard");
+  assert.equal(e.stored.hudLayout, future, "RESET LAYOUT keeps the newer blob");
+  const notice = e.document.getElementById("pm-hl-kept");
+  assert.equal(notice.textContent, "The HUD layout was saved by a newer version and is kept.");
+});
+
 test("#11314 H4: a string version \"4\" reads and saves as v4", () => {
   const { H, written } = load3({ stored: { hudLayout: { v: "4", standard: { other: { map: { x: 3, y: 0, s: 100 } } } } } });
   assert.equal(H.get("map", "other", "standard").x, 3);
@@ -1996,7 +2015,7 @@ test("portrait Helmet keeps v4 map and gaps off timing without persisting the fi
 
 // Real SettingRow + HudElements + HudLayout, including the original preference
 // rows. A saved JSON change alone must not masquerade as a live game change.
-function visibilityEditor(phone = false) {
+function visibilityEditor(phone = false, seed = {}) {
   const dom = makeDom({ readyState: 'loading' }), document = dom.document;
   const lookup = document.getElementById, create = document.createElement;
   document.getElementById = id => dom.has(id) ? lookup(id) : null;
@@ -2006,7 +2025,7 @@ function visibilityEditor(phone = false) {
     return el;
   };
   const host = dom.makeElement('details', 'pm-hud-details'); dom.body.appendChild(host);
-  const stored = {}, changes = [], owners = [], listeners = [], timers = [];
+  const stored = Object.assign({}, seed), changes = [], owners = [], listeners = [], timers = [];
   const store = { get: (k, d) => k in stored ? stored[k] : d, set(k, v) {
     stored[k] = v; changes.push(k); for (const fn of listeners) fn({ key: k });
   }, subscribe: fn => listeners.push(fn) };
@@ -3503,4 +3522,14 @@ test("#15082: an empty .hud-bottom collapses; one chip or a pit button keeps the
   pit.byId("hud-work").hidden = false;
   pit.H.syncBottomStrip();
   assert.equal(pit.bottom.hasAttribute("data-empty"), false, "visible pit-action keeps the strip without a full apply");
+});
+
+test("#14985 m3: ARRANGE endArrangeDraft refuses a newer-version blob", () => {
+  const future = { v: 5, standard: { other: { map: { x: 3, y: 0, s: 100 } } } };
+  const { H, written } = load3({ stored: { hudLayout: future } });
+  const original = H.arrangeSnapshot("other", "standard", "");
+  H.set("map", { x: 9 }, "other", "standard", true);
+  assert.equal(H.endArrangeDraft(true, "other", "standard", original, false), false, "ARRANGE commit reports the refusal");
+  assert.equal(written.hudLayout, future, "the newer blob stays in the store");
+  assert.equal(H.keptLayoutNotice(), "The HUD layout was saved by a newer version and is kept.");
 });

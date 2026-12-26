@@ -53,6 +53,15 @@ const CALL_GROUPS = new Set(["read", "control"]);
 /** `name(` as a call with no identifier char before it: `xreset(` is not `reset(`; `A.reset(` is. */
 export const callRe = (name) => new RegExp(`(?<![\\w$])${name.replace(/[$]/g, "\\$&")}\\(`);
 
+const CALL_NAME_RE = /(?<![\w$])([\w$]+)\(/g;
+
+/** Identifier tokens that directly precede `(` with the same left-boundary rule as callRe. */
+export function callNamesInText(text) {
+  const names = new Set();
+  for (const m of text.matchAll(CALL_NAME_RE)) names.add(m[1]);
+  return names;
+}
+
 /** Plain string compare — locale-free so gen output matches across hosts (no localeCompare). */
 export function cmpStr(a, b) {
   a = String(a ?? "");
@@ -339,6 +348,7 @@ export function buildImpactMap(specList = testFiles()) {
     if (spec.startsWith("tests/specs/"))
       for (const m of [...text.matchAll(/^import\s+\w+\s+from\s+"(\.\/[^"]+\.js)";$/gm)])
         text += "\n" + readRepo(path.posix.join("tests/specs", m[1]));
+    const calls = callNamesInText(text);
     const paths = new Set();
     for (const m of text.matchAll(/\b(js\/[A-Za-z0-9_./-]+\.js)\b/g)) {
       if (fs.existsSync(path.join(ROOT, m[1]))) paths.add(m[1]);
@@ -348,7 +358,7 @@ export function buildImpactMap(specList = testFiles()) {
       for (const name of funcs(file)) {
         // Word boundary on the left: `setRadioPreset(` / `xreset(` must not credit `reset` (#11538 m3d).
         // A member call (`A.reset(`) still credits it.
-        if (name !== "narrow" && callRe(name).test(text)) hits.push(name);
+        if (name !== "narrow" && calls.has(name)) hits.push(name);
       }
       hits.sort(cmpStr);
       if (!hits.length) add(file, "*", spec);

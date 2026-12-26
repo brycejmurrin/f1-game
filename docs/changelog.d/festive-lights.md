@@ -1,0 +1,1 @@
+New: Festive lights. Strings of coloured bulbs hang on the fences, grandstand fronts, gantry legs and floodlight masts of every circuit from 1 December to 6 January; LIGHTING TUNER > LAMPS > FESTIVE LIGHTS sets AUTO, ON or OFF (#15115).

@@ -1697,12 +1697,45 @@ const HudArrange = (() => {
       else focus();
     }
 
+    let keptTimer = 0, keptHelpPrev = "";
+    function clearKeptNotice() {
+      if (keptTimer) { clearTimeout(keptTimer); keptTimer = 0; }
+      const help = $("pm-hud-arrange-help");
+      if (!help || !keptHelpPrev) return;
+      help.textContent = keptHelpPrev;
+      keptHelpPrev = "";
+      help.removeAttribute?.("role");
+      if (help.dataset) delete help.dataset.help;
+      else help.removeAttribute?.("data-help");
+    }
+    function paintKeptNotice(text) {
+      if (!text) return;
+      const editor = $("pm-hl-kept");
+      if (editor) editor.textContent = text;
+      // The door help sits under ARRANGE HUD on SETTINGS, where Apply returns the player.
+      const help = $("pm-hud-arrange-help");
+      if (!help) return;
+      if (!keptHelpPrev) keptHelpPrev = help.textContent || "";
+      help.hidden = false;
+      help.textContent = text;
+      help.setAttribute?.("role", "status");
+      if (help.dataset) help.dataset.help = "keep";
+      else help.setAttribute?.("data-help", "keep");
+      if (keptTimer) clearTimeout(keptTimer);
+      keptTimer = typeof setTimeout === "function" ? setTimeout(() => { keptTimer = 0; clearKeptNotice(); }, 8000) : 0;
+    }
     function finishDraft(accept) {
       if (!draftOpen) return;
       draftOpen = false;
       HudLayout.colors?.finish(accept);
-      HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide],
+      const kept = HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide],
         accept && changedOnAnotherSide(), bankMirrors[editSide], editSide === "off" ? "" : editSide);
+      if (accept && kept === false) {
+        const notice = HudLayout.keptLayoutNotice();
+        after(notice);
+        paintKeptNotice(notice);
+        if (typeof LiveRegion !== "undefined") try { LiveRegion.say(notice, "save"); } catch (_) { /* announcing never blocks the keep */ }
+      }
       if (accept) for (const [id, value] of Object.entries(visibilityDraft)) {
         if (id.startsWith("mode:")) HudElements.setShowIn(id.slice(5), value); else HudLayout.setVisibility(id, value);
       }
@@ -1731,6 +1764,7 @@ const HudArrange = (() => {
           initial = {}; bankMirrors = {};
           HudLayout.holdArrangePreview(true);
         }
+        clearKeptNotice();
         hideDialogs();
         reveal();
         for (const [, , sel] of ELEMENTS) { const el = document.querySelector(sel); if (el) el.setAttribute("data-hl-arr", ""); }

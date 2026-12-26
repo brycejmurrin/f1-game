@@ -131,6 +131,43 @@ test("a red-flag restart: the green is armed on the clear but spent only in the 
   assert.ok(green.every((c) => c[5] > 0.9 && c[4] < 0.3), "green");
 });
 
+test("pause → RESTART under a caution shows no green; a red-flag restart on the same G.cars still does (#14962)", () => {
+  const MP = load();
+  let level = 3;
+  const P = stub();
+  const cars = [{}];
+  const g = G(3, -1, { cars });
+  g.cautionLevel = () => level;
+  const mp = MP.create(g, { Particles: P });
+  mp.update(0.1);
+  assert.equal(P.calls.length, 9, "safety car lights every post");
+  // RESTART: makeCars() replaces G.cars; state goes race → count → race; race control drops to green.
+  g.cars = [{}];
+  g.state = "count"; level = 0;
+  for (let i = 0; i < 10; i++) mp.update(0.1);
+  assert.equal(P.calls.length, 9, "no panels on the restart countdown");
+  g.state = "race";
+  const n = P.calls.length;
+  mp.update(0.1);
+  assert.equal(P.calls.length, n, "a RESTART starts dark: no 4 s green");
+
+  // Red-flag restart keeps the same G.cars: the green still belongs on lights-out.
+  level = 4;
+  const Q = stub();
+  const same = [{}];
+  const h = G(4, -1, { cars: same });
+  h.cautionLevel = () => level;
+  const mp2 = MP.create(h, { Particles: Q });
+  mp2.update(0.1);
+  h.state = "count"; level = 0;
+  for (let i = 0; i < 60; i++) mp2.update(0.1);
+  h.state = "race";
+  mp2.update(0.1);
+  const green = Q.calls.slice(9);
+  assert.equal(green.length, 9, "same G.cars: first race frame after the red-flag restart shows green");
+  assert.ok(green.every((c) => c[5] > 0.9 && c[4] < 0.3), "green");
+});
+
 test("quitting under a caution does not leave a green armed for the next race", () => {
   const MP = load();
   let level = 2;
