@@ -130,6 +130,40 @@ export function writeOk(okFile, tree) {
   fs.writeFileSync(okFile, tree);
 }
 
+/** The pre-commit hook's `ratchets.mjs --auto-raise` budget: a per-file line growth up to it is booked at commit. */
+const HOOK_ABSORB = 20;
+
+/**
+ * One line, with its fix, per per-file ceiling the worktree at `root` is OVER (#14833), by that checkout's own
+ * ratchets.mjs. Tree-wide rows are left out: their verdict needs the merge base, and the ratchet test judges them.
+ */
+export async function overCeilingLines(root = ROOT) {
+  const { load, measure, verdict, overLine, overCliLine, autoRaiseBlockReason } =
+    await import(pathToFileURL(path.join(root, "tools/check/ratchets.mjs")).href);
+  const { over } = verdict(await measure({ files: load().files, tree: {} }));
+  return over.map((r) => (autoRaiseBlockReason(r, HOOK_ABSORB) === null
+    ? `OVER   ${overLine(r)} — fix: just commit, the hook books this raise (ratchets.mjs --auto-raise); or shrink the file`
+    : overCliLine(r)));
+}
+
+/**
+ * The floor's cache write (tooling-fast.mjs). The hook exits on a cache hit before its --auto-raise step, so a tree
+ * with an OVER per-file ceiling gets no verdict (#14833): the commit then books the raise or refuses. A ceiling check
+ * that cannot run writes nothing either. → { wrote, lines }, the lines the floor prints.
+ */
+export async function seedGuardsCache(tree, { root = ROOT } = {}) {
+  let over;
+  try { over = await overCeilingLines(root); } catch (e) {
+    return { wrote: false, lines: [`guards-seed: not written, the per-file ceilings could not be read (${String(e?.message || e).split("\n")[0]}); the commit hook runs the guards itself`] };
+  }
+  if (over.length) {
+    return { wrote: false, lines: [`guards-seed: not written, ${over.length} per-file ceiling(s) OVER; the commit hook runs its ratchet step and the guards itself`,
+      ...over.map((l) => `guards-seed: ${l}`)] };
+  }
+  writeOk(okPath(root), tree);
+  return { wrote: true, lines: [`guards-seed: ${tree.slice(0, 12)} - commit this exact tree (stage every change) within ${FRESH_MS / 60000} min and the hook reuses this run's test:guards`] };
+}
+
 /**
  * @returns {{ hit: boolean, tree: string, message: string }}
  */

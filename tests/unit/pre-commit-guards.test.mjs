@@ -25,7 +25,9 @@ import {
   verdictTree,
   emptyGuards,
   emptyLines,
+  seedGuardsCache,
 } from "../../tools/ci/guards-verdict.mjs";
+import { overCliLine } from "../../tools/check/ratchets.mjs";
 import { parseFailures, report as guardsReport } from "../../tools/ci/guards-report.mjs";
 import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
@@ -760,6 +762,45 @@ test("native auto-raise commits a new topic fragment and leaves unrelated untrac
   assert.equal(repo.g("rev-parse", `HEAD:${path.posix.join("tests/data/ratchets.d", "other.json")}`), beforeOther);
   assert.equal(repo.g("ls-files", "--", "unrelated.txt"), "");
   assert.equal(repo.g("diff", "--cached", "--name-only"), "");
+});
+
+test("#14833: a commit right after a green floor on an OVER tree books the raise or is refused", async (t) => {
+  // The ceiling is 2 lines (realRatchetHookRepo). `lines` is what the source measures.
+  const floorThenCommit = async (lines) => {
+    const repo = realRatchetHookRepo(t);
+    fs.writeFileSync(path.join(repo.dir, "code.js"), "good" + "\n".repeat(lines - 1));
+    repo.g("add", "code.js");
+    const seed = await seedGuardsCache(verdictTree(repo.dir), { root: repo.dir });
+    return { repo, seed, cached: fs.existsSync(okPath(repo.dir)), result: repo.commit() };
+  };
+
+  const small = await floorThenCommit(3);
+  assert.equal(small.seed.wrote, false);
+  assert.equal(small.cached, false, "no green verdict for the hook to reuse");
+  const head = "guards-seed: not written, 1 per-file ceiling(s) OVER; the commit hook runs its ratchet step and the guards itself";
+  assert.deepEqual(small.seed.lines, [head, "guards-seed: OVER   code.js lines: 3 > ceiling 2 (+1) — fix: just commit, the hook books this raise (ratchets.mjs --auto-raise); or shrink the file"]);
+  assert.equal(small.result.status, 0, small.result.stderr);
+  assert.equal(JSON.parse(small.repo.g("show", `HEAD:${small.repo.topic}`)).files["code.js"].lines, 1, "the raise is booked");
+
+  const big = await floorThenCommit(40);
+  assert.equal(big.cached, false);
+  assert.deepEqual(big.seed.lines, [head, `guards-seed: ${overCliLine({ file: "code.js", metric: "lines", value: 40, ceiling: 2, over: 38 })}`]);
+  assert.notEqual(big.result.status, 0, "past the hook's budget the commit is refused");
+
+  const under = await floorThenCommit(1);
+  assert.equal(under.seed.wrote, true);
+  assert.equal(under.cached, true, "a tree within its ceilings still seeds the cache");
+  assert.equal(under.result.status, 0, under.result.stderr);
+  assert.equal(under.result.stderr.split("\n").filter((l) => l.startsWith("guards: cache hit ")).length, 1, "the hook reused it");
+});
+
+test("#14833: ceilings that cannot be read write no verdict", async (t) => {
+  const repo = scratchRepo("guards-seed-noratchets-");
+  t.after(repo.rm);
+  const seed = await seedGuardsCache("abc", { root: repo.dir });
+  assert.equal(seed.wrote, false);
+  assert.equal(seed.lines[0].split(" (")[0], "guards-seed: not written, the per-file ceilings could not be read");
+  assert.equal(fs.existsSync(okPath(repo.dir)), false);
 });
 
 test("native auto-raise updates a tracked topic fragment through commit -a's active index", (t) => {
