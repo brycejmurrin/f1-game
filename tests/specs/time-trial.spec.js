@@ -633,7 +633,7 @@ test.describe("Time Trial — results panel", () => {
     });
     // Arm-then-confirm (#5672): the first tap only arms; the second clears.
     await page.getByRole("button", { name: "✕ CLEAR GHOST" }).click();
-    await expect(page.locator("#res-ghost-clear")).toHaveText("TAP AGAIN TO CLEAR");
+    await expect(page.locator("#res-ghost-clear")).toHaveText("PRESS AGAIN TO CLEAR");
     await page.locator("#res-ghost-clear").click();
     expect(await page.evaluate(() => GameStore.ttBoard("monza",null).length)).toBe(1);
     await page.locator("#res-next").click();

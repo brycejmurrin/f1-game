@@ -8833,7 +8833,7 @@ function paintThrottleMode() {
   SettingRow.paint($("pm-throttlemode"), mode);
   const note = $("pm-throttle-note");
   if (note) note.textContent = {
-    hold: "HOLD: keep your thumb on GAS.",
+    hold: "HOLD: keep GAS pressed.",
     latch: "LATCH: tap GAS to accelerate; tap again to lift.",
     auto: "AUTO: steer and brake; throttle is automatic.",
   }[mode];

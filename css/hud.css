@@ -1465,7 +1465,7 @@ body:not([data-hud-arrange]) :is(#lights, #announce) { pointer-events: none; }
   border-radius: var(--r-md);
   z-index: 15;
 }
-.light { width: 26px; height: 26px; border-radius: 50%; background: #2a2a32; }
+.light { width: max(26px, 2.1vw); height: max(26px, 2.1vw); border-radius: 50%; background: #2a2a32; }
 .light.on { background: var(--light-on); box-shadow: 0 0 18px rgba(255, 26, 26, 0.9); }
 /* A JUMP IN's ROLLING HAND-OVER counts on the same plate, where the eye already
    looks for the start: 4, 3, 2, 1, GO (js/race/real-race.js via G.handoverCount).
@@ -2726,7 +2726,7 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
   height: max(24px, calc(44px * var(--tear-z) * var(--control-height, 1)));
   padding: 0; border-radius: 8px; overflow: hidden;
   border: 1px solid var(--hairline); background: var(--panel); color: var(--text);
-  font: 600 calc(11px * var(--tear-z))/1.2 var(--font-ui, system-ui); letter-spacing: .06em; touch-action: manipulation;
+  font: 600 calc(var(--fs-micro) * var(--tear-z))/1.2 var(--font-ui, system-ui); letter-spacing: .06em; touch-action: manipulation;
 }
 /* Landscape: the free strip right of a phone's map (#14937); DockLayout steps it aside if the map or a button reaches it.
    Not keyed on UI SIZE: a saved spot is an offset from this one. */

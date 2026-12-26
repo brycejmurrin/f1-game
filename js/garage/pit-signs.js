@@ -201,6 +201,7 @@ const PitSigns = (function () {
     const gfx = live.gfx, m = track.meshes;
     try {
       const tex = gfx.createTexture(atlasCanvas(gfx, track));   // before the old one goes: a throw keeps the old signs
+      if (!tex || tex._phase === 4) throw new Error("upload failed");   // WGX returns an inert token
       if (m.pitSignTex && gfx.freeTexture) gfx.freeTexture(m.pitSignTex);
       m.pitSignTex = tex; live.mark = markSrc();
     } catch (e) {

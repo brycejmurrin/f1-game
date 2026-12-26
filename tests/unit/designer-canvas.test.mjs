@@ -863,3 +863,21 @@ test("a wheel burst zooms per event but renders once per frame", () => {
   h.cv.render();
   assert.equal(h.rec.strokes.length, oneFrame * 2, "the flushed frame is exactly one render");
 });
+
+test("cursor cues: pointer on a handle, grab on empty pan, grabbing while panning (#14958)", () => {
+  const h = boot();
+  assert.equal(h.canvas.style.cursor, "grab", "select tool pans empty space");
+  const at = h.scr(h.pts[3]);
+  h.fire("pointermove", at, 1, { pointerType: "mouse" });
+  assert.equal(h.cv.hover(), 3);
+  assert.equal(h.canvas.style.cursor, "pointer", "hovered handle");
+  h.fire("pointermove", { clientX: 8, clientY: 8 }, 1, { pointerType: "mouse" });
+  assert.equal(h.cv.hover(), -1);
+  assert.equal(h.canvas.style.cursor, "grab");
+  h.fire("pointerdown", { clientX: 8, clientY: 8 }, 1, { pointerType: "mouse" });
+  assert.equal(h.canvas.style.cursor, "grabbing", "panning");
+  h.fire("pointerup", { clientX: 12, clientY: 10 }, 1, { pointerType: "mouse" });
+  assert.equal(h.canvas.style.cursor, "grab");
+  h.cv.setTool("draw");
+  assert.equal(h.canvas.style.cursor, "crosshair");
+});

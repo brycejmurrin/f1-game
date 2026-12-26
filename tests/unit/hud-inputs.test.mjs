@@ -318,6 +318,9 @@ test("review draws in visible CSS pixels with readable text and bounded DPR, rep
   assert.deepEqual(transforms.at(-1),[3,0,0,3,0,0]);assert.deepEqual(fills.at(-1),[0,0,320,180],"drawing stays within320CSSpixels, not640scaleddown");
   assert.equal(font,"16px sans-serif","text is16logicalCSSpixels beforeDPR transform");
   canvas.clientWidth=400;listeners.resize();assert.equal(canvas.width,1200);assert.deepEqual(fills.at(-1),[0,0,400,180]);
+  canvas.currentCSSZoom = 1.15; d.win.devicePixelRatio = 2; canvas.clientWidth = 200;
+  listeners.resize();
+  assert.equal(canvas.width, Math.round(200 * 2.3), "REVIEW INPUTS backing is min(3, zoom × DPR) (#14958)");
   fold.open=false;const count=transforms.length;listeners.resize();assert.equal(transforms.length,count,"closed review has no resize drawing");
 });
 
@@ -420,4 +423,133 @@ for (const background of [false, true]) test(`HUD-hidden resets clear the indepe
     assert.equal(canvas.hidden, true, reason);
     assert.match(note.textContent, /No continuous input samples/, reason);
   }
+});
+
+test("race idle cursor hides after 2.5 s and restores on move or pause (#14958)", () => {
+  const dom = makeDom();
+  const timers = new Map();
+  let next = 1;
+  const win = {
+    devicePixelRatio: 2, innerWidth: 1728, innerHeight: 1117,
+    matchMedia: () => ({ matches: false }),
+    addEventListener() {},
+    setTimeout(fn, ms) { const id = next++; timers.set(id, { fn, ms }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  const I = load({
+    document: dom.document, window: win,
+    setTimeout: win.setTimeout, clearTimeout: win.clearTimeout,
+    MutationObserver: class { observe() {} },
+  });
+  assert.equal(I.IDLE_MS, 2500);
+  dom.document.body.classList.add("desktop");
+  dom.document.body.classList.add("in-race");
+  dom.document.getElementById("pausemenu").hidden = true;
+  dom.document.getElementById("pmsettings").hidden = true;
+  I.bumpRaceCursor();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), false);
+  const armed = [...timers.values()][0];
+  assert.equal(armed.ms, 2500);
+  armed.fn();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), true, "idle hides");
+  I.bumpRaceCursor();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), false, "pointermove restores");
+  [...timers.values()][0].fn();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), true);
+  dom.document.getElementById("pausemenu").hidden = false;
+  I.showRaceCursor();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), false, "pause restores");
+});
+
+test("race idle cursor starts through the observer on race entry and Escape resume (#14958)", () => {
+  const observers = [];
+  const timers = new Map();
+  let next = 1;
+  const win = {
+    devicePixelRatio: 2, innerWidth: 1728, innerHeight: 1117,
+    matchMedia: () => ({ matches: false }),
+    addEventListener() {},
+    setTimeout(fn, ms) {
+      const id = next++;
+      timers.set(id, { fn: () => { timers.delete(id); fn(); }, ms });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  const fireObservers = () => { for (const o of observers) o.cb(); };
+  const dom = makeDom();
+  load({
+    document: dom.document, window: win,
+    setTimeout: win.setTimeout, clearTimeout: win.clearTimeout,
+    MutationObserver: class {
+      constructor(cb) { this.cb = cb; observers.push(this); }
+      observe() {}
+    },
+  });
+  assert.ok(observers.length >= 1, "hud-inputs watches race and pause mutations");
+  dom.document.body.classList.add("desktop");
+  dom.document.getElementById("pausemenu").hidden = true;
+  assert.equal(timers.size, 0, "no idle timer before the race");
+  dom.document.body.classList.add("in-race");
+  fireObservers();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), false);
+  const entered = [...timers.values()][0];
+  assert.equal(entered.ms, 2500, "race entry starts the idle timer without a pointermove");
+  entered.fn();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), true, "keyboard-only idle hides");
+  dom.document.getElementById("pausemenu").hidden = false;
+  fireObservers();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), false, "pause restores");
+  assert.equal(timers.size, 0);
+  dom.document.getElementById("pausemenu").hidden = true;
+  fireObservers();
+  const resumed = [...timers.values()][0];
+  assert.equal(resumed.ms, 2500, "Escape resume starts the idle timer without a pointermove");
+  resumed.fn();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), true, "idle hides again after resume");
+});
+
+test("race idle cursor arms when the loading plate lowers after race entry (#14958)", () => {
+  const observers = [];
+  const timers = new Map();
+  let next = 1;
+  const win = {
+    devicePixelRatio: 2, innerWidth: 1728, innerHeight: 1117,
+    matchMedia: () => ({ matches: false }),
+    addEventListener() {},
+    setTimeout(fn, ms) {
+      const id = next++;
+      timers.set(id, { fn: () => { timers.delete(id); fn(); }, ms });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  const fireFor = (node) => {
+    for (const o of observers) if (o.targets.includes(node)) o.cb();
+  };
+  const dom = makeDom();
+  const loading = dom.document.getElementById("loading");
+  loading.hidden = false;
+  load({
+    document: dom.document, window: win,
+    setTimeout: win.setTimeout, clearTimeout: win.clearTimeout,
+    UiLayers: { anyOpen: () => loading.hidden === false, LAYER_IDS: ["loading", "pausemenu"] },
+    MutationObserver: class {
+      constructor(cb) { this.cb = cb; this.targets = []; observers.push(this); }
+      observe(target) { this.targets.push(target); }
+    },
+  });
+  assert.ok(observers.some((o) => o.targets.includes(loading)), "hud-inputs watches the loading plate hidden through UiLayers.LAYER_IDS");
+  dom.document.body.classList.add("desktop");
+  dom.document.getElementById("pausemenu").hidden = true;
+  assert.equal(timers.size, 0, "no idle timer before the race");
+  dom.document.body.classList.add("in-race");
+  fireFor(dom.document.body);
+  assert.equal(timers.size, 0, "loading plate keeps the idle timer from starting");
+  loading.hidden = true;
+  fireFor(loading);
+  const entered = [...timers.values()][0];
+  assert.equal(entered.ms, 2500, "lowering the loading plate starts the idle timer without a pointermove");
+  entered.fn();
+  assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), true, "keyboard-only idle hides after lights-out");
 });
