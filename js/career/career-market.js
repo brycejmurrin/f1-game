@@ -129,14 +129,15 @@ function create(ctx) {
   // Same outperform gate and poach draw as rolloverHire().
   function myteamRumours() {
     const career = C();
-    const hire = career.roster && career.roster[0];
+    const hire = career.roster?.[0];
+    if (!hire) return [{ kind: "quiet", teamId: null, text: "Your second seat is empty." }];
     const team = ctx.teamOf(career.team);
     const stand = ctx.driverStandings();
     const row = stand.find((r) => r.id === ctx.seasonDriverId(career.team, 1));
     const pos = row ? row.pos : stand.length;
-    const watched = !!(hire && pos < (team ? ctx.tierFinish(team) : 12) - 4);
+    const watched = pos < (team ? ctx.tierFinish(team) : 12) - 4;
     const poach = ctx.rnd(career.year, "hire", "poach") < 0.35;
-    const name = hire ? hire.name : "Your driver";
+    const name = hire.name;
     return [{ kind: watched && poach ? "poach" : watched ? "watch" : "quiet", teamId: null,
       text: watched && poach ? name + " is being watched by the rest of the grid."
         : watched ? "Paddock talk around " + name + ", nothing firm yet."
