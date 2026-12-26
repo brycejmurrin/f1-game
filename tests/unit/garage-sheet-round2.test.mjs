@@ -62,6 +62,7 @@ function harness({ menus = { teamSwatch: () => makeDom().document.createElement(
     inCareer: () => career, owned: () => owned, budget: () => 4000, data: () => ({ money: 9999, tdev: { [teamId]: tdev } }),
     research: () => true, researchCost: () => 10,
     teamStats: (t) => { if (!tdev) return t.stats; const o = {}; for (const k in t.stats) o[k] = t.stats[k] + tdev; return o; },
+    gridDrivers: (t) => t && t.drivers,
   };
   let team = sb.Teams.LIST.find((t) => t.id === teamId);
   if (tweakTeam) { team = tweakTeam(team); sb.Teams.LIST.push(team); }
@@ -258,16 +259,18 @@ test("refusing to move selection off a deleted livery preserves the fitted row a
   assert.deepEqual(Array.from(g.getCustomLiveries("mercedes"), row => row.id), [f.old.id]);
 });
 
-test("fitting an existing paint after a storage refusal keeps the current selection until retry", () => {
+test("fitting an existing paint after a storage refusal keeps the session selection until disk accepts (#14983)", () => {
   const f = paintFixture(), other = { ...f.old, id: "custom_other", name: "Alternate" };
   f.storage.setItem(f.rows, JSON.stringify([f.old, other]));
   const { h, pane } = f.open();
   const row = () => pane.querySelectorAll(".cs-liv").find(b => b.dataset.csLivery === other.id);
   f.storage.refuse = key => key === f.fit; row().onclick();
-  assert.equal(h.G.getLiveryId("mercedes"), f.old.id);
-  assert.equal(f.open().h.G.getLiveryId("mercedes"), f.old.id);
-  assert.ok(pane.querySelectorAll('[role="status"]').some(el => /Could not fit/.test(el.textContent)));
-  f.storage.refuse = () => false; row().onclick();
+  assert.equal(h.G.getLiveryId("mercedes"), other.id, "the pick stays fitted for this session");
+  assert.equal(f.open().h.G.getLiveryId("mercedes"), f.old.id, "reload still reads what was on disk");
+  assert.ok(!pane.querySelectorAll('[role="status"]').some(el => /Could not fit/.test(el.textContent)));
+  f.storage.refuse = () => false;
+  const retry = f.open();
+  retry.pane.querySelectorAll(".cs-liv").find((b) => b.dataset.csLivery === other.id).onclick();
   assert.equal(f.open().h.G.getLiveryId("mercedes"), other.id);
 });
 
@@ -672,4 +675,25 @@ test("the sheet shows the picked class's PARTS tab and liveries only where that 
   on = true; h.ui.buildSetup();
   assert.ok(tab("model"), "free play again: the F2 PARTS tab is back");
   assert.equal(livery(), "CUSTOM");
+});
+
+test("#14942 MY TEAM garage DRIVER chips come from Career.gridDrivers and carry the player's number", () => {
+  const h = harness({
+    career: true, tab: "team", team: "mercedes",
+    tweakTeam: (t) => ({ ...t, id: "custom", name: "My Team", short: "YOU",
+      drivers: [{ name: "Your Name", code: "YOU", num: 99 }] }),
+  });
+  h.G.state = "menu";
+  h.G.driverIdx = 0;
+  h.sb.Career.data = () => ({ money: 9999, tdev: {}, flavour: "myteam", team: "custom",
+    driver: { name: "Ada Lovelace", code: "ADA", num: 44 } });
+  h.sb.Career.gridDrivers = () => [
+    { name: "Ada Lovelace", code: "ADA", num: 44 },
+    { name: "Kai Lindqvist", code: "LNQ", num: 34 },
+  ];
+  h.ui.buildSetup();
+  const chips = h.dom.byId("cs-driver").querySelectorAll("button");
+  assert.equal(chips.length, 2, "the hired driver gets a chip");
+  assert.equal(chips[0].textContent, "YOU (car 44 seat)");
+  assert.equal(chips[1].textContent, "#34 Kai Lindqvist");
 });

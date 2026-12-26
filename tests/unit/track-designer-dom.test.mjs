@@ -1391,6 +1391,16 @@ test("the canvas's press-and-hold row: DELETE · START HERE · CLOSE act on that
   assert.deepEqual([row.style.left, row.style.bottom], ["10px", "10px"], "opens away from the bottom edge");
   chipsIn(row, "START HERE")[0].click();
   assert.deepEqual(plain(b.D.state().design.pts[0]), before[4], "START HERE on that point");
+  b.ctx.CssZoom = { of: () => 1.15 };
+  const mapCanvas = b.root.querySelector("canvas");
+  Object.defineProperty(mapCanvas, "offsetTop", { value: 46, configurable: true });
+  Object.defineProperty(stage, "clientHeight", { value: 500, configurable: true });
+  hooks.onContext(5, { x: 600, y: 50 });
+  assert.deepEqual(
+    [row.style.right, row.style.top, row.style.left, row.style.bottom],
+    ["118px", "89px", "", ""],
+    "at UI zoom 1.15 and below the toolbar the menu sits in stage-local CSS px",
+  );
   hooks.onContext(0, { x: 100, y: 100 });
   assert.equal(chipsIn(row, "START HERE")[0].disabled, true, "the start itself cannot be the new start");
   chipsIn(row, "CLOSE")[0].click();

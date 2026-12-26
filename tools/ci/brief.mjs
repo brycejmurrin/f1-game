@@ -165,7 +165,7 @@ import { sessionOwner } from "./lib/write-guard.mjs";
 import { closingIssues, getAll } from "./lib/gh-rows.mjs";
 import { claimState } from "./open-pr.mjs";
 import { fetchPr } from "./ci-watch.mjs";
-import { prRow, fetchSentinel } from "./pr-line.mjs";
+import { prRow, fetchSentinel, readerAccount } from "./pr-line.mjs";
 import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, pickAccount, accountKeys, parseOrchestratorBlocks, reapActs, reapStop, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed, isArchived, STALE_BLOCK_HOURS, blockAgeHours } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
@@ -1935,7 +1935,9 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const out = flag(rest, "--out") || HANDOVER_FILE;
     const poll = flag(rest, "--poll-only");
     if (poll != null && !/^#?\d{1,7}(,#?\d{1,7})*$/.test(poll)) { log(`handover: --poll-only takes PR numbers, comma-separated\n${USAGE}`); return 2; }
-    const got = fetchSentinel((p) => api(p));
+    let account;
+    try { account = readerAccount(flag(rest, "--account") || "", env); } catch (e) { log(`${e.message}\n${USAGE}`); return 2; }
+    const got = fetchSentinel((p) => api(p), { account });
     if (got.error) { log(`= brief handover cannot-judge — ${got.error}`); return 3; }
     const h = handoverList(got.sentinel, poll ? poll.split(",") : []);
     write(out, h.text);

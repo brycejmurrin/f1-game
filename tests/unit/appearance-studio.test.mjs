@@ -420,6 +420,12 @@ test("Scene events and independent background motion respect OS reduce and unsub
   assert.equal(studio.effectiveSceneMotion(), "still"); assert.equal(changes.length, 1); stop(); studio.setScene("studio", "still"); assert.equal(changes.length, 1);
 });
 
+test("Home scene motion follows TitleFx OFF over an OS reduce preference (#15029)", () => {
+  const { studio } = load({}, true, true, undefined, { TitleFx: { mode: () => "on", apply() {}, wireRows() {} } });
+  studio.setScene("night", "ambient");
+  assert.equal(studio.effectiveSceneMotion(), "ambient");
+});
+
 test("Apply calls the live owner hook with sanitized snapshots", () => {
   const { studio, owners } = load(); const received = []; studio.attach({ applyVisuals: (v) => received.push(plain(v)) }); studio.applyPreset("paddock");
   assert.equal(received.at(-1).menuAccent, "team"); assert.equal(received.at(-1).homeScene, "garage"); assert.ok(owners.length);
@@ -1167,6 +1173,20 @@ test("Screen to arrange select (#appearance-arrange-screen) is themed, not a UA 
   assert.ok(!rule.decls.has("background"), "no shorthand here: it would wipe the caret or fight the shared look");
   assert.ok(own > shared, "the caret longhands follow the shared background shorthand at equal specificity, so they survive");
   assert.equal(rule.decls.get("background-image")?.split("currentColor").length, 3, "a caret replaces the dropped native arrow");
+});
+
+test("#15166 global reset keeps newer titleLayout and hudLayout blobs and tells the player", () => {
+  const titleLayout = { v: 3, wide: { btns: { x: 50 } }, tall: { btns: { x: 12 } } };
+  const hudLayout = { v: 5, standard: { helmet: { tower: { x: 1, y: 2, s: 80 } } }, extra: { from: "future" } };
+  const dom = makeDom(), panel = dom.byId("pm-panel-appearance");
+  panel.prepend = (node) => panel.insertBefore(node, panel.firstChild);
+  const descendants = (node) => [node, ...node.children.flatMap(descendants)];
+  const { studio, values } = load({ titleLayout, hudLayout }, true, false, dom.document);
+  studio.reset("global");
+  assert.deepEqual(plain(values.titleLayout), titleLayout);
+  assert.deepEqual(plain(values.hudLayout), hudLayout);
+  const status = descendants(dom.byId("appearance-studio")).find((node) => node.dataset.as === "status");
+  assert.match(status.textContent, /newer version are kept/i);
 });
 
 test("#11332 a snapshot round trip keeps a \"4\" HUD layout as v4 and a newer one unchanged", () => {

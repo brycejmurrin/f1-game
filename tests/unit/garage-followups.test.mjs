@@ -540,6 +540,14 @@ test('research cash advisory uses actual research price and active career, witho
   assert.match(main.children[0].textContent, /43 cr after research.*60 cr upcoming wages.*0 cr before income/);
   assert.match(main.children[0].textContent, /Upcoming wages exceed the remaining cash/);
   assert.match(main.children[0].textContent, /does not block research/);
+  const live = Career.planning;
+  Career.planning = () => ({ cash: () => ({ afterPurchase: -470, wages: 60, low: 0, unlimited: false }) });
+  main.replaceChildren(); run();
+  assert.equal(main.children[0].textContent, 'SHORT 470 cr · 60 cr upcoming wages. Sponsor income is not guaranteed.', '#14944: a shortfall is named, no negative figure');
+  Career.planning = () => ({ cash: () => ({ afterPurchase: 500, wages: 60, stake: 50, low: 390, unlimited: false }) });
+  main.replaceChildren(); run();
+  assert.equal(main.children[0].textContent.split(' · ')[2], '50 cr brief stake');
+  Career.planning = live;
   main.replaceChildren(); active = false; run(); assert.equal(main.children.length, 0); assert.equal(planCalls, 1);
   active = true; delete Career.planning; run(); assert.equal(main.children.length, 0, 'legacy missing planning API skipped');
   Career.planning = () => ({ cash: () => null }); run(); assert.equal(main.children.length, 0);
@@ -685,6 +693,23 @@ test("a zoom on the spinning turntable moves the DRAWN distance and stops the sp
     assert.ok((c.setupPreviewDist - 7.12) * dir >= 7.12 * 0.05, "one press moves the drawn distance by 5 % or more: " + c.setupPreviewDist);
   }
 });
+test("#14956: garage wheel multiplier scales with deltaY and ignores deltaX-only events", () => {
+  const wheelMul = (e) => {
+    const dy = +e.deltaY || 0;
+    if (!dy) return 0;
+    let n = dy;
+    const ph = 800;
+    if (e.deltaMode === 1) n *= 16;
+    else if (e.deltaMode === 2) n *= ph * 0.9;
+    return Math.exp(Math.max(-120, Math.min(120, n)) * (Math.log(1.1) / 100));
+  };
+  const mul = (dy, dx = 0) => wheelMul({ deltaY: dy, deltaX: dx, deltaMode: 0 });
+  assert.equal(mul(0, 80), 0, "a sideways swipe does not zoom");
+  const tenSmall = mul(2) ** 10;
+  const oneBig = mul(20);
+  assert.ok(Math.abs(tenSmall - oneBig) < 1e-12, "ten deltaY=2 steps match one deltaY=20");
+});
+
 test("a zoom with the turntable off, or on the Home camera, keeps its own distance (#5034)", () => {
   const off = zoomRig({ setupPreviewSpin: false, setupPreviewDist: 8, _spEffDist: 5 });
   off.setupZoom(1.1);

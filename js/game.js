@@ -150,7 +150,7 @@ const { store, ttBoard, hexToRgb, rgbToHex, seasonDriverId } = GameStore;
 
 const { DEFAULT_CUSTOM, TIER_V } = Teams;   // the custom-team seed + the tier pace ladder (js/data/teams.js)
 const FLAG = RaceControl.LEVEL;   // flag levels by name (#7930 m5); RaceControl is a HARD_EDGES pair ahead of game.js
-let teamIdx = store.get("team", 2);          // default McLaren
+let teamIdx = store.get("team", 2), careerSeat = false;   // default McLaren; careerSeat: the seat is the career contract (selectCareer), not the stored pick
 let driverIdx = store.get("driver", 0);
 function storedTrackIndex() {
   const id = store.get("trackId", null);
@@ -190,7 +190,7 @@ function clampDriverIdx() {
 function restoreFreePlaySelection() {
   trackIdx = idxOr(storedTrackIndex(), Tracks.LIST.length, 0);
   teamIdx = idxOr(store.get("team", 2), Teams.LIST.length, 2);
-  driverIdx = store.get("driver", 0);
+  driverIdx = store.get("driver", 0); careerSeat = false;
   clampDriverIdx();
 }
 // The fallback below decides nothing: store.get's _def() answers a key listed
@@ -705,7 +705,7 @@ const postLim = { r: 0, l: 0, minOut: 0, side: 0 };   // Tracks.postLimits' reus
 // …or all but stopped on the track (a first-lap jam: passing a car at walking
 // pace is passing a car with an obvious problem).
 const stricken = (o) => incidentSim.owns(o) || (o.rescueT || 0) > 0.25 || (!!o.offroad && (o.offT || 0) > 0.5)
-  || (!(o.pitState && o.pitState !== "none") && (o.speed || 0) < vTop() * 0.05);
+  || (raceCtl?.level !== FLAG.RED && !(o.pitState && o.pitState !== "none") && (o.speed || 0) < vTop() * 0.05);
 const cautionFair = (o) => SportingRegs.exempt(o) || stricken(o);   // a car it is legal to pass under a caution
 // LOCAL YELLOW (#10300 A5; with o null it also tells the player's yellowWatch it is in the sector): no AI pass, attack or Overtake in the yellow sector but on a cautionFair car;
 // a sector < 0 holds everywhere.
@@ -764,8 +764,8 @@ function syncRedOrder() {
 }
 function updateCaution(dt) {
   raceCtl.update(dt); syncRedOrder();
-  if (state !== "race" || !player || player.retired || isPractice() || isQuali() || realRace.owns(player)) return;
-  yellowPassCall(yellowWatch.tick(player, ranked, aiYellowHold(player, null), dt));
+  if (state !== "race" || !player || isPractice() || isQuali() || realRace.owns(player)) return;
+  yellowPassCall(yellowWatch.tick(player, ranked, player.retired ? false : aiYellowHold(player, null), dt, raceCtl.level));
 }
 function applyCaution(d) { const applied = raceCtl.apply(d); if (applied) syncRedOrder(); return applied; }
 function cautionInfo() { const i = raceCtl.info(), w = scWatch.info(), y = yellowWatch.info(), u = w.owed > 0 ? w : y; i.owed = u.owed; i.owedT = u.t; i.owedCode = u.code; return i; }   // + the give-back window (hud.js flag chip; a local yellow uses the same chip)
@@ -2661,7 +2661,7 @@ async function startRaceBody() {
     // DIVIDES it, and only on the sprint leg of a sprint weekend.
     lapsTarget = SeasonCal.lapsFor(raceLaps, season);
   }
-  applyRaceSettings(); lapRec.finalLap = 0;   // finalLap(): once per race
+  frame.snowNew = 1; applyRaceSettings(); lapRec.finalLap = 0;   // finalLap(): once per race; snowNew: js/fx/snow.js starts the snow visuals over
   rlap("settings");
   // "rain" = storm; "wet" = the DRIZZLE tier — initRainDrops seeds sparse/short/slow
   // streaks per the drizzle* TUNE_DEFS. Gating this on isRaining() made the whole
@@ -3076,6 +3076,17 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // quali's qualiTrack + qualiMode stamps refuse it on another circuit or mode.
   dbgCam = null;
   buildResults(order, { sprint: wasSprint, duel: duelOn() });   // endRace's own read: lastLeg() is stale after a season save conflict
+  // Lossy standalone seasons refuse SeasonCal.save before store.write, so the
+  // NOT SAVING banner never fires. Name the session-only result on the sheet.
+  if (isChampionship() && !isCareer() && SeasonCal.saveStatus().reason === "unknown circuit") {
+    announce("SESSION ONLY — THIS RESULT HAS NOT BEEN SAVED", 4, "info");
+    if (els.resultsTable) {
+      const unsaved = document.createElement("div");
+      unsaved.id = "res-settle-unsaved";
+      unsaved.textContent = "SESSION ONLY — this result has not been saved to this device.";
+      els.resultsTable.appendChild(unsaved);
+    }
+  }
   if (!quitting && !isPractice()) garageBuild.grid?.finish(order, track.def);
   if (!quitting && !RaceCeremony.afterClassify(G, order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() })) resultsCam.onFlag();
   setupCam.noteResult(order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() });   // AFTER THE RACE: the next garage visit brings the car home
@@ -3782,7 +3793,7 @@ function afterGarageOut(n, key, go, prepared, live, stage) {
   studioClose(n);
   if (n !== _introRun) return;
   if (!prepared || !live()) {
-    Log.warn("game", "intro released without a garage-out", { stage: stage || "", prepared, state, keyMoved: key !== menuKey(trackIdx), track: !!track }); loadingScreen.stop();   // START comes back silently otherwise (#3591)
+    Log.warn("game", "intro released without a garage-out", { stage, prepared, state, keyMoved: key !== menuKey(trackIdx), track: !!track }); loadingScreen.stop();   // START comes back silently otherwise (#3591)
     if (!prepared && live()) announce("PREPARATION FAILED — please retry", 5, "info");
     titleIfBare(); return;
   }
@@ -4062,7 +4073,7 @@ function startRaceFromSheet() {
   } catch (e) { Log.warn("game", "pre-race screen failed — starting straight away", e); cancelIntro(); loadingScreen.stop(); return startRaceCovered(); }
 }
 // An intro abandoned in the menu (its request went stale) must not leave a bare page: raceIntro hid the title.
-function titleIfBare() { sheetRelease(false); if (state === "menu" && els.overlay.hidden && ![...document.querySelectorAll(".screen")].some((el) => !el.hidden)) Screens.go("overlay"); }
+function titleIfBare() { sheetRelease(false); if (state === "menu" && els.overlay.hidden && document.querySelectorAll(".screen:not([hidden])").length < 1) realRace.stop(), Screens.go("overlay"); }   // stop: no quit follows, so a staged real race or THIS WEEKEND event gives the settings back here
 // START RACE / PRACTICE START FROM RACE SETTINGS (_introSheet). The sheet stays up
 // with PREPARING… while a warm compiles or the first garage frame presents — then
 // studioShown hides it for the drive-out. The race card arrives with the flyby,
@@ -4213,7 +4224,7 @@ const _dlApi = { id: null, total: 0, track: null, sample: null, curvature: null,
 function drivingLineApi(trk) {
   const drive = player?.tyreBaseMods?.drive || null;   // F2 / F3 / GT: their own grip, wing and brakes, as in the force model
   const wet = Math.round(trackWetness() * 20) / 20;   // 0.05 steps: rebuild on a step or tread, never every frame
-  const grip = TyreModel.weatherGrip(TyreModel.treadOf(player, raceWeather, wet), wet);
+  const grip = TyreModel.weatherGrip(TyreModel.treadOf(player, raceWeather, wet), wet, raceWeather);
   if (_dlApi.track !== trk || _dlApi.vTop !== vTop() || _dlApi.drive !== drive || _dlApi.grip !== grip) {
     _dlApi.id = trk.def.id; _dlApi.total = trk.total; _dlApi.track = trk;
     _dlApi.sample = (s, out) => Tracks.sample(trk, s, out);
@@ -4836,7 +4847,7 @@ function driveAudio() {   // the player's car and the field around it: the race 
     _engArg.slip = player.slipFactor ?? 1; _engArg.ax = player.axEstSm ?? 0; _engArg.axStd = aStd(_engArg.ax);   // braking stays absolute; the pull rides driveTune.PACE
     _engArg.onKerb = !!player.onKerb; _engArg.wet = isWetAt(player); _engArg.tow = player.towing || 0;
     // ERS state for the deploy whine: continuous, charge-scaled, part-flavoured.
-    _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1; _engArg.ersDeploy = player.ersDeploy ?? 0.5;
+    _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1; _engArg.otOn = player.otT > 0; _engArg.ersDeploy = player.ersDeploy ?? 0.5;
     _engArg.throttle = player.throttleDemand ?? 0; _engArg.brake = player.brakeDemand ?? 0;
     _engArg.powertrain = player.tyreBaseMods?.drive; _engArg.spool = player.turboSpool || 0;
     _engArg.regen = player.ersRegen ?? 0.5; _engArg.manual = gearsManual();
@@ -5269,9 +5280,10 @@ function updateCar(c, dt, ranked) {
   // BEFORE vmax is consumed by the gearbox and the speed integration, so the
   // low-drag top speed applies on the same frame the flap opens.
   //
-  // Note the AI needs no separate "close before the corner" rule: its braking
-  // scan looks 1.7 s ahead and the arming scan looks 3 s ahead, so the mode has
-  // already un-armed by the time the AI decides to brake for a corner.
+  // Note the AI needs no separate "close before the corner" rule: braking shuts
+  // the flaps (`xArmed` requires `!braking`), and arming is in-zone plus speed
+  // only — no look-ahead scan — so X-mode has already un-armed by the time the
+  // AI decides to brake for a corner.
   // `!pitHeld`: no flaps in the lane. X_MIN_SPEED (25 vStd) already blocked
   // most of this by accident, the limit being 22.2 vStd at every pace; what
   // this closes is the bleed past the entry line, where a driver who merely
@@ -5388,7 +5400,7 @@ function updateCar(c, dt, ranked) {
   // WallClamp (js/physics/wall-clamp.js): barrier / pit / gantry hard clamp +
   // human slide-along scrub + conditional road→world writeback when xPinned.
   // Collide keeps the post-contact soft clamp; peers editing walls own this file.
-  _wallCtx.track = track; _wallCtx.dt = dt; _wallCtx.steer = steer; _wallCtx.soundOn = sfxOn();
+  _wallCtx.track = track; _wallCtx.dt = dt; _wallCtx.steer = steer; _wallCtx.soundOn = sfxOn(); _wallCtx.paused = paused;
   WallClamp.apply(c, _wallCtx);
   Damage.observe(c, dt, vT);   // damage record (js/race/damage.js); read by the HUD and opt-in DamageHandling
   c.brakeDemand = braking ? brakeLvl : 0; c.throttleDemand = onThrottle && !braking ? throttleLvl : 0; c.steerCommand = steer;
@@ -7188,6 +7200,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     const rainTarget = Math.min(1, rainfall);   // cloud intensity, independent of surface water
     const cur = frame.rain || 0;
     frame.rain = cur + (rainTarget - cur) * Math.min(1, dt * 0.8);
+    if (typeof Snow < "u") Snow.frame(dt, raceWeather, isWetRoad(), frame);   // SNOW visuals (js/fx/snow.js, lazy; #15114): writes frame.snow and frame.snowCover, and no falling water (frame.rain 0) while it snows
   }
   // Moon: use the value set by applyRaceSettings; pass through for default
   // night tracks that didn't go through the explicit raceTimeOfDay branch.
@@ -8397,7 +8410,7 @@ function render(dt) {
   // Only falling water is blocked by the tunnel. Wet tyres still throw spray
   // and the droplets already on this lens continue to run off under cover.
   const rainField = Particles.rainActive();
-  const rainfall = rainField ? wxArc.viewRainfall() : 0;
+  const rainfall = rainField ? frame.snow || wxArc.viewRainfall() : 0;   // snow: the flake field's density
   const underCover = (rainfall > 0 || frame.rain > 0) && wxArc.sheltered(camEye);
   if (wxArc.arc && wxArc.arc.cell && GfxQuality.feature("rainCurtains")) Particles.rainCurtain(track, wxArc, camEye, frame.fogColor);
   // fxDt like Particles.update: a held pause (tuner, photo, settings) freezes the streaks and skips the re-upload;
@@ -8883,22 +8896,22 @@ platformSession.wireFirstGesture();
 
 const { openTimeTrial, consumeGhostHash, openCareer, openCareerSlots, refreshCareerButton } = TitleFlow.create(G, {
   vt, restoreFreePlaySelection, careerUi, ensureNet,
-  refreshTitle: () => { seasonUi.refreshTitle(); titleMenu.refresh(); },
+  refreshTitle: () => {
+    // Every way out of a career (#cr-back, the quit tail) repaints here: the stored seat returns before GARAGE or the DAILY reads it (#14960). Not mid-session: a pre-season test runs in "gp".
+    if (careerSeat && flow !== "career" && state === "menu") { const at = trackIdx; restoreFreePlaySelection(); trackIdx = at; }
+    seasonUi.refreshTitle(); titleMenu.refresh();
+  },
   selectCareer: () => {
-  const c = Career.data() || Career.load();
-  if (c) {
-    season = c.season;               // the SAME object — see endRace()
-    trackIdx = Career.trackIndex();
-    // Point the shared car UI at the contract without overwriting GP preferences.
-    const ti = Teams.LIST.findIndex((t) => t.id === c.team);
-    if (ti >= 0) teamIdx = ti;
-    driverIdx = c.seat; clampDriverIdx();   // a hand-edited or imported save can carry any seat
+    const c = Career.data() || Career.load();
+    if (!c) return;
+    season = c.season; trackIdx = Career.trackIndex();   // season: the SAME object — see endRace()
+    const ti = Teams.LIST.findIndex((t) => t.id === c.team); if (ti >= 0) teamIdx = ti;   // the shared car UI shows the contract; GP preferences stay stored
+    driverIdx = c.seat; careerSeat = true; clampDriverIdx();   // a hand-edited or imported save can carry any seat
     recomputePlayerMods();
-  }
   },
 });
 if (typeof MenuQuitTail !== "undefined" && MenuQuitTail.wire) {
-  MenuQuitTail.wire({ mirrorPass, stormFx, flybyPanel, quali, qualiNet, netLobby, Particles, Droplets, GameAudio, SeasonCal, CustomTracks, IncidentSim, DebrisWorld, closeLightTuner, closeCamTuner, exitPhotoMode, consumeGhostHash, ensureNet, refreshCareerButton, setFlow, tyres, $, get soundOn() { return soundOn; }, set session(v) { session = v; }, get session() { return session; }, practiceMode, get raceTyreWear() { return raceTyreWear; }, get season() { return season; }, set season(v) { season = v; } });
+  MenuQuitTail.wire({ mirrorPass, stormFx, netLobby, SeasonCal, CustomTracks, IncidentSim, DebrisWorld, ensureNet, refreshCareerButton, setFlow, tyres, set session(v) { session = v; }, get raceTyreWear() { return raceTyreWear; }, set season(v) { season = v; } });
 }
 $("mb-standings").onclick = () => { buildStandings(); $("standings").hidden = false; if (soundOn) GameAudio.uiSelect(); };
 $("standings-close").onclick = () => { $("standings").hidden = true; };

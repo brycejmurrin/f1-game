@@ -1624,6 +1624,33 @@ test("watchLine is the one WATCH #<pr> <head7> line", () => {
   assert.equal(watchLine({ ...WPR, draft: true, labels: [] }), "WATCH #9600 0123456 draft mergeable=clean labels=-");
 });
 
+// #15059 row 2 + handover (comment 8075067291): fetchSentinel is scoped to the caller's account.
+test("#15059 handover takes this account's ```sentinel block, not the other account's newer one", () => {
+  const fence = (session, account, at, watch) => `\`\`\`sentinel\nsession: ${session}\n${account ? `account: ${account}\n` : ""}at: ${at}\nwatch: ${watch}\n\`\`\``;
+  const comments = [
+    { user: { login: "brycejmurrin" }, body: fence("session_Mine", "fullaccess-h", "2026-12-25T10:00Z", "#11@aaaaaaaa") },
+    { user: { login: "brycejmurrin" }, body: fence("session_Theirs", "w-i", "2026-12-25T11:00Z", "#22@bbbbbbbb") },
+  ];
+  const api = (p) => (p === "issues/1780" ? { json: { comments: 2 } } : { json: comments });
+  const writes = {}, out = [];
+  const code = main(["handover", "--account", "fullaccess-h"], { api, log: (x) => out.push(x), write: (f, t) => { writes[f] = t; }, env: {} });
+  assert.equal(code, 0, out.join("\n"));
+  assert.equal(writes["scratch/sentinel/handover.txt"], "#11 aaaaaaaa\n");
+  assert.equal(out[0].includes("session_Mine"), true);
+  const viaEnv = {}, envOut = [];
+  assert.equal(main(["handover"], { api, log: (x) => envOut.push(x), write: (f, t) => { viaEnv[f] = t; }, env: { APEX_ACCOUNT: "fullaccess-h" } }), 0);
+  assert.equal(viaEnv["scratch/sentinel/handover.txt"], "#11 aaaaaaaa\n");
+  const legacy = [
+    { user: { login: "brycejmurrin" }, body: fence("session_Mine", "fullaccess-h", "2026-12-25T10:00Z", "#11@aaaaaaaa") },
+    { user: { login: "brycejmurrin" }, body: fence("session_Legacy", "", "2026-12-25T12:00Z", "#33@cccccccc") },
+    { user: { login: "brycejmurrin" }, body: fence("session_Theirs", "w-i", "2026-12-25T13:00Z", "#22@bbbbbbbb") },
+  ];
+  const apiL = (p) => (p === "issues/1780" ? { json: { comments: 3 } } : { json: legacy });
+  const leg = {};
+  assert.equal(main(["handover", "--account", "fullaccess-h"], { api: apiL, log: () => {}, write: (f, t) => { leg[f] = t; }, env: {} }), 0);
+  assert.equal(leg["scratch/sentinel/handover.txt"], "#33 cccccccc\n", "a block with no account: still counts");
+});
+
 test("watch <pr> reads one pull; an unreadable PR is exit 3", () => {
   const out = [], seen = [];
   const api = (p) => { seen.push(p); return { json: WPR }; };

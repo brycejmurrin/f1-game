@@ -9,8 +9,9 @@ const VisualShiftCues = (function () {
   const SIDES = ["left", "right", "top", "bottom"];
   const REDUCE_MQ = "(prefers-reduced-motion: reduce)";
 
-  function motionReduced(m = typeof window !== "undefined" && window.matchMedia ? window.matchMedia(REDUCE_MQ) : null) {
-    if (typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function" && TitleFx.mode() === "reduce") return true;
+  function motionReduced() {
+    if (typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function") return TitleFx.mode() === "reduce";
+    const m = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
     if (m && m.matches) return true;
     const root = typeof document !== "undefined" ? document.documentElement : null;
     return !!(root && root.dataset.motion === "reduce");
@@ -89,7 +90,7 @@ const VisualShiftCues = (function () {
   }
 
   function syncReduced() {
-    const r = motionReduced(mql);
+    const r = motionReduced();
     if (r === reduced) return;
     reduced = r;
     painted = {};

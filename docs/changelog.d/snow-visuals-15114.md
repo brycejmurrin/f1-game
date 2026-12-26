@@ -1,0 +1,1 @@
+New: Snow visuals on TLX and GLX: falling flakes, white ground cover that builds over time with a darker driven band on the road, and a pale overcast snow sky (#15114). Shown once the snow weather lands; `__apex.snowFx(1)` previews it.

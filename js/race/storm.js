@@ -34,7 +34,7 @@ const Storm = (function () {
 
   const is = (w) => w === "storm";
   const rainK = (w) => (w === "storm" ? RAIN_K : RAIN_1);
-  const sprayK = (w) => (w === "storm" ? SPRAY_STORM : w === "rain" ? 1 : 0.6);
+  const sprayK = (w) => (w === "storm" ? SPRAY_STORM : w === "rain" || w === "snow" ? 1 : 0.6);
 
   // 32-bit integer hash → [0, 1). The input mix is this schedule's own (so a
   // storm and the wind do not share draws); the finaliser is Hash32.mix.

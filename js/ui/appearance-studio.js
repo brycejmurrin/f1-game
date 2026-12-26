@@ -86,10 +86,13 @@ const AppearanceStudio = (function () {
     return { mode: ENUMS.homeScene.includes(mode) ? mode : DEFAULTS.homeScene, motion: motion === "ambient" ? "ambient" : "still" };
   }
   function homeCamera() { const value = store().get("homeCamera", "side"); return ENUMS.homeCamera.includes(value) ? value : "side"; }
+  function motionReduced() {
+    return typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function" ? TitleFx.mode() === "reduce" : !!(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      || (typeof document !== "undefined" && !!document.documentElement && document.documentElement.dataset.motion === "reduce");
+  }
   function effectiveSceneMotion() {
     const s = scene();
-    const os = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    return s.motion === "ambient" && !os && (typeof TitleFx === "undefined" || TitleFx.mode() !== "reduce") ? "ambient" : "still";
+    return s.motion === "ambient" && !motionReduced() ? "ambient" : "still";
   }
   function normalizeProfiles(raw) {
     if (!Array.isArray(raw)) return [];

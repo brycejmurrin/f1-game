@@ -403,6 +403,20 @@ function musicLibraryFixture({ failReads = 0, failWrites = 0, deferWrites = fals
             if (deferWrites) pending.push(finish); else queueMicrotask(finish);
             return result;
           },
+          delete(id) {
+            const result = {};
+            queueMicrotask(() => {
+              const i = rows.findIndex((r) => r.id === id);
+              if (i >= 0) rows.splice(i, 1);
+              result.onsuccess(); transaction.oncomplete();
+            });
+            return result;
+          },
+          clear() {
+            const result = {};
+            queueMicrotask(() => { rows.length = 0; result.onsuccess(); transaction.oncomplete(); });
+            return result;
+          },
         });
         assert.ok(mode === "readonly" || mode === "readwrite");
         return transaction;
@@ -411,7 +425,11 @@ function musicLibraryFixture({ failReads = 0, failWrites = 0, deferWrites = fals
       queueMicrotask(() => { request.result = db; request.onsuccess(); });
       return request;
     } },
-    GameAudio: { addTracks(entries) { for (const entry of entries) playlist.set(entry.id, entry); }, tracks: () => [...playlist.values()] },
+    GameAudio: {
+      addTracks(entries) { for (const entry of entries) if (!playlist.has(entry.id)) playlist.set(entry.id, entry); },
+      removeTrack(id) { playlist.delete(id); },
+      tracks: () => [...playlist.values()],
+    },
     URL: { createObjectURL: () => `blob:music-${++urlCount}`, revokeObjectURL: (url) => revoked.push(url) },
     setTimeout, clearTimeout,
   });
@@ -420,7 +438,8 @@ function musicLibraryFixture({ failReads = 0, failWrites = 0, deferWrites = fals
   seedLog(context);
   vm.runInContext(musicSource, context);
   return { lib: context.MusicLib, rows, connections, pending, playlist, revoked, reads: () => reads, urls: () => urlCount,
-    loseWrite(bubbles = false) { loseWrites = 1; requestError = bubbles; }, down(on) { down = on; } };
+    loseWrite(bubbles = false) { loseWrites = 1; requestError = bubbles; }, down(on) { down = on; },
+    wipe() { rows.length = 0; nextId = 1; } };
 }
 
 test("music imports serialize across calls until their transactions commit", async () => {
@@ -501,6 +520,27 @@ test("music library says why an upload failed while storage cannot be reopened, 
   const recovered = await f.lib.add([{ name: "Lost.mp3", type: "audio/mpeg", size: 200 }]);
   assert.equal(recovered.added, 1, recovered.errors.join(" "));
   assert.equal(f.lib._test.available(), true); assert.equal(f.rows.length, 2); assert.equal(f.lib._test.count(), 2);
+});
+
+test("music library re-reads after a close so a cleared store can take the same file again (#14979)", async () => {
+  const f = musicLibraryFixture(); await f.lib.init();
+  const oldFile = { name: "old.mp3", type: "audio/mpeg", size: 100 };
+  assert.equal((await f.lib.add([oldFile])).added, 1);
+  const oldUrl = [...f.playlist.values()][0].url;
+  f.wipe();
+  f.connections[0].closed = true; f.connections[0].onclose();
+  assert.equal(f.lib._test.count(), 1, "close itself must not wipe a library iOS may still hold");
+  const again = await f.lib.add([oldFile]);
+  assert.equal(again.added, 1, again.errors.join(" ") || "re-adding a deleted file must write a new row");
+  assert.equal(f.rows.length, 1);
+  const fresh = await f.lib.add([{ name: "new.mp3", type: "audio/mpeg", size: 200 }]);
+  assert.equal(fresh.added, 1, fresh.errors.join(" "));
+  assert.equal(f.rows.length, 2);
+  assert.equal(f.lib._test.count(), 2);
+  const urls = [...f.playlist.values()].map((t) => t.url);
+  assert.equal(new Set(urls).size, 2, "the new file must not reuse the stale object URL");
+  assert.equal(f.playlist.size, 2);
+  assert.notEqual([...f.playlist.values()].find((t) => t.name === "new").url, oldUrl);
 });
 
 test("music library invalidates a version-changed connection and reopens for the next import", async () => {

@@ -19,13 +19,16 @@ const SaveMigrate = (function () {
     // grant itself: the ladder can run before Parts loads (#8421).
     (c) => { c.splitGrant = true; },
     // v3 -> v4: live silly-season talks (#13586). Absent on an older save means no choice yet.
-    (c) => { c.talks = c.talks && typeof c.talks === "object" && !Array.isArray(c.talks) ? c.talks : null; },
+    (c) => { c.talks = obj(c.talks); },
     // v4 -> v5: post-race media — once-per-round marker (#13577).
     (c) => { if (!("mediaRound" in c)) c.mediaRound = null; },
   ];
 
   // VM harnesses may load this without js/core/log.js.
   function log(level, msg) { if (typeof Log !== "undefined") Log[level]("game", msg); }
+
+  // A JSON object, else null.
+  const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 
   // Disk JSON may contain objects with non-callable toString/valueOf fields.
   // Coerce scalar legacy numbers only; object coercion can throw during boot.
@@ -91,7 +94,7 @@ const SaveMigrate = (function () {
     for (const k of Object.keys(o)) {
       if (k === "__proto__") continue;
       const v = o[k];
-      const n = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN;
+      const n = legacyNumber(v);
       if (Number.isFinite(n)) out[k] = clampTo(n, lo, hi);
     }
     return out;
@@ -114,6 +117,8 @@ const SaveMigrate = (function () {
     return out;
   }
 
+  const namedDriver = (d) => typeof d.name === "string" && !!d.name && typeof d.code === "string" && !!d.code;
+
   // driverId -> {name, code, num}: the AI driver a market move seated there.
   // An entry that is not a named, coded driver is dropped and the shipped
   // driver stays in the seat.
@@ -123,7 +128,7 @@ const SaveMigrate = (function () {
     for (const k of Object.keys(o)) {
       const d = o[k];
       if (k === "__proto__" || !d || typeof d !== "object" || Array.isArray(d)) continue;
-      if (typeof d.name !== "string" || !d.name || typeof d.code !== "string" || !d.code) continue;
+      if (!namedDriver(d)) continue;
       out[k] = { name: d.name, code: d.code, num: clampTo(Math.trunc(finiteNumber(d.num)), 0, 999) };
     }
     return out;
@@ -194,7 +199,7 @@ const SaveMigrate = (function () {
     for (const k of Object.keys(o)) {
       if (k === "__proto__" || !Array.isArray(o[k])) continue;
       out[k] = o[k].map((v) => {
-        const n = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN;
+        const n = legacyNumber(v);
         return keep(n) ? n : 0;
       });
     }
@@ -222,7 +227,7 @@ const SaveMigrate = (function () {
     if (!season) return season;
     const round = legacyNumber(season.round);
     season.round = Number.isInteger(round) && round >= 0 ? round : 0;
-    const oldPts = season.pts && typeof season.pts === "object" && !Array.isArray(season.pts) ? season.pts : {};
+    const oldPts = obj(season.pts) || {};
     const roster = seasonRoster();
     const nextPts = {};
     // Not Object.assign: an own "__proto__" re-prototyped the copy.
@@ -243,8 +248,7 @@ const SaveMigrate = (function () {
     });
     season.pts = nextPts;
     season.driverCodes = codes;
-    const oldTeams = season.teamPts && typeof season.teamPts === "object" && !Array.isArray(season.teamPts)
-      ? season.teamPts : {};
+    const oldTeams = obj(season.teamPts) || {};
     season.teamPts = {};
     Object.entries(oldTeams).forEach(([id, value]) => {
       const n = scalarNumber(value);
@@ -277,6 +281,13 @@ const SaveMigrate = (function () {
     const teamId = t.choice === "open" && typeof t.teamId === "string" && t.teamId ? t.teamId.slice(0, 32) : null;
     if (t.choice === "open" && !teamId) return null;
     return { year: yearIn(t.year) || 0, choice: t.choice, teamId };
+  }
+
+  // Regulations.notePreseason's numbers, or null: a word in delta threw in the contract sheet.
+  function cleanPreseason(p) {
+    if (!obj(p)) return null;
+    for (const k of ["last", "now", "delta"]) { const n = legacyNumber(p[k]); p[k] = Number.isFinite(n) ? n : null; }
+    return p;
   }
 
   // Teams.LIST or null: VM harnesses may load this without js/data/teams.js.
@@ -358,7 +369,6 @@ const SaveMigrate = (function () {
     for (const id of Object.keys(raw)) {
       const bag = raw[id];
       if (id === "__proto__" || !bag || typeof bag !== "object" || Array.isArray(bag)) continue;
-      const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
       out[id] = { owned: Array.isArray(bag.owned) ? bag.owned.filter((k) => typeof k === "string") : [], fitted: obj(bag.fitted) };
       if (obj(bag.shelved)) out[id].shelved = bag.shelved;
     }
@@ -407,8 +417,7 @@ const SaveMigrate = (function () {
     // malformed existing slot recoverable: JSON can persist objects/functions'
     // JSON-safe cousins in these leaves, and a later template interpolation
     // would throw before the player could reach the import/recovery controls.
-    const driver = career.driver && typeof career.driver === "object" && !Array.isArray(career.driver)
-      ? career.driver : {};
+    const driver = obj(career.driver) || {};
     driver.name = typeof driver.name === "string" && driver.name ? driver.name : "Your Name";
     driver.code = typeof driver.code === "string" && driver.code ? driver.code : "YOU";
     const num = legacyNumber(driver.num);
@@ -429,8 +438,7 @@ const SaveMigrate = (function () {
     // A plain object or the empty season: a number or string here (a hand edit,
     // a partial write) made remapPoints' `season.round =` throw in strict mode,
     // and Career.load() runs at boot uncaught — one bad slot stopped the game.
-    const sz = career.season;
-    career.season = remapPoints(sz && typeof sz === "object" && !Array.isArray(sz) ? sz : { round: 0, pts: {}, teamPts: {}, driverCodes: {} });
+    career.season = remapPoints(obj(career.season) || { round: 0, pts: {}, teamPts: {}, driverCodes: {} });
     // A career season never carries a frozen rules snapshot (that is the
     // standalone Season screen's). An imported one with a huge `round` made
     // SeasonCal.netPts loop `round` times, so it is dropped on the way in.
@@ -442,7 +450,7 @@ const SaveMigrate = (function () {
     // Only object rows: a null or a number in the ledger threw on the first
     // `r.round` read in the history screen (and history on the title screen's
     // Career.slots(); offers and moves the same way).
-    const rows = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : []);
+    const rows = (a) => (Array.isArray(a) ? a.filter(obj) : []);
     // First row per round: sponsorAt sums every row, so a duplicate paid twice (#11205).
     // cleanResult leaves `r` an integer or absent; a row without one stays.
     const seen = new Set();
@@ -465,8 +473,7 @@ const SaveMigrate = (function () {
     // Which of the round's three briefs was chosen, {round, i}. No CAREER_V rung:
     // absent reads as index 0, which is the kind the single dealt brief always
     // was, so a save written before the choice existed keeps the brief it had.
-    career.objPick = career.objPick && typeof career.objPick === "object"
-      && !Array.isArray(career.objPick) ? career.objPick : null;
+    career.objPick = obj(career.objPick);
     // Last round that consumed the post-race media prompt; null = never (#13577).
     if (!("mediaRound" in career)) career.mediaRound = null;
     else if (career.mediaRound != null) {
@@ -481,13 +488,15 @@ const SaveMigrate = (function () {
     career.facility = clampTo(Math.trunc(finiteNumber(career.facility)), 0, FACILITY_LIMIT);
     career.moves = rows(career.moves);
     career.talks = cleanTalks(career.talks);
+    if ("preseason" in career) career.preseason = cleanPreseason(career.preseason);
     // MY TEAM's hired seat: rows or null — `roster: {}` threw in wageBill().
     // Its numbers as cleanDeal's: wageBill() sums `salary`, and one "x" turned
     // career.money into NaN, saved as null and read back as 0.
-    career.roster = Array.isArray(career.roster) ? rows(career.roster).map((d) => {
+    career.roster = Array.isArray(career.roster) ? rows(career.roster).filter(namedDriver).map((d) => {
+      d.num = clampTo(Math.trunc(finiteNumber(d.num)), 0, 999);
       d.salary = salaryIn(d.salary);
       d.left = clampTo(Math.trunc(finiteNumber(d.left)), 0, YEARS_MAX);
-      if (d.pending && typeof d.pending === "object" && !Array.isArray(d.pending)) d.pending.ask = salaryIn(d.pending.ask);
+      if (obj(d.pending)) d.pending.ask = salaryIn(d.pending.ask);
       else d.pending = null;
       return d;
     }) : null;

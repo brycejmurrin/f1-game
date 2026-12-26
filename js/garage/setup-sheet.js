@@ -584,7 +584,8 @@ function buildTeamOptions(optsEl, team) {
   const row = mk("div", "chip-row");
   row.id = "cs-driver";
   row.setAttribute("role", "group"); row.setAttribute("aria-label", "Driver");
-  team.drivers.forEach((d, i) => {
+  const drivers = careerLocked && Career.gridDrivers?.(team) || team.drivers;
+  drivers.forEach((d, i) => {
     const b = document.createElement("button");
     const taken = (G.peerSeats ? G.peerSeats() : [])
       .some((s) => s.team === team.id && s.driver === i);
@@ -902,7 +903,7 @@ function buildSetup() {
       nameRow.appendChild(tg);
     }
     main.appendChild(nameRow);
-    const deltas = statDeltaChips(opt);
+    const deltas = statDeltaChips(opt, activeCat.id, team);
     if (deltas) main.appendChild(deltas);
     // The description shows before the part is FITTED: once fitted is the one
     // moment the player no longer needs it to decide.
@@ -927,8 +928,11 @@ function buildSetup() {
       const cash = planning && typeof planning.cash === "function" ? planning.cash(Career.researchCost(opt)) : null;
       if (cash && !cash.unlimited && [cash.afterPurchase, cash.wages, cash.low].every(Number.isFinite)) {
         const advisory = document.createElement("div"); advisory.className = "cs-opt-desc";
-        advisory.textContent = cash.afterPurchase.toLocaleString() + " cr after research · " + cash.wages.toLocaleString()
-          + " cr upcoming wages · conservative next-round balance " + cash.low.toLocaleString() + " cr before income (floors at zero). "
+        // An unaffordable part is refused on the tap: name the shortfall, never a negative balance (#14944).
+        advisory.textContent = cash.afterPurchase < 0
+          ? "SHORT " + (-cash.afterPurchase).toLocaleString() + " cr · " + cash.wages.toLocaleString() + " cr upcoming wages. Sponsor income is not guaranteed."
+          : cash.afterPurchase.toLocaleString() + " cr after research · " + cash.wages.toLocaleString()
+          + " cr upcoming wages · " + (cash.stake ? cash.stake.toLocaleString() + " cr brief stake · " : "") + "conservative next-round balance " + cash.low.toLocaleString() + " cr before income (floors at zero). "
           + (cash.afterPurchase < cash.wages ? "Upcoming wages exceed the remaining cash. " : "")
           + "Sponsor income is not guaranteed; this estimate does not block research.";
         main.appendChild(advisory);
@@ -1019,10 +1023,36 @@ const CS_DELTA_DEFS = [
   { key: "cornering", label: "GRIP" },
   { key: "braking",   label: "BRAKE" },
 ];
-function statDeltaChips(opt) {
+// PaceMath reads fitted cars; the garage row only has a catalog option, so the
+// same lerp the race loop uses is duplicated here with PhysicsConsts numbers.
+function ersBatteryChipData(opt, team) {
+  const { deploy, regen } = Parts.ersProfile({ ers: opt.id }, team);
+  const { DRAIN_LO, DRAIN_HI, REGEN_LO, REGEN_HI, OT_TIME_LO, OT_TIME_HI } = PhysicsConsts;
+  const drain = M4.lerp(DRAIN_HI, DRAIN_LO, deploy);
+  return {
+    boostSec: 1 / drain,
+    otSec: M4.lerp(OT_TIME_LO, OT_TIME_HI, deploy),
+    regenRate: M4.lerp(REGEN_LO, REGEN_HI, regen),
+  };
+}
+function statDeltaChips(opt, catId, team) {
   const wrap = document.createElement("div");
   wrap.className = "cs-opt-deltas";
   let any = false;
+  if (catId === "ers" && team) {
+    const { boostSec, otSec, regenRate } = ersBatteryChipData(opt, team);
+    for (const { text, cls } of [
+      { text: "BOOST " + boostSec.toFixed(1) + " s", cls: "" },
+      { text: "OT " + otSec.toFixed(1) + " s", cls: "" },
+      { text: "RECOVERY " + regenRate.toFixed(2) + "/s", cls: "" },
+    ]) {
+      any = true;
+      const chip = document.createElement("span");
+      chip.className = "cs-delta" + (cls ? " " + cls : "");
+      chip.textContent = text;
+      wrap.appendChild(chip);
+    }
+  }
   for (const d of CS_DELTA_DEFS) {
     const v = opt[d.key];
     if (v == null || v === 1) continue;

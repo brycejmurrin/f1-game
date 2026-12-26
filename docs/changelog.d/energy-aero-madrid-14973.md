@@ -1,0 +1,2 @@
+Improved: Madrid active-aero zones follow the FIA 2026 turn map on the straight after Turn 3 and after Turn 22 (#14973).
+Improved: The physics debug overlay labels active aero as AERO instead of DRS (#14973).

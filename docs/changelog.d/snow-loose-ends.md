@@ -1,0 +1,1 @@
+Fixed: A snow race now reads SNOW on the loading card and a ghost challenge card, qualifying and medal targets use snow grip, snow has its own light wind, and a setup trial accepts snow with MIXED on (#15137).

@@ -98,18 +98,24 @@ store.subscribe((change) => {
 });
 
 const retrySave = () => {
+  const readOnlySave = (r) => r && (r.reason === "ended" || r.reason === "calendar-unavailable" || r.reason === "unknown circuit");
   const saves = [];
   const career = typeof Career === "undefined" ? null : Career;
   if (career?.data?.() &&
       (!store.careerWriteStatus || store.careerWriteStatus().ok)) {
-    career.save(); saves.push(career.saveStatus());
+    career.save();
+    const st = career.saveStatus();
+    if (!readOnlySave(st)) saves.push(st);
   }
-  if (G.season && !career?.inCareer?.())
-    saves.push(SeasonCal.save(G.season));
+  if (G.season && !career?.inCareer?.()) {
+    const st = SeasonCal.save(G.season);
+    if (!readOnlySave(st)) saves.push(st);
+  }
   // A refused ghost holds a whole snapshot. Rebase pending laps against disk
   // before generic retry can overwrite a second tab's still-unannounced PBs.
   const pending = store.writeFailed?.();
   if (typeof Ghost !== "undefined") Ghost.flush();
+  if (typeof InputGhost !== "undefined") InputGhost.flush();
   // Retry the remaining failures after career, season and ghosts have saved their current state.
   const rest = store.retryFailed();
   if (pending || rest.retried) saves.push(rest);
@@ -541,10 +547,11 @@ const ScrollFadeRefresh = () => { if (window.ScrollFade) window.ScrollFade.refre
 // USED: no chip, no badge and nothing written until a circuit is starred in
 // CIRCUIT DETAIL (or with F on a tile), so the shipped #select pixels hold.
 // Ids, not indices — Tracks.LIST reorders; an id no longer in it is ignored.
-const favList = () => {
+const favStored = () => {
   const v = store.get("favTracks", null);
-  return Array.isArray(v) ? v.filter((id) => Tracks.LIST.some((t) => t.id === id)) : [];
+  return Array.isArray(v) ? v : [];
 };
+const favList = () => favStored().filter((id) => Tracks.LIST.some((t) => t.id === id));
 // MY CIRCUITS: the player's own designs (js/editor/custom-tracks.js, `custom: true`,
 // appended after the 52). Like FAVOURITES the chip exists only once there is one.
 const trackFilters = [["daily-open", "DAILY OPEN · YOUR CAR"], ["all", "ALL"], ["season", "SEASON"], ["classic", "CLASSICS"], ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"]];
@@ -579,7 +586,7 @@ const visibleTrackFilter = () => {
  *  badge and the FAVOURITES chip follow. The last one out deletes the key (and
  *  drops a FAVOURITES filter back to ALL): an empty list is the shipped state. */
 function toggleFav(id) {
-  const list = favList();
+  const list = favStored();
   const on = !list.includes(id);
   const next = on ? list.concat(id) : list.filter((x) => x !== id);
   const cur = Tracks.LIST[G.trackIdx];
@@ -855,6 +862,8 @@ function paintPickerCar(hidden = false) {
 
 function buildSelect(opts) {
   const inPlace = !!(opts && opts.inPlace);
+  // A season this build could not read whole stays unsaved; say so on entry.
+  if (!inPlace && G.seasonMode && SeasonCal.lastLoadLossy?.()) G.announce?.("UPDATE REQUIRED", 4, "info");
   // A menu door (the title is still up) opens a fresh picker: last visit's
   // search must not reopen it pre-filtered. Returns and in-place rebuilds keep it.
   if (opts?.stagedTrackId !== undefined || (!inPlace && els.overlay && !els.overlay.hidden)) {

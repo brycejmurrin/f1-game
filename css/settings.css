@@ -453,10 +453,15 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
   overflow-wrap: anywhere;
 }
 @media (hover: hover) and (pointer: fine) {
-  #pmsettings-inner #pm-settings-index > button:not(:disabled):hover {
+  #pmsettings-inner #pm-settings-index > button:not(:disabled):hover,
+  #learn .pm-doors button:not(:disabled):hover {
     background: var(--plate-hover);
     border-color: var(--text);
   }
+}
+#learn .pm-doors button:not(:disabled):active {
+  background: var(--plate-press);
+  border-color: var(--text);
 }
 #pmsettings-inner #pm-settings-index > button:not(:disabled):active {
   background: var(--plate-press);

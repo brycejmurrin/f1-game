@@ -85,3 +85,95 @@ test("the winter report flags a rules change only on the winter that crosses an 
     assert.equal(winter(Career).winterReport.eraChanged, n === span, `winter ${n} of ${span}`);
   }
 });
+
+// #14946 — MY TEAM season goal, hidden promise, stale custom-team tier.
+function loadGrid(customTeam) {
+  const stored = new Map();
+  if (customTeam) stored.set("customTeam", customTeam);
+  const copy = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+  const ctx = vm.createContext({ console });
+  ctx.window = ctx;
+  ctx.GameStore = {
+    CAREER_V: 3,
+    store: { get: (k, d) => (stored.has(k) ? copy(stored.get(k)) : d),
+             set: (k, v) => { stored.set(k, copy(v)); return true; } },
+    seasonDriverId: (t, i) => t + ":" + i, migrateCareer: (c) => c,
+  };
+  const list = ["albert_park", "shanghai", "suzuka", "miami"].map((id) => ({ id, name: id }));
+  ctx.Tracks = { LIST: list, SEASON: list.slice(), seasonIndex(i) { return this.LIST.indexOf(this.SEASON[i]); } };
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/core/hash32.js", "js/data/teams.js", "js/data/driver-ratings.js",
+    "js/physics/consts.js", "js/car/parts.js", "js/career/save-migrate.js", "js/career/team-identity.js",
+    "js/career/regulations.js", "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js",
+    "js/career/season-cal.js"]) {
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  }
+  const { Career, Teams } = vm.runInContext("({ Career, Teams })", ctx);
+  const custom = Teams.sanitizeCustom(customTeam || Teams.DEFAULT_CUSTOM);
+  const i = Teams.LIST.findIndex((t) => t.id === "custom");
+  if (i >= 0) Teams.LIST.splice(i, 1);
+  Teams.LIST.push(custom);
+  return { Career, Teams, stored };
+}
+
+function driverCode(Career, Teams, id) {
+  const c = Career.data();
+  if (c.seats && c.seats[id] && c.seats[id].code) return c.seats[id].code;
+  const [teamId, seat] = String(id).split(":");
+  const team = Teams.LIST.find((t) => t.id === teamId);
+  const d = team && team.drivers[seat | 0];
+  return d ? d.code : "";
+}
+
+test("#14946 MY TEAM start ignores a hidden DRIVER promise", () => {
+  const { Career } = loadGrid();
+  const started = Career.start({ flavour: "myteam", teamId: "custom", seed: 9, amb: 2 });
+  assert.equal(started.deal.ambition, 1);
+});
+
+test("#14946 a second MY TEAM career is priced from the captured identity tier", () => {
+  const slow = { id: "custom", name: "Old Team", short: "OLD", engine: "Custom", tier: 4, custom: true,
+    color: [0.1, 0.1, 0.1], color2: [0.2, 0.2, 0.2],
+    stats: { speed: 70, accel: 70, cornering: 70, braking: 70 },
+    drivers: [{ name: "You", code: "YOU", num: 99 }] };
+  const fast = Object.assign({}, slow, { name: "New Team", short: "NEW", tier: 0 });
+  const { Career, Teams, stored } = loadGrid(slow);
+  Career.start({ flavour: "myteam", teamId: "custom", seed: 3, slot: 0 });
+  const i = Teams.LIST.findIndex((t) => t.id === "custom");
+  Teams.LIST[i] = Teams.sanitizeCustom(slow);
+  stored.set("customTeam", fast);
+  const next = Career.start({ flavour: "myteam", teamId: "custom", seed: 4, slot: 1 });
+  assert.equal(next.deal.bonusPt, 24, "tier 0 identity, not leftover tier 4 (bonus 8)");
+});
+
+test("#14946 MY TEAM redraws the season goal each winter", () => {
+  const { Career } = loadGrid();
+  Career.start({ flavour: "myteam", teamId: "custom", seed: 3 });
+  Career.engage(true);
+  const labels = [];
+  for (let n = 0; n < 5; n++) {
+    const c = Career.data();
+    labels.push(`${c.deal.goal.type}:${c.deal.goal.value}`);
+    assert.equal(c.deal.goal.type, Career.goalTypeFor(c.year));
+    winter(Career);
+  }
+  assert.ok(new Set(labels).size > 1, `seed 3 kept ${labels[0]} every season`);
+});
+
+test("#14946 a beatRival goal keeps naming the same driver after a winter swap", () => {
+  const { Career, Teams } = loadGrid();
+  Career.start({ flavour: "driver", teamId: "haas", seed: 1, seat: 0 });
+  Career.engage(true);
+  const c = Career.data();
+  c.deal.goal = { type: "beatRival", value: "mercedes:1" };
+  c.deal.left = 3;
+  assert.equal(driverCode(Career, Teams, "mercedes:1"), "ANT");
+  winter(Career);
+  const after = Career.data();
+  assert.ok((after.moves || []).some((m) => m.out === "ANT" || m.code === "ANT"),
+    "seed 1 moves Antonelli in the winter market");
+  assert.notEqual(driverCode(Career, Teams, "mercedes:1"), "ANT",
+    "the old seat no longer holds Antonelli");
+  assert.equal(after.deal.goal.type, "beatRival");
+  assert.equal(driverCode(Career, Teams, after.deal.goal.value), "ANT");
+  assert.equal(Career.goalLabel(after.deal.goal).includes("ANT"), true);
+});

@@ -1,5 +1,7 @@
 /* Apex 26 — THIS WEEKEND (#13594): a real Grand Prix weekend turned into three challenges.
-   Pure: reads a Jolpica schedule (F1API.schedule rows) and the clock, never the network or G.
+   The calendar half is pure: it reads F1API.schedule rows and the clock, never the network or G.
+   createEvent(G) runs one of them for the Data Hub's SCHEDULE card (through RealRace.launch) and hands the
+   player's own race settings back on stop(). An event stores nothing: SessionRecords.finish asks running().
    Friday hotlap on that circuit, Saturday "beat the pole", Sunday a 3-5 lap sprint. The pole
    target is LOCKED to a labelled fallback (last year's pole, else the game's reference pole)
    until the real qualifying session has finished and a real pole time is passed in. */
@@ -120,14 +122,107 @@ const RealWeekend = (function () {
     const key = (race.season || "") + ":" + (race.round || race.circuitId || "");
     const base = { day, trackId, gpName: race.name || "Grand Prix", season: race.season, round: race.round,
       seed: hash("weekend:" + key) || 1 };
-    if (day === "fri") return { ...base, kind: "hotlap", title: "FRIDAY HOTLAP", laps: 1, target: null };
+    if (day === "fri") return { ...base, kind: "hotlap", title: "PRACTICE DAY HOTLAP", laps: 1, target: null };
     if (day === "sat") {
       return { ...base, kind: "pole", title: "BEAT THE POLE", laps: 1, target: poleTarget(race, t, opts) };
     }
     const real = typeof opts.raceWeather === "string" && opts.raceWeather;
-    return { ...base, kind: "sprint", title: "SUNDAY SPRINT", laps: SPRINT_LAPS[hash("laps:" + key) % SPRINT_LAPS.length],
+    return { ...base, kind: "sprint", title: "RACE DAY SPRINT", laps: SPRINT_LAPS[hash("laps:" + key) % SPRINT_LAPS.length],
       weather: real || "dry", weatherSource: real ? "real" : "default", target: null };
   }
 
-  return Object.freeze({ current, dayOf, windowOf, sessionsOf, trackIdFor, qualiDone, poleTarget, challenge, LABEL, ALIAS });
+  /** The next instant the answer of challenge() can change: a weekend opens, its day turns, or it closes. */
+  function nextChange(items, now) {
+    let at = Infinity;
+    for (const race of items || []) {
+      const w = windowOf(race);
+      if (!w) continue;
+      const list = sessionsOf(race), q = list.find((s) => s.key === "q"), r = list.find((s) => s.key === "r");
+      const turns = !r ? [w.from + DAY, w.from + 2 * DAY]
+        : [q ? q.startMs - DAY_LEAD : r.startMs - DAY_LEAD - DAY, r.startMs - DAY_LEAD];
+      for (const t of [w.from, ...turns, w.to]) if (t > now && t < at) at = t;
+    }
+    return at;
+  }
+
+  /** The card's one line: what the player drives. `place` is the circuit's own name. */
+  function about(ch, place) {
+    if (ch.kind === "sprint") return "A " + ch.laps + "-lap race at " + place + ".";
+    return "One flying lap at " + place + (ch.kind === "pole" ? ". Beat the game's own pole time." : ".");
+  }
+
+  let event = null;   // the challenge being driven, else null
+  const running = () => event;
+
+  // The one-off race settings an event borrows: what launch() writes is exactly what stop() hands back.
+  const BORROWED = ["trackIdx", "raceLaps", "raceWeather", "raceTimeOfDay", "raceChangeable", "duel", "lastOut", "raceGrid"];
+
+  function createEvent(G) {
+    let saved = null, told = false;
+    const put = (values) => { for (const k of BORROWED) G[k] = values[k]; };
+
+    /** Stage a challenge() and start it. Null when it cannot start: the player's settings are back already. */
+    function launch(ch, start) {
+      const idx = ch ? Tracks.LIST.findIndex((t) => t.id === ch.trackId) : -1;
+      if (idx < 0) return null;
+      if (G.daily && G.daily.isActive()) G.daily.stop();   // its borrowed settings go back before ours are read
+      if (!saved) {
+        saved = { flow: G.flow, session: G.session, seed: G.seed, stream: G.simSeed(undefined, true),
+          settings: Object.fromEntries(BORROWED.map((k) => [k, G[k]])) };
+      }
+      event = ch; told = false;
+      GameModes.enter(G, ch.kind === "sprint" ? "race" : "tt");
+      G.simSeed(ch.seed);   // the same seed for everyone
+      put({ trackIdx: idx, raceLaps: ch.laps, raceWeather: ch.weather || "dry", raceTimeOfDay: "default",
+        raceChangeable: false, duel: false, lastOut: false,
+        raceGrid: "tier" });   // pace order: the "quali" and "rev10" rules would open qualifying in place of the sprint
+      G.resetRaceDraft();
+      Log.info("game", "RealWeekend.launch " + ch.kind + " " + ch.trackId + " laps=" + ch.laps);
+      try { start(); }
+      catch (e) { Log.warn("game", "weekend event did not start", e); stop(); return null; }
+      return ch;
+    }
+
+    function stop() {
+      if (!saved) return;
+      const s = saved;
+      saved = null; event = null;
+      GameModes.restore(G, s);
+      G.simSeed(s.seed, s.stream);   // the stream too: a bare seed would rewind it
+      put(s.settings);
+      G.resetRaceDraft();
+      Log.info("game", "RealWeekend.stop");
+    }
+
+    /** Pole day: say the time to beat once per start. It needs the built circuit, so the card cannot. */
+    function update() {
+      if (!event) return;
+      if (G.state !== "race") { told = false; return; }
+      if (told) return;
+      told = true;
+      const pole = event.kind === "pole" ? G.referencePole("medal") : 0;
+      if (pole > 0) G.announce(LABEL.reference + " " + G.fmtTime(pole), 4, "info");
+    }
+
+    return { launch, stop, update };
+  }
+
+  /** The event's rows for the results sheet, [[label, value]]; none when no event is being driven.
+   *  o: { best, place, of }: the session best in seconds, or the finishing place and field size. */
+  function resultRows(G, o) {
+    if (!event) return [];
+    if (event.kind === "sprint") return [[event.title, o.place > 0 ? "P" + o.place + " OF " + o.of : "NOT CLASSIFIED"]];
+    const rows = [], done = Number.isFinite(o.best);
+    const pole = event.kind === "pole" ? G.referencePole("medal") : 0;
+    if (pole > 0) {
+      const gap = +(o.best - pole).toFixed(3);
+      rows.push([LABEL.reference, G.fmtTime(pole)]);
+      if (done) rows.push([event.title, gap < 0 ? "BEATEN BY " + (-gap).toFixed(3) + " s" : gap ? "MISSED BY " + gap.toFixed(3) + " s" : "TIED"]);
+    } else if (done) rows.push([event.title, "DONE"]);
+    rows.push(["WEEKEND EVENT", "NOT SAVED AS A RECORD"]);
+    return rows;
+  }
+
+  return Object.freeze({ current, dayOf, windowOf, sessionsOf, trackIdFor, qualiDone, poleTarget, challenge, nextChange, about,
+    createEvent, running, resultRows, LABEL, ALIAS });
 })();

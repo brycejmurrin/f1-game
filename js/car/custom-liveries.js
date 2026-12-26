@@ -89,13 +89,24 @@ const CustomLiveries = (function () {
       return owner ? owner.setIdentityValue(key, value) : store.set(key, value, options);
     }
     function getLiveryId(teamId) { return identityValue(teamId, "livery." + paintId(teamId), "default"); }
-    function saveLiveryId(teamId, id) { return setIdentityValue(teamId, "livery." + paintId(teamId), id, { requireDurable: true }); }
+    // Catalog / plain paint picks are session-usable when disk refuses; custom save-and-fit keeps requireDurable.
+    function saveLiveryId(teamId, id) {
+      const key = "livery." + paintId(teamId);
+      const owner = identityOwner(teamId);
+      if (owner) return owner.setIdentityValue(key, id);
+      return store.write(key, id).ok;
+    }
+    function sanitizeStoredLivery(row) {
+      const clean = typeof SettingsExport !== "undefined" && SettingsExport._core && SettingsExport._core.cleanLivery;
+      return clean ? clean(row) : (row && typeof row === "object" && !Array.isArray(row) ? row : null);
+    }
     // Player-created liveries, stored per team as [{id,name,c1,c2,stripe?}].
     function getCustomLiveries(teamId) {
       // A MY TEAM identity captured before any livery was saved holds null here, not the [] fallback;
       // concat(null) puts a null row in the list and resolveLivery's find throws on it.
       const v = identityValue(teamId, "livery.custom." + paintId(teamId), []);
-      return Array.isArray(v) ? v.filter((l) => l && typeof l === "object") : [];
+      if (!Array.isArray(v)) return [];
+      return v.map(sanitizeStoredLivery).filter(Boolean);
     }
     function setCustomLiveries(teamId, arr) { return setIdentityValue(teamId, "livery.custom." + paintId(teamId), arr); }
     function saveAndFitLivery(teamId, oldId, liv) {

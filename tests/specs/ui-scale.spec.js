@@ -194,7 +194,7 @@ const PROBE = (rootSel) => {
 // column rendered 398.5px wide at UI SIZE 130 % (17.5px off the right edge) and
 // 459.8px at 150 % (78.8px off), while its CSS width sat unchanged at 306.5px
 // the whole time. A landscape-only matrix cannot see a portrait-only branch.
-const relativeLabel = (physical, baseline) => Math.round(physical * 10000 / baseline) / 100 + "%";
+const relativeLabel = (physical, baseline) => Math.round(physical * 100 / baseline) + "%";
 const SHAPES = [["landscape", LANDSCAPE], ["portrait", PORTRAIT]];
 
 test.describe("UI scale", () => {
@@ -1001,7 +1001,7 @@ test.describe("UI scale", () => {
       hudLabel: document.getElementById("pm-hudscale-v").textContent,
     }));
     expect(shown).toEqual({
-      uiInput: String(bounds.max), uiLabel: Math.round(bounds.max * 10000 / 70) / 100 + "%",
+      uiInput: String(bounds.max), uiLabel: Math.round(bounds.max * 100 / 70) + "%",
       hudInput: String(bounds.min), hudLabel: bounds.min + "%",
     });
   });

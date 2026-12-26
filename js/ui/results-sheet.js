@@ -6,7 +6,7 @@ const GameResultsSheet = (function () {
 // The assignment sits inside the translator so a source slice of that function still builds the bag. English fallback when I18n is absent.
 const tr = (dep = Object.freeze({
   get Badges() { return typeof Badges !== "undefined" ? Badges : null; }, get DailyGrid() { return typeof DailyGrid !== "undefined" ? DailyGrid : null; }, get Dom() { return typeof Dom !== "undefined" ? Dom : null; }, get I18n() { return typeof I18n !== "undefined" ? I18n : null; }, get LiveRegion() { return typeof LiveRegion !== "undefined" ? LiveRegion : null; },
-  get NativeDownload() { return typeof NativeDownload !== "undefined" ? NativeDownload : null; }, get RealRace() { return typeof RealRace !== "undefined" ? RealRace : null; }, get ResultsStory() { return typeof ResultsStory !== "undefined" ? ResultsStory : null; },
+  get NativeDownload() { return typeof NativeDownload !== "undefined" ? NativeDownload : null; }, get RealRace() { return typeof RealRace !== "undefined" ? RealRace : null; }, get RealWeekend() { return typeof RealWeekend !== "undefined" ? RealWeekend : null; }, get ResultsStory() { return typeof ResultsStory !== "undefined" ? ResultsStory : null; },
   get ShareCardChips() { return typeof ShareCardChips !== "undefined" ? ShareCardChips : null; }, get ShareCode() { return typeof ShareCode !== "undefined" ? ShareCode : null; }, get SheetShape() { return typeof SheetShape !== "undefined" ? SheetShape : null; },
   get Teams() { return typeof Teams !== "undefined" ? Teams : null; }, get TopModal() { return typeof TopModal !== "undefined" ? TopModal : null; },
 }), (key, vars, def) => { const i18n = dep.I18n; return i18n ? i18n.t(key, vars, def) : String(def).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] != null ? vars[k] : m)); });
@@ -66,6 +66,13 @@ function pairRow(label, value) {
   const v = document.createElement("span"); v.className = "res-pts"; v.style.width = "auto"; v.textContent = value;
   row.append(l, v);
   return { row, label: l, value: v };
+}
+
+// THIS WEEKEND's own rows (js/race/real-weekend.js). Returns true while an event is being driven.
+function weekendRows(G, o) {
+  const wk = dep.RealWeekend; if (!wk || !wk.running || !wk.running()) return false;
+  for (const [label, value] of wk.resultRows(G, o)) G.els.resultsTable.appendChild(pairRow(label, value).row);
+  return true;
 }
 
 // Race classification timing is deliberately derived from the same fields as
@@ -420,7 +427,9 @@ function buildResults(order, race) {
   // flag in (the only human retired) pays the shortened-race scale.
   const table = SeasonCal.payTable(sprint ? SeasonCal.SPRINT_POINTS : G.seasonMode ? SeasonCal.pointsTable() : Teams.POINTS,
     sprint ? "sprint" : "race", RaceControl.shortRun(order, G.lapsTarget));
-  const badges = sprint || watched ? [] : awardBadges(order, !!(race && race.duel));   // a sprint is not a Grand Prix result
+  const selfAt = order.findIndex((c) => c.isPlayer), self0 = order[selfAt];
+  const weekend = weekendRows(G, { place: self0 && !self0.retired && !self0.dsq && self0.classified !== false ? selfAt + 1 : 0, of: order.length });
+  const badges = sprint || watched || weekend ? [] : awardBadges(order, !!(race && race.duel));   // a sprint is not a Grand Prix result
   // On a GUEST the order is the host's (NetPlay.netOrder, js/net/netplay.js) but `retired`/`dnf`
   // were still this peer's own: each peer arms reliability off its OWN seed
   // and race counter (game.js armReliability), so the guest parked different
@@ -744,6 +753,7 @@ function buildTTResults() {
   head.style.fontSize = "var(--fs-5)";   // follows TEXT SIZE; a px here did not (UI contract gap 23)
   els.resultsTable.appendChild(head);
 
+  const weekend = weekendRows(G, { best });
   function comparison(label, reference) {
     const delta = +(best - reference).toFixed(3);
     const value = delta === 0 ? tr("results.tied", null, "TIED") : `${delta > 0 ? "+" : ""}${delta.toFixed(3)}s`;
@@ -755,7 +765,7 @@ function buildTTResults() {
   if (isFinite(best) && G.records.acceptedPriorBest) {
     const prior = G.records.acceptedPriorBest();
     if (isFinite(prior)) comparison(tr("results.priorPB", null, "VS PRIOR PB"), prior);
-    else els.resultsTable.appendChild(pairRow(tr("results.personalBest", null, "PERSONAL BEST"),
+    else if (!weekend) els.resultsTable.appendChild(pairRow(tr("results.personalBest", null, "PERSONAL BEST"),
       tr("results.firstComparableLap", null, "FIRST COMPARABLE LAP")).row);
   }
 
@@ -784,7 +794,7 @@ function buildTTResults() {
   // always the lap the player can race against.
   const pole = G.referencePole ? G.referencePole("medal") : 0;
   const dailyOn = !!(G.daily && G.daily.isActive && G.daily.isActive());
-  if (pole > 0) {
+  if (pole > 0 && !weekend) {   // an event earns no medal
     const held = medalShown(Ghost.medal(), dailyOn);
     // A daily cannot earn platinum (#10754), so the next target stays on the three-tier ladder.
     const ladder = dailyOn ? Quali.MEDALS.filter(([m]) => m !== "platinum") : Quali.MEDALS;
@@ -885,7 +895,7 @@ function buildTTResults() {
 
   // Portable PB export. The guest slot is deliberately not exported here:
   // results share the lap this player owns, and installGuest never writes it.
-  const shareGhost = Ghost.snapshot();
+  const shareGhost = weekend ? null : Ghost.snapshot();   // an event's lap is not saved: these would send an older one
   if (shareGhost) {
     const shareOpts = {
       track: trackId,
@@ -896,7 +906,8 @@ function buildTTResults() {
       cond: { weather: G.weatherArc ? G.weatherArc.from : G.raceWeather, tod: G.raceTimeOfDay },   // the lap's start, restaged by the link (#6884 A3)
     };
     const ghostChips = dep.ShareCardChips; if (ghostChips) ghostChips.append(els.resultsTable, "res-ghost-card", () => {
-      const shareLap = dep.ShareCode; const lap = shareLap ? shareLap.encode("lap", { track: trackId, day: shareOpts.day, time: shareGhost.time }) : {};
+      const shareLap = dep.ShareCode; const lap = shareLap ? shareLap.encode("lap", { track: trackId, day: shareOpts.day, time: shareGhost.time,
+        ...(shareOpts.day && shareOpts.class === "open" ? { class: "open" } : {}) }) : {};
       return ShareCardData.fromGhost(shareGhost, cardRival, { trackId,
         trackName, day: shareOpts.day, link: lap.ok ? lap.url : null, rivalName: cardRival ? tr("results.rival", null, "RIVAL") : "" });
     }, "lap-" + trackId);

@@ -123,6 +123,17 @@ test("APXG1 encode/decode round-trip preserves lap time and samples", async () =
   assert.equal(decoded.ghost.x.length, fixture.x.length);
 });
 
+test("a link restages a snow lap's conditions, and drops an unknown weather (#15113)", async () => {
+  const { GhostShare } = harness();
+  const snow = await GhostShare.decode((await GhostShare.encode(fixture, { track: "monza", cond: { weather: "snow", tod: "night" } })).code);
+  assert.equal(snow.ok, true);
+  assert.equal(snow.cond.weather, "snow");
+  assert.equal(snow.cond.tod, "night");
+  const sleet = await GhostShare.decode((await GhostShare.encode(fixture, { track: "monza", cond: { weather: "sleet", tod: "night" } })).code);
+  assert.equal(sleet.ok, true);
+  assert.equal(sleet.cond, null);
+});
+
 test("plain APXG1 fallback round-trips when stream compression is unavailable", async () => {
   const { GhostShare } = harness({ plain: true });
   const encoded = await GhostShare.encode(fixture, { track: "monza" });

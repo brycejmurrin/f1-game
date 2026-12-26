@@ -35,6 +35,8 @@
   "hub.refreshing": "REFRESHING…",
   "hub.retry": "Retry {list} list",
   "hub.sections": "Data hub sections",
+  "hub.weekendFailed": "Could not start. Please try again.",
+  "hub.weekendStart": "Start {event}",
   "hud.aero.auto": "Active aero automatic",
   "hud.aero.autoStraight": "Automatic Straight Mode active",
   "hud.aero.corner": "Active aero manual, Corner Mode",

@@ -40,7 +40,7 @@ import { ownerKey, sameOwner } from "./lib/write-guard.mjs";
 import { fetchBoardTexts } from "./brief.mjs";
 import { extractPage } from "./session-transcript.mjs";
 import { api, fetchPr } from "./ci-watch.mjs";
-import { prRow, fetchSentinel, watchState } from "./pr-line.mjs";
+import { prRow, fetchSentinel, watchState, readerAccount } from "./pr-line.mjs";
 import { closingRefs } from "./closing-refs.mjs";
 import { registrationPaths, ownedSuffix } from "./owned-registration.mjs";
 
@@ -458,7 +458,7 @@ export function archiveIds(rows, { gh = {}, handbacks = new Set(), keep = [] } =
 /** The GitHub facts githubDone reads, for the candidate rows only, GET-only: the open PRs (all pages; their closing
  *  refs and the sentinel's published watch list) when any candidate names an issue or a PR, then `pulls/<n>` for a
  *  tagged PR not open and `issues/<n>` for a tagged issue no open PR closes. Never throws: { gh, errors }. */
-export function gatherGithub(rows, request = api) {
+export function gatherGithub(rows, request = api, { account = "" } = {}) {
   const units = archiveCandidates(rows).map(unitOf).filter((u) => u && u.kind !== "task");
   const gh = { prs: [], issues: {} }, errors = [];
   if (!units.length) return { gh, errors };
@@ -469,7 +469,9 @@ export function gatherGithub(rows, request = api) {
     open.push(...r.json);
     if (r.json.length < 100) break;
   }
-  const board = open.length ? fetchSentinel(request) : {};
+  let acct = account;
+  if (!acct) { try { acct = readerAccount(); } catch { acct = ""; } }
+  const board = open.length ? fetchSentinel(request, { account: acct }) : {};
   if (board.error) errors.push(`sentinel: ${board.error}`);
   for (const p of open) gh.prs.push({ ...prRow(p), closes: closingRefs(p.body).map((x) => x.number), watched: watchState(p.number, board.sentinel) });
   for (const u of units) {

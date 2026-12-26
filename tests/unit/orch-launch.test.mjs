@@ -218,6 +218,35 @@ test("gatherGithub reads open PRs, the sentinel block, then only the pulls and i
   assert.deepEqual(calls, ["pulls?state=open&per_page=100&page=1", "issues/1780", "issues/1780/comments?per_page=100&page=1", "pulls/9", "issues/11"]);
   assert.deepEqual(archiveIds(rows, { gh }), ["session_issueSevenA", "session_prNineBBBBB"]);
   assert.deepEqual(gatherGithub([{ id: "session_taskEEEEEE", tags: ["apex:task-x"], status_bucket: "completed" }], () => { throw new Error("no read"); }).errors, []);
+});
+
+// #15059 row 2: gatherGithub's fetchSentinel is scoped to the caller's account.
+test("#15059 gatherGithub reads this account's sentinel watch list, not the other account's newer block", () => {
+  const mine = sentinelBlock([[8, "abcdef12"]], { session: "session_MineSent", at: "2026-12-25T10:00Z", account: "fullaccess-h" });
+  const theirs = sentinelBlock([], { session: "session_TheirsSent", at: "2026-12-25T11:00Z", account: "w-i" });
+  const resp = {
+    "pulls?state=open&per_page=100&page=1": [{ number: 8, state: "open", draft: false, head: { sha: "abcdef12".padEnd(40, "0") }, labels: [{ name: "land" }], body: "## Goal\nCloses #7" }],
+    "issues/1780": { comments: 2 },
+    "issues/1780/comments?per_page=100&page=1": [
+      { user: { login: "brycejmurrin" }, body: mine },
+      { user: { login: "brycejmurrin" }, body: theirs },
+    ],
+  };
+  const request = (p) => (p in resp ? { json: resp[p] } : { error: "404" });
+  const rows = [{ id: "session_issueSevenA", tags: ["apex:issue-7"], status_bucket: "completed" }];
+  const scoped = gatherGithub(rows, request, { account: "fullaccess-h" });
+  assert.deepEqual(scoped.errors, []);
+  assert.equal(scoped.gh.prs[0].watched, "sentinel@abcdef12", "this account's block still watches #8");
+  const other = gatherGithub(rows, request, { account: "w-i" });
+  assert.equal(other.gh.prs[0].watched, "NONE", "the other account's newer empty list is theirs, not ours");
+  const legacy = sentinelBlock([[8, "abcdef12"]], { session: "session_LegacySent", at: "2026-12-25T12:00Z" });
+  const respL = { ...resp, "issues/1780": { comments: 3 }, "issues/1780/comments?per_page=100&page=1": [
+    { user: { login: "brycejmurrin" }, body: mine },
+    { user: { login: "brycejmurrin" }, body: legacy },
+    { user: { login: "brycejmurrin" }, body: theirs },
+  ] };
+  const requestL = (p) => (p in respL ? { json: respL[p] } : { error: "404" });
+  assert.equal(gatherGithub(rows, requestL, { account: "fullaccess-h" }).gh.prs[0].watched, "sentinel@abcdef12", "a block with no account: still counts");
   const h = harness({}, { "s.json": JSON.stringify(rows) });
   assert.equal(main(["archive", "--sessions", "s.json"], { ...h.d, request: () => ({ error: "HTTP 502" }) }), 3);
   starts(h.out[0], "UNREAD github — open PRs page 1: HTTP 502");

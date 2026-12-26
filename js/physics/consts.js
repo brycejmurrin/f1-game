@@ -7,7 +7,7 @@
 // physics block, so load order matters (a HARD_EDGES entry in
 // tools/manifest.cjs).
 window.PhysicsConsts = {
-  REVISION: "2026-12-flying-start-charge-1", // increment when comparable lap physics changes
+  REVISION: "2026-12-snow-grip-1", // increment when comparable lap physics changes
   VMAX: 72,            // m/s base (~259 km/h) — F1 race pace; scales all speeds
                        //   (PACE and the vTop()/vStd() normalisers live in js/race/pace-math.js)
   ACCEL: 7,            // m/s^2 at low speed
@@ -160,6 +160,8 @@ window.PhysicsConsts = {
     dry:  [1.00, 0.92, 0.90],
     wet:  [0.82, 0.94, 0.88],
     rain: [0.72, 0.86, 0.97],
+    // SNOW (#15113): below rain on every tread, at full cover (TyreModel.weatherGrip).
+    snow: [0.42, 0.58, 0.68],
   },
 
   // Visual animation (render-only, never touches physics): the chassis leans into
@@ -181,7 +183,7 @@ window.PhysicsConsts = {
   KERB_CUE_HOLD: 0.1,
 
   DEPLOY_A: 3,        // extra accel from electric deploy
-  TAPER_LO: 41, TAPER_HI: 53,  // deploy tapers to 0 across this speed band
+  TAPER_LO: 41, TAPER_HI: 53,  // deploy tapers toward TAPER_FLOOR across this speed band (see PaceMath.taperAt)
                                        //   (a vStd() band — pace-normalised, so the
                                        //   taper sits at the same place on the dial).
                                        //   GAME BALANCE, not the 2026 curve (flat to
