@@ -1206,7 +1206,7 @@ comment saying why they are not one.
 ## 5. Coverage table
 
 
-`knowledge-retention.test.mjs` (`test:guards`, ~1 s): `docs/notes/` retention and the
+`knowledge-retention.test.mjs` (`test:guards`, ~4 s): `docs/notes/` retention and the
 `D-NNN` ledger, per `tools/docs/knowledge-gc.mjs`'s header.
 
 `pit-think-cache.test.mjs` covers lazy per-step AI pit weather/caution reads,
