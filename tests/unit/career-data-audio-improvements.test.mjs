@@ -214,3 +214,48 @@ test('#14942 EDIT MY TEAM in a career shows career.driver and a save reaches dri
   assert.equal(C.driverOverride('custom', 0).code, 'GRA');
   assert.equal(C.driverOverride('custom', 0).num, 7);
 });
+test('#14942 a refused second EDIT MY TEAM write cannot split identity from career.driver', () => {
+  const { C, store, ctx } = careerHarness();
+  store.set('customTeam', { id: 'custom', name: 'My Team', short: 'YOU', color: [0.13, 0.79, 0.85], color2: [0.96, 0.86, 0],
+    drivers: [{ name: 'Your Name', code: 'YOU', num: 99 }] });
+  C.start({ flavour: 'myteam', slot: 0, seed: 15, name: 'Ada Lovelace', code: 'ADA', num: 44 });
+  C.engage(true);
+
+  const dom = makeDom({ tagFor: (id) => (/^cz-(name|short|color|color2|driver|code|num)$/.test(id) ? 'input' : 'div') });
+  ctx.document = dom.document;
+  ctx.CustomTeam = undefined;
+  vm.runInContext(read('js/career/custom-team.js').replace(/^const\b/gm, 'var'), ctx, { filename: absSrc('js/career/custom-team.js') });
+  const $ = (id) => dom.byId(id);
+  const els = { customize: { hidden: true } };
+  const ct = vm.runInContext('CustomTeam', ctx).create({
+    $, store, Teams: vm.runInContext('Teams', ctx), DEFAULT_CUSTOM: vm.runInContext('Teams.DEFAULT_CUSTOM', ctx),
+    hexToRgb: () => [1, 0, 0], rgbToHex: () => '#ff0000',
+    invalidateDecalTextures() {}, invalidateCustomMeshCaches() {}, spMeshBust() {},
+    getLivDraftOverride: () => null, setLivDraftOverride() {}, getSoundOn: () => false,
+    GameAudio: { uiTick() {}, uiSelect() {} },
+    getEls: () => els, getTeamIdx: () => 0, setTeamIdx() {}, getDriverIdx: () => 0,
+    setDriverIdx() {}, buildSelect() {}, buildSetup() {}, isCarsetupVisible: () => false,
+  });
+  ct.init();
+  ct.openCustomize();
+  $('cz-name').value = 'REFUSED TEAM';
+  $('cz-driver').value = 'Grace Hopper';
+  $('cz-code').value = 'GRA';
+  $('cz-num').value = '7';
+  let durableWrites = 0;
+  store.write = (k, v, o) => {
+    if (o && o.requireDurable) {
+      durableWrites += 1;
+      if (durableWrites >= 2) return { ok: false, durable: false, reason: 'QuotaExceededError' };
+    }
+    return { ok: store.set(k, v), durable: true };
+  };
+  $('cz-save').onclick();
+  const saved = C.identityValue('customTeam', null);
+  assert.equal(saved.drivers[0].name, C.data().driver.name);
+  assert.equal(saved.drivers[0].code, C.data().driver.code);
+  assert.equal(saved.drivers[0].num, C.data().driver.num);
+  assert.equal(C.driverOverride('custom', 0).num, C.data().driver.num);
+  assert.equal(durableWrites, 1);
+  assert.equal(C.data().driver.num, 7);
+});

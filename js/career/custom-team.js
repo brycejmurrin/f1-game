@@ -46,15 +46,15 @@ const CustomTeam = (function () {
     // True after a write through Career.setIdentityValue, whose success fires
     // the identity listener (init) — and that already runs syncCustomTeam.
     let viaCareer = false;
-    function identitySet(key, value) {
+    function identitySet(key, value, driver) {
       viaCareer = typeof Career !== "undefined" && Career.inCareer() && Career.data().flavour === "myteam" && !!Career.setIdentityValue;
-      if (viaCareer) return Career.setIdentityValue(key, value);
+      if (viaCareer) return Career.setIdentityValue(key, value, driver);
       store.set(key, value);
       return true;
     }
-    function keptIdentity(key, value) {   // a career refusal keeps the dialog (#5657)
+    function keptIdentity(key, value, driver) {   // a career refusal keeps the dialog (#5657)
       let kept = false;
-      try { kept = identitySet(key, value) !== false; } catch (_) {}
+      try { kept = identitySet(key, value, driver) !== false; } catch (_) {}
       if (!kept && announce) announce("TEAM NOT SAVED", 3, "info");
       return kept;
     }
@@ -379,14 +379,9 @@ const CustomTeam = (function () {
             num: parseInt($("cz-num").value, 10),   // #0 is a number, not "blank"
           }, ...prev.drivers.slice(1)],
         });
-        if (!keptIdentity("customTeam", ct)) return;
         const raced = careerDriver();
-        if (raced && typeof Career.setDriver === "function") {
-          if (Career.setDriver({ name: ct.drivers[0].name, code: ct.drivers[0].code, num: ct.drivers[0].num }) === false) {
-            if (announce) announce("TEAM NOT SAVED", 3, "info");
-            return;
-          }
-        }
+        const racedDriver = raced ? { name: ct.drivers[0].name, code: ct.drivers[0].code, num: ct.drivers[0].num } : undefined;
+        if (!keptIdentity("customTeam", ct, racedDriver)) return;
         if (!viaCareer) syncCustomTeam();   // the career path synced already (#9463)
         // Inside a career the CONTRACT picks the car: saving the design must
         // not swap a driver career's seat for MY TEAM (the contracted car

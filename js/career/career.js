@@ -149,7 +149,14 @@ function identityValue(key, fallback) {
   if (!id || !Object.hasOwn(id, key)) return fallback;
   return id[key] != null || key === "customLogo" ? id[key] : fallback;
 }
-function setIdentityValues(values) {
+function readDriverFields(fields) {
+  const src = fields && typeof fields === "object" ? fields : {};
+  const name = (typeof src.name === "string" && src.name ? src.name : career.driver.name).slice(0, 22);
+  const code = String(src.code || career.driver.code || "YOU").toUpperCase().slice(0, 3);
+  const num = clamp((src.num | 0) || career.driver.num || 99, 1, 99);
+  return { name, code, num };
+}
+function setIdentityValues(values, driver) {
   if (!inCareer() || career.flavour !== "myteam" || blocked() || stale() || typeof CareerTeamIdentity === "undefined") return false;
   const cleaned = {};
   for (const [key, value] of Object.entries(values)) {
@@ -160,10 +167,19 @@ function setIdentityValues(values) {
     if (Array.isArray(value) && Array.isArray(field) && value.length !== field.length) return false;
     cleaned[key] = field;
   }
-  if (!commit(() => { adoptTeamIdentity(); Object.assign(career.myTeamIdentity, cleaned); })) return false;
+  let nextDriver = null;
+  if (driver != null) {
+    if (!career.driver) return false;
+    nextDriver = readDriverFields(driver);
+  }
+  if (!commit(() => {
+    adoptTeamIdentity();
+    Object.assign(career.myTeamIdentity, cleaned);
+    if (nextDriver) career.driver = nextDriver;
+  })) return false;
   identityChanged(); return true;
 }
-function setIdentityValue(key, value) { return setIdentityValues({ [key]: value }); }
+function setIdentityValue(key, value, driver) { return setIdentityValues({ [key]: value }, driver); }
 function data() { return career; }
 function conflicted() { return blocked(); }
 // A career EXISTS (save on disk). For "career rules apply now", use inCareer().
@@ -888,14 +904,6 @@ function seatDriver(teamId, seatIdx, fallback) {
   if (career.flavour === "driver" && teamId === career.team && seatIdx === career.seat)
     return career.driver;
   return career.seats[seasonDriverId(teamId, seatIdx)] || fallback;
-}
-function setDriver(fields) {
-  if (!inCareer() || !career || career.flavour !== "myteam" || blocked() || stale()) return false;
-  const src = fields && typeof fields === "object" ? fields : {};
-  const name = (typeof src.name === "string" && src.name ? src.name : career.driver.name).slice(0, 22);
-  const code = String(src.code || career.driver.code || "YOU").toUpperCase().slice(0, 3);
-  const num = clamp((src.num | 0) || career.driver.num || 99, 1, 99);
-  return commit(() => { career.driver = { name, code, num }; });
 }
 function driverOverride(teamId, seatIdx) {
   if (!inCareer()) return null;
@@ -2164,7 +2172,7 @@ return {
   FACILITY_MAX, FACILITY_DISCOUNT, FACILITY_DISCOUNT_MAX, facility, facilityCost, facilityDiscount,
   upgradeFacility, SPONSOR_KINDS,
   renewHire, hireDriver, hirePending, HIRE_MIN,
-  salaryFor, expectedFinish, tierFinish, driverOverride, setDriver, devFor,
+  salaryFor, expectedFinish, tierFinish, driverOverride, devFor,
   AMBITION, ambition, ambitionOf, setAmbition, goalValueFor,
   GOAL_KINDS, GOAL_ORDER, goalLabel, goalNow, goalOnTrack, goalTypeFor,
   era, eraSeasonsLeft, seasonsElapsed, applyRegs,
