@@ -241,6 +241,8 @@ async function build(m, job) {
     if (!(await permitted) || job.cancelled) return;
   }
   adoptTeam(m.team); // readiness waits may have let another job change MY TEAM
+  // FESTIVE LIGHTS (#15115): the page's ask (TrackBuildClient festiveAsk), pinned for this build; absent = OFF.
+  SceneryFestive.force(SceneryFestive.resolve(SceneryFestive.MODES[m.festive] || "off", { automated: false }) ? "on" : "off");
   const t0 = performance.now();
   const track = Tracks.build(def, Object.assign({}, m.opts, { gfx, retainRibbonCpu: true }));
   const ms = performance.now() - t0;

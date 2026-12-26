@@ -1967,7 +1967,7 @@ function currentCarGroundMat(c, out) {
 const sessionDarkFor = (def) => raceTimeOfDay === "night" || raceTimeOfDay === "dusk" ||
   raceTimeOfDay === "dawn" || (raceTimeOfDay === "default" && !!def.night);
 const builtWorldFits = (def) => builtTrackId === def.id && builtTrackNight === sessionDarkFor(def) &&
-  builtGridSlots === fieldSize() && !customTeam.rowStale(track) && !bareStale();
+  builtGridSlots === fieldSize() && !customTeam.rowStale(track) && !bareStale() && !track.festiveStale;
 // chunkTerrain (#14443): TLX chunks the terrain at every tier; at tier >= 3 it still draws as the one fused mesh did.
 const trackBuildOpts = (night, gridSlots) => ({ night, gfx, chunkRibbons: PerfGov.tier() < 3, chunkTerrain: gfx?.chunkedTrackCoords === false, gridSlots, retainGraph: wantAgentSurface() });
 // The world freed: the old one before a stepped rebuild, or one the player picked away from (scheduleFlybyTrack).
@@ -2215,7 +2215,7 @@ const _menuGate = { warm: 0, generation: 0, ready: "", track: null, garageWarm: 
 const menuKey = (idx) => [idx, raceTimeOfDay, raceWeather, fieldSize(), customTeam.rowRev()].join("|");
 // What the BUILD reads (loadTrackStepped/trackBuildOpts): weather is not an input, time of day
 // only through sessionDarkFor. A menu build in flight for an equal key is kept (hunt 3 K5/X6).
-const buildKey = (idx) => { const d = Tracks.LIST[idx]; return d ? [idx, sessionDarkFor(d), fieldSize(), PerfGov.tier() < 3, customTeam.rowRev()].join("|") : ""; };
+const buildKey = (idx) => { const d = Tracks.LIST[idx]; return d ? [idx, sessionDarkFor(d), fieldSize(), PerfGov.tier() < 3, customTeam.rowRev(), LT.festive | 0].join("|") : ""; };
 const menuWorld = () => !!track && _menuGate.track === track && _menuGate.ready === menuKey(trackIdx) && !bareStale();
 let flybyBuildTimer = 0;
 const MENU_IDLE_MS = 1200;

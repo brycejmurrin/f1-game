@@ -179,6 +179,25 @@ destructures is untouched, and circuit files need no changes. Gate any migration
 with `node tools/track/graph-parity.cjs --all`. See
 [research/SCENE-GRAPH-PLAN.md](research/SCENE-GRAPH-PLAN.md).
 
+### Festive lights (`SceneryFestive`) — engine-internal, no `api` member
+
+`js/track/scenery/festive-lights.js` (#15115) is one generic pass `build-props.js` calls after the pit complex,
+only when `SceneryFestive.wanted()` (the `festive` lighting knob: 0 AUTO = 1 December to 6 January by the
+device's date, 1 ON, 2 OFF; AUTO is always off under automation, in a worker and in a VM). It reads what the
+build already recorded and hangs ONE instanced model (`festive|n` or `festive|d`: a 3 m wire with five bulbs)
+through `ctx.instance`:
+
+| Hung on | Source it reads | Where |
+|---|---|---|
+| gantry and footbridge legs | `track.props.list` kind `gantry` + `track.posts` | wound up each leg that stands |
+| fences, stand fronts | `track.props.spans` (`fence` with `h` >= 1.5, `bleacher` / `scaffoldStand` / `terrace` / `tieredBowl`) | along the top rail or the front row, nearest the start line first |
+| floodlight masts | `track.lampPosts` records with a `dist` | wound from 2 m up to under the head |
+
+A circuit file never calls it and no def key steers it. It is cosmetic: no lamp record, no barrier, no light
+occluder; a string whose bulb would stand over the road or the pit lane is not hung. The budget is 800 bulbs on a
+phone, 1400 by default, 2000 on a desktop DETAIL level (`CAP` 2000). `track.festive` (`{strings, segs, bulbs,
+budget, cap, pos}`) exists only on a build that hung them. Gate: `tests/unit/festive-lights.test.mjs`.
+
 ### Scenery themes and reusable kits
 
 Every `scenery(api)` receives `sceneryTheme`, `landmarkKit`, and `circuitKit`.
