@@ -1,0 +1,1 @@
+Fixed: Agent cards pr-reviewer, session-reader, and deploy-research now document the full spec-router jq slice, newest-first retro page order, and paged failed-job lookup (#15017).
