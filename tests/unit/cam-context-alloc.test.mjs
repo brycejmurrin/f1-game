@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { gameSource } from "../helpers/game-source.mjs";
+import { GAME_REL, gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -224,7 +224,7 @@ test("game.js CamTune.bindContext reader returns one pooled object with live tra
     player: { team: { id: "mclaren" } } };
   const ctx = { G, Teams: { LIST: [{ id: "mclaren" }, { id: "ferrari" }] },
     CamTune: { bindContext(read) { readContext = read; } } };
-  vm.runInNewContext(pool[0] + "\n" + statement[0], ctx, { filename: absSrc("js/game.js") });
+  vm.runInNewContext(pool[0] + "\n" + statement[0], ctx, { filename: absSrc(GAME_REL) });
   const a = readContext(), b = readContext();
   assert.equal(a, b, "two reads return the same pooled object");
   assert.equal(a.track, "spa");

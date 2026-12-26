@@ -5,7 +5,6 @@
 `js/game.js codeLines` 5677 → **5689** (+12). Deliberate raise past the absorb: indexed `rescueCarNear` helper so `updateCarAdvance` allocates no closure Context, plus pooled camera-tuner `{ track, car }` (#15031).
 `js/game.js lines` 9818 → **9832** (+14). Deliberate raise past the absorb: same helper and pooled camera context (#15031).
 `(tree) eagerCodeBytes` 4099029 → **4099275** (+246). Deliberate raise past the absorb: game.js helper/pool and rain-cells index-write cut list (#15031).
-`(tree) rawGameReads` 293 → **294** (+1). Deliberate raise past the absorb: cam-context-alloc loads the pooled bind snippet with `absSrc("js/game.js")` (#15031).
 Fragment: `ratchets.d/cursor--hot-path-alloc-15031-c60a.json`.
 ## 2026-12-25 — PR #<n> (cursor/ers-audio-14969-c0c9): ERS audio Overtake on empty pack and harvest headroom (#14969)
 
