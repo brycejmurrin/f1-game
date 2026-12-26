@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/agent-instructions-15016-3b3e): #15016 Codex shell guard reason passthrough + delegate exit-2 assertion
+
+`(tree) assertPins` 8947 → **8949** (+2). Booked unbooked pins: cross-tool-guards Codex shell adapter reason asserts (#15016).
+`(tree) assertPinsAll` 11656 → **11659** (+3). Booked unbooked pins: same guard delegation tests (#15016).
+Fragment: `ratchets.d/cursor--agent-instructions-15016-3b3e.json`.
 ## 2026-12-25 — PR #<n> (cursor/restore-career-formatting-15183): Restore career.js and custom-team.js whitespace after PR #15168 line-join ratchet trim (#15183)
 
 `(tree) eagerCodeBytes` 4102388 → **4102505** (+117). Deliberate raise past the absorb: re-expanded pre-join newlines and comments in `js/career/career.js` and `js/career/custom-team.js` with identical acorn token streams (#15183).
