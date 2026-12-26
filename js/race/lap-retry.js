@@ -18,7 +18,8 @@
  *
  * This is the session-start drop-in, not a mid-lap world checkpoint: practice
  * checkpoints stay the coach's (js/race/driving-coach.js TRY AGAIN), which calls
- * LapRetry.invalidate() when it moves the world. The weather arc needs no re-arm:
+ * LapRetry.invalidate() when it moves the world. Leaving for MENU drops it too
+ * (FlyingStart.stop(), #15098): it holds the track and the grid. The weather arc needs no re-arm:
  * WeatherArc.startChangeable() returns null in a time trial.
  *
  * Read only on the player's explicit pause-menu press: nothing here reaches the
