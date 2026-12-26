@@ -98,14 +98,19 @@ store.subscribe((change) => {
 });
 
 const retrySave = () => {
+  const readOnlySave = (r) => r && (r.reason === "ended" || r.reason === "calendar-unavailable" || r.reason === "unknown circuit");
   const saves = [];
   const career = typeof Career === "undefined" ? null : Career;
   if (career?.data?.() &&
       (!store.careerWriteStatus || store.careerWriteStatus().ok)) {
-    career.save(); saves.push(career.saveStatus());
+    career.save();
+    const st = career.saveStatus();
+    if (!readOnlySave(st)) saves.push(st);
   }
-  if (G.season && !career?.inCareer?.())
-    saves.push(SeasonCal.save(G.season));
+  if (G.season && !career?.inCareer?.()) {
+    const st = SeasonCal.save(G.season);
+    if (!readOnlySave(st)) saves.push(st);
+  }
   // A refused ghost holds a whole snapshot. Rebase pending laps against disk
   // before generic retry can overwrite a second tab's still-unannounced PBs.
   const pending = store.writeFailed?.();
@@ -857,6 +862,8 @@ function paintPickerCar(hidden = false) {
 
 function buildSelect(opts) {
   const inPlace = !!(opts && opts.inPlace);
+  // A season this build could not read whole stays unsaved; say so on entry.
+  if (!inPlace && G.seasonMode && SeasonCal.lastLoadLossy?.()) G.announce?.("UPDATE REQUIRED", 4, "info");
   // A menu door (the title is still up) opens a fresh picker: last visit's
   // search must not reopen it pre-filtered. Returns and in-place rebuilds keep it.
   if (opts?.stagedTrackId !== undefined || (!inPlace && els.overlay && !els.overlay.hidden)) {

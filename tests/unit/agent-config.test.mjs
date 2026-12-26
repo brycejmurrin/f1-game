@@ -1066,3 +1066,23 @@ test("worker card: the SHARED list matches protect-files.py and names owned-regi
   const want = [...shared.map((p) => `\`${p}\``), "(`tests/groups.json` included) is yours to edit", "node tools/ci/owned-registration.mjs"];
   assert.deepEqual(want.filter((w) => !card.includes(w)), [], "worker card misses these (#13793)");
 });
+
+// #15017: three hunt-verified agent-card recipes returned partial or wrong data as written.
+test("#15017: pr-reviewer, session-reader and deploy-research card recipes match CI and retro-stats", () => {
+  const jqFive = /jq '\{selected, overflow, oversize, spill, overBudgetRun\}'/;
+  const sr = read(".claude/agents/session-reader.md");
+  const deploy = read(".claude/agents/deploy-research.md");
+  const rows = [
+    [".claude/agents/pr-reviewer.md", jqFive],
+    [".cursor/agents/pr-reviewer.md", jqFive],
+    [".claude/agents/session-reader.md", /newest first \(the order[\s\S]*`before_id` returns them\)/, sr],
+    [".claude/agents/deploy-research.md", /\/runs\/<id>\/jobs\?per_page=100/, deploy],
+    [".claude/agents/deploy-research.md", /page=2/, deploy],
+    [".claude/agents/deploy-research.md", /Empty output means no job started/, deploy],
+  ];
+  const misses = rows.filter(([card, re, text]) => !re.test(text ?? read(card)));
+  if (/store add[^]*oldest first/i.test(sr)) {
+    misses.push(".claude/agents/session-reader.md: store add must not say oldest first");
+  }
+  assert.deepEqual(misses, []);
+});

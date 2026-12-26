@@ -183,7 +183,7 @@ window.PhysicsConsts = {
   KERB_CUE_HOLD: 0.1,
 
   DEPLOY_A: 3,        // extra accel from electric deploy
-  TAPER_LO: 41, TAPER_HI: 53,  // deploy tapers to 0 across this speed band
+  TAPER_LO: 41, TAPER_HI: 53,  // deploy tapers toward TAPER_FLOOR across this speed band (see PaceMath.taperAt)
                                        //   (a vStd() band — pace-normalised, so the
                                        //   taper sits at the same place on the dial).
                                        //   GAME BALANCE, not the 2026 curve (flat to

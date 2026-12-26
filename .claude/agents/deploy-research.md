@@ -98,9 +98,10 @@ return a short summary with citations (URLs + live vs local build numbers).
    provenance (is the commit an ancestor of the deploy tip?). The marker is a
    string literal the change adds, never a source identifier: the live bundle
    is minified, so a grep for a function or variable name proves nothing either way.
-2a. **A red Pages run.** Read only its failed jobs, one call:
-   `gh api repos/brycejmurrin/f1-game/actions/runs/<id>/jobs --jq '.jobs[]|select(.conclusion=="failure")|.name'`.
-   Report the names and the run URL; the cause is agent `ci-red-triage`'s, not yours.
+2a. **A red Pages run.** Read only its failed jobs:
+   `gh api repos/brycejmurrin/f1-game/actions/runs/<id>/jobs?per_page=100 --jq '.jobs[]|select(.conclusion=="failure")|.name'`
+   (when `total_count` is over 100, repeat with `&page=2`, and so on). Empty output means no job started — say so and
+   report the run URL either way; the cause is agent `ci-red-triage`'s, not yours.
 2b. **Exact bytes / hash evidence** (folded from the release-auditor agent,
    2026-10-26). When the parent asks WHICH bytes shipped, not only whether a
    commit did: `curl` the live `index.html` for the exact `<meta>` and script
