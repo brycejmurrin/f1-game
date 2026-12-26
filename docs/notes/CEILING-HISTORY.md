@@ -9,6 +9,11 @@ Fragment: `ratchets.d/cursor--restore-career-formatting-15183.json`.
 
 `(tree) eagerCodeBytes` 4099029 → **4099009** (−20). Fine-pointer wording stayed inside the eager wall after shortening key-bind idle notes (#14958).
 Fragment: `ratchets.d/cursor--desktop-polish-14958-c50e.json`.
+## 2026-12-25 — PR #<n> (claude/pit-signs-inert-upload-15102): pit-sign repaint keeps the old signs when a WGX upload fails (#15102)
+
+`(tree) eagerCodeBytes` 4104750 → **4104808** (+58). Deliberate raise past the absorb: one check in pit-signs.js `repaint` that refuses WGX's inert token before the old atlas is freed (#15102).
+Fragment: `ratchets.d/claude--pit-signs-inert-upload-15102.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/layout-newer-guard-947d): Two behaviour tests for #15166 newer layout guards
 
 `(tree) assertPins` 8947 → **8949** (+2). Deliberate raise past the absorb: VM behaviour tests for layout-preset and Appearance Studio newer-layout keeps (#15166).
