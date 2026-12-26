@@ -11,6 +11,12 @@ Fragment: `ratchets.d/cursor--layout-newer-guard-947d.json`.
 `(tree) typeofGuards` 2398 → **2403** (+5). Within the commit hook's absorb of 10: `typeof Log` / `typeof LiveRegion` guards on those same notices (#14985).
 Fragment: `ratchets.d/cursor--layout-future-version-14985.json`.
 
+## 2026-12-25 — PR #<n> (cursor/hot-path-alloc-15031-c60a): hot-path alloc #15031: game.js helper+pooled cam ctx, rain-cells cut list, allocation tests
+
+`js/game.js codeLines` 5677 → **5689** (+12). Deliberate raise past the absorb: indexed `rescueCarNear` helper so `updateCarAdvance` allocates no closure Context, plus pooled camera-tuner `{ track, car }` (#15031).
+`js/game.js lines` 9818 → **9832** (+14). Deliberate raise past the absorb: same helper and pooled camera context (#15031).
+`(tree) eagerCodeBytes` 4099029 → **4099275** (+246). Deliberate raise past the absorb: game.js helper/pool and rain-cells index-write cut list (#15031).
+Fragment: `ratchets.d/cursor--hot-path-alloc-15031-c60a.json`.
 ## 2026-12-25 — PR #<n> (cursor/ers-audio-14969-c0c9): ERS audio Overtake on empty pack and harvest headroom (#14969)
 
 `js/audio/engine.js lines` 2670 → **2671** (+1). Deliberate raise past the absorb: full-pack `decelTarget` clip and replay `otOn` (#14969).

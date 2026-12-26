@@ -19,6 +19,8 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { GAME_REL, gameSource } from "../helpers/game-source.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(root, "js/camera/offsets.js"), "utf8");
@@ -210,6 +212,30 @@ test("cornerHang with a tuned value reads its layers without building an array (
   } finally { probe.restore(); }
   assert.equal(probe.count(), 0, `1e5 cornerHang reads iterated ${probe.count()} arrays (a layers array per call before)`);
   assert.ok(Math.abs(sum / 1e5 - 0.4) < 1e-9);
+});
+
+test("game.js CamTune.bindContext reader returns one pooled object with live track/car (#15031)", () => {
+  const source = gameSource();
+  const pool = source.match(/const _camCtx = \{ track: null, car: null \};/);
+  const statement = source.match(/CamTune\.bindContext\(\(\) => \{[\s\S]*?return _camCtx;\s*\}\);/);
+  assert.ok(pool && statement, "game binds a pooled live camera context");
+  let readContext;
+  const G = { state: "race", track: { def: { id: "spa" } }, teamIdx: 0,
+    player: { team: { id: "mclaren" } } };
+  const ctx = { G, Teams: { LIST: [{ id: "mclaren" }, { id: "ferrari" }] },
+    CamTune: { bindContext(read) { readContext = read; } } };
+  vm.runInNewContext(pool[0] + "\n" + statement[0], ctx, { filename: absSrc(GAME_REL) });
+  const a = readContext(), b = readContext();
+  assert.equal(a, b, "two reads return the same pooled object");
+  assert.equal(a.track, "spa");
+  assert.equal(a.car, "mclaren");
+  G.player = { team: { id: "ferrari" } };
+  const c = readContext();
+  assert.equal(c, a, "a WATCH cut refills the same object");
+  assert.equal(c.car, "ferrari");
+  G.state = "menu";
+  assert.equal(readContext().car, "mclaren");
+  assert.equal(readContext(), a);
 });
 
 test("get() keeps track > car > mode > global precedence (#12886)", () => {

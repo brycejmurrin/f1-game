@@ -19,6 +19,7 @@ import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fakeG } from "../helpers/fake-g.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { Session } from "node:inspector";
 
 const TOTAL = 7004;          // Spa-sized lap
 const TAU_WET = 8, TAU_DRY = 36;
@@ -291,4 +292,96 @@ test("a dry-start local shower's tyre forecasts are built at the race start, wit
   b.at(60);
   const next = b.wa.startArc("rain", "dry", 90);
   assert.equal(next.cell, undefined);
+});
+
+// #15031: length = 0 dropped the reused cut list's backing store, then push+sort ran once per segment.
+function segWetLegacy(p, frac, t) {
+  if (!(t > 0)) return p.rs;
+  const cuts = [];
+  const cell = p.cell;
+  if (cell && cell.h < 0.5) {
+    const r = cell.v / cell.total, end = Math.min(t, cell.life);
+    if (r && end > 0) {
+      const q0 = frac - cell.c0 + cell.h, q1 = q0 - r * end;
+      const lo = Math.min(q0, q1), hi = Math.max(q0, q1);
+      for (let k = Math.floor(lo) - 1; k <= Math.ceil(hi); k++) {
+        for (let j = 0; j < 2; j++) {
+          const b = k + j * 2 * cell.h;
+          if (b > lo && b < hi) cuts.push((q0 - b) / r);
+        }
+      }
+    }
+  }
+  if (p.dur < t) cuts.push(p.dur);
+  if (p.cell && p.cell.life < t) cuts.push(p.cell.life);
+  cuts.sort((a, b) => a - b);
+  cuts.push(t);
+  const s = (p.w1 - p.rs) / p.dur;
+  let w = p.rs, ta = 0;
+  const covered = (c, fr, tt) => {
+    if (!c) return true;
+    if (tt >= c.life) return false;
+    if (c.h >= 0.5) return true;
+    let d = fr - (c.c0 + c.v * tt / c.total);
+    d -= Math.round(d);
+    return Math.abs(d) <= c.h;
+  };
+  for (let i = 0; i < cuts.length; i++) {
+    const tb = cuts[i];
+    if (!(tb > ta)) continue;
+    const mid = (ta + tb) / 2;
+    const cov = covered(p.cell, frac, mid);
+    if (cov && mid < p.dur) {
+      const tau = s >= 0 ? p.tauW : p.tauD;
+      const Ra = p.rs + s * ta, Rb = p.rs + s * tb;
+      w = Rb - s * tau + (w - Ra + s * tau) * Math.exp(-(tb - ta) / tau);
+    } else {
+      const T = cov ? p.w1 : p.wOut, tau = T >= w ? p.tauW : p.tauD;
+      w = T + (w - T) * Math.exp(-(tb - ta) / tau);
+    }
+    ta = tb;
+  }
+  return w;
+}
+
+test("segWet stays bit-equal to the previous cut-list maths, and a second 24-segment sweep allocates under 100 B (#15031)", async () => {
+  const { RC } = boot();
+  const p = { rs: 0, w1: 1, dur: 150, wOut: 0, cell: { c0: 0.2, h: 0.12, v: 11, life: 420, total: TOTAL }, tauW: TAU_WET, tauD: TAU_DRY };
+  const n = RC.SEGS;
+  for (const t of [0, 0.5, 10, 60, 149, 150, 151, 200, 400, 420, 450]) {
+    for (let i = 0; i < n; i++) {
+      const fr = RC.segFrac(i, n);
+      const got = RC.segWet(p, fr, t), want = segWetLegacy(p, fr, t);
+      assert.ok(Object.is(got, want), `seg ${i} t ${t}: ${got} vs legacy ${want}`);
+    }
+  }
+  // Heap delta counts V8 boxed doubles from Math.exp; the issue's 100 B budget is real objects on rain-cells.js.
+  const session = new Session(); session.connect();
+  const post = (m, q) => new Promise((res, rej) => session.post(m, q || {}, (e, v) => (e ? rej(e) : res(v))));
+  const sampled = async (fn) => {
+    await post("HeapProfiler.startSampling", { samplingInterval: 8, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+    fn();
+    return (await post("HeapProfiler.stopSampling")).profile;
+  };
+  try {
+    const slots = new Array(1024).fill(null), hist = new Map();
+    for (const s of (await sampled(() => { for (let i = 0; i < 2e5; i++) slots[i & 1023] = i * 0.1 + 0.3; })).samples)
+      hist.set(s.size, (hist.get(s.size) || 0) + 1);
+    const box = [...hist].sort((a, b) => b[1] - a[1])[0][0];
+    let sink = 0;
+    const sweep = () => { for (let i = 0; i < n; i++) sink += RC.segWet(p, RC.segFrac(i, n), 90.5); };
+    for (let i = 0; i < 400; i++) sweep();   // first sweep grows the reused cut list; later sweeps are the budget
+    const N = 400;
+    const profile = await sampled(() => { for (let i = 0; i < N; i++) sweep(); });
+    const node = new Map(), parent = new Map();
+    (function walk(nd) { node.set(nd.id, nd); for (const c of nd.children) { parent.set(c.id, nd); walk(c); } })(profile.head);
+    let owned = 0;
+    for (const s of profile.samples) {
+      if (s.size === box) continue;
+      let nd = node.get(s.nodeId);
+      while (nd && !nd.callFrame.url) nd = parent.get(nd.id);
+      if (nd && String(nd.callFrame.url).endsWith("js/race/rain-cells.js")) owned += s.size;
+    }
+    assert.ok(owned / N < 100, `second 24-segment segWet sweep owns ${owned / N} B of rain-cells objects (want < 100); sink ${sink}`);
+  } finally { session.disconnect(); }
 });
