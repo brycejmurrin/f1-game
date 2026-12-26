@@ -416,14 +416,15 @@ const SettingsNav = (function () {
       button.onclick = async () => {
         const request = generation;
         button.textContent = label; button.disabled = true; // #11317
+        const retry = Dom.isDesktop() ? "RESET UNAVAILABLE — PRESS TO RETRY" : "RESET UNAVAILABLE — TAP TO RETRY";
         try {
           const before = dep.SettingsExport;
           if (before && await before.ready()) {
             // #6263: a late bundle must not pull focus off a newer control.
             const ae = document.activeElement, moved = !!ae && ae !== button && ae !== document.body;
             if (request === generation && !panel.hidden && !document.getElementById("pmsettings")?.hidden) dep.SettingsExport.resetRow(id, button, { focus: !moved });
-          } else button.textContent = "RESET UNAVAILABLE — TAP TO RETRY";
-        } catch (_) { button.textContent = "RESET UNAVAILABLE — TAP TO RETRY"; }
+          } else button.textContent = retry;
+        } catch (_) { button.textContent = retry; }
         finally { button.disabled = false; }
       };
       panel.appendChild(button);

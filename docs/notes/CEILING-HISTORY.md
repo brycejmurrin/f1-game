@@ -5,6 +5,10 @@
 `(tree) eagerCodeBytes` 4102388 → **4102505** (+117). Deliberate raise past the absorb: re-expanded pre-join newlines and comments in `js/career/career.js` and `js/career/custom-team.js` with identical acorn token streams (#15183).
 Fragment: `ratchets.d/cursor--restore-career-formatting-15183.json`.
 
+## 2026-12-25 — PR #<n> (cursor/desktop-polish-14958-c50e): desktop polish copy, cursors, HUD sizes (#14958)
+
+`(tree) eagerCodeBytes` 4099029 → **4099009** (−20). Fine-pointer wording stayed inside the eager wall after shortening key-bind idle notes (#14958).
+Fragment: `ratchets.d/cursor--desktop-polish-14958-c50e.json`.
 ## 2026-12-25 — PR #<n> (cursor/layout-newer-guard-947d): Two behaviour tests for #15166 newer layout guards
 
 `(tree) assertPins` 8947 → **8949** (+2). Deliberate raise past the absorb: VM behaviour tests for layout-preset and Appearance Studio newer-layout keeps (#15166).

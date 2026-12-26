@@ -398,7 +398,7 @@ function create(G) {
     // pressed (a tablet with a Bluetooth keyboard), or when the map is already
     // customised — pointer: coarse says nothing about whether a keyboard exists.
     show: () => Dom.isDesktop() || Input.keyboardSeen() || !Input.keysAreDefault(),
-    idle: "Tap a key slot, then press the key you want. Esc cancels, CLEAR or Backspace empties the slot. A key already used by another action moves here.",
+    idle: "Select a key slot, then press the key you want. Esc cancels, CLEAR or Backspace empties the slot.",
     armedNote: "Press a key… (Esc cancels, CLEAR or Backspace clears)", resetNote: "Keys reset to the defaults.",
     groups: helpGroups(true),
   });
@@ -433,7 +433,7 @@ function create(G) {
     // once a pad has been seen, or when the map is already customised (buttons,
     // wheel axes, or a stick rest offset — any of those is a live controller).
     show: () => Input.padPresent() || Dom.isDesktop() || !controllerIsDefault(),
-    idle: "Tap a slot, then press a button on the controller. Esc cancels, CLEAR empties the slot. The stick and D‑pad steer.",
+    idle: "Select a slot, then press a button on the controller. Esc cancels.",
     clearNote: "CLEAR is selected — A empties the slot, B cancels.", armedNote: "Press a controller button… (D‑pad ◀ ▶ selects CLEAR, B cancels)", resetNote: "Controller reset to the defaults.",
     groups: helpGroups(false),
   });

@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { read, boot, fakePad, plain, bootUi, slotOf, releaseWheelPedal } from "../helpers/key-binds-rig.mjs";
+import { gameSource } from "../helpers/game-source.mjs";
 
 test("a phone hides both tables behind one hint until a key or a pad is seen", () => {
   const { $, press, fire, sb } = bootUi(false);
@@ -540,7 +541,7 @@ test("a successful key capture rebuilds once, restores the changed slot's focus,
   assert.equal(host.clears, clears + 1, "successful capture performs one render, not disarm + render");
   assert.equal(sb.document.activeElement, after, "focus follows the same logical slot onto its replacement");
   assert.equal(after.textContent, "F");
-  assert.match($("pm-keys-note").textContent, /Tap a key slot/);
+  assert.match($("pm-keys-note").textContent, /Select a key slot/);
   assert.match(read("index.html"), /id="pm-keys-note"[^>]*role="status"/,
     "the capture result is exposed as a polite status update");
 });
@@ -612,4 +613,32 @@ test("RESET hands its focus to the table it disables itself beside; a failed res
   assert.deepEqual(disk, before, "the reset was refused: nothing changed");
   assert.equal(r.$("pm-pad-reset").disabled, false);
   assert.ok(r.sb.document.activeElement === r.$("pm-pad-reset"), "a failed reset leaves focus on RESET");
+});
+
+test("fine-pointer copy: cited desktop strings have no tap/swipe/thumb (#14958)", () => {
+  const BAD = /\btap\b|swipe|thumb/i;
+  const cited = [
+    read("css/touch-controls.css").match(/HUD HIDDEN · PRESS EYE/)?.[0],
+    read("js/ui/pause-opts.js").match(/"PRESS AGAIN"/)?.[0],
+    read("js/ui/results-sheet.js").match(/"PRESS AGAIN TO CLEAR"/)?.[0],
+    read("js/ui/select-screen.js").match(/"SCROLL ROUNDS →"/)?.[0],
+    read("js/data/telemetry-view.js").match(/Select a driver to show or hide their lap/)?.[0],
+    read("js/ui/key-binds.js").match(/Select a key slot, then press the key you want/)?.[0],
+    gameSource().match(/HOLD: keep GAS pressed\./)?.[0],
+    read("js/ui/screen-looks.js").match(/Click anywhere or press Esc to return/)?.[0],
+    read("js/ui/settings-tabs.js").match(/RESET UNAVAILABLE — PRESS TO RETRY/)?.[0],
+    read("js/editor/designer.js").match(/Click to select · SELECT END \/ shift-click a SPAN/)?.[0],
+    read("js/career/career-ui.js").match(/RETIRE\? PRESS AGAIN — THE SLOT BECOMES READ-ONLY/)?.[0],
+  ];
+  assert.equal(cited.every(Boolean), true, "every cited fine-pointer string is present");
+  assert.equal(cited.some((s) => BAD.test(s)), false, cited.join(" | "));
+});
+
+test("CSS pins desktop start lights, TEAR OFF type, garage orbit and idle hide (#14958)", () => {
+  const overlays = read("css/overlays.css");
+  const hud = read("css/hud.css");
+  assert.equal(/\.light \{ width: max\(26px, 2\.1vw\); height: max\(26px, 2\.1vw\);/.test(hud), true);
+  assert.equal(/font: 600 calc\(var\(--fs-micro\) \* var\(--tear-z\)\)/.test(hud), true);
+  assert.equal(/body:has\(> #carsetup:not\(\[hidden\]\)\) #game \{ cursor: grab; \}/.test(overlays), true);
+  assert.equal(/data-cursor-idle/.test(overlays) && /cursor: none/.test(overlays), true);
 });
