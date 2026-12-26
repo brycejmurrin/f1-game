@@ -67,6 +67,7 @@
   "hud.overtake.pitLane": "Overtake unavailable in the pit lane",
   "hud.overtake.ready": "Overtake ready, {time} — press to deploy",
   "hud.overtake.restart": "Overtake held after the restart — available from the next lap",
+  "hud.overtake.timeTrial": "Overtake is not used in Time Trial",
   "hud.overtake.unavailable": "Overtake unavailable",
   "hud.overtake.waitingLeader": "Overtake waiting for the leader",
   "hud.rel.down": "{laps} down",
