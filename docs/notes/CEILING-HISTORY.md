@@ -1,5 +1,13 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-25 — PR #<n> (cursor/overtake-chip-14970-5882): #14970 OT chip reasons and pit-lane grant hold
+
+`js/ui/hud.js codeLines` 850 → **856** (+6). Deliberate raise past the absorb: Time Trial, qualifying, and held-grant Overtake chip readout branches (#14970 R9–R10).
+`js/ui/hud.js lines` 1279 → **1286** (+7). Deliberate raise past the absorb: same OT chip reason ladder and aria paths (#14970).
+`(tree) assertPinsAll` 11652 → **11653** (+1). Deliberate raise past the absorb: three hud-feel pins and one overtake-mode pit-grant pin (#14970).
+`(tree) eagerCodeBytes` 4102644 → **4103052** (+408). Deliberate raise past the absorb: hud.js chip ladder, overtake-mode raceGate arm split, game.js arm arg (#14970 R11).
+Fragment: `ratchets.d/cursor--overtake-chip-14970-5882.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/ers-audio-14969-c0c9): ERS audio Overtake on empty pack and harvest headroom (#14969)
 
 `js/audio/engine.js lines` 2670 → **2671** (+1). Deliberate raise past the absorb: full-pack `decelTarget` clip and replay `otOn` (#14969).

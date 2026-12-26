@@ -81,7 +81,7 @@ const OvertakeMode = (function () {
   function reset(c) {
     c.otE = c.otT = 0; c.otOn = c.otEarned = c.otArmed = false;
     // _otHold: a grant made while the gate was shut, kept until it reopens.
-    // _otShut: the gate shut as arm() last saw it (null = not yet); _otAct: an
+    // _otShut: the race-wide gate shut as arm() last saw it (null = not yet); _otAct: an
     // Activation this tick. _otS/_otLap are re-seeded from the car next tick.
     c._otHold = false; c._otS = c._otLap = c._otShut = c._otAct = null;
     ltcsLap.delete(c);
@@ -136,14 +136,13 @@ const OvertakeMode = (function () {
     }
   }
 
-  // `gate`: the race-wide switch (otEnabled) and the car's own (not finished,
-  // not held by the pit limiter). `speedOK`: above OT_MIN_SPEED.
-  // It also records the gate for lines()' hold: the crossing that opens it
-  // (the leader's, this very tick) starts a held allowance's usable lap.
-  function arm(c, gate, speedOK) {
-    if (!(c._otShut = !gate) && c._otAct) c._otHold = false;
-    if (!gate) { if (c.otOn) note(c, CUT); c.otOn = false; }
-    return c.otArmed = !!gate && !!speedOK && c.otE > 0 && !c.otOn && !c._otHold;
+  // carGate: full deploy gate; raceGate: otEnabled alone for lines()' hold (#14970
+  // R11 pit lane). Omitted raceGate matches carGate.
+  function arm(c, carGate, speedOK, raceGate) {
+    if (raceGate === undefined) raceGate = carGate;
+    if (!(c._otShut = !raceGate) && c._otAct) c._otHold = false;
+    if (!carGate) { if (c.otOn) note(c, CUT); c.otOn = false; }
+    return c.otArmed = !!carGate && !!speedOK && c.otE > 0 && !c.otOn && !c._otHold;
   }
 
   // After the fire decision. A HUMAN's press toggles (the button is an edge,

@@ -743,6 +743,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
   const otHeld = otMJ > 0 && !player.otArmed && !(player.otT > 0);   // granted, paused (below OT_MIN_SPEED)
   const pitHeld = G.state === "race" && !(player.otT > 0) && pit?.held?.(player);
   const otOff = G.state === "race" && !(player.otT > 0) && (pitHeld || (typeof G.otEnabled === "function" && !G.otEnabled()));
+  const otSess = sessionOf(timeTrial);
   let otReason = "";
   if (otOff) {
     const caution = spokenFlag ? spokenFlag.cn : G.cautionInfo?.();
@@ -751,8 +752,10 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
     // player knows whether to wait for green, a dry track or the opening lap
     // to pass; the input path still checks c.otArmed in game.js. Only the
     // Safety Car / red flag (B7.2.2c) and LOW GRIP (B7.2.2d) close it; a
-    // yellow or VSC flying on lap 1 must not be named as the reason.
+    // yellow or VSC flying on lap 1 must not be named as the reason. Time
+    // Trial is not a post-restart hold (#14970 R9).
     otReason = pitHeld ? "pit-lane"
+      : timeTrial ? "time-trial"
       : caution && caution.level >= RaceControl.LEVEL.SC ? "caution"
       : caution && caution.lowGrip ? "low-grip"
       : leader && leader.lap > 1 ? "race-control"   // the post-Safety-Car / red-flag hold (otHoldLap)
@@ -781,8 +784,11 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
     hClass(els.ot, ot);
     hData(els.ot, "gate", otReason || null);
     const mjTxt = otMJ.toFixed(2) + " MJ";
+    const otNext = player._otHold || player.otEarned
+      || (otSess === "quali" && !(player.otT > 0) && !otReady && !otPaused && !otHeld);
     const otText = player.otT > 0 ? "OVERTAKE " + mjTxt
                   : otOff ? (otReason === "pit-lane" ? "OT · PIT LANE"
+                    : otReason === "time-trial" ? "OT · OFF IN TT"
                     : otReason === "caution" ? "OT · CAUTION"
                     : otReason === "low-grip" ? "OT · LOW GRIP"
                     : otReason === "opening-lap" ? "OT · LAP 1"
@@ -790,11 +796,12 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
                     : otReason === "race-control" ? "OT · RESTART"
                     : "NO OVERTAKE")
                   : otReady ? "OT READY " + mjTxt
-                  : otPaused ? "OT PAUSED " + mjTxt : otHeld ? "OT HELD " + mjTxt
-                  : player.otEarned ? "OT · NEXT LAP" : "OT · CLOSE IN";
+                  : otPaused ? "OT PAUSED " + mjTxt
+                  : otNext ? "OT · NEXT LAP" : otHeld ? "OT HELD " + mjTxt : "OT · CLOSE IN";
     hText(els.ot, otText);
     hAttr(els.ot, "aria-label", player.otT > 0 ? hT("hud.overtake.active", { time: mjTxt }, "Overtake active, {time} left")
       : otOff ? (otReason === "pit-lane" ? hT("hud.overtake.pitLane", null, "Overtake unavailable in the pit lane")
+        : otReason === "time-trial" ? hT("hud.overtake.timeTrial", null, "Overtake is not used in Time Trial")
         : otReason === "caution" ? hT("hud.overtake.caution", null, "Overtake unavailable under caution")
         : otReason === "low-grip" ? hT("hud.overtake.lowGrip", null, "Overtake off in low grip conditions")
         : otReason === "opening-lap" ? hT("hud.overtake.openingLap", null, "Overtake unavailable on lap 1")
@@ -803,8 +810,8 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
         : hT("hud.overtake.unavailable", null, "Overtake unavailable"))
       : otReady ? hT("hud.overtake.ready", { time: mjTxt }, "Overtake ready, {time} — press to deploy")
       : otPaused ? hT("hud.overtake.paused", { time: mjTxt }, "Overtake paused, {time} — press to switch off")
+      : otNext ? hT("hud.overtake.earned", null, "Overtake earned — available from the start line")
       : otHeld ? hT("hud.overtake.held", { time: mjTxt }, "Overtake allowance held, {time} — unavailable at this speed")
-      : player.otEarned ? hT("hud.overtake.earned", null, "Overtake earned — available from the start line")
       : hT("hud.overtake.pending", null, "Overtake unavailable — be within one second at the detection line"));
   }
   if (!hudShown("aero")) return;

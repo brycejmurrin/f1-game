@@ -5245,7 +5245,7 @@ function updateCar(c, dt, ranked) {
   // is inside OT_GAP (docs/research/PIT-NEXT-STEPS-2026-09.md §4e).
   OvertakeMode.lines(c, track, gapAhead, otOpen && !pitHeld, detected, isQuali() && otEnabled());   // no detection-line EARN in the lane either; qualifying is an LTCS (B7.2.3(b))
   const otGate = !drive && otEnabled() && !c.finished && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
-  OvertakeMode.arm(c, otGate, otFast);
+  OvertakeMode.arm(c, otGate, otFast, otGate || pitHeld && !drive && otEnabled() && !c.finished);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
                       : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
                           _aiOtFire.blockerGap = blocker ? blockerGap : gapAhead * (c.speed || 1),

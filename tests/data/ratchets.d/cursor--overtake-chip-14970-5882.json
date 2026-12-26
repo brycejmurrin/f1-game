@@ -1,0 +1,12 @@
+{
+  "files": {
+    "js/ui/hud.js": {
+      "codeLines": 6,
+      "lines": 7
+    }
+  },
+  "tree": {
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 408
+  }
+}
