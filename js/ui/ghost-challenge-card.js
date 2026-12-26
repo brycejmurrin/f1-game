@@ -14,7 +14,7 @@ function fmt(t) {
   const ms = Math.round(t * 1000), m = Math.floor(ms / 60000);
   return m + ":" + ((ms % 60000) / 1000).toFixed(3).padStart(6, "0");
 }
-const COND_WORD = { dry: "DRY", wet: "WET", rain: "RAIN", overcast: "OVERCAST", fog: "FOG", storm: "STORM" };
+const COND_WORD = { dry: "DRY", wet: "WET", rain: "RAIN", overcast: "OVERCAST", fog: "FOG", storm: "STORM", snow: "SNOW" };
 const TOD_WORD = { dawn: "DAWN", day: "DAY", dusk: "DUSK", night: "NIGHT" };
 // The start card's model from a GhostShare.decode result: circuit, conditions, target and sender on one screen.
 function cardData(decoded, tracks) {

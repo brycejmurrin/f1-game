@@ -46,6 +46,8 @@ const LayoutPresets = (function () {
   // Arranged screens (ScreenPlacement) are part of every preset's picture: each preset starts shipped (#14142 H9).
   const PLACE_KEY = "screenPlacement";
   const placed = () => { const v = store() ? store().get(PLACE_KEY, null) : null; return !!(v && v.screens && Object.keys(v.screens).length); };
+  // v1 is this build's schema; a blob from a newer build is kept, never cleared by a preset (#15166).
+  const placementNewer = () => { const raw = store() ? store().get(PLACE_KEY, null) : null; return !!(raw && typeof raw === "object" && Number(raw.v) > 1); };
   const row = (screen, knob, value) => Object.freeze([screen, knob, value]);
   const PRESETS = Object.freeze([
     Object.freeze({ id: "shipped", name: "SHIPPED", note: "Every screen looks and sits as it ships. Your main-menu layout stays yours.", set: Object.freeze([]) }),
@@ -165,7 +167,7 @@ const LayoutPresets = (function () {
   function resetAll() {
     for (const s of screens()) if (!ScreenLooks.isShipped(s.id)) ScreenLooks.reset(s.id);
     if (has("PauseOpts")) for (const k in PAUSE_KNOBS) setKnob("pauseOpts", k, PAUSE_KNOBS[k].def);
-    if (placed()) store().set(PLACE_KEY, undefined);   // removed, as ScreenPlacement clears it
+    if (placed() && !placementNewer()) store().set(PLACE_KEY, undefined);   // removed, as ScreenPlacement clears it
   }
   /** The managed state, in owner terms, for UNDO. */
   function snapshot() {
@@ -237,8 +239,10 @@ const LayoutPresets = (function () {
       store().set(KEY, id);
     } finally { busy = false; }
     if (before.label !== id || undoSnap?.retry) undoSnap = before;
+    const keptPlacement = placementNewer() && placed();
     record(start, undoSnap);
-    if (skipped || !matches(id)) receipt = "Preset incomplete.";
+    if (keptPlacement) receipt = "Screen arrangement saved by a newer version is kept.";
+    else if (skipped || !matches(id)) receipt = "Preset incomplete.";
     paint();
     return { applied, skipped };
   }

@@ -1412,13 +1412,13 @@ const AgentView = (function () {
                        : skyL > 0.25 ? "overcast-bright"
                        : skyL > 0.08 ? "dim"
                        : "dark";
-      const wet = M4.isWet(wx);
+      const wet = M4.isWet(wx) || wx === "snow";
 
       const bits = [];
       bits.push(tod === "default" ? (dark ? "night" : "day") : tod);
       bits.push(brightness);
       if (wet) bits.push(M4.isRain(wx) ? "raining, road wet and reflective"
-                                       : "road wet and reflective");
+                       : wx === "snow" ? "snow, road wet" : "road wet and reflective");
       else if (wx !== "dry") bits.push(wx);
       if (dark && (flood > 0.01 || nLights > 0)) {
         bits.push("floodlit (" + Math.round(nLights) + " lights active)");

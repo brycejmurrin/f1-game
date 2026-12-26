@@ -5,13 +5,7 @@
 
 const CustomTeam = (function () {
 
-  const CZ_LIV_FIELDS = [
-    ["cz-stripe", "stripe"], ["cz-nosestripe", "noseStripe"], ["cz-detail", "accent"],
-    ["cz-nose", "nose"], ["cz-pod", "pod"], ["cz-wing", "wing"],
-    ["cz-fin", "fin"], ["cz-finart", "finArt"], ["cz-logo", "logo"],
-    ["cz-logo2", "logo2"], ["cz-logo3", "logo3"],
-    ["cz-halo", "halo"],
-  ];
+  const CZ_LIV_FIELDS = [["cz-stripe", "stripe"], ["cz-nosestripe", "noseStripe"], ["cz-detail", "accent"], ["cz-nose", "nose"], ["cz-pod", "pod"], ["cz-wing", "wing"], ["cz-fin", "fin"], ["cz-finart", "finArt"], ["cz-logo", "logo"], ["cz-logo2", "logo2"], ["cz-logo3", "logo3"], ["cz-halo", "halo"]];
 
   const CUSTOM_LOGO_KEY = "customLogo";
   const CUSTOM_LOGO_MAX = 384;
@@ -46,21 +40,20 @@ const CustomTeam = (function () {
     // True after a write through Career.setIdentityValue, whose success fires
     // the identity listener (init) — and that already runs syncCustomTeam.
     let viaCareer = false;
-    function identitySet(key, value) {
-      viaCareer = typeof Career !== "undefined" && Career.inCareer() && Career.data().flavour === "myteam" && !!Career.setIdentityValue;
-      if (viaCareer) return Career.setIdentityValue(key, value);
-      store.set(key, value);
-      return true;
+    function careerApi() { return typeof Career !== "undefined" ? Career : null; }
+    function identitySet(key, value, driver) {
+      const C = careerApi();
+      viaCareer = !!(C && C.inCareer() && C.data().flavour === "myteam" && C.setIdentityValue);
+      if (viaCareer) return C.setIdentityValue(key, value, driver);
+      store.set(key, value); return true;
     }
-    function keptIdentity(key, value) {   // a career refusal keeps the dialog (#5657)
+    function keptIdentity(key, value, driver) {   // a career refusal keeps the dialog (#5657)
       let kept = false;
-      try { kept = identitySet(key, value) !== false; } catch (_) {}
+      try { kept = identitySet(key, value, driver) !== false; } catch (_) {}
       if (!kept && announce) announce("TEAM NOT SAVED", 3, "info");
       return kept;
     }
-    function loadCustomTeam() {
-      return Teams.sanitizeCustom(identityGet("customTeam", store.get("customTeam", DEFAULT_CUSTOM)));
-    }
+    function loadCustomTeam() { return Teams.sanitizeCustom(identityGet("customTeam", store.get("customTeam", DEFAULT_CUSTOM))); }
     function customTeamIndex() { return Teams.LIST.findIndex((t) => t.id === "custom"); }
 
     function syncCustomTeam() {
@@ -74,21 +67,14 @@ const CustomTeam = (function () {
       const i = customTeamIndex();
       if (i >= 0) Teams.LIST.splice(i, 1);
       Teams.LIST.push(loadCustomTeam());
-      invalidateDecalTextures("custom");
-      invalidateCustomMeshCaches();
+      invalidateDecalTextures("custom"); invalidateCustomMeshCaches();
       syncLegendsTeam(keep);      // …and LEGENDS stays the entry after it
     }
 
     // What TrackPit.row() copies from MY TEAM into the built world. After an edit the
     // world's own copy differs, and game.js rebuilds it (#14964).
-    function rowRev() {
-      const t = Teams.LIST[customTeamIndex()] || DEFAULT_CUSTOM;
-      return JSON.stringify([t.name, t.short, t.color, t.color2, t.livery?.logo3]);
-    }
-    function rowStale(track) {
-      const b = track?.pit?.row?.boxes.find((x) => x.team === "custom");
-      return !!b && JSON.stringify([b.name, b.short, b.col, b.col2, b.logo3]) !== rowRev();
-    }
+    function rowRev() { const t = Teams.LIST[customTeamIndex()] || DEFAULT_CUSTOM; return JSON.stringify([t.name, t.short, t.color, t.color2, t.livery?.logo3]); }
+    function rowStale(track) { const b = track?.pit?.row?.boxes.find((x) => x.team === "custom"); return !!b && JSON.stringify([b.name, b.short, b.col, b.col2, b.logo3]) !== rowRev(); }
 
     function legendsTeamIndex() { return Teams.LIST.findIndex((t) => t.id === "legends"); }
 
@@ -107,18 +93,15 @@ const CustomTeam = (function () {
       if (typeof Legends === "undefined" || !Legends.LIST.length) return;
       const n = Legends.LIST.length;
       const want = Math.min(Math.max((seat != null ? seat : legendSeat()) | 0, 0), n - 1);
-      const t = Legends.team(Legends.LIST[want].id);
-      if (!t) return;
+      const t = Legends.team(Legends.LIST[want].id); if (!t) return;
       const i = legendsTeamIndex();
       // WHICH legend the slot held a moment ago, read BEFORE the splice: it is
       // what tells a genuine switch (Fangio -> Senna) apart from a re-sync of
       // the same seat, and only a switch may touch the player's sheet.
       const prev = i >= 0 && Teams.LIST[i] ? Teams.LIST[i].legend : null;
       if (i >= 0) Teams.LIST.splice(i, 1);
-      Teams.LIST.push(t);
-      seedLegendParts(Legends.LIST[want].id, prev);
-      invalidateDecalTextures("legends");
-      invalidateCustomMeshCaches();
+      Teams.LIST.push(t); seedLegendParts(Legends.LIST[want].id, prev);
+      invalidateDecalTextures("legends"); invalidateCustomMeshCaches();
     }
 
     /* THE PERIOD CAR HAS TO REACH THE GARAGE SHEET, not just the team record.
@@ -142,8 +125,7 @@ const CustomTeam = (function () {
      * is a sheet that silently belongs to whoever you picked first. */
     function seedLegendParts(id, prev) {
       if (!Legends.parts) return;
-      const period = Legends.parts(id);
-      if (!period) return;
+      const period = Legends.parts(id); if (!period) return;
       // getStored, not get: garage-defaults ships a parts.legends build, so get()
       // is never empty and a fresh install would keep that build for legend 0.
       const cur = store.getStored("parts.legends");
@@ -162,8 +144,7 @@ const CustomTeam = (function () {
     function legendSeat() {
       const i = legendsTeamIndex();
       if (getTeamIdx() === (i >= 0 ? i : Teams.LIST.length)) return getDriverIdx ? getDriverIdx() : 0;
-      const cur = i >= 0 ? Teams.LIST[i] : null;
-      const was = cur && typeof Legends !== "undefined" ? Legends.seatOf(cur.legend) : -1;
+      const cur = i >= 0 ? Teams.LIST[i] : null, was = cur && typeof Legends !== "undefined" ? Legends.seatOf(cur.legend) : -1;
       return was >= 0 ? was : 0;
     }
 
@@ -185,29 +166,19 @@ const CustomTeam = (function () {
         img.onload = () => {
           if (!current()) return;
           const sc = Math.min(1, CUSTOM_LOGO_MAX / Math.max(img.width, img.height));
-          const w = Math.max(1, Math.round(img.width * sc));
-          const h = Math.max(1, Math.round(img.height * sc));
-          const c = document.createElement("canvas");
-          c.width = w;
-          c.height = h;
+          const w = Math.max(1, Math.round(img.width * sc)), h = Math.max(1, Math.round(img.height * sc));
+          const c = document.createElement("canvas"); c.width = w; c.height = h;
           c.getContext("2d").drawImage(img, 0, 0, w, h);
           try { done(c.toDataURL("image/png")); } catch (_) { done(null); }
         };
-        img.onerror = () => done(null);
-        img.src = fr.result;
+        img.onerror = () => done(null); img.src = fr.result;
       };
-      fr.onerror = () => done(null);
-      fr.onabort = fr.onerror;
-      fr.readAsDataURL(file);
+      fr.onerror = () => done(null); fr.onabort = fr.onerror; fr.readAsDataURL(file);
     }
 
     // The mark rows LiveryTex can paint for MY TEAM right now (key → label), or
     // null when it cannot say. SAVE and the preview drop the rest (#13010 m2).
-    function czShownMarks() {
-      const slots = (typeof LiveryTex !== "undefined" && LiveryTex.markSlots)
-        ? LiveryTex.markSlots("custom") : null;
-      return slots ? new Map(slots.map((s) => [s.key, s.label])) : null;
-    }
+    function czShownMarks() { const slots = (typeof LiveryTex !== "undefined" && LiveryTex.markSlots) ? LiveryTex.markSlots("custom") : null; return slots ? new Map(slots.map((s) => [s.key, s.label])) : null; }
 
     function czOpen() { const d = getEls().customize; return !!d && !d.hidden; }
 
@@ -223,55 +194,31 @@ const CustomTeam = (function () {
         if (label && shown.has(key)) label.textContent = shown.get(key);
       }
       const box = $("cz-logo2"), out = $("cz-logo3"), none = $("cz-logo3-none");
-      if (box && out && !shown.has("logo2") && !box.classList.contains("cz-off") &&
-          out.classList.contains("cz-off")) {
-        out.value = box.value;
-        out.classList.remove("cz-off");
-        if (none) none.classList.remove("active");
-      }
+      if (box && out && !shown.has("logo2") && !box.classList.contains("cz-off") && out.classList.contains("cz-off")) { out.value = box.value; out.classList.remove("cz-off"); if (none) none.classList.remove("active"); }
       // Re-preview so the draft matches SAVE: a copied outline is shown before
       // it can be stored (#13010 m3). A closed dialog sets no draft —
       // openCustomize re-reads every field.
       if (czOpen()) czPreview(true);
     }
 
-    function refreshCustomLogoUi(dataUrl) {
-      const prev = $("cz-logo-prev");
-      if (!prev) return;
-      prev.hidden = !dataUrl;
-      if (dataUrl) prev.src = dataUrl;
-      czSyncMarkRows();
-    }
+    function refreshCustomLogoUi(dataUrl) { const prev = $("cz-logo-prev"); if (!prev) return; prev.hidden = !dataUrl; if (dataUrl) prev.src = dataUrl; czSyncMarkRows(); }
 
-    function czSetFinish(value) {
-      czFinish = value || "gloss";
-      for (const btn of document.querySelectorAll("#cz-finish [data-cz-finish]")) {
-        btn.classList.toggle("active", btn.dataset.czFinish === czFinish);
-      }
-    }
+    function czSetFinish(value) { czFinish = value || "gloss"; for (const btn of document.querySelectorAll("#cz-finish [data-cz-finish]")) btn.classList.toggle("active", btn.dataset.czFinish === czFinish); }
 
     function czSetLivField(domId, arr) {
       const inp = $(domId), none = $(domId + "-none");
       if (arr) { inp.value = rgbToHex(arr); inp.classList.remove("cz-off"); none.classList.remove("active"); }
-      else {
-        inp.value = inp.value && /^#[0-9a-fA-F]{6}$/.test(inp.value) ? inp.value : "#ffffff";
-        inp.classList.add("cz-off");
-        none.classList.add("active");
-      }
+      else { inp.value = inp.value && /^#[0-9a-fA-F]{6}$/.test(inp.value) ? inp.value : "#ffffff"; inp.classList.add("cz-off"); none.classList.add("active"); }
     }
 
     function czLivFromDialog() {
       const prev = loadCustomTeam();
       const liv = Object.assign({}, DEFAULT_CUSTOM.livery || {}, (prev && prev.livery) || {});
-      for (const [, key] of CZ_LIV_FIELDS) delete liv[key];
-      delete liv.finish;
+      for (const [, key] of CZ_LIV_FIELDS) delete liv[key]; delete liv.finish;
       // A mark row LiveryTex hides (an emblem has no `logo2`) keeps its input,
       // so a stale colour would be saved and return on CLEAR (#13010 m2).
       const shown = czShownMarks();
-      CZ_LIV_FIELDS.forEach(([domId, key]) => {
-        if (shown && /^logo/.test(key) && !shown.has(key)) return;
-        if (!$(domId).classList.contains("cz-off")) liv[key] = hexToRgb($(domId).value);
-      });
+      CZ_LIV_FIELDS.forEach(([domId, key]) => { if (shown && /^logo/.test(key) && !shown.has(key)) return; if (!$(domId).classList.contains("cz-off")) liv[key] = hexToRgb($(domId).value); });
       if (czFinish && czFinish !== "gloss") liv.finish = czFinish;
       return liv;
     }
@@ -293,62 +240,39 @@ const CustomTeam = (function () {
       if (key !== czPreviewKey) { czPreviewKey = key; invalidateDecalTextures("custom"); spMeshBust(); }
     }
     function czPreview(flush) {
-      $("cz-swatch1").style.background = $("cz-color").value;
-      $("cz-swatch2").style.background = $("cz-color2").value;
-      const code = ($("cz-code").value || "YOU").toUpperCase();
-      const short = ($("cz-short").value || "YOU").toUpperCase();
+      $("cz-swatch1").style.background = $("cz-color").value; $("cz-swatch2").style.background = $("cz-color2").value;
+      const code = ($("cz-code").value || "YOU").toUpperCase(), short = ($("cz-short").value || "YOU").toUpperCase();
       $("cz-pvtext").textContent = `#${$("cz-num").value || "99"} ${code} · ${short}`;
       $("cz-pvtext").style.color = $("cz-color").value;
       if (czPreviewTimer != null) { clearTimeout(czPreviewTimer); czPreviewTimer = null; }
-      if (flush === true) czPreview3d();
-      else czPreviewTimer = setTimeout(czPreview3d, 75);
+      if (flush === true) czPreview3d(); else czPreviewTimer = setTimeout(czPreview3d, 75);
     }
 
-    function czClearPreview() {
-      if (czPreviewTimer != null) { clearTimeout(czPreviewTimer); czPreviewTimer = null; }
-      setLivDraftOverride(null);
-      czPreviewKey = "";
-      invalidateDecalTextures("custom");   // back to the saved atlas
-      spMeshBust();
-    }
+    function czClearPreview() { if (czPreviewTimer != null) { clearTimeout(czPreviewTimer); czPreviewTimer = null; } setLivDraftOverride(null); czPreviewKey = ""; invalidateDecalTextures("custom"); spMeshBust(); }
 
+    function careerDriver() {
+      const C = careerApi(), c = C && C.inCareer && C.inCareer() && C.data && C.data();
+      return c && c.flavour === "myteam" && c.driver || null;
+    }
     function openCustomize() {
       const ct = loadCustomTeam();
-      $("cz-name").value = ct.name;
-      $("cz-short").value = ct.short;
-      $("cz-color").value = rgbToHex(ct.color);
-      $("cz-color2").value = rgbToHex(ct.color2);
-      $("cz-driver").value = ct.drivers[0].name;
-      $("cz-code").value = ct.drivers[0].code;
-      $("cz-num").value = ct.drivers[0].num;
+      $("cz-name").value = ct.name; $("cz-short").value = ct.short;
+      $("cz-color").value = rgbToHex(ct.color); $("cz-color2").value = rgbToHex(ct.color2);
+      const d0 = careerDriver() || ct.drivers[0];
+      $("cz-driver").value = d0.name; $("cz-code").value = d0.code; $("cz-num").value = d0.num;
       const liv = ct.livery || {};
       CZ_LIV_FIELDS.forEach(([domId, key]) => czSetLivField(domId, liv[key] || null));
-      czSetFinish(liv.finish);
-      refreshCustomLogoUi(loadCustomLogo());
-      czPreview(true);
+      czSetFinish(liv.finish); refreshCustomLogoUi(loadCustomLogo()); czPreview(true);
       getEls().customize.hidden = false;
     }
 
     function wireDialog() {
-      ["cz-name", "cz-short", "cz-color", "cz-color2", "cz-code", "cz-num"].forEach((id) => {
-        const el = $(id);
-        el.addEventListener("input", () => czPreview());
-        el.addEventListener("change", () => czPreview(true));
-      });
+      ["cz-name", "cz-short", "cz-color", "cz-color2", "cz-code", "cz-num"].forEach((id) => { const el = $(id); el.addEventListener("input", () => czPreview()); el.addEventListener("change", () => czPreview(true)); });
       CZ_LIV_FIELDS.forEach(([domId]) => {
         const el = $(domId);
         el.addEventListener("change", () => czPreview(true));
-        el.addEventListener("input", () => {
-          el.classList.remove("cz-off");
-          $(domId + "-none").classList.remove("active");
-          czPreview();
-        });
-        $(domId + "-none").onclick = () => {
-          $(domId).classList.add("cz-off");
-          $(domId + "-none").classList.add("active");
-          czPreview(true);
-          if (getSoundOn()) GameAudio.uiTick();
-        };
+        el.addEventListener("input", () => { el.classList.remove("cz-off"); $(domId + "-none").classList.remove("active"); czPreview(); });
+        $(domId + "-none").onclick = () => { $(domId).classList.add("cz-off"); $(domId + "-none").classList.add("active"); czPreview(true); if (getSoundOn()) GameAudio.uiTick(); };
       });
       for (const btn of document.querySelectorAll("#cz-finish [data-cz-finish]")) {
         btn.onclick = () => { czSetFinish(btn.dataset.czFinish); czPreview(true); if (getSoundOn()) GameAudio.uiTick(); };
@@ -360,34 +284,15 @@ const CustomTeam = (function () {
         // Teams.sanitizeCustom uppercases before the code-point cut (#5046),
         // strips control and bidi characters (#10290 C3) and clamps #0-99.
         const prev = loadCustomTeam();
-        const ct = Teams.sanitizeCustom({
-          ...prev,
-          name: $("cz-name").value,
-          short: $("cz-short").value,
-          color: hexToRgb($("cz-color").value),
-          color2: hexToRgb($("cz-color2").value),
-          livery: czLivFromDialog(),
-          drivers: [{
-            name: $("cz-driver").value,
-            code: $("cz-code").value,
-            num: parseInt($("cz-num").value, 10),   // #0 is a number, not "blank"
-          }, ...prev.drivers.slice(1)],
-        });
-        if (!keptIdentity("customTeam", ct)) return;
+        const ct = Teams.sanitizeCustom({ ...prev, name: $("cz-name").value, short: $("cz-short").value, color: hexToRgb($("cz-color").value), color2: hexToRgb($("cz-color2").value), livery: czLivFromDialog(), drivers: [{ name: $("cz-driver").value, code: $("cz-code").value, num: parseInt($("cz-num").value, 10) }, ...prev.drivers.slice(1)] });
+        if (!keptIdentity("customTeam", ct, careerDriver() && ct.drivers[0])) return;
         if (!viaCareer) syncCustomTeam();   // the career path synced already (#9463)
         // Inside a career the CONTRACT picks the car: saving the design must
         // not swap a driver career's seat for MY TEAM (the contracted car
         // became an AI and the points went to custom:0). A MY TEAM career
         // already races this team, so it loses nothing.
-        if (!(typeof Career !== "undefined" && Career.inCareer && Career.inCareer())) {
-          setTeamIdx(customTeamIndex());
-          setDriverIdx(0);
-          store.set("team", getTeamIdx());
-          store.set("driver", 0);
-        }
-        getEls().customize.hidden = true;
-        czClearPreview();
-        buildSelect();
+        if (!careerApi()?.inCareer?.()) { setTeamIdx(customTeamIndex()); setDriverIdx(0); store.set("team", getTeamIdx()); store.set("driver", 0); }
+        getEls().customize.hidden = true; czClearPreview(); buildSelect();
         if (isCarsetupVisible()) buildSetup();
         if (getSoundOn()) GameAudio.uiSelect();
       };
@@ -395,19 +300,14 @@ const CustomTeam = (function () {
       // and pad players had no way to reach the (hidden) file input at all.
       $("cz-logo-up").onclick = () => $("cz-logofile").click();
       $("cz-logofile").addEventListener("change", (e) => {
-        const f = e.target.files && e.target.files[0];
-        if (!f) return;
-        const generation = ++logoGeneration;
-        const current = () => generation === logoGeneration;
+        const f = e.target.files && e.target.files[0]; if (!f) return;
+        const generation = ++logoGeneration, current = () => generation === logoGeneration;
         readLogoFile(f, (dataUrl, why) => {
           if (!current()) return;
           // An unreadable, undecodable or refused file says so (#10290 C4).
           if (!dataUrl) return announce && announce(why || "LOGO NOT LOADED", 3, "info");
           if (!keptIdentity(CUSTOM_LOGO_KEY, dataUrl)) return;
-          applyCustomLogo(dataUrl);
-          refreshCustomLogoUi(dataUrl);
-          invalidateDecalTextures("custom");
-          spMeshBust();
+          applyCustomLogo(dataUrl); refreshCustomLogoUi(dataUrl); invalidateDecalTextures("custom"); spMeshBust();
           if (getSoundOn()) GameAudio.uiSelect();
         }, current);
         e.target.value = "";
@@ -415,10 +315,7 @@ const CustomTeam = (function () {
       $("cz-logo-clear").onclick = () => {
         ++logoGeneration;
         if (!keptIdentity(CUSTOM_LOGO_KEY, null)) return;
-        applyCustomLogo(null);
-        refreshCustomLogoUi(null);
-        invalidateDecalTextures("custom");
-        spMeshBust();
+        applyCustomLogo(null); refreshCustomLogoUi(null); invalidateDecalTextures("custom"); spMeshBust();
         if (getSoundOn()) GameAudio.uiTick();
       };
     }
@@ -432,10 +329,7 @@ const CustomTeam = (function () {
           try { spMeshBust(); } catch (_) { /* garage scene may not be up yet */ }
           // An open dialog would SAVE its stale fields over the other tab's
           // team: reload them from the store and say so (#13010 m1).
-          if (czOpen()) {
-            openCustomize();
-            if (announce) announce("TEAM CHANGED IN ANOTHER TAB", 3, "info");
-          }
+          if (czOpen()) { openCustomize(); if (announce) announce("TEAM CHANGED IN ANOTHER TAB", 3, "info"); }
         }
         if (change.clear || change.key === "customLogo") {
           ++logoGeneration;
@@ -450,11 +344,7 @@ const CustomTeam = (function () {
 
     function wireLiveryTexMarkChange() {
       if (typeof LiveryTex === "undefined" || !LiveryTex.onMarkChange) return;
-      LiveryTex.onMarkChange(() => {
-        invalidateDecalTextures("custom");
-        spMeshBust();
-        czSyncMarkRows();
-      });
+      LiveryTex.onMarkChange(() => { invalidateDecalTextures("custom"); spMeshBust(); czSyncMarkRows(); });
       applyCustomLogo(loadCustomLogo());
     }
 
@@ -462,7 +352,7 @@ const CustomTeam = (function () {
     function init() {
       if (inited) return;
       inited = true;
-      if (typeof Career !== "undefined" && Career.onIdentityChange) Career.onIdentityChange(() => {
+      careerApi()?.onIdentityChange?.(() => {
         ++logoGeneration; syncCustomTeam(); applyCustomLogo(loadCustomLogo()); refreshCustomLogoUi(loadCustomLogo()); spMeshBust();
       });
       wireDialog();

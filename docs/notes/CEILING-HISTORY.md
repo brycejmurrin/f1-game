@@ -4,6 +4,11 @@
 
 `(tree) eagerCodeBytes` 4099029 → **4099009** (−20). Fine-pointer wording stayed inside the eager wall after shortening key-bind idle notes (#14958).
 Fragment: `ratchets.d/cursor--desktop-polish-14958-c50e.json`.
+## 2026-12-25 — PR #<n> (cursor/layout-newer-guard-947d): Two behaviour tests for #15166 newer layout guards
+
+`(tree) assertPins` 8947 → **8949** (+2). Deliberate raise past the absorb: VM behaviour tests for layout-preset and Appearance Studio newer-layout keeps (#15166).
+`(tree) assertPinsAll` 11652 → **11654** (+2). Deliberate raise past the absorb: same two tests (#15166).
+Fragment: `ratchets.d/cursor--layout-newer-guard-947d.json`.
 ## 2026-12-25 — PR #<n> (cursor/ers-audio-14969-c0c9): ERS audio Overtake on empty pack and harvest headroom (#14969)
 
 `js/audio/engine.js lines` 2670 → **2671** (+1). Deliberate raise past the absorb: full-pack `decelTarget` clip and replay `otOn` (#14969).

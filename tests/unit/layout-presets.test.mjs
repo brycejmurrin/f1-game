@@ -347,6 +347,17 @@ test("successful layout receipts survive reload and a newer edit blocks a refuse
   assert.ok(a.M.canUndo);
 });
 
+test("#15166 a newer screenPlacement blob survives every layout preset, including SHIPPED", () => {
+  const place = { v: 2, screens: { pause: { landscape: { panel: { width: 50 } } } } };
+  for (const id of ["shipped", "thumb", "compact", "big"]) {
+    const { M, data, dom, flush } = boot({ stored: { screenPlacement: structuredClone(place) } });
+    M.apply(id);
+    assert.deepEqual(plain(data.screenPlacement), place, id + " leaves the newer blob");
+    flush();
+    assert.match(dom.byId("pm-layoutpreset-note").textContent, /newer version is kept/i, id + " tells the player");
+  }
+});
+
 test("arranged screens: SHIPPED clears screenPlacement, reads CUSTOM while placed, UNDO restores it (#14142 H9)", () => {
   const place = { v: 1, screens: { pause: { x: 10, y: 0, w: 50, h: 80 } } };
   const { M, data } = boot({ stored: { screenPlacement: place } });
