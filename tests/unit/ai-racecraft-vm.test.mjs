@@ -661,3 +661,41 @@ test("an AI car's queue cap bounds _vmaxNow with the flap open inside a zone (#1
   assert.ok(seen.length > 500, `queue-capped flap-open AI ticks inside a zone in 40 s of Monza: ${seen.length} (a scenario with none proves nothing)`);
   assert.equal(over.length, 0, `${over.length} of ${seen.length} capped flap-open ticks had _vmaxNow above max(q, crawl), worst +${Math.max(0, ...over).toFixed(2)} m/s`);
 });
+
+// #15105: accelCeil = vmax + 14 * pace.k let ERS or overtake carry an AI car past its traffic cap (measured: up to +6.29 m/s).
+// Same cap rebuild as #14966 above, read against the car's speed over the whole step. A step that starts above the cap may
+// only bleed. The other half: a car latched on a pass with a clear lane beside the blocker has no cap, and still deploys past it.
+test("an AI follower deploying in the queue window never accelerates past its cap, and ERS still completes a pass (#15105)", { timeout: 240_000 }, async () => {
+  let cap = null, capV = 0, floor = 0, live = false, k = 1, over = 0, worst = 0, capped = 0; const caps = new Map(), pulls = new Map(), done = new Set();
+  const onEval = (f, ctx) => {
+    if (f !== "js/physics/ai-drive.js") return;
+    const A = ctx.AiDrive, wrap = (name, fn) => { const orig = A[name]; assert.equal(typeof orig, "function", name); A[name] = function () { const r = orig.apply(this, arguments); if (live) fn(arguments, r); return r; }; };
+    wrap("followGap", () => { cap = null; floor = 0; });
+    wrap("queueFloor", (a, r) => { floor = r * k; });
+    wrap("queueBrake", (a) => { capV = a[0]; cap = Math.max(a[1] + Math.min(8, Math.max(-6, a[3] - a[4])), floor); });
+    wrap("paceSample", (a) => { const c = a[2]; if (cap != null && c.speed === capV && !c.human) caps.set(c, { cap, v0: c.speed }); cap = null; });
+  };
+  const g2 = await createGame({ pinCircuits: ["monza"], track: "monza", carMeshes: false, onEval, storage: { difficulty: "hard", raceGrid: null } });
+  try {
+    g2.apex.seed(1); await g2.race("monza", null, null, { laps: 3 }); g2.aiOnly();
+    k = g2.G.pace.k; live = true;
+    for (let i = 0; i < 3600; i++) {
+      caps.clear(); g2.step(1, 1 / 60);
+      for (const [c, r] of caps) {
+        // A contact impulse is not thrust. A light rear bump leaves no contactT (collide.js flags only a corrected overlap), so bumper range counts too.
+        if (!c.deploying || c.contactT > 0 || g2.G.cars.some((o) => o !== c && Math.abs(o.prog - c.prog) < LCAR + 0.1 && Math.abs(o.x - c.x) < WCAR)) continue;
+        capped++; const e = c.speed - Math.max(r.cap, r.v0); if (e > 1e-6) { over++; worst = Math.max(worst, e); }
+      }
+      for (const c of g2.G.cars) {
+        if (c.human) continue;
+        const b = c.passOf;   // +8 m/s over the blocker is the most the queue cap ever allows
+        if (b && !caps.has(c) && c.deploying && c.prog < b.prog && Math.abs(c.x - b.x) >= 1.8 && c.speed > b.speed + 8) pulls.set(c, b);
+        const t = pulls.get(c); if (t && c.prog > t.prog + LCAR) { done.add(c); pulls.delete(c); }
+      }
+    }
+    live = false;
+  } finally { g2.close(); }
+  assert.ok(capped > 500, `queue-capped deploying AI ticks in 60 s of Monza: ${capped} (a scenario with none proves nothing)`);
+  assert.equal(over, 0, `${over} of ${capped} capped deploying ticks gained speed above the cap, worst +${worst.toFixed(2)} m/s in one step`);
+  assert.ok(done.size > 0, "no AI car deployed past a blocker with a clear lane beside it and finished the pass");
+});
