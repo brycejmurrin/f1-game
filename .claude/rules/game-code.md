@@ -21,11 +21,12 @@ paths:
 - Circuit edits go in `js/circuits/<id>.js`; engine changes in `js/track/`.
 - `tests/data/ratchets.json` ratchets game.js and the other big modules — pay for every added line. The commit hook
   absorbs up to 20 lines of growth by itself. For a documented raise the brief owns:
-  `node tools/check/ratchets.mjs --update --fragment --reason=…` (skill `ratchet-triage`). For an exact ceiling:
-  `--update --lower-only --absolute`. Never run `--auto-raise[=N]`, plain `--update` (without `--lower-only` or
-  `--fragment`), or `--absolute` except the lower-only form; growth past its `absorb` without a fragment means extract
-  or shrink (skill `slim-bloat`). A tree-wide ceiling past its `absorb` needs the `ratchet-raise` label (Bryce or the
-  orchestrator).
+  `node tools/check/ratchets.mjs --update --fragment --reason=…` (skill `ratchet-triage`; over budget or outside OWNED:
+  `needs-decision` before the push). For a count that fell: `--update --lower-only` on your topic branch (fragment);
+  `sync-pr` when the tip moved. Never `--absolute` on a topic branch (it writes `ratchets.json`, deploy/detached only).
+  Never run `--auto-raise[=N]` or plain `--update` without `--lower-only` or `--fragment`; growth past its `absorb`
+  without a fragment means extract or shrink (skill `slim-bloat`). A tree-wide ceiling past its `absorb` needs the
+  `ratchet-raise` label (Bryce or the orchestrator).
 - localStorage keys are prefixed `apex26.`. Logging goes through `Log` (`js/core/log.js`), never bare `console.*`.
 - Coordinates, `+k = LEFT`, and `def._sceneryShift`: the nested `js/track/CLAUDE.md` and `js/circuits/CLAUDE.md`
   own them and load with those directories.
