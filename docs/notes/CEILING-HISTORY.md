@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-26 — PR #<n> (cursor/exit-latches-14962-645c): endRace typeof-guarded VisualShiftCues.clear() beside Droplets.clear() (#14962)
+
+`(tree) eagerCodeBytes` 4102644 → **4102708** (+64). Deliberate raise past the absorb: typeof-guarded `VisualShiftCues.clear()` in `endRace` so a latched shift cue does not survive into results (#14962).
+`(tree) typeofGuards` 2398 → **2399** (+1). Deliberate raise past the absorb: the same `typeof VisualShiftCues` guard in `endRace` (#14962).
+Fragment: `ratchets.d/cursor--exit-latches-14962-645c.json`.
 ## 2026-12-25 — PR #<n> (cursor/ers-audio-14969-c0c9): ERS audio Overtake on empty pack and harvest headroom (#14969)
 
 `js/audio/engine.js lines` 2670 → **2671** (+1). Deliberate raise past the absorb: full-pack `decelTarget` clip and replay `otOn` (#14969).
