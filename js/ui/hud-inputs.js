@@ -202,7 +202,8 @@ const HudInputs = (function () {
       : I18n.t("hud.inputs.reviewEmpty", null, "No continuous input samples. Enable INPUTS in Settings → Display → HUD and drive in Standard view, then pause to review.");
     if (!c || !samples.length) return;
     const w = reviewCanvas.clientWidth || 640, h = 180;
-    const dpr = Math.max(1, Math.min(3, win && win.devicePixelRatio || 1));
+    const zoom = reviewCanvas.currentCSSZoom || 1;
+    const dpr = Math.min(3, Math.max(1, zoom * (win && win.devicePixelRatio || 1)));
     reviewCanvas.width = Math.round(w * dpr); reviewCanvas.height = Math.round(h * dpr);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     const left = 36, right = w - 52, top = 28, bottom = h - 28;
@@ -319,7 +320,64 @@ const HudInputs = (function () {
       Array.isArray(change.keys) && change.keys.includes("hudElements")) && !isOn()) reset();
   });
 
+  // Race idle cursor (#14958): hide the arrow after 2.5 s still, restore on move, pause or a dialog.
+  const IDLE_MS = 2500;
+  let idleTimer = 0;
+  const later = (fn, ms) => (win && typeof win.setTimeout === "function" ? win.setTimeout(fn, ms) : setTimeout(fn, ms));
+  const sooner = (id) => { if (!id) return; if (win && typeof win.clearTimeout === "function") win.clearTimeout(id); else clearTimeout(id); };
+  function finePointer() {
+    return Dom.isDesktop(doc);
+  }
+  function racing() {
+    return !!(doc && doc.body && doc.body.classList && doc.body.classList.contains("in-race"));
+  }
+  function overlayOpen() {
+    if (!doc) return true;
+    const pause = doc.getElementById && doc.getElementById("pausemenu");
+    if (pause && pause.hidden === false) return true;
+    try { if (globalThis.UiLayers && UiLayers.anyOpen && UiLayers.anyOpen()) return true; } catch (_) { /* layers optional in VM */ }
+    return false;
+  }
+  function showRaceCursor() {
+    sooner(idleTimer); idleTimer = 0;
+    if (doc && doc.body && doc.body.removeAttribute) doc.body.removeAttribute("data-cursor-idle");
+  }
+  function hideRaceCursor() {
+    idleTimer = 0;
+    if (!finePointer() || !racing() || overlayOpen()) { showRaceCursor(); return; }
+    if (doc.body.setAttribute) doc.body.setAttribute("data-cursor-idle", "");
+  }
+  function bumpRaceCursor() {
+    showRaceCursor();
+    if (!finePointer() || !racing() || overlayOpen()) return;
+    idleTimer = later(hideRaceCursor, IDLE_MS);
+  }
+  if (doc && doc.body && doc.body.classList && typeof doc.body.classList.add === "function"
+      && win && typeof win.addEventListener === "function") {
+    win.addEventListener("pointermove", bumpRaceCursor);
+    if (typeof MutationObserver === "function") {
+      const watch = new MutationObserver(() => {
+        if (!racing() || overlayOpen()) showRaceCursor();
+        else bumpRaceCursor();
+      });
+      watch.observe(doc.body, { attributes: true, attributeFilter: ["class"] });
+      const pause = doc.getElementById && doc.getElementById("pausemenu");
+      if (pause) watch.observe(pause, { attributes: true, attributeFilter: ["hidden"] });
+      // Race entry adds in-race while the plate is still up (UiLayers gated),
+      // then lowers it by hidden alone. Watch every layer id the owner lists
+      // so a keyboard-only driver still arms the idle timer after lights-out
+      // (#14958) without naming a container this file does not own.
+      const layerIds = (globalThis.UiLayers && UiLayers.LAYER_IDS) || [];
+      for (const id of layerIds) {
+        if (id === "pausemenu") continue;
+        const el = doc.getElementById && doc.getElementById(id);
+        if (el) watch.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+      }
+    }
+    if (racing() && !overlayOpen()) bumpRaceCursor();
+  }
+
   // LAZY_RACE_SESSION (#5682 pays the eager budget): game.js's eval-time mountReview runs before this file loads.
   mountReview();
-  return Object.freeze({ N, STEP_S, WINDOW_S, createTrace, levelY, steerY, frame, trace, snapshot, reset, mountReview });
+  return Object.freeze({ N, STEP_S, WINDOW_S, IDLE_MS, createTrace, levelY, steerY, frame, trace, snapshot, reset, mountReview, bumpRaceCursor, showRaceCursor });
 })();

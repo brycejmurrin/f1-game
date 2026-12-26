@@ -888,7 +888,7 @@ function buildSelect(opts) {
   els.selGo.dataset.seasonComplete = seasonComplete ? "1" : "";
   paintPickerCar(seasonComplete || room);
   const count = $("sel-track-count");
-  if (count) count.textContent = G.seasonMode ? "SWIPE ROUNDS →" : Tracks.LIST.length + " CIRCUITS · MORE →";
+  if (count) count.textContent = G.seasonMode ? (Dom.isDesktop() ? "SCROLL ROUNDS →" : "SWIPE ROUNDS →") : Tracks.LIST.length + " CIRCUITS · MORE →";
   els.selTitle.textContent = room ? "THE RACE"
     : seasonComplete ? "SEASON COMPLETE"
     : G.seasonMode ? "SEASON — ROUND " + ((G.season && G.season.round || 0) + 1)

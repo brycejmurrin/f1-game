@@ -223,6 +223,7 @@ const DesignerCanvas = (function () {
         dragGroup = [i]; dragOrigins = [[work[i][0], work[i][1]]]; drag0 = [work[i][0], work[i][1]];
       }
       if (hooks.onBegin) hooks.onBegin();
+      paintCursor();
     }
     /** Apply the dragged handle's world delta to every member of the drag group. */
     function placeGroup(wx, wz) {
@@ -334,6 +335,7 @@ const DesignerCanvas = (function () {
         mode = "press";
         armHold(ev.pointerId, i);
         render();
+        paintCursor();
         return;
       }
       const k = hitSegment(p.x, p.y);
@@ -346,10 +348,19 @@ const DesignerCanvas = (function () {
         placeGroup(toWX(p.x), toWZ(p.y));
         sel = dragI; span = -1; tellSelect();
         render();
+        paintCursor();
         return;
       }
       // Empty space: pan. Never hits a node, so it never moves one.
       mode = "pan";
+      paintCursor();
+    }
+    function paintCursor() {
+      if (!canvas.style) return;
+      if (tool === "draw") { canvas.style.cursor = "crosshair"; return; }
+      if (mode === "pan" || mode === "drag" || mode === "pinch") { canvas.style.cursor = "grabbing"; return; }
+      if (hover >= 0) { canvas.style.cursor = "pointer"; return; }
+      canvas.style.cursor = "grab";
     }
     function onMove(ev) {
       const p = local(ev);
@@ -358,6 +369,7 @@ const DesignerCanvas = (function () {
         // No button down: hover feedback only.
         const h = mode === "none" ? hitHandle(p.x, p.y) : -1;
         if (h !== hover) { hover = h; render(); }
+        paintCursor();
         return;
       }
       const prev = pointers.get(ev.pointerId);
@@ -380,7 +392,7 @@ const DesignerCanvas = (function () {
         return;
       }
       if (mode === "press") {
-        if (tryArmDrag(p)) { render(); return; }
+        if (tryArmDrag(p)) { render(); paintCursor(); return; }
         return;
       }
       if (mode === "drag" && work) {
@@ -429,6 +441,7 @@ const DesignerCanvas = (function () {
           if (out && (moved || inserted)) { if (hooks.onChange) hooks.onChange(out, kind); }
           else if (hooks.onPick) hooks.onPick(dragI, { shiftKey: pickShift, altKey: !!ev.altKey });
           dragI = -1; dragGroup = null; dragOrigins = null; drag0 = null; render();
+          paintCursor();
           return;
         }
         if (mode === "draw") {
@@ -438,6 +451,7 @@ const DesignerCanvas = (function () {
           return;
         }
         mode = "none"; press = null;
+        paintCursor();
         if (hooks.onView) hooks.onView(cam.view());
       } finally {
         notifyIdle();
@@ -549,7 +563,7 @@ const DesignerCanvas = (function () {
     canvas.addEventListener("wheel", onWheel, { passive: false });
     canvas.addEventListener("dblclick", onDblClick);
     canvas.addEventListener("keydown", onKey);
-    function onLeave() { if (hover !== -1 && mode === "none") { hover = -1; render(); } }
+    function onLeave() { if (hover !== -1 && mode === "none") { hover = -1; render(); } paintCursor(); }
     canvas.addEventListener("pointerleave", onLeave);
 
     // ── render ──────────────────────────────────────────────────────────────
@@ -852,7 +866,7 @@ const DesignerCanvas = (function () {
        *  coords — drawn as the dashed ghost of what the tool would stamp there.
        *  opts.pickOnly: select only (no insert / drag / nudge / double-tap delete). */
       setTool(name, previewFn, opts) {
-        tool = name || "select"; canvas.style.cursor = tool === "draw" ? "crosshair" : "default";
+        tool = name || "select"; paintCursor();
         pickOnly = !!(opts && opts.pickOnly);
         const fn = typeof previewFn === "function" ? previewFn : null;
         if (fn || preview) { preview = fn; ghost = null; ghostKey = null; paint(); }
@@ -881,6 +895,7 @@ const DesignerCanvas = (function () {
       },
     };
     cam.resize();
+    paintCursor();
     return api;
   }
 

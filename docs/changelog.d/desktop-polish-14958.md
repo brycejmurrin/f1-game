@@ -1,0 +1,1 @@
+Improved: Desktop mouse-and-keyboard copy no longer says tap, swipe or thumb; the designer canvas and garage car show grab/orbit cursors; the race cursor hides after a short idle; start lights, TEAR OFF and REVIEW INPUTS stay readable at desktop HUD size (#14958).
