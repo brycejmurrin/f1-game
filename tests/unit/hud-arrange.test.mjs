@@ -1965,6 +1965,10 @@ test("#14985 m3: the ARRANGE kept-layout notice stays visible after arrange mode
     el._rect = rect;
     el.getClientRects = () => [rect];
   }
+  const help = dom.byId("pm-hud-arrange-help");
+  help.className = "adv-help";
+  help.textContent = "Drag panels into place or use Tools to resize, align or preview them. Red outlines mark overlaps.";
+  let hideNotice = null;
   const ctx = {
     document: dom.document, window: null, innerWidth: 852, innerHeight: 393,
     GameStore: { store: { get: (k, d) => (k in stored ? stored[k] : d), set: (k, v) => { stored[k] = v; return true; } } },
@@ -1973,6 +1977,7 @@ test("#14985 m3: the ARRANGE kept-layout notice stays visible after arrange mode
     requestAnimationFrame: (fn) => { fn(); return 1; }, cancelAnimationFrame() {},
     MutationObserver: class { observe() {} disconnect() {} },
     addEventListener() {}, removeEventListener() {},
+    setTimeout: (fn, ms) => { if (ms === 8000) hideNotice = fn; return 1; }, clearTimeout() {},
   };
   ctx.window = ctx;
   vm.createContext(ctx);
@@ -1987,9 +1992,11 @@ test("#14985 m3: the ARRANGE kept-layout notice stays visible after arrange mode
   ctx.HudLayout.set("map", { x: 9 }, "other", "standard", true);
   api.setEditing(false);
   const bar = dom.document.getElementById("hud-arrange-bar");
-  const notice = dom.document.getElementById("hud-arrange-kept");
   assert.equal(bar.hidden, true, "closing arrange hides the toolbar");
-  assert.equal(notice.hidden, false, "the kept-layout notice is not hidden with the bar");
-  assert.equal(notice.textContent, "The HUD layout was saved by a newer version and is kept.");
+  assert.equal(help.hidden, false, "the door help stays visible after Apply");
+  assert.equal(help.textContent, "The HUD layout was saved by a newer version and is kept.");
+  assert.equal(help.dataset.help, "keep", "HELP TEXT: HIDE keeps the kept-layout notice");
   assert.equal(stored.hudLayout, future, "the newer blob stays in the store");
+  hideNotice();
+  assert.equal(help.textContent, "Drag panels into place or use Tools to resize, align or preview them. Red outlines mark overlaps.");
 });

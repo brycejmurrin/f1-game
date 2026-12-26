@@ -1697,20 +1697,31 @@ const HudArrange = (() => {
       else focus();
     }
 
+    let keptTimer = 0, keptHelpPrev = "";
+    function clearKeptNotice() {
+      if (keptTimer) { clearTimeout(keptTimer); keptTimer = 0; }
+      const help = $("pm-hud-arrange-help");
+      if (!help || !keptHelpPrev) return;
+      help.textContent = keptHelpPrev;
+      keptHelpPrev = "";
+      if (help.dataset) delete help.dataset.help;
+      else help.removeAttribute?.("data-help");
+    }
     function paintKeptNotice(text) {
-      if (!text || !document.body) return;
-      const editor = document.getElementById?.("pm-hl-kept");
+      if (!text) return;
+      const editor = $("pm-hl-kept");
       if (editor) editor.textContent = text;
-      let notice = document.getElementById?.("hud-arrange-kept");
-      if (!notice && document.createElement) {
-        notice = document.createElement("p");
-        notice.id = "hud-arrange-kept";
-        notice.setAttribute("role", "status");
-        document.body.appendChild(notice);
-      }
-      if (!notice) return;
-      notice.hidden = false;
-      notice.textContent = text;
+      // The door help sits under ARRANGE HUD on SETTINGS, where Apply returns the player.
+      const help = $("pm-hud-arrange-help");
+      if (!help) return;
+      if (!keptHelpPrev) keptHelpPrev = help.textContent || "";
+      help.hidden = false;
+      help.textContent = text;
+      help.setAttribute?.("role", "status");
+      if (help.dataset) help.dataset.help = "keep";
+      else help.setAttribute?.("data-help", "keep");
+      if (keptTimer) clearTimeout(keptTimer);
+      keptTimer = typeof setTimeout === "function" ? setTimeout(() => { keptTimer = 0; clearKeptNotice(); }, 8000) : 0;
     }
     function finishDraft(accept) {
       if (!draftOpen) return;
@@ -1752,8 +1763,7 @@ const HudArrange = (() => {
           initial = {}; bankMirrors = {};
           HudLayout.holdArrangePreview(true);
         }
-        const kept = document.getElementById?.("hud-arrange-kept");
-        if (kept) { kept.textContent = ""; kept.hidden = true; }
+        clearKeptNotice();
         hideDialogs();
         reveal();
         for (const [, , sel] of ELEMENTS) { const el = document.querySelector(sel); if (el) el.setAttribute("data-hl-arr", ""); }
