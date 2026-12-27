@@ -81,8 +81,7 @@ from two places the hunter does not drive itself:
 
 ## Worked examples
 
-Templates: `docs/notes/RUNTIME-HUNT-CIRCUIT-SWITCH-2026-11-27.md` (the live one); archived under
-`docs/archive/notes/`: `RUNTIME-HUNT-PERF-2026-11-24` (mode A), `RUNTIME-HUNT-PLAY-2026-11-24` (mode B),
+Templates under `docs/archive/notes/`: `RUNTIME-HUNT-CIRCUIT-SWITCH-2026-11-27`, `RUNTIME-HUNT-PERF-2026-11-24` (mode A), `RUNTIME-HUNT-PLAY-2026-11-24` (mode B),
 `-RACE-ENTRY-2026-11-25` and `-MODES-2026-11-25`; the audio/MP hunt is tracking issue #6460 (its note stays on its
 branch). Read the closest one before writing yours.
 
