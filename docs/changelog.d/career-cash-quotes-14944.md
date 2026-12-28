@@ -1,1 +1,0 @@
-Fixed: career cash forecasts count a committed brief stake, the brief card quotes the payout you will get, and a part or factory upgrade you cannot afford shows how many credits you are short instead of a negative balance (#14944).

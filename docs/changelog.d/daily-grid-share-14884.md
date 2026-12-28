@@ -1,1 +1,0 @@
-Fixed: COPY RESULT GRID no longer mixes a saved daily PB with sector squares from a slower later session, and a daily share link dated after your local today says it has not started for you yet instead of saying it ended (#14884).

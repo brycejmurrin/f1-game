@@ -1,1 +1,0 @@
-Fixed: Under the safety car, TYRES COOLING, WEAVE is no longer announced when tyre wear is turned off in Race Settings (#14992).

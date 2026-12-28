@@ -1,1 +1,0 @@
-Fixed: Race HUD chrome (PAUSE, CAM, pit-wall replies, tear-off, retired card, camera grid, mirror frame) gives a desktop mouse hover and press cues without overriding custom fill colors (#14951).
