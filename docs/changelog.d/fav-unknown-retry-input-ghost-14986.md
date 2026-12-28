@@ -1,1 +1,0 @@
-Fixed: starring a circuit no longer drops favourite ids from a newer build that are not in the current roster, and SAVE RETRY now flushes the input ghost tape before retrying failed saves so another tab's newer recording is not overwritten (#14986).

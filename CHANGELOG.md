@@ -13,6 +13,314 @@ Under each build, use only these categories:
 
 New fragments list only player-visible changes: no internal refactors, agent workflows, CI or tooling (`docs/changelog.d/README.md`). Nothing lints that, and some entries already folded do describe CI or tooling; leave them, add no more. Older history lives in git and merged PRs.
 
+## 42336
+
+### New
+- Telemetry has DOWNLOAD ALL CIRCUITS, which saves a season's circuit traces on your device. You can cancel it and resume later (#13447).
+- Track Replay uses a circuit trace saved by DOWNLOAD ALL CIRCUITS to fit the road when you open a lap (#13447).
+- a HUD piece saved fully off screen is no longer lost. ARRANGE HUD offers "Bring into view" when it opens, and a race start shows the same offer as a chip; one tap moves the pieces back on screen at their size (#14014, #14055).
+- BEAT THE STEWARD — a daily LEARN drill in the Time Trial picker, scored in stars with three attempts a day and a spoiler-free share line; when the drill ends you are back on the picker (#13581, #14056).
+- Move, resize and reshape the TEAR-OFF button in REPOSITION TOUCH CONTROLS, from any camera (#14937).
+- a copied Daily result, result grid, Beat the Steward line or first-lap message now ends in a link, so friends can tap it and play.
+- the crowd in the stands jumps when you gain a place, take the lead or finish, with the sound on or off (Three.js renderer; no jump with reduced motion on) (#15055).
+- After your first lap, the Daily button shows today's circuit and weather, and says HELP OFF if the Daily will switch off your steering help.
+- The Data Hub schedule shows the 2027 season, with the countdown to Bahrain and the calendar buttons. The dates come from OpenF1 until Jolpica lists the year.
+- Festive lights. Strings of coloured bulbs hang on the fences, grandstand fronts, gantry legs and floodlight masts of every circuit from 1 December to 6 January; LIGHTING TUNER > LAMPS > FESTIVE LIGHTS sets AUTO, ON or OFF (#15115).
+- Your first drive now tells you to hold GAS, with the key or button on your device, until you press it. The full battery tip waits until then.
+- SLIDE PAD, a new RESPONSE choice for the on-screen steering arrows. Slide your thumb toward an arrow's outer edge to steer harder, and back toward the middle to straighten up. The default and your current choice stay as they are.
+- Snow visuals on TLX and GLX: falling flakes, white ground cover that builds over time with a darker driven band on the road, and a pale overcast snow sky (#15114). Shown once the snow weather lands; `__apex.snowFx(1)` previews it.
+- SNOW weather. Pick ❄ SNOW in RACE SETTINGS or a friend room: a freezing track with less grip than a storm, full wets for the whole field, and no rain or thunder (#15113).
+- The Time Trial screen lists up to three medals you only just missed, nearest first, and one tap starts that time trial (#15054).
+- During a real race weekend, the Data Hub schedule has a THIS WEEKEND card: a hotlap on practice day, beat the game's own pole time on qualifying day, and a short sprint race on race day.
+- From a fixed camera (TRACKSIDE, fixed TV and replay shots) your own engine now swells, drops in pitch and moves across as you sweep past. Cars behind you sound muffled, so you can tell them from cars ahead (#15053).
+
+### Improved
+- the Paddock mini-league, its results button and its title door can now be translated (#13801).
+- stepping through a paused WATCH replay now shows tenths of a second, so every step changes the clock and what a screen reader says (#14109).
+- after a Time Trial lap, the pause menu coach names the corner that cost you most and, when you gained 0.20 s or more in another, the corner to repeat (#14114).
+- Photo Studio opens with only the subject and camera controls showing; car, weather, lighting, composition and capture settings are folded until you tap them (#14345).
+- The DRIVING LINE suggests corner speeds from how grip builds with speed, so it asks for a little less in the slowest corners and more in the fast ones, and F2, F3 and GT cars get a line for their own grip and brakes (#14395).
+- the default renderer draws the rear lights of the whole field in one go, so the start grid and wet races cost the phone a little less work per frame (#14441).
+- On LOW graphics the game no longer draws the ground that is out of view (#14443).
+- at the EXTREME and ULTRA graphics presets, ambient occlusion and bounced light do less work per frame, mostly by skipping open sky. A few pixels on distant edges can differ slightly (#14444).
+- on EXTREME graphics, road, grass and wall textures do less work per pixel, and every quality level does less work per draw (#14445, #14462). The EXTREME sky also skips its painted gradient when cloud cover is 0.5 or lower; cloudier days, such as the default dry Silverstone day, gain nothing from that part. No GPU time was measured.
+- the garage and pit-stop crews cost far fewer draw calls, and a paused garage show on a phone draws at the same 30 frames a second as the settled garage (#14451).
+- the TV camera and the finish and results shots show the race's own fog and draw distance again, so they look like the race and draw less (#14453).
+- the helmet visor's dirt layer is off the screen while the visor is clean, and phones draw it at a lower resolution, so it costs the graphics chip less. Dirt looks slightly softer on a phone (#14454).
+- less HUD work during a race. Switching camera no longer repaints the closed HUD placement editor, and a phone or tablet driven by a gamepad or keyboard no longer refits the whole HUD about 30 times after each race event (#14457).
+- in a LEARN drill, R, RECOVER CAR and every RETRY go back to the drill's own start, even after SAVE STARTING POINT; the Telemetry and Rain drills have a RETRY button; and a run that cannot be scored ends on a NOT SCORED card with RETRY (#14513).
+- track census, verify, graph parity and the props-over-road audit now count the pit garage rooms (#14598).
+- Rain no longer reads the Lens water graphics setting from storage on every onboard rain frame when it is off; turning it on mid-session still applies on the next frame ([#14662](https://github.com/brycejmurrin/f1-game/issues/14662)).
+- In a real race you drive, the pit wall follows the recorded stops, so it no longer makes PLAN B calls (#14706).
+- Agent-index impact mapping tokenises each spec once instead of compiling a RegExp per function, with byte-identical output (#15045).
+- The tools-runnable parse sweep checks every JS tool in one Node child instead of one `node --check` spawn per file (#15045).
+- Knowledge-gc citation scans index `*.md` tokens once per run; knowledge-retention drops a redundant full CLI scan (#15045).
+- Time trial records, medals and ghosts start again, because laps on the old cornering grip cannot be compared with the new one (#14132).
+- Desktop mouse-and-keyboard copy no longer says tap, swipe or thumb; the designer canvas and garage car show grab/orbit cursors; the race cursor hides after a short idle; start lights, TEAR OFF and REVIEW INPUTS stay readable at desktop HUD size (#14958).
+- Madrid active-aero zones follow the FIA 2026 turn map on the straight after Turn 3 and after Turn 22 (#14973).
+- The physics debug overlay labels active aero as AERO instead of DRS (#14973).
+- A first lap that was not timed now offers RETRY QUICK LAP and MAIN MENU instead of the Daily (#14344).
+- A refused Garage purchase now says why, under the part you tapped (#14657).
+- On a phone the race HUD no longer re-measures itself when a flag shows or clears, when your position, lap or best time gains a digit, or when you look back with the mirror on (#15027).
+- At a safety car restart the field can follow the leader as soon as they go (#14774).
+
+### Fixed
+- music and the sound of rain come back after the audio device briefly refuses to restart mid-session, instead of only the engine returning (#13135).
+- a Paddock invite carries the full league name, stays in the link until you join or close the sheet, and says so when it cannot load or you are already in a league (#13801).
+- Watch & Drive now says the weather is unavailable when the timing feed recorded no readings during the race or a pit-stop duel, instead of calling it dry (#14104).
+- Audio driving cues call the bends of a chicane in road order when you resume just before it (#14105).
+- in Photo Studio, ADJUST BACKGROUND now says when the background editor could not load, and tapping it again retries the download (#14106).
+- On the phone controller, Escape in Wheel Layout now cancels a pending button-profile deletion first, and closing the sheet always clears it (#14107).
+- searching Garage paints for the livery already on your car no longer says no paint matches (#14111).
+- AI cars no longer squeeze into a gap that is too narrow beside a stopped car near the road edge; they go round the side with room (#14113).
+- on short and portrait phone screens, the open tools drawer in the lighting and camera tuners, and in the fly-by tuner held upright, now fades at the edge when more rows are hidden (#14227).
+- AI cars drive round you when you are stopped or reversing on the track, instead of starting to pass and turning back into you (#14341).
+- in the livery editor on a phone, settings scrolled under the car-area tabs no longer show through the faded ends of the tab strip (#14348).
+- on desktop, RETRY QUICK LAP no longer leaves the circuit menu open over the race (#14360).
+- A race-control warning such as RED FLAG stays on screen while the race is held for a screenshot, instead of clearing after a few seconds (#14400).
+- simulated qualifying times now match how fast the cars really lap at every OVERALL SPEED setting. The simulated laps now count the electric boost and the rolling start (#14433).
+- at EXTREME graphics, repeated trackside props (barriers, trees) and the cars' wheels and wing flaps no longer confuse the smoothing between frames, so they should look steadier (#14446).
+- on a phone, the track no longer keeps redrawing behind the results sheet after a podium, which used battery for a picture that is now a still frame (#14453).
+- driving a real Sprint from the Data Hub without a stop no longer disqualifies you, the pre-race card names the Sprint, and a real race no longer changes your saved TYRE WEAR setting (#14471).
+- the RACE IT lap board shows a lapped finisher as "+1 LAP" instead of a made-up time gap, and a JUMP IN over a shortened distance no longer flies a safety car or red flag that ended before the lap you join (#14472).
+- Watch & Drive now shows a loading state while another Grand Prix or year loads, and a connection message if it fails, instead of saying the race has no timing (#14473).
+- Winning a LAST OUT race by elimination now runs the cooldown lap, parc fermé and podium.
+- Going out last in LAST OUT now reads as your finishing place, not DNF, and earns the podium badge.
+- Screen readers no longer read out a race you quit when the next time trial's results open.
+- a SUNSET → NIGHT time picked for a solo race no longer runs for one player only in a VS FRIEND race at DUSK (#14476).
+- WATCH and HIGHLIGHTS park a car with no recorded positions off the road, dragging past the last highlight plays on instead of ending the replay, and WATCH from a lap starts there when the winner's lap time is missing (#14477).
+- a pit stop no longer adds a small hitch the first time a rival's crew or a new tyre colour appears (#14482).
+- leaving or refreshing while the graphics are still loading no longer switches the RENDERER pick to WebGL2, and RETRY after one graphics reset starts the race instead of reloading (#14484).
+- locking the phone twice in quick succession no longer restarts the music track from the beginning (#14485).
+- in a LEARN drill, a run after REWIND or from a saved starting point no longer earns a medal, and RETRY always goes back to the drill's own start (#14488).
+- The Vegas Thumb Drill no longer scores the run-up to the line as a lap, and RESTART now clears the old corners and keeps RETRY LAP working (#14489).
+- In the STINT drill, Enter on a lap button now chooses that lap, and Escape or P opens the pause menu. The VSC drill's briefing no longer names a Q key that did nothing (#14491).
+- LEARN saves the Racing Lines silver as soon as you answer right, a Steward drill finished after midnight counts for the day you started it, and counted scores read "3 of 3" (#14492).
+- the thumb trainer no longer saves a best you did not earn. Changing the speed mid-run keeps your place, START from PEDALS goes back to the corner view, and a run with no input saves nothing (#14493).
+- a VS FRIEND race and its qualifying now always use the F1 cars, even with an F2, F3 or GT CAR MODEL picked, and the host's WIND setting reaches every player; the room lists Wind and Damage. Reliability failures no longer differ between the players when their builds differ (#14495).
+- Race a friend: if the host leaves while your race is loading, it now runs with the host's circuit and rules instead of a mix with your own. If the host starts while you are still qualifying, you are told and join on the host's starting order. The FASTEST LAP star and badge no longer go to you when an AI car was quicker (#14496).
+- In VS FRIEND, the room code keeps working after you invite someone by link, and opens again when a player drops out of a full room (#14497).
+- In VS FRIEND, tapping NOT READY just as the host presses START no longer leaves the two of you on different screens (#14497).
+- qualifying in the wet grades your car on the tyre the race fits at the lights, not on the garage slick, so SIMULATE no longer puts you last in the storm (#14499).
+- A first quick lap on a slow connection now ends with its FIRST LAP time and medal, and the START DRIVING buttons show their second line below the label (#14500).
+- lamp glow and particles no longer replace the reflection tag or the motion vector of the surface behind them, so wet-road and car-paint reflections stay put under those overlays (#14504).
+- a real Sprint from the Data Hub is called a Sprint all the way through: the recorded announcer says so on the grid, and the results sheet, podium, garage and wrap-up no longer treat it as a Grand Prix. It shows sprint points and, like a championship sprint, earns no race badges (#14511).
+- with TYRE WEAR on, qualifying grades your MY TEAM mate on the tyres they start the race on, not on inters or wets fitted in the garage (#14512).
+- The garage opened from a VS FRIEND room now draws the F1 car it edits and races, even with an F2, F3 or GT CAR MODEL picked (#14516).
+- In the wet the DRIVING LINE and brake cue use the grip of the current rain and fitted tyre, so on slicks in full rain they no longer ask for more speed than the car can hold (#14523).
+- After a wet race on a phone, the still parc fermé picture no longer shows rain hanging in the air; the rain and its sound return on the podium if it is still raining (#14529).
+- In the Data Hub, LIVE and TELEMETRY show LOADING while a year or Grand Prix pick loads and say so when it fails, instead of claiming there is no data, and WATCH & DRIVE no longer says "updated just now" before its race has loaded (#14533).
+- in WATCH, weather, flags and safety cars match the lap you start from even when the timing feed skipped the winner's start of it; pressing N after the last highlight no longer ends the replay, and the pause card stops saying HIGHLIGHTS there; a car that retires mid-race leaves the road, and cars with no recording park clear of the pit lane on tight grids such as Monaco (#14534).
+- in a VS FRIEND room, your room code works again after you cancel qualifying or go BACK from a new code, and a code no longer opens after everyone has left (#14538).
+- In the STINT drill, pausing from the Fuel effect or Tyre effect slider and pressing RESUME puts you back on that slider, so the arrow keys keep moving it (#14544).
+- in the Monza Aero Drill, an F2, F3 or GT car starts at a speed it can really reach and is told to brake for Turn 1 at its own braking point (#14550).
+- the car in the loading flyby drives each corner at the speed of the class you picked, not the class or circuit you raced last (#14550).
+- On a Beat the Steward day with Racing Lines, one launch of the drill is one attempt and keeps its best medal, so all three stars can be earned (#14556).
+- DUSK qualifying with SUNSET → NIGHT stored no longer runs the full dusk-to-night arc within one flying lap; solo and friend qualifying stay at plain dusk while the pick is kept, and the race after still runs the arc (#14560).
+- in LAST OUT, a car eliminated with a classified place now keeps that place in the spoken wrap-up, the garage scene after the race and the share card, instead of reading as a retirement (#14562).
+- JUMP IN no longer flies a later caution or turns the weather a lap early when several real laps share one condensed sim lap, and the last-lap card shows a lapped finisher's whole laps down at the join (#14565).
+- LIVE and TELEMETRY in the Data Hub no longer say "updated just now" under a pick that is still loading or has failed, and a LIVE refresh now updates that line (#14590).
+- "Back to Practice" in WATCH & DRIVE works again after REFRESH THIS SESSION; it did nothing before (#14590).
+- On the START DRIVING card, QUICK LAP’s label and sub line now meet 4.5:1 contrast in light theme with amber and cyan menu accents (#14591).
+- the garage shows the F1 car, its liveries, stats and parts wherever the F1 set races (Time Trial, season, career, a friend room, and a pit stop after a rival leaves), instead of the picked F2, F3 or GT; the pick is back in free play (#14592).
+- on TLX the race warm primes field and far wheel meshes at the mirrored handedness coalescing uses, so rivals no longer mint a throwaway wheel run on lap one (#14593).
+- loading an EXPORT ALL CAREER SAVES backup now counts only careers you actually saved (not six empty slots) (#14609).
+- After a reload, a season or career qualifying you drove keeps its result and goes straight to the grid, and a save backup no longer leaves out your season while an F2, F3 or GT one-off qualifying is stored (#14610).
+- In Settings Controls, gamepad Back now dismisses a Button profiles delete confirmation before leaving the tab, matching Escape (#14616).
+- a garage opened from a share link or an imported code shows the picked F2, F3 or GT after backing out of Time Trial or a season, instead of the F1 car (#14618).
+- GLX checks SSAO half-res framebuffer attachments during resize and disables HDR post instead of drawing into incomplete targets (#14621).
+- a wet tyre replan that keeps the same pit stop lap no longer announces a false “extend to lap” call (#14622).
+- opening Quick Settings during title warm-up no longer strands the first speculative warm; abandonment is recorded and one replacement is scheduled after the sheet closes (#14625).
+- Data Hub RESULTS keeps a just-fetched classification in memory when both API cache disk writes hit localStorage quota, so offline reads still serve the body (#14626).
+- in the Vegas Thumb Drill, R, RECOVER CAR and RETRY LAP go back to the drill's own start, even after SAVE STARTING POINT; RESTORE STARTING POINT still goes to the saved point (#14627).
+- Rotating during a pinch in Adjust Background no longer changes the other photo’s framing.
+- loading a settings file no longer applies an unsupported Active Aero mode string; only manual and auto are accepted on import (#14631).
+- when a warm phone caps a race to 45 frames a second, the cap now starts at once instead of drawing up to 90 more full-rate frames first (#14632).
+- GPS Trace Export in Developer Tools now honours Cancel while a meetings or location request is in flight, so a stopped gather no longer starts another request or offers Download (#14635).
+- Aero Drill: in an F2, F3 or GT car your teammate now drives the same class, so gold can be reached on the tow.
+- After a reload, RACE SETTINGS shows START RACE when you have already driven qualifying for that season or career round, and the race starts from your qualifying result (#14640).
+- recover and red-flag restarts no longer keep the previous road's vertical load or kerb grip smoothing, so grip matches the surface you rejoin on (#14644).
+- AI cars hold their places inside a local yellow sector instead of driving past each other, the move you are penalised for (#14645).
+- A SUNSET → NIGHT race now ends with the clouds, city glow and ground mist of a night race (#14646).
+- in a SUNSET → NIGHT race at Monaco, the tunnel lamps are lit from the start instead of staying off until the floodlights come on (#14647).
+- instant replay and results highlights now sound like the lap you drove: throttle and brake, grass and gravel, and tyre slides follow the replayed car (#14648).
+- After the phone pauses the music stream, the MUSIC panel shows Play and tapping it resumes playback instead of turning music off (#14649).
+- the racing line now starts a race lightly rubbered and darkens as the field completes laps, instead of looking fully rubbered in from lap 1 (#14650).
+- In a real race, an early stop you make for the weather no longer makes the pit call skip the next recorded stop (#14651).
+- when watching a real race, the timing tower now settles into the official result once cars take the chequered flag, and marks each finisher FIN (#14653).
+- Leaving BEAT THE STEWARD right after a scored run still banks its stars, and RESTART in the Monza Dive Test asks for a new prediction (#14654).
+- Track Designer EXPORT now writes the preview’s corner markers after REVERSE, START HERE, insert, delete, or stamp before SAVE (#14655).
+- Data Hub Results shows a loading spinner instead of "No sessions available" while its list loads, and Results and Telemetry follow Live to a new session instead of staying on the old one for up to an hour (#14659).
+- going back to the race choices in Watch & Drive shows how old they really are instead of "updated just now" (#14659).
+- opening an invite link while joining by room code now cancels the code wait cleanly and follows the link; pre-sync rival poses keep the newest tick instead of the last packet (#14660).
+- Phone as controller: lifting off BRAKE while holding GAS no longer leaves the brake on when the phone misses the lift (#14661).
+- Screen readers now read spotter captions, and the gap to the car ahead is boxed while you are in its tow, not just lit (#14663).
+- in a SUNSET → NIGHT race at Monaco, the tunnel lamps no longer dim for a few seconds when the floodlights come on (#14698).
+- every medal in the LEARN race drills can now be won in an F2, F3 or GT car. The car you follow in the Wake Footprint drill drives your class, and the Charge-Sustaining Lap and the Tyre Thermal Lab have medal targets for each class; F1 targets are unchanged (#14699).
+- In a real race, skipping a recorded pit stop no longer leaves BOX BOX BOX on screen. Two laps later, or when the following recorded stop is due, the call moves on to the next one (#14706).
+- In LEARN, the best pit call in each of the three pit duels now wins gold; before, no call you were offered could earn silver or gold (#14721).
+- a LEARN race drill won in several car classes now counts once towards your driver licence, at its best medal, instead of once per class (#14722).
+- In the camera tuner on desktop, the ALL CAMERAS PRESET buttons no longer run into each other; the row wraps instead (#14740).
+- TEST HERE in the TRACK DESIGNER starts a dry, four-lap time trial in your own car at the hour you designed, instead of keeping the last race's weather, time, laps and career seat (#14741).
+- STANDINGS on the title screen names the next Grand Prix from your saved season's own calendar, and opens with one round left in a 24-round season (#14744).
+- the PRESS card now appears after the first race of a career, and a new season no longer skips one (#14745).
+- the race engineer and the garage arrival now call a finish "points" only when it scored: the top 8 in a sprint, the top 6 on the 10-6-4 table (#14754).
+- the pre-race announcer no longer calls Zandvoort, Barcelona or Sepang archive circuits while they are on the season calendar (#14755).
+- the cooldown lap you drive after the flag has engine and rival sound again; it was silent (#14756).
+- menu music dips while the pre-race announcer speaks, and a VS FRIEND race no longer makes gear-shift, contact, brake-cue, pit-gun or rain sounds under your pause card (#14757).
+- with only a gamepad (or a paired phone) you can now start, retry and leave LEARN in-car drills; LT/RT scroll the open lesson; and a gamepad controls WATCH replays: A plays or pauses, D-pad left/right steps events, D-pad up/down changes speed and LB/RB changes driver (#14759).
+- in PADDOCK, gamepad B now closes the sheet, and creating a paddock, joining one or importing a result code no longer loses the menu cursor (#14760).
+- the keyboard or gamepad cursor no longer gets lost in the friend room when the player list updates, or in SAVES & DATA after REFRESH STORAGE REPORT, CLEAR DOWNLOADED RESPONSE CACHES or DOWNLOAD BACKUP (#14762).
+- in a CHANGEABLE race, the forecast now names a local shower instead of saying no rain is expected, and a local storm no longer announces RAIN as its rain stops (#14764).
+- the sound of rain now follows how hard it is raining. It starts softly with the first drops, builds to full rain and fades as the shower passes, instead of switching on at full volume. A WET race is a little quieter than a RAIN race (#14765).
+- INSTANT REPLAY no longer lays new tyre marks on the track or smokes from the moment you paused; slides, lock-ups and boost zoom now follow the footage, and the RIVAL camera frames the right car (#14770).
+- The pit-entry shot no longer plays a second time when you pause on the pit entry road (#14771).
+- BACK TO PAUSE after an instant replay shows the race where you paused it, not the last replay frame (#14771).
+- In an instant replay the RIVAL camera follows a rival who has since driven into the pit lane (#14771).
+- Photo Studio opened during the start lights now saves the view you framed, and it closes when an online race ends while you are in it. Rotating the phone no longer puts the pause menu over the camera, lighting or flyby tools (#14772).
+- On desktop, the results sheet offers HIGHLIGHTS again after a race that ends with the podium (#14773).
+- On the last lap (or after the chequer), the HUD strategy plan no longer says BOX when a skipped stop has no laps left to pay for and no second dry compound is owed; 8+ lap races that still owe the second compound keep BOX on the final lap (#14776).
+- after a red-flag restart, a wreck the marshals had already dealt with no longer brings out a second yellow and virtual safety car, and the final lap is called again when it is run again (#14778).
+- in LAST OUT the radio, the banner and the end card now say a car was eliminated instead of calling it a breakdown, and the engineer names the sector a yellow flag is in (#14779).
+- Sector times now split where the real sector lines are on 12 circuits, and OVERTAKE is checked at the real detection line on 10 (#14782).
+- corner numbers at Istanbul Park, Sepang and Sochi now match the real corners on the track map, the corner boards and the Driving Coach, and Sochi's flyby films the long Turn 3 left it describes (#14783).
+- corner numbers at Jacarepagua and Anderstorp now match the built corners on the track map, the corner boards and the Driving Coach (#14784).
+- corner numbers at Abu Dhabi now match the official map on the track map, the corner boards and the Driving Coach: the north hairpin is Turn 5 and the long marina left is Turn 9 (#14785).
+- in LAST OUT with CAUTIONS on, a knocked-out car no longer brings out a yellow flag or a virtual safety car. On a street circuit such as Monaco it is lifted over the barrier instead of being left on the road, so the 40 s elimination clock keeps its rhythm (#14786).
+- a refused shared setup or livery link keeps #share= so you can retry; career saves on slotted keys no longer see START DRIVING as a new player; **LOAD GARAGE FILE** copy matches merge behaviour (#14806).
+- changing appearance, accessibility, pause menu, caption or graphics effect settings in one browser tab now updates any other open tab immediately, without reloading (#14807).
+- a blue flag you cannot see no longer earns a penalty while you still owe a place taken under yellow; leaving a setup comparison puts your own setup back on the car and keeps the attempts; and rain drops no longer stay on the visor after RESTART (#14808).
+- a PADDOCK link that is damaged, or is for a league you have not joined, now says why it was not used, and a result that is not faster says the existing time is kept (#14810).
+- in the TRACK DESIGNER, moving a point no longer slides the banking off a corner elsewhere on the lap; hills, bridges, props and narrowed sections stay put too (#14811).
+- In a VS FRIEND race, your kerb, X-mode, overtake, boost and lap sounds stay silent while your pause card is up (#14816).
+- ADJUST BACKGROUND RESET keeps keyboard and gamepad focus on the framing stage (or DONE) when the button disables itself at the default frame (#14821).
+- the keyboard or gamepad cursor no longer gets lost when a SAVES & DATA, garage or career file button is saving or restoring, or when START or INVITE ANOTHER becomes unavailable in the friend room (#14823).
+- a friend race that starts while the app is in the background no longer drops you from your rival's race after a few seconds. If your friend leaves while the race is loading, the solo race now pauses when you leave the app. The garage animation and Spotify panels close when an online race ends (#14834).
+- with only a gamepad (or a paired phone) you can now answer the VSC, stint and undercut drills: the D-pad moves between the decision buttons (left/right adjusts a slider), A presses one, and B leaves where the panel offers QUIT or BACK TO LESSON (#14838).
+- when heavy rain is forecast to follow within a lap or so, the engineer's early "RAIN BEFORE THE STOP" call now names full wets instead of intermediates, as the box call does (#14849).
+- the keyboard or gamepad cursor no longer gets lost when you press RESTORE THIS POINT or PROTECT LOCAL SAVES (#14856).
+- with the phone upright, the garage animation panel no longer stays open over the results when an online race ends, and the pause key closes that panel instead of resuming the race under it (#14869).
+- a paired phone keeps GAS and BRAKE on the cooldown lap, the pairing panel notices a link and a re-link, and phone buttons recover after the page was hidden and its clock stalled (#14885).
+- after racing a friend's ghost link, CHALLENGE BACK now keeps the Daily when you drove one, the strip names the lap it sends when that is not the lap shown, and no winner is called when your settings differ from your friend's (#14887).
+- a ghost link from a Daily driven with your own setup now opens the open Daily, CLEAR GHOST clears only the ghost for the conditions and setup on the results sheet, and a Daily link's weather no longer carries into your next time trial (#14888).
+- the PIT LOSS figure now matches what a stop really costs (Monza 32 s, was 23 s), and your suggested stint plan uses your own tyres' life instead of the AI's (#14895).
+- the STRATEGY panel's undercut forecast now charges the cold out-lap like the overcut does, so both cues judge the fight at the later stopper's pit exit (#14896).
+- a throttle, brake or steering key first pressed while a menu or loading card is up, or held while you switch to another window, no longer starts driving the car by itself afterwards; press it afresh (#14904).
+- the Monza Aero drill guide now asks for full throttle in the wake while the gap is between 8 m and 10 m, easing off only at 8 m or less, and labels the demo car with the best clean gold distance (#14905).
+- in a VS FRIEND race, kerbs and car contact no longer buzz your phone or gamepad while the pause card is up; both still work with sound off (#14910).
+- in the TRACK DESIGNER, adding, deleting or stamping points, START HERE and the one-tap fixes no longer slide the banking, hills, bridges and props along the lap (#14918).
+- Time Trial results name the saved lap that COPY LINK, COPY CODE and DOWNLOAD send when it is not this session's best (#14919).
+- On a phone the TEAR-OFF button no longer covers the track map or the radio line (#14937).
+- A new MY TEAM career keeps its own team identity when the Grand Prix garage team is later edited; EDIT MY TEAM shows and saves the career driver the car actually races; garage DRIVER chips use the career grid and the player's number (#14942).
+- HOW MY TEAM WORKS now matches the sponsor and wage rules: one big result can meet a points deal, a shortened deal pays its share, and the wage range is for a new signing (#14945).
+- MY TEAM redraws its season goal each winter, ignores a hidden Driver promise, and prices a new career from the current team (#14946).
+- Career hub sponsor, stake, and factory upgrade taps now announce a refused save, and a refused factory upgrade repaints the SAVE CONFLICT card (#14947).
+- after a career, the main menu's GARAGE and the Daily's OPEN class use your saved free-play team and driver again, not the career team's (#14960).
+- after you edit MY TEAM, the next race on the same circuit shows the new name, short code, colours and logo on the pit garage boxes, lintels and signs. The pit lane limit sign also follows a SPEED UNITS change (#14964).
+- AI cars queued behind another car no longer speed up past their following limit when their active aero opens, so there is less contact in traffic on the straights (#14966).
+- ERS recovery parts now recover faster than Standard in the race model; the garage setup sheet shows BOOST, Overtake and recovery seconds on each ERS card; Hydro-Synth copy matches its top-speed stat (#14968).
+- Overtake HUD chip reasons in Time Trial, qualifying, and held-grant states, and pit-lane timing-line grants now arm on exit when the race gate stayed open (#14970).
+- a standalone season this build cannot save now shows UPDATE REQUIRED on entry and SESSION ONLY on the results sheet, SAVE RETRY clears when the live career is ended or the season is lossy, and unknown stored laps, points or drop-scores are kept instead of rewritten to defaults (#14981).
+- a damaged career save no longer gives MY TEAM a second driver with no name, and a damaged pre-season test result no longer stops the contract screen from opening (#14982).
+- Plain livery picks stay fitted for the session when browser storage is full or blocked, corrupt setup-trial recovery records without a key are forgotten instead of throwing on every boot, and stored custom liveries with wrong-typed fields are repaired on read so the LIVERY tab still builds (#14983).
+- A damaged or half-written VR renderer setting no longer leaves the game on the VR renderer in 2D (#14987).
+- A red flag no longer forgives a place taken under yellow, VSC or the safety car, and retiring with a yellow-flag place owed clears the HUD chip (#14990).
+- A second place taken late in a give-back window gets its own five-second countdown instead of inheriting the first place's remaining time (#14991).
+- Under the safety car, TYRES COOLING, WEAVE is no longer announced when tyre wear is turned off in Race Settings (#14992).
+- REDUCE MOTION now stills the flyby, wheel LEDs, shift cues, Home scene and race countdown from the same SETTINGS choice the HUD uses (#15029).
+- The FIRST LAP card no longer prints a time like 0:60.000 just below a minute or ten-second boundary (#15029).
+- leaving a time trial for the menu now frees that circuit's memory instead of holding it until the next time trial (#15098).
+- on the opt-in WebGPU renderer (WGX), pit garage signs keep their old picture when a repaint fails to upload, instead of going blank (#15102).
+- layout presets no longer clear a screen arrangement saved by a newer build, and Appearance Studio reset no longer overwrites newer title or HUD layout blobs; the player is told when those layouts are kept (#15166).
+- a MY TEAM career whose save lost its second driver now shows the empty seat and the driver market in the career hub, so you can sign somebody and run two cars again (#15173).
+- Agent cards pr-reviewer, session-reader, and deploy-research now document the full spec-router jq slice, newest-first retro page order, and paged failed-job lookup (#15017).
+- AI cars no longer drive into a stopped car when a retired car is parked further up the road, and a lapped car behind no longer pressures them into mistakes (#14775).
+- When heavy rain is building over the whole lap, AI cars, your crew's AUTO tyre and the engineer now go straight to full wets instead of fitting inters and stopping again a lap later (#14766).
+- the picture shown with a link to the game is about nine times smaller, under the size WhatsApp asks for.
+- After the flag, BRAKE now slows the car even with GAS down or latched, an arrow or pedal no longer stays held when the phone loses its lift while your other thumb is down, and a latched throttle on the grid now says TAP GAS OFF (#14483).
+- BRAKING ZONE DUEL marks the real minimum speed inside the chosen zone, and shows a dash when the zone holds no telemetry sample (#15049).
+- career cash forecasts count a committed brief stake, the brief card quotes the payout you will get, and a part or factory upgrade you cannot afford shows how many credits you are short instead of a negative balance (#14944).
+- The career hub's Parts owned row now counts the parts your team can fit out of the parts it can get, and no longer drops after a reload; Raise the fitted cap shows the cap you are buying; with EXTRA FUNDS UNLIMITED on, the hub and garage say FREE / UNLIMITED where they quoted prices (#14941).
+- A capped career's last season no longer advertises a regulation change it cannot reach, the factory card no longer says future inventory is excluded when that last season counts those parts, and the PRESS card no longer shows a team-mate stat that does nothing (#14948).
+- A damaged spare career slot is restored from its backup instead of showing EMPTY, an out-of-date copy of the game no longer rewrites a newer save's team or parts when it starts, and opening a career while its backup is still loading no longer reports SAVE CONFLICT (#14980).
+- The career results sheet now adds up to your balance: a committed brief shows a "Stake won" or "Stake lost" row, sponsor pay is counted before the zero floor, and "Driver wages" shows what was actually taken. A round whose save was refused now says "ROUND n NOT SAVED" with the reason (#14940).
+- A MY TEAM winter can reopen the regulation briefing from the hub, an ended career's CONTINUE card says CAREER COMPLETE instead of SIGN A TEAMMATE, and winter cash and THE TEAM card use the pending renewal ask or an empty seat (#14943).
+- The rain and the sky you finished in now last through the cooldown lap and podium, instead of clearing the moment the flag falls (#14474).
+- CHALLENGE BACK from an open-setup Daily now sends a link that opens the open-setup Daily, not the standard one (#14994).
+- The marks on the CLASSIC cockpit dials line up with their numbers (#15051).
+- Slow corners are no longer too fast: hairpins and chicanes are taken closer to real F1 speeds, for you and the AI alike (#14132).
+- AI cars no longer brake for nothing when they swing across the racing line, such as at the Ascari exit (#14132).
+- the crowd cheers when you gain a place; until now it only cheered at the finish (#15055).
+- COPY RESULT GRID no longer mixes a saved daily PB with sector squares from a slower later session, and a daily share link dated after your local today says it has not started for you yet instead of saying it ended (#14884).
+- the lap-time link on your share card from an open-setup Daily now opens the open-setup Daily for friends who tap it; standard Daily and free-play lap links are unchanged (#15121).
+- Data Hub downloads (DOWNLOAD ALL CIRCUITS, LOAD POSITIONS) save again after iPhone drops storage behind a suspended page, without a reload; positions that could not be saved now say NOT SAVED ON THIS DEVICE (#14978).
+- desktop Settings no longer offers inert THROTTLE LATCH (keyboard gas uses TOGGLE), UPSCALE greys at RESOLUTION MAX, and the HUD SIZE preview matches in-race scale without the fake touch GAS pad.
+- on desktop, nudging a title layout piece no longer drops the shipped wide title columns and title size; CONTINUE fills the row beside Career without an empty third cell; UI SIZE shows whole percents in Settings.
+- Drag steering no longer stays turned when the phone loses the steering finger's lift while your other thumb holds a pedal, and a keyboard or gamepad throttle in TOGGLE mode now says TAP GAS OFF on the grid instead of LIFT (#14564).
+- in LEARN drills, crossing the finish line no longer opens the race results over your medal card, so RETRY and BACK TO LESSON stay usable (#14490).
+- HOW TO PLAY and the driving coach now describe BOOST taper, harvest (including part-load recharge below half speed), and spending the main pack with BOOST only — Overtake’s separate 0.5 MJ allowance is no longer mixed into that tip (#14972).
+- A rival's RELATIVE energy pip no longer treats a spent Overtake as a low battery, and "recent deployment" fades after the charge comes back; the player's ERS bar no longer says "deploying" during an Overtake push (#14971).
+- Overtake ERS keeps its electric whine after the battery is empty, and harvest/regen audio fades out when the pack is full so a full store no longer sounds loudest (#14969).
+- A visual shift cue lit on the last race frame no longer stays on through the results; time trial RETRY CURRENT LAP after FINAL LAP calls the last lap again; pause → RESTART under a caution no longer shows green marshal panels at the new start (#14962).
+- after a race, the press no longer asks why you ignored team orders. The game never gave you any, so finishing ahead of your team-mate is just a good result.
+- starring a circuit no longer drops favourite ids from a newer build that are not in the current roster, and SAVE RETRY now flushes the input ghost tape before retrying failed saves so another tab's newer recording is not overwritten (#14986).
+- On the START DRIVING card, the small text on the red QUICK LAP button is now easy to read, and a race started after a cancelled or failed quick lap no longer ends early (#14548).
+- in a SUNSET → NIGHT race, work that made one frame slow when the floodlights came on is now done at the race start. Monaco's tunnel lamps also no longer go through the floodlights' warm-up when the time of day changes to night (#14720).
+- the fly-by tuner on a landscape phone now fades the rows hidden above and below, and DONE stays clear (#14347).
+- with a keyboard or controller, the cursor no longer disappears after researching a Garage part that does not fit, resetting the keys or controller, or answering the PRESS question (#14761).
+- desktop garage CAMERA presets no longer scroll on tall windows; roomy garage panel width from 1600px CSS width (covers 1728×1117); Settings sheet width stays constant when opening APPEARANCE at 1680px and wider.
+- Raced rounds in the season calendar are readable in both themes, and carry a tick (#14657).
+- The livery editor's section headings are readable in the light theme (#14657).
+- SETTINGS › FILES now imports a pasted APXG1 ghost code, ghost link or downloaded ghost file, stages the time trial with that rival, and refuses the paste during a race so you can import it from the title (#14889).
+- Helmet HUD no longer shows an empty black box on the bottom plate when every bottom chip is moved out (#15082).
+- race frames no longer allocate a closure context per car substep, a rain-cell cut list per segment, or a camera-tuner `{ track, car }` literal on every scope read (#15031).
+- A title, screen, or HUD layout saved by a newer build is kept when those editors save or reset, and the player is told. Layout presets and Appearance Studio reset are follow-up #15166 (#14985).
+- On a wide desktop, DATA HUB WIDTH and PAUSE MENU CARD WIDTH above 100% now make the card wider instead of narrower (#14954).
+- apex-tools MCP hints, validation order, and default payload size after stress testing (published-tool names only in help; capture args before browser lock).
+- the MINIMAL HUD style now hides the map and the gaps, and any other style brings them back. To keep one under MINIMAL, set MAP or GAPS to ON; if you did that in an older version, set it once more.
+- An update that runs out of storage no longer loses files that already worked offline, and an offline cache cleared while the game is open is downloaded again (#14977).
+- Switching app or tab during a VS FRIEND race no longer opens the pause card and brakes your car when you return (#14809).
+- LEGENDS drivers now race and set simulated qualifying laps on the ratings from their own record (#14809).
+- With the VR comfort vignette on, putting the headset back into VR no longer flashes it for one frame (#14809).
+- The stream overlay no longer shows the last race's sector times after you quit to the menu.
+- After the chequered flag, agent and overlay field order matches the official classification instead of cars still sliding on track.
+- `__apex.go()` no longer restarts a race you have already quit to the menu.
+- when copying a Paddock invite link is blocked, the link can now be selected and stays inside the dialog, and importing a result code says "Table updated." (#14396).
+- creating a Paddock league now says the invite link was copied, or shows the link when copying is blocked, and joining one says which league you joined (#14376).
+- ADJUST BACKGROUND no longer opens over another screen when its download finishes late, and Appearance drops an old "could not open" note once the editor opens (#14306).
+- Photo Studio no longer hangs when photo storage never opens, a refused menu background no longer raises NOT SAVING, and My Tracks refreshes after the browser clears the library (#14979).
+- Leaving the tab after the flag and coming back no longer skips parc fermé or the podium (#14652).
+- Losing the controller on the cooldown lap now says so on screen, and you can drive on with touch or keys (#14652).
+- In a career, the PRESS card is no longer skipped for a race after you adopt a calendar that has lost circuits (#14812).
+- Qualifying and Time Trial now hand you the car with the battery it was dropped in with (the run-up used to spend about half of it), and simulated qualifying rivals now use the same Overtake allowance you get. Time Trial medal times move slightly with it, by circuit (#14967).
+- Race HUD chrome (PAUSE, CAM, pit-wall replies, tear-off, retired card, camera grid, mirror frame) gives a desktop mouse hover and press cues without overriding custom fill colors (#14951).
+- when the browser blocks copying the daily result grid or a garage setup or livery code, the text now appears in a line you can select instead of inside the button (#14418).
+- when the browser blocks copying a challenge link, daily result, daily code or Paddock result code, the text now appears in a line you can select instead of inside the button, and a long league name wraps inside the Paddock dialog (#14412).
+- The pause menu no longer offers RECOVER CAR while you watch a race replay or highlights, where it did nothing (#14478).
+- RESTART right after changing the TIME in PHOTO or the lighting tuner no longer fails with "COULD NOT LOAD CIRCUIT" and drops to the title: the restart waits for the world rebuild already under way (#14963).
+- racing one circuit after another no longer keeps the finished race's circuit in memory while its result sheet waits behind the menu.
+- Results no longer mark lead-lap cars as a lap down when the race ends with no finisher (#14995).
+- Retiring after the last round of a season now counts that season — its title, wins and points — in your career record (#14939).
+- With CAUTIONS on, "SAFETY CAR IN THIS LAP" and "VSC ENDING" now always come 15 s before the green, so a late-clearing safety car still gets its restart, and Overtake returns at the first crossing after a red-flag restart instead of a lap late (#14989).
+- Behind the safety car, cars on the lead lap are no longer treated as lapped each time the leader starts a new lap, so rivals stop overtaking there (#14774).
+- LAPPED CARS MAY NOW OVERTAKE is called only when a car really is a lap down (#14774).
+- Find a Setting now tells a screen reader how many settings match when you return to the search field, and a search with no match says "No matches. Try fewer words." (#15052).
+- SIDEWALL INK now colours the raised letters on the ARC SCRIPT, QUAD ARC and RETRO LETTER tyres, not just the flat ring behind them (#15050).
+- A snow race now reads SNOW on the loading card and a ghost challenge card, qualifying and medal targets use snow grip, snow has its own light wind, and a setup trial accepts snow with MIXED on (#15137).
+- MY TEAM sponsor options now say which rounds go without a sponsor when you pick the shorter deal (#14110).
+- Screen readers no longer lose a waiting spotter call such as "car left" when your position is read out (#14714).
+- leaving the Time Trial picker while Beat the Steward is loading no longer stops an armed Daily or starts the drill anyway, and the Steward chip repaints on the first tap after local midnight instead of launching under yesterday's label (#14883).
+- sharing your used-up Beat the Steward result now says COPIED or SHARED, and when the browser blocks both, the result appears in a line you can select (#14422).
+- SUNSET → NIGHT now ends at full night when the weather is still changing as darkness falls, and light settings changed while paused carry through to the night (#14694).
+- Time Trial no longer announces NEW RECORD for a lap slower than your saved ghost when the lap board was lost, and a lap board or medal saved by a newer version of the game is no longer overwritten (#14984).
+- in a SUNSET → NIGHT race, changing a setting or the weather before the floodlights come on no longer makes the tunnel lamps flicker for one frame (#14730).
+- A tab left open and visible now learns about a new build by itself, instead of only after you leave and come back (#13414).
+- A double tap on UPDATE READY saves and reloads once (#13414).
+- Restoring a career backup now brings back your best overtake, and keeps the bigger one when both devices have it (#13414).
+- In a race, BACK after VIEW REQUIREMENT in HUD & CAMERA returns to the Settings home instead of closing Settings (#14658).
+- in WATCH, the clock no longer jumps back for a moment while you drag the timeline (#15048).
+- Lamp reflections on a wet road no longer blow out to white or jump as you drive, and WET MIRROR now scales them (#14361).
+
 ## 41039
 
 ### New

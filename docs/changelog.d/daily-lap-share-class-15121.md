@@ -1,1 +1,0 @@
-Fixed: the lap-time link on your share card from an open-setup Daily now opens the open-setup Daily for friends who tap it; standard Daily and free-play lap links are unchanged (#15121).
