@@ -3598,7 +3598,7 @@ window.LightPresets = {
     "fogTint": -0.86,
     "shadows": 0.14
   },
-  "monaco|dawn|storm": {"tint": -0.98, "shadowHue": 24, "saturation": 0.81, "fogTint": -1.2},
+  "monaco|dawn|storm": {"tint": -1.86, "shadowHue": 35, "saturation": 0.68, "fogTint": -1.74},
   "monaco|dawn|wet": {"gradeStr": 1.55, "hiHue": -21, "fogTint": -0.62, "gainR": 1.04, "gainB": 1.09, "mistHeight": 0.18},
   "monaco|day|dry": {
     "sunTemp": -0.06,
@@ -3652,7 +3652,17 @@ window.LightPresets = {
     "shadows": 0.08
   },
   "monaco|day|storm": {"tint": -1.14, "shadowHue": 13, "saturation": 0.84, "fogTint": -1.2},
-    "monaco|day|wet": {"fogDensityMul": 1.1, "ambTemp": 0.34, "daySkyBlue": 1.25, "gradeStr": 1.48, "vibrance": 0.39, "fogTint": -0.52},
+  // Reflected masonry stays warm after a shower. Active rain cools the scene.
+  "monaco|day|wet": {
+    "fogDensityMul": 1.1,
+    "ambTemp": -0.28,
+    "daySkyBlue": 1.25,
+    "gradeStr": 1.58,
+    "vibrance": 0.39,
+    "fogTint": 0.32,
+    "gainR": 1.13,
+    "gainB": 0.91
+  },
   "monaco|dusk|dry": {
     "sunTemp": -0.76,
     "sunElev": -4.5,
@@ -3709,7 +3719,7 @@ window.LightPresets = {
     "lampTemp": -0.38,
     "shadows": 0.13
   },
-  "monaco|dusk|storm": {"tint": -0.84, "shadowHue": 36, "saturation": 0.86, "fogTint": -1.2},
+  "monaco|dusk|storm": {"tint": -1.97, "shadowHue": 44, "saturation": 0.72, "fogTint": -1.86},
   "monaco|dusk|wet": {
     "sunTemp": -0.18,
     "ssrWetMul": 1.08,
@@ -3807,7 +3817,7 @@ window.LightPresets = {
     "vibrance": 0.36,
     "fogTint": -0.55
   },
-  "monaco|night|storm": {"tint": -1.04, "shadowHue": 26, "saturation": 0.86, "fogTint": -1.2},
+  "monaco|night|storm": {"tint": -2.14, "shadowHue": 31, "saturation": 0.71, "fogTint": -1.92},
   "monaco|night|wet": {
     "contrast": 1.02,
     "blacks": 0.03,
