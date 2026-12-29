@@ -267,7 +267,7 @@ test("career export button never announces success for a cancelled or failed nat
     const held = new Promise((yes, no) => { resolve = yes; reject = no; });
     Object.assign(sandbox, { el: () => button, G: { soundOn: false }, announce: (msg) => notices.push(msg),
       CareerBackup: { exportAll: () => { calls++; return held; } } });
-    vm.runInContext("let armedDelete = '';\n" + factory + "\nexportAllButton();", vm.createContext(sandbox), { filename: absSrc("js/career/career-ui.js") });
+    vm.runInContext("let armedDelete = '';\n" + factory + "\nexportAllButton();", withI18n(vm.createContext(sandbox)), { filename: absSrc("js/career/career-ui.js") });
     const event = { stopPropagation() {} };
     button.onclick(event); button.onclick(event);
     assert.equal(calls, 1);
