@@ -171,7 +171,7 @@ const SceneryLamps = (function () {
   }
 
   function fillMasts(env) {
-    const { ctx, track, theme, sceneryStepM, fz, n, hw, px, pz, barrierClear, onTrack, massBlocked,
+    const { ctx, track, theme, sceneryStepM, fz, n, hw, px, pz, hash, barrierClear, onTrack, massBlocked,
             WALL_CLEAR, dressingExcluded, noteSuppressed, anchor, post, addCyl, addBox, vadd, out, lensAlbedo, main, night } = env;
     const stTheme = isStreet(theme);
     const mastH = stTheme ? 9 : 13;
@@ -182,7 +182,9 @@ const SceneryLamps = (function () {
     const mstride = Math.max(1, Math.round((22 / dens) / sceneryStepM));  // matches buildTrackLights + LAMP DENSITY
     let mi = 0;
     // Broadcast flood banks on the start straight, the circuit's one main lamp elsewhere (#15282).
-    const pickKind = (k) => (k / n < 0.045 || k / n > 0.985 ? "flood_bank" : main.kind);
+    // A globe street keeps its two head shapes, globes and arms, in that one colour.
+    const pickKind = (k, roll) => (k / n < 0.045 || k / n > 0.985 ? "flood_bank"
+      : main.kind === "globe" && roll >= 0.55 ? "led" : main.kind);
     const mainLensCol = mainLens(main.lc, night);
     // `lamp: "none"` MEANS NONE. This pass ran unconditionally and read
     // fz.lamp only to pick a STYLE, so the 31 circuits that declare no
@@ -242,7 +244,7 @@ const SceneryLamps = (function () {
       // after props, as post() knows); the pit complex lights its own lane.
       if (track.pit && !track.pit.painted && side === track.pit.side && track.pit.keep[k] > 0) continue;
       if (dressingExcluded("lamps", k, side)) continue;
-      const kind = pickKind(k);
+      const kind = pickKind(k, hash(mi * 13.7 + 3.1));
       if (noMasts && kind !== "flood_bank") continue;
       const spot = mastDist(k, side);
       if (spot === null) { noteSuppressed("lampMast", `lampMast SUPPRESSED at k=${k} side=${side}: no clear ground`); continue; }
