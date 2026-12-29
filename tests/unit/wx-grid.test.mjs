@@ -142,6 +142,31 @@ test("offline gallery links all 24 PNGs in time and weather order", () => {
   assert.doesNotMatch(html, /https?:\/\//);
 });
 
+test("refresh plans only changed conditions and includes inherited storm once", t => {
+  const dir = fixture(t);
+  const refresh = (...args) => plan("spa", "--out", dir, "--refresh", "dawn-dry,day-rain,day-storm", ...args);
+  const rejected = result => assert.equal(result.status, 2, result.stderr);
+  rejected(refresh());
+  rejected(refresh("--repack"));
+  rejected(plan("spa", "--refresh", "day-mist"));
+  const grid = JSON.parse(plan("spa").stdout);
+  const report = { ...grid, ...grid.views[0], tool: "wx-grid", backend: "webgl2" };
+  fs.writeFileSync(path.join(dir, "luminance.json"), JSON.stringify(report));
+  rejected(refresh("--seed", "7"));
+  rejected(refresh("--angles", "15"));
+  const incomplete = cli(tool, ["spa", "--out", dir, "--refresh", "day-rain"]);
+  rejected(incomplete);
+  assert.deepEqual(fs.readdirSync(dir), ["luminance.json"]);
+  const result = refresh();
+  assert.equal(result.status, 0, result.stderr);
+  const update = JSON.parse(result.stdout);
+  assert.deepEqual(update.refresh, ["dawn-dry", "day-rain", "day-storm"]);
+  assert.equal(update.cells, 3);
+  assert.equal(update.reused, 21);
+  const rain = plan("spa", "--out", dir, "--refresh", "day-rain");
+  assert.deepEqual(JSON.parse(rain.stdout).refresh, ["day-rain", "day-storm"]);
+});
+
 test("offline repack rejects missing, duplicate and blank frames before publishing a gallery", async t => {
   const dir = fixture(t);
   const run = () => cli(tool, ["spa", "--out", dir, "--repack"]);

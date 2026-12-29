@@ -276,6 +276,14 @@ one to three workers and a single renderer. Use `--plan` to check the camera
 positions and output directories first. Repack one circuit at a time. Rendering
 pauses after a fresh frame while the tool reads and checks the image.
 
+After a local preset change, refresh the affected conditions in an existing grid.
+For example, run `node tools/shot/wx-grid.mjs spa --turns 1,5 --out artifacts/lighting/spa --refresh dawn-dry,day-rain`
+to render six frames and reuse 42. Rain also refreshes storm because storm inherits
+rain settings. Match the original views, renderer, seed and viewport. Add `--plan`
+to check the selection and report settings. Reused cells retain their source time in
+`fromBaseline`. Run a full capture when shared lighting or rendering changes could
+affect any other condition.
+
 The default camera is 4.25 m above Turn 1 with a 60° field
 of view. A solo session, fixed camera, full race fog and seed 42 keep the shots comparable.
 Dawn, day, dusk and night each get dry, wet, rain, storm, overcast and fog shots.
@@ -294,7 +302,7 @@ turn and weather before and after tuning, keeping the camera and road wetness fi
 
 The console flags weather pairs whose mean RGB difference is below 8 on a 0–255 scale.
 It compares 80 × 45 thumbnails at the same time of day across all selected views.
-Each new `luminance.json` cell also has a `visibility` entry. The night checks flag a
+Each new `luminance.json` cell also has a `visibility` entry. Checks at every time of day flag a
 lower-centre median below 28, a bright stripe contrast below 12, side edge contrast
 below 20, or at least 5% of the road sample at brightness 245 or above. These are
 review cues for road-facing cameras. A reflection can look like a stripe, and the

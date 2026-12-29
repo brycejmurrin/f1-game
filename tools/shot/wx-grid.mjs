@@ -51,6 +51,8 @@ exitIfHelp(argv, `wx-grid — 6 weathers × 4 times contact sheet + luminance.js
     [--seed 42] [--eye 4.25] [--fov 60] [--viewport 720x405] [--port 0]
     [--prefer-dark] [--plan] [--repack]
 
+--refresh dawn-dry,night-rain updates selected conditions in a matching grid.
+Rain includes storm. Reuse only when every other lighting condition is unchanged.
 Batch mode uses a single browser, WebGL2 by default and 1–3 independent pages.
 Each turn × angle captures 24 shots. Angles are degrees relative to the road
 (positive right, negative left, e.g. --angles=-30,0,30). Defaults to Turn 1. Open index.html for the gallery. ZIP requires the zip command.
@@ -61,7 +63,7 @@ Defaults: seed ${DEFAULT_SEED}, eye ${DEFAULT_EYE_H} m, FOV ${DEFAULT_FOV}°, ba
 
 const die = (msg) => { console.error("wx-grid: " + msg); process.exit(2); };
 const options = {};
-for (const name of ["track", "tracks", "jobs", "turn", "turns", "angles", "frac", "out", "backend", "seed", "eye", "fov", "viewport", "port"]) options[name] = { type: "string" };
+for (const name of ["track", "tracks", "jobs", "refresh", "turn", "turns", "angles", "frac", "out", "backend", "seed", "eye", "fov", "viewport", "port"]) options[name] = { type: "string" };
 for (const name of ["plan", "prefer-dark", "repack"]) options[name] = { type: "boolean" };
 // parseArgs treats a negative first yaw as a new option unless joined with "=".
 const angleIndex = argv.indexOf("--angles");
@@ -116,6 +118,21 @@ if (BACKEND_REQ !== "auto" && !BACKENDS_AUTO.includes(BACKEND_REQ)) {
   die(`--backend must be auto|${BACKENDS_AUTO.join("|")} (got ${BACKEND_REQ})`);
 }
 
+const cells = cellLayout();
+if (cells.length !== CELL_COUNT) die(`internal: expected ${CELL_COUNT} cells, got ${cells.length}`);
+const refresh = has("refresh");
+const selected = new Set();
+if (refresh) {
+  if (has("repack")) die("choose either --refresh or --repack");
+  for (const key of values.refresh.split(",").map(s => s.trim())) {
+    const cell = cells.find(c => c.key === key);
+    if (!cell) die("unknown refresh condition: " + key);
+    selected.add(key);
+    if (cell.weather === "rain") selected.add(cell.tod + "-storm");
+  }
+}
+const targets = refresh ? cells.filter(cell => selected.has(cell.key)) : cells;
+
 function prepare(TRACK) {
   let views;
   try {
@@ -131,7 +148,7 @@ function prepare(TRACK) {
   }
   catch (err) { die(err.message); }
   const multi = views.length > 1;
-  const total = views.length * CELL_COUNT;
+  const total = views.length * targets.length;
   const viewNames = views.map(v => v.id).join("_");
   const suffix = viewNames.length <= 180 ? viewNames : views.length + "-views-" + createHash("sha256").update(viewNames).digest("hex").slice(0, 12);
   const outDir = OUT && batch ? path.resolve(ROOT, OUT, TRACK)
@@ -142,13 +159,50 @@ function prepare(TRACK) {
 }
 
 const plans = tracks.map(prepare);
-const cells = cellLayout();
-if (cells.length !== CELL_COUNT) die(`internal: expected ${CELL_COUNT} cells, got ${cells.length}`);
+// Check all input reports before taking the shared browser slot.
+function readBaseline({ TRACK, views, multi, outDir }) {
+  return views.map(view => {
+    const dir = multi ? path.join(outDir, view.id) : outDir;
+    assertOutputDir(dir, ROOT);
+    const file = path.join(dir, "luminance.json");
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw Error("missing baseline report: " + file);
+    const report = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (report.tool !== "wx-grid" || report.track !== TRACK || report.turn !== view.turn ||
+        report.frac !== view.frac || report.angle !== view.angle || report.eye !== EYE_H || report.fov !== FOV ||
+        report.viewport?.width !== VW || report.viewport?.height !== VH || report.seed !== SEED ||
+        !BACKENDS_AUTO.includes(report.backend) || (BACKEND_REQ !== "auto" && report.backend !== BACKEND_REQ))
+      throw Error("incompatible baseline for " + TRACK + " " + view.id);
+    if (!PLAN) {
+      if (!report.camera || !report.capturedAt) throw Error("missing baseline metadata for " + view.id);
+      for (const { key, tod, weather } of cells) {
+        if (selected.has(key)) continue;
+        const row = report.cells?.[key];
+        if (row?.tod !== tod || row.weather !== weather || row.file !== key + ".png")
+          throw Error("Incomplete report for " + key);
+        verifyRoadWetness(weather, row.wetness);
+        if (!fs.lstatSync(path.join(dir, row.file), { throwIfNoEntry: false })?.isFile())
+          throw Error("Missing screenshot " + row.file);
+      }
+    }
+    return { dir, report };
+  });
+}
+
+if (refresh) {
+  try {
+    for (const plan of plans) {
+      plan.baselines = readBaseline(plan);
+      if (plan.baselines.some(b => b.report.backend !== plan.baselines[0].report.backend))
+        die("inconsistent baseline renderers");
+    }
+  } catch (err) { die(err.message); }
+}
 
 if (PLAN) {
   const grids = plans.map(({ TRACK, views, total, relOut }) => ({
     track: TRACK, turn: TURN_RAW, frac: FRAC_RAW, seed: SEED, eye: EYE_H, fov: FOV,
     viewport: { width: VW, height: VH }, backend: BACKEND_REQ, out: relOut,
+    ...(refresh ? { refresh: targets.map(c => c.key), reused: views.length * CELL_COUNT - total } : {}),
     views, cells: total, tods: TODS, weathers: WEATHERS,
   }));
   console.log(JSON.stringify(batch ? { jobs: Math.min(jobs, grids.length), grids } : grids[0], null, 2));
@@ -358,7 +412,7 @@ async function settleCell(page, tod, weather, view, prevTod) {
   return state;
 }
 
-async function shootAll(backend, destination, { TRACK, views, multi, total }, shared) {
+async function shootAll(backend, destination, { TRACK, views, multi, total, baselines }, shared) {
   let page;
   try {
     page = await bootBackend(backend, shared ?? await openBrowser(backend));
@@ -378,15 +432,36 @@ async function shootAll(backend, destination, { TRACK, views, multi, total }, sh
     });
     console.log(`wx-grid: ${TRACK} views=${views.map(v => v.id)} seed=${SEED} eye=${EYE_H} fov=${FOV} backend=${backend}`);
     const samples = [];
+    if (baselines) {
+      for (const [i, run] of runs.entries()) {
+        const { report } = baselines[i];
+        if (report.renderScale !== profile.scale.scale || report.tier !== profile.tier.tier)
+          throw Error("baseline capture profile differs for " + run.view.id);
+        run.camera = report.camera;
+      }
+      for (const cell of cells.filter(c => !selected.has(c.key))) {
+        const thumbnails = [];
+        for (const [i, run] of runs.entries()) {
+          const { dir, report } = baselines[i];
+          const row = report.cells[cell.key], file = cell.key + ".png";
+          const src = path.join(dir, file);
+          if (!fs.lstatSync(src).isFile()) throw Error("invalid baseline file " + src);
+          fs.copyFileSync(src, path.join(run.dir, file));
+          run.stats[cell.key] = { ...row, fromBaseline: row.fromBaseline ?? report.capturedAt };
+          thumbnails.push(await sharp(path.join(run.dir, file)).removeAlpha().resize(80, 45, { fit: "fill" }).raw().toBuffer());
+        }
+        samples.push({ ...cell, views: thumbnails });
+      }
+    }
     let prevTod = null, actualBackend = backend, completed = 0;
     // Capture the same conditions together to avoid rebuilding the world per view.
-    for (const cell of sortCombosMinRebuild(cells, PREFER_DARK)) for (const run of runs) {
+    for (const cell of sortCombosMinRebuild(targets, PREFER_DARK)) for (const run of runs) {
       const settled = await settleCell(page, cell.tod, cell.weather, run.view, prevTod);
       run.camera ??= settled.camera;
       if (JSON.stringify(run.camera) !== JSON.stringify(settled.camera)) throw Error("Camera moved at " + run.view.id + " " + cell.key);
       if (settled.track !== TRACK || settled.tod !== cell.tod || settled.weather !== cell.weather)
         throw Error("Condition mismatch for " + cell.key + ": " + JSON.stringify(settled));
-      if (completed && settled.backend && settled.backend !== actualBackend) throw Error("Renderer changed during capture");
+      if ((completed || refresh) && settled.backend && settled.backend !== actualBackend) throw Error("Renderer changed during capture");
       if (settled.backend) actualBackend = settled.backend;
       // Pause in the same task as the fresh present, including on the soft
       // canvas path. Keep the page idle through encoding, readback and checks.
@@ -405,7 +480,7 @@ async function shootAll(backend, destination, { TRACK, views, multi, total }, sh
       completed++;
       const stats = await statsFromPng(shot.buf);
       run.thumbnail = await sharp(shot.buf).removeAlpha().resize(80, 45, { fit: "fill" }).raw().toBuffer();
-      if (cell.tod === "night" && stats.visibility.flags.length)
+      if (stats.visibility.flags.length)
         console.log("Review", run.view.id, cell.key, stats.visibility.flags.join(", "));
       if (run === runs.at(-1)) {
         samples.push({ ...cell, views: runs.map(v => v.thumbnail) });
@@ -497,7 +572,8 @@ async function capture(plan, shared) {
   // Capture in isolation so a failed retry cannot mix new frames into a prior grid.
   const staging = fs.mkdtempSync(path.join(outDir, ".capture-"));
   console.log("capture in progress " + path.relative(ROOT, staging));
-  const tryList = BACKEND_REQ === "auto" ? BACKENDS_AUTO : [BACKEND_REQ];
+  const tryList = plan.baselines ? [plan.baselines[0].report.backend]
+    : BACKEND_REQ === "auto" ? BACKENDS_AUTO : [BACKEND_REQ];
   let lastErr = null, captured;
   for (const be of tryList) {
     try {
