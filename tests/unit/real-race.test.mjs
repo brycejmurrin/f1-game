@@ -172,7 +172,7 @@ test("the real strategy becomes the pit plan the pit lane executes, at full and 
   assert.deepEqual(host(R.cautionsFor(script, 10)), [{ level: 3, from: 6, to: 7, realFrom: 31, realTo: 35, cause: "SAFETY CAR", done: false }, { level: 3, from: 7, to: 7, realFrom: 36, realTo: 38, cause: "SAFETY CAR", done: false }]);
 });
 
-test("every 2026 driver takes a roster seat by code; a stranger takes a free seat of their team", () => {
+test("every 2026 driver takes a roster seat by code; a stranger takes a free seat of their team, else any free seat", () => {
   const { R, script, Teams } = load();
   const seats = R.mapField(script, Teams.LIST);
   assert.equal(seats.length, 22);
@@ -184,9 +184,44 @@ test("every 2026 driver takes a roster seat by code; a stranger takes a free sea
   odd.drivers.find((d) => d.num === 12).code = "XYZ";
   const seats2 = R.mapField(odd, Teams.LIST);
   assert.equal(seats2.find((s) => s.num === 12).driverId, "mercedes:1", "the seat Antonelli left free");
-  // The same stranger with no team match goes unseated; the seat reads as did-not-start.
+  // The same stranger with no team match takes the seat still free. It used to go unseated (21 of 22), and that
+  // rule left real drivers out of every 2023-2025 replay while 2026 seats sat empty (#15340).
   odd.drivers.find((d) => d.num === 12).teamId = null;
-  assert.equal(R.mapField(odd, Teams.LIST).length, 21);
+  const seats3 = R.mapField(odd, Teams.LIST);
+  assert.equal(seats3.length, 22);
+  assert.equal(seats3.find((s) => s.num === 12).driverId, "mercedes:1", "the one seat nobody else took");
+});
+
+// The season-opening grids as OpenF1 names them: [team_name, [code, number], [code, number]].
+const PAST_FIELDS = {
+  2023: [["Red Bull Racing", ["VER", 1], ["PER", 11]], ["Ferrari", ["LEC", 16], ["SAI", 55]], ["Mercedes", ["HAM", 44], ["RUS", 63]],
+    ["Alpine", ["OCO", 31], ["GAS", 10]], ["McLaren", ["NOR", 4], ["PIA", 81]], ["Alfa Romeo", ["BOT", 77], ["ZHO", 24]],
+    ["Aston Martin", ["ALO", 14], ["STR", 18]], ["Haas F1 Team", ["MAG", 20], ["HUL", 27]], ["AlphaTauri", ["DEV", 21], ["TSU", 22]],
+    ["Williams", ["ALB", 23], ["SAR", 2]]],
+  2024: [["Red Bull Racing", ["VER", 1], ["PER", 11]], ["Ferrari", ["LEC", 16], ["SAI", 55]], ["Mercedes", ["HAM", 44], ["RUS", 63]],
+    ["Alpine", ["OCO", 31], ["GAS", 10]], ["McLaren", ["NOR", 4], ["PIA", 81]], ["Kick Sauber", ["BOT", 77], ["ZHO", 24]],
+    ["Aston Martin", ["ALO", 14], ["STR", 18]], ["Haas F1 Team", ["MAG", 20], ["HUL", 27]], ["RB", ["RIC", 3], ["TSU", 22]],
+    ["Williams", ["ALB", 23], ["SAR", 2]]],
+  2025: [["Red Bull Racing", ["VER", 1], ["LAW", 30]], ["Ferrari", ["LEC", 16], ["HAM", 44]], ["Mercedes", ["RUS", 63], ["ANT", 12]],
+    ["Alpine", ["GAS", 10], ["DOO", 7]], ["McLaren", ["NOR", 4], ["PIA", 81]], ["Kick Sauber", ["HUL", 27], ["BOR", 5]],
+    ["Aston Martin", ["ALO", 14], ["STR", 18]], ["Haas F1 Team", ["OCO", 31], ["BEA", 87]], ["Racing Bulls", ["HAD", 6], ["TSU", 22]],
+    ["Williams", ["ALB", 23], ["SAI", 55]]],
+};
+/** A past season's drivers, their teams resolved by the Data Hub's own findTeam. */
+function pastDrivers(ctx, year) {
+  const findTeam = vm.runInContext("DataTabUtils", ctx).findTeam;
+  return PAST_FIELDS[year].flatMap(([team, ...two]) => two.map(([code, num]) => ({ code, num, team, teamId: findTeam(team)?.id ?? null })));
+}
+
+for (const year of [2023, 2024, 2025]) test(`a ${year} field: all 20 drivers take a seat, once each (#15340)`, () => {
+  const { R, Teams, ctx } = load();
+  const drivers = pastDrivers(ctx, year);
+  assert.deepEqual(drivers.filter((d) => !d.teamId).map((d) => d.team), [], "every team name resolves");
+  const seats = R.mapField({ drivers }, Teams.LIST);
+  assert.deepEqual(host(seats.map((s) => s.num)).sort((a, b) => a - b), drivers.map((d) => d.num).sort((a, b) => a - b), "every driver, once");
+  assert.equal(new Set(seats.map((s) => s.driverId)).size, 20, "no seat twice");
+  assert.equal(seats.find((s) => s.num === 16).driverId, "ferrari:0", "a driver still racing keeps the seat with their own code");
+  assert.deepEqual(host(R.mapField({ drivers }, Teams.LIST)), host(seats), "the same seats every time");
 });
 
 test("the pace multiplier: behind means faster, ahead means slower, a slow real lap means slower, all clamped", () => {
@@ -320,7 +355,7 @@ test("arming lays the real grid, plans, compounds and retirements over the field
   assert.equal(calls.filter((c) => c[0] === "gridUp").length, 2);
 });
 
-test("a seat with no real driver did not start; a real driver of a team the roster lacks is left out", () => {
+test("a seat with no real driver did not start", () => {
   const { R, script, Teams } = load();
   const odd = host(script);
   odd.drivers = odd.drivers.filter((d) => d.num !== 77);   // Bottas withdrawn: the Cadillac seat has no data
@@ -332,6 +367,60 @@ test("a seat with no real driver did not start; a real driver of a team the rost
   const bot = cars.find((c) => c.code === "BOT");
   assert.equal(bot.dnfAt, 0.002); assert.equal(bot.dnfWhy, "dns");
   assert.equal(bot.gridPos, 22, "an empty seat starts from the back");
+});
+
+// 2026's Baku with two seats' drivers swapped for past ones, as a 2023 script would hold them.
+function relabelled(script) {
+  const past = host(script);
+  Object.assign(past.drivers.find((d) => d.num === 63), { code: "ZHO", name: "ZHOU Guanyu" });       // the player's seat
+  Object.assign(past.drivers.find((d) => d.num === 12), { code: "SAR", name: "Logan SARGEANT" });     // an AI seat
+  return past;
+}
+const names = (cars) => host(cars.map((c) => [c.driverId, c.code, c.name]));
+
+test("an armed field wears the real drivers' codes and names; quit and restart give the 2026 ones back (#15340)", () => {
+  const { R, script, Teams } = load();
+  const cars = makeCars(Teams), roster = names(cars);
+  const { G } = makeG(Teams, cars);
+  const rr = R.create(G), past = relabelled(script);
+  rr.stage(past, { seat: "ZHO" });
+  assert.deepEqual([Teams.LIST[G.teamIdx].id, G.driverIdx], ["mercedes", 0]);
+  assert.deepEqual(names(cars), roster, "staging alone changes no car");
+  G.state = "count"; rr.update(1 / 60);
+  const seat = (field, id) => field.find((c) => c.driverId === id);
+  assert.deepEqual([seat(cars, "mercedes:0").code, seat(cars, "mercedes:0").name, seat(cars, "mercedes:0").human], ["ZHO", "Zhou Guanyu", true], "the player's car, still the player's");
+  assert.deepEqual([seat(cars, "mercedes:1").code, seat(cars, "mercedes:1").name], ["SAR", "Logan Sargeant"]);
+  assert.equal(rr.status().cars.find((c) => c.num === 12).code, "SAR");
+  // RESTART: a new field with no menu frame between.
+  const again = makeCars(Teams);
+  G.cars = again; rr.update(1 / 60);
+  assert.deepEqual(names(cars), roster, "the replaced field has its own names back");
+  assert.equal(seat(again, "mercedes:1").code, "SAR", "the new field wears the real ones");
+  rr.stop();
+  assert.deepEqual(names(again), roster, "quit");
+});
+
+test("the results keep the real names; leaving them, by the menu or RACE AGAIN on the same cars, restores (#15340)", () => {
+  const { R, script, Teams } = load();
+  const cars = makeCars(Teams), roster = names(cars);
+  const { G } = makeG(Teams, cars);
+  const rr = R.create(G);
+  rr.stage(relabelled(script), { seat: "ZHO" });
+  G.state = "count"; rr.update(1 / 60);
+  const real = names(cars);
+  assert.notDeepEqual(real, roster);
+  G.state = "results"; rr.update(1 / 60); rr.update(1 / 60);
+  assert.equal(rr.status().armed, false, "the director stood down at the flag");
+  assert.deepEqual(names(cars), real, "the results sheet reads the real drivers");
+  G.state = "count"; rr.update(1 / 60);
+  assert.deepEqual(names(cars), real, "armed again");
+  G.state = "results"; rr.update(1 / 60);
+  G.state = "menu"; rr.update(1 / 60);
+  assert.deepEqual(names(cars), roster, "the menu gives the 2026 names back, not the real ones a second arm saw");
+  G.state = "count"; rr.update(1 / 60);
+  G.state = "results"; rr.update(1 / 60);
+  rr.stop();
+  assert.deepEqual(names(cars), roster, "stop() from the results");
 });
 
 test("the closed loop: the field on its real timeline gets open-loop pace; a car dropped behind is told to push", () => {
