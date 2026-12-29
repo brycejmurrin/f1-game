@@ -243,6 +243,25 @@ test("every pre-existing gate still fails: missing leg, unfinished leg, GPU and 
   }
 });
 
+test("a leg that asked for a race and never reached it fails the verdict, on any image; reached or never asked passes (#15397)", () => {
+  const race = (reached) => ({ beats: 20, drive: true, reached, gateMs: 90012 });
+  for (const leg of LEGS) {
+    const base = healthy()[leg];
+    const missed = run({ legs: healthy({ [leg]: { ...base, race: race(false) } }) });
+    assert.deepEqual(missed.bad, [`${leg}: RACE NOT REACHED in 90012 ms — this leg timed the start lights, not the race`]);
+    assert.ok(missed.rows.some((r) => /race: {2}NOT REACHED in 90012 ms/.test(r)), "the report row stays");
+    assert.deepEqual(run({ legs: healthy({ [leg]: { ...base, race: race(true) } }) }).bad, []);
+    assert.equal(base.race, undefined);
+    assert.deepEqual(run({ legs: healthy({ [leg]: base }) }).bad, [], "a leg with no race is unaffected");
+  }
+  assert.equal(legReport("glx", { ...glx(), race: race(false) }, { hardware: false }).bad.length, 1, "software image too");
+  // The field is the producer's: a rename there must fail here, not leave the gate green.
+  const check = fs.readFileSync(path.join(ROOT, "tools/gfx/gpu-game-check.mjs"), "utf8");
+  assert.match(check, /out\.race = \{ beats, drive, reached: false \}/);
+  assert.match(check, /out\.race\.reached = true/);
+  assert.match(check, /out\.race\.gateMs = /);
+});
+
 test("readArtifacts reads the files the legs write and maps unreadable ones to null", () => {
   const dir = mkTmpDir("census-verdict-");
   try {
