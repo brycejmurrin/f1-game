@@ -133,7 +133,8 @@ Generate it from the issue, never hand-write it: `node tools/ci/brief.mjs launch
 row or Done-when, `Files (OWNED):`, `Skill`, `Collides:`; the live tip), runs render's checks and prints the brief and
 a `CREATE_SESSION: {…}` line to pass to `create_session` as is (for a wave, `orch-launch.mjs prep` runs it per
 issue and writes that line's args to a file) (`brief.mjs spec --issue <n> --out <file>` writes the
-spec alone). A body with no OWNED line is refused, and a TASK, CONTINUE PR or DEPLOY-RED has no issue body: write that
+spec alone). A body with no OWNED line is refused, and so is a Done-when naming a repo
+path that OWNED leaves out (own it, or write "Read-only: `<path>`" in the issue; #15301). A TASK, CONTINUE PR or DEPLOY-RED has no issue body: write that
 spec by hand and run `node tools/ci/brief.mjs launch --spec <spec.json> --admit <N> --sessions <list_sessions.json>`
 (`orch-launch.mjs prep --spec <spec.json>` for a wave; `--admit` is required: a `render` without it skips the admit-0
 gate for an ISSUE or CONTINUE PR). It prints the same `CREATE_SESSION:` line through `render`, the one home of the template, its spec fields (the tool's header) and its refusals (a missing STOP AT or tip
