@@ -815,11 +815,17 @@ export function cssTreeScanners(files = null, { timings = loadTimings([TIMINGS_F
  *  directories itself or through a module it imports; or one that imports a tests/helpers/ module, or names a
  *  tools/check/ script, that does both. A path joined from segments and a fixture's mkdir are not the directory.
  *  A test whose pin-ignore marker covers js/ quotes it as a fixture and is no scanner. Capped like the roster readers:
- *  a committed timing over ROSTER_READER_MAX_MS stays out. `opts.jsScan` ({ read, timings }) overrides the reads. */
+ *  a committed timing over ROSTER_READER_MAX_MS stays out. `opts.jsScan` ({ read, timings }) overrides the reads.
+ *  A scanner may also take its file list from the manifest instead of a directory (#15266: vstd-invariant, through
+ *  tools/check/vstd-lint.mjs, first failed in train #15264): a test, or a tools/check/ script it names, that sweeps
+ *  the whole roster (every LAZY_* key by pattern, or FULL with all of DEFERRED). One named list is no sweep, and a
+ *  tests/helpers/ module that sweeps (game-source.mjs, under about 100 tests) is a source loader, not a scan. */
 const LISTS_DIR_RE = /\b(?:readdirSync|opendirSync|globSync)\(|["'`]ls-files["'`]/;
 const JS_DIR_RE = /(?<!mkdirSync\((?:path\.)?join\(\w+,\s*)(["'`])(?:\.\.\/\.\.\/)?js\/?\1\s*(?:\)|,\s*import\.meta)|=\s*(["'`])js\2\s*[,)]|\[(?:\s*["'`][\w.-]+["'`]\s*,)*\s*(["'`])js\3\s*(?:,\s*["'`][\w.-]+["'`]\s*)*,?\s*\](?!\s*\.join)/;
 const SCAN_MODULE_RE = /^(?:tests\/helpers|tools\/check)\/[^/]+\.(?:m?js|cjs)$/;
 const CHECK_TOOL_RE = /["'`](?:\.\.\/\.\.\/)?(tools\/check\/[\w.-]+\.(?:m?js|cjs))["'`]/g;
+const ROSTER_SWEEP_RE = /\/\^LAZY_|["'`]DEFERRED["'`]|Object\.(?:values|entries)\([^()]*\bDEFERRED\b/;
+const sweepsRoster = (src) => /\bmanifest\.cjs\b/.test(src) && /\bFULL\b|\/\^LAZY_/.test(src) && ROSTER_SWEEP_RE.test(src);
 let _jsTreeScanners = null;
 function jsTreeScanners(files = null, { timings = loadTimings([TIMINGS_FILE]), maxMs = ROSTER_READER_MAX_MS, root = ROOT,
   read = (f) => { try { return fs.readFileSync(path.join(root, f), "utf8"); } catch (_) { return ""; } } } = {}) {
@@ -829,14 +835,15 @@ function jsTreeScanners(files = null, { timings = loadTimings([TIMINGS_FILE]), m
       const src = read(f);
       const mods = new Set([...src.matchAll(CHECK_TOOL_RE)].map((m) => m[1]));
       for (const m of src.matchAll(REL_PIN_RE)) mods.add(path.posix.join(path.posix.dirname(f), m[1]));
-      facts.set(f, { lists: LISTS_DIR_RE.test(src), names: JS_DIR_RE.test(src), mods: [...mods].filter((x) => /\.(?:m?js|cjs)$/.test(x)) });
+      facts.set(f, { lists: LISTS_DIR_RE.test(src), names: JS_DIR_RE.test(src), roster: sweepsRoster(src), mods: [...mods].filter((x) => /\.(?:m?js|cjs)$/.test(x)) });
     }
     return facts.get(f);
   };
   const scans = (f) => {
     if (ignoredBy(pinIgnorePrefixes(read(f)))("js/")) return false;
     const t = of(f);
-    return (t.names && (t.lists || t.mods.some((m) => of(m).lists)))
+    return t.roster || t.mods.some((m) => m.startsWith("tools/check/") && of(m).roster)
+      || (t.names && (t.lists || t.mods.some((m) => of(m).lists)))
       || t.mods.some((m) => SCAN_MODULE_RE.test(m) && of(m).lists && of(m).names);
   };
   const pick = (list) => list.filter((f) => !f.startsWith("//") && !(timings[f] > maxMs) && scans(f));
