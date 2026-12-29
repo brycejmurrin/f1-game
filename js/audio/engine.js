@@ -1769,11 +1769,11 @@ var GameAudio = (function () {
       }
     }
 
-    // KERB RUMBLE (Radio r9). KerbRumble thump train — onKerb + speed01, no game.js change.
+    // KERB RUMBLE (Radio r9). KerbRumble thump train — onKerb, speed01 and vTop (game.js _engArg).
     if (typeof KerbRumble !== "undefined" && KerbRumble.update) {
       const k = _kerbArg; k.t = t; k.onKerb = onKerb; k.speed01 = s; k.sfxOn = sfxOk() && layers.kerb;
       k.level = tune.kerb; k.pitch = tune.kerbPitch;
-      k.vTopMps = (typeof G !== "undefined" && typeof G.vTop === "function") ? G.vTop() : 85;
+      k.vTopMps = ph.vTop;   // m/s behind speed01; absent (the mix audition), KerbRumble takes its 85
       KerbRumble.update(k);   // one record rewritten in place (the _scrubArg pattern): every frame
       kerbLive = !!KerbRumble.live();
     } else {
