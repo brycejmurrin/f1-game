@@ -20,6 +20,7 @@ import { profileOptionProblem } from "../perf/lib.mjs";
 import { captureIdentity, sourceIdentity, surveyGlEnvironment } from "../lib/survey-scenarios.mjs";
 import { loadSurveyDesigns } from "../lib/custom-survey-locations.mjs";
 import { scaleTag } from "../ui/ui-scale-axis.mjs";
+import { findingKinds } from "../ui/audit-summary.mjs";
 import {
   SURVEY_PRESET_KEYS,
   estimateSurveyPlansMs,
@@ -2057,10 +2058,7 @@ export function createExtras(ctx) {
         return rewrap(r, { ok: false, error: "no_result", message: `layout-audit produced no measured row for ${u.screen} x ${vpKey}`,
           fix: "Inspect the audit diagnostics or use apex_ui_shot for a raw capture.", out: null });
       }
-      const problems = ["clipped", "offscreen", "smallTaps", "tinyTaps", "truncated", "underHardware", "starved", "deepScroll", "errors"]
-        .filter((k) => Array.isArray(row[k]) && row[k].length).map((k) => ({ kind: k, n: row[k].length }));
-      if (row.docOverflowX) problems.push({ kind: "docOverflowX", n: 1 });
-      if (!row.rootPresent) problems.push({ kind: "missingRoot", n: 1 });
+      const problems = findingKinds(row);
       const { uiFitDprFromRow } = await import("../ui/layout-audit.mjs");
       const dpr = uiFitDprFromRow(row);
       return rewrap(r, { stdout: '', out: { ...row, problems, clean: problems.length === 0, ...(dpr ? { dpr } : {}) } });

@@ -18,6 +18,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const code = (p) => read(p).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
 const cameraCatalogCode = () => {
@@ -97,6 +98,40 @@ test("garage-angles --aero walks same-camera corner/straight without stealing th
   assert.equal(plan.cams[0].aero.on, false);
   assert.equal(plan.cams[1].aero.on, true);
   assert.equal(plan.shotCount, 2);
+});
+
+test("garage-angles --resume skips a team only when every requested shot passed its check (#15399)", (t) => {
+  const dir = mkTmpDir("garage-resume-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const plan = (...extra) => {
+    const r = spawnSync(process.execPath, ["tools/shot/garage-angles.mjs", "--plan", "--resume", ...extra, "--views=side,front",
+      "--team=ferrari", `--out=${dir}`], { cwd: ROOT, encoding: "utf8", timeout: 8000 });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout).resume;
+  };
+  const files = ["ferrari-default-side.png", "ferrari-default-front.png"];
+  const shoot = (label, ...extra) => assert.deepEqual(plan(...extra).shoot, ["ferrari"], label);
+  const { owed } = plan();
+  assert.equal(owed.length, 2);
+  fs.writeFileSync(path.join(dir, files[0]), "");
+  shoot("a lone empty PNG is no finished team");
+  for (const f of files) fs.writeFileSync(path.join(dir, f), "png");
+  shoot("pictures on disk that never passed do not count");
+  const ledger = (n) => fs.writeFileSync(path.join(dir, "resume.json"),
+    JSON.stringify({ passed: Object.fromEntries(owed.slice(0, n).map((key, i) => [files[i], key])) }));
+  ledger(1);
+  assert.deepEqual(plan().owed, [owed[1]], "camera 1 alone is not the team");
+  ledger(2);
+  assert.deepEqual(plan(), { skip: ["ferrari"], shoot: [], owed: [] }, "every camera passed");
+  shoot("a new camera is owed", "--views=side,front,rear");
+  shoot("another crop is another picture", "--crop=0,0,0.5,0.5");
+  assert.equal(plan("--dpr=1,2").owed.length, 2, "each scale factor is owed");
+  fs.rmSync(path.join(dir, files[0]));
+  shoot("a deleted picture is owed");
+
+  assert.match(code("tools/shot/garage-angles.mjs"),
+    /markShot\(png, null\);[\s\S]*screenshotGameCanvas\(page, png[\s\S]*if \(gate\.ok\)[\s\S]*markShot\(png, capOpts\.key\)[\s\S]*the bay never rendered/,
+    "a shot drops its old pass, is taken, and passes only inside the gate");
 });
 
 test("garage-angles --help exits 0 without launching Chromium", () => {
