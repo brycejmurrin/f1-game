@@ -670,7 +670,7 @@ test("storm colours vary by circuit and time while rain edits and photo override
 });
 
 test("each tuned circuit has 24 distinct resolved grades", () => {
-  for (const track of ["monaco", "spa", "silverstone", "suzuka", "bahrain", "singapore", "monza", "interlagos"]) {
+  for (const track of ["monaco", "spa", "silverstone", "suzuka", "bahrain", "singapore", "monza", "interlagos", "vegas", "imola", "abudhabi", "montreal"]) {
     const looks = new Set();
     for (const tod of TOD) for (const wx of [...WX, "storm"]) {
       const { LT } = resolveLive(track, tod, wx);

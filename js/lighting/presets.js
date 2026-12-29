@@ -305,18 +305,26 @@ window.LightPresets = {
   },
   "abudhabi|dawn|dry": {
     "cityGlowMul": 0.4,
-    "starBright": 0.3
+    "starBright": 0.3,
+    "gradeStr": 1.51,
+    "shadowHue": 23,
+    "hiHue": -17,
+    "shadows": 0.1,
+    "flareMul": 0.41
   },
   "abudhabi|dawn|fog": {
     "fogDensityMul": 2.1,
     "mistDensity": 2,
-    "fogTint": 0.28,
+    "fogTint": 0.75,
     "keyMul": 0.72,
     "saturation": 0.82,
     "tint": 0.05,
     "ambientMul": 1.05,
     "grMul": 0.95,
-    "cityGlowMul": 0.45
+    "cityGlowMul": 0.45,
+    "gradeStr": 1.28,
+    "mistHeight": 0.26,
+    "shadows": 0.11
   },
   "abudhabi|dawn|overcast": {
     "keyMul": 0.8,
@@ -325,9 +333,11 @@ window.LightPresets = {
     "shadowStr": 0.75,
     "mistDensity": 1.3,
     "tint": -0.05,
-    "fogTint": 0.12,
-    "saturation": 0.92,
-    "grMul": 0.9
+    "fogTint": 0.29,
+    "saturation": 0.93,
+    "grMul": 0.9,
+    "gradeStr": 1.1,
+    "hiHue": -14
   },
   "abudhabi|dawn|rain": {
     "keyMul": 0.78,
@@ -335,27 +345,49 @@ window.LightPresets = {
     "fogDensityMul": 1.5,
     "rainCount": 480,
     "lightning": 1.3,
-    "ssrWetMul": 1.35,
-    "tint": -0.12,
+    "ssrWetMul": 0.68,
+    "tint": -0.14,
     "fogTint": 0.1,
     "saturation": 0.88,
     "lampLevel": 0.12,
     "floodEmitMul": 0.4,
-    "bloomMul": 0.9
+    "bloomMul": 0.9,
+    "gradeStr": 1.26,
+    "wetDark": 0.72,
+    "lampFogHaze": 0.45,
+    "shadows": 0.13
   },
+  "abudhabi|dawn|storm": {"tint": -1.04, "shadowHue": 32, "saturation": 0.82, "fogTint": -0.94},
   "abudhabi|dawn|wet": {
-      "fogTint": 0.18
-    },
-  "abudhabi|day|dry": {"keyMul":1.25,"sunTemp":-0.4,"shadowTintAmt":0.25,"tint":0.15,"ambientMul":1.05,"glareStr":0.08},
+    "fogTint": 0.52,
+    "gradeStr": 1.48,
+    "hiHue": -22,
+    "mistHeight": 0.22,
+    "gainB": 1.04
+  },
+  "abudhabi|day|dry": {
+    "keyMul": 1.25,
+    "sunTemp": -0.4,
+    "shadowTintAmt": 0.25,
+    "tint": 0.15,
+    "ambientMul": 1.05,
+    "glareStr": 0.08,
+    "gradeStr": 1.27,
+    "daySkyBlue": 1.31,
+    "vibrance": 0.32,
+    "shadows": 0.09
+  },
   "abudhabi|day|fog": {
     "fogDensityMul": 1.9,
     "mistDensity": 1.55,
-    "fogTint": 0.35,
+    "fogTint": 0.57,
     "keyMul": 0.95,
-    "saturation": 0.88,
+    "saturation": 0.79,
     "tint": 0.08,
     "shadowStr": 0.85,
-    "ambientMul": 1.1
+    "ambientMul": 1.1,
+    "gradeStr": 1.13,
+    "mistHeight": 0.27
   },
   "abudhabi|day|overcast": {
     "keyMul": 0.85,
@@ -364,60 +396,97 @@ window.LightPresets = {
     "shadowTintAmt": 0.05,
     "cloudCover": 0.4,
     "tint": -0.05,
-    "saturation": 0.95
+    "saturation": 0.91,
+    "gradeStr": 1.02,
+    "fogTint": 0.26,
+    "skyColorSat": 0.68
   },
   "abudhabi|day|rain": {
     "keyMul": 0.98,
     "sunTemp": -0.2,
-    "ssrWetMul": 1.4,
-    "wetDark": 1.2,
+    "ssrWetMul": 0.74,
+    "wetDark": 0.73,
     "fogDensityMul": 1.4,
     "rainCount": 520,
     "lightning": 1.35,
-    "tint": -0.1,
-    "fogTint": 0.12
+    "tint": -0.24,
+    "fogTint": -0.48,
+    "gradeStr": 1.18,
+    "rainOpacity": 1.17,
+    "shadows": 0.11
   },
-    "abudhabi|day|wet": {},
-  "abudhabi|dusk|dry": {"sunElev":-5,"sunTemp":-0.6,"grMul":1.5,"cityGlowMul":0.8,"tint":0.1},
+  "abudhabi|day|storm": {"tint": -1.16, "shadowHue": 22, "saturation": 0.8, "fogTint": -1.08},
+    "abudhabi|day|wet": {"gradeStr": 1.38, "ambTemp": -0.32, "gainR": 1.09, "gainB": 0.92, "fogTint": 0.64},
+  "abudhabi|dusk|dry": {
+    "sunElev": -5,
+    "sunTemp": -0.6,
+    "grMul": 1.5,
+    "cityGlowMul": 0.8,
+    "tint": 0.45,
+    "gradeStr": 1.71,
+    "shadowHue": 27,
+    "hiHue": -12,
+    "flareMul": 0.56
+  },
   "abudhabi|dusk|fog": {
     "fogDensityMul": 2,
     "mistDensity": 1.75,
-    "fogTint": 0.25,
+    "fogTint": 0.93,
     "keyMul": 0.85,
     "saturation": 0.82,
     "tint": 0.08,
     "lampLevel": 0.24,
     "glowAmp": 2.15,
     "cityGlowMul": 0.7,
-    "bloomMul": 0.85
+    "bloomMul": 0.85,
+    "gradeStr": 1.38,
+    "mistHeight": 0.31,
+    "hiHue": -17
   },
   "abudhabi|dusk|overcast": {
     "keyMul": 0.88,
     "ambientMul": 1.2,
     "cloudCover": 0.35,
     "shadowStr": 0.7,
-    "tint": 0.08,
+    "tint": 0.24,
     "fogTint": 0.1,
     "lampLevel": 0.24,
     "glowAmp": 2.15,
     "cityGlowMul": 0.65,
-    "saturation": 0.92,
-    "bloomMul": 0.85
+    "saturation": 0.93,
+    "bloomMul": 0.85,
+    "gradeStr": 1.33,
+    "hiHue": -16
   },
   "abudhabi|dusk|rain": {
     "sunTemp": -0.35,
     "keyMul": 0.9,
-    "ssrWetMul": 1.4,
+    "ssrWetMul": 0.68,
     "fogDensityMul": 1.45,
     "rainCount": 500,
     "lightning": 1.4,
-    "tint": 0.08,
+    "tint": -0.24,
     "lampLevel": 0.24,
     "saturation": 0.88,
     "bloomMul": 0.85,
-    "glowAmp": 2.15
+    "glowAmp": 2.15,
+    "gradeStr": 1.43,
+    "hiHue": -21,
+    "shadows": 0.14,
+    "lampFogHaze": 0.48,
+    "wetDark": 0.65
   },
-  "abudhabi|dusk|wet": {"sunTemp":-0.35,"ssrWetMul":1.4,"fogDensityMul":1.45,"tint":0.08,"saturation":0.88,"wetDark":1.15},
+  "abudhabi|dusk|storm": {"tint": -1.08, "shadowHue": 36, "saturation": 0.86, "fogTint": -0.79},
+  "abudhabi|dusk|wet": {
+    "sunTemp": -0.35,
+    "ssrWetMul": 0.95,
+    "fogDensityMul": 1.45,
+    "tint": 0.29,
+    "saturation": 0.88,
+    "wetDark": 0.81,
+    "gradeStr": 1.64,
+    "hiHue": -16
+  },
   "abudhabi|night|dry":   {
     "starBright": 1.6,
     "fogTint": 0.06,
@@ -426,41 +495,75 @@ window.LightPresets = {
     "beamCore": 0.5,
     "beamCone": 0.5,
     "bleedMul": 0.6,
-    "lampTemp": 0,
+    "lampTemp": 0.92,
     "roadRough": 1.13,
     "ssrWetMul": 0.34,
     "surfDetail": 2.45,
-    "tint": 0.06,
-    "wetDark": 1.47
+    "tint": -0.32,
+    "wetDark": 1.47,
+    "gradeStr": 1.34,
+    "shadows": 0.12,
+    "blacks": 0.016,
+    "toe": -0.06
   },
   "abudhabi|night|fog": {
-    "glowAmp": 2.2,
-    "ambientMul": 0.7,
+    "glowAmp": 1.71,
+    "ambientMul": 1.01,
     "fogDensityMul": 2.3,
     "mistDensity": 1.8,
     "saturation": 0.75,
     "tint": -0.4,
-    "starBright": 0.05
+    "starBright": 0.05,
+    "gradeStr": 1.24,
+    "fogTint": 0.22,
+    "nightAmbLift": 1.09,
+    "lampVolHaze": 0.61,
+    "lampFogHaze": 0.65,
+    "shadows": 0.13,
+    "blacks": 0.021
   },
   "abudhabi|night|overcast": {
-    "glowAmp": 2.8,
+    "glowAmp": 1.71,
     "cloudCover": 0.35,
     "starBright": 0.1,
     "moonBright": 0.4,
-    "ambientMul": 0.8,
-    "shadowStr": 0.55
+    "ambientMul": 1.01,
+    "shadowStr": 0.55,
+    "gradeStr": 1.11,
+    "fogTint": -0.13,
+    "nightAmbLift": 1.09,
+    "lampVolHaze": 0.43,
+    "lampFogHaze": 0.47,
+    "shadows": 0.13,
+    "blacks": 0.021
   },
   "abudhabi|night|rain": {
     "fogDensityMul": 1.55,
     "rainCount": 560,
     "lightning": 1.45,
-    "tint": -0.22,
+    "tint": -0.61,
     "keyMul": 0.06,
-    "starBright": 0.25
+    "starBright": 0.25,
+    "gradeStr": 1.27,
+    "lampTemp": 1.21,
+    "shadowHue": 25,
+    "ambientMul": 1.02,
+    "shadows": 0.16,
+    "blacks": 0.03,
+    "contrast": 1.01,
+    "lampVolHaze": 0.37,
+    "lampFogHaze": 0.35,
+    "wetDark": 0.29,
+    "ssrWetMul": 0.28
   },
+  "abudhabi|night|storm": {"tint": -1.45, "shadowHue": 33, "saturation": 0.81, "fogTint": -1.2},
   "abudhabi|night|wet": {
-    "ssrWetMul": 0.34,
-    "wetDark": 1.12
+    "ssrWetMul": 0.61,
+    "wetDark": 0.63,
+    "gradeStr": 1.48,
+    "lampTemp": 0.78,
+    "shadows": 0.13,
+    "blacks": 0.019
   },
   "albert_park|dawn|dry": {
     "mistHeight": 0.4,
@@ -1958,7 +2061,12 @@ window.LightPresets = {
     "wetDark": 1.12
   },
   "imola|dawn|dry": {
-    "exposureMul": 1.05
+    "exposureMul": 1.05,
+    "gradeStr": 1.27,
+    "shadowHue": 11,
+    "hiHue": -7,
+    "shadows": 0.15,
+    "flareMul": 0.62
   },
   "imola|dawn|fog": {
     "sunTemp": -0.22,
@@ -1968,7 +2076,11 @@ window.LightPresets = {
     "saturation": 0.84,
     "keyMul": 0.78,
     "grMul": 1.35,
-    "ambientMul": 1.08
+    "ambientMul": 1.08,
+    "gradeStr": 1.15,
+    "fogTint": 0.62,
+    "mistHeight": 0.43,
+    "shadows": 0.13
   },
   "imola|dawn|overcast": {
     "sunTemp": -0.12,
@@ -1977,50 +2089,90 @@ window.LightPresets = {
     "ambientMul": 1.12,
     "shadowStr": 0.78,
     "mistDensity": 1.35,
-    "tint": -0.08
+    "tint": -0.08,
+    "gradeStr": 1.04,
+    "fogTint": 0.25,
+    "saturation": 0.91,
+    "hiHue": -6
   },
   "imola|dawn|rain": {
     "sunTemp": -0.18,
     "rainCount": 420,
     "fogDensityMul": 1.55,
-    "ssrWetMul": 1.28,
-    "wetDark": 1.12,
+    "ssrWetMul": 0.64,
+    "wetDark": 0.58,
     "keyMul": 0.82,
     "cloudCover": 0.3,
-    "tint": -0.16
+    "tint": -0.25,
+    "gradeStr": 1.14,
+    "lampFogHaze": 0.55,
+    "shadows": 0.17
   },
-  "imola|dawn|wet": {},
-  "imola|day|dry": {"shadowTintAmt":0.25,"sunTemp":-0.1,"saturation":1.05,"tint":0.08,"shadowStr":1.05},
+  "imola|dawn|storm": {"tint": -0.84, "shadowHue": 21, "saturation": 0.78, "fogTint": -0.76},
+  "imola|dawn|wet": {"gradeStr": 1.31, "fogTint": 0.43, "hiHue": -11, "mistHeight": 0.32, "gainB": 0.98},
+  "imola|day|dry": {
+    "shadowTintAmt": 0.25,
+    "sunTemp": -0.1,
+    "saturation": 1.05,
+    "tint": 0.08,
+    "shadowStr": 1.05,
+    "gradeStr": 1.08,
+    "daySkyBlue": 1.23,
+    "vibrance": 0.29,
+    "shadows": 0.13
+  },
   "imola|day|fog": {
     "fogDensityMul": 2.15,
     "mistDensity": 2.05,
     "tint": -0.22,
-    "saturation": 0.8,
+    "saturation": 0.85,
     "keyMul": 0.84,
     "shadowStr": 0.7,
     "ambientMul": 1.18,
-    "fogTint": -0.1
+    "fogTint": 0.29,
+    "gradeStr": 0.95,
+    "mistHeight": 0.42
   },
   "imola|day|overcast": {
     "keyMul": 0.82,
     "cloudCover": 0.35,
     "ambientMul": 1.2,
     "shadowStr": 0.75,
-    "tint": -0.12
+    "tint": -0.12,
+    "gradeStr": 0.91,
+    "fogTint": 0.08,
+    "skyColorSat": 0.71,
+    "saturation": 0.94
   },
   "imola|day|rain": {
     "fogDensityMul": 1.6,
     "rainCount": 550,
-    "tint": -0.3,
+    "tint": -0.35,
     "keyMul": 0.8,
     "ambientMul": 1.1,
     "cloudCover": 0.4,
-    "ssrWetMul": 1.3,
-    "wetDark": 1.2,
-    "lightning": 1.5
+    "ssrWetMul": 0.64,
+    "wetDark": 0.61,
+    "lightning": 1.5,
+    "gradeStr": 1.12,
+    "fogTint": -0.31,
+    "rainOpacity": 1.24,
+    "shadows": 0.17
   },
-    "imola|day|wet": {},
-  "imola|dusk|dry": {"sunElev":-5,"sunTemp":-0.25,"grMul":1.5,"poolEnergy":0.65,"cityGlowMul":0.5,"tint":0.08},
+  "imola|day|storm": {"tint": -1.02, "shadowHue": 17, "saturation": 0.82, "fogTint": -0.93},
+    "imola|day|wet": {"gradeStr": 1.23, "ambTemp": -0.14, "gainR": 1.055, "gainB": 0.93, "fogTint": 0.46},
+  "imola|dusk|dry": {
+    "sunElev": -5,
+    "sunTemp": -0.25,
+    "grMul": 1.5,
+    "poolEnergy": 0.65,
+    "cityGlowMul": 0.5,
+    "tint": 0.22,
+    "gradeStr": 1.53,
+    "shadowHue": 14,
+    "hiHue": -7,
+    "flareMul": 0.71
+  },
   "imola|dusk|fog": {
     "sunTemp": -0.24,
     "fogDensityMul": 2.4,
@@ -2029,7 +2181,11 @@ window.LightPresets = {
     "lampVolHaze": 1.15,
     "keyMul": 0.74,
     "tint": -0.1,
-    "saturation": 0.86
+    "saturation": 0.86,
+    "gradeStr": 1.26,
+    "fogTint": 0.73,
+    "mistHeight": 0.41,
+    "hiHue": -13
   },
   "imola|dusk|overcast": {
     "sunTemp": -0.12,
@@ -2038,25 +2194,37 @@ window.LightPresets = {
     "lampLevel": 0.4,
     "ambientMul": 1.15,
     "shadowStr": 0.7,
-    "exposureMul": 1.12
+    "exposureMul": 1.12,
+    "gradeStr": 1.18,
+    "tint": 0.09,
+    "hiHue": -11,
+    "saturation": 0.95
   },
   "imola|dusk|rain": {
     "sunTemp": -0.2,
     "rainCount": 500,
     "fogDensityMul": 1.5,
     "lampLevel": 0.36,
-    "ssrWetMul": 1.35,
+    "ssrWetMul": 0.58,
     "keyMul": 0.78,
     "cloudCover": 0.36,
     "lightning": 1.25,
-    "tint": -0.14
+    "tint": -0.29,
+    "gradeStr": 1.28,
+    "hiHue": -12,
+    "shadows": 0.17,
+    "lampFogHaze": 0.52,
+    "wetDark": 0.54
   },
+  "imola|dusk|storm": {"tint": -0.91, "shadowHue": 29, "saturation": 0.8, "fogTint": -0.64},
   "imola|dusk|wet": {
     "sunTemp": -0.2,
     "fogDensityMul": 1.5,
-    "ssrWetMul": 1.35,
-    "tint": -0.14,
-    "wetDark": 1.1
+    "ssrWetMul": 0.87,
+    "tint": 0.15,
+    "wetDark": 0.71,
+    "gradeStr": 1.41,
+    "hiHue": -8
   },
   "imola|night|dry":   {
     "starBright": 1.6,
@@ -2066,30 +2234,45 @@ window.LightPresets = {
     "roadRough": 1.13,
     "ssrWetMul": 0.34,
     "surfDetail": 2.45,
-    "tint": 0.06,
+    "tint": -0.17,
     "wetDark": 1.47,
     "beamCone": 0.5,
-    "beamCore": 0.5
+    "beamCore": 0.5,
+    "gradeStr": 1.21,
+    "lampTemp": -0.28,
+    "shadows": 0.18,
+    "blacks": 0.04,
+    "toe": -0.15
   },
   "imola|night|fog": {
     "fogDensityMul": 2.45,
     "mistDensity": 2.1,
-    "lampVolHaze": 1.25,
-    "lampFogHaze": 1.2,
-    "ambientMul": 0.5,
+    "lampVolHaze": 0.68,
+    "lampFogHaze": 0.71,
+    "ambientMul": 1.08,
     "tint": -0.12,
     "saturation": 0.82,
-    "nightAmbLift": 0.72,
-    "glowAmp": 2.95
+    "nightAmbLift": 1.23,
+    "glowAmp": 1.76,
+    "gradeStr": 1.16,
+    "fogTint": 0.52,
+    "shadows": 0.19,
+    "blacks": 0.046
   },
   "imola|night|overcast": {
     "cloudCover": 0.4,
     "starBright": 0.45,
-    "ambientMul": 0.48,
+    "ambientMul": 1.08,
     "keyMul": 0.18,
     "bleedMul": 1.15,
-    "nightAmbLift": 0.8,
-    "glowAmp": 2.75
+    "nightAmbLift": 1.23,
+    "glowAmp": 1.76,
+    "gradeStr": 1.03,
+    "fogTint": 0.18,
+    "lampVolHaze": 0.48,
+    "lampFogHaze": 0.51,
+    "shadows": 0.19,
+    "blacks": 0.046
   },
   "imola|night|rain": {
     "fogDensityMul": 1.55,
@@ -2097,12 +2280,28 @@ window.LightPresets = {
     "keyMul": 0.06,
     "lightning": 1.45,
     "starBright": 0.25,
-    "tint": -0.22
+    "tint": -0.42,
+    "gradeStr": 1.12,
+    "lampTemp": 0.28,
+    "shadowHue": 16,
+    "ambientMul": 1.16,
+    "shadows": 0.21,
+    "blacks": 0.055,
+    "contrast": 0.91,
+    "lampVolHaze": 0.41,
+    "lampFogHaze": 0.42,
+    "wetDark": 0.18,
+    "ssrWetMul": 0.23
   },
+  "imola|night|storm": {"tint": -1.21, "shadowHue": 24, "saturation": 0.83, "fogTint": -0.97},
   "imola|night|wet": {
     "cloudCover": 0.12,
-    "ssrWetMul": 0.34,
-    "wetDark": 1.12
+    "ssrWetMul": 0.52,
+    "wetDark": 0.55,
+    "gradeStr": 1.36,
+    "lampTemp": -0.32,
+    "shadows": 0.19,
+    "blacks": 0.05
   },
   "indianapolis|dawn|dry": {
     "sunShaftMul": 1.35
@@ -4065,17 +4264,24 @@ window.LightPresets = {
     "vibrance": 0.32
   },
   "montreal|dawn|dry": {
-    "ambTemp": 0.12
+    "ambTemp": 0.12,
+    "gradeStr": 1.16,
+    "shadowHue": 28,
+    "hiHue": 9,
+    "shadows": 0.14,
+    "flareMul": 0.55
   },
   "montreal|dawn|fog": {
     "keyMul": 0.62,
     "fogDensityMul": 2.05,
     "mistDensity": 1.85,
-    "mistHeight": 0.42,
+    "mistHeight": 0.47,
     "saturation": 0.74,
     "tint": -0.22,
-    "fogTint": -0.28,
-    "ambientMul": 1.15
+    "fogTint": -0.54,
+    "ambientMul": 1.15,
+    "gradeStr": 1.03,
+    "shadows": 0.12
   },
   "montreal|dawn|overcast": {
     "sunTemp": -0.22,
@@ -4085,30 +4291,51 @@ window.LightPresets = {
     "cloudCover": 0.3,
     "mistDensity": 1.42,
     "tint": -0.16,
-    "fogDensityMul": 1.32
+    "fogDensityMul": 1.32,
+    "gradeStr": 0.88,
+    "fogTint": -0.47,
+    "saturation": 0.83,
+    "hiHue": 8
   },
   "montreal|dawn|rain": {
     "sunTemp": -0.32,
     "keyMul": 0.68,
-    "ssrWetMul": 1.22,
+    "ssrWetMul": 0.71,
     "fogDensityMul": 1.55,
     "mistDensity": 1.55,
     "rainCount": 420,
-    "tint": -0.22,
+    "tint": -0.64,
     "cloudCover": 0.28,
-    "wetDark": 1.12
+    "wetDark": 0.62,
+    "gradeStr": 1.09,
+    "lampFogHaze": 0.51,
+    "shadows": 0.16
   },
-  "montreal|dawn|wet": {},
-  "montreal|day|dry": {"keyMul":1.05,"tint":-0.08,"fogDensityMul":1.2,"ambTemp":0.1,"fogTint":-0.12,"saturation":1.03,"cloudCover":0.08},
+  "montreal|dawn|storm": {"tint": -1.42, "shadowHue": 38, "saturation": 0.74, "fogTint": -1.42},
+  "montreal|dawn|wet": {"gradeStr": 1.19, "fogTint": -0.78, "hiHue": 6, "mistHeight": 0.39, "gainB": 1.1},
+  "montreal|day|dry": {
+    "keyMul": 1.05,
+    "tint": -0.08,
+    "fogDensityMul": 1.2,
+    "ambTemp": 0.1,
+    "fogTint": -0.12,
+    "saturation": 1.03,
+    "cloudCover": 0.08,
+    "gradeStr": 0.96,
+    "daySkyBlue": 1.39,
+    "vibrance": 0.23,
+    "shadows": 0.11
+  },
   "montreal|day|fog": {
     "fogDensityMul": 2.15,
     "mistDensity": 1.65,
-    "mistHeight": 0.38,
-    "saturation": 0.76,
+    "mistHeight": 0.46,
+    "saturation": 0.8,
     "keyMul": 0.78,
     "ambientMul": 1.18,
     "tint": -0.28,
-    "fogTint": -0.32
+    "fogTint": -0.69,
+    "gradeStr": 0.92
   },
   "montreal|day|overcast": {
     "keyMul": 0.74,
@@ -4116,23 +4343,42 @@ window.LightPresets = {
     "shadowStr": 0.62,
     "cloudCover": 0.32,
     "tint": -0.22,
-    "saturation": 0.88,
+    "saturation": 0.89,
     "fogDensityMul": 1.28,
-    "ambTemp": 0.12
+    "ambTemp": 0.12,
+    "gradeStr": 0.82,
+    "fogTint": -0.52,
+    "skyColorSat": 0.62
   },
   "montreal|day|rain": {
     "keyMul": 0.72,
     "ambientMul": 1.18,
     "shadowStr": 0.55,
-    "ssrWetMul": 1.28,
-    "wetDark": 1.16,
-    "tint": -0.28,
+    "ssrWetMul": 0.68,
+    "wetDark": 0.65,
+    "tint": -0.68,
     "cloudCover": 0.38,
     "fogDensityMul": 1.38,
-    "rainCount": 480
+    "rainCount": 480,
+    "gradeStr": 1.14,
+    "fogTint": -0.89,
+    "rainOpacity": 1.28,
+    "shadows": 0.15
   },
-    "montreal|day|wet": {"fogDensityMul":1.28,"mistDensity":1.25,"ambTemp":0.08},
-  "montreal|dusk|dry": {"sunTemp":-0.62,"sunElev":-5,"grMul":1.55,"tint":0.08,"fogDensityMul":1.18,"ambTemp":-0.08},
+  "montreal|day|storm": {"tint": -1.54, "shadowHue": 26, "saturation": 0.73, "fogTint": -1.56},
+    "montreal|day|wet": {"fogDensityMul": 1.28, "mistDensity": 1.25, "ambTemp": 0.22, "gradeStr": 1.06, "gainR": 1.035, "gainB": 1.02, "fogTint": -0.28},
+  "montreal|dusk|dry": {
+    "sunTemp": -0.62,
+    "sunElev": -5,
+    "grMul": 1.55,
+    "tint": 0.14,
+    "fogDensityMul": 1.18,
+    "ambTemp": -0.08,
+    "gradeStr": 1.42,
+    "shadowHue": 23,
+    "hiHue": -19,
+    "flareMul": 0.63
+  },
   "montreal|dusk|fog": {
     "keyMul": 0.52,
     "fogDensityMul": 2.12,
@@ -4141,7 +4387,10 @@ window.LightPresets = {
     "lampFogHaze": 0.85,
     "saturation": 0.72,
     "tint": -0.26,
-    "fogTint": -0.3
+    "fogTint": 0.02,
+    "gradeStr": 1.29,
+    "mistHeight": 0.44,
+    "hiHue": -26
   },
   "montreal|dusk|overcast": {
     "keyMul": 0.58,
@@ -4149,31 +4398,41 @@ window.LightPresets = {
     "ambientMul": 1.22,
     "shadowStr": 0.52,
     "lampLevel": 0.29,
-    "tint": -0.14,
-    "fogDensityMul": 1.35
+    "tint": -0.09,
+    "fogDensityMul": 1.35,
+    "gradeStr": 1.21,
+    "hiHue": -23,
+    "saturation": 0.86
   },
   "montreal|dusk|rain": {
     "sunTemp": -0.28,
     "keyMul": 0.55,
-    "ssrWetMul": 1.32,
-    "wetDark": 1.14,
+    "ssrWetMul": 0.6,
+    "wetDark": 0.56,
     "fogDensityMul": 1.58,
     "rainCount": 500,
     "lampLevel": 0.31,
-    "tint": -0.24,
+    "tint": -0.61,
     "cloudCover": 0.4,
-    "lightning": 1.15
+    "lightning": 1.15,
+    "gradeStr": 1.37,
+    "hiHue": -24,
+    "shadows": 0.16,
+    "lampFogHaze": 0.56
   },
+  "montreal|dusk|storm": {"tint": -1.39, "shadowHue": 41, "saturation": 0.79, "fogTint": -1.23},
   "montreal|dusk|wet": {
     "sunTemp": -0.28,
-    "ssrWetMul": 1.32,
-    "wetDark": 1.14,
+    "ssrWetMul": 0.92,
+    "wetDark": 0.73,
     "fogDensityMul": 1.58,
-    "tint": -0.24
+    "tint": 0.03,
+    "gradeStr": 1.49,
+    "hiHue": -21
   },
   "montreal|night|dry":   {
     "starBright": 1.6,
-    "tint": 0.06,
+    "tint": -0.59,
     "fogTint": 0.06,
     "lampFlicker": 0,
     "roadRough": 1.13,
@@ -4182,43 +4441,77 @@ window.LightPresets = {
     "wetDark": 1.47,
     "bleedMul": 0.6,
     "beamCone": 0.5,
-    "beamCore": 0.5
+    "beamCore": 0.5,
+    "gradeStr": 1.13,
+    "lampTemp": 0.54,
+    "shadows": 0.17,
+    "blacks": 0.035,
+    "toe": -0.12
   },
   "montreal|night|fog": {
     "keyMul": 0.04,
-    "ambientMul": 0.34,
-    "nightAmbLift": 0.62,
+    "ambientMul": 1.14,
+    "nightAmbLift": 1.26,
     "fogDensityMul": 2.25,
     "mistDensity": 1.85,
     "cityGlowMul": 0.85,
     "starBright": 0.25,
     "fogClip": 0.82,
-    "lampFogHaze": 0.92,
-    "tint": -0.24
+    "lampFogHaze": 0.74,
+    "tint": -0.24,
+    "gradeStr": 1.09,
+    "fogTint": -0.81,
+    "glowAmp": 1.79,
+    "lampVolHaze": 0.72,
+    "shadows": 0.18,
+    "blacks": 0.042
   },
   "montreal|night|overcast": {
     "keyMul": 0.04,
-    "ambientMul": 0.38,
-    "nightAmbLift": 0.68,
+    "ambientMul": 1.14,
+    "nightAmbLift": 1.26,
     "cloudCover": 0.42,
     "fogDensityMul": 1.32,
     "cityGlowMul": 1.05,
     "starBright": 0.18,
     "tint": -0.14,
-    "moonBright": 0.35
+    "moonBright": 0.35,
+    "gradeStr": 0.97,
+    "fogTint": -0.44,
+    "glowAmp": 1.79,
+    "lampVolHaze": 0.52,
+    "lampFogHaze": 0.54,
+    "shadows": 0.18,
+    "blacks": 0.042
   },
   "montreal|night|rain": {
     "keyMul": 0.06,
     "fogDensityMul": 1.55,
     "rainCount": 560,
-    "tint": -0.22,
+    "tint": -0.85,
     "lightning": 1.45,
-    "starBright": 0.25
+    "starBright": 0.25,
+    "gradeStr": 1.19,
+    "lampTemp": 0.83,
+    "shadowHue": 31,
+    "ambientMul": 1.18,
+    "shadows": 0.2,
+    "blacks": 0.05,
+    "contrast": 0.93,
+    "lampVolHaze": 0.44,
+    "lampFogHaze": 0.46,
+    "wetDark": 0.2,
+    "ssrWetMul": 0.25
   },
+  "montreal|night|storm": {"tint": -1.73, "shadowHue": 37, "saturation": 0.74, "fogTint": -1.61},
   "montreal|night|wet": {
-    "ssrWetMul": 0.34,
+    "ssrWetMul": 0.56,
     "starBright": 0.85,
-    "wetDark": 1.12
+    "wetDark": 0.58,
+    "gradeStr": 1.25,
+    "lampTemp": 0.41,
+    "shadows": 0.18,
+    "blacks": 0.04
   },
   "monza|dawn|dry": {
     "mistHeight": 0.45,
@@ -6032,12 +6325,16 @@ window.LightPresets = {
   },
   "singapore|dawn|rain": {
     "keyMul": 0.72,
-    "mistDensity": 1.68,
-    "fogDensityMul": 1.65,
+    "mistDensity": 1.27,
+    "fogDensityMul": 1.32,
     "rainCount": 560,
     "lightning": 1.35,
     "ssrWetMul": 0.67,
-    "lampLevel": 0.28,
+    "lampLevel": 0.21,
+    "lampFogBase": 0.31,
+    "lampFogHaze": 0.29,
+    "lampVolHaze": 0.32,
+    "rainOpacity": 1.18,
     "tint": -0.44,
     "saturation": 0.88,
     "weatherSunMute": 1.15,
@@ -7025,7 +7322,12 @@ window.LightPresets = {
     "blacks": 0.022
   },
   "vegas|dawn|dry": {
-    "cityGlowMul": 0.3
+    "cityGlowMul": 0.3,
+    "gradeStr": 1.45,
+    "shadowHue": 36,
+    "hiHue": -26,
+    "shadows": 0.11,
+    "flareMul": 0.51
   },
   "vegas|dawn|fog": {
     "fogDensityMul": 2.05,
@@ -7035,7 +7337,10 @@ window.LightPresets = {
     "saturation": 0.82,
     "tint": 0.05,
     "grMul": 0.85,
-    "fogTint": 0.1
+    "fogTint": 0.21,
+    "gradeStr": 1.32,
+    "mistHeight": 0.31,
+    "shadows": 0.09
   },
   "vegas|dawn|overcast": {
     "keyMul": 0.78,
@@ -7045,7 +7350,10 @@ window.LightPresets = {
     "tint": 0.08,
     "mistDensity": 1.4,
     "grMul": 0.9,
-    "saturation": 0.95
+    "saturation": 0.86,
+    "gradeStr": 1.23,
+    "fogTint": -0.22,
+    "hiHue": -19
   },
   "vegas|dawn|rain": {
     "keyMul": 0.72,
@@ -7053,25 +7361,44 @@ window.LightPresets = {
     "mistDensity": 1.8,
     "fogDensityMul": 1.55,
     "rainCount": 450,
-    "ssrWetMul": 1.35,
-    "tint": -0.1,
+    "ssrWetMul": 0.72,
+    "tint": -0.42,
     "saturation": 0.9,
     "lampLevel": 0.34,
     "exposureMul": 0.9,
     "bloomMul": 0.85,
-    "wetDark": 1.18
+    "wetDark": 0.63,
+    "gradeStr": 1.55,
+    "lampFogHaze": 0.42,
+    "shadows": 0.12
   },
-  "vegas|dawn|wet": {},
-  "vegas|day|dry": {"keyMul":1.42,"sunTemp":-0.28,"shadowTintAmt":0.22,"tint":0.18,"ambientMul":0.95,"cloudCover":-0.25,"contrast":1.18,"daySkyBlue":1.12,"saturation":1.08},
+  "vegas|dawn|storm": {"tint": -1.31, "shadowHue": 43, "saturation": 0.81, "fogTint": -1.24},
+  "vegas|dawn|wet": {"gradeStr": 1.68, "fogTint": -0.46, "hiHue": -28, "mistHeight": 0.18, "gainB": 1.09},
+  "vegas|day|dry": {
+    "keyMul": 1.42,
+    "sunTemp": -0.28,
+    "shadowTintAmt": 0.22,
+    "tint": 0.18,
+    "ambientMul": 0.95,
+    "cloudCover": -0.25,
+    "contrast": 1.18,
+    "daySkyBlue": 1.5,
+    "saturation": 1.08,
+    "gradeStr": 1.16,
+    "vibrance": 0.38,
+    "shadows": 0.07
+  },
   "vegas|day|fog": {
     "fogDensityMul": 2,
     "mistDensity": 1.85,
     "keyMul": 0.78,
-    "saturation": 0.82,
+    "saturation": 0.77,
     "tint": -0.2,
     "ambientMul": 1.12,
     "shadowStr": 0.85,
-    "fogTint": 0.08
+    "fogTint": -0.18,
+    "gradeStr": 1.03,
+    "mistHeight": 0.25
   },
   "vegas|day|overcast": {
     "keyMul": 0.85,
@@ -7079,22 +7406,41 @@ window.LightPresets = {
     "ambientMul": 1.22,
     "shadowStr": 0.75,
     "tint": -0.12,
-    "saturation": 0.94,
-    "contrast": 1.05
+    "saturation": 0.88,
+    "contrast": 1.05,
+    "gradeStr": 0.96,
+    "fogTint": -0.36,
+    "skyColorSat": 0.54
   },
   "vegas|day|rain": {
     "keyMul": 0.82,
-    "ssrWetMul": 1.4,
-    "wetDark": 1.22,
+    "ssrWetMul": 0.72,
+    "wetDark": 0.69,
     "fogDensityMul": 1.55,
     "rainCount": 480,
     "lightning": 1.25,
-    "tint": -0.18,
+    "tint": -0.51,
     "weatherSunMute": 1.15,
-    "cloudCover": 0.4
+    "cloudCover": 0.4,
+    "gradeStr": 1.24,
+    "fogTint": -0.66,
+    "rainOpacity": 1.21,
+    "shadows": 0.12
   },
-    "vegas|day|wet": {},
-  "vegas|dusk|dry": {"sunTemp":-0.5,"grMul":1.85,"sunElev":-5,"cityGlowMul":0.85,"tint":0.28},
+  "vegas|day|storm": {"tint": -1.48, "shadowHue": 28, "saturation": 0.76, "fogTint": -1.37},
+    "vegas|day|wet": {"gradeStr": 1.32, "ambTemp": -0.26, "gainR": 1.07, "gainB": 0.97, "fogTint": 0.24},
+  "vegas|dusk|dry": {
+    "sunTemp": -0.5,
+    "grMul": 1.85,
+    "sunElev": -5,
+    "sunAzim": 42,
+    "cityGlowMul": 0.85,
+    "tint": 0.31,
+    "gradeStr": 1.81,
+    "shadowHue": 37,
+    "hiHue": -26,
+    "flareMul": 0.62
+  },
   "vegas|dusk|fog": {
     "fogDensityMul": 1.95,
     "mistDensity": 1.85,
@@ -7105,43 +7451,57 @@ window.LightPresets = {
     "saturation": 0.85,
     "tint": 0.08,
     "lampLevel": 0.24,
-    "bloomMul": 0.85
+    "bloomMul": 0.85,
+    "gradeStr": 1.49,
+    "fogTint": 0.38,
+    "mistHeight": 0.33,
+    "hiHue": -22
   },
   "vegas|dusk|overcast": {
     "keyMul": 0.88,
     "cloudCover": 0.38,
     "ambientMul": 1.18,
     "shadowStr": 0.78,
-    "tint": 0.05,
+    "tint": 0.15,
     "lampLevel": 0.35,
     "glowAmp": 2.4,
     "cityGlowMul": 0.7,
-    "saturation": 0.94
+    "saturation": 0.91,
+    "gradeStr": 1.42,
+    "hiHue": -27
   },
   "vegas|dusk|rain": {
     "keyMul": 0.85,
     "sunTemp": -0.25,
-    "ssrWetMul": 1.38,
+    "ssrWetMul": 0.64,
     "fogDensityMul": 1.55,
     "rainCount": 470,
     "lightning": 1.3,
     "glowAmp": 2.4,
     "cityGlowMul": 0.7,
-    "tint": -0.05,
-    "saturation": 0.9
+    "tint": -0.38,
+    "saturation": 0.9,
+    "gradeStr": 1.74,
+    "hiHue": -32,
+    "shadows": 0.13,
+    "lampFogHaze": 0.44,
+    "wetDark": 0.59
   },
+  "vegas|dusk|storm": {"tint": -1.26, "shadowHue": 48, "saturation": 0.84, "fogTint": -0.98},
   "vegas|dusk|wet": {
     "sunTemp": -0.25,
-    "ssrWetMul": 1.38,
+    "ssrWetMul": 1.03,
     "fogDensityMul": 1.55,
     "cityGlowMul": 0.7,
-    "tint": -0.05,
+    "tint": 0.23,
     "saturation": 0.9,
-    "wetDark": 1.18
+    "wetDark": 0.76,
+    "gradeStr": 1.9,
+    "hiHue": -29
   },
   "vegas|night|dry":   {
     "starBright": 1.6,
-    "tint": 0.06,
+    "tint": -0.5,
     "fogTint": 0.06,
     "lampFlicker": 0,
     "roadRough": 1.13,
@@ -7150,41 +7510,75 @@ window.LightPresets = {
     "wetDark": 1.47,
     "bleedMul": 0.6,
     "beamCone": 0.5,
-    "beamCore": 0.5
+    "beamCore": 0.5,
+    "gradeStr": 1.69,
+    "lampTemp": 0.37,
+    "shadows": 0.13,
+    "blacks": 0.02,
+    "toe": -0.08
   },
   "vegas|night|fog": {
     "fogDensityMul": 2.1,
     "mistDensity": 1.9,
     "saturation": 0.78,
-    "fogTint": -0.25,
-    "glowAmp": 2.4,
+    "fogTint": -0.45,
+    "glowAmp": 1.66,
     "cityGlowMul": 1.05,
-    "lampVolHaze": 1.15,
+    "lampVolHaze": 0.59,
     "starBright": 0.08,
-    "neonBoost": 0.75
+    "neonBoost": 0.75,
+    "gradeStr": 1.44,
+    "ambientMul": 0.97,
+    "nightAmbLift": 1.04,
+    "lampFogHaze": 0.62,
+    "shadows": 0.14,
+    "blacks": 0.024
   },
   "vegas|night|overcast": {
     "cloudCover": 0.28,
-    "cityGlowMul": 1.35,
-    "glowAmp": 2.75,
-    "floodEmitMul": 1.05,
+    "cityGlowMul": 0.93,
+    "glowAmp": 1.66,
+    "floodEmitMul": 0.54,
     "starBright": 0.12,
     "tint": -0.08,
-    "nightAmbLift": 0.88
+    "nightAmbLift": 1.04,
+    "gradeStr": 1.26,
+    "fogTint": -0.27,
+    "ambientMul": 0.97,
+    "lampVolHaze": 0.39,
+    "lampFogHaze": 0.42,
+    "shadows": 0.14,
+    "blacks": 0.024
   },
   "vegas|night|rain": {
     "fogDensityMul": 1.55,
     "rainCount": 560,
     "lightning": 1.45,
-    "tint": -0.22,
+    "tint": -0.73,
     "starBright": 0.25,
-    "keyMul": 0.06
+    "keyMul": 0.06,
+    "gradeStr": 1.63,
+    "lampTemp": 0.73,
+    "shadowHue": 42,
+    "ambientMul": 0.98,
+    "shadows": 0.17,
+    "blacks": 0.035,
+    "contrast": 0.97,
+    "lampVolHaze": 0.33,
+    "lampFogHaze": 0.32,
+    "wetDark": 0.24,
+    "ssrWetMul": 0.34
   },
+  "vegas|night|storm": {"tint": -1.68, "shadowHue": 49, "saturation": 0.78, "fogTint": -1.39},
   "vegas|night|wet": {
     "neonBoost": 0.88,
-    "ssrWetMul": 0.34,
+    "ssrWetMul": 0.74,
     "starBright": 0.2,
-    "wetDark": 1.12
+    "wetDark": 0.68,
+    "gradeStr": 1.82,
+    "lampTemp": 0.24,
+    "shadows": 0.15,
+    "blacks": 0.02
   },
   "watkins_glen|dawn|dry": {
     "ambTemp": 0.15
