@@ -690,6 +690,15 @@ test("a freed batch geometry is released through freeInstanced only, never purge
   assert.notEqual(m.parent, h.castScene);
 });
 
+test("primeCarCasters before the first car pass: that pass still renders its caster (#15221)", async (t) => {
+  const h = await shadowRig(t), g = buildTri(), VP = new Float32Array(new THREE.Matrix4().elements), n = [];
+  assert.ok(h.sys.primeCarCasters([{ geo: g }]) > 0);
+  const render0 = h.renderer.render.bind(h.renderer);
+  h.renderer.render = (sc, cam) => { if (sc === h.castScene) n.push(sc.children.length); return render0(sc, cam); };
+  h.sys.carShadowBegin(VP, 1); h.sys.castShadow({ geo: g }, null); h.sys.carShadowEnd();
+  assert.equal(h.sys.S.carEnabled, true, "the car pass did not throw");
+  assert.deepEqual(n, [1]);
+});
 // #11884 B2: the car-caster prime parks every slot it drew (like endPass), so no slot pins a prime geometry alive
 // until a later pass; __lastGeo keeps naming the last drawn geometry so releaseGeometry still finds the render object.
 test("primeCarCasters leaves every slot on the parked geometry, hidden", async (t) => {
