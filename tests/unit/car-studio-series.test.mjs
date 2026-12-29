@@ -84,3 +84,25 @@ test('field choices follow the car, season qualifying and HUD use the effective 
   trial.release();
   assert.equal(label.textContent,'POS');
 });
+
+test('a THIS WEEKEND sprint is not a cup round, and the next ordinary race still is',t=>{
+  const saved=new Map(), row={append(){}};
+  const node=()=>({style:{},append(){},prepend(){}});
+  let controls;
+  globalThis.SettingRow={build:()=>({row}),wire:(_,c)=>controls=c,paint(){}};
+  globalThis.document={createElement:node,getElementById:node,querySelector:()=>null};
+  globalThis.GameStore={seasonDriverId:()=>'car0',store:{get:(k,d)=>saved.get(k) ?? d,set:(k,v)=>{saved.set(k,v);return true;}}};
+  globalThis.Tracks={LIST:[{id:'monza',name:'MONZA'}]};
+  let event={kind:'sprint'};
+  globalThis.RealWeekend={running:()=>event};
+  t.after(()=>{ for (const k of ['SettingRow','document','GameStore','Tracks','RealWeekend']) delete globalThis[k]; });
+  const series=createSeries({after(){}},{game:{session:'race',trackIdx:0,driverIdx:0},fixed:()=>false,team:()=>({id:'team0'})});
+  series.fit({id:'GT'});
+  controls.write('cup');
+  const race=()=>series.start(cars,cars[0],false,false).finish(cars,{id:'monza'});
+  race();
+  assert.equal(saved.size,0);
+  event=null;
+  race();
+  assert.deepEqual(saved.get('classCup1/GT/car0').tracks,['monza']);
+});

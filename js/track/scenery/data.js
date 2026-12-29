@@ -66,10 +66,12 @@ const TrackSceneryData = (function () {
   // broadleafFall|acacia|plane, fol: [r,g,b], lamp: arm|globe|post|none,
   // lc?: [r,g,b], sparse?: true, treeCrown?: vase|columnar|weeping }. The
   // resolution in buildProps is def.furniture || FURN_DEF[theme] || FURN_DEF.green.
+  // `lc` is the ONE lamp colour of the circuit (SceneryLamps.lampMain): the ordinary masts,
+  // lens and light, and the fill lights; a row without it takes its theme's `lc` below.
   // Trees/lamps never call blockAt and respect onTrack(), so they add depth
   // without touching the driving boundary.
   const FURN_DEF = {
-    green:        { tree: "broad", fol: [0.26, 0.42, 0.20], lamp: "none" },
+    green:        { tree: "broad", fol: [0.26, 0.42, 0.20], lamp: "none",  lc: [1.0, 0.90, 0.68] },
     desert:       { tree: "palm",  fol: [0.28, 0.40, 0.18], lamp: "arm",   lc: [1.0, 0.80, 0.45] },
     street_night: { tree: "broad", fol: [0.22, 0.40, 0.20], lamp: "arm",   lc: [0.90, 0.95, 1.0] },
     street_day:   { tree: "broad", fol: [0.28, 0.44, 0.22], lamp: "globe", lc: [1.0, 0.90, 0.70] },
