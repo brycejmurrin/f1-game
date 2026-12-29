@@ -377,7 +377,9 @@
       }
       sponsorHoarding(0.255, 0.315, -1, 6, RAIL_ADS);
       sponsorHoarding(0.47, 0.51, -1, 6, RAIL_ADS);
-      sponsorHoarding(0.63, 0.68, 1, 6, RAIL_ADS);
+      sponsorHoarding(0.63, 0.635, 1, 6, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.647, 0.6545, 1, 6, RAIL_ADS);
+      sponsorHoarding(0.661, 0.68, 1, 6, RAIL_ADS);
       // Oval retaining wall — a continuous white concrete barrier, not armco.
       // The slab length is along()'s own pitch, not a padded constant: 9.6 m
       // against a 9 m walk made every slab overlap its neighbour by 0.6 m, and

@@ -898,8 +898,8 @@
       guardrail(0.30, 0.42, -1, 3.0, [0.74, 0.74, 0.78]);
       guardrail(0.50, 0.66,  1, 3.0, [0.74, 0.74, 0.78]);
       sponsorHoarding(0.11, 0.21, 1, 3.0, RAIL_ADS);
-      sponsorHoarding(0.31, 0.41, -1, 3.0, RAIL_ADS);
-      sponsorHoarding(0.97, 0.03, 1, 9.4, { step: 12, palette: BOARDS });   // opposite the pits, past the driving limit
+      sponsorHoarding(0.3225, 0.41, -1, 3.0, RAIL_ADS);   // starts past the tight bend, where a 12 m board would stick out past the rail
+      sponsorHoarding(0.97, 0.03, 1, 10.4, { step: 12, palette: BOARDS });   // opposite the pits, past a car's reach (10 m)
 
       // Marshal posts spaced around the lap (orange roofs)
       for (const s of [0.12, 0.20, 0.34, 0.56, 0.62, 0.76]) {

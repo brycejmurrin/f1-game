@@ -404,7 +404,8 @@
       marshalPost(K(0.192), 1, 13);
       billboard(K(0.218), 1, 16, 8, 2.8, STEEL);
       guardrail(0.182, 0.244, 1, 11, ARMCO);
-      sponsorHoarding(0.190, 0.232, 1, 11, RAIL_ADS);
+      sponsorHoarding(0.190, 0.201, 1, 11, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.2125, 0.2225, 1, 11, RAIL_ADS);
       tyreWall(0.236, 0.244, 1, 11, CAP);
       groundPatch(K(0.212), 1, 17, [14, 0.14, 62], GRAVEL);
       fenceRun(0.180, 0.248, 1, 20, 1.4, WOOD);

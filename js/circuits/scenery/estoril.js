@@ -293,7 +293,7 @@
         guardrail(s0, s1,  1, 7, [0.80, 0.81, 0.83]);
       }
       wall(0.94, 0.06, 1, 4.0, 1.0, [0.80, 0.80, 0.82], 0.4, 0, WRAPS);   // pit wall
-      sponsorHoarding(0.11, 0.15, 1, 7, RAIL_ADS);
+      sponsorHoarding(0.122, 0.15, 1, 7, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
       sponsorHoarding(0.37, 0.40, -1, 7, RAIL_ADS);
       sponsorHoarding(0.44, 0.48, -1, 7, RAIL_ADS);
       sponsorHoarding(0.81, 0.86, -1, 7, RAIL_ADS);

@@ -608,12 +608,20 @@
       guardrail(0.15, 0.28, -1, 4, [0.80, 0.80, 0.82]);    // Esses, L
       guardrail(0.78, 0.90,  1, 4, [0.80, 0.80, 0.82]);    // triple-apex sweeper, R
       guardrail(0.62, 0.70,  1, 5, [0.80, 0.80, 0.82]);    // T12 hairpin exit, R
-      sponsorHoarding(0.16, 0.27, 1, 4, RAIL_ADS);
-      sponsorHoarding(0.16, 0.27, -1, 4, RAIL_ADS);
-      sponsorHoarding(0.79, 0.89, 1, 4, RAIL_ADS);
-      sponsorHoarding(0.665, 0.70, 1, 5, RAIL_ADS);
-      sponsorHoarding(0.95, 0.05, 1, 9.4, { step: 12, palette: BOARDS });    // foot of the main stand, past the limit
-      sponsorHoarding(0.50, 0.60, -1, 9.4, { step: 12, palette: BOARDS });   // back straight, past the 9 m driving limit
+      // Bare rail through the tight bends: a 12 m board would stick out past it. Each run opens on the next colour.
+      const railAds = (gap, side, spans) => spans.forEach(([a, b], i) => sponsorHoarding(a, b, side, gap,
+        { ...RAIL_ADS, palette: BOARDS.map((_, j) => BOARDS[(j + (i % 3) * 3) % BOARDS.length]) }));
+      railAds(4, 1, [[0.16, 0.175], [0.1805, 0.229], [0.236, 0.27]]);
+      railAds(4, -1, [[0.16, 0.188], [0.197, 0.2545], [0.2625, 0.27]]);
+      railAds(4, 1, [[0.79, 0.798], [0.804, 0.819], [0.825, 0.89]]);
+      railAds(5, 1, [[0.665, 0.669], [0.6795, 0.686], [0.694, 0.70]]);
+      // Main straight, R: 9.4 in front of the two stands (their own barrier stops a car, and the
+      // nearest seats start at 9.5); 10.4 between and beyond them, where a car's side reaches 10 m past the edge.
+      sponsorHoarding(0.950, 0.956, 1, 9.4, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.959, 0.985, 1, 10.4, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.987, 0.013, 1, 9.4, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.0153, 0.05, 1, 10.4, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.50, 0.60, -1, 10.4, { step: 12, palette: BOARDS });   // back straight, past a car's reach (10 m)
 
       tyreWall(0.058, 0.076,  1, 20, redSteel);            // T1 hairpin outside, past the runoff
       tyreWall(0.61,  0.66,   1, 6, [0.95, 0.85, 0.1]);   // T12 hairpin

@@ -583,7 +583,7 @@
       guardrail(0.716, 0.700, 1, 11, RAIL);
       sponsorHoarding(0.240, 0.285, -1, 11, RAIL_ADS);
       sponsorHoarding(0.450, 0.510, -1, 11, RAIL_ADS);
-      sponsorHoarding(0.725, 0.775, -1, 11, RAIL_ADS);
+      sponsorHoarding(0.729, 0.775, -1, 11, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
       sponsorHoarding(0.880, 0.930, -1, 11, RAIL_ADS);
       fence(0.25, 0.97, -1, 14.5, 2.4, [0.62, 0.63, 0.66]);
       fence(0.25, 0.698, 1, 14.5, 2.4, [0.62, 0.63, 0.66]);

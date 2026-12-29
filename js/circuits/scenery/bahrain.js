@@ -777,7 +777,8 @@
       tyreWall(0.838, 0.88, 1, 8, TYRE_CAP);
       yield;
       guardrail(0.73, 0.90, -1, 8, [0.80, 0.80, 0.82]);
-      sponsorHoarding(0.80, 0.89, -1, 8, RAIL_ADS);
+      sponsorHoarding(0.80, 0.857, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.8645, 0.89, -1, 8, RAIL_ADS);
       floodMast(K(0.79), -1, 32, 38);
       lightBank(K(0.86), 1, 36);
       grandstandEx(0.86, 1, 32, 30, null, null, { livery: "steel", pylons: true });
@@ -865,10 +866,10 @@
       fence(0.10, 0.16,  1, 7, 3.0, [0.70, 0.72, 0.76]);
       yield;
       fence(0.66, 0.72, -1, 7, 3.0, [0.70, 0.72, 0.76]);
-      // Boards behind the catch fences, past the 9 m driving limit.
-      sponsorHoarding(0.124, 0.158, 1, 9.4, { step: 12, palette: BOARDS });
-      sponsorHoarding(0.405, 0.455, -1, 9.4, { step: 12, palette: BOARDS });
-      sponsorHoarding(0.665, 0.715, -1, 9.4, { step: 12, palette: BOARDS });
+      // Free-standing boards: no barrier is recorded here, so a car's side reaches 10 m past the edge.
+      sponsorHoarding(0.133, 0.158, 1, 10.4, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.405, 0.455, -1, 10.4, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.665, 0.715, -1, 10.4, { step: 12, palette: BOARDS });
 
       // Dried ochre scrub + sand rocks only — green palms/oases culled for sand-island read.
       for (let k = 0; k < n; k += Math.max(1, Math.round(n / 55))) {

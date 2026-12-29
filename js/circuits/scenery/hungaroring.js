@@ -379,8 +379,9 @@
       guardrail(0.52, 0.62,  1, 8, STEEL);  // twisty-sector stands
       sponsorHoarding(0.95, 0.978, -1, 8, RAIL_ADS);
       sponsorHoarding(0.01, 0.19, -1, 8, RAIL_ADS);
-      sponsorHoarding(0.31, 0.44, -1, 8, RAIL_ADS);
-      sponsorHoarding(0.53, 0.61, 1, 8, RAIL_ADS);
+      sponsorHoarding(0.322, 0.44, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.53, 0.583, 1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.597, 0.61, 1, 8, RAIL_ADS);
       // Catch fences in front of busy spectator zones
       fence(0.95, 0.20, -1, 10, 7, STEEL);   // main straight + Turn 1 (opposite the pits)
       fence(0.30, 0.45, -1, 10, 7, STEEL);   // mid-sector inside

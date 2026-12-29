@@ -260,7 +260,7 @@
 
       // 5. s 0.0663 -1 12 — REDGATE (first-corner right off the straight)
       guardrail(0.055, 0.098, -1, 12, ARMCO);
-      sponsorHoarding(0.055, 0.098, -1, 12, RAIL_ADS);
+      sponsorHoarding(0.082, 0.098, -1, 12, RAIL_ADS);   // starts past the tyre wall
       tyreWall(0.060, 0.080, -1, 12.5, TW_R);
       spectatorHill(0.052, 0.105, -1, 22, { col: GRASS });
       marshalPost(K(0.0663), -1, 15);
@@ -350,7 +350,7 @@
       guardrail(0.120, 0.250, -1, 11, ARMCO);
       fence(0.130, 0.235, -1, 14, 3.2, FENCE_C);
       marshalPost(K(0.1698), -1, 14);
-      sponsorHoarding(0.150, 0.200, -1, 11, RAIL_ADS);
+      sponsorHoarding(0.150, 0.1645, -1, 11, RAIL_ADS);   // ends before the tight bend, where a 12 m board would stick out past the rail
       // --- the crowd's own depth: catering row, store block, car park, treeline.
       for (let i = 0; i < 5; i++)
         safeBox(K(0.142 + i * 0.015), -1, 44, [5.4, 3.3, 8], i % 2 ? TENT : CREAM);

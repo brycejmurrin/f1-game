@@ -185,7 +185,7 @@
       guardrail(0.884, 1.0, 1, 12, ARMCO);
       guardrail(0.0, 1.0, -1, 14, ARMCO);
       sponsorHoarding(0.094, 0.136, -1, 14, RAIL_ADS);
-      sponsorHoarding(0.284, 0.310, -1, 14, RAIL_ADS);
+      sponsorHoarding(0.284, 0.3005, -1, 14, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
       sponsorHoarding(0.766, 0.808, -1, 14, RAIL_ADS);
       sponsorHoarding(sl(0.960), sl(0.050), -1, 14, RAIL_ADS);   // opposite the pits
       for (const s of [0.045, 0.165, 0.275, 0.34, 0.46, 0.63, 0.70, 0.75, 0.83, 0.93])

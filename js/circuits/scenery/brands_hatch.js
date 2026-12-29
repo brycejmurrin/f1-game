@@ -880,7 +880,8 @@
       // The -1 runs bolt to the armco at 11: at 11.6-11.8 their feet stood in the tyre stacks (#15321 row 8).
       sponsorHoarding(0.955, 1.045, -1, 11, RAIL_ADS);
       sponsorHoarding(0.955, 1.045,  1, 11.9, { step: 12, palette: BOARDS });
-      sponsorHoarding(0.062, 0.108, -1, 11, RAIL_ADS);
+      sponsorHoarding(0.062, 0.071, -1, 11, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.087, 0.108, -1, 11, RAIL_ADS);
       sponsorHoarding(0.176, 0.216, -1, 11, RAIL_ADS);
       sponsorHoarding(0.224, 0.310,  1, 11.6, { step: 12, palette: BOARDS });
       sponsorHoarding(0.828, 0.946, -1, 11, RAIL_ADS);

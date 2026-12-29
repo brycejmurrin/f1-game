@@ -547,10 +547,10 @@
         guardrail(s0, s1,  1, 8, [0.80, 0.81, 0.83]);
       }
       wall(0.94, 0.06, 1, 4.0, 1.0, [0.80, 0.80, 0.82], 0.4, 0, WRAPS);   // pit wall
-      sponsorHoarding(0.11, 0.15, -1, 8, RAIL_ADS);
+      sponsorHoarding(0.11, 0.140, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
       sponsorHoarding(0.56, 0.60, 1, 8, RAIL_ADS);
-      sponsorHoarding(0.65, 0.69, 1, 8, RAIL_ADS);
-      sponsorHoarding(0.81, 0.85, -1, 8, RAIL_ADS);
+      sponsorHoarding(0.663, 0.69, 1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.81, 0.8375, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
       // 10.3, not 9: no wall in front, so a car's side reached 10.1 m (the 9 m run-off + its
       // half-width) and drove 1.1 m into the fence. Run-off unchanged (#5998).
       fence(0.95, 0.06, -1, 10.3, 4, [0.74, 0.76, 0.80]);
