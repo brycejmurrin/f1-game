@@ -2826,11 +2826,11 @@ const _customTrackStarts = new WeakSet();
 // LAZY_AUDIO only from the RACE tap: #1135 keeps its eval off the title, which the menu prep also serves.
 function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio(),
   lazyBundles.ensureGarageSetup().then((ok) => ok && SetupTrials.mountPause(G))]) p?.catch?.(() => 0); }   // the pause comparison box mounted at boot before #13894
-function endTrial(why) { setupTrialSession?.cancel(); if (typeof SetupTrials !== "undefined") SetupTrials.endSession(why); }   // the trial setup leaves the car with its session (#14808)
+function endTrial(why, restarting) { setupTrialSession?.cancel(restarting); if (typeof SetupTrials !== "undefined") SetupTrials.endSession(why); }   // the trial setup leaves the car with its session (#14808)
 function startRace() {
   const room = arguments[0]?.friend === true ? { grid: arguments[0].grid?.slice(), held: arguments[0].held } : null;
   pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
-  if (setupTrialSession && !setupTrialSession.pending()) endTrial("Session restarted");   // cold RACE! tap: no sheet, no trial (#13894)
+  if (setupTrialSession && !setupTrialSession.pending()) endTrial("Session restarted", true);   // cold RACE! tap: no sheet, no trial (#13894)
   // TopModal mirrors hidden→close via MutationObserver (next task). Sync-close
   // so #loading is not trapped under :modal for the rest of this long task.
   const rs = $("race-settings");
@@ -9622,7 +9622,7 @@ $("hud-restore").onclick = () => setHudUserHidden(false);
 const { setCamMode, cycleCam, hideCamPicker, showCamPicker } = CamModes.create(G);
 
 $("pm-resume").onclick = () => setPaused(false); $("pm-quick-doors").insertBefore(Object.assign(document.createElement("button"), { id: "pm-recover", type: "button", textContent: "RECOVER CAR", onclick: () => { setPaused(false); Input.requestRecover(); } }), $("pm-checkpoint"));   // RECOVER CAR = the R key; touch had none. Built here like REPLAY: shellNodes holds
-$("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; Screens.go("pausemenu"); frozen = true; raceRestarting = true; setPaused(false, "restart"); const done = () => { raceRestarting = frozen = false; }; try { drills?.restart(); startRace().then(done, done); } catch (e) { Log.error("game", "restart failed", e); done(); } };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back, nor the title left frozen; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
+$("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; Screens.go("pausemenu"); frozen = true; raceRestarting = true; setPaused(false, "restart"); const done = () => { raceRestarting = frozen = false; }; try { drills?.restart(); let p = setupTrialSession?.rerun(); if (!p) p = startRace(); p.then(done, done); } catch (e) { Log.error("game", "restart failed", e); done(); } };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back, nor the title left frozen; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
 $("pm-quit").onclick = () => quitToMenu();
 els.pmStandings && (els.pmStandings.onclick = () => { buildStandings(); $("standings").hidden = false; });
 

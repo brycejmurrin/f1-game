@@ -312,9 +312,12 @@ const Regulations = (function () {
     for (const cat of Object.keys(out)) if (banned.has(banKey(cat, out[cat]))) out[cat] = Parts.DEFAULTS[cat];
     return out;
   }
-  /** Store the test's lap against last year's best: career.preseason, one per year. */
+  /** Store the test's lap against last year's best: career.preseason, one per year.
+   *  A run that timed no lap keeps the result already stored for that year and track (#14961). */
   function notePreseason(career, trackId, lap) {
     if (!career || !trackId) return null;
+    const had = career.preseason;
+    if (!(Number.isFinite(lap) && lap > 0) && had && had.year === (career.year | 0) && had.track === trackId) return had;
     const result = Object.assign({ year: career.year | 0, track: trackId }, compare(lastYearBest(career, trackId), lap));
     career.preseason = result;
     return result;

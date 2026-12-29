@@ -6,12 +6,26 @@ const SetupTrialSession = (() => {
   const { PHYS, setupTrial: { STATIC, same } } = SessionPhys;
   const copy = value => JSON.parse(JSON.stringify(value));
   function create(G) {
-    let generation = 0, operation = null, initial = null;
+    let generation = 0, operation = null, initial = null, lent = null;
     const current = op => operation === op && op.generation === generation && op.isCurrent();
     // `preseason`: the career PRE-SEASON TEST (#13578) may start from the career hub.
-    const restricted = (preseason) => G.flow !== "gp" && !(preseason && G.flow === "career") || G.session === "quali" || G.duel ||
+    // A picked DUEL is no bar: it stays set between races and a time trial ignores it (game.js duelOn, #15386).
+    const restricted = (preseason) => G.flow !== "gp" && !(preseason && G.flow === "career") || G.session === "quali" ||
       G.daily.isActive() || G.netRoom || G.netPlay.active() || (G.realRace && G.realRace.status().active);
     const stable = () => (!G.raceChangeable || G.raceWeather === "snow") && !G.weatherArc;   // snow never arcs
+    // The trial's own conditions (#15386): the picker's MIXED draft would refuse it, and a pre-season lap is
+    // compared across years, so that test is always dry at the default time. A stable pick drives a garage trial.
+    const OWN = { raceWeather: "dry", raceTimeOfDay: "default", raceChangeable: false };
+    function stage(preseason) {
+      if (!preseason && stable()) return;
+      if (!lent) { lent = {}; for (const k in OWN) lent[k] = G[k]; }
+      Object.assign(G, OWN);
+    }
+    // The player's picks come back when the session ends, unless a later start set conditions of its own.
+    function giveBack() {
+      const mine = lent; lent = null;
+      if (mine && Object.keys(OWN).every(k => G[k] === OWN[k])) Object.assign(G, mine);
+    }
     const physics = () => ({ revision: PhysicsConsts.REVISION, tuners: PHYS.map(k => G[k]) });
     function staticContext() {
       const c = G.player, t = G.track, phys = physics();
@@ -44,12 +58,24 @@ const SetupTrialSession = (() => {
       return result;
     }
     // A pre-season test hands back its best lap once, when the session ends.
-    function cancel() {
+    const bestLap = () => { const best = G.player && G.player.best; return Number.isFinite(best) && best > 0 ? best : null; };   // Infinity until a lap is timed
+    function handOver(op) {
+      try { op.onEnd(bestLap()); } catch (_) { /* the caller's record is best-effort */ }
+    }
+    // `restarting`: a new start replaces the session, so the staged conditions stay on until the quit.
+    function cancel(restarting) {
       const op = operation;
       generation++; operation = null; initial = null;
-      if (!op || !op.started || !op.onEnd) return;
-      const best = G.player && G.player.best;
-      try { op.onEnd(Number.isFinite(best) && best > 0 ? best : null); } catch (_) { /* the caller's record is best-effort */ }
+      if (!restarting) giveBack();
+      if (op && op.started && op.onEnd) handOver(op);
+    }
+    // Pause RESTART in a pre-season test (#14961): the same test again, or null when there is none to relaunch.
+    function rerun() {
+      const op = operation;
+      if (!op || !initial || !op.parts || !current(op) || admissionIssue(true)) return null;
+      if (op.onEnd && bestLap()) handOver(op);   // a lap already timed is kept
+      return launch({ mode: "launch", teamId: op.teamId, tune: SetupTune.get(op.teamId), isCurrent: op.isCurrent,
+        parts: op.parts, onEnd: op.onEnd }, op.prior);
     }
     // The build a pre-season test drives, only while that test owns the session:
     // G.getTeamParts reads this first, so the free-play garage comes back after it.
@@ -61,10 +87,11 @@ const SetupTrialSession = (() => {
       const continuing = operation && initial && current(operation) && G.practice && G.session === "tt";
       if (restricted(preseason) || (G.state !== "menu" && !(continuing && ["count", "race"].includes(G.state))))
         return "Start setup trials from the solo menu or an existing setup trial.";
-      return stable() ? null : "Setup trials require stable selected weather.";
+      // From the menu the launch stages stable weather itself; a running trial must still have it.
+      return (G.state === "menu" ? !G.weatherArc : stable()) ? null : "Setup trials require stable selected weather.";
     }
-    async function restart(options) {
-      const o = options || {};
+    const restart = options => launch(options || {});
+    async function launch(o, from) {
       if (o.mode !== "launch" || typeof o.isCurrent !== "function" || !o.isCurrent()) return { ok: false, reason: "Setup trial no longer owns this request." };
       const parts = o.parts && typeof o.parts === "object" ? copy(o.parts) : null;
       const reason = admissionIssue(!!parts);
@@ -73,16 +100,17 @@ const SetupTrialSession = (() => {
       if (team < 0 || !same(SetupTune.get(o.teamId), o.tune)) return { ok: false, reason: "The proposed team or setup changed." };
       // The pre-call seat and mode, handed back on every fail we own (#13993).
       // A restart that supersedes one still starting inherits ITS prior, not the TT seat that one just took.
-      const prior = operation && !operation.started && operation.prior || { teamIdx: G.teamIdx, flow: G.flow, session: G.session };
+      const prior = from || operation && !operation.started && operation.prior || { teamIdx: G.teamIdx, flow: G.flow, session: G.session };
       const op = { generation: ++generation, isCurrent: o.isCurrent, pending: true, prior,
         teamId: o.teamId, parts, onEnd: parts && typeof o.onEnd === "function" ? o.onEnd : null };
       operation = op; initial = null;
       const seat = p => { G.teamIdx = p ? p.teamIdx : team; GameModes[p ? "restore" : "enter"](G, p || "tt"); };
-      seat(null);
+      seat(null); stage(!!parts);
       // A started TT we own ends first; its `then` re-seats after the quit tail resets flow/session.
       const fail = (reason, foreign) => {
         if (operation !== op) return { ok: false, reason };
         operation = initial = null;
+        if (!foreign) giveBack();
         if (!foreign && !op.started) seat(prior);
         else if (!foreign) G.quitToMenu(() => { seat(prior); if (prior.flow === "career") G.openCareer(); G.announce(reason.toUpperCase(), 4, "warning"); });
         return { ok: false, reason };
@@ -117,7 +145,7 @@ const SetupTrialSession = (() => {
         return { ok: true, context: context() };
       } catch (_) { return fail("The setup trial could not start safely."); }
     }
-    return Object.freeze({ restart, admissionIssue, context, cancel, partsFor,
+    return Object.freeze({ restart, rerun, admissionIssue, context, cancel, partsFor,
       pending: () => !!(operation && operation.pending && current(operation)),
       active: () => !!(operation && initial && current(operation)) });
   }

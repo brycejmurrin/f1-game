@@ -107,6 +107,7 @@ const ShareCardData = (function () {
 
   // A championship table: standings rows already ranked [{code,name,teamColor,value,you}],
   // clamped to ten — the player's row replaces the tenth when they stand lower.
+  // `round` counts finished rounds; `sprint` says the next one's sprint has scored too.
   function fromSeason(standings, opts) {
     standings = Array.isArray(standings) ? standings.filter((r) => r && typeof r === "object") : [];
     opts = obj(opts);
@@ -117,10 +118,11 @@ const ShareCardData = (function () {
     const round = Number.isInteger(opts.round) && opts.round >= 0 ? opts.round : null;
     const rounds = Number.isInteger(opts.rounds) && opts.rounds > 0 ? opts.rounds : null;
     const final = round != null && rounds != null && round >= rounds;
+    const after = opts.sprint ? "AFTER THE SPRINT, ROUND " + (round + 1) : "AFTER ROUND " + round;
     const model = {
       v: 1, kind: "season",
       title: final ? "FINAL CHAMPIONSHIP" : "CHAMPIONSHIP",
-      subtitle: final ? "SEASON COMPLETE" : round != null && rounds != null ? "AFTER ROUND " + round + " / " + rounds : "",
+      subtitle: final ? "SEASON COMPLETE" : round != null && rounds != null ? after + " / " + rounds : "",
       trackId: "", trackName: text(opts.headline || (rows[0] ? rows[0].code + " LEADS" : "STANDINGS"), 72),
       dayKey: null, weather: null, rows, hero: null, chart: null,
     };

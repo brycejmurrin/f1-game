@@ -15,7 +15,6 @@ var ParcFerme = (function () {
   const ORBIT_PERIOD_S = 22;        // slower than results orbit — park inspect
   const ORBIT_RADIUS = 14;
   const ORBIT_HEIGHT = 5;
-  const FRAME_DT = 1 / 30;
   const CAPTION = "PARC FERMÉ";
   const SKIP_LABEL = "SKIP";
 
@@ -58,7 +57,12 @@ var ParcFerme = (function () {
       // The pit-box arc only for a car that IS in the pit window: nothing moves
       // the car there, so mid-circuit the orbit framed an empty box (#5557).
       if (L > 0 && s != null && typeof PitGeom !== "undefined" && PitGeom.zoneOf) {
-        const zz = PitGeom.zoneOf(track);
+        // The pit window is fixed for the beat. zoneOf builds a new object on each call.
+        if (anchor.zoneTrack !== track) {
+          anchor.zone = PitGeom.zoneOf(track);
+          anchor.zoneTrack = track;
+        }
+        const zz = anchor.zone;
         if (zz && zz.sBox != null && PitGeom.inWindow(zz, s, L)) s = zz.sBox;
       }
       if (s != null) {
@@ -68,7 +72,7 @@ var ParcFerme = (function () {
         y = anchor.p[1];
         z = anchor.p[2] + (anchor.r[2] || 0) * lat;
         if (Tracks.banking) {
-          const bank = Tracks.banking(track, s, lat);
+          const bank = Tracks.banking(track, s, lat, anchor.bank);
           if (bank) y += bank.dy || 0;
         }
       }
@@ -80,7 +84,7 @@ var ParcFerme = (function () {
   }
 
   /** Aimed orbit eye/target around a park anchor (ResultsCam.orbitPose when loaded). Pure without `out`; with it,
-   *  writes into out.eye/out.target (3-arrays) and returns out, so the 30 Hz tick allocates no pose of its own. */
+   *  writes into out.eye/out.target (3-arrays) and returns out, so the live tick allocates no pose of its own. */
   function parkPose(cx, cy, cz, yaw, out) {
     const o = out || { eye: [0, 0, 0], target: [0, 0, 0], fov: 52 };
     let ty = cy + 1.0;
@@ -96,12 +100,13 @@ var ParcFerme = (function () {
   function create(G) {
     Log.info("game", "ParcFerme.create");
     let phase = "idle";   // idle | parcFerme | done
-    let age = 0, orbitYaw = 0, frameAcc = 0;
+    let age = 0, orbitYaw = 0;
     let frozen = false;
     let subjectCar = null;
     let /** @type {null | (() => void)} */ skipFn = null;
     const anchorOut = { x: 0, y: 0, z: 0, car: null };
-    const sampleScratch = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+    const sampleScratch = { bank: { dy: 0, roll: 0 }, zoneTrack: null, zone: null,
+      p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
     const poseScratch = { eye: [0, 0, 0], target: [0, 0, 0], fov: 52 };
 
     function live() { return phase === "parcFerme"; }
@@ -117,7 +122,7 @@ var ParcFerme = (function () {
       };
     }
 
-    /** Our own cam (still `_parcFerme`) is updated in place: no copies or object per 30 Hz tick (#12506 R4). */
+    /** Our own cam (still `_parcFerme`) is updated in place: no copies or object per tick (#12506 R4). */
     function publish(pose) {
       if (!pose || !pose.eye) return;
       const cam = G.dbgCam && G.dbgCam._parcFerme ? G.dbgCam
@@ -197,7 +202,8 @@ var ParcFerme = (function () {
       frozen = o.frozen != null ? !!o.frozen : frozenPath(G);
       skipFn = typeof o.onSkip === "function" ? o.onSkip : () => skip();
       phase = "parcFerme";
-      age = 0; orbitYaw = 0; frameAcc = 0;
+      age = 0; orbitYaw = 0;
+      sampleScratch.zoneTrack = null;
       showHost(true);
       const pose = poseNow();
       if (pose) publish(pose);
@@ -213,12 +219,9 @@ var ParcFerme = (function () {
 
     function tick(dt) {
       if (!live()) return false;
-      frameAcc += dt;
-      if (frameAcc < FRAME_DT) return true;
-      const step = frameAcc; frameAcc = 0;
-      age += step;
+      age += dt;
       if (!frozen) {
-        orbitYaw += (Math.PI * 2 / ORBIT_PERIOD_S) * step;
+        orbitYaw += (Math.PI * 2 / ORBIT_PERIOD_S) * dt;
         const pose = poseNow();
         if (pose) publish(pose);
       }
@@ -228,9 +231,10 @@ var ParcFerme = (function () {
 
     function reset() {
       phase = "idle";
-      age = 0; orbitYaw = 0; frameAcc = 0;
+      age = 0; orbitYaw = 0;
       frozen = false; subjectCar = null; skipFn = null;
       anchorOut.car = null;
+      sampleScratch.zoneTrack = sampleScratch.zone = null;
       showHost(false);
       clearCam();
     }
@@ -243,7 +247,7 @@ var ParcFerme = (function () {
   }
 
   return {
-    create, PARC_S, ORBIT_PERIOD_S, ORBIT_RADIUS, ORBIT_HEIGHT, FRAME_DT,
+    create, PARC_S, ORBIT_PERIOD_S, ORBIT_RADIUS, ORBIT_HEIGHT,
     CAPTION, SKIP_LABEL,
     frozenPath, pitSubject, parkAnchor, parkPose,
   };
