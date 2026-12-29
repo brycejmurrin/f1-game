@@ -959,9 +959,11 @@ test("#15213: another mark's gap does not cost the brake mark its zone, but a li
 test("#15213: in the real game a fresh profile gets the mark at Monza's first chicane, and the car does not feel it", async () => {
   const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
   // The coach js/game.js itself builds, taken as Onboard is frozen: its lineApi wiring is part of the test.
-  const onSandbox = (_s, ctx) => vm.runInContext(`{ const freeze = Object.freeze; Object.freeze = (o) => {
+  function onSandbox(_s, ctx) {
+    vm.runInContext(`{ const freeze = Object.freeze; Object.freeze = (o) => {
     if (o && o.create && o.holdGas) { const make = o.create; o.create = (...a) => (globalThis.__coach = make(...a)); }
     return freeze(o); }; }`, ctx);
+  }
   async function run(coached) {
     const g = await createGame({ track: "monza", storage: { drivingHelp: 1 }, onSandbox });
     try {
