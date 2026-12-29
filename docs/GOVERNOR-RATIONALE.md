@@ -499,6 +499,9 @@ last race's penalty. Likewise the phone slow latch only engages on a
 verified shed once a climb was tried this race (`_tierClimbTried`), so a
 shed that verified because an opening slow spell ended gets its one
 restore probe instead of carrying the tier into every later race.
+ONE VERDICT SURVIVES THE RACE START (#15211, Bryce's pick A, 2026-12-29):
+a steady 30 Hz cadence no step could improve. The averages then restart
+from 33.3 instead of 16.7. See §gov-44.
 ```
 
 ### gov-23
@@ -617,7 +620,8 @@ fixed cost, c = 24-30 ms ended at scale 1 / 33.3 ms, where 0.5-0.7
 holds 60 (sweep: docs/notes/PERF-GOVERNOR-QUANTUM-2026-10-23.md).
 The floor is the one probe that answers "can the scale lever cross a
 quantum at all"; a second, deeper probe would cost every Low Power
-Mode phone one more reallocation per race. The climb then finds the
+Mode phone one more reallocation per session (per race before #15211,
+§gov-44). The climb then finds the
 highest scale that holds: the ceiling (one step under the small cut)
 and the verified halving climb do the search.
 ```
@@ -1011,4 +1015,38 @@ INERT on a phone (RenderRate halves a 120 Hz phone instead), on any pinned
 RESOLUTION (LOW / MED / HIGH / MAX mean the scale they say), at the 60 FPS
 race target, and on a 60 Hz display: tests/unit/perf-governor-chase.test.mjs
 replays those frame for frame against the chase disabled.
+```
+
+### gov-44
+
+Above `const CAP_MS = 1000 / 30` (#15211, 2026-12-29; Bryce picked option A on #7148).
+
+```text
+THE 30 HZ VERDICT OUTLIVES THE RACE. On a display held at 30 Hz (iOS Low
+Power Mode, a 30 Hz panel) every race start restarted the budget at 16.7 ms,
+so every race re-ran the same futile probe during the lights and launch:
+three render-target reallocations at RESOLUTION AUTO, or the whole feature
+ladder shed and restored with it pinned.
+LEARNED when a down step is finally refused (its bounded continuations are
+spent), the reading before the step was within 1.5 ms of 33.3, and the mean
+distance of recent frames from 33.3 is under 1.5 ms. One frame under 28 ms
+restarts that evidence (about 50 frames): a capped display shows no cheap
+moment, a heavy section on a 60 or 120 Hz one does. A slow device that is
+not vsync-locked to 30 fails this too; one a step helps never has the
+step refused.
+USED at race start: the averages open at 33.3 instead of 16.7, and while the
+verdict stands the floor does not drop below 33.3 (two catch-up frames after
+a stall would otherwise pull it to ~25 ms and start the probe).
+FORGOTTEN when the cadence changes: the smoothed frame time stays 15 % under
+33.3 (Low Power Mode off) or 2.3 ms over it (a heavier race) for 30 drawn
+frames. The race then opens again at 16.7 with no step pending, so a device at
+40 fps, or one at 26, is probed and shed as in a first race. Merely holding
+the 33.3 floor in a slower race was not enough: the floor crept up to a
+36-45 ms frame before the ladder took a rung. Also forgotten at
+race start when the settings differ from those it was measured under (GRAPHICS
+tier, RESOLUTION, the per-feature choices); a photo-mode pin that was undone
+compares equal.
+ACCEPTED COST: a 60 Hz phone whose frame cost quantises to a steady 33.3 ms
+and that no step helped looks the same, and is not re-probed at 33.3 until a
+setting or the cadence changes. Session only: a reload starts clean.
 ```
