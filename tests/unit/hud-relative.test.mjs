@@ -478,7 +478,7 @@ test("tick: a car that keeps its row but changes code is repainted (#15342)", ()
   R.tick(G, p);
   for (const [i, code] of [[1, "BOT"], [R.SELF, "ZHO"]]) {
     assert.equal(root.children[i].children[1].textContent, code);
-    assert.match(root.children[i].attrs["aria-label"], new RegExp(" " + code + ", "));
+    assert.ok(root.children[i].attrs["aria-label"].includes(" " + code + ", "), "aria-label says " + code);
   }
 });
 
