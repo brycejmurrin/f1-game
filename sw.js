@@ -37,7 +37,9 @@ const VOICE_CACHE = CACHE_PREFIX + "voice";
 // put-then-prune threw QuotaExceededError and the eviction never ran) and
 // again after, so a write stays at VOICE_KEEP_IDS. Never on the read path.
 const VOICE_KEEP_IDS = 6;
-// A navigation / version.json fetch races this before the cache answers.
+// How long a navigation or version.json fetch may take, and the pack and voice network-first fetches. A navigation
+// past it falls back to the cache (a plain shell page sooner: SHELL_RACE_MS; a ?b= bust with no new enough shell
+// later: BUST_WAIT_MS). version.json past it is an error while online; only offline reads its cached copy.
 const NAV_RACE_MS = 3000;
 // A plain shell navigation that HAS a cached shell stops waiting for the network here: on a link that does not
 // answer, an installed app opened to 3 s of nothing. The shell's own version guard still reloads onto a newer build
@@ -355,14 +357,17 @@ function isInstallCriticalOptional(u) {
 }
 // Default-off / explicit opt-in: still seeded in `optional` when gen-shell
 // requires lockstep, but never install-precached. WGX + LAZY_EDITOR / LAZY_XR /
-// LAZY_CAM_EDITOR (~510 KB raw) are title doors a race session never opens.
+// LAZY_CAM_EDITOR (camera, flyby and lighting panels) are doors a race session
+// never opens. The one exception is js/camera/cockpit-class.js: the garage (class
+// picker) and a class car's cockpit in a race load it, so it stays install-precached.
 // Hand-authored vendors (Rapier, jsQR, trystero) are omitted from the Set
 // entirely — same outcome.
 function isRuntimeOnlyOptional(u) {
   return /^js\/render\/webgpu\//.test(u)
     || /^js\/editor\//.test(u)
     || /^js\/xr\//.test(u)
-    || /^js\/camera\/(tuner-panel|flyby-editor)\.js$/.test(u);
+    || /^js\/camera\/(tuner-panel|flyby-editor)\.js$/.test(u)
+    || u === "js/lighting/tuner-panel.js";
 }
 // assets/hd/ (#7919 C0): a relative URL or a path. Pure.
 function isHdAsset(u) { return /(?:^|\/)assets\/hd\//.test(String(u)); }
@@ -1477,11 +1482,15 @@ function stampVerified(url, res) {
   return copy;
 }
 
-// Precache reads THROUGH the HTTP cache, deliberately. Both lists hold only
-// immutable URLs — executable essentials carry a content-derived `?v=` token,
-// and the optionals are version-pinned by PATH (the content-named woff2s) — which is the exact condition the fetch handler below
-// already relies on when it says a cache hit is always correct without
-// revalidation. `cache: "no-store"` here contradicted that and made a cold
+// Precache reads THROUGH the HTTP cache, deliberately, for every URL whose name
+// pins its bytes: a `?v=` token, or a PATH_PINNED path (vendor/<name>-<version>/,
+// the woff2s). That is the exact condition the fetch handler below already relies
+// on when it says a cache hit is always correct without revalidation. The optional
+// list also holds PLAIN addresses (learn/**, manifest.json, icons, the pad pages)
+// whose bytes change under one name: cacheOptionalAsset revalidates those with
+// `no-cache`, or a copy the browser still holds (Pages allows 10 minutes) would be
+// filed in the new generation and served beside a newer lesson page (#15363).
+// A blanket `cache: "no-store"` here once contradicted that and made a cold
 // first visit download the whole app TWICE: the page's own ~310 script tags
 // (~3.3 MB raw on a measured live shell) then the same bytes again for the
 // install, in parallel, on one connection. Nothing in the history justifies
@@ -1810,6 +1819,8 @@ async function cacheOptionalAsset(cache, url, verifyGeneration = false) {
     // (https://developer.mozilla.org/en-US/docs/Web/API/RequestInit#priority).
     const init = { priority: "low" };
     if (url.startsWith(PACK_MANIFEST_KEY_PREFIX)) init.cache = "no-store";
+    // A plain address names no version: revalidate it (a 304 costs no body).
+    else if (!url.includes("?") && !PATH_PINNED.test(url)) init.cache = "no-cache";
     if (idle.signal) init.signal = idle.signal;
     let res = await Promise.race([fetch(url, init), idle.expired]);
     if (res && res.ok) {
@@ -2038,8 +2049,9 @@ function maybeRepair(force) {
 // The wait is bounded like servedGeneration()'s; the timeout rejects into the same
 // localGeneration() fallback as an offline read. A swKill answer that arrives inside the
 // bound still fails activation: the timer covers only the wait, it never swallows a kill.
-// A kill that lands after the bound is delayed, not lost: currentCacheName() never
-// memoises a rejection, so the next read (the fetch path's) sees it and retires.
+// A kill that lands after the bound is delayed, not lost: the fetch handler's isVersion
+// branch retires the worker on the page's next version.json request that succeeds. A later
+// currentCacheName() read does not, so that branch must stay.
 const ACTIVATE_NET_MS = 1500;
 function activateCacheName() {
   let timer = null;
@@ -2493,15 +2505,17 @@ self.addEventListener("fetch", (event) => {
   // Network-first for the HTML shell + version.json: the existing "SHELL
   // VERSION GUARD" in index.html depends on version.json always reflecting the
   // true latest deploy when online, so this SW must never let a cached
-  // version.json mask a newer build. It only serves the cache when the
-  // network is actually unavailable — that's the offline win.
+  // version.json mask a newer build. It serves that cached copy only when the
+  // browser is offline; online, a timeout or failure is an error (failFast below).
   //
   // Racing the fetch against a short timeout (rather than only reacting to a
   // rejected promise) matters because "no network" doesn't always fail fast —
   // a dead/very slow connection can leave fetch() pending far longer than a
   // user will wait, and offline emulation in some embedding contexts (e.g. a
-  // browser automation harness) can behave the same way. Either way the cache
-  // fallback should win once it's clearly not going to resolve promptly; the
+  // browser automation harness) can behave the same way. A navigation then takes
+  // the cache fallback once the fetch is clearly not going to resolve promptly
+  // (a plain shell page after SHELL_RACE_MS, any other after NAV_RACE_MS, a bust
+  // with no new enough cached shell after BUST_WAIT_MS); the
   // real network response, if it does eventually land, still gets cached.
   const isVersion = url.pathname.endsWith("version.json");
   // Shell bust navigations (?b= from index.html's version guard) must never
@@ -2524,8 +2538,9 @@ self.addEventListener("fetch", (event) => {
     // The shell REVALIDATES ("no-cache": a conditional request, a 304 reuses
     // the HTTP-cached bytes) — never served unvalidated, so the version guard
     // sees exactly what "no-store" did, minus re-downloading an unchanged
-    // shell every launch. version.json and the ?b= bust keep "no-store": they
-    // are the fail-fast answers below, where the cheaper path buys nothing.
+    // shell every launch. version.json and the ?b= bust keep "no-store": each
+    // asks for the newest deploy. Only version.json fails fast below; a bust the
+    // network cannot answer gets a cached shell at or above b, else bustFallback().
     // https://developer.mozilla.org/en-US/docs/Web/API/Request/cache
     let cacheWrite = Promise.resolve();
     const network = fetch(req, { cache: isVersion || isShellBust ? "no-store" : "no-cache" }).then((res) => {
