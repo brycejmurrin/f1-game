@@ -58,6 +58,31 @@ for (const vLat of [4, 12]) {
   });
 }
 
+// #15419: the contact starts from the player's own spin and signed speed.
+test("a gentle yawed contact keeps the player's yaw rate", () => {
+  const { s, fx } = solver();
+  // The player travels with the other car (30 m/s along the road) and drifts 1 m/s
+  // off it, so only its turning nose brushes the side: a small impulse.
+  const cos = Math.cos(0.9), sin = Math.sin(0.9), drift = -1;
+  const cars = pair(drift * cos - 30 * sin);
+  cars[0].speed = 30 * cos + drift * sin;
+  cars[0].yawRateCur = 2;
+  const vLat0 = cars[0].vLat;
+  s.resolveCollisions(cars, DT);
+  assert.equal(fx.length, 1, "premise: the cars touched");
+  assert.ok(Math.abs(cars[0].vLat - vLat0) > 0.05, "premise: the touch pushed the player");
+  assert.ok(Math.abs(cars[0].yawRateCur - 2) < 0.25, `yaw rate 2 rad/s became ${cars[0].yawRateCur}`);
+});
+
+test("a gentle yawed contact leaves a reversing player reversing", () => {
+  const { s, fx } = solver();
+  const cars = pair(0.5);
+  cars[0].speed = cars[1].speed = -5;
+  s.resolveCollisions(cars, DT);
+  assert.equal(fx.length, 1, "premise: the cars touched");
+  assert.ok(cars[0].speed < 0, `speed -5 m/s became ${cars[0].speed}`);
+});
+
 // #7151 row #7124 — collide yawMix tail: Hermite on t in (0, 1) after the two early returns.
 const YAW_LO = 20 * Math.PI / 180, YAW_HI = 60 * Math.PI / 180;
 const yawMixLegacyTail = (t) => t * t * (3 - 2 * t);
