@@ -71,13 +71,14 @@ const LAMP_KINDS = {
   signal:     { col: [1.50, 0.20, 0.16], eMul: 0.40, cIn: 0.92, cOut: 0.72, blB: 0.04, blV: 0.04, volW: 0.35, glareW: 0.9,  tintMix: 0.04 }, // red pit-entrance aspect
 };
 // THE CIRCUIT'S MAIN LAMP (track.lampMain, SceneryLamps): the colour every ordinary mast and every
-// fixture-less fill light shares (#15282). Colours are scaled to one RGB sum (MAIN_SUM) so a warm and
-// a cool circuit emit alike; MAIN_E / FILL_E hold the mean energy of the random mix each replaced.
+// fixture-less fill light shares (#15282). An `lc` is scaled to one RGB sum (MAIN_SUM) so a warm and
+// a cool circuit emit alike; a kind's own colour stays raw (the tint mix would shift its hue) and
+// `gain` levels it. MAIN_E / FILL_E hold the mean energy of the random mix each replaced.
 const MAIN_SUM = 3, MAIN_E = { globe: 0.66, led: 0.85, halide: 0.88 }, FILL_E = { street: 0.90, flood: 0.90 };
 function mainLamp(track, street) {
   const m = track.lampMain, kind = m && LAMP_KINDS[m.kind] ? m.kind : street ? "led" : "halide";
-  const c = (m && m.lc) || LAMP_KINDS[kind].col, s = MAIN_SUM / (c[0] + c[1] + c[2]);
-  return { kind, col: [c[0] * s, c[1] * s, c[2] * s], eMul: MAIN_E[kind] || MAIN_E.led, tintMix: LAMP_KINDS[kind].tintMix };
+  const lc = m && m.lc, c = lc || LAMP_KINDS[kind].col, s = MAIN_SUM / (c[0] + c[1] + c[2]);
+  return { kind, col: lc ? c.map((v) => v * s) : c, gain: lc ? 1 : s, eMul: MAIN_E[kind] || MAIN_E.led, tintMix: LAMP_KINDS[kind].tintMix };
 }
 // Pool radius for one fixture. `themeRadius` (floodColor) is sized for a verge
 // lamp — "the pool's far corner sits 21-25 m from the lens" — and a tall flood
@@ -333,7 +334,7 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
       tintMix = KP.tintMix; volW = KP.volW; glareW = KP.glareW;
       bleed = KP.blB + lh(hk + 31) * KP.blV;
       // An ordinary mast: the kind's beam in the circuit's own lamp colour (its lens is painted so).
-      if (!post.custom && post.kind === main.kind && post.kind !== "flood_bank") { [pr, pg, pb] = main.col; eMul = main.eMul; }
+      if (!post.custom && post.kind === main.kind && post.kind !== "flood_bank") { [pr, pg, pb] = main.col; eMul = main.eMul * main.gain; }
     } else if (pitStraight) {
       // A fill on the start straight (or no lampPosts there): broadcast bank.
       eMul = 1.3; volW = 1.0;
@@ -343,7 +344,7 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
       // A fill light: the main lamp's colour (same tint mix, so the hue is exactly the masts') in a
       // softer, wider beam than any fixture's, because it stands in for a stretch with none.
       [pr, pg, pb] = main.col; tintMix = main.tintMix;
-      eMul = street ? FILL_E.street : FILL_E.flood;
+      eMul = (street ? FILL_E.street : FILL_E.flood) * main.gain;
       coneIn  = 0.66 + hard * 0.10;   // 48.7° → 40.5° inner half-angle
       coneOut = coneIn - 0.26;        // soft outer skirt
     }

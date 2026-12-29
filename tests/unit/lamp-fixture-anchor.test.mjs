@@ -324,6 +324,23 @@ test("a circuit's ordinary masts and fill lights share one lamp colour", () => {
     "one main lamp per circuit (SceneryLamps.lampMain, read off track.lampMain):\n  " + survey().mixedHues.join("\n  "));
 });
 
+test("fills between hand-placed fixtures match them", () => {
+  // Jeddah declares a warm lc but models LED posts; Albert Park's are sodium, Hungaroring's halogen.
+  for (const [id, kind] of [["jeddah", "led"], ["albert_park", "sodium"], ["hungaroring", "halogen"]]) {
+    const { track, L } = nightLights(id);
+    const hand = new Set();
+    for (let o = 0; o < L.length; o += STRIDE) {
+      const p = track.lampPosts.find((q) => Math.hypot(q.x - L[o], q.y - L[o + 1], q.z - L[o + 2]) <= 0.01);
+      if (!p || !p.custom || p.pit || p.mast) continue;
+      const sum = L[o + 3] + L[o + 4] + L[o + 5];
+      assert.equal(p.kind, kind);
+      hand.add([3, 4, 5].map((c) => (L[o + c] / sum).toFixed(3)).join(","));
+    }
+    assert.equal(hand.size, 1, `${id}: one hand-placed hue`);
+    assert.deepEqual([...mainLampHues(L, track).keys()], [...hand], `${id}: the fills carry the ${kind} posts' hue`);
+  }
+});
+
 test("furniture.lc is the colour of the lamps, lens and light", () => {
   const T = Tracks(), def = T.LIST.find((d) => d.id === "istanbul");
   const run = (lc) => {

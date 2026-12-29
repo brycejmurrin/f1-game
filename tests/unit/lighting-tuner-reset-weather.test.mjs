@@ -586,12 +586,13 @@ test("M12: densified fills never inherit the pit-entrance `signal` kind", () => 
   assert.equal(reds.length, track.lampPosts.length, "only the real signal lamps are red, not the fill between them");
 });
 
-test("M12: fills still inherit an ordinary mast kind (the circuit's lamp colour)", () => {
+test("M12: fills take the circuit's main lamp colour (track.lampMain)", () => {
   const api = loadLightTune();
   api.LT.lampDensity = 2; api.LT.lampGapFill = 0;
   const track = ringTrack("sodium");
-  const amber = redness(api.buildTrackLights(track)).filter((r) => r > 1.5);
-  assert.ok(amber.length > track.lampPosts.length, "sodium amber carried onto the fill lamps");
+  const amber = (lampMain) => redness(api.buildTrackLights(Object.assign(track, { lampMain }))).filter((r) => r > 1.5).length;
+  assert.ok(amber({ kind: "sodium", lc: null }) > track.lampPosts.length, "sodium amber carried onto the fill lamps");
+  assert.equal(amber({ kind: "led", lc: [0.9, 0.95, 1] }), track.lampPosts.length, "a white main lamp: only the sodium posts stay amber");
 });
 
 test("#5041: TIME / WEATHER preview chips stand down in a live VS FRIEND race (the sim keeps stepping under the net pause)", () => {
