@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { cli, fixture } from "../helpers/validation-cli.mjs";
 import {
   TODS, WEATHERS, CELL_COUNT, DEFAULT_EYE_H, DEFAULT_FOV, DEFAULT_SEED,
-  gridGallery, gridViews, snapGridRoad, verifyRoadWetness, yawTarget, cellLayout, sheetSize, luma709, saturation01, luminanceStats,
+  gridGallery, gridViews, roadVisibility, weatherMatches, snapGridRoad, verifyRoadWetness, yawTarget, cellLayout, sheetSize, luma709, saturation01, luminanceStats,
   lightingRatios, turnFrac, sortCombosMinRebuild, cellMeanL,
 } from "../../tools/shot/lib/wx-grid.mjs";
 
@@ -251,4 +251,30 @@ test("grid rejects stale and missing road evidence and restores rendering on fai
     step() { throw Error("step failed"); },
   }), /step failed/);
   assert.equal(mode, false);
+});
+
+test("night road checks separate centre brightness, markings, edge contrast and clipping", () => {
+  const frame = Buffer.alloc(320 * 180 * 3, 15);
+  const read = () => roadVisibility(frame, 320, 180);
+  assert.deepEqual(read().flags, ["dark road", "weak markings", "weak edges"]);
+  frame.fill(55);
+  for (let y = 0; y < 180; y++) {
+    const row = y * 320;
+    frame.fill(170, (row + 159) * 3, (row + 162) * 3);
+    frame.fill(110, row * 3, (row + 60) * 3);
+  }
+  assert.deepEqual(read(), { brightness: 55, marking: 115, kerb: 55, clipped: 0, flags: [] });
+  frame.fill(250);
+  assert.ok(read().flags.includes("glare"));
+  assert.throws(() => roadVisibility(frame, 160, 180), /packed RGB/);
+});
+
+test("weather flags use every matching view, keep times separate and exclude the threshold", () => {
+  const sample = (tod, weather, a, b) => ({ tod, weather, key: tod + "-" + weather, views: [[a], [b]] });
+  const wet = sample("day", "wet", 10, 30);
+  const rain = sample("day", "rain", 15, 21);
+  assert.deepEqual(weatherMatches([wet, rain, sample("night", "rain", 10, 30)]),
+    [{ first: "day-wet", second: "day-rain", distance: 7 }]);
+  assert.deepEqual(weatherMatches([wet, sample("day", "storm", 10, 46)]), []);
+  assert.throws(() => weatherMatches([wet, { ...rain, views: [[5]] }]), /view count/);
 });

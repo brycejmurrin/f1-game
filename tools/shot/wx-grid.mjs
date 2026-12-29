@@ -32,7 +32,7 @@ import { applyCaptureProfile } from "./capture-options.mjs";
 import { pixelEvidence } from "./capture-contract.mjs";
 import {
   TODS, WEATHERS, CELL_COUNT, DEFAULT_EYE_H, DEFAULT_FOV, DEFAULT_SEED,
-  gridGallery, gridViews, snapGridRoad, verifyRoadWetness, yawTarget, cellLayout, sheetSize, luminanceStats, lightingRatios, turnFrac, sortCombosMinRebuild,
+  gridGallery, gridViews, roadVisibility, weatherMatches, snapGridRoad, verifyRoadWetness, yawTarget, cellLayout, sheetSize, luminanceStats, lightingRatios, turnFrac, sortCombosMinRebuild,
 } from "./lib/wx-grid.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -219,7 +219,8 @@ async function packageViews(reports, dir) {
 
 async function statsFromPng(buf) {
   const { data, info } = await sharp(buf).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  return luminanceStats(data, info.width, info.height, info.channels);
+  return { ...luminanceStats(data, info.width, info.height, info.channels),
+    visibility: roadVisibility(data, info.width, info.height) };
 }
 
 async function composeSheet(cellBufs, meta) {
@@ -342,6 +343,7 @@ async function shootAll(backend, destination) {
       return { view, dir, stats: {}, camera: null };
     });
     console.log(`wx-grid: ${TRACK} views=${views.map(v => v.id)} seed=${SEED} eye=${EYE_H} fov=${FOV} backend=${backend}`);
+    const samples = [];
     let prevTod = null, actualBackend = backend, completed = 0;
     // Capture the same conditions together to avoid rebuilding the world per view.
     for (const cell of sortCombosMinRebuild(cells, PREFER_DARK)) for (const run of runs) {
@@ -365,7 +367,16 @@ async function shootAll(backend, destination) {
       fs.writeFileSync(path.join(run.dir, `${cell.key}.png`), shot.buf);
       completed++;
       const stats = await statsFromPng(shot.buf);
+      run.thumbnail = await sharp(shot.buf).removeAlpha().resize(80, 45, { fit: "fill" }).raw().toBuffer();
+      if (cell.tod === "night" && stats.visibility.flags.length)
+        console.log("Review", run.view.id, cell.key, stats.visibility.flags.join(", "));
+      if (run === runs.at(-1)) {
+        samples.push({ ...cell, views: runs.map(v => v.thumbnail) });
+        for (const pair of weatherMatches(samples).filter(p => p.second === cell.key))
+          console.log("Similar weather", pair.first, pair.second, "mean RGB difference", pair.distance);
+      }
       run.stats[cell.key] = {
+        visibility: stats.visibility,
         tod: cell.tod,
         weather: cell.weather,
         wetness,

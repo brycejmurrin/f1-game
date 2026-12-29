@@ -282,6 +282,14 @@ the foreground through the bend and check the markings between lamps. Bright ker
 reflections or a high frame average can hide a road that has gone black. Compare the same
 turn and weather before and after tuning, keeping the camera and road wetness fixed.
 
+The console flags weather pairs whose mean RGB difference is below 8 on a 0–255 scale.
+It compares 80 × 45 thumbnails at the same time of day across all selected views.
+Each new `luminance.json` cell also has a `visibility` entry. The night checks flag a
+lower-centre median below 28, a bright stripe contrast below 12, side edge contrast
+below 20, or at least 5% of the road sample at brightness 245 or above. These are
+review cues for road-facing cameras. A reflection can look like a stripe, and the
+edge sample may include scenery. Inspect both turns before adjusting a preset.
+
 Open `artifacts/wx-grid/monza-T1/index.html` to filter by weather or open a full-size PNG.
 The folder also contains a contact sheet and `luminance.json`. With the `zip` command
 installed, `monza-wx-grid.zip` bundles those files and the 24 originals for offline review.

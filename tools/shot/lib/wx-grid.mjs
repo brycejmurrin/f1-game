@@ -253,3 +253,66 @@ export function gridViews(turns, frac, angles = "0") {
       id: location + (angle ? "-yaw" + angle : "") };
   }));
 }
+
+/**
+ * Advisory checks for fixed, road-facing views. Sample the lower centre for
+ * asphalt, bright stripes against neighbouring pavement for markings and
+ * lateral colour transitions for kerbs. These regions can also contain
+ * reflections, grass or walls, so a flag always needs a visual check.
+ */
+export function roadVisibility(rgb, width, height) {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
+      rgb.length !== width * height * 3) throw Error("Expected packed RGB pixels");
+  const road = [], stripes = [], sides = [];
+  const step = Math.max(1, Math.round(width / 64));
+  const luma = i => luma709(rgb[i], rgb[i + 1], rgb[i + 2]);
+  for (let y = Math.floor(height * 0.65); y < Math.ceil(height * 0.93); y++) {
+    let stripe = 0, side = 0;
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 3;
+      const centre = Math.abs((x + 0.5) / width - 0.5);
+      if (centre <= 0.065 && y >= Math.floor(height * 0.77)) road.push(luma(i));
+      if (x < step || x + step >= width) continue;
+      const left = i - step * 3, right = i + step * 3;
+      if (centre < 0.15) stripe = Math.max(stripe, luma(i) - Math.max(luma(left), luma(right)));
+      if (centre >= 0.18 && centre < 0.45) {
+        const edge = (Math.abs(rgb[left] - rgb[right]) + Math.abs(rgb[left + 1] - rgb[right + 1]) +
+          Math.abs(rgb[left + 2] - rgb[right + 2])) / 3;
+        side = Math.max(side, edge);
+      }
+    }
+    stripes.push(stripe);
+    sides.push(side);
+  }
+  const percentile = (values, q) => Math.round(values.sort((a, b) => a - b)[Math.floor(q * values.length)] ?? 0);
+  const brightness = percentile(road, 0.5), marking = percentile(stripes, 0.9), kerb = percentile(sides, 0.5);
+  const clipped = Math.round(100 * road.filter(v => v >= 245).length / Math.max(1, road.length));
+  const flags = [];
+  if (brightness < 28) flags.push("dark road");
+  if (marking < 12) flags.push("weak markings");
+  if (kerb < 20) flags.push("weak edges");
+  if (clipped >= 5) flags.push("glare");
+  return { brightness, marking, kerb, clipped, flags };
+}
+
+/** Compare only matching views from the same circuit. Distance is in RGB byte levels. */
+export function weatherMatches(samples, limit = 8) {
+  const matches = [];
+  for (let i = 0; i < samples.length; i++) {
+    const a = samples[i];
+    for (const b of samples.slice(0, i)) {
+      if (a.tod !== b.tod || a.weather === b.weather) continue;
+      if (!a.views.length || a.views.length !== b.views.length) throw Error("Mismatched view count");
+      const distances = a.views.map((buf, n) => {
+        const other = b.views[n];
+        if (!buf.length || buf.length !== other.length) throw Error("Mismatched thumbnail size");
+        let total = 0;
+        for (let k = 0; k < buf.length; k++) total += Math.abs(buf[k] - other[k]);
+        return total / buf.length;
+      });
+      const mean = distances.reduce((sum, d) => sum + d, 0) / distances.length;
+      if (mean < limit) matches.push({ first: b.key, second: a.key, distance: +mean.toFixed(2) });
+    }
+  }
+  return matches.sort((a, b) => a.distance - b.distance);
+}
