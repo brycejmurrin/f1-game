@@ -415,11 +415,11 @@ test("under VSC and safety car no pass latch engages, no queue pressure builds a
 });
 
 // NO AI OVERTAKE DEPLOY UNDER A VSC (#5715). otEnabled() closes only at the
-// Safety Car (the human may still press it under a VSC: race-incidents-control),
+// Safety Car (a VSC holds each car's USE of it in game.js otGate, the player's too, #15212),
 // and the AI fire path had no caution check — hunt 2026-11-18 (5) counted 10 AI
 // activations in a held Spa VSC with every car pinned to the delta, buying
 // nothing. The AI branch now fires only below level 2.
-test("under a held VSC no AI car fires Overtake, though armed cars sit within range (#5715)", async () => {
+test("under a held VSC no AI car fires Overtake, though cars with a usable allowance sit within range (#5715)", async () => {
   // The hunt's repro: the VSC comes out at 70 s on lap 1 and the leader opens
   // Overtake (lap-1 hold lifted) while the field is still bunched behind the
   // delta. Without the AI gate this window counted 65 activations.
@@ -438,16 +438,20 @@ test("under a held VSC no AI car fires Overtake, though armed cars sit within ra
   A.step(DT, 1); edges();
   try {
     assert.equal(A.caution().level, 2, "the held VSC is flying");
-    let fires = 0, armedOpen = 0;
+    let fires = 0, usable = 0, armed = 0;
     for (let i = 0; i < Math.round(FLAG_S / DT); i++) {
       A.step(DT, 1);
       fires += edges();
-      if (g.G.otEnabled()) for (const c of cars) if (c.otArmed && !c.retired && !c.finished) armedOpen++;
+      if (g.G.otEnabled()) for (const c of cars) {
+        if (c.otArmed) armed++;
+        if (c.otE > 0 && !c._otHold && !c.retired && !c.finished) usable++;   // what arms on a green track
+      }
     }
     assert.equal(A.caution().level, 2, "the flag flew the whole window");
-    // Anti-vacuity: the race-wide gate OPENED under the VSC (the human may still
-    // press it) with armed AI cars in the field, so only the AI gate holds them.
-    assert.ok(armedOpen > 0, "Overtake never opened with an armed AI under the VSC — the check below proves nothing");
+    // Anti-vacuity: the race-wide gate OPENED under the VSC with released allowances
+    // in the field, so only the VSC holds them.
+    assert.ok(usable > 0, "Overtake never opened with a usable allowance under the VSC — the checks below prove nothing");
+    assert.equal(armed, 0, "the VSC holds every car's Overtake (#15212)");
     assert.equal(fires, 0, `${fires} AI Overtake activation(s) under the VSC`);
   } finally {
     g.G.holdCaution(0);
