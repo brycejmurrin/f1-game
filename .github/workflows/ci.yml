@@ -342,8 +342,27 @@ jobs:
       reason: ${{ steps.decide.outputs.reason }}
     # Only a direct PR run is ever paused: the train, schedule and dispatch skip both steps and read `run`.
     steps:
+      # CHECKOUT LIMITS (#15298, here and in land.yml): a hung checkout held its job to the job cap (18 min on
+      # 2026-12-29, three runs). Measured over 31 runs that day: full history p50 20 s, max 74 s; one ref max 25 s;
+      # sparse max 4 s. So each first try stops at 3, 2 or 1 min and one retry, with the same limit, decides the job:
+      # a real checkout error fails twice. tests/unit/checkout-limits.test.mjs holds every new checkout to this.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true   # the retry below decides
         if: ${{ github.event_name == 'pull_request' && inputs.concurrency_key == '' }}
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/ci/ci-freeze.mjs
+            tools/lib/cli-args.mjs
+            tools/lib/gh-cli.mjs
+            tools/lib/repo.mjs
+          sparse-checkout-cone-mode: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -416,6 +435,17 @@ jobs:
       # sweeps, sweeps-parts, ship-filter, select and node-suites already ran
       # this way. https://github.com/actions/checkout#usage (`filter`).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -626,6 +656,17 @@ jobs:
       NO_MEMO: ${{ (github.event_name == 'schedule' || startsWith(inputs.concurrency_key, 'pages-')) && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -801,6 +842,17 @@ jobs:
       # sweeps, sweeps-parts, ship-filter, select and node-suites already ran
       # this way. https://github.com/actions/checkout#usage (`filter`).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -940,6 +992,17 @@ jobs:
       # Same steps as guards-c (blob-less checkout, draft reuse, #1712 verdict cache, --bail); the fourth
       # shard since 2026-10-24 (BUILD-HUNT B2: E[slowest shard] 7.22 -> 5.57 min under measured runner noise).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -1086,6 +1149,15 @@ jobs:
     # failing is red; in tooling-fast shards they skip loudly because the shards install nothing.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex
@@ -1234,11 +1306,22 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
         if: matrix.needed != 'false'   # an unneeded row reports green with no setup (the job's `if:`)
         with:
           persist-credentials: false
           # The plan step below diffs a pull request against its base sha,
           # which a depth-1 clone cannot show. Same trade as sweeps-parts.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
           fetch-depth: 0
           filter: blob:none
       # A READY FLIP REUSES THIS SLICE'S DRAFT VERDICT (CI review 2026-12-03 row 10, PR #8353). A draft runs its needed
@@ -1542,6 +1625,17 @@ jobs:
       # Pages caller's before_sha, neither of which is in a depth-1 clone. Same
       # trade as the sweeps job: a few seconds against the 106 s it decides.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -1676,6 +1770,17 @@ jobs:
       # and a depth-1 clone does not contain it. It costs a few seconds against
       # the 15 minutes it decides whether to spend.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -1909,7 +2014,16 @@ jobs:
       # which diffed against an arbitrarily old live SHA; that work moved to the
       # ship-filter job, and the specs themselves only need the tree.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
         if: needs.select.outputs.ships != 'false'
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
@@ -2139,6 +2253,15 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
@@ -2272,6 +2395,15 @@ jobs:
         shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
@@ -2364,6 +2496,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex
@@ -2400,6 +2541,15 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex
@@ -2427,6 +2577,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
@@ -2496,6 +2655,17 @@ jobs:
       plan_reason: ${{ steps.plan.outputs.reason }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -2662,6 +2832,17 @@ jobs:
       coverage_gaps: ${{ steps.gaps.outputs.coverage_gaps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -3324,6 +3505,15 @@ jobs:
       APEX_GLOBAL_TIMEOUT_MIN: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       # STOP A LEG WHOSE RUN IS ALREADY RED (CI review 2026-12-03 row 8, PR #8353). No `needs: guards` above, on
@@ -3565,9 +3755,22 @@ jobs:
       - name: Checkout the gate verdict scripts
         if: ${{ needs.selected.result != 'skipped' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true   # the retry below decides
         with:
           persist-credentials: false
           # junit-failed.mjs imports tools/lib/cli-args.mjs (audit4 C2)
+          sparse-checkout: |
+            tools/ci
+            tools/lib
+            tests/specs
+      - name: Retry the checkout of the gate verdict scripts
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
+        with:
+          persist-credentials: false
           sparse-checkout: |
             tools/ci
             tools/lib
@@ -3577,9 +3780,22 @@ jobs:
       - name: Checkout the gate verdict scripts (empty plan)
         if: ${{ needs.selected.result == 'skipped' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout_empty
+        timeout-minutes: 1
+        continue-on-error: true   # the retry below decides
         with:
           persist-credentials: false
           # junit-failed.mjs imports tools/lib/cli-args.mjs (audit4 C2)
+          sparse-checkout: |
+            tools/ci
+            tools/lib
+            tests/specs
+      - name: Retry the checkout of the gate verdict scripts (empty plan)
+        if: ${{ steps.checkout_empty.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
+        with:
+          persist-credentials: false
           sparse-checkout: |
             tools/ci
             tools/lib
@@ -3765,6 +3981,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
@@ -3822,6 +4047,17 @@ jobs:
       # fetch-depth: 0 because the stamp's build is 2000 + the commit count
       # (stage.mjs pagesBuild refuses a shallow clone), as in pages.yml deploy.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -3931,6 +4167,17 @@ jobs:
       # The aggregator is one self-contained file (node: imports only): check out just it, not the
       # whole tree (#7886 m2; the selected-verdict job is sparse too). tests/unit/ci-verdict.test.mjs pins it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true   # the retry below decides
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci/ci-verdict.mjs
+          sparse-checkout-cone-mode: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
         with:
           persist-credentials: false
           sparse-checkout: tools/ci/ci-verdict.mjs

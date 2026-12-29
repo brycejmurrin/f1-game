@@ -320,6 +320,8 @@
     "tests/unit/check-js-types.test.mjs",
     "tests/unit/check-state.test.mjs",
     "tests/unit/check-status.test.mjs",
+    "// checkout-limits: every checkout in ci.yml and land.yml has a time limit and one retry (#15298); < 1 s.",
+    "tests/unit/checkout-limits.test.mjs",
     "tests/unit/child-health.test.mjs",
     "tests/unit/chromium-launch-path.test.mjs",
     "// resolveChromium finds Playwright's headless shell when the full archive",
