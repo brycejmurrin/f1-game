@@ -155,6 +155,13 @@ async function sameId(CD, C, d, label, resanitize = true) {
   return { it, back };
 }
 
+test("share codes preserve per-node heights in metres and the content id", async () => {
+  const { CD, C } = bootEditor();
+  const heights = [0, 1.25, 3.5, 2, 0, -0.75, -2.5, -1];
+  const { back } = await sameId(CD, C, design({ pts: ellipse(heights.length), heights }), "node heights");
+  assert.deepEqual(plain(back.design.heights), heights);
+});
+
 test("fractional hill lengths retain the sender's content id in a share code", async () => {
   const { CD, C } = bootEditor();
   await sameId(CD, C, design({ elevations: [{ s: 0.5, halfM: 22.2, rise: 60 }],
