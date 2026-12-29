@@ -53,7 +53,7 @@ const InputHaptics = (function () {
     // gamepadconnected and apexhapticschange: a pad or phone can arrive later.
     // polled: take Input.poll()'s last word on a pad instead of a look of our own, for the HUD's
     // per-frame shift cues (#15258). A connect or disconnect event updates padConnected at once.
-    function hapticsSupported(polled = false) {
+    function hapticsSupported(polled) {
       // A paired phone can advertise its vibrator. A local vibrator only
       // counts on a touch device, since desktop Chrome has nothing to buzz.
       if (remoteHaptics() || navCanVibrate()) return true;

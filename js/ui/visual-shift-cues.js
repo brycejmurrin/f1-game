@@ -11,7 +11,7 @@ const VisualShiftCues = (function () {
 
   function motionReduced() {
     if (typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function") return TitleFx.mode() === "reduce";
-    const m = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const m = typeof window !== "undefined" && window.matchMedia ? window.matchMedia(REDUCE_MQ) : null;
     if (m && m.matches) return true;
     const root = typeof document !== "undefined" ? document.documentElement : null;
     return !!(root && root.dataset.motion === "reduce");
@@ -45,7 +45,7 @@ const VisualShiftCues = (function () {
   const until = { upshiftL: 0, upshiftR: 0, kerb: 0, lockup: 0, wall: 0 };
 
   function hapticsOk() {
-    return typeof Input !== "undefined" && typeof Input.hapticsSupported === "function" && Input.hapticsSupported(true);
+    return typeof Input !== "undefined" && !!Input.hapticsSupported?.(true);
   }
 
   function storeApi() {
