@@ -19,6 +19,10 @@ const SceneryCity = (function () {
   const matBox = (m) => m ? massBox(m) : unitBox;
   // billboard-face styles whose model never reads `side` (the panel default does: its strut).
   const FACE_STYLES = new Set(["trivision", "arched", "led", "fascia", "banner", "monopole", "tower"]);
+  // Each style's flat advert face, for the wordmark (#15313): [centre height over the face's foot,
+  // height, half depth], as the boxes in billboard() below are drawn. trivision: the middle slat.
+  const FACE_AD = { trivision: [1.65, 0.95, 0.21], arched: [1.6, 3.2, 0.15], led: [2.0, 3.4, 0.11], fascia: [1.35, 1.5, 0.12],
+    banner: [2.2, 4.4, 0.05], monopole: [2.1, 4.2, 0.16], tower: [2.1, 4.2, 0.16], panel: [1.6, 2.9, 0.15] };
   // The facade surface's id fraction (create() FACADE_HD): exact in the half-float `mat` stream at every wall
   // id (1.25, 2.25, 13.25), under the 0.5 every fragment rounds at. tsl-lit.js FACADE_FRAC reads the same value.
   const FACADE_FRAC = 0.25;
@@ -897,7 +901,7 @@ const SceneryCity = (function () {
       // and every height shares one model; fascia sits on the barrier at any h.
       const fascia = st === "fascia";
       const panel = !FACE_STYLES.has(st);
-      landed += ctx.instance(`billboard-face|${st}` + (panel ? `|${side}` : "") + `|${postCol.join(",")}`,
+      const faceLanded = ctx.instance(`billboard-face|${st}` + (panel ? `|${side}` : "") + `|${postCol.join(",")}`,
         Object.assign({ s: [1, 1, w], col: face }, place, fascia ? null : { o: vadd(p.c, p.u, h) }),
         (rec) => {
           const NC = TrackGraph.NODE_COLOR, h = 0;   // canonical: the face's foot, lifted by the origin
@@ -928,6 +932,13 @@ const SceneryCity = (function () {
           }
         },
         { kind: "billboard", k, side });
+      landed += faceLanded;
+      if (faceLanded && ctx.adMark) {
+        const [y, fh, x] = FACE_AD[st] || FACE_AD.panel, mid = vadd(p.c, p.u, y + (fascia ? 0 : h));
+        // The face's own box, asked again: a frame rail can land where the road guard took the face.
+        if (!rejBox(mid, [x * 2, fh, w], b)) ctx.adMark({ c: vadd(mid, p.r, -side * x), n: p.r.map((v) => -side * v), u: p.u, t: p.t,
+          w, h: fh, bg: face, k, side });
+      }
       // Nothing landed (the graph dropped posts and face whole): no record and
       // no blockAt in front of empty ground (#7243 3a).
       if (!landed) { if (ctx.unnote) ctx.unnote(boardRec); return; }
