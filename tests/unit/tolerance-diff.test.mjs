@@ -429,3 +429,72 @@ test("tools/ is read only for dead subjects: a removed assertion-looking line in
     assert.equal(check("", { exceptions: [mrow], readSource: () => 'test("a", () => {\n' }).staleExceptions.length, 1, "un-skipped: the row is rotten");
   });
 }
+
+// #15406: a bound with an offset, a tolerance passed by position, and toBeCloseTo around a call. Every row is
+// [name, tighter line, looser line, source at HEAD]: tight -> loose is a finding, loose -> tight is not.
+{
+  const F = ["tests/unit", "fixture-15406.test.mjs"].join("/"); // absent on disk: only the row's source says how a helper reads
+  const NEAR = "const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;";
+  const DIGITS = "const closeTo = (r, e, d, m) => assert.ok(Math.abs(e - r) < Math.pow(10, -d) / 2, m);";
+  const BLOCK = (e) => `function near(actual, expected, e = ${e}) {\n  const gap = Math.abs(actual - expected);\n  assert.ok(gap <= e);\n}`;
+  const ROWS = [
+    ["< base + N", "assert.ok(t <= base + 0.05);", "assert.ok(t <= base + 5);"],
+    ["> ref - N", "assert.ok(t > ref - 0.5);", "assert.ok(t > ref - 50);"],
+    ["< ref - N", "assert.ok(Math.abs(ps.x) < hw - 0.5, `x ${ps.x}`);", "assert.ok(Math.abs(ps.x) < hw - 0.05, `x ${ps.x}`);"],
+    ["> ref + N", "assert.ok(t > ref + 5);", "assert.ok(t > ref + 0.05);"],
+    ["unspaced >ref-N", "assert.ok(t>ref-0.5);", "assert.ok(t>ref-50);"],
+    ["an offset after a call", "assert.ok(t < Math.max(a, b) + 0.1 && u);", "assert.ok(t < Math.max(a, b) + 9 && u);"],
+    ["toBeLessThan(ref + N)", "expect(t).toBeLessThan(ref + 0.05);", "expect(t).toBeLessThan(ref + 5);"],
+    ["toBeGreaterThanOrEqual(ref - N)", "expect(t).toBeGreaterThanOrEqual(f(a, b) - 0.5);", "expect(t).toBeGreaterThanOrEqual(f(a, b) - 50);"],
+    ["an offset before >=", "assert.ok(a + 0.01 >= b);", "assert.ok(a + 1 >= b);"],
+    ["an offset before <", "assert.ok(a + 1 < b);", "assert.ok(a + 0.01 < b);"],
+    ["near(a, b, tol)", "near(a, b, 1e-6);", "near(a, b, 0.5);"],
+    ["near(a, b, tol), defined in the file", "assert.ok(near(f(a, 1), b, 1e-6), \"m\");", "assert.ok(near(f(a, 1), b, 2), \"m\");", NEAR],
+    ["closeTo(x, y, digits)", "closeTo(x, y, 3);", "closeTo(x, y, 0);"],
+    ["closeTo(x, y, digits), defined in the file", "closeTo(x, y, 3);", "closeTo(x, y, 0);", DIGITS],
+    ["closeTo(x, y, tol)", "assert.closeTo(x, y, 0.01);", "assert.closeTo(x, y, 0.5);"],
+    ["closeTo(x, y, integer tol), defined in the file", "closeTo(x, y, 1);", "closeTo(x, y, 5);", "const closeTo = (a, b, tol) => assert.ok(Math.abs(a - b) < tol);"],
+    ["near(a, b, tol), scaled in the helper", "near(a, b, 1e-6);", "near(a, b, 2);", "const near = (a, b, e) => Math.abs(a - b) <= e * Math.max(1, b);"],
+    ["near(a, b, tol), passed on by the helper", "near(a, b, 1e-6);", "near(a, b, 2);", "const near = (a, b, eps) => same(a, b, eps);"],
+    ["a helper default", NEAR, NEAR.replace("1e-6", "1")],
+    ["a default digit count", "const closeTo = (r, e, d = 4) => assert.ok(Math.abs(e - r) < 10 ** -d);", "const closeTo = (r, e, d = 1) => assert.ok(Math.abs(e - r) < 10 ** -d);"],
+    ["a helper's own fixed bound", "const near = (a, b) => Math.abs(a - b) < 1e-6;", "const near = (a, b) => Math.abs(a - b) < 0.5;"],
+    ["toBeCloseTo around a call", "expect(x).toBeCloseTo(Math.pow(1.06, 11 - 14), 6);", "expect(x).toBeCloseTo(Math.pow(1.06, 11 - 14), 0);"],
+    ["toBeCloseTo around nested calls", "expect(x).toBeCloseTo(Math.min(1, f(a, (b + 1) * 2)), 4);", "expect(x).toBeCloseTo(Math.min(1, f(a, (b + 1) * 2)), 1);"],
+  ];
+  for (const [name, tight, loose, src = ""] of ROWS) {
+    test(`#15406 loosening is red, tightening is green: ${name}`, () => {
+      const run = (a, b) => check(diff(F, a, b, { prod: false }), { readSource: () => src });
+      const r = run(tight, loose);
+      assert.equal(r.findings.length, 1, JSON.stringify(r.findings));
+      assert.equal(r.fail, true);
+      assert.deepEqual(run(loose, tight).findings, []);
+      // the reported value is one an exception row can name
+      const row = { file: F, line: loose, to: r.findings[0].to, reason: "r" };
+      assert.equal(check(diff(F, tight, loose), { exceptions: [row], readSource: () => `${src}\n${loose}` }).fail, false);
+      assert.deepEqual(check("", { exceptions: [row], readSource: () => loose }).staleExceptions, [], "the row is not rotten");
+    });
+  }
+
+  test("#15406 a multi-line helper's default is read from its body at HEAD", () => {
+    const run = (a, b) => check(diff(F, BLOCK(a).split("\n")[0], BLOCK(b).split("\n")[0]), { readSource: () => BLOCK(b) }).findings;
+    assert.equal(run("1e-6", "1").length, 1);
+    assert.deepEqual(run("1", "1e-6"), []);
+  });
+
+  test("#15406 an index, a count, a loop condition, an expected value and a plain default are not findings", () => {
+    const none = (a, b, src = "") => {
+      for (const [x, y] of [[a, b], [b, a]]) assert.deepEqual(check(diff(F, x, y), { readSource: () => src }).findings, [], `${x} -> ${y}`);
+    };
+    none("assert.ok(i < list.length - 1);", "assert.ok(i < list.length - 2);");
+    none("assert.ok(rows.every((r, i) => i + 1 < rows.length || r));", "assert.ok(rows.every((r, i) => i + 2 < rows.length || r));");
+    none("for (let i = 0; i < n - 1; i++) assert.ok(a[i]);", "for (let i = 0; i < n - 2; i++) assert.ok(a[i]);");
+    none("assert.ok(a[i] < a[i - 1]);", "assert.ok(a[i] < a[i - 2]);");
+    none("near(x, 5);", "near(x, 6);");
+    none("near(1, 5, tol);", "near(2, 6, tol);");
+    none("near(1, 2, 3);", "near(1, 2, 4);", "const near = (x, y, z) => pts.some((p) => p.x === x && p.z === z);");
+    none("expect(x).toBeCloseTo(Math.pow(1.06, 3));", "expect(x).toBeCloseTo(Math.pow(1.06, 2));");
+    none("const run = (n = 100) => { for (let i = 0; i < n; i++) step(); };", "const run = (n = 200) => { for (let i = 0; i < n; i++) step(); };");
+    none("db.close(a, b, 1);", "db.close(a, b, 2);");
+  });
+}
