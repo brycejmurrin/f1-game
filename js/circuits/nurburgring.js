@@ -65,6 +65,7 @@
     sectors: [0.346, 0.667],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.0250, 0.0555, 0.1150, 0.1325, 0.2255, 0.2645, 0.3730, 0.4500, 0.4805, 0.5665, 0.6025, 0.6895, 0.7810, 0.7865, 0.8490],
     furniture: { tree: "fir",   fol: [0.09, 0.27, 0.14], lamp: "none" },  // dark Eifel spruce, bluer than Spa
+    barrier: { tyre: [0.78, 0.10, 0.12] },   // red belts on the corner tyre stacks (#15316)
     kit: { marshal: "bunker",    rail: "doubleArmco", fence: "leaning",   tyre: "stack",   board: "panel",     gantry: "truss",      camera: "lattice",   hoarding: "panel" },
     standSet: ["darkSteel", "concrete", "alu"],  // cold Eifel steel and poured concrete
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

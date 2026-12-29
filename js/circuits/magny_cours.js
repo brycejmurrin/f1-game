@@ -73,6 +73,7 @@
     sectors: [0.335, 0.693],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.0905, 0.1450, 0.1675, 0.1830, 0.1945, 0.4130, 0.5350, 0.5475, 0.6154, 0.6355, 0.6715, 0.7575, 0.7695, 0.8170, 0.9540, 0.9780, 0.9840],
     furniture: { tree: "broad", fol: [0.22, 0.46, 0.22], lamp: "none" },  // Nivernais poplar and hedgerow
+    barrier: { tyre: [0.10, 0.28, 0.70] },   // French-blue belts on the corner tyre stacks (#15316)
     kit: { marshal: "cabin",     rail: "wArmco",      fence: "mesh",      tyre: "stack",   board: "trivision", gantry: "box",        camera: "lattice",   hoarding: "panel" },
     standSet: ["navy", "alu", "concrete"],  // French blue on a plain 1990s facility
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

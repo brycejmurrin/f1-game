@@ -684,6 +684,20 @@
         // Casio (T16 right): the straight-on escape road is asphalt.
         bed(T(16) - 0.006, T(16) + 0.004, -1, 1.5, 8, TARMAC);
       }
+      // Sponsor boards in 36 m one-colour blocks (#15316): the circuit's red and white, with blue.
+      {
+        const RED = [0.84, 0.08, 0.12], WHT = [0.94, 0.94, 0.93], BLU = [0.08, 0.24, 0.60], YEL = [0.96, 0.80, 0.10];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.968, 0.036, -1, 4, RED, WHT],   // main straight
+          [0.04, 0.1, -1, 5, BLU, WHT],   // before T1
+          [0.156, 0.182, 1, 4.8, RED, WHT],   // before T3
+          [0.196, 0.232, -1, 4.8, WHT, BLU],   // T4, outside
+          [0.488, 0.508, 1, 19.5, YEL, RED],   // T11, outside, behind the gravel
+          [0.56, 0.628, 1, 4.6, RED, WHT],   // after T12
+          [0.652, 0.684, 1, 22.6, BLU, WHT],   // T13, outside, behind the tyres
+          [0.864, 0.9, 1, 6.2, RED, BLU],   // after T15
+        ]) api.sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+      }
       for (const [s, sd] of [[0.12, 1], [0.28, -1], [0.43, 1], [0.58, -1], [0.72, 1], [0.85, 1], [0.95, -1]]) {
         marshalPost(Math.round(n * s) % n, sd, 5);
       }

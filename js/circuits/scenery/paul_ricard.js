@@ -590,8 +590,20 @@
       // Posted panels, not the theme's LED ribbon: this run stands along the
       // pit straight, where the pit complex rejects the apron, so a post-less
       // ribbon hung 0.15 m over bare ground (24 unsupported prims).
-      sponsorHoarding(0.935, 0.070, -1, 3.6, { h: 1.25, step: 10, style: "panel" });
-      sponsorHoarding(0.455, 0.520, 1, 3.6, { h: 1.25, step: 11 });
+      sponsorHoarding(0.935, 0.070, -1, 3.6, { h: 1.25, step: 10, style: "panel",
+        palette: [[0.07, 0.30, 0.70], [0.94, 0.94, 0.93], [0.84, 0.10, 0.13]].flatMap((c) => [c, c, c]) });
+      sponsorHoarding(0.455, 0.520, 1, 3.6, { h: 1.25, step: 11,
+        palette: [[0.07, 0.30, 0.70], [0.94, 0.94, 0.93]].flatMap((c) => [c, c, c]) });
+      // Sponsor boards in 36 m one-colour blocks (#15316): the blue, white and red of the run-off stripes, set far back as the real boards are.
+      {
+        const BLU = [0.07, 0.30, 0.70], WHT = [0.94, 0.94, 0.93], RED = [0.84, 0.10, 0.13];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.236, 0.262, -1, 13.4, BLU, WHT],   // T11, outside
+          [0.174, 0.196, 1, 13.4, RED, WHT],   // T12, outside
+          [0.69, 0.712, 1, 13.4, BLU, WHT],   // T7, outside
+          [0.782, 0.806, -1, 13.4, RED, BLU],   // T3, outside
+        ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, style: "panel", palette: [a, a, a, b, b, b] });
+      }
       cameraTower(K(0.030), -1, 26, { h: 17 });
       cameraTower(K(0.713), 1, 84, { h: 20 });
       cameraTower(K(0.910), -1, 70, { h: 17 });

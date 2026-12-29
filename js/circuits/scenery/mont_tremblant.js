@@ -962,6 +962,17 @@
           }, { required: true });
         }
       }
+      // Sponsor boards in 36 m one-colour blocks (#15316): few and small, in the park's red, white and forest green; the woods stay bare.
+      {
+        const RED = [0.76, 0.12, 0.13], WHT = [0.92, 0.92, 0.90], GRN = [0.08, 0.34, 0.20];
+        for (const [s0, s1, side, gap, a, b] of [
+          [0.7, 0.764, -1, 4.6, RED, WHT],   // pit straight, left
+          [0.7, 0.764, 1, 4.6, WHT, GRN],   // pit straight, right
+          [0.768, 0.792, 1, 7, RED, WHT],   // T1, outside
+          [0.406, 0.422, 1, 7.4, GRN, WHT],   // T9, inside, behind the tyres
+          [0.606, 0.626, -1, 7, RED, WHT],   // T13, outside, behind the tyres
+        ]) api.sponsorHoarding(s0, s1, side, gap, { h: 1.1, step: 12, palette: [a, a, a, b, b, b] });
+      }
       fence(0.645, 0.688, 1, 8, 2.4, [0.62, 0.64, 0.66]);
       seatVan(0.667, 32, 10, 4.2, 14, VAN_B);   // hand-seated: motorhome() sank 0.4 m into this grade
       seatVan(0.679, 32, 10, 4.2, 14, VAN_A);
