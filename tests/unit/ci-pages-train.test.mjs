@@ -80,7 +80,7 @@ test("Pages verifies the published base from completed byte checks, even below a
   const bytes = (conclusion) => ({ name: "Live shell matches the published commit and build", conclusion: "success",
     steps: [{ name: "Verify published runtime bytes and lazy assets", conclusion }] });
   const runList = "actions/workflows/pages.yml/runs?branch=example%2Fdeploy&status=success&per_page=10";
-  const jobs = (id) => `actions/runs/${id}/attempts/2/jobs?per_page=100&page=1`;
+  const jobs = (id) => `actions/runs/${id}/attempts/2/jobs?per_page=20&page=1`;
   const responses = new Map([
     [runList, { workflow_runs: runs }],
     [jobs(11), { jobs: [] }], // successful no-op
@@ -96,8 +96,69 @@ test("Pages verifies the published base from completed byte checks, even below a
   assert.deepEqual(reads, [runList, jobs(11), jobs(12), jobs(13)],
     "inspect exact attempts at or before the live SHA");
   assert.equal(verifiedBase(chain.slice(0, 2), live, branch, request), "", "missing earlier history selects everything");
-  assert.equal(verifiedBase(chain, live, branch, () => ({ error: "unavailable" })), "");
+  assert.equal(verifiedBase(chain, live, branch, () => ({ error: "unavailable" }), { sleep: () => {} }), "");
   assert.equal(verifiedBase(chain, "d".repeat(40), branch, () => assert.fail("first-parent check must happen before the API read")), "");
+});
+
+// #15330: Pages 52559597223 started 28 s after its predecessor finished, found no base and re-gated the whole tip.
+test("verifiedBase finds a just-finished live run the success list misses, retries within a bound, and says why it stopped", () => {
+  const [tip, live, older] = ["a", "b", "c"].map((c) => c.repeat(40));
+  const branch = "deploy";
+  const run = (id, head_sha, extra = {}) => ({ id, head_sha, head_branch: branch, run_attempt: 2, status: "completed", conclusion: "success", ...extra });
+  const jobs = (conclusion) => ({ json: { jobs: [{ name: "Live shell matches the published commit and build", conclusion: "success",
+    steps: [{ name: "Verify published runtime bytes and lazy assets", conclusion }] }] } });
+  const runs = (...rows) => ({ json: { workflow_runs: rows } });
+  const down = { error: "timed out" };
+  // Each route answers its queue in order; the last answer repeats.
+  const look = ({ list, direct = [runs()], job = [jobs("success")] }) => {
+    const reads = [], lines = [], slept = [];
+    const next = (q) => (q.length > 1 ? q.shift() : q[0]);
+    const base = verifiedBase([tip, live, older], live, branch, (endpoint) => {
+      reads.push(endpoint);
+      if (endpoint.includes("status=success")) return next(list);
+      if (endpoint.includes(`head_sha=${live}`)) return next(direct);
+      return next(job);
+    }, { log: (l) => lines.push(l), sleep: (ms) => slept.push(ms) });
+    return { base, reads, log: lines.join("\n"), slept };
+  };
+  const stale = look({ list: [runs(run(1, older))], direct: [runs(run(2, live))] });
+  assert.equal(stale.base, live, "the live commit's own run is newer proof than the older one the list has");
+  assert.ok(stale.reads[1].includes(`head_sha=${live}`) && !stale.reads[1].includes("status="), "looked up by sha, any status");
+  assert.deepEqual(stale.slept, [], "a finished run needs no wait");
+
+  const flaky = look({ list: [down, runs(run(2, live))] });
+  assert.equal(flaky.base, live, "a failed first read is read again");
+  assert.match(flaky.log, /read failed \(successful runs list\): timed out; retrying/);
+  assert.equal(look({ list: [runs(run(2, live))], job: [down, jobs("success")] }).base, live, "so is a jobs read");
+
+  const dead = look({ list: [down], direct: [down] });
+  assert.equal(dead.base, "");
+  assert.match(dead.log, /read failed \(live commit's runs\)/);
+  assert.equal(dead.slept.length, 3, "one shared budget, not one per read");
+  assert.ok(dead.slept.reduce((a, b) => a + b, 0) <= 20_000 && dead.reads.length === 5, "the retry is bounded");
+
+  const busy = run(2, live, { status: "in_progress", conclusion: null });
+  const waiting = look({ list: [runs()], direct: [runs(busy)] });
+  assert.equal(waiting.base, "", "a run in progress is never proof");
+  assert.equal(waiting.reads.some((r) => r.includes("/jobs")), false, "its jobs are not even read");
+  assert.match(waiting.log, /list is empty[\s\S]*still in progress/);
+  assert.equal(look({ list: [runs()], direct: [runs(busy), runs(run(2, live))] }).base, live, "accepted once it has finished");
+  assert.equal(look({ list: [runs(run(1, older))], direct: [runs(busy)] }).base, older, "an older verified publication still serves");
+
+  const noBytes = look({ list: [runs()], direct: [runs(run(2, live))], job: [jobs("skipped")] });
+  assert.equal(noBytes.base, "", "a successful run without the byte step is refused");
+  assert.match(noBytes.log, /has no passed byte step/);
+  // The live job is the last of ~83, so the small pages are walked to the end.
+  const filler = { json: { jobs: Array.from({ length: 20 }, (_, i) => ({ name: `job ${i}`, conclusion: "success" })) } };
+  const paged = look({ list: [runs(run(2, live))], job: [filler, filler, jobs("success")] });
+  assert.equal(paged.base, live);
+  const pages = paged.reads.filter((r) => r.includes("/jobs")).map((r) => new URLSearchParams(r.split("?")[1]));
+  assert.deepEqual(pages.map((q) => q.get("page")), ["1", "2", "3"]);
+  assert.ok(pages.every((q) => Number(q.get("per_page")) <= 30), "a 100-job page of a full train is a 502 at GitHub's 10 s limit");
+  const failed = look({ list: [runs()], direct: [runs(run(2, live, { conclusion: "failure" }))] });
+  assert.equal(failed.base, "");
+  assert.deepEqual(failed.slept, [], "a finished red run is final: no wait");
+  assert.match(look({ list: [runs()] }).log, /the live commit's run is missing/);
 });
 
 test("one CI run per branch head: push and pull_request share a group, manual runs keep their own", () => {
