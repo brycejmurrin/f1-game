@@ -11,16 +11,15 @@
 //                                             [--task <id>] [--pr <n>] [--evidence <url>] [--why <text>]
 //   Every command takes --remote <name|path> (default origin).
 //
-// NOTHING CALLS THIS YET: the launcher adopts it in the next step of #14153. Do not run `init` on GitHub before then.
+// Initialization belongs to the authorized primary after integration and ruleset verification.
 //
 // THE LEDGER is `ledger.jsonl` on the orphan branch `claude/codex-admission-ledger`: one event per line, one commit per event,
 // state = the fold of the lines. A write is a plain `git push` of a child of the tip that was read. Git refuses a push
 // that is not a fast-forward, so of two writers from one tip one wins; the other reads the new tip and decides again.
 // It uses objects only: the checkout, its index, branches, tags and FETCH_HEAD are never touched. (After a push to a
 // named remote git itself moves refs/remotes/<remote>/claude/codex-admission-ledger.)
-//   * OPEN, before anything calls this: .githooks/pre-push reads that ref's reflog, and refuses a checkout's next push for
-//     12 h once a writer with another git email has written to the ledger. It fails closed (exit 3, nothing written); the
-//     hook needs an exemption for this branch. Never route around it here.
+//   * .githooks/pre-push exempts exactly this ref from the foreign-author window (#15024): another session's ledger commit
+//     is expected there. Its deletion and rewrite guards still apply.
 //   * The `claude/` prefix is deliberate: agent containers may push claude/* only. gpu-census.yml, the one workflow on
 //     claude/** pushes, filters on a file the ledger never holds.
 //   * A missing branch is refused, never read as "no reservations"; only `init` creates it. An unreadable one is an error.
@@ -28,8 +27,8 @@
 //     Absent on a moved tip: it never can land (its parent is not the tip), so the run decides again. Neither, or the
 //     branch is gone: UNKNOWN, exit 3, and `status --txn <id>` answers later.
 //   * A plain push also CREATES a missing ref, so a branch deleted between the read and the push comes back without the
-//     events written in between. The run that recreates it reports UNKNOWN; nothing here can prevent it. OPEN, before
-//     anything calls this: a server-side rule that refuses deletion and history rewrites of this one ref.
+//     events written in between. The run that recreates it reports UNKNOWN; nothing here can prevent it. The server does:
+//     ruleset 30483240 refuses deletion and history rewrites of this one ref, with no bypass actor.
 //
 // STATES: reserved → claimed → creating → parked → bound → delivered → done. Any of them but done may become frozen;
 // only frozen → retired leaves that. A launch holds its slot until it is done (its PR is open) or retired; there is no timer.
@@ -96,10 +95,15 @@ export function fold(text) {
       if (!UUID.test(e.launch) || !Number.isInteger(e.issue)) bad(i, "bad reservation");
       if (launches.has(e.launch)) bad(i, `launch ${e.launch} reserved twice`);
       if (activeLaunch({ launches }, e.issue)) bad(i, `#${e.issue} has two open launches`);
-      launches.set(e.launch, { launch: e.launch, issue: e.issue, state: "reserved", rev: 1, by: e.by, at: e.at });
+      launches.set(e.launch, { launch: e.launch, issue: e.issue, state: "reserved", transport: e.transport, rev: 1, by: e.by, at: e.at });
       return;
     }
     const l = launches.get(e.launch);
+    if (e.type === "observe" && l?.state === "creating" && l.issue === e.issue && !l.task && UUID.test(e.task)) {
+      l.task = e.task;
+      l.rev++;
+      return;
+    }
     if (e.type !== "move" || !l) bad(i, `unknown event ${e.type} for ${e.launch}`);
     if (l.issue !== e.issue || !canMove(l.state, e.to)) bad(i, `illegal move ${l.state} → ${e.to}`);
     Object.assign(l, { state: e.to, rev: l.rev + 1, by: e.by, at: e.at });
@@ -119,7 +123,7 @@ export function decide(ledger, req) {
     if (holder) return no(`#${issue} is held by launch ${holder.launch} (${holder.state})`);
     const used = openLaunches(ledger).length;
     if (used >= req.admit) return no(`no slot: ${used} open reservation${used === 1 ? "" : "s"}, admit ${req.admit}`);
-    return { event: { type: "reserve", issue, launch, admit: req.admit } };
+    return { event: { type: "reserve", issue, launch, admit: req.admit, ...(req.transport && { transport: req.transport }) } };
   }
   const l = ledger.launches.get(launch);
   if (!l) return no(`launch ${launch} was never reserved`);
@@ -137,6 +141,8 @@ export function decide(ledger, req) {
     if (other) return no(`task ${task} belongs to launch ${other.launch}`, true);
   }
   if (req.rev != null && req.rev !== l.rev) return no(`launch ${launch} is at revision ${l.rev}, not ${req.rev}`);
+  if (cmd === "observe") return l.state === "creating" && !l.task && UUID.test(task)
+    ? { event: { type: "observe", issue, launch, task } } : no("unexpected observation", true);
   // A receipt that reaches a frozen launch is evidence for whoever retires it: logged, never applied.
   if (!canMove(l.state, to)) return no(`launch ${launch} is ${l.state}; it cannot become ${to}`, l.state === "frozen" && !!task);
   const event = { type: "move", issue, launch, to };
@@ -225,6 +231,14 @@ export function ledgerRepo({ cwd = ROOT, remote = "origin" } = {}) {
   };
 }
 
+export function snapshot(repo = ledgerRepo()) {
+  const tip = repo.tip();
+  if (!tip) throw new Error("missing admission ledger");
+  const ledger = fold(repo.text(tip));
+  if (repo.tip() !== tip) throw new Error("stale admission ledger");
+  return { tip, ledger };
+}
+
 const subjectOf = (e) => `codex-admission: ${e.type === "move" ? e.to : e.type}${e.issue ? ` #${e.issue} ${e.launch}` : ""}`;
 
 /** Write one request. → { status: "written"|"refused"|"unknown", ledger?, event?, why?, tip? }. `txn` names this run and
@@ -246,6 +260,7 @@ export function transact(repo, req, { txn = randomUUID(), now = () => new Date()
     const ledger = text == null ? null : fold(text);
     const mine = ledger?.txns.get(txn);
     if (mine) return mine.type === "note" ? { status: "refused", why: mine.reason, noted: true, ledger, tip } : { status: "written", event: mine, ledger, tip };
+    if (req.expectedTip && tip !== req.expectedTip) return { status: "refused", why: "ledger changed since admission read" };
     if (sent && tip === parent && ++same >= SAME_TIP_TRIES) return { status: "unknown", why };
     if (sent && tip !== parent) same = 0;
 

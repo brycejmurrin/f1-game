@@ -334,9 +334,10 @@ test("a 0- or 1-point map draws nothing instead of throwing every frame (#12398 
 
 // #13173 m2 (test-audit T2 row 7): every case above counts segments and inks; none read WHERE a car lands.
 // The rig's map is 12 nodes on a circle (one per 100 m of a 1200 m lap, angle i·30°) in a 140 px box, so
-// a car at s sits on node floor(s / 100) at 8 + p·(140 − 16) local px. Breaks that must fail here: the
-// scale written 8 + p·(cssW + 16), or an off-by-one in at()'s node index.
-test("car markers land on the car's own map node, scaled into the box, in lap order", () => {
+// a car at s sits between nodes floor(s / 100) and the next (#15281) at 8 + p·(140 − 16) local px. Breaks
+// that must fail here: the scale written 8 + p·(cssW + 16), an off-by-one in at()'s node index, or a dot
+// that snaps to a node.
+test("car markers land between the car's two map nodes, scaled into the box, in lap order", () => {
   const h = minimap();
   const { G, sb, map } = h;
   G.timeTrial = false;   // no ghost: the markers are the rivals, then the player
@@ -346,23 +347,62 @@ test("car markers land on the car's own map node, scaled into the box, in lap or
   G.cars.push(...rivals);
   G.player.s = 430;
   map.draw();
-  const node = (s) => G.track.map[((Math.floor(s / 100) % 12) + 12) % 12];
-  const px = (p) => [8 + p[0] * 124, 8 + p[1] * 124];
+  const node = (i) => G.track.map[((i % 12) + 12) % 12];
+  const px = (s) => {
+    const i = Math.floor(s / 100), k = s / 100 - i;
+    return [0, 1].map((c) => 8 + ((1 - k) * node(i)[c] + k * node(i + 1)[c]) * 124);
+  };
+  const near = (m, [x, y], why) => assert.ok(Math.hypot(m.x - x, m.y - y) < 1e-9, `${why}: ${m.x}, ${m.y} not ${x}, ${y}`);
   assert.equal(marks.length, rivals.length + 1, "one marker per rival, then the player");
   rivals.forEach((c, i) => {
-    assert.deepEqual([marks[i].x, marks[i].y], px(node(c.s)), `rival at s=${c.s}`);
+    near(marks[i], px(c.s), `rival at s=${c.s}`);
     assert.equal(marks[i].r, 2);
   });
   const me = marks.at(-1);
-  assert.deepEqual([me.x, me.y], px(node(430)), "the player's disc on its node");
+  near(me, px(430), "the player's disc");
   assert.deepEqual([me.r, me.featured], [4, true]);
   for (const m of marks) assert.ok(m.x >= 8 && m.x <= 132 && m.y >= 8 && m.y <= 132, `inside the box: ${m.x}, ${m.y}`);
-  // Lap order: the angle around the circle's centre grows with s (nodes 0, 2, 6, 11 for the first four).
+  // Lap order: the angle around the circle's centre grows with s.
   const ang = (m) => (Math.atan2(m.y - 70, m.x - 70) + 2 * Math.PI) % (2 * Math.PI);
   const lap = marks.slice(0, 4).map(ang);
   for (let i = 1; i < lap.length; i++) assert.ok(lap[i] > lap[i - 1], `marker ${i} is further round the lap`);
-  assert.deepEqual([marks[4].x, marks[4].y], [marks[1].x, marks[1].y], "a lap on draws at the same place");
-  assert.deepEqual([marks[5].x, marks[5].y], [marks[3].x, marks[3].y], "a negative s wraps to the lap's last node");
+  near(marks[4], [marks[1].x, marks[1].y], "a lap on draws at the same place");
+  near(marks[5], [marks[3].x, marks[3].y], "a negative s wraps to the end of the lap");
+});
+
+test("a car halfway between two map points draws halfway between them, across the line too (#15281)", () => {
+  const h = minimap(), { G, sb, map } = h;
+  G.timeTrial = false;
+  const marks = [];
+  sb.TrackMaps = { ...sb.TrackMaps, drawCarMarker: (g, x, y) => marks.push([x, y]) };
+  const mid = (i, j) => [0, 1].map((c) => 8 + (G.track.map[i][c] + G.track.map[j][c]) / 2 * 124);
+  const near = (m, want, why) => assert.ok(Math.hypot(m[0] - want[0], m[1] - want[1]) < 1e-9, `${why}: ${m} not ${want}`);
+  G.cars.push({ s: 350 }, { s: 1150 }, { s: -50 }, { s: NaN }, { s: Infinity });
+  G.player.s = 650;
+  map.draw();
+  assert.equal(marks.length, 4, "a non-finite s draws no dot; every other car still draws");
+  near(marks[0], mid(3, 4), "mid-lap");
+  near(marks[1], mid(11, 0), "last point to first");
+  near(marks[2], mid(11, 0), "just behind the line");
+  near(marks[3], mid(6, 7), "the player, not a rival's leftover scratch");
+  G.timeTrial = true; h.ghost.s = 250; h.targetLog.length = 0;
+  map.draw();
+  near(h.targetLog.find((e) => e[0] === "arc").slice(1, 3), mid(2, 3), "the ghost dot");
+});
+
+test("the pit approach arc starts at the player's dot, not the map point behind it (#15281)", () => {
+  const h = minimap(), { G, sb, map, targetLog } = h;
+  G.timeTrial = false;
+  G.track.pit = { sA: 960, sIn: 1030, sB: 200, entryRoadM: 70 };
+  G.pits = { worthStopping: () => true, toEntry: (car) => 1030 - car.s, cueM: 550 };
+  let dot = null;
+  sb.TrackMaps = { ...sb.TrackMaps, drawCarMarker: (g, x, y) => { dot = [x, y]; } };
+  G.player.s = 750;
+  map.draw();
+  const px = (p) => [8 + p[0] * 124, 8 + p[1] * 124], [a, b] = [px(G.track.map[7]), px(G.track.map[8])];
+  assert.ok(Math.hypot(dot[0] - (a[0] + b[0]) / 2, dot[1] - (a[1] + b[1]) / 2) < 1e-9, "the dot is between nodes 7 and 8");
+  const run = targetLog.filter(([kind]) => kind === "moveTo" || kind === "lineTo").map((e) => e.slice(1));
+  assert.deepEqual(run.slice(0, 2), [dot, b], "from the dot straight on to node 8, never back to node 7");
 });
 
 // #13926 member 2: no empty framed box before the first blit (archive#76 hud bryce/landscape).
