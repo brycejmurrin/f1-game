@@ -148,6 +148,9 @@ const RaceControl = (function () {
   // count is stamped on the CARS, because endRace resets race control before
   // shortRun's readers run. A lap is green when it began and ended at the same
   // seq with no flag out; a lap begun neutralised never is (_glSeq -1).
+  // Only a race that never saw the flag is judged on it: one that reaches the
+  // chequered flag pays full points by design, however few laps were green
+  // (Bryce, 2026-12-29, #15212); shortRun returns null for it.
   let neutralNow = false, neutralSeq = 0;
   function noteLevel(level) {
     const n = isNeutral(level);
@@ -955,7 +958,8 @@ const RaceControl = (function () {
     // of a race and enabled once the leader has crossed the Detection Line for
     // the first time after it (b); disabled while the SAFETY CAR is deployed and
     // enabled after all cars have crossed the Control Line once it has entered
-    // the pit entry (c). A local yellow or a VSC does not take it away. THE
+    // the pit entry (c). A local yellow or a VSC does not take it away
+    // (game.js holds the CAR's use of it under a VSC, as BOOST is held). THE
     // GAME'S SIMPLIFICATION: the timing line stands in for both lines — the
     // start enables it once the leader is past lap 1, and both holds (a red
     // flag's resumption and the safety car) end at the leader's next crossing

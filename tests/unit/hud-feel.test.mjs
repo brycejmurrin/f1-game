@@ -287,6 +287,22 @@ test("the pit limiter holds an Overtake grant until the driver leaves the exit r
   assert.equal(els.btnOT.getAttribute("aria-disabled"), "false");
 });
 
+test("a VSC holds a granted Overtake: the chip and the button say held, and why (#15212)", () => {
+  const { els, player, G, tick } = boot();
+  let level = 2;
+  G.cautionLevel = () => level; G.cautionInfo = () => ({ level });
+  player.lap = 3; tick();
+  assert.equal(els.ot.textContent, "OT · CLOSE IN", "nothing granted: earning stays open under a VSC");
+  player.otE = 0.125; tick();
+  assert.equal(els.ot.className, "ot-off");
+  assert.equal(els.ot.textContent, "OT HELD · VSC");
+  assert.equal(els.ot.getAttribute("aria-label"), "Overtake unavailable under caution");
+  assert.equal(els.btnOT.getAttribute("aria-disabled"), "true");
+  assert.equal(els.btnOT.getAttribute("data-state"), "vsc");
+  level = 0; player.otArmed = true; tick();
+  assert.equal(els.ot.textContent, "OT READY 0.50 MJ");
+});
+
 test("a latched BOOST that cannot deploy (box, limiter, caution) is marked held, not lit (#5783 K3)", () => {
   // game.js ersHeld blocks deploy in the box, at the lane limiter and under a caution cap (level >= 2) while
   // the touch toggle stays ON; the button painted the plain lit .on and deploy resumed later with no cue.
