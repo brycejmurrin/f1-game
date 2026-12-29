@@ -503,7 +503,8 @@ test("a rider's source path selects the row that runs the rider (2026-10-15)", (
 
 // ---- #5241 G3 / G4: the 20 merged PRs before e808230 (tests/data/gate-sample-2026-11-09.json) ----
 import { select } from "../../tools/ci/select-specs.mjs";
-import { plan as nodePlan } from "../../tools/ci/node-plan.mjs";
+import { plan as nodePlan, SCOPED } from "../../tools/ci/node-plan.mjs";
+import { guardsRanFiles } from "../../tools/ci/tooling-fast-select.mjs";
 import { twinHosts, droppedTwins } from "../../tools/ci/pick-unit-slices.mjs";
 const SAMPLE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/gate-sample-2026-11-09.json"), "utf8"));
 
@@ -600,6 +601,49 @@ test("F4 of #3117: the slow guests run on exactly one row whenever slow is sched
       { slow: ["RAN test:mcp", "RAN test:service-worker"] },
     ]);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// #15407: a tool-only diff ran `guards` alone, so the VM and slow tests importing the tool first ran in the nightly.
+// Importers that live only in ci.yml's sweeps jobs, which this node matrix does not schedule.
+const SWEEPS_ONLY = { "tests/unit/parts-visual-distinctness.test.mjs": "test:sweeps-parts", "tests/unit/lod-census.test.mjs": "test:sweeps" };
+
+test("#15407: every test importing a check/car/perf/shot tool runs when that tool alone changes", () => {
+  const groups = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups;
+  const byTool = new Map();
+  for (const name of fs.readdirSync(path.join(ROOT, "tests/unit")).filter((f) => /\.test\.(mjs|cjs|js)$/.test(f))) {
+    const src = fs.readFileSync(path.join(ROOT, "tests/unit", name), "utf8");
+    for (const [, tool] of src.matchAll(/(?:from\s*|import\s*\(?\s*|require\(\s*)["']\.\.\/\.\.\/(tools\/(?:check|car|perf|shot)\/[^"']+)["']/g)) {
+      byTool.set(tool, (byTool.get(tool) || new Set()).add(`tests/unit/${name}`));
+    }
+  }
+  assert.ok(byTool.size > 50, `the walk found ${byTool.size} tools`);
+  const holes = [], sweeps = new Set();
+  for (const [tool, tests] of byTool) {
+    const p = nodePlan([tool], "", undefined, { event: "pull_request" });
+    const { slices } = pick([tool], { planRun: p.all ? [] : p.run });
+    const ran = new Set(guardsRanFiles([tool], "pull_request").files);
+    for (const t of tests) {
+      if (ran.has(t)) continue;
+      if (SWEEPS_ONLY[t]) { assert.ok(groups[SWEEPS_ONLY[t]].files.includes(t), t); sweeps.add(t); continue; }
+      // Both halves: a runner on the matrix whose arm holds the script, and a plan that does not skip the script.
+      const runs = [...slices.keys()].some((s) => SLICE_SCRIPTS[s].some((sc) => groups[sc]?.files?.includes(t)
+        && (!(sc in SCOPED) || p.run.includes(sc))));
+      if (!runs) holes.push(`${tool} → ${t}`);
+    }
+  }
+  assert.deepEqual(holes, []);
+  assert.deepEqual([...sweeps].sort(), Object.keys(SWEEPS_ONLY).sort(), "a SWEEPS_ONLY row no import needs is stale");
+});
+
+test("#15407: a changed tool spins only the slices that own its importing tests", () => {
+  const at = (tool) => {
+    const p = nodePlan([tool]);
+    // pick() reaches the slice from its own list, not only through node-plan's `run`.
+    return { run: p.run, slices: [...pick([tool], { planRun: [] }).slices.keys()].sort() };
+  };
+  assert.deepEqual(at("tools/check/player-dyn.mjs"), { run: ["test:game-vm-b1"], slices: ["guards", "vm-b1"] });
+  assert.deepEqual(at("tools/perf/vm-alloc-census.mjs"), { run: ["test:game-vm-b3"], slices: ["guards", "vm-b3"] });
+  assert.deepEqual(at("tools/check/ratchets.mjs"), { run: [], slices: ["guards"] });
 });
 
 // Hunt #7147 findings 2 and 3.

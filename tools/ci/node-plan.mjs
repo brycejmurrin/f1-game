@@ -36,7 +36,7 @@ import { pick, stripSpecOwner, jsDiffs, commentOnlyGroups, COMMENT_ONLY_REASON }
 import { TRACKED, circuitsOf, circuitsTouched, dropBootFallback, specsOf } from "./select-specs.mjs";
 import { ADAPTED, ADAPTED_PAGE_GROUPS, ADAPTED_RUNNER, adaptedPageGroupFor } from "./twinned-specs.mjs";
 import { changedPaths } from "../lib/changed-files.mjs";
-import { droppedTwins, twinHosts } from "./pick-unit-slices.mjs";
+import { changedToolTests, droppedTwins, twinHosts } from "./pick-unit-slices.mjs";
 import { loadGroups } from "../gen/gen-test-groups.mjs";
 // The floor's data lives in lib/node-floor.mjs (#7935 m6); importing tooling-fast.mjs here made an import cycle.
 import { ALWAYS_ON_TOPICAL, TOOLING_FAST_FILES, isPlanNeutralData } from "./lib/node-floor.mjs";
@@ -259,6 +259,14 @@ export function plan(changed, ref = "", scripts = pkgScripts(), opts = {}) {
     if (circuits.length && !scriptBuilds(script, circuits)) { skip.push(script); why[script] = `no file builds ${circuits.join(",")}`; continue; }
     run.push(script);
   }
+  // A changed tool's importing tests (#15407): pick-tests routes most tools to tooling-fast alone, so the script hosting
+  // such a test is run here; pick() spins its runner from the same list. The whole script runs, so it is not `forced`.
+  const toolTests = {};
+  for (const t of changedToolTests(substantive)) for (const script of t.scripts) {
+    const i = skip.indexOf(script);
+    if (i >= 0) { skip.splice(i, 1); delete why[script]; run.push(script); toolTests[script] = []; }
+    if (toolTests[script] && !toolTests[script].includes(t.test)) toolTests[script].push(t.test);
+  }
   // THE BROWSER PLAN DROPPED A SPEC AS "ITS VM TWIN RUNS ON THE NODE GATE": this is that gate, so the script hosting
   // the twin runs (#5241 G3; pick-unit-slices twinHosts spins its runner). The group rules above disagree with the
   // browser plan on purpose (dropBootFallback: a plain js/ edit should not pay the whole vm-page partition for
@@ -285,7 +293,7 @@ export function plan(changed, ref = "", scripts = pkgScripts(), opts = {}) {
   }
   const filtered = Object.keys(forced).some((sc) => sc.startsWith("test:vm-page-"));
   const skipTfFiles = topicalTfOverlap();
-  return { reason: "matched", all: false, groups, circuits, run, skip, why, forced,
+  return { reason: "matched", all: false, groups, circuits, run, skip, why, forced, toolTests,
     vmPageOnly: filtered ? vmPageOnly.sort() : [],
     skipTf: true, skipTfFiles };
 }
@@ -324,7 +332,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   else {
     console.log(`plan: ${p.reason}${p.all ? " -> every script runs" : ""}; groups: ${p.groups.join(", ") || "none"}`);
     for (const s of p.run) console.log(`RUN  ${s}${p.circuits.length && s === "test:game-vm-a" ? ` (APEX_CIRCUITS=${p.circuits.join(",")})` : ""}`
-      + (p.forced?.[s] ? ` (only for the VM twin(s) the browser plan dropped: ${p.forced[s].join(", ")})` : ""));
+      + (p.forced?.[s] ? ` (only for the VM twin(s) the browser plan dropped: ${p.forced[s].join(", ")})` : "")
+      + (p.toolTests?.[s] ? ` (for the test(s) importing a changed tool: ${p.toolTests[s].join(", ")})` : ""));
     for (const s of p.skip) console.log(`SKIP ${s}${p.why?.[s] ? ` (${p.why[s]})` : ""}`);
   }
 }
