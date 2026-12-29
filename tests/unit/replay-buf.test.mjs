@@ -125,6 +125,44 @@ test("recorded heading and mesh yaw cross the ±π boundary without facing backw
   }
 });
 
+test("exact 30 Hz ticks keep every frame, and a one-frame cue, through a ring wrap (#15268)", () => {
+  const R = boot(), field = cars(1), api = R.create({ cars: field });
+  let kept = 0;
+  for (let i = 0; i <= R.MAX_FRAMES; i++) {
+    field[0].deploying = i === 123;   // 123 / 30 * 30 < 123
+    if (api.sample(i / R.HZ, field)) kept++;
+  }
+  assert.equal(kept, R.MAX_FRAMES + 1);
+  assert.equal(api.at(123 / R.HZ).cars[0].deploying, true);
+  const w = api.window();
+  assert.equal(w.frames, R.MAX_FRAMES, "ring size unchanged");
+  assert.equal(w.t0, 1 / R.HZ, "only the oldest frame was overwritten");
+  assert.equal(api.sample(NaN, field), false);
+  assert.equal(api.sample(Infinity, field), false);
+  assert.equal(api.sample((R.MAX_FRAMES + 0.5) / R.HZ, field), false, "a half-slot tick stays gated");
+});
+
+test("an accumulated race clock keeps one sample per 30 Hz slot at 30, 60 and 120 Hz (#15268)", () => {
+  // [clock step, steps per tick]: the game sums 1/60 s physics steps, two per frame at 30 fps.
+  for (const [hz, per] of [[30, 1], [60, 2], [60, 1], [120, 1]]) {
+    const R = boot(), field = cars(1), api = R.create({ cars: field });
+    const slots = R.MAX_FRAMES * 2, perSlot = hz / R.HZ / per, picks = [];
+    let t = 0;
+    for (let i = 0; i < slots * perSlot; i++) {
+      if (api.sample(t, field)) picks.push(i);
+      for (let k = 0; k < per; k++) t += 1 / hz;
+    }
+    assert.deepEqual(picks, Array.from({ length: slots }, (_, k) => k * perSlot), `${hz} Hz x${per}`);
+    assert.equal(api.window().frames, R.MAX_FRAMES);
+  }
+});
+
+test("the slot gate absorbs hours of clock drift (#15268)", () => {
+  const R = boot(), field = cars(1), api = R.create({ cars: field });
+  // 7e-6 of a slot under each boundary: the most six hours of summed 1/60 s steps lose.
+  for (let i = 1; i <= 300; i++) assert.equal(api.sample((i - (i % 2 ? 0 : 7e-6)) / R.HZ, field), true, "tick " + i);
+});
+
 test("sample wraps and at() interpolates; restore is bit-exact on captured fields", () => {
   const R = boot();
   const field = cars(4);

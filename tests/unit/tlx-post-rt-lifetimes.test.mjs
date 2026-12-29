@@ -72,7 +72,7 @@ function postRig(opts = {}) {
   const I = new THREE.Matrix4().toArray();
   const frame = { proj: I, invProj: I, invVP: I, viewProj: I, sunDir: [0, 1, 0], sunColor: [1, 1, 1], upVS: [0, 1, 0], eye: [0, 0, 0] };
   const quiet = { bloom: 0, carReflect: 0, reflect: 0, flareMul: 0 };
-  const present = (o = quiet) => { clock.now += 16; post.present(o, frame); };
+  const present = (o = quiet, f = {}) => { clock.now += 16; post.present(o, { ...frame, ...f }); };
   const SHED_FRAMES = Number(/const SHED_FRAMES = (\d+)/.exec(read("js/render/three/tlx-post.js"))[1]);
   const CAP_HOLD_MS = Number(/const CAP_HOLD_MS = (\d+)/.exec(read("js/render/three/tlx-post.js"))[1]);
   return { post, graph: () => graph, draws, clock, present, renderer, SHED_FRAMES, CAP_HOLD_MS };
@@ -116,6 +116,27 @@ test("#13513 m3: the real capture shed drops fxaaCaptureRT the same way after a 
     const soft = r.post.captureTarget(), kept = disposed(soft);
     for (let i = 0; i < 3 * r.SHED_FRAMES; i++) { r.clock.now += r.CAP_HOLD_MS; r.present(); assert.equal(r.post.captureTarget(), soft); }
     assert.equal(kept.hit, false, "a per-frame requester keeps it");
+  } finally { r.post.dispose(); }
+});
+
+test("#15222: garage photo-focus presents, and direct garage frames, shed the capture target", () => {
+  const r = postRig({ fixedTargets: false, vp: null, isMobile: false });
+  try {
+    r.post.resize(320, 180);
+    assert.ok(r.post.photoFocusAvailable(), "the garage depth-focus path is live in this rig");
+    const garage = () => r.present({ photoFocus: 0.5 }, { noEnv: true });
+    const shoot = () => { garage(); const cap = r.post.captureTarget(); assert.equal(cap.texture.name, "TLXPostFXAACapture"); return [cap, disposed(cap)]; };
+    for (const [name, frame] of [["photo focus", garage], ["direct", () => { r.clock.now += 16; r.post.shedCaptures(); }]]) {
+      const [cap, gone] = shoot();
+      for (let i = 0; i < r.SHED_FRAMES + 2; i++) frame();
+      assert.equal(gone.hit, false, `${name}: held inside CAP_HOLD_MS`);
+      assert.equal(r.post.captureTarget(), cap);
+      r.clock.now += r.CAP_HOLD_MS;
+      for (let i = 0; i < r.SHED_FRAMES - 1; i++) frame();
+      assert.equal(gone.hit, false, `${name}: 8 presents, not only the hold`);
+      frame();
+      assert.equal(gone.hit, true, `${name}: disposed after SHED_FRAMES presents past CAP_HOLD_MS`);
+    }
   } finally { r.post.dispose(); }
 });
 

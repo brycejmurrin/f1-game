@@ -201,8 +201,9 @@ const ReplayBuf = (function () {
       if (!Number.isFinite(raceT)) return false;
       if (!data || Math.min(MAX_CARS, cars.length) !== nCars) reset(cars);   // >MAX_CARS must not reset every sample
       discardTimeline(raceT);   // Practice rewind or a mid-race JUMP IN starts a new timeline.
-      // Slot gate (not wall-delta): FP-safe at exact 1/HZ spacing.
-      const slot = Math.floor((+raceT || 0) * HZ);
+      // Slot gate (not wall-delta). Rounding can leave a tick just under its slot (123 / 30 * 30 < 123), so allow
+      // 1e-5 of a slot (0.33 us): above the clock's summed error over 6 h, far below a 120 Hz step (0.25).
+      const slot = Math.floor(raceT * HZ + 1e-5);
       if (slot === lastSlot) return false;
       lastSlot = slot;
       const frame = count < cap ? count : head;

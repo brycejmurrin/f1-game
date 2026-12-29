@@ -107,12 +107,12 @@ function loadGrid(customTeam) {
     "js/career/season-cal.js"]) {
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   }
-  const { Career, Teams } = vm.runInContext("({ Career, Teams })", ctx);
+  const { Career, Teams, DriverRatings } = vm.runInContext("({ Career, Teams, DriverRatings })", ctx);
   const custom = Teams.sanitizeCustom(customTeam || Teams.DEFAULT_CUSTOM);
   const i = Teams.LIST.findIndex((t) => t.id === "custom");
   if (i >= 0) Teams.LIST.splice(i, 1);
   Teams.LIST.push(custom);
-  return { Career, Teams, stored };
+  return { Career, Teams, DriverRatings, stored };
 }
 
 function driverCode(Career, Teams, id) {
@@ -161,7 +161,7 @@ test("#14946 MY TEAM redraws the season goal each winter", () => {
 
 test("#14946 a beatRival goal keeps naming the same driver after a winter swap", () => {
   const { Career, Teams } = loadGrid();
-  Career.start({ flavour: "driver", teamId: "haas", seed: 1, seat: 0 });
+  Career.start({ flavour: "driver", teamId: "haas", seed: 4, seat: 0 });
   Career.engage(true);
   const c = Career.data();
   c.deal.goal = { type: "beatRival", value: "mercedes:1" };
@@ -170,10 +170,43 @@ test("#14946 a beatRival goal keeps naming the same driver after a winter swap",
   winter(Career);
   const after = Career.data();
   assert.ok((after.moves || []).some((m) => m.out === "ANT" || m.code === "ANT"),
-    "seed 1 moves Antonelli in the winter market");
+    "seed 4 moves Antonelli in the winter market");
   assert.notEqual(driverCode(Career, Teams, "mercedes:1"), "ANT",
     "the old seat no longer holds Antonelli");
   assert.equal(after.deal.goal.type, "beatRival");
   assert.equal(driverCode(Career, Teams, after.deal.goal.value), "ANT");
   assert.equal(Career.goalLabel(after.deal.goal).includes("ANT"), true);
+});
+
+// #15210 — before the margin and the top-driver rule, Verstappen left Red Bull in 66 % of first winters.
+test("#15210 over 2,000 first winters no team trades its best driver, and every swap is a clear upgrade", () => {
+  const { Career, Teams, DriverRatings } = loadGrid();
+  const N = 2000;
+  let withSwap = 0;
+  for (let seed = 1; seed <= N; seed++) {
+    Career.start({ flavour: "driver", teamId: "haas", seed, seat: 1, slot: 0 });
+    Career.engage(true);
+    const c = winter(Career);
+    assert.equal(driverCode(Career, Teams, "redbull:0"), "VER", `seed ${seed}: Verstappen stays`);
+    if (!c.moves.length) continue;
+    withSwap++;
+    // Walk the swaps backwards from the grid as it stands, undoing each: every one is checked on the grid it was made on.
+    const grid = {};
+    for (const t of Teams.LIST.filter((x) => Teams.isReal(x))) for (const i of [0, 1]) {
+      const code = driverCode(Career, Teams, `${t.id}:${i}`);
+      grid[`${t.id}:${i}`] = { code, rating: DriverRatings.overall(DriverRatings.get(code, t.tier, c.dev[`${t.id}:${i}`])) };
+    }
+    const seatOf = (teamId, code) => [0, 1].map((i) => `${teamId}:${i}`).find((id) => grid[id].code === code);
+    const mate = (id) => grid[id.replace(/.$/, (i) => 1 - i)];
+    for (const m of c.moves.slice().reverse()) {
+      const to = seatOf(m.to, m.code), from = seatOf(m.from, m.out);
+      const climber = grid[to].rating, dropped = grid[from].rating;
+      assert.ok(climber - dropped >= 2, `seed ${seed}: ${m.code} ${climber} for ${m.out} ${dropped}`);
+      assert.ok(mate(from).rating > climber, `seed ${seed}: ${m.code} was not ${m.from}'s best driver`);
+      assert.ok(mate(to).rating > dropped, `seed ${seed}: ${m.out} was not ${m.to}'s best driver`);
+      [grid[to], grid[from]] = [grid[from], grid[to]];
+    }
+  }
+  const rate = withSwap / N;
+  assert.ok(rate > 0.02 && rate < 0.3, `some first winters still trade a seat, most do not: ${rate}`);
 });

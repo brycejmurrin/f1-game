@@ -120,24 +120,22 @@ var GameAudio = (function () {
   // cost a main-thread call plus a cross-thread timeline insertion per frame —
   // the defect the lfoG/limGain comments below describe at length. The cache
   // lives ON THE NODE so a stopEngine/startEngine pair cannot leave it stale.
-  // A THRESHOLD, NOT AN IDENTITY. `=== target` looks like the same guard and is
-  // not: every caller recomputes the target from continuously varying geometry,
-  // so two frames essentially never produce the identical float and the guard
-  // never hit while anything moved. Measured on a rival holding station beside
-  // you over 60 s at 60 Hz: 3600 setTargetAtTime calls before, 1 after. Each is
-  // a main-thread call plus a locked cross-thread timeline insertion on the
-  // audio render thread. 1e-4 is ~-80 dBFS — inaudible, well under the 0.06-0.12 s
-  // time constants, and the same shape the pitch guards beside it already use
-  // (0.002 on rate, 0.5 Hz on frequency). An EXACT target still passes, so a
-  // hard 0 still mutes exactly.
+  // A THRESHOLD, NOT AN IDENTITY: callers recompute the target from varying geometry, so `=== target` never hit while
+  // anything moved. Measured on a rival holding station for 60 s at 60 Hz: 3600 setTargetAtTime calls before, 1 after.
+  // 1e-4 is ~-80 dBFS: inaudible, well under the 0.06-0.12 s time constants, and the shape the pitch guards use
+  // (0.002 on rate, 0.5 Hz on frequency). An EXACT target still passes, so a hard 0 still mutes exactly.
+  // The options objects are shared (#15228): aim() only reads them during the call, and a literal per update was garbage.
+  const AIM_GAIN = Object.freeze({ key: "_apexAimTgt", abs: 1e-4, gain: true });
+  const AIM_GAIN_REL = { key: "_apexAimTgt", gain: true, relFloor: 0 };
+  const AIM_PARAM = { key: "_apexAimTgt", rel: 0, bare: true };
   function aimGain(node, target, t, tau) {
-    GameAudioSignal.aim(node, target, t, tau, { key: "_apexAimTgt", abs: 1e-4, gain: true });
+    GameAudioSignal.aim(node, target, t, tau, AIM_GAIN);
   }
   // aimGain with a RELATIVE floor for a level that drifts (a rival voice with
   // distance and revs, #5052): 3 % is ~0.26 dB (rivals.js EPS_GAIN). A hard 0
   // still passes exactly.
   function aimGainRel(node, target, t, tau, rel) {
-    GameAudioSignal.aim(node, target, t, tau, { key: "_apexAimTgt", gain: true, relFloor: rel });
+    AIM_GAIN_REL.relFloor = rel; GameAudioSignal.aim(node, target, t, tau, AIM_GAIN_REL);
   }
   // The same guard for a PITCH or CUTOFF param, RELATIVE to the target: setEngine
   // re-aimed eight of these on every call (each a cross-thread timeline
@@ -145,7 +143,7 @@ var GameAudio = (function () {
   // rel 1e-4 is ~0.17 cents on a pitch and 0.01% on a cutoff — far under any
   // audible step — and a param restarts clean (a fresh node carries no cache).
   function aimParam(p, target, t, tau, rel) {
-    GameAudioSignal.aim(p, target, t, tau, { key: "_apexAimTgt", rel: rel, bare: true });
+    AIM_PARAM.rel = rel; GameAudioSignal.aim(p, target, t, tau, AIM_PARAM);
   }
   // Keep pitch/cutoff moving through the mute ramp. After ten time constants
   // its tail is below -86 dB relative; a disabled layer needs no more writes.
@@ -174,7 +172,7 @@ var GameAudio = (function () {
   })();
   let layerIdleTimer = null;
   // One registry. Crowd, ERS and rivals register hooks instead of replacing
-  // GameAudio.startEngine / stopEngine. Idle order stays rivals, crowd, ers, kerb.
+  // GameAudio.startEngine / stopEngine. Idle order stays rivals, crowd, ers, kerb, tunnel.
   // A name replaces its previous hooks. order defaults: rivals 10, crowd 20, ers 30.
   const LAYER_ORDER = { rivals: 10, crowd: 20, ers: 30 };
   const LAYER_KEY = typeof Symbol !== "undefined" && Symbol.for ? Symbol.for("apex.audioLayer") : null;
@@ -221,10 +219,10 @@ var GameAudio = (function () {
     if (name === "rivals") return typeof RivalAudio !== "undefined" ? RivalAudio : null;
     if (name === "crowd") return typeof CrowdAudio !== "undefined" ? CrowdAudio : null;
     if (name === "kerb") return typeof KerbRumble !== "undefined" ? KerbRumble : null;
-    return typeof ErsLayer !== "undefined" ? ErsLayer : null;
+    return name === "ers" && typeof ErsLayer !== "undefined" ? ErsLayer : null;   // tunnel: its idle hook is the only route
   }
   // kerb (#13713): stopEngineGraph detaches it, so its idle() only guards a layer still attached.
-  const IDLE_NAMES = ["rivals", "crowd", "ers", "kerb"];
+  const IDLE_NAMES = ["rivals", "crowd", "ers", "kerb", "tunnel"];
   function idleLayers(on) { for (let i = 0; i < IDLE_NAMES.length; i++) callLayerIdle(IDLE_NAMES[i], layerMod(IDLE_NAMES[i]), on); }
   function adoptAudioLayers() {
     // This IIFE has not assigned `var GameAudio` yet, so audio() is still the stub.

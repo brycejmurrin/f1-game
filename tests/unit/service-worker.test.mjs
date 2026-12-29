@@ -794,6 +794,22 @@ test("an online cache-first miss with a dead network returns an error response",
   assert.equal((await ev.responsePromise).status, 0);
 });
 
+test("a 404 or 500 for a plain asset reaches the page but is never cached (#15229)", async () => {
+  const url = `${ORIGIN}/js/game.js?v=1`;
+  for (const status of [404, 500, 200]) {
+    const harness = createHarness({ fetchImpl: async (request) => requestKey(request).includes("version.json")
+      ? new Response('{"build":321}', { status: 200 })
+      : new Response(`answer ${status}`, { status }) });
+    const ev = harness.fetchEvent(new Request(url));
+    const res = await ev.responsePromise;
+    assert.equal(res.status, status);
+    assert.equal(await res.text(), `answer ${status}`);
+    await Promise.all(ev.lifetimes);
+    const filed = [...harness.stores.values()].some((store) => store.has(url));
+    assert.equal(filed, status === 200, `${status}: only a good answer is filed`);
+  }
+});
+
 test("a cache-bust navigation answered non-ok hops to ./, never the generic cached shell (#6627)", async () => {
   for (const status of [500, 503, 404]) {
     const harness = createHarness({ navigator: { onLine: true }, fetchImpl: async () => new Response("server error", { status }) });
@@ -1071,6 +1087,32 @@ test("install writes SETTLED before it calls skipWaiting, so activation always m
   assert.ok(src.indexOf("await self.skipWaiting()") > src.indexOf("cache.put(INSTALL_SETTLED_URL"),
     "skipWaiting is install's last step");
   assert.equal((src.match(/self\.skipWaiting\(\)/g) || []).length, 1, "and the only one");
+});
+
+// #15229: the test above reads the cache only after skipWaiting, so a SETTLED written before the optional
+// files passed it. An install killed there would count as finished and let the sweep take the last good copy.
+test("SETTLED is absent while an optional file is still downloading, and present once it lands", async () => {
+  const held = deferred(), asked = deferred();
+  const ordinary = installFetch();
+  const harness = createHarness({ fetchImpl: async (request, init) => {
+    if (requestKey(request) === `${ORIGIN}/assets/icon.png`) { asked.resolve(); await held.promise; }
+    return ordinary(request, init);
+  } });
+  const has = (path) => harness.stores.get("apex26-321").has(`${ORIGIN}/${path}`);
+  const install = harness.lifecycleEvent("install");
+  await Promise.race([asked.promise, install.done().then(() => assert.fail("the install never asked for the held file"))]);
+  await settle();
+  assert.equal(has("__apex_install_complete__"), true, "the required files are in");
+  assert.ok([...harness.stores.get("apex26-321").keys()].some((k) => k.includes("/js/render/three/")),
+    "the install-critical pool lands before the background pool that holds this file");
+  assert.equal(has("__apex_install_settled__"), false, "an install with a file still pending is not finished");
+  assert.equal(harness.skipped, 0);
+
+  held.resolve();
+  await install.done();
+  assert.equal(has("assets/icon.png"), true);
+  assert.equal(has("__apex_install_settled__"), true);
+  assert.equal(harness.skipped, 1);
 });
 
 test("activation removes prior caches after a settled successful install", async () => {
@@ -1526,19 +1568,28 @@ test("no fetch-path sweep between the essential marker and the optional pool (SE
   assert.deepEqual(harness.deleted, [], "an old active worker must not delete its own cache while the new install is still seeding lazy assets");
 });
 
+// #15229: every generation holds its own shell, so the answer names the one the launch opened.
+async function offlineLaunchShell(generations) {
+  const h = createHarness({ fetchImpl: generationFetch({ offline: true }) });
+  for (const [build, marker] of generations) {
+    h.stores.set(`apex26-${build}`, new Map([
+      [`${ORIGIN}/index.html`, new Response(`shell ${build}`)],
+      ...(marker ? [[`${ORIGIN}/__apex_install_${marker}__`, new Response(marker)]] : []),
+    ]));
+  }
+  const nav = h.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/` });
+  const text = await (await nav.responsePromise).text();
+  await Promise.all(nav.lifetimes);
+  return text;
+}
+
 test("offline, a FINISHED install outranks a newer half-written generation", async () => {
-  const src = await readFile(new URL("../../sw.js", import.meta.url), "utf8");
-  const fn = src.match(/async function computeCacheOrder\(current\) \{[\s\S]*?\n\}/)[0];
-  assert.match(fn, /INSTALL_SETTLED_URL/);
-  assert.match(fn, /\(done\.get\(b\) - done\.get\(a\)\) \|\| \(rank\(b\) - rank\(a\)\)/, "completeness first, then current/newest");
-  // The install-critical pool downloads first, the BACKGROUND pool (scenery /
-  // WGX / data / net) second, SETTLED after both, skipWaiting last — the flag is
-  // only read once install settles (w3c.github.io/ServiceWorker), so an earlier
-  // call bought nothing. See "install writes SETTLED before it calls skipWaiting".
-  assert.ok(src.indexOf("await self.skipWaiting()") > src.indexOf("cache.put(INSTALL_SETTLED_URL"),
-    "skipWaiting after SETTLED");
-  assert.match(src, /isInstallCriticalOptional/, "chosen backend (TLX+three) is the install-critical optional set");
-  assert.match(src, /isBackgroundOptional/, "scenery / WGX / data / net download after it");
+  assert.equal(await offlineLaunchShell([[320, "settled"], [322, null]]), "shell 320");
+});
+
+test("offline, a COMPLETE generation ranks below a SETTLED one and above one with no marker", async () => {
+  assert.equal(await offlineLaunchShell([[320, "settled"], [322, "complete"]]), "shell 320");
+  assert.equal(await offlineLaunchShell([[320, "complete"], [322, null]]), "shell 320");
 });
 
 test("no fetch-path sweep while the current generation is incomplete", async () => {
@@ -1769,6 +1820,34 @@ test("offline, the pack falls back to the cached copy; with no copy it errors cl
   assert.equal(await (await ev.responsePromise).text(), '{"old":true}');
   const miss = h.fetchEvent(new Request(`${ORIGIN}/assets/pack/never-cached.png`));
   assert.equal((await miss.responsePromise).status, 0, "Response.error(), not a hang");
+});
+
+// #15229: the good copy sits in THIS build's cache, where a stored error page would replace it.
+function packErrorHarness() {
+  const url = `${ORIGIN}/assets/pack/manifest.json`;
+  const h = packHarness({ net: async () => new Response("unavailable", { status: 503 }) });
+  h.stores.set("apex26-321", new Map([
+    [url, new Response('{"good":true}', { status: 200 })],
+    [`${ORIGIN}/__apex_install_settled__`, new Response("settled")],
+  ]));
+  return { h, url, ev: h.fetchEvent(new Request(url)) };
+}
+
+test("a 503 for the pack manifest is answered from the good cached copy (#15229)", async () => {
+  const { ev } = packErrorHarness();
+  const res = await ev.responsePromise;
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), '{"good":true}');
+  await Promise.all(ev.lifetimes);
+});
+
+test("a 503 for the pack manifest leaves the good cached copy in place (#15229)", async () => {
+  const { h, url, ev } = packErrorHarness();
+  await ev.responsePromise;
+  await Promise.all(ev.lifetimes);
+  const kept = h.stores.get("apex26-321").get(url);
+  assert.equal(kept.status, 200);
+  assert.equal(await kept.clone().text(), '{"good":true}');
 });
 
 test("a slow pack fetch loses the race to a cached copy, and its late answer is still cached", async () => {

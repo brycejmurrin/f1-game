@@ -1221,6 +1221,14 @@ test("all-DNF fallback leaves flagged and no-flag running references unchanged",
   assert.deepEqual({ ...RC.shortRun([runner, fartherRetiree], 20) }, { laps: 5, of: 20 }, "live reference remains authoritative until everyone retires");
 });
 
+test("a race that reached the flag is complete however few laps were green: full points by design (#15212)", () => {
+  const RC = load(null);
+  const field = [{ lap: 4, prog: 4000, finished: true, greenLaps: 0 }, { lap: 3, prog: 3900, greenLaps: 0 }];
+  assert.equal(RC.shortRun(field, 3), null, "flagged behind the safety car: SeasonCal.payTable pays the full table on null");
+  field[0].finished = false;
+  assert.deepEqual({ ...RC.shortRun(field, 3) }, { laps: 3, greenLaps: 0, of: 3 }, "the same race cut short is judged on its green laps");
+});
+
 test("replay flag snapshots bypass live hazards and red restarts, and normal apply/reset release ownership", () => {
   let queries = 0;
   const RC = load({ active: () => true, hazards: () => { queries++; return hazards(20, 20); } });

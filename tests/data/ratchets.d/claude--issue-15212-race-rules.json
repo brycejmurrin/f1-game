@@ -1,0 +1,15 @@
+{
+  "files": {
+    "js/game.js": {
+      "codeLines": 2,
+      "lines": 6
+    },
+    "js/ui/hud.js": {
+      "codeLines": 3,
+      "lines": 4
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 377
+  }
+}

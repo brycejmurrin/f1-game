@@ -31,17 +31,11 @@
  *   chain returns) — the GLX ordering where the godray pass consumes the
  *   armed state that present() then retires.
  *
- * SCENE MSAA (2026-10-01; was a documented deviation): the scene target takes
- *   ctx.sceneSamples (desktop WebGL2: 2, or 4 on ULTRA, as GLX; 0 elsewhere — tlx.js
- *   decides). r186's WebGL backend resolves the colour attachments AND the
- *   depth texture by blitFramebuffer when resolveDepthBuffer is set, so the
- *   SSAO/SSR/godray blocks read a resolved depth. The old note ("three's MSAA
- *   resolve doesn't expose the resolved DEPTH") described r184. Phones and
- *   the native-WebGPU path keep the single-sample recipe (FXAA carries the
- *   AA): core WebGPU cannot resolve a depth attachment. The ssrTag attachment
- *   is resolved too, so a tag averages across an edge (accepted). Scene
- *   depth/tag: depthEnd() invalidates (WebGL2) or discardHint (WebGPU patch 17)
- *   when no post reader needs them; three's MSAA resolve path also invalidates.
+ * SCENE MSAA: the scene target takes ctx.sceneSamples (tlx.js decides; desktop WebGL2: 2, or 4 on ULTRA, as GLX;
+ *   0 elsewhere). three's WebGL backend resolves colour AND depth (resolveDepthBuffer), so SSAO/SSR/godray read a
+ *   resolved depth. Phones and WebGPU stay single-sample (FXAA carries the AA): core WebGPU cannot resolve depth.
+ *   The ssrTag resolves too, so a tag averages across an edge (accepted). Scene depth/tag: depthEnd() invalidates
+ *   (WebGL2) or discardHint (WebGPU patch 17) when no post reader needs them; three's MSAA resolve also invalidates.
  *   Post ping-pong colour targets clear on every overwrite (runPass autoClear),
  *   so a tile GPU never reloads their prior contents — see
  *   docs/notes/TLX-FB-INVALIDATE-AUDIT-2026-10-28.md (#2649).
@@ -1134,6 +1128,13 @@
       return fxaaCaptureRT;
     }
 
+    // Capture RTs: a one-off screenshot must not pin a full-size RGBA8 target. Once a present, after holdFlush. The
+    // soft present asks every frame (cap8 resets the count), so it keeps cap8RT.
+    function shedCaptures() {
+      if (cap8RT) { cap8Idle++; if (capShed(cap8Idle, cap8T)) { dropRT(cap8RT); cap8RT = null; cap8Idle = 0; } }
+      if (fxaaCaptureRT) { fxaaCapIdle++; if (capShed(fxaaCapIdle, fxaaCapT)) { dropRT(fxaaCaptureRT); fxaaCaptureRT = null; fxaaCapIdle = 0; } }
+    }
+
     // Output logical size of a pass (phys mode; the shaders' VP.uv reads it).
     function vset(pass, w, h) { if (phys && pass && pass.V) pass.V.set(w, h); }
     // ONE scratch pair, read at once by every caller (up to once a present on a
@@ -1204,6 +1205,7 @@
         _last.fxaa = true;
         _lastPresentRT = ldrRT; // replay the same resolve in captureTarget()
         holdFlush(false);
+        shedCaptures();
         return;
       }
 
@@ -1688,10 +1690,7 @@
         // TAA history: held while the TAA presents; a spell of spatial upscale, photo sampling or viz frees it.
         if (AA) aaIdle = shedIdle(!!_last.taa, aaIdle, AA.release);
         mirGradeIdle = _mirGradeRT ? shedIdle(_mirGraded, mirGradeIdle, releaseMirGrade) : 0; _mirGraded = false;
-        // Capture RTs: a one-off screenshot must not pin a full-size RGBA8 target. The soft present asks
-        // every frame (cap8 resets the count), so it keeps cap8RT.
-        if (cap8RT) { cap8Idle++; if (capShed(cap8Idle, cap8T)) { dropRT(cap8RT); cap8RT = null; cap8Idle = 0; } }
-        if (fxaaCaptureRT) { fxaaCapIdle++; if (capShed(fxaaCapIdle, fxaaCapT)) { dropRT(fxaaCaptureRT); fxaaCaptureRT = null; fxaaCapIdle = 0; } }
+        shedCaptures();
       }
       } finally {
         try { holdFlush(false); } catch (_) { /* a throw mid-chain: tlx.js's catch owns the fallback */ }
@@ -1880,6 +1879,7 @@
       // Soft-present target, or the latest offscreen intermediate when rendering to the canvas.
       // captureTarget replays direct-to-canvas presentation on demand.
       captureTarget,
+      shedCaptures,   // tlx.js: a frame drawn straight to the canvas (garage, menu) never reaches present()
       presentedTarget: () => (viz ? _vizDest : cap8(_lastPresentRT || ldrRT)),
       // TRAA: this frame's NDC jitter for the main camera (tlx.js begin), or null while the TAA would not run.
       taaJitter: (w, h) => (taaLive() ? AA.jitter(w, h) : null),
