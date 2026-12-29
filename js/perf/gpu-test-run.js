@@ -13,6 +13,7 @@
                    BOOST_WINDOW_MS. Set directly, not tapped, so a stall here is the render side; none here
                    with a stall on a real tap points at the touch / audio-unlock path instead.
      mirrorOff     HUD > MIRROR OFF at the player's scale: what the mirror pass costs here
+                   (mirrorMs: null unless the default phase drew the mirror and this one did not)
      again         the default once more: drift (heat, throttling) between the first and last phase
 
    Each phase settles SETTLE_MS, then measures MEASURE_MS: rAF interval p50/p95/p99, the GPU timer when the
@@ -94,6 +95,23 @@ const GpuTestRun = (function () {
     try { if (mp) mp.setMode(ph.mirror || saved.mirror); } catch (_) { /* mirror absent */ }
   }
 
+  // What the mirror DID in a measure window, not the mode asked for: AUTO can decide not to draw, and a saved
+  // OFF never does (#15256). drawing() is read every frame; state() allocates, so its draw count only at the edges.
+  function mirrorSeen(r, last) {
+    try {
+      const mp = MirrorPass.instance(), m = r.mirror;
+      if (mp.drawing()) m.on++; else m.off++;
+      if (m.from === null) m.from = mp.state().drawn;
+      if (last) m.draws = mp.state().drawn - m.from;
+    } catch (_) { r.mirror.off = r.mirror.on = 0; r.mirror.draws = null; }
+  }
+  // true: up on every frame, with fresh draws; false: never up, no draw; null: mixed or unknown.
+  function mirrorDrew(m) {
+    if (m.draws === null || !(m.on + m.off)) return null;
+    return m.draws > 0 && !m.off ? true : m.draws === 0 && !m.on ? false : null;
+  }
+  const newMirror = () => ({ on: 0, off: 0, from: null, draws: null });
+
   function gpuObservation(B, at) {
     try {
       const timer = B && B.gpuTimer ? B.gpuTimer() : null;
@@ -122,6 +140,7 @@ const GpuTestRun = (function () {
     const ph = PHASES[r.i], age = now - r.phaseAt;
     if (r.prev && age >= SETTLE_MS) {
       r.deltas.push(ts - r.prev);
+      mirrorSeen(r, age >= SETTLE_MS + MEASURE_MS);
       const B = backend();
       const sample = gpuObservation(B, now);
       r.gpuState = sample.state === "resolved" ? "no fresh sample" : sample.state;
@@ -149,7 +168,7 @@ const GpuTestRun = (function () {
     if (age >= SETTLE_MS + MEASURE_MS) {
       const B = backend();
       const row = Object.assign({ id: ph.id, scale: r2(B && B.getRenderScale ? B.getRenderScale() : null),
-        mirror: ph.mirror || r.saved.mirror, tier: (() => { try { return PerfGov.tier(); } catch (_) { return null; } })(),
+        mirror: ph.mirror || r.saved.mirror, mirrorDrew: mirrorDrew(r.mirror), tier: (() => { try { return PerfGov.tier(); } catch (_) { return null; } })(),
         gpuSampling: { state: r.gpu.length ? "fresh" : r.gpuState || "no fresh sample", basis: "resolved-during-window" } },
       phaseStats(r.deltas, r.gpu, { links: r.counts.links - (r.c0 ? r.c0.links : 0), pipes: r.counts.pipes - (r.c0 ? r.c0.pipes : 0) }));
       if (r.boost) {
@@ -157,7 +176,7 @@ const GpuTestRun = (function () {
         r.boost = null; soakBoost(false);
       }
       r.rows.push(row);
-      r.deltas = []; r.gpu = []; r.measuring = false; r.c0 = null;
+      r.deltas = []; r.gpu = []; r.mirror = newMirror(); r.measuring = false; r.c0 = null;
       r.i++;
       if (r.i >= PHASES.length) { finish("complete"); return; }
       r.phaseAt = now; r.prev = 0;
@@ -179,7 +198,7 @@ const GpuTestRun = (function () {
     const result = { schema: "apex26.gpu-test/1", reason, settleMs: SETTLE_MS, measureMs: MEASURE_MS, gpuTimer: r.timer,
       phases: r.rows, fill: fillSlope(sweep),
       mirrorMs: (() => { const a = r.rows.find((x) => x.id === "default"), b = r.rows.find((x) => x.id === "mirrorOff");
-        return a && b && a.p50 != null && b.p50 != null ? r2(a.p50 - b.p50) : null; })(),
+        return a && b && a.mirrorDrew === true && b.mirrorDrew === false && a.p50 != null && b.p50 != null ? r2(a.p50 - b.p50) : null; })(),
       driftMs: (() => { const a = r.rows.find((x) => x.id === "default"), b = r.rows.find((x) => x.id === "again");
         return a && b && a.p50 != null && b.p50 != null ? r2(b.p50 - a.p50) : null; })(),
       firstBoost: (() => { const b = r.rows.find((x) => x.id === "boost"); return b && b.boost ? b.boost : null; })() };
@@ -202,7 +221,7 @@ const GpuTestRun = (function () {
     let timer = null;
     try { timer = B && B.gpuTimer ? B.gpuTimer(true) : null; } catch (_) { timer = null; }
     const counts = { links: 0, pipes: 0 };
-    const run = _run = { raf: 0, i: -1, phaseAt: 0, prev: 0, deltas: [], gpu: [], rows: [], measuring: false, c0: null, saved, counts,
+    const run = _run = { raf: 0, i: -1, phaseAt: 0, prev: 0, deltas: [], gpu: [], mirror: newMirror(), rows: [], measuring: false, c0: null, saved, counts,
       timer: timer ? { supported: !!timer.supported } : { supported: false }, unhook: hookCounts(counts), onDone: opts.onDone || null };
     _last = { state: "starting" };
     log("start " + PHASES.length + " phases");
