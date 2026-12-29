@@ -281,6 +281,24 @@ installed, `monza-wx-grid.zip` bundles those files and the 24 originals for offl
 - Recheck saved shots and rebuild the gallery and ZIP with `node tools/shot/wx-grid.mjs spa --out artifacts/lighting/spa-before --repack`.
   Repacking preserves the original camera settings and requires the report and contact sheet.
 
+### Compare turns and angles
+
+```sh
+node tools/shot/wx-grid.mjs spa --turns 1,5
+node tools/shot/wx-grid.mjs spa --turn 5 --angles=-25,25
+node tools/shot/wx-grid.mjs spa --turns 1,5 --angles 0,30 --plan
+```
+
+Each view gets all 24 combinations. The first command captures 48 shots and puts matching
+conditions side by side in `artifacts/wx-grid/spa-T1_T5/index.html`. Use the **View** and
+**Weather** filters to narrow the comparison. Each view has its own folder with PNGs,
+a contact sheet and measurements. One ZIP includes every view and the gallery.
+
+Angles rotate the camera horizontally at the same position. Zero looks down the track,
+negative values look left and positive values look right. The second command gives
+two angles at Turn 5. The last previews 96 shots across two turns and two angles.
+Reuse the same view flags with `--repack` to rebuild a comparison offline.
+
 ## Live inspection & control
 
 ```js

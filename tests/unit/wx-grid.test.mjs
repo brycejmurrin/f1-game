@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { cli, fixture } from "../helpers/validation-cli.mjs";
 import {
   TODS, WEATHERS, CELL_COUNT, DEFAULT_EYE_H, DEFAULT_FOV, DEFAULT_SEED,
-  gridGallery, cellLayout, sheetSize, luma709, saturation01, luminanceStats,
+  gridGallery, gridViews, yawTarget, cellLayout, sheetSize, luma709, saturation01, luminanceStats,
   lightingRatios, turnFrac, sortCombosMinRebuild, cellMeanL,
 } from "../../tools/shot/lib/wx-grid.mjs";
 
@@ -174,4 +174,47 @@ test("offline repack rejects missing, duplicate and blank frames before publishi
   const result = run();
   assert.equal(result.status, 0, result.stderr);
   assert.ok(fs.existsSync(path.join(dir, "index.html")));
+});
+
+test("turn and angle lists form one 24-shot grid per distinct camera", () => {
+  const pair = JSON.parse(plan("spa", "--turns", "1,5").stdout);
+  assert.equal(pair.cells, 48);
+  assert.deepEqual(pair.views.map(v => v.id), ["T1", "T5"]);
+  assert.ok(pair.views[0].frac < pair.views[1].frac);
+  const both = JSON.parse(plan("spa", "--turns", "1,5", "--angles", "-25,25").stdout);
+  assert.equal(both.cells, 96);
+  assert.deepEqual(both.views.map(v => [v.turn, v.angle]), [[1,-25], [1,25], [5,-25], [5,25]]);
+  assert.equal(new Set(both.views.map(v => v.id)).size, 4);
+  const fraction = JSON.parse(plan("spa", "--frac", "0.33", "--angles=0,20").stdout);
+  assert.deepEqual(fraction.views.map(v => v.frac), [0.33, 0.33]);
+  assert.equal(plan("spa", "--turns", "1,999").status, 2);
+  assert.equal(plan("spa", "--turns", "1,2", "--frac", "0.4").status, 2);
+  for (const args of [["1,1"], ["1,"], ["1", null, "0,0"], ["2", null, "-180,180"], ["2", null, "181"]])
+    assert.throws(() => gridViews(...args));
+});
+
+test("yaw keeps the eye, pitch and target distance fixed on either side of the road", () => {
+  const eye = [5, 4, 3], target = [5, 1, -7];
+  assert.deepEqual(yawTarget(eye, target, 0), target);
+  for (const angle of [-90, -15, 15, 90]) {
+    const [x, y, z] = yawTarget(eye, target, angle);
+    assert.equal(y, 1);
+    assert.equal(Math.sign(x - 5), Math.sign(angle));
+    assert.ok(Math.abs(Math.hypot(x - 5, z - 3) - 10) < 1e-10);
+  }
+  assert.deepEqual(eye, [5, 4, 3]);
+  assert.deepEqual(target, [5, 1, -7]);
+});
+
+test("multi-view gallery pairs matching conditions and keeps every view's data separate", () => {
+  const views = gridViews("1,5", null, "0,20");
+  const entries = views.map(view => ({ id: view.id, report: {
+    ...view, track: "spa", viewport: { width: 320, height: 180 }, backend: "webgl2",
+    seed: 42, eye: 4.25, fov: 60, cells: Object.fromEntries(cellLayout().map(c => [c.key, { meanL: 20 }])),
+  } }));
+  const html = gridGallery(entries[0].report, entries);
+  const images = [...html.matchAll(/src="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(images, cellLayout().flatMap(c => views.map(v => v.id + "/" + c.key + ".png")));
+  const data = [...html.matchAll(/href="([^"]+\.json)"/g)].map(m => m[1]);
+  assert.deepEqual(data, views.map(v => v.id + "/luminance.json"));
 });

@@ -149,21 +149,35 @@ export function sortCombosMinRebuild(cells, preferDark = false) {
 
 // Everything needed to review a grid travels with the PNGs. Relative links
 // also work when the archive is extracted and opened with file://.
-export function gridGallery(report) {
-  const { track, turn, frac, viewport, backend, cells } = report;
-  if (!/^[a-z0-9_]+$/.test(track)) throw Error("Invalid circuit id");
+function viewLabel({ turn, frac, angle }) {
+  const location = turn == null ? (Number(frac) * 100).toFixed(2) + "% lap" : "Turn " + Number(turn);
+  return angle ? location + " · " + (angle > 0 ? "+" : "") + Number(angle) + "°" : location;
+}
+
+export function gridGallery(report, comparisons = null) {
+  const { track, viewport, backend } = report;
+  const entries = comparisons ?? [{ report, id: "" }];
+  if (!/^[a-z0-9_]+$/.test(track) || entries.some(v => !/^[a-zA-Z0-9_.-]*$/.test(v.id) || v.id === "..")) throw Error("Invalid grid id");
   const title = track.replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase());
-  const position = turn == null ? (Number(frac) * 100).toFixed(2) + "% lap" : "Turn " + Number(turn);
+  const position = comparisons ? entries.length + " views" : viewLabel(report);
+  const columns = comparisons && entries.length % 2 === 0 ? 2 : 3;
   const renderer = String(backend).replace(/[^a-zA-Z0-9_-]/g, "");
+  const links = entries.map(({ report: row, id }) => {
+    const prefix = id ? id + "/" : "";
+    return `<nav>${id ? viewLabel(row) : ""}<a href="${prefix}${track}-wx-grid.png">Contact sheet</a><a href="${prefix}luminance.json">Data</a></nav>`;
+  }).join("");
   const groups = TODS.map(tod => {
-    const shots = WEATHERS.map(weather => {
+    const shots = WEATHERS.flatMap(weather => entries.map(({ report: row, id }) => {
       const key = tod + "-" + weather;
-      const label = tod + " · " + weather;
-      return `<a data-weather="${weather}" href="${key}.png"><img alt="${label}" src="${key}.png">
-        <span>${label}<small>L ${cells[key].meanL.toFixed(1)}</small></span></a>`;
-    });
+      const label = tod + " · " + weather + (id ? " · " + viewLabel(row) : "");
+      const src = (id ? id + "/" : "") + key + ".png";
+      return `<a data-weather="${weather}" data-view="${id}" href="${src}"><img alt="${label}" src="${src}">
+        <span>${label}<small>L ${row.cells[key].meanL.toFixed(1)}</small></span></a>`;
+    }));
     return `<section aria-label="${tod}">${shots.join("\n")}</section>`;
   });
+  const picker = comparisons ? `<label>View <select id="view"><option value="">All</option>${entries.map(v =>
+    `<option value="${v.id}">${viewLabel(v.report)}</option>`).join("")}</select></label>` : "";
   return `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title} · ${position} · Lighting</title>
@@ -171,21 +185,51 @@ export function gridGallery(report) {
 *{box-sizing:border-box}body{margin:3vw auto;padding:0 3vw;max-width:1800px;color:#f6f7f9;background:#101215;font:16px system-ui}
 header,nav,span{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 h1{letter-spacing:-.045em;margin:0}p,small{color:#bac2ce}p{font-size:14px}
-section{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;border-top:1px solid #353b43;padding:22px 0}
+section{display:grid;grid-template-columns:repeat(${columns},1fr);gap:14px;border-top:1px solid #353b43;padding:22px 0}
 a,select{color:inherit;background:#242931;border:none;border-radius:6px;text-decoration:none;overflow:hidden}
 nav a,select,span{padding:9px 12px}a:hover,a:focus-visible{background:#e9eff6;color:#0f141a}
 a:hover small,a:focus-visible small{color:inherit}img{width:100%;display:block}span,select{text-transform:capitalize}
 @media(max-width:900px){section{grid-template-columns:repeat(2,1fr)}}@media(max-width:540px){section{grid-template-columns:1fr}}
 </style>
-<header><h1>${title} · ${position}</h1><nav><a href="${track}-wx-grid.png">Contact sheet</a><a href="luminance.json">Data</a></nav></header>
+<header><h1>${title} · ${position}</h1>${links}</header>
 <p>${renderer} · ${Number(viewport.width)} × ${Number(viewport.height)} · Camera ${Number(report.eye)} m · ${Number(report.fov)}° field of view · Seed ${Number(report.seed)}</p>
 <header><p>Open a shot for full size. L is average image brightness from 0 to 255.</p>
-<label>Weather <select><option value="">All</option>${WEATHERS.map(w => '<option>'+w+'</option>').join("")}</select></label></header>
+${picker}<label>Weather <select id="weather"><option value="">All</option>${WEATHERS.map(w => '<option>'+w+'</option>').join("")}</select></label></header>
 ${groups.join("\n")}
 <script>
-document.querySelector("select").onchange = function () {
+const filters = [...document.querySelectorAll("select")];
+function filterShots() {
   for (const shot of document.querySelectorAll("[data-weather]"))
-    shot.hidden = !!this.value && shot.dataset.weather !== this.value;
-};
+    shot.hidden = filters.some(f => f.value && shot.dataset[f.id] !== f.value);
+}
+for (const filter of filters) filter.onchange = filterShots;
+filterShots();
 </script></html>\n`;
+}
+
+// A positive yaw looks right of the road, keeping height, pitch and distance fixed.
+export function yawTarget(eye, target, degrees) {
+  if (!degrees) return target;
+  const a = degrees * Math.PI / 180;
+  const x = target[0] - eye[0], z = target[2] - eye[2];
+  return [eye[0] + x * Math.cos(a) - z * Math.sin(a), target[1],
+    eye[2] + x * Math.sin(a) + z * Math.cos(a)];
+}
+
+export function gridViews(turns, frac, angles = "0") {
+  function list(raw, pattern, valid, name) {
+    const parts = raw.split(",").map(v => v.trim());
+    const numbers = parts.map(Number);
+    if (parts.some((v, i) => !pattern.test(v) || !valid(numbers[i]))) throw Error("Invalid " + name);
+    if (new Set(numbers).size !== numbers.length) throw Error("Duplicate " + name);
+    return numbers;
+  }
+  const positions = frac == null ? list(turns, /^[1-9]\d*$/, Number.isSafeInteger, "turn") : [null];
+  const yaw = list(angles, /^[+-]?\d+(?:\.\d+)?$/, n => Math.abs(n) <= 180, "angle (expected −180 to 180 degrees)");
+  if (yaw.includes(180) && yaw.includes(-180)) throw Error("180 and -180 face the same direction");
+  return positions.flatMap(turn => yaw.map(angle => {
+    const location = turn == null ? "f" + Number(frac) : "T" + turn;
+    return { turn, frac: turn == null ? Number(frac) : null, angle,
+      id: location + (angle ? "-yaw" + angle : "") };
+  }));
 }

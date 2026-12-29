@@ -15,6 +15,7 @@
  * and fog-night / dry-night milky fog. Does NOT change lighting code.
  */
 import fs from "node:fs";
+import vm from "node:vm";
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { createHash } from "node:crypto";
@@ -27,10 +28,11 @@ import sharp from "sharp";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { installProbeInit, gotoGame, mutateCaptureScene, screenshotPresentedCanvas, chromiumArgsForBackend } from "./probe-page.mjs";
+import { applyCaptureProfile } from "./capture-options.mjs";
 import { pixelEvidence } from "./capture-contract.mjs";
 import {
   TODS, WEATHERS, CELL_COUNT, DEFAULT_EYE_H, DEFAULT_FOV, DEFAULT_SEED,
-  gridGallery, cellLayout, sheetSize, luminanceStats, lightingRatios, turnFrac, sortCombosMinRebuild,
+  gridGallery, gridViews, yawTarget, cellLayout, sheetSize, luminanceStats, lightingRatios, turnFrac, sortCombosMinRebuild,
 } from "./lib/wx-grid.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -41,12 +43,14 @@ const argv = process.argv.slice(2);
 exitIfHelp(argv, `wx-grid — 6 weathers × 4 times contact sheet + luminance.json
 
   node tools/shot/wx-grid.mjs monza
+  node tools/shot/wx-grid.mjs spa --turns 1,5 [--angles 0,30]
   node tools/shot/wx-grid.mjs --track monaco [--turn 1 | --frac 0.12]
     [--out artifacts/wx-grid/<track>-T<n>] [--backend auto|webgpu|three|webgl2]
     [--seed 42] [--eye 4.25] [--fov 60] [--viewport 720x405] [--port 0]
     [--prefer-dark] [--plan] [--repack]
 
-Defaults to Turn 1. Open index.html for the gallery. ZIP requires the zip command.
+Each turn × angle captures 24 shots. Angles are degrees relative to the road
+(positive right, negative left, e.g. --angles=-30,0,30). Defaults to Turn 1. Open index.html for the gallery. ZIP requires the zip command.
 --repack verifies and packages an existing grid without launching Chromium.
 
 Defaults: seed ${DEFAULT_SEED}, eye ${DEFAULT_EYE_H} m, FOV ${DEFAULT_FOV}°, backend auto
@@ -54,8 +58,12 @@ Defaults: seed ${DEFAULT_SEED}, eye ${DEFAULT_EYE_H} m, FOV ${DEFAULT_FOV}°, ba
 
 const die = (msg) => { console.error("wx-grid: " + msg); process.exit(2); };
 const options = {};
-for (const name of ["track", "turn", "frac", "out", "backend", "seed", "eye", "fov", "viewport", "port"]) options[name] = { type: "string" };
+for (const name of ["track", "turn", "turns", "angles", "frac", "out", "backend", "seed", "eye", "fov", "viewport", "port"]) options[name] = { type: "string" };
 for (const name of ["plan", "prefer-dark", "repack"]) options[name] = { type: "boolean" };
+// parseArgs treats a negative first yaw as a new option unless joined with "=".
+const angleIndex = argv.indexOf("--angles");
+if (angleIndex >= 0 && /^-\d/.test(argv[angleIndex + 1]))
+  argv.splice(angleIndex, 2, "--angles=" + argv[angleIndex + 1]);
 let parsed;
 try { parsed = parseArgs({ args: argv, allowPositionals: true, options }); }
 catch (err) { die(err.message); }
@@ -65,7 +73,8 @@ const has = (name) => !!values[name];
 if (positionals.length > 1 || (positionals.length && has("track"))) die("provide exactly one circuit");
 const TRACK = (values.track ?? positionals[0] ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
 const FRAC_RAW = arg("frac", null);
-const TURN_RAW = arg("turn", FRAC_RAW == null ? "1" : null);
+if ("turn" in values && "turns" in values) die("choose either --turn or --turns");
+const TURN_RAW = arg("turns", arg("turn", FRAC_RAW == null ? "1" : null));
 const OUT = arg("out", null);
 if (OUT === "") die("--out requires a directory");
 const BACKEND_REQ = arg("backend", "auto");
@@ -81,7 +90,7 @@ const BACKENDS_AUTO = ["webgpu", "three", "webgl2"];
 if (!TRACK) die("--track <id> required");
 if (!CIRCUITS.includes(TRACK)) die(`unknown track "${TRACK}" — ${CIRCUITS.join(", ")}`);
 if (TURN_RAW != null && FRAC_RAW != null) die("choose either --turn or --frac");
-if (TURN_RAW != null && !/^[1-9]\d*$/.test(TURN_RAW)) die("--turn must be a positive integer");
+
 if (FRAC_RAW != null && (!FRAC_RAW.trim() || !(+FRAC_RAW >= 0 && +FRAC_RAW <= 1))) die("--frac must be 0..1");
 if (!(Number.isInteger(SEED) && SEED >= 0 && SEED <= 0xffffffff)) die(`--seed must be uint32 (got ${SEED})`);
 if (!(Number.isFinite(EYE_H) && EYE_H > 0 && EYE_H < 50)) die(`--eye must be metres in (0,50) (got ${EYE_H})`);
@@ -94,10 +103,24 @@ if (BACKEND_REQ !== "auto" && !BACKENDS_AUTO.includes(BACKEND_REQ)) {
   die(`--backend must be auto|${BACKENDS_AUTO.join("|")} (got ${BACKEND_REQ})`);
 }
 
-const outDir = path.resolve(ROOT, OUT || path.join(
-  "artifacts", "wx-grid",
-  TURN_RAW != null ? `${TRACK}-T${TURN_RAW}` : `${TRACK}-f${FRAC_RAW}`,
-));
+let views;
+try {
+  views = gridViews(TURN_RAW, FRAC_RAW, arg("angles", "0"));
+  // Use the circuit's own turn list for --plan too, before committing to a long run.
+  if (FRAC_RAW == null && !has("repack")) {
+    const filename = path.join(ROOT, "js/circuits", TRACK + ".js");
+    const window = {};
+    vm.runInNewContext(fs.readFileSync(filename, "utf8"), { window }, { filename, timeout: 1000 });
+    const turns = window.TrackDefs.find(d => d.id === TRACK)?.turns;
+    for (const view of views) view.frac = turnFrac(turns, view.turn);
+  }
+}
+catch (err) { die(err.message); }
+const multi = views.length > 1;
+const total = views.length * CELL_COUNT;
+const viewNames = views.map(v => v.id).join("_");
+const suffix = viewNames.length <= 180 ? viewNames : views.length + "-views-" + createHash("sha256").update(viewNames).digest("hex").slice(0, 12);
+const outDir = path.resolve(ROOT, OUT || path.join("artifacts", "wx-grid", TRACK + "-" + suffix));
 const relOut = path.relative(ROOT, outDir);
 try { assertOutputDir(outDir, ROOT); } catch (err) { die(err.message); }
 
@@ -108,29 +131,37 @@ if (PLAN) {
   console.log(JSON.stringify({
     track: TRACK, turn: TURN_RAW, frac: FRAC_RAW, seed: SEED, eye: EYE_H, fov: FOV,
     viewport: { width: VW, height: VH }, backend: BACKEND_REQ, out: relOut,
-    cells: CELL_COUNT, tods: TODS, weathers: WEATHERS,
+    views, cells: total, tods: TODS, weathers: WEATHERS,
   }, null, 2));
   process.exit(0);
 }
 
 if (has("repack")) {
-  const source = path.join(outDir, "luminance.json");
-  if (!fs.lstatSync(source).isFile()) die("expected a regular capture report");
-  const report = JSON.parse(fs.readFileSync(source, "utf8"));
-  if (report.track !== TRACK || report.tool !== "wx-grid") die("capture report does not match track");
-  if ((has("turn") && report.turn !== +TURN_RAW) || (has("frac") && report.frac !== +FRAC_RAW)) die("camera position differs from report");
-  try { await packageGrid(report); } catch (err) { die(err.message); }
+  try {
+    const reports = views.map(view => {
+      const dir = multi ? path.join(outDir, view.id) : outDir;
+      assertOutputDir(dir, ROOT);
+      const source = path.join(dir, "luminance.json");
+      if (!fs.lstatSync(source).isFile()) throw Error("expected a regular capture report");
+      const report = JSON.parse(fs.readFileSync(source, "utf8"));
+      if (report.track !== TRACK || report.tool !== "wx-grid") throw Error("capture report does not match track");
+      if (((has("turn") || has("turns") || multi) && report.turn !== view.turn) ||
+          (FRAC_RAW != null && report.frac !== view.frac) || (report.angle ?? 0) !== view.angle)
+        throw Error("camera position differs from report");
+      return report;
+    });
+    await packageViews(reports, outDir);
+  } catch (err) { die(err.message); }
   console.log("gallery " + path.join(relOut, "index.html"));
   process.exit(0);
 }
 
 const avg = loadavg()[0];
-if (avg >= 3) die(`loadavg ${avg.toFixed(2)} ≥ 3 — refuse a 24-cell browser run (AGENTS.md rule 5)`);
+if (avg >= 3) die(`loadavg ${avg.toFixed(2)} ≥ 3 — refuse a ${total}-cell browser run (AGENTS.md rule 5)`);
 
 // Only use canonical filenames. A previous capture, unrelated files and partial
 // attempts in the same directory must never end up in the downloadable archive.
-async function packageGrid(report, dir = outDir) {
-  const seen = new Map();
+async function verifyGrid(report, dir, seen) {
   const files = [];
   for (const { key, tod, weather } of cells) {
     const file = key + ".png", row = report.cells[key];
@@ -151,14 +182,29 @@ async function packageGrid(report, dir = outDir) {
   const sheet = TRACK + "-wx-grid.png";
   if (!fs.lstatSync(path.join(dir, sheet)).isFile()) throw Error("Missing contact sheet");
 
+  return [...files, sheet, "luminance.json"];
+}
+
+async function packageViews(reports, dir) {
+  const seen = new Map(), files = [];
+  for (const [i, report] of reports.entries()) {
+    const prefix = multi ? views[i].id + "/" : "";
+    const first = reports[0];
+    if (["seed", "eye", "fov", "backend", "renderScale", "tier"].some(field => report[field] !== first[field]) ||
+        report.viewport.width !== first.viewport.width || report.viewport.height !== first.viewport.height)
+      throw Error("Inconsistent capture settings for " + views[i].id);
+    const names = await verifyGrid(report, path.join(dir, prefix), seen);
+    for (const name of names) files.push(prefix + name);
+  }
   const archive = TRACK + "-wx-grid.zip";
   const tmp = fs.mkdtempSync(path.join(dir, ".pack-"));
   try {
-    fs.writeFileSync(path.join(tmp, "index.html"), gridGallery(report));
+    const comparisons = multi ? reports.map((report, i) => ({ report, id: views[i].id })) : null;
+    fs.writeFileSync(path.join(tmp, "index.html"), gridGallery(reports[0], comparisons));
     fs.renameSync(path.join(tmp, "index.html"), path.join(dir, "index.html"));
 
     const target = path.join(tmp, archive);
-    execFileSync("zip", ["-q", "-0", target, ...files, sheet, "luminance.json", "index.html"], { cwd: dir });
+    execFileSync("zip", ["-q", "-0", target, ...files, "index.html"], { cwd: dir });
     fs.renameSync(target, path.join(dir, archive));
     files.push(archive);
   } catch (err) {
@@ -167,7 +213,7 @@ async function packageGrid(report, dir = outDir) {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  return [...files, sheet, "luminance.json", "index.html"];
+  return [...files, "index.html"];
 }
 
 async function statsFromPng(buf) {
@@ -216,21 +262,6 @@ async function bootBackend(backend) {
   return { srv, browser, page, backend };
 }
 
-async function resolveFrac(page) {
-  if (FRAC_RAW != null) {
-    const f = Number(FRAC_RAW);
-    return { frac: f, turn: null };
-  }
-  const turns = await page.evaluate((id) => {
-    const def = (typeof Tracks !== "undefined" && Tracks.LIST)
-      ? Tracks.LIST.find((t) => t && t.id === id) : null;
-    return def && Array.isArray(def.turns) ? def.turns.slice() : null;
-  }, TRACK);
-  if (!turns) throw Error(`track "${TRACK}" has no def.turns after boot`);
-  const turn = Number(TURN_RAW);
-  return { frac: turnFrac(turns, turn), turn, turns };
-}
-
 async function startSolo(page) {
   await page.evaluate(async ([id, seed]) => {
     const a = window.__apex;
@@ -247,8 +278,8 @@ async function startSolo(page) {
   });
 }
 
-async function settleCell(page, tod, weather, frac, prevTod) {
-  return mutateCaptureScene(page, async ([t, w, f, eyeH, fov, prev]) => {
+async function settleCell(page, tod, weather, view, prevTod) {
+  return mutateCaptureScene(page, async ([t, w, f, eye, target, fov, prev]) => {
     const a = window.__apex;
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const dark = (x) => x !== "day";
@@ -275,9 +306,7 @@ async function settleCell(page, tod, weather, frac, prevTod) {
     if (overlay) overlay.hidden = true;
     document.querySelectorAll(".screen").forEach((el) => { el.hidden = true; });
     // eyeAt alone thins the fog to 15%. Keep the race density in every cell.
-    const placed = a.eyeAt(f, 0, eyeH);
-    if (!placed?.eye) throw Error("Could not place grid camera");
-    const camera = a.view({ ...placed, fov, fog: 1 });
+    const camera = a.view({ eye, target, fov, fog: 1 });
     if (camera?.fog !== 1 || camera.fov !== fov) throw Error("Could not pin camera");
     a.step(0, 1);
     const diag = a.diag ? a.diag({ download: false }) : null;
@@ -289,7 +318,7 @@ async function settleCell(page, tod, weather, frac, prevTod) {
       backend: diag && diag.env && diag.env.backend,
       camera,
     };
-  }, [tod, weather, frac, EYE_H, FOV, prevTod]);
+  }, [tod, weather, view.frac, view.eye, view.target, FOV, prevTod]);
 }
 
 async function shootAll(backend, destination) {
@@ -297,39 +326,44 @@ async function shootAll(backend, destination) {
   try {
     handle = await bootBackend(backend);
     const { page } = handle;
-    // Boot race once so Tracks.LIST + def.turns are live
     await startSolo(page);
-    const placed = await resolveFrac(page);
-    console.log(`wx-grid: ${TRACK} turn=${placed.turn ?? "-"} frac=${placed.frac.toFixed(4)} ` +
-      `seed=${SEED} eye=${EYE_H} fov=${FOV} backend=${backend}`);
-
-    const order = sortCombosMinRebuild(cells, PREFER_DARK);
-    const cellBufs = {};
-    const cellStats = {};
-    let prevTod = null;
-    let actualBackend = backend;
-    let completed = 0, camera;
-
-    for (const cell of order) {
-      // One boot race above; settleCell flips tod/weather (rebuild only on day↔dark)
-      const settled = await settleCell(page, cell.tod, cell.weather, placed.frac, prevTod);
-      camera ??= settled.camera;
-      if (JSON.stringify(camera) !== JSON.stringify(settled.camera)) throw Error("Camera moved at " + cell.key);
+    // A long survey can otherwise shrink the software canvas and shed lighting effects mid-grid.
+    const profile = await applyCaptureProfile(page, { profile: "comparison" });
+    // Resolve road-relative poses once. World rebuilds must reuse the same coordinates.
+    const poses = await page.evaluate(([points, height]) =>
+      points.map(f => window.__apex.eyeAt(f, 0, height)), [views.map(v => v.frac), EYE_H]);
+    const runs = views.map((position, i) => {
+      const { eye, target } = poses[i];
+      if (!eye || !target) throw Error("Could not place camera for " + position.id);
+      const view = { ...position, eye, target: yawTarget(eye, target, position.angle) };
+      const dir = multi ? path.join(destination, view.id) : destination;
+      fs.mkdirSync(dir, { recursive: true });
+      return { view, dir, stats: {}, camera: null };
+    });
+    console.log(`wx-grid: ${TRACK} views=${views.map(v => v.id)} seed=${SEED} eye=${EYE_H} fov=${FOV} backend=${backend}`);
+    let prevTod = null, actualBackend = backend, completed = 0;
+    // Capture the same conditions together to avoid rebuilding the world per view.
+    for (const cell of sortCombosMinRebuild(cells, PREFER_DARK)) for (const run of runs) {
+      const settled = await settleCell(page, cell.tod, cell.weather, run.view, prevTod);
+      run.camera ??= settled.camera;
+      if (JSON.stringify(run.camera) !== JSON.stringify(settled.camera)) throw Error("Camera moved at " + run.view.id + " " + cell.key);
       if (settled.track !== TRACK || settled.tod !== cell.tod || settled.weather !== cell.weather)
         throw Error("Condition mismatch for " + cell.key + ": " + JSON.stringify(settled));
       if (completed && settled.backend && settled.backend !== actualBackend) throw Error("Renderer changed during capture");
       if (settled.backend) actualBackend = settled.backend;
       const shot = await screenshotPresentedCanvas(page, {
-        path: path.join(destination, `${cell.key}.png`),
+        path: path.join(run.dir, `${cell.key}.png`),
         awaitMs: 60000,
         pauseRender: true,
       });
+      const size = await sharp(shot.buf).metadata();
+      if (size.width !== VW || size.height !== VH)
+        throw Error(`${run.view.id} ${cell.key} is ${size.width}x${size.height}, expected ${VIEWPORT}`);
       const pix = await pixelEvidence(shot.buf);
       if (!pix.meaningful) throw Error(cell.key + ": " + pix.classification);
       completed++;
       const stats = await statsFromPng(shot.buf);
-      cellBufs[cell.key] = shot.buf;
-      cellStats[cell.key] = {
+      run.stats[cell.key] = {
         tod: cell.tod,
         weather: cell.weather,
         meanL: +stats.meanL.toFixed(4),
@@ -338,47 +372,56 @@ async function shootAll(backend, destination) {
         file: `${cell.key}.png`,
         evidence: pix.classification,
       };
-      console.log(`  [${completed}/${CELL_COUNT}] ${cell.key.padEnd(14)} L=${stats.meanL.toFixed(1).padStart(6)} ` +
+      console.log(`  [${completed}/${total}] ${run.view.id} ${cell.key.padEnd(14)} L=${stats.meanL.toFixed(1).padStart(6)} ` +
         `sat=${stats.saturation.toFixed(3)} ${pix.classification}`);
       prevTod = cell.tod;
     }
 
-    const ratios = lightingRatios(cellStats);
-    const sheetBuf = await composeSheet(cellBufs, { track: TRACK });
-    const sheetName = `${TRACK}-wx-grid.png`;
-    fs.writeFileSync(path.join(destination, sheetName), sheetBuf);
-
-    const report = {
-      tool: "wx-grid",
-      track: TRACK,
-      camera,
-      turn: placed.turn,
-      frac: placed.frac,
-      seed: SEED,
-      eye: EYE_H,
-      fov: FOV,
-      viewport: { width: VW, height: VH },
-      backendRequested: backend,
-      backend: actualBackend,
-      sheet: sheetName,
-      cells: cellStats,
-      ratios: {
-        stormVsRainDay: +ratios.stormVsRainDay.toFixed(4),
-        fogNightVsDryNight: +ratios.fogNightVsDryNight.toFixed(4),
-        overcastNightVsDryNight: +ratios.overcastNightVsDryNight.toFixed(4),
-        values: Object.fromEntries(
-          Object.entries(ratios.values).map(([k, v]) => [k, +v.toFixed(4)]),
-        ),
-      },
-      capturedAt: new Date().toISOString(),
-    };
-    fs.writeFileSync(path.join(destination, "luminance.json"), JSON.stringify(report, null, 2) + "\n");
-    console.log(`ratios: storm/rain day=${report.ratios.stormVsRainDay} ` +
-      `fog/dry night=${report.ratios.fogNightVsDryNight}`);
-    return report;
+    const reports = [];
+    for (const run of runs) reports.push(await writeReport(run, backend, actualBackend, profile));
+    return reports;
   } finally {
     await shutdown();
   }
+}
+
+async function writeReport({ view: placed, dir: destination, stats: cellStats, camera }, backend, actualBackend, profile) {
+  const ratios = lightingRatios(cellStats);
+  const cellBufs = Object.fromEntries(cells.map(c => [c.key, fs.readFileSync(path.join(destination, c.key + ".png"))]));
+  const sheetBuf = await composeSheet(cellBufs, { track: TRACK + " " + placed.id });
+  const sheetName = `${TRACK}-wx-grid.png`;
+  fs.writeFileSync(path.join(destination, sheetName), sheetBuf);
+  const report = {
+    tool: "wx-grid",
+    track: TRACK,
+    camera,
+    renderScale: profile.scale.scale,
+    tier: profile.tier.tier,
+    turn: placed.turn,
+    angle: placed.angle,
+    frac: placed.frac,
+    seed: SEED,
+    eye: EYE_H,
+    fov: FOV,
+    viewport: { width: VW, height: VH },
+    backendRequested: backend,
+    backend: actualBackend,
+    sheet: sheetName,
+    cells: cellStats,
+    ratios: {
+      stormVsRainDay: +ratios.stormVsRainDay.toFixed(4),
+      fogNightVsDryNight: +ratios.fogNightVsDryNight.toFixed(4),
+      overcastNightVsDryNight: +ratios.overcastNightVsDryNight.toFixed(4),
+      values: Object.fromEntries(
+        Object.entries(ratios.values).map(([k, v]) => [k, +v.toFixed(4)]),
+      ),
+    },
+    capturedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(path.join(destination, "luminance.json"), JSON.stringify(report, null, 2) + "\n");
+  console.log(`ratios: storm/rain day=${report.ratios.stormVsRainDay} ` +
+    `fog/dry night=${report.ratios.fogNightVsDryNight}`);
+  return report;
 }
 
 // Share the interactive driver’s browser slot. Repack and plan never need it.
@@ -419,8 +462,14 @@ if (lastErr) {
   console.error("wx-grid: " + (lastErr.stack || lastErr));
   process.exit(1);
 }
-for (const file of await packageGrid(captured, staging))
-  fs.renameSync(path.join(staging, file), path.join(outDir, file));
+const files = await packageViews(captured, staging);
+if (multi) for (const { id } of views) {
+  const dir = path.join(outDir, id);
+  assertOutputDir(dir, ROOT);
+  fs.mkdirSync(dir, { recursive: true });
+}
+for (const file of files) fs.renameSync(path.join(staging, file), path.join(outDir, file));
+if (multi) for (const { id } of views) fs.rmdirSync(path.join(staging, id));
 fs.rmdirSync(staging);
 console.log("gallery " + path.join(relOut, "index.html"));
-console.log(`= run passed (${CELL_COUNT} cells, backend ${captured.backend})`);
+console.log(`= run passed (${total} cells, backend ${captured[0].backend})`);
