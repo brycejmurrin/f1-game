@@ -449,6 +449,32 @@ test("after the 30 Hz verdict a slower race sheds as deep as a first race (#1521
   }
 });
 
+test("Low Power Mode off in the menus re-arms the probe though the race still presents at 33.3 ms (#15211)", () => {
+  const RR = fs.readFileSync(path.join(ROOT, "js/perf/render-rate.js"), "utf8");
+  const vsync = (cost) => Math.ceil(cost / (1000 / 60) - 1e-9) * (1000 / 60);
+  try {
+    for (const cost of [18, 20, 24]) {
+      for (const before of [0, 600]) {   // capped menu frames before race 1
+        globalThis.localStorage = { getItem: () => null };
+        const rr = globalThis.RenderRate = eval(RR + ";RenderRate");
+        rr.init({ isMobile: true });
+        const menu = (ms, n) => { for (let i = 0; i < n; i++) { rr.observe(ms); rr.gate(ms / 1000, ms, false, false); } };
+        const g = makeGov();
+        menu(1000 / 60, 60);
+        menu(CAP, before);
+        race(g, () => CAP);
+        assert.deepEqual(race(g, () => CAP).scales, [1], "a restart with no menu frame keeps the verdict");
+        menu(CAP, 300);
+        assert.deepEqual(race(g, () => CAP).scales, [1], "capped menus keep the verdict");
+        menu(1000 / 60, 120);
+        let last = 0;
+        race(g, () => (last = vsync(cost * (0.2 + 0.8 * g.scale() ** 2))));
+        assert.ok(last < 17, `${cost} ms after the cap reaches 60 fps, got ${last}`);
+      }
+    }
+  } finally { delete globalThis.RenderRate; }
+});
+
 test("a few fast frames do not drop the 30 Hz verdict (#15211)", () => {
   const g = makeGov();
   race(g, () => CAP);
@@ -482,6 +508,7 @@ test("a genuinely slow device still sheds in every race (#15211)", () => {
   // Each race starts from the full stack: a GRAPHICS round trip clears the earlier sheds.
   const gov = makeGovAtFloor();
   gov.setAutoRes(false);
+  race(gov, () => CAP);   // a capped race first: its verdict must not mute the load
   for (let n = 1; n < 4; n++) {
     gov.setUserTier(1); gov.setUserTier(0);
     assert.equal(gov.autoTier(), 0, "race " + n + " starts unshed");

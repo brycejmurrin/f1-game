@@ -105,15 +105,31 @@ const FLOOR_DOWN_A = 0.3;
 const FLOOR_UP_A = 0.02;
 const FLOOR_UP_A_BOUND = 0.002;   // §2au: the creep rate while _computeBound holds (see below)
 // THE 30 HZ VERDICT, kept for the session (#15211). Why: docs/GOVERNOR-RATIONALE.md §gov-44.
-const CAP_MS = 1000 / 30, CAP_NEAR = 1.5, CAP_OFF_RUN = 30;
-let _capKey = null, _capDev = 20, _capOff = 0;   // _capKey: the settings a futile probe was measured under, or null
+const CAP_MS = 1000 / 30, CAP_NEAR = 1.5, CAP_OFF_RUN = 30, CAP_AHEAD_MS = 80;
+let _capKey = null, _capDev = 20, _capOff = 0, _capAhead = 0, _capMenuMs = 0;   // _capKey: the settings a futile probe was measured under, or null
 function _settingsKey() {
   let x = "";
   try { x = GfxQuality.detail() + Object.keys(GfxQuality.FEATURES).map(n => GfxQuality.option(n, "")).join(); } catch (_) { /* no upper ladder */ }
   return [_userTier, _autoRes ? "auto" + _resCeil : _gfx?.getRenderScale?.(), _dprBoostWant, x].join("|");
 }
-// The opening averages: 60 fps, or 30 while the verdict stands.
-function _openBudget(ms) { _frameEMA = _evEMA = _floorMs = _floorMinMs = _floorShadowMs = ms; }
+// True when the menus ran faster than 30 Hz since the last look: displayMs() only creeps UP at 30 (it holds still with no menu frame).
+function _menusFaster() {
+  const was = _capMenuMs;
+  _capMenuMs = typeof RenderRate !== "undefined" && RenderRate.displayMs ? +RenderRate.displayMs() || 0 : 0;
+  return _capMenuMs !== was && _capMenuMs <= Math.max(was, 17);
+}
+// Open the evaluation window at a budget (60 fps, or 30 while the verdict stands) with no step pending and no lever spent.
+function _openWindow(ms) {
+  _frameEMA = _evEMA = _floorMs = _floorMinMs = _floorShadowMs = ms;
+  _capDev = 20; _capOff = _capAhead = 0;
+  _govT = 0; _govCool = 0; _govCoolMs = 0; _pendingVerify = null; _stallsTrimmed = 0;
+  _sinceUp = -1; _scaleCap = Infinity; _capProbeMs = CLIMB_SURVIVE_MS;
+  _scaleMoves = 0; _degradeArm = 0; _overRun = 0;
+  // A futile ladder measured in a DRY race must not block the next (wet) race's shed.
+  _tierFutile = false; _scaleFutile = false; _xFutile = false; _chaseFutile = false; _lodFutile = false; _chaseMiss = 0;
+  _computeBound = false; _cheapSeen = false;
+  _downHold = 0; _upBackoff = UP_BACKOFF_MIN;
+}
 // Why: docs/GOVERNOR-RATIONALE.md §gov-11.
 const SPIKE_MS = 100;
 const SPIKE_RUN = 3;
@@ -388,23 +404,18 @@ function sentinelArm(on) {
   if (on) _payCleanTime();
   if (on && _forcedFrom !== null) setUserTier(_forcedFrom);   // before the cooldown reset below
   // Why: docs/GOVERNOR-RATIONALE.md §gov-22.
-  if (on) { if (_capKey !== _settingsKey()) _capKey = null;
-            _openBudget(_capKey === null ? 16.7 : CAP_MS); _capDev = 20; _capOff = 0; _slowRun = 0; _openN = 0; _openMax = 0; _openSlow = 0;
+  if (on) { if (_menusFaster() || _capKey !== _settingsKey()) _capKey = null;
+            _slowRun = 0; _openN = 0; _openMax = 0; _openSlow = 0;
             // Evaluation and verification state is race-local too. A quality
             // change late in the previous race can leave a five-second
             // cooldown behind; carrying it across the menu spends the next
             // race's only opening window while the derived floor catches the
             // slow frame cost. A provisional verdict from the previous circuit is
             // equally invalid against the new race's reset averages.
-            _govT = 0; _govCool = 0; _govCoolMs = 0; _pendingVerify = null; _stallsTrimmed = 0;
-            _sinceUp = -1; _scaleCap = Infinity; _capProbeMs = CLIMB_SURVIVE_MS;
-            _scaleMoves = 0; _degradeArm = 0; _overRun = 0;
-            // A futile ladder measured in a DRY race must not block the next (wet) race's shed.
-            _tierFutile = false; _scaleFutile = false; _xFutile = false; _chaseFutile = false; _lodFutile = false; _chaseMiss = 0;
+            _openWindow(_capKey === null ? 16.7 : CAP_MS);
             // A short LOD reach and a refused drift step's retry wait are last race's verdicts too (#12609 G1).
             _lodShort = false; _driftRetryMs = 0;
-            _computeBound = false; _cheapSeen = false; _phoneSlowLatch = false; _tierClimbTried = false;
-            _downHold = 0; _upBackoff = UP_BACKOFF_MIN;
+            _phoneSlowLatch = false; _tierClimbTried = false;
             if (_dprBoostWant && _gfx && _gfx.setDprBoost) _gfx.setDprBoost(_dprBoostWant);
   } else { _live = false; _syncGpuTimer(); }   // §2au verdicts are race-local too
   if (!_gfx || !_gfx.isMobile) return;
@@ -543,12 +554,10 @@ function tick(dtMs, drawn) {
     // A frame faster than the cap restarts the evidence: a capped display shows none.
     if (fed < CAP_MS * 0.85) _capDev = 20;
     else _capDev += (Math.min(20, Math.abs(fed - CAP_MS)) - _capDev) * 0.05;
-    // A sustained cadence off 30 Hz, faster or slower: the verdict is spent, so this race opens again against 60.
-    _capOff = _capKey !== null && (_frameEMA < CAP_MS * 0.85 || _frameEMA > CAP_MS + DEGRADE_OVER) ? _capOff + 1 : 0;
-    if (_capOff >= CAP_OFF_RUN) {
-      _capKey = _pendingVerify = null; _capOff = _govT = _govCool = _govCoolMs = 0; _capDev = 20;
-      _cheapSeen = _computeBound = false; _openBudget(16.7);
-    }
+    // Sustained slower, or ahead of a 30 Hz schedule: the verdict is spent, so this race opens again against 60.
+    _capOff = _frameEMA > CAP_MS + DEGRADE_OVER ? _capOff + 1 : 0;
+    _capAhead = Math.max(-100, _capAhead * 0.99 + CAP_MS - fed);   // a stall pays for its catch-up frames
+    if (_capKey !== null && (_capOff >= CAP_OFF_RUN || _capAhead > CAP_AHEAD_MS)) { _capKey = null; _openWindow(16.7); }
   }
   if (_ageClocks(stepMs)) return;
   if (_govCool > 0) { _govCool--; return; }   // a verify window: frames, so the EMA has its samples

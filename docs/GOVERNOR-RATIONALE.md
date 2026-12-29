@@ -1037,16 +1037,26 @@ step refused.
 USED at race start: the averages open at 33.3 instead of 16.7, and while the
 verdict stands the floor does not drop below 33.3 (two catch-up frames after
 a stall would otherwise pull it to ~25 ms and start the probe).
-FORGOTTEN when the cadence changes: the smoothed frame time stays 15 % under
-33.3 (Low Power Mode off) or 2.3 ms over it (a heavier race) for 30 drawn
-frames. The race then opens again at 16.7 with no step pending, so a device at
-40 fps, or one at 26, is probed and shed as in a first race. Merely holding
-the 33.3 floor in a slower race was not enough: the floor crept up to a
-36-45 ms frame before the ladder took a rung. Also forgotten at
+FORGOTTEN when the cadence changes, and the race then opens as a first race
+(_openWindow: 16.7, no step pending, no lever spent). Three readings:
+- FASTER: a capped display cannot run ahead of a 30 Hz schedule. Time gained on
+  it is summed with a 1 % leak per frame, a stall paying for its catch-up
+  frames; 80 ms ahead ends the verdict (5 frames at 60 Hz, or a slow device's
+  one cheap frame in 20).
+- SLOWER: the smoothed frame time 2.3 ms over 33.3 for 30 drawn frames. Holding
+  the 33.3 floor there was not enough: it crept up to a 36-45 ms frame before
+  the ladder took a rung.
+- THE MENUS, read at race start. With Low Power Mode off, a 60 Hz phone whose
+  race costs 18-30 ms still presents every 33.3 ms, exactly like the cap, and a
+  step would give it 60. RenderRate.displayMs() tells them apart: 30 Hz menu
+  frames only creep it up, faster ones drop it back near 16.7, no menu frame
+  leaves it as it was.
+Also forgotten at
 race start when the settings differ from those it was measured under (GRAPHICS
 tier, RESOLUTION, the per-feature choices); a photo-mode pin that was undone
 compares equal.
-ACCEPTED COST: a 60 Hz phone whose frame cost quantises to a steady 33.3 ms
-and that no step helped looks the same, and is not re-probed at 33.3 until a
-setting or the cadence changes. Session only: a reload starts clean.
+ACCEPTED COST: a 60 Hz phone that presents a steady 33.3 ms in the menus as
+well, or whose Low Power Mode went off with no menu since, looks the same and is
+not re-probed until one of the above.
+Session only: a reload starts clean.
 ```
