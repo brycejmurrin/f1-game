@@ -168,20 +168,23 @@ const SceneryStructures = (function () {
     // stride, and panels cut to the stride left openings (10.6 m at Korea). panelRun
     // returns span(k, p, pv, nx, margin): how far the panel at node k reaches
     // back and forward along its own tangent to meet the panels pv and nx nodes away
-    // (their tangents cross half-way). Longer panels, never more of them. It keeps
-    // half the stride where the line folds over itself (inside a tight bend) and
-    // where the longer panel would end on a road or in the pit complex.
+    // (their tangents cross half-way). Longer panels, never more of them. Half the
+    // stride stays where the longer panel would end on a road, and on the inside of a
+    // bend (the line folds over itself) unless that length is what puts it on one.
+    // Backdrop runs (past PANEL_FAR) keep it too: out there a longer panel ends in a hill.
+    const PANEL_FAR = 60;   // metres beyond the road edge
     const panelRun = (side, gap) => {
       const at = new Map();
       const plan = (k) => at.get(k) || at.set(k, anchor(k, side, gap).c).get(k);
       const reach = (p, j, dir, nominal, margin) => {
+        if (gap > PANEL_FAR) return nominal;
         const b = plan((j % n + n) % n), tl = Math.hypot(p.t[0], p.t[2]);
         const dx = (b[0] - p.c[0]) / 2, dz = (b[2] - p.c[2]) / 2, d = Math.hypot(dx, dz);
         const ahead = tl > 1e-3 ? dir * (dx * p.t[0] + dz * p.t[2]) / tl : 0;
         if (!(ahead > d * 0.5) || d < 1e-3) return nominal;
         const h = d * d / ahead / tl;
-        if (h > nominal && ctx.onTrack(p.c[0] + dir * p.t[0] * h, p.c[2] + dir * p.t[2] * h, margin)) return nominal;
-        return h;
+        const onRoad = (m) => ctx.onTrack(p.c[0] + dir * p.t[0] * m, p.c[2] + dir * p.t[2] * m, margin);
+        return (h > nominal) === onRoad(Math.max(h, nominal)) ? nominal : h;
       };
       return (k, p, pv, nx, margin) => {
         at.set(k, p.c);
@@ -191,6 +194,25 @@ const SceneryStructures = (function () {
     // Continuous solid wall (concrete / pit wall) at clearance `gap` beyond the edge.
     // opts.wraps (#7704): per-slab sponsor colour (TrackSceneryData.wrapColour).
     const WALL_STEP = 6;   // metres between a wall's slabs (along's stride)
+    // TWO WALLS IN ONE PLACE (#15322). Every slab's foot sits 0.4 m down, so where two
+    // runs overlap sideways (Monaco's armco at gap 1.2 inside its scenery wall at 1.0)
+    // the feet share a plane, and so do equal tops. wallDrop returns how far run `run`
+    // sinks its slab at node k to stand clear of earlier runs: MIN_SEP a step (as
+    // tyreWall's TecPro blocks), 0 where the wall stands alone.
+    const wallLaid = new Map();
+    const wallDrop = (run, k, side, gap, t, hop) => {
+      const taken = new Set();
+      for (let d = 1 - hop; d < hop; d++) {
+        for (const w of wallLaid.get(`${side}|${(k + d + n) % n}`) || []) {
+          if (w.run !== run && Math.abs(w.gap - gap) < (w.t + t) * 0.55) taken.add(w.step);
+        }
+      }
+      let step = 0;
+      while (taken.has(step)) step++;
+      const key = `${side}|${k}`;
+      (wallLaid.get(key) || wallLaid.set(key, []).get(key)).push({ run, gap, t, step });
+      return step * TrackGeom.MIN_SEP;
+    };
     const wall = (s0, s1, side, gap, h, col, thick, alt, opts) => {
       const a = thick || 0.5;
       // `alt` is part of the wall's identity: two runs that differ only in it
@@ -231,6 +253,7 @@ const SceneryStructures = (function () {
       ctx.noteSpan("wall", s0, s1, side, gap, { h });
       recordBarrier(s0, s1, side, gap);
       const spanAt = panelRun(side, gap);
+      const run = {};   // this run's identity, for wallDrop
       let slab = 0;   // not `n`: that is the node count in this scope
       along(s0, s1, WALL_STEP, (k, spacing) => {
         const p = anchor(k, side, gap);
@@ -245,7 +268,7 @@ const SceneryStructures = (function () {
         const t = alt && (slab++ & 1) ? a + alt : a;
         const hop = Math.round(spacing / ds), { back, fwd } = spanAt(k, p, hop, hop, a / 2);
         ctx.instance(`wall|${t}|${h}|${wallCol.join(",")}${wrapSpec ? `|cap:${capCol.join(",")}` : ""}`,
-          { o: vadd(p.c, p.t, (fwd - back) / 2), r: p.r, u: p.u, t: p.t, s: [1, 1, back + fwd] },
+          { o: vadd(vadd(p.c, p.t, (fwd - back) / 2), p.u, -wallDrop(run, k, side, gap, t, hop)), r: p.r, u: p.u, t: p.t, s: [1, 1, back + fwd] },
           (rec) => {
             rec.box([0, (h - 0.4) / 2, 0], [t, h + 0.4, 1], wallCol);   // slab
             rec.box([0, h, 0], [t * 1.1, 0.16, 1], capCol);            // coping rail on top
@@ -554,7 +577,7 @@ const SceneryStructures = (function () {
               rec.box([0, 1.16, 0], [0.18, 0.38, 1], rc);
             } else if (st === "wArmco") {                  // the W cross-section
               rec.box([0, 0.72, 0], [0.20, 0.44, 1], rc);
-              rec.box([-0.07, 0.72, 0], [0.09, 0.16, 1], rc);
+              rec.box([-0.085, 0.72, 0], [0.09, 0.16, 1], rc);   // MIN_SEP proud: 1.5 cm flickered on long panels
             } else if (st === "jersey") {                  // poured concrete profile
               rec.box([0, 0.26, 0], [0.60, 0.52, 1], rc);
               rec.box([0, 0.72, 0], [0.30, 0.46, 1], rc);
@@ -565,7 +588,7 @@ const SceneryStructures = (function () {
               rec.box([0, 0.70, 0], [0.34, 0.62, 1], rc);
               rec.box([0, 1.04, 0], [0.38, 0.10, 1], postCol);
             } else {
-              rec.box([0, 0.7, 0], [0.18, 0.45, 1], rc);                   // armco (default)
+              rec.box([0, 0.7, 0], [0.24, 0.45, 1], rc);                   // armco (default): 4 cm proud of a hoarding (0.16) on its line
             }
           },
           { kind: "guardrail", k, side });

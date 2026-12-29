@@ -627,7 +627,7 @@ building(K(0.55), -1, 40, 46, 26, 46, { kind: "drum" });
 | `guardrail(s0, s1, side, gap, col)` | waist-high armco rail on posts; skips the pit complex, which has its own barriers (#15322) |
 | `tyreWall(s0, s1, side, gap, capCol)` | stacked tyres + coloured conveyor cap |
 
-`wall`, `fence` and `guardrail` size each panel to meet its neighbours at `gap`, not to the centreline stride, so a run stays closed on the outside of a bend (#15322; `tests/unit/barrier-panel-gaps.test.mjs`). A panel refused on a road or in the pits still leaves its opening.
+`wall`, `fence` and `guardrail` size each panel to meet its neighbours at `gap`, not to the centreline stride, so a run stays closed on the outside of a bend; a panel is shorter than the stride only to stay off a road, and runs past 60 m keep the stride (#15322; `tests/unit/barrier-panel-gaps.test.mjs`). A panel refused on a road or in the pits still leaves its opening. Where two walls overlap sideways the later one stands `MIN_SEP` lower.
 
 **Spectator catch fence (engine pass, not an `api` member; #7910).** After `scenery()` and the venue
 dressing, `build-props.js` `spectatorFence()` runs once per non-street circuit. For every stand that

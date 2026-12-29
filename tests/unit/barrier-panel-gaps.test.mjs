@@ -24,6 +24,7 @@ const STRIDE = { wall: 6, fence: 5, guardrail: 4 };   // each emitter's nominal 
 // The widest stride any of them walks is 15 m (the strided street fence). Two panels of
 // one call further apart than this have stations between them that an earlier run laid.
 const NEXT = 16;
+const CULLED_MAX = 223;   // fleet count 2026-12-29; 255 before #15322
 const PANEL = /^(wall\||fence-mesh\||guardrail-rail\|)/;
 
 /** Build `id`, recording each barrier call's panels (null = refused) and each board's parts. */
@@ -35,8 +36,11 @@ function record(env, id) {
     const part = (r, c, col, n) => { if (sign && r !== false) sign.parts.push({ c: vec(c), col: vec(col), n: vec(n) }); return r; };
     const api = S.create(Object.assign({}, ctx, {
       instance(key, place, ...rest) {
-        if (cur && PANEL.test(key)) cur.panels.push({ k: rest[1].k, o: vec(place.o), t: vec(place.t), len: place.s[2] });
-        return ctx.instance(key, place, ...rest);
+        const drawn = ctx.instance(key, place, ...rest);
+        // 0: the road guard culled the panel, so nothing stands there.
+        if (cur && PANEL.test(key)) cur.panels.push(drawn === 0 ? null : { k: rest[1].k, o: vec(place.o), t: vec(place.t), len: place.s[2] });
+        if (cur && PANEL.test(key) && drawn === 0) seen.culled++;
+        return drawn;
       },
       noteSuppressed(...a) { if (cur) cur.panels.push(null); return ctx.noteSuppressed(...a); },
       addBox(o, c, sz, col, b) { return part(ctx.addBox(o, c, sz, col, b), c, col, b && b[0]); },
@@ -91,16 +95,17 @@ const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const DIGIT = (p) => Math.max(...p.col) < 0.2;   // the black segments
 
 const bad = { gap: [], sign: [], pit: [] };
-const seen = { pairs: 0, signs: 0, pitRuns: 0, tens: 0 };
+const seen = { pairs: { wall: 0, fence: 0, guardrail: 0 }, culled: 0, signs: 0, pitRuns: 0, tens: 0 };
+const IDS = scope(MANIFEST.CIRCUITS), FLEET = IDS.length === MANIFEST.CIRCUITS.length;
 
 before(() => {
   const env = buildContext();
-  for (const id of scope(MANIFEST.CIRCUITS)) {
+  for (const id of IDS) {
     const from = env.mark();
     const { track, calls, signs } = record(env, id);
     const n = track.n, pit = track.pit;
     for (const { c, k, g } of openings(calls, n, track.total / n)) {
-      seen.pairs++;
+      seen.pairs[c.kind]++;
       if (g >= GAP_MAX) bad.gap.push(`${id} ${c.kind} gap=${c.gap} side=${c.side} at ${(k / n).toFixed(3)}: ${g.toFixed(2)} m`);
     }
     for (const s of signs) {
@@ -135,8 +140,17 @@ before(() => {
 const list = (rows) => `${rows.length}: ${rows.slice(0, 8).join("; ")}`;
 
 test(`no wall, fence or guardrail within ${NEAR_ROAD} m of the road opens a ${GAP_MAX} m gap (#15322)`, () => {
-  assert.ok(seen.pairs > 50, `measured only ${seen.pairs} panel pairs`);
+  const counts = JSON.stringify(seen.pairs);
+  if (FLEET) for (const kind of Object.keys(STRIDE)) assert.ok(seen.pairs[kind] > 1000, `too few ${kind} pairs measured: ${counts}`);
+  else assert.ok(Object.values(seen.pairs).some((v) => v > 50), `too few pairs measured: ${counts}`);
   assert.equal(bad.gap.length, 0, list(bad.gap));
+});
+
+// A longer panel can reach over a road and be culled whole, which reads as a deliberate
+// break above. Lower this when it falls; never raise it.
+test(`the road guard culls no more than ${CULLED_MAX} panels (#15322)`, (t) => {
+  t.diagnostic(`${seen.culled} panels culled`);
+  assert.ok(seen.culled <= CULLED_MAX, `${seen.culled} panels culled`);
 });
 
 test("every braking, corner and speed board faces the approaching car, unmirrored (#15322)", () => {
@@ -145,5 +159,6 @@ test("every braking, corner and speed board faces the approaching car, unmirrore
 });
 
 test("no guardrail runs through the pit complex (#15322)", () => {
+  if (FLEET) assert.ok(seen.pitRuns > 17, `measured ${seen.pitRuns} pit-side guardrail runs`);
   assert.equal(bad.pit.length, 0, list(bad.pit));
 });

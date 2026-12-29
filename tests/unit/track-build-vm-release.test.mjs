@@ -250,9 +250,9 @@ const STRIP = {
   // → #8029 the Ste-Devote yellow gantry: 286284 / 267884.
   // → #8104 the debris fence mounts on the street wall's top (no base plates), on the tip carrying #8029: 286260 / 267628.
   // → #8189 the detail-0 wall-top fence bakes its mesh sheets and stands a post every 20 m: 281490 / 263064.
-  // 2026-12-29 #15322 (PR #15324): wall and fence panels reach half-way to their neighbours. Emission 281490 -> 282234,
-  //   strip-after 263064 -> 264112; the walls alone are +1016 of the +1048, the fences +19 (each edit undone in turn).
-  monaco: { before: 282234, after: 264112 },
+  // 2026-12-29 #15322 (PR #15324): wall and fence panels grow to meet their neighbours, and the inner of two overlapping
+  //   walls sinks MIN_SEP. Emission 281490 -> 281670, strip-after 263064 -> 261735.
+  monaco: { before: 281670, after: 261735 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)
@@ -333,9 +333,9 @@ const STRIP = {
   // 2026-12-21 #14130 (PR #14179): Lesmo 2 R=65 m fillet (monza.js, lap 4.3 m shorter, T7 run-off/walls reshape)
   //   and verge shrubs skipped beside the marshal posts (scenery/monza.js). Emission 316320 -> 316372,
   //   strip-after 287887 -> 287853 (props-tris.cjs monza: identical).
-  // 2026-12-29 #15322 (PR #15324): the guardrail no longer runs through the pit complex (96 more rail
-  //   stations skipped, 31 -> 127); rail and fence panels meet on bends. Emission 316372 -> 314116, strip-after 287853 -> 285595.
-  monza: { before: 314116, after: 285595 },
+  // 2026-12-29 #15322 (PR #15324): the guardrail skips the pit complex (96 more stations, 31 -> 127) and the default
+  //   armco is 6 cm thicker. Emission 316372 -> 314116, strip-after 287853 -> 278892.
+  monza: { before: 314116, after: 278892 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {
