@@ -36,6 +36,11 @@
 // Re-pinned 2026-12-25 #15055 (PR #15091): stands.js CROWD_BOX = FABRIC + 0.4 marks the plain crowd boxes for TLX's hop:
 // verts on the two |copy keys only (inst, models, lamps unchanged); restoring that constant alone restores the old pins (7/7).
 //
+// Re-pinned 2026-12-29 #15315: cota's walls and boards take circuit colours. verts: six new board runs. inst: the
+// pit wall's 68 slabs split into four colour groups (15 + 22 + 19 + 12). models: only the light-occluder boxes the
+// new boards add; no model moved (the hash without the occluder feed is equal before and after). lamps, monza and
+// singapore unchanged; restoring js/circuits/scenery/cota.js alone restores the old pins (7/7).
+//
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
 import { test } from "node:test";
@@ -56,8 +61,8 @@ const PINS = {
   // with js/circuits/monza.js and scenery/monza.js at base 0ee33507.
   "monza|inst": { verts: "f0ed2fdaee88c536", inst: "d64d664a032cdffb", models: "c2ef6fd3abc157ee", lamps: "0dd39bf2aa0c7096" },
   "monza|copy": { verts: "75b2182fd9ec1201", inst: "4058598082769132", models: "505bbc66263aa757", lamps: "0dd39bf2aa0c7096" },
-  "cota|inst": { verts: "3098a48fd2d4921a", inst: "1fc467cddca1f93d", models: "ba27cd753175c619", lamps: "19531eed7326e25e" },
-  "cota|copy": { verts: "dd3b01988b70ae0d", inst: "1fc467cddca1f93d", models: "ba27cd753175c619", lamps: "19531eed7326e25e" },
+  "cota|inst": { verts: "2b931cc803bbd994", inst: "a0bd850060e08c35", models: "46352edc591e9f9b", lamps: "19531eed7326e25e" },
+  "cota|copy": { verts: "87d7164d9a1d7256", inst: "a0bd850060e08c35", models: "46352edc591e9f9b", lamps: "19531eed7326e25e" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
   "singapore|inst|night": { verts: "f0770f8ba0ee204e", inst: "eae3d6e2789fe977", models: "a5cf1f82c7f1e4bf", lamps: "3abdd2648860e169" },
   "singapore|inst|day": { verts: "7a6b5b84ff0a6d6b", inst: "8344236be2d03869", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },
