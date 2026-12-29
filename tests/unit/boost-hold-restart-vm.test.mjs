@@ -58,6 +58,46 @@ test("a caution drops the BOOST toggle: it does not resume, or drain, when the c
   assert.ok(p.boostOn && p.deploying, "a new press deploys again");
 });
 
+test("a VSC, safety car or red flag holds the player's Overtake press: no allowance is spent (#15212)", () => {
+  const A = g.apex, G = g.G;
+  A.reset(0.3, 60, 0); A.headless(true); A.go();
+  A.setInput({ throttle: true, steer: 0 });
+  const p = G.player;
+  for (const c of G.cars) c.lap = Math.max(c.lap, 2);   // past the opening-lap gate, with a grant in hand
+  p._otLap = p.lap; p._otHold = false; p.otE = 0.125; p.otOn = false;
+  const press = () => { vm.runInContext('Input.remoteEvent("overtake")', g.ctx); };
+  g.step(2);
+  assert.ok(p.otArmed, "green: the grant is ready");
+  press(); g.step(10);
+  assert.ok(p.otOn && p.otE < 0.125, "green: a press spends it");
+  for (const [name, level] of [["VSC", 2], ["safety car", 3], ["red flag", 4]]) {
+    assert.ok(G.applyCaution({ level, replay: true }), name);
+    g.step(2);
+    const e0 = p.otE;
+    assert.ok(e0 > 0, name + ": some allowance is left");
+    press(); g.step(60);
+    assert.equal(p.otE, e0, name + ": nothing spent, by a running push or a new press");
+    assert.ok(!p.otArmed && !p.otOn && !(p.otT > 0), name + ": held");
+    if (level > 2) continue;
+    G.applyCaution({ level: 0, replay: true }); p.speed = Math.max(p.speed, 50); g.step(2);
+    assert.ok(p.otArmed && !p.otOn, "the VSC over, the rest is ready for a new press");
+    press(); g.step(5);
+    assert.ok(p.otE < e0, "and deploys");
+  }
+  // A grant HELD from a closed gate is released at the line even under a VSC, so it is ready as soon as the VSC ends.
+  G.applyCaution({ level: 0, replay: true });
+  A.jump(0.995, 60, 0); g.step(2);
+  p.otE = 0.125; p.otOn = false; p._otHold = true; p._otLap = p.lap;
+  assert.ok(G.applyCaution({ level: 2, replay: true }), "VSC again");
+  const lap0 = p.lap;
+  for (let i = 0; i < 1200 && p.lap === lap0; i++) g.step(1);
+  assert.equal(p.lap, lap0 + 1, "crossed the timing line under the VSC");
+  g.step(2);
+  assert.ok(!p.otArmed, "still held by the VSC");
+  G.applyCaution({ level: 0, replay: true }); p.speed = Math.max(p.speed, 50); g.step(2);
+  assert.ok(p.otArmed, "ready when the VSC ends, not a lap later");
+});
+
 test("entering the pit lane drops the BOOST toggle: it does not resume after the stop (#6546 P4)", async () => {
   const A = g.apex, G = g.G;
   await g.race("monza", "day", "dry", { laps: 5 });   // a race long enough for pit stops (the lane is shut on a sprint)

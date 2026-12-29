@@ -5250,11 +5250,13 @@ function updateCar(c, dt, ranked) {
   // limiter holds the car (pits.held: entry line to exit) — a queue in the lane
   // is inside OT_GAP (docs/research/PIT-NEXT-STEPS-2026-09.md §4e).
   const otRace = !drive && otEnabled() && !c.finished;
-  const otGate = otRace && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
+  // A VSC holds the USE of it (Bryce, 2026-12-29: as BOOST is held): capped, a push only burns the allowance. The race-wide gate stays
+  // open (B7.2.2), so arm() is not told: earning and a held grant's release go on, and what is left arms again the tick the VSC ends.
+  const otCar = otRace && !pitHeld, otGate = otCar && raceCtl.level < FLAG.VSC, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.lines(c, track, gapAhead, otOpen && !pitHeld, detected, isQuali() && otEnabled(), otRace);   // no detection-line EARN in the lane either; qualifying is an LTCS (B7.2.3(b))
-  OvertakeMode.arm(c, otGate, otFast);
+  OvertakeMode.arm(c, otCar, otFast); if (!otGate) c.otArmed = false;
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
-                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
+                      : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && (isQuali() ? c.lap > 0 && c.accSm > 0 && c.speed < Quali.OT_FIRE_V * vT : gapAhead < OT_GAP) && (isQuali() || (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; otGate holds the human too)
                           _aiOtFire.blockerGap = blocker ? blockerGap : gapAhead * (c.speed || 1),
                           _aiOtFire.gapAhead = gapAhead * (c.speed || 1),
                           _aiOtFire.roomL = roomL, _aiOtFire.roomR = roomR, _aiOtFire.speed = c.speed, _aiOtFire.vTop = vT,
@@ -9487,7 +9489,11 @@ const resultsNav = {
     // After a SPRINT the round has not advanced, so this re-selects the circuit
     // the weekend is already at — the Grand Prix is its second half.
     trackIdx = SeasonCal.trackIndex(season.round);
-    raceLaps = SeasonCal.roundLaps(raceLaps, season, Tracks.LIST[trackIdx] && Tracks.LIST[trackIdx].gpLaps);
+    // The round's own default weather, time of day and MIXED, through RACE SETTINGS' reset (#15212, was 14949-R10); the weather
+    // session ends FIRST, or again()'s endSession puts the last round's starting weather back over it.
+    const laps = raceLaps;
+    wxArc.endSession(); raceSettings.stageDraft();
+    raceLaps = SeasonCal.roundLaps(laps, season, Tracks.LIST[trackIdx] && Tracks.LIST[trackIdx].gpLaps);
     resultsNav.again();
   },
   again() {

@@ -742,7 +742,9 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
   const otMJ = typeof OvertakeMode !== "undefined" ? OvertakeMode.mj(player) : 0;
   const otHeld = otMJ > 0 && !player.otArmed && !(player.otT > 0);   // granted, paused (below OT_MIN_SPEED)
   const pitHeld = G.state === "race" && !(player.otT > 0) && pit?.held?.(player);
-  const otOff = G.state === "race" && !(player.otT > 0) && (pitHeld || (typeof G.otEnabled === "function" && !G.otEnabled()));
+  // A VSC holds an allowance the car already has (game.js otGate); earning stays open, so without one the chip reads on.
+  const vscHeld = G.state === "race" && otMJ > 0 && !(player.otT > 0) && !timeTrial && G.cautionLevel?.() === RaceControl.LEVEL.VSC;
+  const otOff = G.state === "race" && !(player.otT > 0) && (pitHeld || vscHeld || (typeof G.otEnabled === "function" && !G.otEnabled()));
   let otReason = "";
   if (otOff) {
     const caution = spokenFlag ? spokenFlag.cn : G.cautionInfo?.();
@@ -755,6 +757,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
     otReason = pitHeld ? "pit-lane"
       : caution && caution.level >= RaceControl.LEVEL.SC ? "caution"
       : caution && caution.lowGrip ? "low-grip"
+      : vscHeld && (typeof G.otEnabled !== "function" || G.otEnabled()) ? "vsc"
       : leader && leader.lap > 1 ? "race-control"   // the post-Safety-Car / red-flag hold (otHoldLap)
       : leader ? "opening-lap" : "waiting-for-leader";
   }
@@ -784,6 +787,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
     const otText = player.otT > 0 ? "OVERTAKE " + mjTxt
                   : otOff ? (timeTrial ? "OT · OFF IN TT" : otReason === "pit-lane" ? "OT · PIT LANE"
                     : otReason === "caution" ? "OT · CAUTION"
+                    : otReason === "vsc" ? "OT HELD · VSC"
                     : otReason === "low-grip" ? "OT · LOW GRIP"
                     : otReason === "opening-lap" ? "OT · LAP 1"
                     : otReason === "waiting-for-leader" ? "OT · GRID"
@@ -795,7 +799,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
     hAttr(els.ot, "aria-label", player.otT > 0 ? hT("hud.overtake.active", { time: mjTxt }, "Overtake active, {time} left")
       : otOff ? (timeTrial ? hT("hud.overtake.timeTrial", null, "Overtake is not used in Time Trial")
         : otReason === "pit-lane" ? hT("hud.overtake.pitLane", null, "Overtake unavailable in the pit lane")
-        : otReason === "caution" ? hT("hud.overtake.caution", null, "Overtake unavailable under caution")
+        : otReason === "caution" || otReason === "vsc" ? hT("hud.overtake.caution", null, "Overtake unavailable under caution")
         : otReason === "low-grip" ? hT("hud.overtake.lowGrip", null, "Overtake off in low grip conditions")
         : otReason === "opening-lap" ? hT("hud.overtake.openingLap", null, "Overtake unavailable on lap 1")
         : otReason === "waiting-for-leader" ? hT("hud.overtake.waitingLeader", null, "Overtake waiting for the leader")
