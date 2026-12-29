@@ -107,3 +107,7 @@ test("an ordinary mast's lens is lit in a day build", () => {
 test("a floodMast() head is lit in a day build", () => {
   for (const [id, least] of [["bahrain", 100], ["singapore", 200], ["albert_park", 4]]) allLit(id, lensPeaks(id, (p) => p.mast), least);
 });
+
+test("Jeddah's own twin LED heads are lit in a day build", () => {
+  allLit("jeddah", lensPeaks("jeddah", (p) => p.custom && !p.mast && !p.pit), 60);   // pit = the red entry signals
+});
