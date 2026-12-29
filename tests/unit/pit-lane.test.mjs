@@ -760,7 +760,7 @@ test("worthStopping IS the cue's gate: the minimap's marker and the HUD's words 
   const { pits, zone, car, G } = commitSession();
   assert.equal(pits.cueM, 550, "the map's arc must start where the cue's countdown does");
   const c = car(0);
-  c.pitState = "none"; c.s = zone.sIn - 300;
+  c.pitState = "none"; c.s = zone.sIn - 300; c.lap = 8;   // the next medium reaches the flag from here (#14993)
   let cases = 0, worth = 0;
   for (const wear of [0, 0.2, 0.35, 0.55, 0.9]) {
     for (const tread of [0, 1]) {
@@ -786,12 +786,27 @@ test("worthStopping IS the cue's gate: the minimap's marker and the HUD's words 
   assert.equal(pits.worthStopping(c), false, "…but not a nearly fresh one");
 });
 
+test("#14993: the pit cue and the panel agree on a cheaper stop, whoever is behind", () => {
+  const { pits, zone, car, G } = commitSession();
+  const c = Object.assign(car(0), { pitState: "none", s: zone.sIn - 300, prog: 50000, lap: 8, pitStops: 0, tyre: { code: "M", tread: 0 },
+    pitPlan: { stops: 1, seq: ["medium", "medium"], stints: [10, 15], lapsAt: [10] } });
+  G.cautionLevel = () => 3;
+  const inLane = { prog: 49990, speed: 20, pitState: "lane" };
+  const fields = { last: [c], "only a car in the lane behind": [c, inLane], far: [c, { prog: 10000, speed: 40 }], close: [c, { prog: 49980, speed: 40 }] };
+  for (const [who, cars] of Object.entries(fields)) for (const wear of [0.05, 0.34, 0.35, 0.5]) {
+    G.cars = cars; c.tyreWear = wear;
+    const cheap = wear >= 0.35 && who !== "close";
+    assert.equal(pits.planInfo(c).state, cheap ? "cheap" : "", `${who}, wear ${wear}: panel`);
+    assert.equal(pits.worthStopping(c), cheap, `${who}, wear ${wear}: cue`);
+  }
+});
+
 test("#11847 P1: worthStopping and cue read cautionLevel, never the allocating cautionInfo", () => {
   const { pits, zone, car, G } = commitSession();
   G.cautionInfo = () => { throw new Error("cautionInfo allocates every HUD frame; read cautionLevel"); };
   G.cautionLevel = () => 2;
   const c = car(0);
-  c.pitState = "none"; c.s = zone.sIn - 300;
+  c.pitState = "none"; c.s = zone.sIn - 300; c.lap = 8;
   c.tyre = { code: "M", tread: 0 }; c.tyreWear = 0.35;
   assert.equal(pits.worthStopping(c), true, "a part-used set under a VSC is a cheap stop");
   assert.notEqual(pits.cue(c), null, "…and the cue speaks with it");
@@ -1463,7 +1478,7 @@ test("a NO STOP plan is re-cut when the set is wearing faster than planned", () 
 test("a skipped recorded stop leaves the HUD, green or under a safety car", () => {
   for (const level of [0, 3]) {
     const { pits, car, G } = strategySession(25);
-    const c = Object.assign(car(0), { human: true, local: true, prog: 50000, speed: 40, s: 2500, pitStops: 0, pitArmed: false,
+    const c = Object.assign(car(0), { human: true, local: true, prog: 50000, speed: 40, s: 2500, pitStops: 0, pitArmed: false, tyreWear: 0.4,
       tyre: { code: "M", life: 0.74, tread: 0 }, tyreLog: [{ code: "M", lap0: 0, lap1: null }],
       pitPlan: { scripted: true, stops: 2, seq: ["medium", "soft", "medium"], stints: [6, 12, 7], lapsAt: [6, 18], pitLossLaps: 0.2 } });
     G.cars = [c, { prog: 10000, speed: 40 }];   // a stop's worth of road behind: a caution stop is cheap
@@ -2166,8 +2181,8 @@ test("think() scans for the chequered flag once per step inside the car-loop bra
 
 test("planInfo shares only this player's synchronous estimate and preserves computed-null", () => {
   const { pits, car, G } = commitSession();
-  const c = car(0); c.prog = 10000; c.pitStops = 0;
-  c.pitPlan = { stops: 1, seq: ["medium", "hard"], lapsAt: [5] };
+  const c = car(0); c.prog = 10000; c.pitStops = 0; c.lap = 8; c.tyreWear = 0.4;
+  c.pitPlan = { stops: 1, seq: ["medium", "hard"], lapsAt: [10] };
   let level = 2, scanned = 0;
   G.cautionInfo = () => ({ level });
   const behind = { prog: 0, speed: 50 };

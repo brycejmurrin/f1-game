@@ -520,7 +520,7 @@ test("the last lap (and a one-lap qualifying run) gets no call to stop: the flag
   c.pitPlan = { stops: 1, seq: ["medium", "hard"], stints: [5, 5], lapsAt: [10] };
   c.pitStops = 0;
   G.cars = [c];
-  G.pits = { estimate: () => ({ lossS: 22, gapS: 2, marginS: 5, caution: true }), lastCue: () => null };
+  G.pits = { estimate: () => ({ lossS: 22, gapS: 2, marginS: 5, caution: true }), cheapStop: () => true, lastCue: () => null };
   const s = eng.senseOf(c);
   assert.equal(s.wrongTread, false, "BOX FOR WETS on the last lap");
   assert.equal(s.cheapStop, false, "a cheaper stop on the last lap");
@@ -667,7 +667,7 @@ test("a steady state is said once; the same line returns only when what it repor
   const { eng, tyres, said, G } = sessionFor({ cautionLevel: 3 });
   const c = carOn(tyres, { wear: 0.4 });
   c.pitPlan = { lapsAt: [c.lap + 6], seq: ["M", "H"] };
-  G.pits = { estimate: () => ({ lossS: 18, marginS: 2 }), lastCue: () => null };
+  G.pits = { estimate: () => ({ lossS: 18, marginS: 2 }), cheapStop: () => G.cautionLevel() === 3, lastCue: () => null };
   for (let i = 0; i < 300; i++) eng.update(c, 1);      // five minutes of one caution
   const cheap = () => said.filter((m) => /CHEAPER STOP/.test(m)).length;
   assert.equal(cheap(), 1, `one caution, one cheap-stop call: ${said.join(" | ")}`);
@@ -694,7 +694,7 @@ test("the cheap stop under caution is offered only when a stop is still due", ()
   // No plan and a set that reaches the flag: nothing to box for.
   const short = sessionFor({ cautionLevel: 3, laps: 9 });
   const a = carOn(short.tyres, { wear: 0.4 });
-  short.G.pits = { estimate: () => ({ lossS: 18, marginS: 2 }), lastCue: () => null };
+  short.G.pits = { estimate: () => ({ lossS: 18, marginS: 2 }), cheapStop: () => true, lastCue: () => null };
   const sa = short.eng.senseOf(a);
   assert.ok(sa.setLaps != null && sa.setLaps + 0.5 >= 9 - a.lap + 1, `the set reaches the flag (setLaps ${sa.setLaps}, lap ${a.lap})`);
   assert.equal(sa.cheapStop, false);
@@ -704,8 +704,20 @@ test("the cheap stop under caution is offered only when a stop is still due", ()
   // No plan, but a set that cannot reach the flag: offered.
   const long = sessionFor({ cautionLevel: 3, laps: 80 });
   const b = carOn(long.tyres, { wear: 0.4 });
-  long.G.pits = { estimate: () => ({ lossS: 18, marginS: 2 }), lastCue: () => null };
+  long.G.pits = { estimate: () => ({ lossS: 18, marginS: 2 }), cheapStop: () => true, lastCue: () => null };
   assert.equal(long.eng.senseOf(b).cheapStop, true);
+});
+
+test("#14993: the cheaper-stop call is the pit wall's own answer, on the estimate just read", () => {
+  const { eng, tyres, G } = sessionFor({ cautionLevel: 3 });
+  const c = carOn(tyres, { wear: 0.9 }), est = { lossS: 11, gapS: null, marginS: null }, asked = [];
+  c.pitPlan = { lapsAt: [c.lap + 1], seq: ["medium", "hard"] };
+  let cheap = false;
+  G.pits = { estimate: () => est, cheapStop: (car, e) => { asked.push([car, e]); return cheap; }, lastCue: () => null };
+  assert.equal(eng.senseOf(c).cheapStop, false, "the panel says wait, so the radio does not say cheaper");
+  assert.ok(asked[0][0] === c && asked[0][1] === est, "no second scan of the field");
+  cheap = true;
+  assert.equal(eng.senseOf(c).cheapStop, true);
 });
 
 test("pits.estimate() is re-read on a 0.25 s clock, not every physics step (bug-hunt 7.11)", () => {
