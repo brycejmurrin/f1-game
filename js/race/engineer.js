@@ -316,13 +316,15 @@ var RaceEngineer = (function () {
       // the advice the player gets and the call the field makes cannot diverge.
       const wantTread = pits && pits.recommendedTread ? pits.recommendedTread(c)
         : TyreModel.treadFor(G.raceWeather, G.trackWetness ? G.trackWetness() : undefined);
-      const cautionLvl = G.cautionLevel ? G.cautionLevel() : 0;   // per step: the allocation-free read
       // The estimate is a fresh object plus a scan of the field: re-read it on a
       // 0.25 s clock, not every physics step (it is advice with a tilde, and a
       // quarter-second old costs nothing). No dt (senseOf) = always fresh.
       let pit;
       if (dt > 0 && b.estT > 0 && "est" in b) { b.estT -= dt; pit = b.est; }
-      else { pit = pits && pits.estimate(c); b.est = pit; b.estT = EST_S; }
+      else {
+        pit = pits && pits.estimate(c); b.est = pit; b.estT = EST_S;
+        b.cheap = !!(pits && pits.cheapStop && pits.cheapStop(c, pit || null));   // same clock: it resolves the next set
+      }
       const armed = !!c.pitArmed || (c.pitState && c.pitState !== "none");
       // …nor to one on the LAST lap (a qualifying lap is lapsTarget 1): a stop
       // there costs a place for nothing, and "BOX FOR WETS" with the flag in
@@ -436,7 +438,7 @@ var RaceEngineer = (function () {
       // called one — the banner said BOX THIS LAP when they pressed it.
       out.wrongTread = !noStop && (c.tyre.tread || 0) !== wantTread;
       out.oneCompound = !noStop && !!(pits && pits.compoundDue && pits.compoundDue(c));
-      // A discounted stop needs something to gain: a part-used set.
+      // The discount itself is PitStrategy.cheapStop, the panel's and the pit cue's rule (#14993).
       // The estimate includes lane travel and stationary service time — it is
       // advice with a tilde, never a promise of a free stop.
       out.pitLoss = pit ? pit.lossS : null;
@@ -445,7 +447,7 @@ var RaceEngineer = (function () {
       // does not need, however cheap.
       const stopDue = lapsToStop != null
         || (out.setLaps != null && lapsTarget > 0 && out.setLaps + 0.5 < lapsTarget - Math.max(1, lap) + 1);
-      out.cheapStop = !noStop && stopDue && cautionLvl >= 2 && cautionLvl < 4 && wear >= 0.35;
+      out.cheapStop = !noStop && stopDue && b.cheap;
       out.wet = wantTread > 0;
       out.noStop = noStop; out.finalLap = finalLap;
       const byKind = (fc && b.fcKinds) || NO_FC;   // built once per forecast read (forecastFor), not per step

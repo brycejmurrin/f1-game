@@ -242,7 +242,7 @@ const PIN_KEYS = [
   "zoneOf", "releaseTrack", "limit", "approachV", "entryV", "exitV", "stopAnim", "inLane", "onClosedLane", "held", "outsideQueue",
   "arm", "update", "reset", "clearArm", "info", "serviceCar", "planFor", "think", "stepBegin", "stepEnd", "pickFor",
   "recommendedTread", "ownedTyres", "choices", "selectNext", "estimate", "commitFrac", "toEntry", "cue",
-  "worthStopping", "canWork", "addWork", "workS", "cueM", "boxCueM", "moveM", "boxTol", "squareByM", "squareLat",
+  "worthStopping", "cheapStop", "canWork", "addWork", "workS", "cueM", "boxCueM", "moveM", "boxTol", "squareByM", "squareLat",
   "servedS", "lastCue", "planInfo", "nextCode", "nextFor", "windowOf", "replan", "lossS", "pinnedStops",
   "setPinnedStops", "twoCompoundApplies", "compoundDue", "laneEdge", "laneCentre", "laneDrive", "laneUniform",
   "boxUniform", "laneX", "inLaneLat", "inBoxLat", "boxSquare", "boxThroughFor",

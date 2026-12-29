@@ -15,6 +15,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
+const tyresAt = (wear) => ({ spent: () => wear, planLaps: (life, laps) => life * laps });
 function session(over = {}) {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
   ctx.window = ctx;
@@ -60,7 +61,8 @@ test("the last stop is not DONE until its set is fitted", () => {
 
 // #11847 P1: planInfo ran on every HUD tick and built cautionInfo() objects just to read .level.
 test("planInfo reads the allocation-free caution level, never cautionInfo", () => {
-  const G = { cautionInfo: () => { throw new Error("cautionInfo allocates every HUD tick"); }, cautionLevel: () => 2 };
+  const G = { cautionInfo: () => { throw new Error("cautionInfo allocates every HUD tick"); }, cautionLevel: () => 2,
+    lapsTarget: 25, tyres: tyresAt(0.6) };
   const pits = session({ G, cautionWindow: (lv) => lv >= 2 && lv < 4,
     lane: { cautionLevel: () => (G.cautionLevel ? G.cautionLevel() : G.cautionInfo().level),
       estimate: () => ({ lossS: 9.6, marginS: 4 }) } });
@@ -70,6 +72,25 @@ test("planInfo reads the allocation-free caution level, never cautionInfo", () =
   assert.equal(i.text, "CHEAPER STOP · ~10s · BOX NOW H");
   G.cautionLevel = () => 0;
   assert.equal(pits.planInfo(c).state, "", "green: the plain plan line");
+});
+
+// #14993: `marginS > 0` read "nobody behind" (null) as not cheap, and nothing read the wear or the next set's life.
+test("#14993: CHEAPER STOP shows for the last car, and only on a used set whose replacement lasts", () => {
+  const state = ({ wear = 0.6, marginS = null, life = 1, lap = 8, lapsAt = [10], level = 3, tread = 0 }) => {
+    const pits = session({ G: { lapsTarget: 25, tyres: tyresAt(wear), cars: [] }, cautionWindow: (lv) => lv >= 2 && lv < 4,
+      lane: { cautionLevel: () => level, estimate: () => ({ lossS: 11, gapS: marginS, marginS }), nextFor: () => ({ code: "H", life, tread }) } });
+    return pits.planInfo({ local: true, lap, pitStops: 0, pitState: "none",
+      pitPlan: { stops: lapsAt.length, seq: ["medium", "hard", "soft"], lapsAt } }).state;
+  };
+  assert.equal(state({}), "cheap", "nobody behind on track");
+  assert.equal(state({ marginS: 40 }), "cheap");
+  assert.equal(state({ marginS: -3 }), "", "a car close behind gets past");
+  assert.equal(state({ wear: 0.05, marginS: 40 }), "", "a fresh set");
+  assert.equal(state({ level: 0 }), "", "green");
+  // Lap 8 of 25, the stop due on lap 10: 18 laps to the flag, 12 to a second stop on lap 20.
+  assert.equal(state({ life: 0.6 }), "", "the next set falls short of the flag");
+  assert.equal(state({ life: 0.6, lapsAt: [10, 20] }), "cheap", "but reaches the stop after it");
+  assert.equal(state({ life: 0.6, lapsAt: [10, 20], tread: 1 }), "", "a wet set owes the flag, not the dry plan's next stop");
 });
 
 // #14776: replan stops with <2 laps left, so a skipped stop keeps a stale lapsAt; planInfo must not BOX on the flag lap.

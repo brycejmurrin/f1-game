@@ -155,6 +155,25 @@ var PitStrategy = (function () {
       return Math.max(zz.boxS, slowM / lim + zz.boxS - road.spanS + down + box + road.climbS);
     }
 
+    /** The cheaper stop a caution offers, ONE rule for the panel (planInfo), the pit cue (worthStopping) and the
+     *  engineer (#14993; each adds its own test of when a stop is due): VSC or safety car out, the set part used, the next set good to its own stop or the flag, and no car
+     *  behind close enough to pass. No car behind at all (a null margin) is cheap. `est`: this tick's estimate(c), else read here, last. */
+    const CHEAP_WEAR = 0.35;
+    function cheapStop(c, est) {
+      if (est === null || !AiStrategy.cautionWindow(cautionLevel()) || !(G.tyres.spent(c) >= CHEAP_WEAR) || !nextSetFits(c)) return false;
+      const e = est || estimate(c);
+      return !!e && (e.marginS == null || e.marginS > 0);
+    }
+    /** Does the set the crew would fit now last to the stop after it, or to the flag? The AI wall's own test (AiPitWall.think), on the car's
+     *  next set: a wet one is measured to the flag, the dry plan's later stops say nothing about it. */
+    function nextSetFits(c) {
+      const next = nextFor(c);
+      if (!next || !(next.life > 0)) return true;
+      const at = c.pitPlan ? c.pitPlan.lapsAt : [], done = c.pitStops || 0, lap = c.lap || 0, after = next.tread > 0 ? null : at[done + 1];
+      const need = after != null ? after - lap : (G.lapsTarget || 0) - lap + (at[done] == null || at[done] > lap ? 1 : 0);
+      return need <= G.tyres.planLaps(next.life, G.lapsTarget) / ((c.pitPlan && c.pitPlan.loadK) || 1) * 1.1;
+    }
+
     /** The player's plan, read for the HUD: the stops, the next box lap and how the race stands against it. Pure of the DOM; hud.js paints it. */
     function planInfo(c, readouts) {
       const plan = c && c.pitPlan;
@@ -180,7 +199,7 @@ var PitStrategy = (function () {
       const busy = !!c.pitArmed || (c.pitState && c.pitState !== "none");
       let state = "", text = "PLAN " + label + " · BOX L" + next + (code ? " " + code : "");
       if (busy) state = "";
-      else if (est && est.marginS > 0 && lapsToStop <= AiStrategy.STRAT.CAUTION_REACH) {
+      else if (est && lapsToStop <= AiStrategy.STRAT.CAUTION_REACH && cheapStop(c, est)) {
         state = "cheap";
         const loss = est.lossS != null ? Math.round(est.lossS) : null;
         text = "CHEAPER STOP" + (loss != null ? " · ~" + loss + "s" : "") + " · BOX NOW" + (code ? " " + code : "");
@@ -398,7 +417,7 @@ var PitStrategy = (function () {
     }
 
     return { referenceLapS, planFor, twoCompoundRule, twoCompoundApplies, lapsToFlag, owesCompound, compoundDue,
-             pinnedStops, setPinnedStops, lossS, lossAt, planInfo, nextCode, windowOf, replan,
+             pinnedStops, setPinnedStops, lossS, lossAt, cheapStop, planInfo, nextCode, windowOf, replan,
              stepBegin, stepEnd, flagNow, recommendedTread, think, ownedTyres, ownedRecords, pickFor, aiClassFor };
   }
 
