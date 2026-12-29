@@ -156,13 +156,15 @@ test("detail 0 spaces the names out on each side and keeps every sponsor; higher
   const lay = (lite) => {
     const places = [], graph = { meshModel() {}, meshPlace: (key, x, y, z) => places.push({ key, x, z }) };
     const ads = Ads.create({ graph, def: { id: "x" }, ds: 4, night: false, terrainYAt: () => -1, track, lite });
-    for (const side of [-1, 1]) for (let k = 10; k < 390; k += 2)
+    for (const side of [-1, 1]) for (let k = 0; k < n; k += 2)
       ads.adMark({ c: [k * 4, 0.5, side * 9], n: [0, 0, -side], u: [0, 1, 0], t: [1, 0, 0], w: 8, h: 1, bg: [0.1, 0.1, 0.2], k, side });
     ads.flushMarks([], 0);
     return places;
   };
   const all = lay(false), few = lay(true), gaps = [];
-  for (const s of [-1, 1]) { const xs = few.filter((p) => p.z * s > 0).map((p) => p.x).sort((a, b) => a - b); xs.slice(1).forEach((x, i) => gaps.push(x - xs[i])); }
-  const got = [all.length, Math.min(...gaps), Math.max(...gaps), new Set(few.map((p) => p.key)).size];
-  assert.ok(got.join() === [380, Ads.LITE_M, Ads.LITE_M, 3].join(), String(got));
+  for (const s of [-1, 1]) { const xs = few.filter((p) => p.z * s > 0).map((p) => p.x).sort((a, b) => a - b); xs.forEach((x, i) => gaps.push((xs[i + 1] ?? xs[0] + n * 4) - x)); }
+  // Mugello has one NEXUS board a driver can see, beside a bigger one of another sponsor.
+  const mugello = [1, 0].map((detail) => [...ctx.Tracks.build(ctx.Tracks.LIST.find((d) => d.id === "mugello"), { detail }).graph.meshes.keys()].filter((k) => k.startsWith("ad|")).sort().join());
+  const got = [all.length, Math.min(...gaps), Math.max(...gaps) < 2 * Ads.LITE_M, new Set(few.map((p) => p.key)).size, mugello[1], mugello[1].split(",").length];
+  assert.ok(got.join() === [400, Ads.LITE_M, true, 3, mugello[0], 3].join(), got.join(" "));
 });

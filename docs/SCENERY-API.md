@@ -212,7 +212,7 @@ face it just landed; a bare wrap block gets nothing.
   `graph.meshPlace(…, axes)`, so a circuit pays at most three batches and no texture. The marks are not in
   the props soup; a backend with no `createInstancedBatch` shows the plain board.
 - **What is laid**: marks queue until every prop stands, then `flushMarks` drops one hidden from the cockpit
-  and the chase camera (a wall or a tyre stack before it) or cut by a slab. Detail 0 (every phone) uses
+  and the chase camera (a wall before it) or cut by a slab. Detail 0 (every phone) uses
   lighter letters and keeps `LITE_M` (24 m) between names on a side.
 - **Clearance** is `SceneryAds.PROUD` (7 cm) off the face. The ink is the light or dark one that
   contrasts with `bg`; `dim` takes the wall's own 45 % night dimming, and at

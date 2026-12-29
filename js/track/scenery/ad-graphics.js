@@ -4,7 +4,7 @@
    one draw a name, no texture, lit and fogged as the board behind it. A backend
    with no instancing draws the plain board. Names: js/car/liverytex.js's own
    invented list, never a real brand (ad-graphics.test.mjs pins the six).
-   A mark no driver can see (a wall or a tyre stack stands before it) is not laid. */
+   A mark no driver can see (a wall stands before it) is not laid. */
 const SceneryAds = (function () {
   "use strict";
   const __M = Math;
@@ -124,7 +124,7 @@ const SceneryAds = (function () {
   }
 
   const BOX = 18;             // numbers a record holds: LIGHT_STRIDE in js/track/core/geom.js
-  const NEAR = 8;             // metres round a mark searched for what hides it: a wall, a tyre stack
+  const NEAR = 8;             // metres round a mark searched for the walls that hide it
   // Does the segment from `p` along `d` (its whole length) cross box record `n` (TrackGeom.lightBox)?
   function crosses(b, n, p, d) {
     let lo = 0, hi = 1;
@@ -205,13 +205,20 @@ const SceneryAds = (function () {
         }
         return false;
       };
-      // The phone build spaces the names out, the biggest boards first; the sort keeps lap order between equals.
+      // The phone build spaces the names out, the biggest boards first, lap order between equals.
       const lap = track.n * ds, kept = [];
-      const crowded = (q) => kept.some((o) => { const m = __M.abs(o.k - q.k) * ds; return o.side === q.side && __M.min(m, lap - m) < LITE_M; });
-      const order = lite ? queue.slice().sort((a, b) => __M.round(10 * (b.cap - a.cap)) || a.k - b.k) : queue;
+      const close = (o, q) => { const m = __M.abs(o.k - q.k) * ds; return o.side === q.side && __M.min(m, lap - m) < LITE_M; };
+      const size = (q) => __M.round(10 * q.cap);
+      const order = lite ? queue.slice().sort((a, b) => size(b) - size(a) || a.k - b.k) : queue;
       for (const q of order) {
-        if (lite && crowded(q) || !seen(q)) continue;
-        kept.push(q);
+        if (!(lite && kept.some((o) => close(o, q))) && seen(q)) kept.push(q);
+      }
+      // A sponsor crowded off the lap takes its best board back from the marks beside it.
+      for (const name of lite ? names : []) {
+        const q = !kept.some((o) => o.name === name) && order.find((o) => o.name === name && seen(o));
+        if (q) kept.splice(0, kept.length, ...kept.filter((o) => !close(o, q)), q);
+      }
+      for (const q of kept) {
         graph.meshModel("ad|" + q.name, q.m, 0);
         graph.meshPlace("ad|" + q.name, q.o[0], q.o[1], q.o[2], 0, 1, q.ink, [q.x, q.y, q.n]);
       }
