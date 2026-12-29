@@ -83,7 +83,7 @@ const HudRelative = (function () {
   let root = null, built = null;   // #hud-rel, and per row {el, pos, code, ers, gap, tyre, lap}
   const sm = new Array(ROWS).fill(NaN), smWho = new Array(ROWS).fill(null);
   const last = [];                 // per row: the write cache
-  for (let i = 0; i < ROWS; i++) last.push({ who: null, rank: -1, pos: "", gap: "", tyre: "", lap: 0, team: "", ers: "", ersState: "" });
+  for (let i = 0; i < ROWS; i++) last.push({ who: null, code: null, rank: -1, pos: "", gap: "", tyre: "", lap: 0, team: "", ers: "", ersState: "" });
 
   function build() {
     root = doc && doc.getElementById("hud-rel");
@@ -147,7 +147,7 @@ const HudRelative = (function () {
         if (c.gap !== gap) { c.gap = gap; dom.gap.textContent = gap; dirty = true; }
       }
       if (c.rank !== (car.rank || 0)) { c.rank = car.rank || 0; c.pos = c.rank ? "P" + c.rank : "-"; dom.pos.textContent = c.pos; dirty = true; }
-      if (c.who !== car) { c.who = car; dom.code.textContent = car.code || "---"; dirty = true; }
+      if (c.who !== car || c.code !== car.code) { c.who = car; c.code = car.code; dom.code.textContent = car.code || "---"; dirty = true; }
       const team = teamCss(G, car.team);
       if (c.team !== team) { c.team = team; dom.el.style.setProperty("--rel-team", team || "transparent"); }
       const tyre = inPit(car) ? "PIT" : (car.tyre && car.tyre.code) || "-";
