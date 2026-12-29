@@ -696,7 +696,7 @@
           [0.56, 0.628, 1, 4.6, RED, WHT],   // after T12
           [0.652, 0.684, 1, 22.6, BLU, WHT],   // T13, outside, behind the tyres
           [0.864, 0.9, 1, 6.2, RED, BLU],   // after T15
-        ]) api.sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
+        ]) api.sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, style: "panel", palette: [a, a, a, b, b, b] });
       }
       for (const [s, sd] of [[0.12, 1], [0.28, -1], [0.43, 1], [0.58, -1], [0.72, 1], [0.85, 1], [0.95, -1]]) {
         marshalPost(Math.round(n * s) % n, sd, 5);

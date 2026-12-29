@@ -478,7 +478,7 @@
       // 3b. Paul Frère inside (authored 0.75-0.81 R): Armco against the treeline.
       // The run-off and tyre wall that stood here were on the INSIDE of the
       // right-handers; Stavelot's gravel and wall are now on the outside (below).
-      guardrail(0.748, 0.810, 1, 3.5, [0.84, 0.85, 0.88]);
+      guardrail(0.748, 0.800, 1, 3.5, [0.84, 0.85, 0.88]);   // ends where the Blanchimont rail starts: the two overlapped 10 cm apart (#15321)
 
       // Keep the original floor unless the uphill part of this footprint
       // reaches above it. Account for the building's tilted local floor,
