@@ -53,7 +53,7 @@ test("wrapColour: long one-colour blocks with the bare base between them", () =>
 // A night build dims each wrap to 45 % (build-props.js, rounded to 0.01).
 const dimmed = (c) => c.map((v) => Math.round(v * 45) / 100);
 
-for (const id of ["monaco", "baku", "singapore", "vegas"]) {
+for (const id of ["monaco", "baku", "singapore", "jeddah", "vegas"]) {
   test(`${id}: the street barrier wears the def's sponsor wraps, not stripes`, () => {
     const t = build(id), bt = t.def.barrier;
     assert.ok(Array.isArray(bt.wraps) && bt.wraps.length >= 2, `${id}: def.barrier.wraps`);
