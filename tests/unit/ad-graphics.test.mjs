@@ -85,9 +85,10 @@ function check(id, night) {
 }
 
 test("a street circuit and permanent circuits carry wordmarks on their boards, facing the track and not mirrored", () => {
-  for (const [id, min] of [["monaco", 300], ["silverstone", 20], ["spa", 10]]) {
+  for (const [id, min] of [["monaco", 200], ["silverstone", 20], ["spa", 10]]) {
     const { count, fights } = check(id);
     assert.ok(count >= min, `${id}: ${count} wordmarks`);
+    // Monaco lays about 277 of 797: the rest stand behind the circuit's own walls (flushMarks).
     // The two on monaco and one on silverstone are another prop's slab already laid across the board itself.
     assert.ok(fights.length <= count * 0.003, `${id}: z-fights a parallel face: ${fights.join("; ")}`);
   }
@@ -111,9 +112,10 @@ test("every name is on the invented list the cars wear, and a circuit carries th
 });
 
 test("each wordmark mesh is flat, front-facing and has every glyph", () => {
-  for (const name of Ads.NAMES) {
-    const g = Ads.wordmark(name);
-    assert.ok(g.idx.length / 3 < 90, `${name}: ${g.idx.length / 3} triangles`);
+  for (const name of Ads.NAMES) for (const lite of [false, true]) {
+    const g = Ads.wordmark(name, lite);
+    assert.ok(g.idx.length / 3 < (lite ? 64 : 90), `${name}: ${g.idx.length / 3} triangles`);
+    if (lite) assert.ok(g.idx.length < Ads.wordmark(name).idx.length && Math.abs(g.w - Ads.wordmark(name).w) < 1e-9, `${name}: cheaper, same width`);
     for (let i = 0; i < g.idx.length; i += 3) {
       const [a, b, c] = [0, 1, 2].map((j) => g.pos.slice(g.idx[i + j] * 3, g.idx[i + j] * 3 + 3));
       assert.ok(cross(sub(b, a), sub(c, a))[2] > 0, `${name}: triangle ${i / 3} faces +Z`);
@@ -130,4 +132,20 @@ test("the ink contrasts with its board, and a dimmed board dims its light ink", 
   // An undimmed board (a permanent circuit's hoarding) at night: light ink no brighter than the board or the glow's floor.
   for (const bg of [[0.1, 0.1, 0.2], [0.7, 0.1, 0.12]])
     assert.ok(Math.max(...Ads.inkOn(bg, 1, true)) <= Math.max(0.5, ...bg) + 1e-9, String(bg));
+});
+
+test("a mark behind a wall is not laid; one in the open, or above the wall, is", () => {
+  const n = 40, track = { n, px: Array.from({ length: n }, (_, i) => i * 4), py: new Array(n).fill(0), pz: new Array(n).fill(0) };
+  const lay = (y, wall) => {
+    const places = [], graph = { meshModel() {}, meshPlace: (...a) => places.push(a) };
+    const ads = Ads.create({ graph, def: { id: "x" }, ds: 4, night: false, terrainYAt: () => -1, track, lite: true });
+    ads.adMark({ c: [80, y, 9], n: [0, 0, -1], u: [0, 1, 0], t: [1, 0, 0], w: 8, h: 1, bg: [0.1, 0.1, 0.2], k: 20, side: 1 });
+    // A 1.1 m wall at z 7, longer than any sightline, and a spare tail the count leaves out.
+    const rec = [];
+    if (wall) for (const x of [76, 80, 84]) ctx.sandbox.TrackGeom.lightBox(rec, {}, [x, 0.55, 7], [120, 1.1, 0.2]);
+    ads.flushMarks(rec.concat(new Array(36).fill(1)), rec.length);
+    return places.length;
+  };
+  const laid = { open: lay(0.5, false), behind: lay(0.5, true), above: lay(3, true) };
+  assert.ok(laid.open === 1 && laid.behind === 0 && laid.above === 1, JSON.stringify(laid));
 });

@@ -26,7 +26,7 @@
  *   hash: Function, upOf: Function, cross: Function, norm: Function, lerp: Function, vadd: Function,
  *   note: Function, unnote: Function, noteSpan: Function, noteSuppressed: Function, kitOf: Function,
  *   anchor?: Function, groundUnder?: Function, treeInFootprint?: Function, grandstand?: Function,
- *   adMark?: Function, grandstandEx?: Function, along?: Function, building?: Function, registerMastLamp?: Function,
+ *   adMark?: Function, flushMarks?: Function, grandstandEx?: Function, along?: Function, building?: Function, registerMastLamp?: Function,
  * }} SceneryCtx
  */
 const TrackBuildProps = (function () {
@@ -1194,7 +1194,7 @@ const TrackBuildProps = (function () {
       kitOf: (family, fallback) => (def.kit || {})[family] || fallback,
     };
     // Sponsor wordmarks (#15313); a region build (the garage exterior) draws no instanced props, so no marks.
-    if (!region) Object.assign(ctx, SceneryAds.create({ graph, def, ds, night: NIGHT, terrainYAt }));
+    if (!region) Object.assign(ctx, SceneryAds.create({ graph, def, ds, night: NIGHT, terrainYAt, track, lite: !(track._detail > 0) }));
     Object.assign(ctx, SceneryNature.create(ctx));
     Object.assign(ctx, SceneryStructures.create(ctx));
     Object.assign(ctx, SceneryCity.create(ctx));
@@ -2105,6 +2105,7 @@ const TrackBuildProps = (function () {
       Log.info("track", `pits ${track.def.id}: ${pits.bays} bays, wall ${pits.wall}, ${pitLamps.length} lamps`);
     }
     if (!region && SceneryFestive.wanted()) SceneryFestive.hang({ ctx, night: NIGHT, mobile: !!(G && G.mobileTier), detail: track._detail | 0 });
+    if (ctx.flushMarks) ctx.flushMarks(lightBoxes._data || lightBoxes, lightBoxes.length);   // the wordmarks in sight, once every wall stands
     // Model groups catch emitter failures; the sticky region cap must still abort publication.
     if (region) { region.check(); track.sceneryRegion = region.stats(); }
     else {
