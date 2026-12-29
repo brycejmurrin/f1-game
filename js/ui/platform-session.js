@@ -440,13 +440,13 @@ Input.init(canvas, { onPause: () => {
    the convention for the same reason console certification tests it.
    Only while actually racing: a pad unplugged at the title screen is not an
    interruption, and pausing there would open the pause menu over the menus.
-   The cooldown lap says so on its own plate and runs on (#14652). */
+   The cooldown lap says so on its own plate and runs on (#14652). A friend race never pauses (interrupted): it says so and
+   the car coasts until touch or keys drive (#15254); "race", as the film cameras drop a "coach" card. */
 onPadLost: () => {
-  if (RaceCeremony.get()?.padLost()) return;
-  if (!UiLayers.inRace() || G.paused) return;
-  setPaused(true, "pad-lost");
-  G.announce("CONTROLLER DISCONNECTED — RECONNECT OR PRESS RESUME", 4, "coach");
-  Log.info("input", "paused: last gamepad disconnected");
+  if (RaceCeremony.get()?.padLost() || !live() || G.paused) return;
+  interrupted("pad-lost");
+  G.announce(`CONTROLLER DISCONNECTED — ${G.paused ? "RECONNECT OR PRESS RESUME" : "USE TOUCH OR KEYS"}`, 4, G.paused ? "coach" : "race");
+  Log.info("input", "pad off");
 }, onPhoneTiltChange: () => {
   paintTiltCalibration();
   if (typeof SettingDeps !== "undefined") SettingDeps.refresh();
