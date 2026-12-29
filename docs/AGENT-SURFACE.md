@@ -33,7 +33,7 @@ named in its last column; this table only points.
 | What state is every open PR in? | `node tools/ci/pr-board.mjs --brief` | `--json \| node -e` | `.claude/skills/dispatcher/references/orchestrator-brief.md` §Before launching |
 | How many jobs passed or failed on a sha? | `node tools/ci/ci-watch.mjs --sha <sha> --once` (`(N jobs, F failed, S skipped)`) | `check-runs \| group_by` | skill `steward` §Red 1 |
 | How deep is the Actions queue? | `node tools/ci/queue-depth.mjs` (informational, never a push hold) | counting runs by hand | `.claude/skills/dispatcher/references/orchestrator-brief.md` §Before launching |
-| Codex orchestrator: launch a PR-owning worker? | `node tools/ci/codex-launch.mjs --issue <n> [--env <id>] [--dry-run]` (claim, admit cap, Cloud launch and URL receipt) | a hand-typed claim, exec and receipt | `.claude/skills/dispatcher/references/other-hosts.md` §Codex as orchestrator (D-083) |
+| Codex orchestrator: launch a PR-owning worker? | `node tools/ci/codex-launch.mjs reserve --issue <n> --transport dot\|gateway\|cli`, then `bind`, `deliver` ([limits](#codex-cloud-launch)) | a hand-typed claim, exec and receipt | `.claude/skills/dispatcher/references/other-hosts.md` §Codex as orchestrator (D-083, D-#14153) |
 | Why is this run red? | agent `ci-red-triage` | job-log greps in the main context | skill `steward` §Red 2 |
 | Did these PRs merge, at which head, with which labels or files? | `node tools/ci/pr-line.mjs <n> <n>… [--files]` (any state, one read each) | `gh api pulls/<n> --jq '…'`, or a `for n in …; do gh api` loop (the guard reads it as a poll) | `docs/notes/bash-mining-2026-12-08.md` rows 1, 3 |
 | What does this job or run log say (a train car, a tip run)? | `node tools/ci/job-log.mjs <job id> \| --run <id> [--job <re>] [--grep <re>]`; `--run <id> --list` for the run and its jobs | `actions/runs/<id>/jobs --jq` → `actions/jobs/<id>/logs \| sed \| grep` | `docs/notes/bash-mining-2026-12-08.md` row 4 |
@@ -42,6 +42,19 @@ named in its last column; this table only points.
 | Which Bash commands do sessions repeat? | `node tools/ci/session-transcript.mjs <page.txt>… --tally bash-shapes [--top N] [--json]` | a one-off analysis script | `docs/notes/bash-mining-2026-12-08.md` §Method |
 | My act was denied: who does it? | the table in skill `steward` `references/denials.md` | re-wording and retrying | skill `steward` §Lane 6 |
 | What must a reporter agent hand back? | the reporter card's last block, §Hand-back (pr-reviewer, session-reader, finding-verifier, surface-reviewer, ci-red-triage); other cards: their Return format | a paraphrased row | `.claude/agents/<name>.md` |
+
+## Codex Cloud launch
+
+`--preflight` checks local exec flags and login status only. Use `--issue <n> --dry-run` in its place to preview
+`codex exec --cloud --env <saved-id> --json '<brief>'` ([0.180.0 CLI](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/exec/src/cli.rs)).
+Use the saved environment ID, never a runtime ID. The prompt tells the worker to verify the base against origin.
+Direct exec offers no supported detach or task list here. Preserve exact [thread.started IDs](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/exec/src/exec_events.rs)
+even after failure. Neither an ID nor exit zero proves a parked worker. Never infer a URL, retry an uncertain launch
+or release its pending owner without evidence.
+
+Direct dispatch without `reserve` refuses before claiming. Every launch reserves on the admission ledger and parks first
+(D-#14153). A missing or unread ledger stops Codex launches only. Unattended launches stay off until Bryce turns them on.
+The pinned gateway retains its separate exec and `--transport gateway --status` API.
 
 ## Bootstrap (auto-setup)
 

@@ -5,7 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { COMPARE_PAGES, GH_MAX_BUFFER, LAUNCH, batchPaths, liveFromAhead, ON_REQUEST, admitOf, boardSnapshot, changedRows, main, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, ownerMatchesSession, parseChangelog, pruneTryCache, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
+import { uncovered, main as boardMain } from "../../tools/ci/status-board.mjs";
+const main = (args, opts) => boardMain(args, { admission: () => ({ ledger: { launches: new Map() } }), ...opts });
+import { COMPARE_PAGES, GH_MAX_BUFFER, LAUNCH, batchPaths, liveFromAhead, ON_REQUEST, admitOf, boardSnapshot, changedRows, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, ownerMatchesSession, parseChangelog, pruneTryCache, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -639,6 +641,18 @@ test("a pr-board.json older than CARD_STALE_MIN prints admit ?", async () => {
   const at = (min) => { const t = new Date(NOW - min * 60000); fs.utimesSync(file, t, t); };
   const run = (argv = []) => { const l = []; assert.equal(main(["--dir", dir, "--out", out, ...argv], { gh: listsOnly, now: NOW, log: (x) => l.push(x), warn: () => {} }), 0); return l.filter((x) => /^admit /.test(x)); };
   at(CARD_STALE_MIN - 1);
+  const logs = [];
+  const options = { gh: listsOnly, now: NOW, log: x => logs.push(x), warn: () => {} };
+  const args = ["--dir", dir, "--out", out, "--codex-snapshot"];
+  const tip = "a".repeat(40);
+  main(args, { ...options, admission: () => ({ tip, ledger: { launches: new Map([["a", { state: "creating" }]]) } }) });
+  assert.equal(logs[0], "ledger " + tip);
+  assert.deepEqual(logs.filter(x => /^admit /.test(x)), ["admit 0 (0 merges/h over 6 h, 0 landing, 0 active drafts, 1 Codex reserved)"]);
+  logs.length = 0;
+  main(args, { ...options, admission: () => { throw new Error("missing"); } });
+  // Before the ledger exists (or when it cannot be read) only Codex stops: no `ledger` line, and the number stays.
+  assert.deepEqual(logs.filter(x => /^(admit|ledger|codex) /.test(x)), ["admit 1 (0 merges/h over 6 h, 0 landing, 0 active drafts)",
+    "codex admit ? (admission ledger missing or unread): no Codex launch; Claude and Cursor use the admit line"]);
   assert.deepEqual(run(), ["admit 1 (0 merges/h over 6 h, 0 landing, 0 active drafts)"]);
   at(CARD_STALE_MIN + 1);
   const stale = [`admit ? (${file} is over ${CARD_STALE_MIN} min old: node tools/ci/orch-restore.mjs rewrites it)`];
@@ -647,4 +661,21 @@ test("a pr-board.json older than CARD_STALE_MIN prints admit ?", async () => {
   const v = launchVerdict({ tipState: "success", boardStale: true, batches: many(3), merged: merges(18), now: NOW });
   assert.deepEqual(v[0], ["wait", `No new workers: admit ?, pr-board.json is over ${CARD_STALE_MIN} min old (node tools/ci/orch-restore.mjs rewrites it)`]);
   assert.deepEqual(v.filter(([k]) => k === "go"), [["go", "One gardener survey if none ran tonight"]]);
+});
+
+test("only a matching open Codex PR replaces its reservation in the budget", () => {
+  const l = { state: "delivered", issue: 7, task: "abc" };
+  const ledger = { launches: new Map([["a", l]]) };
+  const pr = { branch: "codex/7-work", draft: true, closes: [7], owner: "codex:abc" };
+  const slots = board => admitOf({ board, merged: merges(9), now: NOW, reservations: uncovered(ledger, board) }).admit;
+  assert.equal(slots([]), 2);
+  assert.equal(slots([pr]), 2);
+  for (const bad of [{ closes: [8] }, { owner: "codex:abcd" }, { readError: true }, { branch: "claude/x" }])
+    assert.equal(slots([{ ...pr, ...bad }]), 1);
+  l.state = "frozen";
+  assert.equal(slots([pr]), 1);
+  l.state = "retired";
+  assert.equal(slots([]), 3);
+  assert.equal(admitOf({ reservations: null }).admit, admitOf({}).admit);
+  assert.equal(admitOf({ reservations: null, boardRead: false }).admit, null);
 });
