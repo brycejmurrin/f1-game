@@ -37,6 +37,7 @@ const RaceInsights = (function () {
   const THREAT = 0.02;
   const APEX_RUNOUT = 670;     // m past the turn: the apex drill ends just past lines.js's gate
   const HOLD_CAP = 30;         // seconds of pressure that count as a full defence
+  const CORNER_EXIT = 100;     // m past a turn: a corner goal set here is still in that corner
   const GRIP_GATE = 150;       // m past the turn: the grip drill's finish gate (#6551 §2)
   const THERMAL_LINE = 150;    // m before the line: the Tyre Thermal Lab's finish gate (a 1-lap drill race ends at it)
   const CHARGE_LINE = 30;      // m before the line: the Charge-Sustaining Lap's gate (#6550 D2)
@@ -145,8 +146,8 @@ const RaceInsights = (function () {
         passing: new Set(), clearedIds: new Set(),
         clean: true, reason: "", done: false };
       // CORNER: the run cannot end before the next curated apex, so a swerve on the straight is not the corner (#15388).
-      // A track with no curated turn ahead keeps the lateral-load rule alone.
-      if (mode === "corner") { const ahead = turnAhead(c); drill.apexProg = Number.isFinite(ahead) ? c.prog + ahead : c.prog; }
+      // Set within CORNER_EXIT m past an apex, or with no curated turn, the lateral-load rule stands alone.
+      if (mode === "corner") { const ahead = turnAhead(c); drill.apexProg = Number.isFinite(ahead) && turnAhead(c, -1) > CORNER_EXIT ? c.prog + ahead : c.prog; }
       // GRIP: the next curated turn (track.def.turns, racing-lap fractions as the thumb drill reads them: metadata,
       // never the curvature table) and a gate GRIP_GATE m past it, in the car's own cumulative arc.
       if (mode === "grip") {
@@ -169,10 +170,11 @@ const RaceInsights = (function () {
       event("practice", MasteryStore.DRILLS[mode] + " — unscored");
       return true;
     }
-    // Metres to the next curated turn apex (def.turns metadata, never the curvature table); Infinity with none.
-    function turnAhead(c) {
+    // Metres to the next curated turn apex (dir -1: back to the last one), from def.turns metadata, never the
+    // curvature table; Infinity with none.
+    function turnAhead(c, dir = 1) {
       const L = G.track && G.track.total, turns = (G.track && G.track.def && G.track.def.turns) || [];
-      return L > 0 ? Math.min(...turns.map(f => ((f * L - c.s) % L + L) % L).filter(d => d > 1)) : Infinity;
+      return L > 0 ? Math.min(...turns.map(f => ((dir * (f * L - c.s)) % L + L) % L).filter(d => d > 1)) : Infinity;
     }
     // The first failure is the one the driver needs to hear; later ones follow from it.
     function failDrill(reason) { if (drill && !drill.done && drill.clean) { drill.clean = false; drill.reason = reason; } }

@@ -298,6 +298,14 @@ test('a corner drill cannot end before the next curated apex: a swerve on the st
   const last = api.summary().lastDrill;
   assert.equal(last.reason, ""); assert.match(last.text, /min 108 km\/h/, 'the minimum is the corner\'s, not the swerve\'s');
 });
+test('a corner drill set just past an apex, still in that corner, ends at its exit and not at the next apex (#15388)', () => {
+  const { api, c, G, tick } = fixture();
+  c.s = 13; G.track = { total: 1000, def: { turns: [0, 0.5] } };   // 13 m past one apex, 487 m short of the next
+  api.startDrill('corner');
+  for (let i = 0; i < 4; i++) tick({ prog: 10 + i * 5, lateralAccel: 8, speed: 30 });
+  for (let i = 0; i < 5; i++) tick({ prog: 30 + i * 5, lateralAccel: 0, speed: 35 });
+  assert.equal(api.summary().lastDrill?.clean, true);
+});
 test('a corner drill that stops fails with where it stopped', () => {
   const { api, tick } = fixture();
   api.startDrill('corner'); tick({ prog: 10, speed: .5 });
