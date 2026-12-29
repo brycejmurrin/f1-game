@@ -419,7 +419,7 @@
     // last sun rebuild had grown. Per target, a slot keeps its caster from one
     // pass of that kind to the next, a pass hides only what the previous pass
     // showed, and parks only the slots it stopped using.
-    const pools = new Map();   // target -> { pool, used, prevUsed }
+    const pools = new Map();   // target -> { pool, used, prevUsed, kids }
     let cur = null, shown = null;
     let pool = [], used = 0;   // the open pass's pool (aliases cur)
     let target = null;    // the pass's render target while open
@@ -440,9 +440,7 @@
     // (pool[0..used) + iCast) and restores the full list after the render, so
     // add/remove, the warms (showAllCasters) and prime() still see everything.
     // apex26.tlxPoolRoot=0 (the R6 knob) renders the full list again.
-    let _passRoot = true;
-    _passRoot = TLXUtil.latchOn("apex26.tlxPoolRoot");
-    const _passKids = [];
+    const _passRoot = TLXUtil.latchOn("apex26.tlxPoolRoot");
 
     function cast(mesh /* {__tlx, geo} */, model /* column-major mat4 */) {
       if (!S.depthPassOn || !mesh || !mesh.geo) return;
@@ -731,7 +729,7 @@
       shadowCam.projectionMatrixInverse.copy(shadowCam.projectionMatrix).invert();
       target = rt;
       cur = pools.get(rt);
-      if (!cur) { cur = { pool: [], used: 0, prevUsed: 0 }; pools.set(rt, cur); }
+      if (!cur) { cur = { pool: [], used: 0, prevUsed: 0, kids: [] }; pools.set(rt, cur); }
       // Another target's casters are still visible from its pass: hide them,
       // and park them (the parkedGeo rule — a target that never runs again,
       // e.g. a lamp slot after a track switch, must not pin old geometry).
@@ -792,16 +790,18 @@
         // autoClear: depth cleared per pass, like GLX's clear(DEPTH_BUFFER_BIT) —
         // except a car-only lamp pass, which draws onto the copied static depth.
         if (keepDepth) renderer.autoClear = false;
-        const all = castScene.children;
+        const all = castScene.children, kids = cur.kids;   // one list per target: a small pass must not shrink a big one's (#15221)
         if (_passRoot) {
-          for (let i = 0; i < used; i++) _passKids.push(pool[i]);
-          for (let i = 0; i < iCast.length; i++) _passKids.push(iCast[i]);
-          castScene.children = _passKids;
+          let k = 0;
+          for (let i = 0; i < used; i++) kids[k++] = pool[i];
+          for (let i = 0; i < iCast.length; i++) kids[k++] = iCast[i];
+          kids.length = k;   // exact: three walks every entry
+          castScene.children = kids;
         }
         try { renderer.render(castScene, shadowCam); } finally {
           if (depth0 !== undefined) renderer._callDepth = depth0;
           castScene.children = all;
-          _passKids.length = 0;   // release loaned casters even if this is the track's last pass
+          kids.fill(null);   // release loaned casters even if this is the track's last pass; length = 0 would regrow it every pass
         }
         // A-P2: only the PCSS blocker ever reads a map's colour (the sun map's, colorPcss); every
         // other R8 attachment is written for the pass and fetched by nothing. WebGL2: drop its store

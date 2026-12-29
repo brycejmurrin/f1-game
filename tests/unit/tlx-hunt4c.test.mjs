@@ -373,6 +373,31 @@ test("pass root: each shadow render walks only its pass's casters; the scene kee
   assert.deepEqual(seen, [7, 1], "sun render: 6 slots + 1 batch caster; car render: its 1 slot, not the 8");
   assert.ok(h.castScene.children.every((m) => m.parent === h.castScene), "the full list is restored after each render");
 });
+test("pass root: the caster list is exact during a pass, and after it keeps its length but no caster (#15221)", async (t) => {
+  const h = await shadowRig(t, {});
+  const lists = [], during = [];
+  const render0 = h.renderer.render.bind(h.renderer);
+  h.renderer.render = (sc, cam) => { if (sc === h.castScene) { lists.push(sc.children); during.push(sc.children.slice()); } return render0(sc, cam); };
+  const VP = new Float32Array(new THREE.Matrix4().elements), cars = Array.from({ length: 3 }, () => ({ geo: buildTri() }));
+  for (let p = 0; p < 2; p++) {
+    if (p) {   // a bigger sun pass between the two car passes
+      const n = lists.length; h.sys.shadowBegin(VP);
+      for (let i = 0; i < 9; i++) h.sys.castShadow({ geo: buildTri() }, null);
+      h.sys.shadowEnd();
+      assert.equal(during[n].length, 9); assert.notEqual(lists[n], lists[0], "each target owns its list");
+      lists.length = during.length = n;
+    }
+    h.sys.carShadowBegin(VP, 1);
+    for (const c of cars) h.sys.castShadow(c, null);
+    h.sys.carShadowEnd();
+    assert.equal(during[p].length, 3, "three gets exactly this pass's casters");
+    assert.ok(during[p].every((m) => m && m.isObject3D), "no null and no hole");
+    assert.equal(lists[p].length, 3, "the list keeps its length after the pass");
+    assert.ok(Array.from(lists[p]).every((m) => m === null), "and releases every caster");
+  }
+  assert.equal(lists.length, 2);
+  assert.equal(lists[0], lists[1], "one reused list");
+});
 test("pass root: apex26.tlxPoolRoot=0 renders the full caster list (the R6 A/B knob)", async (t) => {
   const { seen } = await passRootRun(t, { "apex26.tlxPoolRoot": "0" });
   assert.deepEqual(seen, [7, 8], "the car render walks every caster again");
