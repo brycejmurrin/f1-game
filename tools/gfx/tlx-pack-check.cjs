@@ -65,6 +65,9 @@ const packOn = true, pad4On = true;
 const sbx = { Float32Array, Uint16Array, Uint8Array, Int16Array, Uint32Array, Math, Infinity,
               packStats, packOn, pad4On, THREE, module: {}, console };
 vm.createContext(sbx);
+// packIndex asks the real ChunkBins for its index width at call time (#15277): load that module, never a stub.
+const BINS = "js/render/shared/chunk-bins.js";
+vm.runInContext(fs.readFileSync(path.join(ROOT, BINS), "utf8"), sbx, { filename: BINS });
 vm.runInContext(packerSrc + "\n; this.packAttr = packAttr; this.packIndex = packIndex;", sbx);
 const packAttr = sbx.packAttr, packIndex = sbx.packIndex;
 
