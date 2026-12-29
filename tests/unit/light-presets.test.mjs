@@ -680,15 +680,12 @@ test("each tuned circuit has 24 distinct resolved grades", () => {
   }
 });
 
-test("Bahrain lifts the shadowed T1 approach without adding fog or overcast lamp energy", () => {
-  const dry = resolveLive("bahrain", "night", "dry").LT;
-  assert.equal(dry.lampRadiusMul, 1.13);
+test("Bahrain lifts the shadowed T1 approach while keeping the shared night pools", () => {
   for (const wx of ["dry", "overcast", "fog"]) {
     const { LT } = resolveLive("bahrain", "night", wx);
     assert.ok(LT.shadows > 0 && LT.blacks > 0 && LT.toe < 0, wx);
-    if (wx !== "dry") {
-      assert.equal(LT.lampBehindBias, 2.5);
-      assert.equal(LT.poolEnergy, 0.6);
-    }
+    assert.equal(LT.lampBehindBias, 2.5);
+    assert.equal(LT.lampRadiusMul, 0.8);
+    assert.equal(LT.poolEnergy, 0.6);
   }
 });

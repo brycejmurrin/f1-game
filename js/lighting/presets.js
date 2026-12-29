@@ -495,7 +495,7 @@ window.LightPresets = {
     "beamCore": 0.5,
     "beamCone": 0.5,
     "bleedMul": 0.6,
-    "lampTemp": 0.92,
+    "lampTemp": 0,
     "roadRough": 1.13,
     "ssrWetMul": 0.34,
     "surfDetail": 2.45,
@@ -931,7 +931,7 @@ window.LightPresets = {
     "blacks": 0.06,
     "lampLevel": 0.23,
     "gradeStr": 1.14,
-    "lampRadiusMul": 1.13,
+    "lampBehindBias": 2.5,
     "toe": -0.13,
     "contrast": 0.96
   },
