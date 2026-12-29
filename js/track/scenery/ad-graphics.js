@@ -12,6 +12,7 @@ const SceneryAds = (function () {
   const NAMES = ["APEXFIN", "NEXUS", "VOLTARC", "MERIDIAN", "HYPERGRID", "QUANTA"];
   const PER_CIRCUIT = 3;      // sponsors a circuit carries: the draw-call bill
   const RUN_M = 180;          // metres one sponsor holds before the next takes over
+  const LITE_M = 24;          // at detail 0, metres of road between two names on one side (the triangle bill)
   // Clear of the board face: 6 cm keeps 24-bit depth apart to 300 m at the
   // 0.09 m cockpit near plane (coplanar-audit fightDist; MIN_SEP holds to 213 m),
   // and the seventh clears the guardrails standing 4 cm off Miami's walls.
@@ -138,7 +139,7 @@ const SceneryAds = (function () {
   }
 
   /** @param {{ graph: any, def: any, ds: number, night: boolean, terrainYAt: Function, track: any, lite: boolean }} env
-   *  `lite`: the detail-0 letters. */
+   *  `lite`: detail 0, the lighter letters and LITE_M between names. */
   function create(env) {
     const { graph, def, ds, night, terrainYAt, track, lite } = env;
     const names = sponsorsOf(def && def.id), queue = [];
@@ -164,7 +165,7 @@ const SceneryAds = (function () {
       // Reading direction = up x toward-the-viewer, along the board either way.
       const cx = u[1] * n[2] - u[2] * n[1], cy = u[2] * n[0] - u[0] * n[2], cz = u[0] * n[1] - u[1] * n[0];
       const d = cx * f.t[0] + cy * f.t[1] + cz * f.t[2] < 0 ? -wide : wide;
-      queue.push({ name, m, k: f.k, n, o: f.c.map((v, a) => v + n[a] * PROUD), x: f.t.map((v) => v * d), y: u.map((v) => v * cap),
+      queue.push({ name, m, k: f.k, side: f.side, cap, n, o: f.c.map((v, a) => v + n[a] * PROUD), x: f.t.map((v) => v * d), y: u.map((v) => v * cap),
         ink: inkOn(f.bg, f.dim, night) });
       return true;
     }
@@ -204,8 +205,13 @@ const SceneryAds = (function () {
         }
         return false;
       };
-      for (const q of queue) {
-        if (!seen(q)) continue;
+      // The phone build spaces the names out, the biggest boards first; the sort keeps lap order between equals.
+      const lap = track.n * ds, kept = [];
+      const crowded = (q) => kept.some((o) => { const m = __M.abs(o.k - q.k) * ds; return o.side === q.side && __M.min(m, lap - m) < LITE_M; });
+      const order = lite ? queue.slice().sort((a, b) => __M.round(10 * (b.cap - a.cap)) || a.k - b.k) : queue;
+      for (const q of order) {
+        if (lite && crowded(q) || !seen(q)) continue;
+        kept.push(q);
         graph.meshModel("ad|" + q.name, q.m, 0);
         graph.meshPlace("ad|" + q.name, q.o[0], q.o[1], q.o[2], 0, 1, q.ink, [q.x, q.y, q.n]);
       }
@@ -214,6 +220,6 @@ const SceneryAds = (function () {
     return { adMark, flushMarks };
   }
 
-  return { NAMES, PROUD, wordmark, inkOn, sponsorsOf, create };
+  return { NAMES, PROUD, LITE_M, wordmark, inkOn, sponsorsOf, create };
 })();
 Object.freeze(SceneryAds);

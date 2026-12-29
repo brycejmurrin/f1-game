@@ -42,8 +42,8 @@ function propIndex(geo) {
   return (p) => cells.get(Math.floor(p[0] / 8) + "," + Math.floor(p[2] / 8)) || [];
 }
 
-function check(id, night) {
-  const t = ctx.Tracks.build(ctx.Tracks.LIST.find((d) => d.id === id), night ? { night: true } : undefined);
+function check(id, night, detail = 0) {
+  const t = ctx.Tracks.build(ctx.Tracks.LIST.find((d) => d.id === id), { night: !!night, detail });
   const near = propIndex(t.propsGeo);
   let count = 0;
   const fights = new Set();
@@ -85,17 +85,17 @@ function check(id, night) {
 }
 
 test("a street circuit and permanent circuits carry wordmarks on their boards, facing the track and not mirrored", () => {
-  for (const [id, min] of [["monaco", 200], ["silverstone", 20], ["spa", 10]]) {
-    const { count, fights } = check(id);
+  for (const [id, min, detail] of [["monaco", 200, 1], ["monaco", 60], ["silverstone", 20], ["spa", 10]]) {
+    const { count, fights } = check(id, false, detail);
     assert.ok(count >= min, `${id}: ${count} wordmarks`);
-    // Monaco lays about 277 of 797: the rest stand behind the circuit's own walls (flushMarks).
+    // This is a detail-0 build: names stand LITE_M apart, and none behind a circuit's own walls (flushMarks).
     // The two on monaco and one on silverstone are another prop's slab already laid across the board itself.
     assert.ok(fights.length <= count * 0.003, `${id}: z-fights a parallel face: ${fights.join("; ")}`);
   }
 });
 
 test("at night no wordmark outshines the board paint around it", () => {
-  const { t, count } = check("baku", true);
+  const { t, count } = check("baku", true, 1);
   assert.ok(count > 300);
   for (const [key, m] of t.graph.meshes) if (key.startsWith("ad|"))
     for (const p of m.places) assert.ok(Math.max(...p.tint) <= 0.95, key);
@@ -148,4 +148,21 @@ test("a mark behind a wall is not laid; one in the open, or above the wall, is",
   };
   const laid = { open: lay(0.5, false), behind: lay(0.5, true), above: lay(3, true) };
   assert.ok(laid.open === 1 && laid.behind === 0 && laid.above === 1, JSON.stringify(laid));
+});
+
+test("detail 0 spaces the names out on each side and keeps every sponsor; higher detail lays them all", () => {
+  const n = 400, line = (f) => Array.from({ length: n }, (_, i) => f(i));
+  const track = { n, px: line((i) => i * 4), py: line(() => 0), pz: line(() => 0) };
+  const lay = (lite) => {
+    const places = [], graph = { meshModel() {}, meshPlace: (key, x, y, z) => places.push({ key, x, z }) };
+    const ads = Ads.create({ graph, def: { id: "x" }, ds: 4, night: false, terrainYAt: () => -1, track, lite });
+    for (const side of [-1, 1]) for (let k = 10; k < 390; k += 2)
+      ads.adMark({ c: [k * 4, 0.5, side * 9], n: [0, 0, -side], u: [0, 1, 0], t: [1, 0, 0], w: 8, h: 1, bg: [0.1, 0.1, 0.2], k, side });
+    ads.flushMarks([], 0);
+    return places;
+  };
+  const all = lay(false), few = lay(true), gaps = [];
+  for (const s of [-1, 1]) { const xs = few.filter((p) => p.z * s > 0).map((p) => p.x).sort((a, b) => a - b); xs.slice(1).forEach((x, i) => gaps.push(x - xs[i])); }
+  const got = [all.length, Math.min(...gaps), Math.max(...gaps), new Set(few.map((p) => p.key)).size];
+  assert.ok(got.join() === [380, Ads.LITE_M, Ads.LITE_M, 3].join(), String(got));
 });
