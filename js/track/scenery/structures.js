@@ -217,13 +217,18 @@ const SceneryStructures = (function () {
         // `alt` (opt-in, metres): every other slab stands `alt` thicker, so slope-overlapped
         // neighbours never share a side plane (z-fight, coplanar-audit; TrackGeom.MIN_SEP).
         const t = alt && (slab++ & 1) ? a + alt : a;
-        ctx.instance(`wall|${t}|${h}|${wallCol.join(",")}${wrapSpec ? `|cap:${capCol.join(",")}` : ""}`,
+        const laid = ctx.instance(`wall|${t}|${h}|${wallCol.join(",")}${wrapSpec ? `|cap:${capCol.join(",")}` : ""}`,
           { o: p.c, r: p.r, u: p.u, t: p.t, s: [1, 1, spacing] },
           (rec) => {
             rec.box([0, (h - 0.4) / 2, 0], [t, h + 0.4, 1], wallCol);   // slab
             rec.box([0, h, 0], [t * 1.1, 0.16, 1], capCol);            // coping rail on top
           },
           { kind: "wall", k, side });
+        // A sponsor's wordmark on a wrapped slab's track face, between the ground and the coping (#15313).
+        const wrap = wrapSpec && wallCol !== baseCol && wallCol !== wrapSpec.base ? wallCol : null;
+        if (laid && wrap && ctx.adMark)
+          ctx.adMark({ c: vadd(vadd(p.c, p.r, -side * t / 2), p.u, 0.3 + (h - 0.38) / 2), n: p.r.map((v) => -side * v), u: p.u, t: p.t,
+            w: spacing, h: h - 0.38, bg: wallCol, k, side, wrap, wraps: wrapSpec.wraps });
       }, `wall|${side}|${gap}|${a}|${h}|${(col || []).join(",")}|${altQ}${wrapSig}`);
     };
     const kitOf = ctx.kitOf;
@@ -964,6 +969,13 @@ const SceneryStructures = (function () {
       // both faces, and shorter than the panel so no end face is coplanar.
       const band = (b, bc, depth, bh, len, col) =>
         addBox(out, vadd(bc, b[1], bh * 0.06), [depth + 0.06, bh * 0.32, len * 0.97], stripeOf(col), b);
+      // The sponsor's wordmark on the track face (#15313): inside the stripe where the board has one.
+      const mark = (p, k, bc, depth, bh, len, col) => {
+        if (!ctx.adMark) return;
+        const s = opts.stripe && hst !== "led";
+        ctx.adMark({ c: vadd(vadd(bc, p.r, -side * (depth / 2 + (s ? 0.03 : 0))), p.u, s ? bh * 0.06 : 0), n: p.r.map((v) => -side * v),
+          u: p.u, t: p.t, w: len, h: s ? bh * 0.32 : bh, bg: s ? stripeOf(col) : col, k, side });
+      };
       let idx = 0;
       along(s0, s1, step, (k, spacing) => {
         const p = anchor(k, side, gap), b = [p.r, p.u, p.t];
@@ -975,6 +987,7 @@ const SceneryStructures = (function () {
           out._mat = MAT.FABRIC;
           addBox(out, vadd(c, p.u, 0.35), [0.08, h * 1.15, panel * 0.94], col, b);
           if (opts.stripe) band(b, vadd(c, p.u, 0.35), 0.08, h * 1.15, panel * 0.94, col);
+          mark(p, k, vadd(c, p.u, 0.35), 0.08, h * 1.15, panel * 0.94, col);
           out._mat = 0;
           // Masts footed in the ground (sunk 0.3 m) up to the same h + 1.9 m
           // top: they started 0.5 m up, so every banner floated (jacarepagua).
@@ -983,9 +996,11 @@ const SceneryStructures = (function () {
         } else if (hst === "barrierTop") {            // bolted to the armco, no posts
           addBox(out, vadd(c, p.u, 0.35), [0.14, h * 0.9, panel], col, b);
           if (opts.stripe) band(b, vadd(c, p.u, 0.35), 0.14, h * 0.9, panel, col);
+          mark(p, k, vadd(c, p.u, 0.35), 0.14, h * 0.9, panel, col);
         } else if (hst === "double") {                // two-tier board
           addBox(out, c, [0.16, h, panel], col, b);
           if (opts.stripe) band(b, c, 0.16, h, panel, col);
+          mark(p, k, c, 0.16, h, panel, col);
           addBox(out, vadd(c, p.u, h * 0.92), [0.16, h * 0.8, panel], pal[(idx + 1) % pal.length], b);
           for (const st of [-1, 1])
             addBox(out, vadd(vadd(p.c, p.t, st * panel * 0.36), p.u, 0.22),
@@ -994,6 +1009,7 @@ const SceneryStructures = (function () {
           const lit = NIGHT ? [Math.min(1.4, col[0] * 1.35 + 0.1), Math.min(1.4, col[1] * 1.35 + 0.1),
                                Math.min(1.4, col[2] * 1.35 + 0.1)] : col;
           addBox(out, c, [0.12, h, panel], lit, b);
+          mark(p, k, c, 0.12, h, panel, lit);
           addBox(out, vadd(c, p.u, h * 0.56), [0.2, 0.12, panel], postCol, b);
           // Two slim legs inside the ribbon's depth: it had none and floated
           // 0.45 m up wherever it runs (sochi).
@@ -1003,6 +1019,7 @@ const SceneryStructures = (function () {
         } else {
           addBox(out, c, [0.16, h, panel], col, b);
           if (opts.stripe) band(b, c, 0.16, h, panel, col);
+          mark(p, k, c, 0.16, h, panel, col);
           // Two stubby posts holding the board clear of the ground.
           for (const st of [-1, 1])
             addBox(out, vadd(vadd(p.c, p.t, st * panel * 0.36), p.u, 0.22),

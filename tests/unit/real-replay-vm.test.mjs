@@ -509,11 +509,13 @@ test("WATCH terminal classification preserves DNS and DSQ without inventing acci
   }
 });
 
-test("WATCH terminal results use published driver identities while retaining roster seat preferences", () => {
+test("WATCH terminal results leave the identities RealRace.arm gave the cars, and the roster seat preferences, alone", () => {
   const { replay, G, cars, drivers } = transportReplay();
   const team = { id: "current-team" };
-  Object.assign(cars[0], { code: "OLD", name: "Current Roster Driver", driverId: "current-team:1", team });
-  Object.assign(drivers[0], { code: "HIS", name: "Historical Driver" });
+  // arm() relabels the field, tidying the feed's "Historical DRIVER" (tests/unit/real-race.test.mjs); finish() used
+  // to write the raw feed name back over it.
+  Object.assign(cars[0], { code: "HIS", name: "Historical Driver", driverId: "current-team:1", team });
+  Object.assign(drivers[0], { code: "HIS", name: "Historical DRIVER" });
   Object.assign(cars[1], { code: "KEP", name: "Kept Roster Driver" });
   Object.assign(drivers[1], { code: " ", name: null });
   G.teamIdx = 3; G.driverIdx = 1;
