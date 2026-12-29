@@ -196,7 +196,7 @@ test('cold preparation settles before the drive-out; a warm world opens on the g
   assert.doesNotMatch(game, /skipFly|_introSkip/, 'a garage skip (offered only once ready) ends the drive-out only: the flyby plays next (#7696, Bryce 2026-11-30)');
   assert.match(game, /\|\| \(\(loadingScreen\.phase\(\) === "build" \|\| loadingScreen\.phase\(\) === "busy"\) && !setupPreviewOn\);/, 'the studio shows through the build card');
   const cam = readFileSync(new URL('../../js/garage/setup-camera.js', import.meta.url), 'utf8');
-  assert.match(cam, /const arriving = home\.active \? null : driveOut \? stepDriveOut\(holdDriveOut\) : preview \? stepPreview\(dt\) : arrival\.step\(dt, arrivalHeld\(\)\);/, 'the wall clock, not the 1\/20 s capped render dt; the PREVIEW between the two');
+  assert.match(cam, /const arriving = home\.active \? null : driveOut \? stepDriveOut\(holdDriveOut\) : preview \? stepPreview\(dt\) : arrival\.step\(dt, !!heldCtx && !exteriorSettled\(heldCtx\)\);/, 'the wall clock, not the 1\/20 s capped render dt; the PREVIEW between the two');
   assert.ok(!/OUT_REDUCE_SPEED/.test(cam), 'reduce-motion plays the drive-out at the tuned pace, never a sped-up cut');
   assert.match(game, /function studioClose\(n\) \{\n  if \(!_studio \|\| _studio\.n !== n\) return;/, 'only the intro run that opened it closes it');
   assert.match(game, /function afterGarageOut\(n, key, go, prepared, live, stage\)/, 'every intro path awaits garage-out then shows the card through one handoff');
@@ -862,28 +862,51 @@ test('a regular garage preview stays veiled while shader warm blocks present()',
   assert.equal(h.c.canvas.style.visibility, '', 'first successful present reveals #game');
 });
 
+// frame(): the refill of the one frame object, gfx.begin and its refusal, then `after`.
+function garageBeginFrame(c, after) {
+  const at = introCameraSource.indexOf('  const garageProbe = gfx.garageProbeEnabled');
+  const end = introCameraSource.indexOf('  const spMat = carPaintMat', at);
+  assert.ok(at >= 0 && end > at);
+  vm.runInContext('function frame() {\n' + introCameraSource.slice(at, end) + '\n' + after + ' return true; }', vm.createContext(c));
+  return c;
+}
+test('two garage frames hand gfx.begin one object, and the second (inside) keeps no value of the first (outside)', () => {
+  const seen = [];
+  const day = { sunDir: [1, 2, 3], sunColor: [4, 4, 4], ambientSky: [5, 5, 5], ambientGround: [6, 6, 6], fogColor: [7, 7, 7], fogDensity: 0.02 };
+  const scene = { SKYLIGHT: [0.5], AMB_SKY: [0.2], AMB_GROUND: [0.1], BACKDROP: [0.03], reflectionProbe: () => 'probe' };
+  const c = garageBeginFrame({
+    gfx: { garageProbeEnabled: true, begin(f) { seen.push([f, { ...f }]); } },
+    _bayFrame: {}, _spVP: ['vp'], _spView: ['v'], _spProj: ['p'], _spInvProj: ['ip'], _spSun: [0, 0.86, 0.51], eye: ['eye1'], lightsRig: ['rig1'],
+    GarageScene: scene, Teams: { LIST: [] }, G: { teamIdx: 0, driverIdx: 0 }, liv: {}, getTeamParts() {}, outside: day,
+    context: { realExterior: false }, refusal: '', exteriorDrawn: false,
+  }, '');
+  const shared = { viewProj: c._spVP, view: c._spView, proj: c._spProj, invProj: c._spInvProj, noEnv: true };
+  assert.equal(c.frame(), true);
+  assert.deepEqual(seen[0][1], { ...shared, eye: ['eye1'], lights: ['rig1'], ...day, garageProbe: 'probe' });
+  c.outside = null; c.eye = ['eye2']; c.lightsRig = ['rig2']; c.gfx.garageProbeEnabled = false;
+  assert.equal(c.frame(), true);
+  assert.equal(seen[1][0], seen[0][0], 'one frame object');
+  assert.deepEqual(seen[1][1], { ...shared, eye: ['eye2'], lights: ['rig2'], sunDir: c._spSun, sunColor: scene.SKYLIGHT, ambientSky: scene.AMB_SKY,
+    ambientGround: scene.AMB_GROUND, fogColor: scene.BACKDROP, fogDensity: 0, garageProbe: null });
+});
+
 test('a refused garage begin returns false and cannot reveal the unpresented frame', async () => {
   // Execute the real begin/refusal boundary with its frame inputs; geometry
   // after this boundary must not run when the backend refuses the frame.
-  const at = introCameraSource.indexOf('  if (gfx.begin({');
-  const end = introCameraSource.indexOf('  const spMat = carPaintMat', at);
-  assert.ok(at >= 0 && end > at);
   const h = garageEntryRegressionHarness();
   h.disableQueuedWarm();
   let beginCalls = 0, presents = 0;
-  const refusal = vm.createContext({
+  const refusal = garageBeginFrame({
     gfx: { begin() { beginCalls++; return false; }, present() { presents++; } },
-    _spVP: [], _spView: [], _spProj: [], _spInvProj: [], eye: [],
+    _bayFrame: {}, _spVP: [], _spView: [], _spProj: [], _spInvProj: [], eye: [],
     _spSun: [0, 0.86, 0.51], lightsRig: [],
     GarageScene: { live: () => [], SKYLIGHT: [], AMB_SKY: [], AMB_GROUND: [], BACKDROP: [] },
     _spLiv() {}, garageNow() {}, garageCtx() {}, sceneTime: 0, context: {}, outside: null,
-  });
-  vm.runInContext('function refusedFrame() {\n' + introCameraSource.slice(at, end) +
-    '\n gfx.present(); return true; }', refusal);
-  assert.equal(refusal.refusedFrame(), false);
+  }, 'gfx.present();');
+  assert.equal(refusal.frame(), false);
   assert.equal(beginCalls, 1);
   assert.equal(presents, 0, 'refused begin never reaches present');
-  h.c.renderSetupPreview = refusal.refusedFrame;
+  h.c.renderSetupPreview = refusal.frame;
   h.c.introGarage(() => {});
   await h.advance(100);
   assert.equal(h.c.gfx.warming(), false, 'refusal must be respected independently of shader warming');

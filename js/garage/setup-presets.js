@@ -154,7 +154,7 @@ const SetupPresets = (function () {
       if (!deleting || deleting.id !== pick.value) { disarm(); deleting = { id: pick.value, revision: o.store.keyRevision ? o.store.keyRevision(key(o.teamId)) : null }; deleteButton.textContent = "CONFIRM DELETE"; note.textContent = "Delete this saved preset? Your fitted mechanical setup stays as it is."; return; }
       const result = remove(o.store, o.teamId, deleting.id, deleting.revision); feedback(result, "Saved setup deleted"); disarm(); render();
     });
-    pick.onchange = () => { disarm(); applyButton.disabled = deleteButton.disabled = !pick.value; };
+    pick.onchange = () => { disarm(); note.textContent = ""; applyButton.disabled = deleteButton.disabled = !pick.value; };
     const help = document.createElement("p"); help.className = "adv-help"; help.textContent = "Up to twelve named mechanical setups per team. Circuit labels are reminders; presets never apply automatically or change parts or paint.";
     section.append(title, help, name, intent, pick, differences, provenance, note, row); host.appendChild(section); render();
     return { section, render };
