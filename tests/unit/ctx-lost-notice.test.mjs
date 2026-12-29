@@ -7,11 +7,12 @@ import vm from "node:vm";
 import { bootGlx } from "../helpers/glx-mock.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 import { createRequire } from "node:module";
 import { ROOT, read } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const { createGame } = require("../../tools/lib/game-vm.cjs");
+const { createGame, loadJs } = require("../../tools/lib/game-vm.cjs");
 const ID = "monza", KEY = "apex26.ctxLostReloads";
 
 const TLX_FILE = { filename: absSrc("js/render/three/tlx.js") };
@@ -178,8 +179,6 @@ test("GLX: a restore while hidden waits for the hidden loss's visibility reload 
 // #15223: the real loss handlers with their real visibility listeners, on a fake clock. iOS reports a background loss just
 // after the page is visible again, so a loss inside 3 s of that reloads uncounted and latches nothing; later is a crash.
 const COUNT = "apex26.ctxLostReloads", LATCHES = ["apex26.envProbeOff", "apex26.perChunkOff"];
-const mapStorage = (m) => ({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } });
-const runFile = (ctx, rel) => vm.runInContext(read(rel), ctx, { filename: absSrc(rel) });
 
 /** A document, clock, timer queue and storage shared by both rigs; `lose` is the backend's own loss entry. */
 function lossPage() {
@@ -190,7 +189,7 @@ function lossPage() {
   p.latches = () => LATCHES.map((k) => p.local.get(k) ?? null);
   p.env = {
     document, performance: { now: () => p.clock }, setTimeout: (fn) => p.timers.push(fn),
-    localStorage: mapStorage(p.local), sessionStorage: mapStorage(p.session), location: { reload: () => { p.reloads++; } },
+    localStorage: makeStorage(p.local), sessionStorage: makeStorage(p.session), location: { reload: () => { p.reloads++; } },
   };
   return p;
 }
@@ -199,7 +198,7 @@ function tlxPage({ active = true, pin = null } = {}) {
   const p = lossPage(), { ctx } = tlxLossVm({}, { reloads: [] });
   Object.assign(ctx, p.env, { initOwner: { active }, _glPin: pin, _latchWebKitGL() {}, _createUndo: [] });
   ctx.window.addEventListener = () => {};
-  runFile(ctx, "js/perf/loop-health.js");
+  loadJs(ctx, "js/perf/loop-health.js");
   const src = read("js/render/three/tlx.js");
   const a = src.indexOf("const _nowMs = () => (typeof performance"), b = src.indexOf("\n      try {\n        let onRestored", a);
   assert.ok(a > 0 && b > a, "the TLX loss block moved: check this test, not the code");
@@ -211,7 +210,7 @@ function tlxPage({ active = true, pin = null } = {}) {
 function glxPage() {
   const p = lossPage(), h = bootGlx();
   Object.assign(h.sandbox, p.env);
-  runFile(h.sandbox, "js/perf/loop-health.js");
+  loadJs(h.sandbox, "js/perf/loop-health.js");
   assert.ok(h.GLX.init(h.canvas), "a second init re-attaches the real listeners to this page's document");
   p.lose = h.loseContext;
   return p;
