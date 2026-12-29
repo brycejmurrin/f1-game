@@ -1,6 +1,7 @@
 /* GameAudioTunnel: the enclosed-tunnel send (#13572). Inside a circuit's tunnel arc the engine and tyre noise
  * bloom into a short, bright reverb; leaving it plays a brief whoosh back to open air. Pure helpers (arc lookup,
- * crossfade curve, camera weight) plus one layer that builds its nodes once and only aims gains per frame. */
+ * crossfade curve, camera weight) plus one layer that builds its nodes on the first tunnel race, drops them on a circuit without
+ * a tunnel, and only aims gains per frame. */
 "use strict";
 
 var GameAudioTunnel = (function () {
@@ -17,6 +18,7 @@ var GameAudioTunnel = (function () {
   // Onboard ears sit inside the bore; a TV camera on the outside hears it from a distance. Keyed like CAM_MIX.
   const CAM_WEIGHT = Object.freeze({ onboard: 1.0, chase: 0.75, tv: 0.35 });
   const WHOOSH_PEAK = 0.09, WHOOSH_LEN = 0.5, WHOOSH_HZ0 = 2600, WHOOSH_HZ1 = 520;
+  const DROP_MS = 500;              // ms: 10 time constants of silence()'s 0.05 s fade, then the graph is dropped
   const MIN_INSIDE_S = 0.25;        // no whoosh for a grazing frame at the portal
 
   /** Tunnel arc ranges of a (built) def as [{ start, end }] lap fractions; [] when the circuit has none. */
@@ -54,6 +56,9 @@ var GameAudioTunnel = (function () {
   let host = null, G = null;
   let list = [], camKind = "chase", source = null, sfxOn = true;
   let actx = null, input = null, ret = null, wet = null, out = null, phoneGraph = false;
+  let inner = [];                   // the nodes between input and ret: the convolver, or the phone delay loop
+  let idled = false;                // engine off (engine.js idleLayers): the graph is kept but unplugged
+  let dropTimer = null;             // pending detach after a circuit without a tunnel was picked
   let whBuf = null, whFilt = null, whGain = null;
   let inside = false, enteredAt = 0, aimedWet = NaN, x = 0, lastT = NaN, lastFrac = NaN;
   const IR_CACHE = new WeakMap();   // ctx -> AudioBuffer
@@ -89,7 +94,7 @@ var GameAudioTunnel = (function () {
     return buf;
   }
 
-  /* Build the nodes once per context: sfx bus -> input -> (convolver | filtered delay pair) -> ret -> wet -> master.
+  /* Build the nodes, kept until detach(): sfx bus -> input -> (convolver | filtered delay pair) -> ret -> wet -> master.
    * The tap is the SFX bus itself (engine, tyres, rivals; post SFX volume and mute), so the send needs neither the
    * venue reverb's send (absent on phones, muted by SPACE) nor an engine.js change. It returns into master, never
    * the SFX bus, so it cannot feed itself. */
@@ -108,38 +113,62 @@ var GameAudioTunnel = (function () {
       const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 5200;
       const dl = ctx.createDelay(0.1), dr = ctx.createDelay(0.1), fb = ctx.createGain();
       dl.delayTime.value = 0.029; dr.delayTime.value = 0.043; fb.gain.value = FB;
+      inner = [lp, dl, dr, fb];
       input.connect(lp); lp.connect(dl); lp.connect(dr);
       dl.connect(fb); dr.connect(fb); fb.connect(lp);
       dl.connect(ret); dr.connect(ret);
     } else {
       const conv = ctx.createConvolver();
       conv.buffer = buildIR(ctx);
+      inner = [conv];
       input.connect(conv).connect(ret);
     }
-    ret.connect(wet).connect(master);
+    ret.connect(wet);
     whBuf = whooshBuffer(ctx);
     whFilt = ctx.createBiquadFilter(); whFilt.type = "bandpass"; whFilt.Q.value = 0.9; whFilt.frequency.value = WHOOSH_HZ1;
     whGain = ctx.createGain(); whGain.gain.value = 0;
-    whFilt.connect(whGain).connect(bus);   // the whoosh is an SFX: it rides the bus volume and mute
+    whFilt.connect(whGain);
     source = null; aimedWet = NaN; x = 0;
     tap(bus);
     return true;
   }
 
-  /** (Re)connect the tap; a bus rebuilt on the same context drops the old edge. */
+  /** Plug the graph in: bus -> input, wet -> master, and the whoosh -> bus (an SFX: it rides the bus volume and
+   *  mute). `source` is the bus it is plugged into; a bus rebuilt on the same context drops the old edges. */
   function tap(bus) {
-    if (source && source !== bus) try { source.disconnect(input); } catch (e) { /* gone */ }
-    try { bus.connect(input); source = bus; } catch (e) { source = null; }
+    untap();
+    try { bus.connect(input); wet.connect(out); whGain.connect(bus); source = bus; } catch (e) { source = null; }
+  }
+
+  function untap() {
+    if (source) try { source.disconnect(input); } catch (e) { /* closed */ }
+    for (const n of [wet, whGain]) if (n) try { n.disconnect(); } catch (e) { /* closed */ }
+    source = null;
   }
 
   function detach() {
-    if (source && input) try { source.disconnect(input); } catch (e) { /* closed */ }
-    for (const n of [input, ret, wet, whFilt, whGain]) if (n) try { n.disconnect(); } catch (e) { /* closed */ }
-    actx = input = ret = wet = out = whFilt = whGain = whBuf = null;
-    source = null; inside = false; aimedWet = NaN; x = 0; lastT = lastFrac = NaN;
+    if (dropTimer) { clearTimeout(dropTimer); dropTimer = null; }
+    untap();
+    // `inner` too: the phone delay pair feeds itself, so cutting only its ends would leave the loop connected.
+    for (const n of [input, ret, whFilt, ...inner]) if (n) try { n.disconnect(); } catch (e) { /* closed */ }
+    actx = input = ret = wet = out = whFilt = whGain = whBuf = null; inner = [];
+    inside = false; aimedWet = NaN; x = 0; lastT = lastFrac = NaN;
   }
 
-  function setDef(def) { list = ranges(def); if (!list.length) silence(); }
+  /** Engine off: unplug the kept graph so it renders nothing in the menus. Engine on: plug it back. */
+  function idle(on) {
+    idled = !!on;
+    if (!input) return;
+    if (idled) { silence(); untap(); } else if (list.length) attach();
+  }
+
+  function setDef(def) {
+    list = ranges(def);
+    if (list.length) { if (dropTimer) { clearTimeout(dropTimer); dropTimer = null; } return; }
+    if (!input) return;
+    silence();
+    if (!dropTimer) dropTimer = setTimeout(detach, DROP_MS);   // a second pick inside the fade keeps the deadline
+  }
   function setCamera(kind) { camKind = typeof kind === "string" ? kind : "chase"; aimedWet = NaN; }
   function bind(game) { if (game) G = game; }
 
@@ -173,7 +202,7 @@ var GameAudioTunnel = (function () {
 
   /** Per frame (after GameAudio.setEngine): aim the tunnel wet from the player's lap fraction. */
   function update() {
-    if (!list.length) return;
+    if (!list.length || idled) return;
     if (!sfxOn || !G || G.state !== "race" || G.paused || !attach()) { if (inside || aimedWet > 0) silence(); return; }
     const p = G.player, L = G.track && G.track.total, t = now();
     const frac = p && L > 0 ? p.s / L : NaN;
@@ -197,6 +226,7 @@ var GameAudioTunnel = (function () {
 
   const hooks = {
     order: 40,
+    idle,
     bindHost(h) { if (h) host = h; },
     before: { sfxEnabled(b) { sfxOn = !!b; } },
     after: {
@@ -218,7 +248,7 @@ var GameAudioTunnel = (function () {
   })();
 
   return Object.freeze({
-    CAM_WEIGHT, WET, WET_PHONE, FB, XFADE_S, ranges, inTunnel, crossfade, camWeight, wetGain,
+    WET, FB, ranges, inTunnel, crossfade, camWeight, wetGain,
     setDef, setCamera, bind, update, inspect, hooks, _detach: detach,
   });
 })();
