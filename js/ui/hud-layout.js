@@ -1263,9 +1263,11 @@ const HudLayout = (function () {
 
   // #4798 gate: build only
   // A rotation swaps the chase seed (PHONE_PORTRAIT): re-paint when the portrait-phone answer flips.
-  let wasPortrait = null;
+  // iOS can fire resize with the old sizes and nothing once they land (sheet-shape.js SETTLE_MS): ask once more, one timer.
+  let wasPortrait = null, rotateTimer = 0;
   const onRotate = () => { const p = portraitPhone(); if (wasPortrait !== null && p !== wasPortrait && phoneStandard()) apply(); wasPortrait = p; };
-  function init(gate) { apply(); onRotate(); if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", onRotate, { passive: true }); if (gate) gate(build); else build(); watchPackUnhide(); watchReadoutSizes(); if (typeof Input !== "undefined") Input.onPointerKindChange(() => setTimeout(apply, 0)); }
+  const rotated = () => { onRotate(); clearTimeout(rotateTimer); rotateTimer = setTimeout(onRotate, 1500); };
+  function init(gate) { apply(); onRotate(); if (typeof window !== "undefined" && window.addEventListener) { window.addEventListener("resize", rotated, { passive: true }); UiShape.orientationMedia?.addEventListener?.("change", rotated); } if (gate) gate(build); else build(); watchPackUnhide(); watchReadoutSizes(); if (typeof Input !== "undefined") Input.onPointerKindChange(() => setTimeout(apply, 0)); }
   apply();
   _pub = true;
   if (doc) {

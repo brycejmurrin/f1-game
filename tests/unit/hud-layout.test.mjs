@@ -2644,7 +2644,7 @@ test("the portrait chase seed keeps SPEED, ERS, OT and AERO off each other, the 
 
 test("a rotation re-paints the chase chips with the new screen's seed", () => {
   const handlers = [];
-  const ctx = { window: { innerWidth: 852, innerHeight: 393, addEventListener: (type, fn, opts) => { if (type === "resize" && !(opts && opts.capture)) handlers.push(fn); } } };
+  const ctx = { setTimeout: () => 0, clearTimeout() {}, window: { innerWidth: 852, innerHeight: 393, addEventListener: (type, fn, opts) => { if (type === "resize" && !(opts && opts.capture)) handlers.push(fn); } } };
   const { els } = load({}, { phone: true, ctx });
   const x = () => els["#hud-speed"].props["--hl-x"];
   assert.equal(x(), "10.04");
@@ -2653,6 +2653,48 @@ test("a rotation re-paints the chase chips with the new screen's seed", () => {
   assert.equal(x(), "-20", "portrait seed painted");
   ctx.window.innerWidth = 852; ctx.window.innerHeight = 393; handlers[0]();
   assert.equal(x(), "10.04", "landscape seed painted again");
+});
+
+// #15225: iOS can fire resize with the pre-rotation sizes and nothing once the new ones land.
+function rotationPage() {
+  const resize = [], media = [], timers = new Map();
+  let id = 0, fits = 0;
+  const orientation = { matches: false, addEventListener: (type, fn) => { if (type === "change") media.push(fn); } };
+  const ctx = {
+    setTimeout: (fn) => { timers.set(++id, fn); return id; }, clearTimeout: (t) => { timers.delete(t); },
+    GameHud: { invalidateFit() { fits++; } },
+    window: { innerWidth: 852, innerHeight: 393,
+      matchMedia: (q) => (/orientation/.test(q) ? orientation : { matches: false }),
+      addEventListener: (type, fn, opts) => { if (type === "resize" && !(opts && opts.capture)) resize.push(fn); } },
+  };
+  const { els } = load({}, { phone: true, ctx });
+  timers.clear();   // boot's own deferred work
+  return { ctx, timers, x: () => els["#hud-speed"].props["--hl-x"], fits: () => fits,
+    resize: () => resize.forEach((fn) => fn()), media: () => media.forEach((fn) => fn()),
+    size: (w, h) => { ctx.window.innerWidth = w; ctx.window.innerHeight = h; },
+    settle: () => { const due = [...timers.values()]; timers.clear(); due.forEach((fn) => fn()); } };
+}
+
+test("a rotation whose sizes land after the last event re-paints the seed once the settle timer runs (#15225)", () => {
+  const p = rotationPage();
+  assert.equal(p.x(), "10.04");
+  p.resize(); p.resize(); p.media();
+  assert.equal(p.x(), "10.04", "the page still reports the old sizes");
+  assert.equal(p.timers.size, 1, "a new event replaces the timer");
+  p.size(393, 852);
+  p.settle();
+  assert.equal(p.x(), "-20", "portrait seed painted with no further event");
+  p.size(852, 393); p.media();
+  assert.equal(p.x(), "10.04", "the orientation media change alone re-paints");
+});
+
+test("a resize that keeps the orientation adds no apply(), now or after the settle timer (#15225)", () => {
+  const p = rotationPage();
+  const before = p.fits();
+  assert.ok(before > 0, "apply() is counted through GameHud.invalidateFit");
+  p.resize(); p.media(); p.settle();
+  p.size(844, 390); p.resize(); p.settle();
+  assert.equal(p.fits(), before);
 });
 
 test("an unmoved chase chip follows the screen's seed both ways; a moved one keeps its spot", () => {

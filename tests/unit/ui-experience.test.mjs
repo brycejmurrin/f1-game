@@ -208,6 +208,39 @@ test('narrow resize does not stopHome/beginHome; debounced settle only calls gfx
   assert.equal(begins, 1);
 });
 
+// #15225: on iOS innerWidth/innerHeight can hold the old pair after a rotation, with no resize once the sizes land.
+test('the orientation media change alone stamps the other Home photo, from the layout viewport', () => {
+  const dom = makeDom(), media = [], frames = [];
+  const L = 'data:image/jpeg;base64,TEFORA==', P = 'data:image/jpeg;base64,UE9SVA==';
+  const saved = { 'apex26.photoBackground': L, 'apex26.photoBackgroundPortrait': P };
+  const root = dom.document.documentElement;
+  const layout = (w, h) => { for (const [k, v] of [['clientWidth', w], ['clientHeight', h]]) Object.defineProperty(root, k, { value: v, configurable: true }); };
+  layout(393, 852);
+  const sandbox = { document: dom.document, MutationObserver: class { observe() {} }, innerWidth: 393, innerHeight: 852,
+    localStorage: { getItem: k => saved[k] ?? null },
+    UiShape: { orientationMedia: { addEventListener: (type, fn) => { if (type === 'change') media.push(fn); } } },
+    HomeWorld: { create: () => ({ end() {}, active: () => false, state: () => ({}) }) },
+    GameStore: { store: { get: (_key, value) => value, set() {} } }, TitleFx: { mode: () => 'on' },
+    AppearanceStudio: { scene: () => ({ mode: 'photo', motion: 'still' }), homeCamera: () => 'auto', onSceneChange() {} },
+    addEventListener() {} };
+  sandbox.window = sandbox;
+  const local = vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local, { filename: absSrc('js/race/mastery-store.js') });
+  loadDom(local);
+  vm.runInContext('{' + fs.readFileSync(new URL('../../js/ui/photo-studio.js', import.meta.url), 'utf8') + ';globalThis.realPhoto=PhotoStudio;}', local, { filename: absSrc('js/ui/photo-studio.js') });
+  // The real slots; only the frame maths is a probe (imageAspect needs a decoded Image).
+  vm.runInContext('globalThis.PhotoStudio = { ...realPhoto, imageAspect: () => 1.5, frameCss: (f, w, h) => { frameSizes.push([w, h]); return { size: "cover", pos: "center" }; } };',
+    Object.assign(local, { frameSizes: frames }));
+  vm.runInContext('{' + code + ';globalThis.api=UiExperience;}', local, { filename: absSrc('js/ui/experience.js') });
+  local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false }, { trackReady: () => true });
+  const image = () => dom.byId('overlay').style.getPropertyValue('--home-scene-image');
+  assert.equal(image(), 'url("' + P + '")');
+  layout(852, 393);
+  assert.equal(media.length, 1, 'one orientation listener');
+  media[0]();
+  assert.equal(image(), 'url("' + L + '")', 'landscape photo stamped with innerWidth/innerHeight still portrait');
+  assert.deepEqual([...frames.at(-1)], [852, 393], 'framed for the layout viewport');
+});
 test('stopHome cancels a pending Home resize so settle cannot fire mid-race', () => {
   const dom = makeDom();
   for (const id of ['photo-studio', 'pmsettings', 'pm-panel-appearance', 'carsetup']) dom.byId(id).hidden = true;
