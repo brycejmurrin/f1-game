@@ -2997,7 +2997,7 @@ test("WGX remaps off-axis proj (garage lens shift) with Z01·P before V", () => 
 
 test("setup preview passes explicit view for garage off-axis backends", () => {
   const cam = code("js/garage/setup-camera.js");
-  assert.match(cam, /viewProj:\s*_spVP,\s*view:\s*_spView/);
+  assert.match(cam, /F\.viewProj\s*=\s*_spVP;\s*F\.view\s*=\s*_spView;/);
 });
 
 test("TLX WebGPU path never claims #game as WebGL2 after renderer.init()", () => {
