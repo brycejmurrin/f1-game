@@ -1,7 +1,6 @@
 /* light-presets.test.mjs — the shipped lighting values must name real knobs.
  *
- * js/lighting/presets.js is 255 profiles carrying 1,921 individual knob
- * settings, keyed "trackId|timeOfDay|weather", and it IS the look everyone sees
+ * js/lighting/presets.js contains the shipped lighting profiles, keyed "trackId|timeOfDay|weather", and it IS the look everyone sees
  * on the deployed build. Each key inside a profile is a `TUNE_DEFS` id.
  *
  * NOTHING CONNECTS THE TWO FILES. The presets are a baked export from the
@@ -102,22 +101,18 @@ test("shipped presets never pin wetness (look=drive)", () => {
     "a shipped LightPresets key sets wetness — strip it (AUTO) and use ssrDryNight/ssrDryDay for dry sheen");
 });
 
-/** Full tod×weather grid: 4 times of day × 5 weathers. Fallthrough-only tracks
- *  have zero `track|…` keys and resolve to `"*"` alone — B batches fill them. */
 const TOD = ["dawn", "day", "dusk", "night"];
-const WX = ["dry", "wet", "rain", "fog", "overcast"];
+const WX = ["dry", "wet", "rain", "storm", "fog", "overcast"];
+const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
+  .filter(f => f.endsWith(".js")).map(f => f.slice(0, -3));
 
 test("every circuit ships a full tod×weather grid with no wetness pins", () => {
-  // B1a fuji/okayama + B1b korea/jerez (2026-09-30), then the last eight (2026-10-04,
-  // each copied from its nearest green-theme sibling) — each had zero track| keys
-  // and resolved to "*" alone. Every js/circuits/<id>.js now ships its own grid.
   const P = presets();
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits")).filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files found — the scan broke`);
   for (const track of circuits) {
     const keys = TOD.flatMap((tod) => WX.map((wx) => `${track}|${tod}|${wx}`));
     const missing = keys.filter((k) => !P[k] || typeof P[k] !== "object");
-    assert.deepEqual(missing, [], `${track} must ship all 20 tod×weather keys (not "*" fallthrough)`);
+    assert.deepEqual(missing, [], `${track} must ship all 24 tod×weather keys (not "*" fallthrough)`);
     const wetPins = keys.filter((k) => Object.prototype.hasOwnProperty.call(P[k], "wetness"));
     assert.deepEqual(wetPins, [],
       `${track} must not pin LT.wetness (look=drive — road wetness follows physics)`);
@@ -226,19 +221,17 @@ function resolveLive(trackId, tod, wx, extra = {}) {
     track: { def: { id: trackId, night: tod === "night" } },
     raceTimeOfDay: tod, raceWeather: wx, state: "race",
     applyRaceSettings() {}, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
-    viewRainfall: () => ({ rain: 1, wet: 0.3 }[wx] || 0),   // game.js always defines it; profiles.js gates the drizzle reseed on it
+    viewRainfall: () => ({ rain: 1, storm: 1, wet: 0.3 }[G.raceWeather] || 0),   // game.js always defines it; profiles.js gates the drizzle reseed on it
   });
   const store = vm.runInContext("LightStore", ctx).create(G);
   store.apply();
-  return { LT: vm.runInContext("LightTune.LT", ctx), TUNE_DEFS, store, stored };
+  return { LT: vm.runInContext("LightTune.LT", ctx), TUNE_DEFS, store, stored, G };
 }
 
 test("*|dawn|dry hoisted knobs resolve identically on every track", () => {
   // The REAL LightStore resolver (profiles.js), not a copy of its layering: a
   // resolver bug (shared stamp ignored, pin order swapped) must fail here. A
   // hoist that changed any cell makes two tracks disagree on a fleet knob.
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files`);
   const P = presets();
   assert.ok(P["*|dawn|dry"], "expected LightPresets['*|dawn|dry']");
@@ -257,10 +250,8 @@ test("*|dawn|dry hoisted knobs resolve identically on every track", () => {
 });
 
 test("dawn sun azimuth stays fixed across weather, including the Suzuka T5 glare correction", () => {
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   const wrong = [];
-  for (const track of circuits) for (const wx of [...WX, "storm"]) {
+  for (const track of circuits) for (const wx of WX) {
     const want = track === "paul_ricard" ? 144.5 : track === "suzuka" ? 68.5 : 128.5;
     const { LT } = resolveLive(track, "dawn", wx);
     if (LT.sunAzim !== want) wrong.push(`${track}|dawn|${wx} sunAzim=${LT.sunAzim} want ${want}`);
@@ -323,8 +314,6 @@ test("day rain resolves the shared wet grade on every track (storm inherits it)"
     saturation: 1.05, contrast: 1.12, exposureMul: 0.92,
     lampLevel: 0, alwaysLampFloor: 0.13, floodEmitMul: 0.08,
   });
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files`);
   for (const track of circuits) {
     const { LT } = resolveLive(track, "day", "rain");
@@ -346,8 +335,6 @@ test("M37: day rain/overcast/fog share the dry/wet day lamp floor on every track
       assert.equal(stamp[id], want, `*|day|${wx}.${id}`);
     }
   }
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files`);
   const drift = [];
   for (const wx of ["rain", "overcast", "fog"]) {
@@ -373,8 +360,6 @@ test("M37: dawn rain/overcast/fog share dawn lamp pools (47+ rain fallthrough)",
     assert.equal(P[`*|dawn|${wx}`].lampLevel, dry.lampLevel);
     assert.equal(P[`*|dawn|${wx}`].floodEmitMul, dry.floodEmitMul);
   }
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files`);
   const drift = [];
   for (const track of circuits) {
@@ -401,8 +386,6 @@ test("overcast and fog nights retain their own lamp pools on every track", () =>
   // Weather does not brighten a street lamp: per-track lampLevel 0.28-0.50 made
   // an overcast/foggy night out-light a clear one (Bryce's 2026-10-21 matrices).
   const P = presets(), expected = { lampLevel: 0.2, poolEnergy: 0.6, lampRadiusMul: 0.8 }, drift = [];
-  const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
-    .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   assert.ok(circuits.length >= 52, `only ${circuits.length} circuit files`);
   for (const wx of ["overcast", "fog"]) {
     for (const id of ["lampLevel", "poolEnergy", "lampRadiusMul"]) {
@@ -645,20 +628,8 @@ test("no preset sets a condition-gated knob where its gate is shut (dead entries
   assert.deepEqual(dead, [], "a preset sets a knob its condition never reads");
 });
 
-test("storm colours vary by circuit and time while rain edits and photo overrides still win", () => {
+test("storm colours allow saved rain edits and temporary photo overrides", () => {
   const P = presets();
-  for (const [key, row] of Object.entries(P)) {
-    if (!key.endsWith("|storm")) continue;
-    const [track, tod] = key.split("|");
-    const { LT } = resolveLive(track, tod, "storm");
-    const rain = resolveLive(track, tod, "rain").LT;
-    assert.notEqual(LT.tint, rain.tint, key);
-    for (const id of Object.keys(row)) {
-      assert.ok(["tint", "shadowHue", "saturation", "fogTint"].includes(id), key + "." + id);
-      assert.equal(LT[id], row[id], key + "." + id);
-    }
-    for (const id of Object.keys(rain)) if (!(id in row)) assert.equal(LT[id], rain[id], key + "." + id);
-  }
   const { LT, store } = resolveLive("monaco", "night", "storm", { saved: { "monaco|night|rain": { tint: 0.42 } } });
   assert.equal(LT.tint, 0.42);
   store.beginPhoto();
@@ -669,14 +640,33 @@ test("storm colours vary by circuit and time while rain edits and photo override
   assert.equal(LT.tint, 0.42);
 });
 
-test("each tuned circuit has 24 distinct resolved grades", () => {
-  for (const track of ["monaco", "spa", "silverstone", "suzuka", "bahrain", "singapore", "monza", "interlagos", "vegas", "imola", "abudhabi", "montreal"]) {
-    const looks = new Set();
-    for (const tod of TOD) for (const wx of [...WX, "storm"]) {
-      const { LT } = resolveLive(track, tod, wx);
-      looks.add([LT.tint, LT.gradeStr, LT.shadowHue, LT.saturation, LT.fogTint].join(","));
+test("every circuit applies distinct grades and storms only override rain colours", () => {
+  const P = presets();
+  const colour = ["tint", "gradeStr", "shadowHue", "hiHue", "saturation", "fogTint", "shadows"];
+  for (const track of circuits) {
+    const looks = new Map();
+    const { G, LT, store } = resolveLive(track, "dawn", "dry");
+    for (const tod of TOD) {
+      G.raceTimeOfDay = tod;
+      let rain;
+      for (const wx of WX) {
+        G.raceWeather = wx;
+        store.apply();
+        const key = [track, tod, wx].join("|");
+        const grade = colour.map(id => LT[id]).join(",");
+        assert.ok(!looks.has(grade), key + " duplicates " + looks.get(grade));
+        looks.set(grade, key);
+        if (wx === "rain") rain = { ...LT };
+        if (wx !== "storm") continue;
+        const row = P[key];
+        assert.notEqual(LT.tint, rain.tint, key);
+        for (const id of Object.keys(row)) {
+          assert.ok(["tint", "shadowHue", "saturation", "fogTint"].includes(id), key + "." + id);
+          assert.equal(LT[id], row[id], key + "." + id);
+        }
+        for (const id of Object.keys(rain)) if (!(id in row)) assert.equal(LT[id], rain[id], key + "." + id);
+      }
     }
-    assert.equal(looks.size, 24, track);
   }
 });
 

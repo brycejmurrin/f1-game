@@ -269,8 +269,8 @@ Run `node tools/shot/wx-grid.mjs monza` from the repository root with Chromium i
 Replace `monza` with a circuit ID. The default camera is 4.25 m above Turn 1 with a 60° field
 of view. A solo session, fixed camera, full race fog and seed 42 keep the shots comparable.
 Dawn, day, dusk and night each get dry, wet, rain, storm, overcast and fog shots.
-Storm shares the rain profile and adds its own weather effects. A circuit can also
-supply a `track|time|storm` colour grade over the rain defaults. Saved rain controls
+Storm shares the rain save slot and adds its own weather effects. Each circuit
+supplies a `track|time|storm` colour grade over the rain defaults. Saved rain controls
 and temporary photo edits take precedence. Sun position, grip and road wetness
 remain independent of this colour grade.
 The grid settles the road before each capture and records the rendered wetness in `luminance.json`.
@@ -687,11 +687,14 @@ than extremes); never re-state a knob at its default; respect the `"*"` matte-pa
 
 Status: ⬜ todo · 🟨 proposed (agent) · ✅ baked into `presets.js`
 
-All 52 circuits have a full `tod × weather` grid (1,040 condition keys, plus `"*"`, the four `"*|<tod>"` keys, and a shared `"*|<tod>|<wx>"` stamp for most conditions (list them: the `"*|` keys at the top of `js/lighting/presets.js`); `light-presets.test.mjs` fails a circuit file without one). Batches B1a (fuji, okayama from kyalami) and B1b (korea, jerez from madrid / bahrain) baked 2026-09-30 with no `wetness` pins. The last eight were copied verbatim on 2026-10-04 from their nearest green-theme sibling (same country or climate): anderstorp ← nurburgring, brands_hatch and donington ← silverstone, buddh ← sepang, dijon ← magny_cours, mont_tremblant ← montreal, mosport ← watkins_glen, zolder ← spa. Their `day|dry` and `day|rain` entries were then hand-tuned per circuit on 2026-10-27 (#1615: sun elevation, haze/`fogTint`, foliage shadow strength, rain murk; rain stays darker than dry, no `wetness` pins); the other tod×weather keys remain donor copies until each circuit's look-survey sheet is reviewed.
+All 52 circuits ship 24 time and weather combinations each. The 1,248 track keys include
+1,040 full profiles and 208 storm colour overrides. The shared defaults remain separate.
+The preset tests discover circuit files and check that the six weather conditions at all
+four times resolve to different colour settings on each circuit. This check does not
+measure visual differences. Use the paired wx-grid renders above to inspect road markings,
+reflections, lamp glare and shadow detail before signing off a circuit.
 
-The `<track>|dusk|wet` profiles are short deltas (2026-10-04): `<track>|dusk|rain` minus its falling-rain knobs plus the wet-surface knobs of `<track>|day|wet`, replacing a COPY-ALL stamp with `ambientMul` 0 / `keyMul` 0.115. Dawn|dry fill is the shared stamp `LightPresets["*|dawn|dry"]` (`ambientMul` 0.5, twilight `keyMul` 0.29): per-track dawn|dry no longer pins those two knobs, so the fleet lift is one key (profiles.js resolves `*|<tod>|<wx>` between `"*"` and the track key). Dusk|dry uses `LightPresets["*|dusk|dry"]` (twilight ambient/key fill, lamp/bloom/floodEmit, buried-sun `sunElev` fixes on 15 tracks): per-track dusk|dry keeps sun/gr/tint and Spa #1136 twilight exceptions. Night|dry authenticity is the shared stamp `LightPresets["*|night|dry"]` (ambient fill up, nightAmbLift/bloom/key down, floodEmit up): per-track night|dry keeps only exceptions (Spa flood/cityGlow, Bahrain/Qatar mast pools, …). Dusk|wet uses `LightPresets["*|dusk|wet"]` (twilight sky fill, key/bloom/floodEmit for lamp read in rain sheen, exposure trimmed): per-track dusk|wet keeps fog/ssr/tint exceptions (Spa twilight fill #1136, …). Night|wet uses `LightPresets["*|night|wet"]` (band fill and key/bloom up for lamp read in rain sheen, city glow and exposure down): per-track night|wet keeps grade and fog exceptions (Monaco tunnel grade, Spa pools/fog, …).
-
-Full-grid **mcp-probe `look-survey`** (chase + `park` + `snapCam`). Contact
+The legacy five-weather **mcp-probe `look-survey`** (chase + `park` + `snapCam`). Contact
 sheets land in ignored `artifacts/lighting/sheets/` as each circuit hits all 20
 looks (`python3 tools/lighting/look-survey-sheet.py --ready`); the existing
 curated gallery is linked from [`docs/look-survey/`](look-survey/README.md).
