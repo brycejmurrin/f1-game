@@ -127,3 +127,52 @@ test("a missing param is ignored, except engine aimParam which still throws", ()
   assert.equal(aim(null, 1, 0, 0.1, { key: "_apexAimTgt", abs: 1e-4, gain: true }), undefined);
   assert.throws(() => aim(null, 1, 0, 0.1, { key: "_apexAimTgt", rel: 1e-4, bare: true }));
 });
+
+// #15228: the engine's helpers built a fresh options literal on every parameter update, many times a frame.
+test("the engine's aim helpers hand aim() one reused options object each, thresholds unchanged", () => {
+  const seen = [];   // { opts, copy }: the object, and what it held during the call
+  const node = () => ({ connect: (t) => t, disconnect() {}, start() {}, stop() {}, gain: param(), frequency: param(), detune: param(),
+    Q: param(), playbackRate: param(), pan: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() });
+  const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {} });
+  const ctx = { currentTime: 0, state: "running", sampleRate: 8000, destination: node(),
+    createGain: node, createBiquadFilter: node, createOscillator: node, createWaveShaper: node, createBufferSource: node, createDynamicsCompressor: node,
+    createBuffer: (ch, len, sr) => ({ sampleRate: sr, length: len, duration: len / sr, numberOfChannels: ch, getChannelData: () => new Float32Array(len) }),
+    resume: () => Promise.resolve(), suspend: () => Promise.resolve(), close: () => Promise.resolve() };
+  const g = { Math, console, Object, Array, Number, String, JSON, Map, Set, WeakMap, Promise, Date, Error, parseFloat, parseInt, isFinite, Float32Array,
+    Log: { info() {}, warn() {}, debug() {}, error() {} }, document: { addEventListener() {}, hidden: false }, addEventListener() {}, removeEventListener() {},
+    setTimeout: () => 0, clearTimeout() {}, navigator: {}, AudioContext: function () { return ctx; }, fetch: () => Promise.reject(new Error("offline")),
+    __seen: (opts) => seen.push({ opts, copy: { ...opts } }) };
+  g.window = g;
+  const v = vm.createContext(g);
+  const run = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), v, { filename: absSrc(f) });
+  for (const f of ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js"]) run(f);
+  vm.runInContext("{ const real = GameAudioSignal; GameAudioSignal = { ...real, aim(p, x, t, tau, o) { __seen(o); return real.aim(p, x, t, tau, o); } }; }", v);
+  for (const f of ["js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/kerb-rumble.js", "js/audio/mix-duck.js", "js/audio/cues.js",
+    "js/audio/venue.js", "js/audio/engine-ctx.js", "js/ui/platform-session.js", "js/audio/engine.js"]) run(f);
+  vm.runInContext("KerbRumble = undefined;", v);   // it aims with its own frozen constant, not the engine's helpers
+  const A = vm.runInContext("GameAudio", v);
+  A.init(); A.startEngine();
+  seen.length = 0;
+  for (const rev of [0.4, 0.8]) { ctx.currentTime += 1 / 60; A.setEngine(rev, 0, false, rev, 4); }
+  const byHelper = (pick) => seen.filter((s) => pick(s.copy));
+  const gain = byHelper((o) => o.gain && "abs" in o), bare = byHelper((o) => o.bare);
+  for (const [name, rows] of [["aimGain", gain], ["aimParam", bare]]) {
+    assert.ok(rows.length >= 2, `${name} ran at least twice (${rows.length})`);
+    assert.equal(new Set(rows.map((s) => s.opts)).size, 1, `${name} reuses one options object`);
+  }
+  for (const s of gain) assert.deepEqual(s.copy, { key: "_apexAimTgt", abs: 1e-4, gain: true });
+  for (const s of bare) assert.deepEqual(s.copy, { key: "_apexAimTgt", rel: s.copy.rel, bare: true });
+  assert.ok(bare.some((s) => s.copy.rel === 1e-4), "the pitch and cutoff step is still 1e-4");
+  assert.ok(bare.every((s) => s.copy.rel === 1e-4 || s.copy.rel === 0.05), "no other step reaches aimParam");
+});
+
+test("the engine's aimGainRel reuses one options object and carries each caller's floor", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/audio/engine.js"), "utf8");
+  const body = src.slice(src.indexOf("  const AIM_GAIN ="), src.indexOf("  // Keep pitch/cutoff moving"));
+  const seen = [];
+  const v = vm.createContext({ Object, GameAudioSignal: { aim: (n, x, t, tau, o) => seen.push({ opts: o, copy: { ...o } }) } });
+  vm.runInContext(body + "\naimGainRel({}, 1, 0, 0.1, 0.03); aimGainRel({}, 1, 0, 0.1, 0.01);", v, { filename: absSrc("js/audio/engine.js") });
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].opts, seen[1].opts, "same object");
+  assert.deepEqual(seen.map((s) => s.copy), [0.03, 0.01].map((relFloor) => ({ key: "_apexAimTgt", gain: true, relFloor })));
+});
