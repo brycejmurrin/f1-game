@@ -36,6 +36,12 @@
 // Re-pinned 2026-12-25 #15055 (PR #15091): stands.js CROWD_BOX = FABRIC + 0.4 marks the plain crowd boxes for TLX's hop:
 // verts on the two |copy keys only (inst, models, lamps unchanged); restoring that constant alone restores the old pins (7/7).
 //
+// Re-pinned 2026-12-29 #15323 (PR #15335): the catch fences on open run-off stand behind the driving limit (gap 10.3:
+// monza from 9; cota from 5, 6 and 8). `inst`: the fence mesh and post copies move, counts unchanged. `lamps`: the
+// start-line floodlight masts behind them step out 10.86 -> 12.36 m, monza 5 and cota 4, none added or lost. `verts`:
+// those masts (and the soup copies on |copy), vertex count unchanged. `models`: cota only, light-occluder boxes move.
+// barL/barR and the post limits are identical; restoring scenery/monza.js and scenery/cota.js alone restores the old pins (7/7).
+//
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
 import { test } from "node:test";
@@ -54,10 +60,10 @@ const PINS = {
   // #14130 (PR #14179, PIN_PRINT=1): the Lesmo 2 R=65 m fillet shortens the lap 4.3 m, so lap-fraction
   // scenery and lamps slide along the road, and verge shrubs beside the marshal posts are skipped; passes
   // with js/circuits/monza.js and scenery/monza.js at base 0ee33507.
-  "monza|inst": { verts: "f0ed2fdaee88c536", inst: "d64d664a032cdffb", models: "c2ef6fd3abc157ee", lamps: "0dd39bf2aa0c7096" },
-  "monza|copy": { verts: "75b2182fd9ec1201", inst: "4058598082769132", models: "505bbc66263aa757", lamps: "0dd39bf2aa0c7096" },
-  "cota|inst": { verts: "3098a48fd2d4921a", inst: "1fc467cddca1f93d", models: "ba27cd753175c619", lamps: "19531eed7326e25e" },
-  "cota|copy": { verts: "dd3b01988b70ae0d", inst: "1fc467cddca1f93d", models: "ba27cd753175c619", lamps: "19531eed7326e25e" },
+  "monza|inst": { verts: "6957929c8f8651f7", inst: "893e67ce783f3bd2", models: "c2ef6fd3abc157ee", lamps: "5ae4cb656aef2f28" },
+  "monza|copy": { verts: "9ef37757aa5967c9", inst: "ed134049b9a28ac0", models: "505bbc66263aa757", lamps: "5ae4cb656aef2f28" },
+  "cota|inst": { verts: "576b7d47bc03771f", inst: "4d66e0ffcf68c9bd", models: "68dbeeadcb73fab4", lamps: "53f4784e8ee1973d" },
+  "cota|copy": { verts: "a0a99d3e957f3ce4", inst: "4d66e0ffcf68c9bd", models: "68dbeeadcb73fab4", lamps: "53f4784e8ee1973d" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
   "singapore|inst|night": { verts: "f0770f8ba0ee204e", inst: "eae3d6e2789fe977", models: "a5cf1f82c7f1e4bf", lamps: "3abdd2648860e169" },
   "singapore|inst|day": { verts: "7a6b5b84ff0a6d6b", inst: "8344236be2d03869", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },
