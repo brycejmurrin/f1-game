@@ -14,6 +14,9 @@ import { ROOT } from "../helpers/root.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
 import { HOOK_GROWTH_TESTS, hookAbsorb, lastReport, localFloorOptions, runToolingFast } from "../../tools/ci/tooling-fast.mjs";
 
+// ci.yml points these at its own base (or APEX_RATCHET_ABSOLUTE on a push or train run); the fixture has its own.
+for (const k of Object.keys(process.env)) if (k.startsWith("APEX_RATCHET")) delete process.env[k];
+
 const PIN = "assert." + "match(x, /y/);\n"; // split so this file is no pin itself
 const UNIT = ["tests", "unit"].join("/"), CODE = ["js", "a.js"].join("/");   // fixture paths, built so they are no repo-path reference
 const CEILING = "at or under";
@@ -47,12 +50,14 @@ ${extra}`);
     const log = fs.readFileSync(logPath, "utf8");
     return { ok: r.ok, raises: log.split("\n").filter((l) => l.startsWith("[tooling-fast] hook-growth: ")), log };
   };
-  return { put, run };
+  // Staged too: under CI the pin counters read the index, locally the working tree (ratchets.mjs pinIndexOnly).
+  const edit = (rel, text) => { put(rel, text); git("add", "--", rel); };
+  return { edit, run };
 }
 
 test("growth inside the hook's budget passes the local floor and is named; without the option (CI) it stays red", async (t) => {
-  const { put, run } = fixture(t);
-  put(`${UNIT}/pins.mjs`, PIN.repeat(7));
+  const { edit, run } = fixture(t);
+  edit(`${UNIT}/pins.mjs`, PIN.repeat(7));
   const r = await run();
   assert.equal(r.ok, true, r.log);
   assert.equal(r.raises.length, 1, r.log);
@@ -63,16 +68,16 @@ test("growth inside the hook's budget passes the local floor and is named; witho
 
 test("growth over the budget is red: 6 pins past a 5-pin absorb, or a file past the hook's line absorb", async (t) => {
   const pins = fixture(t);
-  pins.put(`${UNIT}/pins.mjs`, PIN.repeat(8));
+  pins.edit(`${UNIT}/pins.mjs`, PIN.repeat(8));
   assert.equal((await pins.run()).ok, false);
   const lines = fixture(t);
-  lines.put(CODE, "a\n".repeat(9 + hookAbsorb() + 2));
+  lines.edit(CODE, "a\n".repeat(9 + hookAbsorb() + 2));
   assert.equal((await lines.run()).ok, false);
 });
 
 test("a second, unrelated failure in the same file is never forgiven", async (t) => {
-  const { put, run } = fixture(t, { extra: 'test("other", () => { throw new Error("real"); });' });
-  put(`${UNIT}/pins.mjs`, PIN.repeat(3));
+  const { edit, run } = fixture(t, { extra: 'test("other", () => { throw new Error("real"); });' });
+  edit(`${UNIT}/pins.mjs`, PIN.repeat(3));
   const r = await run();
   assert.deepEqual([r.ok, r.raises], [false, []]);
 });
