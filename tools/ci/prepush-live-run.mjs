@@ -56,19 +56,29 @@ export function holdOf(comments) {
   return last && /^\s*hold-all\s*:/i.test(last.body) ? last : null;
 }
 
-/** The standing HOLD ALL comment, read from the Board's newest page; null when none stands or it cannot be read. */
-export function boardHold({ get = api } = {}) {
-  const issue = get(`issues/${BOARD}`, OPTS);
+/** The Board's standing HOLD ALL, read from its newest page: `{ hold, unread }`. `unread` is null when the Board was
+ *  read (then `hold` is the standing comment, or null for none) and names the failed GET otherwise (#15019 R11: a
+ *  failed read is never "no hold"). */
+export function boardHoldRead({ get = api } = {}) {
+  const unread = (why) => ({ hold: null, unread: why });
+  const issue = get(`issues/${BOARD}`, OPTS) || {};
+  if (issue.error) return unread(`issue #${BOARD}: ${issue.error}`);
   const n = issue.json?.comments;
-  if (!Number.isInteger(n) || n < 1) return null;
-  const page = get(`issues/${BOARD}/comments?per_page=100&page=${Math.ceil(n / 100)}`, OPTS);
-  let rows = Array.isArray(page.json) ? page.json : [];
+  if (!Number.isInteger(n)) return unread(`issue #${BOARD}: no comment count`);
+  if (n < 1) return { hold: null, unread: null };
+  const last = Math.ceil(n / 100);
+  const pageRows = (k) => { const r = get(`issues/${BOARD}/comments?per_page=100&page=${k}`, OPTS) || {}; return Array.isArray(r.json) ? r.json : `comments page ${k}: ${r.error || "no rows"}`; };
+  let rows = pageRows(last);
+  if (typeof rows === "string") return unread(rows);
   if (n % 100 && n > 100 && !holdMarkIn(rows)) {   // a near-empty last page: the marker may sit one page back
-    const prev = get(`issues/${BOARD}/comments?per_page=100&page=${Math.ceil(n / 100) - 1}`, OPTS);
-    rows = [...(Array.isArray(prev.json) ? prev.json : []), ...rows];
+    const prev = pageRows(last - 1);
+    if (typeof prev === "string") return unread(prev);
+    rows = [...prev, ...rows];
   }
-  return holdOf(rows);
+  return { hold: holdOf(rows), unread: null };
 }
+/** The standing HOLD ALL comment; null when none stands or it cannot be read (the warn-only pre-push notice). */
+export const boardHold = (opts) => boardHoldRead(opts).hold;
 const holdMarkIn = (rows) => rows.some((c) => /^\s*hold-(all|lifted)\s*:/i.test(c?.body || ""));
 
 /** The pre-push lines for a standing hold comment, or null. Pure. */
