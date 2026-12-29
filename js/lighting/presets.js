@@ -1008,11 +1008,11 @@ window.LightPresets = {
     "surfDetail": 2.45,
     "wetDark": 1.47,
     "shadows": 0.28,
-    "blacks": 0.268,
+    "blacks": 0.372,
     "lampLevel": 0.23,
     "gradeStr": 1.14,
     "lampBehindBias": 2.5,
-    "toe": -0.39,
+    "toe": -0.468,
     "contrast": 0.882,
     "blackLift": 0.013,
     "highlights": -0.16
@@ -1050,8 +1050,8 @@ window.LightPresets = {
     "shadows": 0.274,
     "gradeStr": 0.94,
     "lampBehindBias": 2.5,
-    "blacks": 0.265,
-    "toe": -0.386,
+    "blacks": 0.353,
+    "toe": -0.45,
     "contrast": 0.88,
     "blackLift": 0.014,
     "highlights": -0.14
@@ -8955,12 +8955,13 @@ window.LightPresets = {
     "sunCorona": 0.22,
     "coronaAureole": 0.25,
     "sunShaftMul": 0.42,
-    "shadows": 0.205,
+    "shadows": 0.235,
     "sunAzim": 68.5,
-    "blacks": 0.065,
-    "toe": -0.138,
-    "contrast": 1.04,
-    "highlights": -0.09
+    "blacks": 0.097,
+    "toe": -0.204,
+    "contrast": 1.016,
+    "highlights": -0.09,
+    "midtones": -0.025
   },
   "suzuka|dawn|fog": {
     "fogDensityMul": 1.95,
