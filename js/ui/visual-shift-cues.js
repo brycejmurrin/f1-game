@@ -45,7 +45,7 @@ const VisualShiftCues = (function () {
   const until = { upshiftL: 0, upshiftR: 0, kerb: 0, lockup: 0, wall: 0 };
 
   function hapticsOk() {
-    return typeof Input !== "undefined" && typeof Input.hapticsSupported === "function" && Input.hapticsSupported();
+    return typeof Input !== "undefined" && typeof Input.hapticsSupported === "function" && Input.hapticsSupported(true);
   }
 
   function storeApi() {
