@@ -1,0 +1,12 @@
+{
+  "files": {
+    "js/track/scenery/build-props.js": {
+      "lines": 17
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 70
+  }
+}
