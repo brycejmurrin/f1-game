@@ -163,6 +163,31 @@ const SceneryStructures = (function () {
         fn(k, step * ds);
       }
     };
+    // PANELS MEET THEIR NEIGHBOURS (#15322). A run stands `gap` outside the road, so
+    // on the outside of a bend its stations are further apart than the centreline
+    // stride, and panels cut to the stride left openings (10.6 m at Korea). panelRun
+    // returns span(k, p, pv, nx, margin): how far the panel at node k reaches
+    // back and forward along its own tangent to meet the panels pv and nx nodes away
+    // (their tangents cross half-way). Longer panels, never more of them. It keeps
+    // half the stride where the line folds over itself (inside a tight bend) and
+    // where the longer panel would end on a road or in the pit complex.
+    const panelRun = (side, gap) => {
+      const at = new Map();
+      const plan = (k) => at.get(k) || at.set(k, anchor(k, side, gap).c).get(k);
+      const reach = (p, j, dir, nominal, margin) => {
+        const b = plan((j % n + n) % n), tl = Math.hypot(p.t[0], p.t[2]);
+        const dx = (b[0] - p.c[0]) / 2, dz = (b[2] - p.c[2]) / 2, d = Math.hypot(dx, dz);
+        const ahead = tl > 1e-3 ? dir * (dx * p.t[0] + dz * p.t[2]) / tl : 0;
+        if (!(ahead > d * 0.5) || d < 1e-3) return nominal;
+        const h = d * d / ahead / tl;
+        if (h > nominal && ctx.onTrack(p.c[0] + dir * p.t[0] * h, p.c[2] + dir * p.t[2] * h, margin)) return nominal;
+        return h;
+      };
+      return (k, p, pv, nx, margin) => {
+        at.set(k, p.c);
+        return { back: reach(p, k - pv, -1, pv * ds / 2, margin), fwd: reach(p, k + nx, 1, nx * ds / 2, margin) };
+      };
+    };
     // Continuous solid wall (concrete / pit wall) at clearance `gap` beyond the edge.
     // opts.wraps (#7704): per-slab sponsor colour (TrackSceneryData.wrapColour).
     const WALL_STEP = 6;   // metres between a wall's slabs (along's stride)
@@ -205,6 +230,7 @@ const SceneryStructures = (function () {
       if (alreadyLaid("wall", s0, s1, side, gap, `${a}|${h}|${(col || []).join(",")}|${altQ}${wrapSig}`)) return;
       ctx.noteSpan("wall", s0, s1, side, gap, { h });
       recordBarrier(s0, s1, side, gap);
+      const spanAt = panelRun(side, gap);
       let slab = 0;   // not `n`: that is the node count in this scope
       along(s0, s1, WALL_STEP, (k, spacing) => {
         const p = anchor(k, side, gap);
@@ -217,8 +243,9 @@ const SceneryStructures = (function () {
         // `alt` (opt-in, metres): every other slab stands `alt` thicker, so slope-overlapped
         // neighbours never share a side plane (z-fight, coplanar-audit; TrackGeom.MIN_SEP).
         const t = alt && (slab++ & 1) ? a + alt : a;
+        const hop = Math.round(spacing / ds), { back, fwd } = spanAt(k, p, hop, hop, a / 2);
         ctx.instance(`wall|${t}|${h}|${wallCol.join(",")}${wrapSpec ? `|cap:${capCol.join(",")}` : ""}`,
-          { o: p.c, r: p.r, u: p.u, t: p.t, s: [1, 1, spacing] },
+          { o: vadd(p.c, p.t, (fwd - back) / 2), r: p.r, u: p.u, t: p.t, s: [1, 1, back + fwd] },
           (rec) => {
             rec.box([0, (h - 0.4) / 2, 0], [t, h + 0.4, 1], wallCol);   // slab
             rec.box([0, h, 0], [t * 1.1, 0.16, 1], capCol);            // coping rail on top
@@ -281,6 +308,7 @@ const SceneryStructures = (function () {
       const fEnd = fFull ? n : ((fk1 - fk0) + n) % n;
       const fTag = `fence|${side}|${gap}|${postKey}|${meshKey}`;
       const ends = fenceEnds.get(fTag) || fenceEnds.set(fTag, new Map()).get(fTag);
+      const spanAt = panelRun(side, gap);
       let firstSheet = true;
       // A strided WALL-TOP fence (detail 0, every phone; #8189): its plain mesh
       // sheets fuse into the props soup (the same spans, so the same seams) and
@@ -340,7 +368,7 @@ const SceneryStructures = (function () {
           },
           { kind: "fence", k, side });
         // RUN ENDS MEET ONCE (#8183). along() mirrors the stride past both ends of
-        // a run, so each end sheet reaches half a stride beyond it. Where that
+        // a run, so each end sheet reaches half-way to the node one stride beyond it. Where that
         // reach runs into a sheet already laid on this fence line, the two
         // overlapped nearly coplanar: Jeddah's [0, 0.99935] wall-top fence met
         // itself at the lap seam (8.6 m2 at 1.7 mm), Singapore's [0.71, 0.999] and
@@ -350,7 +378,7 @@ const SceneryStructures = (function () {
         // does not overlap is not shortened into a gap (pr-reviewer, #8189).
         const pvM = spacing - 2 * (shift || 0), nxM = spacing + 2 * (shift || 0);
         const proj = (a, b) => (b[0] - a[0]) * p.t[0] + (b[1] - a[1]) * p.t[1] + (b[2] - a[2]) * p.t[2];
-        let back = pvM / 2, fwd = nxM / 2;
+        let { back, fwd } = spanAt(k, p0, Math.round(pvM / ds), Math.round(nxM / ds), roadMargin);
         if (first) {
           for (let d = 1, D = Math.round(pvM / ds); d <= D; d++) {
             const e = ends.get((k - d + n) % n);
@@ -436,6 +464,10 @@ const SceneryStructures = (function () {
           { kind: "fence", k, side });
       }, `catchFence|${side}|${gap}|${key}`);
     };
+    const inPitComplex = (k, side, gap) => {
+      const pit = track.pit;
+      return !!pit && !!pit.keep && pit.side === side && pit.keep[k] > 0 && gap + 0.1 > pit.bands.verge && gap < pit.keep[k];
+    };
     const guardrail = (s0, s1, side, gap, col, opts) => {
       const st = (opts && opts.style) || kitOf("rail", "armco");
       if (alreadyLaid("guardrail", s0, s1, side, gap, st + "|" + (col || []).join(","))) return;
@@ -459,11 +491,23 @@ const SceneryStructures = (function () {
       // every Monaco armco (220 of them) while recordBarrier still tightened
       // the driving limit to a rail that was not there.
       const railMargin = Math.min(0.5, gap * 0.5);
+      const spanAt = panelRun(side, gap);
       along(s0, s1, 4, (k, spacing) => {
         const p = anchor(k, side, gap);
         if (SceneryGuards.refuseOnRoad(ctx, "guardrail", p.c[0], p.c[2], railMargin, () => `guardrail SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
           return;
         }
+        // THE PIT COMPLEX HAS ITS OWN BARRIERS (pits.js): the platform wall, the 65 cm
+        // lane barrier and the outer wall. A rail running on through it doubled the lane
+        // barrier (gap 4.0) or stood on the platform (3.2-3.5) on 17 circuits. The road
+        // guard above leaves the platform placeable, so the rail asks here; what the car
+        // may drive on is recordBarrier's, above, and does not change.
+        if (inPitComplex(k, side, gap)) {
+          const by = track.modelDiagnostics && track.modelDiagnostics.supersededByPit;
+          if (by) by.guardrail = (by.guardrail || 0) + 1;
+          return;
+        }
+        const hop = Math.round(spacing / ds), { back, fwd } = spanAt(k, p, hop, hop, railMargin);
         const place = { o: p.c, r: p.r, u: p.u, t: p.t };
         // A jersey barrier has no posts at all — it is a poured profile.
         if (st !== "jersey")
@@ -485,7 +529,7 @@ const SceneryStructures = (function () {
             },
             { kind: "guardrail", k, side });
         ctx.instance(railKey,
-          Object.assign({ s: [1, 1, spacing] }, place, railSolid ? { col: railCol } : null),
+          Object.assign({}, place, { o: vadd(p.c, p.t, (fwd - back) / 2), s: [1, 1, back + fwd] }, railSolid ? { col: railCol } : null),
           (rec) => {
             if (HI && (st === "doubleArmco" || st === "wArmco" || !RAIL_STYLES.has(st))) {
               if (st === "doubleArmco") { wBeam(rec, d, 0.62, 0.84, railCol); wBeam(rec, d, 1.16, 0.84, railCol); }
@@ -1037,13 +1081,17 @@ const SceneryStructures = (function () {
       }
     };
     const signBoard = (k, side, gap, kind, value) => {
-      const p = anchor(k, side, gap), b = [p.r, p.u, p.t];
+      // The face looks back down the road at the car coming at it (#15322): its normal
+      // is -t and it reads left to right along +r, whichever side it stands on. It used
+      // to face across the track, where the driver saw its 5 cm edge (and, on the right,
+      // mirrored digits). b is the anchor's basis turned a quarter about u.
+      const p = anchor(k, side, gap), face = [-p.t[0], -p.t[1], -p.t[2]], b = [face, p.u, p.r];
       if (SceneryGuards.refuseOnRoad(ctx, "signBoard", p.c[0], p.c[2], 1.5, () => `signBoard SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
         return;
       }
       const signRec = ctx.note("signBoard", [p.c[0], p.c[1] + 1, p.c[2]], [2.5, 2, 0.3], { k, side, board: kind, value });
       const postH = 1.35;
-      const proud = -side * 0.05;   // segment relief toward the viewer
+      const proud = 0.05;   // segment relief toward the viewer
       // The post goes up only under a face that stands: a refused face hands
       // the record back and leaves no bare post (#10152 m3, as billboard()).
       // The face is tested with the guard its addBox/addCyl applies, so the post
@@ -1055,29 +1103,28 @@ const SceneryStructures = (function () {
       };
       if (kind === "speed") {
         const R = 0.52, cc = vadd(p.c, p.u, postH + R);
-        const fwd = [-side * p.r[0], -side * p.r[1], -side * p.r[2]];
-        const db = [p.u, fwd, p.t];
+        const db = [p.r, face, p.u];
         // The digits hang on the face: where the road guard culls the disc
         // (a pit or road footprint under it), they are skipped with it — 26
         // digits floated 1.1-1.8 m up on a bare post (indianapolis, qatar).
         if (!post(ctx.rejRad(cc, R, 0.05, db))) return;   // the rim stands: so do its post and record, whatever the face does
         if (addCyl(out, cc, R, 0.05, [0.85, 0.16, 0.14], 12, db) === false) return;       // red rim disc
-        if (addCyl(out, vadd(cc, fwd, 0.02), R * 0.80, 0.05, [0.95, 0.95, 0.93], 12, db) === false) return;   // white face
+        if (addCyl(out, vadd(cc, face, 0.02), R * 0.80, 0.05, [0.95, 0.95, 0.93], 12, db) === false) return;   // white face
         const digs = String(Math.max(10, Math.min(99, value || 80))).split("").map(Number);
         digs.forEach((d, i) => {
-          const dc = vadd(cc, p.t, (i - (digs.length - 1) / 2) * 0.36);
-          signDigit(dc, p.r, p.u, p.t, 0.34, 0.62, -side * 0.06, [0.10, 0.10, 0.12], d);
+          const dc = vadd(cc, p.r, (i - (digs.length - 1) / 2) * 0.36);
+          signDigit(dc, face, p.u, p.r, 0.34, 0.62, 0.06, [0.10, 0.10, 0.12], d);
         });
       } else if (kind === "braking") {
         const w2 = 1.3, h2 = 0.9, cc = vadd(p.c, p.u, postH + h2 / 2);
         if (!post(rejBox(cc, [0.05, h2, w2], b))) return;
         if (addBox(out, cc, [0.05, h2, w2], [0.92, 0.92, 0.90], b) === false) return;   // white panel face
         const nStripes = Math.max(1, Math.min(3, value || 2));
-        const diagU = norm([p.u[0] + p.t[0], p.u[1] + p.t[1], p.u[2] + p.t[2]]);
+        const diagU = norm([p.u[0] + p.r[0], p.u[1] + p.r[1], p.u[2] + p.r[2]]);
         for (let i = 0; i < nStripes; i++) {
           const sx = (i - (nStripes - 1) / 2) * (w2 / (nStripes + 0.4));
-          const sc = vadd(vadd(cc, p.t, sx), p.r, proud);
-          addBox(out, sc, [0.02, h2 * 1.15, 0.16], [0.85, 0.15, 0.13], [p.r, diagU, p.t]);
+          const sc = vadd(vadd(cc, p.r, sx), face, proud);
+          addBox(out, sc, [0.02, h2 * 1.15, 0.16], [0.85, 0.15, 0.13], [face, diagU, p.r]);
         }
       } else {   // "corner" number board
         const w2 = 1.0, h2 = 0.85, cc = vadd(p.c, p.u, postH + h2 / 2);
@@ -1085,8 +1132,8 @@ const SceneryStructures = (function () {
         if (addBox(out, cc, [0.05, h2, w2], [0.92, 0.92, 0.90], b) === false) return;
         const digs = String(Math.max(1, Math.min(99, value || 1))).split("").map(Number);
         digs.forEach((d, i) => {
-          const dc = vadd(cc, p.t, (i - (digs.length - 1) / 2) * 0.38);
-          signDigit(dc, p.r, p.u, p.t, 0.36, 0.58, proud, [0.10, 0.10, 0.12], d);
+          const dc = vadd(cc, p.r, (i - (digs.length - 1) / 2) * 0.38);
+          signDigit(dc, face, p.u, p.r, 0.36, 0.58, proud, [0.10, 0.10, 0.12], d);
         });
       }
     };

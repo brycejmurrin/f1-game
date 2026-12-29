@@ -1735,6 +1735,7 @@
       "script": "test:node-slow",
       "kind": "node",
       "files": [
+        "tests/unit/barrier-panel-gaps.test.mjs",
         "tests/unit/car-mesh-anchors.test.mjs",
         "tests/unit/cockpit-crest-stripe.test.mjs",
         "tests/unit/cockpit-pale-surfaces.test.mjs",
