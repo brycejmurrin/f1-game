@@ -28,7 +28,7 @@ function page({ throwOn = null, clock = { t: 0 } } = {}) {
   }
   const def = { id: "monza", path: { pts: [[0, 0], [1, 0], [1, 1]] } };
   const ctx = vm.createContext({
-    console, URL, Promise,
+    console, URL, Promise, LightTune: { LT: { festive: 2 } },
     Worker: FakeWorker,
     localStorage: makeStorage(store),
     location: { href: "https://example.test/index.html" },
@@ -91,6 +91,7 @@ test("post: a preview answer timeout settles false and keeps the worker (the no-
   await settle();
   const m = p.workers[0].posts.at(-1);
   assert.equal(m.type, "build");
+  assert.equal(m.festive, 2, "the FESTIVE LIGHTS ask crosses with the build (#15115)");
   p.workers[0].onmessage({ data: { type: "built", seq: m.seq, id: "monza", models: [] } });
   assert.equal((await built).type, "built");
 });

@@ -849,7 +849,7 @@ test("warmPrograms dedupes on the build key: weather asks no second warm, darkne
   const c = {
     trackIdx: 0, raceTimeOfDay: "default", raceWeather: "dry", Tracks: { LIST: [{ id: "t0" }] }, sessionDarkFor: () => dark,
     fieldSize: () => 20, PerfGov: { tier: () => tier }, gfx: { warm: () => { warms++; } }, carDraw: { warmCockpitTelemetry() {} },
-    customTeam: { rowRev: () => rev },
+    customTeam: { rowRev: () => rev }, LT: { festive: 0 },
     menuKey: (idx) => [idx, c.raceTimeOfDay, c.raceWeather, 20].join("|"),
   };
   vm.createContext(c);

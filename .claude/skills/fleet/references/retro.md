@@ -14,7 +14,7 @@ this role on 2026-12-16 (#12728); the page moved here from skill `dispatcher`.
   orchestrator turns them into batches ([planner.md](planner.md)). The retro never files a row as its own issue and
   never edits an existing issue. A docs/notes PR happens only when the brief names one.
 - **Report lines:** the brief's last line (`LEDGER_END`). Send at most 3 lines to the orchestrator (`brief.mjs send
-  orchestrator`, never the parent alias: SKILL.md §Report lines): the retro issue, the top row, and any row only Bryce can
+  orchestrator`; the parent alias: SKILL.md §Report lines): the retro issue, the top row, and any row only Bryce can
   settle. The detail goes in the comment.
 - **STOP AT:** post the report with what is measured so far, and mark the rows you did not measure. Then send the
   `LEDGER_END` lines and stop.

@@ -920,7 +920,7 @@ test("calendar adoption carries current paid escrow and weekend lock to the rema
 
 // Execute the actual planning UI with a small DOM; source-text references alone
 // cannot prove that recovery actions download the right snapshot or require consent.
-function planningUiFixture({ I18n = i18nStub(), protectedSave = false, conflict = false, locked = false, emptyCatalog = false, short = false, free = false } = {}) {
+function planningUiFixture({ I18n = i18nStub(), protectedSave = false, conflict = false, locked = false, emptyCatalog = false, short = false, free = false, refuse = false } = {}) {
   class Node {
     constructor(tag, cls = "", text = "") { this.tag = tag; this.className = cls; this.textContent = text; this.children = []; this.attrs = {}; }
     appendChild(n) { n.parentNode = this; this.children.push(n); return n; }
@@ -929,7 +929,7 @@ function planningUiFixture({ I18n = i18nStub(), protectedSave = false, conflict 
     click() { if (!this.disabled && this.onclick) this.onclick(); if (this.tag === "a") downloads.push({ name: this.download, blob: blobs.get(this.href) }); }
     remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((n) => n !== this); }
   }
-  const downloads = [], blobs = new Map(), revoked = [], calls = { reload: [], adopt: 0, rebuild: 0, stake: [], sponsor: [], cash: [] };
+  const downloads = [], blobs = new Map(), revoked = [], calls = { reload: [], adopt: 0, rebuild: 0, stake: [], sponsor: [], cash: [], refused: 0 };
   let adoptSucceeds = false;
   const el = (tag, cls, text) => new Node(tag, cls, text);
   const localRaw = '{"money":250,"season":{"calIds":["gone"]}}';
@@ -942,9 +942,9 @@ function planningUiFixture({ I18n = i18nStub(), protectedSave = false, conflict 
     adopt: () => { calls.adopt++; return adoptSucceeds; },
     transition: () => ({ name: "POWERTRAIN FREEZE", seasons: 1, changes: [{ category: "Engine", from: "Premium", to: "Stock" }] }),
     sponsorOffers: () => [{ i: 0, chosen: true, label: "Clean 4 rounds", pay: 400 }, { i: 1, chosen: false, label: "Score 3 points", pay: 450 }],
-    chooseSponsor: (i) => { calls.sponsor.push(i); return true; },
+    chooseSponsor: (i) => { calls.sponsor.push(i); return !refuse; },
     lastSponsor: () => ({ met: false, label: "Clean 4 rounds", done: 3, need: 4, pay: 400 }),
-    stake: () => 0, stakeShort: () => short, chooseStake: (v) => { calls.stake.push(v); return !(v && short); },
+    stake: () => 0, stakeShort: () => short, chooseStake: (v) => { calls.stake.push(v); return refuse ? false : !(v && short); },
     factory: () => ({ savings: emptyCatalog ? 0 : 21, count: emptyCatalog ? 0 : 2 }),
     cash: (price, wages) => { calls.cash.push([price, wages]); return { afterPurchase: 1000 - price, wages: wages ?? 95, low: Math.max(0, 905 - price), high: 2800 - price }; },
   };
@@ -961,7 +961,7 @@ function planningUiFixture({ I18n = i18nStub(), protectedSave = false, conflict 
   const UI = vm.runInContext("CareerPlanningUI", ctx);
   const left = new Node("div"), objective = new Node("div"), factory = new Node("button");
   const row = (label, value) => el("div", "", label + ": " + value);
-  UI.append({ left, objective, factory, rebuild: () => calls.rebuild++, el, row });
+  UI.append({ left, objective, factory, rebuild: () => calls.rebuild++, el, row, saveRefused: () => { calls.refused++; return true; } });
   const walk = (n) => [n, ...n.children.flatMap(walk)];
   const button = (label, root = left) => walk(root).find((n) => n.tag === "button" && n.textContent === label);
   const text = (root) => walk(root).map((n) => n.textContent).join("\n");
@@ -1610,6 +1610,18 @@ test("a COMMITTED stake the balance cannot cover is a disabled, labelled button;
   assert.deepEqual(f.calls.stake, [false]); assert.equal(f.calls.rebuild, 1);
   const funded = planningUiFixture();
   assert.equal(funded.button("Committed · 50 cr stake", funded.objective).disabled, false);
+});
+
+// #14947: a refused save rolls the sponsor/stake choice back; the tap must announce like the brief buttons.
+test("a refused sponsor or stake tap announces saveRefused and does not rebuild as success", () => {
+  const f = planningUiFixture({ refuse: true });
+  f.button("Score 3 points · 450 cr").click();
+  f.button("Committed · 50 cr stake", f.objective).click();
+  f.button("Standard", f.objective).click();
+  assert.deepEqual(f.calls.sponsor, [1]);
+  assert.deepEqual(f.calls.stake, [true, false]);
+  assert.equal(f.calls.refused, 3);
+  assert.equal(f.calls.rebuild, 0);
 });
 
 const BUDGET_COST = (Career) => Career.state().budgetCost;

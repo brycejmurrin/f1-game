@@ -723,6 +723,39 @@ test("foreign compact merges preserve compatible winners, stamps and pending ret
   }
 });
 
+test("#14986: SAVE RETRY flushes InputGhost so a foreign input tape is not overwritten", () => {
+  const disk = new Map();
+  let refuse = true;
+  const h = createHarness({ store: disk, deferWrites: true, failWrites: () => refuse });
+  const source = readFileSync(join(ROOT, "js/ui/select-screen.js"), "utf8");
+  const begin = source.indexOf("const retrySave = () => {");
+  const end = source.indexOf("let recoveryExporting", begin);
+  assert.ok(begin >= 0 && end > begin);
+  const { InputGhost, GameStore } = h;
+  const ctx = h.sandbox;
+  ctx.store = GameStore.store;
+  ctx.G = { announce() {}, season: null };
+  ctx.hideSaveWarning = () => {};
+  ctx.showSaveWarning = () => {};
+  vm.runInContext(source.slice(begin, end) + ";globalThis.retrySaveAction=retrySave", ctx,
+    { filename: join(ROOT, "js/ui/select-screen.js") });
+  const key = "apex26.inputGhost.v1";
+  InputGhost.setTrack("monza");
+  driveLap(InputGhost, 40, 20);
+  InputGhost.flush();
+  assert.equal(disk.has(key), false);
+  assert.ok(GameStore.store.writeFailed());
+  const B = createHarness({ store: disk });
+  B.InputGhost.setTrack("spa");
+  driveLap(B.InputGhost, 40, 21);
+  B.InputGhost.flush();
+  refuse = false;
+  ctx.retrySaveAction();
+  const saved = JSON.parse(disk.get(key));
+  assert.equal(saved.monza.time, 20);
+  assert.equal(saved.spa.time, 21);
+});
+
 test("a stored tape decodes once across repeated setTrack on the same packed entry (#11368)", () => {
   const session = createHarness();
   session.InputGhost.setTrack("monza");

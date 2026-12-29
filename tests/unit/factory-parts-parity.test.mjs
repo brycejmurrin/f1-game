@@ -16,7 +16,12 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const { Parts, Teams } = loadParts();
 const K = ["speed", "accel", "cornering", "braking"];
@@ -111,4 +116,31 @@ test("free-play cap: the works car is free, BUDGET is the upgrade allowance on t
     assert.equal(Parts.freeBudget(t) - works, Parts.BUDGET, `${t.id}: ${works} + ${Parts.BUDGET}`);
   }
   assert.equal(Parts.freeBudget({ id: "custom", engine: null }), Parts.BUDGET + Parts.getCost({}, { id: "custom", engine: null }));
+});
+
+// #14968 R5: the garage ERS row quotes the same BOOST / OT seconds the race loop uses.
+test("#14968 R5: garage ERS chip durations match drainFor and otTimeFor", () => {
+  const sheet = fs.readFileSync(path.join(ROOT, "js/garage/setup-sheet.js"), "utf8");
+  const fn = sheet.match(/function ersBatteryChipData[\s\S]*?\n\}/);
+  assert.ok(fn, "ersBatteryChipData");
+  const ctx = { Parts, console, Math, Object, globalThis: null };
+  ctx.globalThis = ctx; ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/consts.js"), "utf8"), ctx, { filename: absSrc("js/physics/consts.js") });
+  vm.runInContext(fn[0] + "\nglobalThis.__chip = ersBatteryChipData;", ctx, { filename: absSrc("js/garage/setup-sheet.js") });
+  const chip = ctx.__chip;
+  const PhysicsConsts = ctx.PhysicsConsts;
+  const { DRAIN_LO, DRAIN_HI, OT_TIME_LO, OT_TIME_HI } = PhysicsConsts;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const sample = ["standard", "harvest", "harvest_max", "overcharge"];
+  const rb = team("redbull");
+  for (const id of sample) {
+    const { deploy } = Parts.ersProfile({ ers: id }, rb);
+    const wantBoost = 1 / lerp(DRAIN_HI, DRAIN_LO, deploy);
+    const wantOt = lerp(OT_TIME_LO, OT_TIME_HI, deploy);
+    const got = chip({ id }, rb);
+    assert.ok(Math.abs(got.boostSec - wantBoost) < 1e-9, `${id} boost`);
+    assert.ok(Math.abs(got.otSec - wantOt) < 1e-9, `${id} ot`);
+  }
 });

@@ -507,6 +507,40 @@ test("step(): Down off a pane's last in-band control reaches the pane's own cont
   assert.equal(step(credit, 0, 1, [tab, pick, credit, foot]).id, "foot", "the pane's last control still lands on the foot");
 });
 
+test("#14956: wheel over #game with #carsetup on top does not scroll #cs-options", () => {
+  const dom = makeDom();
+  const garage = dom.makeElement("div");
+  garage.id = "carsetup";
+  garage.contains = () => false;
+  garage.parentNode = { nodeType: 9 };
+  const game = dom.makeElement("div");
+  game.id = "game";
+  const options = {
+    id: "cs-options",
+    className: "pane",
+    nodeType: 1,
+    _overflowY: "auto",
+    scrollTop: 100,
+    scrollHeight: 800,
+    clientHeight: 200,
+    parentElement: garage,
+    parentNode: garage,
+    closest: () => null,
+    contains: () => false,
+  };
+  garage.appendChild(options);
+  const nav = loadMenuNav({ document: dom.document, layer: garage });
+  let prevented = false;
+  nav.onWheel({
+    target: game,
+    deltaY: 120,
+    deltaMode: 0,
+    preventDefault() { prevented = true; },
+  });
+  assert.equal(options.scrollTop, 100);
+  assert.equal(prevented, false);
+});
+
 test("MenuNav leaves every arrow, keyboard and pad, to a region that routes them itself (data-nav=own)", () => {
   const { ownsArrows } = loadMenuNav();
   const region = {};

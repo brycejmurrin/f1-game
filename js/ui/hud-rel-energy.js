@@ -36,7 +36,7 @@ const HudRelEnergy = (function () {
 
   function bag(car) {
     let b = st.get(car);
-    if (!b) { b = { lap: -1, lap0: 0, used: 0, hot: 0, prev: null }; st.set(car, b); }
+    if (!b) { b = { lap: -1, used: 0, hot: 0, prev: null }; st.set(car, b); }
     return b;
   }
 
@@ -47,15 +47,12 @@ const HudRelEnergy = (function () {
     if (!Number.isFinite(e)) return;
     const b = bag(car);
     const lap = car.lap | 0;
-    const deployNow = !!(car.deploying || (car.otT > 0));
-    if (lap !== b.lap) { b.lap = lap; b.lap0 = e; b.used = 0; b.hot = 0; b.prev = e; return; }
-    if (b.prev != null) {
-      const drop = Math.max(0, b.prev - e);
-      if (drop > 0) b.used += drop;
-    }
+    const dep = !!(car.deploying && !(car.otT > 0));
+    if (lap !== b.lap) { b.lap = lap; b.used = 0; b.hot = 0; b.prev = e; return; }
+    if (b.prev != null) b.used = Math.max(0, b.used + b.prev - e);
     b.prev = e;
-    if (deployNow) b.hot = 1;
-    else if (b.hot > 0) b.hot *= HOT_DECAY;
+    if (dep) b.hot = 1;
+    else { b.hot *= HOT_DECAY; b.used *= HOT_DECAY; }
   }
 
   function recentHeavy(b) {

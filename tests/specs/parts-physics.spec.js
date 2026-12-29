@@ -1775,7 +1775,7 @@ test.describe("Wet compounds are a trade, not a penalty", () => {
 
     // 1. Three weather knots — dry-road cost, damp, storm (#5289 dry row; #5456
     //    pins the shape player and AI both read).
-    expect(Object.keys(t.table).sort()).toEqual(["dry", "rain", "wet"]);
+    expect(Object.keys(t.table).sort()).toEqual(["dry", "rain", "snow", "wet"]);   // snow: opt-in fourth row (#15113)
 
     const [drySlick, dryInter, dryFull] = t.table.dry;
     expect(drySlick).toBe(1);
@@ -1792,6 +1792,11 @@ test.describe("Wet compounds are a trade, not a penalty", () => {
     // against treadFor's 0.72 is pinned in tests/unit/wet-grip-ladder.test.mjs).
     expect(t.table.wet[1]).toBeGreaterThan(t.table.wet[2]);
     expect(t.table.rain[2]).toBeGreaterThan(t.table.rain[1]);
+    // Snow (#15113): below rain on every tread, and the deeper the tread the better.
+    const [snowSlick, snowInter, snowFull] = t.table.snow;
+    t.table.snow.forEach((g, i) => expect(g).toBeLessThan(t.table.rain[i]));
+    expect(snowFull).toBeGreaterThan(snowInter);
+    expect(snowInter).toBeGreaterThan(snowSlick);
 
     // 2. THE ADDITIVE INVARIANT, at its source: the slick column is the old
     //    weather-only gripMult(), value for value. That is why a car on slicks

@@ -648,6 +648,7 @@ const TRACK_VM = [
   "js/track/scenery/detail.js",
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
+  "js/track/scenery/festive-lights.js", // SceneryFestive: the festive bulb strings build-props hangs after the pit complex (#15115)
   "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
   "js/track/scenery/baked-models.js", // SceneryBakedModels: bakedModel / flushModels build-props creates per build (#9573 m1)
   "js/track/scenery/build-props.js",
@@ -1080,6 +1081,8 @@ const LAZY_AGENT = [
   // Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror
   // (tests/unit/puddles.test.mjs). No runtime reader, so off the boot wall (#5900); M4 is FULL.
   "js/render/shared/puddles.js",
+  // SnowCover: the ONE reference for the snow ground-cover mask GLX and TLX hand-mirror (tests/unit/snow-fx.test.mjs). No runtime reader.
+  "js/render/shared/snow-cover.js",
   // TLXShaders.matDetailMath: the JS twin of tsl-lit's matDetail weights; only tlx-mat-detail.test.mjs reads it (#10311 m1).
   "js/render/three/tsl-mat-detail-math.js",
   "js/agent/agent-race.js", // AgentRace.raceOrCount(G): race or countdown state (#7932 m10)
@@ -1243,6 +1246,7 @@ const LAZY_RACE_SESSION = [
   "js/fx/visor-optics-port.js",  // VisorPort: the eye-port geometry (portBox/portPath/portImage; #9278 m2). Eval-time input of visor-optics
   "js/fx/visor-optics.js",     // Helmet optics bind to the live context before race entry; no title parse/compile cost.
   "js/fx/visor-grime.js",      // VisorGrime (#13573): visor dirt + tear-offs; Droplets.tick typeof-guards it
+  "js/fx/snow.js",             // Snow (#15114): snow visuals amounts (fall, cover) + the snow sky; game.js and Atmosphere typeof-guard it
   "js/input/touch-button-actions.js",
   "js/input/adaptive-assists.js", // AdaptiveAssists: steps drivingHelp after clean laps / incidents (#13580)
   "js/data/garage-departure-motion.js",
@@ -1691,6 +1695,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
   "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
   "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
+  "js/track/scenery/festive-lights.js", // SceneryFestive: the festive bulb strings build-props hangs after the pit complex (#15115)
   "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
   "js/track/scenery/baked-models.js", // SceneryBakedModels: bakedModel / flushModels build-props creates per build (#9573 m1)
   "js/track/scenery/build-props.js",

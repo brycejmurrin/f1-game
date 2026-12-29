@@ -46,7 +46,7 @@ test("the speed-keyed mu: LAT_MAX at rest, F1-like g in fast corners", () => {
 test("the grip pair and REVISION move together: a new pair makes old lap records incomparable", () => {
   // SessionRecords.config, InputGhost and StrategyWire key on REVISION. Changing the pair? Bump REVISION, then this row.
   const { PC } = load();
-  assert.deepEqual([PC.LAT_MAX, PC.DOWNFORCE, PC.REVISION], [18.25, 1.88, "2026-12-flying-start-charge-1"]);
+  assert.deepEqual([PC.LAT_MAX, PC.DOWNFORCE, PC.REVISION], [18.25, 1.88, "2026-12-snow-grip-1"]);
 });
 
 const refs = loadRefs();

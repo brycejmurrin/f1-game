@@ -87,3 +87,15 @@ test("a listener whose own raw write fails does not recurse", () => {
   assert.equal(store.retryFailed().durable, true);
   assert.equal(store.writeFailed(), null);
 });
+
+test("a refused quiet rawSet leaves no override, failed key, or banner (#14979)", () => {
+  const { store, disk } = loadStore();
+  const seen = [];
+  store.subscribe((c) => seen.push(c));
+  disk.full = true;
+  assert.equal(store.rawSet("photoBackground", "data:image/jpeg;base64,xx", true), false);
+  assert.equal(store.writeFailed(), null);
+  assert.equal(store.failedKeys().length, 0);
+  assert.equal(seen.filter(raisesBanner).length, 0);
+  assert.equal(store.raw("photoBackground"), null, "the refused cosmetic value is not kept as an override");
+});

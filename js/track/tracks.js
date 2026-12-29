@@ -37,7 +37,8 @@ const Tracks = (function () {
     const chunk = !!(opts && opts.chunkRibbons && track._gfx && track._gfx.createChunkedMesh);
     const slots = track._gridSlots != null ? track._gridSlots : 0;
     const terrain = !!(opts && opts.chunkTerrain && track._gfx && track._gfx.createChunkedMesh);
-    return [def.id, track._night ? 1 : 0, slots, chunk ? 1 : terrain ? 2 : 0, track._detail | 0].join("|");
+    return [def.id, track._night ? 1 : 0, slots, chunk ? 1 : terrain ? 2 : 0, track._detail | 0,
+      SceneryFestive.wanted() ? 1 : 0].join("|");   // festive lights change the props soup (#15115)
   }
 
   function previewKey(def) {

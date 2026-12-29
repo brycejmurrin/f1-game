@@ -1326,7 +1326,7 @@ test("the rail: per-tool hint under 1 SHAPE (the stage copy is hidden on a phone
   assert.ok(toolsGroup && toolsGroup.children.some((c) => c.classList.contains("td-chips") && c.children.every((t) => t.dataset.tool)), "the hint sits in the TOOLS group");
   assert.match(hint.textContent, /^EDIT: POINT selects one/);
   // Phone/short-viewport layout of the hint, rail and stage is measured on a real page by the spec and the UI survey matrix, not pinned here as CSS text.
-  for (const [tool, re] of [["draw", /^DRAW: draw one closed loop/], ["corner", /^CORNER: tap a point to stamp/], ["hairpin", /^HAIRPIN: tap a point/], ["straight", /^STRAIGHT: tap a point/], ["select", /^EDIT: /]]) {
+  for (const [tool, re] of [["draw", /^DRAW: draw one closed loop/], ["corner", /^CORNER: click a point to stamp/], ["hairpin", /^HAIRPIN: click a point/], ["straight", /^STRAIGHT: click a point/], ["select", /^EDIT: /]]) {
     b.D.setTool(tool);
     assert.match(hint.textContent, re, tool);
     assert.equal(stageHint.textContent, hint.textContent, "one string, two places");
@@ -1391,6 +1391,16 @@ test("the canvas's press-and-hold row: DELETE · START HERE · CLOSE act on that
   assert.deepEqual([row.style.left, row.style.bottom], ["10px", "10px"], "opens away from the bottom edge");
   chipsIn(row, "START HERE")[0].click();
   assert.deepEqual(plain(b.D.state().design.pts[0]), before[4], "START HERE on that point");
+  b.ctx.CssZoom = { of: () => 1.15 };
+  const mapCanvas = b.root.querySelector("canvas");
+  Object.defineProperty(mapCanvas, "offsetTop", { value: 46, configurable: true });
+  Object.defineProperty(stage, "clientHeight", { value: 500, configurable: true });
+  hooks.onContext(5, { x: 600, y: 50 });
+  assert.deepEqual(
+    [row.style.right, row.style.top, row.style.left, row.style.bottom],
+    ["118px", "89px", "", ""],
+    "at UI zoom 1.15 and below the toolbar the menu sits in stage-local CSS px",
+  );
   hooks.onContext(0, { x: 100, y: 100 });
   assert.equal(chipsIn(row, "START HERE")[0].disabled, true, "the start itself cannot be the new start");
   chipsIn(row, "CLOSE")[0].click();

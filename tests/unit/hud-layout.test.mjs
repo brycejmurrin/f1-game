@@ -1125,6 +1125,25 @@ test("#11314 H4: a newer-version blob is kept and logged; an older one is replac
   assert.match(log3[0], /stored version 3 .*reset to shipped/);
 });
 
+test("#14985 m3: commit() refuses a newer-version blob and the notice hook fires", () => {
+  const future = { v: 5, standard: { other: { map: { x: 3, y: 0, s: 100 } } } };
+  const log = [];
+  const { H, written } = load3({ stored: { hudLayout: future }, log });
+  H.set("map", { x: 9 }, "other", "standard", true);
+  assert.equal(H.commit(), false, "commit reports the newer-layout refusal");
+  assert.equal(written.hudLayout, future, "the newer blob stays in the store");
+  assert.equal(H.keptLayoutNotice(), "The HUD layout was saved by a newer version and is kept.");
+});
+
+test("#14985 m3: the HUD editor shows the newer-layout refusal after a reset", () => {
+  const future = { v: 5, standard: { other: { map: { x: 3, y: 0, s: 100 } } } };
+  const e = visibilityEditor(false, { hudLayout: future });
+  e.H.resetSet("other", "standard");
+  assert.equal(e.stored.hudLayout, future, "RESET LAYOUT keeps the newer blob");
+  const notice = e.document.getElementById("pm-hl-kept");
+  assert.equal(notice.textContent, "The HUD layout was saved by a newer version and is kept.");
+});
+
 test("#11314 H4: a string version \"4\" reads and saves as v4", () => {
   const { H, written } = load3({ stored: { hudLayout: { v: "4", standard: { other: { map: { x: 3, y: 0, s: 100 } } } } } });
   assert.equal(H.get("map", "other", "standard").x, 3);
@@ -1996,7 +2015,7 @@ test("portrait Helmet keeps v4 map and gaps off timing without persisting the fi
 
 // Real SettingRow + HudElements + HudLayout, including the original preference
 // rows. A saved JSON change alone must not masquerade as a live game change.
-function visibilityEditor(phone = false) {
+function visibilityEditor(phone = false, seed = {}) {
   const dom = makeDom({ readyState: 'loading' }), document = dom.document;
   const lookup = document.getElementById, create = document.createElement;
   document.getElementById = id => dom.has(id) ? lookup(id) : null;
@@ -2006,7 +2025,7 @@ function visibilityEditor(phone = false) {
     return el;
   };
   const host = dom.makeElement('details', 'pm-hud-details'); dom.body.appendChild(host);
-  const stored = {}, changes = [], owners = [], listeners = [], timers = [];
+  const stored = Object.assign({}, seed), changes = [], owners = [], listeners = [], timers = [];
   const store = { get: (k, d) => k in stored ? stored[k] : d, set(k, v) {
     stored[k] = v; changes.push(k); for (const fn of listeners) fn({ key: k });
   }, subscribe: fn => listeners.push(fn) };
@@ -3412,4 +3431,105 @@ test("#14457 H1: a camera switch with the placement fold closed reads no style a
   e.document.body.classList.remove("hud-prof-minimal");
   e.H.setCam("cockpit");
   assert.equal(sum.textContent, "EXACT HUD PLACEMENT · SHIPPED");
+});
+
+function loadBottomStripDom({ phone = false, desktop = false } = {}) {
+  const dom = makeDom();
+  const { document } = dom;
+  const hud = document.getElementById("hud");
+  const bottom = dom.makeElement("div");
+  bottom.className = "hud-bottom";
+  document.body.appendChild(bottom);
+  const ids = ["hud-gearbox", "hud-speed", "hud-energy", "hud-tyre", "hud-pit", "hud-ot", "hud-aero", "hud-bb"];
+  for (const id of ids) {
+    const el = document.createElement("div");
+    el.id = id;
+    if (id === "hud-tyre" || id === "hud-pit") el.hidden = true;
+    bottom.appendChild(el);
+  }
+  const pitActions = document.createElement("div");
+  pitActions.id = "hud-pit-actions";
+  for (const bid of ["hud-work", "hud-end-session"]) {
+    const btn = document.createElement("button");
+    btn.id = bid;
+    btn.hidden = true;
+    pitActions.appendChild(btn);
+  }
+  bottom.appendChild(pitActions);
+  const written = {};
+  const cls = new Set(desktop ? ["desktop"] : []);
+  const touchHelmetHidden = new Set(["hud-ot", "hud-aero", "hud-bb", "hud-pit"]);
+  const styleOf = (el) => ({
+    display: phone && touchHelmetHidden.has(el.id) ? "none" : "block",
+    visibility: "visible",
+  });
+  const ctx = {
+    console,
+    document,
+    window: {
+      innerWidth: phone ? 852 : 1280,
+      innerHeight: phone ? 393 : 720,
+      getComputedStyle: styleOf,
+    },
+    getComputedStyle: styleOf,
+    GameStore: { store: { get: (k, d) => (k in written ? written[k] : d), set: (k, v) => { written[k] = v; } } },
+  };
+  ctx.document.body.classList = {
+    contains: (c) => cls.has(c),
+    add: (c) => cls.add(c),
+    remove: (c) => cls.delete(c),
+    toggle: (c, on) => { if (on) cls.add(c); else cls.delete(c); },
+  };
+  ctx.document.body.setAttribute = (k, v) => { ctx.document.body[`_attr_${k}`] = String(v); };
+  ctx.document.body.removeAttribute = (k) => { delete ctx.document.body[`_attr_${k}`]; };
+  ctx.document.body.hasAttribute = (k) => Object.prototype.hasOwnProperty.call(ctx.document.body, `_attr_${k}`);
+  ctx.document.body.getAttribute = (k) => (ctx.document.body.hasAttribute(k) ? ctx.document.body[`_attr_${k}`] : null);
+  ctx.document.body.toggleAttribute = (k, on) => {
+    const was = ctx.document.body.hasAttribute(k);
+    if (on === undefined ? was : !on) ctx.document.body.removeAttribute(k);
+    else ctx.document.body.setAttribute(k, "");
+    return was;
+  };
+  document.defaultView = ctx.window;
+  vm.createContext(ctx);
+  loadDom(ctx);
+  loadUiShape(ctx);
+  vm.runInContext(`UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => ${!!phone} }));`, ctx,
+    { filename: "test:ui-shape-phone" });
+  vm.runInContext(SRC + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
+  return { H: ctx.HudLayout, bottom, hud, document, written, ctx, byId: (id) => document.getElementById(id) };
+}
+
+test("#15082: an empty .hud-bottom collapses; one chip or a pit button keeps the strip", () => {
+  const rules = cssRules(CSS);
+  assert.equal(decl(rules, ".hud-bottom[data-empty]", "display"), "none",
+    "empty bottom strip hides fully (no plate padding or keyline)");
+  const desk = loadBottomStripDom({ desktop: true });
+  desk.H.setCam("helmet");
+  assert.equal(desk.byId("hud-gearbox").parentNode, desk.bottom, "desktop shipped helmet keeps the flex home");
+  assert.equal(desk.bottom.hasAttribute("data-empty"), false, "chips still in the strip keep the plate");
+  const phone = loadBottomStripDom({ phone: true });
+  phone.H.setCam("helmet");
+  for (const id of ["hud-gearbox", "hud-speed", "hud-energy", "hud-tyre"]) {
+    assert.equal(phone.byId(id).parentNode, phone.hud, id + " detached from the flex home");
+  }
+  assert.equal(phone.bottom.hasAttribute("data-empty"), true, "phone helmet seed moves every chip out");
+  phone.bottom.appendChild(phone.document.createElement("div"));
+  phone.H.apply(true);
+  assert.equal(phone.bottom.hasAttribute("data-empty"), false, "a chip back in the flex home restores the plate");
+  const pit = loadBottomStripDom({ phone: true });
+  pit.H.setCam("helmet");
+  pit.byId("hud-work").hidden = false;
+  pit.H.syncBottomStrip();
+  assert.equal(pit.bottom.hasAttribute("data-empty"), false, "visible pit-action keeps the strip without a full apply");
+});
+
+test("#14985 m3: ARRANGE endArrangeDraft refuses a newer-version blob", () => {
+  const future = { v: 5, standard: { other: { map: { x: 3, y: 0, s: 100 } } } };
+  const { H, written } = load3({ stored: { hudLayout: future } });
+  const original = H.arrangeSnapshot("other", "standard", "");
+  H.set("map", { x: 9 }, "other", "standard", true);
+  assert.equal(H.endArrangeDraft(true, "other", "standard", original, false), false, "ARRANGE commit reports the refusal");
+  assert.equal(written.hudLayout, future, "the newer blob stays in the store");
+  assert.equal(H.keptLayoutNotice(), "The HUD layout was saved by a newer version and is kept.");
 });

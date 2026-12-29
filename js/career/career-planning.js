@@ -28,21 +28,21 @@ const CareerPlanning = (function () {
     const c = () => ctx.data();
     const api = () => ctx.api();
     const key = r => c().year + ":" + r;
+    const myTeam = () => Teams.LIST.find(t => t.id === c().team);
     function stake(r) {
-      const p = c() && c().briefStake;
+      const p = c()?.briefStake;
       return p && p.year === c().year && p.round === r && p.committed ? STAKE : 0;
     }
     const stakeShort = () => !api().freeMoney() && c().money < STAKE;
     function chooseStake(committed) {
-      if (!c() || ctx.blocked() || api().objectiveLocked() || api().seasonDone()) return false;
-      if (committed && stakeShort()) return false;
+      if (!c() || ctx.blocked() || api().objectiveLocked() || api().seasonDone() || (committed && stakeShort())) return false;
       return ctx.commit(() => { c().briefStake = { year: c().year, round: c().season.round, committed: !!committed, escrow: 0 }; });
     }
     function escrow(r) {
       if (!stake(r) || ctx.blocked()) return 0;
       const p = c().briefStake;
       if (p.escrow === STAKE) return STAKE;
-      if (!api().freeMoney() && c().money < STAKE) { p.committed = false; return 0; }
+      if (stakeShort()) { p.committed = false; return 0; }
       const taken = api().freeMoney() ? 0 : STAKE;
       c().money -= taken;
       p.escrow = STAKE;
@@ -54,7 +54,7 @@ const CareerPlanning = (function () {
     // paying stake * 2 there netted +100 instead of +50 (#7366). A save from
     // before `taken` was stamped paid the stake.
     function refund(r) {
-      const p = c() && c().briefStake;
+      const p = c()?.briefStake;
       if (!stake(r) || p.escrow !== STAKE) return 0;
       return p.taken === 0 ? 0 : STAKE;
     }
@@ -68,19 +68,23 @@ const CareerPlanning = (function () {
       return { local: clone(c()), stored, rawStored: raw, rawLocal: ctx.protection() ? ctx.protection().raw : JSON.stringify(c()),
         localSummary: summary(c()), storedSummary: summary(stored), revision: ctx.revision(), armedRevision: ctx.armed() };
     }
+    // Same gate factory() uses: a capped last season counts next-era parts, so
+    // the hub must not say they are excluded. capExempt still reports 5.
+    function excludesFutureInventory() {
+      return typeof Regulations !== "undefined" && api().seasonsLeft?.() !== 1;
+    }
     function factory() {
       if (!c()) return null;
       const level = api().facility();
-      const team = Teams.LIST.find(t => t.id === c().team);
+      const team = myTeam();
       // Open-era Parts.isOptionAvailable is null, so the next era's banned ids
       // would still count unless we exclude them here — the hub copy says
       // "Future regulation inventory excluded."
-      const nextBan = (() => {
-        if (typeof Regulations === "undefined") return null;
+      let nextBan = null;
+      if (excludesFutureInventory()) {
         const elapsed = api().seasonsElapsed();
-        const next = Regulations.eraFor(elapsed + Regulations.seasonsLeft(elapsed));
-        return Regulations.bannedIds(next.id);
-      })();
+        nextBan = Regulations.bannedIds(Regulations.eraFor(elapsed + Regulations.seasonsLeft(elapsed)).id);
+      }
       let savings = 0, count = 0;
       for (const cat of Parts.CATALOG || []) for (const opt of cat.options) {
         if (!opt.cost || (c().owned || []).includes(Parts.ownId?.(opt) ?? opt.id)) continue;
@@ -97,20 +101,20 @@ const CareerPlanning = (function () {
         ? (c().roster || []).reduce((n, { pending: p, salary: s }) => n + (p?.kind === "left" ? 0 : p?.kind === "renew" ? Math.max(0, +p.ask || 0) : +s || 0), 0)
         : Math.max(0, Number(proposedWages) || 0)) : 0;   // a non-number is 0, never NaN (#10290 C7)
       const afterPurchase = c().money - (unlimited ? 0 : Math.max(0, Number(price) || 0));
+      // A committed stake leaves at the weekend start; escrow() drops one the balance cannot cover.
+      const due = unlimited || afterPurchase < STAKE || c().briefStake?.escrow === STAKE ? 0 : stake(c().season?.round);
       // MY TEAM runs two cars, but both cannot finish P1. Ceiling is P1+P2
       // (driver careers stay prizeFor(1) alone).
-      const bestPrize = c().flavour === "myteam"
-        ? api().prizeFor(1) + api().prizeFor(2)
-        : api().prizeFor(1);
-      return { afterPurchase, wages, low: Math.max(0, afterPurchase - wages),
+      const bestPrize = api().prizeFor(1) + (c().flavour === "myteam" ? api().prizeFor(2) : 0);
+      return { afterPurchase, wages, stake: due, low: Math.max(0, afterPurchase - due - wages),
         high: Math.max(0, afterPurchase + bestPrize - wages), unlimited };
     }
     function transition() {
-      if (!c() || typeof Regulations === "undefined") return null;
+      if (!c() || !excludesFutureInventory()) return null;
       const elapsed = api().seasonsElapsed();
       const next = Regulations.eraFor(elapsed + Regulations.seasonsLeft(elapsed));
       const banned = Regulations.bannedIds(next.id);
-      const team = Teams.LIST.find(t => t.id === c().team);
+      const team = myTeam();
       const changes = [];
       for (const cat of Parts.CATALOG || []) {
         const opt = cat.options.find(o => o.id === c().fitted[cat.id]);
@@ -133,18 +137,15 @@ const CareerPlanning = (function () {
       const picks = c().sponsorPicks || {};
       const chosen = picks[key(sp.idx)] === 1 ? 1 : 0;
       const kind = api().sponsorSlot(c().season.round).kind, kinds = api().SPONSOR_KINDS;
-      const team = Teams.LIST.find(t => t.id === c().team) || { tier: 2 };
+      const team = myTeam() || { tier: 2 };
       // Same cut as Career.sponsorCut: the slot is the PRIMARY kind's window cut at the
       // finale, then each card runs min(slot, its own window). sp.window is the picked
       // kind's cut, so it misquotes the other card (#11603 H4).
       const rounds = api().roundsTotal ? api().roundsTotal() : 0;
-      const slot = rounds > 0 ? Math.max(1, Math.min(kind.window, rounds - sp.start)) : kind.window;
       return [kind, kinds[(kinds.indexOf(kind) + 1) % kinds.length]].map((k, i) => {
-        const window = Math.min(slot, k.window), part = window / k.window, full = k.value(team);
-        const need = k.type === "clean" ? window : part < 1 ? Math.max(1, Math.ceil(full * part)) : full;
-        const value = k.type === "clean" && i === 0 ? full : need;
-        return { i, chosen: i === chosen, type: k.type, value, window,
-          pay: part < 1 ? Math.round(k.pay * part) : k.pay, label: api().sponsorLabel({ type: k.type, value, window: k.type === "clean" ? need : window }) };
+        const t = CareerMarket.quote(rounds, kind, sp.start, k, team, i === 0);
+        return { i, chosen: i === chosen, type: k.type, value: t.value, window: t.window, pay: t.pay,
+          label: api().sponsorLabel({ type: k.type, value: t.value, window: k.type === "clean" ? t.need : t.window }) };
       });
     }
     function chooseSponsor(i) {
@@ -154,11 +155,11 @@ const CareerPlanning = (function () {
     }
     function lastSponsor() {
       if (!c() || !c().season.round) return null;
-      const sp = api().sponsorAt(c().season.round - 1);
-      return sp && sp.end === c().season.round - 1 && (c().paidSponsors || []).includes(sp.idx) ? sp : null;
+      const r = c().season.round - 1, sp = api().sponsorAt(r);
+      return CareerMarket.end(sp, r) && (c().paidSponsors || []).includes(sp.idx) ? sp : null;
     }
     return { protection: ctx.protection, adopt: ctx.adopt, comparison, factory, cash, transition,
-      stake, stakeShort, chooseStake, escrow, refund, sponsorOffers, chooseSponsor, lastSponsor };
+      excludesFutureInventory, stake, stakeShort, chooseStake, escrow, refund, sponsorOffers, chooseSponsor, lastSponsor };
   }
   // STAKE stays module-local (remapWeekend / create stake helpers).
   return { create, protect, missing, remapWeekend, STAKE };

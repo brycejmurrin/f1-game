@@ -42,9 +42,9 @@ const X_ZONE_K = 0.0014;
 // holds this file to it. Re-checked 2026-11-10 (the old table here was
 // "deliberately NOT independently re-researched": monza 2 against the FIA's 4,
 // singapore 4 against 5, spa/shanghai/zandvoort with zones on the wrong
-// straights). Rows marked PROVISIONAL have no 2026 FIA document yet (the
-// event has not run): their count is the last FIA DRS list and stands until
-// the 2026 map is published. A circuit with NO entry keeps the pure length
+// straights). status provisional in the fixture means no 2026 FIA document yet:
+// the count is the last published list until the event map lands. A circuit with NO
+// entry in ZONE_COUNT keeps the pure length
 // filter — right ONLY for the retired classics. Every Tracks.SEASON and
 // REAL_2026 circuit must have an entry (#3557).
 //
@@ -99,6 +99,7 @@ const AERO_ZONE_TURNS = {
   vegas: [[5, 6], [13, 14], [16, 17]],                            // FIA 2026 LAS: after FIA T4, T12, T16, mapped to built turns
   qatar: [[3, 4], [10, 12], [15, 16], [16, 1]],                   // FIA 2026 QAT: after T16, T3, T10 (through the T11 kink), T15
   abudhabi: [[2, 5], [5, 6], [7, 9], [16, 1]],                    // FIA 2026 ABU: after T16, before T4 (opens at T2 exit), after T5, T8 (opens at T7 exit)
+  madrid: [[3, 4], [22, 1]],                                      // FIA 2026 ESP (Madrid): after T3, after T22
 };
 
 // FIA 2026 event notes mark these authored zones "normal grip only".

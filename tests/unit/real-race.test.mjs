@@ -30,7 +30,7 @@ import { evalRealRace } from "../helpers/eval-real-race.mjs";
 import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
-const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+const { createGame, loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
 const host = (v) => JSON.parse(JSON.stringify(v));
@@ -1750,4 +1750,222 @@ test("THIS WEEKEND: a timed race with no qualifying row yet still splits the day
 test("THIS WEEKEND: every alias lands on a circuit file", () => {
   const ids = new Set(fs.readdirSync(path.join(ROOT, "js/circuits")).filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3)));
   for (const [jolpica, id] of Object.entries(W.ALIAS)) assert.ok(ids.has(id), jolpica + " -> " + id + " has no js/circuits file");
+});
+
+test("THIS WEEKEND: nextChange names every instant the card changes, and nothing after the last weekend", () => {
+  const cal = [WK_MONZA], tracks = WK_TRACKS, seen = [];
+  const label = (t) => W.challenge(cal, t, { tracks })?.kind || null;
+  let t = wkAt("2026-09-01T00:00:00Z");
+  for (let i = 0; i < 10 && Number.isFinite(t); i++) {
+    const next = W.nextChange(cal, t);
+    if (Number.isFinite(next)) { assert.notEqual(label(next), label(next - 1), new Date(next).toISOString()); seen.push(label(next)); }
+    t = next;
+  }
+  assert.deepEqual(seen, ["hotlap", "pole", "sprint", null]);
+  assert.equal(W.nextChange(cal, wkAt("2026-09-10T00:00:00Z")), Infinity);
+});
+
+/** The Schedule tab over the real RealWeekend, with the clock at `iso`; `launch` stands in for RealRace.launch. */
+async function weekendTab(iso, { items = WK_CAL, launch = () => ({}) } = {}) {
+  const now = wkAt(iso);
+  class ClockDate extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
+  const el = (tag, cls, text) => ({ tag, cls, textContent: text || "", attrs: {}, children: [], on: {}, classList: { add() {} },
+    addEventListener(type, fn) { this.on[type] = fn; }, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute() {},
+    appendChild(c) { this.children.push(c); return c; } });
+  const launched = [], closed = [];
+  const ctx = vm.createContext({ Date: ClockDate, RealWeekend: W, Log: { warn() {}, info() {} }, queueMicrotask() {},
+    I18n: { t: (_k, _v, d) => d, date: (d) => d.toISOString() }, DataTabUtils: { RACE_MS: 4 * 3600e3 },
+    Tracks: { LIST: [{ id: "monza", name: "MONZA" }] }, F1API: { schedule: async () => items },
+    RealRace: { launch: (...a) => { launched.push(a); return launch(); } } });
+  loadJs(ctx, "js/data/schedule.js", { tail: ";globalThis.S = DataSchedule;" });
+  const wrap = await ctx.S.create({ el, emptyMsg: (t) => el("div", "empty", t), close: () => closed.push(1) }).loadSchedule();
+  const card = wrap.children.find((n) => n.attrs["data-weekend"] === "card");
+  if (!card) return { wrap, card: null };
+  const [text, button] = card.children;
+  return { wrap, card, text: text.children.map((n) => n.textContent), line: text.children[2], button, launched, closed };
+}
+
+test("THIS WEEKEND card: one event a day during the weekend, first on the tab, and no card outside it", async () => {
+  const fri = await weekendTab("2026-09-04T12:00:00Z"), sat = await weekendTab("2026-09-05T12:00:00Z"), sun = await weekendTab("2026-09-06T12:00:00Z");
+  assert.equal(fri.wrap.children[0], fri.card);
+  assert.deepEqual(fri.text, ["THIS WEEKEND · Italian Grand Prix", "PRACTICE DAY HOTLAP", "One flying lap at MONZA. Your saved records do not change."]);
+  assert.deepEqual(sat.text.slice(1), ["BEAT THE POLE", "One flying lap at MONZA. Beat the game's own pole time. Your saved records do not change."]);
+  assert.equal(sun.text[1], "RACE DAY SPRINT");
+  assert.equal(sun.text[2], "A " + W.challenge(WK_CAL, wkAt("2026-09-06T12:00:00Z"), { tracks: WK_TRACKS }).laps + "-lap race at MONZA.");
+  assert.equal(fri.wrap.nextFlipAt, wkAt("2026-09-05T02:00:00Z"), "a cached tab turns with the day");
+  for (const iso of ["2026-09-02T12:00:00Z", "2026-09-06T17:30:00Z"]) assert.equal((await weekendTab(iso)).card, null, iso);
+  assert.equal((await weekendTab("2026-11-20T06:00:00Z")).card, null, "a circuit the game does not have: no card");
+});
+
+test("THIS WEEKEND card: START launches the day's event and closes the hub; a refused launch keeps it open and says so", async () => {
+  const ok = await weekendTab("2026-09-05T12:00:00Z");
+  ok.button.on.click();
+  assert.equal(ok.launched.length, 1);
+  assert.equal(ok.launched[0][1].weekend.kind, "pole");
+  assert.equal(ok.launched[0][1].weekend.trackId, "monza");
+  assert.equal(ok.closed.length, 1);
+  for (const launch of [() => null, () => { throw new Error("no bundle"); }]) {
+    const bad = await weekendTab("2026-09-05T12:00:00Z", { launch });
+    bad.button.on.click();
+    assert.equal(bad.closed.length, 0);
+    assert.equal(bad.line.textContent, "Could not start. Please try again.");
+  }
+});
+
+/** The real game at the title with the player's own race settings, then one weekend event launched the way the card does. */
+async function weekendGame(kind, { opts, beforeLaunch, grid = "quali" } = {}) {
+  // raceGrid: the shipped default. createGame pins "random", which never opens qualifying. The garage drive-out
+  // moves on rendered frames, and a VM has none: its own setting turns it off.
+  const g = await createGame({ track: "monza", carMeshes: false, storage: { raceGrid: grid, garageArrival: { enabled: false } } });
+  const { G } = g;
+  G.daily.stop(); G.quitToMenu();
+  await g.settle(() => G.state === "menu", 2000);
+  const Tracks = vm.runInContext("Tracks", g.ctx);
+  G.trackIdx = Tracks.LIST.findIndex((t) => t.id === "spa");
+  G.raceLaps = 7; G.raceWeather = "rain"; G.raceTimeOfDay = "night"; G.raceChangeable = true; G.duel = true; G.lastOut = true;
+  G.simSeed(4321, 987654);
+  const mine = () => ({ flow: G.flow, session: G.session, trackIdx: G.trackIdx, raceLaps: G.raceLaps, raceWeather: G.raceWeather, raceTimeOfDay: G.raceTimeOfDay,
+    raceChangeable: G.raceChangeable, duel: G.duel, lastOut: G.lastOut, raceGrid: G.raceGrid, teamIdx: G.teamIdx, driverIdx: G.driverIdx, seed: G.seed, stream: G.simSeed(undefined, true) });
+  const disk = () => { const s = g.ctx.localStorage, out = {}; for (let i = 0; i < s.length; i++) out[s.key(i)] = s.getItem(s.key(i)); return out; };
+  const ghosts = vm.runInContext("[Ghost, InputGhost]", g.ctx);
+  const before = { mine: mine(), disk: disk() };
+  const at = { hotlap: "2026-09-04T12:00:00Z", pole: "2026-09-05T12:00:00Z", sprint: "2026-09-06T12:00:00Z" }[kind];
+  const Weekend = vm.runInContext("RealWeekend", g.ctx);
+  const ch = Weekend.challenge([WK_MONZA], wkAt(at), { tracks: Tracks.LIST });
+  assert.equal(ch.kind, kind);
+  beforeLaunch?.(g);
+  assert.ok(vm.runInContext("RealRace", g.ctx).launch(null, { weekend: ch, ...opts }), "launched");
+  if (!opts?.intro) assert.ok(await g.settle(() => G.state === "count" && G.track?.def?.id === "monza", 20000), "on the grid");
+  const changed = () => { for (const t of ghosts) t.flush(); const now = disk(); return [...new Set([...Object.keys(now), ...Object.keys(before.disk)])].filter((k) => now[k] !== before.disk[k]).sort(); };
+  return { g, G, Weekend, ch, before, mine, changed };
+}
+/** The VM pumps no frames or timers of its own. This runs them, so the real pre-race screen's own waits go on. */
+function weekendPump() {
+  let on = true;
+  const pump = (fn) => { if (on) setImmediate(fn); return 0; };
+  return { opts: { intro: true }, beforeLaunch: (g) => { g.ctx.requestAnimationFrame = g.ctx.setTimeout = pump; }, stop: () => { on = false; } };
+}
+/** Put the player just before the line with a lap on the clock, and drive over it. */
+function weekendLap(g, seconds) {
+  const { G } = g, p = G.player;
+  g.apex.jump(0.02, 60, 0, { keepLap: true });
+  g.apex.setInput({ throttle: true, steer: 0 });
+  for (let i = 0; i < 90; i++) g.apex.step(1 / 60, 1);   // a tape long enough to save, if anything would save it
+  g.apex.jump((G.track.total - 8) / G.track.total, 60, 0, { keepLap: true });
+  p.lap = Math.max(p.lap, 1); p.lapTime = seconds; p.offT = 0;
+  const from = p.lap;
+  for (let i = 0; i < 600 && p.lap === from; i++) g.apex.step(1 / 60, 1);
+  assert.equal(p.lap, from + 1, "the player crossed the line");
+}
+
+test("THIS WEEKEND: a finished pole lap writes no time-trial, medal, ghost, Daily or career record", async () => {
+  const { g, G, Weekend, changed } = await weekendGame("pole");
+  try {
+    assert.equal(G.session, "tt"); assert.equal(G.flow, "gp"); assert.equal(G.raceLaps, 1);
+    g.apex.go();
+    weekendLap(g, 42);
+    assert.ok(G.records.acceptedBest() < 43, "the lap counts for the event's own sheet");
+    assert.equal(G.records.acceptedNewRecord(), false);
+    const rows = Weekend.resultRows(G, { best: G.records.acceptedBest() }).map((r) => r.join(" "));
+    assert.equal(rows[0], "GAME REFERENCE POLE " + G.fmtTime(G.referencePole("medal")));
+    assert.ok(rows[1].startsWith("BEAT THE POLE BEATEN BY "), rows[1]);
+    G.endRace();
+    assert.deepEqual(changed().filter((k) => k !== "apex26.lastSession"), []);
+  } finally { g.close(); }
+});
+
+test("THIS WEEKEND: pole day says the time to beat once per start", async () => {
+  const { g, G } = await weekendGame("pole");
+  try {
+    const said = [], announce = G.announce;
+    G.announce = (m, ...rest) => { said.push(m); return announce(m, ...rest); };
+    const line = "GAME REFERENCE POLE " + G.fmtTime(G.referencePole("medal"));
+    const times = () => said.filter((m) => m === line).length;
+    g.apex.go(); g.step(120);
+    assert.equal(times(), 1, "once, however many frames run");
+    await G.startRace();
+    await g.settle(() => G.state === "count", 20000);
+    g.step(1); g.apex.go(); g.step(120);
+    assert.equal(times(), 2, "and again after a restart");
+  } finally { g.close(); }
+});
+
+test("THIS WEEKEND: a finished sprint writes no Daily, career, badge or time-trial record", async () => {
+  const { g, G, Weekend, ch, changed } = await weekendGame("sprint");
+  try {
+    assert.equal(G.session, "race"); assert.equal(G.flow, "gp"); assert.equal(G.duel, false); assert.equal(G.lastOut, false);
+    assert.equal(G.lapsTarget, ch.laps); assert.ok(G.cars.length > 2, "the full field");
+    g.apex.go(); g.step(30);
+    const P = G.player;
+    P.lap = G.lapsTarget; P.finished = true; P.finishT = 100;
+    G.endRace();
+    assert.equal(Weekend.resultRows(G, { place: P.finPos, of: G.cars.length })[0].join(" "), "RACE DAY SPRINT P1 OF " + G.cars.length);
+    assert.deepEqual(changed().filter((k) => k !== "apex26.lastSession"), []);
+  } finally { g.close(); }
+});
+
+for (const grid of ["quali", "rev10"]) {
+  test(`THIS WEEKEND: the card's sprint goes to the grid, not to qualifying, with the player's grid rule at ${grid}`, async () => {
+    const pump = weekendPump();
+    const { g, G, Weekend, before, mine, changed } = await weekendGame("sprint", { ...pump, grid });
+    try {
+      const sheet = g.ctx.document.getElementById("quali");
+      let qualified = false;
+      await g.settle(() => (qualified ||= G.session === "quali" || !sheet.hidden) || G.state === "count", 20000);
+      assert.equal(qualified, false, "no qualifying sheet"); assert.equal(G.state, "count"); assert.equal(G.session, "race");
+      assert.equal(G.track.def.id, "monza");
+      G.quitToMenu();
+      await g.settle(() => G.state === "menu", 2000);
+      assert.equal(G.raceGrid, grid); assert.equal(Weekend.running(), null);
+      assert.deepEqual(mine(), before.mine);
+      assert.deepEqual(changed().filter((k) => k !== "apex26.lastSession"), ["apex26.flySkips"], "only the flyby's own skip count, as before any race");
+    } finally { pump.stop(); g.close(); }
+  });
+}
+
+for (const [when, act] of [["mid-lap", (g) => { g.apex.go(); g.step(60); }], ["in the countdown", () => {}]]) {
+  test(`THIS WEEKEND: quitting ${when} gives the player's own race settings back`, async () => {
+    const { g, G, Weekend, before, mine } = await weekendGame("sprint");
+    try {
+      assert.notEqual(mine().raceLaps, before.mine.raceLaps, "the event runs its own distance");
+      act(g);
+      G.quitToMenu();
+      await g.settle(() => G.state === "menu", 2000);
+      assert.equal(Weekend.running(), null);
+      assert.deepEqual(mine(), before.mine);
+    } finally { g.close(); }
+  });
+}
+
+test("THIS WEEKEND: an abandoned pre-race screen ends the event, and the next time-trial lap is saved", async () => {
+  const pump = weekendPump();
+  const { g, G, Weekend, before, mine, changed } = await weekendGame("pole", pump);
+  try {
+    const overlay = g.ctx.document.getElementById("overlay");
+    assert.equal(Weekend.running()?.kind, "pole"); assert.equal(G.state, "menu"); assert.equal(overlay.hidden, true, "the real pre-race screen is up");
+    G.difficulty = G.difficulty === "hard" ? "easy" : "hard";   // a setting moving under the intro makes it stale
+    await g.settle(() => !overlay.hidden, 20000);
+    assert.equal(overlay.hidden, false, "the title is back"); assert.equal(G.state, "menu");
+    assert.equal(Weekend.running(), null);
+    assert.deepEqual(mine(), before.mine);
+    vm.runInContext("GameModes", g.ctx).enter(G, "tt");
+    await G.startRace();
+    await g.settle(() => G.state === "count", 20000);
+    g.apex.go();
+    weekendLap(g, 42);
+    assert.equal(G.records.acceptedNewRecord(), true);
+    assert.deepEqual(changed(), ["apex26.ghost.v1", "apex26.inputGhost.v1", "apex26.ttMedals.v1", "apex26.ttlb.spa"], "an ordinary lap is a record again");
+  } finally { pump.stop(); g.close(); }
+});
+
+test("THIS WEEKEND: a launch that throws puts the settings back and reports nothing started", async () => {
+  const { g, G, Weekend, ch, before, mine } = await weekendGame("hotlap");
+  try {
+    G.quitToMenu();
+    const ev = Weekend.createEvent(G), own = mine();
+    assert.equal(ev.launch(ch, () => { throw new Error("boom"); }), null);
+    assert.deepEqual(mine(), own); assert.equal(own.raceLaps, before.mine.raceLaps);
+    assert.equal(ev.launch({ ...ch, trackId: "nowhere" }, () => {}), null);
+    assert.equal(Weekend.running(), null);
+  } finally { g.close(); }
 });

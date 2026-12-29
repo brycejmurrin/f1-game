@@ -241,6 +241,14 @@ test("M3: the pin ends when another circuit is picked", () => {
   assert.deepEqual(h.tiles().map((r) => r.dataset.trackIdx), ["2"], "the unstarred circuit leaves the strip once it is not active");
 });
 
+test("#14986: toggling a favourite preserves unknown circuit ids in storage", () => {
+  const h = boot({ favTracks: ["spa", "future-circuit"], trackFilter: "all" }, { trackIdx: 1 });
+  const monza = h.tiles().find((r) => r.dataset.trackIdx === "0");
+  h.dom.dispatch(monza, { type: "keydown", key: "f", bubbles: true });
+  assert.deepEqual(JSON.parse(h.data.get("favTracks")).sort(),
+    ["future-circuit", "monza", "spa"].sort(), "unknown id from a newer build stays in storage");
+});
+
 test("M3: unstarring a circuit that is NOT active still filters as before", () => {
   const h = boot({ favTracks: ["spa", "imola"], trackFilter: "fav" }, { trackIdx: 1 });
   // toggle imola (not active) through the F key on its tile

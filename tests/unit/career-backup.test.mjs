@@ -1578,6 +1578,82 @@ test("the MY TEAM replacement market does not offer a departed driver", () => {
   assert.notEqual(h.Career.data().roster[0].code, departed.code);
 });
 
+for (const [label, roster] of [["[]", []], ["null", null]]) {
+  test(`#15173: a MY TEAM save loaded with roster ${label} shows the empty seat and signs a driver`, () => {
+    const h = loadHarness();
+    h.Career.start({ flavour: "myteam", teamId: "haas", seed: 2, hire: "DVL" });
+    h.Career.engage(true);
+    h.Career.data().roster = roster;
+    h.Career.save();
+    h.Career.load();
+    h.Career.engage(true);
+    assert.equal(h.Career.data().roster?.length || 0, 0);
+    assert.equal(h.Career.hirePending().kind, "left", "gated as a driver who left");
+    assert.equal(h.Career.renewHire(1), false, "nobody to renew");
+    const ui = bootBackupUi(h);
+    const text = (id, cls) => ui.G.$(id).querySelectorAll(cls).map((n) => n.textContent);
+    const clear = () => { ui.G.$("cr-left").replaceChildren(); ui.G.$("cr-right").replaceChildren(); };
+    clear();
+    ui.ui.openHub();
+    assert.equal(ui.G.$("cr-hire-heading").textContent, "YOUR SECOND SEAT IS EMPTY");
+    assert.equal(ui.G.$("cr-go").textContent, "REVIEW DRIVERS");
+    assert.equal(ui.G.$("cr-right").querySelector("#cr-rehire"), null);
+    assert.ok(text("cr-left", ".cr-row-v").includes("Empty"), "THE TEAM card shows car 2 empty");
+    assert.equal(text("cr-right", ".cr-seat-role").length, h.Career.freeAgents().length, "the whole market");
+    const seat = ui.G.$("cr-right").querySelector(".cr-seat");
+    const name = seat.querySelector(".cr-seat-role").textContent;
+    clear();
+    seat.onclick();
+    assert.equal(h.Career.data().roster[0].name, name);
+    assert.equal(h.Career.hirePending(), null);
+    assert.equal(ui.G.$("cr-go").textContent, "GO RACING");
+  });
+}
+
+test("#15173: an empty seat at the finale is signed before the season is reviewed", () => {
+  const h = loadHarness();
+  h.Career.start({ flavour: "myteam", teamId: "haas", seed: 2, hire: "DVL" });
+  h.Career.engage(true);
+  h.Career.data().roster = [];
+  h.Career.data().season.round = h.Career.roundsTotal() - 1;
+  assert.equal(h.Career.paddock().rumours[0].text, "Your second seat is empty.");
+  h.Career.data().season.round = h.Career.roundsTotal();
+  h.Career.save();
+  h.Career.load();
+  h.Career.engage(true);
+  assert.equal(h.Career.seasonDone(), true);
+  const ui = bootBackupUi(h);
+  const clear = () => { ui.G.$("cr-left").replaceChildren(); ui.G.$("cr-right").replaceChildren(); };
+  const reviews = () => ui.G.$("career-offers").querySelectorAll(".sel-edit").length + ui.G.$("co-body").querySelectorAll(".sel-edit").length;
+  clear();
+  ui.ui.openHub();
+  const go = ui.G.$("cr-go");
+  assert.equal(go.textContent, "REVIEW DRIVERS");
+  go.onclick();
+  assert.equal(reviews(), 0, "no season sheet while the seat is empty");
+  const seat = ui.G.$("cr-right").querySelector(".cr-seat");
+  clear();
+  seat.onclick();
+  assert.equal(go.textContent, "REVIEW SEASON");
+  go.onclick();
+  assert.ok(reviews() > 0, "the season sheet opens once the seat is filled");
+});
+
+test("#15173: no empty seat is reported for a DRIVER career, a valid hire or an ended career", () => {
+  const h = loadHarness();
+  h.Career.start({ flavour: "driver", teamId: "haas", seed: 2 });
+  h.Career.engage(true);
+  assert.equal(h.Career.data().roster, null);
+  assert.equal(h.Career.hirePending(), null);
+  h.Career.start({ flavour: "myteam", teamId: "haas", seed: 2, hire: "DVL" });
+  h.Career.engage(true);
+  assert.equal(h.Career.hirePending(), null);
+  h.Career.data().roster = null;
+  assert.equal(h.Career.hirePending().kind, "left");
+  assert.equal(h.Career.retire(), true);
+  assert.equal(h.Career.hirePending(), null, "a read-only career asks for nothing");
+});
+
 test("IMPORT leaves a changed empty backup destination alone while restoring populated slots", async () => {
   const a = loadHarness();
   a.store.set("career.driver.0", save({ money: 50 }));

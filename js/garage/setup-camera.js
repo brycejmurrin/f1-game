@@ -1657,8 +1657,14 @@ $("cs-aero").onclick = () => { setSetupAero(!setupPreviewXOn); if (G.soundOn) Ga
     canvas.addEventListener("lostpointercapture", release);
     canvas.addEventListener("wheel", (e) => {
       if (!canPointerOrbit(e)) return;
+      const dy = +e.deltaY || 0;
+      if (!dy) return;
+      let n = dy;
+      const ph = (typeof document !== "undefined" && document.documentElement?.clientHeight) || window.innerHeight || 800;
+      if (e.deltaMode === 1) n *= 16;
+      else if (e.deltaMode === 2) n *= ph * 0.9;
       e.preventDefault();
-      setupZoom(e.deltaY > 0 ? 1.1 : 1 / 1.1);
+      setupZoom(Math.exp(Math.max(-120, Math.min(120, n)) * (Math.log(1.1) / 100)));
     }, { passive: false });
   }
 }

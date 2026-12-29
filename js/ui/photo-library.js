@@ -4,15 +4,26 @@
  * IndexedDB `apex26.photoLibrary` holds at most LIMIT photos, newest first. Only "get" reads photo blobs;
  * only "background" reads a row's menu-background data URL. */
 const PhotoLibrary = (function () {
-const DB = "apex26.photoLibrary", LIMIT = 6;
+const DB = "apex26.photoLibrary", LIMIT = 6, OPEN_MS = 12000;
 function openDb() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") { reject(new Error("Photo storage unavailable")); return; }
-    const req = indexedDB.open(DB, 1); let abandoned = false;
+    const req = indexedDB.open(DB, 1);
+    let abandoned = false, settled = false, timer = null;
+    const finish = (fn) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) clearTimeout(timer);
+      fn();
+    };
     req.onupgradeneeded = () => req.result.createObjectStore("photos", { keyPath: "id" });
-    req.onerror = () => reject(req.error || new Error("Photo storage unavailable"));
-    req.onsuccess = () => { if (abandoned) req.result.close(); else resolve(req.result); };
-    req.onblocked = () => { abandoned = true; reject(new Error("Close another game tab to open photo storage")); };
+    req.onerror = () => finish(() => reject(req.error || new Error("Photo storage unavailable")));
+    req.onsuccess = () => {
+      if (abandoned || settled) { try { req.result.close(); } catch (_) { /* already closed */ } return; }
+      finish(() => resolve(req.result));
+    };
+    req.onblocked = () => { abandoned = true; finish(() => reject(new Error("Close another game tab to open photo storage"))); };
+    timer = setTimeout(() => { abandoned = true; finish(() => reject(new Error("Photo storage unavailable"))); }, OPEN_MS);
   });
 }
 // Both views show the same newest-first order used when a full album evicts its last row.

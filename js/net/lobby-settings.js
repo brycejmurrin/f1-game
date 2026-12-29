@@ -6,7 +6,7 @@
 
 const LobbySettings = (function () {
 
-  const WEATHER = new Set(["dry", "wet", "rain", "overcast", "fog", "storm"]);
+  const WEATHER = new Set(["dry", "wet", "rain", "overcast", "fog", "storm", "snow"]);
   // The fixed times only: SUNSET → NIGHT (#13589) is solo-only, so a room's SETTINGS never carry "sunset"
   // (a host who staged it sends plain "dusk", and Atmosphere skips the arc while netPlay is active).
   const TIME_OF_DAY = new Set(["default", "dawn", "day", "dusk", "night"]);
@@ -85,8 +85,8 @@ const LobbySettings = (function () {
 
   function raceRuleRows(G) {
     const track = (Tracks.LIST && Tracks.LIST[G.trackIdx]) || null;
-    const WX_LABEL = { dry: "Dry", wet: "Wet", rain: "Rain", overcast: "Cloudy", fog: "Fog", storm: "Storm" };
-    const arc = G.raceChangeable && G.wxArcPlan;
+    const WX_LABEL = { dry: "Dry", wet: "Wet", rain: "Rain", overcast: "Cloudy", fog: "Fog", storm: "Storm", snow: "Snow" };
+    const arc = G.raceChangeable && G.raceWeather !== "snow" && G.wxArcPlan;
     const wx = (WX_LABEL[G.raceWeather] || "Mixed") + (arc && WX_LABEL[arc.to] ? " → " + WX_LABEL[arc.to] : "");
     const tod = G.raceTimeOfDay && G.raceTimeOfDay !== "default"
       ? G.raceTimeOfDay.charAt(0).toUpperCase() + G.raceTimeOfDay.slice(1) : "Default";

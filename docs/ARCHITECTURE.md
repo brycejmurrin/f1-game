@@ -142,6 +142,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `soft-waiters.js` | `SoftWaiters` | DEFERRED:three | SoftWaiters: the one blit-generation waiter core. |
 | `lamp-streak.js` | `LampStreak` | DEFERRED:three | LampStreak: wet-night lamp streaks (#13587) — the analytic stretched reflection TLX's road shader draws where SSR is shed. |
 | `puddles.js` | `Puddles` | LAZY_AGENT | Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror (GLX glsl-lit.js, TLX tsl-lit.js, WGX wgsl-chunks.js). |
+| `snow-cover.js` | `SnowCover` | LAZY_AGENT | SnowCover: the ONE reference for the snow ground-cover mask the lit shaders hand-mirror (GLX glsl-lit.js, TLX tsl-lit.js). |
 | `mesh-detail-subdivide.js` | `MeshDetailSubdivide` | LAZY_TRACK_BUILD | MeshDetailSubdivide: the Loop and modified-Butterfly body of MeshDetail.subdivide (creases, corners, limit, keepBounds). |
 | `mesh-detail.js` | `MeshDetail` | LAZY_TRACK_BUILD | MeshDetail: the shared geometry-refinement kit for procedural meshes (subdivide, bevel, normals, simplify). |
 | `gfx-hi.js` | `GfxHi` | LAZY_GFX_HI | GfxHi: the desktop EXTREME / CINEMA render and perf extras (GfxQuality.detail() >= 2). |
@@ -400,6 +401,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `detail.js` | `TrackDetail` | LAZY_TRACK_BUILD | TrackDetail: the desktop DETAIL level a track build runs at (0 = today, HIGH and every phone; 1 = ULTRA; 2 = EXTREME) and the build-time geometry its EXTREME… |
 | `cell-grid.js` | `SceneryCellGrid` | LAZY_TRACK_BUILD | SceneryCellGrid: the XZ spatial hash of TrackBuildProps' mass and barrier indexes. create(cell) buckets an id in every `cell`-metre cell its rect touches;… |
 | `lamps.js` | `SceneryLamps` | LAZY_TRACK_BUILD | SceneryLamps: TrackBuildProps' lamp registries and density mast fill. create(env) holds the three registries (custom / mast / pit, one record shape that… |
+| `festive-lights.js` | `SceneryFestive` | LAZY_TRACK_BUILD | SceneryFestive: strings of coloured bulbs hung on what a circuit already built (#15115). |
 | `water.js` | `SceneryWater` | LAZY_TRACK_BUILD | SceneryWater: the water block of TrackBuildProps buildSteps — waterSurface (one grounded slab), waterField (a basin round one station) and waterBand (a lap… |
 | `baked-models.js` | `SceneryBakedModels` | LAZY_TRACK_BUILD | SceneryBakedModels: the baked-models block of TrackBuildProps buildSteps — bakedModel (one pack model stamped at a trackside anchor, road-guarded) and… |
 | `build-props.js` | `TrackBuildProps` | LAZY_TRACK_BUILD | TrackBuildProps: buildProps orchestration (guards + theme dress + scenery API + lamps + pits). |
@@ -706,6 +708,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `visor-optics-port.js` | `VisorPort` | LAZY_RACE_SESSION | VisorPort: the HELMET visor's eye-port geometry (#9278 m2, carved from js/fx/visor-optics.js). |
 | `visor-optics.js` | `VisorOptics` | LAZY_RACE_SESSION | VisorOptics: the HELMET camera's eye-port and the light on the inside of its shield. |
 | `visor-grime.js` | `VisorGrime` | LAZY_RACE_SESSION | VisorGrime: helmet-visor dirt, spray hits and tear-offs (#13573). |
+| `snow.js` | `Snow` | LAZY_RACE_SESSION | Snow: the snow VISUALS' two amounts (fall, cover), their lag, the debug override and the snow sky (#15114). |
 
 **`js/camera/`**
 

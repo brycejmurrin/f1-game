@@ -76,19 +76,19 @@ const RainCells = (function () {
   /** The instants in (0, min(T, life)) at which `frac` enters or leaves the cell, ascending. The window's
    *  edges move linearly, so q(t) = frac − c0 + h − r·t is covered iff frac(q) < 2h; the flips are where q
    *  crosses an integer or an integer + 2h. */
-  function flips(cell, frac, T, out) {
-    if (!cell || cell.h >= 0.5) return out;
+  function flips(cell, frac, T, out, n) {
+    if (!cell || cell.h >= 0.5) return n;
     const r = cell.v / cell.total, end = Math.min(T, cell.life);
-    if (!r || !(end > 0)) return out;
+    if (!r || !(end > 0)) return n;
     const q0 = frac - cell.c0 + cell.h, q1 = q0 - r * end;
     const lo = Math.min(q0, q1), hi = Math.max(q0, q1);
     for (let k = Math.floor(lo) - 1; k <= Math.ceil(hi); k++) {
       for (let j = 0; j < 2; j++) {
         const b = k + j * 2 * cell.h;
-        if (b > lo && b < hi) out.push((q0 - b) / r);
+        if (b > lo && b < hi) out[n++] = (q0 - b) / r;
       }
     }
-    return out;
+    return n;
   }
 
   /** Road wetness at lap fraction `frac`, `t` s into an arc. p = { rs (this segment's wetness at the arc's
@@ -96,18 +96,23 @@ const RainCells = (function () {
    *  Under the cell the target is the arc's ramp rs → w1 over dur (then w1); outside it, wOut. Each piece is
    *  the exact solution of dw/dt = (target − w)/τ, wetting at tauW and drying at tauD — WeatherArc.wetAt's rule. */
   const _cuts = [];
-  const byNum = (a, b) => a - b;
   function segWet(p, frac, t) {
     if (!(t > 0)) return p.rs;
-    const cuts = _cuts; cuts.length = 0;
-    flips(p.cell, frac, t, cuts);
-    if (p.dur < t) cuts.push(p.dur);
-    if (p.cell && p.cell.life < t) cuts.push(p.cell.life);
-    cuts.sort(byNum);
-    cuts.push(t);
+    const cuts = _cuts;
+    // Write by index and keep the backing store: length = 0 plus Array#sort allocated on every segment (#15031).
+    let n = flips(p.cell, frac, t, cuts, 0);
+    if (p.dur < t) cuts[n++] = p.dur;
+    if (p.cell && p.cell.life < t) cuts[n++] = p.cell.life;
+    for (let i = 1; i < n; i++) {
+      const v = cuts[i];
+      let j = i - 1;
+      while (j >= 0 && cuts[j] > v) { cuts[j + 1] = cuts[j]; j--; }
+      cuts[j + 1] = v;
+    }
+    cuts[n++] = t;
     const s = (p.w1 - p.rs) / p.dur;
     let w = p.rs, ta = 0;
-    for (let i = 0; i < cuts.length; i++) {
+    for (let i = 0; i < n; i++) {
       const tb = cuts[i];
       if (!(tb > ta)) continue;
       const mid = (ta + tb) / 2;

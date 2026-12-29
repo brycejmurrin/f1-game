@@ -145,6 +145,9 @@ window.MenuNav = (function () {
     const companion = photoCompanion(top);
     const isCamera = top.id === "photo-controls" || top.id === "photo-studio";
     if (isCamera && !ownsFocus(top, e.target)) return; // the scene wheel adjusts camera speed
+    // #carsetup is pointer-events:none over the car (#game is the wheel target); do not
+    // redirect that gesture onto #cs-tabs / #cs-options — setup-camera owns zoom there.
+    if (top.id === "carsetup" && !ownsFocus(top, e.target)) return;
     const layer = companion?.contains(e.target) ? companion : top;
     const dy = wheelPx(e);
     if (!dy) return;

@@ -102,7 +102,7 @@ import { needsSync, verdictLine, ciState } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE, closingIssues, linkedIssues, dropStuckRuns } from "./lib/gh-rows.mjs";
 import { handoffField, handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
-import { isArchived, fleetRole, trustedAuthor } from "./lib/roles.mjs";
+import { isArchived, fleetRole, trustedAuthor, blockScope, loadAccount } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, unlistedSentinel, readState } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
@@ -973,8 +973,8 @@ export function measureNeedsOrch(snap, now = Date.now()) {
   return { rows: rows.sort((a, b) => a.number - b.number) };
 }
 
-function parseArgs(argv) {
-  const out = { json: false, only: null, alarm: false, brief: false, sessions: [], state: null };
+export function parseArgs(argv) {
+  const out = { json: false, only: null, alarm: false, brief: false, sessions: [], state: null, blocks: null, account: "" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") out.json = true;
@@ -989,6 +989,14 @@ function parseArgs(argv) {
     else if (a === "--state") {
       if (!argv[i + 1]) return { error: "--state needs the orchestrator's state.json" };
       out.state = argv[++i];
+    }
+    else if (a === "--blocks") {
+      if (!argv[i + 1]) return { error: "--blocks needs a saved #1780 comments file" };
+      out.blocks = argv[++i];
+    }
+    else if (a === "--account") {
+      if (!argv[i + 1]) return { error: "--account needs a fleet-roles account key" };
+      out.account = argv[++i];
     }
     else if (a === "--pr") {
       const ns = String(argv[++i] ?? "").split(",").map(Number);
@@ -1005,14 +1013,22 @@ function parseArgs(argv) {
   // --state only names the live sentinel on the --sessions text lines; anywhere else it was silently dropped (#13119 m2).
   if (out.state && (!out.sessions.length || out.json)) return { error: "--state names the sentinel for the --sessions text lines only; it needs --sessions and no --json" };
   if (out.coverage && (!out.sessions.length || out.json || out.brief || out.alarm || out.taps || out.mergedSince || out.only != null))
-    return { error: "--coverage is its own list over every open PR; it needs --sessions (and takes --state) only" };
+    return { error: "--coverage is its own list over every open PR; it needs --sessions (and takes --state, --blocks, --account) only" };
+  if ((out.blocks || out.account) && !out.coverage && !out.sessions.length)
+    return { error: "--blocks / --account name the coverage sentinel; they need --sessions or --coverage" };
   return out;
+}
+
+/** #15059: --coverage's recorded sentinel ids from state.json and the saved #1780 blocks, scoped to the caller's
+ *  account (`--account`, else APEX_ACCOUNT, else APEX_ORCH_ENV). Pure given `blockText`. */
+export function coverageRecorded({ state = null, blockText = "", account = "", env = process.env } = {}) {
+  return recordedSentinels({ state, blockText, scope: blockScope({ account, env }) });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>[,<n>…]] [--alarm] [--sessions <saved list_sessions page> ... [--state scratch/orch/state.json]] | --merged-since <T> [--json]
-       node tools/ci/pr-board.mjs --coverage --sessions <page> ... [--state scratch/orch/state.json]
+       node tools/ci/pr-board.mjs --coverage --sessions <page> ... [--state scratch/orch/state.json] [--blocks <#1780 comments>] [--account <key>]
 
 --coverage (#12309) prints one \`UNCOVERED #n (<why>) → re-home …\` line per open PR that neither a live owner, the live
 sentinel (an ownerless row), the live shepherd (a green draft with no live owner) nor a foreign host covers, one
@@ -1055,6 +1071,10 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   if (args.error) {
     console.error(`pr-board: ${args.error}`);
     process.exit(2);
+  }
+  if (args.account) {
+    try { loadAccount(undefined, { account: args.account }); }
+    catch (e) { console.error(`pr-board: ${e.message}`); process.exit(2); }
   }
   let sessionRows = null;
   if (args.sessions.length) {
@@ -1113,7 +1133,14 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   }
   for (const l of boardStderr({ json: args.json, sessions: sessionRows, gone })) console.error(l);
   if (sessionRows && !args.json) {
-    const recorded = recordedSentinels({ state: readState(args.state) });
+    let blockText = "";
+    if (args.coverage && args.blocks) {
+      try { blockText = fs.readFileSync(args.blocks, "utf8"); }
+      catch (e) { console.error(`pr-board: --blocks: ${e.message}`); process.exit(2); }
+    }
+    const recorded = args.coverage
+      ? coverageRecorded({ state: readState(args.state), blockText, account: args.account || "" })
+      : recordedSentinels({ state: readState(args.state) });
     const live = liveSentinel(sessionRows, recorded);
     const unlisted = live ? null : unlistedSentinel(sessionRows, recorded);
     const sentinel = live || (unlisted && { id: unlisted, live: false });

@@ -1836,7 +1836,7 @@ function info(s, c) { return s.info(c); }
   test("the thermal constants keep their values", () => {
     assert.equal(enc([T._t.T_AMBIENT, T._t.T_TRACK_DELTA, T._t.T_BLANKET, T._t.T_OPT_MID, T.T_WINDOW, T._t.HEAT_K, T._t.HEAT_ROLL, T._t.HEAT_SLIP,
       T._t.SINK_TRACK, T._t.GRAIN_GRIP, T._t.BLIST_GRIP, T.BLIST_OVER]),
-    enc([{ dry: 30, overcast: 22, fog: 18, wet: 16, rain: 13 }, { dry: 18, overcast: 10, fog: 5, wet: 3, rain: 1 }, 70, 105, 18,
+    enc([{ dry: 30, overcast: 22, fog: 18, wet: 16, rain: 13, snow: -2 }, { dry: 18, overcast: 10, fog: 5, wet: 3, rain: 1, snow: 0 }, 70, 105, 18,
       7.8, 1.0, 0.55, 0.45, 0.05, 0.14, 35]));
   });
 

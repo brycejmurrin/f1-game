@@ -830,14 +830,15 @@ test("live camera scopes override saved menu choices and follow world transition
 
 test("game camera context follows WATCH cuts and returns to the menu selection", () => {
   const source = gameSource();
-  const statement = source.match(/CamTune\.bindContext\(\(\) => \(\{[\s\S]*?\}\)\);/);
-  assert.ok(statement, "game binds the live camera context");
+  const pool = source.match(/const _camCtx = \{ track: null, car: null \};/);
+  const statement = source.match(/CamTune\.bindContext\(\(\) => \{[\s\S]*?return _camCtx;\s*\}\);/);
+  assert.ok(pool && statement, "game binds the live camera context");
   let readContext;
   const G = { state: "race", track: { def: { id: "spa" } }, teamIdx: 0,
     player: { team: { id: "mclaren" } } };
   const ctx = { G, Teams: { LIST: [{ id: "mclaren" }, { id: "ferrari" }] },
     CamTune: { bindContext(read) { readContext = read; } } };
-  vm.runInNewContext(statement[0], ctx, { filename: absSrc("js/game.js") });
+  vm.runInNewContext(pool[0] + "\n" + statement[0], ctx, { filename: absSrc("js/game.js") });
   assert.equal(readContext().car, "mclaren");
   G.player = { team: { id: "ferrari" } }; // G.followCar does not change teamIdx
   assert.equal(readContext().car, "ferrari");

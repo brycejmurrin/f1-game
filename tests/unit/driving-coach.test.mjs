@@ -217,6 +217,7 @@ test('coasting and X-mode tips read the pedals, the flaps and the cornering load
   assert.equal(advice({ aeroX: 1, lateralAccel: 8, speed: 30 }), '');
   tick(1, { throttleDemand: 0 }); assert.equal(announcements.length, 0, 'a one-second lift is a corner entry');
   tick(.3); assert.equal(announcements.length, 1); assert.equal(coach.feedback().latest.id, 'coasting');
+  assert.equal(coach.feedback().latest.detail, 'Neither pedal was used at speed on a clear straight. If you are not deliberately saving energy, build speed until your braking point.');
 });
 
 // #5557: in a real-race WATCH G.player is the followed replay puppet (zero pedal demands at trace speed).

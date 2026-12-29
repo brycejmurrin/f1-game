@@ -378,7 +378,8 @@ test("My Team livery adapters stay within the active slot and invalidate cache w
     new Map([["livery.custom", "a"], ["livery.custom.custom", [{ id: "a", c1: [1,0,0], c2: [1,0,0] }]]]),
     new Map([["livery.custom", "b"], ["livery.custom.custom", [{ id: "b", c1: [0,0,1], c2: [0,0,1] }]]]),
   ];
-  const store = { rev: 0, get: (key, fallback) => global.get(key) ?? fallback, set(key, value) { global.set(key, value); this.rev++; return true; } };
+  const store = { rev: 0, get: (key, fallback) => global.get(key) ?? fallback, set(key, value) { global.set(key, value); this.rev++; return true; },
+    write(key, value) { return { ok: this.set(key, value), durable: true }; } };
   const ctx = vm.createContext({ Career: {
     inCareer: () => active, data: () => ({ flavour: "myteam" }), identityRevision: () => revision,
     identityValue: (key, fallback) => slots[selected].get(key) ?? fallback,

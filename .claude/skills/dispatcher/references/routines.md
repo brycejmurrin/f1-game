@@ -64,7 +64,7 @@ step's stderr is its own `<step>.err.log`.
    is the same red).
 5. **The request scan, never skipped** (§REQUESTS steps 1–2), however short the cycle.
 6. **Coverage** (#12309: five open PRs sat outside every list after hand-offs dropped them): the `--sessions` run of
-   `pr-board.mjs` (orch-cycle's `prboard` step, or `node tools/ci/pr-board.mjs --coverage --sessions <each page>`
+   `pr-board.mjs` (orch-cycle's `prboard` step, or `node tools/ci/pr-board.mjs --coverage --sessions <each page> --blocks <#1780 comments>`
    **(bg)** alone) ends with ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d, unlisted e; uncovered k: #x …`
    line. An `OWNER-UNLISTED #n (other account or later page; lease <state>)` row is unknown, not uncovered: its owner
    session is on no saved page; pass the missing page, and re-home it only once its lease reads lapsed. Re-home each

@@ -112,15 +112,19 @@ function loadCareerUi(state = hubState(), over = {}) {
     : id === "cr-funds" ? "details" : "div") });
   const career = hubCareer();
   const Career = Object.assign(careerStub(career, state), over.career || {});
+  const said = over.said || [];
+  const rejects = { n: 0 };
   const G = {
     $: (id) => dom.byId(id), els: { overlay: dom.byId("overlay") },
-    soundOn: false, flow: "gp", session: "race", season: null,
+    soundOn: !!over.soundOn, flow: "gp", session: "race", season: null,
     store: { get: (k, d) => d, set() {} },
     cssCol: () => "#fff", openCareer() {}, openGarage() {}, openRaceSettings() {}, refreshCareerButton() {}, qualiClear() {},
     armConfirm: (btn, txt, act) => { act(); return true; },
+    announce: over.announce || ((m) => said.push(m)),
   };
   const sb = sandbox(dom, {
     Career,
+    GameAudio: { uiTick() {}, uiSelect() {}, uiReject() { rejects.n++; }, init() {} },
     Teams: { LIST: TEAMS, byId: (id) => TEAMS.find((t) => t.id === id), POINTS: [25, 18, 15], isReal: (t) => !!t && !t.custom && !t.legends },
     DriverRatings: { get: () => ({ pace: 70, craft: 60 }), AXES: ["pace"] },
     Parts: over.parts || { CATALOG: [], getCost: () => 0 },
@@ -137,7 +141,7 @@ function loadCareerUi(state = hubState(), over = {}) {
   run(sb, "js/career/career-setup-ui.js");
   run(sb, "js/career/career-ui.js");
   const ui = sb.CareerScreen.create(G);
-  return { dom, ui, Career, $: G.$ };
+  return { dom, ui, Career, $: G.$, said, rejects, G };
 }
 
 // mini-dom's `textContent = ""` keeps children; read the NEWEST node with an id.
@@ -689,4 +693,52 @@ test("#13010 m3: a mark change with the dialog closed sets no preview draft", ()
   h.sb.LiveryTex.logos.custom = "data:emblem";
   h.sb.LiveryTex.markChanged();
   assert.equal(h.lastDraft(), before, "no draft override pushed while the dialog is closed");
+});
+
+function refusedUpgradeCareer(kind) {
+  let conflicted = false;
+  return {
+    conflicted: () => conflicted,
+    saveStatus: () => (conflicted ? { ok: true, durable: true, reason: null } : { ok: true, durable: true, reason: null }),
+    upgradeFacility: () => { if (kind === "facility") { conflicted = true; return false; } return true; },
+    upgradeBudget: () => { if (kind === "budget") { conflicted = true; return false; } return true; },
+  };
+}
+
+const conflictLines = (dom) => dom.document.body.querySelectorAll(".cr-obj-line").map((n) => n.textContent);
+
+test("#14947 a refused factory upgrade announces, rejects, and repaints the SAVE CONFLICT card", () => {
+  const said = [];
+  const { ui, $, rejects, dom } = loadCareerUi(hubState(), { said, soundOn: true, career: refusedUpgradeCareer("facility") });
+  ui.openHub();
+  assert.equal(conflictLines(dom).includes("SAVE CONFLICT"), false);
+  $("cr-facility").onclick();
+  assert.equal(rejects.n, 1);
+  assert.equal(conflictLines(dom).includes("SAVE CONFLICT"), true);
+});
+
+test("#14947 a refused cap upgrade shares the factory refusal path and still shows SAVE CONFLICT", () => {
+  const said = [];
+  const { ui, $, rejects, dom } = loadCareerUi(hubState(), { said, soundOn: true, career: refusedUpgradeCareer("budget") });
+  ui.openHub();
+  $("cr-budget").onclick();
+  assert.equal(rejects.n, 1);
+  assert.equal(conflictLines(dom).includes("SAVE CONFLICT"), true);
+});
+
+test("#14947 a storage-full factory or cap refusal announces STORAGE FULL — NOT SAVED", () => {
+  for (const id of ["cr-facility", "cr-budget"]) {
+    const said = [];
+    const { ui, $ } = loadCareerUi(hubState(), {
+      said,
+      career: {
+        saveStatus: () => ({ ok: false, durable: false, reason: "QuotaExceededError" }),
+        upgradeFacility: () => false,
+        upgradeBudget: () => false,
+      },
+    });
+    ui.openHub();
+    $(id).onclick();
+    assert.deepEqual(said, ["STORAGE FULL — NOT SAVED"], id);
+  }
 });

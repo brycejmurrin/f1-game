@@ -337,12 +337,18 @@ test.describe.parallel("Career — isolation", () => {
     // under test: writing localStorage directly would pass either way.
     await boot(page);
     await startCareer(page, { teamId: "haas", seat: 1, seed: 11 });
-    // Leaving the hub drops back to flow "gp" with the career's team still
-    // selected — the exact situation the bug needed.
+    // Leaving the hub drops back to flow "gp" and hands the stored free-play seat
+    // back (#14960). Store the career's own team there: a free-play garage on
+    // that team is the exact situation the bug needed.
+    await page.evaluate(() => {
+      GameStore.store.set("team", Teams.LIST.findIndex((t) => t.id === "haas"));
+      GameStore.store.set("driver", 1);
+    });
     await page.locator("#cr-back").click();
     const fittedBefore = await page.evaluate(() => JSON.stringify(window.__apex.career().fitted));
     await page.evaluate(() => document.getElementById("mb-garage").click());
     await expect(page.locator("#carsetup")).toBeVisible();
+    await expect(page.locator("#cs-team")).toContainText(/haas/i);   // the guard bites only on the career's team
     await selectPartCategory(page);
     const picked = await page.evaluate(() => {
       // Any row that is not the one already fitted, so the click is a real change.

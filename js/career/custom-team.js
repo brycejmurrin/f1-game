@@ -10,7 +10,7 @@ const CustomTeam = (function () {
     ["cz-nose", "nose"], ["cz-pod", "pod"], ["cz-wing", "wing"],
     ["cz-fin", "fin"], ["cz-finart", "finArt"], ["cz-logo", "logo"],
     ["cz-logo2", "logo2"], ["cz-logo3", "logo3"],
-    ["cz-halo", "halo"],
+    ["cz-halo", "halo"]
   ];
 
   const CUSTOM_LOGO_KEY = "customLogo";
@@ -46,15 +46,16 @@ const CustomTeam = (function () {
     // True after a write through Career.setIdentityValue, whose success fires
     // the identity listener (init) — and that already runs syncCustomTeam.
     let viaCareer = false;
-    function identitySet(key, value) {
-      viaCareer = typeof Career !== "undefined" && Career.inCareer() && Career.data().flavour === "myteam" && !!Career.setIdentityValue;
-      if (viaCareer) return Career.setIdentityValue(key, value);
-      store.set(key, value);
-      return true;
+    function careerApi() { return typeof Career !== "undefined" ? Career : null; }
+    function identitySet(key, value, driver) {
+      const C = careerApi();
+      viaCareer = !!(C && C.inCareer() && C.data().flavour === "myteam" && C.setIdentityValue);
+      if (viaCareer) return C.setIdentityValue(key, value, driver);
+      store.set(key, value); return true;
     }
-    function keptIdentity(key, value) {   // a career refusal keeps the dialog (#5657)
+    function keptIdentity(key, value, driver) {   // a career refusal keeps the dialog (#5657)
       let kept = false;
-      try { kept = identitySet(key, value) !== false; } catch (_) {}
+      try { kept = identitySet(key, value, driver) !== false; } catch (_) {}
       if (!kept && announce) announce("TEAM NOT SAVED", 3, "info");
       return kept;
     }
@@ -79,6 +80,7 @@ const CustomTeam = (function () {
       syncLegendsTeam(keep);      // …and LEGENDS stays the entry after it
     }
 
+
     // What TrackPit.row() copies from MY TEAM into the built world. After an edit the
     // world's own copy differs, and game.js rebuilds it (#14964).
     function rowRev() {
@@ -89,6 +91,7 @@ const CustomTeam = (function () {
       const b = track?.pit?.row?.boxes.find((x) => x.team === "custom");
       return !!b && JSON.stringify([b.name, b.short, b.col, b.col2, b.logo3]) !== rowRev();
     }
+
 
     function legendsTeamIndex() { return Teams.LIST.findIndex((t) => t.id === "legends"); }
 
@@ -107,18 +110,15 @@ const CustomTeam = (function () {
       if (typeof Legends === "undefined" || !Legends.LIST.length) return;
       const n = Legends.LIST.length;
       const want = Math.min(Math.max((seat != null ? seat : legendSeat()) | 0, 0), n - 1);
-      const t = Legends.team(Legends.LIST[want].id);
-      if (!t) return;
+      const t = Legends.team(Legends.LIST[want].id); if (!t) return;
       const i = legendsTeamIndex();
       // WHICH legend the slot held a moment ago, read BEFORE the splice: it is
       // what tells a genuine switch (Fangio -> Senna) apart from a re-sync of
       // the same seat, and only a switch may touch the player's sheet.
       const prev = i >= 0 && Teams.LIST[i] ? Teams.LIST[i].legend : null;
       if (i >= 0) Teams.LIST.splice(i, 1);
-      Teams.LIST.push(t);
-      seedLegendParts(Legends.LIST[want].id, prev);
-      invalidateDecalTextures("legends");
-      invalidateCustomMeshCaches();
+      Teams.LIST.push(t); seedLegendParts(Legends.LIST[want].id, prev);
+      invalidateDecalTextures("legends"); invalidateCustomMeshCaches();
     }
 
     /* THE PERIOD CAR HAS TO REACH THE GARAGE SHEET, not just the team record.
@@ -142,8 +142,7 @@ const CustomTeam = (function () {
      * is a sheet that silently belongs to whoever you picked first. */
     function seedLegendParts(id, prev) {
       if (!Legends.parts) return;
-      const period = Legends.parts(id);
-      if (!period) return;
+      const period = Legends.parts(id); if (!period) return;
       // getStored, not get: garage-defaults ships a parts.legends build, so get()
       // is never empty and a fresh install would keep that build for legend 0.
       const cur = store.getStored("parts.legends");
@@ -151,6 +150,7 @@ const CustomTeam = (function () {
       if (!empty && (prev == null || prev === id)) return;
       store.set("parts.legends", period);
     }
+
 
     // Which legend the team is fielding: driverIdx when Legends is the selected
     // team, otherwise whatever it was last built with — so browsing other teams
@@ -162,10 +162,11 @@ const CustomTeam = (function () {
     function legendSeat() {
       const i = legendsTeamIndex();
       if (getTeamIdx() === (i >= 0 ? i : Teams.LIST.length)) return getDriverIdx ? getDriverIdx() : 0;
-      const cur = i >= 0 ? Teams.LIST[i] : null;
-      const was = cur && typeof Legends !== "undefined" ? Legends.seatOf(cur.legend) : -1;
+      const cur = i >= 0 ? Teams.LIST[i] : null, was = cur && typeof Legends !== "undefined" ? Legends.seatOf(cur.legend) : -1;
       return was >= 0 ? was : 0;
     }
+
+
 
     function loadCustomLogo() { try { return identityGet(CUSTOM_LOGO_KEY, store.get(CUSTOM_LOGO_KEY, null)); } catch (_) { return null; } }
 
@@ -185,21 +186,20 @@ const CustomTeam = (function () {
         img.onload = () => {
           if (!current()) return;
           const sc = Math.min(1, CUSTOM_LOGO_MAX / Math.max(img.width, img.height));
-          const w = Math.max(1, Math.round(img.width * sc));
-          const h = Math.max(1, Math.round(img.height * sc));
+          const w = Math.max(1, Math.round(img.width * sc)), h = Math.max(1, Math.round(img.height * sc));
           const c = document.createElement("canvas");
           c.width = w;
           c.height = h;
           c.getContext("2d").drawImage(img, 0, 0, w, h);
           try { done(c.toDataURL("image/png")); } catch (_) { done(null); }
         };
-        img.onerror = () => done(null);
-        img.src = fr.result;
+        img.onerror = () => done(null); img.src = fr.result;
       };
       fr.onerror = () => done(null);
       fr.onabort = fr.onerror;
       fr.readAsDataURL(file);
     }
+
 
     // The mark rows LiveryTex can paint for MY TEAM right now (key → label), or
     // null when it cannot say. SAVE and the preview drop the rest (#13010 m2).
@@ -208,6 +208,7 @@ const CustomTeam = (function () {
         ? LiveryTex.markSlots("custom") : null;
       return slots ? new Map(slots.map((s) => [s.key, s.label])) : null;
     }
+
 
     function czOpen() { const d = getEls().customize; return !!d && !d.hidden; }
 
@@ -235,6 +236,7 @@ const CustomTeam = (function () {
       if (czOpen()) czPreview(true);
     }
 
+
     function refreshCustomLogoUi(dataUrl) {
       const prev = $("cz-logo-prev");
       if (!prev) return;
@@ -245,9 +247,8 @@ const CustomTeam = (function () {
 
     function czSetFinish(value) {
       czFinish = value || "gloss";
-      for (const btn of document.querySelectorAll("#cz-finish [data-cz-finish]")) {
+      for (const btn of document.querySelectorAll("#cz-finish [data-cz-finish]"))
         btn.classList.toggle("active", btn.dataset.czFinish === czFinish);
-      }
     }
 
     function czSetLivField(domId, arr) {
@@ -263,8 +264,7 @@ const CustomTeam = (function () {
     function czLivFromDialog() {
       const prev = loadCustomTeam();
       const liv = Object.assign({}, DEFAULT_CUSTOM.livery || {}, (prev && prev.livery) || {});
-      for (const [, key] of CZ_LIV_FIELDS) delete liv[key];
-      delete liv.finish;
+      for (const [, key] of CZ_LIV_FIELDS) delete liv[key]; delete liv.finish;
       // A mark row LiveryTex hides (an emblem has no `logo2`) keeps its input,
       // so a stale colour would be saved and return on CLEAR (#13010 m2).
       const shown = czShownMarks();
@@ -275,6 +275,7 @@ const CustomTeam = (function () {
       if (czFinish && czFinish !== "gloss") liv.finish = czFinish;
       return liv;
     }
+
 
     // The text/swatch half is instant; the livery draft + mesh bust ride a short
     // debounce (a colour drag fires `input` every tick) and flush on `change`.
@@ -295,8 +296,7 @@ const CustomTeam = (function () {
     function czPreview(flush) {
       $("cz-swatch1").style.background = $("cz-color").value;
       $("cz-swatch2").style.background = $("cz-color2").value;
-      const code = ($("cz-code").value || "YOU").toUpperCase();
-      const short = ($("cz-short").value || "YOU").toUpperCase();
+      const code = ($("cz-code").value || "YOU").toUpperCase(), short = ($("cz-short").value || "YOU").toUpperCase();
       $("cz-pvtext").textContent = `#${$("cz-num").value || "99"} ${code} · ${short}`;
       $("cz-pvtext").style.color = $("cz-color").value;
       if (czPreviewTimer != null) { clearTimeout(czPreviewTimer); czPreviewTimer = null; }
@@ -308,19 +308,24 @@ const CustomTeam = (function () {
       if (czPreviewTimer != null) { clearTimeout(czPreviewTimer); czPreviewTimer = null; }
       setLivDraftOverride(null);
       czPreviewKey = "";
-      invalidateDecalTextures("custom");   // back to the saved atlas
+      invalidateDecalTextures("custom");
       spMeshBust();
     }
 
+    function careerDriver() {
+      const C = careerApi(), c = C && C.inCareer && C.inCareer() && C.data && C.data();
+      return c && c.flavour === "myteam" && c.driver || null;
+    }
     function openCustomize() {
       const ct = loadCustomTeam();
       $("cz-name").value = ct.name;
       $("cz-short").value = ct.short;
       $("cz-color").value = rgbToHex(ct.color);
       $("cz-color2").value = rgbToHex(ct.color2);
-      $("cz-driver").value = ct.drivers[0].name;
-      $("cz-code").value = ct.drivers[0].code;
-      $("cz-num").value = ct.drivers[0].num;
+      const d0 = careerDriver() || ct.drivers[0];
+      $("cz-driver").value = d0.name;
+      $("cz-code").value = d0.code;
+      $("cz-num").value = d0.num;
       const liv = ct.livery || {};
       CZ_LIV_FIELDS.forEach(([domId, key]) => czSetLivField(domId, liv[key] || null));
       czSetFinish(liv.finish);
@@ -370,24 +375,17 @@ const CustomTeam = (function () {
           drivers: [{
             name: $("cz-driver").value,
             code: $("cz-code").value,
-            num: parseInt($("cz-num").value, 10),   // #0 is a number, not "blank"
-          }, ...prev.drivers.slice(1)],
+            num: parseInt($("cz-num").value, 10)
+          }, ...prev.drivers.slice(1)]
         });
-        if (!keptIdentity("customTeam", ct)) return;
+        if (!keptIdentity("customTeam", ct, careerDriver() && ct.drivers[0])) return;
         if (!viaCareer) syncCustomTeam();   // the career path synced already (#9463)
         // Inside a career the CONTRACT picks the car: saving the design must
         // not swap a driver career's seat for MY TEAM (the contracted car
         // became an AI and the points went to custom:0). A MY TEAM career
         // already races this team, so it loses nothing.
-        if (!(typeof Career !== "undefined" && Career.inCareer && Career.inCareer())) {
-          setTeamIdx(customTeamIndex());
-          setDriverIdx(0);
-          store.set("team", getTeamIdx());
-          store.set("driver", 0);
-        }
-        getEls().customize.hidden = true;
-        czClearPreview();
-        buildSelect();
+        if (!careerApi()?.inCareer?.()) { setTeamIdx(customTeamIndex()); setDriverIdx(0); store.set("team", getTeamIdx()); store.set("driver", 0); }
+        getEls().customize.hidden = true; czClearPreview(); buildSelect();
         if (isCarsetupVisible()) buildSetup();
         if (getSoundOn()) GameAudio.uiSelect();
       };
@@ -395,10 +393,8 @@ const CustomTeam = (function () {
       // and pad players had no way to reach the (hidden) file input at all.
       $("cz-logo-up").onclick = () => $("cz-logofile").click();
       $("cz-logofile").addEventListener("change", (e) => {
-        const f = e.target.files && e.target.files[0];
-        if (!f) return;
-        const generation = ++logoGeneration;
-        const current = () => generation === logoGeneration;
+        const f = e.target.files && e.target.files[0]; if (!f) return;
+        const generation = ++logoGeneration, current = () => generation === logoGeneration;
         readLogoFile(f, (dataUrl, why) => {
           if (!current()) return;
           // An unreadable, undecodable or refused file says so (#10290 C4).
@@ -462,8 +458,12 @@ const CustomTeam = (function () {
     function init() {
       if (inited) return;
       inited = true;
-      if (typeof Career !== "undefined" && Career.onIdentityChange) Career.onIdentityChange(() => {
-        ++logoGeneration; syncCustomTeam(); applyCustomLogo(loadCustomLogo()); refreshCustomLogoUi(loadCustomLogo()); spMeshBust();
+      careerApi()?.onIdentityChange?.(() => {
+        ++logoGeneration;
+ syncCustomTeam();
+ applyCustomLogo(loadCustomLogo());
+ refreshCustomLogoUi(loadCustomLogo());
+ spMeshBust();
       });
       wireDialog();
       wireStoreSubscribe();

@@ -380,7 +380,10 @@ recharge into the single store; this pot is the game's model of that allowance
 53 m/s about 191 km/h, floored at `TAPER_FLOOR` 0.35 (`js/physics/consts.js`,
 `PaceMath.taperAt`). That band is where deploy is meant to matter in the game.
 It is not the 2026 electrical curve, which stays flat to about 290 km/h and
-then falls to zero at about 345 km/h.
+then falls to zero at about 345 km/h. Harvest uses the same `c.energy` MJ
+label, not a power model (`js/race/overtake-mode.js`): the real per-lap harvest
+cap is not simulated — a Monaco lap can harvest about 10 MJ in-game against the
+real 8.5 MJ cap (Monza about 4 MJ against about 4 MJ real).
 
 **Qualifying may use Overtake; Time Trial may not.** Qualifying is a lap-time
 session (sporting B7.2.3(b)): `otEnabled()` is on from the start of the session,
@@ -418,8 +421,9 @@ and "switched off" are different messages; `OT · NEXT LAP` is earned-not-grante
 **LOW GRIP** (B7.1.2(b), B7.2.2(d)): when `TyreModel.treadFor(raceWeather,
 trackWetness())` asks for treaded tyres, `aeroWetK()` halves `xVmaxGain`,
 `xDfLoss` and `xCoastCut` (partial active aero: half the top-speed gain for half
-the downforce and drag change in eligible zones). The six zones marked
-normal-grip-only in the FIA circuit notes are unavailable in low grip.
+the downforce and drag change in eligible zones). The eight zones marked
+normal-grip-only in the FIA circuit notes (`NORMAL_GRIP_ONLY` in
+`js/physics/aero-zones.js`, on seven circuits) are unavailable in low grip.
 Overtake is off, and race control shows `LOW GRIP — OVERTAKE OFF` once a race.
 When conditions call for slicks, the factor is exactly 1.
 No spec drives a wet race: `tests/specs/aero-zones.spec.js` pins the
@@ -500,7 +504,19 @@ compound's tread class — `wetTread` in the Parts catalog, absent = 0 = slick:
 |---|---|---|---|
 | dry / overcast / fog | 1 | 1 | 1 |
 | `wet` | 0.82 | 0.94 | 0.88 |
-| `rain` | 0.72 | 0.86 | 0.97 |
+| `rain` (and `storm`) | 0.72 | 0.86 | 0.97 |
+| `snow` | 0.42 | 0.58 | 0.68 |
+
+**Snow (#15113)** is an opt-in weather id (`WeatherArc.IDS`; never an arc target, a forecast or a seeded draw). The
+road is full-wet for every rule that keys on wetness (`TyreModel.wetness("snow")` is 1, `treadFor` picks the full
+wet), with no falling rain: `WeatherArc` has no `INTENSITY` row for it, so the rain bed, thunder and lightning stay
+off. Its grip row sits below rain's on every tread, in the order full wet > intermediate > slick. The row is read
+by weather id: `weatherGrip(tread, wetness, weather)` scales the water ladder toward the snow row with cover (the
+dry road at wetness 0, exactly the row at 1), and `carGrip` and `aquaInto` (every car's grip, player and AI) pass
+the id. The braking credit `gmC / gm0` keeps its water slick reference, so a full wet brakes at 0.68 / 0.72 of the
+slick's rain figure. A caller with no id (the AI pit wall's tread pricing, the quali reference) prices water.
+Temperature rows are the coldest: air −2 °C (`T_AMBIENT`), track delta 0
+(`T_TRACK_DELTA`). The wear `GRIP_FLOOR` is unchanged. `tests/unit/snow-weather.test.mjs` pins all of it.
 
 **The slick column is the old weather-only `gripMult()`, value for value.** Until
 this landed the function read the weather and never the tyre, so the two wet

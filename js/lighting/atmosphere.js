@@ -735,6 +735,7 @@ function _applyRaceBody(tune = _tune) {
   // old `frame.exposure +=` compounded ~+1.65 per strike and never restored, so
   // every strike left the whole scene permanently brighter (a stormy race washed
   // out to white over a few minutes).
+  if (typeof Snow < "u") Snow.sky(G, isNightSession);   // the snow deck, before the lightning base is saved (js/fx/snow.js, lazy)
   G._ltBase = {
     ambientSky:    G.frame.ambientSky.slice(),
     ambientGround: G.frame.ambientGround.slice(),

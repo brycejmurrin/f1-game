@@ -19,10 +19,13 @@ import { firstDiff } from "../../tools/gen/gen-lib.mjs";
 import { ensureOnDemand } from "../../tools/gen/ensure-built.mjs";
 import { renderCoverage } from "../../tools/docs/gen-coverage-table.mjs";
 import {
-  agentHelpFromSource, flattenHooks, renderIndex, renderHookPage, renderImpact, buildIndex, buildImpactMap, callRe, IMPACT_TARGET,
+  agentHelpFromSource, flattenHooks, renderIndex, renderHookPage, renderImpact, buildIndex, buildImpactMap, callRe, callNamesInText, IMPACT_TARGET,
 } from "../../tools/docs/gen-agent-index.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+
+/** One live-tree impact build shared across tests in this file. */
+const liveImpact = buildImpactMap();
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const node = process.execPath;
 
@@ -96,7 +99,7 @@ test("impact map carries garage livery narrow pins for GLX readback witnesses (#
     "tests/specs/parts-livery-zones.spec.js",
     "tests/specs/parts-livery-designs.spec.js",
   ];
-  const map = buildImpactMap().map;
+  const map = liveImpact.map;
   for (const file of ["js/render/glx/soft.js", "js/render/glx/glx.js", "js/render/shared/assets.js"]) {
     assert.deepEqual([...(map[file]?.narrow || [])].sort(), witness.sort(), file);
   }
@@ -124,6 +127,24 @@ test("agent index carries no volatile test counts (#2808)", () => {
   const index = JSON.parse(read("docs/agent-index.json"));
   assert.ok(index.groups.length > 10);
   for (const g of index.groups) assert.ok(!("declaredTests" in g), `${g.id} carries a declaredTests count`);
+});
+
+test("callNamesInText matches callRe for every identifier before (", () => {
+  const texts = [
+    "xreset(); A.setRadioPreset(1);",
+    "cues.reset(); api.$q(1);",
+    read("tests/unit/agent-indexes.test.mjs").slice(0, 4000),
+  ];
+  for (const text of texts) {
+    const calls = callNamesInText(text);
+    const names = new Set([...calls, "reset", "setRadioPreset", "$q", "narrow", "buildImpactMap"]);
+    for (const name of names) {
+      if (name === "narrow") continue;
+      assert.equal(calls.has(name), callRe(name).test(text), `callNamesInText vs callRe for ${name}`);
+    }
+  }
+  assert.equal(firstDiff(renderImpact(liveImpact), renderImpact(buildImpactMap())), "identical",
+    "live-tree impact map is byte-identical across two builds");
 });
 
 test("the impact map credits a function only on a word-boundary call (#11538 m3d)", () => {

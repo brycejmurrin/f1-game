@@ -9,10 +9,12 @@ const MINUS = "\u2212";   // a typographic minus, as the issue's "−0.243"
 // m:ss.mmm, the results sheet's lap format; a non-finite time is "-".
 function fmt(t) {
   if (!Number.isFinite(t) || t < 0) return "-";
+  if (t === 0) return "0:00.000";
+  if (typeof Dom !== "undefined" && typeof Dom.fmtLap === "function") return Dom.fmtLap(t, "-", 3, true);
   const ms = Math.round(t * 1000), m = Math.floor(ms / 60000);
   return m + ":" + ((ms % 60000) / 1000).toFixed(3).padStart(6, "0");
 }
-const COND_WORD = { dry: "DRY", wet: "WET", rain: "RAIN", overcast: "OVERCAST", fog: "FOG", storm: "STORM" };
+const COND_WORD = { dry: "DRY", wet: "WET", rain: "RAIN", overcast: "OVERCAST", fog: "FOG", storm: "STORM", snow: "SNOW" };
 const TOD_WORD = { dawn: "DAWN", day: "DAY", dusk: "DUSK", night: "NIGHT" };
 // The start card's model from a GhostShare.decode result: circuit, conditions, target and sender on one screen.
 function cardData(decoded, tracks) {
@@ -207,6 +209,7 @@ function strip(G) {
     const daily = G.daily?.current?.();
     const opts = { track: G.track.def.id, context: Ghost.context(),
       day: daily && !daily.evening && !daily.weekly ? daily.day : null,   // results-sheet.js shareOpts' rule (#8664)
+      class: daily?.class,   // open or standard, as shareOpts sends it (#14994)
       cond: { weather: G.weatherArc ? G.weatherArc.from : G.raceWeather, tod: G.raceTimeOfDay },
       name: G.player && G.player.name };
     btn.onclick = () => {

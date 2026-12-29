@@ -47,11 +47,12 @@ import { aeroDrill } from "../helpers/learn-drill-vm.mjs";
 // measured 50 (CI run 50552188544 and the local VM agree); every row and `ended` unchanged.
 // steps 50 → 51 (#13589, PR #13968 at bd52ba9a): after the deploy-tip merge sunset-progress.js is one more load tick
 // (CI run 50562529804 and APEX_PRINT_GOLDEN=1 agree); every row and `ended` unchanged (only `steps` differed).
+// steps 52 → 53 (#15114): js/fx/snow.js joined LAZY_RACE_SESSION, one more load tick.
 // steps 51 → 52 (#13573): js/fx/visor-grime.js joined LAZY_RACE_SESSION, one more load tick (local VM);
 // every row and `ended` unchanged (only `steps` differed).
 // rows re-recorded for #14132 (grip split and AI retune, APEX_PRINT_GOLDEN=1): the leader's line moves by millimetres (tow and wake, 0.005 at most).
 const GOLDEN = {
-  steps: 52,
+  steps: 53,
   rows: [
     ["start", "race", 2, 100, 56.825, 124, 48.362, 0, 0, 0, "slipstream"],
     ["t1", "race", 2, 114.006, 55.315, 136.16, 48.888, 0.38, 0.38, 0, "slipstream"],

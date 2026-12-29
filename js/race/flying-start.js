@@ -178,7 +178,10 @@ var FlyingStart = (function () {
     }
     /** The session is over (quitToMenu) or the wheel is wanted now (__apex.go): hand it back and forget the
      *  last state, so the NEXT session's first countdown frame is a new start (update() never runs in the menu). */
-    function stop() { release(); lastState = null; }
+    function stop() {
+      release(); lastState = null;
+      if (retry && G.state === "menu") retry.invalidate();   // the drop-in holds the track and grid (#15098); __apex.go stops mid-session and keeps it
+    }
 
     /** Every frame, every state (next to realRace.update in js/game.js). */
     function update(dt) {

@@ -63,7 +63,7 @@ const CareerSetupUI = (function () {
       b.onclick = () => {
         if (draft.flavour === id) return;
         draft.flavour = id;
-        if (id === "myteam") draft.teamId = "custom";
+        if (id === "myteam") { draft.teamId = "custom"; draft.amb = 1; }
         else if (draft.teamId === "custom") draft.teamId = ctx.freshTeamId();
         // A different mode owns a different set of slots.
         const free = Career.firstFree(id);

@@ -76,28 +76,40 @@ const XrBoot = (function () {
     }
     try {
       if (localStorage.getItem(LS_XR_PREV) === null) {   // a second click must not stash the pin itself
-        const prev = {};
-        for (const k of PIN_KEYS) prev[k] = localStorage.getItem("apex26." + k);
-        localStorage.setItem(LS_XR_PREV, JSON.stringify(prev));
+        localStorage.setItem(LS_XR_PREV, JSON.stringify(readPins()));
       }
       localStorage.setItem("apex26.gfxBackend", "three");
       localStorage.setItem("apex26.tlxForceGL", "1");
       localStorage.setItem(LS_XR_PENDING, "1");
-    } catch (e) {
+    } catch (e) {   // a full disk part-way through: undo what was written
+      restorePinnedBackend();
+      consumePendingEnter();
       return { ok: false, message: "VR needs WebGL2 (allow site storage)" };
     }
     try { location.reload(); } catch (_) { /* */ }
     return { ok: false, reloading: true };
   }
 
+  function readPins() {
+    const pins = {};
+    for (const k of PIN_KEYS) pins[k] = localStorage.getItem("apex26." + k);
+    return pins;
+  }
+
   // Called after the renderer booted (it read the pin already): the 2D pick goes back.
+  // A damaged stash cannot name that pick: a live VR pin is cleared to the defaults, any other pick stays.
   function restorePinnedBackend() {
     try {
       const raw = localStorage.getItem(LS_XR_PREV);
       if (raw === null) return false;
       let prev = null;
-      try { prev = JSON.parse(raw); } catch (_) { /* corrupt stash: drop it */ }
-      if (prev && typeof prev === "object") {
+      try { prev = JSON.parse(raw); } catch (_) { /* damaged: handled below */ }
+      if (!prev || !PIN_KEYS.every((k) => prev[k] === null || typeof prev[k] === "string")) {
+        const now = readPins();
+        prev = now.gfxBackend === "three" && now.tlxForceGL === "1" ? {} : null;
+        Log.warn("xr", "damaged VR renderer stash dropped" + (prev ? "; VR renderer pin cleared" : ""));
+      }
+      if (prev) {
         for (const k of PIN_KEYS) {
           const v = prev[k];
           if (typeof v === "string") localStorage.setItem("apex26." + k, v);

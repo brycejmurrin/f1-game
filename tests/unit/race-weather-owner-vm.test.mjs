@@ -23,7 +23,7 @@ test("every WeatherArc id passes through the setter unchanged", () => {
 });
 
 test("an unknown id reads dry, as WeatherArc.setWeatherLive does", () => {
-  for (const bad of ["snow", "", undefined, null, 3, "RAIN"]) {
+  for (const bad of ["sleet", "", undefined, null, 3, "RAIN"]) {
     g.G.raceWeather = "rain";
     g.G.raceWeather = bad;
     assert.equal(g.G.raceWeather, "dry", "raceWeather = " + JSON.stringify(bad));

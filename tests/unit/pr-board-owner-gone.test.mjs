@@ -4,7 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, unlabelledRequests, REQUEST_SCAN_DAYS, ACK_DEADLINE_MIN, coverage, coverageLines, liveShepherd, ownerUnknownLines, boardStderr } from "../../tools/ci/pr-board.mjs";
+import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, unlabelledRequests, REQUEST_SCAN_DAYS, ACK_DEADLINE_MIN, coverage, coverageLines, liveShepherd, ownerUnknownLines, boardStderr, parseArgs, coverageRecorded } from "../../tools/ci/pr-board.mjs";
+import { blockScope } from "../../tools/ci/lib/roles.mjs";
 
 const S = (id, status) => ({ id, session_status: `SESSION_STATUS_${status}` });
 const SESSIONS = [S("session_017Live0001", "RUNNING"), S("session_017Gone0001", "ARCHIVED"), { id: "session_017Gone0002", status: "archived" }];
@@ -459,6 +460,30 @@ test("#15012 R33: --json keeps OWNER-UNKNOWN reachable (stderr), and the fleet p
     const line = text.split("\n").find((l) => l.includes("the next page only when pr-board prints"));
     assert.equal(line?.split("the next page only when pr-board prints ")[1]?.split(/[,:(]/)[0].trim(), "an `OWNER-UNKNOWN` line on stderr", `${page}.md: the rule reads stderr, where --json prints the line`);
   }
+});
+
+// #15059 row 1: --coverage reads recorded sentinels from --blocks, scoped to the caller's account.
+test("#15059: --coverage parseArgs takes --blocks and --account; recorded sentinel is this account's", () => {
+  const args = parseArgs(["--coverage", "--sessions", "p.json", "--blocks", "b.json", "--account", "fullaccess-h"]);
+  assert.equal(args.error, undefined);
+  assert.equal(args.blocks, "b.json");
+  assert.equal(args.account, "fullaccess-h");
+  assert.equal(parseArgs(["--coverage", "--sessions", "p.json", "--blocks"]).error, "--blocks needs a saved #1780 comments file");
+  const blk = (session, account, at, sentinel) => `\`\`\`orchestrator\nsession: ${session}\n${account ? `account: ${account}\n` : ""}sentinel: ${sentinel}\nat: ${at}\n\`\`\``;
+  const both = JSON.stringify([
+    { body: blk("session_orchMine", "fullaccess-h", "2026-12-25T10:00:00Z", "session_sentMine1") },
+    { body: blk("session_orchTheirs", "w-i", "2026-12-25T11:00:00Z", "session_sentTheirs") },
+  ]);
+  const mine = coverageRecorded({ blockText: both, account: "fullaccess-h", env: {} });
+  assert.deepEqual([...mine], ["session_sentMine1"], "the other account's newer block is not this coverage read");
+  assert.deepEqual([...coverageRecorded({ blockText: both, env: { APEX_ACCOUNT: "w-i" } })], ["session_sentTheirs"]);
+  const legacy = JSON.stringify([
+    { body: blk("session_orchMine", "fullaccess-h", "2026-12-25T10:00:00Z", "session_sentMine1") },
+    { body: blk("session_orchOld", "", "2026-12-25T12:00:00Z", "session_sentLegacy") },
+    { body: blk("session_orchTheirs", "w-i", "2026-12-25T13:00:00Z", "session_sentTheirs") },
+  ]);
+  assert.deepEqual([...coverageRecorded({ blockText: legacy, account: "fullaccess-h", env: {} })], ["session_sentLegacy"], "a block with no account: still counts");
+  assert.equal(blockScope({ account: "fullaccess-h", env: {} }).key, "fullaccess-h");
 });
 
 test("#15012 R39: every report-line kind the sentinel page names is printed by a tool", () => {

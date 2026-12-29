@@ -30,6 +30,21 @@ import { fileURLToPath } from "node:url";
 import { makeClosedDbFaults, makeStorageFaults } from "../helpers/storage-faults.mjs";
 import { ROOT, FILES, tool } from "../helpers/tools-tree.mjs";
 
+const BATCH_CHILD = path.join(ROOT, "tests/helpers/tools-parse-batch.mjs");
+
+/** Parse every JS tool in one child (same goals as node --check). */
+function brokenJsTools(files = FILES) {
+  const js = files.filter((f) => [".mjs", ".cjs", ".js"].includes(f.ext));
+  const r = spawnSync(process.execPath, ["--experimental-vm-modules", BATCH_CHILD], {
+    cwd: ROOT,
+    input: JSON.stringify(js),
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  return JSON.parse(r.stdout).broken;
+}
+
 test("storage fault fixtures deterministically model denial, quota, corruption and closed IDB", () => {
   const f = makeStorageFaults({ initial: { "apex26.save": '{"v":1}' }, quotaBytes: 20 });
   assert.equal(f.storage.getItem("apex26.save"), '{"v":1}');
@@ -54,14 +69,29 @@ test("the sweep sees the whole tools tree (a silent empty list proves nothing)",
   }
 });
 
-test("every JS tool parses (node --check)", () => {
-  const broken = [];
-  for (const f of FILES) {
-    if (![".mjs", ".cjs", ".js"].includes(f.ext)) continue;
-    const r = spawnSync(process.execPath, ["--check", f.abs], { encoding: "utf8" });
-    if (r.status !== 0) broken.push(`${f.rel}: ${(r.stderr || "").split("\n").find((l) => l.includes("Error")) || "exit " + r.status}`);
+test("every JS tool parses (one child batch, same goals as node --check)", () => {
+  assert.deepEqual(brokenJsTools(), [], "a JS tool does not parse");
+});
+
+test("the batch parse names every broken file", () => {
+  const dir = path.join(ROOT, "artifacts/tools-parse-fixture");
+  fs.mkdirSync(dir, { recursive: true });
+  const badMjs = path.join(dir, "bad.mjs");
+  const badCjs = path.join(dir, "bad.cjs");
+  try {
+    fs.writeFileSync(badMjs, "export const x = (");
+    fs.writeFileSync(badCjs, "const x = (");
+    const extra = [
+      { abs: badMjs, rel: "artifacts/tools-parse-fixture/bad.mjs", ext: ".mjs" },
+      { abs: badCjs, rel: "artifacts/tools-parse-fixture/bad.cjs", ext: ".cjs" },
+    ];
+    const broken = brokenJsTools([...FILES, ...extra]);
+    assert.equal(broken.length, 2, broken.join("\n"));
+    assert.ok(broken.some((line) => line.startsWith("artifacts/tools-parse-fixture/bad.mjs:")));
+    assert.ok(broken.some((line) => line.startsWith("artifacts/tools-parse-fixture/bad.cjs:")));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-  assert.deepEqual(broken, [], "a JS tool does not parse");
 });
 
 test("no tool derives a path from import.meta.url.pathname (Windows-broken)", () => {

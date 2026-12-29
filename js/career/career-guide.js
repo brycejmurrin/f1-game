@@ -235,7 +235,7 @@ const CareerGuide = (function () {
       ["Starting balance", cr(Career.START_MONEY.myteam)],
       ["Win a race", cr(Career.PRIZE[0])],
       ["Meet the round's brief", "+" + cr(Career.OBJ_BONUS)],
-      ["Your driver's wage, per round", cr(lo) + " – " + cr(hi)],
+      ["A new signing's wage, per round", cr(lo) + " – " + cr(hi)],
       "Prize money counts every finish, not just yours — two cars in the points "
       + "is two payments.",
     ]));
@@ -246,9 +246,11 @@ const CareerGuide = (function () {
       + "points across five weekends, get both cars home in the points, keep the "
       + "season clean. The round brief asks how a weekend went; a sponsor asks "
       + "how the season is going, which is what a team principal is judged on.",
-      ["Each deal pays", cr(Math.min(...pays)) + " – " + cr(Math.max(...pays))],
-      "One lucky weekend cannot pay a sponsor and one bad one does not sink it. "
-      + "The hub shows the deal you are on and how far through it you are.",
+      ["A full-length deal pays", cr(Math.min(...pays)) + " – " + cr(Math.max(...pays))],
+      "A deal cut short, by the end of the season or because you took a longer "
+      + "one than there was room for, pays its share. It may ask for less too.",
+      "One big result can be enough for a points deal, and one retirement, "
+      + "penalty or cut corner loses a clean one. The hub shows the deal you are on and how far through it you are.",
     ]));
     out.push(guideSection("THE DRIVER YOU HIRE", [
       "This is the choice the mode is built on. A quick driver scores "

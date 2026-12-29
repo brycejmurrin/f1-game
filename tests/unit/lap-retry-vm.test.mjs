@@ -5,7 +5,7 @@
  * WHAT IT PROVES. FlyingStart's drop callback captures the world through SimState
  * in the frame the car is placed; retry() restores it byte for byte (the player's
  * primitive fields, raceT, the sim RNG stream position and the sector state,
- * sector validity included: #7397 D2 A, #7931 member 3),
+ * sector validity included: #7397 D2 A, #7931 member 3; FINAL LAP latch: #14962),
  * re-runs the HANDOVER_S run-up, and never rebuilds the grid or re-enters the
  * countdown. A fresh flying start on the same seed lands on the same digest, and
  * the same 10 s of input after two retries ends on the same digest.
@@ -146,6 +146,19 @@ test("the TT session survives: lap list and best are kept; outside a TT the butt
   assert.equal(LR().retry(), false);
 });
 
+// #15098: the snapshot holds the track and the grid, so MENU must let go of it.
+test("RETRY LAP survives a mid-session hand-over and is dropped by QUIT TO MENU", async () => {
+  await freshTT(42);
+  g.apex.go();   // FlyingStart.stop() while the session lives on
+  assert.ok(LR().hasSnapshot(), "the live time trial keeps its drop-in");
+  assert.ok(LR().retry(), "RETRY LAP still works");
+  g.G.quitToMenu();
+  assert.equal(g.G.state, "menu");
+  assert.equal(LR().hasSnapshot(), false, "MENU drops the snapshot");
+  await freshTT(42);
+  assert.ok(LR().retry(), "the next time trial captures its own");
+});
+
 // #7931 member 3 (#7397 D2 A): lapRec.sectorValid is a SimState part. Before it,
 // a reversed sector entry after the drop-in left the retried lap's first split
 // unscored (the KNOWN GAP lap-retry.js carried).
@@ -159,6 +172,23 @@ test("RETRY LAP restores sector validity", async () => {
   assert.ok(LR().retry());
   assert.equal(SV(), valid, "the drop-in's sector validity is back");
   assert.ok(vm.runInContext("SimState.has('sectorValid')", g.ctx));
+});
+
+// #14962 member 2: lapRec.finalLap is a SimState part beside sectorValid. Before
+// it, RETRY CURRENT LAP after FINAL LAP left the latch set, so the card and
+// callsLastLap() never ran again on the retried last lap.
+test("RETRY LAP restores the FINAL LAP latch", async () => {
+  await freshTT(42);
+  assert.ok(LR().retry());
+  const drop = LAP().finalLap ? 1 : 0;
+  assert.equal(drop, 0, "the drop-in has not called FINAL LAP");
+  drive();
+  LAP().finalLap = 1;   // what finalLap() writes once the leader starts the last lap
+  g.G.player.lap = 4;
+  assert.ok(LR().retry());
+  assert.equal(LAP().finalLap ? 1 : 0, 0, "the drop-in's FINAL LAP latch is back");
+  assert.equal(g.G.player.lap, 0, "retry restored the drop-in lap");
+  assert.ok(vm.runInContext("SimState.has('finalLap')", g.ctx));
 });
 
 // #8159: WORK ON CAR (bias 62, ARBs 10/2, Overcharge) then RETRY LAP. The drop-in

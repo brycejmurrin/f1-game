@@ -16,6 +16,7 @@
   },
   "endRace": {
     "Droplets.clear": 1,
+    "VisualShiftCues.clear": 1,
     "quali.clear": 2
   },
   "quitToMenu": {

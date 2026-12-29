@@ -244,8 +244,8 @@ test("finite numeric strings retain career money and contract values", () => {
 
 test("MY TEAM roster numbers are sanitised like the contract's: wageBill cannot turn money into NaN", () => {
   const c = load().migrateCareer({ flavour: "myteam", money: 100, roster: [
-    { code: "AAA", salary: "x", left: "1e400", pending: { kind: "renew", ask: "nope" } },
-    { code: "BBB", salary: "7", left: 2, pending: "junk" },
+    { name: "A", code: "AAA", salary: "x", left: "1e400", pending: { kind: "renew", ask: "nope" } },
+    { name: "B", code: "BBB", salary: "7", left: 2, pending: "junk" },
   ] });
   assert.equal(c.roster[0].salary, 0);
   assert.equal(c.roster[0].left, 0);
@@ -454,7 +454,7 @@ test("JSON objects in numeric leaves cannot throw while opening a career", () =>
     money: bad, rep: bad, year: bad, seed: bad, seat: bad, facility: bad, budgetLvl: bad,
     deal: { salary: bad, bonusPt: bad, left: bad, years: bad },
     season: { round: 0, pts: { "haas:0": bad }, teamPts: { haas: bad } },
-    roster: [{ salary: bad, left: bad, pending: { ask: bad } }],
+    roster: [{ name: "A", code: "AAA", num: bad, salary: bad, left: bad, pending: { ask: bad } }],
     results: [{ r: bad, p: bad, pts: bad }], history: [{ wins: bad, podiums: bad, pts: bad }],
     winterReport: { year: 2026, teams: [{ rankBefore: bad, rankAfter: bad }] },
   });
@@ -668,7 +668,7 @@ test("SEASON_ID_RE keeps a 48-character id and drops length 49 and a space", () 
 test("#9049 A1 migrating twice across a JSON round-trip gives an equal save", () => {
   const SM = load();
   const m = SM.migrateCareer({ v: 2, history: [{ pts: 1e308, wins: 1e308 }, { pts: 1e308, wins: 1e308 }],
-    results: [{ r: 0, p: 1, pts: 1e308 }], roster: [{ salary: 1, left: 1e308 }] });
+    results: [{ r: 0, p: 1, pts: 1e308 }], roster: [{ name: "A", code: "AAA", salary: 1, left: 1e308 }] });
   assert.equal(m.tally.pts, Number.MAX_VALUE);
   assert.equal(m.tally.wins, Number.MAX_VALUE);
   assert.equal(m.roster[0].left, SM.LIMITS.YEARS_MAX);
@@ -780,4 +780,27 @@ test("a current-version save naming an unknown team or part is not rewritten at 
   h.Career.persistMigrations();
   assert.notEqual(h.disk.get("apex26.career.driver.0"), raw);
   assert.equal(JSON.parse(h.disk.get("apex26.career.driver.0")).team, "haas");
+});
+
+test("#14982: a roster row without a string name and code is no hire; a named row keeps its number", () => {
+  const roster = (rows) => JSON.parse(JSON.stringify(load().migrateCareer({ flavour: "myteam", roster: rows }).roster));
+  assert.deepEqual(roster([{}]), []);
+  assert.deepEqual(roster([{ name: "Sam" }, { code: "OKO" }, { name: 7, code: "OKO" }, { name: "", code: "" }]), []);
+  const sam = { name: "Sam Okonkwo", code: "OKO", num: 18, tier: 3, salary: 18, left: 1, pending: null };
+  assert.deepEqual(roster([{}, sam]), [sam], "a real hire behind a junk row is kept whole");
+  assert.equal(roster([{ name: "Sam", code: "OKO", num: "x" }])[0].num, 0);
+});
+
+test("#14982: preseason numbers are numbers or null, so the contract sheet's delta.toFixed() cannot throw", () => {
+  const clean = (preseason) => JSON.parse(JSON.stringify(load().migrateCareer({ flavour: "driver", preseason }).preseason));
+  const ran = { year: 2029, track: "monza", last: 82, now: 81.5, delta: -0.5, verdict: "faster" };
+  assert.deepEqual(clean(ran), ran, "the shape notePreseason writes is unchanged");
+  const level = { ...ran, now: 82, delta: 0, verdict: "level" };
+  assert.deepEqual(clean(level), level, "a real 0 stays 0");
+  for (const none of [{ ...ran, last: null, delta: null, verdict: "no-reference" },
+    { ...ran, now: null, delta: null, verdict: "no-lap" }]) assert.deepEqual(clean(none), none);
+  for (const junk of ["oops", "", null, true, {}, []]) assert.equal(clean({ ...ran, delta: junk }).delta, null, JSON.stringify(junk));
+  assert.equal(clean({ ...ran, now: "oops" }).now, null);
+  for (const junk of ["oops", 7, [ran]]) assert.equal(clean(junk), null);
+  assert.equal("preseason" in load().migrateCareer({ flavour: "driver" }), false, "an untested winter gains no key");
 });

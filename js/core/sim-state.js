@@ -263,6 +263,14 @@ var SimState = (function () {
     restore: (d) => { const r = lapBag(); if (r && typeof d === "boolean") r.sectorValid = d; },
   });
 
+  // FINAL LAP latch (#14962 member 2): game.js lapRec.finalLap, set once the
+  // leader starts the last lap. RETRY LAP restores the drop-in (lap 0), so the
+  // latch that blocks the card and callsLastLap() comes back with it.
+  register("finalLap", {
+    capture: () => { const r = lapBag(); return r ? (r.finalLap ? 1 : 0) : null; },
+    restore: (d) => { const r = lapBag(); if (r && (d === 0 || d === 1)) r.finalLap = d; },
+  });
+
   // THE PIT WALL'S STEP MEMO (#10752): js/race/pit-strategy.js keeps its per-step flag, caution, tread, wetness
   // and reference-lap reads in one record, and hands its owner out per G (PitStrategy.stepMemo; PitLane rebuilds
   // PitStrategy per session and the newest instance wins). Neutral between steps (the bracket is off, and a

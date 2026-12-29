@@ -5,7 +5,7 @@ const MenuQuitTail = (function () {
   function wire(deps) { d = deps; }
   // One-shot flow/session for the next quit instead of gp/race (Aero Lab drill, #6713).
   function keepFlow(flow, session) { kept = { flow, session }; }
-  // forgetGp (and several wire() fields from quitToMenu) are unused here:
+  // forgetGp is unused here:
   // quali.clear(forgetGp) and the flyby/FX/audio/tuner closes already ran in
   // quitToMenu before the deferred tail. Extra call args are ignored.
   function afterOverlay() {

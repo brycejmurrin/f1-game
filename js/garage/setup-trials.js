@@ -35,7 +35,7 @@ const SetupTrials = (() => {
   function recover(st) {
     const rec = !run && st.get(RK, null);
     if (!rec) return false;
-    if (typeof rec.teamId !== "string" || !rec.before || (!rec.token && !rec.owned)) { forget(st); return false; }
+    if (typeof rec.teamId !== "string" || typeof rec.key !== "string" || !rec.before || (!rec.token && !rec.owned)) { forget(st); return false; }
     const raw = st.get(rec.key, null);
     if (SetupTune.keyFor(rec.teamId) !== rec.key) { if (stranded(st, rec, raw)) forget(st); return false; }
     if (raw && (!rec.token || raw.setupTrial === rec.token) && raw.seed !== SetupTune.stamp(rec.teamId, {}).seed) {

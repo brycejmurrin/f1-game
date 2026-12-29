@@ -586,7 +586,7 @@ const HudLayoutEditor = (() => {
 
   function build({ host, doc, store, ELEMENTS, IDS, PRESETS, TOUCH_UNFIT, profile, get, set, apply, isShipped,
     presetOf, applyPreset, visibility, setVisibility, presetFits, hiddenReason, resetEl, resetSet,
-    relativeSize, factoryEl, camera, setPreview, select, mount, subscribeMode }) {
+    relativeSize, factoryEl, camera, setPreview, select, mount, subscribeMode, keptLayoutNotice }) {
     const txt = (k, n, id, sn, pn) => {
       if (k === "s") return relativeSize(n, id, sn, pn) + "% of default";
       if (!n) return factoryEl(id, sn, pn)[k] ? "0%" : "SHIPPED";
@@ -661,6 +661,10 @@ const HudLayoutEditor = (() => {
     body.appendChild(phoneApply);
     body.appendChild(el("p", { className: "adv-help", textContent: "Replaces the shared aligned panels in Standard Helmet HUD and the shared Button steering layout. Uses square touch buttons." }));
     body.appendChild(phoneStatus);
+    const keptStatus = el("p", { className: "adv-help", attrs: { role: "status" } });
+    keptStatus.id = "pm-hl-kept";
+    body.appendChild(keptStatus);
+    const paintKept = () => { keptStatus.textContent = keptLayoutNotice ? keptLayoutNotice() : ""; };
     const setPick = stepper("pm-hl-set", "LAYOUT FOR", [["cockpit", "COCKPIT CAM"], ["helmet", "HELMET CAM"], ["other", "OTHER CAMS"]], () => editing, (v) => {
       editing = v; if (fold.open) setPreview(v, editingProf); apply(); paintAll(); peek(true, 900);
     });
@@ -768,7 +772,7 @@ const HudLayoutEditor = (() => {
       if (setPick.value !== editing) setPick.value = editing;
       if (pick.value !== sel) pick.value = sel;
       for (const p of painters) p();
-      paintSum(); paintPreset(); paintHelp(); paintVisibility(); paintHidden();
+      paintSum(); paintPreset(); paintHelp(); paintVisibility(); paintHidden(); paintKept();
     }
     // Open: preview the layout being edited and outline the selected element.
     // Closed: the race shows the camera's layout again.

@@ -1,11 +1,10 @@
 /* Apex 26 — CareerMedia: post-race press — one question, three answers (#13577).
- * Logic only: trigger rules, seeded copy, bounded rep/rival/mate effects. */
+ * Logic only: trigger rules, seeded copy, bounded rep/rival effects. */
 "use strict";
 const CareerMedia = (function () {
 
   const REP_MIN = 0, REP_MAX = 100;
   const HEAT_MIN = -50, HEAT_MAX = 50;
-  const MATE_MIN = -50, MATE_MAX = 50;
 
   function sessionContacts() {
     return typeof Career !== "undefined" && Career.mediaSessionContacts
@@ -68,7 +67,7 @@ const CareerMedia = (function () {
       match: (f) => f.podium && !f.win,
       question: "You were on the podium today. How do you frame it for the press?",
       measured: { rep: 1 },
-      bold: { rep: 1, mateRel: -1 },
+      bold: { rep: 1 },
       deflect: { rep: -1 },
     },
     {
@@ -77,7 +76,7 @@ const CareerMedia = (function () {
       question: "You did not see the chequered flag. What do you tell the media?",
       measured: { rep: 1 },
       bold: { rep: -1, rivalHeat: 1 },
-      deflect: { rep: 1, mateRel: 1 },
+      deflect: { rep: 1 },
     },
     {
       id: "rival-contact",
@@ -115,16 +114,15 @@ const CareerMedia = (function () {
 
   function applyEffects(career, effects) {
     if (!career || !effects) return { rep: 0, rivalHeat: 0, mateRel: 0 };
-    const before = { rep: career.rep, rivalHeat: career.rivalHeat, mateRel: career.mateRel };
+    const before = { rep: career.rep, rivalHeat: career.rivalHeat };
     if (typeof effects.rep === "number") {
       career.rep = Math.max(REP_MIN, Math.min(REP_MAX, career.rep + effects.rep));
     }
     bumpStat(career, "rivalHeat", effects.rivalHeat, HEAT_MIN, HEAT_MAX);
-    bumpStat(career, "mateRel", effects.mateRel, MATE_MIN, MATE_MAX);
     return {
       rep: career.rep - before.rep,
       rivalHeat: typeof career.rivalHeat === "number" ? career.rivalHeat - (before.rivalHeat || 0) : 0,
-      mateRel: typeof career.mateRel === "number" ? career.mateRel - (before.mateRel || 0) : 0,
+      mateRel: 0,
     };
   }
 

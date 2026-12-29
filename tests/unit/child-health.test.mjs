@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines, roleLiveness, roleLivenessLines, IDLE_MIN, roleContext, anchorHealth, contextOf, CTX_AT, CTX_WINDOW, ctxMarks, capTokens, sessionsPage, pagesTruncated, cleanEnd, zeroTurn, strandedDrafts, strandedLines, STRANDED_MIN } from "../../tools/ci/child-health.mjs";
-import { fleetRole, SHEPHERD_RE } from "../../tools/ci/lib/roles.mjs";
+import { fleetRole, SHEPHERD_RE, blockScope } from "../../tools/ci/lib/roles.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
 const envelope = (obj) => `<other-session nonce="x" untrusted="true">\nDATA\n    ${JSON.stringify({ ccr: obj })}\n</other-session nonce="x">`;
@@ -342,6 +342,25 @@ test("recordedSentinels: state.json `sentinel` and the newest block's `sentinel:
   assert.deepEqual([...recordedSentinels({ blockText: crlf })], ["session_sentCrlf"]);
 });
 
+// #15059 row 3: recordedSentinels takes the newest block of THIS account; the other account's newer one is skipped.
+test("#15059 recordedSentinels: the other account's newer block is skipped; no account: still counts", () => {
+  const blk = (session, account, at, sentinel) => `\`\`\`orchestrator\nsession: ${session}\n${account ? `account: ${account}\n` : ""}sentinel: ${sentinel}\nat: ${at}\n\`\`\``;
+  const both = JSON.stringify([
+    { body: blk("session_orchMine", "fullaccess-h", "2026-12-25T10:00:00Z", "session_sentMine1") },
+    { body: blk("session_orchTheirs", "w-i", "2026-12-25T11:00:00Z", "session_sentTheirs") },
+  ]);
+  const scope = (key) => blockScope({ account: key, env: {} });
+  assert.deepEqual([...recordedSentinels({ blockText: both })].sort(), ["session_sentTheirs"], "unscoped: the newest of any account");
+  assert.deepEqual([...recordedSentinels({ blockText: both, scope: scope("fullaccess-h") })], ["session_sentMine1"]);
+  assert.deepEqual([...recordedSentinels({ blockText: both, scope: scope("w-i") })], ["session_sentTheirs"]);
+  const legacy = JSON.stringify([
+    { body: blk("session_orchMine", "fullaccess-h", "2026-12-25T10:00:00Z", "session_sentMine1") },
+    { body: blk("session_orchOld", "", "2026-12-25T12:00:00Z", "session_sentLegacy") },
+    { body: blk("session_orchTheirs", "w-i", "2026-12-25T13:00:00Z", "session_sentTheirs") },
+  ]);
+  assert.deepEqual([...recordedSentinels({ blockText: legacy, scope: scope("fullaccess-h") })], ["session_sentLegacy"], "a block with no account: still counts");
+});
+
 test("only an observed sentinel covers the PR, even when the lineage filter dropped its row", () => {
   const kids = sessionsFrom(SESSIONS).map((r) => classifyChild(r));
   const prs = [pr(1, "landing claude:session_aliveCCCC until 2026-12-03T12:00Z", ["land"])];
@@ -556,8 +575,9 @@ test("#12654 CLI: ANCHOR-GONE and SENTINEL-CTX set exit 1; a healthy fleet with 
   const write = (rows) => fs.writeFileSync(path.join(dir, "s.json"), JSON.stringify(rows.map(fresh)));
   fs.writeFileSync(path.join(dir, "b.json"), JSON.stringify([{ body: anchorBlock }]));
   fs.writeFileSync(path.join(dir, "p.json"), "[]");
-  const run = () => nodeRun("tools/ci/child-health.mjs", ["--sessions", path.join(dir, "s.json"), "--blocks", path.join(dir, "b.json"),
-    "--prs", path.join(dir, "p.json"), "--triggers", path.join(dir, "p.json"), "--state", path.join(dir, "none.json")]);
+  const noAcct = { APEX_ACCOUNT: "", APEX_ORCH_ENV: "" };
+  const run = (env = noAcct) => nodeRun("tools/ci/child-health.mjs", ["--sessions", path.join(dir, "s.json"), "--blocks", path.join(dir, "b.json"),
+    "--prs", path.join(dir, "p.json"), "--triggers", path.join(dir, "p.json"), "--state", path.join(dir, "none.json")], env);
   write(healthyFleet());
   let r = run();
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -568,6 +588,10 @@ test("#12654 CLI: ANCHOR-GONE and SENTINEL-CTX set exit 1; a healthy fleet with 
   const lines = r.stdout.split("\n");
   assert.deepEqual(lines.filter((l) => l.startsWith("ANCHOR-GONE ")).map((l) => l.split(" → ")[0]), [`ANCHOR-GONE ${R1} (primary anchor absent from the saved pages)`]);
   assert.deepEqual(lines.filter((l) => l.startsWith("SENTINEL-CTX ")).map((l) => l.split(" (")[0]), [`SENTINEL-CTX ${S23}`]);
+  // #15059 row 4: clearing only APEX_ACCOUNT still falls through APEX_ORCH_ENV; both must be blank for the fixture.
+  r = run({ APEX_ACCOUNT: "", APEX_ORCH_ENV: "" });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.deepEqual(r.stdout.split("\n").filter((l) => l.startsWith("ANCHOR-GONE ")).map((l) => l.split(" → ")[0]), [`ANCHOR-GONE ${R1} (primary anchor absent from the saved pages)`]);
 });
 
 test("CLI without --board: the live pr-board read settles and returns rows (#12760)", () => {
@@ -699,7 +723,7 @@ test("#15012 R34: a truncated page asks for the next page, never a duplicate sen
   fs.writeFileSync(path.join(dir, "s1.txt"), page([row("session_w1AAAA", "WORKING", { updated_at: new Date().toISOString() })], true));
   fs.writeFileSync(path.join(dir, "s2.txt"), page([], false));
   fs.writeFileSync(path.join(dir, "p.json"), JSON.stringify([pr(1, "landing cloud:session_goneZZZZ", ["land"])]));
-  const run = (...pages) => nodeRun("tools/ci/child-health.mjs", [...pages.flatMap((f) => ["--sessions", path.join(dir, f)]), "--prs", path.join(dir, "p.json"), "--state", path.join(dir, "none.json")]);
+  const run = (...pages) => nodeRun("tools/ci/child-health.mjs", [...pages.flatMap((f) => ["--sessions", path.join(dir, f)]), "--prs", path.join(dir, "p.json"), "--state", path.join(dir, "none.json")], { APEX_ACCOUNT: "", APEX_ORCH_ENV: "" });
   const none = (r) => r.stdout.split("\n").filter((l) => l.split(" ")[0] === "SENTINEL-NONE").map((l) => l.split(" → ")[0]);
   assert.deepEqual(none(run("s1.txt")), ["SENTINEL-NONE (1 open land PR, pages truncated)"]);
   assert.deepEqual(none(run("s1.txt", "s2.txt")), ["SENTINEL-NONE (1 open land PR)"]);

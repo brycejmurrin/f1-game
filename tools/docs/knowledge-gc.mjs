@@ -229,6 +229,21 @@ export function citerCorpus(files = tracked()) {
     .map((f) => { try { const t = read(f); return /^docs\/plans\//.test(f) && isFinishedPlan(t) ? "" : t; } catch { return ""; } }).join("\n");
 }
 
+const MD_CITE_RE = /[\w.-]+\.md/g;
+
+/** Basenames `NOTE.md` mentioned in a citer corpus (one pass; batch dirs still use substring match). */
+export function mdCiteTokens(corpus) {
+  const tokens = new Set();
+  for (const m of corpus.matchAll(MD_CITE_RE)) tokens.add(m[0]);
+  return tokens;
+}
+
+/** Whether a note row is cited in the corpus (file rows by `.md` token; batch dirs by dir name). */
+export function noteCited(note, corpus, mdTokens = mdCiteTokens(corpus)) {
+  if (note.dir) return corpus.includes(note.base);
+  return mdTokens.has(note.base);
+}
+
 /** Inferred kind from a note's name when it has no `Kind:` line (shown as `<kind>?` in the index). */
 export function kindByName(base) {
   const rules = [[/HUNT/, "hunt"], [/AUDIT/, "audit"], [/SURVEY/, "survey"], [/RESEARCH|SCOUT/, "research"],
@@ -247,13 +262,15 @@ export function scan({ today = isoToday(), days = DAYS, files = tracked(), corpu
   sizeAllow = readList(SIZE_ALLOW), uncitedAllow = readList(UNCITED_ALLOW), remeasureAsOf: asOf = today } = {}) {
   const t0 = Date.parse(today);
   const sizeOk = new Set(sizeAllow), uncitedOk = new Set(uncitedAllow);
+  const mdTokens = mdCiteTokens(corpus);
   const notes = files.filter((f) => /^docs\/notes\/[^/]+\.md$/.test(f)).sort().map((file) => {
     const text = read(file);
     const base = path.basename(file);
     const h = header(text);
     const date = dateOf(file);
-    return { file, base, date, dated: datedByName(file), age: Math.floor((t0 - Date.parse(date)) / DAY),
-      bytes: Buffer.byteLength(text, "utf8"), cited: corpus.includes(base), ...h };
+    const row = { file, base, date, dated: datedByName(file), age: Math.floor((t0 - Date.parse(date)) / DAY),
+      bytes: Buffer.byteLength(text, "utf8"), ...h };
+    return { ...row, cited: noteCited(row, corpus, mdTokens) };
   });
   // Batch directories: one entry each (see the header). The head file is the README, else the first .md.
   const batches = new Map();
@@ -266,9 +283,9 @@ export function scan({ today = isoToday(), days = DAYS, files = tracked(), corpu
     const head = members.find((f) => f === `${file}/README.md`) || members.sort()[0];
     const h = header(read(head));
     const date = /(\d{4}-\d{2}-\d{2})/.exec(dir)?.[1] || dateOf(head);
-    notes.push({ file, base: dir, dir: true, head, members: members.length, date, dated: datedByName(file),
-      age: Math.floor((t0 - Date.parse(date)) / DAY), bytes: 0, cited: corpus.includes(dir), ...h,
-      pinned: h.pinned });
+    const batchRow = { file, base: dir, dir: true, head, members: members.length, date, dated: datedByName(file),
+      age: Math.floor((t0 - Date.parse(date)) / DAY), bytes: 0, ...h, pinned: h.pinned };
+    notes.push({ ...batchRow, cited: noteCited(batchRow, corpus, mdTokens) });
   }
   const uncited = notes.filter((n) => !n.cited && !n.pinned);
   const stale = uncited.filter((n) => n.age > days && !uncitedOk.has(n.file));

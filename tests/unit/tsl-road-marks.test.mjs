@@ -31,8 +31,8 @@ const PIN = {
   // #14251: the envBlend probe tap reuses the clearcoat tap (one shared graph, so the road text moves; no road token
   // changed: a13510726 → 9c12f88f, 8e367883 → a1c9dc19).
   // #14249: analytic ground/paint noise gradients in tsl-lit.js, merged over #14251 (9c12f88f → a30c72f3, a1c9dc19 → 4a448fa0).
-  wgsl: "a30c72f3a95ad38e2bd5c5fb8ffaae17fa8016499ac28eaddd41e039be775baf",
-  glsl: "4a448fa0207c871a660efd3926eb37cd9699bfca15ee8e932623b7821e7691a5",
+  wgsl: "ba80b2bde3735decfb03715ee4afb985bec9b4ee5ea8a2663642a5e94cff8a87",
+  glsl: "cb9ced2a3401434450164b76ad6dd533d47b7fbec1a93e926bc84106af1d5fdc",
 };
 
 const norm = (src, marker) => {

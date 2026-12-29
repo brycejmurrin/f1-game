@@ -1046,6 +1046,52 @@ test("SAVE RETRY heals unrelated settings in a read-only career tab and still re
   }
 });
 
+test("SAVE RETRY clears after a quota miss when the live career is ended", async () => {
+  const h = boot();
+  await h.store.mirror.ready;
+  const notices = [], warnings = []; let hidden = 0, result;
+  const career = { ...save(2), ended: "retired" };
+  h.c.Career = {
+    data: () => career, inCareer: () => true,
+    save() { result = { ok: false, durable: false, reason: "ended" }; },
+    saveStatus: () => result,
+  };
+  h.c.G = { season: null, announce: message => notices.push(message) };
+  h.c.hideSaveWarning = () => { hidden++; };
+  h.c.showSaveWarning = reason => warnings.push(reason);
+  installSaveRetry(h);
+  h.block(true); h.store.write("volume", 0.25);
+  h.block(false); h.c.retrySaveAction();
+  assert.equal(h.storage.getItem("apex26.volume"), "0.25");
+  assert.equal(hidden, 1, "an ended career is a read-only refusal, not a failed save");
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(notices, ["SAVE RESTORED"]);
+  assert.equal(h.store.writeFailed(), null);
+  await h.store.mirrorFlush();
+});
+
+test("SAVE RETRY clears after a quota miss when the live season is lossy", async () => {
+  const h = boot();
+  await h.store.mirror.ready;
+  const notices = [], warnings = []; let hidden = 0;
+  h.c.Career = { data: () => null, inCareer: () => false };
+  h.c.SeasonCal = {
+    save: () => ({ ok: false, durable: false, reason: "unknown circuit" }),
+  };
+  h.c.G = { season: { round: 1 }, announce: message => notices.push(message) };
+  h.c.hideSaveWarning = () => { hidden++; };
+  h.c.showSaveWarning = reason => warnings.push(reason);
+  installSaveRetry(h);
+  h.block(true); h.store.write("volume", 0.25);
+  h.block(false); h.c.retrySaveAction();
+  assert.equal(h.storage.getItem("apex26.volume"), "0.25");
+  assert.equal(hidden, 1, "a lossy season refusal is not a failed save retry");
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(notices, ["SAVE RESTORED"]);
+  assert.equal(h.store.writeFailed(), null);
+  await h.store.mirrorFlush();
+});
+
 // #4997 — iOS WebKit drops IndexedDB connections behind a suspended Home Screen
 // app. The close event is not reliable there (WebKit bugs 273827, 277615): the
 // first sign is transaction() throwing InvalidStateError or an UnknownError abort.

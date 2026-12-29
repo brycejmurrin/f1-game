@@ -40,6 +40,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { GAME_REL } from "../helpers/game-source.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { registerFinePointerHover14952Tests } from "../helpers/fine-pointer-hover-14952-pins.mjs";
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const code = (name) => read(name).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
 // The layers TopModal leaves alone: the `selfFocus` flag on js/ui/layers.js DEFS
@@ -1644,3 +1645,5 @@ test("#14216 f39: rail-mode contents links (How to Play, Guide, History) are fla
   assert.deepEqual(leaks.map((r) => r.selector), []);
   assert.equal(decl(overlays, /^#htp-contents a, #cg-contents a, #ch-contents a$/, "border-radius"), "var(--r-pill)", "strip mode keeps the pill");
 });
+
+registerFinePointerHover14952Tests(test);

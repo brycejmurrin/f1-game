@@ -148,7 +148,7 @@ var RaceEngineer = (function () {
     function reset(c) { if (c) c._eng = null; if (c && c.local && typeof Forecast !== "undefined") Forecast.publish(null); }
 
     // What the WEATHER wants on the car right now, and what is on it.
-    const WET = ["wet", "rain", "storm"];   // "storm": a heavier stage another session is adding to weather-arc.js
+    const WET = ["wet", "rain", "storm"];   // the arc stages that bring RAIN ("RAIN IN n LAPS"): snow has no rainfall and no arc draws it (#15137)
     const TREAD_WORD = ["SLICKS", "INTERS", "WETS"];   // TyreModel.treadFor's 0 / 1 / 2
     // How long after the road turns inter-wet "RAIN IS HERE" is still news, and the forecast's re-read clock.
     const HERE_S = 45, FC_S = 0.5;

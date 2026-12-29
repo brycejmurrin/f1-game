@@ -116,3 +116,20 @@ test("Regen+ and Thermal Max desc match their multipliers and claim no MGU-H hea
   assert.ok(thermal.speed === 1.04 && thermal.braking === 1.03);
   assert.ok(!/\bheat\b|thermal|MGU-H/i.test(thermal.desc), thermal.desc);
 });
+
+// #14968 R4: recovery-biased ERS parts must recover faster than the options they beat on the card.
+test("#14968 R4: harvest_max and regen_plus out-recover harvest and standard", () => {
+  const team = { id: "mclaren" };
+  const prof = (id) => M.Parts.ersProfile({ ers: id }, team);
+  assert.ok(prof("harvest_max").regen > prof("harvest").regen, "harvest_max regen axis");
+  assert.ok(prof("regen_plus").regen > prof("standard").regen, "regen_plus regen axis");
+});
+
+// #14968 R6: Hydro-Synth copy must not deny top speed the card still shows.
+test("#14968 R6: Hydro-Synth admits its top speed is above baseline but below Custom Formula", () => {
+  const hydro = opt("fuel", "hydro_synth");
+  const custom = opt("fuel", "custom_formula");
+  assert.ok(hydro.speed > 1 && hydro.speed < custom.speed, "speed tier");
+  assert.ok(/less top end than Custom Formula/i.test(hydro.desc), hydro.desc);
+  assert.ok(!/without the top end/i.test(hydro.desc), hydro.desc);
+});

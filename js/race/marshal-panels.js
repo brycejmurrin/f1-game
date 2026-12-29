@@ -33,7 +33,7 @@ var MarshalPanels = (function () {
   function create(G, deps) {
     const P = (deps && deps.Particles) || (typeof Particles !== "undefined" ? Particles : null);
     const _postsBy = new WeakMap();   // per track object, weakly: never pins a dropped world
-    let _t = 0, _prevLevel = 0, _greenT = 0, _sector = -1, _infoT = -1;
+    let _t = 0, _prevLevel = 0, _greenT = 0, _sector = -1, _infoT = -1, _cars;
     // Pooled (perf hunt 2 F7): the answer showing() hands back, and the nearest-N
     // selection's distances and post indices. A caution ran a filter, a copy, a
     // full sort with a closure and a slice over every post, every frame.
@@ -107,7 +107,10 @@ var MarshalPanels = (function () {
       // showing() arms the 4 s green on the level->0 edge and spends it as it draws, so it runs in the
       // race only: a red-flag restart reads level 0 on the 'count' grid, where the green would be spent
       // unseen. Between sessions (menu/results) the edge state resets so a quit under a caution cannot
-      // hand the next race a stale green.
+      // hand the next race a stale green. RESTART rebuilds G.cars (makeCars) while the path stays
+      // race → count → race, so a new cars array is a new session: drop the edge (#14962). A red-flag
+      // restart keeps the same G.cars and still shows the green.
+      if (G.cars !== _cars) { _cars = G.cars; _prevLevel = 0; _greenT = 0; }
       if (G.state !== "race") { if (G.state !== "count") { _prevLevel = 0; _greenT = 0; } return; }
       const show = showing(dt > 0 ? dt : 0);
       if (!show) return;

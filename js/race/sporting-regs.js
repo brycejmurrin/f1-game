@@ -135,6 +135,8 @@ const SportingRegs = (function () {
 
   // Local yellow and SC/VSC judge the same changes of place, including the
   // last racing sample. Yellow receives a sector-active boolean and has a flat tariff.
+  // tick()'s optional 5th argument is the numeric caution level so a yellow
+  // debt can freeze under RED the same way an SC debt already does (#14990).
   function makePassWatch(windowS, troubled, yellow) {
     const tariff = yellow ? () => YELLOW_PEN_S : passPenaltyS;
     const WIN = windowS > 0 ? windowS : GIVE_BACK_S;
@@ -150,8 +152,12 @@ const SportingRegs = (function () {
     const minOwedT = () => { let m = owedT[0]; for (let i = 1; i < owedT.length; i++) if (owedT[i] < m) m = owedT[i]; return m; };
     function reset() { ahead.fill(null); now.fill(null); nA = nN = 0; primed = false; finished = false; owed.length = 0; owedT.length = 0; lostTo.length = 0; }
     function drop(list, o) { const i = list.indexOf(o); if (i >= 0) list.splice(i, 1); }
-    function tick(p, field, level, dt) {
+    function tick(p, field, level, dt, cautionLevel) {
       if (!p || p.retired) { reset(); return null; }   // a retired car owes no place and can take no penalty
+      // Yellow ticks a sector boolean; the freeze and the RED debt rule need the
+      // numeric RaceControl level (#14990). SC/VSC already pass that level.
+      const flagLevel = yellow ? (typeof cautionLevel === "number" ? cautionLevel : 0) : level;
+      const red = flagLevel >= RED_LEVEL;
       nN = 0;
       const finishPass = p.finished && !finished;
       for (let i = 0, f = field || []; i < f.length; i++) {   // indexed: tick runs every step
@@ -165,8 +171,14 @@ const SportingRegs = (function () {
       let ev = null, gained = false;
       // The first finished sample still contains the final racing step. A
       // pass made on that step must be charged before post-flag coasting.
-      const active = yellow ? level : level >= CAUTION_MIN;
+      // RED is not a passing caution: the re-grid undoes any place taken while
+      // the field brakes, so a new debt would charge a pass that cannot stand.
+      const active = yellow ? level : (level >= CAUTION_MIN && !red);
       const caution = active && !finished && !inPit(p);
+      // RED holds every car under stricken()'s 0.05 vTop line. Dropping a
+      // carried debt for that low-speed "problem" would forgive the place.
+      // Retired, finished and pit still end a give-back that cannot happen.
+      const dropFair = red ? exempt : fair;
       if (primed && caution) {
         for (let i = 0; i < nA; i++) {
           const o = ahead[i];
@@ -195,7 +207,7 @@ const SportingRegs = (function () {
           // order. A rival coasting ahead after our flag does not count.
           if (p.finished ? o.finished && o.lap === p.lap
               && Number.isFinite(o.finishT) && Number.isFinite(p.finishT) && o.finishT < p.finishT
-              : has(now, nN, o) || fair(o)) dropOwed(i);
+              : has(now, nN, o) || dropFair(o)) dropOwed(i);
         }
         if (gained) ev = { type: "warn", n: owed.length };
         if (!owed.length) ev = { type: "cleared" };
@@ -206,7 +218,7 @@ const SportingRegs = (function () {
           const n = owed.length;
           owed.length = 0; owedT.length = 0;
           ev = { type: "penalty", n, sec: tariff(n) };
-        } else if (!inPit(p) && level < RED_LEVEL) {
+        } else if (!inPit(p) && flagLevel < RED_LEVEL) {
           let n = 0;
           for (let i = owedT.length - 1; i >= 0; i--) {
             if ((owedT[i] -= dt) <= 0) { dropOwed(i); n++; }

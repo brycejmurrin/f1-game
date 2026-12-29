@@ -19,7 +19,7 @@ import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { loadCareerUi, rowValue, hubCareer, hubState } from "../helpers/career-ui-vm.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
-function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = [], seasonsElapsed = 0, teamId = "haas" } = {}) {
+function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = [], seasonsElapsed = 0, seasonsLeft = 5, teamId = "haas" } = {}) {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, Map, Set, String, isFinite });
   seedLog(ctx);
   ctx.window = ctx;
@@ -45,11 +45,13 @@ function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = 
     freeMoney: () => false,
     prizeFor: (pos) => (pos < 1 ? 0 : pos <= PRIZE.length ? PRIZE[pos - 1] : 80),
     seasonsElapsed: () => seasonsElapsed,
+    seasonsLeft: () => seasonsLeft,
     blocked: () => false,
     objectiveLocked: () => false,
     seasonDone: () => false,
     saveStatus: () => ({ ok: true }),
     sponsor: () => null,
+    sponsorAt: () => null,
     SPONSOR_KINDS: [],
     rnd: () => 0,
     sponsorLabel: () => "",
@@ -67,6 +69,7 @@ function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = 
     adopt: () => false,
   });
   return {
+    ctx,
     planning,
     career,
     Parts: vm.runInContext("Parts", ctx),
@@ -75,6 +78,19 @@ function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = 
     CareerPlanning: vm.runInContext("CareerPlanning", ctx),
     prizeFor: api.prizeFor,
   };
+}
+
+function factoryNote(env) {
+  env.Parts.setLegality(null, "open");
+  env.ctx.Career = { planning: () => env.planning, conflicted: () => false, sponsor: () => null, facilityCost: () => 3000 };
+  env.ctx.I18n = { n: String };
+  env.ctx.Dom = { paintPressed() {} };
+  vm.runInContext(read("js/career/career-planning-ui.js"), env.ctx, { filename: absSrc("js/career/career-planning-ui.js") });
+  const el = (tag, cls, text) => ({ tag, text, children: [], appendChild(x) { this.children.push(x); return x; } });
+  const factory = el("div");
+  vm.runInContext("CareerPlanningUI", env.ctx).append({ left: el("div"), factory, el, row: () => el("div"), rebuild() {} });
+  const quote = env.planning.factory();
+  return { text: factory.children[0].text, quote, exclude: env.planning.excludesFutureInventory() };
 }
 
 test("MY TEAM cash().high is P1+P2, not prizeFor(1)*2", () => {
@@ -114,6 +130,59 @@ test("factory() skips the next era's banned ids while the open era is live", () 
   assert.equal(quote.count, expected, "factory count excludes next-era bans");
   assert.equal(CareerPlanning.STAKE, 50);
   assert.ok(quote.count < naive);
+});
+
+test("#14948: a capped last season hides the unreachable era and counts every legal unowned part", () => {
+  const live = bootPlanning({ flavour: "driver", seasonsElapsed: 0, seasonsLeft: 5, teamId: "haas" });
+  live.Parts.setLegality(null, "open");
+  assert.ok(live.planning.transition(), "an open capped career still previews the next era");
+
+  const last = bootPlanning({ flavour: "driver", seasonsElapsed: 4, seasonsLeft: 1, teamId: "haas" });
+  last.Parts.setLegality(null, "open");
+  assert.equal(last.planning.transition(), null, "seasonsLeft 1 on a capped career has no next era");
+  const team = last.Teams.LIST.find((t) => t.id === last.career.team);
+  let naive = 0;
+  for (const cat of last.Parts.CATALOG) for (const opt of cat.options) {
+    if (!opt.cost || (last.career.owned || []).includes(opt.id)) continue;
+    if (last.Parts.isOptionAvailable && !last.Parts.isOptionAvailable(opt, team)) continue;
+    naive++;
+  }
+  assert.equal(last.planning.factory().count, naive, "factory counts every legal unowned part");
+
+  const spared = bootPlanning({ flavour: "driver", seasonsElapsed: 4, seasonsLeft: 5, teamId: "haas" });
+  spared.Parts.setLegality(null, "open");
+  assert.ok(spared.planning.transition(), "capExempt seasonsLeft stays at the career length");
+  const sparedTeam = spared.Teams.LIST.find((t) => t.id === spared.career.team);
+  const sparedNext = spared.Regulations.eraFor(4 + spared.Regulations.seasonsLeft(4));
+  const sparedBanned = spared.Regulations.bannedIds(sparedNext.id);
+  let sparedNaive = 0, sparedExpected = 0;
+  for (const cat of spared.Parts.CATALOG) for (const opt of cat.options) {
+    if (!opt.cost || (spared.career.owned || []).includes(opt.id)) continue;
+    if (spared.Parts.isOptionAvailable && !spared.Parts.isOptionAvailable(opt, sparedTeam)) continue;
+    sparedNaive++;
+    if (!sparedBanned.has(spared.Regulations.banKey(cat.id, opt.id))) sparedExpected++;
+  }
+  assert.ok(sparedNaive > sparedExpected, "capExempt naive count still includes next-era bans");
+  assert.equal(spared.planning.factory().count, sparedExpected, "capExempt factory still excludes next-era bans");
+});
+
+test("#14948: a capped last season drops the future-inventory factory note", () => {
+  const last = factoryNote(bootPlanning({ flavour: "driver", seasonsElapsed: 4, seasonsLeft: 1, teamId: "haas" }));
+  assert.equal(last.exclude, false);
+  assert.ok(last.quote.count > 0, "the last season still quotes unowned parts");
+  assert.equal(last.text, `${last.quote.savings} cr estimated savings across ${last.quote.count} legal unowned catalog parts.`);
+});
+
+test("#14948: every other factory note, including capExempt, keeps the future-inventory sentence", () => {
+  const open = factoryNote(bootPlanning({ flavour: "driver", seasonsElapsed: 0, seasonsLeft: 5, teamId: "haas" }));
+  assert.equal(open.exclude, true);
+  assert.ok(open.quote.count > 0);
+  assert.equal(open.text, `${open.quote.savings} cr estimated savings across ${open.quote.count} legal unowned catalog parts. Future regulation inventory excluded.`);
+
+  const spared = factoryNote(bootPlanning({ flavour: "driver", seasonsElapsed: 4, seasonsLeft: 5, teamId: "haas" }));
+  assert.equal(spared.exclude, true);
+  assert.ok(spared.quote.count > 0);
+  assert.equal(spared.text, `${spared.quote.savings} cr estimated savings across ${spared.quote.count} legal unowned catalog parts. Future regulation inventory excluded.`);
 });
 
 test("#10290 C7: a string or junk proposedWages gives a finite cash projection", () => {
@@ -360,4 +429,63 @@ test("#14943: THE TEAM card uses the pending renewal ask, and a departed driver 
   gone.ui.openHub();
   assert.equal(rowValue(gone.$("cr-left"), "Car 2"), "Empty");
   assert.equal(rowValue(gone.$("cr-left"), "Salary"), null);
+});
+
+// #14944: the hub's money cards on the real Career, so the texts are the shipped ones.
+function stakeHub() {
+  const { ctx, Career } = loadCareerUI(24, 1);
+  Career.data().roster = []; Career.data().money = 2000;
+  const cards = () => {
+    const el = (tag, cls, text) => ({ tag, text, children: [], appendChild(x) { this.children.push(x); return x; } });
+    const left = el("div"), objective = el("div"), factory = el("div");
+    vm.runInContext("CareerPlanningUI", ctx).append({ left, objective, factory, el, row: () => el("div"), rebuild() {} });
+    const hire = el("div");
+    ctx.Dom.el = el;
+    vm.runInContext("CareerPlanningUI", ctx).cashNote(hire, 0, 0);
+    const text = (n) => [n.text, ...n.children.map(text)].join("\n");
+    return { left: text(left), objective: text(objective), factory: text(factory), hire: text(hire) };
+  };
+  return { Career, p: Career.planning(), cards };
+}
+
+const pays = (cards) => +/success pays (\d+) cr/.exec(cards().objective)[1];
+const staked = (text) => +(/(\d+) cr brief stake/.exec(text) || [0, 0])[1];
+
+test("#14944: a committed brief quotes what escrow took, whatever UNLIMITED says afterwards", () => {
+  for (const free of [false, true]) {
+    const { Career, p, cards } = stakeHub();
+    const paid = Career.OBJ_BONUS + (free ? 50 : 100), other = Career.OBJ_BONUS + (free ? 100 : 50);
+    Career.freeMoney(free);
+    assert.equal(p.chooseStake(true), true);
+    Career.freeMoney(!free);
+    assert.equal(pays(cards), other, "before escrow the live switch decides");
+    Career.freeMoney(free); Career.markWeekendStarted(); Career.freeMoney(!free);
+    assert.equal(pays(cards), paid, `taken with freeMoney=${free}`);
+    assert.equal(paid, Career.OBJ_BONUS + 50 + p.refund(Career.round()), "the settlement figure");
+  }
+});
+
+test("#14944: cash().low drops by a committed stake before the weekend, and only once", () => {
+  const { Career, p, cards } = stakeHub();
+  const { low, high } = p.cash(0);
+  assert.equal(p.chooseStake(true), true);
+  assert.equal(p.cash(0).low, low - 50);
+  assert.equal(p.cash(0).high, high, "a met brief returns the stake");
+  assert.deepEqual([cards().left, cards().hire].map(staked), [50, 50], "the card and the hire quote both name it");
+  assert.equal(p.cash(1960).low, 40, "escrow drops a stake the balance no longer covers");
+  Career.freeMoney(true); assert.equal(p.cash(0).low, low, "UNLIMITED takes no stake"); Career.freeMoney(false);
+  Career.markWeekendStarted();
+  assert.equal(Career.data().money, 1950);
+  assert.equal(p.cash(0).low, low - 50, "escrowed: already off the balance");
+  assert.equal(staked(cards().left), 0);
+});
+
+test("#14944: an unaffordable facility prints SHORT, never a negative balance", () => {
+  const { Career, cards } = stakeHub();
+  const cost = Career.facilityCost();
+  Career.data().money = cost - 470;
+  const cash = () => cards().factory.trim().split("\n").at(-1);
+  assert.equal(cash(), "SHORT 470 cr · 0 cr upcoming wages. Sponsor income is not guaranteed.");
+  Career.data().money = cost;
+  assert.equal(cash().split(" · ")[0], "0 cr after purchase");
 });

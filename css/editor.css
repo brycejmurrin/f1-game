@@ -168,7 +168,6 @@
   border-left: 3px solid var(--dim);
   background: var(--plate);
   border-radius: var(--r-xs);
-  cursor: pointer;
   /* CHECKS rows are full-width taps on phone (layout-audit ~33px tall). */
   min-height: var(--tap-paint);
   box-sizing: border-box;
@@ -180,6 +179,10 @@
 .td-issue[data-level="ok"] { border-left-color: var(--faster); }
 /* A row with a FIX chip: the message grows, the chip sits at the end. */
 .td-issue { display: flex; align-items: center; gap: calc(var(--gap) / 2); }
+.td-issue[tabindex] { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+  .td-issue[tabindex]:hover { background: var(--plate-hover); }
+}
 .td-issue > .sel-chip { flex: none; margin-left: auto; }
 /* Rows that only explain (the coach card, HOW TO) are not pressable. */
 .td-group > .td-issue, .td-pane[data-pane="howto"] .td-issue { cursor: default; }

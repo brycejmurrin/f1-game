@@ -1,1 +1,0 @@
-Fixed: apex-tools MCP hints, validation order, and default payload size after stress testing (published-tool names only in help; capture args before browser lock).

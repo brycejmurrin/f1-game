@@ -870,11 +870,12 @@ function create(G) {
     // MY TEAM runs a wage bill on top of the car. Shown as its own card because it
     // is a different budget: salaries come off the BALANCE, never off the fitted
     // cap, so a fast team-mate costs you upgrades rather than legality.
-    if (c.flavour === "myteam" && c.roster && c.roster.length) {
+    if (c.flavour === "myteam") {
       left.appendChild(head("THE TEAM"));
       const teamCard = el("div", "cr-card");
       teamCard.appendChild(row("Car 1", c.driver.name + " (you)"));
-      for (const d of c.roster) {
+      if (!c.roster?.length) teamCard.appendChild(row("Car 2", "Empty"));
+      for (const d of c.roster || []) {
         const pending = d.pending;
         if (pending && pending.kind === "left") {
           teamCard.appendChild(row("Car 2", "Empty"));
@@ -923,6 +924,8 @@ function create(G) {
     const shortBy = (cost) => (Career.freeMoney() ? 0 : Math.max(0, cost - st.money));
     const price = (cost) => (Career.freeMoney() ? "FREE" : I18n.n(cost) + " cr");
     const shortNote = (n) => (n > 0 ? "  ·  SHORT " + I18n.n(n) + " cr" : "");
+    // Refused (save conflict, storage full): announce, reject, and repaint so SAVE CONFLICT shows (#5575, #14947).
+    const refuseUpgrade = () => { saveRefused(); if (G.soundOn) GameAudio.uiReject(); build(); };
     if (st.facilityCost != null) {
       const fac = el("button", "cr-card cr-record");
       fac.id = "cr-facility";
@@ -935,7 +938,7 @@ function create(G) {
         el("span", "cr-record-cta", "COST " + price(st.facilityCost) + "  ·  LEVEL " + st.facility + " → " + (st.facility + 1)
           + "  ·  −" + Math.round((st.facilityDiscount + Career.FACILITY_DISCOUNT) * 100) + "% RESEARCH" + shortNote(fShort)));
       fac.onclick = () => {
-        if (!Career.upgradeFacility()) { saveRefused(); return; }
+        if (!Career.upgradeFacility()) { refuseUpgrade(); return; }
         if (G.soundOn) GameAudio.uiSelect();
         build();
       };
@@ -953,8 +956,7 @@ function create(G) {
         el("span", "cr-record-cta", "COST " + price(st.budgetCost) + "  ·  LEVEL " + st.budgetLvl + " → " + (st.budgetLvl + 1)
           + "  ·  CAP " + I18n.n(st.budget) + " → " + I18n.n(st.budgetNext) + " cr" + shortNote(bShort)));
       cap.onclick = () => {
-        // Refused (save conflict, storage full): repaint from the save, which shows why (#5575).
-        if (!Career.upgradeBudget()) { saveRefused(); if (G.soundOn) GameAudio.uiReject(); build(); return; }
+        if (!Career.upgradeBudget()) { refuseUpgrade(); return; }
         if (G.soundOn) GameAudio.uiSelect();
         build();
       };
@@ -1006,11 +1008,12 @@ function create(G) {
 
     if (st.hire) {
       const h = st.hire;
-      const hireHeading = head(h.kind === "left" ? "YOUR DRIVER HAS GONE" : "YOUR DRIVER IS OUT OF CONTRACT");
+      const hireHeading = head(!h.name ? "YOUR SECOND SEAT IS EMPTY" : h.kind === "left" ? "YOUR DRIVER HAS GONE" : "YOUR DRIVER IS OUT OF CONTRACT");
       hireHeading.id = "cr-hire-heading";
       hireHeading.tabIndex = -1;
       right.appendChild(hireHeading);
-      right.appendChild(el("div", "cr-note", h.kind === "left"
+      right.appendChild(el("div", "cr-note", !h.name ? "Nobody is signed for car 2. The market is below."
+        : h.kind === "left"
         ? h.name + " had a season good enough that somebody else came for them. "
           + "The seat is empty — the market is below."
         : h.name + " will re-sign for " + I18n.n(h.ask) + " cr a round"
@@ -1132,7 +1135,7 @@ function create(G) {
       : st.offers ? I18n.t("career.go.reviewOffers", null, "REVIEW CONTRACT OFFERS")
       : Career.seasonDone() ? I18n.t("career.go.reviewSeason", null, "REVIEW SEASON") : I18n.t("career.go.race", null, "GO RACING");
     $("cr-go").hidden = false;
-    if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.append({ left, objective: planningObjective, factory: planningFactory, rebuild: build, onReload: () => G.openCareer(), el, row });
+    if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.append({ left, objective: planningObjective, factory: planningFactory, rebuild: build, onReload: () => G.openCareer(), el, row, saveRefused });
     $("cr-go").disabled = Career.conflicted();
     $("cr-garage").hidden = false;
     if (typeof CareerExperience !== "undefined") CareerExperience.mount(G, c, st, team);
@@ -1148,7 +1151,7 @@ function create(G) {
     b.append(
       el("span", "cr-record-line", left > 1 ? `${left} seasons left before the career ends`
         : "This is the final season of the career"),
-      el("span", "cr-record-cta", armedRetire ? "RETIRE? TAP AGAIN — THE SLOT BECOMES READ-ONLY" : "RETIRE"));
+      el("span", "cr-record-cta", armedRetire ? (Dom.isDesktop() ? "RETIRE? PRESS AGAIN — THE SLOT BECOMES READ-ONLY" : "RETIRE? TAP AGAIN — THE SLOT BECOMES READ-ONLY") : "RETIRE"));
     b.onclick = () => {
       if (writerRefused()) return;
       if (!armedRetire) { armedRetire = true; if (G.soundOn) GameAudio.uiTick(); build(); $("cr-retire")?.focus(); return; }
@@ -1684,7 +1687,8 @@ function create(G) {
     if (!draft && !picking && Career.active()) {
       const c = Career.data();
       if (c.offers?.length) { if (G.soundOn) GameAudio.uiSelect(); openOffers(); return; }
-      if (Career.seasonDone()) { if (G.soundOn) GameAudio.uiSelect(); reviewSeason(c); return; }
+      // An empty seat can turn up at the finale too (#15173); sign first, as the button says.
+      if (Career.seasonDone() && !Career.hirePending()) { if (G.soundOn) GameAudio.uiSelect(); reviewSeason(c); return; }
     }
     if (writerRefused()) return;
     if (picking) return;

@@ -362,6 +362,17 @@ test("hud.js: ENERGY number + state, BB chip, the energy fill has its own colour
   assert.match(css, /#hud-energy-fill \{ background: linear-gradient\(90deg in oklab, var\(--edit-fill\), var\(--edit-ink\)\); \}/);
 });
 
+test("hud.js: Overtake push does not set data-ers=deploy (#14971 R14)", () => {
+  const { $, els, player, tick } = boot();
+  player.energy = 0.5;
+  player.deploying = true;
+  player.otT = 2;
+  tick();
+  tick();
+  assert.notEqual($("hud-energy").dataset.ers, "deploy");
+  assert.equal(els.ot.textContent.startsWith("OVERTAKE"), true, "the OT chip stays the Overtake cue");
+});
+
 test("hud.js: race DELTA appears once a best lap exists, without a ghost", () => {
   const { $, player, G, frame, tick } = boot();
   G.cars = [player]; G.ranked = [player];

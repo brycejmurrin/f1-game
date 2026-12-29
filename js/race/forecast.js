@@ -27,7 +27,7 @@ const Forecast = (function () {
   const ERR_CAP = 0.5;                        // …but never more than half the lead (a call never points into the past)
   const CONF_FLOOR = 0.35, CONF_SPAN = 0.6, CONF_TAU = 300;   // confidence 0.95 at arrival → 0.35 far out
   // The "storm" stage (weather-arc.js) is heavy rain for the road.
-  const WET_OF = { dry: 0, overcast: 0, fog: 0, wet: 0.5, rain: 1, storm: 1 };
+  const WET_OF = { dry: 0, overcast: 0, fog: 0, wet: 0.5, rain: 1, storm: 1, snow: 1 };
 
   const hasTM = () => typeof TyreModel !== "undefined" && !!TyreModel && !!TyreModel.treadFor;
   function wetOf(w) {

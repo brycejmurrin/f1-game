@@ -59,7 +59,7 @@ const GhostShare = (function () {
   }
   // CONDITIONS (#6884 A3): a challenge link restages its lap's weather and time of day. Unknown values
   // drop to null (the picker's defaults), never a refusal: an older build's link stays a ghost.
-  const WEATHER = ["dry", "wet", "rain", "overcast", "fog", "storm"], TOD = ["default", "dawn", "day", "dusk", "night"];
+  const WEATHER = ["dry", "wet", "rain", "overcast", "fog", "storm", "snow"], TOD = ["default", "dawn", "day", "dusk", "night"];
   function cleanCond(c) {
     if (!c || typeof c !== "object" || Array.isArray(c) || !WEATHER.includes(c.weather)) return null;
     return { weather: c.weather, tod: TOD.includes(c.tod) ? c.tod : "default" };

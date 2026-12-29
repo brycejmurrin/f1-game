@@ -582,6 +582,7 @@
         "tests/unit/engine-note-quality.test.mjs",
         "tests/unit/engine-revs-replay-vm.test.mjs",
         "tests/unit/ers-audio-layer.test.mjs",
+        "tests/unit/ers-audio-otOn-vm.test.mjs",
         "tests/unit/finish-coast-rev-vm.test.mjs",
         "tests/unit/incident-rpm.test.mjs",
         "tests/unit/kerb-rumble-hold.test.mjs",
@@ -961,6 +962,7 @@
         "tests/unit/sim-drill-park.test.mjs",
         "tests/unit/sim-state-vm.test.mjs",
         "tests/unit/snap-cam-interp-vm.test.mjs",
+        "tests/unit/snow-weather.test.mjs",
         "tests/unit/speed-cap-vm.test.mjs",
         "tests/unit/spoken-lang-offer-vm.test.mjs",
         "tests/unit/stall-banner-lapped-dnf-vm.test.mjs",
@@ -1160,6 +1162,7 @@
         "tests/unit/sim-drill-park.test.mjs",
         "tests/unit/sim-state-vm.test.mjs",
         "tests/unit/snap-cam-interp-vm.test.mjs",
+        "tests/unit/snow-weather.test.mjs",
         "tests/unit/speed-cap-vm.test.mjs",
         "tests/unit/spoken-lang-offer-vm.test.mjs",
         "tests/unit/stall-banner-lapped-dnf-vm.test.mjs",
@@ -1315,6 +1318,7 @@
         "tests/unit/rescue-occupancy-vm.test.mjs",
         "tests/unit/session-entry-vm.test.mjs",
         "tests/unit/settings-reload-vm.test.mjs",
+        "tests/unit/snow-weather.test.mjs",
         "tests/unit/speed-cap-vm.test.mjs",
         "tests/unit/spoken-lang-offer-vm.test.mjs",
         "tests/unit/storm-vm.test.mjs",
@@ -2135,6 +2139,7 @@
         "tests/unit/driving-line.test.mjs",
         "tests/unit/elevation-smoothness.test.mjs",
         "tests/unit/facade-surface.test.mjs",
+        "tests/unit/festive-lights.test.mjs",
         "tests/unit/footprint-rejected-baseline.test.mjs",
         "tests/unit/grid-boxes.test.mjs",
         "tests/unit/ground-fallback-baseline.test.mjs",
@@ -4150,6 +4155,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/fx/snow.js",
+      "global": "Snow",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/fx/visor-grime.js",
       "global": "VisorGrime",
       "roster": "LAZY_RACE_SESSION"
@@ -5450,6 +5460,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/render/shared/snow-cover.js",
+      "global": "SnowCover",
+      "roster": "LAZY_AGENT"
+    },
+    {
       "path": "js/render/shared/soft-waiters.js",
       "global": "SoftWaiters",
       "roster": "DEFERRED:three"
@@ -5822,6 +5837,11 @@
     {
       "path": "js/track/scenery/facade.js",
       "global": "SceneryFacade",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
+      "path": "js/track/scenery/festive-lights.js",
+      "global": "SceneryFestive",
       "roster": "LAZY_TRACK_BUILD"
     },
     {

@@ -1573,3 +1573,56 @@ test("#12468 P2: an award between two sorts in one turn re-ranks; a null season 
   assert.deepEqual(["a", "b"].sort((x, y) => S.rank(season, x, y)), ["b", "a"], "b: 75 net now leads");
   assert.deepEqual(["b", "a"].sort((x, y) => S.rank(null, x, y)), ["a", "b"], "no season: the id order");
 });
+
+// #14981: normalize() rewrites unknown laps / points / drop to defaults. The
+// lossy check used to look only at circuit ids, so boot saved those defaults
+// over a newer build's rules.
+test("an unknown stored points, laps or drop value makes lastLoadLossy true and nothing is written", () => {
+  for (const config of [
+    { trackIds: ["monza", "monaco"], points: "sprint9" },
+    { trackIds: ["monza", "monaco"], laps: 77 },
+    { trackIds: ["monza", "monaco"], drop: 9 },
+  ]) {
+    const raw = { round: 1, pts: { d0: 25 }, teamPts: {}, driverCodes: {}, config };
+    const before = JSON.stringify(raw);
+    const { S, stored, writes } = load({ season: raw });
+    S.engage("season");
+    const season = S.load();
+    assert.equal(S.lastLoadLossy(), true, JSON.stringify(config) + ": unknown rule is lossy");
+    assert.equal(S.save(season).ok, false, JSON.stringify(config) + ": the rewritten rules are not saved");
+    assert.equal(writes("season"), 0, JSON.stringify(config) + ": disk is untouched");
+    assert.equal(JSON.stringify(stored.get("season")), before);
+  }
+  const whole = load({ season: { round: 1, pts: { d0: 25 }, teamPts: {}, driverCodes: {},
+    config: { trackIds: ["monza", "monaco"], laps: 5, points: "classic", drop: 2 } } });
+  whole.S.engage("season");
+  whole.S.load();
+  assert.equal(whole.S.lastLoadLossy(), false, "offered laps, points and drop stay a clean read");
+});
+
+test("a lossy season announces UPDATE REQUIRED on entry and SESSION ONLY after a refused round save", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const lossy = { round: 0, pts: {}, teamPts: {}, driverCodes: {},
+    config: { trackIds: ["monza", "monaco", "nosuch"] } };
+  const g = await createGame({ carMeshes: false, storage: { season: lossy } });
+  try {
+    const { G } = g;
+    const $ = (id) => g.sandbox.document.getElementById(id);
+    const said = () => String($("announce-text")?.textContent || "") + " " + String($("announce-live")?.textContent || "");
+    const shelf = g.sandbox.document.createElement("div");   // VM DOM leaves the picker list unparented
+    if (!G.els.selTracks.parentNode) { shelf.appendChild(G.els.selTracks); g.sandbox.document.body.appendChild(shelf); }
+    $("mb-season").onclick();
+    assert.match(said(), /UPDATE REQUIRED/, "season entry names the unread save");
+    await g.race("monza", "day", "dry", { laps: 1 });
+    G.flow = "season";
+    G.season = g.sandbox.SeasonCal.load();
+    G.endRace();
+    assert.equal(G.state, "results");
+    const sheet = String(G.els.resultsTable?.textContent || "");
+    assert.match(said() + " " + sheet, /SESSION ONLY|not been saved/i, "the refused round save is visible");
+    assert.ok($("res-settle-unsaved") || /SESSION ONLY|not been saved/i.test(sheet),
+      "the results sheet carries the session-only notice");
+    assert.deepEqual(JSON.parse(g.sandbox.localStorage.getItem("apex26.season")), lossy,
+      "the unknown circuit stays on disk");
+  } finally { g.close(); }
+});

@@ -111,7 +111,7 @@ test("describe() lists every part in run order with its life; register refuses a
   const by = Object.fromEntries(d.map((p) => [p.name, p]));
   assert.equal(by.incidents.life, "reset"); assert.equal(by.debris.life, "reset");
   assert.equal(by.raceControl.life, "continues"); assert.equal(by.raceControl.clears, true);   // #7931 m2, D2 A
-  for (const n of ["rng", "cars", "pace", "clock", "sectorValid", "pitStep"]) assert.equal(by[n].life, "race", n);
+  for (const n of ["rng", "cars", "pace", "clock", "sectorValid", "finalLap", "pitStep"]) assert.equal(by[n].life, "race", n);
   assert.equal(by.pace.clears, true); assert.equal(by.pitStep.clears, true); assert.equal(by.rng.clears, false);
   SS.register("tagged", { life: "reset", capture: () => null, restore: () => {} });
   assert.equal(SS.describe().find((p) => p.name === "tagged").life, "reset");
@@ -138,6 +138,26 @@ test("the sectorValid part captures and restores LapRecord.current().sectorValid
   SS.restore({ v: SS.VERSION, parts: { sectorValid: null } }, {});
   assert.equal(bag.sectorValid, false, "a null capture restores nothing");
   assert.equal(vm.runInContext("LapRecord.current()", ctx), bag, "current() is the newest bag");
+});
+
+// #14962 member 2: the FINAL LAP latch is a part beside sectorValid, so RETRY LAP
+// puts the drop-in's unset latch back and the last lap can be called again.
+test("the finalLap part captures and restores LapRecord.current().finalLap", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(new URL("../../js/race/lap-record.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/lap-record.js") });
+  vm.runInContext(CF_SRC, ctx, { filename: absSrc("js/race/car-fields.js") });
+  vm.runInContext(SRC, ctx, { filename: absSrc("js/core/sim-state.js") });
+  const SS = ctx.SimState;
+  assert.equal(SS.capture({}).parts.finalLap, null, "no bag yet: nothing captured");
+  const bag = vm.runInContext("LapRecord.create()", ctx);
+  bag.finalLap = 0;
+  const snap = SS.capture({});
+  assert.equal(snap.parts.finalLap, 0);
+  bag.finalLap = 1;
+  SS.restore({ v: SS.VERSION, parts: { finalLap: snap.parts.finalLap } }, {});
+  assert.equal(bag.finalLap, 0);
+  SS.restore({ v: SS.VERSION, parts: { finalLap: null } }, {});
+  assert.equal(bag.finalLap, 0, "a null capture restores nothing");
 });
 
 // #10752: the pit wall's per-step memo is one part, reached through the live PitStrategy's stepMemo(G).

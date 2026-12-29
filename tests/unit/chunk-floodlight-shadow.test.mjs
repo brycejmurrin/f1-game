@@ -87,7 +87,7 @@ test("updateFrame uploads the mapped lamp's track id from the fixed position mat
 // #10215: +1e-5 half-vector / pow clamp moved this pin (f348187a → 7f69aedb).
 // #14251: the envBlend probe tap reuses the clearcoat tap (lamp path untouched; 7f69aedb → e26d1838).
 // #14249: analytic ground/paint noise gradients in tsl-lit.js, merged over #14251 (lamp path untouched; e26d1838 → 52dbd2a7).
-const PHONE_CHUNK_HASH = "3718b310ac79e03083d574cb0dc9daf65390478c776aa3128d4ce62d741490d7";
+const PHONE_CHUNK_HASH = "6b25e3d8f97cd065e2f676e745378b7dff20cad2b68ffa1bd96968fe64d9998d";
 const OLD_DESK_CHUNK_HASH = "0c66571f5b4cd386009aa9b95f73258049d4cec96e03d640fa31156d49da24b5";
 
 installThreeGlobals();

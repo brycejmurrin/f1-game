@@ -649,7 +649,7 @@ const DataHub = (function () {
   }
 
   // Implementation: js/data/schedule.js.
-  const { loadSchedule } = DataSchedule.create({ el, emptyMsg });
+  const { loadSchedule } = DataSchedule.create({ el, emptyMsg, close });
 
   const { loadStandings } = DataStandings.create({ el, emptyMsg, teamChip, findTeam, cssColor });
 

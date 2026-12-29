@@ -295,7 +295,7 @@ const Parts = (function () {
       // `race_mode` byte-identical. Costs and stats untouched.
       options: [
         { id: "standard",       label: "Standard",      cost:   0, desc: "Balanced energy recovery and deployment",                                    visual: { led: [0.15, 0.55, 1.6], pack: 1.0, cells: 3 }, visualTier: 1 },
-        { id: "regen_plus",     label: "Regen+",        cost:  90, desc: "Braking-biased: +5% accel, +5% braking",                                        accel: 1.05, braking: 1.05, visual: {led: [0.12, 1.5, 0.55], pack: 1.05, blister: 1, cells: 4}, visualTier: 1 },
+        { id: "regen_plus",     label: "Regen+",        cost:  90, desc: "Braking-biased: +5% accel, +5% braking, stronger harvest under braking",          accel: 1.05, braking: 1.05, regen: 0.36, visual: {led: [0.12, 1.5, 0.55], pack: 1.05, blister: 1, cells: 4}, visualTier: 1 },
         { id: "harvest",        label: "Harvest",       cost:  30, desc: "Aggressive recovery: +2% top speed, −5% accel",                             speed: 1.02, accel: 0.95, braking: 1.04, visual: {led: [0.18, 1.35, 0.95], pack: 0.95, conduit: 1, coolerIntake: 1, cells: 2, blister: 0}, visualTier: 0 },
         { id: "split_deploy",   label: "Split Deploy",  cost:  90, desc: "Per-axle deployment control — improved cornering traction and accel",        accel: 1.06, cornering: 1.05, visual: {led: [0.85, 0.55, 1.7], pack: 1.1, blister: 2, cells: 5}, visualTier: 1 },
         { id: "mgu_k_max",      label: "MGU-K Max",     cost:  80, desc: "Dedicated kinetic unit — strong deployment burst on straights",              speed: 0.98, accel: 1.09, visual: {led: [1.7, 0.95, 0.15], pack: 1.15, coolerIntake: 1, cells: 5}, visualTier: 2 },
@@ -308,7 +308,7 @@ const Parts = (function () {
         { id: "overcharge",     label: "Overcharge",    cost: 230, desc: "Experimental limit-push mode — maximum all-channel ERS output",              speed: 1.10, accel: 1.18, visual: { coolerIntake: 2,"led": [2.4, 0.75, 0.06], "pack": 1.35, blister: 2, cells: 8, conduit: 2}, visualTier: 2 },
         { id: "supercapacitor", label: "Supercapacitor", cost: 180, desc: "High-discharge buffer — immediate deployment with improved recovery",        speed: 1.04, accel: 1.13, braking: 1.04, visual: { coolerIntake: 2, led: [0.30, 2.20, 2.20], pack: 1.10 , blister: 2, cells: 2, conduit: 0}, visualTier: 2 },
         // External-conduit packages — visible high-voltage plumbing on the cover.
-        { id: "harvest_max",    label: "Harvest Max",   cost:  95, desc: "Maximum recovery window — tops the pack up everywhere without hurting pace",   speed: 1.01, accel: 1.02, braking: 1.08, visual: { coolerIntake: 2, led: [0.20, 1.60, 0.85], pack: 1.08, cells: 6, conduit: 2 , blister: 0}, visualTier: 1 },
+        { id: "harvest_max",    label: "Harvest Max",   cost:  95, desc: "Maximum recovery window — tops the pack up everywhere without hurting pace",   speed: 1.01, accel: 1.02, braking: 1.08, regen: 0.58, visual: { coolerIntake: 2, led: [0.20, 1.60, 0.85], pack: 1.08, cells: 6, conduit: 2 , blister: 0}, visualTier: 1 },
         { id: "conduit_twin",   label: "Twin Conduit",  cost: 130, desc: "Doubled deployment loom — steady high-current delivery out of every corner",   speed: 1.02, accel: 1.11, cornering: 1.03, visual: { led: [0.35, 0.85, 2.05], pack: 1.18, cells: 6, conduit: 2 , blister: 1}, visualTier: 2 },
         { id: "burst_map",      label: "Burst Map",     cost: 155, desc: "Short, violent deployment bursts — overtaking punch with cornering traction",  speed: 0.98, accel: 1.13, cornering: 1.05, visual: { led: [2.15, 0.45, 0.12], pack: 1.26, cells: 7, conduit: 2 , blister: 2, coolerIntake: 1}, visualTier: 2 },
         { id: "sig_audi_quattro", label: "Quattro Hybrid", cost: 180, teams: ["audi"], tag: "SIGNATURE", equivalent: "supercapacitor",
@@ -391,7 +391,7 @@ const Parts = (function () {
         // Filler-hardware specs — the pit-lane coupling on the cover is the tell.
         { id: "quick_fill",    label: "Quick Fill",     cost:  60, desc: "Twin-coupling rig — start light and top up fast: agile and easy to stop, short of top end", speed: 0.99, accel: 1.05, cornering: 1.03, braking: 1.03, visual: { cap: [0.85, 0.86, 0.90], flame: [1.30, 0.95, 0.35], fxFlame: [2.4, 1.6, 0.6], line: 1, filler: 2 , hatch: 1, vent: 1}, visualTier: 1 },
         { id: "cold_blend",    label: "Cold Blend",     cost: 120, desc: "Chilled high-density charge — cleaner combustion, a broader torque plateau and a cooler rear end", speed: 1.03, accel: 1.06, cornering: 1.01, braking: 1.02, visual: { breather: 2, cap: [0.30, 0.80, 1.60], flame: [0.55, 0.95, 1.85], fxFlame: [1.1, 1.6, 2.7], line: 1, filler: 1 , hatch: 1}, visualTier: 1 },
-        { id: "hydro_synth",   label: "Hydro-Synth",    cost: 190, desc: "Hydrogen-derived synthetic — the lightest charge on the shelf and the coolest burn, if you can live without the top end",   speed: 1.03, accel: 1.08, cornering: 1.02, braking: 1.06, visual: { breather: 2, cap: [1.75, 1.60, 0.30], flame: [1.90, 1.75, 0.40], fxFlame: [2.9, 2.5, 0.7], line: 2, filler: 1, hatch: 1, vent: 1 }, visualTier: 2 },
+        { id: "hydro_synth",   label: "Hydro-Synth",    cost: 190, desc: "Hydrogen-derived synthetic — lightest charge on the shelf and the coolest burn; less top end than Custom Formula",   speed: 1.03, accel: 1.08, cornering: 1.02, braking: 1.06, visual: { breather: 2, cap: [1.75, 1.60, 0.30], flame: [1.90, 1.75, 0.40], fxFlame: [2.9, 2.5, 0.7], line: 2, filler: 1, hatch: 1, vent: 1 }, visualTier: 2 },
         { id: "sig_alpine_efuel", label: "Viry E-Fuel", cost: 175, teams: ["alpine"], tag: "SIGNATURE", equivalent: "efuel_dense",
           desc: "Alpine signature synthetic blend — Dense E-Fuel performance with a blue-pink burn", speed: 1.04, accel: 1.08, braking: 1.03, visual: { breather: 1, cap: [0.10, 0.72, 1.85], flame: [0.65, 0.32, 1.95], fxFlame: [0.85, 0.65, 2.85], line: 2 , hatch: 1}, visualTier: 2 },
         { id: "sig_haas_blend", label: "Kannapolis Blend", cost: 90, teams: ["haas"], tag: "SIGNATURE", equivalent: "race_blend",
@@ -1023,10 +1023,20 @@ const Parts = (function () {
   }
   const AERO_SPAN = statSpan("aero", "cornering");
   const ERS_SPAN = { deploy: statSpan("ers", "accel"), regen: statSpan("ers", "speed") };
+  const ERS_CAT = CATALOG.find((c) => c.id === "ers");
+  function ersAxis(opt, axis, span) {
+    const statKey = axis === "deploy" ? "accel" : "speed";
+    let explicit = opt && opt[axis];
+    if (explicit === undefined && opt && opt.equivalent) {
+      const eq = ERS_CAT.options.find((o) => o.id === opt.equivalent);
+      if (eq) explicit = eq[axis];
+    }
+    if (explicit !== undefined) return Math.max(0, Math.min(1, explicit));
+    return spanFraction(opt && opt[statKey] !== undefined ? opt[statKey] : 1, span);
+  }
   function ersProfile(setup, team) {
     const opt = resolveSetup(setup, team).options.ers;
-    const at = (k, span) => spanFraction(opt && opt[k] !== undefined ? opt[k] : 1, span);
-    return { deploy: at("accel", ERS_SPAN.deploy), regen: at("speed", ERS_SPAN.regen) };
+    return { deploy: ersAxis(opt, "deploy", ERS_SPAN.deploy), regen: ersAxis(opt, "regen", ERS_SPAN.regen) };
   }
 
   // `tune.rake` (optional, −1..1 from SetupTune.aero) adds RH_GAIN of load on

@@ -55,8 +55,9 @@ A guard file is never edited by a fleet session: report through the brief's `GUA
 ## Report lines
 
 Resolve the target with `node tools/ci/brief.mjs send orchestrator "<line>"`, then send the line to the id it prints
-with your host's session message. It resolves at send time: never reuse a session id from a brief or from earlier, and
-never the parent alias when the orchestrator may be archived. `brief.mjs send sentinel|shepherd` resolves the live role
+with your host's session message. It resolves at send time: never reuse a session id from a brief or from earlier. The
+parent alias is the route only when it prints `= brief no-orchestrator` (no block names one); never when it resolves
+a session, since the launcher may have rotated or been archived. `brief.mjs send sentinel|shepherd` resolves the live role
 from the newest orchestrator block on the Board. One line per actionable event; silence for a green check or a queued run.
 A denial is sent verbatim, never re-worded and retried.
 

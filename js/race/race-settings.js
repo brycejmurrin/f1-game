@@ -6,7 +6,7 @@ const RaceSettings = (function () {
   "use strict";
 
   // Ids: WeatherArc.IDS (#7883 R5); labels only here.
-  const WX_LABEL = { dry: "☀ DRY", wet: "💧 WET", rain: "🌧 RAIN", storm: "⛈ STORM", overcast: "☁ CLOUDY", fog: "🌫 FOG" };
+  const WX_LABEL = { dry: "☀ DRY", wet: "💧 WET", rain: "🌧 RAIN", storm: "⛈ STORM", overcast: "☁ CLOUDY", fog: "🌫 FOG", snow: "❄ SNOW" };
   let RS_WEATHER = null;
   // STORM is offered everywhere: js/net/lobby.js lists it in WEATHER, so a room accepts it for SETTINGS
   // and for a MIXED plan's wxArc.to.
@@ -479,7 +479,7 @@ const RaceSettings = (function () {
       }
       let text = "";
       const def = Tracks.LIST[G.trackIdx];
-      if (!tt && G.raceChangeable && typeof Forecast !== "undefined" && previewWxPlan && G.track && def && G.track.def && G.track.def.id === def.id) {
+      if (!tt && G.raceChangeable && G.raceWeather !== "snow" && typeof Forecast !== "undefined" && previewWxPlan && G.track && def && G.track.def && G.track.def.id === def.id) {
         const plan = previewWxPlan({ laps: sessionLaps(G.raceLaps), from: G.raceWeather });
         const f = plan && Forecast.compute({ arc: plan, from: G.raceWeather, lapS: G.track.total / 45, seed: netRoom || !G.simSeed ? 0 : G.simSeed() });
         if (f) text = "FORECAST: " + f.text;

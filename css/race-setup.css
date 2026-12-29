@@ -580,6 +580,9 @@
   border-radius: var(--r-md);
 }
 .duel-option.active { background: var(--plate-on); border-color: var(--red); }
+@media (hover: hover) and (pointer: fine) {
+  .duel-option:hover:not(:disabled, .active) { background: var(--plate-hover); }
+}
 .duel-option-name { font-size: var(--fs-3); font-weight: 800; letter-spacing: var(--ls-3); }
 .duel-option-meta { font-size: var(--fs-micro); color: var(--dim); letter-spacing: var(--ls-4); }
 /* Two rows need their control clusters plus labels and the sheet gutters. */

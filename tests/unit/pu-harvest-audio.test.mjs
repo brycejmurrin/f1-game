@@ -136,13 +136,34 @@ test("braking harvest still follows hard deceleration", async () => {
   A.startEngine();
   A.setTune(TUNE_ID);
   let brakeHarv = 0;
-  for (let i = 0; i < 10; i++) {
+  const ped = { ax: -18, throttle: 0, brake: 0.9, energy: 0.55, deploy: 0 };
+  for (let i = 0; i < 14; i++) {
     ctxTime(0.05);
-    A.setEngine(0.6, 0, false, 0.9 - i * 0.06, 5, { ax: -18, throttle: 0, brake: 0.9 });
+    A.setEngine(0.6, 0, false, Math.max(0.35, 0.92 - i * 0.05), 5, ped);
   }
   brakeHarv = A.probe.harvestBrakeLevel();
-  assert.ok(brakeHarv > 0.35, `braking decel harvest (${brakeHarv})`);
+  assert.ok(brakeHarv > 0.35, `mid-pack braking decel harvest (${brakeHarv})`);
   assert.ok(A.probe.harvestLevel() > 0.01, "braking harvest is audible on the bus");
+});
+
+test("braking harvest is quieter at a full pack than mid-pack (#14969 R8)", async () => {
+  const brakes = { ax: -18, throttle: 0, brake: 0.9 };
+  const { GameAudio: A, release, ctxTime } = boot();
+  A.init();
+  await release();
+  A.startEngine();
+  for (let i = 0; i < 12; i++) {
+    ctxTime(0.05);
+    A.setEngine(0.6, 0, false, 0.88 - i * 0.04, 5, { ...brakes, energy: 0.55 });
+  }
+  const mid = A.probe.harvestLevel();
+  for (let i = 0; i < 12; i++) {
+    ctxTime(0.05);
+    A.setEngine(0.6, 0, false, 0.88 - i * 0.04, 5, { ...brakes, energy: 1 });
+  }
+  const full = A.probe.harvestLevel();
+  assert.ok(mid > 0.005, `mid-pack braking harvest audible (${mid})`);
+  assert.ok(full < mid * 0.5, `full pack (${full}) quieter than mid-pack (${mid})`);
 });
 
 // #5052: AudioParam writes that never settle. Each setTargetAtTime is a message to the audio

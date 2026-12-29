@@ -14,6 +14,13 @@ function offerBar(tier) { return 92 - tier * 18; }
 
 // Two-thirds of the calendar, rounded up: round 16 of 24, round 2 of 3.
 function sillyFrom(rounds) { return Math.max(1, Math.ceil((rounds | 0) * 2 / 3)); }
+function quote(n, p, s, k, team, lead) {
+  const window = Math.min(n > 0 ? Math.max(1, Math.min(p.window, n - s)) : p.window, k.window);
+  const part = window / k.window, full = k.value(team);
+  const need = k.type === "clean" ? window : part < 1 ? Math.max(1, Math.ceil(full * part)) : full;
+  return { window, need, pay: part < 1 ? Math.round(k.pay * part) : k.pay, value: k.type === "clean" && lead ? full : need };
+}
+const end = (sp, r) => sp && r === sp.end;
 
 /**
  * ctx: { data() → the live save, rnd, gridSeats, isPlayerSeat, ratingOf, driverRec,
@@ -122,14 +129,15 @@ function create(ctx) {
   // Same outperform gate and poach draw as rolloverHire().
   function myteamRumours() {
     const career = C();
-    const hire = career.roster && career.roster[0];
+    const hire = career.roster?.[0];
+    if (!hire) return [{ kind: "quiet", teamId: null, text: "Your second seat is empty." }];
     const team = ctx.teamOf(career.team);
     const stand = ctx.driverStandings();
     const row = stand.find((r) => r.id === ctx.seasonDriverId(career.team, 1));
     const pos = row ? row.pos : stand.length;
-    const watched = !!(hire && pos < (team ? ctx.tierFinish(team) : 12) - 4);
+    const watched = pos < (team ? ctx.tierFinish(team) : 12) - 4;
     const poach = ctx.rnd(career.year, "hire", "poach") < 0.35;
-    const name = hire ? hire.name : "Your driver";
+    const name = hire.name;
     return [{ kind: watched && poach ? "poach" : watched ? "watch" : "quiet", teamId: null,
       text: watched && poach ? name + " is being watched by the rest of the grid."
         : watched ? "Paddock talk around " + name + ", nothing firm yet."
@@ -142,7 +150,7 @@ function create(ctx) {
     let last = null;
     for (let r = 0; r < (career.season.round | 0); r++) {
       const sp = ctx.sponsorAt(r);
-      if (sp && r === sp.end) last = { label: sp.label, met: !!sp.met };
+      if (end(sp, r)) last = { label: sp.label, met: !!sp.met };
     }
     return last;
   }
@@ -207,6 +215,6 @@ function create(ctx) {
     settleTalks, lockTalksOffer, settleTalksAccept, sillyOpen, drawRumours };
 }
 
-return { create, offerBar, sillyFrom };
+return { create, offerBar, sillyFrom, quote, end };
 })();
 Object.freeze(CareerMarket);

@@ -105,7 +105,7 @@ import { api, DEPLOY } from "./github-api.mjs";
 import { extractPage } from "./session-transcript.mjs";
 import { handoffLease, leaseState, leaseWord } from "./lib/lease.mjs";
 import { ownerKey } from "./lib/write-guard.mjs";
-import { normalizeSessionBucket, parseOrchestratorBlocks, lineageSessions, anchorRows, blockTexts, isArchived, fleetRole, fleetRef, fleetIds, newestBlock, sessionFleetRole, blockScope, scopeBlocks, loadAccount } from "./lib/roles.mjs";
+import { normalizeSessionBucket, parseOrchestratorBlocks, lineageSessions, anchorRows, blockTexts, isArchived, fleetRole, fleetRef, fleetIds, newestBlock, sessionFleetRole, blockScope, scopeBlocks, loadAccount, blockAccount } from "./lib/roles.mjs";
 import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
 
 /** A usage or rate limit in an error text: the API 429 body, the CLI's banner, the overage wording. */
@@ -486,13 +486,19 @@ export function strandedDrafts(children, prs, { board = null, now = Date.now() }
 export const strandedLines = (rows) => rows.map((r) => `STRANDED #${r.pr} draft owner ${r.owner || "none"} (${r.why}) → ${r.next}`);
 
 /** The sentinel ids the orchestrator recorded: state.json `sentinel` (a string or a list) and a `sentinel: session_…`
- *  line in the newest ```orchestrator block of `blockText`. Pure. */
-export function recordedSentinels({ state = null, blockText = "" } = {}) {
+ *  line in the newest ```orchestrator block of `blockText`. `scope` (#15059): only that account's blocks, so the
+ *  other account's newer `sentinel:` is not this fleet's; a block that names no `account:` still counts. Pure. */
+export function recordedSentinels({ state = null, blockText = "", scope = null } = {}) {
   const ids = new Set();
   for (const v of [].concat(state?.sentinel ?? [])) { const m = SESSION_ID.exec(String(v || "")); if (m) ids.add(m[0]); }
   const fences = [...blockTexts(String(blockText || "")).join("\n").replace(/\r\n?/g, "\n").matchAll(/```orchestrator[ \t]*\n([\s\S]*?)```/g)];
+  const accountOf = (f) => (/^\s*account\s*:\s*(\S+)/m.exec(f[1]) || [])[1] || "";
+  const kept = (!scope?.key || !scope.json?.accounts) ? fences : fences.filter((f) => {
+    const a = accountOf(f);
+    return !a || blockAccount({ account: a }, scope.json) === scope.key;
+  });
   const at = (f) => Date.parse((/^\s*at\s*:\s*(\S+)/m.exec(f[1]) || [])[1] || "") || 0;
-  const newest = fences.reduce((a, f) => (!a || at(f) >= at(a) ? f : a), null);
+  const newest = kept.reduce((a, f) => (!a || at(f) >= at(a) ? f : a), null);
   const line = newest && /^\s*sentinel\s*:\s*(.*)$/m.exec(newest[1]);
   const m = line && SESSION_ID.exec(line[1]);
   if (m) ids.add(m[0]);
@@ -748,7 +754,7 @@ async function main(argv) {
     scope = blockScope({ account: f.flag("--account") || "" });
     blockText = f.flag("--blocks") ? fs.readFileSync(f.flag("--blocks"), "utf8") : "";
     if (blockText) rows = lineageRows(rows, blockText);
-    recorded = recordedSentinels({ state: readState(f.flag("--state")), blockText });
+    recorded = recordedSentinels({ state: readState(f.flag("--state")), blockText, scope });
     if (f.flag("--triggers")) { const tj = JSON.parse(fs.readFileSync(f.flag("--triggers"), "utf8")); triggers = Array.isArray(tj) ? tj : tj.triggers || tj.data || []; }
     results = new Map(resultArgs.map((a) => {
       const eq = a.indexOf("=");

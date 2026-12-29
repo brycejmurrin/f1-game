@@ -26,7 +26,7 @@ const SHELL = read("index.html");
 const CSS = read("css/responsive.css");
 const plain = (o) => JSON.parse(JSON.stringify(o));
 
-function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = false, viewport = {}, exposeEditor = false } = {}) {
+function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = false, viewport = {}, exposeEditor = false, log = null } = {}) {
   const dom = makeDom();
   const panel = dom.byId("pm-panel-appearance");
   // The shell's TITLE SCREEN fold: summary + body, REPLAY INTRO last in the body.
@@ -64,7 +64,7 @@ function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = fa
     observe(target, opts) { this.target = target; this.opts = opts; }
   }
   const sb = {
-    document: dom.document, GameStore: { store }, Log: { info() {}, warn() {} }, MutationObserver,
+    document: dom.document, GameStore: { store }, Log: { info() {}, warn(...a) { if (log) log.push(a.join(" ")); } }, MutationObserver,
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
     innerWidth: 1000, innerHeight: 500, addEventListener: (n, fn) => (winOn[n] ||= []).push(fn),
   };
@@ -1156,4 +1156,161 @@ test("normalize(v, shape) fills missing keys from this device's ship layout, not
   assert.equal(M.normalize({ btns: { x: 3 } }).btns.size, 100, "no shape still reads DEFAULT");
   const tablet = boot({}, { viewport: { ...viewport, innerWidth: 1024, innerHeight: 768 } });
   assert.equal(tablet.M.normalize({ btns: { x: 3 } }, "wide").btns.size, 100);
+});
+
+test("#14985 m1: a newer title layout is shown as shipped, kept on edit/reset, and reported", () => {
+  const future = { v: 3, wide: { btns: { x: 10 } }, tall: { btns: { y: -5 } } };
+  const log = [];
+  const { M, data, dom } = boot({ titleLayout: future }, { log });
+  M.build();
+  assert.equal(M.current("wide").btns.x, 0, "a newer blob reads as shipped");
+  M.set({ btns: { x: 9 } });
+  assert.deepEqual(plain(data.titleLayout), future, "edit does not overwrite a blob from a newer build");
+  assert.equal(M.current("wide").btns.x, 0, "a refused edit still shows shipped");
+  assert.equal(dom.documentElement.dataset.titleLayout, undefined, "a refused edit does not paint the requested layout");
+  M.set({ btns: { x: 8 } }, "wide", true);
+  assert.equal(M.commit(), false, "commit reports the newer-layout refusal");
+  assert.deepEqual(plain(data.titleLayout), future, "a live commit keeps the newer blob");
+  M.reset();
+  assert.deepEqual(plain(data.titleLayout), future, "RESET ALL keeps the newer blob");
+  M.resetShape("wide");
+  assert.deepEqual(plain(data.titleLayout), future, "RESET THIS SHAPE keeps the newer blob");
+  assert.equal(log.length, 1, "the refusal is logged once");
+  assert.equal(log[0], "ui Title layout: stored version 3 is newer than v2; kept, edits are not saved");
+  const notice = dom.byId("pm-tl-kept");
+  assert.equal(notice.textContent, "The title layout was saved by a newer version and is kept.");
+});
+
+function bootPlacement(stored) {
+  const log = [], said = [];
+  const store = {
+    value: stored,
+    get: () => store.value,
+    set: (_key, value) => { store.value = value; store.notify({ key: "screenPlacement" }); return true; },
+    subscribe: (fn) => { store.notify = fn; },
+  };
+  const media = { matches: false, addEventListener: (_, fn) => { media.change = fn; } };
+  const sb = {
+    GameStore: { store }, matchMedia: () => media, Log: { warn: (...a) => log.push(a.join(" ")) },
+    LiveRegion: { say: (msg) => said.push(msg) },
+    ScreenRegions: { garage: { root: "#carsetup", regions: { panel: { selector: ".panel" } } } },
+    document: {
+      head: { appendChild() {} }, getElementById: () => null,
+      querySelector: () => ({ currentCSSZoom: 1 }), querySelectorAll: () => [],
+      createElement: () => ({ dataset: {}, remove() {} }),
+      body: { getAttribute: () => "wide" },
+    },
+  };
+  sb.window = sb;
+  loadUiShape(sb);
+  vm.runInNewContext(read("js/ui/screen-placement.js"), sb, { filename: absSrc("js/ui/screen-placement.js") });
+  return { model: sb.ScreenPlacement, store, log, said };
+}
+
+test("#14985 m2: a newer screen-placement blob is kept on save and reported", () => {
+  const future = { v: 2, screens: { garage: { landscape: { panel: { width: 50 } } }, "old-garage": { portrait: { panel: { x: 3 } } } } };
+  const { model, store, log, said } = bootPlacement(future);
+  assert.equal(model.save("garage", "landscape", { panel: { width: 60 } }), false, "save refuses a newer blob");
+  assert.deepEqual(plain(store.value), future, "the stored v2 blob is unchanged");
+  assert.equal(log.length, 1, "the refusal is reported once");
+  assert.equal(log[0], "ui Screen placement: stored version 2 is newer than v1; kept, edits are not saved");
+  assert.equal(said.length, 1, "the player is told the newer layout is kept");
+  assert.equal(said[0], "The screen layout was saved by a newer version and is kept.");
+  assert.equal(model.keptLayoutNotice(), "The screen layout was saved by a newer version and is kept.");
+});
+
+function bootArranger({ save, keptLayoutNotice, stored } = {}) {
+  const dom = makeDom();
+  const root = dom.byId("career");
+  const region = root.appendChild(dom.makeElement("div", "calendar"));
+  const rect = { left: 10, top: 10, right: 210, bottom: 110, width: 200, height: 100 };
+  root.matches = () => false;
+  region.getClientRects = () => [rect];
+  region.getBoundingClientRect = () => rect;
+  const invoker = root.appendChild(dom.makeElement("button"));
+  invoker.getClientRects = () => [rect];
+  const events = dom.makeElement("div");
+  const said = [];
+  const drafts = { landscape: {}, portrait: {} };
+  const win = {
+    addEventListener: events.addEventListener, removeEventListener: events.removeEventListener,
+    setTimeout: (fn) => { win._timeout = fn; return 1; },
+    ScreenRegions: { career: { root: "#career", label: "Career", regions: { calendar: { selector: "#calendar", label: "Calendar" } } } },
+    ScreenPlacement: {
+      fieldValue: (_prop, value) => value,
+      orientation: () => "landscape",
+      read: (id, dir) => stored ? {} : drafts[dir],
+      save: save || ((id, dir, map) => { drafts[dir] = plain(map); return true; }),
+      keptLayoutNotice,
+      resetLegacy: () => true,
+      apply() {},
+    },
+    LiveRegion: { say: (msg) => said.push(msg) },
+  };
+  if (stored) {
+    const store = { value: stored, get: () => store.value, set: (_k, v) => { store.value = v; return true; }, subscribe() {} };
+    const media = { matches: false, addEventListener() {} };
+    const sb = {
+      GameStore: { store }, matchMedia: () => media, Log: { warn() {} },
+      LiveRegion: win.LiveRegion,
+      ScreenRegions: { career: { root: "#career", regions: { calendar: { selector: "#calendar" } } } },
+      document: {
+        head: { appendChild() {} }, getElementById: () => null,
+        querySelector: () => ({ currentCSSZoom: 1 }), querySelectorAll: () => [],
+        createElement: () => ({ dataset: {}, remove() {} }),
+        body: { getAttribute: () => "wide" },
+      },
+    };
+    sb.window = sb;
+    loadUiShape(sb);
+    vm.runInNewContext(read("js/ui/screen-placement.js"), sb, { filename: absSrc("js/ui/screen-placement.js") });
+    win.ScreenPlacement = sb.ScreenPlacement;
+    win._store = store;
+  }
+  dom.document.createElement = ((create) => (tag) => {
+    const el = create(tag);
+    if (tag === "dialog") Object.assign(el, { showModal() {}, close() {}, setPointerCapture() {} });
+    return el;
+  })(dom.document.createElement.bind(dom.document));
+  const arrangerCtx = loadDom({
+    window: win, document: dom.document, innerWidth: 1000, innerHeight: 500,
+    MutationObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: (fn) => { win._frame = fn; return 1; }, cancelAnimationFrame() {},
+    setTimeout: win.setTimeout,
+  });
+  vm.runInContext(read("js/ui/screen-arranger.js"), arrangerCtx, { filename: absSrc("js/ui/screen-arranger.js") });
+  return { dom, root, win, said, invoker };
+}
+
+function applyMovedCalendar(rig) {
+  assert.equal(rig.win.ScreenArranger.open("career", rig.invoker), true);
+  const dialog = rig.dom.document.querySelector("#screen-arranger");
+  const pointer = (type, px) => rig.dom.dispatch(dialog, {
+    type, pointerId: 7, isPrimary: true, button: 0, clientX: px, clientY: 50,
+  });
+  pointer("pointerdown", 50);
+  pointer("pointermove", 100);
+  if (rig.win._frame) rig.win._frame();
+  pointer("pointerup", 100);
+  dialog.querySelectorAll("button").find((el) => el.textContent === "Apply").click();
+}
+
+test("#14985: a refused screen save for a newer blob shows the kept-layout notice, not a storage failure", () => {
+  const future = { v: 2, screens: { career: { landscape: { calendar: { x: 4 } } } } };
+  const rig = bootArranger({ stored: future });
+  applyMovedCalendar(rig);
+  const notice = [...rig.root.querySelectorAll("p")].find((el) => el.getAttribute("role") === "status");
+  assert.ok(notice, "the player sees a status notice after Apply");
+  assert.equal(notice.textContent, "The screen layout was saved by a newer version and is kept.");
+  assert.equal(rig.said.at(-1), "The screen layout was saved by a newer version and is kept.");
+  assert.deepEqual(plain(rig.win._store.value), future, "the newer blob stays in the store");
+  assert.notEqual(notice.textContent, "Layout applied for this session. Device storage is unavailable.");
+});
+
+test("#14985: a screen save that fails for storage still reports unavailable device storage", () => {
+  const rig = bootArranger({ save: () => false, keptLayoutNotice: () => "" });
+  applyMovedCalendar(rig);
+  const notice = [...rig.root.querySelectorAll("p")].find((el) => el.getAttribute("role") === "status");
+  assert.ok(notice, "the player sees a status notice after Apply");
+  assert.equal(notice.textContent, "Layout applied for this session. Device storage is unavailable.");
 });

@@ -8,7 +8,8 @@
  *
  * WHAT COMES BACK is SimState's (js/core/sim-state.js): the player car (a TT grid
  * is the player alone), the sim RNG stream position, the race clock and sectors,
- * sector validity (game.js lapRec.sectorValid, #7397 D2 A), and the incident,
+ * sector validity (game.js lapRec.sectorValid, #7397 D2 A), the FINAL LAP latch
+ * (game.js lapRec.finalLap, #14962), and the incident,
  * debris and damage RESETS. Race control is NOT rewound (D2 A: a retry must not
  * un-deploy a safety car; a time trial flies none). So a retried lap is the same lap a
  * fresh flying start on that seed drives. WHAT STAYS is the session: the TT lap
@@ -17,7 +18,8 @@
  *
  * This is the session-start drop-in, not a mid-lap world checkpoint: practice
  * checkpoints stay the coach's (js/race/driving-coach.js TRY AGAIN), which calls
- * LapRetry.invalidate() when it moves the world. The weather arc needs no re-arm:
+ * LapRetry.invalidate() when it moves the world. Leaving for MENU drops it too
+ * (FlyingStart.stop(), #15098): it holds the track and the grid. The weather arc needs no re-arm:
  * WeatherArc.startChangeable() returns null in a time trial.
  *
  * Read only on the player's explicit pause-menu press: nothing here reaches the

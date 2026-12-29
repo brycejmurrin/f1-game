@@ -204,6 +204,14 @@ test("CHALLENGE BACK carries the Daily's day, and none for an Evening Run, a Wee
   assert.equal(await dayOf(null), null);
 });
 
+test("CHALLENGE BACK carries the Daily's class, so an open-setup Daily goes back as one (#14994)", async () => {
+  const day = "2026-12-24";
+  const classOf = async (daily) => (await (await stripFor({ daily })).link()).class;
+  assert.equal(await classOf({ day, class: "open" }), "open");
+  assert.equal(await classOf({ day, class: "standard" }), "standard");
+  assert.equal(await classOf(null), undefined, "a plain time trial names no class");
+});
+
 test("the strip names the lap CHALLENGE BACK sends when it is not the YOU lap (#14887)", async () => {
   const older = await stripFor({ best: 88.5, stored: 83.5 });
   const sent = (await older.link()).ghost.time;

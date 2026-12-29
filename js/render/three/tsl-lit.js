@@ -214,6 +214,7 @@
       lampFog:     uniform(0.0),      // frame.lampFog (0 = day/off)
       wetness:     uniform(0.0),
       rain:        uniform(0.0),      // frame.rain — rain FALLING (0..1): the puddle ripples. GLX uRain.
+      snowCover:   uniform(0.0),      // frame.snowCover — snow on the ground (js/render/shared/snow-cover.js). GLX uSnowCover.
       specKnee:    uniform(4.0),      // SUN GLINT RANGE knob: sun-specular soft-clip asymptote. GLX uSpecKnee.
       time:        uniform(0.0),      // frame.time — drives FLAG wave + cloud drift (deterministic with the game clock)
       // WIND (knobs windDir / windSpeed): xy = unit direction in world xz, z =
@@ -452,6 +453,7 @@
       U.rubberLevel.value = rl >= 0 && rl <= 1 ? rl : 1;
       syncWetSegs(frame);
       U.rain.value = frame.rain != null ? frame.rain : 0;
+      U.snowCover.value = frame.snowCover > 0 ? frame.snowCover : 0;
       U.time.value = frame.time != null ? frame.time : 0;
       if (_crowd && frame.crowdExcite != null) setCrowdExcite(frame.crowdExcite);   // CROWD LIFE (only once an instanced or crowd material exists)
       {
@@ -2138,6 +2140,21 @@
           a.assign(rough.mul(rough));
           f0.assign(mix(f0, vec3(0.04), wetSheen.mul(0.6)));   // thin water film dielectric
         });
+        // SNOW GROUND COVER (2026-12-25) — js/render/shared/snow-cover.js is the reference;
+        // GLX glsl-lit.js constant for constant (tests/unit/snow-fx.test.mjs). A UNIFORM gate
+        // (and the JS-const car flag), so the vnoise inside costs nothing without snow.
+        If(U.snowCover.greaterThan(0.001).and(classifiedCar.not()), () => {
+          const sUp = smoothstep(0.35, 0.75, N.y);
+          const sn = vnoise(wp.xz.mul(0.21).add(7.3)).mul(0.60).add(vnoise(wp.xz.mul(0.57).add(3.1)).mul(0.40));
+          const keep = float(1.0).toVar();
+          if (trkA) If(trkA.z.greaterThan(0.5), () => { keep.assign(mix(float(0.25), float(1.0), smoothstep(0.30, 0.85, abs(clamp(trkA.y.div(trkA.z), -1.0, 1.0))))); });
+          const slo = float(0.95).sub(U.snowCover.mul(1.25));
+          const snow = smoothstep(slo, slo.add(0.25), sn).mul(sUp).mul(keep).mul(clamp(U.snowCover.mul(4.0), 0.0, 1.0));
+          albedo.assign(mix(albedo, vec3(0.90, 0.93, 0.97), snow));
+          rough.assign(mix(rough, 0.85, snow));
+          a.assign(rough.mul(rough));
+        });
+        // END SNOW GROUND COVER
         // CAR WET LOOK (glsl-lit.js, constant for constant): uniform, nothing
         // world-keyed; the dull surfaces darken a little and gain a little gloss
         // and a water-film f0. No puddles, no ripples, wetSheen stays 0.

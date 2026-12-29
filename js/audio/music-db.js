@@ -21,8 +21,8 @@ window.MusicDb = (function () {
   const connectionLost = (e) => !!e && (e.name === "InvalidStateError" || e.name === "UnknownError");
 
   // onOpen(ok) reports every settled open; onVersionChange() runs after
-  // another tab's upgrade closed this connection.
-  function create({ onOpen, onVersionChange }) {
+  // another tab's upgrade closed this connection; onClose() after the handle drops.
+  function create({ onOpen, onVersionChange, onClose }) {
     let dbPromise = null;      // memoised open, so init() is safe to call twice
     let dbHandle = null;       // the connection dbPromise resolved to, while it is believed alive
 
@@ -90,6 +90,7 @@ window.MusicDb = (function () {
       if (dbHandle !== db) return;
       dbHandle = null; dbPromise = null;
       try { db.close(); } catch (e) { /* already closed */ }
+      if (typeof onClose === "function") onClose();
     }
     function withDb(run, again) {
       return openDb().then((db) => new Promise((res, rej) => {
