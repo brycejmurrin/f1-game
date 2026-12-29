@@ -80,12 +80,12 @@ const SettingDeps = (function () {
     // Desktop hides STEER; grey tilt/touch sliders with a reason that does not name it.
     // Paired phone tilt lifts tilt rows (#15421).
     { key: "steer-tilt-desktop", ids: ["pm-tiltsimple", "pm-smooth", "pm-tiltcurve"],
-      when: () => (touchDriving() === false && !phoneTilt() ? false : null), reason: "Phone or tablet only" },
+      when: () => phoneTilt() || touchDriving(), reason: "Phone or tablet only" },
     { key: "steer-tilt", ids: ["pm-tiltsimple", "pm-smooth", "pm-tiltcurve"],
       when: (s) => phoneTilt() || (touchDriving() === false ? null : s.is("pm-steer", "tilt")),
       reason: "Requires TILT steering" },
     { key: "steer-touch-desktop", ids: ["pm-touchrange", "pm-dragsmooth", "pm-touchcurve"],
-      when: () => (touchDriving() === false ? false : null), reason: "Phone or tablet only" },
+      when: touchDriving, reason: "Phone or tablet only" },
     { key: "steer-touch", ids: ["pm-touchrange", "pm-dragsmooth", "pm-touchcurve"],
       when: (s) => (touchDriving() === false ? null : s.is("pm-steer", "touch")), reason: "TOUCH steering only" },
     { key: "steer-touch-speed-desktop", ids: ["pm-touchdragspeed", "pm-touch-steering-guide"], runtime: true,
