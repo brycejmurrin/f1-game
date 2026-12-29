@@ -11,7 +11,7 @@ const VisualShiftCues = (function () {
 
   function motionReduced() {
     if (typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function") return TitleFx.mode() === "reduce";
-    const m = typeof window !== "undefined" && window.matchMedia ? window.matchMedia(REDUCE_MQ) : null;
+    const m = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
     if (m && m.matches) return true;
     const root = typeof document !== "undefined" ? document.documentElement : null;
     return !!(root && root.dataset.motion === "reduce");
@@ -44,10 +44,6 @@ const VisualShiftCues = (function () {
   let painted = {};   // last painted cue per edge: an unchanged frame writes nothing (#13899)
   const until = { upshiftL: 0, upshiftR: 0, kerb: 0, lockup: 0, wall: 0 };
 
-  function hapticsOk() {
-    return typeof Input !== "undefined" && !!Input.hapticsSupported?.(true);
-  }
-
   function storeApi() {
     return (typeof GameStore !== "undefined" && GameStore.store) ? GameStore.store : null;
   }
@@ -59,7 +55,7 @@ const VisualShiftCues = (function () {
   }
 
   function enabled() {
-    return resolveEnabled(storedRaw(), hapticsOk());
+    return resolveEnabled(storedRaw(), typeof Input !== "undefined" && !!Input.hapticsSupported?.(true));
   }
 
   function setEnabled(on) {
