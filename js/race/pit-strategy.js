@@ -155,38 +155,41 @@ var PitStrategy = (function () {
       return Math.max(zz.boxS, slowM / lim + zz.boxS - road.spanS + down + box + road.climbS);
     }
 
+    /** The cheaper stop a caution offers, ONE rule for planInfo, the pit cue and the engineer (#14993; each adds its own test of when a stop
+     *  is due): VSC or safety car out, the set part used, the next set lasts, nobody close enough behind to pass (null: nobody at all). `est`: this tick's. */
+    function cheapStop(c, est) {
+      if (est === null || !AiStrategy.cautionWindow(cautionLevel()) || !(G.tyres.spent(c) >= 0.35) || !nextSetFits(c)) return false;
+      const e = est || estimate(c);
+      return !!e && (e.marginS == null || e.marginS > 0);
+    }
+    /** Fitted now, does the next set last to the stop after it, or (always, on a wet one) to the flag? AiPitWall.think's own test. */
+    function nextSetFits(c) {
+      const next = nextFor(c), plan = c.pitPlan, lap = c.lap || 0, due = plan ? plan.lapsAt[c.pitStops || 0] : null;
+      const after = plan && next && !(next.tread > 0) ? plan.lapsAt[(c.pitStops || 0) + 1] : null;
+      const need = after != null ? after - lap : (G.lapsTarget || 0) - lap + (due == null || due > lap ? 1 : 0);
+      return !next || !(next.life > 0) || need <= G.tyres.planLaps(next.life, G.lapsTarget) / ((plan && plan.loadK) || 1) * 1.1;
+    }
     /** The player's plan, read for the HUD: the stops, the next box lap and how the race stands against it. Pure of the DOM; hud.js paints it. */
     function planInfo(c, readouts) {
       const plan = c && c.pitPlan;
       if (!plan || !enabled()) return null;
       // In the box before the fit pitStops already counts THIS stop (PitLane nextSlot, which nextCode reads): same shift here.
       const done = (c.pitStops || 0) - (c.pitState === "box" && !c.pitFitted && c.pitStops > 0 ? 1 : 0), lap = c.lap || 0, stops = plan.stops || 0;
-      const next = plan.lapsAt[done], code = nextCode(c);
-      const label = stops ? stops + "-STOP" : "NO STOP";
-      if (next == null) return { text: "PLAN " + label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
-      const lapsToStop = next - lap;
-      const fin = G.lapsTarget > 0 && lap >= G.lapsTarget;
-      if ((fin && !owesCompound(c)) || (!fin && lapsToStop <= 0 && flagNow() && !owesCompound(c)))
-        return { text: "PLAN " + label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
-      let est = null;
-      const lvl = cautionLevel(); // #11847 P1: no per-tick cautionInfo alloc; green (0) is never a window
-      if (lvl && AiStrategy.cautionWindow(lvl)) {
-        // Optional synchronous HUD-tick reads; null is a computed result.
-        if (readouts && readouts.player === c) {
-          if (readouts.estimate === undefined) readouts.estimate = estimate(c);
-          est = readouts.estimate;
-        } else est = estimate(c);
+      const next = plan.lapsAt[done], code = nextCode(c), label = "PLAN " + (stops ? stops + "-STOP" : "NO STOP"), lapsToStop = next - lap;
+      if (next == null || (((G.lapsTarget > 0 && lap >= G.lapsTarget) || (lapsToStop <= 0 && flagNow())) && !owesCompound(c)))
+        return { text: label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
+      let est = null;   // #11847 P1: only in a caution window, and shared through the HUD tick's optional reads (null is a computed result)
+      if (cautionLevel() && AiStrategy.cautionWindow(cautionLevel())) {
+        const own = readouts && readouts.player === c;
+        est = own && readouts.estimate !== undefined ? readouts.estimate : estimate(c);
+        if (own) readouts.estimate = est;
       }
-      const busy = !!c.pitArmed || (c.pitState && c.pitState !== "none");
-      let state = "", text = "PLAN " + label + " · BOX L" + next + (code ? " " + code : "");
-      if (busy) state = "";
-      else if (est && est.marginS > 0 && lapsToStop <= AiStrategy.STRAT.CAUTION_REACH) {
-        state = "cheap";
-        const loss = est.lossS != null ? Math.round(est.lossS) : null;
-        text = "CHEAPER STOP" + (loss != null ? " · ~" + loss + "s" : "") + " · BOX NOW" + (code ? " " + code : "");
-      }
-      else if (lapsToStop <= 0) { state = "now"; text = "BOX BOX BOX" + (code ? " · " + code : ""); }
-      else if (lapsToStop === 1) { state = "soon"; text = "BOX NEXT LAP" + (code ? " · " + code : ""); }
+      const fit = code ? " " + code : "", box = code ? " · " + code : "";
+      let state = "", text = label + " · BOX L" + next + fit;
+      if (c.pitArmed || (c.pitState && c.pitState !== "none")) return { text, state, stops, next, lapsToStop, code };
+      if (lapsToStop <= AiStrategy.STRAT.CAUTION_REACH && cheapStop(c, est)) { state = "cheap"; text = "CHEAPER STOP · ~" + Math.round(est.lossS) + "s · BOX NOW" + fit; }
+      else if (lapsToStop <= 0) { state = "now"; text = "BOX BOX BOX" + box; }
+      else if (lapsToStop === 1) { state = "soon"; text = "BOX NEXT LAP" + box; }
       return { text, state, stops, next, lapsToStop, code };
     }
     /** The letter the next stop fits. For the local car that is what the crew WILL fit (nextFor: a selection, or AUTO's
@@ -201,10 +204,8 @@ var PitStrategy = (function () {
     function windowOf(o) {
       if (!o || !o.pitPlan) return "";
       if (o.pitState && o.pitState !== "none") return "IN";
-      const n = o.pitPlan.lapsAt[o.pitStops || 0];
-      if (n == null) return "";
-      const d = n - (o.lap || 0);
-      return d >= 0 && d <= 3 ? "P" + n : "";
+      const n = o.pitPlan.lapsAt[o.pitStops || 0], d = n - (o.lap || 0);
+      return n != null && d >= 0 && d <= 3 ? "P" + n : "";
     }
     /** Re-cut the plan. The decision lives in AiPitWall; this builds its world record. */
     function replan(c) {
@@ -291,7 +292,6 @@ var PitStrategy = (function () {
 
     // ── ALLOCATION ───────────────────────────────────────────────────────────
     // Career purchases decide which compounds a stop may fit; a quick race allows the whole catalogue.
-
     let tyreCat;   // the catalog row never moves after load: one find per session
     function tyreRows() {
       const cat = tyreCat || (tyreCat = Parts.CATALOG.find(function (x) { return x.id === "tyres"; }));
@@ -398,7 +398,7 @@ var PitStrategy = (function () {
     }
 
     return { referenceLapS, planFor, twoCompoundRule, twoCompoundApplies, lapsToFlag, owesCompound, compoundDue,
-             pinnedStops, setPinnedStops, lossS, lossAt, planInfo, nextCode, windowOf, replan,
+             pinnedStops, setPinnedStops, lossS, lossAt, cheapStop, planInfo, nextCode, windowOf, replan,
              stepBegin, stepEnd, flagNow, recommendedTread, think, ownedTyres, ownedRecords, pickFor, aiClassFor };
   }
 
