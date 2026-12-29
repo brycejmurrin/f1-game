@@ -98,7 +98,13 @@ function createHarness({ fetchImpl } = {}) {
     return { lifetimes, responsePromise };
   }
 
-  return { stores, fetchEvent };
+  async function install() {
+    const lifetimes = [];
+    listeners.get("install")({ waitUntil: (promise) => lifetimes.push(promise) });
+    await Promise.all(lifetimes);
+  }
+
+  return { stores, fetchEvent, install };
 }
 
 test("query-less navigation with no apex-build meta is not written to the shell cache (#3293)", async () => {
@@ -203,25 +209,88 @@ test("PWA recovery origin serves production SW bytes and fails worker-owned requ
   } finally { await server.close(); }
 });
 
+// The staged shell's bundle tag (tools/gen/bundle-shell.mjs): it replaces the eager files' own tags.
+const bundleTag = (n) => `<script src="js/bundle/shell-${n}.js?v=321"></script>`;
+
 test("standalone Telemetry Detective scripts reuse the shell’s exact pinned version offline", async () => {
   const mat4 = "js/core/mat4.js";
+  const consts = "js/physics/consts.js";
   const model = "js/data/telemetry-model.js";
-  const pinMat4 = "0123456789ab";
-  const pinModel = "abcdef012345";
-  const shell = '<meta name="apex-build" content="321">' +
-    '<script src="' + mat4 + '?v=' + pinMat4 + '"></script>' +
-    '<script type="application/json" id="apex-lazy-v">' + JSON.stringify({ [model]: pinModel }) + '</script>';
-  const h = createHarness();
-  h.stores.set("apex26-321", new Map([
-    [`${ORIGIN}/index.html`, new Response(shell)],
-    [`${ORIGIN}/${mat4}?v=${pinMat4}`, new Response("pinned math")],
-    [`${ORIGIN}/${model}?v=${pinModel}`, new Response("pinned model")],
-    [`${ORIGIN}/${model}?v=111111111111`, new Response("other model revision")],
-    [`${ORIGIN}/${model}`, new Response("stale bare model")],
-  ]));
-  for (const [path, expected] of [[mat4, "pinned math"], [model, "pinned model"]]) {
-    const response = h.fetchEvent(new Request(`${ORIGIN}/${path}`));
-    assert.equal(await (await response.responsePromise).text(), expected);
-    await Promise.all(response.lifetimes);
+  const pin = { [mat4]: "0123456789ab", [consts]: "fedcba987654", [model]: "abcdef012345" };
+  const meta = '<meta name="apex-build" content="321">';
+  const tag = (path) => `<script defer crossorigin="anonymous" src="${path}?v=${pin[path]}"></script>`;
+  const lazy = (...paths) => `<script type="application/json" id="apex-lazy-v">${JSON.stringify(Object.fromEntries(paths.map((path) => [path, pin[path]])))}</script>`;
+  for (const [label, shell, keys] of [
+    ["shell tags", meta + tag(mat4) + tag(consts) + lazy(model), pin],
+    ["lazy-map keys (bundled)", meta + bundleTag(0) + lazy(mat4, consts, model), pin],
+    ["a bundled shell whose map omits consts.js", meta + bundleTag(0) + lazy(mat4, model), { ...pin, [consts]: "321" }],
+  ]) {
+    const h = createHarness();
+    const store = new Map([[`${ORIGIN}/index.html`, new Response(shell)]]);
+    for (const path of Object.keys(pin)) {
+      store.set(`${ORIGIN}/${path}?v=${keys[path]}`, new Response("pinned " + path));
+      store.set(`${ORIGIN}/${path}?v=111111111111`, new Response("other revision"));
+      store.set(`${ORIGIN}/${path}`, new Response("stale bare copy"));
+    }
+    h.stores.set("apex26-321", store);
+    for (const path of Object.keys(pin)) {
+      const response = h.fetchEvent(new Request(`${ORIGIN}/${path}`));
+      assert.equal(await (await response.responsePromise).text(), "pinned " + path, `${label}: ${path}`);
+      await Promise.all(response.lifetimes);
+    }
   }
+});
+
+test("a bundled install lets the Aero lab load consts.js offline (#15227)", async () => {
+  // The build-keyed tag keeps the fixture body out of the content-hash check.
+  const shell = '<meta name="apex-build" content="321">' + bundleTag(0);
+  let online = true;
+  const h = createHarness({
+    fetchImpl: async (request) => {
+      if (!online) throw new TypeError("offline");
+      const path = requestKey(request).slice(ORIGIN.length + 1);
+      if (path.startsWith("version.json")) return Response.json({ build: 321 });
+      return new Response(path === "index.html" ? shell : "net " + path);
+    },
+  });
+  await h.install();
+  online = false;
+  const lab = h.fetchEvent(new Request(`${ORIGIN}/js/physics/consts.js`));
+  assert.equal(await (await lab.responsePromise).text(), "net js/physics/consts.js?v=321");
+  await Promise.all(lab.lifetimes);
+});
+
+test("car-studio code never comes from an older build while the network answers (#15227)", async () => {
+  const url = `${ORIGIN}/car-studio/garage.mjs`;
+  const settled = `${ORIGIN}/__apex_install_settled__`;
+  let online = true;
+  const asked = [];
+  const h = createHarness({
+    fetchImpl: async (request, init) => {
+      if (!online) throw new TypeError("offline");
+      if (requestKey(request).includes("version.json")) return Response.json({ build: 321 });
+      asked.push([requestKey(request), init?.cache]);
+      return new Response("NEW");
+    },
+  });
+  const seed = () => {
+    h.stores.clear();
+    h.stores.set("apex26-320", new Map([[settled, new Response("settled")], [url, new Response("OLD")]]));
+    h.stores.set("apex26-321", new Map([[settled, new Response("settled")]]));
+  };
+  const load = async () => {
+    const event = h.fetchEvent(new Request(url));
+    const text = await (await event.responsePromise).text();
+    await Promise.all(event.lifetimes);
+    return text;
+  };
+  seed();
+  assert.equal(await load(), "NEW", "online: the network, not build 320's copy");
+  assert.deepEqual(asked, [[url, "no-cache"]], "one revalidated request");
+  assert.equal(await h.stores.get("apex26-321").get(url).clone().text(), "NEW", "filed in this worker's generation");
+  online = false;
+  assert.equal(await load(), "NEW", "the second read comes from build 321");
+  assert.equal(asked.length, 1);
+  seed();
+  assert.equal(await load(), "OLD", "offline with only the old copy, it still answers");
 });
