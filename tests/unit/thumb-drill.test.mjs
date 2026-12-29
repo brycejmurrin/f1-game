@@ -176,7 +176,7 @@ test("the arc never reaches the driver: no curvature or racing-line read, no wri
   // Assignments to the player or to any `c.` car field (comparisons and arrow functions excepted).
   assert.doesNotMatch(code, /\b(?:c|player|G\.player|car)\.\w+(?:\.\w+)*\s*(?:[-+*/]?=)(?!=|>)/, "thumb-drill.js writes a car field");
   // It reads inputs through Input's read-only levels, never a setter.
-  for (const m of code.matchAll(/\bInput\.(\w+)/g)) assert.ok(["touchLevels", "brakeLevel", "throttleLevel"].includes(m[1]), "Input." + m[1]);
+  for (const m of code.matchAll(/\bInput\.(\w+)/g)) assert.ok(["touchLevels", "brakeLevel", "throttleLevel", "debugState", "tiltActive", "touchDrivingControls", "touchControlsNeeded"].includes(m[1]), "Input." + m[1]);
 });
 
 /** Minimal window + G so ThumbDrill.launch installs its desktop arrow fallback (#7346 row 10). */
@@ -408,7 +408,7 @@ test("a startRace that resolves after the drill tore down calls G.quitToMenu (#1
 
 /** The drill in its own frame loop, driven at 45 m/s from `s`. drive(until) runs frames to `until()` or 200 s. */
 function drivenDrill({ s = 5669, total = 6209 } = {}) {
-  const { TD, G, sb } = thumbDrillKeysHarness();
+  const { TD, G, sb, dom } = thumbDrillKeysHarness();
   const frames = [], coach = { active: false, world: null, marks: [], canPractice: () => G.state === "race",
     practiceGoal: () => null, setPracticeGoal() {},
     mark(o) { if (o?.drill) return { own: true }; coach.active = true; coach.world = { t: G.raceT, s: G.player.s }; coach.marks.push(G.player.s); return true; },
@@ -436,7 +436,7 @@ function drivenDrill({ s = 5669, total = 6209 } = {}) {
     assert.equal(coach.world, null, "no checkpoint of the half-built grid");
     G.raceT = 0; G.player.s = s; G.player.speed = 45;
   }
-  return { TD, G, coach, frame, drive, best, restart, total };
+  return { TD, G, sb, dom, coach, frame, drive, best, restart, total };
 }
 
 test("the run-up over T17 is not a lap: no card, no lap best; the full lap after it is both (#14486 R3)", () => {
@@ -529,4 +529,104 @@ test("the real game: RESTART re-arms practice, so laps stay off the Time Trial b
     assert.ok(Math.abs(G.raceT - at.t) < 0.2 && Math.abs(G.player.s - at.s) < 20, `RETRY LAP moved the car back: ${G.player.s} vs ${at.s}`);
     TD.stop();
   } finally { g.close(); }
+});
+
+// #15378: the drill read only the on-screen buttons and the literal arrow keys, so every other way of steering scored
+// as "You never pressed the arrow".
+test("the real Input: A/D, a rebound key and a pad each press the arrow the way they steer (#15378)", async () => {
+  const g = await bootLazy({ track: "vegas" }, ["js/ui/thumb-trainer.js", "js/learn-drills/registry.js", "js/learn-drills/thumb-drill.js"]);
+  try {
+    const { TD, Input } = vm.runInContext("({ TD: ThumbDrill, Input })", g.ctx), G = g.G, sb = g.sandbox;
+    if (G.state !== "menu") G.quitToMenu();
+    const old = G.player;
+    assert.equal(TD.launch(G), true);
+    assert.ok(await g.settle(() => G.player && G.player !== old && G.state === "count", 6000), "the grid is built");
+    const arrow = () => TD.state().arrow;
+    const key = (code, down) => sb.dispatchEvent({ type: down ? "keydown" : "keyup", code, key: code, repeat: false, preventDefault() {}, stopPropagation() {} });
+    const press = (code, want) => {
+      key(code, true); assert.equal(arrow(), want, code + " held");
+      key(code, false); assert.equal(arrow(), 0, code + " released");
+    };
+    press("ArrowLeft", -1); press("ArrowRight", 1);
+    press("KeyA", -1); press("KeyD", 1);
+    // Both down (the roll-over in a chicane): the newer press steers, as it does the car.
+    key("KeyA", true); arrow(); key("KeyD", true);
+    assert.equal(arrow(), 1, "A then D");
+    key("KeyA", false); key("KeyD", false);
+    Input.setKeyBinding("left", 0, "KeyJ"); Input.setKeyBinding("right", 0, "KeyL");
+    press("KeyJ", -1); press("KeyL", 1);
+    press("ArrowLeft", 0);   // the literal key no longer steers, so it is no arrow either
+
+    const pad = { id: "pad", index: 0, connected: true, mapping: "standard", timestamp: 1, axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+    sb.navigator.getGamepads = () => [pad];
+    sb.dispatchEvent({ type: "gamepadconnected", gamepad: pad });
+    for (const [x, want] of [[-0.8, -1], [0.8, 1], [0, 0]]) {
+      pad.axes[0] = x; pad.timestamp++; Input.poll();
+      assert.equal(arrow(), want, "stick at " + x);
+    }
+    pad.connected = false; sb.navigator.getGamepads = () => [];
+    TD.stop();
+  } finally { g.close(); }
+});
+
+const shape = (t) => t.replace(/\d+%/g, "N%").replace(/^T\d+ /, "T ");   // a card's line without its numbers
+/** drivenDrill with an Input that reports `state` over an idle readout; the brake and gas are the harness's own. */
+function steeredDrill(state, { tilt = false, touch = true } = {}) {
+  const d = drivenDrill();
+  Object.assign(d.sb.Input, {
+    debugState: () => ({ steerMode: "buttons", touchActive: false, key: { left: false, right: false }, pad: { connected: false, steer: 0 },
+      remote: { steers: false, stick: null }, ...state() }),
+    tiltActive: () => tilt, touchDrivingControls: () => touch, touchControlsNeeded: () => touch,
+  });
+  return d;
+}
+for (const [name, state, opts, says] of [
+  ["tilt", () => ({ steerMode: "tilt" }), { tilt: true }, "TILT"],
+  ["drag", () => ({ steerMode: "touch", touchActive: true }), {}, "DRAG"],
+  ["a paired phone's roll", () => ({ remote: { steers: true, stick: null } }), {}, "TILT"],
+]) test(`${name} steering: the card says before the lap that the arrow is not scored, and never that none was pressed (#15378)`, () => {
+  const { TD, frame, drive, best, dom } = steeredDrill(state, opts);
+  frame();
+  assert.equal(TD.state().sub, says + " steering: the arrow is not scored, only brake and gas.", "the first card");
+  const seen = new Set(), tips = new Set();
+  assert.ok(drive(() => TD.state().lap, () => { seen.add(TD.state().cue); tips.add(TD.state().sub); }), "a full lap cards");
+  const scored = [...seen].filter(t => /^T\d+ \d+%/.test(t));
+  assert.ok(scored.length >= 17, "every corner is scored: " + scored.length);
+  assert.deepEqual([...new Set(scored.map(shape))], ["T N% · arrow not scored · brake N% · gas N%"]);
+  assert.equal(tips.has("You never pressed the arrow."), false);
+  assert.equal(shape(dom.byId("thumb-drill-lap").children[0].textContent), "LAP THUMBS N% · 17/17 corners · arrow not scored");
+  assert.deepEqual(Object.keys(best()), [], "a score without its arrow sets no best");
+  TD.stop();
+});
+
+test("switching from buttons to tilt starts a new lap average: the two scores are different measures (#15378)", () => {
+  let mode = "buttons";
+  const { TD, drive, dom } = steeredDrill(() => ({ steerMode: mode }), { tilt: true });
+  const head = () => shape(dom.byId("thumb-drill-lap").children[0].textContent);
+  assert.ok(drive(() => TD.state().lap));
+  assert.equal(head(), "LAP THUMBS N% · 17/17 corners · best N%");
+  mode = "tilt";
+  assert.ok(drive(() => !TD.state().lap) && drive(() => TD.state().lap), "the next lap");
+  assert.equal(head(), "LAP THUMBS N% · 17/17 corners · arrow not scored", "no 'lap 2, avg'");
+  assert.equal(TD.state().laps.length, 1);
+  assert.ok(drive(() => !TD.state().lap) && drive(() => TD.state().lap), "a second tilt lap");
+  assert.equal(head(), "LAP THUMBS N% · 17/17 corners · arrow not scored · lap 2, avg N%");
+  TD.stop();
+});
+
+test("a keyboard or pad player whose saved mode is TILT or DRAG is scored, with no notice (#15378)", () => {
+  for (const [steerMode, over] of [["tilt", { key: { left: true, right: false } }], ["touch", { pad: { connected: true, steer: -0.6 } }], ["touch", { remote: { steers: true, stick: -0.6 } }],
+    ["buttons", { remote: { steers: true, stick: null }, pad: { connected: true, steer: -0.6 } }]]) {
+    const { TD, frame, drive, best } = steeredDrill(() => ({ steerMode, ...over }), { touch: false });
+    frame();
+    assert.equal(TD.state().sub, "");
+    assert.equal(TD.state().arrow, -1);
+    assert.ok(drive(() => /^T17 \d+%/.test(TD.state().cue)), "T17, a left, is scored");
+    assert.equal(shape(TD.state().cue), "T N% · arrow N% · brake N% · gas N%");
+    assert.notEqual(TD.state().sub, "You never pressed the arrow.");
+    drive(() => best().T17 != null);
+    assert.equal(typeof best().T17, "number", "its best is saved");
+    TD.stop();
+  }
 });
