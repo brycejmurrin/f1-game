@@ -592,7 +592,9 @@ test("Spa keeps independent wet and dry night lamp settings", () => {
   assert.equal(player.LT.lampLevel, 0);
   player.store.reset();
   player.store.apply();
-  assert.equal(player.LT.lampLevel, 0.479);
+  assert.equal(player.LT.lampLevel, 0.235);
+  assert.equal(resolveLive("spa", "night", "storm").LT.lampLevel, 0.235);
+  assert.equal(resolveLive("monza", "night", "rain").LT.lampLevel, 0.479);
 });
 
 test("no preset sets a condition-gated knob where its gate is shut (dead entries)", () => {

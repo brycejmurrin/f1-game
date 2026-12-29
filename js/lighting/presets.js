@@ -5829,16 +5829,25 @@ window.LightPresets = {
   },
   "spa|dawn|rain": {
     "keyMul": 0.7,
-    "mistDensity": 1.75,
-    "fogDensityMul": 1.6,
+    "mistDensity": 1.15,
+    "fogDensityMul": 1.35,
     "rainCount": 480,
     "ssrWetMul": 1.32,
     "tint": -0.22,
-    "saturation": 0.86,
-    "weatherSunMute": 1.12
+    "saturation": 0.97,
+    "weatherSunMute": 1.12,
+    "lampFogHaze": 0.32,
+    "lampVolHaze": 0.35,
+    "contrast": 1.18
   },
   "spa|dawn|wet": {},
-  "spa|day|dry": {"ambTemp":0.06,"saturation":1.05,"cloudCover":-0.12,"exposureMul":1.05,"shadowStr":1.05},
+  "spa|day|dry": {
+    "ambTemp": 0.06,
+    "saturation": 1.05,
+    "cloudCover": -0.4,
+    "exposureMul": 1.05,
+    "shadowStr": 1.16
+  },
   "spa|day|fog": {
     "fogDensityMul": 2,
     "mistDensity": 1.8,
@@ -5868,7 +5877,23 @@ window.LightPresets = {
   // Spa dusk was buried: sunElev -10 → sunY≈0.006 so twilight lamps ramp to
   // near-night while key/sky fill die (scenic reads as lamp ribbon on black).
   // Raise sun, lift ambient/key, soften lamp twilight — night keys untouched.
-  "spa|dusk|dry": {"sunTemp":-0.55,"grMul":1.65,"sunElev":-1.5,"floodEmitMul":0.4,"lampLevel":0.17,"tint":0.14,"ambientMul":1.55,"keyMul":1.18,"twilightFloor":0.16,"twilightRamp":3,"exposureMul":1.1,"ambTemp":-0.2,"glowAmp":1.9,"poolEnergy":0.46},
+  "spa|dusk|dry": {
+    "sunTemp": -0.43,
+    "grMul": 1.65,
+    "sunElev": -1.5,
+    "floodEmitMul": 0.4,
+    "lampLevel": 0.17,
+    "tint": 0.1,
+    "ambientMul": 1.55,
+    "keyMul": 1.18,
+    "twilightFloor": 0.16,
+    "twilightRamp": 3,
+    "exposureMul": 1.1,
+    "ambTemp": -0.2,
+    "glowAmp": 1.9,
+    "poolEnergy": 0.46,
+    "saturation": 0.94
+  },
   "spa|dusk|fog": {
     "fogDensityMul": 2.15,
     "mistDensity": 2,
@@ -5936,16 +5961,21 @@ window.LightPresets = {
     "beamCone": 0.5,
     "beamCore": 0.5
   },
+  // Keep the forest and pit wall readable through illuminated mist at T5 and T1.
   "spa|night|fog": {
     "fogDensityMul": 2.25,
     "mistDensity": 2.05,
-    "lampVolHaze": 1.15,
-    "lampFogHaze": 0.88,
+    "lampVolHaze": 0.46,
+    "lampFogHaze": 0.39,
     "starBright": 0.1,
     "tint": -0.24,
     "ambientMul": 0.5,
     "nightAmbLift": 0.58,
-    "keyMul": 0.06
+    "keyMul": 0.06,
+    "lampFogBase": 0.25,
+    "floodEmitMul": 0.3,
+    "exposureMul": 0.83,
+    "glowAmp": 1.4
   },
   "spa|night|overcast": {
     "cloudCover": 0.42,
@@ -5955,7 +5985,11 @@ window.LightPresets = {
     "nightAmbLift": 0.62,
     "tint": -0.16,
     "keyMul": 0.1,
-    "fogDensityMul": 1.28
+    "fogDensityMul": 1.28,
+    "floodEmitMul": 0.3,
+    "glowAmp": 1.5,
+    "lampFogBase": 0.29,
+    "exposureMul": 0.9
   },
   "spa|night|rain": {
     "fogDensityMul": 1.55,
@@ -5963,22 +5997,28 @@ window.LightPresets = {
     "lightning": 1.45,
     "keyMul": 0.06,
     "tint": -0.22,
-    "starBright": 0.25
+    "starBright": 0.25,
+    "lampLevel": 0.235,
+    "lampRadiusMul": 0.82,
+    "lampTemp": -0.28,
+    "lampVolHaze": 0.36,
+    "lampFogHaze": 0.34,
+    "exposureMul": 0.86
   },
   "spa|night|wet": {
     "ambientMul": 0.75,
-    "bloomMul": 0.7,
-    "cityGlowMul": 1.5,
-    "exposureMul": 0.95,
-    "floodEmitMul": 0.55,
-    "fogDensityMul": 2.15,
+    "bloomMul": 0.4,
+    "cityGlowMul": 0.88,
+    "exposureMul": 0.88,
+    "floodEmitMul": 0.32,
+    "fogDensityMul": 1.6,
     "lampFlicker": 0.053,
-    "lampLevel": 0.3,
+    "lampLevel": 0.22,
     "lampRadiusMul": 0.9,
-    "lampTemp": -0.882,
-    "mistDensity": 1.75,
-    "nightAmbLift": 1.35,
-    "poolEnergy": 0.72,
+    "lampTemp": -0.22,
+    "mistDensity": 1.25,
+    "nightAmbLift": 1.08,
+    "poolEnergy": 0.6,
     "ssrWetMul": 0.9,
     "tint": -0.1,
     "wetDark": 1.12
