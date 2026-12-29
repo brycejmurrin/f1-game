@@ -465,8 +465,7 @@
           [0.236, 0.326, -1, 11.8, YEL, BLK],   // main straight, opposite the pits
           [0.422, 0.446, -1, 11.8, RED, WHT],   // T2, outside
           [0.552, 0.574, -1, 11.8, YEL, RED],   // T4, outside
-          [0.702, 0.724, 1, 11.8, RED, WHT],   // T5
-          [0.85, 0.872, 1, 11.8, WHT, BLK],   // T6, outside
+          [0.702, 0.718, 1, 11.8, RED, WHT],   // T5, outside, ends before the road bends back
           [0.026, 0.046, -1, 11.8, RED, YEL],   // T8, outside
         ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
       }

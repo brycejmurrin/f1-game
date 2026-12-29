@@ -691,7 +691,7 @@
           [0.968, 0.036, -1, 4, RED, WHT],   // main straight
           [0.04, 0.1, -1, 10.3, BLU, WHT],   // before T1
           [0.156, 0.182, 1, 10.3, RED, WHT],   // before T3
-          [0.196, 0.232, -1, 10.3, WHT, BLU],   // T4, outside
+          [0.196, 0.228, -1, 10.3, WHT, BLU],   // T4, outside
           [0.488, 0.508, 1, 19.5, YEL, RED],   // T11, outside, behind the gravel
           [0.56, 0.628, 1, 4.6, RED, WHT],   // after T12
           [0.652, 0.684, 1, 22.6, BLU, WHT],   // T13, outside, behind the tyres

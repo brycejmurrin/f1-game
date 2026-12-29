@@ -598,7 +598,7 @@
       {
         const BLU = [0.07, 0.30, 0.70], WHT = [0.94, 0.94, 0.93], RED = [0.84, 0.10, 0.13];
         for (const [s0, s1, side, gap, a, b] of [
-          [0.236, 0.262, -1, 13.4, BLU, WHT],   // T11
+          [0.2475, 0.262, -1, 13.4, BLU, WHT],   // T11, starts clear of the road beside it
           [0.174, 0.196, 1, 13.4, RED, WHT],   // T12, outside
           [0.69, 0.712, 1, 13.4, BLU, WHT],   // T7, outside
           [0.782, 0.806, -1, 13.4, RED, BLU],   // T3, outside

@@ -384,7 +384,7 @@
           [0.556, 0.608, 1, 10.3, WHT, RED],   // T11, outside
           [0.716, 0.742, -1, 10.3, GRN, WHT],   // T14, outside
           [0.852, 0.904, 1, 9.8, YEL, BLK],   // T16, outside
-          [0.972, 0.991, -1, 10.3, RED, YEL],   // T18, outside
+          [0.972, 0.989, -1, 10.3, RED, YEL],   // T18, outside
         ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
       }
       ardennesTerrace("spa-terrace-kemmel", K(0.135), -1, 14, 6, { rows: 5 });
