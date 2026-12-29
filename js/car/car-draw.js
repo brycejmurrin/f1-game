@@ -677,8 +677,10 @@ const CarDraw = (function () {
     // G.getLiveryId() is a store read (two string concats + a JSON decode) and this
     // ran once per drawn car per FRAME — ~22 times — for a value that only moves
     // when something is written to the store.
-    // The entry also memoises each FULL key (prefix + num [+ ":P"]) like
-    // teamMeshKeyFor, so a per-car-per-frame hit concatenates nothing.
+    // The entry also memoises each FULL key (prefix + num + driver code [+ ":P"]) like
+    // teamMeshKeyFor, so a per-car-per-frame hit concatenates nothing. The code is painted
+    // on the car and a career moves it, so the memo also holds the live career object:
+    // entering, leaving or switching one writes no store value (a kept change inside one saves, so rev moves).
     // A live garage paint draft keys its own atlases ("<team>:~d<gen>:", one gen per draft object, and
     // setup-sheet replaces the object on every edit): opening the editor and CANCEL used to invalidate the
     // whole team, dropping the SAVED atlas (its finished 2048 too) only to repaint it on the way back.
@@ -693,16 +695,17 @@ const CarDraw = (function () {
     const _decalPrefixCache = new Map();
     function decalKeyEntry(team) {
       const c = _decalPrefixCache.get(kid(team)), tag = team.peerTag && !team.classPaint ? "" : draftTag(team);
-      if (c && c.rev === G.store.rev && c.tag === tag) return c;
+      const car = Career.inCareer() && Career.data();
+      if (c && c.rev === G.store.rev && c.tag === tag && c.car === car) return c;
       const val = team.id + ":" + (tag || livTag(team)) + ":";
-      const e = { val, tag, rev: G.store.rev, full: new Map(), fullP: new Map() };
+      const e = { val, tag, car, rev: G.store.rev, full: new Map(), fullP: new Map() };
       _decalPrefixCache.set(kid(team), e);
       return e;
     }
     function decalKeyFor(team, num, isPlayer) {
       const e = decalKeyEntry(team), m = isPlayer ? e.fullP : e.full;
       let k = m.get(num);
-      if (k === undefined) { k = e.val + (num == null ? "_" : num) + (isPlayer ? ":P" : ""); m.set(num, k); }
+      if (k === undefined) { k = e.val + (num == null ? "_" : num) + ":" + LiveryTex.driverCode?.(team.id, num) + (isPlayer ? ":P" : ""); m.set(num, k); }
       return k;
     }
     // TLX exposes the three.Texture on the createTexture handle. Raise its
