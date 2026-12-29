@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
+import { boot as bootMirror } from "../helpers/mirror-pass-rig.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
@@ -75,7 +76,7 @@ test("gpu-test-run fillSlope: frame p50 against scale squared; flat when the fra
 });
 
 const CAPTURE_SRC = readFileSync(join(ROOT, "js/perf/bench-capture.js"), "utf8");
-function lifecycle({ supported = true, initiallyOn = false, queryThrows = false, start = () => true, boost = null, gpuDevice = null } = {}) {
+function lifecycle({ supported = true, initiallyOn = false, queryThrows = false, start = () => true, boost = null, gpuDevice = null, mirror = null } = {}) {
   let now = 1000, next = 0, live = false, timerOn = initiallyOn;
   const callbacks = new Map(), writes = [], store = new Map();
   let samples = 0, sampleAt = -1, gpuMs = 4;
@@ -95,6 +96,7 @@ function lifecycle({ supported = true, initiallyOn = false, queryThrows = false,
       start: () => { live = true; return start(); }, stop: () => { live = false; },
       ...(boost ? { boost } : {}),
     },
+    ...(mirror ? { MirrorPass: { instance: () => mirror } } : {}),
     ...(gpuDevice ? { GPUDevice: gpuDevice } : {}),
     requestAnimationFrame: (fn) => { callbacks.set(++next, fn); return next; },
     cancelAnimationFrame: (id) => callbacks.delete(id),
@@ -116,6 +118,56 @@ function lifecycle({ supported = true, initiallyOn = false, queryThrows = false,
   return { G, B, gfx, frame, complete, writes, timerOn: () => timerOn,
     sample(n, age = 0, ms = 4) { samples = n; sampleAt = now - age; gpuMs = ms; } };
 }
+
+// GPU TEST over the real MirrorPass: 20 ms frames, 15 ms with the mirror off.
+async function mirrorRun(rig, { onPhase = () => {}, atFrame = () => {} } = {}) {
+  const m = bootMirror({ mobile: true, ...rig }), h = lifecycle({ mirror: m.mp });
+  let result;
+  assert.equal(await h.G.start({ onDone: (r) => { result = r; } }), true);
+  h.frame();
+  for (const ph of h.G.PHASES) {
+    const ms = ph.id === "mirrorOff" ? 15 : 20;
+    onPhase(ph, m);
+    m.render(); h.frame(h.G.SETTLE_MS);
+    for (let i = 0; i < 6; i++) { atFrame(ph, i, m); m.render(); h.frame(ms); }
+    m.render(); h.frame(h.G.MEASURE_MS - 6 * ms);
+  }
+  assert.equal(result.reason, "complete");
+  assert.equal(m.mp.mode(), rig.mode, "the player's mirror mode is restored");
+  const drew = Object.fromEntries(result.phases.map((p) => [p.id, p.mirrorDrew]));
+  return { ms: result.mirrorMs, drew };
+}
+
+test("GPU TEST: a mirror saved OFF has no mirror cost, whatever the two medians say (#15256)", async () => {
+  const r = await mirrorRun({ mode: "off", cam: "helmet" });
+  assert.equal(r.ms, null);
+  assert.equal(r.drew.default, false);
+});
+
+test("GPU TEST: a mirror the default phase drew, ON or AUTO, costs default less mirror-off", async () => {
+  // Tier 4 is the held-image rung: the mirror is up on frames that do not redraw it.
+  for (const rig of [{ mode: "on", cam: "chase" }, { mode: "auto", cam: "helmet" }, { mode: "auto", cam: "helmet", tier: 4 }]) {
+    const r = await mirrorRun(rig);
+    assert.equal(r.ms, 5, JSON.stringify(rig));
+    assert.deepEqual([r.drew.default, r.drew.mirrorOff], [true, false]);
+  }
+});
+
+test("GPU TEST: an AUTO mirror that did not draw has no mirror cost", async () => {
+  const r = await mirrorRun({ mode: "auto", cam: "chase" });
+  assert.equal(r.ms, null);
+  assert.equal(r.drew.default, false);
+});
+
+test("GPU TEST: a mirror up for part of the window, never redrawn, or still up in the off phase has no cost", async () => {
+  const rig = { mode: "auto", cam: "helmet" };
+  const partly = await mirrorRun(rig, { atFrame: (ph, i, m) => { if (ph.id === "default" && i < 2) m.mp.setMode(i ? "auto" : "off"); } });
+  assert.deepEqual([partly.ms, partly.drew.default], [null, null]);
+  const stale = await mirrorRun(rig, { atFrame: (ph, i, m) => { if (ph.id === "default") m.gfx.mirrorBegin = () => false; } });
+  assert.deepEqual([stale.ms, stale.drew.default], [null, null]);
+  const stuck = await mirrorRun(rig, { onPhase: (ph, m) => { if (ph.id === "mirrorOff") m.mp.setMode("on"); } });
+  assert.deepEqual([stuck.ms, stuck.drew.mirrorOff], [null, true]);
+});
 
 for (const initiallyOn of [false, true]) {
   test(`GPU TEST completion restores an enclosing BenchCapture timer (initially on=${initiallyOn})`, async () => {

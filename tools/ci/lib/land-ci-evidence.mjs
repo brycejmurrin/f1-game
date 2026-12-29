@@ -150,7 +150,7 @@ function timeoutCancelMin(job, table) {
 
 /** Runner set-up steps (jobs API step names, by prefix): a job killed while only these had not passed never reached
  *  its own work (#13780: run 50391251735, `ci-freeze` cancelled at 3 min inside `Run actions/checkout@…`). */
-export const INFRA_STEP_PREFIXES = Object.freeze(["Set up job", "Run actions/checkout@", "Run actions/setup-node@"]);
+export const INFRA_STEP_PREFIXES = Object.freeze(["Set up job", "Run actions/checkout@", "Retry the checkout", "Run actions/setup-node@"]);
 const STEP_PASSED = new Set(["success", "skipped"]);
 
 /** A timeout cancel whose steps (jobs API rows; a check-run has none) show that only runner set-up steps failed to
