@@ -68,6 +68,7 @@ const SettingDeps = (function () {
      sits inside a one-line label. */
   const layer = (slider, toggle, name) => ({ key: "layer-" + toggle, ids: [slider], parent: toggle, reason: name + " layer is off" });
   const touchDriving = () => typeof Input === "undefined" ? null : Input.touchDrivingControls?.() ?? null;
+  const phoneTilt = () => typeof Input !== "undefined" && !!Input.phoneTiltAvailable?.();
   const padAvailable = () => typeof Input === "undefined" ? null : Input.physicalPadAvailable?.() ?? null;
   const motionAllowed = () => (typeof TitleFx !== "undefined" && TitleFx.mode ? TitleFx.mode() !== "reduce" : null);
   const RULES = Object.freeze([
@@ -77,16 +78,14 @@ const SettingDeps = (function () {
     // Radio voices play through the master bus (radio-voice.js).
     { key: "sound-radio", ids: ["as-spot", "as-focus", "as-rpack", "as-rpreset"], parent: "soundbtn", reason: "SOUND is muted" },
     // Desktop hides STEER; grey tilt/touch sliders with a reason that does not name it.
+    // Paired phone tilt lifts tilt rows (#15421).
     { key: "steer-tilt-desktop", ids: ["pm-tiltsimple", "pm-smooth", "pm-tiltcurve"],
-      when: () => (touchDriving() === false ? false : null), reason: "Phone or tablet only" },
+      when: () => phoneTilt() || touchDriving(), reason: "Phone or tablet only" },
     { key: "steer-tilt", ids: ["pm-tiltsimple", "pm-smooth", "pm-tiltcurve"],
-      when: (s) => {
-        if (touchDriving() === false) return null;
-        return (typeof Input !== "undefined" && Input.phoneTiltAvailable?.()) || s.is("pm-steer", "tilt");
-      },
+      when: (s) => phoneTilt() || (touchDriving() === false ? null : s.is("pm-steer", "tilt")),
       reason: "Requires TILT steering" },
     { key: "steer-touch-desktop", ids: ["pm-touchrange", "pm-dragsmooth", "pm-touchcurve"],
-      when: () => (touchDriving() === false ? false : null), reason: "Phone or tablet only" },
+      when: touchDriving, reason: "Phone or tablet only" },
     { key: "steer-touch", ids: ["pm-touchrange", "pm-dragsmooth", "pm-touchcurve"],
       when: (s) => (touchDriving() === false ? null : s.is("pm-steer", "touch")), reason: "TOUCH steering only" },
     { key: "steer-touch-speed-desktop", ids: ["pm-touchdragspeed", "pm-touch-steering-guide"], runtime: true,
