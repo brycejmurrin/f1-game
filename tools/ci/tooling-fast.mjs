@@ -57,13 +57,13 @@
  * −599 s CI CPU per floor run once removed). `--changed` still selects them from
  * that pool when the diff's pins point at them, so the edit loop keeps them.
  */
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { gitTry } from "../lib/git-run.mjs";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 
 const require = createRequire(import.meta.url);
@@ -300,10 +300,65 @@ const LOCAL_PREFLIGHT_FILES = [
   "tests/unit/test-helper-ratchets.test.mjs",
 ];
 
+/* GROWTH THE COMMIT HOOK BOOKS IS NOT A RED FLOOR (#15300, retro #15290 R4). The hook runs `ratchets.mjs --auto-raise`
+ * BEFORE the guards, so growth inside its budget is booked by the time these tests run there; the floor ran them on the
+ * unbooked tree (16 of 38 red floors). Only the tests named here can be forgiven, each only when it is the file's sole
+ * failure and the hook's own dry run accepts the whole tree. The floor books nothing. File -> { test name: metric it
+ * judges, "*" = every one }. */
+export const HOOK_GROWTH_TESTS = Object.freeze({
+  "tests/unit/ratchets.test.mjs": { "every ratcheted metric is at or under its ceiling": "*" },
+  "tests/unit/assert-match-ratchet.test.mjs": { "pin-shaped asserts under tests/unit never grow (convert source pins to behaviour)": "assertPins" },
+  "tests/unit/boot-load-budget.test.mjs": { "the eager shell stays inside its script budget (count and code bytes)": "eagerCodeBytes" },
+});
+
+/** The hook's bare `--auto-raise` budget, read from ratchets.mjs so the two cannot drift; null = unreadable. */
+export function hookAbsorb(root = ROOT) {
+  try { return Number(/auto\.includes\("="\) \? raiseArg\(auto\) : (\d+)/.exec(fs.readFileSync(path.join(root, "tools/check/ratchets.mjs"), "utf8"))[1]); }
+  catch { return null; }
+}
+
+const HOOK_GROWTH_SCRIPT = `
+const m = await import(process.argv[1]);
+const r = await m.autoRaise({ maxRaise: Number(process.argv[2]), dryRun: true });
+const rows = r.ok && r.raised.length ? m.verdict(await m.relativize(await m.measure())).over : [];
+console.log("HOOK-GROWTH " + JSON.stringify({ ok: r.ok && rows.length > 0, raise: rows.map((x) => ({ metric: x.metric, line: m.overLine(x) })) }));
+`;
+
+/** What the commit hook would do with this tree's growth: `{ ok, raise: [{ metric, line }] }`; ok = it would book all of
+ *  it. A dry run, so nothing tracked is written; its own process, because ratchets.mjs patches fs while it measures.
+ *  Any error is ok: false (the floor stays red). */
+export function hookGrowth({ root = ROOT, env = process.env, timeoutMs = 240_000 } = {}) {
+  const absorb = hookAbsorb(root);
+  if (absorb === null) return Promise.resolve({ ok: false, raise: [] });
+  const args = ["--input-type=module", "-e", HOOK_GROWTH_SCRIPT, pathToFileURL(path.join(root, "tools/check/ratchets.mjs")).href, String(absorb)];
+  return new Promise((resolve) => {
+    execFile(process.execPath, args, { cwd: root, env, encoding: "utf8", timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+      try { resolve(err ? { ok: false, raise: [] } : JSON.parse(/^HOOK-GROWTH (.*)$/m.exec(stdout)[1])); }
+      catch { resolve({ ok: false, raise: [] }); }
+    });
+  });
+}
+
+/** The runner options only a local `--changed` floor takes. CI and --shard runs (`local` false) get none of them. Pure. */
+export function localFloorOptions(changedMeta, { local, mutation, topUp = [], guardRoster = [], seedRoster = guardRoster, files = null } = {}) {
+  const floor = Boolean(changedMeta) && local && !mutation;
+  return {
+    // The quick guards run first whenever they are selected, widened or not (#15300, retro #15290 R6).
+    preflightFiles: changedMeta && local ? LOCAL_PREFLIGHT_FILES : undefined,
+    // A local whole-floor run (widened --changed, or no selection at all) runs the guards tier first and stops on its red;
+    // so does a local --changed run that topped the roster up (guards seed).
+    guardsFirst: (changedMeta ? changedMeta.widened || topUp.length : !files) && local && !mutation ? guardRoster : undefined,
+    guardsSeed: floor,
+    guardsSeedRoster: floor ? seedRoster : undefined,
+    hookGrowth: floor ? { tests: HOOK_GROWTH_TESTS } : undefined,
+  };
+}
+
 /**
  * Run the structural suites one file at a time.
  * @param {string[]} [files]
- * @param {{ logPath?: string, preflightFiles?: string[], isolatedFiles?: string[], workflowAnnotations?: boolean, progress?: Function }} [opts]
+ * @param {{ logPath?: string, preflightFiles?: string[], isolatedFiles?: string[], workflowAnnotations?: boolean, progress?: Function,
+ *   hookGrowth?: { root?: string, tests: Record<string, Record<string, string>> } }} [opts]
  * @returns {{ ok: boolean, passed: number, failed: number, results: object[], notStarted: number }}
  */
 export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {}) {
@@ -410,6 +465,21 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   const onSig = { SIGINT: () => reap("SIGINT"), SIGTERM: () => reap("SIGTERM") };
   for (const [s, fn] of Object.entries(onSig)) process.on(s, fn);
 
+  // #15300: is this red only growth the commit hook would book? One dry run per floor, and only after such a red.
+  let growth = null;
+  let growthAccepted = 0;
+  const raisesNamed = new Set();
+  const growthOnly = async (file, text) => {
+    const tests = opts.hookGrowth?.tests?.[file];
+    if (!tests) return null;
+    const names = [...text.matchAll(/^not ok \d+ - (.*)$/gm)].map((m) => m[1].trim());
+    if (!names.length || !names.every((n) => Object.hasOwn(tests, n))) return null;
+    const s = tapSummary(text);
+    if (s.fail !== names.length || s.cancelled !== 0 || s.pass + s.fail + s.skipped + s.todo !== s.tests) return null;
+    const g = await (growth ??= hookGrowth({ root: opts.hookGrowth.root, env: childEnv }));
+    return g.ok && names.every((n) => tests[n] === "*" || g.raise.some((r) => r.metric === tests[n])) ? g.raise.map((r) => r.line) : null;
+  };
+
   // One file, start to verdict. spawnSync CANNOT be pooled — it blocks the only
   // thread, so N of them still run strictly one after another; the first draft of
   // this did exactly that and was serial with extra ceremony. Async spawn, awaited.
@@ -445,23 +515,34 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { err += d; });
     child.on("error", (e) => { err += String(e && e.message || e); });
-    child.on("close", (status, signal) => {
+    child.on("close", async (status, signal) => {
     clearTimeout(timer);
     const r = { status, stdout: out, stderr: err };
     if (signal && !timedOut && !reaping && !foreignSignal) foreignSignal = signal;
     const dur = Date.now() - t0;
     const cleanExit = r.status === 0 && !timedOut;
     const empty = cleanExit ? emptyRunReason((r.stdout || "") + (r.stderr || ""), rel) : null;
-    const ok = cleanExit && !empty;
-    if (ok && guardFiles.has(rel) && eligibleGuardPass(rel, r.stdout)) fullPasses.push(rel);
-    if (ok && seedRoster.has(rel) && eligibleGuardPass(rel, r.stdout)) seedPasses.push(rel);
+    // Still in `active`/`live` while the dry run judges it; an accepted file is never a full pass, so it seeds no cache.
+    const accepted = r.status === 1 && !timedOut && !signal ? await growthOnly(rel, out.replace(/\r/g, "")) : null;
+    const ok = (cleanExit && !empty) || accepted !== null;
+    if (accepted) growthAccepted++;
+    // The line-count half passes in ratchets.test.mjs itself (#11895 m2), which names each raise as a diagnostic.
+    const raises = accepted || (ok && opts.hookGrowth?.tests?.[rel]
+      ? [...out.matchAll(/^\s*# absorbed at commit: (.*?)\r?$/gm)].map((m) => m[1]) : []);
+    if (ok && !accepted && guardFiles.has(rel) && eligibleGuardPass(rel, r.stdout)) fullPasses.push(rel);
+    if (ok && !accepted && seedRoster.has(rel) && eligibleGuardPass(rel, r.stdout)) seedPasses.push(rel);
     if (ok) passed++; else failed++;
     const verdict = ok ? "PASS" : "FAIL";
     live.delete(child);
     active.delete(n);
     emit(`${verdict}  ${n}/${files.length} ${rel} duration=${fmtDur(dur)} exit=${r.status ?? signal}` +
       `${timedOut ? ` reason=timeout (no exit within ${fmtDur(fileTimeoutMs)}; process group killed)` : ""}` +
-      `${empty ? ` reason=empty-run (${empty})` : ""} ${loadavgLine()}`);
+      `${empty ? ` reason=empty-run (${empty})` : ""}${accepted ? " accepted=hook-growth" : ""} ${loadavgLine()}`);
+    for (const l of raises) {
+      if (raisesNamed.has(l)) continue;   // two guards can judge one metric
+      raisesNamed.add(l);
+      emit(`hook-growth: the commit hook would raise ${l}; nothing written here`);
+    }
     if (!ok) {
       const text = ((r.stdout || "") + (r.stderr || "")).replace(/\r/g, "");
       const notoks = text.split("\n").filter((L) => /^not ok /.test(L));
@@ -548,7 +629,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   // verdict is about neither tree.
   const endSource = opts.verification ? verificationIdentity(ROOT) : null;
   const endTree = endSource?.tree || (fullSuite && startTree ? workTreeId(ROOT) : null);
-  const stampTree = ok && fullSuite && startTree && startTree === endTree ? startTree : null;
+  const stampTree = ok && !growthAccepted && fullSuite && startTree && startTree === endTree ? startTree : null;
   if (stampTree) emit(`= tree ${stampTree} head ${startHead}`);
   // Seed the pre-commit guards cache for the tree this run just proved (retro 2026-12-08 r2 row 7).
   const seedTree = opts.guardsSeed ? guardsSeedTree({ ok, startTree: source?.tree, endTree: endSource?.tree,
@@ -985,7 +1066,7 @@ export function startBg(argv, { branch, logDir = LOGDIR, spawnChild = spawn } = 
 export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", livePid = null, progress = null, { repeat = false } = {}) {
   if (text == null) return { code: 2, lines: [`[tooling-fast] --last: no floor log at ${log}; start one with: node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg`] };
   const all = String(text).split("\n");
-  const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|routed |coupled: |guards-seed: |FAIL |guards-first: \d+ red|merge in progress|  \| |failing files:|log:|source receipt:|gen:check FAILED|= run )/.test(l)
+  const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|routed |coupled: |guards-seed: |hook-growth: |FAIL |guards-first: \d+ red|merge in progress|  \| |failing files:|log:|source receipt:|gen:check FAILED|= run )/.test(l)
     || /^(WIDENED:|= tooling-fast |= bg exit )/.test(l));
   const closing = all.find((l) => /^= tooling-fast (passed|failed|killed by signal)/.test(l));
   // Any trailer without a closing line ended before a verdict (a kill, a crash, or a mode that prints none): not green.
@@ -1391,13 +1472,7 @@ if (isMain) {
     verification: !parsed.mutation,
     progress,
     workflowAnnotations: true,
-    preflightFiles: changedMeta?.widened && !parsed.shard && !process.env.CI && !process.env.GITHUB_ACTIONS
-      ? LOCAL_PREFLIGHT_FILES : undefined,
-    // A local whole-floor run (widened --changed, or no selection at all) runs the guards tier first and stops on its red;
-    // so does a local --changed run that topped the roster up (guards seed, above).
-    guardsFirst: (changedMeta ? changedMeta.widened || topUp.length : !parsed.files) && local && !parsed.mutation ? guardRoster : undefined,
-    guardsSeed: Boolean(changedMeta) && local && !parsed.mutation,
-    guardsSeedRoster: changedMeta && local && !parsed.mutation ? seedRoster : undefined,
+    ...localFloorOptions(changedMeta, { local, mutation: parsed.mutation, topUp, guardRoster, seedRoster, files: parsed.files }),
     jobs: parsed.jobs,
     bail: parsed.bail,
     quiet: parsed.quiet,
