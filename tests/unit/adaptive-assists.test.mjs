@@ -12,6 +12,7 @@ import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import path from "node:path";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const require = createRequire(import.meta.url);
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -33,7 +34,7 @@ function loadAssist(opts = {}) {
   const applied = [];
   const G = {
     store,
-    player: opts.player || { isPlayer: true, lap: 1, kCur: 0, slipDeg: 0, offroad: false, offT: 0, offCut: false, wrongWay: false, rescueT: 0 },
+    player: opts.player || { isPlayer: true, lap: 1, kCur: 0, speed: 50, vLat: 0, offroad: false, offT: 0, offCut: false, wrongWay: false, rescueT: 0 },
     paused: false,
     state: "race",
     daily: { current: () => opts.daily || null },
@@ -49,6 +50,14 @@ function loadAssist(opts = {}) {
   const aa = ctx.AdaptiveAssists;
   aa.create(G);
   return { aa, G, store, announced, applied };
+}
+
+const near = (got, want) => assert.ok(Math.abs(got - want) < 1e-9, `${got} is not ${want}`);
+
+/** Put the live car at a forward / sideways speed (m/s) and run one tick. */
+function slide(h, speed, vLat) {
+  h.G.player.speed = speed; h.G.player.vLat = vLat;
+  h.aa.tick();
 }
 
 function cleanLap(h) {
@@ -75,11 +84,16 @@ function bootTuning(opts = {}) {
     };
     return el;
   };
+  // A row the module injects as markup: its ids become findable, as in the DOM.
+  const injected = () => Object.defineProperty(mk(), "innerHTML", {
+    set(html) { for (const [, id] of html.matchAll(/\bid="([^"]+)"/g)) els[id] ||= mk(); },
+  });
   const $ = (id) => {
     if ((id === "pm-assists" || id === "pm-gripsteer" || id === "pm-wheelmodel") && !els[id]) return null;
     return (els[id] ||= mk());
   };
   $("pm-helplevel-jump").parentNode = { after() {} };
+  $("pm-help").closest = () => ({ querySelector: () => null, appendChild: noop });   // hosts the injected GRIP STEER row
   const wires = {};
   const store = {
     get: (k, d) => (Object.prototype.hasOwnProperty.call(disk, k) ? disk[k] : d),
@@ -97,13 +111,17 @@ function bootTuning(opts = {}) {
     },
     Dom: { paintFold: noop },
     GameAudio: { uiSelect: noop },
-    document: { createElement: () => mk() },
+    document: { createElement: () => injected() },
   };
   sb.window = {
     matchMedia: () => ({ matches: !!opts.coarse }),
     addEventListener: noop,
   };
   const ctx = vm.createContext(sb);
+  if (opts.gripSteer) {
+    sb.PhysicsConsts = PhysicsConsts;
+    for (const f of ["js/core/mat4.js", "js/physics/grip-steer.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  }
   vm.runInContext(read("js/input/steer-tuning.js"), ctx, { filename: absSrc("js/input/steer-tuning.js") });
   const G = {
     $, store, soundOn: false,
@@ -111,7 +129,9 @@ function bootTuning(opts = {}) {
     player: null, PACE: 1,
   };
   const steer = vm.runInContext("SteerTuning", ctx).create(G);
-  return { disk, store, wires, G, applySteerTuning: () => steer.applySteerTuning() };
+  const gripSteer = opts.gripSteer ? vm.runInContext("GripSteer", ctx) : null;
+  const drag = (id, value) => els[id].oninput({ target: { value: String(value) } });
+  return { disk, store, wires, G, gripSteer, drag, applySteerTuning: () => steer.applySteerTuning() };
 }
 
 test("#13580: three clean laps step driving help down one level and toast", () => {
@@ -129,12 +149,89 @@ test("#13580: two incidents in a lap step driving help up one level", () => {
   h.G.player.offroad = true; h.G.player.offT = 0.6;
   h.aa.tick();
   assert.equal(h.store.get("drivingHelp"), 1, "one incident does not step up");
-  h.G.player.offroad = false; h.G.player.offT = 0; h.G.player.offCut = false; h.G.player.slipDeg = 0;
+  h.G.player.offroad = false; h.G.player.offT = 0; h.G.player.offCut = false;
   h.aa.tick();
-  h.G.player.slipDeg = 70;
-  h.aa.tick();
+  slide(h, 10, 27);   // 69.7 degrees
   assert.equal(h.store.get("drivingHelp"), 5, "second incident steps OFF -> MEDIUM");
   assert.equal(h.announced.at(-1), "Driving help: MEDIUM");
+});
+
+test("#15224: two separate spins on the road step driving help up once", () => {
+  const h = loadAssist({ store: { assistsAdaptive: true, drivingHelp: 1 } });
+  slide(h, 10, -27);
+  assert.equal(h.aa._state().lapIncidents, 1, "a slide past 60 degrees is an incident, either way round");
+  slide(h, 50, 1);
+  assert.equal(h.aa._state().incidentOpen, false, "gripping again closes it");
+  assert.equal(h.store.get("drivingHelp"), 1, "one spin does not step up");
+  slide(h, 10, 27);
+  assert.equal(h.store.get("drivingHelp"), 5, "the second spin steps LOW -> MEDIUM");
+  assert.equal(h.announced.length, 1, "one step, one toast");
+});
+
+test("#15224: an incident stays open while the car still slides past 30 degrees", () => {
+  const h = loadAssist({ store: { assistsAdaptive: true, drivingHelp: 1 } });
+  h.G.player.offroad = true; h.G.player.offT = 0.6;
+  slide(h, 20, 15);
+  h.G.player.offroad = false; h.G.player.offT = 0;
+  slide(h, 20, 15);   // 36.9 degrees, back on the road
+  assert.equal(h.aa._state().incidentOpen, true);
+  slide(h, 10, 27);   // the same moment turning into a spin is not a second incident
+  assert.equal(h.aa._state().lapIncidents, 1);
+  slide(h, 2, 3);     // 56 degrees at walking pace: still sliding
+  assert.equal(h.aa._state().incidentOpen, true);
+  slide(h, 20, 5);    // 14 degrees
+  assert.equal(h.aa._state().incidentOpen, false);
+  assert.equal(h.store.get("drivingHelp"), 1);
+});
+
+test("#15224: one spin that stops or travels backwards counts once", () => {
+  const h = loadAssist({ store: { assistsAdaptive: true, drivingHelp: 1 } });
+  slide(h, 10, 27);
+  slide(h, -30, 0.3);   // backwards mid-rotation
+  slide(h, -10, 25);
+  slide(h, 0, 0);       // stopped
+  h.G.player.rescueT = 1 / 60;   // pulling away from rest ticks the rescue timer
+  slide(h, 0, 0);
+  h.G.player.rescueT = 0;
+  assert.equal(h.aa._state().lapIncidents, 1);
+  assert.equal(h.store.get("drivingHelp"), 1);
+  slide(h, 20, 0);
+  assert.equal(h.aa._state().incidentOpen, false, "rolling forward again closes it");
+});
+
+test("#15224: a sideways nudge at walking pace or in reverse is not an incident", () => {
+  const h = loadAssist({ store: { assistsAdaptive: true, drivingHelp: 1 } });
+  for (const [speed, vLat] of [[0, 2], [1.4, 3], [0.5, -3], [-6, 2]]) {
+    slide(h, speed, vLat);
+    assert.equal(h.aa._state().lapIncidents, 0, `speed ${speed}, vLat ${vLat}`);
+    slide(h, 0, 0);
+  }
+});
+
+test("#15224: CAR WEIGHT defaults heavy on a coarse pointer and standard elsewhere", () => {
+  const phone = bootTuning({ coarse: true });
+  assert.equal(phone.store.getStored("carWeight"), undefined, "nothing saved");
+  near(phone.G.YAW_INERTIA, 1.0); near(phone.G.YAW_DAMP, 1.4);
+  const desk = bootTuning();
+  near(desk.G.YAW_INERTIA, 0.58); near(desk.G.YAW_DAMP, 1.0);
+});
+
+test("#15224: dragging CAR WEIGHT moves yaw inertia and damping together and saves", () => {
+  const b = bootTuning();
+  b.drag("pm-weight", 10);
+  near(b.G.YAW_INERTIA, 1.0); near(b.G.YAW_DAMP, 1.4);
+  assert.equal(b.disk.carWeight, 10);
+  b.drag("pm-weight", 1);
+  near(b.G.YAW_INERTIA, 0.50); near(b.G.YAW_DAMP, 0.90);
+  assert.equal(b.disk.carWeight, 1);
+});
+
+test("#15224: dragging GRIP STEER reaches the real GripSteer level", () => {
+  const b = bootTuning({ gripSteer: true });
+  assert.equal(b.gripSteer.level(), 1, "ships OFF");
+  b.drag("pm-gripsteer", 7);
+  assert.equal(b.gripSteer.level(), 7);
+  assert.equal(b.disk.gripSteer, 7);
 });
 
 test("#13580: a pending step holds while the car is mid-corner", () => {
