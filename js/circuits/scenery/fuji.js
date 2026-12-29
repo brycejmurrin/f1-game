@@ -157,7 +157,7 @@
       forestEdge(0.968, 0.999, -1, 196,
         { hMin: 14, hMax: 26, col: SUGI_D, col2: SUGI_B, pineFrac: 0.94, density: 0.16 });
       sponsorHoarding(0.965, 0.235, -1, 13.5, { h: 1.25, step: 9 });
-      sponsorHoarding(0.975, 0.230, 1, 8.0, { h: 1.15, step: 9 });
+      sponsorHoarding(0.975, 0.230, 1, 10.1, { h: 1.15, step: 9 });
 
       // 3. START GANTRY AND THE BIG SCREENS OVER THE STRAIGHT  [0.060 -1 26]
       gantry(0.004, 7.6, STEEL);

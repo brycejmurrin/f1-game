@@ -186,7 +186,7 @@
       }
       broadcastCompound(K(RACE(235)), -1, 70, { vans: 3, dishes: 2, mastH: 9 });
       // Spectator side of the pit straight (outside, +1), opposite the pits.
-      sponsorHoarding(RACE(-220), RACE(220), 1, 7, { h: 2.4, step: 12,
+      sponsorHoarding(RACE(-220), RACE(220), 1, 10.1, { h: 2.4, step: 12,
         palette: [[0.94, 0.72, 0.14], [0.16, 0.44, 0.26], [0.86, 0.22, 0.16], [0.20, 0.20, 0.22]] });
 
       const CROWD = [[0.86, 0.84, 0.80], [0.20, 0.24, 0.34], [0.72, 0.24, 0.20],
@@ -359,7 +359,7 @@
       // The rail stops at the pit-exit line (+110 m): past it the exit road blends
       // back across its 4 m and a rail there stood 0.5 m proud of the ground (scenery-seats).
       guardrail(RACE(-270), RACE(110), -1, 4.0, [0.85, 0.85, 0.88]);
-      fence(RACE(-224), RACE(270), 1, 9, 4, [0.74, 0.76, 0.80]);
+      fence(RACE(-224), RACE(270), 1, 10.3, 4, [0.74, 0.76, 0.80]);
       for (const s of [0.85, 0.68, 0.56, 0.38, 0.26, 0.10]) {
         marshalPost(K(s), hash(K(s)) < 0.5 ? -1 : 1, 9);
       }

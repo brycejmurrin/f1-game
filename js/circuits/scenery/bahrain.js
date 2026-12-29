@@ -530,7 +530,7 @@
       yield;
       tyreWall(0.045, 0.085, 1, 4, TYRE_CAP);
       yield;
-      fence(0.03, 0.09, -1, 7, 3.2, [0.70, 0.72, 0.76]);
+      fence(0.03, 0.09, -1, 10.3, 3.2, [0.70, 0.72, 0.76]);
       marshalPost(K(0.06), 1, 22);
 
       // University stands sit on the DRS straight just before T4 (bahrain.gp
@@ -632,7 +632,7 @@
       tyreWall(wrap01(T4F - 0.004), wrap01(T4F + 0.003), -1, 4, TYRE_CAP);
       gravelBed(wrap01(T4F + 0.003), wrap01(T4F + 0.016), -1, 3, 12);
       tyreWall(wrap01(T4F + 0.003), wrap01(T4F + 0.016), -1, 16, TYRE_CAP);
-      fence(wrap01(T4F - 0.010), wrap01(T4F + 0.002), -1, 6, 3.2, [0.70, 0.72, 0.76]);
+      fence(wrap01(T4F - 0.010), wrap01(T4F + 0.002), -1, 6.3, 3.2, [0.70, 0.72, 0.76]);
       fence(wrap01(T4F + 0.003), wrap01(T4F + 0.030), -1, 18, 3.2, [0.70, 0.72, 0.76]);
       billboard(K(T4F - 0.012), 1, 11, 12, 4, [0.85, 0.12, 0.12]);
       billboard(K(T4F + 0.020), 1, 11, 12, 4, [0.90, 0.55, 0.05]);
@@ -655,7 +655,7 @@
       lightBank(K(0.35), -1, 22);
       grandstandEx(0.37,  1, 26, 48, STAND_CREAM, SEAT_BLUE, { roof: "cantilever", pylons: true });
       grandstandEx(0.39, -1, 26, 38, null, null, { livery: "alu", endWalls: true });
-      fence(0.34, 0.41, 1, 6, 3.0, [0.70, 0.72, 0.76]);
+      fence(0.34, 0.41, 1, 10.3, 3.0, [0.70, 0.72, 0.76]);
       billboard(K(0.36), -1, 12, 12, 4, [0.10, 0.30, 0.70]);
 
       grandstandEx(0.42,  1, 22, 64, STAND_CREAM, SEAT_BLUE,
@@ -663,7 +663,7 @@
       grandstandEx(0.40,  1, 24, 48, null, null, { livery: "sandstone", roof: "flat" });
       grandstandEx(0.44,  1, 24, 56, null, null, { livery: "alu", roof: "cantilever", endWalls: true });
       tyreWall(0.405, 0.44, 1, 4, TYRE_CAP);
-      fence(0.40, 0.46, -1, 7, 3.2, [0.70, 0.72, 0.76]);
+      fence(0.40, 0.46, -1, 10.3, 3.2, [0.70, 0.72, 0.76]);
       billboard(K(0.43), 1, 11, 12, 4, [0.05, 0.45, 0.75]);
       marshalPost(K(0.43), -1, 26);
       cameraTower(K(0.415), -1, 44, { h: 22 });
@@ -745,7 +745,7 @@
       accessBox(K(0.65), -1, 32, 7, 4, 10);
 
       tyreWall(0.585, 0.62, 1, 4, TYRE_CAP);
-      fence(0.58, 0.67, 1, 6, 3.2, [0.70, 0.72, 0.76]);
+      fence(0.58, 0.67, 1, 10.3, 3.2, [0.70, 0.72, 0.76]);
       grandstandEx(0.63,  1, 24, 50, STAND_CREAM, [0.16, 0.24, 0.42], { pylons: true, endWalls: true });
       billboard(K(0.60), -1, 12, 12, 4, [0.90, 0.55, 0.05]);
       billboard(K(0.64),  1, 11, 12, 4, [0.85, 0.12, 0.12]);
@@ -856,9 +856,11 @@
         floodMastRing(110, { dist: 44, h: 39, cool: true, pool: false });
       }
 
-      fence(0.10, 0.16,  1, 7, 3.0, [0.70, 0.72, 0.76]);
+      // 9.1 for four panels: at 10.3 the bank there swallows the fence's low rail.
+      for (const [s0, s1, gap] of [[0.10, 0.1165, 10.3], [0.1173, 0.1196, 9.1], [0.1204, 0.16, 10.3]])
+        fence(s0, s1, 1, gap, 3.0, [0.70, 0.72, 0.76]);
       yield;
-      fence(0.66, 0.72, -1, 7, 3.0, [0.70, 0.72, 0.76]);
+      fence(0.66, 0.72, -1, 10.3, 3.0, [0.70, 0.72, 0.76]);
 
       // Dried ochre scrub + sand rocks only — green palms/oases culled for sand-island read.
       for (let k = 0; k < n; k += Math.max(1, Math.round(n / 55))) {

@@ -594,10 +594,10 @@
       groundPatch(K(0.4157 + mFrac(30)), 1, 1.2, [10, 0.16, 40], [0.58, 0.52, 0.42],
                   { id: "cota-t11-resin-gravel", samples: 4 });
 
-      fence(0.00, 0.06,  1, 5, 3.4, [0.62, 0.64, 0.68]);   // main straight, R
-      fence(0.94, 1.00,  1, 5, 3.4, [0.62, 0.64, 0.68]);   // run from the last apex to the line, R
-      fence(0.46, 0.62, -1, 6, 3.4, [0.62, 0.64, 0.68]);   // back straight, L
-      fence(0.08, 0.14, -1, 8, 3.4, [0.62, 0.64, 0.68]);   // T1-T2 hill descent, L
+      fence(0.00, 0.06,  1, 10.3, 3.4, [0.62, 0.64, 0.68]);   // main straight, R
+      fence(0.94, 1.00,  1, 10.3, 3.4, [0.62, 0.64, 0.68]);   // run from the last apex to the line, R
+      fence(0.46, 0.62, -1, 10.3, 3.4, [0.62, 0.64, 0.68]);   // back straight, L
+      fence(0.08, 0.14, -1, 10.3, 3.4, [0.62, 0.64, 0.68]);   // T1-T2 hill descent, L
       wall(0.94, 0.06, -1, 2.2, 1.1, [0.72, 0.73, 0.76], 0.35, 0.08); // pit wall (alt: T1 slope overlaps its slabs)
 
       guardrail(0.15, 0.28,  1, 4, [0.80, 0.80, 0.82]);    // Esses, R

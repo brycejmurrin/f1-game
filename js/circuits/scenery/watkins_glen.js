@@ -244,10 +244,8 @@
       // OB compound pushed past the tech sheds so vans clear the slope.
       // Was 110: one van chassis skirt buried 0.10 m (ground-audit 2026-10-14).
       broadcastCompound(K(0.918), 1, 125, { vans: 2, dishes: 2, mastH: 9 });
-      // Was 6.5: after the closing-chord centerline fix the default panel face
-      // sat 9.5 mm off the generic crowdBank riser (gap 6.55) at the start seam.
-      // 6.0 leaves ~24 cm clear of the riser's trackward face (MIN_SEP = 3 cm).
-      sponsorHoarding(0.955, 0.045, -1, 6.0, { h: 2.2, step: 10,
+      // Just behind the driving limit, in front of the 10.3 catch fence (#15323).
+      sponsorHoarding(0.955, 0.045, -1, 10.1, { h: 2.2, step: 10,
         palette: [[0.20, 0.28, 0.54], [0.82, 0.18, 0.16], [0.92, 0.90, 0.86], [0.18, 0.36, 0.24]] });
 
       const CROWD = [[0.30, 0.32, 0.36], [0.68, 0.24, 0.20], [0.84, 0.82, 0.78],

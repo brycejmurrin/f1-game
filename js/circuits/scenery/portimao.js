@@ -663,7 +663,7 @@
         guardrail(s0, s1,  1, rightGap, [0.80, 0.81, 0.83]);
       }
       guardrail(0.94, 0.06, 1, 4.0, [0.85, 0.85, 0.88]);
-      fence(0.95, 0.07, -1, 9, 4, [0.74, 0.76, 0.80]);
+      fence(0.95, 0.07, -1, 10.3, 4, [0.74, 0.76, 0.80]);
       // DETAIL: elevation-aware marshals on the brows / cut banks. Skip sites
       // that already have a post (0.055/0.305/0.645/0.895 + sparse every) —
       // stacked posts at T5 clipped 1.27 m (addBox×addBox).
@@ -804,12 +804,12 @@
       signBoard(K(0.055), 1, 7.5, "corner", 1);
       signBoard(K(0.300), -1, 7.5, "corner", 5);
       signBoard(K(0.618), 1, 7.5, "corner", 12);  // FIA 2021 T12 approach (turns[11] 0.624)
-      sponsorHoarding(0.940, 0.060, -1, 3.4, { h: 1.15, step: 9 });
+      sponsorHoarding(0.940, 0.060, -1, 10.1, { h: 1.15, step: 9 });
       // Algarve branding strips on the main straight (+1) and T1 approach
       // (-1). T1 starts after the S/F wrap (0.060) so two along() boards
       // cannot share a plane (5.8 m² / 8.8 mm — coplanar-audit portimao).
       sponsorHoarding(0.970, 0.040, 1, 3.2, { h: 1.05, step: 10 });
-      sponsorHoarding(0.065, 0.090, -1, 3.6, { h: 1.1, step: 11 });
+      sponsorHoarding(0.065, 0.090, -1, 10.1, { h: 1.1, step: 11 });
       for (const s of [0.02, 0.08, 0.48, 0.70]) {
         billboard(K(s), hash(K(s)) < 0.5 ? -1 : 1, 11, 14, 5.0, [0.16, 0.44, 0.26]);
       }

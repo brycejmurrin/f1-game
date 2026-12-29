@@ -288,11 +288,11 @@
       });
       broadcastCompound(K(0.920), 1, 72, { vans: 3, dishes: 2, mastH: 9 });
       for (const s of [0.975, 0.005, 0.03]) billboard(K(s), -1, 8, 12, 4.5, [0.90, 0.86, 0.30]);
-      sponsorHoarding(0.965, 0.045, -1, 6.5, {
+      sponsorHoarding(0.965, 0.045, -1, 10.1, {
         h: 1.25, step: 10,
         palette: [[0.72, 0.20, 0.18], [0.86, 0.86, 0.84], [0.16, 0.30, 0.54], [0.80, 0.70, 0.16]],
       });
-      sponsorHoarding(0.105, 0.200, 1, 6.5, { h: 1.2, step: 10 });
+      sponsorHoarding(0.105, 0.200, 1, 10.1, { h: 1.2, step: 10 });
       // The three elevated camera positions the Arena is always cut between.
       cameraTower(K(0.108), -1, 9, { h: 16 });
       cameraTower(K(0.190), 1, 9, { h: 14 });

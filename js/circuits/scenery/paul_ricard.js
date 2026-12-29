@@ -590,8 +590,11 @@
       // Posted panels, not the theme's LED ribbon: this run stands along the
       // pit straight, where the pit complex rejects the apron, so a post-less
       // ribbon hung 0.15 m over bare ground (24 unsupported prims).
-      sponsorHoarding(0.935, 0.070, -1, 3.6, { h: 1.25, step: 10, style: "panel" });
-      sponsorHoarding(0.455, 0.520, 1, 3.6, { h: 1.25, step: 11 });
+      // On open run-off the board stands behind the driving limit; beside the pit wall it keeps its line.
+      sponsorHoarding(0.935, 0.9425, -1, 10.1, { h: 1.25, step: 10, style: "panel" });
+      sponsorHoarding(0.944, 0.0345, -1, 3.6, { h: 1.25, step: 10, style: "panel" });
+      sponsorHoarding(0.036, 0.070, -1, 10.1, { h: 1.25, step: 10, style: "panel" });
+      sponsorHoarding(0.455, 0.520, 1, 10.1, { h: 1.25, step: 11 });
       cameraTower(K(0.030), -1, 26, { h: 17 });
       cameraTower(K(0.713), 1, 84, { h: 20 });
       cameraTower(K(0.910), -1, 70, { h: 17 });

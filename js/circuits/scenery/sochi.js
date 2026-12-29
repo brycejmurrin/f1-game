@@ -441,7 +441,7 @@
       // The right verge rises across Turn 4.
       guardrail(0.30, 0.50,  1, 8.0, [0.80, 0.81, 0.83]);
       guardrail(0.94, 0.06, -1, 4.0, [0.85, 0.85, 0.88]);
-      fence(0.95, 0.06, 1, 9, 4, [0.74, 0.76, 0.80]);
+      fence(0.95, 0.06, 1, 10.3, 4, [0.74, 0.76, 0.80]);
       for (const s of [0.12, 0.18, 0.36, 0.46, 0.64, 0.74, 0.88]) {
         marshalPost(K(s), hash(K(s)) < 0.5 ? -1 : 1, 8.5);
       }
@@ -483,7 +483,7 @@
       signBoard(K(0.255), 1, 7, "corner", 6);
       signBoard(K(0.545), -1, 7, "corner", 13);
       signBoard(K(0.815), 1, 7, "corner", 17);
-      sponsorHoarding(0.930, 0.075, 1, 7.0, { h: 1.2, step: 10 });
+      sponsorHoarding(0.931, 0.075, 1, 10.1, { h: 1.2, step: 10 });
       // Camera towers at the show corners — gaps bumped so monopole feet clear
       // cambered terrain (tighter gaps bury them ≤0.14 m).
       cameraTower(K(0.085), 1, 68, { h: 20 });

@@ -487,9 +487,9 @@
         h: 1.3, step: 10,
         palette: [[0.86, 0.16, 0.14], [0.94, 0.93, 0.90], [0.10, 0.30, 0.62], [0.96, 0.78, 0.08]],
       });
-      sponsorHoarding(0.845, 0.895, -1, 6.0, { h: 1.2, step: 11 });
+      sponsorHoarding(0.845, 0.895, -1, 10.1, { h: 1.2, step: 11 });
       // Low hoarding at the foot of Südtribüne (Südkurve → main straight).
-      sponsorHoarding(0.905, 0.985, -1, 6.5, {
+      sponsorHoarding(0.905, 0.985, -1, 10.1, {
         h: 1.25, step: 11,
         palette: [[0.86, 0.16, 0.14], [0.94, 0.93, 0.90], [0.10, 0.30, 0.62]],
       });

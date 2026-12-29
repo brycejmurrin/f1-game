@@ -568,7 +568,8 @@
       grandstandEx(0.82, -1, 16, 58, null, null,
         { livery: "crimson", roof: "cantilever" });
 
-      fence(0.96, 0.10, -1, 4, 4, [0.62, 0.64, 0.66]);
+      fence(0.96, 0.0145, -1, 10.3, 4, [0.62, 0.64, 0.66]);
+      fence(0.015, 0.10, -1, 4, 4, [0.62, 0.64, 0.66]);   // behind the 0.015 guardrail
       fence(0.49, 0.56,  1, 4, 4, [0.62, 0.64, 0.66]);
       // Upright mesh follows the inside of Tosa without overlapping wide leaning caps.
       fence(0.79, 0.86, -1, 4, 4, [0.62, 0.64, 0.66], { style: "chainlink" });

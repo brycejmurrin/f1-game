@@ -492,7 +492,7 @@
         [0.956, -1, 11, 0], [0.974, -1, 11, 1], [0.990, -1, 11, 2], [0.006, -1, 11, 3],
         [0.022, -1, 11, 0], [0.038, -1, 11, 1], [0.978, 1, 12, 2], [0.018, 1, 12, 3],
       ]) billboard(K(s), side, gap, 11, 4.4, BOARD[bi]);
-      sponsorHoarding(0.955, 0.055, -1, 5.5, {
+      sponsorHoarding(0.955, 0.055, -1, 10.1, {
         h: 1.5, step: 11,
         palette: [[0.10, 0.44, 0.24], [0.94, 0.86, 0.20], [0.10, 0.22, 0.52], [0.92, 0.90, 0.88]],
       });
@@ -564,7 +564,7 @@
       // stand on the outside of T3's approach.
       const VERDE = [[0.10, 0.44, 0.24], [0.94, 0.86, 0.20], [0.10, 0.22, 0.52], [0.92, 0.90, 0.88]];
       sponsorHoarding(0.178, 0.198, -1, 8, { h: 1.3, step: 10, palette: VERDE });
-      sponsorHoarding(0.852, 0.872, -1, 8, { h: 1.3, step: 10, palette: VERDE });
+      sponsorHoarding(0.852, 0.872, -1, 10.1, { h: 1.3, step: 10, palette: VERDE });
       cameraTower(K(0.640), 1, 30, { h: 14 });
       cameraTower(K(0.860), 1, 28, { h: 14 });
       scaffoldStand(0.170, 0.190, -1, 30);
