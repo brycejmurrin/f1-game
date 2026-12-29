@@ -31,6 +31,9 @@ const LightStore = (() => {
       "nightAmbLift", "cityGlowWarm", "weatherSunMute", "overcastFogMul", "fogWxMul"]);
 
     let profiles = {};
+    // Only the live renderer resolves these temporary layers. Copy, export,
+    // persist and garage previews always read the player's tuner profiles.
+    let photo = null, look = null;
     {
       const saved = store.get("lightTune", null);
       if (saved && typeof saved === "object") {
@@ -196,7 +199,7 @@ const LightStore = (() => {
     function liveEffects(rebuilt, reapply, reinit, fromApplyRace) {
       const track = G.track;
       if (rebuilt && track) { track._lights = null; track._alwaysLights = null; }
-      if (reapply && !fromApplyRace && track && G.state !== "menu" && G.state !== "select")
+      if (reapply && !fromApplyRace && track && (photo || (G.state !== "menu" && G.state !== "select")))
         G.applyRaceSettings();
       if (reinit && (G.viewRainfall ? G.viewRainfall() > 0.01 : G.wxArc.isWetRoad())) G.wxArc.seedDrizzle();
     }
@@ -207,11 +210,11 @@ const LightStore = (() => {
     // track._lights; opts.heldOnly lands just those at the fade's end (#5990).
     const BAKE_IDS = new Set(["lampNearClamp", "lampBake", "tailLightEmit"]);
     const held = (d) => !!d.rebuild || BAKE_IDS.has(d.id);
-    function valueAt(k, d, condition = condLayer(window.LightPresets)) {
+    function valueAt(k, d, condition = condLayer(window.LightPresets), rows = profiles) {
       const kk = keyFor(d.id, k);
       let v = shippedAt(kk, d, condition);
-      if (typeof profiles["*"]?.[d.id] === "number") v = profiles["*"][d.id];
-      if (typeof profiles[kk]?.[d.id] === "number") v = profiles[kk][d.id];
+      if (typeof rows["*"]?.[d.id] === "number") v = rows["*"][d.id];
+      if (typeof rows[kk]?.[d.id] === "number") v = rows[kk][d.id];
       return clamp(v, d.min, d.max);
     }
 
@@ -231,7 +234,8 @@ const LightStore = (() => {
       for (const d of TUNE_DEFS) {
         if (hold && held(d)) continue;
         if (only && !held(d)) continue;
-        const v = valueAt(k, d);
+        // Festive geometry is baked on track load and has no photo preview.
+        const v = photo && d.id !== "festive" ? valueAt(k, d, undefined, photo) : look?.[d.id] ?? valueAt(k, d);
         if (LT[d.id] === v) continue;
         LT[d.id] = v;
         if (d.rebuild) rebuilt = true;
@@ -239,6 +243,39 @@ const LightStore = (() => {
         if (APPLY_RACE_IDS.has(d.id)) reapply = true;
       }
       liveEffects(rebuilt, reapply, reinit, fromApplyRace);
+    }
+
+    function beginPhoto() {
+      photo = {};
+      try { apply(); } catch (err) { photo = null; apply(); throw err; }
+    }
+    function endPhoto() {
+      if (!photo) return;
+      photo = null;
+      apply();
+      if (G.track && (G.state === "menu" || G.state === "select")) G.applyRaceSettings();
+    }
+    function resetPhoto() { if (photo) { photo = {}; apply(); } }
+    function photoDirty() { return !!photo && Object.keys(photo).length > 0; }
+    function setLook(id, v) {
+      if (!DEF.has(id) || !Number.isFinite(v)) return;
+      (look ||= {})[id] = v;
+      if (!photo) LT[id] = v;
+    }
+    function clearLook() { look = null; if (!photo) apply(); }
+    function setPhoto(id, v) {
+      const d = DEF.get(id), k = keyFor(id, key());
+      if (!photo || !d || !k || id === "festive" || !Number.isFinite(v)) return false;
+      v = clamp(v, d.min, d.max);
+      const row = photo[k] ||= {};
+      if (v === shipVal(k, d)) delete row[id];
+      else row[id] = v;
+      if (!Object.keys(row).length) delete photo[k];
+      if (LT[id] !== v) {
+        LT[id] = v;
+        liveEffects(!!d.rebuild, APPLY_RACE_IDS.has(id), !!d.reinitRain, false);
+      }
+      return true;
     }
 
     function set(id, v) {
@@ -249,8 +286,9 @@ const LightStore = (() => {
       // (or a panel re-write of the current number) used to re-run
       // applyRaceSettings / null track._lights / re-seed rain every time —
       // lighting applied twice for one setting.
-      const changed = LT[id] !== v;
-      LT[id] = v;
+      const changed = !photo && LT[id] !== v;
+      if (look) delete look[id];
+      if (!photo) LT[id] = v;
       const k = keyFor(id, key());
       if (k) {
         const prof = profiles[k] || (profiles[k] = {});
@@ -384,6 +422,7 @@ const LightStore = (() => {
     }
 
     const api = {
+      beginPhoto, endPhoto, resetPhoto, photoDirty, setPhoto, setLook, clearLook,
       key, garageLamps, apply, set, persist, copyToTracks, restore, tuned, reset, shipped,
       get profiles() { return profiles; },
       set profiles(v) { profiles = v || {}; },

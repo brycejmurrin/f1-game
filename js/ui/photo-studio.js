@@ -152,12 +152,13 @@ const PhotoStudio = (function () {
     if (typeof PhotoKit !== "undefined" && typeof LightTune !== "undefined" && LightTune.LT) {
       const freeRows = G.$("fc-rows"), freeRoot = G.$("freecam");
       if (freeRows && freeRoot && !G.$("fc-looks")) {
-        const lookSession = PhotoKit.createLookSession((id) => LightTune.LT[id], (id, value) => deps.ltStore ? deps.ltStore.set(id, value) : deps.ltSet?.(id, value));
+        const lookSession = PhotoKit.createLookSession((id) => LightTune.LT[id], (id, value) => deps.ltStore?.setLook(id, value));
         const lookControls = PhotoKit.mountLookControls(freeRows, lookSession, document);
         if (lookControls && typeof MutationObserver !== "undefined") {
           new MutationObserver(() => {
             if (!freeRoot.hidden) return;
             if (lookSession.end()) {
+              deps.ltStore?.clearLook();
               for (const button of lookControls.children) Dom.paintPressed(button, false);
             }
           }).observe(freeRoot, { attributes: true, attributeFilter: ["hidden"] });

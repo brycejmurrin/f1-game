@@ -1,6 +1,6 @@
 /* PhotoStudio: camera borrowing, readback ordering, bounded composition,
  * cancellation and local persistence failure, without renderer hardware.
- * Also PHOTO LIGHTING: TUNE_DEFS clone/restore via the ltStore dep game.js passes (no latching setLightTune). */
+ * Also PHOTO LIGHTING: TUNE_DEFS isolation via the ltStore dep game.js passes (no latching setLightTune). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -83,7 +83,7 @@ function boot(options = {}) {
         { id: "sunElev", group: "SUN & MOON", label: "Sun elevation", min: -20, max: 90, step: 1 },
       ],
     },
-    LightStore: { reapply: () => { Object.assign(LT, ltProfiles.value["test|day|dry"]); order.push("lt-reapply"); } },
+
     DrivingLine: { shown: () => true, setPhoto: () => {} },
     GameStore: { store: { get: (k, d) => (k === "homeScene" ? scene.value : d), set: (k, v) => { if (k === "homeScene") scene.value = v; },
       // js/core/store.js rawSet/rawDel: false (never a throw) when the write fails.
@@ -103,12 +103,27 @@ function boot(options = {}) {
   vm.runInContext(librarySource, ctx, { filename: absSrc("js/ui/photo-library.js") });
   if (options.library) ctx.PhotoLibrary = Object.freeze({ ...ctx.PhotoLibrary, library: options.library });   // a fake store (#12508)
   vm.runInContext(bodySource, ctx, { filename: absSrc("js/ui/photo-studio-ui.js") }); vm.runInContext(source, ctx, { filename: absSrc("js/ui/photo-studio.js") });
-  // LightStore.set's shape: the live LT plus whatever profiles object G._ltStore holds right now.
-  const ltStore = { set: (id, v) => {
-    ltWrites.push([id, v]); LT[id] = v;
-    const key = "test|day|dry", prof = ltProfiles.value[key] || (ltProfiles.value[key] = {});
-    prof[id] = v; return true;
-  } };
+  // Exercise the production resolver and side effects, including reapplication after a change.
+  ctx.Log.enabled = () => false;
+  for (const d of ctx.LightTune.TUNE_DEFS) d.def ??= LT[d.id];
+  Object.assign(G, {
+    clamp: (v, min, max) => Math.min(max, Math.max(min, v)),
+    store: { get: () => null, set: () => assert.fail("photo tried to persist") },
+    applyRaceSettings: () => ltStore.apply(true),
+    wxArc: {
+      isWetRoad: () => false,
+      swapLive(saved) {
+        const was = { w: G.raceWeather, arc: G.weatherArc, grooveEnd: G.grooveEnd };
+        G.weatherArc = saved?.arc ?? null; G.grooveEnd = saved?.grooveEnd ?? null;
+        return was;
+      },
+      setWeatherLive(w) { G.raceWeather = w; G.applyRaceSettings(); },
+    },
+  });
+  const ltStore = vm.runInContext(fs.readFileSync(new URL("../../js/lighting/profiles.js", import.meta.url), "utf8") + "\nLightStore;", ctx, { filename: absSrc("js/lighting/profiles.js") }).create(G);
+  ltStore.profiles = ltProfiles.value;
+  const setPhoto = ltStore.setPhoto;
+  ltStore.setPhoto = (id, v) => { ltWrites.push([id, v]); return setPhoto(id, v); };
   // game.js's setLightTune: the same store write, plus the renderer-recovery latch clears
   // (light-tune-edit.js). Photo Studio must never reach it (#5040).
   G.setLightTune = (id, v) => { latchWrites.push([id, v]); storage.delete("apex26.perChunkOff"); storage.delete("apex26.envProbeOff"); return ltStore.set(id, v); };
@@ -1925,7 +1940,7 @@ test("game.js hands Photo Studio the light store, so PHOTO LIGHTING never needs 
 });
 
 test("PHOTO LIGHTING sliders are this photo only: no latch clear, no saved-tune write (#5040)", () => {
-  const original = { "test|day|dry": { carEnvCube: 0 } };
+  const original = { "monza|day|dry": { carEnvCube: 0 } };
   const b = boot({ profiles: original, LT: { exposureMul: 1, contrast: 1, sunElev: 12 } });
   b.storage.set("apex26.perChunkOff", "1"); b.storage.set("apex26.envProbeOff", "1");
   b.api.open({ source: "race" });
@@ -1936,7 +1951,7 @@ test("PHOTO LIGHTING sliders are this photo only: no latch clear, no saved-tune 
   assert.equal(b.storage.get("apex26.perChunkOff"), "1"); assert.equal(b.storage.get("apex26.envProbeOff"), "1");
   b.api.close(false);
   assert.equal(b.G._ltStore, original, "the saved profiles come back untouched");
-  assert.deepEqual(original, { "test|day|dry": { carEnvCube: 0 } });
+  assert.deepEqual(original, { "monza|day|dry": { carEnvCube: 0 } });
 });
 
 // The lighting tabs handed Dom.rovingStep a bare key, which skips its modifier check, then preventDefaulted:
@@ -1956,7 +1971,7 @@ test("Photo Lighting tabs leave Alt+Arrow to the browser and still rove on a pla
   assert.equal(selected(), (before + 1) % tabs.length, "and selects the next tab");
 });
 
-test("Photo Lighting clones the profile store, writes via the light store, and restores the exact original reference on close", () => {
+test("Photo Lighting keeps the tuner profile accessible and unchanged throughout the visit", () => {
   const original = { "monza|day|dry": { exposureMul: 1.1 } };
   const b = boot({ profiles: original });
   assert.equal(b.api.open({ source: "race" }), true);
@@ -1965,7 +1980,7 @@ test("Photo Lighting clones the profile store, writes via the light store, and r
   assert.equal(group.getAttribute("aria-label"), "PHOTO LIGHTING");
   assert.ok(b.dom.byId("ps-lt-tab-sun-moon"), "builds a tab per TUNE_DEFS group");
   assert.ok(b.dom.byId("ps-lt-in-exposureMul"), "lazy range for each knob");
-  assert.notEqual(b.G._ltStore, original, "open swaps in a clone");
+  assert.equal(b.G._ltStore, original);
   assert.equal(JSON.stringify(b.G._ltStore), JSON.stringify(original));
   const inp = b.dom.byId("ps-lt-in-exposureMul");
   inp.value = "2"; inp.dispatchEvent({ type: "input" });
@@ -1973,7 +1988,7 @@ test("Photo Lighting clones the profile store, writes via the light store, and r
   assert.equal(b.LT.exposureMul, 2);
   assert.equal(b.dom.byId("ps-lt-reset").disabled, false);
   b.dom.byId("ps-lt-reset").click();
-  assert.equal(b.order.includes("lt-reapply"), true, "RESET re-applies the snap");
+  assert.equal(b.LT.exposureMul, 1, "RESET returns to shipped lighting");
   assert.equal(JSON.stringify(b.G._ltStore), JSON.stringify(original), "RESET restores open-time values");
   inp.value = "2.5"; inp.dispatchEvent({ type: "input" });
   b.api.close(false);
@@ -1983,26 +1998,28 @@ test("Photo Lighting clones the profile store, writes via the light store, and r
 
 test("every lighting-tuner control stays available across race, garage and circuit Studio visits", () => {
   const knobs = vm.runInNewContext(fs.readFileSync(new URL("../../js/lighting/knobs.js", import.meta.url), "utf8") + "\nLightKnobs;", {}, { filename: absSrc("js/lighting/knobs.js") });
-  const original = { "test|day|dry": { ...knobs.LT } };
+  const original = { "monza|day|dry": { ...knobs.LT } };
   const b = boot({ profiles: original, LT: { ...knobs.LT }, tuneDefs: knobs.TUNE_DEFS });
-  let firstSlider, firstClone;
+  let firstSlider;
   for (const source of ["race", "race", "garage", "home-track", "race"]) {
     assert.equal(b.api.open({ source }), true);
     const group = b.dom.byId("ps-group-lighting");
     assert.equal(group.hidden, source === "garage", source + " lighting visibility");
     if (source !== "garage") {
-      assert.notEqual(b.G._ltStore, original);
-      assert.notEqual(b.G._ltStore, firstClone, "each visit gets a fresh isolated profile");
-      firstClone = b.G._ltStore;
+      assert.equal(b.G._ltStore, original);
       for (const d of knobs.TUNE_DEFS) {
         const slider = b.dom.byId("ps-lt-in-" + d.id), exact = b.dom.byId("ps-lt-num-" + d.id);
         assert.ok(slider && exact, d.id + " has range and exact-value controls");
         assert.deepEqual([slider.min, slider.max, slider.step], [String(d.min), String(d.max), String(d.step)]);
         assert.equal(+slider.value, d.def, d.id + " returns to race baseline");
+        if (d.id === "festive") {
+          assert.equal(slider.disabled, true); assert.equal(exact.disabled, true);
+          continue;
+        }
         const value = d.def === d.max ? d.min : d.max;
         slider.value = String(value); slider.dispatchEvent({ type: "input" });
         assert.equal(b.LT[d.id], value, d.id + " is editable");
-        assert.equal(original["test|day|dry"][d.id], d.def, d.id + " leaves saved lighting alone");
+        assert.equal(original["monza|day|dry"][d.id], d.def, d.id + " leaves saved lighting alone");
       }
       const slider = b.dom.byId("ps-lt-in-keyMul");
       if (firstSlider) assert.equal(slider, firstSlider, "reuse the panel without duplicate controls");
@@ -2010,19 +2027,19 @@ test("every lighting-tuner control stays available across race, garage and circu
     }
     b.api.close(false);
     assert.equal(b.G._ltStore, original);
-    assert.deepEqual(b.LT, original["test|day|dry"], "every knob restores on close");
+    assert.deepEqual(b.LT, original["monza|day|dry"], "every knob restores on close");
     assert.deepEqual(b.latchWrites, [], "photo edits never change renderer recovery settings");
   }
 });
 
-test("Home circuit photos resolve the selected tuner profile before showing lighting controls", () => {
-  const saved = { "test|day|dry": { exposureMul: 1.7, contrast: 1.3, sunElev: 23 } };
+test("Home and race photos ignore saved tuner overrides and restore them on exit", () => {
+  const saved = { "monza|day|dry": { exposureMul: 1.7, contrast: 1.3, sunElev: 23 } };
   const b = boot({ profiles: saved });
   let applied = 0;
-  b.G.applyRaceSettings = () => { applied++; Object.assign(b.LT, b.G._ltStore["test|day|dry"]); };
+  b.G.applyRaceSettings = () => { applied++; };
   b.api.open({ source: "home-track" });
   assert.equal(applied, 1, "prepare the selected atmosphere, not the authored track palette");
-  for (const [id, value] of Object.entries(saved["test|day|dry"])) {
+  for (const [id, value] of Object.entries({ exposureMul: 1, contrast: 1, sunElev: 12 })) {
     assert.equal(+b.dom.byId("ps-lt-in-" + id).value, value);
     assert.equal(+b.dom.byId("ps-lt-num-" + id).value, value);
   }
@@ -2030,7 +2047,7 @@ test("Home circuit photos resolve the selected tuner profile before showing ligh
   b.api.close(false);
   assert.equal(b.G._ltStore, saved); assert.equal(b.LT.exposureMul, 1.7);
   b.api.open({ source: "race" });
-  assert.equal(applied, 1, "race entry preserves the current live atmosphere, including blends");
+  assert.equal(b.LT.exposureMul, 1);
   b.api.close(false);
 });
 
@@ -2062,7 +2079,7 @@ test("online photos cannot alter or rewind the live weather when closed", () => 
 });
 
 test("Photo Lighting exact entry edits the session and follows range movement and reset", () => {
-  const original = { "test|day|dry": { exposureMul: 1 } };
+  const original = { "monza|day|dry": { exposureMul: 1 } };
   const b = boot({ profiles: original });
   b.api.open({ source: "race" });
   const slider = b.dom.byId("ps-lt-in-exposureMul"), exact = b.dom.byId("ps-lt-num-exposureMul");
@@ -2117,6 +2134,7 @@ test("Photo Lighting stays out of the garage subject", () => {
 test("Time & weather preview changes the session live and every reset or close restores it, arc included", () => {
   const arc = { from: "dry", to: "rain" };
   const { api, G, dom } = boot({ arc });
+  G.grooveEnd = 42;
   api.open({ source: "race" });
   const group = dom.byId("ps-group-conditions");
   assert.equal(group.hidden, false);
@@ -2127,9 +2145,11 @@ test("Time & weather preview changes the session live and every reset or close r
   assert.deepEqual([G.raceTimeOfDay, G.raceWeather, G.weatherArc], ["night", "storm", null]);
   assert.equal(reset.disabled, false);
   reset.click();
+  assert.equal(G.grooveEnd, 42);
   assert.deepEqual([G.raceTimeOfDay, G.raceWeather, G.weatherArc], ["day", "dry", arc]);
   pick("ps-tod", "dusk");
   api.close(false);
+  assert.equal(G.grooveEnd, 42);
   assert.deepEqual([G.raceTimeOfDay, G.raceWeather, G.weatherArc], ["day", "dry", arc]);
 });
 

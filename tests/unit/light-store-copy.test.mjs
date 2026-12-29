@@ -478,3 +478,79 @@ test("festive files under the player \"*\" slot: OFF on one circuit reads OFF on
   const again = loadStore({ defs, saved: { "*": { festive: 1 } }, track: "none" });
   assert.equal(again.LT.festive, 1);
 });
+
+test("photo and FreeCam edits stay out of tuner saves, copies and condition changes", () => {
+  const saved = { "*": { keyMul: 1.4 }, "bahrain|dusk|wet": { keyMul: 1.7 } };
+  const { store, LT, state } = loadStore({ saved, presets: { "*|dusk|wet": { keyMul: 1.2 } } });
+  store.setLook("keyMul", 0.8);
+  store.persist();
+  assert.deepEqual(state.profilesInStore, saved);
+  store.beginPhoto();
+  assert.equal(LT.keyMul, 1.2);
+  store.setPhoto("keyMul", 0.3);
+  state.go("bahrain", "night", "dry");
+  assert.equal(LT.keyMul, 1);
+  state.go("bahrain", "dusk", "wet");
+  assert.equal(LT.keyMul, 0.3);
+  store.persist();
+  assert.deepEqual(state.profilesInStore, saved);
+  store.copyToTracks("look");
+  assert.equal(store.profiles["monza|dusk|wet"].keyMul, 1.7);
+  store.set("keyMul", 1.9);
+  assert.equal(LT.keyMul, 0.3);
+  store.resetPhoto();
+  assert.equal(LT.keyMul, 1.2);
+  store.endPhoto();
+  store.clearLook();
+  assert.equal(LT.keyMul, 1.9);
+  assert.equal(store.setPhoto("keyMul", 0.2), false);
+});
+
+test("all lighting knobs resolve independently across shipped day, dusk and night conditions", () => {
+  const context = vm.createContext({ window: {} });
+  for (const name of ["knobs", "presets"]) {
+    const file = "js/lighting/" + name + ".js";
+    vm.runInContext(readFileSync(join(ROOT, file), "utf8"), context, { filename: absSrc(file) });
+  }
+  const defs = vm.runInContext("LightKnobs.TUNE_DEFS", context);
+  for (const [tod, weather] of [["day", "dry"], ["dusk", "wet"], ["night", "rain"]]) {
+    const { store, LT } = loadStore({ defs, presets: context.window.LightPresets, tod, weather });
+    const shipped = { ...LT };
+    for (const d of defs) store.set(d.id, shipped[d.id] === d.max ? d.min : d.max);
+    const tuned = { ...LT };
+    store.apply();
+    assert.deepEqual({ ...LT }, tuned);
+    store.persist();
+    const saved = JSON.stringify(store.profiles);
+    store.beginPhoto();
+    for (const d of defs) {
+      if (d.id === "festive") {
+        assert.equal(store.setPhoto(d.id, d.min), false);
+        continue;
+      }
+      assert.notEqual(tuned[d.id], shipped[d.id], d.id);
+      assert.equal(LT[d.id], shipped[d.id], d.id);
+      assert.ok(store.setPhoto(d.id, tuned[d.id]), d.id);
+    }
+    store.apply();
+    assert.deepEqual({ ...LT }, tuned);
+    store.resetPhoto();
+    assert.deepEqual({ ...LT }, { ...shipped, festive: tuned.festive });
+    store.endPhoto();
+    assert.deepEqual({ ...LT }, tuned);
+    assert.equal(JSON.stringify(store.profiles), saved);
+  }
+});
+
+test("home photo sun changes reapply immediately and restore the tuner sun on exit", () => {
+  const { store, LT, state } = loadStore({ defs: [{ id: "sunElev", min: -90, max: 90, def: 10 }] });
+  state.mode = "menu";
+  store.set("sunElev", 25);
+  store.beginPhoto();
+  const before = state.applied;
+  store.setPhoto("sunElev", 45);
+  assert.equal(state.applied, before + 1);
+  store.endPhoto();
+  assert.equal(LT.sunElev, 25);
+  assert.equal(state.applied, before + 2);
+});
