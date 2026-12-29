@@ -475,6 +475,17 @@ test("Low Power Mode off in the menus re-arms the probe though the race still pr
   } finally { delete globalThis.RenderRate; }
 });
 
+test("Low Power Mode switched on mid-race costs one probe, not two (#15211)", () => {
+  const g = makeGov();
+  g.PerfGov.sentinelArm(true);
+  let moves = 0, was = g.scale();
+  for (let i = 0; i < 2500; i++) {
+    g.PerfGov.tick(i < 200 ? 16.7 : CAP);
+    if (g.scale() !== was) { moves++; was = g.scale(); }
+  }
+  assert.equal(moves, 3, "small cut, big cut, revert");
+});
+
 test("a few fast frames do not drop the 30 Hz verdict (#15211)", () => {
   const g = makeGov();
   race(g, () => CAP);

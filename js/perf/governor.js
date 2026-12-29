@@ -610,7 +610,7 @@ function tick(dtMs, drawn) {
       else if (v.kind === "xshed") { _xSet(v.prev); if (!v.up) _xFutile = true; }
       else { _perfTier = v.prev; _autoShed = v.shed; if (!v.up) _tierFutile = true; }
       _govCoolMs = VERIFY_COOL;
-      if (!v.up && _capDev < CAP_NEAR && Math.abs(v.ema - CAP_MS) < CAP_NEAR) _capKey = _settingsKey();   // §gov-44
+      if (!v.up && _capDev < CAP_NEAR && Math.abs(v.ema - CAP_MS) < CAP_NEAR) { _capKey = _settingsKey(); _capAhead = 0; }   // §gov-44
       // A failed UP step is the device saying "no headroom". Without a hold
       // the restore gate (EMA under the floor, _downHold 0) was true again
       // one cooldown later, so restore → verify-fail → revert cycled every
