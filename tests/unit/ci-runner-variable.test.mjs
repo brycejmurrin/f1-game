@@ -40,15 +40,11 @@ function resolve(expr, ctx) {
     .replace(/\bvars\.(\w+)/g, (_, n) => JSON.stringify(ctx.vars[n] ?? ""))
     .replace(/\bgithub\.event\.pull_request\.head\.repo\.full_name\b/g, JSON.stringify(ctx.headRepo ?? ""))
     .replace(/\binputs\.concurrency_key\b/g, JSON.stringify(ctx.inputs?.concurrency_key ?? ""))
-    .replace(/\bgithub\.event\.pull_request\.draft\b/g, JSON.stringify(ctx.draft ?? false))
-    .replace(/\bgithub\.head_ref\b/g, JSON.stringify(ctx.headRef ?? ""))
-    .replace(/\bstartsWith\(/g, "__startsWith(")
     .replace(/\bgithub\.event_name\b/g, JSON.stringify(ctx.event))
     .replace(/\bgithub\.repository\b/g, JSON.stringify("brycejmurrin/f1-game"))
     .replace(/[!=]=/g, (op) => (op === "!=" ? "!==" : "==="));
   // A context left unsubstituted is an undeclared name: strict-mode Function throws a ReferenceError on it.
-  // GitHub's startsWith is case-insensitive; train heads are lower-case, so a plain prefix test is exact here.
-  return Function("__startsWith", `"use strict"; return (${body});`)((a, b) => String(a).toLowerCase().startsWith(String(b).toLowerCase()));
+  return Function(`"use strict"; return (${body});`)();
 }
 
 test("only the two browser jobs read a runner variable", () => {
