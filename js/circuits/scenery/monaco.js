@@ -1165,9 +1165,8 @@
         addBox(out, vadd(aQ.c, aQ.u, 5.35), [0.9, 0.12, 0.9], WINLIT, bQ);
       }
 
-      // ── PIT WALL & START GRANDSTAND (s=0.03, R) ──────────────────────────
+      // ── START GRANDSTAND (s=0.03, R; the sponsor wall is the pit wall) ──
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
-      wall(0.0, 0.06, 1, 1.56, 1.0, [0.66, 0.67, 0.69], 0.4);   // behind the sponsor wall
       scaffoldStand(0.016, 0.048, 1, 9, {
         rows: 5, rise: 1.1, setback: 1.7, legEvery: 1,
         tubeCol: [0.74, 0.76, 0.78], deckCol: [0.72, 0.68, 0.60],

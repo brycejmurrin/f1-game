@@ -1682,7 +1682,7 @@ const LANDMARK_PIN = {
   // #14130: Lesmo 2 widened to R=65 m (path vertices 59-64) shortens the lap 4.3 m, so every
   // lap-fraction anchor slides along the unchanged road (T7 +12 m, others <=5 m); select unchanged.
   monza: {"lm":"cad1f2866c66941f","base":"9968ad516a7908ee","bounds":"9ea2ef5913bad641","corners":"a5d1f05c69cf022b","anchors":"113d9f0b0f19f406","fallback":"42ffc4ae25143c4e","plans":"b6351001a90b7abc","select":"9381a1e2d9b08f2b"},
-  // #15314: the quay and pit walls stand behind the sponsor wall, so the scores of rejected plan candidates
+  // #15314: the quay wall stands behind the sponsor wall and the hidden pit wall is gone, so the scores of rejected plan candidates
   // move (shots 1, 6, 7); every chosen eye and look is unchanged, and the old monaco.js restores 2f85e653a9a594b6.
   monaco: {"lm":"c701561676065700","base":"b3740991fffe1ea8","bounds":"f8f8fe58725939aa","corners":"724e744544b67c67","anchors":"b3577f9272e8f0d8","fallback":"e2fa1b64b3bfa086","plans":"602a8fbd54346845","select":"9381a1e2d9b08f2b"},
   // #9719: Resited banks move two grandstand bases and one wide2 candidate's
