@@ -411,6 +411,56 @@ test("#11341 R2: releaseMirror disposes and nulls the garage capture target, mir
   assert.equal(h.M.blit(), blit, "a soft GPU keeps it: re-made next frame, a readback may hold it");
 });
 
+test("#15222: the garage capture target is shed after 8 presents past the hold, never while captures continue or on a soft GPU", () => {
+  const POST = read("js/render/three/tlx-post.js");
+  const SHED = Number(/const SHED_FRAMES = (\d+)/.exec(POST)[1]), HOLD = Number(/const CAP_HOLD_MS = (\d+)/.exec(POST)[1]);
+  const clock = { now: 0 }, hooks = { soft: false, post: 0 };
+  class RenderTarget {
+    constructor(w, h) { Object.assign(this, { width: w, height: h, texture: {}, disposed: 0 }); }
+    setSize(w, h) { this.width = w; this.height = h; }
+    dispose() { this.disposed++; }
+  }
+  const M = new Function("THREE", "TLXUtil", "performance", "softGpu", "post", `"use strict";
+    let _blitRT = null, _blitIdle = 0, _blitT = 0, _captureSource = "canvas";
+    ${["function _captureRT() {", "function _blitAsked() {", "function _shedCaptures() {", "function _ensureBlitRT(w, h) {"].map((f) => fnSource(TLX, f)).join("\n")}
+    return { rt: () => _blitRT, present(src) { _captureSource = src; _shedCaptures(); }, read: _captureRT,
+      shoot() { const rt = _ensureBlitRT(3840, 2160); _captureSource = "blit"; _shedCaptures(); return rt; } };`)(
+    { RenderTarget }, { safeDispose: (rt) => rt.dispose() }, { now: () => clock.now }, () => hooks.soft, { shedCaptures() { hooks.post++; } });
+  const present = (n, src = "canvas") => { for (let i = 0; i < n; i++) { clock.now += 16; M.present(src); } };
+
+  const rt = M.shoot();
+  present(3 * SHED);
+  assert.equal(M.rt(), rt, "inside the hold a pending read may still name it");
+  clock.now = HOLD;
+  present(1);
+  assert.equal(rt.disposed, 1); assert.equal(M.rt(), null);
+  present(3 * SHED);
+  assert.equal(rt.disposed, 1, "disposed once");
+
+  const idle = M.shoot();
+  clock.now += 10 * HOLD;
+  present(SHED - 2);
+  assert.equal(M.rt(), idle, "the hold alone is not enough: 8 presents too");
+  present(1);
+  assert.equal(M.rt(), null);
+
+  const kept = M.shoot();
+  for (let i = 0; i < 3 * SHED; i++) { clock.now += HOLD; assert.equal(M.shoot(), kept); }
+  for (let i = 0; i < 3 * SHED; i++) { clock.now += HOLD; assert.equal(M.read(), kept, "a repeated read is a request too"); M.present("blit"); }
+  assert.equal(kept.disposed, 0, "kept while captures continue");
+
+  hooks.soft = true;
+  for (let i = 0; i < 3 * SHED; i++) { clock.now += HOLD; present(1); }
+  assert.equal(M.rt(), kept, "a soft GPU keeps it");
+
+  hooks.soft = false; hooks.post = 0;
+  present(2, "post");
+  assert.equal(hooks.post, 0, "post.present() ran its own check");
+  present(2, "canvas");
+  assert.equal(hooks.post, 2, "a direct garage frame runs the post chain's check");
+  assert.match(TLX, /_presentN\+\+;\n\s*_shedCaptures\(\);/, "present() runs it once a frame");
+});
+
 test("a mirror pass started after warm-up supersedes a deferred quit release", async (t) => {
   const h = await mirrorRig(t);
   h.M.rect(RECT);
@@ -547,7 +597,7 @@ test("a WebGPU garage photo draws once into a readable target after a race", asy
       ownGL: null, renderer: { backend: {}, setRenderTarget(rt) { target = rt; }, readRenderTargetPixelsAsync() {} },
       _xr: { paint: () => false },   // no eyes latched: the flat path (tlx-xr.js, #7875 PR B3)
       _readLdr: async rt => { assert.equal(rt, garage); return {w: 1, h: 1, data: [41, 52, 63, 255]}; },
-      isWebGPU: () => true, pinSkyMaterial() {}, _gpuLastOperation: "", _ensureBlitRT: () => garage,
+      isWebGPU: () => true, pinSkyMaterial() {}, _gpuLastOperation: "", _ensureBlitRT: () => garage, _blitAsked() {},
       _queueSoftBlit() { blits++; }, _renderTimed() { draws.push(target); }, scene: {}, camera: {}, W: 1, H: 1,
     };
     const api = vm.runInNewContext(paint + fnSource(src, "function _captureRT() {")
