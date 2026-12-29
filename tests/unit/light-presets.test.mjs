@@ -188,7 +188,7 @@ test("shared *|dawn|dry stamp supplies the fleet dawn fill", () => {
     assert.equal(shared[id], want, `*|dawn|dry.${id}`);
   }
   // sunAzim: 51 of 52 tracks pinned 128.5 per row; it is the stamp's now and
-  // only paul_ricard keeps its own 144.5 (checked resolved, below).
+  // Paul Ricard and Suzuka have local sun angles (checked below).
   assert.equal(shared.sunAzim, 128.5, "*|dawn|dry.sunAzim is the fleet 128.5");
   const redundant = [];
   for (const key of Object.keys(P)) {
@@ -256,12 +256,12 @@ test("*|dawn|dry hoisted knobs resolve identically on every track", () => {
     "every track must resolve the hoisted dawn|dry knobs to the shared stamp");
 });
 
-test("dawn sunAzim resolves 128.5 on every track but paul_ricard (144.5), in every weather", () => {
+test("dawn sun azimuth stays fixed across weather, including the Suzuka T5 glare correction", () => {
   const circuits = fs.readdirSync(path.join(ROOT, "js/circuits"))
     .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
   const wrong = [];
-  for (const track of circuits) for (const wx of ["dry", "fog", "rain"]) {
-    const want = track === "paul_ricard" ? 144.5 : 128.5;
+  for (const track of circuits) for (const wx of [...WX, "storm"]) {
+    const want = track === "paul_ricard" ? 144.5 : track === "suzuka" ? 68.5 : 128.5;
     const { LT } = resolveLive(track, "dawn", wx);
     if (LT.sunAzim !== want) wrong.push(`${track}|dawn|${wx} sunAzim=${LT.sunAzim} want ${want}`);
   }
@@ -670,12 +670,25 @@ test("storm colours vary by circuit and time while rain edits and photo override
 });
 
 test("each tuned circuit has 24 distinct resolved grades", () => {
-  for (const track of ["monaco", "spa", "silverstone", "suzuka"]) {
+  for (const track of ["monaco", "spa", "silverstone", "suzuka", "bahrain", "singapore", "monza", "interlagos"]) {
     const looks = new Set();
     for (const tod of TOD) for (const wx of [...WX, "storm"]) {
       const { LT } = resolveLive(track, tod, wx);
       looks.add([LT.tint, LT.gradeStr, LT.shadowHue, LT.saturation, LT.fogTint].join(","));
     }
     assert.equal(looks.size, 24, track);
+  }
+});
+
+test("Bahrain lifts the shadowed T1 approach without adding fog or overcast lamp energy", () => {
+  const dry = resolveLive("bahrain", "night", "dry").LT;
+  assert.equal(dry.lampRadiusMul, 1.13);
+  for (const wx of ["dry", "overcast", "fog"]) {
+    const { LT } = resolveLive("bahrain", "night", wx);
+    assert.ok(LT.shadows > 0 && LT.blacks > 0 && LT.toe < 0, wx);
+    if (wx !== "dry") {
+      assert.equal(LT.lampBehindBias, 2.5);
+      assert.equal(LT.poolEnergy, 0.6);
+    }
   }
 });

@@ -581,7 +581,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `lampCull` | LAMP COUNT | 16 … 48 | 40 | — |   | apex.js, frame-lights.js×3 |
 | `lampCullFade` | LAMP CULL FADE | 0.02 … 0.9 | 0.35 | — | ✓ | frame-lights.js×2 |
 | `lampGapFill` | DARK-GAP FILL | 0 … 150 | 60 | — |   | track-lights.js×2 |
-| `lampBehindBias` | BEHIND-CAM BIAS | 0.2 … 8 | 5.25 | — |   | frame-lights.js×3 |
+| `lampBehindBias` | BEHIND-CAM BIAS | 0.2 … 8 | 5.25 | — | ✓ | frame-lights.js×3 |
 | `roadChunkLamps` | PER-CHUNK ROAD | 0 … 1 | 0 | — | ✓ | apex.js, game.js×4, chunked.js, glx.js×3, shadow-pass.js |
 | `lampBake` | BAKED LAMP POOLS | 0 … 1 | 1 | — |   | game.js×5, atmosphere.js×2, glx.js×6 |
 | `festive` | FESTIVE LIGHTS | 0 … 2 | 0 | — |   | apex.js, game.js, profiles.js, build-client.js, build-worker.js, festive-lights.js×4 |
@@ -695,7 +695,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `drizzleCount` | DRIZZLE DENSITY | 0 … 1 | 0.3 | — | ✓ | particles.js×2 |
 | `drizzleLen` | DRIZZLE STREAK | 0 … 1 | 0.5 | — |   | particles.js×2 |
 | `drizzleSpeed` | DRIZZLE FALL SPEED | 0 … 1 | 0.6 | — |   | particles.js×2 |
-| `rainOpacity` | RAIN OPACITY | 0 … 4 | 1 | — |   | particles.js×2 |
+| `rainOpacity` | RAIN OPACITY | 0 … 4 | 1 | — | ✓ | particles.js×2 |
 | `rainWind` | RAIN WIND | -3 … 3 | 0.18 | — | ✓ | particles.js×2 |
 | `rainShearWind` | RAIN SPEED SLANT | 0 … 2.25 | 0.9 | — |   | particles.js×2 |
 | `rainShearLen` | RAIN SPEED STRETCH | 0 … 5 | 2 | — |   | particles.js×2 |
