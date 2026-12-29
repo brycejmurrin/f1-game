@@ -6,7 +6,11 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["cota"] =
   function (api) {
-      const { K, out, MAT, n, ds, hw, place, addBox, addPrism, addCyl, addCone, addFrustum, along, onTrack, anchor, vadd, hash, modelGroup, overheadSpan, groundPatch, waterSurface, grandstand, grandstandEx, spectatorHill, bleacher, scaffoldStand, terrace, acacia, plane, cameraTower, building, motorhome, billboard, marshalPost, fence, guardrail, tyreWall, wall, forestEdge, cityFront, backdrop, terrainYAt, groundAt, seat, bakedModel } = api;
+      const { K, out, MAT, n, ds, hw, place, addBox, addPrism, addCyl, addCone, addFrustum, along, onTrack, anchor, vadd, hash, modelGroup, overheadSpan, groundPatch, waterSurface, grandstand, grandstandEx, spectatorHill, bleacher, scaffoldStand, terrace, acacia, plane, cameraTower, building, motorhome, billboard, marshalPost, fence, guardrail, tyreWall, wall, sponsorHoarding, forestEdge, cityFront, backdrop, terrainYAt, groundAt, seat, bakedModel } = api;
+      // Wall and board colours (#15315): Texan red, white and blue, in blocks of 24 m or more with bare steel between.
+      const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.76, 0.13, 0.17], [0.94, 0.94, 0.94], [0.10, 0.22, 0.50]] };
+      const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       // -- Speckled crowd palette (casual Texan race-day colours) --
       const crowdCols = [
@@ -598,12 +602,18 @@
       fence(0.94, 1.00,  1, 5, 3.4, [0.62, 0.64, 0.68]);   // run from the last apex to the line, R
       fence(0.46, 0.62, -1, 6, 3.4, [0.62, 0.64, 0.68]);   // back straight, L
       fence(0.08, 0.14, -1, 8, 3.4, [0.62, 0.64, 0.68]);   // T1-T2 hill descent, L
-      wall(0.94, 0.06, -1, 2.2, 1.1, [0.72, 0.73, 0.76], 0.35, 0.08); // pit wall (alt: T1 slope overlaps its slabs)
+      wall(0.94, 0.06, -1, 2.2, 1.1, [0.72, 0.73, 0.76], 0.35, 0.08, WRAPS); // pit wall (alt: T1 slope overlaps its slabs)
 
       guardrail(0.15, 0.28,  1, 4, [0.80, 0.80, 0.82]);    // Esses, R
       guardrail(0.15, 0.28, -1, 4, [0.80, 0.80, 0.82]);    // Esses, L
       guardrail(0.78, 0.90,  1, 4, [0.80, 0.80, 0.82]);    // triple-apex sweeper, R
       guardrail(0.62, 0.70,  1, 5, [0.80, 0.80, 0.82]);    // T12 hairpin exit, R
+      sponsorHoarding(0.16, 0.27, 1, 4, RAIL_ADS);
+      sponsorHoarding(0.16, 0.27, -1, 4, RAIL_ADS);
+      sponsorHoarding(0.79, 0.89, 1, 4, RAIL_ADS);
+      sponsorHoarding(0.665, 0.70, 1, 5, RAIL_ADS);
+      sponsorHoarding(0.95, 0.05, 1, 9.4, { step: 12, palette: BOARDS });    // foot of the main stand, past the limit
+      sponsorHoarding(0.50, 0.60, -1, 9.4, { step: 12, palette: BOARDS });   // back straight, past the 9 m driving limit
 
       tyreWall(0.058, 0.076,  1, 20, redSteel);            // T1 hairpin outside, past the runoff
       tyreWall(0.61,  0.66,   1, 6, [0.95, 0.85, 0.1]);   // T12 hairpin

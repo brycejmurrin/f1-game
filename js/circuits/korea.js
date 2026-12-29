@@ -86,6 +86,7 @@
     // tree "none": the brief's identity is bare salt fill. "broad" asked the
     // generic scatter for a tree line the engine then dropped (131 of them).
     furniture: { tree: "none", fol: [0.24, 0.40, 0.22], lamp: "none", lc: [0.90, 0.96, 1.0] },
+    barrier: { a: [0.78, 0.14, 0.20], b: [0.93, 0.93, 0.94], c: [0.10, 0.24, 0.56], night: [0.18, 0.18, 0.22], tyre: [0.78, 0.14, 0.20] },   // tyre: the strap on the generic corner stacks (#15315)
     kit: { marshal: "kiosk", rail: "wArmco", fence: "panelled", tyre: "stack", board: "monopole", gantry: "truss", camera: "monopole", hoarding: "panel" },
     standSet: ["alu", "steel", "darkSteel"],
     // Colinear sample 40 m before the 682 m chord into Turn 4. Clears the fold

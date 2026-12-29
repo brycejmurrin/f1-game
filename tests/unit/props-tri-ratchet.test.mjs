@@ -31,6 +31,10 @@ import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
+// 2026-12-29 #15315 (wall and board colours) + #15311: abudhabi 285519 -> 293124 (two wrapped walls on the recorded
+// 4.5 m line, boards opposite the pits), cota 276277 -> 281128 (board runs), hungaroring 215237 -> 218073, interlagos 221751 -> 223207 (board
+// runs on the armco). bahrain 194041 -> 192336: board runs and the main tribunas' seat rakes come in, and the generic
+// pit-straight stand that hid both goes (ownPitStraight). The other sixteen edited circuits stay inside their band. Compaction stays identical.
 // 2026-12-03 #7910 (TecPro follow-up): spa 382665 -> 384722 (+0.54 %), monza 287154 -> 287895,
 // shanghai 246297 -> 246868 take kit.tyre "tecpro" (their scenery tyre walls draw TecPro blocks,
 // not tyre stacks); interlagos 220526 -> 221751 (+0.56 %, all already TecPro): every other block

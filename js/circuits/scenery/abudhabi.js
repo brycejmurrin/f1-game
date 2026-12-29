@@ -12,7 +12,11 @@
         fence, guardrail, tyreWall, marshalPost, wall, along, recordBarrier,
         cityFront, backdrop, mountain, ferrisWheel, landmarkKit,
         modelGroup, overheadSpan, waterSurface, waterBand, groundPatch, circuitKit,
-        bleacher, sailCanopy, floodMast } = api;
+        bleacher, sailCanopy, floodMast, sponsorHoarding } = api;
+      // Wall and board colours (#15315): Gulf teal, white and deep blue, in blocks of 24 m or more with bare steel between.
+      const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.05, 0.56, 0.62], [0.92, 0.93, 0.94], [0.08, 0.20, 0.46]] };
+      const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       const LED_TEAL  = [0.20, 0.85, 0.95];
       const LED_MAG   = [0.95, 0.18, 0.72];
@@ -793,8 +797,11 @@
       recordBarrier(0.03, 0.30, -1, 4.5);
       recordBarrier(0.50, 0.86, 1, 4.5);
       recordBarrier(0.30, 0.48, -1, 4.5);
+      // The concrete wall the fence stands on, at the line recorded above (same driving limit).
+      wall(0.20, 0.30, -1, 4.5, 1.0, [0.80, 0.82, 0.86], 0.4, 0, WRAPS);
+      wall(0.51, 0.60, 1, 4.5, 1.0, [0.80, 0.82, 0.86], 0.4, 0, WRAPS);
       // Pit-wall (solid concrete) along the start/finish straight, pit side
-      wall(sl(0.985), sl(0.07), 1, 3.0, 1.1, [0.80, 0.82, 0.86], 0.6);
+      wall(sl(0.985), sl(0.07), 1, 3.0, 1.1, [0.80, 0.82, 0.86], 0.6, 0, WRAPS);
       // Yas Marina's run-off is asphalt painted in red / white bands. Per-corner
       // aprons at T1 (L), T6 (L), T9 exit (L) and T12 (R); the outside is +1 for a left,
       // -1 for a right. Each band is its own draped patch laid end to end with 1 m
@@ -817,6 +824,8 @@
       guardrail(0.05, 0.18, -1, 6, [0.75, 0.77, 0.80]);
       guardrail(0.32, 0.42, 1, 6, [0.75, 0.77, 0.80]);
       guardrail(0.90, 0.99, -1, 6, [0.75, 0.77, 0.80]);
+      sponsorHoarding(0.33, 0.41, 1, 6, RAIL_ADS);
+      sponsorHoarding(0.90, 0.985, -1, 6, RAIL_ADS);
       // Tyre-wall stacks at the tight corner exits, keyed off def.turns[] (racing frame, via sl()).
       // +k is a LEFT turn, whose outside is the right (+1).
       const TW_T5 = api.def.turns[4] - 0.0035;                    // north hairpin T5 (left), wall centred 18 m before the apex
