@@ -132,7 +132,7 @@ test("healthy() fixture keys exist in the producers (tlx.js envState/backendStat
   for (const k of Object.keys(fx.envState)) assert.match(producers.envState, new RegExp(`\\b${k}\\b`), `envState().${k}`);
   for (const k of Object.keys(fx.backendState)) assert.match(producers.backendState, new RegExp(`\\b${k}\\b`), `backendState().${k}`);
   const check = fs.readFileSync(path.join(ROOT, "tools/gfx/gpu-game-check.mjs"), "utf8");
-  for (const k of ["gpuErrors", "gpuFirstError", "wgxSoftPresent", "headlessUa", "backendState", "envState", "glErrDrain"]) {
+  for (const k of ["gpuErrors", "gpuFirstError", "wgxSoftPresent", "headlessUa", "backendState", "envState", "glErrDrain", "race\\.reached", "race\\.gateMs"]) {
     assert.match(check, new RegExp(`\\b${k}\\b`), `gpu-game-check no longer writes ${k}`);
   }
   for (const k of Object.keys(glx().gfx).filter((x) => x !== "glx" && x !== "wgx")) assert.match(check, new RegExp(`\\b${k}\\b`), k);
@@ -255,11 +255,6 @@ test("a leg that asked for a race and never reached it fails the verdict, on any
     assert.deepEqual(run({ legs: healthy({ [leg]: base }) }).bad, [], "a leg with no race is unaffected");
   }
   assert.equal(legReport("glx", { ...glx(), race: race(false) }, { hardware: false }).bad.length, 1, "software image too");
-  // The field is the producer's: a rename there must fail here, not leave the gate green.
-  const check = fs.readFileSync(path.join(ROOT, "tools/gfx/gpu-game-check.mjs"), "utf8");
-  assert.match(check, /out\.race = \{ beats, drive, reached: false \}/);
-  assert.match(check, /out\.race\.reached = true/);
-  assert.match(check, /out\.race\.gateMs = /);
 });
 
 test("readArtifacts reads the files the legs write and maps unreadable ones to null", () => {
