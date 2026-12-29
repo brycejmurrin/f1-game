@@ -297,15 +297,16 @@ const RealRacePace = (function () {
       t.drivers.forEach((d, di) => seats.push({ driverId: t.id + ":" + di, teamId: t.id, di, code: d.code, num: null }));
     }
     const byCode = new Map(seats.map((s) => [s.code, s]));
-    const pending = [];
+    let pending = [];
     for (const d of script.drivers || []) {
       const s = byCode.get(d.code);
       if (s && s.num == null) s.num = d.num; else pending.push(d);
     }
-    for (const d of pending) {
-      const free = seats.find((s) => s.num == null && d.teamId && s.teamId === d.teamId);
-      if (free) free.num = d.num;
-    }
+    const seat = (d, fits) => { const s = seats.find((x) => x.num == null && fits(x)); if (s) s.num = d.num; return !!s; };
+    pending = pending.filter((d) => !(d.teamId && seat(d, (s) => s.teamId === d.teamId)));
+    // Whoever still waits takes the first free seat in roster order: an older season's third driver of a
+    // team would otherwise be left out while a 2026 seat sat empty (#15340).
+    for (const d of pending) seat(d, () => true);
     return seats.filter((s) => s.num != null).map((s) => ({ driverId: s.driverId, num: s.num, teamId: s.teamId, di: s.di }));
   }
 

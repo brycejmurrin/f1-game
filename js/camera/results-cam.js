@@ -1,8 +1,8 @@
 /* Apex 26 — RESULTS CAM (ResultsCam.create(G)): chequered-flag finish cut,
  * slow orbit behind the results sheet, and a short highlights montage from the
  * solo ReplayBuf tags. Solo presentation only — never touches netplay authority
- * or career settlement. Off on mobile / PerfGov.tier() >= 2. Flag/orbit
- * poses cap at 30 fps; highlights re-pose every frame. Curvature only via G.camVantage (broadcast-only). */
+ * or career settlement. Off on mobile / PerfGov.tier() >= 2. Every phase
+ * re-poses every frame (#5030, #15341). Curvature only via G.camVantage (broadcast-only). */
 "use strict";
 const ResultsCam = (function () {
   const CHEQ_S = 2.2;
@@ -11,7 +11,6 @@ const ResultsCam = (function () {
   const ORBIT_HEIGHT = 6;
   const HIGHLIGHT_CLIP_S = 4;
   const HIGHLIGHT_MAX_S = 45;
-  const FRAME_DT = 1 / 30;
 
   function enabled(G) {
     if (G.gfx?.isMobile) return false;
@@ -64,7 +63,7 @@ const ResultsCam = (function () {
   function create(G, eligible) {
     Log.info("game", "ResultsCam.create");
     let phase = "idle";   // idle | chequered | orbit | highlights | done
-    let age = 0, orbitYaw = 0, frameAcc = 0;
+    let age = 0, orbitYaw = 0;
     let reel = [], reelIdx = 0, clipAge = 0;
     const _cam = { eye: [0, 0, 0], target: [0, 0, 0], fov: 55, far: 900, fog: 1, _resultsCam: true };   // publish()'s pooled dbgCam; no fog field = the dev hook's 0.15 (#4957, #14453)
     let replayApi = null;
@@ -108,7 +107,7 @@ const ResultsCam = (function () {
     }
     function reset() {
       endHighlights();
-      phase = "idle"; age = 0; orbitYaw = 0; frameAcc = 0;
+      phase = "idle"; age = 0; orbitYaw = 0;
       reel = []; reelIdx = 0; clipAge = 0;
       if (G.dbgCam && G.dbgCam._resultsCam) G.dbgCam = null;
       if (typeof document !== "undefined") {
@@ -157,7 +156,7 @@ const ResultsCam = (function () {
       if (G.track && typeof Tracks !== "undefined") {
         const s = pose ? pose.s : p.s, x = pose ? pose.x : p.x;
         Tracks.sample(G.track, s, anchor);
-        const bank = Tracks.banking ? Tracks.banking(G.track, s, x) : null;
+        const bank = Tracks.banking ? Tracks.banking(G.track, s, x, bankScratch) : null;
         y = anchor.p[1] + (bank ? bank.dy : 0);
       }
       const pos = pose && pose.carPos;
@@ -184,7 +183,7 @@ const ResultsCam = (function () {
     function startPodium() {
       if (!podiumAllowed()) return false;
       endHighlights();
-      phase = "podium"; age = 0; orbitYaw = 0; frameAcc = 0;
+      phase = "podium"; age = 0; orbitYaw = 0;
       const pose = doOrbit();
       publish(pose);
       return !!pose;
@@ -223,11 +222,8 @@ const ResultsCam = (function () {
       if (phase === "podium") {
         if (!podiumAllowed()) { reset(); return false; }
       } else if (!allowed()) { reset(); return false; }
-      frameAcc += dt;
-      // Highlights re-pose every rendered frame: a 30 Hz pose under a 60/120 Hz render stepped the cars (#5030).
-      if (phase !== "highlights" && frameAcc < FRAME_DT) return true;   // still live, but skip work
-      const step = frameAcc; frameAcc = 0;
-      age += step;
+      // Every phase re-poses every frame: a 30 Hz gate stepped the cars (#5030) and beat against the display down to 15 Hz (#15341).
+      age += dt;
       if (phase === "chequered") {
         const pose = cheqPose();
         publish(pose);
@@ -236,14 +232,14 @@ const ResultsCam = (function () {
       }
       if (phase === "orbit" || phase === "podium") {
         if (!(phase === "podium" && reduceMotion())) {
-          orbitYaw += (Math.PI * 2 / ORBIT_PERIOD_S) * step;
+          orbitYaw += (Math.PI * 2 / ORBIT_PERIOD_S) * dt;
         }
         const pose = doOrbit();
         publish(pose);
         return true;
       }
       if (phase === "highlights") {
-        clipAge += step;
+        clipAge += dt;
         const clip = reel[reelIdx];
         if (!clip || clipAge >= (clip.t1 - clip.t0)) {
           reelIdx++; clipAge = 0;
@@ -291,7 +287,7 @@ const ResultsCam = (function () {
     };
   }
 
-  // ORBIT_RADIUS / ORBIT_HEIGHT / HIGHLIGHT_* / FRAME_DT / enabled
+  // ORBIT_RADIUS / ORBIT_HEIGHT / HIGHLIGHT_* / enabled
   // stay module-local — no external readers (tests pin
   // create / orbitPose / highlightsReel / CHEQ_S / ORBIT_PERIOD_S).
   return {

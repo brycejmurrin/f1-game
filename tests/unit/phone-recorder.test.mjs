@@ -81,6 +81,70 @@ test("start captures facts once, then samples on 2048 frames and on the 2 min ti
   assert.ok(rec.endedAt && rec.durationMin > 1.9);
 });
 
+// PerfGov.tick() keeps drawn frames only, as this stand-in does; both 100 ms gaps end on a skipped draw.
+test("a stall that ends on a skipped draw is in the recorded intervals (#15256)", () => {
+  const PerfGov = { ring: [], tick(ms, drawn) { if (drawn) this.ring.push(ms); }, frameStats() {
+    const a = this.ring.slice().sort((x, y) => x - y); return { frames: a.length, p99: a.at(-1), maxMs: a.at(-1), droppedSimS: 0 }; } };
+  const PR = load({ PerfGov }), f = fakeEnv();
+  f.env.sample = PR.liveEnv().sample;
+  const r = PR.create(f.env); r.start(); r.frame(f.t);
+  for (let i = 1; i <= 200; i++) {
+    const ms = i === 60 || i === 140 ? 100 : 10;
+    f.t += ms; PerfGov.tick(ms, i % 2 === 1); r.frame(f.t);
+  }
+  r.stop();
+  assert.equal(PerfGov.frameStats().maxMs, 10, "the premise: drawn-only history misses both stalls");
+  const { frame } = JSON.parse(r.serialize()).samples.at(-1);
+  assert.deepEqual(frame, { droppedSimS: 0, metric: "raf-interval", frames: 200, p50: 10, p95: 10, p99: 10, max: 100 });
+});
+
+test("the interval ring keeps the newest window, empties on start(), and never allocates per frame", () => {
+  let made = 0;
+  const PR = load({ Float64Array: class extends Float64Array { constructor(...a) { super(...a); made++; } } }), f = fakeEnv();
+  const r = PR.create(f.env);
+  const run = (n, ms) => { for (let i = 0; i < n; i++) { f.t += ms; r.frame(f.t); } };
+  r.start(); r.frame(f.t); run(1, 500); run(100, 10);
+  const before = made; run(PR.WINDOW_FRAMES - 200, 10);
+  assert.equal(made, before, "no typed array per frame");
+  assert.equal(r.sample("mid").frame.max, 500);
+  run(200, 10);
+  const full = r.sample("full").frame;
+  assert.equal(full.frames, PR.WINDOW_FRAMES);
+  assert.equal(full.max, 10, "the oldest interval fell out of the window");
+  r.stop(); r.start();
+  assert.equal(r.record().samples[0].frame.frames, 0);
+  assert.equal(r.record().samples[0].frame.max, null);
+});
+
+test("time with the page hidden is not recorded as a stall", () => {
+  const PR = load(), f = fakeEnv(), r = PR.create(f.env);
+  r.start(); r.frame(f.t);
+  f.t += 10; r.frame(f.t); r.visibility("hidden");
+  f.t += 60000; r.visibility("visible"); r.frame(f.t);
+  f.t += 10; r.frame(f.t);
+  const s = r.sample("back");
+  assert.equal(s.frame.frames, 2);
+  assert.equal(s.frame.max, 10);
+  assert.deepEqual(Array.from(r.record().events, (e) => e.state), ["hidden", "visible"]);
+});
+
+test("the page's visibilitychange listener breaks the interval across a hidden page", () => {
+  let now = 1000, raf = null, onVis = null;
+  const el = () => ({ setAttribute() {} });
+  const document = { visibilityState: "visible", body: { appendChild() {} }, createElement: el, getElementById: () => null, querySelector: () => null,
+    addEventListener: (type, fn) => { if (type === "visibilitychange") onVis = fn; } };
+  const PR = load({ document, setTimeout() {}, performance: { now: () => now }, requestAnimationFrame: (fn) => { raf = fn; return 1; },
+    localStorage: { getItem: () => null, setItem() {} } });
+  const frame = (ms) => { now += ms; const fn = raf; raf = null; fn(now); };
+  PR.start(); frame(10); frame(10);
+  document.visibilityState = "hidden"; onVis();
+  now += 60000; document.visibilityState = "visible"; onVis();
+  frame(10); frame(10);
+  PR.stop();
+  const { frame: got } = JSON.parse(PR.json()).samples.at(-1);
+  assert.deepEqual([got.frames, got.max], [2, 10]);
+});
+
 test("a 30 Hz page (Low Power Mode) reads as 30 Hz", () => {
   const PR = load();
   const f = fakeEnv();
@@ -225,7 +289,7 @@ test("live readers never throw without the game and never touch the GPU timer", 
   const PR = load();
   const env = PR.liveEnv();
   const s = env.sample();
-  assert.equal(s.frame.frames, 0);
+  assert.equal(s.frame.droppedSimS, null);
   assert.equal(s.renderScale, null);
   assert.doesNotThrow(() => env.facts());
   let touched = false;
@@ -239,14 +303,14 @@ test("live readers never throw without the game and never touch the GPU timer", 
 test("live sample reads PerfGov and GLX but writes neither", () => {
   const calls = [];
   const PerfGov = {
-    frameStats: () => ({ frames: 2048, p50: 16.6, p95: 22.1, p99: 33.4, maxMs: 80, droppedSimS: 0 }),
+    frameStats: () => ({ frames: 2048, p50: 16.6, p95: 22.1, p99: 33.4, maxMs: 80, droppedSimS: 0.25 }),
     fpsEMA: () => 16.7, floorMs: () => 16.7, tier: () => 2, userTier: () => 1, autoShed: () => 1,
     autoRes: () => true, scaleFutile: () => false, tierFutile: () => false,
     setAutoRes() { calls.push("set"); }, setUserTier() { calls.push("set"); },
   };
   const GLX = { getRenderScale: () => 0.8, __tlx: { memState: () => ({ mats: 40, progs: 12, mirror: { sweeps: 3 }, name: "x" }) } };
   const s = load({ PerfGov, GLX, GfxQuality: { current: () => "medium" } }).liveEnv().sample();
-  assert.equal(s.frame.p99, 33.4);
+  assert.deepEqual(JSON.parse(JSON.stringify(s.frame)), { droppedSimS: 0.25 }, "the drawn-only percentiles stay out of the file (#15256)");
   assert.equal(s.renderScale, 0.8);
   assert.equal(s.tier, 2);
   assert.equal(s.preset, "medium");
@@ -325,14 +389,14 @@ test("reads game modules that are top-level consts, not window properties (the r
   const ctx = vm.createContext({ Math, JSON, Object, Array, String, Number, Date, Promise, Map, isFinite, setTimeout });
   ctx.globalThis = ctx;
   // `const` at script top level is lexical: invisible as ctx.PerfGov, visible to bare-name lookups.
-  vm.runInContext(`const PerfGov = { frameStats: () => ({ frames: 77, p50: 16, p95: 20, p99: 30, maxMs: 40 }), fpsEMA: () => 16.7, floorMs: () => 16.7,
+  vm.runInContext(`const PerfGov = { frameStats: () => ({ frames: 77, droppedSimS: 0.5 }), fpsEMA: () => 16.7, floorMs: () => 16.7,
     tier: () => 1, userTier: () => 0, autoShed: () => 0, autoRes: () => true, scaleFutile: () => false, tierFutile: () => false };
     const GLX = { getRenderScale: () => 0.9 }; const GfxQuality = { current: () => "high" };`, ctx);
   assert.equal(ctx.PerfGov, undefined, "the premise: not a property of the global object");
   vm.runInContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
   const PR = vm.runInContext(SRC + "\n;PhoneRecorder", ctx, { filename: absSrc("js/perf/phone-recorder.js") });
   const s = PR.liveEnv().sample();
-  assert.equal(s.frame.frames, 77);
+  assert.equal(s.frame.droppedSimS, 0.5);
   assert.equal(s.renderScale, 0.9);
   assert.equal(s.tier, 1);
   assert.equal(s.preset, "high");

@@ -59,9 +59,9 @@ const HudLayoutEditor = (() => {
       [["announce"], () => true, "shows with a race message", true],
       // MIRROR: DISPLAY › HUD › MIRROR off greys the sliders (hard). AUTO / a
       // chase cam / a session collapse soft-hides the frame — like SPEED's wheel
-      // LCD rule, a place (data-hl-user) turns it ON via revealMirror().
+      // LCD rule, a place (data-hl-user) turns it ON via revealMirror(). MirrorPass AFT views stay without it (#15253).
       [["mirror"], (h, a) => !a && mirrorMode() === "off", "MIRROR is off (DISPLAY › HUD › MIRROR)"],
-      [["mirror"], (h, a, off, el) => !a && !!(el && el.hidden), "MIRROR is not needed now — move it to show it", true],
+      [["mirror"], (h, a, off, el) => !a && !!(el && el.hidden), "MIRROR is not needed now — move it to show it (never in REAR CAM or REVERSE)", true],
     ].map(Object.freeze));
     /** Live: is element `el` drawn? (hidden attribute, display none, zero box) */
     function drawn(el) {

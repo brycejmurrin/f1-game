@@ -1446,6 +1446,8 @@ test("MIRROR: off is hard; soft-hidden until placed; placing turns MIRROR on", (
   mir.hidden = true;
   const rSoft = soft.H.hiddenReason("mirror");
   assert.ok(rSoft && rSoft.soft && /not needed/.test(rSoft.reason), "soft until placed: " + JSON.stringify(rSoft));
+  // #15273: placing it cannot show it in the two views that already look back, so the note must say so.
+  assert.equal(rSoft.reason, "MIRROR is not needed now — move it to show it (never in REAR CAM or REVERSE)");
 
   // Placing (non-shipped offset → data-hl-user) flips MirrorPass to ON and clears hidden.
   soft.H.set("mirror", { x: 5 }, "other");
