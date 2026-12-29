@@ -70,7 +70,7 @@ function load(opts = {}) {
     recordControls: () => ({ autoThrottle: !!opts.auto }),
     store: { get: (k, d) => (stored.has(k) ? stored.get(k) : d), set: (k, v) => stored.set(k, v) },
   };
-  return { O, G, said, stored, on: O.create(G, opts.lineApi) };
+  return { O, G, said, stored, on: O.create(G, opts.lineApi), setUrgency: (u) => { opts.urgency = u; } };
 }
 const step = (on, n, dt) => { for (let i = 0; i < (n || 1); i++) on.tick(dt != null ? dt : 1 / 60); };
 
@@ -940,6 +940,12 @@ test("#15213: another mark's gap does not cost the brake mark its zone, but a li
   a.G.announceBusy = false;
   step(a.on, 1);
   assert.equal(a.said[1]?.[0], "BRAKE — S — into the corner", "inside the 8 s gap");
+
+  const cueOn = load({ urgency: 0.1, aeroArmed: true });
+  step(cueOn.on, 1);
+  cueOn.setUrgency(0.9);
+  step(cueOn.on, 1);
+  assert.equal(cueOn.said[1]?.[0], "BRAKE — S — into the corner", "the same rule with the cue on");
 
   const refused = cueOff();
   let asked = 0;

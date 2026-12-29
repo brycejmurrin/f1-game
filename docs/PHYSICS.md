@@ -1333,7 +1333,7 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
 - **Fuel is a small effect, on purpose.** A full tank costs about 0.3 to 0.7 s a lap at the start: the fuel-only
   slopes in `tests/data/learn-drill-refs.json` (`stint`) are −0.034 to −0.071 s a lap over 10 laps. A real 2026
   tank is worth about 2.1 to 2.8 s, 3 to 8 times more. It slows acceleration and top speed only (`FUEL_ACCEL`,
-  `FUEL_VMAX`), never braking or cornering: a design shortcut Bryce kept (#15213).
+  `FUEL_VMAX`); braking and cornering feel it only through extra tyre wear (`FUEL_LOAD`): a design shortcut Bryce kept (#15213).
 - **Life is a fraction of the SCHEDULED distance, not a lap count.** Real
   degradation over a 25-lap stint accumulates ~1.5 s against a ~21 s pit loss,
   so a literal port of real rates means no stop is ever worth making at any
