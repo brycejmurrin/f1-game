@@ -1226,6 +1226,18 @@ test("menu background has separate landscape and portrait slots (#7157)", () => 
   assert.equal(b.PS.background(), P, "empty landscape falls back to portrait");
 });
 
+test("background() follows the layout viewport, not a stale innerWidth/innerHeight pair (#15225)", () => {
+  const L = "data:image/jpeg;base64,TEFORA==", P = "data:image/jpeg;base64,UE9SVA==";
+  const b = boot(), root = b.dom.document.documentElement;
+  const layout = (w, h) => { for (const [k, v] of [["clientWidth", w], ["clientHeight", h]]) Object.defineProperty(root, k, { value: v, configurable: true }); };
+  b.PS.setBackground(L, "landscape"); b.PS.setBackground(P, "portrait");
+  b.win.innerWidth = 393; b.win.innerHeight = 852;
+  layout(852, 393); assert.equal(b.PS.background(), L);
+  layout(393, 852); b.win.innerWidth = 852; b.win.innerHeight = 393;
+  assert.equal(b.PS.background(), P);
+  layout(0, 0); assert.equal(b.PS.background(), L, "no layout size: the window sizes answer");
+});
+
 test("portrait orientation: no-arg read, slot choice, CLEAR and a failed write (#7157)", async () => {
   const L = "data:image/jpeg;base64,TEFORA==", P = "data:image/jpeg;base64,UE9SVA==";
   const b = boot(); b.win.innerWidth = 393; b.win.innerHeight = 852;

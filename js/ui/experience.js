@@ -456,20 +456,29 @@ const UiExperience = (function () {
       failure = false; signature = ""; overlay.removeAttribute("data-home-ready"); stamp();
     });
     window.addEventListener("apex26:photo-background", stamp);
-    let photoTall = window.innerHeight > window.innerWidth;
+    // The layout viewport (UI contract 2026-11-06 rule 1): innerWidth/Height is the
+    // visual viewport on iOS and can hold the portrait pair at a landscape launch.
+    const icb = () => {
+      const r = document.documentElement;
+      return (r && r.clientWidth > 0 && r.clientHeight > 0) ? [r.clientWidth, r.clientHeight] : [window.innerWidth | 0, window.innerHeight | 0];
+    };
+    const isTall = () => { const [w, h] = icb(); return h > w; };
+    let photoTall = isTall();
     // #10272: the shown slot's saved frame, through --home-scene-size / --home-scene-pos (default: cover / center).
     let framed = "";
     function paintFrame(photo) {
       framed = photo;
       const P = photo ? PhotoStudio : null, slot = P ? P.shownSlot() : "";   // a photo implies PhotoStudio (stamp read it there)
-      const css = slot ? P.frameCss(P.frame(slot), window.innerWidth, window.innerHeight, P.imageAspect(photo, () => { if (framed === photo) paintFrame(photo); })) : { size: "cover", pos: "center" };
+      const css = slot ? P.frameCss(P.frame(slot), ...icb(), P.imageAspect(photo, () => { if (framed === photo) paintFrame(photo); })) : { size: "cover", pos: "center" };
       overlay.style.setProperty("--home-scene-size", css.size);
       overlay.style.setProperty("--home-scene-pos", css.pos);
     }
-    window.addEventListener("resize", () => {   // rotate swaps the slot, no rebuild; any resize re-fits a zoomed frame
-      const tall = window.innerHeight > window.innerWidth;
+    function photoViewport() {   // rotate swaps the slot, no rebuild; any resize re-fits a zoomed frame
+      const tall = isTall();
       if (tall !== photoTall) { photoTall = tall; stamp(); } else if (framed) paintFrame(framed);
-    });
+    }
+    window.addEventListener("resize", photoViewport);
+    window.UiShape?.orientationMedia?.addEventListener?.("change", photoViewport);   // iOS can send no resize once the sizes land
     stamp();
     // Resize used to sit inside the Home signature (innerWidth/Height + pane),
     // so every narrow rotate tore down beginHome and blacks the canvas for
@@ -509,12 +518,6 @@ const UiExperience = (function () {
         } catch (_) { /* probe hygiene — never block leaving Home */ }
       }
     }
-    // The layout viewport (UI contract 2026-11-06 rule 1): innerWidth/Height is the
-    // visual viewport on iOS and can hold the portrait pair at a landscape launch.
-    const icb = () => {
-      const r = document.documentElement;
-      return (r && r.clientWidth > 0 && r.clientHeight > 0) ? [r.clientWidth, r.clientHeight] : [window.innerWidth | 0, window.innerHeight | 0];
-    };
     let [lastViewportW, lastViewportH] = icb();
     function settleHomeViewport() {
       resizeTimer = 0;

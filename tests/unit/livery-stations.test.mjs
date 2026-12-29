@@ -20,7 +20,7 @@ function load() {
                    "js/car/car-body-geom.js", "js/car/car3d.js", "js/car/cockpit-rig.js", "js/car/car-mesh.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: path.join(ROOT, f) });
   const grab = (n) => vm.runInContext(n, ctx);
-  return { S: grab("LiveryStations"), T: grab("LiveryTex"), Car3D: grab("Car3D"), CarMesh: grab("CarMesh"),
+  return { ctx, S: grab("LiveryStations"), T: grab("LiveryTex"), Car3D: grab("Car3D"), CarMesh: grab("CarMesh"),
            Geom: grab("CarBodyGeom"), Teams: grab("Teams"), Parts: grab("Parts") };
 }
 const M = load();
@@ -165,6 +165,27 @@ test("driver code comes from the race number, else the team short name", () => {
   // resolveRaceNumber returns numberOverride as-is; a string must still resolve.
   assert.equal(M.S.driverCode("mercedes", "63"), "RUS");
   assert.equal(M.T.driverCode("ferrari", "44"), "HAM");
+});
+
+test("in a career the code is the seated driver's, not the shipped row's (#15230)", () => {
+  const seats = { "haas:1": { code: "TST", num: 99 }, "audi:0": { code: "RUS", num: 63 } };
+  M.ctx.Career = { driverOverride: (id, i) => seats[id + ":" + i] || null };
+  try {
+    assert.equal(M.S.driverCode("haas", 99), "TST", "the career driver");
+    assert.equal(M.S.driverCode("audi", 63), "RUS", "a driver the market moved keeps their code");
+    assert.equal(M.S.driverCode("ferrari", 44), "HAM", "a seat the career left alone reads the shipped row");
+  } finally { delete M.ctx.Career; }
+  assert.equal(M.S.driverCode("mercedes", 63), "RUS");
+  assert.equal(M.S.driverCode("ferrari", 44), "HAM");
+  assert.notEqual(M.S.driverCode("haas", 99), "TST");
+});
+
+test("with no number passed, the atlas paints the team's first Teams.LIST number, else 0 (#15230)", () => {
+  const F = load(), haas = F.Teams.LIST.find((t) => t.id === "haas");
+  haas.drivers[0].num = 77;
+  assert.equal(F.T._t.resolveRaceNumber(null, "haas"), 77);
+  assert.equal(F.T._t.resolveRaceNumber(5, "haas"), 5);
+  assert.equal(F.T._t.resolveRaceNumber(null, "nobody"), 0);
 });
 
 test("each station has a livery ON / OFF, and OFF paints nothing in its region", () => {

@@ -2997,7 +2997,7 @@ test("WGX remaps off-axis proj (garage lens shift) with Z01·P before V", () => 
 
 test("setup preview passes explicit view for garage off-axis backends", () => {
   const cam = code("js/garage/setup-camera.js");
-  assert.match(cam, /viewProj:\s*_spVP,\s*view:\s*_spView/);
+  assert.match(cam, /F\.viewProj\s*=\s*_spVP;\s*F\.view\s*=\s*_spView;/);
 });
 
 test("TLX WebGPU path never claims #game as WebGL2 after renderer.init()", () => {
@@ -5110,9 +5110,9 @@ test("boot audit: scenery loads are memoised, car assets warm in startRace, deca
   // decal key: the livery half is memoised on store.rev, the teamMeshKey pattern.
   // …and each FULL key (prefix + seat [+ ":P"]) is memoised on that entry, so a hit concatenates nothing.
   assert.match(cd, /const key = decalKeyFor\(team, num, isPlayer\);/, "getCarDecalTexture builds its key from the memoised prefix");
-  assert.match(cd, /k = e\.val \+ \(num == null \? "_" : num\) \+ \(isPlayer \? ":P" : ""\)/, "the full key is the prefix + seat (+ :P), as before");
+  assert.match(cd, /k = e\.val \+ \(num == null \? "_" : num\) \+ ":" \+ LiveryTex\.driverCode\?\.\(team\.id, num\) \+ \(isPlayer \? ":P" : ""\)/, "the full key is the prefix + seat + painted driver code (+ :P)");
   // A live paint draft swaps the livery id for its own tag (B·H13 hunter finding 3), memoised the same way.
-  assert.match(cd, /if \(c && c\.rev === G\.store\.rev && c\.tag === tag\) return c;[\s\S]{0,200}team\.id \+ ":" \+ \(tag \|\| livTag\(team\)\) \+ ":"/, "decalKeyEntry invalidates on store.rev and on the draft tag");
+  assert.match(cd, /if \(c && c\.rev === G\.store\.rev && c\.tag === tag && c\.car === car\) return c;[\s\S]{0,200}team\.id \+ ":" \+ \(tag \|\| livTag\(team\)\) \+ ":"/, "decalKeyEntry invalidates on store.rev, the draft tag and the live career");
 });
 
 test("GLX links its core programs as one parallel batch when KHR_parallel_shader_compile exists", () => {

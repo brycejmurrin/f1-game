@@ -3,18 +3,24 @@
  * drawn at the render-interpolated time instead of the raw per-tick lapTime.
  * (results-cam and photo-cam dbgCam identity pins live in results-cam.test.mjs
  * and photomode-hold.test.mjs, beside their harnesses.)
+ * #15232: warm TrackSpline.project() calls with a pooled `out` stay under a byte limit,
+ * measured in a child process (this file again, CAMERA_ALLOC_CHILD=1).
  * Run: node --test tests/unit/camera-alloc-7678.test.mjs
  */
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { GAME_REL, symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { camModesStub } from "../helpers/camera-modes.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
+const CHILD = !!process.env.CAMERA_ALLOC_CHILD, test = CHILD ? () => {} : nodeTest;   // the census child registers no test
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 const quiet = { info() {}, debug() {}, warn() {}, enabled() { return false; } };
 
@@ -102,4 +108,50 @@ test("flyby syncPresentation writes data-sectors only when the shown value chang
   ctx.sync({ sectors: 0, dipMs: 100 }, false);
   assert.equal(writes, 3);
   assert.equal(ds.sectors, "");
+});
+
+/* #15232. A 2000-node oval, projected from points around the lap. The optimiser is on (a boxed
+ * double is all that is left, and only the optimiser removes those), so the child warms the call
+ * first. A 64 MB new space holds a whole window (min AND max: max alone starts small, and a
+ * scavenge inside the window hides the garbage); the lowest of 5 windows drops a late compile.
+ * Bytes per call = the heapUsed growth over the window. Measured 2026-12-29 (Node 22): 219-240 B,
+ * was 2472-4705 B with the closures. */
+function projectCensus() {
+  const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Float64Array, Int32Array, isFinite, Log: quiet });
+  for (const f of ["js/core/mat4.js", "js/track/core/spline.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
+  const TS = vm.runInContext("TrackSpline", ctx);
+  const n = 2000, arr = (f) => Float64Array.from({ length: n }, (_, i) => f(i / n * 2 * Math.PI));
+  const track = { n, total: 5000, px: arr((a) => 1000 * Math.cos(a)), py: arr((a) => 10 * Math.sin(a)), pz: arr((a) => 500 * Math.sin(a)),
+    rx: arr(Math.cos), rz: arr(Math.sin), tx: arr((a) => -Math.sin(a)), tz: arr(Math.cos) };
+  const out = { s: 0.5, lat: 0.5, k: 0, heading: 0.5, dist: 0.5 };
+  const run = (calls, hinted, tall) => {
+    for (let c = 0; c < calls; c++) {
+      const i = (c * 37) % n;
+      TS.project(track, track.px[i] + 9.5, track.pz[i] - 4.5, hinted ? i * 2.5 + 0.25 : null, tall ? track.py[i] + 0.5 : null, out);
+    }
+  };
+  const res = {};
+  for (let w = 0; w < 4; w++) run(20000, w & 1, w & 2);
+  for (const [name, hinted, tall] of [["grid", 0, 0], ["grid+height", 0, 1], ["hint", 1, 0], ["hint+height", 1, 1]]) {
+    run(20000, hinted, tall);
+    let best = Infinity;
+    for (let k = 0; k < 5; k++) {
+      globalThis.gc();
+      const h0 = process.memoryUsage().heapUsed;
+      run(5000, hinted, tall);
+      best = Math.min(best, (process.memoryUsage().heapUsed - h0) / 5000);
+    }
+    res[name] = Math.round(best);
+  }
+  process.stdout.write(JSON.stringify(res) + "\n");
+}
+if (CHILD) projectCensus();
+
+test("#15232: a warm project() with a pooled out makes no garbage beyond a few boxed doubles", () => {
+  const r = spawnSync(process.execPath, ["--expose-gc", "--min-semi-space-size=64", "--max-semi-space-size=64", fileURLToPath(import.meta.url)],
+    { env: cleanEnv({ CAMERA_ALLOC_CHILD: "1" }), encoding: "utf8", timeout: 120000 });
+  assert.equal(r.status, 0, r.stderr);
+  const bytes = JSON.parse(r.stdout.trim().split("\n").pop());
+  assert.equal(Object.keys(bytes).length, 4);
+  for (const [name, b] of Object.entries(bytes)) assert.ok(b >= 0 && b <= 512, `${name}: ${b} B a call (${JSON.stringify(bytes)})`);
 });

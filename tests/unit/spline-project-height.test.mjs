@@ -114,13 +114,16 @@ test("omitting the height changes nothing for callers that never passed one", ()
  * with a height), every node, alternately each segment midpoint (where two
  * segments tie on a clamped endpoint) or a point 12 m right of the node, and
  * far / non-finite queries that must take the linear fallback. */
-/** The pre-grid full search: every segment, ascending, strict `<`. */
-function reference(track, wx, wz, wy) {
+/** The pre-grid search: every segment ascending, or the ±16-node window round `hint`, strict `<`. */
+function reference(track, wx, wz, wy, hint) {
   const n = track.n, L = track.total, ds = L / n;
   const px = track.px, pz = track.pz, rx = track.rx, rz = track.rz, tx = track.tx, tz = track.tz, py = track.py;
   const useY = (wy != null && isFinite(wy) && py && py.length === n);
   let bestD2 = Infinity, bestCost = Infinity, bestK = 0, bestT = 0, bestCx = 0, bestCz = 0;
-  for (let i = 0; i < n; i++) {
+  const hinted = hint != null && isFinite(hint), hs = hinted ? ((hint % L) + L) % L : -1;
+  const h = hinted ? ((Math.round(hint / ds) % n) + n) % n : 0;
+  for (let q = hinted ? h - 16 : 0, end = hinted ? h + 16 : n - 1; q <= end; q++) {
+    const i = ((q % n) + n) % n;
     const j = (i + 1) % n;
     const ax = px[i], az = pz[i];
     const dx = px[j] - ax, dz = pz[j] - az;
@@ -131,6 +134,7 @@ function reference(track, wx, wz, wy) {
     const ex = wx - cx, ez = wz - cz;
     const d2 = ex * ex + ez * ez;
     let cost = d2;
+    if (hs >= 0) { let da = Math.abs(((i + t) * ds) - hs); da = Math.min(da, L - da); cost += 0.08 * da * da; }
     if (useY) { const ey = wy - (py[i] + (py[j] - py[i]) * t); cost += ey * ey; }
     if (cost < bestCost) { bestCost = cost; bestD2 = d2; bestK = i; bestT = t; bestCx = cx; bestCz = cz; }
   }
@@ -187,6 +191,34 @@ for (const id of ["suzuka", "monaco", "spa"]) {
     assert.ok(checked > 2 * tr.n, "probe set covers every node");
   });
 }
+
+// #15232: the search state moved out of closures; the hinted window must stay bit-equal too.
+for (const id of ["suzuka", "monaco", "spa"]) {
+  test(`${id}: hinted project() equals the windowed scan at every probe, with and without a height`, () => {
+    const tr = trackOf(id), step = tr.total / tr.n, out = { s: 0, lat: 0, k: 0, heading: 0, dist: 0 };
+    probes(tr).forEach(([x, z, y], i) => {
+      // on the lap, a lap behind and a lap ahead, across the start line, and a hint that is no number
+      const hint = i % 50 === 0 ? NaN : i % 50 === 1 ? 0 : ((i >> 1) + (i % 7) - 3) * step + ((i % 3) - 1) * tr.total;
+      for (const wy of [null, y == null ? tr.py[i % tr.n] : y]) {
+        assert.deepEqual({ ...T.project(tr, x, z, hint, wy, out) }, reference(tr, x, z, wy, hint), `${id} at (${x}, ${z}, ${wy}) hint ${hint}`);
+      }
+    });
+  });
+}
+
+test("a track without a height profile, or too short for the grid, still equals the scan", () => {
+  const tr = trackOf("spa");
+  const flat = { ...tr, py: null, _segGrid: null };
+  const n = 20, ang = (i) => i / n * 2 * Math.PI, arr = (f) => Float64Array.from({ length: n }, (_, i) => f(ang(i)));
+  const tiny = { n, total: 60, px: arr((a) => 10 * Math.cos(a)), py: arr(() => 0), pz: arr((a) => 10 * Math.sin(a)),
+    rx: arr(Math.cos), rz: arr(Math.sin), tx: arr((a) => -Math.sin(a)), tz: arr(Math.cos) };
+  for (let i = 0; i < 40; i++) {
+    const x = flat.px[i * 9] + i - 20, z = flat.pz[i * 9] - i;
+    for (const hint of [null, i * 9 * flat.total / flat.n]) assert.deepEqual({ ...T.project(flat, x, z, hint, 5) }, reference(flat, x, z, 5, hint));
+    for (const hint of [null, i * 3]) assert.deepEqual({ ...T.project(tiny, i - 20, 7 - i / 3, hint, 1) }, reference(tiny, i - 20, 7 - i / 3, 1, hint));
+  }
+  assert.equal(tiny._segGrid, undefined, "under 64 nodes the grid is not built");
+});
 
 test("the segment grid packs signed IDs in ascending order within row-major cells", () => {
   const n = 64;

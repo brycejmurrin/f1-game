@@ -144,6 +144,19 @@ test("preset delete leaves fitted setup unchanged and unsupported libraries unto
   h.store.write("setupPresets.mercedes", { v: 2, items: [{ unknown: true }] }); const before = h.store.get("setupPresets.mercedes");
   assert.equal(h.api.save(h.store, "mercedes", "Other", current).reason, "incompatible"); assert.deepEqual(h.store.get("setupPresets.mercedes"), before);
 });
+test("picking another saved setup clears the confirm message; a save keeps its own", () => {
+  const h = presets(), current = h.tune.get("mercedes"), root = h.el("div", "setups");
+  const a = h.api.save(h.store, "mercedes", "Alpha", { ...current, arbF: 9 }).row, b = h.api.save(h.store, "mercedes", "Beta", current).row;
+  h.api.mount(root, { store: h.store, teamId: "mercedes" });
+  const pick = root.querySelector("select"), note = root.querySelector(".player-tool-note"), name = root.querySelector("input");
+  const [saveB, applyB, deleteB] = root.querySelectorAll("button");
+  const choose = (id) => { pick.value = id; pick.onchange(); };
+  choose(a.id); applyB.onclick(); assert.equal(note.textContent, "Only these mechanical values will change. Confirm to apply.");
+  choose(b.id); assert.equal(note.textContent, ""); assert.equal(applyB.textContent, "PREVIEW APPLY");
+  deleteB.onclick(); assert.equal(note.textContent, "Delete this saved preset? Your fitted mechanical setup stays as it is.");
+  choose(a.id); assert.equal(note.textContent, ""); assert.equal(deleteB.textContent, "DELETE SETUP");
+  name.value = "Gamma"; name.oninput(); saveB.onclick(); assert.equal(note.textContent, "Setup saved");
+});
 test("preset writes disclose session-only durability rather than claiming durable storage", () => {
   const h = presets(); h.store.durable = false;
   const result = h.api.save(h.store, "mercedes", "Quota", h.tune.get("mercedes")); assert.equal(result.ok, true); assert.equal(result.durable, false);
