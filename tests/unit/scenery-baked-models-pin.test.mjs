@@ -37,7 +37,7 @@
 // verts on the two |copy keys only (inst, models, lamps unchanged); restoring that constant alone restores the old pins (7/7).
 //
 // Re-pinned 2026-12-29 #15323 (PR #15335): the catch fences on open run-off stand behind the driving limit (gap 10.3:
-// monza from 9; cota from 5, 6 and 8). `inst`: the fence mesh and post copies move, counts unchanged. `lamps`: the
+// monza from 8; cota from 5, 6 and 8). `inst`: the fence mesh and post copies move, counts unchanged. `lamps`: the
 // start-line floodlight masts behind them step out 10.86 -> 12.36 m, monza 5 and cota 4, none added or lost. `verts`:
 // those masts (and the soup copies on |copy), vertex count unchanged. `models`: cota only, light-occluder boxes move.
 // barL/barR and the post limits are identical; restoring scenery/monza.js and scenery/cota.js alone restores the old pins (7/7).
