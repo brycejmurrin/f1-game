@@ -15,11 +15,20 @@
 // message still pairs) and their comparators folded (`<=` pairs `<`, toBeLessThanOrEqual pairs toBeLessThan), with a
 // number or a comparator moved the loosening way. Lines pair by that masked form inside a hunk, not by index, so a
 // comment inserted above an edited assertion does not shift the pairing.
-//   toBeCloseTo(x, D)                         D lowered   (fewer digits of agreement)
+//   toBeCloseTo(x, D)                         D lowered   (fewer digits of agreement); x may hold calls of its own
 //   x <= N, x < N, N > x, N >= x, toBeLessThan[OrEqual](N)        N raised
 //   x >= N, x > N, N < x, N <= x, toBeGreaterThan[OrEqual](N)     N lowered
 //   < X * N / toBeLessThan(X * N) / tol * N   N raised;  > X * N / toBeGreaterThan(X * N)  N lowered
+//   x <= ref + N, x > ref - N, x + N >= ref, toBeLessThan(ref + N)     the signed offset moved the way that gives the
+//     comparison room: on the larger side raised, on the smaller side lowered (#15406). Not an offset: an index or
+//     count (either side ends in `.length` / `.size`), a `for (…;` condition, a coefficient (`ref + N * w`), and an
+//     offset inside a nested call or bracket (`Math.max(a, b + N)`)
 //   tol/tolerance/eps/epsilon/delta/slack/within = N   |N| raised
+//   near(a, b, N), close/closeTo/approx…/almost…(a, b, N)      a tolerance N raised, or a digit count N lowered. The
+//     helper's own definition in the file says which (`< p` against `10 ** -p`); with none there, `closeTo` with two
+//     integers counts digits and the rest are tolerances. Neither the call nor a bound in the helper's own head
+//     needs an assert word on its line (#15406)
+//   (a, b, e = N) => Math.abs(a - b) <= e     a helper's default tolerance |N| raised, or default digits lowered
 //   const ANY_NAME = N, when the file compares against ANY_NAME (`< NAME`, `NAME >`, toBeLessThan(NAME) …)
 //                                             moved the way that comparison loosens
 //   `<` -> `<=`, `>` -> `>=`, toBeLessThan -> toBeLessThanOrEqual …   a strict comparison made inclusive
@@ -67,6 +76,7 @@ const EXCEPTIONS = path.join(ROOT, "tests/data/tolerance-exceptions.json");
 // and `_` separators allowed.
 const NUM = String.raw`-?(?<![\w$.])(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?`;
 const TOLNAME = String.raw`\b(?:tol(?:erance)?|eps(?:ilon)?|delta|slack|within)\w*`;
+const NOT_OFFSET = String.raw`(?<![\w$)\]]\s*[+-]\s*|[\w$)\]](?=-))`;
 const toNum = (s) => Number(String(s).replace(/_/g, ""));
 
 const isTestFile = (f) => /^tests\/.+\.(?:js|mjs|cjs)$/.test(f);
@@ -76,15 +86,15 @@ const DATA_SKIP = /golden|refs?\b|export|registry|timings|baseline|ratchets|tole
 const isDataFile = (f) => /^tests\/data\/[^/]+\.json$/.test(f) && !DATA_SKIP.test(path.basename(f));
 const isProduction = (f) => /^(?:js\/|css\/|index\.html$|sw\.js$)/.test(f);
 
-/** Each rule: a global regex whose capture group 1 is the number, and which direction is looser. */
+/** Each rule: a global regex whose capture group 1 is the number, and which direction is looser; or `find(line,
+ *  source)` -> [{ v: the literal as written, s: the value compared, looser }] where a regex cannot follow brackets. */
 const up = (o, n) => n > o, down = (o, n) => n < o;
 const RULES = [
-  { name: "toBeCloseTo digits", re: new RegExp(String.raw`toBeCloseTo\([^()]*?,\s*(${NUM})\s*\)`, "g"), looser: down },
   { name: "upper bound", re: new RegExp(String.raw`(?:toBeLessThan(?:OrEqual)?\(\s*|(?<![<=>-])<=?\s*)(${NUM})`, "g"), looser: up },
   { name: "lower bound", re: new RegExp(String.raw`(?:toBeGreaterThan(?:OrEqual)?\(\s*|(?<![<=>-])>=?\s*)(${NUM})`, "g"), looser: down },
-  // literal first: `0.01 > err` is `err < 0.01`
-  { name: "upper bound (literal first)", re: new RegExp(String.raw`(${NUM})\s*>(?![>=]?>)`, "g"), looser: up },
-  { name: "lower bound (literal first)", re: new RegExp(String.raw`(${NUM})\s*<(?!<)`, "g"), looser: down },
+  // literal first: `0.01 > err` is `err < 0.01`; the 1 of `i + 1 < n` is an offset, not the literal (offsetBounds)
+  { name: "upper bound (literal first)", re: new RegExp(String.raw`${NOT_OFFSET}(${NUM})\s*>(?![>=]?>)`, "g"), looser: up },
+  { name: "lower bound (literal first)", re: new RegExp(String.raw`${NOT_OFFSET}(${NUM})\s*<(?!<)`, "g"), looser: down },
   // a scaled bound: `< TOL * 2`, `toBeLessThan(ref * 1.1)`, `tol * 3`; `> ref * 0.9`
   { name: "scaled upper bound", re: new RegExp(String.raw`(?:toBeLessThan(?:OrEqual)?\(\s*|(?<![<=>-])<=?\s*)[\w$.]+\s*\*\s*(${NUM})`, "g"), looser: up },
   { name: "scaled lower bound", re: new RegExp(String.raw`(?:toBeGreaterThan(?:OrEqual)?\(\s*|(?<![<=>-])>=?\s*)[\w$.]+\s*\*\s*(${NUM})`, "g"), looser: down },
@@ -92,6 +102,142 @@ const RULES = [
   { name: "named tolerance", re: new RegExp(String.raw`${TOLNAME}\s*[:=,(]\s*(${NUM})`, "gi"),
     looser: (o, n) => Math.abs(n) > Math.abs(o) },
 ];
+
+const OPEN = "([{", CLOSE = ")]}";
+/** The span of the operand that starts at `i` and runs `step` (1 right, -1 left): it ends at an unmatched bracket or a
+ *  top-level `,` `;` `?` `:` `=` `!` `&` `|` `<` `>`. Bracket contents are blanked with `_`, so offsets stay in place. */
+function operand(c, i, step) {
+  const [into, outOf] = step > 0 ? [OPEN, CLOSE] : [CLOSE, OPEN];
+  let depth = 0, text = "", at = i;
+  for (; at >= 0 && at < c.length; at += step) {
+    const ch = c[at];
+    if (outOf.includes(ch)) { if (depth-- === 0) break; }
+    const keep = depth === 0;
+    if (keep && /[,;?:=!&|<>]/.test(ch) && !(ch === "?" && c[at + 1] === ".")) break; // `a?.b` is one operand
+    if (into.includes(ch)) depth++;
+    text = step > 0 ? text + (keep ? ch : "_") : (keep ? ch : "_") + text;
+  }
+  return text;
+}
+/** Top-level `+ N` / `- N` terms of an operand: `v` the literal as NUM reads it, `s` its signed value. */
+function offsets(text) {
+  const out = [];
+  for (const m of text.matchAll(new RegExp(NUM, "g"))) {
+    if (/^\s*[*/%]/.test(text.slice(m.index + m[0].length))) continue;
+    const v = toNum(m[0]), op = /[\w$)\]}"]\s*([+-])\s*$/.exec(text.slice(0, m.index));
+    if (op) out.push({ v, s: op[1] === "-" ? -v : v });
+    else if (m[0].startsWith("-") && /[\w$)\]}"]\s*$/.test(text.slice(0, m.index))) out.push({ v, s: v }); // `ref-0.5`
+  }
+  return out;
+}
+const COUNT = /\.(?:length|size)\b/;
+/** Every offset of every comparison on the line, with the direction that loosens it. */
+function offsetBounds(line) {
+  const c = code(line), out = [];
+  for (const m of c.matchAll(CMP)) {
+    if (/\bfor\s*\([^;]*;[^;]*$/.test(c.slice(0, m.index))) continue; // a loop condition
+    const less = /^(?:<|toBeLess)/.test(m[0]), call = m[0].endsWith("(");
+    const right = operand(c, m.index + m[0].length, 1), left = call ? "" : operand(c, m.index - 1, -1);
+    if (COUNT.test(right) || COUNT.test(left)) continue;
+    for (const o of offsets(right)) out.push({ ...o, looser: less ? up : down });
+    for (const o of offsets(left)) out.push({ ...o, looser: less ? down : up });
+  }
+  return out;
+}
+/** The arguments of a call whose `(` is at `open`, or null when it does not close on this line. */
+function callArgs(c, open) {
+  const args = [""];
+  let depth = 0;
+  for (const ch of c.slice(open)) {
+    if (OPEN.includes(ch) && depth++ === 0) continue;
+    if (CLOSE.includes(ch) && --depth === 0) return args.map((a) => a.trim());
+    if (ch === "," && depth === 1) args.push(""); else args[args.length - 1] += ch;
+  }
+  return null;
+}
+const LITERAL = new RegExp(`^${NUM}$`);
+function closeToDigits(line) {
+  const c = code(line);
+  return [...c.matchAll(/toBeCloseTo\(/g)].map((m) => callArgs(c, m.index + m[0].length - 1)?.[1])
+    .filter((a) => a && LITERAL.test(a)).map((a) => ({ v: toNum(a), s: toNum(a), looser: down }));
+}
+RULES.unshift({ name: "toBeCloseTo digits", find: closeToDigits });
+RULES.push({ name: "offset bound", find: offsetBounds });
+
+/** A helper named for approximate equality: `near`, `near3`, `close`, `closeTo`, `approx…`, `almost…`, `nearly…`. */
+const APPROX = String.raw`(?:near(?:ly\w*|\d*)|close(?:To)?|isClose(?:To)?|approx\w*|almost\w*)`;
+const APPROX_CALL = new RegExp(String.raw`(?:(?<![\w$.])|\bassert\.)(${APPROX})\(`, "g");
+const APPROX_DEF = new RegExp(String.raw`\b(?:(?:const|let|var)\s+${APPROX}\s*=\s*(?:function\b|\(|\w+\s*=>)|function\s+${APPROX}\s*\()`);
+const FN_HEAD = /\bfunction\s*[\w$]*\s*\(|(?:\b(?:const|let|var)\s+[\w$]+\s*=\s*(?:async\s*)?)\(/;
+const looserTol = (o, n) => Math.abs(n) > Math.abs(o);
+/** How helper text uses its parameter `p`: `down` (digits), `looserTol` (a tolerance), or null. `any`: a ceiling on
+ *  anything counts; otherwise only one on a distance (Math.abs / Math.hypot), so `i < n` is not a tolerance. */
+function paramUse(text, p, any) {
+  const c = code(text), n = p.replace(/\$/g, "\\$");
+  if (new RegExp(String.raw`10\s*\*\*\s*\(?\s*-\s*${n}\b|pow\(\s*10\s*,\s*-\s*${n}\b|toBeCloseTo\(.*,\s*${n}\s*\)`).test(c)) return down;
+  const uses = new RegExp(String.raw`(?<![\w$.])${n}(?![\w$])`); // `<= p`, and `<= p * scale`
+  for (const m of c.matchAll(CMP)) {
+    const less = /^(?:<|toBeLess)/.test(m[0]), at = m.index + m[0].length;
+    const right = operand(c, at, 1).trim(), left = operand(c, m.index - 1, -1).trim();
+    const [small, big] = less ? [left, right] : [right, left];
+    if (uses.test(big) && (any || /Math\.(?:abs|hypot)\b/.test(small + c.slice(0, m.index)))) return looserTol;
+  }
+  return null;
+}
+/** A helper's text from its head line to the end of its body (the first later line back at the head's indent). */
+function helperText(lines, i) {
+  const indent = /^\s*/.exec(lines[i])[0].length, out = [lines[i]];
+  if (/;\s*$/.test(code(lines[i])) || /\}\s*$/.test(code(lines[i]))) return out[0];
+  for (let j = i + 1; j < lines.length && j < i + 40; j++) {
+    if (lines[j].trim() && /^\s*/.exec(lines[j])[0].length <= indent) break;
+    out.push(lines[j]);
+  }
+  return out.map(code).join(" ");
+}
+const paramName = (a) => /^([A-Za-z_$][\w$]*)/.exec(a)?.[1];
+/** Which way argument `k` of helper `name` loosens, read from its definition in `source`; undefined with none there. */
+function helperArg(source, name, k) {
+  const lines = String(source || "").split("\n");
+  const def = new RegExp(String.raw`\b(?:const|let|var)\s+${name}\s*=\s*(?:async\s*)?(?:function\s*[\w$]*\s*)?\(|\bfunction\s+${name}\s*\(`);
+  const i = lines.findIndex((l) => def.test(code(l)));
+  if (i < 0) return undefined;
+  const c = code(lines[i]), m = def.exec(c), args = callArgs(c, m.index + m[0].length - 1);
+  if (!args) return undefined; // a parameter list over several lines
+  const p = paramName(args[k] || "");
+  if (!p) return null;
+  return paramUse(helperText(lines, i), p, true) || (TOLNAME_RE.test(p) ? looserTol : null); // or passed on by name
+}
+/** Literal third arguments of approximate-equality calls. */
+function positional(line, source) {
+  const c = code(line), out = [];
+  for (const m of c.matchAll(APPROX_CALL)) {
+    if (/\bfunction\s+$/.test(c.slice(0, m.index))) continue;
+    const a = callArgs(c, m.index + m[0].length - 1)?.[2];
+    if (!a || !LITERAL.test(a)) continue;
+    const v = toNum(a), use = helperArg(source, m[1], 2);
+    if (use === null) continue;
+    const digits = (o, n) => (Number.isInteger(o) && Number.isInteger(n) ? n < o : looserTol(o, n));
+    out.push({ v, s: v, looser: use || (/closeTo$/i.test(m[1]) ? digits : looserTol) });
+  }
+  return out;
+}
+/** Literal defaults of a helper's parameters that its body uses as a tolerance or a digit count. */
+function defaults(line, source) {
+  const c = code(line), m = FN_HEAD.exec(c), args = m && callArgs(c, m.index + m[0].length - 1);
+  if (!args) return [];
+  const lines = String(source || "").split("\n");
+  const i = lines.findIndex((l) => mask(fold(l)) === mask(c)); // masked: the old line finds its body too
+  const body = i < 0 ? c : helperText(lines, i), out = [];
+  for (const a of args) {
+    const d = /^([A-Za-z_$][\w$]*)\s*=\s*(.+)$/.exec(a);
+    if (!d || !LITERAL.test(d[2])) continue;
+    const use = paramUse(body, d[1], APPROX_DEF.test(c));
+    if (use) out.push({ v: toNum(d[2]), s: toNum(d[2]), looser: use });
+  }
+  return out;
+}
+/** Rules that need no assert word on the line: an approximate-equality helper is the assertion. */
+const HELPER_RULES = [{ name: "positional tolerance", find: positional }, { name: "default tolerance", find: defaults }];
 const TOLNAME_RE = new RegExp(`^${TOLNAME.slice(2)}$`, "i");
 const ASSERTISH = /\b(?:expect|assert|toBe\w*|within|tol\w*|eps\w*|delta|slack)\b/i;
 /** Blank string literals and a trailing line comment: an edited message or note is not a different assertion. */
@@ -181,16 +327,22 @@ export function loosenings(oldLine, newLine, { source = "", inAssert = false } =
     const use = boundUse(source, d[1]), o = toNum(od[2]), v = toNum(d[2]);
     if (use && o !== v && (use === "up" ? up : down)(o, v)) out.push({ rule: `bound constant ${d[1]}`, from: o, to: v });
   }
-  if (!inAssert && !ASSERTISH.test(newLine)) return out;
+  const run = (rules) => {
+    for (const rule of rules) {
+      const read = (l) => (rule.find ? rule.find(l, source) : numbers(rule.re, l).map((v) => ({ v, s: v, looser: rule.looser })));
+      const a = read(oldLine), b = read(newLine);
+      if (a.length !== b.length) continue;
+      a.forEach((o, i) => { if (o.s !== b[i].s && b[i].looser(o.s, b[i].s)) out.push({ rule: rule.name, from: o.v, to: b[i].v }); });
+    }
+  };
+  // one number moved is one finding: `< TOL * 2` is both a scaled bound and a scaled tolerance
+  const once = () => out.filter((f, i) => out.findIndex((g) => g.from === f.from && g.to === f.to) === i);
+  run(HELPER_RULES);
+  if (!inAssert && !ASSERTISH.test(newLine) && !APPROX_DEF.test(newLine)) return once();
   const co = comparators(oldLine), cn = comparators(newLine);
   if (co.length === cn.length) co.forEach((t, i) => { if (isStrict(t) && !isStrict(cn[i])) out.push({ rule: "comparator made inclusive", from: t, to: cn[i] }); });
-  for (const rule of RULES) {
-    const a = numbers(rule.re, oldLine), b = numbers(rule.re, newLine);
-    if (!a.length || a.length !== b.length) continue;
-    a.forEach((o, i) => { if (o !== b[i] && rule.looser(o, b[i])) out.push({ rule: rule.name, from: o, to: b[i] }); });
-  }
-  // `< TOL * 2` is both a scaled bound and a scaled tolerance: one number moved is one finding.
-  return out.filter((f, i) => out.findIndex((g) => g.from === f.from && g.to === f.to) === i);
+  run(RULES);
+  return once();
 }
 
 /** A `"key": N` line of a tests/data JSON file. */
