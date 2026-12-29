@@ -380,6 +380,19 @@ test("expected-visible rules", () => {
   assert.equal(hidden.tower.want, false);
 });
 
+test("#15273: MIRROR ON expects the mirror in every camera but REAR CAM and REVERSE", () => {
+  const E = (cam, mirror) => M.expectedVisibility(M.normalizeCell({ cam, mirror }), {}).mirror;
+  for (const cam of M.CAMS) assert.equal(E(cam, "on").want, ["rear", "reverse"].includes(cam) ? false : ["tv", "trackside"].includes(cam) ? null : true, cam);
+  assert.equal(E("rear", "auto").want, false);
+  assert.equal(E("chase", "auto"), undefined, "AUTO keeps no expectation elsewhere");
+  // A rear frame with no mirror is right; one that draws it is the fault.
+  const kinds = (cam, visible) => M.classifyFindings({ ...M.normalizeCell({ cam, mirror: "on" }), id: cam }, { ctx: { desktop: true },
+    records: [{ ...rec("mirror", 400, 8, 300, 80), visible, hiddenBy: visible ? null : "display" }] })
+    .filter((x) => x.elements[0] === "mirror" && ["missing", "unexpected"].includes(x.kind)).map((x) => x.kind);
+  for (const cam of ["rear", "reverse"]) assert.deepEqual([kinds(cam, false), kinds(cam, true)], [[], ["unexpected"]], cam);
+  assert.deepEqual([kinds("chase", false), kinds("chase", true)], [["missing"], []]);
+});
+
 test("findings: the CLEAN-preset map that vanishes, overlaps by severity, offscreen, unsafe, tiny text, rotate cover", () => {
   const cell = { ...M.normalizeCell({ name: "chase-preset-clean", preset: "clean" }), id: "chase-preset-clean" };
   const recs = [rec("tower", 500, 8, 280, 50), { ...rec("map", 10, 8, 140, 140), visible: false, hiddenBy: "display" }, rec("pausebtn", 1220, 8, 44, 44, { role: "ctrl" })];
