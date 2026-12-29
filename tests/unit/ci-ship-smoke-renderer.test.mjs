@@ -126,10 +126,12 @@ test("the ship filter is ONE job whose answer every smoke shard reads", () => {
     "the filter body is back inside the matrix — that is four copies of one question");
   // EVERY step, checkout and setup-apex included, or the move buys nothing.
   // Exempt: a `failure()` step, which by definition cannot run when every step
-  // before it was skipped, and which must stay reachable when one of them fails.
+  // before it was skipped, and which must stay reachable when one of them fails;
+  // and the checkout's retry (#15298), which runs only after a checkout that failed.
   const steps = smoke.split(/\n      - /).slice(1);
   const ungated = steps.filter((st) => !/needs\.select\.outputs\.ships != 'false'/.test(st)
-    && !/^\s*if: failure\(\)(?: \|\| cancelled\(\))?\s*$/m.test(st));
+    && !/^\s*if: failure\(\)(?: \|\| cancelled\(\))?\s*$/m.test(st)
+    && !/^name: Retry the checkout\n\s*if: \$\{\{ steps\.checkout\.outcome == 'failure' \}\}\n/.test(st));
   assert.deepEqual(ungated.map((st) => st.split("\n")[0].trim()), [],
     "a smoke step runs even when nothing ships; the install steps are most of the cost");
   // NOT a job-level `if:` on the filter's output: that would SKIP smoke, and a
