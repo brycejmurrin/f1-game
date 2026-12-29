@@ -78,7 +78,7 @@ test("TLX-06: the instanced caster draws its own shallow geometry, one caster me
   assert.equal(castOnce(h, b)[0], m, "the same caster is reused while the geometry is unchanged");
   assert.equal(resets, 0, "moving instance rows needs no object transform reset");
   assert.ok(m.matrix.equals(identity) && m.matrixWorld.equals(identity));
-  assert.equal(h.childLists.at(-1).length, 0, "the temporary render list releases its caster references after the draw");
+  assert.deepEqual([...h.childLists.at(-1)], [null], "the reused render list releases its caster references after the draw, and keeps its length (#15221)");
   let disposed = 0;
   m.geometry.addEventListener("dispose", () => disposed++);
   h.sys.freeInstanced(b);
