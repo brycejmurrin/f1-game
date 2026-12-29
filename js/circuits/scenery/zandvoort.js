@@ -766,7 +766,7 @@
       {
         const ORG = [0.96, 0.42, 0.02], BLU = [0.08, 0.24, 0.58], WHT = [0.94, 0.94, 0.93], RED = [0.80, 0.10, 0.14], GRN = [0.02, 0.42, 0.22];
         for (const [s0, s1, side, gap, a, b] of [
-          [0.945, 0.036, -1, 6.6, ORG, WHT],   // main straight, sea side
+          [0.945, 0.036, -1, 10.3, ORG, WHT],   // main straight, sea side
           [0.154, 0.176, -1, 9.8, RED, WHT],   // T2, outside
           [0.474, 0.5, -1, 9.6, BLU, ORG],   // T8, outside
           [0.72, 0.744, -1, 9, GRN, WHT],   // T11, outside

@@ -819,9 +819,9 @@
           [0.134, 0.16, -1, 8.4, BLU, WHT],   // T3, outside
           [0.29, 0.316, 1, 6, ORG, WHT],   // T5, outside, behind the tyres
           [0.394, 0.42, -1, 8.4, GRN, RED],   // T7, outside
-          [0.504, 0.526, 1, 8.4, BLU, WHT],   // T9, outside
-          [0.668, 0.69, 1, 8.4, ORG, BLU],   // T13, outside
-          [0.836, 0.862, -1, 8.4, BLU, WHT],   // T15, outside
+          [0.504, 0.526, 1, 10.3, BLU, WHT],   // T9, outside
+          [0.668, 0.69, 1, 10.3, ORG, BLU],   // T13, outside
+          [0.836, 0.862, -1, 10.3, BLU, WHT],   // T15, outside
         ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
       }
       for (const s of [0.02, 0.08, 0.48, 0.70]) {

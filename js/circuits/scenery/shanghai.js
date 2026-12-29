@@ -786,10 +786,10 @@
       // Chinese GP pit/paddock signage — red/gold/yellow brand read.
       (function chinaGpSignage() {
         sponsorHoarding(sl(-0.040), sl(0.018), -1, 10, {
-          step: 12, palette: [RED, RED, RED, YELLOW, YELLOW, WHITE, WHITE, WHITE], postCol: DARK,
+          step: 12, palette: [RED, RED, RED, YELLOW, YELLOW, YELLOW, WHITE, WHITE, WHITE], postCol: DARK,
         });
         sponsorHoarding(sl(-0.030), sl(0.010), 1, 8, {
-          step: 11, palette: [YELLOW, YELLOW, RED, RED, RED, WHITE, WHITE], postCol: STEEL,
+          step: 11, palette: [YELLOW, YELLOW, YELLOW, RED, RED, RED, WHITE, WHITE, WHITE], postCol: STEEL,
         });
         for (const [sf, side, gap, w, h, col] of [
           [sl(-0.020), 1, 26, 18, 5.0, RED],
@@ -866,7 +866,7 @@
       {
         const REDB = [0.86, 0.10, 0.12], WHT = [0.95, 0.95, 0.94], GLD = [0.97, 0.80, 0.12];
         for (const [s0, s1, side, gap, a, b] of [
-          [0.93, 0.962, -1, 10, REDB, WHT],   // T1, outside
+          [0.93, 0.962, -1, 10.3, REDB, WHT],   // T1, outside
           [0.132, 0.156, -1, 7.4, GLD, REDB],   // T6, outside
           [0.262, 0.288, -1, 7.4, REDB, WHT],   // T8, outside
           [0.722, 0.75, -1, 10.3, REDB, GLD],   // the back-straight hairpin, outside

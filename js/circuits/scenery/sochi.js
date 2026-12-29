@@ -490,11 +490,11 @@
         const WHT = [0.94, 0.94, 0.94], BLU = [0.06, 0.28, 0.66], RED = [0.82, 0.10, 0.14], SKY = [0.10, 0.60, 0.82];
         for (const [s0, s1, side, gap, a, b] of [
           [0.945, 0.028, -1, 5.3, BLU, WHT],   // pit straight, left
-          [0.154, 0.186, -1, 6.6, RED, WHT],   // T2, outside
+          [0.154, 0.186, -1, 10.3, RED, WHT],   // T2, outside
           [0.306, 0.342, -1, 8.8, BLU, SKY],   // T4, outside
           [0.45, 0.48, -1, 8.8, WHT, RED],   // T7, outside
-          [0.576, 0.602, -1, 7.3, BLU, WHT],   // T10, outside
-          [0.9, 0.932, -1, 7.3, RED, BLU],   // T17, outside
+          [0.576, 0.602, -1, 10.3, BLU, WHT],   // T10, outside
+          [0.9, 0.932, -1, 10.3, RED, BLU],   // T17, outside
         ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, style: "panel", palette: [a, a, a, b, b, b] });
       }
       // Camera towers at the show corners — gaps bumped so monopole feet clear

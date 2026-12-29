@@ -54,10 +54,10 @@ const PINS = {
   // #14130 (PR #14179, PIN_PRINT=1): the Lesmo 2 R=65 m fillet shortens the lap 4.3 m, so lap-fraction
   // scenery and lamps slide along the road, and verge shrubs beside the marshal posts are skipped; passes
   // with js/circuits/monza.js and scenery/monza.js at base 0ee33507.
-  // #15316: seven sponsor-board runs in Monza's own scenery; verts, and models through its light-occluder boxes
+  // #15316: six sponsor-board runs in Monza's own scenery; verts, and models through its light-occluder boxes
   // (inst, lamps unchanged). The old pins pass with scenery/monza.js at base e13544b3.
-  "monza|inst": { verts: "fb305ce36c22d3ff", inst: "d64d664a032cdffb", models: "bb8ef582145f009a", lamps: "0dd39bf2aa0c7096" },
-  "monza|copy": { verts: "fcf29bcbd01f6b70", inst: "4058598082769132", models: "236666870aedd0ce", lamps: "0dd39bf2aa0c7096" },
+  "monza|inst": { verts: "90370b3116b76ab8", inst: "d64d664a032cdffb", models: "05b9ecf80cfb76e5", lamps: "0dd39bf2aa0c7096" },
+  "monza|copy": { verts: "35377d0acd5c5707", inst: "4058598082769132", models: "d919d5308349c235", lamps: "0dd39bf2aa0c7096" },
   "cota|inst": { verts: "3098a48fd2d4921a", inst: "1fc467cddca1f93d", models: "ba27cd753175c619", lamps: "19531eed7326e25e" },
   "cota|copy": { verts: "dd3b01988b70ae0d", inst: "1fc467cddca1f93d", models: "ba27cd753175c619", lamps: "19531eed7326e25e" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.

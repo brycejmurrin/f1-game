@@ -500,7 +500,7 @@
         const TEA = [0.02, 0.50, 0.46], YEL = [0.97, 0.80, 0.08], WHT = [0.94, 0.94, 0.92], RED = [0.82, 0.11, 0.13];
         for (const [s0, s1, side, gap, a, b] of [
           [0.232, 0.258, -1, 7.4, TEA, WHT],   // T4, outside
-          [0.35, 0.376, -1, 7.4, RED, YEL],   // T6, outside
+          [0.35, 0.376, -1, 10.3, RED, YEL],   // T6, outside
           [0.516, 0.542, 1, 7.4, TEA, WHT],   // T9, outside
           [0.584, 0.608, -1, 10.4, YEL, TEA],   // T11, outside
           [0.708, 0.732, -1, 10.4, RED, WHT],   // T14, outside

@@ -548,13 +548,12 @@
       {
         const GRN = [0.05, 0.44, 0.24], WHT = [0.93, 0.93, 0.91], RED = [0.80, 0.10, 0.11], YEL = [0.97, 0.80, 0.08];
         for (const [s0, s1, side, gap, a, b] of [
-          [0.955, 0.05, -1, 7.2, GRN, WHT],   // main straight, stand side
-          [0.058, 0.084, -1, 8.6, YEL, RED],   // before T1
-          [0.268, 0.298, 1, 8.5, RED, WHT],   // before T4
+          [0.058, 0.084, -1, 10.3, YEL, RED],   // before T1
+          [0.268, 0.298, 1, 10.3, RED, WHT],   // before T4
           [0.352, 0.386, -1, 9.7, GRN, WHT],   // T6, outside
           [0.418, 0.446, -1, 9.7, RED, WHT],   // T7, outside
           [0.596, 0.614, 1, 8.5, YEL, RED],   // T8, outside
-          [0.852, 0.878, -1, 8.5, GRN, RED],   // after T11
+          [0.852, 0.878, -1, 10.3, GRN, RED],   // after T11
         ]) api.sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
       }
       // Catch fences behind the major spectator zones.

@@ -695,16 +695,16 @@
       signBoard(K(0.518), 1, 8, "corner", 9);   // Arrabbiata 2 = T9 = turns[8] (FIA 2020 map; apex 0.518)
       signBoard(K(0.857), 1, 8, "corner", 15);
       sponsorHoarding(0.930, 0.060, -1, 3.6, { h: 1.2, step: 10,
-        palette: [ROSSO, ROSSO, ROSSO, [0.94, 0.92, 0.88], [0.94, 0.92, 0.88], [0.96, 0.76, 0.06], [0.96, 0.76, 0.06], [0.96, 0.76, 0.06]] });
+        palette: [ROSSO, ROSSO, ROSSO, [0.94, 0.92, 0.88], [0.94, 0.92, 0.88], [0.94, 0.92, 0.88], [0.96, 0.76, 0.06], [0.96, 0.76, 0.06], [0.96, 0.76, 0.06]] });
       // Sponsor boards in 36 m one-colour blocks (#15316): Mugello's red and yellow, white, and the green of the Tuscan run-off.
       {
         const RED = [0.82, 0.09, 0.10], YEL = [0.97, 0.80, 0.08], WHT = [0.93, 0.93, 0.90], GRN = [0.06, 0.40, 0.24];
         for (const [s0, s1, side, gap, a, b] of [
-          [0.122, 0.168, -1, 7, RED, YEL],   // T1, outside, behind the tyres
+          [0.122, 0.168, -1, 10.3, RED, YEL],   // T1, outside, behind the tyres
           [0.184, 0.204, 1, 9.3, WHT, GRN],   // T2, outside
-          [0.286, 0.312, 1, 9.3, GRN, WHT],   // T4, outside
+          [0.286, 0.312, 1, 10.3, GRN, WHT],   // T4, outside
           [0.374, 0.396, -1, 9.3, RED, WHT],   // T6, outside
-          [0.466, 0.524, -1, 7, RED, YEL],   // T8, outside
+          [0.466, 0.524, -1, 10.3, RED, YEL],   // T8, outside
           [0.836, 0.856, 1, 9.3, WHT, RED],   // T15, outside
         ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
       }

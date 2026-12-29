@@ -967,8 +967,8 @@
         const RED = [0.76, 0.12, 0.13], WHT = [0.92, 0.92, 0.90], GRN = [0.08, 0.34, 0.20];
         for (const [s0, s1, side, gap, a, b] of [
           [0.7, 0.764, -1, 4.6, RED, WHT],   // pit straight, left
-          [0.7, 0.764, 1, 4.6, WHT, GRN],   // pit straight, right
-          [0.768, 0.792, 1, 7, RED, WHT],   // T1, outside
+          [0.746, 0.764, 1, 4.6, WHT, GRN],   // end of the pit straight, right
+          [0.768, 0.792, 1, 7, RED, WHT],   // T1
           [0.406, 0.422, 1, 7.4, GRN, WHT],   // T9, inside, behind the tyres
           [0.606, 0.626, -1, 7, RED, WHT],   // T13, outside, behind the tyres
         ]) api.sponsorHoarding(s0, s1, side, gap, { h: 1.1, step: 12, palette: [a, a, a, b, b, b] });

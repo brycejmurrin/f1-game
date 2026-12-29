@@ -498,12 +498,12 @@
       {
         const MAR = [0.50, 0.06, 0.20], WHT = [0.94, 0.94, 0.92], GLD = [0.86, 0.66, 0.22];
         for (const [s0, s1, side, gap, a, b] of [
-          [0.268, 0.3, -1, 5.6, MAR, WHT],   // main straight, opposite the pits
-          [0.312, 0.356, -1, 5.6, MAR, GLD],   // main straight, to the braking zone
+          [0.268, 0.3, -1, 10.3, MAR, WHT],   // main straight, opposite the pits
+          [0.312, 0.356, -1, 10.3, MAR, GLD],   // main straight, to the braking zone
           [0.396, 0.432, -1, 7, WHT, MAR],   // T1, outside, behind the tyres
-          [0.574, 0.594, -1, 7, MAR, WHT],   // T4, outside
+          [0.574, 0.594, -1, 10.3, MAR, WHT],   // T4, outside
           [0.8, 0.822, -1, 4.7, MAR, WHT],   // T9, outside
-          [0.954, 0.976, -1, 7, GLD, MAR],   // T12, outside
+          [0.954, 0.976, -1, 10.3, GLD, MAR],   // T12, outside
         ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
       }
       guardrail(0.36, 0.50, -1, 4, [0.78, 0.78, 0.80]);

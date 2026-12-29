@@ -654,9 +654,8 @@
       {
         const BLU = [0.08, 0.24, 0.62], WHT = [0.93, 0.93, 0.92], RED = [0.82, 0.12, 0.14], SKY = [0.20, 0.56, 0.82];
         for (const [s0, s1, side, gap, a, b] of [
-          [0.955, 0.045, 1, 5.4, BLU, WHT],   // pit straight, right
-          [0.074, 0.1, 1, 9.3, BLU, RED],   // T1, outside
-          [0.15, 0.182, -1, 6.6, WHT, BLU],   // T3, outside, behind the tyres
+          [0.074, 0.1, 1, 10.3, BLU, RED],   // T1, outside
+          [0.15, 0.182, -1, 10.3, WHT, BLU],   // T3, outside, behind the tyres
           [0.352, 0.4, -1, 9.3, RED, WHT],   // before T6
           [0.602, 0.628, 1, 9.3, SKY, WHT],   // T9, outside
           [0.744, 0.766, -1, 9.3, BLU, WHT],   // T12, outside

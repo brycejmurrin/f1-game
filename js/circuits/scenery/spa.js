@@ -378,13 +378,13 @@
       {
         const BLK = [0.12, 0.12, 0.13], YEL = [0.97, 0.80, 0.08], RED = [0.82, 0.10, 0.12], WHT = [0.93, 0.93, 0.92], GRN = [0.03, 0.36, 0.24];
         for (const [s0, s1, side, gap, a, b] of [
-          [0.064, 0.094, -1, 10, YEL, RED],   // T1, outside
-          [0.356, 0.386, -1, 10, RED, WHT],   // T5, outside
+          [0.064, 0.094, -1, 10.3, YEL, RED],   // T1, outside
+          [0.356, 0.386, -1, 10.3, RED, WHT],   // T5, outside
           [0.45, 0.47, -1, 6.6, BLK, YEL],   // T8, outside
-          [0.556, 0.608, 1, 9.8, WHT, RED],   // T11, outside
-          [0.716, 0.742, -1, 9.8, GRN, WHT],   // T14, outside
+          [0.556, 0.608, 1, 10.3, WHT, RED],   // T11, outside
+          [0.716, 0.742, -1, 10.3, GRN, WHT],   // T14, outside
           [0.852, 0.904, 1, 9.8, YEL, BLK],   // T16, outside
-          [0.972, 0.991, -1, 10, RED, YEL],   // T18, outside
+          [0.972, 0.991, -1, 10.3, RED, YEL],   // T18, outside
         ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
       }
       ardennesTerrace("spa-terrace-kemmel", K(0.135), -1, 14, 6, { rows: 5 });

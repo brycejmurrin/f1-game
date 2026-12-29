@@ -254,14 +254,14 @@
       {
         const BLU = [0.10, 0.30, 0.62], WHT = [0.93, 0.93, 0.91], RED = [0.80, 0.12, 0.13], YEL = [0.96, 0.78, 0.10];
         for (const [s0, s1, side, gap, a, b] of [
-          [0.05, 0.076, -1, 7, RED, WHT],   // T1, outside
+          [0.05, 0.076, -1, 10.3, RED, WHT],   // T1, outside
           [0.114, 0.142, -1, 6.8, WHT, BLU],   // T2, outside
           [0.392, 0.418, -1, 6.8, YEL, BLU],   // T5, outside
           [0.494, 0.518, 1, 6.8, RED, WHT],   // T6, outside
-          [0.584, 0.608, -1, 7, BLU, WHT],   // T7, outside
+          [0.584, 0.608, -1, 10.3, BLU, WHT],   // T7, outside
           [0.718, 0.744, -1, 6.8, RED, WHT],   // T8, outside
           [0.852, 0.878, 1, 6.8, YEL, WHT],   // T10, outside
-          [0.9, 0.93, -1, 6.8, BLU, RED],   // T11, outside
+          [0.9, 0.93, -1, 10.3, BLU, RED],   // T11, outside
         ]) sponsorHoarding(s0, s1, side, gap, { h: 1.2, step: 12, palette: [a, a, a, b, b, b] });
       }
       const CROWD = [[0.30, 0.32, 0.36], [0.68, 0.24, 0.20], [0.84, 0.82, 0.78],
