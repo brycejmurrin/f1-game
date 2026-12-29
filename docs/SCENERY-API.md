@@ -198,6 +198,26 @@ occluder; a string whose bulb would stand over the road or the pit lane is not h
 phone, 1400 by default, 2000 on a desktop DETAIL level (`CAP` 2000). `track.festive` (`{strings, segs, bulbs,
 budget, cap, pos}`) exists only on a build that hung them. Gate: `tests/unit/festive-lights.test.mjs`.
 
+### Sponsor wordmarks (`SceneryAds`) — engine-internal, no `api` member
+
+`js/track/scenery/ad-graphics.js` letters every board without a circuit edit: `billboard` faces,
+`sponsorHoarding` runs (inside the `stripe` where there is one), the street wall panels and `wall`
+slabs that carry `wraps`. An emitter calls `ctx.adMark({ c, n, u, t, w, h, bg, k, side })` with the
+face it just landed; a bare wrap block gets nothing.
+
+- **Names** are `js/car/liverytex.js`'s invented default list and no others
+  (`tests/unit/ad-graphics.test.mjs`). A circuit carries three, fixed by its id. A wrap colour keeps
+  one sponsor; elsewhere a sponsor holds 180 m.
+- **Drawing**: each name is one flat mesh (two triangles a stroke) placed through
+  `graph.meshPlace(…, axes)`, so a circuit pays at most three batches and no texture. The marks are not in
+  the props soup; a backend with no `createInstancedBatch` shows the plain board.
+- **What is laid**: marks queue until every prop stands, then `flushMarks` drops one hidden from the cockpit
+  and the chase camera (a wall before it) or cut by a slab. Detail 0 (every phone) uses
+  lighter letters and keeps `LITE_M` (24 m) between names on a side.
+- **Clearance** is `SceneryAds.PROUD` (7 cm) off the face. The ink is the light or dark one that
+  contrasts with `bg`; `dim` takes the wall's own 45 % night dimming, and at
+  night light ink stops at the board's brightest channel (at least 0.5, where the props glow starts).
+
 ### Scenery themes and reusable kits
 
 Every `scenery(api)` receives `sceneryTheme`, `landmarkKit`, and `circuitKit`.

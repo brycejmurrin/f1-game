@@ -447,10 +447,12 @@ const TrackGraph = (function () {
     }
     // One placement of a registered mesh: the transform TrackGeom.addMesh applies
     // (yaw about +Y, uniform scale, then translate) and an optional [r,g,b] tint.
-    function meshPlace(key, x, y, z, yaw, scale, tint) {
+    // `axes` ([X, Y, Z] world columns, scale included) replaces yaw and scale: a
+    // wordmark on a graded or banked wall (ad-graphics.js, #15313).
+    function meshPlace(key, x, y, z, yaw, scale, tint, axes) {
       const m = meshes.get(key);
       if (!m) return false;
-      m.places.push({ x, y, z, yaw, s: scale != null ? scale : 1, tint: tint || null });
+      m.places.push({ x, y, z, yaw, s: scale != null ? scale : 1, tint: tint || null, axes: axes || null });
       if (tint) m.tinted = true;
       return true;
     }
@@ -466,6 +468,7 @@ const TrackGraph = (function () {
           matrices[b] = cs * s;      matrices[b + 2] = -sn * s;
           matrices[b + 5] = s;
           matrices[b + 8] = sn * s;  matrices[b + 10] = cs * s;
+          if (p.axes) for (let a = 0; a < 3; a++) matrices.set(p.axes[a], b + a * 4);
           matrices[b + 12] = p.x;    matrices[b + 13] = p.y;    matrices[b + 14] = p.z;
           matrices[b + 15] = 1;
           const c = p.tint || WHITE;
