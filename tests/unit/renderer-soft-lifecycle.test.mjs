@@ -203,26 +203,18 @@ test("TLX post construction failure unwinds targets, textures, and tracked mater
   for (const material of h.made.materials) assert.equal(material.disposeCount, 1);
 });
 
-test("TLX soft blit pools the unstride buffer and writes ImageData in one pass", () => {
+test("TLX soft blit writes ImageData in one pass; a capture holds no buffer between reads", () => {
   // Audit #3 / PERF soft-present: a full-frame Uint8ClampedArray + second RGBA
   // copy every present was a young-gen / long-task source on HeadlessChrome.
   const src = read("js/render/three/tlx.js");
   const blit = read("js/render/three/tlx-softblit.js");
-  assert.match(src, /let _unstridePool = null/);
-  assert.match(src, /function _ensureUnstridePool\(need\)/);
   assert.match(blit, /function _unstrideIntoSoft\(src, w, h, dest\)/);
-  const unstride = src.slice(src.indexOf("function _unstrideRgba"), src.indexOf("function _readLdr"));
-  assert.doesNotMatch(unstride, /new Uint8ClampedArray\(w \* h \* 4\)/,
-    "per-present full-frame alloc must be gone from _unstrideRgba");
-  assert.match(unstride, /_ensureUnstridePool\(need\)/);
   const start = blit.slice(blit.indexOf("function _startSoftBlitRead"), blit.indexOf("function _queueSoftBlit"));
   assert.match(start, /readRenderTargetPixelsAsync\(req\.rt/);
   assert.match(start, /_unstrideIntoSoft\(src, w, h, _softImg\.data\)/);
   assert.doesNotMatch(start, /_readLdr\(req/,
-    "soft blit must not take the pooled capture path (extra copy)");
-  assert.match(fnSource(src, "function _readLdr(rt, readW, readH) {"),
-    /data: new Uint8ClampedArray\(_unstrideRgba\(src, w, h\)\)/,
-    "capturePixels must clone off the pool so a held shot stays stable");
+    "soft blit must not take the capture path (extra copy)");
+  assert.doesNotMatch(src, /_unstridePool/, "no grow-only full-size photo copy (#15222)");
 });
 
 test("TLX soft present serializes reads, coalesces newest, and rejects stale sizes", () => {
@@ -884,14 +876,13 @@ test("GLX soft-present draws an explicit capture inside the software-GL defer, a
 
 test("TLX concurrent WebGPU captures keep distinct pixels when both reads settle together", async () => {
   const src = read("js/render/three/tlx.js");
-  const pending = [];
+  const pending = [], sizes = [];
+  class Counted extends Uint8ClampedArray { constructor(n) { super(n); sizes.push(n); } }
   const api = vm.runInNewContext(`
-    let _unstridePool = null;
-    ${fnSource(src, "function _ensureUnstridePool(need) {")}
     ${fnSource(src, "function _unstrideRgba(src, w, h) {")}
     ${fnSource(src, "function _readLdr(rt, readW, readH) {")}
     ({ ${fnSource(src, "capturePixels() {")} })`, {
-    ownGL: null, _captureRT: () => ({ width: 1, height: 1 }),
+    ownGL: null, _captureRT: () => ({ width: 1, height: 1 }), Uint8ClampedArray: Counted,
     renderer: { readRenderTargetPixelsAsync: () => new Promise(resolve => pending.push(resolve)) },
   }, { filename: absSrc("js/render/three/tlx.js") });
   const first = api.capturePixels(), second = api.capturePixels();
@@ -900,4 +891,6 @@ test("TLX concurrent WebGPU captures keep distinct pixels when both reads settle
   const [a, b] = await Promise.all([first, second]);
   assert.deepEqual([...a.data], [10, 20, 30, 255]);
   assert.deepEqual([...b.data], [40, 50, 60, 255]);
+  assert.notEqual(a.data.buffer, b.data.buffer);
+  assert.deepEqual(sizes, [4, 4], "each read allocates one full-size buffer, not two (#15222)");
 });

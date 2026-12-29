@@ -28,6 +28,8 @@ import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, schedule
   lastReport }
   from "../../tools/ci/tooling-fast.mjs";
 import { initRepo } from "../helpers/git-fixture-env.mjs";
+import { guardsRanFiles } from "../../tools/ci/tooling-fast-select.mjs";
+import { defaultFiles } from "../../tools/check/vstd-lint.mjs";
 import { GUARDS_CASES, guardsRecall } from "../../tools/ci/select-recall.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -749,6 +751,40 @@ test("a js/ edit also selects the whole-tree js/ scanners, which name no js/ fil
   const real = selectToolingFastChanged([file]).files;
   const want = ["apex-events-names", "docs-integrity", "class-usage", "store-registry", "html-sink-lint", "settings-defaults"].map(t);
   assert.deepEqual(want.filter((f) => !real.includes(f)), []);
+});
+
+// #15266: #15238's raw speed threshold passed its own checks without vstd-invariant and failed train #15264.
+test("a js/ edit also selects the scanners that take their js/ list from the manifest roster (vstd-invariant)", () => {
+  const scripts = { "test:tooling-fast": "node tools/ci/tooling-fast.mjs" };
+  const t = (n) => "tests/unit/" + `${n}.test.mjs`;
+  const file = ["js/input", "adaptive-assists.js"].join("/");
+  // Assembled, so this file does not read as a roster scanner itself.
+  const man = `require("../../tools/${"manifest"}.cjs");`, lint = "tools/check/" + "y-lint.mjs";
+  const lazy = "/^" + "LAZY_/", values = "Object.values(M." + "DEFERRED)", quoted = JSON.stringify("DEFERRED");
+  const src = {
+    [t("own-lazy")]: `${man} Object.keys(M).filter((k) => ${lazy}.test(k));`,
+    [t("own-lists")]: `${man} [...M.FULL, ...${values}.flat()];`,
+    [t("own-keys")]: `${man} ["FULL", ${quoted}].map((k) => M[k]);`,
+    [t("via-tool")]: `import { roster } from "../../${lint}";`,
+    [t("slow")]: `${man} ${lazy};`,
+    [t("one-list")]: `${man} M.FULL.includes("x"); M.LAZY_RACE;`,
+    [t("loader")]: `import { gameSource } from "../helpers/${"loader.mjs"}";`,
+    [t("no-manifest")]: `[...M.FULL, ...${values}];`,
+    [t("pinned")]: "",
+    ["tests/helpers/" + "loader.mjs"]: `${man} ${lazy};`,
+    [lint]: `require("../${"manifest"}.cjs"); [M.FULL, ...${values}];`,
+  };
+  src[t("ignored")] = `// ${"pin-ignore"}: js/\n${src[t("own-lazy")]}`;
+  const opts = { allFiles: Object.keys(src).filter((f) => f.startsWith("tests/unit/")), scripts, pinIndex: new Map([[file, new Set([t("pinned")])]]),
+    jsScan: { read: (f) => src[f] || "", timings: { [t("slow")]: ROSTER_READER_MAX_MS + 1 } } };
+  assert.deepEqual(selectToolingFastChanged([file], opts).files, ["own-lazy", "own-lists", "own-keys", "via-tool", "pinned"].map(t));
+  // The real floor and the draft tier's guards scope, for every file the lint reads by default.
+  const vstd = t("vstd-invariant");
+  const guards = guardsRanFiles([file], "pull_request");
+  assert.equal(guards.mode, "changed");
+  assert.deepEqual([guards, selectToolingFastChanged([file])].map((sel) => sel.files.filter((f) => f === vstd)), [[vstd], [vstd]],
+    "the guards scope and the local floor both run it, once");
+  assert.deepEqual(defaultFiles().filter((f) => !selectToolingFastChanged([f]).files.includes(vstd)), []);
 });
 
 test("gate-only VM suites: an exact pin reports them as vm, never in files (#8353 row 7)", () => {
