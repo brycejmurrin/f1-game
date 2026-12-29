@@ -3,7 +3,7 @@ const DataTabUtils = (function () {
   "use strict";
 
   const TEAM_KEYS = [
-    ["racing bulls", "RB"], ["rb f1", "RB"], ["visa", "RB"],
+    ["racing bulls", "RB"], ["rb f1", "RB"], ["visa", "RB"], ["alphatauri", "RB"],
     ["red bull", "RBR"],
     ["mercedes", "MER"],
     ["ferrari", "FER"],
@@ -11,14 +11,15 @@ const DataTabUtils = (function () {
     ["alpine", "ALP"],
     ["haas", "HAA"],
     ["williams", "WIL"],
-    ["audi", "AUD"], ["sauber", "AUD"],
+    ["audi", "AUD"], ["sauber", "AUD"], ["alfa romeo", "AUD"],   // Sauber raced as Alfa Romeo to 2023
     ["aston", "AMR"],
     ["cadillac", "CAD"]
   ];
 
   function findTeam(apiName) {
     if (!apiName || typeof Teams === "undefined" || !Teams.LIST) return null;
-    const n = String(apiName).toLowerCase();
+    let n = String(apiName).trim().toLowerCase();
+    if (n === "rb") n = "racing bulls";   // OpenF1's 2024 name: whole-name only, "rb" sits inside other words
     for (let i = 0; i < TEAM_KEYS.length; i++) {
       if (n.indexOf(TEAM_KEYS[i][0]) !== -1) {
         for (let j = 0; j < Teams.LIST.length; j++) {
