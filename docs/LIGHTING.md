@@ -269,7 +269,10 @@ Run `node tools/shot/wx-grid.mjs monza` from the repository root with Chromium i
 Replace `monza` with a circuit ID. The default camera is 4.25 m above Turn 1 with a 60° field
 of view. A solo session, fixed camera, full race fog and seed 42 keep the shots comparable.
 Dawn, day, dusk and night each get dry, wet, rain, storm, overcast and fog shots.
-Storm shares the rain profile and adds its own weather effects.
+Storm shares the rain profile and adds its own weather effects. A circuit can also
+supply a `track|time|storm` colour grade over the rain defaults. Saved rain controls
+and temporary photo edits take precedence. Sun position, grip and road wetness
+remain independent of this colour grade.
 The grid settles the road before each capture and records the rendered wetness in `luminance.json`.
 Wet reads 0.5, rain and storm read 1, and dry, fog and overcast read 0. Older reports without
 wetness readings can be repacked, but recapture them before comparing reflections.

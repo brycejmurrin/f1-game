@@ -431,17 +431,22 @@ test("shared *|dawn|wet stamp supplies the fleet wet-dawn look", () => {
   assert.equal(shared.glowAmp, 2.35);
   assert.equal(shared.wetDark, 1.22);
   const ALLOW = new Set(["fogTint", "mistHeight"]);
+  // At T5 the rising sun sits on the road. These tracks reduce only the
+  // disc and flare relative to the wet-dawn stamp, keeping the light rig.
+  const glare = new Set(["sunDiscSize", "flareMul", "sunCorona", "coronaAureole"]);
   const CORE = ["exposureMul", "ambientMul", "keyMul", "lampLevel", "floodEmitMul", "bloomMul", "glowAmp", "wetDark"];
   const pinned = [];
   for (const key of Object.keys(P)) {
     if (!/\|dawn\|wet$/.test(key) || key.startsWith("*")) continue;
     const o = P[key];
+    const sunAhead = key === "suzuka|dawn|wet" || key === "silverstone|dawn|wet";
+    if (sunAhead) for (const id of glare) assert.ok(o[id] > 0 && o[id] < shared[id], key + "." + id);
     for (const id of Object.keys(o)) {
-      if (ALLOW.has(id)) continue;
+      if (ALLOW.has(id) || (sunAhead && glare.has(id))) continue;
       if (CORE.includes(id) || id in shared) pinned.push(`${key}.${id}=${o[id]}`);
     }
   }
-  assert.deepEqual(pinned, [], "per-track dawn|wet must defer to *|dawn|wet (fogTint/mistHeight exceptions only)");
+  assert.deepEqual(pinned, [], "unexpected override of the shared wet-dawn settings");
 });
 
 test("shared *|day|dry stamp supplies the fleet clear-daylight authenticity knobs", () => {
@@ -504,7 +509,9 @@ test("shared *|day|wet stamp supplies the fleet wet-daylight authenticity knobs"
   }
   assert.deepEqual(pinned, [], "per-track day|wet must defer to *|day|wet (fog/mist/sky exceptions only)");
   const spa = P["spa|day|wet"];
-  assert.ok(spa && Object.keys(spa).every((id) => id === "shadowTintAmt"), "spa|day|wet keeps shadowTintAmt only");
+  assert.deepEqual({ ...spa }, {
+    shadowTintAmt: 0.2, daySkyBlue: 1.14, gradeStr: 1.15, vibrance: 0.32, fogTint: -0.7,
+  }, "Spa keeps its shadow tint and local colour grade over the shared wet-day lighting");
 });
 
 test("shared *|dusk|dry stamp supplies the fleet dry-twilight authenticity knobs", () => {
@@ -636,4 +643,39 @@ test("no preset sets a condition-gated knob where its gate is shut (dead entries
     for (const id of ["sunElev", "sunAzim"]) if (id in o && wx !== "dry") dead.push(`${key}.${id}`);
   }
   assert.deepEqual(dead, [], "a preset sets a knob its condition never reads");
+});
+
+test("storm colours vary by circuit and time while rain edits and photo overrides still win", () => {
+  const P = presets();
+  for (const [key, row] of Object.entries(P)) {
+    if (!key.endsWith("|storm")) continue;
+    const [track, tod] = key.split("|");
+    const { LT } = resolveLive(track, tod, "storm");
+    const rain = resolveLive(track, tod, "rain").LT;
+    assert.notEqual(LT.tint, rain.tint, key);
+    for (const id of Object.keys(row)) {
+      assert.ok(["tint", "shadowHue", "saturation", "fogTint"].includes(id), key + "." + id);
+      assert.equal(LT[id], row[id], key + "." + id);
+    }
+    for (const id of Object.keys(rain)) if (!(id in row)) assert.equal(LT[id], rain[id], key + "." + id);
+  }
+  const { LT, store } = resolveLive("monaco", "night", "storm", { saved: { "monaco|night|rain": { tint: 0.42 } } });
+  assert.equal(LT.tint, 0.42);
+  store.beginPhoto();
+  assert.equal(LT.tint, P["monaco|night|storm"].tint);
+  store.setPhoto("tint", 0.34);
+  assert.equal(LT.tint, 0.34);
+  store.endPhoto();
+  assert.equal(LT.tint, 0.42);
+});
+
+test("each tuned circuit has 24 distinct resolved grades", () => {
+  for (const track of ["monaco", "spa", "silverstone", "suzuka"]) {
+    const looks = new Set();
+    for (const tod of TOD) for (const wx of [...WX, "storm"]) {
+      const { LT } = resolveLive(track, tod, wx);
+      looks.add([LT.tint, LT.gradeStr, LT.shadowHue, LT.saturation, LT.fogTint].join(","));
+    }
+    assert.equal(looks.size, 24, track);
+  }
 });

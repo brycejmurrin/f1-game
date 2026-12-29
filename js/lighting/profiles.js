@@ -12,7 +12,7 @@ const LightStore = (() => {
   // THE profile key, "<track>|<tod>|<weather>" (#7927 m7c): key(), garageLamps()
   // and copyToTracks() all build it here. tod "default" is the circuit's own
   // (night ? "night" : "day"); a STORM resolves (and tunes) the RAIN profile: it is
-  // rain's look darkened by Atmosphere's storm block, not a sixth set of 50 shipped presets.
+  // rain with Atmosphere's storm effects and an optional shipped colour grade.
   function profileKey(id, tod, night, w) {
     if (tod === "default") tod = night ? "night" : "day";
     return `${id}|${tod}|${w === "storm" ? "rain" : w}`;
@@ -137,17 +137,9 @@ const LightStore = (() => {
       return F["*" + k.slice(i)] || null;
     }
 
-    function mergePerChunkShipped(k, v, F) {
-      let trackPin = null;
-      if (F && k && F[k] && typeof F[k].perChunkLights === "number") {
-        trackPin = F[k].perChunkLights;
-        v = trackPin;
-      }
-      const c = condLayer(F);
-      if (c && typeof c.perChunkLights === "number") {
-        v = trackPin !== null ? Math.max(trackPin, c.perChunkLights) : c.perChunkLights;
-      }
-      return v;
+    function pin(row, id) {
+      const v = row?.[id];
+      return typeof v === "number" ? v : undefined;
     }
 
     // The SHIPPED value of one knob at key k (already keyFor()-mapped): the
@@ -155,16 +147,14 @@ const LightStore = (() => {
     // `shippedMax` (knobs.js: carEnvCube on phones) caps what a preset may stamp
     // there; the player's own layers may still exceed it.
     function shippedAt(k, d, condition = condLayer(window.LightPresets)) {
-      let v = d.def;
-      const F = window.LightPresets || null;
-      if (F && F["*"] && typeof F["*"][d.id] === "number") v = F["*"][d.id];
-      const shared = sharedCond(F, k);
-      if (shared && typeof shared[d.id] === "number") v = shared[d.id];
-      if (d.id === "perChunkLights") v = mergePerChunkShipped(k, v, F);
-      else {
-        if (F && k && F[k] && typeof F[k][d.id] === "number") v = F[k][d.id];
-        if (condition && typeof condition[d.id] === "number") v = condition[d.id];
-      }
+      const F = window.LightPresets, id = d.id;
+      const track = pin(F?.[k], id), time = pin(condition, id);
+      // A storm borrows rain's save slot. Its optional colour grade only
+      // overrides shipped defaults, so tuner and photo edits still win.
+      const storm = G.raceWeather === "storm" && k?.endsWith("|rain")
+        ? F?.[k.slice(0, -4) + "storm"] : null;
+      let v = time ?? pin(storm, id) ?? track ?? pin(sharedCond(F, k), id) ?? pin(F?.["*"], id) ?? d.def;
+      if (id === "perChunkLights" && track != null) v = Math.max(v, track);
       if (typeof d.shippedMax === "number") v = Math.min(v, d.shippedMax);
       return v;
     }

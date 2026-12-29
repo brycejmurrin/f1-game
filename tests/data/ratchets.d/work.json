@@ -10,7 +10,7 @@
   },
   "tree": {
     "assertPinsAll": -1,
-    "eagerCodeBytes": 1110,
+    "eagerCodeBytes": 821,
     "gWrites": -4,
     "typeofGuards": -1
   }
