@@ -726,11 +726,11 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `gainR` | GAIN · RED | 0.4 … 2.5 | 1 | — | ✓ | post-common.js×2 |
 | `gainG` | GAIN · GREEN | 0.4 … 2.5 | 1 | — | ✓ | post-common.js×2 |
 | `gainB` | GAIN · BLUE | 0.4 … 2.5 | 1 | — | ✓ | post-common.js×2 |
-| `vibrance` | VIBRANCE | 0 … 1.5 | 0.2 | `uVibrance` |   | — |
+| `vibrance` | VIBRANCE | 0 … 1.5 | 0.2 | `uVibrance` | ✓ | — |
 | `tint` | WARM / COOL | -6 … 6 | 0 | `uTint` | ✓ | scene-moods.js, scene.js, track-lights.js×2, gltf.js, geom.js, baked-models.js×6, graph.js |
-| `gradeStr` | GRADE STRENGTH | 0 … 2.5 | 1 | — |   | game.js |
-| `shadowHue` | SHADOW TINT HUE | -180 … 180 | 0 | — |   | game.js×2 |
-| `hiHue` | HIGHLIGHT TINT HUE | -180 … 180 | 0 | — |   | game.js×2 |
+| `gradeStr` | GRADE STRENGTH | 0 … 2.5 | 1 | — | ✓ | game.js |
+| `shadowHue` | SHADOW TINT HUE | -180 … 180 | 0 | — | ✓ | game.js×2 |
+| `hiHue` | HIGHLIGHT TINT HUE | -180 … 180 | 0 | — | ✓ | game.js×2 |
 | `vignetteSoft` | VIGNETTE REACH | 0.1 … 0.69 | 0.35 | `uVigSoft` |   | — |
 | `blackLift` | BLACK FLOOR | 0 … 0.2 | 0.005 | `uBlackLift` | ✓ | — |
 | `whitePoint` | ACES WHITE SCALE | 0.08 … 2.38 | 1 | `uWhitePoint` |   | — |

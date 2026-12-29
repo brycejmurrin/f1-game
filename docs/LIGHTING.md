@@ -274,6 +274,11 @@ The grid settles the road before each capture and records the rendered wetness i
 Wet reads 0.5, rain and storm read 1, and dry, fog and overcast read 0. Older reports without
 wetness readings can be repacked, but recapture them before comparing reflections.
 
+Check the road in every view, including night rain and storm. Follow the asphalt from
+the foreground through the bend and check the markings between lamps. Bright kerbs,
+reflections or a high frame average can hide a road that has gone black. Compare the same
+turn and weather before and after tuning, keeping the camera and road wetness fixed.
+
 Open `artifacts/wx-grid/monza-T1/index.html` to filter by weather or open a full-size PNG.
 The folder also contains a contact sheet and `luminance.json`. With the `zip` command
 installed, `monza-wx-grid.zip` bundles those files and the 24 originals for offline review.
