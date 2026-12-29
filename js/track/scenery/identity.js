@@ -91,8 +91,8 @@ const SceneryIdentity = (function () {
       const light = opts.light !== false;
       const poleCol = [0.14, 0.14, 0.17];
       const lens = cool
-        ? (NIGHT ? [1.22, 1.28, 1.40] : [0.96, 1.00, 1.06])
-        : (NIGHT ? [1.30, 1.18, 0.88] : [1.02, 0.96, 0.82]);
+        ? (NIGHT ? [1.22, 1.28, 1.40] : [4.53, 4.72, 5.00])   // day: over white, as lamps.js dayLens
+        : (NIGHT ? [1.30, 1.18, 0.88] : [5.00, 4.71, 4.02]);
       const a = anchor(k, side, dist), b = [a.r, a.u, a.t];
       const foot = [2.8, h, 2.8];
       if (rejBox(a.c, foot, b)) {

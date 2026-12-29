@@ -79,20 +79,31 @@ test("the posts stand in the same places by day and by night, bar the neon swap"
   }
 });
 
-test("an ordinary mast's lens is lit in a day build", () => {
-  for (const id of ["spa", "monza", "monaco"]) {
-    const t = T.build(T.LIST.find((d) => d.id === id), { night: false });
-    const arr = (a) => a._data || a, P = arr(t.propsGeo.pos), C = arr(t.propsGeo.col);
-    const posts = t.lampPosts.filter((p) => Number.isFinite(p.dist) && p.kind !== "flood_bank");
-    assert.ok(posts.length > 50, `${id}: ordinary masts stand (${posts.length})`);
-    for (const p of posts) {
-      let peak = 0;
-      for (let i = 0; i < t.propsGeo.pos.length; i += 3) {
-        if (Math.abs(P[i] - p.x) > 1.4 || Math.abs(P[i + 1] - p.y) > 0.8 || Math.abs(P[i + 2] - p.z) > 1.4) continue;
-        peak = Math.max(peak, C[i], C[i + 1], C[i + 2]);
-      }
-      // The day props draw adds no emissive: the shaded side (~0.3 of the albedo) must still clip.
-      assert.ok(peak >= 3.5, `${id}: lens at k=${p.k} peaks at ${peak.toFixed(2)}`);
+// The brightest colour channel of the props geometry around each lens, in a day build.
+function lensPeaks(id, pick) {
+  const t = T.build(T.LIST.find((d) => d.id === id), { night: false });
+  const arr = (a) => a._data || a, P = arr(t.propsGeo.pos), C = arr(t.propsGeo.col), N = t.propsGeo.pos.length;
+  return t.lampPosts.filter(pick).map((p) => {
+    let peak = 0;
+    for (let i = 0; i < N; i += 3) {
+      if (Math.abs(P[i] - p.x) > 1.4 || Math.abs(P[i + 1] - p.y) > 0.8 || Math.abs(P[i + 2] - p.z) > 1.4) continue;
+      peak = Math.max(peak, C[i], C[i + 1], C[i + 2]);
     }
-  }
+    return { k: p.k, peak };
+  });
+}
+// The day props draw adds no emissive: the shaded side (~0.3 of the albedo) must still clip.
+const LIT = 3.5;
+const allLit = (id, heads, least) => {
+  assert.ok(heads.length >= least, `${id}: ${heads.length} lamps stand (at least ${least})`);
+  assert.deepEqual([...heads.filter((h) => h.peak < LIT)], [], `${id}: every head is painted lit`);
+};
+
+test("an ordinary mast's lens is lit in a day build", () => {
+  for (const id of ["spa", "monza", "monaco"])
+    allLit(id, lensPeaks(id, (p) => Number.isFinite(p.dist) && p.kind !== "flood_bank"), 50);
+});
+
+test("a floodMast() head is lit in a day build", () => {
+  for (const [id, least] of [["bahrain", 100], ["singapore", 200], ["albert_park", 4]]) allLit(id, lensPeaks(id, (p) => p.mast), least);
 });
