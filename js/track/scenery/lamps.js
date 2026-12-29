@@ -26,6 +26,34 @@ const SceneryLamps = (function () {
     signal:     [1.15, 0.24, 0.20],
   };
 
+  // THE CIRCUIT'S MAIN LAMP, resolved here only: { kind, lc }. `kind` is the fixture type (beam,
+  // glare, head shape), `lc` its colour. The ordinary masts paint their lens from it and
+  // js/lighting/track-lights.js reads it off track.lampMain for their light and every fill's.
+  // Colour: furniture.lc, else the theme row's.
+  const isStreet = (theme) => theme === "street_night" || theme === "street_day" || theme === "modern";
+  const okLc = (c) => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isFinite(v) && v >= 0) && Math.max(...c) > 0;
+  function lampMain(fz, theme) {
+    const F = TrackSceneryData.FURN_DEF, row = F[theme] || F.green;
+    const st = isStreet(theme);
+    return { kind: st ? (fz.lamp === "globe" ? "globe" : "led") : "halide", lc: okLc(fz.lc) ? fz.lc : row.lc };
+  }
+  // A lap lit by its OWN fixtures (Jeddah's LED tunnel, Hungaroring's posts) has no ordinary mast
+  // outside the start straight; its fills then match those fixtures: `lc: null` = the kind's own
+  // colour. A few masts at one corner do not speak for the lap, hence the station share.
+  const OWN_LAMP_SHARE = 0.1;
+  function ownLampMain(track, own) {
+    if (track.lampPosts.some((p) => p.kind !== "flood_bank")) return null;
+    const count = {};
+    for (const l of own) if (!l.always && !l.aim && !l.aimAt) count[l.kind] = (count[l.kind] || 0) + 1;
+    const kind = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+    return kind && count[kind] >= OWN_LAMP_SHARE * track.total / 22 ? { kind, lc: null } : null;
+  }
+  // The main lamp's lens: LENS_NIGHT / LENS_DAY levels in the `lc` hue.
+  function mainLens(lc, night) {
+    const m = Math.max(...lc), sum = lc[0] + lc[1] + lc[2];
+    return night ? lc.map((v) => v * Math.max(3.3 / sum, 1.1 / m)) : lc.map((v) => 1.04 * (0.4 + 0.6 * v / m));
+  }
+
   function create(env) {
     const { track, n, ds, def, finiteVec, diagnostics, curvature } = env;
     // Three lamp registries, one record shape (js/lighting/track-lights.js
@@ -130,8 +158,10 @@ const SceneryLamps = (function () {
     const fixtures = (fillEnv) => {
       const night = fillEnv.night;
       const lensAlbedo = (kind) => (night ? LENS_NIGHT : LENS_DAY)[kind] || LENS_DAY.led;
-      fillMasts(Object.assign({}, fillEnv, { lensAlbedo }));
+      const main = lampMain(fillEnv.fz, fillEnv.theme);
+      fillMasts(Object.assign({}, fillEnv, { lensAlbedo, main }));
       const keptLamps = selectCustomLamps();
+      track.lampMain = ownLampMain(track, keptLamps.concat(mastLamps)) || main;
       for (const lamp of keptLamps) track.lampPosts.push(lamp);
       for (const lamp of mastLamps) track.lampPosts.push(lamp);
       track.hasAlwaysLamps = keptLamps.some((lamp) => lamp.always);
@@ -141,9 +171,9 @@ const SceneryLamps = (function () {
   }
 
   function fillMasts(env) {
-    const { ctx, track, theme, sceneryStepM, fz, n, hw, px, pz, hash, barrierClear, onTrack, massBlocked,
-            WALL_CLEAR, dressingExcluded, noteSuppressed, anchor, post, addCyl, addBox, vadd, out, lensAlbedo } = env;
-    const stTheme = theme === "street_night" || theme === "street_day" || theme === "modern";
+    const { ctx, track, theme, sceneryStepM, fz, n, hw, px, pz, barrierClear, onTrack, massBlocked,
+            WALL_CLEAR, dressingExcluded, noteSuppressed, anchor, post, addCyl, addBox, vadd, out, lensAlbedo, main, night } = env;
+    const stTheme = isStreet(theme);
     const mastH = stTheme ? 9 : 13;
     const poleCol = [0.16, 0.16, 0.19];
     const dens = (typeof LightTune !== "undefined" && LightTune.LT &&
@@ -151,19 +181,9 @@ const SceneryLamps = (function () {
       ? LightTune.LT.lampDensity : 1;
     const mstride = Math.max(1, Math.round((22 / dens) / sceneryStepM));  // matches buildTrackLights + LAMP DENSITY
     let mi = 0;
-    const globeStreet = fz.lamp === "globe";
-    const pickKind = (k, roll) => {
-      const frac = k / n;
-      if (frac < 0.045 || frac > 0.985) return "flood_bank";
-      if (stTheme) {
-        if (globeStreet && roll < 0.55) return "globe";
-        // Modern venues mix in cool-greenish fluorescent service lighting.
-        if (theme === "modern" && roll >= 0.70 && roll < 0.88) return "fluor";
-        return roll < 0.42 ? "sodium" : roll < 0.72 ? "led" : "halogen";
-      }
-      if (roll < 0.07) return "work";
-      return roll < 0.50 ? "halide" : roll < 0.78 ? "halogen" : "sodium";
-    };
+    // Broadcast flood banks on the start straight, the circuit's one main lamp elsewhere (#15282).
+    const pickKind = (k) => (k / n < 0.045 || k / n > 0.985 ? "flood_bank" : main.kind);
+    const mainLensCol = mainLens(main.lc, night);
     // `lamp: "none"` MEANS NONE. This pass ran unconditionally and read
     // fz.lamp only to pick a STYLE, so the 31 circuits that declare no
     // lighting got a 13 m floodlight mast every 22 m anyway — measured, Spa
@@ -222,7 +242,7 @@ const SceneryLamps = (function () {
       // after props, as post() knows); the pit complex lights its own lane.
       if (track.pit && !track.pit.painted && side === track.pit.side && track.pit.keep[k] > 0) continue;
       if (dressingExcluded("lamps", k, side)) continue;
-      const kind = pickKind(k, hash(mi * 13.7 + 3.1));
+      const kind = pickKind(k);
       if (noMasts && kind !== "flood_bank") continue;
       const spot = mastDist(k, side);
       if (spot === null) { noteSuppressed("lampMast", `lampMast SUPPRESSED at k=${k} side=${side}: no clear ground`); continue; }
@@ -230,7 +250,7 @@ const SceneryLamps = (function () {
       const a = anchor(k, side, dist);
       if (SceneryGuards.refuseOnRoad(ctx, "lampMast", a.c[0], a.c[2], 1.2, () => `lampMast SUPPRESSED at k=${k} side=${side}`)) continue;
       if (spot.post) post(k, side, dist, MAST_R, MAST_R);
-      const lensCol = lensAlbedo(kind);
+      const lensCol = kind === "flood_bank" ? lensAlbedo(kind) : mainLensCol;
       const b = [a.r, a.u, a.t];
       addCyl(out, a.c, 0.26, mastH, poleCol, 6, b);
       const top = vadd(a.c, a.u, mastH);
