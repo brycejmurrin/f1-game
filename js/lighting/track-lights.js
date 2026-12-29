@@ -256,16 +256,19 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
   // the always-on subset (tunnel soffits etc.).
   if (posts && LT.lampGapFill > 0 && !onlyAlways) {
     const sorted = posts.slice().sort((a, b) => a.k - b.k);
-    const maxGap = Math.max(stride * 2, Math.round(LT.lampGapFill / ds));
+    // A daylight circuit's posts stand SPARSE strides apart (lamps.js track.mastStrides): one fill
+    // between two of them, opposite the first, keeps the 22 m alternating road light.
+    const thin = (track.mastStrides || 1) > 1, ordinary = (p) => !p.custom && Number.isFinite(p.dist);
     const fill = [];
     for (let i = 0; i < sorted.length; i++) {
       const a = sorted[i], bN = sorted[(i + 1) % sorted.length];
       const span = (i === sorted.length - 1) ? (bN.k + n - a.k) : (bN.k - a.k);
-      if (span <= maxGap) continue;
-      const steps = Math.floor(span / stride);
+      const sparse = thin && (ordinary(a) || ordinary(bN));   // two hand-placed lamps keep their own spacing
+      if (span <= (sparse ? Math.round(stride * 1.5) : Math.max(stride * 2, Math.round(LT.lampGapFill / ds)))) continue;
+      const steps = sparse ? Math.round(span / stride) : Math.floor(span / stride);
       for (let j = 1; j < steps; j++) {
-        const k = (a.k + j * stride) % n;
-        const side = (j % 2 === 0) ? 1 : -1;
+        const k = (a.k + (sparse ? Math.round(j * span / steps) : j * stride)) % n;
+        const side = sparse ? (j % 2 === 0 ? a.side : -a.side) : (j % 2 === 0) ? 1 : -1;
         const hwk = track.hw[k] || 7;
         fill.push({
           k, side, synth: true, kind: null,

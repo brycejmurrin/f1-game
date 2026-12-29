@@ -70,14 +70,18 @@ test("no generic mast stands inside the driving limit (buddh, jacarepagua)", () 
   }
 });
 
-// #7910: silverstone, interlagos, catalunya and shanghai are lamp "none", so the generic pass
-// places nothing; only the pit flood banks (a different record shape) stay.
-test("lamp none circuits place zero generic masts (silverstone, interlagos, catalunya, shanghai)", () => {
+// #7910 kept lamp "none" circuits to their pit flood banks; Bryce put posts all round every lap
+// (#15283). They stand at twice the stride, and never on a new solid the car can reach.
+test("lamp none circuits stand sparse masts all round, none inside the driving limit (silverstone, interlagos, catalunya, shanghai)", () => {
   for (const id of ["silverstone", "interlagos", "catalunya", "shanghai"]) {
-    const t = built(id);
-    const stray = masts(t).filter((p) => p.kind !== "flood_bank");
-    assert.equal(stray.length, 0, `${id}: ${stray.length} generic masts placed beyond the flood banks`);
-    assert.ok(masts(t).some((p) => p.kind === "flood_bank"), `${id}: the pit flood banks stay`);
+    const t = built(id), n = t.hw.length;
+    const lap = masts(t).filter((p) => p.kind !== "flood_bank").sort((a, b) => a.k - b.k);
+    assert.ok(lap.length > 50, `${id}: ${lap.length} masts beyond the flood banks`);
+    const gaps = lap.slice(1).map((p, i) => (p.k - lap[i].k) / n * t.total).sort((a, b) => a - b);
+    const mid = gaps[gaps.length >> 1];
+    assert.ok(mid > 36 && mid < 52, `${id}: median spacing ${mid.toFixed(0)} m, wanted about 44`);
+    const inside = lap.filter((p) => distOf(p) - POLE_R < (p.side > 0 ? t.barR : t.barL)[p.k] - t.hw[p.k]);
+    assert.equal(inside.length, 0, `${id}: ${inside.length} masts inside the driving limit`);
   }
 });
 
