@@ -2101,4 +2101,4 @@ body[data-density="compact"] #ceremony-podium .sheet-foot { margin-top: calc(var
   @keyframes vsc-upshift { from { opacity: 1; } to { opacity: 0; } }
   @keyframes vsc-thump { 0% { opacity: 1; } 100% { opacity: 0; } }
   @keyframes vsc-shift { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.85; } }
-}
+} body:has(> #carsetup:not([hidden])) #game { cursor: grab; } body:has(> #carsetup:not([hidden])) #game:active { cursor: grabbing; } body.in-race[data-cursor-idle], body.in-race[data-cursor-idle] #game { cursor: none; }

@@ -86,7 +86,7 @@ const DataTelemetryView = (function () {
       done.type = "button";
       heading.append(el("strong", null, "Charts & map"), done);
       const reference = view.laneLabels[0];
-      panel.append(heading, el("small", null, "Tap a driver to show or hide their lap. VS overlays it with " + reference + "."), list, actions);
+      panel.append(heading, el("small", null, "Select a driver to show or hide their lap. VS overlays it with " + reference + "."), list, actions);
       root.append(trigger, panel);
       header.insertBefore(root, header.lastElementChild);
       function open(show) {

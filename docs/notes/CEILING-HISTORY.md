@@ -5,10 +5,31 @@
 `(tree) assertPins` 8947 → **8949** (+2). Booked unbooked pins: cross-tool-guards Codex shell adapter reason asserts (#15016).
 `(tree) assertPinsAll` 11656 → **11659** (+3). Booked unbooked pins: same guard delegation tests (#15016).
 Fragment: `ratchets.d/cursor--agent-instructions-15016-3b3e.json`.
+## 2026-12-25 — PR #<n> (cursor/overtake-chip-14970-5882): #14970 OT chip reasons and pit-lane grant hold
+
+`js/ui/hud.js codeLines` 850 → **856** (+6). Deliberate raise past the absorb: Time Trial, qualifying, and held-grant Overtake chip readout branches (#14970 R9–R10).
+`js/ui/hud.js lines` 1279 → **1286** (+7). Deliberate raise past the absorb: same OT chip reason ladder and aria paths (#14970).
+`(tree) assertPinsAll` 11652 → **11653** (+1). Deliberate raise past the absorb: three hud-feel pins and one overtake-mode pit-grant pin (#14970).
+`(tree) eagerCodeBytes` 4102644 → **4103052** (+408). Deliberate raise past the absorb: hud.js chip ladder, overtake-mode raceGate arm split, game.js arm arg (#14970 R11).
+Fragment: `ratchets.d/cursor--overtake-chip-14970-5882.json`.
+## 2026-12-26 — PR #<n> (cursor/restore-career-formatting-15183-p2): Restore remaining career/custom-team newlines after #15168 join (#15183 p2)
+
+`(tree) eagerCodeBytes` 4104867 → **4105099** (+232). Deliberate raise past the absorb: re-expanded joined lines in `js/career/career.js` and `js/career/custom-team.js` with identical acorn token streams to deploy tip (#15183 part 2).
+Fragment: `ratchets.d/cursor--restore-career-formatting-15183-p2.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/restore-career-formatting-15183): Restore career.js and custom-team.js whitespace after PR #15168 line-join ratchet trim (#15183)
 
 `(tree) eagerCodeBytes` 4102388 → **4102505** (+117). Deliberate raise past the absorb: re-expanded pre-join newlines and comments in `js/career/career.js` and `js/career/custom-team.js` with identical acorn token streams (#15183).
 Fragment: `ratchets.d/cursor--restore-career-formatting-15183.json`.
+
+## 2026-12-25 — PR #<n> (cursor/desktop-polish-14958-c50e): desktop polish copy, cursors, HUD sizes (#14958)
+
+`(tree) eagerCodeBytes` 4099029 → **4099009** (−20). Fine-pointer wording stayed inside the eager wall after shortening key-bind idle notes (#14958).
+Fragment: `ratchets.d/cursor--desktop-polish-14958-c50e.json`.
+## 2026-12-25 — PR #<n> (claude/pit-signs-inert-upload-15102): pit-sign repaint keeps the old signs when a WGX upload fails (#15102)
+
+`(tree) eagerCodeBytes` 4104750 → **4104808** (+58). Deliberate raise past the absorb: one check in pit-signs.js `repaint` that refuses WGX's inert token before the old atlas is freed (#15102).
+Fragment: `ratchets.d/claude--pit-signs-inert-upload-15102.json`.
 
 ## 2026-12-25 — PR #<n> (cursor/layout-newer-guard-947d): Two behaviour tests for #15166 newer layout guards
 

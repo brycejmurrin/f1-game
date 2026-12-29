@@ -88,7 +88,10 @@ CASES.forEach(([track, seed], i) => {
     if (process.env.APEX_PRINT_SPREAD) console.log("SPREAD " + JSON.stringify({ track, seed, laps: s.laps, lap1: s.lap1.p10, last: s.flag.last, p10: s.racePacePct.p10, p20: s.racePacePct.p20, mate: s.mateGapPct.mean, cv: s.lapCvMedPct, moved: s.moved }));
     const tag = JSON.stringify(s);
     assert.equal(s.laps, 5, tag);
-    assert.ok(s.lap1.p10 >= 8 && s.lap1.p10 <= 14.5, `lap-1 P10 gap ${s.lap1.p10} s outside [8, 14.5] — ${tag}`);
+    // Tolerance exception, bahrain seed 1 ONLY: Bryce decision A (#15123 c8182149661, 2026-12-29T10:16Z) accepts lap-1 P10 14.73 s
+    // with the AI traffic cap bounding accelCeil (#15105). Every other case keeps 14.5.
+    const lap1Max = track === "bahrain" && seed === 1 ? 15.0 : 14.5;
+    assert.ok(s.lap1.p10 >= 8 && s.lap1.p10 <= lap1Max, `lap-1 P10 gap ${s.lap1.p10} s outside [8, ${lap1Max}] — ${tag}`);
     const f = s.flag;
     assert.ok(f.p2 <= f.p5 && f.p5 <= f.p10 && f.p10 <= f.last, `flag gaps grow with position — ${tag}`);
     assert.ok(f.last >= 25 && f.last <= 60, `P1 to last ${f.last} s outside [25, 60] — ${tag}`);

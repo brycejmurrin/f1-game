@@ -1,1 +1,0 @@
-Fixed: desktop Settings no longer offers inert THROTTLE LATCH (keyboard gas uses TOGGLE), UPSCALE greys at RESOLUTION MAX, and the HUD SIZE preview matches in-race scale without the fake touch GAS pad.

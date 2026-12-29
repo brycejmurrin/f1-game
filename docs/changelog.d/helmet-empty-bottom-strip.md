@@ -1,1 +1,0 @@
-Fixed: Helmet HUD no longer shows an empty black box on the bottom plate when every bottom chip is moved out (#15082).

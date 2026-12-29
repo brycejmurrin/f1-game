@@ -994,7 +994,7 @@ function buildTTResults() {
     clrBtn.id = "res-ghost-clear";
     clrBtn.textContent = guestGhost ? tr("results.clearRivalGhost", null, "✕ CLEAR RIVAL GHOST") : tr("results.clearGhost", null, "✕ CLEAR GHOST");
     // Arm-then-confirm (G.armConfirm): one tap deleted the PB ghost AND its medal (#5672).
-    clrBtn.onclick = () => G.armConfirm(clrBtn, tr("results.clearGhostConfirm", null, "TAP AGAIN TO CLEAR"), () => {
+    clrBtn.onclick = () => G.armConfirm(clrBtn, dep.Dom && dep.Dom.isDesktop() ? "PRESS AGAIN TO CLEAR" : tr("results.clearGhostConfirm", null, "TAP AGAIN TO CLEAR"), () => {
       if (guestGhost) GhostShare.clearGuest();
       else if (!(G.records.clearGhost && G.records.clearGhost())) {   // this class only (#14888)
         clrBtn.textContent = tr("results.clearGhostFailed", null, "GHOST KEPT — RETRY CLEAR");

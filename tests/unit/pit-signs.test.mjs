@@ -481,11 +481,14 @@ test("a MY TEAM logo or a SPEED UNITS change repaints the live atlas once, on th
   const P = loadPainter({ document, LiveryTex, GameStore, AppearanceOpts, Log: { warn() {} } });
   const t = buildOnce(FULL);
   t.meshes = {};
-  let n = 0, meshes = 0, fail = false;
+  let n = 0, meshes = 0, fail = false, inert = false;
   const freed = [];
   const G = {
     createTexMesh: () => ({ mesh: ++meshes }), freeMesh() {}, freeTexture: (x) => freed.push(x.id),
-    createTexture: () => { if (fail) throw new Error("lost"); return { id: ++n }; },
+    createTexture: () => {
+      if (fail) throw new Error("lost");
+      return inert ? { _wgx: "texture", _phase: 4 } : { id: ++n };
+    },
   };
   assert.equal(P.upload(G, t), true);
   const mesh = t.meshes.pitSigns, made = meshes;
@@ -511,6 +514,8 @@ test("a MY TEAM logo or a SPEED UNITS change repaints the live atlas once, on th
 
   fail = true; stored({ key: "speedUnits" }); await tick(); fail = false;
   assert.equal(t.meshes.pitSignTex.id, 5, "a failed repaint keeps the old signs");
+  inert = true; stored({ key: "speedUnits" }); await tick(); inert = false;
+  assert.equal(t.meshes.pitSignTex.id, 5, "so does WGX's inert token for a failed upload");
   assert.equal(freed.length, 4);
 
   // A superseded build uploads after the adopted track, then is freed.
@@ -519,7 +524,9 @@ test("a MY TEAM logo or a SPEED UNITS change repaints the live atlas once, on th
   stored({ key: "speedUnits" }); await tick();
   assert.equal(t.meshes.pitSignTex.id, 7, "the adopted track still repaints");
 
-  P.free(G, t);
+  stored({ key: "speedUnits" }); P.free(G, t); await tick();
+  assert.equal(t.meshes.pitSignTex, null, "a world freed before the deferred repaint is skipped");
+  assert.equal(n, 7);
   stored({ key: "speedUnits" }); await tick();
   assert.equal(t.meshes.pitSignTex, null, "a freed world is never repainted");
   assert.equal(n, 7);

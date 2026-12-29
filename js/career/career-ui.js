@@ -1151,7 +1151,7 @@ function create(G) {
     b.append(
       el("span", "cr-record-line", left > 1 ? `${left} seasons left before the career ends`
         : "This is the final season of the career"),
-      el("span", "cr-record-cta", armedRetire ? "RETIRE? TAP AGAIN — THE SLOT BECOMES READ-ONLY" : "RETIRE"));
+      el("span", "cr-record-cta", armedRetire ? (Dom.isDesktop() ? "RETIRE? PRESS AGAIN — THE SLOT BECOMES READ-ONLY" : "RETIRE? TAP AGAIN — THE SLOT BECOMES READ-ONLY") : "RETIRE"));
     b.onclick = () => {
       if (writerRefused()) return;
       if (!armedRetire) { armedRetire = true; if (G.soundOn) GameAudio.uiTick(); build(); $("cr-retire")?.focus(); return; }

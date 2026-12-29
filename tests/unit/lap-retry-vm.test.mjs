@@ -146,6 +146,19 @@ test("the TT session survives: lap list and best are kept; outside a TT the butt
   assert.equal(LR().retry(), false);
 });
 
+// #15098: the snapshot holds the track and the grid, so MENU must let go of it.
+test("RETRY LAP survives a mid-session hand-over and is dropped by QUIT TO MENU", async () => {
+  await freshTT(42);
+  g.apex.go();   // FlyingStart.stop() while the session lives on
+  assert.ok(LR().hasSnapshot(), "the live time trial keeps its drop-in");
+  assert.ok(LR().retry(), "RETRY LAP still works");
+  g.G.quitToMenu();
+  assert.equal(g.G.state, "menu");
+  assert.equal(LR().hasSnapshot(), false, "MENU drops the snapshot");
+  await freshTT(42);
+  assert.ok(LR().retry(), "the next time trial captures its own");
+});
+
 // #7931 member 3 (#7397 D2 A): lapRec.sectorValid is a SimState part. Before it,
 // a reversed sector entry after the drop-in left the retried lap's first split
 // unscored (the KNOWN GAP lap-retry.js carried).

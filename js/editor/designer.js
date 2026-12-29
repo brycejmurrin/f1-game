@@ -173,7 +173,7 @@ const TrackDesigner = (function () {
     if (mode === "test") return "TEST: fix red CHECKS, then RACE, TIME TRIAL, or TEST HERE from a selected point";
     if (mode === "draw" || tool === "draw") return "DRAW: draw one closed loop in a single stroke — it closes and smooths itself";
     const kind = TrackStamps.KINDS[tool];
-    return kind ? kind.label + ": tap a point to stamp it after that point (or REPLACE THE SELECTED SPAN when a group is selected)"
+    return kind ? kind.label + ": click a point to stamp it after that point (or REPLACE THE SELECTED SPAN when a group is selected)"
       : "EDIT: POINT selects one · RANGE selects a section on either view · switch to POINT to move the group · UNDO reverses edits";
   }
   function refreshMapView() {
@@ -488,7 +488,7 @@ const TrackDesigner = (function () {
     if (!design || sel < 0) { message("Select a start point first, then SELECT END", true); return false; }
     selectionMode = "point";
     spanArm = !spanArm;
-    if (spanArm) message("Tap the end point for the SPAN (group move · elevate · replace)");
+    if (spanArm) message("Select the end point for the SPAN (group move · elevate · replace)");
     refreshControls();
     return spanArm;
   }
@@ -833,7 +833,7 @@ const TrackDesigner = (function () {
     canvas.tabIndex = 0;
     canvas.setAttribute("aria-label", "Circuit design. POINT selects one point; RANGE selects a section on this map or the elevation strip. Switch to POINT to move the selected group. OUTLINE and LIVE SCENERY change the view. Arrow keys nudge the selection.");
     ui.stats = el("div", "td-stats");
-    ui.hint = el("div", "td-hint", "Tap to select · SELECT END / shift-tap a SPAN · drag moves the group · tap the road to add one");
+    ui.hint = el("div", "td-hint", "Click to select · SELECT END / shift-click a SPAN · drag moves the group · click the road to add one");
     // The canvas's press-and-hold row (hooks.onContext): absolute over the
     // stage at the press, acting on one point; any new press on the canvas hides it.
     ui.ctx = el("div", "td-chips td-ctx"); ui.ctx.hidden = true; ui.ctx.setAttribute("role", "group");
@@ -1583,7 +1583,7 @@ const TrackDesigner = (function () {
       ui.spanEnd.disabled = !(sel >= 0);
       ui.spanEnd.classList.toggle("active", !!spanArm);
       Dom.paintPressed(ui.spanEnd, spanArm);
-      ui.spanEnd.textContent = hasSpan() ? ("SPAN " + (sel + 1) + "–" + (span + 1)) : (spanArm ? "TAP END…" : "SELECT END");
+      ui.spanEnd.textContent = hasSpan() ? ("SPAN " + (sel + 1) + "–" + (span + 1)) : (spanArm ? "END POINT…" : "SELECT END");
     }
     ui.hint.textContent = ui.toolHint.textContent = toolHint();
     if (ui.elevNode) {
@@ -2125,7 +2125,7 @@ const TrackDesigner = (function () {
    *  the rest of the lap); the base width clears the span. The engine only ever
    *  narrows (def.js applyHwZones keeps the smaller), so the base is the top. */
   function setSpanWidth(hw) {
-    if (!hasSpan()) { message("Select a span first: tap a point, then shift-tap a second (or tap a row under TURNS)", true); return false; }
+    if (!hasSpan()) { message("Select a span first: click a point, then shift-click a second (or click a row under TURNS)", true); return false; }
     const LIM = CustomTracks.LIMITS, base = design.baseHW;
     hw = Math.round(Math.min(base, Math.max(LIM.hwMin, Number.isFinite(+hw) ? +hw : base)) * 10) / 10;
     const [s0, s1] = spanFracs(), had = design.hwZones || [];

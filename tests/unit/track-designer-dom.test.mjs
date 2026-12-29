@@ -1326,7 +1326,7 @@ test("the rail: per-tool hint under 1 SHAPE (the stage copy is hidden on a phone
   assert.ok(toolsGroup && toolsGroup.children.some((c) => c.classList.contains("td-chips") && c.children.every((t) => t.dataset.tool)), "the hint sits in the TOOLS group");
   assert.match(hint.textContent, /^EDIT: POINT selects one/);
   // Phone/short-viewport layout of the hint, rail and stage is measured on a real page by the spec and the UI survey matrix, not pinned here as CSS text.
-  for (const [tool, re] of [["draw", /^DRAW: draw one closed loop/], ["corner", /^CORNER: tap a point to stamp/], ["hairpin", /^HAIRPIN: tap a point/], ["straight", /^STRAIGHT: tap a point/], ["select", /^EDIT: /]]) {
+  for (const [tool, re] of [["draw", /^DRAW: draw one closed loop/], ["corner", /^CORNER: click a point to stamp/], ["hairpin", /^HAIRPIN: click a point/], ["straight", /^STRAIGHT: click a point/], ["select", /^EDIT: /]]) {
     b.D.setTool(tool);
     assert.match(hint.textContent, re, tool);
     assert.equal(stageHint.textContent, hint.textContent, "one string, two places");

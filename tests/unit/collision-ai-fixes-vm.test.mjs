@@ -187,6 +187,7 @@ test("rear-end collision sets contactT on both cars", async () => {
   const r = A.rival(-0.5, 0);
   assert.ok(r, "rival() returned nothing");
   const rivalIdx = r.rival;
+  g.G.cars[rivalIdx].speed = 24;   // closing on the player's 20 m/s: contactT needs a closing rear car
   for (let i = 0; i < 6; i++) A.act({ steer: 0, throttle: false, brake: false }, 1 / 60, 1);
   const cars = A.cars();
   const playerCar = cars.find((c) => c.p);

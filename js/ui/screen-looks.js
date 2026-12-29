@@ -269,7 +269,7 @@ const ScreenLooks = (function () {
       const on = pk.id === id && pk.button;
       if (u.btn) { Dom.paintPressed(u.btn, on); u.btn.textContent = on ? "BACK TO SETTINGS" : "PEEK"; }
       if (u.status) u.status.textContent = on
-        ? "Previewing " + (screen(id) || PEEK_ONLY[id]).title + ". Tap anywhere or press Esc to return." : "";
+        ? "Previewing " + (screen(id) || PEEK_ONLY[id]).title + ". Click anywhere or press Esc to return." : "";
     }
   }
   /** Show screen `id` behind a ghosted settings page for `ms` (0 = hold). */
