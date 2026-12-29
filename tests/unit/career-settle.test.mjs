@@ -844,18 +844,20 @@ test("objective is null and trackIndex clamps once the season is done", () => {
 // and swaps the out-rating midfielder into the top team's weaker seat. If the
 // weighting (or this wiring) changes, a saved career's silly season changes.
 test("silly season moves the driver overall() rates highest, not a coin flip", () => {
-  // Vega's VG1 out-rates both Apex seats; everyone else is mid. The market
-  // must record VG1 moving vega -> apex. Flat-80 loaders park this by design.
-  const Career = loadDriver({ VG1: 95, AP1: 60, AP2: 62 });
+  // Vega's VG1 out-rates both Apex seats and is not Vega's best driver (VG2 is,
+  // so VG2 stays). The market must record VG1 moving vega -> apex. Flat-80
+  // loaders park this by design.
+  const Career = loadDriver({ VG2: 95, VG1: 90, AP1: 60, AP2: 62 });
   Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed: 7 });
   Career.engage(true);
   const career = Career.data();
   career.rep = 50;
   Career.rollover();
   const move = (career.moves || []).find((m) => m.code === "VG1");
-  assert.ok(move, "the top-rated midfielder must be the one who moves");
+  assert.ok(move, "the best available midfielder must be the one who moves");
   assert.equal(move.from, "vega");
   assert.equal(move.to, "apex");
+  assert.equal(move.out, "AP1", "the weaker Apex seat is the one given up");
 });
 
 // ── RACE CRAFT pays reputation and NEVER money ───────────────────────────────
