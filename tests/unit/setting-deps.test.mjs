@@ -552,6 +552,29 @@ test("#14957: desktop tilt and touch rows say Phone or tablet only", () => {
   }
 });
 
+test("#15421: a paired phone's tilt enables the tilt sliders on a desktop host; phone TOUCH or no phone greys them", () => {
+  const h = boot();
+  h.mode.touch = false;
+  const tilt = ["pm-tiltsimple", "pm-smooth", "pm-tiltcurve"].flatMap((id) => buildTarget(h, id));
+  const touch = ["pm-touchrange", "pm-dragsmooth", "pm-touchcurve"].flatMap((id) => buildTarget(h, id));
+  WHEN["steer-tilt"](h, false);
+  const greyed = (input, off) => {
+    const reason = h.d.getElementById(input.id + "-dep");
+    assert.equal(input.disabled, off, input.id);
+    assert.equal(input.getAttribute("aria-disabled"), off ? "true" : null, input.id);
+    assert.equal((input.getAttribute("aria-describedby") || "").includes(input.id + "-dep"), off, input.id);
+    assert.equal(off ? reason.textContent : reason.hidden, off ? "Phone or tablet only" : true, input.id);
+    assert.equal(input.value, "7", input.id);
+  };
+  for (const phoneTilt of [false, true, false]) {
+    h.mode.phoneTilt = phoneTilt;
+    h.Deps.refresh();
+    for (const input of tilt) greyed(input, !phoneTilt);
+    for (const input of touch) greyed(input, true);
+    assert.equal(h.d.getElementById("pm-steer-sel").value, "buttons");
+  }
+});
+
 test("#14957: THROTTLE LATCH maps keyboard gas to TOGGLE holdMode", () => {
   const sb = {
     document: { addEventListener() {}, getElementById: () => null, body: { classList: { add() {}, remove() {} } }, hidden: false },
