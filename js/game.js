@@ -443,7 +443,7 @@ function trackFrom(px, pz, sPredicted) {
   for (let i = 0; i < 6; i++) {
     Tracks.sample(track, s, _trk);
     let tx = _trk.t[0], tz = _trk.t[2];
-    const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+    const tl = Math.sqrt(tx * tx + tz * tz) || 1; tx /= tl; tz /= tl;
     const along = (px - _trk.p[0]) * tx + (pz - _trk.p[2]) * tz;
     if (Math.abs(along) < (i < 2 ? 1e-3 : 0.05)) { fresh = true; break; }
     // Cap the step so one bad sample can't fling the reading down the track.
@@ -451,7 +451,7 @@ function trackFrom(px, pz, sPredicted) {
   }
   if (!fresh) Tracks.sample(track, s, _trk);
   let rx = _trk.r[0], rz = _trk.r[2];
-  const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
+  const rl = Math.sqrt(rx * rx + rz * rz) || 1; rx /= rl; rz /= rl;
   _tf.s = s;
   _tf.x = (px - _trk.p[0]) * rx + (pz - _trk.p[2]) * rz;
   m.track = track; m.s = s; m.x = _tf.x; m.px = px; m.pz = pz; m.sp = sPredicted;
@@ -485,7 +485,7 @@ const _wf = { x: 0, z: 0 };   // world X/Z out-param (no per-frame allocation)
 function worldFromTrack(s, x, out) {
   Tracks.sample(track, s, out);
   let rx = out.r[0], rz = out.r[2];
-  const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
+  const rl = Math.sqrt(rx * rx + rz * rz) || 1; rx /= rl; rz /= rl;
   _wf.x = out.p[0] + rx * x;
   _wf.z = out.p[2] + rz * x;
   return _wf;
@@ -495,9 +495,9 @@ function frenetH(s, x) {
   TrackSpline.sampleXZ(track, wrapS(s + H_D), _hB);
   const cx = _hB.p[0] - _hA.p[0], cz = _hB.p[2] - _hA.p[2];
   const ox = cx + (_hB.r[0] - _hA.r[0]) * x, oz = cz + (_hB.r[2] - _hA.r[2]) * x;
-  const cLen = Math.hypot(cx, cz);
+  const cLen = Math.sqrt(cx * cx + cz * cz);   // sqrt, not Math.hypot, in the substep: hypot allocates on V8 (#15214)
   if (!(cLen > 1e-4)) return 1;
-  return clamp(Math.hypot(ox, oz) / cLen, 0.45, 1.8);
+  return clamp(Math.sqrt(ox * ox + oz * oz) / cLen, 0.45, 1.8);
 }
 // isErsDeploying / drainFor / regenFor / otTimeFor / deployTaper / regenSpeedK: js/race/pace-math.js
 
@@ -6350,7 +6350,7 @@ function updateCarBicycle(c, dt, S) {
     // Predict s from the distance covered along the road (÷ h, the Frenet stretch
     // — see frenetH), then let trackFrom() pin it to the true perpendicular foot.
     // The predictor only has to be close; it exists so the refinement stays local.
-    let tX = smp.t[0], tZ = smp.t[2]; const tL = Math.hypot(tX, tZ) || 1; tX /= tL; tZ /= tL;
+    let tX = smp.t[0], tZ = smp.t[2]; const tL = Math.sqrt(tX * tX + tZ * tZ) || 1; tX /= tL; tZ /= tL;
     S.bicycleStartS = c.s;
     const tf = trackFrom(c.px, c.pz, c.s + (vWx * tX + vWz * tZ) * dt / hFrenet);
     c.s = tf.s;
