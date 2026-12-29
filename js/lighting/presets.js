@@ -3567,13 +3567,15 @@ window.LightPresets = {
     "saturation": 0.92,
     "sunTemp": -0.15
   },
+  // At full wetness the reflected skyline obscured the dashes and T5 kerb.
+  // Keep the rain mirror just above the damp road and retain more paint contrast.
   "monaco|dawn|rain": {
     "keyMul": 0.72,
     "mistDensity": 1.7,
     "fogDensityMul": 1.45,
     "rainCount": 480,
-    "ssrWetMul": 1.4,
-    "wetDark": 1.15,
+    "ssrWetMul": 0.76,
+    "wetDark": 0.8,
     "tint": -0.08,
     "saturation": 0.88,
     "grMul": 0.9
@@ -3604,8 +3606,8 @@ window.LightPresets = {
     "rainCount": 520,
     "keyMul": 0.78,
     "tint": -0.18,
-    "ssrWetMul": 1.4,
-    "wetDark": 1.2,
+    "ssrWetMul": 0.78,
+    "wetDark": 0.82,
     "lightning": 1.25,
     "cloudCover": 0.22
   },
@@ -3635,7 +3637,8 @@ window.LightPresets = {
   "monaco|dusk|rain": {
     "sunTemp": -0.18,
     "keyMul": 0.8,
-    "ssrWetMul": 1.45,
+    "ssrWetMul": 0.8,
+    "wetDark": 0.8,
     "fogDensityMul": 1.4,
     "rainCount": 500,
     "tint": -0.1,
