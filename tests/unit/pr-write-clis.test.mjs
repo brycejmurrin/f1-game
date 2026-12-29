@@ -64,6 +64,18 @@ test("footer is appended exactly once; argv keeps a value that starts with '-'; 
   assert.equal(sessionOwner({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01AB", CURSOR_AGENT: "1", CURSOR_CONVERSATION_ID: cursorId }), "cloud:session_01AB", "a Claude cloud id still wins");
 });
 
+test("#15417: sessionOwner names a Codex thread by a whole CODEX_THREAD_ID, and only where no other host is present", () => {
+  const CODEX_THREAD_ID = "6b277325-7010-83e8-a18c-bfc9e4f7f0f0", cursorId = "bc-01234567-89ab-cdef-0123-456789abcdef";
+  assert.equal(sessionOwner({ CODEX_THREAD_ID }), `codex:${CODEX_THREAD_ID}`);
+  assert.equal(sessionOwner({ CODEX_THREAD_ID, CURSOR_AGENT: "0" }), `codex:${CODEX_THREAD_ID}`, "CURSOR_AGENT=0 is no Cursor");
+  for (const bad of ["", "thread-1", CODEX_THREAD_ID.slice(0, -1), `${CODEX_THREAD_ID}0`, ` ${CODEX_THREAD_ID}`, `${CODEX_THREAD_ID}\n`, `pending-${CODEX_THREAD_ID}`]) {
+    assert.equal(sessionOwner({ CODEX_THREAD_ID: bad }), null, JSON.stringify(bad));
+  }
+  assert.equal(sessionOwner({ CODEX_THREAD_ID, CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01AB" }), "cloud:session_01AB");
+  assert.equal(sessionOwner({ CODEX_THREAD_ID, CURSOR_AGENT: "1", CURSOR_CONVERSATION_ID: cursorId }), `cursor:${cursorId}`);
+  assert.equal(sessionOwner({ CODEX_THREAD_ID, CURSOR_AGENT: "1" }), null, "a desktop Cursor stays without a lease");
+});
+
 test("gh-body ops: tick, set, append, drop and now each change exactly one line; commented examples never match", () => {
   assert.deepEqual(openItems(BODY).map((x) => x.text), ["**now:** write gh-body", "tests for gh-body", "tests for gh-post", "land: add `land`"]);
   const cases = [
