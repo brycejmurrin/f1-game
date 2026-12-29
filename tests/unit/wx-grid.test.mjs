@@ -5,10 +5,11 @@ import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
+import { createRequire } from "node:module";
 import { cli, fixture } from "../helpers/validation-cli.mjs";
 import {
   TODS, WEATHERS, CELL_COUNT, DEFAULT_EYE_H, DEFAULT_FOV, DEFAULT_SEED,
-  gridGallery, gridViews, yawTarget, cellLayout, sheetSize, luma709, saturation01, luminanceStats,
+  gridGallery, gridViews, snapGridRoad, verifyRoadWetness, yawTarget, cellLayout, sheetSize, luma709, saturation01, luminanceStats,
   lightingRatios, turnFrac, sortCombosMinRebuild, cellMeanL,
 } from "../../tools/shot/lib/wx-grid.mjs";
 
@@ -217,4 +218,37 @@ test("multi-view gallery pairs matching conditions and keeps every view's data s
   assert.deepEqual(images, cellLayout().flatMap(c => views.map(v => v.id + "/" + c.key + ".png")));
   const data = [...html.matchAll(/href="([^"]+\.json)"/g)].map(m => m[1]);
   assert.deepEqual(data, views.map(v => v.id + "/luminance.json"));
+});
+
+test("a frozen grid settles wet roads in either direction without advancing the race", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const game = await createGame({ track: "monaco", carMeshes: false });
+  try {
+    const a = game.apex;
+    a.headless(false);
+    await a.tt("monaco", "day");
+    a.go();
+    a.freeze(true);
+    const start = game.G.raceT;
+    for (const [weather, expected] of [["dry", 0], ["wet", 0.5], ["rain", 1], ["storm", 1],
+      ["overcast", 0], ["rain", 1], ["fog", 0], ["wet", 0.5], ["dry", 0]]) {
+      a.weather(weather);
+      assert.equal(verifyRoadWetness(weather, snapGridRoad(a)), expected);
+      assert.equal(a.headless(), false);
+      assert.equal(game.G.raceT, start);
+      assert.ok(game.G.frame.wetnessSegs.every(v => v === expected));
+    }
+  } finally { game.close(); }
+});
+
+test("grid rejects stale and missing road evidence and restores rendering on failure", () => {
+  assert.throws(() => verifyRoadWetness("wet", 0), /Unsettled/);
+  assert.throws(() => verifyRoadWetness("overcast", 0.18), /Unsettled/);
+  assert.throws(() => verifyRoadWetness("dry", undefined), /Unsettled/);
+  let mode = false;
+  assert.throws(() => snapGridRoad({
+    headless(value = mode) { return mode = value; },
+    step() { throw Error("step failed"); },
+  }), /step failed/);
+  assert.equal(mode, false);
 });

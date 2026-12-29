@@ -32,7 +32,7 @@ import { applyCaptureProfile } from "./capture-options.mjs";
 import { pixelEvidence } from "./capture-contract.mjs";
 import {
   TODS, WEATHERS, CELL_COUNT, DEFAULT_EYE_H, DEFAULT_FOV, DEFAULT_SEED,
-  gridGallery, gridViews, yawTarget, cellLayout, sheetSize, luminanceStats, lightingRatios, turnFrac, sortCombosMinRebuild,
+  gridGallery, gridViews, snapGridRoad, verifyRoadWetness, yawTarget, cellLayout, sheetSize, luminanceStats, lightingRatios, turnFrac, sortCombosMinRebuild,
 } from "./lib/wx-grid.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -166,6 +166,7 @@ async function verifyGrid(report, dir, seen) {
   for (const { key, tod, weather } of cells) {
     const file = key + ".png", row = report.cells[key];
     if (row?.tod !== tod || row.weather !== weather || row.file !== file) throw Error("Incomplete report for " + key);
+    if ("wetness" in row) verifyRoadWetness(weather, row.wetness);
     const src = path.join(dir, file);
     if (!fs.lstatSync(src, { throwIfNoEntry: false })?.isFile()) throw Error("Missing screenshot " + file);
     const buf = fs.readFileSync(src);
@@ -279,7 +280,7 @@ async function startSolo(page) {
 }
 
 async function settleCell(page, tod, weather, view, prevTod) {
-  return mutateCaptureScene(page, async ([t, w, f, eye, target, fov, prev]) => {
+  const state = await page.evaluate(async ([t, w, f, eye, target, fov, prev]) => {
     const a = window.__apex;
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const dark = (x) => x !== "day";
@@ -296,8 +297,6 @@ async function settleCell(page, tod, weather, view, prevTod) {
         const ls = a.lightState ? a.lightState() : null;
         if (ls && ls.builtNight != null) break;
       }
-    } else {
-      await wait(250);
     }
     a.park(f);
     a.freeze(true);
@@ -308,7 +307,6 @@ async function settleCell(page, tod, weather, view, prevTod) {
     // eyeAt alone thins the fog to 15%. Keep the race density in every cell.
     const camera = a.view({ eye, target, fov, fog: 1 });
     if (camera?.fog !== 1 || camera.fov !== fov) throw Error("Could not pin camera");
-    a.step(0, 1);
     const diag = a.diag ? a.diag({ download: false }) : null;
 
     return {
@@ -319,6 +317,9 @@ async function settleCell(page, tod, weather, view, prevTod) {
       camera,
     };
   }, [tod, weather, view.frac, view.eye, view.target, FOV, prevTod]);
+  // Mark freshness after the snap so the screenshot waits for the corrected frame.
+  verifyRoadWetness(weather, await mutateCaptureScene(page, snapGridRoad));
+  return state;
 }
 
 async function shootAll(backend, destination) {
@@ -352,20 +353,22 @@ async function shootAll(backend, destination) {
       if (completed && settled.backend && settled.backend !== actualBackend) throw Error("Renderer changed during capture");
       if (settled.backend) actualBackend = settled.backend;
       const shot = await screenshotPresentedCanvas(page, {
-        path: path.join(run.dir, `${cell.key}.png`),
         awaitMs: 60000,
         pauseRender: true,
       });
+      const wetness = verifyRoadWetness(cell.weather, await page.evaluate(() => window.__apex.lightState().wetness));
       const size = await sharp(shot.buf).metadata();
       if (size.width !== VW || size.height !== VH)
         throw Error(`${run.view.id} ${cell.key} is ${size.width}x${size.height}, expected ${VIEWPORT}`);
       const pix = await pixelEvidence(shot.buf);
       if (!pix.meaningful) throw Error(cell.key + ": " + pix.classification);
+      fs.writeFileSync(path.join(run.dir, `${cell.key}.png`), shot.buf);
       completed++;
       const stats = await statsFromPng(shot.buf);
       run.stats[cell.key] = {
         tod: cell.tod,
         weather: cell.weather,
+        wetness,
         meanL: +stats.meanL.toFixed(4),
         meanRGB: stats.meanRGB.map((v) => +v.toFixed(4)),
         saturation: +stats.saturation.toFixed(6),
@@ -373,7 +376,7 @@ async function shootAll(backend, destination) {
         evidence: pix.classification,
       };
       console.log(`  [${completed}/${total}] ${run.view.id} ${cell.key.padEnd(14)} L=${stats.meanL.toFixed(1).padStart(6)} ` +
-        `sat=${stats.saturation.toFixed(3)} ${pix.classification}`);
+        `road=${wetness} sat=${stats.saturation.toFixed(3)} ${pix.classification}`);
       prevTod = cell.tod;
     }
 

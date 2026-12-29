@@ -11,6 +11,26 @@ export const WEATHERS = Object.freeze(["dry", "wet", "rain", "storm", "overcast"
 
 export const CELL_COUNT = TODS.length * WEATHERS.length; // 24
 
+/** Static grid conditions only. Arcs and local showers are outside this tool. */
+export function verifyRoadWetness(weather, actual) {
+  const expected = { dry: 0, wet: 0.5, rain: 1, storm: 1, overcast: 0, fog: 0 }[weather];
+  if (!Number.isFinite(expected) || actual !== expected)
+    throw Error(`Unsettled road for ${weather}: got ${actual}, expected ${expected}`);
+  return actual;
+}
+
+/** Serialized into the page. Only a headless zero-step snaps WeatherArc's road and segments. */
+export function snapGridRoad(a = window.__apex) {
+  const previous = a.headless();
+  try {
+    a.headless(true);
+    a.step(0, 1);
+    return a.lightState().wetness;
+  } finally {
+    a.headless(previous);
+  }
+}
+
 /** Default capture framing (metres / degrees) — matches the Fleet D weather review pin. */
 export const DEFAULT_EYE_H = 4.25;
 export const DEFAULT_FOV = 60;

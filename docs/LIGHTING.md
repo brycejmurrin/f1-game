@@ -270,6 +270,9 @@ Replace `monza` with a circuit ID. The default camera is 4.25 m above Turn 1 wit
 of view. A solo session, fixed camera, full race fog and seed 42 keep the shots comparable.
 Dawn, day, dusk and night each get dry, wet, rain, storm, overcast and fog shots.
 Storm shares the rain profile and adds its own weather effects.
+The grid settles the road before each capture and records the rendered wetness in `luminance.json`.
+Wet reads 0.5, rain and storm read 1, and dry, fog and overcast read 0. Older reports without
+wetness readings can be repacked, but recapture them before comparing reflections.
 
 Open `artifacts/wx-grid/monza-T1/index.html` to filter by weather or open a full-size PNG.
 The folder also contains a contact sheet and `luminance.json`. With the `zip` command

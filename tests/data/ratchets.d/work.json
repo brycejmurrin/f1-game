@@ -1,5 +1,9 @@
 {
   "files": {
+    "js/agent/apex.js": {
+      "codeLines": 1,
+      "lines": 1
+    },
     "js/ui/photo-studio-ui.js": {
       "lines": -29
     }
