@@ -3033,14 +3033,14 @@ test("targeted suspect: planTrain puts the one car the failing test names alone 
 
 // ---- NAMED SUSPECTS (#15298 R3): fixture train #15264 (run 52524175640, job 162501031929) ----------------------------
 
-const VSTD = "tests/unit/vstd-invariant.test.mjs", ASSISTS = "js/input/adaptive-assists.js";
+const VSTD = "tests/unit/vstd-invariant.test.mjs", ASSISTS = dePipe("js|input/adaptive-assists.js");
 const VSTD_RED = LOG([`FAIL  111/366 ${VSTD} duration=1.0s exit=1 loadavg=7.37 4.45 1.88`, "  | failed 1 subtest(s):",
-  "  | not ok 11 - js/game.js and every manifest module that reads a speed contain only APPROVED absolute speed thresholds", "  |   error: |-",
+  dePipe("  | not ok 11 - js|game.js and every manifest module that reads a speed contain only APPROVED absolute speed thresholds"), "  |   error: |-",
   "  |     A speed compared against a numeric literal is PACE-sensitive: the OVERALL SPEED", `  |     ALLOWED in ${VSTD} WITH the reason.`, "  |     + actual - expected",
   "  |     + [", `  |     +   '${ASSISTS}:63  c.speed > ROLLING_V'`, "  |     + ]", "  |     - []", "PASS  114/366 tests/unit/sim-state-coverage.test.mjs duration=627ms exit=0"]);
 
 test("named suspects: #15264's red names only the car whose file it printed, and the other 7 board first; an unclear red halves", async () => {
-  assert.deepEqual(namedPaths([VSTD_RED]), { [VSTD]: [ASSISTS] }, "the printed path; not the test's name (js/game.js), nor the test itself");
+  assert.deepEqual(namedPaths([VSTD_RED]), { [VSTD]: [ASSISTS] }, "the printed path; not the one in the test's name, nor the test itself");
   for (const other of ["", "eslint: 1 problem"]) assert.equal(namedPaths([VSTD_RED, other]), null, "a second failed job it does not explain (unread, or lints) could be a cleared car's");
   const f = stackFixture({ count: 10, carFiles: { 7: ASSISTS } }); // the red train carried #3-#10; #1 and #2 are older and never rode it
   try {
@@ -3065,7 +3065,7 @@ test("named suspects: #15264's red names only the car whose file it printed, and
     // Unclear: no printed path, or one no car touches → the halving of before, all 8 still suspects.
     const today = await plan({});
     assert.deepEqual([today.cap, today.cars, today.named], [4, [1, 2], []]);
-    assert.deepEqual(await plan({ named: { [VSTD]: ["js/ui/hud.js"] } }), today);
+    assert.deepEqual(await plan({ named: { [VSTD]: [dePipe("js|ui/hud.js")] } }), today);
   } finally { f.rm(); }
 });
 
