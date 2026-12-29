@@ -128,7 +128,7 @@ function bootResults({ state = "menu", season, cars, netPlay, seasonMode = true,
     netPlay, track: { def: tracks[0], total: 5000 },
   };
   const api = vm.runInContext("GameResultsSheet", ctx).create(G);
-  return { dom, G, api, SeasonCal, els };
+  return { dom, G, api, SeasonCal, els, ctx };
 }
 
 function tiedSeason() {
@@ -444,6 +444,35 @@ test("opening standings explain when points appear and keep the live round visib
   assert.equal(body.children.length, 2, "only the explanation and the round, no empty rankings or share chip");
   assert.equal(body.children[0].textContent, "Standings will appear after the first sprint or Grand Prix.");
   assert.equal(body.children[1].textContent.split(" — ")[0], "IN PROGRESS: ROUND 1");
+});
+
+// The STANDINGS sheet's SHARE CARD, built by the real ShareCardData, beside the sheet's own title.
+function standingsCard(over) {
+  const { season, cars } = tiedSeason();
+  let card = null;
+  const h = bootResults({ season: { ...season, ...over }, cars, globals: { ShareCardChips: {
+    available: () => true, append(parent, id, build, name) { card = { model: build(), name }; } } } });
+  vm.runInContext(src("js/share/share-card-data.js"), h.ctx, { filename: absSrc("js/share/share-card-data.js") });
+  h.api.buildStandings();
+  return { ...card, title: h.dom.byId("standings-title").textContent };
+}
+
+test("the STANDINGS share card names the sprint, or the round, its screen names (#15380)", () => {
+  const config = { trackIds: ["bahrain", "jeddah", "melbourne"], sprint: true };
+  const sprint = standingsCard({ round: 0, stage: "race", config });
+  assert.equal(sprint.model.subtitle, "AFTER THE SPRINT, ROUND 1 / 3");
+  assert.equal(sprint.title, "CHAMPIONSHIP — " + sprint.model.subtitle);
+  assert.equal(sprint.name, "standings-sprint-1");
+  const mid = standingsCard({ round: 2 });
+  assert.equal(mid.title, "CHAMPIONSHIP — " + mid.model.subtitle);
+  assert.equal(mid.model.trackName, "BBB LEADS");
+  assert.equal(mid.name, "standings-round-2");
+});
+
+test("a finished season's STANDINGS share card names the world champion, not a leader (#15380)", () => {
+  const final = standingsCard({ round: 3 });
+  assert.equal(final.model.title, "FINAL CHAMPIONSHIP");
+  assert.equal(final.model.trackName, "BBB IS WORLD CHAMPION", "countback names the champion; nobody LEADS a finished season");
 });
 
 test("title-screen STANDINGS names the next round from the saved season's calendar, not the setup one (#14744)", () => {
