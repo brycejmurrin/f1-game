@@ -1260,6 +1260,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // measured on the phone itself and by tools/gfx/live-frame-census.mjs --sweep (docs/notes/PHONE-PERF-MEASURE-2026-11-10.md).
       let _dprBoost = 0, _dprCeil = 0, _dprPreset = 0;   // RESOLUTION MAX's request; capDpr's ceiling (0 = none); GRAPHICS HIGH's floor
       let DPR_CAP = dprCapFor(_lite, mobileTier, Math.max(_dprBoost, _dprPreset), _dprCeil);
+      function stageScale(s) {   // the scale without its resize; false = inside PerfGov's 0.02 dead zone
+        // RESOLUTION MAX (_dprBoost > 0) pins 1.0 (js/ui/scale.js): on a Retina desktop that means the ceiling (#6486 F2)
+        const want = _dprBoost > 0 && +s >= 1 ? 2 : +s;
+        const v = Math.min(_ssOk ? _ssCeil() : 1, Math.max(0.5, want || 0));   // superSample: the ceiling above 1
+        if (Math.abs(v - renderScale) < 0.02) return false; renderScale = v; return true;
+      }
       function reCapDpr() {
         const c = dprCapFor(_lite, mobileTier, Math.max(_dprBoost, _dprPreset), _dprCeil);
         if (c === DPR_CAP) return false;
@@ -5055,13 +5061,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // lifecycle / capability
         init() { return true; },             // already initialised by create()
         resize,
-        setRenderScale(s) {
-          // RESOLUTION MAX (_dprBoost > 0) pins 1.0 (js/ui/scale.js): on a Retina desktop that means the ceiling (#6486 F2)
-          const want = _dprBoost > 0 && +s >= 1 ? 2 : +s;
-          const v = Math.min(_ssOk ? _ssCeil() : 1, Math.max(0.5, want || 0));   // superSample: the ceiling above 1
-          if (Math.abs(v - renderScale) < 0.02) return false;   // PerfGov contract
-          renderScale = v; resizeNow(); return true;
-        },
+        setRenderScale(s) { if (!stageScale(s)) return false; resizeNow(); return true; },
         setPhotoCaptureSize(size) { cssSizeCache.photoSize = size; resizeNow(); },
         getRenderScale() { return renderScale; },
         maxRenderScale() { return _ssCeil(); },
@@ -5069,23 +5069,22 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // PerfGov.init (after create) caps the backing store at DPR 1 once the crash sentinel holds two strikes: the scene/ldr/canvas targets shrink with dpr^2 (#1641). Only ever lowers.
         // capDpr(0) lifts the ceiling again: PerfGov calls it once the strikes clear (#7508).
         capDpr(n) {
-          if (n === 0) { if (!_dprCeil) return false; _dprCeil = 0; return reCapDpr(); }
+          if (n === 0) { _dprCeil = 0; return reCapDpr(); }
           if (!(n >= 1) || n >= DPR_CAP) return false;
           _dprCeil = n; return reCapDpr();
         },
         // RESOLUTION MAX (js/ui/scale.js) asks for the device's own DPR (3); every other RESOLUTION and PerfGov's
         // budget shed pass 0. Raises the cap only above the tier's; capDpr's ceiling still wins. True = the cap moved.
-        setDprBoost(n) {
-          const v = n > 0 ? Math.min(+n, 3) : 0;
-          if (v === _dprBoost) return false;
-          _dprBoost = v; return reCapDpr();
+        // `scale` (a phone's RESOLUTION pick only) lands in the same resize: the setRenderScale after it is a no-op (#15259).
+        setDprBoost(n, scale) {
+          _dprBoost = n > 0 ? Math.min(+n, 3) : 0;
+          const scaled = scale != null && stageScale(scale), moved = reCapDpr();
+          if (scaled && !moved) resizeNow(); return moved;
         },
         getDprBoost() { return _dprBoost; },
         // GRAPHICS HIGH's floor (PerfGov.setUserTier: 2 or 0, #5222): raise-only like the boost, never budget-shed.
         setDprPreset(n) {
-          const v = n > 0 ? Math.min(+n, 3) : 0;
-          if (v === _dprPreset) return false;
-          _dprPreset = v; return reCapDpr();
+          _dprPreset = n > 0 ? Math.min(+n, 3) : 0; return reCapDpr();
         },
         setSpatialUpscale, getSpatialUpscale,
         getPresentSize,
