@@ -318,17 +318,20 @@ const DataHub = (function () {
     // against today's navigator.onLine and blame the service for a lost link. The
     // stale node a failed refresh kept still carries data: it goes back to a
     // normal entry (age-checked by showTab); an empty failure is dropped.
-    for (const id in state) {
-      const st = state[id];
-      if (!st || st.status !== "failed") continue;
-      state[id] = st.node ? { node: st.node, at: st.at, dataAt: st.dataAt, offlineCopy: st.offlineCopy, status: "ready", error: null } : null;
-    }
+    for (const id in state) forgetFailure(id);
     root.hidden = true;
     openFlag = false;
     if (returnToSource) queueMicrotask(returnToSource);
     else if (returnFocus && returnFocus.isConnected && returnFocus.focus) returnFocus.focus();
     returnToSource = null;
     returnFocus = null;
+  }
+
+  // A failed tab back to what it had before: its stale node, else nothing (the next visit loads).
+  function forgetFailure(id) {
+    const st = state[id];
+    if (!st || st.status !== "failed") return;
+    state[id] = st.node ? { node: st.node, at: st.at, dataAt: st.dataAt, offlineCopy: st.offlineCopy, hasData: st.hasData, status: "ready", error: null } : null;
   }
 
   function isOpen() { return openFlag; }
@@ -503,6 +506,14 @@ const DataHub = (function () {
     function onErr(err) {
       if (inflight[id]?.gen === myGen) delete inflight[id];
       if (gen[id] !== myGen) return;
+      if (err && err.cancelled) {
+        // F1API.cancelAll() is global: leaving WATCH or a COMPARE drops this tab's
+        // request too. Nothing failed, so no error card: load again if the player is
+        // here (the tab already shows a spinner), else on the next visit (#15377).
+        forgetFailure(id);
+        if (openFlag && active === id) loadTab(id);
+        return;
+      }
       if (active === id) setBusy(false);
       Log.warn("data", "tab " + id + " fail");
       // KEEP the stale node. Dropping it (state[id] = null) leaves a tab that
