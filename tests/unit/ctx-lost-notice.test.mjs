@@ -174,3 +174,106 @@ test("GLX: a restore while hidden waits for the hidden loss's visibility reload 
   assert.equal(reloads, 1, "the tab reloads once when it is visible again");
   assert.equal(vis.length, 0);
 });
+
+// #15223: the real loss handlers with their real visibility listeners, on a fake clock. iOS reports a background loss just
+// after the page is visible again, so a loss inside 3 s of that reloads uncounted and latches nothing; later is a crash.
+const COUNT = "apex26.ctxLostReloads", LATCHES = ["apex26.envProbeOff", "apex26.perChunkOff"];
+const mapStorage = (m) => ({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } });
+const runFile = (ctx, rel) => vm.runInContext(read(rel), ctx, { filename: absSrc(rel) });
+
+/** A document, clock, timer queue and storage shared by both rigs; `lose` is the backend's own loss entry. */
+function lossPage() {
+  const document = Object.assign(new EventTarget(), { hidden: false, getElementById: (id) => ({ id }) });
+  const p = { document, clock: 1e6, timers: [], reloads: 0, local: new Map(), session: new Map() };
+  p.show = () => { document.hidden = false; document.dispatchEvent(new Event("visibilitychange")); };
+  p.runTimers = () => { for (const fn of p.timers.splice(0)) fn(); };
+  p.latches = () => LATCHES.map((k) => p.local.get(k) ?? null);
+  p.env = {
+    document, performance: { now: () => p.clock }, setTimeout: (fn) => p.timers.push(fn),
+    localStorage: mapStorage(p.local), sessionStorage: mapStorage(p.session), location: { reload: () => { p.reloads++; } },
+  };
+  return p;
+}
+
+function tlxPage({ active = true, pin = null } = {}) {
+  const p = lossPage(), { ctx } = tlxLossVm({}, { reloads: [] });
+  Object.assign(ctx, p.env, { initOwner: { active }, _glPin: pin, _latchWebKitGL() {}, _createUndo: [] });
+  ctx.window.addEventListener = () => {};
+  runFile(ctx, "js/perf/loop-health.js");
+  const src = read("js/render/three/tlx.js");
+  const a = src.indexOf("const _nowMs = () => (typeof performance"), b = src.indexOf("\n      try {\n        let onRestored", a);
+  assert.ok(a > 0 && b > a, "the TLX loss block moved: check this test, not the code");
+  vm.runInContext("(function () {" + src.slice(a, b) + "\n})()", ctx, TLX_FILE);
+  p.lose = () => ctx.renderer.onDeviceLost({});
+  return p;
+}
+
+function glxPage() {
+  const p = lossPage(), h = bootGlx();
+  Object.assign(h.sandbox, p.env);
+  runFile(h.sandbox, "js/perf/loop-health.js");
+  assert.ok(h.GLX.init(h.canvas), "a second init re-attaches the real listeners to this page's document");
+  p.lose = h.loseContext;
+  return p;
+}
+
+for (const [name, page] of [["TLX", tlxPage], ["GLX", glxPage]]) {
+  test(`${name}: a loss 1 s after the page is visible again reloads once, uncounted, and latches nothing (#15223)`, () => {
+    const p = page();
+    p.show();
+    p.clock += 1000;
+    p.lose();
+    p.runTimers();
+    assert.equal(p.reloads, 1, "the late-reported background loss reloads the page once");
+    assert.equal(p.session.get(COUNT), undefined, "and spends no reload budget");
+    assert.deepEqual(p.latches(), [null, null]);
+  });
+
+  test(`${name}: a loss 4 s after the page is visible again is a crash: counted reload, both features off (#15223)`, () => {
+    const p = page();
+    p.show();
+    p.clock += 4000;
+    p.lose();
+    p.runTimers();
+    assert.equal(p.reloads, 1);
+    assert.equal(p.session.get(COUNT), "1", "a crash spends one reload");
+    assert.deepEqual(p.latches(), ["1", "1"], "the next boot drops the env probe and the per-chunk lamps");
+  });
+
+  test(`${name}: a loss while hidden latches nothing (#15223)`, () => {
+    const p = page();
+    p.document.hidden = true;
+    p.lose();
+    p.runTimers();
+    assert.equal(p.reloads, 0);
+    p.show();
+    assert.equal(p.reloads, 1);
+    assert.equal(p.session.get(COUNT), undefined);
+    assert.deepEqual(p.latches(), [null, null]);
+  });
+}
+
+for (const [label, pin, key, other] of [
+  ["automatic", null, "apex26.tlxAutoGL", "apex26.gfxClaimFail"],
+  ["pinned", "0", "apex26.gfxClaimFail", "apex26.tlxAutoGL"],
+]) {
+  test(`TLX: the third loss on the ${label} renderer stores ${key} only (#15223)`, () => {
+    const p = tlxPage({ pin });
+    p.session.set(COUNT, "2");
+    p.lose();
+    p.runTimers();
+    assert.equal(p.session.get(COUNT), "3");
+    assert.equal(p.session.get(key), "1");
+    assert.equal(p.session.get(other), undefined);
+    assert.equal(p.reloads, 1, "the fall-back boot is a reload");
+  });
+}
+
+test("TLX: a renderer that lost the boot race ignores its device loss (#15223)", () => {
+  const p = tlxPage({ active: false });
+  p.lose();
+  p.runTimers();
+  p.show();
+  assert.equal(p.reloads, 0, "the abandoned renderer must not reload its successor's page");
+  assert.deepEqual([...p.session, ...p.local], [], "no count, no stored key");
+});
