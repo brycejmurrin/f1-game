@@ -679,7 +679,7 @@ export function targetSuspect({ suspects, tests, filesOf, textOf = (_t) => "" })
 }
 
 /* NAMED SUSPECTS (#15298 R3). Train #15264 (8 cars) went red on tests/unit/vstd-invariant.test.mjs, whose output printed
- * `js/input/adaptive-assists.js:63`: a file only #15238 touched. The test's source names no such path (it scans the
+ * a line of `js/input/adaptive-assists.js`: a file only #15238 touched. The test's source names no such path (it scans the
  * module roster), so targetSuspect named nobody and 7 innocent cars waited out a bisect. The red close now records the
  * repo paths each failing unit file's failure output prints (`named`). The suspects are the cars whose diff touches a
  * printed path or the failing test itself, ONLY when every failing test is explained that way and at least one car is
