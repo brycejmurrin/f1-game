@@ -3670,9 +3670,11 @@ window.LightPresets = {
   "monaco|night|fog": {
     "fogDensityMul": 2.4,
     "mistDensity": 1.85,
-    "lampVolHaze": 1.25,
-    "glowAmp": 2.65,
-    "lampFogHaze": 1.2,
+    "exposureMul": 0.68,
+    "floodEmitMul": 0.3,
+    "lampVolHaze": 0.75,
+    "glowAmp": 1.6,
+    "lampFogHaze": 0.72,
     "starBright": 0.2,
     "keyMul": 0.08,
     "saturation": 0.85,
@@ -3682,8 +3684,10 @@ window.LightPresets = {
     "cloudCover": 0.32,
     "keyMul": 0.08,
     "nightAmbLift": 0.7,
-    "glowAmp": 2.5,
-    "cityGlowMul": 1.15,
+    "exposureMul": 0.7,
+    "floodEmitMul": 0.3,
+    "glowAmp": 1.45,
+    "cityGlowMul": 0.6,
     "starBright": 0.15,
     "moonBright": 0.45,
     "saturation": 0.92,
@@ -3695,7 +3699,13 @@ window.LightPresets = {
     "lightning": 1.45,
     "keyMul": 0.06,
     "starBright": 0.25,
-    "tint": -0.22
+    "tint": -0.22,
+    "lampTemp": 0.35,
+    "lampVolHaze": 0.35,
+    "lampFogHaze": 0.32,
+    "ssrWetMul": 0.28,
+    "wetDark": 0.2,
+    "ambientMul": 1.08
   },
   // Monaco night|wet fought the shared *|night|wet stamp: sunTemp at range
   // min (−3.3) made the moon key amber with zero blue; ssrWetMul 0.34 killed
@@ -3735,7 +3745,8 @@ window.LightPresets = {
     "ssrDryNight": 0.8665,
     "surfDetail": 2.09,
     "twilightFloor": 0.06,
-    "wetDark": 1.12,
+    "ssrWetMul": 0.82,
+    "wetDark": 0.84,
     "windowSunFlash": 2.136
   },
   "montreal|dawn|dry": {
