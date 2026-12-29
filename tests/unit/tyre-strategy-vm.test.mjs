@@ -72,6 +72,21 @@ test("a 5-lap race at Austria is a no-stop race: the minimum life holds after se
   assert.equal(stopping.length, 0, "planned stops: " + stopping.map((c) => c.code + ":" + c.pitPlan.seq).join(" "));
 });
 
+// #15255: the 2025 dry-race stop counts (OpenF1 stints, formula1.com pit-stop summaries). Vegas needs no scale.
+const STOPS_2025 = { singapore: 1, cota: 1, mexico: 1, miami: 1, abudhabi: 1, vegas: 1, interlagos: 2 };
+for (const [id, want] of Object.entries(STOPS_2025)) {
+  test(`${id}: the AI field's most common full-distance plan is ${want}-stop, and a 5-lap race has none`, async () => {
+    const stops = async (laps) => {
+      await g.race(id, "day", "dry", { laps });
+      return g.G.cars.filter((c) => !c.human && c.pitPlan).map((c) => c.pitPlan.stops);
+    };
+    const full = await stops(vm.runInContext("Tracks.LIST", g.ctx).find((t) => t.id === id).gpLaps);
+    const n = full.filter((s) => s === want).length;
+    assert.ok(full.length > 5 && n > full.length / 2, `${n} of ${full.length} plan ${want}: ${full}`);
+    assert.ok((await stops(5)).every((s) => s === 0), "a short race stays free of tyre stops");
+  });
+}
+
 test("the grid runs several strategies: the roll is the driver's, not the grid slot's", async () => {
   // Keyed by slot + skill, tier-adjacent cars drew alike and a 25-lap Bahrain
   // split into two plans (HM / MS, 11 and 10 cars). Suzuka since #14895 R1: at Bahrain's real pit loss (29.5 s,
