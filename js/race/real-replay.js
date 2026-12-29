@@ -934,14 +934,13 @@ const RealReplay = (function () {
       run.finished = true;
       // A position feed ending says nothing about the sporting result. Restore
       // the published classification, including drivers whose download failed.
+      // The real codes and names are already on the cars: real-race.js arm().
       for (const [c, f] of run.cars) {
         const d = f.d;
         c.speed = 0; c.finished = false; c.finishT = null; c.penalty = 0; c.dsq = null;
         if (!d || d.dnf || d.dns) CarFields.retire(c, !d || d.dns ? "dns" : "dnf");
         else CarFields.unretire(c);
         if (!d) continue;
-        if (typeof d.code === "string" && d.code.trim()) c.code = d.code.trim();
-        if (typeof d.name === "string" && d.name.trim()) c.name = d.name.trim();
         if (d.dsq) { CarFields.unretire(c); c.dsq = "real race classification"; }
         const done = d.lapsDone > 0 ? d.lapsDone | 0 : (d.laps || []).filter((t) => t > 0).length;
         if (done) c.lap = done + 1;
