@@ -72,7 +72,7 @@ const Forecast = (function () {
   function timeline(a) {
     if (!a || !a.to) return [];
     const w0 = typeof a.w0 === "number" ? a.w0 : wetOf(a.from);
-    const sig = [a.from, a.to, a.dur, w0, a.wetIn, !!a.cell, !!a.w0s].join("|");
+    const sig = [a.from, a.to, a.dur, w0, a.wetIn, a.dryIn, !!a.cell, !!a.w0s].join("|");
     const hit = _tl.get(a);
     if (hit && hit.sig === sig) return hit.out;
     const w1 = wetOf(a.to), t0 = treadOf(roadWet(a, 0)), t1 = treadOf(w1), out = [];
@@ -84,9 +84,10 @@ const Forecast = (function () {
       return h;
     };
     // A LOCAL SHOWER (js/race/rain-cells.js): tread advice follows the LAP MEAN, which this global mirror does
-    // not model — so the only event is WeatherArc's own wetIn (the mean's inter crossing), when there is one.
+    // not model — so the events are WeatherArc's own wetIn and dryIn (the mean's inter crossings), when it has them.
     if (a.cell) {
       if (t0 < 1 && Number.isFinite(a.wetIn)) out.push({ kind: "rain", T: a.wetIn });
+      if (t0 < 1 && Number.isFinite(a.dryIn)) out.push({ kind: "drying", T: a.dryIn });
     } else if (t1 > t0) {
       if (t0 < 1) out.push({ kind: "rain", T: Number.isFinite(a.wetIn) ? a.wetIn : first((t) => t >= 1) });
       if (t1 >= 2) out.push({ kind: "heavy", T: first((t) => t >= 2) });
@@ -115,7 +116,7 @@ const Forecast = (function () {
     if (s < 90) return "~" + Math.max(10, Math.round(s / 10) * 10) + " s";
     return "~" + (s < 300 ? Math.round(s / 30) / 2 : Math.round(s / 60)) + " min";   // half-minutes while it is close
   }
-  function textOf(ev, a, now, elapsed) {
+  function textOf(ev, a, now, elapsed, dry) {
     if (!ev.length) {
       // No tyre call is not no rain: a small shower never turns the lap mean, a wet start is already past it (#14764).
       if (a.cell && elapsed < a.cell.life) return "Local shower — " + (wetOf(a.from) > 0 ? "heavier rain" : "rain") + " on part of the lap";
@@ -127,7 +128,8 @@ const Forecast = (function () {
     if (e.kind === "rain") {
       const h = ev[1] && ev[1].kind === "heavy" ? ev[1] : null;
       return "Rain expected in " + fmtLead(e.in) + lap(e)
-        + (h ? ", " + (storm ? "storm" : "heavy") + " from" + (h.lap != null ? " ~lap " + h.lap : " " + fmtLead(h.in)) : "") + pct;
+        + (h ? ", " + (storm ? "storm" : "heavy") + " from" + (h.lap != null ? " ~lap " + h.lap : " " + fmtLead(h.in)) : "")
+        + (dry ? ", dry again" + (dry.lap != null ? " ~lap " + dry.lap : " in " + fmtLead(dry.in)) : "") + pct;
     }
     if (e.kind === "heavy") return (storm ? "Storm" : "Heavy rain") + " expected in " + fmtLead(e.in) + lap(e) + pct;
     if (e.kind === "easing") {
@@ -146,7 +148,7 @@ const Forecast = (function () {
    *    where   the sectors a local shower is over now (1-based), when the arc carries a rain cell;
    *    wetNow  the live lap-mean wetness, used in place of the global mirror for such an arc }.
    *  Returns null when nothing changes the weather (no arc, no plan — a stable race), else
-   *  { events:[{kind, what, at, in, lap, confidence, spread, tread}], text, wetNow, treadNow }. */
+   *  { events:[{kind, what, at, in, lap, confidence, spread, tread}], text, wetNow, to, from, where }. */
   function compute(o) {
     o = o || {};
     let a = o.arc, elapsed;
@@ -159,7 +161,7 @@ const Forecast = (function () {
     const w0 = typeof a.w0 === "number" ? a.w0 : wetOf(a.from);
     const base = [o.seed >>> 0 || 0, a.from, a.to, Math.round(a.dur || 0), Math.round(w0 * 1000)].join("|");
     const events = [];
-    let prevSaid = 0;
+    let prevSaid = 0, dry = null;   // dry: a local shower's end while it is still to come, for the rain text only
     for (const ev of timeline(a)) {
       const T = ev.kind === "rain" && Number.isFinite(o.rainAt) ? o.rainAt : ev.T;
       const lead = T - elapsed;
@@ -170,19 +172,22 @@ const Forecast = (function () {
       // Each event draws its error on its own, so clamp to the previous stated time: never "heavy" before "rain" (#10851).
       const said = Math.max(1, prevSaid, lead + u * bound);
       prevSaid = said;
-      events.push({
+      const e = {
         kind: ev.kind, what: a.to === "storm" && ev.kind === "heavy" ? "heavy rain/storm" : KINDS[ev.kind].what,
         at: Math.round(raceT + said), in: Math.round(said),
         lap: lapS > 0 ? Math.max(1, lap + Math.floor((lapPos * lapS + said) / lapS)) : null,   // the grid is lap 0; racing starts on 1
         confidence: confidenceFor(lead), spread: Math.round(bound), tread: KINDS[ev.kind].tread,
-      });
+      };
+      // An EVENT is spoken as soon as it exists ("IT'S DRYING"), so a shower's drying waits until the rain has passed.
+      if (a.cell && ev.kind === "drying" && elapsed < a.cell.life) dry = e;
+      else events.push(e);
     }
     // A local shower's road is a grid this mirror does not model: the caller passes the lap mean (o.wetNow).
     const wetNow = (a.cell || a.w0s) && Number.isFinite(o.wetNow) ? o.wetNow : roadWet(a, elapsed);
     // o.where: the sectors a local shower is over now (the engineer reads G.rainSectors) — "rain at sector 2".
     const where = Array.isArray(o.where) && o.where.length ? o.where.slice() : null;
-    const text = textOf(events, a, wetNow, elapsed) + (where ? " · rain at sector " + where.join(" & ") : "");
-    return { events, text, wetNow, treadNow: treadOf(wetNow), to: a.to, from: a.from, where };
+    const text = textOf(events, a, wetNow, elapsed, dry) + (where ? " · rain at sector " + where.join(" & ") : "");
+    return { events, text, wetNow, to: a.to, from: a.from, where };
   }
 
   // The last forecast the local car's engineer computed: the read-only accessor for UI and tests.
