@@ -1773,7 +1773,7 @@ var GameAudio = (function () {
     if (typeof KerbRumble !== "undefined" && KerbRumble.update) {
       const k = _kerbArg; k.t = t; k.onKerb = onKerb; k.speed01 = s; k.sfxOn = sfxOk() && layers.kerb;
       k.level = tune.kerb; k.pitch = tune.kerbPitch;
-      k.vTopMps = ph.vTop;   // m/s behind speed01; absent (the mix audition), KerbRumble takes its 85
+      k.vTopMps = ph.vTop;   // m/s behind speed01; only the race step sends it, else KerbRumble takes its 85
       KerbRumble.update(k);   // one record rewritten in place (the _scrubArg pattern): every frame
       kerbLive = !!KerbRumble.live();
     } else {
