@@ -168,10 +168,13 @@ test("monaco: the Fairmont hairpin's -1 side has no fence and 0.8 m Armco on the
 
 // #8104: a striped street wall (no barrier.wraps) is grey concrete with its
 // livery as a sponsor band on the LOWER TRACK face; wrapped walls keep the wrap.
-// (Singapore and Vegas wear wraps since #8029; Jeddah is the striped one.)
+// (Every shipped street circuit wears wraps since #15314, Jeddah last; the stripes
+// are the engine's default for a def without them, so this builds Jeddah's without.)
 for (const id of ["jeddah"]) {
-  test(`${id}: the street wall is concrete with a sponsor band facing the road`, () => {
-    const t = build(id), bt = t.def.barrier;
+  test(`${id} without wraps: the street wall is concrete with a sponsor band facing the road`, () => {
+    const def = T.LIST.find((d) => d.id === id);
+    const t = T.build(Object.assign({}, def, { barrier: Object.assign({}, def.barrier, { wraps: undefined }) })), bt = t.def.barrier;
+    assert.equal(bt.wraps, undefined);
     const bands = t.graph.nodes.filter((nd) => /^street-barrier-band\|/.test(nd.model));
     const plain = t.graph.nodes.filter((nd) => nd.model === "street-barrier");
     assert.ok(bands.length > plain.length * 4, `${id}: ${bands.length} banded vs ${plain.length} plain panels`);
@@ -204,5 +207,37 @@ for (const id of ["singapore", "jeddah", "vegas"]) {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync(path.join(ROOT, "js", "circuits", "scenery", `${id}.js`), "utf8").replace(/\/\/.*$/gm, "");
     assert.ok(!/\bfence\(|sgFence|SG_FENCE/.test(src), `${id}: a scenery fence() run would double the engine fence`);
+  });
+}
+
+// #15314: sponsorHoarding books no driving limit, so a board must stand outside the
+// one that is there, along its whole length (a straight board cuts into a bend).
+for (const id of ["miami", "albert_park", "mexico"]) {
+  test(`${id}: no trackside board of the 14 m runs stands inside the driving limit`, () => {
+    const S = ctx.sandbox.TrackScenery || ctx.sandbox.window.TrackScenery, scenery = S[id], pts = [];
+    S[id] = function (api) {
+      return scenery.call(this, Object.assign({}, api, { sponsorHoarding(...a) {
+        const from = ctx.prims.length;
+        api.sponsorHoarding(...a);
+        if (!a[4] || a[4].step !== 14) return;
+        for (const p of ctx.prims.slice(from)) {
+          const pos = p.buf.pos._data || p.buf.pos;
+          for (let i = p.s; i < p.e; i += 3) pts.push([pos[i], pos[i + 2]]);
+          pts.push([(p.minX + p.maxX) / 2, (p.minZ + p.maxZ) / 2]);
+        }
+      } }));
+    };
+    let t;
+    try { t = T.build(T.LIST.find((d) => d.id === id)); } finally { S[id] = scenery; }
+    assert.ok(pts.length > 100, `${id}: ${pts.length} board points`);
+    let worst = -Infinity, at = "";
+    for (const [x, z] of pts) for (let k = 0; k < t.n; k++) {
+      const dx = x - t.px[k], dz = z - t.pz[k];
+      if (dx * dx + dz * dz > 900 || Math.abs(dx * t.tx[k] + dz * t.tz[k]) > 2) continue;
+      const l = dx * t.rx[k] + dz * t.rz[k], inside = (l > 0 ? t.barR : t.barL)[k] - Math.abs(l);
+      if (inside > worst) { worst = inside; at = `${(k / t.n).toFixed(3)} ${l > 0 ? "right" : "left"}`; }
+    }
+    ctx.trim(0); ctx.release(t);
+    assert.ok(worst < 0, `${id}: a board stands ${worst.toFixed(2)} m inside the limit at ${at}`);
   });
 }

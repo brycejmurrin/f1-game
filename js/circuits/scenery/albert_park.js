@@ -563,12 +563,13 @@
                   { id: "albert-golf-bunker-2", samples: 3 });
 
       const FENCE_COL = [0.74, 0.76, 0.80];
-      // The park's concrete is painted green, with white and gold boards on it (#15314).
+      // The park's concrete is painted green, with gold, green, white and red boards beside it (#15314).
       const ARMCO    = [0.09, 0.36, 0.22];
       const BOARDS = [[0.95, 0.76, 0.14], [0.06, 0.32, 0.22], [0.93, 0.94, 0.94], [0.76, 0.12, 0.14]].flatMap((c) => [c, c]);
       // Just behind the catch fence (gap 9) and past the car's reach: a board books no limit.
+      // The gaps at 0.24 and 0.35-0.38 are inside bends, where a straight board would cut into it.
       for (const [s0, s1, side] of [
-        [0.00, 0.035, -1], [0.105, 0.20, -1], [0.24, 0.32, -1], [0.31, 0.41, 1],
+        [0.00, 0.035, -1], [0.105, 0.20, -1], [0.255, 0.32, -1], [0.31, 0.35, 1], [0.38, 0.41, 1],
         [0.44, 0.56, 1], [0.61, 0.70, -1], [0.63, 0.71, 1], [0.92, 0.985, -1],
       ]) sponsorHoarding(s0, s1, side, 10.2, { h: 1.4, step: 14, style: "panel", palette: BOARDS });
 
