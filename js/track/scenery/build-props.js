@@ -2105,7 +2105,7 @@ const TrackBuildProps = (function () {
       Log.info("track", `pits ${track.def.id}: ${pits.bays} bays, wall ${pits.wall}, ${pitLamps.length} lamps`);
     }
     if (!region && SceneryFestive.wanted()) SceneryFestive.hang({ ctx, night: NIGHT, mobile: !!(G && G.mobileTier), detail: track._detail | 0 });
-    if (ctx.flushMarks) ctx.flushMarks(lightBoxes._data || lightBoxes, lightBoxes.length);   // the wordmarks in sight, once every wall stands
+    yield; if (ctx.flushMarks) yield* ctx.flushMarks(lightBoxes._data || lightBoxes, lightBoxes.length);   // the wordmarks in sight, once every wall stands
     // Model groups catch emitter failures; the sticky region cap must still abort publication.
     if (region) { region.check(); track.sceneryRegion = region.stats(); }
     else {

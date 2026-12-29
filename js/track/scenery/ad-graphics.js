@@ -124,6 +124,7 @@ const SceneryAds = (function () {
   }
 
   const BOX = 18;             // numbers a record holds: LIGHT_STRIDE in js/track/core/geom.js
+  const STEP = 24;            // sightline tests in one step of the paced build
   const NEAR = 8;             // metres round a mark searched for the walls that hide it
   // Does the segment from `p` along `d` (its whole length) cross box record `n` (TrackGeom.lightBox)?
   function crosses(b, n, p, d) {
@@ -172,12 +173,14 @@ const SceneryAds = (function () {
     /** Place the queued marks a driver can see; call once every prop stands. `boxes`: the build's solid
      *  box records (TrackGeom.lightBox), `count` numbers. A mark stays when, from the cockpit or the
      *  chase camera on the road around it, five of six points over the name are clear
-     *  and no slab lies across a corner of it. */
-    function flushMarks(boxes, count) {
+     *  and no slab lies across a corner of it. A generator, for Tracks.buildSteps: the marks
+     *  are placed in the last step. */
+    function* flushMarks(boxes, count) {
       const cell = (x, z) => __M.floor(x / NEAR) * 65536 + __M.floor(z / NEAR);
       const near = new Map();
       for (const q of queue) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) near.set(cell(q.o[0] + i * NEAR, q.o[2] + j * NEAR), []);
       for (let b = 0; b < count; b += BOX) {
+        if (b % (BOX * 8192) === 0) yield;
         const list = near.get(cell(boxes[b], boxes[b + 2]));
         if (list && (boxes[b + 9] || boxes[b + 10] || boxes[b + 11])) list.push(b);   // a zero last row is a lone triangle
       }
@@ -210,19 +213,30 @@ const SceneryAds = (function () {
       const close = (o, q) => { const m = __M.abs(o.k - q.k) * ds; return o.side === q.side && __M.min(m, lap - m) < LITE_M; };
       const size = (q) => __M.round(10 * q.cap);
       const order = lite ? queue.slice().sort((a, b) => size(b) - size(a) || a.k - b.k) : queue;
+      let tests = 0;
+      yield;
       for (const q of order) {
-        if (!(lite && kept.some((o) => close(o, q))) && seen(q)) kept.push(q);
+        if (lite && kept.some((o) => close(o, q))) continue;
+        if (seen(q)) kept.push(q);
+        if (++tests % STEP === 0) yield;
       }
       // A sponsor crowded off the lap takes its best board back from the marks beside it.
       for (const name of lite ? names : []) {
-        const q = !kept.some((o) => o.name === name) && order.find((o) => o.name === name && seen(o));
-        if (q) kept.splice(0, kept.length, ...kept.filter((o) => !close(o, q)), q);
+        if (kept.some((o) => o.name === name)) continue;
+        for (const q of order) {
+          if (q.name !== name) continue;
+          if (++tests % STEP === 0) yield;
+          if (!seen(q)) continue;
+          kept.splice(0, kept.length, ...kept.filter((o) => !close(o, q)), q);
+          break;
+        }
       }
       for (const q of kept) {
         graph.meshModel("ad|" + q.name, q.m, 0);
         graph.meshPlace("ad|" + q.name, q.o[0], q.o[1], q.o[2], 0, 1, q.ink, [q.x, q.y, q.n]);
       }
       queue.length = 0;
+      yield;
     }
     return { adMark, flushMarks };
   }

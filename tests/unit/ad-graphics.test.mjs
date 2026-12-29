@@ -143,7 +143,7 @@ test("a mark behind a wall is not laid; one in the open, or above the wall, is",
     // A 1.1 m wall at z 7, longer than any sightline, and a spare tail the count leaves out.
     const rec = [];
     if (wall) for (const x of [76, 80, 84]) ctx.sandbox.TrackGeom.lightBox(rec, {}, [x, 0.55, 7], [120, 1.1, 0.2]);
-    ads.flushMarks(rec.concat(new Array(36).fill(1)), rec.length);
+    [...ads.flushMarks(rec.concat(new Array(36).fill(1)), rec.length)];
     return places.length;
   };
   const laid = { open: lay(0.5, false), behind: lay(0.5, true), above: lay(3, true) };
@@ -158,7 +158,7 @@ test("detail 0 spaces the names out on each side and keeps every sponsor; higher
     const ads = Ads.create({ graph, def: { id: "x" }, ds: 4, night: false, terrainYAt: () => -1, track, lite });
     for (const side of [-1, 1]) for (let k = 0; k < n; k += 2)
       ads.adMark({ c: [k * 4, 0.5, side * 9], n: [0, 0, -side], u: [0, 1, 0], t: [1, 0, 0], w: 8, h: 1, bg: [0.1, 0.1, 0.2], k, side });
-    ads.flushMarks([], 0);
+    [...ads.flushMarks([], 0)];
     return places;
   };
   const all = lay(false), few = lay(true), gaps = [];
