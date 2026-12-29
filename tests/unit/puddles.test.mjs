@@ -463,6 +463,43 @@ test("tail-lights: a moving car keeps its slot; a car leaving the pick fades", (
   assert.ok(gone.length === 2 && gone[0] > 2 && gone[0] < 4.4, "no pop");
 });
 
+// ── #15221: the per-frame pick made 6 to 11 KB of garbage ──
+/** The module in its own context: untouched pick list, and type feedback no other test's inputs shaped. */
+const freshLS = () => {
+  const ctx = vm.createContext({});
+  for (const f of ["js/core/mat4.js", "js/render/shared/lamp-streak.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  return vm.runInContext("LampStreak", ctx);
+};
+test("update: a settled wet frame with 32 lamps and 8 tails allocates under 1 KB", async () => {
+  const v8 = await import("node:v8");
+  v8.setFlagsFromString("--expose-gc");
+  const gc = vm.runInNewContext("gc");
+  const lamps = Array.from({ length: 32 }, (_, i) => rec(i % 2 ? 9.3 : -9.3, 8.1, 10.7 + i * 6.3, LAMP_L + i * 10.5, 2000.5, 1500.5)).flat();
+  const lights = [...lamps, ...tailRecs(8)], F = freshLS(), st = F.state(), g = gov(0);
+  const f = { lights, glowLights: lights, tailStart: 32, tailCount: 8, eye: [0, 1.5, 0], invViewProj: lookZ(0), wetness: 0.9, time: 0 };
+  const run = (n) => { for (let i = 0; i < n; i++) { f.time += 1 / 60; F.update(st, f, true, g); } };
+  run(5000);
+  assert.equal(st.n, LSK.MAX, "every slot is in use");
+  // Short chunks, each after a full collection: a scavenge inside a long run would hide the garbage.
+  const grew = [];
+  for (let c = 0; c < 15; c++) { gc(); const h0 = process.memoryUsage().heapUsed; run(20); grew.push((process.memoryUsage().heapUsed - h0) / 20); }
+  const mid = grew.sort((a, b) => a - b)[7];
+  assert.ok(mid < 1024, `${mid.toFixed(0)} bytes per frame`);
+});
+test("pick: 40 lights then 2 picks what a fresh module picks from the 2 (no stale entry)", () => {
+  const many = Array.from({ length: 40 }, (_, i) => rec(i, 8, 30 + i, LAMP_L * 4, 1, 1)).flat();
+  const two = [...rec(-9, 8, 330, 600, 500, 400), ...rec(9, 8, 340, 700, 500, 400)];
+  const at = (lights, z) => ({ lights, eye: [0, 1.5, z], invViewProj: lookZ(z), wetness: 0.9, time: 1 });
+  const st = LS.state();
+  LS.update(st, at(many, 0), true, gov(0));
+  assert.equal(st.n, LSK.LAMPS_MOBILE);
+  LS.update(st, at(two, 300), true, gov(0));   // 300 m on: a camera cut, so no slot fades out
+  const F = freshLS(), fresh = F.state();
+  F.update(fresh, at(two, 300), true, gov(0));
+  assert.equal(st.n, 2); assert.equal(fresh.n, 2);
+  assert.deepEqual([...st.buf.subarray(0, 16)], [...fresh.buf.subarray(0, 16)]);
+});
+
 test("behind lamp: the node's e = Ld - R miss cannot see it, facing() removes it", () => {
   // Fragment at the origin, view ray along +z at grazing angle: R = (0, s, c). A lamp the same height behind it.
   const a = 0.05, R = [0, Math.sin(a), Math.cos(a)], B = [0, Math.cos(a), -Math.sin(a)];

@@ -419,7 +419,8 @@
     // last sun rebuild had grown. Per target, a slot keeps its caster from one
     // pass of that kind to the next, a pass hides only what the previous pass
     // showed, and parks only the slots it stopped using.
-    const pools = new Map();   // target -> { pool, used, prevUsed }
+    const pools = new Map();   // target -> { pool, used, prevUsed, kids }
+    const poolOf = (rt) => { let p = pools.get(rt); if (!p) pools.set(rt, p = { pool: [], used: 0, prevUsed: 0, kids: [] }); return p; };
     let cur = null, shown = null;
     let pool = [], used = 0;   // the open pass's pool (aliases cur)
     let target = null;    // the pass's render target while open
@@ -440,9 +441,7 @@
     // (pool[0..used) + iCast) and restores the full list after the render, so
     // add/remove, the warms (showAllCasters) and prime() still see everything.
     // apex26.tlxPoolRoot=0 (the R6 knob) renders the full list again.
-    let _passRoot = true;
-    _passRoot = TLXUtil.latchOn("apex26.tlxPoolRoot");
-    const _passKids = [];
+    const _passRoot = TLXUtil.latchOn("apex26.tlxPoolRoot");
 
     function cast(mesh /* {__tlx, geo} */, model /* column-major mat4 */) {
       if (!S.depthPassOn || !mesh || !mesh.geo) return;
@@ -730,8 +729,7 @@
       shadowCam.projectionMatrix.fromArray(isWebGPU ? _lvpZ01 : lightVP);
       shadowCam.projectionMatrixInverse.copy(shadowCam.projectionMatrix).invert();
       target = rt;
-      cur = pools.get(rt);
-      if (!cur) { cur = { pool: [], used: 0, prevUsed: 0 }; pools.set(rt, cur); }
+      cur = poolOf(rt);
       // Another target's casters are still visible from its pass: hide them,
       // and park them (the parkedGeo rule — a target that never runs again,
       // e.g. a lamp slot after a track switch, must not pin old geometry).
@@ -792,16 +790,18 @@
         // autoClear: depth cleared per pass, like GLX's clear(DEPTH_BUFFER_BIT) —
         // except a car-only lamp pass, which draws onto the copied static depth.
         if (keepDepth) renderer.autoClear = false;
-        const all = castScene.children;
+        const all = castScene.children, kids = cur.kids;   // one list per target: a small pass must not shrink a big one's (#15221)
         if (_passRoot) {
-          for (let i = 0; i < used; i++) _passKids.push(pool[i]);
-          for (let i = 0; i < iCast.length; i++) _passKids.push(iCast[i]);
-          castScene.children = _passKids;
+          let k = 0;
+          for (let i = 0; i < used; i++) kids[k++] = pool[i];
+          for (let i = 0; i < iCast.length; i++) kids[k++] = iCast[i];
+          kids.length = k;   // exact: three walks every entry
+          castScene.children = kids;
         }
         try { renderer.render(castScene, shadowCam); } finally {
           if (depth0 !== undefined) renderer._callDepth = depth0;
           castScene.children = all;
-          _passKids.length = 0;   // release loaned casters even if this is the track's last pass
+          kids.fill(null);   // release loaned casters even if this is the track's last pass; length = 0 would regrow it every pass
         }
         // A-P2: only the PCSS blocker ever reads a map's colour (the sun map's, colorPcss); every
         // other R8 attachment is written for the pass and fetched by nothing. WebGL2: drop its store
@@ -1355,7 +1355,7 @@
           try { renderer.setRenderTarget(prev); } catch (_) { /* already unbound */ }
         }
         return n;
-      }, primeCarCasters(meshes) { /* #6485: one draw of each shared car caster on every car-map slot, off-frustum; autoClear stays off so the live map the lit pass samples is not wiped. */ if (_carPrimed) return 1; if (!carRT || !S.carEnabled || _passOpen || !meshes || !meshes.length) return 0; const uniq = [], seen = new Set(); for (let i = 0; i < meshes.length; i++) { const g = meshes[i] && meshes[i].geo; if (!g || seen.has(g)) continue; seen.add(g); uniq.push(meshes[i]); } if (!uniq.length) return 0; const slots = meshes.length; let pl = pools.get(carRT); if (!pl) { pl = { pool: [], used: 0, prevUsed: 0 }; pools.set(carRT, pl); } const slotPool = pl.pool, all = castScene.children, kids = []; const prevT = renderer.getRenderTarget(), auto0 = renderer.autoClear, depth0 = renderer._callDepth; let draws = 0; try { for (let u = 0; u < uniq.length; u++) { const geo = uniq[u].geo; kids.length = 0; for (let i = 0; i < slots; i++) { let m = slotPool[i]; if (!m) { m = new THREE.Mesh(geo, depthMat); m.matrixAutoUpdate = false; m.frustumCulled = false; slotPool[i] = m; all.push(m); } m.geometry = geo; m.__lastGeo = geo; m.matrix.copy(_primeFar); m.matrixWorld.copy(_primeFar); m.visible = true; kids.push(m); } castScene.children = kids; renderer.autoClear = false; renderer.setRenderTarget(carRT); renderer.render(castScene, shadowCam); draws += slots; } } catch (e) { try { Log.warn("gfx", "TLX: car caster prime failed", e); } catch (_) { /* Log is optional */ } draws = 0; } finally { castScene.children = all; for (let i = 0; i < slotPool.length; i++) if (slotPool[i]) { slotPool[i].visible = false; slotPool[i].geometry = parkedGeo; } /* #11884 B2: park like endPass; __lastGeo stays so releaseGeometry still finds the render object (#2693) */ if (depth0 !== undefined) renderer._callDepth = depth0; renderer.autoClear = auto0; try { renderer.setRenderTarget(prevT); } catch (_) { /* already unbound */ } if (draws) { pl.prevUsed = Math.max(pl.prevUsed | 0, slots); _carPrimed = true; } } return draws; },
+      }, primeCarCasters(meshes) { /* #6485: one draw of each shared car caster on every car-map slot, off-frustum; autoClear stays off so the live map the lit pass samples is not wiped. */ if (_carPrimed) return 1; if (!carRT || !S.carEnabled || _passOpen || !meshes || !meshes.length) return 0; const uniq = [], seen = new Set(); for (let i = 0; i < meshes.length; i++) { const g = meshes[i] && meshes[i].geo; if (!g || seen.has(g)) continue; seen.add(g); uniq.push(meshes[i]); } if (!uniq.length) return 0; const slots = meshes.length; const pl = poolOf(carRT); const slotPool = pl.pool, all = castScene.children, kids = []; const prevT = renderer.getRenderTarget(), auto0 = renderer.autoClear, depth0 = renderer._callDepth; let draws = 0; try { for (let u = 0; u < uniq.length; u++) { const geo = uniq[u].geo; kids.length = 0; for (let i = 0; i < slots; i++) { let m = slotPool[i]; if (!m) { m = new THREE.Mesh(geo, depthMat); m.matrixAutoUpdate = false; m.frustumCulled = false; slotPool[i] = m; all.push(m); } m.geometry = geo; m.__lastGeo = geo; m.matrix.copy(_primeFar); m.matrixWorld.copy(_primeFar); m.visible = true; kids.push(m); } castScene.children = kids; renderer.autoClear = false; renderer.setRenderTarget(carRT); renderer.render(castScene, shadowCam); draws += slots; } } catch (e) { try { Log.warn("gfx", "TLX: car caster prime failed", e); } catch (_) { /* Log is optional */ } draws = 0; } finally { castScene.children = all; for (let i = 0; i < slotPool.length; i++) if (slotPool[i]) { slotPool[i].visible = false; slotPool[i].geometry = parkedGeo; } /* #11884 B2: park like endPass; __lastGeo stays so releaseGeometry still finds the render object (#2693) */ if (depth0 !== undefined) renderer._callDepth = depth0; renderer.autoClear = auto0; try { renderer.setRenderTarget(prevT); } catch (_) { /* already unbound */ } if (draws) { pl.prevUsed = Math.max(pl.prevUsed | 0, slots); _carPrimed = true; } } return draws; },
       carShadowKeep, lampShadowKeep,
       sunSize: SUN_SIZE,
       // EXPORTED FOR THE SAME REASON sunSize IS: tsl-lit's PCF taps are offsets
