@@ -49,7 +49,7 @@ test("fewer than 3 repeats prove nothing; raf is info; a span on one side only i
 });
 
 test("unknown saved frame statistics cannot manufacture an improvement", () => {
-  const base = { frame: { runs: 3, p50: 10, p95: 16, spread50: 0, spread95: 0 } };
+  const base = { frame: { runs: 3, n: 300, p50: 10, p95: 16, spread50: 0, spread95: 0 } };
   const head = { frame: { ...base.frame, p50: null, spread50: null } };
   const [row] = diff(base, head);
   assert.deepEqual([row.dp50, row.pct50, row.verdict], [null, null, "unproven"]);
@@ -57,6 +57,16 @@ test("unknown saved frame statistics cannot manufacture an improvement", () => {
   assert.equal(verdict(base.frame, { ...base.frame, p50: 5, spread50: null }), "unproven");
   assert.equal(verdict(base.frame, { ...base.frame, runs: undefined }), "unproven");
   assert.equal(verdict(base.frame, { ...base.frame, p50: 0 }), "WIN");
+});
+
+test("a verdict needs a whole-number sample count of at least one per repeat on both sides", () => {
+  const slow = { runs: 3, n: 3, p50: 10, p95: 16, spread50: 0, spread95: 0 }, fast = { ...slow, p50: 5, p95: 8 };
+  const verdicts = (b, h) => { const [r] = diff({ frame: b }, { frame: h }); return [r.verdict, r.verdict95]; };
+  assert.deepEqual(verdicts(slow, fast), ["WIN", "WIN"]);
+  for (const n of [0, undefined, null, 2, 3.5, NaN, "300"]) {
+    assert.deepEqual(verdicts(slow, { ...fast, n }), ["unproven", "unproven"], `head n=${n}`);
+    assert.deepEqual(verdicts({ ...slow, n }, fast), ["unproven", "unproven"], `base n=${n}`);
+  }
 });
 
 test("tables render and sort by p50", () => {

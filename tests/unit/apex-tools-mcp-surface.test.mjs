@@ -1050,15 +1050,35 @@ test("serve exits through process.on('exit') on SIGTERM, so its child cleanup ho
 });
 
 
-test("closeAll ends an open apex_track session and frees its lock; a stdin EPIPE does not crash the server", { timeout: 15000 }, async () => {
+async function openMockTrack(t) {
   const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
   // A stand-in track-session child: ready line, one reply per request, exits on stdin EOF. No browser.
   const FIX = `process.stdout.write('{"ready":true}\\n');let b="";process.stdin.on("data",(d)=>{b+=d;let i;while((i=b.indexOf("\\n"))>=0){const m=JSON.parse(b.slice(0,i));b=b.slice(i+1);process.stdout.write(JSON.stringify({id:m.id,ok:true})+"\\n");}});`;
   let child;
   const { ctx, released } = extrasCtx({ spawnChild: (_c, _a, opts) => (child = spawn(process.execPath, ["-e", FIX], opts)) });
   const ex = createExtras(ctx);
+  t.after(() => ex.closeAll("fixture cleanup"));
   const open = JSON.parse((await ex.handlers.apex_track({ op: "open", track: "monza" })).content[0].text);
   assert.equal(open.ok, true, JSON.stringify(open));
+  return { ex, child, released };
+}
+
+test("apex_track close with dryRun reports the session and closes nothing; a real close still closes it", { timeout: 15000 }, async (t) => {
+  const { ex, child, released } = await openMockTrack(t);
+  const close = async (args) => JSON.parse((await ex.handlers.apex_track({ op: "close", ...args })).content[0].text);
+  const preview = await close({ dryRun: true });
+  assert.deepEqual([preview.ok, preview.dryRun, preview.op, preview.wouldClose?.track], [true, true, "close", "monza"]);
+  assert.equal(ex.sessionInfo()?.track, "monza", "the session is still open");
+  assert.equal(child.stdin.writableEnded, false);
+  assert.equal(released.n, 0, "the browser lock is still held");
+
+  const real = await close({});
+  assert.deepEqual([real.closed, real.lockFree, ex.sessionInfo(), released.n], [true, true, null, 1]);
+  assert.deepEqual(await close({ dryRun: true }), { ok: true, dryRun: true, op: "close", wouldClose: null, reason: "not open" });
+});
+
+test("closeAll ends an open apex_track session and frees its lock; a stdin EPIPE does not crash the server", { timeout: 15000 }, async (t) => {
+  const { ex, child, released } = await openMockTrack(t);
   assert.doesNotThrow(() => child.stdin.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" })));
   const closing = ex.closeAll("stdio closed");
   assert.equal(ex.sessionInfo(), null, "the session is gone at once");
