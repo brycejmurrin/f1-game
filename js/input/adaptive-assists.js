@@ -12,8 +12,11 @@ const AdaptiveAssists = (function () {
   const CORNER_K = 0.004;     // |kCur| above this is mid-corner: hold the step
   const SPIN_DEG = 60;
   const RECOVERED_DEG = 30;
-  const SPIN_MIN_VLAT = 4;    // m/s sideways: below it a big angle is a nudge near standstill, not a spin
-  const ROLLING_V = 5;        // m/s forward: a stopped or backwards car has not recovered, so one spin counts once
+  // Real m/s sideways, at every PACE: a nudge at rest and the flat -5 m/s reverse crawl do not scale with it.
+  const SPIN_MIN_VLAT = 4;
+  // vStd m/s forward before an incident closes. Above the vStd 3 under which game.js ticks rescueT on a car
+  // pulling away, so a spin that ends stopped or backwards counts once at every PACE.
+  const ROLLING_V = 5;
   const OFF_T = 0.5;
 
   let G = null;
@@ -44,6 +47,10 @@ const AdaptiveAssists = (function () {
   function midCorner(c) {
     return !!(c && Math.abs(c.kCur || 0) > CORNER_K);
   }
+  function rolling(c) {
+    const v = c.speed || 0;
+    return (G && G.pace ? G.pace.vStd(v) : v) > ROLLING_V;
+  }
   /** Body slip angle in degrees from the live car (the drills' physOf formula). */
   function slipAngle(c) {
     return Math.abs(Math.atan2(c.vLat || 0, Math.max(1, c.speed || 0))) * 180 / Math.PI;
@@ -60,7 +67,7 @@ const AdaptiveAssists = (function () {
     return !!(c.offroad && (c.offT || 0) > OFF_T);
   }
   function recovered(c) {
-    return c && c.speed > ROLLING_V && !c.offroad && !c.wrongWay && !((c.rescueT || 0) > 0) && slipAngle(c) < RECOVERED_DEG && !c.offCut;
+    return c && rolling(c) && !c.offroad && !c.wrongWay && !((c.rescueT || 0) > 0) && slipAngle(c) < RECOVERED_DEG && !c.offCut;
   }
 
   function applyBand(band) {

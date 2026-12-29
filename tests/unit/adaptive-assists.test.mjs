@@ -40,6 +40,7 @@ function loadAssist(opts = {}) {
     daily: { current: () => opts.daily || null },
     announce: (m) => announced.push(m),
     ROAD_FOLLOW: 0,
+    ...(opts.pace ? { pace: { vStd: (v) => v / opts.pace } } : {}),
   };
   const ctx = vm.createContext({
     G, AdaptiveAssists: undefined,
@@ -197,6 +198,25 @@ test("#15224: one spin that stops or travels backwards counts once", () => {
   assert.equal(h.store.get("drivingHelp"), 1);
   slide(h, 20, 0);
   assert.equal(h.aa._state().incidentOpen, false, "rolling forward again closes it");
+});
+
+test("#15224: the spin and recovery limits hold at every OVERALL SPEED", () => {
+  for (const pace of [0.469, 0.84, 1, 1.3]) {
+    const h = loadAssist({ store: { assistsAdaptive: true, drivingHelp: 1 }, pace });
+    slide(h, -5, 2);   // full-lock reverse crawl: flat m/s at every pace
+    assert.equal(h.aa._state().lapIncidents, 0, `reverse crawl, pace ${pace}`);
+    slide(h, 10 * pace, 27 * pace);
+    assert.equal(h.aa._state().lapIncidents, 1, `spin, pace ${pace}`);
+    slide(h, 0, 0);
+    h.G.player.rescueT = 1 / 60;   // game.js ticks it while a car on the gas is under vStd 3
+    slide(h, 2.9 * pace, 0);
+    h.G.player.rescueT = 0;
+    slide(h, 4.9 * pace, 0);
+    assert.equal(h.aa._state().incidentOpen, true, `vStd 4.9 is not recovered, pace ${pace}`);
+    slide(h, 5.1 * pace, 0);
+    assert.equal(h.aa._state().incidentOpen, false, `vStd 5.1 is, pace ${pace}`);
+    assert.equal(h.aa._state().lapIncidents, 1, `one spin counts once, pace ${pace}`);
+  }
 });
 
 test("#15224: a sideways nudge at walking pace or in reverse is not an incident", () => {
