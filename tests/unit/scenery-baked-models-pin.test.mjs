@@ -36,7 +36,7 @@
 // Re-pinned 2026-12-25 #15055 (PR #15091): stands.js CROWD_BOX = FABRIC + 0.4 marks the plain crowd boxes for TLX's hop:
 // verts on the two |copy keys only (inst, models, lamps unchanged); restoring that constant alone restores the old pins (7/7).
 //
-// Re-pinned 2026-12-29 #15315: cota's walls and boards take circuit colours. verts: six new board runs. inst: the
+// Re-pinned 2026-12-29 #15315 (PR #15336): cota's walls and boards take circuit colours. verts: six new board runs. inst: the
 // pit wall's 68 slabs split into four colour groups (15 + 22 + 19 + 12). models: only the light-occluder boxes the
 // new boards add; no model moved (the hash without the occluder feed is equal before and after). lamps, monza and
 // singapore unchanged; restoring js/circuits/scenery/cota.js alone restores the old pins (7/7).
