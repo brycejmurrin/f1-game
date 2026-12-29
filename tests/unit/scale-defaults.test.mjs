@@ -344,13 +344,13 @@ function bindingsCtx() {
   for (const f of ["js/input/controller-profiles.js", "js/input/bindings.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   return ctx;
 }
-function bootRes({ coarse, iphone = false, stored = {}, scale0 = 1, tv = null }) {
+function bootRes({ coarse, iphone = false, stored = {}, scale0 = 1, tv = null, gfx = null }) {
   const calls = { scale: [], autoRes: [], painted: [], ceil: [], dpr: [], capDpr: [] };
   let live = scale0;
   const ctx = vm.createContext({
     Math, Number, String, JSON, isFinite, Object, Array,
     Log: { info() {} },
-    SettingRow: { saveDelta, wire() {}, paint: (el, v) => { if (el && el.id === "pm-res") calls.painted.push(v); }, labels: (v) => v.map((x) => [x, x]) },
+    SettingRow: { saveDelta, wire: (id, o) => { if (id === "pm-res") calls.pick = o.write; }, paint: (el, v) => { if (el && el.id === "pm-res") calls.painted.push(v); }, labels: (v) => v.map((x) => [x, x]) },
     GfxQuality: { isIPhone: () => iphone, tvTier: () => !!tv?.tier },
     PerfGov: { setAutoRes: (on) => calls.autoRes.push(on), setResCeil: (v) => calls.ceil.push(v) },
     requestAnimationFrame: () => 0,
@@ -363,7 +363,7 @@ function bootRes({ coarse, iphone = false, stored = {}, scale0 = 1, tv = null })
   const el = (id) => ({ id, value: "", textContent: "", hidden: true, classList: { toggle() {}, contains: () => false }, closest: () => null });
   // GameStore semantics: set(k, undefined) REMOVES the key (null would be stored as JSON null).
   const store = { get: (k, d) => (k in stored ? stored[k] : d), set: (k, v) => { if (v === undefined) delete stored[k]; else stored[k] = v; }, batch: (fn) => fn(), raw: () => null, rawSet() {} };
-  vm.runInContext("UiScale", ctx).create({ $: el, els: {}, store, gfx: { setRenderScale: (v) => { live = v; calls.scale.push(v); }, getRenderScale: () => live, setDprBoost: (n) => { calls.dpr.push(n); return false; }, ...(tv?.glx ? {} : { capDpr: (n) => { calls.capDpr.push(n); return true; } }) }, updateTrackPreview() {} });
+  vm.runInContext("UiScale", ctx).create({ $: el, els: {}, store, gfx: gfx || { setRenderScale: (v) => { live = v; calls.scale.push(v); }, getRenderScale: () => live, setDprBoost: (n) => { calls.dpr.push(n); return false; }, ...(tv?.glx ? {} : { capDpr: (n) => { calls.capDpr.push(n); return true; } }) }, updateTrackPreview() {} });
   calls.stored = stored;
   return calls;
 }
@@ -431,6 +431,70 @@ test("RESOLUTION MAX boosts the DPR to 3 at scale 1.0; AUTO, LOW, MED and HIGH a
   assert.deepEqual(bootRes({ coarse: true }).dpr, [0], "nothing stored: the default asks for no boost");
   const exp = JSON.parse(read("tests/data/settings-live-export-2026-11-10.json"));
   assert.deepEqual(bootRes({ coarse: true, stored: { resMode: exp.settings.display.resMode, resSchema: 2 } }).dpr, [0], "Bryce's current export (HIGH)");
+});
+
+// #15259: a phone's RESOLUTION change moves the DPR cap and the scale; TLX rebuilds its targets once for the pair.
+// Runs the real applyResMode against TLX's own members, cut from tlx.js; only the resize itself is a recorder.
+function tlxRes({ mobile, dpr = 3, scale0 = 1, resMode, tv = null }) {
+  const src = read("js/render/three/tlx.js");
+  const cut = (head, indent) => {
+    const at = src.indexOf("\n" + indent + head);
+    assert.ok(at >= 0, "tlx.js: " + head);
+    const line = src.slice(at + 1, src.indexOf("\n", at + 1));
+    return /\},?$/.test(line) ? line : src.slice(at + 1, src.indexOf("\n" + indent + "}", at + 1) + indent.length + 3);
+  };
+  const fn = (name, indent = "      ") => cut("function " + name + "(", indent);
+  const stage = src.includes("function stageScale(") ? fn("stageScale") : "";
+  const member = (head) => cut(head, "        ").replace(/,?\s*$/, ",");
+  const sizes = [];
+  const gfx = vm.runInNewContext(`(() => {
+    const labDprCap = (c) => c, _lite = null, mobileTier = ${mobile}, _ssOk = !mobileTier;
+    let renderScale = ${scale0}, _dprBoost = 0, _dprCeil = 0, _dprPreset = 0;
+    ${fn("dprCapFor", "  ")}
+    let DPR_CAP = dprCapFor(_lite, mobileTier, _dprPreset, 0);
+    const present = () => [852, 393].map((c) => Math.round(c * Math.min(${dpr}, DPR_CAP)));
+    let presentW = present()[0];
+    // Desktop supersampling: a ceiling that reads the present size the last resize left behind.
+    const _ssCeil = () => (_dprBoost > 0 && presentW > 852 * 1.5 ? 1.5 : 1);
+    function resizeNow() { presentW = present()[0]; sizes.push([...present(), renderScale].join("x")); }
+    ${stage}
+    ${fn("reCapDpr")}
+    return { isMobile: mobileTier,
+      ${member("setRenderScale(s) {")}
+      ${member("getRenderScale() {")}
+      ${member("capDpr(n) {")}
+      ${member("setDprBoost(n")}
+    };
+  })()`, { sizes, Math }, { filename: "vm-page:tlx-res" });
+  const calls = bootRes({ coarse: mobile, stored: { resMode, resSchema: 2 }, gfx, tv });
+  return { gfx, boot: sizes.splice(0), pick: (id) => { sizes.length = 0; calls.pick(id); return [...sizes]; } };
+}
+
+test("RESOLUTION on a phone resizes TLX once per change, to the same size and scale (#15259)", () => {
+  const p = tlxRes({ mobile: true, resMode: "auto" });
+  assert.deepEqual(p.boot, ["1278x590x0.75"], "AUTO's boot");
+  assert.deepEqual(p.pick("max"), ["2556x1179x1"], "AUTO -> MAX");
+  assert.deepEqual(p.pick("auto"), ["1278x590x0.75"], "MAX -> AUTO");
+  assert.deepEqual([p.pick("max"), p.pick("low"), p.pick("high")], [["2556x1179x1"], ["1278x590x0.5"], ["1278x590x1"]]);
+  assert.deepEqual([p.pick("max"), p.pick("high")], [["2556x1179x1"], ["1278x590x1"]], "only the DPR moves");
+  // The boost moves but the cap does not: the crash sentinel's capDpr(1) holds it.
+  const held = tlxRes({ mobile: true, resMode: "auto" });
+  held.gfx.capDpr(1);
+  assert.deepEqual([held.pick("max"), held.pick("auto")], [["852x393x1"], ["852x393x0.75"]], "the scale still lands");
+  // A governor scale under the ceiling is never raised by AUTO.
+  assert.deepEqual(tlxRes({ mobile: true, scale0: 0.6, resMode: "auto" }).boot, []);
+});
+
+test("RESOLUTION on a desktop keeps TLX's two steps: supersampling needs the new present size (#15259)", () => {
+  const d = tlxRes({ mobile: false, resMode: "auto" });
+  assert.deepEqual(d.boot, []);
+  assert.deepEqual(d.pick("max"), ["2556x1179x1", "2556x1179x1.5"]);
+  assert.deepEqual(d.pick("low"), ["1704x786x1.5", "1704x786x0.5"]);
+});
+
+test("RESOLUTION on a TV keeps the DPR and the scale apart (#15259)", () => {
+  const t = tlxRes({ mobile: true, scale0: 0.75, resMode: "max", tv: { w: 960, h: 540, tier: true, render: () => ({ ceil: 0.75 }) } });
+  assert.deepEqual(t.boot, ["2556x1179x0.75", "852x393x0.75", "852x393x1"], "MAX raises the cap, the TV caps it at 1, then the scale");
 });
 
 // Bryce's live export (2026-11-09) stores RESOLUTION HIGH: the #5227 default must not move him.
