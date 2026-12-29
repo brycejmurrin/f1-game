@@ -475,12 +475,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       let _displayCanvas = null;
       let _captureDraw = false, _captureSource = null;
       let _lastPhotoFocus = false;
-      let _blitRT = null;
-      // capturePixels LDR unstride pool (audit #3): one grow-only Uint8ClampedArray
-      // reused across screenshots. The soft blit (tlx-softblit.js) writes ImageData
-      // directly and does not use this pool. capturePixels clones the view so a
-      // held screenshot cannot be overwritten by the next read.
-      let _unstridePool = null;
+      let _blitRT = null, _blitIdle = 0, _blitT = 0;   // idle: presents since the last capture request, made at _blitT (ms)
       // awaitSoftPresent(ms, "frame") on a headed canvas (GLX's M15 contract): no
       // preserveDrawingBuffer, so SAVE SCREENSHOT must read in the task that
       // presented. Woken from inside present(); "stale" when none came (paused).
@@ -4823,7 +4818,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
 
       function _captureRT() {
         // A garage frame bypasses post even when the race chain is allocated.
-        if (_captureSource === "blit") return _blitRT;
+        if (_captureSource === "blit") { _blitAsked(); return _blitRT; }
         if (_captureSource !== "post") return null;
         // captureTarget includes direct-to-canvas FXAA. Older chains expose
         // their last offscreen target, including the ?viz= destination.
@@ -4832,7 +4827,17 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         if (post && typeof post.ldrTarget === "function") return post.ldrTarget();
         return _blitRT;
       }
+      function _blitAsked() { _blitIdle = 0; _blitT = performance.now(); }
+      // Once a present: a saved photo must not pin its full-size target (#15222). Same rule as tlx-post.js capShed
+      // (SHED_FRAMES, CAP_HOLD_MS), so a pending read keeps its target. A soft GPU keeps it too (see releaseMirror).
+      function _shedCaptures() {
+        if (softGpu()) return;
+        if (_captureSource !== "post") post?.shedCaptures?.();   // a direct frame: post.present() did not run its own check
+        if (!_blitRT || ++_blitIdle < 8 || performance.now() - _blitT < 30000) return;
+        TLXUtil.safeDispose(_blitRT); _blitRT = null;
+      }
       function _ensureBlitRT(w, h) {
+        _blitAsked();
         if (!_blitRT) {
           _blitRT = new THREE.RenderTarget(w, h, {
             type: THREE.UnsignedByteType, depthBuffer: true,
@@ -4844,21 +4849,15 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         }
         return _blitRT;
       }
-      // three pads copyTextureToBuffer rows to 256 bytes (WebGPU rule).
-      function _ensureUnstridePool(need) {
-        if (!_unstridePool || _unstridePool.length < need) {
-          _unstridePool = new Uint8ClampedArray(need);
-        }
-        return _unstridePool.length === need ? _unstridePool : _unstridePool.subarray(0, need);
-      }
+      // three pads copyTextureToBuffer rows to 256 bytes (WebGPU rule). A new array per read: the caller keeps it.
       function _unstrideRgba(src, w, h) {
         const bpr = 256 * Math.ceil((w * 4) / 256);
         const need = w * h * 4;
-        const data = _ensureUnstridePool(need);
+        const data = new Uint8ClampedArray(need);
         const row = w * 4;
         if (!src || src.length < (h - 1) * bpr + row) {
-          // tight pack (WebGL copy); a short source zero-fills, never the reused pool's last frame (#10214)
-          if (src && src.length >= need) data.set(src.subarray(0, need)); else data.fill(0);
+          // tight pack (WebGL copy); a short source stays zero (#10214)
+          if (src && src.length >= need) data.set(src.subarray(0, need));
         } else if (bpr === row) { data.set(src.subarray(0, need)); /* unpadded rows: one copy */ } else {
           for (let y = 0; y < h; y++) {
             data.set(src.subarray(y * bpr, y * bpr + row), y * row);
@@ -4873,9 +4872,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const w = readW || (rt && rt.width) || W;
         const h = readH || (rt && rt.height) || H;
         return renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h).then(function (src) {
-          // Snapshot before yielding. Another completed read can reuse the pool
-          // before capturePixels runs its next promise callback.
-          return { w, h, data: new Uint8ClampedArray(_unstrideRgba(src, w, h)) };
+          return { w, h, data: _unstrideRgba(src, w, h) };
         });
       }
       // Soft-blit readback and the #game-soft overlay live in tlx-softblit.js.
@@ -6433,6 +6430,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             catch (e) { if (nullMirrorSkip(e)) painted = true; else { persistFail(e); refuseTab(); } }   // refuseTab: a real refusal only
           }
           _presentN++;
+          _shedCaptures();
           _presentMs += (_presentAcc - _presentMs) * 0.1; _presentAcc = 0;
           if (painted && _frameWaiters.length) SoftWaiters.drainFrame(_frameWaiters);
           // AUTO SELF-HEAL: a WebGPU device that rejects work early is a
