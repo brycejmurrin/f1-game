@@ -4,6 +4,7 @@
 //   turn apex (def.turns). Prefers WebGPU, falls back to three then webgl2 and prints which ran. Writes a labelled
 //   contact sheet PNG + luminance.json (mean L, mean RGB, saturation per cell) under artifacts/ (never commit).
 //   node tools/shot/wx-grid.mjs monza
+//   node tools/shot/wx-grid.mjs --tracks spa,monza,suzuka --jobs 3 --turns 1,5
 //   node tools/shot/wx-grid.mjs --track monaco [--turn 1 | --frac 0.12] [--out DIR] [--backend auto|webgpu|three|webgl2]
 //   [--seed 42] [--eye 4.25] [--fov 60] [--viewport 720x405] [--plan]
 // @skill playwright-probe
@@ -27,7 +28,7 @@ import { loadavg } from "node:os";
 import sharp from "sharp";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
-import { installProbeInit, gotoGame, mutateCaptureScene, screenshotPresentedCanvas, chromiumArgsForBackend } from "./probe-page.mjs";
+import { installProbeInit, gotoGame, awaitCaptureReady, mutateCaptureScene, screenshotPresentedCanvas, chromiumArgsForBackend } from "./probe-page.mjs";
 import { applyCaptureProfile } from "./capture-options.mjs";
 import { pixelEvidence } from "./capture-contract.mjs";
 import {
@@ -43,12 +44,14 @@ const argv = process.argv.slice(2);
 exitIfHelp(argv, `wx-grid — 6 weathers × 4 times contact sheet + luminance.json
 
   node tools/shot/wx-grid.mjs monza
+  node tools/shot/wx-grid.mjs --tracks spa,monza,suzuka --jobs 3 --turns 1,5
   node tools/shot/wx-grid.mjs spa --turns 1,5 [--angles 0,30]
   node tools/shot/wx-grid.mjs --track monaco [--turn 1 | --frac 0.12]
     [--out artifacts/wx-grid/<track>-T<n>] [--backend auto|webgpu|three|webgl2]
     [--seed 42] [--eye 4.25] [--fov 60] [--viewport 720x405] [--port 0]
     [--prefer-dark] [--plan] [--repack]
 
+Batch mode uses a single browser, WebGL2 by default and 1–3 independent pages.
 Each turn × angle captures 24 shots. Angles are degrees relative to the road
 (positive right, negative left, e.g. --angles=-30,0,30). Defaults to Turn 1. Open index.html for the gallery. ZIP requires the zip command.
 --repack verifies and packages an existing grid without launching Chromium.
@@ -58,7 +61,7 @@ Defaults: seed ${DEFAULT_SEED}, eye ${DEFAULT_EYE_H} m, FOV ${DEFAULT_FOV}°, ba
 
 const die = (msg) => { console.error("wx-grid: " + msg); process.exit(2); };
 const options = {};
-for (const name of ["track", "turn", "turns", "angles", "frac", "out", "backend", "seed", "eye", "fov", "viewport", "port"]) options[name] = { type: "string" };
+for (const name of ["track", "tracks", "jobs", "turn", "turns", "angles", "frac", "out", "backend", "seed", "eye", "fov", "viewport", "port"]) options[name] = { type: "string" };
 for (const name of ["plan", "prefer-dark", "repack"]) options[name] = { type: "boolean" };
 // parseArgs treats a negative first yaw as a new option unless joined with "=".
 const angleIndex = argv.indexOf("--angles");
@@ -71,13 +74,20 @@ const { values, positionals } = parsed;
 const arg = (name, def) => values[name] ?? def;
 const has = (name) => !!values[name];
 if (positionals.length > 1 || (positionals.length && has("track"))) die("provide exactly one circuit");
-const TRACK = (values.track ?? positionals[0] ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+const batch = has("tracks");
+if (batch && (positionals.length || has("track") || has("repack"))) die("--tracks requires a list without --track or --repack");
+if (!batch && has("jobs")) die("--jobs requires --tracks");
+const jobs = Number(arg("jobs", batch ? "2" : "1"));
+if (!Number.isInteger(jobs) || jobs < 1 || jobs > 3) die("--jobs must be 1..3");
+const tracks = (batch ? values.tracks.split(",") : [values.track ?? positionals[0] ?? ""])
+  .map(id => id.trim().toLowerCase().replace(/[ -]+/g, "_"));
+if (new Set(tracks).size !== tracks.length) die("duplicate track");
 const FRAC_RAW = arg("frac", null);
 if ("turn" in values && "turns" in values) die("choose either --turn or --turns");
 const TURN_RAW = arg("turns", arg("turn", FRAC_RAW == null ? "1" : null));
 const OUT = arg("out", null);
 if (OUT === "") die("--out requires a directory");
-const BACKEND_REQ = arg("backend", "auto");
+const BACKEND_REQ = arg("backend", batch ? "webgl2" : "auto");
 const SEED = Number(arg("seed", String(DEFAULT_SEED)));
 const EYE_H = Number(arg("eye", String(DEFAULT_EYE_H)));
 const FOV = Number(arg("fov", String(DEFAULT_FOV)));
@@ -87,8 +97,11 @@ const PLAN = has("plan");
 const PREFER_DARK = has("prefer-dark");
 const BACKENDS_AUTO = ["webgpu", "three", "webgl2"];
 
-if (!TRACK) die("--track <id> required");
-if (!CIRCUITS.includes(TRACK)) die(`unknown track "${TRACK}" — ${CIRCUITS.join(", ")}`);
+if (batch && BACKEND_REQ === "auto") die("select one renderer for the whole batch");
+for (const track of tracks) {
+  if (!track) die("--track <id> required");
+  if (!CIRCUITS.includes(track)) die(`unknown track "${track}" — ${CIRCUITS.join(", ")}`);
+}
 if (TURN_RAW != null && FRAC_RAW != null) die("choose either --turn or --frac");
 
 if (FRAC_RAW != null && (!FRAC_RAW.trim() || !(+FRAC_RAW >= 0 && +FRAC_RAW <= 1))) die("--frac must be 0..1");
@@ -103,40 +116,47 @@ if (BACKEND_REQ !== "auto" && !BACKENDS_AUTO.includes(BACKEND_REQ)) {
   die(`--backend must be auto|${BACKENDS_AUTO.join("|")} (got ${BACKEND_REQ})`);
 }
 
-let views;
-try {
-  views = gridViews(TURN_RAW, FRAC_RAW, arg("angles", "0"));
-  // Use the circuit's own turn list for --plan too, before committing to a long run.
-  if (FRAC_RAW == null && !has("repack")) {
-    const filename = path.join(ROOT, "js/circuits", TRACK + ".js");
-    const window = {};
-    vm.runInNewContext(fs.readFileSync(filename, "utf8"), { window }, { filename, timeout: 1000 });
-    const turns = window.TrackDefs.find(d => d.id === TRACK)?.turns;
-    for (const view of views) view.frac = turnFrac(turns, view.turn);
+function prepare(TRACK) {
+  let views;
+  try {
+    views = gridViews(TURN_RAW, FRAC_RAW, arg("angles", "0"));
+    // Use the circuit's own turn list for --plan too, before committing to a long run.
+    if (FRAC_RAW == null && !has("repack")) {
+      const filename = path.join(ROOT, "js/circuits", TRACK + ".js");
+      const window = {};
+      vm.runInNewContext(fs.readFileSync(filename, "utf8"), { window }, { filename, timeout: 1000 });
+      const turns = window.TrackDefs.find(d => d.id === TRACK)?.turns;
+      for (const view of views) view.frac = turnFrac(turns, view.turn);
+    }
   }
+  catch (err) { die(err.message); }
+  const multi = views.length > 1;
+  const total = views.length * CELL_COUNT;
+  const viewNames = views.map(v => v.id).join("_");
+  const suffix = viewNames.length <= 180 ? viewNames : views.length + "-views-" + createHash("sha256").update(viewNames).digest("hex").slice(0, 12);
+  const outDir = OUT && batch ? path.resolve(ROOT, OUT, TRACK)
+    : path.resolve(ROOT, OUT || path.join("artifacts", "wx-grid", TRACK + "-" + suffix));
+  const relOut = path.relative(ROOT, outDir);
+  try { assertOutputDir(outDir, ROOT); } catch (err) { die(err.message); }
+  return { TRACK, views, multi, total, relOut, outDir };
 }
-catch (err) { die(err.message); }
-const multi = views.length > 1;
-const total = views.length * CELL_COUNT;
-const viewNames = views.map(v => v.id).join("_");
-const suffix = viewNames.length <= 180 ? viewNames : views.length + "-views-" + createHash("sha256").update(viewNames).digest("hex").slice(0, 12);
-const outDir = path.resolve(ROOT, OUT || path.join("artifacts", "wx-grid", TRACK + "-" + suffix));
-const relOut = path.relative(ROOT, outDir);
-try { assertOutputDir(outDir, ROOT); } catch (err) { die(err.message); }
 
+const plans = tracks.map(prepare);
 const cells = cellLayout();
 if (cells.length !== CELL_COUNT) die(`internal: expected ${CELL_COUNT} cells, got ${cells.length}`);
 
 if (PLAN) {
-  console.log(JSON.stringify({
+  const grids = plans.map(({ TRACK, views, total, relOut }) => ({
     track: TRACK, turn: TURN_RAW, frac: FRAC_RAW, seed: SEED, eye: EYE_H, fov: FOV,
     viewport: { width: VW, height: VH }, backend: BACKEND_REQ, out: relOut,
     views, cells: total, tods: TODS, weathers: WEATHERS,
-  }, null, 2));
+  }));
+  console.log(JSON.stringify(batch ? { jobs: Math.min(jobs, grids.length), grids } : grids[0], null, 2));
   process.exit(0);
 }
 
 if (has("repack")) {
+  const { TRACK, views, multi, outDir, relOut } = plans[0];
   try {
     const reports = views.map(view => {
       const dir = multi ? path.join(outDir, view.id) : outDir;
@@ -150,18 +170,19 @@ if (has("repack")) {
         throw Error("camera position differs from report");
       return report;
     });
-    await packageViews(reports, outDir);
+    await packageViews(reports, outDir, plans[0]);
   } catch (err) { die(err.message); }
   console.log("gallery " + path.join(relOut, "index.html"));
   process.exit(0);
 }
 
+const total = plans.reduce((sum, plan) => sum + plan.total, 0);
 const avg = loadavg()[0];
 if (avg >= 3) die(`loadavg ${avg.toFixed(2)} ≥ 3 — refuse a ${total}-cell browser run (AGENTS.md rule 5)`);
 
 // Only use canonical filenames. A previous capture, unrelated files and partial
 // attempts in the same directory must never end up in the downloadable archive.
-async function verifyGrid(report, dir, seen) {
+async function verifyGrid(report, dir, seen, TRACK) {
   const files = [];
   for (const { key, tod, weather } of cells) {
     const file = key + ".png", row = report.cells[key];
@@ -186,7 +207,7 @@ async function verifyGrid(report, dir, seen) {
   return [...files, sheet, "luminance.json"];
 }
 
-async function packageViews(reports, dir) {
+async function packageViews(reports, dir, { TRACK, views, multi }) {
   const seen = new Map(), files = [];
   for (const [i, report] of reports.entries()) {
     const prefix = multi ? views[i].id + "/" : "";
@@ -194,7 +215,7 @@ async function packageViews(reports, dir) {
     if (["seed", "eye", "fov", "backend", "renderScale", "tier"].some(field => report[field] !== first[field]) ||
         report.viewport.width !== first.viewport.width || report.viewport.height !== first.viewport.height)
       throw Error("Inconsistent capture settings for " + views[i].id);
-    const names = await verifyGrid(report, path.join(dir, prefix), seen);
+    const names = await verifyGrid(report, path.join(dir, prefix), seen, TRACK);
     for (const name of names) files.push(prefix + name);
   }
   const archive = TRACK + "-wx-grid.zip";
@@ -250,21 +271,30 @@ async function composeSheet(cellBufs, meta) {
   return base.composite(composites).png().toBuffer();
 }
 
-async function bootBackend(backend) {
+async function openBrowser(backend) {
   const srv = await startStaticServer(ROOT, { port: PORT });
   const browser = await launchChromium({
     args: chromiumArgsForBackend(backend),
     ...(process.env.APEX_CHROMIUM ? { executablePath: process.env.APEX_CHROMIUM } : {}),
   });
-  const page = await browser.newPage({ viewport: { width: VW, height: VH } });
-  page.on("pageerror", (e) => console.error("PAGEERROR", String(e).slice(0, 160)));
-  await installProbeInit(page, { backend });
-  await gotoGame(page, srv.url, 180000);
-  await page.addStyleTag({ content: "#btn-cam,#announce{display:none!important}" });
-  return { srv, browser, page, backend };
+  return { srv, browser };
 }
 
-async function startSolo(page) {
+async function bootBackend(backend, { srv, browser }) {
+  const page = await browser.newPage({ viewport: { width: VW, height: VH } });
+  try {
+    page.on("pageerror", (e) => console.error("PAGEERROR", String(e).slice(0, 160)));
+    await installProbeInit(page, { backend });
+    await gotoGame(page, srv.url, 180000);
+    await page.addStyleTag({ content: "#btn-cam,#announce{display:none!important}" });
+    return page;
+  } catch (error) {
+    await page.context().close();
+    throw error;
+  }
+}
+
+async function startSolo(page, TRACK) {
   await page.evaluate(async ([id, seed]) => {
     const a = window.__apex;
     a.seed(seed);
@@ -283,6 +313,8 @@ async function startSolo(page) {
 async function settleCell(page, tod, weather, view, prevTod) {
   const state = await page.evaluate(async ([t, w, f, eye, target, fov, prev]) => {
     const a = window.__apex;
+    // The previous shot paused rendering after its fresh present.
+    a.headless(false);
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const dark = (x) => x !== "day";
     const rebuilt = prev == null || dark(prev) !== dark(t);
@@ -299,6 +331,8 @@ async function settleCell(page, tod, weather, view, prevTod) {
         if (ls && ls.builtNight != null) break;
       }
     }
+    // Hold off rendering until the camera and road agree.
+    a.headless(true);
     a.park(f);
     a.freeze(true);
     if (a.hud) a.hud(false);
@@ -320,15 +354,15 @@ async function settleCell(page, tod, weather, view, prevTod) {
   }, [tod, weather, view.frac, view.eye, view.target, FOV, prevTod]);
   // Mark freshness after the snap so the screenshot waits for the corrected frame.
   verifyRoadWetness(weather, await mutateCaptureScene(page, snapGridRoad));
+  await page.evaluate(() => window.__apex.headless(false));
   return state;
 }
 
-async function shootAll(backend, destination) {
-  let handle;
+async function shootAll(backend, destination, { TRACK, views, multi, total }, shared) {
+  let page;
   try {
-    handle = await bootBackend(backend);
-    const { page } = handle;
-    await startSolo(page);
+    page = await bootBackend(backend, shared ?? await openBrowser(backend));
+    await startSolo(page, TRACK);
     // A long survey can otherwise shrink the software canvas and shed lighting effects mid-grid.
     const profile = await applyCaptureProfile(page, { profile: "comparison" });
     // Resolve road-relative poses once. World rebuilds must reuse the same coordinates.
@@ -354,8 +388,11 @@ async function shootAll(backend, destination) {
         throw Error("Condition mismatch for " + cell.key + ": " + JSON.stringify(settled));
       if (completed && settled.backend && settled.backend !== actualBackend) throw Error("Renderer changed during capture");
       if (settled.backend) actualBackend = settled.backend;
+      // Pause in the same task as the fresh present, including on the soft
+      // canvas path. Keep the page idle through encoding, readback and checks.
+      await awaitCaptureReady(page, { timeoutMs: 90000, pauseRender: true });
       const shot = await screenshotPresentedCanvas(page, {
-        awaitMs: 60000,
+        skipAwait: true,
         pauseRender: true,
       });
       const wetness = verifyRoadWetness(cell.weather, await page.evaluate(() => window.__apex.lightState().wetness));
@@ -386,20 +423,21 @@ async function shootAll(backend, destination) {
         file: `${cell.key}.png`,
         evidence: pix.classification,
       };
-      console.log(`  [${completed}/${total}] ${run.view.id} ${cell.key.padEnd(14)} L=${stats.meanL.toFixed(1).padStart(6)} ` +
+      console.log(`${batch ? TRACK : ""}  [${completed}/${total}] ${run.view.id} ${cell.key.padEnd(14)} L=${stats.meanL.toFixed(1).padStart(6)} ` +
         `road=${wetness} sat=${stats.saturation.toFixed(3)} ${pix.classification}`);
       prevTod = cell.tod;
     }
 
     const reports = [];
-    for (const run of runs) reports.push(await writeReport(run, backend, actualBackend, profile));
+    for (const run of runs) reports.push(await writeReport(run, backend, actualBackend, profile, TRACK));
     return reports;
   } finally {
-    await shutdown();
+    if (shared) await page?.context().close();
+    else await shutdown();
   }
 }
 
-async function writeReport({ view: placed, dir: destination, stats: cellStats, camera }, backend, actualBackend, profile) {
+async function writeReport({ view: placed, dir: destination, stats: cellStats, camera }, backend, actualBackend, profile, TRACK) {
   const ratios = lightingRatios(cellStats);
   const cellBufs = Object.fromEntries(cells.map(c => [c.key, fs.readFileSync(path.join(destination, c.key + ".png"))]));
   const sheetBuf = await composeSheet(cellBufs, { track: TRACK + " " + placed.id });
@@ -452,38 +490,60 @@ process.on("exit", () => {
   try { if (JSON.parse(fs.readFileSync(lock, "utf8")).token === owner.token) fs.unlinkSync(lock); }
   catch { /* already gone */ }
 });
-fs.mkdirSync(outDir, { recursive: true });
+async function capture(plan, shared) {
+  const { TRACK, views, multi, total, outDir, relOut } = plan;
+  fs.mkdirSync(outDir, { recursive: true });
 
-// Capture in isolation so a failed retry cannot mix new frames into a prior grid.
-const staging = fs.mkdtempSync(path.join(outDir, ".capture-"));
-console.log("capture in progress " + path.relative(ROOT, staging));
-const tryList = BACKEND_REQ === "auto" ? BACKENDS_AUTO : [BACKEND_REQ];
-let lastErr = null, captured;
-for (const be of tryList) {
-  try {
-    captured = await shootAll(be, staging);
-    lastErr = null;
-    break;
-  } catch (e) {
-    lastErr = e;
-    const msg = e && e.message ? e.message : String(e);
-    console.warn(`wx-grid: backend ${be} failed: ${msg}`);
-    if (BACKEND_REQ !== "auto" && !e?.fallback) break;
-    console.warn(`wx-grid: falling back…`);
+  // Capture in isolation so a failed retry cannot mix new frames into a prior grid.
+  const staging = fs.mkdtempSync(path.join(outDir, ".capture-"));
+  console.log("capture in progress " + path.relative(ROOT, staging));
+  const tryList = BACKEND_REQ === "auto" ? BACKENDS_AUTO : [BACKEND_REQ];
+  let lastErr = null, captured;
+  for (const be of tryList) {
+    try {
+      captured = await shootAll(be, staging, plan, shared);
+      lastErr = null;
+      break;
+    } catch (e) {
+      lastErr = e;
+      const msg = e && e.message ? e.message : String(e);
+      console.warn(`wx-grid: backend ${be} failed: ${msg}`);
+      if (BACKEND_REQ !== "auto" && !e?.fallback) break;
+      console.warn(`wx-grid: falling back…`);
+    }
   }
+  if (lastErr) throw lastErr;
+  const files = await packageViews(captured, staging, plan);
+  if (multi) for (const { id } of views) {
+    const dir = path.join(outDir, id);
+    assertOutputDir(dir, ROOT);
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  for (const file of files) fs.renameSync(path.join(staging, file), path.join(outDir, file));
+  if (multi) for (const { id } of views) fs.rmdirSync(path.join(staging, id));
+  fs.rmdirSync(staging);
+  console.log("gallery " + path.join(relOut, "index.html"));
+  console.log(`= run passed (${total} cells, backend ${captured[0].backend})`);
 }
-if (lastErr) {
-  console.error("wx-grid: " + (lastErr.stack || lastErr));
-  process.exit(1);
+
+// One admission and one browser per batch. Each page has its own context,
+// camera and staging directory. A failed track does not discard its siblings.
+try {
+  const shared = batch ? await openBrowser(BACKEND_REQ) : null;
+  const queue = [...plans];
+  async function worker() {
+    while (queue.length && (!shared || shared.browser.isConnected())) {
+      const plan = queue.shift();
+      try {
+        await capture(plan, shared);
+      } catch (err) {
+        console.error("wx-grid: " + plan.TRACK + ": " + (err.stack || err));
+        process.exitCode = 1;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, worker));
+  if (queue.length) throw Error("Browser closed with pending tracks: " + queue.map(p => p.TRACK).join(", "));
+} finally {
+  if (batch) await shutdown();
 }
-const files = await packageViews(captured, staging);
-if (multi) for (const { id } of views) {
-  const dir = path.join(outDir, id);
-  assertOutputDir(dir, ROOT);
-  fs.mkdirSync(dir, { recursive: true });
-}
-for (const file of files) fs.renameSync(path.join(staging, file), path.join(outDir, file));
-if (multi) for (const { id } of views) fs.rmdirSync(path.join(staging, id));
-fs.rmdirSync(staging);
-console.log("gallery " + path.join(relOut, "index.html"));
-console.log(`= run passed (${total} cells, backend ${captured[0].backend})`);

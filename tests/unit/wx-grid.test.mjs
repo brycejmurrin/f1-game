@@ -278,3 +278,28 @@ test("weather flags use every matching view, keep times separate and exclude the
   assert.deepEqual(weatherMatches([wet, sample("day", "storm", 10, 46)]), []);
   assert.throws(() => weatherMatches([wet, { ...rain, views: [[5]] }]), /view count/);
 });
+
+test("parallel grids keep each track's output, turns and camera plan independent", () => {
+  const result = plan("--tracks", "Spa,Monza,Suzuka", "--jobs", "3", "--turns", "1,5", "--out", "artifacts/grid");
+  assert.equal(result.status, 0, result.stderr);
+  const { jobs, grids } = JSON.parse(result.stdout);
+  assert.equal(jobs, 3);
+  assert.deepEqual(grids.map(g => g.track), ["spa", "monza", "suzuka"]);
+  for (const g of grids) {
+    assert.equal(g.out, path.join("artifacts", "grid", g.track));
+    assert.equal(g.cells, 48);
+    assert.equal(g.backend, "webgl2");
+    assert.deepEqual(g.views.map(v => v.turn), [1, 5]);
+  }
+  assert.notEqual(grids[0].views[0].frac, grids[1].views[0].frac);
+});
+
+test("batch collisions and invalid worker counts fail before any browser starts", () => {
+  for (const args of [["--tracks", "spa,SPA"], ["--tracks", "spa,monza", "--jobs", "4"],
+    ["--tracks", "spa,monza", "--jobs", "0"], ["--tracks", "spa,monza", "--repack"],
+    ["--tracks", "spa,monza", "--track", "spa"], ["--tracks", "spa,bogus"]]) {
+    const result = plan(...args);
+    assert.equal(result.status, 2, result.stderr);
+    assert.equal(result.stdout, "");
+  }
+});

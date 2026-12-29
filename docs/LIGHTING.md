@@ -266,7 +266,17 @@ within the active budget described above and uploads the light uniforms. When th
 ## Capture every time and weather combination
 
 Run `node tools/shot/wx-grid.mjs monza` from the repository root with Chromium installed.
-Replace `monza` with a circuit ID. The default camera is 4.25 m above Turn 1 with a 60° field
+Replace `monza` with a circuit ID.
+
+To capture several circuits concurrently, run
+`node tools/shot/wx-grid.mjs --tracks spa,monza,suzuka --turns 1,5 --jobs 3 --out artifacts/lighting`.
+The batch shares one browser. Each circuit uses an isolated page and its own output
+directory under the chosen root. The default is two workers with WebGL2. Choose
+one to three workers and a single renderer. Use `--plan` to check the camera
+positions and output directories first. Repack one circuit at a time. Rendering
+pauses after a fresh frame while the tool reads and checks the image.
+
+The default camera is 4.25 m above Turn 1 with a 60° field
 of view. A solo session, fixed camera, full race fog and seed 42 keep the shots comparable.
 Dawn, day, dusk and night each get dry, wet, rain, storm, overcast and fog shots.
 Storm shares the rain save slot and adds its own weather effects. Each circuit
