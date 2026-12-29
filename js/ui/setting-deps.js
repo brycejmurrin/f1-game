@@ -78,7 +78,7 @@ const SettingDeps = (function () {
     // Radio voices play through the master bus (radio-voice.js).
     { key: "sound-radio", ids: ["as-spot", "as-focus", "as-rpack", "as-rpreset"], parent: "soundbtn", reason: "SOUND is muted" },
     // Desktop hides STEER; grey tilt/touch sliders with a reason that does not name it.
-    // A paired phone's tilt steers any host, so it lifts the tilt rows (#15421).
+    // Paired phone tilt lifts tilt rows (#15421).
     { key: "steer-tilt-desktop", ids: ["pm-tiltsimple", "pm-smooth", "pm-tiltcurve"],
       when: () => (touchDriving() === false && !phoneTilt() ? false : null), reason: "Phone or tablet only" },
     { key: "steer-tilt", ids: ["pm-tiltsimple", "pm-smooth", "pm-tiltcurve"],
