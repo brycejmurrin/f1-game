@@ -226,3 +226,104 @@ test("#13993: clear() drops a latched shift point and live timers so a paused fr
   VisualShiftCues.tick(1001);
   assert.equal(edge("top").dataset.cue, "shift");
 });
+
+// #15258: the real Input + InputHaptics under the cues, counting navigator.getGamepads().
+function bootRealInput() {
+  const listeners = {};
+  const clock = { t: 0 };
+  const count = { reads: 0 };
+  const data = {};
+  const live = { pads: [] };
+  const el = () => {
+    const cls = new Set();
+    const n = {
+      addEventListener() {}, removeEventListener() {}, style: {}, dataset: {}, children: [], hidden: false,
+      classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), contains: (c) => cls.has(c) },
+      setAttribute() {}, getAttribute: () => null, removeAttribute() {}, appendChild(c) { n.children.push(c); return c; },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }),
+      setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false,
+    };
+    return n;
+  };
+  const on = (t, f) => { (listeners[t] ||= []).push(f); };
+  const fire = (t, e) => (listeners[t] || []).forEach((f) => f(e || {}));
+  const sb = {
+    Math, Object, Array, Number, isFinite, JSON, Map, Set, Date, String, RegExp, Promise,
+    performance: { now: () => clock.t },
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    addEventListener: on, removeEventListener() {}, dispatchEvent: (e) => { fire(e.type, e); return true; },
+    setTimeout: () => 0, clearTimeout() {}, screen: {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    navigator: { getGamepads() { count.reads++; return live.pads.slice(); } },
+    document: {
+      addEventListener: on, removeEventListener() {}, getElementById: el, querySelector: el, querySelectorAll: () => [],
+      createElement: el, hidden: false, visibilityState: "visible", activeElement: null, dispatchEvent: () => true,
+      documentElement: { dataset: {} }, body: { classList: el().classList, appendChild(c) { return c; } },
+    },
+    UiLayers: { navOpen: () => false, anyOpen: () => false, top: () => null },
+    GameStore: { store: { getStored: (k) => data[k], get: (k, d) => (k in data ? data[k] : d), set: (k, v) => { data[k] = v; } } },
+  };
+  sb.Event = class { constructor(type, init) { this.type = type; Object.assign(this, init || {}); } };
+  sb.KeyboardEvent = class extends sb.Event {};
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  for (const f of ["js/core/mat4.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js",
+    "js/input/hold-buttons.js", "js/input/input.js", "js/ui/visual-shift-cues.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const { Input, V } = vm.runInContext("({ Input, V: VisualShiftCues })", ctx);
+  Input.init(el());
+  const pad = { connected: true, index: 0, mapping: "standard", id: "Xbox Wireless Controller", axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+    vibrationActuator: { effects: ["dual-rumble"], playEffect: () => Promise.resolve("complete") } };
+  /** One 60 Hz frame per step: the poll, then the HUD's cue tick. */
+  const frames = (n, cues = true) => {
+    count.reads = 0;
+    for (let i = 0; i < n; i++) {
+      clock.t += 1000 / 60;
+      Input.poll();
+      if (cues) V.tick(clock.t);
+    }
+    return count.reads;
+  };
+  return { Input, V, fire, pad, live, frames };
+}
+
+test("#15258: with no pad the cues add no getGamepads() read to the slow poll", () => {
+  const { V, frames } = bootRealInput();
+  frames(60);   // past the 250 ms fast window
+  assert.equal(V.enabled(), true, "no haptics: the cues are on");
+  const pollOnly = frames(600, false);
+  const withCues = frames(600);
+  assert.ok(pollOnly >= 9 && pollOnly <= 11, `the poll alone reads about once a second (${pollOnly} in 10 s)`);
+  assert.ok(withCues <= 11, `600 HUD frames cost only the slow poll (${withCues} reads)`);
+});
+
+test("#15258: a pad, a paired phone or the setting still switches the cues at once", () => {
+  const { Input, V, fire, pad, live, frames } = bootRealInput();
+  frames(120);
+  assert.equal(V.enabled(), true);
+  live.pads = [pad];
+  fire("gamepadconnected", { gamepad: pad });
+  assert.equal(V.enabled(), false, "a rumble pad connects: cues off with no poll between");
+  frames(5);
+  assert.equal(V.enabled(), false);
+  live.pads = [];
+  fire("gamepaddisconnected", { gamepad: pad });
+  assert.equal(V.enabled(), true, "the pad leaves: cues on");
+  frames(120);
+  Input.setRemoteHaptics(() => {});
+  assert.equal(V.enabled(), false, "a paired phone that buzzes");
+  Input.setRemoteHaptics(null);
+  assert.equal(V.enabled(), true);
+  V.setEnabled(false);
+  assert.equal(V.enabled(), false, "the setting wins");
+  V.setEnabled(true);
+  assert.equal(V.enabled(), true);
+});
+
+test("#15258: a pad the slow poll finds without a connect event switches the cues too", () => {
+  const { V, pad, live, frames } = bootRealInput();
+  frames(120);
+  assert.equal(V.enabled(), true);
+  live.pads = [pad];
+  frames(70);   // one slow probe (~1 s)
+  assert.equal(V.enabled(), false);
+});
