@@ -1685,7 +1685,10 @@ const LANDMARK_PIN = {
   monaco: {"lm":"c701561676065700","base":"b3740991fffe1ea8","bounds":"f8f8fe58725939aa","corners":"724e744544b67c67","anchors":"b3577f9272e8f0d8","fallback":"e2fa1b64b3bfa086","plans":"2f85e653a9a594b6","select":"9381a1e2d9b08f2b"},
   // #9719: Resited banks move two grandstand bases and one wide2 candidate's
   // visibility score. Landmark order and selected framing stay the same.
-  bahrain: {"lm":"7f9fa96c7eceb49a","base":"3173d36f5e11a43a","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"3e50c6b068e99e52","select":"9381a1e2d9b08f2b"},
+  // 2026-12-29 (#15315, #15311, PR #15336): plans re-pinned. The generic pit-straight stand is gone (ownPitStraight)
+  // and the two main tribunas have a stepped seat rake, so the auto-aim of `wide` (up 0.3 m) and `wide2` (down
+  // about 21 m, ground 60 -> 67 % of the frame) moves. No camera moves; every other digest is unchanged.
+  bahrain: {"lm":"7f9fa96c7eceb49a","base":"3173d36f5e11a43a","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"0cfea674ef00ebae","select":"9381a1e2d9b08f2b"},
 };
 for (const id of CIRCUITS) {
   test(`#9278 m1: ${id} landmarks/corners region and planShot are pinned`, async () => {
