@@ -3528,7 +3528,7 @@ var jumpStartPenalty = JumpStartPenalty.create(G, {
 });   // LAZY_RACE_SESSION — recreated in onRaceSessionReady
 titleMenu = TitleMenu.create(G, openDataHub, null,   // returning-player, Daily and Learn (js/ui/title-menu.js); its LEARN drill launches through G.drills()
   show => showTouchControls(show, false, show));   // the race dock previewed under LEARN's thumb trainer
-const onboard = Onboard.create(G),
+const onboard = Onboard.create(G, () => drivingLineApi(track)),
   director = Director.create(G, () => !realRace.isWatch() && !replayBuf.isScrubbing(), lazyBundles.ensureReplayBroadcast, photoState),
   replayBuf = ReplayBuf.create(G, () => !realRace.isWatch(), photoState), // coach + live TV (solo only) + replay ring
   resultsCam = ResultsCam.create(G, () => !realRace.isWatch()); resultsCam.attachReplay(replayBuf);

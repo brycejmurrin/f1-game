@@ -8,6 +8,7 @@
  *
  * Run: node --test tests/unit/onboard.test.mjs   (npm run test:tooling-fast)
  */
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -52,6 +53,7 @@ function load(opts = {}) {
     },
     LazyBundles: { live: () => ({ wantAgentSurface: () => !!opts.harness }) },
     BrakeCue: { debug: () => ({ on: true, urgency: opts.urgency != null ? opts.urgency : 0 }) },
+    ...opts.globals,
   });
   seedLog(ctx);
   vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/onboard.js") });
@@ -68,7 +70,7 @@ function load(opts = {}) {
     recordControls: () => ({ autoThrottle: !!opts.auto }),
     store: { get: (k, d) => (stored.has(k) ? stored.get(k) : d), set: (k, v) => stored.set(k, v) },
   };
-  return { O, G, said, stored, on: O.create(G) };
+  return { O, G, said, stored, on: O.create(G, opts.lineApi) };
 }
 const step = (on, n, dt) => { for (let i = 0; i < (n || 1); i++) on.tick(dt != null ? dt : 1 / 60); };
 
@@ -881,4 +883,109 @@ test("FirstLap #13579: Onboard: the FIRST_LAP bit is no coach mark, and both res
   store.set("onboarded", 16 | 15);
   ob.reset();
   assert.equal(store.get("onboarded", 0), 16, "RESET keeps the first-lap choice");
+});
+
+// #15213: BRAKE CUE ships off, so a default player never met the brake mark. With the cue off it reads the driving
+// line's braking profile 1 s ahead. The profile here is flat at 60, then falls 10 m/s per 20 m from s = 400.
+function cueOff(opts = {}) {
+  const line = opts.line || ((s) => s < 400 ? 60 : Math.max(20, 60 - (s - 400) / 2));
+  const reads = { prepare: 0 };
+  const api = { id: "t" };
+  const l = load({ ...opts, lineApi: () => api, globals: {
+    BrakeCue: { debug: () => ({ on: false, urgency: 0 }) },
+    DrivingLine: { prepare: (a) => { assert.equal(a, api); reads.prepare++; }, speedAt: line, cue: (v, s) => (v > line(s) * 1.1 ? 1 : 0) },
+  } });
+  Object.assign(l.G.player, { speed: 60, s: 0 });
+  return Object.assign(l, { reads });
+}
+
+test("#15213: with the brake cue off the mark still shows once, before the first braking zone", () => {
+  const a = cueOff();
+  step(a.on, 30);
+  assert.deepEqual(a.said, [], "nothing on the straight");
+  a.G.player.s = 360;                                  // 1 s ahead is s 420: the line is braking there
+  step(a.on, 1);
+  assert.equal(a.said.length, 1);
+  assert.equal(a.said[0][0], "BRAKE — S — into the corner");
+  const reads = a.reads.prepare;
+  step(a.on, 60, 1);
+  assert.equal(a.said.length, 1, "once, not once a corner");
+  assert.equal(a.reads.prepare, reads, "the corner is not read again after the mark");
+
+  const again = cueOff({ stored: { onboarded: 1 } });
+  again.G.player.s = 360;
+  step(again.on, 60, 1);
+  assert.deepEqual(again.said, [], "never again, across a reload");
+  assert.equal(again.reads.prepare, 0);
+});
+
+test("#15213: the cue-off brake mark ignores a car the AI drives and a car quicker than the line out of a corner", () => {
+  const ai = cueOff();
+  Object.assign(ai.G.player, { human: false, s: 360 });
+  step(ai.on, 30);
+  assert.deepEqual(ai.said, [], "a run-up the AI drives teaches nobody");
+  const exit = cueOff({ line: (s) => 20 + s / 20 });
+  step(exit.on, 30);
+  assert.deepEqual(exit.said, [], "the line is speeding up: no braking zone");
+});
+
+test("#15213: another mark's gap does not cost the brake mark its zone, but a line on screen or a refusal still does", () => {
+  const a = cueOff({ aeroArmed: true });
+  step(a.on, 1);
+  assert.equal(a.said[0][0], "ACTIVE AERO — Z — you can open it now");
+  a.G.player.s = 360;
+  a.G.announceBusy = true;
+  step(a.on, 1);
+  assert.equal(a.said.length, 1, "never over a line still up");
+  a.G.announceBusy = false;
+  step(a.on, 1);
+  assert.equal(a.said[1]?.[0], "BRAKE — S — into the corner", "inside the 8 s gap");
+
+  const refused = cueOff();
+  let asked = 0;
+  refused.G.announce = () => { asked++; return false; };
+  refused.G.player.s = 360;
+  step(refused.on, 30);
+  assert.equal(asked, 1, "a refused line waits a beat, not a frame");
+  assert.equal(refused.on.state().shown, 0, "and stays armed");
+});
+
+test("#15213: in the real game a fresh profile gets the mark at Monza's first chicane, and the car does not feel it", async () => {
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  // The coach js/game.js itself builds, taken as Onboard is frozen: its lineApi wiring is part of the test.
+  const onSandbox = (_s, ctx) => vm.runInContext(`{ const freeze = Object.freeze; Object.freeze = (o) => {
+    if (o && o.create && o.holdGas) { const make = o.create; o.create = (...a) => (globalThis.__coach = make(...a)); }
+    return freeze(o); }; }`, ctx);
+  async function run(coached) {
+    const g = await createGame({ track: "monza", storage: { drivingHelp: 1 }, onSandbox });
+    try {
+      const { G, apex: A } = g, coach = g.sandbox.__coach;
+      const { BrakeCue, GameAudio, Input } = vm.runInContext("({ BrakeCue, GameAudio, Input })", g.ctx);
+      await g.race("monza");
+      A.headless(true); A.go(); A.reset(0, 0, 0);
+      const said = [], buzz = [], trace = [];
+      Object.defineProperty(G, "announceBusy", { value: false, configurable: true });   // no frames here to clear the banner
+      Object.defineProperty(G, "announce", { value: (m) => { said.push([m, G.player.s]); return true; }, configurable: true });
+      let ticking = false;
+      for (const [o, k] of [[GameAudio, "brakeCue"], [Input, "vibrate"], [Input, "rumble"]]) {
+        const f = o[k]; o[k] = function (...a) { if (ticking) buzz.push(k); return f && f.apply(this, a); };
+        assert.notEqual(o[k], f, `${k} is watched`);
+      }
+      assert.equal(BrakeCue.on(), false, "the cue ships off");
+      for (let i = 0; i < 60 * 20; i++) {
+        const p = G.player;
+        A.act({ steer: Math.max(-1, Math.min(1, 4.2 * (Math.atan2(-p.x, 25) - p.angle))), throttle: true, brake: false }, 1 / 60, 1);
+        if (coached) { ticking = true; coach.tick(1 / 60); ticking = false; }
+        trace.push([p.s, p.x, p.speed, p.angle, p.steerCommand, p.brakeDemand]);
+      }
+      assert.equal(BrakeCue.on(), false, "and stays off");
+      return { trace, buzz, brake: said.filter(([m]) => /^BRAKE/.test(m)) };
+    } finally { g.close(); }
+  }
+  const [a, b] = [await run(true), await run(false)];
+  assert.equal(a.brake.length, 1, "shown once");
+  assert.ok(a.brake[0][1] > 380 && a.brake[0][1] < 540, `before the first chicane, s ${a.brake[0][1]}`);
+  assert.deepEqual(a.buzz, [], "no tone, no vibration");
+  assert.equal(b.brake.length, 0);
+  assert.deepEqual(a.trace, b.trace, "bit-identical car with and without the coach");
 });
