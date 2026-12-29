@@ -563,8 +563,8 @@ const TyreModel = (function () {
   // staircase, not a linear drain: lap 1 runs at a full tank throughout and
   // the mean load over an n-lap race is (n+1)/(2n), not 1/2. LOAD_REF and
   // LOAD_AI_REF were measured on that staircase; smoothing it would move them.
-  // 2026 cars start on ~70 kg, worth ~2.1-2.8 s of lap time across a
-  // race, so this is deliberately a small number that matters only cumulatively.
+  // A DESIGN SHORTCUT, kept by Bryce (#15213): a real 2026 car starts on ~70 kg, worth ~2.1-2.8 s a lap;
+  // here a full tank costs ~0.3-0.7 s a lap at the start (docs/PHYSICS.md, "Fuel is a small effect").
   const FUEL_ACCEL = 0.060;
   const FUEL_VMAX = 0.012;
   // `c.lap` counts LINE CROSSINGS: the start crossing makes it 1 and the
