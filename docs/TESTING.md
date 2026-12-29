@@ -976,7 +976,7 @@ CALLER's `event_name`, so the key is the reliable signal): the renderer step
 diffs against the live commit, and a release whose diff misses the renderer
 skips the job, which does not fail the aggregate. The other jobs a Pages call
 runs are whatever their own `if:` admits; read them in `ci.yml`, not here. `gpu-census.yml` now
-also runs on a nightly cron (`47 5 * * *`; ci.yml's nightly moved to `17 16 * * *` on 2026-11-20),
+also runs on a nightly cron (`47 5 * * *`; ci.yml's nightly moved to `17 12 * * *` on 2026-12-29),
 full check, dispatch defaults restated inline because a scheduled run has empty
 `inputs`; the nightly skips itself when nothing under `js/render`, `js/lighting`,
 `tools/gfx` or `vendor` changed since the last green nightly (unknown → run).
@@ -1107,7 +1107,7 @@ Two always-judged checks give the PR verdict fixed names:
 Heavy jobs use one shared skip expression on deploy pushes and draft PRs (`github.event.pull_request.draft` inside `ci.yml`; `desktop.yml` uses `draft == false`). `ready_for_review` is listed on every `pull_request` trigger so marking ready starts the full tier on the same `head_sha` (draft fast runs may cancel — AGENTS.md rule 8 dedupe).
 | **Ship push** | push to deploy branch | Starts `pages.yml` directly (2026-10-16): no ci.yml run of its own. |
 | **Pages train** | push / dispatch / cron | Full gate since the last byte-verified publication at or before the live SHA (ci.yml called with `concurrency_key`). Selected specs combine the routes from each first-parent change, including changes later reverted. One running + one pending, and the newest push replaces the pending one. |
-| **Nightly** | `ci.yml` schedule `17 16 * * *` (16:17 UTC, since 2026-11-20) | Rotating browser group (`nightly-group.mjs`) instead of smoke-only; renderer / gfx on real GPU; coverage for the specs `select-specs` never picks. `gpu-census.yml` runs on its own cron (`47 5 * * *`, 05:47 UTC) for adapter identity. |
+| **Nightly** | `ci.yml` schedule `17 12 * * *` (12:17 UTC, since 2026-12-29) | Rotating browser group (`nightly-group.mjs`) instead of smoke-only; renderer / gfx on real GPU; coverage for the specs `select-specs` never picks. `gpu-census.yml` runs on its own cron (`47 5 * * *`, 05:47 UTC) for adapter identity. |
 
 Every `pull_request` workflow uses a per-PR concurrency group with
 `cancel-in-progress: true`. Deploy / Pages / import-models / spec-timings do
