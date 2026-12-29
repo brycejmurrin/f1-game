@@ -476,21 +476,20 @@ function parseLazyVersions(html) {
   return lazyV;
 }
 
-// The standalone Telemetry Detective lesson loads these scripts through stable URLs.
+// Standalone lessons (Telemetry Detective, the Aero lab) load these scripts through stable URLs.
 // Reuse the active shell's pinned bytes instead of precaching another copy.
+const LEARN_SCRIPTS = ["js/core/mat4.js", "js/physics/consts.js", "js/data/telemetry-model.js"];
 async function matchLearnScript(url) {
-  if (url.search || !/\/(?:core\/mat4|data\/telemetry-model)\.js$/.test(url.pathname)) return undefined;
-  const mat4 = new URL("js/core/mat4.js", self.location.href);
-  const telemetry = new URL("js/data/telemetry-model.js", self.location.href);
-  if (url.href !== mat4.href && url.href !== telemetry.href) return undefined;
+  if (url.search) return undefined;
+  const path = LEARN_SCRIPTS.find((p) => url.href === new URL(p, self.location.href).href);
+  if (!path) return undefined;
   const shell = await matchPreferCurrent("index.html");
   if (!shell) return undefined;
   const html = await shell.text();
-  const version = url.href === mat4.href
-    // A bundled deploy (#11105) tags js/bundle/shell-<n>.js, not mat4.js: its key is in the lazy map then.
-    ? /<script\b[^>]*\bsrc="js\/core\/mat4\.js\?v=([^"]+)"/.exec(html)?.[1] || parseLazyVersions(html).get("js/core/mat4.js")
-    : parseLazyVersions(html).get("js/data/telemetry-model.js") ||
-      /<meta name="apex-build" content="(\d+)"/.exec(html)?.[1];
+  // A bundled deploy (#11105) tags js/bundle/shell-<n>.js, not the eager file: its key is in the lazy map then,
+  // or, for a file the map does not name, the build (precacheAssetLists seeds consts.js that way).
+  const version = html.split('src="' + path + "?v=")[1]?.split('"')[0] || parseLazyVersions(html).get(path) ||
+    /<meta name="apex-build" content="(\d+)"/.exec(html)?.[1];
   if (!version) return undefined;
   const pinned = new URL(url.href);
   pinned.searchParams.set("v", version);
@@ -1436,7 +1435,12 @@ async function precacheAssetLists() {
   // /@gen-shell:sw-lazy-agent
   // A bundled deploy (#11105) tags js/bundle/shell-<n>.js; the eager files the track worker still imports by path
   // are keyed in the lazy map, so seed them like the lazy optionals (a no-op for a path already listed).
-  if (/\bsrc="js\/bundle\//.test(html)) for (const k of lazyV.keys()) if (!LAZY_AGENT.includes(k)) optional.add(k);
+  const shellBuild = (/<meta name="apex-build" content="(\d+)"/.exec(html) || [])[1];
+  if (/\bsrc="js\/bundle\//.test(html)) {
+    for (const k of lazyV.keys()) if (!LAZY_AGENT.includes(k)) optional.add(k);
+    // The Aero lab asks for consts.js by path, and the map does not name it: seed the key matchLearnScript reads (#15227).
+    if (!lazyV.has("js/physics/consts.js") && shellBuild) optional.add("js/physics/consts.js?v=" + shellBuild);
+  }
   for (const u of [...essential]) {
     if (LAZY_AGENT.some((p) => u.includes(p))) essential.delete(u);
   }
@@ -1446,7 +1450,7 @@ async function precacheAssetLists() {
   // APEX HD content (#7919 C0) is never precached: a phone must not download it, and a desktop asks for it only
   // through GfxQuality.hdUrl() (js/perf/quality-preset.js).
   for (const list of [essential, optional]) for (const u of list) if (isHdAsset(u)) list.delete(u);
-  return { essential: Array.from(essential), optional: Array.from(optional), shellResponse, lazyV, shellBuild: (/<meta name="apex-build" content="(\d+)"/.exec(html) || [])[1] };
+  return { essential: Array.from(essential), optional: Array.from(optional), shellResponse, lazyV, shellBuild };
 }
 
 // A stamped URL is an integrity promise, including fresh network responses.
@@ -2424,6 +2428,38 @@ function packCacheFirst(event, req, hash) {
   event.respondWith(response);
 }
 
+// CAR-STUDIO CODE IS NEVER ANSWERED BY ANOTHER BUILD WHILE THE NETWORK IS UP (#15227). The garage and the class
+// cockpit import car-studio/*.mjs by bare URL (and the modules import each other the same way), so cache-first
+// handed a new build the previous generation's copy for as long as that cache stayed on disk. Order: this
+// worker's OWN generation (its registration's build, not the last version.json read), the network with HTTP
+// revalidation (filed in that generation), and any other generation only when the network rejects.
+function isCarStudioCode(url) {
+  return /^car-studio\/[^?]+\.(?:mjs|js|css)$/.test(url.href.slice(new URL("./", self.location.href).href.length));
+}
+function carStudioOwnFirst(event, req) {
+  const build = ownBuild();
+  const own = build > 0 ? CACHE_PREFIX + build : null;
+  let cacheWrite = Promise.resolve();
+  const response = (async () => {
+    const hit = own && await caches.match(req, { cacheName: own }).catch(() => undefined);
+    if (hit) return hit;
+    let res;
+    try { res = await fetch(req, { cache: "no-cache" }); } catch (_) {
+      return (await matchPreferCurrent(req)) || Response.error();
+    }
+    if (res && res.ok) {
+      const copy = res.clone();
+      cacheWrite = (async () => {
+        const cache = own ? await openCache(own) : await runtimeCache();
+        if (cache) await cache.put(req, copy);
+      })().catch(noteCacheWriteFail);
+    }
+    return res;
+  })();
+  event.waitUntil(response.then(() => cacheWrite, () => undefined));
+  event.respondWith(response);
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -2641,6 +2677,8 @@ self.addEventListener("fetch", (event) => {
     else packNetworkFirst(event, req, VOICE_CACHE);
     return;
   }
+
+  if (isCarStudioCode(url) && !DEV_HOST) { carStudioOwnFirst(event, req); return; }
 
   // Cache-first for everything else. Every DEPLOYED ?v= URL carries a content
   // hash (pages.yml stamps it while staging), and stills/sfx are filed under
