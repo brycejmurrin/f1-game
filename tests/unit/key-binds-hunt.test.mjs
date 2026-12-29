@@ -118,6 +118,22 @@ test("wheel menu directions honor steering inversion and the signed calibrated c
   }
 });
 
+test("#15226: a wheel set to INVERT drives the other way, and an uninverted one does not", () => {
+  for (const mapping of ["", "standard"]) for (const invert of [1, -1]) {
+    const { Input, sb, fire } = boot();
+    const pad = rawPad({ mapping, id: mapping ? "Standard pad" : "Wheel", axes: [0, 0, -1, -1] });
+    sb.navigator.getGamepads = () => [pad];
+    fire("gamepadconnected", { gamepad: pad });
+    Input.setPadAxisMap({ steer: 0, steerInvert: invert, throttle: 2, brake: 3 });
+    for (const raw of [0.8, -0.8]) {
+      pad.axes[0] = raw;
+      Input.poll();
+      const steer = Input.steer();
+      assert.ok(Math.sign(raw) * invert * steer > 0.5, `mapping "${mapping}", invert ${invert}, axis ${raw}: steer ${steer}`);
+    }
+  }
+});
+
 test("I-01: a wheel's bound paddles navigate up/down in a menu", () => {
   const { Input, sb, fire, dispatched, tick } = menuRig();
   const pad = rawPad({ mapping: "", id: "Wheel", axes: [0, -1, -1, -1] });
