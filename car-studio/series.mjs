@@ -187,7 +187,9 @@ export function createSeries(anchor,setup,make) {
       finish(order,track) {
         if (scored) return;
         scored=true;
-        if (mode==='cup') cupResult(car,player,order,track);
+        // A THIS WEEKEND sprint stores nothing, so it is not a cup round.
+        const event=typeof RealWeekend==='undefined' ? null : RealWeekend.running();
+        if (mode==='cup' && !event) cupResult(car,player,order,track);
         if (mode!=='mixed') return;
         const rows=[];
         for (const label of [car,...classes.filter(k=>k!==car)]) {

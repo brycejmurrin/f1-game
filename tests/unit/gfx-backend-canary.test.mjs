@@ -8543,3 +8543,16 @@ test("lens-flare ghosts: smoothstep edges in order, the same three discs on GLX,
       .map((m) => [!!m[1], m[2], m[3], m[4]])]);
   assert.deepEqual(got, got.map(([f]) => [f, want]), "every backend's ghost discs: 1 - smoothstep(lo < hi, d)");
 });
+
+// #15277: the tool lifts packIndex out of tlx-chunked.js, and packIndex reads ChunkBins at call time. Nothing ran the
+// tool's real check, so it died with "ChunkBins is not defined" unseen. Run it on a real build, to its verdict.
+test("tlx-pack-check runs a real track build through TLX's packers to a PASS verdict (#15277)", () => {
+  const r = spawnSync(process.execPath, ["tools/gfx/tlx-pack-check.cjs", "montreal"],
+    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 120000 });
+  assert.equal(r.status, 0, `exit ${r.status} ${r.signal || ""}\n${r.stdout}\n${r.stderr}`);
+  const idx = /index narrowed to Uint16\s*: (\d+) of (\d+) meshes, (\d+) values, (\d+) altered/.exec(r.stdout);
+  assert.ok(idx, `the index check must report:\n${r.stdout}`);
+  assert.ok(+idx[1] > 0 && +idx[3] > 0, `the index check must read real narrowed indices: ${idx[0]}`);
+  assert.equal(+idx[4], 0, idx[0]);
+  assert.equal(r.stdout.trim().split("\n").pop().slice(0, 5), "PASS:", r.stdout);
+});
