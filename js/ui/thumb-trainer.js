@@ -87,8 +87,9 @@ const ThumbTrainer = (function () {
   }
   const ms = d => Math.round(Math.abs(d) * 100) * 10 + " ms";
 
-  /** Pure: score one run. rec = [{t, s (signed arrow -1..1), b (brake 0..1), g (gas 0..1)}]. */
-  function score(name, rec) {
+  /** Pure: score one run. rec = [{t, s (signed arrow -1..1), b (brake 0..1), g (gas 0..1)}]. `arrow: false`: the steering was no
+   *  button press (tilt, drag), so the arrow is null, its tips are left out and `all` is brake and gas. */
+  function score(name, rec, { arrow: arrowOn = true } = {}) {
     const C = script(name), TOL = 0.1;
     const near = (t, f) => [t - TOL, t, t + TOL].map(u => f(Math.max(0, Math.min(C.dur, u))));
     let a = 0, b = 0, g = 0;
@@ -97,12 +98,12 @@ const ThumbTrainer = (function () {
       if (near(r.t, C.gas).includes(r.g > 0.5 ? 1 : 0)) g++;
       if (near(r.t, C.brake).some(v => (v === 0 && r.b === 0) || (v > 0 && Math.abs(v - r.b) <= 0.2))) b++;
     }
-    const n = Math.max(1, rec.length), arrow = a / n, brake = b / n, gas = g / n, all = (arrow + brake + gas) / 3;
+    const n = Math.max(1, rec.length), arrow = arrowOn ? a / n : null, brake = b / n, gas = g / n, all = arrowOn ? (arrow + brake + gas) / 3 : (brake + gas) / 2;
     const tips = [];
-    const wrong = rec.filter(r => r.s !== 0 && C.target(r.t) === -Math.sign(r.s)).length;
+    const wrong = !arrowOn ? 0 : rec.filter(r => r.s !== 0 && C.target(r.t) === -Math.sign(r.s)).length;
     if (wrong > 3) tips.push(C.shape === "flick" ? "Wrong arrow for part of it. Hold ◀ for the end of T14, let go, then ▶ for T15."
       : `You pressed the ${C.dir < 0 ? "RIGHT" : "LEFT"} arrow. ${C.name} turns ${C.dir < 0 ? "LEFT" : "RIGHT"}.`);
-    const aOn = firstOn(C.arrow, C.dur);
+    const aOn = arrowOn ? firstOn(C.arrow, C.dur) : null;
     const mine = onsets(rec.map(r => ({ t: r.t, a: Math.sign(r.s) === C.dir ? 1 : 0 })), "a", 0.5);
     if (aOn != null) {
       if (!mine.length) tips.push("You never pressed the arrow.");
@@ -117,7 +118,7 @@ const ThumbTrainer = (function () {
       const overlap = rec.filter(r => r.b > 0.05 && r.s * C.dir > 0).length / rec.length * C.dur;
       let want = 0;
       for (let i = 0; i < 600; i++) { const t = C.dur * i / 600; if (C.brake(t) > 0 && C.arrow(t)) want += C.dur / 600; }
-      tips.push(`Brake and arrow together for ${overlap.toFixed(2)} s, target ${want.toFixed(2)} s. ` +
+      if (arrowOn) tips.push(`Brake and arrow together for ${overlap.toFixed(2)} s, target ${want.toFixed(2)} s. ` +
         (overlap < want - 0.15 ? "Keep a little brake on as the arrow winds on." : overlap > want + 0.2 ? "Let the brake off sooner; be at GAS by the apex." : "Good trail."));
       const lastB = [...rec].reverse().find(r => r.b > 0.01), firstB = rec.find(r => r.b > 0.01);
       const firstG = lastB && rec.find(r => r.g > 0 && r.t > (firstB ? firstB.t : 0));
