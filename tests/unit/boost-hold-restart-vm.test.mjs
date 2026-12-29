@@ -65,7 +65,7 @@ test("a VSC, safety car or red flag holds the player's Overtake press: no allowa
   const p = G.player;
   for (const c of G.cars) c.lap = Math.max(c.lap, 2);   // past the opening-lap gate, with a grant in hand
   p._otLap = p.lap; p._otHold = false; p.otE = 0.125; p.otOn = false;
-  const press = () => { vm.runInContext('Input.remoteEvent("overtake")', g.ctx); };
+  const press = () => g.sandbox.Input.remoteEvent("overtake");
   g.step(2);
   assert.ok(p.otArmed, "green: the grant is ready");
   press(); g.step(10);
