@@ -267,6 +267,19 @@ test("THIS WEEKEND: an event's sheet does not offer to send the player's older s
   assert.equal(offered(null).length, 4, "an ordinary time trial still offers them");
 });
 
+test("THIS WEEKEND: an event's sheet does not offer to clear the player's saved ghost", () => {
+  const Ghost = { snapshot: () => null, hasGhost: () => true, bestTime: () => 88, clear() {}, context: () => ({}), medal: () => null };
+  const label = (kind, guest) => {
+    const w = weekendSheet(kind, { globals: { Ghost, GhostShare: { hasGuest: () => guest, guest: () => ({ time: 88, context: "k" }), contextNotice: () => "", bestTime: () => 88, clearGuest() {} } } });
+    w.h.api.buildTTResults();
+    const b = find(w.h.els.resultsTable, "res-ghost-clear");
+    return b ? b.textContent : null;
+  };
+  assert.deepEqual([label("pole", false), label("hotlap", false)], [null, null]);
+  assert.equal(label(null, false), "✕ CLEAR GHOST", "an ordinary time trial still offers it");
+  assert.equal(label("pole", true), "✕ CLEAR RIVAL GHOST", "a rival's ghost can still be put away");
+});
+
 test("THIS WEEKEND: the sprint sheet names the player's place, and awards no badge", () => {
   const mk = (id, extra = {}) => ({ driverId: id, code: id.toUpperCase(), name: id, team, best: 80, finished: true, lap: 3, finishT: 300, penalty: 0, gridPos: 1, ...extra });
   const run = (kind, extra) => {

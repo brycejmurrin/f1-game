@@ -43,7 +43,7 @@ gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=needs-d
 node tools/ci/gh-post.mjs --pr <n> --body-file <abs path>
 ```
 
-Off Claude, `claim.mjs` and `--adopt` take `--owner <host>:<id>` and `--footer <host>`. Landing hand-off: `ship-pr --handoff` (§Land 4).
+Off Claude, `claim.mjs` and `--adopt` take `--owner <host>:<id>` and `--footer <host>`. Landing hand-off: `ship-pr --handoff` (§Land 2, 4).
 
 ## Open
 
@@ -73,8 +73,8 @@ Commands and detail: [`references/push.md`](references/push.md).
 
 ## Land
 
-1. Tick or strike every Plan item except `- [ ] land: …` (open `now:` fails the plan row). Sync CONFLICTING/DIRTY first (§Red 5): a ready flip on a dirty PR starts no CI. Flip only after the draft CI run on this head has finished. `pr-reviewer` ran with the first floor (§Push).
-2. **Ship your own PR** (shepherd is backup for a gone owner). **Claude cloud:** stop watching first, then `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`, bare: no `2>&1 | tail`, `timeout` or `cd … &&` (a compound falls outside the allow rule, so the classifier judges it). **Cursor, Codex, Grok:** `ship-pr` without `--apply` ([`references/vendors.md`](references/vendors.md) §Floor waits).
+1. Tick or strike every Plan item except `- [ ] land: …` (open `now:` fails the plan row). Sync CONFLICTING/DIRTY first (§Red 5): a ready flip on a dirty PR starts no CI. Flip only after the draft CI run on this head is green. `pr-reviewer` ran with the first floor (§Push); for a `js/`, `css/`, `index.html` or `sw.js` diff whose pushed head has no verdict yet, run it while draft CI runs, not after.
+2. **Ship your own PR** (shepherd is backup for a gone owner). **Claude cloud:** stop watching first, then `node tools/ci/ship-pr.mjs --pr <n> --review "blockers=0 nits=<n> agents=<k>" --apply --unsubscribed --handoff` (the reviewer's real counts; a diff touching none of those four drops `--review`), bare: no `2>&1 | tail`, `timeout` or `cd … &&` (a compound falls outside the allow rule, so the classifier judges it). **Cursor, Codex, Grok:** `ship-pr` without `--apply` ([`references/vendors.md`](references/vendors.md) §Floor waits).
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (one-label call).
 4. `--handoff` refreshes the Hand-off block (`land:` tick, `head:`, `owner: landing <host>:<id> until <ISO UTC>`). Send printed `send:` lines (`WATCH` to sentinel, `UNOWNED` to orchestrator). On any later wake, `unsubscribe_pr_activity`, and end: no re-subscribe. Report "land requested"; "merged" only after `merged_at` is read back. Never add `config-ok` yourself ([`references/land.md`](references/land.md)).
 
