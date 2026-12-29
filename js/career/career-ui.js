@@ -1284,7 +1284,15 @@ function create(G) {
     const past = c.history[c.history.length - 1];
     $("co-title").textContent = past ? I18n.t("career.season.review", {year: past.year}, "{year} SEASON REVIEW") : I18n.t("career.go.reviewSeason", null, "REVIEW SEASON");
 
-    if (past) body.appendChild(el("p", "cr-note", "Drivers P" + past.pos + " · Constructors P" + past.cPos));
+    if (past) {
+      // The team's earlier place, only for its two just-finished seasons in a row.
+      const prev = c.history[c.history.length - 2];
+      const comparable = hasOffers && prev && c.team && prev.team === c.team && past.team === c.team &&
+        past.year === c.year - 1 && prev.year === past.year - 1 &&
+        [prev.cPos, past.cPos].every((p) => Number.isInteger(p) && p > 0);
+      body.appendChild(el("p", "cr-note", "Drivers P" + past.pos + " · Constructors P" + past.cPos +
+        (comparable ? " (P" + prev.cPos + " in " + prev.year + ")" : "")));
+    }
 
     if (hasOffers) {
       body.appendChild(head("CHOOSE YOUR " + c.year + " CONTRACT"));
