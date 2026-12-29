@@ -317,6 +317,8 @@ test("the real derived local-shower preview counts from lap 1 without arming rac
   const grid = local.Forecast.compute({ arc: armed, seed: 20, lapS, lap: 0 });
   assert.deepEqual(plain(before.events), plain(openingLap.events));
   assert.equal(before.text, openingLap.text);
+  const again = /, dry again ~lap (\d+) — \d+%$/.exec(before.text);
+  assert.ok(preview.dryIn > preview.cell.life && again && +again[1] >= before.events[0].lap, `the preview says when it is over (#15234): ${before.text}`);
   assert.equal(before.events.length, 1, "local shower never promises global full wets");
   const [rain] = before.events;
   assert.equal(rain.kind, "rain");
