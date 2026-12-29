@@ -400,6 +400,7 @@ export function createExtras(ctx) {
     } catch (e) { if (e.refuse) return e.refuse; return refuse("bad_args", String(e.message || e), "See the apex_track inputSchema."); }
     if (op === "close") {
       const s = sess;
+      if (args.dryRun) return toolResult({ ok: true, dryRun: true, op, ...(s ? { wouldClose: sessionInfo() } : { wouldClose: null, reason: "not open" }) });
       if (!sessClose("close")) return toolResult({ ok: true, op, closed: false, reason: "not open" });
       return toolResult({ ok: true, op, ...(await s.closing), lockFree: true });
     }
