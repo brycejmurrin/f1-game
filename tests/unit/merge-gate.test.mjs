@@ -5933,6 +5933,12 @@ test("a runner-setup timeout is infra, not a red (#13780): run 50391251735 attem
   assert.equal(cancelledAtTimeout(freeze(), table), 0);
   assert.equal(isRedJob(freeze(), table), false);
   assert.deepEqual(rootFailures([freeze(), ...derivedRows], table), { red: [], derived: 3 }, "the aggregators restate the set-up kill");
+  // The job cap reached inside the retry (#15298) is the same set-up kill; a retry that FAILS (two bad tries) is a red.
+  const inRetry = freeze(step("Retry the checkout", "cancelled"));
+  assert.equal(infraTimeout(inRetry, table), true);
+  assert.deepEqual(rootFailures([inRetry, ...derivedRows], table), { red: [], derived: 3 });
+  const retryFailed = { ...freeze(step("Retry the checkout", "failure")), conclusion: "failure" };
+  assert.equal(isRedJob(retryFailed, table), true);
   // Negatives: a timeout that stuck in a real step, or a check-run without steps, stays red.
   const stuckInTest = freeze(step("Decide (run, paused-tip-red or paused-switch)", "cancelled"));
   assert.equal(infraTimeout(stuckInTest, table), false);
