@@ -404,6 +404,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `festive-lights.js` | `SceneryFestive` | LAZY_TRACK_BUILD | SceneryFestive: strings of coloured bulbs hung on what a circuit already built (#15115). |
 | `water.js` | `SceneryWater` | LAZY_TRACK_BUILD | SceneryWater: the water block of TrackBuildProps buildSteps — waterSurface (one grounded slab), waterField (a basin round one station) and waterBand (a lap… |
 | `baked-models.js` | `SceneryBakedModels` | LAZY_TRACK_BUILD | SceneryBakedModels: the baked-models block of TrackBuildProps buildSteps — bakedModel (one pack model stamped at a trackside anchor, road-guarded) and… |
+| `ad-graphics.js` | `SceneryAds` | LAZY_TRACK_BUILD | SceneryAds: sponsor wordmarks on the track walls and ad boards (#15313). |
 | `build-props.js` | `TrackBuildProps` | LAZY_TRACK_BUILD | TrackBuildProps: buildProps orchestration (guards + theme dress + scenery API + lamps + pits). |
 
 **`js/track/`**
