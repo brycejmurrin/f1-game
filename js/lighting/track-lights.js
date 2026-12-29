@@ -70,6 +70,16 @@ const LAMP_KINDS = {
   // light that goes amber under sodium is not a red light.
   signal:     { col: [1.50, 0.20, 0.16], eMul: 0.40, cIn: 0.92, cOut: 0.72, blB: 0.04, blV: 0.04, volW: 0.35, glareW: 0.9,  tintMix: 0.04 }, // red pit-entrance aspect
 };
+// THE CIRCUIT'S MAIN LAMP (track.lampMain, SceneryLamps): the colour every ordinary mast and every
+// fixture-less fill light shares (#15282). An `lc` is scaled to one RGB sum (MAIN_SUM) so a warm and
+// a cool circuit emit alike; a kind's own colour stays raw (the tint mix would shift its hue) and
+// `gain` levels it. MAIN_E / FILL_E hold the mean energy of the random mix each replaced.
+const MAIN_SUM = 3, MAIN_E = { globe: 0.62, led: 0.85, halide: 0.88 }, FILL_E = { street: 0.90, flood: 0.90 };
+function mainLamp(track, street) {
+  const m = track.lampMain, kind = m && LAMP_KINDS[m.kind] ? m.kind : street ? "led" : "halide";
+  const lc = m && m.lc, c = lc || LAMP_KINDS[kind].col, s = MAIN_SUM / (c[0] + c[1] + c[2]);
+  return { kind, col: lc ? c.map((v) => v * s) : c, gain: lc ? 1 : s, tintMix: LAMP_KINDS[kind].tintMix };
+}
 // Pool radius for one fixture. `themeRadius` (floodColor) is sized for a verge
 // lamp — "the pool's far corner sits 21-25 m from the lens" — and a tall flood
 // bank throws far beyond that: Sakhir's ring stands 39 m up and 34 m out, so its
@@ -182,9 +192,9 @@ function applyLampDensity(posts, track, height, onlyAlways, targetGap) {
       const hwk = track.hw[k] || 7;
       fill.push({
         k, side, synth: true, densified: true,
-        // A fill lamp has no hand-set aim, so it never takes the `signal` kind (or an aimAt
-        // lamp's): copied here the pit-entrance aspect threw a red pool at the near lane.
-        kind: (a.kind === "signal" || a.aimAt) ? null : (a.kind || null),
+        // No kind: a fill is the circuit's main lamp, never a copy of its neighbour's (copied,
+        // the pit-entrance `signal` threw a red pool at the near lane).
+        kind: null,
         x: track.px[k] + track.rx[k] * (hwk + 6) * side,
         y: track.py[k] + height,
         z: track.pz[k] + track.rz[k] * (hwk + 6) * side,
@@ -214,6 +224,7 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
   const stride = lampStrideNodes(ds);   // matches buildProps mast stride (+ LAMP DENSITY)
   const { tint, intensity, radius, street } = floodColor(track.def.theme, track.def.id);
   const height = street ? 9 : 13;   // at the mast-top lens (buildProps masts)
+  const main = mainLamp(track, street);
   // Deterministic per-lamp hash in [0,1) so a circuit's lamp pattern is stable.
   const lh = (j) => { const x = Math.sin((j + 1) * 127.13) * 43758.5453; return x - Math.floor(x); };
   // Saturated accent palette for "neon spill" lamps on city circuits — coloured
@@ -277,11 +288,10 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
     const bri  = 0.70 + lh(hk + 97) * 0.62;     // 0.70 … 1.32 brightness (wide)
     const hard = lh(hk + 53);                   // 0 = soft wide rim, 1 = hard crisp rim
     // ── LAMP TYPOLOGY ─────────────────────────────────────────────────────────
-    // Not one kind of lamp: the pit straight runs dense cool-white broadcast
-    // flood banks; city circuits mix sodium street posts with saturated NEON
-    // SPILL (signage light washing the street in colour); permanent circuits are
-    // flood masts with the odd warm "work lamp" (aging bulb). Each kind has its
-    // own colour, cone and energy.
+    // The pit straight runs dense cool-white broadcast flood banks; the rest of
+    // the lap is the circuit's one main lamp (`main`), masts and fills alike.
+    // City circuits add pastel NEON SPILL (signage light) on the walls. A
+    // hand-placed fixture keeps its own kind's colour, cone and energy.
     const frac = k / n;
     const pitStraight = frac < 0.045 || frac > 0.985;   // start/finish zone
     const kindRoll = lh(hk + 71);
@@ -315,7 +325,7 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
     // beam shows in the air. Per-type GLARE weight (field 14): lens-halo size/
     // strength in drawGlow (0 = fixture-less light, no halo).
     let volW = 0.55, glareW = 1.0, bleed;
-    const KP = posts && posts[i].kind ? LAMP_KINDS[posts[i].kind] : null;
+    const KP = post && post.kind ? LAMP_KINDS[post.kind] : null;
     if (KP) {
       // KIND path: parameters from the table; the visible lens in tracks.js was
       // painted with this kind's albedo, so fixture and light always agree.
@@ -323,23 +333,21 @@ function buildTrackLights(track, onlyAlways, poolEnergy = LT.poolEnergy) {
       eMul = KP.eMul; coneIn = KP.cIn; coneOut = KP.cOut;
       tintMix = KP.tintMix; volW = KP.volW; glareW = KP.glareW;
       bleed = KP.blB + lh(hk + 31) * KP.blV;
+      // An ordinary mast: the kind's beam in the circuit's own lamp colour (its lens is painted so).
+      if (!post.custom && MAIN_E[post.kind]) {
+        [pr, pg, pb] = main.col; tintMix = main.tintMix;
+        eMul = MAIN_E[post.kind] * main.gain;
+      }
     } else if (pitStraight) {
-      // Legacy fallback (no lampPosts / unknown kind string): broadcast bank.
+      // A fill on the start straight (or no lampPosts there): broadcast bank.
       eMul = 1.3; volW = 1.0;
       pr = 1.02; pg = 1.06; pb = 1.18; tintMix = 0.12;
       coneIn = 0.78; coneOut = 0.58;
-    } else if (!street && kindRoll < 0.08) {
-      // Work lamp: a dimmer, orange aging bulb among the floods.
-      eMul = 0.55; volW = 0.4;
-      pr = 1.38; pg = 0.74; pb = 0.30; tintMix = 0.2;
-      coneIn = 0.70; coneOut = 0.48;
     } else {
-      // Standard street post / flood mast: sodium-orange ↔ warm-yellow ↔ cool-white
-      // temperature mix so a row of lamps reads like real aged street lighting.
-      const ct = lh(hk + 17);
-      if (ct < 0.34)      { pr = 1.34; pg = 0.70; pb = 0.32; }   // orange sodium
-      else if (ct < 0.68) { pr = 1.16; pg = 1.00; pb = 0.55; }   // warm yellow
-      else                { pr = 0.93; pg = 0.99; pb = 1.15; }   // cool white
+      // A fill light: the main lamp's colour (same tint mix, so the hue is exactly the masts') in a
+      // softer, wider beam than any fixture's, because it stands in for a stretch with none.
+      [pr, pg, pb] = main.col; tintMix = main.tintMix;
+      eMul = (street ? FILL_E.street : FILL_E.flood) * main.gain;
       coneIn  = 0.66 + hard * 0.10;   // 48.7° → 40.5° inner half-angle
       coneOut = coneIn - 0.26;        // soft outer skirt
     }

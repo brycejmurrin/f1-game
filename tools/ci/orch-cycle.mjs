@@ -250,7 +250,7 @@ export function codexActions(results) {
   out.push(prs.size || gated.length ? `2. ${prs.size + gated.length} PR line(s) above: a red on a live owner's head is the owner's; steer on GitHub (an \`orchestrator:\` PR comment or the Hand-off \`next:\`), adopt only by steward lease.md`
     : "2. PRs: nothing to act on");
   out.push(hold ? "3. launch nothing: ready-sweep reads a queue hold"
-    : launch.length ? `3. ${launch.length} launchable issue(s): at most \`admit N\` (status-board), each claimed first (\`claims #<n> — codex:<task>\`), then \`${CODEX_LAUNCH}\` for it; record the task URL in the claim`
+    : launch.length ? `3. ${launch.length} launchable issue(s): unattended launches off. For an authorized attended launch use \`${CODEX_LAUNCH} reserve\`, park, bind and deliver once. Verify before edits and pushes`
       : "3. launch: no launchable issue");
   out.push(needs.length ? `4. ${needs.length} Needs item(s): ONE list in Bryce's chat while he is chatting here (links + the exact \`decision:\` line), else \`needs-decision\` + one comment`
     : "4. Needs: none listed");

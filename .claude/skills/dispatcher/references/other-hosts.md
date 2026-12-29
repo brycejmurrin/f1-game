@@ -47,15 +47,28 @@ A Codex thread may orchestrate in parallel with Claude or as the fallback when C
   `python3 tools/env/codex-cloud-gateway.py list --limit 1 --json`; legacy CLI: `codex cloud list --limit 1 --json`)
   and confirm the target environment in its catalog. A running computer ID, schedule or local login cannot prove
   submission works. On denial report the gap before claiming. Continue already assigned local work.
-- **Launch a worker that owns a PR** with `node tools/ci/codex-launch.mjs --issue <n> [--env <id>]
-  [--base <b>] [--dry-run]`. It checks the `admit N` allowance, claims the issue, launches the worker,
-  and records the returned URL in the real claim. Only a launch that provably never started releases its claim; an
-  unknown outcome keeps it (`UNRESOLVED-LAUNCH`): never relaunch, find the task first. In `f1-game-dev`, the
-  default environment ID comes from `APEX_CODEX_CLOUD_ENV_ID` and the pinned Lightsail gateway runs
-  `codex exec --cloud`. The gateway brief names the target base branch. Modern Cloud exec has no
-  `--branch` or `--attempts` flag. `--transport cli` or an explicit `CODEX_BIN` selects the legacy transport
-  unless `--transport gateway` is given. `--status [--issue <n>]` uses the selected transport to list threads
-  or map claims to status.
+- **Launch a worker that owns a PR** only under D-#14153. Unattended launches stay off. The authorized primary
+  verifies the no-bypass deletion and rewrite rules on `claude/codex-admission-ledger` and records initialization
+  and read-back separately. Never initialize a missing ledger as part of a launch.
+  Use `node tools/ci/codex-launch.mjs` for each step. A live Codex orchestrator uses its own runtime
+  `CODEX_THREAD_ID` and connector ACTIVE or FALLBACK on #8679, which must be the newest Codex seat there. The issue
+  carries `lane:codex` and no other lane, at reserve and at deliver. No launch on an unread or stale board or ledger.
+  1. `reserve --issue <n> --transport dot|gateway|cli`. Gateway and CLI need `--env <saved-id>` or
+     `APEX_CODEX_CLOUD_ENV_ID`. CLI checks flags and login first. Gateway starts one parking turn itself.
+     For Dot or CLI, use the printed parking instruction or command once only, saving the exact returned ID
+     and CLI JSONL. Never substitute a work brief. An uncertain outcome keeps its claim and capacity.
+     No retry, fallback or relaunch. Use `--transport gateway --status` only for gateway recovery.
+  2. `bind --issue <n> --launch <launch> --task <returned-id>` (CLI adds `--receipt-file <jsonl>`).
+     Check the worker's own connector receipt and the exact real claim before releasing the pending owner.
+  3. `deliver` with the same issue, launch and task, optionally `--brief-file <file>`, prints the admitted
+     brief once. Deliver only to that parked task. A later Dot instruction needs its GitHub record URL.
+     The worker runs `verify` with those three identifiers before its first edit and every push. Stop on failure.
+     No hook runs `verify`: it binds the worker through the brief. When its draft PR is open, record it with
+     `node tools/ci/codex-admission.mjs move --by codex:<this thread> --issue <n> --launch <launch> --to done --pr <pr>`.
+  4. If the worker is proven parked or never started (a start that provably failed frees the claim, not the slot), record `retire <launch> parked <proof>` or
+     `retire <launch> never-started <proof>` through the connector on that issue. An authorized orchestrator
+     runs `retire --issue <n> --launch <launch> --evidence <that-comment-url>`. Reconcile uncertain writes
+     from the ledger and issue before taking further action. No timeout frees a reservation.
 - **Launch, check, or message a sibling without a PR claim** with
   `python3 tools/env/codex-cloud-gateway.py exec --prompt-file <brief> --detach --json`,
   `list --json`, `status <thread_id> --json`, or
