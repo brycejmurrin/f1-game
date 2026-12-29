@@ -12,8 +12,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+const { loadJs } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 const sb = { Math, Object, WeakMap };
 sb.window = sb;
@@ -144,7 +146,7 @@ test("the engine's aim helpers hand aim() one reused options object each, thresh
     __seen: (opts) => seen.push({ opts, copy: { ...opts } }) };
   g.window = g;
   const v = vm.createContext(g);
-  const run = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), v, { filename: absSrc(f) });
+  const run = (f) => loadJs(v, f, { constToVar: true });
   for (const f of ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js"]) run(f);
   vm.runInContext("{ const real = GameAudioSignal; GameAudioSignal = { ...real, aim(p, x, t, tau, o) { __seen(o); return real.aim(p, x, t, tau, o); } }; }", v);
   for (const f of ["js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/kerb-rumble.js", "js/audio/mix-duck.js", "js/audio/cues.js",
