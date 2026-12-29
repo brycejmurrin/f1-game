@@ -400,6 +400,18 @@ test("an armed field wears the real drivers' codes and names; quit and restart g
   assert.deepEqual(names(again), roster, "quit");
 });
 
+test("a driver the feed left without a code or a name keeps the readable roster one (#15340)", () => {
+  const { R, script, Teams } = load();
+  const cars = makeCars(Teams);
+  const { G } = makeG(Teams, cars);
+  const rr = R.create(G), past = host(script);
+  Object.assign(past.drivers.find((d) => d.num === 12), { code: " ", name: null });
+  rr.stage(past, { seat: "RUS" });
+  G.state = "count"; rr.update(1 / 60);
+  const ant = cars.find((c) => c.driverId === "mercedes:1");
+  assert.deepEqual([ant.code, ant.name], ["ANT", "Kimi Antonelli"]);
+});
+
 test("the results keep the real names; leaving them, by the menu or RACE AGAIN on the same cars, restores (#15340)", () => {
   const { R, script, Teams } = load();
   const cars = makeCars(Teams), roster = names(cars);
