@@ -272,9 +272,10 @@ function session(repo, issue, launch, runtime, gh, log) {
   const pending = pendingOwner(launch);
   const prefix = `https://github.com/${REPO}/issues/${issue}#issuecomment-`;
   function receipt(rows, task) {
-    const found = rows.filter(c => c.body?.startsWith("parked " + launch));
-    const [c] = found;
-    check(found.length === 1 && c.body === marker(launch, task) && byCodex(c) && !isEdited(c)
+    // The launch UUID is public: only the connector's comments count, so a stray one cannot stop a bind or a worker.
+    const found = rows.filter(c => byCodex(c) && c.body?.startsWith("parked " + launch));
+    const [c] = found, text = marker(launch, task);
+    check(found.length === 1 && [text, withFooter(text, "codex")].includes(c.body) && !isEdited(c)
       && Number.isSafeInteger(c.id) && c.html_url === prefix + c.id, "missing or conflicting parked receipt");
     return c.html_url;
   }
@@ -299,6 +300,7 @@ function session(repo, issue, launch, runtime, gh, log) {
       const c = comments(issue).find(x => x.html_url === evidence && x.html_url === prefix + x.id);
       check(c && !isEdited(c) && byCodex(c) && c.body.startsWith(`retire ${launch} `) &&
         /^(parked|never-started) \S+/.test(c.body.slice(8 + launch.length)), "need linked retirement evidence");
+      check(l.state !== "delivered" || Date.parse(c.created_at) > Date.parse(l.at), "the evidence is older than the delivery: show that the task is parked now");
       if (l.state === "retired") check(l.evidence === evidence, "already retired on other evidence");
       else {
         if (l.state !== "frozen") move(l, "frozen", { why: evidence });
@@ -307,16 +309,22 @@ function session(repo, issue, launch, runtime, gh, log) {
       const live = claimState(comments(issue), issue).live;
       for (const owner of [pending, ...(l.task ? ["codex:" + l.task] : [])])
         if (live.some(x => x.owner === owner)) gh(calls.post(issue, `releases #${issue} — ${owner}\n\n${evidence}`), "release retired owner");
+      // The label is a hint, not the claim: drop it only when nobody holds the issue, and never fail a finished retirement on it.
+      if (!claimState(comments(issue), issue).live.length) {
+        try { gh(calls.dropLabel(issue), `unlabel claimed on #${issue}`); } catch (e) { if (!(e instanceof StepError)) throw e; log(`codex-launch: ${e.message}`); }
+      }
       return;
     }
     check(id.test(task) && (!l.task || l.task === task), "wrong task");
     if (action === "bind") {
       check(l.state === "creating", "not creating");
       if (l.transport === "cli") {
-        if (observed(read(v["--receipt-file"]), false) !== task) {
+        const seen = observed(read(v["--receipt-file"]), false);
+        if (!seen) {
           move(l, "frozen", { why: "ambiguous CLI receipt" });
-          throw new StepError("unverified CLI receipt");
+          throw new StepError(`unverified CLI receipt: launch ${launch} is frozen; only retire with evidence ends it`);
         }
+        check(seen === task, `the CLI receipt names ${seen}, not ${task}; nothing was written`);
       } else check(l.transport === "dot" || (l.transport === "gateway" && l.task === task), "unverified transport receipt");
       const rows = comments(issue), state = claimState(rows, issue);
       check(state.blocking?.owner === pending && state.live.length === 1 &&
@@ -349,7 +357,8 @@ function session(repo, issue, launch, runtime, gh, log) {
     check(brief, "empty brief");
     ownership(l);
     move(l, "delivered", { task });
-    ownership(current("delivered"));
+    try { ownership(current("delivered")); }
+    catch (e) { throw new StepError(`${e.message}; the one delivery is spent and the brief was not printed: only retire with evidence ends launch ${launch}`); }
     log(`Only task ${task}. Before first edit and every push run node tools/ci/codex-launch.mjs verify --issue ${issue} --launch ${launch} --task ${task} and stop on failure.\n${brief}`);
   }
   return { reserve, current, move, write, later };

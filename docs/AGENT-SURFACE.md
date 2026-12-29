@@ -52,7 +52,7 @@ Direct exec offers no supported detach or task list here. Preserve exact [thread
 even after failure. Neither an ID nor exit zero proves a parked worker. Never infer a URL, retry an uncertain launch
 or release its pending owner without evidence.
 
-Direct dispatch without `reserve` refuses before claiming. Every launch reserves on the admission ledger and parks first
+Without `reserve`, the `cli` and `dot` transports refuse before claiming; `gateway` runs the same reservation. Every launch reserves on the admission ledger and parks first
 (D-#14153). A missing or unread ledger stops Codex launches only. Unattended launches stay off until Bryce turns them on.
 The pinned gateway retains its separate exec and `--transport gateway --status` API.
 
