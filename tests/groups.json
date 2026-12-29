@@ -2037,6 +2037,7 @@
     "tests/unit/tool-hook-fixes.test.mjs",
     "// #13318: every mcp__<server>__<tool> cite and agent card tools: entry names a listed tool; no browser, ~0.5 s.",
     "tests/unit/tool-name-cites.test.mjs",
+    "tests/unit/tooling-fast-ratchet-budget.test.mjs",
     "tests/unit/tooling-fast-runner.test.mjs",
     "tests/unit/tooling-fast-wait-banner.test.mjs",
     "tests/unit/tooling-fast-widen.test.mjs",
