@@ -11,6 +11,9 @@ const AdaptiveAssists = (function () {
   const INCIDENTS_UP = 2;
   const CORNER_K = 0.004;     // |kCur| above this is mid-corner: hold the step
   const SPIN_DEG = 60;
+  const RECOVERED_DEG = 30;
+  const SPIN_MIN_VLAT = 4;    // m/s sideways: below it a big angle is a nudge near standstill, not a spin
+  const ROLLING_V = 5;        // m/s forward: a stopped or backwards car has not recovered, so one spin counts once
   const OFF_T = 0.5;
 
   let G = null;
@@ -41,11 +44,15 @@ const AdaptiveAssists = (function () {
   function midCorner(c) {
     return !!(c && Math.abs(c.kCur || 0) > CORNER_K);
   }
+  /** Body slip angle in degrees from the live car (the drills' physOf formula). */
+  function slipAngle(c) {
+    return Math.abs(Math.atan2(c.vLat || 0, Math.max(1, c.speed || 0))) * 180 / Math.PI;
+  }
   function spinning(c) {
     if (!c) return false;
     if (c.wrongWay) return true;
     if ((c.rescueT || 0) > 0) return true;
-    return Math.abs(c.slipDeg || 0) >= SPIN_DEG;
+    return Math.abs(c.vLat || 0) >= SPIN_MIN_VLAT && slipAngle(c) >= SPIN_DEG;
   }
   function offTrack(c) {
     if (!c) return false;
@@ -53,7 +60,7 @@ const AdaptiveAssists = (function () {
     return !!(c.offroad && (c.offT || 0) > OFF_T);
   }
   function recovered(c) {
-    return c && !c.offroad && !c.wrongWay && !((c.rescueT || 0) > 0) && Math.abs(c.slipDeg || 0) < 30 && !c.offCut;
+    return c && c.speed > ROLLING_V && !c.offroad && !c.wrongWay && !((c.rescueT || 0) > 0) && slipAngle(c) < RECOVERED_DEG && !c.offCut;
   }
 
   function applyBand(band) {
