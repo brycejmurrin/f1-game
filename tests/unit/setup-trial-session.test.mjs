@@ -84,8 +84,8 @@ test('completion context refreshes all static physics/settings but freezes actua
 test('scored modes, unstable weather and ordinary races are refused before any start', async () => {
   for (const change of [g => { g.flow = 'career'; }, g => { g.flow = 'season'; },
     g => { g.daily.isActive = () => true; }, g => { g.netPlay.active = () => true; },
-    g => { g.netRoom = true; }, g => { g.raceChangeable = true; }, g => { g.weatherArc = { from: 'dry', to: 'wet' }; },
-    g => { g.state = 'race'; }, g => { g.duel = true; }]) {
+    g => { g.netRoom = true; }, g => { g.weatherArc = { from: 'dry', to: 'wet' }; },
+    g => { g.state = 'race'; }]) {
     const { G, state, runtime, options } = fixture(); change(G);
     assert.equal((await runtime.restart(options())).ok, false);
     assert.equal(state.starts, 0); assert.equal(state.begins, 0);
@@ -281,4 +281,99 @@ test('#13993: a refused (never-started) start does not quit to the menu', async 
   G.startRace = () => { state.starts++; return false; };
   assert.equal((await runtime.restart(options())).ok, false);
   assert.equal(state.quits, 0);
+});
+
+const conditions = G => ({ weather: G.raceWeather, tod: G.raceTimeOfDay, changeable: G.raceChangeable, duel: G.duel });
+const STAGED = { weather: 'dry', tod: 'default', changeable: false };
+const pick = (G, weather, tod, changeable, duel = false) => Object.assign(G, { raceWeather: weather, raceTimeOfDay: tod, raceChangeable: changeable, duel });
+
+test('#15386: the picker draft (storm, mixed) and a leftover duel start a dry trial and come back after it', async () => {
+  for (const preseason of [false, true]) {
+    const { G, runtime, options } = fixture();
+    pick(G, 'storm', 'dusk', true, true);
+    if (preseason) G.flow = 'career';
+    const mine = conditions(G);
+    assert.equal(runtime.admissionIssue(preseason), null);
+    const res = await runtime.restart({ ...options(), ...(preseason ? { parts: { engine: 'era' } } : {}) });
+    assert.equal(res.ok, true, res.reason);
+    assert.deepEqual(conditions(G), { ...STAGED, duel: true });
+    runtime.cancel();
+    assert.deepEqual(conditions(G), mine, 'the player picks are back');
+  }
+});
+
+test('#15386: a pre-season test is dry at the default time after a stable RAIN pick; a garage trial keeps that pick', async () => {
+  const test = fixture(); pick(test.G, 'rain', 'night', false); test.G.flow = 'career';
+  assert.equal((await test.runtime.restart({ ...test.options(), parts: { engine: 'era' } })).ok, true);
+  assert.deepEqual(conditions(test.G), { ...STAGED, duel: false });
+  test.runtime.cancel();
+  assert.deepEqual(conditions(test.G), { weather: 'rain', tod: 'night', changeable: false, duel: false });
+  const garage = fixture(); pick(garage.G, 'rain', 'night', false);
+  assert.equal((await garage.runtime.restart(garage.options())).ok, true);
+  assert.equal(garage.G.raceWeather, 'rain'); assert.equal(garage.G.raceTimeOfDay, 'night');
+});
+
+test('#15386: every failed start hands the picks back, and a superseded start does not lose them', async () => {
+  const mine = { weather: 'storm', tod: 'dusk', changeable: true, duel: false };
+  for (const start of [h => { h.G.startRace = () => false; }, h => { h.G.startRace = () => { throw new Error('x'); }; },
+    h => { h.G.startRace = async () => { h.fresh(); h.G.cars.push({}); }; }]) {
+    const h = fixture(); pick(h.G, 'storm', 'dusk', true); start(h);
+    assert.equal((await h.runtime.restart(h.options())).ok, false);
+    assert.deepEqual(conditions(h.G), mine);
+  }
+  const h = fixture(), slow = defer(); pick(h.G, 'storm', 'dusk', true);
+  h.G.startRace = () => slow.promise;
+  const first = h.runtime.restart(h.options());
+  h.G.startRace = async () => h.fresh();
+  assert.equal((await h.runtime.restart(h.options())).ok, true);
+  slow.resolve(true); assert.equal((await first).ok, false);
+  assert.equal(h.G.raceWeather, 'dry', 'the newer trial still runs on its own conditions');
+  h.runtime.cancel();
+  assert.deepEqual(conditions(h.G), mine);
+});
+
+test('#15386: a start that replaces the trial keeps its conditions until the quit; one with its own settings keeps those', async () => {
+  const h = fixture(); pick(h.G, 'storm', 'dusk', true);
+  await h.runtime.restart(h.options());
+  h.runtime.cancel(true);
+  assert.deepEqual(conditions(h.G), { ...STAGED, duel: false }, 'RESTART: the plain time trial is not switched to the storm');
+  h.runtime.cancel();
+  assert.equal(h.G.raceWeather, 'storm');
+  h.G.state = 'menu';
+  await h.runtime.restart(h.options());
+  h.runtime.cancel(true); h.G.raceWeather = 'fog';
+  h.runtime.cancel();
+  assert.deepEqual(conditions(h.G), { weather: 'fog', tod: 'default', changeable: false, duel: false });
+});
+
+test('#14961: rerun relaunches a pre-season test with its parts and onEnd, keeping a lap already timed', async () => {
+  const h = fixture(), laps = [], parts = { engine: 'era' };
+  assert.equal(h.runtime.rerun(), null, 'nothing to relaunch');
+  const fresh = h.G.startRace;
+  h.G.startRace = async () => { await fresh(); h.G.player.best = Infinity; };   // game.js: no lap timed yet
+  h.G.flow = 'career'; h.G.teamIdx = 2;
+  pick(h.G, 'rain', 'night', false);
+  assert.equal((await h.runtime.restart({ ...h.options(), parts, onEnd: lap => laps.push(lap) })).ok, true);
+  assert.equal((await h.runtime.rerun()).ok, true);
+  assert.deepEqual(laps, [], 'no lap yet, nothing handed back');
+  h.G.player.best = 81.5; h.G.state = 'race';
+  assert.equal((await h.runtime.rerun()).ok, true);
+  assert.deepEqual(laps, [81.5]);
+  assert.deepEqual(plain(h.runtime.partsFor('haas')), parts); assert.equal(h.runtime.active(), true);
+  assert.equal(h.G.raceWeather, 'dry');
+  h.G.player.best = 80.75; h.runtime.cancel();
+  assert.deepEqual(laps, [81.5, 80.75], 'a lap timed after the restart reaches the career');
+  assert.equal(h.G.raceWeather, 'rain');
+});
+
+test('#14961: a rerun that fails goes back to the career, and a garage trial is not rerun', async () => {
+  const h = fixture(); h.G.flow = 'career'; h.G.teamIdx = 2;
+  await h.runtime.restart({ ...h.options(), parts: { engine: 'era' } });
+  h.G.startRace = async () => { h.fresh(); h.G.cars.push({}); };
+  assert.equal((await h.runtime.rerun()).ok, false);
+  h.state.tails.splice(0).forEach(tail => tail());
+  assert.deepEqual({ teamIdx: h.G.teamIdx, flow: h.G.flow, session: h.G.session }, { teamIdx: 2, flow: 'career', session: 'race' });
+  assert.equal(h.state.careers, 1);
+  const g = fixture(); await g.runtime.restart(g.options());
+  assert.equal(g.runtime.rerun(), null);
 });
