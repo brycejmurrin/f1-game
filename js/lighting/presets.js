@@ -1007,12 +1007,12 @@ window.LightPresets = {
     "ssrWetMul": 0.34,
     "surfDetail": 2.45,
     "wetDark": 1.47,
-    "shadows": 0.316,
-    "blacks": 0.148,
+    "shadows": 0.28,
+    "blacks": 0.268,
     "lampLevel": 0.23,
     "gradeStr": 1.14,
     "lampBehindBias": 2.5,
-    "toe": -0.292,
+    "toe": -0.39,
     "contrast": 0.882,
     "blackLift": 0.013,
     "highlights": -0.16
@@ -1047,11 +1047,11 @@ window.LightPresets = {
     "nightAmbLift": 1.12,
     "fogDensityMul": 1.15,
     "floodEmitMul": 0.6,
-    "shadows": 0.31,
+    "shadows": 0.274,
     "gradeStr": 0.94,
     "lampBehindBias": 2.5,
-    "blacks": 0.161,
-    "toe": -0.312,
+    "blacks": 0.265,
+    "toe": -0.386,
     "contrast": 0.88,
     "blackLift": 0.014,
     "highlights": -0.14
@@ -5441,10 +5441,10 @@ window.LightPresets = {
     "highlights": -0.13
   },
   "monaco|night|rain": {
-    "contrast": 0.91,
-    "blacks": 0.105,
-    "shadows": 0.295,
-    "toe": -0.245,
+    "contrast": 0.884,
+    "blacks": 0.179,
+    "shadows": 0.304,
+    "toe": -0.368,
     "fogDensityMul": 1.55,
     "rainCount": 560,
     "lightning": 1.45,
@@ -5464,7 +5464,8 @@ window.LightPresets = {
     "fogTint": -0.55,
     "ssrThick": 0.26,
     "highlights": -0.145,
-    "nightAmbLift": 1.38
+    "nightAmbLift": 1.38,
+    "midtones": -0.036
   },
   "monaco|night|storm": {"tint": -2.14, "shadowHue": 31, "saturation": 0.71, "fogTint": -1.92},
   "monaco|night|wet": {
@@ -8853,9 +8854,9 @@ window.LightPresets = {
     "lampTemp": 0.42,
     "gradeStr": 1.23,
     "vibrance": 0.24,
-    "shadows": 0.185,
-    "blacks": 0.038,
-    "toe": -0.105
+    "shadows": 0.246,
+    "blacks": 0.132,
+    "toe": -0.36
   },
   // Keep the forest and pit wall readable through illuminated mist at T5 and T1.
   "spa|night|fog": {
