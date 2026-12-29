@@ -5795,6 +5795,11 @@
       "roster": "LAZY_TRACK_BUILD"
     },
     {
+      "path": "js/track/scenery/ad-graphics.js",
+      "global": "SceneryAds",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/scenery/api-wrap.js",
       "global": "SceneryApiWrap",
       "roster": "LAZY_TRACK_BUILD"

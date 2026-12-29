@@ -67,6 +67,13 @@ test("DataTabUtils.findTeam preserves ordered aliases and unmatched fallbacks", 
   assert.equal(U.findTeam("VISA Cash App Racing Bulls / Red Bull"), racingBulls);
   assert.equal(U.findTeam("Oracle Red Bull Racing"), redBull);
   assert.equal(U.findTeam("Sauber Motorsport"), audi);
+  // OpenF1's names in the picker's first seasons (#15340): 2024 "RB", 2023 "AlphaTauri" and "Alfa Romeo".
+  assert.equal(U.findTeam("RB"), racingBulls);
+  assert.equal(U.findTeam(" rb "), racingBulls);
+  assert.equal(U.findTeam("AlphaTauri"), racingBulls);
+  assert.equal(U.findTeam("Alfa Romeo"), audi);
+  assert.equal(U.findTeam("Red Bull Racing"), redBull);
+  assert.equal(U.findTeam("Forbes Racing"), null, "\"rb\" inside another name is no match");
   assert.equal(U.findTeam("unknown team"), null);
   assert.equal(U.findTeam(undefined), null);
   assert.equal(vm.runInContext("DataTabUtils.findTeam('Red Bull')", host().ctx), null);
