@@ -146,3 +146,46 @@ export function sortCombosMinRebuild(cells, preferDark = false) {
     return (wxOrder[a.weather] ?? 9) - (wxOrder[b.weather] ?? 9);
   });
 }
+
+// Everything needed to review a grid travels with the PNGs. Relative links
+// also work when the archive is extracted and opened with file://.
+export function gridGallery(report) {
+  const { track, turn, frac, viewport, backend, cells } = report;
+  if (!/^[a-z0-9_]+$/.test(track)) throw Error("Invalid circuit id");
+  const title = track.replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase());
+  const position = turn == null ? (Number(frac) * 100).toFixed(2) + "% lap" : "Turn " + Number(turn);
+  const renderer = String(backend).replace(/[^a-zA-Z0-9_-]/g, "");
+  const groups = TODS.map(tod => {
+    const shots = WEATHERS.map(weather => {
+      const key = tod + "-" + weather;
+      const label = tod + " · " + weather;
+      return `<a data-weather="${weather}" href="${key}.png"><img alt="${label}" src="${key}.png">
+        <span>${label}<small>L ${cells[key].meanL.toFixed(1)}</small></span></a>`;
+    });
+    return `<section aria-label="${tod}">${shots.join("\n")}</section>`;
+  });
+  return `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title} · ${position} · Lighting</title>
+<style>
+*{box-sizing:border-box}body{margin:3vw auto;padding:0 3vw;max-width:1800px;color:#f6f7f9;background:#101215;font:16px system-ui}
+header,nav,span{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{letter-spacing:-.045em;margin:0}p,small{color:#bac2ce}p{font-size:14px}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;border-top:1px solid #353b43;padding:22px 0}
+a,select{color:inherit;background:#242931;border:none;border-radius:6px;text-decoration:none;overflow:hidden}
+nav a,select,span{padding:9px 12px}a:hover,a:focus-visible{background:#e9eff6;color:#0f141a}
+a:hover small,a:focus-visible small{color:inherit}img{width:100%;display:block}span,select{text-transform:capitalize}
+@media(max-width:900px){section{grid-template-columns:repeat(2,1fr)}}@media(max-width:540px){section{grid-template-columns:1fr}}
+</style>
+<header><h1>${title} · ${position}</h1><nav><a href="${track}-wx-grid.png">Contact sheet</a><a href="luminance.json">Data</a></nav></header>
+<p>${renderer} · ${Number(viewport.width)} × ${Number(viewport.height)} · Camera ${Number(report.eye)} m · ${Number(report.fov)}° field of view · Seed ${Number(report.seed)}</p>
+<header><p>Open a shot for full size. L is average image brightness from 0 to 255.</p>
+<label>Weather <select><option value="">All</option>${WEATHERS.map(w => '<option>'+w+'</option>').join("")}</select></label></header>
+${groups.join("\n")}
+<script>
+document.querySelector("select").onchange = function () {
+  for (const shot of document.querySelectorAll("[data-weather]"))
+    shot.hidden = !!this.value && shot.dataset.weather !== this.value;
+};
+</script></html>\n`;
+}

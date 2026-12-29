@@ -2,9 +2,13 @@
 // saturation, lighting ratios, turnFrac. Pure, no browser.
 import assert from "node:assert/strict";
 import test from "node:test";
+import fs from "node:fs";
+import path from "node:path";
+import sharp from "sharp";
+import { cli, fixture } from "../helpers/validation-cli.mjs";
 import {
   TODS, WEATHERS, CELL_COUNT, DEFAULT_EYE_H, DEFAULT_FOV, DEFAULT_SEED,
-  cellLayout, sheetSize, luma709, saturation01, luminanceStats,
+  gridGallery, cellLayout, sheetSize, luma709, saturation01, luminanceStats,
   lightingRatios, turnFrac, sortCombosMinRebuild, cellMeanL,
 } from "../../tools/shot/lib/wx-grid.mjs";
 
@@ -94,4 +98,80 @@ test("sortCombosMinRebuild groups day vs dark", () => {
   // storm column present in both groups
   assert.ok(darkFirst.some((c) => c.weather === "storm" && c.tod === "night"));
   assert.ok(dayFirst.some((c) => c.key === "day-storm"));
+});
+
+const tool = "tools/shot/wx-grid.mjs";
+const plan = (...args) => cli(tool, [...args, "--plan"]);
+
+test("a circuit alone plans all 24 frames at Turn 1 without a browser", () => {
+  const result = plan("Monza");
+  assert.equal(result.status, 0, result.stderr);
+  const grid = JSON.parse(result.stdout);
+  assert.equal(grid.track, "monza");
+  assert.equal(grid.turn, "1");
+  assert.equal(grid.cells, 24);
+  assert.deepEqual(grid.weathers, WEATHERS);
+  assert.deepEqual(grid.tods, TODS);
+  assert.deepEqual(JSON.parse(plan("--track", "monza", "--turn", "1").stdout), grid);
+  const partial = JSON.parse(plan("Paul Ricard", "--frac", "0.35").stdout);
+  assert.equal(partial.track, "paul_ricard");
+  assert.equal(partial.turn, null);
+  assert.equal(partial.frac, "0.35");
+});
+
+test("reject ambiguous or invalid grid inputs before launching Chromium", () => {
+  for (const args of [["monza", "spa"], ["monza", "--turn", "2", "--frac", "0.2"],
+    ["monza", "--turn", "0"], ["monza", "--frac", "1.2"], ["monza", "--weather", "fog"], ["bogus"]]) {
+    const result = plan(...args);
+    assert.equal(result.status, 2, result.stderr);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr.split(":")[0], "wx-grid");
+  }
+});
+
+test("offline gallery links all 24 PNGs in time and weather order", () => {
+  const cells = Object.fromEntries(cellLayout().reverse().map(c => [c.key, { meanL: 12.34 }]));
+  const html = gridGallery({ track: "spa", turn: 1, cells, viewport: { width: 720, height: 405 },
+    backend: "three", fov: 60, eye: 4.25, seed: 42 });
+  assert.deepEqual([...html.matchAll(/src="([^"]+)"/g)].map(m => m[1]), cellLayout().map(c => c.key + ".png"));
+  assert.equal(html.match(/<h1>(.*?)<\/h1>/)?.[1], "Spa · Turn 1");
+  const links = [...html.matchAll(/href="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(links, ["spa-wx-grid.png", "luminance.json", ...cellLayout().map(c => c.key + ".png")]);
+  assert.deepEqual([...html.matchAll(/<small>L ([0-9.]+)<\/small>/g)].map(m => Number(m[1])), Array(24).fill(12.3));
+  assert.doesNotMatch(html, /https?:\/\//);
+});
+
+test("offline repack rejects missing, duplicate and blank frames before publishing a gallery", async t => {
+  const dir = fixture(t);
+  const run = () => cli(tool, ["spa", "--out", dir, "--repack"]);
+  const report = { tool: "wx-grid", track: "spa", viewport: { width: 96, height: 64 }, cells: {} };
+  const image = async (key, channel) => {
+    const data = Buffer.alloc(96 * 64 * 3, channel);
+    data.fill(0, data.length / 2);
+    const file = key + ".png";
+    await sharp(data, { raw: { width: 96, height: 64, channels: 3 } }).png().toFile(path.join(dir, file));
+    const [tod, weather] = key.split("-");
+    report.cells[key] = { tod, weather, file, meanL: channel / 2 };
+  };
+  for (const [i, cell] of cellLayout().entries()) await image(cell.key, 120 + i);
+  fs.writeFileSync(path.join(dir, "luminance.json"), JSON.stringify(report));
+  const first = path.join(dir, "dawn-dry.png"), next = path.join(dir, "dawn-wet.png");
+  fs.unlinkSync(next);
+  const rejected = message => {
+    const result = run();
+    assert.equal(result.status, 2);
+    assert.equal(result.stderr.trim(), "wx-grid: " + message);
+    assert.equal(fs.existsSync(path.join(dir, "index.html")), false);
+    assert.equal(fs.existsSync(path.join(dir, "spa-wx-grid.zip")), false);
+  };
+  rejected("Missing screenshot dawn-wet.png");
+  fs.copyFileSync(first, next);
+  rejected("dawn-wet duplicates dawn-dry");
+  await image("dawn-wet", 0);
+  rejected("Missing scene in dawn-wet");
+  await image("dawn-wet", 121);
+  fs.copyFileSync(first, path.join(dir, "spa-wx-grid.png"));
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(fs.existsSync(path.join(dir, "index.html")));
 });

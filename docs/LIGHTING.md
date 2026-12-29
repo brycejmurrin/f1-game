@@ -263,6 +263,24 @@ within the active budget described above and uploads the light uniforms. When th
 
 ---
 
+## Capture every time and weather combination
+
+Run `node tools/shot/wx-grid.mjs monza` from the repository root with Chromium installed.
+Replace `monza` with a circuit ID. The default camera is 4.25 m above Turn 1 with a 60° field
+of view. A solo session, fixed camera, full race fog and seed 42 keep the shots comparable.
+Dawn, day, dusk and night each get dry, wet, rain, storm, overcast and fog shots.
+Storm shares the rain profile and adds its own weather effects.
+
+Open `artifacts/wx-grid/monza-T1/index.html` to filter by weather or open a full-size PNG.
+The folder also contains a contact sheet and `luminance.json`. With the `zip` command
+installed, `monza-wx-grid.zip` bundles those files and the 24 originals for offline review.
+
+- Preview the capture settings without starting Chromium with `node tools/shot/wx-grid.mjs spa --plan`.
+- Choose another viewpoint with `--turn 3` or `--frac 0.35`. For repeat comparisons use the
+  same `--backend three --viewport 852x480` and distinct output folders such as `--out artifacts/lighting/spa-before`.
+- Recheck saved shots and rebuild the gallery and ZIP with `node tools/shot/wx-grid.mjs spa --out artifacts/lighting/spa-before --repack`.
+  Repacking preserves the original camera settings and requires the report and contact sheet.
+
 ## Live inspection & control
 
 ```js
