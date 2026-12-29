@@ -684,14 +684,40 @@ test("the chequered cut holds its finish-line shot for CHEQ_S before the orbit s
   assert.equal(api.status().phase, "orbit", "orbit after CHEQ_S");
 });
 
-test("orbit redraws are capped at 30 per second even with a 120 Hz tick", () => {
-  const car = { s: 0, x: 0, px: 1, py: 1, pz: 2, head: 0, speed: 0, finPos: 1 };
-  const { G, api } = liveCam([car]);
-  api.onFlag(); api.startOrbit();
-  const poses = new Set();
-  for (let i = 0; i < 120; i++) { api.tick(1 / 120); poses.add(G.dbgCam.eye.join()); }   // one simulated second (dbgCam is pooled: count distinct poses)
-  assert.ok(poses.size <= 31, `published ${poses.size} poses in one second`);
-  assert.ok(poses.size >= 28, "…and still ~30, not starved");
+// #15341: a 1/30 gate that dropped its remainder re-posed 15-24 times a second. Frame times carry ±0.5 ms of jitter.
+const jitter = (hz, i) => 1 / hz + [0.5, -0.5, 0.3, -0.4, 0.1][i % 5] / 1000;
+for (const hz of [30, 60, 120]) for (const phase of ["chequered", "orbit", "podium"]) {
+  test(`${phase} re-poses every frame at ${hz} Hz with jitter (#15341)`, () => {
+    const car = { s: 0, x: 0, px: 1, py: 1, pz: 2, head: 0, speed: 0, finPos: 1 };
+    const { R, G, api } = liveCam([car]);
+    if (phase === "podium") api.startPodium();
+    else { api.onFlag(); if (phase === "orbit") api.startOrbit(); }
+    const yaw = () => Math.atan2(G.dbgCam.eye[0] - car.px, G.dbgCam.eye[2] - car.pz);
+    // publish() clears dbgCam.roll: a sentinel left there counts the re-poses, even of a still shot.
+    let poses = 0, t = 0;
+    const y0 = yaw();
+    for (let i = 0; i < hz; i++) {
+      const dt = jitter(hz, i);
+      G.dbgCam.roll = 9; api.tick(dt); t += dt;
+      if (G.dbgCam.roll === 0) poses++;
+    }
+    assert.equal(api.status().phase, phase);
+    assert.equal(poses, hz, `re-posed ${(poses / t).toFixed(1)} times a second`);
+    if (phase === "chequered") return;
+    const rate = (yaw() - y0) * 180 / Math.PI / t;
+    assert.ok(Math.abs(rate - 360 / R.ORBIT_PERIOD_S) < 1e-6, `orbit speed ${rate} deg/s`);
+  });
+}
+
+test("the orbit asks for road banking with one pooled result, now that it runs every frame (#15341)", () => {
+  const outs = new Set(), car = { s: 0, x: 0, px: 1, py: 1, pz: 2, finPos: 1 };
+  const R = boot({ Tracks: { sample() {}, banking: (_t, _s, _x, out) => { outs.add(out); return out || null; } } });
+  const G = { player: car, cars: [car], dbgCam: null, gfx: {}, track: {} };
+  const api = R.create(G);
+  api.startPodium();
+  for (let i = 0; i < 10; i++) api.tick(1 / 60);
+  assert.equal(outs.size, 1);
+  assert.ok([...outs][0], "a scratch object is passed, so banking() allocates nothing");
 });
 
 test("reset uninstalls the results camera and ends the session", () => {
@@ -821,7 +847,7 @@ test("resuming after a forced preview judges the actual preceding draw", () => {
   assert.deepEqual(judged, [true], "governor sees the preview that actually drew");
 });
 
-test("#5030 highlights re-pose on every rendered frame (the flag and the orbit keep their 30 Hz cap)", () => {
+test("#5030 highlights re-pose on every rendered frame", () => {
   const R = boot(), winner = { finPos: 1, s: 10, px: 10, pz: 0 };
   let applies = 0;
   const G = { player: winner, cars: [winner], gfx: {}, camVantage: (_m, s) => ({ eye: [s, 5, -10], tgt: [s, 0, 0], fov: 58 }) };
