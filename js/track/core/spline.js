@@ -181,6 +181,55 @@ const TrackSpline = (function () {
     return (track._segGrid = { px, pz, n, x0, z0, gnx, gnz, start, list });
   }
 
+  // project()'s search state: one typed array, so a better segment stores raw
+  // doubles and no closure or boxed number is made per call (#15232). project()
+  // sets every slot before it searches, so nothing carries over between calls.
+  const Q_X = 0, Q_Z = 1, Q_Y = 2, Q_HINT = 3, Q_COST = 4, Q_D2 = 5, Q_K = 6, Q_T = 7, Q_CX = 8, Q_CZ = 9;
+  const _q = new Float64Array(10);
+  const CONT = 0.08;                    // weight of the arc-length penalty
+
+  // Cost the segments at positions q0 <= q < q1 against the best so far: list[q]
+  // with a grid `list` (ties go to the lowest index, as the ascending scan's
+  // strict < does), else q itself wrapped onto the lap (the first one wins).
+  function scanSegs(track, list, q0, q1, useY) {
+    const n = track.n, L = track.total, ds = L / n;
+    const px = track.px, py = track.py, pz = track.pz;
+    const wx = _q[Q_X], wz = _q[Q_Z], wy = _q[Q_Y], hs = _q[Q_HINT];
+    for (let q = q0; q < q1; q++) {
+      const i = list ? list[q] : ((q % n) + n) % n, j = (i + 1) % n;
+      const ax = px[i], az = pz[i];
+      const dx = px[j] - ax, dz = pz[j] - az;
+      const len2 = dx * dx + dz * dz || 1e-6;
+      let t = ((wx - ax) * dx + (wz - az) * dz) / len2;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      const cx = ax + t * dx, cz = az + t * dz;
+      const ex = wx - cx, ez = wz - cz;
+      const d2 = ex * ex + ez * ez;
+      let cost = d2;
+      if (hs >= 0) {
+        let da = ((i + t) * ds) - hs;     // the shorter way round, by comparison: Math.abs / Math.min
+        if (da < 0) da = -da;             // calls boxed ~70 B a segment in the allocation census
+        if (L - da < da) da = L - da;
+        cost += CONT * da * da;
+      }
+      if (useY) {
+        const cy = py[i] + (py[j] - py[i]) * t;
+        const ey = wy - cy;
+        cost += ey * ey;
+      }
+      if (cost < _q[Q_COST] || (list && cost === _q[Q_COST] && i < _q[Q_K])) {
+        _q[Q_COST] = cost; _q[Q_D2] = d2; _q[Q_K] = i; _q[Q_T] = t; _q[Q_CX] = cx; _q[Q_CZ] = cz;
+      }
+    }
+  }
+
+  // Cells a0..a1 of grid row b: neighbours in a row are neighbours in the list.
+  function scanRow(track, G, b, a0, a1, useY) {
+    if (a0 > a1) return;
+    const row = b * G.gnx, q0 = G.start[row + a0], q1 = G.start[row + a1 + 1];
+    if (q0 < q1) scanSegs(track, G.list, q0, q1, useY);
+  }
+
   // Optional `out` ({ s, lat, k, heading, dist }) avoids a fresh object per call.
   // Flyby offRoad alone does 25 projects per prop box; cam-avoid / flyby-clear
   // hit this every blocked broadcast frame. Callers that omit `out` still get a
@@ -193,70 +242,45 @@ const TrackSpline = (function () {
       return o;
     }
     const ds = L / n;
-    const px = track.px, pz = track.pz, rx = track.rx, rz = track.rz, tx = track.tx, tz = track.tz;
+    const rx = track.rx, rz = track.rz, tx = track.tx, tz = track.tz;
     // Height is only usable when BOTH the query carries one and the track has a
     // profile; a track built without py must behave exactly as before.
     const py = track.py;
     const useY = (wy != null && isFinite(wy) && py && py.length === n);
-    let bestD2 = Infinity, bestCost = Infinity, bestK = 0, bestT = 0, bestCx = 0, bestCz = 0;
-    const hs = (hint != null && isFinite(hint)) ? (((hint % L) + L) % L) : -1;
-    const CONT = 0.08;                    // weight of the arc-length penalty
-    function evalSeg(i) {
-      const j = (i + 1) % n;
-      const ax = px[i], az = pz[i];
-      const dx = px[j] - ax, dz = pz[j] - az;
-      const len2 = dx * dx + dz * dz || 1e-6;
-      let t = ((wx - ax) * dx + (wz - az) * dz) / len2;
-      if (t < 0) t = 0; else if (t > 1) t = 1;
-      const cx = ax + t * dx, cz = az + t * dz;
-      const ex = wx - cx, ez = wz - cz;
-      const d2 = ex * ex + ez * ez;
-      let cost = d2;
-      if (hs >= 0) {
-        let da = Math.abs(((i + t) * ds) - hs); da = Math.min(da, L - da);
-        cost += CONT * da * da;
-      }
-      if (useY) {
-        const cy = py[i] + (py[j] - py[i]) * t;
-        const ey = wy - cy;
-        cost += ey * ey;
-      }
-      if (cost < bestCost || (lowest && cost === bestCost && i < bestK)) { bestCost = cost; bestD2 = d2; bestK = i; bestT = t; bestCx = cx; bestCz = cz; }
-    }
-    let lowest = false;   // grid search: ties go to the lowest index, as the ascending scan's strict < does
-    const G = (hint == null || !isFinite(hint)) && n >= SEG_MIN_N && isFinite(wx) && isFinite(wz) ? segGrid(track) : null;
-    if (hint != null && isFinite(hint)) {
+    const hinted = hint != null && isFinite(hint);
+    _q[Q_X] = wx; _q[Q_Z] = wz; _q[Q_Y] = useY ? wy : 0;
+    _q[Q_HINT] = hinted ? (((hint % L) + L) % L) : -1;
+    _q[Q_COST] = Infinity; _q[Q_D2] = Infinity;
+    _q[Q_K] = 0; _q[Q_T] = 0; _q[Q_CX] = 0; _q[Q_CZ] = 0;
+    const G = !hinted && n >= SEG_MIN_N && isFinite(wx) && isFinite(wz) ? segGrid(track) : null;
+    if (hinted) {
       const h = ((Math.round(hint / ds) % n) + n) % n;
       const W = 16;                       // ±16 nodes around last position
-      for (let d = -W; d <= W; d++) evalSeg(((h + d) % n + n) % n);
+      scanSegs(track, null, h - W, h + W + 1, useY);
     } else if (G) {
-      lowest = true;
-      const C = SEG_CELL, gnx = G.gnx, gnz = G.gnz, start = G.start, list = G.list;
+      const C = SEG_CELL, gnx = G.gnx, gnz = G.gnz;
       const ci = Math.floor((wx - G.x0) / C), cj = Math.floor((wz - G.z0) / C);
       // Rings below rMin miss the grid (a query off its edge), rings past rMax
       // hold nothing more; each ring is walked clipped to the grid, so a query
       // kilometres out costs the grid's rings, not the empty ones before it.
       const rMin = Math.max(ci < 0 ? -ci : ci >= gnx ? ci - gnx + 1 : 0, cj < 0 ? -cj : cj >= gnz ? cj - gnz + 1 : 0);
       const rMax = Math.max(Math.abs(ci), Math.abs(gnx - 1 - ci), Math.abs(cj), Math.abs(gnz - 1 - cj));
-      const cellSegs = (a, b) => {
-        const c = b * gnx + a;
-        for (let q = start[c], e = start[c + 1]; q < e; q++) evalSeg(list[q]);
-      };
       for (let r = rMin; r <= rMax; r++) {
         // every cell of ring r lies >= (r - 1) whole cells from the query (1 cm
         // of slack for the clamped closest point rounding across a cell edge)
         const lb = (r - 1) * C - 0.01;
-        if (lb > 0 && lb * lb > bestCost) break;
+        if (lb > 0 && lb * lb > _q[Q_COST]) break;
         const a0 = Math.max(ci - r, 0), a1 = Math.min(ci + r, gnx - 1);
         const b0 = Math.max(cj - r + 1, 0), b1 = Math.min(cj + r - 1, gnz - 1);
-        if (cj - r >= 0 && cj - r < gnz) for (let a = a0; a <= a1; a++) cellSegs(a, cj - r);
-        if (r > 0 && cj + r >= 0 && cj + r < gnz) for (let a = a0; a <= a1; a++) cellSegs(a, cj + r);
-        if (r > 0 && ci - r >= 0 && ci - r < gnx) for (let b = b0; b <= b1; b++) cellSegs(ci - r, b);
-        if (r > 0 && ci + r >= 0 && ci + r < gnx) for (let b = b0; b <= b1; b++) cellSegs(ci + r, b);
+        if (cj - r >= 0 && cj - r < gnz) scanRow(track, G, cj - r, a0, a1, useY);
+        if (r > 0 && cj + r >= 0 && cj + r < gnz) scanRow(track, G, cj + r, a0, a1, useY);
+        if (r > 0 && ci - r >= 0 && ci - r < gnx) for (let b = b0; b <= b1; b++) scanRow(track, G, b, ci - r, ci - r, useY);
+        if (r > 0 && ci + r >= 0 && ci + r < gnx) for (let b = b0; b <= b1; b++) scanRow(track, G, b, ci + r, ci + r, useY);
       }
     } else {
-      for (let i = 0; i < n; i++) evalSeg(i);
+      scanSegs(track, null, 0, n, useY);
     }
+    const bestK = _q[Q_K] | 0, bestT = _q[Q_T], bestCx = _q[Q_CX], bestCz = _q[Q_CZ];
     const j = (bestK + 1) % n;
     const s = ((bestK + bestT) * ds) % L;
     // signed lateral offset along the interpolated right vector (ground plane)
@@ -268,7 +292,7 @@ const TrackSpline = (function () {
     const h0 = tx[bestK] + (tx[j] - tx[bestK]) * bestT;
     const h2 = tz[bestK] + (tz[j] - tz[bestK]) * bestT;
     const heading = Math.atan2(h0, h2);
-    const dist = Math.sqrt(bestD2);
+    const dist = Math.sqrt(_q[Q_D2]);
     if (out) { out.s = s; out.lat = lat; out.k = bestK; out.heading = heading; out.dist = dist; return out; }
     return { s, lat, k: bestK, heading, dist };
   }
