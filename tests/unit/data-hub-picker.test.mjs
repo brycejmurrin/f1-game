@@ -541,6 +541,24 @@ for (const where of ["on return to it", "while another tab is on screen"]) test(
   h.DataHub.close();
 });
 
+test("a failed reload after a cancelled driver list leaves no spinner under its error card", async () => {
+  const clock = { now: Date.parse("2026-10-04T15:00:00Z"), setTimeout, clearTimeout };
+  const h = harness({ realTelemetry: true, drivers: TWO, clock });
+  h.DataHub.open("telemetry");
+  for (const name of ["latestSession", "meetings"]) await h.settle(name);
+  const [list] = h.pending.splice(h.pending.findIndex((p) => p.name === "drivers"), 1);
+  h.tab("schedule"); await h.flush();
+  list.reject(cancelledError()); await h.drain();
+  clock.now += 10 * 60000;                           // the shared selection is stale: the rebuild asks for the latest session
+  h.tab("telemetry"); await h.flush();
+  const at = h.pending.findIndex((p) => p.name === "latestSession");
+  assert.ok(at >= 0, "the rebuild asks again");
+  h.pending.splice(at, 1)[0].reject(new Error("offline")); await h.flush();
+  assert.ok(h.content().querySelector(".dh-retry"), "the error offers RETRY");
+  assert.equal(h.content().querySelector(".dh-spinner"), null);
+  h.DataHub.close();
+});
+
 test("a driver list cancelled by closing the hub asks for nothing more", async () => {
   const h = harness({ realTelemetry: true, drivers: TWO });
   h.DataHub.open("telemetry");

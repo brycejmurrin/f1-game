@@ -522,7 +522,8 @@ const DataHub = (function () {
       // from an hour ago is still the schedule; the footnote already says how
       // old a view is, and errorBlock says the
       // refresh failed rather than pretending there is nothing to show.
-      const st = state[id];
+      // A node still LOADING holds only a spinner: no copy to keep (#15377).
+      const st = state[id] && state[id].status === "loading" ? null : state[id];
       state[id] = st && st.node
         ? { node: st.node, at: st.at, dataAt: st.dataAt, offlineCopy: st.offlineCopy, hasData: st.hasData, status: "failed", error: err }
         : { node: null, at: 0, status: "failed", error: err };
