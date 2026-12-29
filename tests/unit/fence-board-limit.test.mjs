@@ -61,11 +61,17 @@ function pastRun(track, contact, run, k) {
 }
 
 // Where the pit entry/exit road leaves the track, TrackPit.openBoundary opens the limit through whatever
-// line stood there; the barrier in front of the run is still drawn (montreal's wall at the entry).
-const pitOwned = (track, side, k) => {
+// line stood there; the barrier in front of the run is still drawn (montreal's wall at the entry). Only the
+// mouths are excused: beside the pit wall the wall's face is the limit, and pastRun judges it.
+const pitMouth = (track, contact, side, k) => {
   const p = track.pit;
-  return !!(p && !p.painted && p.side === side && p.keep[k] > 0);
+  return !!(p && !p.painted && p.side === side && p.keep[k] > 0)
+    && !(contact.pitWallX(track, k / track.n * track.total) * side > 0);
 };
+
+// Runs whose every panel the road / overlap guards refuse: nothing is drawn, so nothing can be driven through.
+// Any other run that draws nothing means the recorder (or a move) lost it.
+const UNDRAWN = new Set(["indianapolis board 0.980-0.030 side=1", "shanghai board 0.970-0.010 side=1"]);
 
 test("fleet: no drawn fence or sponsor board is more than 1 m inside the driving limit", () => {
   const env = buildContext({ instrument: false });
@@ -73,7 +79,7 @@ test("fleet: no drawn fence or sponsor board is more than 1 m inside the driving
     `${fs.readFileSync(path.join(ROOT, "js/physics/contact-geometry.js"), "utf8")};ContactGeometry`, env.sandbox,
     { filename: absSrc("js/physics/contact-geometry.js") });
   const runs = recordRuns(env.sandbox);
-  const bad = [], panels = { fence: 0, board: 0 };
+  const bad = [], empty = [], panels = { fence: 0, board: 0 };
   for (const def of env.Tracks.LIST) {
     runs.length = 0;
     let track;
@@ -81,13 +87,15 @@ test("fleet: no drawn fence or sponsor board is more than 1 m inside the driving
       track = env.Tracks.build(def);
       for (const run of runs) {
         panels[run.kind] += run.nodes.size;
+        const name = `${def.id} ${run.kind} ${run.s0.toFixed(3)}-${run.s1.toFixed(3)} side=${run.side}`;
+        if (!run.nodes.size && !UNDRAWN.has(name)) empty.push(`${name} gap=${run.gap}`);
         let worst = 0, at = 0, count = 0;
         for (const k of run.nodes) {
-          if (pitOwned(track, run.side, k)) continue;
+          if (pitMouth(track, contact, run.side, k)) continue;
           const past = pastRun(track, contact, run, k);
           if (past > MAX_INSIDE + 1e-3) { count++; if (past > worst) { worst = past; at = k; } }
         }
-        if (count) bad.push(`${def.id} ${run.kind} ${run.s0.toFixed(3)}-${run.s1.toFixed(3)} side=${run.side} gap=${run.gap}: `
+        if (count) bad.push(`${name} gap=${run.gap}: `
           + `${count}/${run.nodes.size} panels, worst ${worst.toFixed(1)} m at ${(at / track.n).toFixed(3)}`);
       }
     } finally {
@@ -96,6 +104,7 @@ test("fleet: no drawn fence or sponsor board is more than 1 m inside the driving
     }
   }
   assert.ok(panels.fence > 5000 && panels.board > 500, `the recorder saw too little: ${JSON.stringify(panels)}`);
-  assert.deepEqual(bad, [], "the car drives through these: move each run to just behind the limit "
+  assert.deepEqual(empty, [], "these runs draw no panel at all (lap fractions and side in the engine frame)");
+  assert.deepEqual(bad, [], "lap fractions and side in the engine frame; the car drives through these: move each run to just behind the limit "
     + "(fence gap 10.3, board 10.1 on open run-off) or give the stretch the barrier it is missing");
 });

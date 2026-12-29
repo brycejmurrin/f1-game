@@ -541,7 +541,8 @@
         guardrail(s0, s1,  1, 8, [0.80, 0.81, 0.83]);
       }
       guardrail(0.94, 0.06, 1, 4.0, [0.85, 0.85, 0.88]);
-      fence(0.95, 0.06, -1, 10.3, 4, [0.74, 0.76, 0.80]);
+      // 10.1, not 10.3: any further out and the floodlight by the line has no clear ground behind the limit.
+      fence(0.95, 0.06, -1, 10.1, 4, [0.74, 0.76, 0.80]);
       for (const s of [0.14, 0.22, 0.40, 0.56, 0.70, 0.90]) {
         marshalPost(K(s), hash(K(s)) < 0.5 ? -1 : 1, 9);
       }
@@ -694,7 +695,7 @@
       signBoard(K(0.312), -1, 8, "corner", 5);   // Borgo San Lorenzo = turns[4] (apex 0.3187; was "6", Casanova is 0.386)
       signBoard(K(0.518), 1, 8, "corner", 9);   // Arrabbiata 2 = T9 = turns[8] (FIA 2020 map; apex 0.518)
       signBoard(K(0.857), 1, 8, "corner", 15);
-      sponsorHoarding(0.930, 0.060, -1, 10.1, { h: 1.2, step: 10,
+      sponsorHoarding(0.930, 0.060, -1, 9.9, { h: 1.2, step: 10,
         palette: [ROSSO, [0.94, 0.92, 0.88], [0.10, 0.34, 0.20], [0.96, 0.76, 0.06]] });
       cameraTower(K(0.030), -1, 26, { h: 16 });
       cameraTower(K(0.152), -1, 30, { h: 18 });
