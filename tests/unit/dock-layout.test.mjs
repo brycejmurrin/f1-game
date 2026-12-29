@@ -482,6 +482,7 @@ function bootCreate(opts = {}) {
   let leaveSettings;
   const ctx = {
     Log: { info() {}, warn() {}, debug() {}, enabled() { return false; } },
+    setTimeout: () => 0, clearTimeout() {},   // the viewport settle timer (#15225); a test that needs it installs its own
     window: { innerWidth: 400, innerHeight: 800, addEventListener(t, fn) { winL[t] = fn; } },
     document: {
       documentElement: {},
@@ -1768,6 +1769,55 @@ test("five viewport events in one frame paint once (rAF latch); a live drag stil
   assert.equal(fits, 1, "the frame paints once");
   winL.resize({});
   assert.equal(frames.length, 1, "the latch re-arms after its frame");
+});
+
+// #15225: iOS can fire every viewport event with the old sizes and nothing once the new ones land.
+test("a rotation whose sizes land after the last event moves the dock to the new screen's pixels on one settle timer", () => {
+  const { ctx, winL, els } = bootCreate();
+  const frames = [], timers = new Map();
+  let id = 0, fits = 0;
+  ctx.GameHud = { invalidateFit() { fits++; } };
+  ctx.requestAnimationFrame = (cb) => { frames.push(cb); return frames.length; };
+  ctx.setTimeout = (cb) => { timers.set(++id, cb); return id; };
+  ctx.clearTimeout = (t) => { timers.delete(t); };
+  const at = () => els["dock-left"].style.transform;
+  const portrait = at();
+  winL.resize({}); winL.orientationchange({}); winL.resize({});
+  assert.equal(timers.size, 1, "each event replaces the timer");
+  frames.shift()();
+  assert.equal(at(), portrait, "the frame still saw the old sizes");
+  assert.equal(fits, 1);
+  ctx.window.innerWidth = 852; ctx.window.innerHeight = 393;
+  const [settle] = timers.values(); timers.clear(); settle();
+  assert.equal(fits, 2, "one more paint");
+  assert.equal(frames.length, 0);
+  const landscape = at();
+  assert.notEqual(landscape, portrait, "repainted from the new size");
+  winL.resize({}); frames.shift()();
+  assert.equal(at(), landscape, "the same pixels a resize at the new size paints");
+});
+
+test("the viewport settle timer never paints under a live drag (#15225)", () => {
+  const { ctx, api, winL, docL, els } = bootCreate();
+  let fits = 0, settle = null;
+  ctx.GameHud = { invalidateFit() { fits++; } };
+  ctx.requestAnimationFrame = () => 1;
+  ctx.setTimeout = (cb) => { settle = cb; return 1; };
+  const target = { closest() { return null; } };
+  els["dock-right"].contains = (t) => t === target;
+  els["dock-left"].contains = () => false;
+  const ev = (o) => Object.assign({ target, pointerId: 1, preventDefault() {} }, o);
+  api.setEditing(true);
+  winL.resize({});
+  const due = settle;
+  docL.pointerdown(ev({ clientX: 300, clientY: 700 }));
+  const before = fits;
+  due();
+  assert.equal(fits, before, "the drag keeps its geometry");
+  docL.pointerup(ev({}));
+  const released = fits;
+  due();
+  assert.equal(fits, released + 1, "the same paint runs once no drag is live");
 });
 
 // ── #14003 member 2: a MOVED photo stick keeps a safe-box size cap, and the safe-area clamp measures the disc
