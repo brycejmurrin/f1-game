@@ -331,7 +331,9 @@ const STRIP = {
   // 2026-12-21 #14130 (PR #14179): Lesmo 2 R=65 m fillet (monza.js, lap 4.3 m shorter, T7 run-off/walls reshape)
   //   and verge shrubs skipped beside the marshal posts (scenery/monza.js). Emission 316320 -> 316372,
   //   strip-after 287887 -> 287853 (props-tris.cjs monza: identical).
-  monza: { before: 316372, after: 287853 },
+  // 2026-12-29 #15316 (PR #15334): six new sponsor board runs, 81 boards x 36 tris (panel and two posts).
+  //   Emission 316372 -> 319288, strip-after 287853 -> 290089 (props-tris.cjs monza: identical).
+  monza: { before: 319288, after: 290089 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {
