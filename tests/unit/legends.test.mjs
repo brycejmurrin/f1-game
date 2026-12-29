@@ -303,7 +303,7 @@ test("a legend's skill and simulated qualifying lap use his record's ratings, no
       const t = G.qualiSim(0).find((r) => r.driverId === c.driverId).t;
       const base = sb.Quali.create(G).carLap(c, G.track, sb.TyreModel.weatherGrip(sb.TyreModel.treadFor(G.raceWeather, G.trackWetness()), G.trackWetness()));
       // Less the round's team form (#15210), which every car of a team shares: what is left is his own spread.
-      const form = (sb.Career.hash(G.simSeed(), 0, "quali-form", c.team.id) - 0.5) * 2 * 0.003;
+      const form = (sb.Career.hash(G.simSeed(), 0, "quali-form", c.team.id) - 0.5) * 2 * 0.007;
       field[id] = { off: Math.abs(t / base / (1 + form) - 1), max: 0.012 * (1 - want.consistency / 100) };
       assert.ok(field[id].off <= field[id].max + 1e-9, `${id}: lap is ${field[id].off} off his pace, consistency ${want.consistency} allows ${field[id].max}`);
     }

@@ -1240,7 +1240,7 @@ function hash32() {
   return vm.runInContext("Hash32", ctx).unit;
 }
 
-test("team form: seeded per round, shared by both cars of a team, within 0.3 % of the lap", () => {
+test("team form: seeded per round, shared by both cars of a team, within 0.7 % of the lap", () => {
   let lo = Infinity, hi = -Infinity;
   const winners = new Set();
   for (let round = 0; round < 60; round++) {
@@ -1249,12 +1249,12 @@ test("team form: seeded per round, shared by both cars of a team, within 0.3 % o
     for (const team of ["rb", "me", "fe"]) {
       assert.equal(of(team + 0), of(team + 1), `round ${round}: both ${team} cars share the form`);
       const f = of(team + 0) / base - 1;
-      assert.ok(Math.abs(f) <= 0.003 + 0.0005 / base, `round ${round} ${team}: ${f}`);
+      assert.ok(Math.abs(f) <= 0.007 + 0.0005 / base, `round ${round} ${team}: ${f}`);
       lo = Math.min(lo, f); hi = Math.max(hi, f);
     }
     winners.add(rows[0].team);
   }
-  assert.ok(lo < -0.0025 && hi > 0.0025, `the draw uses the whole band: ${lo} to ${hi}`);
+  assert.ok(lo < -0.006 && hi > 0.006, `the draw uses the whole band: ${lo} to ${hi}`);
   assert.equal(winners.size, 3, "equal teams each lead some rounds");
 });
 

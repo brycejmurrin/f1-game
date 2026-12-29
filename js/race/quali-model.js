@@ -95,7 +95,7 @@ const Quali = (function () {
   const OT_FIRE_V = 0.9;        // of vTop(): an AI qualifying lap fires its Overtake pot on the first pull below this (game.js fire branch)
   const EXEC_SPREAD = 0.012;
   const QUALI_BIAS = 0.003;
-  const TEAM_FORM = 0.003;      // ± of the lap: how far a TEAM's car suits this weekend, one draw per round
+  const TEAM_FORM = 0.007;      // ± of the lap: how far a TEAM's car suits this weekend, one draw per round
 
   // Time-trial MEDALS as multiples of the medal pole (referencePole("medal") below):
   // platinum beats it by 1 % (#10582), gold beats it, silver is within 3 %, bronze within 7 %.
@@ -433,7 +433,7 @@ const Quali = (function () {
       const r = (c.team?.legends && Legends.ratings(c.code)) || DriverRatings.get(c.code, c.tier, Career.devFor(c.team?.id, c.seat));
       const spread = EXEC_SPREAD * (1 - r.consistency / 100);
       const draw = Career.hash(seed, round, "quali", c.driverId || c.code) - 0.5;
-      // Team form: keyed by team, not driver, so both cars of a team share it (decision 14936-G2).
+      // Team form: keyed by team, not driver, so both cars of a team share it (decision 15210-form B).
       const form = (Career.hash(seed, round, "quali-form", c.team?.id) - 0.5) * 2 * TEAM_FORM;
       // Quali bias (#1566, style axis): ±QUALI_BIAS of a SIMULATED lap, keyed by driver code like the
       // spread above (not by which car is the player, or the grid would depend on the seat); a driven lap never gets here.
