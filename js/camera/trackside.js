@@ -18,6 +18,7 @@ const TracksideCams = (function () {
   const FOV_SPAN = 16;         // metres of circuit the lens is framed to hold
   const _smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
   const _eye = [0, 0, 0], _tgt = [0, 0, 0];
+  const _ray = { T: 1, near: 0, Tdrawn: 1 };   // the sight test's pooled result
   // Pooled pose bag: vantage copies eye/tgt/fov synchronously. Callers that
   // compare two pose() results must snapshot scalars (fov/index) first.
   const _poseOut = { eye: _eye, tgt: _tgt, fov: FOV, index: 0, count: 0, n: 0, cut: false };
@@ -147,7 +148,7 @@ const TracksideCams = (function () {
       // fallback below SIGHT_ENTER, leave above SIGHT_LEAVE; after the first flip
       // since a fresh start, a flip needs SIGHT_HOLD consecutive samples (~15 m).
       let want = dist <= 250;
-      if (want && !building && FS) want = FS.transmit(track, _eye, _tgt).Tdrawn >= (sight.clear || fresh ? SIGHT_ENTER : SIGHT_LEAVE);
+      if (want && !building && FS) want = FS.transmit(track, _eye, _tgt, null, _ray).Tdrawn >= (sight.clear || fresh ? SIGHT_ENTER : SIGHT_LEAVE);
       if (fresh) { sight.clear = want; sight.streak = 0; sight.flips = 0; }
       else if (want === sight.clear) sight.streak = 0;
       else if (++sight.streak >= SIGHT_HOLD || sight.flips === 0) { sight.clear = want; sight.streak = 0; sight.flips++; }

@@ -1482,6 +1482,50 @@ test("FlybySight: a box between the eye and a point hides it; a box the point si
   });
 });
 
+test("#15232: transmit() fills a pooled result with the values a fresh one gets, and keeps nothing after a throw", async () => {
+  await withTrack("monza", (track, g) => {
+    const S = g.sandbox.FlybySight;
+    const box = (kind, z, x = 0) => ({ kind, x, y: 5, z, w: 10, h: 10, d: 2 });
+    const scene = (list) => ({ total: 100, props: { list, spans: [] } });
+    const ray = [[0, 5, 0], [0, 5, 90]];
+    const nums = (r) => [r.T, r.near, r.Tdrawn];
+    // The product rule, nearest first, over the scene's own op values: what transmit() must return.
+    const expected = (fake, skip) => {
+      const hits = fake._fsScene.boxes.filter((b) => Math.abs(b.x) < 5 && !(skip && skip(b))).map((b) => [b.z - b.d / 2, b.op]);
+      hits.sort((a, b) => a[0] - b[0]);
+      let T = 1, near = 0;
+      for (const [t, op] of hits) { const take = T * op; if (t < 30) near += take; T -= take; }
+      return [T, near, T];
+    };
+    const cases = {
+      clear: scene([box("building", 40, 50)]),
+      blocked: scene([box("building", 40)]),
+      several: scene([box("bush", 70), box("bush", 20), box("bush", 45), box("bush", 28)]),
+      unsorted: scene([box("bush", 31), box("bush", 20)]),   // one cell, farthest first; only the 20 m one is NEAR
+      equal: scene([box("bush", 40), box("building", 25), box("bush", 25), box("bush", 40)]),
+    };
+    const out = { T: 7, near: 7, Tdrawn: 7 };
+    for (const [name, fake] of Object.entries(cases)) {
+      const fresh = S.transmit(fake, ...ray);
+      assert.deepEqual(nums(fresh), expected(fake), name);
+      assert.equal(S.transmit(fake, ...ray, null, out), out, `${name}: the bag is returned`);
+      assert.deepEqual(nums(out), nums(fresh), `${name}: pooled equals fresh`);
+    }
+    assert.ok(cases.several._fsScene.boxes.some((b) => b.op > 0 && b.op < 1), "part-opaque boxes, or the order proves nothing");
+    assert.equal(S.transmit(cases.blocked, ray[0], ray[0], null, out), out, "a zero-length ray fills the bag too");
+    assert.deepEqual(nums(out), [1, 0, 1]);
+    const a = S.transmit(cases.blocked, ...ray), before = nums(a), b = S.transmit(cases.clear, ...ray);
+    assert.notEqual(a, b);
+    assert.deepEqual(nums(a), before, "a result without out is the caller's own");
+    let seen = 0;
+    assert.throws(() => S.transmit(cases.several, ...ray, () => { if (++seen === 3) throw new Error("skip"); return false; }), /skip/);
+    assert.deepEqual(nums(S.transmit(cases.clear, ...ray)), [1, 0, 1], "no hit left over from the ray that threw");
+    const skip = (x) => x.z === 20;
+    assert.deepEqual(nums(S.transmit(cases.several, ...ray, skip)), expected(cases.several, skip));
+    return null;
+  });
+});
+
 test("frame-report casts the planner's own box model (FlybySight), not a copy", () => {
   const src = fs.readFileSync(path.join(ROOT, "tools/shot/frame-report.mjs"), "utf8");
   assert.ok(/FlybySight\.propBoxes\(T\)/.test(src) && /FlybySight\.spanBoxes\(T\)/.test(src), "frame-report builds its boxes through FlybySight");
