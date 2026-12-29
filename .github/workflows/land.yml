@@ -330,7 +330,8 @@ jobs:
       || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/claude/f1-game-project-26h3ng' && github.event.inputs.stale != 'true')
     runs-on: ubuntu-latest
     # 10: the trusted rows (below; the former trusted-rows job's cap) after the seconds-long pick.
-    timeout-minutes: 10
+    # 15: plus a hung checkout and its retry (3 + 3; #15298), so a hung rows step still fails the step, not the job.
+    timeout-minutes: 15
     # statuses: write (#7916 m3): the "waiting — a train is in flight" `gate` status, posted with no gate job.
     permissions:
       contents: read
@@ -699,12 +700,25 @@ jobs:
       # objects for the merge-base and never checks them out or runs them, so `post` can believe it where it cannot
       # believe the land-gate artifact (WP-L2). No secret, no install, no cache; the job's only write is the waiting
       # `gate` status above, posted before this checkout.
+      # Limit and retry on every checkout here: ci.yml CHECKOUT LIMITS (#15298).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
         if: steps.pick.outputs.landable == 'true'
         with:
           ref: ${{ env.DEPLOY_BRANCH }}
           fetch-depth: 0
           filter: blob:none   # #8353 row 9: history without blobs; git fetches a blob when a step reads it (public repo)
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: ${{ env.DEPLOY_BRANCH }}
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.pick.outputs.landable == 'true'
@@ -844,10 +858,22 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
         with:
           ref: ${{ env.DEPLOY_BRANCH }}
           fetch-depth: 0
           filter: blob:none   # #8353 row 9: history without blobs; git fetches a blob when a step reads it (public repo)
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: ${{ env.DEPLOY_BRANCH }}
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -949,7 +975,19 @@ jobs:
           n=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=1" --jq '[.artifacts[] | select(.expired == false)] | length' 2>/dev/null) || n=0
           if [ "${n:-0}" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "$NAME exists: nothing to pre-warm"; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
         if: steps.seen.outputs.skip != 'true'
+        with:
+          ref: ${{ env.DEPLOY_BRANCH }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           ref: ${{ env.DEPLOY_BRANCH }}
           fetch-depth: 0
@@ -993,7 +1031,8 @@ jobs:
         || needs.resolve.outputs.notasked != '[]' || needs.resolve.outputs.disarm != '[]')
     runs-on: ubuntu-latest
     # The 10-minute post phase plus runner and download margin; arm is its own queued job (finding 3).
-    timeout-minutes: 13
+    # 15: plus a hung checkout and its retry (1 + 1; #15298).
+    timeout-minutes: 15
     # LAND_TOKEN can live in this environment, restricted to the deploy branch (every trigger of this file runs on
     # it). Until it is moved there the repository secret serves. `deployment: false`: no deployment record per run.
     environment:
@@ -1042,6 +1081,7 @@ jobs:
           fi
       # Post uses only the reader from the immutable workflow revision, never a PR checkout or an artifact.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true   # the retry below decides
         id: ci_reader
         timeout-minutes: 1
         with:
@@ -1050,8 +1090,19 @@ jobs:
           sparse-checkout: tools/ci/lib/land-ci-evidence.mjs
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - name: Retry the checkout
+        id: ci_reader_retry
+        if: ${{ steps.ci_reader.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .land-ci
+          sparse-checkout: tools/ci/lib/land-ci-evidence.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       # Start one shared post-phase clock before download. Runner setup is outside this
-      # clock, but remains covered by the combined 13-minute job cap.
+      # clock, but remains covered by the combined 15-minute job cap.
       - name: Bound artifact download and posting to one ten-minute phase
         id: post_budget
         timeout-minutes: 1
@@ -2567,11 +2618,23 @@ jobs:
             sleep "$poll"
           done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
         if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
         with:
           ref: ${{ env.DEPLOY_BRANCH }}
           fetch-depth: 0
           filter: blob:none   # #8353 row 9: history without blobs; git fetches a blob when a step reads it (public repo)
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: ${{ env.DEPLOY_BRANCH }}
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
@@ -2659,10 +2722,22 @@ jobs:
       opened: ${{ steps.build.outputs.opened }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true   # the retry below decides
         with:
           ref: ${{ env.DEPLOY_BRANCH }}
           fetch-depth: 0
           filter: blob:none   # #8353 row 9: history without blobs; git fetches a blob when a step reads it (public repo)
+          persist-credentials: false
+      - name: Retry the checkout
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: ${{ env.DEPLOY_BRANCH }}
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
