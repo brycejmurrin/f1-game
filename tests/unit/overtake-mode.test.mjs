@@ -447,6 +447,9 @@ test("NO PASSING UNDER A CAUTION, AI TOO: the car ahead in the running order is 
   // …at a speed it can still shed (#15518): behind a crawler the ceiling comes down with the gap.
   const crawl = { prog: 1000, speed: 6 }, back = (m) => { const c = { prog: 1000 - m, speed: 54 }; return RC.holdCap(c, [crawl, c]); };
   assert.ok(back(36) < 12 && back(20) < back(36), `closing on a crawler: ${back(36)} at 36 m, ${back(20)} at 20 m`);
+  // …but a car with room to spare keeps the VSC cap (0.6 vTop): 200 m behind one in a slow corner, 300 m behind a crawler.
+  const corner = { prog: 1000, speed: 18 }, far = { prog: 800, speed: 54 };
+  assert.ok(RC.holdCap(far, [corner, far]) >= 54 && back(300) >= 54, `${RC.holdCap(far, [corner, far])} / ${back(300)}: slowed too early`);
   // …while a car catching a train at the SC pace (0.45 vTop) keeps scQueueFrac's catch-up cap (0.6 vTop, 2 s back).
   const train = { prog: 1000, speed: 40.5 }, late = { prog: 1000 - 81, speed: 54 };
   assert.ok(RC.holdCap(late, [train, late]) >= 54, "the SC train's catch-up is not slowed");

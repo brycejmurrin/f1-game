@@ -1235,23 +1235,23 @@ const RaceControl = (function () {
   const HOLD_M = 12;
   // Beyond HOLD_M the ceiling is the speed that braking brings down to the car ahead's: at equal pace it never
   // binds, only behind a slow car. A local yellow (no delta cap to bound the closing speed) passes full
-  // braking in `dec`, down to where that car is now. Under a VSC / SC (no `dec`) it is v / 4 m/s², down to
-  // HOLD_M: with no limit there a car 30 m back at the delta met one crawling out of a chicane at 6 m/s and
-  // ran past it (#15518). Gentle behind a crawler, which may still be slowing; ~10 at the SC pace, so a car
-  // catching the SC train (scQueueFrac) is not held up.
+  // braking in `dec`, down to where that car is now. Under a VSC / SC (no `dec`) it is down to HOLD_M:
+  // with no limit there a car 30 m back at the delta met one crawling out of a chicane at 6 m/s and ran past
+  // it (#15518). v / 4 m/s² is gentle behind a crawler, which may still be slowing, and ~10 at the SC pace, so
+  // a car catching the train (scQueueFrac) is not held up; gap / 50 frees a car too far back to need it yet.
   function holdCap(c, ranked, fair, dec) {
     // Unlapping (#13593): a car a lap down may pass the queue; lead-lap cars
     // look past those lapped cars so the train stays closed.
-    const leader = ranked && ranked[0];
+    const leader = ranked?.[0];
     if (scLive.unlap && lappedOf(c, leader)) return Infinity;
     // c.rank is its slot in `ranked` this step (game.js stamps it); indexOf only when it is not (#3109 row 12).
     let j = ranked ? ranked[c.rank - 1] === c ? c.rank - 1 : ranked.indexOf(c) : -1;
     while (--j >= 0) {
       const o = ranked[j];
-      if (isOut(o) || (fair && fair(o)) || (scLive.unlap && lappedOf(o, leader))) continue;
+      if (isOut(o) || fair?.(o) || (scLive.unlap && lappedOf(o, leader))) continue;
       const gap = snapProg(o) - c.prog, v = snapSpeed(o) || 0;
       return gap < HOLD_M ? Math.max(0, v * (gap < HOLD_M / 2 ? 0.9 : 1))
-        : Math.sqrt(v * v + 2 * (dec * gap || v / 4 * (gap - HOLD_M)));
+        : Math.sqrt(v * v + 2 * (dec * gap || (gap - HOLD_M) * (v / 4 + gap / 50)));
     }
     return Infinity;
   }
