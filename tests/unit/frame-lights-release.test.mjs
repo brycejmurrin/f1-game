@@ -93,3 +93,17 @@ test("a crowded field keeps only five car references, breaking wraparound ties i
     assert.equal(api.pool().filter(e => e.c).length, expected.length);
   }
 });
+
+// R15 (#15357): the same car, braking and not.
+test("a braking car's tail light burns brighter than a coasting one", () => {
+  const api = load();
+  const red = (brakeHeat) => {
+    const frame = { lights: [] };
+    api.appendCarTailLights(frame, { total: 5000 }, [{ s: 10, x: 0, brakeHeat }], { s: 0, x: 0 }, false);
+    assert.equal(frame.tailCount, 1);
+    return frame.lights[frame.tailStart * 15 + 3];
+  };
+  const coasting = red(0), braking = red(1);
+  assert.ok(coasting > 0, "the tail light is on while coasting");
+  assert.ok(braking > coasting * 2, `braking ${braking} against coasting ${coasting}`);
+});
