@@ -1760,7 +1760,7 @@ function stormHazardRace(total) {
     const n = Math.round(secs * 60);
     for (let i = 0; i < n; i++) { G.raceT += 1 / 60; rc.update(1 / 60); }
   };
-  return { rc, G, adv, notes, levels, setTotal(n) { hz = hazards(n, n > 2 ? 2 : n); } };
+  return { rc, G, adv, notes, levels, setTotal(n, worst = Math.min(n, 2)) { hz = hazards(n, worst); } };
 }
 
 const STORM_IN = "STORM EASING — SAFETY CAR IN THIS LAP";
@@ -1899,6 +1899,104 @@ test("#15501: a guest that takes over after the storm does not count the storm's
   owns = true;
   adv(20);
   assert.equal(rc.level, 3, "the storm's age is not the hazard's");
+});
+
+// #15595: a host and a guest on one hazard picture, the host's CAUTION payloads copied across as the wire does.
+// `older`: a host whose payload has no cap clock.
+function cautionPair(total, { older = false } = {}) {
+  const host = stormHazardRace(total), guest = stormHazardRace(total);
+  const link = { joined: true, owns: false, last: null };
+  host.G.netPlay = {
+    active: () => true, ownsRaceControl: () => true,
+    reportCaution(d) {
+      if (!link.joined || link.owns) return;
+      link.last = JSON.parse(JSON.stringify(d));
+      if (older) { delete link.last.flagAgeT; delete link.last.flagPeak; }
+      guest.rc.apply(link.last);
+    },
+  };
+  guest.G.netPlay = { active: () => true, ownsRaceControl: () => link.owns, reportCaution() {} };
+  return {
+    host, guest, link,
+    weather(w) { host.G.raceWeather = guest.G.raceWeather = w; },
+    total(n, worst) { host.setTotal(n, worst); guest.setTotal(n, worst); },
+    adv(secs) { host.adv(secs); guest.adv(secs); },
+    step(secs) { for (let i = 0; i < Math.round(secs * 60); i++) { host.adv(1 / 60); guest.adv(1 / 60); } },
+    /** Seconds until each peer's flag drops, the guest owning race control from here on. */
+    outlast() {
+      link.owns = true;
+      const at = { host: null, guest: null };
+      for (let t = 1; t <= 120; t++) {
+        this.adv(1);
+        if (at.host == null && host.rc.level === 0) at.host = t;
+        if (at.guest == null && guest.rc.level === 0) at.guest = t;
+      }
+      return at;
+    },
+  };
+}
+
+// Case 1: a safety car that had come down to a lower flag, then a storm, which hands down to that same picture.
+function handDown(opts, { total = 8, worst = 2, level = 2 } = {}) {
+  const p = cautionPair(12, opts);
+  p.weather("dry"); p.step(46);
+  p.total(total, worst); p.step(24);
+  assert.equal(p.host.rc.level, level, "the safety car came down, 70 s into the episode");
+  p.weather("storm"); p.step(20);
+  assert.equal(p.guest.rc.level, 3, "the storm's safety car");
+  p.weather("rain"); p.step(2);
+  assert.equal(p.host.rc.level, level);
+  assert.equal(p.guest.rc.level, level, "the storm handed down to the hazard's flag");
+  return p;
+}
+
+// Case 2: the guest's first message is a count change after a storm that outlasted the cap.
+function lateFirstMessage(opts) {
+  const p = cautionPair(12, opts);
+  p.link.joined = false;
+  p.step(120);
+  p.weather("rain"); p.step(5);
+  p.link.joined = true;
+  p.total(13); p.step(0.5);
+  assert.equal(p.guest.rc.level, 3, "the first message brought the flag");
+  return p;
+}
+
+test("#15595: a guest that takes over after a storm hands down keeps the flag as long as the host would", () => {
+  const at = handDown().outlast();
+  assert.ok(at.host > 80, "the hand-down starts a new episode on the host (" + at.host + " s)");
+  assert.ok(Math.abs(at.guest - at.host) <= 1, "guest " + at.guest + " s, host " + at.host + " s");
+});
+
+test("#15595: a storm that hands down to a yellow leaves the guest the yellow's cap, not the safety car's", () => {
+  const at = handDown({}, { total: 3, worst: 3, level: 1 }).outlast();
+  assert.ok(at.host > 20 && at.host <= 31, "a yellow's own 30 s cap (" + at.host + " s)");
+  assert.ok(Math.abs(at.guest - at.host) <= 1, "guest " + at.guest + " s, host " + at.host + " s");
+});
+
+test("#15595: a guest whose first message lands after the storm keeps the flag as long as the host would", () => {
+  const at = lateFirstMessage().outlast();
+  assert.ok(at.host > 80, "the storm's time is not the hazard's (" + at.host + " s)");
+  assert.ok(Math.abs(at.guest - at.host) <= 1, "guest " + at.guest + " s, host " + at.host + " s");
+});
+
+test("#15595: a payload without the cap clock, or with a malformed one, is aged from sinceT as before", () => {
+  const down = handDown({ older: true }), late = lateFirstMessage({ older: true });
+  assert.ok(down.guest.rc.snapshot().flagAgeT > 60, "the guest's own episode clock stands");
+  assert.equal(down.guest.rc.snapshot().flagPeak, 3);
+  assert.ok(Math.abs(late.guest.rc.snapshot().flagAgeT - late.link.last.sinceT) < 1, "a first message counts sinceT");
+  for (const bad of ["x", null, -1, {}]) {
+    const { rc } = stormHazardRace(12);
+    rc.apply({ level: 3, sinceT: 40, flagAgeT: bad, flagPeak: bad });
+    const s = rc.snapshot();
+    assert.deepEqual([s.flagAgeT, s.flagPeak], [40, 3], JSON.stringify(bad));
+  }
+  for (const [bad, peak] of [["x", 2], [2.5, 2], [-1, 2], [1, 2], [99, 4]]) {
+    const { rc } = stormHazardRace(12);
+    rc.apply({ level: 2, sinceT: 40, flagAgeT: 5, flagPeak: bad });
+    const s = rc.snapshot();
+    assert.deepEqual([s.flagAgeT, s.flagPeak], [5, peak], "peak " + bad);
+  }
 });
 
 test("#8171: storm easing announces the safety car in only when the aggregate flag drops", () => {

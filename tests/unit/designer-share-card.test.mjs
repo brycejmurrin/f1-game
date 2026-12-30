@@ -325,7 +325,7 @@ const PIN_STATE = {
 const PIN_CODE = "APXT1.p.ARAARgckgDIAYbYFvQETtwEppwE7kwFPfVthaT9vI3kAdyR5QG9iaX5blAFPqAE7uAEpvgETxAEAvgEUuAEqqAE8lAFQflxiakBwJHoAeCN6P3Bhan1ckwFQpwE8twEqCFBJTiBMT09QGJo";
 
 // Every 2D call and property write cardCanvas makes for PIN_STATE, in order.
-const DRAW_SHA = "40c4db11190c9f4162cad81582a5344c44742033dcfd620f3beb3ad9edfece29";
+const DRAW_SHA = "545dd02c4726b3a6a62692b5256bb70d789d374627a81ad2a7808d3f3fea4d68";
 const DRAW_COUNTS = { set: 18, fillRect: 2, beginPath: 2, moveTo: 1, lineTo: 1026, closePath: 1, stroke: 2, arc: 1, fill: 1, fillText: 7 };
 const FILL_TEXT = ["Pin Loop", "4.11 km · 3 corners · est lap 0:44.6", "PARKLAND GP", "APEX 26 · TRACK DESIGNER", "", "#track=…", "full link: SHARE"];
 

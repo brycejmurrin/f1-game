@@ -65,7 +65,8 @@ const DesignerSelection = (function () {
       hint.textContent = s.selectionMode === "range" ? "Drag between points, or tap a start and an end, on either view. The range follows driving order; an earlier end crosses the start line." : "Tap a point without moving it. Shift-click another point for a range. Use FOCUS to separate crowded points.";
       view.hidden = s.mode !== "elevation";
     }
-    return { root, refresh };
+    // The screen seats its height box before `endRow`: a box that appears above the point row moves PREV / NEXT under the finger.
+    return { root, refresh, endRow };
   }
   return { create };
 })();

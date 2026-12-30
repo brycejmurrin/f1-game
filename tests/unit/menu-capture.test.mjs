@@ -26,7 +26,7 @@ const {
   urlWithLang,
 } = await import("../../tools/ui/menu-capture.mjs");
 const { armCircuitDelete, askSameCircuit, backupFileText, dropPreset, foldFramed, getScreen, importFramed, isolateFold, keepMenuPhoto, keepMetrics, metricsShown, prepareCareerOffers,
-  restoreMenuPhotoOnClose, restoreMetrics, tunerRowFramed } = await import("../../tools/ui/menu-screens.mjs");
+  restoreMenuPhotoOnClose, restoreMetrics, tunerRowFramed, cameraTabFramed } = await import("../../tools/ui/menu-screens.mjs");
 const { saveFileModule } = await import("../../tools/lib/bryce-phone.mjs");
 
 test("cellFileBase and cellPaths agree", () => {
@@ -632,6 +632,42 @@ test("a camera tuner row is framed only with the tools fold shut (#13734)", () =
     top = 380;
     assert.equal(tunerRowFramed("#row"), false, "below the fold line");
     assert.equal(tunerRowFramed("#gone"), false);
+  } finally { Object.assign(globalThis, had); }
+});
+
+test("every camera tab cell frames its strip and rows before the shot (#15750)", async () => {
+  const camera = fs.readFileSync(path.join(ROOT, "tools/ui/menu-screens.mjs"), "utf8").match(/const CAMERA_TABS = (\[[^\]]+\])/)[1];
+  const cells = JSON.parse(camera).map((mode) => [mode, SCREENS.find((s) => s.id === "cameratuner-" + mode)]);
+  assert.ok(cells.length > 1);
+  for (const [mode, cell] of cells) {
+    const page = stubRacePage(), framed = [];
+    const wait = page.waitForFunction.bind(page);
+    page.waitForFunction = async (fn, arg, ...rest) => { if (fn === cameraTabFramed) framed.push(arg); return wait(fn, arg, ...rest); };
+    await cell.open(page);
+    assert.deepEqual(framed, [mode], cell.id);
+  }
+});
+
+test("a camera tab is framed only with the fold open and both strip and row painted (#15750)", () => {
+  const had = { document: globalThis.document };
+  try {
+    let open = false, covered = null;
+    const el = (top, shown = true) => ({ scrolled: 0, scrollIntoView() { this.scrolled++; }, getClientRects: () => (shown ? [1] : []),
+      getBoundingClientRect: () => ({ left: 0, width: 100, top, height: 44 }), contains(x) { return x === this; } });
+    const tab = el(100), hiddenRow = el(300, false), row = el(200);
+    const fold = { contains: (x) => x === tab, querySelector: () => ({ click() { open = true; } }) };
+    globalThis.document = {
+      getElementById: (id) => (id === "ct-tab-cockpit" ? tab : null),
+      querySelector: (sel) => (sel.includes(":not([open])") && !open ? fold : null),
+      querySelectorAll: () => [hiddenRow, row],
+      elementFromPoint: (x, y) => [tab, row].find((e) => e !== covered && y > e.getBoundingClientRect().top && y < e.getBoundingClientRect().top + 44) || null,
+    };
+    assert.equal(cameraTabFramed("cockpit"), false);
+    assert.equal(open, true, "the closed fold holding the strip was pressed open");
+    assert.equal(cameraTabFramed("cockpit"), true);
+    assert.deepEqual([tab.scrolled, row.scrolled, hiddenRow.scrolled], [1, 1, 0], "a row this camera does not have is skipped");
+    for (covered of [tab, row]) assert.equal(cameraTabFramed("cockpit"), false, "scrolled out or covered");
+    assert.equal(cameraTabFramed("gone"), false);
   } finally { Object.assign(globalThis, had); }
 });
 

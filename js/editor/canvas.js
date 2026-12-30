@@ -59,10 +59,11 @@ const DesignerCanvas = (function () {
     // SW reflow cannot re-fit under a drag the caller already aimed (#6031).
     let scale = 0.1, cx = 0, cz = 0, fitted = false, viewMoved = false, fitHeld = 0;
     let resizeRetry = 0;
-    const toSX = (x) => (x - cx) * scale + W / 2;
-    const toSY = (z) => (z - cz) * scale + H / 2;
-    const toWX = (sx) => (sx - W / 2) / scale + cx;
-    const toWZ = (sy) => (sy - H / 2) / scale + cz;
+    // +x runs LEFT and +z runs UP, as on the picker map and the minimap (Tracks' buildMap). Drawing only: stored points keep their sign.
+    const toSX = (x) => (cx - x) * scale + W / 2;
+    const toSY = (z) => (cz - z) * scale + H / 2;
+    const toWX = (sx) => cx - (sx - W / 2) / scale;
+    const toWZ = (sy) => cz - (sy - H / 2) / scale;
     function bounds(pts) {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < z0) z0 = p[1]; if (p[1] > z1) z1 = p[1]; }
@@ -81,14 +82,14 @@ const DesignerCanvas = (function () {
     function zoomAt(f, sx, sy) {
       const wx = toWX(sx), wz = toWZ(sy);
       scale = clamp(scale * f, MIN_SCALE, MAX_SCALE); viewMoved = true;
-      cx = wx - (sx - W / 2) / scale; cz = wz - (sy - H / 2) / scale;
+      cx = wx + (sx - W / 2) / scale; cz = wz + (sy - H / 2) / scale;
       if (hooks.onView) hooks.onView(view());
     }
     function aim(x, z) { cx = x; cz = z; viewMoved = true; if (scale < 0.6) scale = 0.6; }
-    function panBy(dx, dy) { cx -= dx / scale; cz -= dy / scale; viewMoved = true; }
+    function panBy(dx, dy) { cx += dx / scale; cz += dy / scale; viewMoved = true; }
     function pinchTo(pinch0, dist, mx, my) {
       scale = clamp(pinch0.scale * dist / pinch0.dist, MIN_SCALE, MAX_SCALE); viewMoved = true;
-      cx = pinch0.wx - (mx - W / 2) / scale; cz = pinch0.wz - (my - H / 2) / scale;
+      cx = pinch0.wx + (mx - W / 2) / scale; cz = pinch0.wz + (my - H / 2) / scale;
     }
     function holdFit(on) { if (on) fitHeld++; else fitHeld = Math.max(0, fitHeld - 1); }
     function resize() {
@@ -108,12 +109,12 @@ const DesignerCanvas = (function () {
       W = w; H = h;
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       // Keep the same world point under each screen pixel when we do not re-fit:
-      // toSX = (x - cx) * scale + W/2, so ΔW shifts handles by ΔW/2 unless cx follows.
+      // toSX = (cx - x) * scale + W/2, so ΔW shifts handles by ΔW/2 unless cx follows.
       const keep = viewMoved || fitHeld > 0 || deps.pointerCount() > 0;
       if (!fitted || !keep) fit();
       else if (scale) {
-        cx += (W - prevW) / (2 * scale);
-        cz += (H - prevH) / (2 * scale);
+        cx -= (W - prevW) / (2 * scale);
+        cz -= (H - prevH) / (2 * scale);
       }
       deps.paint();
     }
@@ -520,12 +521,12 @@ const DesignerCanvas = (function () {
       const pts = base, N = pts.length;
       if (!N) return;
       const step = ev.shiftKey ? 10 : 1;
-      let dx = 0, dz = 0;
+      let dx = 0, dz = 0;               // world metres; the map draws +x left and +z up (toSX, toSY)
       switch (ev.key) {
-        case "ArrowLeft": dx = -step; break;
-        case "ArrowRight": dx = step; break;
-        case "ArrowUp": dz = -step; break;
-        case "ArrowDown": dz = step; break;
+        case "ArrowLeft": dx = step; break;
+        case "ArrowRight": dx = -step; break;
+        case "ArrowUp": dz = step; break;
+        case "ArrowDown": dz = -step; break;
         case "[": cycleSel(-1); ev.preventDefault(); return;
         case "]": cycleSel(1); ev.preventDefault(); return;
         case "Escape": if (sel >= 0 || span >= 0) { sel = -1; span = -1; tellSelect(); render(); ev.preventDefault(); } return;
@@ -572,7 +573,7 @@ const DesignerCanvas = (function () {
     // ── render ──────────────────────────────────────────────────────────────
     function grid() {
       const stepM = cam.scale > 1.2 ? 20 : cam.scale > 0.3 ? 100 : 500;
-      const x0 = Math.floor(toWX(0) / stepM) * stepM, x1 = toWX(cam.w), z0 = Math.floor(toWZ(0) / stepM) * stepM, z1 = toWZ(cam.h);
+      const x0 = Math.floor(toWX(cam.w) / stepM) * stepM, x1 = toWX(0), z0 = Math.floor(toWZ(cam.h) / stepM) * stepM, z1 = toWZ(0);
       g.lineWidth = 1;
       let n = 0;
       for (let x = x0; x <= x1 && n < 200; x += stepM, n++) { g.strokeStyle = x === 0 ? COL.axis : COL.grid; g.beginPath(); g.moveTo(toSX(x), 0); g.lineTo(toSX(x), cam.h); g.stroke(); }
@@ -807,6 +808,12 @@ const DesignerCanvas = (function () {
       g.fillStyle = COL.chipBg; g.fillRect(x, y, tw + 10, 16);
       g.fillStyle = COL.chipText; g.fillText(c.text, x + 5, y + 2);
     }
+    /** The scenery preview projects +x right and +z down; half a turn about the centre lands it on this map. */
+    function sceneryLayer(layer) {
+      g.save(); g.translate(cam.w, cam.h); g.scale(-1, -1);
+      DesignerSceneryPreview.draw(g, scenery, cam.view(), layer);
+      g.restore();
+    }
     // Setters inside batch() repaint once at the end (an edit used to redraw ~3-7 times).
     let held = 0, dirty = false;
     function paint() { if (held) dirty = true; else render(); }
@@ -828,10 +835,10 @@ const DesignerCanvas = (function () {
       if (canvas.dataset && canvas.dataset.arrows !== arrows) canvas.dataset.arrows = arrows;
       g.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
       g.clearRect(0, 0, cam.w, cam.h);
-      if (sceneryOn && scenery) DesignerSceneryPreview.draw(g, scenery, cam.view(), "ground");
+      if (sceneryOn && scenery) sceneryLayer("ground");
       else grid();
       road();
-      if (sceneryOn && scenery && !stale) DesignerSceneryPreview.draw(g, scenery, cam.view(), "objects");
+      if (sceneryOn && scenery && !stale) sceneryLayer("objects");
       markers(); ghostLine(); controls(); drawing(); chipLabel(); heatLegend();
     }
 
@@ -912,7 +919,7 @@ const DesignerCanvas = (function () {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let k = 0; k < n; k++) { x0 = Math.min(x0, tr.px[k]); x1 = Math.max(x1, tr.px[k]); z0 = Math.min(z0, tr.pz[k]); z1 = Math.max(z1, tr.pz[k]); }
     const sc = Math.min((W - 2 * pad) / ((x1 - x0) || 1), (H - 2 * pad) / ((z1 - z0) || 1));
-    const X = (x) => (W - (x1 - x0) * sc) / 2 + (x - x0) * sc, Y = (z) => (H - (z1 - z0) * sc) / 2 + (z - z0) * sc;
+    const X = (x) => (W - (x1 - x0) * sc) / 2 + (x1 - x) * sc, Y = (z) => (H - (z1 - z0) * sc) / 2 + (z1 - z) * sc;
     g.clearRect(0, 0, W, H);
     g.beginPath();
     for (let k = 0; k < n; k++) k ? g.lineTo(X(tr.px[k]), Y(tr.pz[k])) : g.moveTo(X(tr.px[k]), Y(tr.pz[k]));
