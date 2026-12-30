@@ -20,7 +20,8 @@ import { nodeRun } from "../helpers/node-run.mjs";
 import { verificationIdentity, beginVerification, finishVerification, readVerification, verificationPath, verificationMarker } from "../../tools/ci/verification-receipt.mjs";
 import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, scheduleLongestFirst, loadTimings, TIMINGS_FILE, TOOLING_FAST_FILES,
   parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, eligibleGuardPass, ALL_SKIP_OK,
-  selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, changedHeader, EMPTY_DIFF_MESSAGE,
+  selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, LOAD_SENSITIVE_FILES, JOBS_BACKOFF_LOAD,
+  effectiveJobs, readLoad1, changedHeader, EMPTY_DIFF_MESSAGE,
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, unifiedDiffContentLines, widenedLine, ciShardFiles,
   LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, buildDataDirReaders, closingLine, workflowFailureAnnotations,
   gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
@@ -551,6 +552,99 @@ test("CLI auto width (B4): --jobs=2 only on a quiet box with no live browser run
   assert.equal(parseToolingFastArgv([]).jobsExplicit, false);
   assert.equal(parseToolingFastArgv(["--jobs=4"]).jobsExplicit, true);
   assert.equal(parseToolingFastArgv(["--jobs=4"]).jobs, 4);
+});
+
+test("explicit --jobs backs off to 1 only when 1-min loadavg is above the ceiling", () => {
+  assert.equal(JOBS_BACKOFF_LOAD, 6);
+  assert.deepEqual(effectiveJobs(3, 6), { jobs: 3, backedOff: false, load1: 6, requested: 3, maxLoad: 6 });
+  const hot = effectiveJobs(3, 6.01);
+  assert.equal(hot.jobs, 1);
+  assert.equal(hot.backedOff, true);
+  assert.equal(hot.requested, 3);
+  assert.deepEqual(effectiveJobs(1, 20), { jobs: 1, backedOff: false, load1: 20, requested: 1, maxLoad: 6 });
+  assert.ok(Number.isFinite(readLoad1()));
+});
+
+test("load-sensitive floor files run alone and honor a rising load reader", async () => {
+  const dir = tmp();
+  try {
+    const events = path.join(dir, "events.jsonl");
+    const hotMarker = path.join(dir, "hot.marker");
+    const mkOrd = (name) => {
+      const file = path.join(dir, name + ".test.mjs");
+      fs.writeFileSync(file, `import test from "node:test"; import fs from "node:fs";
+const e = a => fs.appendFileSync(${JSON.stringify(events)}, JSON.stringify({ name: ${JSON.stringify(name)}, action: a }) + "\\n");
+test(${JSON.stringify(name)}, async () => { e("start"); await new Promise(r => setTimeout(r, 150)); e("end"); });\n`);
+      return file;
+    };
+    const sensitive = path.join(dir, "sensitive.test.mjs");
+    const sensitiveRel = path.relative(ROOT, sensitive);
+    fs.writeFileSync(sensitive, `import test from "node:test"; import fs from "node:fs";
+const e = a => fs.appendFileSync(${JSON.stringify(events)}, JSON.stringify({ name: "sensitive", action: a }) + "\\n");
+test("sensitive", async () => { e("start"); await new Promise(r => setTimeout(r, 60)); fs.writeFileSync(${JSON.stringify(hotMarker)}, "1"); e("end"); });\n`);
+    const ordinaryA = mkOrd("ordinary-a");
+    const ordinaryB = mkOrd("ordinary-b");
+    const logPath = path.join(dir, "suite.log");
+    const result = await runToolingFast([sensitive, ordinaryA, ordinaryB], {
+      jobs: 3,
+      order: "list",
+      logPath,
+      loadSensitiveFiles: [sensitiveRel],
+      readLoad1: () => (fs.existsSync(hotMarker) ? 8 : 2),
+    });
+    assert.equal(result.ok, true);
+    const history = fs.readFileSync(events, "utf8").trim().split("\n").map(JSON.parse);
+    const active = new Set();
+    let maxOrdinary = 0;
+    for (const event of history) {
+      if (event.action === "start") {
+        if (event.name === "sensitive") assert.equal(active.size, 0, "load-sensitive must not overlap another file");
+        active.add(event.name);
+        maxOrdinary = Math.max(maxOrdinary, [...active].filter((n) => n.startsWith("ordinary")).length);
+      } else active.delete(event.name);
+    }
+    assert.equal(maxOrdinary, 1, "load rose during the run so parallel width backed off to 1");
+    const log = fs.readFileSync(logPath, "utf8");
+    assert.match(log, /load backoff: 1-min loadavg 8\.00 > 6/);
+    assert.match(log, /load-sensitive serial:/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("every load-sensitive roster path is exclusive under guards-first and parallel phases", async () => {
+  const dir = tmp();
+  try {
+    const events = path.join(dir, "events.jsonl");
+    const mk = (name, ms = 40) => {
+      const file = path.join(dir, name + ".test.mjs");
+      fs.writeFileSync(file, `import test from "node:test"; import fs from "node:fs";
+const e = a => fs.appendFileSync(${JSON.stringify(events)}, JSON.stringify({ name: ${JSON.stringify(name)}, action: a }) + "\\n");
+test(${JSON.stringify(name)}, async () => { e("start"); await new Promise(r => setTimeout(r, ${ms})); e("end"); });\n`);
+      return file;
+    };
+    const guard = mk("guard", 30);
+    const ordinary = mk("ordinary", 30);
+    const sensitive = mk("load-sensitive", 50);
+    const sensitiveRel = path.relative(ROOT, sensitive);
+    const logPath = path.join(dir, "suite.log");
+    const result = await runToolingFast([ordinary, sensitive, guard], {
+      jobs: 3,
+      order: "list",
+      logPath,
+      guardsFirst: [guard, sensitive],
+      loadSensitiveFiles: [sensitiveRel],
+    });
+    assert.equal(result.ok, true);
+    const history = fs.readFileSync(events, "utf8").trim().split("\n").map(JSON.parse);
+    const active = new Set();
+    for (const event of history) {
+      if (event.action === "start") {
+        if (event.name === "load-sensitive") assert.equal(active.size, 0);
+        active.add(event.name);
+      } else active.delete(event.name);
+    }
+    assert.equal(LOAD_SENSITIVE_FILES.length, 7);
+    assert.match(fs.readFileSync(logPath, "utf8"), /load-sensitive serial:/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("--changed selects pinned unit tests for a tool edit, not the full suite", () => {
