@@ -608,6 +608,7 @@
     "tests/unit/dom-paint-fold.test.mjs",
     "tests/unit/dom-pressed-roving.test.mjs",
     "tests/unit/drill-brief.test.mjs",
+    "tests/unit/drill-card-layout.test.mjs",
     "tests/unit/drill-grip.test.mjs",
     "tests/unit/drill-host-hardening.test.mjs",
     "tests/unit/drill-late-registry.test.mjs",

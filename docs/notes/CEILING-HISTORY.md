@@ -1,5 +1,14 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-30 — PR #<n> (cursor/drill-card-boost-17320c): drill-card-layout UI fit pins
+
+`css/overlays.css lines` 2105 → **2122** (+17). Deliberate raise past the absorb: phone dock stand-off for LEARN / steward drill cards (#15665; three short selectors).
+`(tree) assertPins` 8966 → **8968** (+2). Booked one behaviour pin: drill-card-layout dock-shift rule count (#15665).
+`(tree) assertPinsAll` 11686 → **11688** (+2). Deliberate raise past the absorb: same drill-card-layout assertions (#15665).
+`(tree) jsSourcePins` 3124 → **3125** (+1). Deliberate raise past the absorb: drill-card-layout test module (#15665).
+`(tree) pureScanFiles` 78 → **79** (+1). Deliberate raise past the absorb: new tests/unit/drill-card-layout.test.mjs scanner row (#15665).
+Fragment: `ratchets.d/cursor--drill-card-boost-17320c.json`.
+
 ## 2026-12-25 — PR #<n> (cursor/agent-instructions-15016-3b3e): #15016 Codex shell guard reason passthrough + delegate exit-2 assertion
 
 `(tree) assertPins` 8947 → **8949** (+2). Booked unbooked pins: cross-tool-guards Codex shell adapter reason asserts (#15016).
