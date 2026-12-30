@@ -1421,6 +1421,9 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   const carMesh = concept ? concept.mesh : getSetupPreviewMesh();
   context.reflectionHull = concept ? concept.hull : _spHull;
   context.departureWheels = !concept && departureWheels ? drawDepartureReflection : null;
+  // GarageScene.draw paints this sky before the see-through floor, which writes no depth to hold it off (#15843).
+  context.outsideSky = outside ? outside.sky : null;
+  if (outside) { M4.invertTo(exteriorSkyInv, _spVP); outside.sky.invViewProj = exteriorSkyInv; outside.sky.time = sceneTime / 1000; }
   GarageScene.draw(team, liv, eye, getTeamParts, G.driverIdx, context, carMesh, arriving, arrivalCar);
   if (model && driveOut) model.departure(gfx, arrivalCar, spMat, team, garageSeat(), liv, _spWheelDistance, _spWheelSteer);
   else { gfx.draw(carMesh, arrivalCar, spMat); if (concept) model.drawGlass(gfx, arrivalCar); }
@@ -1457,10 +1460,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // any earlier the opaque car would paint straight over them — and at high
   // elevation the ceiling fixtures sit between the eye and the car.
   gfx.drawGlow(lightsRig, PostCommon.softwareGlowScale(GarageScene.glareStr() * glareScale() * moodDef().glare));
-  if (outside && gfx.drawSky) {
-    M4.invertTo(exteriorSkyInv, _spVP); outside.sky.invViewProj = exteriorSkyInv; outside.sky.time = sceneTime / 1000; gfx.drawSky(outside.sky);
-    if (exterior.drawWeather) exterior.drawWeather(sceneTime, reducedMotion());
-  }
+  if (outside && exterior.drawWeather) exterior.drawWeather(sceneTime, reducedMotion());
   const photoFocus = photoLens && gfx.photoFocusAvailable?.() ? photoLens.focus : undefined;
   gfx.present(presentOpts(undefined, photoFocus));
   return !(gfx.warming && gfx.warming());
