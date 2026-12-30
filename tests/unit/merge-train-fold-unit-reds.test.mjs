@@ -43,7 +43,8 @@ const ASSERT = "  expect(await liveTracks(page)).toBe(0);";
 
 /** Base: a spec with two assertions, a production file, waits 19, the real tolerance-diff. Cars, each alone green:
  *  #1 drops an assertion (test-only; red alone since #13426 fails a test-only drop), #2 changes js/ (production),
- *  #3 excepts #1's drop, #4 and #5 lower waits by 2. */
+ *  #3 holds only the row that excepts #1's drop (red alone since #15589: the line is still live), #4 and #5 lower waits
+ *  by 2, #6 is #1's drop with its row, as a PR carries them. */
 function repo({ baseLoose = false } = {}) {
   const dir = scratch("fold-unit-reds-");
   const g = initRepo(dir, { branch: "main" });
@@ -59,12 +60,15 @@ function repo({ baseLoose = false } = {}) {
   g("add", "."); g("commit", "-qm", "base");
   const base = g("rev-parse", "HEAD");
   const branch = (name, files) => { g("switch", "-qc", name, base); for (const [f, s] of Object.entries(files)) write(f, s); g("add", "."); g("commit", "-qm", name); return g("rev-parse", "HEAD"); };
+  const DROP = { [SPEC]: `test("a", async () => {\n  expect(1).toBe(1);\n});\n` };
+  const ROW = { "tests/data/tolerance-exceptions.json": `${JSON.stringify({ exceptions: [{ file: SPEC, line: ASSERT.trim(), removed: true, reason: "replaced by a VM test" }] })}\n` };
   const heads = {
-    1: branch("drop", { [SPEC]: `test("a", async () => {\n  expect(1).toBe(1);\n});\n` }),
+    1: branch("drop", DROP),
     2: branch("prod", { [XJS]: "var X = 2;\n" }),
-    3: branch("except", { "tests/data/tolerance-exceptions.json": `${JSON.stringify({ exceptions: [{ file: SPEC, line: ASSERT.trim(), removed: true, reason: "replaced by a VM test" }] })}\n` }),
+    3: branch("except", ROW),
     4: branch("w17", { "waits.txt": "17\n", "w4.txt": "4\n" }),
     5: branch("w15", { "waits.txt": "15\n", "w5.txt": "5\n" }),
+    6: branch("drop-with-row", { ...DROP, ...ROW }),
   };
   g("switch", "-q", "main");
   return { dir, g, base, heads, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
@@ -116,8 +120,13 @@ test("tolerance-diff on the fold (#13392, #13398, #13426): a test-only assertion
     const s2 = screen(r, [2, 1]);
     assert.deepEqual(s2.f.cars.map((c) => c.pr), [2]);
     assert.equal(s2.f.dropped[0].pr, 1);
-    // with the exception row aboard first, the drop is excused and all three ride
-    assert.deepEqual(screen(r, [3, 1, 2]).f.cars.map((c) => c.pr), [3, 1, 2]);
+    // the drop with its exception row in the same car is excused, in either order
+    assert.deepEqual(screen(r, [6, 2]).f.cars.map((c) => c.pr), [6, 2]);
+    assert.deepEqual(screen(r, [2, 6]).f.cars.map((c) => c.pr), [2, 6]);
+    // a row ahead of its drop would excuse a live line (#15589): it is left out as stale, and so is the bare drop
+    const s3 = screen(r, [3, 1, 2]);
+    assert.deepEqual(s3.f.cars.map((c) => c.pr), [2]);
+    assert.match(s3.f.dropped[0].why, /^red on the fold: tolerance-diff: STALE exception tests\/specs\/a\.spec\.js /);
   } finally { r.rm(); }
 });
 

@@ -62,7 +62,8 @@
 // is a new finding (#10271). An "assertion removed" row has `removed: true` and the removed line instead of `to`; a
 // "test skipped"/"assertion short-circuited" row has `marker: true` and the whole added line. A row
 // with no reason, no `to`, or a ROTTEN one (its file is gone, or no longer holds `line` with `to` in it; or a
-// `removed` row the diff does not use while its file holds `line`, #15589) FAILS the run whatever else changed: delete it.
+// `removed` row the diff does not use while its file holds `line` more than `kept` times, #15589) FAILS the run whatever else changed: delete it.
+// `kept: N` (default 0) on a `removed` row is the number of identical lines the PR leaves in the file.
 // A row that is merely idle in this diff (it excused an earlier PR) is listed.
 import fs from "node:fs";
 import path from "node:path";
@@ -454,24 +455,28 @@ export function diskSource(file) {
   try { return fs.readFileSync(path.join(ROOT, file), "utf8"); } catch { return null; }
 }
 
+/** `kept` on a `removed` row: how many identical lines its PR left in the file. A whole number, 0 when absent. */
+const keptOk = (e) => e.kept === undefined || (Number.isInteger(e.kept) && e.kept >= 0);
+
 /** Does exception row `e` excuse finding `r`? The whole line and the excused value, never a substring (#10271). */
 export function rowMatches(e, r) {
   if (r.deletedFile || e?.deletedFile) return !!(e?.reason && r.deletedFile && e.deletedFile === true && e.file === r.file);
   if (!e || e.file !== r.file || !e.reason || typeof e.line !== "string") return false;
   if (normLine(e.line) !== normLine(r.line)) return false;
   if (r.marker || e.marker) return r.marker === true && e.marker === true;
-  return r.removed ? e.removed === true : e.removed !== true && e.to === r.to;
+  return r.removed ? e.removed === true && keptOk(e) : e.removed !== true && e.to === r.to;
 }
 
 /** A row FAILS the run when it has no reason, names no excused value, or the tree no longer holds what it excused:
- *  the whole line with `to` among its numbers. A `removed` row is the reverse: it rots when its line IS in the file.
- *  check() asks only about rows the diff does not use, so a PR that deletes one of two identical lines passes. */
+ *  the whole line with `to` among its numbers. A `removed` row is the reverse: it rots when the file holds more than
+ *  `kept` (default 0) copies of its line, or `kept` is not a whole number. check() asks only about rows the diff does not use, so a PR that deletes one of two identical lines passes. */
 export function rowRotten(e, text) {
   if (e?.deletedFile === true) return !e.reason || text != null; // the file came back: the row excuses nothing now
   if (!e?.reason || typeof e.line !== "string" || !e.line.trim() || text == null) return true;
-  const held = () => String(text).split("\n").some((l) => normLine(l) === normLine(e.line));
-  if (e.removed === true) return held(); // idle, and the line is live: the row would excuse deleting it (#15589)
-  if (e.marker === true) return !held();
+  const copies = () => String(text).split("\n").filter((l) => normLine(l) === normLine(e.line)).length;
+  // idle, with more live copies than the PR kept: the row would excuse deleting one of them (#15589)
+  if (e.removed === true) return !keptOk(e) || copies() > (e.kept ?? 0);
+  if (e.marker === true) return copies() === 0;
   if (e.to === undefined || e.to === null) return true;
   const want = normLine(e.line);
   const line = String(text).split("\n").find((l) => normLine(l) === want);
@@ -634,13 +639,13 @@ function main() {
     : `LOOSENED ${f.file}: ${f.rule} ${f.from} -> ${f.to}   ${f.line}`);
   for (const d of r.deletedWithSubject) console.log(`deleted with its subject ${d.file}: ${d.line}`);
   for (const e of r.excepted) console.log(`excepted ${e.file}: ${e.rule} ${e.from} -> ${e.to} (${e.reason})`);
-  for (const e of r.staleExceptions) console.log(`STALE exception ${e.file} ${JSON.stringify(e.line)}: no reason or \`to\`, its file no longer holds that whole line with that value, or an unused removed row's line is in the file (fix or delete the row)`);
+  for (const e of r.staleExceptions) console.log(`STALE exception ${e.file} ${JSON.stringify(e.line)}: no reason or \`to\`, its file no longer holds that whole line with that value, or an unused removed row's line is in the file more than \`kept\` times (fix or delete the row)`);
   console.log(`tolerance-diff: ${r.findings.length} loosened, ${r.excepted.length} excepted, ${r.staleExceptions.length} stale, `
     + `${r.idleExceptions.length} idle exception row(s), ${r.production.length} production file(s) changed`);
   if (r.fail && !cli.has("--advisory")) {
     if (r.staleExceptions.length) console.log("Delete the stale rows from tests/data/tolerance-exceptions.json.");
     console.log("Fix the code, not the assertion. If the looser bound is the right new truth, add a row {file, line (the whole line), to, reason}"
-      + " (an assertion removed on purpose: {file, line, removed: true, reason}; a skip or `|| true`: {file, line, marker: true, reason};"
+      + " (an assertion removed on purpose: {file, line, removed: true, reason}, plus kept: N when N identical lines stay; a skip or `|| true`: {file, line, marker: true, reason};"
       + " a test file deleted: {file, deletedFile: true, reason}) to tests/data/tolerance-exceptions.json.");
     process.exit(1);
   }

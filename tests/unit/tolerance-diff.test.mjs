@@ -132,6 +132,15 @@ test("a removed row expires: stale while its line is in the file and the diff do
   const twin = run(one, `  ${LINE}\n`);
   assert.deepEqual([twin.fail, twin.excepted.length, twin.staleExceptions.length], [false, 1, 0], "the diff uses the row; the other copy stays");
   assert.equal(check(one, { exceptions: [], readSource: () => `  ${LINE}\n` }).fail, true, "control: without the row the removal is a finding");
+  // `kept` is the number of identical lines the PR leaves; without it the row above is stale once merged
+  const idleRow = (kept, n) => check("", { exceptions: [{ ...row, kept }], readSource: () => `  ${LINE}\n`.repeat(n) }).staleExceptions.length;
+  assert.deepEqual([idleRow(undefined, 0), idleRow(undefined, 1), idleRow(0, 1)], [0, 1, 1], "default 0");
+  assert.deepEqual([idleRow(1, 0), idleRow(1, 1), idleRow(1, 2)], [0, 0, 1], "kept 1: one copy is the PR's own, a second is a new one");
+  for (const kept of [-1, 1.5, "1", null, NaN]) {
+    assert.equal(idleRow(kept, 0), 1, `kept ${kept} is refused`);
+    const used = check(one, { exceptions: [{ ...row, kept }], readSource: () => `  ${LINE}\n` });
+    assert.deepEqual([used.fail, used.excepted.length], [true, 0], `kept ${kept} excuses nothing`);
+  }
 });
 
 // #10271 member 1: a row is the WHOLE line plus the excused value, never a substring of a later widening.
