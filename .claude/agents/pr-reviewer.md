@@ -169,6 +169,8 @@ node <script> <args>
 
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 
+**Your last lines, always:** `findings:`, then `tools used:`; the contract hook refuses a report missing any of them.
+
 ```
 REVIEW #10000 @ 41e1c4f · files 2 · routed: unit; specs 0
 FINDING 1 | nit | js/ui/dom.js:149 — fmtLap wrapper left in the touched file — a signature change still has to edit it — test: none

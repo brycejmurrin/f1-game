@@ -81,6 +81,8 @@ node <script> <args>
 
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 
+**Your last lines, always:** `sources read:`, then `not read:`; the contract hook refuses a report missing any of them.
+
 ```
 KNOWN js/ui/dom.js:149 — fmtLap wrapper duplicated per caller — PR #9000 — FIXED
 sources read: docs/BUGS.md (grep fmtLap), git log -30 -- js/ui/
