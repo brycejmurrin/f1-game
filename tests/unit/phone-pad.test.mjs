@@ -1530,6 +1530,60 @@ test("#8170: HOLD-mode latch buttons release after keyboard, semantic click, blu
     assert.equal(boostOn, true);
   } finally { ctl?.cancel(); PedalTravel.resetButtonProfile("boost"); PedalTravel.resetButtonProfile("overtake"); }
 });
+test("#15451: blur inside a semantic HOLD BOOST pulse releases it, and the next pulse still works", async () => {
+  const desk = bootInput();
+  const [padEnd, hostEnd] = NetTransport.loopback({ latencyMs: 2, rnd: NetTransport.seededRnd(7) });
+  padEnd.pump(0); hostEnd.pump(0);
+  const clock = desk.clock;
+  const timers = fakeTimers();
+  let boostOn = false;
+  const link = PhonePad.link(hostEnd, { input: desk.Input, pump: false, now: () => clock.t, hud: () => ({ gear: 1, kmh: 50, rpm: 0.4, lap: 1, laps: 3, pos: 1, cars: 2, ers: 1, flags: boostOn ? PhonePad.DASH.boost : 0,
+    caution: 0, lastLapMs: 0, state: "race", surface: "drive", team: "" }) });
+  const dom = { body: fakeEl(), status: fakeEl(), codeIn: fakeEl(), connect: fakeEl(), gas: fakeEl(), brake: fakeEl(), lookBack: fakeEl(),
+    center: fakeEl(), rim: fakeEl(), buttons: Object.fromEntries(PhonePadCodec.EVENTS.map((k) => [k, fakeEl()])), hud: lcd() };
+  PedalTravel.setButtonProfile("boost", { latch: "hold" });
+  let ctl;
+  const frames = (n) => { for (let i = 0; i < n; i++) { clock.t += 70; ctl.pump(); link.pump(); desk.Input.poll(); if (desk.Input.consumeBoostToggle()) boostOn = !boostOn; } };
+  try {
+    ctl = PhonePad.pad(dom, { now: () => clock.t, timers, deps: {
+      rtc: () => padEnd, prefetchIce: async () => null, normalise: (c) => String(c).toUpperCase(), valid: (c) => c.length === 6,
+      swap: async (o) => { const ans = await o.reply("OFFER"); return ans ? { ok: true } : { ok: false, error: "reply_failed" }; },
+      acceptInvite: async () => ({ ok: true, code: "ANSWER" }),
+    } });
+    assert.deepEqual(await ctl.connect("abc234"), { ok: true });
+    frames(4);
+    const boost = dom.buttons.boost;
+    // seen: frames the host gets between the click and the blur (0 = both edges in one batch).
+    for (const seen of [0, 1, 3]) {
+      boost.dispatch("click", { detail: 0 });
+      frames(seen);
+      timers.advance(20);
+      if (seen) assert.equal(boostOn, true, "the pulse is on");
+      boost.dispatch("blur");
+      frames(4);
+      assert.equal(boostOn, false, `blur inside the pulse releases BOOST (${seen} frames seen)`);
+      timers.advance(60);
+      frames(12);
+      assert.equal(boostOn, false, "the cancelled timer owes no second edge");
+      boost.dispatch("click", { detail: 0 });
+      frames(2);
+      assert.equal(boostOn, true, "the next activation switches it on");
+      timers.advance(80);
+      frames(4);
+      assert.equal(boostOn, false, "and its own pulse switches it off");
+    }
+    // A finger that took over the pulse keeps BOOST through the blur; its lift ends it.
+    boost.dispatch("click", { detail: 0 });
+    frames(2);
+    boost.dispatch("pointerdown", { pointerId: 5 });
+    boost.dispatch("blur");
+    frames(4);
+    assert.equal(boostOn, true, "a held finger outlives the blur");
+    boost.dispatch("pointerup", { pointerId: 5 });
+    frames(4);
+    assert.equal(boostOn, false, "the lift releases it");
+  } finally { ctl?.cancel(); PedalTravel.resetButtonProfile("boost"); }
+});
 test("#8170: a semantic pulse cleared on unlink cannot fire again after the link drops", async () => {
   const desk = bootInput();
   const [padEnd, hostEnd] = NetTransport.loopback({ latencyMs: 2, rnd: NetTransport.seededRnd(9) });

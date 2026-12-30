@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
-import { boot, fakePad, menuRig, read } from "../helpers/key-binds-rig.mjs";
+import { boot, fakePad, menuRig, rawPad, read, setBtn } from "../helpers/key-binds-rig.mjs";
 
 const GRACE_MS = 250;
 
@@ -182,4 +182,46 @@ test("#15254 friend race, paired phone lost: a message, no pause, no held input"
   assert.deepEqual(r.pauses, []);
   assert.deepEqual(r.says, [{ text: "CONTROLLER DISCONNECTED — USE TOUCH OR KEYS", kind: "race" }]);
   assert.deepEqual([r.Input.throttleLevel(), r.Input.brakeLevel(), Math.abs(r.Input.steer(0.016))], [0, 0, 0]);
+});
+
+function twoPads(net) {
+  const r = raceRig({ net });
+  const driver = r.sb.navigator.getGamepads()[0], spare = rawPad({ index: 1 });
+  const pads = [driver, spare];
+  r.sb.navigator.getGamepads = () => pads;
+  r.fire("gamepadconnected", { gamepad: spare });
+  r.drive();
+  pads[0] = null;
+  r.step();
+  assert.deepEqual([r.Input.throttleLevel(), r.Input.brakeLevel(), r.Input.steer()], [0, 0, 0], "release immediately");
+  r.step(GRACE_MS - 1);
+  assert.deepEqual(r.says, [], "a short gap is tolerated");
+  return { r, pads, driver, spare };
+}
+
+for (const net of [false, true]) {
+  test(`Polling loses the driving pad with an idle spare (${net ? "friend" : "solo"})`, () => {
+    const { r, driver } = twoPads(net);
+    r.step(1);
+    assert.deepEqual(r.pauses, net ? [] : [[true, "pad-lost"]]);
+    assert.equal(r.says.length, 1);
+    assert.equal(r.Input.physicalPadAvailable(), true);
+    assert.deepEqual([r.Input.throttleLevel(), r.Input.brakeLevel(), r.Input.steer()], [0, 0, 0]);
+    r.fire("gamepaddisconnected", { gamepad: driver });
+    r.step(GRACE_MS);
+    assert.equal(r.says.length, 1, "a late disconnect is not another loss");
+  });
+}
+
+test("Return or spare takeover during the grace cancels the pending loss", () => {
+  for (const takeover of [false, true]) {
+    const { r, pads, driver, spare } = twoPads(false);
+    if (takeover) setBtn(spare, 7, true);
+    else pads[0] = driver;
+    r.step(1);
+    r.step(GRACE_MS);
+    assert.equal(r.Input.throttleLevel(), 1);
+    assert.deepEqual(r.pauses, []);
+    assert.deepEqual(r.says, []);
+  }
 });
