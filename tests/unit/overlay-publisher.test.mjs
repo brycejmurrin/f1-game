@@ -494,3 +494,36 @@ test("a tick whose peer expiry stops the publisher sends no patch after stop (#1
   assert.equal(pub.tick(), null);
   assert.equal(sent.length, before);
 });
+
+test("one publisher tick carries the live sectorState read into the received frame (#15392)", () => {
+  const { FakeChannel } = bus();
+  const { Bridge, Pub } = load();
+  const host = Bridge.host({ BroadcastChannel: FakeChannel, onPeers() {} });
+  const got = [];
+  Bridge.subscribe((f) => got.push(f), { BroadcastChannel: FakeChannel, timers: timers(), id: "ov" });
+  const apex = { field: () => FIELD, info: () => ({ state: "race", track: "monza" }),
+    sectorState: () => ({ idx: 2, last: [25.104, 28.471, null], bests: [25.104, 28.3, null], fieldBest: [25.104, 28.2, 23.7] }) };
+  const pub = Pub.start({ bridge: host, apex: () => apex, document: null, teams: TEAMS, timers: timers() });
+  pub.tick();
+  assert.equal(got.length, 1);
+  assert.deepEqual(got[0].sectors.last.map((s) => [s.value, s.tone]), [[25.104, "purple"], [28.471, "yellow"], [null, ""]]);
+  pub.stop();
+});
+
+test("the booted publisher puts the Teams.LIST colour on the received row (#15392)", async () => {
+  const { FakeChannel } = bus();
+  const loops = [];
+  const apex = { field: () => FIELD, info: () => ({ state: "race", track: "monza" }), sectorState: () => null };
+  const { Bridge } = load();
+  load({
+    document: { querySelector: () => null, getElementById: (id) => (id === "announce" ? { hidden: true, dataset: {}, classList: { contains: () => false } } : null) },
+    window: { __apex: apex }, BroadcastChannel: FakeChannel, Teams: { LIST: TEAMS },
+    setInterval: (fn) => { loops.push(fn); return loops.length; }, clearInterval() {},
+  });
+  const got = [];
+  Bridge.subscribe((f) => got.push(f), { BroadcastChannel: FakeChannel, timers: timers(), id: "ov" });
+  await new Promise((r) => setTimeout(r, 0));
+  for (const fn of loops) fn();
+  assert.equal(got.length, 1);
+  assert.equal(got[0].rows.find((r) => r.code === "LEC").team, "rgb(232,0,46)");
+});
