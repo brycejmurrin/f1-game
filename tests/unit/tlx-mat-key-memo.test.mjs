@@ -24,9 +24,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 
 
@@ -58,8 +61,8 @@ function liftMemo() {
 const { buildMatKey, matKeyFor } = liftMemo();
 
 test("a coalesced draw checks mutable material fields once, including when a run opens or falls back", () => {
-  const opts = { roughness: 0.2 }, first = {}, other = {};
-  const cache = new Map([[buildMatKey(opts, false, 2), first], [buildMatKey({ roughness: 0.8 }, false, 2), other]]);
+  const opts = { detail: 0.2 }, first = {}, other = {};
+  const cache = new Map([[buildMatKey(opts, false, 2), first], [buildMatKey({ detail: 0.8 }, false, 2), other]]);
   let checks = 0;
   const append = new Function("matKeyFor", "matCache", `"use strict";
     const _drawMatMode = 0, lit = true, vizMat = null, _coOn = true, _matFrame = 7;
@@ -76,17 +79,24 @@ test("a coalesced draw checks mutable material fields once, including when a run
   assert.equal(append(geo, w, opts), true);
   assert.equal(first.__tlxFrame, 7);
   assert.equal(append(geo, w, opts), true);
-  opts.roughness = 0.8;
+  opts.detail = 0.8;
   assert.equal(append(geo, w, opts), false);
   assert.equal(other.__tlxFrame, 7);
   assert.equal(checks, 3);
+  // #15649: the four paint terms are not in the key, but one run is one draw, so a mismatch falls back too.
+  opts.detail = 0.2;
+  assert.equal(append(geo, w, opts), true);
+  for (const f of ["roughness", "metalness", "specular", "clearcoat"]) {
+    opts[f] = 0.33;
+    assert.equal(append(geo, w, opts), false, `a run took a draw with another ${f}`);
+    delete opts[f];
+  }
 });
 
 // A value that is NOT its default for each field — so a compare that forgot
 // the field returns the previous key and the fuzz below fails.
 const VALUES = {
-  emissive: 0.5, alpha: 0.25, roughness: 0.31, metalness: 0.77,
-  specular: 0.11, detail: 3, clearcoat: 0.9, carPaint: 1,
+  alpha: 0.25, detail: 3, carPaint: 1,
   sparkle: 0.2, carFinish: true, doubleSided: true, noAlphaWrite: true,
   noDepthTest: true, depthBias: [2, 3],
 };
@@ -98,7 +108,7 @@ const READS = [...new Set([...buildMatKey.toString().matchAll(/\bo\.(\w+)/g)].ma
 const FIELDS = READS.map((f) => [f, VALUES[f]]);
 
 test("every field buildMatKey reads has a non-default fuzz value", () => {
-  assert.ok(READS.length >= 12, `only ${READS.length} fields parsed out of buildMatKey: ${READS}`);
+  assert.ok(READS.length >= 9, `only ${READS.length} fields parsed out of buildMatKey: ${READS}`);
   assert.deepEqual(READS.filter((f) => !(f in VALUES)), [],
     "buildMatKey reads a field with no entry in VALUES — add a non-default value for it");
   for (const [f, v] of FIELDS) {
@@ -144,7 +154,7 @@ test("the chunked and instanced flags are part of the compare, not just the key"
   // The same opts object is passed with different flags by draw() and
   // drawChunked() in the SAME frame. A memo keyed on the object alone would
   // hand the chunked draw the unchunked material.
-  const o = { roughness: 0.4 };
+  const o = { detail: 0.4 };
   const plain = matKeyFor(o, false, false);
   const chunk = matKeyFor(o, true, false);
   const inst = matKeyFor(o, false, true);
@@ -161,12 +171,12 @@ test("unchanged input skips the key builder; mutation rebuilds exactly once", ()
   // Primitive strings compare by value. Count actual production builder calls,
   // so an always-rebuild implementation returning equal strings cannot pass.
   const memo = liftMemo();
-  const o = { roughness: 0.4, emissive: 0.2 };
+  const o = { detail: 0.4, emissive: 0.2 };
   const a = memo.matKeyFor(o, false, false);
   assert.equal(memo.builds(), 1);
   for (let i = 0; i < 10; i++) assert.equal(memo.matKeyFor(o, false, false), a);
   assert.equal(memo.builds(), 1, "identical inputs must not rebuild");
-  o.roughness = 0.7;
+  o.detail = 0.7;
   assert.notEqual(memo.matKeyFor(o, false, false), a);
   assert.equal(memo.builds(), 2, "mutation rebuilds once");
   memo.matKeyFor(o, false, false);
@@ -174,7 +184,7 @@ test("unchanged input skips the key builder; mutation rebuilds exactly once", ()
 });
 
 test("stable prop options shared by instanced and chunked submissions build once per mode", () => {
-  const memo = liftMemo(), props = { roughness: 0.73 };
+  const memo = liftMemo(), props = { detail: 0.73 };
   const modes = [[false, true], [false, 2], [true, false]];
   const draw = () => {
     for (const [chunked, instanced] of modes) {
@@ -183,13 +193,13 @@ test("stable prop options shared by instanced and chunked submissions build once
   };
   for (let frame = 0; frame < 60; frame++) draw();
   assert.equal(memo.builds(), modes.length);
-  props.roughness = 0.57;
+  props.detail = 0.57;
   draw();
   assert.equal(memo.builds(), modes.length * 2);
 });
 
-// #14260 T1: a weather cross-fade (WX_BLEND_S 25 s) moves GradeTint.carPaint's floats every frame. The key
-// quantises them, so the REAL materialFor mints a bounded set of materials over a fade, not one a frame.
+// #14260 T1 / #15649: a weather cross-fade (WX_BLEND_S 25 s) moves GradeTint.carPaint's floats every frame. The four
+// it moves are per-draw uniforms, so the REAL materialFor mints ONE material over a fade, not one a frame.
 function liftMaterialFor() {
   const a = SRC.indexOf("      const matCache = new Map();");
   const b = SRC.indexOf("      // POOLED DRAW RECORDS", a);
@@ -205,26 +215,117 @@ function liftMaterialFor() {
   return { ...api, made };
 }
 
-test("#14260 T1: 300 frames of a 1e-4/frame paint fade mint a bounded set of materials", () => {
-  const R = liftMaterialFor();
-  const paint = { roughness: 0.22, metalness: 0.12, specular: 0.85, clearcoat: 0.9, carPaint: 1, sparkle: 1, carFinish: true, doubleSided: true };
-  for (let f = 0; f < 300; f++) {
+/** The shipped paint knobs for one condition, resolved by the real LightStore over the real presets. */
+function shippedLT(track, tod, weather) {
+  const ctx = vm.createContext({ window: {}, GLX: { isMobile: false }, Tracks: { LIST: [{ id: track }] },
+    Math, JSON, Object, Array, Number, isFinite, console });
+  seedLog(ctx);
+  for (const f of ["js/lighting/presets.js", "js/lighting/knobs.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  vm.runInContext("var LightTune = LightKnobs;", ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/lighting/profiles.js"), "utf8"), ctx, { filename: absSrc("js/lighting/profiles.js") });
+  const G = { store: { get: (_k, d) => d, set() {} }, clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
+    track: { def: { id: track } }, raceTimeOfDay: tod, raceWeather: weather, state: "race", applyRaceSettings() {},
+    wxArc: { isWetRoad: () => weather === "wet", isWetAt: () => false, seedDrizzle() {} } };
+  ctx.G = G;
+  vm.runInContext("LightStore.create(G).apply()", ctx);
+  return JSON.parse(vm.runInContext("JSON.stringify(LightTune.LT)", ctx));
+}
+const GRADE = vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/fx/grade-tint.js"), "utf8") + ";GradeTint",
+  { M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) }, Math, Object }, { filename: absSrc("js/fx/grade-tint.js") });
+
+for (const [name, track, tod, from, to, base] of [
+  ["dawn dry -> wet", "monza", "dawn", "dry", "wet", "PAINT_DRY_DAY"],
+  ["Monaco night wet -> dry", "monaco", "night", "wet", "dry", "PAINT_DRY_NIGHT"],
+]) test(`#15649: the shipped ${name} fade mints a handful of materials, not one every few frames`, () => {
+  const a = shippedLT(track, tod, from), b = shippedLT(track, tod, to);
+  const R = liftMaterialFor(), LT = {}, paints = new Set();
+  const N = 25 * 60;   // WX_BLEND_S at 60 Hz
+  for (let f = 0; f <= N; f++) {
+    const t = f / N, s = t * t * (3 - 2 * t);   // atmosphere.js tick
+    for (const k in a) LT[k] = a[k] + (b[k] - a[k]) * s;
     R.frame();
-    paint.roughness -= 1e-4; paint.metalness += 1e-4; paint.specular += 1e-4; paint.clearcoat += 1e-4;
-    R.materialFor(paint, false, false);
+    const p = GRADE.carPaint(GRADE[base], LT);
+    paints.add([p.roughness, p.metalness, p.specular, p.clearcoat].map((v) => Math.round(v * 128)).join());
+    R.materialFor(p, false, false);
   }
+  assert.ok(paints.size > 100, `the fade must really travel (${paints.size} distinct 1/128 paints)`);
   const s = R.stats();
-  // 300 x 1e-4 = 0.03 of travel per field: ceil(0.03 x 128) + 1 = 5 key steps per field, all four moving
-  // together can cross a step on different frames — at most 4 x 5 = 20 keys. Raw floats minted 300.
-  assert.ok(s.miss <= 20, `misses ${s.miss} over a 300-frame fade (raw float keys: 300)`);
-  assert.equal(s.evict, 0, "a fade alone never pushes the cache past MAT_CACHE_CAP");
-  assert.equal(s.hit + s.miss, 300);
+  assert.ok(s.miss < 10, `${s.miss} materials minted over one fade`);
+  assert.equal(s.evict, 0);
+  assert.equal(s.hit + s.miss, N + 1);
 });
 
 test("#14260 T1: a quantised key still separates values a step apart and keeps distinct enum values", () => {
-  assert.notEqual(buildMatKey({ roughness: 0.22 }, false, false), buildMatKey({ roughness: 0.16 }, false, false));
-  assert.equal(buildMatKey({ roughness: 0.22 }, false, false), buildMatKey({ roughness: 0.22 + 1e-4 }, false, false));
+  assert.notEqual(buildMatKey({ detail: 0.22 }, false, false), buildMatKey({ detail: 0.16 }, false, false));
+  assert.equal(buildMatKey({ detail: 0.22 }, false, false), buildMatKey({ detail: 0.22 + 1e-4 }, false, false));
   assert.notEqual(buildMatKey({ detail: 2 }, false, false), buildMatKey({ detail: 3 }, false, false));
-  assert.equal(buildMatKey({}, false, false), buildMatKey({ roughness: 0.7, metalness: 0, specular: 0.5, sparkle: 1 }, false, false),
+  assert.equal(buildMatKey({}, false, false), buildMatKey({ detail: 0, carPaint: 0, sparkle: 1 }, false, false),
     "an absent field keys as its default");
+});
+
+// #15649: out of the key means the cached material holds SOME draw's paint. Follow a draw's own values the whole way:
+// the real pushRec -> acquireMesh / _showInstanced -> the real per-object uniform callback the shader reads.
+test("#15649: each draw's own roughness/metalness/specular/clearcoat reaches the shader through a shared material", () => {
+  const LIT = fs.readFileSync(path.join(ROOT, "js/render/three/tsl-lit.js"), "utf8");
+  class Vector4 {
+    constructor(x = 0, y = 0, z = 0, w = 0) { this.set(x, y, z, w); }
+    set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; return this; }
+    clone() { return new Vector4(this.x, this.y, this.z, this.w); }
+    setComponent(i, v) { this["xyzw"[i]] = v; }
+  }
+  const la = LIT.indexOf("    const _PACK_A_DEF = "), lb = LIT.indexOf("    const _sharedGraph = ", la);
+  assert.ok(la > 0 && lb > la, "perDrawUniforms moved — update this test");
+  let update = null;
+  const uniform = (value) => { const n = { value, onObjectUpdate(fn) { update = fn; return n; } }; return n; };
+  const U = new Function("THREE", "uniform", `"use strict";${LIT.slice(la, lb)} return perDrawUniforms();`)({ Vector4 }, uniform);
+  const T = new Function("THREE", "mat", `"use strict";
+    const unlitMat = {}, fallbackMat = () => unlitMat, meshByGeo = new Map(), meshPool = [], _roadSplitOn = false, _instStamp = 1, _r6 = false, scene = { add() {} };
+    const chunkSlots = []; let chunkCount = 0, _poolBatch = 1, _poolNow = 0;
+    const drawList = []; const _recPool = drawList; drawList.n = 0;
+    ${fnSource(SRC, "function pushRec(")}
+    ${fnSource(SRC, "function acquireMesh(geo, matrixArr, material, rec) {")}
+    ${fnSource(SRC, "function _showInstanced(rec, order) {")}
+    return { drawList, pushRec, acquireMesh, _showInstanced };`)({
+    Mesh: class { constructor(g, m) { this.geometry = g; this.material = m; this.userData = {}; this.matrixWorld = {}; this.matrix = {}; } } });
+
+  // The material was minted by the first draw of the fade.
+  const mat = { userData: { tlxEmissive: 0, tlxAlpha: 1, tlxPackA: new Vector4(0.9, 0.9, 0.9, 3), tlxPackB: new Vector4(0.9, 1, 0.5, 1) } };
+  const read = (object) => {
+    update({ object, material: mat });
+    const a = U.pA.value, b = U.pB.value;
+    return [a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w];
+  };
+  const geo = { userData: {} };
+  const paint = { roughness: 0.2, metalness: 0.3, specular: 0.4, clearcoat: 0.6 };   // the caller's one scratch
+  T.pushRec(geo, null, mat, 0, 1, 0, null, null, paint);
+  Object.assign(paint, { roughness: 0.25, metalness: 0.35, specular: 0.45, clearcoat: 0.65 });
+  T.pushRec(geo, null, mat, 0, 1, 0, null, null, paint);
+  T.pushRec(geo, null, mat, 0, 1, 0, null, null, {});
+  T.pushRec(geo, null, mat, undefined, undefined, 0, null, null);
+  const [m0, m1, m2, m3] = [0, 1, 2, 3].map((i) => T.acquireMesh(geo, null, mat, T.drawList[i]));
+  assert.deepEqual(read(m0), [0.2, 0.3, 0.4, 3, 0.6, 1, 0.5, 1], "the first draw keeps the values it was submitted with");
+  assert.deepEqual(read(m1), [0.25, 0.35, 0.45, 3, 0.65, 1, 0.5, 1], "a second draw on the same material has its own");
+  assert.deepEqual(read(m2), [0.7, 0, 0.5, 3, 0, 1, 0.5, 1], "an absent field is the default, never the minting draw's value");
+  assert.deepEqual(read(m3), [0.9, 0.9, 0.9, 3, 0.9, 1, 0.5, 1], "a record with no options reads the material's own packs");
+  assert.deepEqual(read(m0), [0.2, 0.3, 0.4, 3, 0.6, 1, 0.5, 1], "the shared material's packs were not written");
+
+  const imesh = { userData: {} };
+  T.pushRec(null, null, mat, 0, 1, 0, null, { imesh, instances: 1 }, paint);
+  T._showInstanced(T.drawList[4], 0);
+  assert.deepEqual(read(imesh), [0.25, 0.35, 0.45, 3, 0.65, 1, 0.5, 1], "instanced and coalesced draws carry them too");
+});
+
+test("#15649: every lit submission hands pushRec its options", () => {
+  const calls = SRC.split("\n").join(" ").match(/pushRec\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g).filter((c) => /materialFor\(|drawEm\(/.test(c));
+  assert.equal(calls.length, 5, "a lit pushRec call was added or removed: check it passes opts");
+  assert.deepEqual(calls.filter((c) => !c.endsWith(", opts)")), []);
+});
+
+test("#15649: the mirror's own instanced mesh is warmed with the main mesh's per-draw values", () => {
+  const src = { tlxEmissive: 0.1, tlxAlpha: 1, tlxRoughness: 0.2, tlxMetalness: 0.3, tlxSpecular: 0.4, tlxClearcoat: 0.6 };
+  const view = { userData: {} }, main = { visible: true, material: {}, count: 1, userData: { ...src, tlxBatch: { geo: {} } } };
+  new Function("_instRegistry", "_mirOf", `"use strict"; const _mirSwapped = [], _instShow = () => {};
+    ${fnSource(SRC, "function _mirWarmSwap() {")} _mirWarmSwap();`)([main], () => ({ imesh: view }));
+  assert.deepEqual(view.userData, src);
 });
