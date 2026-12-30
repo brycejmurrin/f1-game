@@ -84,8 +84,17 @@ export const TRAIN_LABEL = "train";
  *  of about 0.105, optimum ~9 cars per shot, ~11–12 once the base-moved fragment reds are re-snapped. Note
  *  docs/notes/MERGE-TRAIN-2026-11-18.md §Cap). 12→20 2026-12-01 ~22:22Z "Bigger trains"; 20→8 (#10815, Bryce
  *  2026-12-11 ~04:58Z): in the 24 h to 2026-12-11 05:00Z, 64 trains, 45 merged; green trains averaged ~5 cars, red
- *  ones ~12, and 235 of 467 boardings landed; 8 matches STACK_MAX and the ~9-car optimum above. */
-export const TRAIN_MAX = 8;
+ *  ones ~12, and 235 of 467 boardings landed; 8 matches STACK_MAX and the ~9-car optimum above.
+ *  DYNAMIC SIZE (Bryce 2026-12-30 "Can we make it more dynamic"; retro #15683 Q3: full 8-car trains left 12 and 17
+ *  green labelled PRs behind, and waiting for a first train is 35% of PR time): 8 is the BASE a train takes by
+ *  default (TRAIN_BASE) and TRAIN_MAX is the hard CEILING, 12. trainSize() grows the size by TRAIN_STEP after
+ *  TRAIN_GROW_AFTER full green trains and puts it back to TRAIN_BASE on a car red. TRAIN_MAX stays the absolute bound
+ *  (the --max clamp, array sanity checks, the "no bisect" value of a suspect cap). */
+export const TRAIN_MAX = 12;
+/** Cars a train takes by default: the size trainSize() starts from and resets to. */
+export const TRAIN_BASE = 8;
+/** trainSize(): cars added per growth step, and the full green trains in a row that earn one. */
+export const TRAIN_STEP = 2, TRAIN_GROW_AFTER = 2;
 /** BOUNDED STACK SCREEN (#9503 rec 3, #9340 row 5, 2026-12-09). Folds per screen stacked on an open train N's head.
  *  The screen-on-open kick measured every ready car onto N (up to TRAIN_MAX folds, ~70 s each: 20-25 min), so the
  *  `train-next/…` stack (D-057) opened after N's CI had finished and the next train waited for the whole screen. A
@@ -102,7 +111,7 @@ export const TRAIN_MARK = /<!-- merge-train (\{[^\n]*\}) -->/;
 export const RESULT_MARK = /<!-- merge-train-result (\{[^\n]*\}) -->/;
 /** The trusted rows a car must pass on its own. `base` is the train's (a red tip holds the train, not the car). */
 export const CAR_ROWS = Object.freeze(["open", "hold", "plan", "ci", "config", "raise", "memory"]);
-/** land.yml resolve's per-run gate cap (`sort_by(…) | .[:4]`). A train can hold TRAIN_MAX cars, so the cap alone can starve it. */
+/** land.yml resolve's per-run gate cap (`sort_by(…) | .[:4]`). A train can hold up to TRAIN_MAX cars, so the cap alone can starve it. */
 export const RESOLVE_CAP = 4;
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -626,6 +635,46 @@ export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max 
   return { cap: Math.min(cap, max), exclude, suspects: red ? sus : new Set() };
 }
 
+/** DYNAMIC SIZE: closed trains ({number?, cars, outcome, closed, cause?}) → how many cars the next train takes,
+ *  { size, why }. Additive increase, reset on red, replayed oldest first over the window from `base`:
+ *  - a MERGED train that carried at least the size it was offered is FULL; TRAIN_GROW_AFTER full trains in a row grow
+ *    the size to the last one's car count + TRAIN_STEP, never past `max` (8, 8 → 10; 10, 10 → 12), and the count
+ *    starts again;
+ *  - a CAR RED (red, no `cause`) puts the size back to `base`; trainHistory's halving of the red train's own cars is
+ *    separate and still applies (planTrain prints the smaller of the two);
+ *  - a stale close, or a red with a recorded `cause` (NOT THE CARS' RED: base red, tip-carried), is neutral: it
+ *    neither grows nor shrinks the size and does not break a run of full trains (#15610);
+ *  - a merged train of at least min(size, STACK_MAX) cars but fewer than the size is neutral too: a promoted stack
+ *    cannot carry more than STACK_MAX; a smaller merged train (a drained queue, a lane, a bisect half) is back to `base`.
+ *  DEMAND: `waiting` (the candidates of this plan) at or under `base` keeps `base`: nothing to grow for.
+ *  The size a past train was offered is not in its manifest, so it is the replayed one. Pure. */
+export function trainSize(closed, { now = Date.now(), hours = HISTORY_H, base = TRAIN_BASE, max = TRAIN_MAX, waiting = Infinity } = {}) {
+  const top = Math.max(1, max), floor = Math.max(1, Math.min(base, top));
+  const recent = (closed || []).filter((t) => t && now - Date.parse(t.closed) <= hours * 3600_000)
+    .sort((a, b) => Date.parse(a.closed) - Date.parse(b.closed));
+  const name = (t) => (t.number ? `train #${t.number}` : "a train");
+  let size = floor, why = "base", run = [];
+  for (const t of recent) {
+    const n = (t.cars || []).length;
+    if (t.outcome === "red" && !t.cause) {
+      why = size > floor ? `reset: ${name(t)} red, was ${size}` : `reset: ${name(t)} red`;
+      size = floor; run = [];
+    } else if (t.outcome !== "merged") continue;
+    else if (n >= size) {
+      run.push(t);
+      if (run.length < TRAIN_GROW_AFTER) continue;
+      const next = Math.min(top, n + TRAIN_STEP);
+      if (next > size) { size = next; why = `${TRAIN_GROW_AFTER} full green trains${run.every((r) => r.number) ? `: ${run.map((r) => `#${r.number}`).join(", ")}` : ""}${size === top ? "; the ceiling" : ""}`; }
+      run = [];
+    } else if (n < Math.min(size, STACK_MAX)) {
+      if (size > floor) why = `reset: ${name(t)} merged with ${n} car${n === 1 ? "" : "s"}, was ${size}`;
+      size = floor; run = [];
+    }
+  }
+  if (size > floor && waiting <= floor) return { size: floor, why: `base: ${waiting} car${waiting === 1 ? "" : "s"} wait, no more than ${floor}` };
+  return { size, why };
+}
+
 /* TARGETED SUSPECT (Bryce 2026-12-04 04:36Z "drop the failing car straight away"). Train #8547 (8 cars) went red on
  * tests/unit/change-driver-tools.test.mjs, which spawns tools/ci/tooling-fast.mjs, and only #8526's diff held that
  * file; halving 8 cars costs up to 3 rounds of ~26 min. The red close records its failing tests (`failed` specs from
@@ -1115,6 +1164,7 @@ export function trainRow({ manifest, head, headRef, tip, verify, carGate, carPul
 // (~70 s a car), so 75 s a car is the budget: 25 min for 20; land.yml's train-screen job allows 33 for npm ci and upload.
 // Held at 25 min when TRAIN_MAX went 20→8 (#10815): a screen also folds the cars it ejects, so the budget keeps room for
 // those (and stays above STACK_BUDGET_MS); it is a ceiling, not a target, and 8 clean cars finish in ~10 min.
+// DYNAMIC SIZE (2026-12-30): the TRAIN_MAX ceiling of 12 cars is 15 min at 75 s a car, inside the same 25.
 export const SCREEN_BUDGET_MS = 25 * 60_000;
 const SCREEN_WHY_MAX = 200;
 /** A verdict's why as plain one-line text: it lands in the train PR body beside the manifest marker. Pure. */
@@ -1894,7 +1944,10 @@ export function targetedSuspect({ red, suspects, ready = [], cwd = ROOT, git = g
  *  (TWO TRAINS IN FLIGHT); null folds onto the deploy tip as before. `lane`: the screen file's broad-car lane pick
  *  (readScreen `lane`, 0 = none) for the build; undefined picks it here (the screen). `foldMax` (default `max`) bounds
  *  only the cars folded (the BOUNDED STACK SCREEN); the bisect policy reads `max`, so a bounded screen bisects as the
- *  build does (#9700: a screen at max 8 read a halved cap of 8 or more as no bisect at all). */
+ *  build does (#9700: a screen at max 8 read a halved cap of 8 or more as no bisect at all).
+ *  DYNAMIC SIZE: `max` is the ceiling and the "no bisect" value of the suspect cap; the cars this train takes is
+ *  `size` (trainSize, never above `max` or `foldMax`), returned beside `cap` = min(the suspect cap, size), the number
+ *  the plan line prints. */
 export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, foldMax = max, now = Date.now(), log = (_s) => {}, acceptFor = null, onto = null, carGate = null, bisect = true, broadOf = null, lane: laneHint = undefined, runFailed = junitFailedOfRun, runFailedTests = junitFailedTestsOfRun, from = null, seen = null, order = [] } = {}) {
   const { evaluate, retestBound, RETEST_REFUSE_MS } = await import("./merge-gate.mjs");
   const gateOf = carGate || ((pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }));
@@ -1966,7 +2019,13 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
   const isFixer = (pr) => labelNames(open.rows.find((p) => p.number === pr)?.labels).includes(FIXER_LABEL);
   const tipHeld = new Set(baseRed ? all.filter((c) => !isFixer(c.pr)).map((c) => c.pr) : []);
   for (const pr of tipHeld) if (!under.has(pr) && !heldOut.has(pr)) skipped.push({ pr, why: baseRedWait(baseRed, tip) });
-  let cands = all.filter((c) => !under.has(c.pr) && !heldOut.has(c.pr) && !tipHeld.has(c.pr) && !seen?.has(`${c.pr}@${c.head}`));
+  const boardable = all.filter((c) => !under.has(c.pr) && !heldOut.has(c.pr) && !tipHeld.has(c.pr));
+  let cands = boardable.filter((c) => !seen?.has(`${c.pr}@${c.head}`));
+  // DYNAMIC SIZE: the cars this train takes. `boardable` counts the cars a LATE GREEN poll has already seen, so the
+  // poll plans at the size its first fold did. The line is logged only when the size left the base or fell back to it.
+  const sized = trainSize(past, { now, max, waiting: boardable.length });
+  const size = sized.size, take = Math.min(foldMax, size);
+  if (sized.why !== "base" && (size > Math.min(TRAIN_BASE, max) || / was \d+$/.test(sized.why))) log(`  train size: cap=${size} (${sized.why})`);
   for (const c of all) if (under.has(c.pr)) skipped.push({ pr: c.pr, why: `rides train #${onto.number}, the one this train is stacked on` });
   const git = gitIn(cwd);
   const f = git(["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${DEPLOY}:refs/remotes/origin/${DEPLOY}`]);
@@ -1997,7 +2056,7 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
   }
   const ready = [];
   for (const c of cands) {
-    if (ready.length >= max * 2) break; // enough spares for conflicts
+    if (ready.length >= size * 2) break; // enough spares for conflicts
     const v = carVerdict(gateOf(c.pr, c.head), c.head);
     log(`car #${c.pr} ${c.head.slice(0, 8)}: ${v.ok ? "ok" : v.why}`);
     if (!v.ok) { skipped.push({ pr: c.pr, why: v.why }); continue; }
@@ -2040,26 +2099,26 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
     if (fl.error) return { error: fl.error };
     if (fl.cars.length) {
       if (laneHint === undefined && acceptOn && rest.length) {
-        const pre = foldCars({ base, cars: rest, cwd, git, max: foldMax, accept: bisectAccept({ ...splitOpts, accept: acceptOn }) });
+        const pre = foldCars({ base, cars: rest, cwd, git, max: take, accept: bisectAccept({ ...splitOpts, accept: acceptOn }) });
         if (pre.error) return { error: pre.error };
       }
       for (const c of ready) if (c.pr !== lane.pr) skipped.push({ pr: c.pr, why: `${WAITING}: the next train (#${lane.pr} rides this one alone: a broad car's lane)` });
-      return { tip, base, cap: suspectCap, running: running.map((p) => p.number), cars: fl.cars, head: fl.head, dropped: [...fl.dropped, ...skipped], enough: true, failed: carriedFailed(past), lane: lane.pr };
+      return { tip, base, cap: Math.min(suspectCap, size), size, running: running.map((p) => p.number), cars: fl.cars, head: fl.head, dropped: [...fl.dropped, ...skipped], enough: true, failed: carriedFailed(past), lane: lane.pr };
     }
     log(`  broad-car lane: #${lane.pr} did not fold (${fl.dropped.map((d) => d.why).join("; ") || "refused"}); the normal fold of the other cars runs`);
     skipped.push(...fl.dropped);
   }
-  let fold = foldCars({ base, cars: rest, cwd, git, max: foldMax, from, accept: bisectAccept({ ...splitOpts, accept: acceptOn }) });
+  let fold = foldCars({ base, cars: rest, cwd, git, max: take, from, accept: bisectAccept({ ...splitOpts, accept: acceptOn }) });
   if (!fold.error && mode === "suspects" && !fold.cars.length && rest.some((c) => !hist.suspects.has(c.pr))) {
     log("  split bisect: no suspect boards, so the other cars fold as one mixed train");
-    fold = foldCars({ base, cars: rest, cwd, git, max: foldMax, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn }) });
+    fold = foldCars({ base, cars: rest, cwd, git, max: take, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn }) });
   }
   // INNOCENTS FIRST: onto the tip, or a stack on a train with no suspect (#9340 row I), with no other car to board, the
   // bisect half itself is this train.
   // `rest`, like the folds above: a lane car the screen kept out stays out.
   if (!fold.error && mode === "others" && !underSus && !fold.cars.length && rest.some((c) => hist.suspects.has(c.pr))) {
     log(`  innocents first: no other car boards, so the bisect half folds onto ${onto ? `train #${onto.number}` : "the tip"}`);
-    fold = foldCars({ base, cars: rest, cwd, git, max: foldMax, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode: "suspects" }) });
+    fold = foldCars({ base, cars: rest, cwd, git, max: take, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode: "suspects" }) });
   }
   if (fold.error) return { error: fold.error };
   skipped.push(...waitingRows({ cands, aboard: fold.cars, named: [...fold.dropped, ...skipped], cap: suspectCap, suspects: hist.suspects }));
@@ -2067,7 +2126,7 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
   const min = suspectCap >= 2 ? 2 : 1;
   // A lone `deploy:red` fixer while the tip carries a base red rides a 1-car train: nothing else may board with it.
   const enough = fold.cars.length >= min || (fold.cars.length === 1 && (orphans.has(fold.cars[0].pr) || Boolean(baseRed)));
-  return { tip, base, cap: suspectCap, running: running.map((p) => p.number), cars: fold.cars, head: fold.head, dropped: [...fold.dropped, ...skipped], enough, failed: carriedFailed(past) };
+  return { tip, base, cap: Math.min(suspectCap, size), size, running: running.map((p) => p.number), cars: fold.cars, head: fold.head, dropped: [...fold.dropped, ...skipped], enough, failed: carriedFailed(past) };
 }
 
 /** The newest CI workflow run on a head from an actions/workflows/ci.yml/runs page; null
@@ -3007,7 +3066,7 @@ export function stackPlan({ stack, running, onTip, cars, bad = new Map(), extra 
   if (running) {
     const head = String(running.head?.sha || "").toLowerCase();
     if (head !== stack.base) return { act: "drop", keep: [], why: `its base ${stack.base.slice(0, 8)} is not the head of open train #${running.number}` };
-    if (!out.length && join.length && !legsStarted && keep.length + join.length <= TRAIN_MAX) return { act: "restack", keep: [...keep, ...join], why: `green after the stack was built: ${join.map((c) => `#${c.pr}`).join(",")}` };
+    if (!out.length && join.length && !legsStarted && keep.length + join.length <= TRAIN_BASE) return { act: "restack", keep: [...keep, ...join], why: `green after the stack was built: ${join.map((c) => `#${c.pr}`).join(",")}` };
     if (!out.length && join.length) return { act: "wait", keep, next: join, why: `stacked on train #${running.number}, still running; ${join.map((c) => `#${c.pr}`).join(",")} ${join.length === 1 ? "boards" : "board"} the next fold` };
     if (!out.length) return { act: "wait", keep, why: `stacked on train #${running.number}, still running` };
     return { act: keep.length ? "restack" : "drop", keep, why: out.join(", ") };
@@ -3341,7 +3400,7 @@ async function absorbLate({ request, cwd, log, running, now, x, stack, cars, spe
   if (!plan.cars.length) return null;
   const jr = ciJobs(request, x.sha);
   const legs = Boolean(jr.error) || selectedLegsStarted(jr.jobs);
-  const decision = stackPlan({ stack, running, onTip: false, cars, extra: plan.cars, legsStarted: legs || stack.cars.length + plan.cars.length > TRAIN_MAX });
+  const decision = stackPlan({ stack, running, onTip: false, cars, extra: plan.cars, legsStarted: legs || stack.cars.length + plan.cars.length > TRAIN_BASE });
   if (decision.act === "wait" && decision.next?.length) return waiting(`${who(decision.next)} ${decision.next.length === 1 ? "boards" : "board"} the next fold (${legs || jr.error ? "selected legs have started" : "the stack is full"})`);
   if (decision.act !== "restack" || decision.keep.length <= stack.cars.length) return null;
   const git = gitIn(cwd);
@@ -4096,7 +4155,7 @@ async function screenRun({ fold = screenFold, out, request = api, cwd = ROOT, lo
    * written: each car with no verdict at its head is screened ON TOP of the fold (foldCars `from`), so no earlier
    * verdict is re-measured, within what is left of SCREEN_BUDGET_MS, at most LATE_POLLS times, while the fold has
    * room. A moved base (tip or stacked head) keeps the first fold. A broad car's lane rides alone: no re-poll. */
-  for (let poll = 0; !plan.lane && plan.cars.length < cap && poll < LATE_POLLS; poll++) {
+  for (let poll = 0; !plan.lane && plan.cars.length < Math.min(cap, plan.size ?? cap) && poll < LATE_POLLS; poll++) {
     const left = budget - (clock() - t0);
     if (left <= 0) break;
     if (w.check(plan.base, { force: true })) return voided(w);
