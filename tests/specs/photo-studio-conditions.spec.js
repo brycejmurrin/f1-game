@@ -1,7 +1,7 @@
 // @ts-check
 // Photo Studio TIME & WEATHER + PHOTO LIGHTING: the on-track studio changes the session's time of day and weather
 // through the lighting tuner's own seam (G.setTimeOfDay / G.weather), live; PHOTO LIGHTING exposes TUNE_DEFS knobs
-// on a temporary profile clone. Every close and RESET put conditions/knobs back, so physics and the race are
+// on a private layer over shipped presets. Every close and RESET put conditions/knobs back, so physics and the race are
 // untouched (js/ui/photo-studio.js).
 import { test, expect, BOOT_MS, clickLive } from "../helpers/fixtures.js";
 import { CONTRACT_WINDOWS, LANDSCAPE, PORTRAIT } from "../helpers/iphone15.mjs";
@@ -46,8 +46,8 @@ async function settledLight(page) {
 // loudly here (with that scene) instead of becoming a wrong baseline.
 const waitDay = (page, what) => expect.poll(() => page.evaluate(() => {
   const l = __apex.lightState();
-  return { tod: __apex.setTimeOfDay(), night: l.builtNight, high: l.sunY > 0.5 };
-}), { message: what, timeout: 30000 }).toEqual({ tod: "day", night: false, high: true });
+  return { tod: __apex.setTimeOfDay(), night: l.builtNight, liveNight: l.trackNight, high: l.sunY > 0.5 };
+}), { message: what, timeout: 30000 }).toEqual({ tod: "day", night: false, liveNight: false, high: true });
 const phys = (page) => page.evaluate(() => {
   const p = __apex.physState();
   return { s: p.s, x: p.x, px: p.px, pz: p.pz, speed: p.speed, head: p.head, lap: __apex.cars().length };
@@ -63,6 +63,13 @@ test("Paused race photo changes time of day and weather live, resets, and leaves
     await __apex.race("bahrain", "day", "dry");
     __apex.go(); __apex.park(0.1);
   });
+  const exposure = await page.evaluate(() => {
+    const base = LightTune.LT.exposureMul;
+    const tuned = base === 1.2 ? 1.4 : 1.2;
+    const applied = __apex.lightTune({ exposureMul: tuned }).exposureMul;
+    return { base, tuned, applied };
+  });
+  expect(exposure.applied).toBe(exposure.tuned);
   const before = await phys(page);
   await clickLive(page, "pausebtn");
   await clickLive(page, "pm-photo");
@@ -82,6 +89,7 @@ test("Paused race photo changes time of day and weather live, resets, and leaves
   expect(await page.evaluate(() => [__apex.setTimeOfDay(), __apex.weather()])).toEqual(["day", "dry"]);
   await expect(page.locator("#ps-cond-reset")).toBeDisabled();
   // PHOTO LIGHTING: a knob write is temporary; RESET returns open-time values.
+  expect(await page.evaluate(() => LightTune.LT.exposureMul)).toBe(exposure.base);
   const beforeSun = await page.evaluate(() => LightTune.LT.sunElev);
   await page.locator("#ps-lt-tab-sun-moon").click();
   await page.locator("#ps-lt-in-sunElev").evaluate((el) => {
@@ -137,7 +145,9 @@ test("Paused race photo changes time of day and weather live, resets, and leaves
   await expect(page.locator("#photo-studio")).toBeHidden();
   expect(await page.evaluate(() => [__apex.setTimeOfDay(), __apex.weather()])).toEqual(["day", "dry"]);
   await waitDay(page, "DONE restores the day world");
-  await settledLight(page);   // DONE's night->day put-back is a deferred rebuild: physState is empty until the world is back
+  // DONE rebuilds the track asynchronously. Until it exists the tuner has no profile key.
+  await settledLight(page);
+  expect(await page.evaluate(() => LightTune.LT.exposureMul)).toBe(exposure.tuned);
   expect(await phys(page)).toEqual(before);
   // A second visit must retain the same full lighting panel, with fresh session values.
   await clickLive(page, "pm-photo");

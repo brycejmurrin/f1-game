@@ -78,6 +78,7 @@
     sectors: [0.333, 0.667],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.0569, 0.0813, 0.1866, 0.2229, 0.2504, 0.2684, 0.3594, 0.4764, 0.6234, 0.6364, 0.7342, 0.8819, 0.9014, 0.9224],
     furniture: { tree: "stonePine",   fol: [0.13, 0.30, 0.16], lamp: "post",  lc: [1.0, 0.90, 0.66], sparse: true },  // sparse Thracian hillside pine
+    barrier: { a: [0.80, 0.10, 0.14], b: [0.94, 0.92, 0.88], c: [0.14, 0.30, 0.58], night: [0.18, 0.18, 0.22], tyre: [0.80, 0.10, 0.14] },   // tyre: the strap on the generic corner stacks (#15315)
     kit: { marshal: "kiosk",     rail: "armco",       fence: "panelled",  tyre: "stack",   board: "monopole",  gantry: "portal",     camera: "monopole",  hoarding: "panel" },
     standSet: ["sandstone", "crimson", "darkSteel"],  // pale Thracian stone, Turkish red, modern steel
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

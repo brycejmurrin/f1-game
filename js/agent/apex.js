@@ -1312,6 +1312,7 @@ const api = {
       if (n) meanLampRGB = [r / n, g / n, b / n];
     }
     return {
+      wetness: G.frame.wetness,   // actual road input, which can lag the weather chip
       ambientSky: G.frame.ambientSky && G.frame.ambientSky.slice(),
       ambientGround: G.frame.ambientGround && G.frame.ambientGround.slice(),
       sunColor: G.frame.sunColor && G.frame.sunColor.slice(),

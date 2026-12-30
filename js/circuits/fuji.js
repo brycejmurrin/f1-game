@@ -73,6 +73,7 @@
     sectors: [0.333, 0.667],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.2502, 0.2823, 0.3718, 0.4397, 0.4708, 0.5248, 0.5464, 0.5950, 0.6384, 0.7073, 0.7202, 0.7388, 0.7702, 0.8077, 0.8337, 0.8972],
     furniture: { tree: "fir", fol: [0.16, 0.32, 0.20], lamp: "none" },
+    barrier: { a: [0.82, 0.10, 0.14], b: [0.95, 0.95, 0.94], c: [0.12, 0.12, 0.14], night: [0.18, 0.18, 0.22], tyre: [0.82, 0.10, 0.14] },   // tyre: the strap on the generic corner stacks (#15315)
     kit: { marshal: "cabin", rail: "wArmco", fence: "panelled", tyre: "stack", board: "monopole", gantry: "portal", camera: "monopole", hoarding: "panel" },
     standSet: ["steel", "alu", "concrete"],
     // One colinear sample 40 m before the 300R hairpin (the 247 m chord into
