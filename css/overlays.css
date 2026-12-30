@@ -1443,7 +1443,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   & #pausemenu #pm-resume { grid-area: resume; font-size: var(--fs-6); position: static; height: auto; margin: 0; }  & #pausemenu .sheet-body:has(#pm-quick-doors > details[open]) #pm-resume { align-self: start; }   /* an open fold grew the shared row: RESUME was ~230 px (#14002) */
   & #pausemenu #pm-restart { grid-area: restart; }
   & #pausemenu #pm-settings { grid-area: settings; }
-  & #pausemenu #pm-quick-doors { grid-area: tools; --tray-cols: 5; align-content: start; align-items: flex-start; flex-basis: auto; }
+  & #pausemenu #pm-quick-doors { grid-area: tools; --tray-cols: 5; align-content: start; align-items: flex-start; flex-basis: auto; }  & #pausemenu #pm-quick-doors:has(> details[open]) { min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }   /* an open fold scrolls in its track, never under the now-playing card (#15785) */
   /* A lone leftover tile (a time trial adds RETRY LAP, so REVIEW INPUTS wraps alone) fills at most two 5-up tiles: it never outgrows RESUME (ui-resize "no door larger than RESUME"). */
   & #pausemenu #pm-quick-doors > * { max-width: calc((100% - (var(--tray-cols) - 1) * var(--tray-gap)) / var(--tray-cols) * 2 + var(--tray-gap)); }  & #pausemenu #pm-quick-doors > details[open] { max-width: none; flex-basis: 100%; }
   & #pausemenu #pm-quick-doors button,

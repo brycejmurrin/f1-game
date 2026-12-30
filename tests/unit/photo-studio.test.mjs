@@ -13,6 +13,8 @@ import { gameSource } from "../helpers/game-source.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { cssRules } from "../helpers/css-rules.mjs";
+import { readCssSource } from "../helpers/css-source.mjs";
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 const source = fs.readFileSync(new URL("../../js/ui/photo-studio.js", import.meta.url), "utf8").replace(/^const PhotoStudio/m, "var PhotoStudio");
 const bodySource = fs.readFileSync(new URL("../../js/ui/photo-studio-ui.js", import.meta.url), "utf8").replace(/^const PhotoStudioBody/m, "var PhotoStudioBody");
@@ -1892,8 +1894,9 @@ test("a finished photo leads with DOWNLOAD and SAVE, above the picture and frame
   const kids = b.dom.byId("ps-group-photo").children.map((el) => el.id);
   assert.deepEqual(kids.slice(0, 4), ["ps-review-title", "ps-export-row", "ps-preview", "ps-review-controls"]);
   assert.deepEqual(b.dom.byId("ps-export-row").children.map((el) => el.id), ["ps-export", "ps-save"]);
-  const css = fs.readFileSync(new URL("../../css/photo-studio.css", import.meta.url), "utf8");
-  assert.match(css, /@container sheet \(max-width: 400px\) \{\s*#ps-group-photo \{ grid-template-columns: minmax\(0, 1fr\)/);
+  const rules = cssRules(readCssSource("css/photo-studio.css"));
+  const narrow = rules.find((r) => r.selector === "#ps-group-photo" && r.context.some((c) => c === "@container sheet (max-width: 400px)"));
+  assert.equal(narrow?.decls.get("grid-template-columns"), "minmax(0, 1fr)", "a narrow dock is one column");
 });
 
 test("coaching is optional DOM content; presets cannot move a pending capture", async () => {
