@@ -478,12 +478,19 @@ const SceneryStructures = (function () {
       indexBarrier(s0, s1, side, gap);
       const key = `catch-fence|${h}`;
       const spanAt = panelRun(side, gap);
+      const k0 = M4.wrapIndex(s0 * n, n), full = fullLap(s0, s1, n), len = (M4.wrapIndex(s1 * n, n) - k0 + n) % n;
+      let start = !full;
       along(s0, s1, CATCH_STRIDE, (k, spacing) => {
+        const first = start;
+        start = false;
         const p = anchor(k, side, gap);
         if (SceneryGuards.refuseOnRoad(ctx, "fence", p.c[0], p.c[2], 0.5, () => `catchFence SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
           return;
         }
-        const hop = Math.round(spacing / ds), { back, fwd } = spanAt(k, p, hop, hop, 0.5);   // a bay reaches its neighbours (#15499)
+        // A bay reaches its neighbours (#15499); a run's two outer ends have none and stay where they stood.
+        const hop = Math.round(spacing / ds), reach = spanAt(k, p, hop, hop, 0.5);
+        const back = first ? spacing / 2 : reach.back;
+        const fwd = !full && (k - k0 + n) % n + hop > len ? spacing / 2 : reach.fwd;
         ctx.instance(key, { o: vadd(p.c, p.t, (fwd - back) / 2), r: p.r, u: p.u, t: p.t, s: [1, 1, back + fwd] },
           (rec) => {
             // y 0 is anchor()'s 0.3 m sink. The post (-0.4..h) straddles the bay joint, so

@@ -79,10 +79,10 @@ const PINS = {
   // with js/circuits/monza.js and scenery/monza.js at base 0ee33507.
   // #15316: six sponsor-board runs in Monza's own scenery; verts, and models through its light-occluder boxes
   // (inst, lamps unchanged). The old pins pass with scenery/monza.js at base e13544b3.
-  "monza|inst": { verts: "082adde5cc2de7ab", inst: "ec033e566238c181", models: "05b9ecf80cfb76e5", lamps: "0572c8aa30e40a7e" },
-  "monza|copy": { verts: "22ac31dd4cd3ae8d", inst: "65edd1c0adc09a68", models: "d919d5308349c235", lamps: "0572c8aa30e40a7e" },
-  "cota|inst": { verts: "c0166f3f6796b6f0", inst: "79a19d63119bdc14", models: "1b78b59367009bb1", lamps: "bd0c6cfe907c0dbb" },
-  "cota|copy": { verts: "fb7aa77eb1a8c740", inst: "79a19d63119bdc14", models: "1b78b59367009bb1", lamps: "bd0c6cfe907c0dbb" },
+  "monza|inst": { verts: "a11e86cd45c164de", inst: "b7e8ada5859160bf", models: "05b9ecf80cfb76e5", lamps: "0572c8aa30e40a7e" },
+  "monza|copy": { verts: "3e954f4548a71459", inst: "6962a022097668f1", models: "d919d5308349c235", lamps: "0572c8aa30e40a7e" },
+  "cota|inst": { verts: "c0166f3f6796b6f0", inst: "d1d3716f5759df4d", models: "1b78b59367009bb1", lamps: "bd0c6cfe907c0dbb" },
+  "cota|copy": { verts: "8687e0dfa811c307", inst: "d1d3716f5759df4d", models: "1b78b59367009bb1", lamps: "bd0c6cfe907c0dbb" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
   "singapore|inst|night": { verts: "3204c18eb3a7c86b", inst: "57316924a30084e4", models: "a5cf1f82c7f1e4bf", lamps: "3abdd2648860e169" },
   "singapore|inst|day": { verts: "d1f9794b1e387650", inst: "3ff1acc67295e373", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },
