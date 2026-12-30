@@ -40,7 +40,7 @@ const ALLOWLIST = {
   // per-track allowlist rows; shared stamps are out of scope.
   // Monaco night: R4 #3 dropped sunTemp/ssrWetMul/whites/toe; remaining
   // extremes are intentional city-chunk / car-paint pins.
-  "monaco|night|wet": "after R4 #3 wet-pin trim: blacks/carEnvCube/carReflect/roadChunkLamps still intentional",
+  "monaco|night|wet": "after R4 #3 wet-pin trim: carEnvCube/carReflect/roadChunkLamps still intentional",
   "nurburgring|dusk|dry": "dusk dry COPY-ALL bleed/bounce/godray extremes — not wet-pin scope",
   "anderstorp|dusk|dry": "dusk dry COPY-ALL bleed/bounce/godray extremes — not wet-pin scope",
 };

@@ -1563,6 +1563,12 @@ async function reuseFirstGood(cache, url, skip, accept) {
 // the path, so the copy any apex26-* cache keeps is this deploy's file. Before
 // this, the three.js island (~1.2 MB raw) re-downloaded at every deploy.
 const PATH_PINNED = /^(?:vendor\/[a-z0-9_-]+-\d+\.\d+\.\d+\/|assets\/fonts\/[^/?]+\.woff2$)/;
+// A same-origin URL no version pins: no `?v=` token, not PATH_PINNED. Its bytes change under one name, so a copy
+// about to be filed in a generation is revalidated first (#15473).
+function isPlainAddress(url) {
+  const rel = (url.origin + url.pathname).slice(new URL("./", self.location.href).href.length);
+  return !url.searchParams.has("v") && !PATH_PINNED.test(rel);
+}
 async function reusePinned(cache, url, skip) {
   if (!PATH_PINNED.test(url) || url.includes("?")) return false;
   return reuseFirstGood(cache, url, skip, (old) => old);
@@ -2699,6 +2705,7 @@ self.addEventListener("fetch", (event) => {
   // Cache-first for everything else. Every DEPLOYED ?v= URL carries a content
   // hash (pages.yml stamps it while staging), and stills/sfx are filed under
   // their content hash (ASSET_HASH), so a cache hit is always correct — no revalidation needed.
+  // A plain address is revalidated on the miss that files it (isPlainAddress).
   //
   // EXCEPT on a dev host. The committed shell reads `?v=dev` for every asset
   // (tools/gen/gen-shell.mjs; hashes exist only in the deploy's staged copy), so a
@@ -2745,8 +2752,12 @@ self.addEventListener("fetch", (event) => {
     // On a miss there is nothing to fall back to, so a timeout race could only
     // FAIL a slow-but-alive request (and drop its late response uncached) — a
     // no-SW page would have loaded it. Ride the network; error only on reject.
+    // A plain address is revalidated (a 304 costs no body), or the browser's own HTTP copy (Pages allows 10
+    // minutes) could be filed here as this generation's file until the next update (#15473). A still or sfx keeps
+    // the plain fetch: its digest decides what is filed. A caller's stronger mode (the repair's "reload") stands.
+    const revalidate = !assetKey && isPlainAddress(url) && req.cache !== "reload" && req.cache !== "no-store";
     let res;
-    try { res = await fetch(req); } catch (_) { return Response.error(); }   // the network rejected
+    try { res = await (revalidate ? fetch(req, { cache: "no-cache" }) : fetch(req)); } catch (_) { return Response.error(); }   // the network rejected
     if (res && res.ok) {
       // A still or sfx is shown whatever its digest (a CDN edge can lag the deploy's
       // sw.js); remember() verifies it and files only the bytes the key names.
