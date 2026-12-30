@@ -1348,9 +1348,87 @@ def _gh_watch(argv):
         watching and len(rest) >= 2 and rest[0] == "run" and rest[1] == "view")
 
 
+def _argv_script(argv, name):
+    """True when argv runs node on tools/ci/<name> (any path suffix)."""
+    if not argv or os.path.basename(argv[0]) != "node":
+        return False
+    return any(a == name or a.endswith("/" + name) for a in argv[1:])
+
+
+def _argv_flag(argv, flag):
+    """The value after `flag`, or after `flag=`, or None."""
+    if not argv:
+        return None
+    args = argv[1:]
+    for i, a in enumerate(args):
+        if a == flag and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith(flag + "="):
+            return a.split("=", 1)[1]
+    return None
+
+
+def _argv_has(argv, flag):
+    return bool(argv) and flag in argv[1:]
+
+
+def _blocking_ci_watch(argv):
+    """A foreground long poll: ci-watch without --once, with --wait, or with --timeout > 60 min."""
+    if not _argv_script(argv, "ci-watch.mjs") or has_help(argv):
+        return False
+    if _argv_has(argv, "--wait"):
+        return True
+    if _argv_has(argv, "--jobs"):
+        return False
+    if _argv_has(argv, "--expected-head"):
+        timeout_s = _argv_flag(argv, "--timeout")
+        if timeout_s is not None:
+            try:
+                if float(timeout_s) <= 30:
+                    return False
+            except ValueError:
+                return True
+    timeout_s = _argv_flag(argv, "--timeout")
+    if timeout_s is not None:
+        try:
+            if float(timeout_s) > 60:
+                return True
+        except ValueError:
+            return True
+    once = _argv_has(argv, "--once")
+    watching = any(a == "--watch" or a.startswith("--watch=") for a in argv[1:])
+    if once and not watching:
+        return False
+    return True
+
+
+def _blocking_wait_for(argv):
+    """A foreground wait-for with --timeout > 9 min (default 9) or without --background."""
+    if not _argv_script(argv, "wait-for.mjs") or has_help(argv):
+        return False
+    if _argv_has(argv, "--background") or any(a.startswith("--background=") for a in argv[1:]):
+        return False
+    timeout_s = _argv_flag(argv, "--timeout")
+    try:
+        timeout_min = 9.0 if timeout_s is None else float(timeout_s)
+    except ValueError:
+        timeout_min = 10.0
+    if timeout_min <= 9:
+        return False
+    return True
+
+
+def rule_blocking_ci_wait(cmds):
+    """Rule 6a. Top-level blocking CI / floor waits the loop scanner can miss."""
+    for c in cmds:
+        if _blocking_ci_watch(c.argv) or _blocking_wait_for(c.argv):
+            refuse(POLL_MSG)
+
+
 def rule_poll(cmds, raw):
     """Rule 6. Simple `sleep N` (N ≥ 20) and a bare gh watch from the parsed commands, plus a loop walk of the raw
     command and of any heredoc a shell reads."""
+    rule_blocking_ci_wait(cmds)
     for c in cmds:
         if _gh_watch(c.argv):
             refuse(POLL_MSG)

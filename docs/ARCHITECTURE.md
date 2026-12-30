@@ -1097,7 +1097,11 @@ M4.lookAtTo(out, eye, target, up)       -> out, the VIEW matrix (already inverte
 M4.orthoTo(out, l, r, b, t, n, f)       -> out
 M4.invertTo(out, m)                     -> out (general 4x4 inverse; identity on singular input)
 V3.norm(a)                              -> [x,y,z]
+V3.rolledUpTo(out, eye, target, roll)   -> out, world up tilted toward the camera's right
 ```
+
+`M4` also exports scalar helpers (`clamp`, `lerp`, `clamp01`, `smoothstep`, the `wrap*`
+family, `rng32`, the `is*` predicates): the list is the `return` in `js/core/mat4.js`.
 
 ## js/render/glx/shaders/ — `GLXChunks`, `GLXShaders`
 
@@ -1432,7 +1436,7 @@ track = { def, total,                       // total = length of loop in meters
           px,py,pz, tx,ty,tz, rx,ry,rz,     // position, tangent, right (banked)
           hw,                               // half width
           meshes: { floor, road, roadChunked, terrain, terrainChunked, props, propBatches,
-                    glass, water, gate, startline },  // renderer mesh handles (created by build; a *Chunked twin is null unless that ribbon chunked)
+                    glass, water, gate, startline, bays, pitSignTex, pitSigns, pitSignal },  // renderer mesh handles (created by build; a *Chunked twin is null unless that ribbon chunked)
           map: [ [x,z], ... ] }             // ~200 pts for the DOM minimap, normalized 0..1
 
 Tracks.sample(track, s, out)   // s wraps; out = {p:[3], t:[3], r:[3], hw:number}
@@ -1474,7 +1478,7 @@ would overhang the tarmac on a curving stretch — not just their inner-face poi
 
 ```
 Car3D.build(color, color2) -> meshData   // PLAIN data {pos,nrm,col,mat,idx} for renderer.createMesh
-                                         // (game creates one renderer mesh per team, shared by both cars)
+                                         // (car-draw.js caches renderer meshes per driver number)
 ```
 Local space: origin at ground under center of gravity, **+Z forward, +Y up**.
 ~1.9 m wide, ~5.4 m long. Parts: floor, tapered nose, front wing + endplates,
@@ -1514,7 +1518,7 @@ those paths continue to read `Ghost` (`YOUR PB`).
 callbacks to the state each helper needs. Factories add no event listeners at
 evaluation; initialization and control wiring retain their original order.
 
-Steering priority: keyboard > deflected pad > paired phone > on-screen buttons > tilt (if active) > canvas drag.
+Steering priority: keyboard > engaged paired phone > deflected pad > idle paired phone > on-screen buttons > tilt (if active) > canvas drag.
 
 ```
 Input.init(canvasEl, {onPause})
@@ -1854,8 +1858,8 @@ for the `random` rule so peers agree on the grid. Race =
 `GAME_LAPS` (3). HUD (DOM): pos/lap/laptime/best, speed km/h, energy bar, OT
 indicator, gaps, minimap canvas 2D. Penalty (race): strikes 1-2 are warnings,
 the 3rd is the black-and-white flag, and the 4th AND EACH ADDITIONAL cut is +5 s
-(announced in-race) — no reset; only qualifying and time trial (nothing to price)
-cycle the count back to 0. `cuts` stays the lifetime total for the career `clean` objective. Points per Teams.POINTS; SEASON mode = Tracks.SEASON (the
+(announced in-race) — no reset; only qualifying, time trial and practice (nothing to
+price) cycle the count back to 0. `cuts` stays the lifetime total for the career `clean` objective. Points per Teams.POINTS; SEASON mode = Tracks.SEASON (the
 non-`classic` circuits; the `classic` ones are playable but never a round)
 in load order, standings table between races, saved in
 `apex26.season`. Persistence goes through `GameStore` (`js/core/store.js`) over
@@ -1936,10 +1940,7 @@ apex26.gfxBackend (localStorage)
    Gfx.create → TLX.create      Gfx.create → WGX.create
         │                              │
         ├── ok ──► descriptor-copy onto GLX identity ──┐
-        └── null ──────────────────────────────────────┤
-                                                       ▼
-                                              GLX.init(canvas)
-                                                       │
+        └── null ──► GLX.init(canvas) ─────────────────┤
                                                        ▼
                                               Assets.init(gfx)
                                                        │
@@ -2056,7 +2057,8 @@ that evidence is the Device Farm A/B on iOS 27.0
 AUTO on WebKit tries WebGPU. A detected WebGPU failure on WebKit (init throw,
 third device loss, early GPU errors, a refused first render) writes
 `localStorage apex26.tlxWebKitGL` (the reason), and AUTO on that device binds
-three WebGL2 until RESET RENDERER; `backendState().webkitStayGL` reports it.
+three WebGL2 until RESET RENDERER, 7 days, or a WebKit version change,
+whichever comes first (`TLXUtil.webkitGlLatchActive`); `backendState().webkitStayGL` reports it.
 
 ### Screenshots — why WebGPU can look black
 
@@ -2141,9 +2143,11 @@ Probes: `node tools/gfx/gfx-probe.mjs --backend webgpu|three <track>`.
   the same rule on its desktop WebGL2 backend (`tlx.js` `sceneSamplesFor` passes `sceneSamples` into
   `tlx-post.js`'s scene target; the vendored three's WebGL backend resolves the depth texture
   by blit, so SSAO/SSR/godray read a resolved depth). Neither WebGL2 backend asks
-  for canvas MSAA: the canvas only receives the FXAA quad. **TLX-WebGPU and WGX gap**:
+  for canvas MSAA: the canvas only receives the FXAA quad. **TLX-WebGPU gap**:
   core WebGPU cannot resolve a depth attachment, so the native path stays
-  single-sample with FXAA alone (`docs/research/WEBGPU-PARITY.md`). Phones: no
+  single-sample with FXAA alone (`docs/research/WEBGPU-PARITY.md`). WGX does not:
+  it runs 4× MSAA on desktop, non-WebKit ULTRA and EXTREME (the `msaa` preset
+  option), with its own depth resolve. Phones: no
   scene MSAA on any backend (the mobile recipe).
 - **Decals, bloom, inset, blocker (2026-10-04), all three backends:** car decal
   atlases upload PREMULTIPLIED and blend ONE / ONE_MINUS_SRC_ALPHA; the decal
@@ -2471,12 +2475,13 @@ with no player-reachable reset is a product bug (2026-09-03 phone-gate audit):
 
 | key | store | written on | cleared by |
 |---|---|---|---|
-| `apex26.envProbeOff` | local | a VISIBLE context/device loss (GLX, WGX, TLX) | ENV REFLECTION knob 0→>0 (tuner note says so); RESET RENDERER |
-| `apex26.perChunkOff` | local | the same losses | either LAMPS chunk knob 0→>0 (tuner note); RESET RENDERER |
+| `apex26.envProbeOff` | local | a VISIBLE context/device loss (GLX, WGX, TLX); the stall watchdog (`loop-health.js`) | ENV REFLECTION knob 0→>0 (tuner note says so); RESET RENDERER; a watchdog hold also lapses after 3^n days |
+| `apex26.perChunkOff` | local | the same losses and watchdog | either LAMPS chunk knob 0→>0 (tuner note); RESET RENDERER; the watchdog lapse |
+| `apex26.tlxWebKitGL` | local | a detected WebGPU failure on WebKit (§above) | 7 days; a WebKit version change; RESET RENDERER |
 | `apex26.gfxWgxLevel` / `gfxWgxLite` | local | `_wgxEscalate` (device lost, black output) | self-heals after 5 clean sessions; re-picking WEBGPU; RESET RENDERER |
-| `apex26.crashStrikes` (mobile) | local | a race that never finished | one strike per cleanly finished race; any build change wipes it; `__apex.safeMode(false)` |
+| `apex26.crashStrikes` (mobile) | local | a race that never finished | one strike per cleanly finished race, or at the next race start after 60 s of race time without a finish; any build change wipes it; `__apex.safeMode(false)` |
 | `apex26.gfxBackendProbe` | local | armed around the claim and the first `PROVE_FRAMES` world presents | consumed at boot — a SURVIVING canary attaches GLX for that boot and adds a strike |
-| `apex26.gfxProbeStrikes` | local | a surviving canary (`"<backend>:<n>"`) | `RendererBoot.proved()` after the pick presents `PROVE_FRAMES` frames; the second strike itself (it rewrites the pick to WEBGL2 — re-pick restores); RESET RENDERER |
+| `apex26.gfxProbeStrikes` | local | a surviving canary (`"<backend>:<n>"`) | `RendererBoot.proved()` after the pick presents `PROVE_FRAMES` frames; the second strike itself (it rewrites the pick to WEBGL2 and records `apex26.gfxRetired` — a re-pick restores, and so does the first boot of a new build, with one strike left); RESET RENDERER |
 | `apex26.gfxClaimFail`, `tlxAutoGL`, `ctxLostReloads`, `wgxHoldPresent` | session | claim-and-die, third loss / 2 error frames, reload budget, soft-present hold | the tab closing; RESET RENDERER |
 
 `RENDERER_LS_KEYS` / `RENDERER_SS_KEYS` in `js/perf/renderer-picker.js` are what
