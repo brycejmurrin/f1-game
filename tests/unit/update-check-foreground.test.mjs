@@ -170,6 +170,24 @@ test('phase 2: a controller older than this page re-registers this build on fore
   }
 });
 
+test('a newer controlling worker offers the chip with no version.json read, directly and on foreground (#15597 B10)', async () => {
+  for (const ask of ['newerActive', 'onVisible']) {
+    const h = harness({ build: 100, controller: 105 });
+    assert.equal(h.chip.hidden, true);
+    const r = h.api[ask]();
+    if (ask === 'newerActive') assert.equal(r, true);
+    assert.equal(h.chip.hidden, false, ask + ': UPDATE READY is offered');
+    assert.equal(h.api.state().ready, 105);
+    assert.equal(h.calls(), 0, 'the worker alone was enough');
+    h.api.stop();
+  }
+  for (const controller of [0, 99, 100]) {
+    const h = harness({ build: 100, controller });
+    assert.equal(h.api.newerActive(), false);
+    assert.equal(h.chip.hidden, true, 'no newer worker: no chip (' + controller + ')'); h.api.stop();
+  }
+});
+
 test('L2: focus reads version.json but sends the worker no generation probe', async () => {
   let posts = 0;
   const h = harness();

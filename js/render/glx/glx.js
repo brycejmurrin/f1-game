@@ -973,7 +973,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   function cssSize() {
     return cssSizeCache ? cssSizeCache.read() : { width: 0, height: 0 };
   }
-  function resize() {
+  function resize(release = false) {   // release: a photo or DPR raise ended, so drop the phone targets it grew (#15552)
     if (ctxGone()) return;
     if (renderSizeOverride) {
       const rw = Math.max(1, renderSizeOverride.width), rh = Math.max(1, renderSizeOverride.height);
@@ -1022,7 +1022,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     height = rh;
     aspect = rw / rh;
     if (changed && PST) {
-      PST.createTargets();
+      PST.createTargets(release ? Math.max(presentW, presentH) : 0);
       // Allocation can disable or restore post, and with it the upscale path.
       up = wantSpatialUpscale();
     }
@@ -1048,8 +1048,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   function setDpr(preset, n) {
     const v = n > 0 ? Math.min(+n, 3) : 0;
     if (v === (preset ? _dprPreset : _dprBoost)) return false;
+    const lower = v < (preset ? _dprPreset : _dprBoost);
     if (preset) _dprPreset = v; else _dprBoost = v;
-    if (gl) resize();
+    if (gl) resize(lower);
     return true;
   }
   const setDprBoost = (n) => setDpr(false, n), setDprPreset = (n) => setDpr(true, n);
@@ -2627,7 +2628,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     lampShadowState: () => ({ enabled: SHD.lampEnabled, arms: SHD.lampArms, idx: SHD.lampIdx, armed: SHD.lampArmed }),
     msaa: () => PST.msaa(),
     pcss: () => SHD.pcssEnabled,
-    setPhotoCaptureSize(size) { cssSizeCache.photoSize = size; resize(); },
+    setPhotoCaptureSize(size) { cssSizeCache.photoSize = size; resize(!size); },
     setRenderScale, getRenderScale, setDprBoost, getDprBoost, setDprPreset,
     setSpatialUpscale, getSpatialUpscale,
     // GPU frame timer (js/render/glx/gpu-timer.js). gpuTimer(true|false) toggles
