@@ -16,8 +16,8 @@
 // ANSWER, vegas night / LOW / knob 0.3 (2026-08-29): the claim holds for chunks
 // that bind lamps — 3 shared non-empty adjacent pairs out of 909, and 0 out of
 // 195. Empty chunks share constantly (79.5% of the track, longest run 577) but
-// are the outfield the frustum never draws: pair this with
-// artifacts/perchunk-cost.mjs, which counts 148 uniform4fv and 94 drawElements
+// are the outfield the frustum never draws: pair this with a count at the GL
+// calls, which that day read 148 uniform4fv and 94 drawElements
 // a frame with the knob on against 4 and 55.1 with it off, so 148/4 = 37 of the
 // ~39 extra chunk draws bind a NON-empty list. Visible empty chunks: about two
 // a frame. The merge is dead; re-run this before anyone proposes it a third time.

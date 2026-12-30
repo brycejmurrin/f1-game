@@ -1,0 +1,1 @@
+Fixed: six help texts in the LIGHTING TUNER now match the game. LAMP COUNT says when it has no effect (three.js on a phone or in Safari), and SSR THICKNESS, TAIL-LIGHT EMIT, WIND, SHADOW SOFTEN and PER-CHUNK ROAD are corrected.

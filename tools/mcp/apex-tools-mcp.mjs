@@ -2488,7 +2488,7 @@ function handleHelp(args = {}) {
       ok: true, tools, legacyRoutes,
       preferredTools: tools.filter((name) => !Object.hasOwn(preferredWorkflow, name)),
       routes: ROUTES,
-      hint: legacyRoutes.length ? "legacyRoutes stay callable by name for scripts; tools/list and this default list are the 28 published tools." : undefined,
+      hint: legacyRoutes.length ? `legacyRoutes stay callable by name for scripts; this default list is the ${tools.length} published tools (tools/list through the output gateway adds output_read).` : undefined,
     });
   }
   const t = CATALOG.find((c) => c.name === args.tool);

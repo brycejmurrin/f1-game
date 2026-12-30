@@ -364,6 +364,117 @@ test("(8) applyWithUndo pins the sheets at its dry run: one saved during the res
   assert.deepEqual(sheetsIn(h, "careerSetup.driver.1."), { "careerSetup.driver.1.haas": SHEET_B, "careerSetup.driver.1.mclaren": SHEET_C });
 });
 
+// #15523: two saved slots, each with a full history of three round points, and a file that replaces both.
+async function bootFullHistories(extra = {}) {
+  const h = await bootWithPoints(Object.assign({ "career.driver.1": CAREERS["career.driver.1"], "career.driver.2": CAREERS["career.driver.2"] }, extra));
+  const old = (i, money) => Object.assign({}, CAREERS["career.driver." + i], { money });
+  for (const i of [1, 2]) for (const money of [1, 2, 3]) {
+    assert.equal((await h.points.capture("driver", i, old(i, money), { reason: "round" })).ok, true);
+  }
+  const slots = h.idb.dbs.get("apex26-restore-points").get("slots");
+  h.old = old;
+  h.history = (i) => structuredClone(slots.get("driver." + i).items);
+  h.before = { 1: h.history(1), 2: h.history(2) };
+  assert.deepEqual(h.before[2].map((x) => JSON.parse(x.json).money), [3, 2, 1]);
+  const env = { format: h.CB.FORMAT, slots: [1, 2].map((i) => ({ flavour: "driver", i, data: CAREERS["career.driver.0"] })) };
+  h.importBoth = async () => plain(await h.CB.applyWithUndo(env, { rawText: JSON.stringify(env) }));
+  // Run `during(saved)` once, after the import's own capture of slot i committed.
+  h.afterCapture = (i, during) => {
+    let ran = false;
+    h.ctx.CareerRestorePoints = Object.assign({}, h.points, { capture: async (f, n, data, o) => {
+      const saved = await h.points.capture(f, n, data, o);
+      if (n === i && !ran) { ran = true; await during(saved); }
+      return saved;
+    } });
+  };
+  return h;
+}
+
+test("#15523 an import refused by a conflict leaves every slot's full history as it was, on each retry", async () => {
+  const h = await bootFullHistories();
+  for (const money of [71, 72]) {
+    h.afterCapture(2, () => { h.store.write("career.driver.1", h.old(1, money)); });
+    const r = await h.importBoth();
+    assert.deepEqual({ ok: r.ok, reason: r.reason, slot: r.slot }, { ok: false, reason: "conflict", slot: "driver:1" });
+    assert.deepEqual(h.history(1), h.before[1]);
+    assert.deepEqual(h.history(2), h.before[2]);
+  }
+});
+
+test("#15523 a refused capture on a later slot takes the earlier slot's point back", async () => {
+  const h = await bootFullHistories({ "careerSetup.driver.2.haas": { pad: "x".repeat(5000) } });
+  const r = await h.importBoth();
+  assert.deepEqual({ ok: r.ok, reason: r.reason, slot: r.slot }, { ok: false, reason: "undo-unavailable", slot: "driver:2" });
+  assert.deepEqual(h.history(1), h.before[1]);
+  assert.deepEqual(h.history(2), h.before[2]);
+});
+
+test("#15523 an import that wrote one slot keeps that slot's point and takes back the refused slot's", async () => {
+  const h = await bootFullHistories();
+  const write = h.store.write;
+  h.store.write = function (k, v, o) { return k === "career.driver.2" ? { ok: false, durable: false, reason: "blocked" } : write.call(this, k, v, o); };
+  const r = await h.importBoth();
+  h.store.write = write;
+  assert.deepEqual({ ok: r.ok, reason: r.reason, written: r.written }, { ok: false, reason: "blocked", written: ["driver:1"] });
+  assert.deepEqual(h.history(1).map((x) => x.reason), ["before-import", "round", "round"]);
+  assert.equal(JSON.parse(h.history(1)[0].json).money, CAREERS["career.driver.1"].money);
+  assert.deepEqual(h.history(1).slice(1), h.before[1].slice(0, 2));
+  assert.deepEqual(h.history(2), h.before[2]);
+});
+
+test("#15523 a point taken by something else during a refused import is kept", async () => {
+  const h = await bootFullHistories();
+  h.afterCapture(1, async () => {
+    assert.equal((await h.points.capture("driver", 1, h.old(1, 9), { reason: "round" })).ok, true);
+    h.store.write("career.driver.1", h.old(1, 9));
+  });
+  assert.equal((await h.importBoth()).reason, "conflict");
+  assert.deepEqual(h.history(1).map((x) => JSON.parse(x.json).money), [9, 3, 2]);
+  assert.deepEqual(h.history(2), h.before[2]);
+});
+
+test("#15523 a slot written only for this session keeps its point; the slots after it do not", async () => {
+  const h = await bootFullHistories();
+  const write = h.store.write;
+  h.store.write = function (k, v, o) { const r = write.call(this, k, v, o); return k === "career.driver.1" ? { ok: true, durable: false, reason: "QuotaExceededError" } : r; };
+  const r = await h.importBoth();
+  h.store.write = write;
+  assert.deepEqual({ durable: r.durable, written: r.written }, { durable: false, written: ["driver:1"] });
+  assert.deepEqual(h.history(1).map((x) => x.reason), ["before-import", "round", "round"]);
+  assert.deepEqual(h.history(2), h.before[2]);
+});
+
+test("#15523 a round capture that found its save already in the import's point keeps that point", async () => {
+  const h = await bootFullHistories();
+  h.afterCapture(1, async () => {
+    const same = await h.points.capture("driver", 1, h.store.get("career.driver.1", null), { reason: "round" });
+    assert.equal(same.duplicate, true);
+    h.store.write("career.driver.1", h.old(1, 9));
+  });
+  assert.equal((await h.importBoth()).reason, "conflict");
+  assert.equal(JSON.parse(h.history(1)[0].json).money, CAREERS["career.driver.1"].money);
+  assert.deepEqual(h.history(2), h.before[2]);
+});
+
+test("#15523 a live slot captured twice in one refused import loses both points, newest first", async () => {
+  const h = await bootFullHistories();
+  let armed = h.store.keyRevision("career.driver.1"), captures = 0;
+  h.ctx.Career = Object.assign({}, careerSlots, { slot: () => ({ flavour: "driver", i: 1 }), armedRevision: () => armed, conflicted: () => false });
+  h.ctx.CareerRestorePoints = Object.assign({}, h.points, { capture: async (f, i, data, o) => {
+    const saved = await h.points.capture(f, i, data, o);
+    if (i !== 1) return saved;
+    captures++;
+    // First the live career saves its own slot, so it is captured again; then slot 2 changes and refuses the import.
+    if (captures === 1) { h.store.write("career.driver.1", h.old(1, 81)); armed = h.store.keyRevision("career.driver.1"); }
+    else h.store.write("career.driver.2", h.old(2, 82));
+    return saved;
+  } });
+  const r = await h.importBoth();
+  assert.deepEqual({ reason: r.reason, slot: r.slot, captures }, { reason: "conflict", slot: "driver:2", captures: 2 });
+  assert.deepEqual(h.history(1), h.before[1]);
+  assert.deepEqual(h.history(2), h.before[2]);
+});
+
 test("(7c) a slot whose sheets a point cannot all hold keeps them: no `setups`, and its restore leaves every sheet", async () => {
   const big = { pad: "x".repeat(5000), seed: 120 };
   for (const [what, extra] of [["an oversize sheet", { "careerSetup.driver.1.ferrari": big }],
