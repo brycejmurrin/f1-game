@@ -346,7 +346,14 @@ dressingExclusions: [
 
 The shared furniture `streetLamp()` dressing pass is retired — the generic mast
 pass draws street-style posts / flood banks (keyed off `fz.lamp`) and fills
-`track.lampPosts`. Bespoke `floodMast` / `lampPost` register into the same list.
+`track.lampPosts`. **Every circuit has posts all round the lap, at every time of
+day**, on one layout: ~22 m apart, or ~44 m on a `lamp: "none"` (daylight)
+circuit, where night adds one fixture-less fill light between two posts. A
+blocked station moves to the other side or a near node; only a `"lamps"` /
+`"lighting"` exclusion or a reserved footprint leaves a gap
+(`tests/unit/lamp-posts-all-round.test.mjs` names the ones over 200 m). The lens
+is painted over white by day too, so the heads look lit in the sun; the lamps
+throw no road light in full daylight. Bespoke `floodMast` / `lampPost` register into the same list.
 `streetLamp` is engine-internal only — it is NOT on the scenery `api`
 (destructuring it in a circuit's `scenery(api)` gets `undefined` and the call
 throws; bespoke posts go through `lampPost` / `floodMast`). Tuner

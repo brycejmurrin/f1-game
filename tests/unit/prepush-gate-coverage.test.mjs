@@ -74,6 +74,7 @@ const SWEEPS_ONLY = new Map([
   ["bank-normal.test.mjs", "test:sweeps — per-circuit geometry (banked road normals, two full builds)"],
   ["lamp-fixture-anchor.test.mjs", "test:sweeps — per-circuit geometry"],
   ["lamp-mast-placement.test.mjs", "test:sweeps — per-circuit geometry"],
+  ["lamp-posts-all-round.test.mjs", "test:sweeps — every circuit built by day and by night, post gaps and lit lenses (#15283)"],
   ["pit-complex.test.mjs", "test:sweeps — per-circuit geometry"],
   ["pit-own-building.test.mjs", "test:sweeps — per-circuit geometry (def.pit.building: estoril, korea and stub-def builds)"],
   ["street-edge-wraps.test.mjs", "test:sweeps — per-circuit geometry (Monaco/Baku builds, #7704)"],

@@ -38,6 +38,7 @@ const SWEEP_TIMINGS_SEC = Object.freeze({
   "tests/unit/kerb-stripes.test.mjs": 4.785,
   "tests/unit/lamp-fixture-anchor.test.mjs": 70.026,
   "tests/unit/lamp-mast-placement.test.mjs": 7.378,
+  "tests/unit/lamp-posts-all-round.test.mjs": 80.012,
   "tests/unit/lod-census.test.mjs": 38.934,
   "tests/unit/pit-complex.test.mjs": 104.110,
   "tests/unit/pit-own-building.test.mjs": 3.449,
