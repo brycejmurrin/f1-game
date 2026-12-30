@@ -31,7 +31,7 @@ function paintPanel({ state = "race", watch = false, wear = true, player = {}, n
   const car = Object.assign({ speed: 60, lapTime: 0, brakeDemand: 0, throttleDemand: 1, s: 100, x: 0, pitState: "none" }, player);
   const pits = { ownedTyres: () => owned.map(({ id, label }) => ({ id, label })),
     choices: () => owned.map(({ id, code }) => ({ id, code })), estimate: () => estimate,
-    pickFor: () => ({ id: "hard", code: "H" }), workS: 4 };
+    pickFor: () => ({ id: "hard", code: "H" }), nextFor: c => c.pitNext, workS: 4 };
   if (canWork) pits.canWork = canWork;
   const G = { player: noPlayer ? null : car, cars: [], track: { total: 1000, def: { turns: [0.1, 0.5] } }, state, raceT: 0, paused: false,
     vTop: () => 100, LAT_MAX: 30, trackWetness: () => 0, cautionLevel: () => 0, store: { get: (k, d) => d, set() {} },

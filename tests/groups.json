@@ -329,6 +329,7 @@
     "// resolveChromium finds Playwright's headless shell when the full archive",
     "// was never unpacked — the cloud-agent / MCP bootstrap path.",
     "tests/unit/chromium-shell.test.mjs",
+    "tests/unit/chunk-bins.test.mjs",
     "tests/unit/chunk-floodlight-shadow.test.mjs",
     "tests/unit/chunked-index-ranges.test.mjs",
     "// #9578 m3: tools/ci/ argv readers keep their old argv → value table after moving onto cli-args.mjs.",

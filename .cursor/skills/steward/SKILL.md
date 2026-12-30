@@ -25,7 +25,7 @@ Pointer card: hard rules only; prose lives in [`.claude/skills/steward/SKILL.md`
 
 ## Red
 
-`node tools/ci/ci-watch.mjs --pr <n> --once`; then `node tools/ci/needs-sync.mjs <branch>`. `cancelled` with zero failures is not a verdict. **Sync only** `node tools/ci/sync-pr.mjs <branch>` when `needs-sync` says so — never hand-merge. Never re-run a failed job to get green; push a fresh commit. Never cancel a run (orchestrator only — steward §CI).
+`node tools/ci/ci-watch.mjs --pr <n> --once` (NEVER pass `--wait` or omit `--once` — subscribe with `subscribe_github_ci` and end the turn); then `node tools/ci/needs-sync.mjs <branch>`. `cancelled` with zero failures is not a verdict. **Sync only** `node tools/ci/sync-pr.mjs <branch>` when `needs-sync` says so — never hand-merge. Never re-run a failed job to get green; push a fresh commit. Never cancel a run (orchestrator only — steward §CI).
 
 ## Land (Cursor)
 

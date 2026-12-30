@@ -162,7 +162,7 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `spans.js` | `PerfSpans` | tag | PerfSpans: the per-subsystem frame budget. begin(name)/end(name) bracket a phase of the frame loop (game.js tickBody: frame, input, physics, ai, collide,… |
 | `race-entry-profile.js` | `RaceEntryProfile` | tag | RaceEntryProfile: the race-entry stopwatch OUTSIDE the track build. |
 | `title-warm.js` | `TitleWarm` | tag | TitleWarm: the race world's prep and program warm on an idle TITLE (A·W50, 2026-10-25). |
-| `quality-preset.js` | `GfxQuality` | tag | GfxQuality: the GRAPHICS quality PRESETS (LOW / MEDIUM / HIGH / ULTRA / EXTREME / APEX) — their tier floor on the PerfGov shedding ladder, the mobile boot… |
+| `quality-preset.js` | `GfxQuality` | tag | GfxQuality: the GRAPHICS quality PRESETS (LOW / MEDIUM / HIGH / ULTRA / EXTREME / APEX) — their tier floor on the PerfGov shedding ladder, the… |
 | `renderer-picker.js` | `RendererPicker` | tag | RendererPicker: the RENDERER control in SETTINGS > DISPLAY. |
 | `metrics-overlay.js` | `GameMetrics` | tag | GameMetrics: toggleable in-game FPS / car / log overlay. |
 | `three-inspector.js` | `ThreeInspector` | LAZY_AGENT | ThreeInspector: OPT-IN dev panel, the official three.js Inspector (Performance / Memory / Timeline / Viewer / Parameters / Console) on the TLX renderer. |
@@ -2180,8 +2180,8 @@ Probes: `node tools/gfx/gfx-probe.mjs --backend webgpu|three <track>`.
   faded with eye distance over 60–150 m (one cube is parallax-wrong far from
   the car). The gradient stays the fallback wherever the probe is off (perf
   tier ≥ 1, or before its first six faces), so nothing regresses there.
-- **FOLIAGE WIND SWAY (2026-10-01):** GLX + TLX; **WGX gap** (the same gap as the
-  FLAG wave — WGX has no per-vertex `mat` attribute, `docs/research/WEBGPU-PARITY.md`).
+- **FOLIAGE WIND SWAY (2026-10-01):** GLX, TLX and WGX (`wgsl-chunks.js` bends FOLIAGE and
+  waves FLAG vertices from the packed `mat` id).
   Tree emitters in `js/track/scenery/nature.js` stamp FOLIAGE vertices with a
   height weight in the id's fraction (`TrackGeom.swayMatAt`, `SWAY_FRAC` 0.45 —
   below the 0.5 the fragment side rounds at; instanced pines through
@@ -2273,7 +2273,7 @@ Probes: `node tools/gfx/gfx-probe.mjs --backend webgpu|three <track>`.
   so descriptor-copy overwrites GLX’s dead closures (`backend-surface-parity`
   guard).
 - **TLX:** TrackGraph instancing via `THREE.InstancedMesh`; PCSS blocker map
-  on WebGPU (`textureLoad` depth) and desktop WebGL2 (R16F `TSL.depth` color);
+  on WebGPU (`textureLoad` depth) and desktop WebGL2 (R32F `TSL.depth` color);
   phones / software GL keep fixed `R = 3.0`. Software sky fallback is a
   zenith→horizon mix, not a flat lid. FS `mat` stays a smooth attribute
   (`varying()+FLAT` blanked the garage car on three r185). FLAG wave

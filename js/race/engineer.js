@@ -253,7 +253,7 @@ var RaceEngineer = (function () {
         const display = typeof AppearanceOpts !== "undefined" && typeof AppearanceOpts.speed === "function" && typeof AppearanceOpts.unitLabel === "function";
         const speed = display ? AppearanceOpts.speed(s.gustKmh) : s.gustKmh;
         const unit = display ? AppearanceOpts.unitLabel() : "KM/H";
-        if (take("GUSTY OUT THERE — " + speed + " " + unit + ", CAREFUL ON THE BRAKES", "gust")) return;
+        if (take("GUSTY OUT THERE — " + speed + " " + unit + ", MAY PUSH YOU WIDE", "gust")) return;
       }
       if (s.step >= 0) take("TYRES AT " + Math.round((1 - WEAR_STEPS[s.step]) * 100) + "%", "wear" + s.step);
     }

@@ -17,8 +17,43 @@ const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
 let g = null;
-before(async () => { g = await createGame({ track: "bahrain", storage: { tyreWear: "real" } }); });
+before(async () => {
+  g = await createGame({ track: "bahrain", storage: { tyreWear: "real" }, onSandbox({ document: d }) {
+    // The VM supplies empty shell nodes. Give SettingRow its controls before the coach wires them.
+    const row = d.getElementById("pm-pit-choice");
+    for (const step of [-1, 0, 1]) {
+      const el = d.createElement(step ? "button" : "select");
+      el.id = "pm-pit-choice-" + (step < 0 ? "prev" : step ? "next" : "sel");
+      if (step) el.setAttribute("data-step", step);
+      row.appendChild(el);
+    }
+  } });
+});
 after(() => { if (g) g.close(); });
+
+test("NEXT TYRES keeps the driver's preference but previews the set fitted on a dry track", async () => {
+  await g.race("bahrain", "day", "dry", { laps: 8 });
+  const { G, apex: a } = g, p = G.player;
+  a.tyres({ level: "real" }); a.go(); a.rivals([]);
+  G.coach.paint();
+  const next = G.$("pm-pit-choice-next"), sel = G.$("pm-pit-choice-sel");
+  assert.equal(next.disabled, false);
+  for (let i = 0; i < sel.children.length && sel.value !== "intermediate"; i++) next.onclick();
+  assert.equal(sel.value, "intermediate");
+  assert.equal(p.pitNext.id, "intermediate");
+  assert.equal(p.pitArmed, false);
+  const help = G.$("pm-pit-help").textContent;
+  // Park at the box and let the normal stop tick fit the tyres.
+  const f = ((G.pits.zoneOf().sIn + G.pits.boxThroughFor(p)) % G.track.total) / G.track.total;
+  a.jump(f, 0, 0); a.jump(f, 0, a.pit().laneX); a.pit({ arm: true });
+  g.step(120);
+  assert.equal(p.pitStops, 1);
+  assert.equal(p.pitFitted, true);
+  assert.equal("SMH".includes(p.tyre.code), true);
+  assert.equal(help.split("(" + p.tyre.code + ")").length > 1, true, help + " vs fitted " + p.tyre.id);
+  assert.equal(help.split("current conditions").length > 1, true);
+  assert.equal(sel.value, "intermediate", "the selector keeps Intermediate");
+});
 
 test("the player's plan is not re-cut while it is in the box, and is re-cut once the stop is over", async () => {
   await g.race("bahrain", "day", "dry", { laps: 12 });
