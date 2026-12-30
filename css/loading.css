@@ -125,6 +125,22 @@
 /* The docked editor owns the right edge: centre the card in what is left of the screen, not under the dock (#7727). --dock-px is 0 (:root) when no dock is open.
    Upright, the dock is a bottom sheet (css/tuner.css): --dock-px is 0 and --dock-pb is its height, so the card centres above it. */
 #loading[data-phase="hold"] { padding-right: max(var(--safe-r), calc(var(--dock-px) + var(--gap))); padding-bottom: max(var(--safe-b), var(--kb), var(--dock-pb)); }
+/* Bound the grid track even when the scaled card has a larger intrinsic
+   width. In HOLD only, stop a saved positive X at the preview's right edge.
+   The sheet right inset is in viewport pixels, independent of its zoom. */
+#loading[data-phase="hold"] {
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+@media (orientation: landscape) {
+  #loading[data-phase="hold"] {
+    padding-right: max(var(--safe-r), calc(var(--dock-w) * var(--ui-scale) + var(--dock-inset) + var(--gap)));
+  }
+}
+#loading[data-phase="hold"] #ld-card {
+  min-width: 0;
+  translate: min(var(--ld-card-x, 0px), calc(50cqw - 50% * var(--ld-card-scale, 1) * var(--ld-fit, 1))) var(--ld-card-y, 0px);
+}
 /* BUSY and PREP are wait plates only (garage return, shader warm, track build):
    they must not sit above #carsetup (z-index 35) with pointer-events: auto and
    eat the first CLOSE GARAGE / menu tap on a slow SwiftShader frame before
