@@ -12,7 +12,11 @@
         floodMast, cameraTower, sponsorHoarding, palm, terrace, scaffoldStand,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         waterField, waterBand, groundAt, seat,
-        addBox, addCyl, addCone, addPrism, addFrustum } = api;
+        addBox, addCyl, addCone, addPrism, addFrustum, wall } = api;
+      // Wall and board colours (#15315): Brazilian green, gold and navy, in blocks of 24 m or more with bare steel between.
+      const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.10, 0.44, 0.24], [0.94, 0.80, 0.18], [0.10, 0.22, 0.52]] };
+      const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       const PALM = [0.18, 0.44, 0.20], PALM_D = [0.14, 0.36, 0.17];
       const RESTINGA = [0.34, 0.44, 0.24];   // low sandy coastal scrub
@@ -492,9 +496,8 @@
         [0.956, -1, 11, 0], [0.974, -1, 11, 1], [0.990, -1, 11, 2], [0.006, -1, 11, 3],
         [0.022, -1, 11, 0], [0.038, -1, 11, 1], [0.978, 1, 12, 2], [0.018, 1, 12, 3],
       ]) billboard(K(s), side, gap, 11, 4.4, BOARD[bi]);
-      sponsorHoarding(0.955, 0.055, -1, 5.5, {
-        h: 1.5, step: 11,
-        palette: [[0.10, 0.44, 0.24], [0.94, 0.86, 0.20], [0.10, 0.22, 0.52], [0.92, 0.90, 0.88]],
+      sponsorHoarding(0.955, 0.055, -1, 10.1, {
+        h: 1.5, step: 12, palette: BOARDS,
       });
 
       // First-corner sand trap: the long built RIGHT-hander at 0.055-0.113
@@ -543,7 +546,11 @@
         guardrail(s0, s1, -1, 8, [0.80, 0.81, 0.83]);
         guardrail(s0, s1,  1, 8, [0.80, 0.81, 0.83]);
       }
-      guardrail(0.94, 0.06, 1, 4.0, [0.85, 0.85, 0.88]);
+      wall(0.94, 0.06, 1, 4.0, 1.0, [0.80, 0.80, 0.82], 0.4, 0, WRAPS);   // pit wall
+      sponsorHoarding(0.11, 0.140, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.56, 0.60, 1, 8, RAIL_ADS);
+      sponsorHoarding(0.663, 0.69, 1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.81, 0.8375, -1, 8, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
       // 10.3, not 9: no wall in front, so a car's side reached 10.1 m (the 9 m run-off + its
       // half-width) and drove 1.1 m into the fence. Run-off unchanged (#5998).
       fence(0.95, 0.06, -1, 10.3, 4, [0.74, 0.76, 0.80]);
@@ -562,9 +569,8 @@
       // Green-and-gold braking boards into T3 and the final corner, the high
       // cameras over T7 and the final corner, and a period tube-and-plank
       // stand on the outside of T3's approach.
-      const VERDE = [[0.10, 0.44, 0.24], [0.94, 0.86, 0.20], [0.10, 0.22, 0.52], [0.92, 0.90, 0.88]];
-      sponsorHoarding(0.178, 0.198, -1, 8, { h: 1.3, step: 10, palette: VERDE });
-      sponsorHoarding(0.852, 0.872, -1, 8, { h: 1.3, step: 10, palette: VERDE });
+      sponsorHoarding(0.178, 0.198, -1, 8, { h: 1.3, step: 12, palette: BOARDS });
+      sponsorHoarding(0.852, 0.872, -1, 10.1, { h: 1.3, step: 12, palette: BOARDS });
       cameraTower(K(0.640), 1, 30, { h: 14 });
       cameraTower(K(0.860), 1, 28, { h: 14 });
       scaffoldStand(0.170, 0.190, -1, 30);

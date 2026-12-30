@@ -263,6 +263,16 @@ export function derivedTargeted(suites = sweepOrder(), root = ROOT, hand = HAND_
 
 export const TARGETED = [...HAND_TARGETED, ...derivedTargeted()];
 
+/** THE DRAFT'S SHARE OF test:sweeps (#15439): the per-circuit limits and pins that turned a green draft red after
+ *  `land` on 2026-12-29/30. pick-unit-slices.mjs draftCircuitPlan() picks from it; the ready run and the train keep the
+ *  full set. `scoped` suites honour APEX_CIRCUITS and measure exactly the changed circuits; `fixed` suites build their
+ *  own few circuits (seconds each) and run when the diff touches one of those, or the track engine under them. */
+export const DRAFT_CIRCUIT_SUITES = {
+  scoped: ["tests/unit/props-tri-ratchet.test.mjs", "tests/unit/lod-census.test.mjs"],
+  fixed: ["tests/unit/baked-model-road-guard.test.mjs", "tests/unit/facade-surface.test.mjs",
+    "tests/unit/props-hi-detail.test.mjs", "tests/unit/track-detail.test.mjs"],
+};
+
 /** The targeted suites a set of changed paths needs, in test:sweeps order,
  *  deduplicated. Empty when none of the rules match. The caller decides the
  *  fleet question first (GEOMETRY_PATHS, or a suite's own file changing):

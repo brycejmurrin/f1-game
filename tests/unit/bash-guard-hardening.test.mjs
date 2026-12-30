@@ -140,10 +140,10 @@ test("2b. a subagent's node/npm/shell command must carry APEX_SUBAGENT=1: refuse
 });
 
 test("2c. a subagent cannot write the guard hatches or the guard files from Bash; reads pass", () => {
-  for (const cmd of ["touch .claude/allow-protected", ": > .claude/allow-context-cap", "touch '.claude/allow-protected'", "echo x > .claude/settings.json",
+  for (const cmd of ["touch .claude/allow-protected", ": > .claude/allow-context-cap", "touch '.claude/allow-protected'", "echo x > .claude/settings.json", "echo x >& .mcp.json",
     "cp /tmp/x .claude/hooks/bash-guard.sh", "sed -i s/a/b/ .githooks/pre-commit", "tee tools/hooks/readonly-bash.sh < x", "echo '{}' > .mcp.json"])
     refused(cmd, /cannot write/, SUB);
-  for (const cmd of ["ls .claude/allow-protected", "cat .claude/settings.json", "test -e .claude/allow-protected && echo on", "git diff -- .claude/hooks"])
+  for (const cmd of ["ls .claude/allow-protected", "cat .claude/settings.json", "test -e .claude/allow-protected && echo on", "git diff -- .claude/hooks", "cat .mcp.json >&2 2>&1"])
     allowed(cmd, SUB);
   allowed("touch .claude/allow-protected");                                                  // the main session keeps its hatch
 });

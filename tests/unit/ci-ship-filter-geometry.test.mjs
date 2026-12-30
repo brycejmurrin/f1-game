@@ -181,7 +181,7 @@ test("a draft push runs the fast tier with a selection plan and defers browser j
     needs: { "ci-freeze": { result: "success", outputs: { verdict, reason: "" } },
       select: { result: "success", outputs: { any: "true", renderer: draft ? "" : "true",
       xr: draft ? "" : "true", geometry: "true", geometry_targeted: "" } }, "guards-a": { result: "success" },
-    "node-slices": { result: "success", outputs: { any_node: "true", driving: "true" } } },
+    "node-slices": { result: "success", outputs: { any_node: "true", driving: "true", circuit_suites: "" } } },
   });
   const budgetEnv = wf.jobs.select.steps.find((st) => st.id === "sel").env.BUDGET_MIN;
   const view = (c) => {
@@ -204,6 +204,12 @@ test("a draft push runs the fast tier with a selection plan and defers browser j
   assert.ok(draft.jobs["node-suites"], "a draft whose plan keeps a vm row runs node-suites");
   const ctxNoVm = ctx(); ctxNoVm.needs["node-slices"].outputs.any_node = "false";
   assert.ok(!evalTemplate(String(wf.jobs["node-suites"].if), ctxNoVm), "a draft with no vm row skips node-suites");
+  // #15439: circuit-checks is the draft's share of the sweeps: only when the plan names suites, and never beside them.
+  const ctxCircuit = (suites, over) => { const c = ctx(over); c.needs["node-slices"].outputs.circuit_suites = suites; return view(c).jobs; };
+  assert.ok(ctxCircuit("tests/unit/props-tri-ratchet.test.mjs")["circuit-checks"], "a draft that changes a circuit runs circuit-checks");
+  assert.ok(!ctxCircuit("")["circuit-checks"], "a draft with no circuit change skips circuit-checks");
+  assert.ok(!ctxCircuit("tests/unit/props-tri-ratchet.test.mjs", { action: "synchronize", draft: false })["circuit-checks"], "ready runs the full sweeps instead");
+  assert.equal(wf.jobs["ci-verdict"].needs.filter((id) => id === "circuit-checks").length, 1, "a red circuit check reds the draft's CI");
   for (const id of ["guards-b", "guards-d", "selected", "driving-model", "smoke", "staged-boot", "sweeps", "renderer-macos", "xr", "train-twins", "baseline-trial"])
     assert.ok(!draft.jobs[id], `a draft push does not run ${id} (ready_for_review does)`);
   assert.equal(draft.verdict, "CI (draft fast tier)", "a draft never supplies the required `CI` name (#2664)");

@@ -71,6 +71,6 @@ test("every test file in THIS repo belongs to a topical test:* group", () => {
   assert.deepEqual(orphans, [],
     "a test file belongs to no topical test:* group, so nothing runs it. Add it to the right " +
     "group in tests/groups.json, then `node tools/gen/gen-test-groups.mjs` (package.json's " +
-    "test:* scripts are generated), and give it a row in docs/TESTING.md, which " +
-    "tests/unit/test-groups.test.mjs checks separately.");
+    "test:* scripts are generated), and give it a header comment saying what it covers " +
+    "(docs/TESTING.md §5 is generated from it).");
 });

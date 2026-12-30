@@ -368,6 +368,8 @@ test("spawnSpec prints the ONE wait-for line for its log's `= bg exit` trailer (
   const saidCursor = [];
   const orig = console.log;
   const prevCursor = process.env.CURSOR_AGENT;
+  const prevCodex = process.env.CODEX_THREAD_ID;
+  delete process.env.CODEX_THREAD_ID;
   delete process.env.CURSOR_AGENT;
   console.log = (...a) => said.push(a.join(" "));
   let run;
@@ -379,6 +381,7 @@ test("spawnSpec prints the ONE wait-for line for its log's `= bg exit` trailer (
     runCursor = spawnSpec("tests/specs/active-aero.spec.js", { logDir: dir, spawnChild: () => ({ pid: 4244, unref() {} }) });
   } finally {
     console.log = orig;
+    if (prevCodex !== undefined) process.env.CODEX_THREAD_ID = prevCodex;
     if (prevCursor === undefined) delete process.env.CURSOR_AGENT;
     else process.env.CURSOR_AGENT = prevCursor;
   }

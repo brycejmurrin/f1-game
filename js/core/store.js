@@ -523,8 +523,9 @@ const GameStore = (function () {
   // and a career save that meets the quota is cached for the session and gone
   // at reload (write() above records that, it cannot prevent it). IndexedDB has
   // its own, far larger quota, so every `apex26.career*` / `apex26.season*`
-  // write is ALSO queued — debounced, one transaction per burst — into a small
-  // object store, and at boot any such key localStorage LACKS that the mirror
+  // write is ALSO queued, as is authored garage work (LEGACY_AUTHORED and the
+  // registry's "authored" families) — debounced, one transaction per burst —
+  // into a small object store, and at boot any such key localStorage LACKS that the mirror
   // holds is written back (and its cache entry dropped) so the next read sees
   // it. Best effort in every direction: no indexedDB, a blocked open, a failed
   // transaction — the game runs exactly as before, and the mirror's state is

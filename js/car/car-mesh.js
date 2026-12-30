@@ -435,11 +435,14 @@ function decalKeyOf(aLvl, parts, legacyBody, teamId, finShape, spineHeight, roun
   const ck = parts && parts._visual && parts._visual.cockpit, haloK = ck ? (ck.halo || 0) + "." + (ck.haloBlade || 0) : "0.0";
   return level + "|" + haloK + "|" + (legacyBody ? "imported|" : "") + finK + "|" + drsK + "|" + shapeK + "|" + anchors.key;
 }
-let _cockpitDecalMesh = null, _cockpitDecalKey = "", _cockpitDecalFail = null;
+let _cockpitDecalMesh = null, _cockpitDecalKey = "", _cockpitDecalFail = null, _cockpitDecalAnchors = null, _cockpitDecalSk;
 function getCockpitDecalMesh(parts, teamId, bodyStyle) {
   if (typeof LiveryTex === "undefined" || !_gfx.createTexMesh) return null;
   const sk = anchorKey(teamId, bodyStyle);
   const anchorsForKey = Car3D.bodyAnchors ? Car3D.bodyAnchors(parts, sk) : null;
+  // bodyAnchors hands back one shared object per shape: the same one, for the same body, is the same key (no concat).
+  if (_cockpitDecalMesh && anchorsForKey && _cockpitDecalAnchors === anchorsForKey && _cockpitDecalSk === sk) return _cockpitDecalMesh;
+  _cockpitDecalAnchors = anchorsForKey; _cockpitDecalSk = sk;
   const wantKey = (sk || "") + "|" + (anchorsForKey ? anchorsForKey.key : "legacy");
   if (_cockpitDecalMesh && _cockpitDecalKey !== wantKey) {
     if (_gfx.freeMesh) _gfx.freeMesh(_cockpitDecalMesh);
@@ -804,8 +807,13 @@ function getAeroFlapSet(aLvl, col, style, finish, open, only, surface, rearCol) 
   // The full key is a string concat per call (per drawn car per frame): a (record, pose) memo keyed on the
   // already-memoised base key turns a hit into two Map/array reads. Cleared whole on an eviction.
   const bk = _flapKey(flaps[0], aLvl, style, c, finish, surface), slot = !only ? (open ? 1 : 0) : only === "front" ? (open ? 3 : 2) : only === "rear" ? (open ? 5 : 4) : -1;
-  let row = slot >= 0 ? _flapSetMemo.get(bk) : undefined, memo = row && row.get(rk);
+  const row = slot >= 0 ? _flapSetMemo.get(bk) : undefined, memo = row && row.get(rk);
   if (memo && memo[slot]) return _flapUse(memo[slot]);
+  return _flapSetBuild(flaps, c, finish, open, only, surface, rearCol, pr, rk, bk, slot);
+}
+// The miss path, apart from the hit above: its `remember` closure made V8 allocate a context on every entry (#15551).
+function _flapSetBuild(flaps, c, finish, open, only, surface, rearCol, pr, rk, bk, slot) {
+  let row = slot >= 0 ? _flapSetMemo.get(bk) : undefined, memo = row && row.get(rk);
   const key = bk + (rk && "|R|" + rk) + (open ? "|X|" : "|Z|") + (only || "");
   const remember = (m) => {
     if (slot >= 0) {

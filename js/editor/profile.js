@@ -103,7 +103,7 @@ const DesignerProfile = (function () {
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
     if (ro) ro.observe(canvas);
 
-    function local(ev) { const r = canvas.getBoundingClientRect(); return { x: (ev.clientX - r.left) * W / (r.width || W), y: (ev.clientY - r.top) * H / (r.height || H) }; }
+    function local(ev) { const r = (window.CssZoom && CssZoom.viewportRect(canvas)) || canvas.getBoundingClientRect(); return { x: (ev.clientX - r.left) * W / (r.width || W), y: (ev.clientY - r.top) * H / (r.height || H) }; }
     function hit(x, y) {
       if (!tr || !hs || !ticks.length) return -1;
       let best = -1, bd = Infinity;

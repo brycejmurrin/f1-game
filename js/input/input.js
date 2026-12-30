@@ -23,7 +23,7 @@ const Input = (function () {
   // THE STEERING TUNABLES THIS FILE READS have one home: G.STEER_EXPO and
   // G.STEER_SPEED_REF, read through the source steer-tuning wires once
   // (setSteerTuneSource, the setSpeedProvider pattern). This local pair is the
-  // source until then, and in VM tests: the shipped LINEARITY 5 and SPEED STEER v5.
+  // source until then, and in VM tests: LINEARITY 5 and SPEED STEER 5 (they ship at 6 and 7).
   let steerTune = { expo: 2.3889, speedRef: 41.7 };
   let pinExpo = null, pinRef = null;   // harness pins, read first
   function steerSpeedRef() { const r = pinRef ?? steerTune.speedRef; return r > 1 ? r : 41.7; }

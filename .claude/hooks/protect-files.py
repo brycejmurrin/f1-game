@@ -20,6 +20,8 @@ Rules, read from the hook payload on stdin, all on the REPO-RELATIVE path of the
      .claude/settings*.json, .githooks/, tools/hooks/, .mcp.json, .cursor/hooks*, .codex/hooks*.
   4. A MAIN session writes a guard only under the hatch (#5849): an in-place hook edit after a refusal is a retry.
      `.claude/allow-protected` itself stays creatable.
+  5. A card with a write scope (the payload's agent_type: surface-reviewer, track-surveyor) writes only inside it:
+     agent_rules.py runs that card's own tools/hooks/ script. It is judged first, and no hatch lifts it.
 
 The hatch for a deliberately ASSIGNED edit: the MAIN session creates an untracked `.claude/allow-protected`, retries,
 and removes it after. It lifts rules 1, 2 and 4 for the main session only, and while it exists every guarded call says
@@ -41,6 +43,10 @@ except Exception:
     sys.stderr.write("BLOCKED: protect-files could not read the hook payload (not JSON, or an unexpected shape), so "
                      "the edit guard did not run and this call is refused (fail closed).\n")
     sys.exit(2)
+if d.get("agent_type"):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from agent_rules import enforce
+    enforce(d, "Write")
 ti = d.get("tool_input") or {}
 tool = d.get("tool_name") or ""
 IN_SUBAGENT = isinstance(d.get("agent_id"), str) and d.get("agent_id").strip() != ""

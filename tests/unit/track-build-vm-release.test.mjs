@@ -339,7 +339,11 @@ const STRIP = {
   //   armco is 6 cm thicker. Emission 316372 -> 314116, strip-after 287853 -> 278892.
   // 2026-12-29 #15316 (PR #15334): six new sponsor board runs, 81 boards x 36 tris (panel and two posts).
   //   On top of #15324: emission 314116 -> 317032, strip-after 278892 -> 281128 (props-tris.cjs monza: identical).
-  monza: { before: 317032, after: 281128 },
+  // 2026-12-30 #15323 (PR #15335): scenery/monza.js moves the start-straight catch fence from gap 8 to 10.3 m, behind
+  //   the driving limit; the floodlight masts behind it step out with it. Emission unchanged, strip-after 281128 -> 281131.
+  // 2026-12-30 #15283 (PR #15348): light posts all round the lap (lamps.js). Emission 317032 -> 322534,
+  //   strip-after 281131 -> 285865 (props-tris.cjs monza: identical).
+  monza: { before: 322534, after: 285865 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {

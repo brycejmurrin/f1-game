@@ -122,6 +122,42 @@
       "reason": "seedFromSegments deleted per #11665 P3 — test-only export, no production caller"
     },
     {
+      "file": "tests/specs/appearance-orientation.spec.js",
+      "line": "await expect(page.locator(\".screen-arrange-entry\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: .screen-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/menu-traversal.spec.js",
+      "line": "await expect(page.locator(\"#race-settings-arrange-entry\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #race-settings-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/menu-traversal.spec.js",
+      "line": "expect(all).not.toContain(\"#race-settings-arrange-entry\");",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #race-settings-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-team-card\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-team-card has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-setup\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-setup has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
+      "file": "tests/specs/smoke.spec.js",
+      "line": "await expect(page.locator(\"#sel-diff\")).toHaveCount(0);",
+      "removed": true,
+      "reason": "Deleted on purpose, #15590 P3: #sel-diff has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+    },
+    {
       "file": "tests/unit/track-editor-geometry.test.mjs",
       "line": "for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; assert.ok(Math.abs(Math.hypot(q[0] - p[0], q[1] - p[1]) - 25) < 3); }",
       "removed": true,
@@ -650,40 +686,22 @@
       "reason": "Bryce 2026-12-29, PR #15470: Ubicloud is removed. It proved the helper had a Ubicloud expression to test; the opposite is now asserted over every workflow job"
     },
     {
-      "file": "tests/specs/appearance-orientation.spec.js",
-      "line": "await expect(page.locator(\".screen-arrange-entry\")).toHaveCount(0);",
+      "file": "tests/unit/garage-mesh.test.mjs",
+      "line": "assert.doesNotMatch(scene, /MIRROR_OPTS.*noDepthTest/,",
       "removed": true,
-      "reason": "Deleted on purpose, #15590 P3: .screen-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+      "reason": "#15591 G1: MIRROR_OPTS was renamed to MIRROR_RESOLVE, so this passed whatever the code did. surface-id-parity.test.mjs now asserts noDepthTest is undefined on the evaluated MIRROR_RESOLVE literal"
     },
     {
-      "file": "tests/specs/menu-traversal.spec.js",
-      "line": "await expect(page.locator(\"#race-settings-arrange-entry\")).toHaveCount(0);",
+      "file": "tests/unit/gfx-backend-canary.test.mjs",
+      "line": "assert.doesNotMatch(scene, /MIRROR_OPTS.*noDepthTest/,",
       "removed": true,
-      "reason": "Deleted on purpose, #15590 P3: #race-settings-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+      "reason": "#15591 G1: MIRROR_OPTS was renamed to MIRROR_RESOLVE, so this passed whatever the code did. surface-id-parity.test.mjs now asserts noDepthTest is undefined on the evaluated MIRROR_RESOLVE literal"
     },
     {
-      "file": "tests/specs/menu-traversal.spec.js",
-      "line": "expect(all).not.toContain(\"#race-settings-arrange-entry\");",
+      "file": "tests/unit/gfx-backend-canary.test.mjs",
+      "line": "assert.doesNotMatch(bare, /_matEmissive\\s*=[^;]*_luNL/,",
       "removed": true,
-      "reason": "Deleted on purpose, #15590 P3: #race-settings-arrange-entry has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
-    },
-    {
-      "file": "tests/specs/smoke.spec.js",
-      "line": "await expect(page.locator(\"#sel-team-card\")).toHaveCount(0);",
-      "removed": true,
-      "reason": "Deleted on purpose, #15590 P3: #sel-team-card has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
-    },
-    {
-      "file": "tests/specs/smoke.spec.js",
-      "line": "await expect(page.locator(\"#sel-setup\")).toHaveCount(0);",
-      "removed": true,
-      "reason": "Deleted on purpose, #15590 P3: #sel-setup has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
-    },
-    {
-      "file": "tests/specs/smoke.spec.js",
-      "line": "await expect(page.locator(\"#sel-diff\")).toHaveCount(0);",
-      "removed": true,
-      "reason": "Deleted on purpose, #15590 P3: #sel-diff has 0 hits in js/ css/ index.html sw.js, so the absence assert could only fail if someone re-typed the old name"
+      "reason": "#15591 G3: _matEmissive is gone from js/, so this could not fail. The same test still holds the rule: two unchanged begin() calls upload uNumLights 0 times, and the lit program has one writer"
     }
   ]
 }

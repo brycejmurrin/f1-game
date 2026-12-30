@@ -33,7 +33,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   //   rung 2  minimal — lite + NO post chain (tonemap blit), no env probe,
   //                     DPR capped at 1 (scene+depth+swapchain only)
   // A loss ON rung 2 is the exit: session-skip this tab to GLX, keep the pick.
-  // An explicit RENDERER re-pick clears the ladder (js/perf/quality-preset.js).
+  // An explicit RENDERER re-pick clears the ladder (js/perf/renderer-picker.js).
   let _wgxLevel = 0;
   try {
     _wgxLevel = parseInt(localStorage.getItem("apex26.gfxWgxLevel") || "0", 10) || 0;
@@ -472,24 +472,17 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // downgrades (MDN: extra copy vs a dead canvas).
     if (WGX_LITE && format === "rgba16float") format = "bgra8unorm";
 
-    // Device-lost recovery. An unexpected loss (memory pressure, GPU reset) on
-    // this opt-in/experimental path FALLS BACK to WebGL2 rather than reloading
-    // straight back into WebGPU — otherwise a device that loses under the race
-    // load would reload → lose → reload in a loop. Clearing the opt-in flag makes
-    // the reload boot the stable WebGL2 backend; the user can re-enable via the
-    // RENDERER toggle. ("destroyed" is our own teardown — ignore it.)
+    // Device-lost recovery. An unexpected loss (memory pressure, GPU reset) steps
+    // down one rung (full, lite, minimal) and reloads; hidden-tab and just-shown
+    // losses reload on the same rung. A loss on the last rung skips WebGPU for
+    // this session, keeps the WEBGPU pick and reloads into WebGL2. ("destroyed"
+    // is our own teardown — ignore it.)
     //
-    // RELOAD ONLY IF THE FALLBACK ACTUALLY PERSISTED. localStorage can be
-    // READABLE but not WRITABLE — Safari private browsing, and any full quota.
-    // The old unconditional reload then booted straight back into the preference
-    // it had failed to clear, lost the device again, and reloaded forever: an
-    // unrecoverable phone, from the one storage state most likely to occur on a
-    // phone. game.js's boot canary cannot break that tie either — its arm/clear
-    // writes fail for exactly the same reason, so the probe is never armed and
-    // never reverts anything. So read the key BACK, and when the write did not
-    // land, stay put and say so: every entry point below is _lost-guarded, the
-    // menus are DOM layered over the canvas, and the RENDERER button is one tap
-    // away. A frozen frame the player can navigate out of beats a reload loop.
+    // RELOAD ONLY IF THE STATE PERSISTED. localStorage can be READABLE but not
+    // WRITABLE (Safari private browsing, a full quota), and an unconditional
+    // reload would lose the device again forever. So read the key BACK; a rung
+    // that will not persist falls to the session skip or boot canary, and with
+    // both stores blocked stay put (every entry point below is _lost-guarded).
     let _lost = false;
     let _capReq = null;
     function _rejectCapture(reason, owner) {
@@ -1025,7 +1018,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     let envCubeView = null, ssrView = null, _ssrPlaceView = null;   // env-probe cube + SSR placeholders until their passes run
     let _ssrReady = false;   // SSR flips true once its pass runs (env reflection is analytic-sky — no probe gate needed)
     //   so lacquered car paint mirrors the actual surroundings when the CAR ENV
-    //   REFLECTION tuner is on. Off by default (carEnvCube=0 ⇒ analytic sky only). ──
+    //   REFLECTION tuner is on: 0.3 by default on desktop, off on phones (0 ⇒ analytic sky). ──
     const ENV_SIZE = 64;
     const ENV_LOD_MAX = 2.5;   // wgsl-chunks.js envCube taps: rough (<= 1) * 2.5
     const ENV_CULL_M = 150;
@@ -1188,8 +1181,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     try {
       linearSampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
       // Env-cube sampler is its own object: GLX puts 4× anisotropy on the cube
-      // so grazing clearcoat rays do not over-blur. envSamp (binding 5) is
-      // shared with SSR + the PCSS blocker — aniso there would smear those.
+      // so grazing clearcoat rays do not over-blur. envSamp (binding 5) is the
+      // linear sampler the lamp bake uses — aniso there would smear it.
       try {
         envCubeSamp = device.createSampler({
           magFilter: "linear", minFilter: "linear", mipmapFilter: "linear",
@@ -1277,9 +1270,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       });
 
 
-      // Placeholder env-cube (1×1×6) + SSR (1×1) so the LIT frame bind group's new
-      // bindings 4/5/6 are always valid; the env probe / SSR pass swap in real
-      // views later. carReflect/ssrStrength stay 0 until then, so these are no-ops.
+      // Placeholder env-cube (1×1×6) + SSR (1×1) so LIT frame bindings 4 and 6 are
+      // always valid. The env probe swaps in a real cube; LIT never samples the
+      // SSR view (wgsl-chunks.js Block 8).
       const _envPlace = device.createTexture({ size: [1, 1, 6], dimension: "2d",
         format: SCENE_FORMAT, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
       _envPlaceView = _envPlace.createView({ dimension: "cube" });
@@ -4341,7 +4334,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // (a latch with no invalidation path) does not survive its two callers:
       //
       //   - Track change. loadTrack already nulls _shadowSnapX/_shadowSnapZ/
-      //     _shadowBox/_shadowSun* (js/game.js) BEFORE it calls this, so the
+      //     _shadowBox/_shadowSun* (shared/shadow-pass.js reset) BEFORE this, so the
       //     next frame rebuilds the sun map unconditionally and re-sets the
       //     latch. There was never a stale-circuit window to close.
       //   - Tier shed. That caller (js/game.js, PerfGov.tier() >= 1) does NOT
@@ -5206,7 +5199,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       }
       return mesh;
     }
-    // opts.upload === false is the SHADOW cull (game.js drawPropShadows): the
+    // opts.upload === false is the SHADOW cull (shared/shadow-pass.js): the
     // pack goes to the batch's OWN shadow instance buffer, never instBuf. The
     // shadow encoder rides the frame submit while the camera cull's
     // queue.writeBuffer to instBuf is queue-ordered BEFORE that submit, so a
@@ -6183,13 +6176,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       setRenderSizeOverride: undefined,
       drainGpuErrors: undefined,   // GLX's explicit GL error drain (hunt 4 I2): WebGPU reports errors through uncapturederror, nothing to drain
       // Occlusion culling is a GLX feature (js/render/glx/chunked.js) and these
-      // are declared, not implemented. They exist because game.js installs a
-      // backend by DESCRIPTOR-COPY onto GLX: a name WGX omits keeps GLX's own
-      // function, which then runs against a null gl/CHK because GLX.init()
-      // never ran on this path — every feature test passes and then throws
-      // inside GLX. Answering "not supported" here is the honest version of
-      // that, and tests/unit/backend-surface-parity.test.mjs is why it is not
-      // forgotten. WebGPU has no occlusion-query equivalent wired here yet.
+      // are declared, not implemented: every BACKEND_SURFACE name stays an own
+      // key (note above), gated by tests/unit/backend-surface-parity.test.mjs.
+      // WebGPU has no occlusion-query equivalent wired here yet.
       occlusionCull: () => ({ supported: false, on: false }),
       occlusionStats: () => ({ supported: false, on: false }),
       multiDraw: () => ({ supported: false, on: false }),
