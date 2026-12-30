@@ -639,9 +639,9 @@ var PitLane = (function () {
      *  lands exactly where the road edge USED to be, which is what makes the
      *  racing surface unchanged and the lane genuinely new road. */
     function laneEdge(hw, side) { return (hw - lw(hw)) * side; }
-    /** THE SEPARATE RIBBON at this arc position, or null. On the 34 circuits
-     *  whose walls leave room, Tracks builds a second road beside the racing
-     *  surface and this is where it is; without a pit model there is none.
+    /** THE SEPARATE RIBBON at this arc position, or null. On every circuit
+     *  Tracks builds a second road beside the racing surface and this is where
+     *  it is; without a pit model (a bare fixture) there is none.
      *
      *  EVERYTHING MOVES ONTO IT. Where a car serving a stop SITS, where its box
      *  is, and — since the complex (TrackPit) gave the lane a real ENTRY ROAD
