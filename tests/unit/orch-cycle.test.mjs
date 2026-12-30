@@ -241,12 +241,14 @@ test("run: stdout and stderr go to separate logs; the gates JSON reads stdout on
 });
 
 // Retro R10 B5: the FULL / LIGHT routine's own reads as one background job, then a numbered act list.
-test("--routine: FULL runs reap, child-health, ready-sweep, queue-depth, status-board; LIGHT drops reap and sweep", async () => {
+test("--routine: FULL adds reap, child-health, ready-sweep, queue-depth to the cycle steps; LIGHT drops reap and sweep", async () => {
   const full = routineSteps("full", { sessions: ["a.json", "b.json"], triggers: "t.json", blocks: "c.json" });
-  assert.deepEqual(full.map((s) => s.name), ["reap", "health", "sweep", "queue", "status"]);
-  assert.deepEqual(full[0].args, ["tools/ci/brief.mjs", "reap", "--triggers", "t.json", "--blocks", "c.json", "--sessions", "a.json"]);
-  assert.deepEqual(full[1].args, ["tools/ci/child-health.mjs", "--sessions", "a.json", "--sessions", "b.json", "--blocks", "c.json", "--triggers", "t.json"]);
-  assert.deepEqual(routineSteps("light", { sessions: ["a.json"] }).map((s) => s.name), ["health", "queue", "status"]);
+  const cycle = cycleSteps(["a.json", "b.json"]), own = full.slice(cycle.length);
+  assert.deepEqual(full.slice(0, cycle.length), cycle, "a superset of the plain job");
+  assert.deepEqual(own.map((s) => s.name), ["reap", "health", "sweep", "queue"]);
+  assert.deepEqual(own[0].args, ["tools/ci/brief.mjs", "reap", "--triggers", "t.json", "--blocks", "c.json", "--sessions", "a.json"]);
+  assert.deepEqual(own[1].args, ["tools/ci/child-health.mjs", "--sessions", "a.json", "--sessions", "b.json", "--blocks", "c.json", "--triggers", "t.json"]);
+  assert.deepEqual(routineSteps("light", { sessions: ["a.json"] }).map((s) => s.name), [...cycle.map((s) => s.name), "health", "queue"]);
   const err = console.error, log = console.log, seen = [];
   console.error = (m) => seen.push(String(m)); console.log = (m) => seen.push(String(m));
   try {
@@ -256,8 +258,30 @@ test("--routine: FULL runs reap, child-health, ready-sweep, queue-depth, status-
     assert.equal(await main(["--routine", "light", "--host", "codex", "--sessions", "a.json"]), 2);
     seen.length = 0;
     assert.equal(await main(["--routine", "light", "--sessions", "a.json", "--list"]), 0);
-    assert.deepEqual(seen[0].split("\n").map((l) => l.split(":")[0]), ["health", "queue", "status"]);
+    assert.deepEqual(seen[0].split("\n").map((l) => l.split(":")[0]), [...cycle.map((s) => s.name), "health", "queue"]);
   } finally { console.error = err; console.log = log; }
+});
+
+test("--routine never runs status without gates in the same job, and status waits for this job's board (#15579)", async () => {
+  const dir = mkTmpDir("orch-cycle-routine-"), err = console.error, seen = [];
+  try {
+    for (const kind of ["full", "light"]) {
+      const steps = routineSteps(kind, { sessions: ["a.json"], triggers: "t.json" }), names = steps.map((s) => s.name);
+      assert.equal(new Set(names).size, names.length, `${kind}: each step runs once (one log per name)`);
+      const file = path.join(dir, kind, "pr-board.json"), doc = JSON.stringify({ rows: [] });
+      let boardAtStatus = null;
+      const runStep = async (s) => {
+        if (s.name === "status") boardAtStatus = fs.existsSync(file);
+        if (s.name === "gates") await new Promise((r) => setTimeout(r, 10));
+        return { name: s.name, code: 0, text: s.name === "gates" ? doc : "" };
+      };
+      await runAll(steps, dir, 5, { runStep, boardFile: file });
+      assert.equal(boardAtStatus, true, `${kind}: status starts after gates saved its board`);
+    }
+    console.error = (m) => seen.push(String(m));
+    assert.equal(await main(["--routine", "light", "--sessions", "a.json", "--only", "queue,status", "--dir", dir]), 2);
+    assert.match(seen[0], /status only with gates/);
+  } finally { console.error = err; fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("routineActs: one numbered act per line to act on; a failed step says so instead of acting", () => {
@@ -400,11 +424,24 @@ test("R27: the cycle saves its gates board before status reads it; a cut or time
     assert.equal(saveBoard({ text: doc, code: null, timedOut: true }, file), false);
     assert.equal(saveBoard({ text: "{}", code: 0 }, file), false);
     assert.equal(fs.readFileSync(file, "utf8"), doc, "a bad read leaves the last good board");
-    // No gates step (--routine, --train): status runs beside the rest.
+    // No gates step (--train): status runs beside the rest.
     order.length = 0;
     await runAll([{ name: "tip" }, { name: "status" }], dir, 5, { runStep, boardFile: path.join(dir, "none.json") });
     assert.deepEqual(order, ["start tip", "start status board=true"]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("#15579: routines.md prescribes one orch-cycle job per cycle and no survey subagent in FULL step 3", () => {
+  const page = fs.readFileSync(new URL("../../.claude/skills/dispatcher/references/routines.md", import.meta.url), "utf8");
+  const jobs = [...page.replace(/\s+/g, " ").matchAll(/`node tools\/ci\/orch-cycle\.mjs ([^`]*)`/g)].map((m) => m[1])
+    .filter((a) => !/^--(tip-read|save-sessions)\b/.test(a));
+  assert.equal(jobs.length, 1, jobs.join(" | "));
+  assert.match(jobs[0], /^--routine full\|light --sessions /);
+  const full = page.slice(page.indexOf("## FULL"), page.indexOf("## LIGHT"));
+  const step3 = /^3\. [\s\S]*?(?=^4\. )/m.exec(full)[0];
+  assert.doesNotMatch(step3, /subagent|survey/i);
+  assert.match(step3, /prboard\.log/);
+  for (const act of ["CONTINUE PR", "rerun_failed_jobs", "config-ok", "needs-decision", "--taps"]) assert.ok(step3.includes(act), `step 3 keeps ${act}`);
 });
 
 test("R30/R31: routines.md confirms an uncovered PR before re-homing, and reads the tip and the label GET fail-closed", () => {

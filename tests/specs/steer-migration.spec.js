@@ -112,7 +112,6 @@ test.describe("steering-store schema migration", () => {
     // same store as far as the guard is concerned. Worth its own case: the two
     // are the same only because the default happens to match, which is the kind
     // of coincidence a refactor breaks.
-    test.skip(schema <= 1, "nothing below the current schema to migrate from");
     await seedStore(page, { steerSchema: 1, drivingHelp: 8, raceLine: 4 });
     await boot(page);
 
@@ -183,8 +182,6 @@ test.describe("steering-store schema migration", () => {
   // ---- v3: the RACE PACE regrid ----
 
   test("v3 regrids every stored RACE PACE notch from the 1..10 grid onto 1..19", async ({ page }) => {
-    const schema = await currentSchema(page);
-    test.skip(schema < 3, "the pace regrid ships with schema 3");
     // Ten boots, one per old notch — the whole table at once, because a regrid
     // that is right at the anchor and wrong in the middle is the failure mode.
     // Each boot is a bare page load with no track, but ten of them is still
@@ -229,8 +226,6 @@ test.describe("steering-store schema migration", () => {
   });
 
   test("v3 leaves a store with no RACE PACE key alone, so the new default applies", async ({ page }) => {
-    const schema = await currentSchema(page);
-    test.skip(schema < 3, "the pace regrid ships with schema 3");
     // A player who never touched the slider has no key and receives the
     // current default. Writing a notch here would pin them to that default.
     await seedStore(page, { steerSchema: 2 });
@@ -243,7 +238,6 @@ test.describe("steering-store schema migration", () => {
 
   test("a store already at v3 keeps its RACE PACE notch — the regrid cannot run twice", async ({ page }) => {
     const schema = await currentSchema(page);
-    test.skip(schema < 3, "the pace regrid ships with schema 3");
     // The concrete cost of a re-applied step, which is why the ladder exists.
     // Notch 10 on the v3 grid is a deliberate 0.792; run v3's regrid over it a
     // second time and it becomes 18 (1.262), a 59 % speed increase nobody asked

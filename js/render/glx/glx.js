@@ -162,6 +162,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   let envTex = null, envFBO = null, envDepthRB = null, envDummyTex = null;
   let _envDisabled = false;   // envInit() found the probe FBO incomplete: analytic reflections only
   let envFacesMask = 0, envReady = false, _envActive = false;
+  // The player turned CAR REFLECTIONS off (js/perf/renderer-picker.js): no probe faces, and a captured cube is not sampled.
+  function envPlayerOff() { try { return !RendererPicker.glxProbeOn(); } catch (_) { return false; /* no picker or store (harness): the probe runs */ } }
   // Saved game-frame fields while a probe face is open — restored in envFaceEnd
   // so drawWorldMeshes (propBatches cull via frame.viewProj) still sees the
   // probe frustum. Restoring in envFaceBegin left cull against the main camera.
@@ -1781,7 +1783,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // Fallback 0 (= probe OFF) is the SAFE side of the tier-gated TUNE_DEFS
     // carEnvCube default (0.3 desktop / 0.0 mobile) — a caller with no tune obj
     // gets no probe rather than a full-mirror surprise.
-    uf1(litU.uEnvStr, _litUf, "envStr", (envTex && envReady && !_envActive && !frame.noEnv)
+    uf1(litU.uEnvStr, _litUf, "envStr", (envTex && envReady && !_envActive && !frame.noEnv && !envPlayerOff())
       ? (T && T.carEnvCube != null ? T.carEnvCube : 0.0) : 0.0);
     // Point lights (floodlights / street lights). frame.lights is a flat array
     // of at most MAX_LIGHTS (48) entries, already culled to the nearest set by
@@ -2589,7 +2591,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     mirrorRect: (r, flip) => { if (PST) PST.mirror.rect(r, flip); },   // flip: false = the broadcast PiP (mirror-pass.js)
     mirrorState: () => (PST ? PST.mirror.state() : { ready: false, dead: true }), releaseMirror: () => !!(PST && PST.mirror.release()),   // release: quit-to-menu frees the target
     drawMirrorGlass: (mesh, model, opts) => { if (!PST || ctxGone()) return false; frontCCW(); return !!PST.mirror.glass(mesh, model, opts); },   // the cockpit's live glass (post.js)
-    get envProbeOptOut() { return _envDisabled; },
+    get envProbeOptOut() { return _envDisabled || envPlayerOff(); },
     envProbeReady() { return envReady; },
     // New track/session: the cube still holds the OLD circuit — hold the
     // analytic fallback until a fresh 6-face cycle has re-rendered the world.
