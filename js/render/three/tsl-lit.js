@@ -1623,6 +1623,8 @@
         const classifiedCar = CAR ? surfaceId.greaterThanEqual(20.0).and(surfaceId.lessThanEqual(90.0)).toVar() : null;
         // carSurf: derivatives + model axes at the top level, then the rounded-edge catch (tsl-carsurf.js begin).
         const cs = CSN && !chunked && !instanced ? CSN.begin({ objP, Ngeo, N, V, sunDir: U.sunDir, vd, classifiedCar, carMesh: matU.carMesh }) : null;
+        // A pair run's model matrix is only _coAppend's reflection: the car's axes are in its instance.
+        if (cs && pair) [cs.ax, cs.ay, cs.az].forEach((a, c) => a.assign(normalize(TSL.modelWorldMatrix.mul(vec4(attribute("iM" + c, "vec4").xyz, 0.0)).xyz)));
         // 34 = METALLIC FLAKE, 35 = CANDY: paint responses (js/render/glx/shaders/glsl-lit.js); grain / saturation / rim below.
         const flakeSurface = CAR ? surfaceId.equal(34.0).toVar() : null;
         const candySurface = CAR ? surfaceId.equal(35.0).toVar() : null;

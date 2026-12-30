@@ -3143,7 +3143,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         if (!_coOn || !lit || skipBatches()) return;
         for (const [i, [o, c]] of (front ? _CO_FRONT : _CO_WARM).entries()) {
           const g = _coProbes[i] || (_coProbes[i] = buildGeometry({ pos: [0, 0, 0, 1, 0, 0, 0, 1, 0], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1], col: [c, 1, 1, c, 1, 1, c, 1, 1], idx: [0, 1, 2] }));
-          const b = _coRun(g, !front, o.pairBase && g), m = b.imesh;
+          const alt = o.pairBase && (_coProbes.alt || (_coProbes.alt = g.clone()));   // its own buffers: one shared by color and color2 is another vertex layout
+          const b = _coRun(g, !front, alt), m = b.imesh;
           b.ib.array[0] = b.ib.array[5] = b.ib.array[10] = b.ib.array[15] = 1; setRange0(b.ib, CO_STRIDE); b.ib.needsUpdate = true;
           m.count = 1; m.visible = true; m.material = materialFor(o, false, 2);
           try { await renderer.compileAsync(m, camera, scene); } finally { m.visible = false; }

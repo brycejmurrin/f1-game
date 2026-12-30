@@ -39,7 +39,7 @@ globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {
 const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
 const TSL = THREE.TSL;
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/shared/assets.js",
-  "js/render/three/tsl-chunks.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js", "js/render/three/tsl-post.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js"])
+  "js/render/three/tsl-chunks.js", "js/render/three/tsl-carsurf.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js", "js/render/three/tsl-post.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 
 // Compile one lit mesh on a fresh renderer and return every shader source three handed GL.
@@ -795,6 +795,7 @@ function pairGeos() {
 }
 const litVs = (fg, re) => fg.shaders.find((s) => re.test(s) && /gl_Position/.test(s));
 test("#15701: two teammates' bodies are one draw, each seat picks its own colours, and no vertex data is copied", async (t) => {
+  globalThis.GfxQuality = { feature: (k) => k === "carSurf" }; t.after(() => { delete globalThis.GfxQuality; });   // EXTREME's car surface: it reads the car's axes
   const { fg, renderer, scene, camera, R } = await r1Rig(t);
   const { base, alt, bag } = pairGeos();
   // The alternate first: the run still sits on the base's buffers.
@@ -810,13 +811,23 @@ test("#15701: two teammates' bodies are one draw, each seat picks its own colour
   assert.match(litVs(fg, /\bcolor2\b/), /instanceTint\.x < 1\.0/, "the vertex stage picks a stream; it never blends them");
   const pair = R.materialFor(bag, false, 2), plain = R.materialFor({ carFinish: true, carPaint: 1 }, false, false), inst = R.materialFor({ carFinish: true, carPaint: 1 }, false, 2);
   assert.equal(new Set([pair, plain, inst].map((m) => m.customProgramCacheKey())).size, 3, "a program of its own");
-  // The fragment is the plain body's, not the instanced one's (which drops the car-surface prologue).
-  const fsOf = (m, g) => { const s = new THREE.Scene(), o = new THREE.Mesh(g, m); o.frustumCulled = false; s.add(o); fg.shaders.length = 0; renderer.render(s, camera); return fg.shaders.filter((x) => !/gl_Position/.test(x)).sort((x, y) => y.length - x.length)[0]; };
-  const fPlain = fsOf(plain, r1Geo()); fg.shaders.length = 0;
-  const { R: R2, scene: s2, camera: c2, renderer: r2, fg: f2 } = await r1Rig(t), q = pairGeos();
-  R2.append(q.base, carWheel(0), q.bag); R2.show(); r2.render(s2, c2);
-  const fPair = f2.shaders.filter((x) => !/gl_Position/.test(x)).sort((x, y) => y.length - x.length)[0];
-  assert.equal(fPair.split("\n").length, fPlain.split("\n").length, "same fragment, statement for statement");
+  assert.ok(new Set(Object.values(v.attributes).map((a) => a.data || a)).size <= 7, "7 vertex buffers: the velocity stream makes 8, WebGPU's default limit");
+  // The fragment is the plain body's: it keeps the car-surface prologue the instanced one drops.
+  const fsOf = (list) => list.filter((x) => !/gl_Position/.test(x)).sort((x, y) => y.length - x.length)[0];
+  const fPair = fsOf(fg.shaders), fg0 = { shaders: fg.shaders.slice() };
+  fg.shaders.length = 0;
+  const s2 = new THREE.Scene(), one = new THREE.Mesh(r1Geo(), plain); one.frustumCulled = false; s2.add(one); renderer.render(s2, camera);
+  const fPlain = fsOf(fg.shaders), dfdx = (x) => (x.match(/dFdx/g) || []).length;
+  assert.ok(dfdx(fPlain) > 0); assert.equal(dfdx(fPair), dfdx(fPlain), "every derivative the plain body takes");
+  // carSurf's axes are the CAR's. The run's mesh matrix is only the reflection: the car's rotation is in iM0..2.
+  const unit = (x, v) => (x.match(new RegExp("normalize\\( \\( \\w+ \\* vec4\\( " + v + ", 0\\.0 \\) \\)\\.xyz \\)")) || []).index;
+  const fromInst = (x) => [...x.matchAll(/(\w+) = normalize\( \( \w+ \* vec4\( (?:v_\w+|nodeVarying\d+)(?:\.xyz)?, 0\.0 \) \)\.xyz \);/g)].map((m) => m[1]);
+  for (const v of ["1\\.0, 0\\.0, 0\\.0", "0\\.0, 1\\.0, 0\\.0", "0\\.0, 0\\.0, 1\\.0"]) assert.ok(unit(fPlain, v) > 0, "the plain body reads its axes from the mesh matrix");
+  assert.equal(fromInst(fPlain).length, 0);
+  assert.equal(new Set(fromInst(fPair)).size, 3, "a paired body reads all three from its own instance");
+  const vsPair = litVs(fg0, /\bcolor2\b/);
+  for (const k of [0, 1, 2]) assert.match(vsPair, new RegExp("nodeVarying\\d+ = iM" + k + "\\b"));
+  assert.ok((vsPair.match(/^out /gm) || []).length <= 15, "inside the 16 inter-stage variables WebGPU grants (one is the clip position's)");
 });
 
 test("#15701: freeing either seat ends the pair run and leaves the survivor's GPU buffers alone", async (t) => {
@@ -903,6 +914,8 @@ test("R1: shared body transforms, finish fallback and warm remain bounded", asyn
   const probes = [...R.runs.keys()].filter(g => g !== geo);
   assert.equal(probes.length, 5);
   for (const p of probes) for (const b of R.runs.get(p)) if (b) assert.equal(b.imesh.visible, false);
+  const pairs = probes.filter((p) => R.runs.get(p)[3]);
+  assert.equal(pairs.length, 1); assert.notEqual(R.runs.get(pairs[0])[3].alt, pairs[0], "the pair probe has the race's vertex layout: a second geometry's colours, not its own twice");
   await R.warm();
   assert.equal(R.runs.size, 6, "re-entry reuses the warm geometry");
   warm.length = 0;
