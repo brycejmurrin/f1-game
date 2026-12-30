@@ -75,6 +75,7 @@ import { checkPr, closingRefs } from "./closing-refs.mjs";
 import { api, REPO } from "./github-api.mjs";
 import { planVerdict, planBodySource, planHash, LAND_ITEM, NOW_ITEM, draftProblem } from "./ready-gate.mjs";
 import { ADOPT_RE, RELEASE_RE, getAll, labelsOf } from "./lib/gh-rows.mjs";
+import { retriedRun } from "./lib/land-ci-evidence.mjs";
 import { ADOPTION_MARKER_RE, adoptedUnleased, FOREIGN_GREEN_REASON, handoffField, handoffLease, leaseOwnerKey as leaseKey, leaseWord, ownerEvents, standDown } from "./lib/lease.mjs";
 import { isClaudeOwner, sessionHost, sessionOwner } from "./lib/write-guard.mjs";
 import { applyOps, openItems } from "./gh-body.mjs";
@@ -347,12 +348,14 @@ export const ciStateText = (t) => String(t || "").replace(/[*`]/g, "").replace(/
 export const isCiStateItem = (t) => CI_STATE_PHRASES.includes(ciStateText(t));
 
 /** The green ci.yml pull_request run on `head` from a workflow-runs payload: the newest run on that exact head, when it
- *  completed with success on its first attempt (merge-gate refuses a green whose earlier attempt was red), else null. Pure. */
-export function greenRun(runs, head) {
+ *  completed with success on its first attempt (merge-gate refuses a green whose earlier attempt was red), else null.
+ *  With `request`, a later attempt counts too when ci-freeze only paused every earlier one (retriedRun, #15704). */
+export function greenRun(runs, head, request = null) {
   const mine = (Array.isArray(runs) ? runs : []).filter((r) => r?.head_sha === head && r.event === "pull_request" &&
     String(r.path || "").replace(/@.*$/, "") === ".github/workflows/ci.yml" && r.id > 0).sort((a, b) => b.id - a.id);
   const r = mine[0];
-  return r && r.status === "completed" && r.conclusion === "success" && (r.run_attempt ?? 1) === 1 ? { id: r.id, url: r.html_url || "" } : null;
+  return r && r.status === "completed" && r.conclusion === "success"
+    && ((r.run_attempt ?? 1) === 1 || (request && !retriedRun(r, request).retried)) ? { id: r.id, url: r.html_url || "" } : null;
 }
 
 /** The body edit that ticks each open CI-state Plan item with `<sha8>: draft CI green (run <id>)`: { body, ticked } via
@@ -489,11 +492,11 @@ const fetchRuns = (sha) => api(`actions/workflows/ci.yml/runs?head_sha=${encodeU
 /** --apply, before ready-gate: tick the open CI-state Plan items when the draft ci.yml run on this head is green, in one
  *  expected-body PATCH read back on the same head. { pr } (the re-read PR) after a tick, {} when nothing to do or CI is
  *  not green yet (ready-gate then names it), { code } when the write could not be verified. */
-function ciTick(pr, p, { getRuns, getPr, patch, log }) {
+function ciTick(pr, p, { getRuns, getJobs, getPr, patch, log }) {
   if (!openItems(p.body || "").some((x) => isCiStateItem(x.text))) return {};
   const head = p.head?.sha;
   const runs = getRuns(head);
-  const green = runs?.error ? null : greenRun(runs?.json?.workflow_runs, head);
+  const green = runs?.error ? null : greenRun(runs?.json?.workflow_runs, head, getJobs);
   if (!green) { log(`ship --apply: #${pr} has an open CI-state Plan item, but no green first-attempt ci.yml run on ${String(head).slice(0, 7)} yet (${runs?.error || "not green"}); ready-gate judges it`); return {}; }
   const e = ciTickEdit(p.body, head, green.id);
   if (e.error) { log(`ship --apply: #${pr} CI-state tick refused: ${e.error}`); return {}; }
@@ -611,7 +614,7 @@ function apply(pr, p, { recheck, flip, label, log, handoffNext = false, ciRuns =
 }
 
 export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join(ROOT, "tools/ci/ready-gate.mjs"), ...a], { stdio: "inherit" }).status ?? 3, log = console.log, closing = checkPr, getPr = fetchPr, getComments = fetchComments,
-  getReceipt = (pr) => readReceipt(ROOT, "ready", pr), flip = ghFlip, label = addLand, patch = patchBody, getFiles = fetchFiles, getRuns = fetchRuns, now = Date.now, env = process.env, digest = () => null,
+  getReceipt = (pr) => readReceipt(ROOT, "ready", pr), flip = ghFlip, label = addLand, patch = patchBody, getFiles = fetchFiles, getRuns = fetchRuns, getJobs = api, now = Date.now, env = process.env, digest = () => null,
   // An injected flip (a fixture) reads no live ci.yml runs unless ciRuns is injected too: no network, no wait in tests.
   ciRuns = flip === ghFlip ? fetchCiRuns : null, wait = sleepMs, resolveSend = briefResolve } = {}) {
   exitIfHelp(argv, USAGE);
@@ -678,7 +681,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   if (rv) { rv.lines.forEach((l) => log(l)); if (doApply) log(`ship --apply: nothing flipped; subscribe_pr_activity on #${pr} again before you end the turn`); return rv.code; }
   if (labelsOf(p0.json).some((l) => VENDOR_LANES.includes(l))) reviewWarning(pr, p0.json, files).forEach((l) => log(l));
   if (doApply && p0.json.draft !== false) {
-    const ticked = ciTick(Number(pr), p0.json, { getRuns, getPr, patch, log });
+    const ticked = ciTick(Number(pr), p0.json, { getRuns, getJobs, getPr, patch, log });
     if (ticked.code) return ticked.code;
     if (ticked.pr) p0 = { json: ticked.pr };
   }

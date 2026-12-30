@@ -18,10 +18,10 @@ import { ROOT } from "../helpers/root.mjs";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, ownerVeto, RETAP_WINDOW_MS, planRow, ciVerdict, isConfigPath,
   configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestExcerpt, RETEST_EXCERPT_BYTES, RETEST_EXCERPT_LINES, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
-  memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral, DRAFT_PROOF, draftProofVerdict, quickDeps, QUICK_NO_GIT, CI_PAUSE,
+  memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral, DRAFT_PROOF, draftProofVerdict, quickDeps, QUICK_NO_GIT, CI_PAUSE, creditableCi,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
-import { landCiEvidence, draftRunEvidence, DRAFT_CHECK, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, infraTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN } from "../../tools/ci/lib/land-ci-evidence.mjs";
+import { landCiEvidence, draftRunEvidence, DRAFT_CHECK, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, infraTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN, pausedAttempt, retriedRun } from "../../tools/ci/lib/land-ci-evidence.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
 /** A pages.yml run of this repository from one of its own triggers (deploy-tip tipRun). */
 const OWN_PAGES = { event: "push", head_repository: { full_name: REPO } };
@@ -31,6 +31,7 @@ import { RETEST_BROAD, broadRetest, readScreen, TRAIN_IDLE_MIN, trainOnlyGate } 
 import { AGENT_APP_SLUG, byAgent, byOwner, holdLiftShadow, scriptedShadow, TRAIN_BODY_MARK } from "../../tools/ci/lib/provenance.mjs";
 import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateFileHashes, gateFilesVerdict, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { pausedJobs, pausedList } from "../helpers/ci-paused.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { ciWorkflow, evalTemplate } from "../helpers/ci-workflow.mjs";
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
@@ -5605,7 +5606,7 @@ test("D-078 draftProofVerdict: no draft run, a red, cancelled or retried draft, 
 
   f = draftProofFixture();
   f.draft.run_attempt = 2;
-  assert.equal(refusal(f.verdict()), "draft run 400 passed only on attempt 2: a pass that needed a retry is a red");
+  assert.equal(refusal(f.verdict({ request: attemptsOf(400, { 1: [RED_LINT] }, f.request) })), "draft run 400 passed only on attempt 2: a pass that needed a retry is a red");
 
   f = draftProofFixture();
   f.bases[600] = DP_MOVED;
@@ -5995,19 +5996,8 @@ test("a 0-behind PR whose attempt 1 only lost a leg in checkout passes on attemp
 });
 
 // ---- #15689: a run ci-freeze paused is not a retry ------------------------------------------------------------
-// The job list of ci.yml run 52723814931 attempt 1 (PR #15675, head 14a0b723, started under `dispatch:ci-pause`):
-// 25 jobs: ci-freeze succeeded with its paused step, CI failed only at "Not paused by ci-freeze", 23 skipped.
-const PAUSED_SKIPPED = ["Golden menus on a runner (nightly)", "Parts option-resolution census", "Workflow and shader lints", "Structural guards (tooling D)", "Plan node unit slices", "Structural guards (tooling B)", "Structural guards (tooling C)", "Select specs for this change", "Structural guards (tooling A)", "Renderer specs on a real GPU (macos-latest, Metal)", "Staged build boots (minified _site, as Pages ships it)", "Pure-node unit suites (${{ matrix.slice }})", "Driving model (characterization traces)", "Changed circuits against their limits (draft)", "Selected specs (verdict)", "Smoke (page boots, __apex responds)", "Real WebRTC handshake (rtc:e2e)", "Emulated VR (IWER / xr-emulated)", "Per-circuit geometry sweeps", "VM twins on the train (dropped browser twins)", "Structural guards", "Per-circuit geometry sweeps (${{ matrix.shard }}of4)", "Selected specs (change-aware gate)"];
-const pausedAttempt = () => {
-  const st = (name, conclusion) => ({ name, status: "completed", conclusion });
-  const co = "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
-  const freeze = { id: 163175956442, name: "ci-freeze", conclusion: "success", run_attempt: 1, steps: [st("Set up job", "success"), st(co, "success"), st("Retry the checkout", "skipped"), st("Decide (run, paused-tip-red or paused-switch)", "success"), st("Paused: CI held (resumes automatically)", "success"), st(`Post ${co}`, "success"), st("Complete job", "success")] };
-  const ci = { id: 163176119790, name: "CI", conclusion: "failure", run_attempt: 1, steps: [st("Set up job", "success"), st(co, "success"), st("Retry the checkout", "skipped"), st("Not paused by ci-freeze", "failure"), st("Aggregate job results", "skipped"), st(`Post ${co}`, "success"), st("Complete job", "success")] };
-  return { freeze, ci, skipped: PAUSED_SKIPPED.map((name, i) => ({ id: 163176118000 + i, name, conclusion: "skipped", run_attempt: 1, steps: [] })) };
-};
-
 test("#15689 ci retry: an attempt whose only failure is the ci-freeze pause is paused, not a red; the resumed attempt is no retry", () => {
-  const { freeze, ci, skipped } = pausedAttempt();
+  const { freeze, ci, skipped } = pausedJobs();
   const real = [freeze, ...skipped.slice(0, 9), ci, ...skipped.slice(9)];
   assert.equal(real.length, 25);
   assert.deepEqual(rootFailures(real), { red: [], derived: 0, paused: 1 });
@@ -6049,7 +6039,84 @@ test("#15689 CI_PAUSE names ci.yml's and ci-freeze.mjs's own job and steps (a re
   assert.equal(agg.filter((s) => s.name === CI_PAUSE.refusalStep).length, 1, "ci-verdict has the refusal step");
   assert.ok(agg.findIndex((s) => s.name === CI_PAUSE.refusalStep) < agg.findIndex((s) => s.name === DERIVED_CI_JOBS.jobs["ci-verdict"].step), "the refusal runs before the aggregate, so a paused run fails there alone");
   assert.deepEqual(Object.values(ci.jobs).flatMap((j) => j.steps || []).filter((s) => s.name === CI_PAUSE.refusalStep).length, 1, "no other job has a step of that name");
-  assert.equal(freeze.pausedRun([pausedAttempt().freeze, pausedAttempt().ci]), true, "the fixture is a paused run to ci-freeze's own reader");
+  assert.equal(freeze.pausedRun([pausedJobs().freeze, pausedJobs().ci]), true, "the fixture is a paused run to ci-freeze's own reader");
+});
+
+// ---- #15704: the readers of a re-run share that predicate ------------------------------------------------------
+const RED_LINT = { id: 90, name: "Workflow and shader lints", conclusion: "failure", steps: [{ name: "actionlint", conclusion: "failure" }] };
+/** Answers `actions/runs/<id>/attempts/<n>/jobs` from `map[n]` (rows, or { error }), else asks `next`. */
+const attemptsOf = (runId, map, next = (p) => ({ error: `unexpected ${p}` })) => (p) => {
+  const m = new RegExp(`^actions/runs/${runId}/attempts/(\\d+)/jobs`).exec(p);
+  const rows = m && map[m[1]];
+  return !rows ? next(p) : rows.error ? rows : { json: { jobs: rows, total_count: rows.length } };
+};
+
+test("#15704 retriedRun: a paused attempt is not a retry; a red beside it, an unread list or an odd attempt number stays one", () => {
+  assert.equal(pausedAttempt(pausedList()), true);
+  assert.equal(pausedAttempt([]), false, "no rows prove nothing");
+  assert.equal(pausedAttempt([...pausedList(), RED_LINT]), false);
+  const ask = (attempt, map) => retriedRun({ id: 7, run_attempt: attempt }, attemptsOf(7, map));
+  assert.deepEqual(ask(1, {}), { retried: false, paused: [] });
+  assert.deepEqual(ask(2, { 1: pausedList() }), { retried: false, paused: [1] });
+  assert.deepEqual(ask(3, { 1: pausedList(), 2: pausedList() }), { retried: false, paused: [1, 2] });
+  assert.equal(ask(3, { 1: pausedList(), 2: [RED_LINT] }).retried, true);
+  assert.equal(ask(2, { 1: [...pausedList(), RED_LINT] }).retried, true);
+  assert.equal(ask(2, { 1: [{ id: 1, name: "CI", conclusion: "cancelled", steps: [] }] }).retried, true, "only a pause is excused here, not a cancel");
+  assert.deepEqual(ask(2, { 1: { error: "HTTP 502" } }), { retried: true, paused: [], error: "HTTP 502" }, "unread: fail closed");
+  const short = retriedRun({ id: 7, run_attempt: 2 }, () => ({ json: { jobs: pausedList(), total_count: 26 } }));
+  assert.deepEqual([short.retried, short.error], [true, "incomplete jobs list"], "a list the API says is longer is unread");
+  for (const n of [undefined, null, 0, "2", 1.5]) assert.equal(ask(n, { 1: pausedList() }).retried, true, `run_attempt ${n}`);
+});
+
+test("#15704 landCiEvidence: a paused attempt's red CI neither hides the resumed run nor counts as an older run's red", () => {
+  const f = fakes(), own = f.runs[0];
+  own.run_attempt = 2;
+  const job = (id, n) => ({ id, run_id: own.id, run_attempt: n, head_sha: HEAD, check_run_url: `https://api.github.com/repos/o/r/check-runs/${id}` });
+  // The paused attempt 1 owns check-run 2 (its red `CI`); attempt 2 is running as check-run 3.
+  const one = (rows) => rows.map((j) => (j.name === "CI" ? { ...j, id: 2 } : j));
+  f.checks[1].conclusion = "failure";
+  f.checks.push(workflowCheck(own, { id: 3, status: "in_progress", conclusion: null }));
+  const read = (first) => landCiEvidence(f.pull, HEAD, attemptsOf(own.id, { 1: first, 2: [job(3, 2)] }, f.deps.request)).check.id;
+  assert.equal(read(one(pausedList())), 3, "the resumed attempt is pending: WAIT, not the pause's FAIL");
+  assert.equal(read([...one(pausedList()), RED_LINT]), 2, "a real failure beside the pause stands in");
+  assert.equal(read({ error: "HTTP 502" }), 2, "unread jobs: the red stands");
+  const gate = (first) => evaluate({ pr: 7, ...f.deps, request: attemptsOf(own.id, { 1: first, 2: [job(3, 2)] }, f.deps.request) }).rows.ci;
+  assert.equal(gate(one(pausedList())).pending, true);
+  assert.deepEqual([gate([RED_LINT]).ok, gate([RED_LINT]).pending], [false, undefined]);
+
+  // An older run that was paused and never resumed, under a newer green one on the same sha.
+  const g = fakes(), older = g.runs[0];
+  g.checks[1].conclusion = "failure";
+  const newer = workflowRun(g.pull, { id: 501, check_suite_id: 51 });
+  g.runs.push(newer);
+  g.checks.push(workflowCheck(newer, { id: 3 }));
+  const over = (rows) => landCiEvidence(g.pull, HEAD, attemptsOf(older.id, { 1: rows }, g.deps.request)).check.id;
+  assert.equal(over(one(pausedList())), 3, "the newer green stands");
+  assert.equal(over([...one(pausedList()), RED_LINT]), 2, "an older real red still wins");
+  assert.equal(over({ error: "HTTP 502" }), 2);
+});
+
+test("#15704 draftProofVerdict: a draft run ci-freeze paused, then resumed green, proves the car; a retry does not", () => {
+  const f = draftProofFixture();
+  f.draft.run_attempt = 2;
+  const ask = (rows) => f.verdict({ request: attemptsOf(400, { 1: rows }, f.request) });
+  const v = ask(pausedList("CI (draft fast tier)"));
+  assert.equal(v.ok, true, v.evidence);
+  assert.equal(v.evidence, "draft run 400 green on attempt 2 (attempt 1 only paused by ci-freeze), same head aaaaaaaa and base bbbbbbbb (D-078)");
+  assert.equal(ask([...pausedList("CI (draft fast tier)"), RED_LINT]).evidence.split(" — ")[0], "draft run 400 passed only on attempt 2: a pass that needed a retry is a red");
+  assert.equal(ask({ error: "HTTP 502" }).evidence.split(" — ")[0], "draft run 400 passed only on attempt 2 (an earlier attempt's jobs are unreadable: HTTP 502): a pass that needed a retry is a red");
+  f.bases[600] = DP_MOVED;
+  assert.equal(ask(pausedList("CI (draft fast tier)")).ok, false, "a moved base still refuses");
+});
+
+test("#15704 creditableCi: a prior head whose CI was only paused first can be credited; a retried one cannot", () => {
+  const f = fakes(), own = f.runs[0];
+  own.run_attempt = 2;
+  const job = { id: 2, run_id: own.id, run_attempt: 2, head_sha: HEAD, check_run_url: "https://api.github.com/repos/o/r/check-runs/2" };
+  const ask = (rows) => creditableCi(f.pull, HEAD, attemptsOf(own.id, { 1: rows, 2: [job] }, f.deps.request)).verdict;
+  assert.equal(ask(pausedList()).ok, true);
+  assert.deepEqual([ask([...pausedList(), RED_LINT]).ok, ask([...pausedList(), RED_LINT]).pending], [false, undefined], "a red hop ends the walk");
+  assert.deepEqual(ask([{ id: 1, name: "CI", conclusion: "cancelled", steps: [] }]), { ok: false, evidence: "CI green only on attempt 2" }, "a re-run over a cancel is still no credit (D-045)");
 });
 
 // ---- retro #15683 Q11: a re-run's copied job keeps the record of the job it copies ---------------------------

@@ -65,7 +65,8 @@
  *              `run_attempt` > 1 counts as failed when an earlier attempt had a red job
  *              (failure / timed_out / startup_failure): merge-gate's ci row refuses that
  *              green (a pass that needed a retry is a red). A re-run after a cancel-only
- *              attempt stays green; an unreadable attempt keeps `no` and names the error.
+ *              attempt stays green, and so does one after a ci-freeze pause (#15704); an unreadable
+ *              attempt keeps `no` and names the error.
  *   retest-refused  the newest `gate` status on the branch head (land.yml, by the Actions bot) is a refusal whose
  *              `retest` row failed after the ci and gen rows passed, AND merge-gate's own window (newerTipPaths:
  *              first-parent tip commits the head lacks, newer than the CI run less its margin or past the run's
@@ -121,6 +122,7 @@ import { DEPLOY, REPO } from "./github-api.mjs";
 import { branchPrPath } from "./lib/gh-rows.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { workflowVerdict } from "./lib/green.mjs";
+import { pausedAttempt, retriedRun } from "./lib/land-ci-evidence.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { STARVE_TRAINS, TRAIN_PREFIX } from "./merge-train.mjs";
 import { trainBoardable } from "./lib/merge-status.mjs";
@@ -139,12 +141,15 @@ export const SYNC_VERDICTS = Object.freeze(["conflict", "union-conflict", "githu
  * a newest run that passed only on attempt > 1, which is red (AGENTS.md rule 9). `state` stays the raw class
  * (`success` for a retried pass too) because this module mirrors merge-gate's own retry rule on it. Defined here, not in
  * pr-board.mjs, since #7935 m6: pr-board imports needs-sync, and the reverse import closed a cycle.
+ * With `request`, a retried pass whose earlier attempts ci-freeze only paused is first-attempt green (retriedRun,
+ * #15704); unreadable jobs keep it retried.
  * @returns {{ state: "none"|"queued"|"in_progress"|"success"|"failure"|"cancelled", runId: number|null, green: boolean, retried: boolean }}
  */
-export function ciState(runs) {
+export function ciState(runs, request = null) {
   const list = (runs || []).filter((r) => r && (r.path ? r.path.endsWith("/ci.yml") : true));
   const v = workflowVerdict(list);
-  return { state: v.state, runId: v.run?.id ?? null, green: v.verdict === "green", retried: v.state === "success" && v.verdict === "red" };
+  const retried = v.state === "success" && v.verdict === "red" && !(request && !retriedRun(v.run, request).retried);
+  return { state: v.state, runId: v.run?.id ?? null, green: v.state === "success" && !retried, retried };
 }
 
 /**
@@ -333,17 +338,18 @@ export function gateMergeRefusal(statuses) {
 /** Job conclusions that make an earlier attempt red (as merge-gate's ci row reads them; a cancelled job is not one). */
 const RED_JOB = RED;
 
-/** Jobs of one run (or one of its attempts) whose conclusion is in `bad`, paged through `request`.
+/** Jobs of one run (or one of its attempts) whose conclusion is in `bad`, paged through `request`. An attempt that
+ *  ci-freeze only paused (pausedAttempt, #15704) has none: its red aggregator tested nothing.
  *  @returns {{ failed?: number, error?: string }} */
 export function failedJobCount(request, runId, { attempt = null, bad = new Set(["failure"]) } = {}) {
-  let failed = 0;
+  const jobs = [];
   const base = attempt ? `actions/runs/${runId}/attempts/${attempt}/jobs` : `actions/runs/${runId}/jobs`;
   for (let page = 1; page <= 20; page++) {
     const r = request(`${base}?per_page=100&page=${page}`);
     if (r?.error) return { error: r.error };
     const batch = r?.json?.jobs || [];
-    failed += batch.filter((j) => bad.has(j?.conclusion)).length;
-    if (batch.length < 100) return { failed };
+    jobs.push(...batch);
+    if (batch.length < 100) return { failed: pausedAttempt(jobs) ? 0 : jobs.filter((j) => bad.has(j?.conclusion)).length };
   }
   return { error: "more than 20 pages of jobs" };
 }

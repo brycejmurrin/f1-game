@@ -105,9 +105,10 @@ import { exitIfHelp, prArg } from "../lib/cli-args.mjs";
 import { AGENT_APP_SLUG, BUS_ISSUE, OWNER, byAgent, byCodex, codexOrchestratorLive, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
-import { ciEvidenceKey, draftRunEvidence, infraTimeout, isRedJob, landCiEvidence, redLabel } from "./lib/land-ci-evidence.mjs";
+import { CI_PAUSE, ciEvidenceKey, draftRunEvidence, failedSteps, infraTimeout, isRedJob, landCiEvidence, OK_JOB, pausedAttempt, redLabel, retriedRun } from "./lib/land-ci-evidence.mjs";
 import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD, treeDiffPaths } from "./merge-train.mjs";
 
+export { CI_PAUSE };
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 /** The deploy branch's required CI check (ci.yml `ci-verdict`, Bryce 2026-10-15). */
 export const REQUIRED_CHECK = "CI";
@@ -851,7 +852,8 @@ export function trainDeferral(run, request) {
 }
 
 /** D-078: does the draft run behind a draft-proof ready `run` really prove `sha`? The newest PR-scoped ci.yml run on
- *  `sha` older than `run` must carry a green `CI (draft fast tier)` on attempt 1, and its guards record must name the
+ *  `sha` older than `run` must carry a green `CI (draft fast tier)` on attempt 1 (or after ci-freeze pauses only,
+ *  retriedRun), and its guards record must name the
  *  same base as the ready run's (the 15-F5 guard). → row (ok or a refusal that asks for a fresh push) | { error }. */
 export function draftProofVerdict({ pull, sha, run, request, record = ciRecord }) {
   const ev = draftRunEvidence(pull, sha, run?.id, request);
@@ -859,24 +861,12 @@ export function draftProofVerdict({ pull, sha, run, request, record = ciRecord }
   const redo = "push a fresh commit: its ready run runs the full ready tier";
   if (!ev.run) return row(false, `${REQUIRED_CHECK} run ${run?.id} claims a draft proof, but no draft run on ${sha.slice(0, 8)} precedes it — ${redo}`);
   if (ev.check?.conclusion !== "success") return row(false, `${REQUIRED_CHECK} run ${run.id} claims a draft proof, but draft run ${ev.run.id} on ${sha.slice(0, 8)} is ${ev.check ? ev.check.conclusion || ev.check.status || "pending" : "not a green draft fast tier"} — ${redo}`);
-  if (ev.run.run_attempt !== 1) return row(false, `draft run ${ev.run.id} passed only on attempt ${ev.run.run_attempt}: a pass that needed a retry is a red — ${redo}`);
+  const again = retriedRun(ev.run, request);
+  if (again.retried) return row(false, `draft run ${ev.run.id} passed only on attempt ${ev.run.run_attempt}${again.error ? ` (an earlier attempt's jobs are unreadable: ${again.error})` : ""}: a pass that needed a retry is a red — ${redo}`);
   const drafted = record(ev.run, request).base, ready = record(run, request).base;
   if (!drafted || drafted !== ready) return row(false, `draft run ${ev.run.id} tested base ${drafted.slice(0, 8) || "unknown"}, ready run ${run.id} base ${ready.slice(0, 8) || "unknown"}: the base moved — ${redo}`);
-  return row(true, `draft run ${ev.run.id} green on attempt 1, same head ${sha.slice(0, 8)} and base ${ready.slice(0, 8)} (D-078)`);
+  return row(true, `draft run ${ev.run.id} green on attempt ${ev.run.run_attempt}${again.paused.length ? ` (attempt ${again.paused.join(", ")} only paused by ${CI_PAUSE.freezeJob})` : ""}, same head ${sha.slice(0, 8)} and base ${ready.slice(0, 8)} (D-078)`);
 }
-
-/**
- * #15689: a run that starts while ci-freeze pauses CI (`dispatch:ci-pause`, or a draft under a red tip) skips every
- * heavy job, and its aggregator fails at `refusalStep` so the skips never read green; ci-resume.yml re-runs it when the
- * brake lifts. That attempt tested nothing, so it is no retry (rule 9 is about a test that failed). The names are
- * ci-freeze.mjs FREEZE_JOB / PAUSED_STEP and ci.yml's ci-verdict step, copied (an import would put ci-freeze.mjs in
- * the gate's protected closure); tests/unit/merge-gate.test.mjs pins all three.
- */
-export const CI_PAUSE = Object.freeze({ freezeJob: "ci-freeze", pausedStep: "Paused: CI held (resumes automatically)", refusalStep: "Not paused by ci-freeze" });
-
-const failedSteps = (j) => (Array.isArray(j?.steps) ? j.steps : []).filter((s) => s?.conclusion === "failure").map((s) => String(s?.name || ""));
-/** A job that ran to a verdict of its own: neither red nor cancelled (a job with no conclusion yet counts as not ok). */
-const OK_JOB = new Set(["success", "skipped", "neutral"]);
 
 /**
  * One attempt's jobs (the jobs API rows: name, conclusion, steps[]) → { red: the jobs that failed on their own,
@@ -887,27 +877,21 @@ const OK_JOB = new Set(["success", "skipped", "neutral"]);
  *    attempt holds a job it restates (`of`) that did not pass: failed, cancelled or stopped, OR an infraTimeout job
  *    (#13780: a set-up kill in `ci-freeze` skips every job downstream, so `Structural guards` fails over skipped
  *    halves). With neither the aggregator failed for a reason of its own and stays red.
- * A red job is paused (#15689), and counted in `paused` (the key is present only then), only when ALL of: it is the
- * ci-verdict aggregator, it concluded `failure`, it reports failed steps and each is CI_PAUSE.refusalStep, the
- * attempt's `ci-freeze` job succeeded with CI_PAUSE.pausedStep a success, and every other job of the attempt is
- * success, skipped or neutral. Anything else beside it (a failed, cancelled or unfinished job, a second failed step,
- * no freeze mark) leaves the aggregator a red of its own.
+ * An attempt that ci-freeze only paused (#15689; land-ci-evidence pausedAttempt, the shared predicate) has no red:
+ * its aggregator is counted in `paused` (the key is present only then).
  * `timed_out`, `startup_failure` and a cancel at its timeout are never derived. Rule 9 is unchanged: any other red job
  * refuses. `timeouts`: the ci.yml timeout table (land-ci-evidence ciJobTimeouts; default the checkout's ci.yml). Pure
  * given `timeouts`.
  */
 export function rootFailures(jobs, timeouts) {
+  if (pausedAttempt(jobs)) return { red: [], derived: 0, paused: 1 };
   const rows = (jobs || []).map((j) => ({ j, name: String(j?.name || "").replace(/^ci \/ /, "") }));
   const spec = (name) => Object.values(DERIVED_CI_JOBS.jobs).find((d) => d.names.includes(name));
   const red = [];
-  let derived = 0, paused = 0;
-  const frozen = rows.some((o) => o.name === CI_PAUSE.freezeJob && o.j?.conclusion === "success"
-    && (Array.isArray(o.j.steps) ? o.j.steps : []).some((s) => s?.name === CI_PAUSE.pausedStep && s?.conclusion === "success"));
+  let derived = 0;
   for (const { j, name } of rows) {
     if (!isRedJob(j, timeouts)) continue;
     const steps = failedSteps(j);
-    if (frozen && j.conclusion === "failure" && DERIVED_CI_JOBS.jobs["ci-verdict"].names.includes(name) && steps.length > 0
-      && steps.every((s) => s === CI_PAUSE.refusalStep) && rows.every((o) => o.j === j || OK_JOB.has(o.j?.conclusion))) { paused++; continue; }
     const d = j.conclusion === "failure" ? spec(name) : undefined;
     const stopped = j.conclusion === "failure" && !d && steps.length > 0 && steps.every((s) => s.startsWith(DERIVED_CI_JOBS.earlyExitStep));
     const restates = !!d && steps.every((s) => s === d.step)
@@ -915,7 +899,7 @@ export function rootFailures(jobs, timeouts) {
     if (stopped || restates) derived++;
     else red.push({ name: j.name, conclusion: redLabel(j, timeouts) });
   }
-  return { red, derived, ...(paused ? { paused } : {}) };
+  return { red, derived };
 }
 
 /**
@@ -1548,17 +1532,20 @@ export function trainGate({ pr, pull, head, base, request, root = ROOT, owner = 
   });
 }
 
+/** One prior head's CI for the credit walk: the head's own rules (scopedCi), then a first attempt only, or one after
+ *  ci-freeze pauses (retriedRun). → { verdict, run, proof } | { error }. */
+export function creditableCi(pull, sha, request) {
+  const ci = scopedCi(pull, sha, request);
+  if (ci.verdict?.ok && retriedRun(ci.run, request).retried) return { verdict: row(false, `${REQUIRED_CHECK} green only on attempt ${ci.run.run_attempt}`) };
+  return ci;
+}
+
 /** The ci row's credit with real GitHub and git (D-045): fetch the base and the head's objects, then creditPriorCi
- *  reading each prior head's ci.yml CI through the same ciVerdict and ciRetryVerdict as the head's own. */
+ *  reading each prior head's ci.yml CI through creditableCi. */
 export function ciCredit({ pr, pull, head, base, request, root = ROOT }) {
   const fetched = fetchForGate({ pr, head, headRef: pull.head?.ref || "", cwd: root, base });
   if (fetched.error) return { error: `ci credit: ${fetched.error}` };
-  const ciOf = (sha) => {
-    const ci = scopedCi(pull, sha, request);
-    if (ci.verdict?.ok && ci.run.run_attempt > 1) return { verdict: row(false, `${REQUIRED_CHECK} green only on attempt ${ci.run.run_attempt}`) };
-    return ci;
-  };
-  return creditPriorCi({ cwd: root, head, base, ciOf });
+  return creditPriorCi({ cwd: root, head, base, ciOf: (sha) => creditableCi(pull, sha, request) });
 }
 
 /** --quick (#12295, retro R14): the trusted rows from GitHub reads only. No git anywhere: no tip-gate worktree (the
@@ -1635,7 +1622,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     if (c.credit) {
       credited = c.credit;
       const n = c.credit.hops.length;
-      rows.ci = { ...row(true, `credited H0 ${c.credit.sha} across clean tip-sync${n > 1 ? ` (a chain of ${n})` : ""}: ${c.credit.evidence}, first attempt, on ${c.credit.sha.slice(0, 8)}; the head's own: ${rows.ci.evidence}; the retest row runs against the credited head`), credited: c.credit.sha };
+      rows.ci = { ...row(true, `credited H0 ${c.credit.sha} across clean tip-sync${n > 1 ? ` (a chain of ${n})` : ""}: ${c.credit.evidence}, ${c.credit.run?.run_attempt > 1 ? `attempt ${c.credit.run.run_attempt}, earlier ones only paused by ${CI_PAUSE.freezeJob}` : "first attempt"}, on ${c.credit.sha.slice(0, 8)}; the head's own: ${rows.ci.evidence}; the retest row runs against the credited head`), credited: c.credit.sha };
     } else rows.ci = { ...rows.ci, evidence: `${rows.ci.evidence} (no CI credit: ${c.none})` };
   }
   // D-061: legs deferred to the train prove nothing for a PR landing alone. A car (forTrainCar) and a train pass on.

@@ -14,7 +14,8 @@
  * A sha is green when EVERY gate workflow that ran on it is green: a red ci.yml is not cured by a green pages.yml.
  *
  * Callers: tools/ci/base-green.sh (CLI below), tools/ci/reuse-draft-fast.sh (CLI with --exclude/--event),
- * tools/ci/reuse-draft-selected.mjs (passedFirstAttempt), tools/ci/pr-board.mjs ciState. merge-gate.mjs's ci row
+ * tools/ci/reuse-draft-selected.mjs (passedFirstAttempt), tools/ci/pr-board.mjs ciState (which also accepts a pass
+ * whose earlier attempts ci-freeze only paused: land-ci-evidence.mjs retriedRun, #15704). merge-gate.mjs's ci row
  * (PROTECTED) and needs-sync.mjs, which mirrors that row, keep their own retry rule.
  *
  * CLI (stdin = the runs API JSON, `{workflow_runs:[…]}` or `[…]`; always exits 0 so a shell caller fails safe):
