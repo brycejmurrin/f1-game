@@ -1,6 +1,6 @@
 /* Apex 26 — BenchSummary: the pure arithmetic BENCHMARK (js/perf/bench-run.js) reads its results file by.
 
-   Frames past the 30 / 20 fps budgets (overs), the GPU counters an edit left behind (growth), the per-path medians of
+   Dropped frames (missed, pacing), frames that took two / three refreshes (overs), the GPU counters an edit left behind (growth), the per-path medians of
    GPU TEST legs (summarize), the race / lap / garage / livery legs as flat rows (scenes) and the GRAPHICS CHECK
    verdict (graphicsAdvice). No DOM, no storage, no clock: legs in, numbers and words out. Medians are PerfSpans'
    (js/perf/spans.js), read at call time. Carved out of bench-run.js (#9276). */
@@ -10,9 +10,20 @@ const BenchSummary = (function () {
   function r2(n) { return PerfSpans.r2(n); }
   // The mean-of-middle-pair median, so saved even-length baselines do not shift (#9200).
   const mid = (a) => r2(PerfSpans.medianMean(a));
-  // Strict milliseconds, before rounding. Historical captures used a 33.4 ms threshold.
-  function overs(d, threshold = 33) {
-    const n33 = d.filter((x) => x > threshold).length, n50 = d.filter((x) => x > 50).length;
+  // One 60 Hz refresh, ms. missed(d): the refreshes an interval skipped, 0 for a frame that made the next one. Counted
+  // in whole refreshes, never "> 33": Safari's clock steps in whole ms, so a 33.3 ms frame reads 33 two times in three.
+  const REFRESH_MS = 1000 / 60;
+  function missed(d) { return Math.max(0, Math.round(d / REFRESH_MS) - 1); }
+  // The headline of a measured window: refreshes missed, per minute, and the time they cost (hitch ms per second).
+  function pacing(d) {
+    let n = 0, ms = 0;
+    for (const x of d) { n += missed(x); ms += x; }
+    return { missed: n, missedPerMin: ms > 0 ? r2(60000 * n / ms) : null, hitchMsPerS: ms > 0 ? r2(1000 * n * REFRESH_MS / ms) : null };
+  }
+  // Frames that missed at least one refresh (n33) and at least two (n50).
+  const OVER_MS = 1.5 * REFRESH_MS;
+  function overs(d) {
+    const n33 = d.filter((x) => missed(x) >= 1).length, n50 = d.filter((x) => missed(x) >= 2).length;
     return { n33, n50, over33: d.length ? r2(100 * n33 / d.length) : null };
   }
   // b - a for every number both samples hold: what the edits left behind on the GPU. Pure.
@@ -36,8 +47,8 @@ const BenchSummary = (function () {
       const o = out[k] || (out[k] = { legs: 0, phases: {}, fill: [], mirrorMs: [], coldMs: [], warmMs: [], links: 0, pipes: 0, gpuTimer: false });
       o.legs++;
       for (const ph of leg.gpuTest.phases || []) {
-        const p = o.phases[ph.id] || (o.phases[ph.id] = { p50: [], p95: [], fps: [] });
-        p.p50.push(ph.p50); p.p95.push(ph.p95); p.fps.push(ph.fps);
+        const p = o.phases[ph.id] || (o.phases[ph.id] = { p50: [], p95: [], fps: [], missed: [], hitch: [] });
+        p.p50.push(ph.p50); p.p95.push(ph.p95); p.fps.push(ph.fps); p.missed.push(ph.missedPerMin); p.hitch.push(ph.hitchMsPerS);
         o.links += ph.links || 0; o.pipes += ph.pipes || 0;
       }
       o.fill.push(leg.gpuTest.fill ? leg.gpuTest.fill.msPerFullFrame : null);
@@ -48,7 +59,8 @@ const BenchSummary = (function () {
       o.gpuTimer = o.gpuTimer || !!(leg.gpuTest.gpuTimer && leg.gpuTest.gpuTimer.supported);
     }
     for (const o of Object.values(out)) {
-      for (const id of Object.keys(o.phases)) { const p = o.phases[id]; o.phases[id] = { p50: mid(p.p50), p95: mid(p.p95), fps: mid(p.fps), n: p.p50.length }; }
+      for (const id of Object.keys(o.phases)) { const p = o.phases[id]; o.phases[id] = Object.assign({ p50: mid(p.p50), p95: mid(p.p95), fps: mid(p.fps), n: p.p50.length },
+        p.missed.some(Number.isFinite) ? { missedPerMin: mid(p.missed), hitchMsPerS: mid(p.hitch) } : null); }   // a run saved before #15642 has neither
       o.fill = mid(o.fill); o.mirrorMs = mid(o.mirrorMs); o.coldMs = mid(o.coldMs); o.warmMs = mid(o.warmMs);
     }
     return out;
@@ -65,7 +77,7 @@ const BenchSummary = (function () {
       const many = leg.kind === "garage" || leg.kind === "livery";
       for (const st of leg.steps || []) {
         rows.push({ label: many ? leg.label + " · " + st.id : leg.label, state: "done",
-          p50: st.p50, p95: st.p95, p99: st.p99, fps: st.fps, n33: st.n33, n50: st.n50, links: st.links, pipes: st.pipes, coldMs,
+          p50: st.p50, p95: st.p95, p99: st.p99, fps: st.fps, missedPerMin: st.missedPerMin, hitchMsPerS: st.hitchMsPerS, n33: st.n33, n50: st.n50, links: st.links, pipes: st.pipes, coldMs,
           time: st.lapS != null ? st.lapS + " s" : st.editMs != null ? st.editMs + " ms" : null });
       }
       if (leg.kind === "livery" && leg.mem) {
@@ -114,7 +126,7 @@ const BenchSummary = (function () {
     return setting + ". The 95th-percentile interval between rendered frames improved by " + r2(rows[0]) + " ms in dry daylight and " + r2(rows[1]) + " ms on a wet night.";
   }
 
-  return { overs, growth, summarize, scenes, graphicsAdvice };
+  return { OVER_MS, missed, pacing, overs, growth, summarize, scenes, graphicsAdvice };
 })();
 
 Object.freeze(BenchSummary);
