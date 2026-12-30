@@ -233,7 +233,7 @@ function bootRealInput() {
   const clock = { t: 0 };
   const count = { reads: 0 };
   const data = {};
-  const live = { pads: [] };
+  const live = { pads: [], mounted: [] };
   const el = () => {
     const cls = new Set();
     const n = {
@@ -257,7 +257,7 @@ function bootRealInput() {
     document: {
       addEventListener: on, removeEventListener() {}, getElementById: el, querySelector: el, querySelectorAll: () => [],
       createElement: el, hidden: false, visibilityState: "visible", activeElement: null, dispatchEvent: () => true,
-      documentElement: { dataset: {} }, body: { classList: el().classList, appendChild(c) { return c; } },
+      documentElement: { dataset: {} }, body: { classList: el().classList, appendChild(c) { live.mounted.push(c); return c; } },
     },
     UiLayers: { navOpen: () => false, anyOpen: () => false, top: () => null },
     GameStore: { store: { getStored: (k) => data[k], get: (k, d) => (k in data ? data[k] : d), set: (k, v) => { data[k] = v; } } },
@@ -326,4 +326,81 @@ test("#15258: a pad the slow poll finds without a connect event switches the cue
   live.pads = [pad];
   frames(70);   // one slow probe (~1 s)
   assert.equal(V.enabled(), false);
+});
+
+// #15393: the cues only work if the game calls them. Each test below goes through the caller, not the module.
+const edgeOf = (root, name) => [...root.children].find((c) => String(c.className).includes("vsc-" + name));
+
+test("#15393: Input.rumble on the kerb channel lights the kerb edge", () => {
+  const { Input, V, live } = bootRealInput();
+  assert.equal(V.enabled(), true);
+  assert.equal(live.mounted.length, 0, "no overlay yet");
+  Input.rumble(0.5, 90, "kerb");
+  const root = live.mounted.find((n) => n.id === "visual-shift-cues");
+  assert.ok(root, "the rumble mounted the overlay");
+  assert.equal(edgeOf(root, "bottom").dataset.cue, "kerb");
+});
+
+/** A real race with the cues on; `edge(n)` reads an edge's cue, clear() drops whatever the grid left lit. */
+async function raceWithCues(storage) {
+  const g = await createGame({ storage: { trackId: "monza", visualShiftCues: true, ...storage } });
+  assert.ok(await g.race("monza", "day", "dry", { laps: 2 }), "race starts");
+  g.apex.go();
+  g.step(5);
+  const V = g.sandbox.VisualShiftCues;
+  V.clear();
+  const edge = (name) => {
+    const root = g.sandbox.document.getElementById("visual-shift-cues");
+    return root.children[["left", "right", "top", "bottom"].indexOf(name)].dataset.cue;   // mount order: the VM's classList rewrites className
+  };
+  return { g, V, edge };
+}
+
+test("#15393: a hud.js tick near the rev limit lights the shift edge", async () => {
+  const { g, V, edge } = await raceWithCues();
+  try {
+    V.upshift(); V.clear();   // mounts the overlay so the control below can read it
+    g.G.player.rpm = 6000;
+    g.G.refreshHud(true);
+    assert.equal(edge("top"), undefined, "control: low revs light nothing");
+    g.G.player.rpm = g.sandbox.PhysicsConsts.MAX_RPM;
+    g.G.refreshHud(true);
+    assert.equal(edge("top"), "shift");
+  } finally {
+    g.close();
+  }
+});
+
+test("#15393: a manual upshift lights the upshift edge", async () => {
+  const { g, V, edge } = await raceWithCues({ manual: true });
+  try {
+    V.upshift(); V.clear();
+    const car = g.G.player;
+    car.gear = 2; car.shiftT = 0; car.speed = 30;
+    g.step(1);
+    assert.equal(edge("left"), undefined, "control: no paddle, no flash");
+    g.sandbox.dispatchEvent({ type: "keydown", code: "KeyE", key: "e", preventDefault() {} });
+    car.gear = 2; car.shiftT = 0;
+    g.step(1);
+    assert.equal(car.gear, 3, "the paddle shifted up");
+    assert.equal(edge("left"), "upshift");
+    assert.equal(edge("right"), "upshift");
+  } finally {
+    g.close();
+  }
+});
+
+test("#15393: an automatic upshift lights the upshift edge", async () => {
+  const { g, V, edge } = await raceWithCues({ manual: false });
+  try {
+    V.upshift(); V.clear();
+    const car = g.G.player;
+    car.gear = 1; car.speed = 60;
+    g.step(1);
+    assert.ok(car.gear > 1, "the automatic box shifted up");
+    assert.equal(edge("left"), "upshift");
+    assert.equal(edge("right"), "upshift");
+  } finally {
+    g.close();
+  }
 });

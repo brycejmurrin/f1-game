@@ -4,10 +4,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "path";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
+
+const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-tyres.js"), "utf8");
 
@@ -219,4 +222,22 @@ test("paint: an unchanged tick does no DOM write", () => {
   writes.length = 0;
   H.paint(el, info, { code: "M", lapsLeft: NaN, spent: 0.2, plan: "BOX NOW" });
   assert.deepEqual(writes, [], "a NaN laps value keys stably, not as a change every tick");
+});
+
+// #15393: paint() and label() are tested above; this proves hud.js calls them.
+test("#15393: a hud.js tick with a cold tyre marks and speaks it on #hud-tyre", async () => {
+  const g = await createGame({ storage: { trackId: "monza", tyreWear: "real" } });
+  try {
+    assert.ok(await g.race("monza", "day", "dry", { laps: 5 }), "race starts");
+    g.apex.go();
+    g.step(5);
+    assert.equal(g.G.tyres.on(), true, "tyre wear is on");
+    const el = g.sandbox.document.getElementById("hud-tyre");
+    g.G.player.tyreTs = 20;
+    g.G.refreshHud(true);
+    assert.equal(el.dataset.temp, "cold");
+    assert.match(el.getAttribute("aria-label"), /tyres, cold/);
+  } finally {
+    g.close();
+  }
 });
