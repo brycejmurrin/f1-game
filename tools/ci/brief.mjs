@@ -384,7 +384,7 @@ export function roomK(s, ctx = contextCaps(), read) {
 export function roomLine(r) {
   if (!r) return null;
   const sk = r.skills.length ? ` + skills ${r.skillsK}k (${r.skills.map((x) => x.name).join(", ")})` : "";
-  return `ROOM: ~${r.roomK}k of work before STOP AT (${r.stopAt} ≈ ${r.budgetK}k less the launch ~${r.launchK}k = first turn ${r.firstK}k${sk})${r.rows != null ? `, ~${r.rows} Plan rows at ${r.rowK}k` : ""}; read a red with ci-watch.mjs --failures-only --tests, never sed/grep re-reads of a log or a big file`;
+  return `ROOM: ~${r.roomK}k of work before STOP AT (${r.stopAt} ≈ ${r.budgetK}k less the launch ~${r.launchK}k = first turn ${r.firstK}k${sk})${r.rows != null ? `, ~${r.rows} Plan rows at ${r.rowK}k` : ""}; read a red with ci-watch.mjs --once --failures-only --tests, never sed/grep re-reads of a log or a big file`;
 }
 /** #13441 B2: a spec's rows: its `rows: []`, else the distinct `(X1)` tags of its `task` (`(B1)`, `(E10)`, `(m2)`). Pure. */
 export const ROW_TAG_RE = /\(([A-Za-z]{1,2}\d{1,2}[a-z]?)\)/g;

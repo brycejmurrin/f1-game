@@ -514,7 +514,6 @@ test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", ()
     "node tools/ci/ci-watch.mjs --sha abc --once",
     "gh api repos/a/b/pulls/1",
     "gh run view 1",
-    "node tools/ci/wait-for.mjs",
     "if true; then sleep 5; fi",
     // #9190 F10a: a `for` over a literal word list is a finite read, not a poll.
     "for i in 1 2; do gh api repos/a/b/actions/runs/1; done",
@@ -532,6 +531,46 @@ test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", ()
   assert.ok(poll.indexOf("tooling-fast.mjs --changed") < poll.indexOf("wait-for.mjs"), poll);
   // #13190: sleep-then-read gets the own-task refusal instead (bash-guard-retro.test.mjs)
   assert.equal(String(run("sleep 20").stderr).includes("node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9"), true);
+});
+
+test("6c. rule_blocking_ci_wait: top-level ci-watch long polls and foreground wait-for outside the floor one-liner are refused", () => {
+  const POLL = /poll loop — subscribe_pr_activity for CI \(Cursor: subscribe_github_ci\)/;
+  for (const cmd of [
+    "node tools/ci/ci-watch.mjs",
+    "node tools/ci/ci-watch.mjs --pr 1",
+    "node tools/ci/ci-watch.mjs --sha abcdef0",
+    "node tools/ci/ci-watch.mjs --pr 1 --timeout 30",
+    "node tools/ci/ci-watch.mjs --timeout 90",
+    "node tools/ci/ci-watch.mjs --once --timeout 90",
+    "node tools/ci/ci-watch.mjs --wait --pr 1 --once",
+    "node tools/ci/ci-watch.mjs --wait",
+    "env FOO=1 node tools/ci/ci-watch.mjs --pr 2",
+    "ls; node tools/ci/ci-watch.mjs --pr 1",
+    "node tools/ci/wait-for.mjs --log-matches artifacts/logs/x.log '^= ' --timeout 10",
+    "node tools/ci/wait-for.mjs --merged deadbeef --timeout 240",
+    "node tools/ci/wait-for.mjs --any --log-matches a.log '^= ' --log-matches b.log '^= ' --timeout 45",
+  ]) refused(cmd, POLL);
+  for (const cmd of [
+    "node tools/ci/ci-watch.mjs --sha abc --once",
+    "node tools/ci/ci-watch.mjs --pr 1 --once",
+    "FOO=1 node tools/ci/ci-watch.mjs --once",
+    "gh api repos/a/b/pulls/1 && node tools/ci/ci-watch.mjs --pr 1 --once",
+    "node tools/ci/ci-watch.mjs --once --timeout 30",
+    "node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await",
+    "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '",
+    "node tools/ci/wait-for.mjs --log-matches artifacts/logs/floor-x.log '^= (tooling-fast|bg)' --timeout 9",
+    "node tools/ci/wait-for.mjs --log-matches artifacts/logs/x.log '^= ' --timeout 9",
+    "node tools/ci/wait-for.mjs",
+    "node tools/ci/wait-for.mjs --file-nonempty package.json --timeout 9",
+    "node tools/ci/wait-for.mjs --load-below 2.8 --timeout 9",
+    "node tools/ci/wait-for.mjs --pid-gone 1 --timeout 5",
+    "node tools/ci/ci-watch.mjs --pr 1 --once --failures-only --tests",
+    "node tools/ci/ci-watch.mjs --pr 42 --expected-head abcdef0123456789abcdef0123456789abcdef01 --timeout 30 > artifacts/logs/ci-watch-pr42-abc.log 2>&1",
+    "node tools/ci/ci-watch.mjs --jobs",
+    "node tools/ci/ci-watch.mjs --pr 1 --jobs",
+    "node tools/ci/ci-watch.mjs --help",
+    "node tools/ci/wait-for.mjs --help",
+  ]) allowed(cmd);
 });
 
 test("6b. bare gh run watch and gh run view --watch are polls; one-shot gh api GETs stay", () => {

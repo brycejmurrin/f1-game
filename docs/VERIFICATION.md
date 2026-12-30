@@ -288,7 +288,7 @@ draft runs the fast tier, §3); `= ci none` after a
 push means no open PR carries the sha. A deploy-branch push starts the Pages release
 train; there is no separate ship-push CI run. A green PR is not proof that Pages
 is live; verify live `version.json` and the apex SHA with `deploy-research`
-after Pages succeeds. For failure triage: `node tools/ci/ci-watch.mjs --sha <head>`
+after Pages succeeds. For failure triage: `node tools/ci/ci-watch.mjs --sha <head> --once`
 and agent `ci-red-triage`; never infer a verdict from a running job with zero
 failures or from a cancelled superseded run.
 
