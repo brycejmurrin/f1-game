@@ -11,7 +11,11 @@
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         cameraTower, sponsorHoarding,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
-        addBox, addCyl, forestEdge, plane } = api;
+        addBox, addCyl, forestEdge, plane, wall } = api;
+      // Wall and board colours (#15315): celeste, white and navy, in blocks of 24 m or more with bare steel between.
+      const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.44, 0.68, 0.86], [0.94, 0.93, 0.90], [0.10, 0.28, 0.52]] };
+      const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       const PLANE_D = [0.24, 0.42, 0.20];
       const EUC = [0.26, 0.40, 0.26];
@@ -155,9 +159,8 @@
       // Gap 14 clears grandstandEx crowd banks (coplanar face fights).
       for (const s of [0.978, 0.015])
         billboard(K(s), -1, 14, 9, 2.4, CELESTE, { style: "panel" });
-      sponsorHoarding(0.945, 0.055, -1, 3.6, {
-        h: 1.2, step: 14,
-        palette: [CELESTE, [0.94, 0.93, 0.90], [0.10, 0.28, 0.52]],
+      sponsorHoarding(0.945, 0.055, -1, 10.1, {
+        h: 1.2, step: 14, palette: BOARDS,
       });
 
       groundPatch(K(0.075), -1, 5, [28, 0.18, 38], GRAVEL,
@@ -202,7 +205,11 @@
         guardrail(s0, s1, -1, 7, [0.80, 0.81, 0.83]);
         guardrail(s0, s1,  1, 7, [0.80, 0.81, 0.83]);
       }
-      guardrail(0.94, 0.06, 1, 4.0, [0.85, 0.85, 0.88]);
+      wall(0.94, 0.06, 1, 4.0, 1.0, [0.80, 0.80, 0.82], 0.4, 0, WRAPS);   // pit wall
+      sponsorHoarding(0.30, 0.34, -1, 7, RAIL_ADS);
+      sponsorHoarding(0.42, 0.48, -1, 7, RAIL_ADS);
+      sponsorHoarding(0.784, 0.82, 1, 7, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.8875, 0.91, 1, 7, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
       // 10.3, not 9: no wall in front, so a car's side reached 10.1 m (the 9 m run-off + its
       // half-width) and drove 1.1 m into the fence. Run-off unchanged (#5998).
       fence(0.95, 0.06, -1, 10.3, 4, [0.74, 0.76, 0.80]);

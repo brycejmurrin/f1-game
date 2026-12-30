@@ -52,6 +52,9 @@
       //    Overcast English green: desaturated, cool, low contrast. Nothing
       //    here climbs above ~0.8 in any channel.
       const { K } = api;            // the contract's frac -> node index (normalised for negatives)
+      // Wall and board colours (#15315): British racing green, white and oxide red, in blocks of 24 m or more with bare steel between.
+      const BOARDS = [[0.08, 0.32, 0.20], [0.90, 0.89, 0.85], [0.62, 0.16, 0.14], [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       const LEAF      = [0.20, 0.33, 0.17];   // mature broadleaf, damp
       const LEAF_D    = [0.15, 0.26, 0.14];   // shaded side of the wood
@@ -211,7 +214,7 @@
       // Second S/F bank: gap 30 restores positive rake (was BACKWARDS at 21).
       grandstandEx(sl(0.040), -1, 32, 42, null, null,
         { roof: "cantilever", tiers: 1, endWalls: true });
-      sponsorHoarding(sl(0.995), sl(0.062), -1, 13);
+      sponsorHoarding(sl(0.995), sl(0.062), -1, 13, { step: 12, palette: BOARDS });
       fence(sl(0.990), sl(0.070), -1, 12, 3.0, FENCE_C);
       gantry(sl(0.002), 7.2, [0.80, 0.80, 0.78]);
       // --- public side DEPTH: concourse units, trade stands, then the car park
@@ -257,6 +260,7 @@
 
       // 5. s 0.0663 -1 12 — REDGATE (first-corner right off the straight)
       guardrail(0.055, 0.098, -1, 12, ARMCO);
+      sponsorHoarding(0.082, 0.098, -1, 12, RAIL_ADS);   // starts past the tyre wall
       tyreWall(0.060, 0.080, -1, 12.5, TW_R);
       spectatorHill(0.052, 0.105, -1, 22, { col: GRASS });
       marshalPost(K(0.0663), -1, 15);
@@ -346,7 +350,7 @@
       guardrail(0.120, 0.250, -1, 11, ARMCO);
       fence(0.130, 0.235, -1, 14, 3.2, FENCE_C);
       marshalPost(K(0.1698), -1, 14);
-      sponsorHoarding(0.150, 0.200, -1, 11, { style: "barrierTop" });
+      sponsorHoarding(0.150, 0.1645, -1, 11, RAIL_ADS);   // ends before the tight bend, where a 12 m board would stick out past the rail
       // --- the crowd's own depth: catering row, store block, car park, treeline.
       for (let i = 0; i < 5; i++)
         safeBox(K(0.142 + i * 0.015), -1, 44, [5.4, 3.3, 8], i % 2 ? TENT : CREAM);
@@ -406,8 +410,8 @@
       // 10. s 0.4552 +1 10 — STARKEY'S BRIDGE (the deck sits mid-descent, y ~ -18.7 m, per survey)
       guardrail(0.415, 0.495, 1, 11, ARMCO);
       guardrail(0.415, 0.495, -1, 11, ARMCO);
-      sponsorHoarding(0.440, 0.472, 1, 12);
-      sponsorHoarding(0.440, 0.472, -1, 12);
+      sponsorHoarding(0.440, 0.472, 1, 12, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.440, 0.472, -1, 12, { step: 12, palette: BOARDS });
       place(K(0.4552), 1, 15, [4.0, 6.0, 14], CONCRETE);
       place(K(0.4552), -1, 15, [4.0, 6.0, 14], CONCRETE);
       // THE DECK. Both abutments existed and nothing crossed between them —
@@ -503,6 +507,7 @@
       forestEdge(0.655, 0.715, -1, 34, { col: LEAF, spacing: 13 });
       tyreWall(0.674, 0.690, -1, 12.5, TW_Y);
       guardrail(0.650, 0.730, -1, 11, ARMCO);
+      sponsorHoarding(0.660, 0.725, -1, 11, RAIL_ADS);
       marshalPost(K(0.6803), -1, 14);
       // --- the coppice has BODY: a third rank, hazel scrub at its foot and a
       //     low ridge carrying the wood up the slope behind the corner.
@@ -516,8 +521,8 @@
       grandstandEx(0.756, -1, 24, 40, null, null,
         { roof: "cantilever", tiers: 1, endWalls: true });
       billboard(K(0.744), -1, 15, 8, 3.0, [0.72, 0.72, 0.70]);
-      sponsorHoarding(0.730, 0.752, -1, 12.5);
-      sponsorHoarding(0.766, 0.790, -1, 12.5);
+      sponsorHoarding(0.730, 0.752, -1, 12.5, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.766, 0.790, -1, 12.5, { step: 12, palette: BOARDS });
       fence(0.732, 0.790, -1, 13.5, 3.0, FENCE_C);
       marshalPost(K(0.7592), -1, 15);
       // --- tunnel mouth and its retaining walls, the concourse units behind
@@ -572,7 +577,7 @@
       // No grandstandEx here — at every gap the crowdBank buried into the
       // Goddards exit berm (ground-audit). Viewing is the spectatorHill below
       // plus the S/F stands; Hollywood is the required landmark this wave.
-      sponsorHoarding(0.930, 0.972, -1, 13);
+      sponsorHoarding(0.930, 0.972, -1, 13, { step: 12, palette: BOARDS });
       marshalPost(K(0.9437), 1, 14);
       building(K(0.962), 1, 24, 8, 5.0, 10, { wall: WALL_2 });
       guardrail(0.925, 0.985, -1, 11.5, ARMCO);
@@ -646,6 +651,7 @@
       // circuit, not a lane. The side −1 lap-wide rail was dropped: the
       // sectional −1 runs above already carry it, and the pair doubled up.
       guardrail(0.10, 0.93, 1, 14.5, ARMCO);
+      sponsorHoarding(sl(0.960), sl(0.040), 1, 14.5, RAIL_ADS);   // opposite the pits
 
       // Posts on the eighths, skipping the ones already placed above.
       for (let i = 0; i < 8; i++) {

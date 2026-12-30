@@ -529,7 +529,7 @@ function getCockpitDash() {
 // the wheel (CockpitOpts INTERIOR). TEAM: padding in the team's colours. CLASSIC:
 // a 1960s cockpit — a padded leather scuttle, a painted dash with round gauges,
 // a wraparound aeroscreen. The eye is CockpitOpts.layout(); everything here
-// sits >= 0.40 m ahead of it (the cockpit near plane is 0.30).
+// sits >= 0.40 m ahead of it.
 // A quad wound so it faces n (the _rigBox convention: (b-a)x(c-a) . n > 0).
 function _rigQuad(out, a, b, c, d, n, col) {
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];

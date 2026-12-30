@@ -4,7 +4,7 @@
  * mip chain, half-res SSAO + godray pairs, the full-res LDR FXAA input), the
  * pass order, target ping-pong, and the whole CPU side of present(opts) —
  * per-block gating, tune-knob defaults (TUNE_DEFS mirrors), the sun-UV /
- * _sunGate projection, and the godray nearest-12 lamp selection.
+ * _sunGate projection, and the godray nearest-lamp selection (6; raysHi 12).
  *
  * PASS ORDER (glx/post.js present() 1:1):
  *   0.  SSAO (half res)  -> separable blur H+V          (aoStr|contact gated)
@@ -288,14 +288,11 @@
     // constructor throw still releases a partially-created depth texture.
     const sceneDepthTex = ownTexture(new THREE.DepthTexture(1, 1));
     sceneDepthTex.name = "TLXSceneDepth";
-    // R3 (perf hunt 3): ctx.ssrTag false builds the scene target with ONE
-    // colour attachment. tlx.js passes false only while nothing can read the
-    // tag for the session (eligible phones at tier >= 3, where both SSR paths
-    // are shed and heat haze is mobileTier-gated off), so every scene
-    // fragment stops writing — and a tile GPU stops storing — an attachment
-    // the composite never fetches. The tag slot then binds its OWN 1x1 white
-    // ("sealed world", the tag's background value): three merges texture nodes
-    // that share a texture into one sampler (hunt-1 lesson 4).
+    // R3 (perf hunt 3): ctx.ssrTag false would build the scene target with ONE
+    // colour attachment; tlx.js never passes it (_wantTag() answers true). The
+    // tag slot then binds its OWN 1x1 white ("sealed world", the tag's background
+    // value): three merges texture nodes that share a texture into one sampler
+    // (hunt-1 lesson 4).
     // DESKTOP TIERS: the extras this chain BUILDS, decided once from GfxQuality (tsl-gi.js buildPlan; null = none,
     // which is every phone, HIGH and below, and fixed / orient-cover targets). hiLive() says which are LIVE a frame.
     const GIM = (window.TLXShaders && TLXShaders.gi) || null;
@@ -1280,7 +1277,7 @@
         if ((F.cloud || 0) > 0.001) U.time.value = F.time || 0;
         U.cloudCover.value = F.cloud || 0;
         U.cloudSpeed.value = F.cloudSpeed != null ? F.cloudSpeed : 1;
-        // Lamp volumetrics: nearest-12 to the eye + the mapped-lamp slot.
+        // Lamp volumetrics: nearest to the eye (6; raysHi 12) + the mapped-lamp slot.
         let grNL = 0, grLampIdx = -1;
         const L = F.lights;
         if (lampVol > 0 && L) {

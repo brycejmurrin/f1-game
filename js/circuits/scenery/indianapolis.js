@@ -21,8 +21,9 @@
       const ROOF = [0.86, 0.86, 0.84];
       const IMS_RED = [0.72, 0.14, 0.14], IMS_NAVY = [0.14, 0.22, 0.42];
       const IMS_GOLD = [0.86, 0.70, 0.18], ASPHALT = [0.28, 0.28, 0.30];
-      const IMS_PAL = [IMS_RED, [0.94, 0.94, 0.92], IMS_NAVY, IMS_GOLD,
-                       [0.10, 0.10, 0.12], [0.86, 0.86, 0.84]];
+      // Wall and board colours (#15315): speedway red, white and navy, in blocks of 24 m or more with bare steel between.
+      const BOARDS = [IMS_RED, [0.94, 0.94, 0.92], IMS_NAVY, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       // SIDES (measured on the built centreline, 2026-10-05): the F1 lap runs
       // the oval clockwise, so the INFIELD is side +1 (r at frac 0 = (-1, 0),
@@ -304,8 +305,8 @@
       broadcastCompound(K(0.895), IN, 78, { vans: 3, dishes: 2, mastH: 9 });
       for (const s of [0.97, 0.01, 0.04]) billboard(K(s), IN, 10, 14, 5, IMS_NAVY);
       // IMS branding — front-stretch hoarding + S/F boards (red/white/navy/gold).
-      sponsorHoarding(0.970, 0.045, OUT, 7, { h: 1.35, step: 10, palette: IMS_PAL });
-      sponsorHoarding(0.980, 0.030, IN, 8, { h: 1.2, step: 11, palette: IMS_PAL });
+      sponsorHoarding(0.970, 0.045, OUT, 7, { h: 1.35, step: 12, palette: BOARDS });
+      sponsorHoarding(0.980, 0.030, IN, 8, { h: 1.2, step: 12, palette: BOARDS });
       billboard(K(0.995), OUT, 12, 16, 5.5, IMS_RED);
       billboard(K(0.018), OUT, 14, 14, 5, IMS_GOLD);
       billboard(K(0.110), OUT, 16, 12, 4.5, IMS_NAVY);
@@ -374,6 +375,11 @@
         guardrail(s0, s1, -1, 6, [0.80, 0.81, 0.83]);
         guardrail(s0, s1,  1, 6, [0.80, 0.81, 0.83]);
       }
+      sponsorHoarding(0.255, 0.315, -1, 6, RAIL_ADS);
+      sponsorHoarding(0.47, 0.51, -1, 6, RAIL_ADS);
+      sponsorHoarding(0.63, 0.635, 1, 6, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.647, 0.6545, 1, 6, RAIL_ADS);
+      sponsorHoarding(0.661, 0.68, 1, 6, RAIL_ADS);
       // Oval retaining wall — a continuous white concrete barrier, not armco.
       // The slab length is along()'s own pitch, not a padded constant: 9.6 m
       // against a 9 m walk made every slab overlap its neighbour by 0.6 m, and

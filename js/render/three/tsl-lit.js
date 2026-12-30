@@ -3,7 +3,7 @@
  * A 1:1 port of js/render/glx/shaders/glsl-lit.js (the GLSL source of truth) into
  * three.js TSL nodes: all 15 procedural track materials + the car surface ids
  * (20-27, including MIRROR chrome), the FLAG cloth-wave vertex displacement, hemisphere ambient +
- * lambert sun + GGX specular (soft-clipped), the 32-lamp spot loop with GGX +
+ * lambert sun + GGX specular (soft-clipped), the LightBudget-sized spot loop with GGX +
  * clearcoat lobes, cloud shadows, wetness, the analytic clearcoat env mirror,
  * metallic-flake sparkle, emissive/hdrTag over-white glow, and the full fog
  * stack (height fog + sun in-scatter + fogTint + lamp-fog Reinhard + ground
@@ -18,7 +18,7 @@
  * GL backend — the same double-flip three's own shadow code relies on).
  *
  * PCSS blocker search HAS landed on WebGPU (textureLoad depth) and desktop
- * WebGL2 (R16F TSL.depth color — texelFetch is legal on a color texture).
+ * WebGL2 (R32F TSL.depth color — texelFetch is legal on a color texture).
  * The sun branch scales R = mix(1.5, 6.0, pen) from the receiver-blocker
  * gap. Phones and software WebGL2 have no blocker — they scale that same
  * R=3 by pcssPen/80 (identity at the shipped def) so SHADOW SOFTEN stays
@@ -105,7 +105,7 @@
     const LITE = !!(ctx && ctx.lite);
     const SHARED_TEX = !(ctx && ctx.sharedUniforms === false) && TLXUtil.latchOn("apex26.tlxSharedTex");
     // ONE base node per shadow map; the PCF taps are its .sample() clones. With
-    // vendor patch 10 the clones share the base's flipY uniform, so a map's 4-8
+    // r187 (three #34552) the clones share the base's flipY uniform, so a map's 4-8
     // taps cost one per-object update on three's WebGL2 backend, not one each.
     const shadowMapNode = (tex) => texGroup(texture(tex));
     // B14 (perf hunt 3 R2, lane TLX-2) — THE LIT TEXTURES IN renderGroup. Each sat in three's per-object
@@ -574,7 +574,7 @@
 
     /* M4 sun-shadow sampling (sampleShadow in js/render/glx/shaders/glsl-lit.js)
      * Distance fade from eye XZ + look-target Y (yaw-invariant; the box still
-     * recentres in 16 m jumps), slope-scale bias, boxK kernel compensation,
+     * recentres in shadowRange/4 jumps, 20 m by default), slope-scale bias, boxK kernel compensation,
      * near/far LOD split (8-tap Poisson + 4-tap far — the GLX Poisson set
      * compiles clean in TSL), texel-grid-anchored IGN dither, car-map
      * min-combine (ortho — no perspective divide), and the PCSS-lite blocker
@@ -2169,7 +2169,7 @@
 
         if (LSB) color.addAssign(LSB.node({ wetSheen, puddle, rough, NoV, V, N, wp }));   // WET-NIGHT LAMP STREAKS (#13587)
 
-        // the 32-lamp spot loop (js/render/glx/shaders/glsl-lit.js)
+        // the LightBudget-sized spot loop (js/render/glx/shaders/glsl-lit.js)
         // Windowed inverse-square + aimed cone + bleed + bounce fill + GGX and
         // clearcoat lamp lobes with their soft-clips. The single mapped lamp
         // (i == uLampShadowIdx) gets a real 4-tap PCF from the 512² spot map

@@ -317,7 +317,7 @@
   function packIndex(THREE, idx, vCount) {
     const attribute = new THREE.BufferAttribute(
       (!packOn || ChunkBins.indexWidth(vCount) === 4) ? new Uint32Array(idx) : new Uint16Array(idx), 1);
-    // The vendor keeps owned scalar indices narrow and aligns later updates.
+    // The mark is inert: vendor patch 20 is retired; three keeps Uint16 itself.
     if (attribute.array instanceof Uint16Array) attribute.__apexUint16Index = true;
     return attribute;
   }
@@ -718,10 +718,7 @@
         const old = g.index;
         s.arr = new Ctor(cap);
         const ia = made = new THREE.BufferAttribute(s.arr, 1);
-        // The vendor's narrow-index opt-in (PATCHES §20), as packIndex marks every
-        // chunk's own index: unmarked, three's WebGPU backend swaps ia.array for a
-        // Uint32 copy at creation, every later write below lands in the orphaned
-        // s.arr, and each changed visible set re-uploads the FIRST set's indices.
+        // The mark is inert: vendor patch 20 is retired; three keeps Uint16 itself.
         if (s.arr instanceof Uint16Array) ia.__apexUint16Index = true;
         g.setIndex(ia);
         // The replaced index's GPU buffer, now held by nothing but the GC.
@@ -850,34 +847,13 @@
     /** Drop the CPU mirrors of the SHARED vertex attributes (see header —
      * only after the renderer has provably created their GPU buffers: a lit
      * present() that drew >= 1 chunk consumed all four attributes). Bounding
-     * volumes were precomputed at build, so nothing in the DRAW path walks the
-     * arrays later. Idempotent; index mirrors are deliberately kept.
+     * volumes were precomputed at build, so no DRAW path walks the arrays
+     * (wireframe materials would; chunks never use one). Idempotent.
      *
-     * A ZERO-LENGTH VIEW, NOT null. Every three site that touches .array after
-     * upload wants a PROPERTY OF THE TYPE, never the data, and each one is a
-     * null dereference away from taking the renderer down (all four verified
-     * against vendor/three-0.187.0/three.webgpu.min.js):
-     *
-     *   node builder      attribute.array.constructor, on every pass it has not
-     *                     compiled before — the env probe threw on 41 WebGL2 /
-     *                     81 WebGPU faces on macos-latest/Metal, 2026-08-29
-     *   draw()            firstVertex *= index.array.BYTES_PER_ELEMENT
-     *   updateAttribute() bufferSubData(target, 0, attribute.array)
-     *   _getAttributeMemorySize  array.byteLength (info.memory only)
-     *
-     * `new arr.constructor(0)` answers all of them — same constructor, same
-     * BYTES_PER_ELEMENT, still an ArrayBufferView — while dropping the backing
-     * store, which is the whole point. It costs one empty view per attribute.
-     * `null` answered none of them, which is why this release had to be held
-     * behind the env probe and why the INDEX mirrors could not be freed at all.
-     * Both of those constraints are gone: BYTES_PER_ELEMENT reads correctly off
-     * an empty Uint16Array/Uint32Array, and b.index takes geometry.index.count,
-     * a stored number, not the array.
-     *
-     * Still true, and still the reason this is safe at all: bounding volumes
-     * are precomputed at build, so no DRAW path walks the arrays. Wireframe
-     * materials DO (three builds the line index from index.array) — chunks
-     * never use one. */
+     * WebGL2: each shared attribute's `.array` is set to null, though three's node
+     * builder also reads it on each new program compile (hence tlx.js's env-probe
+     * gate). WebGPU: every mirror is kept (see the body). The per-chunk INDEX
+     * arrays are always kept. */
     function releaseMirrors(mesh) {
       if (!mesh || !mesh.chunks || !mesh.chunks.length || mesh._mirrorsFreed) return;
       mesh._mirrorsFreed = true;   // the release is DECIDED (once per mesh); _mirrorsKept says it kept them
@@ -887,39 +863,18 @@
       // A never-seen chunk entering the frustum, or a parked shadow-pool mesh taking a chunk geometry, is a new
       // RenderObject, so a nulled array throws a TypeError there — caught, but the shadow map switches off for
       // the session or the main pass falls down its ladder. The zero-length view three would accept is barred
-      // by the hardware A/B below (gpu-census 26 vs 27), so WebGPU keeps the mirrors. WebGL2 reads the array
-      // only at first upload (WebGLAttributeUtils.createAttribute), which every shared attribute has passed.
+      // by the hardware A/B below (gpu-census 26 vs 27), so WebGPU keeps the mirrors. WebGL2's upload
+      // (WebGLAttributeUtils.createAttribute) has already passed for every shared attribute.
       if (ctx && ctx.isWebGPU && ctx.isWebGPU()) { mesh._mirrorsKept = true; return; }
-      // NULL, matching what shipped. Read the r185 SOURCE (not the minified
-      // bundle) before touching this: src/renderers/webgpu/utils/
-      // WebGPUAttributeUtils.js and its webgl-fallback sibling.
-      //
-      // createAttribute() sizes the GPU buffer as `array.byteLength` and
-      // uploads with `new array.constructor(buffer.getMappedRange()).set(array)`.
-      // There is NO fallback for a missing array. So neither form is "safe":
-      //   null           -> throws on array.constructor / instanceof checks
-      //   zero-length    -> a ZERO-BYTE buffer, silently
-      // The only thing that makes releasing safe at all is that createAttribute
-      // early-outs once bufferData.buffer exists — i.e. AFTER the attribute has
-      // been uploaded once.
-      //
-      // WHICH IS THE TRAP FOR CHUNKED MESHES. Chunks are frustum-culled, so a
-      // chunk that has never been visible has never been uploaded. This frees
-      // the SHARED attribute set for every chunk at once. Drive on, a new chunk
-      // enters the frustum, and its first upload happens after the release:
-      // zero-byte buffer with a zero-length array, a throw with null. That is
-      // "Index range ... does not fit in index buffer size (0)" from
-      // gpu-census run 26 on Metal, and it is why a fixed-camera probe cannot
-      // reproduce it — no new chunk ever enters view.
-      //
-      // Also note WebGLAttributeUtils has `//attribute.onUploadCallback();`
-      // COMMENTED OUT, confirming PERF-FINDINGS 2m: onUpload is not a hook here.
-      //
-      // Releasing chunk mirrors is therefore only sound if EVERY chunk has been
-      // uploaded first. Nothing establishes that today.
+      // NULL, matching what shipped. createAttribute() (three's
+      // WebGPUAttributeUtils.js and its webgl-fallback sibling; read the source,
+      // not the minified bundle) sizes the GPU buffer from `array.byteLength`,
+      // has no fallback for a missing array, and early-outs only once the buffer
+      // exists. onUploadCallback is commented out there (PERF-FINDINGS 2m).
       const atts = mesh.chunks[0].geo.attributes;
       for (const k in atts) if (atts[k]) { if (ctx && ctx.noteNulled) ctx.noteNulled(atts[k]); atts[k].array = null; }
-      // The per-chunk INDEX arrays stay. three's WebGPU backend sizes the index
+      // The per-chunk INDEX arrays stay: chunks are frustum-culled, so one not yet
+      // seen has never been uploaded. three's WebGPU backend sizes the index
       // buffer from the array's byte length, so freeing them yields a ZERO-BYTE
       // index buffer: "Index range ... does not fit in index buffer size (0)",
       // 8 uncaptured GPU errors on real Metal hardware (gpu-census run 26)

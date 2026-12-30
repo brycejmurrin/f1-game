@@ -23,24 +23,33 @@ The paving report gives circuit-wide maxima of 12% superelevation (6.84°) and 1
 Clockwise, so **+1 (right of travel) is the infield** — pits, paddock, broadcast.
 The outfield (−1) is open farmland almost the whole way round.
 
-| s | Side | Distance | Box description |
-|---|---|---|---|
-| 0.005 | +1 | 14 | Pit lane and the pit block: one long low modern `building` with a flat roof and a continuous glazed band, `guardrail` running the length of the pit wall, `marshalPost` at the exit. Keep it low and horizontal. |
-| 0.022 | −1 | 24 | **Main grandstand** — required `modelGroup("buddh-main-grandstand")`: stepped seating rising away from the track under a **sea-wave aluminium cantilever** (steel truss bays at varying elevations). Camera tower at the northern end; sponsor band along the seating base. Everything else on the lap should read as smaller than this. |
-| 0.060 | +1 | 45 | Paddock behind the pits: coach ranks, hospitality units, `broadcastCompound` at the far end. Hard flat concrete apron, no grass. |
-| 0.108 | −1 | 32 | Braking zone into Turn 1: very wide pale `runoffApron`, `tyreWall` set well back, billboard pair beyond. |
-| 0.125 | +1 | 20 | Inside of Turn 1, dusty: reddish earth, marshal post, low bush clumps. |
-| 0.185 | −1 | 140 | First open outfield: cultivated strips, bunds, sparse field-boundary trees, low sheds / mud farmstead. |
-| 0.235 | +1 | 26 | Infield through Turn 2–3: marshal post, sponsor hoarding, dry patchy grass. |
-| 0.300 | −1 | 38 | Outside of Turn 4–5: modest open `scaffoldStand` (no canopy), tyre wall, pale runoff in front — scaffold gap kept clear of the apron plane. |
-| 0.372 | +1 | 38 | Infield at Turn 6–7: marshal post, billboard, shallow graded earthwork bank. |
-| 0.430 | −1 | 55 | Run down toward the double-apex: ridge shoulder on the outside holding the drop. |
-| 0.495 | −1 | 40 | Spectator earth bank at the bottom of the drop (`spectatorHill`) — second landmark of the lap. |
-| 0.515 | +1 | 24 | Inside the double apex: tyre wall, marshal post, low sponsor hoarding. |
-| 0.565 | +1 | 28 | Turn 12 climbing out: camera tower on the infield, tree pair behind. |
-| 0.720 | −1 | 900 | **The haze** — low ridge + flat silhouettes dissolved into dust. |
-| 0.790 | −1 | 34 | East stand cluster at the end of the back straight: two `grandstandEx` blocks, tyre wall, widest runoff. |
-| 0.870 | +1 | 26 | Final corner onto the main straight: marshal / billboard (pinched infield — sit slightly later), pit-entry building end wall. |
+The `s` column mixes two frames, so read it with the Frame column:
+
+- `line`: laps past the real start line, the same as racing-lap fractions.
+- `old`: the scenery file's own frame (`sceneryStartFrac: 0`), which starts in the
+  middle of the back straight. `js/circuits/scenery/buddh.js` uses these numbers.
+
+The Racing column gives every row as a racing-lap fraction. Turn numbers are
+today's (`def.turns`).
+
+| s | Frame | Racing | Side | Distance | Box description |
+|---|---|---|---|---|---|
+| 0.005 | line | 0.005 | +1 | 14 | Pit lane and the pit block: one long low modern `building` with a flat roof and a continuous glazed band, `guardrail` running the length of the pit wall, `marshalPost` at the exit. Keep it low and horizontal. |
+| 0.022 | line | 0.022 | −1 | 24 | **Main grandstand** — required `modelGroup("buddh-main-grandstand")`: stepped seating rising away from the track under a **sea-wave aluminium cantilever** (steel truss bays at varying elevations). Camera tower at the northern end; sponsor band along the seating base. Everything else on the lap should read as smaller than this. |
+| 0.060 | line | 0.060 | +1 | 45 | Paddock behind the pits: coach ranks, hospitality units, `broadcastCompound` at the far end. Hard flat concrete apron, no grass. |
+| 0.108 | old | 0.395 | −1 | 32 | Braking zone into Turn 4: very wide pale `runoffApron`, `tyreWall` set well back, billboard pair beyond. |
+| 0.125 | old | 0.412 | +1 | 20 | Inside of Turn 4, dusty: reddish earth, marshal post, low bush clumps. |
+| 0.185 | old | 0.472 | −1 | 140 | First open outfield: cultivated strips, bunds, sparse field-boundary trees, low sheds / mud farmstead. |
+| 0.235 | old | 0.522 | +1 | 26 | Infield through Turn 5–6: marshal post, sponsor hoarding, dry patchy grass. |
+| 0.300 | old | 0.587 | −1 | 38 | Outside of Turn 7–8: modest open `scaffoldStand` (no canopy), tyre wall, pale runoff in front — scaffold gap kept clear of the apron plane. |
+| 0.372 | old | 0.659 | +1 | 38 | Infield at Turn 9–10: marshal post, billboard, shallow graded earthwork bank. |
+| 0.430 | old | 0.717 | −1 | 55 | Run down toward the double-apex: ridge shoulder on the outside holding the drop. |
+| 0.495 | old | 0.782 | −1 | 40 | Spectator earth bank at the bottom of the drop (`spectatorHill`) — second landmark of the lap. |
+| 0.515 | old | 0.802 | +1 | 24 | Inside the double apex: tyre wall, marshal post, low sponsor hoarding. |
+| 0.565 | old | 0.852 | +1 | 28 | Turn 14 climbing out: camera tower on the infield, tree pair behind. |
+| 0.720 | old | 0.007 | −1 | 900 | **The haze** — low ridge + flat silhouettes dissolved into dust. |
+| 0.790 | old | 0.077 | −1 | 34 | East stand cluster at Turn 1, the end of the main straight: two `grandstandEx` blocks, tyre wall, widest runoff. |
+| 0.870 | old | 0.157 | +1 | 26 | Turn 3 hairpin: marshal / billboard (pinched infield — sit slightly later). The pit-entry building end wall that shared this row is keyed to the line, at racing 0.940. |
 
 ## 5. Track features
 

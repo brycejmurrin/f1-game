@@ -1683,11 +1683,11 @@ const AgentView = (function () {
           || (o.policyHz != null && !isNum(o.policyHz))) {
         return fail("BadArgumentError",
                     "dt, seconds and policyHz must be finite numbers",
-                    "omit them for the defaults (dt 1/60, seconds 5, policyHz 10)");
+                    "omit them for the defaults (dt 1/60, seconds 5, policyHz 10; every tick for a named policy)");
       }
       if (o.policyHz != null && o.policyHz <= 0) {
         return fail("BadArgumentError", "policyHz must be greater than 0",
-                    "omit it for 10 Hz, or pass e.g. policyHz: 20");
+                    "omit it for 10 Hz (every tick for a named policy), or pass e.g. policyHz: 20");
       }
       if (!AgentRace.raceOrCount(G)) {
         return fail("RaceOverError", "rollout() needs a running race (state is " + G.state + ")",
@@ -2056,7 +2056,7 @@ const AgentView = (function () {
              + "objective|model|describe|query|render|track|car|survey|rollout> [flags]",
         notes: [
           "agent-view fails as {ok:false}; obs/physState/probe null until armed",
-          "rollout runs your policy at policyHz (default 10); physics runs every tick",
+          "rollout runs your policy at policyHz (default 10; every tick for a named one); physics runs every tick",
           "render({what}) and scene({visible:true}) show the LAST RENDERED frame; stale under headless(true)",
         ],
       };

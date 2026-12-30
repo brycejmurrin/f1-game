@@ -65,6 +65,7 @@
     turns: [0.0890, 0.1030, 0.1945, 0.2050, 0.2610, 0.3530, 0.5545, 0.5640, 0.5985, 0.6195, 0.6580, 0.7450, 0.7585, 0.7790, 0.8600, 0.8675, 0.8810, 0.8885],
     // Single roadside trees complement the two hand-planted avenues without overlapping crowns.
     furniture: { tree: "plane", sparse: true, fol: [0.30, 0.50, 0.24], lamp: "globe", lc: [1.0, 0.90, 0.68] },  // plátano avenues, city-park globes
+    barrier: { a: [0.44, 0.68, 0.86], b: [0.94, 0.93, 0.90], c: [0.10, 0.28, 0.52], night: [0.18, 0.18, 0.22], tyre: [0.44, 0.68, 0.86] },   // tyre: the strap on the generic corner stacks (#15315)
     kit: { marshal: "cabin",     rail: "cable",       fence: "palisade",  tyre: "stack",   board: "arched",    gantry: "box",        camera: "lattice",   hoarding: "panel" },
     standSet: ["concrete", "scaffold", "pastel"],  // 1950s mass concrete + temporary tube
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

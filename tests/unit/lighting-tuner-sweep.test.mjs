@@ -7,6 +7,8 @@ import {
   KNOB_OPEN,
   knobGateReason,
   pushExtreme,
+  sampleKnob,
+  usableRows,
   verdict,
 } from "../../tools/lighting/lighting-tuner-sweep.mjs";
 
@@ -41,4 +43,31 @@ test("KNOB_OPEN fog and overcast gates match wx", () => {
 
 test("FLOOR stays above measured idle noise", () => {
   assert.ok(FLOOR >= 2.0);
+});
+
+test("a knob a preset moved off its default is pushed away from, and restored to, its live value (#15400)", async () => {
+  // Shipped 0.9 against a default of 0.2: from the default the far end is 1, from the live value it is 0.
+  const def = { id: "k", min: 0, max: 1, def: 0.2 };
+  const live = { k: 0.9 }, writes = [];
+  const io = {
+    read: async (id) => live[id],
+    write: async (id, v) => { writes.push(v); live[id] = v; },
+    shot: async () => { const v = live.k * 100; return [v, v, v, 255]; },
+  };
+  const r = await sampleKnob(io, def, "day-dry");
+  assert.deepEqual(writes, [0, 0.9]);
+  assert.equal(live.k, 0.9, "the next knob is measured in the shipped scene");
+  assert.deepEqual(r, { from: 0.9, pushedTo: 0, signal: 90, noise: 0 });
+  assert.equal(verdict(r), "live");
+});
+
+test("pushExtreme never pushes a day sunElev to where it already is (#15400)", () => {
+  const def = { id: "sunElev", min: -50, max: 50, def: 0 };
+  assert.equal(pushExtreme(def, "day-dry", -5), -50);
+  assert.equal(pushExtreme(def, "day-dry", -50), 50);
+});
+
+test("a resume redoes rows measured against the default, keeps gated and new ones (#15400)", () => {
+  const rows = { old: { signal: 1, noise: 1 }, gated: { gated: "night-only" }, now: { from: 0, signal: 1, noise: 0 } };
+  assert.deepEqual(Object.keys(usableRows(rows)), ["gated", "now"]);
 });

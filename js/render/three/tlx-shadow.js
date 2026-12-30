@@ -88,7 +88,7 @@
     // at 387% and a defunct renderer). Keep the three maps ALLOCATED so
     // carShadowState().enabled stays true — only the texel count drops.
     // Real GPUs keep the authored sizes. PCSS blocker skips software GL
-    // (tlxForceGL keeps the fixed-R look); desktop WebGL2 uses the R16F
+    // (tlxForceGL keeps the fixed-R look); desktop WebGL2 uses the R32F
     // color path. SUN_SIZE/BLOCKER_SIZE staying 1:1 here is fine.
     const softwareGL = !!ctx.softwareGL;
 

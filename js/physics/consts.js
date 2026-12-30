@@ -103,7 +103,7 @@ window.PhysicsConsts = {
 
   // Gain on the RACING LINE assist's pure-pursuit steer term (see the assist block
   // in updateCar). 1 = textbook pursuit — reach the line in exactly one look-ahead
-  // distance; a little over that so the slider's top notch has real authority
+  // distance; 2.6 times that so the slider's top notch has real authority
   // without the assist ever outrunning the front tyre.
   LINE_PURSUIT: 2.6,
 
@@ -247,8 +247,8 @@ window.PhysicsConsts = {
   // speed, the one lever players can catch a same-spec car using. `corner`
   // scales the AI's corner-speed target, so an easier field genuinely drives
   // further from the limit instead of just being slower down the straight.
-  // At or below 1.0 by policy: the AI never corners faster than its own grip
-  // model says it can.
+  // EASY and NORMAL stay at or below 1.0, the AI's own grip model; HARD corners
+  // past it on purpose (docs/notes/AI-HARD-PACE-2026-11-25.md).
   // `err` scales AiDrive.mistakeChance. The base rate was measured (2026-09-22,
   // docs/notes/AI-FIELD-RESEARCH.md) at under one mistake for the WHOLE FIELD
   // over a default 3-lap race; re-measured 2026-11-18 it is about 8x that at
@@ -270,8 +270,8 @@ window.PhysicsConsts = {
   // RE-CENTRED 2026-11-25 (#6565 AI1) on the player-envelope reference lap (the AI controller on the player's
   // grip and top speed; tests/unit/ai-difficulty-pace-vm). Fastest car, best of 2 solo laps, Monza / Red Bull
   // Ring / Suzuka: NORMAL +3.2 / +3.5 / +4.0 % (target +3 to +4; was +9.1-10.1), EASY +7.7 / +7.7 / +8.6 %
-  // (target +7 to +9; was +13.7-15.2), HARD +1.0 %. NORMAL drives the AI's own grip envelope (corner 1.0, the
-  // policy ceiling above) just under HARD's straight-line ceiling (ai 1.025 < 1.030, see there); HARD alone
+  // (target +7 to +9; was +13.7-15.2), HARD +1.0 %. NORMAL drives just inside the AI's own grip envelope (corner
+  // 0.995, see its row) just under HARD's straight-line ceiling (ai 1.025 < 1.030, see there); HARD alone
   // corners past 1, at the player's grip. Mistakes (`err`) stay the third axis.
   DIFF: {
     easy:   { ai: 0.959, band: 0.18, corner: 0.95, err: 3.5 },   // was ai 0.851, corner 0.93; then 0.95, 0.96 (#14132: 7.4 % off the reference at Monza, 6.6 % at Red Bull Ring)

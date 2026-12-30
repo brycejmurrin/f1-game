@@ -1775,14 +1775,15 @@ function buildLiveryCreator(container, team) {
     save.textContent = "RETRY SAVE & FIT";
     if (G.soundOn) GameAudio.uiReject();
   };
+  const serialize = id => Object.assign({ id, name: (d.name || "").trim() || "Custom",
+    c1: hexToRgb(d.c1), c2: hexToRgb(d.c2) }, livDraftTo(d, false));
   save.onclick = () => {
     const now = Teams.LIST[G.teamIdx];
     if (team.id !== csLivTeamId || !now || now.id !== csLivTeamId) { discardLivDraft(); buildSetup(); return; }   // the team changed under the editor
     // ALWAYS a fresh id per paint, edits and edited retries included (#11330 H6):
     // body-mesh and decal-atlas caches key on the id, so a reused id served
     // stale meshes with the new atlas. saveLiveryId re-points the selection.
-    const liv = { id: "", name: (d.name || "").trim() || "Custom", c1: hexToRgb(d.c1), c2: hexToRgb(d.c2) };
-    Object.assign(liv, livDraftTo(d, false));
+    const liv = serialize("");
     const sig = JSON.stringify(liv);
     let cand = livSaveIds.get(d);
     if (cand?.sig !== sig) {
@@ -1814,7 +1815,7 @@ function buildLiveryCreator(container, team) {
   wrap.appendChild(btns);
 
   if (typeof GarageLiveryDesignEditor !== "undefined") designTools = GarageLiveryDesignEditor.attach(wrap, d, {
-    changed: applyPreview, flush: flushLivPreview, preview: (value) => livePreviewDraft(team, value),
+    serialize, changed: applyPreview, flush: flushLivPreview, preview: (value) => livePreviewDraft(team, value),
     pillRow, spineRow, bodyRow, nameRow, markNote, saveRow: btns, teamId: team.id, scrollRoot: container,
   });
   wrap.insertBefore(saveStatus, btns);

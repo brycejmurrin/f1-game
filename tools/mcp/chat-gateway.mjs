@@ -486,7 +486,7 @@ export async function createGateway({
   async function dispatch(route, args, signal, timing) {
     signal?.throwIfAborted();
     const client = routeClient(route);
-    // A status wait shares the cap: the Apex leaf clamps `wait` to 45 s (JOB_STATUS_WAIT_MAX), well inside it.
+    // A status wait shares the cap: the Apex leaf refuses a `wait` over 45 s (JOB_STATUS_WAIT_MAX), well inside it.
     return callLeaf(client, route, args, {timeout: TOOL_TIMEOUT, ...(signal ? {signal} : {})}, timing);
   }
 

@@ -39,7 +39,9 @@
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
 //   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, modelWhy (one line; required when model is below or beside Opus and not the role row's), quotaOverride: { words, at },
 //   branch (create_session source_revision; a CONTINUE PR boots on the tip and its STATE names the branch, #12831), sourceUrl (default REPO_URL; never empty), redFix (CONTINUE PR: it fixes
-//   a red, so admit 0 does not refuse it), admitOverride: { words, at }, split (CONTINUE PR: one line naming how this
+//   a red, so admit 0 does not refuse it), finisher (CONTINUE PR: it only finishes an open PR whose owner is gone, so it
+//   frees a slot and admit 0 does not refuse it, #15511) with finishLine (one line: what is left to do),
+//   admitOverride: { words, at }, split (CONTINUE PR: one line naming how this
 //   launch splits a twice-relaunched PR: a smaller OWNED, a decided needs-decision; printed as SPLIT:) }.
 // Relaunch cap (#13184 D2: #12672 took 5 serial CONTINUE workers, ≈15 h, each re-capping at ~100k): with --sessions,
 // `render` counts the saved sessions (any status, archived too) tagged `apex:pr-<n>` or titled `CONTINUE PR <n>`;
@@ -48,7 +50,8 @@
 // extra_allowed_tools [send_message] (F8: a worker's one report sat on an approval prompt); an owned PROTECTED path
 // (isProtectedConfigPath, merge-gate.mjs) requires `--attended` and emits a handoff without launch metadata. The admit gate
 // (F5): `--admit <n>` (or a pasted status-board `admit N (…)` line, or APEX_ADMIT) at 0 refuses an ISSUE or a CONTINUE
-// PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. A hunt,
+// PR that is neither a redFix nor a finisher with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never
+// waits. A hunt,
 // survey or planner TASK reads the open `batch` count on every render and fails closed (D-#13312, #13312): exit 2 on an
 // unread count, while 30+ are open (D-059, #10511 H8-2), or on an admitOverride that names no count ("up to N batches");
 // other TASKs never wait.
@@ -608,7 +611,8 @@ export function overrideCount(o) {
 /** The refusal for an intake override that names no count (#13312 m3, D-#13312). */
 export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-#13312, #13312)";
 /** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
- *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. An intake TASK (hunt, survey, planner)
+ *  Only an ISSUE, or a CONTINUE PR that is neither a redFix nor a finisher (#15511), waits at admit 0.
+ *  An intake TASK (hunt, survey, planner)
  *  fails closed (D-#13312): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
  *  while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2) unless a counted admitOverride lifts it. Pure. */
 export function admitRefusal(spec, admit, { openBatches = null } = {}) {
@@ -618,9 +622,9 @@ export function admitRefusal(spec, admit, { openBatches = null } = {}) {
     if (openBatches >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
       return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words, time and a count as admitOverride: { "words": "… up to N batches", "at": "…" } (--admit-override on \`spec --planner\`)`;
   }
-  if (admit !== 0 || !WORKER_KINDS.includes(spec.kind) || (spec.kind === "CONTINUE PR" && spec.redFix === true)) return null;
+  if (admit !== 0 || !WORKER_KINDS.includes(spec.kind) || (spec.kind === "CONTINUE PR" && (spec.redFix === true || spec.finisher === true))) return null;
   if (overridden(spec.admitOverride)) return null;
-  return `= brief admit-refused — status-board reads admit 0: launch only red-fix CONTINUE PRs (redFix: true), DEPLOY-RED and read-only TASKs, unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (#9189 F5)`;
+  return `= brief admit-refused — status-board reads admit 0: launch only red-fix CONTINUE PRs (redFix: true), finisher CONTINUE PRs (finisher: true and finishLine: what is left to do), DEPLOY-RED and read-only TASKs, unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (#9189 F5)`;
 }
 /** The quota states that gate a launch (the rate-limit status the caller passes; opt-in). */
 export const QUOTA_GATED = Object.freeze(["allowed_warning", "rejected"]);
@@ -908,6 +912,9 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   for (const k of ["quotaOverride", "admitOverride"]) if (s[k] != null && (typeof s[k] !== "object" || !String(s[k].words || "").trim() || !String(s[k].at || "").trim())) p.push(`${k} must quote Bryce: { "words": "<his words>", "at": "<time>" }`);
   if (s.split != null && (typeof s.split !== "string" || !s.split.trim() || /\n/.test(s.split) || s.kind !== "CONTINUE PR")) p.push("split must be one line of text, and only on a CONTINUE PR (how this launch splits a twice-relaunched PR)");
   if (s.redFix != null && (typeof s.redFix !== "boolean" || (s.redFix && s.kind !== "CONTINUE PR"))) p.push("redFix must be true or false, and true only on a CONTINUE PR that fixes a red");
+  if (s.finisher != null && (typeof s.finisher !== "boolean" || (s.finisher && s.kind !== "CONTINUE PR"))) p.push("finisher must be true or false, and true only on a CONTINUE PR that finishes an open PR whose owner is gone");
+  if (s.finisher === true && s.finishLine == null) p.push("finisher: true needs finishLine: one line naming what is left to do on the PR (a sync, a re-record, the ready flip)");
+  if (s.finishLine != null && (typeof s.finishLine !== "string" || !s.finishLine.trim() || /\n/.test(s.finishLine) || s.finisher !== true)) p.push("finishLine must be one line of text naming what is left to do, and only with finisher: true");
   if ("sourceUrl" in s && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(String(s.sourceUrl ?? ""))) p.push(`sourceUrl must be a GitHub repository URL (default ${REPO_URL}); a launch without one has no checkout (#9189 F4)`);
   if (s.branch != null && !/^[\w./-]+$/.test(String(s.branch))) p.push("branch must be a branch name (create_session source_revision; a CONTINUE PR's STATE fetch line)");
   const badSkill = (s.skills || []).filter((k) => !SKILL_NAME_RE.test(k));
@@ -1086,6 +1093,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(String(s.modelWhy || "").trim() ? [`  model why: ${String(s.modelWhy).trim()}`] : []),
     `  source_url: ${s.sourceUrl || REPO_URL}${sourceRevision(s) ? ` · source_revision ${sourceRevision(s)}` : s.kind === "CONTINUE PR" && s.branch ? " · deploy tip (no source_revision; STATE names the branch)" : ""}`,
     `  extra_allowed_tools: ${JSON.stringify(EXTRA_ALLOWED_TOOLS)}`,
+    ...(s.finisher ? [`  finisher (frees a slot, passes admit 0): ${s.finishLine.trim()}`] : []),
     ...(s.quotaOverride ? [`  quota override (Bryce's words, ${s.quotaOverride.at}): "${s.quotaOverride.words}"`] : []),
     ...(s.admitOverride ? [`  admit override (Bryce's words, ${s.admitOverride.at}): "${s.admitOverride.words}"`] : []),
   );

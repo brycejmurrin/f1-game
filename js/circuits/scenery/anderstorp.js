@@ -47,6 +47,8 @@
       // Lap-position helper + the cool northern palette. Pine is dark and
       // desaturated; sand run-off is pale grey (wet concrete), never golden.
       const { K } = api;            // the contract's frac -> node index (normalised for negatives)
+      // Wall and board colours (#15315): weathered 1970s Swedish blue, yellow and cream, in blocks of 24 m or more with bare steel between.
+      const BOARDS = [[0.16, 0.34, 0.58], [0.86, 0.72, 0.18], [0.84, 0.82, 0.74], [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
       const pick = (h, arr) => arr[Math.min(arr.length - 1, Math.floor(h * arr.length))];
 
       const PINE      = [0.09, 0.20, 0.13];   // Scots pine canopy, deep + cold
@@ -453,8 +455,8 @@
         pine(k, -1, 36 + h * 7, 16 + h * 9, h < 0.4 ? SPRUCE : PINE_D);
         if (h > 0.78) tree(k, -1, 20 + h * 4, 10 + h * 3, BIRCH);
       }
-      sponsorHoarding(0.028, 0.056, -1, 14, {});
-      sponsorHoarding(0.978, 0.996, -1, 14, {});
+      sponsorHoarding(0.028, 0.056, -1, 14, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.978, 0.996, -1, 14, { step: 12, palette: BOARDS });
       billboard(K(0.010), -1, 16, 8, 3.2, [0.86, 0.84, 0.78]);
 
       // ---------------------------------------------------------------- 4.
@@ -618,8 +620,8 @@
       runoffApron(K(0.344), -1, 2, 24, SAND);
       groundPatch(K(0.336), -1, 14, [14, 0.18, 26], SAND_D);
       tyreWall(0.318, 0.352, -1, 15, TYRE_R);
-      sponsorHoarding(0.316, 0.356, -1, 19, {});
-      sponsorHoarding(0.296, 0.312, -1, 17, {});
+      sponsorHoarding(0.316, 0.356, -1, 19, { step: 12, palette: BOARDS });
+      sponsorHoarding(0.296, 0.312, -1, 17, { step: 12, palette: BOARDS });
       // No spectatorHill here: the bank self-clipped (nature.js terrace rows
       // × cone, clip 5.23 m @0.325) on this flat airfield. Forest + hoarding
       // carry the outside of Opel instead.
@@ -679,7 +681,7 @@
       for (let i = 0; i < 3; i++) {
         place(K(0.522 + i * 0.0026), -1, 19, [1.8, 2.0, 1.8], TYRE_K);
       }
-      sponsorHoarding(0.452, 0.472, -1, 16, {});
+      sponsorHoarding(0.452, 0.472, -1, 16, { step: 12, palette: BOARDS });
       for (let i = 0; i < 18; i++) {
         const s = 0.444 + i * 0.0056;
         const k = K(s);
@@ -908,7 +910,7 @@
       // pine (clip @0.224), the lap folding back across the infield.
       building(K(0.802), 1, 28.5, 9, 5.0, 14, { wall: CORR_RUST });   // was 32; the edge moved out 3.5 m
       building(K(0.842), 1, 40, 7, 4.2, 10, { wall: TIMBER });
-      sponsorHoarding(0.808, 0.836, 1, 26, {});
+      sponsorHoarding(0.808, 0.836, 1, 26, { step: 12, palette: BOARDS });
       groundPatch(K(0.838), 1, 36, [16, 0.20, 32], CONC_W);
       groundPatch(K(0.848), 1, 12, [28, 0.18, 36], GRASS);
       groundPatch(K(0.858), 1, 12, [16, 0.16, 26], GRASS);

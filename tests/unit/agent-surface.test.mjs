@@ -6,6 +6,8 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { cursorAsRoot } from "../helpers/agent-output-launch.mjs";
 import { splitFrontmatter } from "../../tools/lib/frontmatter.mjs";
+import { JOB_STATUS_WAIT_MAX } from "../../tools/mcp/apex-extras.mjs";
+import { unlistedRoutes } from "../../tools/mcp/apex-workflows.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 const DOC = path.join(ROOT, "docs/AGENT-SURFACE.md");
@@ -27,7 +29,7 @@ function parseTable(text, marker) {
     }
     const cells = line.split("|").slice(1, -1).map((c) => c.trim());
     if (!cells[0] || /^[-:]+$/.test(cells[0]) || cells[0] === "MCP tool"
-      || cells[0] === "CLI / action") continue;
+      || cells[0] === "CLI / action" || cells[0] === "Workflow") continue;
     rows.push(cells);
   }
   assert.ok(rows.length > 0, `${marker} table is empty`);
@@ -66,6 +68,18 @@ test("docs/AGENT-SURFACE.md names no apex_* tool missing from apex-tools-mcp.jso
   const { tools } = JSON.parse(fs.readFileSync(CATALOG, "utf8"));
   assert.deepEqual(unregisteredApexNames(fs.readFileSync(DOC, "utf8"), tools), [],
     "retired apex_* names: delete them or name the CLI instead");
+});
+
+test("the workflow-routes table names only listed tools", () => {
+  const rows = parseTable(fs.readFileSync(DOC, "utf8"), "| Workflow | Tool | Inputs |");
+  const unlisted = rows.map((r) => stripTick(r[1])).filter((n) => unlistedRoutes.has(n));
+  assert.deepEqual(unlisted, [], "name the listed router (e.g. apex_harness {op}), not an unlisted route");
+});
+
+test("every job status wait figure equals JOB_STATUS_WAIT_MAX", () => {
+  const figures = [...fs.readFileSync(DOC, "utf8").matchAll(/`wait`[^.\n]*?(?:at most |1–)(\d+)/g)].map((m) => Number(m[1]));
+  assert.ok(figures.length >= 2, "expected the doc to state the job status wait limit");
+  assert.deepEqual(figures.filter((n) => n !== JOB_STATUS_WAIT_MAX), []);
 });
 
 test("every wrap row has a real CLI (or built-in) and a real skill", () => {

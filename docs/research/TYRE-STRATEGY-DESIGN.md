@@ -491,8 +491,8 @@ each answering one way of not meaning it:
 
 | condition | refuses |
 |---|---|
-| `COMMIT_M` — only in the first 120 m of the window | a car hugging the pit wall mid-straight |
-| `COMMIT_FRAC` — 0.70 of the half-width, toward the pit side | a drift rather than a deliberate line |
+| ~~`COMMIT_M` — only in the first 120 m of the window~~ replaced: anywhere up to the player's own box | a car hugging the pit wall mid-straight |
+| ~~`COMMIT_FRAC` — 0.70 of the half-width, toward the pit side~~ replaced: inside the painted lane edge, or `COMMIT_IN` past the lane's inner edge where there is a built lane | a drift rather than a deliberate line |
 | `COMMIT_S` — held 0.55 s | a transient run-wide; a pit entry is sustained |
 | `COMMIT_V` + on-track + forwards | the spun, beached or parked car that broke the auto-rescue last time |
 
