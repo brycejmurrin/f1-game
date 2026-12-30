@@ -455,3 +455,47 @@ test("a Bahrain pit-limited out-lap stays ineligible through the final crossing 
     });
   } finally { g.close(); }
 });
+
+test("TT ending at the box after an unfinished setup change keeps the accepted leaderboard and medal", async () => {
+  const g = await timeTrial();
+  try {
+    const { G, ctx } = g;
+    recordSamples(g);
+    armLap(g, 90);
+    crossLine(g);
+    const accepted = G.records.acceptedBest(), medal = G.records.classMedal();
+    assert.ok(Number.isFinite(accepted) && medal);
+    const pace = ctx.document.getElementById("pm-pace");
+    pace.value = "12";
+    pace.oninput({ target: pace });
+    assert.notEqual(G.records.current(), G.records.key());
+    const { read } = await import("../helpers/root.mjs");
+    runInContext(read("js/perf/soak-run.js"), ctx);
+    runInContext("SoakRun", ctx).create(G);
+    g.apex.jump(0.5, 40, 0, { keepLap: true });
+    g.apex.rollout({ policy: "box", seconds: 120 });
+    G.refreshHud(true);
+    assert.ok(G.pits.canWork(G.player));
+    G.els.endSessionBtn.onclick();
+    ctx.document.getElementById("cs-done").onclick();
+    assert.equal(G.state, "results");
+    assert.equal(G.records.acceptedBest(), accepted);
+    assert.equal(G.records.matchesContext(G.records.key()), true);
+    assert.deepEqual([G.records.board("monza")[0]?.t, G.records.classMedal()], [accepted, medal]);
+  } finally { g.close(); }
+});
+
+test("TT retains another tab's higher medal before its storage event arrives", async () => {
+  const g = await timeTrial();
+  try {
+    const { G, ctx } = g, key = "apex26.ttMedals.v1";
+    assert.equal(G.records.classMedal(), null);
+    const cls = G.records.key();
+    ctx.localStorage.setItem(key, JSON.stringify({ monza: { [cls]: "gold" } }));
+    armLap(g, G.referencePole("medal") * 1.02);
+    crossLine(g);
+    assert.ok(Number.isFinite(G.records.acceptedBest()));
+    assert.equal(JSON.parse(ctx.localStorage.getItem(key)).monza[cls], "gold");
+    assert.equal(G.records.classMedal(), "gold");
+  } finally { g.close(); }
+});
