@@ -389,6 +389,8 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   const isolated = new Set((opts.isolatedFiles || loadGroups().isolatedFiles || []).map(rel));
   const loadSensitive = new Set((opts.loadSensitiveFiles || LOAD_SENSITIVE_FILES).map(rel));
   const readLoad = opts.readLoad1 || readLoad1;
+  const skipLoadBackoff = opts.skipLoadBackoff ?? Boolean(process.env.CI || process.env.GITHUB_ACTIONS);
+  const pickJobs = () => effectiveJobs(jobs, readLoad(), JOBS_BACKOFF_LOAD, { skipBackoff: skipLoadBackoff });
   const preflight = new Set((opts.preflightFiles || []).map(rel));
   // GUARDS FIRST (#8584 row 2): the guards tier runs as its own phase and a red there stops the run before the rest
   // start, so a structural red on a widened floor reports in ~1 min instead of after ~1150 more files. Only when
@@ -616,29 +618,30 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
       inFlight.add(run);
       return run;
     };
-    while (cursor < list.length) {
+    while (cursor < list.length || inFlight.size > 0) {
       if (halt()) break;
-      const pick = effectiveJobs(jobs, readLoad());
+      if (cursor >= list.length) {
+        await Promise.race(inFlight);
+        continue;
+      }
+      const pick = pickJobs();
       logBackoff(pick);
-      const entry = list[cursor++];
+      const entry = list[cursor];
       if (loadSensitive.has(rel(entry.file))) {
         await waitEmpty();
+        if (halt()) break;
+        cursor++;
         await startEntry(entry);
         continue;
       }
-      startEntry(entry);
-      while (inFlight.size < pick.jobs && cursor < list.length) {
-        if (halt()) break;
-        const pickNext = effectiveJobs(jobs, readLoad());
-        logBackoff(pickNext);
-        if (inFlight.size >= pickNext.jobs) break;
-        const next = list[cursor];
-        if (loadSensitive.has(rel(next.file))) break;
-        cursor++;
-        startEntry(next);
+      if (inFlight.size >= pick.jobs) {
+        await Promise.race(inFlight);
+        continue;
       }
-      await waitEmpty();
+      cursor++;
+      startEntry(entry);
     }
+    await waitEmpty();
   };
   await serial(preflightEntries);
   await runEntries(guardEntries);
@@ -761,10 +764,10 @@ export const JOBS_BACKOFF_LOAD = 6;
 export const readLoad1 = () => os.loadavg()[0];
 
 /** Cap requested width when the box is hot; at or below JOBS_BACKOFF_LOAD the requested jobs are kept. */
-export function effectiveJobs(requested, load1, maxLoad = JOBS_BACKOFF_LOAD) {
+export function effectiveJobs(requested, load1, maxLoad = JOBS_BACKOFF_LOAD, { skipBackoff = false } = {}) {
   const want = Math.max(1, Number(requested) || 1);
   const load = Number(load1);
-  if (Number.isFinite(load) && load > maxLoad && want > 1) {
+  if (!skipBackoff && Number.isFinite(load) && load > maxLoad && want > 1) {
     return { jobs: 1, backedOff: true, load1: load, requested: want, maxLoad };
   }
   return { jobs: want, backedOff: false, load1: load, requested: want, maxLoad };

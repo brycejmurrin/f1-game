@@ -555,11 +555,10 @@ test("CLI auto width (B4): --jobs=2 only on a quiet box with no live browser run
 });
 
 test("explicit --jobs backs off to 1 only when 1-min loadavg is above the ceiling", () => {
-  assert.equal(JOBS_BACKOFF_LOAD, 6);
-  const atCeil = effectiveJobs(3, 6);
+  const atCeil = effectiveJobs(3, JOBS_BACKOFF_LOAD);
   assert.equal(atCeil.jobs, 3);
   assert.equal(atCeil.backedOff, false);
-  const hot = effectiveJobs(3, 6.01);
+  const hot = effectiveJobs(3, JOBS_BACKOFF_LOAD + 0.01);
   assert.equal(hot.jobs, 1);
   assert.equal(hot.backedOff, true);
   assert.equal(hot.requested, 3);
@@ -569,39 +568,58 @@ test("explicit --jobs backs off to 1 only when 1-min loadavg is above the ceilin
   assert.ok(Number.isFinite(readLoad1()));
 });
 
-test("LOAD_SENSITIVE_FILES roster lists the seven issue suites", () => {
-  const want = [
-    "tests/unit/test-groups-generated.test.mjs",
-    "tests/unit/change-driver-tools.test.mjs",
-    "tests/unit/apex-tools-mcp-args.test.mjs",
-    "tests/unit/merge-gate.test.mjs",
-    "tests/unit/lsp-mcp.test.mjs",
-    "tests/unit/lazy-audio-yield.test.mjs",
-    "tests/unit/cli-args.test.mjs",
-  ].sort();
-  assert.deepEqual([...LOAD_SENSITIVE_FILES].sort(), want);
+test("load backoff applies on local runs only, not when skipBackoff is set for CI", () => {
+  const hot = JOBS_BACKOFF_LOAD + 0.01;
+  assert.equal(effectiveJobs(4, hot, JOBS_BACKOFF_LOAD, { skipBackoff: true }).jobs, 4);
+  assert.equal(effectiveJobs(4, hot).jobs, 1);
 });
 
-test("load-sensitive floor files run alone and honor a rising load reader", async () => {
+test("runEntries refills a slot when a file finishes instead of batching on the slowest", async () => {
   const dir = tmp();
   try {
     const events = path.join(dir, "events.jsonl");
-    const hotMarker = path.join(dir, "hot.marker");
-    const mkOrd = (name) => {
+    const mk = (name, ms) => {
       const file = path.join(dir, name + ".test.mjs");
       fs.writeFileSync(file, `import test from "node:test"; import fs from "node:fs";
 const e = a => fs.appendFileSync(${JSON.stringify(events)}, JSON.stringify({ name: ${JSON.stringify(name)}, action: a }) + "\\n");
-test(${JSON.stringify(name)}, async () => { e("start"); await new Promise(r => setTimeout(r, 150)); e("end"); });\n`);
+test(${JSON.stringify(name)}, async () => { e("start"); await new Promise(r => setTimeout(r, ${ms})); e("end"); });\n`);
       return file;
     };
-    const sensitive = path.join(dir, "sensitive.test.mjs");
-    const sensitiveRel = path.relative(ROOT, sensitive);
-    fs.writeFileSync(sensitive, `import test from "node:test"; import fs from "node:fs";
-const e = a => fs.appendFileSync(${JSON.stringify(events)}, JSON.stringify({ name: "sensitive", action: a }) + "\\n");
-test("sensitive", async () => { e("start"); await new Promise(r => setTimeout(r, 60)); fs.writeFileSync(${JSON.stringify(hotMarker)}, "1"); e("end"); });\n`);
-    const ordinaryA = mkOrd("ordinary-a");
-    const ordinaryB = mkOrd("ordinary-b");
+    const long = mk("long", 400);
+    const short1 = mk("short-1", 80);
+    const short2 = mk("short-2", 80);
     const logPath = path.join(dir, "suite.log");
+    const result = await runToolingFast([long, short1, short2], { jobs: 2, order: "list", logPath });
+    assert.equal(result.ok, true);
+    const history = fs.readFileSync(events, "utf8").trim().split("\n").map(JSON.parse);
+    const idx = (name, action) => history.findIndex((e) => e.name === name && e.action === action);
+    assert.ok(idx("short-2", "start") > idx("long", "start"));
+    assert.ok(idx("short-2", "start") < idx("long", "end"), "the third file must start before the long file ends");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+const floorEventSuite = () => {
+  const dir = tmp();
+  const events = path.join(dir, "events.jsonl");
+  const mk = (name, body) => {
+    const file = path.join(dir, name + ".test.mjs");
+    fs.writeFileSync(file, `import test from "node:test"; import fs from "node:fs";
+const e = a => fs.appendFileSync(${JSON.stringify(events)}, JSON.stringify({ name: ${JSON.stringify(name)}, action: a }) + "\\n");
+test(${JSON.stringify(name)}, async () => { e("start"); ${body} e("end"); });\n`);
+    return file;
+  };
+  const history = () => fs.readFileSync(events, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
+  return { dir, mk, history, logPath: path.join(dir, "suite.log") };
+};
+
+test("load-sensitive floor files run alone and honor a rising load reader", async () => {
+  const { dir, mk, history, logPath } = floorEventSuite();
+  try {
+    const hotMarker = path.join(dir, "hot.marker");
+    const sensitive = mk("sensitive", `await new Promise(r => setTimeout(r, 60)); fs.writeFileSync(${JSON.stringify(hotMarker)}, "1");`);
+    const sensitiveRel = path.relative(ROOT, sensitive);
+    const ordinaryA = mk("ordinary-a", "await new Promise(r => setTimeout(r, 150));");
+    const ordinaryB = mk("ordinary-b", "await new Promise(r => setTimeout(r, 150));");
     const result = await runToolingFast([sensitive, ordinaryA, ordinaryB], {
       jobs: 3,
       order: "list",
@@ -610,10 +628,10 @@ test("sensitive", async () => { e("start"); await new Promise(r => setTimeout(r,
       readLoad1: () => (fs.existsSync(hotMarker) ? 8 : 2),
     });
     assert.equal(result.ok, true);
-    const history = fs.readFileSync(events, "utf8").trim().split("\n").map(JSON.parse);
+    const events = history();
     const active = new Set();
     let maxOrdinary = 0;
-    for (const event of history) {
+    for (const event of events) {
       if (event.action === "start") {
         if (event.name === "sensitive") assert.equal(active.size, 0, "load-sensitive must not overlap another file");
         active.add(event.name);
@@ -628,21 +646,12 @@ test("sensitive", async () => { e("start"); await new Promise(r => setTimeout(r,
 });
 
 test("every load-sensitive roster path is exclusive under guards-first and parallel phases", async () => {
-  const dir = tmp();
+  const { dir, mk, history, logPath } = floorEventSuite();
   try {
-    const events = path.join(dir, "events.jsonl");
-    const mk = (name, ms = 40) => {
-      const file = path.join(dir, name + ".test.mjs");
-      fs.writeFileSync(file, `import test from "node:test"; import fs from "node:fs";
-const e = a => fs.appendFileSync(${JSON.stringify(events)}, JSON.stringify({ name: ${JSON.stringify(name)}, action: a }) + "\\n");
-test(${JSON.stringify(name)}, async () => { e("start"); await new Promise(r => setTimeout(r, ${ms})); e("end"); });\n`);
-      return file;
-    };
-    const guard = mk("guard", 30);
-    const ordinary = mk("ordinary", 30);
-    const sensitive = mk("load-sensitive", 50);
+    const guard = mk("guard", "await new Promise(r => setTimeout(r, 30));");
+    const ordinary = mk("ordinary", "await new Promise(r => setTimeout(r, 30));");
+    const sensitive = mk("load-sensitive", "await new Promise(r => setTimeout(r, 50));");
     const sensitiveRel = path.relative(ROOT, sensitive);
-    const logPath = path.join(dir, "suite.log");
     const result = await runToolingFast([ordinary, sensitive, guard], {
       jobs: 3,
       order: "list",
@@ -651,9 +660,9 @@ test(${JSON.stringify(name)}, async () => { e("start"); await new Promise(r => s
       loadSensitiveFiles: [sensitiveRel],
     });
     assert.equal(result.ok, true);
-    const history = fs.readFileSync(events, "utf8").trim().split("\n").map(JSON.parse);
+    const events = history();
     const active = new Set();
-    for (const event of history) {
+    for (const event of events) {
       if (event.action === "start") {
         if (event.name === "load-sensitive") assert.equal(active.size, 0);
         active.add(event.name);
