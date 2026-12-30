@@ -10,7 +10,7 @@ Hot, hazy summer afternoon. Pale washed-out blue sky, strong overhead sun, dry h
 
 ## 3. Elevation
 Real Hungaroring basin from the SRTM bake in `js/track/circuit-elevations.js`
-(~30 m peak-to-trough). Continuous valley bowl — not three isolated cosine
+(~37 m peak-to-trough). Continuous valley bowl — not three isolated cosine
 bumps. Start/finish sits high; the lap plunges into the T1 / T2–4 basin, then
 climbs through the middle sector before rolling home.
 

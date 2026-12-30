@@ -13,13 +13,14 @@ Black, starless desert sky overhead. The world below is built entirely from ligh
 - Neon accents: magenta `[0.95, 0.15, 0.65]`, cyan `[0.15, 0.85, 0.95]`
 
 ## 3. Elevation
-Essentially flat — Strip and surrounding streets sit at one grade. Only trivial dips under the bridges/overpasses near the Sphere sector (~s 0.30–0.40). Model as a level plane; no meaningful gradient.
+The built lap spans 16.3 m, in long gentle grades (steepest under 4%) — not a level plane. From the line (+3.9 m) the road drops to -1.0 m at T1, and its low point is -3.2 m at s≈0.360, in the Sphere sector. It then climbs the whole Strip to the high point, +13.1 m at s≈0.841 (T14), and falls back to the line. Seat scenery on the local ground height.
 
 ## 4. Landmarks & Surroundings by Lap Position
 
 | s (0–1) | Side | Distance | Box-model description |
 |---------|------|----------|------------------------|
-| 0.00 | R | near | Pit/paddock grandstand: long low white-LED box block, bright rim |
+| 0.00 | L | near | Pit building (Grand Prix Plaza): long low white-LED box block, bright rim |
+| 0.965–0.05 | R | near | Main grandstands facing the pits |
 | 0.05 | L | mid | Illuminated billboard towers: thin tall boxes, magenta/cyan faces |
 | 0.15 | both | near | Concrete barriers + debris fence: continuous low grey box wall |
 | 0.30 | L | near | MSG Sphere: single-hue cyan-blue LED orb (few frustum bands + equatorial wash) |
@@ -33,7 +34,7 @@ Essentially flat — Strip and surrounding streets sit at one grade. Only trivia
 
 ## 5. Track Features
 - **The Strip straight** (~s 0.50–0.78): ~1.9 km dead-straight, top speeds >340 km/h — widest, longest box corridor, DRS.
-- **90-degree corners**: hard right at T5 (~s 0.18) and the T12 left onto the Strip (~s 0.48); sharp box-wall apexes.
+- **90-degree corners**: hard right at T5 (s 0.117) and the T12 left onto the Strip (s 0.496); sharp box-wall apexes.
 - **Sphere technical sector** (~s 0.28–0.40): tight chicane (T7/8) hugging the Sphere.
 - **Walls everywhere**: continuous concrete barrier boxes line both sides — it's a street track, no run-off.
 - **Kerbs**: red/white striped low boxes at every apex and chicane.
