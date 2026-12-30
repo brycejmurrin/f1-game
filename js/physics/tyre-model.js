@@ -379,14 +379,15 @@ const TyreModel = (function () {
   // therefore no decision — with two, backing off is a real move.
   //
   // What this buys, in the order it matters:
-  //   1. THE OUT-LAP. A fresh set leaves the pits at blanket temperature and is
-  //      worth ~0.4-0.6 s less than a warm one for a lap or so. That is the
-  //      counterweight the undercut needs: without it a stop is free and always
-  //      correct, which is a worse game than the one with the trade in it.
+  //   1. THE OUT-LAP. A fresh slick leaves the pits cold, and that costs about
+  //      0.1 s on a soft (life 0.67), 0.3 s on a medium (0.88) and 0.5 s on a
+  //      hard (1.05) against the same set held at its optimum (#15382; the
+  //      conditions and spread: docs/PHYSICS.md, "A fresh slick"). It takes the
+  //      edge off an undercut on a hard and hardly touches one on a soft.
   //   2. PUSH VS MANAGE. Overheat a set and it goes off NOW and comes back if
   //      you ease — the one tyre decision a 5-lap race can contain.
-  //   3. COMPOUND CHARACTER. Softs switch on in about a lap, hards take two or
-  //      three, so the compound choice reaches the out-lap too.
+  //   3. COMPOUND CHARACTER. Softs reach their window in 10-30 s of the out-lap,
+  //      hards in 24 s to over a lap, so the compound choice reaches it too.
   //
   // Degrees Celsius, because that is the unit the research is in and the unit a
   // HUD can show. Everything is 0/no-op while the setting is off.
@@ -410,8 +411,9 @@ const TyreModel = (function () {
   // track surface — asphalt runs warmer than air in the dry and near air when
   // wet (oxiphysics: Q_gen = slip_force·slip_speed, Q_cool = k·(T − T_sink);
   // docs.rs/oxiphysics-vehicle tire.rs TireTemperatureModel). Calibrated so a
-  // clean racing lap settles inside the window from a 30 C ambient, and a
-  // blanket-warm set reaches it in about a lap.
+  // clean racing lap settles inside the window from a 30 C ambient. Straight off
+  // the blankets, at load 1.1 and 0.75 of vTop, a soft (life 0.67) reaches the
+  // window in 5.5 s, a medium (0.88) in 12 s, a hard (1.05) in 21 s (unit-pinned).
   //
   // HEAT_ROLL is the free-rolling / load·speed term that kept clean-lap
   // equilibria; HEAT_SLIP adds the oxiphysics slip_force·slip_speed term on top
@@ -465,7 +467,7 @@ const TyreModel = (function () {
   // distinction — the surface can be cold while the core is fine, and the core
   // can be cooking while the surface reads normal.
   const EXCH = 0.020, COOL_B = 0.008;
-  // Softer compounds switch on faster (about a lap against two or three).
+  // Softer compounds switch on faster (the seconds are at the calibration note above).
   function warmRate(life) { return clamp(1.35 - 0.4 * ((life == null ? LIFE_MID : life) / LIFE_MID), 0.7, 1.5); }
 
   // EACH COMPOUND EQUILIBRATES NEAR ITS OWN WINDOW at racing load, and that has
@@ -475,8 +477,8 @@ const TyreModel = (function () {
   // optimum. Cooling is therefore solved for: given the reference lap below,
   // pick the cooling coefficient that puts equilibrium on the optimum. What
   // still differs between compounds is the TIME CONSTANT (both terms scale
-  // together), which is exactly the "softs switch on in a lap, hards in three"
-  // the research describes.
+  // together): softs switch on sooner than hards, the order the research gives,
+  // but in seconds where it says laps.
   //
   // "Near": the solve omits tempInto's EXCH drain, so a dry slick settles 2-5 C UNDER it, inside T_WINDOW (unit-pinned).
   //
@@ -868,9 +870,8 @@ const TyreModel = (function () {
       c.tyreWear = 0;
       c.tyreWearF = 0; c.tyreWearR = 0;
       // A FRESH SET COMES OUT OF BLANKETS, not up to temperature. This one line
-      // is the out-lap: the set is below its window for a lap or so and worth
-      // ~0.4-0.6 s less, which is the counterweight that stops an undercut from
-      // being free and therefore always correct.
+      // is the out-lap: about 0.1 s lost on a soft, 0.3 s on a medium and 0.5 s
+      // on a hard (dry, AI car alone after a real stop; docs/PHYSICS.md, #15382).
       const t0 = blanketTemp(c.tyre && c.tyre.tread, ambient());
       c.tyreTs = t0; c.tyreTb = t0;
       if (quali()) { c.tyreTs = optTemp(c.tyre.life, c.tyre.tread); c.tyreTb = c.tyreTs; }   // …except a qualifying set: warmed on the out-lap
