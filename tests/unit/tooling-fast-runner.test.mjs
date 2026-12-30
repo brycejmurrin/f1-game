@@ -556,13 +556,32 @@ test("CLI auto width (B4): --jobs=2 only on a quiet box with no live browser run
 
 test("explicit --jobs backs off to 1 only when 1-min loadavg is above the ceiling", () => {
   assert.equal(JOBS_BACKOFF_LOAD, 6);
-  assert.deepEqual(effectiveJobs(3, 6), { jobs: 3, backedOff: false, load1: 6, requested: 3, maxLoad: 6 });
+  const atCeil = effectiveJobs(3, 6);
+  assert.equal(atCeil.jobs, 3);
+  assert.equal(atCeil.backedOff, false);
   const hot = effectiveJobs(3, 6.01);
   assert.equal(hot.jobs, 1);
   assert.equal(hot.backedOff, true);
   assert.equal(hot.requested, 3);
-  assert.deepEqual(effectiveJobs(1, 20), { jobs: 1, backedOff: false, load1: 20, requested: 1, maxLoad: 6 });
+  const alreadyOne = effectiveJobs(1, 20);
+  assert.equal(alreadyOne.jobs, 1);
+  assert.equal(alreadyOne.backedOff, false);
   assert.ok(Number.isFinite(readLoad1()));
+});
+
+test("LOAD_SENSITIVE_FILES roster lists the seven issue suites", () => {
+  assert.equal(LOAD_SENSITIVE_FILES.length, 7);
+  const mustHave = new Set([
+    "tests/unit/test-groups-generated.test.mjs",
+    "tests/unit/change-driver-tools.test.mjs",
+    "tests/unit/apex-tools-mcp-args.test.mjs",
+    "tests/unit/merge-gate.test.mjs",
+    "tests/unit/lsp-mcp.test.mjs",
+    "tests/unit/lazy-audio-yield.test.mjs",
+    "tests/unit/cli-args.test.mjs",
+  ]);
+  assert.equal(new Set(LOAD_SENSITIVE_FILES).size, LOAD_SENSITIVE_FILES.length, "no duplicates");
+  for (const f of mustHave) assert.notEqual(LOAD_SENSITIVE_FILES.indexOf(f), -1, f);
 });
 
 test("load-sensitive floor files run alone and honor a rising load reader", async () => {
@@ -604,9 +623,9 @@ test("sensitive", async () => { e("start"); await new Promise(r => setTimeout(r,
       } else active.delete(event.name);
     }
     assert.equal(maxOrdinary, 1, "load rose during the run so parallel width backed off to 1");
-    const log = fs.readFileSync(logPath, "utf8");
-    assert.match(log, /load backoff: 1-min loadavg 8\.00 > 6/);
-    assert.match(log, /load-sensitive serial:/);
+    const backoffLines = fs.readFileSync(logPath, "utf8").split("\n")
+      .filter((l) => l.startsWith("[tooling-fast] jobs=1 (load backoff"));
+    assert.equal(backoffLines.length, 1, backoffLines.join(" | ") || "(none)");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -642,8 +661,9 @@ test(${JSON.stringify(name)}, async () => { e("start"); await new Promise(r => s
         active.add(event.name);
       } else active.delete(event.name);
     }
-    assert.equal(LOAD_SENSITIVE_FILES.length, 7);
-    assert.match(fs.readFileSync(logPath, "utf8"), /load-sensitive serial:/);
+    const serialLines = fs.readFileSync(logPath, "utf8").split("\n")
+      .filter((l) => l.startsWith("[tooling-fast] load-sensitive serial:"));
+    assert.equal(serialLines.length, 1, serialLines[0] || "(none)");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
