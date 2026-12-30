@@ -187,3 +187,55 @@ test("kerbSummedPeakLevel is a test hook only: off the api top level, on _test (
   assert.equal(typeof KerbRumble._test.kerbSummedPeakLevel, "function");
   assert.ok(KerbRumble._test.kerbSummedPeakLevel(1) > 0);
 });
+
+// #15379: the engine read vTop off a `G` it can never see (it is inside game.js's IIFE), so the rate was always x85.
+function bootEngine() {
+  const ctx = {
+    currentTime: 0, state: "running", sampleRate: SR, destination: mk("dest"),
+    createGain: () => mk("gain"), createBiquadFilter: () => mk("biquad"), createOscillator: () => mk("osc"),
+    createBufferSource: () => mk("src"), createAnalyser: () => mk("analyser"),
+    createWaveShaper: () => mk("shaper"), createConvolver: () => mk("convolver"),
+    createStereoPanner: () => Object.assign(mk("panner"), { pan: param(0) }),
+    createDynamicsCompressor: () => Object.assign(mk("comp"),
+      { threshold: param(-24), knee: param(30), ratio: param(12), attack: param(0.003), release: param(0.25) }),
+    createBuffer: (ch, len, sr) => ({ sampleRate: sr, length: len, duration: len / sr, numberOfChannels: ch, getChannelData: () => new Float32Array(len) }),
+    resume: () => Promise.resolve(), close() {},
+  };
+  // Oscillators and buffer sources are asked for these too.
+  for (const k of ["createOscillator", "createBufferSource"]) {
+    const make = ctx[k];
+    ctx[k] = () => Object.assign(make(), { detune: param(0), playbackRate: param(1), setPeriodicWave() {} });
+  }
+  const sb = {
+    Math, console, Object, Array, Number, String, JSON, Map, Set, Promise, Date, Error, parseFloat, parseInt, isFinite, Float32Array,
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    document: { addEventListener() {}, hidden: false }, addEventListener() {}, removeEventListener() {},
+    setTimeout: () => 0, clearTimeout() {}, navigator: {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    AudioContext: function () { return ctx; },
+    fetch: () => new Promise(() => {}),   // no samples: the synth voice runs, the kerb layer is the same
+  };
+  sb.window = sb;
+  const vctx = vm.createContext(sb);
+  for (const f of ["core/mat4", "audio/tone-model", "audio/signal", "audio/soundtrack", "audio/radio-fx", "audio/kerb-rumble",
+    "audio/mix-duck", "audio/cues", "audio/venue", "audio/engine-ctx", "audio/engine"]) {
+    const file = `js/${f}.js`;
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8").replace(/^const\b/gm, "var"), vctx, { filename: absSrc(file) });
+  }
+  const A = vm.runInContext("GameAudio", vctx);
+  A.init();
+  A.startEngine();
+  return { A, ctx };
+}
+
+test("GameAudio.setEngine rides the kerb at the ground speed of the vTop it is handed (#15379)", () => {
+  const { A, ctx } = bootEngine();
+  const rate = (speed01, vTop) => {
+    ctx.currentTime += 0.016;
+    A.setEngine(0.9, 0, false, speed01, 6, { slip: 1, ax: 0, onKerb: true, energy: 1, vTop });
+    return A.kerbSpray().kerbRate;
+  };
+  assert.equal(rate(1, 60), 60, "full speed at a 60 m/s vTop is 60 one-metre stripes a second");
+  assert.equal(rate(0.5, 60), 30);
+  assert.equal(rate(1, 72), 72, "the rate follows OVERALL SPEED");
+  assert.equal(rate(1, undefined), 85, "a caller with no vTop (the mix audition) keeps the 85 default");
+});

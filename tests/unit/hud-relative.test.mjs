@@ -457,6 +457,31 @@ test("fitRows is stable across frozen rechecks and releases its fit when control
   assert.equal(short.hidden.filter(Boolean).length, 3);
 });
 
+test("tick: a car that keeps its row but changes code is repainted (#15342)", () => {
+  // Real-race JUMP IN: RealRace.arm() relabels the field after the HUD's first paint.
+  const mk = () => {
+    const el = { hidden: true, attrs: {}, children: [], textContent: "",
+      style: { setProperty() {}, removeProperty() {} },
+      setAttribute(k, v) { el.attrs[k] = String(v); }, removeAttribute(k) { delete el.attrs[k]; },
+      appendChild(c) { el.children.push(c); return c; } };
+    return el;
+  };
+  const root = mk();
+  const doc = { body: { classList: { contains: () => false } }, getElementById: (id) => (id === "hud-rel" ? root : null), createElement: mk };
+  const R = load({ document: doc, HudElements: { isOn: () => true } });
+  const p = car("RUS", 1000, 1, { speed: 60, rank: 2 });
+  const a = car("AHD", 1060, 1, { speed: 60, rank: 1 });
+  const G = { cars: [p, a], track: { total: L }, vTop: () => 90, cssCol: () => "", store: { rev: 1 } };
+  R.tick(G, p);
+  p.code = "ZHO";
+  a.code = "BOT";
+  R.tick(G, p);
+  for (const [i, code] of [[1, "BOT"], [R.SELF, "ZHO"]]) {
+    assert.equal(root.children[i].children[1].textContent, code);
+    assert.ok(root.children[i].attrs["aria-label"].includes(" " + code + ", "), "aria-label says " + code);
+  }
+});
+
 test("never reads track curvature (the arc must not reach the driver)", () => {
   assert.doesNotMatch(SRC, /curvature|kCur|Tracks\./);
 });

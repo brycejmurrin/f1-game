@@ -2,8 +2,9 @@
   "//": [
     "Files (and optional index.html #ids) already migrated to I18n.t / data-i18n.",
     "tools/check/i18n-lint.mjs --guard fails on a new 3+ letter literal reaching",
-    "textContent, setAttribute(aria-label|title|placeholder), or Dom.el text in",
-    "these files unless it is an I18n.t argument or a reasoned `allow` row.",
+    "textContent, innerText, title, ariaLabel, placeholder, the same setAttribute names,",
+    "or Dom.el text in these files unless it is an I18n.t argument or a reasoned `allow` row,",
+    "and on text in a listed #id (its own label included) without data-i18n.",
     "Key: <file>::<sink>::<snippet>. Slice PRs append paths here in the same commit.",
     "Slices append here as they migrate a screen (plan 2026-10-04-localisation); `files` and `html` list each migrated file and #id."
   ],

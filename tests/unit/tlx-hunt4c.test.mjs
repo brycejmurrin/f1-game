@@ -313,7 +313,7 @@ async function mirrorWarmRig(t, { ls = {}, store = {}, soft = false } = {}) {
     let _warmAt = 0, _warmAttempts = 0, _warmPending = null, _warmRequested = false, _warmDone = false, _gpuLastOperation = "", _deviceLost = false;
     ${tslice("      // B-F3.1 (perf hunt 4) — THE MIRROR WARM, DEFERRED", "      // forWarm: the warm compiles the scene into mirRT next")}
     let _mirReady = false;
-    ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      // TLX opts out of the live env probe by default")}
+    ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      let _envOptOut = true;")}
     ${tslice("      function _mirWarmSwap() {", "      function _showInstanced(rec, order) {")}
     ${tslice("      let _ssrMrt = null, _ssrMrtV = null;", "      let _poolNow = ")}
     ${tslice("      // A-W1 (perf hunt 4): THE DRAW WARM.", "      const ENV_PROBE_TRIES")}

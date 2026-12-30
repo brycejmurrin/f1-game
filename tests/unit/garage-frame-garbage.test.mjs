@@ -339,9 +339,9 @@ it("the reused lit-lamp list drops last frame's appended lamps, and a frame with
 it("the reused room stamp holds exactly this call's values, with a career context and then without (#15231)", () => {
   const c = vm.createContext({ rgb: (v, d) => (v && v.length === 3 ? v : d), seatDriverAt: (t, i) => t && t.drivers[i], logoGen: 3, GaragePrims: { lookKey: () => "flood" }, hourNight: (x) => !!x.night });
   sliceRun("js/garage/scene.js", "const _rkNow = []", "function roomKeys(", c);
-  const stamp = vm.runInContext("roomStamp", c), info = {}, team = { id: "haas", drivers: [{ num: 4 }, { num: 81 }] };
+  const stamp = vm.runInContext("roomStamp", c), info = {}, team = { id: "haas", name: "Haas", short: "HAA", drivers: [{ num: 4, code: "OCO" }, { num: 81, code: "BEA" }] };
   const liv = { c1: [0.1, 0.2, 0.3], c2: [0.4, 0.5, 0.6], accent: [0.7, 0.8, 0.9], logo: "#fff", logo2: null };
-  const head = ["haas", "", info, 4, 81, 3, "flood", 0.1, 0.2, 0.3, 1, 0.7, 0.8, 0.9, 1, 0.4, 0.5, 0.6, 1, 0, 0, 0, 1, null, null, null, 0, null, null, null, 0, "-"];
+  const head = ["haas", "", info, 4, 81, 3, "Haas", "HAA", "OCO", "BEA", "flood", 0.1, 0.2, 0.3, 1, 0.7, 0.8, 0.9, 1, 0.4, 0.5, 0.6, 1, 0, 0, 0, 1, null, null, null, 0, null, null, null, 0, "-"];
   const ctx = { track: { id: "monza" }, weather: "wet", tod: "dusk", wins: 2, licenceTrophies: 1, night: true, career: {}, round: 5,
     last: { dnf: false, p: 3, pts: 15 }, sponsor: { label: "ACME" }, studio: false, achievements: { active: true, facility: 2, wins: 4, podiums: 6, titles: 1 } };
   const full = [...head, true, "monza", 0, "wet", "dusk", 2, 1, true, true, true, 5, true, false, 3, 15, "ACME", false, true, 2, 4, 6, 1];
