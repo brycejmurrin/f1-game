@@ -19,12 +19,14 @@
  *   node tools/ci/pick-unit-slices.mjs --all --github-output
  *   node tools/ci/pick-unit-slices.mjs --since <base> --needed-only --github-output   # a pull request: needed rows only
  *   node tools/ci/pick-unit-slices.mjs --costs
+ *   node tools/ci/pick-unit-slices.mjs --draft-circuits --since <base> --github-output   # a draft's per-circuit checks
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { GEOMETRY_PATHS } from "./geometry-paths.mjs";
+import { DRAFT_CIRCUIT_SUITES, GEOMETRY_PATHS } from "./geometry-paths.mjs";
 import { DEPLOY_BRANCH } from "./pick-tests.mjs";
 import { circuitsOf, circuitsTouched, select } from "./select-specs.mjs";
 import { ADAPTED, ADAPTED_RUNNER, TWINNED, adaptedPageGroupFor, isAdapted } from "./twinned-specs.mjs";
@@ -444,6 +446,32 @@ export function planHosts(run) {
   return out;
 }
 
+/** THE PER-CIRCUIT CHECKS A DRAFT RUNS (#15439): `{ suites, circuits }` for ci.yml's circuit-checks job, from
+ *  DRAFT_CIRCUIT_SUITES. The fleet sweeps stay off drafts, so a circuit over its triangle limit used to go red only on
+ *  the ready run or in the train. Unlike the sweeps' circuit lane, a MIXED diff still names its circuits: this is an early
+ *  check of what changed, never the proof of the whole.
+ *   - changed circuits (circuitsTouched: defs, scenery, per-circuit baseline rows) → every scoped suite over those ids,
+ *     and each fixed suite that builds one of them (circuitsOf; an unreadable suite counts as building it);
+ *   - a track-engine source (a js/ geometry path that is no circuit's) moves every circuit → the fixed suites, whole;
+ *   - neither → nothing. A circuit the diff deleted is dropped: no build is left to measure. */
+export function draftCircuitPlan(files, ref = undefined, deps = {}) {
+  const roster = deps.roster || createRequire(import.meta.url)("../manifest.cjs").CIRCUITS;
+  const touched = (deps.circuitsTouched || circuitsTouched)(files, ref).ids;
+  const circuits = touched.filter((id) => roster.includes(id));
+  const engine = files.some((f) => f.startsWith("js/") && !f.startsWith("js/circuits/") && GEOMETRY_PATHS.test(f));
+  const builds = (suite) => {
+    const ids = (deps.circuitsOf || circuitsOf)(suite);
+    return ids === null || ids.size === 0 || circuits.some((id) => ids.has(id));
+  };
+  return {
+    circuits,
+    suites: [
+      ...(circuits.length ? DRAFT_CIRCUIT_SUITES.scoped : []),
+      ...DRAFT_CIRCUIT_SUITES.fixed.filter((s) => engine || (circuits.length > 0 && builds(s))),
+    ],
+  };
+}
+
 function pickAll(why = "--all") {
   const slices = new Map();
   for (const s of SLICES) slices.set(s, new Set([why]));
@@ -600,12 +628,22 @@ export function ciOutputs(result, { neededOnly = false } = {}) {
   };
 }
 
-const USAGE = `usage: node tools/ci/pick-unit-slices.mjs [paths…] [--since REF] [--json] [--all] [--github-output] [--needed-only] [--costs]
+const USAGE = `usage: node tools/ci/pick-unit-slices.mjs [paths…] [--since REF] [--json] [--all] [--github-output] [--needed-only] [--costs] [--draft-circuits]
   Which Pure-node CI matrix slices a diff needs; fail-safe: an unclaimed path selects every slice.
+  --draft-circuits: the per-circuit suites and circuit ids a draft runs (ci.yml circuit-checks); an error exits 1.
   no paths: the diff against the deploy merge-base.   --help: this text, nothing is computed.`;
 
 async function main(argv = process.argv.slice(2)) {
   if (argv.includes("--help") || argv.includes("-h")) { console.log(USAGE); return; }
+  if (argv.includes("--draft-circuits")) {
+    // No fail-safe here: a plan that cannot be computed throws, and the job goes red instead of skipping the checks.
+    const since = argv.indexOf("--since");
+    const p = draftCircuitPlan(changedFiles(argv), since >= 0 ? argv[since + 1] : undefined);
+    const lines = [`circuit_suites=${p.suites.join(",")}`, `circuit_ids=${p.circuits.join(",")}`];
+    if (argv.includes("--github-output") && process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n");
+    console.log(lines.join("\n"));
+    return;
+  }
   let result;
   let files = ["--all"];
   try {

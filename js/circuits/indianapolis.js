@@ -89,6 +89,7 @@
     sectors: [0.326, 0.675],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.1449, 0.1684, 0.1925, 0.2419, 0.2959, 0.3459, 0.3974, 0.5509, 0.5924, 0.6059, 0.6394, 0.7220, 0.8644],
     furniture: { tree: "broad", fol: [0.22, 0.42, 0.19], lamp: "post",  lc: [0.94, 0.96, 1.0] },  // clipped infield planting + service lighting
+    barrier: { a: [0.72, 0.14, 0.14], b: [0.94, 0.94, 0.92], c: [0.14, 0.22, 0.42], night: [0.18, 0.18, 0.22], tyre: [0.72, 0.14, 0.14] },   // tyre: the strap on the generic corner stacks (#15315)
     kit: { marshal: "tower",     rail: "safer",       fence: "chainlink", tyre: "stack",   board: "tower",     gantry: "truss",      camera: "lattice",   hoarding: "double" },
     standSet: ["alu", "scaffold", "navy"],  // bare bleachers; navy nods to the blue seat bands
     // Speedway apron: red brick, steel sheds, water towers. Midwest, not modern.

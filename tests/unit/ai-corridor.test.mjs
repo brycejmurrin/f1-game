@@ -120,6 +120,8 @@ test('the passing side does not depend on cars[] order (snapshots, not live fiel
 test('a car without snapshots falls back to its live fields', () => {
   const p = scenario([{ prog: 100, x: -2.8, speed: 40 }]);
   assert.equal(p.side, 1);
+  const none = { prog: 100, x: -2.8, speed: 40, _snapProg: NaN, _snapX: NaN, _snapSpeed: NaN };
+  assert.equal(scenario([none]).side, 1, 'the NaN a car starts with (#15550) is no snapshot');
   const withSnap = scenario([{ prog: 999, x: 9, speed: 0, _snapProg: 100, _snapX: -2.8, _snapSpeed: 40 }]);
   assert.equal(withSnap.side, 1, 'the snapshot, not the stale live value, is what the planner reads');
 });

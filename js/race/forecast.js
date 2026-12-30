@@ -14,7 +14,7 @@
  * race, where the error is keyed off the HOST's plan alone (from/to/dur ride the lobby's wxArc), so both peers
  * hear the same forecast. Nothing here reads Math.random or a wall clock.
  *
- * THE ROAD MODEL is WeatherArc.wetAt (τ WeatherArc.TAU_WET wetting / TAU_DRY drying). A missing w0 is
+ * THE ROAD MODEL is WeatherArc.wetAt (τ WeatherArc.TAU_WET wetting; drying, the arc's own `tauD`, else TAU_DRY). A missing w0 is
  * filled from the start weather and a missing dur is 60 s (at least 1) here, then that ramp runs.
  * tests/unit/forecast.test.mjs pins both functions. A WeatherArc arc's own `wetIn` (the second the road
  * turns inter-wet) is used for the rain onset when present. Event thresholds are TyreModel.treadFor's
@@ -43,7 +43,7 @@ const Forecast = (function () {
     const w0 = typeof a.w0 === "number" ? a.w0 : wetOf(a.from);
     if (!(e > 0)) return w0;
     const dur = Math.max(1, a.dur || 60);
-    return WeatherArc.wetAt({ w0, to: a.to, dur }, e);
+    return WeatherArc.wetAt({ w0, to: a.to, dur, tauD: a.tauD }, e);
   }
 
   // A LOCAL RE-TARGET (WeatherArc.startArc over a part-wet road) carries per-segment start wetness `w0s` and no
@@ -53,7 +53,7 @@ const Forecast = (function () {
     const g = !a.cell && a.w0s;
     if (!g || !g.length) return wetAt(a, e);
     let m = 0;
-    for (const w of g) m += wetAt({ w0: w, to: a.to, dur: a.dur }, e);
+    for (const w of g) m += wetAt({ w0: w, to: a.to, dur: a.dur, tauD: a.tauD }, e);
     return m / g.length;
   }
 
@@ -72,11 +72,11 @@ const Forecast = (function () {
   function timeline(a) {
     if (!a || !a.to) return [];
     const w0 = typeof a.w0 === "number" ? a.w0 : wetOf(a.from);
-    const sig = [a.from, a.to, a.dur, w0, a.wetIn, a.dryIn, !!a.cell, !!a.w0s].join("|");
+    const sig = [a.from, a.to, a.dur, a.tauD, w0, a.wetIn, a.dryIn, !!a.cell, !!a.w0s].join("|");
     const hit = _tl.get(a);
     if (hit && hit.sig === sig) return hit.out;
     const w1 = wetOf(a.to), t0 = treadOf(roadWet(a, 0)), t1 = treadOf(w1), out = [];
-    const hi = Math.max(1, a.dur || 60) + 20 * WeatherArc.TAU_DRY;
+    const hi = Math.max(1, a.dur || 60) + 20 * (a.tauD || WeatherArc.TAU_DRY);
     // First second at which pred(tread) holds; pred is monotone along the arc.
     const first = (pred) => {
       let lo = 0, h = hi;
@@ -119,7 +119,7 @@ const Forecast = (function () {
   function textOf(ev, a, now, elapsed, dry) {
     if (!ev.length) {
       // No tyre call is not no rain: a small shower never turns the lap mean, a wet start is already past it (#14764).
-      if (a.cell && elapsed < a.cell.life) return "Local shower — " + (wetOf(a.from) > 0 ? "heavier rain" : "rain") + " on part of the lap";
+      if (a.cell && elapsed < a.cell.life) return (elapsed < 0 ? "Local shower expected — " : "Local shower — ") + (wetOf(a.from) > 0 ? "heavier rain" : "rain") + " on part of the lap";
       const tr = treadOf(now);
       return tr >= 2 ? "Heavy rain — no change expected" : tr >= 1 ? "Wet track — no change expected" : "No rain expected";
     }
@@ -136,7 +136,7 @@ const Forecast = (function () {
       const d = ev[1] && ev[1].kind === "drying" ? ev[1] : null;
       return "Rain easing in " + fmtLead(e.in) + lap(e) + (d && d.lap != null ? ", slicks from ~lap " + d.lap : "") + pct;
     }
-    return "Track drying — slicks in " + fmtLead(e.in) + lap(e) + pct;
+    return (elapsed < 0 ? "Dry track expected" : "Track drying") + " — slicks in " + fmtLead(e.in) + lap(e) + pct;
   }
 
   /** The forecast. o = {
@@ -152,10 +152,10 @@ const Forecast = (function () {
   function compute(o) {
     o = o || {};
     let a = o.arc, elapsed;
-    if (a && a.to) elapsed = Math.max(0, +a.t || 0);
+    if (a && a.to) elapsed = +a.t || 0;   // below 0 while a late change is still to come (WeatherArc `start`)
     else if (o.plan && o.plan.to) { a = { from: o.from || "dry", to: o.plan.to, dur: o.plan.dur, t: 0 }; elapsed = 0; }
     else return null;
-    const raceT = Number.isFinite(o.raceT) ? o.raceT : elapsed;
+    const raceT = Number.isFinite(o.raceT) ? o.raceT : elapsed + (a.start || 0);
     const lapS = o.lapS > 0 ? o.lapS : 0;
     const lap = (o.lap ?? 1) | 0, lapPos = Math.min(1, Math.max(0, +o.lapPos || 0));
     const w0 = typeof a.w0 === "number" ? a.w0 : wetOf(a.from);

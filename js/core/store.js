@@ -382,7 +382,16 @@ const GameStore = (function () {
   }
 
   function shortKey(k) { return k.indexOf("apex26.") === 0 ? k.slice(7) : k; }
-  function fullKey(k) { return "apex26." + shortKey(k); }
+  // Joined keys, kept: read every physics step. Capped: some keys are generated.
+  const _fullKeys = new Map();
+  function fullKey(k) {
+    let key = _fullKeys.get(k);
+    if (!key) {
+      if (_fullKeys.size > 511) _fullKeys.clear();
+      _fullKeys.set(k, key = "apex26." + shortKey(k));
+    }
+    return key;
+  }
   // One document owns every career mutation for its lifetime. A synchronous
   // read/compare/write cannot coordinate tabs: a busy document can keep seeing
   // its old localStorage snapshot after another document has committed. Taking
@@ -523,8 +532,9 @@ const GameStore = (function () {
   // and a career save that meets the quota is cached for the session and gone
   // at reload (write() above records that, it cannot prevent it). IndexedDB has
   // its own, far larger quota, so every `apex26.career*` / `apex26.season*`
-  // write is ALSO queued — debounced, one transaction per burst — into a small
-  // object store, and at boot any such key localStorage LACKS that the mirror
+  // write is ALSO queued, as is authored garage work (LEGACY_AUTHORED and the
+  // registry's "authored" families) — debounced, one transaction per burst —
+  // into a small object store, and at boot any such key localStorage LACKS that the mirror
   // holds is written back (and its cache entry dropped) so the next read sees
   // it. Best effort in every direction: no indexedDB, a blocked open, a failed
   // transaction — the game runs exactly as before, and the mirror's state is

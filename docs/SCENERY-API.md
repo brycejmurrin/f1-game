@@ -346,7 +346,14 @@ dressingExclusions: [
 
 The shared furniture `streetLamp()` dressing pass is retired — the generic mast
 pass draws street-style posts / flood banks (keyed off `fz.lamp`) and fills
-`track.lampPosts`. Bespoke `floodMast` / `lampPost` register into the same list.
+`track.lampPosts`. **Every circuit has posts all round the lap, at every time of
+day**, on one layout: ~22 m apart, or ~44 m on a `lamp: "none"` (daylight)
+circuit, where night adds one fixture-less fill light between two posts. A
+blocked station moves to the other side or a near node; only a `"lamps"` /
+`"lighting"` exclusion or a reserved footprint leaves a gap
+(`tests/unit/lamp-posts-all-round.test.mjs` names the ones over 200 m). The lens
+is painted over white by day too, so the heads look lit in the sun; the lamps
+throw no road light in full daylight. Bespoke `floodMast` / `lampPost` register into the same list.
 `streetLamp` is engine-internal only — it is NOT on the scenery `api`
 (destructuring it in a circuit's `scenery(api)` gets `undefined` and the call
 throws; bespoke posts go through `lampPost` / `floodMast`). Tuner
@@ -495,7 +502,7 @@ setting it there is a declaration of the local species, not a visible change.
 | `tieredBowl(s0, s1, side, gap, opts)` | stepped bowl, tiers climbing and receding — see **Open seating** below |
 | `cameraTower(k, side, gap, opts)` | lattice camera mast + railed platform + camera head. `opts:{h,col,boom,railCol}` |
 | `broadcastCompound(k, side, gap, opts)` | OB-truck row + satellite uplink dishes + link mast. `opts:{vans,dishes,mastH,vanCol,dishCol,spacing}` |
-| `sponsorHoarding(s0, s1, side, gap, opts)` | continuous trackside advertising-board run. `opts:{h,step,palette,postCol}` |
+| `sponsorHoarding(s0, s1, side, gap, opts)` | continuous trackside advertising-board run. `opts:{h,step,palette,postCol}`. Sets no driving limit: see `fence` for where to stand it |
 | `billboard(k, side, gap, w, h, col)` | advertising hoarding on two posts |
 | `gantry(s, h, col)` | overhead structure spanning the track (start/scoring) |
 | `marshalPost(k, side, gap)` | orange-roofed post + flag pole |
@@ -643,7 +650,7 @@ building(K(0.55), -1, 40, 46, 26, 46, { kind: "drum" });
 | Model | Builds |
 |---|---|
 | `wall(s0, s1, side, gap, h, col, thick, alt?, opts?)` | continuous solid wall (pit/concrete); `opts.wraps` (+ `base`, `wrapM`, `bare`) dresses the slabs in one-colour sponsor-wrap blocks — pass `def.barrier` to match the street panels (#7704) |
-| `fence(s0, s1, side, gap, h, col, opts)` | catch/debris fence — posts + pale mesh; `opts.mountY(k, side)` mounts it on a wall top (world Y; no footing, no base plate; the street `barrier.fence` pass, #8104) |
+| `fence(s0, s1, side, gap, h, col, opts)` | catch/debris fence — posts + pale mesh; `opts.mountY(k, side)` mounts it on a wall top (world Y; no footing, no base plate; the street `barrier.fence` pass, #8104). Sets no driving limit, so a run with no rail, wall or tyres in front stands behind the default run-off: `gap` 10.3 (a `sponsorHoarding` 10.1), or the car drives through it (`fence-board-limit.test.mjs`, #15323) |
 | `guardrail(s0, s1, side, gap, col)` | waist-high armco rail on posts; skips the pit complex, which has its own barriers (#15322) |
 | `tyreWall(s0, s1, side, gap, capCol)` | stacked tyres + coloured conveyor cap |
 

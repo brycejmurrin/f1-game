@@ -40,8 +40,8 @@
  * circuit. Measured: a second --check against the correctly-rotated file
  * proposed changing all 27 circuits again, each one a double rotation.
  * `--check` is safe any time; only run `--write` once per circuit, when it
- * first opts into `sceneryStartFrac`. Verify with `t1check.cjs`-style probes
- * (turns[0] against the measured first apex), not by trusting a green --check.
+ * first opts into `sceneryStartFrac`. Verify by probing turns[0]
+ * against the measured first apex, not by trusting a green --check.
  */
 "use strict";
 

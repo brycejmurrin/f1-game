@@ -145,7 +145,7 @@ test("garage lamps resolve the selected circuit and preserve the active race pro
 // #7927 m7c: ONE profile-key builder. key(), garageLamps() and copyToTracks()
 // all call LightStore.profileKey; this table pins it to every shipped preset key
 // and to the two hand-built forms it replaced (the "default" and storm folds).
-test("profileKey: every shipped preset key round-trips, and the folds match the old builders", () => {
+test("profileKey: storm grades share rain storage and other preset keys round-trip", () => {
   const ctx = vm.createContext({ window: {}, LightTune: { TUNE_DEFS: DEFS, LT: {} }, Math, JSON, Object, Array, Number, isFinite, console });
   seedLog(ctx);
   for (const rel of ["js/lighting/presets.js", "js/lighting/profiles.js"])
@@ -158,8 +158,10 @@ test("profileKey: every shipped preset key round-trips, and the folds match the 
   for (const k of shipped) {
     const [id, tod, w] = k.split("|");
     tods.add(tod); weathers.add(w);
-    assert.equal(profileKey(id, tod, false, w), k);
-    assert.equal(profileKey(id, tod, true, w), k);
+    const slot = w === "storm" ? id + "|" + tod + "|rain" : k;
+    assert.ok(presets[slot], "missing storage profile for " + k);
+    assert.equal(profileKey(id, tod, false, w), slot);
+    assert.equal(profileKey(id, tod, true, w), slot);
   }
   const oldKey = (id, tod, night, w) =>
     id + "|" + (tod === "default" ? (night ? "night" : "day") : tod) + "|" + (w === "storm" ? "rain" : w);

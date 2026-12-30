@@ -435,7 +435,7 @@ const AiDrive = (function () {
     const craftMul = lerp(0.45, 1.55, t.craft);
     const awareMul = lerp(1.25, 0.7, t.awareness);     // careful = slower to pull the trigger
     const expMul = lerp(0.75, 1.15, t.experience);      // rookies hesitate
-    // Aggression (Slice 3 fire half): ±35 % around the craft/awareness window.
+    // Aggression (Slice 3 fire half): ±22 % around the craft/awareness window.
     // Spacing half (followTime / contactGive) stays out — stuck/bunching workstream.
     const aggrMul = 1 + clamp(t.aggression != null ? t.aggression : 0, -1, 1) * 0.22;
     const house = houseMulCtx(ctx, 0.88, 1.12, "attack");
@@ -515,6 +515,9 @@ const AiDrive = (function () {
   // the AI's speed term is AI_DF in lateralScale. The player's rule is speed-dependent (player-forces.js); the two
   // differ on purpose (docs/PHYSICS.md §AI aero grip). Bit-identical to the inline copies it replaced for a numeric load.
   function aeroGrip(load) { return 1 + ((load != null ? load : 0.5) - 0.5) * AERO_GRIP_K; }
+  // ...and that wing's cost in top speed, race and qualifying (#15215; docs/PHYSICS.md §AI aero grip).
+  const WING_DRAG_K = 0.03;
+  function wingDrag(load) { return 1 - ((load != null ? load : 0.5) - 0.5) * WING_DRAG_K; }
   // AI ERS IS BOUNDED (#5330): deploy/regen cost nothing (PaceMath) and works kits
   // don't trade them (Aston 0.91/0.79, Haas 0.00/0.43); deploy 0->1 was 1.2-1.9 % of
   // a solo lap. AI maps pull to AI_ERS_SPAN round 0.5; player + hire keep their build.
@@ -838,7 +841,7 @@ const AiDrive = (function () {
     // AI creeping at 3 m/s into the back of a parked player and welding there.
     // ...unless it is PULLING AWAY: at lights-out every car ahead is under that
     // speed for four seconds, and without the acceleration test the whole grid
-    // latched a pass on the car ahead (measured: 21 of 22 at t=1). ~1.5 m/s^2
+    // latched a pass on the car ahead (measured: 21 of 22 at t=1). 1.15 m/s^2
     // at PACE 1, scaled like everything else.
     const crawling = (ctx.blockerSpeed || 0) < 0.12 * ref && (ctx.blockerAccel || 0) < 0.016 * ref;
     const closing = (ctx.speed || 0) >= (ctx.blockerSpeed || 0) + margin;
@@ -1409,7 +1412,7 @@ const AiDrive = (function () {
       if (!(p - c.prog > L * 0.5)) break;
       if (o === c || SportingRegs.exempt(o)) continue;   // + pit lane (#10914)
       const gap = -(((p - c.prog + L / 2) % L + L) % L - L / 2);
-      if (gap > 0.5 && gap < reach && gap < _lapper.gap && Math.abs((o._snapX ?? o.x) - c.x) < laneW) { _lapper.o = o; _lapper.gap = gap; }
+      if (gap > 0.5 && gap < reach && gap < _lapper.gap && Math.abs((Number.isFinite(o._snapX) ? o._snapX : o.x) - c.x) < laneW) { _lapper.o = o; _lapper.gap = gap; }
     }
     return _lapper;
   }
@@ -1664,7 +1667,7 @@ const AiDrive = (function () {
   try { Log.info("game", "AiDrive ready"); } catch (_) { /* Log absent in isolated VM */ }
   if (typeof AiStrategy !== "undefined") AiStrategy.bindTraits(traits);   // the one bind (ai-strategy.js loads first); a racecraft-only VM has no AiStrategy
   return {
-    lateralScale, paceTrim, diffCorner, laneClear, slowHazard, aiErs, aeroGrip, lateralScales, sbsLimits, cornerSpeed, traits, houseStyle, stuckThreshold, followGap, towGain, queueBrake, queueReach, sepClamp,
+    lateralScale, paceTrim, diffCorner, laneClear, slowHazard, aiErs, aeroGrip, wingDrag, lateralScales, sbsLimits, cornerSpeed, traits, houseStyle, stuckThreshold, followGap, towGain, queueBrake, queueReach, sepClamp,
     humanInvMass, contactGive, steerDamp, unstuckPull,
     otShouldFire, wantBoost, wantX, brakeTarget, brakeDecision, adaptLane, otPull,
     hungerOf,

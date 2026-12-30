@@ -78,8 +78,11 @@ function ser(v, cars, G, depth, seen) {
 // The car's own keys SORTED: the key SET and every value are pinned, not the order a key was first added in (moving
 // gridUp's run into one resetFor call adds its never-seen keys in table order, around OvertakeMode.reset's ot* adds;
 // that is V8 shape, which tests/unit/car-fields-vm.test.mjs pins as one fast map, not car state).
+// The six per-step snapshot fields spell "no snapshot yet" as NaN since #15550 (undefined before): written as the old "u",
+// so the four digests stay the pinned ones and still prove that nothing else moved. predeclare and the episode rows pin the NaN.
+const NO_SNAP = new Set(["_snapProg", "_snapX", "_snapSpeed", "_preColS", "_preColX", "_preColSpd"]);
 function carText(c, cars, G) {
-  return Object.keys(c).sort().map((k) => k + "=" + (k === "track" ? "track" : ser(c[k], cars, G, 0, new Set()))).join("\n");
+  return Object.keys(c).sort().map((k) => k + "=" + (k === "track" ? "track" : NO_SNAP.has(k) && Number.isNaN(c[k]) ? "u" : ser(c[k], cars, G, 0, new Set()))).join("\n");
 }
 
 function digest(G) {
@@ -164,7 +167,9 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // (0d0dfcf8…17ea before); grid, rescue and episode held.
 // DIGEST_REDFLAG re-recorded for #15214 (Bryce pick A on #7148, APEX_PRINT_DIGEST=1), was a300888a…a276: Math.sqrt for Math.hypot in
 // the substep, a last-bit change. 244 of 6447 rows differ, none by more than 1.7e-8; grid, rescue and episode held.
-const DIGEST_REDFLAG = "3925f5ecb51379cb717be565e69e25ae599513d02fdb957397c5e56ce1c22bed";
+// DIGEST_REDFLAG re-recorded for #15215 (Bryce pick A on #7148, APEX_PRINT_DIGEST=1), was 3925f5ec…2bed: the AI wing's top-speed cost (AiDrive.wingDrag)
+// moves the 90 s Monza field the red flag stops; grid, rescue and episode held.
+const DIGEST_REDFLAG = "7cbc526b459fda846f401691c2dacee8334ccb4d533d2db274ca0759c0b2b402";
 // DIGEST_EPISODE re-recorded for #11753 (reset() starts the player on lap 1): setting G.player.lap back to 0 after the
 // final reset reproduces the old value 8b3ac309…7a37 exactly, so player.lap is the only field that moved. Re-recorded
 // again (reset() also sets player._recross and incidentInvalidLap true): setting both back to undefined reproduces 574d428f….

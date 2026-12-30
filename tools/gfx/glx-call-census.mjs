@@ -196,7 +196,7 @@ try {
     console.error("CENSUS MEASURED NOTHING — " + (out.err ||
       "0 drawElements a frame. The page rendered no geometry, so these counters " +
       "describe a dead render loop, not the renderer. Check for a page error " +
-      "(scratch/r13-diag.mjs pattern: page.on('pageerror')) before trusting any " +
+      "(listen with page.on('pageerror')) before trusting any " +
       "number here."));
     process.exitCode = 1;
   }

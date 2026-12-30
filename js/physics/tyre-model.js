@@ -54,7 +54,7 @@ const TyreModel = (function () {
   function isLevel(v) { return Object.prototype.hasOwnProperty.call(LEVELS, v); }
 
   // LATERAL FORCE CURVE — the shape of the tyre past its limit, for the
-  // player's per-axle bicycle model in game.js (AI cars take the Frenet step
+  // player's per-axle bicycle model in js/physics/player-forces.js (AI cars take the Frenet step
   // and never evaluate it). Input x = cs·α/mu (cornering stiffness times slip
   // angle over the axle's friction limit), output the normalised force in
   // [-1, 1], multiplied back by mu at the call site.
@@ -125,14 +125,17 @@ const TyreModel = (function () {
   //
   //   hard 0.92 → 1.06   medium 1.00 → 0.88   soft 1.12 → 0.67   hyper 1.36 → 0.38
   //
+  // These are the DERIVED values; the shipped hyper-soft row overrides to 0.30
+  // (js/car/parts.js).
+  //
   // THE SPREAD IS 2.9x, NOT THE CATALOG'S OWN 5x. Deriving straight off the
   // cornering stat gave the hyper-soft 0.22 of a distance — four stops in a
   // 25-lap race, which is a gimmick and not a strategy. The catalog's cornering
   // spread (0.92 → 1.36) is a CAREER PROGRESSION ladder wearing compound names,
   // about three times wider than a real compound range, so the curve is
   // deliberately flatter than the stat it reads. Real soft-vs-hard stint life is
-  // roughly 15-25 laps against 40+, i.e. ~2.3x; at 25 laps this lands hyper-soft
-  // on 9, soft on 17, medium on 22 and hard on 26 — two stops, one stop, one
+  // roughly 15-25 laps against 40+, i.e. ~2.3x; at 25 laps the curve would land hyper-soft
+  // on 9 (the shipped 0.30 runs 7.5), soft on 17, medium on 22 and hard on 26 — two stops, one stop, one
   // stop, none. That is the strategy space, and it is what these two numbers buy.
   //
   // Every row in js/car/parts.js carries its own `life` (authored from this
@@ -344,8 +347,8 @@ const TyreModel = (function () {
   // how much; traction loads the rear; the resting split leans slightly front
   // because a car set up for a race is understeer-limited on purpose.
   //
-  // Only the PLAYER consumes it: game.js runs the per-axle bicycle model for
-  // human cars alone (muF/muR), so an AI car accumulates the two numbers for
+  // Only the PLAYER consumes it: js/physics/player-forces.js runs the per-axle
+  // bicycle model for human cars alone (muF/muR), so an AI car accumulates the two numbers for
   // telemetry and drives on the mean. Same asymmetry the load model documents.
   const AXLE_LONG = 0.55;   // a full-effort brake or traction event tips this far
   const AXLE_REST = 0.06;   // the front's tilt on a neutral, purely lateral lap
@@ -379,14 +382,15 @@ const TyreModel = (function () {
   // therefore no decision — with two, backing off is a real move.
   //
   // What this buys, in the order it matters:
-  //   1. THE OUT-LAP. A fresh set leaves the pits at blanket temperature and is
-  //      worth ~0.4-0.6 s less than a warm one for a lap or so. That is the
-  //      counterweight the undercut needs: without it a stop is free and always
-  //      correct, which is a worse game than the one with the trade in it.
+  //   1. THE OUT-LAP. A fresh slick leaves the pits cold, and that costs about
+  //      0.1 s on a soft (life 0.67), 0.3 s on a medium (0.88) and 0.5 s on a
+  //      hard (1.05) against the same set held at its optimum (#15382; the
+  //      conditions and spread: docs/PHYSICS.md, "A fresh slick"). It takes the
+  //      edge off an undercut on a hard and hardly touches one on a soft.
   //   2. PUSH VS MANAGE. Overheat a set and it goes off NOW and comes back if
   //      you ease — the one tyre decision a 5-lap race can contain.
-  //   3. COMPOUND CHARACTER. Softs switch on in about a lap, hards take two or
-  //      three, so the compound choice reaches the out-lap too.
+  //   3. COMPOUND CHARACTER. Softs reach their window in 10-30 s of the out-lap,
+  //      hards in 24 s to over a lap, so the compound choice reaches it too.
   //
   // Degrees Celsius, because that is the unit the research is in and the unit a
   // HUD can show. Everything is 0/no-op while the setting is off.
@@ -410,8 +414,9 @@ const TyreModel = (function () {
   // track surface — asphalt runs warmer than air in the dry and near air when
   // wet (oxiphysics: Q_gen = slip_force·slip_speed, Q_cool = k·(T − T_sink);
   // docs.rs/oxiphysics-vehicle tire.rs TireTemperatureModel). Calibrated so a
-  // clean racing lap settles inside the window from a 30 C ambient, and a
-  // blanket-warm set reaches it in about a lap.
+  // clean racing lap settles inside the window from a 30 C ambient. Straight off
+  // the blankets, at load 1.1 and 0.75 of vTop, a soft (life 0.67) reaches the
+  // window in 5.5 s, a medium (0.88) in 12 s, a hard (1.05) in 21 s (unit-pinned).
   //
   // HEAT_ROLL is the free-rolling / load·speed term that kept clean-lap
   // equilibria; HEAT_SLIP adds the oxiphysics slip_force·slip_speed term on top
@@ -440,12 +445,12 @@ const TyreModel = (function () {
   const tAmb = (w) => T_AMBIENT[asRain(w)] ?? T_AMBIENT.dry;
   const tTrackDelta = (w) => T_TRACK_DELTA[asRain(w)] ?? T_TRACK_DELTA.dry;
   // Progress of the temperature blend. A local shower (arc.cell) outlives its ramp and then dries back to the
-  // start weather with weather-arc.js's TAU_DRY lag; holding f = 1 until the arc let go stepped the air 13 -> 30 C
+  // start weather with the arc's own drying lag (tauD, else weather-arc.js's TAU_DRY); holding f = 1 until the arc let go stepped the air 13 -> 30 C
   // and the asphalt 14 -> 48 C in one tick (R1, LIVE-DEBUGGER-RACE-2026-10-16).
   // WeatherArc.TAU_DRY is read at call time, never copied: weather-arc.js loads after this file, and a private
   // copy would drift from the road's own dry-back when that lag is retuned (#12621).
   function arcFrac(arc) {
-    if (arc.cell && arc.t >= arc.cell.life) return Math.exp(-(arc.t - arc.cell.life) / WeatherArc.TAU_DRY);
+    if (arc.cell && arc.t >= arc.cell.life) return Math.exp(-(arc.t - arc.cell.life) / (arc.tauD || WeatherArc.TAU_DRY));
     return clamp(arc.t / arc.dur, 0, 1);
   }
   // A re-targeted arc starts at amb0/trk0, the temperatures when armed (arcTemps of the arc it replaced, #9140 H3).
@@ -465,7 +470,7 @@ const TyreModel = (function () {
   // distinction — the surface can be cold while the core is fine, and the core
   // can be cooking while the surface reads normal.
   const EXCH = 0.020, COOL_B = 0.008;
-  // Softer compounds switch on faster (about a lap against two or three).
+  // Softer compounds switch on faster (the seconds are at the calibration note above).
   function warmRate(life) { return clamp(1.35 - 0.4 * ((life == null ? LIFE_MID : life) / LIFE_MID), 0.7, 1.5); }
 
   // EACH COMPOUND EQUILIBRATES NEAR ITS OWN WINDOW at racing load, and that has
@@ -475,8 +480,8 @@ const TyreModel = (function () {
   // optimum. Cooling is therefore solved for: given the reference lap below,
   // pick the cooling coefficient that puts equilibrium on the optimum. What
   // still differs between compounds is the TIME CONSTANT (both terms scale
-  // together), which is exactly the "softs switch on in a lap, hards in three"
-  // the research describes.
+  // together): softs switch on sooner than hards, the order the research gives,
+  // but in seconds where it says laps.
   //
   // "Near": the solve omits tempInto's EXCH drain, so a dry slick settles 2-5 C UNDER it, inside T_WINDOW (unit-pinned).
   //
@@ -868,9 +873,8 @@ const TyreModel = (function () {
       c.tyreWear = 0;
       c.tyreWearF = 0; c.tyreWearR = 0;
       // A FRESH SET COMES OUT OF BLANKETS, not up to temperature. This one line
-      // is the out-lap: the set is below its window for a lap or so and worth
-      // ~0.4-0.6 s less, which is the counterweight that stops an undercut from
-      // being free and therefore always correct.
+      // is the out-lap: about 0.1 s lost on a soft, 0.3 s on a medium and 0.5 s
+      // on a hard (dry, AI car alone after a real stop; docs/PHYSICS.md, #15382).
       const t0 = blanketTemp(c.tyre && c.tyre.tread, ambient());
       c.tyreTs = t0; c.tyreTb = t0;
       if (quali()) { c.tyreTs = optTemp(c.tyre.life, c.tyre.tread); c.tyreTb = c.tyreTs; }   // …except a qualifying set: warmed on the out-lap

@@ -590,9 +590,10 @@
       // Posted panels, not the theme's LED ribbon: this run stands along the
       // pit straight, where the pit complex rejects the apron, so a post-less
       // ribbon hung 0.15 m over bare ground (24 unsupported prims).
-      sponsorHoarding(0.935, 0.070, -1, 3.6, { h: 1.25, step: 10, style: "panel",
+      // On open run-off the board stands behind the driving limit; beside the pit wall it keeps its line.
+      for (const [s0, s1, gap] of [[0.935, 0.9425, 10.1], [0.944, 0.0345, 3.6], [0.036, 0.070, 10.1]]) sponsorHoarding(s0, s1, -1, gap, { h: 1.25, step: 10, style: "panel",
         palette: [[0.07, 0.30, 0.70], [0.94, 0.94, 0.93], [0.84, 0.10, 0.13]].flatMap((c) => [c, c, c]) });
-      sponsorHoarding(0.455, 0.520, 1, 3.6, { h: 1.25, step: 11,
+      sponsorHoarding(0.455, 0.520, 1, 10.1, { h: 1.25, step: 11,
         palette: [[0.07, 0.30, 0.70], [0.94, 0.94, 0.93]].flatMap((c) => [c, c, c]) });
       // Sponsor boards in 36 m one-colour blocks (#15316): the blue, white and red of the run-off stripes, set far back as the real boards are.
       {

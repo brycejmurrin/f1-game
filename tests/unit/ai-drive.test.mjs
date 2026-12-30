@@ -1152,6 +1152,29 @@ test("trail steps read the tick-start snapshot, not a neighbour already moved th
   assert.equal(lead._trYS, 1, "steps away from the trailer's snapshot side (x -1), not its live x 3");
 });
 
+// #15550: the snapshot fields start as NaN (CarFields.predeclare), and a JSON save writes that NaN as null.
+test("a car with no snapshot yet (NaN, null or absent) falls back to its live prog, x and speed", () => {
+  for (const none of [NaN, null, undefined]) {
+    const bare = { _snapProg: none, _snapX: none, _snapSpeed: none };
+    const a1 = { prog: 1059, speed: 50, tierV: 1, skill: 0.99, pitState: "none", ...bare };
+    const c1 = { prog: 1000, speed: 50, tierV: 1, skill: 1, trailT: 10, _trOf: a1, ...bare };
+    A.trailStep(c1, a1, true, false, 1 / 60);
+    assert.ok(c1.trailT > 10, `${none}: 59 m behind by live prog, inside the 60 m window`);
+    for (const [leadX, trX, side] of [[0, 3, -1], [0, -3, 1], [4, 3, 1]]) {
+      const lead = { prog: 1000, x: leadX, ...bare };
+      const tr = { prog: 955, x: trX, speed: 50, trailT: 20, _trOf: lead, passOf: null, ...bare };
+      assert.equal(A.trailYieldStep(lead, tr, false), true, `${none}: 0.9 s back by live prog and speed`);
+      assert.ok(Math.abs(lead._trYT - 10) < 1e-9, `${none}: half the trail time (${lead._trYT})`);
+      assert.equal(lead._trYS, side, `${none}: live x ${leadX} against ${trX}`);
+    }
+    const L = 5000, me = { prog: 3 * L + 1000, x: 0 };
+    const lapper = (x) => ({ prog: me.prog + L - 30, x, ...bare });
+    const near = lapper(0);
+    assert.equal(A.lapperBehind(me, [near, me], L, 72, false).o, near, `${none}: found in our lane by live x`);
+    assert.equal(A.lapperBehind(me, [lapper(8), me], L, 72, false).o, null, `${none}: live x 8 m off is another lane`);
+  }
+});
+
 test("side-by-side decisions reuse the human flag without retaining the other car", () => {
   const traits = { craft: 1, awareness: 1, experience: 1 };
   const args = (other) => A.sbsArgs(false, traits, 70, other, 60, 1, 64, 1.03);
@@ -2305,6 +2328,14 @@ test("AI wing grip: AiDrive.aeroGrip spans PhysicsConsts.AI_WING_GRIP about the 
   assert.equal(A.aeroGrip(0), 1 - 0.5 * K, "wing 0 loses the other half");
   assert.equal(A.lateralScale(0, 1, 1, 1, 72, 1), A.aeroGrip(1), "lateralScale reads it");
   assert.equal(A.lateralScales(0, 0, 1, 1, 72, 1, {}).lat, A.aeroGrip(0), "lateralScales reads it");
+});
+
+// #15215: the same wing's price in top speed, one rule for the race and qualifying.
+test("AI wing drag: AiDrive.wingDrag falls as the wing grows, neutral at 0.5", () => {
+  assert.equal(A.wingDrag(0.5), 1, "the neutral wing is the identity");
+  assert.equal(A.wingDrag(undefined), 1, "no wing on the car reads the neutral wing");
+  assert.ok(A.wingDrag(1) < 1 && A.wingDrag(0) > 1, "wing costs top speed, a low-drag car gains it");
+  assert.ok(Math.abs(A.wingDrag(0) - 1 - (1 - A.wingDrag(1))) < 1e-12, "even about neutral");
 });
 
 // #7125: bit-equality pins for vTopRef / pullReachM before any const consolidation drifts.

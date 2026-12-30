@@ -40,7 +40,7 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   REFUSED `gate`, a conflict or a red train car; `lease lapsed` with an archived owner alone is `WATCH #n` to the PR
   sentinel, never a `CONTINUE PR` (#8360 row 2); a churn PR (3+ adopters) gets one worker that stays until `land`.
 - OWNED includes the unit test the issue's Done-when names. A NEW `tests/unit` file also needs `tests/groups.json` (shared contract), `npm run gen`
-  and a docs/TESTING.md §5 coverage row (docs/TESTING.md §Adding a test file): put all three in OWNED.
+  and its own header comment (the §5 coverage page is generated; docs/TESTING.md §Test groups): put both files in OWNED.
   `node tools/ci/owned-registration.mjs <path>…` prints the registration files a NEW tool or test path in OWNED
   needs (hand or generated, `--json`), so OWNED names them before launch (#13319).
 - Re-verify on the deploy tip first. A hunt, survey or plan issue is a STAGING issue (D-059). Settle every human step
@@ -96,10 +96,10 @@ top-down and stops at the first row the counts refuse; the status page prints th
    history showing there is no live claim. `admit` (`admitOf` in `status-board.mjs`, which prints it) is
    `clamp(round(2 h × R) − landing − active
    drafts, 0, 5)`, R the merges per hour over the last 6 h (trains left out), parked drafts not counted; an empty
-   pipe admits at least 1. At `admit 0` launch only a `CONTINUE PR` that fixes a red or finishes an open PR, and read-only
-   TASKs. A launch order from Bryce is itself the override: quote it in the spec's `admitOverride {words, at}` (his N
-   wins) and launch, never ask again. `brief.mjs render --admit 0` refuses the rest, and still refuses a finishing
-   `CONTINUE PR` that is not `redFix` (tool gap, #15440).
+   pipe admits at least 1. At `admit 0` launch only red-fix (`redFix: true`) or finisher `CONTINUE PR`s and read-only
+   TASKs. A finisher (`finisher: true` with `finishLine`, one line naming what is left to do) only finishes an open PR
+   whose owner is gone, so it frees a slot. A launch order from Bryce is itself the override: quote it in the spec's
+   `admitOverride {words, at}` (his N wins) and launch, never ask again. `brief.mjs render --admit 0` refuses the rest.
 4. **Hunters**: on request only (D-#13312): Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
    flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
    The slice names its kind (`dir`, `journey`, `state`, `tests`, `realism`: skill `fleet`

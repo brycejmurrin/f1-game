@@ -81,6 +81,7 @@ export function resolveKnobs({ track, tod, wx, ids = null, changed = false, ligh
   if (!/^[a-z0-9_]+$/.test(track)) throw new Error(`track: a circuit id, not ${track}`);
   const { presets, defs, profileKey, createStore } = lighting;
   const k = profileKey(track, tod, night, wx);
+  const stormKey = wx === "storm" ? k.slice(0, -4) + "storm" : null;
   const store = createStore(track, tod, wx, night);
   const byId = new Map(defs.map((d) => [d.id, d]));
   const unknown = (ids || []).filter((id) => !byId.has(id));
@@ -89,6 +90,10 @@ export function resolveKnobs({ track, tod, wx, ids = null, changed = false, ligh
   const rows = [];
   for (const d of pick) {
     const layers = layerValues(presets, d, k);
+    if (stormKey && layers.key === k && typeof presets[stormKey]?.[d.id] === "number") {
+      layers.track = presets[stormKey][d.id];
+      layers.key = stormKey;
+    }
     const resolved = store.shipped(d.id);
     const setByLayer = ["*", "*|tod|wx", "track", "*|tod"].some((l) => layers[l] !== null);
     if (!ids && !setByLayer) continue;

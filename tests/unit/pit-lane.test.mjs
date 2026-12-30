@@ -397,11 +397,16 @@ test("turning tyre wear off releases every pit-owned state", () => {
 
 test("a car that merely RUNS WIDE at the entry does not get pitted", () => {
   // The failure that killed the half-plane test, refused three ways over.
-  const { pits, car } = commitSession();
-  // 1. Not far enough over — a drift, not a line.
-  const drift = car(P.COMMIT_FRAC - 0.15);
+  const { pits, car, hw } = commitSession();
+  // 1. Not far enough over — a drift, not a line. The threshold on a painted
+  // lane is the lane's inner edge, so straddle it by a centimetre each way.
+  const edgeAt = (hw - P.laneWidth(hw)) / hw;
+  const drift = car(edgeAt - 0.01 / hw);
   for (let i = 0; i < 20; i++) pits.update(drift, 0.1);
   assert.equal(!!drift.pitArmed, false, "a drift toward the pit wall called a stop");
+  const over = car(edgeAt + 0.01 / hw);
+  for (let i = 0; i < 20; i++) pits.update(over, 0.1);
+  assert.equal(!!over.pitArmed, true, "a car held just inside the painted lane called no stop");
   // 2. Far enough, but not HELD — the dwell resets the moment the car comes back.
   const wobble = car(0.9);
   pits.update(wobble, P.COMMIT_S * 0.8);

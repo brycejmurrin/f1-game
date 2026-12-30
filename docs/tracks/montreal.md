@@ -22,7 +22,8 @@ Essentially **flat** — a reclaimed island with no real gradient. Keep the grou
 Clockwise; s=0.0 at start/finish on the main straight.
 | s | Side | Dist | Landmark — box-modelling note |
 |------|------|------|-------------------------------|
-| 0.02 | R | close | Pit wall & grandstand — long low grey box, thin railing boxes |
+| 0.00 | L | close | Pit wall & garages — long low grey box, thin railing boxes; Espace Paddock behind |
+| 0.02 | R | close | Main grandstand facing the pits |
 | 0.04 | both | close | Senna S (T1–2) chicane — angled wall boxes, red/white kerb slabs |
 | 0.10 | L | mid | Olympic Basin rowing lake — wide flat teal plane behind low wall |
 | 0.15 | both | mid | Parkland trees — clusters of green cube canopies on brown trunk boxes |

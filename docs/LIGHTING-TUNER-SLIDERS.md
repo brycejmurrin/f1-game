@@ -581,11 +581,11 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `lampCull` | LAMP COUNT | 16 … 48 | 40 | — |   | apex.js, frame-lights.js×3 |
 | `lampCullFade` | LAMP CULL FADE | 0.02 … 0.9 | 0.35 | — | ✓ | frame-lights.js×2 |
 | `lampGapFill` | DARK-GAP FILL | 0 … 150 | 60 | — |   | track-lights.js×2 |
-| `lampBehindBias` | BEHIND-CAM BIAS | 0.2 … 8 | 5.25 | — |   | frame-lights.js×3 |
+| `lampBehindBias` | BEHIND-CAM BIAS | 0.2 … 8 | 5.25 | — | ✓ | frame-lights.js×3 |
 | `roadChunkLamps` | PER-CHUNK ROAD | 0 … 1 | 0 | — | ✓ | apex.js, game.js×4, chunked.js, glx.js×3, shadow-pass.js |
 | `lampBake` | BAKED LAMP POOLS | 0 … 1 | 1 | — |   | game.js×5, atmosphere.js×2, glx.js×6 |
 | `festive` | FESTIVE LIGHTS | 0 … 2 | 0 | — |   | apex.js, game.js, profiles.js, build-client.js, build-worker.js, festive-lights.js×4 |
-| `perChunkLights` | PER-CHUNK LAMPS | 0 … 1 | 0 | — | ✓ | apex.js×3, game.js×8, frame-lights.js×3, profiles.js×3, tuner-panel.js, chunked.js×3, glx.js |
+| `perChunkLights` | PER-CHUNK LAMPS | 0 … 1 | 0 | — | ✓ | apex.js×3, game.js×8, frame-lights.js×3, tuner-panel.js, chunked.js×3, glx.js |
 | `lampReach` | LAMP REACH AHEAD | 1 … 4 | 1 | — |   | frame-lights.js×2 |
 | `lampNearClamp` | LAMP NEAR CLAMP | 1 … 8.5 | 4 | `uLampNearClamp` | ✓ | game.js, atmosphere.js×2 |
 
@@ -620,7 +620,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `hazeWetShare` | WET HAZE SHARE | 0 … 0.55 | 0.22 | — |   | game.js×2 |
 | `hazeCloudShare` | CLOUD HAZE SHARE | 0 … 0.3 | 0.12 | — |   | game.js×2 |
 | `fogClip` | FOG GLOW CLIP | 0 … 1.75 | 0.7 | `uLampFogClip` | ✓ | — |
-| `fogSunCore` | FOG SUN CORE | 0 … 1.5 | 0.6 | `uFogSunCore` |   | — |
+| `fogSunCore` | FOG SUN CORE | 0 … 1.5 | 0.6 | `uFogSunCore` | ✓ | — |
 | `overcastFogMul` | OVERCAST FOG BOOST | 1 … 2.75 | 1.7 | — |   | atmosphere.js×2 |
 | `fogWxMul` | FOG BOOST | 1 … 2.75 | 1.5 | — |   | atmosphere.js×2 |
 | `lampVolBase` | BEAMS (CLEAR) | 0 … 0.7 | 0.05 | — | ✓ | game.js |
@@ -669,7 +669,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | id | slider | range | def | uniform | preset | consumed in |
 |---|---|---|---|---|---|---|
 | `cloudCover` | CLOUD COVER | -1 … 1 | 0 | — | ✓ | atmosphere.js×3 |
-| `cloudShadowDim` | CLOUD SHADOW DEPTH | 0 … 1 | 0.8 | `uCloudShadowDim` |   | — |
+| `cloudShadowDim` | CLOUD SHADOW DEPTH | 0 … 1 | 0.8 | `uCloudShadowDim` | ✓ | — |
 | `cloudSpeed` | CLOUD SPEED | 0 … 2.5 | 1 | `uCloudSpeed` |   | game.js×4, glx.js×2, post.js |
 | `starBright` | STAR BRIGHTNESS | 0 … 2.5 | 1 | `uStarBright` | ✓ | game.js×2, glx.js×2 |
 | `starDensity` | STAR DENSITY | 0.2 … 2.2 | 1 | `uStarDensity` |   | game.js×2, glx.js×2 |
@@ -688,14 +688,14 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `cityGlowReach` | CITY GLOW REACH | 0.04 … 2.44 | 1 | `uCityGlowReach` |   | game.js×2, glx.js×2 |
 | `cloudDef` | CLOUD DEFINITION | 0 … 1.2 | 1 | `uCloudDef` |   | game.js×2, glx.js×2 |
 | `skyColorSat` | SKY COLOUR SATURATION | 0 … 2.5 | 1 | — | ✓ | atmosphere.js×2 |
-| `wetness` | WETNESS | -0.05 … 1 | -0.05 | — |   | apex.js, game.js×12, ai-pitwall.js, driving-coach.js, pit-strategy.js, race-control.js, real-race.js, weather-arc.js×8, glx.js×2, lamp-streak.js, puddles.js×2 |
+| `wetness` | WETNESS | -0.05 … 1 | -0.05 | — |   | apex.js×2, game.js×12, ai-pitwall.js, driving-coach.js, pit-strategy.js, race-control.js, real-race.js, weather-arc.js×8, glx.js×2, lamp-streak.js, puddles.js×2 |
 | `rainCount` | RAIN INTENSITY | 20 … 1000 | 360 | — | ✓ | particles.js×2 |
 | `rainStreak` | RAIN STREAK LEN | 0.04 … 2.44 | 1 | — | ✓ | particles.js |
 | `rainSpeed` | RAIN FALL SPEED | 0.04 … 2.44 | 1 | — | ✓ | particles.js×2 |
 | `drizzleCount` | DRIZZLE DENSITY | 0 … 1 | 0.3 | — | ✓ | particles.js×2 |
 | `drizzleLen` | DRIZZLE STREAK | 0 … 1 | 0.5 | — |   | particles.js×2 |
 | `drizzleSpeed` | DRIZZLE FALL SPEED | 0 … 1 | 0.6 | — |   | particles.js×2 |
-| `rainOpacity` | RAIN OPACITY | 0 … 4 | 1 | — |   | particles.js×2 |
+| `rainOpacity` | RAIN OPACITY | 0 … 4 | 1 | — | ✓ | particles.js×2 |
 | `rainWind` | RAIN WIND | -3 … 3 | 0.18 | — | ✓ | particles.js×2 |
 | `rainShearWind` | RAIN SPEED SLANT | 0 … 2.25 | 0.9 | — |   | particles.js×2 |
 | `rainShearLen` | RAIN SPEED STRETCH | 0 … 5 | 2 | — |   | particles.js×2 |
@@ -726,11 +726,11 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `gainR` | GAIN · RED | 0.4 … 2.5 | 1 | — | ✓ | post-common.js×2 |
 | `gainG` | GAIN · GREEN | 0.4 … 2.5 | 1 | — | ✓ | post-common.js×2 |
 | `gainB` | GAIN · BLUE | 0.4 … 2.5 | 1 | — | ✓ | post-common.js×2 |
-| `vibrance` | VIBRANCE | 0 … 1.5 | 0.2 | `uVibrance` |   | — |
+| `vibrance` | VIBRANCE | 0 … 1.5 | 0.2 | `uVibrance` | ✓ | — |
 | `tint` | WARM / COOL | -6 … 6 | 0 | `uTint` | ✓ | scene-moods.js, scene.js, track-lights.js×2, gltf.js, geom.js, baked-models.js×6, graph.js |
-| `gradeStr` | GRADE STRENGTH | 0 … 2.5 | 1 | — |   | game.js |
-| `shadowHue` | SHADOW TINT HUE | -180 … 180 | 0 | — |   | game.js×2 |
-| `hiHue` | HIGHLIGHT TINT HUE | -180 … 180 | 0 | — |   | game.js×2 |
+| `gradeStr` | GRADE STRENGTH | 0 … 2.5 | 1 | — | ✓ | game.js |
+| `shadowHue` | SHADOW TINT HUE | -180 … 180 | 0 | — | ✓ | game.js×2 |
+| `hiHue` | HIGHLIGHT TINT HUE | -180 … 180 | 0 | — | ✓ | game.js×2 |
 | `vignetteSoft` | VIGNETTE REACH | 0.1 … 0.69 | 0.35 | `uVigSoft` |   | — |
 | `blackLift` | BLACK FLOOR | 0 … 0.2 | 0.005 | `uBlackLift` | ✓ | — |
 | `whitePoint` | ACES WHITE SCALE | 0.08 … 2.38 | 1 | `uWhitePoint` |   | — |
@@ -793,7 +793,7 @@ Two tools exist for measuring and visualising slider effects. They use
 | Camera lock | Yes — `A.view({eye,target})` pinned between shots | No — each shot parks fresh |
 | renderClock | Pinned to 0 (no sky drift) | Not pinned |
 | Pixel diff | `filter.png`, `heat.png`, MAD/p99 stats | No — raw screenshots only |
-| Stitched sheet | `sheet.png` per knob | `docs/look-survey/<id>_grid.png` (via look-survey-sheet.py; commit on `track-survey-assets`) |
+| Stitched sheet | `sheet.png` per knob | `artifacts/lighting/sheets/<id>_grid.png` (via look-survey-sheet.py; gitignored, publish through the evidence workflow) |
 | Can run together | **No** — check `pgrep -a chromium` first | **No** |
 
 ### slider-effect quick reference

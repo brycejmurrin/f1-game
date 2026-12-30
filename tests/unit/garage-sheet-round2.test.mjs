@@ -717,3 +717,46 @@ test("#14942 MY TEAM garage DRIVER chips come from Career.gridDrivers and carry 
   assert.equal(chips[0].textContent, "YOU (car 44 seat)");
   assert.equal(chips[1].textContent, "#34 Kai Lindqvist");
 });
+
+test("SHARE DESIGN CARD encodes the same colours and finish as SAVE & FIT", async () => {
+  const f = paintFixture(), { h, pane } = f.open(), { sb } = h;
+  Object.assign(sb, { TextEncoder, TextDecoder, URL, btoa, atob, Blob, Uint8Array,
+    location: { origin: "https://x.test", pathname: "/", href: "https://x.test/" } });
+  for (const file of ["js/car/liveries.js", "js/ui/settings-export.js", "js/ui/share-code.js", "js/share/share-card-data.js"])
+    vm.runInContext(src(file), sb, { filename: absSrc(file) });
+  let card, text;
+  sb.GameResults = { ensureLoaded: async () => true };
+  sb.ShareCardChips = { preview(build, name, caption) { card = build(); text = caption(); } };
+  sb.Car3D.FINISH_SURFACE.matte = {};
+  pane.querySelector(".cs-liv-edit").onclick();
+  const colour = pane.querySelectorAll("input").find(i => i.dataset.livField === "c1");
+  colour.value = "#3377ff"; colour.oninput(); colour.onchange();
+  pane.querySelectorAll("button").find(b => b.dataset.csFinish === "matte").onclick();
+  pane.querySelectorAll("button").find(b => b.id === "cs-liv-design-card").onclick();
+  await new Promise(setImmediate);
+  assert.ok(card, "preview built");
+  assert.match(text, /APXL1\.p\./);
+  const decoded = sb.ShareCode.decode(card.link);
+  assert.equal(decoded.ok, true);
+  assert.equal(decoded.team, "mercedes");
+  assert.equal(h.G.getLiveryId("mercedes"), f.old.id);
+  pane.querySelector(".cs-liv-ed-save").onclick();
+  const saved = h.G.getCustomLiveries("mercedes")[0];
+  assert.equal(saved.finish, "matte");
+  assert.match(decoded.livery.id, /^card_/);
+  assert.deepEqual(JSON.parse(JSON.stringify(decoded.livery)), { ...JSON.parse(JSON.stringify(saved)), id: decoded.livery.id });
+  // An import replaces by id: the same design keeps its id, a different one gets its own.
+  const share = async (hex) => {
+    pane.querySelector(".cs-liv-edit").onclick();
+    const input = pane.querySelectorAll("input").find(i => i.dataset.livField === "c1");
+    input.value = hex; input.oninput(); input.onchange();
+    pane.querySelectorAll("button").find(b => b.id === "cs-liv-design-card").onclick();
+    await new Promise(setImmediate);
+    const id = sb.ShareCode.decode(card.link).livery.id;
+    pane.querySelector(".cs-liv-ed-cancel").onclick();
+    return id;
+  };
+  const first = await share("#112233");
+  assert.notEqual(await share("#445566"), first);
+  assert.equal(await share("#112233"), first);
+});

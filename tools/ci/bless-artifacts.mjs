@@ -12,7 +12,8 @@
 //                           from HEAD and its `_blessed.reason` is this run's APEX_BASELINE_REASON (the writers stamp a
 //                           fresh `at`, so a rewrite always differs), plus the perf run's JSON when this shard made it.
 //                           A shard that wrote nothing stages only its manifest.
-//   --merge   (bless job)   read every shard's staged dir (named by its artifact, blessed-shard-<group>-<n>), refuse
+//   --merge   (bless job)   read every shard's staged dir (named by its artifact, blessed-shard-<group>-<n>; a lone
+//                           shard's files sit in --in itself), refuse
 //                           a file staged by two shards and a run that staged no
 //                           baseline at all, and write ONE tree (artifacts/blessed-baselines/) for one artifact.
 //
@@ -100,8 +101,14 @@ function stage() {
 function merge() {
   const inDir = path.resolve(ROOT, arg("--in", "artifacts/blessed-shards"));
   const out = path.resolve(ROOT, arg("--out", "artifacts/blessed-baselines"));
-  const dirs = fs.existsSync(inDir) ? fs.readdirSync(inDir).map((d) => path.join(inDir, d)).filter((d) => fs.existsSync(path.join(d, MANIFEST))) : [];
-  const manifests = dirs.map((d) => ({ ...JSON.parse(fs.readFileSync(path.join(d, MANIFEST), "utf8")), dir: d, shard: path.basename(d) }));
+  const hasManifest = (d) => fs.existsSync(path.join(d, MANIFEST));
+  // download-artifact unpacks a lone matching artifact into `path` itself, with no folder named after it (#15516).
+  const flat = hasManifest(inDir);
+  const dirs = flat ? [inDir] : fs.existsSync(inDir) ? fs.readdirSync(inDir).map((d) => path.join(inDir, d)).filter(hasManifest) : [];
+  const manifests = dirs.map((d) => {
+    const m = JSON.parse(fs.readFileSync(path.join(d, MANIFEST), "utf8"));
+    return { ...m, dir: d, shard: flat ? m.shard ?? "1" : path.basename(d) };
+  });
   const res = mergeStaged(manifests);
   if (res.error) { console.error(`::error::bless merge: ${res.error}`); process.exit(1); }
   fs.rmSync(out, { recursive: true, force: true });

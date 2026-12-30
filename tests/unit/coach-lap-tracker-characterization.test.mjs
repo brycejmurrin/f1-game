@@ -18,6 +18,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { allocPerCall } from "../helpers/alloc-per-call.mjs";
 
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../../tools/manifest.cjs");
@@ -121,4 +122,28 @@ test("lap tracker: a mid-lap swap to a much faster reference is dropped, not wra
   const fast = [PB[0], { at: { 100: 0, 500: 8, 980: 15 }, best: 30 }];
   const got = await play([{ s: 0 }, { s: 105 }, { hold: 21, s: 505 }, { swap: true, hold: 20, s: 985 }, { hold: 23, s: 105 }], { ghosts: fast });
   assert.deepEqual(got.status.segments.map((r) => r[0]).sort(), [1, 3], "T2's segment spans two reference laps: dropped");
+});
+
+// #15553 m3: Time Trial asks for the corner list every frame; only a change of track may cost anything.
+const TRACKER = "js/race/coach-lap-tracker.js";
+test("cornerBounds: repeated calls on one track allocate no string (#15553)", () => {
+  const r = allocPerCall(`(() => { const t = CoachLapTracker.create({ track: { total: 5793.25, def: { id: "monza", turns: [0.1, 0.5, 0.98] } } });
+    return () => { if (t.cornerBounds().length !== 3) throw new Error("wrong corners"); }; })()`,
+    { prelude: [new URL("../../" + TRACKER, import.meta.url).pathname] });
+  assert.equal(r.gcInside, false);
+  assert.equal(r.bytesPerCall, 0, `cornerBounds allocates ${r.bytes} B over 20000 calls`);
+});
+test("cornerBounds: the id, the length and the corner count each rebuild the list (#15553)", () => {
+  const g = { track: null }, ctx = vm.createContext({});
+  vm.runInContext(read(TRACKER), ctx, { filename: absSrc(TRACKER) });
+  const t = vm.runInContext("CoachLapTracker", ctx).create(g);
+  const at = (id, total, turns) => { g.track = { total, def: { id, turns } }; return t.cornerBounds(); };
+  const s = (list) => Array.from(list, (b) => r3(b.s));
+  const first = at("a", 1000, [0.1, 0.5]);
+  assert.deepEqual(s(first), [100, 500]);
+  assert.equal(at("a", 1000, [0.1, 0.5]), first, "the same track keeps its list");
+  assert.deepEqual(s(at("b", 1000, [0.2, 0.6])), [200, 600], "id");
+  assert.deepEqual(s(at("b", 2000, [0.2, 0.6])), [400, 1200], "length");
+  assert.deepEqual(s(at("b", 2000, [0.2, 0.6, 0.9])), [400, 1200, 1800], "corner count");
+  assert.deepEqual(s(at(undefined, 2000, [0.1, 0.2, 0.3])), [200, 400, 600], "a track with no id");
 });

@@ -14,10 +14,11 @@ wrappers stripped). Every simple command must be a read:
     curl without an upload, a body, a non-GET method or an output file; wget only to stdout;
   * node --test, a node / python tool under tools/ (not tools/gen/, not a tools/docs/gen-*), with no write flag
     (--write --apply --update --fix --auto-raise --fold --save, --install-cloud-cwd-shim) and an --out / --g-out file
-    only under scratch/ or artifacts/ (#8360 row 8), `node -e` / `python3 -c` with no file-write call;
+    only under scratch/ or artifacts/ (#8360 row 8), not a cursor-agents.mjs control verb (#15217), `node -e` / `python3 -c` with no file-write call;
   * npm run test:*, npm ls / view / --version; shell plumbing (cd, export of assignments, test, true, sleep …).
 
-A redirection, tee, mkdir or touch may target only /dev/null, scratch/ or artifacts/ (the agent's own report).
+A redirection, tee, mkdir or touch may target only /dev/null, scratch/ or artifacts/ (the agent's own report). A path is
+judged inside the checkout that holds it: ROOT, or a linked worktree of the same repo inside ROOT.
 ONE exception per agent: READONLY_BASH_ALLOW (env) or $1, a regex the WHOLE command must match.
 A seatbelt against accidents, not a boundary. Exit 2 refuses; an unreadable payload or command is a refusal.
 """
@@ -44,6 +45,8 @@ GH_READ = {"view", "list", "checks", "diff", "status", "watch"}
 WRITE_FLAG = re.compile(r"^--(write|apply|update|fix|auto-raise|fold|save|commit|push|delete|prune|install-cloud-cwd-shim)(=|$)")
 # A flag whose value is a file the tool writes (extract-module.mjs --out / --g-out; #8360 row 8): only an own_path.
 OUT_FLAG = ("--out", "--g-out")
+# tools/ci/cursor-agents.mjs verbs that start, steer or end a cloud agent (#15217); its other verbs read.
+CURSOR_CONTROL = {"launch", "followup", "cancel", "archive", "delete"}
 FILE_WRITE = re.compile(r"writeFileSync|appendFileSync|createWriteStream|copyFileSync|renameSync|unlinkSync|rmSync|mkdirSync|"
                         r"rmdirSync|writeFile\(|appendFile\(|\.write_text\(|\.write_bytes\(|shutil\.|os\.remove|os\.unlink|"
                         r"os\.rename|open\([^)]*['\"][wax+]")
@@ -56,23 +59,60 @@ def why(msg):
     sys.exit(2)
 
 
+def common_dir(top):
+    """The git common dir of the checkout at `top` (a linked worktree's is its main checkout's); None when unreadable."""
+    g = os.path.join(top, ".git")
+    try:
+        if os.path.isdir(g):
+            return os.path.realpath(g)
+        with open(g, encoding="utf8") as f:
+            g = os.path.join(top, f.read().split("gitdir:", 1)[1].strip())
+        with open(os.path.join(g, "commondir"), encoding="utf8") as f:
+            return os.path.realpath(os.path.join(g, f.read().strip()))
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def repo_rel(path, cwd=None):
+    """`path` relative to the innermost checkout that holds it: ROOT, or a linked worktree of the same repo inside ROOT
+    (ROOT/scratch/<name>). Symlinks resolved; "" outside ROOT."""
+    p, root = os.path.realpath(os.path.join(cwd or CWD, path)), os.path.realpath(ROOT)
+    if p != root and not p.startswith(root + os.sep):
+        return ""
+    mine, top = common_dir(root), p
+    while True:
+        if top == root or (mine and os.path.lexists(os.path.join(top, ".git")) and common_dir(top) == mine):
+            return os.path.relpath(p, top).replace(os.sep, "/")
+        top = os.path.dirname(top)
+
+
+# The call's directory, and the one a literal `cd` in the command has moved to so far.
+CWD = HERE = os.getcwd()
+
+
 def own_path(t):
-    """True for a target the reporter may write: /dev/null & co, or under scratch/ or artifacts/ of this repo."""
+    """True for a target the reporter may write: /dev/null & co, or under scratch/ or artifacts/ of its checkout. After a
+    `cd` it must be one from both directories: a subshell's `cd` does not last, so neither alone is certain."""
     if t in ("/dev/null", "/dev/stdout", "/dev/stderr", "-") or re.fullmatch(r"/dev/fd/\d+", t):
         return True
-    p = os.path.normpath(t if os.path.isabs(t) else os.path.join(os.getcwd(), t))
-    root = os.path.realpath(ROOT)
-    return any(p == os.path.join(root, d) or p.startswith(os.path.join(root, d) + os.sep) for d in ("scratch", "artifacts"))
+    return all(repo_rel(t, d).split("/")[0] in ("scratch", "artifacts") for d in {CWD, HERE})
 
 
 def judge(c):
+    global HERE
     a, p = c.argv, c.prog
     for op, t in c.redirs:
-        if op in (">", ">>", ">|", "&>", "&>>", "<>") and not own_path(t):
+        if op == ">&" and re.fullmatch(r"\d*-?", t or ""):     # 2>&1, >&-: a descriptor; `>& file` writes the file
+            continue
+        if op in (">", ">>", ">|", "&>", "&>>", "<>", ">&") and not own_path(t):
             why("the command redirects output into %s" % (t or "a file"))
     if not a:
         return
     args = a[1:]
+    if p in ("cd", "pushd"):
+        to = next((x for x in args if not x.startswith("-")), "")
+        if to and not re.search(r"[$`*?~]", to):
+            HERE = os.path.join(HERE, to)
     if p in ("tee", "mkdir", "touch"):
         for t in (x for x in args if not x.startswith("-")):
             if not own_path(t):
@@ -191,11 +231,18 @@ def judge(c):
         if "--test" in args or args[:1] in (["--check"], ["-c"]) and p == "node" or args[:2] == ["-m", "json.tool"] or args[:1] in (["--version"], ["-v"], ["-V"]):
             return
         script = next((x for x in args if not x.startswith("-")), "")
-        rel = os.path.relpath(os.path.realpath(script), os.path.realpath(ROOT)).replace(os.sep, "/") if script else ""
+        rel = repo_rel(script) if script else ""
         if rel.startswith("tools/") and not rel.startswith(("tools/gen/", "tools/hooks/")) and not re.match(r"tools/docs/gen-", rel):
             bad = [x for x in args if WRITE_FLAG.match(x)]
             if bad:
                 why("%s %s writes" % (rel, bad[0]))
+            if rel == "tools/ci/cursor-agents.mjs":
+                verb = args[args.index(script) + 1:]
+                if "--account" in verb:     # the CLI drops `--account <alias>`, then reads its verb
+                    at = verb.index("--account")
+                    del verb[at:at + 2]
+                if verb and verb[0] in CURSOR_CONTROL:
+                    why("%s %s controls a cloud agent" % (rel, verb[0]))
             for k, x in enumerate(args):
                 flag, eq, val = x.partition("=")
                 if flag in OUT_FLAG:

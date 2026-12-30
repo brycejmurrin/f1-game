@@ -12,6 +12,10 @@
               addCyl, forestEdge, cityFront,
               modelGroup, groundPatch, broadcastCompound, cameraTower,
               sponsorHoarding, broadleafFall, lapBounds, py, terrainYAt, foundation, groundAt } = api;
+      // Wall and board colours (#15315): Brazilian yellow, green and blue, in blocks of 24 m or more with bare steel between.
+      const WRAPS = { base: [0.66, 0.66, 0.65], wraps: [[0.96, 0.82, 0.16], [0.10, 0.52, 0.28], [0.14, 0.34, 0.68]] };
+      const BOARDS = [...WRAPS.wraps, [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
       // Subtropical broadleaf canopy greens + flowering jacaranda.
       const BROAD = [[0.20, 0.42, 0.18], [0.24, 0.47, 0.20], [0.18, 0.38, 0.17]];
       const JACARANDA = [0.56, 0.44, 0.74];
@@ -342,10 +346,10 @@
       }
 
       // Pit wall: solid low concrete barrier on the pit (driver's left) side
-      wall(0.96, 0.06, pitSide, 2.4, 1.1, [0.82, 0.82, 0.84], 0.45);
+      wall(0.96, 0.06, pitSide, 2.4, 1.1, [0.82, 0.82, 0.84], 0.45, 0, WRAPS);
       // DETAIL: Brazilian GP hoarding on the pit-straight outer wall.
       sponsorHoarding(0.96, 0.05, pitSide, 4.5, {
-        palette: [[0.96, 0.82, 0.16], [0.12, 0.58, 0.30], [0.90, 0.90, 0.90], [0.16, 0.38, 0.72]],
+        step: 12, palette: BOARDS,
       });
       for (const s of [0.97, 0.99, 0.01, 0.03])
         billboard(K(s), pitSide, 22, 14, 5.5, (Math.round(s * 100) & 1)
@@ -831,7 +835,7 @@
       }
 
       sponsorHoarding(0.55, 0.615, 1, 10, {
-        palette: [[0.96, 0.82, 0.16], [0.12, 0.58, 0.30], [0.16, 0.38, 0.72], [0.90, 0.90, 0.90]],
+        step: 12, palette: BOARDS,
       });
       for (const [s, side] of [[0.6265, -1], [0.6629, 1]]) {
         const k = K(s);
@@ -887,12 +891,17 @@
       billboard(K(0.92), -1, 18, 13, 5, [0.92, 0.90, 0.86]);
       wall(0.88, 0.96, 1, 3, 4.5, [0.58, 0.57, 0.54], 0.6);
 
-      fence(0.90, 0.10, -1, 4.0, 3.4, [0.66, 0.68, 0.70]);
-      fence(0.24, 0.30,  1, 4.0, 3.0, [0.64, 0.66, 0.68]);
-      fence(0.68, 0.74,  1, 4.0, 3.0, [0.64, 0.66, 0.68]);
+      fence(0.90, 0.934, -1, 10.3, 3.4, [0.66, 0.68, 0.70]);
+      fence(0.935, 0.0925, -1, 4.0, 3.4, [0.66, 0.68, 0.70]);   // behind the pit wall and the T1 barrier
+      fence(0.093, 0.10, -1, 10.3, 3.4, [0.66, 0.68, 0.70]);
+      fence(0.24, 0.30,  1, 10.3, 3.0, [0.64, 0.66, 0.68]);
+      fence(0.68, 0.74,  1, 10.3, 3.0, [0.64, 0.66, 0.68]);
       guardrail(0.10, 0.22,  1, 3.0, [0.74, 0.74, 0.78]);
       guardrail(0.30, 0.42, -1, 3.0, [0.74, 0.74, 0.78]);
       guardrail(0.50, 0.66,  1, 3.0, [0.74, 0.74, 0.78]);
+      sponsorHoarding(0.11, 0.21, 1, 3.0, RAIL_ADS);
+      sponsorHoarding(0.3225, 0.41, -1, 3.0, RAIL_ADS);   // starts past the tight bend, where a 12 m board would stick out past the rail
+      sponsorHoarding(0.97, 0.03, 1, 10.4, { step: 12, palette: BOARDS });   // opposite the pits, past a car's reach (10 m)
 
       // Marshal posts spaced around the lap (orange roofs)
       for (const s of [0.12, 0.20, 0.34, 0.56, 0.62, 0.76]) {

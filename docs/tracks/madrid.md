@@ -27,7 +27,8 @@ Bright, dry Spanish midday — hard sun, crisp shadows, minimal fog (a faint dus
 ## 4. Landmarks & surroundings by lap position
 | s | Side | Dist | Landmark — box-modelling note |
 |------|------|------|-------------------------------|
-| 0.00 | R | close | Pit wall & main grandstand — long low grey box, thin white-roof cap |
+| 0.00 | R | close | Pit wall & garages — long low grey box |
+| 0.00 | L | close | Main grandstand facing the pits — thin white-roof cap |
 | 0.02 | both | mid | IFEMA exhibition halls — huge flat white rectangular boxes, glass-blue strip |
 | 0.08 | both | mid | T1 chicane + **motorway overpass** — pale concrete portal deck cars pass under |
 | 0.20 | L | far | Dry plains scrub — flat straw-tan ground plane, sparse olive shrub cubes |
