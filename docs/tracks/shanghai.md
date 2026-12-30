@@ -51,8 +51,8 @@ the high point to Turn 2 requires work on nearby scenery supports. A trial
 | 0.45 | R | mid | Mid-sector grandstand: low stepped grey box bank |
 | 0.47 | over | near | Mid-arena spectator footbridge: white span crossing the track (7.2 m clearance) |
 | 0.62 | L | far | Marsh/treeline: flat green mound strips + wetland plane |
-| 0.78 | R | near | Long back straight: open flat green/grey verges, sparse signage boxes |
-| 0.90 | L | mid | T14 hairpin grandstand: curved bank of stepped grey boxes + pale runoff apron |
+| 0.60–0.81 | R | near | Long back straight: open flat green/grey verges, sparse signage boxes |
+| 0.82 | L | mid | T14 hairpin grandstand: curved bank of stepped grey boxes + pale runoff apron |
 | 0.96 | R | near | Pit entry buildings: white boxes returning to main complex |
 
 ### Twin wing bridges — what is sourced vs uncertain
@@ -74,8 +74,8 @@ the high point to Turn 2 requires work on nearby scenery supports. A trial
 
 ## 5. Track Features
 - **T1–3 snail spiral (s≈0.04–0.10):** tightening decreasing-radius right that coils inward — pale coiling runoff pads + strong kerb rhythm so it reads from the cockpit.
-- **Long back straight (s≈0.72–0.88):** ~1.2 km dead-straight, one of F1's longest; open marsh verges (no tower wall).
-- **T14 hairpin (s≈0.90):** heavy braking at the straight's end — sharp tight left, pale runoff apron.
+- **Long back straight (s≈0.60–0.81):** ~1.2 km dead-straight, one of F1's longest; open marsh verges (no tower wall).
+- **T14 hairpin (s≈0.82):** heavy braking at the straight's end — sharp tight right, pale runoff apron.
 - **Kerbs:** red/white striped low boxes on apexes and exits; denser through the snail.
 
 ## 6. Modelling Notes

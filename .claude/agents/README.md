@@ -83,7 +83,9 @@ one of them.
   browser MCP servers are simply absent from every card but none: omission
   beats a deny hook, and `mcp-browser-guard.sh` still refuses them to any
   subagent that somehow lists them.
-- Per-agent `hooks:` frontmatter (run only while that agent runs): the
+- Per-agent `hooks:` frontmatter (run only while that agent runs; it did not fire in two test spawns, #15009, so
+  `bash-guard.sh` and `protect-files.sh` run the same scripts by the payload's `agent_type`, from the one table
+  `.claude/hooks/agent_rules.py`: change a card's hook and its row together): the
   reporters wire `tools/hooks/readonly-bash.sh` on Bash (refuses `>`/`>>` and
   tee outside `scratch/` and `artifacts/`, `sed -i`, mv/cp/rm, `bash <script>`,
   `curl -o`, index- or branch-moving git verbs (`git fetch` passes), interpreter

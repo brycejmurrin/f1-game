@@ -496,7 +496,7 @@
         [0.956, -1, 11, 0], [0.974, -1, 11, 1], [0.990, -1, 11, 2], [0.006, -1, 11, 3],
         [0.022, -1, 11, 0], [0.038, -1, 11, 1], [0.978, 1, 12, 2], [0.018, 1, 12, 3],
       ]) billboard(K(s), side, gap, 11, 4.4, BOARD[bi]);
-      sponsorHoarding(0.955, 0.055, -1, 5.5, {
+      sponsorHoarding(0.955, 0.055, -1, 10.1, {
         h: 1.5, step: 12, palette: BOARDS,
       });
 
@@ -570,7 +570,7 @@
       // cameras over T7 and the final corner, and a period tube-and-plank
       // stand on the outside of T3's approach.
       sponsorHoarding(0.178, 0.198, -1, 8, { h: 1.3, step: 12, palette: BOARDS });
-      sponsorHoarding(0.852, 0.872, -1, 8, { h: 1.3, step: 12, palette: BOARDS });
+      sponsorHoarding(0.852, 0.872, -1, 10.1, { h: 1.3, step: 12, palette: BOARDS });
       cameraTower(K(0.640), 1, 30, { h: 14 });
       cameraTower(K(0.860), 1, 28, { h: 14 });
       scaffoldStand(0.170, 0.190, -1, 30);

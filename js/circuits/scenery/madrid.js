@@ -983,7 +983,9 @@
         guardrail(0.54, 0.55, side, 4.8, [0.80, 0.81, 0.83]);
         guardrail(0.68, 0.86, side, 4.8, [0.80, 0.81, 0.83]);
         if (side < 0) wall(0.48, 0.54, side, 2.6, 1.25, CONCRETE, 0.48, undefined, WRAPS);   // right: tyre stack
-        fence(0.02, 0.41, side, 3.2, 2.7, [0.58, 0.60, 0.63]);
+        fence(0.02, 0.20, side, 3.2, 2.7, [0.58, 0.60, 0.63]);
+        fence(0.201, 0.2195, side, 10.3, 2.7, [0.58, 0.60, 0.63]);   // the wall's 0.20-0.22 gap: open run-off
+        fence(0.22, 0.41, side, 3.2, 2.7, [0.58, 0.60, 0.63]);
         // DRIVING LIMIT, NOT GEOMETRY. The city dressingExclusions that cut the
         // prop budget (CI-4) also dropped the city-front blockAt tightenings
         // that kept wallStats().tightFrac above 0.9 (0.901 → 0.872). The wall

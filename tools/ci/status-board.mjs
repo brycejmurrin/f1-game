@@ -614,14 +614,14 @@ ${inputs.length ? `<li${inputs.some((x) => x.error || !x.at) ? ' class="warn"' :
   return labelStackTables(html);
 }
 
-/** The orchestrator's lineage depth and context, flagged at the rotation thresholds (#8019 B1, B2). HTML-escaped. Pure. */
+/** The orchestrator's lineage depth and context; only the depth is flagged, at lib/roles.mjs FRESH_ROOT_AT (#8019 B1, B2). HTML-escaped. Pure. */
 export function orchHealth(state, sessions = []) {
   const lin = /^(\d+)\s*\/\s*(\d+)$/.exec(String(state?.lineage || ""));
   const row = (sessions || []).find((x) => x && x.id === state?.orchestrator);
   const ctx = Number(state?.ctx ?? row?.ctx) || 0;
   const parts = [lin ? `lineage ${lin[1]}/${lin[2]}${Number(lin[1]) >= FRESH_ROOT_AT ? " (fresh root due)" : ""}` : "lineage ?",
-    ctx ? `context ${Math.round(ctx / 1000)}k${ctx >= ROTATE_AT ? ` (rotate: over ${ROTATE_AT / 1000}k)` : ""}` : "context ?"];
-  const hot = (lin && Number(lin[1]) >= FRESH_ROOT_AT) || ctx >= ROTATE_AT;
+    ctx ? `context ${Math.round(ctx / 1000)}k` : "context ?"];
+  const hot = lin && Number(lin[1]) >= FRESH_ROOT_AT;
   return `<span${hot ? ' class="is-red"' : ""}>${esc(parts.join(" · "))}</span>`;
 }
 /**
@@ -655,9 +655,6 @@ export function freeStaleClaims(batches = [], claimRows = []) {
   const freed = (b) => { const s = stale.get(Number(b.n)); return s && s.n >= s.live ? s.why.join(", ") : ""; };
   return batches.map((b) => b.claimed && freed(b) ? { ...b, claimed: false, staleClaim: freed(b) } : b);
 }
-
-/** The rotation thresholds: skill handoff (Orchestrator ending) and lib/roles.mjs FRESH_ROOT_AT. */
-export const ROTATE_AT = 700000; // D-060
 
 /** spawnSync's default 1 MiB maxBuffer overflowed (ENOBUFS) on compare responses over a 100-merge day (#9072). */
 export const GH_MAX_BUFFER = 64 * 1024 * 1024;

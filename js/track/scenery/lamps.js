@@ -9,8 +9,11 @@ const SceneryLamps = (function () {
   "use strict";
 
   // Painted lens albedo per lamp kind (js/lighting/track-lights.js LAMP_KINDS):
-  // over-white at night so the head glows in the props draw, plain by day.
+  // over-white at night so the head glows in the props draw. By day the props draw has no
+  // emissive, so a lens that must look lit in the sun (Bryce, 2026-12-29) is painted DAY_LIT times
+  // over white: its own shaded side still clips to a glow, with no road light behind it.
   // Moved here from build-props.js with the fixtures step (#9573 m2).
+  const DAY_LIT = 5;
   const LENS_NIGHT = {
     flood_bank: [1.30, 1.33, 1.40], halide: [1.10, 1.20, 1.18],
     sodium:     [1.32, 0.86, 0.42], halogen: [1.26, 1.06, 0.62],
@@ -18,13 +21,7 @@ const SceneryLamps = (function () {
     work:       [1.12, 0.78, 0.40], fluor:   [1.06, 1.22, 1.02],
     signal:     [1.55, 0.22, 0.18],
   };
-  const LENS_DAY = {
-    flood_bank: [1.00, 1.01, 1.04], halide: [0.94, 0.99, 0.98],
-    sodium:     [1.04, 0.88, 0.62], halogen: [1.02, 0.94, 0.72],
-    led:        [0.96, 1.00, 1.05], globe:   [1.04, 0.94, 0.70],
-    work:       [0.98, 0.82, 0.58], fluor:   [0.92, 1.00, 0.90],
-    signal:     [1.15, 0.24, 0.20],
-  };
+  const dayLens = (c) => { const m = Math.max(...c); return c.map((v) => DAY_LIT * v / m); };
 
   // THE CIRCUIT'S MAIN LAMP, resolved here only: { kind, lc }. `kind` is the fixture type (beam,
   // glare, head shape), `lc` its colour. The ordinary masts paint their lens from it and
@@ -48,10 +45,10 @@ const SceneryLamps = (function () {
     const kind = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
     return kind && count[kind] >= OWN_LAMP_SHARE * track.total / 22 ? { kind, lc: null } : null;
   }
-  // The main lamp's lens: LENS_NIGHT / LENS_DAY levels in the `lc` hue.
+  // The main lamp's lens: LENS_NIGHT / dayLens levels in the `lc` hue.
   function mainLens(lc, night) {
     const m = Math.max(...lc), sum = lc[0] + lc[1] + lc[2];
-    return night ? lc.map((v) => v * Math.max(3.3 / sum, 1.1 / m)) : lc.map((v) => 1.04 * (0.4 + 0.6 * v / m));
+    return night ? lc.map((v) => v * Math.max(3.3 / sum, 1.1 / m)) : dayLens(lc);
   }
 
   function create(env) {
@@ -149,7 +146,7 @@ const SceneryLamps = (function () {
     // THE FIXTURES STEP (#9573 m2, carved out of build-props.js buildSteps): the
     // painted LENS of a fixture, per lamp kind: over-white at night (the props
     // draw glows any over-white vertex colour, js/game.js floodEmit) so the head
-    // reads as lit, plain by day. The masts and the pit canopy luminaires
+    // reads as lit, DAY_LIT over white by day. The masts and the pit canopy luminaires
     // (SceneryPits) both paint from this one table, so the lens always matches
     // the light track-lights.js emits for the kind. Then the density
     // floodlight-mast fill (fz.lamp-keyed; resets track.lampPosts) and the kept
@@ -157,11 +154,10 @@ const SceneryLamps = (function () {
     // plus `night`; returns lensAlbedo for the pit complex.
     const fixtures = (fillEnv) => {
       const night = fillEnv.night;
-      const lensAlbedo = (kind) => (night ? LENS_NIGHT : LENS_DAY)[kind] || LENS_DAY.led;
+      const lensAlbedo = (kind) => { const c = LENS_NIGHT[kind] || LENS_NIGHT.led; return night ? c : dayLens(c); };
       const main = lampMain(fillEnv.fz, fillEnv.theme);
-      fillMasts(Object.assign({}, fillEnv, { lensAlbedo, main }));
+      fillMasts(Object.assign({}, fillEnv, { lensAlbedo, main, registered: customLamps.concat(mastLamps) }));
       const keptLamps = selectCustomLamps();
-      track.lampMain = ownLampMain(track, keptLamps.concat(mastLamps)) || main;
       for (const lamp of keptLamps) track.lampPosts.push(lamp);
       for (const lamp of mastLamps) track.lampPosts.push(lamp);
       track.hasAlwaysLamps = keptLamps.some((lamp) => lamp.always);
@@ -170,9 +166,15 @@ const SceneryLamps = (function () {
     return { lampPost, registerMastLamp, registerPitLamp, pitLamps, fixtures };
   }
 
+  // Strides between posts on a `lamp: "none"` circuit, and between the posts that fill a hole on any
+  // other: 44 m, half a street's poles and triangles for the same night road (see allRound).
+  const SPARSE = 2;
+  // Crown radius over height, per tree kind.
+  const CROWN = { tree: 0.6, stonePine: 0.6, acacia: 0.6, plane: 0.6, broadleafFall: 0.6, palm: 0.5, pine: 0.27, conifer: 0.27, cypress: 0.27 };
+
   function fillMasts(env) {
     const { ctx, track, theme, sceneryStepM, fz, n, hw, px, pz, hash, barrierClear, onTrack, massBlocked,
-            WALL_CLEAR, dressingExcluded, noteSuppressed, anchor, post, addCyl, addBox, vadd, out, lensAlbedo, main, night } = env;
+            WALL_CLEAR, dressingExcluded, noteSuppressed, anchor, post, addCyl, addBox, vadd, out, lensAlbedo, main, night, registered } = env;
     const stTheme = isStreet(theme);
     const mastH = stTheme ? 9 : 13;
     const poleCol = [0.16, 0.16, 0.19];
@@ -186,20 +188,13 @@ const SceneryLamps = (function () {
     const pickKind = (k, roll) => (k / n < 0.045 || k / n > 0.985 ? "flood_bank"
       : main.kind === "globe" && roll >= 0.55 ? "led" : main.kind);
     const mainLensCol = mainLens(main.lc, night);
-    // `lamp: "none"` MEANS NONE. This pass ran unconditionally and read
-    // fz.lamp only to pick a STYLE, so the 31 circuits that declare no
-    // lighting got a 13 m floodlight mast every 22 m anyway — measured, Spa
-    // 345 of them and Watkins Glen 266, both daylight circuits whose whole
-    // character is trees at arm's length and no run-off. Singapore, a night
-    // race that actually wants lamps, carries 245. docs/SCENERY-API.md has
-    // always said this pass is "keyed off `fz.lamp`"; it was not, and this is
-    // the line that makes the document true.
-    //
-    // The START-LINE FLOOD BANKS survive the gate: every circuit lights its
-    // own pit lane, and that is what pickKind returns for the first and last
-    // 1.5% of the lap. No night race declares "none" (checked across all 52),
-    // so nothing here can put a circuit in the dark.
-    const noMasts = fz.lamp === "none";
+    // `lamp: "none"` THINS THE MASTS, IT DOES NOT REMOVE THEM (Bryce, 2026-12-29: lamps on every
+    // track, day and night). These are the daylight circuits, parkland with no run-off to spare, so
+    // this walk stands only their start-line flood banks and the ALL ROUND walk below carries the lap
+    // at SPARSE strides. track-lights.js puts one fill light between two such posts at night, so the
+    // road keeps the light it had. Posts never read `night`: the layout is one at every time of day.
+    const sparse = fz.lamp === "none";
+    track.mastStrides = sparse ? SPARSE : 1;
     track.lampPosts = [];
     // A POLE IS A SOLID, so it stands where the car cannot reach and where
     // nothing else already stands (#7636). At a flat 6 m it sat 3 m inside
@@ -218,41 +213,40 @@ const SceneryLamps = (function () {
     // and drops the mast when none is clear.
     const MAST_R = 0.26, MAST_CLEAR = 0.6;
     let mast0 = false;   // the wrap skip below only yields to a mast 0 that stands
+    const spotAt = (k, side, d) => { const o = side * (hw[k] + d); return [px[k] + track.rx[k] * o, 0, pz[k] + track.rz[k] * o]; };
     const mastClear = (k, side, d, r) => {
-      const o = side * (hw[k] + d);
-      const c = [px[k] + track.rx[k] * o, 0, pz[k] + track.rz[k] * o];
+      const c = spotAt(k, side, d);
       const b = [[track.rx[k], 0, track.rz[k]], 0, [track.tx[k], 0, track.tz[k]]];
       return barrierClear(c[0], c[2], r) && !onTrack(c[0], c[2], 1.2) && !massBlocked(c, 2 * r, 2 * r, b);
     };
+    const limitAt = (k, side) => (side > 0 ? track.barR : track.barL)[k] - hw[k];
+    const behindLimit = (k, side, blocked) => {
+      const face = limitAt(k, side) + WALL_CLEAR + MAST_R + 0.5, d0 = Math.max(6, face);
+      const ok = (d) => mastClear(k, side, d, MAST_CLEAR) && !(blocked && blocked(k, side, d));
+      for (let extra = 0; extra <= 12; extra += 1.5) if (ok(d0 + extra)) return { d: d0 + extra };
+      // Woodland to the wall (Mont-Tremblant): the strip between the wall and 6 m.
+      if (blocked) for (let d = d0 - 0.5; d >= face; d -= 0.5) if (ok(d)) return { d };
+      return null;
+    };
     const mastDist = (k, side) => {
-      const lim = (side > 0 ? track.barR : track.barL)[k] - hw[k];
-      const d0 = Math.max(6, lim + WALL_CLEAR + MAST_R + 0.5);
-      for (let extra = 0; extra <= 12; extra += 1.5)
-        if (mastClear(k, side, d0 + extra, MAST_CLEAR)) return { d: d0 + extra, post: false };
+      const clear = behindLimit(k, side), lim = limitAt(k, side);
+      if (clear) return clear;
       const dw = lim + MAST_R + 0.3;
       if (mastClear(k, side, dw, MAST_R)) return { d: dw, post: true };
       if (mastClear(k, side, 6, MAST_R)) return { d: 6, post: 6 - MAST_R < lim };
       return null;
     };
-    for (let k = 0; k < n; k += mstride, mi++) {
-      const side = (mi % 2 === 0) ? 1 : -1;
-      // Parity wraps at the line: a last station closer than half a stride
-      // to mast 0 and on its side stood beside it (Interlagos: two flood
-      // banks 4 m apart).
-      if (k > 0 && side === 1 && n - k < mstride / 2 && mast0) continue;
-      // The pit window on the pit side becomes pit lane (openBoundary runs
-      // after props, as post() knows); the pit complex lights its own lane.
-      if (track.pit && side === track.pit.side && track.pit.keep[k] > 0) continue;
-      if (dressingExcluded("lamps", k, side)) continue;
-      const kind = pickKind(k, hash(mi * 13.7 + 3.1));
-      if (noMasts && kind !== "flood_bank") continue;
-      const spot = mastDist(k, side);
-      if (spot === null) { noteSuppressed("lampMast", `lampMast SUPPRESSED at k=${k} side=${side}: no clear ground`); continue; }
+    // The pit window on the pit side becomes pit lane (openBoundary runs after props, as post()
+    // knows); the pit complex lights its own lane. An exclusion closes its stretch too.
+    const pit = track.pit;
+    const closed = (k, side) => (pit && side === pit.side && pit.keep[k] > 0) || dressingExcluded("lamps", k, side);
+    let own = null;   // the circuit's own fixtures speak for the lap: its fill-in posts take their kind
+    const standMast = (k, side, spot, kind) => {
       const dist = spot.d;
       const a = anchor(k, side, dist);
-      if (SceneryGuards.refuseOnRoad(ctx, "lampMast", a.c[0], a.c[2], 1.2, () => `lampMast SUPPRESSED at k=${k} side=${side}`)) continue;
+      if (SceneryGuards.refuseOnRoad(ctx, "lampMast", a.c[0], a.c[2], 1.2, () => `lampMast SUPPRESSED at k=${k} side=${side}`)) return false;
       if (spot.post) post(k, side, dist, MAST_R, MAST_R);
-      const lensCol = kind === "flood_bank" ? lensAlbedo(kind) : mainLensCol;
+      const lensCol = kind === "flood_bank" || own ? lensAlbedo(kind) : mainLensCol;
       const b = [a.r, a.u, a.t];
       addCyl(out, a.c, 0.26, mastH, poleCol, 6, b);
       const top = vadd(a.c, a.u, mastH);
@@ -271,11 +265,72 @@ const SceneryLamps = (function () {
       } else {
         addBox(out, top, [2.6, 1.0, 1.2], [0.70, 0.70, 0.74], b);
         lens = vadd(top, a.r, -side * 0.7);
-        addBox(out, lens, [2.2, 0.8, 0.4], lensCol, b);
+        addBox(out, lens, [2.2, 0.8, 1.26], lensCol, b);   // proud of both faces of the head: a driver sees it lit
       }
       track.lampPosts.push({ k, side, x: lens[0], y: lens[1], z: lens[2], kind, dist });
-      if (k === 0) mast0 = true;
+      return true;
+    };
+    // ALL ROUND: every SPARSE strides a post stands unless a fixture already lights that road
+    // (`registered` = the circuit's own lampPost()s and floodMast()s, which own their stretch). A
+    // blocked station tries the other side, then its neighbours up to a stride away, so one wall or
+    // tree moves a post rather than dropping it. Only an exclusion, or no clear ground, leaves a gap.
+    // Unlike the walk below it never takes spot 2 or 3 above: a daylight lap gains no new solid the
+    // car can reach.
+    const standing = SceneryCellGrid.create(24);
+    for (const r of track.props.list) {
+      const tall = CROWN[r.kind], size = Math.max(r.w, r.d);
+      if (!tall && (size > 12 || r.h < 0.85)) continue;   // masses and barriers are asked for themselves
+      // The records are measured after this step: until then a crown is read off the height.
+      const cr = (tall ? Math.max(size / 2, r.h * tall) : Math.hypot(r.w, r.d) / 2) + MAST_R;
+      standing.insertRect(r.x - cr, r.z - cr, r.x + cr, r.z + cr, { x: r.x, z: r.z, r: cr });
     }
+    const occupied = (k, side, d) => {
+      const [x, , z] = spotAt(k, side, d);
+      return standing.forRect(x, z, x, z, (r) => Math.hypot(r.x - x, r.z - z) < r.r);
+    };
+    // A lens further from the road than its pool's radius (track-lights.js floodColor: 28 m on the
+    // smallest street, 34 m on the smallest flood theme) lights nothing.
+    const throwReaches = (k, side, d) => {
+      const c = anchor(k, side, d).c;
+      return Math.hypot(c[0] - px[k], c[1] + mastH - track.py[k], c[2] - pz[k]) < (stTheme ? 27 : 33);
+    };
+    const allRound = () => {
+      const step = mstride * SPARSE, taken = new Uint8Array(n);
+      const take = (k) => { for (let d = -reach; d <= reach; d++) taken[M4.wrapIndex(k + d, n)] = 1; };
+      const reach = Math.max(1, Math.round(step * 0.75));
+      for (const p of track.lampPosts) take(p.k);
+      for (const p of registered) take(Math.round(TrackSpline.project(track, p.x, p.z).s / track.total * n));
+      const offs = [0];
+      for (let d = 1; d <= mstride; d++) offs.push(d, -d);
+      for (let k0 = 0, j = 0; k0 < n; k0 += step, j++) {
+        if (taken[k0]) continue;
+        const pref = j % 2 === 0 ? 1 : -1;
+        search: for (const side of [pref, -pref]) for (const d of offs) {
+          const k = M4.wrapIndex(k0 + d, n);
+          if (closed(k, side)) continue;
+          const spot = behindLimit(k, side, occupied);
+          if (!spot || !throwReaches(k, side, spot.d)) continue;
+          const kind = pickKind(k, hash(j * 13.7 + 3.1));
+          if (standMast(k, side, spot, own && kind !== "flood_bank" ? own.kind : kind)) break search;
+        }
+      }
+    };
+    for (let k = 0; k < n; k += mstride, mi++) {
+      const side = (mi % 2 === 0) ? 1 : -1;
+      // Parity wraps at the line: a last station closer than half a stride
+      // to mast 0 and on its side stood beside it (Interlagos: two flood
+      // banks 4 m apart).
+      if (k > 0 && side === 1 && n - k < mstride / 2 && mast0) continue;
+      if (closed(k, side)) continue;
+      const kind = pickKind(k, hash(mi * 13.7 + 3.1));
+      if (sparse && kind !== "flood_bank") continue;
+      const spot = mastDist(k, side);
+      if (spot === null) { noteSuppressed("lampMast", `lampMast SUPPRESSED at k=${k} side=${side}: no clear ground`); continue; }
+      if (standMast(k, side, spot, kind) && k === 0) mast0 = true;
+    }
+    own = ownLampMain(track, registered);
+    track.lampMain = own || main;
+    allRound();
   }
 
   return { create, fillMasts };

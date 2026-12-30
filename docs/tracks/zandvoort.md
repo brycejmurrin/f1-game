@@ -24,8 +24,8 @@ Continuous dune undulation — short rises and dips throughout, plus two heavily
 ## 4. Landmarks & surroundings by lap position
 | s | Side | Distance | Box description |
 |------|------|----------|-----------------|
-| 0.00 | L | near | Pit building: long low white-grey box, repeated garage bays |
-| 0.00 | R | mid | Main grandstand: tall tiered slab box, dense orange crowd-tint top rows |
+| 0.00 | R | near | Pit building: long low white-grey box, repeated garage bays |
+| 0.00 | L | mid | Main grandstand: tall tiered slab box, dense orange crowd-tint top rows |
 | 0.04 | R | near | Tarzan hairpin: gravel apron + grandstand wrapping the turn |
 | 0.05 | L | far | **F1 Fanzone Ferris wheel** (`zandvoort-ferris-wheel`, ≈45 m approx) + stage |
 | 0.06 | both | far | Sand dunes: low rolling tan/green box ridges hemming the track |

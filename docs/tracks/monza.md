@@ -55,23 +55,23 @@ The "Temple of Speed," opened 1922, set inside the **Royal Villa park of Monza**
 Bright Italian summer sky, warm low-downforce speed haze. Predominantly green: canopy `[0.18,0.45,0.20]`, shaded pine `[0.10,0.30,0.14]`, sunlit grass verge `[0.40,0.62,0.28]`. Sky `[0.55,0.74,0.95]`, gravel traps pale tan `[0.78,0.70,0.52]`. Light, low morning **fog** drifting between trees (especially Roggia, shaded under bridge/trees) — thin and dissipating, not heavy.
 
 ## 3. Elevation
-Fairly **flat** throughout. Only minor undulations: a gentle dip and rise approaching Variante della Roggia (~s 0.30) and a subtle crest into the Lesmos (~s 0.45–0.52). Keep box heights near-constant; vary ground-box top by ≤1 unit.
+Fairly **flat** throughout. Only minor undulations: the built lap spans 12.4 m on grades of about 2% or less. It rises steadily from the line through Variante della Roggia (T4–T5, s 0.306–0.312) to the high point just before Lesmo 1 (s≈0.337), falls through the Lesmos (s 0.369 and 0.432) to the Serraglio dip before Ascari (s≈0.60), and reaches its low point after Parabolica (s≈0.897).
 
 ## 4. Landmarks & surroundings by lap position
 | s | Side | Distance | Box-modelling description |
 |------|------|----------|---------------------------|
 | 0.00 | L | near | **Tribuna Centrale** main grandstand: stepped stack of long grey-blue boxes `[0.55,0.58,0.62]`, red trim row |
 | 0.00 | R | near | Pit wall + **podium tower** as tall slim white box `[0.90,0.90,0.88]` with red cap |
-| 0.04 | L+R | near | **Variante del Rettifilo** chicane: red/white kerb punctuation both sides, gravel trap |
-| 0.10 | L+R | mid | Dense **Curva Grande** pine wall both sides (~s 0.08–0.18), dark-green corridor |
-| 0.30 | L+R | near | **Variante della Roggia** chicane under tree shade; red/white kerbs, fog band |
+| 0.096 | L+R | near | **Variante del Rettifilo** (T1–T2, 0.096–0.102) chicane: red/white kerb punctuation both sides, gravel trap |
+| 0.192 | L+R | mid | Dense **Curva Grande** (T3) pine wall both sides, dark-green corridor |
+| 0.306 | L+R | near | **Variante della Roggia** (T4–T5, 0.306–0.312) chicane under tree shade; red/white kerbs, fog band |
+| 0.369 / 0.432 | R | mid | **Lesmo 1 & 2** (T6 and T7) curves hugging woodland; tight tree boxes |
 | 0.40 | R | far | **Park lake** (Villa Reale pond): flat reflective blue slab `[0.30,0.50,0.70]` |
-| 0.45 | R | mid | **Lesmo 1 & 2** curves hugging woodland; tight tree boxes |
 | 0.55 | L | far | Old **Sopraelevata** banking ruin: tilted grey concrete ramp boxes `[0.62,0.60,0.58]`, moss-green `[0.35,0.45,0.30]` |
+| 0.618–0.650 | L+R | near | **Variante Ascari** (T8–T10) chicane: red/white kerb punctuation, gravel run-offs |
 | 0.62 | R | far | Glimpse of **Villa Reale**: cream neoclassical box block `[0.86,0.80,0.66]` |
 | 0.70–0.76 | — | over | **Ascari Sopraelevata flyover**: tilted concrete bridge over the racing line (cars pass under), weathered grey + moss wings |
-| 0.78 | L+R | near | **Variante Ascari** chicane: red/white kerb punctuation, gravel run-offs |
-| 0.90 | L | near | **Parabolica / Curva Alboreto**: long sweeping kerb arc, wide gravel slab outside |
+| 0.839 | L | near | **Parabolica / Curva Alboreto** (T11): long sweeping kerb arc, wide gravel slab outside |
 | 0.96 | R | far | Distant **Milan skyline** silhouette: faint grey box towers on horizon `[0.62,0.66,0.72]` |
 
 ## 5. Track features
