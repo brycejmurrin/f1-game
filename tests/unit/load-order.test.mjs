@@ -33,7 +33,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 import { stale as genShellStale, inlineScripts } from "../../tools/gen/gen-shell.mjs";
 import { checkRepo as checkModuleBoundaries, checkSource as checkBoundarySource, checkFunctionSource,
-  scanRepo as scanGlobalRepo, buildGraph } from "../../tools/check/scan-globals.mjs";
+  scanRepo as scanGlobalRepo, scanSource, scanSourceUncached, buildGraph, checkGraph } from "../../tools/check/scan-globals.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -59,11 +59,39 @@ test("scan-globals boundary CLI checks contracts while default JSON retains grap
   assert.deepEqual(boundary, checkModuleBoundaries(ROOT));
   assert.ok(boundary.checked.some((identity) => identity.includes("#createTransport")), "private policy contract is included");
   assert.equal(run("--boundaries").trim(), `module boundaries: ${boundary.checked.length} checked, 0 violations`);
-  const graph = JSON.parse(run("--json"));
+  // In-process first: it fills the shared per-file result cache, so the child parses nothing twice (#15430).
   const exportedGraph = buildGraph(scanGlobalRepo(ROOT));
+  const graph = JSON.parse(run("--json"));
   // Graph production timestamps describe separate calls, not structural changes.
   delete graph.generatedAt; delete exportedGraph.generatedAt;
   assert.deepEqual(graph, exportedGraph, "default CLI still exposes the original graph exports");
+});
+
+test("the cached global scan equals a fresh parse and still fails on a planted load-order violation (#15430)", () => {
+  const saved = process.env.APEX_LINT_CACHE;
+  const root = mkTmpDir("scan-globals-");
+  process.env.APEX_LINT_CACHE = join(root, "cache");
+  try {
+    const src = `const A = (() => { const w = window["B"]; window[key] = 1;\n return () => { window.C = D; typeof E; }; })();`;
+    const want = scanSourceUncached(src, "a.js");
+    assert.deepEqual([...want.evalReads].sort(), ["B", "key"]);
+    assert.deepEqual([want.bracketLiteral, want.unscannable], [[{ line: 1, name: "B" }], [{ line: 1, site: "window[key]" }]]);
+    assert.deepEqual([scanSource(src, "a.js"), scanSource(src, "a.js")], [want, want], "miss, then hit");
+    assert.equal(readdirSync(join(root, "cache", "scan-globals")).length, 1, "the second call was a hit");
+
+    const catalog = { FULL: ["reader.js", "provider.js"], DEFERRED: {} };
+    const put = (body) => writeFileSync(join(root, "reader.js"), body);
+    const violations = () => checkGraph(scanGlobalRepo(root, { catalog })).toposort;
+    writeFileSync(join(root, "provider.js"), "const Provider = { x: 1 };");
+    put("const Reader = () => Provider.x;");
+    assert.deepEqual([violations(), violations()], [[], []], "a call-time read is fine, cold and cached");
+    put("const Reader = Provider.x;");
+    assert.deepEqual(violations(), [{ file: "reader.js", name: "Provider", providers: ["provider.js"] }], "an edit misses the cache");
+    assert.equal(violations().length, 1, "a cached violation still fails");
+  } finally {
+    if (saved === undefined) delete process.env.APEX_LINT_CACHE; else process.env.APEX_LINT_CACHE = saved;
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 const pureFixtureContract = { export: "Pure", globals: { Math: ["imul"], Object: ["freeze"] } };

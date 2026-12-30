@@ -552,7 +552,31 @@ test("#14957: desktop tilt and touch rows say Phone or tablet only", () => {
   }
 });
 
-test("#14957: THROTTLE LATCH maps keyboard gas to TOGGLE holdMode", () => {
+test("#15421: a paired phone's tilt enables the tilt sliders on a desktop host; phone TOUCH or no phone greys them", () => {
+  const h = boot();
+  h.mode.touch = false;
+  const tilt = ["pm-tiltsimple", "pm-smooth", "pm-tiltcurve"].flatMap((id) => buildTarget(h, id));
+  const touch = ["pm-touchrange", "pm-dragsmooth", "pm-touchcurve"].flatMap((id) => buildTarget(h, id));
+  WHEN["steer-tilt"](h, false);
+  const greyed = (input, off) => {
+    const reason = h.d.getElementById(input.id + "-dep");
+    assert.equal(input.disabled, off, input.id);
+    assert.equal(input.getAttribute("aria-disabled"), off ? "true" : null, input.id);
+    assert.equal((input.getAttribute("aria-describedby") || "").includes(input.id + "-dep"), off, input.id);
+    assert.equal(off ? reason.textContent : reason.hidden, off ? "Phone or tablet only" : true, input.id);
+    assert.equal(input.value, "7", input.id);
+  };
+  for (const phoneTilt of [false, true, false]) {
+    h.mode.phoneTilt = phoneTilt;
+    h.Deps.refresh();
+    for (const input of tilt) greyed(input, !phoneTilt);
+    for (const input of touch) greyed(input, true);
+    assert.equal(h.d.getElementById("pm-steer-sel").value, "buttons");
+  }
+});
+
+// The real js/input/input.js on a desktop host (no touch, a fine pointer).
+function bootDesktopInput(opts) {
   const sb = {
     document: { addEventListener() {}, getElementById: () => null, body: { classList: { add() {}, remove() {} } }, hidden: false },
     navigator: {}, screen: {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -570,12 +594,47 @@ test("#14957: THROTTLE LATCH maps keyboard gas to TOGGLE holdMode", () => {
     addEventListener() {}, style: {}, classList: { add() {}, remove() {}, toggle() {} },
     setAttribute() {}, getAttribute: () => null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }),
   };
-  Input.init(canvas);
+  Input.init(canvas, opts);
   assert.equal(Input.touchDrivingControls(), false);
+  return Input;
+}
+
+test("#14957: THROTTLE LATCH maps keyboard gas to TOGGLE holdMode", () => {
+  const Input = bootDesktopInput();
   Input.setThrottleLatch(true);
   assert.equal(Input.getHoldMode().throttle, "toggle");
   Input.setThrottleLatch(false);
   assert.equal(Input.getHoldMode().throttle, "hold");
+});
+
+test("#15421: real phone samples on a desktop host: a level phone and Pause keep the tilt sliders live; a stick or a disconnect greys them", () => {
+  const h = boot();
+  const Input = h.ctx.Input = bootDesktopInput({ onPhoneTiltChange: () => h.Deps.refresh() });
+  const tilt = ["pm-tiltsimple", "pm-smooth", "pm-tiltcurve"].flatMap((id) => buildTarget(h, id));
+  WHEN["steer-tilt"](h, false);
+  h.Deps.refresh();
+  let seq = 0;
+  const send = (s) => Input.remoteSample({ source: "phone", thr: 0, brk: 0, held: 0, seq: ++seq, ...s });
+  // No refresh here: each change must reach the rows through onPhoneTiltChange, as on the page.
+  const expectLive = (live, step) => {
+    for (const input of tilt) {
+      assert.equal(input.disabled, !live, `${step}: ${input.id}`);
+      assert.equal(input.value, "7", `${step}: ${input.id}`);
+    }
+    assert.equal(h.d.getElementById("pm-steer-sel").value, "buttons", step);
+  };
+  expectLive(false, "no phone");
+  send({ roll: 0 });
+  expectLive(true, "level phone");
+  send({ roll: 0, driveFenced: true });
+  h.Deps.refresh();   // Pause > Settings opens on fenced samples
+  expectLive(true, "level phone under Pause");
+  send({ steer: 0.4, driveFenced: true });
+  expectLive(false, "phone stick");
+  send({ roll: 0 });
+  expectLive(true, "tilt again");
+  Input.remoteLost();
+  expectLive(false, "disconnected");
 });
 
 test("#14019: a career-locked driver row gets ONE seat reason line, and GEARS names every way to drive MANUAL", () => {
