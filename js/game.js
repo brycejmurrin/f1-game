@@ -4856,8 +4856,8 @@ function driveAudio() {   // the player's car and the field around it: the race 
     _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1; _engArg.otOn = player.otT > 0; _engArg.ersDeploy = player.ersDeploy ?? 0.5;
     _engArg.throttle = player.throttleDemand ?? 0; _engArg.brake = player.brakeDemand ?? 0;
     _engArg.powertrain = player.tyreBaseMods?.drive; _engArg.spool = player.turboSpool || 0;
-    _engArg.regen = player.ersRegen ?? 0.5; _engArg.manual = gearsManual();
-    GameAudio.setEngine(revFrac, _engArg.deploy, player.offroad, clamp(player.speed / vTop(), 0, 1), player.gear, _engArg);
+    _engArg.regen = player.ersRegen ?? 0.5; _engArg.manual = gearsManual(); _engArg.vTop = vTop();
+    GameAudio.setEngine(revFrac, _engArg.deploy, player.offroad, clamp(player.speed / _engArg.vTop, 0, 1), player.gear, _engArg);
     // Squeal from the CAR's slip, via the same skidIntensity the marks and smoke
     // use, never the road's curvature (|k| * speed): that squeals every corner
     // whether or not the car is sliding and leaves a genuine slide down a
