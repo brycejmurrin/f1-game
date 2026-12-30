@@ -48,10 +48,17 @@ test("search ownership survives a cross-link until BACK unwinds to the original 
     assert.equal(caption.value, "large"); assert.equal(motion.value, "AUTO");
   }
 });
+test("every built-in search row names a page in SettingsNav.routes (#15659)", () => {
+  const h = boot();
+  const routes = Object.keys(h.ctx.Nav.routes);
+  for (const row of h.ctx.Search.CATALOG) assert.ok(routes.includes(row.page), row.id + " → " + row.page);
+});
+
 test("phone layout, visor and portrait queries reveal and focus the owning control without activating it", () => {
   for (const [query, page, target, tag] of [
     ["dock layout", "controls", "pm-dock-reposition", "button"],
     ["helmet visor", "display", "pm-helmet-visor-sel", "select"],
+    ["rival energy", "display", "pm-rivalenergy-sel", "select"],
     ["portrait", "graphics", "pm-portrait-sel", "select"],
   ]) {
     const h = boot(), panel = h.dom.document.querySelector("#pm-panel-" + page);
@@ -70,6 +77,24 @@ test("phone layout, visor and portrait queries reveal and focus the owning contr
     assert.equal(h.search.value, query);
   }
 });
+
+test("TEAR and tear-off both find HELMET VISOR (#15659)", () => {
+  for (const query of ["TEAR", "tear-off"]) {
+    const h = boot(), panel = h.dom.document.querySelector("#pm-panel-display");
+    const fold = h.el("details", "", panel);
+    fold.open = false;
+    const control = h.el("select", "pm-helmet-visor-sel", fold);
+    control.onclick = control.onchange = () => assert.fail("search activated " + query);
+    const result = h.result(query.toLowerCase());
+    assert.ok(result, query);
+    result.onclick();
+    assert.equal(h.nav.current(), "display");
+    assert.equal(fold.open, true);
+    assert.equal(h.dom.document.activeElement, control);
+    h.nav.back();
+  }
+});
+
 test("search uses the cycle row's option labels and focuses its visible control", () => {
   const h = boot(), panel = h.dom.document.querySelector("#pm-panel-a11y");
   const row = h.el("div", "pm-motion", panel), model = h.el("select", "pm-motion-model", row);
