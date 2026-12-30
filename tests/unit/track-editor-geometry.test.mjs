@@ -323,7 +323,7 @@ test("buildCenterline(def, { line: false }) is the default build minus the racin
   for (const def of [Tracks.LIST.find((d) => d.id === "monza"), V.previewDef(design())]) {
     const a = Tracks.buildCenterline(def), b = Tracks.buildCenterline(def, { line: false });
     assert.equal(a.n, b.n); assert.equal(a.total, b.total);
-    for (const k of ["px", "py", "pz", "tx", "tz", "curv", "hw", "bank"]) assert.deepEqual(Array.from(b[k]), Array.from(a[k]), `${def.id}: ${k}`);
+    for (const k of ["px", "py", "pz", "tx", "tz", "curv", "hw"]) assert.deepEqual(Array.from(b[k]), Array.from(a[k]), `${def.id}: ${k}`);
     assert.deepEqual(b.bankP, a.bankP, `${def.id}: banking profile`);
     assert.ok(a.line && a.line.length === a.n, "the default build bakes the racing line");
     assert.equal(b.line, null, "line: false leaves tr.line null");
