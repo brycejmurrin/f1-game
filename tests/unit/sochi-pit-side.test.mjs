@@ -26,7 +26,7 @@ test("sochi: pit buildings stand on the pit side, the main grandstand across the
       paddock.push({ kind: "broadcastCompound", k, c: [...api.anchor(k, side, gap).c], half: 4.5 });
       return api.broadcastCompound(k, side, gap, ...rest);
     },
-    modelGroup: (id, frame, ...rest) => { models.push({ id, c: [...frame.center] }); return api.modelGroup(id, frame, ...rest); },
+    modelGroup: (id, frame, ...rest) => { models.push({ id, c: [...frame.center], size: frame.size, b: frame.basis }); return api.modelGroup(id, frame, ...rest); },
   });
   const t = e.Tracks.build(def);
   try {
@@ -52,6 +52,11 @@ test("sochi: pit buildings stand on the pit side, the main grandstand across the
     assert.equal(paddock.filter((p) => p.kind === "broadcastCompound").length, 1, "one broadcast compound is authored");
     assert.deepEqual(paddock.filter((p) => sideOf(p.c) !== pit).map((p) => `${p.kind}@${p.k}`), [], "paddock vehicles across the road from the pits");
     assert.deepEqual(paddock.filter((p) => nearest(p.c).d - p.half < 30).map((p) => `${p.kind}@${p.k}`), [], "paddock vehicles too near a road");
+    // The hulls are 10 x 6 m, so 6 m past a venue's frame leaves them outside it at any angle. Ground patches carry no basis.
+    const inside = (p, m) => m.b && [0, 2].every((axis) =>
+      Math.abs((p.c[0] - m.c[0]) * m.b[axis][0] + (p.c[2] - m.c[2]) * m.b[axis][2]) < m.size[axis] / 2 + 6);
+    assert.deepEqual(paddock.flatMap((p) => models.filter((m) => inside(p, m)).map((m) => `${p.kind}@${p.k} in ${m.id}`)), [],
+      "paddock vehicles inside a building");
 
     // Railway station: across the road from the pits, clear of the road.
     const station = models.find((m) => m.id === "sochi-olympic-park-station");

@@ -296,7 +296,8 @@
       }
       // The paddock is behind the pits, on the RIGHT: motorhomes behind the
       // Paddock Club (OSM way 250086800, s 0.958-0.012), then the TV compound.
-      along(0.970, 0.009, 24, (k) => {
+      // The row ends short of the Ice Cube hall, which backs onto the straight.
+      along(0.970, 0.990, 12, (k) => {
         const h = hash(k * 71 + 31);
         motorhome(k, 1, 56 + h * 10, 10, 4, 6, { wall: [0.68 + h * 0.22, 0.68, 0.70] });
       });
