@@ -467,7 +467,7 @@ const SceneryStructures = (function () {
     };
     // Spectator catch fence (#7910 member 3, build-props.js spectatorFence): ONE
     // instanced model per bay, a post at the bay's start and the mesh sheet across
-    // it, length-scaled like the wall slab (s = the stride), so a bay costs two
+    // it, length-scaled like the wall slab (s = the bay's reach), so a bay costs two
     // boxes where fence() lays a post and a sheet instance (+ crank and plate at
     // EXTREME). The post's t extent is 0.12 m at the nominal stride. Index-only,
     // like fence(): trees and props keep off its line, the driving limit never moves.
@@ -477,12 +477,14 @@ const SceneryStructures = (function () {
       ctx.noteSpan("fence", s0, s1, side, gap, { h, catch: true });
       indexBarrier(s0, s1, side, gap);
       const key = `catch-fence|${h}`;
+      const spanAt = panelRun(side, gap);
       along(s0, s1, CATCH_STRIDE, (k, spacing) => {
         const p = anchor(k, side, gap);
         if (SceneryGuards.refuseOnRoad(ctx, "fence", p.c[0], p.c[2], 0.5, () => `catchFence SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
           return;
         }
-        ctx.instance(key, { o: p.c, r: p.r, u: p.u, t: p.t, s: [1, 1, spacing] },
+        const hop = Math.round(spacing / ds), { back, fwd } = spanAt(k, p, hop, hop, 0.5);   // a bay reaches its neighbours (#15499)
+        ctx.instance(key, { o: vadd(p.c, p.t, (fwd - back) / 2), r: p.r, u: p.u, t: p.t, s: [1, 1, back + fwd] },
           (rec) => {
             // y 0 is anchor()'s 0.3 m sink. The post (-0.4..h) straddles the bay joint, so
             // neither of its t faces lies in a sheet's end plane; the sheet (0..h-0.2)
