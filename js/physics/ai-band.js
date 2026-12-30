@@ -123,13 +123,15 @@ const AiBand = (function () {
   // slowed the train behind it, with no pass on offer (quali-pace-parity,
   // monza PER for GAS 53-75 m back); the trailer's push closes that gap.
   const TRAIL_NEAR_S = 0.6, TRAIL_FAR_S = 1.2;
-  function snapProg(o) { return o._snapProg ?? o.prog; }
+  // The snapshot fields start as NaN (CarFields.predeclare): a finite test, never `??`.
+  function snapOr(v, live) { return Number.isFinite(v) ? v : live; }
+  function snapProg(o) { return snapOr(o._snapProg, o.prog); }
   function trailYieldStep(c, behind, street) {
-    const near = behind ? clamp((TRAIL_FAR_S - (snapProg(c) - snapProg(behind)) / Math.max((behind._snapSpeed ?? behind.speed) || 0, 1)) / (TRAIL_FAR_S - TRAIL_NEAR_S), 0, 1) : 0;
+    const near = behind ? clamp((TRAIL_FAR_S - (snapProg(c) - snapProg(behind)) / Math.max(snapOr(behind._snapSpeed, behind.speed) || 0, 1)) / (TRAIL_FAR_S - TRAIL_NEAR_S), 0, 1) : 0;
     // A finished car (returns before trailStep) or a human one (never runs it) keeps a frozen latch: never yield to it.
     if (!(behind && !behind.finished && !behind.human && behind._trOf === c && trailYield(behind.trailT, street) && near > 0)) { c._trYT = 0; return false; }
     c._trYT = behind.trailT * near;
-    c._trYS = behind.passOf === c ? -behind.passSide : ((c._snapX ?? c.x) >= (behind._snapX ?? behind.x) ? 1 : -1);
+    c._trYS = behind.passOf === c ? -behind.passSide : (snapOr(c._snapX, c.x) >= snapOr(behind._snapX, behind.x) ? 1 : -1);
     return true;
   }
   // The blue-flag ease (letPassEase, 1-3.5 %) let the follower draw alongside

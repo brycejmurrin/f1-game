@@ -4,9 +4,8 @@
  * the pre-move code and must pass unchanged after it:
  *   - zandvoort: `bankZones` turn anchors, one with insideAngleDeg (a `varying` bowl);
  *   - singapore: frac zones with a non-zero `_sceneryShift` and `sceneryLapMirror`;
- *   - zandvoort with `banked: true` and no zones: the legacy two-corner auto-pick.
- * #10881 re-recorded the legacy lift digest and Bahrain T6: the sign-flip blend
- * lowers shoulder lift. Peak samples (the rows below) stayed put.
+ * #10881 re-recorded Bahrain T6: the sign-flip blend lowers shoulder lift. Peak
+ * samples (the rows below) stayed put.
  * Each row samples the profile's peak node and its neighbours: bankingProfile's
  * arrays (digest + peak), bankAngle at x = 0 / ±0.6 w / off the road, banking()
  * lerp and smooth at the same points.
@@ -112,24 +111,6 @@ const GOLDEN = JSON.parse(String.raw`
     [116,-0.6,0.041019236,[-0.147752126,0.041019236],[-0.148256511,0.041159106]],
     [116,0.6,0.041019236,[0.147752126,0.041019236],[0.148256511,0.041159106]],
     [116,1.5,0,[0.246253543,0],[0.247094185,0]]
-  ]},
-  "legacy": {"n":1054,"peak":563,"bowl":-1,"peakLift":4.548875809,"peakSign":-1,"lift":[68.02433664,5397.531345543,42],"bsign":[-38,-3204,42],"varying":null,"flat":[0,null], "rows": [
-    [556,0,-0.110930409,[0,-0.110930409],[0,-0.110454061]],
-    [556,-0.6,-0.110930409,[0.467828258,-0.110930409],[0.465802881,-0.110454061]],
-    [556,0.6,-0.110930409,[-0.467828258,-0.110930409],[-0.465802881,-0.110454061]],
-    [556,1.428571429,0,[-0.779713764,0],[-0.776338135,0]],
-    [562,0,-0.310404729,[0,-0.310404729],[0,-0.31164111]],
-    [562,-0.6,-0.310404729,[1.347250048,-0.310404729],[1.352979441,-0.31164111]],
-    [562,0.6,-0.310404729,[-1.347250048,-0.310404729],[-1.352979441,-0.31164111]],
-    [562,1.428571429,0,[-2.245416746,0],[-2.254965734,0]],
-    [563,0,-0.312970687,[0,-0.312970687],[0,-0.313914867]],
-    [563,-0.6,-0.312970687,[1.359145802,-0.312970687],[1.363527976,-0.313914867]],
-    [563,0.6,-0.312970687,[-1.359145802,-0.312970687],[-1.363527976,-0.313914867]],
-    [563,1.428571429,0,[-2.265243003,0],[-2.272546626,0]],
-    [566,0,-0.278086769,[0,-0.278086769],[0,-0.278666108]],
-    [566,-0.6,-0.278086769,[1.199032928,-0.278086769],[1.201664901,-0.278666108]],
-    [566,0.6,-0.278086769,[-1.199032928,-0.278086769],[-1.201664901,-0.278666108]],
-    [566,1.428571429,0,[-1.998388214,0],[-2.002774835,0]]
   ]}
 }
 `);
@@ -173,9 +154,6 @@ test("Bahrain banking sits on T1, T4, the T5–T7 sweep and T15 and preserves ad
   }
 });
 
-test("legacy banked:true without zones auto-picks two corners", () => {
-  const def = Object.assign({}, byId("zandvoort"), { bankZones: null });
-  const got = measure(def);
-  assert.ok(got && !got.varying, "the legacy branch has no varying array");
-  assert.deepEqual(got, GOLDEN.legacy);
+test("banked:true without zones builds no banking (it is the picker badge only)", () => {
+  assert.equal(measure(Object.assign({}, byId("zandvoort"), { bankZones: null })), null);
 });

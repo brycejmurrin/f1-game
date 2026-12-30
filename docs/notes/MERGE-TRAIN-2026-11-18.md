@@ -113,6 +113,18 @@ screen) closed red; the largest since, 9 cars (#6462), merged. The screen costs 
 2026-11-25 01:37Z), so `SCREEN_BUDGET_MS` is 16 min (was 12) and train-screen's job timeout 25 min (was 20);
 tests/unit/merge-train.test.mjs pins both against `TRAIN_MAX`. Re-measure the red rate by size on the Re-measure-by date.
 
+**Dynamic size (2026-12-30, Bryce: "Can we make it more dynamic"; retro #15683 Q3).** The cap went 12 → 20
+(2026-12-01) → 8 (#10815, 2026-12-11); at a fixed 8, full trains left 12 and 17 green labelled PRs behind, and waiting
+for a first train was 35% of PR time. A train now takes `TRAIN_BASE` = 8 cars by default and `TRAIN_MAX` = 12 is the
+hard ceiling. `trainSize()` replays the closed trains of the last 24 h, oldest first: two full merged trains in a row
+grow the size to the last one's car count + 2 (8, 8 → 10; 10, 10 → 12); a car red puts it back to 8, and the bisect
+still halves the red train's own cars; a stale close or a base red (no car's red) changes nothing. A merged train
+of 8 or more cars that is under the size is neutral (a promoted stack carries at most `STACK_MAX` = 8); a smaller one
+is back to 8. The size grows only while more than 8 cars wait. `STACK_MAX`, `STACK_BUDGET_MS` and `SCREEN_BUDGET_MS`
+are unchanged (12 cars at 75 s is 15 of the 25 min), so only a train folded onto the tip can exceed 8. The plan line's
+`cap=` is the smaller of the size and the bisect cap; the build logs `train size: cap=10 (2 full green trains: #a, #b)`
+or `cap=8 (reset: train #n red, was 10)` when the size left the base or fell back to it.
+
 ## Re-snap: the train re-counts line-count fragments (#6528)
 
 #6522 and #6421 went red after another PR merged: a `tests/data/ratchets.d` fragment snapped against the old base

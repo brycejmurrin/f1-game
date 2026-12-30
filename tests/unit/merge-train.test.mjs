@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 import {
-  TRAIN_MAX, STACK_MAX, STACK_BUDGET_MS, TRAIN_PREFIX, TRAIN_LABEL, CAR_ROWS, RESOLVE_CAP, newestRun, trainManifest, renderManifest, trainResult, trainBody,
+  TRAIN_MAX, TRAIN_BASE, TRAIN_STEP, TRAIN_GROW_AFTER, trainSize, STACK_MAX, STACK_BUDGET_MS, TRAIN_PREFIX, TRAIN_LABEL, CAR_ROWS, RESOLVE_CAP, newestRun, trainManifest, renderManifest, trainResult, trainBody,
   carCandidates, carVerdict, openTrainCarIds, boardedTrainOf, resolveLandable,
   trainHistory, foldCars, verifyTrain, trainRow, trainDisposition, carMessage, redOnRedTip, main,
   stuckGreen, retryAttempts, STUCK_GREEN_MIN, RETRY_MAX, isStackPr, strayTrainRefs, broadRetest, RETEST_BROAD,
@@ -130,7 +130,9 @@ test("carVerdict: every CAR_ROWS row must pass; base and the merge rows are the 
 test("trainHistory bisects: a red train of n caps the next at floor(n/2); a lone red car is left out", () => {
   const now = Date.parse("2026-11-18T12:00:00Z");
   const car = (pr) => ({ pr, head: sha(String(pr % 10)) });
-  assert.equal(TRAIN_MAX, 8, "Bryce 2026-11-18 ~19:50Z: bigger trains 5→10; #6528 (2026-11-25): 10→12, trains are the default lane; 2026-12-01 ~22:22Z \"Bigger trains\": 12→20; #10815 (2026-12-11): 20→8, red trains averaged 12 cars, green 5");
+  const sizeHistory = "Bryce 2026-11-18 ~19:50Z: bigger trains 5→10; #6528 (2026-11-25): 10→12, trains are the default lane; 2026-12-01 ~22:22Z \"Bigger trains\": 12→20; #10815 (2026-12-11): 20→8, red trains averaged 12 cars, green 5; 2026-12-30 Bryce 'Can we make it more dynamic': base 8, grows by 2 after two full green trains, ceiling 12, resets on red (retro #15683 Q3)";
+  assert.equal(TRAIN_BASE, 8, sizeHistory);
+  assert.equal(TRAIN_MAX, 12, sizeHistory);
   assert.deepEqual(trainHistory([], { now }), { cap: TRAIN_MAX, exclude: new Set(), suspects: new Set() });
   const red = (n, closed = "2026-11-18T11:00:00Z") => ({ cars: Array.from({ length: n }, (_, i) => car(i + 1)), outcome: "red", closed });
   assert.equal(trainHistory([red(12)], { now }).cap, 6, "a red train of 12 halves to 6");
@@ -537,7 +539,7 @@ test("foldCars merges clean cars in order, drops a conflicting one, and verifyTr
   } finally { r.rm(); }
 });
 
-test("foldCars takes up to TRAIN_MAX (8) clean cars by default and caps the next one", () => {
+test("foldCars takes up to TRAIN_MAX (the ceiling, 12) clean cars by default and caps the next one; planTrain passes it the computed size", () => {
   const r = repo();
   try {
     const cars = Array.from({ length: TRAIN_MAX + 1 }, (_, i) => {
@@ -779,8 +781,121 @@ test("PR #6561 review: planTrain reads every page of in-flight land runs and ref
   assert.equal(seen.length, LAND_RUN_PAGES);
 });
 
+// DYNAMIC SIZE (Bryce 2026-12-30 "Can we make it more dynamic"; retro #15683 Q3).
+const sizeAt = Date.parse("2026-12-30T12:00:00Z");
+const sizedTrain = (number, n, outcome, minute, extra = {}) => ({ number, cars: Array.from({ length: n }, (_, i) => ({ pr: number * 100 + i, head: sha("a") })), outcome, closed: `2026-12-30T${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}:00Z`, ...extra });
+const green = (number, n, minute) => sizedTrain(number, n, "merged", minute);
+
+test("DYNAMIC SIZE: trainSize starts at TRAIN_BASE and grows 8 → 10 → 12 after two full green trains each", () => {
+  assert.deepEqual([TRAIN_BASE, TRAIN_MAX, TRAIN_STEP, TRAIN_GROW_AFTER], [8, 12, 2, 2]);
+  assert.deepEqual(trainSize([], { now: sizeAt }), { size: 8, why: "base" });
+  assert.deepEqual(trainSize([green(1, 8, 10)], { now: sizeAt }), { size: 8, why: "base" }, "one full train is not two");
+  assert.deepEqual(trainSize([green(2, 8, 20), green(1, 8, 10)], { now: sizeAt }), { size: 10, why: "2 full green trains: #1, #2" });
+  assert.equal(trainSize([green(3, 10, 30), green(2, 8, 20), green(1, 8, 10)], { now: sizeAt }).size, 10, "one full 10-car train: two are needed at each size");
+  assert.deepEqual(trainSize([green(4, 10, 40), green(3, 10, 30), green(2, 8, 20), green(1, 8, 10)], { now: sizeAt }), { size: 12, why: "2 full green trains: #3, #4; the ceiling" });
+  // GitHub lists by last update: the order given does not matter, the close time does
+  assert.equal(trainSize([green(1, 8, 10), green(4, 10, 40), green(2, 8, 20), green(3, 10, 30)], { now: sizeAt }).size, 12);
+  assert.equal(trainSize([green(2, 8, 20), green(1, 8, 10)], { now: sizeAt, hours: 11 }).size, 8, "trains outside the window do not count");
+});
+
+test("DYNAMIC SIZE: the ceiling holds at TRAIN_MAX however many full green trains follow", () => {
+  const six = [green(1, 8, 10), green(2, 8, 20), green(3, 10, 30), green(4, 10, 40), green(5, 12, 50), green(6, 12, 60)];
+  assert.equal(trainSize(six, { now: sizeAt }).size, TRAIN_MAX);
+  assert.equal(trainSize([...six, green(7, 12, 70), green(8, 12, 80)], { now: sizeAt }).size, 12);
+  assert.equal(trainSize([green(1, 20, 10), green(2, 20, 20)], { now: sizeAt }).size, 12, "an oversize past train still stops at the ceiling");
+  assert.equal(trainSize([green(1, 8, 10), green(2, 8, 20)], { now: sizeAt, max: 9 }).size, 9, "an explicit lower ceiling (--max) bounds the growth");
+  assert.equal(trainSize([green(1, 8, 10), green(2, 8, 20)], { now: sizeAt, max: 5 }).size, 5, "and a ceiling under the base is the size");
+});
+
+test("DYNAMIC SIZE: no growth when a train was not full", () => {
+  assert.equal(trainSize([green(1, 8, 10), green(2, 7, 20)], { now: sizeAt }).size, 8, "the second train carried 7 of 8");
+  assert.equal(trainSize([green(1, 7, 10), green(2, 8, 20)], { now: sizeAt }).size, 8, "the first did");
+  assert.equal(trainSize([green(1, 8, 10), green(2, 5, 20), green(3, 8, 30)], { now: sizeAt }).size, 8, "a short train between them breaks the run");
+  // at size 10 a 9-car train is not full (no step to 12), and a short one is back to the base
+  const ten = [green(1, 8, 10), green(2, 8, 20)];
+  assert.equal(trainSize([...ten, green(3, 10, 30), green(4, 9, 40)], { now: sizeAt }).size, 10, "9 of 10 does not grow");
+  assert.equal(trainSize([...ten, green(3, 9, 30), green(4, 9, 40)], { now: sizeAt }).size, 10, "nor do two of them");
+  assert.equal(trainSize([...ten, green(3, 8, 30)], { now: sizeAt }).size, 10, "a STACK_MAX train (a promoted stack carries no more) keeps the size");
+  assert.deepEqual(trainSize([...ten, green(3, 3, 30)], { now: sizeAt }), { size: 8, why: "reset: train #3 merged with 3 cars, was 10" });
+});
+
+test("DYNAMIC SIZE: a car red puts the size back to TRAIN_BASE, and growth starts again after it", () => {
+  const ten = [green(1, 8, 10), green(2, 8, 20)];
+  assert.deepEqual(trainSize([...ten, sizedTrain(3, 10, "red", 30)], { now: sizeAt }), { size: 8, why: "reset: train #3 red, was 10" });
+  assert.deepEqual(trainSize([green(1, 8, 10), sizedTrain(2, 8, "red", 20), green(3, 8, 30)], { now: sizeAt }), { size: 8, why: "reset: train #2 red" }, "a red between two full trains: no growth");
+  assert.equal(trainSize([...ten, sizedTrain(3, 10, "red", 30), green(4, 8, 40)], { now: sizeAt }).size, 8, "one full train after the red");
+  assert.equal(trainSize([...ten, sizedTrain(3, 10, "red", 30), green(4, 8, 40), green(5, 8, 50)], { now: sizeAt }).size, 10, "two: it grows again");
+  const top = [...ten, green(3, 10, 30), green(4, 10, 40)];
+  assert.equal(trainSize([...top, sizedTrain(5, 12, "red", 50)], { now: sizeAt }).size, 8, "from the ceiling straight to the base, not one step down");
+});
+
+test("DYNAMIC SIZE: a stale close or a base red (#15610, no car's red) neither grows nor shrinks the size", () => {
+  const stale = (n, minute, extra = {}) => sizedTrain(n, 8, "stale", minute, extra);
+  assert.equal(trainSize([green(1, 8, 10), stale(2, 20), green(3, 8, 30)], { now: sizeAt }).size, 10, "a stale close between two full trains does not break the run");
+  assert.equal(trainSize([green(1, 8, 10), stale(2, 20, { cause: "base", tipRed: true }), green(3, 8, 30)], { now: sizeAt }).size, 10, "nor a base red recorded as stale");
+  assert.equal(trainSize([green(1, 8, 10), sizedTrain(2, 8, "red", 20, { cause: "tip" }), green(3, 8, 30)], { now: sizeAt }).size, 10, "nor a red with a recorded cause");
+  assert.equal(trainSize([green(1, 8, 10), green(2, 8, 20), stale(3, 30, { cause: "base", tipRed: true })], { now: sizeAt }).size, 10, "after the growth it keeps the size");
+  assert.equal(trainSize([stale(1, 10), stale(2, 20)], { now: sizeAt }).size, 8, "and stale closes alone grow nothing");
+});
+
+test("DYNAMIC SIZE: the demand gate keeps TRAIN_BASE unless more cars wait than it holds", () => {
+  const ten = [green(1, 8, 10), green(2, 8, 20)];
+  assert.deepEqual(trainSize(ten, { now: sizeAt, waiting: 8 }), { size: 8, why: "base: 8 cars wait, no more than 8" });
+  assert.equal(trainSize(ten, { now: sizeAt, waiting: 9 }).size, 10);
+  assert.deepEqual(trainSize([], { now: sizeAt, waiting: 1 }), { size: 8, why: "base" }, "at the base the gate says nothing");
+});
+
+test("DYNAMIC SIZE: the suspect halving still wins: trainHistory halves the red train's cars under a reset size", () => {
+  const closed = [green(1, 8, 10), green(2, 8, 20), sizedTrain(3, 10, "red", 30)];
+  const h = trainHistory(closed, { now: sizeAt });
+  assert.deepEqual([h.cap, h.suspects.size], [5, 10], "the bisect is unchanged: half the red train's ten cars");
+  assert.equal(trainSize(closed, { now: sizeAt }).size, 8, "and the train itself is back at the base");
+  assert.equal(Math.min(h.cap, trainSize(closed, { now: sizeAt }).size), 5, "the plan line prints the smaller one");
+  // no red: trainHistory's cap is the ceiling (its "no bisect" value) and the size decides
+  assert.equal(trainHistory([green(1, 8, 10), green(2, 8, 20)], { now: sizeAt }).cap, TRAIN_MAX);
+});
+
+test("DYNAMIC SIZE: planTrain folds TRAIN_BASE cars by default and the computed size after two full green trains; foldCars' own default stays the ceiling", async () => {
+  const { planTrain } = await import("../../tools/ci/merge-train.mjs");
+  const f = stackFixture({ count: 14 });
+  try {
+    f.state.trainOpen = false;
+    const now = Date.parse("2026-11-25T23:00:00Z");
+    const ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+    const past = (number, n, at, merged = true) => ({ number, state: "closed", closed_at: at, updated_at: at, ...(merged ? { merged_at: at } : {}), head: { sha: String(number % 10).repeat(40), ref: `train/p-${number}`, repo: { full_name: REPO } }, base: { ref: DEPLOY },
+      labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: `${renderManifest({ base: f.base, cars: Array.from({ length: n }, (_, i) => ({ pr: number * 100 + i, head: sha("b"), ref: `old-${number}-${i}` })) })}${merged ? "" : `\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", why: "CI failure on the train head" })} -->`}` });
+    const requestWith = (closed) => (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? closed : [] } : f.request(p, o));
+    const plan = async (closed) => { const logs = []; const r = await planTrain({ request: requestWith(closed), cwd: f.dir, now, carGate: ok, log: (l) => logs.push(l) }); assert.equal(r.error, undefined, r.error); return { cap: r.cap, size: r.size, cars: r.cars.length, full: r.dropped.filter((d) => d.why === "waiting: the next train (this one is full)").length, logs: logs.filter((l) => l.startsWith("  train size")) }; };
+    assert.deepEqual(await plan([]), { cap: 8, size: 8, cars: 8, full: 6, logs: [] }, "no history: the base, and no size line");
+    const two = [past(91, 8, "2026-11-25T20:00:00Z"), past(92, 8, "2026-11-25T21:00:00Z")];
+    assert.deepEqual(await plan(two), { cap: 10, size: 10, cars: 10, full: 4, logs: ["  train size: cap=10 (2 full green trains: #91, #92)"] });
+    const four = [...two, past(93, 10, "2026-11-25T21:30:00Z"), past(94, 10, "2026-11-25T22:00:00Z")];
+    assert.deepEqual(await plan(four), { cap: 12, size: 12, cars: 12, full: 2, logs: ["  train size: cap=12 (2 full green trains: #93, #94; the ceiling)"] });
+    // a red train of other cars: the size is the base again and the line names it
+    // (`cap` is the smaller of the size and trainHistory's halving of the red train's own 12 cars, none of them here: 6)
+    assert.deepEqual(await plan([...four, past(95, 12, "2026-11-25T22:30:00Z", false)]), { cap: 6, size: 8, cars: 8, full: 6, logs: ["  train size: cap=8 (reset: train #95 red, was 12)"] });
+    // an explicit lower ceiling (--max) still bounds it
+    const low = await planTrain({ request: requestWith(four), cwd: f.dir, now, carGate: ok, max: 9 });
+    assert.deepEqual([low.cap, low.cars.length], [9, 9]);
+    // foldCars itself re-folds a list a plan already sized (dropStale, restack, promote): its default bound is the ceiling
+    const cars = Object.keys(f.heads).map(Number).map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` }));
+    assert.equal(foldCars({ base: f.base, cars, cwd: f.dir }).cars.length, TRAIN_MAX);
+  } finally { f.rm(); }
+});
+
+test("DYNAMIC SIZE: a late car joins a stack only up to TRAIN_BASE cars, whatever the ceiling", () => {
+  const car = (pr) => ({ pr, head: sha(String(pr % 10)), ref: `c${pr}` });
+  const stack = { base: sha("f"), cars: [1, 2, 3, 4, 5, 6, 7].map(car) };
+  const running = { number: 100, head: { sha: sha("f") } };
+  const cars = new Map([...stack.cars, car(8), car(9)].map((c) => [c.pr, pull(c.pr, { head: { sha: c.head } })]));
+  assert.equal(stackPlan({ stack, running, onTip: false, cars, extra: [car(8)] }).act, "restack", "the eighth car joins");
+  assert.equal(stackPlan({ stack, running, onTip: false, cars, extra: [car(8), car(9)] }).act, "wait", "a ninth would pass TRAIN_BASE: it boards the next fold");
+});
+
 test("#6528: SCREEN_BUDGET_MS fits a TRAIN_MAX screen at the measured ~70 s a car (653 s for 9 cars, 2026-11-25 01:37Z)", () => {
   assert.ok(SCREEN_BUDGET_MS >= TRAIN_MAX * 70_000, `${SCREEN_BUDGET_MS} ms < ${TRAIN_MAX} cars × 70 s`);
+  // DYNAMIC SIZE: the ceiling is 12 cars, and the budget holds it at the budgeted 75 s a car too (15 of 25 min)
+  assert.ok(TRAIN_MAX >= 12 && SCREEN_BUDGET_MS >= TRAIN_MAX * 75_000, `${SCREEN_BUDGET_MS} ms < ${TRAIN_MAX} cars × 75 s`);
   const yml = fs.readFileSync(path.join(ROOT, ".github/workflows/land.yml"), "utf8");
   const job = yml.slice(yml.indexOf("  train-screen:"), yml.indexOf("  train:\n"));
   const minutes = Number(/timeout-minutes: (\d+)/.exec(job)?.[1]);
@@ -2966,7 +3081,7 @@ test("SUSPECT PROBES (#9184 row 2, #9181 replay): planTrain leaves the culprit o
     const logs = [];
     const r = await planTrain({ request: requestWith([redTrain], verdict), cwd: f.dir, now, carGate: ok, runFailed, log: (l) => logs.push(l) });
     assert.equal(r.error, undefined, r.error);
-    assert.deepEqual([r.cap, r.cars.map((c) => c.pr).sort()], [TRAIN_MAX, [1, 3, 4, 5]], "one round: #2 out, the other suspects at full size beside the queue");
+    assert.deepEqual([r.cap, r.cars.map((c) => c.pr).sort()], [TRAIN_BASE, [1, 3, 4, 5]], "one round: #2 out, the other suspects at full size beside the queue");
     assert.equal(r.dropped.find((s) => s.pr === 2)?.why, `probe: red alone on the base on ${spec} (run 12): the culprit of red train #98, left out until its head changes`, JSON.stringify(r.dropped));
     assert.deepEqual(logs.filter((l) => l.startsWith("  suspect probes")), ["  suspect probes of train #98: #2 red alone; the other 3 car(s) ride at full size"], logs.join("\n"));
     // still probing (no culprit yet): the suspects wait at their red heads; the innocent #5 folds onto the tip now

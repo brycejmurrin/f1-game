@@ -5,5 +5,6 @@ export function renderRateStubs() {
   return {
     RenderRate: { observe() {}, gate(dt, ms) { d = dt; m = ms; return true; }, force(dt, ms) { d = dt; m = ms; return true; }, dt: () => d, ms: () => m, drew: () => true },
     XrBoot: { comfort: () => false },
+    scheduleGfxResize: {},   // no repaint owed (#15544)
   };
 }

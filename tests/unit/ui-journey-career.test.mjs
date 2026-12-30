@@ -278,11 +278,26 @@ test("NEW CAREER NUMBER validates the complete input value before starting", () 
   }
 });
 
+test("NEW CAREER NUMBER refuses a number held by a grid driver or a free agent", () => {
+  const ctx = vm.createContext({ console, Log: { info() {}, warn() {}, debug() {} },
+    GameStore: { CAREER_V: 1, store: { get: (k, d) => d, set() {} }, seasonDriverId: (t, i) => t + ":" + i, migrateCareer: (c) => c },
+    Tracks: { LIST: [], SEASON: [] }, Parts: { getFactorySetup: () => ({}) } });
+  ctx.window = ctx;
+  for (const f of ["js/core/mat4.js", "js/core/hash32.js", "js/data/teams.js", "js/data/driver-ratings.js", "js/career/career-market.js", "js/career/career.js"]) loadJs(ctx, f);
+  const errors = loadJs(ctx, "js/career/career-setup-ui.js", { tail: `
+    Teams.LIST.push(Teams.sanitizeCustom({ ...Teams.DEFAULT_CUSTOM, drivers: [{ name: "Own", code: "OWN", num: 42 }] }));
+    CareerSetupUI.draftErrors` });
+  const d = (num) => ({ name: "Test Driver", code: "TST", num });
+  for (const n of [44, 1, 3, 21]) assert.equal(errors(d(n)).num, "Number already on the grid", String(n));
+  for (const n of [42, 99]) assert.equal(errors(d(n)).num, undefined, `${n} is free (a custom team does not hold it)`);
+  assert.equal(errors(d(100)).num, "Number must be 1–99", "the range check comes first");
+});
+
 test("NEW CAREER CODE refuses a grid or hire code (ratings are keyed by code)", () => {
   const make = (globals) => loadJs(vm.createContext(globals), "js/career/career-setup-ui.js", {
     tail: "\nCareerSetupUI.draftErrors",
   });
-  const errors = make({ DriverRatings: { BASE: { VER: [] }, HIRES: { OKO: [] } } });
+  const errors = make({ DriverRatings: { BASE: { VER: [] }, HIRES: { OKO: [] } }, Teams: { LIST: [] }, Career: { freeAgents: () => [] } });
   const d = (code) => ({ name: "Test Driver", code, num: 7 });
   for (const code of ["ver", "OKO"]) assert.equal(errors(d(code)).code, "Code already on the grid", code);
   assert.equal(errors(d("TST")).code, undefined, "a free code is accepted");

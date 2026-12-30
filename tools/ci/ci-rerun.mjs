@@ -61,10 +61,14 @@ export function decide(run, prHead, { again = false, latestRunId, jobs } = {}) {
     if (latestRunId !== run.id) return { ok: false, reason: `superseded by run ${latestRunId} on the same PR head` };
   }
   if (!Array.isArray(jobs)) return { ok: false, reason: "the run's jobs could not be read — refusing rather than re-run a red" };
-  const failed = rootFailures(jobs).red.map((j) => j.name);
+  const roots = rootFailures(jobs);
+  const failed = roots.red.map((j) => j.name);
   if (failed.length) {
     return { ok: false, failed, group, reason: `${failed.length} job(s) failed (${failed.slice(0, 3).join(", ")}) — a re-run green is a red (rule 9) and merge-gate refuses it; push a fresh commit, whose run replaces this one in ${group || "its concurrency group"}` };
   }
+  // #15689: a paused run ran no test. `rerun-failed-jobs` copies the green ci-freeze job with its paused verdict, so only
+  // `CI` re-runs and fails at the same step: a wasted attempt. ci-resume.yml re-runs the WHOLE run when the pause lifts.
+  if (roots.paused) return { ok: false, group, reason: "paused by ci-freeze, not red — nothing to re-run by hand: ci-resume.yml re-runs the whole run when the pause lifts (a failed-jobs re-run would copy the paused verdict)" };
   if ((run.run_attempt || 1) >= 2 && !again) return { ok: false, reason: `already re-run (attempt ${run.run_attempt}) — the one-re-run rule; pass --again only with a reason in the PR` };
   return { ok: true, reason: `run ${run.id} on ${String(run.head_sha).slice(0, 9)} (attempt ${run.run_attempt || 1}, ${run.conclusion})` };
 }

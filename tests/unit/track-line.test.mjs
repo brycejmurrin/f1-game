@@ -166,30 +166,6 @@ test("families: the inner line is inside earlier at the turn-in, the outer line 
   }
 });
 
-test("lineHints: apexShift moves the corner's apex later, apexInside bounds the apex to one side", () => {
-  const plain = TL.bake(track(2000, 7, cornerAt(1000, 60, 0.02)));
-  const s0 = plain.lineCorners[0];
-  // def.turns is a racing-lap fraction; turn 1 sits at the corner's middle.
-  const withShift = track(2000, 7, cornerAt(1000, 60, 0.02));
-  withShift.def = { id: "syn", turns: [1030 / 2000], lineHints: [{ turn: 1, apexShift: 16 }] };
-  TL.bake(withShift);
-  const s1 = withShift.lineCorners[0];
-  assert.ok(Math.abs((s1.sApex - s0.sApex) - 16) < 2.5, `apex moved ${(s1.sApex - s0.sApex).toFixed(1)} m, expected ~16`);
-  assert.ok(Math.abs((s1.s0 - s0.s0) - 16) < 2.5, "the turn-in moves with it (a late apex is a late turn-in)");
-  // apexInside −0.6: the apex plateau is held on the OUTSIDE (+x for a left turn) by 60 % of the usable width.
-  const wide = track(2000, 7, cornerAt(1000, 60, 0.02));
-  wide.def = { id: "syn", turns: [1030 / 2000], lineHints: [{ turn: 1, apexInside: -0.6 }] };
-  TL.bake(wide);
-  const c = wide.lineCorners[0];
-  assert.ok(TL.at(wide, c.sApex).x >= 0.6 * (7 - TL.MARGIN) - 1e-3, `apex not held outside: ${TL.at(wide, c.sApex).x}`);
-  assert.ok(TL.at(plain, s0.sApex).x < -4, "without the hint the apex is inside");
-  // A hint that names no baked corner is dropped, not applied to the wrong one.
-  const far = track(2000, 7, cornerAt(1000, 60, 0.02));
-  far.def = { id: "syn", turns: [0.05], lineHints: [{ turn: 1, apexShift: 40 }] };
-  TL.bake(far);
-  assert.ok(Math.abs(far.lineCorners[0].sApex - s0.sApex) < 1e-6, "a hint 900 m from any corner must not move it");
-});
-
 test("attack zones: corners that OVERLAP are fed by no straight at all", () => {
   // `sorted` is ascending by s0, so a negative (c.s0 - prev.s1) means prev's
   // exit window runs past this corner's entry — a chicane. The lap-wrap idiom
@@ -235,13 +211,11 @@ test("memo: a rebuild of the same inputs is byte-identical, unshared, and any in
   a1.line.fill(99); a1.lineCorners[0].sApex = -1;
   assert.ok(same(a2, TL.bake(track(2100, 6.5, kA))), "mutating one track's LUT leaked into the memo");
   // (No wall-clock hit-vs-miss timing here: it flaked under load, and the memo exposes no hit counter.)
-  // Every input is in the key: one node of hw, one of curv, a hint.
+  // Every input is in the key: one node of hw, one of curv.
   const hw1 = track(2100, 6.5, kA); hw1.hw[260] = 6.4;
   assert.ok(!same(a2, TL.bake(hw1)), "a changed hw node hit the memo");
   const k1 = track(2100, 6.5, kA); k1.curv[255] *= 1.01;
   assert.ok(!same(a2, TL.bake(k1)), "a changed curv node hit the memo");
-  const h1 = track(2100, 6.5, kA); h1.def = { id: "syn", turns: [1040 / 2100], lineHints: [{ turn: 1, apexShift: 16 }] };
-  assert.ok(!same(a2, TL.bake(h1)), "a changed lineHints hit the memo");
 });
 
 // #2545 — the corner scan must not be cut at node 0. A straddling corner's tail has nodes in the

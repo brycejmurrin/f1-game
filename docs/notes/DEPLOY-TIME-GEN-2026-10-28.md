@@ -87,7 +87,7 @@ and shares `gen-shell.mjs` with `index.html`/`sw.js`. `index.html`/`sw.js` block
 ### Stage 1 status (2026-10-28): implementation applied; verification tracked in the PR
 
 The worker ran out of turns before the verification ladder finished. This PR preserves the unapplied code in
-[the stage-1 patch](DEPLOY-TIME-GEN-2026-10-28.stage1.patch) (851 lines), committed at `9c5654f4f`. The patch
+a stage-1 patch (851 lines; deleted in #15571 once applied), committed at `9c5654f4f`. The patch
 is durable in Git; the original container-local copy is not needed. The queue continuation applied the patch and added the npm `prepare` build entry.
 The PR Plan records current verification and remaining gates; the checks below retain the original handoff requirements.
 

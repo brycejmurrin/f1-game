@@ -100,14 +100,16 @@ const CarFields = (function () {
       "queueT", "trailT", "_trYT", "calm", "sbsT", "runT", "tyreWearF", "tyreWearR", "tyreTs", "tyreTb", "otT", "otE", "rescueT",
       "stuckT", "pitT", "pitOutT", "vLat", "yawRateCur", "hYieldT", "flatSpot", "axEstSm", "paceF", "tyreGrain", "laneClr", "stillT"]],
     ["pre-declared undefined (or makeCars null) and later a number: HeapObject -> Tagged",
-      ["rank", "_snapProg", "_snapX", "_snapSpeed", "kCur", "_tyreLoad", "_bandNow", "_alPrevDp", "_vmaxNow", "kTurn",
+      ["rank", "kCur", "_tyreLoad", "_bandNow", "_alPrevDp", "_vmaxNow", "kTurn",
       "wheelLock", "steerSm", "aiHeadV", "brakeDemand", "throttleDemand", "steerCommand", "brakeHeat", "exhaustPop", "_pushD",
-      "_secIdx", "_secT0", "_prevS", "_preColS", "_preColX", "_preColSpd", "_puntGot", "skidIntensity", "passSide", "passBest",
+      "_secIdx", "_secT0", "_prevS", "_puntGot", "skidIntensity", "passSide", "passBest",
       "_lapTimeAtLine", "greenLaps", "_glSeq", "fxSparkI", "kerbSndT", "kerbHapT", "pitWorked", "_otS", "_otLap", "aiBias", "holdOff",
       "_planLap", "_recutLap", "_stuckFrom", "vertLoad", "axFrac", "axFracF", "axFracR", "_dirtyAirMul", "_aeroGrip", "slipFactor",
       "lateralAccel", "slipFront", "slipRear", "steerAngle", "gripFront", "gripRear", "forceFront", "forceRear",
       "frontUtil", "rearUtil", "uslipDwell", "brakeStab", "oslipHapT", "lastLap", "uslipHapT", "lockHapT",
       "_cueConditionGrip", "_cueCornering", "_cueBraking", "vwF", "vwR", "kappaF", "kappaR", "_wsV", "gripSteerCapSm", "stallT", "_hzSide", "tyreFitProg"]],
+    ["pre-declared NaN (Double): constness only",
+      ["_snapProg", "_snapX", "_snapSpeed", "_preColS", "_preColX", "_preColSpd"]],
   ];
   const WARM = [];
   for (const g of WARM_GROUPS) for (const k of g[1]) WARM.push(k);
@@ -293,8 +295,10 @@ const CarFields = (function () {
     // haptic and spark cue timers (several appear only on a STREET circuit with real contact), and game.js update()'s
     // field-step pose snapshots (a warm car would hand the next episode a stale sibling pose on frame 0).
     ["contact, hazard, cue-timer and field-snapshot state of the last episode", "incident", EPI(
-      "_preColS _preColX _preColSpd collideT _puntGot stillT _hzOf _hzSide kerbSndT kerbHapT uslipHapT " +
-      "oslipHapT lockHapT fxSparkI _snapProg _snapX _snapSpeed")],
+      "collideT _puntGot stillT _hzOf _hzSide kerbSndT kerbHapT uslipHapT oslipHapT lockHapT fxSparkI")],
+    // Back to predeclare's NaN: an undefined here would widen the fields to Tagged, and every step would box again (#15550).
+    ["pose snapshots: NaN, none taken yet", "incident",
+      ["_preColS", "_preColX", "_preColSpd", "_snapProg", "_snapX", "_snapSpeed"].map((k) => [k, NO, NO, NO, NaN])],
   ];
   const RESETS = [];
   for (const [why, life, rows] of RESET_GROUPS) {
@@ -345,6 +349,8 @@ const CarFields = (function () {
   });
 
   /** Give car `c` every late-added field as `undefined` (a no-op for one it already has). Returns `c`.
+   * The six per-step snapshot fields (_snap*, _preCol*) start as NaN instead: still "no snapshot yet" to a
+   * Number.isFinite reader, but a double, so V8 stores each step's number in place instead of boxing a new one (#15550).
    *
    * NAMED stores, one per key, in KEYS order — never a loop of keyed stores `c[KEYS[i]] = undefined`.
    * V8 caps the out-of-object fields a KEYED store may add at max(12, in-object count) before it
@@ -356,9 +362,9 @@ const CarFields = (function () {
    * asserts it equals KEYS (order included) — regenerate it from GROUPS when the table changes. */
   function predeclare(c) {
     if (!("rank" in c)) c.rank = undefined;
-    if (!("_snapProg" in c)) c._snapProg = undefined;
-    if (!("_snapX" in c)) c._snapX = undefined;
-    if (!("_snapSpeed" in c)) c._snapSpeed = undefined;
+    if (!("_snapProg" in c)) c._snapProg = NaN;
+    if (!("_snapX" in c)) c._snapX = NaN;
+    if (!("_snapSpeed" in c)) c._snapSpeed = NaN;
     if (!("kCur" in c)) c.kCur = undefined;
     if (!("_tyreLoad" in c)) c._tyreLoad = undefined;
     if (!("_bandNow" in c)) c._bandNow = undefined;
@@ -382,9 +388,9 @@ const CarFields = (function () {
     if (!("_secIdx" in c)) c._secIdx = undefined;
     if (!("_secT0" in c)) c._secT0 = undefined;
     if (!("_prevS" in c)) c._prevS = undefined;
-    if (!("_preColS" in c)) c._preColS = undefined;
-    if (!("_preColX" in c)) c._preColX = undefined;
-    if (!("_preColSpd" in c)) c._preColSpd = undefined;
+    if (!("_preColS" in c)) c._preColS = NaN;
+    if (!("_preColX" in c)) c._preColX = NaN;
+    if (!("_preColSpd" in c)) c._preColSpd = NaN;
     if (!("_puntGot" in c)) c._puntGot = undefined;
     if (!("stillT" in c)) c.stillT = undefined;
     if (!("_hzOf" in c)) c._hzOf = undefined;

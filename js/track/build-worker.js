@@ -322,7 +322,7 @@ self.onmessage = async (e) => {
       const track = {
         total: tr.total, n: tr.n, map: tr.map, street: !!tr.street, line: null,
         px: tr.px, py: tr.py, pz: tr.pz, tx: tr.tx, ty: tr.ty, tz: tr.tz,
-        rx: tr.rx, ry: tr.ry, rz: tr.rz, hw: tr.hw, bank: tr.bank, curv: tr.curv,
+        rx: tr.rx, ry: tr.ry, rz: tr.rz, hw: tr.hw, curv: tr.curv,
         bankP: tr.bankP, meshes: {},
       };
       // buildCenterline wrote _sceneryShift onto THIS def copy only; the page adopts

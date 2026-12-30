@@ -106,10 +106,23 @@ test("unrated drivers' style axes are not one-sided (optimism had only 2 bits)",
     assert.ok(Math.abs(mean) <= 0.1, `${axis} mean ${mean.toFixed(3)} should be near zero`);
     assert.ok(v.some((x) => x > 0.2) && v.some((x) => x < -0.2), `${axis} must span both signs`);
   }
-  // The five quality axes keep their exact old derivation, so only style moved.
+  // The quality axes never read the code (next test); every axis is stable per code.
   const a = DR.get("XYZ", 2);
   assert.deepEqual(Object.keys(a), ["pace", "craft", "awareness", "consistency", "experience", "aggression", "optimism", "composure", "tyreCare", "qualiBias", "ersBias"]);
   assert.deepEqual(DR.get("XYZ", 2), a, "stable per code");
+});
+
+test("a made-up code never sets driver quality; only style differs (#15549)", () => {
+  const DR = loadDR();
+  const quality = ["pace", "craft", "awareness", "consistency", "experience"];
+  const codes = ["YOU", "TST"];
+  for (let i = 0; i < 300; i++) codes.push("Q" + String.fromCharCode(65 + i % 26, 65 + Math.floor(i / 26)));
+  for (let tier = 0; tier <= 4; tier++) {
+    const anchor = 88 - tier * 4;
+    const rows = codes.map((c) => DR.get(c, tier));
+    rows.forEach((r, i) => assert.deepEqual(quality.map((k) => r[k]), [anchor, anchor, anchor, anchor, 45], `${codes[i]} tier ${tier}`));
+    for (const k of DR.STYLE_AXES) assert.ok(new Set(rows.map((r) => r[k])).size > 10, `${k} still differs at tier ${tier}`);
+  }
 });
 
 test("a persisted code of constructor / __proto__ / toString is unrated, never NaN", () => {

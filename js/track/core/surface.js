@@ -66,20 +66,17 @@ const TrackSurface = (function () {
   const BANK_RESEAT_M = 60;
   const BANK_MAX_EDGE_GRADE = 0.05;
 
-  // Author-driven banked corners. A track def can bank its corners three ways:
+  // Author-driven banked corners. A track def can bank its corners two ways:
   //   • `bankZones: [{ turn, angleDeg, widthM }]` — anchor to a curated FIA
   //     turn apex (1-based index into def.turns). Already racing-space, so it
   //     takes NO rotation compensation and survives any future start-line
   //     remap. PREFER THIS: a lap fraction only means anything against the
   //     exact centreline it was measured on.
   //   • `bankZones: [{ frac, angleDeg, widthM }]` — an explicit fraction window
-  //     in the pre-rotation authoring space (Madrid's La Monumental), OR
-  //   • `banked: true` — WITHOUT bankZones, auto-pick the two highest-curvature
-  //     corners and bank them at ~18° (legacy fallback). Beside bankZones it
-  //     builds nothing extra — the zones win outright below — and only lights
-  //     the picker's BANKED badge (js/ui/select-screen.js), which is how
-  //     madrid and zandvoort carry both.
-  // Returns null when neither is present; otherwise per-node arrays describing how
+  //     in the pre-rotation authoring space (Madrid's La Monumental).
+  // `banked: true` builds nothing: it only lights the picker's BANKED badge
+  // (js/ui/select-screen.js), which is why madrid and zandvoort carry both.
+  // Returns null without zones; otherwise per-node arrays describing how
   // much the OUTER road edge rises (metres) and which side that outer edge is on.
   // The lift is cosine-ramped to zero over the corner span, exactly like the
   // localized BRIDGES bump on py — so the rest of the lap stays dead flat (no
@@ -89,7 +86,7 @@ const TrackSurface = (function () {
   function bankingProfile(track) {
     const def = track.def;
     const zones = def.bankZones;
-    if (!def.banked && !(zones && zones.length)) return null;
+    if (!(zones && zones.length)) return null;
     const n = track.n;
     const ds = track.total / n;
     if (!(ds > 0)) return null;   // zero-length loop: 12 / ds below would be an endless window
@@ -112,9 +109,9 @@ const TrackSurface = (function () {
     }
 
     // Fractional increase in crossfall from the centre of the road to the high edge.
-    const varying = zones && zones.some(z => Number.isFinite(z.insideAngleDeg)) ? new Float32Array(n) : null;
+    const varying = zones.some(z => Number.isFinite(z.insideAngleDeg)) ? new Float32Array(n) : null;
 
-    function paint(kc, lo, hi, tanA, peak, variation = 0) {
+    function paint(kc, lo, hi, tanA, variation) {
       lo = Math.max(1, lo); hi = Math.max(1, hi);
       const span = lo + hi + 1;
       let dom = 0;
@@ -126,7 +123,7 @@ const TrackSurface = (function () {
         // cosine window: 1 at apex, 0 at the span edges
         const t = i <= 0 ? (i + lo) / lo : (hi - i) / hi;
         const w = 0.5 * (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, t))));
-        const mag = (peak != null ? peak : 2 * track.hw[k] * tanA) * w;
+        const mag = 2 * track.hw[k] * tanA * w;
         // Outer edge is opposite the turn centre. +curv is a LEFT-hand turn
         // (measured: a zero-steer run through a +k corner drifts to POSITIVE
         // lateral, i.e. wide to the right), so its centre is left and its OUTER
@@ -226,112 +223,95 @@ const TrackSurface = (function () {
       }
     }
 
-    // Explicit authored zones take precedence over the curvature auto-pick.
-    if (zones && zones.length) {
-      // bankZones fracs were authored in the pre-rotation racing/arc space. The
-      // 7a173519 start-line remap rotated racing space and compensated every
-      // other frac-keyed dressing table via `def._sceneryShift` (see
-      // buildCenterline's bridges/elevations) — but missed this one, so the
-      // authored banks landed on whatever the rotation left at the raw frac
-      // (Zandvoort's 19° Luyendyk bowl sat on a straight). Apply the same
-      // shift, with the `sceneryLapMirror` negation racing-space anchors get in
-      // TrackSpace.sceneryFrac: singapore's zones were authored against the
-      // forward traversal like the rest of its dressing, and mirrored+shifted
-      // 5 of its 6 land within 0.001 of the curated turn apexes (shift alone
-      // moves two of them AWAY from their corners).
-      const mirror = def.reverse && def.sceneryLapMirror ? -1 : 1;
-      const turns = (def.turns && def.turns.length) ? def.turns : null;
-      const wrap01 = TrackSpace.wrap01;
-      const centre = new Array(zones.length).fill(null);
-      const taken = new Set();
+    // bankZones fracs were authored in the pre-rotation racing/arc space. The
+    // 7a173519 start-line remap rotated racing space and compensated every
+    // other frac-keyed dressing table via `def._sceneryShift` (see
+    // buildCenterline's bridges/elevations) — but missed this one, so the
+    // authored banks landed on whatever the rotation left at the raw frac
+    // (Zandvoort's 19° Luyendyk bowl sat on a straight). Apply the same
+    // shift, with the `sceneryLapMirror` negation racing-space anchors get in
+    // TrackSpace.sceneryFrac: singapore's zones were authored against the
+    // forward traversal like the rest of its dressing, and mirrored+shifted
+    // 5 of its 6 land within 0.001 of the curated turn apexes (shift alone
+    // moves two of them AWAY from their corners).
+    const mirror = def.reverse && def.sceneryLapMirror ? -1 : 1;
+    const turns = (def.turns && def.turns.length) ? def.turns : null;
+    const wrap01 = TrackSpace.wrap01;
+    const centre = new Array(zones.length).fill(null);
+    const taken = new Set();
 
-      // `turn:` anchors resolve straight off the curated apex table.
-      zones.forEach((z, i) => {
-        if (!turns || !Number.isFinite(z.turn)) return;
-        const ti = ((Math.round(z.turn) - 1) % turns.length + turns.length) % turns.length;
-        centre[i] = wrap01(turns[ti]);
-        taken.add(ti);
-      });
+    // `turn:` anchors resolve straight off the curated apex table.
+    zones.forEach((z, i) => {
+      if (!turns || !Number.isFinite(z.turn)) return;
+      const ti = ((Math.round(z.turn) - 1) % turns.length + turns.length) % turns.length;
+      centre[i] = wrap01(turns[ti]);
+      taken.add(ti);
+    });
 
-      // Frac anchors get the rotation compensation, then a sanity re-seat.
-      // A zone whose compensated centre lands on a STRAIGHT more than
-      // BANK_RESEAT_M from any apex has missed its corner outright — the
-      // authored fraction no longer matches the centreline it was measured
-      // against, and the bank ends up as a bump in the middle of nowhere
-      // (Sochi, Watkins Glen, Estoril, Indianapolis and six more shipped that
-      // way). Those move to the nearest unclaimed apex, closest pair first so
-      // two zones never collapse onto one corner. A zone already ON a corner is
-      // left exactly where it was authored: it may deliberately sit at entry
-      // rather than apex, and re-seating it can only make it worse. It does
-      // CLAIM its nearest apex, though, so a loose zone cannot be re-seated
-      // onto a corner it already banks (strongest-wins would merge the two).
-      // A LOOSE zone that stays put (≤ BANK_RESEAT_M from an apex) must NOT
-      // claim that apex: it is banking the straight, not the corner, and a
-      // farther loose zone that should re-seat there would be pushed onto the
-      // wrong apex (measured: 50 m approach + far zone → far zone landed on
-      // the opposite corner while the intended apex stayed flat).
-      const loose = [];
-      const apexGap = (tf, f) => { const d = Math.abs(wrap01(tf) - f); return d > 0.5 ? 1 - d : d; };
-      zones.forEach((z, i) => {
-        if (centre[i] !== null) return;
-        // A `turn:` zone with no def.turns to resolve against: skip it (its frac would read 0, the start line).
-        if (Number.isFinite(z.turn)) { try { Log.warn("track", "bankZones: " + def.id + " turn " + z.turn + " has no def.turns — skipped"); } catch (_) { /* bare VM */ } return; }
-        const f = wrap01((z.frac || 0) * mirror + TrackSpace.sceneryOriginDelta(def));
-        centre[i] = f;
-        if (!turns) return;
-        if (Math.abs(ksm[Math.round(f * n) % n]) < BANK_STRAIGHT_K) { loose.push({ i, f }); return; }
-        let best = 0;
-        turns.forEach((tf, ti) => { if (apexGap(tf, f) < apexGap(turns[best], f)) best = ti; });
-        taken.add(best);
-      });
-      if (loose.length) {
-        const cand = [];
-        for (const p of loose) {
-          turns.forEach((tf, ti) => cand.push({ i: p.i, ti, d: apexGap(tf, p.f) }));
-        }
-        cand.sort((a, b) => a.d - b.d);
-        const seated = new Set();
-        for (const c of cand) {
-          if (seated.has(c.i) || taken.has(c.ti)) continue;
-          seated.add(c.i);
-          // Claim the apex only when we actually move onto it.
-          if (c.d * track.total > BANK_RESEAT_M) {
-            taken.add(c.ti);
-            centre[c.i] = wrap01(turns[c.ti]);
-          }
+    // Frac anchors get the rotation compensation, then a sanity re-seat.
+    // A zone whose compensated centre lands on a STRAIGHT more than
+    // BANK_RESEAT_M from any apex has missed its corner outright — the
+    // authored fraction no longer matches the centreline it was measured
+    // against, and the bank ends up as a bump in the middle of nowhere
+    // (Sochi, Watkins Glen, Estoril, Indianapolis and six more shipped that
+    // way). Those move to the nearest unclaimed apex, closest pair first so
+    // two zones never collapse onto one corner. A zone already ON a corner is
+    // left exactly where it was authored: it may deliberately sit at entry
+    // rather than apex, and re-seating it can only make it worse. It does
+    // CLAIM its nearest apex, though, so a loose zone cannot be re-seated
+    // onto a corner it already banks (strongest-wins would merge the two).
+    // A LOOSE zone that stays put (≤ BANK_RESEAT_M from an apex) must NOT
+    // claim that apex: it is banking the straight, not the corner, and a
+    // farther loose zone that should re-seat there would be pushed onto the
+    // wrong apex (measured: 50 m approach + far zone → far zone landed on
+    // the opposite corner while the intended apex stayed flat).
+    const loose = [];
+    const apexGap = (tf, f) => { const d = Math.abs(wrap01(tf) - f); return d > 0.5 ? 1 - d : d; };
+    zones.forEach((z, i) => {
+      if (centre[i] !== null) return;
+      // A `turn:` zone with no def.turns to resolve against: skip it (its frac would read 0, the start line).
+      if (Number.isFinite(z.turn)) { try { Log.warn("track", "bankZones: " + def.id + " turn " + z.turn + " has no def.turns — skipped"); } catch (_) { /* bare VM */ } return; }
+      const f = wrap01((z.frac || 0) * mirror + TrackSpace.sceneryOriginDelta(def));
+      centre[i] = f;
+      if (!turns) return;
+      if (Math.abs(ksm[Math.round(f * n) % n]) < BANK_STRAIGHT_K) { loose.push({ i, f }); return; }
+      let best = 0;
+      turns.forEach((tf, ti) => { if (apexGap(tf, f) < apexGap(turns[best], f)) best = ti; });
+      taken.add(best);
+    });
+    if (loose.length) {
+      const cand = [];
+      for (const p of loose) {
+        turns.forEach((tf, ti) => cand.push({ i: p.i, ti, d: apexGap(tf, p.f) }));
+      }
+      cand.sort((a, b) => a.d - b.d);
+      const seated = new Set();
+      for (const c of cand) {
+        if (seated.has(c.i) || taken.has(c.ti)) continue;
+        seated.add(c.i);
+        // Claim the apex only when we actually move onto it.
+        if (c.d * track.total > BANK_RESEAT_M) {
+          taken.add(c.ti);
+          centre[c.i] = wrap01(turns[c.ti]);
         }
       }
-
-      zones.forEach((z, i) => {
-        if (centre[i] === null) return;
-        const half =Math.max(1, Math.round((z.widthM || 40) / ds / 2));
-        const outer = Math.tan((z.angleDeg ?? 18) * Math.PI / 180);
-        const inner = Number.isFinite(z.insideAngleDeg) ? Math.tan(z.insideAngleDeg * Math.PI / 180) : outer;
-        const mean = (inner + outer) / 2;
-        paint(Math.round(centre[i] * n) % n, half, half, mean, null, mean ? (outer - inner) / (2 * mean) : 0);
-      });
-      relaxSignSteps();
-      return { lift, bsign, varying };
     }
 
-    // Legacy auto-pick: the two highest-curvature corners, banked at 18°.
-    const corners = findCorners(track, 0.006);
-    if (!corners.length) return null;
-    const scored = corners.map((c) => ({ c, k: Math.abs(TrackSpline.curvature(track, c.k * ds)) }));
-    scored.sort((a, b) => b.k - a.k);
-    const picks = scored.slice(0, 2).map((s) => s.c);
-    const TAN18 = Math.tan(18 * Math.PI / 180);
-    const RUN = 6;                       // extra run-in/out nodes each side
-    for (const c of picks) {
-      paint(c.k, c.lo + RUN, c.hi + RUN, TAN18, 2 * track.hw[c.k] * TAN18);
-    }
+    zones.forEach((z, i) => {
+      if (centre[i] === null) return;
+      const half =Math.max(1, Math.round((z.widthM || 40) / ds / 2));
+      const outer = Math.tan((z.angleDeg ?? 18) * Math.PI / 180);
+      const inner = Number.isFinite(z.insideAngleDeg) ? Math.tan(z.insideAngleDeg * Math.PI / 180) : outer;
+      const mean = (inner + outer) / 2;
+      paint(Math.round(centre[i] * n) % n, half, half, mean, mean ? (outer - inner) / (2 * mean) : 0);
+    });
     relaxSignSteps();
-    return { lift, bsign };
+    return { lift, bsign, varying };
   }
 
   // The road's ROLL at arc s (radians, signed as banking().roll: + = the
-  // right edge raised). It once read the per-control-point tilt `track.bank[]`,
-  // which no circuit sets (realPoints writes 0), so it was 0 everywhere — and
+  // right edge raised). It once read a per-control-point tilt (since removed)
+  // that no circuit set, so it was 0 everywhere — and
   // the AI brake planner (game.js pushLook) took its bank grip from here while
   // the executor took banking(): every AI planned Zandvoort's 19° bowl as flat
   // and arrived ~11 % under the speed it could carry.

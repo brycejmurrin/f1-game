@@ -3,9 +3,7 @@
  * an 8 m half-width) and the road surface folds. Pins:
  *   - TrackSpline.surfaceFolds / the "centreline" geometryDiagnostics row;
  *   - buildRoad's fold clamp now covers the RUNNING surface (korea has no inverted
- *     rail in columns 2..11 — roadGeoChecks' criterion);
- *   - opt-in def.splineAlpha: unset/0/null is today's uniform path bit-for-bit
- *     (crc never runs), 0.5 is centripetal (tighter hairpin radius, same lap ±1 %).
+ *     rail in columns 2..11 — roadGeoChecks' criterion).
  *
  * Run: node --test tests/unit/spline-fold-diagnostics.test.mjs   (~15 s)
  */
@@ -13,7 +11,6 @@ import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import vm from "node:vm";
-import crypto from "node:crypto";
 
 const require = createRequire(import.meta.url);
 const { buildContext } = require("../../tools/lib/track-build-vm.cjs");
@@ -39,14 +36,6 @@ function syntheticHairpin() {
   return Object.assign({}, monza, { id: "synthetic-hairpin", points: pts, path: null, sceneryStartFrac: null,
     startFrac: 0, hwZones: null, elevations: null, bridges: null, turns: null, sectors: null, pit: null });
 }
-
-const digest = (tr) => {
-  const h = crypto.createHash("sha1");
-  for (const k of ["px", "py", "pz", "tx", "ty", "tz", "rx", "ry", "rz", "hw"])
-    h.update(Buffer.from(tr[k].buffer, tr[k].byteOffset, tr[k].byteLength));
-  return h.digest("hex");
-};
-const centre = (def) => T.buildCenterline(def, { line: false });
 
 test("sampleXZ is exact on the Frenet channels and leaves unused channels untouched", () => {
   const tr = { n: 7, total: 29.3 };
@@ -102,33 +91,4 @@ test("the build reports a centreline row; the hairpin shows in it", () => {
     }
   }
   assert.equal(bad, 0, "inverted running-surface quads");
-});
-
-test("splineAlpha unset / 0 / null / invalid is the uniform path, bit-for-bit", () => {
-  const monza = T.LIST.find((t) => t.id === "monza");
-  const base = digest(centre(monza));
-  for (const a of [0, null, undefined, -1, NaN])
-    assert.equal(digest(centre(Object.assign({}, monza, { splineAlpha: a }))), base, `splineAlpha ${a}`);
-});
-
-test("crc: passes through the control points, equals uniform Catmull-Rom on equal chords", () => {
-  const a = [0, 0, 0], b = [10, 1, 0], c = [20, 2, 5], d = [30, 3, 5], o = [0, 0, 0];
-  S.crc(a, b, c, d, 0, 0.5, o); assert.deepEqual(o.map((v) => +v.toFixed(9)), b);
-  S.crc(a, b, c, d, 1, 0.5, o); assert.deepEqual(o.map((v) => +v.toFixed(9)), c);
-  // equal chord lengths: centripetal == uniform
-  const pt = (i) => [10 * Math.cos(i * 0.5), i * 0.3, 10 * Math.sin(i * 0.5)];   // equal chords
-  const e = pt(0), f = pt(1), g2 = pt(2), h = pt(3);
-  for (const t of [0.25, 0.5, 0.8]) {
-    S.crc(e, f, g2, h, t, 0.5, o);
-    for (let i = 0; i < 3; i++) assert.ok(Math.abs(o[i] - S.cr(e[i], f[i], g2[i], h[i], t)) < 1e-9, `t=${t} axis ${i}`);
-  }
-});
-
-test("splineAlpha 0.5 on the hairpin: larger radius, fewer folds, same lap within 3 %", () => {
-  const u = centre(hairpin), c = centre(Object.assign({}, hairpin, { splineAlpha: 0.5 }));
-  const ru = S.surfaceFolds(u), rc = S.surfaceFolds(c);
-  assert.notEqual(digest(u), digest(c), "alpha changes the path");
-  assert.ok(rc.minNodeRadius > ru.minNodeRadius * 1.2, `radius ${ru.minNodeRadius} -> ${rc.minNodeRadius}`);
-  assert.ok(Math.abs(c.total / u.total - 1) < 0.03, `lap ${u.total} -> ${c.total}`);
-  assert.ok(rc.foldCount < ru.foldCount, `folds ${ru.foldCount} -> ${rc.foldCount}`);
 });

@@ -118,14 +118,8 @@ const LightStore = (() => {
     // No capability or device gate: every backend (GLX, TLX, WGX) binds per-chunk
     // lamps, and what bounds the cost lives where the cost is — the resolved gate
     // in game.js sheds on the governor's measured tier and the crash floor.
-    function condLayer(F) {
-      if (!F) return null;
-      const track = G.track;
-      if (!track || !track.def) return null;
-      let tod = G.raceTimeOfDay;
-      if (tod === "default") tod = track.def.night ? "night" : "day";
-      return F["*|" + tod] || null;
-    }
+    // Every key carries its resolved time of day, so the layer is read off k alone.
+    const condLayer = (F, k) => k && F?.["*|" + k.split("|")[1]];
 
     // Shared condition stamp: LightPresets["*|<tod>|<wx>"] (e.g. "*|dawn|dry").
     // Sits between the global "*" baseline and the per-track key so one fleet
@@ -146,12 +140,12 @@ const LightStore = (() => {
     // presets' layers over the knob default, before any player layer. A knob's
     // `shippedMax` (knobs.js: carEnvCube on phones) caps what a preset may stamp
     // there; the player's own layers may still exceed it.
-    function shippedAt(k, d, condition = condLayer(window.LightPresets)) {
+    function shippedAt(k, d, wx = G.raceWeather) {
       const F = window.LightPresets, id = d.id;
-      const track = pin(F?.[k], id), time = pin(condition, id);
+      const track = pin(F?.[k], id), time = pin(condLayer(F, k), id);
       // A storm borrows rain's save slot. Its optional colour grade only
       // overrides shipped defaults, so tuner and photo edits still win.
-      const storm = G.raceWeather === "storm" && k?.endsWith("|rain")
+      const storm = wx === "storm" && k?.endsWith("|rain")
         ? F?.[k.slice(0, -4) + "storm"] : null;
       let v = time ?? pin(storm, id) ?? track ?? pin(sharedCond(F, k), id) ?? pin(F?.["*"], id) ?? d.def;
       if (id === "perChunkLights" && track != null) v = Math.max(v, track);
@@ -159,7 +153,8 @@ const LightStore = (() => {
       return v;
     }
 
-    const shipVal = (k, d) => clamp(shippedAt(k, d), d.min, d.max);
+    // wx "rain" gives the save SLOT's value, without a live storm's grade (reset, isMask).
+    const shipVal = (k, d, wx) => clamp(shippedAt(k, d, wx), d.min, d.max);
     function base(k, d) {
       const globalValue = profiles["*"]?.[d.id];
       return typeof globalValue === "number" ? clamp(globalValue, d.min, d.max) : shipVal(keyFor(d.id, k), d);
@@ -200,19 +195,22 @@ const LightStore = (() => {
     // track._lights; opts.heldOnly lands just those at the fade's end (#5990).
     const BAKE_IDS = new Set(["lampNearClamp", "lampBake", "tailLightEmit"]);
     const held = (d) => !!d.rebuild || BAKE_IDS.has(d.id);
-    function valueAt(k, d, condition = condLayer(window.LightPresets), rows = profiles) {
+    function valueAt(k, d, rows = profiles) {
       const kk = keyFor(d.id, k);
-      let v = shippedAt(kk, d, condition);
+      let v = shippedAt(kk, d);
       if (typeof rows["*"]?.[d.id] === "number") v = rows["*"][d.id];
       if (typeof rows[kk]?.[d.id] === "number") v = rows[kk][d.id];
       return clamp(v, d.min, d.max);
     }
 
+    // Photo mode starts from the shipped look, not the player's saves, except where a
+    // save is a performance choice: perChunkLights holds it until edited in the photo.
+    const photoRows = (k, id) => id === "perChunkLights" && !(id in (photo[k] || {})) ? profiles : photo;
+
     const lampKnobs = TUNE_DEFS.filter(d => d.id === "lampLevel" || d.id === "poolEnergy");
     function garageLamps(selection, out) {
       const k = profileKey(selection.trackId, selection.tod, selection.night, selection.weather);
-      const condition = window.LightPresets?.["*|" + k.split("|")[1]] || null;
-      for (const d of lampKnobs) out[d.id] = valueAt(k, d, condition);
+      for (const d of lampKnobs) out[d.id] = valueAt(k, d);
       return out;
     }
 
@@ -225,7 +223,7 @@ const LightStore = (() => {
         if (hold && held(d)) continue;
         if (only && !held(d)) continue;
         // Festive geometry is baked on track load and has no photo preview.
-        const v = photo && d.id !== "festive" ? valueAt(k, d, undefined, photo) : look?.[d.id] ?? valueAt(k, d);
+        const v = photo && d.id !== "festive" ? valueAt(k, d, photoRows(k, d.id)) : look?.[d.id] ?? valueAt(k, d);
         if (LT[d.id] === v) continue;
         LT[d.id] = v;
         if (d.rebuild) rebuilt = true;
@@ -258,8 +256,8 @@ const LightStore = (() => {
       if (!photo || !d || !k || id === "festive" || !Number.isFinite(v)) return false;
       v = clamp(v, d.min, d.max);
       const row = photo[k] ||= {};
-      if (v === shipVal(k, d)) delete row[id];
-      else row[id] = v;
+      delete row[id];
+      if (v !== valueAt(k, d, photoRows(k, id))) row[id] = v;
       if (!Object.keys(row).length) delete photo[k];
       if (LT[id] !== v) {
         LT[id] = v;
@@ -383,7 +381,7 @@ const LightStore = (() => {
     function isMask(kk, id) {
       if (typeof profiles["*"]?.[id] !== "number") return false;
       const d = DEF.get(id);
-      return !!d && profiles[kk][id] === shipVal(kk, d);
+      return !!d && profiles[kk][id] === shipVal(kk, d, "rain");
     }
     function tuned() {
       const k = key();
@@ -406,7 +404,7 @@ const LightStore = (() => {
       if (!k || !g) return;
       for (const d of TUNE_DEFS) {
         if (d.id === "festive" || typeof g[d.id] !== "number") continue;   // RESET is per circuit; the festive choice is not
-        const kk = keyFor(d.id, k), sv = shipVal(kk, d);
+        const kk = keyFor(d.id, k), sv = shipVal(kk, d, "rain");
         if (sv !== clamp(g[d.id], d.min, d.max)) (profiles[kk] || (profiles[kk] = {}))[d.id] = sv;
       }
     }

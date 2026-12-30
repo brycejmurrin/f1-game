@@ -2256,9 +2256,11 @@ test("title settings, pause standings, and career modes stay reachable", () => {
   assert.equal(decl(css("css/tuner.css"), /#pmsettings-inner \.as-toggle \.opt-btn\.active/, "background"), null);
   assert.equal(decl(css("css/tuner.css"), /#pmsettings-inner :is\(\.opt-btn, \.preset-btn\)\.active/, "box-shadow"), null);
   assert.equal(decl(css("css/components.css"), /#pmsettings-inner \.opt-btn:not\(\.active\) \[data-fold="on"\]/, "color"), null);
-  assert.ok(!/--plate-on-glow:/.test(css("css/tokens.css")), "the glow token is retired");
-  for (const f of ["components", "menus", "tuner", "data", "carsetup", "overlays", "career"]) {
-    assert.ok(!css("css/" + f + ".css").includes("var(--plate-on-glow)"), f + ".css still lights a chip with the glow");
+  // Raw source with comments stripped, not css(): that returns a rule ARRAY, on which a substring search never matches.
+  const sheets = fs.readdirSync(path.join(ROOT, "css"), { recursive: true }).filter((f) => f.endsWith(".css"));
+  assert.ok(sheets.length > 7, "the css/ listing is empty or cut short");
+  for (const f of sheets) {
+    assert.doesNotMatch(read("css/" + f).replace(/\/\*[\s\S]*?\*\//g, ""), /--plate-on-glow\b/, f + " brings back the retired glow token");
   }
   assert.equal(decl(css("css/tuner.css"), ".opt-btn.active", "background"), "var(--plate-on)");
   assert.equal(decl(css("css/tuner.css"), ".opt-btn.active", "border-color"), "var(--red)");

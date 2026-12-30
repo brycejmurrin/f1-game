@@ -302,7 +302,8 @@ export const PATCHES = [
       "therefore replace dest ssrTag (and, on EXTREME, velocity). Prefer material.mrtNode.blendModes[name] " +
       "when that attachment set a mode, else the scene MRT. The WebGPU pipeline cache key and " +
       "needsRenderUpdate must include those material modes: without them a later keep reused a pipeline " +
-      "built for NoBlending.",
+      "built for NoBlending. The key text is cached per blendModes object and compared field by field, " +
+      "because needsRenderUpdate asks for it on every draw and a rebuild was its largest garbage source (#15645).",
     upstream: "unchanged on 0.188.0 as of 2026-12-24: context.mrt.getBlendMode(texture.name) on both backends",
     edits: [
       {
@@ -317,7 +318,7 @@ export const PATCHES = [
       },
       {
         find: "class WebGPUBackend extends Backend {\n",
-        replace: "function _apexMrtBlendKey( material ) {\n\n	const modes = material.mrtNode !== null && material.mrtNode !== undefined ? material.mrtNode.blendModes : null;\n\n	if ( modes === null ) return '';\n\n	let key = '';\n\n	for ( const name in modes ) {\n\n		const mode = modes[ name ];\n\n		key += name + ':' + mode.blending + ',' + mode.blendSrc + ',' + mode.blendDst + ',' + mode.blendSrcAlpha + ',' + mode.blendDstAlpha + ',' + mode.blendEquation + ',' + mode.blendEquationAlpha + ';';\n\n	}\n\n	return key;\n\n}\n\nclass WebGPUBackend extends Backend {\n",
+        replace: "// Allocation-free while the modes are unchanged. The snapshot is compared by VALUE, so setBlendMode() on the same\n// blendModes object, and a write into a mode, both rebuild the text (PATCHES.md §22).\n// The check stays inline: terser folds a single-use helper into a function expression, a closure per draw.\nconst _apexMrtBlendCache = new WeakMap();\n\nfunction _apexMrtBlendKey( material ) {\n\n	const modes = material.mrtNode !== null && material.mrtNode !== undefined ? material.mrtNode.blendModes : null;\n\n	if ( modes === null || modes === undefined ) return '';\n\n	const cached = _apexMrtBlendCache.get( modes );\n\n	if ( cached !== undefined ) {\n\n		const last = cached.fields;\n		let i = 0;\n		let same = true;\n\n		for ( const name in modes ) {\n\n			const mode = modes[ name ];\n\n			if ( last[ i ++ ] !== name ||\n				last[ i ++ ] !== mode.blending || last[ i ++ ] !== mode.blendSrc || last[ i ++ ] !== mode.blendDst ||\n				last[ i ++ ] !== mode.blendSrcAlpha || last[ i ++ ] !== mode.blendDstAlpha ||\n				last[ i ++ ] !== mode.blendEquation || last[ i ++ ] !== mode.blendEquationAlpha ) {\n\n				same = false;\n				break;\n\n			}\n\n		}\n\n		if ( same && i === last.length ) return cached.key;\n\n	}\n\n	const fields = [];\n	let key = '';\n\n	for ( const name in modes ) {\n\n		const mode = modes[ name ];\n\n		fields.push( name, mode.blending, mode.blendSrc, mode.blendDst, mode.blendSrcAlpha, mode.blendDstAlpha, mode.blendEquation, mode.blendEquationAlpha );\n\n		key += name + ':' + mode.blending + ',' + mode.blendSrc + ',' + mode.blendDst + ',' + mode.blendSrcAlpha + ',' + mode.blendDstAlpha + ',' + mode.blendEquation + ',' + mode.blendEquationAlpha + ';';\n\n	}\n\n	_apexMrtBlendCache.set( modes, { fields, key } );\n\n	return key;\n\n}\n\nclass WebGPUBackend extends Backend {\n",
         count: 1,
       },
       {

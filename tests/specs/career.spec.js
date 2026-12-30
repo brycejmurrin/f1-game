@@ -467,13 +467,13 @@ test.describe.parallel("Career — hub", () => {
       expect(await page.evaluate(() => localStorage.getItem("apex26.career.driver.0"))).toBeNull();
     }
     // Scientific notation is accepted only as its complete, in-range integer.
-    await number.fill("1e1");
+    await number.fill("4e1");
     await page.locator("#cr-go").click();
     await expect(page.locator("#cr-title")).toHaveText("CAREER 2026");
     const savedNumber = () => page.evaluate(() => JSON.parse(localStorage.getItem("apex26.career.driver.0")).driver.num);
-    expect(await savedNumber()).toBe(10);
+    expect(await savedNumber()).toBe(40);
     await page.reload();
-    expect(await savedNumber()).toBe(10);
+    expect(await savedNumber()).toBe(40);
   });
 
   test("the hub reports balance, reputation and the round", async ({ page }) => {

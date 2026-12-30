@@ -51,14 +51,10 @@
  * 0.45 m/m), and the apexes sit on the inside clamp. `pathK` (below) is
  * unchanged: it is the AI's calibrated brake model, not the line's geometry.
  *
- * FAMILIES and HINTS. Beside `track.line` the bake keeps
+ * FAMILIES. Beside `track.line` the bake keeps
  * `lineIn` and `lineOut` — the racing line shifted FAM_SHIFT_M toward and
  * away from the inside of each corner, weighted by `lineW` so they ARE the
  * racing line on a straight; `at(track, s, fam)` blends toward one.
- * `def.lineHints`
- * ([{ turn, apexShift, apexInside }], see resolveHints) lets a circuit
- * author a late apex or an apex kept to one side, as bounds the relaxation
- * honours rather than a hand-drawn line it would have to copy.
  *
  * Coordinates: x is +right, +curv is a LEFT turn (mesh.js), so the inside of a
  * corner is -sign(curv) in x. Everything here is static per track, so the
@@ -104,17 +100,14 @@ const TrackLine = (function () {
                             // the same way (2026-09-16, docs/notes/RACING-LINE-RESEARCH.md §11).
   const FAIR_PASSES = 2;         // [1 2 1] fairing passes after the last trim (fairLine)
   const FAM_SHIFT_M = 1.5;       // m the INNER / OUTER families sit off the racing line inside a corner
-  const HINT_SNAP_M = 80;        // a hint's turn must sit within this of a baked corner's apex
 
   // MEMO. Rebuilding the SAME circuit (the menu TIME chip, a field-size change)
   // re-ran this whole bake — 127–187 ms of an 820–1100 ms desktop build,
   // ~0.5–0.75 s on a phone — for a byte-identical LUT. The key is EVERYTHING
-  // bakeFresh reads: n, total, the curv and hw arrays (compared bit-for-bit, so
-  // a -0 or NaN cannot alias) and def.lineHints / def.turns (resolveHints);
-  // the constants above are the rest of its input. The two most recent
-  // circuits are kept, as private copies, and a hit hands out fresh copies, so
-  // no two tracks share a mutable array. A hit skips resolveHints' dropped-hint
-  // Log.warn — the miss that baked the entry already said it.
+  // bakeFresh reads: n, total, the curv, hw and lineRoadK arrays (compared
+  // bit-for-bit, so a -0 or NaN cannot alias); the constants above are the rest
+  // of its input. The two most recent circuits are kept, as private copies, and
+  // a hit hands out fresh copies, so no two tracks share a mutable array.
   const MEMO_MAX = 2;
   const OUT = ["line", "lineW", "lineIn", "lineOut", "lineK", "lineRoadK", "attackQ", "toTurnIn"];
   const _memo = [];
@@ -133,15 +126,14 @@ const TrackLine = (function () {
     return dst;
   };
   function bake(track) {
-    const curv = track.curv, hw = track.hw, def = track.def;
+    const curv = track.curv, hw = track.hw;
     if (!isF32(curv) || !isF32(hw)) return bakeFresh(track);
     const kr = track.lineRoadK = roadK(track);   // the geometry, so a moved node is a miss
-    const hints = JSON.stringify([def && def.lineHints, def && def.turns]);
-    const hit = _memo.findIndex((m) => m.n === track.n && m.total === track.total && m.hints === hints &&
+    const hit = _memo.findIndex((m) => m.n === track.n && m.total === track.total &&
       sameBits(m.curv, curv) && sameBits(m.hw, hw) && sameBits(m.out.lineRoadK, kr));
     if (hit >= 0) { const m = _memo.splice(hit, 1)[0]; _memo.unshift(m); return copyOut(m.out, track); }
     bakeFresh(track);
-    _memo.unshift({ n: track.n, total: track.total, hints, curv: new Float32Array(curv), hw: new Float32Array(hw), out: copyOut(track, {}) });
+    _memo.unshift({ n: track.n, total: track.total, curv: new Float32Array(curv), hw: new Float32Array(hw), out: copyOut(track, {}) });
     _memo.length = Math.min(_memo.length, MEMO_MAX);
     return track;
   }
@@ -253,18 +245,6 @@ const TrackLine = (function () {
         entryStep: apexIn - turnIn / ds, exitStep: apexOut + exit / ds,
         i0: r.i0, i1: r.i1 });
     }
-    // AUTHORED HINTS (def.lineHints, copied through tracks.js): per turn,
-    // `apexShift` metres moves the whole corner's knots later (a late apex —
-    // the entry onto a long straight) and `apexInside` (−1..1, a fraction of
-    // the usable half-width) is a bound the apex plateau must keep on the
-    // inside (positive) or the outside (negative, a double-apex's first half
-    // or a corner taken wide on purpose). `turn` is 1-based into def.turns —
-    // racing-space, no shift — the bankZones idiom (js/track/core/mesh.js).
-    const hints = resolveHints(track, corners, start, ds);
-    for (const h of hints) if (h.apexShift) {
-      const d = h.apexShift / ds, c = h.corner;
-      c.apexStep += d; c.apexIn += d; c.apexOut += d; c.entryStep += d; c.exitStep += d;
-    }
     track.lineCorners = corners.map((c) => ({
       s0: TrackSpace.wrapS({ total: L }, (start + c.entryStep) * ds), sApex: TrackSpace.wrapS({ total: L }, (start + c.apexStep) * ds), s1: TrackSpace.wrapS({ total: L }, (start + c.exitStep) * ds),
       k: c.kMax * c.sgn, inside: c.inside, len: (c.i1 - c.i0 + 1) * ds,
@@ -324,17 +304,10 @@ const TrackLine = (function () {
         if (v > w[idx]) { w[idx] = v; insideSgn[idx] = c.inside; }
       }
     }
-    // 6. bounds (the road, MARGIN in, plus any authored apex bound), the seed
-    //    clamped to them, then relaxed (header): coarse first, then fine.
+    // 6. bounds (the road, MARGIN in), the seed clamped to them,
+    //    then relaxed (header): coarse first, then fine.
     const lo = new Float32Array(n), hi = new Float32Array(n);
     for (let i = 0; i < n; i++) { const l = Math.max(hw[i] - MARGIN, 0.5); lo[i] = -l; hi[i] = l; }
-    for (const h of hints) if (h.apexInside) {
-      const c = h.corner, f = clamp(h.apexInside, -1, 1), side = f > 0 ? c.inside : -c.inside, m = Math.abs(f);
-      for (let q = Math.floor(c.apexIn); q <= Math.ceil(c.apexOut); q++) {
-        const i = wrapI(start + q), l = Math.max(hw[i] - MARGIN, 0.5);
-        if (side < 0) hi[i] = Math.min(hi[i], -m * l); else lo[i] = Math.max(lo[i], m * l);
-      }
-    }
     for (let i = 0; i < n; i++) x[i] = clamp(x[i], lo[i], hi[i]);
     const kr = track.lineRoadK || (track.lineRoadK = roadK(track));
     relaxCoarse(x, kr, lo, hi, n, ds, RELAX_LAM, RELAX_CPASSES, RELAX_COARSE);
@@ -370,40 +343,6 @@ const TrackLine = (function () {
     bakeAttack(track, ds);
     bakePathK(track, ds);
     return track;
-  }
-
-  // def.lineHints → [{ corner, apexShift, apexInside }]: each hint's turn (a
-  // racing-lap fraction in def.turns) is snapped to the nearest baked corner's
-  // apex; a hint that lands more than HINT_SNAP_M from any apex names a corner
-  // the bake did not find and is dropped with a warning, never guessed.
-  function resolveHints(track, corners, start, ds) {
-    const def = track.def, out = [];
-    const list = def && def.lineHints, turns = def && def.turns;
-    if (!list || !list.length || !turns || !turns.length || !corners.length) return out;
-    const L = track.total, claimed = new Set();
-    for (const h of list) {
-      if (!h || !Number.isFinite(h.turn)) continue;
-      const ti = ((Math.round(h.turn) - 1) % turns.length + turns.length) % turns.length;
-      const sT = TrackSpace.wrapS({ total: L }, (((turns[ti] % 1) + 1) % 1) * L);
-      let best = null, bd = Infinity;
-      for (const c of corners) {
-        const sA = TrackSpace.wrapS({ total: L }, (start + c.apexStep) * ds);
-        let d = Math.abs(sA - sT); if (d > L / 2) d = L - d;
-        if (d < bd) { bd = d; best = c; }
-      }
-      if (!best || bd > HINT_SNAP_M) {
-        try { Log.warn("track", "lineHints: turn " + h.turn + " of " + def.id + " is " + Math.round(bd) + " m from any baked corner — dropped"); } catch (_) { /* no Log in a bare VM */ }
-        continue;
-      }
-      // one hint per corner, or its apexShift applies twice
-      if (claimed.has(best)) {
-        try { Log.warn("track", "lineHints: turn " + h.turn + " of " + def.id + " shares a corner — dropped"); } catch (_) { /* no Log in a bare VM */ }
-        continue;
-      }
-      claimed.add(best);
-      out.push({ corner: best, apexShift: +h.apexShift || 0, apexInside: +h.apexInside || 0 });
-    }
-    return out;
   }
 
   // THE OFFSET CURVE'S CURVATURE, exactly. The line is p = c + x·n (n the
