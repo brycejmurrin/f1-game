@@ -341,6 +341,12 @@ for (const [name, viewport] of [["landscape", { width: 852, height: 393 }], ["po
         localStorage.setItem("apex26.steerMode", JSON.stringify(mode));
       }, steer);
       await startGp(page);
+      if (steer === "touch" && name === "portrait") {
+        // In the race GAS is automatic, so BRAKE has the corner to itself.
+        await expect(page.locator("#btn-throttle")).toBeHidden();
+        const b = await page.locator("#btn-brake").boundingBox();
+        expect(viewport.height - b.y - b.height, JSON.stringify(b)).toBeLessThan(30);
+      }
       await page.evaluate(() => window.__apex.finishRace({ ceremony: true }));
       await phase(page, "cooldown");
       const drive = steer === "buttons" ? ["#btn-steer-left", "#btn-steer-right"] : [];

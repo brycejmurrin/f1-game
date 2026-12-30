@@ -667,22 +667,6 @@ test.describe("rear-view mirror on the notched phone", () => {
   });
 });
 
-// REMOVING A WIDGET MUST NEVER SHRINK THE HUD.
-//
-// fitHud() reads the safe-area insets off the two elements that carry them —
-// #minimap on the left, #hud-sectors on the right — because env() is not
-// resolvable from script. A `display:none` element has an all-zero rect, so
-// once a profile hid the sector box the right inset came out as
-// `innerWidth - 0 - 10z`, i.e. the WHOLE VIEWPORT: the cap went negative and
-// set()'s 0.4 floor painted every cluster at 40 %. Two shipped profiles hit it
-// (MINIMAL, and any broadcast camera outside the broadcast profile), which is
-// what "the simple HUD just makes everything tiny" was.
-//
-// Asserted as a RELATIVE invariant, in ONE boot: read the band's zoom with the
-// sector box gone, force it back (`!important`, to beat the profile's own
-// `!important` hide), let two HUD ticks re-fit, read again. Fewer widgets can
-// only ever need LESS room, so the first number must not be the smaller one.
-// Before the fix it was 0.4 against ~1.
 // #15763: the picker took the screen's width but hangs inboard of PAUSE, so its left 46 px were off an upright phone.
 test.describe("camera picker on an upright phone", () => {
   test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
@@ -712,6 +696,22 @@ test.describe("camera picker on an upright phone", () => {
   });
 });
 
+// REMOVING A WIDGET MUST NEVER SHRINK THE HUD.
+//
+// fitHud() reads the safe-area insets off the two elements that carry them —
+// #minimap on the left, #hud-sectors on the right — because env() is not
+// resolvable from script. A `display:none` element has an all-zero rect, so
+// once a profile hid the sector box the right inset came out as
+// `innerWidth - 0 - 10z`, i.e. the WHOLE VIEWPORT: the cap went negative and
+// set()'s 0.4 floor painted every cluster at 40 %. Two shipped profiles hit it
+// (MINIMAL, and any broadcast camera outside the broadcast profile), which is
+// what "the simple HUD just makes everything tiny" was.
+//
+// Asserted as a RELATIVE invariant, in ONE boot: read the band's zoom with the
+// sector box gone, force it back (`!important`, to beat the profile's own
+// `!important` hide), let two HUD ticks re-fit, read again. Fewer widgets can
+// only ever need LESS room, so the first number must not be the smaller one.
+// Before the fix it was 0.4 against ~1.
 test.describe("minimal profile", () => {
   test.setTimeout(300_000);
   test.use({ viewport: LANDSCAPE, hasTouch: true });
