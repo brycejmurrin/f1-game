@@ -64,12 +64,13 @@ button that cycled on tap with the value word painted gold / red / green / cyan
 (the whole CONTROLS page, the HUD fold, Spotify REPEAT); and an ON | OFF pair
 with no ring where only the chosen word was coloured (MUSIC, SOUND). The ringed
 chip itself lit two ways — a red side bar plus halo (`--plate-on-glow`) in nine
-files, switched off again inside Settings. Now there are two controls, chosen
-by what the screen is FOR:
+files, switched off again inside Settings. Now there are two main controls, chosen
+by what the screen is FOR, plus a tile row:
 
 | what | rule | where it is held |
 |---|---|---|
 | **a preference on a settings sheet, or a property of the race about to start** (Settings pages, RACE SETTINGS, the Spotify panel, the injected RENDERER / GRAPHICS / METRICS rows, and SEASON SETUP's six weekend-rule rows: QUALIFYING, SPRINT RACE, RACE DISTANCE, POINTS, FASTEST LAP POINT, DROPPED SCORES, in that order) | the **setting row**: `LABEL  ‹ VALUE ›` — `.set-row` holding a `.tune-label`, then a `div` with `button[data-step=-1]`, a native `<select>`, `button[data-step=1]`. One line at every UI SIZE; the ‹ select › cluster drops to its own line, right-aligned, only when the label cannot share it. The value NEVER opens a dropdown (Bryce, 2026-11-24): a tap, click, Space or Enter cycles it to the next option, wrapping (`noPicker`; the select stays the model and a real combo box for a screen reader); the chevrons step for a finger or a mouse and are pointer-only (out of the focus order, `aria-hidden`) — on a keyboard or a pad the select itself answers Left/Right and Up/Down move to the next row; a disabled option (CUSTOM, SPOTIFY unconnected) is shown but skipped. Booleans are the same row, ‹ ON \| OFF › | `js/ui/setting-row.js` (`wire` / `paint` / `disable` / `optionDisabled` / `build` / `noPicker`); most rows are static DOM in `index.html`; SEASON SETUP builds its six with `SettingRow.build` in `js/career/season-ui.js`. The options come from the owning module's own value list; CSS in `css/settings-controls.css` |
+| **a setting whose options need a picture or a line of text** (CAR MODEL) | the **tile row**: `SettingRow.tiles`, a WAI-ARIA radio group | `js/ui/setting-row.js` |
 | **a pick that is the screen's content** (garage tabs and parts, team and track lists, data-hub pills, steering PRESETS, the circuit filter, SEASON SETUP presets, its calendar move/remove controls, and the CALENDAR / WEEKEND RULES switch) and **multi-select toggles** (engine layers) | chips — `.opt-btn` / `.sel-chip` / `.cs-tab` / `.dh-*` etc., one `.active` (or several for toggles), wrapping through `.balanced-row` | their owning files |
 | the chosen chip look | `background: var(--plate-on); border-color: var(--red)` and nothing else — no glow, no side bar, no coloured word inside the control | `css/tokens.css` "THE ONE SELECTED LOOK" — the target, not test-enforced: some `.active` rules still add a text colour or a bar (`.cs-opt.active` in `css/carsetup.css`) |
 | a full-card tile | the STRONG tier: `--plate-on-strong` + `--lift-sel` (team tile, career flavour / seat / slot) | `css/tokens.css` |
@@ -108,7 +109,7 @@ system.
 
 `tests/unit/ui-improve-pass.test.mjs` asserts the glow token is gone from every
 file, that no Settings exception restates the chip look, that `paintOnOff` skips
-chips, and that every Settings pick is a `.set-row`; `tests/unit/hud-metrics-layout.test.mjs`
+chips, and that a named list of Settings rows are `.set-row`; `tests/unit/hud-metrics-layout.test.mjs`
 pins the HUD fold's rows.
 
 ## Families, and the file that owns each
@@ -473,6 +474,7 @@ The broader viewport matrix covers other device sizes and layout breakpoints.
 | `ios-iphone-landscape-844` 844x390 | iPhone 12-14 and common Android phones in landscape, full screen. The 852x368 / 852x393 cells never land on it; a title-screen overlap (INSTALL APP over ANIMATE BACKGROUND) showed only here |
 | `ios-ipad-portrait` 834x1194 | wide sheet, tall window: wants bands, not columns |
 | `ios-ipad-landscape` 1194x834 | the two-column case at its smallest |
+| `bryce-standalone`, `bryce-portrait`, `bryce-safari`, `bryce-safari-short` | the owner's phone, booted on his live settings export (`tools/lib/bryce-phone.mjs`); an `ios-*` glob does not match them |
 | `desktop-1280x800` | a small laptop |
 | `desktop-1440x900` | the common desktop |
 | `desktop-macbook-pro-16-m4` | 1728 × 1117 CSS px at 2×, full-display Retina capture |
@@ -519,7 +521,7 @@ found a real WCAG failure in the lighting tuner within a minute.
 | `racesettings` | `#race-settings` | select → `#sel-go` (NEXT) |
 | `season-setup` | `#season-setup` | `#mb-season` → SETUP |
 | `trackdetail` | `#track-detail` | select → `#sel-map-btn` / `#sel-detail-chip` |
-| `quali` | `#quali` | race settings → QUALIFYING LAP **on** → `#rs-go` |
+| `quali` | `#quali` | race settings → GRID = **QUALIFYING** → `#rs-go` |
 | `standings` | `#standings` | in-race → pause → `#pm-standings` |
 | `customize` | `#customize` | garage → **TEAM** tab → `#cs-customize` |
 | `advanced` | `#advanced` (in `#pmsettings`) | settings → `#pm-open-controls` → `#pm-advanced` |
@@ -827,7 +829,7 @@ which is why no tier name is stamped on the document.
 | ultra | `--bp-ultra` | 2200px |
 
 `--layout-active` is the token for the tier the viewport is in, stepped from
-phone up to wide (no step reads `--bp-ultra`). `--col-max`
+phone up to ultra (the last step reads `--bp-ultra`). `--col-max`
 (660px) is the widest a control column grows. Wide landscape
 (`css/responsive.css`, min-width 1920px and landscape) centres the title's two columns at
 that cap so a 2560-wide monitor does not pin the wordmark to the left edge.

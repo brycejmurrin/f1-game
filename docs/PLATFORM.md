@@ -31,7 +31,7 @@ never serves a stale module and there is no bump to remember (AGENTS.md).
 | **Gamepad** | **iOS 14.5+** | PS5 DualSense / Xbox Series / MFi over Bluetooth, "standard" mapping |
 | Keyboard | iPad + HW keyboard | Same bindings as desktop |
 
-Safari still double-tap-zooms a `pan-y` pane even with `touch-action: manipulation` on `*` (it ignores the viewport zoom cap for a11y). The shell therefore ships an early `touchend`/`gesture*` `preventDefault` in `index.html` that cancels a second tap on the same spot within 350 ms. Rapid taps on *different* controls, and two-thumb driving, are left alone. The viewport meta carries **no zoom cap at all** — neither `user-scalable=no` nor `maximum-scale` — and that is two decisions taken for one reason. `user-scalable=no` went first: Safari ignored it, so it bought nothing on iOS, while Android Chrome honours it and it blocked pinch-zoom for low-vision players (WCAG 1.4.4). `maximum-scale=1` was the same bug and was simply missed at the time: [W3C ACT rule b4f0c3](https://www.w3.org/WAI/standards-guidelines/act/rules/b4f0c3/) fails any `maximum-scale` under 2 against that same SC, iOS has ignored it since iOS 10, and Chrome Android honours it unless the player has dug out the "Force enable zoom" accessibility opt-in — so keeping one cap while dropping the other for an a11y reason only ever cost Android users their pinch. Nothing about the driving surface relaxed: `#game` and `.touchbtn` keep `touch-action: none`, and the touchend canceller is what does the double-tap work on every platform.
+Safari still double-tap-zooms a `pan-y` pane even with `touch-action: manipulation` on `*` (it ignores the viewport zoom cap for a11y). The shell therefore ships an early `touchend`/`gesture*` `preventDefault` in `index.html` that cancels a second tap on the same spot within 350 ms. Taps on a control (button, link, input and the like) are skipped, so repeated taps on one button all count, and two-thumb driving is left alone. The viewport meta carries **no zoom cap at all** — neither `user-scalable=no` nor `maximum-scale` — and that is two decisions taken for one reason. `user-scalable=no` went first: Safari ignored it, so it bought nothing on iOS, while Android Chrome honours it and it blocked pinch-zoom for low-vision players (WCAG 1.4.4). `maximum-scale=1` was the same bug and was simply missed at the time: [W3C ACT rule b4f0c3](https://www.w3.org/WAI/standards-guidelines/act/rules/b4f0c3/) fails any `maximum-scale` under 2 against that same SC, iOS has ignored it since iOS 10, and Chrome Android honours it unless the player has dug out the "Force enable zoom" accessibility opt-in — so keeping one cap while dropping the other for an a11y reason only ever cost Android users their pinch. Nothing about the driving surface relaxed: `#game` and `.touchbtn` keep `touch-action: none`, and the touchend canceller is what does the double-tap work on every platform.
 
 ### Why gamepad support
 
@@ -80,9 +80,10 @@ btn 8 View/Back  camera              btn 9 Menu/Start  pause
 
 ## Rendering & power
 
-- The default renderer is three.js on WebGPU (TLX), which drops to three's own WebGL2
-  backend where WebGPU is absent; a hand-written WebGL2 renderer (GLX) is the explicit
-  pick and the fallback (`js/render/gfx.js`). Procedural geometry and few texture uploads
+- The default renderer is three.js on WebGPU (TLX). With no saved pick and no WebGPU
+  adapter the boot selects the hand-written WebGL2 renderer (GLX), which is also the
+  explicit pick and the fallback; only an explicit THREE.JS pick drops to three's own
+  WebGL2 backend (`js/render/renderer-boot.js`). Procedural geometry and few texture uploads
   (the one baked PBR material array from assets/pack, ≤8 MB, blended by the matTexMix
   knob) keep memory bandwidth low — comfortable inside the A15/A16 budget at 60 fps landscape.
 - Physics runs as a **fixed 1/60 s step** with a substep cap (`js/game.js`

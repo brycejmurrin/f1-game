@@ -716,7 +716,7 @@ aero to the planner alone put planned grip (rising 65 %) and available grip
 turn at and washed 0.60 m out of a short corner's apex at Monza while the long
 ones were unmoved. That planner/actuator disagreement was CLOSED on
 2026-09-14 (`bf1979d`): `AiDrive.lateralScale` is now the one grip envelope
-(load ±8 %, grip, the 0.28 speed taper) that both the kinematic lateral step
+(load ±4 %, grip, the 0.28 speed taper) that both the kinematic lateral step
 in `updateCar` and `brakeTarget` read, and `AiDrive.cornerSpeed` inverts the
 taper analytically so the planner's entry speed is one the actuator can turn
 at. 2026-09-24: the envelope now carries the car's downforce — `1 +
@@ -1390,10 +1390,13 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   the car on the pit side at the entry and hold it there. A control made the
   stop a MODE you toggle on the approach; the real thing is a LINE you take.
   Telling that apart from a car that merely ran wide at the entry is the same
-  discrimination the half-plane `inLane` failed at, and four conditions do it —
-  only in the first 120 m of the window, past 0.70 of the half-width, held for
-  0.55 s, and moving forward on the road. The last one refuses the spun or
-  beached car by construction. The HUD's compound chip fills with the dwell,
+  discrimination the half-plane `inLane` failed at, and `committing()`
+  (`js/race/pit-lane.js`) does it, with the lane open: not off the road, wrong way
+  or in rescue (which refuses the spun or beached car); faster than 10 % of
+  `vTop()`; on the entry road, or in the window up to `COMMIT_CLEAR` (25 m) short
+  of the car's own box; the car's centre `COMMIT_IN` (0.5 m) past the lane's inner
+  edge (the painted lane's inner line where there is no separate lane); all held
+  for `COMMIT_S` (0.55 s). The HUD's compound chip fills with the dwell,
   because a gesture needs the feedback a button gave for free.
 - **The stop is a STATE, not a place.** The first cut opened the driving
   boundary across the pit window so the lane was real tarmac. It measured well
@@ -1509,11 +1512,9 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   if rain feels unfair". Pitting IS the recourse. Acting on it automatically is
   the AI strategy phase's job, not the lane's.
 
-Still open:
-
-- **Remote human cars in multiplayer do not replicate their compound** and land
-  on `tread == null`, i.e. the competent-field column. Wear and stints are not
-  replicated either, so a friend race sees the right cars in the wrong rubber.
+Multiplayer replicates a car's rubber (`js/net/strategy-wire.js`, applied by
+`netplay.js`): the fitted and pending set, tread, wear, temperatures, the stint
+log and the pit state. Race plans are not replicated.
 
 ---
 
