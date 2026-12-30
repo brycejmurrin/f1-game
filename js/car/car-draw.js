@@ -1511,6 +1511,7 @@ const CarDraw = (function () {
       if (paint) {
         const co = coOpt(paint), cars = G.cars, run = !!gfx.coalesce;
         if (run) { CarMesh.queueRearLights(_primeMirror, 1); n++; }   // flushed after this frame's car loop
+        let lampRun = false;
         // #6485: one silhouette per team, drawn once per car inside the shadow bubble. The bunched
         // start only binds the cars ahead of the camera, so a rear team's caster — or the second
         // car of a team — mints a bind group when the field strings out. Build every caster here;
@@ -1548,7 +1549,11 @@ const CarDraw = (function () {
           // first drawn mid-race the moment more cars lit up than ever before).
           CarMesh.drawRearLights(Z, 1); n++;
           const mSt = teamDecalState(pt, c.isPlayer, su, st), cm = mSt.parts?._visual?.cockpit;
-          if (Car3D.mirrorLightAnchors) { CarMesh.drawMirrorLights(Z, Car3D.mirrorLightAnchors(Car3D.bodyStyleKey(c.team.id, livOf(pt).bodyStyle), cm && cm.mirror)); n++; }
+          if (Car3D.mirrorLightAnchors) {
+            const an = Car3D.mirrorLightAnchors(Car3D.bodyStyleKey(c.team.id, livOf(pt).bodyStyle), cm && cm.mirror);
+            if (run && !lampRun) { lampRun = true; CarMesh.queueMirrorLights(_primeMirror, an); }   // the cars' lamp run, once (#15679)
+            CarMesh.drawMirrorLights(Z, an); n++;
+          }
           if (c.isPlayer) continue;
           if (_sharedRivalBody) d(sharedRivalBodyMesh(false, c), co);
           if (_farRivalBody) d(sharedRivalBodyMesh(true, c), co);

@@ -249,6 +249,49 @@ test("CarMesh.drawRearLights / drawMirrorLights: one draw per car, the old per-l
   for (let s = 0; s < 2; s++) assert.ok(Math.abs(md.pos[s * 12] - a[s].x) < 1e-12 && Math.abs(md.pos[s * 12 + 1] - (a[s].y - 0.018)) < 1e-12, `side ${s} sits at its anchor`);
 });
 
+// ---- #15679 member 3 ---------------------------------------------------------------------------
+test("CarMesh.queueMirrorLights: the field's lamps are one shared quad per side, at today's world points (#15679)", () => {
+  const M = loadParts();
+  const made = [], draws = [];
+  const gfx = { createMesh: (d) => { const m = { id: made.length, d }; made.push(m); return m; }, freeMesh() {}, coalesce: true,
+    draw: (mesh, mat, opts) => draws.push({ mesh, mat: Float32Array.from(mat), em: opts.emissive, co: opts.coalesce, na: opts.noAlphaWrite }) };
+  M.CarMesh.init(gfx);
+  const xf = (m, x, y, z) => [0, 1, 2].map((k) => m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k]);
+  const mats = [new Float32Array([-0.8, 0, 0.6, 0,  0, 1, 0, 0,  0.6, 0, 0.8, 0,  120.5, 3.25, -840.75, 1]),
+    new Float32Array([-1, 0, 0, 0,  0, 0.96, 0.28, 0,  0, -0.28, 0.96, 0,  -30, 1.5, 44, 1])];
+  // Two DIFFERENT anchor sets: another team's mirror and a scaled one.
+  const sets = [M.Car3D.mirrorLightAnchors("ferrari", 1), M.Car3D.mirrorLightAnchors("mercedes", 1.15)];
+  assert.notDeepEqual(sets[0], sets[1], "the two anchor sets differ");
+  // Today's world corners: the per-anchors mesh (drawMirrorLights on a backend without runs) through the car matrix.
+  gfx.coalesce = false;
+  const want = [];
+  sets.forEach((a, c) => {
+    draws.length = 0; M.CarMesh.queueMirrorLights(mats[c], a);
+    assert.equal(draws.length, 1, "no coalesce: the per-anchors mesh, drawn at once (GLX / WGX unchanged)");
+    assert.equal(draws[0].co, undefined);
+    const d = draws[0].mesh.d;
+    for (let v = 0; v < d.pos.length / 3; v++) want.push(xf(mats[c], d.pos[v * 3], d.pos[v * 3 + 1], d.pos[v * 3 + 2]));
+  });
+  gfx.coalesce = true; draws.length = 0;
+  const before = made.length;
+  sets.forEach((a, c) => M.CarMesh.queueMirrorLights(mats[c], a));
+  assert.equal(draws.length, 0, "queued, not drawn inside the car loop");
+  M.CarMesh.flushMirrorLights();
+  assert.equal(draws.length, 4, "one record per side per car");
+  assert.equal(made.length - before, 1, "ONE shared quad for every anchor set");
+  assert.equal(new Set(draws.map((d) => d.mesh)).size, 1, "every record is the same mesh: one run");
+  assert.equal(draws.every((d) => d.co === true && d.em === 1 && d.na === true), true, "the rear-light run's material, coalesced");
+  const q = draws[0].mesh.d, got = [];
+  assert.equal(q.pos.length, 12, "one quad");
+  assert.deepEqual([Math.max(...q.pos.filter((_, i) => i % 3 === 1)), Math.max(...q.pos.filter((_, i) => i % 3 === 2))], [0.018, 0.030], "lamp half-height and half-depth");
+  assert.deepEqual(Array.from(q.col.slice(0, 3)), [2.3, 1.25, 0.12], "amber, as the per-anchors mesh");
+  for (const d of draws) for (let v = 0; v < 4; v++) got.push(xf(d.mat, q.pos[v * 3], q.pos[v * 3 + 1], q.pos[v * 3 + 2]));
+  assert.equal(got.length, want.length);
+  for (let i = 0; i < want.length; i++) for (let k = 0; k < 3; k++) assert.ok(Math.abs(got[i][k] - want[i][k]) < 1e-4, `corner ${i} axis ${k}: ${got[i][k]} vs ${want[i][k]}`);
+  draws.length = 0; M.CarMesh.flushMirrorLights();
+  assert.equal(draws.length, 0, "the queue empties at the flush");
+});
+
 // ---- perf hunt 2 F3 (2026-10-13) -----------------------------------------------------------------
 function tailGlowVm(gfxExtra) {
   const ctx = { console, Math, Object, Array, Float32Array, Uint16Array, Uint32Array, JSON, Number, String, Boolean, isFinite, isNaN, Map, Set, WeakMap, Date };

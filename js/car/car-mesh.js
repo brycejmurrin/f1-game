@@ -1129,6 +1129,30 @@ function drawMirrorLights(mat, anchors) {
   _RL_FX.emissive = 1;
   _gfx.draw(getMirrorLightSet(anchors), mat, _RL_FX);
 }
+// THE FIELD'S MIRROR LAMPS AS ONE RUN (#15679): on TLX one shared quad per side, at mat x translate(anchor), in
+// the rear lights' material; flushed after the car loop. GLX / WGX draw the per-anchors mesh at once.
+let _mirrorLamp = null;
+const _mlQ = [];
+let _mlN = 0;
+function queueMirrorLights(mat, anchors) {
+  if (_gfx.coalesce !== true) return drawMirrorLights(mat, anchors);
+  for (const a of anchors) {
+    const W = _mlQ[_mlN] || (_mlQ[_mlN] = new Float32Array(16));
+    W.set(mat);
+    for (let k = 0; k < 3; k++) W[12 + k] += mat[k] * a.x + mat[4 + k] * a.y + mat[8 + k] * a.z;
+    _mlN++;
+  }
+}
+function flushMirrorLights() {
+  if (_mlN && !_mirrorLamp) {
+    const h = 0.018, d = 0.030, c = [2.3, 1.25, 0.12], n = [1, 0, 0];
+    _mirrorLamp = _gfx.createMesh({ pos: [0, -h, -d, 0, -h, d, 0, h, d, 0, h, -d], nrm: [...n, ...n, ...n, ...n], col: [...c, ...c, ...c, ...c], idx: [0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3] });
+    if (_gfx.pinMesh) _gfx.pinMesh(_mirrorLamp);
+  }
+  _RL_RUN.emissive = 1;
+  for (let i = 0; i < _mlN; i++) _gfx.draw(_mirrorLamp, _mlQ[i], _RL_RUN);
+  _mlN = 0;
+}
 // The 2026 rear-light ERS code (The Race): ONE short flash, repeating, while the
 // MGU-K deploys at full power; a RAPID flash when the battery is full and the K
 // is being clipped. The rule's third state — two flashes for "neither deploying
@@ -1147,7 +1171,7 @@ function ersLightCode(c, t) {
 
   // MIRROR_GLASS_V stays module-local (only getMirrorGlass reads it).
   const { getCockpitWheel, cockpitWheelOpts, wheelFinish, WHEEL_FINISHES, WHEEL_DEFAULT, getCockpitDash, getCockpitCabin, getCockpitGlass, COCKPIT_WHEELS, getLedStrip, LED_ROWS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits, drawClassicTelemetry, cockpitWheelRoll, WHEEL_ROLL_LAMBDA } = CockpitRig;
-  return { init, releaseIdleFlaps, flapState, getMirrorFallback, getMirrorGlass, carDecalData, getCarDecalMesh, getCockpitDecalMesh, getBrakeRing, getSpinDisc, getCompoundRing, getCrewMesh, CREW_PEOPLE, getExhaustFlame, getBoostFlame, getErsLight, getAeroFlap, getAeroFlapSet, getCockpitWheel, cockpitWheelOpts, wheelFinish, WHEEL_FINISHES, WHEEL_DEFAULT, getCockpitDash, getCockpitCabin, getCockpitGlass, COCKPIT_WHEELS, getLedStrip, LED_ROWS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits, drawClassicTelemetry, drawRearLights, queueRearLights, flushRearLights, REAR_LIGHTS, drawAeroEdge, drawTailGlow, flushTailGlows, drawMirrorLights, ersLightCode, gridStrobe,
+  return { init, releaseIdleFlaps, flapState, getMirrorFallback, getMirrorGlass, carDecalData, getCarDecalMesh, getCockpitDecalMesh, getBrakeRing, getSpinDisc, getCompoundRing, getCrewMesh, CREW_PEOPLE, getExhaustFlame, getBoostFlame, getErsLight, getAeroFlap, getAeroFlapSet, getCockpitWheel, cockpitWheelOpts, wheelFinish, WHEEL_FINISHES, WHEEL_DEFAULT, getCockpitDash, getCockpitCabin, getCockpitGlass, COCKPIT_WHEELS, getLedStrip, LED_ROWS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits, drawClassicTelemetry, drawRearLights, queueRearLights, flushRearLights, REAR_LIGHTS, drawAeroEdge, drawTailGlow, flushTailGlows, drawMirrorLights, queueMirrorLights, flushMirrorLights, ersLightCode, gridStrobe,
     cockpitWheelRoll, WHEEL_ROLL_LAMBDA };
 })();
 Object.freeze(CarMesh);
