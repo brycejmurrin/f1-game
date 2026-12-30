@@ -459,7 +459,7 @@ const PlayerForces = (function () {
     const _syT = clamp((vAbs - SPEED_YAW_LO) / (SPEED_YAW_HI - SPEED_YAW_LO), 0, 1);
     const speedYawDamp = 1 + SPEED_YAW_EXTRA * M4.smoothstep(_syT);
     // A class stops at BRAKE × its braking factor; bill against that or it never reaches F1's 2.4× (#13058).
-    const yawBrakeCap = BRAKE * (ctx.classBraking > 0 ? ctx.classBraking : 1) * (1 + (brakeScale - 1) * brakeMix);
+    const yawBrakeCap = BRAKE * (ctx.classBraking > 0 ? ctx.classBraking : 1) * (1 + (brakeScale - 1) * brakeMix) * (ctx.pedalWet > 0 ? ctx.pedalWet : 1);
     const brakeYawDamp = 1 + 1.4 * clamp(decel / yawBrakeCap, 0, 1) + coastYaw;
     // BRAKE OVER-ROTATION (#6573). Braking at the limit mid-corner unloads the
     // rear (load transfer), and with factory parts at ×1.0 (#6572) no car has

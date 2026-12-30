@@ -94,3 +94,19 @@ test("#14341: an AI closing on a stopped, then reversing player drives round it 
   assert.ok(r.ahead > 20, `only ${r.ahead.toFixed(1)} m ahead after 14 s`);
   assert.ok(r.clear > 2.5, `passed ${r.clear.toFixed(2)} m to the side`);
 });
+
+test("on a wet road the AI sizes its braking behind another car on the brakes the road leaves it (#15216)", async () => {
+  const D = g.sandbox.AiDrive, real = D.queueBrake, seen = [];
+  D.queueBrake = (...a) => { seen.push(a[5]); return real(...a); };
+  try {
+    const refs = {};
+    for (const wx of ["dry", "rain"]) {
+      await g.race("monza", "day", wx); g.apex.headless(true); g.apex.go();
+      seen.length = 0; g.step(600);
+      assert.ok(seen.length > 0, `${wx}: some car queued`);
+      refs[wx] = { min: Math.min(...seen), max: Math.max(...seen) };
+    }
+    assert.deepEqual(refs.dry, { min: BRAKE, max: BRAKE }, "dry: exactly the dry brake");
+    assert.ok(refs.rain.max < BRAKE * 0.9, `rain: ${JSON.stringify(refs.rain)}`);
+  } finally { D.queueBrake = real; }
+});

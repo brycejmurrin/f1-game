@@ -521,6 +521,7 @@ test("wheel state ON: over the circle the front locks and the stop gets longer",
   set(false); w.close();
   assert.ok(d.on.kF < -0.5 && d.on.lock > 0.5, `locked: ${JSON.stringify(d.on)}`);
   assert.ok(d.on.d > d.off.d + 0.5, `a sliding tyre stops longer: ${d.off.d} → ${d.on.d}`);
+  assert.ok(d.on.d < d.off.d * 1.25, `the slide's own loss, not the wet road billed twice: ${d.off.d} → ${d.on.d}`);
 });
 test("#7733 wheel state ON: the flat spot integrates the FINAL lock (κ), not the heuristic one", async () => {
   const { w, set } = await wheelGame("storm");

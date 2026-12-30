@@ -5616,7 +5616,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // headway never held the car (it hovered at the edge, uncapped), so queue
     // pressure never built and a stuck car never got impatient.
     const followR = blocker ? AiDrive.followGap(aiT, !!track.street, c.speed, c.passOf || c.atkOn || c.towing > 0 ? 1 : c.atkWant ? 0.6 : 0, c.team, c.seat, blocker, c.houseStats, (c.runT || 0) + AiStart.startGapT(c.calm = AiStart.startCalm(c.launchOn, c.calmUntil, raceT))) : 0;
-    const qBr = S.surfaceWet > 0 ? BRAKE * gmC : BRAKE;   // what a wet road leaves of the pedal
+    const qBr = BRAKE * TyreModel.tractionMul(gmC, S.surfaceWet, 0);   // what a wet road leaves of the pedal
     const qWin = AiDrive.queueReach(Math.max(16, followR + 6), c.speed, blocker ? blocker._snapSpeed : 0, qBr, vT / VMAX);
     const capBlocks = blocker && blockerGap < qWin &&
       !(blocker === c.passOf && Math.abs(c.x - blocker._snapX) >= 1.8);
@@ -6242,7 +6242,7 @@ function updateCarBicycle(c, dt, S) {
     // that compensation with braking effort, using the SMOOTHED longitudinal
     // accel so it eases in rather than toggling: trail-braking still rotates the
     // car, but the hard-braking turn-in spike is gone.
-    const classBraking = S.classDrive?.braking ?? 1, brakeFade = 1 - 0.8 * clamp(-(c.axEstSm ?? 0) / (BRAKE * classBraking) / (S.surfaceWet > 0 ? gmC : 1), 0, 1);
+    const classBraking = S.classDrive?.braking ?? 1, brakeFade = 1 - 0.8 * clamp(-(c.axEstSm ?? 0) / (BRAKE * classBraking) / TyreModel.tractionMul(gmC, S.surfaceWet, 0), 0, 1);
     // Curb entry over-rotation generally (not just under braking): the assist
     // tracks curvature k, but if the car is ALREADY yawing into the corner
     // faster than k needs, adding more lock just cuts it to the apex. Ease the
@@ -6326,7 +6326,7 @@ function updateCarBicycle(c, dt, S) {
     pf.throttleLvl = throttleLvl; pf.gearMult = gearMult; pf.deploy = deploy; pf.braking = braking; pf.axTarget = axEstTarget;
     pf.surfaceMu = surfaceMu; pf.kerbGrip = kerbGrip; pf.bankMu = bankMu; pf.modsCornering = mods.cornering; pf.modsBraking = mods.braking; pf.classBraking = classBraking;
     pf.loadF = loadF; pf.loadR = loadR; pf.vertLoad = vertLoad; pf.af = af; pf.ar = ar; pf.sp = sp; pf.steer = steer;
-    pf.weatherGrip = gmC; pf.pedalWet = S.surfaceWet > 0 ? gmC : 1; pf.aeroDf = aeroDfMult(c) * (S.classDrive?.aero ?? 1); pf.drive = S.classDrive; pf.dirtyMul = dirtyAirMul(c.wake || 0, c.speed);
+    pf.weatherGrip = gmC; pf.pedalWet = TyreModel.tractionMul(gmC, S.surfaceWet, 0); pf.aeroDf = aeroDfMult(c) * (S.classDrive?.aero ?? 1); pf.drive = S.classDrive; pf.dirtyMul = dirtyAirMul(c.wake || 0, c.speed);
     pf.coastCut = xCoastCut(c); pf.vTopNow = vT; pf.tyres = tyres; pf.damage = typeof DamageHandling !== "undefined" ? DamageHandling.forCar(c) : null;   // #1578: null unless the opt-in is ON
     playerForces.step(c, pf);
     // Static tyre friction holds a parked car. Fade into dynamic side force with the tyre model.

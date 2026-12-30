@@ -174,20 +174,21 @@ test("local shower strategy charges only the stops the car still has to make", (
 test("a standing start is slower on a wet road, for the player and for an AI-driven car", async () => {
   const w = await createGame({ pinCircuits: ["monza"], track: "monza", carMeshes: false, storage: { tyreWear: "off", wind: "off" } });
   try {
-    const { G, apex } = w;
+    const { G, apex } = w; let pull = 0;
     const launch = async (wx, tread, human) => {
       await w.race("monza", "day", wx, { laps: 3 }); apex.headless(true); apex.go();
       const c = G.player;
       if (!human) { G.setCarRole(c, false, true); for (const o of G.cars) if (o !== c) o.retired = true; }
       apex.jump(0.02, 0, 0); apex.setInput({ throttle: human, brake: false, steer: 0 });
-      for (let i = 0; i < 120; i++) { c.wxFollow = false; c.tread = tread; c.energy = 0; w.step(1); }
+      for (let i = 0; i < 120; i++) { c.wxFollow = false; c.tread = tread; c.energy = 0; w.step(1); if (i === 20) pull = c.axEstSm; }
       return c.speed;
     };
     for (const human of [true, false]) {
-      const who = human ? "player" : "AI", dry = await launch("dry", 0, human);
+      const who = human ? "player" : "AI", dry = await launch("dry", 0, human), dryPull = pull;
       assert.ok(dry > 8, `${who}: pulled away in the dry, got ${dry}`);
       for (const [wx, tread] of [["wet", 1], ["rain", 2], ["rain", 0]]) {
         const wet = await launch(wx, tread, human);
+        if (human) assert.ok(pull > 0 && pull < dryPull * 0.97, `${who}, ${wx}: the load transfer feels the weaker pull too, ${pull} against ${dryPull}`);
         assert.ok(wet > 3 && wet < dry * 0.97, `${who}, ${wx}, tread ${tread}: ${wet.toFixed(2)} m/s after 2 s against ${dry.toFixed(2)} dry`);
       }
     }
