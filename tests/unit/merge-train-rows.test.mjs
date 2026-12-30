@@ -84,6 +84,10 @@ test("row 5: foldGuards runs ratchets.mjs --base HEAD and the scoped guards, scr
   for (const c of calls.filter((x) => x.argv[0] !== "diff")) { assert.equal(c.cwd, "/wt"); assert.deepEqual(c.env, { KEEP: "y" }); }
   assert.deepEqual(v, { ok: false, evidence: "red on the fold: ratchets.mjs --base: eagerCodeBytes: raised past its absorb | ratchets: 1 raise refused" });
   assert.deepEqual(foldGuards({ write: noWrite, cwd: "/wt", changed: [], run: () => ({ status: 0 }) }), { ok: true, evidence: "ratchets.mjs --base hold on the fold" }, "no tolerance-diff for a car outside its paths");
+  // #15746: a car that only touches tools/ can delete a tolerance's subject, so it is diffed too
+  const tool = [];
+  foldGuards({ write: noWrite, cwd: "/wt", changed: ["tools/manifest.cjs"], run: (exe, argv) => { tool.push(argv[0]); return { status: 0, stdout: "" }; } });
+  assert.ok(tool.includes("tools/check/tolerance-diff.mjs"), "tools/ is in tolerance-diff's scope");
 });
 
 test("train #10776: the fold also runs the car's own changed unit tests; a new test red on the fold is the car's", () => {
