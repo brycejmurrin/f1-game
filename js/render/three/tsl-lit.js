@@ -3105,9 +3105,13 @@
     // w = carMesh (#14261): 1 when the draw's geometry carries a car surface id (tlx.js acquireMesh from
     // buildGeometry's tlxCar scan); gates the carSurf begin() prologue. Unlike the other keys an absent value is
     // never "keep the last": it falls back to 1, the ungated (pre-#14261) program.
+    // ROUGHNESS, METALNESS, SPECULAR AND CLEARCOAT ARE PER-DRAW TOO (#15649), and not in tlx.js's material key: a
+    // weather fade moves them every frame. A draw that carries them overrides the material's packs in the graph's own
+    // scratch vectors, never in the material's (shared by every draw of that key). No new uniform: same two vec4s.
     const _drawKeys = ["tlxEmissive", "tlxAlpha", "tlxLgRoad"];
     function perDrawUniforms() {
       const pA = uniform(_PACK_A_DEF.clone()), pB = uniform(_PACK_B_DEF.clone());
+      const dA = new THREE.Vector4(), dB = new THREE.Vector4();
       const draw = uniform(new THREE.Vector4(0, 1, 0, 1)).onObjectUpdate(({ object, material }) => {
         const v = draw.value, mud = material ? material.userData : null;
         for (let i = 0; i < 3; i++) {
@@ -3120,6 +3124,11 @@
         v.w = cm === undefined ? 1 : cm;
         pA.value = (mud && mud.tlxPackA) || _PACK_A_DEF;
         pB.value = (mud && mud.tlxPackB) || _PACK_B_DEF;
+        const oud = object ? object.userData : null;
+        if (oud && oud.tlxRoughness !== undefined) {   // tlx.js writes all four or none
+          pA.value = dA.set(oud.tlxRoughness, oud.tlxMetalness, oud.tlxSpecular, pA.value.w);
+          pB.value = dB.set(oud.tlxClearcoat, pB.value.y, pB.value.z, pB.value.w);
+        }
         return v;
       });
       return { draw, pA, pB };
@@ -3139,8 +3148,8 @@
       const idx = (instanced ? 2 : (chunked ? 1 : 0)) + (fx ? 3 : 0);
       let g = _sharedGraph[idx];
       if (!g) {
-        // The seven per-MATERIAL scalars ride two packed vec4s (makeMaterial
-        // fills material.userData.tlxPackA/B once). Seven materialReference
+        // The seven surface scalars ride two packed vec4s (makeMaterial fills
+        // material.userData.tlxPackA/B once; a draw overrides four of them). Seven materialReference
         // nodes cost seven updateReference + property-path walks per render
         // object per pass — census 289 put updateReference at 4.6-5.6 % of the
         // three.js/WebGL2 leg's CPU; one callback now feeds all of them.
