@@ -553,3 +553,18 @@ test("race idle cursor arms when the loading plate lowers after race entry (#149
   entered.fn();
   assert.equal(dom.document.body.hasAttribute("data-cursor-idle"), true, "keyboard-only idle hides after lights-out");
 });
+
+test("the empty-review help names the settings page by its real title (#15761)", () => {
+  const nav = fs.readFileSync(path.join(ROOT, "js/ui/settings-tabs.js"), "utf8");
+  const title = /display: Object\.freeze\(\{ title: "([^"]+)"/.exec(nav)[1];
+  const d = fakeDom(), dom = makeDom();
+  const host = dom.document.createElement("div"); dom.body.append(host);
+  d.doc.querySelector = () => host;
+  d.doc.createElement = (tag) => { const el = dom.document.createElement(tag); if (tag === "canvas") el.getContext = () => null; return el; };
+  const I = load({ document: d.doc, window: d.win, HudElements: { isOn: () => false } });
+  I.mountReview();
+  const shown = host.children[0].children[1].textContent;
+  assert.equal(shown.split("Settings → ")[1].split(" and drive")[0], title);
+  const locale = JSON.parse(fs.readFileSync(path.join(ROOT, "locales/en.json"), "utf8"));
+  assert.equal(locale["hud.inputs.reviewEmpty"], shown);
+});
