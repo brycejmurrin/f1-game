@@ -415,7 +415,7 @@
     } : null;
 
     /* GODRAY (GODRAY_FS in js/render/glx/shaders/glsl-post.js): world-space 16-step march of
-     *    the SUN SHADOW MAP + nearest-12 lamp beam in-scatter with the mapped
+     *    the SUN SHADOW MAP + nearest-6 (raysHi 12) lamp beam in-scatter with the mapped
      *    lamp's spot-shadow carve. Built only when the shadow subsystem is
      *    live — its depth textures are the samplers. */
     let godray = null, godrayHi = null;

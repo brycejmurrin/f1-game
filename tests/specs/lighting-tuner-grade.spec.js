@@ -277,6 +277,12 @@ test("__apex.lightCopy('look') levels every track at that condition, and undoes"
 
 test("new grading controls clamp, persist, reset, and export", async ({ page }) => {
   await openImageTuner(page);
+  // RESET restores the resolved Bahrain profile, including the circuit and time layers.
+  const readGrade = () => page.evaluate(() => {
+    const { shadows, gammaG, gainB } = window.__apex.lightTune();
+    return { shadows, gammaG, gainB };
+  });
+  const shipped = await readGrade();
   await page.evaluate(() => window.__apex.lightTune({ shadows: 9, gammaG: 0.1, gainB: 1.25 }));
   // Read the clamp bounds from the REGISTRY, not from memory. This assertion was
   // written as toBe(1) when SHADOWS shipped at min/max -1..1, and 7eaf012e
@@ -316,15 +322,7 @@ test("new grading controls clamp, persist, reset, and export", async ({ page }) 
   await page.evaluate(() => document.getElementById("lt-copy").click());
   await expect(page.locator("#lt-json")).toHaveValue(/"gainB": 1\.25/);
   await page.evaluate(() => document.getElementById("lt-reset").click());
-  const reset = await page.evaluate(() => {
-    const tune = window.__apex.lightTune();
-    return { shadows: tune.shadows, gammaG: tune.gammaG, gainB: tune.gainB };
-  });
-  const shipped = await page.evaluate(() => {
-    const p = window.LightPresets?.["*"] || {};
-    return { shadows: p.shadows ?? 0, gammaG: p.gammaG ?? 1, gainB: p.gainB ?? 1 };
-  });
-  expect(reset).toEqual(shipped);
+  expect(await readGrade()).toEqual(shipped);
 });
 
 // #5562, 844x390 landscape touch regression. The docked sheet is 380 own px wide, under the 640 the rail

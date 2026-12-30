@@ -16,7 +16,8 @@ slip convention is `+steer → turns right (+x)`.
 > **Driving this as an LLM agent?** Skip to
 > [Agent world view](#agent-world-view). The hooks below (the generated [Hook
 > index](#hook-index) carries the current count) are a dev console —
-> one narrow question each, `false`/`null` on failure. The agent layer composes
+> one narrow question each, `false`/`null` on failure (in a live multiplayer race, outside
+> test mode, a mutator returns the truthy `{ok: false, error: "netplay_active"}` instead). The agent layer composes
 > them into one egocentric snapshot per decision, renders the view as text
 > instead of a screenshot, and never returns `null`. Start with
 > `__apex.agentHelp()` or `node tools/shot/agent.mjs help`.
@@ -1752,7 +1753,7 @@ of top speed, 42 % → 78 % of the aero load). Do not assert a literal against
 `vmaxNow` ratios — read `xVmaxGain` and compare against that, or the assertion
 breaks the moment the car changes wing.
 
-### `tuning() → {wheelbase, expo, maxSlip, speedRef, drift, roadFollow, playerGrip, frontGrip, yawDamp, yawInertia, pace, raceLineAssist, maxTilt, deadzone, tiltCutoff}`
+### `tuning() → {wheelbase, expo, maxSlip, speedRef, drift, roadFollow, playerGrip, frontGrip, yawDamp, yawInertia, pace, raceLineAssist, maxTilt, deadzone, tiltCutoff, wheelState, brakeThermal}`
 Live values the steering sliders and physics constants currently hold. Each slider
 movement should move its corresponding value here (and the car's behaviour).
 
@@ -2081,13 +2082,14 @@ throttleLevel: 0.4}` is 40 % throttle).
 Held until `clearInput()` restores live input. Always pair them so later tests
 aren't affected.
 
-### `step(dt?, n?) → void`
+### `step(dt?, n?) → void | {capped, steps}`
 Run `n` (default 1) physics ticks of `dt` (default `1/60`) seconds each. The
 deterministic substitute for the rAF loop — drive the whole model from a test.
 `dt` is QUANTISED to whole 1/60 s steps: `k = round(dt × 60)` (minimum 1) physics
 steps of 1/60 run per tick, so `step(1/30, n)` is `2n` steps of 1/60; `dt = 0`
 stays a zero-length refresh, and a `dt` that is not a multiple of 1/60 logs one
-warning per page. `act()` quantises the same way. Driving the finished-car
+warning per page. `act()` quantises the same way. A call that would run more than
+216,000 fixed 1/60 s steps is cut off there and returns `{capped: true, steps}`. Driving the finished-car
 cooldown loop in state `"results"` waits on its game.js seam (#5100). Each tick
 also banks the per-car lap log `fieldLaps()` reads. `step()` never renders: the
 camera smoothing runs only on real rAF frames, so `camState()` / `viewState()`
@@ -2381,6 +2383,10 @@ Override the player's lap counter (integer ≥ 0) without resetting lap time or
 sector state. Useful for triggering end-of-race logic (`n = lapsTarget`) and
 testing the results screen without driving a full session.
 
+It also clears the untimed-lap flags `reset()` sets, so the lap in progress is
+timed (a lap deleted by `jump()` counts again). `setLap(0)` does not opt in, and
+a lap opted in part-way round is a partial lap.
+
 ```js
 __apex.setLap(5);       // skip to lap 5
 ```
@@ -2408,6 +2414,10 @@ tuning. Any omitted field is left unchanged; returns the new `tuning()`.
 
 Fields marked "internal" have no slider but are settable via `setPhysics()` for
 A/B tests. `maxTilt`/`deadzone`/`tiltCutoff` are routed to the Input module.
+`wheelState` (torque-balanced wheels) and `brakeThermal` (brake fade, needs
+`wheelState`) are booleans for this session only. A non-finite number throws
+`TypeError`, a negative `drift`, `maxSlip`, `roadFollow`, `playerGrip`,
+`frontGrip` or `yawDamp` throws `RangeError`, and nothing in that patch applies.
 
 `pace` scales the car's real **ground** speed (and the accel curve) and nothing
 else. Everything else that is measured in speed is pace-normalised against it —
@@ -2596,13 +2606,14 @@ releases it) or the scene is also `headless()`.
 The built circuit's `TrackGraph` (instanced-scenery op record) — see
 `ARCHITECTURE.md` and `tools/track/graph-parity.cjs`. `null` before a build.
 
-### `weather(w?) → "dry" | "wet" | "rain" | "overcast" | "fog"`
+### `weather(w?) → "dry" | "wet" | "rain" | "storm" | "overcast" | "fog" | "snow"`
 Get or set race weather. Called with no argument returns the current mode.
 `"wet"` = damp track (wet/reflective road, lower grip, no falling rain);
 `"rain"` = active storm (wet road + falling rain + lightning + rain audio);
-`"overcast"`/`"fog"` are dry-grip mood modes. Setting `"rain"` toggles the rain
-layer + audio on; any other value turns them off. Takes effect immediately
-without reloading the track.
+`"storm"` is heavier rain and `"snow"` is opt-in (no `weatherArc()` walks to it);
+`"overcast"`/`"fog"` are dry-grip mood modes. Takes effect immediately
+without reloading the track. Setting a value cancels a running `weatherArc()`;
+an unknown id becomes `"dry"`.
 
 ### `setTimeOfDay(tod?) → "default" | "dawn" | "day" | "dusk" | "night"`
 Get or set the session time of day live, **without reloading track assets**.
@@ -2617,8 +2628,9 @@ re-race.
 ### `resetPlayer() → physState | false`
 Force-rescue the player immediately — same mechanism as the 3-second auto-rescue
 (repositions on the centreline at the nearest safe point). Returns the updated
-`physState()` so a test can confirm the car was repositioned. Returns `false` if
-no race is active.
+`physState()` so a test can confirm the car was repositioned. Returns `false` only
+when there is no player car (not merely when no race is active). In Time Trial and
+qualifying it deletes the current lap.
 
 ### `cameraState() → {eye, target, fov, previousAnchor, nextAnchor, renderFrame, simulationTime, renderTime}`
 Read-only snapshot of the live camera damping state. Eye/target are copied xyz
@@ -3470,6 +3482,7 @@ Central bool/string toggles also live in `js/core/dev-flags.js` (`DevFlags.get(n
 | `viz` | `js/render/three/tlx.js` | TLX lit debug view (`mat` / `normal` / `lamp`); twin `apex26.tlxViz` (see generated DevFlags table) |
 | `tlxMirMrt=0` | `js/render/three/tlx.js` | A/B lever: TLX's rear-view mirror back on its old one-attachment target (no shared MRT), so the race-entry warm compiles the world again for it. Default on (the mirror reuses the scene's programs). URL only, no storage twin; BENCHMARK reloads keep it |
 | `b=<build>` | `index.html` (shell) | cache-buster the version guard appends when it reloads onto a new build; stripped from the address bar at boot |
+| `APEX_SURVEY_HUD=1` (also `#APEX_SURVEY_HUD=1`, or localStorage `APEX_SURVEY_HUD`) | `js/ui/survey-hud.js` | the UI-survey HUD fixture, which hides every screen; dev origins only (the agent surface's gate), off elsewhere |
 | `code`, `state`, `error` | `js/audio/spotify.js` | the Spotify OAuth redirect's answer, consumed once |
 
 Store flag also written by a UI row: `apex26.wind` (`"real"` default | `"off"`) — WIND (`js/race/wind.js`, read once at
@@ -4890,6 +4903,8 @@ Fast episode reset reusing the already-loaded track. Reinitialises the car grid,
 positions the player at lap-fraction `frac` (0–1) with optional `speed` (m/s) and
 lateral offset `x` (m), sets `state = "race"` and `raceT = 0` — all without
 reloading assets. Returns the initial `obs()`, or `false` if no track is loaded.
+The first lap after `reset()` is untimed, so a script that resets and drives one
+lap gets no lap time (`setLap(n)` opts back in).
 `seed` seeds the sim RNG for the episode; WITHOUT one, `reset()` re-asserts the
 last seed set through `__apex` (`seed(n)` or `reset(…, seed)`), rewinding the sim RNG
 stream, so a bare `reset()` replays the same episode as the last seeded one. If no

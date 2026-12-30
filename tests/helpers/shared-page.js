@@ -4,8 +4,8 @@
  *
  * `sharedTest` (tests/helpers/fixtures.js) boots ONE page per worker and its
  * between-test reset is deliberately shallow: input, headless, freeze, camera,
- * open dialogs. docs/TESTING.md §sharedTest said UI-flow specs therefore could
- * not share — "a spec whose helper clicks its way from the main menu starts each
+ * open dialogs. On its own that lets no UI-flow spec share a page:
+ * "a spec whose helper clicks its way from the main menu starts each
  * test wherever the previous one left the app". These helpers are the missing
  * half: they walk the app back to the title screen and re-establish the two
  * things a fresh boot used to give for free — empty storage keys, and the
@@ -14,14 +14,14 @@
  * Every step is a DOM `.click()` inside one `evaluate`, never a Playwright
  * click: the buttons involved are hidden on the screens they lead away from,
  * and a Playwright click on a rendering page costs 80-113 s against 0.3-0.6 s
- * when it does not (docs/TESTING.md §A Playwright click costs). Nothing here is
+ * when it does not. Nothing here is
  * a screenshot or an assertion target — it is plumbing back to the menu.
  *
  * THE THREE `let`s A STORE WRITE CANNOT REACH. js/game.js reads `team`,
  * `driver` and `unlimitedBudget` out of GameStore at boot into module-level
  * `let`s. Writing the key afterwards changes what the NEXT boot sees and
  * nothing else — which is why the old specs seeded localStorage and reloaded
- * (docs/TESTING.md §"the ERS test's per-pass reload … is not [redundant]").
+ * (so the ERS test's per-pass reload was not redundant).
  * Each has exactly one in-page path that re-reads it, and the helpers use it:
  *   team/driver     #mb-race → restoreFreePlaySelection() (pinFreePlay), or the
  *                   garage's own TEAM picker (garageTeam)

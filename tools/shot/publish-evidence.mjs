@@ -223,7 +223,7 @@ export function publishEvidence(receiptPath, run = runDefault) {
 }
 
 /** --publish is a GitHub write on the gh token, recorded as the owner's own act (owner decision 2026-11-11; PR #5524, 4B). */
-export const OWNER_WRITE_REFUSAL = "--publish creates a GitHub release with the gh token, which GitHub records as the repository owner's own act: only Bryce opts in (APEX_GH_OWNER_WRITE=1 in his own environment; an agent never sets it). An agent packages locally (no flag) and publishes through archive-evidence.yml (docs/EVIDENCE-STORAGE.md).";
+export const OWNER_WRITE_REFUSAL = "--publish creates a GitHub release with the gh token, which GitHub records as the repository owner's own act: only Bryce opts in (APEX_GH_OWNER_WRITE=1 in his own environment; an agent never sets it). An agent packages locally (no flag), keeps the bundle and reports publication blocked: archive-evidence.yml cannot read a local bundle (docs/EVIDENCE-STORAGE.md).";
 
 export function main(argv = process.argv.slice(2), env = process.env) {
   const opts = {};

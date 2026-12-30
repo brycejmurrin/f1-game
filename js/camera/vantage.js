@@ -470,7 +470,7 @@ function vantage(track, mode, s, x, spd, now, extra, seat) {
       if (driver) {
         const straight = _straightScr;
         straight[0] = p[0] + t[0] * 30; straight[1] = p[1] + eyeUp - 0.15 + t[1] * 30; straight[2] = p[2] + t[2] * 30;
-        const w = chaseLead(extra); // 0 = nose-locked; shipped 0.35
+        const w = chaseLead(extra); // 0 = nose-locked; shipped 0.4 (cockpit-opts)
         const lead = w > 0 ? aheadPt(30, eyeUp - 0.15, x * 0.4) : straight;
         tgt[0] = straight[0] * (1 - w) + lead[0] * w;
         tgt[1] = straight[1] * (1 - w) + lead[1] * w;

@@ -40,6 +40,9 @@
         billboard, sponsorHoarding, groundPatch, prop, backdrop,
         mountain, modelGroup, MAT, seat, vadd,
         groundAt, addMountain, addFrustum, bakedModel } = api;
+      // Wall and board colours (#15315): Japanese red and white with black, in blocks of 24 m or more with bare steel between.
+      const BOARDS = [[0.82, 0.10, 0.14], [0.95, 0.95, 0.94], [0.12, 0.12, 0.14], [0.62, 0.63, 0.65]].flatMap((c) => [c, c, c]);
+      const RAIL_ADS = { h: 1.0, step: 12, style: "barrierTop", palette: BOARDS };   // boards bolted on the armco
 
       // ── palette ──────────────────────────────────────────────────────────
       // Sugi cedar: dark and blue-shifted, not European park green. Four
@@ -156,8 +159,8 @@
         { hMin: 14, hMax: 26, col: SUGI_D, col2: SUGI_B, pineFrac: 0.94, density: 0.16 });
       forestEdge(0.968, 0.999, -1, 196,
         { hMin: 14, hMax: 26, col: SUGI_D, col2: SUGI_B, pineFrac: 0.94, density: 0.16 });
-      sponsorHoarding(0.965, 0.235, -1, 13.5, { h: 1.25, step: 9 });
-      sponsorHoarding(0.975, 0.230, 1, 8.0, { h: 1.15, step: 9 });
+      sponsorHoarding(0.965, 0.235, -1, 13.5, { h: 1.25, step: 12, palette: BOARDS });
+      sponsorHoarding(0.975, 0.230, 1, 10.1, { h: 1.15, step: 12, palette: BOARDS });
 
       // 3. START GANTRY AND THE BIG SCREENS OVER THE STRAIGHT  [0.060 -1 26]
       gantry(0.004, 7.6, STEEL);
@@ -381,8 +384,8 @@
 
       // 7. COCA-COLA CORNER (80R) AND TOYOPET (100R)
       //    [0.372 -1 20 · 0.412 +1 24]
-      sponsorHoarding(0.345, 0.400, -1, 12, { h: 1.3, step: 8 });
-      sponsorHoarding(0.398, 0.446, 1, 14, { h: 1.2, step: 8 });
+      sponsorHoarding(0.345, 0.400, -1, 12, { h: 1.3, step: 12, palette: BOARDS });
+      sponsorHoarding(0.398, 0.446, 1, 14, { h: 1.2, step: 12, palette: BOARDS });
       // Terrace treads overlapped on the 80R curve (clip-audit 1.56 m at 0.376).
       // One spectatorHill follows the grade without the along-step clash.
       // One bank only — two spectatorHills on 80R shared treads (clip 1.93 m).
@@ -578,6 +581,10 @@
       //     than asking for props the engine will refuse.
       guardrail(0.0, 1.0, -1, 11, RAIL);
       guardrail(0.716, 0.700, 1, 11, RAIL);
+      sponsorHoarding(0.240, 0.285, -1, 11, RAIL_ADS);
+      sponsorHoarding(0.450, 0.510, -1, 11, RAIL_ADS);
+      sponsorHoarding(0.729, 0.775, -1, 11, RAIL_ADS);   // bare rail through the tight bend: a 12 m board would stick out past it
+      sponsorHoarding(0.880, 0.930, -1, 11, RAIL_ADS);
       fence(0.25, 0.97, -1, 14.5, 2.4, [0.62, 0.63, 0.66]);
       fence(0.25, 0.698, 1, 14.5, 2.4, [0.62, 0.63, 0.66]);
       fence(0.718, 0.97, 1, 14.5, 2.4, [0.62, 0.63, 0.66]);

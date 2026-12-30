@@ -1,0 +1,1 @@
+New: The career results sheet now names one thing you did well when the race proves it, and a PRACTICE THIS button under the biggest track-limits or off-track problem opens Practice with a matching goal picked (#15541).

@@ -203,6 +203,7 @@ const DOC_ABSENT_OK = new Map([
   // Named as RETIRED: the doc's point is that the file is gone.
   ["tools/ci/claude-transcript.py", /AGENT-SURFACE\.md/],
   [".github/workflows/docs-guards.yml", /TESTING\.md/],
+  ["tests/unit/" + "decisions-fold.test.mjs", /CEILING-HISTORY\.md$/],   // joined, so the source-comment scan below does not read it as a real path
   // An instruction to CREATE the file locally for a dev run.
   ["desktop/dev-app-update.yml", /DESKTOP-TEST-PLAN\.md/],
 ]);

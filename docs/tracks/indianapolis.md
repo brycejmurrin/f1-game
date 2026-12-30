@@ -23,20 +23,24 @@ Essentially none. This is the flattest circuit in the game and that is a design 
 - Vary ground-box tops by ≤1 unit; the only vertical interest comes from the 9.2° banking at oval Turn 1 and from the grandstand wall itself.
 
 ## 4. Landmarks & surroundings by lap position
+The F1 lap runs the oval clockwise, so the infield (pits, Pagoda, Gasoline Alley) is on the
+driver's RIGHT and the outer wall and stands are on the LEFT.
+
 | s | Side | Distance | Box description |
 |------|------|----------|-----------------|
-| 0.86–0.22 | R | near | **THE GRANDSTAND WALL**: unbroken two- and three-tier seating running the oval portion, banded blue/white/red. SF stretch owned by `indy-main-stands` |
-| ≈0.00 | R | near | **`indy-main-stands`**: continuous Paddock / Tower Terrace face opposite the Pagoda (required modelGroup) |
-| 0.90–0.20 | L | near | Inner infield stands facing back across the front straight |
-| 0.005 | L | near | **THE PAGODA**: closed solid core under five diminishing glazed tiers with modest eaves + IMS red crown ring (`indy-pagoda`) |
+| 0.86–0.22 | L | near | **THE GRANDSTAND WALL**: unbroken two- and three-tier seating running the oval portion, banded blue/white/red. SF stretch owned by `indy-main-stands` |
+| ≈0.00 | L | near | **`indy-main-stands`**: continuous Paddock / Tower Terrace face opposite the Pagoda (required modelGroup) |
+| 0.90–0.20 | R | near | Inner infield stands facing back across the front straight |
+| 0.005 | R | near | **THE PAGODA**: closed solid core under five diminishing glazed tiers with modest eaves + IMS red crown ring (`indy-pagoda`) |
 | 0.00 | — | on road | **THE YARD OF BRICKS**: two staggered brick rows across the full track width at the start/finish line |
-| 0.030 | L | near | **Scoring pylon**: dark LED shaft with amber digit panels + amber crown (`indy-scoring-pylon`) |
-| 0.955 | L | near | **Pit stalls**: open-fronted boxes under one long flat roof with closed END walls (`indy-pit-stalls`) |
-| 0.805 | L | far | **IMS Museum** campus (`indy-museum`) + asphalt parking lots; Brickyard Crossing golf fairways/ponds on the back-stretch infield |
-| 0.92–0.98 | L | far | Gasoline Alley garage sheds + paddock motorhomes |
+| 0.030 | R | near | **Scoring pylon**: dark LED shaft with amber digit panels + amber crown (`indy-scoring-pylon`) |
+| 0.955 | R | near | **Pit stalls**: open-fronted boxes under one long flat roof with closed END walls (`indy-pit-stalls`) |
+| 0.805 | R | far | **IMS Museum** campus (`indy-museum`) + asphalt parking lots |
+| 0.47–0.63 | L | far | Brickyard Crossing golf fairways/ponds on the back-stretch infield |
+| 0.92–0.98 | R | far | Gasoline Alley garage sheds + paddock motorhomes |
 | 0.81–0.91 | — | — | **F1 Turn 13** uses oval Turn 1 in reverse. The model peaks at 9.2° around 0.86 and tapers into the short chute and front straight. |
-| 0.86–0.22 | R | near | Continuous white concrete **retaining wall** along the whole oval section — a solid barrier, not armco |
-| 0.84–0.99 | R | far | Tall lattice **light towers** ringing the oval, tallest things for miles |
+| 0.86–0.22 | L | near | Continuous white concrete **retaining wall** along the whole oval section — a solid barrier, not armco |
+| 0.84–0.99 | L | far | Tall lattice **light towers** ringing the oval, tallest things for miles |
 | 0.24–0.70 | both | — | The infield: half-width drops to 6.4 m, world changes completely — low, open, grassy |
 | 0.300 | L | near | Infield gravel apron, red tyre wall and scaffold stand outside the right-hander |
 | 0.500 | L | near | Infield gravel + blue tyre wall; scaffold stand on R |

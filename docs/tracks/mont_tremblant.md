@@ -22,7 +22,14 @@ Lap runs CLOCKWISE, so `+1` (right of the centreline) is the infield: pits,
 paddock, Bridge abutment, the inside of the Carousel. `-1` is the outfield, and
 the outfield is almost always forest at arm's length.
 
-| s | Side | Distance | Box description |
+**Frame:** `s` is this brief's own numbering, not a racing-lap fraction, and no
+single shift converts it. The turn numbers in the rows belong to it too. Only the
+rows at 0.005 and 0.020 are measured from the start line. The header of
+`js/circuits/scenery/mont_tremblant.js` maps the other rows to the built corners.
+Racing-lap positions of the named places: Turn 1 0.059, The Hump 0.607,
+Namerow 0.898, Paddock Bend 0.941.
+
+| Brief s | Side | Distance | Box description |
 |---|---|---|---|
 | 0.005 | +1 | 14 | Infield pit straight: one long low `building` for the garages and timing, two `motorhome`s parked behind the apron, control tower (`tremblant-control-tower`) facing toward Namerow, a single `cameraTower` near the pit exit. Club-scale — a modest paddock, not a modern F1 complex. |
 | 0.020 | -1 | 12 | Outside the start line: open-top `grandstandEx` (positive rake; replaced the hollow/reversed 110 m shell), `guardrail` hard in front of it, and forest closing again the moment the stand ends. |

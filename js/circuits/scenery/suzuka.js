@@ -598,12 +598,16 @@
       // ── Track furniture: catch fences, guardrails, tyre walls, marshal posts ─
       // T1-T2 outside (-1) is a deep gravel bed now (trackside block below):
       // the Esses fences start past T2 instead of standing 6 m off T1's apex.
-      fence(0.155, 0.24,  1, 6, 4, [0.70, 0.72, 0.76]);   // Esses outer
-      fence(0.155, 0.24, -1, 6, 4, [0.70, 0.72, 0.76]);   // Esses inner
-      fence(0.80, 0.90,  1, 7.5, 4, [0.70, 0.72, 0.76]);  // 130R outer, behind the tyre wall
-      fence(0.845, 0.925, -1, 6, 4, [0.70, 0.72, 0.76]);
-      fence(0.92, 0.98,  1, 5, 4, [0.70, 0.72, 0.76]);   // Casio chicane
-      fence(0.92, 0.98, -1, 5, 4, [0.70, 0.72, 0.76]);
+      fence(0.155, 0.24,  1, 10.3, 4, [0.70, 0.72, 0.76]);   // Esses outer
+      fence(0.155, 0.24, -1, 10.3, 4, [0.70, 0.72, 0.76]);   // Esses inner
+      for (const [s0, s1, gap] of [[0.80, 0.8275, 10.3], [0.828, 0.8675, 7.5], [0.868, 0.90, 10.3]])
+        fence(s0, s1, 1, gap, 4, [0.70, 0.72, 0.76]);   // 130R outer: 7.5 behind the tyre wall
+      // Behind the driving limit on open run-off; behind the 130R tyres it keeps its line, clear of the crossover.
+      // It starts past the crossover (0.845-0.850): there the only ground behind the limit is the road below's run-off.
+      for (const [s0, s1, gap] of [[0.851, 0.861, 10.3], [0.8615, 0.919, 6], [0.9195, 0.925, 10.3]])
+        fence(s0, s1, -1, gap, 4, [0.70, 0.72, 0.76]);
+      fence(0.92, 0.98,  1, 10.3, 4, [0.70, 0.72, 0.76]);   // Casio chicane
+      fence(0.92, 0.98, -1, 10.3, 4, [0.70, 0.72, 0.76]);
       guardrail(0.24, 0.36, -1, 3, [0.84, 0.84, 0.88]);  // Degner inner
       guardrail(0.55, 0.635, 1, 3, [0.84, 0.84, 0.88]);  // 200R exit to Spoon entry; Spoon itself is gravel + tyres
       // Hairpin inner tyreWall dropped: SRTM rise under the stack buried the

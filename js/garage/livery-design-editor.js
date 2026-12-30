@@ -192,8 +192,11 @@ const GarageLiveryDesignEditor = (function () {
     const shareBtn = button("SHARE DESIGN CARD", () => {
       let code = "";
       const build = () => {
-        const team = Teams.LIST.find((t) => t && t.id === api.teamId), id = draft.id || "custom";
-        const enc = ShareCode.encode("livery", { team: api.teamId, id, livery: Object.assign({}, draft, { id }) });
+        const team = Teams.LIST.find((t) => t && t.id === api.teamId), liv = api.serialize("");
+        // An import replaces the row with the same id, so each design gets its own, stable across re-shares.
+        let h = 0x811c9dc5; for (const c of JSON.stringify(liv)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+        const id = liv.id = "card_" + (h >>> 0).toString(36);
+        const enc = ShareCode.encode("livery", { team: api.teamId, id, livery: liv });
         code = enc.ok ? enc.code : "";
         return ShareCardData.fromDesign(ShareCardData.designOf(team, draft, code), { link: enc.ok ? enc.url : null });
       };

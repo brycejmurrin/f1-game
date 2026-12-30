@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { torqueDrill, deriveTorqueTiers, PRESS_AT, REFS } from "../helpers/torque-drill-vm.mjs";
+import { bootDrill } from "../helpers/drill-boot.mjs";
 
 const refs = JSON.parse(readFileSync(REFS, "utf8")).torque;
 const at = (pressAt) => refs.runs.find(r => r.pressAt === pressAt);
@@ -146,4 +147,25 @@ test("sample() and score() are read-only on the car (#6559 §1e rule 1)", () => 
   assert.ok(r.metrics.length >= 2 && r.metrics.length <= 6);
   const failed = T.score(G, { clean: true, reason: "", seconds: 4 }, { ...acc, fail: "lifted before the taper" }, 6);
   assert.deepEqual([failed.clean, failed.value], [false, 0], "a failed run scores value 0 (#7713)");
+});
+
+// The drill is a Time Trial, and a Time Trial always runs the F1 set (game.js classOn), so its BOOST task holds for every pick.
+test("with an F2, F3 or GT car picked the drill still drives the F1 car, and BOOST earns the F1 gold (#15498)", async (t) => {
+  for (const cls of ["F2", "F3", "GT"]) {
+    const { g, G } = await bootDrill("torque", { cls, game: { carMeshes: false } });
+    t.after(() => g.close());
+    const host = G.drills(), rep = () => host.state().rep?.i;
+    assert.equal(G.setupCam.raceModel().id, cls, "the class is picked");
+    assert.equal(G.player.tyreBaseMods.drive, undefined, cls + ": the car on track is the F1 one");
+    let on = rep(), deployed = 0;
+    for (let k = 0, i = 0; k < 60 * 150 && host.state().attempt === 0; k++, i++) {
+      if (i === 30) g.apex.setBoost(true);
+      g.apex.act({ throttle: true, brake: false, steer: 0 }, 1 / 60, 1);
+      if (G.player.deploying) deployed++;
+      if (rep() !== on) { on = rep(); i = -1; }
+    }
+    const r = host.lastResult();
+    assert.ok(deployed > 0, cls + ": BOOST deploys");
+    assert.deepEqual([r.clean, r.medal, r.value], [true, "gold", +(refs.base - at(0.5).seconds).toFixed(2)], cls);
+  }
 });

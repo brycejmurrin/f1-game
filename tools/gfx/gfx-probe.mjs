@@ -572,7 +572,7 @@ async function runProbeAttempt(attemptNum) {
       // on llvmpipe, a phone under load) the overlay shows the FIRST frame it
       // ever read while the game moves on, and a single capture reports that
       // stale image as a live PASS — this tool did exactly that for a whole
-      // session (2026-09-03, docs/TESTING.md §Field notes). Move the camera,
+      // session (2026-09-03). Move the camera,
       // wait for a NEWER blit, capture again: byte-identical means stale.
       let stale = false;
       if (opts.noStaleCheck) {
@@ -608,7 +608,7 @@ async function runProbeAttempt(attemptNum) {
         if (frameStats) frameStats.stale = stale;
         if (stale) {
           throw new Error("soft-present is STALE: the visible frame did not change across a camera move " +
-            "(the readback wedged; canvas.png is not a live frame — see docs/TESTING.md §Field notes 2026-09-03)");
+            "(the readback wedged; canvas.png is not a live frame)");
         }
         log("stale-check", "ok — a newer frame blitted after the camera move (canvas-2.png)");
       }

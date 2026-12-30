@@ -27,7 +27,8 @@ The model retains the authored crest and trough positions. The 2019 event media 
 ## 4. Landmarks & surroundings by lap position
 | s | Side | Distance | Box description |
 |------|------|----------|-----------------|
-| 0.005 | R | near | Main grandstand, 150 m, covered |
+| 0.00 | R | near | Pit lane and garages (engine `TrackPit`, the default side) |
+| 0.005 | R | near | Main grandstand, 150 m, covered: authored on the pit side, so the pit complex supersedes it and it is **not built** |
 | 0.008 | R | mid | **Olympic Park railway station** — glass hall + canopy on the north edge by the grid |
 | 0.045 | L | near | Turn 1 gravel apron + red tyre wall |
 | 0.062 | R | mid | **Olympic rings** sculpture on a concrete plinth |
@@ -47,7 +48,7 @@ The model retains the authored crest and trough positions. The 2019 event media 
 | 0.815 | L | near | Turn 16–17 gravel + yellow tyre wall |
 | 0.875 | R | far | **Ice Cube Curling Center** — cubic white/blue glass hall before the paddock funnel |
 | 0.90 | — | — | Long final sequence, gently cambered (3.5°), back onto the straight |
-| 0.94–1.00 | L | near | Pit bays + race control; motorhomes / broadcast further out |
+| 0.94–1.00 | L | near | Glass paddock halls (`sochi-pit-bay-1` to `-4`) + race control; motorhomes / broadcast further out. They stand across the road from the engine's pit lane |
 | — | inland | far | **The Caucasus**: high mountain ridges closing the inland horizon |
 
 ## 5. Track features

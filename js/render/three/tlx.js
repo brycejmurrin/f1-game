@@ -219,10 +219,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
 
       THREE.ColorManagement.enabled = false;
 
-      // The vendored bundle carries local patches (TEN on r187: ids 1, 4, 5,
-      // 11, 12, 13, 14, 17, 18, 19 — vendor/three-0.187.0/MANIFEST.json is the
-      // list), applied by tools/gen/vendor-three.mjs from
-      // vendor/three-patches/patches.mjs; rationale in
+      // The vendored bundle carries local patches (ids in
+      // vendor/three-0.187.0/MANIFEST.json), applied by tools/gen/vendor-three.mjs
+      // from vendor/three-patches/patches.mjs; rationale in
       // vendor/three-0.187.0/PATCHES.md, shapes pinned by gfx-backend-canary.
       // A bump re-runs the tool; a needle that moved stops it.
 
@@ -3330,10 +3329,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // Has the probe ever asked for a single face? game.js gates it on
       // PerfGov.tier() < 1 (js/game.js "Live env probe"), so on every phone-tier
       // device envFaceBegin is NEVER called: envReady cannot latch, _envGaveUp
-      // cannot flip (that latch only trips inside the probe path), and envRT is
-      // allocated at init regardless. The mirror-release gate below reads
-      // `envReady || _envGaveUp || !envRT`, which is therefore permanently
-      // false on phones — measured gate "--T", drains 23, sweeps 0.
+      // cannot flip (that latch only trips inside the probe path). envRT is
+      // allocated only when the probe is on. The mirror-release gate below reads
+      // `_chunkRelOptIn || envReady || _envGaveUp`, so it is shut on phones —
+      // measured gate "--T", drains 23, sweeps 0.
       // A "the probe is not coming" term WAS added here (`_envNeverComing()`:
       // no face asked in 5 s of painting) and REVERTED 2026-09-02 — it let the
       // chunked release run on a configuration that lost a player's road. The
@@ -6477,19 +6476,16 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           // sweeps:0 on the first run meant the gate never opened. Record WHICH
           // term holds it shut instead of guessing between the three.
           const _now = typeof performance !== "undefined" ? performance.now() : Date.now();
-          // THE STATIC SWEEP IS OFF FOR EVERY PLAYER, behind THREE independent
-          // gates — read all three before concluding anything about production:
+          // THE STATIC SWEEP IS OFF FOR EVERY PLAYER, behind TWO gates:
           //   1. this call site is opt-in (apex26.tlxMirrorSweep=1), since a
           //      player's handset lost its road;
-          //   2. sweepGeoMirrors() declines outright on mobile (94b9a2da);
-          //   3. the env gate above, which on a phone can never open anyway
-          //      (game.js tier-gates the probe at PerfGov.tier() < 1).
-          // Measured 2026-09-02 with gfx-probe at tier 4, mobile AND desktop:
-          // sweeps 0, geos 0, freedMB 0, gate "--T-" in both arms. So the
-          // 31.6 MB desktop win in PERF-FINDINGS 2r is NOT being taken — any
-          // comment or commit message claiming it is live is describing gate 2
-          // alone. Turning it back on means deleting gate 1 deliberately, with
-          // the bounds fix in place, and re-measuring; it is not a cleanup.
+          //   2. sweepGeoMirrors() declines outright on mobile (94b9a2da).
+          // The call below has NO env-probe term. Measured 2026-09-02 with
+          // gfx-probe at tier 4, mobile AND desktop: sweeps 0, geos 0, freedMB 0,
+          // so the 31.6 MB desktop win in PERF-FINDINGS 2r is NOT being taken.
+          // Turning it on means deleting gate 1 AND adding
+          // `envReady || _envGaveUp` to the call, with the bounds fix in place,
+          // and re-measuring; it is not a cleanup.
           const _sweepOptIn = _mirrorSweepOptIn;   // read once at create: an A/B knob set before load
           pruneGeoRegistry(_now);
           _mirrorStat.drains++;

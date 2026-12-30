@@ -17,7 +17,8 @@ Bright, clear alpine daylight, vivid summer-green hills against forested dark-gr
 
 ## 3. Elevation
 Real Styrian bowl from the SRTM bake in `js/track/circuit-elevations.js`
-(~53 m peak-to-trough, grade capped at 5.5%). Continuous climb and descent —
+(~64 m peak-to-trough: the line is the low point and the crest is at s≈0.322,
+just past T3; steepest grade about 11%). Continuous climb and descent —
 not three cosine bumps with flat shelves between them.
 - Launch uphill into Turn 1 (Niki Lauda); crest near Remus / Turn 3.
 - Long descent through Schlossgold and the downhill sweepers.
@@ -26,8 +27,8 @@ not three cosine bumps with flat shelves between them.
 ## 4. Landmarks & surroundings by lap position
 | s | Side | Distance | Box description |
 |------|------|----------|-----------------|
-| 0.00 | L | near | The Wing (pit building): long low white slab box, thin floating roof-blade box on slim pillars |
-| 0.00 | R | mid | Start-Ziel grandstand: tall tiered slab box, red Red Bull-tint banner strip on top |
+| 0.00 | R | near | The Wing (pit building): long low white slab box, thin floating roof-blade box on slim pillars |
+| 0.00 | L | mid | Start-Ziel grandstand: tall tiered slab box, red Red Bull-tint banner strip on top |
 | 0.05 | R | near | Pit-straight scoreboard / light gantry: tall thin pole-box with wide flat screen-box across the track |
 | 0.096 | R | mid | **Steiermark / Niki Lauda Kurve stand** (`redbull-lauda-kurve-stand`): uncovered multi-tier just past T1 apex (outside), navy/red fascia, no roof |
 | 0.10 | L | far | Charging-bull statue (`redbull-bull-plaza`): dark bull under white arch on green hillside (Yellow zone / near Mitte) |

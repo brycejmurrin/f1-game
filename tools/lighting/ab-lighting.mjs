@@ -23,7 +23,7 @@
 
 import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { launchChromium, sleep, startStaticServer } from "../lib/harness.mjs";
+import { launchChromium, startStaticServer } from "../lib/harness.mjs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
@@ -55,7 +55,9 @@ const SCENES = {
 };
 
 // ── The knob catalog ─────────────────────────────────────────────────────────
-// find: EXACT unique source string (verified 1x by tests/specs/lighting-ab.spec.js).
+// find: EXACT unique source string (verified 1x by tests/unit/lighting-ab-catalog.test.mjs).
+//       A knob a shipped preset sets in its scene is swapped in js/lighting/presets.js: a
+//       TUNE_DEFS default a preset overrides never reaches the picture (same test refuses it).
 // b:    the alternate to A/B against.
 // watch: { region, metric } — the region+metric a human should READ in the
 //        JSON/composite to judge this knob (documented in LIGHTING-KNOBS.md).
@@ -71,10 +73,11 @@ const SCENES = {
 // with an inherently tiny footprint.)
 const KNOBS = [
   // ── Lamp geometry / energy (game.js buildTrackLights) ──
-  { id: "lamp.poolEnergy", file: "js/lighting/knobs.js", scene: "qatarNight",
-    find: "def: 0.55, rebuild: true", b: "def: 0.30, rebuild: true",
+  // "*|night|dry" stamps poolEnergy, bounceK and glowAmp over their TUNE_DEFS defaults: swap the preset, not the default (#15400).
+  { id: "lamp.poolEnergy", file: "js/lighting/presets.js", scene: "qatarNight",
+    find: "\"poolEnergy\": 0.6,\n    \"cityGlowMul\": 0.55", b: "\"poolEnergy\": 0.3,\n    \"cityGlowMul\": 0.55",
     expect: { region: "road", metric: "mean", dir: "-", minRel: 0.05 },
-    note: "master lamp-pool energy scale — now the TUNE_DEFS poolEnergy default (LIGHTING TUNER slider)" },
+    note: "master lamp-pool energy scale — the shipped *|night|dry poolEnergy (LIGHTING TUNER slider)" },
   { id: "lamp.aimPoint", file: "js/lighting/track-lights.js", scene: "qatarNight",
     find: "const nlOff = hw * 0.5 * side;", b: "const nlOff = hw * 0.0 * side;",
     expect: { region: "road", metric: "mean", dir: "~", minRel: 0.30 },
@@ -131,8 +134,8 @@ const KNOBS = [
     expect: { region: "fogwall", metric: "mean", dir: "-", minRel: 0.01 },
     note: "lamp-volumetric beam ceiling (TUNE_DEFS lampVolCap; the mist-swelled driver hits this cap in bahFog)" },
   // ── Ambient ──
-  { id: "amb.bounceK", file: "js/lighting/knobs.js", scene: "bahNight",
-    find: "def: 0.04, u: \"uBounceK\"", b: "def: 0.0, u: \"uBounceK\"",
+  { id: "amb.bounceK", file: "js/lighting/presets.js", scene: "bahNight",
+    find: "\"lampRadiusMul\": 0.8,\n    \"bounceK\": 0.06", b: "\"lampRadiusMul\": 0.8,\n    \"bounceK\": 0.0",
     expect: { region: "wallL", metric: "mean", dir: "-", minRel: 0.02 },
     note: "per-lamp bounce fill on walls/kerbs (0 = the old dead-wall look)" },
   { id: "amb.nightCap", file: "js/game.js", scene: "vegasNight",
@@ -192,8 +195,8 @@ const KNOBS = [
     minVisible: 0.2, expect: { region: "near", metric: "mean", dir: "-", minRel: 0.0 },
     note: "repair-patch albedo shift; stronger patches darken the near road" },
   // ── Night energy budget (pre-existing, now measurable) ──
-  { id: "night.glowAmp", file: "js/lighting/knobs.js", scene: "vegasNight",
-    find: "def: 2.3,  u: \"uGlowAmp\"", b: "def: 3.4,  u: \"uGlowAmp\"",
+  { id: "night.glowAmp", file: "js/lighting/presets.js", scene: "vegasNight",
+    find: "\"glowAmp\": 1.85", b: "\"glowAmp\": 3.4",
     expect: { region: "frame", metric: "bloomPct", dir: "+", minRel: 0.0 },
     note: "emissive HDR push (windows/lenses/neon) — B is the old too-bright budget" },
   // The ramp lives in Atmosphere.floodEmit() since the session resolve sets it too.
@@ -249,6 +252,7 @@ export async function startServer(overrides) {
   return { srv, port: srv.port };
 }
 
+const PRESENT_MS = 120000;
 async function renderScene(browser, port, scene, outPath) {
   const page = await browser.newPage({ viewport: { width: 720, height: 405 } });
   const errs = [];
@@ -260,9 +264,16 @@ async function renderScene(browser, port, scene, outPath) {
   await page.evaluate((t) => window.__apex.setTimeOfDay(t), scene.tod);
   await page.evaluate((w) => window.__apex.weather(w), scene.wx);
   await page.evaluate((f) => window.__apex.park(f), scene.frac);
-  await sleep(2600);
-  await page.evaluate((f) => window.__apex.eyeAt(f, 0.2, 1.35), scene.frac);
-  await sleep(1300);
+  // Nothing is drawn while the race warms, and headless software GL shows the canvas only on a present: a fixed sleep
+  // shot a black canvas under the HUD, and every knob read as dead (#15400).
+  await page.waitForFunction(() => !window.__apex.info().warming, null, { polling: 100, timeout: PRESENT_MS });
+  await page.evaluate((f) => {
+    window.__apex.hud(false);
+    window.__apex.renderClock(100, true);   // clouds and drift stand still between A and B
+    window.__apex.lightTune({ lampWarmup: 0 });   // strike at full: the ramp runs on the wall clock, which a fast box could catch part-way
+    window.__apex.eyeAt(f, 0.2, 1.35);
+  }, scene.frac);
+  for (let i = 0; i < 3; i++) await page.evaluate((ms) => window.__apex.awaitPresent(ms), PRESENT_MS);
   await page.screenshot({ path: outPath, type: "jpeg", quality: 62 });
   await page.close();
   return errs;
