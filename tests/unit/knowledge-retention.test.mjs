@@ -25,6 +25,7 @@ import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a gi
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -33,7 +34,7 @@ import { initRepo } from "../helpers/git-fixture-env.mjs";
 import { changedWithUntracked, resolveDeployBase } from "../../tools/lib/changed-files.mjs";
 import { DECISION_ID, LAST_NUMBERED } from "../../tools/ci/lib/conflict-hunks.mjs";
 import {
-  ROOT, DAYS, GC_DAYS, AGE_ADVISORY_ENV, ageGate, SIZE_CAP, SIZE_ALLOW, UNCITED_ALLOW, INDEX, REFUSED_PREFIX, KIND_REQUIRED_FROM,
+  ROOT, DAYS, GC_DAYS, AGE_ADVISORY_ENV, ageGate, mergeAwareBase, SIZE_CAP, SIZE_ALLOW, UNCITED_ALLOW, INDEX, REFUSED_PREFIX, KIND_REQUIRED_FROM,
   scan, header, parseGcArgs, REMEASURE_WARN_DAYS, commitDay, remeasureAsOf, renderIndexBlock, indexHasGeneratedBlock, demoteArchiveLinks, liveDocNoArchive, tracked,
   citerCorpus, mdCiteTokens, noteCited,
 } from "../../tools/docs/knowledge-gc.mjs";
@@ -42,7 +43,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const files = tracked();
 const name = (n) => `${n.file} (${n.date}, ${n.age} d)`;
 const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
-const base = (() => { try { return resolveDeployBase(DEPLOY_BRANCH); } catch { return null; } })();
+const base = (() => { try { return mergeAwareBase(resolveDeployBase(DEPLOY_BRANCH)); } catch { return null; } })();
 const changed = (() => { try { return base ? changedWithUntracked(base.sha) : null; } catch { return null; } })();
 const asOf = remeasureAsOf({ baseSha: base?.sha });
 const r = scan({ files, remeasureAsOf: asOf.asOf });
@@ -342,6 +343,56 @@ test("ageGate(): advisory on the tip, strict on a diff that touches docs/notes/ 
   assert.equal(ageGate({ changed: [] }).strict, false, "the deploy tip itself (empty diff)");
   assert.equal(ageGate({ changed: ["js/core/log.js", "docs/PHYSICS.md", UNCITED_ALLOW] }).strict, false, "a diff outside docs/notes/");
   assert.equal(ageGate().strict, true, "no arguments: strict");
+});
+
+test("mergeAwareBase(): while the deploy tip is being merged in, only the branch's own notes make the gate strict (#15872)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "notes-merge-base-"));
+  try {
+    const git = initRepo(dir, { branch: "deploy" });
+    const put = (file) => { fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), `${file}\n`); };
+    const commit = (file) => { put(file); git("add", "-A"); git("commit", "-q", "-m", file); };
+    const verdict = () => {
+      const plain = resolveDeployBase("deploy", { cwd: dir });
+      const base = mergeAwareBase(plain, { cwd: dir });
+      return { plain, base, gate: ageGate({ changed: changedWithUntracked(base.sha, { cwd: dir }) }) };
+    };
+    const note = (side) => `docs/notes/${side}-2026-12-01.md`;
+    commit("seed.txt");
+    git("checkout", "-q", "-b", "code");
+    commit("code.txt");
+    git("checkout", "-q", "-b", "noted", "deploy");
+    commit(note("OURS"));
+    git("checkout", "-q", "-b", "other", "deploy");
+    commit(note("OTHER"));
+    git("checkout", "-q", "deploy");
+    commit(note("TIP"));
+    const tip = git("rev-parse", "HEAD");
+
+    git("checkout", "-q", "code");
+    let v = verdict();
+    assert.deepEqual(v.base, v.plain, "no merge in progress: the plain base");
+    git("merge", "-q", "--no-commit", "--no-ff", "deploy");
+    v = verdict();
+    assert.equal(ageGate({ changed: changedWithUntracked(v.plain.sha, { cwd: dir }) }).strict, true, "the plain base blames the tip's note on the branch");
+    assert.equal(v.base.sha, tip);
+    assert.equal(v.gate.strict, false, v.gate.reason);
+    git("merge", "--abort");
+
+    git("checkout", "-q", "noted");
+    git("merge", "-q", "--no-commit", "--no-ff", "deploy");
+    v = verdict();
+    assert.equal(v.gate.strict, true, "the branch adds a note of its own");
+    assert.match(v.gate.reason, /OURS/);
+    assert.doesNotMatch(v.gate.reason, /TIP/);
+    git("merge", "--abort");
+
+    git("checkout", "-q", "code");
+    git("merge", "-q", "--no-commit", "--no-ff", "other");
+    v = verdict();
+    assert.deepEqual(v.base, v.plain, "merging a branch the deploy ref does not contain: the plain base");
+    assert.equal(v.gate.strict, true, "that branch's note is this diff's");
+    assert.equal(mergeAwareBase(null), null, "no deploy base stays unreadable");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("ci.yml sets APEX_NOTES_AGE_ADVISORY on all four tooling shards, on the deploy branch off pull requests only; nothing bakes it in", () => {
