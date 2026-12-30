@@ -11213,7 +11213,9 @@ window.LightPresets = {
     }
     const fog = row.fogTint ?? shared?.fogTint ?? 0;
     row.fogTint = round(fog + mix * (warmth * 0.36 + haze * 0.18));
-    if (weather === "fog") {
+    // Spa has separate sight distances for fog at sunrise and sunset.
+    const spaTwilight = track === "spa" && (time === "dawn" || time === "dusk");
+    if (weather === "fog" && !spaTwilight) {
       const density = row.fogDensityMul ?? shared?.fogDensityMul ?? 1;
       row.fogDensityMul = round(density * (1 + haze * 0.08));
     }
