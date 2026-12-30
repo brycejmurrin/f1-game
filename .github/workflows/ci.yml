@@ -395,8 +395,11 @@ jobs:
     name: Structural guards (tooling A)
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
-    # RUNNER: literal, like node-suites. Ubicloud was removed on Bryce's word (2026-12-29, docs/TESTING.md §CI runners).
-    runs-on: ubuntu-latest
+    # RUNNER (2026-12-30, Bryce "Let's try ubicloud directly"): Ubicloud retried after the 2026-12-29 removal, because
+    # GitHub's 40-slot pool tripled green CI wall time (retro #15683 Q1). Literal label, no repo variable; only this
+    # repo's own pull_request, never a train head (train/*, train-next/*), the nightly, a pages.yml call or a fork.
+    # node-suites and guards-b/c/d carry the same expression. Rollback: revert this commit (docs/TESTING.md §CI runners).
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && 'ubicloud-standard-4' || 'ubuntu-latest' }}
     # 12 cancelled this job at load 6+ with every file passing (2026-10-21); the shards are balanced since #3389.
     # A draft runs two shards and tooling B's tail here (DRAFT PAIRS below), so it gets two shards' worth.
     timeout-minutes: ${{ (inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && 30 || 18 }}
@@ -643,7 +646,7 @@ jobs:
     # guard runners, not four. Every other event runs it.
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' && !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && 'ubicloud-standard-4' || 'ubuntu-latest' }}
     timeout-minutes: 18   # same budget as tooling A
     permissions:
       contents: read
@@ -814,7 +817,7 @@ jobs:
     name: Structural guards (tooling C)
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && 'ubicloud-standard-4' || 'ubuntu-latest' }}
     # Same budget as tooling A, two shards' worth on a draft (DRAFT PAIRS, guards-a).
     timeout-minutes: ${{ (inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && 30 || 18 }}
     permissions:
@@ -978,7 +981,7 @@ jobs:
     # guard runners, not four. Every other event runs it.
     needs: [ci-freeze]
     if: ${{ needs.ci-freeze.outputs.verdict == 'run' && !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && 'ubicloud-standard-4' || 'ubuntu-latest' }}
     timeout-minutes: 18   # same budget as tooling A
     permissions:
       contents: read
@@ -1185,7 +1188,7 @@ jobs:
     name: Pure-node unit suites (${{ matrix.slice }})
     # node-slices, not select (#9559): the rows start as soon as their own plan exists, beside select.
     needs: [node-slices]
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && 'ubicloud-standard-4' || 'ubuntu-latest' }}
     # NEVER skipped for any_node=false (2026-09-30, PR #522): a job skipped at
     # the job level never expands its matrix, so the one check it reports is
     # "Pure-node unit suites (${{ matrix.slice }})" and the six REQUIRED names
