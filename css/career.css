@@ -1165,9 +1165,11 @@ body[data-density="compact"][data-shape="wide"] #results .sheet[data-density="co
 /* Cycle 6: Light-theme contrast, compact footer auto-columns, dual scrollbars, swapped scroll clearance, tap floor */
 .co-offer.staying .co-offer-tag { background: var(--surf-3); color: var(--dim); }
 :root[data-ui-theme="light"] .res-row.q-real .res-name { color: #146c43; }
+:root[data-ui-theme="light"] #quali .res-row.you { color: var(--text); }
 :root[data-ui-theme="light"] .cr-slot.empty .cr-slot-meta { color: var(--red-ink); }
 @media (prefers-color-scheme: light) {
   :root[data-ui-theme="system"] .res-row.q-real .res-name { color: #146c43; }
+  :root[data-ui-theme="system"] #quali .res-row.you { color: var(--text); }
   :root[data-ui-theme="system"] .cr-slot.empty .cr-slot-meta { color: var(--red-ink); }
 }
 .res-settle-row.total,

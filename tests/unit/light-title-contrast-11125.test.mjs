@@ -19,6 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cssRules } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import * as css from "./css-contrast.mjs";
 
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const tokenRules = cssRules(read("css/tokens.css"));
@@ -219,3 +220,59 @@ test("light theme: the iOS install banner's text clears 4.5:1 against its (opaqu
     assert.ok(r >= 4.5, `${sel}: --text on ${bg} is ${r.toFixed(2)}:1`);
   }
 });
+
+/* Light-theme text on the other screens that shipped under 4.5:1 (#15771 and siblings). Each test reads
+   the real pair from css/ through css-contrast.mjs, in LIGHT and in SYSTEM on a light OS, for every named
+   accent plus a grid of CUSTOM/TEAM colours, and checks that the dark theme kept its value. */
+{
+  const { over, paint, ratio, stops } = css;
+  const sheet = (name) => cssRules(read(name));
+  const conds = (r) => r.context.filter((c) => !c.startsWith("@layer")).join("|");
+  /** Declarations of every rule with exactly this selector (and at-rule), later wins. */
+  const decls = (rules, selector, cond = "") =>
+    new Map(rules.filter((r) => r.selector === selector && conds(r) === cond).flatMap((r) => [...r.decls]));
+
+  const TOKENS = sheet("css/tokens.css");
+  const DARK = decls(TOKENS, ":root");
+  const OS_LIGHT = "@media (prefers-color-scheme: light)";
+  const LIGHT = ':root[data-ui-theme="light"]';
+  const SYSTEM = ':root[data-ui-theme="system"]';
+  const ACCENTS = { brand: "#e10600", ember: "#ff4d1a", amber: "#ffb000", cyan: "#00a3e0", violet: "#7a5cff", lime: "#b7e11b" };
+  /** CUSTOM and TEAM can be any colour: every channel at 0, 51 … 255. */
+  const STEPS = [0, 51, 102, 153, 204, 255];
+  const ANY = STEPS.flatMap((r) => STEPS.flatMap((g) => STEPS.map((b) => `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`)));
+
+  /** [theme name, declarations of `selector` under that theme, the theme's token lookup]. */
+  const lightThemes = (rules, selector) => [[LIGHT, ""], [SYSTEM, OS_LIGHT]].map(([root, cond]) => {
+    const own = decls(rules, `${root}${selector}`, cond);
+    assert.ok(own.size, `missing ${root}${selector}`);
+    return { name: root, own, tokens: new Map([...DARK, ...decls(TOKENS, root, cond)]) };
+  });
+  const getter = (...maps) => (name) => {
+    for (const m of maps) if (m.has(name)) return m.get(name);
+    assert.fail(`undeclared ${name}`);
+  };
+  const AA = 4.5;
+  /** Collects "label ratio" rows under AA. */
+  const collect = () => {
+    const bad = [];
+    return { bad, see: (label, ink, ground) => { const r = ratio(ink, ground); if (r < AA) bad.push(`${label} ${r.toFixed(2)}:1`); } };
+  };
+  /** The sheet's own ground: --panel over --bg. */
+  const panel = (get) => over(paint("var(--panel)", get), paint("var(--bg)", get).c);
+
+  test("qualifying YOU row reads on its light row, reduced transparency included (#15771)", () => {
+    const career = sheet("css/career.css"), overlays = sheet("css/overlays.css");
+    const { bad, see } = collect();
+    for (const { name, own, tokens } of lightThemes(career, " #quali .res-row.you")) {
+      const get = getter(tokens);
+      for (const cond of ["", "@media (prefers-reduced-transparency: reduce)"]) {
+        const ground = paint(decls(overlays, ".res-row.you", cond).get("background"), get);
+        assert.equal(ground.a, 1, "the sticky row stays opaque");
+        see(`${name} ${cond}`, paint(own.get("color"), get).c, ground.c);
+      }
+    }
+    assert.deepEqual(bad, []);
+    assert.equal(decls(overlays, ".res-row.you").get("color"), "var(--you)", "the other themes keep the lime ink");
+  });
+}
