@@ -133,7 +133,7 @@ for (const warm of [false, true]) test(`coalesced teardown retires object and ow
   const events = [], geometry = { dispose() { events.push('geometry'); } };
   const mesh = { geometry, material: {}, parent: { remove() { events.push('remove'); } }, dispatchEvent(e) { events.push(e.type); } };
   const source = {}, runs = new Map([[source, [{ imesh: mesh }]]]);
-  const c = ctx({ _warmPending: warm, _ownershipFreeDepth: 0, _dropQueue: [], _batchDropQueue: [], _coRuns: runs, _instRegistry: [mesh] }, fn(tlx, 'dropWrapper') + fn(tlx, 'flushDropped') + fn(tlx, '_coDrop'));
+  const c = ctx({ _warmPending: warm, _ownershipFreeDepth: 0, _dropQueue: [], _batchDropQueue: [], _coAlt: new WeakMap(), _coRuns: runs, _instRegistry: [mesh] }, fn(tlx, 'dropWrapper') + fn(tlx, 'flushDropped') + fn(tlx, '_coDrop'));
   c._coDrop(source); c._coDrop(source);
   assert.equal(runs.size, 0); assert.equal(c._instRegistry.length, 0);
   assert.equal(events.filter(e => e === 'dispose').length, warm ? 0 : 1);
@@ -184,7 +184,7 @@ test('releaseGeometry holds the coalesced run too (the instanced lit program\'s 
   const run = (id) => ({ imesh: { id, geometry: { dispose() { events.push(id + ':view'); } }, material: {}, parent: null, dispatchEvent() { events.push(id); } } });
   const later = {}, now = {};
   const c = ctx({ _warmPending: false, _ownershipFreeDepth: 0, _dropQueue: [], _batchDropQueue: [], _dropLater: [], DROP_LATER_MAX: 64, _sceneRenders: 0, _dropStat: { held: 0, overflow: 0 },
-    _coRuns: new Map([[later, [run('a')]], [now, [run('b')]]]), _instRegistry: [] },
+    _coAlt: new WeakMap(), _coRuns: new Map([[later, [run('a')]], [now, [run('b')]]]), _instRegistry: [] },
     fn(tlx, 'flushDropLater') + fn(tlx, 'dropWrapper') + fn(tlx, '_coDrop'));
   c._coDrop(later, true); c._coDrop(now);
   assert.deepEqual(events, ['b', 'b:view'], 'held run waits; the direct drop is immediate');

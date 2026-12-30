@@ -293,7 +293,7 @@ test("A-H1: tlx.js wiring — every plain-Mesh family on _instUsage, every Insta
   assert.match(fnSource(TLX, "function _instColorAttr(imesh, cap) {"), /next\.setUsage\(_instUsage\);/);
   assert.match(fnSource(TLX, "function createInstancedBatch(data, matrices, colors, opts) {"), /imesh\.instanceMatrix\.setUsage\(_instUsage\);/);
   assert.match(SRC.mir, /im\.instanceMatrix\.setUsage\(_instUsage\);/);
-  assert.match(fnSource(TLX, "function _coRun(geo, neg) {"), /ib\.setUsage\(_instUsage\);/);
+  assert.match(fnSource(TLX, "function _coRun(geo, neg, alt) {"), /ib\.setUsage\(_instUsage\);/);
   assert.match(fnSource(TLX, "function ensureStream(slot, verts) {"), /ib\.setUsage\(_instUsage\);/);
   assert.match(fnSource(TLX, "function wrapStream(slot, arr) {"), /ib\.setUsage\(_instUsage\);/);
   // The InstancedMesh runs (A6 blob, F3 decal) keep Dynamic; the caster has none (A-H4).
