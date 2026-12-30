@@ -2,7 +2,7 @@
 
 Three sections: the light-record / shader / time-of-day **reference**, the
 hand-tuned **knobs** and how to A/B them, and the per-track **presets**. The
-191 tuner sliders are generated separately into
+tuner sliders are generated separately into
 [`LIGHTING-TUNER-SLIDERS.md`](LIGHTING-TUNER-SLIDERS.md).
 
 GLX uploads light uniforms in `js/render/glx/glx.js`. Edit the lit shaders in

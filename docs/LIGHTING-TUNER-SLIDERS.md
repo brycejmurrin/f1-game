@@ -23,7 +23,7 @@ knocked four knobs' own defaults off their grids; the guard caught it.
 ## Every slider is wired — the full audit
 
 An exhaustive scan of every `<obj>.<id>` read across the WHOLE `js/` tree (not a
-sampled file list) gives every knob in `TUNE_DEFS` a consumer on the shipping (GLX) path —
+sampled file list) gives every knob in `TUNE_DEFS` a consumer on the GLX path (the default renderer is TLX) —
 **zero unwired**. The classification, and the invalidation each class needs to
 be live from a slider drag (not just at track load):
 
@@ -146,7 +146,7 @@ matters more than the track.
 **`lampReach` — needs a lamp-saturated view with far lamps that currently lose.**
 For a lamp ahead, `d /= 1 + (reach-1)·cos²θ`; at reach 4 a dead-ahead lamp's
 SQUARED rank distance is quartered, so it ranks as if **half as far**. That only
-changes the selection when (a) lamps in range exceed `lampCull` (28), and (b)
+changes the selection when (a) lamps in range exceed `lampCull` (default 40), and (b)
 lamps exist in the newly-reachable band. Farthest selected lamp ahead, reach 1→4:
 
 | Singapore frac | 0.15 | 0.35 | **0.55** | 0.75 |
@@ -280,10 +280,11 @@ and interleave A/B/A/B for drift rather than sampling long.
 
 **PER-CHUNK ROAD (`roadChunkLamps`) is where the original complaint actually
 lived.** PER-CHUNK LAMPS lit the scenery but barely moved the road, and the
-reason is structural: only `props`/`glass` go through `drawChunked`; the road is
+reason was structural: only `props`/`glass` went through `drawChunked`; the road was
 a single `gfx.draw()` mesh, so it can only ever carry the ONE global set of `MAX_LIGHTS` —
 culled nearest the CAMERA, which covers the tarmac around the car and starves
-the road AHEAD. Drawing the ribbon chunked (99 cells at Singapore) routes it
+the road AHEAD. GLX and WGX now draw the road chunked while the governor tier is under 3
+(`js/game.js`). Drawing the ribbon chunked (99 cells at Singapore) routes it
 through the same path. Measured, same frozen chase vantage, `roadChunkLamps`
 0 → 1, and the band profile is the exact inverse of the props-only result:
 
@@ -326,7 +327,7 @@ Two traps cost a full debugging round each, both worth avoiding:
   length-out and the difference is always 0. The first fix computed exactly
   that, compiled, passed 442/442 and shipped as a pure no-op. The count is now
   recorded inside that function, where `nT` is actually known.
-- **`drawChunked` runs only ~2x per frame** (props + glass) while
+- **`drawChunked` runs only a few times per frame** (props, glass, the road) while
   `uploadLightSet` fires ~79 times inside them. A probe armed one rAF before
   sampling can catch uploads from a frame whose `begin()` had not yet seen the
   current state, reporting `nTail: 0` while the frame-level value is 5. Assert
@@ -369,7 +370,7 @@ handful of pixels?
 
 `tools/lighting/slider-effect.mjs --live` now carries a **per-id recipe** for every
 `TUNE_DEFS` knob (`tools/lighting/slider-effect-live.mjs`). `--live --all --dry-run`
-prints the 183 plans grouped by `track|tod|wx|camera` so a real sweep parks
+prints the plans grouped by `track|tod|wx|camera` so a real sweep parks
 once per condition, not once per slider. `--shots N` sets how many frames
 (default 2); without `--from`/`--to`, N>2 linspaces the slider's min→max.
 `--levels 0,0.26,0.55` sets the values explicitly. A 2-shot still writes
@@ -442,7 +443,9 @@ cloud sits, confirming it LIVE — the last of the 178 that sweep covered.
 ## Reading the table
 
 Resolution order, lowest→highest: `def` below → `LightPresets["*"]` → shipped
-`"track|tod|weather"` → localStorage `"*"` → localStorage `"track|tod|weather"`.
+`"*|<tod>|<weather>"` → shipped `"track|tod|weather"` → shipped `"*|<tod>"` →
+the knob's `shippedMax` cap → localStorage `"*"` → localStorage
+`"track|tod|weather"` (`js/lighting/profiles.js`; details in [LIGHTING.md](LIGHTING.md)).
 A live slider edit writes the LAST of those — which is why an edit survives a
 reload, and why RESET is per-condition rather than global.
 

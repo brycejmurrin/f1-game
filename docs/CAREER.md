@@ -500,7 +500,7 @@ closed MY TEAM sponsor windows. Older saves climb CAREER_V 4 with `talks: null`.
 ## Objectives and reputation
 
 **Three** objectives per round, drawn with `Career.rnd(year, "obj", round)` from a
-table of kinds (`OBJ_KINDS`); the player takes one. Meeting it pays **`OBJ_BONUS`
+table of kinds (`KINDS` (`career-objectives.js`)); the player takes one. Meeting it pays **`OBJ_BONUS`
 (150 cr) and `OBJ_REP` (+2 rep)**, plus any planning stake escrowed on the
 round and, beside it, a refund of what escrow actually took (`planning().refund`,
 `js/career/career-planning.js`): the stake is returned, so the net win is the stake.
@@ -526,7 +526,7 @@ additional; it cycles in time trial and qualifying, which price nothing) — so
 
 One dealt objective makes a round something that happens to you; three makes it a
 decision — the safe `points` brief in a bad car, the `finish` brief when the car is
-quick. `objectiveChoices(round)` walks forward through `OBJ_KINDS` from the kind the
+quick. `objectiveChoices(round)` walks forward through `KINDS` from the kind the
 single draw used to return, so the three are distinct and **index 0 is exactly the
 old brief**: a save with no pick — every save written before this existed — keeps the
 brief it already had.
@@ -549,7 +549,7 @@ answer in hand; the hub then shows the chosen line alone, as it did when the bri
 was dealt.
 
 The save stores four **scalars** — `{round, type, value, done}` — never the sentence.
-Wording comes from `OBJ_LABELS` at render time, because prose in a save can never be
+Wording comes from `LABELS` at render time, because prose in a save can never be
 reworded again without a migration. `round` is load-bearing: the calendar advances
 (`SeasonCal.award()`, inside `Career.scoreRound()`) *before* `settleRound()` runs, so without it there is no telling the brief
 that was live for the race just run from the one for the race to come. `settleRound()`
@@ -659,8 +659,8 @@ The third is the R&D economy's grip on this. ENGINE and GEARBOX because those ar
 the two components a real car retires from, and cost because cost is exactly what
 `Career.research()` charges — so developing a power unit buys finishes as well as
 lap time, and a `SIGNATURE` clone scores the same as the universal option it
-stands in for (they are cost-identical by construction). AI cars are scored on
-tier alone: an AI runs its team's works car, which is what `tier` already says.
+stands in for (they are cost-identical by construction). AI cars get tier
+and team development but no build term: an AI runs its team's works car.
 
 ### The draw touches no stream
 
@@ -742,6 +742,9 @@ Order matters — development and the market are drawn against the season that j
 finished and hash on the year that just finished, so `year++` and the standings reset
 come last.
 
+A career ends after `CAREER_SEASONS` (5) seasons, or earlier on `retire()`; a save
+marked `capExempt` carries on past the cap.
+
 1. **Archive** into `career.history`: year, team, driver pos/pts, constructor pos/pts,
    champion, wins, podiums. **Capped at 10 entries** — this is localStorage.
 2. **Driver development.** Each grid driver drifts by `growth + form + noise`:
@@ -792,7 +795,7 @@ while the standings still render the stale one, which looks entirely fine.
 **The defect, measured** (`docs/notes/CAREER-CEILING-FIX-2026-09-22.md`): an
 optimal capped build costs ~18,900–22,800 cr of research plus a 16,500 cr budget
 ladder against ~6,100–8,100 cr a season, so **the car is finished in 2.6–3.7
-seasons** — and a career is unbounded. At the cap six of eleven teams converge on
+seasons**, and a career can run `CAREER_SEASONS` of them (§The season rollover). At the cap six of eleven teams converge on
 materially the same build, so near the top the seat you hold stops changing your
 car and the contract ladder terminates with it.
 
@@ -1098,17 +1101,14 @@ screen is the record: **CAREER TOTALS** — seasons, race starts, wins, podiums,
 points, championships, best championship finish, teams driven for — then **SEASON
 BY SEASON**, one `.res-row` per archived year, newest first.
 
-**Every total is derived, none is stored.** `careerTotals()` in
-`js/career/career-ui.js` walks `career.history` and adds the season in progress from
-`career.results` and `career.season.pts`. A totals block on the save would be one
-more rung on the migration ladder for numbers that are a sum over data already
-there — and a total written once is a total that goes stale, which no migration
-puts right after the fact.
+**The totals are a stored tally plus the live season.** `careerTotals()` in
+`js/career/career-ui.js` reads `career.tally` (written as each season is archived)
+and adds the season in progress from `career.results` and `career.season.pts`.
+It does not sum `career.history`, which keeps only the last `HISTORY_MAX` seasons
+and supplies just the best championship finish and the teams driven for.
 
-Race starts is the one figure the archive does not record. A season only reaches
-`history` once `seasonDone()` is true, so an archived year ran the whole calendar
-and `history.length * roundsTotal()` is exact; the running year contributes the
-rounds actually settled. Only `__apex.careerRollover()` can archive a short season,
+Race starts are `tally.starts`, counted under each season's own calendar; a save
+from before that field estimates its closed seasons from today's. Only `__apex.careerRollover()` can archive a short season,
 and it is a debug hook. Best championship is over **finished** seasons only — a
 mid-season standing is not a career best.
 
