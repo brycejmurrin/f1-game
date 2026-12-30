@@ -231,12 +231,14 @@ def judge(c):
         if "--test" in args or args[:1] in (["--check"], ["-c"]) and p == "node" or args[:2] == ["-m", "json.tool"] or args[:1] in (["--version"], ["-v"], ["-V"]):
             return
         script = next((x for x in args if not x.startswith("-")), "")
-        rel = repo_rel(script) if script else ""
-        if rel.startswith("tools/") and not rel.startswith(("tools/gen/", "tools/hooks/")) and not re.match(r"tools/docs/gen-", rel):
+        # After a `cd` the script must be a tool read from both directories, as own_path does (#15525).
+        rels = [repo_rel(script, d) if script else "" for d in (HERE, CWD)]
+        rel = rels[0]
+        if all(r.startswith("tools/") and not r.startswith(("tools/gen/", "tools/hooks/", "tools/docs/gen-")) for r in rels):
             bad = [x for x in args if WRITE_FLAG.match(x)]
             if bad:
                 why("%s %s writes" % (rel, bad[0]))
-            if rel == "tools/ci/cursor-agents.mjs":
+            if "tools/ci/cursor-agents.mjs" in rels:
                 verb = args[args.index(script) + 1:]
                 if "--account" in verb:     # the CLI drops `--account <alias>`, then reads its verb
                     at = verb.index("--account")
@@ -274,11 +276,11 @@ def main():
         sys.exit(2)
     if not c:
         sys.exit(0)
+    if c.startswith("export APEX_SUBAGENT=1\n"):     # the marker line is not part of the command the exception matches
+        c = c[len("export APEX_SUBAGENT=1\n"):]
     allow = os.environ.get("READONLY_BASH_ALLOW") or (sys.argv[1] if len(sys.argv) > 1 else "")
     if allow and re.fullmatch(allow, c):
         sys.exit(0)
-    if c.startswith("export APEX_SUBAGENT=1\n"):
-        c = c[len("export APEX_SUBAGENT=1\n"):]
     try:
         cmds = commands(c)
     except (ParseError, RecursionError) as e:

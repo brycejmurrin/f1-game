@@ -52,7 +52,7 @@ row cites it. Bryce, 2026-11-25 ~02:33Z: "it can use grep but should use the lsp
 
 Grep is for text shapes only: an inline `((x % L) + L) % L`, storage keys, CSS, YAML, comments. Bash is read-only
 (`tools/hooks/readonly-bash.sh`): `git log --oneline -15 -- <path>`, `wc -l`, and
-`node tools/check/extract-module.mjs <file> <start> <end>` (analyse only: `readonly-bash.sh` does not refuse `--out` / `--g-out`, so never pass them). One simple
+`node tools/check/extract-module.mjs <file> <start> <end>` (analyse only, no `--out` / `--g-out`: `readonly-bash.sh` refuses them outside `scratch/` and `artifacts/`). One simple
 command per call (no `&&`, `|`, `;`, `$()`, `git -C`).
 
 ## Return format (cap 12 rows)
