@@ -741,6 +741,51 @@ test("solo pause replay scrub feeds engine and rivals; rpm tracks speed; radio s
   } finally { g.close(); }
 });
 
+test("solo replay scrub plays ERS whine on a recorded BOOST and stays silent when muted (#15680)", async () => {
+  const { g, sb, G, rb, t0, frameBase } = await bootSoloRaceForScrubAudio();
+  assert.ok(sb.ReplayBuf.HZ > 0);
+  try {
+    const p = G.player;
+    const pi = G.cars.indexOf(p);
+    assert.ok(pi >= 0, "player is on the field");
+    const HZ = sb.ReplayBuf.HZ;
+    p.energy = 1;
+    let extra = frameBase;
+    for (let i = 1; i <= 90; i++) {
+      p.boostOn = i >= 25 && i <= 55;
+      g.pumpFrame(t0 + (++extra) * 1000 / 60);
+    }
+    const w = rb.window();
+    let tBoost = null, tQuiet = null;
+    for (let t = w.t0; t <= w.t1; t += 1 / HZ) {
+      const row = rb.at(t).cars[pi];
+      if (row.deploying && tBoost == null) tBoost = t;
+      if (tBoost != null && !row.deploying && t > tBoost + 1 / HZ && tQuiet == null) tQuiet = t;
+    }
+    assert.ok(tBoost != null, "precondition: ring captured a BOOST segment");
+    assert.ok(tQuiet != null, "precondition: ring captured after BOOST");
+    G.els.pausebtn.onclick();
+    assert.equal(rb.beginScrub(false), true);
+    rb.apply(tBoost);
+    assert.equal(p.deploying, true, "seek lands on recorded BOOST");
+    for (let i = 1; i <= 5; i++) g.pumpFrame(t0 + (extra + i) * 1000 / 60);
+    assert.ok(sb.GameAudio.probe.ersLevel() > 0, "scrubbing into BOOST drives ERS whine");
+    rb.apply(tQuiet);
+    assert.equal(p.deploying, false, "seek past BOOST turns deploy off");
+    g.pumpFrame(t0 + (extra + 6) * 1000 / 60);
+    assert.equal(sb.GameAudio.probe.ersLevel(), 0, "after BOOST the whine stops");
+    rb.apply(tBoost);
+    sb.GameAudio.setSfxEnabled(false);
+    g.pumpFrame(t0 + (extra + 7) * 1000 / 60);
+    assert.equal(sb.GameAudio.probe.ersLevel(), 0, "SFX off stays silent");
+    sb.GameAudio.setSfxEnabled(true);
+    sb.GameAudio.setTune({ boost: 0 });
+    g.pumpFrame(t0 + (extra + 8) * 1000 / 60);
+    assert.equal(sb.GameAudio.probe.ersLevel(), 0, "zero BOOST trim stays silent");
+    rb.endScrub();
+  } finally { g.close(); }
+});
+
 test("paused off the road, a replay lays no marks and throws up no dirt; a recorded slide smokes (#14770)", async () => {
   let skids = null, smoke = 0, kick = 0;
   const trap = (sb) => {
