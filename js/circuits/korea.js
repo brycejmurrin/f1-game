@@ -47,7 +47,7 @@
     country: "South Korea",
     night: false,
     // "green", NOT "modern". `theme: "modern"` is not a palette hint — it puts
-    // tracks.js's GENERIC SKYLINE EMITTER (the street_day/street_night/modern
+    // build-props.js's GENERIC SKYLINE EMITTER (the street_day/street_night/modern
     // branch) around the whole lap, ringing Yeongam in tower blocks. The real
     // circuit sits on reclaimed tidal flats beside an unfinished marina: the
     // emptiness IS the venue, and its own scenery() authors that backdrop

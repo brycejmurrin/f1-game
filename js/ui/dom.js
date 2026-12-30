@@ -189,18 +189,34 @@ const Dom = (function () {
   // that does not parse ("env(...)" in a bare engine, no getComputedStyle, a detached root that
   // throws) reads `fallback` (default 0); a caller that must tell "unreadable" from 0 passes NaN.
   // No clamp: a caller that wants >= 0 applies it (hud-layout's screenBounds does).
-  function safeInsets(root, fallback = 0) {
+  function readInsets(el) {
     let cs = null;
-    try {
-      const el = root || (typeof document !== "undefined" ? document.documentElement : null);
-      cs = el && typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
-    } catch (_) { cs = null; /* mini-dom / detached root */ }
+    try { cs = el && typeof getComputedStyle === "function" ? getComputedStyle(el) : null; } catch (_) { cs = null; /* mini-dom / detached root */ }
     const read = (name) => {
-      let v = NaN;
-      try { v = cs && cs.getPropertyValue ? parseFloat(cs.getPropertyValue(name)) : NaN; } catch (_) { v = NaN; }
-      return Number.isFinite(v) ? v : fallback;
+      try { return cs && cs.getPropertyValue ? parseFloat(cs.getPropertyValue(name)) : NaN; } catch (_) { return NaN; }
     };
     return { l: read("--sal"), r: read("--sar"), t: read("--sat"), b: read("--sab") };
+  }
+  // Inside holdInsets(fn) one computed-style read serves every safeInsets call for the same root, until dropInsets()
+  // (a fit pass calls it at its root writes) or the end of fn. The hold never outlives fn, so a notch swap at the
+  // same window size is read afresh by the next fit (#15641). Unparsed values are held as NaN: each caller's own
+  // fallback applies.
+  let insetHold = null;
+  function holdInsets(fn) {
+    if (insetHold) return fn();
+    insetHold = { el: null, raw: null };
+    try { return fn(); } finally { insetHold = null; }
+  }
+  function dropInsets() { if (insetHold) insetHold.raw = null; }
+  function safeInsets(root, fallback = 0) {
+    const el = root || (typeof document !== "undefined" ? document.documentElement : null);
+    let raw = insetHold && insetHold.el === el ? insetHold.raw : null;
+    if (!raw) {
+      raw = readInsets(el);
+      if (insetHold) { insetHold.el = el; insetHold.raw = raw; }
+    }
+    const or = (v) => (Number.isFinite(v) ? v : fallback);
+    return { l: or(raw.l), r: or(raw.r), t: or(raw.t), b: or(raw.b) };
   }
 
   // WHAT KEYBOARD AND PAD FOCUS MAY LAND ON — the one selector (#7899). MenuNav walks it,
@@ -333,6 +349,6 @@ const Dom = (function () {
     return b;
   }
 
-  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, overlapLength, isDesktop, safeInsets, FOCUSABLE, focusQuiet, focusUsable, usableFocusables, oneOf, paintPressed, rovingStep, nextEnabledIndex, armConfirm, armSlot, skipButton };
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, overlapLength, isDesktop, safeInsets, holdInsets, dropInsets, FOCUSABLE, focusQuiet, focusUsable, usableFocusables, oneOf, paintPressed, rovingStep, nextEnabledIndex, armConfirm, armSlot, skipButton };
 })();
 Object.freeze(Dom);

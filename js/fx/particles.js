@@ -732,6 +732,13 @@ const Particles = (function () {
     return Math.ceil(_rainN * _rainAmount / d);
   }
 
+  // (q % span + span) % span, bit for bit, without the remainders when q is inside the box. Keep `q + span`: it
+  // rounds as the remainder form does, and at the upper edge it can round up to 2 * span, which must wrap to 0.
+  function rainWrap(q, span) {
+    const t = q + span;
+    return q >= 0 && t < 2 * span ? t - span : (q % span + span) % span;
+  }
+
   // Advance the field. `eye` = the camera position (world, m); the camera
   // velocity is its finite difference, and a cut (> 40 m in one frame) resets
   // it rather than painting one frame of 4 km/h streaks. Render-only: reads the
@@ -787,9 +794,9 @@ const Particles = (function () {
       let x = _rox[i] + s * _windX - mx, y = _roy[i] - s - my, z = _roz[i] + s * _windZ - mz;
       if (_rainSnow) { x += Math.sin(y * 1.7 + i) * 0.5 * dt; z += Math.cos(y * 1.3 + i * 1.7) * 0.5 * dt; }   // flakes swirl
       if (y < -RAIN_DOWN) { x = rnd(RAIN_R); z = rnd(RAIN_R); }
-      y = ((y + RAIN_DOWN) % RAIN_H + RAIN_H) % RAIN_H - RAIN_DOWN;
-      x = ((x + RAIN_R) % (2 * RAIN_R) + 2 * RAIN_R) % (2 * RAIN_R) - RAIN_R;
-      z = ((z + RAIN_R) % (2 * RAIN_R) + 2 * RAIN_R) % (2 * RAIN_R) - RAIN_R;
+      y = rainWrap(y + RAIN_DOWN, RAIN_H) - RAIN_DOWN;
+      x = rainWrap(x + RAIN_R, 2 * RAIN_R) - RAIN_R;
+      z = rainWrap(z + RAIN_R, 2 * RAIN_R) - RAIN_R;
       _rox[i] = x; _roy[i] = y; _roz[i] = z;
     }
     _rainDirtyFromEye(eye);

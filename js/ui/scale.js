@@ -75,7 +75,7 @@ const UiScale = (() => {
     const writeScale = (key, value) => arrangeDraft ? arrangeDraft.set(key, value) : store.set(key, value);
     const arrangeScale = {
       get: readScale, set: writeScale,
-      begin() { arrangeDraft = new Map(); },
+      begin() { arrangeDraft = new Map(); if (sheetScreen) refreshFit(); },   // the dock editor reads BUTTON SIZE's row with SETTINGS closed
       finish(accept) {
         const values = arrangeDraft;
         arrangeDraft = null;
@@ -135,12 +135,17 @@ const UiScale = (() => {
     // UI SIZE: full top (the row names this sheet's zoom); a phone stops at 50 % (#5452; 70 under #5235).
     const uiSheet = () => $("pm-uiscale")?.closest?.(".sheet") || null;
     const sheetCap = () => { const sh = uiSheet(); return (sh?.getClientRects?.().length && parseFloat(getComputedStyle(sh).zoom)) || 0; };
+    // A HUD fit writes <html>'s style, and every such write comes back through refreshFit. With SETTINGS closed (and no
+    // ARRANGE draft reading the rows) it repaints only the root variables; the rows wait for the sheet to open (#15641).
+    const sheetScreen = typeof MutationObserver === "function" ? uiSheet()?.closest?.("dialog, .screen") : null;
+    const rowsHidden = () => !!sheetScreen?.hidden && !arrangeDraft;
+    let rowsStale = false;
     const fitCaps = () => (document.body?.classList?.contains("in-race") ? parseCaps(document.documentElement.style.getPropertyValue("--hud-cap")) : null);
     const cssWas = {};   // prop -> last value written here
     // A moved HUD SIZE range only narrows until the window, BUTTON SIZE or race changes (#5256 D: a mid-reflow read).
     let held = null;
     const hudKey = () => [window.innerWidth, window.innerHeight, scalePct("hudBtnScale"), !!fitCaps()] + "";
-    const sz = (key, hi) => sizeRow(key, scalePct(key), { min: minFor(key), max: hi, step: SCALE_STEP }, fitCaps(), sheetCap(), phoneUi(), scaleDefaultFor(key));
+    const sz = (key, hi) => sizeRow(key, scalePct(key), { min: minFor(key), max: hi, step: SCALE_STEP }, fitCaps(), key === "uiScale" ? sheetCap() : 0, phoneUi(), scaleDefaultFor(key));
     const rowFor = (key) => {
       const r = sz(key, maxFor(key));
       if (key !== "hudScale" || !held || held.key !== hudKey()) return key === "hudScale" ? (held = null, r) : r;
@@ -152,7 +157,7 @@ const UiScale = (() => {
     const fromSlider = (key, v) => { const r = rowFor(key); return Math.max(r.min, Math.min(r.max, scaleSnap(+v || scaleDefaultFor(key), key))); };
     let uiRowAgain = 0;
     const applyUiRow = () => applyScale("uiScale", "--ui-scale", "pm-uiscale");
-    function applyScale(key, prop, inputId) {
+    function applyScale(key, prop, inputId, rootOnly = false) {
       const set = isSet(key);
       // The property is always CLAMPED and step-snapped: an out-of-range value can reach storage from an older build
       // or a direct edit, and this runs on every boot. THE SLIDER IS WHAT PAINTS (#5206): its range is what this
@@ -171,6 +176,7 @@ const UiScale = (() => {
         requestAnimationFrame(() => { again(); requestAnimationFrame(() => { again(); requestAnimationFrame(again); }); });
         for (const ms of [250, 1000, 3000]) setTimeout(again, ms);
       }
+      if (rootOnly) return;
       const input = $(inputId);
       if (input) {
         input.min = String(r.min); input.max = String(r.max); input.value = String(r.value);
@@ -194,15 +200,15 @@ const UiScale = (() => {
     }
     // The gear row's remembered size (#5256 D): a BUTTON SIZE move takes it while HUD SIZE holds that row under its
     // number, so freed room never grows it; it lapses once HUD SIZE changes by any route. fitHud reads --hud-bot-keep.
-    function applyHudScale() {
-      applyScale("hudScale", "--hud-scale", "pm-hudscale");
+    function applyHudScale(rootOnly) {
+      applyScale("hudScale", "--hud-scale", "pm-hudscale", rootOnly);
       const k = readScale("hudBotKeep"), h = scalePct("hudScale"), z = k && k.hud === h && k.bot > 0 && isSet("hudScale") ? String(Math.min(h, k.bot) / 100) : "";   // #11304
       if (cssWas.keep !== z) { cssWas.keep = z; const r = document.documentElement; if (z) r.style.setProperty("--hud-bot-keep", z); else r.style.removeProperty("--hud-bot-keep"); }
     }
     // The touch dock keeps its own fixed default and explicit override.
-    function applyBtnScale() { applyScale("hudBtnScale", "--hud-btn-scale", "pm-btnscale"); }
+    function applyBtnScale(rootOnly) { applyScale("hudBtnScale", "--hud-btn-scale", "pm-btnscale", rootOnly); }
     // fitHud publishes --hud-cap on its own schedule: both race rows follow <html>'s inline style.
-    function refreshFit() { applyHudScale(); applyBtnScale(); }
+    function refreshFit() { rowsStale = rowsHidden(); applyHudScale(rowsStale); applyBtnScale(rowsStale); }
     // BUTTON OPACITY has its OWN clamp, not applyScale's size bounds (wrong for a 0-100 % control).
     const OPACITY_MIN = 20, OPACITY_MAX = 100;   // floor: a dock you cannot see is a dock you cannot aim at
     const opacityIn = (n) => Math.max(OPACITY_MIN, Math.min(OPACITY_MAX, Math.round(isFinite(n) ? n : 100)));
@@ -311,6 +317,8 @@ const UiScale = (() => {
         fitRaf = requestAnimationFrame(() => { fitRaf = 0; refreshFit(); });
       }).observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     }
+    if (sheetScreen) new MutationObserver(() => { if (rowsStale && !rowsHidden()) refreshFit(); })
+      .observe(sheetScreen, { attributes: true, attributeFilter: ["hidden"] });
     if (typeof MutationObserver === "function" && uiSheet()) {
       const mo = new MutationObserver(applyUiRow);
       mo.observe(uiSheet(), { attributes: true });

@@ -154,7 +154,7 @@ const ContactGeometry = (function () {
   const _face = { k: 0, lat: 0, inset: 0, pit: 0 };
   function pitFaceAt(track, s) {
     const p = track.pit;
-    if (!p || p.painted) return null;
+    if (!p) return null;
     const n = track.n;
     const k = ((Math.round(s / track.total * n) % n) + n) % n;
     const along = ((s - p.sOut) % track.total + track.total) % track.total;

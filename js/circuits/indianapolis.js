@@ -94,10 +94,7 @@
     standSet: ["alu", "scaffold", "navy"],  // bare bleachers; navy nods to the blue seat bands
     // Speedway apron: red brick, steel sheds, water towers. Midwest, not modern.
     // cityStyle: neon / dayPal name TrackSceneryData.NC / .DC colours
-    // "slab" holds the slot "cross" had (same hash picks for every other kind):
-    // neonTower's cross emits two full-height slabs sharing top AND underside
-    // planes — 104 flat-coplanar pairs here (ground-audit), an engine defect
-    // in js/track/scenery/city.js (kind === "cross").
+    // "slab" holds the slot "cross" had, so every other kind keeps its hash picks.
     cityStyle: { neon: ["white", "red", "gold", "blue"], bias: 0.10, fh: [7, 15], bh: [11, 24],
                  kinds: ["hall", "slab", "chevron", "drum", "setback", "slab"], neonKinds: [], tone: { n: [0.19, 0.16, 0.15], d: [0.66, 0.52, 0.44] },
                  dayPal: ["brick", "white", "steel", "terra", "stone", "concrete", "paleblue"] },

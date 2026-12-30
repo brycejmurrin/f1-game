@@ -89,7 +89,7 @@ const TrackBuildProps = (function () {
   function featherAfterOpen(track) {
     if (!track || !track.barL || !track.hw) return;
     const pit = track.pit;
-    const protect = (pit && !pit.painted) ? (k) => pit.keep[k] > 0 : null;
+    const protect = pit ? (k) => pit.keep[k] > 0 : null;
     const pitBar = protect && (pit.side > 0 ? track.barR : track.barL);
     for (let pass = 0; pass < 3; pass++) {
       featherBarrierEnds(track.barL, track.hw, null, null, track.barL === pitBar ? protect : null);
@@ -503,7 +503,7 @@ const TrackBuildProps = (function () {
     track.posts = [];
     const post = (k, side, dist, halfX, halfM) => {
       const kk = M4.wrapIndex(k, n), pit = track.pit;
-      if (pit && !pit.painted && side === pit.side && pit.keep[kk] > 0) return;
+      if (pit && side === pit.side && pit.keep[kk] > 0) return;
       track.posts.push({ s: kk / n * track.total, side: side > 0 ? 1 : -1,
         lat: hw[kk] + dist, halfX, halfS: halfM + POST_HALF_LEN });
     };

@@ -3143,8 +3143,8 @@ directly and `{arm: false}` cancels it, which is how a spec skips the gesture.
 To exercise the gesture, drive forward on the pit side before your box, above
 `COMMIT_V` (10% of the speed envelope), and hold the line for `COMMIT_S`
 (0.55 s). On a separate entry road, put the car's centre at
-least `COMMIT_IN` (0.5 m) past its inner edge. On a painted lane, cross the
-painted lane edge.
+least `COMMIT_IN` (0.5 m) past its inner edge. On a track built
+without a pit model, cross the strip's inner edge.
 
 | Field | Meaning |
 |---|---|
@@ -3160,21 +3160,19 @@ painted lane edge.
 | `stops` | Stops this car has made |
 | `commit` | How far through the commitment dwell this car is, 0-1 — 0 unless it is holding the line into the pits right now. With no button, this is the whole input, and the HUD's compound chip fills with it |
 | `side` | Which way "in" is: `+1` right (where `js/track/tracks.js` places the pit building), `-1` left. Overridable per circuit via `def.pitZone.side` |
-| `lane` | The four numbers the lit shaders paint the lane from, exactly as the frame carries them: `[entry s, window length, side, lap length]`. **`null` means no lane is armed and nothing is painted** — the first thing to check when the lane is invisible |
-| `laneEdgeX` | Where the painted boundary sits laterally at a nominal 7 m half-width. The real line is at `(hw − 3.2) × side`, so it tracks the road's actual width |
-| `inLaneLat` | This car is laterally IN the painted strip. DIFFERENT from `inLane`: `inLane` is the state machine, this is the position. `false` outside the window |
-| `inBoxLat` | This car is laterally IN THE BOX: the working lane (on a painted lane, the same as `inLaneLat`). **A stop that will not latch fails `boxSquare`** (`js/race/pit-lane.js`), the service latch, which asks this first and then, for the player, square on its own box; read this one before blaming the state machine. `false` outside the window |
+| `laneEdgeX` | Where the inner edge of the fallback strip (a track built without a pit model) sits laterally at a nominal 7 m half-width. The real edge is at `(hw − 3.2) × side`, so it tracks the road's actual width |
+| `inLaneLat` | This car is laterally IN the lane: the built lane, or the fallback strip. DIFFERENT from `inLane`: `inLane` is the state machine, this is the position. `false` outside the window |
+| `inBoxLat` | This car is laterally IN THE BOX: the working lane (without a built lane, the same as `inLaneLat`). **A stop that will not latch fails `boxSquare`** (`js/race/pit-lane.js`), the service latch, which asks this first and then, for the player, square on its own box; read this one before blaming the state machine. `false` outside the window |
 | `laneX` | The lane's centre at THIS car's arc position — the number to aim at. `null` outside the window. Use it rather than a literal: the pit-window half-width runs 4.93 m (Monaco) to 8.0 m (Spa), so the lane centre moves over three metres across the calendar |
 
 **The lane is a STATE, and also a PLACE TO STOP.** Since the 2026-09 redesign
 every circuit carries the built complex (`TrackPit`, `js/track/core/pit.js`):
 a lane beside the road behind the pit wall and the bays on the row — the FULL
 set on permanent circuits, the STREET set between a street circuit's walls
-(10.6 m; Jeddah paints its row without bays). `lane` is `null` there because the
-road carries the geometry. The PAINTED strip on the road — the outermost strip
-across the window — survives only for a def that opts into `pit.mode: "narrow"`
-and for a track built without a model; `js/race/pit-lane.js` records the two
-earlier driveable-lane attempts that motivated it.
+(10.6 m; Jeddah paints its row without bays). Only a track built without a model
+(a test fixture) falls back to the outermost strip of the road across the window,
+and nothing is painted for it; `js/race/pit-lane.js` records the two earlier
+driveable-lane attempts that motivated that strip.
 
 So the limiter applies to a car that has CALLED a stop and is in the window —
 an unarmed car never sees a speed cap, and a car beached off the road never
@@ -3206,7 +3204,7 @@ __apex.pit();                               // {state: "out", stops: 1, …}
 The pit bay signs (`js/garage/pit-signs.js`): each team's crest, code and
 name on the lintel of its bay, one atlas and one texMesh drawn as ONE decal
 after the sky. `cells` is how many fascia quads `SceneryPits` laid out on the
-row (`track.pitSigns`; 12 on a built complex, 0 on a painted street lane),
+row (`track.pitSigns`; 12 on a built complex, 0 where the window holds no bays),
 `mesh`/`tex` whether the texMesh and the atlas texture uploaded (they need a
 canvas and `LiveryTex`; the headless VM builds have neither), `drawn` how many
 frames the decal was drawn and `calls` how many frames asked — the draw

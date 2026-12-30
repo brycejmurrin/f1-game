@@ -297,11 +297,10 @@ const TrackDef = (function () {
     // `+ dress` in buildCenterline. Tried 2026-08-13: it looks like a
     // double-shift and it is not. fmap is INDEX algebra about phiAuthor;
     // dress is the ARC-length distance from the new line to that origin.
-    // Composed they equal "map through startFrac" in arc space, which is
-    // the contract js/circuits/suzuka.js states explicitly (source 0.8125/
-    // 0.0625/0.4298 -> racing 0.818/0.068/0.436). Dropping dress yields
-    // 0.200/0.450/0.817 and detaches Suzuka's figure-8 bridge from the
-    // crossover deck under it (verify-track.cjs rejects all three spans).
+    // Composed they equal "map through startFrac" in arc space. Test it on a
+    // circuit whose `_sceneryShift` is not 0: Silverstone (0.5233) or Monaco
+    // (0.9380), whose hills slide that share of a lap without dress. Suzuka
+    // has no shift now, so dropping dress changes nothing there.
     const fmap = (s) => TrackSpace.toRacingFrac({ startFrac: phiAuthor, reverse: def.reverse }, s);
     if (def.elevations) def.elevations = def.elevations.map((e) => Object.assign({}, e, { s: fmap(e.s) }));
     if (def.bridges)    def.bridges    = def.bridges.map((b) => Object.assign({}, b, { s: fmap(b.s) }));
@@ -321,7 +320,7 @@ const TrackDef = (function () {
       pts = out;
     }
     if (def.reverse || phi || (def.sceneryStartFrac != null && TrackSpace.wrap01(def.sceneryStartFrac))) def._startFrac = phi;
-    // Apply after startFrac remap so authored s0/s1 stay in racing-lap space.
+    // Authored s0/s1 are SOURCE control-index fractions; remapListAnchors has already mapped them onto this list.
     if (def.hwZones) applyHwZones(pts, def.hwZones, d.baseHW);
     Object.defineProperty(def, "points", {
       value: pts, writable: true, configurable: true, enumerable: true
