@@ -629,3 +629,21 @@ test("desktop Graphics: the Race frame rate label stays beside its stepper, not 
   assert.equal(kids[0], row, "the row leads the panel");
   assert.equal(kids[1], help, "the help fold follows its row");
 });
+
+test("track and circuit name searches lead with TILE NAMES and keep the saved choice (#15632)", () => {
+  const h = boot();
+  h.ctx.window = h.ctx;
+  h.ctx.GameStore = { store: { get: (k, d) => k === "lookSelect" ? { names: "none" } : d, set: () => assert.fail("search wrote a preference") } };
+  h.dom.document.readyState = "complete";
+  h.nav.show("home");
+  for (const f of ["js/ui/setting-row.js", "js/ui/screen-looks.js"]) vm.runInContext(read(f), h.ctx, { filename: absSrc(f) });
+  for (const query of ["show the track names", "circuit names", "track names", "tile names"]) {
+    const result = h.result(query);
+    assert.equal(result?.dataset.settingResult, "look-select-names", query);
+    result.onclick();
+    assert.ok(h.dom.byId("pm-look-select-names").contains(h.dom.document.activeElement));
+    assert.equal(h.dom.byId("pm-look-select-names-sel").value, "none");
+    h.nav.back();
+    assert.equal(h.search.value, query);
+  }
+});
