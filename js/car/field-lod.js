@@ -167,7 +167,8 @@ const FieldLod = (function () {
   function mirrorCap() { return on ? T.MIRROR_CARS * reach : Infinity; }
   // Keep the `cap` smallest of dist2s[0..n): writes keep[i] = 1/0 and returns
   // how many are kept. `force` (an index, or -1) is always kept first — the
-  // PiP's subject. Allocation-free; n is the field (<= 22), cap 6.
+  // PiP's subject. Allocation-free; n is the field (<= 22), cap
+  // mirrorCap() (the ladder's mirror row, times reach).
   function nearest(dist2s, n, cap, keep, force) {
     for (let i = 0; i < n; i++) keep[i] = 0;
     let kept = 0;

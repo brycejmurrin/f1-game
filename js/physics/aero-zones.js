@@ -4,11 +4,12 @@ const AeroZones = (function () {
 
 // The real system does NOT ask "is the road ahead straight enough right now".
 // The FIA approves fixed ACTIVATION ZONES per circuit, and the standard ECU
-// refuses to rotate the wings unless the car is inside one. In the game a zone
-// only exists if it is longer than three seconds at racing speed — a GAME rule
-// (Section B, Issue 09 sets no length; the FIA names each circuit's zones) that
-// reproduces the real outcome at MONACO, whose event notes read "STRAIGHT MODE
-// N/A": no zones at all, and therefore no active aero.
+// refuses to rotate the wings unless the car is inside one. In the game the
+// zones come from the per-circuit tables (AERO_ZONE_TURNS, else ZONE_COUNT's count); MONACO's count is 0, as its
+// event notes read "STRAIGHT MODE N/A": no zones, and therefore no active aero.
+// Only a circuit with no entry falls back to a GAME rule (Section B, Issue 09
+// sets no length; the FIA names each circuit's zones): a zone must be longer
+// than three seconds at racing speed.
 //
 // That distinction is the whole feel of the mechanic. A rolling look-ahead has
 // no start and no end: the window opens and closes under
@@ -27,7 +28,7 @@ const X_ZONE_STEP = 8;                          // m between curvature samples
 
 // Curvature that counts as straight FOR A ZONE. A kink of ~220 m radius must NOT
 // qualify — approving zones at that threshold gave MONACO four of them, which is
-// exactly the circuit the game rule exists to exclude. A sampled run is a proper
+// a circuit that must have none. A sampled run is a proper
 // straight (r >= ~700 m), and the length test then does the rest. That bound is
 // on each RUN only: a turn-pair zone (spanForTurnPair, below) merges every run
 // between its two apexes and so spans whatever lies between them — at Albert

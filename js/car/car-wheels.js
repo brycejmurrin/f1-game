@@ -1003,7 +1003,7 @@ const CarWheels = (function () {
     //
     // 12 rather than 8: this is the whole FIELD, and evicting a set another car is
     // still drawing costs a rebuild every frame. The grid is 22 cars but they share
-    // factory parts, so distinct fitted combos in one race are far fewer.
+    // factory parts: the eleven factory teams alone use 11 distinct combos.
     const fieldWheelOrder = [];
     const FIELD_WHEEL_CACHE_MAX = 12;
     // The ONE wheel-pair wipe (loadCarModel, invalidateFactoryMeshCaches): clearing a cache without its

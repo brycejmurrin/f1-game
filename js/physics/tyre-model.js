@@ -54,7 +54,7 @@ const TyreModel = (function () {
   function isLevel(v) { return Object.prototype.hasOwnProperty.call(LEVELS, v); }
 
   // LATERAL FORCE CURVE — the shape of the tyre past its limit, for the
-  // player's per-axle bicycle model in game.js (AI cars take the Frenet step
+  // player's per-axle bicycle model in js/physics/player-forces.js (AI cars take the Frenet step
   // and never evaluate it). Input x = cs·α/mu (cornering stiffness times slip
   // angle over the axle's friction limit), output the normalised force in
   // [-1, 1], multiplied back by mu at the call site.
@@ -125,14 +125,17 @@ const TyreModel = (function () {
   //
   //   hard 0.92 → 1.06   medium 1.00 → 0.88   soft 1.12 → 0.67   hyper 1.36 → 0.38
   //
+  // These are the DERIVED values; the shipped hyper-soft row overrides to 0.30
+  // (js/car/parts.js).
+  //
   // THE SPREAD IS 2.9x, NOT THE CATALOG'S OWN 5x. Deriving straight off the
   // cornering stat gave the hyper-soft 0.22 of a distance — four stops in a
   // 25-lap race, which is a gimmick and not a strategy. The catalog's cornering
   // spread (0.92 → 1.36) is a CAREER PROGRESSION ladder wearing compound names,
   // about three times wider than a real compound range, so the curve is
   // deliberately flatter than the stat it reads. Real soft-vs-hard stint life is
-  // roughly 15-25 laps against 40+, i.e. ~2.3x; at 25 laps this lands hyper-soft
-  // on 9, soft on 17, medium on 22 and hard on 26 — two stops, one stop, one
+  // roughly 15-25 laps against 40+, i.e. ~2.3x; at 25 laps the curve would land hyper-soft
+  // on 9 (the shipped 0.30 runs 7.5), soft on 17, medium on 22 and hard on 26 — two stops, one stop, one
   // stop, none. That is the strategy space, and it is what these two numbers buy.
   //
   // Every row in js/car/parts.js carries its own `life` (authored from this
@@ -344,8 +347,8 @@ const TyreModel = (function () {
   // how much; traction loads the rear; the resting split leans slightly front
   // because a car set up for a race is understeer-limited on purpose.
   //
-  // Only the PLAYER consumes it: game.js runs the per-axle bicycle model for
-  // human cars alone (muF/muR), so an AI car accumulates the two numbers for
+  // Only the PLAYER consumes it: js/physics/player-forces.js runs the per-axle
+  // bicycle model for human cars alone (muF/muR), so an AI car accumulates the two numbers for
   // telemetry and drives on the mean. Same asymmetry the load model documents.
   const AXLE_LONG = 0.55;   // a full-effort brake or traction event tips this far
   const AXLE_REST = 0.06;   // the front's tilt on a neutral, purely lateral lap

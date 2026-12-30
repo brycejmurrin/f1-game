@@ -250,7 +250,7 @@ const LINE_MIN = -5, LINE_MAX = 5;               // index.html #pm-line min/max
 //                             at speed (sharper); low = calmer/stabler at speed.
 //  pm-weight   WEIGHT         YAW_INERTIA + YAW_DAMP — high slider = a heavier,
 //                             more planted car; low = snappier. Notch 5 is the
-//                             shipped feel exactly, so the default is a no-op.
+//                             mouse default; a touch device starts at 10.
 //  pm-adaptbtn ADAPTIVE BUTTONS 1..10 mix of the digital-steer rate half of
 //                             SPEED STEER + analog travel. v1 = OFF, default 6.
 //  pm-brakecue BRAKE CUE      1 = OFF; 2..10 = pulse-rate cue + lookahead.
@@ -280,8 +280,8 @@ function expoFromSlider(v)   { return 3.5 + (1.0 - 3.5) * (v - 1) / 9; } // 3.5.
 // inertia: <1 is snappier, higher is lazier and more planted.
 //
 // PIECEWISE, with the knee AT THE DEFAULT NOTCH, and that is the whole point:
-// notch 5 returns 0.58 exactly — the shipped value — so the default boot is
-// bit-identical and tests/specs/physics-characterization.spec.js needs no
+// notch 5 returns 0.58 exactly — the mouse default (a touch device starts at
+// notch 10) — so that boot is bit-identical and tests/specs/physics-characterization.spec.js needs no
 // re-baseline (it never touches a slider, so it runs at notch 5). A straight
 // line through 0.58 at notch 5 could only reach ~0.73 at notch 10, which is not
 // far enough to feel planted; the knee buys the whole 0.58..1.00 range above
@@ -683,7 +683,7 @@ function applySteerTuning() {
                   window.matchMedia("(pointer: coarse)").matches) ? 10 : 5; }
     catch (_) { return 5; }
   })();
-  const weight  = clamp(numStore.get("carWeight", heavyDefault), SLIDER_MIN, SLIDER_MAX);   // 5 = as shipped
+  const weight  = clamp(numStore.get("carWeight", heavyDefault), SLIDER_MIN, SLIDER_MAX);   // default 5 mouse, 10 touch
   G.PACE           = paceFromSlider(pace);
   G.WHEELBASE      = wheelbaseFromSlider(rate);
   G.STEER_EXPO     = expoFromSlider(expo);
