@@ -156,8 +156,8 @@ test("production CSP allows prepaint preferences before deferred modules load", 
 // #14038 m2: every other spec runs with bypassCSP (playwright.config.js), so an
 // inline script or eval that race entry adds would ship green and die on the
 // live page. This one enters a race under the production policy and fails on
-// any `securitypolicyviolation`; its last step plants an inline script to prove
-// the listener bites (a recorder that never fires would pass vacuously).
+// any `securitypolicyviolation`; before the race it plants an inline script to
+// prove the listener bites (a recorder that never fires would pass vacuously).
 test("production CSP: race entry raises no securitypolicyviolation", async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
   const origin = new URL(baseURL).origin;
@@ -179,17 +179,22 @@ test("production CSP: race entry raises no securitypolicyviolation", async ({ br
     await page.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => typeof window.__apex?.race === "function",
       undefined, { timeout: 45_000, polling: 100 });
-    await page.evaluate(() => window.__apex.race("monza"));
-    expect(await overlayText(page)).toBeNull();
-    expect(await page.evaluate(() => window.__cspViolations.slice())).toEqual([]);
+    expect(await page.evaluate(() => window.__cspViolations.slice()), "boot is clean").toEqual([]);
 
-    await page.evaluate(() => {
+    // Prove the recorder first, on the menu: wait for the event itself, not for a page busy drawing a race to
+    // answer inside a time limit (#15728's red). Then clear it for the race.
+    const bite = await page.evaluate(() => new Promise((done) => {
+      document.addEventListener("securitypolicyviolation", () =>
+        done({ seen: window.__cspViolations.splice(0).length, ran: window.__cspProbeRan === true }), { capture: true, once: true });
       const s = document.createElement("script");
       s.textContent = "window.__cspProbeRan = true;";
       document.body.appendChild(s);
-    });
-    await expect.poll(() => page.evaluate(() => window.__cspViolations.length), { timeout: 5_000 }).toBe(1);
-    expect(await page.evaluate(() => window.__cspProbeRan === true)).toBe(false);
+    }));
+    expect(bite).toEqual({ seen: 1, ran: false });
+
+    await page.evaluate(() => window.__apex.race("monza"));
+    expect(await overlayText(page)).toBeNull();
+    expect(await page.evaluate(() => window.__cspViolations.slice())).toEqual([]);
   } finally {
     await context.close();
   }
