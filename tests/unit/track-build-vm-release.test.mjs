@@ -252,7 +252,9 @@ const STRIP = {
   // → #8189 the detail-0 wall-top fence bakes its mesh sheets and stands a post every 20 m: 281490 / 263064.
   // → #15314 the quay wall stands behind the sponsor wall, 0.4 m thick: 31 slabs that the on-road
   //   guard refused at 1 m now fit; the 1.0 m pit wall hidden behind it is gone: 281262 / 263418.
-  monaco: { before: 281262, after: 263418 },
+  // 2026-12-30 #15322 (PR #15324): wall and fence panels grow to meet their neighbours, and the inner of two overlapping
+  //   walls sinks MIN_SEP. Emission 281262 -> 281490, strip-after 263418 -> 262480.
+  monaco: { before: 281490, after: 262480 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)
@@ -333,9 +335,11 @@ const STRIP = {
   // 2026-12-21 #14130 (PR #14179): Lesmo 2 R=65 m fillet (monza.js, lap 4.3 m shorter, T7 run-off/walls reshape)
   //   and verge shrubs skipped beside the marshal posts (scenery/monza.js). Emission 316320 -> 316372,
   //   strip-after 287887 -> 287853 (props-tris.cjs monza: identical).
+  // 2026-12-29 #15322 (PR #15324): the guardrail skips the pit complex (96 more stations, 31 -> 127) and the default
+  //   armco is 6 cm thicker. Emission 316372 -> 314116, strip-after 287853 -> 278892.
   // 2026-12-29 #15316 (PR #15334): six new sponsor board runs, 81 boards x 36 tris (panel and two posts).
-  //   Emission 316372 -> 319288, strip-after 287853 -> 290089 (props-tris.cjs monza: identical).
-  monza: { before: 319288, after: 290089 },
+  //   On top of #15324: emission 314116 -> 317032, strip-after 278892 -> 281128 (props-tris.cjs monza: identical).
+  monza: { before: 317032, after: 281128 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {
