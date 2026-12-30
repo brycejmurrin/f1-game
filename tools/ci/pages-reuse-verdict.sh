@@ -121,11 +121,13 @@ reuse_invalidated() {
 # gate_ran <run-id> <attempt>: prints `yes <tooling-A job id>` only when the attempt's jobs
 # show the full gate ran and passed (see the header). Paginated: a full gate's
 # selected matrix can push the job list past one page. Any lookup failure
-# prints nothing. Buffer only successful API responses: a failed later page
-# may leave valid JSON on stdout, which is not complete evidence.
+# prints nothing on stdout; a failed read says so on stderr. Pages of 20, as in pages-verified-base.mjs:
+# a 100-job page of an 83-job re-run is a 502 at GitHub's 10 s limit (#15330). Buffer only
+# successful API responses: a failed later page may leave valid JSON on stdout, which is not complete evidence.
 gate_ran() {
   local json
-  json="$(gh api "repos/$REPO/actions/runs/$1/attempts/$2/jobs?per_page=100" --paginate 2>/dev/null)" || return 0
+  json="$(gh api "repos/$REPO/actions/runs/$1/attempts/$2/jobs?per_page=20" --paginate 2>/dev/null)" \
+    || { say "::warning::could not read the jobs of run $1; it cannot be reused"; return 0; }
   printf '%s' "$json" | node -e '
     let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
       let jobs = [];
