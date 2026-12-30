@@ -185,11 +185,11 @@ var PitStrategy = (function () {
         if (own) readouts.estimate = est;
       }
       const fit = code ? " " + code : "", box = code ? " · " + code : "";
-      let state = "", text = label + " · BOX L" + next + fit;
+      let state = "", text = "BOX L" + next + box;   // lap and tyre first: a narrow chip cuts the tail (#15752)
       if (c.pitArmed || (c.pitState && c.pitState !== "none")) return { text, state, stops, next, lapsToStop, code };
       if (lapsToStop <= AiStrategy.STRAT.CAUTION_REACH && cheapStop(c, est)) { state = "cheap"; text = "CHEAPER STOP · ~" + Math.round(est.lossS) + "s · BOX NOW" + fit; }
       else if (lapsToStop <= 0) { state = "now"; text = "BOX BOX BOX" + box; }
-      else if (lapsToStop === 1) { state = "soon"; text = "BOX NEXT LAP" + box; }
+      else if (lapsToStop === 1) { state = "soon"; text = "BOX NEXT LAP" + box; } else text += " · " + stops + "-STOP";
       return { text, state, stops, next, lapsToStop, code };
     }
     /** The letter the next stop fits. For the local car that is what the crew WILL fit (nextFor: a selection, or AUTO's

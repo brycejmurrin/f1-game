@@ -713,6 +713,23 @@ const HudLayout = (function () {
     return { left: Math.min(r.left, w.left), top: Math.min(r.top, w.top), right: Math.max(r.right, w.right), bottom: Math.max(r.bottom, w.bottom) };
   }
   const KEEP_CTRL = ".touchbtn, .steerbtn, .shiftbtn, #btn-cam, #hud-pit, #hud-pit-actions > button";   // + #pausebtn by id
+  const MAP_AVOID = ".hud-top, .hud-gaps, #hud-mirror, #hud-sectors, #hud-tyre";   // + the road (the view's middle third)
+  /** #15752: a temporary place and size (100-50%) where the displaced map clears controls and `avoid`, or null:
+   *  the spot keepClear chose (`k`), smaller if need be; else the largest size with a clear spot, the nearest one. */
+  function shrinkClear(el, r, k, bounds, obs, avoid) {
+    const at = String(el.style.getPropertyValue?.("--hl-o") || "top left"), all = obs.concat(avoid);
+    for (const stay of [true, false]) for (let n = 20; n >= 10; n--) {
+      const s = n / 20, w = (r.right - r.left) * s, h = (r.bottom - r.top) * s;
+      const left = at.includes("left") ? r.left : r.right - w, top = at.includes("top") ? r.top : r.bottom - h;
+      const xs = stay ? [k.dx] : [clampAxis(left, left + w, bounds.left, bounds.right), ...all.flatMap((o) => [o.left - EDGE - left - w, o.right + EDGE - left])];
+      const ys = stay ? [k.dy] : [clampAxis(top, top + h, bounds.top, bounds.bottom), ...all.flatMap((o) => [o.top - EDGE - top - h, o.bottom + EDGE - top])];
+      const inside = (b) => !clampAxis(b.left, b.right, bounds.left - .1, bounds.right + .1) && !clampAxis(b.top, b.bottom, bounds.top - .1, bounds.bottom + .1);
+      const spots = xs.flatMap((dx) => ys.map((dy) => ({ dx: +dx.toFixed(1), dy: +dy.toFixed(1), s, left: left + dx, right: left + w + dx, top: top + dy, bottom: top + h + dy })))
+        .filter((b) => inside(b) && !all.some((o) => hits(b, o)));
+      if (spots.length) return spots.reduce((p, q) => (Math.abs(q.dx) + Math.abs(q.dy) < Math.abs(p.dx) + Math.abs(p.dy) ? q : p));
+    }
+    return null;
+  }
   const CLEAR_OBST = KEEP_CTRL + ", #pausebtn, #hud-gearbox, #hud-tyre, #hud-energy, #hud-ot, #hud-aero, #hud-bb, .hud-top, #minimap, .hud-gaps, #hud-sectors, #hud-flag, #hud-mirror, #game-metrics";
   /** The painted rects keepUser keeps a saved piece off (ARRANGE's Bring Into View uses the same list). */
   const ctrlRects = () => visibleRects(KEEP_CTRL, doc.getElementById && doc.getElementById("pausebtn"));
@@ -727,7 +744,7 @@ const HudLayout = (function () {
     for (const [id, , sel] of ELEMENTS) {
       const el = nodes.get(sel);
       if (!el || !el.style || (only && el !== only)) continue;
-      if (el.hasAttribute("data-hl-keep")) { el.style.removeProperty("--hud-clear-x"); el.style.removeProperty("--hud-clear-y"); el.removeAttribute("data-hl-keep"); }
+      if (el.hasAttribute("data-hl-keep")) { el.style.removeProperty("--hud-clear-x"); el.style.removeProperty("--hud-clear-y"); el.style.removeProperty("--hud-clear-s"); el.removeAttribute("data-hl-keep"); }
       pieces.push([id, el]);
     }
     let obs = null, moves;
@@ -750,17 +767,20 @@ const HudLayout = (function () {
       const bounds = screenBounds(W, H, 0, edge && island !== "safe" ? r : null);
       const push = island && island !== "safe" ? DockLayout.islandWidget(id, r, bounds, island, W, doc, edge, islandLayout) : 0;
       const target = push ? { ...r, left: r.left + push, right: r.right + push, top: r.top, bottom: r.bottom } : r;
-      // With touch shifts visible, a displaced map can cover POS. Prefer a clear timing row when space allows.
+      // With touch shifts visible, a displaced map can cover POS, the mirror or the road. Prefer a clear spot, smaller if need be.
       const avoid = id === "map" && W > H && touch() && visibleRects(".shiftbtn").length && visibleRects(".hud-top, .hud-gaps");
-      const k = movedRadio ? typeof HudRadioLane !== "undefined" && HudRadioLane.keepMoved(el, target, bounds, obs, keepClear) : keepClear(target, bounds, obs, EDGE, avoid);
+      let k = movedRadio ? typeof HudRadioLane !== "undefined" && HudRadioLane.keepMoved(el, target, bounds, obs, keepClear) : keepClear(target, bounds, obs, EDGE, avoid);
+      const home = avoid && keepClear(target, bounds, []);   // a move off the screen edge alone is no displacement
+      if (avoid && (k.dx !== home.dx || k.dy !== home.dy)) k = shrinkClear(el, target, k, bounds, obs,
+        visibleRects(MAP_AVOID).concat({ left: W / 3, right: W * 2 / 3, top: 0, bottom: H })) || k;
       if (!k) return;
       const dx = push + k.dx;
-      if (dx || k.dy) moves.push([el, dx, k.dy]);
+      if (dx || k.dy || k.s < 1) moves.push([el, dx, k.dy, k.s]);
     }
     const late = ["gaps", "map", "announce"];
     for (let n = -1; n < late.length; n++) {
       moves = []; for (const [id, el] of pieces) if (late.indexOf(id) === n) measure(id, el);
-      for (const [el, dx, dy] of moves) { el.style.setProperty("--hud-clear-x", dx + "px"); el.style.setProperty("--hud-clear-y", dy + "px"); el.setAttribute("data-hl-keep", ""); }
+      for (const [el, dx, dy, s] of moves) { if (s < 1) el.style.setProperty("--hud-clear-s", String(s)); el.style.setProperty("--hud-clear-x", dx + "px"); el.style.setProperty("--hud-clear-y", dy + "px"); el.setAttribute("data-hl-keep", ""); }
     }
   }
 
