@@ -899,12 +899,14 @@ test("R1: car-draw.js sends only the OPAQUE wheel layers through a coalescing si
     for (const m of src.matchAll(/\b(?:o|opts)\.(\w+)/g)) reads.add(m[1]);
   for (const own of ["chunked", "instanced", "finishX", "crowd", "coalesce"]) reads.delete(own);   // set by materialFor or coOpt, never by a caller
   assert.ok(reads.size >= 15, `read ${[...reads]}`);
-  const bag = {}; const sib = co(bag);
+  const bag = { carFinish: true }, sib = co(bag);   // a paint bag: clearcoat, carPaint and sparkle go by name, not through the keyed fallback
   for (const k of reads) {
     bag[k] = k === "alpha" ? 1 : k === "depthBias" ? [1, 2] : 0.25;
     assert.equal(co(bag)[k], bag[k], `coOpt does not refresh ${k}, which TLX reads`);
   }
   assert.equal(co(bag), sib);
+  const plain = { roughness: 0.5, clearcoat: 0.2 }; co(plain); plain.clearcoat = 0.6;
+  assert.equal(co(plain).clearcoat, 0.6, "a bag with a paint field and no carFinish still follows");
   const ring = { alpha: 0.5 };
   assert.equal(co(ring), ring, "alpha < 1 stays per record");
   const body = fnSource(cd, "    function drawPlayerWheels(c, base, dt, opt, frontsOnly, fwdOffset, wScale, bare) {");
